@@ -45,11 +45,18 @@ bool downloadStoreChangeTouchesList(
   // también por la clave que el índice le da.
   for (final TrackListItem item in items()) {
     final String key = downloadStoreKeyOf(item);
-    final String? identifiedKey = item.track.isExternal
-        ? current.externalKeys[item.track.id]
-        : null;
-    if (changedKeys.contains(key) ||
-        (identifiedKey != null && changedKeys.contains(identifiedKey))) {
+    if (changedKeys.contains(key)) {
+      return true;
+    }
+    if (!item.track.isExternal) {
+      continue;
+    }
+    // Al salir de la foto REST la fila pierde su entrada del índice en la misma
+    // transición: el índice de antes también la resuelve (M19 C9b-M1).
+    final String? currentKey = current.externalKeys[item.track.id];
+    final String? previousKey = previous.externalKeys[item.track.id];
+    if ((currentKey != null && changedKeys.contains(currentKey)) ||
+        (previousKey != null && changedKeys.contains(previousKey))) {
       return true;
     }
   }

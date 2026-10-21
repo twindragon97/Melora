@@ -15,6 +15,7 @@ import '../../domain/track_list.dart';
 import '../../domain/user.dart' show Permission;
 import '../../state/external_download_controller.dart';
 import '../../state/session_controller.dart';
+import '../downloads/download_row_overlay.dart';
 
 TrackListItem externalTrackListItem(ExternalTrackRow row) {
   final int? durationMs = row.durationMs;
@@ -81,6 +82,11 @@ Future<void> requestExternalDownload(WidgetRef ref, TrackListItem item) {
 /// [externalItemWithDownloadState] con lo que la pantalla escucha: lo pedido
 /// en esta sesión y los permisos de quien mira.
 TrackListItem watchExternalItem(WidgetRef ref, TrackListItem item) {
+  // Lo pedido en esta sesión sólo cubre la petición en vuelo: en cuanto el
+  // almacén conoce la fila, manda él (M19 C9b-M2).
+  if (watchStoreKnowsRow(ref, item)) {
+    return watchRowDownloadOverlay(ref, item);
+  }
   return externalItemWithDownloadState(
     item,
     ref.watch(externalDownloadControllerProvider),

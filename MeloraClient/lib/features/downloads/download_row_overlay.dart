@@ -240,6 +240,27 @@ TrackListItem watchRowDownloadOverlay(WidgetRef ref, TrackListItem item) {
   );
 }
 
+/// `true` si el almacén tiene autoridad y conoce la fila externa [item], por su
+/// clave o por el índice, viva o en `departed`. Entonces su estado manda sobre
+/// el optimista de `externalDownloadController`, que sólo cubre la petición en
+/// vuelo hasta que el almacén la conoce (M19 C9b-M2).
+bool watchStoreKnowsRow(WidgetRef ref, TrackListItem item) {
+  if (!_storeHasAuthority(ref)) {
+    return false;
+  }
+  final String key = downloadStoreKeyOf(item);
+  return ref.watch(
+    downloadSyncStoreProvider.select((DownloadSyncState s) {
+      final String? identifiedKey = s.externalKeys[item.track.id];
+      return s.rows.containsKey(key) ||
+          s.departed.containsKey(key) ||
+          (identifiedKey != null &&
+              (s.rows.containsKey(identifiedKey) ||
+                  s.departed.containsKey(identifiedKey)));
+    }),
+  );
+}
+
 /// [entries] del historial con el almacén superpuesto sobre la fila de cada
 /// una; el resto de la entrada (escucha, instante, contexto) no cambia.
 List<HistoryEntry> watchHistoryDownloadOverlay(
