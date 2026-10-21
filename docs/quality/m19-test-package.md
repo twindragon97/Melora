@@ -27,12 +27,22 @@ Los dos primeros son los **criterios heredados de M14**; sin ellos M19 no se apr
 
 | # | qué hacer | qué tiene que pasar |
 |---|---|---|
-| **E1** | «Download all» de un álbum de 3+ pistas; mirar Downloads | cada fila en descarga muestra la barra **avanzando** (al menos tres porcentajes distintos) antes de terminar; si la fuente no da tamaño, barra indeterminada |
+| **E1** | «Download all» de un álbum de 3+ pistas (incluye *The Scarecrow* u otra de varios minutos: una corta puede acabar con sólo dos saltos de progreso); mirar Downloads | cada fila en descarga muestra la barra **avanzando** (al menos tres porcentajes distintos) antes de terminar; si la fuente no da tamaño, barra indeterminada |
 | **E2** | «Download all» de un álbum de YouTube Music → Downloads → Cancel download; luego mirar la búsqueda, la página del artista y la del álbum | **ninguna fila se queda en «Matching»** en ninguna de las cuatro pantallas |
 | **E3** | Downloads → una fila en «Needs your pick» (*Thunderstruck*) → elegir versión | pasa a «Matching»/«Queued» y **no vuelve atrás** |
 | **E4** | una fila `failed` → **Try again** (en Downloads, y también en una fila de la búsqueda o del álbum externo) | pasa a «Queued» y luego a descarga con progreso; si el servidor lo rechaza, sale un aviso (no se queda muda) |
-| **E5** | con descargas en marcha, parar y arrancar el `api` (`docker compose restart api` en `MeloraServer`) | al volver, las filas muestran el estado correcto sin tocar nada |
+| **E5** | con descargas en marcha, reiniciar el `api` (orden abajo) | al volver, las filas muestran el estado correcto sin tocar nada |
 | **E6** | móvil: con descargas en marcha, mandar la app a segundo plano 1 min y volver | al volver, el estado está al día |
+
+Orden para E5 (PowerShell):
+
+```powershell
+cd C:\Users\Joel\Documents\Melora\MeloraServer
+```
+
+```powershell
+docker compose -f docker-compose.yml -f docker-compose.dev.yml restart api
+```
 
 ### Nuevo desde la revisión, a mirar de paso
 
