@@ -16,9 +16,11 @@ respuesta es 200 con lo local.
 
 **Privacidad.** Ningún registro lleva `q`, ni siquiera en los errores.
 
-**Conexiones (§4.3 punto 8).** Una para lo local, que se cierra antes de esperar
-al proveedor; la espera externa va sin conexión; y solo si hay pistas externas
-que cruzar con el catálogo, otra corta. Así la espera no retiene el pool.
+**Conexiones (§4.3 punto 8; spec m19 §1.2).** Primero el proveedor, sin conexión.
+Después una sola `versioned_read` con lo local, el cruce con el catálogo, las
+proyecciones y el estado del usuario, y `version` en la raíz. Los metadatos y la
+identidad de artistas van fuera, en una conexión corta. Así la espera no
+retiene el pool.
 """
 
 from __future__ import annotations
@@ -35,6 +37,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 from melora.acquisition.models import OwnJobProgress
 from melora.catalog.artist_identity import browse_ids_of_artists, resolve_catalog_artists
 from melora.catalog.availability import PlayableAsset
+from melora.data.versioned_read import versioned_read
 from melora.identity.permission_store import PermissionStore, UnknownUserError
 from melora.identity.permissions import Permission, Role
 from melora.identity.session_validation import AuthenticatedSession
@@ -344,20 +347,18 @@ def build_search_router(
 
         limit = LOCAL_RESULTS_WITH_ALL if search_type is SearchType.ALL else LOCAL_RESULTS_WITH_CHIP
         try:
-            async with engine.connect() as connection:
-                track_hits, artist_hits, album_hits = await _search_local(
-                    connection, session=session, query=query, search_type=search_type, limit=limit
-                )
-                track_metadata = await load_local_track_metadata(
-                    connection, [hit.track_id for hit in track_hits]
-                )
-            # Sin conexión: esperar al proveedor puede tardar hasta el cupo del
-            # executor y no debe retener una del pool.
+            # Primero el proveedor, sin conexión: esperarlo puede tardar hasta el
+            # cupo del executor y dentro de `versioned_read` no cabe E/S externa.
             fetched = await external_search.fetch(
                 user_id=session.user_id, query=query, search_type=search_type
             )
-            if fetched.needs_crossing:
-                async with engine.connect() as connection:
+            # Una sola transacción para la versión y todo lo que decide el estado
+            # de descarga de las filas (spec m19 §1.2).
+            async with versioned_read(engine, user_id=session.user_id) as (connection, version):
+                track_hits, artist_hits, album_hits = await _search_local(
+                    connection, session=session, query=query, search_type=search_type, limit=limit
+                )
+                if fetched.needs_crossing:
                     external = await external_search.cross(
                         connection, user_id=session.user_id, fetched=fetched
                     )
@@ -387,33 +388,37 @@ def build_search_router(
                                 for track_id in missing_ids
                             ),
                         ]
-                        track_metadata = {
-                            **track_metadata,
-                            **await load_local_track_metadata(connection, missing_ids),
-                        }
-                    # El estado del solicitante de todas las filas locales, en una
-                    # sola consulta por página y en la conexión corta que ya hay.
-                    user_states = await load_user_states(
+                else:
+                    external = ExternalSearchResult(
+                        status=fetched.status, artists=fetched.artists, albums=fetched.albums
+                    )
+                # El estado del solicitante de todas las filas locales, en una
+                # sola consulta por página y en la misma foto.
+                user_states = (
+                    await load_user_states(
                         connection, session.user_id, [hit.track_id for hit in track_hits]
                     )
-            else:
-                external = ExternalSearchResult(
-                    status=fetched.status, artists=fetched.artists, albums=fetched.albums
+                    if track_hits
+                    else {}
                 )
-                user_states = {}
-                if track_hits:
-                    async with engine.connect() as connection:
-                        user_states = await load_user_states(
-                            connection, session.user_id, [hit.track_id for hit in track_hits]
-                        )
             external_bodies = _external_bodies(external)
             browse_ids_of_local: dict[UUID, str] = {}
             catalog_artist_of_browse_id: dict[str, UUID] = {}
-            if artist_hits or external_bodies["artists"]:
+            track_metadata: dict[UUID, LocalTrackMetadata] = {}
+            has_artists = bool(artist_hits or external_bodies["artists"])
+            if track_hits or has_artists:
+                # Metadatos e identidad de artistas: fuera de la transacción de
+                # versión, en una conexión corta.
                 async with engine.connect() as connection:
-                    browse_ids_of_local, catalog_artist_of_browse_id = await _artist_identities(
-                        connection, artist_hits, external_bodies["artists"]
+                    track_metadata = await load_local_track_metadata(
+                        connection, [hit.track_id for hit in track_hits]
                     )
+                    if has_artists:
+                        browse_ids_of_local, catalog_artist_of_browse_id = (
+                            await _artist_identities(
+                                connection, artist_hits, external_bodies["artists"]
+                            )
+                        )
         except (OSError, SQLAlchemyError, DatabaseUnavailableError):
             # Nunca registrar la excepción aquí: `str(SQLAlchemyError)` incluye los
             # parámetros, o sea la consulta del usuario.
@@ -450,6 +455,7 @@ def build_search_router(
         return JSONResponse(
             status_code=200,
             content={
+                "version": version,
                 "query": query,
                 "type": search_type.value,
                 # D-159: el prototipo no tiene destacado; el campo se conserva.

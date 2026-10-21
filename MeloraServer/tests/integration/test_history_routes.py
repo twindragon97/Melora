@@ -232,7 +232,11 @@ async def test_aislamiento_entre_usuarios(world: World) -> None:
         recent_b = await client.get(_RECENT, headers=b)
         history_a = await client.get(_HISTORY, headers=a)
         recent_a = await client.get(_RECENT, headers=a)
-    assert history_b.status_code == 200 and history_b.json() == {"items": [], "next_cursor": None}
+    assert history_b.status_code == 200 and history_b.json() == {
+        "version": 0,
+        "items": [],
+        "next_cursor": None,
+    }
     assert recent_b.json() == {"items": []}
     assert [i["listen_id"] for i in history_a.json()["items"]] == [str(a_listen)]
     assert [i["album"]["id"] for i in recent_a.json()["items"]] == [str(album)]

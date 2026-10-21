@@ -27,6 +27,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from melora.data.versioned_read import versioned_read
 from melora.identity.permission_store import PermissionStore, UnknownUserError
 from melora.identity.permissions import Permission, Role
 from melora.identity.session_validation import AuthenticatedSession
@@ -81,7 +82,9 @@ def build_history_router(
     ) -> JSONResponse:
         request_id = request_id_of(request)
         try:
-            async with engine.connect() as connection:
+            # Versión, escuchas, proyecciones y estado en una sola foto (spec m19
+            # §1.2); los metadatos, que no dependen del estado de descarga, fuera.
+            async with versioned_read(engine, user_id=session.user_id) as (connection, version):
                 # `limit + 1` para saber si hay otra página sin una segunda consulta.
                 fetched = await list_history(
                     connection,
@@ -92,12 +95,13 @@ def build_history_router(
                 )
                 page = fetched[:limit]
                 track_ids = list(dict.fromkeys(listen.track_id for listen in page))
-                metadata = await load_local_track_metadata(connection, track_ids)
                 projections = await load_track_projections(
                     connection, user_id=session.user_id, track_ids=track_ids
                 )
                 # Una consulta por página: una pista escuchada varias veces cuenta una vez.
                 user_states = await load_user_states(connection, session.user_id, track_ids)
+            async with engine.connect() as connection:
+                metadata = await load_local_track_metadata(connection, track_ids)
             permissions: frozenset[Permission] = frozenset()
             if metadata:
                 permissions = (
@@ -130,7 +134,10 @@ def build_history_router(
             if len(fetched) > limit
             else None
         )
-        return JSONResponse(status_code=200, content={"items": items, "next_cursor": next_cursor})
+        return JSONResponse(
+            status_code=200,
+            content={"version": version, "items": items, "next_cursor": next_cursor},
+        )
 
     return router
 

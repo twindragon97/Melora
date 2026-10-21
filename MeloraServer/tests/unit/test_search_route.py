@@ -50,6 +50,7 @@ _SESSION = AuthenticatedSession(
 )
 _TRACK_ID = uuid.uuid4()
 _SECRET_QUERY = "consulta-que-no-debe-salir-en-logs"
+_VERSION = 44
 
 
 class _FakeEngine:
@@ -191,6 +192,12 @@ def calls(monkeypatch: pytest.MonkeyPatch) -> _Calls:
     monkeypatch.setattr(search_module, "search_local_artists", fake_artists)
     monkeypatch.setattr(search_module, "search_local_albums", fake_albums)
     monkeypatch.setattr(search_module, "load_local_track_metadata", fake_metadata)
+    @asynccontextmanager
+    async def fake_versioned_read(engine, *, user_id):  # type: ignore[no-untyped-def]
+        async with engine.connect() as connection:
+            yield connection, _VERSION
+
+    monkeypatch.setattr(search_module, "versioned_read", fake_versioned_read)
     return recorded
 
 
@@ -442,10 +449,10 @@ async def test_no_hay_conexion_abierta_mientras_se_espera_al_proveedor(
     assert provider.open_during_calls == [0] * len(provider.open_during_calls)
     assert engine.open_now == 0
     needs_cross = search_type in ("all", "songs")
-    # Una conexión para lo local; otra corta solo si hay pistas externas que cruzar; y
-    # otra corta para la identidad de artistas (S3) si la búsqueda trae artistas.
-    has_artists = search_type in ("all", "artists")
-    assert engine.opened == 1 + int(needs_cross) + int(has_artists)
+    # Una transacción de versión para lo local y el cruce; y otra conexión corta, fuera
+    # de ella, para metadatos e identidad de artistas, solo si hay pistas o artistas.
+    has_rows_or_artists = search_type != "albums"
+    assert engine.opened == 1 + int(has_rows_or_artists)
     assert open_during_cross == ([1] if needs_cross else [])
 
 
@@ -625,3 +632,89 @@ async def test_local_sin_canal_se_queda_en_on_your_server_sin_cambios(calls: _Ca
         }
     ]
     assert artists["not_on_your_server_yet"] == [{"browse_id": "UCotro", "name": "Otro"}]
+
+
+# --- M19 S3c: `version` en la raíz ----------------------------------------------
+
+
+def _all_keys_below_root(node: object) -> list[str]:
+    if isinstance(node, dict):
+        return [*node, *(key for value in node.values() for key in _all_keys_below_root(value))]
+    if isinstance(node, list):
+        return [key for value in node for key in _all_keys_below_root(value)]
+    return []
+
+
+async def test_la_busqueda_lleva_version_solo_en_la_raiz(calls: _Calls) -> None:
+    external = _FakeExternalSearch(
+        result=ExternalSearchResult(
+            status=ExternalStatus.OK,
+            artists=(ExternalArtistRef(browse_id="UC1", name="Y"),),
+            albums=(AlbumRef(browse_id="MPREb_1", title="Z", artists=("W",), year=None),),
+        )
+    )
+    async with _client(external) as client:
+        body = (await client.get("/api/v1/search", params={"q": "ac"})).json()
+
+    assert body["version"] == _VERSION
+    # El cliente instalado discrimina por presencia de clave dentro de cada elemento.
+    below_root = {key: value for key, value in body.items() if key != "version"}
+    assert "version" not in _all_keys_below_root(below_root)
+
+
+async def test_orden_proveedor_antes_de_la_version_y_todo_el_estado_en_su_conexion(
+    calls: _Calls, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    events: list[str] = []
+    versioned_connection = object()
+    seen: dict[str, object] = {}
+
+    @asynccontextmanager
+    async def tracing_versioned_read(engine, *, user_id):  # type: ignore[no-untyped-def]
+        events.append("versioned-open")
+        yield versioned_connection, _VERSION
+        events.append("versioned-close")
+
+    original_tracks = search_module.search_local_tracks
+    original_states = search_module.load_user_states
+    original_metadata = search_module.load_local_track_metadata
+
+    async def spy_tracks(connection, **kwargs):  # type: ignore[no-untyped-def]
+        seen["tracks"] = connection
+        return await original_tracks(connection, **kwargs)
+
+    async def spy_states(connection, user_id, track_ids):  # type: ignore[no-untyped-def]
+        seen["states"] = connection
+        return await original_states(connection, user_id, track_ids)
+
+    async def spy_metadata(connection, track_ids):  # type: ignore[no-untyped-def]
+        events.append("metadata")
+        seen["metadata"] = connection
+        return await original_metadata(connection, track_ids)
+
+    class _TracingExternal(_FakeExternalSearch):
+        async def fetch(self, **kwargs):  # type: ignore[no-untyped-def]
+            events.append("provider")
+            return await super().fetch(**kwargs)
+
+        async def cross(self, connection, **kwargs):  # type: ignore[no-untyped-def]
+            seen["cross"] = connection
+            return await super().cross(connection, **kwargs)
+
+    monkeypatch.setattr(search_module, "versioned_read", tracing_versioned_read)
+    monkeypatch.setattr(search_module, "search_local_tracks", spy_tracks)
+    monkeypatch.setattr(search_module, "load_user_states", spy_states)
+    monkeypatch.setattr(search_module, "load_local_track_metadata", spy_metadata)
+
+    async with _client(_TracingExternal()) as client:
+        response = await client.get("/api/v1/search", params={"q": "ac"})
+
+    assert response.status_code == 200
+    assert response.json()["version"] == _VERSION
+    assert events == ["provider", "versioned-open", "versioned-close", "metadata"]
+    assert {key: seen[key] is versioned_connection for key in ("tracks", "cross", "states")} == {
+        "tracks": True,
+        "cross": True,
+        "states": True,
+    }
+    assert seen["metadata"] is not versioned_connection

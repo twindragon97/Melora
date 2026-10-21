@@ -32,6 +32,7 @@ _SESSION = AuthenticatedSession(
 _PATH = "/api/v1/me/history"
 _NOW = datetime(2026, 10, 16, 12, 0, 0, tzinfo=UTC)
 _TRACK_ID = uuid.uuid4()
+_VERSION = 44
 
 
 class _Engine:
@@ -78,6 +79,16 @@ class _Store:
             after = decode_cursor(cursor)
             rows = [item for item in rows if (item.started_at, item.listen_id) < after]
         return rows[:limit]
+
+
+@pytest.fixture(autouse=True)
+def _versioned_read_without_database(monkeypatch: pytest.MonkeyPatch) -> None:
+    @asynccontextmanager
+    async def fake_versioned_read(engine, *, user_id):  # type: ignore[no-untyped-def]
+        async with engine.connect() as connection:
+            yield connection, _VERSION
+
+    monkeypatch.setattr(module, "versioned_read", fake_versioned_read)
 
 
 @pytest.fixture
@@ -305,3 +316,76 @@ def test_context_id_de_external_album_es_su_browse_id() -> None:
         context_external_album_browse_id="MPREb_abc",
     )
     assert _context_id(row) == "MPREb_abc"  # type: ignore[arg-type]
+
+
+# --- M19 S3c: `version` en la raíz ----------------------------------------------
+
+
+def _keys_below_root(node: object) -> list[str]:
+    if isinstance(node, dict):
+        return [*node, *(key for value in node.values() for key in _keys_below_root(value))]
+    if isinstance(node, list):
+        return [key for value in node for key in _keys_below_root(value)]
+    return []
+
+
+async def test_el_historial_lleva_version_solo_en_la_raiz(store: _Store) -> None:
+    store.listens = [_listen(5)]
+    async with _client() as client:
+        body = (await client.get(_PATH)).json()
+
+    assert body["version"] == _VERSION
+    assert body["items"], "la prueba necesita al menos una fila"
+    # El cliente instalado lee `items` y `next_cursor`; nada dentro lleva `version`.
+    assert "version" not in _keys_below_root(body["items"])
+
+
+async def test_version_y_proyecciones_en_la_misma_transaccion_y_metadatos_fuera(
+    store: _Store, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store.listens = [_listen(5)]
+    events: list[str] = []
+    versioned_connection = object()
+    seen: dict[str, object] = {}
+
+    @asynccontextmanager
+    async def tracing_versioned_read(engine, *, user_id):  # type: ignore[no-untyped-def]
+        events.append("versioned-open")
+        yield versioned_connection, _VERSION
+        events.append("versioned-close")
+
+    original_projections = module.load_track_projections
+    original_metadata = module.load_local_track_metadata
+    original_list = module.list_history
+    original_states = module.load_user_states
+
+    async def spy_list(connection, *args, **kwargs):  # type: ignore[no-untyped-def]
+        seen["listen"] = connection
+        return await original_list(connection, *args, **kwargs)
+
+    async def spy_projections(connection, **kwargs):  # type: ignore[no-untyped-def]
+        seen["projections"] = connection
+        return await original_projections(connection, **kwargs)
+
+    async def spy_states(connection, user_id, track_ids):  # type: ignore[no-untyped-def]
+        seen["states"] = connection
+        return await original_states(connection, user_id, track_ids)
+
+    async def spy_metadata(connection, track_ids):  # type: ignore[no-untyped-def]
+        events.append("metadata")
+        seen["metadata"] = connection
+        return await original_metadata(connection, track_ids)
+
+    monkeypatch.setattr(module, "versioned_read", tracing_versioned_read)
+    monkeypatch.setattr(module, "list_history", spy_list)
+    monkeypatch.setattr(module, "load_track_projections", spy_projections)
+    monkeypatch.setattr(module, "load_user_states", spy_states)
+    monkeypatch.setattr(module, "load_local_track_metadata", spy_metadata)
+
+    async with _client() as client:
+        response = await client.get(_PATH)
+
+    assert response.status_code == 200
+    assert events == ["versioned-open", "versioned-close", "metadata"]
+    assert all(seen[key] is versioned_connection for key in ("listen", "projections", "states"))
+    assert seen["metadata"] is not versioned_connection
