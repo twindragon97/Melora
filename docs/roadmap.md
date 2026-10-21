@@ -115,6 +115,10 @@ como milestone propio y con su ADR. Lo decidido y los requisitos ya fijados:
 
 Investigación: `docs/discovery/m14-realtime-sync-research.md`.
 
+**M19 APROBADO por el owner el 2026-10-21**, sobre el árbol `af3be65`, revisado y auditado
+(R1–R20 de `docs/quality/m19-review.md`), con el paquete de prueba
+`docs/quality/m19-test-package.md` (E1–E6, que cubre lo pendiente de M14).
+
 ## Mejoras pendientes
 
 Trabajo **decidido pero aplazado** —piezas con diseño escrito, refuerzos de
