@@ -3,11 +3,15 @@
 // espera la foto del canal tras un `hello`; la superposición mantiene vivo el
 // lector de `view=rows`, que alimenta el almacén cuando no hay canal.
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:melora_client/data/api/downloads_repository.dart';
 import 'package:melora_client/data/api/downloads_responses.dart';
+import 'package:melora_client/data/api/realtime_channel.dart';
+import 'package:melora_client/data/api/realtime_events.dart';
 import 'package:melora_client/domain/track_list.dart';
 import 'package:melora_client/features/downloads/download_row_overlay.dart';
 import 'package:melora_client/state/download_sync_store.dart';
@@ -42,9 +46,15 @@ class _MutableRows implements DownloadRowsRepository {
   List<DownloadListRow> rows = const <DownloadListRow>[];
   int reads = 0;
 
+  /// La lectura no termina: el almacén no recibe ninguna foto REST.
+  bool never = false;
+
   @override
   Future<DownloadListResult> listDownloadRows({required String baseUrl}) async {
     reads++;
+    if (never) {
+      return Completer<DownloadListResult>().future;
+    }
     return DownloadListSuccess(
       DownloadListResponse(items: const <DownloadInfoResponse>[], rows: rows),
     );
@@ -61,10 +71,13 @@ class _BadgeShown extends DownloadsBadgeShown {
   bool build() => true;
 }
 
-class _Store extends DownloadSyncStore {
-  void markAwaitingChannelSnapshot() {
-    state = state.copyWith(isAwaitingChannelSnapshot: true);
-  }
+/// Canal parado cuyos eventos gobierna la prueba (el `hello`).
+class _EventfulChannel extends StoppedRealtimeChannel {
+  final StreamController<RealtimeEvent> controller =
+      StreamController<RealtimeEvent>.broadcast();
+
+  @override
+  Stream<RealtimeEvent> get events => controller.stream;
 }
 
 void main() {
@@ -105,10 +118,7 @@ void main() {
       ProviderScope(
         overrides: [
           ...quietDownloadsSync,
-          realtimeChannelControllerProvider.overrideWith(
-            StoppedRealtimeChannel.new,
-          ),
-          downloadSyncStoreProvider.overrideWith(_Store.new),
+          realtimeChannelControllerProvider.overrideWith(_EventfulChannel.new),
           downloadsBadgeShownProvider.overrideWith(_BadgeShown.new),
           sessionControllerProvider.overrideWith(FakeSignedInSession.new),
           downloadRowsRepositoryProvider.overrideWithValue(repository),
@@ -158,27 +168,59 @@ void main() {
     },
   );
 
-  testWidgets('tras un hello manda la página hasta la foto del canal', (
+  testWidgets('sin foto de filas en el almacén manda la página (M19 C9a)', (
     WidgetTester tester,
   ) async {
-    repository.rows = <DownloadListRow>[rowIn(DownloadRowState.downloading)];
+    repository.never = true;
     final ProviderContainer container = await pump(tester);
-    expect(find.text('downloading/downloading'), findsOneWidget);
-
-    (container.read(downloadSyncStoreProvider.notifier) as _Store)
-        .markAwaitingChannelSnapshot();
-    await tester.pump();
-    expect(find.text(pageText), findsOneWidget);
+    expect(container.read(downloadSyncStoreProvider).hasRowsSnapshot, isFalse);
 
     container
         .read(downloadSyncStoreProvider.notifier)
-        .applySnapshot(
-          version: null,
-          rows: <DownloadListRow>[rowIn(DownloadRowState.queued)],
-          summary: const DownloadRowsSummary(queued: 1),
-          isFromChannel: true,
+        .applyChanged(
+          version: 1,
+          upserts: <DownloadListRow>[rowIn(DownloadRowState.downloading)],
+          removed: const <RemovedDownloadRow>[],
+          bulks: const <Map<String, Object?>>[],
+          summary: null,
         );
     await tester.pump();
-    expect(find.text('queued/queued'), findsOneWidget);
+
+    expect(find.text(pageText), findsOneWidget);
   });
+
+  testWidgets(
+    'tras un hello cuya foto nunca llega (413) el almacén sigue mandando con la foto REST (M19 C9a, A2)',
+    (WidgetTester tester) async {
+      repository.rows = <DownloadListRow>[rowIn(DownloadRowState.downloading)];
+      final ProviderContainer container = await pump(tester);
+      expect(find.text('downloading/downloading'), findsOneWidget);
+
+      final _EventfulChannel channel =
+          container.read(realtimeChannelControllerProvider.notifier)
+              as _EventfulChannel;
+      channel.controller.add(
+        const RealtimeHello(
+          sessionId: 's',
+          heartbeatSeconds: 15,
+          streamTtlSeconds: 840,
+        ),
+      );
+      channel.set(const RealtimeUnavailable(413));
+      await tester.pump();
+      await tester.pump();
+      expect(find.text('downloading/downloading'), findsOneWidget);
+
+      container
+          .read(downloadSyncStoreProvider.notifier)
+          .applySnapshot(
+            version: null,
+            rows: <DownloadListRow>[rowIn(DownloadRowState.queued)],
+            summary: const DownloadRowsSummary(queued: 1),
+            isFromChannel: false,
+          );
+      await tester.pump();
+      expect(find.text('queued/queued'), findsOneWidget);
+    },
+  );
 }

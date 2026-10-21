@@ -487,11 +487,7 @@ class ServerDownloadsController
       return false;
     }
     if (result case CancelDownloadSuccess(:final response)) {
-      syncStore.applyActionResponse(
-        version: response.version,
-        answeredKey: row.key,
-        rows: true,
-      );
+      syncStore.applyActionResponse(version: response.version, rows: true);
     }
     if (!ref.mounted || generation != _generation) {
       return false;

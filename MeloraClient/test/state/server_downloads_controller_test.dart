@@ -572,6 +572,48 @@ void main() {
       expect(scheduler.scheduled, isNotEmpty);
     });
 
+    test(
+      'cancel: si el removed del canal llega antes que la respuesta, la respuesta no borra la salida (M19 C9a, A1)',
+      () async {
+        repo.version = 3;
+        final ProviderContainer container = build();
+        container.read(downloadSyncStoreProvider);
+        showRows(container);
+        await pumpEventQueue();
+        final DownloadListRow row = _row('j9', DownloadRowState.matching);
+        repo.actionGate = Completer<void>();
+        repo.cancelVersion = 6;
+
+        final Future<bool> cancelling = container
+            .read(serverDownloadsProvider.notifier)
+            .cancel(row);
+        container
+            .read(downloadSyncStoreProvider.notifier)
+            .applyChanged(
+              version: 5,
+              upserts: const <DownloadListRow>[],
+              removed: <RemovedDownloadRow>[
+                RemovedDownloadRow(
+                  trackId: row.trackId,
+                  variantKey: row.variantKey,
+                  externalVideoId: null,
+                  rowState: 'not_available',
+                ),
+              ],
+              bulks: const <Map<String, Object?>>[],
+              summary: null,
+            );
+        repo.actionGate!.complete();
+        expect(await cancelling, isTrue);
+
+        final DownloadSyncState store = container.read(
+          downloadSyncStoreProvider,
+        );
+        expect(store.rowsFloor, 6, reason: 'la respuesta sí sube el suelo');
+        expect(store.departed[row.key], 'not_available');
+      },
+    );
+
     test('tras un cancel correcto la version nueva llega al almacen', () async {
       repo.version = 3;
       final ProviderContainer container = build();

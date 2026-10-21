@@ -39,7 +39,6 @@ class DownloadSyncState {
     this.summary = const DownloadRowsSummary(),
     this.structuralRevision = 0,
     this.resyncRevision = 0,
-    this.isAwaitingChannelSnapshot = false,
   });
 
   /// Versión máxima vista de cada faceta; `null` si aún no se ha visto
@@ -83,10 +82,6 @@ class DownloadSyncState {
   /// visibles vuelven a leer (M19 §3, «Modelo de `departed`», regla c).
   final int resyncRevision;
 
-  /// Llegó un `hello` y aún no la foto del canal que lo sigue: lo que el almacén
-  /// sabe es de la conexión anterior y no manda sobre las listas (regla d).
-  final bool isAwaitingChannelSnapshot;
-
   DownloadSyncState copyWith({
     int? rowsFloor,
     bool? hasRowsSnapshot,
@@ -97,7 +92,6 @@ class DownloadSyncState {
     Map<String, String>? externalKeys,
     List<Map<String, Object?>>? bulks,
     DownloadRowsSummary? summary,
-    bool? isAwaitingChannelSnapshot,
   }) {
     return DownloadSyncState(
       rowsFloor: rowsFloor ?? this.rowsFloor,
@@ -111,8 +105,6 @@ class DownloadSyncState {
       summary: summary ?? this.summary,
       structuralRevision: structuralRevision,
       resyncRevision: resyncRevision,
-      isAwaitingChannelSnapshot:
-          isAwaitingChannelSnapshot ?? this.isAwaitingChannelSnapshot,
     );
   }
 }
@@ -203,7 +195,6 @@ class DownloadSyncStore extends Notifier<DownloadSyncState> {
           percent: event.percent,
         );
       case RealtimeHello():
-        state = state.copyWith(isAwaitingChannelSnapshot: true);
       case ReauthorizeRequiredEvent():
       case StreamClosingEvent():
         break;
@@ -316,9 +307,6 @@ class DownloadSyncStore extends Notifier<DownloadSyncState> {
       resyncRevision: isFromChannel
           ? before.resyncRevision + 1
           : before.resyncRevision,
-      isAwaitingChannelSnapshot: isFromChannel
-          ? false
-          : before.isAwaitingChannelSnapshot,
     );
     return rowsAdmitted;
   }
@@ -424,7 +412,6 @@ class DownloadSyncStore extends Notifier<DownloadSyncState> {
           ? before.structuralRevision + 1
           : before.structuralRevision,
       resyncRevision: before.resyncRevision,
-      isAwaitingChannelSnapshot: before.isAwaitingChannelSnapshot,
     );
   }
 
@@ -437,7 +424,9 @@ class DownloadSyncStore extends Notifier<DownloadSyncState> {
   ///
   /// [answeredKey] es la clave de la fila sobre la que se actuó, si quien llama
   /// la conoce: la respuesta la quita de `departed` (la acción la devuelve a la
-  /// lista). Sin ella no se inventa una.
+  /// lista). Solo descargar y reintentar la pasan: la respuesta de una
+  /// cancelación no, porque el `removed` del canal puede llegar antes que ella y
+  /// borraría la salida (M19 C9a, A1). Sin ella no se inventa una.
   void applyActionResponse({
     required int? version,
     String? answeredKey,

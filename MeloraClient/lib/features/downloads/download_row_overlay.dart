@@ -140,11 +140,11 @@ List<TrackAction> _externalActionsFor(
 }
 
 /// El almacén manda sobre lo que trae la página en cuanto tiene una foto de
-/// filas (la del canal o la de `view=rows`) y no espera la foto del canal tras
-/// un `hello` (M19 §3, «Modelo de `departed`», regla d, enmendada en C8a-2):
-/// con canal o sin él es la única fuente de las listas. Entre el `hello` y la
-/// foto el almacén es el de la conexión anterior y no manda (R10-M4). Observa
-/// un booleano: los cambios que no lo mueven no reconstruyen.
+/// filas (la del canal o la de `view=rows`), sin esperar la
+/// foto del canal tras un `hello` (M19 §3, «Modelo de `departed`», regla d,
+/// enmendada en C9a-A2): con canal o sin él es la única fuente de las listas.
+/// Esperar esa foto dejaba a todas sin superposición toda la sesión si no
+/// llegaba nunca. Observa un booleano: los cambios que no lo mueven no reconstruyen.
 ///
 /// Además mantiene vivo el lector de `view=rows`: sin canal es lo que alimenta
 /// el almacén, y es `autoDispose`, así que vive mientras algún consumidor de la
@@ -153,8 +153,7 @@ bool _storeHasAuthority(WidgetRef ref) {
   ref.watch(serverDownloadsProvider.select((ServerDownloadsState _) => null));
   return ref.watch(
     downloadSyncStoreProvider.select(
-      (DownloadSyncState s) =>
-          s.hasRowsSnapshot && !s.isAwaitingChannelSnapshot,
+      (DownloadSyncState s) => s.hasRowsSnapshot,
     ),
   );
 }

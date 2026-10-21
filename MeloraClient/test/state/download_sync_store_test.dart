@@ -581,9 +581,11 @@ void main() {
     );
 
     test(
-      'el hello pone el almacen a esperar foto y la foto del canal lo baja (M19 C7d, d)',
+      'el hello no toca el almacen: la autoridad es tener foto de filas, sin esperar la del canal (M19 C9a, A2)',
       () async {
-        expect(current().isAwaitingChannelSnapshot, isFalse);
+        snapshot(1, <DownloadListRow>[row(rowState: 'downloading')]);
+        final DownloadSyncState before = current();
+
         _FakeChannelController.controller.add(
           const RealtimeHello(
             sessionId: 's',
@@ -592,17 +594,11 @@ void main() {
           ),
         );
         await pumpEventQueue();
-        expect(current().isAwaitingChannelSnapshot, isTrue);
 
-        snapshot(1, <DownloadListRow>[row()]);
-        expect(
-          current().isAwaitingChannelSnapshot,
-          isTrue,
-          reason: 'la REST no cuenta',
-        );
-
-        await channelSnapshot(2, <Map<String, Object?>>[rowJson()]);
-        expect(current().isAwaitingChannelSnapshot, isFalse);
+        expect(current().hasRowsSnapshot, isTrue);
+        expect(current().rows, before.rows);
+        expect(current().departed, before.departed);
+        expect(current().resyncRevision, before.resyncRevision);
       },
     );
 

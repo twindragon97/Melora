@@ -244,8 +244,8 @@ void main() {
   );
 
   testWidgets(
-    'reconexión: Retrying, Connecting y Open mantienen la autoridad; entre el '
-    'hello y la foto manda la página; la foto del canal relee',
+    'reconexión: Retrying, Connecting y Open mantienen la autoridad; el hello '
+    'tampoco la retira (C9a, A2); la foto del canal relee',
     (WidgetTester tester) async {
       final List<Availability> history = <Availability>[];
       final ProviderContainer container = await _pump(
@@ -293,9 +293,9 @@ void main() {
       await tester.pump();
       await tester.pump();
       expect(
-        find.text('matching'),
+        find.text('notAvailable'),
         findsOneWidget,
-        reason: 'entre el hello y la foto el almacén no manda: la página sí',
+        reason: 'el hello no retira la autoridad: la foto puede no llegar',
       );
 
       _snapshot(container, 3, isFromChannel: true);
@@ -309,9 +309,8 @@ void main() {
     },
   );
 
-  // Modelo de C8a-2 (regla d enmendada): la autoridad es
-  // `hasRowsSnapshot && !isAwaitingChannelSnapshot`, sin mirar el estado del
-  // canal. Antes la mantenían Connecting/Retrying y la retiraban
+  // Modelo de C9a-A2 (regla d enmendada): la autoridad es `hasRowsSnapshot`,
+  // sin esperar la foto del canal tras un `hello` ni mirar el estado del canal. Antes la mantenían Connecting/Retrying y la retiraban
   // Unavailable/Displaced/Stopped.
   group('autoridad del almacén (M19 C8a-2, d)', () {
     Future<ProviderContainer> pumpWithFailedRow(WidgetTester tester) async {
@@ -354,7 +353,7 @@ void main() {
       });
     }
 
-    testWidgets('tras un hello manda la página hasta la foto del canal', (
+    testWidgets('tras un hello el almacén sigue mandando sin esperar la foto', (
       WidgetTester tester,
     ) async {
       final ProviderContainer container = await pumpWithFailedRow(tester);
@@ -371,7 +370,7 @@ void main() {
       await tester.pump();
       await tester.pump();
       expect(
-        find.text('matching'),
+        find.text('failed'),
         findsOneWidget,
         reason: 'tras el hello, sin foto del canal',
       );
@@ -390,7 +389,7 @@ void main() {
       expect(
         find.text('failed'),
         findsOneWidget,
-        reason: 'con la foto del canal vuelve a mandar el almacén',
+        reason: 'con la foto del canal sigue mandando el almacén',
       );
     });
   });
