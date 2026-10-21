@@ -67,10 +67,15 @@ TrackListItem externalItemWithDownloadState(
   if (availability == null) {
     return _withoutDownloadUnlessPermitted(item, permissions);
   }
-  return item.copyWith(
+  final TrackListItem withState = item.copyWith(
     availability: availability,
-    availableActions: const <TrackAction>[],
+    availableActions: availability == Availability.failed
+        ? const <TrackAction>[TrackAction.retryDownload]
+        : const <TrackAction>[],
   );
+  // Un `failed` local (el sondeo por job acabó mal) sin fila en el almacén
+  // ofrece Try again igual que toda fila externa `failed`.
+  return _withoutDownloadUnlessPermitted(withState, permissions);
 }
 
 /// Igual que el catálogo (`trackActionsFor`): sin `downloads.request` la fila

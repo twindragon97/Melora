@@ -302,6 +302,32 @@ void main() {
     expect(repository.videoIds, <String>[_video, _video]);
   });
 
+  testWidgets('C9e-5 B2: un failed local del sondeo por job, sin fila en el '
+      'almacén, ofrece Try again y pide otra vez', (tester) async {
+    final FakeExternalDownloadRepository repository =
+        FakeExternalDownloadRepository(acceptedExternalDownload)
+          ..pollResults = <ExternalDownloadPollResult>[jobInState('failed')];
+    final List<void Function()> ticks = <void Function()>[];
+    await _pumpAlbum(
+      tester,
+      canRequestDownloads: true,
+      downloads: repository,
+      ticks: ticks,
+    );
+    await requestNine(tester);
+    await tester.pumpAndSettle();
+    expect(repository.videoIds, <String>[_video]);
+
+    ticks.last();
+    await tester.pump();
+    await tester.pump();
+    expect(find.text(_label(Availability.failed)), findsOneWidget);
+
+    await requestNine(tester);
+    await tester.pumpAndSettle();
+    expect(repository.videoIds, <String>[_video, _video]);
+  });
+
   Future<void> storeCancelled(DownloadSyncStore store, WidgetTester t) async {
     store.applyChanged(
       version: 11,

@@ -73,7 +73,8 @@ class DownloadSyncState {
 
   /// Sube cuando entran o salen filas o lotes, o llega una foto o un delta que
   /// los cambia (nunca con un tick de progreso ni con el resumen). Una foto
-  /// igual a lo que ya hay (mismas filas, en el mismo orden) no lo sube. Quien
+  /// igual a lo que ya hay (mismas filas en el mismo orden, mismos lotes e
+  /// índices) no lo sube. Quien
   /// solo necesita saber si "algo estructural cambió" escucha este contador y
   /// evita recorrer el almacén en cada tick, que llega varias veces por segundo.
   final int structuralRevision;
@@ -299,9 +300,9 @@ class DownloadSyncStore extends Notifier<DownloadSyncState> {
 
     // Una foto igual a lo que ya hay no cambia nada salvo los suelos y el
     // resumen, que se aplica siempre (la insignia no se congela; R16-B4):
-    // los mapas conservan su identidad y `structuralRevision` no sube. Las listas
-    // sólo releen por la foto del canal, que sube `resyncRevision` siempre: lo
-    // ocurrido en el hueco no está en ella (regla c de la spec §3).
+    // los mapas conservan su identidad y `structuralRevision` no sube. Ante una
+    // foto igual las listas sólo releen por la foto del canal, que sube
+    // `resyncRevision` siempre: lo ocurrido en el hueco no está en ella (regla c de la spec §3).
     final bool isUnchanged =
         (before.hasRowsSnapshot || !rowsAdmitted) &&
         _sameRows(admittedRows, before.rows) &&

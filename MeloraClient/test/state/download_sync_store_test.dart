@@ -839,7 +839,7 @@ void main() {
 
   group('foto igual (M19 C9c-a, R14-M3)', () {
     test(
-      'canal: una foto identica conserva mapas y no sube revisiones',
+      'canal: una foto identica conserva mapas, no sube structuralRevision y si resyncRevision',
       () async {
         await channelSnapshot(1, <Map<String, Object?>>[rowJson()]);
         final DownloadSyncState before = current();
@@ -868,6 +868,8 @@ void main() {
 
       expect(current().departed, isEmpty);
       expect(current().resyncRevision, before.resyncRevision + 1);
+      expect(current().structuralRevision, before.structuralRevision + 1);
+      expect(identical(current().departed, before.departed), isFalse);
     });
 
     test('canal: una foto con una fila distinta si sube', () async {
