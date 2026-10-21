@@ -399,6 +399,30 @@ void main() {
       changed(6, upserts: <DownloadListRow>[row()]);
       expect(current().rows, hasLength(1));
     });
+
+    test(
+      'rows: true sube el suelo de filas sin traer fila y descarta lo anterior',
+      () {
+        snapshot(9, <DownloadListRow>[row(rowState: 'matching')]);
+        store().applyActionResponse(version: 11, rows: true);
+        expect(current().rowsFloor, 11);
+        expect(current().rows, hasLength(1), reason: 'sin fila no borra nada');
+        snapshot(10, <DownloadListRow>[]);
+        expect(
+          current().rows,
+          hasLength(1),
+          reason: 'la foto vieja se descarta',
+        );
+        expect(current().rowsFloor, 11);
+      },
+    );
+
+    test('rows: true sin version (servidor viejo) no toca nada', () {
+      snapshot(9, <DownloadListRow>[row()]);
+      store().applyActionResponse(version: null, rows: true);
+      expect(current().rowsFloor, 9);
+      expect(current().rows, hasLength(1));
+    });
   });
 
   group('removed', () {

@@ -226,16 +226,19 @@ class DownloadSyncStore extends Notifier<DownloadSyncState> {
 
   /// Delta del canal. `removed` se aplica antes que `upserts`. Solo cuentan las
   /// facetas que trae: sin filas, [bulks] o [summary] no se mueve su suelo.
+  /// [alwaysTouchesRows] cuenta la faceta de filas aunque no traiga ninguna (la
+  /// respuesta de una cancelación): sube el suelo y descarta lo anterior.
   void applyChanged({
     required int? version,
     required List<DownloadListRow> upserts,
     required List<RemovedDownloadRow> removed,
     required List<Map<String, Object?>> bulks,
     required DownloadRowsSummary? summary,
+    bool alwaysTouchesRows = false,
   }) {
     final DownloadSyncState before = state;
     final bool rowsAdmitted =
-        (upserts.isNotEmpty || removed.isNotEmpty) &&
+        (alwaysTouchesRows || upserts.isNotEmpty || removed.isNotEmpty) &&
         _admits(version, before.rowsFloor);
     final bool bulksAdmitted =
         bulks.isNotEmpty && _admits(version, before.bulksFloor);
@@ -275,9 +278,13 @@ class DownloadSyncStore extends Notifier<DownloadSyncState> {
 
   /// Respuesta de una acción: filas (descarga, cancelación) o lotes (lote),
   /// cada una bajo su suelo; es lo que impide que una foto anterior deshaga su
-  /// efecto.
+  /// efecto. [rows] marca la respuesta de una acción sobre una fila (descarga,
+  /// cancelación, reintento): sube el suelo de filas con su [version] aunque no
+  /// traiga ninguna. No se construye una fila a partir del cuerpo del job: el
+  /// `row_state` es del servidor y aquí no se recalcula.
   void applyActionResponse({
     required int? version,
+    bool rows = false,
     List<DownloadListRow> upserts = const <DownloadListRow>[],
     List<RemovedDownloadRow> removed = const <RemovedDownloadRow>[],
     List<Map<String, Object?>> bulks = const <Map<String, Object?>>[],
@@ -288,6 +295,7 @@ class DownloadSyncStore extends Notifier<DownloadSyncState> {
       removed: removed,
       bulks: bulks,
       summary: null,
+      alwaysTouchesRows: rows,
     );
   }
 

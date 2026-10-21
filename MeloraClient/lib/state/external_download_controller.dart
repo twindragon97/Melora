@@ -20,6 +20,7 @@ import '../data/api/external_download_repository.dart';
 import '../domain/session.dart';
 import '../domain/track.dart';
 import '../ui/strings/app_strings.dart';
+import 'download_sync_store.dart';
 import 'session_controller.dart';
 import 'toast_controller.dart';
 
@@ -218,6 +219,9 @@ class ExternalDownloadController extends Notifier<ExternalDownloadState> {
       ..remove(videoId);
     switch (result) {
       case ExternalDownloadSuccess(:final response):
+        ref
+            .read(downloadSyncStoreProvider.notifier)
+            .applyActionResponse(version: response.version, rows: true);
         state = ExternalDownloadState(
           inFlightVideoIds: inFlight,
           availabilityByVideoId: <String, Availability>{

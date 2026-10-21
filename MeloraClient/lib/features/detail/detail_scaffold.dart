@@ -35,6 +35,7 @@ import '../../domain/track.dart';
 import '../../domain/track_list.dart';
 import '../../mock/mock_catalog.dart' as mock_catalog;
 import '../../state/catalog_controller.dart';
+import '../../state/download_sync_store.dart';
 import '../../state/external_album_live_rows.dart'
     show catalogDownloadRequestedProvider;
 import '../../state/library_saves_controller.dart';
@@ -1064,6 +1065,11 @@ Future<void> requestRealDownload(
 
   switch (result) {
     case RequestDownloadSuccess(:final response):
+      // Antes que nada: sube el suelo de filas del almacén, para que una
+      // lectura que salió antes de esta acción no la deshaga (M19 C4i1).
+      ref
+          .read(downloadSyncStoreProvider.notifier)
+          .applyActionResponse(version: response.version, rows: true);
       // El toast decía la verdad y la fila no (hallazgo del owner, M13): la
       // respuesta ya trae el estado del job, así que la fila se actualiza
       // con lo mismo que el toast acaba de anunciar, sin volver a pedir
@@ -1158,6 +1164,7 @@ Future<void> _cancelRealDownload(
     return;
   }
 
+  final String? requesterId = ref.read(sessionControllerProvider).user?.id;
   final DownloadsRepository repository = ref.read(downloadsRepositoryProvider);
   final DownloadListResult listResult = await repository.listDownloads(
     baseUrl: baseUrl,
@@ -1182,12 +1189,16 @@ Future<void> _cancelRealDownload(
     baseUrl: baseUrl,
     jobId: jobId,
   );
-  if (!context.mounted) {
+  if (!context.mounted ||
+      ref.read(sessionControllerProvider).user?.id != requesterId) {
     return;
   }
 
   switch (cancelResult) {
-    case CancelDownloadSuccess():
+    case CancelDownloadSuccess(:final response):
+      ref
+          .read(downloadSyncStoreProvider.notifier)
+          .applyActionResponse(version: response.version, rows: true);
       // Encontrarla en `listDownloads` ya confirmó que el job es del
       // usuario (comentario de la función); el `200` de `cancel` es lo que
       // confirma que la petición se mandó y el servidor la procesó. Entre

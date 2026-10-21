@@ -63,6 +63,10 @@ class _FakeDownloads
   final List<String> cancelled = <String>[];
   final List<Map<String, String>> retried = <Map<String, String>>[];
 
+  /// `version` que traen las respuestas de cancelar y de reintentar.
+  int? cancelVersion;
+  int? retryVersion;
+
   @override
   Future<DownloadListResult> listDownloadRows({required String baseUrl}) async {
     rowReads.add(baseUrl);
@@ -103,8 +107,8 @@ class _FakeDownloads
   }) async {
     expect(baseUrl, 'http://melora.test');
     cancelled.add(jobId);
-    return const CancelDownloadSuccess(
-      CancelDownloadResponse(result: 'cancelled'),
+    return CancelDownloadSuccess(
+      CancelDownloadResponse(result: 'cancelled', version: cancelVersion),
     );
   }
 
@@ -126,8 +130,11 @@ class _FakeDownloads
     expect(baseUrl, 'http://melora.test');
     expect(origin, explicitDownloadOrigin);
     retried.add(<String, String>{'track': trackId, 'variant': variantKey});
-    return const RequestDownloadSuccess(
-      RequestDownloadResponse(result: DownloadResult.created),
+    return RequestDownloadSuccess(
+      RequestDownloadResponse(
+        result: DownloadResult.created,
+        version: retryVersion,
+      ),
     );
   }
 }
@@ -842,6 +849,126 @@ void main() {
       expect(scheduler.scheduled, isNotEmpty, reason: 'la insignia cuenta');
       expect(repo.summaryReads, hasLength(2));
     });
+  });
+
+  group('M19 C4i1: las respuestas de accion suben el suelo de filas', () {
+    test(
+      'criterio M14: una lectura anterior al cancel no resucita la fila',
+      () async {
+        final ProviderContainer container = build();
+        final DownloadSyncStore store = container.read(
+          downloadSyncStoreProvider.notifier,
+        );
+        store.applySnapshot(
+          version: 10,
+          rows: <DownloadListRow>[_row('j9', DownloadRowState.matching)],
+          summary: const DownloadRowsSummary(matching: 1),
+        );
+        repo.held = <Completer<DownloadListResult>>[];
+        showRows(container);
+        await pumpEventQueue();
+        expect(
+          repo.held,
+          hasLength(1),
+          reason: 'la lectura vieja sale y espera',
+        );
+
+        repo.cancelVersion = 11;
+        final Future<bool> cancelling = container
+            .read(serverDownloadsProvider.notifier)
+            .cancel(_row('j9', DownloadRowState.matching));
+        await pumpEventQueue();
+        expect(container.read(downloadSyncStoreProvider).rowsFloor, 11);
+        expect(repo.held, hasLength(2), reason: 'la relectura del cancel');
+
+        // Llega la lectura anterior: v10, con la fila todavia en matching.
+        repo.held![0].complete(
+          DownloadListSuccess(
+            DownloadListResponse(
+              items: const <DownloadInfoResponse>[],
+              rows: <DownloadListRow>[
+                _row('j9', DownloadRowState.matching, trackId: 'viejo'),
+              ],
+              version: 10,
+            ),
+          ),
+        );
+        await pumpEventQueue();
+        expect(
+          container
+              .read(downloadSyncStoreProvider)
+              .rows
+              .values
+              .map((DownloadListRow r) => r.trackId),
+          <String?>['t1'],
+          reason: 'la lectura v10 se descarta, no repinta',
+        );
+
+        // La relectura posterior: v11 sin la fila.
+        repo.held![1].complete(
+          const DownloadListSuccess(
+            DownloadListResponse(
+              items: <DownloadInfoResponse>[],
+              rows: <DownloadListRow>[],
+              version: 11,
+            ),
+          ),
+        );
+        expect(await cancelling, isTrue);
+        await pumpEventQueue();
+        expect(container.read(downloadSyncStoreProvider).rows, isEmpty);
+        expect(container.read(downloadSyncStoreProvider).rowsFloor, 11);
+      },
+    );
+
+    test(
+      'la respuesta de reintentar sube el suelo antes de la relectura',
+      () async {
+        repo.version = 3;
+        final ProviderContainer container = build();
+        container.read(downloadSyncStoreProvider);
+        showRows(container);
+        await pumpEventQueue();
+
+        repo.retryVersion = 8;
+        repo.held = <Completer<DownloadListResult>>[];
+        final Future<bool> retrying = container
+            .read(serverDownloadsProvider.notifier)
+            .retry(_row('j1', DownloadRowState.failed));
+        await pumpEventQueue();
+        expect(container.read(downloadSyncStoreProvider).rowsFloor, 8);
+        repo.held![0].complete(
+          const DownloadListSuccess(
+            DownloadListResponse(
+              items: <DownloadInfoResponse>[],
+              rows: <DownloadListRow>[],
+              version: 8,
+            ),
+          ),
+        );
+        expect(await retrying, isTrue);
+      },
+    );
+
+    test(
+      'sin version en la respuesta (servidor viejo) todo sigue igual',
+      () async {
+        repo.version = 3;
+        final ProviderContainer container = build();
+        container.read(downloadSyncStoreProvider);
+        showRows(container);
+        await pumpEventQueue();
+
+        repo.version = 4;
+        expect(
+          await container
+              .read(serverDownloadsProvider.notifier)
+              .cancel(_row('j9', DownloadRowState.downloading)),
+          isTrue,
+        );
+        expect(container.read(downloadSyncStoreProvider).rowsFloor, 4);
+      },
+    );
   });
 }
 

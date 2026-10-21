@@ -36,6 +36,7 @@ import 'package:melora_client/state/playback_controller.dart';
 import 'package:melora_client/state/real_audio_playback_provider.dart';
 import 'package:melora_client/state/private_session_controller.dart';
 import 'package:melora_client/state/search_query_controller.dart';
+import 'package:melora_client/state/realtime_channel_controller.dart';
 import 'package:melora_client/state/session_controller.dart';
 import 'package:melora_client/state/toast_controller.dart';
 import 'package:melora_client/state/ui_flags_controller.dart';
@@ -44,6 +45,7 @@ import 'package:melora_client/ui/strings/app_strings.dart';
 import '../support/fake_auth_repository.dart';
 import '../support/fake_external_download_repository.dart';
 import '../support/fake_handshake_repository.dart';
+import '../support/realtime_fakes.dart' show StoppedRealtimeChannel;
 import '../support/fake_real_audio_playback.dart';
 import '../support/fake_token_store.dart';
 
@@ -217,6 +219,7 @@ ProviderContainer _containerWith(
   final _FakeSessionServer sessionServer = _FakeSessionServer(_threeSessions());
   return ProviderContainer(
     overrides: [
+      realtimeChannelControllerProvider.overrideWith(StoppedRealtimeChannel.new),
       handshakeRepositoryProvider.overrideWithValue(
         FakeHandshakeRepository(handler),
       ),

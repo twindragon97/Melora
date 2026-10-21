@@ -136,6 +136,7 @@ class RequestDownloadResponse {
     required this.result,
     this.track,
     this.download,
+    this.version,
   });
 
   factory RequestDownloadResponse.fromJson(Map<String, dynamic> json) {
@@ -152,10 +153,15 @@ class RequestDownloadResponse {
       download: downloadJson is Map<String, dynamic>
           ? DownloadInfoResponse.fromJson(downloadJson)
           : null,
+      version: _optionalInt(json['version']),
     );
   }
 
   final DownloadResult result;
+
+  /// `version` de la raíz (M19): la del estado de descargas tras esta acción;
+  /// `null` en un servidor que no la manda.
+  final int? version;
 
   /// Solo presente cuando [result] es [DownloadResult.alreadyInPool].
   final TrackResponse? track;
@@ -196,15 +202,19 @@ class RequestDownloadResponse {
 /// no es del usuario -- el servidor no distingue las dos cosas a propósito,
 /// y este cliente tampoco lo intenta.
 class CancelDownloadResponse {
-  const CancelDownloadResponse({required this.result});
+  const CancelDownloadResponse({required this.result, this.version});
 
   factory CancelDownloadResponse.fromJson(Map<String, dynamic> json) {
     return CancelDownloadResponse(
       result: _requireString(json, 'result', 'CancelDownloadResponse'),
+      version: _optionalInt(json['version']),
     );
   }
 
   final String result;
+
+  /// `version` de la raíz (M19); `null` si el servidor no la manda.
+  final int? version;
 }
 
 /// Cuerpo `200` de `GET /me/downloads`: solo las solicitudes del usuario que

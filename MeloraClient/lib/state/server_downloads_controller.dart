@@ -477,6 +477,11 @@ class ServerDownloadsController
       return false;
     }
     final bool succeeded = result is CancelDownloadSuccess;
+    if (result case CancelDownloadSuccess(:final response)) {
+      ref
+          .read(downloadSyncStoreProvider.notifier)
+          .applyActionResponse(version: response.version, rows: true);
+    }
     if (succeeded) {
       await refresh();
     }
@@ -508,6 +513,11 @@ class ServerDownloadsController
       return false;
     }
     final bool succeeded = result is RequestDownloadSuccess;
+    if (result case RequestDownloadSuccess(:final response)) {
+      ref
+          .read(downloadSyncStoreProvider.notifier)
+          .applyActionResponse(version: response.version, rows: true);
+    }
     if (succeeded) {
       await refresh();
     }
