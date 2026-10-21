@@ -286,4 +286,44 @@ void main() {
       contains(TrackAction.download),
     );
   });
+
+  test('R18-L1: un notAvailable local (sondeo cancelled) ofrece Download con '
+      'permiso, nada sin él; en vuelo sigue sin acciones', () {
+    final TrackListItem item = externalTrackListItem(_row());
+    final String id = item.track.id;
+    ExternalDownloadState local(Availability a) => ExternalDownloadState(
+      availabilityByVideoId: <String, Availability>{id: a},
+    );
+    const Set<Permission> allowed = <Permission>{Permission.downloadsRequest};
+
+    expect(
+      externalItemWithDownloadState(
+        item,
+        local(Availability.notAvailable),
+        permissions: allowed,
+      ).availableActions,
+      <TrackAction>[TrackAction.download],
+    );
+    expect(
+      externalItemWithDownloadState(
+        item,
+        local(Availability.notAvailable),
+        permissions: const <Permission>{},
+      ).availableActions,
+      isEmpty,
+    );
+    expect(
+      externalItemWithDownloadState(
+        item,
+        ExternalDownloadState(
+          inFlightVideoIds: <String>{id},
+          availabilityByVideoId: <String, Availability>{
+            id: Availability.notAvailable,
+          },
+        ),
+        permissions: allowed,
+      ).availableActions,
+      isEmpty,
+    );
+  });
 }

@@ -1287,6 +1287,13 @@ abstract final class AppStrings {
       '“$title” is not on your server yet. Melora will download it so you can '
       'play it.';
   static const String downloadConfirmAction = 'Download';
+
+  /// Misma hoja cuando la acción de la fila es Try again (fila `failed`).
+  static const String retryConfirmTitle = 'Try downloading again?';
+  static String retryConfirmMessage(String title) =>
+      '“$title” failed to download before. Melora will try to download it '
+      'again.';
+  static const String retryConfirmAction = actionRetryDownload;
   static const String downloadRequested = 'Added to your downloads';
 
   /// Toast al pedir una descarga, con el formato del prototipo
@@ -1311,11 +1318,11 @@ abstract final class AppStrings {
       '“$title” is already on your server';
 
   /// `previous_failure_skipped`: el servidor no reintenta solo una descarga
-  /// que ya le falló a este usuario. "Retry download" es la acción del menú
-  /// de la pista (todavía mock, `D-82`), no algo que este toast dispare por
-  /// sí mismo.
+  /// que ya le falló a este usuario. Sale cuando un Download sin reintento
+  /// explícito se topa con ese fallo previo; el remedio es el Try again de la
+  /// fila ([actionRetryDownload]), que este aviso no dispara por sí mismo.
   static String downloadPreviousFailureSkipped(String title) =>
-      '“$title” failed before. Use “Retry download” to try again.';
+      '“$title” failed before. Use “Try again” to retry it.';
 
   /// `403` de `POST /me/downloads`: mismo permiso que `downloads.request`
   /// retirado, mismo texto que [needsPickNotAllowed].

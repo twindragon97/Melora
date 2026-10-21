@@ -92,21 +92,27 @@ DownloadListRow _failedRow({required String? trackId}) => DownloadListRow(
 class _FailedStore extends SnapshotReceivedStore {
   _FailedStore(this.row);
 
-  final DownloadListRow row;
+  final DownloadListRow? row;
 
   @override
-  DownloadSyncState build() => super.build().copyWith(
-    rows: <String, DownloadListRow>{row.key: row},
-    externalKeys: row.trackId == null
-        ? const <String, String>{}
-        : <String, String>{'vid-9': row.key},
-  );
+  DownloadSyncState build() {
+    final DownloadListRow? stored = row;
+    if (stored == null) {
+      return super.build();
+    }
+    return super.build().copyWith(
+      rows: <String, DownloadListRow>{stored.key: stored},
+      externalKeys: stored.trackId == null
+          ? const <String, String>{}
+          : <String, String>{'vid-9': stored.key},
+    );
+  }
 }
 
 Future<(FakeExternalDownloadRepository, _RetryRecorder)> _pumpAlbum(
   WidgetTester tester,
   MeloraShell shell, {
-  required DownloadListRow row,
+  required DownloadListRow? row,
   Set<Permission> permissions = const <Permission>{Permission.downloadsRequest},
 }) async {
   tester.view.physicalSize = shell == MeloraShell.desktop
@@ -223,6 +229,36 @@ void main() {
 
         expect(external.videoIds, <String>['vid-9']);
         expect(retry.calls, isEmpty);
+      });
+
+      testWidgets('R18-M3: tocar la fila failed abre la hoja de reintento, no '
+          'la de Download', (tester) async {
+        final (FakeExternalDownloadRepository external, _RetryRecorder retry) =
+            await _pumpAlbum(tester, shell, row: _failedRow(trackId: 't9'));
+
+        await tester.tap(find.text('Only On Provider'));
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 1));
+
+        expect(find.text(AppStrings.retryConfirmTitle), findsOneWidget);
+        expect(find.text(AppStrings.downloadConfirmTitle), findsNothing);
+        await tester.tap(find.text(AppStrings.retryConfirmAction).last);
+        await tester.pump();
+        await tester.pump();
+        expect(retry.calls, <(String, String)>[('t9', 'v1')]);
+        expect(external.videoIds, isEmpty);
+      });
+
+      testWidgets('R18-M3: tocar una fila no disponible sigue abriendo la '
+          'hoja de Download', (tester) async {
+        await _pumpAlbum(tester, shell, row: null);
+
+        await tester.tap(find.text('Only On Provider'));
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 1));
+
+        expect(find.text(AppStrings.downloadConfirmTitle), findsOneWidget);
+        expect(find.text(AppStrings.retryConfirmTitle), findsNothing);
       });
 
       testWidgets('sin downloads.request la fila sin identificar tampoco '

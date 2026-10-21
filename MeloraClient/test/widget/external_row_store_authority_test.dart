@@ -252,20 +252,23 @@ void main() {
       'ofrece Download aunque la página la traiga failed', (tester) async {
     await failedInStoreAndOnPage(tester, canRequestDownloads: false);
 
-    expect(find.text(AppStrings.downloadConfirmAction), findsNothing);
+    expect(find.text(AppStrings.retryConfirmAction), findsNothing);
   });
 
   testWidgets('C9d-2 (control): con downloads.request la misma fila failed '
       'sí ofrece Download', (tester) async {
     await failedInStoreAndOnPage(tester, canRequestDownloads: true);
 
-    expect(find.text(AppStrings.downloadConfirmAction), findsWidgets);
+    expect(find.text(AppStrings.retryConfirmAction), findsWidgets);
   });
 
-  Future<void> requestNine(WidgetTester tester) async {
+  Future<void> requestNine(
+    WidgetTester tester, {
+    String confirm = AppStrings.downloadConfirmAction,
+  }) async {
     await tester.tap(find.text('Nine'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text(AppStrings.downloadConfirmAction).last);
+    await tester.tap(find.text(confirm).last);
     await tester.pump();
   }
 
@@ -297,7 +300,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 50));
     expect(find.text(_label(Availability.failed)), findsOneWidget);
 
-    await requestNine(tester);
+    await requestNine(tester, confirm: AppStrings.retryConfirmAction);
     await tester.pumpAndSettle();
     expect(repository.videoIds, <String>[_video, _video]);
   });
@@ -323,7 +326,7 @@ void main() {
     await tester.pump();
     expect(find.text(_label(Availability.failed)), findsOneWidget);
 
-    await requestNine(tester);
+    await requestNine(tester, confirm: AppStrings.retryConfirmAction);
     await tester.pumpAndSettle();
     expect(repository.videoIds, <String>[_video, _video]);
   });

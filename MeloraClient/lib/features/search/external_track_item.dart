@@ -69,9 +69,12 @@ TrackListItem externalItemWithDownloadState(
   }
   final TrackListItem withState = item.copyWith(
     availability: availability,
-    availableActions: availability == Availability.failed
-        ? const <TrackAction>[TrackAction.retryDownload]
-        : const <TrackAction>[],
+    availableActions: switch (availability) {
+      Availability.failed => const <TrackAction>[TrackAction.retryDownload],
+      // Un sondeo con `cancelled` deja la pista ausente: se puede pedir otra vez.
+      Availability.notAvailable => const <TrackAction>[TrackAction.download],
+      _ => const <TrackAction>[],
+    },
   );
   // Un `failed` local (el sondeo por job acabó mal) sin fila en el almacén
   // ofrece Try again igual que toda fila externa `failed`.

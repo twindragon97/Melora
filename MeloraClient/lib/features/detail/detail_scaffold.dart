@@ -1270,17 +1270,24 @@ void _confirmDownload(
   WidgetRef ref,
   TrackListItem item, {
   VoidCallback? onConfirm,
+  bool isRetry = false,
 }) {
   showMeloraSheet<void>(
     context: context,
-    title: AppStrings.downloadConfirmTitle,
-    subtitle: AppStrings.downloadConfirmMessage(item.track.title),
+    title: isRetry
+        ? AppStrings.retryConfirmTitle
+        : AppStrings.downloadConfirmTitle,
+    subtitle: isRetry
+        ? AppStrings.retryConfirmMessage(item.track.title)
+        : AppStrings.downloadConfirmMessage(item.track.title),
     // Es una confirmacion: en movil necesita su boton de cancelar, y en
     // escritorio lo pone la propia hoja.
     cancelOnMobile: true,
     children: <Widget>[
       PrimaryButton(
-        label: AppStrings.downloadConfirmAction,
+        label: isRetry
+            ? AppStrings.retryConfirmAction
+            : AppStrings.downloadConfirmAction,
         size: ButtonSize.medium,
         shell: MeloraShell.mobile,
         onPressed: () {
@@ -1319,6 +1326,7 @@ VoidCallback? externalRowTapHandler(
     ref,
     shown,
     onConfirm: () => unawaited(handleExternalAction(ref, shown, action)),
+    isRetry: action == TrackAction.retryDownload,
   );
 }
 
