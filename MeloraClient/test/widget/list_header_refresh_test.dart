@@ -316,11 +316,13 @@ void main() {
         () => refreshes++,
       );
 
+      // Con una fila de otra pista: una foto del canal idéntica no relee
+      // (R14-M3), y esta ha de cambiar algo.
       container
           .read(downloadSyncStoreProvider.notifier)
           .applySnapshot(
             version: 1,
-            rows: const <DownloadListRow>[],
+            rows: <DownloadListRow>[_row('zzz', DownloadRowState.failed)],
             summary: const DownloadRowsSummary(),
           );
       await tester.pump(const Duration(seconds: 3));

@@ -18,7 +18,9 @@ import 'package:melora_client/domain/track.dart' show Availability;
 import 'package:melora_client/features/search/external_album_screen.dart';
 import 'package:melora_client/features/search/external_artist_screen.dart';
 import 'package:melora_client/state/download_sync_store.dart';
-import '../support/realtime_fakes.dart' show storeHasAuthority;
+import 'package:melora_client/state/realtime_channel_controller.dart'
+    show realtimeChannelControllerProvider;
+import '../support/realtime_fakes.dart' show OpenRealtimeChannel;
 import 'package:melora_client/state/playback_controller.dart';
 import 'package:melora_client/state/server_downloads_controller.dart'
     show serverDownloadsPollSchedulerProvider;
@@ -43,6 +45,23 @@ final String _queuedLabel = AppStrings.availabilityLabel(
   Availability.queued,
   MeloraShell.mobile,
 );
+
+/// Almacén que ya tiene la foto con [seed]: con el canal abierto y foto, el
+/// lector de `view=rows` no lee al montarse (R14-M3), así que las filas
+/// iniciales entran por aquí y no por el repositorio.
+class _SeededStore extends DownloadSyncStore {
+  _SeededStore(this.seed);
+
+  final List<DownloadListRow> seed;
+
+  @override
+  DownloadSyncState build() => super.build().copyWith(
+    hasRowsSnapshot: true,
+    rows: <String, DownloadListRow>{
+      for (final DownloadListRow row in seed) row.key: row,
+    },
+  );
+}
 
 DownloadListRow _row(
   DownloadRowState rowState, {
@@ -132,7 +151,10 @@ Future<ProviderContainer> _pump(
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
-        ...storeHasAuthority,
+        realtimeChannelControllerProvider.overrideWith(OpenRealtimeChannel.new),
+        downloadSyncStoreProvider.overrideWith(
+          () => _SeededStore(pageRows),
+        ),
         ...quietDownloadsSync,
         platformOverrideProvider.overrideWithValue(shell),
         toastSchedulerProvider.overrideWithValue((_, _) {}),

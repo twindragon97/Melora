@@ -308,6 +308,19 @@ class DownloadRowsSummary {
 
   /// La cifra de la insignia (spec §5): el grupo "Queued" incluye matching.
   int get activeCount => downloading + queued + matching;
+
+  @override
+  bool operator ==(Object other) =>
+      other is DownloadRowsSummary &&
+      other.downloading == downloading &&
+      other.queued == queued &&
+      other.matching == matching &&
+      other.needsPick == needsPick &&
+      other.failed == failed;
+
+  @override
+  int get hashCode =>
+      Object.hash(downloading, queued, matching, needsPick, failed);
 }
 
 /// `row_state` de una fila de `GET /me/downloads` (M14 S8). Un valor ausente
@@ -463,6 +476,41 @@ class DownloadListRow {
       attempt: attempt,
       progressSeq: progressSeq,
     );
+  }
+
+  /// ¿Las dos filas dicen lo mismo? Campo a campo, sin `==` de valor: la
+  /// identidad de una fila importa a quien la guarda en un mapa. Al añadir un
+  /// campo hay que añadirlo aquí, o una foto idéntica lo ocultaría.
+  bool hasSameContentAs(DownloadListRow other) {
+    final DownloadDisplaySnapshot? mine = displaySnapshot;
+    final DownloadDisplaySnapshot? theirs = other.displaySnapshot;
+    final bool sameSnapshot = mine == null || theirs == null
+        ? mine == theirs
+        : mine.title == theirs.title &&
+              mine.durationMs == theirs.durationMs &&
+              mine.thumbnail == theirs.thumbnail &&
+              mine.artists.length == theirs.artists.length &&
+              Iterable<int>.generate(
+                mine.artists.length,
+              ).every((int i) => mine.artists[i] == theirs.artists[i]);
+    return sameSnapshot &&
+        jobId == other.jobId &&
+        trackId == other.trackId &&
+        variantKey == other.variantKey &&
+        state == other.state &&
+        rowState == other.rowState &&
+        phase == other.phase &&
+        bytesDone == other.bytesDone &&
+        bytesTotal == other.bytesTotal &&
+        percent == other.percent &&
+        speedBps == other.speedBps &&
+        etaS == other.etaS &&
+        failureReason == other.failureReason &&
+        failureClass == other.failureClass &&
+        resolutionId == other.resolutionId &&
+        externalVideoId == other.externalVideoId &&
+        attempt == other.attempt &&
+        progressSeq == other.progressSeq;
   }
 
   /// Clave de fila del servidor (`merge_download_rows._key`).

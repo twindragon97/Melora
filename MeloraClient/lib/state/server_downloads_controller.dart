@@ -32,8 +32,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../app/layout_resolver.dart';
 import '../data/api/downloads_repository.dart';
 import '../data/api/downloads_responses.dart';
+import '../data/api/realtime_channel.dart' show RealtimeOpen;
 import 'download_sync_store.dart';
 import 'polling_lifecycle.dart';
+import 'realtime_channel_controller.dart';
 import 'server_catalog_controller.dart'
     show
         AlbumPollScheduler,
@@ -202,12 +204,25 @@ abstract class _PollingController<S> extends Notifier<S> {
     );
     listenToCadence();
     final int generation = _generation;
+    final S? seed = seedFromStore();
+    if (seed != null) {
+      // El canal ya dio la foto: no se lee al montar, pero el respaldo sigue
+      // programado.
+      if (!_isPaused) {
+        scheduleMicrotask(() => _scheduleNext(generation));
+      }
+      return seed;
+    }
     if (!_isPaused) {
       // No se escribe `state` durante `build`.
       scheduleMicrotask(() => _poll(generation));
     }
     return initialState;
   }
+
+  /// El estado inicial cuando el almacén ya tiene lo que la primera lectura
+  /// traería; `null` si hay que leer.
+  S? seedFromStore() => null;
 
   /// Público para las pruebas; en producción lo llama el observador.
   void onLifecycleChanged(AppLifecycleState lifecycle) {
@@ -422,6 +437,23 @@ class ServerDownloadsController
   @override
   ServerDownloadsState withError(ServerDownloadsState current) =>
       current.copyWith(hasError: true);
+
+  /// Canal abierto y foto en el almacén (R14-M3): la pantalla monta con esas
+  /// filas, ya cargadas, sin pedir `view=rows`.
+  @override
+  ServerDownloadsState? seedFromStore() {
+    final DownloadSyncState sync = ref.read(downloadSyncStoreProvider);
+    if (ref.read(realtimeChannelControllerProvider) is! RealtimeOpen ||
+        !sync.hasRowsSnapshot) {
+      return null;
+    }
+    return ServerDownloadsState(
+      rows: sync.rows.values.toList(),
+      isLoaded: true,
+      version: sync.rowsFloor,
+      summary: sync.summary,
+    );
+  }
 
   /// El almacén recibe la misma lectura que la pantalla. El resumen es el de la
   /// raíz de la respuesta; solo si falta se deriva de las filas. Los lotes no

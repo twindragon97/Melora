@@ -269,6 +269,42 @@ class DownloadSyncStore extends Notifier<DownloadSyncState> {
             for (final MapEntry<String, String> gone in before.departed.entries)
               if (!snapshotKeys.contains(gone.key)) gone.key: gone.value,
           };
+    final Map<String, DownloadListRow> admittedRows = rowsAdmitted
+        ? <String, DownloadListRow>{
+            for (final DownloadListRow row in rows)
+              row.key: _keepingNewerProgress(row, before.rows[row.key]),
+          }
+        : before.rows;
+    // El índice sigue a `departed`: una fila que sale conserva su entrada
+    // mientras el puente la necesite.
+    final Map<String, String> admittedExternalKeys = rowsAdmitted
+        ? <String, String>{
+            for (final MapEntry<String, String> entry
+                in before.externalKeys.entries)
+              if (departed.containsKey(entry.value)) entry.key: entry.value,
+            for (final DownloadListRow row in rows)
+              if (_isIndexed(row.trackId, row.externalVideoId))
+                row.externalVideoId!: row.key,
+          }
+        : before.externalKeys;
+    final List<Map<String, Object?>> admittedBulks = bulksAdmitted
+        ? bulks
+        : before.bulks;
+    final DownloadRowsSummary admittedSummary = summaryAdmitted
+        ? summary
+        : before.summary;
+
+    // Una foto igual a lo que ya hay no cambia nada salvo los suelos (R14-M3):
+    // los mapas conservan su identidad y las revisiones no suben, para que las
+    // listas no relean. Si la del canal vacía un `departed` no vacío, no es
+    // igual: la regla c de la spec §3 manda releer.
+    final bool isUnchanged =
+        (before.hasRowsSnapshot || !rowsAdmitted) &&
+        _sameRows(admittedRows, before.rows) &&
+        mapEquals(admittedExternalKeys, before.externalKeys) &&
+        mapEquals(departed, before.departed) &&
+        _sameJson(admittedBulks, before.bulks) &&
+        admittedSummary == before.summary;
     state = DownloadSyncState(
       rowsFloor: rowsAdmitted
           ? _raised(version, before.rowsFloor)
@@ -280,35 +316,57 @@ class DownloadSyncStore extends Notifier<DownloadSyncState> {
       summaryFloor: summaryAdmitted
           ? _raised(version, before.summaryFloor)
           : before.summaryFloor,
-      rows: rowsAdmitted
-          ? <String, DownloadListRow>{
-              for (final DownloadListRow row in rows)
-                row.key: _keepingNewerProgress(row, before.rows[row.key]),
-            }
-          : before.rows,
-      departed: departed,
-      // El índice sigue a `departed`: una fila que sale conserva su entrada
-      // mientras el puente la necesite.
-      externalKeys: rowsAdmitted
-          ? <String, String>{
-              for (final MapEntry<String, String> entry
-                  in before.externalKeys.entries)
-                if (departed.containsKey(entry.value)) entry.key: entry.value,
-              for (final DownloadListRow row in rows)
-                if (_isIndexed(row.trackId, row.externalVideoId))
-                  row.externalVideoId!: row.key,
-            }
-          : before.externalKeys,
-      bulks: bulksAdmitted ? bulks : before.bulks,
-      summary: summaryAdmitted ? summary : before.summary,
-      structuralRevision: rowsAdmitted || bulksAdmitted
+      rows: isUnchanged ? before.rows : admittedRows,
+      departed: isUnchanged ? before.departed : departed,
+      externalKeys: isUnchanged ? before.externalKeys : admittedExternalKeys,
+      bulks: isUnchanged ? before.bulks : admittedBulks,
+      summary: admittedSummary,
+      structuralRevision: !isUnchanged && (rowsAdmitted || bulksAdmitted)
           ? before.structuralRevision + 1
           : before.structuralRevision,
-      resyncRevision: isFromChannel
+      resyncRevision: isFromChannel && !isUnchanged
           ? before.resyncRevision + 1
           : before.resyncRevision,
     );
     return rowsAdmitted;
+  }
+
+  static bool _sameRows(
+    Map<String, DownloadListRow> next,
+    Map<String, DownloadListRow> current,
+  ) {
+    if (identical(next, current)) {
+      return true;
+    }
+    if (next.length != current.length) {
+      return false;
+    }
+    for (final MapEntry<String, DownloadListRow> entry in next.entries) {
+      final DownloadListRow? known = current[entry.key];
+      if (known == null || !known.hasSameContentAs(entry.value)) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  /// Igualdad de valores JSON (mapas, listas y escalares): los lotes llegan
+  /// tal como los manda el servidor.
+  static bool _sameJson(Object? a, Object? b) {
+    if (a is Map && b is Map) {
+      return a.length == b.length &&
+          a.entries.every(
+            (MapEntry<dynamic, dynamic> e) =>
+                b.containsKey(e.key) && _sameJson(e.value, b[e.key]),
+          );
+    }
+    if (a is List && b is List) {
+      return a.length == b.length &&
+          Iterable<int>.generate(
+            a.length,
+          ).every((int i) => _sameJson(a[i], b[i]));
+    }
+    return a == b;
   }
 
   /// Solo los contadores (`GET /me/downloads?view=summary`, la insignia), bajo

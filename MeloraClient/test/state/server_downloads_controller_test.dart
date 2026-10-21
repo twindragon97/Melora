@@ -559,6 +559,51 @@ void main() {
       );
     });
 
+    test(
+      'R14-M3: canal abierto con foto, montar no lee y sale cargado',
+      () async {
+        final ProviderContainer container = build();
+        (container.read(realtimeChannelControllerProvider.notifier)
+                as _FakeChannel)
+            .set(const RealtimeOpen());
+        container
+            .read(downloadSyncStoreProvider.notifier)
+            .applySnapshot(
+              version: 4,
+              rows: <DownloadListRow>[_row('j1', DownloadRowState.queued)],
+              summary: const DownloadRowsSummary(queued: 1),
+            );
+        final ProviderSubscription<ServerDownloadsState> rows = showRows(
+          container,
+        );
+        await pumpEventQueue();
+
+        expect(repo.rowReads, isEmpty);
+        expect(rows.read().isLoaded, isTrue);
+        expect(rows.read().rows, hasLength(1));
+        expect(
+          scheduler.scheduled.last.delay,
+          kFallbackIntervalChannelOpen,
+          reason: 'el respaldo sigue programado',
+        );
+      },
+    );
+
+    test('R14-M3: sin canal, aunque haya foto, monta leyendo', () async {
+      final ProviderContainer container = build();
+      container
+          .read(downloadSyncStoreProvider.notifier)
+          .applySnapshot(
+            version: 4,
+            rows: <DownloadListRow>[_row('j1', DownloadRowState.queued)],
+            summary: const DownloadRowsSummary(queued: 1),
+          );
+      showRows(container);
+      await pumpEventQueue();
+
+      expect(repo.rowReads, hasLength(1));
+    });
+
     test('sin intervalo no se programa; al tenerlo, lee ya', () async {
       final ProviderContainer container = build(visible: false);
       showRows(container);

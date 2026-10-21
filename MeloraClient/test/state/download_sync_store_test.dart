@@ -575,7 +575,9 @@ void main() {
 
         await channelSnapshot(3, <Map<String, Object?>>[rowJson()]);
         expect(current().resyncRevision, 1);
-        await channelSnapshot(4, <Map<String, Object?>>[rowJson()]);
+        await channelSnapshot(4, <Map<String, Object?>>[
+          rowJson(rowState: 'downloading'),
+        ]);
         expect(current().resyncRevision, 2);
       },
     );
@@ -809,6 +811,60 @@ void main() {
       ]);
       expect(current().rows[t1Key]!.jobId, 'j2');
       expect(current().rows[t1Key]!.percent, 30);
+    });
+  });
+
+  group('foto igual (M19 C9c-a, R14-M3)', () {
+    test(
+      'canal: una foto identica conserva mapas y no sube revisiones',
+      () async {
+        await channelSnapshot(1, <Map<String, Object?>>[rowJson()]);
+        final DownloadSyncState before = current();
+        await channelSnapshot(2, <Map<String, Object?>>[rowJson()]);
+        final DownloadSyncState after = current();
+
+        expect(identical(after.rows, before.rows), isTrue);
+        expect(identical(after.externalKeys, before.externalKeys), isTrue);
+        expect(identical(after.departed, before.departed), isTrue);
+        expect(after.structuralRevision, before.structuralRevision);
+        expect(after.resyncRevision, before.resyncRevision);
+        expect(after.rowsFloor, 2, reason: 'el suelo sube igual');
+      },
+    );
+
+    test('canal: una foto que vacia departed sube resyncRevision', () async {
+      await channelSnapshot(1, <Map<String, Object?>>[rowJson()]);
+      changed(2, removed: const <RemovedDownloadRow>[t1Gone]);
+      expect(current().departed, isNotEmpty);
+      final DownloadSyncState before = current();
+      await channelSnapshot(3, <Map<String, Object?>>[]);
+
+      expect(current().departed, isEmpty);
+      expect(current().resyncRevision, before.resyncRevision + 1);
+    });
+
+    test('canal: una foto con una fila distinta si sube', () async {
+      await channelSnapshot(1, <Map<String, Object?>>[rowJson()]);
+      final DownloadSyncState before = current();
+      await channelSnapshot(2, <Map<String, Object?>>[
+        rowJson(rowState: 'downloading'),
+      ]);
+
+      expect(identical(current().rows, before.rows), isFalse);
+      expect(current().structuralRevision, before.structuralRevision + 1);
+      expect(current().resyncRevision, before.resyncRevision + 1);
+    });
+
+    test('REST: una foto identica no sube nada', () {
+      snapshot(1, <DownloadListRow>[row()]);
+      final DownloadSyncState before = current();
+      snapshot(2, <DownloadListRow>[row()]);
+      final DownloadSyncState after = current();
+
+      expect(identical(after.rows, before.rows), isTrue);
+      expect(after.structuralRevision, before.structuralRevision);
+      expect(after.resyncRevision, before.resyncRevision);
+      expect(after.rowsFloor, 2);
     });
   });
 
