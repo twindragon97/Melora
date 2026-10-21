@@ -2,7 +2,9 @@
 // `removed` y progreso fuera del suelo.
 
 import 'dart:async';
+import 'dart:collection';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:melora_client/data/api/downloads_responses.dart';
@@ -626,5 +628,61 @@ void main() {
       expect(current().rows[t1Key]!.percent, 50);
       expect(current().rowsFloor, 4);
     });
+
+    test(
+      'un evento con filas malformadas se descarta entero, sin eco',
+      () async {
+        final List<String?> logged = <String?>[];
+        final DebugPrintCallback original = debugPrint;
+        debugPrint = (String? message, {int? wrapWidth}) => logged.add(message);
+        addTearDown(() => debugPrint = original);
+
+        final StreamController<RealtimeEvent> events =
+            _FakeChannelController.controller;
+        events.add(
+          DownloadsSnapshotEvent(
+            version: 4,
+            rows: <Map<String, Object?>>[rowJson(), _ThrowingMap()],
+            summary: const <String, Object?>{},
+            bulks: const <Map<String, Object?>>[],
+          ),
+        );
+        events.add(
+          DownloadsChangedEvent(
+            version: 5,
+            upserts: <Map<String, Object?>>[rowJson(track: 't2')],
+            removed: <Map<String, Object?>>[_ThrowingMap()],
+            bulks: const <Map<String, Object?>>[],
+            summary: const <String, Object?>{},
+          ),
+        );
+        await pumpEventQueue();
+
+        expect(current().rows, isEmpty);
+        expect(current().rowsFloor, isNull);
+        expect(logged, hasLength(2));
+        expect(logged.join(), isNot(contains('SECRETO')));
+      },
+    );
   });
+}
+
+/// Un mapa cuya lectura falla, como lo haría una fila que `fromJson` no
+/// supiera interpretar. El mensaje del error lleva un texto que no debe
+/// aparecer en el registro.
+class _ThrowingMap extends MapBase<String, Object?> {
+  @override
+  Object? operator [](Object? key) => throw StateError('SECRETO');
+
+  @override
+  void operator []=(String key, Object? value) {}
+
+  @override
+  void clear() {}
+
+  @override
+  Iterable<String> get keys => const <String>[];
+
+  @override
+  Object? remove(Object? key) => null;
 }

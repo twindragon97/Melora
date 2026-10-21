@@ -644,4 +644,84 @@ void main() {
       },
     );
   });
+
+  group('A7: 401 en flujo', () {
+    Future<void> getStreamed(_Harness harness, {bool channel = false}) async {
+      try {
+        await harness.dio.get<ResponseBody>(
+          '$_baseUrl$_protectedPath',
+          options: Options(
+            responseType: ResponseType.stream,
+            extra: channel
+                ? const <String, Object?>{unreadable401IsTransientKey: true}
+                : null,
+          ),
+        );
+      } on DioException {
+        // El resultado se comprueba en el autenticador.
+      }
+    }
+
+    test('un cuerpo de 401 por encima del tope no se interpreta: ni siquiera '
+        'un token_expired al final provoca un refresco', () async {
+      final String padding = 'p' * (kMaxErrorBodyBytes + 1);
+      final _Harness harness = _Harness(
+        (RequestOptions options) async => ResponseBody.fromString(
+          jsonEncode(<String, Object?>{
+            'pad': padding,
+            'code': 'auth.token_expired',
+          }),
+          401,
+        ),
+      );
+
+      await getStreamed(harness);
+
+      expect(harness.adapter.callsTo(_refreshPath), 0);
+      expect(harness.authenticator.onSessionEndedCalls, 1);
+    });
+
+    test('un cuerpo de 401 dentro del tope sí se interpreta', () async {
+      final _Harness harness = _Harness((RequestOptions options) async {
+        if (_isRefreshRequest(options)) {
+          return _jsonResponse(200, _validRefreshBody());
+        }
+        return options.headers['Authorization'] == 'Bearer new-access-token'
+            ? _jsonResponse(200, <String, dynamic>{'ok': true})
+            : _jsonResponse(401, _sessionErrorBody('auth.token_expired'));
+      });
+
+      await getStreamed(harness);
+
+      expect(harness.adapter.callsTo(_refreshPath), 1);
+    });
+
+    test('canal: un 401 con cuerpo no JSON no cierra la sesión; otra petición '
+        'sí', () async {
+      final _Harness harness = _Harness(
+        (RequestOptions options) async =>
+            ResponseBody.fromString('<html>no json</html>', 401),
+      );
+
+      await getStreamed(harness, channel: true);
+      expect(harness.authenticator.onSessionEndedCalls, 0);
+
+      await getStreamed(harness);
+      expect(harness.authenticator.onSessionEndedCalls, 1);
+    });
+
+    test(
+      'canal: un 401 con código session_revoked sí cierra la sesión',
+      () async {
+        final _Harness harness = _Harness(
+          (RequestOptions options) async =>
+              _jsonResponse(401, _sessionErrorBody('auth.session_revoked')),
+        );
+
+        await getStreamed(harness, channel: true);
+
+        expect(harness.authenticator.onSessionEndedCalls, 1);
+      },
+    );
+  });
 }

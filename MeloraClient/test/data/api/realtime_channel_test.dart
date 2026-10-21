@@ -5,6 +5,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:melora_client/data/api/api_client.dart';
 import 'package:melora_client/data/api/auth_repository.dart';
@@ -168,6 +169,33 @@ void main() {
       expect(out.single.event, 'message');
     });
 
+    test('una línea por encima del tope falla sin eco del contenido', () async {
+      final String secret = 'secreto' * 20000;
+      await expectLater(
+        _parse(<String>['data: $secret']),
+        throwsA(
+          isA<SseLimitExceeded>().having(
+            (SseLimitExceeded e) => e.toString(),
+            'toString',
+            isNot(contains('secreto')),
+          ),
+        ),
+      );
+      await expectLater(
+        _parse(<String>['data: $secret\n\n']),
+        throwsA(isA<SseLimitExceeded>()),
+      );
+    });
+
+    test('un evento que nunca se cierra supera el tope y falla', () async {
+      final String line = 'data: ${'y' * 60000}\n';
+      await expectLater(
+        _parse(List<String>.filled(20, line)),
+        throwsA(isA<SseLimitExceeded>()),
+      );
+      expect(await _parse(<String>['data: ${'y' * 60000}\n\n']), hasLength(1));
+    });
+
     test('onActivity cuenta cada trozo, también el que solo trae un '
         'comentario', () async {
       int activity = 0;
@@ -273,6 +301,20 @@ void main() {
       );
     });
 
+    test('el registro de un evento roto no incluye su cuerpo', () {
+      final List<String?> logged = <String?>[];
+      final DebugPrintCallback original = debugPrint;
+      debugPrint = (String? message, {int? wrapWidth}) => logged.add(message);
+      addTearDown(() => debugPrint = original);
+
+      expect(parseRealtimeEvent('hello', '{SECRETO-EN-EL-CUERPO'), isNull);
+
+      expect(logged, hasLength(1));
+      expect(logged.single, contains('hello'));
+      expect(logged.single, contains('FormatException'));
+      expect(logged.single, isNot(contains('SECRETO')));
+    });
+
     test('JSON roto, sobre sin data o campo ausente: se descartan', () {
       expect(parseRealtimeEvent('hello', '{no es json'), isNull);
       expect(parseRealtimeEvent('hello', '[1,2]'), isNull);
@@ -337,6 +379,67 @@ void main() {
       ]);
     });
 
+    test('hello y cierre en bucle: el backoff crece, no se reinicia', () async {
+      final _Rig rig = _Rig();
+      await rig.start();
+      for (final int seconds in <int>[1, 2, 4, 8, 10, 10]) {
+        await rig.hello();
+        rig.clock = rig.clock.add(const Duration(seconds: 1));
+        await rig.dropLast();
+        expect(
+          rig.channel.state,
+          isA<RealtimeRetrying>().having(
+            (RealtimeRetrying s) => s.nextDelay,
+            'nextDelay',
+            Duration(seconds: seconds),
+          ),
+        );
+        await rig.fire(Duration(seconds: seconds));
+      }
+    });
+
+    test('Retry-After enorme se acota a 300 s', () async {
+      final _Rig rig = _Rig();
+      rig.adapter.respondWith = (RequestOptions o) => ResponseBody.fromString(
+        '{}',
+        503,
+        headers: <String, List<String>>{
+          'retry-after': <String>['86400'],
+        },
+      );
+      await rig.start();
+      expect(
+        rig.channel.state,
+        const RealtimeRetrying(attempt: 1, nextDelay: Duration(seconds: 300)),
+      );
+    });
+
+    test('401 sin cuerpo legible en el canal: backoff, no sesión muerta; '
+        'en otra petición sí la cierra', () async {
+      final _Rig rig = _Rig();
+      rig.adapter.respondWith = (RequestOptions o) =>
+          ResponseBody.fromString('<html>no json</html>', 401);
+      await rig.start();
+
+      expect(rig.auth.ended, 0);
+      expect(rig.channel.state, isA<RealtimeRetrying>());
+
+      await expectLater(
+        rig.dio.get<dynamic>('$_baseUrl/api/v1/otra'),
+        throwsA(isA<DioException>()),
+      );
+      expect(rig.auth.ended, 1);
+    });
+
+    test('una línea sin fin cierra el flujo y reintenta', () async {
+      final _Rig rig = _Rig();
+      await rig.start();
+      await rig.hello();
+      rig.adapter.connections.last.send('data: ${'x' * kSseMaxLineLength}');
+      await pumpEventQueue();
+      expect(rig.channel.state, isA<RealtimeRetrying>());
+    });
+
     test('backoff 1, 2, 4, 8, 10, 10 s y se reinicia con hello', () async {
       final _Rig rig = _Rig();
       await rig.start();
@@ -355,6 +458,7 @@ void main() {
       expect(rig.adapter.opened, 7);
 
       await rig.hello();
+      rig.clock = rig.clock.add(kRealtimeHealthyAfter);
       await rig.dropLast();
       expect(
         rig.channel.state,

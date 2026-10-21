@@ -18,6 +18,7 @@ library;
 
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../data/api/downloads_responses.dart';
@@ -120,22 +121,42 @@ class DownloadSyncStore extends Notifier<DownloadSyncState> {
   void _onEvent(RealtimeEvent event) {
     switch (event) {
       case DownloadsSnapshotEvent():
+        final List<DownloadListRow> rows;
+        final DownloadRowsSummary summary;
+        try {
+          rows = _rows(event.rows);
+          summary = DownloadRowsSummary.fromJson(event.summary);
+        } on Object catch (error) {
+          _logDiscarded('downloads_snapshot', error);
+          return;
+        }
         applySnapshot(
           version: event.version,
-          rows: _rows(event.rows),
+          rows: rows,
           bulks: event.bulks,
-          summary: DownloadRowsSummary.fromJson(event.summary),
+          summary: summary,
         );
       case DownloadsChangedEvent():
-        applyChanged(
-          version: event.version,
-          upserts: _rows(event.upserts),
-          removed: <RemovedDownloadRow>[
+        final List<DownloadListRow> upserts;
+        final List<RemovedDownloadRow> removed;
+        final DownloadRowsSummary summary;
+        try {
+          upserts = _rows(event.upserts);
+          removed = <RemovedDownloadRow>[
             for (final Map<String, Object?> item in event.removed)
               RemovedDownloadRow.fromJson(item),
-          ],
+          ];
+          summary = DownloadRowsSummary.fromJson(event.summary);
+        } on Object catch (error) {
+          _logDiscarded('downloads_changed', error);
+          return;
+        }
+        applyChanged(
+          version: event.version,
+          upserts: upserts,
+          removed: removed,
           bulks: event.bulks,
-          summary: DownloadRowsSummary.fromJson(event.summary),
+          summary: summary,
         );
       case DownloadProgressEvent():
         applyProgress(
@@ -152,6 +173,14 @@ class DownloadSyncStore extends Notifier<DownloadSyncState> {
       case StreamClosingEvent():
         break;
     }
+  }
+
+  /// Un evento con filas malformadas se descarta entero. Solo el tipo del
+  /// error: el mensaje de una `FormatException` cita texto de la red.
+  void _logDiscarded(String eventName, Object error) {
+    debugPrint(
+      'DownloadSyncStore: evento "$eventName" descartado (${error.runtimeType})',
+    );
   }
 
   List<DownloadListRow> _rows(

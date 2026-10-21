@@ -12,9 +12,10 @@
 /// un reintento) y este canal solo ve el resultado final.
 ///
 /// **Reconexión.** Backoff 1, 2, 4, 8, 10 s (con tope) y un poco de jitter
-/// hacia abajo, para que nunca supere el tope. Se reinicia al recibir `hello`
-/// y no al abrir el socket: un servidor que acepta y cierra en el acto no debe
-/// poner el contador a cero.
+/// hacia abajo, para que nunca supere el tope. Se reinicia solo tras
+/// [kRealtimeHealthyAfter] de canal abierto sin interrupción, no al abrir el
+/// socket ni al recibir `hello`: un servidor que acepta, saluda y cierra en
+/// bucle no debe poner el contador a cero.
 library;
 
 import 'dart:async';
@@ -25,6 +26,7 @@ import 'package:flutter/foundation.dart';
 
 import 'realtime_events.dart';
 import 'refresh_result.dart';
+import 'session_interceptor.dart';
 import 'sse_parser.dart';
 
 /// Pasado este tiempo sin un solo byte (ni latido) la conexión se da por muerta.
@@ -48,6 +50,10 @@ const Duration kRealtimeMinimumTokenWait = Duration(seconds: 5);
 /// Un canal que cae antes de esto tras su `hello` no cuenta como sano: la
 /// reautorización siguiente espera el backoff en vez de reintentar en el acto.
 const Duration kRealtimeHealthyAfter = Duration(seconds: 10);
+
+/// Tope de un `Retry-After`: un servidor (o un intermediario) no puede dejar
+/// el canal dormido horas.
+const Duration kRealtimeMaxRetryAfter = Duration(seconds: 300);
 
 const String kRealtimeEventsPath = '/api/v1/events';
 
@@ -202,6 +208,7 @@ class RealtimeChannel {
 
   void _connect() {
     _teardown();
+    _helloAt = null;
     final String? baseUrl = _baseUrl();
     if (baseUrl == null) {
       _setState(const RealtimeStopped());
@@ -230,6 +237,7 @@ class RealtimeChannel {
           // El cliente ya limita con su propio vigilante de 45 s; el plazo por
           // defecto de `Dio` (8 s) cortaría una conexión sana entre latidos.
           receiveTimeout: Duration.zero,
+          extra: const <String, Object?>{unreadable401IsTransientKey: true},
           headers: const <String, String>{
             'Accept': 'text/event-stream',
             'Cache-Control': 'no-cache',
@@ -290,7 +298,10 @@ class RealtimeChannel {
         error.response?.headers.value('retry-after') ?? '',
       );
       if (seconds != null) {
-        minimum = Duration(seconds: seconds);
+        final Duration requested = Duration(seconds: max(seconds, 0));
+        minimum = requested > kRealtimeMaxRetryAfter
+            ? kRealtimeMaxRetryAfter
+            : requested;
       }
     }
     _scheduleRetry(minimum: minimum);
@@ -316,7 +327,6 @@ class RealtimeChannel {
     }
     switch (event) {
       case RealtimeHello():
-        _attempt = 0;
         _helloAt = _now();
         _setState(const RealtimeOpen());
         _armTokenWait(event.streamTtlSeconds);
@@ -364,6 +374,7 @@ class RealtimeChannel {
       return;
     }
     if (refreshed && wasHealthy) {
+      _attempt = 0;
       _connect();
     } else {
       _scheduleRetry();
@@ -373,6 +384,7 @@ class RealtimeChannel {
   void _scheduleRetry({Duration minimum = Duration.zero}) {
     _teardown();
     final int generation = _generation;
+    _resetBackoffIfWasHealthy();
     _attempt++;
     final Duration delay = _backoffFor(_attempt, minimum);
     _setState(RealtimeRetrying(attempt: _attempt, nextDelay: delay));
@@ -381,6 +393,18 @@ class RealtimeChannel {
         _connect();
       }
     });
+  }
+
+  /// Reinicia el backoff si la conexión que acaba de terminar estuvo sana
+  /// ([kRealtimeHealthyAfter] desde su `hello`), y olvida ese `hello` para que
+  /// no cuente dos veces.
+  void _resetBackoffIfWasHealthy() {
+    final DateTime? helloAt = _helloAt;
+    if (helloAt != null &&
+        _now().difference(helloAt) >= kRealtimeHealthyAfter) {
+      _attempt = 0;
+    }
+    _helloAt = null;
   }
 
   Duration _backoffFor(int attempt, Duration minimum) {

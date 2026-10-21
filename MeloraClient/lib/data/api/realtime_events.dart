@@ -171,7 +171,11 @@ RealtimeEvent? parseRealtimeEvent(String eventName, String rawData) {
     }
   } on Object catch (error) {
     // Un evento roto no debe tirar el canal, pero tampoco pasar en silencio.
-    debugPrint('RealtimeChannel: evento "$eventName" descartado: $error');
+    // Solo el tipo del error: `FormatException.toString()` cita el texto
+    // fuente, que viene de la red.
+    debugPrint(
+      'RealtimeChannel: evento "$eventName" descartado (${error.runtimeType})',
+    );
     return null;
   }
 }

@@ -61,6 +61,17 @@ const String _refreshPathMarker = '/api/v1/auth/refresh';
 /// cada reintento, sin fin.
 const String _retriedFlagKey = 'melora.session_interceptor.retried';
 
+/// Marca en `RequestOptions.extra` de una petición que puede recibir un `401`
+/// sin cuerpo legible (cuerpo que no es JSON, o cancelación mientras se lee) y
+/// donde eso es un fallo transitorio, no una sesión muerta: el canal de
+/// eventos. El resto de peticiones sigue con R-C3.
+const String unreadable401IsTransientKey =
+    'melora.session_interceptor.unreadable_401_is_transient';
+
+/// Tope del cuerpo de un `401` leído en flujo: más allá no es un error de la
+/// API y no se acumula en memoria.
+const int kMaxErrorBodyBytes = 16 * 1024;
+
 class SessionInterceptor extends Interceptor {
   SessionInterceptor({
     required Dio dio,
@@ -169,6 +180,10 @@ class SessionInterceptor extends Interceptor {
 
     final bool alreadyRetried = options.extra[_retriedFlagKey] == true;
     final String? code = await _errorCode(errorResponse);
+    if (code == null && options.extra[unreadable401IsTransientKey] == true) {
+      handler.next(err);
+      return;
+    }
     if (alreadyRetried || !_refreshableCodes.contains(code)) {
       // R-C3: como mucho un reintento por petición. Y un `401` que no habla
       // del access token -- `auth.session_revoked`, `auth.token_missing` --
@@ -277,6 +292,9 @@ class SessionInterceptor extends Interceptor {
       final List<int> bytes = <int>[];
       await for (final List<int> chunk in body.stream) {
         bytes.addAll(chunk);
+        if (bytes.length > kMaxErrorBodyBytes) {
+          return null;
+        }
       }
       return jsonDecode(utf8.decode(bytes));
     } on Object {

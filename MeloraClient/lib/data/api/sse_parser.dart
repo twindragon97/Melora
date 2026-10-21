@@ -10,6 +10,24 @@ library;
 import 'dart:async';
 import 'dart:convert';
 
+/// Tope de una línea. El servidor manda líneas cortas; una sin fin solo puede
+/// ser un fallo o un abuso, y `pending` crecería sin límite.
+const int kSseMaxLineLength = 64 * 1024;
+
+/// Tope de los datos de un evento (suma de sus líneas `data`).
+const int kSseMaxEventLength = 1024 * 1024;
+
+/// El flujo superó [kSseMaxLineLength] o [kSseMaxEventLength]. No lleva el
+/// contenido: viene de la red y acabaría en un registro.
+class SseLimitExceeded implements Exception {
+  const SseLimitExceeded(this.limitName);
+
+  final String limitName;
+
+  @override
+  String toString() => 'SseLimitExceeded($limitName)';
+}
+
 class SseMessage {
   const SseMessage({required this.event, required this.data, this.id});
 
@@ -62,6 +80,9 @@ Stream<SseMessage> parseSse(
       case 'event':
         event = value;
       case 'data':
+        if (data.length + value.length + 1 > kSseMaxEventLength) {
+          throw const SseLimitExceeded('evento');
+        }
         if (hasData) {
           data.write('\n');
         }
@@ -90,6 +111,9 @@ Stream<SseMessage> parseSse(
       if (char != '\n' && char != '\r') {
         continue;
       }
+      if (i - start > kSseMaxLineLength) {
+        throw const SseLimitExceeded('línea');
+      }
       final String line = text.substring(start, i);
       if (char == '\r') {
         if (i + 1 < text.length) {
@@ -111,5 +135,8 @@ Stream<SseMessage> parseSse(
       }
     }
     pending = text.substring(start);
+    if (pending.length > kSseMaxLineLength) {
+      throw const SseLimitExceeded('línea');
+    }
   }
 }
