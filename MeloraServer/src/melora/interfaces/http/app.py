@@ -578,7 +578,10 @@ def create_app(
 
     app.include_router(
         build_downloads_router(
-            acquisition_service, download_rate_limiter, load_download_track_metadata
+            acquisition_service,
+            download_rate_limiter,
+            load_download_track_metadata,
+            app.state.realtime.progress_cache,
         )
     )
     # M7 S18 (1/2). Limitador propio de 10/min, no el de 30/min de

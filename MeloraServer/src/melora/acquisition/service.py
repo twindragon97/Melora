@@ -221,6 +221,8 @@ class OwnDownloadSources:
     batch_items: list[bulk_store.BulkItemSnapshot]
     open_picks: list[matching_store.OpenPick]
     failed_jobs: list[store.FailedJob]
+    #: `MAX(attempt_no)` de los jobs `downloading` de `live_jobs`, misma foto.
+    current_attempts: Mapping[uuid.UUID, int] = field(default_factory=dict)
 
 
 @dataclass(frozen=True, slots=True)
@@ -816,9 +818,17 @@ class AcquisitionService:
         """
         try:
             async with versioned_read(self._engine, user_id=user_id) as (connection, version):
+                live_jobs = await store.list_own_downloads(connection, user_id=user_id)
+                current_attempts = await store.read_current_attempts(
+                    connection,
+                    job_ids=[
+                        job.job_id for job in live_jobs if job.state is JobState.DOWNLOADING
+                    ],
+                )
                 return OwnDownloadSources(
                     version=version,
-                    live_jobs=await store.list_own_downloads(connection, user_id=user_id),
+                    live_jobs=live_jobs,
+                    current_attempts=current_attempts,
                     batch_items=await bulk_store.list_own_download_items(
                         connection, user_id=user_id
                     ),

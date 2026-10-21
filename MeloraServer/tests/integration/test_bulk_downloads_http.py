@@ -47,7 +47,7 @@ _SUMMARY_KEYS = {
 _ROW_KEYS = {
     "job_id", "track_id", "variant_key", "state", "phase", "bytes_done", "bytes_total",
     "percent", "speed_bps", "eta_s", "failure_reason", "row_state", "resolution_id",
-    "failure_class", "external_video_id", "display_snapshot",
+    "failure_class", "external_video_id", "display_snapshot", "attempt", "progress_seq",
 }
 
 

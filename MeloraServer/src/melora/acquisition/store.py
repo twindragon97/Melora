@@ -961,6 +961,25 @@ async def list_own_downloads(
     return [_own_download_snapshot(row) for row in rows]
 
 
+_READ_CURRENT_ATTEMPTS_SQL = text(
+    "SELECT job_id, MAX(attempt_no) AS attempt_no FROM job_attempt "
+    "WHERE job_id = ANY(:job_ids) GROUP BY job_id"
+)
+
+
+async def read_current_attempts(
+    connection: AsyncConnection, *, job_ids: Sequence[uuid.UUID]
+) -> dict[uuid.UUID, int]:
+    """El intento actual (`MAX(attempt_no)`) de cada job; sin entrada si no tiene
+    ninguno. Es estado de la base: quien lo usa para validar un aviso de progreso
+    en memoria lo lee en la misma foto que el resto (M19 S7a1, SA-1).
+    """
+    if not job_ids:
+        return {}
+    rows = (await connection.execute(_READ_CURRENT_ATTEMPTS_SQL, {"job_ids": list(job_ids)})).all()
+    return {row.job_id: row.attempt_no for row in rows}
+
+
 @dataclass(frozen=True, slots=True)
 class FailedJob:
     """Un job `failed` visto por uno de sus solicitantes no cancelados."""

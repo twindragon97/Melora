@@ -39,6 +39,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Awaitable, Callable, Mapping, Sequence
+from dataclasses import dataclass
 from typing import Annotated, Literal
 from uuid import UUID
 
@@ -74,6 +75,8 @@ from melora.interfaces.http.refresh_session_rate_limit import (
     RefreshSessionRateLimiter,
 )
 from melora.platform.errors import DatabaseUnavailableError
+from melora.realtime.listener import ProgressNotice
+from melora.realtime.progress_cache import ProgressCache
 
 logger = logging.getLogger(__name__)
 
@@ -162,6 +165,63 @@ def _download_body(snapshot: OwnDownloadSnapshot) -> dict[str, object]:
     }
 
 
+@dataclass(frozen=True, slots=True)
+class RowProgress:
+    """Campos de progreso de una fila de `view=rows` (spec m19 §2)."""
+
+    bytes_done: int
+    bytes_total: int | None
+    percent: float | None
+    phase: str | None
+    attempt: int | None
+    progress_seq: int | None
+
+
+def project_row_progress(
+    row: DownloadRow, *, current_attempt: int | None, notice: ProgressNotice | None
+) -> RowProgress | None:
+    """Progreso de una fila: `None` si no está `downloading` (los campos de
+    progreso `attempt` y `progress_seq` van a `null` y el resto sigue el cuerpo
+    del job).
+
+    El aviso en memoria sólo manda si la fila es `downloading`, el job está
+    `downloading` en la base y `notice.attempt_no` es el intento actual **de la
+    base** (spec m19 §1.4). `NOTIFY` no está autenticado (SA-1), así que además
+    `bytes_done` se recorta a `bytes_total` y nunca baja de lo persistido.
+    """
+    job = row.job
+    if row.row_state is not DownloadRowState.DOWNLOADING or job is None:
+        return None
+    persisted_phase = job.phase.value if isinstance(job.phase, JobPhase) else None
+    if (
+        notice is None
+        or job.state is not JobState.DOWNLOADING
+        or current_attempt is None
+        or notice.attempt_no != current_attempt
+    ):
+        return RowProgress(
+            bytes_done=job.bytes_done,
+            bytes_total=job.bytes_total,
+            percent=_percent(job.bytes_done, job.bytes_total),
+            phase=persisted_phase,
+            attempt=current_attempt,
+            progress_seq=None,
+        )
+    bytes_total = notice.bytes_total if notice.bytes_total is not None else job.bytes_total
+    bytes_done = notice.bytes_done
+    if bytes_total is not None:
+        bytes_done = min(bytes_done, bytes_total)
+    bytes_done = max(bytes_done, job.bytes_done)
+    return RowProgress(
+        bytes_done=bytes_done,
+        bytes_total=bytes_total,
+        percent=_percent(bytes_done, bytes_total),
+        phase=notice.phase.value,
+        attempt=notice.attempt_no,
+        progress_seq=notice.seq,
+    )
+
+
 def _internal_display_snapshot(metadata: LocalTrackMetadata) -> dict[str, object]:
     """Misma forma que el `display_snapshot` de las filas externas. `thumbnail`
     es siempre `null`: el catálogo no tiene carátula todavía (`track_row.py`
@@ -176,7 +236,9 @@ def _internal_display_snapshot(metadata: LocalTrackMetadata) -> dict[str, object
 
 
 def _download_list_row_body(
-    row: DownloadRow, track_metadata: Mapping[UUID, LocalTrackMetadata]
+    row: DownloadRow,
+    track_metadata: Mapping[UUID, LocalTrackMetadata],
+    progress: RowProgress | None = None,
 ) -> dict[str, object]:
     """Una fila de `GET /me/downloads` (M14 S8). Aditiva sobre `_download_body`.
 
@@ -204,6 +266,15 @@ def _download_list_row_body(
             "eta_s": None,
             "failure_reason": None,
         }
+    body["attempt"] = None
+    body["progress_seq"] = None
+    if progress is not None:
+        body["bytes_done"] = progress.bytes_done
+        body["bytes_total"] = progress.bytes_total
+        body["percent"] = progress.percent
+        body["phase"] = progress.phase
+        body["attempt"] = progress.attempt
+        body["progress_seq"] = progress.progress_seq
     body["row_state"] = row.row_state.value
     body["resolution_id"] = None if row.resolution_id is None else str(row.resolution_id)
     body["failure_reason"] = row.failure_reason
@@ -441,6 +512,7 @@ def build_downloads_router(
     service: AcquisitionService,
     rate_limiter: RefreshSessionRateLimiter,
     load_track_metadata: TrackMetadataLoader,
+    progress_cache: ProgressCache | None = None,
 ) -> APIRouter:
     """Las tres rutas de descarga de M13.
 
@@ -545,11 +617,23 @@ def build_downloads_router(
             )
             return _database_unavailable_response(request_id)
 
+        items = []
+        for row in rows:
+            progress = None
+            if row.job is not None:
+                progress = project_row_progress(
+                    row,
+                    current_attempt=sources.current_attempts.get(row.job.job_id),
+                    notice=None if progress_cache is None else progress_cache.get(row.job.job_id),
+                )
+                if progress_cache is not None and row.job.state is not JobState.DOWNLOADING:
+                    progress_cache.discard(row.job.job_id)
+            items.append(_download_list_row_body(row, track_metadata, progress))
         return JSONResponse(
             status_code=200,
             content={
                 "version": sources.version,
-                "items": [_download_list_row_body(row, track_metadata) for row in rows],
+                "items": items,
                 "summary": _summary_body(rows),
             },
         )
