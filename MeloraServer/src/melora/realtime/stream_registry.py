@@ -1,7 +1,9 @@
 """Límites de streams de `GET /api/v1/events` (M19 S9b/S9d, spec m19 §1.6).
 
 - 1 stream gobernado por sesión: el nuevo desplaza al viejo (`superseded`).
-- 4 por usuario y 200 por proceso; superados, `503` + `Retry-After: 10`.
+- 4 por usuario y 200 por proceso; superados, `503` + `Retry-After: 10`. La
+  conexión actual de la sesión que reconecta no cuenta, así que el tope real
+  es 4+1 y 200+1.
 
 Los límites cuentan **conexiones**, no streams gobernados (R13-M2): un stream
 desplazado o cerrado por el gobernador sigue siendo una conexión abierta, con su

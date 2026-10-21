@@ -184,7 +184,10 @@ Módulo nuevo `melora/realtime/`:
 - Límites: **1 por sesión: el nuevo desplaza al viejo**, que recibe
   `stream_closing {"reason":"superseded","retryable":false}`, **sin `503`**. Primero se desplaza el
   de la misma sesión, que ya no cuenta para los otros límites; después, 4/usuario y 200/proceso
-  superados ⇒ `503` + `Retry-After: 10`. S9b y S9-IT prueban exactamente ese orden.
+  superados ⇒ `503` + `Retry-After: 10`. S9b y S9-IT prueban exactamente ese orden. Las
+  conexiones **ya desplazadas que aún no han terminado sí cuentan** (R13-M2), así que el tope
+  real es 4+1 por usuario y 200+1 por proceso, y si las desplazadas pendientes llenan el límite
+  la reconexión recibe `503` sin desplazar (R15-B2).
 - Cliente desplazado (`superseded`): no reconecta; pasa al sondeo de respaldo sin canal (2-4 s) y
   **no** muestra el aviso de canal caído (D-226), porque no es una avería; vuelve a intentar el
   canal al volver a primer plano o al iniciar sesión de nuevo. Prueba en C1/C3.

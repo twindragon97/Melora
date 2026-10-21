@@ -87,6 +87,21 @@ pasan por el almacén; la guarda por usuario cubre las respuestas tardías; nada
 un delta sin foto previa marca «filas cargadas» (se hará que sólo cuente con foto previa en la
 próxima pieza de cliente) y falta una prueba de widget de R5-L1 en `detail_scaffold`.
 
+## R15 · Re-cierre: servidor S9e (2026-10-21)
+
+**S9e** (`f342466`): **re-revisión PASS, re-auditoría PASS.** Contabilidad del registro
+recorrida a mano (misma sesión ×6 ⇒ 5 y 503; cuatro sesiones ⇒ s0 entra, s1 503; el 503 no
+desplaza; `admit` síncrona). Quitar `on_end` era código muerto. Tres mutaciones del revisor
+quedan cubiertas.
+
+| id | origen | sev. | hallazgo | decisión |
+|---|---|---|---|---|
+| R15-B1 | rev. | baja | `test_un_503_no_desplaza_al_viejo_de_la_misma_sesion` afirma sobre la conexión de otra sesión, que nunca podría desplazarse (hoy lo cubre otra prueba) | **S9f**: afirmar sobre la conexión de la misma sesión |
+| R15-B2/B3 | rev. | baja | «siempre desplaza» y «200 por proceso» prometen más: con desplazadas pendientes en el límite la reconexión da 503, y el tope real es 4+1 y 200+1 | Spec §1.6 y docstring de `stream_registry.py` enmendados |
+| R15-B4 | rev. | baja | falta la prueba del tope 4+1 entre sesiones distintas (s1 503 tras reconectar s0) | **S9f** |
+| A15-I1 | aud. | info | mientras una desplazada no termina, otra sesión del mismo usuario puede recibir 503 al reconectar | Aceptado (reintenta a los 10 s); misma raíz que §28.9 |
+| A15-I2 | aud. | info | sesión revocada sigue ocupando sitio hasta cerrar el TCP; con varios workers los límites se multiplican | Aceptado (sólo su cuota; documentado «por proceso») |
+
 ## R14 · Revisión final: cliente C1-fix2d…C8c y servidor S9d (2026-10-21)
 
 **Cliente** (`76c5e1a`, `9d0df42`, `02b3491`, `fc44b34`, `133a215`, `cada38f`): **revisión BLOCK,
