@@ -87,6 +87,23 @@ pasan por el almacén; la guarda por usuario cubre las respuestas tardías; nada
 un delta sin foto previa marca «filas cargadas» (se hará que sólo cuente con foto previa en la
 próxima pieza de cliente) y falta una prueba de widget de R5-L1 en `detail_scaffold`.
 
+## R11 · Servidor S8b, núcleo del hub (2026-10-21)
+
+**Diff:** `6a0b137`. **Revisión: BLOCK. Auditoría: PASS** (aislamiento por `user_id` correcto;
+el aviso falso en bucle sólo cuesta una consulta de versiones cada 250 ms en total).
+
+| id | origen | sev. | hallazgo | decisión |
+|---|---|---|---|---|
+| R11-A1 / SA-L2 | ambos | alta, bloq. | `HubRegistry._closing` nunca se vacía: cada tarea cancelada retiene el hub y su última foto (medido en 3.14) | **Arreglar** en S8c: `add_done_callback` que saque la tarea; prueba con `weakref` |
+| R11-M1 / SA-L1 | ambos | media | `on_reconnect` y el fallo de la consulta de versiones marcan **todo** sucio ⇒ N relecturas completas a la vez, reintento fijo a 2 s, mismo pool que HTTP | **Arreglar**: pasar por la comparación agrupada de versiones; espera creciente con jitter y tope; semáforo global de relecturas muy por debajo del pool |
+| R11-M2 / SA-F1 | ambos | media | `snapshot()` fija la base sin mandar `downloads.changed` a los que ya estaban (spec §1.5) y, si se suscribe antes, el nuevo puede recibir un `changed` antes que su foto | **Arreglar** en S8c: operación atómica bajo el lock: delta a los existentes ⇒ añadir al nuevo ⇒ foto al nuevo |
+| R11-B2 | revisión | baja | los lotes cerrados se arrastran en cada foto mientras viva el hub | Descartarlos una vez enviados en estado cerrado |
+| R11-B3 | revisión | baja | la comparación incluye los campos de progreso de memoria | Excluir progreso de la comparación (el progreso va por `download.progress`) |
+| R11-B4 | revisión | baja | la tarea del hub no registra su muerte inesperada | Añadir el registro (sólo tipo) |
+| R11-B5 / SA-I1 | ambos | baja | darse de baja dos veces lanza `ValueError` | Idempotente |
+| R11-B1 | revisión | baja | coste por relectura con lotes grandes (items leídos dos veces) | Medir en S9-IT con un lote grande |
+| SA-cond | auditoría | — | `subscribe(user_id)` se fía del parámetro | **Condición de S9**: el `user_id` sale sólo del principal autenticado |
+
 ## R10 · Cliente C7a, C7b, C5b (2026-10-21)
 
 **Diffs:** `3960ce4`, `e537eae`, `464a99d`. **Revisión: BLOCK.**

@@ -15,6 +15,7 @@ import 'package:melora_client/domain/track.dart';
 import 'package:melora_client/features/library/desktop_library_screen.dart';
 import 'package:melora_client/features/library/library_index_screens.dart';
 import 'package:melora_client/state/download_sync_store.dart';
+import '../support/realtime_fakes.dart' show storeHasAuthority;
 import 'package:melora_client/state/playback_controller.dart';
 import 'package:melora_client/state/session_controller.dart';
 import 'package:melora_client/ui/download_progress_bar.dart';
@@ -70,6 +71,7 @@ Future<ProviderContainer> _pump(WidgetTester tester, MeloraShell shell) async {
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
+        ...storeHasAuthority,
         platformOverrideProvider.overrideWithValue(shell),
         sessionControllerProvider.overrideWith(FakeSignedInSession.new),
         playbackSchedulerProvider.overrideWithValue((_, _) {}),

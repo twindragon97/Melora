@@ -256,7 +256,17 @@ class DownloadSyncStore extends Notifier<DownloadSyncState> {
                 row.key: _keepingNewerProgress(row, before.rows[row.key]),
             }
           : before.rows,
-      departed: rowsAdmitted ? const <String, String>{} : before.departed,
+      // Una fila que salió (`removed`) sigue saliendo aunque la foto no la
+      // traiga: borrarla devolvería a la lista el «Matching» de su propia
+      // superposición tras cancelar. Sólo vuelve a las filas si reaparece.
+      departed: rowsAdmitted
+          ? <String, String>{
+              for (final MapEntry<String, String> gone
+                  in before.departed.entries)
+                if (!rows.any((DownloadListRow row) => row.key == gone.key))
+                  gone.key: gone.value,
+            }
+          : before.departed,
       externalKeys: rowsAdmitted
           ? <String, String>{
               for (final DownloadListRow row in rows)

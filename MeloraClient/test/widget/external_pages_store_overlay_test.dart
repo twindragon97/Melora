@@ -18,6 +18,7 @@ import 'package:melora_client/domain/track.dart' show Availability;
 import 'package:melora_client/features/search/external_album_screen.dart';
 import 'package:melora_client/features/search/external_artist_screen.dart';
 import 'package:melora_client/state/download_sync_store.dart';
+import '../support/realtime_fakes.dart' show storeHasAuthority;
 import 'package:melora_client/state/playback_controller.dart';
 import 'package:melora_client/state/server_catalog_controller.dart'
     show albumPollSchedulerProvider;
@@ -134,6 +135,7 @@ Future<ProviderContainer> _pump(
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
+        ...storeHasAuthority,
         ...quietDownloadsSync,
         platformOverrideProvider.overrideWithValue(shell),
         toastSchedulerProvider.overrideWithValue((_, _) {}),

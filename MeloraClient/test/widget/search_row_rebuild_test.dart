@@ -11,6 +11,7 @@ import 'package:melora_client/state/download_sync_store.dart';
 import 'package:melora_client/state/server_catalog_controller.dart';
 
 import '../support/playlist_rows.dart';
+import '../support/realtime_fakes.dart' show storeHasAuthority;
 
 DownloadListRow _row(String trackId, double percent) => DownloadListRow(
   jobId: 'job-$trackId',
@@ -65,6 +66,7 @@ void main() {
     int builds = 0;
     await tester.pumpWidget(
       ProviderScope(
+        overrides: storeHasAuthority,
         child: MaterialApp(
           home: _CountingRow(item: item, onBuild: () => builds++),
         ),

@@ -276,6 +276,11 @@ class LikedSongsController extends Notifier<LikedSongsState> {
         activeBulk: value.activeBulk,
         supportsBulkDownload: value.supportsBulkDownload,
       );
+      // Sin canal, un lote que aparece ahora debe poner en marcha el sondeo de
+      // las filas, como hacía la relectura completa.
+      if (value.activeBulk != null) {
+        _scheduleNextPollIfNeeded();
+      }
     }
   }
 

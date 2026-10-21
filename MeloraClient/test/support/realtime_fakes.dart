@@ -7,6 +7,8 @@ import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 import 'package:melora_client/data/api/realtime_channel.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
+import 'package:melora_client/state/download_sync_store.dart';
 import 'package:melora_client/state/realtime_channel_controller.dart';
 
 Uint8List bytes(String text) => Uint8List.fromList(utf8.encode(text));
@@ -138,3 +140,24 @@ class StoppedRealtimeChannel extends RealtimeChannelController {
 
   void set(RealtimeConnectionState next) => state = next;
 }
+
+/// Canal que consta como abierto, sin conexión real: el almacén de descargas
+/// sólo manda sobre las listas con el canal abierto (R10-M4).
+class OpenRealtimeChannel extends StoppedRealtimeChannel {
+  @override
+  RealtimeConnectionState build() => const RealtimeOpen();
+}
+
+/// Almacén que ya recibió una foto (sin filas ni suelo): junto con
+/// [OpenRealtimeChannel] da al almacén autoridad sobre las listas (R10-M4).
+class SnapshotReceivedStore extends DownloadSyncStore {
+  @override
+  DownloadSyncState build() => super.build().copyWith(hasRowsSnapshot: true);
+}
+
+/// Overrides para pruebas de pantalla que comprueban la superposición del
+/// almacén: canal abierto y foto recibida.
+final List<Override> storeHasAuthority = <Override>[
+  realtimeChannelControllerProvider.overrideWith(OpenRealtimeChannel.new),
+  downloadSyncStoreProvider.overrideWith(SnapshotReceivedStore.new),
+];

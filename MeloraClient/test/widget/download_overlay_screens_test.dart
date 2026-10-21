@@ -22,6 +22,7 @@ import 'package:melora_client/features/detail/detail_scaffold.dart';
 import 'package:melora_client/features/detail/playlist_screen.dart';
 import 'package:melora_client/features/library/library_index_screens.dart';
 import 'package:melora_client/state/download_sync_store.dart';
+import '../support/realtime_fakes.dart' show storeHasAuthority;
 import 'package:melora_client/state/external_download_controller.dart';
 import 'package:melora_client/state/history_controller.dart';
 import 'package:melora_client/state/playback_controller.dart';
@@ -134,6 +135,7 @@ Future<ProviderContainer> _pumpAlbum(
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
+        ...storeHasAuthority,
         ...quietDownloadsSync,
         platformOverrideProvider.overrideWithValue(shell),
         sessionControllerProvider.overrideWith(FakeSignedInSession.new),
@@ -194,6 +196,7 @@ Future<ProviderContainer> _pumpHistory(WidgetTester tester) async {
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
+        ...storeHasAuthority,
         ...quietDownloadsSync,
         platformOverrideProvider.overrideWithValue(MeloraShell.mobile),
         playbackSchedulerProvider.overrideWithValue((_, _) {}),
@@ -219,6 +222,7 @@ Future<ProviderContainer> _pumpPlaylist(WidgetTester tester) async {
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
+        ...storeHasAuthority,
         ...quietDownloadsSync,
         platformOverrideProvider.overrideWithValue(MeloraShell.mobile),
         sessionControllerProvider.overrideWith(FakeSignedInSession.new),

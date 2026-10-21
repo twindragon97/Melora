@@ -8,11 +8,14 @@ library;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../data/api/downloads_responses.dart';
+import '../../data/api/realtime_channel.dart'
+    show RealtimeConnectionState, RealtimeOpen;
 import '../../domain/history_entry.dart';
 import '../../domain/track.dart';
 import '../../domain/track_list.dart';
 import '../../domain/user.dart' show Permission;
 import '../../state/download_sync_store.dart';
+import '../../state/realtime_channel_controller.dart';
 import '../../state/server_catalog_controller.dart' show servedActionsFor;
 import '../../state/session_controller.dart';
 import 'download_row_support.dart';
@@ -137,12 +140,33 @@ List<TrackAction> _externalActionsFor(
       : const <TrackAction>[];
 }
 
+/// El almacén sólo manda sobre lo que trae la página con el canal abierto y
+/// una foto ya recibida. Sin canal sólo lo llena la pantalla Downloads y puede
+/// ir por detrás de la superposición propia de la página (R10-M4). Observa un
+/// booleano: los cambios de estado del canal que no lo mueven no reconstruyen.
+bool _storeHasAuthority(WidgetRef ref) {
+  final bool isChannelOpen = ref.watch(
+    realtimeChannelControllerProvider.select(
+      (RealtimeConnectionState s) => s is RealtimeOpen,
+    ),
+  );
+  final bool hasSnapshot = ref.watch(
+    downloadSyncStoreProvider.select(
+      (DownloadSyncState s) => s.hasRowsSnapshot,
+    ),
+  );
+  return isChannelOpen && hasSnapshot;
+}
+
 /// [items] con el almacén superpuesto, observándolo con `select` de las dos
 /// facetas que importan: resumen, lotes y suelos no reconstruyen la lista.
 List<TrackListItem> watchDownloadOverlay(
   WidgetRef ref,
   List<TrackListItem> items,
 ) {
+  if (!_storeHasAuthority(ref)) {
+    return items;
+  }
   final Map<String, DownloadListRow> rows = ref.watch(
     downloadSyncStoreProvider.select((DownloadSyncState s) => s.rows),
   );
@@ -174,6 +198,9 @@ List<TrackListItem> watchDownloadOverlay(
 /// entradas de su clave (la suya y, si es externa y ya se identificó, la que
 /// el índice le da): el progreso de otras filas no la reconstruye.
 TrackListItem watchRowDownloadOverlay(WidgetRef ref, TrackListItem item) {
+  if (!_storeHasAuthority(ref)) {
+    return item;
+  }
   final String key = downloadStoreKeyOf(item);
   final String? identifiedKey = item.track.isExternal
       ? ref.watch(

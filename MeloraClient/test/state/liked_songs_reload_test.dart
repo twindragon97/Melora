@@ -182,6 +182,24 @@ void main() {
     },
   );
 
+  test(
+    'refreshHeader con un lote vivo rearma el sondeo que la lista sola no tenia',
+    () async {
+      server.likedEntries = _entries(10);
+      await controller.reload();
+      controller.attachPolling();
+      expect(scheduler.scheduled, isEmpty, reason: 'sin filas vivas ni lote');
+      server.likedActiveBulk = const ActiveBulk(
+        id: 'bulk-1',
+        state: BulkState.inProgress,
+      );
+
+      await controller.refreshHeader();
+
+      expect(scheduler.scheduled, hasLength(1));
+    },
+  );
+
   test('refreshHeader no corta una relectura completa en curso', () async {
     final Completer<void> gate = server.holdNextLikedRead = Completer<void>();
     final Future<void> reloading = controller.reload();

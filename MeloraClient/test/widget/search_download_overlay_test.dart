@@ -12,6 +12,7 @@ import 'package:melora_client/data/api/downloads_responses.dart';
 import 'package:melora_client/features/search/desktop_search_screen.dart';
 import 'package:melora_client/features/search/search_screen.dart';
 import 'package:melora_client/state/download_sync_store.dart';
+import '../support/realtime_fakes.dart' show storeHasAuthority;
 import 'package:melora_client/state/search_controller.dart';
 import 'package:melora_client/state/search_query_controller.dart';
 import 'package:melora_client/ui/download_progress_bar.dart';
@@ -56,6 +57,7 @@ void main() {
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
+            ...storeHasAuthority,
             ...quietDownloadsSync,
             platformOverrideProvider.overrideWithValue(shell),
             searchControllerProvider.overrideWith(
@@ -145,6 +147,7 @@ void main() {
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
+            ...storeHasAuthority,
             ...quietDownloadsSync,
             platformOverrideProvider.overrideWithValue(shell),
             searchControllerProvider.overrideWith(

@@ -455,6 +455,22 @@ void main() {
       },
     );
 
+    test(
+      'una foto posterior no borra lo que salio; solo lo que reaparece en sus filas',
+      () {
+        snapshot(1, <DownloadListRow>[row(rowState: 'downloading')]);
+        changed(2, removed: const <RemovedDownloadRow>[t1Gone]);
+        expect(current().departed[t1Key], 'available');
+
+        snapshot(3, <DownloadListRow>[row(track: 't2')]);
+        expect(current().departed[t1Key], 'available');
+
+        snapshot(4, <DownloadListRow>[row()]);
+        expect(current().departed, isEmpty);
+        expect(current().rows[t1Key], isNotNull);
+      },
+    );
+
     test('la clave de una fila externa usa el external_video_id', () {
       final DownloadListRow external = DownloadListRow.fromJson(
         <String, Object?>{'external_video_id': 'vid', 'row_state': 'matching'},
