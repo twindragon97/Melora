@@ -4022,3 +4022,22 @@ YouTube y **30 min** si pide «not a bot»; si se repite, **se dobla hasta 1 h**
 **separación ×2** entre arranques hasta **20 descargas limpias**; **3 «video unavailable»
 seguidos** también frenan. Se miden en el paquete de prueba y se ajustan si hace falta. Los
 5 min salen del suelo que ya existía; el resto es propio.
+
+### D-233 · Con la pausa propia, una pista compartida se ve «Paused by you» (2026-10-21, decidida)
+
+M15, revisión del ADR-0028 (H5 de la auditoría). Mientras el usuario tiene sus descargas en
+pausa, una pista suya que sigue descargándose **porque otro la pidió** se le muestra como
+«Paused by you», sin progreso: así no se revela la actividad de otro usuario (D-34). Si llega a
+`available`, se ve disponible como cualquier pista del catálogo.
+
+### D-234 · Una petición nueva durante la pausa propia arranca (2026-10-21, decidida)
+
+M15, revisión del ADR-0028 (M6). Si el usuario tiene sus descargas en pausa y pide una canción
+nueva (Download, o play y confirmar), **esa arranca**; lo que estaba en pausa sigue en pausa.
+Como los gestores de descarga (qBittorrent arranca lo nuevo salvo «add paused»).
+
+### D-235 · El freno automático deja terminar lo que ya descarga (2026-10-21, decidida)
+
+M15, revisión del ADR-0028 (L8). Cuando el freno pausa el servidor, lo que ya se está
+descargando (como mucho 1-2 pistas) **termina**; el freno sólo impide que empiecen nuevas.
+Precisa D-230.
