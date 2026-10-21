@@ -17,6 +17,7 @@ import 'package:melora_client/data/api/matching_repository.dart';
 import 'package:melora_client/data/api/matching_responses.dart';
 import 'package:melora_client/features/downloads/desktop_downloads_screen.dart';
 import 'package:melora_client/features/downloads/downloads_screen.dart';
+import 'package:melora_client/state/realtime_channel_controller.dart';
 import 'package:melora_client/state/server_downloads_controller.dart';
 import 'package:melora_client/state/session_controller.dart';
 import 'package:melora_client/state/toast_controller.dart';
@@ -24,6 +25,7 @@ import 'package:melora_client/ui/strings/app_strings.dart';
 
 import '../support/fake_signed_in_session.dart';
 import '../support/playlist_download_fakes.dart' show ManualPollScheduler;
+import '../support/realtime_fakes.dart' show StoppedRealtimeChannel;
 
 DownloadListRow _row(
   DownloadRowState rowState, {
@@ -214,6 +216,9 @@ void main() {
           ),
           platformOverrideProvider.overrideWithValue(shell),
           toastSchedulerProvider.overrideWithValue((_, _) {}),
+          realtimeChannelControllerProvider.overrideWith(
+            StoppedRealtimeChannel.new,
+          ),
         ],
         child: MaterialApp(
           theme: shell == MeloraShell.desktop

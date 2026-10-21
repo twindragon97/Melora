@@ -36,6 +36,7 @@ import '../../ui/state_chip.dart';
 import '../../ui/strings/app_strings.dart';
 import '../common/desktop_page.dart';
 import 'download_row_support.dart';
+import 'live_updates_paused.dart';
 
 /// Grupos, en el orden del recorrido de una descarga. `Queued` incluye las
 /// filas que aún se están identificando (spec M14 §5).
@@ -60,11 +61,18 @@ List<DownloadListRow> _rowsOfGroup(
   _ => const <DownloadListRow>[],
 };
 
-class DesktopDownloadsScreen extends ConsumerWidget {
+class DesktopDownloadsScreen extends ConsumerStatefulWidget {
   const DesktopDownloadsScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<DesktopDownloadsScreen> createState() =>
+      _DesktopDownloadsScreenState();
+}
+
+class _DesktopDownloadsScreenState extends ConsumerState<DesktopDownloadsScreen>
+    with DownloadsVisibilityReporter<DesktopDownloadsScreen> {
+  @override
+  Widget build(BuildContext context) {
     final ServerDownloadsState downloads = ref.watch(serverDownloadsProvider);
 
     final List<Widget> content = <Widget>[
@@ -128,6 +136,7 @@ class DesktopDownloadsScreen extends ConsumerWidget {
         Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
+            const LiveUpdatesPausedNote(),
             Text(
               AppStrings.downloadsTitle,
               style: AppTypography.desktopPageTitle.copyWith(

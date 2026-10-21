@@ -7,6 +7,7 @@ import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 import 'package:melora_client/data/api/realtime_channel.dart';
+import 'package:melora_client/state/realtime_channel_controller.dart';
 
 Uint8List bytes(String text) => Uint8List.fromList(utf8.encode(text));
 
@@ -127,4 +128,13 @@ class ManualRealtimeScheduler {
       }
     }
   }
+}
+
+/// Canal que se queda parado: para pruebas de pantalla que montan algo que
+/// observa el canal pero no quieren abrir una conexión real.
+class StoppedRealtimeChannel extends RealtimeChannelController {
+  @override
+  RealtimeConnectionState build() => const RealtimeStopped();
+
+  void set(RealtimeConnectionState next) => state = next;
 }

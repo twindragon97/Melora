@@ -119,6 +119,10 @@ class DownloadsVisibility extends Notifier<bool> {
   bool build() => false;
 
   void setVisible(bool visible) => state = visible;
+
+  /// `false` cuando el contenedor ya se descartó: una escritura diferida desde
+  /// la UI (el desmontaje de la pantalla) ya no debe tocar el estado.
+  bool get isAlive => ref.mounted;
 }
 
 final NotifierProvider<SyncFallbackPolicy, SyncFallbackDecision>

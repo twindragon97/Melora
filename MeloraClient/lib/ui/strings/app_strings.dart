@@ -654,6 +654,8 @@ abstract final class AppStrings {
   static const String downloadsUnknownTrack = 'Unknown track';
 
   /// La última lectura de Descargas falló; la lista de abajo es la anterior.
+  static const String liveUpdatesPaused = 'Live updates paused';
+
   static const String downloadsRefreshError =
       'Couldn’t refresh. Showing the last list.';
 

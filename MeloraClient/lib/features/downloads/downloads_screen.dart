@@ -37,6 +37,7 @@ import '../../ui/primary_button.dart';
 import '../../ui/strings/app_strings.dart';
 import '../common/page_layout.dart';
 import 'download_row_support.dart';
+import 'live_updates_paused.dart';
 
 /// Grupos, en el orden del recorrido de una descarga. `Queued` incluye las
 /// filas que aún se están identificando (spec M14 §5).
@@ -61,11 +62,17 @@ List<DownloadListRow> _rowsOfGroup(
   _ => const <DownloadListRow>[],
 };
 
-class DownloadsScreen extends ConsumerWidget {
+class DownloadsScreen extends ConsumerStatefulWidget {
   const DownloadsScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<DownloadsScreen> createState() => _DownloadsScreenState();
+}
+
+class _DownloadsScreenState extends ConsumerState<DownloadsScreen>
+    with DownloadsVisibilityReporter<DownloadsScreen> {
+  @override
+  Widget build(BuildContext context) {
     final ServerDownloadsState downloads = ref.watch(serverDownloadsProvider);
 
     final List<Widget> content = <Widget>[
@@ -102,6 +109,7 @@ class DownloadsScreen extends ConsumerWidget {
             pageBottomGap,
           ),
           children: <Widget>[
+            const LiveUpdatesPausedNote(),
             Text(
               AppStrings.downloadsTitle,
               style: AppTypography.screenTitle(MeloraShell.mobile),

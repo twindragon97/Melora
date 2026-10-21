@@ -18,6 +18,7 @@ import 'package:melora_client/app/routing/mobile_router.dart';
 import 'package:melora_client/app/routing/routes.dart';
 import 'package:melora_client/app/theme/melora_shell.dart';
 import 'package:melora_client/app/theme/melora_theme.dart';
+import 'package:melora_client/state/realtime_channel_controller.dart';
 import 'package:melora_client/state/server_downloads_controller.dart';
 import 'package:melora_client/state/external_download_controller.dart';
 import 'package:melora_client/state/import_controller.dart';
@@ -34,6 +35,7 @@ import 'package:melora_client/ui/strings/app_strings.dart';
 
 import 'package:melora_client/data/api/playlists_repository.dart';
 import '../support/fake_playlists_repository.dart';
+import '../support/realtime_fakes.dart' show StoppedRealtimeChannel;
 import '../support/fake_auth_repository.dart';
 import '../support/fake_catalog_repository.dart';
 import '../support/fake_handshake_repository.dart';
@@ -142,6 +144,9 @@ Future<ProviderContainer> _signedIn(MeloraShell shell) async {
 
       downloadTickSchedulerProvider.overrideWithValue((_, _) => () {}),
       serverDownloadsPollSchedulerProvider.overrideWithValue((_, _) {}),
+      realtimeChannelControllerProvider.overrideWith(
+        StoppedRealtimeChannel.new,
+      ),
       importSchedulerProvider.overrideWithValue((_, _) {}),
       handshakeRepositoryProvider.overrideWithValue(
         FakeHandshakeRepository(alwaysSucceedingHandshakeHandler),
@@ -258,6 +263,10 @@ void main() {
           ]) {
             expect(find.text(notFound), findsNothing, reason: location);
           }
+          // Desmontar con el contenedor aún vivo: Downloads escribe su
+          // visibilidad al irse y deja un temporizador del planificador.
+          await tester.pumpWidget(const SizedBox.shrink());
+          await tester.pump(const Duration(milliseconds: 1));
         });
       }
     });
