@@ -69,10 +69,10 @@ de la re-auditoría. R2-H1 sustituye a RA-H: el borrado de usuario **no** toma l
      supone que los escritores confirman en **READ COMMITTED** (todos lo hacen hoy): en esa
      isolation, el `UPDATE` del escritor que esperaba el cerrojo de fila re-evalúa y toca 0
      filas; en REPEATABLE READ daría `serialization_failure`. S1b-IT lo cubre;
-  3. si el memo `melora.dv_lock` no vale `'1'`: `pg_advisory_xact_lock(10, 0)` y lo marca;
+  3. `pg_advisory_xact_lock(10, 0)` **siempre**, sin memo (un ajuste local lo fija cualquier rol y saltaría la clave; re-adquirirla en la misma transacción es gratis);
   4. `UPDATE public.user_download_version SET version = version + 1 WHERE user_id = uid`
      (0 filas si un borrado concurrente ya confirmó);
-  5. `pg_notify('melora_downloads', uid::text)` y marca el memo del usuario.
+  5. si el `UPDATE` tocó fila: `pg_notify('melora_downloads', '')` con **payload vacío** (`LISTEN` no tiene control de privilegios; el uuid delataría quién pidió qué); marca el memo del usuario.
 - Funciones de trigger **`SECURITY DEFINER`, propiedad de `melora_owner`, `SET search_path =
   pg_catalog, pg_temp`**, nombres `public.…` cualificados, `REVOKE ALL … FROM PUBLIC`.
   *Constraint triggers* `AFTER … DEFERRABLE INITIALLY DEFERRED FOR EACH ROW`:
@@ -89,7 +89,7 @@ de la re-auditoría. R2-H1 sustituye a RA-H: el borrado de usuario **no** toma l
   triggers; el worker no tiene nada.
 - **Docstring de la migración**: el invariante (ninguna transacción que tenga `app_user FOR
   UPDATE` escribe tablas de descargas de otro usuario) y una frase sobre los ajustes locales
-  `melora.dv_<uid>` / `melora.dv_lock`: son memos por transacción, no configuración.
+  `melora.dv_<uid>`: memo por transacción, no configuración.
 - **Clave 10** registrada en `advisory-lock-keys.md` en S1a: propósito, `lock_timeout` 5 s y
   consecuencia (aborta la transacción del escritor, que lo trata como fallo transitorio de
   base: API `503`, worker y drenador por su reintento); el borrado de usuario no la toma.
@@ -138,7 +138,8 @@ de la re-auditoría. R2-H1 sustituye a RA-H: el borrado de usuario **no** toma l
 Módulo nuevo `melora/realtime/`:
 - `listener.py`: conexión asyncpg **dedicada, fuera del pool, que nunca abre transacción**.
   `LISTEN melora_downloads` y `melora_progress`. **Parseo estricto por mensaje**:
-  `melora_downloads` sólo un UUID; `melora_progress` JSON ≤ 300 B con `j` UUID, `a` y `s`
+  `melora_downloads` sólo payload vacío (cualquier otro se descarta; ADR-0027, enmienda
+  del 2026-10-21); `melora_progress` JSON ≤ 300 B con `j` UUID, `a` y `s`
   enteros ≥ 1 acotados, `b`/`t` enteros ≥ 0 o nulo, `p` de la enumeración de fases. Mensaje
   inválido ⇒ se descarta, registro limitado **sin eco del payload**, el bucle sigue.
   `add_termination_listener` ⇒ backoff 1 → 30 s, `LISTEN` otra vez, `hub.mark_all_dirty()`.
@@ -155,7 +156,9 @@ Módulo nuevo `melora/realtime/`:
 
 - `UserHub` mientras el usuario tenga algún stream; **al cerrarse el último, se descartan el
   hub y su último estado enviado**.
-- Aviso `melora_downloads` ⇒ sucio. Tarea del hub: espera a estar sucio, **limpia la marca**,
+- Aviso `melora_downloads` (vacío) ⇒ como mucho cada 250 ms, una transacción lee
+  `SELECT user_id, version FROM user_download_version WHERE user_id = ANY(:conectados)` y
+  marca sucio cada hub cuya versión supere la última enviada. Tarea del hub: espera a estar sucio, **limpia la marca**,
   relee (transacción de §1.2), compara y emite `downloads.changed`; no relee antes de 250 ms.
 - Lotes en la relectura: los activos más los que estaban en la última foto.
 - Filas salidas ⇒ `removed` con su `row_state` calculado con `derive_row_availability` dentro

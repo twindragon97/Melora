@@ -249,12 +249,12 @@ async def _listen(settings: Settings) -> tuple[asyncpg.Connection, asyncio.Queue
     return listener, received
 
 
-async def _drain_for(received: asyncio.Queue, user_id: uuid.UUID, seconds: float) -> list[str]:
+async def _drain_for(received: asyncio.Queue, seconds: float) -> list[str]:
     await asyncio.sleep(seconds)
     payloads = []
     while not received.empty():
         payloads.append(received.get_nowait())
-    return [payload for payload in payloads if payload == str(user_id)]
+    return payloads
 
 
 async def test_varias_escrituras_en_una_transaccion_suben_una_vez_y_avisan_al_confirmar(
@@ -266,20 +266,20 @@ async def test_varias_escrituras_en_una_transaccion_suben_una_vez_y_avisan_al_co
     try:
         before = await _download_version(test_db_env, seeded.user_id)
         # El alta del solicitante de la siembra ya pudo avisar: se descarta.
-        await _drain_for(received, seeded.user_id, _SILENCE_SECONDS)
+        await _drain_for(received, _SILENCE_SECONDS)
 
         async with engine.connect() as connection:
             transaction = await connection.begin()
             await _write_requesters(connection, seeded)
             # Sin confirmar: ni contador visible ni aviso.
             assert await _download_version(test_db_env, seeded.user_id) == before
-            assert await _drain_for(received, seeded.user_id, _SILENCE_SECONDS) == []
+            assert await _drain_for(received, _SILENCE_SECONDS) == []
             await transaction.commit()
 
         assert await _download_version(test_db_env, seeded.user_id) == before + 1
         payload = await asyncio.wait_for(received.get(), _DELIVERY_TIMEOUT_SECONDS)
-        assert payload == str(seeded.user_id)
-        assert await _drain_for(received, seeded.user_id, _SILENCE_SECONDS) == []
+        assert payload == ""
+        assert await _drain_for(received, _SILENCE_SECONDS) == []
     finally:
         await engine.dispose()
         await listener.close()
@@ -292,7 +292,7 @@ async def test_un_rollback_no_sube_el_contador_ni_avisa(test_db_env: Settings) -
     engine = create_async_engine(test_db_env.owner_database_url, poolclass=NullPool)
     try:
         before = await _download_version(test_db_env, seeded.user_id)
-        await _drain_for(received, seeded.user_id, _SILENCE_SECONDS)
+        await _drain_for(received, _SILENCE_SECONDS)
 
         async with engine.connect() as connection:
             transaction = await connection.begin()
@@ -300,7 +300,7 @@ async def test_un_rollback_no_sube_el_contador_ni_avisa(test_db_env: Settings) -
             await transaction.rollback()
 
         assert await _download_version(test_db_env, seeded.user_id) == before
-        assert await _drain_for(received, seeded.user_id, _SILENCE_SECONDS) == []
+        assert await _drain_for(received, _SILENCE_SECONDS) == []
     finally:
         await engine.dispose()
         await listener.close()
@@ -362,3 +362,39 @@ async def _write_requesters_insert_only(connection, seeded: _Seeded) -> None:
         ),
         {"i": uuid.uuid4(), "j": seeded.job_id, "u": seeded.user_id},
     )
+
+
+async def test_un_memo_dv_lock_fijado_por_el_escritor_no_salta_la_clave_10(
+    test_db_env: Settings,
+) -> None:
+    """H2: el ajuste local `melora.dv_lock` lo puede fijar cualquier rol y no vale de memo.
+
+    Otra conexion tiene la clave 10; el COMMIT del escritor, que ha fijado el
+    ajuste antes de escribir, debe esperarla igualmente.
+    """
+    seeded = await _seed_job(test_db_env)
+    holder_engine = create_async_engine(test_db_env.owner_database_url, poolclass=NullPool)
+    writer_engine = create_async_engine(test_db_env.owner_database_url, poolclass=NullPool)
+    try:
+        before = await _download_version(test_db_env, seeded.user_id)
+        async with holder_engine.connect() as holder:
+            holder_tx = await holder.begin()
+            await holder.execute(text("SELECT pg_advisory_xact_lock(10, 0)"))
+
+            async with writer_engine.connect() as writer:
+                transaction = await writer.begin()
+                await writer.execute(text("SELECT set_config('melora.dv_lock', '1', true)"))
+                await _write_requesters_insert_only(writer, seeded)
+
+                commit = asyncio.create_task(transaction.commit())
+                await asyncio.sleep(_SILENCE_SECONDS)
+                assert not commit.done()
+
+                await holder_tx.rollback()
+                await asyncio.wait_for(commit, _DELIVERY_TIMEOUT_SECONDS)
+
+        assert await _download_version(test_db_env, seeded.user_id) == before + 1
+    finally:
+        await holder_engine.dispose()
+        await writer_engine.dispose()
+        await _unseed(test_db_env, seeded)

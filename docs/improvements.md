@@ -1128,6 +1128,32 @@ bloquean y se dejan para el final:
    empezar (controlador en pausa o sin servidor); un segundo fin de lote durante una
    reconciliación ya no reinicia los fallos. Revisión de QF5b, 2026-10-20.
 
+## 28. Restos de la revisión y auditoría del versionado (M19, 2026-10-21)
+
+1. **Un rol interno comprometido puede retener la clave 10** (auditoría H1).
+   `pg_advisory_lock` es de `PUBLIC` y no hay `idle_in_transaction_session_timeout`
+   ni `statement_timeout` en ningún rol, así que una sesión que tome la clave 10 y
+   se quede quieta hace que todos los `COMMIT` de descargas aborten a los 5 s. Una
+   migración no puede arreglarlo (`ALTER ROLE` exige `CREATEROLE`): va en
+   `docker/postgres-init/01-init-roles.sh` para volúmenes nuevos y como `ALTER ROLE`
+   manual documentado para los existentes, **después de medir** las transacciones
+   más largas del worker y del drenador para no abortarlas. Límite aceptado en
+   ADR-0027 (enmienda del 2026-10-21).
+2. **La lista de estados terminales del ayudante de 0034 está escrita a mano**
+   (`('available','failed','cancelled')`, revisión, menor 1) y repite
+   `_TERMINAL_JOB_STATES` de 0016. Si una migración futura añade un terminal y no
+   recrea la función, los solicitantes `paused` dejan de enterarse. Falta una prueba
+   de arquitectura con `ast` como la de `_DISCARD_REASONS`.
+3. **Reasignar el dueño de una fila sólo avisa al nuevo** (revisión menor 2,
+   auditoría H4): `job_requester.user_id`, `bulk_download_item.bulk_id`,
+   `match_resolution.requested_by_user_id`. Hoy ningún camino los cambia (0012 no
+   deja a la app tocar el último; el `SET NULL` sólo ocurre al borrar al dueño). Si
+   alguno empieza a hacerlo, el disparador debe subir también a `OLD`.
+4. **Borrar la fila del contador de un usuario vivo le apaga el tiempo real para
+   siempre** (auditoría, nota): sólo se recrea con un `INSERT` en `app_user`. La
+   app tiene `DELETE` por `USER_SCOPED_TABLES`; mientras ese recorrido sólo corra al
+   borrar la cuenta entera no pasa nada.
+
 ## Dudosos, que el owner decida si son mejoras
 
 - **AT-4 valida que una ruta declare capacidad, no que el valor sea una

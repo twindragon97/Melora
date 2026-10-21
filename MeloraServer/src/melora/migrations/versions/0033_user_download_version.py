@@ -29,10 +29,10 @@ ayudante que sube el contador y el disparador de `job_requester`. Los de
   tablas de descargas de otro usuario. El ayudante toma el advisory lock
   `(10, 0)` (`docs/specifications/advisory-lock-keys.md`) y ese orden de bloqueos
   sólo es seguro si se respeta.
-- Los ajustes locales `melora.dv_<uid sin guiones>` y `melora.dv_lock` son memos
-  por transacción (`set_config(..., true)`), no configuración: evitan subir dos
-  veces el contador de un usuario ni pedir dos veces la clave 10 en una misma
-  transacción.
+- El ajuste local `melora.dv_<uid sin guiones>` es un memo por transacción
+  (`set_config(..., true)`), no configuración: evita subir dos veces el contador
+  de un usuario. La clave 10 se pide siempre, sin memo (un memo lo puede fijar
+  cualquier rol). El aviso `melora_downloads` va con payload vacío.
 """
 
 from __future__ import annotations
@@ -88,12 +88,15 @@ BEGIN
     ) THEN
         RETURN;
     END IF;
-    IF pg_catalog.current_setting('melora.dv_lock', true) IS DISTINCT FROM '1' THEN
-        PERFORM pg_catalog.pg_advisory_xact_lock(10, 0);
-        PERFORM pg_catalog.set_config('melora.dv_lock', '1', true);
-    END IF;
+    -- Siempre, sin memo: un ajuste local lo puede fijar cualquier rol y
+    -- saltaría la clave. Volver a pedirla en la misma transacción es gratis.
+    PERFORM pg_catalog.pg_advisory_xact_lock(10, 0);
     UPDATE public.user_download_version SET version = version + 1 WHERE user_id = uid;
-    PERFORM pg_catalog.pg_notify('{_NOTIFY_CHANNEL}', uid::text);
+    IF FOUND THEN
+        -- Payload vacío: LISTEN no tiene control de privilegios y el uuid
+        -- diría a cualquier oyente quién pidió qué.
+        PERFORM pg_catalog.pg_notify('{_NOTIFY_CHANNEL}', '');
+    END IF;
     PERFORM pg_catalog.set_config(memo_name, '1', true);
 END;
 $body$

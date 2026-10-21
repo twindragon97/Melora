@@ -257,6 +257,33 @@ historial**, y las respuestas de descarga, cancelación, lote, cancelación de l
 reintento. **No es el `revision` de §3** (`If-Match`): `version` ordena lecturas.
 `bulk.revision` sigue reservado para el reordenado de M15 (§10.8); M19 lo deja `null`.
 
+**Este ADR, §2 y §6 (2026-10-21, auditoría del código de 0033/0034):** dos cambios, decididos
+por el orquestador porque son de arquitectura y no de producto.
+
+- **`melora_downloads` va sin payload** (antes, el `user_id`). `LISTEN` no tiene control de
+  privilegios en PostgreSQL: cualquier rol con `CONNECT` escucha cualquier canal. Como cada
+  `COMMIT` del worker sobre `acquisition_job` avisaba con el uuid de cada solicitante,
+  `melora_worker` podía saber quién pidió qué, que es justo lo que se le niega al quitarle
+  `job_requester`. Ahora el aviso sólo dice «algo cambió» y la API, al recibirlo, lee en una
+  transacción las versiones de los usuarios con stream abierto
+  (`WHERE user_id = ANY(conectados)`, ≤ 200 filas) y marca sucios los que avanzaron; el
+  retardo de 250 ms de §5 absorbe las ráfagas. Como PostgreSQL fusiona avisos idénticos de
+  una transacción, una transacción que toque a varios usuarios emite **un** aviso. Por la
+  misma razón, **`melora_progress` tampoco lleva `user_id`** (§2 de la spec ya no lo llevaba;
+  queda como invariante). El ayudante sólo avisa si su `UPDATE` encontró la fila.
+- **La clave 10 se pide siempre**, sin el memo `melora.dv_lock`: cualquier rol puede poner
+  ese ajuste con `set_config` y el ayudante, que corre como `melora_owner`, se saltaría la
+  serialización. Volver a pedirla en la misma transacción no cuesta nada. **El memo por
+  usuario se queda**: abusarlo exige un rol interno comprometido y sólo retrasa a ese
+  usuario hasta el siguiente sondeo de respaldo (≤ 30 s), mientras que quitarlo haría que
+  cancelar un lote de 500 items subiera el contador 500 veces.
+
+**Límite aceptado (misma auditoría, H1):** un rol interno comprometido puede retener la
+clave 10 (`pg_advisory_lock` es de `PUBLIC`) y hacer que todos los `COMMIT` de descargas
+aborten a los 5 s. Mitigarlo exige `ALTER ROLE … SET idle_in_transaction_session_timeout` /
+`statement_timeout`, que una migración no puede hacer (requiere `CREATEROLE`) y que hay que
+medir antes contra las transacciones reales del worker. Queda en `docs/improvements.md`.
+
 ## Validation / revisit trigger
 
 Se revisa si: una lectura vieja se aplica sobre una más nueva; un escritor cambia estado

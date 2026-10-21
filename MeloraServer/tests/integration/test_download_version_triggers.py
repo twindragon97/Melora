@@ -77,13 +77,13 @@ async def test_update_de_estado_del_worker_sube_al_solicitante_active_y_avisa(
     listener, received = await _listen(test_db_env)
     try:
         before = await _download_version(test_db_env, seeded.user_id)
-        await _drain_for(received, seeded.user_id, _SILENCE_SECONDS)
+        await _drain_for(received, _SILENCE_SECONDS)
 
         await _as_worker(test_db_env, _STATE_CHANGE, {"j": seeded.job_id})
 
         assert await _download_version(test_db_env, seeded.user_id) == before + 1
         payload = await asyncio.wait_for(received.get(), _DELIVERY_TIMEOUT_SECONDS)
-        assert payload == str(seeded.user_id)
+        assert payload == ""
     finally:
         await listener.close()
         await _unseed(test_db_env, seeded)
@@ -102,17 +102,17 @@ async def test_job_compartido_sube_a_los_active_y_no_mueve_al_cancelled(
         await _add_requester(test_db_env, seeded, user_three, "cancelled")
         users = (seeded.user_id, user_two, user_three)
         before = [await _download_version(test_db_env, user) for user in users]
-        await _drain_for(received, seeded.user_id, _SILENCE_SECONDS)
+        await _drain_for(received, _SILENCE_SECONDS)
 
         await _as_worker(test_db_env, _STATE_CHANGE, {"j": seeded.job_id})
 
         after = [await _download_version(test_db_env, user) for user in users]
         assert after == [before[0] + 1, before[1] + 1, before[2]]
         await asyncio.sleep(_SILENCE_SECONDS)
-        notified = set()
+        notified = []
         while not received.empty():
-            notified.add(received.get_nowait())
-        assert notified == {str(seeded.user_id), str(user_two)}
+            notified.append(received.get_nowait())
+        assert notified == [""]
     finally:
         await listener.close()
         await _unseed(test_db_env, seeded)
@@ -136,7 +136,7 @@ async def test_latido_y_progreso_no_suben_el_contador_ni_avisan(
     listener, received = await _listen(test_db_env)
     try:
         before = await _download_version(test_db_env, seeded.user_id)
-        await _drain_for(received, seeded.user_id, _SILENCE_SECONDS)
+        await _drain_for(received, _SILENCE_SECONDS)
 
         await _as_worker(
             test_db_env,
@@ -145,7 +145,7 @@ async def test_latido_y_progreso_no_suben_el_contador_ni_avisan(
         )
 
         assert await _download_version(test_db_env, seeded.user_id) == before
-        assert await _drain_for(received, seeded.user_id, _SILENCE_SECONDS) == []
+        assert await _drain_for(received, _SILENCE_SECONDS) == []
     finally:
         await listener.close()
         await _unseed(test_db_env, seeded)
@@ -300,7 +300,7 @@ async def test_cancelar_un_lote_de_500_items_en_una_transaccion_sube_una_vez_y_a
     engine = create_async_engine(test_db_env.owner_database_url, poolclass=NullPool)
     try:
         before = await _download_version(test_db_env, owner)
-        await _drain_for(received, owner, _SILENCE_SECONDS)
+        await _drain_for(received, _SILENCE_SECONDS)
 
         async with engine.begin() as connection:
             items = await connection.execute(
@@ -317,7 +317,7 @@ async def test_cancelar_un_lote_de_500_items_en_una_transaccion_sube_una_vez_y_a
             )
 
         assert await _download_version(test_db_env, owner) == before + 1
-        assert await _collect_notifications(received) == [str(owner)]
+        assert await _collect_notifications(received) == [""]
     finally:
         await engine.dispose()
         await listener.close()
@@ -341,13 +341,13 @@ async def test_match_resolution_con_dueno_sube_y_avisa_y_sin_dueno_no_mueve_nada
     try:
         await _owner_execute(test_db_env, _INSERT_RESOLUTION, {"i": resolution_owned, "u": owner})
         await _owner_execute(test_db_env, _INSERT_RESOLUTION, {"i": resolution_orphan, "u": None})
-        await _drain_for(received, owner, _SILENCE_SECONDS)
+        await _drain_for(received, _SILENCE_SECONDS)
 
         before = await _download_version(test_db_env, owner)
         await _owner_execute(test_db_env, _CHANGE_RESOLUTION, {"i": resolution_owned})
         assert await _download_version(test_db_env, owner) == before + 1
-        assert await asyncio.wait_for(received.get(), _DELIVERY_TIMEOUT_SECONDS) == str(owner)
-        await _drain_for(received, owner, _SILENCE_SECONDS)
+        assert await asyncio.wait_for(received.get(), _DELIVERY_TIMEOUT_SECONDS) == ""
+        await _drain_for(received, _SILENCE_SECONDS)
 
         # Sin dueno: confirma sin error y no se mueve ni el contador ni el canal.
         await _owner_execute(test_db_env, _CHANGE_RESOLUTION, {"i": resolution_orphan})
