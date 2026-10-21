@@ -1,6 +1,9 @@
 // M19 C7d: la foto del canal hace que la página de un álbum externo consulte
 // sus filas una vez (`track-rows/lookup`), sin esperar al sondeo propio.
 
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:melora_client/data/api/catalog_responses.dart';
@@ -52,4 +55,129 @@ void main() {
       );
     },
   );
+
+  ProviderContainer containerWith(FakeExternalPageRepository pages) {
+    FakeSignedInSession.userId = 'user-a';
+    final ProviderContainer container = ProviderContainer(
+      overrides: [
+        sessionControllerProvider.overrideWith(FakeSignedInSession.new),
+        externalPageRepositoryProvider.overrideWithValue(pages),
+      ],
+    );
+    addTearDown(container.dispose);
+    return container;
+  }
+
+  // M19 C9c-b (R14-B1): las claves consultadas se reemplazan.
+  test('una clave consultada que vuelve null pierde su fila', () async {
+    final FakeExternalPageRepository pages = FakeExternalPageRepository();
+    final ProviderContainer container = containerWith(pages);
+    const String browseId = 'MPREb_x';
+    container.listen(externalAlbumLiveRowsProvider(browseId), (_, _) {});
+    final ExternalAlbumLiveRows notifier = container.read(
+      externalAlbumLiveRowsProvider(browseId).notifier,
+    );
+    notifier.watch(<String>['v1', 'v2']);
+    pages.lookupResults = [
+      ExternalPageSuccess<Map<String, TrackListItemResponse?>>(
+        <String, TrackListItemResponse?>{
+          'v1': TrackListItemResponse.fromJson(localTrackRowFixture()),
+          'v2': TrackListItemResponse.fromJson(localTrackRowFixture()),
+        },
+      ),
+      const ExternalPageSuccess<Map<String, TrackListItemResponse?>>(
+        <String, TrackListItemResponse?>{'v1': null},
+      ),
+    ];
+
+    notifier.reread();
+    await pumpEventQueue();
+    expect(
+      container.read(externalAlbumLiveRowsProvider(browseId)).keys,
+      <String>['v1', 'v2'],
+    );
+
+    notifier.reread();
+    await pumpEventQueue();
+
+    // v2 tampoco vino en la respuesta: también se quita.
+    expect(container.read(externalAlbumLiveRowsProvider(browseId)), isEmpty);
+  });
+
+  test('una clave no consultada en esa llamada conserva su fila', () async {
+    final FakeExternalPageRepository pages = FakeExternalPageRepository();
+    final ProviderContainer container = containerWith(pages);
+    const String browseId = 'MPREb_x';
+    container.listen(externalAlbumLiveRowsProvider(browseId), (_, _) {});
+    final ExternalAlbumLiveRows notifier = container.read(
+      externalAlbumLiveRowsProvider(browseId).notifier,
+    );
+    notifier.watch(<String>['v1', 'v2']);
+    pages.lookupResults = [
+      ExternalPageSuccess<Map<String, TrackListItemResponse?>>(
+        <String, TrackListItemResponse?>{
+          'v1': TrackListItemResponse.fromJson(localTrackRowFixture()),
+          'v2': TrackListItemResponse.fromJson(localTrackRowFixture()),
+        },
+      ),
+      const ExternalPageSuccess<Map<String, TrackListItemResponse?>>(
+        <String, TrackListItemResponse?>{'v1': null},
+      ),
+    ];
+    notifier.reread();
+    await pumpEventQueue();
+
+    notifier.watch(<String>['v1']);
+    notifier.reread();
+    await pumpEventQueue();
+
+    expect(
+      container.read(externalAlbumLiveRowsProvider(browseId)).keys,
+      <String>['v2'],
+    );
+  });
+
+  // M19 C9c-b (R14-B2): una excepción también drena la cola.
+  test('tras una excepción se ejecuta la consulta encolada', () async {
+    final FlutterExceptionHandler? previousHandler = FlutterError.onError;
+    final List<FlutterErrorDetails> reported = <FlutterErrorDetails>[];
+    FlutterError.onError = reported.add;
+    addTearDown(() => FlutterError.onError = previousHandler);
+    final FakeExternalPageRepository pages = FakeExternalPageRepository()
+      ..lookupGate = Completer<void>()
+      ..lookupThrowsOnCalls = <int>{0};
+    final ProviderContainer container = containerWith(pages);
+    const String browseId = 'MPREb_x';
+    container.listen(externalAlbumLiveRowsProvider(browseId), (_, _) {});
+    final ExternalAlbumLiveRows notifier = container.read(
+      externalAlbumLiveRowsProvider(browseId).notifier,
+    );
+    notifier.watch(<String>['v1']);
+    pages.lookupResults = [
+      const ExternalPageSuccess<Map<String, TrackListItemResponse?>>(
+        <String, TrackListItemResponse?>{},
+      ),
+      ExternalPageSuccess<Map<String, TrackListItemResponse?>>(
+        <String, TrackListItemResponse?>{
+          'v1': TrackListItemResponse.fromJson(localTrackRowFixture()),
+        },
+      ),
+    ];
+
+    notifier.reread();
+    await pumpEventQueue();
+    notifier.reread(); // llega con la primera en vuelo: se encola
+    await pumpEventQueue();
+    expect(pages.lookupCalls, hasLength(1));
+
+    pages.lookupGate!.complete();
+    await pumpEventQueue();
+
+    expect(reported, hasLength(1));
+    expect(pages.lookupCalls, hasLength(2));
+    expect(
+      container.read(externalAlbumLiveRowsProvider(browseId)).keys,
+      <String>['v1'],
+    );
+  });
 }

@@ -167,11 +167,14 @@ class ExternalAlbumLiveRows
     }
     _isLookupInFlight = true;
     final int generation = _sessionGeneration;
+    // `watch` puede cambiar la lista mientras la consulta vuela: sólo se
+    // reemplazan las claves que de verdad se enviaron.
+    final List<String> queriedVideoIds = _videoIds;
     final ExternalPageResult<Map<String, TrackListItemResponse?>> result;
     try {
       result = await ref
           .read(externalPageRepositoryProvider)
-          .lookupTrackRows(baseUrl: baseUrl, videoIds: _videoIds);
+          .lookupTrackRows(baseUrl: baseUrl, videoIds: queriedVideoIds);
     } on Object catch (error, stackTrace) {
       // El repositorio ya traduce los fallos esperados a ExternalPageFailure:
       // lo que llega aquí es un defecto, y se informa en vez de tragarlo.
@@ -187,6 +190,7 @@ class ExternalAlbumLiveRows
       // tiene que poder correr.
       if (ref.mounted && generation == _sessionGeneration) {
         _isLookupInFlight = false;
+        _drainQueuedLookup();
       }
       return;
     }
@@ -196,18 +200,29 @@ class ExternalAlbumLiveRows
     _isLookupInFlight = false;
     switch (result) {
       case ExternalPageSuccess(:final page):
+        // Una clave consultada que vuelve null o no viene (la pista ya no
+        // está en el pool) pierde su fila; las no consultadas se conservan.
         state = <String, TrackListItemResponse>{
-          ...state,
+          for (final MapEntry<String, TrackListItemResponse> entry
+              in state.entries)
+            if (!queriedVideoIds.contains(entry.key)) entry.key: entry.value,
           for (final MapEntry<String, TrackListItemResponse?> entry
               in page.entries)
-            if (entry.value case final TrackListItemResponse row)
-              entry.key: row,
+            if (queriedVideoIds.contains(entry.key))
+              if (entry.value case final TrackListItemResponse row)
+                entry.key: row,
         };
       case ExternalPageFailure():
         // Sin reintento propio: la próxima foto del canal o acción vuelve a
         // consultar, y el almacén sigue mandando mientras tanto.
         break;
     }
+    _drainQueuedLookup();
+  }
+
+  /// Lanza la consulta pedida mientras otra volaba. Se llama también tras una
+  /// excepción; no hay bucle porque la cola sólo la llena una petición externa.
+  void _drainQueuedLookup() {
     if (_isLookupQueued) {
       _isLookupQueued = false;
       unawaited(_lookup());
