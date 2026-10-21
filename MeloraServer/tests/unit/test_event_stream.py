@@ -224,6 +224,7 @@ def _stream(
     revalidation: float = 30.0,
     capacity: int = STREAM_QUEUE_CAPACITY,
     superseded: asyncio.Event | None = None,
+    min_ttl_for_snapshot: float = 0.0,
 ) -> AsyncIterator[StreamFrame]:
     return supervise_event_stream(
         hubs=hubs,
@@ -233,6 +234,7 @@ def _stream(
         access_token_expires_at=NOW + timedelta(seconds=expires_in),
         now=lambda: NOW,
         revalidation_interval_seconds=revalidation,
+        min_ttl_for_snapshot_seconds=min_ttl_for_snapshot,
         queue_capacity=capacity,
         superseded=superseded,
     )
@@ -471,6 +473,7 @@ async def test_un_consumidor_que_no_lee_no_impide_que_el_ttl_cierre_y_de_baja(
         session_id=SESSION,
         access_token_expires_at=NOW + timedelta(seconds=0.2),
         on_end=lambda: ended.append(True),
+        min_ttl_for_snapshot_seconds=0.0,
         now=lambda: NOW,
     )
     await _next(stream)
@@ -533,3 +536,29 @@ async def test_un_fallo_inesperado_al_revalidar_cierra_con_server_unavailable(
         "stream_closing", {"reason": "server_unavailable", "retryable": True}
     )
     assert len(hubs) == 0
+
+
+async def test_con_menos_vida_que_el_margen_no_se_suscribe_ni_se_lee_la_foto(
+    registry: tuple[HubRegistry, FakeReader],
+) -> None:
+    """R13-B1: un token que caduca en 1-2 s no paga la foto."""
+    hubs, reader = registry
+
+    frames = await _rest(_stream(hubs, FakeLiveness(), expires_in=0.3, min_ttl_for_snapshot=5.0))
+
+    assert [f.type for f in frames] == ["hello", "reauthorize_required"]
+    assert reader.users_read == []
+    assert len(hubs) == 0
+
+
+async def test_con_vida_por_encima_del_margen_si_hay_foto(
+    registry: tuple[HubRegistry, FakeReader],
+) -> None:
+    hubs, _ = registry
+    stream = _stream(hubs, FakeLiveness(), expires_in=600.0, min_ttl_for_snapshot=5.0)
+
+    await _next(stream)
+    snapshot = await _next(stream)
+    await _close(stream)
+
+    assert snapshot.type == DOWNLOADS_SNAPSHOT

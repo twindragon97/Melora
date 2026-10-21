@@ -49,6 +49,8 @@ EVENT_SCHEMA_VERSION = 1
 HEARTBEAT_SECONDS = 15
 MAX_STREAM_TTL_SECONDS = 3600.0
 REVALIDATION_INTERVAL_SECONDS = 30.0
+#: Con menos vida que esto el token caduca antes de que la foto sirva de algo.
+MIN_TTL_FOR_SNAPSHOT_SECONDS = 5.0
 
 HELLO = "hello"
 REAUTHORIZE_REQUIRED = "reauthorize_required"
@@ -113,6 +115,7 @@ async def run_event_stream(
     stream_ttl_seconds: float,
     now: Callable[[], datetime] = _utc_now,
     queue_capacity: int = STREAM_QUEUE_CAPACITY,
+    min_ttl_for_snapshot_seconds: float = MIN_TTL_FOR_SNAPSHOT_SECONDS,
 ) -> AsyncIterator[StreamFrame]:
     """Las tramas de datos: `hello`, la foto y los eventos del hub. No mira
     plazos (los gobierna `supervise_event_stream`).
@@ -131,8 +134,8 @@ async def run_event_stream(
             "stream_ttl_s": int(stream_ttl_seconds),
         },
     )
-    if stream_ttl_seconds <= 0:
-        # Ya no queda vida: no se paga la foto (R12-B2). El vigilante cierra con
+    if stream_ttl_seconds < min_ttl_for_snapshot_seconds:
+        # Queda menos vida que el margen: no se paga la foto (R12-B2, R13-B1). El vigilante cierra con
         # `token_expired`; aquí sólo se espera a que lo cancelen.
         await asyncio.Event().wait()
     try:
@@ -231,6 +234,7 @@ async def supervise_event_stream(
     monotonic: Callable[[], float] = time.monotonic,
     revalidation_interval_seconds: float = REVALIDATION_INTERVAL_SECONDS,
     queue_capacity: int = STREAM_QUEUE_CAPACITY,
+    min_ttl_for_snapshot_seconds: float = MIN_TTL_FOR_SNAPSHOT_SECONDS,
 ) -> AsyncIterator[StreamFrame]:
     """El stream completo con su ciclo de vida **independiente de quien lee**.
 
@@ -255,6 +259,7 @@ async def supervise_event_stream(
                 stream_ttl_seconds=ttl_seconds,
                 now=now,
                 queue_capacity=queue_capacity,
+                min_ttl_for_snapshot_seconds=min_ttl_for_snapshot_seconds,
             )
         ) as frames:
             while True:
@@ -284,7 +289,7 @@ async def supervise_event_stream(
             await asyncio.wait({producer, watcher}, return_when=asyncio.FIRST_COMPLETED)
             if watcher.done() and not watcher.cancelled():
                 final = watcher.result() if watcher.exception() is None else _server_unavailable()
-            elif producer.done() and producer.exception() is not None:
+            elif producer.done() and not producer.cancelled() and producer.exception() is not None:
                 final = _server_unavailable()
             watcher.cancel()
             producer.cancel()

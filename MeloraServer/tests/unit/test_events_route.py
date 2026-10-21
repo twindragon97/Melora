@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import uuid
-from collections.abc import AsyncIterator, Collection, Mapping
+from collections.abc import AsyncIterator, Callable, Collection, Mapping
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
@@ -91,6 +91,7 @@ def _app(
     max_per_user: int = 4,
     registry: StreamRegistry | None = None,
     shutdown_event: asyncio.Event | None = None,
+    min_ttl_for_snapshot_seconds: float = 0.0,
 ) -> FastAPI:
     app = FastAPI()
     app.include_router(
@@ -100,6 +101,7 @@ def _app(
             max_streams_per_user=max_per_user,
             registry=registry,
             shutdown_event=shutdown_event,
+            min_ttl_for_snapshot_seconds=min_ttl_for_snapshot_seconds,
         )
     )
     app.state.permission_store = FakePermissionStore(permissions)
@@ -273,3 +275,49 @@ async def test_el_apagado_cierra_el_stream_abierto_y_deja_hub_y_registro_vacios(
     )
     assert len(streams) == 0
     assert len(hub_registry) == 0
+
+
+async def test_una_peticion_sin_permiso_de_descargas_no_desplaza_ni_ocupa_sitio_en_el_registro(
+    hubs: tuple[HubRegistry, FakeReader],
+) -> None:
+    """A-S9-2: el 403 de `requires_permission` llega antes de `admit_event_stream`."""
+    hub_registry, _ = hubs
+    streams = StreamRegistry()
+    session = _session(600.0)
+    alive = streams.admit(session.session_id, session.user_id)
+    app = _app(hub_registry, FakeLiveness(), permissions=frozenset(), registry=streams)
+
+    async with _client(app) as client:
+        response = await client.get("/api/v1/events")
+
+    assert response.status_code == 403
+    assert not alive.superseded.is_set()
+    assert len(streams) == 1
+
+
+async def test_el_desplazado_libera_su_sitio_cuando_su_respuesta_termina(
+    hubs: tuple[HubRegistry, FakeReader],
+) -> None:
+    hub_registry, _ = hubs
+    streams = StreamRegistry()
+    shutdown = asyncio.Event()
+    app = _app(
+        hub_registry, FakeLiveness(), expires_in=600.0, registry=streams, shutdown_event=shutdown
+    )
+
+    async with _client(app) as client:
+        first = asyncio.create_task(client.get("/api/v1/events"))
+        await asyncio.wait_for(_until(lambda: len(streams) == 1), TIMEOUT)
+        second = asyncio.create_task(client.get("/api/v1/events"))
+        first_response = await asyncio.wait_for(first, TIMEOUT)
+        await asyncio.wait_for(_until(lambda: len(streams) == 1), TIMEOUT)
+        shutdown.set()
+        await asyncio.wait_for(second, TIMEOUT)
+
+    assert b'"reason":"superseded"' in first_response.content
+    assert len(streams) == 0
+
+
+async def _until(condition: Callable[[], bool]) -> None:
+    while not condition():
+        await asyncio.sleep(0.01)

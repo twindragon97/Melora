@@ -75,6 +75,7 @@ def captured(monkeypatch: pytest.MonkeyPatch) -> _Captured:
     def _fake_run(self: api_entrypoint.ShutdownAwareServer, sockets: object = None) -> None:
         result.server = self
         result.config = self.config
+        self.started = True
 
     monkeypatch.setattr(api_entrypoint, "_prepare", _fake_prepare_skips_the_database)
     monkeypatch.setattr(api_entrypoint, "create_app", _fake_create_app)
@@ -115,6 +116,45 @@ def test_la_app_se_pasa_construida_sin_factory_y_con_diez_segundos_de_cierre(
     assert captured.config.timeout_graceful_shutdown == 10
     assert captured.app_shutdown_event is not None
     assert captured.server._shutdown_event is captured.app_shutdown_event
+
+
+def test_un_servidor_que_no_llega_a_started_sale_con_el_codigo_de_fallo_de_arranque(
+    captured: _Captured, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """R13-M1: `uvicorn.run` sale con 3 si no arrancó; `Server.run()` directo no."""
+
+    def _run_that_never_starts(self: api_entrypoint.ShutdownAwareServer, sockets: object = None) -> None:
+        self.started = False
+
+    monkeypatch.setattr(api_entrypoint.ShutdownAwareServer, "run", _run_that_never_starts)
+
+    assert api_entrypoint.run(_settings()) == 3
+
+
+def test_ctrl_c_sale_limpio_sin_propagar_keyboard_interrupt(
+    captured: _Captured, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def _run_interrupted(self: api_entrypoint.ShutdownAwareServer, sockets: object = None) -> None:
+        self.started = True
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(api_entrypoint.ShutdownAwareServer, "run", _run_interrupted)
+
+    assert api_entrypoint.run(_settings()) == 0
+
+
+def test_un_fallo_al_construir_la_app_sale_con_codigo_distinto_de_cero_sin_traza(
+    captured: _Captured, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    def _broken_create_app(*, shutdown_event: asyncio.Event) -> object:
+        raise RuntimeError("clave-secreta-en-el-mensaje")
+
+    monkeypatch.setattr(api_entrypoint, "create_app", _broken_create_app)
+
+    assert api_entrypoint.run(_settings()) == 1
+    assert captured.server is None
+    assert all(record.exc_info is None for record in caplog.records)
+    assert "clave-secreta-en-el-mensaje" not in caplog.text
 
 
 def _server(shutdown_event: asyncio.Event) -> api_entrypoint.ShutdownAwareServer:

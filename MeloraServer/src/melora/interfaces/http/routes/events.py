@@ -13,7 +13,10 @@ Cada evento es `event: <tipo>\ndata: <envoltorio compacto>\n\n`, sin `id:`
 puede contestar con un estado distinto de 200. Aplica los límites del
 `StreamRegistry` (1 por sesión desplazando al viejo, 4 por usuario, 200 por
 proceso; `503` + `Retry-After: 10`). Es una dependencia con `yield`: el sitio
-se libera al terminar la respuesta, también si el generador no llegó a correr.
+se libera al terminar la respuesta, también si el generador no llegó a correr, y
+**sólo entonces**: un stream que el gobernador ya cerró o desplazó sigue siendo
+una conexión abierta mientras el cliente no lea (R13-M2), así que no se libera
+en `on_end`.
 """
 
 from __future__ import annotations
@@ -30,6 +33,7 @@ from melora.identity.session_validation import AuthenticatedSession
 from melora.interfaces.http.authentication import require_session
 from melora.interfaces.http.capability import requires_permission
 from melora.realtime.event_stream import (
+    MIN_TTL_FOR_SNAPSHOT_SECONDS,
     REVALIDATION_INTERVAL_SECONDS,
     StreamLiveness,
     envelope_json,
@@ -54,6 +58,7 @@ def build_events_router(
     max_streams_per_process: int = MAX_STREAMS_PER_PROCESS,
     registry: StreamRegistry | None = None,
     shutdown_event: Event | None = None,
+    min_ttl_for_snapshot_seconds: float = MIN_TTL_FOR_SNAPSHOT_SECONDS,
 ) -> APIRouter:
     """`now`, el intervalo y los límites se inyectan en las pruebas; en
     producción, los del núcleo.
@@ -106,9 +111,9 @@ def build_events_router(
             access_token_expires_at=expires_at,
             superseded=ticket.superseded,
             shutdown=shutdown_event,
-            on_end=ticket.release,
             now=clock,
             revalidation_interval_seconds=revalidation_interval_seconds,
+            min_ttl_for_snapshot_seconds=min_ttl_for_snapshot_seconds,
         ):
             yield ServerSentEvent(event=frame.type, raw_data=envelope_json(frame, clock()))
 

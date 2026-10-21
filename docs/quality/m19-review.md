@@ -87,6 +87,24 @@ pasan por el almacén; la guarda por usuario cubre las respuestas tardías; nada
 un delta sin foto previa marca «filas cargadas» (se hará que sólo cuente con foto previa en la
 próxima pieza de cliente) y falta una prueba de widget de R5-L1 en `detail_scaffold`.
 
+## R13 · Servidor S9b + S9c (2026-10-21)
+
+**Diffs:** `f83bd62` (S9b), `ab134d3` (S9c). **Revisión: BLOCK** (M-1). **Auditoría: PASS.**
+A12-H1, H2 y H4 cerrados en la capa de aplicación; desplazamiento sólo por el `session_id` del
+token; apagado correcto con `proxy_headers=False`, `server_header=False` y `log_config`
+conservados; `ensure_ascii=False` no rompe el bloque.
+
+| id | origen | sev. | hallazgo | decisión |
+|---|---|---|---|---|
+| R13-M1 | revisión | media, bloq. | `melora api` sale con 0 si el arranque falla en el lifespan (`Server.run()` directo pierde el `STARTUP_FAILURE` y la captura de `KeyboardInterrupt` de `uvicorn.run`); `create_app` sin tratar | **S9d**: replicar `uvicorn.run` (código ≠ 0 si no llegó a `started`, Ctrl-C limpio); prueba |
+| R13-M2 / A-H1 | ambos | media | los límites cuentan streams gobernados, no conexiones: un desplazado que no lee sigue vivo con su foto en el búfer y fuera del recuento ⇒ repetir el desplazamiento acumula conexiones | **S9d**: la conexión desplazada **sigue contando** en el límite por usuario/proceso hasta que su respuesta termina de verdad (sale la dependencia); el desplazamiento de la misma sesión se sigue permitiendo, pero 4 conexiones vivas del usuario ⇒ 503 |
+| R13-B1 | revisión | baja | un token que caduca en 1–2 s todavía paga la foto | **S9d**: margen mínimo (p. ej. < 5 s ⇒ sin foto) |
+| R13-B2 | revisión | baja | una trama final puede llegar sin `hello` delante | Aceptado si el cliente lo tolera: comprobado en S9d con una prueba de cliente o anotado |
+| R13-B3 | revisión | nit | rama del gobernador sin guarda `not producer.cancelled()` | **S9d** |
+| A-S9-1 | auditoría | baja | `touch_last_seen` registra el `session_id` al fallar, ahora cada 30 s por stream | **S9d**: sin `session_id` en el registro |
+| A-S9-2 | auditoría | info | ninguna prueba demuestra que un 403 no desplaza ni ocupa sitio en el `StreamRegistry` | **S9d**: prueba |
+| A-H2 | auditoría | info | un surrogate suelto con `ensure_ascii=False` mataría el stream; PostgreSQL no puede devolverlo | Aceptado |
+
 ## R12 · Servidor S8c + S9a (2026-10-21)
 
 **Diffs:** `b5181c6` (S8c), `6e877d5` (S9a). **Revisión: PASS. Auditoría de S9a: PASS.** R11

@@ -184,10 +184,10 @@ class SessionValidator:
                         _TOUCH_LAST_SEEN_SQL,
                         {"id": session_id, "now": now, "threshold": threshold},
                     )
-        except (OSError, SQLAlchemyError):
+        except (OSError, SQLAlchemyError) as exc:
+            # Sólo el tipo: ni el `session_id` ni la traza, cuyo mensaje
+            # (SQLAlchemy) arrastra los parámetros de la consulta (A-S9-1).
             logger.warning(
-                "session.touch_last_seen: no se pudo actualizar last_seen_at "
-                "(session_id=%s)",
-                session_id,
-                exc_info=True,
+                "session.touch_last_seen: no se pudo actualizar last_seen_at (%s)",
+                type(exc).__name__,
             )

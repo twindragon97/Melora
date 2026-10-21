@@ -48,6 +48,7 @@ logger = logging.getLogger(__name__)
 #: Cuánto espera Uvicorn a que terminen las conexiones abiertas (los streams de
 #: eventos) antes de cancelarlas. Spec m19 §1.6, «Apagado».
 GRACEFUL_SHUTDOWN_SECONDS = 10
+STARTUP_FAILURE_EXIT_CODE = uvicorn.config.STARTUP_FAILURE
 
 
 class ShutdownAwareServer(uvicorn.Server):
@@ -113,8 +114,15 @@ def run(settings: Settings) -> int:
     # La app se construye aquí y se pasa a `Config` sin `factory`: el evento de
     # apagado tiene que ser el mismo objeto en la app y en el servidor.
     shutdown_event = asyncio.Event()
+    try:
+        app = create_app(shutdown_event=shutdown_event)
+    except Exception as exc:  # noqa: BLE001 - la app no se pudo construir: nunca servir
+        # Sólo el tipo: el mensaje de una excepción de construcción puede arrastrar
+        # configuración. Es la misma salida que un fallo de preparación.
+        logger.error("No se pudo construir la aplicación (%s); no se abre el puerto", type(exc).__name__)
+        return 1
     config = uvicorn.Config(
-        create_app(shutdown_event=shutdown_event),
+        app,
         host=serving_settings.api_host,
         port=serving_settings.api_port,
         log_level=serving_settings.log_level.lower(),
@@ -138,8 +146,16 @@ def run(settings: Settings) -> int:
         server_header=False,
         timeout_graceful_shutdown=GRACEFUL_SHUTDOWN_SECONDS,
     )
-    ShutdownAwareServer(config, shutdown_event).run()
-    return 0
+    # Lo que hace `uvicorn.run` y que se pierde al usar la subclase directamente:
+    # Ctrl-C limpio y salir con `STARTUP_FAILURE` si el servidor no llegó a
+    # arrancar (fallo en el lifespan, puerto ocupado), para que el contenedor
+    # no lo dé por bueno (R13-M1).
+    server = ShutdownAwareServer(config, shutdown_event)
+    try:
+        server.run()
+    except KeyboardInterrupt:
+        pass
+    return 0 if server.started else STARTUP_FAILURE_EXIT_CODE
 
 
 _TICKET_REDACTION_FILTER = "media_ticket_redaction"

@@ -1,11 +1,13 @@
-"""Límites de streams de `GET /api/v1/events` (M19 S9b, spec m19 §1.6).
+"""Límites de streams de `GET /api/v1/events` (M19 S9b/S9d, spec m19 §1.6).
 
-- 1 stream por sesión: el nuevo desplaza al viejo (`superseded`), sin `503`.
+- 1 stream gobernado por sesión: el nuevo desplaza al viejo (`superseded`).
 - 4 por usuario y 200 por proceso; superados, `503` + `Retry-After: 10`.
 
-Orden exacto: los recuentos se hacen **sin** el stream de la misma sesión (que
-va a ser desplazado y ya no cuenta); si algún límite se supera se rechaza sin
-tocar al viejo, y sólo si cabe se desplaza al viejo y se registra el nuevo.
+Los límites cuentan **conexiones**, no streams gobernados (R13-M2): un stream
+desplazado o cerrado por el gobernador sigue siendo una conexión abierta, con su
+foto en el búfer, hasta que su respuesta termina de verdad. Por eso cada sitio se
+libera solo al salir la dependencia de la ruta, y repetir el desplazamiento con
+un cliente que no lee acumula conexiones hasta topar con el límite.
 """
 
 from __future__ import annotations
@@ -24,7 +26,7 @@ class EventStreamUnavailableError(Exception):
 
 
 class StreamTicket:
-    """El sitio de un stream en el registro. `release` es idempotente."""
+    """El sitio de una conexión en el registro. `release` es idempotente."""
 
     def __init__(self, registry: StreamRegistry, session_id: uuid.UUID, user_id: uuid.UUID):
         self._registry = registry
@@ -46,24 +48,26 @@ class StreamRegistry:
     ) -> None:
         self._max_per_user = max_per_user
         self._max_per_process = max_per_process
-        self._by_session: dict[uuid.UUID, StreamTicket] = {}
+        self._live: set[StreamTicket] = set()
+        self._current_by_session: dict[uuid.UUID, StreamTicket] = {}
 
     def __len__(self) -> int:
-        return len(self._by_session)
+        return len(self._live)
 
     def admit(self, session_id: uuid.UUID, user_id: uuid.UUID) -> StreamTicket:
-        others = [t for sid, t in self._by_session.items() if sid != session_id]
-        if sum(1 for t in others if t.user_id == user_id) >= self._max_per_user:
+        if sum(1 for t in self._live if t.user_id == user_id) >= self._max_per_user:
             raise EventStreamUnavailableError("límite de streams por usuario")
-        if len(others) >= self._max_per_process:
+        if len(self._live) >= self._max_per_process:
             raise EventStreamUnavailableError("límite de streams por proceso")
-        previous = self._by_session.get(session_id)
+        previous = self._current_by_session.get(session_id)
         if previous is not None:
             previous.superseded.set()
         ticket = StreamTicket(self, session_id, user_id)
-        self._by_session[session_id] = ticket
+        self._live.add(ticket)
+        self._current_by_session[session_id] = ticket
         return ticket
 
     def _remove(self, ticket: StreamTicket) -> None:
-        if self._by_session.get(ticket.session_id) is ticket:
-            del self._by_session[ticket.session_id]
+        self._live.discard(ticket)
+        if self._current_by_session.get(ticket.session_id) is ticket:
+            del self._current_by_session[ticket.session_id]
