@@ -109,7 +109,7 @@ async def _truncate_identity_tables(settings: Settings) -> None:
                 await connection.execute(
                     text(
                         "TRUNCATE playlist_item, playlist, track_like, saved_album, followed_artist, followed_external_artist, saved_external_album, bulk_download_item, bulk_download_request, listen, job_event, job_attempt, job_requester, acquisition_job, "
-                        "user_permission_grant, refresh_token, session, recent_search, "
+                        "user_permission_grant, refresh_token, session, recent_search, user_scheduler_state, "
                         "audit_event, match_candidate, match_resolution, track_recording, user_download_version, app_user"
                     )
                 )

@@ -49,6 +49,7 @@ import ast
 import pytest
 
 from melora.acquisition.models import (
+    BrakeReason,
     BulkDeferredReason,
     BulkFailureClass,
     BulkItemState,
@@ -59,6 +60,7 @@ from melora.acquisition.models import (
     JobState,
     RequesterOrigin,
     RequesterState,
+    SchedulerOutcome,
 )
 from melora.playback.models import ListenContextKind
 from melora.matching.models import (
@@ -103,6 +105,9 @@ _PINNED = (
     (BulkItemState, "_BULK_ITEM_STATES"),
     (BulkDeferredReason, "_BULK_DEFERRED_REASONS"),
     (BulkFailureClass, "_BULK_FAILURE_CLASSES"),
+    # M15 S1. El planificador de descargas (`0035`).
+    (BrakeReason, "_BRAKE_REASONS"),
+    (SchedulerOutcome, "_SCHEDULER_OUTCOMES"),
 )
 
 

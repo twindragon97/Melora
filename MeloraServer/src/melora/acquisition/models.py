@@ -210,6 +210,24 @@ FAILURE_CATALOG_MESSAGES: dict[FailureClass, str] = {
 }
 
 
+class BrakeReason(StrEnum):
+    """Por qué el planificador frenó la instancia (ADR-0028 §4, migración `0035`)."""
+
+    RATE_LIMITED = "rate_limited"
+    BOT_CHECK = "bot_check"
+    UNAVAILABLE_STREAK = "unavailable_streak"
+
+
+class SchedulerOutcome(StrEnum):
+    """Lo que un intento informa al planificador al cerrarse (ADR-0028 §2.4)."""
+
+    CLEAN = "clean"
+    RATE_LIMITED = "rate_limited"
+    BOT_CHECK = "bot_check"
+    UNAVAILABLE = "unavailable"
+    NEUTRAL = "neutral"
+
+
 class BulkSourceKind(StrEnum):
     """De dónde sale un lote de «Download all» (migración `0032`, m14 §2)."""
 

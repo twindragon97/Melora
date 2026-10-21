@@ -994,6 +994,14 @@ async def test_las_tres_rutas_de_reencolado_limpian_el_progreso(
     try:
         async with app_engine.begin() as connection:
             await store.retry_failed_job(connection, job_id=job_failed_id)
+    finally:
+        await app_engine.dispose()
+
+    # Las otras dos sentencias son del worker y escriben `phase`, que `melora_app`
+    # no puede tocar desde 0035 (D3-A2): se ejecutan con el rol que las usa.
+    worker_engine = create_async_engine(test_db_env.worker_database_url, poolclass=NullPool)
+    try:
+        async with worker_engine.begin() as connection:
             await store.retry_job_after_transient_failure(
                 connection,
                 job_id=job_transient_id,
@@ -1013,7 +1021,7 @@ async def test_las_tres_rutas_de_reencolado_limpian_el_progreso(
                 failure_reason="lease vencido; el worker no renovó a tiempo",
             )
     finally:
-        await app_engine.dispose()
+        await worker_engine.dispose()
 
     filas = await _owner_rows(
         test_db_env,
