@@ -357,6 +357,7 @@ enum DownloadQueueWait {
   pausedByYou,
   pausedByAdmin,
   slowedDown,
+  oneAtATime,
   yourLimit,
   waitingTurn,
   deferred;
@@ -369,6 +370,7 @@ enum DownloadQueueWait {
       'paused_by_you' => DownloadQueueWait.pausedByYou,
       'paused_by_admin' => DownloadQueueWait.pausedByAdmin,
       'slowed_down' => DownloadQueueWait.slowedDown,
+      'one_at_a_time' => DownloadQueueWait.oneAtATime,
       'your_limit' => DownloadQueueWait.yourLimit,
       'deferred' => DownloadQueueWait.deferred,
       _ => DownloadQueueWait.waitingTurn,

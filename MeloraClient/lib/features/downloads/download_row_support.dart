@@ -48,10 +48,32 @@ String downloadRowSubtitle(DownloadListRow row) {
 ///
 /// El servidor manda `percent` de 0 a 100 (`routes/downloads.py::_percent`).
 double? determinateProgress(DownloadListRow row) {
-  if (row.rowState != DownloadRowState.downloading) {
+  if (row.rowState != DownloadRowState.downloading || isPausedByYou(row)) {
     return null;
   }
   return downloadProgressOfRow(row).determinateFraction;
+}
+
+/// D-233: una fila pausada por el usuario no enseña barra, porcentaje ni
+/// posición, aunque el almacén guarde progreso de ella.
+bool isPausedByYou(DownloadListRow row) =>
+    row.queueWait == DownloadQueueWait.pausedByYou;
+
+/// `#n` de una fila en cola: la posición del servidor, 1-based, o `null`.
+String? downloadRowQueuePositionLabel(DownloadListRow row) {
+  final int? position = row.queuePosition;
+  if (position == null ||
+      isPausedByYou(row) ||
+      row.rowState != DownloadRowState.queued) {
+    return null;
+  }
+  return '#$position';
+}
+
+/// Línea de espera de la fila, o `null` si el servidor no dijo por qué.
+String? downloadRowWaitLabel(DownloadListRow row) {
+  final DownloadQueueWait? wait = row.queueWait;
+  return wait == null ? null : AppStrings.downloadQueueWaitLabel(wait);
 }
 
 /// El [DownloadProgress] de dominio (percent en 0-1) de una fila del servidor,

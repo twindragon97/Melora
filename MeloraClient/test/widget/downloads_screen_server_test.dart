@@ -45,6 +45,8 @@ DownloadListRow _row(
   String? state,
   String? failureClass,
   DownloadDisplaySnapshot? snapshot,
+  int? queuePosition,
+  DownloadQueueWait? queueWait,
 }) => DownloadListRow(
   jobId: jobId,
   trackId: trackId,
@@ -62,6 +64,8 @@ DownloadListRow _row(
   resolutionId: resolutionId,
   externalVideoId: trackId == null ? 'ext-${_rowCounter++}' : null,
   displaySnapshot: snapshot,
+  queuePosition: queuePosition,
+  queueWait: queueWait,
 );
 
 DownloadDisplaySnapshot _snap(String title, {String artist = 'Some Artist'}) =>
@@ -669,6 +673,107 @@ void main() {
         expect(find.textContaining('3:35'), findsOneWidget);
         // Sin snapshot, un título neutro y no una cadena vacía.
         expect(find.text(AppStrings.downloadsUnknownTrack), findsOneWidget);
+      });
+
+      testWidgets('D-233: «Paused by you» no pinta barra, porcentaje ni #n '
+          'aunque la fila traiga progreso', (tester) async {
+        downloads.rows = <DownloadListRow>[
+          _row(
+            DownloadRowState.downloading,
+            jobId: 'jp',
+            trackId: 'tp',
+            variantKey: 'vp',
+            percent: 40,
+            queuePosition: 2,
+            queueWait: DownloadQueueWait.pausedByYou,
+            snapshot: _snap('Pausada'),
+          ),
+        ];
+        await pumpScreen(tester, shell);
+
+        expect(find.text('Pausada'), findsOneWidget);
+        expect(find.text('Paused by you'), findsOneWidget);
+        expect(find.byType(DownloadProgressBar), findsNothing);
+        expect(find.textContaining('%'), findsNothing);
+        expect(find.textContaining('#'), findsNothing);
+      });
+
+      testWidgets('#n sale de queue_position del servidor, y sin el no hay #', (
+        tester,
+      ) async {
+        downloads.rows = <DownloadListRow>[
+          _row(
+            DownloadRowState.queued,
+            jobId: 'j3',
+            trackId: 't3',
+            variantKey: 'v3',
+            queuePosition: 3,
+            snapshot: _snap('Tercera'),
+          ),
+          _row(
+            DownloadRowState.queued,
+            jobId: 'jn',
+            trackId: 'tn',
+            variantKey: 'vn',
+            snapshot: _snap('Sin posicion'),
+          ),
+        ];
+        await pumpScreen(tester, shell);
+
+        expect(find.text('#3'), findsOneWidget);
+        expect(find.textContaining('#'), findsOneWidget);
+      });
+
+      testWidgets('cada queue_wait enseña su texto', (tester) async {
+        downloads.rows = <DownloadListRow>[
+          for (final DownloadQueueWait wait in DownloadQueueWait.values)
+            _row(
+              DownloadRowState.queued,
+              jobId: 'j-${wait.name}',
+              trackId: 't-${wait.name}',
+              variantKey: 'v-${wait.name}',
+              queueWait: wait,
+              snapshot: _snap('Pista ${wait.name}'),
+            ),
+        ];
+        await pumpScreen(tester, shell);
+
+        for (final DownloadQueueWait wait in DownloadQueueWait.values) {
+          expect(
+            find.text(AppStrings.downloadQueueWaitLabel(wait)),
+            findsOneWidget,
+            reason: wait.name,
+          );
+        }
+        expect(
+          find.text(
+            'Downloads are paused for a few minutes so YouTube doesn\x27t '
+            'block this server',
+          ),
+          findsOneWidget,
+        );
+      });
+
+      testWidgets('sin queue_wait la fila queda como hoy', (tester) async {
+        downloads.rows = <DownloadListRow>[
+          _row(
+            DownloadRowState.queued,
+            jobId: 'jq',
+            trackId: 'tq',
+            variantKey: 'vq',
+            snapshot: _snap('Normal'),
+          ),
+        ];
+        await pumpScreen(tester, shell);
+
+        for (final DownloadQueueWait wait in DownloadQueueWait.values) {
+          expect(
+            find.text(AppStrings.downloadQueueWaitLabel(wait)),
+            findsNothing,
+          );
+        }
+        expect(find.textContaining('#'), findsNothing);
+        expect(find.text('Normal'), findsOneWidget);
       });
 
       testWidgets('una fila puesta en el almacen aparece, y una removed '

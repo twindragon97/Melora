@@ -264,6 +264,8 @@ class _DownloadRow extends ConsumerWidget {
     final String subtitle = downloadRowSubtitle(row);
     final bool isNeedsPick = row.rowState == DownloadRowState.needsPick;
     final bool isBusy = watchDownloadRowBusy(ref, row);
+    final String? waitLabel = downloadRowWaitLabel(row);
+    final String? positionLabel = downloadRowQueuePositionLabel(row);
 
     return Material(
       type: MaterialType.transparency,
@@ -337,7 +339,17 @@ class _DownloadRow extends ConsumerWidget {
                           ),
                         ],
                       ),
-                      if (availability == Availability.downloading) ...<Widget>[
+                      if (waitLabel != null) ...<Widget>[
+                        const SizedBox(height: 4),
+                        Text(
+                          waitLabel,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppTypography.rowSubtitle,
+                        ),
+                      ],
+                      if (availability == Availability.downloading &&
+                          !isPausedByYou(row)) ...<Widget>[
                         const SizedBox(height: 6),
                         DownloadProgressBar(
                           fraction: determinateProgress(row),
@@ -350,6 +362,8 @@ class _DownloadRow extends ConsumerWidget {
                   ),
                 ),
                 const SizedBox(width: 10),
+                if (positionLabel != null)
+                  Text(positionLabel, style: AppTypography.rowTrailing),
                 if (availability == Availability.downloading &&
                     determinateProgress(row) != null)
                   Text(

@@ -319,6 +319,7 @@ class _DownloadRow extends ConsumerWidget {
         : 0;
     final String subtitle = downloadRowSubtitle(row);
     final bool isBusy = watchDownloadRowBusy(ref, row);
+    final String? positionLabel = downloadRowQueuePositionLabel(row);
 
     final Widget? pill = switch (row.rowState) {
       DownloadRowState.failed when row.canRetry => _Pill(
@@ -395,16 +396,18 @@ class _DownloadRow extends ConsumerWidget {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               mainAxisSize: MainAxisSize.min,
               children: <Widget>[
-                DownloadProgressBar(
-                  fraction: fraction,
-                  height: 5,
-                  trackColor: const Color(0x17FFFFFF),
-                  gradient: AppGradients.progressCyan,
-                ),
-                const SizedBox(height: 6),
+                if (!isPausedByYou(row)) ...<Widget>[
+                  DownloadProgressBar(
+                    fraction: fraction,
+                    height: 5,
+                    trackColor: const Color(0x17FFFFFF),
+                    gradient: AppGradients.progressCyan,
+                  ),
+                  const SizedBox(height: 6),
+                ],
                 Text(
                   _meta(),
-                  maxLines: 1,
+                  maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: AppTypography.caption.copyWith(
                     fontSize: 11,
@@ -431,6 +434,10 @@ class _DownloadRow extends ConsumerWidget {
             child: Row(
               mainAxisAlignment: MainAxisAlignment.end,
               children: <Widget>[
+                if (positionLabel != null) ...<Widget>[
+                  Text(positionLabel, style: AppTypography.rowTrailing),
+                  const SizedBox(width: 10),
+                ],
                 if (pill != null) ...<Widget>[pill, const SizedBox(width: 7)],
                 if (row.canCancel)
                   Tooltip(
@@ -485,11 +492,15 @@ class _DownloadRow extends ConsumerWidget {
   /// el servidor los manda; si no, el porcentaje o qué está pasando.
   String _meta() {
     final Availability availability = availabilityOfRow(row);
+    if (isPausedByYou(row)) {
+      return downloadRowWaitLabel(row)!;
+    }
     if (availability == Availability.downloading) {
       return AppStrings.desktopDownloadRowMeta(downloadProgressOfRow(row)) ??
           AppStrings.availabilityLabel(availability, MeloraShell.desktop);
     }
-    return AppStrings.availabilityLabel(availability, MeloraShell.desktop);
+    return downloadRowWaitLabel(row) ??
+        AppStrings.availabilityLabel(availability, MeloraShell.desktop);
   }
 }
 

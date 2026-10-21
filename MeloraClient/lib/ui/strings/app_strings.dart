@@ -1,4 +1,5 @@
 import '../../app/theme/melora_shell.dart';
+import '../../data/api/downloads_responses.dart';
 import '../../domain/admin.dart';
 import '../../domain/track.dart';
 import '../../domain/user.dart';
@@ -654,6 +655,24 @@ abstract final class AppStrings {
 
   /// Fila del servidor sin `display_snapshot`: no hay título que enseñar.
   static const String downloadsUnknownTrack = 'Unknown track';
+
+  /// U10: textos de espera de una fila en cola. Son una propuesta del
+  /// ADR-0028 §1, revisable; no vienen de Spotify.
+  static String downloadQueueWaitLabel(DownloadQueueWait wait) =>
+      switch (wait) {
+        DownloadQueueWait.pausedByYou => 'Paused by you',
+        DownloadQueueWait.pausedByAdmin =>
+          'Downloads are paused by the administrator',
+        DownloadQueueWait.slowedDown =>
+          "Downloads are paused for a few minutes so YouTube doesn't block "
+              'this server',
+        DownloadQueueWait.oneAtATime => 'Downloading one at a time for a while',
+        DownloadQueueWait.yourLimit =>
+          'You already have the maximum downloads running at once',
+        DownloadQueueWait.waitingTurn =>
+          'Waiting for other downloads on this server',
+        DownloadQueueWait.deferred => 'Will be requested as yours finish',
+      };
 
   static const String liveUpdatesPaused = 'Live updates paused';
 
@@ -1312,8 +1331,7 @@ abstract final class AppStrings {
   static String downloadRequestedFor(String title) => 'Requested · $title';
 
   /// Download externo (auditoría H1): no dice si se creó o se unió.
-  static String downloadStartedFor(String title) =>
-      'Download started · $title';
+  static String downloadStartedFor(String title) => 'Download started · $title';
 
   /// `already_in_pool`: no hubo ninguna solicitud, la pista ya estaba.
   static String downloadAlreadyOnServer(String title) =>
@@ -1403,6 +1421,7 @@ abstract final class AppStrings {
   static const String downloadAllRequested =
       'Missing tracks added to your '
       'downloads';
+
   /// Toast de `nothing_missing` (m14-download-all.md §13.5).
   static const String downloadAllNothingMissing =
       'Everything here is already on your server';
@@ -1494,7 +1513,6 @@ abstract final class AppStrings {
   static const String desktopFactQuality = 'Quality';
   static const String desktopMute = 'Mute';
   static const String desktopSettingsAccount = 'Account';
-
 
   /// Línea bajo la barra de la pantalla de descargas: tamaño, velocidad y
   /// ETA, solo los que traiga el progreso; si no hay ninguno, el porcentaje, y
