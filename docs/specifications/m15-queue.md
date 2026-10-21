@@ -44,7 +44,16 @@ las cumple; la tabla §9 las cruza. Lo que la especificación no puede fijar sin
 - Aviso actual al tocar una fila en cola: `detail_scaffold.dart:914-915`, `app_strings.dart:1445`
   (ADR-0028 §6).
 - Discriminadores conocidos del cliente instalado: búsqueda (`search_responses.dart:202`, `:408`).
-  **No comprobado**: la raíz de `/me/downloads`, sus filas, los lotes y los eventos SSE (pieza C0).
+- **C0 hecha (2026-10-21):** la raíz de `/me/downloads`, sus filas, los lotes, los eventos SSE y
+  `available_actions` eligen por **valor**, no por presencia de clave: `queue_position`,
+  `queue_wait`, `paused_by_you` y `revision` se ignoran o se leen sin romper. Lo que **sí** rompería:
+  un valor `paused` en `availability` de `TrackListItem` (cae en `notAvailable` y pinta un Download
+  apagado o activo). Por eso la proyección de §1.8 manda `availability = queued` y el matiz en
+  `queue_wait`: **ninguna pieza puede emitir `availability = "paused"`**. En SSE, añadir claves es
+  seguro; quitar o poner a `null` una obligatoria (`version`, `rows`/`upserts`, `removed`,
+  `summary`, `bulks`; en `hello`, `session_id`, `heartbeat_s`, `stream_ttl_s`) descarta el evento.
+  Efecto aceptado: con el servidor de M15, el cliente viejo muestra «Reprioritise» en el menú con su
+  aviso antiguo (`detail_scaffold.dart:914`); el cliente se actualiza con M15.
 
 ## 1. Servidor: qué construir
 
