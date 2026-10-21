@@ -89,7 +89,7 @@ las cumple; la tabla §9 las cruza. Lo que la especificación no puede fijar sin
 - Bajada: quita disparadores, funciones de disparador, columnas, índice y tablas, y restaura los
   privilegios de `melora_app`.
 
-### 1.2 Migración `0036_download_scheduler_functions` (ADR-0028 §2.2-§2.5, §3.3, §3.4, §4.2)
+### 1.2 Migraciones `0036_download_scheduler_report` (S2a: informe y latido) y `0037_download_scheduler_claim` (S2b: `melora_claim_jobs`) (ADR-0028 §2.2-§2.5, §3.3, §3.4, §4.2)
 
 Las tres funciones del ADR, con la plantilla de 0033/0034 (propiedad `melora_owner`, definer,
 `search_path = pg_catalog, pg_temp`, `lock_timeout = '5s'`, `public.` cualificado, `REVOKE ALL … FROM
@@ -159,7 +159,7 @@ Sin cambio de concurrencia todavía (un slot):
   `job_id`, ni la lista de la racha, ni `brake_signal_jobs`, ni ningún dato de usuario (el worker no
   los recibe y no los consulta).
 
-### 1.4 Migración `0037_download_scheduler_worker_grants` (ADR-0028 §2.1, permisos y MLR03)
+### 1.4 Migración `0038_download_scheduler_worker_grants` (ADR-0028 §2.1, permisos y MLR03)
 
 **Por qué es una migración aparte y no va en 0035 como dice el ADR §2.1:** el `REVOKE INSERT` sobre
 `job_attempt` y el de `locked_by`/`lease_expires_at` rompen el worker de hoy, que inserta el intento y
@@ -245,7 +245,9 @@ contenedor `worker`); sin eso E5 y E6 del paquete no se pueden ejercer. El tope 
   estado real: una fila «Paused by you» de un job que descarga otro usuario ocupa el mismo sitio que una
   de un job en cola.
 - `queue_wait` (ADR §1, precedencia de la tabla U10): `paused_by_you` → `paused_by_admin` →
-  `slowed_down` → `your_limit` → `waiting_turn`; `deferred` para items diferidos. `melora-api` lee
+  `slowed_down` (freno activo) / `one_at_a_time` (recuperación) → `your_limit` → `waiting_turn`;
+  `deferred` para items diferidos. Los dos valores del freno existen para que C4 elija su texto (la
+  comprobación de la spec encontró que con uno solo no podía). `melora-api` lee
   `acquisition_scheduler` con `SELECT` (permiso de 0035).
 - Raíz de `GET /me/downloads`: `paused_by_you` (bool). `bulk.revision` pasa de `null` a entero.
 - `SERVED_ACTIONS` (`track_row.py:293-295`) gana `reprioritize_own`, emitido **sólo** en filas
@@ -339,16 +341,29 @@ tras **S4**: G-e la añade a la matriz de G-a, G-b y G-c1 e implementa I19 en el
 G-d2, que llegan después de S4, se escriben directamente con las dos. Hasta G-e el criterio de cierre
 no puede cumplirse.
 
-- Fixture común (G-a): `finally` con `join(timeout)` y `kill()`; reinicio entre repeticiones de las
-  columnas de ejecución de `acquisition_scheduler` (lista del ADR §8); configuración del caso
-  (`max_parallel_jobs = 4`, `start_interval_ms = 0` salvo ritmo); al final de cada repetición **X4**.
-- Inyecciones: `kill -9` (selector trampa con tubería), rollback tras el cobro, vencimiento con
-  `p_lease_ttl` 2 s, slot viejo vivo (I19).
+- Fixture común (G-a): reinicio entre repeticiones de las columnas de ejecución de
+  `acquisition_scheduler` (lista del ADR §8); configuración del caso (`max_parallel_jobs = 4`,
+  `start_interval_ms = 0` salvo ritmo); al final de cada repetición **X4**.
+- **Procesos en Windows (las pruebas corren en Windows; comprobación de la spec):** no hay `kill -9`.
+  El «proceso muere a mitad» es `Popen.kill()` / `multiprocessing.Process.kill()`, que en Windows es
+  `TerminateProcess`. El selector trampa se queda **bloqueado con la transacción abierta y ociosa** tras
+  `SELECT melora_claim_jobs`, y entonces se mata. **Antes de afirmar**, la fixture espera a que
+  PostgreSQL deshaga esa transacción: sondea `pg_stat_activity` hasta que desaparezca el backend de esa
+  conexión (con plazo) o lo termina con `pg_terminate_backend`; si no, I6 sale intermitente.
+- **Ningún huérfano, como mecanismo y no como comprobación** (`.claude/rules/background-tasks.md`):
+  selectores `daemon=True`; un **Job Object** de Windows con `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` al que
+  se asignan todos los hijos (si no es viable, decir por qué y usar la alternativa más fuerte que lo
+  sea); límite de tiempo global por repetición; registro de PID y **barrido final** que mata lo que
+  quede. El `Get-Process` sin huérfanos pegado en el informe es además de eso, no en su lugar.
+- Inyecciones: muerte del proceso (arriba), rollback tras el cobro, vencimiento con `p_lease_ttl` 2 s,
+  slot viejo vivo (I19).
 - Afirmaciones: la tabla I3-I19 del ADR §8, literal. «Reclamación confirmada» = fila de
   `job_attempt` confirmada.
 
 **Criterio de cierre del Gate:** I3-I6 e I16-I19 en las dos topologías; I12-I15 en las mismas
-condiciones. Lo ejecuta G-f y el orquestador lo comprueba antes del paquete.
+condiciones; y lo que el ADR §8 añade con el mismo arnés: I1, I2, I7-I11, `per_user_slot_share`
+(también en envejecidos, X3), `claim_scan_limit`, `lock_timeout` y las claves 4, 5 y 10 (pieza G-g).
+Lo ejecuta G-f y el orquestador lo comprueba antes del paquete.
 
 ## 5. Pruebas
 
@@ -429,50 +444,62 @@ solapa con piezas de servidor (comparte `melora_ci` y ficheros). D1 (docs) se so
 |---|---|---|---|---|---|---|
 | S1 | servidor | 0035 §1.1, D3-A2 | — | `migrations/versions/0035_*.py`, `data/user_scoped_tables.py`, `tests/integration/test_owner_bootstrap.py`, `tests/architecture/test_enums_match_check_constraints.py`, enums de dominio | tablas y fila uss → disparador de lease → disparador `paused_at` → permisos de la app (D3-A2) → rellenos → registro, `TRUNCATE` y `_PINNED` → bajada | subida/bajada/subida, arquitectura y batería completa verdes |
 | S1-IT | test-verifier | §5 S1-IT | S1 | `tests/integration/test_scheduler_schema.py` | lease → `paused_at` diferido → altas → D3-A2 | rojo visto por mutación de cada disparador |
-| S2 | servidor | 0036 §1.2, D3-B3, D2-S.4, D2-S.5. Si se queda corto, entrega las funciones completas que tenga en 0036 y lo dice; la que falte va en la siguiente migración libre (no se apretuja) | S1 | `migrations/versions/0036_*.py` | `renew_lease` (con D3-B3) → `claim_jobs` → `scheduler_report` → docstring → bajada | subida/bajada y batería completa verdes; una llamada a cada función como `melora_worker` pegada en el informe |
-| S2-IT1 | test-verifier | §5 S2-IT1 | S2 | `tests/integration/test_scheduler_claim.py` | centinela → cobro e instantánea → `MLR01`/`MLR09` → tope y `E_users` → anclaje | rojo visto |
-| S2-IT2 | test-verifier | §5 S2-IT2 | S2 | `tests/integration/test_scheduler_report.py` | informe único → I19 SQL → freno y olvido → racha → `renew_lease` | rojo visto |
-| S3a | servidor | §1.3: reclamación por función, `55P03`/`40P01`/`MLR09`, sin `INSERT` de intento, `source_ref` por `UPDATE`, latido por `melora_renew_lease`. Unitarias: centinela y cada SQLSTATE | S2 | `acquisition/worker.py`, `acquisition/store.py`, sus unitarias | reclamación → latido → `source_ref` → códigos | unitarias + arquitectura verdes; integración del worker verde |
-| S3b | servidor | §1.3: cierres con `attempt_no`, reaper (**D3-B2**), reloj de la base, fixtures sin intentos cerrados. **Antes de tocarlas, lista en el informe las pruebas que inyectan reloj** | S3a | `acquisition/worker.py`, `acquisition/store.py`, pruebas afectadas | cierres → reaper → reloj → fixtures | ídem |
+| S2a | servidor | 0036 §1.2, sólo `melora_renew_lease` (con **D3-B3/D3-A3**) y `melora_scheduler_report` (**D2-S.4**, **D2-S.5**) | S1 | `migrations/versions/0036_*.py` | `renew_lease` → `scheduler_report` → docstring → bajada | subida/bajada y batería completa verdes; una llamada a cada función como `melora_worker` pegada |
+| S2b | servidor | 0037 §1.2, `melora_claim_jobs` sola (selección, cobro, intento, ritmo, freno, anclaje), con el orden de bloqueos de `advisory-lock-keys.md` (D1a) | S2a, D1a | `migrations/versions/0037_*.py` | validación → freno y ritmo → selección → cobro e intento → anclaje → bajada | ídem |
+| S2-IT1 | test-verifier | §5 S2-IT1 | S2b | `tests/integration/test_scheduler_claim.py` | centinela → cobro e instantánea → `MLR01`/`MLR09` → tope y `E_users` → anclaje | rojo visto |
+| S2-IT2 | test-verifier | §5 S2-IT2 | S2b | `tests/integration/test_scheduler_report.py` | informe único → I19 SQL → freno y olvido → racha → `renew_lease` | rojo visto |
+| S3a | servidor | §1.3: reclamación por función, `55P03`/`40P01`/`MLR09`, sin `INSERT` de intento, `source_ref` por `UPDATE`, latido por `melora_renew_lease`. Unitarias: centinela y cada SQLSTATE | S2b | `acquisition/worker.py`, `acquisition/store.py`, sus unitarias | reclamación → latido → `source_ref` → códigos | unitarias + arquitectura verdes; integración del worker verde |
+| S3b1 | servidor | §1.3: cierres con `attempt_no`, reaper (**D3-B2**), fixtures sin intentos cerrados (MLR03) | S3a | `acquisition/worker.py`, `acquisition/store.py`, sus unitarias | cierres → reaper → fixtures | ídem |
+| S3b2 | servidor | §1.3: reloj de la base. **Primero lista en el informe las pruebas que inyectan reloj**; después las adapta | S3b1 | `acquisition/worker.py`, `acquisition/store.py`, pruebas que inyectan reloj | lista → reloj → pruebas | ídem |
 | S3c | servidor | §1.3: informe como primera sentencia del cierre, sin E/S dentro, señal del proveedor (`clean`/`neutral` en el real), evento de salud validado y sin datos (**D2-S.2**, **D2-S.5**). Unitarias: validación del evento, línea de log sin datos | S3b | `acquisition/worker.py`, interfaz del proveedor, proveedor falso de pruebas | informe → señal → evento | ídem |
 | S3-IT | test-verifier | §5 S3-IT | S3c | `tests/integration/test_worker_scheduler.py` | punta a punta → reaper → `55P03` | rojo visto |
-| S3d | servidor | 0037 §1.4: permisos por columnas (D3-B1), comprobación por lista permitida (**D3-A1**), `MLR03`, docstring (**D3-A4**) | S3c | `migrations/versions/0037_*.py` | `REVOKE` → `GRANT` → comprobación → `MLR03` → bajada | subida/bajada y **batería completa** verdes (prueba que el worker ya no necesita lo revocado) |
+| S3d | servidor | 0038 §1.4: permisos por columnas (D3-B1), comprobación por lista permitida (**D3-A1**), `MLR03`, docstring (**D3-A4**) | S3c | `migrations/versions/0038_*.py` | `REVOKE` → `GRANT` → comprobación → `MLR03` → bajada | subida/bajada y **batería completa** verdes (prueba que el worker ya no necesita lo revocado) |
 | S3d-IT | test-verifier | §5 S3d-IT | S3d | `tests/integration/test_worker_grants.py` | columnas prohibidas → `INSERT` → `MLR03` | rojo visto |
 | S-ops | servidor | §1.7 ajustes del rol: `01-init-roles.sh`, README, `server_settings` | S3d | `docker/postgres-init/01-init-roles.sh`, `MeloraServer/README.md`, `data/engine.py` | motor → script → README | unitaria del motor (opciones presentes); `SHOW statement_timeout` como `melora_worker` pegado |
 | G-a | test-verifier | Fixture de procesos + I3 + I16, topología B | S3d | `tests/concurrency/conftest.py`, `test_pace.py` | fixture y limpieza → I3 → I16 | 20 repeticiones verdes; `Get-Process` sin huérfanos pegado |
 | G-b | test-verifier | I6 con kill, rollback y vencimiento, B | G-a | `tests/concurrency/test_charge.py` | rollback → vencimiento → kill | ídem |
-| G-c1 | test-verifier | I17, B | G-b | `tests/concurrency/test_brake.py` | freno base → recuperación → escalada y job repetido → olvido → racha | ídem |
-| S4 | servidor | §1.5 multi-slot + compose a 2 slots. Unitarias: reparto de lo reclamado, `attempt_no` por slot, reclamación inmediata con slots libres | G-c1 | `acquisition/worker.py`, `acquisition/settings.py`, compose | bucle → slots → terminación → compose | unitarias + arquitectura + integración del worker verdes |
-| G-e | test-verifier | Topología A en la matriz de G-a…G-c1 + **I19 en el arnés** | S4 | `tests/concurrency/` | I19 → matriz A | I3, I6, I16, I17, I19 verdes en A y B |
+| G-c1a | test-verifier | I17 parte 1, B: freno base, recuperación, escalada, job repetido | G-b | `tests/concurrency/test_brake.py` | freno base → recuperación → escalada y job repetido | ídem |
+| G-c1b | test-verifier | I17 parte 2, B: olvido (D-236), `MLR02`, racha de dos usuarios | G-c1a | `tests/concurrency/test_brake.py` | olvido → `MLR02` → racha | ídem |
+| G-i | test-verifier | I4 (tope por usuario reconstruido por intervalos de `job_attempt`) e I5 (B se reclama con A en marcha y 2 000 jobs), B | G-c1b | `tests/concurrency/test_caps.py` | I4 → I5 | ídem |
+| S4 | servidor | §1.5 multi-slot + compose a 2 slots. Unitarias: reparto de lo reclamado, `attempt_no` por slot, reclamación inmediata con slots libres | G-i | `acquisition/worker.py`, `acquisition/settings.py`, compose | bucle → slots → terminación → compose | unitarias + arquitectura + integración del worker verdes |
+| G-e1 | test-verifier | **I19 en el arnés** (slot viejo vivo con el mismo `worker_id`), A | S4 | `tests/concurrency/test_old_slot.py` | I19 | 20 repeticiones verdes en A |
+| G-e2 | test-verifier | Topología A en la matriz de G-a, G-b, G-c1a/b y G-i | G-e1 | `tests/concurrency/` (sólo la matriz) | matriz A | I3-I6, I16, I17 verdes en A y B |
 | S5 | servidor | §1.9 clasificador, anclaje (**D3-A-H.3**), fuera el suelo de 5 min. Unitarias: cada texto de la tabla; el mismo texto en el título, en la descripción o fuera de una línea `ERROR:` no cuenta; `HTTP Error 429:` en la descripción no cuenta | S4 | `providers/youtube_music_audio.py`, `acquisition/worker.py`, `acquisition/settings.py` | clasificación → anclaje → suelo | unitarias + arquitectura verdes |
 | S6a | servidor | §1.6: `loose_requested_at`, recálculo de `eff_*`, D-237 con **D2-S.3**. Unitarias: derivación de rango y orden | S5 | `acquisition/store.py`, `acquisition/bulk_store.py`, servicio de descargas | rango → caminos sueltos → D-237 | unitarias + arquitectura verdes |
 | G-d1 | test-verifier | I12 + I13 (D-237 con segundo usuario), A y B | S6a | `tests/concurrency/test_bulk_identity.py` | I13 D-237 → I12 | 20 repeticiones verdes en A y B |
 | S6b | servidor | §1.7: los dos `rotate` + limitador compartido. Unitarias: rotación pura (multiconjunto, primero sin escritura), orden de errores | G-d1 | rutas de descargas y de lotes, `app.py`, servicio de rotación | rotación → endpoints → limitador | unitarias + arquitectura verdes |
 | S6-IT | test-verifier | §5 S6-IT | S6b | `tests/integration/test_rotate.py` | errores → limitador → sin escritura | rojo visto |
-| S7a | servidor | §1.7: `pause`/`resume`, drenador que salta pausados y despertar | S6-IT | rutas, `acquisition/store.py`, drenador | pausa → reanudar → drenador | unitarias + arquitectura verdes |
+| S7a | servidor | §1.7: `pause`/`resume` **con el limitador compartido de S6b** (los cuatro endpoints), drenador que salta pausados y despertar | S6-IT | rutas, `acquisition/store.py`, drenador | pausa → reanudar → limitador → drenador | unitarias + arquitectura verdes |
 | G-d2 | test-verifier | I14 (rotaciones concurrentes) + I15 (diferidas con cuota de prueba), A y B | S7a | `tests/concurrency/test_rotation_deferred.py` | I14 → I15 | 20 repeticiones verdes en A y B |
-| S7b | servidor | §1.8 proyección D-233 en filas, `Q`, `reprioritize_own`, hub de progreso, cancelar (**D3-A-H.1**). Rama `failed` y «Try again» en pausa según **D-238** (P1, opción a) | G-d2 | `download_rows.py`, `track_row.py`, `realtime/` (hub), rutas de cancelación y reintento | filas → acciones y `Q` → progreso → cancelar → `failed` | unitarias + arquitectura verdes |
-| S7-IT | test-verifier | §5 S7-IT | S7b | `tests/integration/test_own_pause.py` | fila idéntica → progreso → rotar/cancelar → D-234 → drenador → `failed` | rojo visto |
+| S7b1 | servidor | §1.8 proyección D-233 en filas, `Q` y `reprioritize_own` sobre la proyección; **rotar una fila «Paused by you» da `409 conflict.not_queued` sin mirar el estado real** (toca las rutas de rotación de S6b) | G-d2 | `download_rows.py`, `track_row.py`, rutas de rotación | filas → acciones y `Q` → rotación | unitarias + arquitectura verdes |
+| S7b2 | servidor | §1.8 el hub de progreso no manda progreso a un solicitante `paused` (D-233) | S7b1 | `realtime/` (hub) | hub | ídem |
+| S7b3 | servidor | §1.8 cancelar «Paused by you» responde igual (**D3-A-H.1**); rama `failed` y «Try again» en pausa (**D2-S.1**, **D-238**) | S7b2 | rutas de cancelación y reintento, `acquisition/store.py` | cancelar → `failed` → «Try again» | ídem |
+| S7-IT | test-verifier | §5 S7-IT, más el `429` del limitador en `pause`/`resume` | S7b3 | `tests/integration/test_own_pause.py` | fila idéntica → progreso → rotar/cancelar → D-234 → drenador → `failed` → `429` | rojo visto |
 | G-c2 | test-verifier | I18 (tres pausas, pausa concurrente, cero `40P01`), A y B | S7-IT | `tests/concurrency/test_pauses.py` | matriz 2×2×2 → concurrente | 20 repeticiones verdes en A y B |
 | S8 | servidor | §1.8 `queue_position`, `queue_wait`, `paused_by_you`, `revision` entero, orden por proyección (**D3-A-H.2**). **Requiere C0 cerrado** | G-c2, C0 | `download_rows.py`, rutas de descargas, `bulk_reader.py`, hub | `#n` → `queue_wait` → raíz y `revision` → orden | unitarias + arquitectura verdes |
 | S8-IT | test-verifier | §5 S8-IT | S8 | `tests/integration/test_queue_fields.py` | `#n` → precedencia → orden | rojo visto |
-| G-f | test-verifier | Pasada de cierre del Gate: todo `tests/concurrency/` en A y B, salida pegada | S8-IT | — | — | criterio de §4 cumplido |
+| G-g | test-verifier | Lo que ADR §8 añade con el arnés: I1, I2, I7-I11, `per_user_slot_share` (también en envejecidos, X3), `claim_scan_limit`, `lock_timeout`, claves 4/5/10; A y B. Si no cabe, informe primero y se parte | S8-IT | `tests/concurrency/test_rest.py` | I7-I11 → reparto y envejecidos → claves y `lock_timeout` → I1/I2 | 20 repeticiones verdes en A y B |
+| G-f | test-verifier | Pasada de cierre del Gate: todo `tests/concurrency/` en A y B, salida pegada | G-g | — | — | criterio de §4 cumplido |
 | C0 | cliente (investigación, sólo lectura) | Discriminadores por presencia de clave en raíz y filas de `/me/downloads`, lotes y eventos SSE; informe con rutas y líneas | — | ninguno | raíz → filas → SSE | informe entregado |
 | C1 | cliente | §3 contrato + `_servedTrackActions` + repositorio | C0 | modelos y repositorios de descargas, `lib/state/server_catalog_controller.dart` | modelos → acción servida → repositorio | `flutter analyze` limpio y pruebas verdes |
 | C2 | cliente | §3 tocar rota + nota U1 | C1 | `detail_scaffold.dart`, Downloads, `app_strings.dart` | listas → Downloads → nota | ídem |
 | C3 | cliente | §3 Pause/Resume escritorio y móvil | C1 | Downloads (shells de escritorio y móvil), `app_strings.dart` | escritorio → móvil | ídem |
 | C4 | cliente | §3 «Paused by you», `#n`, textos U10 | C1 | filas de Downloads, `app_strings.dart` | «Paused by you» → `#n` → textos | ídem |
 | C-IT | test-verifier | §5 C-IT | C2, C3, C4 | pruebas de integración del cliente | rotar → pausar → reanudar | rojo visto |
-| D1 | docs (orquestador) | §7 | S3d, S8 | ADR-0011, `advisory-lock-keys.md`, ADR-0028 | — | — |
+| D1a | docs (orquestador) | §7: `advisory-lock-keys.md` (orden total §2.5 y §3.3), **antes de S2b**, porque es el contrato de bloqueos que S2b implementa | S1 | `advisory-lock-keys.md` | — | — |
+| D1b | docs (orquestador) | §7: ADR-0011 (contrato de §2; retirar `reorder`) y la frase de **D3-A4** | S3d, S8 | ADR-0011, ADR-0028 | — | — |
 
 **Pares que pueden solaparse:** cualquier C0-C4 con cualquier S o G; D1 con todo; C-IT con una pieza
 S (no toca `melora_ci`), pero no con otra pieza C ni con otra de `test-verifier` si comparten árbol.
 **No** se solapan: dos S; una S con una S-IT o G (comparten `melora_ci` y ficheros del worker); dos G
 o S-IT entre sí.
 
-**Orden:** S1 → S1-IT → S2 → S2-IT1 → S2-IT2 → S3a → S3b → S3c → S3-IT → S3d → S3d-IT → S-ops →
-G-a → G-b → G-c1 → S4 → G-e → S5 → S6a → G-d1 → S6b → S6-IT → S7a → G-d2 → S7b (con P1
-respondida) → S7-IT → G-c2 → S8 → S8-IT → G-f → D1. En paralelo: C0 → C1 → C2 → C3 → C4 → C-IT.
+**Orden** (corregido el 2026-10-21 tras la comprobación de cobertura de la spec: S2, S3b, G-c1, G-e
+y S7b partidas; G-i y G-g nuevas; D1 partida y D1a adelantada; migraciones 0036 informe y latido,
+0037 `melora_claim_jobs`, 0038 permisos): S1 → S1-IT → S2a → D1a → S2b → S2-IT1 → S2-IT2 → S3a →
+S3b1 → S3b2 → S3c → S3-IT → S3d → S3d-IT → S-ops → G-a → G-b → G-c1a → G-c1b → G-i → S4 → G-e1 →
+G-e2 → S5 → S6a → G-d1 → S6b → S6-IT → S7a → G-d2 → S7b1 → S7b2 → S7b3 → S7-IT → G-c2 → S8 → S8-IT
+→ G-g → G-f → D1b. En paralelo: C0 (hecha) → C1 → C2 → C3 → C4 → C-IT.
 
 Después, `code-reviewer` y `security-auditor` sobre el diff completo, y sólo entonces el paquete del
 owner (imagen de Docker de api y worker reconstruida).

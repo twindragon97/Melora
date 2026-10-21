@@ -113,7 +113,7 @@ misma señal por evento de la enmienda M14 de ADR-0005 §5.7, para que sus difer
 |---|---|---|
 | `paused_by_you` | su solicitud está `paused` (también con el job en curso, D-233) | «Paused by you» |
 | `paused_by_admin` | `admin_paused_at` puesto | «Downloads are paused by the administrator» |
-| `slowed_down` | freno activo o en recuperación | «Downloads are paused for a few minutes so YouTube doesn't block this server» (activo) / «Downloading one at a time for a while» (recuperación) |
+| `slowed_down` (activo) / `one_at_a_time` (recuperación) | freno activo o en recuperación; dos valores para que el cliente elija el texto (decisión del orquestador, 2026-10-21, tras la comprobación de la spec) | «Downloads are paused for a few minutes so YouTube doesn't block this server» (activo) / «Downloading one at a time for a while» (recuperación) |
 | `your_limit` | el usuario ya tiene `max_concurrent_jobs_per_user` en curso | «You already have the maximum downloads running at once» |
 | `waiting_turn` | resto | «Waiting for other downloads on this server» |
 | `deferred` | item diferido | «Will be requested as yours finish» |
