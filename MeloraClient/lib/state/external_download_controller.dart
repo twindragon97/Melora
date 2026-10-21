@@ -199,6 +199,8 @@ class ExternalDownloadController extends Notifier<ExternalDownloadState> {
   }
 
   /// Pide la descarga de [videoId]. [title] solo se usa para el aviso.
+  /// [retryFailed] sólo lo manda el Try again explícito: pide reencolar un
+  /// fallo previo en vez de recibir `previous_failure_skipped`.
   ///
   /// Devuelve `false` sin tocar la red solo si la fila ya tiene una petición
   /// en vuelo. Lo demás no se decide aquí: el botón Download solo existe cuando
@@ -209,6 +211,7 @@ class ExternalDownloadController extends Notifier<ExternalDownloadState> {
   Future<bool> request({
     required String videoId,
     required String title,
+    bool retryFailed = false,
   }) async {
     if (state.inFlightVideoIds.contains(videoId)) {
       return false;
@@ -227,7 +230,11 @@ class ExternalDownloadController extends Notifier<ExternalDownloadState> {
     );
     final ExternalDownloadResult result = await ref
         .read(externalDownloadRepositoryProvider)
-        .requestDownload(baseUrl: baseUrl, videoId: videoId);
+        .requestDownload(
+          baseUrl: baseUrl,
+          videoId: videoId,
+          retryFailed: retryFailed,
+        );
 
     // Si la sesión cambió mientras la petición volaba, este estado ya no es
     // de quien la pidió: ni se escribe ni se avisa a quien está ahora.

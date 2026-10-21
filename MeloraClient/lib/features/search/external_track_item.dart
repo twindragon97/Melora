@@ -94,12 +94,20 @@ TrackListItem _withoutDownloadUnlessPermitted(
 
 /// Pide la descarga de la fila externa [item]. Único camino del botón
 /// Download de una fila del proveedor.
-Future<void> requestExternalDownload(WidgetRef ref, TrackListItem item) {
+///
+/// [retryFailed] sólo lo pasa el Try again: el Download de una fila
+/// `notAvailable` no reintenta en silencio un fallo previo (ADR-0005 §3.4).
+Future<void> requestExternalDownload(
+  WidgetRef ref,
+  TrackListItem item, {
+  bool retryFailed = false,
+}) {
   return ref
       .read(externalDownloadControllerProvider.notifier)
       .request(
         videoId: item.track.id,
         title: item.track.title,
+        retryFailed: retryFailed,
       );
 }
 
@@ -125,9 +133,11 @@ Future<void> handleExternalAction(
       if (row != null && row.canRetry) {
         await ref.read(serverDownloadsProvider.notifier).retry(row);
       } else {
-        // Sin pista identificada no hay nada que reintentar por id: el
-        // servidor crea un intento nuevo (no hay `failed` previo de la pista).
-        await requestExternalDownload(ref, item);
+        // Sin fila identificada (una descarga suelta no lleva
+        // `external_video_id`) puede haber igualmente un `failed` previo de la
+        // pista: el reintento tiene que pedirse explícito o el servidor
+        // contesta `previous_failure_skipped` y la fila vuelve a Try again.
+        await requestExternalDownload(ref, item, retryFailed: true);
       }
     default:
       return;

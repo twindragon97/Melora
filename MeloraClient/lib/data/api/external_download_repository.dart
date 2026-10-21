@@ -111,6 +111,7 @@ abstract class ExternalDownloadRepository {
   Future<ExternalDownloadResult> requestDownload({
     required String baseUrl,
     required String videoId,
+    bool retryFailed = false,
   });
 
   /// `GET /me/downloads/{job_id}`: también devuelve los jobs terminales.
@@ -145,11 +146,17 @@ class DioExternalDownloadRepository implements ExternalDownloadRepository {
   Future<ExternalDownloadResult> requestDownload({
     required String baseUrl,
     required String videoId,
+    bool retryFailed = false,
   }) async {
     try {
       final Response<dynamic> response = await _dio.post<dynamic>(
         '${_trim(baseUrl)}/api/v1/me/downloads/search-result',
-        data: <String, dynamic>{'video_id': videoId},
+        data: <String, dynamic>{
+          'video_id': videoId,
+          // Sin el campo el servidor usa `skip`; sólo el Try again explícito
+          // pide reencolar un fallo previo (ADR-0020 §6).
+          if (retryFailed) 'on_failed': 'retry',
+        },
       );
       final Object? body = response.data;
       if (body is! Map<String, dynamic>) {
