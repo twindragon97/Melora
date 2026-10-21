@@ -87,6 +87,20 @@ pasan por el almacén; la guarda por usuario cubre las respuestas tardías; nada
 un delta sin foto previa marca «filas cargadas» (se hará que sólo cuente con foto previa en la
 próxima pieza de cliente) y falta una prueba de widget de R5-L1 en `detail_scaffold`.
 
+## R18 · Re-cierre: cliente C9e-1…C9e-5 (2026-10-21)
+
+**C9e-1/2/3** (`e14a29a`, `ce37af3`, `388bd25`): **revisión PASS**. **C9e-4/4b/5** (`6a9ea5f`,
+`8337f80`, `1b61d94`): **revisión BLOCK**. **Auditoría de C9e: PASS.**
+
+| id | origen | sev. | hallazgo | decisión |
+|---|---|---|---|---|
+| R18-A1 | rev. C9e-4 | alta, bloq. | premisa falsa de C9e-4b: una descarga suelta pedida desde la búsqueda deja una fila `track|T|vk` **sin** `external_video_id` (`download_rows.py`: sólo los items de lote lo rellenan), así que nunca entra en `externalKeys`; Try again pide por search-result con `on_failed=skip` y el servidor contesta `previous_failure_skipped`: vuelve el bucle de R17-M2 en el camino principal | **S10**: search-result acepta un reintento explícito (`retry_failed`, por defecto `false` ⇒ `on_failed=retry`), como pide ADR-0005 §3.4 para el reintento del usuario; ADR-0020 enmendado (aditivo). **C9f-1**: Try again sin fila identificada lo manda |
+| R18-A2 | rev. C9e-4 | alta | las pruebas de Try again sin identificar pasan porque el falso nunca contesta `previous_failure_skipped`; ninguna usa la forma real de un `failed` suelto (`track_id` sin `external_video_id`) | **C9f-1**: falso que modela `on_failed=skip` y prueba con la forma real |
+| R18-M3 | rev. C9e-4 | media | tocar una fila externa `failed` abre la hoja de Download («Download this track?») y ejecuta un reintento | **C9f-2**: la hoja de una fila `failed` habla de reintentar (texto propio, revisable; D-09 sigue: tocar una pista ausente pide confirmación) |
+| R18-B4 | rev. C9e-4 | baja | el aviso de `previous_failure_skipped` dice que «Retry download» es simulado y remite a él; la acción ya existe y se llama Try again | **C9f-2** |
+| R18-L1 | rev. C9e-1 | baja, previa | sin canal, una fila externa local `notAvailable` (job cancelado por otro actor) no ofrece Download | **C9f-2**: la rama local da `[download]` en `notAvailable` |
+| R18-I1/I2, A18-L1/L2 | rev. + aud. | baja/info | `_pollsInFlight` por `videoId`; título de prueba que promete más; doble clic en Try again (servidor converge); permiso revocado con el diálogo abierto (403) | Aceptados |
+
 ## R17 · Re-cierre: cliente C9d-1…C9d-5 (2026-10-21)
 
 **Almacén** (C9d-1, C9d-5): **revisión PASS**. **Filas externas** (C9d-2, C9d-3, C9d-3b,

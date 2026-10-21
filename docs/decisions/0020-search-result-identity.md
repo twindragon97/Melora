@@ -355,6 +355,19 @@ Son dos acciones y no una porque al administrador le importa distinguir quién *
 7. **Materialización** (§4.2): tope diario otra vez, dentro de la transacción; luego R0 o RS, cada uno con su auditoría.
 8. **`ensurePlayable(track_id, …)`** (ADR-0005 §3, sin cambios).
 
+**Enmienda 2026-10-21 (M19, revisión R18-A1): `on_failed` opcional en el cuerpo.** El cuerpo
+acepta además `on_failed` con los mismos valores y el mismo valor por defecto que en
+`POST /me/downloads` (`skip`), y se pasa tal cual al paso 8. Motivo: una descarga suelta pedida
+desde aquí que falla deja una fila sin `external_video_id` (sólo los items de lote lo llevan), así
+que el cliente no puede reintentarla por `POST /me/downloads`; con `skip`, volver a pulsar contesta
+`previous_failure_skipped` y el usuario queda en un bucle sin salida. **Sólo el «Try again»
+explícito del usuario manda `retry`** (ADR-0005 §3.4: nada reintenta en silencio); el Download de
+una fila no disponible sigue con `skip`. Es aditivo: un cliente que no lo manda se comporta igual
+que antes. Coste aceptado: cada «Try again» por esta ruta vuelve a llamar al proveedor (paso 5) y
+cuenta para el tope diario (§6.2) como cualquier clic. La alternativa estructural —guardar el vídeo
+de origen en los jobs sueltos para que entren en el índice del cliente— necesita migración y queda
+en `docs/improvements.md`.
+
 La respuesta es la misma en forma en R0 y en RS (§3.3). Los errores propios de este endpoint (clic en vuelo, tope diario, vídeo no oficial, sin duración) llevan cada uno un **código estable** en el cuerpo, y el cliente que pinta «Not on your server yet» los distingue de `network` por ese código, por la misma razón que §4.1.6 punto 3.
 
 #### 6.1 Cupo y timeout del proveedor

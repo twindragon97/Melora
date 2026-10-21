@@ -1184,6 +1184,13 @@ bloquean y se dejan para el final:
     `ExternalDownloadPollRetry` el sondeo lento sigue sin tope, y `_pollsInFlight` no se vacía al
     cambiar la generación. Con el canal y el almacén mandando, el sondeo por job sólo cubre la
     fila sin autoridad: candidato a retirarse entero.
+12. **El vídeo de origen en los jobs sueltos** (revisión R18-A1): una descarga suelta pedida desde
+    la búsqueda deja una fila con `track_id` y sin `external_video_id` (sólo los items de lote lo
+    llevan, `download_rows.py`), así que el cliente no la asocia a la fila externa y su «Try
+    again» tiene que ir por search-result con `on_failed=retry`, que vuelve a llamar al proveedor
+    y cuenta para el tope diario. Guardar el `video_id` de origen en el job o en `job_requester`
+    (migración) y sacarlo en `_row_from_live_job`/`_row_from_failed_job` permitiría reintentar por
+    `POST /me/downloads` sin proveedor.
 
 ## Dudosos, que el owner decida si son mejoras
 
