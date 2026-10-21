@@ -20,8 +20,6 @@ import 'package:melora_client/features/search/external_artist_screen.dart';
 import 'package:melora_client/state/download_sync_store.dart';
 import '../support/realtime_fakes.dart' show storeHasAuthority;
 import 'package:melora_client/state/playback_controller.dart';
-import 'package:melora_client/state/server_catalog_controller.dart'
-    show albumPollSchedulerProvider;
 import 'package:melora_client/state/server_downloads_controller.dart'
     show serverDownloadsPollSchedulerProvider;
 import 'package:melora_client/state/session_controller.dart';
@@ -31,7 +29,6 @@ import 'package:melora_client/ui/strings/app_strings.dart';
 import '../support/fake_external_page_repository.dart';
 import '../support/fake_library_saves_repository.dart';
 import '../support/fake_signed_in_session.dart';
-import '../support/playlist_download_fakes.dart' show ManualPollScheduler;
 import '../support/quiet_downloads_sync.dart';
 
 const String _albumId = 'MPREb_abc';
@@ -140,9 +137,6 @@ Future<ProviderContainer> _pump(
         platformOverrideProvider.overrideWithValue(shell),
         toastSchedulerProvider.overrideWithValue((_, _) {}),
         playbackSchedulerProvider.overrideWithValue((_, _) {}),
-        albumPollSchedulerProvider.overrideWithValue(
-          ManualPollScheduler().call,
-        ),
         serverDownloadsPollSchedulerProvider.overrideWithValue((_, _) {}),
         librarySavesRepositoryProvider.overrideWithValue(
           FakeLibrarySavesRepository(),

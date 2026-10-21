@@ -104,7 +104,6 @@ void main() {
         matchingRepositoryProvider.overrideWithValue(_ResolvedAutoMatching()),
         toastSchedulerProvider.overrideWithValue((_, _) {}),
         downloadTickSchedulerProvider.overrideWithValue((_, _) => () {}),
-        albumPollSchedulerProvider.overrideWithValue((_, _) {}),
       ],
     );
     addTearDown(container.dispose);

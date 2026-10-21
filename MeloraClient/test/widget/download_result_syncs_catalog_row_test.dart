@@ -172,7 +172,6 @@ void main() {
             // (`kAlbumPollInterval`) que `pumpAndSettle` reportaría como la
             // misma clase de fuga que el comentario de arriba ya evita para
             // el toast.
-            albumPollSchedulerProvider.overrideWithValue((_, _) {}),
           ],
           child: MaterialApp(
             theme: MeloraTheme.mobile(),

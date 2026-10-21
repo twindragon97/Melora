@@ -26,7 +26,6 @@ import 'package:melora_client/state/session_controller.dart';
 import '../support/fake_catalog_repository.dart';
 import '../support/fake_record_store.dart';
 import '../support/fake_signed_in_session.dart';
-import '../support/playlist_download_fakes.dart';
 import '../support/quiet_downloads_sync.dart';
 import '../support/search_screen_fixtures.dart';
 
@@ -381,9 +380,6 @@ void main() {
           sessionControllerProvider.overrideWith(FakeSignedInSession.new),
           playbackSchedulerProvider.overrideWithValue((_, _) {}),
           listenOutboxStoreProvider.overrideWithValue(FakeRecordStore()),
-          albumPollSchedulerProvider.overrideWithValue(
-            ManualPollScheduler().call,
-          ),
           catalogRepositoryProvider.overrideWithValue(
             FakeCatalogRepository(
               getAlbumHandler:

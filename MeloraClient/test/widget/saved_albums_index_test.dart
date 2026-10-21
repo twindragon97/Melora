@@ -23,7 +23,6 @@ import 'package:melora_client/state/playback_controller.dart';
 import 'package:melora_client/state/external_library_controller.dart';
 import 'package:melora_client/state/saved_albums_controller.dart';
 import 'package:melora_client/state/saved_albums_view.dart';
-import 'package:melora_client/state/server_catalog_controller.dart';
 import 'package:melora_client/state/session_controller.dart';
 import 'package:melora_client/ui/strings/app_strings.dart';
 
@@ -33,7 +32,6 @@ import '../support/fake_liked_view_sort_store.dart';
 import '../support/fake_record_store.dart';
 import '../support/fake_saved_albums_view_store.dart';
 import '../support/fake_signed_in_session.dart';
-import '../support/playlist_download_fakes.dart';
 
 SavedAlbumEntry _entry(String id, String title, String artist) =>
     SavedAlbumEntry(
@@ -82,7 +80,6 @@ List<Override> _overrides(
   likedViewSortStoreProvider.overrideWithValue(FakeLikedViewSortStore()),
   savedAlbumsViewStoreProvider.overrideWithValue(store),
   listenOutboxStoreProvider.overrideWithValue(FakeRecordStore()),
-  albumPollSchedulerProvider.overrideWithValue(ManualPollScheduler().call),
   catalogRepositoryProvider.overrideWithValue(
     FakeCatalogRepository(
       getAlbumHandler:

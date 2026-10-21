@@ -30,8 +30,6 @@ import 'package:melora_client/state/external_album_live_rows.dart'
         catalogDownloadRequestedProvider,
         externalAlbumLiveRowsProvider;
 import 'package:melora_client/state/playback_controller.dart';
-import 'package:melora_client/state/server_catalog_controller.dart'
-    show albumPollSchedulerProvider;
 import 'package:melora_client/state/session_controller.dart';
 import 'package:melora_client/state/toast_controller.dart';
 import 'package:melora_client/ui/strings/app_strings.dart';
@@ -187,9 +185,6 @@ Future<_Harness> _pump(
         toastSchedulerProvider.overrideWithValue((_, _) {}),
         playbackSchedulerProvider.overrideWithValue((_, _) {}),
         downloadTickSchedulerProvider.overrideWithValue((_, _) => () {}),
-        albumPollSchedulerProvider.overrideWithValue(
-          (Duration _, void Function() onElapsed) => polls.add(onElapsed),
-        ),
         librarySavesRepositoryProvider.overrideWithValue(
           FakeLibrarySavesRepository(),
         ),

@@ -16,7 +16,6 @@ import 'package:melora_client/features/library/library_hub_screen.dart';
 import 'package:melora_client/features/library/library_index_screens.dart';
 import 'package:melora_client/state/playback_controller.dart';
 import 'package:melora_client/state/playlists_controller.dart';
-import 'package:melora_client/state/server_catalog_controller.dart';
 import 'package:melora_client/state/session_controller.dart';
 import 'package:melora_client/state/toast_controller.dart';
 import 'package:melora_client/ui/strings/app_strings.dart';
@@ -27,7 +26,6 @@ import '../support/fake_liked_view_sort_store.dart';
 import '../support/fake_record_store.dart';
 import '../support/fake_saved_albums_view_store.dart';
 import '../support/fake_signed_in_session.dart';
-import '../support/playlist_download_fakes.dart';
 
 class _NoPlaylists extends PlaylistsController {
   @override
@@ -158,9 +156,6 @@ Future<void> _pump(
           FakeFollowedArtistsViewStore(),
         ),
         listenOutboxStoreProvider.overrideWithValue(FakeRecordStore()),
-        albumPollSchedulerProvider.overrideWithValue(
-          ManualPollScheduler().call,
-        ),
         playlistsControllerProvider.overrideWith(_NoPlaylists.new),
       ],
       child: MaterialApp.router(

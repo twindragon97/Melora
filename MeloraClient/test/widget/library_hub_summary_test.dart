@@ -26,7 +26,6 @@ import 'package:melora_client/state/external_library_controller.dart';
 import 'package:melora_client/state/library_recently_added.dart';
 import 'package:melora_client/state/playback_controller.dart';
 import 'package:melora_client/state/playlists_controller.dart';
-import 'package:melora_client/state/server_catalog_controller.dart';
 import 'package:melora_client/state/session_controller.dart';
 import 'package:melora_client/state/toast_controller.dart';
 import 'package:melora_client/ui/album_card.dart';
@@ -43,7 +42,6 @@ import '../support/fake_playlists_repository.dart';
 import '../support/fake_record_store.dart';
 import '../support/fake_saved_albums_view_store.dart';
 import '../support/fake_signed_in_session.dart';
-import '../support/playlist_download_fakes.dart';
 
 SavedAlbumEntry _album(String id, String title, int day) => SavedAlbumEntry(
   savedAt: DateTime.utc(2026, 10, day),
@@ -114,7 +112,6 @@ List<Override> _overrides(
     FakeFollowedArtistsViewStore(),
   ),
   listenOutboxStoreProvider.overrideWithValue(FakeRecordStore()),
-  albumPollSchedulerProvider.overrideWithValue(ManualPollScheduler().call),
   playlistsControllerProvider.overrideWith(() => _SeededPlaylists(playlists)),
   playlistsRepositoryProvider.overrideWithValue(
     playlistsRepository ?? FakePlaylistsRepository(),

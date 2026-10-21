@@ -9,12 +9,10 @@ import 'package:melora_client/data/api/library_saves_repository.dart';
 import 'package:melora_client/state/followed_artists_controller.dart';
 import 'package:melora_client/state/liked_songs_controller.dart';
 import 'package:melora_client/state/saved_albums_controller.dart';
-import 'package:melora_client/state/server_catalog_controller.dart';
 import 'package:melora_client/state/session_controller.dart';
 
 import '../support/fake_library_saves_repository.dart';
 import '../support/fake_signed_in_session.dart';
-import '../support/playlist_download_fakes.dart';
 
 /// Servidor roto: toda página trae un cursor que [nextCursorFor] decide.
 class _EndlessServer extends FakeLibrarySavesRepository {
@@ -55,9 +53,6 @@ void main() {
       overrides: [
         sessionControllerProvider.overrideWith(FakeSignedInSession.new),
         librarySavesRepositoryProvider.overrideWithValue(server),
-        albumPollSchedulerProvider.overrideWithValue(
-          ManualPollScheduler().call,
-        ),
       ],
     );
     addTearDown(container.dispose);

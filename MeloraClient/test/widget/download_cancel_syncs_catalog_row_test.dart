@@ -116,7 +116,6 @@ void main() {
             // La fila arranca en `queued` (viva): `loadAlbum` programaría el
             // sondeo real de 10 s sin este override, igual que en
             // `download_result_syncs_catalog_row_test.dart`.
-            albumPollSchedulerProvider.overrideWithValue((_, _) {}),
           ],
           child: MaterialApp(
             theme: MeloraTheme.mobile(),

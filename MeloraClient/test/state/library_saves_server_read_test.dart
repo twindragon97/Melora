@@ -65,7 +65,6 @@ void main() {
         sessionControllerProvider.overrideWith(FakeSignedInSession.new),
         librarySavesRepositoryProvider.overrideWithValue(server),
         toastSchedulerProvider.overrideWithValue((_, _) {}),
-        albumPollSchedulerProvider.overrideWithValue((_, _) {}),
         catalogRepositoryProvider.overrideWithValue(
           FakeCatalogRepository(
             getAlbumHandler:

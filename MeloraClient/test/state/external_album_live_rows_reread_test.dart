@@ -6,13 +6,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:melora_client/data/api/catalog_responses.dart';
 import 'package:melora_client/data/api/external_page_repository.dart';
 import 'package:melora_client/state/external_album_live_rows.dart';
-import 'package:melora_client/state/server_catalog_controller.dart'
-    show albumPollSchedulerProvider;
 import 'package:melora_client/state/session_controller.dart';
 
 import '../support/fake_external_page_repository.dart';
 import '../support/fake_signed_in_session.dart';
-import '../support/playlist_download_fakes.dart' show ManualPollScheduler;
 import '../support/search_screen_fixtures.dart';
 
 void main() {
@@ -25,9 +22,6 @@ void main() {
         overrides: [
           sessionControllerProvider.overrideWith(FakeSignedInSession.new),
           externalPageRepositoryProvider.overrideWithValue(pages),
-          albumPollSchedulerProvider.overrideWithValue(
-            ManualPollScheduler().call,
-          ),
         ],
       );
       addTearDown(container.dispose);

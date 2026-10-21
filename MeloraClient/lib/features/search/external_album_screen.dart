@@ -17,7 +17,8 @@ import '../../app/layout_resolver.dart';
 import '../../app/routing/routes.dart';
 import '../../app/theme/app_colors.dart';
 import '../../app/theme/melora_shell.dart';
-import '../../data/api/bulk_downloads_repository.dart' show BulkSource, BulkSourceKind;
+import '../../data/api/bulk_downloads_repository.dart'
+    show BulkSource, BulkSourceKind;
 import '../../data/api/catalog_responses.dart' show TrackListItemResponse;
 import '../../data/api/external_page_repository.dart';
 import '../../data/api/search_responses.dart';
@@ -185,14 +186,17 @@ class _LoadedState extends ConsumerState<_Loaded> with WidgetsBindingObserver {
       items: () => <TrackListItem>[
         for (final ExternalPageTrack track in page.tracks)
           switch (track) {
-            ExternalPageTrackOnServer(:final row) =>
-              trackListItemFromResponse(row),
-            ExternalPageTrackFromProvider(:final row) =>
-              externalTrackListItem(row),
+            ExternalPageTrackOnServer(:final row) => trackListItemFromResponse(
+              row,
+            ),
+            ExternalPageTrackFromProvider(:final row) => externalTrackListItem(
+              row,
+            ),
           },
       ],
-      onRefresh: () => _bulkNotifier.refresh(),
-      onResync: () {
+      // Un cambio estructural (una pista termina de descargarse) y una foto del
+      // canal piden lo mismo: lote y filas por `lookup`.
+      onRefresh: () {
         _bulkNotifier.refresh();
         _liveRows.reread();
       },
@@ -293,7 +297,8 @@ class _LoadedState extends ConsumerState<_Loaded> with WidgetsBindingObserver {
       ),
       // El lote adoptado o sondeado manda sobre el de la página, que es la
       // foto del momento de abrirla.
-      activeBulk: ref.watch(externalAlbumBulkProvider(header.browseId)) ??
+      activeBulk:
+          ref.watch(externalAlbumBulkProvider(header.browseId)) ??
           page.activeBulk,
     );
 

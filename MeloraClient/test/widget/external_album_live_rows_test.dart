@@ -21,8 +21,6 @@ import 'package:melora_client/features/search/external_album_screen.dart';
 import 'package:melora_client/state/external_album_live_rows.dart';
 import 'package:melora_client/state/external_download_controller.dart';
 import 'package:melora_client/state/playback_controller.dart';
-import 'package:melora_client/state/server_catalog_controller.dart'
-    show albumPollSchedulerProvider;
 import 'package:melora_client/state/session_controller.dart';
 import 'package:melora_client/state/toast_controller.dart';
 import 'package:melora_client/ui/strings/app_strings.dart';
@@ -131,9 +129,6 @@ Future<_Harness> _pump(WidgetTester tester, MeloraShell shell) async {
           onElapsed();
           return () {};
         }),
-        albumPollSchedulerProvider.overrideWithValue(
-          (Duration _, void Function() onElapsed) => polls.add(onElapsed),
-        ),
         librarySavesRepositoryProvider.overrideWithValue(
           FakeLibrarySavesRepository(),
         ),

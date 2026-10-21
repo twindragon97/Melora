@@ -25,7 +25,6 @@ import 'package:melora_client/features/player/queue_screen.dart';
 import 'package:melora_client/features/shell/desktop_queue_panel.dart';
 import 'package:melora_client/state/playback_controller.dart';
 import 'package:melora_client/state/recently_played_controller.dart';
-import 'package:melora_client/state/server_catalog_controller.dart';
 import 'package:melora_client/state/session_controller.dart';
 import 'package:melora_client/ui/strings/app_strings.dart';
 
@@ -35,7 +34,6 @@ import '../support/fake_liked_view_sort_store.dart';
 import '../support/fake_record_store.dart';
 import '../support/fake_saved_albums_view_store.dart';
 import '../support/fake_signed_in_session.dart';
-import '../support/playlist_download_fakes.dart';
 import '../support/playlist_rows.dart';
 
 /// El cuerpo de `GET /me/recently-played` con un `kind` que este cliente no
@@ -92,7 +90,6 @@ List<Override> _savesOverrides(FakeLibrarySavesRepository server) => <Override>[
   followedArtistsViewStoreProvider.overrideWithValue(
     FakeFollowedArtistsViewStore(),
   ),
-  albumPollSchedulerProvider.overrideWithValue(ManualPollScheduler().call),
   listenOutboxStoreProvider.overrideWithValue(FakeRecordStore()),
 ];
 

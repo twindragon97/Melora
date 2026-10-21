@@ -32,7 +32,6 @@ import 'package:melora_client/state/playlists_controller.dart';
 import 'package:melora_client/state/queue_controller.dart';
 import 'package:melora_client/state/saved_albums_controller.dart';
 import 'package:melora_client/state/saved_albums_view.dart';
-import 'package:melora_client/state/server_catalog_controller.dart';
 import 'package:melora_client/state/session_controller.dart';
 import 'package:melora_client/state/toast_controller.dart';
 
@@ -45,7 +44,6 @@ import '../support/fake_playlists_repository.dart';
 import '../support/fake_liked_view_sort_store.dart';
 import '../support/fake_saved_albums_view_store.dart';
 import '../support/fake_token_store.dart';
-import '../support/playlist_download_fakes.dart';
 import '../support/playlist_rows.dart';
 
 /// Doble con las lecturas de álbumes y artistas retenibles: una respuesta de A
@@ -130,9 +128,6 @@ void main() {
       overrides: [
         playbackSchedulerProvider.overrideWithValue((_, _) {}),
         toastSchedulerProvider.overrideWithValue((_, _) {}),
-        albumPollSchedulerProvider.overrideWithValue(
-          ManualPollScheduler().call,
-        ),
         handshakeRepositoryProvider.overrideWithValue(
           FakeHandshakeRepository(alwaysSucceedingHandshakeHandler),
         ),

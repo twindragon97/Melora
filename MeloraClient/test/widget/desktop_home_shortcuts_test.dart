@@ -23,7 +23,6 @@ import 'package:melora_client/features/home/desktop_home_screen.dart';
 import 'package:melora_client/features/library/desktop_library_screen.dart';
 import 'package:melora_client/state/library_saves_controller.dart';
 import 'package:melora_client/state/playback_controller.dart';
-import 'package:melora_client/state/server_catalog_controller.dart';
 import 'package:melora_client/state/session_controller.dart';
 import 'package:melora_client/ui/strings/app_strings.dart';
 
@@ -124,7 +123,6 @@ Future<void> _pump(
     followedArtistsViewStoreProvider.overrideWithValue(
       FakeFollowedArtistsViewStore(),
     ),
-    albumPollSchedulerProvider.overrideWithValue((_, _) {}),
     catalogRepositoryProvider.overrideWithValue(
       FakeCatalogRepository(
         getAlbumHandler:

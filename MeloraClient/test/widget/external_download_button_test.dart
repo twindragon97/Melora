@@ -26,7 +26,6 @@ import 'package:melora_client/features/search/search_screen.dart';
 import 'package:melora_client/state/external_page_providers.dart';
 import 'package:melora_client/state/recent_searches_controller.dart';
 import 'package:melora_client/state/search_controller.dart';
-import 'package:melora_client/state/server_catalog_controller.dart' show albumPollSchedulerProvider;
 import 'package:melora_client/state/search_query_controller.dart';
 import 'package:melora_client/state/session_controller.dart';
 import 'package:melora_client/state/toast_controller.dart';
@@ -251,7 +250,6 @@ Future<_Harness> _pumpAlbum(
       searchControllerProvider.overrideWith(
         () => StubSearchController(loadedSearchState(searchResponseFixture())),
       ),
-      albumPollSchedulerProvider.overrideWithValue((_, _) {}),
       externalAlbumPageProvider.overrideWith(
         (ref, String browseId) =>
             pages.album(baseUrl: 'http://x', browseId: browseId),

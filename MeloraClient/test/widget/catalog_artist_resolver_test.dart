@@ -22,7 +22,6 @@ import 'package:melora_client/domain/user.dart';
 import 'package:melora_client/features/catalog/catalog_artist_screen.dart';
 import 'package:melora_client/features/catalog/catalog_detail_state.dart';
 import 'package:melora_client/state/playback_controller.dart';
-import 'package:melora_client/state/server_catalog_controller.dart';
 import 'package:melora_client/state/session_controller.dart';
 import 'package:melora_client/state/toast_controller.dart';
 import 'package:melora_client/ui/strings/app_strings.dart';
@@ -31,7 +30,6 @@ import '../support/fake_catalog_repository.dart';
 import '../support/fake_library_saves_repository.dart';
 import '../support/fake_liked_view_sort_store.dart';
 import '../support/fake_record_store.dart';
-import '../support/playlist_download_fakes.dart';
 import '../support/search_screen_fixtures.dart';
 
 class _AuthenticatedSession extends SessionController {
@@ -69,7 +67,6 @@ Future<GoRouter> _pump(
       : const Size(412, 4000);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
-  final ManualPollScheduler scheduler = ManualPollScheduler();
   final GoRouter router = GoRouter(
     routes: <RouteBase>[
       GoRoute(path: '/', builder: (_, _) => const Text(_previousPage)),
@@ -97,7 +94,6 @@ Future<GoRouter> _pump(
         ),
         likedViewSortStoreProvider.overrideWithValue(FakeLikedViewSortStore()),
         listenOutboxStoreProvider.overrideWithValue(FakeRecordStore()),
-        albumPollSchedulerProvider.overrideWithValue(scheduler.call),
         toastSchedulerProvider.overrideWithValue((_, _) {}),
         catalogRepositoryProvider.overrideWithValue(
           FakeCatalogRepository(getArtistHandler: handler),

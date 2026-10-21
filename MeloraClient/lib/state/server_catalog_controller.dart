@@ -376,9 +376,6 @@ void realAlbumPollScheduler(Duration delay, void Function() onElapsed) {
   Timer(delay, onElapsed);
 }
 
-final Provider<AlbumPollScheduler> albumPollSchedulerProvider =
-    Provider<AlbumPollScheduler>((Ref ref) => realAlbumPollScheduler);
-
 /// Espejo en el cliente de `SERVED_ACTIONS`
 /// (`interfaces/http/track_row.py` en el servidor): las únicas acciones
 /// que una escritura optimista puede prometer hoy, porque son las únicas

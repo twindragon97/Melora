@@ -141,9 +141,6 @@ Future<ProviderContainer> _pumpAlbum(
         sessionControllerProvider.overrideWith(FakeSignedInSession.new),
         playbackSchedulerProvider.overrideWithValue((_, _) {}),
         listenOutboxStoreProvider.overrideWithValue(FakeRecordStore()),
-        albumPollSchedulerProvider.overrideWithValue(
-          ManualPollScheduler().call,
-        ),
         catalogRepositoryProvider.overrideWithValue(
           FakeCatalogRepository(
             getAlbumHandler:
@@ -234,9 +231,6 @@ Future<ProviderContainer> _pumpPlaylist(WidgetTester tester) async {
           FakePlaylistViewSortStore(),
         ),
         downloadTickSchedulerProvider.overrideWithValue((_, _) => () {}),
-        albumPollSchedulerProvider.overrideWithValue(
-          ManualPollScheduler().call,
-        ),
       ],
       child: MaterialApp(
         theme: MeloraTheme.mobile(),

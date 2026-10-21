@@ -185,7 +185,6 @@ Future<_Harness> _pump(
       matchingRepositoryProvider.overrideWithValue(_ResolvedAutoMatching()),
       toastSchedulerProvider.overrideWithValue((_, _) {}),
       downloadTickSchedulerProvider.overrideWithValue((_, _) => () {}),
-      albumPollSchedulerProvider.overrideWithValue(ManualPollScheduler().call),
     ],
   );
   addTearDown(container.dispose);
