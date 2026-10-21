@@ -55,6 +55,14 @@ const Duration kRealtimeHealthyAfter = Duration(seconds: 10);
 /// el canal dormido horas.
 const Duration kRealtimeMaxRetryAfter = Duration(seconds: 300);
 
+/// Eventos seguidos por encima del tope tras los que el canal se da por no
+/// disponible: el servidor reenvía la misma foto en cada reconexión.
+const int kRealtimeMaxConsecutiveOversized = 3;
+
+/// Estado que lleva [RealtimeUnavailable] cuando la causa es el tamaño de los
+/// eventos y no una respuesta HTTP (413, contenido demasiado grande).
+const int kRealtimeOversizedStatus = 413;
+
 const String kRealtimeEventsPath = '/api/v1/events';
 
 typedef RealtimeCancel = void Function();
@@ -162,6 +170,8 @@ class RealtimeChannel {
   /// pertenece a la conexión vigente lo compara y se retira.
   int _generation = 0;
   int _attempt = 0;
+  int _consecutiveOversized = 0;
+  int _consecutiveUnreadable401 = 0;
   DateTime? _helloAt;
   CancelToken? _cancelToken;
   RealtimeCancel? _cancelSilence;
@@ -182,6 +192,8 @@ class RealtimeChannel {
       return;
     }
     _attempt = 0;
+    _consecutiveOversized = 0;
+    _consecutiveUnreadable401 = 0;
     _connect();
   }
 
@@ -262,10 +274,28 @@ class RealtimeChannel {
         if (generation != _generation) {
           return;
         }
+        if (message.event != 'hello') {
+          // El `hello` no cuenta como evento correcto: el servidor lo manda
+          // antes de la foto en cada conexión y reiniciaría la cuenta siempre.
+          _consecutiveOversized = 0;
+        }
         _handle(message);
         if (generation != _generation) {
           return;
         }
+      }
+    } on SseLimitExceeded catch (error) {
+      if (generation != _generation) {
+        return;
+      }
+      debugPrint('RealtimeChannel: evento por encima del tope: $error');
+      _consecutiveOversized++;
+      if (_consecutiveOversized >= kRealtimeMaxConsecutiveOversized) {
+        // El servidor reenviaría el mismo evento en cada reconexión: se deja el
+        // canal y el sondeo de respaldo toma el relevo.
+        _teardown();
+        _setState(const RealtimeUnavailable(kRealtimeOversizedStatus));
+        return;
       }
     } on Object catch (error) {
       if (generation != _generation) {
@@ -287,6 +317,10 @@ class RealtimeChannel {
       return;
     }
     final int? status = error.response?.statusCode;
+    if (error.requestOptions.extra[unreadable401ObservedKey] == true) {
+      _onUnreadable401();
+      return;
+    }
     if (_isFinalRejection(status)) {
       _teardown();
       _setState(RealtimeUnavailable(status!));
@@ -305,6 +339,42 @@ class RealtimeChannel {
       }
     }
     _scheduleRetry(minimum: minimum);
+  }
+
+  /// `401` sin código legible, que el interceptor deja pasar como transitorio.
+  /// El primero espera el backoff; el segundo seguido renueva el token y
+  /// reintenta una vez; el tercero deja el canal no disponible, sin cerrar la
+  /// sesión (eso solo lo decide un `401` con código).
+  void _onUnreadable401() {
+    _consecutiveUnreadable401++;
+    if (_consecutiveUnreadable401 == 1) {
+      _scheduleRetry();
+    } else if (_consecutiveUnreadable401 == 2) {
+      unawaited(_refreshThenRetryNow());
+    } else {
+      _teardown();
+      _setState(const RealtimeUnavailable(401));
+    }
+  }
+
+  Future<void> _refreshThenRetryNow() async {
+    _teardown();
+    final int generation = _generation;
+    _setState(const RealtimeConnecting());
+    bool refreshed = false;
+    try {
+      refreshed = await _refreshTokens();
+    } on Object catch (error) {
+      debugPrint('RealtimeChannel: no se pudo renovar el token: $error');
+    }
+    if (generation != _generation) {
+      return;
+    }
+    if (refreshed) {
+      _connect();
+    } else {
+      _scheduleRetry();
+    }
   }
 
   /// Un 4xx de cliente no se arregla esperando. Se excluyen `401` (auth: lo
@@ -327,6 +397,7 @@ class RealtimeChannel {
     }
     switch (event) {
       case RealtimeHello():
+        _consecutiveUnreadable401 = 0;
         _helloAt = _now();
         _setState(const RealtimeOpen());
         _armTokenWait(event.streamTtlSeconds);

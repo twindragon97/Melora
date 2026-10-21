@@ -87,6 +87,38 @@ pasan por el almacén; la guarda por usuario cubre las respuestas tardías; nada
 un delta sin foto previa marca «filas cargadas» (se hará que sólo cuente con foto previa en la
 próxima pieza de cliente) y falta una prueba de widget de R5-L1 en `detail_scaffold`.
 
+## R9 · Cliente C1-fix, C5, C6, C6b (2026-10-21)
+
+**Diffs:** `54e3330`, `e500db5`, `cb1c3a6`, `e452671`. **Revisión: BLOCK.**
+
+| id | sev. | hallazgo | decisión |
+|---|---|---|---|
+| R9-B1 | bloq. | los topes de R7 (64 KiB/línea, 1 MiB/evento) cortan fotos legítimas (~150 filas ya superan la línea; un lote admite 10 000) y el canal reconecta en bucle cada 10 s | **32 MiB por evento, sin tope de línea; tras 3 excesos seguidos, «no disponible» y sondeo**; prueba con 10 000 filas. Spec §2 enmendada. Encargo C1-fix2a |
+| R9-M1 | media | las acciones de una fila local no siguen al estado superpuesto (Cancel en una `available`; sin Download para reintentar una externa `failed`) | Recalcular con `servedActionsFor`. Encargo C1-fix2b |
+| R9-M2 | media | la cabecera del álbum de catálogo se recalcula siempre y pierde «cancelled» | No recalcular: conservar `list.summary`. C1-fix2b |
+| R9-M3 | media | una externa que pasa a local deja de casar (álbum externo parado en «queued» en C7) | **Requisito de spec antes de S8 y C7**: `external_video_id` siempre que se conozca, `removed` con la clave antigua, índice `video_id → clave`. Spec §2 enmendada |
+| R9-L1 | baja | un 401 permanente sin código en `/events` reconecta sin fin | Al 2.º seguido, `refreshNow()`; si persiste, `RealtimeUnavailable(401)`. C1-fix2a |
+| R9-L2 | baja | rendimiento: cada tick copia el mapa y las filas de búsqueda observan el almacén entero | `select` por clave en widgets de una fila (C1-fix2b); índice por `jobId`, más adelante |
+
+## R8 · Servidor S7a1 + S7a2 (2026-10-21)
+
+**Diffs:** `d90905e`, `0a5ca62`. **Revisión: PASS. Auditoría: PASS** con un medio. Sin fuga entre
+usuarios: la caché sólo se consulta con `job_id` de lecturas filtradas por `jr.user_id`.
+
+| id | origen | sev. | hallazgo | decisión |
+|---|---|---|---|---|
+| A8-F1 | auditoría | media | el recorte no garantiza `bytes_done ≤ bytes_total` (`min` antes que `max`) y el `bytes_total` del aviso pisa al persistido: un aviso falso hace mentir el porcentaje | **Arreglar** (S7a3): con total persistido, no aceptar otro; aviso con `t < persistido` descartado; `t = 0` = nulo; orden `max(persistido)` luego `min(total)` |
+| A8-F2 | auditoría | baja | la `phase` del aviso se sirve tal cual | **Arreglar**: sólo si no retrocede respecto a la persistida |
+| A8-F3 / R8-3 | ambos | baja | `discard` por una foto atrasada borra un aviso válido del intento nuevo | **Arreglar**: descartar sólo si el intento del aviso ≤ el de la foto |
+| A8-H1 | auditoría | baja | un aviso con `seq` enorme congela la caché todo el intento (heredado de S6b) | **Arreglar**: tope de salto de `seq` respecto al guardado |
+| A8-H2 | auditoría | baja | inundar la caché expulsa entradas reales | Aceptado (memoria acotada; sólo disponibilidad) |
+| A8-paused | auditoría | info | un solicitante `paused` ve bytes en vivo en listas pero no en `view=rows` | **Unificar** con el criterio de `view=rows` (estado del solicitante) |
+| R8-1 | revisión | baja/media | intento actual = `MAX(attempt_no)`; entre el claim y el insert del intento nuevo se sirve el aviso del anterior | **Arreglar**: intento abierto (`ended_at IS NULL`); si no hay, persistido (comprobar que el reaper cierra `ended_at`) |
+| R8-2 | revisión | baja | género no recibe la caché | **Arreglar** |
+| R8-4 | revisión | baja | descarte duplicado y filtro de intentos distinto en `view=rows` y listas | **Unificar** en `progress_projection` |
+| R8-5 | revisión | info | con tiempo real apagado la consulta de intentos se hace igual | Saltarla si la caché está vacía |
+| R8-7 | revisión | nits | imports fuera de orden, alias sin necesidad (`RowProgress`, `_percent`), argumentos mal partidos | Con S7a3 |
+
 ## R7 · Auditoría del cliente C1–C4j (2026-10-21)
 
 **Diff:** `df0f525~3..354f776 -- MeloraClient/lib`. **Auditoría: PASS**, sin High ni Medium.

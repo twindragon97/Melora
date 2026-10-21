@@ -110,6 +110,36 @@ class _Rig {
   }
 }
 
+/// Una foto con la forma de una fila de §2 (~450 B cada una), en una sola línea.
+String _snapshotWithRows(int count) =>
+    sseEvent('downloads.snapshot', <String, Object?>{
+      'version': 412,
+      'rows': <Object?>[
+        for (int i = 0; i < count; i++)
+          <String, Object?>{
+            'job_id': 'job-$i-aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee',
+            'track_id': 'track-$i-aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee',
+            'attempt': 1,
+            'progress_seq': i,
+            'row_state': 'downloading',
+            'phase': 'transcoding',
+            'title': 'Una canción con un título bastante largo número $i',
+            'artist': 'Un artista con nombre largo y notable',
+            'album': 'Un álbum con nombre largo y notable de la colección',
+            'cover_url': 'https://music.melora.io/api/v1/covers/$i.jpg',
+            'download_progress': <String, Object?>{
+              'bytes_done': 123456,
+              'bytes_total': 4567890,
+              'percent': 27,
+            },
+          },
+      ],
+      'summary': <String, Object?>{'queued': 3},
+      'bulks': <Object?>[],
+    });
+
+String _oversizedLine() => 'data: ${'x' * (kSseMaxEventLength + 1)}';
+
 Future<List<SseMessage>> _parse(
   List<String> chunks, {
   void Function()? onActivity,
@@ -170,7 +200,7 @@ void main() {
     });
 
     test('una línea por encima del tope falla sin eco del contenido', () async {
-      final String secret = 'secreto' * 20000;
+      final String secret = 'secreto' * (kSseMaxEventLength ~/ 7 + 1);
       await expectLater(
         _parse(<String>['data: $secret']),
         throwsA(
@@ -188,12 +218,30 @@ void main() {
     });
 
     test('un evento que nunca se cierra supera el tope y falla', () async {
-      final String line = 'data: ${'y' * 60000}\n';
+      final String line = 'data: ${'y' * (1024 * 1024)}\n';
       await expectLater(
-        _parse(List<String>.filled(20, line)),
+        _parse(List<String>.filled(40, line)),
         throwsA(isA<SseLimitExceeded>()),
       );
-      expect(await _parse(<String>['data: ${'y' * 60000}\n\n']), hasLength(1));
+    });
+
+    test('una foto legítima de 10 000 filas, en una línea y en trozos de '
+        '64 KiB, pasa el analizador', () async {
+      final String text = _snapshotWithRows(10000);
+      expect(text.length, greaterThan(64 * 1024));
+      final List<String> chunks = <String>[
+        for (int i = 0; i < text.length; i += 64 * 1024)
+          text.substring(
+            i,
+            i + 64 * 1024 > text.length ? text.length : i + 64 * 1024,
+          ),
+      ];
+      final List<SseMessage> out = await _parse(chunks);
+      final RealtimeEvent? event = parseRealtimeEvent(
+        out.single.event,
+        out.single.data,
+      );
+      expect((event! as DownloadsSnapshotEvent).rows, hasLength(10000));
     });
 
     test('onActivity cuenta cada trozo, también el que solo trae un '
@@ -435,8 +483,98 @@ void main() {
       final _Rig rig = _Rig();
       await rig.start();
       await rig.hello();
-      rig.adapter.connections.last.send('data: ${'x' * kSseMaxLineLength}');
+      rig.adapter.connections.last.send(_oversizedLine());
       await pumpEventQueue();
+      expect(rig.channel.state, isA<RealtimeRetrying>());
+    });
+
+    test('una foto de 10 000 filas llega como evento y el canal sigue '
+        'abierto', () async {
+      final _Rig rig = _Rig();
+      await rig.start();
+      await rig.hello();
+      rig.adapter.connections.last.send(_snapshotWithRows(10000));
+      await pumpEventQueue();
+      expect(rig.channel.state, isA<RealtimeOpen>());
+      expect(
+        rig.received.whereType<DownloadsSnapshotEvent>().single.rows,
+        hasLength(10000),
+      );
+    });
+
+    test('tres excesos seguidos dejan el canal no disponible, sin más '
+        'reintentos', () async {
+      final _Rig rig = _Rig();
+      await rig.start();
+      for (final int seconds in <int>[1, 2]) {
+        await rig.hello();
+        rig.adapter.connections.last.send(_oversizedLine());
+        await pumpEventQueue();
+        expect(rig.channel.state, isA<RealtimeRetrying>());
+        await rig.fire(Duration(seconds: seconds));
+      }
+      await rig.hello();
+      rig.adapter.connections.last.send(_oversizedLine());
+      await pumpEventQueue();
+
+      expect(
+        rig.channel.state,
+        const RealtimeUnavailable(kRealtimeOversizedStatus),
+      );
+      expect(rig.scheduler.pendingDelays, isEmpty);
+      expect(rig.adapter.requests, hasLength(3));
+    });
+
+    test('un evento correcto entre excesos reinicia la cuenta', () async {
+      final _Rig rig = _Rig();
+      await rig.start();
+      for (final int seconds in <int>[1, 2]) {
+        await rig.hello();
+        rig.adapter.connections.last.send(_oversizedLine());
+        await pumpEventQueue();
+        await rig.fire(Duration(seconds: seconds));
+      }
+      await rig.hello();
+      rig.adapter.connections.last.send(_snapshotWithRows(1));
+      await pumpEventQueue();
+      rig.adapter.connections.last.send(_oversizedLine());
+      await pumpEventQueue();
+
+      expect(rig.channel.state, isA<RealtimeRetrying>());
+    });
+
+    test('401 ilegible: el 2.º seguido renueva y reintenta, el 3.º deja el '
+        'canal no disponible sin cerrar la sesión', () async {
+      final _Rig rig = _Rig();
+      rig.adapter.respondWith = (RequestOptions o) =>
+          ResponseBody.fromString('<html>no json</html>', 401);
+      await rig.start();
+      expect(rig.channel.state, isA<RealtimeRetrying>());
+      expect(rig.refreshCalls, 0);
+
+      await rig.fire(const Duration(seconds: 1));
+
+      expect(rig.refreshCalls, 1);
+      expect(rig.adapter.requests, hasLength(3));
+      expect(rig.channel.state, const RealtimeUnavailable(401));
+      expect(rig.scheduler.pendingDelays, isEmpty);
+      expect(rig.auth.ended, 0);
+    });
+
+    test('un hello entre dos 401 ilegibles reinicia la cuenta', () async {
+      final _Rig rig = _Rig();
+      bool reject = true;
+      rig.adapter.respondWith = (RequestOptions o) =>
+          reject ? ResponseBody.fromString('<html>no json</html>', 401) : null;
+      await rig.start();
+      reject = false;
+      await rig.fire(const Duration(seconds: 1));
+      await rig.hello();
+      reject = true;
+      await rig.dropLast();
+      await rig.fire(const Duration(seconds: 2));
+
+      expect(rig.refreshCalls, 0);
       expect(rig.channel.state, isA<RealtimeRetrying>());
     });
 

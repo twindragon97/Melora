@@ -68,6 +68,14 @@ const String _retriedFlagKey = 'melora.session_interceptor.retried';
 const String unreadable401IsTransientKey =
     'melora.session_interceptor.unreadable_401_is_transient';
 
+/// El interceptor deja esta marca en `err.requestOptions.extra` cuando ha dejado
+/// pasar un `401` sin código por [unreadable401IsTransientKey]. Así quien
+/// llama distingue ese caso de un `401` con código ya resuelto por el
+/// interceptor, y puede contar los ilegibles seguidos: sin cuenta, un servidor
+/// que siempre contesta así dejaría el canal reintentando para siempre.
+const String unreadable401ObservedKey =
+    'melora.session_interceptor.unreadable_401_observed';
+
 /// Tope del cuerpo de un `401` leído en flujo: más allá no es un error de la
 /// API y no se acumula en memoria.
 const int kMaxErrorBodyBytes = 16 * 1024;
@@ -181,6 +189,7 @@ class SessionInterceptor extends Interceptor {
     final bool alreadyRetried = options.extra[_retriedFlagKey] == true;
     final String? code = await _errorCode(errorResponse);
     if (code == null && options.extra[unreadable401IsTransientKey] == true) {
+      options.extra[unreadable401ObservedKey] = true;
       handler.next(err);
       return;
     }

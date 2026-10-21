@@ -10,15 +10,16 @@ library;
 import 'dart:async';
 import 'dart:convert';
 
-/// Tope de una línea. El servidor manda líneas cortas; una sin fin solo puede
-/// ser un fallo o un abuso, y `pending` crecería sin límite.
-const int kSseMaxLineLength = 64 * 1024;
+/// Tope de un evento, que es también el de una línea: la foto de descargas
+/// (`downloads.snapshot`) va entera en una sola línea `data:` y un lote admite
+/// 10 000 filas de ~350-550 B (m19-realtime.md §2, «Tamaño»). Un tope menor
+/// cortaba fotos legítimas y el servidor las reenviaba en bucle. Una línea o un
+/// evento sin fin solo puede ser un fallo o un abuso, y `pending` crecería sin
+/// límite.
+const int kSseMaxEventLength = 32 * 1024 * 1024;
 
-/// Tope de los datos de un evento (suma de sus líneas `data`).
-const int kSseMaxEventLength = 1024 * 1024;
-
-/// El flujo superó [kSseMaxLineLength] o [kSseMaxEventLength]. No lleva el
-/// contenido: viene de la red y acabaría en un registro.
+/// El flujo superó [kSseMaxEventLength]. No lleva el contenido: viene de la red
+/// y acabaría en un registro.
 class SseLimitExceeded implements Exception {
   const SseLimitExceeded(this.limitName);
 
@@ -48,7 +49,7 @@ Stream<SseMessage> parseSse(
   final StringBuffer data = StringBuffer();
   bool hasData = false;
   String? id;
-  String pending = '';
+  final StringBuffer pending = StringBuffer();
   bool previousEndedWithCarriageReturn = false;
 
   SseMessage? flush() {
@@ -98,8 +99,18 @@ Stream<SseMessage> parseSse(
     return raw;
   });
   await for (final String chunk in utf8.decoder.bind(observed)) {
-    String text = pending + chunk;
-    pending = '';
+    if (!chunk.contains('\n') && !chunk.contains('\r')) {
+      // Trozo de una línea todavía abierta: se acumula sin recorrer lo
+      // anterior, o una línea de varios MiB costaría cuadrático.
+      previousEndedWithCarriageReturn = false;
+      pending.write(chunk);
+      if (pending.length > kSseMaxEventLength) {
+        throw const SseLimitExceeded('evento');
+      }
+      continue;
+    }
+    String text = pending.toString() + chunk;
+    pending.clear();
     if (previousEndedWithCarriageReturn && text.startsWith('\n')) {
       text = text.substring(1);
     }
@@ -111,8 +122,8 @@ Stream<SseMessage> parseSse(
       if (char != '\n' && char != '\r') {
         continue;
       }
-      if (i - start > kSseMaxLineLength) {
-        throw const SseLimitExceeded('línea');
+      if (i - start > kSseMaxEventLength) {
+        throw const SseLimitExceeded('evento');
       }
       final String line = text.substring(start, i);
       if (char == '\r') {
@@ -134,9 +145,9 @@ Stream<SseMessage> parseSse(
         applyLine(line);
       }
     }
-    pending = text.substring(start);
-    if (pending.length > kSseMaxLineLength) {
-      throw const SseLimitExceeded('línea');
+    pending.write(text.substring(start));
+    if (pending.length > kSseMaxEventLength) {
+      throw const SseLimitExceeded('evento');
     }
   }
 }

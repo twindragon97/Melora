@@ -254,6 +254,19 @@ data: {"v":1,"type":"downloads.changed","ts":"2026-10-20T18:00:00.250Z","data":{
 **Compatibilidad**: antes de añadir `version`, la pieza comprueba que ningún parser del
 cliente instalado elige tipo por presencia de clave en estas respuestas.
 
+**Tamaño (enmienda del 2026-10-21, revisión del cliente R9-B1):** un lote admite 10 000 items
+y cada item pendiente es una fila (~350–550 B), así que una foto puede pesar varios MB y va en
+**una** línea `data:`. El cliente admite eventos de hasta **32 MiB** (sin tope de línea propio)
+y, tras **3** excesos seguidos, deja el canal en «no disponible» y sigue con el sondeo en vez
+de reconectar en bucle.
+
+**Identidad que cambia (enmienda del 2026-10-21, R9-M3):** una fila externa (`external|<vid>`)
+pasa a `track|…` cuando se identifica. Por eso **toda fila y todo `removed` llevan
+`external_video_id` cuando el servidor lo conoce**, también con `track_id`; un cambio de
+identidad emite `removed` con la clave antigua y `upsert` con la nueva; y el almacén del
+cliente mantiene un índice secundario `video_id → clave` para que las filas externas de las
+listas sigan casando. Requisito de S8 (servidor) y de C7 (cliente).
+
 ## 3. Cliente: qué construir
 
 - **`RealtimeChannel`** (`lib/data/realtime/`): `GET /api/v1/events` con el dio autenticado y
