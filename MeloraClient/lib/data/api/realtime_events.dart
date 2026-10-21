@@ -174,11 +174,21 @@ RealtimeEvent? parseRealtimeEvent(String eventName, String rawData) {
     // Solo el tipo del error: `FormatException.toString()` cita el texto
     // fuente, que viene de la red.
     debugPrint(
-      'RealtimeChannel: evento "$eventName" descartado (${error.runtimeType})',
+      'RealtimeChannel: evento "${loggableEventName(eventName)}" descartado '
+      '(${error.runtimeType})',
     );
     return null;
   }
 }
+
+/// Longitud máxima del nombre de un evento en el registro: viene de la red.
+const int kLoggedEventNameLength = 64;
+
+/// El nombre de un evento, recortado para el registro.
+String loggableEventName(String eventName) =>
+    eventName.length <= kLoggedEventNameLength
+    ? eventName
+    : '${eventName.substring(0, kLoggedEventNameLength)}…';
 
 Map<String, Object?> _map(Object? value) =>
     Map<String, Object?>.from(value! as Map<dynamic, dynamic>);

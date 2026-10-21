@@ -10,16 +10,30 @@ library;
 import 'dart:async';
 import 'dart:convert';
 
-/// Tope de un evento, que es también el de una línea: la foto de descargas
-/// (`downloads.snapshot`) va entera en una sola línea `data:` y un lote admite
-/// 10 000 filas de ~350-550 B (m19-realtime.md §2, «Tamaño»). Un tope menor
-/// cortaba fotos legítimas y el servidor las reenviaba en bucle. Una línea o un
-/// evento sin fin solo puede ser un fallo o un abuso, y `pending` crecería sin
-/// límite.
+/// Tope de un evento grande, que es también el de su línea `data:`: la foto de
+/// descargas (`downloads.snapshot`) va entera en una sola línea y un lote
+/// admite 10 000 filas de ~350-550 B (m19-realtime.md §2, «Tamaño»). Un tope
+/// menor cortaba fotos legítimas y el servidor las reenviaba en bucle. Solo lo
+/// tienen los eventos de [kSseLargeEventNames].
 const int kSseMaxEventLength = 32 * 1024 * 1024;
 
-/// El flujo superó [kSseMaxEventLength]. No lleva el contenido: viene de la red
-/// y acabaría en un registro.
+/// Tope de cualquier otro evento (también los desconocidos): ninguno legítimo
+/// se acerca, y una línea sin fin solo puede ser un fallo o un abuso.
+const int kSseMaxSmallEventLength = 64 * 1024;
+
+/// Tope de las líneas que no son `data:` (`event:`, `id:`, `retry:`,
+/// comentarios). El nombre del evento acaba en el registro, así que no puede
+/// ser un volcado de la red.
+const int kSseMaxFieldLineLength = 256;
+
+/// Eventos que pueden llegar hasta [kSseMaxEventLength].
+const Set<String> kSseLargeEventNames = <String>{
+  'downloads.snapshot',
+  'downloads.changed',
+};
+
+/// El flujo superó el tope que corresponde a su línea o a su evento. No lleva
+/// el contenido: viene de la red y acabaría en un registro.
 class SseLimitExceeded implements Exception {
   const SseLimitExceeded(this.limitName);
 
@@ -50,7 +64,27 @@ Stream<SseMessage> parseSse(
   bool hasData = false;
   String? id;
   final StringBuffer pending = StringBuffer();
+  // Si la línea abierta es `data:`; se decide una vez, al pasar del tope de las
+  // demás líneas, para no copiar el búfer en cada trozo.
+  bool? pendingIsData;
   bool previousEndedWithCarriageReturn = false;
+
+  // El tipo se conoce por la línea `event:`. Si el `data:` llega antes, rige el
+  // tope pequeño hasta conocerlo: el servidor manda `event:` primero.
+  int dataLimit() => kSseLargeEventNames.contains(event)
+      ? kSseMaxEventLength
+      : kSseMaxSmallEventLength;
+
+  void checkPending() {
+    if (pending.length <= kSseMaxFieldLineLength) {
+      return;
+    }
+    pendingIsData ??= pending.toString().startsWith('data:');
+    final int limit = pendingIsData! ? dataLimit() : kSseMaxFieldLineLength;
+    if (pending.length > limit) {
+      throw const SseLimitExceeded('evento');
+    }
+  }
 
   SseMessage? flush() {
     final SseMessage? message = hasData
@@ -81,7 +115,7 @@ Stream<SseMessage> parseSse(
       case 'event':
         event = value;
       case 'data':
-        if (data.length + value.length + 1 > kSseMaxEventLength) {
+        if (data.length + value.length + 1 > dataLimit()) {
           throw const SseLimitExceeded('evento');
         }
         if (hasData) {
@@ -108,13 +142,12 @@ Stream<SseMessage> parseSse(
       // anterior, o una línea de varios MiB costaría cuadrático.
       previousEndedWithCarriageReturn = false;
       pending.write(chunk);
-      if (pending.length > kSseMaxEventLength) {
-        throw const SseLimitExceeded('evento');
-      }
+      checkPending();
       continue;
     }
     String text = pending.toString() + chunk;
     pending.clear();
+    pendingIsData = null;
     if (previousEndedWithCarriageReturn && text.startsWith('\n')) {
       text = text.substring(1);
     }
@@ -126,7 +159,10 @@ Stream<SseMessage> parseSse(
       if (char != '\n' && char != '\r') {
         continue;
       }
-      if (i - start > kSseMaxEventLength) {
+      final int lineLimit = text.startsWith('data:', start)
+          ? dataLimit()
+          : kSseMaxFieldLineLength;
+      if (i - start > lineLimit) {
         throw const SseLimitExceeded('evento');
       }
       final String line = text.substring(start, i);
@@ -150,8 +186,6 @@ Stream<SseMessage> parseSse(
       }
     }
     pending.write(text.substring(start));
-    if (pending.length > kSseMaxEventLength) {
-      throw const SseLimitExceeded('evento');
-    }
+    checkPending();
   }
 }

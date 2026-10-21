@@ -108,6 +108,18 @@ C1-fix2c hecho; LOW-3 resultó inalcanzable (`utf8.decoder` no emite trozos vac�
 Aceptados: copias de más en el parser cerca de 32 MiB (lineal; ~30–60 MB con una foto realista)
 y que el tope cuente unidades UTF-16, no bytes.
 
+**Auditoría de C1-fix2a/2b/2c: PASS**, tres bajos. El 401 ilegible no sube de forma relevante el
+techo de renovaciones forzables (~11–15/min en el peor caso, del orden de antes; van en serie y
+el servidor tiene periodo de gracia); un 401 legítimo de sesión revocada sigue cerrando la
+sesión; las acciones recalculadas respetan `downloads.request`. Encargo C1-fix2d:
+- A9-L1: con el tope único, una línea `event:` de 31 MiB pasa y su nombre va al registro ⇒ tope
+  de 256 B para líneas que no son `data:` y nombre truncado a 64 caracteres en el registro.
+- A9-L2: 32 MiB para cualquier evento permite a un servidor hostil imponer ~32 MiB por evento
+  sin cortacircuitos ⇒ 32 MiB sólo para `downloads.snapshot`/`downloads.changed`, 64 KiB el
+  resto. Decodificar fotos en un isolate y paginar la foto en el servidor quedan como mejora.
+- A9-L3: al salir de `RealtimeUnavailable(401)` la cuenta vuelve a 0 ⇒ un único intento, como
+  con el 413.
+
 ## R8 · Servidor S7a1 + S7a2 (2026-10-21)
 
 **Diffs:** `d90905e`, `0a5ca62`. **Revisión: PASS. Auditoría: PASS** con un medio. Sin fuga entre

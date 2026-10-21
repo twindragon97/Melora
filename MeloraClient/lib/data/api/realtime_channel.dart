@@ -59,6 +59,10 @@ const Duration kRealtimeMaxRetryAfter = Duration(seconds: 300);
 /// disponible: el servidor reenvía la misma foto en cada reconexión.
 const int kRealtimeMaxConsecutiveOversized = 3;
 
+/// `401` ilegibles seguidos tras los que el canal se da por no disponible: el
+/// 1.º espera el backoff, el 2.º renueva el token y el 3.º ya no reintenta.
+const int kRealtimeUnreadable401Rejections = 3;
+
 /// Estado que lleva [RealtimeUnavailable] cuando la causa es el tamaño de los
 /// eventos y no una respuesta HTTP (413, contenido demasiado grande).
 const int kRealtimeOversizedStatus = 413;
@@ -200,7 +204,12 @@ class RealtimeChannel {
             previous.statusCode == kRealtimeOversizedStatus
         ? kRealtimeMaxConsecutiveOversized - 1
         : 0;
-    _consecutiveUnreadable401 = 0;
+    // Igual que con 413: desde un 401 ilegible final queda un unico intento, y
+    // el siguiente 401 ilegible pasa a no disponible sin renovar otra vez.
+    _consecutiveUnreadable401 =
+        previous is RealtimeUnavailable && previous.statusCode == 401
+        ? kRealtimeUnreadable401Rejections - 1
+        : 0;
     _connect();
   }
 

@@ -255,6 +255,66 @@ void main() {
       expect((event! as DownloadsSnapshotEvent).rows, hasLength(10000));
     });
 
+    test('L1: una línea que no es data por encima de 256 B falla, venga en '
+        'un trozo o en varios', () async {
+      final String longName = 'n' * 257;
+      for (final String field in <String>['event', 'id', 'retry', '']) {
+        final String line = '$field:$longName';
+        await expectLater(
+          _parse(<String>['$line\ndata: x\n\n']),
+          throwsA(isA<SseLimitExceeded>()),
+          reason: 'línea completa $field',
+        );
+        await expectLater(
+          _parse(<String>[line.substring(0, 200), line.substring(200)]),
+          throwsA(isA<SseLimitExceeded>()),
+          reason: 'línea sin fin $field',
+        );
+      }
+      final List<SseMessage> ok = await _parse(<String>[
+        'event: ${'n' * 200}\ndata: x\n\n',
+      ]);
+      expect(ok.single.data, 'x');
+    });
+
+    test('L2: download.progress de 100 KiB falla; el desconocido también; '
+        'downloads.snapshot de 10 000 filas pasa', () async {
+      final String big = 'x' * (100 * 1024);
+      await expectLater(
+        _parse(<String>['event: download.progress\ndata: $big\n\n']),
+        throwsA(isA<SseLimitExceeded>()),
+      );
+      await expectLater(
+        _parse(<String>['event: desconocido\ndata: $big\n\n']),
+        throwsA(isA<SseLimitExceeded>()),
+      );
+      await expectLater(
+        _parse(<String>[
+          'event: download.progress\ndata: ${'y' * 40000}\n',
+          'data: ${'y' * 40000}\n\n',
+        ]),
+        throwsA(isA<SseLimitExceeded>()),
+      );
+      await expectLater(
+        _parse(<String>['event: x\ndata: $big']),
+        throwsA(isA<SseLimitExceeded>()),
+      );
+      final List<SseMessage> out = await _parse(<String>[
+        _snapshotWithRows(10000),
+      ]);
+      expect(out.single.event, 'downloads.snapshot');
+      expect(out.single.data.length, greaterThan(100 * 1024));
+    });
+
+    test('L2: un data anterior al event rige con el tope pequeño', () async {
+      await expectLater(
+        _parse(<String>[
+          'data: ${'x' * (100 * 1024)}\nevent: downloads.snapshot\n\n',
+        ]),
+        throwsA(isA<SseLimitExceeded>()),
+      );
+    });
+
     test('onActivity cuenta cada trozo, también el que solo trae un '
         'comentario', () async {
       int activity = 0;
@@ -270,6 +330,23 @@ void main() {
   group('interpretación de eventos', () {
     String envelope(Map<String, Object?> data) =>
         jsonEncode(<String, Object?>{'v': 1, 'type': 't', 'data': data});
+
+    test('L1: el registro de un evento descartado trunca el nombre a 64 '
+        'caracteres', () {
+      final List<String?> logged = <String?>[];
+      final DebugPrintCallback original = debugPrint;
+      debugPrint = (String? message, {int? wrapWidth}) => logged.add(message);
+      addTearDown(() => debugPrint = original);
+
+      parseRealtimeEvent('z' * 500, 'no es json');
+
+      expect(logged, hasLength(1));
+      expect(logged.single, contains('z' * kLoggedEventNameLength));
+      expect(
+        logged.single,
+        isNot(contains('z' * (kLoggedEventNameLength + 1))),
+      );
+    });
 
     test('los siete tipos', () {
       expect(
@@ -641,6 +718,24 @@ void main() {
       expect(rig.channel.state, const RealtimeUnavailable(401));
       expect(rig.scheduler.pendingDelays, isEmpty);
       expect(rig.auth.ended, 0);
+    });
+
+    test('L3: start desde 401 ilegible final deja un único intento: el '
+        'siguiente 401 ilegible es no disponible sin renovar', () async {
+      final _Rig rig = _Rig();
+      rig.adapter.respondWith = (RequestOptions o) =>
+          ResponseBody.fromString('<html>no json</html>', 401);
+      await rig.start();
+      await rig.fire(const Duration(seconds: 1));
+      expect(rig.channel.state, const RealtimeUnavailable(401));
+      expect(rig.refreshCalls, 1);
+
+      await rig.start();
+
+      expect(rig.channel.state, const RealtimeUnavailable(401));
+      expect(rig.refreshCalls, 1);
+      expect(rig.adapter.requests, hasLength(4));
+      expect(rig.scheduler.pendingDelays, isEmpty);
     });
 
     test('un hello entre dos 401 ilegibles reinicia la cuenta', () async {
