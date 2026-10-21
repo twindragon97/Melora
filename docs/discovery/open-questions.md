@@ -3954,3 +3954,32 @@ YouTube Music). M19, `docs/specifications/m19-realtime.md`.
 Si el canal en tiempo real se cae y la app pasa al sondeo de respaldo, **sólo se avisa si
 lleva más de 3 minutos caído** (como Lidarr), con un indicador discreto; antes, nada.
 M19.
+
+### D-227 · Reordenar descargas: tocar una pista en cola rota su lote (2026-10-21, decidida)
+
+M15, Q1 (`docs/discovery/m15-queue-discovery.md` §6). **Tocar una fila que está en cola** (sin
+menú ni confirmación) la pone **la primera** del orden de descarga de **su lote**: las que
+estaban debajo siguen detrás en su orden y las que estaban delante pasan **al final**, también
+en su orden (una rotación). Sustituye al aviso que hoy da tocar una fila en cola y, en el
+gesto, **enmienda D-82 §8 y ADR-0005 §16.5** (el arrastre): no hace falta asa, y la
+playlist de escritorio sigue reordenándose arrastrando sin choque (D-183). **Alcance: sólo el
+«Download all» de esa lista**; los demás lotes del usuario no cambian. Spotify y YouTube Music
+no dejan reordenar descargas (investigación en el documento de descubrimiento); el gesto es
+**propio**, a propuesta del owner.
+
+### D-228 · Una descarga suelta va la siguiente de lo mío (2026-10-21, decidida)
+
+M15, Q2. Si hay un «Download all» en marcha y el usuario pide una canción suelta, **pasa
+delante** del lote: es la siguiente de sus descargas. Coherente con ADR-0005 §16.6 («se sirve
+primero lo que el usuario acaba de pedir»). Propia: Spotify no tiene el caso.
+
+### D-229 · «Pause my downloads» entra en M15, con botón (2026-10-21, decidida)
+
+M15, Q3. M15 implementa la **pausa propia** de D-57 (ADR-0005 §6): «Pause all / Resume all»
+de Downloads en escritorio pausa **sólo las descargas de quien lo pulsa**, y el móvil gana el
+mismo control en Downloads. Pausar la cola de **todos** sigue siendo de M24c. Spotify no tiene
+pausar descargas; los gestores de descarga sí (investigación en el descubrimiento de M15).
+
+**Q4 (valores de concurrencia) queda abierta**: el owner pidió investigar antes de fijar cifras
+—cómo lo hacen apps del estilo, si limitar por CPU del contenedor en vez de por número de
+descargas, y los límites reales de yt-dlp y YouTube (bloqueos por parecer spam)—.
