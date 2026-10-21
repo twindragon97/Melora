@@ -229,7 +229,6 @@ async def supervise_event_stream(
     access_token_expires_at: datetime,
     superseded: asyncio.Event | None = None,
     shutdown: asyncio.Event | None = None,
-    on_end: Callable[[], None] | None = None,
     now: Callable[[], datetime] = _utc_now,
     monotonic: Callable[[], float] = time.monotonic,
     revalidation_interval_seconds: float = REVALIDATION_INTERVAL_SECONDS,
@@ -242,7 +241,7 @@ async def supervise_event_stream(
     ahí no se puede cerrar nada. Por eso los datos los produce una tarea propia
     (`run_event_stream`) y los plazos los vigila otra: al vencer uno, se cancela
     la productora (su `finally` da de baja del hub), se cierra el buzón con la
-    trama final y se avisa con `on_end`, lea o no lea el cliente.
+    trama final, lea o no lea el cliente.
 
     `shutdown` es el apagado del servidor: una causa más del gobernador, con
     `stream_closing {"reason":"server_unavailable","retryable":true}`."""
@@ -285,18 +284,14 @@ async def supervise_event_stream(
 
     async def govern() -> None:
         final: StreamFrame | None = None
-        try:
-            await asyncio.wait({producer, watcher}, return_when=asyncio.FIRST_COMPLETED)
-            if watcher.done() and not watcher.cancelled():
-                final = watcher.result() if watcher.exception() is None else _server_unavailable()
-            elif producer.done() and not producer.cancelled() and producer.exception() is not None:
-                final = _server_unavailable()
-            watcher.cancel()
-            producer.cancel()
-            await asyncio.gather(producer, watcher, return_exceptions=True)
-        finally:
-            if on_end is not None:
-                on_end()
+        await asyncio.wait({producer, watcher}, return_when=asyncio.FIRST_COMPLETED)
+        if watcher.done() and not watcher.cancelled():
+            final = watcher.result() if watcher.exception() is None else _server_unavailable()
+        elif producer.done() and not producer.cancelled() and producer.exception() is not None:
+            final = _server_unavailable()
+        watcher.cancel()
+        producer.cancel()
+        await asyncio.gather(producer, watcher, return_exceptions=True)
         await channel.close_with(final)
 
     governor = asyncio.create_task(govern())
@@ -308,5 +303,3 @@ async def supervise_event_stream(
         producer.cancel()
         watcher.cancel()
         await asyncio.gather(governor, producer, watcher, return_exceptions=True)
-        if on_end is not None:
-            on_end()

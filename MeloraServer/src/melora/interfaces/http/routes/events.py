@@ -15,8 +15,8 @@ puede contestar con un estado distinto de 200. Aplica los límites del
 proceso; `503` + `Retry-After: 10`). Es una dependencia con `yield`: el sitio
 se libera al terminar la respuesta, también si el generador no llegó a correr, y
 **sólo entonces**: un stream que el gobernador ya cerró o desplazó sigue siendo
-una conexión abierta mientras el cliente no lea (R13-M2), así que no se libera
-en `on_end`.
+una conexión abierta mientras el cliente no lea (R13-M2), así que el fin del
+stream gobernado no libera nada.
 """
 
 from __future__ import annotations

@@ -55,11 +55,19 @@ class StreamRegistry:
         return len(self._live)
 
     def admit(self, session_id: uuid.UUID, user_id: uuid.UUID) -> StreamTicket:
-        if sum(1 for t in self._live if t.user_id == user_id) >= self._max_per_user:
-            raise EventStreamUnavailableError("límite de streams por usuario")
-        if len(self._live) >= self._max_per_process:
-            raise EventStreamUnavailableError("límite de streams por proceso")
         previous = self._current_by_session.get(session_id)
+        # La conexión actual de esta sesión es la que va a ser desplazada: no
+        # cuenta, para que el primer desplazamiento siempre quepa (quizá esté
+        # medio abierta). Los ya desplazados sin terminar sí cuentan, así que un
+        # usuario nunca pasa de `max_per_user` + 1 conexiones vivas.
+        user_connections = sum(
+            1 for t in self._live if t.user_id == user_id and t is not previous
+        )
+        if user_connections >= self._max_per_user:
+            raise EventStreamUnavailableError("límite de streams por usuario")
+        process_connections = len(self._live) - (previous is not None)
+        if process_connections >= self._max_per_process:
+            raise EventStreamUnavailableError("límite de streams por proceso")
         if previous is not None:
             previous.superseded.set()
         ticket = StreamTicket(self, session_id, user_id)

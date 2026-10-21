@@ -318,7 +318,9 @@ listas sigan casando. Requisito de S8 (servidor) y de C7 (cliente).
   fila sale y la lista vuelve a leer.
   - **a.** `departed` se vacía con el `downloads.snapshot` **del canal** (una vez por conexión);
     la foto REST de respaldo lo conserva salvo las claves que reaparecen en sus filas. Un
-    `upsert` de esa clave o la respuesta de una acción sobre ella la quitan.
+    `upsert` de esa clave, o la respuesta de **descargar o reintentar** sobre ella, la quitan;
+    la respuesta de **cancelar no** (su consecuencia es justo la salida, y el `removed` del
+    canal puede llegar antes que ella: revisión final del cliente, A1).
   - **b.** Un **cambio de identidad no es una salida**: en un `downloads.changed`, un `removed`
     cuyo `external_video_id` coincide con el de un `upsert` del **mismo evento** se descarta
     sin pasar por `departed` (su `row_state` es un artefacto de la fila sin pista).
@@ -329,9 +331,12 @@ listas sigan casando. Requisito de S8 (servidor) y de C7 (cliente).
     `POST /catalog/track-rows/lookup` con sus `video_id` (barato, sin proveedor).
   - **d.** **Autoridad del almacén** (enmendada el 2026-10-21 con C8a): las listas ya no tienen
     fuente propia, así que **el almacén es la única fuente, con canal o sin él**; lo alimentan el
-    canal o la lectura de respaldo. Autoridad = el almacén tiene una foto (`hasRowsSnapshot`) y
-    **no** está esperando la del canal tras un `hello` (el `hello` pone «esperando foto» y la
-    siguiente foto del canal lo baja). Sin canal, manda lo que el respaldo acaba de leer. *Sustituye
+    canal o la lectura de respaldo. **Autoridad = el almacén tiene una foto
+    (`hasRowsSnapshot`)**, sin más condiciones: retirada la premisa de R10-M4, el almacén es
+    siempre la fuente más fresca que hay. *(Revisión final del cliente, A2: la espera de la foto
+    del canal tras un `hello` podía no bajar nunca —foto ilegible, `superseded`, 413— y dejar
+    todas las listas sin superposición; se elimina.)* Sin canal, manda lo que el respaldo acaba
+    de leer. *Sustituye
     a R10-M4, cuya premisa —el almacén sólo se alimentaba desde Downloads— desapareció.*
     **Degradación aceptada:** sin canal no llegan `removed`, así que una fila que sale de las
     descargas entre dos lecturas no deja rastro en `departed`; playlist y álbum lo absorben al

@@ -87,6 +87,29 @@ pasan por el almacén; la guarda por usuario cubre las respuestas tardías; nada
 un delta sin foto previa marca «filas cargadas» (se hará que sólo cuente con foto previa en la
 próxima pieza de cliente) y falta una prueba de widget de R5-L1 en `detail_scaffold`.
 
+## R14 · Revisión final: cliente C1-fix2d…C8c y servidor S9d (2026-10-21)
+
+**Cliente** (`76c5e1a`, `9d0df42`, `02b3491`, `fc44b34`, `133a215`, `cada38f`): **revisión BLOCK,
+auditoría PASS.** Rojos de C7d vistos: 13 de 14 mutaciones (la 14.ª, M4b, destapó un hueco:
+nada probaba que sin foto mande la página). **Servidor S9d** (`f3dce65`): **re-revisión PASS,
+re-auditoría PASS**; S9-IT (`ff7c5a2`) prueba lo que dice. La imagen no copia
+`melora-clave-maestra.key` (el `Dockerfile` sólo copia `src/`, `pyproject.toml`, `uv.lock`,
+`README.md`).
+
+| id | origen | sev. | hallazgo | decisión |
+|---|---|---|---|---|
+| R14-A1 | rev. cliente | alta, bloq. | la respuesta de cancelar quitaba `departed`: si el `removed` del canal llega antes, la fila vuelve a «Matching» | **C9a**: cancelar no quita `departed`; spec §3 regla a enmendada |
+| R14-A2 / A14-L1 | ambos | alta, bloq. | la espera de foto tras `hello` podía no bajar nunca (413, `superseded`, foto descartada) y dejar todas las listas sin superposición | **C9a**: autoridad = `hasRowsSnapshot`, sin espera; spec §3 regla d enmendada; prueba M4b |
+| R14-M1 | rev. cliente | media | álbum externo sin canal: la fila que se completa cambia de clave y pierde el índice en la misma transición ⇒ no relee | **C9b**: detección de cambios también con `previous.externalKeys` |
+| R14-M2 | rev. cliente | media | el estado optimista de la fila externa (sondeo por job 2 s/10 s de `external_download_controller`, que recalcula el estado) manda sobre el almacén | **C9b**: con autoridad, manda el almacén; el optimista sólo para la petición en vuelo |
+| R14-M3 | rev. cliente | media | coste: el lector de `view=rows` lee al montarse aun con canal; cada foto igual reconstruye todo; Liked se recarga entera por foto del canal | **C9c**: foto igual = sin cambio (identidad y revisiones); sin lectura al montar con canal y foto; isolate como mejora |
+| R14-B1..B5 | rev. cliente | baja | `lookup` que no borra; cola de `lookup` perdida tras excepción; espera de cabecera sin plazo máximo; artista sin relectura estructural; `kAlbumPollInterval` vivo | **C9c** salvo B4 (aceptado) |
+| A14-I1/I2 | aud. cliente | info | registro sin U+2028/2029/bidi; cola de `lookup` (= B2) | I1 aceptado |
+| R14-S1 | rev. S9d | baja | con 4 conexiones vivas, la reconexión de la misma sesión recibe 503 antes de desplazar | **S9e**: excluir sólo la conexión actual de esa sesión del recuento (máximo 4 + 1) |
+| R14-S2/N1 | rev. S9d | baja | las pruebas no saltan los latidos `: ping`; `on_end` sin llamadores | **S9e** |
+| A14-R1 | aud. S9d | baja | una conexión con ventana TCP cero retiene su sitio hasta el apagado o la muerte del TCP (no el TTL) | Aceptado; `improvements.md` §28.9 (plazo de respuesta o `send_timeout` del proxy, M26) |
+| R14-B3s | rev. S9d | — | R13-B2 sin rastro en el diff | Cerrado: S9d comprobó en el cliente (`realtime_channel.dart`) que una trama final sin `hello` se trata bien |
+
 ## R13 · Servidor S9b + S9c (2026-10-21)
 
 **Diffs:** `f83bd62` (S9b), `ab134d3` (S9c). **Revisión: BLOCK** (M-1). **Auditoría: PASS.**

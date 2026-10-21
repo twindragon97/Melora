@@ -105,9 +105,12 @@ class StreamingCall:
             await self._chunks.put(message.get("body", b""))
 
     async def next_block(self) -> tuple[str, dict[str, Any]]:
-        while b"\n\n" not in self._buffer:
-            self._buffer += await asyncio.wait_for(self._chunks.get(), TIMEOUT)
-        block, _, self._buffer = self._buffer.partition(b"\n\n")
+        while True:
+            while b"\n\n" not in self._buffer:
+                self._buffer += await asyncio.wait_for(self._chunks.get(), TIMEOUT)
+            block, _, self._buffer = self._buffer.partition(b"\n\n")
+            if not block.startswith(b":"):  # latido `: ping` de FastAPI
+                break
         lines = block.decode().split("\n")
         assert lines[0].startswith("event: ") and lines[1].startswith("data: "), lines
         assert len(lines) == 2

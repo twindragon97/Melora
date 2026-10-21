@@ -1174,6 +1174,12 @@ bloquean y se dejan para el final:
    del usuario y fallando hacia lo persistido). Un HMAC con un secreto que sólo conozcan el
    worker y la API lo cierra; mientras tanto es riesgo aceptado (`docs/quality/m19-review.md`
    R8).
+9. **Plazo de escritura en el stream SSE** (auditoría de S9d, A14-R1): una conexión que
+   anuncia ventana TCP cero y no lee retiene su sitio del registro de streams hasta el apagado o
+   la muerte del TCP (~15 min), no hasta el TTL. Opciones: abortar la respuesta N s después de
+   la trama final, `TCP_USER_TIMEOUT` en el socket, o `send_timeout` en el proxy inverso (M26).
+10. **Decodificar las fotos grandes en un isolate** en el cliente (A9-L2, R14-M3): una foto de
+    10 000 filas son ~4,6 MiB de JSON decodificados en el isolate principal.
 
 ## Dudosos, que el owner decida si son mejoras
 

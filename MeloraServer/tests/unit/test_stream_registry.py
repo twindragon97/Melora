@@ -28,20 +28,33 @@ async def test_el_nuevo_de_la_misma_sesion_desplaza_al_viejo_sin_503() -> None:
     assert len(registry) == 2
 
 
-async def test_el_desplazado_que_no_termina_sigue_contando_y_la_quinta_conexion_recibe_503() -> None:
+async def test_el_desplazado_que_no_termina_sigue_contando_y_acumular_desplazados_acaba_en_503() -> None:
     """R13-M2: un cliente que no lee y se desplaza una y otra vez no acumula sin tope."""
     registry = StreamRegistry(max_per_user=4)
-    tickets = [registry.admit(_session(1), USER) for _ in range(4)]
+    tickets = [registry.admit(_session(1), USER) for _ in range(5)]
 
     with pytest.raises(EventStreamUnavailableError):
         registry.admit(_session(1), USER)
 
-    assert [t.superseded.is_set() for t in tickets] == [True, True, True, False]
+    # Nunca más de 4 + 1 conexiones vivas: la actual y las 4 desplazadas pendientes.
+    assert len(registry) == 5
+    assert [t.superseded.is_set() for t in tickets] == [True, True, True, True, False]
+
+
+async def test_con_cuatro_conexiones_vivas_la_reconexion_de_la_sesion_desplaza_y_no_recibe_503() -> None:
+    registry = StreamRegistry(max_per_user=4)
+    tickets = [registry.admit(_session(n), USER) for n in range(4)]
+
+    new = registry.admit(_session(0), USER)
+
+    assert tickets[0].superseded.is_set()
+    assert not new.superseded.is_set()
+    assert len(registry) == 5
 
 
 async def test_cuando_un_desplazado_termina_de_verdad_vuelve_a_caber() -> None:
     registry = StreamRegistry(max_per_user=4)
-    tickets = [registry.admit(_session(1), USER) for _ in range(4)]
+    tickets = [registry.admit(_session(1), USER) for _ in range(5)]
 
     tickets[0].release()
 
@@ -58,15 +71,15 @@ async def test_usuario_con_cuatro_sesiones_recibe_503_en_una_quinta() -> None:
 
 
 async def test_un_503_no_desplaza_al_viejo_de_la_misma_sesion() -> None:
-    registry = StreamRegistry(max_per_user=100, max_per_process=2)
-    old = registry.admit(_session(1), USER)
-    registry.admit(_session(2), OTHER_USER)
+    registry = StreamRegistry(max_per_user=1, max_per_process=100)
+    registry.admit(_session(1), USER)
+    registry.admit(_session(1), USER)  # el primero queda desplazado y pendiente
+    current = registry.admit(_session(2), OTHER_USER)
 
     with pytest.raises(EventStreamUnavailableError):
-        registry.admit(_session(3), USER)
-    with pytest.raises(EventStreamUnavailableError):
         registry.admit(_session(1), USER)
-    assert not old.superseded.is_set()
+    assert not current.superseded.is_set()
+    assert len(registry) == 3
 
 
 async def test_el_limite_por_proceso_cuenta_a_todos_los_usuarios_y_a_los_desplazados() -> None:
@@ -76,8 +89,10 @@ async def test_el_limite_por_proceso_cuenta_a_todos_los_usuarios_y_a_los_desplaz
 
     with pytest.raises(EventStreamUnavailableError):
         registry.admit(_session(3), uuid.UUID(int=3))
+
+    registry.admit(_session(1), USER)  # desplaza a la suya: cabe
     with pytest.raises(EventStreamUnavailableError):
-        registry.admit(_session(1), USER)  # desplazar también es una conexión más
+        registry.admit(_session(1), USER)  # el desplazado pendiente sí cuenta
 
 
 async def test_liberar_el_viejo_desplazado_no_quita_el_sitio_del_nuevo() -> None:

@@ -78,9 +78,12 @@ class SizedCall(StreamingCall):
     last_block_bytes = 0
 
     async def next_sized_block(self, timeout: float) -> tuple[str, dict[str, Any]]:
-        while b"\n\n" not in self._buffer:
-            self._buffer += await asyncio.wait_for(self._chunks.get(), timeout)
-        block, _, self._buffer = self._buffer.partition(b"\n\n")
+        while True:
+            while b"\n\n" not in self._buffer:
+                self._buffer += await asyncio.wait_for(self._chunks.get(), timeout)
+            block, _, self._buffer = self._buffer.partition(b"\n\n")
+            if not block.startswith(b":"):  # latido `: ping` de FastAPI
+                break
         self.last_block_bytes = len(block) + 2
         lines = block.decode().split("\n")
         assert len(lines) == 2, "una sola linea data:"
@@ -141,6 +144,8 @@ async def _running(app: Any, settings: Settings) -> AsyncIterator[None]:
 
     async with app.router.lifespan_context(app):
         await _wait_until(is_listening)
+        # Si se renombran las tareas, el filtro del final pasaría en vacío.
+        assert _realtime_tasks(), "ninguna tarea `realtime-*` con el lifespan vivo"
         assert len(opened) == 1
         listen_pid = opened[0].get_server_pid()
         yield
@@ -151,7 +156,11 @@ async def _running(app: Any, settings: Settings) -> AsyncIterator[None]:
     await _wait_until(gone)
     assert len(opened) == 1, "la escucha no debia reconectar"
     assert len(app.state.realtime.hubs) == 0
-    assert not [t for t in asyncio.all_tasks() if t.get_name().startswith("realtime-")]
+    assert not _realtime_tasks()
+
+
+def _realtime_tasks() -> list[asyncio.Task[Any]]:
+    return [t for t in asyncio.all_tasks() if t.get_name().startswith("realtime-")]
 
 
 async def _notify(settings: Settings, channel: str, payload: str) -> None:

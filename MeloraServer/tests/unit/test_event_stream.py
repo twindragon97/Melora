@@ -465,14 +465,12 @@ async def test_un_consumidor_que_no_lee_no_impide_que_el_ttl_cierre_y_de_baja(
     registry: tuple[HubRegistry, FakeReader],
 ) -> None:
     hubs, _ = registry
-    ended: list[bool] = []
     stream = supervise_event_stream(
         hubs=hubs,
         liveness=FakeLiveness(),
         user_id=USER,
         session_id=SESSION,
         access_token_expires_at=NOW + timedelta(seconds=0.2),
-        on_end=lambda: ended.append(True),
         min_ttl_for_snapshot_seconds=0.0,
         now=lambda: NOW,
     )
@@ -482,7 +480,6 @@ async def test_un_consumidor_que_no_lee_no_impide_que_el_ttl_cierre_y_de_baja(
 
     await _wait_until_empty(hubs)  # sin que nadie avance el generador
 
-    assert ended
     await _close(stream)
 
 
