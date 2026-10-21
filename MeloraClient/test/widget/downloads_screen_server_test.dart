@@ -22,6 +22,7 @@ import 'package:melora_client/state/realtime_channel_controller.dart';
 import 'package:melora_client/state/server_downloads_controller.dart';
 import 'package:melora_client/state/session_controller.dart';
 import 'package:melora_client/state/toast_controller.dart';
+import 'package:melora_client/ui/download_progress_bar.dart';
 import 'package:melora_client/ui/strings/app_strings.dart';
 
 import '../support/fake_signed_in_session.dart';
@@ -357,6 +358,43 @@ void main() {
 
         expect(find.text('Song D1'), findsOneWidget);
         expect(find.text('0%'), findsNothing);
+      });
+
+      testWidgets('D-225: descarga sin total pinta la barra indeterminada', (
+        tester,
+      ) async {
+        downloads.rows = <DownloadListRow>[
+          _row(
+            DownloadRowState.downloading,
+            jobId: 'd1',
+            snapshot: _snap('Song D1'),
+          ),
+        ];
+        await pumpScreen(tester, shell);
+
+        final DownloadProgressBar bar = tester.widget(
+          find.byType(DownloadProgressBar),
+        );
+        expect(bar.fraction, isNull);
+      });
+
+      testWidgets('D-225: descarga con percent pinta la barra determinada', (
+        tester,
+      ) async {
+        downloads.rows = <DownloadListRow>[
+          _row(
+            DownloadRowState.downloading,
+            jobId: 'd1',
+            percent: 42,
+            snapshot: _snap('Song D1'),
+          ),
+        ];
+        await pumpScreen(tester, shell);
+
+        final DownloadProgressBar bar = tester.widget(
+          find.byType(DownloadProgressBar),
+        );
+        expect(bar.fraction, closeTo(0.42, 1e-9));
       });
 
       testWidgets('muestra cada grupo con su contador', (tester) async {

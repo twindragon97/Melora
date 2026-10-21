@@ -4,6 +4,7 @@ import '../app/theme/app_colors.dart';
 import '../app/theme/app_gradients.dart';
 import '../app/theme/app_typography.dart';
 import '../domain/track.dart';
+import 'download_progress_bar.dart';
 import 'strings/app_strings.dart';
 
 /// Barra de progreso de una descarga y su línea de datos.
@@ -31,29 +32,11 @@ class DownloadBar extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: <Widget>[
         // Barra de 4 px con el degradado de progreso (`TrackRow.dc.html` L43).
-        ClipRRect(
-          borderRadius: BorderRadius.circular(3),
-          child: SizedBox(
-            height: 4,
-            child: Stack(
-              children: <Widget>[
-                const Positioned.fill(
-                  child: ColoredBox(color: AppColors.progressTrack),
-                ),
-                FractionallySizedBox(
-                  alignment: Alignment.centerLeft,
-                  widthFactor: (progress.percent ?? 0).clamp(0.0, 1.0),
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      gradient: AppGradients.progress,
-                      borderRadius: BorderRadius.circular(3),
-                    ),
-                    child: const SizedBox.expand(),
-                  ),
-                ),
-              ],
-            ),
-          ),
+        DownloadProgressBar(
+          fraction: progress.percent,
+          height: 4,
+          trackColor: AppColors.progressTrack,
+          gradient: AppGradients.progress,
         ),
         if (segments.isNotEmpty) ...<Widget>[
           const SizedBox(height: 5),

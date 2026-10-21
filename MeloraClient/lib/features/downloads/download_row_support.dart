@@ -42,10 +42,38 @@ String downloadRowSubtitle(DownloadListRow row) {
   ].join(' · ');
 }
 
-/// El servidor manda `percent` de 0 a 100 (`routes/downloads.py::_percent`);
-/// sin `bytes_total` no hay porcentaje y la barra queda vacía.
-double downloadRowFraction(DownloadListRow row) =>
-    ((row.percent ?? 0) / 100).clamp(0.0, 1.0);
+/// Fases (`JobPhase`) y estado en las que el avance no es medible aunque haya
+/// bytes: sondeo, posproceso, ingesta y validación.
+const Set<String> _unmeasurablePhases = <String>{
+  'probing',
+  'postprocessing',
+  'ingesting',
+  'validating',
+};
+
+/// Fracción 0-1 de la barra de una fila, o `null` si no hay progreso medible
+/// (D-225) y toca la barra indeterminada animada. Es el único criterio de las
+/// pantallas de Descargas.
+///
+/// El servidor manda `percent` de 0 a 100 (`routes/downloads.py::_percent`); si
+/// falta, se usa `bytesDone / bytesTotal` cuando `bytesTotal > 0`.
+double? determinateProgress(DownloadListRow row) {
+  if (row.rowState != DownloadRowState.downloading ||
+      row.state == 'validating' ||
+      _unmeasurablePhases.contains(row.phase)) {
+    return null;
+  }
+  final double? percent = row.percent;
+  if (percent != null && percent.isFinite) {
+    return (percent / 100).clamp(0.0, 1.0);
+  }
+  final int? bytesTotal = row.bytesTotal;
+  final int? bytesDone = row.bytesDone;
+  if (bytesTotal != null && bytesTotal > 0 && bytesDone != null) {
+    return (bytesDone / bytesTotal).clamp(0.0, 1.0);
+  }
+  return null;
+}
 
 /// Identidad de una fila para sus acciones en vuelo: el job, o pista+variante
 /// si todavía no tiene job.

@@ -9,6 +9,7 @@ import '../domain/track.dart';
 import '../domain/track_list.dart';
 import '../state/library_saves_controller.dart';
 import 'artwork_image.dart';
+import 'download_progress_bar.dart';
 import 'hoverable.dart';
 import 'state_chip.dart';
 import 'strings/app_strings.dart';
@@ -244,28 +245,15 @@ class TrackTableRow extends StatelessWidget {
     }
     final DownloadProgress? progress = item.downloadProgress;
     if (availability == Availability.downloading && progress != null) {
-      final double fraction = (progress.percent ?? 0).clamp(0.0, 1.0);
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: <Widget>[
-          ClipRRect(
-            borderRadius: BorderRadius.circular(3),
-            child: Container(
-              height: 4,
-              color: const Color(0x17FFFFFF),
-              alignment: Alignment.centerLeft,
-              child: FractionallySizedBox(
-                alignment: Alignment.centerLeft,
-                widthFactor: fraction,
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    gradient: AppGradients.progressCyan,
-                  ),
-                  child: const SizedBox.expand(),
-                ),
-              ),
-            ),
+          DownloadProgressBar(
+            fraction: progress.percent,
+            height: 4,
+            trackColor: const Color(0x17FFFFFF),
+            gradient: AppGradients.progressCyan,
           ),
           const SizedBox(height: 5),
           Text(

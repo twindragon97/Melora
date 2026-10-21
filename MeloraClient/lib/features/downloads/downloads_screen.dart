@@ -31,6 +31,7 @@ import '../../domain/track.dart';
 import '../../state/download_sync_store.dart';
 import '../../state/server_downloads_controller.dart';
 import '../../ui/artwork_image.dart';
+import '../../ui/download_progress_bar.dart';
 import '../../ui/button_size.dart';
 import '../../ui/error_state.dart';
 import '../../ui/loading_state.dart';
@@ -324,7 +325,12 @@ class _DownloadRow extends ConsumerWidget {
                       ),
                       if (availability == Availability.downloading) ...<Widget>[
                         const SizedBox(height: 6),
-                        _ProgressBar(fraction: downloadRowFraction(row)),
+                        DownloadProgressBar(
+                          fraction: determinateProgress(row),
+                          height: 4,
+                          trackColor: Colors.white.withValues(alpha: 0.09),
+                          gradient: AppGradients.progressCyan,
+                        ),
                       ],
                     ],
                   ),
@@ -375,31 +381,6 @@ class _DownloadRow extends ConsumerWidget {
                   ),
               ],
             ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _ProgressBar extends StatelessWidget {
-  const _ProgressBar({required this.fraction});
-
-  final double fraction;
-
-  @override
-  Widget build(BuildContext context) {
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(3),
-      child: Container(
-        height: 4,
-        color: Colors.white.withValues(alpha: 0.09),
-        alignment: Alignment.centerLeft,
-        child: FractionallySizedBox(
-          widthFactor: fraction,
-          child: DecoratedBox(
-            decoration: BoxDecoration(gradient: AppGradients.progressCyan),
-            child: const SizedBox.expand(),
           ),
         ),
       ),

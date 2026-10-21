@@ -30,6 +30,7 @@ import '../../domain/track.dart';
 import '../../state/download_sync_store.dart';
 import '../../state/server_downloads_controller.dart';
 import '../../ui/artwork_image.dart';
+import '../../ui/download_progress_bar.dart';
 import '../../ui/error_state.dart';
 import '../../ui/hoverable.dart';
 import '../../ui/loading_state.dart';
@@ -297,8 +298,8 @@ class _DownloadRow extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final Availability availability = availabilityOfRow(row);
-    final double fraction = availability == Availability.downloading
-        ? downloadRowFraction(row)
+    final double? fraction = availability == Availability.downloading
+        ? determinateProgress(row)
         : 0;
     final String subtitle = downloadRowSubtitle(row);
     final bool isBusy = watchDownloadRowBusy(ref, row);
@@ -378,23 +379,11 @@ class _DownloadRow extends ConsumerWidget {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               mainAxisSize: MainAxisSize.min,
               children: <Widget>[
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(3),
-                  child: Container(
-                    height: 5,
-                    color: const Color(0x17FFFFFF),
-                    alignment: Alignment.centerLeft,
-                    child: FractionallySizedBox(
-                      alignment: Alignment.centerLeft,
-                      widthFactor: fraction,
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          gradient: AppGradients.progressCyan,
-                        ),
-                        child: const SizedBox.expand(),
-                      ),
-                    ),
-                  ),
+                DownloadProgressBar(
+                  fraction: fraction,
+                  height: 5,
+                  trackColor: const Color(0x17FFFFFF),
+                  gradient: AppGradients.progressCyan,
                 ),
                 const SizedBox(height: 6),
                 Text(
