@@ -142,10 +142,15 @@ class _FakeReader:
         body = next((b for b in self.bodies if b["id"] == str(bulk_id)), None)
         return None if body is None else VersionedBulkBody(version=self.version, body=body)
 
-    async def body_of(self, bulk: BulkSnapshot) -> dict[str, object]:
+    async def body_of(self, bulk: BulkSnapshot) -> VersionedBulkBody:
         if self.error is not None:
             raise self.error
-        return _BULK_BODY
+        return VersionedBulkBody(version=self.version, body=_BULK_BODY)
+
+    async def read_version(self, *, user_id: UUID) -> int:
+        if self.error is not None:
+            raise self.error
+        return self.version
 
 
 @dataclass
@@ -226,7 +231,7 @@ async def test_creado_201_con_el_lote() -> None:
     async with _client(_app(service)) as client:
         response = await client.post(_URL, json=_body())
     assert response.status_code == 201
-    assert response.json() == {"result": "created", "bulk": _BULK_BODY}
+    assert response.json() == {"result": "created", "version": 7, "bulk": _BULK_BODY}
     kind, kwargs = service.calls[0]
     assert kind == "create"
     assert kwargs["source_kind"] is BulkSourceKind.PLAYLIST
@@ -241,7 +246,7 @@ async def test_unido_200_joined() -> None:
     async with _client(_app(service)) as client:
         response = await client.post(_URL, json=_body("liked", "liked"))
     assert response.status_code == 200
-    assert response.json() == {"result": "joined", "bulk": _BULK_BODY}
+    assert response.json() == {"result": "joined", "version": 7, "bulk": _BULK_BODY}
 
 
 async def test_nada_que_descargar_200_con_resumen_de_siete_claves() -> None:
@@ -255,6 +260,7 @@ async def test_nada_que_descargar_200_con_resumen_de_siete_claves() -> None:
     assert response.status_code == 200
     assert response.json() == {
         "result": "nothing_missing",
+        "version": 7,
         "download_summary": {
             "total": 5,
             "available": 5,

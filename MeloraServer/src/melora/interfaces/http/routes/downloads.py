@@ -274,9 +274,12 @@ def _fresh_admission_body(result: EnsuredAvailability, variant_key: str) -> dict
 
 async def _own_download_body(
     service: AcquisitionService, result: EnsuredAvailability, *, user_id: UUID
-) -> dict[str, object]:
+) -> tuple[int, dict[str, object]]:
+    """`(version, download)` leídos juntos, en una transacción nueva tras el
+    `COMMIT` de la admisión (ADR-0027 §4)."""
     assert result.job_id is not None
-    snapshot = await service.read_own_download(job_id=result.job_id, user_id=user_id)
+    versioned = await service.read_own_download_versioned(job_id=result.job_id, user_id=user_id)
+    snapshot = versioned.snapshot
     if snapshot is None:
         logger.warning(
             "downloads.request: la fila del job %s desapareció entre admitir "
@@ -284,8 +287,8 @@ async def _own_download_body(
             result.job_id,
             user_id,
         )
-        return _download_body_from_ensured(result)
-    return _download_body(snapshot)
+        return versioned.version, _download_body_from_ensured(result)
+    return versioned.version, _download_body(snapshot)
 
 
 def ensure_playable_error_response(
@@ -384,6 +387,7 @@ async def ensured_availability_response(
             status_code=200,
             content={
                 "result": "already_in_pool",
+                "version": await service.read_download_version(user_id=user_id),
                 "track": {"id": str(result.track_id), "availability": "available"},
             },
         )
@@ -393,11 +397,12 @@ async def ensured_availability_response(
             status_code=202,
             content={
                 "result": "accepted",
+                "version": await service.read_download_version(user_id=user_id),
                 "download": _fresh_admission_body(result, uniform_admission_variant_key),
             },
         )
 
-    download_body = await _own_download_body(service, result, user_id=user_id)
+    version, download_body = await _own_download_body(service, result, user_id=user_id)
 
     if result.outcome is EnsureOutcome.PREVIOUS_FAILURE_SKIPPED:
         # m13-download.md §6.1: no se creó ni se unió a nada -- la pista
@@ -405,7 +410,11 @@ async def ensured_availability_response(
         # = retry") explícito del usuario.
         return JSONResponse(
             status_code=200,
-            content={"result": "previous_failure_skipped", "download": download_body},
+            content={
+                "result": "previous_failure_skipped",
+                "version": version,
+                "download": download_body,
+            },
         )
 
     # `EnsureOutcome.ACCEPTED`: `created` es lo único que distingue "se
@@ -415,11 +424,11 @@ async def ensured_availability_response(
     if result.created:
         return JSONResponse(
             status_code=201,
-            content={"result": "created", "download": download_body},
+            content={"result": "created", "version": version, "download": download_body},
         )
     return JSONResponse(
         status_code=200,
-        content={"result": "joined", "download": download_body},
+        content={"result": "joined", "version": version, "download": download_body},
     )
 
 
@@ -607,6 +616,10 @@ def build_downloads_router(
             # valor sería deshacer esa garantía en la única capa que sí la
             # puede filtrar (un `403`/`404` confirmaría que el job existe).
             await service.withdraw_request(job_id=job_id, user_id=session.user_id)
+            # Tras el COMMIT de la retirada, transacción nueva (ADR-0027 §4):
+            # la versión es del propio usuario y existe siempre, así que no
+            # distingue «no existe» / «no es mío» / «ya retirado».
+            version = await service.read_download_version(user_id=session.user_id)
         except DatabaseUnavailableError:
             logger.error(
                 "downloads.cancel: base de datos no disponible (request_id=%s)",
@@ -614,6 +627,8 @@ def build_downloads_router(
             )
             return _database_unavailable_response(request_id)
 
-        return JSONResponse(status_code=200, content={"result": "cancelled"})
+        return JSONResponse(
+            status_code=200, content={"result": "cancelled", "version": version}
+        )
 
     return router

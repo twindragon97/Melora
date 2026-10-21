@@ -232,6 +232,14 @@ class OwnDownloadList:
 
 
 @dataclass(frozen=True, slots=True)
+class VersionedOwnDownload:
+    """Un job propio y la versión leída en la misma foto (respuestas de acción)."""
+
+    version: int
+    snapshot: store.OwnDownloadSnapshot | None
+
+
+@dataclass(frozen=True, slots=True)
 class OwnTrackAcquisitionStates:
     """Lo que `routes/catalog.py` necesita de adquisición, por pista, para
     proyectar un `TrackList` entero (ADR-0011 §10.2, pasos 3 y 4) en **una
@@ -734,6 +742,38 @@ class AcquisitionService:
                 return await store.read_own_download(
                     connection, job_id=job_id, user_id=user_id
                 )
+        except SQLAlchemyError as exc:
+            raise DatabaseUnavailableError(
+                "No se pudo leer el estado de la descarga."
+            ) from exc
+
+    async def read_download_version(self, *, user_id: uuid.UUID) -> int:
+        """Sólo la versión de «mis descargas», en una transacción nueva.
+
+        Para las respuestas de acción que no devuelven estado de job (cancelar,
+        `already_in_pool`, el 202 uniforme): leída tras el `COMMIT` de la
+        acción, es >= la que dejó ella (ADR-0027 §4).
+        """
+        try:
+            async with versioned_read(self._engine, user_id=user_id) as (_, version):
+                return version
+        except SQLAlchemyError as exc:
+            raise DatabaseUnavailableError("No se pudo leer la versión de las descargas.") from exc
+
+    async def read_own_download_versioned(
+        self, *, job_id: uuid.UUID, user_id: uuid.UUID
+    ) -> VersionedOwnDownload:
+        """`read_own_download` más la versión, en la misma foto `REPEATABLE READ`.
+
+        Para las respuestas de `POST /me/downloads`: tras el `COMMIT` de la
+        admisión, una transacción nueva (ADR-0027 §4).
+        """
+        try:
+            async with versioned_read(self._engine, user_id=user_id) as (connection, version):
+                snapshot = await store.read_own_download(
+                    connection, job_id=job_id, user_id=user_id
+                )
+                return VersionedOwnDownload(version=version, snapshot=snapshot)
         except SQLAlchemyError as exc:
             raise DatabaseUnavailableError(
                 "No se pudo leer el estado de la descarga."

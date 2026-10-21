@@ -73,13 +73,26 @@ class BulkReader:
         except SQLAlchemyError as exc:
             raise DatabaseUnavailableError("No se pudo leer la descarga masiva.") from exc
 
-    async def body_of(self, bulk: BulkSnapshot) -> dict[str, object]:
-        """El cuerpo de un lote que acaba de devolver el servicio."""
+    async def body_of(self, bulk: BulkSnapshot) -> VersionedBulkBody:
+        """El cuerpo de un lote que acaba de devolver el servicio, con la
+        versión del usuario leída en la misma transacción nueva (ADR-0027 §4).
+        """
         try:
-            async with self._engine.connect() as connection:
-                return await self._body(connection, bulk)
+            async with versioned_read(self._engine, user_id=bulk.user_id) as (
+                connection,
+                version,
+            ):
+                return VersionedBulkBody(version=version, body=await self._body(connection, bulk))
         except SQLAlchemyError as exc:
             raise DatabaseUnavailableError("No se pudo leer la descarga masiva.") from exc
+
+    async def read_version(self, *, user_id: uuid.UUID) -> int:
+        """Sólo la versión, para respuestas de acción sin cuerpo de lote."""
+        try:
+            async with versioned_read(self._engine, user_id=user_id) as (_, version):
+                return version
+        except SQLAlchemyError as exc:
+            raise DatabaseUnavailableError("No se pudo leer la versión de las descargas.") from exc
 
     async def _body(self, connection: AsyncConnection, bulk: BulkSnapshot) -> dict[str, object]:
         items = await bulk_store.list_bulk_items(connection, user_id=bulk.user_id, bulk_id=bulk.id)

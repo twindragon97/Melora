@@ -42,6 +42,7 @@ from melora.acquisition.service import (
     TrackIdentityNotConfirmedError,
     TrackNotFoundError,
     VariantKeyMismatchError,
+    VersionedOwnDownload,
     WithdrawOutcome,
 )
 from melora.acquisition.bulk_store import BulkItemSnapshot
@@ -109,6 +110,16 @@ class _FakeAcquisitionService:
         self, *, job_id: UUID, user_id: UUID
     ) -> OwnDownloadSnapshot | None:
         return self.read_own_download_result
+
+    async def read_own_download_versioned(
+        self, *, job_id: UUID, user_id: UUID
+    ) -> VersionedOwnDownload:
+        return VersionedOwnDownload(
+            version=self.download_version, snapshot=self.read_own_download_result
+        )
+
+    async def read_download_version(self, *, user_id: UUID) -> int:
+        return self.download_version
 
     async def list_own_downloads(self, *, user_id: UUID) -> OwnDownloadList:
         return OwnDownloadList(
@@ -205,7 +216,8 @@ async def test_already_in_pool_no_crea_job_y_responde_200() -> None:
             job_id=None,
             job_state=None,
             created=False,
-        )
+        ),
+        download_version=41,
     )
     async with _client(_app(service)) as client:
         response = await client.post("/api/v1/me/downloads", json=_BODY)
@@ -213,6 +225,7 @@ async def test_already_in_pool_no_crea_job_y_responde_200() -> None:
     assert response.status_code == 200
     body = response.json()
     assert body["result"] == "already_in_pool"
+    assert body["version"] == 41
     assert body["track"] == {"id": str(_TRACK_ID), "availability": "available"}
     assert "download" not in body
 
@@ -227,6 +240,7 @@ async def test_job_creado_responde_201() -> None:
             created=True,
         ),
         read_own_download_result=_snapshot(state=JobState.REQUESTED),
+        download_version=42,
     )
     async with _client(_app(service)) as client:
         response = await client.post("/api/v1/me/downloads", json=_BODY)
@@ -234,6 +248,7 @@ async def test_job_creado_responde_201() -> None:
     assert response.status_code == 201
     body = response.json()
     assert body["result"] == "created"
+    assert body["version"] == 42
     assert body["download"]["job_id"] == str(_JOB_ID)
     assert body["download"]["state"] == "requested"
 
@@ -254,6 +269,7 @@ async def test_job_activo_existente_propio_o_ajeno_responde_200_joined() -> None
         read_own_download_result=_snapshot(
             state=JobState.DOWNLOADING, bytes_done=512, bytes_total=2048
         ),
+        download_version=43,
     )
     async with _client(_app(service)) as client:
         response = await client.post("/api/v1/me/downloads", json=_BODY)
@@ -261,6 +277,7 @@ async def test_job_activo_existente_propio_o_ajeno_responde_200_joined() -> None
     assert response.status_code == 200
     body = response.json()
     assert body["result"] == "joined"
+    assert body["version"] == 43
     assert body["download"]["job_id"] == str(_JOB_ID)
     assert body["download"]["percent"] == 25.0
     assert set(body["download"]) == {
@@ -293,6 +310,7 @@ async def test_failed_propio_con_skip_no_crea_ni_se_une_responde_200() -> None:
         read_own_download_result=_snapshot(
             state=JobState.FAILED, failure_reason="not_found"
         ),
+        download_version=44,
     )
     async with _client(_app(service)) as client:
         response = await client.post("/api/v1/me/downloads", json=_BODY)
@@ -300,6 +318,7 @@ async def test_failed_propio_con_skip_no_crea_ni_se_une_responde_200() -> None:
     assert response.status_code == 200
     body = response.json()
     assert body["result"] == "previous_failure_skipped"
+    assert body["version"] == 44
     assert body["download"]["state"] == "failed"
     assert body["download"]["failure_reason"] == "not_found"
 
@@ -703,7 +722,24 @@ async def test_cancelar_responde_igual_haya_o_no_algo_que_retirar() -> None:
         nothing_response = await client.post(f"/api/v1/me/downloads/{_JOB_ID}/cancel")
 
     assert withdrawn_response.status_code == nothing_response.status_code == 200
-    assert withdrawn_response.json() == nothing_response.json() == {"result": "cancelled"}
+    assert withdrawn_response.json() == nothing_response.json() == {
+        "result": "cancelled",
+        "version": 0,
+    }
+
+
+async def test_cancelar_lleva_la_version_del_propio_usuario_en_los_tres_casos() -> None:
+    """La versión es lo único que cambia con el estado de la base; ninguna
+    otra clave ni valor distingue «retirado», «nada que retirar» (no existe,
+    no es mío, ya retirado)."""
+    permissions = frozenset({Permission.DOWNLOADS_MANAGE_OWN})
+    bodies = []
+    for outcome in (WithdrawOutcome.WITHDRAWN, WithdrawOutcome.NOTHING_TO_WITHDRAW):
+        service = _FakeAcquisitionService(withdraw_request_result=outcome, download_version=9)
+        async with _client(_app(service, permissions=permissions)) as client:
+            response = await client.post(f"/api/v1/me/downloads/{_JOB_ID}/cancel")
+        bodies.append(response.json())
+    assert bodies == [{"result": "cancelled", "version": 9}] * 2
 
 
 async def test_cancelar_job_ajeno_nunca_403() -> None:

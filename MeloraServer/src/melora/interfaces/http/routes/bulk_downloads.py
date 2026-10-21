@@ -259,11 +259,12 @@ def build_bulk_downloads_router(
                     status_code=200,
                     content={
                         "result": "nothing_missing",
+                        "version": await reader.read_version(user_id=session.user_id),
                         "download_summary": _nothing_missing_summary(result.counts),
                     },
                 )
             assert result.bulk is not None
-            bulk_body = await reader.body_of(result.bulk)
+            versioned_bulk = await reader.body_of(result.bulk)
         except DatabaseUnavailableError:
             logger.error(
                 "bulk_downloads.create: base de datos no disponible (request_id=%s)", request_id
@@ -278,9 +279,15 @@ def build_bulk_downloads_router(
         except UnsupportedBulkSourceError:
             return _unsupported_source_response(request_id)
 
-        if result.outcome is CreateBulkOutcome.CREATED:
-            return JSONResponse(status_code=201, content={"result": "created", "bulk": bulk_body})
-        return JSONResponse(status_code=200, content={"result": "joined", "bulk": bulk_body})
+        is_created = result.outcome is CreateBulkOutcome.CREATED
+        return JSONResponse(
+            status_code=201 if is_created else 200,
+            content={
+                "result": "created" if is_created else "joined",
+                "version": versioned_bulk.version,
+                "bulk": versioned_bulk.body,
+            },
+        )
 
     @router.post(
         "/api/v1/me/bulk-downloads/preview",
@@ -396,7 +403,7 @@ def build_bulk_downloads_router(
             return _rate_limited_response(request_id, retry_after_s)
         try:
             cancelled = await service.cancel_bulk(user_id=session.user_id, bulk_id=bulk_id)
-            bulk_body = await reader.body_of(cancelled)
+            bulk_body = (await reader.body_of(cancelled)).body  # S4 le pondrá la versión
         except DatabaseUnavailableError:
             logger.error(
                 "bulk_downloads.cancel: base de datos no disponible (request_id=%s)", request_id

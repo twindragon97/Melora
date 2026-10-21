@@ -244,7 +244,9 @@ async def test_con_el_audio_ya_available_el_clic_da_already_in_pool_sin_job_nuev
     response = await _click(app, headers_b)
 
     assert response.status_code == 200, response.text
-    assert response.json() == {
+    body = response.json()
+    assert isinstance(body.pop("version"), int)
+    assert body == {
         "result": "already_in_pool",
         "track": {"id": str(track_id), "availability": "available"},
     }
@@ -264,7 +266,7 @@ async def test_el_cuerpo_de_r0_y_el_de_rs_tienen_las_mismas_claves(test_db_env: 
     joined = (await _click(app, headers_b)).json()
 
     assert created["result"] == joined["result"] == "accepted"
-    assert set(created) == set(joined) == {"result", "download"}
+    assert set(created) == set(joined) == {"result", "version", "download"}
     assert set(created["download"]) == set(joined["download"])
     assert set(created["download"]) >= {"job_id", "track_id", "variant_key", "state", "percent"}
     assert created["download"]["track_id"] == joined["download"]["track_id"]

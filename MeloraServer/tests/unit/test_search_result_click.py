@@ -104,6 +104,9 @@ class _Rig:
         self.ensure_calls.append(kwargs)
         return self.ensure_result
 
+    async def read_download_version(self, *, user_id: UUID) -> int:
+        return 17
+
     async def read_own_download(self, *, job_id: UUID, user_id: UUID) -> OwnDownloadSnapshot:
         return OwnDownloadSnapshot(
             job_id=job_id,
@@ -130,6 +133,7 @@ async def test_happy_path_order_and_ensure_playable_gets_materialized_track() ->
     response = await rig.click()
     assert response.status_code == 202
     assert _body(response)["result"] == "accepted"
+    assert _body(response)["version"] == 17
     assert rig.log == ["cap", "quota", "provider", "materialize", "ensure_playable"]
     assert rig.ensure_calls[0]["track_id"] == _TRACK
     assert rig.ensure_calls[0]["variant_key"] == _VARIANT_KEY
