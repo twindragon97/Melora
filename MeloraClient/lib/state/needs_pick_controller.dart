@@ -164,9 +164,19 @@ class NeedsPickController extends Notifier<NeedsPickState> {
         .read(matchingRepositoryProvider)
         .requestResolution(baseUrl: baseUrl, trackId: trackId);
 
+    if (generation != _generation) {
+      return;
+    }
+    // El servidor aplicó la acción aunque el usuario ya mirase otra pista: el
+    // suelo sube con la guarda de usuario, no con la de pista (M19 C4j).
+    if (result case ResolutionRequestSuccess(:final response)) {
+      ref
+          .read(downloadSyncStoreProvider.notifier)
+          .applyActionResponse(version: response.version, rows: true);
+    }
     // La respuesta de una pista que ya no es la vigente se tira. Sin esto, una
     // petición lenta de A aterrizaría encima del estado de B.
-    if (generation != _generation || state.trackId != trackId) {
+    if (state.trackId != trackId) {
       return;
     }
 
@@ -174,9 +184,6 @@ class NeedsPickController extends Notifier<NeedsPickState> {
       case ResolutionRequestFailure(:final code):
         state = state.copyWith(status: NeedsPickStatus.failed, error: code);
       case ResolutionRequestSuccess(:final response):
-        ref
-            .read(downloadSyncStoreProvider.notifier)
-            .applyActionResponse(version: response.version, rows: true);
         if (!response.needsYourPick) {
           // No hay nada que preguntar, y pedir el expediente sería una
           // petición para no enseñar nada. Pero **en qué quedó** se guarda:
@@ -292,17 +299,22 @@ class NeedsPickController extends Notifier<NeedsPickState> {
         .read(matchingRepositoryProvider)
         .choose(baseUrl: baseUrl, resolutionId: resolutionId, videoId: videoId);
 
+    if (generation != _generation) {
+      return null;
+    }
+    if (result case ChoiceSuccess(:final response)) {
+      ref
+          .read(downloadSyncStoreProvider.notifier)
+          .applyActionResponse(version: response.version, rows: true);
+    }
     // Si mientras volaba se abrió otra pista, este resultado es de la anterior:
     // no se aplica a la lista ni al estado de la nueva.
-    if (generation != _generation || state.trackId != trackId) {
+    if (state.trackId != trackId) {
       return null;
     }
 
     switch (result) {
-      case ChoiceSuccess(:final response):
-        ref
-            .read(downloadSyncStoreProvider.notifier)
-            .applyActionResponse(version: response.version, rows: true);
+      case ChoiceSuccess():
         state = state.copyWith(
           status: NeedsPickStatus.settled,
           clearError: true,

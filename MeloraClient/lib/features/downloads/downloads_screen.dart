@@ -89,7 +89,7 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen>
     final List<DownloadListRow> rows = sync.rows.values.toList(growable: false);
     // El almacén con filas manda: una lectura REST descartada por el suelo no
     // marca `isLoaded` y no debe dejar el esqueleto sobre filas ya pintables.
-    final bool isLoaded = downloads.isLoaded || sync.rowsFloor != null;
+    final bool isLoaded = downloads.isLoaded || sync.hasRowsSnapshot;
 
     final List<Widget> content = <Widget>[
       if (!isLoaded && !downloads.hasError)

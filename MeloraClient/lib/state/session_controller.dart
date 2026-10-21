@@ -251,6 +251,9 @@ class SessionController extends Notifier<SessionState>
   @override
   String? get accessToken => state.tokens?.accessToken;
 
+  /// Usuario de la sesión, legible sin `ref` para quien ya no está montado.
+  String? get signedInUserId => state.user?.id;
+
   @override
   Future<String?> currentRefreshToken() async {
     if (state.rememberDevice) {

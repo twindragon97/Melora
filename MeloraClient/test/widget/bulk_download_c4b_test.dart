@@ -41,6 +41,7 @@ import '../support/fake_library_saves_repository.dart';
 import '../support/fake_liked_view_sort_store.dart';
 import '../support/playlist_download_fakes.dart';
 import '../support/playlist_rows.dart';
+import '../support/quiet_downloads_sync.dart';
 
 const String _browseId = 'MPREb_abc';
 
@@ -330,6 +331,7 @@ Future<_Harness> _pump(
         downloadRowsRepositoryProvider.overrideWithValue(_NoDownloadRows()),
         serverDownloadsPollSchedulerProvider.overrideWithValue((_, _) {}),
         externalPageRepositoryProvider.overrideWithValue(pages),
+        ...quietDownloadsSync,
       ],
       child: MaterialApp(
         theme: shell == MeloraShell.desktop
@@ -775,6 +777,96 @@ void main() {
           harness.container.read(downloadSyncStoreProvider).bulksFloor,
           isNull,
         );
+        expect(
+          harness.container.read(downloadSyncStoreProvider).bulks.single['id'],
+          'bulk-1',
+          reason: 'sin version el lote entra, solo que sin suelo',
+        );
+      });
+
+      testWidgets('sin version y con suelo previo, el lote se descarta', (
+        WidgetTester tester,
+      ) async {
+        final _Harness harness = await _pump(
+          tester,
+          shell: MeloraShell.mobile,
+          kind: _Kind.liked,
+        );
+        harness.bulk.responseVersion = 12;
+        await _tap(
+          tester,
+          _button(MeloraShell.mobile, AppStrings.albumDownloadAll),
+        );
+        harness.bulk.responseVersion = null;
+
+        await _tap(
+          tester,
+          _button(MeloraShell.mobile, AppStrings.albumCancelDownload),
+        );
+
+        final DownloadSyncState store = harness.container.read(
+          downloadSyncStoreProvider,
+        );
+        expect(store.bulksFloor, 12);
+        expect(store.bulks.single['state'], 'in_progress');
+      });
+
+      testWidgets('M19 C4j: cancelar sube tambien el suelo de filas y una '
+          'lectura de filas anterior no las resucita; crear no lo toca', (
+        WidgetTester tester,
+      ) async {
+        final _Harness harness = await _pump(
+          tester,
+          shell: MeloraShell.mobile,
+          kind: _Kind.liked,
+        );
+        harness.bulk.responseVersion = 12;
+        await _tap(
+          tester,
+          _button(MeloraShell.mobile, AppStrings.albumDownloadAll),
+        );
+        expect(
+          harness.container.read(downloadSyncStoreProvider).rowsFloor,
+          isNull,
+          reason: 'crear un lote solo sube lotes',
+        );
+
+        harness.bulk.responseVersion = 14;
+        await _tap(
+          tester,
+          _button(MeloraShell.mobile, AppStrings.albumCancelDownload),
+        );
+
+        final DownloadSyncStore store = harness.container.read(
+          downloadSyncStoreProvider.notifier,
+        );
+        expect(harness.container.read(downloadSyncStoreProvider).rowsFloor, 14);
+        final bool admitted = store.applySnapshot(
+          version: 13,
+          rows: <DownloadListRow>[
+            const DownloadListRow(
+              jobId: 'j1',
+              trackId: 't1',
+              variantKey: 'v1',
+              state: 'queued',
+              rowState: DownloadRowState.queued,
+              phase: null,
+              bytesDone: null,
+              bytesTotal: null,
+              percent: null,
+              speedBps: null,
+              etaS: null,
+              failureReason: null,
+              failureClass: null,
+              resolutionId: null,
+              externalVideoId: null,
+              displaySnapshot: null,
+            ),
+          ],
+          summary: const DownloadRowsSummary(),
+        );
+        expect(admitted, isFalse);
+        expect(harness.container.read(downloadSyncStoreProvider).rows, isEmpty);
       });
     },
   );

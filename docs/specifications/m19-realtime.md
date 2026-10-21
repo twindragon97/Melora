@@ -268,7 +268,10 @@ cliente instalado elige tipo por presencia de clave en estas respuestas.
      `version <` el suelo de esa faceta se descarta, con `>=` se aplica y sube **ese** suelo.
      `view=summary` sólo trae resumen; `view=rows`, filas y resumen; los lotes, lotes;
      `downloads.snapshot` y `downloads.changed`, las tres. Una respuesta de acción sube el suelo
-     de lo que afecta (descarga/cancelación: filas; lote: lotes). *Enmienda del 2026-10-21
+     de lo que afecta (descarga/cancelación/pick: filas; crear lote: lotes; **cancelar lote:
+     lotes y filas**, porque el servidor retira las solicitudes del usuario en sus jobs).
+     Subir el suelo de filas **no** cuenta como «hay filas cargadas»: eso sólo lo da una foto
+     o un delta que traiga filas (re-revisión de C4h–C4i2, B1). *Enmienda del 2026-10-21
      (revisión del cliente, B1): con un solo suelo, una lectura parcial —el resumen del badge—
      subía el suelo y descartaba deltas de filas y lotes que nada reponía;*
   2. los suelos **se reinician al cambiar de cuenta o cerrar sesión**;

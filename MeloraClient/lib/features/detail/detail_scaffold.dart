@@ -1035,6 +1035,10 @@ Future<void> requestRealDownload(
   // La respuesta es del usuario que pulsó: si la sesión cambia mientras el
   // servidor contesta, ni se pinta en las filas del nuevo usuario ni se avisa.
   final String? requesterId = ref.read(sessionControllerProvider).user?.id;
+  final ProviderContainer container = ProviderScope.containerOf(
+    context,
+    listen: false,
+  );
   final int playlistsGeneration = ref
       .read(playlistsControllerProvider.notifier)
       .sessionGeneration;
@@ -1058,18 +1062,23 @@ Future<void> requestRealDownload(
               variantKey: variantKey,
               origin: explicitDownloadOrigin,
             );
-  if (!context.mounted ||
-      ref.read(sessionControllerProvider).user?.id != requesterId) {
+  if (container.read(sessionControllerProvider).user?.id != requesterId) {
+    return;
+  }
+  // Antes que nada: sube el suelo de filas del almacén, para que una lectura
+  // que salió antes de esta acción no la deshaga (M19 C4i1). Salir de la
+  // pantalla no lo impide: el servidor ya aplicó la acción (M19 C4j).
+  if (result case RequestDownloadSuccess(:final response)) {
+    container
+        .read(downloadSyncStoreProvider.notifier)
+        .applyActionResponse(version: response.version, rows: true);
+  }
+  if (!context.mounted) {
     return;
   }
 
   switch (result) {
     case RequestDownloadSuccess(:final response):
-      // Antes que nada: sube el suelo de filas del almacén, para que una
-      // lectura que salió antes de esta acción no la deshaga (M19 C4i1).
-      ref
-          .read(downloadSyncStoreProvider.notifier)
-          .applyActionResponse(version: response.version, rows: true);
       // El toast decía la verdad y la fila no (hallazgo del owner, M13): la
       // respuesta ya trae el estado del job, así que la fila se actualiza
       // con lo mismo que el toast acaba de anunciar, sin volver a pedir
@@ -1165,6 +1174,10 @@ Future<void> _cancelRealDownload(
   }
 
   final String? requesterId = ref.read(sessionControllerProvider).user?.id;
+  final ProviderContainer container = ProviderScope.containerOf(
+    context,
+    listen: false,
+  );
   final DownloadsRepository repository = ref.read(downloadsRepositoryProvider);
   final DownloadListResult listResult = await repository.listDownloads(
     baseUrl: baseUrl,
@@ -1189,16 +1202,20 @@ Future<void> _cancelRealDownload(
     baseUrl: baseUrl,
     jobId: jobId,
   );
-  if (!context.mounted ||
-      ref.read(sessionControllerProvider).user?.id != requesterId) {
+  if (container.read(sessionControllerProvider).user?.id != requesterId) {
+    return;
+  }
+  if (cancelResult case CancelDownloadSuccess(:final response)) {
+    container
+        .read(downloadSyncStoreProvider.notifier)
+        .applyActionResponse(version: response.version, rows: true);
+  }
+  if (!context.mounted) {
     return;
   }
 
   switch (cancelResult) {
-    case CancelDownloadSuccess(:final response):
-      ref
-          .read(downloadSyncStoreProvider.notifier)
-          .applyActionResponse(version: response.version, rows: true);
+    case CancelDownloadSuccess():
       // Encontrarla en `listDownloads` ya confirmó que el job es del
       // usuario (comentario de la función); el `200` de `cancel` es lo que
       // confirma que la petición se mandó y el servidor la procesó. Entre

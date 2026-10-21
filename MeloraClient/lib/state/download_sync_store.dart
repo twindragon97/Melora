@@ -28,6 +28,7 @@ import 'session_controller.dart';
 class DownloadSyncState {
   const DownloadSyncState({
     this.rowsFloor,
+    this.hasRowsSnapshot = false,
     this.bulksFloor,
     this.summaryFloor,
     this.rows = const <String, DownloadListRow>{},
@@ -40,6 +41,11 @@ class DownloadSyncState {
   /// ninguna. Una respuesta solo mueve el suelo de las facetas que trae: un
   /// resumen v11 no debe descartar un cambio de filas v10 que llega después.
   final int? rowsFloor;
+
+  /// La faceta de filas entró por una foto o un delta que traía filas. Distinto
+  /// de `rowsFloor != null`: la respuesta de una acción sube el suelo sin filas.
+  final bool hasRowsSnapshot;
+
   final int? bulksFloor;
   final int? summaryFloor;
 
@@ -56,6 +62,7 @@ class DownloadSyncState {
 
   DownloadSyncState copyWith({
     int? rowsFloor,
+    bool? hasRowsSnapshot,
     int? bulksFloor,
     int? summaryFloor,
     Map<String, DownloadListRow>? rows,
@@ -65,6 +72,7 @@ class DownloadSyncState {
   }) {
     return DownloadSyncState(
       rowsFloor: rowsFloor ?? this.rowsFloor,
+      hasRowsSnapshot: hasRowsSnapshot ?? this.hasRowsSnapshot,
       bulksFloor: bulksFloor ?? this.bulksFloor,
       summaryFloor: summaryFloor ?? this.summaryFloor,
       rows: rows ?? this.rows,
@@ -188,6 +196,7 @@ class DownloadSyncStore extends Notifier<DownloadSyncState> {
       rowsFloor: rowsAdmitted
           ? _raised(version, before.rowsFloor)
           : before.rowsFloor,
+      hasRowsSnapshot: before.hasRowsSnapshot || rowsAdmitted,
       bulksFloor: bulksAdmitted
           ? _raised(version, before.bulksFloor)
           : before.bulksFloor,
@@ -226,6 +235,8 @@ class DownloadSyncStore extends Notifier<DownloadSyncState> {
 
   /// Delta del canal. `removed` se aplica antes que `upserts`. Solo cuentan las
   /// facetas que trae: sin filas, [bulks] o [summary] no se mueve su suelo.
+  /// [hasRowsSnapshot] solo lo ponen una foto o un delta con filas: la respuesta
+  /// de una acción sube el suelo pero no trae filas, y no vale como "cargado".
   /// [alwaysTouchesRows] cuenta la faceta de filas aunque no traiga ninguna (la
   /// respuesta de una cancelación): sube el suelo y descarta lo anterior.
   void applyChanged({
@@ -263,6 +274,9 @@ class DownloadSyncStore extends Notifier<DownloadSyncState> {
       rowsFloor: rowsAdmitted
           ? _raised(version, before.rowsFloor)
           : before.rowsFloor,
+      hasRowsSnapshot:
+          before.hasRowsSnapshot ||
+          (rowsAdmitted && (upserts.isNotEmpty || removed.isNotEmpty)),
       bulksFloor: bulksAdmitted
           ? _raised(version, before.bulksFloor)
           : before.bulksFloor,

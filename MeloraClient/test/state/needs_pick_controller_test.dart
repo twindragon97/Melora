@@ -20,6 +20,8 @@ import 'package:melora_client/state/needs_pick_controller.dart';
 import 'package:melora_client/state/session_controller.dart';
 import 'package:melora_client/ui/strings/app_strings.dart';
 
+import '../support/quiet_downloads_sync.dart';
+
 class _FakeMatchingRepository implements MatchingRepository {
   _FakeMatchingRepository({
     required this.requestResult,
@@ -120,6 +122,7 @@ ProviderContainer _container(_FakeMatchingRepository repo) {
     overrides: [
       matchingRepositoryProvider.overrideWithValue(repo),
       sessionControllerProvider.overrideWith(_SessionWithServer.new),
+      ...quietDownloadsSync,
     ],
   );
   addTearDown(container.dispose);
@@ -655,6 +658,100 @@ void main() {
     await container.read(needsPickControllerProvider.notifier).start('t1');
 
     expect(container.read(downloadSyncStoreProvider).rowsFloor, 7);
+  });
+
+  test('M19 C4j: la respuesta de identificar sube el suelo aunque se haya '
+      'abierto otra pista', () async {
+    final Completer<void> gate = Completer<void>();
+    final ProviderContainer container = _container(
+      _FakeMatchingRepository(
+        requestResult: const ResolutionRequestFailure(MatchingErrorCode.network),
+        requestResults: const <ResolutionRequestResult>[
+          ResolutionRequestSuccess(
+            ResolutionRequestResponse(
+              id: null,
+              state: 'resolved_auto',
+              needsYourPick: false,
+              version: 7,
+            ),
+          ),
+          ResolutionRequestFailure(MatchingErrorCode.network),
+        ],
+        firstRequestGate: gate,
+      ),
+    );
+    final NeedsPickController controller = container.read(
+      needsPickControllerProvider.notifier,
+    );
+
+    final Future<void> first = controller.start('tA');
+    await controller.start('tB');
+    gate.complete();
+    await first;
+
+    expect(container.read(downloadSyncStoreProvider).rowsFloor, 7);
+    expect(container.read(needsPickControllerProvider).trackId, 'tB');
+    expect(
+      container.read(needsPickControllerProvider).status,
+      NeedsPickStatus.failed,
+      reason: 'la respuesta de A no debe tocar el estado de B',
+    );
+  });
+
+  test('M19 C4j: la respuesta de elegir sube el suelo aunque se haya abierto '
+      'otra pista', () async {
+    final Completer<void> gate = Completer<void>();
+    final ProviderContainer container = _container(
+      _FakeMatchingRepository(
+        requestResult: const ResolutionRequestSuccess(
+          ResolutionRequestResponse(
+            id: 'r1',
+            state: 'needs_choice',
+            needsYourPick: true,
+          ),
+        ),
+        requestResults: const <ResolutionRequestResult>[
+          ResolutionRequestSuccess(
+            ResolutionRequestResponse(
+              id: 'r1',
+              state: 'needs_choice',
+              needsYourPick: true,
+            ),
+          ),
+          ResolutionRequestFailure(MatchingErrorCode.network),
+        ],
+        readResult: ResolutionReadSuccess(
+          ResolutionResponse(
+            id: 'r1',
+            trackId: 'tA',
+            state: 'needs_choice',
+            targetTitle: 'La de A',
+            candidates: <MatchCandidateResponse>[_candidate()],
+            discarded: const <MatchCandidateResponse>[],
+          ),
+        ),
+        chooseGate: gate,
+        chooseResult: const ChoiceSuccess(
+          ChoiceResponse(
+            state: 'resolved_manual',
+            identityConfirmed: true,
+            version: 9,
+          ),
+        ),
+      ),
+    );
+    final NeedsPickController controller = container.read(
+      needsPickControllerProvider.notifier,
+    );
+    await controller.start('tA');
+
+    final Future<bool?> choice = controller.choose('aaaaaaaaaaa');
+    await controller.start('tB');
+    gate.complete();
+
+    expect(await choice, isNull);
+    expect(container.read(downloadSyncStoreProvider).rowsFloor, 9);
+    expect(container.read(needsPickControllerProvider).trackId, 'tB');
   });
 
   test('las degradaciones viajan como codigo, no como frase', () {

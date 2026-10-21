@@ -67,6 +67,22 @@ importantes).
 | RR-M5 | aviso | un cambio de fase sin `progress_seq` nuevo queda tapado (cliente y proyección) | Encargo de S5: NOTIFY con seq nuevo en cada cambio de fase |
 | RR-M6 | residual | con la memoria de la API fría, la foto REST (seq nulo) no gana a un seq conocido hasta el siguiente NOTIFY | Aceptado (regla 5) |
 
+## R5 · Re-revisión del cliente C4h–C4i2 (2026-10-21)
+
+**Diff:** `8c66319~1..0f242f1 -- MeloraClient/lib`. **Revisión: BLOCK.** Todas las acciones
+pasan por el almacén; la guarda por usuario cubre las respuestas tardías; nada recalcula
+`row_state`.
+
+| id | sev. | hallazgo | decisión |
+|---|---|---|---|
+| R5-B1 | media, bloq. | C4h usa `rowsFloor != null` como «hay filas», y desde C4i1 una acción pone el suelo sin filas ⇒ «no tienes descargas» recién pedida una descarga | Indicador propio «filas cargadas por foto o delta»; spec §3 regla 1 enmendada. Encargo C4j |
+| R5-M1 | media | cancelar lote sólo sube lotes, y el servidor retira las filas del usuario ⇒ una lectura vieja las resucita | Cancelar lote sube lotes **y filas** (spec enmendada). C4j |
+| R5-M2 | media | arneses de prueba de C4i2 sin aislar el canal real; la prueba «sin version» es débil | C4j |
+| R5-L1 | baja | salir de la pantalla antes de la respuesta impide subir el suelo | Subir antes de la guarda de `mounted`. C4j |
+| R5-L2 | baja | cambiar de pista corta la subida del suelo en picks | Guarda sólo de usuario. C4j |
+| R5-L3 | baja | el `wire` de un lote desnudo lleva `version` | Aceptado (inocuo) |
+| R5-L4 | baja | `desktopDownloadMeta` vacío pinta un `Text` vacío | Aceptado (cosmético) |
+
 ## R4 · Servidor S3b, S4, S3a1, S3a2, S3c (2026-10-21)
 
 **Diff:** `16bf567~1..149b55f -- MeloraServer/src`. **Revisión: PASS. Auditoría: PASS.** Sin

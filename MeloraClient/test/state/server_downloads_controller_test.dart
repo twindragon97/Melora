@@ -67,6 +67,9 @@ class _FakeDownloads
   int? cancelVersion;
   int? retryVersion;
 
+  /// Si no es null, cancelar y reintentar esperan a que se complete.
+  Completer<void>? actionGate;
+
   @override
   Future<DownloadListResult> listDownloadRows({required String baseUrl}) async {
     rowReads.add(baseUrl);
@@ -107,6 +110,7 @@ class _FakeDownloads
   }) async {
     expect(baseUrl, 'http://melora.test');
     cancelled.add(jobId);
+    await actionGate?.future;
     return CancelDownloadSuccess(
       CancelDownloadResponse(result: 'cancelled', version: cancelVersion),
     );
@@ -130,6 +134,7 @@ class _FakeDownloads
     expect(baseUrl, 'http://melora.test');
     expect(origin, explicitDownloadOrigin);
     retried.add(<String, String>{'track': trackId, 'variant': variantKey});
+    await actionGate?.future;
     return RequestDownloadSuccess(
       RequestDownloadResponse(
         result: DownloadResult.created,
@@ -852,6 +857,36 @@ void main() {
   });
 
   group('M19 C4i1: las respuestas de accion suben el suelo de filas', () {
+    for (final bool isCancel in <bool>[true, false]) {
+      test('M19 C4j: salir de la pantalla antes de la respuesta de '
+          '${isCancel ? 'cancelar' : 'reintentar'} no impide subir el suelo',
+          () async {
+        final ProviderContainer container = build();
+        container.read(downloadSyncStoreProvider);
+        final ProviderSubscription<ServerDownloadsState> screen = showRows(
+          container,
+        );
+        await pumpEventQueue();
+        repo.actionGate = Completer<void>();
+        repo.cancelVersion = 11;
+        repo.retryVersion = 11;
+        final ServerDownloadsController controller = container.read(
+          serverDownloadsProvider.notifier,
+        );
+        final Future<bool> action = isCancel
+            ? controller.cancel(_row('j9', DownloadRowState.matching))
+            : controller.retry(_row('j9', DownloadRowState.failed));
+        await pumpEventQueue();
+
+        screen.close();
+        await pumpEventQueue();
+        repo.actionGate!.complete();
+
+        expect(await action, isFalse, reason: 'ya no hay pantalla que refrescar');
+        expect(container.read(downloadSyncStoreProvider).rowsFloor, 11);
+      });
+    }
+
     test(
       'criterio M14: una lectura anterior al cancel no resucita la fila',
       () async {

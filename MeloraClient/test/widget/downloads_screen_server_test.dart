@@ -23,6 +23,7 @@ import 'package:melora_client/state/server_downloads_controller.dart';
 import 'package:melora_client/state/session_controller.dart';
 import 'package:melora_client/state/toast_controller.dart';
 import 'package:melora_client/ui/download_progress_bar.dart';
+import 'package:melora_client/ui/error_state.dart';
 import 'package:melora_client/ui/loading_state.dart';
 import 'package:melora_client/ui/strings/app_strings.dart';
 
@@ -80,6 +81,9 @@ class _FakeDownloads
   int? version;
   int rowReads = 0;
 
+  /// La lectura de filas falla.
+  bool failRowRead = false;
+
   /// Si no es `null`, la lectura de filas espera a que se complete.
   Completer<void>? readGate;
   final List<String> cancelled = <String>[];
@@ -95,6 +99,9 @@ class _FakeDownloads
   Future<DownloadListResult> listDownloadRows({required String baseUrl}) async {
     rowReads++;
     await readGate?.future;
+    if (failRowRead) {
+      return const DownloadListFailure(DownloadsErrorCode.forbidden);
+    }
     return DownloadListSuccess(
       DownloadListResponse(
         items: const <DownloadInfoResponse>[],
@@ -393,6 +400,36 @@ void main() {
         expect(downloads.rowReads, 2, reason: 'las dos fueron descartadas');
         expect(find.text('Song D1'), findsOneWidget);
         expect(find.byType(LoadingState), findsNothing);
+      });
+
+      testWidgets('M19 C4j: un suelo puesto por una accion, sin filas, con la '
+          'lectura en vuelo, enseña el esqueleto y no el vacio', (
+        tester,
+      ) async {
+        downloads.readGate = Completer<void>();
+        await pumpScreen(tester, shell);
+        ProviderScope.containerOf(tester.element(find.byType(Scaffold).first))
+            .read(downloadSyncStoreProvider.notifier)
+            .applyActionResponse(version: 12, rows: true);
+        await tester.pump();
+
+        expect(find.byType(LoadingState), findsOneWidget);
+        expect(find.text(AppStrings.downloadsEmpty), findsNothing);
+        downloads.readGate!.complete();
+        await tester.pump();
+      });
+
+      testWidgets('M19 C4j: un suelo puesto por una accion, sin filas, con la '
+          'lectura fallida, enseña el error y no el vacio', (tester) async {
+        downloads.failRowRead = true;
+        await pumpScreen(tester, shell);
+        ProviderScope.containerOf(tester.element(find.byType(Scaffold).first))
+            .read(downloadSyncStoreProvider.notifier)
+            .applyActionResponse(version: 12, rows: true);
+        await tester.pump();
+
+        expect(find.byType(ErrorState), findsOneWidget);
+        expect(find.text(AppStrings.downloadsEmpty), findsNothing);
       });
 
       testWidgets('M19 C4h: una fila en validacion no enseña «100%»', (

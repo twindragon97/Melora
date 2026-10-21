@@ -469,19 +469,30 @@ class ServerDownloadsController
     if (jobId == null || baseUrl == null) {
       return false;
     }
+    final DownloadSyncStore syncStore = ref.read(
+      downloadSyncStoreProvider.notifier,
+    );
+    final SessionController session = ref.read(
+      sessionControllerProvider.notifier,
+    );
+    final String? requesterId = session.signedInUserId;
     final int generation = _generation;
     final CancelDownloadResult result = await ref
         .read(downloadsRepositoryProvider)
         .cancelDownload(baseUrl: baseUrl, jobId: jobId);
+    // El servidor aplicó la acción aunque el usuario ya haya salido de la
+    // pantalla: el suelo sube con la guarda de usuario, no con la de montaje
+    // (M19 C4j).
+    if (session.signedInUserId != requesterId) {
+      return false;
+    }
+    if (result case CancelDownloadSuccess(:final response)) {
+      syncStore.applyActionResponse(version: response.version, rows: true);
+    }
     if (!ref.mounted || generation != _generation) {
       return false;
     }
     final bool succeeded = result is CancelDownloadSuccess;
-    if (result case CancelDownloadSuccess(:final response)) {
-      ref
-          .read(downloadSyncStoreProvider.notifier)
-          .applyActionResponse(version: response.version, rows: true);
-    }
     if (succeeded) {
       await refresh();
     }
@@ -500,6 +511,13 @@ class ServerDownloadsController
         baseUrl == null) {
       return false;
     }
+    final DownloadSyncStore syncStore = ref.read(
+      downloadSyncStoreProvider.notifier,
+    );
+    final SessionController session = ref.read(
+      sessionControllerProvider.notifier,
+    );
+    final String? requesterId = session.signedInUserId;
     final int generation = _generation;
     final RequestDownloadResult result = await ref
         .read(downloadRetryRepositoryProvider)
@@ -509,15 +527,16 @@ class ServerDownloadsController
           variantKey: variantKey,
           origin: explicitDownloadOrigin,
         );
+    if (session.signedInUserId != requesterId) {
+      return false;
+    }
+    if (result case RequestDownloadSuccess(:final response)) {
+      syncStore.applyActionResponse(version: response.version, rows: true);
+    }
     if (!ref.mounted || generation != _generation) {
       return false;
     }
     final bool succeeded = result is RequestDownloadSuccess;
-    if (result case RequestDownloadSuccess(:final response)) {
-      ref
-          .read(downloadSyncStoreProvider.notifier)
-          .applyActionResponse(version: response.version, rows: true);
-    }
     if (succeeded) {
       await refresh();
     }

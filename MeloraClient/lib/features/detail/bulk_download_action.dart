@@ -205,7 +205,7 @@ Future<BulkDownloadsResult<StartBulkOutcome>?> startBulkDownload(
       });
       switch (value) {
         case BulkCreated(:final bulk) || BulkJoined(:final bulk):
-          _raiseBulksFloor(container, bulk);
+          _raiseBulksFloor(container, bulk, alsoRows: false);
           _adoptExternalBulk(container, source, bulk);
         case BulkNothingMissing():
       }
@@ -271,7 +271,7 @@ Future<void> cancelBulkDownload(
   switch (result) {
     case BulkDownloadsSuccess(:final value):
       toast.show(AppStrings.downloadCancelled);
-      _raiseBulksFloor(container, value);
+      _raiseBulksFloor(container, value, alsoRows: true);
       _adoptExternalBulk(container, source, value);
     case BulkDownloadsFailure(:final code):
       toast.show(_failureMessage(code));
@@ -281,13 +281,20 @@ Future<void> cancelBulkDownload(
 
 /// Sube el suelo de lotes del almacén con la respuesta, antes de la relectura:
 /// un `changed` anterior del canal no deshace el lote recién creado o cancelado
-/// (M19 C4i2). Un servidor sin `version` lo deja como estaba.
-void _raiseBulksFloor(ProviderContainer container, BulkSummary bulk) {
+/// (M19 C4i2). Un servidor sin `version` lo deja como estaba. [alsoRows] sube
+/// también el de filas: cancelar un lote retira las solicitudes del usuario en
+/// sus jobs, y una lectura de filas anterior las resucitaría (M19 C4j).
+void _raiseBulksFloor(
+  ProviderContainer container,
+  BulkSummary bulk, {
+  required bool alsoRows,
+}) {
   final Map<String, Object?>? wire = bulk.wire;
   container
       .read(downloadSyncStoreProvider.notifier)
       .applyActionResponse(
         version: bulk.version,
+        rows: alsoRows,
         bulks: wire == null ? const <Map<String, Object?>>[] : [wire],
       );
 }
