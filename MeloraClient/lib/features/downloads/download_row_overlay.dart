@@ -8,6 +8,7 @@ library;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../data/api/downloads_responses.dart';
+import '../../domain/history_entry.dart';
 import '../../domain/track.dart';
 import '../../domain/track_list.dart';
 import '../../state/download_sync_store.dart';
@@ -101,5 +102,28 @@ List<TrackListItem> watchDownloadOverlay(
   return <TrackListItem>[
     for (final TrackListItem item in items)
       overlayDownloadState(item, rows: rows, departed: departed),
+  ];
+}
+
+/// [entries] del historial con el almacén superpuesto sobre la fila de cada
+/// una; el resto de la entrada (escucha, instante, contexto) no cambia.
+List<HistoryEntry> watchHistoryDownloadOverlay(
+  WidgetRef ref,
+  List<HistoryEntry> entries,
+) {
+  final List<TrackListItem> items = watchDownloadOverlay(ref, <TrackListItem>[
+    for (final HistoryEntry entry in entries) entry.item,
+  ]);
+  return <HistoryEntry>[
+    for (final (int index, HistoryEntry entry) in entries.indexed)
+      identical(items[index], entry.item)
+          ? entry
+          : HistoryEntry(
+              listenId: entry.listenId,
+              playedAt: entry.playedAt,
+              item: items[index],
+              contextKind: entry.contextKind,
+              contextId: entry.contextId,
+            ),
   ];
 }

@@ -48,6 +48,7 @@ import '../../ui/track_row.dart';
 import '../common/page_header.dart';
 import '../common/page_layout.dart';
 import '../detail/detail_scaffold.dart';
+import '../downloads/download_row_overlay.dart';
 import 'liked_songs_view.dart';
 
 /// Criterios de orden de los índices (`D-18`: recientes y alfabético como
@@ -666,7 +667,7 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
   Widget build(BuildContext context) {
     final HistoryState history = ref.watch(historyControllerProvider);
     final List<HistoryGroup> groups = groupHistoryByLocalDay(
-      history.entries,
+      watchHistoryDownloadOverlay(ref, history.entries),
       now: DateTime.now(),
     );
     final bool isFirstLoad = history.entries.isEmpty && !history.hasLoaded;

@@ -52,6 +52,7 @@ import '../../ui/track_table_row.dart';
 import '../common/desktop_page.dart';
 import '../detail/desktop_track_menu.dart';
 import '../detail/detail_scaffold.dart' show handleTrackAction;
+import '../downloads/download_row_overlay.dart';
 import 'liked_songs_view.dart';
 import 'library_index_screens.dart'
     show
@@ -694,7 +695,7 @@ class _HistoryState extends ConsumerState<_History> {
       return const LoadingState(lineCount: 7);
     }
     final List<HistoryGroup> groups = groupHistoryByLocalDay(
-      history.entries,
+      watchHistoryDownloadOverlay(ref, history.entries),
       now: DateTime.now(),
     );
     if (groups.isEmpty) {

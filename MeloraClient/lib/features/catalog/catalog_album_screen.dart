@@ -20,6 +20,7 @@ import '../../state/server_catalog_controller.dart';
 import '../../ui/strings/app_strings.dart';
 import '../detail/detail_meta.dart';
 import '../detail/detail_scaffold.dart';
+import '../downloads/download_row_overlay.dart';
 import 'catalog_detail_state.dart';
 
 class CatalogAlbumScreen extends ConsumerStatefulWidget {
@@ -169,13 +170,18 @@ class _Loaded extends ConsumerWidget {
             saves.savedAlbumOverrides[album.id] ?? rowSaysSaved,
       ),
     );
+    final List<TrackListItem> items = watchDownloadOverlay(ref, list.items);
+    final TrackList shownList = list.copyWith(
+      items: items,
+      summary: TrackListDownloadSummary.from(items),
+    );
     return DetailScaffold(
-      list: list,
+      list: shownList,
       kicker: albumKindKicker(album.kind),
       meta: albumHeroMeta(
         artistName: album.artistName,
         year: album.year,
-        songsAndMinutesSegments: songsAndMinutesFromItems(list.items),
+        songsAndMinutesSegments: songsAndMinutesFromItems(items),
       ),
       coverArtwork: Artwork(id: album.artworkId),
       playbackContext: PlaybackContext.album(album.id),
