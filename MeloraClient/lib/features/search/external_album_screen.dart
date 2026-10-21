@@ -25,7 +25,7 @@ import '../../data/api/downloads_responses.dart'
 import '../../data/api/external_page_repository.dart';
 import '../../data/api/search_responses.dart';
 import '../../domain/playback_context.dart';
-import '../../domain/track.dart' show Availability, DownloadProgress;
+import '../../domain/track.dart' show Availability;
 import '../../domain/track_list.dart';
 import '../../state/external_album_bulk.dart';
 import '../../state/external_album_live_rows.dart';
@@ -40,7 +40,7 @@ import '../../ui/error_state.dart';
 import '../../ui/strings/app_strings.dart';
 import '../catalog/catalog_detail_state.dart';
 import '../detail/detail_meta.dart';
-import '../downloads/download_row_support.dart' show availabilityOfRow;
+import '../downloads/download_row_support.dart' show availabilityOfRow, downloadProgressOfRow;
 import '../detail/detail_scaffold.dart';
 import 'external_track_item.dart';
 
@@ -159,18 +159,10 @@ TrackListItem _providerItem(
   }
   final DownloadListRow download = overlay.row;
   final Availability availability = availabilityOfRow(download);
-  final double? percent = download.percent;
   return fromProvider.copyWith(
     availability: availability,
-    // El servidor manda 0-100 y el dominio trabaja en 0-1.
     downloadProgress: download.rowState == DownloadRowState.downloading
-        ? DownloadProgress(
-            percent: percent == null ? null : percent / 100,
-            downloadedBytes: download.bytesDone,
-            totalBytes: download.bytesTotal,
-            bytesPerSecond: download.speedBps,
-            etaSeconds: download.etaS,
-          )
+        ? downloadProgressOfRow(download)
         : null,
     availableActions: availability == Availability.failed
         ? const <TrackAction>[TrackAction.download]

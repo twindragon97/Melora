@@ -653,9 +653,9 @@ abstract final class AppStrings {
   /// Fila del servidor sin `display_snapshot`: no hay título que enseñar.
   static const String downloadsUnknownTrack = 'Unknown track';
 
-  /// La última lectura de Descargas falló; la lista de abajo es la anterior.
   static const String liveUpdatesPaused = 'Live updates paused';
 
+  /// La última lectura de Descargas falló; la lista de abajo es la anterior.
   static const String downloadsRefreshError =
       'Couldn’t refresh. Showing the last list.';
 

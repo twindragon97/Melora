@@ -305,7 +305,13 @@ abstract class _PollingController<S> extends Notifier<S> {
     if (interval == null) {
       return null;
     }
-    return _consecutiveErrors > 0 ? _backoffDelay : interval;
+    if (_consecutiveErrors == 0) {
+      return interval;
+    }
+    // Un error nunca acelera el sondeo: con el canal abierto la cadencia sana
+    // es más lenta que el backoff inicial.
+    final Duration backoff = _backoffDelay;
+    return backoff > interval ? backoff : interval;
   }
 
   /// Al pasar a tener intervalo se lee ya, y un cambio de intervalo reprograma.

@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:melora_client/app/theme/melora_theme.dart';
 import 'package:melora_client/domain/track.dart';
 import 'package:melora_client/ui/download_bar.dart';
+import 'package:melora_client/ui/download_progress_bar.dart';
 
 Widget _wrap(Widget child) {
   return MaterialApp(
@@ -15,6 +16,7 @@ Widget _wrap(Widget child) {
 }
 
 void main() {
+  _addProgressBarGroup();
   testWidgets('con progreso completo se ven los tres datos', (
     WidgetTester tester,
   ) async {
@@ -90,5 +92,71 @@ void main() {
     );
     expect(tester.getTopLeft(fill).dx, tester.getTopLeft(bar).dx);
     expect(tester.getSize(fill).width, closeTo(75, 0.01));
+  });
+}
+
+void _expectIndeterminate(WidgetTester tester) {
+  final DownloadProgressBar bar = tester.widget(
+    find.byType(DownloadProgressBar),
+  );
+  expect(bar.fraction, isNull);
+}
+
+void _addProgressBarGroup() {
+  group('criterio unico de barra en filas de listas (I2)', () {
+    testWidgets('postprocessing con percent 100 es indeterminada', (
+      WidgetTester tester,
+    ) async {
+      await tester.pumpWidget(
+        _wrap(
+          const DownloadBar(
+            progress: DownloadProgress(percent: 1, phase: 'postprocessing'),
+          ),
+        ),
+      );
+      _expectIndeterminate(tester);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('fetching con percent 0,42 es determinada', (
+      WidgetTester tester,
+    ) async {
+      await tester.pumpWidget(
+        _wrap(
+          const DownloadBar(
+            progress: DownloadProgress(percent: 0.42, phase: 'fetching'),
+          ),
+        ),
+      );
+      final DownloadProgressBar bar = tester.widget(
+        find.byType(DownloadProgressBar),
+      );
+      expect(bar.fraction, closeTo(0.42, 1e-9));
+    });
+  });
+
+  group('barra indeterminada', () {
+    testWidgets('anima y no hace layout por fotograma', (
+      WidgetTester tester,
+    ) async {
+      await tester.pumpWidget(
+        _wrap(const DownloadBar(progress: DownloadProgress())),
+      );
+      expect(tester.hasRunningAnimations, isTrue);
+      expect(find.byType(FractionallySizedBox), findsNothing);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('con animaciones desactivadas queda quieta', (
+      WidgetTester tester,
+    ) async {
+      await tester.pumpWidget(
+        MediaQuery(
+          data: const MediaQueryData(disableAnimations: true),
+          child: _wrap(const DownloadBar(progress: DownloadProgress())),
+        ),
+      );
+      expect(tester.hasRunningAnimations, isFalse);
+    });
   });
 }

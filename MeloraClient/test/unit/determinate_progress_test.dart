@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:melora_client/data/api/downloads_responses.dart';
+import 'package:melora_client/domain/track.dart';
 import 'package:melora_client/features/downloads/download_row_support.dart';
 
 DownloadListRow _row({
@@ -77,6 +78,20 @@ void main() {
       );
       expect(
         determinateProgress(_row(phase: 'validating', percent: 100)),
+        isNull,
+      );
+    });
+
+    test('las filas de listas usan el mismo criterio (I2)', () {
+      DownloadProgress listProgress(String? phase, double percent) =>
+          downloadProgressOfRow(_row(phase: phase, percent: percent));
+
+      expect(listProgress('postprocessing', 100).determinateFraction, isNull);
+      expect(listProgress('fetching', 42).determinateFraction, 0.42);
+      expect(
+        downloadProgressOfRow(
+          _row(state: 'validating', percent: 100),
+        ).determinateFraction,
         isNull,
       );
     });

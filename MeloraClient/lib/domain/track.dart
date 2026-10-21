@@ -48,6 +48,40 @@ enum Availability {
 /// Estado de reproducción de una pista. Eje independiente de [Availability].
 enum PlaybackState { idle, loading, playing, paused, error }
 
+/// Fases (`JobPhase`) en las que el avance no es medible aunque haya bytes:
+/// sondeo, posproceso, ingesta y validación.
+const Set<String> _unmeasurableDownloadPhases = <String>{
+  'probing',
+  'postprocessing',
+  'ingesting',
+  'validating',
+};
+
+/// Fracción 0-1 de una barra de descarga, o `null` si no hay progreso medible
+/// (D-225) y toca la barra indeterminada. Único criterio de las filas de
+/// Descargas y de las filas de listas.
+///
+/// [percentFraction] ya viene en 0-1. Si falta o no es finito se usa
+/// `bytesDone / bytesTotal` cuando `bytesTotal > 0`.
+double? measurableDownloadFraction({
+  required String? phase,
+  required String? state,
+  required double? percentFraction,
+  required int? bytesDone,
+  required int? bytesTotal,
+}) {
+  if (state == 'validating' || _unmeasurableDownloadPhases.contains(phase)) {
+    return null;
+  }
+  if (percentFraction != null && percentFraction.isFinite) {
+    return percentFraction.clamp(0.0, 1.0);
+  }
+  if (bytesTotal != null && bytesTotal > 0 && bytesDone != null) {
+    return (bytesDone / bytesTotal).clamp(0.0, 1.0);
+  }
+  return null;
+}
+
 /// Progreso de una descarga en curso. Todos los campos son opcionales:
 /// el cliente nunca inventa un dato que el mock (o, más adelante, el
 /// servidor) no proporcione.
@@ -58,13 +92,31 @@ class DownloadProgress {
     this.totalBytes,
     this.bytesPerSecond,
     this.etaSeconds,
+    this.phase,
+    this.state,
   });
 
+  /// De 0 a 1.
   final double? percent;
   final int? downloadedBytes;
   final int? totalBytes;
   final double? bytesPerSecond;
   final int? etaSeconds;
+
+  /// Fase y estado del trabajo; sólo sirven para decidir si la barra es
+  /// medible.
+  final String? phase;
+  final String? state;
+
+  /// Fracción de la barra, o `null` si es indeterminada (ver
+  /// [measurableDownloadFraction]).
+  double? get determinateFraction => measurableDownloadFraction(
+    phase: phase,
+    state: state,
+    percentFraction: percent,
+    bytesDone: downloadedBytes,
+    bytesTotal: totalBytes,
+  );
 
   DownloadProgress copyWith({
     double? percent,
@@ -72,6 +124,8 @@ class DownloadProgress {
     int? totalBytes,
     double? bytesPerSecond,
     int? etaSeconds,
+    String? phase,
+    String? state,
   }) {
     return DownloadProgress(
       percent: percent ?? this.percent,
@@ -79,6 +133,8 @@ class DownloadProgress {
       totalBytes: totalBytes ?? this.totalBytes,
       bytesPerSecond: bytesPerSecond ?? this.bytesPerSecond,
       etaSeconds: etaSeconds ?? this.etaSeconds,
+      phase: phase ?? this.phase,
+      state: state ?? this.state,
     );
   }
 
@@ -92,7 +148,9 @@ class DownloadProgress {
         other.downloadedBytes == downloadedBytes &&
         other.totalBytes == totalBytes &&
         other.bytesPerSecond == bytesPerSecond &&
-        other.etaSeconds == etaSeconds;
+        other.etaSeconds == etaSeconds &&
+        other.phase == phase &&
+        other.state == state;
   }
 
   @override
@@ -102,13 +160,15 @@ class DownloadProgress {
     totalBytes,
     bytesPerSecond,
     etaSeconds,
+    phase,
+    state,
   );
 
   @override
   String toString() =>
       'DownloadProgress(percent: $percent, downloadedBytes: $downloadedBytes, '
       'totalBytes: $totalBytes, bytesPerSecond: $bytesPerSecond, '
-      'etaSeconds: $etaSeconds)';
+      'etaSeconds: $etaSeconds, phase: $phase, state: $state)';
 }
 
 /// Ficha técnica honesta de un archivo de audio: solo lo que la fuente

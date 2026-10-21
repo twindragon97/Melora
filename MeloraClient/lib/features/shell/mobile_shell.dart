@@ -32,10 +32,10 @@ import '../../state/playback_controller.dart';
 import '../../state/session_controller.dart';
 import '../../state/toast_controller.dart';
 import '../../ui/nav_icon.dart';
-import '../downloads/live_updates_paused.dart' show DownloadsBadgeVisibility;
 import '../../ui/progress_strip.dart';
 import '../../ui/artwork_image.dart';
 import '../../ui/strings/app_strings.dart';
+import '../downloads/live_updates_paused.dart' show DownloadsBadgeVisibility;
 
 /// Alto de la barra de navegación del prototipo, sin contar el inset inferior
 /// del sistema.

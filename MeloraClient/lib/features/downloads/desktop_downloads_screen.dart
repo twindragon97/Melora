@@ -460,16 +460,7 @@ class _DownloadRow extends ConsumerWidget {
   String _meta() {
     final Availability availability = availabilityOfRow(row);
     if (availability == Availability.downloading) {
-      final double? percent = row.percent;
-      return AppStrings.desktopDownloadRowMeta(
-            DownloadProgress(
-              percent: percent == null ? null : percent / 100,
-              downloadedBytes: row.bytesDone,
-              totalBytes: row.bytesTotal,
-              bytesPerSecond: row.speedBps,
-              etaSeconds: row.etaS,
-            ),
-          ) ??
+      return AppStrings.desktopDownloadRowMeta(downloadProgressOfRow(row)) ??
           AppStrings.availabilityLabel(availability, MeloraShell.desktop);
     }
     return AppStrings.availabilityLabel(availability, MeloraShell.desktop);

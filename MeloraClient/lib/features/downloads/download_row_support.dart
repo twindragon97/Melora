@@ -42,37 +42,31 @@ String downloadRowSubtitle(DownloadListRow row) {
   ].join(' · ');
 }
 
-/// Fases (`JobPhase`) y estado en las que el avance no es medible aunque haya
-/// bytes: sondeo, posproceso, ingesta y validación.
-const Set<String> _unmeasurablePhases = <String>{
-  'probing',
-  'postprocessing',
-  'ingesting',
-  'validating',
-};
-
 /// Fracción 0-1 de la barra de una fila, o `null` si no hay progreso medible
-/// (D-225) y toca la barra indeterminada animada. Es el único criterio de las
-/// pantallas de Descargas.
+/// (D-225) y toca la barra indeterminada animada. Comparte criterio con las
+/// filas de listas vía [measurableDownloadFraction].
 ///
-/// El servidor manda `percent` de 0 a 100 (`routes/downloads.py::_percent`); si
-/// falta, se usa `bytesDone / bytesTotal` cuando `bytesTotal > 0`.
+/// El servidor manda `percent` de 0 a 100 (`routes/downloads.py::_percent`).
 double? determinateProgress(DownloadListRow row) {
-  if (row.rowState != DownloadRowState.downloading ||
-      row.state == 'validating' ||
-      _unmeasurablePhases.contains(row.phase)) {
+  if (row.rowState != DownloadRowState.downloading) {
     return null;
   }
+  return downloadProgressOfRow(row).determinateFraction;
+}
+
+/// El [DownloadProgress] de dominio (percent en 0-1) de una fila del servidor,
+/// con la fase y el estado que necesita el criterio de la barra.
+DownloadProgress downloadProgressOfRow(DownloadListRow row) {
   final double? percent = row.percent;
-  if (percent != null && percent.isFinite) {
-    return (percent / 100).clamp(0.0, 1.0);
-  }
-  final int? bytesTotal = row.bytesTotal;
-  final int? bytesDone = row.bytesDone;
-  if (bytesTotal != null && bytesTotal > 0 && bytesDone != null) {
-    return (bytesDone / bytesTotal).clamp(0.0, 1.0);
-  }
-  return null;
+  return DownloadProgress(
+    percent: percent == null ? null : percent / 100,
+    downloadedBytes: row.bytesDone,
+    totalBytes: row.bytesTotal,
+    bytesPerSecond: row.speedBps,
+    etaSeconds: row.etaS,
+    phase: row.phase,
+    state: row.state,
+  );
 }
 
 /// Identidad de una fila para sus acciones en vuelo: el job, o pista+variante

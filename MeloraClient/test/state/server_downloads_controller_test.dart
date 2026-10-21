@@ -528,6 +528,25 @@ void main() {
       },
     );
 
+    test('canal abierto y un error: la siguiente nunca baja de 30 s', () async {
+      repo.rows = <DownloadListRow>[_row('j1', DownloadRowState.queued)];
+      final ProviderContainer container = build();
+      (container.read(realtimeChannelControllerProvider.notifier)
+              as _FakeChannel)
+          .set(const RealtimeOpen());
+      showRows(container);
+      await pumpEventQueue();
+
+      repo.forced = const DownloadListFailure(DownloadsErrorCode.network);
+      scheduler.fireLast();
+      await pumpEventQueue();
+      expect(container.read(serverDownloadsProvider).hasError, isTrue);
+      expect(
+        scheduler.scheduled.last.delay,
+        greaterThanOrEqualTo(kFallbackIntervalChannelOpen),
+      );
+    });
+
     test('sin intervalo no se programa; al tenerlo, lee ya', () async {
       final ProviderContainer container = build(visible: false);
       showRows(container);

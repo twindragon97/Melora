@@ -250,7 +250,7 @@ class TrackTableRow extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: <Widget>[
           DownloadProgressBar(
-            fraction: progress.percent,
+            fraction: progress.determinateFraction,
             height: 4,
             trackColor: const Color(0x17FFFFFF),
             gradient: AppGradients.progressCyan,

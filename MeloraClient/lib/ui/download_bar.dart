@@ -33,7 +33,7 @@ class DownloadBar extends StatelessWidget {
       children: <Widget>[
         // Barra de 4 px con el degradado de progreso (`TrackRow.dc.html` L43).
         DownloadProgressBar(
-          fraction: progress.percent,
+          fraction: progress.determinateFraction,
           height: 4,
           trackColor: AppColors.progressTrack,
           gradient: AppGradients.progress,
