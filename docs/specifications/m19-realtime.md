@@ -351,7 +351,7 @@ listas sigan casando. Requisito de S8 (servidor) y de C7 (cliente).
     (c) ⊕ almacén con autoridad.
   - **f.** **`departed` sólo corrige un estado en curso** (2026-10-21, R16-B1): una entrada de
     `departed` se superpone a la fila de la página sólo si la página la trae en curso
-    (`queued`, `matching`, `downloading`), que es lo que el puente existe para tapar; si la
+    (`queued`, `matching`, `downloading`, `needs_pick`), que es lo que el puente existe para tapar; si la
     página ya la trae en un estado terminal (`available`, `not_available`, `failed`), manda la
     página, porque es una lectura posterior a la salida (p. ej. otro usuario descargó la pista
     que cancelé y ahora está en el pool). Igual en la superposición por lotes y por fila.

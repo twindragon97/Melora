@@ -1180,6 +1180,10 @@ bloquean y se dejan para el final:
    la trama final, `TCP_USER_TIMEOUT` en el socket, o `send_timeout` en el proxy inverso (M26).
 10. **Decodificar las fotos grandes en un isolate** en el cliente (A9-L2, R14-M3): una foto de
     10 000 filas son ~4,6 MiB de JSON decodificados en el isolate principal.
+11. **Sondeo por job de la descarga externa** (auditoría de C9d, A17-H2): con
+    `ExternalDownloadPollRetry` el sondeo lento sigue sin tope, y `_pollsInFlight` no se vacía al
+    cambiar la generación. Con el canal y el almacén mandando, el sondeo por job sólo cubre la
+    fila sin autoridad: candidato a retirarse entero.
 
 ## Dudosos, que el owner decida si son mejoras
 

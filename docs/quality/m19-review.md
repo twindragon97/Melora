@@ -87,6 +87,24 @@ pasan por el almacén; la guarda por usuario cubre las respuestas tardías; nada
 un delta sin foto previa marca «filas cargadas» (se hará que sólo cuente con foto previa en la
 próxima pieza de cliente) y falta una prueba de widget de R5-L1 en `detail_scaffold`.
 
+## R17 · Re-cierre: cliente C9d-1…C9d-5 (2026-10-21)
+
+**Almacén** (C9d-1, C9d-5): **revisión PASS**. **Filas externas** (C9d-2, C9d-3, C9d-3b,
+C9d-4): **revisión BLOCK** por C9d-3; C9d-2, C9d-3b y C9d-4 bien. **Auditoría de C9d: PASS.**
+El orden de las filas de la foto REST y la del canal es el mismo (`merge_download_rows` en
+`downloads_feed_reader.py` y en la ruta REST).
+
+| id | origen | sev. | hallazgo | decisión |
+|---|---|---|---|---|
+| R17-M1 | rev. ext. | media, bloq. | en las dos pantallas de búsqueda un `watchRowDownloadOverlay` exterior reaplica el almacén sobre el «en cola» de la petición en vuelo: con `departed` o fila `failed`, Download muerto mientras vuela | **C9e-1**: quitar el overlay exterior (`watchExternalItem` ya lo aplica) y prueba de búsqueda |
+| R17-M2 | rev. ext. | media | Download sobre una fila externa `failed` llega al servidor con `on_failed=skip` ⇒ `previous_failure_skipped`, aviso que remite a un Retry que la fila no tiene. **Heredado de M14** (las filas del proveedor en `failed` ya ofrecían Download) | **C9e-4**: según D-82 / ADR-0005 §16.1, `failed` ofrece **Try again**: la fila externa `failed` con fila viva en el almacén reintenta esa fila (`ServerDownloadsController.retry`) |
+| R17-S1 / A17-L1 | rev. ext. + aud. | baja | `paintedAvailability` hace depender la guarda de la interfaz y es redundante (el botón sólo existe en `failed`/`notAvailable`; el servidor converge en el job activo propio sin cuota); tras el 202 puede volver a verse la fila vieja y repetirse la petición | **C9e-2**: la guarda sólo bloquea lo que está en vuelo; fuera `paintedAvailability` y `_blocksNewRequest`. Residual aceptado: la ventana hasta el delta del canal (servidor idempotente, 10/min) |
+| R17-B3 | rev. ext. | baja | `_stopPolling` antes de saber si la petición sale: si falla, el job deja de sondearse | **C9e-2**: parar el sondeo viejo tras el éxito |
+| A17-H1 | aud. | hipótesis | un `_poll` en vuelo del job viejo que vuelve tras arrancar el nuevo cancela el sondeo nuevo y escribe el estado viejo | **C9e-3**: el resultado de un sondeo se descarta si su `jobId` ya no es el actual de ese `videoId` |
+| R17-B1 | rev. ext. | baja | `needsPick` cuenta como en curso en el código y no en la regla f | Spec §3 regla f enmendada |
+| R17-L1..L3, B2 | rev. | baja | título de prueba desactualizado (`:842`); la prueba de `departed` vacío ya no distingue (`:862`); dos docstrings imprecisos; la rama sin almacén pinta `failed` sin acciones | **C9e-5** |
+| A17-H2 | aud. | hipótesis, previa | sondeo lento sin tope con `PollRetry`; `_pollsInFlight` no se vacía al cambiar la generación | `improvements.md` |
+
 ## R16 · Re-cierre: cliente C9a…C9c-c y S9f (2026-10-21)
 
 **C9a + C9b + S9f** (`47b9e67`, `b219183`, `3c1deae`): **revisión BLOCK** (C9b); C9a y S9f
