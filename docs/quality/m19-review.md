@@ -87,6 +87,19 @@ pasan por el almacén; la guarda por usuario cubre las respuestas tardías; nada
 un delta sin foto previa marca «filas cargadas» (se hará que sólo cuente con foto previa en la
 próxima pieza de cliente) y falta una prueba de widget de R5-L1 en `detail_scaffold`.
 
+## R20 · Re-cierre: C9g (2026-10-21)
+
+`ceaddaa`: **revisión PASS, auditoría PASS.** Con esto todo el árbol que se entrega al owner
+(hasta `ceaddaa`) está revisado y auditado. Desplegado: imagen de `api` y `worker` reconstruida,
+base de desarrollo en `0034` (el worker lo confirma), código de S9e/S10 comprobado dentro del
+contenedor; cliente Windows Release compilado.
+
+| id | origen | sev. | hallazgo | decisión |
+|---|---|---|---|---|
+| R20-B1 | rev. | baja | la píldora Try again de la fila externa no se pinta deshabilitada mientras el reintento vuela (el segundo toque no hace nada); Descargas sí usa `watchDownloadRowBusy` | Aceptado; mejora |
+| R20-B2 | rev. | baja | si la fila de la búsqueda se desmonta antes de la respuesta, un rechazo no avisa | Aceptado (mismo criterio que Descargas) |
+| R20-N1 | rev. | nit | el comentario de `handleExternalAction` dice «por `ServerDownloadsController.retry`»; ahora va por `runDownloadRowAction` | Siguiente pieza de cliente |
+
 ## R19 · Re-cierre: S10, S10-IT, C9f-2, C9f-1 (2026-10-21)
 
 `ae9d0a5..0f2cf18`: **revisión PASS, auditoría PASS.** Sin bucle por `previous_failure_skipped`
