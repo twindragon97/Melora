@@ -15,6 +15,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 
+from melora.acquisition.service import OnFailedPolicy
 from melora.identity.permission_store import EffectivePermissions
 from melora.identity.permissions import Permission
 from melora.identity.session_validation import AuthenticatedSession
@@ -51,14 +52,21 @@ class _FakeHandler:
 
     def __init__(self) -> None:
         self.calls: list[tuple[UUID, str]] = []
+        self.policies: list[OnFailedPolicy] = []
         self.gate: asyncio.Event | None = None
         self.started = asyncio.Event()
         self.error: Exception | None = None
 
     async def __call__(
-        self, user_id: UUID, session_id: UUID, video_id: str, request_id: str | None
+        self,
+        user_id: UUID,
+        session_id: UUID,
+        video_id: str,
+        request_id: str | None,
+        on_failed: OnFailedPolicy,
     ) -> JSONResponse:
         self.calls.append((user_id, video_id))
+        self.policies.append(on_failed)
         self.started.set()
         if self.gate is not None:
             await self.gate.wait()
@@ -218,3 +226,26 @@ async def test_registry_released_after_cancellation() -> None:
         await first
     harness.handler.gate = None
     assert (await harness.click()).status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_without_on_failed_handler_gets_skip() -> None:
+    harness = _Harness()
+    assert (await harness.click()).status_code == 200
+    assert harness.handler.policies == [OnFailedPolicy.SKIP]
+
+
+@pytest.mark.asyncio
+async def test_on_failed_retry_reaches_handler() -> None:
+    harness = _Harness()
+    response = await harness.client.post(_URL, json={"video_id": _VIDEO_ID, "on_failed": "retry"})
+    assert response.status_code == 200
+    assert harness.handler.policies == [OnFailedPolicy.RETRY]
+
+
+@pytest.mark.asyncio
+async def test_unknown_on_failed_is_422_and_handler_not_called() -> None:
+    harness = _Harness()
+    response = await harness.client.post(_URL, json={"video_id": _VIDEO_ID, "on_failed": "bogus"})
+    assert response.status_code == 422
+    assert harness.handler.calls == []

@@ -29,6 +29,7 @@ from melora.acquisition.models import RequesterOrigin
 from melora.acquisition.service import (
     ActiveRequestQuotaExceededError,
     AcquisitionService,
+    OnFailedPolicy,
     TrackIdentityNotConfirmedError,
     TrackNotFoundError,
     VariantKeyMismatchError,
@@ -179,10 +180,15 @@ class SearchResultClick:
         self._materialize = materialize
 
     async def __call__(
-        self, user_id: UUID, session_id: UUID, video_id: str, request_id: str | None
+        self,
+        user_id: UUID,
+        session_id: UUID,
+        video_id: str,
+        request_id: str | None,
+        on_failed: OnFailedPolicy = OnFailedPolicy.SKIP,
     ) -> JSONResponse:
         try:
-            return await self._handle(user_id, session_id, video_id)
+            return await self._handle(user_id, session_id, video_id, on_failed)
         except DatabaseUnavailableError:
             logger.error(
                 "downloads.search_result: base de datos no disponible (request_id=%s)",
@@ -211,7 +217,9 @@ class SearchResultClick:
             assert response is not None  # las nueve clases están cubiertas arriba
             return response
 
-    async def _handle(self, user_id: UUID, session_id: UUID, video_id: str) -> JSONResponse:
+    async def _handle(
+        self, user_id: UUID, session_id: UUID, video_id: str, on_failed: OnFailedPolicy
+    ) -> JSONResponse:
         await self._read_cap(user_id)
         await self._acquisition.ensure_quota_available(user_id=user_id)
 
@@ -228,6 +236,7 @@ class SearchResultClick:
             variant_key=variant_key,
             user_id=user_id,
             origin=RequesterOrigin.EXPLICIT_DOWNLOAD,
+            on_failed=on_failed,
         )
         return await ensured_availability_response(
             self._acquisition,

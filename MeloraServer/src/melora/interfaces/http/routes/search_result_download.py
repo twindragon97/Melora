@@ -25,6 +25,7 @@ from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
+from melora.acquisition.service import OnFailedPolicy
 from melora.identity.permissions import Permission
 from melora.identity.session_validation import AuthenticatedSession
 from melora.interfaces.http.authentication import require_session
@@ -39,15 +40,18 @@ _VIDEO_ID_PATTERN = r"^[A-Za-z0-9_-]{11}$"
 #: Un segundo clic simultáneo se rechaza con este código estable.
 CLICK_IN_FLIGHT_CODE = "search_result_click_in_flight"
 
-#: El manejador recibe (usuario, sesión, `video_id`, `request_id`) y devuelve la
+#: El manejador recibe (usuario, sesión, `video_id`, `request_id`, `on_failed`) y devuelve la
 #: respuesta HTTP final. La sesión es para la auditoría; el `request_id`, para el problem+json.
-SearchResultClickHandler = Callable[[UUID, UUID, str, str | None], Awaitable[JSONResponse]]
+SearchResultClickHandler = Callable[
+    [UUID, UUID, str, str | None, OnFailedPolicy], Awaitable[JSONResponse]
+]
 
 
 class SearchResultBody(BaseModel):
     model_config = {"extra": "forbid"}
 
     video_id: str = Field(pattern=_VIDEO_ID_PATTERN)
+    on_failed: OnFailedPolicy = OnFailedPolicy.SKIP
 
 
 class InFlightClicks:
@@ -120,7 +124,7 @@ def build_search_result_download_router(
             )
         try:
             return await click_handler(
-                session.user_id, session.session_id, body.video_id, request_id
+                session.user_id, session.session_id, body.video_id, request_id, body.on_failed
             )
         finally:
             registry.release(session.user_id)

@@ -11,6 +11,7 @@ from fastapi.responses import JSONResponse
 
 from melora.acquisition.models import JobState
 from melora.acquisition.service import (
+    OnFailedPolicy,
     ActiveRequestQuotaExceededError,
     EnsuredAvailability,
     EnsureOutcome,
@@ -119,7 +120,9 @@ class _Rig:
             failure_reason=None,
         )
 
-    async def click(self) -> JSONResponse:
+    async def click(self, on_failed: OnFailedPolicy | None = None) -> JSONResponse:
+        if on_failed is not None:
+            return await self.handler(_USER, _SESSION, _VIDEO_ID, "req-1", on_failed)
         return await self.handler(_USER, _SESSION, _VIDEO_ID, "req-1")
 
 
@@ -267,3 +270,17 @@ async def test_joining_a_running_job_looks_like_a_fresh_admission() -> None:
     assert download["percent"] is None
     assert download["failure_reason"] is None
     assert download["variant_key"] == _VARIANT_KEY
+
+
+@pytest.mark.asyncio
+async def test_ensure_playable_gets_skip_when_click_does_not_say() -> None:
+    rig = _Rig()
+    await rig.click()
+    assert rig.ensure_calls[0]["on_failed"] == OnFailedPolicy.SKIP
+
+
+@pytest.mark.asyncio
+async def test_ensure_playable_gets_retry_when_click_asks_for_it() -> None:
+    rig = _Rig()
+    await rig.click(OnFailedPolicy.RETRY)
+    assert rig.ensure_calls[0]["on_failed"] == OnFailedPolicy.RETRY
