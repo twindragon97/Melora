@@ -19,3 +19,21 @@ rediseño; las tres decisiones de producto que salieron las tomó el owner (D-23
 | D1-R-M6 | rev. | media | una solicitud nueva durante la pausa propia nace `paused` | **D-234**: arranca |
 | D1-R-M7, M8, L1..L9 | rev. | media/baja | cancelar una suelta que está en un lote; arnés sin repartir en piezas; aserciones que faltan; identidad de rotar sin escritura; envejecimiento de lotes frente a sueltas; `weight` sin escritor; fila uss obligatoria; centinela; freno y lo que ya descarga | ADR; L8 ⇒ **D-235** |
 | D1-A-X1..X6 | aud. | hipótesis | vídeo elegido que dispara el freno de una vez; texto del vídeo en stderr; envejecimiento frente al tope; usuario sin fila uss; ¿`melora_owner` superusuario?; `RAISE` con datos de usuario | ADR: buscar sólo en líneas `ERROR:`/`HTTP Error NNN:`; tope también para envejecidos; invariante de fila; comprobar el rol; `RAISE` sin datos de usuario; X1 se mide en el paquete |
+
+## D2 · Re-cierre del diseño: ADR-0028 corregido (`0237917`, 2026-10-21)
+
+**Re-revisión: BLOCK acotado. Re-auditoría: BLOCK acotado.** D1 cerrado salvo A-H1, que vuelve en
+D2-1/D2-2. Lo de las filas «a corregir en el ADR» bloquea la especificación; lo de «en la spec» no.
+
+| id | origen | sev. | hallazgo | decisión |
+|---|---|---|---|---|
+| D2-1 | rev. | alta | con varios slots por proceso todos comparten `worker_id`: el informe y el cierre de un slot cuya lease venció pueden gastar el informe del intento nuevo del otro slot y cerrarlo con su resultado; el intento nuevo queda abierto para siempre | ADR: `p_attempt_no` en `melora_scheduler_report` (`attempt_no = p_attempt_no AND ended_at IS NULL`) y la misma condición en las sentencias de cierre; prueba específica con el slot viejo vivo; firma en la enmienda de ADR-0003 |
+| D2-2 | rev. + aud. | alta | `melora_worker` conserva `UPDATE` de tabla entera sobre `job_attempt` y `acquisition_job`: puede reescribir `scheduler_outcome`, `started_at`, `locked_by`, `lease_expires_at`, `error_class`, que son las ataduras de A-H1 | ADR: `UPDATE` por columnas, sólo las de resultado (comprobar reaper y M19); revisar `acquisition_job` igual |
+| D2-3 | rev. | media | el anclaje escribe filas `user_scheduler_state` con la clave 4 y sin `NOWAIT`, antes de las solicitudes: invierte el orden de §2.5 y espera con la clave 4 | ADR: `FOR UPDATE SKIP LOCKED` en el anclaje (ese usuario no se re-ancla esa vez) y §2.5 lo nombra |
+| D2-4 | rev. | media | D-236 puede olvidar la escalada con el freno aún activo (con la fixture de I17 rompe la recuperación) | ADR: olvidar sólo con `brake_until ≤ t`, contando la hora desde el fin del freno |
+| D2-5 | aud. | media | un solo usuario puede frenar la instancia una y otra vez con `rate_limited`/`bot_check` (vídeo que siempre da 403 + «Try again» reinicia los intentos); la frase de Consequences sobre la cota es falsa | ADR: la exclusión por job también para `rate_limited`/`bot_check` (un job que ya dio señal dentro de `brake_decay_s` frena sólo a nivel base); escalar exige señales de ≥ 2 jobs distintos; corregir Consequences |
+| D2-6 | aud. | baja-media | D-233 se filtra por `queue_position` (`#n`), por `Q`/`rotate` (409 frente a rotar) y por `reprioritize_own` | ADR: para solicitantes `paused`, `Q`, `queue_position` y acciones sobre la disponibilidad **proyectada**: ninguna fila «Paused by you» lleva `#n` ni `reprioritize_own`, y rotar una `paused` da siempre lo mismo |
+| D2-7 | aud. | baja | `HTTP Error NNN:` se busca en todo el stderr | ADR: también sólo en líneas `ERROR:` |
+| D2-8 | aud. | baja | la racha cuenta usuarios «con cualquier solicitud» | ADR: sólo solicitantes `active`/`paused` en el momento del informe |
+| D2-9 | rev. | baja | «excluye E» sin precisar; texto viejo (cabecera D-227 a D-235, párrafo R-M7, punto 3 de «Qué queda abierto»); sin prueba de D-237 | ADR: precisar (se salta el usuario entero en esa llamada); texto; añadir a I13 con un segundo usuario |
+| D2-S | rev. + aud. | — | qué ve el pausado si el job compartido termina `failed`; el worker valida el nombre del evento de salud contra una tupla y no registra la lista de la racha; D-237 filtra por `user_id` del lote; nota de inanición `NOWAIT`; el informe retiene la fila global | **En la spec** |
