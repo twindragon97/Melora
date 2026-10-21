@@ -1,7 +1,7 @@
-// Álbum externo vivo (M10 v2 C2): tras pedir una descarga desde la página, el
-// sondeo de `track-rows/lookup` sustituye la fila del proveedor por la del
-// catálogo y mueve el recuadro de estado, sin volver a pedir la página al
-// proveedor, y se para solo cuando no queda nada vivo.
+// Álbum externo (M10 v2 C2, M19 C8): tras pedir una descarga desde la página,
+// `track-rows/lookup` sustituye la fila del proveedor por la del catálogo y
+// mueve el recuadro de estado, sin volver a pedir la página al proveedor y sin
+// sondeo propio: las relecturas las pide la foto del canal.
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -18,6 +18,7 @@ import 'package:melora_client/domain/session.dart';
 import 'package:melora_client/domain/track.dart' show Availability;
 import 'package:melora_client/domain/user.dart' show Permission;
 import 'package:melora_client/features/search/external_album_screen.dart';
+import 'package:melora_client/state/external_album_live_rows.dart';
 import 'package:melora_client/state/external_download_controller.dart';
 import 'package:melora_client/state/playback_controller.dart';
 import 'package:melora_client/state/server_catalog_controller.dart'
@@ -84,7 +85,7 @@ class _Harness {
 
   final FakeExternalPageRepository pages;
 
-  /// Pulsos que el sondeo ha pedido programar y la prueba dispara a mano.
+  /// Programaciones pedidas al planificador: la página ya no debe hacer ninguna.
   final List<void Function()> polls;
   final ProviderContainer container;
 }
@@ -172,7 +173,8 @@ String _chip(int count, Availability availability) =>
 void main() {
   for (final MeloraShell shell in MeloraShell.values) {
     group('${shell.name}:', () {
-      testWidgets('un pulso cambia la fila externa por la del catálogo', (
+      testWidgets('pedir consulta una vez y la relectura del canal cambia la '
+          'fila externa por la del catálogo, sin sondeo propio', (
         tester,
       ) async {
         final _Harness harness = await _pump(tester, shell);
@@ -185,7 +187,7 @@ void main() {
         ];
         await _requestNine(tester);
 
-        // Un pulso inmediato al pedir, antes de cualquier temporizador.
+        // Una consulta inmediata al pedir, antes de cualquier relectura.
         expect(harness.pages.lookupCalls.length, 1);
         expect(harness.pages.lookupCalls.single, <String>[
           _videoNine,
@@ -193,48 +195,22 @@ void main() {
         ]);
         expect(find.text(_chip(1, Availability.downloading)), findsOneWidget);
         expect(find.text(_chip(1, Availability.notAvailable)), findsOneWidget);
-        expect(harness.polls.length, 1);
+        expect(harness.polls, isEmpty, reason: 'sin sondeo propio (C8)');
 
-        harness.polls.single();
+        // Una foto del canal (C7d) relee por `lookup`.
+        harness.container
+            .read(externalAlbumLiveRowsProvider(_browseId).notifier)
+            .reread();
         await tester.pumpAndSettle();
 
         expect(harness.pages.lookupCalls.length, 2);
         expect(find.text(_chip(2, Availability.available)), findsOneWidget);
         expect(find.text(_chip(1, Availability.notAvailable)), findsOneWidget);
         expect(find.text('Nine'), findsOneWidget);
+        expect(harness.polls, isEmpty);
       });
 
-      testWidgets('sin nada vivo no se programa otro pulso', (tester) async {
-        final _Harness harness = await _pump(tester, shell);
-        harness.pages.lookupResults = [
-          _lookup({_videoNine: _catalogRow('t-9', 'Nine', 'downloading')}),
-          _lookup({_videoNine: _catalogRow('t-9', 'Nine', 'available')}),
-        ];
-        await _requestNine(tester);
-        harness.polls.single();
-        await tester.pumpAndSettle();
-
-        expect(harness.polls.length, 1);
-      });
-
-      testWidgets('un pulso que llega tras salir de la pantalla se ignora', (
-        tester,
-      ) async {
-        final _Harness harness = await _pump(tester, shell);
-        harness.pages.lookupResults = [
-          _lookup({_videoNine: _catalogRow('t-9', 'Nine', 'downloading')}),
-        ];
-        await _requestNine(tester);
-        expect(harness.polls.length, 1);
-
-        await tester.pumpWidget(const SizedBox.shrink());
-        harness.polls.single();
-        await tester.pump();
-
-        expect(harness.pages.lookupCalls.length, 1);
-      });
-
-      testWidgets('sondear no vuelve a pedir la página al proveedor', (
+      testWidgets('relear no vuelve a pedir la página al proveedor', (
         tester,
       ) async {
         final _Harness harness = await _pump(tester, shell);
@@ -247,7 +223,9 @@ void main() {
             .read(externalDownloadCompletionsProvider.notifier)
             .increment();
         await tester.pumpAndSettle();
-        harness.polls.single();
+        harness.container
+            .read(externalAlbumLiveRowsProvider(_browseId).notifier)
+            .reread();
         await tester.pumpAndSettle();
 
         expect(harness.pages.albumCalls, <String>[_browseId]);

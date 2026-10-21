@@ -2,12 +2,9 @@
 ///
 /// La página sale del proveedor y gasta cupo cada vez que se pide, así que no
 /// se vuelve a pedir para enterarse del lote. En su lugar el lote se adopta de
-/// la respuesta de crear o cancelar y se sondea con `GET /me/bulk-downloads/{id}`
-/// (sólo base de datos) mientras esté activo, con la misma rampa y pausa que el
-/// resto de sondeos de descargas.
-///
-/// Nunca cambia de estado de forma síncrona desde `build` de un widget: el
-/// primer tick llega por el planificador, no por [track].
+/// la respuesta de crear o cancelar y se relee con `GET /me/bulk-downloads/{id}`
+/// (sólo base de datos) cuando la relectura de cabecera lo pide ([refresh]).
+/// No hay sondeo propio (M19 C8): los cambios del lote llegan por el almacén.
 library;
 
 import 'dart:async';
@@ -16,12 +13,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../data/api/bulk_downloads_repository.dart';
 import 'download_sync_store.dart';
-import 'server_catalog_controller.dart'
-    show albumPollSchedulerProvider, pollBackoffDelay, pollRampUpDelay;
 import 'session_controller.dart';
 
 /// Estado de lote que el servidor ya no conoce o no deja leer: se da por
-/// terminado para no sondear para siempre un lote que nadie va a poder cancelar.
+/// terminado para no tratar como vivo un lote que nadie va a poder cancelar.
 const BulkState _unreachableBulkState = BulkState.cancelled;
 
 class ExternalAlbumBulk extends Notifier<ActiveBulk?> {
@@ -32,10 +27,8 @@ class ExternalAlbumBulk extends Notifier<ActiveBulk?> {
   /// El lote conocido: el de la página al abrirla, o el último adoptado o leído.
   ActiveBulk? _known;
 
-  /// Cada programación sube éste: un tick con un número viejo se ignora.
-  int _tickGeneration = 0;
-  int _rampUpIndex = 0;
-  int _consecutiveErrors = 0;
+  /// Cada lectura sube éste: una respuesta con un número viejo se ignora.
+  int _readGeneration = 0;
   bool _isPaused = false;
 
   @override
@@ -44,11 +37,9 @@ class ExternalAlbumBulk extends Notifier<ActiveBulk?> {
     // Riverpod reconstruye esta misma instancia, así que los campos no se
     // reinician solos y el lote del usuario anterior seguiría "conocido".
     ref.onDispose(() {
-      _tickGeneration++;
+      _readGeneration++;
       _known = null;
       _isPaused = false;
-      _rampUpIndex = 0;
-      _consecutiveErrors = 0;
     });
     ref.watch(sessionControllerProvider.select((s) => s.user?.id));
     return null;
@@ -60,7 +51,6 @@ class ExternalAlbumBulk extends Notifier<ActiveBulk?> {
       return;
     }
     _known = pageBulk;
-    _scheduleNext();
   }
 
   /// Adopta el lote que devolvió crear (o unirse) o cancelar.
@@ -68,14 +58,11 @@ class ExternalAlbumBulk extends Notifier<ActiveBulk?> {
     final ActiveBulk adopted = ActiveBulk(id: bulk.id, state: bulk.state);
     _known = adopted;
     state = adopted;
-    _rampUpIndex = 0;
-    _consecutiveErrors = 0;
-    _scheduleNext();
   }
 
   void pause() {
     _isPaused = true;
-    _tickGeneration++;
+    _readGeneration++;
   }
 
   /// Al volver a primer plano lo visible es viejo: se pregunta ya.
@@ -85,7 +72,7 @@ class ExternalAlbumBulk extends Notifier<ActiveBulk?> {
     }
     _isPaused = false;
     if (_isActive) {
-      unawaited(_poll());
+      unawaited(_read());
     }
   }
 
@@ -94,7 +81,7 @@ class ExternalAlbumBulk extends Notifier<ActiveBulk?> {
   /// se actualiza leyendo el lote. En pausa, no hace nada. Sin lote conocido o
   /// con uno que ya no está activo, adopta el lote activo de este álbum que el
   /// almacén ya tenga, aunque su id sea otro (uno lanzado desde otro
-  /// dispositivo, o uno nuevo tras acabar el anterior), y arranca su sondeo.
+  /// dispositivo, o uno nuevo tras acabar el anterior).
   void refresh() {
     if (_isPaused) {
       return;
@@ -103,7 +90,7 @@ class ExternalAlbumBulk extends Notifier<ActiveBulk?> {
       return;
     }
     if (_known != null) {
-      unawaited(_poll());
+      unawaited(_read());
     }
   }
 
@@ -125,9 +112,6 @@ class ExternalAlbumBulk extends Notifier<ActiveBulk?> {
       if (found.state.isActive) {
         _known = found;
         state = found;
-        _rampUpIndex = 0;
-        _consecutiveErrors = 0;
-        _scheduleNext();
         return true;
       }
     }
@@ -136,39 +120,21 @@ class ExternalAlbumBulk extends Notifier<ActiveBulk?> {
 
   bool get _isActive => _known?.state.isActive ?? false;
 
-  void _scheduleNext() {
-    if (_isPaused || !_isActive) {
-      return;
-    }
-    final Duration delay = _consecutiveErrors > 0
-        ? pollBackoffDelay(_consecutiveErrors)
-        : pollRampUpDelay(_rampUpIndex++);
-    _tickGeneration++;
-    final int tickGeneration = _tickGeneration;
-    ref.read(albumPollSchedulerProvider)(delay, () {
-      if (!ref.mounted || tickGeneration != _tickGeneration || _isPaused) {
-        return;
-      }
-      unawaited(_poll());
-    });
-  }
-
-  Future<void> _poll() async {
+  Future<void> _read() async {
     final ActiveBulk? known = _known;
     final String? baseUrl = ref.read(sessionControllerProvider).server?.url;
     if (known == null || baseUrl == null) {
       return;
     }
-    final int generation = ++_tickGeneration;
+    final int generation = ++_readGeneration;
     final BulkDownloadsResult<BulkSummary> result = await ref
         .read(bulkDownloadsRepositoryProvider)
         .get(baseUrl: baseUrl, bulkId: known.id);
-    if (!ref.mounted || generation != _tickGeneration) {
+    if (!ref.mounted || generation != _readGeneration) {
       return;
     }
     switch (result) {
       case BulkDownloadsSuccess(:final value):
-        _consecutiveErrors = 0;
         _known = ActiveBulk(id: known.id, state: value.state);
         state = _known;
       case BulkDownloadsFailure(:final code):
@@ -176,11 +142,9 @@ class ExternalAlbumBulk extends Notifier<ActiveBulk?> {
             code == BulkDownloadsErrorCode.forbidden) {
           _known = ActiveBulk(id: known.id, state: _unreachableBulkState);
           state = _known;
-        } else {
-          _consecutiveErrors++;
         }
+        // Otro fallo: se queda lo conocido hasta la próxima relectura.
     }
-    _scheduleNext();
   }
 }
 

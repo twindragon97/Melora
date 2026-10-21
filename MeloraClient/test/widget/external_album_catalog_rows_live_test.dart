@@ -1,8 +1,8 @@
 // Álbum externo vivo, filas del catálogo (M10 v2 C2b): una pista que el
 // servidor ya casó pero sin audio se descarga por el camino del catálogo
-// (`POST /me/downloads`). Con `video_id` en la fila, el sondeo de
-// `track-rows/lookup` la sigue y mueve el recuadro de estado; sin él, la fila
-// no se sondea.
+// (`POST /me/downloads`). Con `video_id` en la fila, `track-rows/lookup` la
+// sigue (al pedir y en cada foto del canal) y mueve el recuadro de estado; sin
+// él, la fila no se consulta.
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -25,7 +25,10 @@ import 'package:melora_client/features/search/external_album_screen.dart';
 import 'package:melora_client/state/external_download_controller.dart'
     show downloadTickSchedulerProvider;
 import 'package:melora_client/state/external_album_live_rows.dart'
-    show catalogDownloadRequestedProvider;
+    show
+        ExternalAlbumLiveRows,
+        catalogDownloadRequestedProvider,
+        externalAlbumLiveRowsProvider;
 import 'package:melora_client/state/playback_controller.dart';
 import 'package:melora_client/state/server_catalog_controller.dart'
     show albumPollSchedulerProvider;
@@ -223,10 +226,14 @@ Future<void> _requestThroughCatalog(WidgetTester tester) async {
 String _chip(int count, Availability availability) =>
     '$count ${AppStrings.availabilityLabel(availability, MeloraShell.mobile)}';
 
+ExternalAlbumLiveRows _liveRows(WidgetTester tester) =>
+    ProviderScope.containerOf(
+      tester.element(find.byType(ExternalAlbumScreen)),
+    ).read(externalAlbumLiveRowsProvider(_browseId).notifier);
+
 void main() {
-  testWidgets('la descarga por el catálogo se sondea y el recuadro se mueve', (
-    tester,
-  ) async {
+  testWidgets('la descarga por el catálogo consulta y el recuadro se mueve '
+      'con la relectura del canal', (tester) async {
     final _Harness harness = await _pump(tester, videoId: _catalogVideoId);
     expect(find.text(_chip(1, Availability.notAvailable)), findsOneWidget);
     harness.pages.lookupResults = [
@@ -238,64 +245,39 @@ void main() {
 
     expect(harness.pages.lookupCalls.single, <String>[_catalogVideoId]);
     expect(find.text(_chip(1, Availability.downloading)), findsOneWidget);
-    expect(harness.polls.length, 1);
 
-    harness.polls.single();
+    _liveRows(tester).reread();
     await tester.pumpAndSettle();
 
     expect(harness.pages.lookupCalls.length, 2);
     // Todo disponible: el recuadro de estado desaparece.
     expect(find.text(_chip(1, Availability.downloading)), findsNothing);
     expect(find.text(_chip(1, Availability.notAvailable)), findsNothing);
-    // Nada vivo: no se programa otro pulso.
-    expect(harness.polls.length, 1);
+    expect(harness.polls, isEmpty, reason: 'sin sondeo propio (C8)');
   });
 
-  testWidgets('abrir la página con una fila descargando consulta y sondea', (
-    tester,
-  ) async {
+  testWidgets('abrir la página con una fila descargando no consulta ni '
+      'programa nada; la foto del canal sí relee', (tester) async {
     final _Harness harness = await _pump(
       tester,
       videoId: _catalogVideoId,
       rowState: 'downloading',
       configure: (FakeExternalPageRepository pages) =>
-          pages.lookupResults = [_lookup('downloading'), _lookup('available')],
+          pages.lookupResults = [_lookup('available')],
     );
 
-    expect(harness.pages.lookupCalls.length, 1);
-    expect(harness.polls.length, 1);
-    harness.polls.single();
+    expect(harness.pages.lookupCalls, isEmpty);
+    expect(harness.polls, isEmpty);
+
+    _liveRows(tester).reread();
     await tester.pumpAndSettle();
-    expect(harness.pages.lookupCalls.length, 2);
+
+    expect(harness.pages.lookupCalls.length, 1);
     expect(find.text(_chip(1, Availability.downloading)), findsNothing);
   });
 
-  testWidgets('salir y volver a mitad de descarga reanuda el sondeo', (
-    tester,
-  ) async {
-    final ValueNotifier<bool> isShown = ValueNotifier<bool>(true);
-    final _Harness harness = await _pump(
-      tester,
-      videoId: _catalogVideoId,
-      rowState: 'downloading',
-      isShown: isShown,
-      configure: (FakeExternalPageRepository pages) =>
-          pages.lookupResults = [_lookup('downloading')],
-    );
-    expect(harness.pages.lookupCalls.length, 1);
-
-    isShown.value = false;
-    await tester.pump();
-    isShown.value = true;
-    await tester.pump();
-    await tester.pump();
-
-    expect(harness.pages.lookupCalls.length, 2);
-    expect(harness.polls, isNotEmpty);
-  });
-
-  testWidgets('una descarga de una fila que el sondeo trajo al catálogo '
-      'dispara una consulta', (tester) async {
+  testWidgets('una descarga de una fila que la consulta trajo al catálogo '
+      'dispara otra consulta', (tester) async {
     final Map<String, dynamic> otherJson = _catalogRowJson(
       state: 'not_available',
       videoId: _catalogVideoId,
@@ -316,6 +298,8 @@ void main() {
         ),
       ],
     );
+    _liveRows(tester).reread();
+    await tester.pump();
     final int callsBefore = harness.pages.lookupCalls.length;
 
     ProviderScope.containerOf(
@@ -338,19 +322,20 @@ void main() {
         pages.lookupResults = [_lookup('downloading')];
       },
     );
+    _liveRows(tester).reread();
+    await tester.pump();
     expect(harness.pages.lookupCalls.length, 1);
     // El fallo se informa (FlutterError.reportError), no se traga.
     expect(tester.takeException(), isNotNull);
-    // El retroceso tras el error programó otro pulso.
-    expect(harness.polls.length, 1);
 
-    harness.polls.single();
+    _liveRows(tester).reread();
     await tester.pumpAndSettle();
 
     expect(harness.pages.lookupCalls.length, 2);
+    expect(harness.polls, isEmpty);
   });
 
-  testWidgets('una fila del catálogo sin video_id no se sondea', (
+  testWidgets('una fila del catálogo sin video_id no se consulta', (
     tester,
   ) async {
     final _Harness harness = await _pump(tester);

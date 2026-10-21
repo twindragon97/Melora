@@ -1,5 +1,5 @@
 // `ExternalAlbumBulk` por usuario (R1d-L3 / R2b-L4): al cambiar de sesion el
-// lote conocido del usuario anterior no sobrevive ni sigue sondeandose.
+// lote conocido del usuario anterior no sobrevive ni su lectura en vuelo lo pisa.
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -10,12 +10,9 @@ import 'package:melora_client/state/external_album_bulk.dart';
 import 'package:melora_client/data/api/realtime_channel.dart';
 import 'package:melora_client/data/api/realtime_events.dart';
 import 'package:melora_client/state/realtime_channel_controller.dart';
-import 'package:melora_client/state/server_catalog_controller.dart'
-    show albumPollSchedulerProvider;
 import 'package:melora_client/state/session_controller.dart';
 
 import '../support/fake_signed_in_session.dart';
-import '../support/playlist_download_fakes.dart' show ManualPollScheduler;
 
 /// Sin canal real: el almacén solo recibe lo que la prueba le aplica.
 class _SilentChannelController extends RealtimeChannelController {
@@ -54,15 +51,13 @@ class _CountingBulkRepository implements BulkDownloadsRepository {
 }
 
 void main() {
-  test('cambiar de usuario olvida el lote y deja sin efecto el sondeo '
-      'programado', () async {
+  test('cambiar de usuario olvida el lote y deja sin efecto la lectura '
+      'en vuelo', () async {
     FakeSignedInSession.userId = 'user-a';
-    final ManualPollScheduler scheduler = ManualPollScheduler();
     final _CountingBulkRepository repository = _CountingBulkRepository();
     final ProviderContainer container = ProviderContainer(
       overrides: [
         sessionControllerProvider.overrideWith(FakeSignedInSession.new),
-        albumPollSchedulerProvider.overrideWithValue(scheduler.call),
         bulkDownloadsRepositoryProvider.overrideWithValue(repository),
       ],
     );
@@ -76,16 +71,18 @@ void main() {
       state: BulkState.inProgress,
     );
     container.read(externalAlbumBulkProvider(browseId).notifier).track(bulkOfA);
-    expect(scheduler.scheduled, hasLength(1));
+    container.read(externalAlbumBulkProvider(browseId).notifier).refresh();
+    expect(repository.gets, <String>['bulk-a']);
 
     (container.read(sessionControllerProvider.notifier) as FakeSignedInSession)
         .signInAs('user-b');
     await pumpEventQueue();
-    expect(subscription.read(), isNull);
 
-    scheduler.fireAll();
-    await pumpEventQueue();
-    expect(repository.gets, isEmpty, reason: 'el tick del usuario A murio');
+    expect(
+      subscription.read(),
+      isNull,
+      reason: 'la respuesta del usuario A no pisa al B',
+    );
 
     // `track` ya no queda bloqueado por el lote conocido de A.
     const ActiveBulk bulkOfB = ActiveBulk(
@@ -93,15 +90,14 @@ void main() {
       state: BulkState.inProgress,
     );
     container.read(externalAlbumBulkProvider(browseId).notifier).track(bulkOfB);
-    scheduler.scheduled.last.fire();
+    container.read(externalAlbumBulkProvider(browseId).notifier).refresh();
     await pumpEventQueue();
-    expect(repository.gets, <String>['bulk-b']);
+    expect(repository.gets, <String>['bulk-a', 'bulk-b']);
   });
 
   test('refresh sin lote conocido adopta el lote activo del almacén y lo '
-      'sondea; uno de otro álbum no', () async {
+      'lee; uno de otro álbum no', () async {
     FakeSignedInSession.userId = 'user-a';
-    final ManualPollScheduler scheduler = ManualPollScheduler();
     final _CountingBulkRepository repository = _CountingBulkRepository();
     final ProviderContainer container = ProviderContainer(
       overrides: [
@@ -109,7 +105,6 @@ void main() {
         realtimeChannelControllerProvider.overrideWith(
           _SilentChannelController.new,
         ),
-        albumPollSchedulerProvider.overrideWithValue(scheduler.call),
         bulkDownloadsRepositoryProvider.overrideWithValue(repository),
       ],
     );
@@ -137,7 +132,6 @@ void main() {
         );
     notifier.refresh();
     expect(subscription.read(), isNull, reason: 'el lote es de otro álbum');
-    expect(scheduler.scheduled, isEmpty);
 
     container
         .read(downloadSyncStoreProvider.notifier)
@@ -150,9 +144,8 @@ void main() {
         );
     notifier.refresh();
 
-    expect(subscription.read()?.id, 'mine');
-    expect(scheduler.scheduled, hasLength(1));
-    scheduler.fireAll();
+    expect(repository.gets, isEmpty, reason: 'adoptar no lee: la lectura es la siguiente');
+    notifier.refresh();
     await pumpEventQueue();
     expect(repository.gets, <String>['mine']);
   });
@@ -161,7 +154,6 @@ void main() {
     'refresh con el lote conocido ya terminado adopta uno activo de otro id del almacen (M19 C7d, M-c)',
     () async {
       FakeSignedInSession.userId = 'user-a';
-      final ManualPollScheduler scheduler = ManualPollScheduler();
       final _CountingBulkRepository repository = _CountingBulkRepository();
       final ProviderContainer container = ProviderContainer(
         overrides: [
@@ -169,7 +161,6 @@ void main() {
           realtimeChannelControllerProvider.overrideWith(
             _SilentChannelController.new,
           ),
-          albumPollSchedulerProvider.overrideWithValue(scheduler.call),
           bulkDownloadsRepositoryProvider.overrideWithValue(repository),
         ],
       );
@@ -213,8 +204,9 @@ void main() {
       notifier.refresh();
 
       expect(subscription.read()?.id, 'new');
-      scheduler.fireAll();
       await pumpEventQueue();
+      expect(repository.gets, isEmpty, reason: 'adoptar no lee');
+      notifier.refresh();
       expect(repository.gets, <String>['new'], reason: 'no relee el viejo');
     },
   );

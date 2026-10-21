@@ -507,55 +507,30 @@ void main() {
           expect(_button(shell, AppStrings.albumDownloadAll), findsNothing);
         });
 
-        // Liked ya no sondea (M19 C8a); el álbum externo sí hasta C8b.
-      if (kind == _Kind.externalAlbum) {
-          testWidgets(
-            'con lote activo sondea aunque ninguna fila esté viva, y deja de '
-            'sondear cuando el lote termina',
-            (WidgetTester tester) async {
-              final _Harness harness = await _pump(
-                tester,
-                shell: shell,
-                kind: kind,
-                initialBulk: const ActiveBulk(
-                  id: 'bulk-9',
-                  state: BulkState.inProgress,
-                ),
-              );
+        // Ni Liked ni el álbum externo sondean (M19 C8): el lote de la página
+        // se relee con la cabecera, no con un temporizador propio.
+        if (kind == _Kind.externalAlbum) {
+          testWidgets('con lote activo la página no programa ningún sondeo', (
+            WidgetTester tester,
+          ) async {
+            final _Harness harness = await _pump(
+              tester,
+              shell: shell,
+              kind: kind,
+              initialBulk: const ActiveBulk(
+                id: 'bulk-9',
+                state: BulkState.inProgress,
+              ),
+            );
 
-              expect(
-                _button(shell, AppStrings.albumCancelDownload),
-                findsOneWidget,
-              );
-              expect(harness.polls.scheduled, isNotEmpty);
-
-              // El lote termina en el servidor: el siguiente sondeo lo ve caído.
-              harness.library.likedActiveBulk = null;
-              harness.bulk.stateAfterGet = BulkState.completed;
-              for (int i = 0; i < 4; i++) {
-                harness.polls.fireAll();
-                await _settle(tester);
-              }
-              final int ticksAfterEnd = harness.polls.scheduled.length;
-              expect(
-                _button(shell, AppStrings.albumDownloadAll),
-                findsOneWidget,
-              );
-              expect(
-                _button(shell, AppStrings.albumCancelDownload),
-                findsNothing,
-              );
-              if (kind == _Kind.externalAlbum) {
-                expect(harness.bulk.gets, everyElement('bulk-9'));
-                expect(harness.bulk.gets, isNotEmpty);
-              }
-
-              // Ya sin lote, disparar los ticks viejos no programa ninguno más.
-              harness.polls.fireAll();
-              await _settle(tester);
-              expect(harness.polls.scheduled.length, ticksAfterEnd);
-            },
-          );
+            expect(
+              _button(shell, AppStrings.albumCancelDownload),
+              findsOneWidget,
+            );
+            await _settle(tester);
+            expect(harness.polls.scheduled, isEmpty);
+            expect(harness.bulk.gets, isEmpty);
+          });
         }
       });
     }

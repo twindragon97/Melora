@@ -354,51 +354,14 @@ class ServerCatalogState {
       'albumDetailStatus: $albumDetailStatus)';
 }
 
-/// Intervalo de régimen (el tope) del sondeo en pantallas dependientes de
-/// descarga (ADR-0009 §1). El álbum es la pantalla dependiente de descarga
-/// de M6; otras listas tendrán el suyo cuando les llegue su milestone.
-///
-/// El camino feliz no salta directo a este intervalo -- ver
-/// [kAlbumPollRampUp] -- pero sigue siendo el tope al que la rampa converge
-/// y el intervalo fijo que usa el backoff de error ([_albumPollBackoffDelay]).
+/// Intervalo del sondeo de respaldo de Descargas sin nada en curso (ADR-0009
+/// §1). Es lo único de los sondeos de M14 que sigue vivo: las listas y el
+/// álbum externo se alimentan del almacén (M19 C8).
 const Duration kAlbumPollInterval = Duration(seconds: 10);
 
-/// Progresión de arranque del sondeo en camino feliz (sin errores),
-/// calibrada con las cinco descargas de punta a punta que midió el owner
-/// contra un servidor real: 4,7 s, 6,6 s, 6,9 s, 7,2 s y 8,2 s -- todas por
-/// debajo de los 10 s de [kAlbumPollInterval]. Con un intervalo fijo de 10 s,
-/// el sondeo nunca llegaba a preguntar ni una vez: la fila saltaba de
-/// `Queued` directa a su duración final sin pasar por `Downloading`, y
-/// durante esos hasta 10 s la app decía `Queued` con el fichero ya en el
-/// servidor.
-///
-/// ADR-0009 §1 fija los 10 s como arranque "a calibrar con una instancia
-/// real" (§313): esta rampa es esa calibración, no una revisión del tope,
-/// que sigue siendo 10 s -- [_nextAlbumPollDelay] converge a
-/// [kAlbumPollInterval] en cuanto se agota esta lista y se queda ahí, para
-/// no martillear cada pocos segundos una descarga larga (p. ej. un álbum de
-/// 11 minutos como "The Scarecrow").
-const List<Duration> kAlbumPollRampUp = <Duration>[
-  Duration(seconds: 2),
-  Duration(seconds: 4),
-  Duration(seconds: 8),
-];
-
-/// Espaciado fijo del sondeo mientras una lista tiene un "Download all" activo
-/// o alguna fila viva (en cola, emparejando o descargando). Es un cambio
-/// deliberado y acotado a M14 (D-222): una descarga dura 5-8 s y a 10 s casi
-/// todas las filas saltaban de `Queued` a disponible entre dos sondeos. El
-/// canal en tiempo real (SSE, hito propio) sustituirá a este sondeo rápido.
-///
-/// Como el sondeo solo se programa cuando hay algo vivo, este es el único
-/// espaciado del camino feliz de álbum, playlist y Liked; [kAlbumPollInterval]
-/// queda como base del backoff de error y de la página de álbum externo.
-const Duration kLivePollInterval = Duration(seconds: 2);
-
-/// Techo del espaciado entre sondeos tras errores consecutivos (regla de
-/// higiene "ante error, no machaques" del encargo de sondeo). Sin tope, un
-/// fallo persistente duplicaría el intervalo sin límite hasta minutos
-/// disparatados.
+/// Techo del espaciado entre lecturas tras errores consecutivos de Descargas
+/// (regla de higiene "ante error, no machaques"). Sin tope, un fallo
+/// persistente duplicaría el intervalo sin límite hasta minutos disparatados.
 const Duration kAlbumPollMaxBackoff = Duration(minutes: 2);
 
 /// Planifica el siguiente sondeo de álbum. Mismo patrón que
@@ -503,24 +466,6 @@ TrackListItemResponse rowAfterDownload(
     assetId: row.assetId,
     measuredDurationMs: row.measuredDurationMs,
   );
-}
-
-/// Siguiente espaciado del camino feliz del sondeo: el escalón
-/// [rampUpIndex] de [kAlbumPollRampUp], o [kAlbumPollInterval] en cuanto la
-/// rampa se agota. Lo comparten el álbum y la playlist abierta.
-Duration pollRampUpDelay(int rampUpIndex) {
-  return rampUpIndex < kAlbumPollRampUp.length
-      ? kAlbumPollRampUp[rampUpIndex]
-      : kAlbumPollInterval;
-}
-
-/// Espaciado tras [consecutiveErrors] errores seguidos (regla de higiene 6):
-/// dobla en cada fallo hasta [kAlbumPollMaxBackoff], en vez de insistir cada
-/// [kAlbumPollInterval] contra un servidor que ya está respondiendo mal.
-Duration pollBackoffDelay(int consecutiveErrors) {
-  final int exponent = consecutiveErrors.clamp(1, 10);
-  final Duration delay = kAlbumPollInterval * (1 << (exponent - 1));
-  return delay > kAlbumPollMaxBackoff ? kAlbumPollMaxBackoff : delay;
 }
 
 class ServerCatalogController extends Notifier<ServerCatalogState> {

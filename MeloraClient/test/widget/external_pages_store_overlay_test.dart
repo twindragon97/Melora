@@ -1,6 +1,6 @@
 // M19 C7b: el álbum externo y la página de artista externo superponen el
-// estado del almacén de descargas encima de lo que pintan. Cuando el almacén
-// tiene la fila, manda sobre la superposición propia de la página.
+// estado del almacén de descargas encima de lo que pintan; no tienen
+// superposición propia (C8): manda el almacén.
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
