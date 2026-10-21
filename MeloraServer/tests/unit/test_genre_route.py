@@ -136,7 +136,7 @@ def crossing(monkeypatch: pytest.MonkeyPatch) -> None:
         empty = TrackUserState(is_liked=False, added_at=None, in_library=False)
         return {t: empty for t in track_ids}
 
-    async def fake_projections(connection: object, *, user_id: UUID, track_ids: list[UUID]):  # type: ignore[no-untyped-def]
+    async def fake_projections(connection: object, *, user_id: UUID, track_ids: list[UUID], progress_cache: object = None):  # type: ignore[no-untyped-def]
         return {t: TrackProjection(RowAvailability.AVAILABLE, None) for t in track_ids}
 
     monkeypatch.setattr(pages_module, "split_external_tracks", fake_split)

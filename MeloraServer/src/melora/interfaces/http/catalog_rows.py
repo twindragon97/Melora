@@ -28,6 +28,7 @@ from melora.interfaces.http.local_track_search import TrackProjection, load_trac
 from melora.interfaces.http.routes.search import local_track_row
 from melora.library.like_store import load_user_states
 from melora.library.models import TrackUserState
+from melora.realtime.progress_cache import ProgressCache
 
 
 @dataclass(frozen=True, slots=True)
@@ -40,11 +41,14 @@ class CatalogRowInputs:
 
 
 async def load_catalog_row_inputs(
-    connection: AsyncConnection, session: AuthenticatedSession, track_ids: list[UUID]
+    connection: AsyncConnection,
+    session: AuthenticatedSession,
+    track_ids: list[UUID],
+    progress_cache: ProgressCache | None = None,
 ) -> CatalogRowInputs:
     metadata = await load_local_track_metadata(connection, track_ids)
     projections = await load_track_projections(
-        connection, user_id=session.user_id, track_ids=track_ids
+        connection, user_id=session.user_id, track_ids=track_ids, progress_cache=progress_cache
     )
     # Una consulta por página, sólo con las pistas del catálogo: las externas no
     # tienen `user_state`.

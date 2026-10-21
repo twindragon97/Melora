@@ -45,6 +45,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 
 from melora.acquisition.bulk_store import find_own_live_items_by_track
 from melora.acquisition.models import JobState, OwnJobProgress
+from melora.acquisition.progress_projection import live_progress_of_own_jobs
 from melora.acquisition.store import (
     OwnActiveJob,
     find_own_active_jobs,
@@ -68,6 +69,7 @@ from melora.interfaces.http.track_row import (
     strongest_batch_item_phase,
 )
 from melora.matching.store import find_pending_track_ids
+from melora.realtime.progress_cache import ProgressCache
 
 MAX_LOCAL_TRACK_LIMIT = 20
 
@@ -127,7 +129,12 @@ class LocalTrackHit:
 
 
 async def search_local_tracks(
-    connection: AsyncConnection, *, user_id: UUID, query: str, limit: int
+    connection: AsyncConnection,
+    *,
+    user_id: UUID,
+    query: str,
+    limit: int,
+    progress_cache: ProgressCache | None = None,
 ) -> list[LocalTrackHit]:
     """Pistas de «On your server» que casan con `query`, mejores primero.
 
@@ -149,7 +156,10 @@ async def search_local_tracks(
         return []
 
     projections = await load_track_projections(
-        connection, user_id=user_id, track_ids=[row.track_id for row in rows]
+        connection,
+        user_id=user_id,
+        track_ids=[row.track_id for row in rows],
+        progress_cache=progress_cache,
     )
     return [
         LocalTrackHit(
@@ -184,17 +194,18 @@ def _state_of(job: OwnActiveJob | None) -> JobState | None:
     return job.state if job is not None else None
 
 
-def _progress_of(job: OwnActiveJob | None) -> OwnJobProgress | None:
-    return job.progress if job is not None else None
-
-
 async def load_track_projections(
-    connection: AsyncConnection, *, user_id: UUID, track_ids: list[UUID]
+    connection: AsyncConnection,
+    *,
+    user_id: UUID,
+    track_ids: list[UUID],
+    progress_cache: ProgressCache | None = None,
 ) -> dict[UUID, TrackProjection]:
     """La proyección de cada pista; también la usa la página externa de álbum (S21)."""
     availability_by_track = await load_track_availability(connection, track_ids)
     playable_by_track = await load_playable_assets(connection, track_ids)
     own_jobs = await find_own_active_jobs(connection, user_id=user_id, track_ids=track_ids)
+    own_progress = await live_progress_of_own_jobs(connection, own_jobs, progress_cache)
     # Misma fuente que la fila de `GET /albums/{id}` (`OwnTrackAcquisitionStates`):
     # un solo criterio de «intento fallido propio», no una segunda definición.
     previously_failed = await find_own_previous_failures(
@@ -222,7 +233,7 @@ async def load_track_projections(
             ),
             audio=playable_by_track.get(track_id),
             has_own_active_job=own_job_phase(_state_of(own_jobs.get(track_id))) is not None,
-            download_progress=_progress_of(own_jobs.get(track_id)),
+            download_progress=own_progress.get(track_id),
         )
         for track_id in track_ids
     }

@@ -93,7 +93,7 @@ class _Store:
             if self.known_tracks is None or track_id in self.known_tracks
         }
 
-    async def projections(self, connection, *, user_id, track_ids):  # type: ignore[no-untyped-def]
+    async def projections(self, connection, *, user_id, track_ids, progress_cache=None):  # type: ignore[no-untyped-def]
         return {
             track_id: TrackProjection(availability=RowAvailability.NOT_AVAILABLE, audio=None)
             for track_id in track_ids

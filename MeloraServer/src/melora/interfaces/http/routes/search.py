@@ -58,6 +58,8 @@ from melora.interfaces.http.local_track_metadata import (
     LocalTrackMetadata,
     load_local_track_metadata,
 )
+from melora.interfaces.http.progress_cache_access import progress_cache_of
+from melora.realtime.progress_cache import ProgressCache
 from melora.interfaces.http.local_track_search import (
     MAX_LOCAL_TRACK_LIMIT,
     LocalTrackHit,
@@ -305,10 +307,17 @@ async def _search_local(
     query: str,
     search_type: SearchType,
     limit: int,
+    progress_cache: ProgressCache | None = None,
 ) -> tuple[list[LocalTrackHit], list[LocalArtistHit], list[LocalAlbumHit]]:
     wants_all = search_type is SearchType.ALL
     tracks = (
-        await search_local_tracks(connection, user_id=session.user_id, query=query, limit=limit)
+        await search_local_tracks(
+            connection,
+            user_id=session.user_id,
+            query=query,
+            limit=limit,
+            progress_cache=progress_cache,
+        )
         if wants_all or search_type is SearchType.SONGS
         else []
     )
@@ -356,7 +365,12 @@ def build_search_router(
             # de descarga de las filas (spec m19 §1.2).
             async with versioned_read(engine, user_id=session.user_id) as (connection, version):
                 track_hits, artist_hits, album_hits = await _search_local(
-                    connection, session=session, query=query, search_type=search_type, limit=limit
+                    connection,
+                    session=session,
+                    query=query,
+                    search_type=search_type,
+                    limit=limit,
+                    progress_cache=progress_cache_of(request),
                 )
                 if fetched.needs_crossing:
                     external = await external_search.cross(
@@ -372,7 +386,10 @@ def build_search_router(
                     ]
                     if missing_ids:
                         projections = await load_track_projections(
-                            connection, user_id=session.user_id, track_ids=missing_ids
+                            connection,
+                            user_id=session.user_id,
+                            track_ids=missing_ids,
+                            progress_cache=progress_cache_of(request),
                         )
                         track_hits = [
                             *track_hits,

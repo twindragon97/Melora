@@ -65,6 +65,8 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from melora.catalog.artist_identity import resolve_catalog_artists
 from melora.data.versioned_read import versioned_read
+from melora.interfaces.http.progress_cache_access import progress_cache_of
+from melora.realtime.progress_cache import ProgressCache
 from melora.interfaces.http.catalog_rows import (
     CatalogRowInputs,
     catalog_row,
@@ -196,6 +198,7 @@ async def compose_catalog_rows_by_video_id(
     video_ids: Sequence[str],
     *,
     item_id_prefix: str,
+    progress_cache: ProgressCache | None = None,
 ) -> tuple[dict[str, dict[str, object] | None], int]:
     """(`video_id` -> fila de pista del catálogo, o `None` si no es visible; versión).
 
@@ -211,7 +214,7 @@ async def compose_catalog_rows_by_video_id(
             connection, user_id=session.user_id, video_ids=video_ids
         )
         catalog = await load_catalog_row_inputs(
-            connection, session, list(track_by_video_id.values())
+            connection, session, list(track_by_video_id.values()), progress_cache
         )
     permissions = await row_permissions(permission_store, session, catalog)
 
@@ -244,11 +247,12 @@ async def _read_track_page_inputs(
     connection: AsyncConnection,
     session: AuthenticatedSession,
     candidates: tuple[CandidateTrack, ...],
+    progress_cache: ProgressCache | None = None,
 ) -> _TrackPageInputs:
     """Las lecturas que deciden la disponibilidad de las filas de una página externa."""
     split = await split_external_tracks(connection, user_id=session.user_id, candidates=candidates)
     catalog = await load_catalog_row_inputs(
-        connection, session, [match.track_id for match in split.catalog]
+        connection, session, [match.track_id for match in split.catalog], progress_cache
     )
     own_items_by_video_id = await find_own_live_items_by_video_id(
         connection,
@@ -362,6 +366,7 @@ async def _artist_user_state(
     permission_store: PermissionStore,
     session: AuthenticatedSession,
     browse_id: str,
+    progress_cache: ProgressCache | None = None,
 ) -> tuple[dict[str, object], list[str], dict[str, object]]:
     """`user_state`, `available_actions` y `on_your_server` de la página externa del artista.
 
@@ -383,7 +388,9 @@ async def _artist_user_state(
             user_id=session.user_id,
             artist_ids=[] if catalog_artist_id is None else [catalog_artist_id],
         )
-        catalog = await load_catalog_row_inputs(connection, session, found.track_ids)
+        catalog = await load_catalog_row_inputs(
+            connection, session, found.track_ids, progress_cache
+        )
     followed_dates = [date for date in (external_at, catalog_at) if date is not None]
     followed_at = min(followed_dates) if followed_dates else None
     permissions = (await permission_store.load(session.user_id, Role(session.role))).permissions
@@ -430,13 +437,14 @@ async def _album_tracks_and_bulk_info(
     permission_store: PermissionStore,
     session: AuthenticatedSession,
     album: AlbumDetail,
+    progress_cache: ProgressCache | None = None,
 ) -> tuple[list[dict[str, object]], ListBulkInfo, int]:
     """Filas, lote activo y versión del álbum externo en una sola transacción
     (`versioned_read`, spec m19 §1.2). Va **después** del proveedor: dentro no
     cabe E/S externa.
     """
     async with versioned_read(engine, user_id=session.user_id) as (connection, version):
-        inputs = await _read_track_page_inputs(connection, session, album.tracks)
+        inputs = await _read_track_page_inputs(connection, session, album.tracks, progress_cache)
         bulk_info = await load_list_bulk_info(
             connection, user_id=session.user_id, source=external_album_source(album.browse_id)
         )
@@ -451,10 +459,11 @@ async def _artist_top_tracks(
     permission_store: PermissionStore,
     session: AuthenticatedSession,
     candidates: tuple[CandidateTrack, ...],
+    progress_cache: ProgressCache | None = None,
 ) -> tuple[list[dict[str, object]], int]:
     """`top_tracks` y versión en una sola transacción, tras el proveedor."""
     async with versioned_read(engine, user_id=session.user_id) as (connection, version):
-        inputs = await _read_track_page_inputs(connection, session, candidates)
+        inputs = await _read_track_page_inputs(connection, session, candidates, progress_cache)
     rows = await _compose_rows(
         permission_store, session, candidates, inputs, item_id_prefix="external-artist"
     )
@@ -587,7 +596,9 @@ def build_external_pages_router(
             return state
         user_state, actions = state
         page = await _lookup_or_problem(
-            lambda: _album_tracks_and_bulk_info(engine, permission_store, session, album),
+            lambda: _album_tracks_and_bulk_info(
+                engine, permission_store, session, album, progress_cache_of(request)
+            ),
             request_id,
         )
         if isinstance(page, JSONResponse):
@@ -634,14 +645,19 @@ def build_external_pages_router(
 
         artist = fetched.artist
         top = await _lookup_or_problem(
-            lambda: _artist_top_tracks(engine, permission_store, session, artist.top_tracks),
+            lambda: _artist_top_tracks(
+                engine, permission_store, session, artist.top_tracks, progress_cache_of(request)
+            ),
             request_id,
         )
         if isinstance(top, JSONResponse):
             return top
         top_tracks, version = top
         state = await _lookup_or_problem(
-            lambda: _artist_user_state(engine, permission_store, session, browse_id), request_id
+            lambda: _artist_user_state(
+                engine, permission_store, session, browse_id, progress_cache_of(request)
+            ),
+            request_id,
         )
         if isinstance(state, JSONResponse):
             return state
@@ -697,6 +713,7 @@ def build_external_pages_router(
                 session,
                 body.video_ids,
                 item_id_prefix="track-lookup",
+                progress_cache=progress_cache_of(request),
             ),
             request_id,
         )

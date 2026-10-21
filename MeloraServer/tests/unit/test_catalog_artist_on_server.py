@@ -100,7 +100,7 @@ def database_doubles(monkeypatch: pytest.MonkeyPatch) -> list[list[UUID]]:
             if t != _HIDDEN
         }
 
-    async def fake_projections(connection: object, *, user_id: UUID, track_ids: list[UUID]):  # type: ignore[no-untyped-def]
+    async def fake_projections(connection: object, *, user_id: UUID, track_ids: list[UUID], progress_cache: object = None):  # type: ignore[no-untyped-def]
         return {t: TrackProjection(RowAvailability.AVAILABLE, None) for t in track_ids}
 
     async def fake_states(connection: object, user_id: UUID, track_ids: list[UUID]):  # type: ignore[no-untyped-def]

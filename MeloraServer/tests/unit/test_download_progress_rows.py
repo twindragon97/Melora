@@ -23,7 +23,10 @@ from tests.unit.user_state_helpers import EMPTY_USER_STATE
 
 def test_downloading_con_total_publica_el_contrato_del_adr() -> None:
     body = download_progress_body(
-        RowAvailability.DOWNLOADING, OwnJobProgress(bytes_done=1_234_567, bytes_total=2_930_000)
+        RowAvailability.DOWNLOADING,
+        OwnJobProgress(
+            bytes_done=1_234_567, bytes_total=2_930_000, phase="downloading", state="downloading"
+        ),
     )
 
     assert body == {
@@ -32,6 +35,8 @@ def test_downloading_con_total_publica_el_contrato_del_adr() -> None:
         "total_bytes": 2_930_000,
         "speed_bytes_per_second": None,
         "eta_seconds": None,
+        "phase": "downloading",
+        "state": "downloading",
     }
 
 

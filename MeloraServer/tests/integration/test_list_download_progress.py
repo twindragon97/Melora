@@ -16,11 +16,13 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.pool import NullPool
 
+from melora.acquisition.models import JobPhase
 from melora.data.migrate import apply_migrations
 from melora.identity.permissions import Role
 from melora.identity.user_provisioning import NewUser, create_user
 from melora.interfaces.http.app import create_app
 from melora.platform.config import Settings
+from melora.realtime.listener import ProgressNotice
 from tests.integration.test_catalog_own_download_state import (
     _TRUNCATE,
     _cabecera,
@@ -69,7 +71,7 @@ async def _login(client: httpx.AsyncClient, account: NewUser) -> dict[str, str]:
 
 async def _seed_downloading_job(
     settings: Settings, *, track_id: uuid.UUID, variant_key: str, user_id: uuid.UUID
-) -> None:
+) -> uuid.UUID:
     job_id = uuid.uuid4()
     now = datetime.now(timezone.utc)
     engine = create_async_engine(settings.owner_database_url, poolclass=NullPool)
@@ -90,8 +92,16 @@ async def _seed_downloading_job(
                 ),
                 {"id": uuid.uuid4(), "job_id": job_id, "user_id": user_id},
             )
+            await connection.execute(
+                text(
+                    "INSERT INTO job_attempt (id, job_id, attempt_no, worker_id, source_ref) "
+                    "VALUES (gen_random_uuid(), :job_id, 1, 'w', 'x')"
+                ),
+                {"job_id": job_id},
+            )
     finally:
         await engine.dispose()
+    return job_id
 
 
 async def _playlist_row(client: httpx.AsyncClient, headers: dict[str, str], track_id: uuid.UUID):
@@ -134,6 +144,8 @@ async def test_album_y_playlist_llevan_el_progreso_propio_y_no_el_ajeno(
         "total_bytes": 200,
         "speed_bytes_per_second": None,
         "eta_seconds": None,
+        "phase": None,
+        "state": "downloading",
     }
     owner_album_row = owner_album.json()["items"][0]
     assert owner_album_row["availability"] == "downloading"
@@ -148,3 +160,42 @@ async def test_album_y_playlist_llevan_el_progreso_propio_y_no_el_ajeno(
     assert stranger_album.json()["items"][0]["download_progress"] is None
     assert stranger_playlist_row["availability"] == "not_available"
     assert stranger_playlist_row["download_progress"] is None
+
+
+def _notice(job_id: uuid.UUID, *, attempt_no: int) -> ProgressNotice:
+    return ProgressNotice(
+        job_id=job_id,
+        attempt_no=attempt_no,
+        seq=9,
+        bytes_done=150,
+        bytes_total=200,
+        phase=JobPhase.INGESTING,
+    )
+
+
+async def test_playlist_sirve_el_aviso_del_intento_actual_con_fase_y_no_el_de_otro_intento(
+    test_db_env: Settings,
+) -> None:
+    """M19 S7a2: las filas de las listas aplican la misma proyección que `view=rows`."""
+    _, track_id, variant_key = await _seed_album_con_una_pista(test_db_env)
+    owner, owner_id = await _account(test_db_env, "propia")
+    job_id = await _seed_downloading_job(
+        test_db_env, track_id=track_id, variant_key=variant_key, user_id=owner_id
+    )
+
+    app = create_app(settings=test_db_env)
+    cache = app.state.realtime.progress_cache
+    async with _client(app) as client:
+        headers = await _login(client, owner)
+        cache.update(_notice(job_id, attempt_no=1))
+        served = await _playlist_row(client, headers, track_id)
+        cache.discard(job_id)
+        cache.update(_notice(job_id, attempt_no=7))
+        other_attempt = await _playlist_row(client, headers, track_id)
+
+    assert served["download_progress"]["downloaded_bytes"] == 150
+    assert served["download_progress"]["progress_percent"] == 75.0
+    assert served["download_progress"]["phase"] == "ingesting"
+    assert served["download_progress"]["state"] == "downloading"
+    assert other_attempt["download_progress"]["downloaded_bytes"] == 50
+    assert other_attempt["download_progress"]["phase"] is None

@@ -265,3 +265,8 @@ class OwnJobProgress:
 
     bytes_done: int
     bytes_total: int | None
+    #: Fase y estado del job (M19 S7a2): el cliente aplica su criterio de fase
+    #: (sin ella pinta una barra llena y quieta en la validación). `None` en
+    #: quien construye el progreso sin pasar por la lectura de la base.
+    phase: str | None = None
+    state: str | None = None

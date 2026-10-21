@@ -104,7 +104,7 @@ def _install(
         trace.read_on["bulk_info"] = connection
         return NO_BULK
 
-    async def fake_projections(connection, *, user_id, track_ids):  # type: ignore[no-untyped-def]
+    async def fake_projections(connection, *, user_id, track_ids, progress_cache=None):  # type: ignore[no-untyped-def]
         trace.read_on["projections"] = connection
         return {}
 
@@ -221,7 +221,7 @@ async def test_get_album_lleva_version_y_lee_el_estado_de_descarga_en_su_transac
     async def fake_saved_at(connection, user_id, album_id):  # type: ignore[no-untyped-def]
         return None
 
-    async def fake_acquisition(connection, *, user_id, track_ids):  # type: ignore[no-untyped-def]
+    async def fake_acquisition(connection, *, user_id, track_ids, progress_cache=None):  # type: ignore[no-untyped-def]
         trace.read_on["acquisition"] = connection
         return OwnTrackAcquisitionStates(
             active_job_states={}, previously_failed_track_ids=frozenset()
@@ -271,3 +271,37 @@ async def test_get_album_lleva_version_y_lee_el_estado_de_descarga_en_su_transac
         "batch_items": trace.versioned_connection,
         "bulk_info": trace.versioned_connection,
     }
+
+
+async def test_get_playlist_pasa_la_cache_de_progreso_de_la_app_a_las_proyecciones(
+    monkeypatch: pytest.MonkeyPatch, trace: _Trace
+) -> None:
+    """M19 S7a2: la cache sale de `app.state.realtime` (la misma del listener)."""
+    _install(monkeypatch, playlists_module, trace, with_projections=True)
+    cache = object()
+    received: list[object] = []
+
+    async def recording_projections(connection, *, user_id, track_ids, progress_cache=None):  # type: ignore[no-untyped-def]
+        received.append(progress_cache)
+        return {}
+
+    async def fake_get_playlist(connection, user_id, playlist_id):  # type: ignore[no-untyped-def]
+        return _PLAYLIST
+
+    monkeypatch.setattr(playlists_module, "load_track_projections", recording_projections)
+    monkeypatch.setattr(playlists_module, "get_playlist", fake_get_playlist)
+    app = FastAPI()
+    app.state.realtime = SimpleNamespace(progress_cache=cache)
+    app.include_router(
+        playlists_module.build_playlists_router(
+            _Engine(trace),  # type: ignore[arg-type]
+            _PermissionStore(),  # type: ignore[arg-type]
+            RefreshSessionRateLimiter(),
+        )
+    )
+
+    async with _client(app) as client:
+        response = await client.get(f"/api/v1/me/playlists/{_PLAYLIST_ID}")
+
+    assert response.status_code == 200
+    assert received == [cache]

@@ -60,11 +60,13 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from melora.acquisition import bulk_store, store
 from melora.acquisition.models import JobState, OwnJobProgress, RequesterOrigin, RequesterState
+from melora.acquisition.progress_projection import live_progress_of_own_jobs
 from melora.acquisition.settings import AcquisitionSettings
 from melora.catalog.availability import TrackAvailability, load_track_availability
 from melora.data.versioned_read import versioned_read
 from melora.matching import store as matching_store
 from melora.platform.errors import DatabaseUnavailableError, MeloraError
+from melora.realtime.progress_cache import ProgressCache
 
 
 class TrackNotFoundError(MeloraError):
@@ -274,7 +276,11 @@ class OwnTrackAcquisitionStates:
 
 
 async def read_own_track_acquisition_states_on(
-    connection: AsyncConnection, *, user_id: uuid.UUID, track_ids: Sequence[uuid.UUID]
+    connection: AsyncConnection,
+    *,
+    user_id: uuid.UUID,
+    track_ids: Sequence[uuid.UUID],
+    progress_cache: ProgressCache | None = None,
 ) -> OwnTrackAcquisitionStates:
     """Las dos lecturas de pasos 3 y 4 (ADR-0011 §10.2) para un lote de pistas
     sobre una conexión ya abierta, para quien necesita leerlas en la misma
@@ -286,10 +292,11 @@ async def read_own_track_acquisition_states_on(
     previously_failed_track_ids = await store.find_own_previous_failures(
         connection, user_id=user_id, track_ids=track_ids
     )
+    active_job_progress = await live_progress_of_own_jobs(connection, active_jobs, progress_cache)
     return OwnTrackAcquisitionStates(
         active_job_states={track_id: job.state for track_id, job in active_jobs.items()},
         previously_failed_track_ids=previously_failed_track_ids,
-        active_job_progress={track_id: job.progress for track_id, job in active_jobs.items()},
+        active_job_progress=active_job_progress,
     )
 
 

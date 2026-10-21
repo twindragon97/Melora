@@ -39,7 +39,6 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Awaitable, Callable, Mapping, Sequence
-from dataclasses import dataclass
 from typing import Annotated, Literal
 from uuid import UUID
 
@@ -58,6 +57,7 @@ from melora.acquisition.service import (
     TrackNotFoundError,
     VariantKeyMismatchError,
 )
+from melora.acquisition.progress_projection import JobProgress, percent_of as _percent, project_job_progress
 from melora.acquisition.store import OwnDownloadSnapshot
 from melora.identity.permissions import Permission
 from melora.interfaces.http.download_rows import (
@@ -129,18 +129,6 @@ def _rate_limited_response(request_id: str | None, retry_after_s: int) -> JSONRe
     return response
 
 
-def _percent(bytes_done: int, bytes_total: int | None) -> float | None:
-    """ADR-0005 §11, regla dura (D-37): sin `bytes_total` no hay `percent`.
-
-    `bytes_total == 0` cae también en `None` y no en una división por cero
-    disimulada: un total de cero bytes es un dato degenerado, no un progreso
-    del 100 %.
-    """
-    if not bytes_total:
-        return None
-    return min(100.0, max(0.0, round(bytes_done / bytes_total * 100, 2)))
-
-
 def _download_body(snapshot: OwnDownloadSnapshot) -> dict[str, object]:
     """El objeto `download` del contrato, con el progreso de ADR-0005 §11.
 
@@ -165,16 +153,8 @@ def _download_body(snapshot: OwnDownloadSnapshot) -> dict[str, object]:
     }
 
 
-@dataclass(frozen=True, slots=True)
-class RowProgress:
-    """Campos de progreso de una fila de `view=rows` (spec m19 §2)."""
-
-    bytes_done: int
-    bytes_total: int | None
-    percent: float | None
-    phase: str | None
-    attempt: int | None
-    progress_seq: int | None
+#: Nombre histórico de la proyección de una fila de `view=rows`.
+RowProgress = JobProgress
 
 
 def project_row_progress(
@@ -184,41 +164,20 @@ def project_row_progress(
     progreso `attempt` y `progress_seq` van a `null` y el resto sigue el cuerpo
     del job).
 
-    El aviso en memoria sólo manda si la fila es `downloading`, el job está
-    `downloading` en la base y `notice.attempt_no` es el intento actual **de la
-    base** (spec m19 §1.4). `NOTIFY` no está autenticado (SA-1), así que además
-    `bytes_done` se recorta a `bytes_total` y nunca baja de lo persistido.
+    Las reglas SA-1 (aviso sólo con job `downloading` e intento igual al de la
+    base, recorte, nunca por debajo de lo persistido) viven en
+    `acquisition.progress_projection`, compartidas con las filas de las listas.
     """
     job = row.job
     if row.row_state is not DownloadRowState.DOWNLOADING or job is None:
         return None
-    persisted_phase = job.phase.value if isinstance(job.phase, JobPhase) else None
-    if (
-        notice is None
-        or job.state is not JobState.DOWNLOADING
-        or current_attempt is None
-        or notice.attempt_no != current_attempt
-    ):
-        return RowProgress(
-            bytes_done=job.bytes_done,
-            bytes_total=job.bytes_total,
-            percent=_percent(job.bytes_done, job.bytes_total),
-            phase=persisted_phase,
-            attempt=current_attempt,
-            progress_seq=None,
-        )
-    bytes_total = notice.bytes_total if notice.bytes_total is not None else job.bytes_total
-    bytes_done = notice.bytes_done
-    if bytes_total is not None:
-        bytes_done = min(bytes_done, bytes_total)
-    bytes_done = max(bytes_done, job.bytes_done)
-    return RowProgress(
-        bytes_done=bytes_done,
-        bytes_total=bytes_total,
-        percent=_percent(bytes_done, bytes_total),
-        phase=notice.phase.value,
-        attempt=notice.attempt_no,
-        progress_seq=notice.seq,
+    return project_job_progress(
+        state=job.state,
+        bytes_done=job.bytes_done,
+        bytes_total=job.bytes_total,
+        phase=job.phase,
+        current_attempt=current_attempt,
+        notice=notice,
     )
 
 

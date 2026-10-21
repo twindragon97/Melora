@@ -112,7 +112,7 @@ def calls(monkeypatch: pytest.MonkeyPatch) -> _Calls:
     recorded = _Calls()
     asset = PlayableAsset(asset_id=uuid.uuid4(), duration_ms_measured=180_000)
 
-    async def fake_tracks(connection: object, *, user_id: UUID, query: str, limit: int):  # type: ignore[no-untyped-def]
+    async def fake_tracks(connection: object, *, user_id: UUID, query: str, limit: int, progress_cache: object = None):  # type: ignore[no-untyped-def]
         recorded.tracks.append(query)
         return [
             LocalTrackHit(
@@ -488,7 +488,7 @@ async def test_pista_propia_que_da_el_proveedor_y_la_local_no_trajo_sale_al_fina
     async def metadata_for(connection: object, track_ids: list[UUID]):  # type: ignore[no-untyped-def]
         return {tid: replace(template, track_id=tid) for tid in track_ids}
 
-    async def projections(connection: object, *, user_id: UUID, track_ids: list[UUID]):  # type: ignore[no-untyped-def]
+    async def projections(connection: object, *, user_id: UUID, track_ids: list[UUID], progress_cache: object = None):  # type: ignore[no-untyped-def]
         projected.append(list(track_ids))
         return {
             tid: TrackProjection(availability=RowAvailability.AVAILABLE, audio=None)
@@ -718,3 +718,23 @@ async def test_orden_proveedor_antes_de_la_version_y_todo_el_estado_en_su_conexi
         "states": True,
     }
     assert seen["metadata"] is not versioned_connection
+
+
+async def test_la_busqueda_pasa_la_cache_de_progreso_a_las_pistas_locales(
+    calls: _Calls, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """M19 S7a2: sin esto las filas de búsqueda sólo llevan el progreso persistido."""
+    sentinel = object()
+    received: list[object] = []
+
+    async def recording_tracks(connection, *, user_id, query, limit, progress_cache=None):  # type: ignore[no-untyped-def]
+        received.append(progress_cache)
+        return []
+
+    monkeypatch.setattr(search_module, "progress_cache_of", lambda request: sentinel)
+    monkeypatch.setattr(search_module, "search_local_tracks", recording_tracks)
+    async with _client(_FakeExternalSearch()) as client:
+        response = await client.get("/api/v1/search", params={"q": "thunderstruck"})
+
+    assert response.status_code == 200
+    assert received == [sentinel]

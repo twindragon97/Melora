@@ -1039,12 +1039,15 @@ async def list_own_failed_jobs(
 
 @dataclass(frozen=True, slots=True)
 class OwnActiveJob:
+    job_id: uuid.UUID
     state: JobState
+    phase: JobPhase | None
     progress: OwnJobProgress
 
 
 _FIND_OWN_ACTIVE_JOB_STATES_SQL = text(
-    "SELECT j.track_id, j.state, j.bytes_done, j.bytes_total FROM acquisition_job j "
+    "SELECT j.id AS job_id, j.track_id, j.state, j.phase, j.bytes_done, j.bytes_total "
+    "FROM acquisition_job j "
     "JOIN job_requester jr ON jr.job_id = j.id "
     "WHERE jr.user_id = :user_id AND jr.state IN ('active', 'paused') "
     "  AND j.track_id = ANY(:track_ids) "
@@ -1095,7 +1098,9 @@ async def find_own_active_jobs(
     ).all()
     return {
         row.track_id: OwnActiveJob(
+            job_id=row.job_id,
             state=JobState(row.state),
+            phase=JobPhase(row.phase) if row.phase else None,
             progress=OwnJobProgress(bytes_done=row.bytes_done, bytes_total=row.bytes_total),
         )
         for row in rows

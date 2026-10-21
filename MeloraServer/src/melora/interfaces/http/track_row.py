@@ -509,7 +509,8 @@ def download_progress_body(
     quien llama sólo pasa los del usuario). `progress_percent` va de 0 a 100,
     como el ejemplo del ADR y el `percent` de `/me/downloads`, y es `None` sin
     `total_bytes` (D-37). Velocidad y ETA son `None`: ningún worker guarda
-    deltas todavía.
+    deltas todavía. `phase` y `state` son los del job (M19 S7a2); el cliente
+    instalado lee por clave, así que las claves nuevas no le estorban.
     """
     if row_availability is not RowAvailability.DOWNLOADING or progress is None:
         return None
@@ -524,6 +525,8 @@ def download_progress_body(
         "total_bytes": progress.bytes_total,
         "speed_bytes_per_second": None,
         "eta_seconds": None,
+        "phase": progress.phase,
+        "state": progress.state,
     }
 
 

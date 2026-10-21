@@ -68,6 +68,7 @@ from melora.identity.permissions import Permission, Role
 from melora.identity.session_validation import AuthenticatedSession
 from melora.interfaces.http.artist_on_server import load_artist_on_server
 from melora.interfaces.http.catalog_rows import load_catalog_row_inputs, on_server_track_rows
+from melora.interfaces.http.progress_cache_access import progress_cache_of
 from melora.interfaces.http.follow_identity import followed_at_of_identity
 from melora.interfaces.http.list_bulk import ListBulkInfo, album_source, load_list_bulk_info
 from melora.interfaces.http.local_track_search import strongest_own_item_phase
@@ -513,7 +514,9 @@ def build_catalog_router(
                 found = await load_artist_on_server(
                     connection, user_id=session.user_id, artist_ids=[artist_id]
                 )
-                row_inputs = await load_catalog_row_inputs(connection, session, found.track_ids)
+                row_inputs = await load_catalog_row_inputs(
+                    connection, session, found.track_ids, progress_cache_of(request)
+                )
         except (OSError, SQLAlchemyError):
             logger.error(
                 "catalog.artist.get: base de datos no disponible al leer "
@@ -596,7 +599,8 @@ def build_catalog_router(
                 version,
             ):
                 own_acquisition_states = await read_own_track_acquisition_states_on(
-                    versioned_connection, user_id=session.user_id, track_ids=album_track_ids
+                    versioned_connection, user_id=session.user_id, track_ids=album_track_ids,
+                    progress_cache=progress_cache_of(request),
                 )
                 # M14: pick de identidad e items de lote propios de las pistas del
                 # álbum, y el lote del usuario sobre este álbum.

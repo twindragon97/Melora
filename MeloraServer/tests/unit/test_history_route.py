@@ -109,7 +109,7 @@ def store(monkeypatch: pytest.MonkeyPatch) -> _Store:
     async def fake_metadata(connection, track_ids):  # type: ignore[no-untyped-def]
         return {track_id: track for track_id in track_ids if track_id == _TRACK_ID}
 
-    async def fake_projections(connection, *, user_id, track_ids):  # type: ignore[no-untyped-def]
+    async def fake_projections(connection, *, user_id, track_ids, progress_cache=None):  # type: ignore[no-untyped-def]
         return {
             track_id: TrackProjection(availability=RowAvailability.NOT_AVAILABLE, audio=None)
             for track_id in track_ids

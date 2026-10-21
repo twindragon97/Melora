@@ -38,6 +38,7 @@ from melora.interfaces.http.local_track_metadata import (
     load_local_track_metadata,
 )
 from melora.interfaces.http.local_track_search import TrackProjection, load_track_projections
+from melora.interfaces.http.progress_cache_access import progress_cache_of
 from melora.interfaces.http.problem_json import problem_response
 from melora.interfaces.http.routes.search import (
     database_unavailable_response,
@@ -96,7 +97,10 @@ def build_history_router(
                 page = fetched[:limit]
                 track_ids = list(dict.fromkeys(listen.track_id for listen in page))
                 projections = await load_track_projections(
-                    connection, user_id=session.user_id, track_ids=track_ids
+                    connection,
+                    user_id=session.user_id,
+                    track_ids=track_ids,
+                    progress_cache=progress_cache_of(request),
                 )
                 # Una consulta por página: una pista escuchada varias veces cuenta una vez.
                 user_states = await load_user_states(connection, session.user_id, track_ids)

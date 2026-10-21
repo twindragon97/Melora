@@ -181,7 +181,7 @@ def crossing(monkeypatch: pytest.MonkeyPatch, engine: _CountingEngine) -> _State
             for track_id in track_ids
         }
 
-    async def fake_projections(connection: object, *, user_id: UUID, track_ids: list[UUID]):  # type: ignore[no-untyped-def]
+    async def fake_projections(connection: object, *, user_id: UUID, track_ids: list[UUID], progress_cache: object = None):  # type: ignore[no-untyped-def]
         return {t: TrackProjection(RowAvailability.AVAILABLE, None) for t in track_ids}
 
     monkeypatch.setattr(pages_module, "split_external_tracks", fake_split)
@@ -887,7 +887,7 @@ async def test_resumen_del_album_externo_cuenta_cancelados_de_filas_externas_y_d
 async def test_resumen_del_album_externo_cuenta_la_cancelada_del_catalogo_si_no_esta_disponible(
     engine: _CountingEngine, crossing: _StateProbe, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    async def not_available(connection: object, *, user_id: UUID, track_ids: list[UUID]):  # type: ignore[no-untyped-def]
+    async def not_available(connection: object, *, user_id: UUID, track_ids: list[UUID], progress_cache: object = None):  # type: ignore[no-untyped-def]
         return {t: TrackProjection(RowAvailability.NOT_AVAILABLE, None) for t in track_ids}
 
     monkeypatch.setattr(rows_module, "load_track_projections", not_available)
@@ -990,3 +990,24 @@ async def test_artista_externo_lleva_version_y_lee_top_tracks_tras_el_proveedor(
     assert response.json()["version"] == _VERSION
     assert events[:3] == ["provider", "versioned-open", "versioned-close"]
     assert seen == {"split": versioned_connections[0]}
+
+
+async def test_el_album_externo_pasa_la_cache_de_progreso_a_la_proyeccion(
+    engine: _CountingEngine, crossing: _StateProbe, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """M19 S7a2: sin esto las filas del álbum externo no ven el progreso en memoria."""
+    sentinel = object()
+    received: list[object] = []
+
+    async def recording_projections(connection, *, user_id, track_ids, progress_cache=None):  # type: ignore[no-untyped-def]
+        received.append(progress_cache)
+        return {t: TrackProjection(RowAvailability.AVAILABLE, None) for t in track_ids}
+
+    monkeypatch.setattr(pages_module, "progress_cache_of", lambda request: sentinel)
+    monkeypatch.setattr(rows_module, "load_track_projections", recording_projections)
+    provider = _Provider(engine, _album(_track("aaaaaaaaaaa")))
+    async with _client(engine, provider) as client:
+        response = await client.get(f"/api/v1/external/albums/{_BROWSE_ID}")
+
+    assert response.status_code == 200
+    assert received == [sentinel]

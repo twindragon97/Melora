@@ -44,6 +44,7 @@ from melora.interfaces.http.local_track_metadata import (
 )
 from melora.interfaces.http.list_bulk import ListBulkInfo, load_list_bulk_info, playlist_source
 from melora.interfaces.http.local_track_search import TrackProjection, load_track_projections
+from melora.interfaces.http.progress_cache_access import progress_cache_of
 from melora.interfaces.http.track_row import download_summary
 from melora.interfaces.http.problem_json import problem_response
 from melora.interfaces.http.rate_limit import RETRY_AFTER_HEADER
@@ -425,7 +426,10 @@ def build_playlists_router(
                 version,
             ):
                 projections = await load_track_projections(
-                    versioned_connection, user_id=session.user_id, track_ids=track_ids
+                    versioned_connection,
+                    user_id=session.user_id,
+                    track_ids=track_ids,
+                    progress_cache=progress_cache_of(request),
                 )
                 bulk_info = await load_list_bulk_info(
                     versioned_connection,
