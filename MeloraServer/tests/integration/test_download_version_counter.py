@@ -305,3 +305,60 @@ async def test_un_rollback_no_sube_el_contador_ni_avisa(test_db_env: Settings) -
         await engine.dispose()
         await listener.close()
         await _unseed(test_db_env, seeded)
+
+
+async def test_borrar_al_usuario_mientras_un_escritor_espera_su_commit_no_interbloquea(
+    test_db_env: Settings,
+) -> None:
+    """R2-H1: el borrado de un usuario no toma la clave 10 del contador.
+
+    El escritor ha insertado un `job_requester` del usuario y aun no confirma:
+    su alta tiene un bloqueo de clave sobre `app_user`, asi que el borrado espera.
+    Si el borrado hubiera tomado ya la clave 10, el escritor la pediria al
+    confirmar y ambos se esperarian (interbloqueo o `lock_timeout`).
+    """
+    seeded = await _seed_job(test_db_env)
+    writer_engine = create_async_engine(test_db_env.owner_database_url, poolclass=NullPool)
+    deleter_engine = create_async_engine(test_db_env.owner_database_url, poolclass=NullPool)
+
+    async def delete_user() -> None:
+        async with deleter_engine.begin() as connection:
+            await connection.execute(
+                text("DELETE FROM app_user WHERE id = :u"), {"u": seeded.user_id}
+            )
+
+    loop = asyncio.get_running_loop()
+    started_at = loop.time()
+    try:
+        async with writer_engine.connect() as writer:
+            transaction = await writer.begin()
+            await _write_requesters_insert_only(writer, seeded)
+
+            deleter = asyncio.create_task(delete_user())
+            await asyncio.sleep(_SILENCE_SECONDS)
+            # El borrado esta esperando al escritor: si ya hubiera acabado, la
+            # prueba no estaria ejercitando la carrera.
+            assert not deleter.done()
+
+            await transaction.commit()
+
+        await asyncio.wait_for(deleter, _DELIVERY_TIMEOUT_SECONDS)
+        assert loop.time() - started_at < 10
+        remaining = await _owner_scalar(
+            test_db_env, "SELECT count(*) FROM app_user WHERE id = :u", {"u": seeded.user_id}
+        )
+        assert remaining == 0
+    finally:
+        await writer_engine.dispose()
+        await deleter_engine.dispose()
+        await _unseed(test_db_env, seeded)
+
+
+async def _write_requesters_insert_only(connection, seeded: _Seeded) -> None:
+    await connection.execute(
+        text(
+            "INSERT INTO job_requester (id, job_id, user_id, origin, state) "
+            "VALUES (:i, :j, :u, 'explicit_download', 'active')"
+        ),
+        {"i": uuid.uuid4(), "j": seeded.job_id, "u": seeded.user_id},
+    )
