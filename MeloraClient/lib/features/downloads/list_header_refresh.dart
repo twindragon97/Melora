@@ -5,7 +5,8 @@
 /// `download_summary` y `active_bulk` solo los trae la lectura de la lista: el
 /// almacén no los recalcula. Cuando llega un lote de su `source` o cambia una
 /// fila suya, la lista se vuelve a pedir una vez, un segundo después del último
-/// cambio (cada cambio nuevo reinicia la espera: sale solo la última).
+/// cambio (cada cambio nuevo reinicia la espera: sale solo la última), o a más
+/// tardar [kListHeaderRefreshMaxDelay] después del primero si no cesan.
 library;
 
 import 'dart:async';
@@ -20,6 +21,12 @@ import '../../state/download_sync_store.dart';
 import 'download_row_overlay.dart' show downloadStoreKeyOf;
 
 const Duration kListHeaderRefreshDelay = Duration(seconds: 1);
+
+/// Espera máxima desde el primer cambio pendiente: con cambios seguidos cada
+/// menos de [kListHeaderRefreshDelay] (un «Download all» largo) la espera por
+/// silencio no vencería nunca y la cabecera no se releería durante la ráfaga
+/// (M19 R14-B3).
+const Duration kListHeaderRefreshMaxDelay = Duration(seconds: 5);
 
 /// `true` si pasar de [previous] a [current] cambia algo de la lista de
 /// [source] y [items]: un lote suyo nuevo o distinto, o una fila suya que
@@ -131,6 +138,7 @@ class ListHeaderRefresh {
     required this.onRefresh,
     void Function()? onResync,
     this.delay = kListHeaderRefreshDelay,
+    this.maxDelay = kListHeaderRefreshMaxDelay,
   }) : onResync = onResync ?? onRefresh {
     _lastState = ref.read(downloadSyncStoreProvider);
     // Se escucha solo el contador estructural: un tick de progreso trae un mapa
@@ -160,6 +168,7 @@ class ListHeaderRefresh {
   final void Function() onRefresh;
   final void Function() onResync;
   final Duration delay;
+  final Duration maxDelay;
 
   late final ProviderSubscription<int> _subscription;
   late final ProviderSubscription<int> _resyncSubscription;
@@ -167,6 +176,10 @@ class ListHeaderRefresh {
   /// El estado con que se comparó por última vez; el progreso no lo avanza.
   late DownloadSyncState _lastState;
   Timer? _timer;
+
+  /// Vence [maxDelay] después del primer cambio de la ventana pendiente y no se
+  /// reinicia con los siguientes.
+  Timer? _maxTimer;
 
   /// Hay una foto del canal sin atender: al vencer la espera se usa [onResync],
   /// que cubre también lo que habría leído [onRefresh].
@@ -190,20 +203,28 @@ class ListHeaderRefresh {
 
   void _schedule() {
     _timer?.cancel();
-    _timer = Timer(delay, () {
-      _timer = null;
-      if (_isResyncPending) {
-        _isResyncPending = false;
-        onResync();
-        return;
-      }
-      onRefresh();
-    });
+    _timer = Timer(delay, _fire);
+    _maxTimer ??= Timer(maxDelay, _fire);
+  }
+
+  void _fire() {
+    _timer?.cancel();
+    _timer = null;
+    _maxTimer?.cancel();
+    _maxTimer = null;
+    if (_isResyncPending) {
+      _isResyncPending = false;
+      onResync();
+      return;
+    }
+    onRefresh();
   }
 
   void dispose() {
     _timer?.cancel();
     _timer = null;
+    _maxTimer?.cancel();
+    _maxTimer = null;
     _subscription.close();
     _resyncSubscription.close();
   }

@@ -161,6 +161,57 @@ void _applyRows(
     );
 
 void main() {
+  testWidgets('cambios cada 500 ms durante 7 s: la relectura llega a los 5 s '
+      'sin esperar al silencio', (WidgetTester tester) async {
+    int refreshes = 0;
+    final ProviderContainer container = await _pumpHost(
+      tester,
+      () => refreshes++,
+    );
+
+    for (int i = 1; i <= 14; i++) {
+      _applyBulks(container, i, [_bulk('b1', 'playlist', 'pl-1', 's$i')]);
+      await tester.pump(const Duration(milliseconds: 500));
+      if (i == 9) {
+        expect(refreshes, 0, reason: 'a 4,5 s aún no vence la espera máxima');
+      }
+      if (i == 10) {
+        expect(refreshes, 1, reason: 'a los 5 s dispara aunque sigan llegando');
+      }
+    }
+    expect(refreshes, 1, reason: 'la ventana nueva empieza en el cambio 11');
+
+    await tester.pump(const Duration(seconds: 1));
+    expect(refreshes, 2, reason: 'el cierre de la ráfaga relee por silencio');
+  });
+
+  testWidgets('la espera máxima respeta la foto pendiente: usa onResync', (
+    WidgetTester tester,
+  ) async {
+    int refreshes = 0;
+    int resyncs = 0;
+    final ProviderContainer container = await _pumpHost(
+      tester,
+      () => refreshes++,
+      onResync: () => resyncs++,
+    );
+    container
+        .read(downloadSyncStoreProvider.notifier)
+        .applySnapshot(
+          version: 1,
+          rows: const <DownloadListRow>[],
+          summary: const DownloadRowsSummary(),
+          isFromChannel: true,
+        );
+    for (int i = 2; i <= 12; i++) {
+      _applyBulks(container, i, [_bulk('b1', 'playlist', 'pl-1', 's$i')]);
+      await tester.pump(const Duration(milliseconds: 500));
+    }
+    expect(resyncs, 1);
+    expect(refreshes, 0);
+    await tester.pump(const Duration(seconds: 2));
+  });
+
   testWidgets('dos lotes del mismo source en 500 ms: una relectura, a 1 s '
       'del último', (WidgetTester tester) async {
     int refreshes = 0;

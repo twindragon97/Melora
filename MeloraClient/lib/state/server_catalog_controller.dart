@@ -354,11 +354,6 @@ class ServerCatalogState {
       'albumDetailStatus: $albumDetailStatus)';
 }
 
-/// Intervalo del sondeo de respaldo de Descargas sin nada en curso (ADR-0009
-/// §1). Es lo único de los sondeos de M14 que sigue vivo: las listas y el
-/// álbum externo se alimentan del almacén (M19 C8).
-const Duration kAlbumPollInterval = Duration(seconds: 10);
-
 /// Techo del espaciado entre lecturas tras errores consecutivos de Descargas
 /// (regla de higiene "ante error, no machaques"). Sin tope, un fallo
 /// persistente duplicaría el intervalo sin límite hasta minutos disparatados.

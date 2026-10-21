@@ -37,16 +37,14 @@ import 'download_sync_store.dart';
 import 'polling_lifecycle.dart';
 import 'realtime_channel_controller.dart';
 import 'server_catalog_controller.dart'
-    show
-        AlbumPollScheduler,
-        kAlbumPollInterval,
-        kAlbumPollMaxBackoff,
-        realAlbumPollScheduler;
+    show AlbumPollScheduler, kAlbumPollMaxBackoff, realAlbumPollScheduler;
 import 'session_controller.dart';
 import 'sync_fallback_policy.dart';
 
-/// Intervalo sin nada en curso: el régimen de las demás listas.
-const Duration kDownloadsIdlePollInterval = kAlbumPollInterval;
+/// Intervalo del sondeo de respaldo de Descargas sin nada en curso (ADR-0009
+/// §1). Es lo único de los sondeos de M14 que sigue vivo: las listas y el
+/// álbum externo se alimentan del almacén (M19 C8).
+const Duration kDownloadsIdlePollInterval = Duration(seconds: 10);
 
 /// Espera antes de releer una lectura que el almacén descartó por vieja.
 const Duration kDiscardedReadRetryDelay = Duration(seconds: 1);

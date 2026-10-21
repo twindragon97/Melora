@@ -169,7 +169,7 @@ void main() {
             // Esta prueba deja la fila en `queued`, así que `applyDownloadResult`
             // arranca el sondeo de ADR-0009 §1 (`_scheduleNextAlbumPollIfNeeded`):
             // sin este override, programaría un `Timer` real de 10 s
-            // (`kAlbumPollInterval`) que `pumpAndSettle` reportaría como la
+            // (`kDownloadsIdlePollInterval`) que `pumpAndSettle` reportaría como la
             // misma clase de fuga que el comentario de arriba ya evita para
             // el toast.
           ],
