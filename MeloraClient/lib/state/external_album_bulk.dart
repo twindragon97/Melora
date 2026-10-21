@@ -88,6 +88,16 @@ class ExternalAlbumBulk extends Notifier<ActiveBulk?> {
     }
   }
 
+  /// Relee el lote conocido a petición del almacén de descargas (M19 C5b): la
+  /// página del proveedor no se vuelve a pedir, así que su `active_bulk` solo
+  /// se actualiza leyendo el lote. Sin lote conocido o en pausa, no hace nada.
+  void refresh() {
+    if (_known == null || _isPaused) {
+      return;
+    }
+    unawaited(_poll());
+  }
+
   bool get _isActive => _known?.state.isActive ?? false;
 
   void _scheduleNext() {

@@ -29,6 +29,7 @@ import '../../ui/strings/app_strings.dart';
 import '../../data/api/bulk_downloads_repository.dart' show BulkSource;
 import '../detail/bulk_download_action.dart';
 import '../downloads/download_row_overlay.dart';
+import '../downloads/list_header_refresh.dart';
 import '../detail/detail_scaffold.dart'
     show HeroSquareButton, PlayButton, playList;
 
@@ -66,6 +67,7 @@ class _LikedSongsViewState extends ConsumerState<LikedSongsView>
   // Capturado en `initState`: `dispose` no puede leer `ref` con seguridad, y
   // la instancia del notifier no cambia mientras el provider siga vivo.
   late final LikedSongsController _likedController;
+  late final ListHeaderRefresh _headerRefresh;
 
   /// Liked es del servidor y se comparte entre dispositivos: se relee cada vez
   /// que se abre (D-195). Lo ya cargado se queda a la vista mientras tanto.
@@ -75,6 +77,15 @@ class _LikedSongsViewState extends ConsumerState<LikedSongsView>
     _likedController = ref.read(likedSongsControllerProvider.notifier);
     WidgetsBinding.instance.addObserver(this);
     _likedController.attachPolling();
+    _headerRefresh = ListHeaderRefresh(
+      ref: ref,
+      source: const BulkSource.liked(),
+      items: () => <TrackListItem>[
+        for (final entry in ref.read(likedSongsControllerProvider).entries)
+          trackListItemFromResponse(entry.row),
+      ],
+      onRefresh: _reload,
+    );
     Future<void>.microtask(_reload);
   }
 
@@ -94,6 +105,7 @@ class _LikedSongsViewState extends ConsumerState<LikedSongsView>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _headerRefresh.dispose();
     _likedController.detachPolling();
     super.dispose();
   }

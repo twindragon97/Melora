@@ -1,0 +1,159 @@
+/// Relectura de la cabecera de una lista cuando el almacén de descargas dice
+/// que algo suyo cambió (M19 C5b, `docs/specifications/m19-realtime.md` §3,
+/// «Consumidores»).
+///
+/// `download_summary` y `active_bulk` solo los trae la lectura de la lista: el
+/// almacén no los recalcula. Cuando llega un lote de su `source` o cambia una
+/// fila suya, la lista se vuelve a pedir una vez, un segundo después del último
+/// cambio (cada cambio nuevo reinicia la espera: sale solo la última).
+library;
+
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../data/api/downloads_responses.dart';
+import '../../domain/bulk.dart';
+import '../../domain/track_list.dart';
+import '../../state/download_sync_store.dart';
+import 'download_row_overlay.dart' show downloadStoreKeyOf;
+
+const Duration kListHeaderRefreshDelay = Duration(seconds: 1);
+
+/// `true` si pasar de [previous] a [current] cambia algo de la lista de
+/// [source] y [items]: un lote suyo nuevo o distinto, o una fila suya que
+/// entra, sale o cambia de `row_state`.
+///
+/// El progreso (mismo `row_state`, otros bytes) no cuenta: no cambia la
+/// cabecera, y llega varias veces por segundo.
+bool downloadStoreChangeTouchesList(
+  DownloadSyncState previous,
+  DownloadSyncState current, {
+  required BulkSource source,
+  required List<TrackListItem> items,
+}) {
+  if (_hasChangedBulkOf(previous, current, source)) {
+    return true;
+  }
+  final Set<String> changedKeys = _changedRowKeys(previous, current);
+  if (changedKeys.isEmpty) {
+    return false;
+  }
+  // La fila externa que el servidor identificó cambia de clave: se busca
+  // también por la clave que el índice le da.
+  for (final TrackListItem item in items) {
+    final String key = downloadStoreKeyOf(item);
+    final String? identifiedKey = item.track.isExternal
+        ? current.externalKeys[item.track.id]
+        : null;
+    if (changedKeys.contains(key) ||
+        (identifiedKey != null && changedKeys.contains(identifiedKey))) {
+      return true;
+    }
+  }
+  return false;
+}
+
+bool _isBulkOf(Map<String, Object?> bulk, BulkSource source) {
+  final Object? raw = bulk['source'];
+  return raw is Map<String, Object?> &&
+      raw['kind'] == source.kind.wire &&
+      raw['id'] == source.id;
+}
+
+bool _hasChangedBulkOf(
+  DownloadSyncState previous,
+  DownloadSyncState current,
+  BulkSource source,
+) {
+  if (identical(previous.bulks, current.bulks)) {
+    return false;
+  }
+  final Map<Object?, String> before = <Object?, String>{
+    for (final Map<String, Object?> bulk in previous.bulks)
+      if (_isBulkOf(bulk, source)) bulk['id']: jsonEncode(bulk),
+  };
+  for (final Map<String, Object?> bulk in current.bulks) {
+    if (_isBulkOf(bulk, source) && before[bulk['id']] != jsonEncode(bulk)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/// Claves de fila que entraron, salieron o cambiaron de `row_state`.
+Set<String> _changedRowKeys(
+  DownloadSyncState previous,
+  DownloadSyncState current,
+) {
+  final Set<String> changed = <String>{};
+  for (final MapEntry<String, DownloadListRow> entry in current.rows.entries) {
+    if (previous.rows[entry.key]?.rowState != entry.value.rowState) {
+      changed.add(entry.key);
+    }
+  }
+  for (final String key in previous.rows.keys) {
+    if (!current.rows.containsKey(key)) {
+      changed.add(key);
+    }
+  }
+  for (final MapEntry<String, String> entry in current.departed.entries) {
+    if (previous.departed[entry.key] != entry.value) {
+      changed.add(entry.key);
+    }
+  }
+  return changed;
+}
+
+/// Escucha el almacén y programa [onRefresh] un segundo después del último
+/// cambio que toque la lista. La pantalla lo crea al abrirse y lo cierra con
+/// [dispose], que cancela la relectura pendiente.
+class ListHeaderRefresh {
+  ListHeaderRefresh({
+    required WidgetRef ref,
+    required this.source,
+    required this.items,
+    required this.onRefresh,
+    this.delay = kListHeaderRefreshDelay,
+  }) {
+    _subscription = ref.listenManual<DownloadSyncState>(
+      downloadSyncStoreProvider,
+      _onStoreChanged,
+    );
+  }
+
+  final BulkSource source;
+
+  /// Las filas de la lista tal como están ahora: se piden en cada cambio, no
+  /// se capturan, porque la lista se relee y cambia.
+  final List<TrackListItem> Function() items;
+  final void Function() onRefresh;
+  final Duration delay;
+
+  late final ProviderSubscription<DownloadSyncState> _subscription;
+  Timer? _timer;
+
+  void _onStoreChanged(DownloadSyncState? previous, DownloadSyncState next) {
+    if (previous == null ||
+        !downloadStoreChangeTouchesList(
+          previous,
+          next,
+          source: source,
+          items: items(),
+        )) {
+      return;
+    }
+    _timer?.cancel();
+    _timer = Timer(delay, () {
+      _timer = null;
+      onRefresh();
+    });
+  }
+
+  void dispose() {
+    _timer?.cancel();
+    _timer = null;
+    _subscription.close();
+  }
+}

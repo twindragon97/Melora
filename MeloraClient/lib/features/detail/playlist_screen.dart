@@ -38,6 +38,7 @@ import '../../state/session_controller.dart';
 import '../../ui/empty_state.dart';
 import '../../ui/strings/app_strings.dart';
 import '../downloads/download_row_overlay.dart';
+import '../downloads/list_header_refresh.dart';
 import '../playlists/reorder_playlist_item.dart';
 import 'detail_meta.dart';
 import 'detail_scaffold.dart';
@@ -56,6 +57,7 @@ class _PlaylistScreenState extends ConsumerState<PlaylistScreen>
   // Capturado en `initState`: `dispose` no puede leer `ref` con seguridad, y
   // la instancia del notifier no cambia mientras el provider siga vivo.
   late final PlaylistsController _playlistsController;
+  late ListHeaderRefresh _headerRefresh;
 
   @override
   void initState() {
@@ -63,6 +65,7 @@ class _PlaylistScreenState extends ConsumerState<PlaylistScreen>
     _playlistsController = ref.read(playlistsControllerProvider.notifier);
     WidgetsBinding.instance.addObserver(this);
     _playlistsController.setPollingTarget(widget.playlistId);
+    _headerRefresh = _watchHeader();
     // Recarga cada vez que se abre (D-182). No se puede tocar el estado
     // durante el primer build.
     Future<void>.microtask(_open);
@@ -73,8 +76,31 @@ class _PlaylistScreenState extends ConsumerState<PlaylistScreen>
     super.didUpdateWidget(oldWidget);
     if (oldWidget.playlistId != widget.playlistId) {
       _playlistsController.setPollingTarget(widget.playlistId);
+      _headerRefresh.dispose();
+      _headerRefresh = _watchHeader();
       Future<void>.microtask(_open);
     }
+  }
+
+  /// M19 C5b: un lote de esta playlist o una fila suya que cambia relee la
+  /// cabecera (`active_bulk`), que el almacén no recalcula.
+  ListHeaderRefresh _watchHeader() {
+    final String playlistId = widget.playlistId;
+    return ListHeaderRefresh(
+      ref: ref,
+      source: BulkSource(kind: BulkSourceKind.playlist, id: playlistId),
+      items: () {
+        final PlaylistDetail? detail = ref
+            .read(playlistsControllerProvider)
+            .details[playlistId]
+            ?.detail;
+        return <TrackListItem>[
+          for (final PlaylistEntry entry in detail?.items ?? <PlaylistEntry>[])
+            trackListItemFromResponse(entry.row),
+        ];
+      },
+      onRefresh: () => unawaited(_playlistsController.openDetail(playlistId)),
+    );
   }
 
   // Sondeo de descargas (D-161, como la pantalla de álbum): Flutter no
@@ -93,6 +119,7 @@ class _PlaylistScreenState extends ConsumerState<PlaylistScreen>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _headerRefresh.dispose();
     // El objetivo es un recurso compartido entre pantallas de playlist: sólo
     // se borra si esta todavía es la dueña.
     if (_playlistsController.polledPlaylistId == widget.playlistId) {

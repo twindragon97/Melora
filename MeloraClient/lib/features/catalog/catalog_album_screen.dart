@@ -10,6 +10,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/layout_resolver.dart';
 import '../../app/routing/catalog_album_route_observer.dart';
+import '../../data/api/bulk_downloads_repository.dart'
+    show BulkSource, BulkSourceKind;
 import '../../domain/album.dart';
 import '../../domain/artwork.dart';
 import '../../domain/playback_context.dart';
@@ -21,6 +23,7 @@ import '../../ui/strings/app_strings.dart';
 import '../detail/detail_meta.dart';
 import '../detail/detail_scaffold.dart';
 import '../downloads/download_row_overlay.dart';
+import '../downloads/list_header_refresh.dart';
 import 'catalog_detail_state.dart';
 
 class CatalogAlbumScreen extends ConsumerStatefulWidget {
@@ -40,6 +43,7 @@ class _CatalogAlbumScreenState extends ConsumerState<CatalogAlbumScreen>
   // que guardarla aquí es suficiente para poder avisar al controlador justo
   // cuando esta pantalla deja de mirar el álbum.
   late final ServerCatalogController _catalogController;
+  late ListHeaderRefresh _headerRefresh;
 
   @override
   void initState() {
@@ -47,6 +51,7 @@ class _CatalogAlbumScreenState extends ConsumerState<CatalogAlbumScreen>
     _catalogController = ref.read(serverCatalogControllerProvider.notifier);
     WidgetsBinding.instance.addObserver(this);
     _catalogController.setAlbumPollingTarget(widget.albumId);
+    _headerRefresh = _watchHeader();
     WidgetsBinding.instance.addPostFrameCallback((_) => _load());
   }
 
@@ -68,6 +73,8 @@ class _CatalogAlbumScreenState extends ConsumerState<CatalogAlbumScreen>
     super.didUpdateWidget(oldWidget);
     if (oldWidget.albumId != widget.albumId) {
       _catalogController.setAlbumPollingTarget(widget.albumId);
+      _headerRefresh.dispose();
+      _headerRefresh = _watchHeader();
       _load();
     }
   }
@@ -104,6 +111,7 @@ class _CatalogAlbumScreenState extends ConsumerState<CatalogAlbumScreen>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     catalogAlbumRouteObserver.unsubscribe(this);
+    _headerRefresh.dispose();
     // El objetivo de sondeo es un recurso **compartido** entre pantallas de
     // álbum (ADR-0009 §1): esta sólo puede borrarlo si todavía es la dueña.
     // `didPopNext` se dispara al reaparecer *antes* de que la pantalla que
@@ -116,6 +124,29 @@ class _CatalogAlbumScreenState extends ConsumerState<CatalogAlbumScreen>
       _catalogController.setAlbumPollingTarget(null);
     }
     super.dispose();
+  }
+
+  /// M19 C5b: un lote de este álbum o una fila suya que cambia relee la
+  /// cabecera (`active_bulk`), que el almacén no recalcula.
+  ListHeaderRefresh _watchHeader() {
+    final String albumId = widget.albumId;
+    return ListHeaderRefresh(
+      ref: ref,
+      source: BulkSource(kind: BulkSourceKind.album, id: albumId),
+      items: () =>
+          ref
+              .read(serverCatalogControllerProvider)
+              .albumDetailTrackList
+              ?.items ??
+          const <TrackListItem>[],
+      onRefresh: () {
+        // El hueco del detalle es compartido: con otro álbum pedido después,
+        // el de esta pantalla ya no es el que se pinta.
+        if (_catalogController.requestedAlbumId == albumId) {
+          _load();
+        }
+      },
+    );
   }
 
   void _load() => ref

@@ -41,6 +41,7 @@ import '../../ui/strings/app_strings.dart';
 import '../catalog/catalog_detail_state.dart';
 import '../detail/detail_meta.dart';
 import '../downloads/download_row_overlay.dart' show watchDownloadOverlay;
+import '../downloads/list_header_refresh.dart';
 import '../downloads/download_row_support.dart' show availabilityOfRow, downloadProgressOfRow;
 import '../detail/detail_scaffold.dart';
 import 'external_track_item.dart';
@@ -183,6 +184,7 @@ class _Loaded extends ConsumerStatefulWidget {
 
 class _LoadedState extends ConsumerState<_Loaded> with WidgetsBindingObserver {
   late final ExternalAlbumLiveRows _liveRows;
+  late final ListHeaderRefresh _headerRefresh;
 
   /// Cada programación sube éste: un tick con otro número ya no es el vigente.
   /// Todo cambio de éste debe ir acompañado de limpiar [_isOverlayTickPending]:
@@ -209,6 +211,23 @@ class _LoadedState extends ConsumerState<_Loaded> with WidgetsBindingObserver {
       externalAlbumLiveRowsProvider(header.browseId).notifier,
     );
     _bulkNotifier.track(page.activeBulk);
+    _headerRefresh = ListHeaderRefresh(
+      ref: ref,
+      source: BulkSource(
+        kind: BulkSourceKind.externalAlbum,
+        id: header.browseId,
+      ),
+      items: () => <TrackListItem>[
+        for (final ExternalPageTrack track in page.tracks)
+          switch (track) {
+            ExternalPageTrackOnServer(:final row) =>
+              trackListItemFromResponse(row),
+            ExternalPageTrackFromProvider(:final row) =>
+              externalTrackListItem(row),
+          },
+      ],
+      onRefresh: () => _bulkNotifier.refresh(),
+    );
     _watchRows();
     WidgetsBinding.instance.addObserver(this);
     ref.listenManual<ActiveBulk?>(externalAlbumBulkProvider(header.browseId), (
@@ -461,6 +480,7 @@ class _LoadedState extends ConsumerState<_Loaded> with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _headerRefresh.dispose();
     super.dispose();
   }
 

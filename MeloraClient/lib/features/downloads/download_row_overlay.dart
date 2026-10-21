@@ -41,7 +41,7 @@ TrackListItem overlayDownloadState(
   required Set<Permission> permissions,
   Map<String, String> externalKeys = const <String, String>{},
 }) {
-  final String key = _storeKeyOf(item);
+  final String key = downloadStoreKeyOf(item);
   final String? identifiedKey = item.track.isExternal
       ? externalKeys[item.track.id]
       : null;
@@ -76,7 +76,7 @@ TrackListItem overlayDownloadState(
 /// Una fila externa que el servidor ya identificó como pista local se busca
 /// además por el índice `video_id -> clave` del almacén (`externalKeys`),
 /// porque el servidor manda `external_video_id` también junto a `track_id`.
-String _storeKeyOf(TrackListItem item) => item.track.isExternal
+String downloadStoreKeyOf(TrackListItem item) => item.track.isExternal
     ? downloadRowKey(
         trackId: null,
         variantKey: null,
@@ -174,7 +174,7 @@ List<TrackListItem> watchDownloadOverlay(
 /// entradas de su clave (la suya y, si es externa y ya se identificó, la que
 /// el índice le da): el progreso de otras filas no la reconstruye.
 TrackListItem watchRowDownloadOverlay(WidgetRef ref, TrackListItem item) {
-  final String key = _storeKeyOf(item);
+  final String key = downloadStoreKeyOf(item);
   final String? identifiedKey = item.track.isExternal
       ? ref.watch(
           downloadSyncStoreProvider.select(
