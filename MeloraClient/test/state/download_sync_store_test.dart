@@ -575,9 +575,7 @@ void main() {
 
         await channelSnapshot(3, <Map<String, Object?>>[rowJson()]);
         expect(current().resyncRevision, 1);
-        await channelSnapshot(4, <Map<String, Object?>>[
-          rowJson(rowState: 'downloading'),
-        ]);
+        await channelSnapshot(4, <Map<String, Object?>>[rowJson()]);
         expect(current().resyncRevision, 2);
       },
     );
@@ -827,7 +825,11 @@ void main() {
         expect(identical(after.externalKeys, before.externalKeys), isTrue);
         expect(identical(after.departed, before.departed), isTrue);
         expect(after.structuralRevision, before.structuralRevision);
-        expect(after.resyncRevision, before.resyncRevision);
+        expect(
+          after.resyncRevision,
+          before.resyncRevision + 1,
+          reason: 'la foto del canal siempre hace releer (R16-A1)',
+        );
         expect(after.rowsFloor, 2, reason: 'el suelo sube igual');
       },
     );
@@ -853,6 +855,24 @@ void main() {
       expect(identical(current().rows, before.rows), isFalse);
       expect(current().structuralRevision, before.structuralRevision + 1);
       expect(current().resyncRevision, before.resyncRevision + 1);
+    });
+
+    test('REST: una foto con el mismo contenido en otro orden corrige el orden '
+        '(R16-M3)', () {
+      snapshot(1, <DownloadListRow>[row(track: 'b')]);
+      changed(2, upserts: <DownloadListRow>[row(track: 'a')]);
+      expect(current().rows.keys.toList(), <String>[
+        'track|b|default',
+        'track|a|default',
+      ]);
+      final int structural = current().structuralRevision;
+      snapshot(3, <DownloadListRow>[row(track: 'a'), row(track: 'b')]);
+
+      expect(current().rows.keys.toList(), <String>[
+        'track|a|default',
+        'track|b|default',
+      ]);
+      expect(current().structuralRevision, structural + 1);
     });
 
     test('REST: una foto identica no sube nada', () {

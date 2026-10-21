@@ -125,8 +125,10 @@ Set<String> _changedRowKeys(
 /// cambio que toque la lista, y [onResync] (o [onRefresh] si no se da) un
 /// segundo después de cada foto del canal (`resyncRevision`): una foto no trae
 /// información de las filas que salieron, así que la lista vuelve a leer (M19
-/// §3, «Modelo de `departed`», regla c). La pantalla lo crea al abrirse y lo
-/// cierra con [dispose], que cancela la relectura pendiente.
+/// §3, «Modelo de `departed`», regla c). La foto del canal relee siempre, aunque
+/// sea igual al almacén: lo ocurrido en el hueco de continuidad no está en ella.
+/// La pantalla lo crea al abrirse y lo cierra con [dispose], que cancela la
+/// relectura pendiente.
 ///
 /// Sin [source] (una página sin lotes, como el artista externo) los cambios
 /// estructurales no cuentan y sólo manda la foto del canal.

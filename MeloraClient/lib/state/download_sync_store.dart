@@ -72,14 +72,17 @@ class DownloadSyncState {
   final DownloadRowsSummary summary;
 
   /// Sube cuando entran o salen filas o lotes, o llega una foto o un delta que
-  /// los toca (nunca con un tick de progreso ni con el resumen). Quien solo
-  /// necesita saber si "algo estructural cambió" escucha este contador y evita
-  /// recorrer el almacén en cada tick, que llega varias veces por segundo.
+  /// los cambia (nunca con un tick de progreso ni con el resumen). Una foto
+  /// igual a lo que ya hay (mismas filas, en el mismo orden) no lo sube. Quien
+  /// solo necesita saber si "algo estructural cambió" escucha este contador y
+  /// evita recorrer el almacén en cada tick, que llega varias veces por segundo.
   final int structuralRevision;
 
-  /// Sube con cada foto del **canal** (no con la REST ni con el progreso): una
-  /// foto no trae información de las filas que salieron, así que las listas
-  /// visibles vuelven a leer (M19 §3, «Modelo de `departed`», regla c).
+  /// Sube con cada foto del **canal**, aunque sea igual al almacén (no con la
+  /// REST ni con el progreso): el canal sólo manda foto tras perder continuidad
+  /// y lo ocurrido en el hueco no está en ella (una pista completada desde otro
+  /// dispositivo, las filas que salieron), así que las listas visibles vuelven
+  /// a leer (M19 §3, «Modelo de `departed`», regla c).
   final int resyncRevision;
 
   DownloadSyncState copyWith({
@@ -295,9 +298,9 @@ class DownloadSyncStore extends Notifier<DownloadSyncState> {
         : before.summary;
 
     // Una foto igual a lo que ya hay no cambia nada salvo los suelos (R14-M3):
-    // los mapas conservan su identidad y las revisiones no suben, para que las
-    // listas no relean. Si la del canal vacía un `departed` no vacío, no es
-    // igual: la regla c de la spec §3 manda releer.
+    // los mapas conservan su identidad y `structuralRevision` no sube. Las listas
+    // sólo releen por la foto del canal, que sube `resyncRevision` siempre: lo
+    // ocurrido en el hueco no está en ella (regla c de la spec §3).
     final bool isUnchanged =
         (before.hasRowsSnapshot || !rowsAdmitted) &&
         _sameRows(admittedRows, before.rows) &&
@@ -324,7 +327,7 @@ class DownloadSyncStore extends Notifier<DownloadSyncState> {
       structuralRevision: !isUnchanged && (rowsAdmitted || bulksAdmitted)
           ? before.structuralRevision + 1
           : before.structuralRevision,
-      resyncRevision: isFromChannel && !isUnchanged
+      resyncRevision: isFromChannel
           ? before.resyncRevision + 1
           : before.resyncRevision,
     );
@@ -341,9 +344,17 @@ class DownloadSyncStore extends Notifier<DownloadSyncState> {
     if (next.length != current.length) {
       return false;
     }
-    for (final MapEntry<String, DownloadListRow> entry in next.entries) {
-      final DownloadListRow? known = current[entry.key];
-      if (known == null || !known.hasSameContentAs(entry.value)) {
+    // En el orden del mapa: las pantallas pintan `rows.values` tal cual y la
+    // foto es lo que corrige el orden en que llegaron los deltas (R16-M3).
+    final Iterator<MapEntry<String, DownloadListRow>> nextEntries =
+        next.entries.iterator;
+    final Iterator<MapEntry<String, DownloadListRow>> currentEntries =
+        current.entries.iterator;
+    while (nextEntries.moveNext() && currentEntries.moveNext()) {
+      if (nextEntries.current.key != currentEntries.current.key ||
+          !currentEntries.current.value.hasSameContentAs(
+            nextEntries.current.value,
+          )) {
         return false;
       }
     }
