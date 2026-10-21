@@ -56,7 +56,7 @@ def _drain(queue: StreamQueue) -> list[HubEvent]:
 # --- cola -----------------------------------------------------------------
 
 
-def test_el_progreso_se_fusiona_por_job_y_gana_el_ultimo_en_el_sitio_del_primero() -> None:
+def test_el_progreso_se_fusiona_por_job_y_gana_el_ultimo_pasando_al_final() -> None:
     queue = StreamQueue()
     queue.deliver(_progress("a", 1))
     queue.deliver(_changed(2))
@@ -65,9 +65,11 @@ def test_el_progreso_se_fusiona_por_job_y_gana_el_ultimo_en_el_sitio_del_primero
 
     events = _drain(queue)
 
+    # R12-B3: el progreso fusionado no se queda en el hueco del primero, donde
+    # adelantaría al `changed` que introduce su intento.
     assert [(e.type, e.data.get("job_id"), e.data.get("bytes_done")) for e in events] == [
-        (DOWNLOAD_PROGRESS, "a", 5),
         (DOWNLOADS_CHANGED, None, None),
+        (DOWNLOAD_PROGRESS, "a", 5),
         (DOWNLOAD_PROGRESS, "b", 9),
     ]
 

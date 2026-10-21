@@ -336,7 +336,9 @@ def test_run_no_abre_el_puerto_si_el_bootstrap_falla(
     def _uvicorn_run_must_not_be_called(*_args: object, **_kwargs: object) -> None:
         raise AssertionError("Uvicorn no debe arrancar si el bootstrap del Owner falló")
 
-    monkeypatch.setattr(api_entrypoint.uvicorn, "run", _uvicorn_run_must_not_be_called)
+    monkeypatch.setattr(
+        api_entrypoint.ShutdownAwareServer, "run", _uvicorn_run_must_not_be_called
+    )
 
     exit_code = api_entrypoint.run(test_db_env)
 

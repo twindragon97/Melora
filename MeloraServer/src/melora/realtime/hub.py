@@ -477,12 +477,15 @@ class HubRegistry:
             raise
         return hub
 
-    async def resend_snapshot(self, user_id: uuid.UUID, subscriber: Subscriber) -> None:
-        """Nueva `downloads.snapshot` para un stream ya suscrito. Si su hub ya
-        no existe (el stream se está cerrando) no hace nada."""
+    async def resend_snapshot(self, user_id: uuid.UUID, subscriber: Subscriber) -> bool:
+        """Nueva `downloads.snapshot` para un stream ya suscrito. Devuelve
+        `False` si su hub ya no existe (el servidor se apaga): el stream no tiene
+        a quién pedirle la foto y debe terminar, no reintentar (R12-M2)."""
         hub = self._hubs.get(user_id)
-        if hub is not None:
-            await hub.resend_snapshot(subscriber)
+        if hub is None:
+            return False
+        await hub.resend_snapshot(subscriber)
+        return True
 
     def unsubscribe(self, user_id: uuid.UUID, subscriber: Subscriber) -> None:
         """Al irse el último suscriptor se descartan el hub y su último estado.

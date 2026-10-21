@@ -94,6 +94,7 @@ from melora.interfaces.http.routes.bulk_downloads import build_bulk_downloads_ro
 from melora.interfaces.http.local_track_metadata import load_local_track_metadata
 from melora.interfaces.http.routes.downloads import build_downloads_router
 from melora.interfaces.http.routes.events import build_events_router
+from melora.realtime.stream_registry import StreamRegistry
 from melora.interfaces.http.event_stream_liveness import EventStreamLiveness
 from melora.interfaces.http.routes.search_result_download import (
     build_search_result_download_router,
@@ -316,6 +317,11 @@ async def _close_services_on_shutdown(app: FastAPI) -> AsyncIterator[None]:
     try:
         yield
     finally:
+        # Con Uvicorn ya lo activó `handle_exit` y los streams terminaron antes
+        # de llegar aquí; esto cubre a quien sirva la app sin esa subclase.
+        shutdown_event = getattr(app.state, "shutdown_event", None)
+        if shutdown_event is not None:
+            shutdown_event.set()
         # Antes de cerrar el proveedor: un turno en vuelo lo está usando.
         # Que una pieza falle al parar no impide parar las demás.
         try:
@@ -394,8 +400,13 @@ def create_app(
     catalog_provider_factory: Callable[[], MusicCatalogProvider] | None = None,
     keyring: Keyring | None = None,
     media_root: Path | None = None,
+    shutdown_event: asyncio.Event | None = None,
 ) -> FastAPI:
     """La aplicación. `catalog_provider_factory`, `keyring` y `media_root` existen para las pruebas.
+
+    `shutdown_event` lo activa el arranque cuando Uvicorn empieza a apagarse
+    (`api_entrypoint`); cada stream de eventos lo vigila y termina. Si no se
+    aporta, la propia app crea uno que sólo activa su `lifespan`.
 
     Es un parámetro explícito y no un atributo que se reemplace después
     porque el router captura el servicio por clausura: cambiarlo a posteriori
@@ -445,6 +456,8 @@ def create_app(
     resolved_settings = settings or load_settings()
     app_engine = create_app_engine(resolved_settings)
     # M19 S6b. La escucha de avisos se arranca en el `lifespan` si está activada.
+    app.state.shutdown_event = shutdown_event or asyncio.Event()
+    app.state.stream_registry = StreamRegistry()
     app.state.realtime = build_realtime_runtime(
         settings=resolved_settings,
         engine=app_engine,
@@ -593,7 +606,13 @@ def create_app(
         )
     )
     # M19 S9a. Comparte el motor de la aplicación.
-    app.include_router(build_events_router(EventStreamLiveness(engine=app_engine)))
+    app.include_router(
+        build_events_router(
+            EventStreamLiveness(engine=app_engine, touch_last_seen=session_validator.touch_last_seen),
+            registry=app.state.stream_registry,
+            shutdown_event=app.state.shutdown_event,
+        )
+    )
     # M7 S18 (1/2). Limitador propio de 10/min, no el de 30/min de
     # `POST /me/downloads` ni el de la resolución: cuenta todos los clics.
     search_result_daily_cap = load_search_result_daily_cap()

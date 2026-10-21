@@ -14,6 +14,7 @@ trama final y sin pasar por la cola:
   descargas ya no valen: `reauthorize_required {"reason":"session_invalid"}`;
 - la base no responde (al revalidar o al leer la foto): `stream_closing
   {"reason":"server_unavailable","retryable":true}`;
+- el servidor se apaga (`shutdown`): `stream_closing` igual que con la base caída;
 - el cliente se va o el servidor cancela: la baja del hub va en el `finally`.
 
 S9b: los plazos (token, revalidación) y el desplazamiento por otro stream de la
@@ -82,6 +83,9 @@ def envelope_json(frame: StreamFrame, moment: datetime) -> str:
             "data": frame.data,
         },
         separators=(",", ":"),
+        # Sin escapar los no ASCII: `\uXXXX` infla 6-12 unidades por carácter frente
+        # al tope del cliente (R12-M1). CR y LF siguen escapados por JSON.
+        ensure_ascii=False,
     )
 
 
@@ -127,6 +131,10 @@ async def run_event_stream(
             "stream_ttl_s": int(stream_ttl_seconds),
         },
     )
+    if stream_ttl_seconds <= 0:
+        # Ya no queda vida: no se paga la foto (R12-B2). El vigilante cierra con
+        # `token_expired`; aquí sólo se espera a que lo cancelen.
+        await asyncio.Event().wait()
     try:
         try:
             await hubs.subscribe(user_id, queue)
@@ -137,11 +145,17 @@ async def run_event_stream(
         while True:
             if queue.snapshot_wanted:
                 try:
-                    await hubs.resend_snapshot(user_id, queue)
+                    resent = await hubs.resend_snapshot(user_id, queue)
                 except Exception as exc:
                     logger.warning(
                         "No se pudo rehacer la foto de un stream (%s)", type(exc).__name__
                     )
+                    yield _server_unavailable()
+                    return
+                if not resent:
+                    # Sin hub (apagado): `wait_for_activity` no cede mientras la
+                    # foto siga pedida, y esto sería un bucle activo (R12-M2).
+                    logger.info("Stream sin hub al pedir la foto; se cierra")
                     yield _server_unavailable()
                     return
             for _ in range(len(queue)):
@@ -160,15 +174,18 @@ async def _watch_deadlines(
     user_id: uuid.UUID,
     session_id: uuid.UUID,
     superseded: asyncio.Event,
+    shutdown: asyncio.Event,
     token_deadline: float,
     revalidation_interval_seconds: float,
     monotonic: Callable[[], float],
 ) -> StreamFrame:
     """Espera a lo que cierra el stream y devuelve su trama final: desplazado
-    por otro de la misma sesión, token caducado, sesión que ya no vale o base
-    (u otro fallo al revalidar) caída."""
+    por otro de la misma sesión, servidor que se apaga, token caducado, sesión
+    que ya no vale o base (u otro fallo al revalidar) caída."""
     next_revalidation = monotonic() + revalidation_interval_seconds
     while True:
+        if shutdown.is_set():
+            return _server_unavailable()
         if superseded.is_set():
             return _superseded()
         if monotonic() >= token_deadline:
@@ -187,10 +204,17 @@ async def _watch_deadlines(
                 return _reauthorize("session_invalid")
             next_revalidation = monotonic() + revalidation_interval_seconds
         wait_seconds = max(0.0, min(token_deadline, next_revalidation) - monotonic())
-        try:
-            await asyncio.wait_for(superseded.wait(), timeout=wait_seconds)
-        except TimeoutError:
-            pass
+        await _wait_for_any(superseded, shutdown, timeout=wait_seconds)
+
+
+async def _wait_for_any(*events: asyncio.Event, timeout: float) -> None:
+    waiters = [asyncio.create_task(event.wait()) for event in events]
+    try:
+        await asyncio.wait(waiters, timeout=timeout, return_when=asyncio.FIRST_COMPLETED)
+    finally:
+        for waiter in waiters:
+            waiter.cancel()
+        await asyncio.gather(*waiters, return_exceptions=True)
 
 
 async def supervise_event_stream(
@@ -201,6 +225,7 @@ async def supervise_event_stream(
     session_id: uuid.UUID,
     access_token_expires_at: datetime,
     superseded: asyncio.Event | None = None,
+    shutdown: asyncio.Event | None = None,
     on_end: Callable[[], None] | None = None,
     now: Callable[[], datetime] = _utc_now,
     monotonic: Callable[[], float] = time.monotonic,
@@ -213,7 +238,10 @@ async def supervise_event_stream(
     ahí no se puede cerrar nada. Por eso los datos los produce una tarea propia
     (`run_event_stream`) y los plazos los vigila otra: al vencer uno, se cancela
     la productora (su `finally` da de baja del hub), se cierra el buzón con la
-    trama final y se avisa con `on_end`, lea o no lea el cliente."""
+    trama final y se avisa con `on_end`, lea o no lea el cliente.
+
+    `shutdown` es el apagado del servidor: una causa más del gobernador, con
+    `stream_closing {"reason":"server_unavailable","retryable":true}`."""
     remaining = (access_token_expires_at - now()).total_seconds()
     ttl_seconds = min(max(remaining, 0.0), MAX_STREAM_TTL_SECONDS)
     channel: FrameChannel[StreamFrame] = FrameChannel()
@@ -243,6 +271,7 @@ async def supervise_event_stream(
             user_id=user_id,
             session_id=session_id,
             superseded=superseded or asyncio.Event(),
+            shutdown=shutdown or asyncio.Event(),
             token_deadline=monotonic() + ttl_seconds,
             revalidation_interval_seconds=revalidation_interval_seconds,
             monotonic=monotonic,

@@ -19,6 +19,7 @@ se libera al terminar la respuesta, también si el generador no llegó a correr.
 from __future__ import annotations
 
 from collections.abc import AsyncIterator, Callable
+from asyncio import Event
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, Request
@@ -51,14 +52,22 @@ def build_events_router(
     revalidation_interval_seconds: float = REVALIDATION_INTERVAL_SECONDS,
     max_streams_per_user: int = MAX_STREAMS_PER_USER,
     max_streams_per_process: int = MAX_STREAMS_PER_PROCESS,
+    registry: StreamRegistry | None = None,
+    shutdown_event: Event | None = None,
 ) -> APIRouter:
     """`now`, el intervalo y los límites se inyectan en las pruebas; en
-    producción, los del núcleo."""
+    producción, los del núcleo.
+
+    `registry` lo construye quien necesite verlo desde fuera (`create_app` lo
+    deja en `app.state.stream_registry`); `shutdown_event` es el apagado del
+    servidor, que cada stream vigila (S9c)."""
     router = APIRouter()
     clock = now or (lambda: datetime.now(timezone.utc))
-    registry = StreamRegistry(
-        max_per_user=max_streams_per_user, max_per_process=max_streams_per_process
-    )
+    # `is None`, no `or`: un registro vacío es falso (`__len__`).
+    if registry is None:
+        registry = StreamRegistry(
+            max_per_user=max_streams_per_user, max_per_process=max_streams_per_process
+        )
 
     async def admit_event_stream(
         request: Request, session: AuthenticatedSession = Depends(require_session)
@@ -96,6 +105,7 @@ def build_events_router(
             session_id=session.session_id,
             access_token_expires_at=expires_at,
             superseded=ticket.superseded,
+            shutdown=shutdown_event,
             on_end=ticket.release,
             now=clock,
             revalidation_interval_seconds=revalidation_interval_seconds,

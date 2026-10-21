@@ -21,6 +21,7 @@ from melora.interfaces.http.error_handlers import install_error_handlers
 from melora.interfaces.http.routes.events import build_events_router
 from melora.realtime.downloads_delta import RowBody, RowKey
 from melora.realtime.hub import DownloadsReading, HubRegistry
+from melora.realtime.stream_registry import StreamRegistry
 
 USER = uuid.UUID(int=1)
 SESSION_ID = uuid.UUID(int=7)
@@ -29,8 +30,9 @@ TIMEOUT = 5.0
 
 
 class FakeReader:
-    def __init__(self) -> None:
+    def __init__(self, rows: dict[RowKey, RowBody] | None = None) -> None:
         self.users_read: list[uuid.UUID] = []
+        self._rows = rows or {}
 
     async def read_user(
         self,
@@ -42,7 +44,7 @@ class FakeReader:
         self.users_read.append(user_id)
         return DownloadsReading(
             version=3,
-            rows={},
+            rows=self._rows,
             summary={"queued": 0},
             bulks={},
             live_bulk_ids=frozenset(),
@@ -87,9 +89,19 @@ def _app(
     expires_in: float = 0.3,
     permissions: frozenset[Permission] = frozenset({Permission.DOWNLOADS_REQUEST}),
     max_per_user: int = 4,
+    registry: StreamRegistry | None = None,
+    shutdown_event: asyncio.Event | None = None,
 ) -> FastAPI:
     app = FastAPI()
-    app.include_router(build_events_router(liveness, now=lambda: NOW, max_streams_per_user=max_per_user))
+    app.include_router(
+        build_events_router(
+            liveness,
+            now=lambda: NOW,
+            max_streams_per_user=max_per_user,
+            registry=registry,
+            shutdown_event=shutdown_event,
+        )
+    )
     app.state.permission_store = FakePermissionStore(permissions)
     app.state.realtime = SimpleNamespace(hubs=hubs)
     session = _session(expires_in)
@@ -206,3 +218,58 @@ async def test_limite_por_usuario_es_503_con_retry_after_y_no_abre_stream(
     assert response.headers["retry-after"] == "10"
     assert reader.users_read == []
     assert len(registry) == 0
+
+
+_SNAPSHOT_CON_TITULO_ACENTUADO = (
+    b"event: downloads.snapshot\n"
+    b'data: {"v":1,"type":"downloads.snapshot","ts":"2026-10-21T10:00:00.250Z","data":'
+    b'{"version":3,"rows":[{"display_snapshot":{"title":"Canci\xc3\xb3n \xe2\x80\x94 '
+    b'\xc3\x91and\xc3\xba"}}],"summary":{"queued":0},"bulks":[]}}\n\n'
+)
+
+
+async def test_un_titulo_con_acentos_sale_en_utf8_sin_escapar() -> None:
+    """R12-M1: `\\uXXXX` infla 6-12 unidades por carácter frente al tope del cliente."""
+    reader = FakeReader({("k",): {"display_snapshot": {"title": "Canción — Ñandú"}}})
+    registry = HubRegistry(reader=reader)
+    try:
+        async with _client(_app(registry, FakeLiveness())) as client:
+            response = await client.get("/api/v1/events")
+    finally:
+        await asyncio.wait_for(registry.shutdown(), TIMEOUT)
+
+    assert response.content == _HELLO + _SNAPSHOT_CON_TITULO_ACENTUADO + _REAUTHORIZE
+    assert b"\\u" not in response.content
+
+
+async def test_el_apagado_cierra_el_stream_abierto_y_deja_hub_y_registro_vacios(
+    hubs: tuple[HubRegistry, FakeReader],
+) -> None:
+    hub_registry, _ = hubs
+    streams = StreamRegistry()
+    shutdown = asyncio.Event()
+    app = _app(
+        hub_registry, FakeLiveness(), expires_in=600.0, registry=streams, shutdown_event=shutdown
+    )
+
+    async with _client(app) as client:
+        request = asyncio.create_task(client.get("/api/v1/events"))
+
+        async def wait_until_open() -> None:
+            while len(streams) == 0 or len(hub_registry) == 0:
+                await asyncio.sleep(0.01)
+
+        await asyncio.wait_for(wait_until_open(), TIMEOUT)
+        started = asyncio.get_running_loop().time()
+        shutdown.set()
+        response = await asyncio.wait_for(request, TIMEOUT)
+
+    assert asyncio.get_running_loop().time() - started < 10
+    assert response.status_code == 200
+    assert response.content.endswith(
+        b"event: stream_closing\n"
+        b'data: {"v":1,"type":"stream_closing","ts":"2026-10-21T10:00:00.250Z",'
+        b'"data":{"reason":"server_unavailable","retryable":true}}\n\n'
+    )
+    assert len(streams) == 0
+    assert len(hub_registry) == 0

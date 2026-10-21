@@ -15,17 +15,21 @@ Revisión de seguridad de M2:
 - **A6 (punto 3)**: `server_header` es `True` por defecto; sin `False`
   explícito, toda respuesta anuncia `Server: uvicorn` a cualquier anónimo.
 
-No se puede invocar `uvicorn.run` de verdad en una prueba (abre un socket y
-bloquea), así que se sustituye por un doble que captura los argumentos con
-los que se le llamó; `_prepare` también se sustituye para no depender de
+No se puede arrancar el servidor de verdad en una prueba (abre un socket y
+bloquea), así que `ShutdownAwareServer.run` se sustituye por un doble que
+captura la `Config` con la que se construyó y `create_app` por uno que
+recuerda el evento de apagado; `_prepare` también se sustituye para no depender de
 PostgreSQL.
 """
 
 from __future__ import annotations
 
+import asyncio
+import signal
 from typing import Any
 
 import pytest
+import uvicorn
 
 from melora.entrypoints import api_entrypoint
 from melora.platform.config import DatabaseRoleCredentials, Settings
@@ -52,40 +56,89 @@ async def _fake_prepare_skips_the_database(_settings: Settings) -> None:
     return None
 
 
-def test_uvicorn_runs_with_proxy_headers_and_server_header_disabled(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    captured_kwargs: dict[str, Any] = {}
+class _Captured:
+    def __init__(self) -> None:
+        self.config: uvicorn.Config | None = None
+        self.server: api_entrypoint.ShutdownAwareServer | None = None
+        self.app_shutdown_event: asyncio.Event | None = None
+        self.app = object()
 
-    def _fake_uvicorn_run(*_args: object, **kwargs: object) -> None:
-        captured_kwargs.update(kwargs)
+
+@pytest.fixture
+def captured(monkeypatch: pytest.MonkeyPatch) -> _Captured:
+    result = _Captured()
+
+    def _fake_create_app(*, shutdown_event: asyncio.Event) -> object:
+        result.app_shutdown_event = shutdown_event
+        return result.app
+
+    def _fake_run(self: api_entrypoint.ShutdownAwareServer, sockets: object = None) -> None:
+        result.server = self
+        result.config = self.config
 
     monkeypatch.setattr(api_entrypoint, "_prepare", _fake_prepare_skips_the_database)
-    monkeypatch.setattr(api_entrypoint.uvicorn, "run", _fake_uvicorn_run)
+    monkeypatch.setattr(api_entrypoint, "create_app", _fake_create_app)
+    monkeypatch.setattr(api_entrypoint.ShutdownAwareServer, "run", _fake_run)
+    return result
 
+
+def test_uvicorn_runs_with_proxy_headers_and_server_header_disabled(captured: _Captured) -> None:
     exit_code = api_entrypoint.run(_settings())
 
     assert exit_code == 0
-    assert captured_kwargs["proxy_headers"] is False
-    assert captured_kwargs["server_header"] is False
+    assert captured.config is not None
+    assert captured.config.proxy_headers is False
+    assert captured.config.server_header is False
 
 
-def test_el_log_de_acceso_de_uvicorn_redacta_el_ticket_de_medios(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_el_log_de_acceso_de_uvicorn_redacta_el_ticket_de_medios(captured: _Captured) -> None:
     """El MediaTicket va en la URL y Uvicorn registra la ruta con su query."""
-    captured_kwargs: dict[str, Any] = {}
-
-    def _fake_uvicorn_run(*_args: object, **kwargs: object) -> None:
-        captured_kwargs.update(kwargs)
-
-    monkeypatch.setattr(api_entrypoint, "_prepare", _fake_prepare_skips_the_database)
-    monkeypatch.setattr(api_entrypoint.uvicorn, "run", _fake_uvicorn_run)
-
     api_entrypoint.run(_settings())
 
-    log_config = captured_kwargs["log_config"]
+    assert captured.config is not None
+    log_config = captured.config.log_config
     attached = log_config["handlers"]["access"]["filters"]
     assert attached
     for name in attached:
         assert log_config["filters"][name]["()"] is MediaTicketRedactionFilter
+
+
+def test_la_app_se_pasa_construida_sin_factory_y_con_diez_segundos_de_cierre(
+    captured: _Captured,
+) -> None:
+    """M19 S9c: el evento de apagado tiene que ser el mismo en la app y en el servidor."""
+    api_entrypoint.run(_settings())
+
+    assert captured.config is not None and captured.server is not None
+    assert captured.config.app is captured.app
+    assert captured.config.factory is False
+    assert captured.config.timeout_graceful_shutdown == 10
+    assert captured.app_shutdown_event is not None
+    assert captured.server._shutdown_event is captured.app_shutdown_event
+
+
+def _server(shutdown_event: asyncio.Event) -> api_entrypoint.ShutdownAwareServer:
+    config = uvicorn.Config(object(), log_config=None)
+    return api_entrypoint.ShutdownAwareServer(config, shutdown_event)
+
+
+def test_handle_exit_activa_el_evento_de_apagado_y_el_apagado_de_uvicorn() -> None:
+    event = asyncio.Event()
+    server = _server(event)
+
+    server.handle_exit(signal.SIGTERM, None)
+
+    assert event.is_set()
+    assert server.should_exit is True
+
+
+async def test_handle_exit_con_el_bucle_en_marcha_despierta_a_quien_espera_el_evento() -> None:
+    event = asyncio.Event()
+    server = _server(event)
+    server._loop = asyncio.get_running_loop()
+    waiter = asyncio.create_task(event.wait())
+    await asyncio.sleep(0)
+
+    server.handle_exit(signal.SIGINT, None)
+
+    await asyncio.wait_for(waiter, 3.0)

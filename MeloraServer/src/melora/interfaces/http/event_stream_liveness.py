@@ -13,7 +13,7 @@ consulta la base en cada revalidación, sin caché.
 from __future__ import annotations
 
 import uuid
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from datetime import datetime, timezone
 
 from sqlalchemy.exc import SQLAlchemyError
@@ -29,9 +29,17 @@ class EventStreamLiveness:
     cierra quien lo creó."""
 
     def __init__(
-        self, *, engine: AsyncEngine, clock: Callable[[], datetime] | None = None
+        self,
+        *,
+        engine: AsyncEngine,
+        clock: Callable[[], datetime] | None = None,
+        touch_last_seen: Callable[[uuid.UUID], Awaitable[None]] | None = None,
     ) -> None:
         self._engine = engine
+        # `SessionValidator.touch_last_seen`: ya estrangulado por sesión y que no
+        # propaga fallos. Sin esto `last_seen_at` no se movería mientras dura el
+        # stream (R12-B1 / A12-H3).
+        self._touch_last_seen = touch_last_seen
         self._now = clock or (lambda: datetime.now(timezone.utc))
 
     async def is_alive(self, session_id: uuid.UUID, user_id: uuid.UUID) -> bool:
@@ -56,4 +64,8 @@ class EventStreamLiveness:
             return False
         if row["status"] != "active":
             return False
-        return Permission.DOWNLOADS_REQUEST in effective_permissions(rows)
+        if Permission.DOWNLOADS_REQUEST not in effective_permissions(rows):
+            return False
+        if self._touch_last_seen is not None:
+            await self._touch_last_seen(session_id)
+        return True

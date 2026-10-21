@@ -20,6 +20,7 @@ import asyncio
 import copy
 import logging
 from dataclasses import replace
+from types import FrameType
 from typing import Any
 
 import uvicorn
@@ -30,6 +31,7 @@ from melora.data.keyring_check import verify_or_record_check_value
 from melora.data.migrate import apply_migrations
 from melora.audit.tombstone import read_tombstone_key_versions
 from melora.identity.bootstrap import bootstrap_owner
+from melora.interfaces.http.app import create_app
 from melora.platform.config import load_keyring_settings
 from melora.platform.keyring import load_keyring
 from melora.platform.logging import MediaTicketRedactionFilter
@@ -42,6 +44,38 @@ from melora.platform.config import (
 from melora.platform.errors import ConfigurationError, DatabaseUnavailableError, MigrationLockTimeoutError
 
 logger = logging.getLogger(__name__)
+
+#: Cuánto espera Uvicorn a que terminen las conexiones abiertas (los streams de
+#: eventos) antes de cancelarlas. Spec m19 §1.6, «Apagado».
+GRACEFUL_SHUTDOWN_SECONDS = 10
+
+
+class ShutdownAwareServer(uvicorn.Server):
+    """`uvicorn.Server` que activa `shutdown_event` en cuanto empieza a apagarse.
+
+    Uvicorn cierra el socket y espera a las conexiones **antes** de ejecutar el
+    `lifespan`; un stream SSE nunca termina solo, así que sin esta señal el
+    apagado agotaría `timeout_graceful_shutdown` y cancelaría cada stream sin
+    trama final.
+    """
+
+    def __init__(self, config: uvicorn.Config, shutdown_event: asyncio.Event) -> None:
+        super().__init__(config)
+        self._shutdown_event = shutdown_event
+        self._loop: asyncio.AbstractEventLoop | None = None
+
+    async def serve(self, sockets: Any = None) -> None:
+        self._loop = asyncio.get_running_loop()
+        await super().serve(sockets=sockets)
+
+    def handle_exit(self, sig: int, frame: FrameType | None) -> None:
+        super().handle_exit(sig, frame)
+        # El manejador de señal corre fuera del bucle: `Event.set` no despertaría
+        # a un bucle parado en `select`.
+        if self._loop is None:
+            self._shutdown_event.set()
+        else:
+            self._loop.call_soon_threadsafe(self._shutdown_event.set)
 
 
 def run(settings: Settings) -> int:
@@ -76,9 +110,11 @@ def run(settings: Settings) -> int:
         serving_settings.api_host,
         serving_settings.api_port,
     )
-    uvicorn.run(
-        "melora.interfaces.http.app:create_app",
-        factory=True,
+    # La app se construye aquí y se pasa a `Config` sin `factory`: el evento de
+    # apagado tiene que ser el mismo objeto en la app y en el servidor.
+    shutdown_event = asyncio.Event()
+    config = uvicorn.Config(
+        create_app(shutdown_event=shutdown_event),
         host=serving_settings.api_host,
         port=serving_settings.api_port,
         log_level=serving_settings.log_level.lower(),
@@ -100,7 +136,9 @@ def run(settings: Settings) -> int:
         # regala a un atacante el software y la familia de versión del
         # servidor sin que tenga que preguntar.
         server_header=False,
+        timeout_graceful_shutdown=GRACEFUL_SHUTDOWN_SECONDS,
     )
+    ShutdownAwareServer(config, shutdown_event).run()
     return 0
 
 

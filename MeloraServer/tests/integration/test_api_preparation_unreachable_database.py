@@ -27,7 +27,9 @@ def test_api_preparation_fails_closed_when_database_is_unreachable(
             "Uvicorn no debe arrancar si la fase de preparación no pudo migrar"
         )
 
-    monkeypatch.setattr(api_entrypoint.uvicorn, "run", _uvicorn_run_must_not_be_called)
+    monkeypatch.setattr(
+        api_entrypoint.ShutdownAwareServer, "run", _uvicorn_run_must_not_be_called
+    )
 
     settings = load_settings()
     exit_code = api_entrypoint.run(settings)

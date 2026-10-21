@@ -5,8 +5,8 @@ bloquear ni lanzar (lo llama la tarea del hub para todos sus suscriptores), así
 que un cliente lento no frena a los demás: lo que no cabe se descarta con una
 regla que el cliente sabe recuperar.
 
-- `download.progress` se **fusiona por `job_id`**: gana el último y conserva el
-  sitio del primero. Perder un progreso intermedio es inocuo (el siguiente lo
+- `download.progress` se **fusiona por `job_id`**: gana el último y pasa al final
+  de la cola (R12-B3). Perder un progreso intermedio es inocuo (el siguiente lo
   sustituye); por eso, con la cola llena, un progreso de un job nuevo se
   descarta sin más.
 - Un `downloads.changed` que no cabe **no se puede perder** (el cliente
@@ -95,7 +95,10 @@ class StreamQueue:
     def _deliver_progress(self, event: HubEvent) -> None:
         existing = self._progress_slots.get(str(event.data.get("job_id")))
         if existing is not None:
-            existing.event = event
+            # Al final de la cola, no en el hueco del primero: ahí podría adelantar
+            # al `downloads.changed` que introduce su intento (R12-B3).
+            self._slots.remove(existing)
+            self._append(event)
         elif len(self._slots) < self._capacity:
             self._append(event)
 
