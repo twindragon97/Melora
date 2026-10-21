@@ -22,6 +22,20 @@ importantes. **Auditoría: PASS**, sin escalada de privilegios confirmada.
 | R-m4 | revisión | los memos por usuario se acumulan en la sesión (hasta nº de usuarios) | Aceptado, no es defecto |
 | R-gaps | revisión | sin prueba: `paused` al terminar, `fulfilled` nunca, item cuyo lote se borra en cascada, INSERT de job sin solicitante | Pieza S1b-IT parte D |
 
+**Re-revisión del arreglo (`bb248f5`): PASS.** Orden correcto; las pruebas siguen
+comprobando a quién se subió por el contador; la prueba de A-H2 detecta la regresión.
+Menores: la rama `IF FOUND` no tiene prueba (provocar la carrera es caro; anotado para
+S1b-IT parte D si sale barato) y las aserciones de avisos ya no filtran por usuario, así que
+una batería en paralelo sobre `melora_ci` las haría intermitentes (hoy va en serie).
+
+**Re-auditoría del arreglo (`bb248f5`): PASS.**
+
+| id | hallazgo | decisión |
+|---|---|---|
+| RA-C1 | se editó 0033 en sitio: una base ya migrada a 0033 conservaría la función vieja | No aplica: medido el 2026-10-21, la base de desarrollo está en `0032_bulk_download` y 0033/0034 sólo existen en `melora_ci`, que la batería rehace desde `base`. **0033 no ha salido de desarrollo.** Si alguna vez una base llega a 0033 con la función vieja, `downgrade 0032` + `upgrade head` |
+| RA-H1 | (baja) el memo por usuario deja en la sesión del worker un oráculo: `current_setting('melora.dv_<uuid>', true)` dice si un commit suyo subió a ese uuid; sólo sirve con el uuid ya filtrado por otro lado (el worker no ve ninguna tabla con uuid de usuario) | Aceptado con A-H2. Alternativa sin estado de sesión (`WHERE xmin <> pg_current_xact_id()`) anotada; ojo con los `SAVEPOINT` antes de elegirla |
+| RA-H2 | el `pg_notify` de progreso de S5 debe auditarse igual | Va en el encargo y la auditoría de S5 |
+
 ## R2 · S2a + S2b (2026-10-21)
 
 **Diff:** commits «M19 S2a» y «M19 S2b» (`versioned_read`, `service.py`, `bulk_reader.py`,
@@ -35,4 +49,11 @@ instalado de M14 comprobado compatible (`/{id}` de lotes ya era `{"bulk": …}`)
 | R2-m3 | la prueba de `versioned_read` sólo afirma `version >= 0` | Se refuerza en S2-IT |
 | R2-m4 | cada GET paga ~3 idas y vueltas más | Aceptado |
 
-Auditoría de S2a + S2b: pendiente.
+**Auditoría de S2a + S2b (`736f74e`, `6fdb3d3`): PASS**, sin vulnerabilidades. Aislamiento
+por `session.user_id` en todas las lecturas; sin oráculo de existencia en `/{id}` de lotes;
+errores genéricos; la conexión se libera antes de cargar metadatos.
+
+| id | hallazgo | decisión |
+|---|---|---|
+| A2-H1 | la versión sube también por `attempts` y `failure_class`, que no salen en el cuerpo: delata el ritmo de reintentos del worker | Aceptado (ritmo interno, no actividad de otro usuario; avisar de reintentos es lo que se quiere) |
+| A2-H2 | `/me/bulk-downloads` sólo pide sesión y ahora lleva la versión, que también cuenta los jobs sueltos | Aceptado: datos propios, asimetría de M14 hecha a propósito para poder cancelar lotes sin `downloads.request` |

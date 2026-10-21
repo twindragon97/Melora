@@ -3,9 +3,18 @@
 
 `versioned_read` es el único sitio que abre esa transacción. La restricción de
 PostgreSQL de que `SET TRANSACTION` sea la primera sentencia queda encerrada
-aquí, y la versión se lee antes que el estado: si algo cambia después, la
-versión que ve el cliente es menor o igual que la del estado que recibió y el
-siguiente sondeo lo recupera, nunca al revés.
+aquí. Con `REPEATABLE READ`, la versión y el estado salen de la misma foto (la
+que toma la lectura de la versión), así que cuadran exactamente. Leer la versión
+primero sólo es la red si alguien quitara el aislamiento: entonces la versión
+quedaría por debajo del estado y el siguiente sondeo lo recuperaría, nunca al
+revés.
+
+Dentro del bloque sólo caben lecturas de estado de descarga en la base:
+- **nada de E/S externa** (proveedor, metadatos de otro servicio): retiene una
+  conexión del pool mientras dure;
+- **nada de `SELECT … FOR SHARE/UPDATE`**: la transacción es `READ ONLY` y
+  PostgreSQL lo rechaza, así que la lectura de playlist con `FOR SHARE` va
+  fuera, antes (spec m19 §1.2).
 
 Vive en `data/` y por eso lee `user_download_version` con su propia consulta en
 vez de importar `acquisition/` (la dependencia va de `acquisition` a `data`).
