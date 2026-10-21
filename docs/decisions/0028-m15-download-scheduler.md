@@ -247,7 +247,7 @@ Un aviso de bloqueo que llega **durante la recuperación** vuelve a frenar con e
 | `per_user_slot_share` 50 %, `claim_scan_limit` 16, `lock_timeout` 5 s | | D-83 |
 | Techo de CPU del `worker` en compose | red de seguridad, valor a medir | D-230 |
 
-Valores **[P]** (no están en D-230; los propone este ADR y se miden en el paquete): `brake_base_s` 300,
+Valores **[P]** (no están en D-230; aprobados por el owner en D-232, 2026-10-21; se miden en el paquete): `brake_base_s` 300,
 `brake_bot_base_s` 1800, `brake_max_s` 3600, `brake_recovery_interval_factor` 2,
 `unavailable_streak_to_brake` 3.
 

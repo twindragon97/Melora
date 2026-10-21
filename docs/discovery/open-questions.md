@@ -4014,3 +4014,11 @@ M15, resto de Q4. El owner aprueba tal cual los valores de ADR-0005 §5: **reser
 descargas** (`job_count`), y **sin cuota** de solicitudes activas por usuario (como hoy; se
 puede fijar después con su ajuste de entorno). Junto con D-230, ya no queda ningún valor de M15
 en `Pending approval`.
+
+### D-232 · Valores del freno automático aprobados (2026-10-21, decidida)
+
+M15, ADR-0028 §3.1. El owner aprueba tal cual: pausa de instancia de **5 min** ante un freno de
+YouTube y **30 min** si pide «not a bot»; si se repite, **se dobla hasta 1 h**; al reanudar,
+**separación ×2** entre arranques hasta **20 descargas limpias**; **3 «video unavailable»
+seguidos** también frenan. Se miden en el paquete de prueba y se ajustan si hace falta. Los
+5 min salen del suelo que ya existía; el resto es propio.
