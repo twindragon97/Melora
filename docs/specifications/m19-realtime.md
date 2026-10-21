@@ -349,6 +349,18 @@ listas sigan casando. Requisito de S8 (servidor) y de C7 (cliente).
     (estado optimista y filas vivas de M14), no de `departed`: lo resuelve **C8**, que retira
     esas filas vivas y la reconciliación de §27.9 y deja la página como proveedor ⊕ relectura
     (c) ⊕ almacén con autoridad.
+  - **f.** **`departed` sólo corrige un estado en curso** (2026-10-21, R16-B1): una entrada de
+    `departed` se superpone a la fila de la página sólo si la página la trae en curso
+    (`queued`, `matching`, `downloading`), que es lo que el puente existe para tapar; si la
+    página ya la trae en un estado terminal (`available`, `not_available`, `failed`), manda la
+    página, porque es una lectura posterior a la salida (p. ej. otro usuario descargó la pista
+    que cancelé y ahora está en el pool). Igual en la superposición por lotes y por fila.
+    **Degradación aceptada:** con la página aún en `failed` y `departed` en `not_available` se
+    ve `failed` hasta la siguiente relectura; los dos ofrecen Download.
+  - *La regla c sigue intacta tras R14-M3:* una foto **del canal** sube siempre
+    `resyncRevision` aunque sea igual al almacén, porque el canal sólo manda foto tras perder
+    continuidad y lo que pasó en el hueco no está en ella (R16-A1). Lo que R14-M3 ahorra es la
+    foto REST igual (cada 30 s): mapas con la misma identidad y sin `structuralRevision`.
 - **`SyncFallbackPolicy`**: canal abierto ⇒ 30 s y al volver a primer plano; sin canal ⇒ 2 s con
   algo en vuelo, 4 s si no, sólo con pantalla de descargas **o una lista que superpone** visible
   (la lectura de `view=rows` vive mientras haya un consumidor de la superposición montado); **más de 3 min sin canal ⇒

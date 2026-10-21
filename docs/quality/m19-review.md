@@ -87,6 +87,22 @@ pasan por el almacén; la guarda por usuario cubre las respuestas tardías; nada
 un delta sin foto previa marca «filas cargadas» (se hará que sólo cuente con foto previa en la
 próxima pieza de cliente) y falta una prueba de widget de R5-L1 en `detail_scaffold`.
 
+## R16 · Re-cierre: cliente C9a…C9c-c y S9f (2026-10-21)
+
+**C9a + C9b + S9f** (`47b9e67`, `b219183`, `3c1deae`): **revisión BLOCK** (C9b); C9a y S9f
+pasan. **C9c-a/b/c** (`0caca82`, `74ecfc5`, `3ebc5c7`): **revisión BLOCK** (A1 es de la propia
+decisión R14-M3). **Auditoría de C9a…C9c-c: PASS** (L1 = R16-M1).
+
+| id | origen | sev. | hallazgo | decisión |
+|---|---|---|---|---|
+| R16-A1 | rev. C9c | alta, bloq. | una foto del canal igual al almacén ya no sube `resyncRevision`: el canal sólo manda foto tras perder continuidad, y lo que pasó en el hueco (pista completada desde otro dispositivo con la app en segundo plano) no se relee | **C9d-1**: la foto del canal sube siempre `resyncRevision` (regla c intacta); lo barato de R14-M3 se queda (identidad de mapas, sin `structuralRevision`); el coste de Liked va a mejoras |
+| R16-M3 | rev. C9c | media | `_sameRows` no mira el orden: el orden de llegada de los deltas se queda para siempre | **C9d-1**: comparar también el orden |
+| R16-M1 / A16-L1 | rev. C9b + aud. | media | la rama del almacén de `watchExternalItem` se salta el filtro de `downloads.request`: Download visible sin permiso (el servidor da 403) | **C9d-2**: la rama del almacén aplica el mismo filtro |
+| R16-M2 | rev. C9b | media | botón muerto: `request()` rechaza un `videoId` ya presente en `availabilityByVideoId`, que no se borra al acabar en `failed`/`cancelled`; con C9b el almacén ofrece Download y pulsar no hace nada | **C9d-3**: la guarda sólo bloquea lo que está en vuelo o activo (`queued`/`matching`/`downloading` o en `inFlightVideoIds`); con una petición en vuelo, `watchExternalItem` pinta el optimista antes que el almacén (escenario C) |
+| R16-B1 | rev. C9b | baja | un `departed` sobrevive a la relectura de la lista y la tapa (otro usuario descarga la pista que cancelé ⇒ sigo viendo «no disponible» hasta la próxima foto del canal) | **C9d-4**: spec §3 regla f (`departed` sólo corrige un estado en curso de la página) |
+| R16-B2 | rev. C9b | baja | la respuesta de la descarga externa sólo quita `external|vid` de `departed`, no la clave identificada | **C9d-3** (mismo fichero) |
+| R16-B3..B6 | rev. C9c | baja | docstrings desfasados (`resyncRevision`, `structuralRevision`, `ListHeaderRefresh`); faltan pruebas del caso real (foto REST con progreso más viejo ⇒ igual; lotes distintos ⇒ sube); `_sameJson` sin atajo `identical`; el resumen entra en `isUnchanged` y sube `structuralRevision` | **C9d-1** los docstrings; **C9d-5** el resto |
+
 ## R15 · Re-cierre: servidor S9e (2026-10-21)
 
 **S9e** (`f342466`): **re-revisión PASS, re-auditoría PASS.** Contabilidad del registro
@@ -117,7 +133,7 @@ re-auditoría PASS**; S9-IT (`ff7c5a2`) prueba lo que dice. La imagen no copia
 | R14-A2 / A14-L1 | ambos | alta, bloq. | la espera de foto tras `hello` podía no bajar nunca (413, `superseded`, foto descartada) y dejar todas las listas sin superposición | **C9a**: autoridad = `hasRowsSnapshot`, sin espera; spec §3 regla d enmendada; prueba M4b |
 | R14-M1 | rev. cliente | media | álbum externo sin canal: la fila que se completa cambia de clave y pierde el índice en la misma transición ⇒ no relee | **C9b**: detección de cambios también con `previous.externalKeys` |
 | R14-M2 | rev. cliente | media | el estado optimista de la fila externa (sondeo por job 2 s/10 s de `external_download_controller`, que recalcula el estado) manda sobre el almacén | **C9b**: con autoridad, manda el almacén; el optimista sólo para la petición en vuelo |
-| R14-M3 | rev. cliente | media | coste: el lector de `view=rows` lee al montarse aun con canal; cada foto igual reconstruye todo; Liked se recarga entera por foto del canal | **C9c**: foto igual = sin cambio (identidad y revisiones); sin lectura al montar con canal y foto; isolate como mejora |
+| R14-M3 | rev. cliente | media | coste: el lector de `view=rows` lee al montarse aun con canal; cada foto igual reconstruye todo; Liked se recarga entera por foto del canal | **C9c**: foto igual = sin cambio (identidad y revisiones); sin lectura al montar con canal y foto; isolate como mejora. *La parte de `resyncRevision` la revierte R16-A1.* |
 | R14-B1..B5 | rev. cliente | baja | `lookup` que no borra; cola de `lookup` perdida tras excepción; espera de cabecera sin plazo máximo; artista sin relectura estructural; `kAlbumPollInterval` vivo | **C9c** salvo B4 (aceptado) |
 | A14-I1/I2 | aud. cliente | info | registro sin U+2028/2029/bidi; cola de `lookup` (= B2) | I1 aceptado |
 | R14-S1 | rev. S9d | baja | con 4 conexiones vivas, la reconexión de la misma sesión recibe 503 antes de desplazar | **S9e**: excluir sólo la conexión actual de esa sesión del recuento (máximo 4 + 1) |
