@@ -22,6 +22,7 @@ Future<void> showDesktopTrackMenu(
   TrackListItem item,
   Offset globalPosition, {
   PlaybackContext playbackContext = PlaybackContext.other,
+  String? bulkId,
 }) async {
   // Gemelo de la guarda de `showTrackActionSheet` (móvil, `detail_scaffold
   // .dart`): `showMenu` exige `items.isNotEmpty` (assert en depuración) y
@@ -74,6 +75,7 @@ Future<void> showDesktopTrackMenu(
       item,
       chosen,
       playbackContext: playbackContext,
+      bulkId: bulkId,
     );
   }
 }

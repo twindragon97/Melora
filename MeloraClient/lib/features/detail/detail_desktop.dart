@@ -85,6 +85,7 @@ class DesktopDetailView extends ConsumerWidget {
   final String? coverInitials;
   final bool circleCover;
   final List<Widget> extraButtons;
+
   /// Ver `DetailScaffold.leadingSections`.
   final List<Widget> leadingSections;
 
@@ -144,6 +145,7 @@ class DesktopDetailView extends ConsumerWidget {
         item,
         TrackAction.play,
         playbackContext: playbackContext,
+        bulkId: list.activeBulkId,
       ),
       onAction: (TrackAction action) => handleTrackAction(
         context,
@@ -151,6 +153,7 @@ class DesktopDetailView extends ConsumerWidget {
         item,
         action,
         playbackContext: playbackContext,
+        bulkId: list.activeBulkId,
       ),
       onContextMenu: (Offset position) => showDesktopTrackMenu(
         context,
@@ -158,6 +161,7 @@ class DesktopDetailView extends ConsumerWidget {
         item,
         position,
         playbackContext: playbackContext,
+        bulkId: list.activeBulkId,
       ),
     );
   }

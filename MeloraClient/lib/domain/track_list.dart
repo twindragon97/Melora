@@ -364,6 +364,10 @@ class TrackList {
 
   bool get hasActiveBulk => activeBulk?.state.isActive ?? false;
 
+  /// El lote que una pista en cola de esta lista puede rotar (M15 C2): solo
+  /// si sigue activo.
+  String? get activeBulkId => hasActiveBulk ? activeBulk!.id : null;
+
   TrackList copyWith({
     String? id,
     TrackListKind? kind,

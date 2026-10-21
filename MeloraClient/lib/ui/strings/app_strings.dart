@@ -1396,7 +1396,8 @@ abstract final class AppStrings {
 
   /// Nota de la tarjeta de estado de una lista (M:L931, `D-82` §8).
   static const String detailPriorityNote =
-      'Tracks download in the order you see them. Drag to reprioritise.';
+      'Tracks download in the order you see them. '
+      'Tap a queued track to download it next.';
   static const String downloadAllRequested =
       'Missing tracks added to your '
       'downloads';
@@ -1441,8 +1442,6 @@ abstract final class AppStrings {
   /// otra solicitud; solo se le enseña el progreso que ya existe.
   static const String downloadAlreadyInProgress =
       'This track is already downloading';
-  static const String downloadReprioritiseHint =
-      'Drag tracks in Downloads to reprioritise them';
   static const String toastPlayingNext = 'Playing next';
   static const String toastAddedToQueue = 'Added to queue';
   static const String nothingToPlayYet =

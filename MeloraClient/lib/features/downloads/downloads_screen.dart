@@ -39,6 +39,7 @@ import '../../ui/primary_button.dart';
 import '../../ui/strings/app_strings.dart';
 import '../common/page_layout.dart';
 import 'download_row_support.dart';
+import 'queue_rotation.dart';
 import 'live_updates_paused.dart';
 
 /// Grupos, en el orden del recorrido de una descarga. `Queued` incluye las
@@ -261,6 +262,8 @@ class _DownloadRow extends ConsumerWidget {
       child: InkWell(
         onTap: isNeedsPick && row.resolutionId != null
             ? () => openDownloadRowPick(context, ref, row)
+            : isDownloadRowRotatable(row)
+            ? () => rotateDownloadRow(context, row)
             : null,
         borderRadius: BorderRadius.circular(14),
         hoverColor: const Color(0x0BFFFFFF),

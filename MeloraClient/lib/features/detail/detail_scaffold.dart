@@ -55,6 +55,7 @@ import '../../ui/strings/app_strings.dart';
 import '../../ui/track_row.dart';
 import '../common/page_layout.dart';
 import '../downloads/needs_pick_screen.dart';
+import '../downloads/queue_rotation.dart';
 import '../../state/needs_pick_controller.dart';
 import '../search/external_track_item.dart';
 import 'bulk_download_action.dart';
@@ -205,8 +206,7 @@ class DetailScaffold extends ConsumerWidget {
   /// guardado lo pasa; el resto de listas no se reordenan.
   final ReorderCallback? onReorderRows;
 
-  /// La nota «Drag to reprioritise» de la tarjeta de estado. Una playlist la
-  /// oculta hasta M14 (reprioridad de descargas): no hay nada que arrastrar.
+  /// La nota de la tarjeta de estado (U1). Una playlist la oculta.
   final bool showPriorityNote;
 
   /// Clave de cada fila, en el orden de [list]. Una playlist puede repetir la
@@ -414,6 +414,7 @@ class DetailScaffold extends ConsumerWidget {
                                 item,
                                 TrackAction.play,
                                 playbackContext: playbackContext,
+                                bulkId: list.activeBulkId,
                               ),
                               onAction: (TrackAction action) =>
                                   handleTrackAction(
@@ -422,12 +423,14 @@ class DetailScaffold extends ConsumerWidget {
                                     item,
                                     action,
                                     playbackContext: playbackContext,
+                                    bulkId: list.activeBulkId,
                                   ),
                               onLongPress: () => showTrackActionSheet(
                                 context,
                                 ref,
                                 item,
                                 playbackContext: playbackContext,
+                                bulkId: list.activeBulkId,
                               ),
                             ),
                     ),
@@ -812,6 +815,7 @@ void handleTrackAction(
   TrackListItem item,
   TrackAction action, {
   PlaybackContext playbackContext = PlaybackContext.other,
+  String? bulkId,
 }) {
   final ToastController toast = ref.read(toastControllerProvider.notifier);
   final String trackId = item.track.id;
@@ -832,7 +836,15 @@ void handleTrackAction(
         case PlayRequestOutcome.confirmDownload:
           _confirmDownload(context, ref, item);
         case PlayRequestOutcome.showDownloadProgress:
-          toast.show(AppStrings.downloadAlreadyInProgress);
+          // Tocar una fila en cola con lote la pasa la primera de su lote
+          // (M15 C2, D-227); el resto de estados en curso siguen avisando.
+          if (_isRotatable(item, bulkId)) {
+            unawaited(
+              rotateListItem(context, bulkId: bulkId!, trackId: trackId),
+            );
+          } else {
+            toast.show(AppStrings.downloadAlreadyInProgress);
+          }
       }
     case TrackAction.playNext:
       ref
@@ -912,9 +924,18 @@ void handleTrackAction(
         variantKey: item.track.variantKey,
       );
     case TrackAction.reprioritise:
-      toast.show(AppStrings.downloadReprioritiseHint);
+      if (_isRotatable(item, bulkId)) {
+        unawaited(rotateListItem(context, bulkId: bulkId!, trackId: trackId));
+      }
   }
 }
+
+/// Rotable: en cola, con lote activo en esta lista y con `reprioritise`
+/// anunciada por el servidor (nunca en «Paused by you» ni en una suelta).
+bool _isRotatable(TrackListItem item, String? bulkId) =>
+    bulkId != null &&
+    item.availability == Availability.queued &&
+    item.availableActions.contains(TrackAction.reprioritise);
 
 /// Si la pista que acaba de pasar a "now playing" tiene un asset de verdad
 /// (`track.assetId`, ADR-0011 §7.1), pide su ticket y la reproduce con el
@@ -1347,7 +1368,6 @@ String trackActionLabel(TrackAction action) => switch (action) {
   TrackAction.choosePick => AppStrings.actionChoosePick,
   TrackAction.reprioritise => AppStrings.actionReprioritise,
 };
-
 String _routeTargetFor(CatalogController catalog, TrackList list) =>
     switch (list.kind) {
   TrackListKind.album => catalog.albumRoute(list.id),
@@ -1382,6 +1402,7 @@ void showTrackActionSheet(
   WidgetRef ref,
   TrackListItem item, {
   PlaybackContext playbackContext = PlaybackContext.other,
+  String? bulkId,
 }) {
   if (item.availableActions.isEmpty) {
     return;
@@ -1406,6 +1427,7 @@ void showTrackActionSheet(
               item,
               action,
               playbackContext: playbackContext,
+              bulkId: bulkId,
             );
           },
         ),

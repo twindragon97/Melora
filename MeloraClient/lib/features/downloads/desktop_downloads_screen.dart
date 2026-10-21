@@ -38,6 +38,7 @@ import '../../ui/state_chip.dart';
 import '../../ui/strings/app_strings.dart';
 import '../common/desktop_page.dart';
 import 'download_row_support.dart';
+import 'queue_rotation.dart';
 import 'live_updates_paused.dart';
 
 /// Grupos, en el orden del recorrido de una descarga. `Queued` incluye las
@@ -328,7 +329,7 @@ class _DownloadRow extends ConsumerWidget {
       _ => null,
     };
 
-    return Container(
+    final Widget content = Container(
       constraints: const BoxConstraints(minHeight: 64),
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
       decoration: showDivider
@@ -454,6 +455,16 @@ class _DownloadRow extends ConsumerWidget {
             ),
           ),
         ],
+      ),
+    );
+    if (!isDownloadRowRotatable(row)) {
+      return content;
+    }
+    return Material(
+      type: MaterialType.transparency,
+      child: InkWell(
+        onTap: () => rotateDownloadRow(context, row),
+        child: content,
       ),
     );
   }
