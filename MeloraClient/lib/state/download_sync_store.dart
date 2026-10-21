@@ -196,7 +196,8 @@ class DownloadSyncStore extends Notifier<DownloadSyncState> {
           : before.summaryFloor,
       rows: rowsAdmitted
           ? <String, DownloadListRow>{
-              for (final DownloadListRow row in rows) row.key: row,
+              for (final DownloadListRow row in rows)
+                row.key: _keepingNewerProgress(row, before.rows[row.key]),
             }
           : before.rows,
       departed: rowsAdmitted ? const <String, String>{} : before.departed,
@@ -251,7 +252,7 @@ class DownloadSyncStore extends Notifier<DownloadSyncState> {
         departed[gone.key] = gone.rowState;
       }
       for (final DownloadListRow row in upserts) {
-        rows[row.key] = row;
+        rows[row.key] = _keepingNewerProgress(row, before.rows[row.key]);
         departed.remove(row.key);
       }
     }
@@ -325,6 +326,36 @@ class DownloadSyncStore extends Notifier<DownloadSyncState> {
       );
       return;
     }
+  }
+
+  /// M19 §3, regla 4: una foto o un delta no hacen retroceder la barra. Si la
+  /// fila de memoria descarga el mismo job y su progreso es más nuevo por la
+  /// regla 5, conserva ese progreso y toma el resto de [incoming].
+  static DownloadListRow _keepingNewerProgress(
+    DownloadListRow incoming,
+    DownloadListRow? known,
+  ) {
+    if (known == null ||
+        incoming.jobId == null ||
+        incoming.jobId != known.jobId ||
+        incoming.rowState != DownloadRowState.downloading ||
+        known.rowState != DownloadRowState.downloading ||
+        !_isNewer(
+          known.attempt,
+          known.progressSeq,
+          incoming.attempt,
+          incoming.progressSeq,
+        )) {
+      return incoming;
+    }
+    return incoming.withProgress(
+      attempt: known.attempt,
+      progressSeq: known.progressSeq,
+      phase: known.phase,
+      bytesDone: known.bytesDone,
+      bytesTotal: known.bytesTotal,
+      percent: known.percent,
+    );
   }
 
   /// Orden lexicográfico por `(attempt, seq)` con nulo por debajo de todo.

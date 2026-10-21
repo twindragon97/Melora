@@ -460,6 +460,87 @@ void main() {
     });
   });
 
+  group('la foto no hace retroceder el progreso (M19 C4f, I1)', () {
+    DownloadListRow photoRow({
+      String rowState = 'downloading',
+      String? jobId = 'j1',
+      int? attempt = 1,
+      int? progressSeq,
+      double? percent,
+    }) => DownloadListRow.fromJson(
+      rowJson(
+        rowState: rowState,
+        jobId: jobId,
+        attempt: attempt,
+        progressSeq: progressSeq,
+        percent: percent,
+      ),
+    );
+
+    void downloadingAt80() {
+      snapshot(1, <DownloadListRow>[
+        photoRow(attempt: 1, progressSeq: 0, percent: 10),
+      ]);
+      progress('j1', 1, 8, 80);
+      expect(current().rows[t1Key]!.percent, 80);
+    }
+
+    test('una foto con seq nulo al 30 % conserva el 80 % del canal', () {
+      downloadingAt80();
+      snapshot(2, <DownloadListRow>[
+        photoRow(attempt: 1, progressSeq: null, percent: 30),
+      ]);
+      expect(current().rows[t1Key]!.percent, 80);
+      expect(current().rows[t1Key]!.progressSeq, 8);
+    });
+
+    test('un delta sin progreso de memoria tampoco la hace retroceder', () {
+      downloadingAt80();
+      changed(
+        2,
+        upserts: <DownloadListRow>[
+          photoRow(attempt: 1, progressSeq: null, percent: 30),
+        ],
+      );
+      expect(current().rows[t1Key]!.percent, 80);
+    });
+
+    test('una foto con seq 9 al 85 % gana', () {
+      downloadingAt80();
+      snapshot(2, <DownloadListRow>[
+        photoRow(attempt: 1, progressSeq: 9, percent: 85),
+      ]);
+      expect(current().rows[t1Key]!.percent, 85);
+    });
+
+    test('un intento mayor sin seq gana la foto', () {
+      downloadingAt80();
+      snapshot(2, <DownloadListRow>[
+        photoRow(attempt: 2, progressSeq: null, percent: 5),
+      ]);
+      expect(current().rows[t1Key]!.percent, 5);
+      expect(current().rows[t1Key]!.attempt, 2);
+    });
+
+    test('una fila que ya no descarga gana entera', () {
+      downloadingAt80();
+      snapshot(2, <DownloadListRow>[
+        photoRow(rowState: 'failed', progressSeq: null),
+      ]);
+      expect(current().rows[t1Key]!.rowState, DownloadRowState.failed);
+      expect(current().rows[t1Key]!.percent, isNull);
+    });
+
+    test('otro job gana entero', () {
+      downloadingAt80();
+      snapshot(2, <DownloadListRow>[
+        photoRow(jobId: 'j2', progressSeq: null, percent: 30),
+      ]);
+      expect(current().rows[t1Key]!.jobId, 'j2');
+      expect(current().rows[t1Key]!.percent, 30);
+    });
+  });
+
   group('canal', () {
     test('foto, progreso y cambio viejo del canal llegan al almacén', () async {
       final StreamController<RealtimeEvent> events =
