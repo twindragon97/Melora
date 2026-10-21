@@ -80,7 +80,9 @@ enum DownloadResult {
     'created' => DownloadResult.created,
     'accepted' => DownloadResult.accepted,
     'previous_failure_skipped' => DownloadResult.previousFailureSkipped,
-    _ => throw FormatException('RequestDownloadResponse: result desconocido ($value)'),
+    _ => throw FormatException(
+      'RequestDownloadResponse: result desconocido ($value)',
+    ),
   };
 }
 
@@ -212,6 +214,7 @@ class DownloadListResponse {
     required this.items,
     this.rows = const <DownloadListRow>[],
     this.version,
+    this.summary,
   });
 
   factory DownloadListResponse.fromJson(Map<String, dynamic> json) {
@@ -237,6 +240,10 @@ class DownloadListResponse {
       ],
       rows: rows,
       version: _optionalInt(json['version']),
+      summary: switch (json['summary']) {
+        final Map<String, dynamic> raw => DownloadRowsSummary.fromJson(raw),
+        _ => null,
+      },
     );
   }
 
@@ -251,6 +258,10 @@ class DownloadListResponse {
   /// Versión por usuario del estado de descargas (M19 §2); `null` si el
   /// servidor no la manda: el almacén la trata como desconocida.
   final int? version;
+
+  /// Contadores de la raíz de `view=rows` (mismas claves que `view=summary`);
+  /// `null` si el servidor no los manda.
+  final DownloadRowsSummary? summary;
 }
 
 /// Cuerpo de `GET /me/downloads?view=summary`: contadores tras deduplicar,

@@ -52,6 +52,7 @@ class _FakeDownloads
   List<DownloadListRow> rows = <DownloadListRow>[];
   DownloadListResult? forced;
   int? version;
+  DownloadRowsSummary? rootSummary;
 
   /// Si no es null, cada lectura de filas espera a que la prueba la complete.
   List<Completer<DownloadListResult>>? held;
@@ -77,6 +78,7 @@ class _FakeDownloads
             items: const <DownloadInfoResponse>[],
             rows: rows,
             version: version,
+            summary: rootSummary,
           ),
         );
   }
@@ -551,6 +553,72 @@ void main() {
           .read(serverDownloadsProvider.notifier)
           .cancel(_row('j9', DownloadRowState.downloading));
       expect(container.read(downloadSyncStoreProvider).floor, 4);
+    });
+
+    test(
+      'la foto REST con version mayor conserva los lotes del canal',
+      () async {
+        repo.version = 3;
+        final ProviderContainer container = build();
+        container.read(downloadSyncStoreProvider);
+        showRows(container);
+        await pumpEventQueue();
+        container
+            .read(downloadSyncStoreProvider.notifier)
+            .applyChanged(
+              version: 4,
+              upserts: const <DownloadListRow>[],
+              removed: const <RemovedDownloadRow>[],
+              bulks: <Map<String, Object?>>[
+                <String, Object?>{'id': 'b1'},
+                <String, Object?>{'id': 'b2'},
+              ],
+              summary: null,
+            );
+
+        repo.version = 5;
+        await container.read(serverDownloadsProvider.notifier).refresh();
+
+        final DownloadSyncState store = container.read(
+          downloadSyncStoreProvider,
+        );
+        expect(store.floor, 5, reason: 'la foto REST entro');
+        expect(store.bulks.map((Map<String, Object?> b) => b['id']), <Object?>[
+          'b1',
+          'b2',
+        ]);
+      },
+    );
+
+    test('el resumen de la raiz de la respuesta gana al derivado', () async {
+      repo.version = 3;
+      repo.rows = <DownloadListRow>[_row('j1', DownloadRowState.downloading)];
+      repo.rootSummary = const DownloadRowsSummary(downloading: 4, failed: 2);
+      final ProviderContainer container = build();
+      container.read(downloadSyncStoreProvider);
+      showRows(container);
+      await pumpEventQueue();
+
+      final DownloadRowsSummary summary = container
+          .read(downloadSyncStoreProvider)
+          .summary;
+      expect(summary.downloading, 4);
+      expect(summary.failed, 2);
+    });
+
+    test('sin resumen en la raiz se deriva de las filas', () async {
+      repo.version = 3;
+      repo.rows = <DownloadListRow>[_row('j1', DownloadRowState.downloading)];
+      final ProviderContainer container = build();
+      container.read(downloadSyncStoreProvider);
+      showRows(container);
+      await pumpEventQueue();
+
+      final DownloadRowsSummary summary = container
+          .read(downloadSyncStoreProvider)
+          .summary;
+      expect(summary.downloading, 1);
+      expect(summary.failed, 0);
     });
   });
 }

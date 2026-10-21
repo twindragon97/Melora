@@ -95,6 +95,37 @@ void main() {
     summary: null,
   );
 
+  test(
+    'una foto sin lotes (null) conserva los existentes; con lista vacia los vacia',
+    () {
+      store().applyChanged(
+        version: 1,
+        upserts: const <DownloadListRow>[],
+        removed: const <RemovedDownloadRow>[],
+        bulks: <Map<String, Object?>>[
+          <String, Object?>{'id': 'b1'},
+          <String, Object?>{'id': 'b2'},
+        ],
+        summary: null,
+      );
+      store().applySnapshot(
+        version: 2,
+        rows: <DownloadListRow>[row()],
+        summary: const DownloadRowsSummary(),
+      );
+      expect(current().bulks, hasLength(2));
+      expect(current().floor, 2);
+
+      store().applySnapshot(
+        version: 3,
+        rows: const <DownloadListRow>[],
+        bulks: const <Map<String, Object?>>[],
+        summary: const DownloadRowsSummary(),
+      );
+      expect(current().bulks, isEmpty);
+    },
+  );
+
   void progress(String jobId, int? attempt, int? seq, double percent) =>
       store().applyProgress(
         jobId: jobId,

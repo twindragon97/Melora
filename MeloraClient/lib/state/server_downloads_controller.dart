@@ -60,6 +60,7 @@ class ServerDownloadsState {
     this.isLoaded = false,
     this.hasError = false,
     this.version,
+    this.summary,
   });
 
   final List<DownloadListRow> rows;
@@ -72,6 +73,9 @@ class ServerDownloadsState {
 
   /// `version` de la lectura (M19); `null` si el servidor no la manda.
   final int? version;
+
+  /// Contadores de la raíz de la respuesta; `null` si el servidor no los manda.
+  final DownloadRowsSummary? summary;
 
   List<DownloadListRow> rowsIn(DownloadRowState rowState) => <DownloadListRow>[
     for (final DownloadListRow row in rows)
@@ -96,6 +100,7 @@ class ServerDownloadsState {
     isLoaded: isLoaded ?? this.isLoaded,
     hasError: hasError ?? this.hasError,
     version: version,
+    summary: summary,
   );
 }
 
@@ -391,9 +396,9 @@ class ServerDownloadsController
     );
   }
 
-  /// El almacén recibe la misma lectura que la pantalla. El resumen se deriva
-  /// de las filas (ya deduplicadas por el servidor) porque `view=rows` no lo
-  /// trae; los lotes no vienen aquí y los pone el canal.
+  /// El almacén recibe la misma lectura que la pantalla. El resumen es el de la
+  /// raíz de la respuesta; solo si falta se deriva de las filas. Los lotes no
+  /// vienen aquí: `null` conserva los que puso el canal.
   @override
   void onReadAccepted(ServerDownloadsState next) {
     ref
@@ -401,14 +406,15 @@ class ServerDownloadsController
         .applySnapshot(
           version: next.version,
           rows: next.rows,
-          bulks: const <Map<String, Object?>>[],
-          summary: DownloadRowsSummary(
-            downloading: next.downloading.length,
-            queued: next.queued.length,
-            matching: next.matching.length,
-            needsPick: next.needsPick.length,
-            failed: next.failed.length,
-          ),
+          summary:
+              next.summary ??
+              DownloadRowsSummary(
+                downloading: next.downloading.length,
+                queued: next.queued.length,
+                matching: next.matching.length,
+                needsPick: next.needsPick.length,
+                failed: next.failed.length,
+              ),
         );
   }
 
@@ -422,6 +428,7 @@ class ServerDownloadsController
         rows: response.rows,
         isLoaded: true,
         version: response.version,
+        summary: response.summary,
       ),
       DownloadListFailure() => null,
     };

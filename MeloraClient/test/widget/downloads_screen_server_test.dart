@@ -17,6 +17,7 @@ import 'package:melora_client/data/api/matching_repository.dart';
 import 'package:melora_client/data/api/matching_responses.dart';
 import 'package:melora_client/features/downloads/desktop_downloads_screen.dart';
 import 'package:melora_client/features/downloads/downloads_screen.dart';
+import 'package:melora_client/state/download_sync_store.dart';
 import 'package:melora_client/state/realtime_channel_controller.dart';
 import 'package:melora_client/state/server_downloads_controller.dart';
 import 'package:melora_client/state/session_controller.dart';
@@ -26,6 +27,10 @@ import 'package:melora_client/ui/strings/app_strings.dart';
 import '../support/fake_signed_in_session.dart';
 import '../support/playlist_download_fakes.dart' show ManualPollScheduler;
 import '../support/realtime_fakes.dart' show StoppedRealtimeChannel;
+
+// Las filas del almacén se indexan por clave: una fila sin pista necesita un
+// id externo propio, como las del servidor, o todas colapsarían en una.
+int _rowCounter = 0;
 
 DownloadListRow _row(
   DownloadRowState rowState, {
@@ -51,7 +56,7 @@ DownloadListRow _row(
   failureReason: null,
   failureClass: failureClass,
   resolutionId: resolutionId,
-  externalVideoId: null,
+  externalVideoId: trackId == null ? 'ext-${_rowCounter++}' : null,
   displaySnapshot: snapshot,
 );
 
@@ -522,6 +527,49 @@ void main() {
         expect(find.textContaining('3:35'), findsOneWidget);
         // Sin snapshot, un título neutro y no una cadena vacía.
         expect(find.text(AppStrings.downloadsUnknownTrack), findsOneWidget);
+      });
+
+      testWidgets('una fila puesta en el almacen aparece, y una removed '
+          'desaparece, sin pasar por el controlador', (tester) async {
+        await pumpScreen(tester, shell);
+        expect(find.text('Del canal'), findsNothing);
+
+        final DownloadSyncStore store = ProviderScope.containerOf(
+          tester.element(find.byType(Scaffold).first),
+        ).read(downloadSyncStoreProvider.notifier);
+        final DownloadListRow channelRow = _row(
+          DownloadRowState.queued,
+          jobId: 'jc',
+          trackId: 'tc',
+          variantKey: 'vc',
+          snapshot: _snap('Del canal'),
+        );
+        store.applyChanged(
+          version: 10,
+          upserts: <DownloadListRow>[channelRow],
+          removed: const <RemovedDownloadRow>[],
+          bulks: const <Map<String, Object?>>[],
+          summary: null,
+        );
+        await tester.pump();
+        expect(find.text('Del canal'), findsOneWidget);
+
+        store.applyChanged(
+          version: 11,
+          upserts: const <DownloadListRow>[],
+          removed: <RemovedDownloadRow>[
+            const RemovedDownloadRow(
+              trackId: 'tc',
+              variantKey: 'vc',
+              externalVideoId: null,
+              rowState: 'available',
+            ),
+          ],
+          bulks: const <Map<String, Object?>>[],
+          summary: null,
+        );
+        await tester.pump();
+        expect(find.text('Del canal'), findsNothing);
       });
     });
   }

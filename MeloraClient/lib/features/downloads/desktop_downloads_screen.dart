@@ -27,6 +27,7 @@ import '../../app/theme/app_typography.dart';
 import '../../app/theme/melora_shell.dart';
 import '../../data/api/downloads_responses.dart';
 import '../../domain/track.dart';
+import '../../state/download_sync_store.dart';
 import '../../state/server_downloads_controller.dart';
 import '../../ui/artwork_image.dart';
 import '../../ui/error_state.dart';
@@ -47,19 +48,28 @@ const List<Availability> _groupOrder = <Availability>[
   Availability.failed,
 ];
 
+/// Cada fila va al grupo de su `row_state` tal cual (el almacén no recalcula).
 List<DownloadListRow> _rowsOfGroup(
-  ServerDownloadsState downloads,
+  List<DownloadListRow> rows,
   Availability group,
-) => switch (group) {
-  Availability.downloading => downloads.downloading,
-  Availability.queued => <DownloadListRow>[
-    ...downloads.matching,
-    ...downloads.queued,
-  ],
-  Availability.needsPick => downloads.needsPick,
-  Availability.failed => downloads.failed,
-  _ => const <DownloadListRow>[],
-};
+) {
+  final Set<DownloadRowState> states = switch (group) {
+    Availability.downloading => <DownloadRowState>{
+      DownloadRowState.downloading,
+    },
+    Availability.queued => <DownloadRowState>{
+      DownloadRowState.matching,
+      DownloadRowState.queued,
+    },
+    Availability.needsPick => <DownloadRowState>{DownloadRowState.needsPick},
+    Availability.failed => <DownloadRowState>{DownloadRowState.failed},
+    _ => const <DownloadRowState>{},
+  };
+  return <DownloadListRow>[
+    for (final DownloadListRow row in rows)
+      if (states.contains(row.rowState)) row,
+  ];
+}
 
 class DesktopDownloadsScreen extends ConsumerStatefulWidget {
   const DesktopDownloadsScreen({super.key});
@@ -74,6 +84,8 @@ class _DesktopDownloadsScreenState extends ConsumerState<DesktopDownloadsScreen>
   @override
   Widget build(BuildContext context) {
     final ServerDownloadsState downloads = ref.watch(serverDownloadsProvider);
+    final DownloadSyncState sync = ref.watch(downloadSyncStoreProvider);
+    final List<DownloadListRow> rows = sync.rows.values.toList(growable: false);
 
     final List<Widget> content = <Widget>[
       if (!downloads.isLoaded && !downloads.hasError)
@@ -99,7 +111,7 @@ class _DesktopDownloadsScreenState extends ConsumerState<DesktopDownloadsScreen>
                 Availability.downloading,
                 MeloraShell.desktop,
               ),
-              value: '${downloads.downloading.length}',
+              value: '${sync.summary.downloading}',
               color: AppColors.blueLight,
             ),
             _Stat(
@@ -107,7 +119,7 @@ class _DesktopDownloadsScreenState extends ConsumerState<DesktopDownloadsScreen>
                 Availability.queued,
                 MeloraShell.desktop,
               ),
-              value: '${_rowsOfGroup(downloads, Availability.queued).length}',
+              value: '${sync.summary.queued + sync.summary.matching}',
               color: AppColors.warning,
             ),
             _Stat(
@@ -115,17 +127,17 @@ class _DesktopDownloadsScreenState extends ConsumerState<DesktopDownloadsScreen>
                 Availability.failed,
                 MeloraShell.desktop,
               ),
-              value: '${downloads.failed.length}',
+              value: '${sync.summary.failed}',
               color: AppColors.errorSoft,
             ),
           ],
         ),
-        if (downloads.rows.isEmpty)
+        if (rows.isEmpty)
           const _Empty()
         else
           for (final Availability group in _groupOrder)
-            if (_rowsOfGroup(downloads, group).isNotEmpty)
-              _Group(availability: group, rows: _rowsOfGroup(downloads, group)),
+            if (_rowsOfGroup(rows, group).isNotEmpty)
+              _Group(availability: group, rows: _rowsOfGroup(rows, group)),
         const _ServerNote(),
       ],
     ];

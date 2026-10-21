@@ -160,11 +160,13 @@ class DownloadSyncStore extends Notifier<DownloadSyncState> {
   }
 
   /// Foto completa (SSE o `GET /me/downloads`): sustituye todo si entra.
+  /// [bulks] nulo conserva los lotes que ya hay: la foto REST no los trae y no
+  /// debe vaciar los que puso el canal.
   void applySnapshot({
     required int? version,
     required List<DownloadListRow> rows,
-    required List<Map<String, Object?>> bulks,
     required DownloadRowsSummary summary,
+    List<Map<String, Object?>>? bulks,
   }) {
     if (!_admits(version)) {
       return;
@@ -174,7 +176,7 @@ class DownloadSyncStore extends Notifier<DownloadSyncState> {
       rows: <String, DownloadListRow>{
         for (final DownloadListRow row in rows) row.key: row,
       },
-      bulks: bulks,
+      bulks: bulks ?? state.bulks,
       summary: summary,
     );
   }
