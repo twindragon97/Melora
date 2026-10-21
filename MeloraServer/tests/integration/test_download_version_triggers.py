@@ -265,3 +265,102 @@ async def test_dos_transacciones_que_tocan_a_dos_usuarios_en_orden_inverso_no_se
         await _drop_second_job(test_db_env, y_second)
         await _unseed(test_db_env, x)
         await _unseed(test_db_env, y)
+
+
+async def _collect_notifications(received: asyncio.Queue) -> list[str]:
+    await asyncio.sleep(_SILENCE_SECONDS)
+    payloads = []
+    while not received.empty():
+        payloads.append(received.get_nowait())
+    return payloads
+
+
+_BULK_ITEM_COUNT = 500
+
+
+async def test_cancelar_un_lote_de_500_items_en_una_transaccion_sube_una_vez_y_avisa_una_vez(
+    test_db_env: Settings,
+) -> None:
+    owner = await _add_user(test_db_env, "bulk")
+    bulk_id = uuid.uuid4()
+    await _owner_execute(
+        test_db_env,
+        "INSERT INTO bulk_download_request (id, user_id, source_kind, source_ref, state, "
+        "item_count) VALUES (:b, :u, 'playlist', 'p500', 'active', :n)",
+        {"b": bulk_id, "u": owner, "n": _BULK_ITEM_COUNT},
+    )
+    await _owner_execute(
+        test_db_env,
+        "INSERT INTO bulk_download_item (id, bulk_id, position, external_video_id, state) "
+        "SELECT gen_random_uuid(), :b, g, 'vid' || g, 'active' "
+        "FROM generate_series(1, :n) AS g",
+        {"b": bulk_id, "n": _BULK_ITEM_COUNT},
+    )
+    listener, received = await _listen(test_db_env)
+    engine = create_async_engine(test_db_env.owner_database_url, poolclass=NullPool)
+    try:
+        before = await _download_version(test_db_env, owner)
+        await _drain_for(received, owner, _SILENCE_SECONDS)
+
+        async with engine.begin() as connection:
+            items = await connection.execute(
+                text("UPDATE bulk_download_item SET state = 'cancelled' WHERE bulk_id = :b"),
+                {"b": bulk_id},
+            )
+            assert items.rowcount == _BULK_ITEM_COUNT
+            await connection.execute(
+                text(
+                    "UPDATE bulk_download_request SET state = 'cancelled', "
+                    "cancelled_at = now() WHERE id = :b"
+                ),
+                {"b": bulk_id},
+            )
+
+        assert await _download_version(test_db_env, owner) == before + 1
+        assert await _collect_notifications(received) == [str(owner)]
+    finally:
+        await engine.dispose()
+        await listener.close()
+        await _drop_users(test_db_env, [owner])
+
+
+_INSERT_RESOLUTION = (
+    "INSERT INTO match_resolution (id, target_title, target_artists, request_kind, "
+    "requested_by_user_id, state) "
+    "VALUES (:i, 'dvt', '[]'::jsonb, 'user_play', :u, 'needs_choice')"
+)
+_CHANGE_RESOLUTION = "UPDATE match_resolution SET target_title = 'dvt-cambiado' WHERE id = :i"
+
+
+async def test_match_resolution_con_dueno_sube_y_avisa_y_sin_dueno_no_mueve_nada(
+    test_db_env: Settings,
+) -> None:
+    owner = await _add_user(test_db_env, "res")
+    resolution_owned, resolution_orphan = uuid.uuid4(), uuid.uuid4()
+    listener, received = await _listen(test_db_env)
+    try:
+        await _owner_execute(test_db_env, _INSERT_RESOLUTION, {"i": resolution_owned, "u": owner})
+        await _owner_execute(test_db_env, _INSERT_RESOLUTION, {"i": resolution_orphan, "u": None})
+        await _drain_for(received, owner, _SILENCE_SECONDS)
+
+        before = await _download_version(test_db_env, owner)
+        await _owner_execute(test_db_env, _CHANGE_RESOLUTION, {"i": resolution_owned})
+        assert await _download_version(test_db_env, owner) == before + 1
+        assert await asyncio.wait_for(received.get(), _DELIVERY_TIMEOUT_SECONDS) == str(owner)
+        await _drain_for(received, owner, _SILENCE_SECONDS)
+
+        # Sin dueno: confirma sin error y no se mueve ni el contador ni el canal.
+        await _owner_execute(test_db_env, _CHANGE_RESOLUTION, {"i": resolution_orphan})
+        await _owner_execute(
+            test_db_env, "DELETE FROM match_resolution WHERE id = :i", {"i": resolution_orphan}
+        )
+        assert await _download_version(test_db_env, owner) == before + 1
+        assert await _collect_notifications(received) == []
+    finally:
+        await listener.close()
+        await _owner_execute(
+            test_db_env,
+            "DELETE FROM match_resolution WHERE id = ANY(:ids)",
+            {"ids": [resolution_owned, resolution_orphan]},
+        )
+        await _drop_users(test_db_env, [owner])
