@@ -285,3 +285,32 @@ async def test_job_en_cola_con_solicitante_activo_si_sale_en_la_lista(
         "El job sigue `queued` (no terminal): tiene que listarse como "
         f"descarga viva, pero `list_own_downloads` devolvió {downloads!r}"
     )
+
+
+async def test_versioned_read_es_de_solo_lectura_repeatable_read_y_entrega_la_version(
+    test_db_env: Settings,
+) -> None:
+    """Ayudante único de lectura (M19 S2b): la transacción es `REPEATABLE READ`
+    y `READ ONLY`, y la versión entregada es la del usuario.
+    """
+    from sqlalchemy.exc import DBAPIError
+
+    from melora.data.versioned_read import versioned_read
+
+    user_id = await _insert_user(test_db_env, suffix="vread")
+    service = _service(test_db_env)
+    try:
+        async with versioned_read(service._engine, user_id=user_id) as (connection, version):
+            isolation = (await connection.execute(text("SHOW transaction_isolation"))).scalar_one()
+            read_only = (await connection.execute(text("SHOW transaction_read_only"))).scalar_one()
+        assert isolation == "repeatable read"
+        assert read_only == "on"
+        assert version >= 0
+
+        with pytest.raises(DBAPIError):
+            async with versioned_read(service._engine, user_id=user_id) as (connection, _):
+                await connection.execute(
+                    text("UPDATE user_download_version SET version = version + 1")
+                )
+    finally:
+        await service._engine.dispose()

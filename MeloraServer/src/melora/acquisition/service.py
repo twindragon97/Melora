@@ -55,7 +55,6 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
 
-from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
@@ -63,6 +62,7 @@ from melora.acquisition import bulk_store, store
 from melora.acquisition.models import JobState, OwnJobProgress, RequesterOrigin, RequesterState
 from melora.acquisition.settings import AcquisitionSettings
 from melora.catalog.availability import TrackAvailability, load_track_availability
+from melora.data.versioned_read import versioned_read
 from melora.matching import store as matching_store
 from melora.platform.errors import DatabaseUnavailableError, MeloraError
 
@@ -229,11 +229,6 @@ class OwnDownloadList:
 
     version: int
     jobs: list[store.OwnDownloadSnapshot]
-
-
-# Debe ser la primera sentencia de la transacción. REPEATABLE READ da una sola
-# foto a la versión y a las lecturas de estado (ADR-0027 §4).
-_CONSISTENT_READ_SQL = text("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
 
 
 @dataclass(frozen=True, slots=True)
@@ -747,9 +742,7 @@ class AcquisitionService:
     async def list_own_downloads(self, *, user_id: uuid.UUID) -> OwnDownloadList:
         """La colección de "mis descargas" (D-83: nunca las de otro usuario)."""
         try:
-            async with self._engine.begin() as connection:
-                await connection.execute(_CONSISTENT_READ_SQL)
-                version = await store.read_download_version(connection, user_id=user_id)
+            async with versioned_read(self._engine, user_id=user_id) as (connection, version):
                 jobs = await store.list_own_downloads(connection, user_id=user_id)
                 return OwnDownloadList(version=version, jobs=jobs)
         except SQLAlchemyError as exc:
@@ -762,9 +755,7 @@ class AcquisitionService:
         sola transacción `REPEATABLE READ, READ ONLY`, con la versión primero.
         """
         try:
-            async with self._engine.begin() as connection:
-                await connection.execute(_CONSISTENT_READ_SQL)
-                version = await store.read_download_version(connection, user_id=user_id)
+            async with versioned_read(self._engine, user_id=user_id) as (connection, version):
                 return OwnDownloadSources(
                     version=version,
                     live_jobs=await store.list_own_downloads(connection, user_id=user_id),

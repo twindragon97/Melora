@@ -344,13 +344,15 @@ def build_bulk_downloads_router(
     ) -> JSONResponse:
         request_id = _request_id(request)
         try:
-            items = await reader.list_bodies(user_id=session.user_id)
+            listing = await reader.list_bodies(user_id=session.user_id)
         except DatabaseUnavailableError:
             logger.error(
                 "bulk_downloads.list: base de datos no disponible (request_id=%s)", request_id
             )
             return _database_unavailable_response(request_id)
-        return JSONResponse(status_code=200, content={"items": items})
+        return JSONResponse(
+            status_code=200, content={"version": listing.version, "items": listing.bodies}
+        )
 
     @router.get(
         "/api/v1/me/bulk-downloads/{bulk_id}",
@@ -364,17 +366,17 @@ def build_bulk_downloads_router(
     ) -> JSONResponse:
         request_id = _request_id(request)
         try:
-            bulk_body = await reader.read_body(user_id=session.user_id, bulk_id=bulk_id)
+            read = await reader.read_body(user_id=session.user_id, bulk_id=bulk_id)
         except DatabaseUnavailableError:
             logger.error(
                 "bulk_downloads.read: base de datos no disponible (request_id=%s)", request_id
             )
             return _database_unavailable_response(request_id)
-        if bulk_body is None:
+        if read is None:
             return _not_found_response(
                 request_id, "No hay ninguna descarga masiva tuya con ese identificador."
             )
-        return JSONResponse(status_code=200, content={"bulk": bulk_body})
+        return JSONResponse(status_code=200, content={"version": read.version, "bulk": read.body})
 
     @router.post(
         "/api/v1/me/bulk-downloads/{bulk_id}/cancel",

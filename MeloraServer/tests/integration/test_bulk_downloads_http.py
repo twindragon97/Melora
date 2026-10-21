@@ -536,6 +536,9 @@ async def test_crear_unirse_leer_y_cancelar_un_lote_con_otro_usuario_de_por_medi
     single = await _get(app, headers_a, f"{_BULKS}/{bulk['id']}")
     assert single.status_code == 200
     assert single.json()["bulk"]["id"] == bulk["id"]
+    # La versión de los lotes es la misma que la de "mis descargas" del usuario.
+    own_version = (await _get(app, headers_a, "/api/v1/me/downloads")).json()["version"]
+    assert listed.json()["version"] == single.json()["version"] == own_version
 
     # B no ve el lote de A: ni en su lista, ni leyendo, ni cancelando.
     assert (await _get(app, headers_b, _BULKS)).json()["items"] == []

@@ -538,6 +538,7 @@ def build_downloads_router(
             content={
                 "version": sources.version,
                 "items": [_download_list_row_body(row, track_metadata) for row in rows],
+                "summary": _summary_body(rows),
             },
         )
 

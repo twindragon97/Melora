@@ -33,6 +33,7 @@ from melora.identity.session_validation import AuthenticatedSession
 from melora.interfaces.http.authentication import require_session
 from melora.interfaces.http.error_handlers import install_error_handlers
 from melora.interfaces.http.external_search import ExternalStatus, FetchedAlbum
+from melora.interfaces.http.bulk_reader import VersionedBulkBodies, VersionedBulkBody
 from melora.interfaces.http.refresh_session_rate_limit import RefreshSessionRateLimiter
 from melora.interfaces.http.routes.bulk_downloads import build_bulk_downloads_router
 from melora.platform.errors import DatabaseUnavailableError
@@ -128,15 +129,18 @@ class _FakeReader:
     bodies: list[dict[str, object]] = field(default_factory=list)
     error: Exception | None = None
 
-    async def list_bodies(self, *, user_id: UUID) -> list[dict[str, object]]:
-        if self.error is not None:
-            raise self.error
-        return self.bodies
+    version: int = 7
 
-    async def read_body(self, *, user_id: UUID, bulk_id: UUID) -> dict[str, object] | None:
+    async def list_bodies(self, *, user_id: UUID) -> VersionedBulkBodies:
         if self.error is not None:
             raise self.error
-        return next((b for b in self.bodies if b["id"] == str(bulk_id)), None)
+        return VersionedBulkBodies(version=self.version, bodies=self.bodies)
+
+    async def read_body(self, *, user_id: UUID, bulk_id: UUID) -> VersionedBulkBody | None:
+        if self.error is not None:
+            raise self.error
+        body = next((b for b in self.bodies if b["id"] == str(bulk_id)), None)
+        return None if body is None else VersionedBulkBody(version=self.version, body=body)
 
     async def body_of(self, bulk: BulkSnapshot) -> dict[str, object]:
         if self.error is not None:
@@ -457,7 +461,7 @@ async def test_listar_devuelve_items() -> None:
     async with _client(_app(_FakeService(), reader=reader)) as client:
         response = await client.get(_URL)
     assert response.status_code == 200
-    assert response.json() == {"items": [_BULK_BODY]}
+    assert response.json() == {"version": 7, "items": [_BULK_BODY]}
 
 
 async def test_leer_uno_200_y_ajeno_o_inexistente_404() -> None:
@@ -467,7 +471,7 @@ async def test_leer_uno_200_y_ajeno_o_inexistente_404() -> None:
         missing = await client.get(f"{_URL}/{uuid.uuid4()}")
         malformed = await client.get(f"{_URL}/no-uuid")
     assert found.status_code == 200
-    assert found.json() == {"bulk": _BULK_BODY}
+    assert found.json() == {"version": 7, "bulk": _BULK_BODY}
     assert missing.status_code == 404
     assert missing.json()["code"] == "not_found"
     assert malformed.status_code == 422

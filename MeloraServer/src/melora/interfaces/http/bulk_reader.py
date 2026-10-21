@@ -9,6 +9,7 @@ definición única de «en curso». Todas las lecturas filtran por `user_id` (D-
 from __future__ import annotations
 
 import uuid
+from dataclasses import dataclass
 
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
@@ -18,6 +19,7 @@ from melora.acquisition.bulk_service import EXTERNAL_ALBUM_REF_PREFIX
 from melora.acquisition.bulk_state import bulk_download_summary, derive_bulk_state
 from melora.acquisition.bulk_store import BulkSnapshot
 from melora.acquisition.models import BulkSourceKind
+from melora.data.versioned_read import versioned_read
 from melora.platform.errors import DatabaseUnavailableError
 from melora.platform.timestamps import format_contract_timestamp
 
@@ -29,31 +31,45 @@ def _source_id(bulk: BulkSnapshot) -> str:
     return bulk.source_ref
 
 
+@dataclass(frozen=True, slots=True)
+class VersionedBulkBodies:
+    version: int
+    bodies: list[dict[str, object]]
+
+
+@dataclass(frozen=True, slots=True)
+class VersionedBulkBody:
+    version: int
+    body: dict[str, object]
+
+
 class BulkReader:
     def __init__(self, engine: AsyncEngine) -> None:
         self._engine = engine
 
-    async def list_bodies(self, *, user_id: uuid.UUID) -> list[dict[str, object]]:
-        """Los lotes del usuario, el más reciente primero. La retención de 30
-        días la aplica el drenador al purgar; aquí no se filtra por fecha.
+    async def list_bodies(self, *, user_id: uuid.UUID) -> VersionedBulkBodies:
+        """La versión y los lotes del usuario, el más reciente primero, en una
+        sola transacción de lectura consistente. La retención de 30 días la
+        aplica el drenador al purgar; aquí no se filtra por fecha.
         """
         try:
-            async with self._engine.connect() as connection:
+            async with versioned_read(self._engine, user_id=user_id) as (connection, version):
                 bulks = await bulk_store.list_bulks(connection, user_id=user_id)
-                return [await self._body(connection, bulk) for bulk in bulks]
+                bodies = [await self._body(connection, bulk) for bulk in bulks]
+                return VersionedBulkBodies(version=version, bodies=bodies)
         except SQLAlchemyError as exc:
             raise DatabaseUnavailableError("No se pudieron leer las descargas masivas.") from exc
 
     async def read_body(
         self, *, user_id: uuid.UUID, bulk_id: uuid.UUID
-    ) -> dict[str, object] | None:
+    ) -> VersionedBulkBody | None:
         """`None` si no existe o es de otro usuario: no se distingue."""
         try:
-            async with self._engine.connect() as connection:
+            async with versioned_read(self._engine, user_id=user_id) as (connection, version):
                 bulk = await bulk_store.read_bulk(connection, user_id=user_id, bulk_id=bulk_id)
                 if bulk is None:
                     return None
-                return await self._body(connection, bulk)
+                return VersionedBulkBody(version=version, body=await self._body(connection, bulk))
         except SQLAlchemyError as exc:
             raise DatabaseUnavailableError("No se pudo leer la descarga masiva.") from exc
 

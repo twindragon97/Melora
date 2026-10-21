@@ -574,6 +574,16 @@ async def test_view_rows_trae_las_cuatro_fuentes_con_claves_nuevas() -> None:
     assert any(item["track_id"] is None for item in items)
 
 
+async def test_view_rows_trae_tambien_el_resumen_de_las_mismas_filas() -> None:
+    async with _client(_app(_multi_source_service())) as client:
+        rows = await client.get("/api/v1/me/downloads?view=rows")
+        summary = await client.get("/api/v1/me/downloads?view=summary")
+
+    expected = {key: value for key, value in summary.json().items() if key != "version"}
+    assert rows.json()["summary"] == expected
+    assert sum(expected.values()) == len(rows.json()["items"])
+
+
 async def test_view_summary_cuenta_las_filas_deduplicadas() -> None:
     async with _client(_app(_multi_source_service())) as client:
         response = await client.get("/api/v1/me/downloads?view=summary")
