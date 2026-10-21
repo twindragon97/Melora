@@ -15,6 +15,7 @@ import 'package:melora_client/data/api/matching_repository.dart';
 import 'package:melora_client/data/api/matching_responses.dart';
 import 'package:melora_client/features/downloads/needs_pick_screen.dart';
 import 'package:melora_client/domain/session.dart';
+import 'package:melora_client/state/download_sync_store.dart';
 import 'package:melora_client/state/needs_pick_controller.dart';
 import 'package:melora_client/state/session_controller.dart';
 import 'package:melora_client/ui/strings/app_strings.dart';
@@ -585,6 +586,75 @@ void main() {
 
     expect(estado.status, NeedsPickStatus.settled);
     expect(estado.serverState, 'resolved_auto');
+  });
+
+  test('M19 C4i2: elegir con version sube el suelo de filas; sin version no '
+      'lo mueve', () async {
+    ResolutionReadResult dossier() => ResolutionReadSuccess(
+      ResolutionResponse(
+        id: 'r1',
+        trackId: 't1',
+        state: 'needs_choice',
+        targetTitle: 'Halcyon Drift',
+        candidates: <MatchCandidateResponse>[_candidate(videoId: 'bbbbbbbbbbb')],
+        discarded: const <MatchCandidateResponse>[],
+      ),
+    );
+    const ResolutionRequestResult needsPick = ResolutionRequestSuccess(
+      ResolutionRequestResponse(
+        id: 'r1',
+        state: 'needs_choice',
+        needsYourPick: true,
+      ),
+    );
+
+    final ProviderContainer withVersion = _container(
+      _FakeMatchingRepository(
+        requestResult: needsPick,
+        readResult: dossier(),
+        chooseResult: const ChoiceSuccess(
+          ChoiceResponse(
+            state: 'resolved_manual',
+            identityConfirmed: true,
+            version: 9,
+          ),
+        ),
+      ),
+    );
+    await withVersion.read(needsPickControllerProvider.notifier).start('t1');
+    await withVersion
+        .read(needsPickControllerProvider.notifier)
+        .choose('bbbbbbbbbbb');
+    expect(withVersion.read(downloadSyncStoreProvider).rowsFloor, 9);
+
+    final ProviderContainer withoutVersion = _container(
+      _FakeMatchingRepository(requestResult: needsPick, readResult: dossier()),
+    );
+    await withoutVersion.read(needsPickControllerProvider.notifier).start('t1');
+    await withoutVersion
+        .read(needsPickControllerProvider.notifier)
+        .choose('bbbbbbbbbbb');
+    expect(withoutVersion.read(downloadSyncStoreProvider).rowsFloor, isNull);
+  });
+
+  test('M19 C4i2: pedir la identificacion con version sube el suelo de filas',
+      () async {
+    final ProviderContainer container = _container(
+      _FakeMatchingRepository(
+        requestResult: const ResolutionRequestSuccess(
+          ResolutionRequestResponse(
+            id: null,
+            state: 'resolved_auto',
+            needsYourPick: false,
+            version: 7,
+          ),
+        ),
+      ),
+    );
+
+    await container.read(needsPickControllerProvider.notifier).start('t1');
+
+    expect(container.read(downloadSyncStoreProvider).rowsFloor, 7);
   });
 
   test('las degradaciones viajan como codigo, no como frase', () {

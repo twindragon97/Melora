@@ -25,6 +25,7 @@ import 'package:melora_client/domain/track.dart' show Availability;
 import 'package:melora_client/domain/user.dart';
 import 'package:melora_client/features/library/liked_songs_view.dart';
 import 'package:melora_client/features/search/external_album_screen.dart';
+import 'package:melora_client/state/download_sync_store.dart';
 import 'package:melora_client/state/external_album_bulk.dart';
 import 'package:melora_client/state/playback_controller.dart';
 import 'package:melora_client/state/server_catalog_controller.dart';
@@ -109,6 +110,9 @@ class _FakeBulkRepository implements BulkDownloadsRepository {
   BulkDownloadsResult<BulkPreview> previewResult = _preview();
   BulkState? stateAfterGet;
 
+  /// `version` de la raíz de las respuestas de crear y cancelar (M19 C4i2).
+  int? responseVersion;
+
   void _set(ActiveBulk? bulk) => onChange(bulk);
 
   @override
@@ -125,7 +129,9 @@ class _FakeBulkRepository implements BulkDownloadsRepository {
     }
     _set(const ActiveBulk(id: 'bulk-1', state: BulkState.inProgress));
     return BulkDownloadsSuccess<StartBulkOutcome>(
-      BulkCreated(_summary('bulk-1', source, BulkState.inProgress)),
+      BulkCreated(
+        _summary('bulk-1', source, BulkState.inProgress, responseVersion),
+      ),
     );
   }
 
@@ -141,6 +147,7 @@ class _FakeBulkRepository implements BulkDownloadsRepository {
         bulkId,
         const BulkSource(kind: BulkSourceKind.unknown, id: ''),
         BulkState.cancelled,
+        responseVersion,
       ),
     );
   }
@@ -198,8 +205,12 @@ BulkDownloadsResult<StartBulkOutcome> _deferral409(int fitsToday, int later) =>
       deferral: BulkDeferral(fitsToday: fitsToday, later: later),
     );
 
-BulkSummary _summary(String id, BulkSource source, BulkState state) =>
-    BulkSummary(
+BulkSummary _summary(
+  String id,
+  BulkSource source,
+  BulkState state, [
+  int? version,
+]) => BulkSummary(
       id: id,
       source: source,
       state: state,
@@ -207,6 +218,8 @@ BulkSummary _summary(String id, BulkSource source, BulkState state) =>
       itemCount: 1,
       downloadSummary: null,
       revision: null,
+      version: version,
+      wire: <String, Object?>{'id': id, 'state': state.wire},
     );
 
 enum _Kind { liked, externalAlbum }
@@ -665,6 +678,106 @@ void main() {
       );
     });
   }
+
+  group(
+    'M19 C4i2: la respuesta de crear y cancelar sube el suelo de lotes',
+    () {
+      void lateChangedWithBulk(_Harness harness, int version) => harness
+          .container
+          .read(downloadSyncStoreProvider.notifier)
+          .applyChanged(
+            version: version,
+            upserts: const <DownloadListRow>[],
+            removed: const <RemovedDownloadRow>[],
+            bulks: <Map<String, Object?>>[
+              <String, Object?>{'id': 'bulk-1', 'state': 'stale'},
+            ],
+            summary: null,
+          );
+
+      testWidgets('crear con version 12: el lote entra y un changed v11 tardío '
+          'se descarta para lotes', (WidgetTester tester) async {
+        final _Harness harness = await _pump(
+          tester,
+          shell: MeloraShell.mobile,
+          kind: _Kind.liked,
+        );
+        harness.bulk.responseVersion = 12;
+
+        await _tap(
+          tester,
+          _button(MeloraShell.mobile, AppStrings.albumDownloadAll),
+        );
+
+        DownloadSyncState store = harness.container.read(
+          downloadSyncStoreProvider,
+        );
+        expect(store.bulksFloor, 12);
+        expect(store.bulks.single['id'], 'bulk-1');
+        expect(store.bulks.single['state'], 'in_progress');
+
+        lateChangedWithBulk(harness, 11);
+
+        store = harness.container.read(downloadSyncStoreProvider);
+        expect(store.bulksFloor, 12);
+        expect(store.bulks.single['state'], 'in_progress');
+      });
+
+      testWidgets(
+        'cancelar con version 14: sube el suelo y un changed v13 tardío '
+        'no lo deshace',
+        (WidgetTester tester) async {
+          final _Harness harness = await _pump(
+            tester,
+            shell: MeloraShell.mobile,
+            kind: _Kind.liked,
+          );
+          harness.bulk.responseVersion = 14;
+          await _tap(
+            tester,
+            _button(MeloraShell.mobile, AppStrings.albumDownloadAll),
+          );
+
+          await _tap(
+            tester,
+            _button(MeloraShell.mobile, AppStrings.albumCancelDownload),
+          );
+
+          DownloadSyncState store = harness.container.read(
+            downloadSyncStoreProvider,
+          );
+          expect(store.bulksFloor, 14);
+          expect(store.bulks.single['state'], 'cancelled');
+
+          lateChangedWithBulk(harness, 13);
+
+          store = harness.container.read(downloadSyncStoreProvider);
+          expect(store.bulks.single['state'], 'cancelled');
+        },
+      );
+
+      testWidgets('un servidor sin version no rompe ni mueve el suelo', (
+        WidgetTester tester,
+      ) async {
+        final _Harness harness = await _pump(
+          tester,
+          shell: MeloraShell.mobile,
+          kind: _Kind.liked,
+        );
+
+        await _tap(
+          tester,
+          _button(MeloraShell.mobile, AppStrings.albumDownloadAll),
+        );
+
+        expect(harness.toast, AppStrings.downloadAllRequested);
+        expect(
+          harness.container.read(downloadSyncStoreProvider).bulksFloor,
+          isNull,
+        );
+      });
+    },
+  );
 }
 
 class _NoDownloadRows implements DownloadRowsRepository {

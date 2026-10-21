@@ -14,6 +14,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../data/api/matching_repository.dart';
 import '../data/api/matching_responses.dart';
+import 'download_sync_store.dart';
 import 'session_controller.dart';
 
 /// En qué punto está la pantalla. Cerrado: cada estado dibuja una cosa
@@ -173,6 +174,9 @@ class NeedsPickController extends Notifier<NeedsPickState> {
       case ResolutionRequestFailure(:final code):
         state = state.copyWith(status: NeedsPickStatus.failed, error: code);
       case ResolutionRequestSuccess(:final response):
+        ref
+            .read(downloadSyncStoreProvider.notifier)
+            .applyActionResponse(version: response.version, rows: true);
         if (!response.needsYourPick) {
           // No hay nada que preguntar, y pedir el expediente sería una
           // petición para no enseñar nada. Pero **en qué quedó** se guarda:
@@ -295,7 +299,10 @@ class NeedsPickController extends Notifier<NeedsPickState> {
     }
 
     switch (result) {
-      case ChoiceSuccess():
+      case ChoiceSuccess(:final response):
+        ref
+            .read(downloadSyncStoreProvider.notifier)
+            .applyActionResponse(version: response.version, rows: true);
         state = state.copyWith(
           status: NeedsPickStatus.settled,
           clearError: true,

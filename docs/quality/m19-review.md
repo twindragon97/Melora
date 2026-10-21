@@ -67,6 +67,24 @@ importantes).
 | RR-M5 | aviso | un cambio de fase sin `progress_seq` nuevo queda tapado (cliente y proyección) | Encargo de S5: NOTIFY con seq nuevo en cada cambio de fase |
 | RR-M6 | residual | con la memoria de la API fría, la foto REST (seq nulo) no gana a un seq conocido hasta el siguiente NOTIFY | Aceptado (regla 5) |
 
+## R4 · Servidor S3b, S4, S3a1, S3a2, S3c (2026-10-21)
+
+**Diff:** `16bf567~1..149b55f -- MeloraServer/src`. **Revisión: PASS. Auditoría: PASS.** Sin
+`FOR SHARE` ni E/S externa dentro de ninguna `versioned_read` (bajando a las funciones
+llamadas); nunca dos conexiones a la vez; versión de las acciones leída tras el `COMMIT`; sin
+oráculos (D-83, 404 de lotes, 404/409/422 de matching, 202 uniforme); `version` sólo en la raíz.
+La integración de playlist contra Postgres real (`test_playlist_routes`) pasó en S3a1.
+
+| id | origen | hallazgo | decisión |
+|---|---|---|---|
+| R4-m1 | revisión | un fallo de base al leer la versión de `POST /me/downloads` en `already_in_pool` da 500, no 503 (`ensured_availability_response` fuera del `try`) | Arreglo tras S5 |
+| R4-m2 | revisión | código muerto: parámetro `acquisition_service` de `build_catalog_router` y método `read_own_track_acquisition_states` sin llamadores; docstring desactualizado | Arreglo tras S5 |
+| R4-m3 | revisión | `on_your_server` del artista externo se lee fuera de la foto versionada | Aceptado: dirección segura (versión ≤ estado) y la spec sólo exige `top_tracks` |
+| R4-n1 | revisión | en búsqueda e historial, `user_state` y la lectura local van dentro de la transacción | Aceptado: lecturas puras, ahorran una conexión |
+| R4-n2 | revisión | el historial pasa de 1 a 2 conexiones secuenciales | Aceptado (el resto baja) |
+| R4-A1 | auditoría (baja) | la búsqueda llama al proveedor antes de la base: si la base falla, se gasta cupo propio y responde 503 | Aceptado: el limitador por usuario lo acota |
+| R4-A2 | auditoría (info) | tras un 202 uniforme, los cambios de un job ajeno ya en marcha suben la versión enseguida | Misma clase que A2-H1, aceptado |
+
 ## R2 · S2a + S2b (2026-10-21)
 
 **Diff:** commits «M19 S2a» y «M19 S2b» (`versioned_read`, `service.py`, `bulk_reader.py`,

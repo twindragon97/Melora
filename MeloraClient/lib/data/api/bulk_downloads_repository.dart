@@ -35,10 +35,12 @@ class BulkSummary {
     required this.itemCount,
     required this.downloadSummary,
     required this.revision,
+    this.version,
+    this.wire,
   });
 
   /// Solo `id` es imprescindible; el resto se lee con valores seguros.
-  factory BulkSummary.fromJson(Map<String, dynamic> json) {
+  factory BulkSummary.fromJson(Map<String, dynamic> json, {int? version}) {
     final Object? id = json['id'];
     if (id is! String || id.isEmpty) {
       throw const FormatException('BulkSummary: falta id');
@@ -61,6 +63,8 @@ class BulkSummary {
         json['download_summary'],
       ),
       revision: revision is int ? revision : null,
+      version: version,
+      wire: Map<String, Object?>.of(json),
     );
   }
 
@@ -71,6 +75,13 @@ class BulkSummary {
   final int itemCount;
   final DownloadSummaryResponse? downloadSummary;
   final int? revision;
+
+  /// `version` de la raíz de la respuesta de crear o cancelar (M19); `null` si
+  /// el servidor no la manda o el lote viene de una lectura.
+  final int? version;
+
+  /// El lote tal como llegó, que es la forma que guarda `DownloadSyncStore`.
+  final Map<String, Object?>? wire;
 }
 
 /// Cómo terminó pedir un lote.
@@ -346,9 +357,9 @@ class DioBulkDownloadsRepository implements BulkDownloadsRepository {
   StartBulkOutcome _parseStart(Map<String, dynamic> body) {
     switch (body['result']) {
       case 'created':
-        return BulkCreated(BulkSummary.fromJson(_map(body['bulk'], 'bulk')));
+        return BulkCreated(_startedBulk(body));
       case 'joined':
-        return BulkJoined(BulkSummary.fromJson(_map(body['bulk'], 'bulk')));
+        return BulkJoined(_startedBulk(body));
       case 'nothing_missing':
         return BulkNothingMissing(
           DownloadSummaryResponse.tryParse(body['download_summary']),
@@ -357,11 +368,19 @@ class DioBulkDownloadsRepository implements BulkDownloadsRepository {
     throw const FormatException('BulkDownloads: result desconocido');
   }
 
+  BulkSummary _startedBulk(Map<String, dynamic> body) => BulkSummary.fromJson(
+    _map(body['bulk'], 'bulk'),
+    version: _optionalInt(body['version']),
+  );
+
   /// `{bulk: {...}}` según el §4; si el servidor devolviera el lote desnudo
   /// (`{id, ...}`) también se acepta.
   BulkSummary _parseBulkEnvelope(Map<String, dynamic> body) {
     final Object? nested = body['bulk'];
-    return BulkSummary.fromJson(nested is Map<String, dynamic> ? nested : body);
+    return BulkSummary.fromJson(
+      nested is Map<String, dynamic> ? nested : body,
+      version: _optionalInt(body['version']),
+    );
   }
 
   Future<BulkDownloadsResult<T>> _read<T>(

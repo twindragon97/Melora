@@ -124,6 +124,7 @@ class ResolutionRequestResponse {
     required this.id,
     required this.state,
     required this.needsYourPick,
+    this.version,
   });
 
   factory ResolutionRequestResponse.fromJson(Map<String, dynamic> json) {
@@ -131,6 +132,7 @@ class ResolutionRequestResponse {
       id: json['id'] as String?,
       state: json['state'] as String,
       needsYourPick: json['needs_your_pick'] as bool? ?? false,
+      version: json['version'] is int ? json['version'] as int : null,
     );
   }
 
@@ -151,16 +153,24 @@ class ResolutionRequestResponse {
   /// estados crece, y la pregunta "¿hay que preguntar?" tiene que tener una
   /// respuesta, no una por sitio donde se compare.
   final bool needsYourPick;
+
+  /// `version` de la raíz (M19): la del estado de descargas tras la acción.
+  final int? version;
 }
 
 /// Lo que devuelve elegir.
 class ChoiceResponse {
-  const ChoiceResponse({required this.state, required this.identityConfirmed});
+  const ChoiceResponse({
+    required this.state,
+    required this.identityConfirmed,
+    this.version,
+  });
 
   factory ChoiceResponse.fromJson(Map<String, dynamic> json) {
     return ChoiceResponse(
       state: json['state'] as String,
       identityConfirmed: json['identity_confirmed'] as bool? ?? false,
+      version: json['version'] is int ? json['version'] as int : null,
     );
   }
 
@@ -169,6 +179,9 @@ class ChoiceResponse {
   /// `false` cuando se marcó "ninguna de éstas": no se afirmó ninguna
   /// identidad, que es justo lo que el usuario estaba diciendo.
   final bool identityConfirmed;
+
+  /// `version` de la raíz (M19); `null` si el servidor no la manda.
+  final int? version;
 }
 
 List<String> _stringList(Object? value) {

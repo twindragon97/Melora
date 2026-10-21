@@ -14,6 +14,7 @@ import '../../data/api/bulk_downloads_repository.dart';
 import '../../domain/track_list.dart';
 import '../../domain/user.dart';
 import '../../state/external_album_bulk.dart';
+import '../../state/download_sync_store.dart';
 import '../../state/liked_songs_controller.dart';
 import '../../state/playlists_controller.dart';
 import '../../state/server_catalog_controller.dart';
@@ -204,6 +205,7 @@ Future<BulkDownloadsResult<StartBulkOutcome>?> startBulkDownload(
       });
       switch (value) {
         case BulkCreated(:final bulk) || BulkJoined(:final bulk):
+          _raiseBulksFloor(container, bulk);
           _adoptExternalBulk(container, source, bulk);
         case BulkNothingMissing():
       }
@@ -269,11 +271,25 @@ Future<void> cancelBulkDownload(
   switch (result) {
     case BulkDownloadsSuccess(:final value):
       toast.show(AppStrings.downloadCancelled);
+      _raiseBulksFloor(container, value);
       _adoptExternalBulk(container, source, value);
     case BulkDownloadsFailure(:final code):
       toast.show(_failureMessage(code));
   }
   await _refreshList(container, source);
+}
+
+/// Sube el suelo de lotes del almacén con la respuesta, antes de la relectura:
+/// un `changed` anterior del canal no deshace el lote recién creado o cancelado
+/// (M19 C4i2). Un servidor sin `version` lo deja como estaba.
+void _raiseBulksFloor(ProviderContainer container, BulkSummary bulk) {
+  final Map<String, Object?>? wire = bulk.wire;
+  container
+      .read(downloadSyncStoreProvider.notifier)
+      .applyActionResponse(
+        version: bulk.version,
+        bulks: wire == null ? const <Map<String, Object?>>[] : [wire],
+      );
 }
 
 /// La página externa no se vuelve a pedir, así que su lote se toma de la
