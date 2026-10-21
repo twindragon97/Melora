@@ -201,8 +201,23 @@ void main() {
       expect(shown.availableActions, isEmpty);
     });
 
-    test('una externa que el servidor ya tiene como pista (track|…) no casa: '
-        'el servidor no manda external_video_id con track_id', () {
+    test('una externa que el servidor ya tiene como pista (track|…) casa por '
+        'el índice video_id -> clave', () {
+      final TrackListItem shown = overlayDownloadState(
+        external,
+        rows: <String, DownloadListRow>{
+          'track|t-9|vk': externalStoreRow(trackId: 't-9'),
+        },
+        departed: const <String, String>{},
+        permissions: _perms,
+        externalKeys: const <String, String>{'vid-1': 'track|t-9|vk'},
+      );
+
+      expect(shown.availability, Availability.downloading);
+      expect(shown.downloadProgress?.determinateFraction, closeTo(0.4, 1e-9));
+    });
+
+    test('sin índice, la pista local de otro video no casa', () {
       final TrackListItem shown = overlayDownloadState(
         external,
         rows: <String, DownloadListRow>{
@@ -213,6 +228,22 @@ void main() {
       );
 
       expect(identical(shown, external), isTrue);
+    });
+
+    test('la salida de la pista identificada manda sobre el removed viejo de '
+        'external|vid', () {
+      final TrackListItem shown = overlayDownloadState(
+        external,
+        rows: const <String, DownloadListRow>{},
+        departed: const <String, String>{
+          'external|vid-1': 'downloading',
+          'track|t-9|vk': 'available',
+        },
+        permissions: _perms,
+        externalKeys: const <String, String>{'vid-1': 'track|t-9|vk'},
+      );
+
+      expect(shown.availability, Availability.available);
     });
   });
 

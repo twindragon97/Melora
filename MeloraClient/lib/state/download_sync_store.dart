@@ -34,6 +34,7 @@ class DownloadSyncState {
     this.summaryFloor,
     this.rows = const <String, DownloadListRow>{},
     this.departed = const <String, String>{},
+    this.externalKeys = const <String, String>{},
     this.bulks = const <Map<String, Object?>>[],
     this.summary = const DownloadRowsSummary(),
   });
@@ -57,6 +58,13 @@ class DownloadSyncState {
   /// (p. ej. `available`): las listas lo superponen sobre sus filas.
   final Map<String, String> departed;
 
+  /// Índice secundario `external_video_id -> clave` de las filas (vivas o en
+  /// [departed]) que son pista local y conocen su `video_id`: una fila externa
+  /// que se identificó pasa de `external|<vid>` a `track|…` y las listas, que
+  /// siguen teniéndola por su `video_id`, la encuentran por aquí (M19 §2,
+  /// «Identidad que cambia»).
+  final Map<String, String> externalKeys;
+
   /// Lotes tal como los manda el servidor (`bulk_reader`), por `id`.
   final List<Map<String, Object?>> bulks;
   final DownloadRowsSummary summary;
@@ -68,6 +76,7 @@ class DownloadSyncState {
     int? summaryFloor,
     Map<String, DownloadListRow>? rows,
     Map<String, String>? departed,
+    Map<String, String>? externalKeys,
     List<Map<String, Object?>>? bulks,
     DownloadRowsSummary? summary,
   }) {
@@ -78,6 +87,7 @@ class DownloadSyncState {
       summaryFloor: summaryFloor ?? this.summaryFloor,
       rows: rows ?? this.rows,
       departed: departed ?? this.departed,
+      externalKeys: externalKeys ?? this.externalKeys,
       bulks: bulks ?? this.bulks,
       summary: summary ?? this.summary,
     );
@@ -239,6 +249,13 @@ class DownloadSyncStore extends Notifier<DownloadSyncState> {
             }
           : before.rows,
       departed: rowsAdmitted ? const <String, String>{} : before.departed,
+      externalKeys: rowsAdmitted
+          ? <String, String>{
+              for (final DownloadListRow row in rows)
+                if (_isIndexed(row.trackId, row.externalVideoId))
+                  row.externalVideoId!: row.key,
+            }
+          : before.externalKeys,
       bulks: bulksAdmitted ? bulks : before.bulks,
       summary: summaryAdmitted ? summary : before.summary,
     );
@@ -287,16 +304,32 @@ class DownloadSyncStore extends Notifier<DownloadSyncState> {
 
     Map<String, DownloadListRow> rows = before.rows;
     Map<String, String> departed = before.departed;
+    Map<String, String> externalKeys = before.externalKeys;
     if (rowsAdmitted) {
       rows = <String, DownloadListRow>{...before.rows};
       departed = <String, String>{...before.departed};
+      // El índice solo se copia si algún elemento aporta un `video_id`.
+      bool indexCopied = false;
+      void index(String? trackId, String? videoId, String key) {
+        if (!_isIndexed(trackId, videoId)) {
+          return;
+        }
+        if (!indexCopied) {
+          externalKeys = <String, String>{...before.externalKeys};
+          indexCopied = true;
+        }
+        externalKeys[videoId!] = key;
+      }
+
       for (final RemovedDownloadRow gone in removed) {
         rows.remove(gone.key);
         departed[gone.key] = gone.rowState;
+        index(gone.trackId, gone.externalVideoId, gone.key);
       }
       for (final DownloadListRow row in upserts) {
         rows[row.key] = _keepingNewerProgress(row, before.rows[row.key]);
         departed.remove(row.key);
+        index(row.trackId, row.externalVideoId, row.key);
       }
     }
     state = DownloadSyncState(
@@ -312,6 +345,7 @@ class DownloadSyncStore extends Notifier<DownloadSyncState> {
           : before.summaryFloor,
       rows: rows,
       departed: departed,
+      externalKeys: externalKeys,
       bulks: bulksAdmitted ? _mergedBulks(before.bulks, bulks) : before.bulks,
       summary: summaryAdmitted ? summary : before.summary,
     );
@@ -406,6 +440,12 @@ class DownloadSyncStore extends Notifier<DownloadSyncState> {
       percent: known.percent,
     );
   }
+
+  /// Solo se indexan filas con pista y `video_id`: la externa ya se encuentra
+  /// por `external|<vid>`, y apuntarla aquí pisaría la identidad nueva si su
+  /// `removed` llegase tarde. `applyProgress` no cambia claves y no lo toca.
+  static bool _isIndexed(String? trackId, String? videoId) =>
+      trackId != null && videoId != null;
 
   /// Orden lexicográfico por `(attempt, seq)` con nulo por debajo de todo.
   static bool _isNewer(

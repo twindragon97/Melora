@@ -39,9 +39,14 @@ TrackListItem overlayDownloadState(
   required Map<String, DownloadListRow> rows,
   required Map<String, String> departed,
   required Set<Permission> permissions,
+  Map<String, String> externalKeys = const <String, String>{},
 }) {
   final String key = _storeKeyOf(item);
-  final DownloadListRow? row = rows[key];
+  final String? identifiedKey = item.track.isExternal
+      ? externalKeys[item.track.id]
+      : null;
+  final DownloadListRow? row =
+      rows[key] ?? (identifiedKey == null ? null : rows[identifiedKey]);
   if (row != null) {
     return _withState(
       item,
@@ -52,7 +57,9 @@ TrackListItem overlayDownloadState(
       permissions,
     );
   }
-  final String? departedState = departed[key];
+  // La identidad nueva manda sobre un `removed` viejo de `external|<vid>`.
+  final String? departedState =
+      (identifiedKey == null ? null : departed[identifiedKey]) ?? departed[key];
   final Availability? departedAvailability = departedState == null
       ? null
       : _availabilityOfDepartedState(departedState);
@@ -66,11 +73,9 @@ TrackListItem overlayDownloadState(
 /// una fila externa (el `Track.id` es el `video_id`, sin pista de catálogo) va
 /// por `external|<video_id>`; el resto, por `track|<id>|<variante>`.
 ///
-/// Una fila externa que el servidor ya tiene como pista local no casa: el
-/// servidor sólo manda `external_video_id` en filas sin `track_id`, así que su
-/// entrada pasa a `track|…` y la fila de búsqueda (que no conoce ese
-/// `track_id`) conserva su estado hasta la siguiente búsqueda, que ya la
-/// devuelve como local.
+/// Una fila externa que el servidor ya identificó como pista local se busca
+/// además por el índice `video_id -> clave` del almacén (`externalKeys`),
+/// porque el servidor manda `external_video_id` también junto a `track_id`.
 String _storeKeyOf(TrackListItem item) => item.track.isExternal
     ? downloadRowKey(
         trackId: null,
@@ -144,6 +149,9 @@ List<TrackListItem> watchDownloadOverlay(
   final Map<String, String> departed = ref.watch(
     downloadSyncStoreProvider.select((DownloadSyncState s) => s.departed),
   );
+  final Map<String, String> externalKeys = ref.watch(
+    downloadSyncStoreProvider.select((DownloadSyncState s) => s.externalKeys),
+  );
   if (rows.isEmpty && departed.isEmpty) {
     return items;
   }
@@ -157,19 +165,35 @@ List<TrackListItem> watchDownloadOverlay(
         rows: rows,
         departed: departed,
         permissions: permissions,
+        externalKeys: externalKeys,
       ),
   ];
 }
 
 /// [item] (una sola fila) con el almacén superpuesto, observando sólo las
-/// entradas de su clave: el progreso de otras filas no la reconstruye.
+/// entradas de su clave (la suya y, si es externa y ya se identificó, la que
+/// el índice le da): el progreso de otras filas no la reconstruye.
 TrackListItem watchRowDownloadOverlay(WidgetRef ref, TrackListItem item) {
   final String key = _storeKeyOf(item);
+  final String? identifiedKey = item.track.isExternal
+      ? ref.watch(
+          downloadSyncStoreProvider.select(
+            (DownloadSyncState s) => s.externalKeys[item.track.id],
+          ),
+        )
+      : null;
   final DownloadListRow? row = ref.watch(
-    downloadSyncStoreProvider.select((DownloadSyncState s) => s.rows[key]),
+    downloadSyncStoreProvider.select(
+      (DownloadSyncState s) =>
+          s.rows[key] ?? (identifiedKey == null ? null : s.rows[identifiedKey]),
+    ),
   );
   final String? departedState = ref.watch(
-    downloadSyncStoreProvider.select((DownloadSyncState s) => s.departed[key]),
+    downloadSyncStoreProvider.select(
+      (DownloadSyncState s) =>
+          (identifiedKey == null ? null : s.departed[identifiedKey]) ??
+          s.departed[key],
+    ),
   );
   if (row == null && departedState == null) {
     return item;
@@ -177,11 +201,15 @@ TrackListItem watchRowDownloadOverlay(WidgetRef ref, TrackListItem item) {
   final Set<Permission> permissions = ref.watch(
     sessionControllerProvider.select((SessionState s) => s.permissions),
   );
+  // El `select` ya resolvió qué entrada vale; se pasa bajo una clave que
+  // `overlayDownloadState` encuentra sin necesitar el índice completo.
+  final String effectiveKey = identifiedKey ?? key;
   return overlayDownloadState(
     item,
     rows: <String, DownloadListRow>{key: ?row},
-    departed: <String, String>{key: ?departedState},
+    departed: <String, String>{effectiveKey: ?departedState},
     permissions: permissions,
+    externalKeys: <String, String>{item.track.id: ?identifiedKey},
   );
 }
 

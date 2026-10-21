@@ -23,6 +23,7 @@ DownloadListRow _downloading({
   String? trackId,
   String? variantKey,
   String? externalVideoId,
+  double percent = 40,
 }) => DownloadListRow(
   jobId: 'job-${trackId ?? externalVideoId}',
   trackId: trackId,
@@ -32,7 +33,7 @@ DownloadListRow _downloading({
   phase: null,
   bytesDone: null,
   bytesTotal: null,
-  percent: 40,
+  percent: percent,
   speedBps: null,
   etaS: null,
   failureReason: null,
@@ -127,6 +128,110 @@ void main() {
             bulks: const <Map<String, Object?>>[],
             summary: null,
           );
+      await tester.pump();
+      expect(find.byType(DownloadProgressBar), findsNothing);
+    });
+
+    testWidgets('${shell.name}: la externa que el servidor identifica '
+        '(external|vid -> track|…) se sigue pintando por su video_id', (
+      WidgetTester tester,
+    ) async {
+      final bool isDesktop = shell == MeloraShell.desktop;
+      tester.view.physicalSize = isDesktop
+          ? const Size(1440, 4000)
+          : const Size(412, 4000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            ...quietDownloadsSync,
+            platformOverrideProvider.overrideWithValue(shell),
+            searchControllerProvider.overrideWith(
+              () => StubSearchController(
+                loadedSearchState(searchResponseFixture()),
+              ),
+            ),
+          ],
+          child: MaterialApp(
+            theme: isDesktop ? MeloraTheme.desktop() : MeloraTheme.mobile(),
+            home: isDesktop
+                ? const Scaffold(body: DesktopSearchScreen())
+                : const SearchScreen(),
+          ),
+        ),
+      );
+      final ProviderContainer container = ProviderScope.containerOf(
+        tester.element(
+          find.byType(isDesktop ? DesktopSearchScreen : SearchScreen),
+        ),
+      );
+      if (isDesktop) {
+        container.read(searchQueryControllerProvider.notifier).set('acdc');
+      } else {
+        await tester.enterText(find.byType(TextField), 'acdc');
+      }
+      final DownloadSyncStore store = container.read(
+        downloadSyncStoreProvider.notifier,
+      );
+      store.applyChanged(
+        version: 1,
+        upserts: <DownloadListRow>[_downloading(externalVideoId: 'vid-1')],
+        removed: const <RemovedDownloadRow>[],
+        bulks: const <Map<String, Object?>>[],
+        summary: null,
+      );
+      await tester.pump();
+      expect(
+        tester
+            .widget<DownloadProgressBar>(find.byType(DownloadProgressBar))
+            .fraction,
+        closeTo(0.4, 1e-9),
+      );
+
+      store.applyChanged(
+        version: 2,
+        upserts: <DownloadListRow>[
+          _downloading(
+            trackId: 't-9',
+            variantKey: 'vk-9',
+            externalVideoId: 'vid-1',
+            percent: 60,
+          ),
+        ],
+        removed: const <RemovedDownloadRow>[
+          RemovedDownloadRow(
+            trackId: null,
+            variantKey: null,
+            externalVideoId: 'vid-1',
+            rowState: 'downloading',
+          ),
+        ],
+        bulks: const <Map<String, Object?>>[],
+        summary: null,
+      );
+      await tester.pump();
+      expect(
+        tester
+            .widget<DownloadProgressBar>(find.byType(DownloadProgressBar))
+            .fraction,
+        closeTo(0.6, 1e-9),
+      );
+
+      store.applyChanged(
+        version: 3,
+        upserts: const <DownloadListRow>[],
+        removed: const <RemovedDownloadRow>[
+          RemovedDownloadRow(
+            trackId: 't-9',
+            variantKey: 'vk-9',
+            externalVideoId: 'vid-1',
+            rowState: 'available',
+          ),
+        ],
+        bulks: const <Map<String, Object?>>[],
+        summary: null,
+      );
       await tester.pump();
       expect(find.byType(DownloadProgressBar), findsNothing);
     });

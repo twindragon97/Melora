@@ -463,6 +463,90 @@ void main() {
     });
   });
 
+  group('índice video_id -> clave (M19 C7a)', () {
+    DownloadListRow identified({String rowState = 'downloading'}) =>
+        DownloadListRow.fromJson(<String, Object?>{
+          ...rowJson(rowState: rowState),
+          'external_video_id': 'vid',
+        });
+
+    const RemovedDownloadRow externalGone = RemovedDownloadRow(
+      trackId: null,
+      variantKey: null,
+      externalVideoId: 'vid',
+      rowState: 'downloading',
+    );
+
+    test('una foto indexa las filas con pista y video_id', () {
+      snapshot(1, <DownloadListRow>[identified(), row(track: 't2')]);
+      expect(current().externalKeys, <String, String>{'vid': t1Key});
+    });
+
+    test('external|vid -> track|… en un delta deja el índice en la nueva '
+        'clave, aunque el removed de la externa llegue después', () {
+      changed(
+        1,
+        upserts: <DownloadListRow>[
+          DownloadListRow.fromJson(<String, Object?>{
+            'external_video_id': 'vid',
+            'row_state': 'downloading',
+          }),
+        ],
+      );
+      expect(current().externalKeys, isEmpty);
+
+      changed(
+        2,
+        upserts: <DownloadListRow>[identified()],
+        removed: const <RemovedDownloadRow>[externalGone],
+      );
+      expect(current().externalKeys, <String, String>{'vid': t1Key});
+      expect(current().rows.keys, <String>[t1Key]);
+
+      changed(3, removed: const <RemovedDownloadRow>[externalGone]);
+      expect(current().externalKeys, <String, String>{'vid': t1Key});
+    });
+
+    test('el removed de la pista con video_id indexa su clave en departed', () {
+      changed(
+        1,
+        removed: const <RemovedDownloadRow>[
+          RemovedDownloadRow(
+            trackId: 't1',
+            variantKey: 'default',
+            externalVideoId: 'vid',
+            rowState: 'available',
+          ),
+        ],
+      );
+      expect(current().externalKeys, <String, String>{'vid': t1Key});
+      expect(current().departed[t1Key], 'available');
+    });
+
+    test('una foto que sustituye las filas reconstruye el índice', () {
+      snapshot(1, <DownloadListRow>[identified()]);
+      snapshot(2, <DownloadListRow>[row(track: 't2')]);
+      expect(current().externalKeys, isEmpty);
+    });
+
+    test('el progreso conserva el índice', () {
+      snapshot(1, <DownloadListRow>[identified()]);
+      progress('j1', 1, 5, 70);
+      expect(current().externalKeys, <String, String>{'vid': t1Key});
+    });
+
+    test('el cambio de cuenta vacía el índice', () async {
+      snapshot(1, <DownloadListRow>[identified()]);
+      expect(current().externalKeys, isNotEmpty);
+      final FakeSignedInSession session =
+          container.read(sessionControllerProvider.notifier)
+              as FakeSignedInSession;
+      session.signInAs('user-b');
+      await pumpEventQueue();
+      expect(current().externalKeys, isEmpty);
+    });
+  });
+
   group('progreso', () {
     test('se ordena por (attempt, seq) y el nulo es el más bajo', () {
       snapshot(1, <DownloadListRow>[
