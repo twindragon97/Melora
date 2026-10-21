@@ -124,6 +124,16 @@ def _bulk_drainer_off(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture(autouse=True)
+def _realtime_off(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Ninguna prueba que monte `create_app` deja viva una conexión `LISTEN` (S6b).
+
+    El `lifespan` arrancaría el listener contra la base de pruebas; las pruebas
+    que lo comprueban lo activan a propósito con `monkeypatch.setenv`.
+    """
+    monkeypatch.setenv("MELORA_REALTIME_ENABLED", "false")
+
+
+@pytest.fixture(autouse=True)
 async def _dispose_app_engines(monkeypatch: pytest.MonkeyPatch):
     """Cierra al terminar cada prueba los motores que `create_app_engine` creó.
 

@@ -1301,6 +1301,15 @@ def load_bulk_drain_settings() -> "BulkDrainSettings":
     )
 
 
+# --- Escucha de avisos en tiempo real en el proceso api (M19 S6b) --------------
+REALTIME_ENABLED_ENV = f"{_ENV_PREFIX}REALTIME_ENABLED"
+
+
+def load_realtime_enabled() -> bool:
+    """Si la API mantiene la escucha `LISTEN` de avisos; activada por defecto."""
+    return _flag(REALTIME_ENABLED_ENV, default=True)
+
+
 # --- Tope diario de Downloads sobre resultados externos (M7 S16, ADR-0020 §6.2) --
 SEARCH_RESULT_DAILY_CAP_ENV = f"{_ENV_PREFIX}SEARCH_RESULT_DAILY_CAP"
 

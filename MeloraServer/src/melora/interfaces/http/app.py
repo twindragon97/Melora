@@ -47,6 +47,7 @@ from fastapi import FastAPI
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from melora.acquisition.bulk_drainer import BulkDrainer, run_forever
+from melora.realtime.lifecycle import build_realtime_runtime, start_realtime, stop_realtime
 from melora.acquisition.bulk_service import BulkDownloadService
 from melora.acquisition.service import AcquisitionService
 from melora.audit.reading import AuditReader
@@ -115,6 +116,7 @@ from melora.platform.config import (
     load_bulk_drain_settings,
     load_external_search_settings,
     load_matching_settings,
+    load_realtime_enabled,
     load_library_write_rate_limit_per_minute,
     load_track_rows_lookup_rate_limit_per_minute,
     load_listen_rate_limit_per_minute,
@@ -307,11 +309,13 @@ async def _close_services_on_shutdown(app: FastAPI) -> AsyncIterator[None]:
     porque no pudo cerrar bien es peor que uno que muere dejando un aviso.
     """
     drain_task = _start_bulk_drainer(app)
+    realtime_tasks = start_realtime(getattr(app.state, "realtime", None))
     try:
         yield
     finally:
         # Antes de cerrar el proveedor: un turno en vuelo lo está usando.
         await _stop_bulk_drainer(drain_task)
+        await stop_realtime(realtime_tasks)
     service = getattr(app.state, "resolution_service", None)
     if service is None:
         return
@@ -422,7 +426,12 @@ def create_app(
     # Un solo motor de base de datos para todo lo que sirve tráfico como
     # `melora_app` (login, validación de sesión): ver el docstring de
     # `_build_login_service`.
-    app_engine = create_app_engine(settings or load_settings())
+    resolved_settings = settings or load_settings()
+    app_engine = create_app_engine(resolved_settings)
+    # M19 S6b. La escucha de avisos se arranca en el `lifespan` si está activada.
+    app.state.realtime = build_realtime_runtime(
+        settings=resolved_settings, engine=app_engine, enabled=load_realtime_enabled()
+    )
     password_hasher = Argon2PasswordHasher(load_password_hashing_settings())
     login_service = _build_login_service(app_engine, password_hasher)
     reauth_service = ReauthService(engine=app_engine, hasher=password_hasher)

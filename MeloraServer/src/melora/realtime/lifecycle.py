@@ -1,0 +1,128 @@
+"""Arranque y parada de la escucha de avisos en el `lifespan` de la API (M19 S6b).
+
+Dos tareas, ambas de este proceso:
+
+- el `RealtimeListener` (S6a), que alimenta la `ProgressCache`;
+- un sondeo periódico de `pg_notification_queue_usage()`, **sólo a registros**:
+  nunca en `/healthz` ni en rutas sin autenticar (RA-L3), porque la ocupación de
+  la cola de avisos es información de infraestructura.
+
+Si la base no está al arrancar, el listener reintenta solo; el arranque de la
+API no depende de ella.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from dataclasses import dataclass
+from typing import Awaitable, Callable
+
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncEngine
+
+from melora.platform.config import Settings
+from melora.realtime.listener import ProgressNotice, RealtimeListener, connect_with_app_role
+from melora.realtime.progress_cache import ProgressCache
+
+logger = logging.getLogger(__name__)
+
+QUEUE_USAGE_INTERVAL_SECONDS = 60.0
+# Por encima de esta fracción de la cola, algo no la está vaciando (típicamente
+# una conexión que escucha con una transacción abierta) y conviene avisar.
+QUEUE_USAGE_WARNING_FRACTION = 0.5
+
+_LISTENER_TASK_NAME = "realtime-listener"
+_QUEUE_MONITOR_TASK_NAME = "realtime-queue-monitor"
+
+
+@dataclass(frozen=True)
+class RealtimeRuntime:
+    """Lo que `create_app` deja en `app.state.realtime` para que el `lifespan`
+    lo arranque y para que S7a (caché) y S8 (hub) lo encuentren."""
+
+    enabled: bool
+    progress_cache: ProgressCache
+    listener: RealtimeListener
+    read_queue_usage: Callable[[], Awaitable[float]]
+
+
+def build_realtime_runtime(
+    *, settings: Settings, engine: AsyncEngine, enabled: bool
+) -> RealtimeRuntime:
+    progress_cache = ProgressCache()
+
+    def on_progress(notice: ProgressNotice) -> None:
+        progress_cache.update(notice)
+
+    def on_downloads_changed() -> None:
+        # Punto de extensión: S8 lo conecta al hub por usuario.
+        logger.debug("Aviso melora_downloads recibido")
+
+    def on_reconnect() -> None:
+        # Punto de extensión: S8 marcará todo como sucio. Se pudieron perder
+        # avisos de progreso, pero la caché sólo adelanta, nunca decide.
+        logger.debug("Escucha restablecida")
+
+    async def read_queue_usage() -> float:
+        async with engine.connect() as connection:
+            result = await connection.execute(text("SELECT pg_notification_queue_usage()"))
+            return float(result.scalar_one())
+
+    listener = RealtimeListener(
+        connect=lambda: connect_with_app_role(settings),
+        on_downloads_changed=on_downloads_changed,
+        on_progress=on_progress,
+        on_reconnect=on_reconnect,
+    )
+    return RealtimeRuntime(
+        enabled=enabled,
+        progress_cache=progress_cache,
+        listener=listener,
+        read_queue_usage=read_queue_usage,
+    )
+
+
+async def run_queue_usage_monitor(
+    read_queue_usage: Callable[[], Awaitable[float]],
+    *,
+    interval_seconds: float = QUEUE_USAGE_INTERVAL_SECONDS,
+    sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+) -> None:
+    """Registra la ocupación de la cola de avisos hasta que se cancele.
+
+    Un fallo del sondeo (base caída, permisos) se registra y no afecta a nada.
+    """
+    while True:
+        try:
+            usage = await read_queue_usage()
+        except Exception as exc:
+            logger.warning("No se pudo leer la ocupación de la cola de avisos (%s)", type(exc).__name__)
+        else:
+            if usage >= QUEUE_USAGE_WARNING_FRACTION:
+                logger.warning("La cola de avisos de PostgreSQL está al %.0f %%", usage * 100)
+            else:
+                logger.info("Cola de avisos de PostgreSQL al %.1f %%", usage * 100)
+        await sleep(interval_seconds)
+
+
+def start_realtime(runtime: RealtimeRuntime | None) -> "list[asyncio.Task[None]]":
+    if runtime is None or not runtime.enabled:
+        return []
+    return [
+        asyncio.create_task(runtime.listener.run(), name=_LISTENER_TASK_NAME),
+        asyncio.create_task(
+            run_queue_usage_monitor(runtime.read_queue_usage), name=_QUEUE_MONITOR_TASK_NAME
+        ),
+    ]
+
+
+async def stop_realtime(tasks: "list[asyncio.Task[None]]") -> None:
+    """Cancela y espera: `run()` cierra su conexión en el `finally` al cancelarse."""
+    for task in tasks:
+        task.cancel()
+    for task in tasks:
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
