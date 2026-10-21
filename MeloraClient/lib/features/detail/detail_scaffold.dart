@@ -277,7 +277,7 @@ class DetailScaffold extends ConsumerWidget {
       subtitle: rowSubtitle?.call(item.track),
       onTap: externalRowTapHandler(context, ref, shown),
       onAction: (TrackAction action) {
-        handleExternalAction(ref, shown, action);
+        handleExternalAction(context, ref, shown, action);
       },
     );
   }
@@ -1325,7 +1325,7 @@ VoidCallback? externalRowTapHandler(
     context,
     ref,
     shown,
-    onConfirm: () => unawaited(handleExternalAction(ref, shown, action)),
+    onConfirm: () => unawaited(handleExternalAction(context, ref, shown, action)),
     isRetry: action == TrackAction.retryDownload,
   );
 }

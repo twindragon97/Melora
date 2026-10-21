@@ -640,7 +640,7 @@ class _ExternalTrackRow extends ConsumerWidget {
           ref
               .read(recentSearchesControllerProvider.notifier)
               .recordCurrentSearch();
-          handleExternalAction(ref, item, action);
+          handleExternalAction(context, ref, item, action);
         },
       ),
     );

@@ -6,6 +6,7 @@
 /// [requestExternalDownload] (`POST /me/downloads/search-result`, hallazgo B5).
 library;
 
+import 'package:flutter/widgets.dart' show BuildContext;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../data/api/search_responses.dart';
@@ -17,9 +18,10 @@ import '../../data/api/downloads_responses.dart' show DownloadListRow;
 import '../../state/download_sync_store.dart';
 import '../../state/external_download_controller.dart';
 import '../../state/server_downloads_controller.dart'
-    show serverDownloadsProvider;
+    show ServerDownloadsController;
 import '../../state/session_controller.dart';
 import '../downloads/download_row_overlay.dart';
+import '../downloads/download_row_support.dart' show runDownloadRowAction;
 
 TrackListItem externalTrackListItem(ExternalTrackRow row) {
   final int? durationMs = row.durationMs;
@@ -117,6 +119,7 @@ Future<void> requestExternalDownload(
 /// Descargas) y, sin ella, también por [requestExternalDownload]. Cualquier
 /// otra acción no existe aquí.
 Future<void> handleExternalAction(
+  BuildContext context,
   WidgetRef ref,
   TrackListItem item,
   TrackAction action,
@@ -131,7 +134,12 @@ Future<void> handleExternalAction(
           (identifiedKey == null ? null : store.rows[identifiedKey]) ??
           store.rows[downloadStoreKeyOf(item)];
       if (row != null && row.canRetry) {
-        await ref.read(serverDownloadsProvider.notifier).retry(row);
+        await runDownloadRowAction(
+          context,
+          ref,
+          row,
+          (ServerDownloadsController controller) => controller.retry(row),
+        );
       } else {
         // Sin fila identificada (una descarga suelta no lleva
         // `external_video_id`) puede haber igualmente un `failed` previo de la

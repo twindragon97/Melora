@@ -4,6 +4,8 @@
 // ADR-0005 §16.1): un bucle sin salida. Try again va por el mismo camino que
 // el de Descargas (`ServerDownloadsController.retry`).
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
@@ -58,6 +60,10 @@ class _Session extends SessionController {
 class _RetryRecorder implements DownloadRetryRepository {
   final List<(String, String)> calls = <(String, String)>[];
 
+  /// Si se pone, el reintento espera a que se complete: permite un segundo
+  /// toque con el primero en vuelo.
+  Completer<void>? gate;
+
   @override
   Future<RequestDownloadResult> retryFailedDownload({
     required String baseUrl,
@@ -66,6 +72,7 @@ class _RetryRecorder implements DownloadRetryRepository {
     required String origin,
   }) async {
     calls.add((trackId, variantKey));
+    await gate?.future;
     return const RequestDownloadFailure(DownloadsErrorCode.invalidResponse);
   }
 }
@@ -187,6 +194,10 @@ Future<(FakeExternalDownloadRepository, _RetryRecorder)> _pumpAlbum(
 final Finder _download = find.text(AppStrings.actionDownload);
 final Finder _tryAgain = find.text(AppStrings.actionRetryDownload);
 
+String? _toastMessage(WidgetTester tester) => ProviderScope.containerOf(
+  tester.element(find.byType(Scaffold).first),
+).read(toastControllerProvider).message;
+
 void main() {
   for (final MeloraShell shell in MeloraShell.values) {
     group('${shell.name}:', () {
@@ -229,6 +240,44 @@ void main() {
 
         expect(external.videoIds, <String>['vid-9']);
         expect(retry.calls, isEmpty);
+      });
+
+      testWidgets('C9g: Try again que el servidor rechaza avisa (antes '
+          'fallaba en silencio)', (tester) async {
+        final (_, _RetryRecorder retry) = await _pumpAlbum(
+          tester,
+          shell,
+          row: _failedRow(trackId: 't9'),
+        );
+
+        await tester.tap(_tryAgain);
+        await tester.pump();
+        await tester.pump();
+
+        expect(retry.calls, hasLength(1));
+        expect(_toastMessage(tester), AppStrings.downloadRequestFailed);
+      });
+
+      testWidgets('C9g: doble toque en Try again manda una sola petición', (
+        tester,
+      ) async {
+        final (_, _RetryRecorder retry) = await _pumpAlbum(
+          tester,
+          shell,
+          row: _failedRow(trackId: 't9'),
+        );
+        final Completer<void> gate = Completer<void>();
+        retry.gate = gate;
+
+        await tester.tap(_tryAgain);
+        await tester.pump();
+        await tester.tap(_tryAgain);
+        await tester.pump();
+        gate.complete();
+        await tester.pump();
+        await tester.pump();
+
+        expect(retry.calls, hasLength(1));
       });
 
       testWidgets('R18-M3: tocar la fila failed abre la hoja de reintento, no '

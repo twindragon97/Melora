@@ -117,7 +117,7 @@ class DesktopDetailView extends ConsumerWidget {
       showLikeHeart: false,
       onTap: externalRowTapHandler(context, ref, shown),
       onAction: (TrackAction action) {
-        handleExternalAction(ref, shown, action);
+        handleExternalAction(context, ref, shown, action);
       },
     );
   }

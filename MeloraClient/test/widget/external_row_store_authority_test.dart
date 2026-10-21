@@ -249,14 +249,14 @@ void main() {
   }
 
   testWidgets('C9d-2: sin downloads.request la fila failed del almacén no '
-      'ofrece Download aunque la página la traiga failed', (tester) async {
+      'ofrece Try again aunque la página la traiga failed', (tester) async {
     await failedInStoreAndOnPage(tester, canRequestDownloads: false);
 
     expect(find.text(AppStrings.retryConfirmAction), findsNothing);
   });
 
   testWidgets('C9d-2 (control): con downloads.request la misma fila failed '
-      'sí ofrece Download', (tester) async {
+      'sí ofrece Try again', (tester) async {
     await failedInStoreAndOnPage(tester, canRequestDownloads: true);
 
     expect(find.text(AppStrings.retryConfirmAction), findsWidgets);
