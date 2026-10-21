@@ -36,11 +36,7 @@ TrackListItem overlayDownloadState(
   required Map<String, DownloadListRow> rows,
   required Map<String, String> departed,
 }) {
-  final String key = downloadRowKey(
-    trackId: item.track.id,
-    variantKey: item.track.variantKey,
-    externalVideoId: null,
-  );
+  final String key = _storeKeyOf(item);
   final DownloadListRow? row = rows[key];
   if (row != null) {
     return _withState(
@@ -61,8 +57,30 @@ TrackListItem overlayDownloadState(
   return _withState(item, departedAvailability, null);
 }
 
+/// Clave con la que el servidor fusiona la fila de [item] (`merge_download_rows`):
+/// una fila externa (el `Track.id` es el `video_id`, sin pista de catálogo) va
+/// por `external|<video_id>`; el resto, por `track|<id>|<variante>`.
+///
+/// Una fila externa que el servidor ya tiene como pista local no casa: el
+/// servidor sólo manda `external_video_id` en filas sin `track_id`, así que su
+/// entrada pasa a `track|…` y la fila de búsqueda (que no conoce ese
+/// `track_id`) conserva su estado hasta la siguiente búsqueda, que ya la
+/// devuelve como local.
+String _storeKeyOf(TrackListItem item) => item.track.isExternal
+    ? downloadRowKey(
+        trackId: null,
+        variantKey: null,
+        externalVideoId: item.track.id,
+      )
+    : downloadRowKey(
+        trackId: item.track.id,
+        variantKey: item.track.variantKey,
+        externalVideoId: null,
+      );
+
 /// `copyWith` no puede borrar el progreso, y al salir de `downloading` la
-/// barra debe desaparecer.
+/// barra debe desaparecer. En una fila externa, un estado distinto de
+/// no disponible/fallida ya no ofrece Download.
 TrackListItem _withState(
   TrackListItem item,
   Availability availability,
@@ -71,6 +89,9 @@ TrackListItem _withState(
   if (item.availability == availability && item.downloadProgress == progress) {
     return item;
   }
+  final bool canRequestAgain =
+      availability == Availability.notAvailable ||
+      availability == Availability.failed;
   return TrackListItem(
     track: item.track,
     artwork: item.artwork,
@@ -78,7 +99,9 @@ TrackListItem _withState(
     downloadProgress: progress,
     playbackState: item.playbackState,
     duration: item.duration,
-    availableActions: item.availableActions,
+    availableActions: item.track.isExternal && !canRequestAgain
+        ? const <TrackAction>[]
+        : item.availableActions,
     userState: item.userState,
     acquisitionJob: item.acquisitionJob,
   );

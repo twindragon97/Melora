@@ -44,6 +44,7 @@ import '../../ui/track_table_row.dart';
 import '../common/desktop_page.dart';
 import '../detail/desktop_track_menu.dart';
 import '../detail/detail_scaffold.dart' show handleTrackAction;
+import '../downloads/download_row_overlay.dart';
 import 'external_track_item.dart';
 
 const List<String> _filterLabels = <String>[
@@ -564,12 +565,15 @@ class _Block extends StatelessWidget {
 
 /// Pista del catálogo: la `TrackTableRow` de M6, con su reproducción.
 class _LocalTrackRow extends ConsumerWidget {
-  const _LocalTrackRow({required this.item});
+  const _LocalTrackRow({required TrackListItem item}) : _item = item;
 
-  final TrackListItem item;
+  final TrackListItem _item;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final TrackListItem item = watchDownloadOverlay(ref, <TrackListItem>[
+      _item,
+    ]).single;
     final PlaybackSessionState playback = ref.watch(playbackControllerProvider);
     return Padding(
       padding: const EdgeInsets.only(bottom: 2),
@@ -620,10 +624,9 @@ class _ExternalTrackRow extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final TrackListItem item = watchExternalItem(
-      ref,
-      externalTrackListItem(row),
-    );
+    final TrackListItem item = watchDownloadOverlay(ref, <TrackListItem>[
+      watchExternalItem(ref, externalTrackListItem(row)),
+    ]).single;
     return Padding(
       padding: const EdgeInsets.only(bottom: 2),
       child: TrackTableRow(

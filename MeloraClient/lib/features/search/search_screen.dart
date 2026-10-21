@@ -49,6 +49,7 @@ import '../../ui/strings/app_strings.dart';
 import '../../ui/track_row.dart';
 import '../common/page_layout.dart';
 import '../detail/detail_scaffold.dart';
+import '../downloads/download_row_overlay.dart';
 import 'external_track_item.dart';
 
 const List<String> _filterLabels = <String>[
@@ -595,12 +596,15 @@ class _TypeSection extends StatelessWidget {
 
 /// Pista del catálogo: la `TrackRow` de M6, con su reproducción.
 class _LocalTrackRow extends ConsumerWidget {
-  const _LocalTrackRow({required this.item});
+  const _LocalTrackRow({required TrackListItem item}) : _item = item;
 
-  final TrackListItem item;
+  final TrackListItem _item;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final TrackListItem item = watchDownloadOverlay(ref, <TrackListItem>[
+      _item,
+    ]).single;
     final PlaybackSessionState playback = ref.watch(playbackControllerProvider);
     return TrackRow(
       item: item,
@@ -646,10 +650,9 @@ class _ExternalTrackRow extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final TrackListItem item = watchExternalItem(
-      ref,
-      externalTrackListItem(row),
-    );
+    final TrackListItem item = watchDownloadOverlay(ref, <TrackListItem>[
+      watchExternalItem(ref, externalTrackListItem(row)),
+    ]).single;
     final String artists = row.artists.join(', ');
     final String? albumTitle = row.albumTitle;
     return TrackRow(

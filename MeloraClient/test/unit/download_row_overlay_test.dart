@@ -3,9 +3,11 @@
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:melora_client/data/api/downloads_responses.dart';
+import 'package:melora_client/data/api/search_responses.dart';
 import 'package:melora_client/domain/track.dart';
 import 'package:melora_client/domain/track_list.dart';
 import 'package:melora_client/features/downloads/download_row_overlay.dart';
+import 'package:melora_client/features/search/external_track_item.dart';
 import 'package:melora_client/state/server_catalog_controller.dart';
 
 import '../support/playlist_rows.dart';
@@ -143,5 +145,63 @@ void main() {
 
     expect(shown.availability, Availability.failed);
     expect(shown.downloadProgress, isNull);
+  });
+
+  group('filas externas (C6b)', () {
+    final TrackListItem external = externalTrackListItem(
+      ExternalTrackRow.fromJson(<String, dynamic>{
+        'video_id': 'vid-1',
+        'title': 'Fuera',
+        'artists': <dynamic>['AC/DC'],
+        'album_title': null,
+        'duration_ms': null,
+        'explicit': false,
+      }),
+    ).copyWith(availableActions: const <TrackAction>[TrackAction.download]);
+
+    DownloadListRow externalStoreRow({String? trackId}) => DownloadListRow(
+      jobId: 'job-x',
+      trackId: trackId,
+      variantKey: trackId == null ? null : 'vk',
+      state: 'downloading',
+      rowState: DownloadRowState.downloading,
+      phase: null,
+      bytesDone: null,
+      bytesTotal: null,
+      percent: 40,
+      speedBps: null,
+      etaS: null,
+      failureReason: null,
+      failureClass: null,
+      resolutionId: null,
+      externalVideoId: trackId == null ? 'vid-1' : null,
+      displaySnapshot: null,
+    );
+
+    test('una externa con su video_id downloading al 40 % se superpone y '
+        'deja de ofrecer Download', () {
+      final TrackListItem shown = overlayDownloadState(
+        external,
+        rows: <String, DownloadListRow>{'external|vid-1': externalStoreRow()},
+        departed: const <String, String>{},
+      );
+
+      expect(shown.availability, Availability.downloading);
+      expect(shown.downloadProgress?.determinateFraction, closeTo(0.4, 1e-9));
+      expect(shown.availableActions, isEmpty);
+    });
+
+    test('una externa que el servidor ya tiene como pista (track|…) no casa: '
+        'el servidor no manda external_video_id con track_id', () {
+      final TrackListItem shown = overlayDownloadState(
+        external,
+        rows: <String, DownloadListRow>{
+          'track|t-9|vk': externalStoreRow(trackId: 't-9'),
+        },
+        departed: const <String, String>{},
+      );
+
+      expect(identical(shown, external), isTrue);
+    });
   });
 }
