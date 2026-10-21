@@ -99,6 +99,10 @@ Stream<SseMessage> parseSse(
     return raw;
   });
   await for (final String chunk in utf8.decoder.bind(observed)) {
+    if (chunk.isEmpty) {
+      // No es dato: no debe borrar que el trozo anterior acabo en `\r`.
+      continue;
+    }
     if (!chunk.contains('\n') && !chunk.contains('\r')) {
       // Trozo de una línea todavía abierta: se acumula sin recorrer lo
       // anterior, o una línea de varios MiB costaría cuadrático.

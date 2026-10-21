@@ -192,7 +192,14 @@ class RealtimeChannel {
       return;
     }
     _attempt = 0;
-    _consecutiveOversized = 0;
+    // Un canal en 413 deja un unico intento al volver a primer plano: sin esto,
+    // cada alt-tab volveria a descargar hasta 3 eventos del tope.
+    final RealtimeConnectionState previous = _state;
+    _consecutiveOversized =
+        previous is RealtimeUnavailable &&
+            previous.statusCode == kRealtimeOversizedStatus
+        ? kRealtimeMaxConsecutiveOversized - 1
+        : 0;
     _consecutiveUnreadable401 = 0;
     _connect();
   }
@@ -302,6 +309,8 @@ class RealtimeChannel {
         return;
       }
       debugPrint('RealtimeChannel: la conexión falló: $error');
+      _consecutiveOversized = 0;
+      _consecutiveUnreadable401 = 0;
     }
     if (generation == _generation) {
       _scheduleRetry();
@@ -317,10 +326,13 @@ class RealtimeChannel {
       return;
     }
     final int? status = error.response?.statusCode;
+    // "Seguidos" es literal: cualquier otro fallo interrumpe ambas rachas.
+    _consecutiveOversized = 0;
     if (error.requestOptions.extra[unreadable401ObservedKey] == true) {
       _onUnreadable401();
       return;
     }
+    _consecutiveUnreadable401 = 0;
     if (_isFinalRejection(status)) {
       _teardown();
       _setState(RealtimeUnavailable(status!));

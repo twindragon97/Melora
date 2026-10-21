@@ -179,6 +179,17 @@ void main() {
       ]);
     });
 
+    test('un trozo vacío entre un CR y su LF no parte el CRLF', () async {
+      final List<SseMessage> out = await _parse(<String>[
+        'event: a\r',
+        '',
+        '\ndata: 1\r\n\r\n',
+      ]);
+      expect(out.map((SseMessage m) => '${m.event}:${m.data}'), <String>[
+        'a:1',
+      ]);
+    });
+
     test('varias líneas data se unen con salto; comentarios e id', () async {
       final List<SseMessage> out = await _parse(<String>[
         ': latido\n',
@@ -540,6 +551,77 @@ void main() {
       rig.adapter.connections.last.send(_oversizedLine());
       await pumpEventQueue();
 
+      expect(rig.channel.state, isA<RealtimeRetrying>());
+    });
+
+    test('start desde 413 deja un solo intento: si vuelve a excederse, 413 '
+        'en el acto', () async {
+      final _Rig rig = _Rig();
+      await rig.start();
+      for (final int seconds in <int>[1, 2]) {
+        await rig.hello();
+        rig.adapter.connections.last.send(_oversizedLine());
+        await pumpEventQueue();
+        await rig.fire(Duration(seconds: seconds));
+      }
+      await rig.hello();
+      rig.adapter.connections.last.send(_oversizedLine());
+      await pumpEventQueue();
+      expect(
+        rig.channel.state,
+        const RealtimeUnavailable(kRealtimeOversizedStatus),
+      );
+
+      await rig.start();
+      await rig.hello();
+      rig.adapter.connections.last.send(_oversizedLine());
+      await pumpEventQueue();
+
+      expect(
+        rig.channel.state,
+        const RealtimeUnavailable(kRealtimeOversizedStatus),
+      );
+      expect(rig.adapter.requests, hasLength(4));
+      expect(rig.scheduler.pendingDelays, isEmpty);
+    });
+
+    test('un fallo de otro tipo entre excesos reinicia la cuenta', () async {
+      final _Rig rig = _Rig();
+      await rig.start();
+      for (final int seconds in <int>[1, 2]) {
+        await rig.hello();
+        rig.adapter.connections.last.send(_oversizedLine());
+        await pumpEventQueue();
+        await rig.fire(Duration(seconds: seconds));
+      }
+      // La tercera conexión falla con un 500 antes de poder dar un hello.
+      rig.adapter.respondWith = (RequestOptions o) =>
+          ResponseBody.fromString('boom', 500);
+      await rig.dropLast();
+      await rig.fire(rig.scheduler.pendingDelays.single);
+      rig.adapter.respondWith = (RequestOptions o) => null;
+      await rig.fire(rig.scheduler.pendingDelays.single);
+      await rig.hello();
+      rig.adapter.connections.last.send(_oversizedLine());
+      await pumpEventQueue();
+
+      expect(rig.channel.state, isA<RealtimeRetrying>());
+    });
+
+    test('un fallo de otro tipo entre dos 401 ilegibles reinicia la '
+        'cuenta', () async {
+      final _Rig rig = _Rig();
+      rig.adapter.respondWith = (RequestOptions o) =>
+          ResponseBody.fromString('<html>no json</html>', 401);
+      await rig.start();
+      rig.adapter.respondWith = (RequestOptions o) =>
+          ResponseBody.fromString('boom', 500);
+      await rig.fire(rig.scheduler.pendingDelays.single);
+      rig.adapter.respondWith = (RequestOptions o) =>
+          ResponseBody.fromString('<html>no json</html>', 401);
+      await rig.fire(rig.scheduler.pendingDelays.single);
+
+      expect(rig.refreshCalls, 0);
       expect(rig.channel.state, isA<RealtimeRetrying>());
     });
 

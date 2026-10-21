@@ -100,6 +100,14 @@ próxima pieza de cliente) y falta una prueba de widget de R5-L1 en `detail_scaf
 | R9-L1 | baja | un 401 permanente sin código en `/events` reconecta sin fin | Al 2.º seguido, `refreshNow()`; si persiste, `RealtimeUnavailable(401)`. C1-fix2a |
 | R9-L2 | baja | rendimiento: cada tick copia el mapa y las filas de búsqueda observan el almacén entero | `select` por clave en widgets de una fila (C1-fix2b); índice por `jobId`, más adelante |
 
+**Re-revisión de C1-fix2a/2b (`c57e320`, `823f948`): PASS.** R9-B1, L1, M1, M2 y L2 cerrados.
+Pendientes, en el encargo C1-fix2c: MEDIUM-1 (al recuperar el foco, un canal en 413 vuelve a
+bajar hasta 3 eventos de ~32 MiB ⇒ un único intento al salir de 413), LOW-2 (las cuentas de
+«seguidos» no se reinician con otro fallo) y LOW-3 (un trozo vacío borra la marca de `\r`).
+C1-fix2c hecho; LOW-3 resultó inalcanzable (`utf8.decoder` no emite trozos vacíos): se deja la guarda y su prueba, que no se pudo ver en rojo.
+Aceptados: copias de más en el parser cerca de 32 MiB (lineal; ~30–60 MB con una foto realista)
+y que el tope cuente unidades UTF-16, no bytes.
+
 ## R8 · Servidor S7a1 + S7a2 (2026-10-21)
 
 **Diffs:** `d90905e`, `0a5ca62`. **Revisión: PASS. Auditoría: PASS** con un medio. Sin fuga entre
