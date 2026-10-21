@@ -1,10 +1,9 @@
 // Download dentro de una playlist (defecto del owner, prueba de M9): la fila se
-// quedaba en su primer estado hasta salir y volver a entrar, porque el pulso
-// inmediato y el sondeo de D-161 sólo existían para la página de álbum.
+// quedaba en su primer estado hasta salir y volver a entrar.
 //
 // Fija: el pulso toca todas las entradas de la pista (D-175) y sube la época
-// de escrituras; el sondeo de la playlist abierta se arma sólo con filas
-// vivas, nunca deja más de un tick útil, y callado no hace red.
+// de escrituras. El curso posterior de la descarga lo superpone el almacén del
+// canal (M19 C8a): `test/widget/list_store_overlay_test.dart`.
 
 import 'dart:async';
 
@@ -16,7 +15,6 @@ import 'package:melora_client/domain/track.dart';
 import 'package:melora_client/domain/track_list.dart';
 import 'package:melora_client/domain/user.dart';
 import 'package:melora_client/state/playlists_controller.dart';
-import 'package:melora_client/state/server_catalog_controller.dart';
 import 'package:melora_client/state/session_controller.dart';
 
 import '../support/playlist_download_fakes.dart';
@@ -45,18 +43,15 @@ class _AuthenticatedSession extends SessionController {
 
 void main() {
   late PlaylistWithDuplicateServer server;
-  late ManualPollScheduler scheduler;
   late ProviderContainer container;
   late PlaylistsController controller;
 
   setUp(() async {
     server = PlaylistWithDuplicateServer();
-    scheduler = ManualPollScheduler();
     container = ProviderContainer(
       overrides: [
         sessionControllerProvider.overrideWith(_AuthenticatedSession.new),
         playlistsRepositoryProvider.overrideWithValue(server),
-        albumPollSchedulerProvider.overrideWithValue(scheduler.call),
       ],
     );
     addTearDown(container.dispose);
@@ -178,176 +173,5 @@ void main() {
       Availability.notAvailable,
       Availability.queued,
     ]);
-  });
-
-  test('(c) con filas vivas se programa un tick y el sondeo refresca hasta '
-      '`available`; entonces no se programa más', () async {
-    controller.setPollingTarget(_id);
-    expect(scheduler.scheduled, isEmpty, reason: 'sin filas vivas no hay tick');
-
-    controller.applyDownloadResult(
-      't1',
-      queuedDownloadResponse,
-      sessionGeneration: controller.sessionGeneration,
-    );
-    expect(scheduler.scheduled, hasLength(1));
-    expect(scheduler.scheduled.last.delay, kLivePollInterval);
-
-    server.availabilityOf['t1'] = Availability.downloading;
-    scheduler.fireLast();
-    await pumpEventQueue();
-    expect(server.detailReads, 1);
-    expect(rows().first, Availability.downloading);
-    expect(scheduler.scheduled, hasLength(2));
-    expect(scheduler.scheduled.last.delay, kLivePollInterval);
-
-    server.availabilityOf['t1'] = Availability.available;
-    scheduler.fireLast();
-    await pumpEventQueue();
-    expect(server.detailReads, 2);
-    expect(rows(), <Availability>[
-      Availability.available,
-      Availability.notAvailable,
-      Availability.available,
-    ]);
-    expect(scheduler.scheduled, hasLength(2), reason: 'ya no hay filas vivas');
-  });
-
-  test('(c2) con la fila descargándose el sondeo se queda en 2 s, tick tras '
-      'tick (D-222)', () async {
-    controller.setPollingTarget(_id);
-    controller.applyDownloadResult(
-      't1',
-      queuedDownloadResponse,
-      sessionGeneration: controller.sessionGeneration,
-    );
-    server.availabilityOf['t1'] = Availability.downloading;
-    scheduler.fireLast();
-    await pumpEventQueue();
-    for (int tick = 0; tick < 6; tick++) {
-      expect(scheduler.scheduled.last.delay, kLivePollInterval);
-      scheduler.fireLast();
-      await pumpEventQueue();
-    }
-    expect(scheduler.scheduled.last.delay, kLivePollInterval);
-  });
-
-  test('(c4) una petición sin job se sondea despacio desde el primer tick', () {
-    controller.setPollingTarget(_id);
-    controller.applyDownloadResult(
-      't1',
-      queuedWithoutJobResponse,
-      sessionGeneration: controller.sessionGeneration,
-    );
-    expect(scheduler.scheduled.last.delay, kAlbumPollInterval);
-  });
-
-  test('(c3) una fila que sigue en cola se sondea despacio, no cada 2 s para '
-      'siempre', () async {
-    controller.setPollingTarget(_id);
-    controller.applyDownloadResult(
-      't1',
-      queuedDownloadResponse,
-      sessionGeneration: controller.sessionGeneration,
-    );
-    // Recién pedida, con job: 2 s hasta la primera lectura.
-    expect(scheduler.scheduled.last.delay, kLivePollInterval);
-    server.availabilityOf['t1'] = Availability.queued;
-    scheduler.fireLast();
-    await pumpEventQueue();
-    for (int tick = 0; tick < 6; tick++) {
-      expect(scheduler.scheduled.last.delay, kAlbumPollInterval);
-      scheduler.fireLast();
-      await pumpEventQueue();
-    }
-    expect(scheduler.scheduled.last.delay, kAlbumPollInterval);
-  });
-
-  test('(c) los ticks viejos no hacen red: sólo cuenta el último', () async {
-    controller.setPollingTarget(_id);
-    controller.applyDownloadResult(
-      't1',
-      queuedDownloadResponse,
-      sessionGeneration: controller.sessionGeneration,
-    );
-    server.availabilityOf['t1'] = Availability.downloading;
-    // Un segundo Download invalida el tick anterior (nunca más de uno vivo).
-    controller.applyDownloadResult(
-      't1',
-      queuedDownloadResponse,
-      sessionGeneration: controller.sessionGeneration,
-    );
-    expect(scheduler.scheduled, hasLength(2));
-
-    scheduler.fireAll();
-    await pumpEventQueue();
-
-    expect(server.detailReads, 1);
-  });
-
-  test('(d) sin filas vivas no hay tick', () async {
-    controller.setPollingTarget(_id);
-    await controller.openDetail(_id);
-
-    expect(scheduler.scheduled, isEmpty);
-  });
-
-  test('(e) salir de la pantalla: los ticks pendientes no hacen red', () async {
-    controller.setPollingTarget(_id);
-    controller.applyDownloadResult(
-      't1',
-      queuedDownloadResponse,
-      sessionGeneration: controller.sessionGeneration,
-    );
-    expect(scheduler.scheduled, hasLength(1));
-
-    controller.setPollingTarget(null);
-    scheduler.fireAll();
-    await pumpEventQueue();
-
-    expect(server.detailReads, 0);
-  });
-
-  test('(e) pausar la app: los ticks pendientes no hacen red, y al reanudar '
-      'se vuelve a pedir', () async {
-    controller.setPollingTarget(_id);
-    controller.applyDownloadResult(
-      't1',
-      queuedDownloadResponse,
-      sessionGeneration: controller.sessionGeneration,
-    );
-
-    controller.pausePolling();
-    scheduler.fireAll();
-    await pumpEventQueue();
-    expect(server.detailReads, 0);
-
-    server.availabilityOf['t1'] = Availability.downloading;
-    controller.resumePolling();
-    await pumpEventQueue();
-    expect(server.detailReads, 1);
-    expect(rows().first, Availability.downloading);
-    expect(scheduler.scheduled.last.delay, kLivePollInterval);
-  });
-
-  test('un fallo del sondeo no tira la pantalla y se reintenta con espera '
-      'creciente', () async {
-    controller.setPollingTarget(_id);
-    controller.applyDownloadResult(
-      't1',
-      queuedDownloadResponse,
-      sessionGeneration: controller.sessionGeneration,
-    );
-
-    server.failNextGet = PlaylistsErrorCode.network;
-    scheduler.fireLast();
-    await pumpEventQueue();
-
-    final PlaylistDetailState loaded = container
-        .read(playlistsControllerProvider)
-        .details[_id]!;
-    expect(loaded.detail, isNotNull);
-    expect(rows().first, Availability.queued);
-    expect(scheduler.scheduled.last.delay, kAlbumPollInterval);
   });
 }

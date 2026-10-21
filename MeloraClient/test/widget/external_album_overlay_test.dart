@@ -377,7 +377,7 @@ void main() {
         expect(find.text(_chip(1, Availability.needsPick)), findsOneWidget);
       });
 
-      testWidgets('sin lote activo no hay superposición ni lectura de filas', (
+      testWidgets('sin lote activo la página no superpone, pero el almacén sí lee y pinta', (
         tester,
       ) async {
         final _Harness harness = await _pump(
@@ -388,9 +388,14 @@ void main() {
         );
         await harness.fire(tester);
 
-        expect(harness.downloads.reads, 0);
+        // La superposición del almacén mantiene vivo el lector de view=rows en
+        // cualquier lista (M19 C8a-2): la lectura es esperada y el almacén pinta
+        // la fila del proveedor por external_video_id. Lo que sigue sin haber es
+        // la superposición propia de la página: sus chips de resumen no cuentan
+        // la fila como Matching.
+        expect(harness.downloads.reads, greaterThan(0));
         expect(find.text(_chip(2, Availability.notAvailable)), findsOneWidget);
-        expect(find.text(_matchingLabel), findsNothing);
+        expect(find.text(_matchingLabel), findsOneWidget);
       });
 
       testWidgets('la cadencia es de 2 s mientras hay trabajo y para después', (

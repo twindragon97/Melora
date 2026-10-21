@@ -31,7 +31,6 @@ import '../../mock/mock_catalog.dart' as mock_catalog;
 import '../../mock/mock_mixes.dart' as mock_mixes;
 import '../../state/catalog_controller.dart';
 import '../../state/playlists_controller.dart';
-import '../../state/polling_lifecycle.dart';
 import '../../state/playlist_view_sort.dart';
 import '../../state/server_catalog_controller.dart';
 import '../../state/session_controller.dart';
@@ -52,8 +51,7 @@ class PlaylistScreen extends ConsumerStatefulWidget {
   ConsumerState<PlaylistScreen> createState() => _PlaylistScreenState();
 }
 
-class _PlaylistScreenState extends ConsumerState<PlaylistScreen>
-    with WidgetsBindingObserver {
+class _PlaylistScreenState extends ConsumerState<PlaylistScreen> {
   // Capturado en `initState`: `dispose` no puede leer `ref` con seguridad, y
   // la instancia del notifier no cambia mientras el provider siga vivo.
   late final PlaylistsController _playlistsController;
@@ -63,8 +61,6 @@ class _PlaylistScreenState extends ConsumerState<PlaylistScreen>
   void initState() {
     super.initState();
     _playlistsController = ref.read(playlistsControllerProvider.notifier);
-    WidgetsBinding.instance.addObserver(this);
-    _playlistsController.setPollingTarget(widget.playlistId);
     _headerRefresh = _watchHeader();
     // Recarga cada vez que se abre (D-182). No se puede tocar el estado
     // durante el primer build.
@@ -75,7 +71,6 @@ class _PlaylistScreenState extends ConsumerState<PlaylistScreen>
   void didUpdateWidget(PlaylistScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.playlistId != widget.playlistId) {
-      _playlistsController.setPollingTarget(widget.playlistId);
       _headerRefresh.dispose();
       _headerRefresh = _watchHeader();
       Future<void>.microtask(_open);
@@ -103,28 +98,9 @@ class _PlaylistScreenState extends ConsumerState<PlaylistScreen>
     );
   }
 
-  // Sondeo de descargas (D-161, como la pantalla de álbum): Flutter no
-  // garantiza que un `Timer` siga vivo en segundo plano, así que se pausa
-  // explícitamente y se reanuda sólo en `resumed`.
-  @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    applyPollingLifecycle(
-      state,
-      ref.read(meloraShellProvider),
-      pause: _playlistsController.pausePolling,
-      resume: _playlistsController.resumePolling,
-    );
-  }
-
   @override
   void dispose() {
-    WidgetsBinding.instance.removeObserver(this);
     _headerRefresh.dispose();
-    // El objetivo es un recurso compartido entre pantallas de playlist: sólo
-    // se borra si esta todavía es la dueña.
-    if (_playlistsController.polledPlaylistId == widget.playlistId) {
-      _playlistsController.setPollingTarget(null);
-    }
     super.dispose();
   }
 

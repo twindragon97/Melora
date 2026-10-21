@@ -244,8 +244,6 @@ void main() {
 
     expect(container.read(likedSongsControllerProvider).entries, isEmpty);
     expect(liked.sessionGeneration, greaterThan(generationOfA));
-    expect(liked.attachPolling, returnsNormally);
-    liked.detachPolling();
   });
 
   test('tras cerrar sesión, la lista de álbumes de A que seguía en vuelo no '

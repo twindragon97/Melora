@@ -21,6 +21,7 @@ import 'package:melora_client/state/realtime_channel_controller.dart';
 import 'package:melora_client/state/session_controller.dart';
 
 import '../support/fake_signed_in_session.dart';
+import '../support/quiet_downloads_sync.dart';
 import '../support/realtime_fakes.dart';
 
 /// Canal abierto con un flujo de eventos que gobierna la prueba (el `hello`).
@@ -127,6 +128,7 @@ Future<ProviderContainer> _pump(
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
+        ...quietDownloadRowsReader,
         sessionControllerProvider.overrideWith(FakeSignedInSession.new),
         realtimeChannelControllerProvider.overrideWith(_EventfulChannel.new),
         downloadSyncStoreProvider.overrideWith(SnapshotReceivedStore.new),
@@ -307,12 +309,12 @@ void main() {
     },
   );
 
-  group('autoridad del almacén según el estado del canal (M19 C7d, d)', () {
-    Future<void> expectAuthority(
-      WidgetTester tester,
-      RealtimeConnectionState channelState, {
-      required bool hasAuthority,
-    }) async {
+  // Modelo de C8a-2 (regla d enmendada): la autoridad es
+  // `hasRowsSnapshot && !isAwaitingChannelSnapshot`, sin mirar el estado del
+  // canal. Antes la mantenían Connecting/Retrying y la retiraban
+  // Unavailable/Displaced/Stopped.
+  group('autoridad del almacén (M19 C8a-2, d)', () {
+    Future<ProviderContainer> pumpWithFailedRow(WidgetTester tester) async {
       final ProviderContainer container = await _pump(
         tester,
         pageAvailability: Availability.matching,
@@ -326,52 +328,69 @@ void main() {
           _row(externalVideoId: 'vid', rowState: 'failed'),
         ],
       );
-      _channel(container).set(channelState);
-      await tester.pump();
-      expect(
-        find.text(hasAuthority ? 'failed' : 'matching'),
-        findsOneWidget,
-        reason: channelState.runtimeType.toString(),
-      );
+      return container;
     }
 
-    testWidgets('Connecting la mantiene', (WidgetTester tester) async {
-      await expectAuthority(
-        tester,
-        const RealtimeConnecting(),
-        hasAuthority: true,
-      );
-    });
+    final Map<String, RealtimeConnectionState> channelStates =
+        <String, RealtimeConnectionState>{
+          'Connecting': const RealtimeConnecting(),
+          'Retrying': const RealtimeRetrying(
+            attempt: 2,
+            nextDelay: Duration(seconds: 2),
+          ),
+          'Unavailable': const RealtimeUnavailable(404),
+          'Displaced': const RealtimeDisplaced(),
+          'Stopped': const RealtimeStopped(),
+        };
 
-    testWidgets('Retrying la mantiene', (WidgetTester tester) async {
-      await expectAuthority(
-        tester,
-        const RealtimeRetrying(attempt: 2, nextDelay: Duration(seconds: 2)),
-        hasAuthority: true,
-      );
-    });
+    for (final MapEntry<String, RealtimeConnectionState> channel
+        in channelStates.entries) {
+      testWidgets('sin hello y con foto manda el almacén con el canal en '
+          '${channel.key}', (WidgetTester tester) async {
+        final ProviderContainer container = await pumpWithFailedRow(tester);
+        _channel(container).set(channel.value);
+        await tester.pump();
+        expect(find.text('failed'), findsOneWidget);
+      });
+    }
 
-    testWidgets('Unavailable la retira', (WidgetTester tester) async {
-      await expectAuthority(
-        tester,
-        const RealtimeUnavailable(404),
-        hasAuthority: false,
-      );
-    });
+    testWidgets('tras un hello manda la página hasta la foto del canal', (
+      WidgetTester tester,
+    ) async {
+      final ProviderContainer container = await pumpWithFailedRow(tester);
+      await tester.pump();
+      expect(find.text('failed'), findsOneWidget, reason: 'antes del hello');
 
-    testWidgets('Displaced la retira', (WidgetTester tester) async {
-      await expectAuthority(
-        tester,
-        const RealtimeDisplaced(),
-        hasAuthority: false,
+      _EventfulChannel.controller.add(
+        const RealtimeHello(
+          sessionId: 's',
+          heartbeatSeconds: 15,
+          streamTtlSeconds: 840,
+        ),
       );
-    });
+      await tester.pump();
+      await tester.pump();
+      expect(
+        find.text('matching'),
+        findsOneWidget,
+        reason: 'tras el hello, sin foto del canal',
+      );
 
-    testWidgets('Stopped la retira', (WidgetTester tester) async {
-      await expectAuthority(
-        tester,
-        const RealtimeStopped(),
-        hasAuthority: false,
+      container
+          .read(downloadSyncStoreProvider.notifier)
+          .applySnapshot(
+            version: 2,
+            rows: <DownloadListRow>[
+              _row(externalVideoId: 'vid', rowState: 'failed'),
+            ],
+            summary: const DownloadRowsSummary(),
+            isFromChannel: true,
+          );
+      await tester.pump();
+      expect(
+        find.text('failed'),
+        findsOneWidget,
+        reason: 'con la foto del canal vuelve a mandar el almacén',
       );
     });
   });

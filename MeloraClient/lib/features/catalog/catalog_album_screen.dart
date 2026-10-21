@@ -8,7 +8,6 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../app/layout_resolver.dart';
 import '../../app/routing/catalog_album_route_observer.dart';
 import '../../data/api/bulk_downloads_repository.dart'
     show BulkSource, BulkSourceKind;
@@ -17,7 +16,6 @@ import '../../domain/artwork.dart';
 import '../../domain/playback_context.dart';
 import '../../domain/track_list.dart';
 import '../../state/library_saves_controller.dart';
-import '../../state/polling_lifecycle.dart';
 import '../../state/server_catalog_controller.dart';
 import '../../ui/strings/app_strings.dart';
 import '../detail/detail_meta.dart';
@@ -36,12 +34,9 @@ class CatalogAlbumScreen extends ConsumerStatefulWidget {
 }
 
 class _CatalogAlbumScreenState extends ConsumerState<CatalogAlbumScreen>
-    with WidgetsBindingObserver, RouteAware {
-  // Capturado una vez en `initState`, no releído con `ref.read` dentro de
-  // `dispose` (sin precedente en el resto de `features/` para eso): la
-  // instancia del notifier no cambia mientras el provider siga vivo, así
-  // que guardarla aquí es suficiente para poder avisar al controlador justo
-  // cuando esta pantalla deja de mirar el álbum.
+    with RouteAware {
+  // Capturado una vez en `initState`: la instancia del notifier no cambia
+  // mientras el provider siga vivo.
   late final ServerCatalogController _catalogController;
   late ListHeaderRefresh _headerRefresh;
 
@@ -49,8 +44,6 @@ class _CatalogAlbumScreenState extends ConsumerState<CatalogAlbumScreen>
   void initState() {
     super.initState();
     _catalogController = ref.read(serverCatalogControllerProvider.notifier);
-    WidgetsBinding.instance.addObserver(this);
-    _catalogController.setAlbumPollingTarget(widget.albumId);
     _headerRefresh = _watchHeader();
     WidgetsBinding.instance.addPostFrameCallback((_) => _load());
   }
@@ -72,57 +65,27 @@ class _CatalogAlbumScreenState extends ConsumerState<CatalogAlbumScreen>
   void didUpdateWidget(covariant CatalogAlbumScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.albumId != widget.albumId) {
-      _catalogController.setAlbumPollingTarget(widget.albumId);
       _headerRefresh.dispose();
       _headerRefresh = _watchHeader();
       _load();
     }
   }
 
-  // ADR-0009 §1, defecto "Queued eterno": si esta pantalla sigue montada
-  // debajo de un `push` a otro álbum, ni `build` ni `didChangeDependencies`
-  // vuelven a ejecutarse solo por volver a ser la visible (Flutter cachea
-  // el widget de la página de la ruta y lo reutiliza). `didPopNext` es la
-  // única señal fiable de que ha vuelto: hay que reclamar el objetivo de
-  // sondeo tal como lo haría un `initState`/`didUpdateWidget` propios, y
-  // recargar para que la foto que se ve no sea la del álbum que tapaba a
-  // este (el estado de detalle es compartido por todas las pantallas de
-  // álbum del catálogo).
+  // Si esta pantalla sigue montada debajo de un `push` a otro álbum, ni `build`
+  // ni `didChangeDependencies` vuelven a ejecutarse solo por volver a ser la
+  // visible. `didPopNext` es la única señal fiable de que ha vuelto: hay que
+  // recargar para que la foto que se ve no sea la del álbum que tapaba a este
+  // (el estado de detalle es compartido por todas las pantallas de álbum del
+  // catálogo).
   @override
   void didPopNext() {
-    _catalogController.setAlbumPollingTarget(widget.albumId);
     _load();
-  }
-
-  // ADR-0009 §1, regla de higiene 2: Flutter no garantiza que un `Timer`
-  // siga vivo en segundo plano, así que el sondeo no se apoya en eso --se
-  // pausa explícitamente aquí y se reanuda solo en `resumed`.
-  @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    applyPollingLifecycle(
-      state,
-      ref.read(meloraShellProvider),
-      pause: _catalogController.pauseAlbumPolling,
-      resume: _catalogController.resumeAlbumPolling,
-    );
   }
 
   @override
   void dispose() {
-    WidgetsBinding.instance.removeObserver(this);
     catalogAlbumRouteObserver.unsubscribe(this);
     _headerRefresh.dispose();
-    // El objetivo de sondeo es un recurso **compartido** entre pantallas de
-    // álbum (ADR-0009 §1): esta sólo puede borrarlo si todavía es la dueña.
-    // `didPopNext` se dispara al reaparecer *antes* de que la pantalla que
-    // tapaba a esta llegue a desecharse de verdad (su `dispose` es
-    // asíncrono, al terminar la animación de salida) -- sin esta guarda, ese
-    // `dispose` tardío pisaría con `null` el objetivo que la pantalla
-    // reaparecida ya había reclamado, resucitando el mismo "Queued" eterno
-    // que esto corrige.
-    if (_catalogController.polledAlbumId == widget.albumId) {
-      _catalogController.setAlbumPollingTarget(null);
-    }
     super.dispose();
   }
 

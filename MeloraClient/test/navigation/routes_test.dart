@@ -19,7 +19,6 @@ import 'package:melora_client/app/routing/routes.dart';
 import 'package:melora_client/app/theme/melora_shell.dart';
 import 'package:melora_client/app/theme/melora_theme.dart';
 import 'package:melora_client/state/realtime_channel_controller.dart';
-import 'package:melora_client/state/server_downloads_controller.dart';
 import 'package:melora_client/state/external_download_controller.dart';
 import 'package:melora_client/state/import_controller.dart';
 import 'package:melora_client/state/playback_controller.dart';
@@ -35,6 +34,7 @@ import 'package:melora_client/ui/strings/app_strings.dart';
 
 import 'package:melora_client/data/api/playlists_repository.dart';
 import '../support/fake_playlists_repository.dart';
+import '../support/quiet_downloads_sync.dart';
 import '../support/realtime_fakes.dart' show StoppedRealtimeChannel;
 import '../support/fake_auth_repository.dart';
 import '../support/fake_catalog_repository.dart';
@@ -143,7 +143,7 @@ Future<ProviderContainer> _signedIn(MeloraShell shell) async {
       ),
 
       downloadTickSchedulerProvider.overrideWithValue((_, _) => () {}),
-      serverDownloadsPollSchedulerProvider.overrideWithValue((_, _) {}),
+      ...quietDownloadRowsReader,
       realtimeChannelControllerProvider.overrideWith(
         StoppedRealtimeChannel.new,
       ),

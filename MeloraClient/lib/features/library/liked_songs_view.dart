@@ -20,7 +20,6 @@ import '../../state/liked_songs_controller.dart';
 import '../../state/liked_view_sort.dart';
 import '../../state/library_saves_controller.dart';
 import '../../state/playback_controller.dart';
-import '../../state/polling_lifecycle.dart';
 import '../../state/server_catalog_controller.dart';
 import '../../ui/button_size.dart';
 import '../../ui/error_state.dart';
@@ -64,8 +63,7 @@ class LikedSongsView extends ConsumerStatefulWidget {
 /// El contexto con que suena cualquier pista tocada desde Liked.
 const PlaybackContext likedSongsPlaybackContext = PlaybackContext.likedSongs();
 
-class _LikedSongsViewState extends ConsumerState<LikedSongsView>
-    with WidgetsBindingObserver {
+class _LikedSongsViewState extends ConsumerState<LikedSongsView> {
   // Capturado en `initState`: `dispose` no puede leer `ref` con seguridad, y
   // la instancia del notifier no cambia mientras el provider siga vivo.
   late final LikedSongsController _likedController;
@@ -77,8 +75,6 @@ class _LikedSongsViewState extends ConsumerState<LikedSongsView>
   void initState() {
     super.initState();
     _likedController = ref.read(likedSongsControllerProvider.notifier);
-    WidgetsBinding.instance.addObserver(this);
-    _likedController.attachPolling();
     _headerRefresh = ListHeaderRefresh(
       ref: ref,
       source: const BulkSource.liked(),
@@ -94,24 +90,9 @@ class _LikedSongsViewState extends ConsumerState<LikedSongsView>
     Future<void>.microtask(_reload);
   }
 
-  // Sondeo de descargas (D-161, como la pantalla de playlist): Flutter no
-  // garantiza que un `Timer` siga vivo en segundo plano, así que se pausa
-  // explícitamente y se reanuda sólo en `resumed`.
-  @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    applyPollingLifecycle(
-      state,
-      widget.shell,
-      pause: _likedController.pausePolling,
-      resume: _likedController.resumePolling,
-    );
-  }
-
   @override
   void dispose() {
-    WidgetsBinding.instance.removeObserver(this);
     _headerRefresh.dispose();
-    _likedController.detachPolling();
     super.dispose();
   }
 

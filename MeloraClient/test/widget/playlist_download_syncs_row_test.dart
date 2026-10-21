@@ -1,14 +1,13 @@
 /// La junta que el owner encontró en la prueba de M9: pulsar Download en una
 /// canción de una playlist dejaba la fila en su primer estado hasta salir y
-/// volver a entrar. El pulso inmediato y el sondeo de D-161 sólo existían para
-/// la página de álbum.
+/// volver a entrar.
 ///
 /// Esta prueba monta las dos mitades juntas: `PlaylistScreen` con el detalle
 /// cargado y la acción disparada desde la UI (`handleTrackAction`, que llega a
-/// `requestRealDownload`). Lo que se afirma es el estado de las filas de la
-/// playlist, no el toast: si alguien retira la llamada a
-/// `PlaylistsController.applyDownloadResult` o el `setPollingTarget` de la
-/// pantalla, esta prueba es la que lo nota.
+/// `requestRealDownload`). Lo que se afirma es lo que la pantalla muestra, no
+/// el toast. Desde M19 C8a la lista no sondea: con el almacén con autoridad, el
+/// `downloads.changed` del canal es lo que mueve las filas; si alguien retira
+/// la superposición de la pantalla, esta prueba es la que lo nota.
 library;
 
 import 'package:flutter/material.dart';
@@ -18,6 +17,8 @@ import 'package:melora_client/app/layout_resolver.dart';
 import 'package:melora_client/app/theme/melora_shell.dart';
 import 'package:melora_client/app/theme/melora_theme.dart';
 import 'package:melora_client/data/api/downloads_repository.dart';
+import 'package:melora_client/data/api/downloads_responses.dart'
+    show DownloadListRow, DownloadRowState;
 import 'package:melora_client/data/api/matching_repository.dart';
 import 'package:melora_client/data/api/matching_responses.dart';
 import 'package:melora_client/data/api/playlists_repository.dart';
@@ -31,11 +32,16 @@ import 'package:melora_client/features/detail/playlist_screen.dart';
 import 'package:melora_client/state/external_download_controller.dart';
 import 'package:melora_client/state/playlists_controller.dart';
 import 'package:melora_client/state/server_catalog_controller.dart';
+import 'package:melora_client/state/realtime_channel_controller.dart';
 import 'package:melora_client/state/session_controller.dart';
 import 'package:melora_client/state/toast_controller.dart';
+import 'package:melora_client/ui/strings/app_strings.dart';
 
+import '../support/download_store_rows.dart';
 import '../support/fake_playlist_view_sort_store.dart';
 import '../support/playlist_download_fakes.dart';
+import '../support/quiet_downloads_sync.dart';
+import '../support/realtime_fakes.dart';
 
 const String _playlistId = 'pl-1';
 
@@ -109,10 +115,9 @@ class _AuthenticatedSession extends SessionController {
 void main() {
   testWidgets(
     'Download en una canción de la playlist cambia sus filas sin salir y el '
-    'sondeo las lleva hasta `available`',
+    'canal las lleva hasta `available`',
     (WidgetTester tester) async {
       final PlaylistWithDuplicateServer server = PlaylistWithDuplicateServer();
-      final ManualPollScheduler scheduler = ManualPollScheduler();
       late BuildContext pageContext;
       late WidgetRef pageRef;
 
@@ -120,11 +125,12 @@ void main() {
       tester.view.physicalSize = const Size(412, 915);
       addTearDown(tester.view.reset);
 
-      // Contenedor propio: sobrevive a quitar la pantalla, que es justo lo que
-      // el último tramo necesita (si cayera con ella, el tick tardío no haría
-      // red por estar muerto el controlador, no por haber soltado el objetivo).
       final ProviderContainer container = ProviderContainer(
         overrides: [
+          ...quietDownloadRowsReader,
+          realtimeChannelControllerProvider.overrideWith(
+            OpenRealtimeChannel.new,
+          ),
           platformOverrideProvider.overrideWithValue(MeloraShell.mobile),
           sessionControllerProvider.overrideWith(_AuthenticatedSession.new),
           playlistsRepositoryProvider.overrideWithValue(server),
@@ -135,7 +141,6 @@ void main() {
           ),
           toastSchedulerProvider.overrideWithValue((_, _) {}),
           downloadTickSchedulerProvider.overrideWithValue((_, _) => () {}),
-          albumPollSchedulerProvider.overrideWithValue(scheduler.call),
         ],
       );
       addTearDown(container.dispose);
@@ -156,18 +161,8 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-
-      List<Availability> rows() => <Availability>[
-        for (final PlaylistEntry entry
-            in pageRef
-                .read(playlistsControllerProvider)
-                .details[_playlistId]!
-                .detail!
-                .items)
-          entry.row.availability,
-      ];
-      expect(rows(), everyElement(Availability.notAvailable));
-      expect(scheduler.scheduled, isEmpty);
+      channelSnapshot(container, const <DownloadListRow>[]);
+      await tester.pump();
 
       final TrackListItem tapped = trackListItemFromResponse(
         pageRef
@@ -178,51 +173,43 @@ void main() {
             .first
             .row,
       );
+      expect(find.text(_label(Availability.notAvailable)), findsNWidgets(3));
+
       handleTrackAction(pageContext, pageRef, tapped, TrackAction.download);
       await tester.pumpAndSettle();
-
-      expect(rows(), <Availability>[
-        Availability.queued,
-        Availability.notAvailable,
-        Availability.queued,
-      ], reason: 'las dos filas de la misma pista cambian al momento');
-      expect(scheduler.scheduled, hasLength(1), reason: 'hay una fila viva');
-
-      server.availabilityOf['t1'] = Availability.available;
-      server.detailReads = 0;
-      scheduler.fireLast();
-      await tester.pump();
-
-      expect(server.detailReads, 1);
-      expect(rows(), <Availability>[
-        Availability.available,
-        Availability.notAvailable,
-        Availability.available,
-      ]);
       expect(
-        scheduler.scheduled,
-        hasLength(1),
-        reason: 'sin filas vivas el sondeo se para',
+        find.text(_label(Availability.queued)),
+        findsNWidgets(2),
+        reason: 'las dos filas de la misma pista cambian al momento',
       );
 
-      // Salir de la pantalla suelta el objetivo: un tick que llegue tarde no
-      // hace red.
-      server.availabilityOf['t1'] = Availability.queued;
-      final PlaylistsController playlists = container.read(
-        playlistsControllerProvider.notifier,
-      );
-      playlists.applyDownloadResult(
-        't1',
-        queuedDownloadResponse,
-        sessionGeneration: playlists.sessionGeneration,
-      );
-      expect(scheduler.scheduled, hasLength(2));
-      await tester.pumpWidget(const SizedBox());
       server.detailReads = 0;
-      scheduler.fireAll();
+      channelChanged(
+        container,
+        version: 2,
+        upserts: <DownloadListRow>[
+          downloadStoreRow(tapped, DownloadRowState.downloading),
+        ],
+      );
+      await tester.pump();
+      expect(find.text(_label(Availability.downloading)), findsNWidgets(2));
+
+      channelChanged(
+        container,
+        version: 3,
+        availableItems: <TrackListItem>[tapped],
+      );
       await tester.pump();
 
-      expect(server.detailReads, 0);
+      // Una pista disponible no lleva etiqueta de estado: sólo queda la fila
+      // de la otra pista, y el canal no ha provocado ninguna lectura propia.
+      expect(find.text(_label(Availability.notAvailable)), findsOneWidget);
+      expect(find.text(_label(Availability.queued)), findsNothing);
+      expect(find.text(_label(Availability.downloading)), findsNothing);
+      expect(server.detailReads, 0, reason: 'la playlist no hace red propia');
     },
   );
 }
+
+String _label(Availability availability) =>
+    AppStrings.availabilityLabel(availability, MeloraShell.mobile);

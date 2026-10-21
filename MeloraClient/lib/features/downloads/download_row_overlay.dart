@@ -8,19 +8,14 @@ library;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../data/api/downloads_responses.dart';
-import '../../data/api/realtime_channel.dart'
-    show
-        RealtimeConnectionState,
-        RealtimeDisplaced,
-        RealtimeStopped,
-        RealtimeUnavailable;
 import '../../domain/history_entry.dart';
 import '../../domain/track.dart';
 import '../../domain/track_list.dart';
 import '../../domain/user.dart' show Permission;
 import '../../state/download_sync_store.dart';
-import '../../state/realtime_channel_controller.dart';
 import '../../state/server_catalog_controller.dart' show servedActionsFor;
+import '../../state/server_downloads_controller.dart'
+    show ServerDownloadsState, serverDownloadsProvider;
 import '../../state/session_controller.dart';
 import 'download_row_support.dart';
 
@@ -144,29 +139,24 @@ List<TrackAction> _externalActionsFor(
       : const <TrackAction>[];
 }
 
-/// El almacén sólo manda sobre lo que trae la página mientras el canal no esté
-/// parado, no disponible ni desplazado, y con la foto del canal recibida desde
-/// el último `hello` (M19 §3, «Modelo de `departed`», regla d). `Connecting` y
-/// `Retrying` la mantienen: retirarla en cada reconexión devolvía a la lista el
-/// «Matching» de su superposición propia. Entre el `hello` y la foto el almacén
-/// es el de la conexión anterior y no manda (R10-M4). Observa un booleano: los
-/// cambios de estado del canal que no lo mueven no reconstruyen.
+/// El almacén manda sobre lo que trae la página en cuanto tiene una foto de
+/// filas (la del canal o la de `view=rows`) y no espera la foto del canal tras
+/// un `hello` (M19 §3, «Modelo de `departed`», regla d, enmendada en C8a-2):
+/// con canal o sin él es la única fuente de las listas. Entre el `hello` y la
+/// foto el almacén es el de la conexión anterior y no manda (R10-M4). Observa
+/// un booleano: los cambios que no lo mueven no reconstruyen.
+///
+/// Además mantiene vivo el lector de `view=rows`: sin canal es lo que alimenta
+/// el almacén, y es `autoDispose`, así que vive mientras algún consumidor de la
+/// superposición esté montado.
 bool _storeHasAuthority(WidgetRef ref) {
-  final bool isChannelLost = ref.watch(
-    realtimeChannelControllerProvider.select(
-      (RealtimeConnectionState s) =>
-          s is RealtimeStopped ||
-          s is RealtimeUnavailable ||
-          s is RealtimeDisplaced,
-    ),
-  );
-  final bool hasCurrentSnapshot = ref.watch(
+  ref.watch(serverDownloadsProvider.select((ServerDownloadsState _) => null));
+  return ref.watch(
     downloadSyncStoreProvider.select(
       (DownloadSyncState s) =>
           s.hasRowsSnapshot && !s.isAwaitingChannelSnapshot,
     ),
   );
-  return !isChannelLost && hasCurrentSnapshot;
 }
 
 /// [items] con el almacén superpuesto, observándolo con `select` de las dos

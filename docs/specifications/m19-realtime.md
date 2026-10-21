@@ -327,15 +327,23 @@ listas sigan casando. Requisito de S8 (servidor) y de C7 (cliente).
     `ListHeaderRefresh` relee con su retardo de 1 s. Playlist y álbum: su lectura normal. Liked:
     `reload` completo (una vez por conexión). Álbum y artista externos:
     `POST /catalog/track-rows/lookup` con sus `video_id` (barato, sin proveedor).
-  - **d.** **Autoridad del almacén:** sólo la retiran `Stopped`, `Unavailable` y `Displaced`;
-    `Connecting` y `Retrying` la mantienen. «Foto recibida» = recibida **desde el último
-    `hello`**: el `hello` pone el almacén «esperando foto» y la siguiente foto del canal lo baja.
+  - **d.** **Autoridad del almacén** (enmendada el 2026-10-21 con C8a): las listas ya no tienen
+    fuente propia, así que **el almacén es la única fuente, con canal o sin él**; lo alimentan el
+    canal o la lectura de respaldo. Autoridad = el almacén tiene una foto (`hasRowsSnapshot`) y
+    **no** está esperando la del canal tras un `hello` (el `hello` pone «esperando foto» y la
+    siguiente foto del canal lo baja). Sin canal, manda lo que el respaldo acaba de leer. *Sustituye
+    a R10-M4, cuya premisa —el almacén sólo se alimentaba desde Downloads— desapareció.*
+    **Degradación aceptada:** sin canal no llegan `removed`, así que una fila que sale de las
+    descargas entre dos lecturas no deja rastro en `departed`; playlist y álbum lo absorben al
+    releerse ante un cambio estructural, Liked no (sólo relee la cabecera) hasta reabrir o volver
+    a primer plano. El aviso de D-226 cubre la ausencia de canal.
   - **e.** El «Matching» que persiste en una página viene de su superposición **propia**
     (estado optimista y filas vivas de M14), no de `departed`: lo resuelve **C8**, que retira
     esas filas vivas y la reconciliación de §27.9 y deja la página como proveedor ⊕ relectura
     (c) ⊕ almacén con autoridad.
 - **`SyncFallbackPolicy`**: canal abierto ⇒ 30 s y al volver a primer plano; sin canal ⇒ 2 s con
-  algo en vuelo, 4 s si no, sólo con pantalla de descargas visible; **más de 3 min sin canal ⇒
+  algo en vuelo, 4 s si no, sólo con pantalla de descargas **o una lista que superpone** visible
+  (la lectura de `view=rows` vive mientras haya un consumidor de la superposición montado); **más de 3 min sin canal ⇒
   indicador discreto «Live updates paused»** en Downloads (D-226; texto propio revisable).
 - **Fase sin progreso** (validando o sin `total`): barra indeterminada animada (D-225).
 - **Consumidores**: Downloads y badge leen del almacén; las cuatro listas, **la búsqueda y el

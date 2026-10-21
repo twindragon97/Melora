@@ -24,7 +24,8 @@ import 'package:melora_client/domain/user.dart';
 import 'package:melora_client/features/catalog/catalog_album_screen.dart';
 import 'package:melora_client/features/detail/playlist_screen.dart';
 import 'package:melora_client/state/playback_controller.dart';
-import 'package:melora_client/state/server_catalog_controller.dart';
+import 'package:melora_client/state/server_catalog_controller.dart'
+    show serverCatalogControllerProvider;
 import 'package:melora_client/state/session_controller.dart';
 import 'package:melora_client/state/toast_controller.dart';
 import 'package:melora_client/ui/strings/app_strings.dart';
@@ -34,7 +35,6 @@ import '../support/fake_library_saves_repository.dart';
 import '../support/fake_playlist_view_sort_store.dart';
 import '../support/fake_playlists_repository.dart';
 import '../support/fake_record_store.dart';
-import '../support/playlist_download_fakes.dart';
 import '../support/playlist_rows.dart';
 
 final User _testUser = User(
@@ -205,7 +205,6 @@ class _Harness {
   _Harness(
     this.container,
     this.bulk,
-    this.polls,
     this.loads,
     this.albumGates,
   );
@@ -215,7 +214,6 @@ class _Harness {
   final ProviderContainer container;
   final List<String> loads;
   final _FakeBulkRepository bulk;
-  final ManualPollScheduler polls;
 
   String? get toast => container.read(toastControllerProvider).message;
 }
@@ -235,7 +233,6 @@ Future<_Harness> _pump(
   addTearDown(tester.view.reset);
   final _FakeBulkRepository bulk = _FakeBulkRepository()
     ..activeBulk = initialBulk;
-  final ManualPollScheduler polls = ManualPollScheduler();
   final List<String> loads = <String>[];
   final Map<String, Completer<void>> albumGates = <String, Completer<void>>{};
   await tester.pumpWidget(
@@ -245,7 +242,6 @@ Future<_Harness> _pump(
         sessionControllerProvider.overrideWith(() => _Session(permissions)),
         playbackSchedulerProvider.overrideWithValue((_, _) {}),
         toastSchedulerProvider.overrideWithValue((_, _) {}),
-        albumPollSchedulerProvider.overrideWithValue(polls.call),
         librarySavesRepositoryProvider.overrideWithValue(
           FakeLibrarySavesRepository(),
         ),
@@ -292,7 +288,6 @@ Future<_Harness> _pump(
   return _Harness(
     ProviderScope.containerOf(tester.element(find.byType(Scaffold).first)),
     bulk,
-    polls,
     loads,
     albumGates,
   );
@@ -723,39 +718,6 @@ void main() {
 
           expect(_button(shell, AppStrings.albumDownloadAll), findsNothing);
         });
-
-        testWidgets(
-          'con lote activo sondea aunque ninguna fila esté viva, y deja de '
-          'sondear al caer active_bulk',
-          (WidgetTester tester) async {
-            final _Harness harness = await _pump(
-              tester,
-              shell: shell,
-              kind: kind,
-              initialBulk: const ActiveBulk(
-                id: 'bulk-9',
-                state: BulkState.inProgress,
-              ),
-            );
-
-            expect(
-              _button(shell, AppStrings.albumCancelDownload),
-              findsOneWidget,
-            );
-            expect(harness.polls.scheduled, isNotEmpty);
-
-            // El lote termina en el servidor: el siguiente sondeo lo ve caído.
-            harness.bulk.activeBulk = null;
-            final int ticksBefore = harness.polls.scheduled.length;
-            harness.polls.fireLast();
-            for (int i = 0; i < 6; i++) {
-              await tester.pump(const Duration(milliseconds: 100));
-            }
-
-            expect(_button(shell, AppStrings.albumDownloadAll), findsOneWidget);
-            expect(harness.polls.scheduled.length, ticksBefore);
-          },
-        );
       });
     }
   }

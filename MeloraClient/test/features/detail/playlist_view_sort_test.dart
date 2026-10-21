@@ -28,6 +28,7 @@ import 'package:melora_client/state/toast_controller.dart';
 import 'package:melora_client/ui/strings/app_strings.dart';
 
 import '../../support/fake_auth_repository.dart';
+import '../../support/quiet_downloads_sync.dart';
 import '../../support/fake_handshake_repository.dart';
 import '../../support/fake_playlists_repository.dart';
 import '../../support/fake_playlist_view_sort_store.dart';
@@ -177,6 +178,7 @@ void main() {
     repository = _RecordingRepository(_savedEntries());
     container = ProviderContainer(
       overrides: [
+        ...quietDownloadRowsReader,
         platformOverrideProvider.overrideWithValue(shell),
         playbackSchedulerProvider.overrideWithValue((_, _) {}),
         toastSchedulerProvider.overrideWithValue((_, _) {}),
