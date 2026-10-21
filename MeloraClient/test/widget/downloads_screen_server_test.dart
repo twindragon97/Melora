@@ -23,6 +23,7 @@ import 'package:melora_client/state/server_downloads_controller.dart';
 import 'package:melora_client/state/session_controller.dart';
 import 'package:melora_client/state/toast_controller.dart';
 import 'package:melora_client/ui/download_progress_bar.dart';
+import 'package:melora_client/ui/loading_state.dart';
 import 'package:melora_client/ui/strings/app_strings.dart';
 
 import '../support/fake_signed_in_session.dart';
@@ -40,13 +41,14 @@ DownloadListRow _row(
   String? variantKey,
   String? resolutionId,
   double? percent,
+  String? state,
   String? failureClass,
   DownloadDisplaySnapshot? snapshot,
 }) => DownloadListRow(
   jobId: jobId,
   trackId: trackId,
   variantKey: variantKey,
-  state: rowState.name,
+  state: state ?? rowState.name,
   rowState: rowState,
   phase: null,
   bytesDone: null,
@@ -75,6 +77,11 @@ class _FakeDownloads
         DownloadsRepository,
         DownloadRetryRepository {
   List<DownloadListRow> rows = <DownloadListRow>[];
+  int? version;
+  int rowReads = 0;
+
+  /// Si no es `null`, la lectura de filas espera a que se complete.
+  Completer<void>? readGate;
   final List<String> cancelled = <String>[];
   final List<Map<String, String>> retried = <Map<String, String>>[];
 
@@ -85,11 +92,17 @@ class _FakeDownloads
   bool failRequests = false;
 
   @override
-  Future<DownloadListResult> listDownloadRows({
-    required String baseUrl,
-  }) async => DownloadListSuccess(
-    DownloadListResponse(items: const <DownloadInfoResponse>[], rows: rows),
-  );
+  Future<DownloadListResult> listDownloadRows({required String baseUrl}) async {
+    rowReads++;
+    await readGate?.future;
+    return DownloadListSuccess(
+      DownloadListResponse(
+        items: const <DownloadInfoResponse>[],
+        rows: rows,
+        version: version,
+      ),
+    );
+  }
 
   @override
   Future<DownloadSummaryResult> listDownloadSummary({
@@ -202,13 +215,16 @@ void main() {
     FakeSignedInSession.userId = 'user-a';
   });
 
-  Future<void> pumpScreen(WidgetTester tester, MeloraShell shell) async {
+  Future<void> pumpScreen(
+    WidgetTester tester,
+    MeloraShell shell, {
+    ManualPollScheduler? scheduler,
+  }) async {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = shell == MeloraShell.desktop
         ? const Size(1500, 3000)
         : const Size(800, 3000);
     addTearDown(tester.view.reset);
-
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
@@ -218,7 +234,7 @@ void main() {
           downloadRetryRepositoryProvider.overrideWithValue(downloads),
           matchingRepositoryProvider.overrideWithValue(matching),
           serverDownloadsPollSchedulerProvider.overrideWithValue(
-            ManualPollScheduler().call,
+            (scheduler ?? ManualPollScheduler()).call,
           ),
           platformOverrideProvider.overrideWithValue(shell),
           toastSchedulerProvider.overrideWithValue((_, _) {}),
@@ -344,6 +360,57 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(matching.dossiersRead, <String>['res-1']);
+      });
+
+      testWidgets('M19 C4h: dos lecturas REST descartadas con el almacen '
+          'lleno enseñan las filas, no el esqueleto', (tester) async {
+        downloads.version = 10;
+        downloads.readGate = Completer<void>();
+        final ManualPollScheduler scheduler = ManualPollScheduler();
+        await pumpScreen(tester, shell, scheduler: scheduler);
+        // El canal pone la foto v11 mientras la primera lectura REST vuela.
+        ProviderScope.containerOf(tester.element(find.byType(Scaffold).first))
+            .read(downloadSyncStoreProvider.notifier)
+            .applySnapshot(
+              version: 11,
+              rows: <DownloadListRow>[
+                _row(
+                  DownloadRowState.downloading,
+                  jobId: 'd1',
+                  percent: 40,
+                  snapshot: _snap('Song D1'),
+                ),
+              ],
+              summary: const DownloadRowsSummary(downloading: 1),
+            );
+        downloads.readGate!.complete();
+        await tester.pump();
+        await tester.pump();
+        scheduler.fireLast();
+        await tester.pump();
+        await tester.pump();
+
+        expect(downloads.rowReads, 2, reason: 'las dos fueron descartadas');
+        expect(find.text('Song D1'), findsOneWidget);
+        expect(find.byType(LoadingState), findsNothing);
+      });
+
+      testWidgets('M19 C4h: una fila en validacion no enseña «100%»', (
+        tester,
+      ) async {
+        downloads.rows = <DownloadListRow>[
+          _row(
+            DownloadRowState.downloading,
+            jobId: 'd1',
+            percent: 100,
+            state: 'validating',
+            snapshot: _snap('Song D1'),
+          ),
+        ];
+        await pumpScreen(tester, shell);
+
+        expect(find.text('Song D1'), findsOneWidget);
+        expect(find.text('100%'), findsNothing);
       });
 
       testWidgets('una descarga sin percent no enseña «0%»', (tester) async {

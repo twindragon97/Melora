@@ -1506,22 +1506,27 @@ abstract final class AppStrings {
     if (parts.isNotEmpty) {
       return parts.join(downloadBarSegmentSeparator);
     }
-    final double? percent = progress.percent;
+    final double? percent = progress.determinateFraction;
     return percent == null ? null : '${(percent * 100).round()}%';
   }
 
   /// Línea bajo la barra de una fila que descarga (D:L1038): "4.2 / 10.4 MB ·
   /// 42%". Solo con los datos que trae el progreso; sin tamaño, solo el %.
   static String desktopDownloadMeta(DownloadProgress progress) {
-    final int percent = ((progress.percent ?? 0) * 100).round();
+    final double? fraction = progress.determinateFraction;
+    final String percentLabel = fraction == null
+        ? ''
+        : '${(fraction * 100).round()}%';
     final int? downloaded = progress.downloadedBytes;
     final int? total = progress.totalBytes;
     if (downloaded == null || total == null) {
-      return '$percent%';
+      return percentLabel;
     }
     final String done = (downloaded / 1000000).toStringAsFixed(1);
     final String all = (total / 1000000).toStringAsFixed(1);
-    return '$done / $all MB · $percent%';
+    return fraction == null
+        ? '$done / $all MB'
+        : '$done / $all MB · $percentLabel';
   }
 
   static const String screenTitleAlbum = 'Album';

@@ -87,11 +87,14 @@ class _DesktopDownloadsScreenState extends ConsumerState<DesktopDownloadsScreen>
     final ServerDownloadsState downloads = ref.watch(serverDownloadsProvider);
     final DownloadSyncState sync = ref.watch(downloadSyncStoreProvider);
     final List<DownloadListRow> rows = sync.rows.values.toList(growable: false);
+    // El almacén con filas manda: una lectura REST descartada por el suelo no
+    // marca `isLoaded` y no debe dejar el esqueleto sobre filas ya pintables.
+    final bool isLoaded = downloads.isLoaded || sync.rowsFloor != null;
 
     final List<Widget> content = <Widget>[
-      if (!downloads.isLoaded && !downloads.hasError)
+      if (!isLoaded && !downloads.hasError)
         const LoadingState(lineCount: 6)
-      else if (!downloads.isLoaded)
+      else if (!isLoaded)
         ErrorState(
           icon: Icons.cloud_off,
           title: AppStrings.homeLoadError,

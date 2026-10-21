@@ -293,7 +293,7 @@ class TrackRow extends StatelessWidget {
             ? null
             : AppStrings.trackDurationLabel(duration);
       case Availability.downloading:
-        final double? percent = item.downloadProgress?.percent;
+        final double? percent = item.downloadProgress?.determinateFraction;
         return percent == null ? null : '${(percent * 100).round()}%';
       case Availability.queued:
         return queuePosition == null ? null : '#$queuePosition';

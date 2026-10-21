@@ -55,6 +55,18 @@ importantes).
 | M6/M7 | menor | comentario desplazado en `app_strings.dart`; orden de imports en `mobile_shell.dart` | Con I2 |
 | M8 | aviso | `applySnapshot` vacía `departed` a menudo | C5 debe contar con ello |
 
+**Re-revisión de C4e–C4g (`8410ead~1..93d4a4c`): PASS.** B1, I1, I2 (parcial) e I3 cerrados.
+
+| id | sev. | hallazgo | decisión |
+|---|---|---|---|
+| RR-I1 | imp. | el esqueleto de Downloads depende de `isLoaded` del controlador; con lecturas descartadas se queda 30 s con el almacén lleno | Encargo C4h |
+| RR-M1 | aviso | **`applyActionResponse` no tiene llamadores**: las respuestas de descargar, cancelar y lote no pasan por el almacén, así que la protección de E2 (foto v10 tras cancelar v11) está probada pero no conectada | Encargo propio (C4i) tras C4h; es el criterio heredado de M14 |
+| RR-M2 | menor | las filas de playlist/Liked/álbum toman `download_progress` sin fase: barra llena y quieta en validación | Criterio de C5 (superponer con `downloadProgressOfRow`) |
+| RR-M3 | menor | la cifra «NN%» no pasa por el criterio de fase | C4h |
+| RR-M4 | menor | relectura con sondeo desactivado; `_hasRereadAfterDiscard` sin reiniciar con error/`refresh()` | C4h |
+| RR-M5 | aviso | un cambio de fase sin `progress_seq` nuevo queda tapado (cliente y proyección) | Encargo de S5: NOTIFY con seq nuevo en cada cambio de fase |
+| RR-M6 | residual | con la memoria de la API fría, la foto REST (seq nulo) no gana a un seq conocido hasta el siguiente NOTIFY | Aceptado (regla 5) |
+
 ## R2 · S2a + S2b (2026-10-21)
 
 **Diff:** commits «M19 S2a» y «M19 S2b» (`versioned_read`, `service.py`, `bulk_reader.py`,

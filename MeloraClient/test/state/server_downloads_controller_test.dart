@@ -694,6 +694,66 @@ void main() {
         reason: 'no encadena relecturas de 1 s',
       );
     });
+
+    group('M19 C4h: la relectura respeta politica, errores y refresh', () {
+      ProviderContainer discardingContainer({bool visible = true}) {
+        repo.version = 9;
+        final ProviderContainer container = build(visible: visible);
+        container
+            .read(downloadSyncStoreProvider.notifier)
+            .applySnapshot(
+              version: 10,
+              rows: const <DownloadListRow>[],
+              summary: const DownloadRowsSummary(),
+            );
+        return container;
+      }
+
+      test(
+        'sin intervalo una lectura descartada no programa relectura',
+        () async {
+          final ProviderContainer container = discardingContainer(
+            visible: false,
+          );
+          showRows(container);
+          await pumpEventQueue();
+
+          expect(repo.rowReads, hasLength(1));
+          expect(scheduler.scheduled, isEmpty);
+        },
+      );
+
+      test(
+        'un error reinicia el aviso: la siguiente descartada se relee',
+        () async {
+          final ProviderContainer container = discardingContainer();
+          showRows(container);
+          await pumpEventQueue();
+          repo.forced = const DownloadListFailure(DownloadsErrorCode.network);
+          scheduler.fireLast();
+          await pumpEventQueue();
+
+          repo.forced = null;
+          scheduler.fireLast();
+          await pumpEventQueue();
+
+          expect(scheduler.scheduled.last.delay, kDiscardedReadRetryDelay);
+        },
+      );
+
+      test('refresh() reinicia el aviso: la descartada se relee', () async {
+        final ProviderContainer container = discardingContainer();
+        showRows(container);
+        await pumpEventQueue();
+        expect(scheduler.scheduled.last.delay, kDiscardedReadRetryDelay);
+
+        await container.read(serverDownloadsProvider.notifier).refresh();
+        await pumpEventQueue();
+
+        expect(repo.rowReads, hasLength(2));
+        expect(scheduler.scheduled.last.delay, kDiscardedReadRetryDelay);
+      });
+    });
   });
 
   group('M19 C4c: la insignia lee del almacen', () {

@@ -87,11 +87,14 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen>
     final ServerDownloadsState downloads = ref.watch(serverDownloadsProvider);
     final DownloadSyncState sync = ref.watch(downloadSyncStoreProvider);
     final List<DownloadListRow> rows = sync.rows.values.toList(growable: false);
+    // El almacén con filas manda: una lectura REST descartada por el suelo no
+    // marca `isLoaded` y no debe dejar el esqueleto sobre filas ya pintables.
+    final bool isLoaded = downloads.isLoaded || sync.rowsFloor != null;
 
     final List<Widget> content = <Widget>[
-      if (!downloads.isLoaded && !downloads.hasError)
+      if (!isLoaded && !downloads.hasError)
         const LoadingState(lineCount: 5)
-      else if (!downloads.isLoaded)
+      else if (!isLoaded)
         ErrorState(
           icon: Icons.cloud_off,
           title: AppStrings.homeLoadError,
@@ -337,9 +340,9 @@ class _DownloadRow extends ConsumerWidget {
                 ),
                 const SizedBox(width: 10),
                 if (availability == Availability.downloading &&
-                    row.percent != null)
+                    determinateProgress(row) != null)
                   Text(
-                    '${row.percent!.round()}%',
+                    '${(determinateProgress(row)! * 100).round()}%',
                     style: AppTypography.rowTrailing,
                   ),
                 if (isNeedsPick && row.resolutionId != null)

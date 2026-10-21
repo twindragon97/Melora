@@ -232,6 +232,7 @@ abstract class _PollingController<S> extends Notifier<S> {
   /// Vuelve a pedir ahora, p. ej. tras una acción propia. Descarta una
   /// lectura en vuelo y el temporizador pendiente.
   Future<void> refresh() {
+    _hasRereadAfterDiscard = false;
     _pollToken++;
     _isReading = false;
     return _poll(_generation);
@@ -268,6 +269,7 @@ abstract class _PollingController<S> extends Notifier<S> {
       _isReading = false;
       if (next == null) {
         _consecutiveErrors++;
+        _hasRereadAfterDiscard = false;
         state = withError(state);
       } else {
         _consecutiveErrors = 0;
@@ -337,6 +339,9 @@ abstract class _PollingController<S> extends Notifier<S> {
 
   /// Relectura breve, una sola vez, tras una lectura que el almacén descartó.
   void _scheduleReread(int generation) {
+    if (nextDelay == null) {
+      return;
+    }
     final int token = ++_pollToken;
     ref.read(serverDownloadsPollSchedulerProvider)(
       kDiscardedReadRetryDelay,
