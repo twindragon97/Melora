@@ -511,10 +511,10 @@ owner (imagen de Docker de api y worker reconstruida).
 | D2-S.1 · qué ve el pausado si el job compartido termina `failed` | S7b | **D-238**: Failed con «Try again» |
 | D2-S.2 · el worker valida el nombre del evento y no registra la lista de la racha | S3c | §1.3 |
 | D2-S.3 · D-237 filtra por `user_id` del lote | S6a | §1.6 |
-| D2-S.4 · nota de inanición `NOWAIT` | S2 | §1.2 |
+| D2-S.4 · nota de inanición `NOWAIT` | S2b | §1.2 |
 | D2-S.5 · el informe retiene la fila global | S2, S3c | §1.2, §1.3 |
 | D3-B2 · reaper y `EXISTS … ended_at IS NULL`; fixtures y `MLR03` | S3b | §1.3 |
-| D3-B3 / D3-A3 · rango de `p_lease_ttl` en `melora_renew_lease` | S2 | §1.2 |
+| D3-B3 / D3-A3 · rango de `p_lease_ttl` en `melora_renew_lease` | S2a | §1.2 |
 | D3-A1 · comprobación de permisos por lista permitida | S3d | §1.4 |
 | D3-A2 · `admin_priority` fuera del alcance de `melora_app` | S1 | §1.1 |
 | D3-A4 · frase del worker comprometido | S3d, D1 | §1.4, §7 |
