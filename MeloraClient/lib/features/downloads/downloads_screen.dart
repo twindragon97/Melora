@@ -39,6 +39,7 @@ import '../../ui/primary_button.dart';
 import '../../ui/strings/app_strings.dart';
 import '../common/page_layout.dart';
 import 'download_row_support.dart';
+import 'pause_all.dart';
 import 'queue_rotation.dart';
 import 'live_updates_paused.dart';
 
@@ -127,9 +128,16 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen>
           ),
           children: <Widget>[
             const LiveUpdatesPausedNote(),
-            Text(
-              AppStrings.downloadsTitle,
-              style: AppTypography.screenTitle(MeloraShell.mobile),
+            Row(
+              children: <Widget>[
+                Expanded(
+                  child: Text(
+                    AppStrings.downloadsTitle,
+                    style: AppTypography.screenTitle(MeloraShell.mobile),
+                  ),
+                ),
+                const PauseAllButton(shell: MeloraShell.mobile),
+              ],
             ),
             const SizedBox(height: 11),
             const Align(alignment: Alignment.centerLeft, child: _ServerChip()),

@@ -59,6 +59,7 @@ class ServerDownloadsState {
     this.hasError = false,
     this.version,
     this.summary,
+    this.pausedByYou,
   });
 
   final List<DownloadListRow> rows;
@@ -74,6 +75,9 @@ class ServerDownloadsState {
 
   /// Contadores de la raíz de la respuesta; `null` si el servidor no los manda.
   final DownloadRowsSummary? summary;
+
+  /// `paused_by_you` de la raíz; `null` si el servidor no lo manda.
+  final bool? pausedByYou;
 
   List<DownloadListRow> rowsIn(DownloadRowState rowState) => <DownloadListRow>[
     for (final DownloadListRow row in rows)
@@ -99,6 +103,7 @@ class ServerDownloadsState {
     hasError: hasError ?? this.hasError,
     version: version,
     summary: summary,
+    pausedByYou: pausedByYou,
   );
 }
 
@@ -463,6 +468,7 @@ class ServerDownloadsController
         .applySnapshot(
           version: next.version,
           rows: next.rows,
+          pausedByYou: next.pausedByYou,
           summary:
               next.summary ??
               DownloadRowsSummary(
@@ -486,6 +492,7 @@ class ServerDownloadsController
         isLoaded: true,
         version: response.version,
         summary: response.summary,
+        pausedByYou: response.pausedByYou,
       ),
       DownloadListFailure() => null,
     };

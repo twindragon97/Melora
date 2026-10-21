@@ -38,6 +38,7 @@ import '../../ui/state_chip.dart';
 import '../../ui/strings/app_strings.dart';
 import '../common/desktop_page.dart';
 import 'download_row_support.dart';
+import 'pause_all.dart';
 import 'queue_rotation.dart';
 import 'live_updates_paused.dart';
 
@@ -150,41 +151,52 @@ class _DesktopDownloadsScreenState extends ConsumerState<DesktopDownloadsScreen>
     return DesktopPage(
       gap: 24,
       children: <Widget>[
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.end,
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: <Widget>[
-            const LiveUpdatesPausedNote(),
-            Text(
-              AppStrings.downloadsTitle,
-              style: AppTypography.desktopPageTitle.copyWith(
-                fontSize: 28,
-                letterSpacing: -1,
-              ),
-            ),
-            const SizedBox(height: 8),
-            Row(
-              children: <Widget>[
-                Container(
-                  width: 7,
-                  height: 7,
-                  decoration: const BoxDecoration(
-                    color: AppColors.blueLight,
-                    shape: BoxShape.circle,
-                    boxShadow: <BoxShadow>[
-                      BoxShadow(color: AppColors.blue, blurRadius: 9),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  const LiveUpdatesPausedNote(),
+                  Text(
+                    AppStrings.downloadsTitle,
+                    style: AppTypography.desktopPageTitle.copyWith(
+                      fontSize: 28,
+                      letterSpacing: -1,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: <Widget>[
+                      Container(
+                        width: 7,
+                        height: 7,
+                        decoration: const BoxDecoration(
+                          color: AppColors.blueLight,
+                          shape: BoxShape.circle,
+                          boxShadow: <BoxShadow>[
+                            BoxShadow(color: AppColors.blue, blurRadius: 9),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 9),
+                      Text(
+                        AppStrings.savedToServerNotYourDevice(
+                          MeloraShell.desktop,
+                        ),
+                        style: AppTypography.chip.copyWith(
+                          fontSize: 12.5,
+                          color: AppColors.blueLight,
+                        ),
+                      ),
                     ],
                   ),
-                ),
-                const SizedBox(width: 9),
-                Text(
-                  AppStrings.savedToServerNotYourDevice(MeloraShell.desktop),
-                  style: AppTypography.chip.copyWith(
-                    fontSize: 12.5,
-                    color: AppColors.blueLight,
-                  ),
-                ),
-              ],
+                ],
+              ),
             ),
+            const PauseAllButton(shell: MeloraShell.desktop),
           ],
         ),
         ...content,

@@ -640,6 +640,8 @@ abstract final class AppStrings {
   // ---------------------------------------------------------------------
 
   static const String downloadsTitle = 'Downloads';
+  static const String pauseAll = 'Pause all';
+  static const String resumeAll = 'Resume all';
   static const String downloadsEmpty = 'Nothing downloading';
   static const String downloadsEmptySub =
       'Search for a track that is not on your server and Melora will fetch it.';

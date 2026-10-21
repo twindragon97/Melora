@@ -39,6 +39,7 @@ class DownloadSyncState {
     this.summary = const DownloadRowsSummary(),
     this.structuralRevision = 0,
     this.resyncRevision = 0,
+    this.pausedByYou,
   });
 
   /// Versión máxima vista de cada faceta; `null` si aún no se ha visto
@@ -86,6 +87,11 @@ class DownloadSyncState {
   /// a leer (M19 §3, «Modelo de `departed`», regla c).
   final int resyncRevision;
 
+  /// El usuario tiene sus descargas en pausa, según el servidor (M15 C3, D-229):
+  /// sale de la raíz de `GET /me/downloads` o de la respuesta de pausar y
+  /// reanudar. `null` si el servidor no lo manda todavía; entonces no hay botón.
+  final bool? pausedByYou;
+
   DownloadSyncState copyWith({
     int? rowsFloor,
     bool? hasRowsSnapshot,
@@ -96,6 +102,7 @@ class DownloadSyncState {
     Map<String, String>? externalKeys,
     List<Map<String, Object?>>? bulks,
     DownloadRowsSummary? summary,
+    bool? pausedByYou,
   }) {
     return DownloadSyncState(
       rowsFloor: rowsFloor ?? this.rowsFloor,
@@ -109,6 +116,7 @@ class DownloadSyncState {
       summary: summary ?? this.summary,
       structuralRevision: structuralRevision,
       resyncRevision: resyncRevision,
+      pausedByYou: pausedByYou ?? this.pausedByYou,
     );
   }
 }
@@ -252,6 +260,7 @@ class DownloadSyncStore extends Notifier<DownloadSyncState> {
     required DownloadRowsSummary summary,
     List<Map<String, Object?>>? bulks,
     bool isFromChannel = false,
+    bool? pausedByYou,
   }) {
     final DownloadSyncState before = state;
     final bool rowsAdmitted = _admits(version, before.rowsFloor);
@@ -331,6 +340,9 @@ class DownloadSyncStore extends Notifier<DownloadSyncState> {
       resyncRevision: isFromChannel
           ? before.resyncRevision + 1
           : before.resyncRevision,
+      pausedByYou: rowsAdmitted
+          ? (pausedByYou ?? before.pausedByYou)
+          : before.pausedByYou,
     );
     return rowsAdmitted;
   }
@@ -485,7 +497,20 @@ class DownloadSyncStore extends Notifier<DownloadSyncState> {
           ? before.structuralRevision + 1
           : before.structuralRevision,
       resyncRevision: before.resyncRevision,
+      pausedByYou: before.pausedByYou,
     );
+  }
+
+  /// Respuesta de pausar o reanudar (M15 C3): sube el suelo de filas con su
+  /// `version`, igual que una rotación, y la etiqueta cambia con ella. Una
+  /// respuesta por debajo del suelo (el canal ya trajo algo más nuevo) no la
+  /// cambia.
+  void applyPauseResponse({required int? version, required bool pausedByYou}) {
+    final bool isAdmitted = _admits(version, state.rowsFloor);
+    applyActionResponse(version: version, rows: true);
+    if (isAdmitted) {
+      state = state.copyWith(pausedByYou: pausedByYou);
+    }
   }
 
   /// Respuesta de una acción: filas (descarga, cancelación) o lotes (lote),
