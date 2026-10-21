@@ -206,8 +206,11 @@ ALTER TABLE public.job_attempt ADD COLUMN scheduler_outcome text NULL
   | `job_attempt` | `ended_at, error_class, error_detail, bytes_done, source_ref` | `scheduler_outcome`, `started_at`, `attempt_no`, `job_id`, `worker_id`, `id` |
 
   Conserva `SELECT` en ambas (pierde `INSERT` en `job_attempt`: el intento lo crea la reclamación, §2.3).
-  Como `REVOKE` de tabla no retira privilegios de columna ni al revés, la migración comprueba al final con
-  `has_column_privilege` que ninguna columna de la segunda columna de la tabla queda escribible.
+  Un `REVOKE` de tabla **sí** retira también los privilegios de columna (al revés no), así que el orden es
+  obligatorio: **primero** los `REVOKE … ON TABLE` y **después** los `GRANT UPDATE (cols…)`; al revés el
+  worker se quedaría sin poder escribir nada (revisión D2, B1). La migración comprueba al final con
+  `has_column_privilege` las dos cosas: que ninguna columna de la segunda columna de la tabla queda
+  escribible y que todas las concedidas sí lo son.
 - **Disparador que suelta la lease (D2-2).** Todos los `_MARK_*` y las dos vueltas a cola escriben hoy
   `locked_by = NULL, lease_expires_at = NULL`; sin privilegio sobre esas columnas fallarían enteras. Se
   quitan esas dos asignaciones de las sentencias del worker y las pone un disparador

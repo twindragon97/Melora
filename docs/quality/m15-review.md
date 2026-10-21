@@ -37,3 +37,16 @@ D2-1/D2-2. Lo de las filas «a corregir en el ADR» bloquea la especificación; 
 | D2-8 | aud. | baja | la racha cuenta usuarios «con cualquier solicitud» | ADR: sólo solicitantes `active`/`paused` en el momento del informe |
 | D2-9 | rev. | baja | «excluye E» sin precisar; texto viejo (cabecera D-227 a D-235, párrafo R-M7, punto 3 de «Qué queda abierto»); sin prueba de D-237 | ADR: precisar (se salta el usuario entero en esa llamada); texto; añadir a I13 con un segundo usuario |
 | D2-S | rev. + aud. | — | qué ve el pausado si el job compartido termina `failed`; el worker valida el nombre del evento de salud contra una tupla y no registra la lista de la racha; D-237 filtra por `user_id` del lote; nota de inanición `NOWAIT`; el informe retiene la fila global | **En la spec** |
+
+## D3 · Re-cierre de la corrección D2 (`cfd6cf2`, 2026-10-21)
+
+**Re-revisión: PASS.** D2-1, D2-3, D2-4 y D2-9 cerradas; lo nuevo (`melora_renew_lease`, el
+disparador que suelta la lease, MLR03, `brake_signal_jobs`, I19, el salto del usuario entero y la
+reserva admin sin cobro) no rompe el informe, el reaper, el progreso ni la reclamación. Las columnas de
+`UPDATE` que conserva `melora_worker` cubren todo lo que el código escribe hoy.
+
+| id | sev. | hallazgo | decisión |
+|---|---|---|---|
+| D3-B1 | baja-media | el ADR decía que un `REVOKE` de tabla no retira privilegios de columna; sí los retira | Corregido en el ADR: primero `REVOKE` de tabla, después `GRANT` por columna; la comprobación afirma también que las concedidas son escribibles |
+| D3-B2 | baja | el reaper cierra el intento antes de tocar el job: si sus sentencias del job llevan el `EXISTS … ended_at IS NULL`, el job queda en `downloading` para siempre; las fixtures no pueden tocar intentos cerrados (MLR03) | **En la spec** (pieza del worker) |
+| D3-B3 | baja | `melora_renew_lease` no valida el rango de `p_lease_ttl` | **En la spec** (pieza de las funciones) |
