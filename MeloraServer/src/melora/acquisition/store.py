@@ -462,9 +462,10 @@ _RETRY_AFTER_TRANSIENT_FAILURE_SQL = text(
     "  state = 'queued', phase = NULL, attempts = :attempts, "
     "  next_attempt_at = :next_attempt_at, "
     "  failure_class = :failure_class, failure_reason = :failure_reason, "
-    "  bytes_done = 0, bytes_total = NULL, progress_updated_at = NULL, "
-    "  locked_by = NULL, lease_expires_at = NULL "
-    "WHERE id = :job_id AND locked_by = :worker_id AND state = 'downloading'"
+    "  bytes_done = 0, bytes_total = NULL, progress_updated_at = NULL "
+    "WHERE id = :job_id AND locked_by = :worker_id AND state = 'downloading' "
+    "  AND EXISTS (SELECT 1 FROM job_attempt WHERE job_id = acquisition_job.id "
+    "    AND attempt_no = :attempt_no AND ended_at IS NULL)"
 )
 
 
@@ -473,6 +474,7 @@ async def retry_job_after_transient_failure(
     *,
     job_id: uuid.UUID,
     worker_id: str,
+    attempt_no: int,
     attempts: int,
     next_attempt_at: datetime,
     failure_class: str,
@@ -494,6 +496,7 @@ async def retry_job_after_transient_failure(
         {
             "job_id": job_id,
             "worker_id": worker_id,
+            "attempt_no": attempt_no,
             "attempts": attempts,
             "next_attempt_at": next_attempt_at,
             "failure_class": failure_class,

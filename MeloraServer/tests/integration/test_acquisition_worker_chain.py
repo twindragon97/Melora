@@ -919,6 +919,91 @@ async def test_fencing_en_mark_failed_lo_impone_postgres_de_verdad(
     )
 
 
+@pytest.mark.parametrize("closing", ["terminal", "retry", "cancelled"])
+async def test_cierre_con_attempt_no_que_ya_no_es_el_abierto_no_toca_el_job(
+    test_db_env: Settings, tmp_path: Path, closing: str
+) -> None:
+    """S3b1 (I19): el job es de este worker y sigue `downloading`, pero el
+    intento 1 que este slot quiere cerrar ya está cerrado y el abierto es el 2.
+    Ningun cierre del worker (terminal, reintento, cancelacion) puede afectar
+    al job ni cerrar el intento 2."""
+    worker_id = "worker-slot-viejo"
+    owner_engine = create_async_engine(test_db_env.owner_database_url, poolclass=NullPool)
+    try:
+        async with owner_engine.begin() as connection:
+            artist_id = await _insert_artist(connection)
+            track_id = await _insert_track_with_recording(
+                connection, artist_id, variant_key="attempt-viejo", video_id="video-attempt-viejo"
+            )
+            job_id = uuid.uuid4()
+            await connection.execute(
+                text(
+                    "INSERT INTO acquisition_job (id, track_id, variant_key, state, locked_by) "
+                    "VALUES (:id, :track_id, 'attempt-viejo', 'downloading', :locked_by)"
+                ),
+                {"id": job_id, "track_id": track_id, "locked_by": worker_id},
+            )
+            await connection.execute(
+                text(
+                    "INSERT INTO job_attempt (id, job_id, attempt_no, worker_id, ended_at) "
+                    "VALUES (:id, :job_id, 1, :worker_id, now())"
+                ),
+                {"id": uuid.uuid4(), "job_id": job_id, "worker_id": worker_id},
+            )
+            await connection.execute(
+                text(
+                    "INSERT INTO job_attempt (id, job_id, attempt_no, worker_id) "
+                    "VALUES (:id, :job_id, 2, :worker_id)"
+                ),
+                {"id": uuid.uuid4(), "job_id": job_id, "worker_id": worker_id},
+            )
+    finally:
+        await owner_engine.dispose()
+
+    worker_engine = create_async_engine(test_db_env.worker_database_url, poolclass=NullPool)
+    try:
+        acquisition_worker = AcquisitionWorker(
+            engine=worker_engine,
+            audio_source=_NeverCalledAudioSource(),
+            settings=WorkerSettings(),
+            tmp_jobs_root=tmp_path / "jobs",
+            worker_id=worker_id,
+            random_unit=lambda: 0.5,
+        )
+        claimed = worker_module.ClaimedJob(
+            id=job_id, track_id=track_id, variant_key="attempt-viejo", attempts=0, attempt_no=1
+        )
+        if closing == "cancelled":
+            await acquisition_worker._finish_cancelled(claimed, attempt_no=1)
+        else:
+            await acquisition_worker._finish_failure(
+                claimed,
+                attempt_no=1,
+                failure_class=(
+                    FailureClass.VALIDATION if closing == "terminal" else FailureClass.TRANSIENT
+                ),
+                failure_reason="motivo de prueba",
+            )
+    finally:
+        await worker_engine.dispose()
+
+    job = (
+        await _owner_rows(
+            test_db_env,
+            "SELECT state, locked_by FROM acquisition_job WHERE id = :id",
+            {"id": job_id},
+        )
+    )[0]
+    assert job["state"] == "downloading"
+    assert job["locked_by"] == worker_id
+    abierto = await _owner_rows(
+        test_db_env,
+        "SELECT ended_at FROM job_attempt WHERE job_id = :id AND attempt_no = 2",
+        {"id": job_id},
+    )
+    assert abierto[0]["ended_at"] is None
+
+
 # ---------------------------------------------------------------------------
 # 5) M2 -- las tres rutas de reencolado dejan el progreso limpio (D-37).
 # ---------------------------------------------------------------------------
@@ -995,6 +1080,14 @@ async def test_las_tres_rutas_de_reencolado_limpian_el_progreso(
             job_lease_id = await _seed_dirty_job(
                 connection, artist_id=artist_id, variant_key="progreso-lease", state="downloading"
             )
+            # S3b1: la vuelta a cola del worker exige el intento abierto.
+            await connection.execute(
+                text(
+                    "INSERT INTO job_attempt (id, job_id, attempt_no, worker_id) "
+                    "VALUES (:id, :job_id, 1, :worker_id)"
+                ),
+                {"id": uuid.uuid4(), "job_id": job_transient_id, "worker_id": retrying_worker_id},
+            )
     finally:
         await owner_engine.dispose()
 
@@ -1014,6 +1107,7 @@ async def test_las_tres_rutas_de_reencolado_limpian_el_progreso(
                 connection,
                 job_id=job_transient_id,
                 worker_id=retrying_worker_id,
+                attempt_no=1,
                 attempts=1,
                 next_attempt_at=dirty_now + timedelta(seconds=30),
                 failure_class=FailureClass.TRANSIENT.value,

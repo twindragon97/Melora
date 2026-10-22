@@ -602,23 +602,29 @@ async def _is_cancel_requested(engine: AsyncEngine, *, job_id: uuid.UUID) -> boo
 _MARK_AVAILABLE_SQL = text(
     "UPDATE acquisition_job SET "
     "  state = 'available', phase = NULL, resulting_asset_id = :asset_id, "
-    "  terminal_at = :now, locked_by = NULL, lease_expires_at = NULL "
-    "WHERE id = :job_id AND locked_by = :worker_id AND state = 'downloading'"
+    "  terminal_at = :now "
+    "WHERE id = :job_id AND locked_by = :worker_id AND state = 'downloading' "
+    "  AND EXISTS (SELECT 1 FROM job_attempt WHERE job_id = acquisition_job.id "
+    "    AND attempt_no = :attempt_no AND ended_at IS NULL)"
 )
 
 _MARK_FAILED_BY_WORKER_SQL = text(
     "UPDATE acquisition_job SET "
     "  state = 'failed', phase = NULL, attempts = :attempts, "
     "  failure_class = :failure_class, failure_reason = :failure_reason, "
-    "  terminal_at = :now, locked_by = NULL, lease_expires_at = NULL "
-    "WHERE id = :job_id AND locked_by = :worker_id AND state = 'downloading'"
+    "  terminal_at = :now "
+    "WHERE id = :job_id AND locked_by = :worker_id AND state = 'downloading' "
+    "  AND EXISTS (SELECT 1 FROM job_attempt WHERE job_id = acquisition_job.id "
+    "    AND attempt_no = :attempt_no AND ended_at IS NULL)"
 )
 
 _MARK_CANCELLED_SQL = text(
     "UPDATE acquisition_job SET "
     "  state = 'cancelled', phase = NULL, "
-    "  terminal_at = :now, locked_by = NULL, lease_expires_at = NULL "
-    "WHERE id = :job_id AND locked_by = :worker_id AND state = 'downloading'"
+    "  terminal_at = :now "
+    "WHERE id = :job_id AND locked_by = :worker_id AND state = 'downloading' "
+    "  AND EXISTS (SELECT 1 FROM job_attempt WHERE job_id = acquisition_job.id "
+    "    AND attempt_no = :attempt_no AND ended_at IS NULL)"
 )
 
 #: Sin fencing, a propósito (ver la nota de arriba): la usa únicamente el
@@ -638,7 +644,7 @@ _FINISH_JOB_ATTEMPT_SQL = text(
     "UPDATE job_attempt SET "
     "  ended_at = :ended_at, error_class = :error_class, "
     "  error_detail = :error_detail, bytes_done = :bytes_done "
-    "WHERE job_id = :job_id AND attempt_no = :attempt_no"
+    "WHERE job_id = :job_id AND attempt_no = :attempt_no AND ended_at IS NULL"
 )
 
 #: L1 (re-revisión de S7a3): el reaper recupera el job de un worker que no
@@ -1031,6 +1037,7 @@ class AcquisitionWorker:
                     "asset_id": published.asset_id,
                     "now": now,
                     "worker_id": self._worker_id,
+                    "attempt_no": attempt_no,
                 },
             )
             if result.rowcount == 0:
@@ -1183,6 +1190,7 @@ class AcquisitionWorker:
                     connection,
                     job_id=job_id,
                     worker_id=self._worker_id,
+                    attempt_no=attempt_no,
                     attempts=disposition.attempts,
                     next_attempt_at=now + disposition.next_attempt_delay,
                     failure_class=disposition.failure_class.value,
@@ -1200,6 +1208,7 @@ class AcquisitionWorker:
                         "failure_reason": disposition.failure_reason,
                         "now": now,
                         "worker_id": self._worker_id,
+                        "attempt_no": attempt_no,
                     },
                 )
                 still_ours = result.rowcount > 0
@@ -1278,7 +1287,12 @@ class AcquisitionWorker:
         async with self._engine.begin() as connection:
             result = await connection.execute(
                 _MARK_CANCELLED_SQL,
-                {"job_id": job_id, "now": now, "worker_id": self._worker_id},
+                {
+                    "job_id": job_id,
+                    "now": now,
+                    "worker_id": self._worker_id,
+                    "attempt_no": attempt_no,
+                },
             )
             if result.rowcount == 0:
                 # H-4: fencing (ver la nota gemela en `_finish_success`). Los
@@ -1364,6 +1378,12 @@ class AcquisitionWorker:
                 settings=self._settings,
                 random_unit=self._random_unit,
             )
+            # D3-B2: el reaper cierra el intento **antes** de tocar el job, y
+            # sus sentencias del job no llevan el `EXISTS ... ended_at IS NULL`
+            # de los cierres del worker: el job ya está bloqueado por la
+            # selección y, con ese `EXISTS`, el intento recién cerrado haría
+            # que afectaran 0 filas y el job se quedaría en `downloading` para
+            # siempre. Su cierre de intentos sí filtra `ended_at IS NULL`.
             if isinstance(disposition, PoisonDisposition):
                 await connection.execute(
                     _CLOSE_OPEN_ATTEMPTS_AT_REAP_SQL,

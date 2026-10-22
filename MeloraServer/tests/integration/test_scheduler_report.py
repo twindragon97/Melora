@@ -164,7 +164,7 @@ async def _set_started(settings: Settings, job_id: uuid.UUID, attempt_no: int, s
     await _owner_run(
         settings,
         "UPDATE job_attempt SET started_at = now() - make_interval(secs => :s) "
-        "WHERE job_id = :j AND attempt_no = :n",
+        "WHERE job_id = :j AND attempt_no = :n AND ended_at IS NULL",
         {"s": seconds_ago, "j": job_id, "n": attempt_no},
     )
 
@@ -254,7 +254,7 @@ async def test_un_informe_que_no_es_de_quien_informa_da_mlr02_y_no_toca_el_plani
     else:
         await _owner_run(
             test_db_env,
-            "UPDATE job_attempt SET ended_at = now() WHERE job_id = :j",
+            "UPDATE job_attempt SET ended_at = now() WHERE job_id = :j AND ended_at IS NULL",
             {"j": job_id},
         )
     before = await _state(test_db_env)
@@ -505,7 +505,8 @@ async def _streak_world(
     if earlier_not_found:
         await _owner_run(
             settings,
-            "UPDATE job_attempt SET ended_at = now(), error_class = 'not_found' WHERE job_id = :j",
+            "UPDATE job_attempt SET ended_at = now(), error_class = 'not_found' "
+            "WHERE job_id = :j AND ended_at IS NULL",
             {"j": third},
         )
     rows = await _claim(settings, max_jobs=1)
@@ -673,7 +674,9 @@ async def test_el_latido_con_algo_mal_devuelve_false_y_no_escribe(
         renewed_attempt = attempt_no + 1
     elif case == "attempt_closed":
         await _owner_run(
-            test_db_env, "UPDATE job_attempt SET ended_at = now() WHERE job_id = :j", {"j": job_id}
+            test_db_env,
+            "UPDATE job_attempt SET ended_at = now() WHERE job_id = :j AND ended_at IS NULL",
+            {"j": job_id},
         )
     elif case == "job_queued":
         await _queue_keeping_worker_and_lease(test_db_env, job_id)
