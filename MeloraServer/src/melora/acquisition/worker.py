@@ -82,6 +82,7 @@ from melora.acquisition.models import (
     JobPhase,
     JobState,
     RETRYABLE_FAILURES,
+    SchedulerOutcome,
 )
 from melora.acquisition.publication import AudioValidationError, FfprobeRunner, publish_audio
 from melora.acquisition.settings import WorkerBackoffSettings, WorkerSettings
@@ -429,6 +430,86 @@ _LOCK_NOT_AVAILABLE_SQLSTATE = "55P03"
 _DEADLOCK_DETECTED_SQLSTATE = "40P01"
 #: `RAISE ... USING ERRCODE = 'MLR09'`: falta la fila del estado del planificador.
 _SCHEDULER_STATE_MISSING_SQLSTATE = "MLR09"
+#: `RAISE ... USING ERRCODE = 'MLR02'` de `melora_scheduler_report`: el intento ya
+#: no es de este worker (lease perdida, reaper, informe repetido). Es el fencing
+#: de siempre (H-4 de M13): no se cierra nada y no es un error.
+_ATTEMPT_LOST_SQLSTATE = "MLR02"
+
+_SCHEDULER_REPORT_SQL = text(
+    "SELECT melora_scheduler_report(:worker_id, :job_id, :attempt_no, :outcome)"
+)
+
+#: Eventos de salud que `melora_scheduler_report` puede devolver (spec m15 §1.2).
+#: No hay `CHECK` que los respalde -- es un valor de retorno --, así que el
+#: worker valida contra esta lista antes de escribir nada en el log (D2-S.2).
+_SCHEDULER_HEALTH_EVENTS = (
+    "brake_started",
+    "bot_check",
+    "unavailable_streak_brake",
+    "unavailable_streak_single_requester",
+)
+
+#: Qué señal de bloqueo (ADR-0028 §4.1) corresponde a cada clase de fallo que
+#: existe hoy. `FORBIDDEN` es `neutral` a propósito: hoy cubre tanto el
+#: «Sign in to confirm you're not a bot» (que sería `bot_check`) como el «not
+#: available in your country» (que es `neutral`), y un `bot_check` falso aplica
+#: el freno más fuerte. Distinguirlos es del clasificador nuevo (S5).
+_OUTCOME_BY_FAILURE_CLASS: dict[FailureClass, SchedulerOutcome] = {
+    FailureClass.RATE_LIMITED: SchedulerOutcome.RATE_LIMITED,
+    FailureClass.NOT_FOUND: SchedulerOutcome.UNAVAILABLE,
+}
+
+
+def _scheduler_outcome_for(failure_class: FailureClass) -> SchedulerOutcome:
+    return _OUTCOME_BY_FAILURE_CLASS.get(failure_class, SchedulerOutcome.NEUTRAL)
+
+
+class AttemptLostError(Exception):
+    """`melora_scheduler_report` dijo `MLR02`: este intento ya no es nuestro."""
+
+
+async def _report_to_scheduler(
+    connection: AsyncConnection,
+    *,
+    worker_id: str,
+    job_id: uuid.UUID,
+    attempt_no: int,
+    outcome: SchedulerOutcome,
+) -> None:
+    """Informa del resultado. Debe ser la **primera** sentencia de la
+    transacción de cierre: toma `acquisition_scheduler FOR UPDATE` y lo retiene
+    hasta el `COMMIT` (D2-S.5), así que entre esta llamada y el `COMMIT` sólo
+    puede haber SQL.
+
+    Lanza `AttemptLostError` con `MLR02`; cualquier otro error se propaga.
+    """
+    try:
+        event = await connection.scalar(
+            _SCHEDULER_REPORT_SQL,
+            {
+                "worker_id": worker_id,
+                "job_id": job_id,
+                "attempt_no": attempt_no,
+                "outcome": outcome.value,
+            },
+        )
+    except DBAPIError as exc:
+        if _sqlstate(exc) == _ATTEMPT_LOST_SQLSTATE:
+            raise AttemptLostError from exc
+        raise
+    _log_scheduler_health(event)
+
+
+def _log_scheduler_health(event: object) -> None:
+    """D2-S.2: línea sin `job_id`, sin racha y sin datos de usuario. Un nombre
+    fuera de la lista se registra como desconocido **sin eco del valor**.
+    """
+    if event is None:
+        return
+    if event in _SCHEDULER_HEALTH_EVENTS:
+        logger.warning("scheduler_health event=%s", event)
+    else:
+        logger.warning("scheduler_health_unknown")
 
 
 @dataclass(frozen=True, slots=True)
@@ -540,17 +621,29 @@ _RENEW_LEASE_SQL = text("SELECT melora_renew_lease(:worker_id, :job_id, :attempt
 #: que el fencing evita.
 _SET_PHASE_SQL = text(
     "UPDATE acquisition_job SET phase = :phase "
-    "WHERE id = :job_id AND locked_by = :worker_id AND state = 'downloading'"
+    "WHERE id = :job_id AND locked_by = :worker_id AND state = 'downloading' "
+    "  AND EXISTS (SELECT 1 FROM job_attempt WHERE job_id = acquisition_job.id "
+    "    AND attempt_no = :attempt_no AND ended_at IS NULL)"
 )
 
 
 async def _set_phase(
-    engine: AsyncEngine, *, job_id: uuid.UUID, phase: JobPhase, worker_id: str
+    engine: AsyncEngine,
+    *,
+    job_id: uuid.UUID,
+    attempt_no: int,
+    phase: JobPhase,
+    worker_id: str,
 ) -> None:
     async with engine.begin() as connection:
         await connection.execute(
             _SET_PHASE_SQL,
-            {"job_id": job_id, "phase": phase.value, "worker_id": worker_id},
+            {
+                "job_id": job_id,
+                "phase": phase.value,
+                "worker_id": worker_id,
+                "attempt_no": attempt_no,
+            },
         )
 
 
@@ -798,6 +891,17 @@ class AcquisitionWorker:
         )
         try:
             await self._run_attempt(claimed, attempt_no=claimed.attempt_no)
+        except AttemptLostError:
+            # `MLR02` del informe (I19): el intento ya no es de este worker, la
+            # transacción de cierre se deshizo entera. No es un error y no se
+            # reintenta el informe. Tampoco se purga el temporal: puede ser ya
+            # el de otro intento.
+            logger.warning(
+                "job_id=%s attempt_no=%d: el intento ya no es de este worker; "
+                "no se cierra nada",
+                claimed.id,
+                claimed.attempt_no,
+            )
         finally:
             heartbeat_task.cancel()
             try:
@@ -859,7 +963,13 @@ class AcquisitionWorker:
             )
             return
 
-        await _set_phase(self._engine, job_id=job_id, phase=JobPhase.FETCHING, worker_id=self._worker_id)
+        await _set_phase(
+            self._engine,
+            job_id=job_id,
+            attempt_no=attempt_no,
+            phase=JobPhase.FETCHING,
+            worker_id=self._worker_id,
+        )
 
         notifier = ProgressNotifier(
             job_id=job_id,
@@ -999,24 +1109,31 @@ class AcquisitionWorker:
         progress_notifier: ProgressNotifier | None = None,
     ) -> None:
         job_id = claimed.id
-        await _set_phase(self._engine, job_id=job_id, phase=JobPhase.INGESTING, worker_id=self._worker_id)
+        await _set_phase(
+            self._engine,
+            job_id=job_id,
+            attempt_no=attempt_no,
+            phase=JobPhase.INGESTING,
+            worker_id=self._worker_id,
+        )
         if progress_notifier is not None:
             await progress_notifier.notify(phase=JobPhase.INGESTING)
+        # `publish_audio` mide, valida, hashea y renombra **antes** de escribir
+        # ninguna fila (ver su docstring), así que va en su propia transacción,
+        # *antes* de la de cierre: el informe de la de cierre toma la fila del
+        # planificador hasta el `COMMIT` (D2-S.5) y no puede esperar a ffprobe,
+        # al hash ni al `rename`. Si el cierre pierde el intento, el asset ya
+        # publicado se queda en la pool compartida (D-03), como siempre.
+        #
+        # `media_root` sólo se pasa si hay uno inyectado: `publish_audio`
+        # no tiene una rama de `None` para este parámetro (a diferencia
+        # de `run_ffprobe`), así que pasar `None` literal rompería
+        # `_destination_path`. Omitir la clave deja que `publish_audio`
+        # use su propio valor por defecto, igual que siempre.
+        publish_audio_kwargs: dict[str, Path] = (
+            {"media_root": self._media_root} if self._media_root is not None else {}
+        )
         async with self._engine.begin() as connection:
-            # `publish_audio` mide, valida, hashea y renombra **antes** de
-            # escribir ninguna fila (ver su docstring); el `UPDATE` de
-            # `acquisition_job` sólo puede ocurrir después, en la misma
-            # transacción, para que el job pase a `available` atómicamente
-            # con el asset que lo respalda.
-            #
-            # `media_root` sólo se pasa si hay uno inyectado: `publish_audio`
-            # no tiene una rama de `None` para este parámetro (a diferencia
-            # de `run_ffprobe`), así que pasar `None` literal rompería
-            # `_destination_path`. Omitir la clave deja que `publish_audio`
-            # use su propio valor por defecto, igual que siempre.
-            publish_audio_kwargs: dict[str, Path] = (
-                {"media_root": self._media_root} if self._media_root is not None else {}
-            )
             published = await publish_audio(
                 connection,
                 track_id=claimed.track_id,
@@ -1028,6 +1145,14 @@ class AcquisitionWorker:
                 clock=self._clock,
                 run_ffprobe=self._run_ffprobe,
                 **publish_audio_kwargs,
+            )
+        async with self._engine.begin() as connection:
+            await _report_to_scheduler(
+                connection,
+                worker_id=self._worker_id,
+                job_id=job_id,
+                attempt_no=attempt_no,
+                outcome=SchedulerOutcome.CLEAN,
             )
             result = await connection.execute(
                 _MARK_AVAILABLE_SQL,
@@ -1150,8 +1275,12 @@ class AcquisitionWorker:
         attempt_no: int,
         failure_class: FailureClass,
         failure_reason: str,
+        scheduler_outcome: SchedulerOutcome | None = None,
     ) -> None:
-        """`failure_reason`, tal como llega aquí, es el detalle **crudo** de
+        """`scheduler_outcome` es la señal al planificador; si el proveedor no
+        trae una, sale de la clase de fallo (`_scheduler_outcome_for`).
+
+        `failure_reason`, tal como llega aquí, es el detalle **crudo** de
         quien detectó el fallo: puede ser la línea `ERROR:` de yt-dlp o el
         `stderr` de ffprobe (`AudioSourceError`/`AudioValidationError`), o un
         texto ya propio del worker (p. ej. "no se encontró identidad
@@ -1173,6 +1302,8 @@ class AcquisitionWorker:
             failure_reason,
         )
         catalog_reason = FAILURE_CATALOG_MESSAGES[failure_class]
+        if scheduler_outcome is None:
+            scheduler_outcome = _scheduler_outcome_for(failure_class)
         disposition = decide_failure_disposition(
             attempts_before=claimed.attempts,
             failure_class=failure_class,
@@ -1181,6 +1312,13 @@ class AcquisitionWorker:
             random_unit=self._random_unit,
         )
         async with self._engine.begin() as connection:
+            await _report_to_scheduler(
+                connection,
+                worker_id=self._worker_id,
+                job_id=job_id,
+                attempt_no=attempt_no,
+                outcome=scheduler_outcome,
+            )
             if isinstance(disposition, RetryDisposition):
                 still_ours = await store.retry_job_after_transient_failure(
                     connection,
@@ -1278,6 +1416,13 @@ class AcquisitionWorker:
             else 0
         )
         async with self._engine.begin() as connection:
+            await _report_to_scheduler(
+                connection,
+                worker_id=self._worker_id,
+                job_id=job_id,
+                attempt_no=attempt_no,
+                outcome=SchedulerOutcome.NEUTRAL,
+            )
             result = await connection.execute(
                 _MARK_CANCELLED_SQL,
                 {

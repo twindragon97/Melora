@@ -410,8 +410,14 @@ class _RecordingConnection:
         *,
         expired_lease_rows: list[Any] | None = None,
         fenced_writes_match: bool = True,
+        report_event: Any = None,
+        report_error: BaseException | None = None,
     ) -> None:
         self.calls: list[tuple[str, dict[str, Any]]] = []
+        #: S3c: lo que devuelve `melora_scheduler_report` (evento de salud), o
+        #: la excepción que lanza (p. ej. `MLR02`).
+        self._report_event = report_event
+        self._report_error = report_error
         self._expired_lease_rows = list(expired_lease_rows or [])
         # H-4: si `False`, cualquiera de `_FENCED_STATEMENTS` (ver su
         # comentario arriba sobre por qué se reconocen por identidad y no por
@@ -429,6 +435,14 @@ class _RecordingConnection:
         if any(stmt is fenced for fenced in _FENCED_STATEMENTS):
             return _ExecResult(rowcount=1 if self._fenced_writes_match else 0)
         return _ExecResult(None)
+
+    async def scalar(self, stmt: Any, params: dict[str, Any] | None = None) -> Any:
+        self.calls.append((str(stmt), dict(params or {})))
+        if stmt is worker._SCHEDULER_REPORT_SQL:
+            if self._report_error is not None:
+                raise self._report_error
+            return self._report_event
+        return None
 
     def has_call(self, substring: str) -> bool:
         return any(substring in sql_text for sql_text, _ in self.calls)
@@ -451,9 +465,14 @@ class _RecordingEngine:
         *,
         expired_lease_rows: list[Any] | None = None,
         fenced_writes_match: bool = True,
+        report_event: Any = None,
+        report_error: BaseException | None = None,
     ) -> None:
         self.connection = _RecordingConnection(
-            expired_lease_rows=expired_lease_rows, fenced_writes_match=fenced_writes_match
+            expired_lease_rows=expired_lease_rows,
+            fenced_writes_match=fenced_writes_match,
+            report_event=report_event,
+            report_error=report_error,
         )
 
     def begin(self) -> _Transaction:

@@ -888,12 +888,15 @@ async def test_fencing_en_mark_failed_lo_impone_postgres_de_verdad(
         claimed = worker_module.ClaimedJob(
             id=job_id, track_id=track_id, variant_key="fencing-failed", attempts=0, attempt_no=1
         )
-        await acquisition_worker._finish_failure(
-            claimed,
-            attempt_no=1,
-            failure_class=FailureClass.VALIDATION,
-            failure_reason="motivo de prueba, nunca se persiste",
-        )
+        # Desde S3c el informe va primero y Postgres responde `MLR02` (el job
+        # es de otro worker): el cierre no escribe nada.
+        with pytest.raises(worker_module.AttemptLostError):
+            await acquisition_worker._finish_failure(
+                claimed,
+                attempt_no=1,
+                failure_class=FailureClass.VALIDATION,
+                failure_reason="motivo de prueba, nunca se persiste",
+            )
     finally:
         await worker_engine.dispose()
 
@@ -973,17 +976,22 @@ async def test_cierre_con_attempt_no_que_ya_no_es_el_abierto_no_toca_el_job(
         claimed = worker_module.ClaimedJob(
             id=job_id, track_id=track_id, variant_key="attempt-viejo", attempts=0, attempt_no=1
         )
-        if closing == "cancelled":
-            await acquisition_worker._finish_cancelled(claimed, attempt_no=1)
-        else:
-            await acquisition_worker._finish_failure(
-                claimed,
-                attempt_no=1,
-                failure_class=(
-                    FailureClass.VALIDATION if closing == "terminal" else FailureClass.TRANSIENT
-                ),
-                failure_reason="motivo de prueba",
-            )
+        # Desde S3c el informe va primero y Postgres responde `MLR02` (intento 1
+        # ya cerrado): el cierre no escribe nada.
+        with pytest.raises(worker_module.AttemptLostError):
+            if closing == "cancelled":
+                await acquisition_worker._finish_cancelled(claimed, attempt_no=1)
+            else:
+                await acquisition_worker._finish_failure(
+                    claimed,
+                    attempt_no=1,
+                    failure_class=(
+                        FailureClass.VALIDATION
+                        if closing == "terminal"
+                        else FailureClass.TRANSIENT
+                    ),
+                    failure_reason="motivo de prueba",
+                )
     finally:
         await worker_engine.dispose()
 
@@ -1213,3 +1221,71 @@ async def test_el_reintento_transitorio_deja_next_attempt_at_calculado_por_la_ba
     )
     assert filas[0]["state"] == "queued"
     assert 0 < float(filas[0]["remaining_seconds"]) <= 30.0
+
+
+async def test_un_job_reclamado_que_falla_con_rate_limited_frena_el_planificador(
+    test_db_env: Settings, tmp_path: Path, unpaced_scheduler: None
+) -> None:
+    """S3c, punta a punta: el worker reclama con `melora_claim_jobs`, el
+    proveedor falla con `RATE_LIMITED` y el cierre informa a
+    `melora_scheduler_report`. Quedan escritos `job_attempt.scheduler_outcome` y
+    el freno de `acquisition_scheduler`.
+    """
+    owner_engine = create_async_engine(test_db_env.owner_database_url, poolclass=NullPool)
+    try:
+        async with owner_engine.begin() as connection:
+            artist_id = await _insert_artist(connection)
+            track_id = await _insert_track_with_recording(
+                connection, artist_id, variant_key="informe-rl", video_id="video-informe-rl"
+            )
+    finally:
+        await owner_engine.dispose()
+    user_id = await _insert_user(test_db_env, suffix="informe-rl")
+
+    app_engine = create_async_engine(test_db_env.app_database_url, poolclass=NullPool)
+    worker_engine = create_async_engine(test_db_env.worker_database_url, poolclass=NullPool)
+    try:
+        ensured = await AcquisitionService(
+            engine=app_engine, settings=AcquisitionSettings(max_active_requests_per_user=None)
+        ).ensure_playable(
+            track_id=track_id,
+            variant_key="informe-rl",
+            user_id=user_id,
+            origin=RequesterOrigin.EXPLICIT_DOWNLOAD,
+        )
+        job_id = ensured.job_id
+        assert job_id is not None
+
+        acquisition_worker = AcquisitionWorker(
+            engine=worker_engine,
+            audio_source=_FailOnceThenWriteAudioSource(
+                content=os.urandom(16), failure_class=FailureClass.RATE_LIMITED
+            ),
+            settings=WorkerSettings(),
+            tmp_jobs_root=tmp_path / "jobs",
+            run_ffprobe=_fake_ffprobe_runner,
+            media_root=tmp_path / "media",
+        )
+        assert await acquisition_worker.run_once() is True
+    finally:
+        await app_engine.dispose()
+        await worker_engine.dispose()
+
+    attempts = await _owner_rows(
+        test_db_env,
+        "SELECT scheduler_outcome, ended_at FROM job_attempt WHERE job_id = :id",
+        {"id": job_id},
+    )
+    assert [row["scheduler_outcome"] for row in attempts] == ["rate_limited"]
+    assert attempts[0]["ended_at"] is not None
+
+    scheduler = (
+        await _owner_rows(
+            test_db_env,
+            "SELECT brake_level, brake_reason, brake_until > now() AS is_braking "
+            "FROM acquisition_scheduler WHERE id = 1",
+        )
+    )[0]
+    assert scheduler["brake_level"] >= 1
+    assert scheduler["brake_reason"] == "rate_limited"
+    assert scheduler["is_braking"] is True
