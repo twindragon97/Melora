@@ -1,6 +1,6 @@
 # Registro central de claves de advisory lock
 
-Fecha: 2026-09-12 · Estado: **vivo**. Este documento se actualiza cada vez que un módulo empieza a usar un advisory lock.
+Fecha: 2026-09-12 (actualizado 2026-10-22, M15) · Estado: **vivo**. Este documento se actualiza cada vez que un módulo empieza a usar un advisory lock.
 
 ## Por qué existe
 
@@ -26,13 +26,47 @@ Este registro es la **única fuente de verdad** del espacio de claves. Nadie deb
 | 1 | Migraciones de esquema | 0 (global) | ADR-0004 §7 | Un solo proceso aplica migraciones al arrancar |
 | 2 | Exclusión de procesos `api` | 0 (global) | ADR-0006 §7 | Que N procesos `api` no compitan en tareas de arranque |
 | 3 | Scheduler periódico | 0 (global) | ADR-0003 §55, ADR-0010 | Exclusión del componente periódico dentro de `melora-worker` |
-| 4 | Scheduler de adquisición | 0 (global) | ADR-0005 §5.9 | Serializa la decisión de a quién se sirve y el movimiento de relojes virtuales |
-| 5 | Estado por usuario: cuota y rangos | `user_id` (ver §«Cómo se deriva») | ADR-0005 §5.10, §16.6 | Hace atómico el *contar-comparar-insertar* de la cuota de solicitudes activas **y** el recálculo de `effective_rank` cuando cambian los bulks solapados de ese usuario (D-82) |
+| 4 | Scheduler de adquisición | 0 (global) | ADR-0005 §5.9, ADR-0028 §2.3 | Serializa la decisión de a quién se sirve y el movimiento de relojes virtuales. **Desde M15** la toma sólo `public.melora_claim_jobs` (`SECURITY DEFINER`, la ejecuta `melora_worker`), en una transacción corta que hace selección, cobro, intento, ritmo y lectura del freno; se retiene milisegundos y **nunca junto con la 5**. Orden con filas en §«Orden total con filas (M15)» |
+| 5 | Estado por usuario: cuota y rangos | `user_id` (ver §«Cómo se deriva») | ADR-0005 §5.10, §16.6, ADR-0028 §2.5 | Hace atómico el *contar-comparar-insertar* de la cuota de solicitudes activas **y** el recálculo de `effective_rank` cuando cambian los bulks solapados de ese usuario (D-82). **Desde M15** cubre también la pausa y reanudación propias y la rotación de un lote (D-227, D-229); nunca junto con la 4 |
 | 6 | Instalador de yt-dlp | 0 (global) | ADR-0010 §4.2 punto 3 | Que solo una réplica del worker instale la versión nueva. **Lock de sesión** (excepción justificada a la regla 2): la pasada dura minutos y no puede sostener una transacción; `pg_try_advisory_lock`, no bloqueante, y PostgreSQL lo libera si la conexión muere |
 | 7 | Altas de playlist por usuario | `user_id`, derivado igual que la clave 5 | m9-playlists §2.1 | Serializa *contar-comparar-insertar* del tope de playlists vivas de un usuario. `lock_timeout` 5000 ms; al vencer, `DatabaseUnavailableError` (503 en la ruta) |
 | 8 | Consumidor de `musicbrainz_lookup` | 0 (global) | ADR-0025 §4 | Que sólo una réplica del worker consulte MusicBrainz (límite de ~1 petición/s por IP). **Lock de transacción** `pg_try_advisory_xact_lock`, no bloqueante: si otra réplica lo tiene, el turno se salta; se mantiene durante la petición HTTP (≤10 s) y las escrituras |
 | 9 | Drenador de lotes | 0 (global) | m14-download-all §3.4 | Que sólo un proceso `api` drene lotes por turno. **Lock de sesión** `pg_try_advisory_lock` (no `xact`), no bloqueante, en una conexión dedicada `AUTOCOMMIT` y **sostenido todo el turno**, llamadas al proveedor incluidas (con plazo duro por llamada). Excepción a la regla 2, igual que la 6: una transacción de minutos retendría `AccessShareLock` sobre muchas tablas (un `ALTER` de migración se encolaría detrás y todo lo demás detrás del `ALTER`) y dejaría la conexión *idle in transaction*. **Regla de seguridad obligatoria:** se suelta con `pg_advisory_unlock` en un `finally` y, si soltarla falla, se llama a `connection.invalidate()` para que la conexión no vuelva al pool con la 9 puesta (si no, ningún drenador de ningún proceso volvería a correr). Implementada en `data/advisory_lock.py::try_hold_bulk_drainer_lock`. Las escrituras por item van en transacciones aparte con la 5; la 9 nunca se pide desde una transacción que tenga la 5 |
 | 10 | Versión de descargas | 0 (global) | ADR-0027 §2, m19-realtime §1.1 | Serializa en el orden de commit las subidas del contador `user_download_version`, para que la versión visible sea monótona. La toma el ayudante SQL `public.melora_bump_download_version` (desde disparadores diferidos; la pide siempre, sin memo, porque un ajuste local lo puede fijar cualquier rol; volver a pedirla en la misma transacción es gratis), **después** de comprobar que existe la fila del usuario: el borrado de un usuario no la toma. `lock_timeout` **5 s** fijado en el propio ayudante. Si se agota, aborta la transacción del escritor, que lo trata como fallo transitorio de base de datos (API `503`; worker y drenador, por su reintento). Invariante: ninguna transacción con `app_user ... FOR UPDATE` escribe tablas de descargas de otro usuario |
+
+## Orden total con filas (M15, ADR-0028 §2.5 y §3.3; 2026-10-22)
+
+La regla 5 (claves en orden ascendente) no basta cuando las transacciones también bloquean **filas**:
+M15 encontró un ciclo entre la reclamación (clave 10 por el disparador de 0034 y luego la fila uss) y
+la pausa (la fila uss y luego la clave 10). El orden total, claves y filas juntas, es:
+
+```
+clave 4 → fila acquisition_scheduler → filas job_requester → filas user_scheduler_state
+        → fila acquisition_job → fila job_attempt → clave 10 (al confirmar)
+```
+
+Dentro de un mismo tipo de fila, por clave: `user_id` para `user_scheduler_state` y para las
+solicitudes de un job; `job_id` para las solicitudes de un usuario. **La clave 10 se toma siempre al
+confirmar**, desde disparadores diferidos (0033/0034 y el de `paused_at` de 0035), así que queda la
+última en cualquier transacción.
+
+**El orden obliga a quien espera.** Un bloqueo con `NOWAIT` o `SKIP LOCKED` no espera nunca y no puede
+cerrar un ciclo aunque se tome fuera de orden: es el caso del anclaje de la reclamación (§3.3 del ADR),
+que bloquea filas `user_scheduler_state` con `FOR UPDATE SKIP LOCKED` antes de las solicitudes.
+
+| Transacción | Lo que debe tomar, en orden |
+|---|---|
+| reclamación (`melora_claim_jobs`) | clave 4 → planificador → anclaje: uss (`FOR UPDATE SKIP LOCKED`) → solicitudes del job (`FOR SHARE NOWAIT`) → uss (`FOR UPDATE NOWAIT`) → job (`NOWAIT`) → `job_attempt` (nueva) → clave 10 al confirmar |
+| informe y cierre (`melora_scheduler_report`) | planificador → job → `job_attempt` → clave 10 al confirmar |
+| latido (`melora_renew_lease`) | job → `job_attempt` (lectura) |
+| pausa y reanudación | clave 5 → **sus** solicitudes (`ORDER BY job_id FOR UPDATE`) → **su** fila uss (`paused_at`) → clave 10 al confirmar |
+| rotación | clave 5 → items del lote → solicitudes (`eff_*`) → lote (`revision`) → clave 10 al confirmar |
+| admisión y cancelación (`melora-api`) | clave 5 → solicitudes → job → clave 10 al confirmar |
+
+**Ninguna transacción toma las claves 4 y 5 a la vez.** La reclamación sólo **espera** en tres sitios
+—la clave 4, la fila del planificador y la clave 10 al confirmar— y ningún poseedor de esos puede estar
+esperando algo que ella tenga. Agotar `lock_timeout` (`55P03`) o un `40P01` en la reclamación el worker
+lo trata como «vacío, reintentar tras el sondeo» (ADR-0028 §2.5, R-M4).
 
 ## Cómo se deriva el `objid` de la clave 5 (M13, 2026-10-10)
 
