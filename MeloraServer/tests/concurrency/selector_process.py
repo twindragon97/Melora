@@ -13,6 +13,7 @@ padre (`.claude/rules/background-tasks.md`): el hijo sale cuando el padre activa
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import json
 import os
 import random
@@ -47,16 +48,63 @@ async def _fake_ffprobe_runner(argv: Sequence[str]) -> tuple[int, bytes, bytes]:
     raise AssertionError(f"ffprobe invocado con un argv inesperado: {argv}")
 
 
+@dataclasses.dataclass(frozen=True)
+class VideoBehaviour:
+    """Qué hace el proveedor falso con un vídeo (clave: `video_id`).
+
+    `delay_seconds` fija la duración; `None` es el azar de 5-200 ms. `failure_class` es
+    el valor de `FailureClass` con el que falla **cada** intento (p. ej. `rate_limited`,
+    que el worker traduce a la señal `rate_limited` por `_scheduler_outcome_for`); `None`
+    acaba bien. Es un dato plano para que viaje al hijo `spawn` por argumentos.
+    """
+
+    delay_seconds: float | None = None
+    failure_class: str | None = None
+
+
+@dataclasses.dataclass(frozen=True)
+class SelectorConfig:
+    """Lo que el caso decide del proveedor falso y del worker de un selector."""
+
+    behaviours: dict[str, VideoBehaviour] = dataclasses.field(default_factory=dict)
+    #: Si no es `None`, el backoff de reintento del worker es éste, fijo y sin jitter ni
+    #: suelo de `rate_limited`: así un job que falló vuelve a ser reclamable enseguida.
+    fast_retry_seconds: float | None = None
+    #: Un `Event` de `multiprocessing`: mientras no esté activado, `acquire()` espera antes
+    #: de empezar su duración. Permite que el caso fije cuándo "arranca" lo que ya está
+    #: en vuelo, sin depender de lo que tarde en levantarse cada proceso `spawn`.
+    start_gate: Any = None
+
+
 class FakeAudioSource:
-    """Escribe un fichero distinto por llamada tras 5-200 ms y acaba siempre bien."""
+    """Un fichero distinto por llamada; duración y fallo según `VideoBehaviour`."""
+
+    def __init__(
+        self, behaviours: dict[str, VideoBehaviour] | None = None, start_gate: Any = None
+    ) -> None:
+        self._behaviours = behaviours or {}
+        self._start_gate = start_gate
 
     async def probe(self, video_id: str) -> Any:  # pragma: no cover
         raise NotImplementedError
 
     async def acquire(self, request: Any, on_progress: Any = None) -> Any:
+        from melora.acquisition.models import FailureClass
         from melora.acquisition.worker import AcquiredAudio
+        from melora.providers.audio_source import AudioSourceError
 
-        await asyncio.sleep(random.uniform(*FAKE_DELAY_RANGE_SECONDS))
+        behaviour = self._behaviours.get(request.video_id, VideoBehaviour())
+        while self._start_gate is not None and not self._start_gate.is_set():
+            await asyncio.sleep(0.01)
+        await asyncio.sleep(
+            behaviour.delay_seconds
+            if behaviour.delay_seconds is not None
+            else random.uniform(*FAKE_DELAY_RANGE_SECONDS)
+        )
+        if behaviour.failure_class is not None:
+            raise AudioSourceError(
+                "fallo pedido por el caso", failure_class=FailureClass(behaviour.failure_class)
+            )
         request.destination_dir.mkdir(parents=True, exist_ok=True)
         file_path = request.destination_dir / f"{request.video_id}.webm"
         file_path.write_bytes(os.urandom(256))
@@ -64,12 +112,16 @@ class FakeAudioSource:
 
 
 async def _run_selector(
-    selector_index: int, stop_event: Any, work_dir: Path, deadline: float
+    selector_index: int,
+    stop_event: Any,
+    work_dir: Path,
+    deadline: float,
+    config: SelectorConfig,
 ) -> None:
     from sqlalchemy.ext.asyncio import create_async_engine
     from sqlalchemy.pool import NullPool
 
-    from melora.acquisition.settings import WorkerSettings
+    from melora.acquisition.settings import WorkerBackoffSettings, WorkerSettings
     from melora.acquisition.worker import AcquisitionWorker
     from melora.platform.config import load_settings
 
@@ -80,10 +132,21 @@ async def _run_selector(
         raise SystemExit("selector: la base configurada no es la de pruebas")
 
     engine = create_async_engine(settings.worker_database_url, poolclass=NullPool)
+    worker_settings = WorkerSettings(job_poll_interval_seconds=SELECTOR_POLL_SECONDS)
+    if config.fast_retry_seconds is not None:
+        worker_settings = dataclasses.replace(
+            worker_settings,
+            backoff=WorkerBackoffSettings(
+                base_seconds=config.fast_retry_seconds,
+                cap_seconds=config.fast_retry_seconds,
+                jitter_fraction=0.0,
+                rate_limited_floor_seconds=0.0,
+            ),
+        )
     worker = AcquisitionWorker(
         engine=engine,
-        audio_source=FakeAudioSource(),  # type: ignore[arg-type]
-        settings=WorkerSettings(job_poll_interval_seconds=SELECTOR_POLL_SECONDS),
+        audio_source=FakeAudioSource(config.behaviours, config.start_gate),  # type: ignore[arg-type]
+        settings=worker_settings,
         tmp_jobs_root=work_dir / "jobs",
         worker_id=f"cc-selector-{selector_index}-{os.getpid()}",
         run_ffprobe=_fake_ffprobe_runner,
@@ -105,11 +168,19 @@ async def _run_selector(
 
 
 def selector_main(
-    selector_index: int, stop_event: Any, work_dir: Path, max_lifetime_seconds: float
+    selector_index: int,
+    stop_event: Any,
+    work_dir: Path,
+    max_lifetime_seconds: float,
+    config: SelectorConfig | None = None,
 ) -> None:
     asyncio.run(
         _run_selector(
-            selector_index, stop_event, work_dir, time.monotonic() + max_lifetime_seconds
+            selector_index,
+            stop_event,
+            work_dir,
+            time.monotonic() + max_lifetime_seconds,
+            config or SelectorConfig(),
         )
     )
 

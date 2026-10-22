@@ -44,7 +44,7 @@ from sqlalchemy.pool import NullPool
 
 from melora.data.migrate import apply_migrations
 from melora.platform.config import Settings, load_dotenv_into_environ, load_settings
-from tests.concurrency.selector_process import selector_main, trap_main
+from tests.concurrency.selector_process import SelectorConfig, selector_main, trap_main
 
 REPETITIONS = 20
 USER_PREFIX = "cc-"
@@ -81,7 +81,18 @@ _CASE_CONFIGURATION = {
     "claim_scan_limit": 16,
 }
 
-_UNFINISHED_JOB_STATES = "('queued', 'downloading', 'validating')"
+#: Valores del freno a segundos (I17, G-c1); `SchedulerRepetition.configure_brake` los fija y la
+#: fixture de sesión los restaura con el resto de la configuración.
+BRAKE_CONFIGURATION = {
+    "brake_base_s": 2,
+    "brake_bot_base_s": 3,
+    "brake_max_s": 8,
+    "brake_clean_to_recover": 3,
+    "brake_decay_s": 3600,
+}
+_RESTORED_COLUMNS = [*_CASE_CONFIGURATION, *BRAKE_CONFIGURATION]
+
+_UNFINISHED_JOB_STATES ="('queued', 'downloading', 'validating')"
 
 
 def pytest_configure(config: pytest.Config) -> None:
@@ -241,7 +252,9 @@ class SelectorFleet:
         self._context = multiprocessing.get_context("spawn")
         self._launched: list[SelectorHandle] = []
 
-    def start(self, count: int, work_dir: Path) -> tuple[list[SelectorHandle], Any]:
+    def start(
+        self, count: int, work_dir: Path, config: SelectorConfig | None = None
+    ) -> tuple[list[SelectorHandle], Any]:
         stop_event = self._context.Event()
         handles: list[SelectorHandle] = []
         for index in range(count):
@@ -252,6 +265,7 @@ class SelectorFleet:
                     stop_event,
                     work_dir / f"selector-{index}",
                     CHILD_MAX_LIFETIME_SECONDS,
+                    config,
                 ),
                 daemon=True,
                 name=f"cc-selector-{index}",
@@ -262,6 +276,9 @@ class SelectorFleet:
             handles.append(handle)
             self._job.assign(process.pid)
         return handles, stop_event
+
+    def new_event(self) -> Any:
+        return self._context.Event()
 
     def start_trap(self) -> tuple[SelectorHandle, Any, Any, Any]:
         """Lanza el selector trampa; devuelve `(handle, reclamadas, pid_backend, listo)`."""
@@ -357,7 +374,7 @@ def query_rows(settings: Settings, sql: str, params: dict | None = None) -> list
 def _scheduler_configuration_restored(concurrency_settings: Settings) -> Iterator[None]:
     """Migra a la cabeza y devuelve el planificador de `melora_ci` a como estaba."""
     asyncio.run(apply_migrations())
-    names = list(_CASE_CONFIGURATION)
+    names = _RESTORED_COLUMNS
     original = query_rows(
         concurrency_settings,
         "SELECT " + ", ".join(names) + " FROM acquisition_scheduler WHERE id = 1",
@@ -411,6 +428,20 @@ class SchedulerRepetition:
 
     def seed(self, *, users: int, jobs_per_user: int) -> None:
         """`users` usuarios, cada uno con `jobs_per_user` jobs `queued` propios."""
+        self._seed_plan(
+            users,
+            [
+                (user_index, f"cc-{user_index}-{job_index}")
+                for user_index in range(users)
+                for job_index in range(jobs_per_user)
+            ],
+        )
+
+    def seed_videos(self, video_ids: list[str], *, users: int = 4) -> None:
+        """Un job `queued` por vídeo, repartidos entre `users` usuarios en orden circular."""
+        self._seed_plan(users, [(index % users, video) for index, video in enumerate(video_ids)])
+
+    def _seed_plan(self, users: int, plan: list[tuple[int, str]]) -> None:
         artist_id = uuid.uuid4()
         statements: list[tuple[str, dict | None]] = [
             (
@@ -419,8 +450,8 @@ class SchedulerRepetition:
                 {"id": artist_id},
             )
         ]
-        for user_index in range(users):
-            user_id = uuid.uuid4()
+        user_ids = [uuid.uuid4() for _ in range(users)]
+        for user_index, user_id in enumerate(user_ids):
             statements.append(
                 (
                     "INSERT INTO app_user (id, username, email, display_name, password_hash, "
@@ -435,42 +466,42 @@ class SchedulerRepetition:
                     },
                 )
             )
-            for job_index in range(jobs_per_user):
-                video_id = f"cc-{user_index}-{job_index}"
-                track_id, job_id = uuid.uuid4(), uuid.uuid4()
-                statements += [
-                    (
-                        "INSERT INTO track (id, title, title_normalized, primary_artist_id, "
-                        "duration_ms_canonical, version_type, explicitness, version_label, "
-                        "is_official_audio, variant_key, normalizer_version, created_at) "
-                        "VALUES (:id, 'T', 't', :artist_id, :duration_ms, 'original', "
-                        "'explicit', '', true, :variant_key, 1, now())",
-                        {
-                            "id": track_id,
-                            "artist_id": artist_id,
-                            "duration_ms": _TRACK_DURATION_MS,
-                            "variant_key": video_id,
-                        },
-                    ),
-                    (
-                        "INSERT INTO track_recording (id, track_id, video_id, confidence) "
-                        "VALUES (:id, :track_id, :video_id, 'asserted')",
-                        {"id": uuid.uuid4(), "track_id": track_id, "video_id": video_id},
-                    ),
-                    (
-                        "INSERT INTO acquisition_job (id, track_id, variant_key, state) "
-                        "VALUES (:id, :track_id, :variant_key, 'queued')",
-                        {"id": job_id, "track_id": track_id, "variant_key": video_id},
-                    ),
-                    (
-                        "INSERT INTO job_requester (id, job_id, user_id, origin, state, "
-                        "requested_at) VALUES (:id, :job_id, :user_id, 'explicit_download', "
-                        "'active', now())",
-                        {"id": uuid.uuid4(), "job_id": job_id, "user_id": user_id},
-                    ),
-                ]
+        for user_index, video_id in plan:
+            user_id = user_ids[user_index]
+            track_id, job_id = uuid.uuid4(), uuid.uuid4()
+            statements += [
+                (
+                    "INSERT INTO track (id, title, title_normalized, primary_artist_id, "
+                    "duration_ms_canonical, version_type, explicitness, version_label, "
+                    "is_official_audio, variant_key, normalizer_version, created_at) "
+                    "VALUES (:id, 'T', 't', :artist_id, :duration_ms, 'original', "
+                    "'explicit', '', true, :variant_key, 1, now())",
+                    {
+                        "id": track_id,
+                        "artist_id": artist_id,
+                        "duration_ms": _TRACK_DURATION_MS,
+                        "variant_key": video_id,
+                    },
+                ),
+                (
+                    "INSERT INTO track_recording (id, track_id, video_id, confidence) "
+                    "VALUES (:id, :track_id, :video_id, 'asserted')",
+                    {"id": uuid.uuid4(), "track_id": track_id, "video_id": video_id},
+                ),
+                (
+                    "INSERT INTO acquisition_job (id, track_id, variant_key, state) "
+                    "VALUES (:id, :track_id, :variant_key, 'queued')",
+                    {"id": job_id, "track_id": track_id, "variant_key": video_id},
+                ),
+                (
+                    "INSERT INTO job_requester (id, job_id, user_id, origin, state, "
+                    "requested_at) VALUES (:id, :job_id, :user_id, 'explicit_download', "
+                    "'active', now())",
+                    {"id": uuid.uuid4(), "job_id": job_id, "user_id": user_id},
+                ),
+            ]
         run_sql(self.settings, statements)
-        self.seeded_job_count = users * jobs_per_user
+        self.seeded_job_count = len(plan)
 
     def run_selectors_until_drained(self, selector_count: int) -> None:
         """Lanza los selectores y espera a que no quede ningún job sin terminar."""
@@ -496,12 +527,91 @@ class SchedulerRepetition:
         finally:
             self._fleet.stop(handles, stop_event)
 
+    def configure_brake(self, **overrides: int | float) -> None:
+        """`configure` más los valores del freno a segundos (`BRAKE_CONFIGURATION`)."""
+        self.configure(**{**BRAKE_CONFIGURATION, **overrides})
+
+    def hold_jobs(self, video_ids: list[str]) -> None:
+        """Aparta jobs de la reclamación (`next_attempt_at` a una hora vista)."""
+        self._set_next_attempt_at(video_ids, "now() + interval '1 hour'")
+
+    def release_jobs(self, video_ids: list[str]) -> None:
+        self._set_next_attempt_at(video_ids, "NULL")
+
+    def _set_next_attempt_at(self, video_ids: list[str], value_sql: str) -> None:
+        run_sql(
+            self.settings,
+            [
+                (
+                    f"UPDATE acquisition_job SET next_attempt_at = {value_sql} "
+                    "WHERE variant_key = ANY(:video_ids)",
+                    {"video_ids": video_ids},
+                )
+            ],
+        )
+
+    def job_id_of(self, video_id: str) -> uuid.UUID:
+        return query_rows(
+            self.settings,
+            "SELECT id FROM acquisition_job WHERE variant_key = :video_id",
+            {"video_id": video_id},
+        )[0]["id"]
+
+    def scheduler_row(self) -> dict:
+        return query_rows(
+            self.settings,
+            "SELECT brake_level, brake_until, brake_reason, clean_since_brake, last_signal_at, "
+            "brake_signal_jobs, "
+            "extract(epoch FROM (brake_until - last_signal_at)) AS brake_span_s, "
+            "clock_timestamp() AS db_now FROM acquisition_scheduler WHERE id = 1",
+        )[0]
+
+    def new_event(self) -> Any:
+        return self._fleet.new_event()
+
+    def start_selectors(
+        self, selector_count: int, config: SelectorConfig
+    ) -> tuple[list[SelectorHandle], Any]:
+        return self._fleet.start(selector_count, self._work_dir, config)
+
+    def stop_selectors(self, handles: list[SelectorHandle], stop_event: Any) -> None:
+        self._fleet.stop(handles, stop_event)
+
+    def wait_until(
+        self,
+        description: str,
+        condition: Any,
+        handles: list[SelectorHandle],
+        timeout_seconds: float | None = None,
+    ) -> Any:
+        """Sondea `condition()` hasta que devuelve algo verdadero; falla al vencer
+        `timeout_seconds` (o el plazo de la repetición) o si un selector muere solo.
+        Devuelve lo que devolvió."""
+        own_deadline = None if timeout_seconds is None else time.monotonic() + timeout_seconds
+        while True:
+            result = condition()
+            if result:
+                return result
+            dead = [h.pid for h in handles if not h.process.is_alive()]
+            if dead:
+                pytest.fail(f"un selector murió solo (pid {dead}) esperando: {description}")
+            if own_deadline is not None and time.monotonic() > own_deadline:
+                pytest.fail(f"pasaron {timeout_seconds:.0f} s esperando: {description}")
+            if time.monotonic() > self._deadline:
+                pytest.fail(
+                    f"plazo de repetición vencido ({REPETITION_DEADLINE_SECONDS:.0f} s) "
+                    f"esperando: {description}"
+                )
+            time.sleep(0.02)
+
     def attempts(self) -> list[dict]:
         """Intentos por `started_at`, con ambos extremos del reloj de la base."""
         return query_rows(
             self.settings,
-            "SELECT job_id, attempt_no, worker_id, started_at, ended_at "
-            "FROM job_attempt ORDER BY started_at, job_id",
+            "SELECT attempt.job_id, job.variant_key AS video_id, attempt.attempt_no, "
+            "attempt.worker_id, attempt.started_at, attempt.ended_at, attempt.error_class "
+            "FROM job_attempt AS attempt JOIN acquisition_job AS job ON job.id = attempt.job_id "
+            "ORDER BY attempt.started_at, attempt.job_id",
         )
 
     def assert_every_active_requester_has_scheduler_state(self) -> None:
