@@ -159,3 +159,62 @@ async def _dispose_app_engines(monkeypatch: pytest.MonkeyPatch):
     yield
     for engine in created:
         await engine.dispose()
+
+
+_UNPACED_SCHEDULER_COLUMNS = {
+    "max_parallel_jobs": 4,
+    "per_user_slot_share": 0.5,
+    "start_interval_ms": 0,
+    "start_jitter": 0,
+    "admin_priority_max_share": 0.5,
+    "max_queue_wait_s": 3600,
+    "claim_scan_limit": 16,
+}
+
+
+@pytest.fixture
+async def unpaced_scheduler(test_db_env: Settings):
+    """Quita el ritmo y el freno del planificador mientras dura la prueba (S3a).
+
+    Desde que el worker reclama con `melora_claim_jobs`, el ritmo por defecto
+    (20 s entre arranques) y el estado que dejó la prueba anterior hacen que una
+    reclamación devuelva la centinela en vez del job. Las pruebas del worker que
+    quieren «reclamar ya» piden esta fixture; restaura los ajustes al terminar.
+    """
+    engine = create_async_engine(test_db_env.owner_database_url, poolclass=NullPool)
+    names = list(_UNPACED_SCHEDULER_COLUMNS)
+    reset_state = (
+        "UPDATE acquisition_scheduler SET next_start_not_before = NULL, brake_level = 0, "
+        "brake_until = NULL, brake_reason = NULL, clean_since_brake = 0, last_signal_at = NULL, "
+        "brake_signal_jobs = '{}', unavailable_streak_jobs = '{}', admin_paused_at = NULL "
+        "WHERE id = 1"
+    )
+    try:
+        async with engine.begin() as connection:
+            original = (
+                await connection.execute(
+                    text("SELECT " + ", ".join(names) + " FROM acquisition_scheduler WHERE id = 1")
+                )
+            ).one()
+            await connection.execute(text(reset_state))
+            await connection.execute(
+                text(
+                    "UPDATE acquisition_scheduler SET "
+                    + ", ".join(f"{name} = :{name}" for name in names)
+                    + " WHERE id = 1"
+                ),
+                _UNPACED_SCHEDULER_COLUMNS,
+            )
+        yield
+        async with engine.begin() as connection:
+            await connection.execute(text(reset_state))
+            await connection.execute(
+                text(
+                    "UPDATE acquisition_scheduler SET "
+                    + ", ".join(f"{name} = :{name}" for name in names)
+                    + " WHERE id = 1"
+                ),
+                dict(zip(names, original, strict=True)),
+            )
+    finally:
+        await engine.dispose()

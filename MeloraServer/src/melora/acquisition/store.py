@@ -439,9 +439,8 @@ async def retry_failed_job(connection: AsyncConnection, *, job_id: uuid.UUID) ->
 
     `attempts = 0` es intencional (ADR-0005 §8): es el presupuesto de
     reintentos, no el ordinal del historial de `job_attempt`. Ese ordinal
-    (`attempt_no`) no se deriva de este contador -- ver el comentario de
-    `worker._INSERT_JOB_ATTEMPT_SQL` sobre por qué confundir los dos producía
-    `UniqueViolationError` al reintentar un job que ya tenía intentos.
+    (`attempt_no`) no se deriva de este contador: lo asigna
+    `melora_claim_jobs` a partir del historial de `job_attempt`.
     """
     await connection.execute(_RETRY_FAILED_JOB_SQL, {"job_id": job_id})
 

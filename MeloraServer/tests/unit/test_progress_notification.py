@@ -173,7 +173,8 @@ async def test_el_worker_avisa_por_cada_punto_y_no_escribe_la_fila(
     (el aviso desaparece) o volver a escribir la fila por tick (aparece el
     `UPDATE` de progreso).
     """
-    _patch_claim_and_input(monkeypatch, _claimed())
+    claimed = _claimed()
+    _patch_claim_and_input(monkeypatch, claimed)
     sent = _Sent()
 
     async def record_send(engine: Any, payload: str) -> None:
@@ -197,7 +198,7 @@ async def test_el_worker_avisa_por_cada_punto_y_no_escribe_la_fila(
     assert sent.payloads[-1]["b"] == 5 and sent.payloads[-1]["t"] == 1000
     seqs = [p["s"] for p in sent.payloads]
     assert seqs == sorted(seqs) and len(set(seqs)) == len(seqs) and seqs[0] == 1
-    assert {p["a"] for p in sent.payloads} == {1}
+    assert {p["a"] for p in sent.payloads} == {claimed.attempt_no}
 
 
 async def test_un_pg_notify_roto_no_mata_la_descarga(

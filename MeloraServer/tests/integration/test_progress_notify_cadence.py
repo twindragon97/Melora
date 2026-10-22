@@ -43,7 +43,7 @@ from tests.integration.test_acquisition_worker_chain import (
     _owner_execute,
 )
 
-pytestmark = pytest.mark.asyncio
+pytestmark = [pytest.mark.asyncio, pytest.mark.usefixtures("unpaced_scheduler")]
 
 _POINT_COUNT = 20
 _EMISSION_SECONDS = 5.0

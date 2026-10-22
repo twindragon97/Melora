@@ -62,7 +62,7 @@ from melora.data.migrate import apply_migrations
 from melora.platform.config import Settings
 from melora.providers.audio_source import AudioSourceError
 
-pytestmark = pytest.mark.asyncio
+pytestmark = [pytest.mark.asyncio, pytest.mark.usefixtures("unpaced_scheduler")]
 
 #: Mismo conjunto que `test_acquisition_convergence.py`: la cola de admisión
 #: depende del catálogo, y las tres pruebas de este fichero tocan
@@ -268,19 +268,31 @@ async def _insert_queued_job(
         ),
         {"id": job_id, "track_id": track_id, "variant_key": variant_key},
     )
+    # Desde S3a la reclamación es `melora_claim_jobs` (ADR-0028 §2.3): sólo
+    # reclama jobs con un solicitante `active`, y a ese solicitante le cobra.
+    user_id = uuid.uuid4()
+    await connection.execute(
+        text(
+            "INSERT INTO app_user (id, username, email, display_name, password_hash, "
+            "role, status, created_at, updated_at) "
+            "VALUES (:id, :username, :email, 'Worker Chain', "
+            "'$argon2id$v=19$m=19456,t=2,p=1$c2FsdHNhbHRzYWx0$aGFzaGhhc2hoYXNo', "
+            "'listener', 'active', now(), now())"
+        ),
+        {
+            "id": user_id,
+            "username": f"acq-job-{user_id.hex[:12]}",
+            "email": f"acq-job-{user_id.hex[:12]}@example.test",
+        },
+    )
+    await connection.execute(
+        text(
+            "INSERT INTO job_requester (id, job_id, user_id, origin, state, requested_at) "
+            "VALUES (:id, :job_id, :user_id, 'explicit_download', 'active', now())"
+        ),
+        {"id": uuid.uuid4(), "job_id": job_id, "user_id": user_id},
+    )
     return job_id
-
-
-async def _open_attempt(worker_engine: AsyncEngine, job_id: uuid.UUID) -> None:
-    """Deja un `job_attempt` abierto, como el de un worker que murio sin cerrarlo."""
-    async with worker_engine.begin() as connection:
-        await connection.execute(
-            text(
-                "INSERT INTO job_attempt (id, job_id, attempt_no, worker_id) "
-                "VALUES (:id, :job_id, 1, 'reaper-test')"
-            ),
-            {"id": uuid.uuid4(), "job_id": job_id},
-        )
 
 
 async def _insert_user(settings: Settings, *, suffix: str) -> uuid.UUID:
@@ -486,12 +498,10 @@ async def test_reaper_recupera_lease_vencido_y_envenena_tras_el_tope(
             await owner_engine.dispose()
 
         claimed_requeue = await worker_module._claim_next_job(
-            worker_engine, worker_id="reaper-test", lease_ttl=timedelta(seconds=120), clock=lambda: now
+            worker_engine, worker_id="reaper-test", lease_ttl=timedelta(seconds=120)
         )
         assert claimed_requeue is not None
         assert claimed_requeue.id == job_requeue_id
-
-        await _open_attempt(worker_engine, job_requeue_id)
 
         requeue_job_dir = tmp_jobs_root / str(job_requeue_id)
         requeue_job_dir.mkdir(parents=True)
@@ -528,12 +538,10 @@ async def test_reaper_recupera_lease_vencido_y_envenena_tras_el_tope(
             await owner_engine.dispose()
 
         claimed_poison = await worker_module._claim_next_job(
-            worker_engine, worker_id="reaper-test", lease_ttl=timedelta(seconds=120), clock=lambda: now
+            worker_engine, worker_id="reaper-test", lease_ttl=timedelta(seconds=120)
         )
         assert claimed_poison is not None
         assert claimed_poison.id == job_poison_id
-
-        await _open_attempt(worker_engine, job_poison_id)
 
         poison_job_dir = tmp_jobs_root / str(job_poison_id)
         poison_job_dir.mkdir(parents=True)
@@ -878,7 +886,7 @@ async def test_fencing_en_mark_failed_lo_impone_postgres_de_verdad(
             worker_id="worker-zombi",
         )
         claimed = worker_module.ClaimedJob(
-            id=job_id, track_id=track_id, variant_key="fencing-failed", attempts=0
+            id=job_id, track_id=track_id, variant_key="fencing-failed", attempts=0, attempt_no=1
         )
         await acquisition_worker._finish_failure(
             claimed,

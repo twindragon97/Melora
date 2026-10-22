@@ -413,13 +413,6 @@ class _RecordingConnection:
     ) -> None:
         self.calls: list[tuple[str, dict[str, Any]]] = []
         self._expired_lease_rows = list(expired_lease_rows or [])
-        # H1: `_INSERT_JOB_ATTEMPT_SQL` ahora calcula `attempt_no` con un
-        # `RETURNING` sobre `COALESCE(MAX(attempt_no), 0) + 1` -- este doble
-        # no tiene una tabla `job_attempt` de verdad contra la que calcularlo,
-        # así que simula el mismo resultado con un contador local: cada
-        # llamada real a esa sentencia habría insertado una fila más, así que
-        # el ordinal siguiente es sencillamente "cuántas veces se llamó".
-        self._next_attempt_no = 1
         # H-4: si `False`, cualquiera de `_FENCED_STATEMENTS` (ver su
         # comentario arriba sobre por qué se reconocen por identidad y no por
         # texto) simula "el job ya tiene otro `locked_by`": devuelve
@@ -433,10 +426,6 @@ class _RecordingConnection:
         if "SELECT id, attempts, lease_recoveries" in sql_text:
             row = self._expired_lease_rows.pop(0) if self._expired_lease_rows else None
             return _ExecResult(row)
-        if "INSERT INTO job_attempt" in sql_text:
-            attempt_no = self._next_attempt_no
-            self._next_attempt_no += 1
-            return _ExecResult(scalar=attempt_no)
         if any(stmt is fenced for fenced in _FENCED_STATEMENTS):
             return _ExecResult(rowcount=1 if self._fenced_writes_match else 0)
         return _ExecResult(None)
@@ -500,7 +489,9 @@ class _FakeAudioSource:
 
 
 def _claimed(attempts: int = 0) -> ClaimedJob:
-    return ClaimedJob(id=uuid.uuid4(), track_id=uuid.uuid4(), variant_key="default", attempts=attempts)
+    return ClaimedJob(
+        id=uuid.uuid4(), track_id=uuid.uuid4(), variant_key="default", attempts=attempts, attempt_no=7
+    )
 
 
 def _patch_claim_and_input(
@@ -821,7 +812,7 @@ async def test_el_heartbeat_renueva_el_lease_y_se_cancela_al_acabar_el_intento(
             )
         ),
     )
-    renew_mock = AsyncMock()
+    renew_mock = AsyncMock(return_value=True)
     monkeypatch.setattr(worker, "_renew_lease", renew_mock)
     engine = _RecordingEngine()
 
@@ -838,6 +829,7 @@ async def test_el_heartbeat_renueva_el_lease_y_se_cancela_al_acabar_el_intento(
     tasks_after = asyncio.all_tasks()
 
     assert renew_mock.await_count >= 1
+    assert renew_mock.await_args.kwargs["attempt_no"] == claimed.attempt_no
     assert tasks_after - tasks_before == set()
     assert engine.has_call("state = 'available'")
 

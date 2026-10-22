@@ -42,7 +42,7 @@ decisión vigente para esa parte.
 ### Por qué la descarga nunca puede ocurrir dentro de la transacción de reclamación
 
 `_claim_next_job` abre su propia transacción (`async with engine.begin()`),
-hace el `SELECT ... FOR UPDATE SKIP LOCKED` y el `UPDATE` condicional dentro
+llama a `melora_claim_jobs` (que elige, cobra, marca y abre el intento) dentro
 de ella, y **termina la función ahí** -- el `async with` se cierra (y por
 tanto confirma) antes de que la función devuelva. Quien llama
 (`AcquisitionWorker.run_once`) sólo ve el resultado ya confirmado y entonces,
@@ -71,7 +71,7 @@ from pathlib import Path
 from typing import Awaitable, Callable
 
 from sqlalchemy import text
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.exc import DBAPIError, SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from melora.acquisition import store
@@ -131,6 +131,9 @@ class ClaimedJob:
     variant_key: str
     #: Intentos **ya consumidos** antes de este (0 la primera vez).
     attempts: int
+    #: Ordinal del `job_attempt` que `melora_claim_jobs` ya insertó para esta
+    #: reclamación; ata la lease, el informe y los cierres a este intento.
+    attempt_no: int
 
 
 @dataclass(frozen=True, slots=True)
@@ -413,25 +416,33 @@ class LatestProgressWriter:
 
 # --- SQL de este módulo (ver el docstring de arriba sobre por qué aquí) ----
 
-_SELECT_CLAIMABLE_JOB_ID_SQL = text(
-    "SELECT id FROM acquisition_job "
-    "WHERE state = 'queued' AND (next_attempt_at IS NULL OR next_attempt_at <= :now) "
-    "ORDER BY next_attempt_at NULLS FIRST, first_eligible_at ASC "
-    "LIMIT 1 "
-    "FOR UPDATE SKIP LOCKED"
+#: ADR-0028 §2.3: la función elige, cobra, marca `downloading` e inserta el
+#: `job_attempt` en la misma transacción. Con `p_max = 1` (el worker multi-slot
+#: es S4) devuelve una fila con `job_id` o la **centinela** (`job_id` NULL) con
+#: la espera sugerida.
+_CLAIM_JOBS_SQL = text(
+    "SELECT job_id, track_id, variant_key, attempts, attempt_no, retry_after_ms "
+    "FROM melora_claim_jobs(:worker_id, 1, :lease_ttl)"
 )
 
-#: Reclamación **condicional** (`WHERE ... AND state = 'queued'`), tal y como
-#: pide el encargo, aunque el `SELECT ... FOR UPDATE SKIP LOCKED` de arriba ya
-#: garantiza que ninguna otra transacción tiene la fila bloqueada: es
-#: defensa en profundidad barata, no la garantía principal.
-_CLAIM_JOB_SQL = text(
-    "UPDATE acquisition_job SET "
-    "  state = 'downloading', phase = 'probing', "
-    "  locked_by = :worker_id, lease_expires_at = :lease_expires_at "
-    "WHERE id = :job_id AND state = 'queued' "
-    "RETURNING id, track_id, variant_key, attempts"
-)
+_LOCK_NOT_AVAILABLE_SQLSTATE = "55P03"
+_DEADLOCK_DETECTED_SQLSTATE = "40P01"
+#: `RAISE ... USING ERRCODE = 'MLR09'`: falta la fila del estado del planificador.
+_SCHEDULER_STATE_MISSING_SQLSTATE = "MLR09"
+
+
+@dataclass(frozen=True, slots=True)
+class NothingToClaim:
+    """No hay nada que reclamar ahora. `retry_after_seconds` es la espera que
+    sugiere la función; `None` significa «sondeo normal» (pausa del admin,
+    contención de locks o error de la función).
+    """
+
+    retry_after_seconds: float | None
+
+
+def _sqlstate(exc: DBAPIError) -> str:
+    return str(getattr(exc.orig, "sqlstate", "") or "").upper()
 
 
 async def _claim_next_job(
@@ -439,75 +450,77 @@ async def _claim_next_job(
     *,
     worker_id: str,
     lease_ttl: timedelta,
-    clock: Callable[[], datetime],
-) -> ClaimedJob | None:
-    """Reclama el próximo job elegible, o `None` si no hay ninguno.
+) -> ClaimedJob | NothingToClaim:
+    """Reclama el próximo job elegible con `melora_claim_jobs`.
 
-    Toda la reclamación -- `SELECT ... FOR UPDATE SKIP LOCKED` y el `UPDATE`
-    condicional -- ocurre dentro de esta única transacción, que se confirma
-    al salir del `async with`. La función **no** descarga nada: quien llama
-    recibe ya el resultado confirmado y decide, aparte, cuándo empezar a
-    descargar (ver el docstring del módulo).
+    Toda la reclamación ocurre dentro de la función, en la única transacción
+    de esta llamada, que se confirma al salir del `async with`. La función
+    **no** descarga nada: quien llama recibe ya el resultado confirmado y
+    decide, aparte, cuándo empezar a descargar (ver el docstring del módulo).
+
+    `55P03` y `40P01` (ADR-0028 §2.5) son contención esperada, no un fallo:
+    equivalen a «vacío, reintentar tras el sondeo» y no se registran. `MLR09`
+    sí se registra (sólo el código, sin más datos). Cualquier otro error se
+    propaga.
     """
-    now = clock()
-    async with engine.begin() as connection:
-        candidate_id = await connection.scalar(
-            _SELECT_CLAIMABLE_JOB_ID_SQL, {"now": now}
-        )
-        if candidate_id is None:
-            return None
-        row = (
-            await connection.execute(
-                _CLAIM_JOB_SQL,
-                {
-                    "worker_id": worker_id,
-                    "lease_expires_at": now + lease_ttl,
-                    "job_id": candidate_id,
-                },
+    try:
+        async with engine.begin() as connection:
+            row = (
+                await connection.execute(
+                    _CLAIM_JOBS_SQL, {"worker_id": worker_id, "lease_ttl": lease_ttl}
+                )
+            ).one()
+    except DBAPIError as exc:
+        sqlstate = _sqlstate(exc)
+        if sqlstate in (_LOCK_NOT_AVAILABLE_SQLSTATE, _DEADLOCK_DETECTED_SQLSTATE):
+            return NothingToClaim(retry_after_seconds=None)
+        if sqlstate == _SCHEDULER_STATE_MISSING_SQLSTATE:
+            logger.error(
+                "melora_claim_jobs falló: falta el estado del planificador (sqlstate=%s)",
+                sqlstate,
             )
-        ).one_or_none()
-        if row is None:
-            # Entre el SELECT y el UPDATE alguien más movió la fila fuera de
-            # `queued` -- no debería ser alcanzable bajo `FOR UPDATE SKIP
-            # LOCKED` (nadie más puede tener la fila bloqueada a la vez), pero
-            # tratarlo como "no había nada que reclamar" es más honesto que
-            # asumir que `row` existe.
-            return None
-        return ClaimedJob(
-            id=row.id,
-            track_id=row.track_id,
-            variant_key=row.variant_key,
-            attempts=row.attempts,
+            return NothingToClaim(retry_after_seconds=None)
+        raise
+    if row.job_id is None:
+        retry_after_ms = row.retry_after_ms
+        return NothingToClaim(
+            retry_after_seconds=None if retry_after_ms is None else retry_after_ms / 1000
         )
-
-
-_RENEW_LEASE_SQL = text(
-    "UPDATE acquisition_job SET lease_expires_at = :lease_expires_at "
-    "WHERE id = :job_id AND locked_by = :worker_id"
-)
+    return ClaimedJob(
+        id=row.job_id,
+        track_id=row.track_id,
+        variant_key=row.variant_key,
+        attempts=row.attempts,
+        attempt_no=row.attempt_no,
+    )
 
 
 async def _renew_lease(
     engine: AsyncEngine,
     *,
     job_id: uuid.UUID,
+    attempt_no: int,
     worker_id: str,
     lease_ttl: timedelta,
-    clock: Callable[[], datetime],
-) -> None:
-    """Escritura sobre la propia fila, sin tomar ningún lock del planificador
-    (ADR-0005 §9): no hay `SELECT ... FOR UPDATE` aquí, sólo un `UPDATE`
-    acotado por `id` y `locked_by`.
+) -> bool:
+    """Renueva con `melora_renew_lease`, atada al intento. `False` = la lease
+    ya no es de este intento (el reaper o otro worker se la llevó).
     """
     async with engine.begin() as connection:
-        await connection.execute(
-            _RENEW_LEASE_SQL,
-            {
-                "job_id": job_id,
-                "worker_id": worker_id,
-                "lease_expires_at": clock() + lease_ttl,
-            },
+        return bool(
+            await connection.scalar(
+                _RENEW_LEASE_SQL,
+                {
+                    "worker_id": worker_id,
+                    "job_id": job_id,
+                    "attempt_no": attempt_no,
+                    "lease_ttl": lease_ttl,
+                },
+            )
         )
+
+
+_RENEW_LEASE_SQL = text("SELECT melora_renew_lease(:worker_id, :job_id, :attempt_no, :lease_ttl)")
 
 
 #: H-4, extensión (pregunta respondida en este encargo): ¿también aquí, que
@@ -619,30 +632,6 @@ _MARK_FAILED_BY_REAPER_SQL = text(
     "  failure_class = :failure_class, failure_reason = :failure_reason, "
     "  terminal_at = :now, locked_by = NULL, lease_expires_at = NULL "
     "WHERE id = :job_id"
-)
-
-#: H1 (revisión de M13): `attempt_no` es el ordinal del historial de
-#: `job_attempt` (su clave, junto con `job_id` -- `ux_job_attempt_no_per_job`,
-#: migración `0016`), y **no** se puede derivar de `acquisition_job.attempts`.
-#: Ese contador es el presupuesto de reintentos (ADR-0005 §8) y
-#: `store.retry_failed_job` lo pone a 0 en cada "Try again" a propósito; un
-#: job `failed` reencolado así ya tiene al menos una fila en `job_attempt`
-#: (la de su intento fallido), así que `attempts + 1` volvía a dar
-#: `attempt_no=1` y chocaba con ella (`UniqueViolationError`), dejando el job
-#: `downloading` con lease hasta que el reaper lo recuperaba para repetir el
-#: mismo choque. Aquí se deriva del propio historial:
-#: `COALESCE(MAX(attempt_no), 0) + 1` sobre las filas de este `job_id`,
-#: calculado e insertado en la misma sentencia para no abrir una ventana
-#: entre leer el máximo y escribirlo.
-_LOCK_JOB_FOR_ATTEMPT_SQL = text(
-    "SELECT id FROM acquisition_job WHERE id = :job_id FOR UPDATE"
-)
-
-_INSERT_JOB_ATTEMPT_SQL = text(
-    "INSERT INTO job_attempt (id, job_id, attempt_no, worker_id, source_ref) "
-    "SELECT :id, :job_id, COALESCE(MAX(attempt_no), 0) + 1, :worker_id, :source_ref "
-    "FROM job_attempt WHERE job_id = :job_id "
-    "RETURNING attempt_no"
 )
 
 _FINISH_JOB_ATTEMPT_SQL = text(
@@ -759,6 +748,13 @@ class AcquisitionWorker:
     async def run_once(self) -> bool:
         """Reclama como mucho un job y lo procesa hasta un estado terminal o
         hasta que vuelve a `queued`. Devuelve si había algo que reclamar.
+        """
+        return await self._claim_and_process() is None
+
+    async def _claim_and_process(self) -> float | None:
+        """Devuelve `None` si procesó un job, o los segundos a esperar antes
+        de volver a reclamar (la espera sugerida por la centinela, acotada por
+        el sondeo normal).
 
         Cualquier excepción **no clasificada** (de red a la base de datos, o
         un error de programación) se deja propagar tras registrarla: el job
@@ -766,63 +762,36 @@ class AcquisitionWorker:
         -- no se inventa aquí una clase de fallo para un error que
         `youtube_music_audio.py`/`publication.py` no clasificaron.
         """
-        claimed = await _claim_next_job(
+        poll_seconds = self._settings.job_poll_interval_seconds
+        claim = await _claim_next_job(
             self._engine,
             worker_id=self._worker_id,
             lease_ttl=timedelta(seconds=self._settings.lease_ttl_seconds),
-            clock=self._clock,
         )
-        if claimed is None:
-            return False
+        if isinstance(claim, NothingToClaim):
+            if claim.retry_after_seconds is None:
+                return poll_seconds
+            return min(max(claim.retry_after_seconds, 0.0), poll_seconds)
 
         try:
-            await self._process_claimed_job(claimed)
+            await self._process_claimed_job(claim)
         except Exception:
             logger.exception(
                 "El job %s falló sin clasificar; se deja al reaper (job_id=%s, "
-                "intentos_consumidos_antes_de_este=%d)",
-                claimed.id,
-                claimed.id,
-                # No se loguea aquí un `attempt_no` estimado: desde el arreglo
-                # de H1 el ordinal real sale del historial de `job_attempt`
-                # (`COALESCE(MAX(attempt_no), 0) + 1`), no de este contador, y
-                # la excepción puede haber ocurrido antes de que la
-                # transacción que lo calcula llegara a confirmar.
-                claimed.attempts,
+                "attempt_no=%d)",
+                claim.id,
+                claim.id,
+                claim.attempt_no,
             )
             raise
-        return True
+        return None
 
     async def _process_claimed_job(self, claimed: ClaimedJob) -> None:
-        # El `SELECT ... FOR UPDATE` sobre la propia fila del job, dentro de
-        # la misma transacción que el `INSERT`, es lo que impide que dos
-        # workers concurrentes calculen el mismo `attempt_no` para este
-        # `job_id`: en el camino normal nunca hay dos a la vez (el `UPDATE`
-        # condicional de `_claim_next_job` sólo deja ganar a uno), pero un
-        # worker "zombi" -- lease ya vencido y recuperado por el reaper
-        # mientras su `acquire` seguía en curso en segundo plano -- sí podría
-        # llegar tarde a este punto a la vez que el worker que reclamó
-        # después. El lock de fila serializa a ambos: el segundo en llegar
-        # espera a que el primero confirme su `INSERT` antes de leer
-        # `MAX(attempt_no)`, así que siempre ve la fila ya escrita y nunca
-        # repite el ordinal.
-        async with self._engine.begin() as connection:
-            await connection.execute(_LOCK_JOB_FOR_ATTEMPT_SQL, {"job_id": claimed.id})
-            attempt_no = (
-                await connection.execute(
-                    _INSERT_JOB_ATTEMPT_SQL,
-                    {
-                        "id": uuid.uuid4(),
-                        "job_id": claimed.id,
-                        "worker_id": self._worker_id,
-                        "source_ref": None,
-                    },
-                )
-            ).scalar_one()
-
-        heartbeat_task = asyncio.create_task(self._heartbeat_loop(claimed.id))
+        heartbeat_task = asyncio.create_task(
+            self._heartbeat_loop(claimed.id, claimed.attempt_no)
+        )
         try:
-            await self._run_attempt(claimed, attempt_no=attempt_no)
+            await self._run_attempt(claimed, attempt_no=claimed.attempt_no)
         finally:
             heartbeat_task.cancel()
             try:
@@ -830,28 +799,38 @@ class AcquisitionWorker:
             except asyncio.CancelledError:
                 pass
 
-    async def _heartbeat_loop(self, job_id: uuid.UUID) -> None:
-        """Renueva el lease cada `heartbeat_interval_seconds` hasta que se
+    async def _heartbeat_loop(self, job_id: uuid.UUID, attempt_no: int) -> None:
+        """Renueva la lease cada `heartbeat_interval_seconds` hasta que se
         cancela (ADR-0005 §9: `lease_ttl / 4` en los valores de arranque).
 
-        Una renovación que falla se registra y el bucle sigue: si el fallo
-        persiste, el lease termina venciendo y el reaper recupera el job --
-        el mismo camino que un worker que de verdad cayó, que es justo la
-        garantía que el reaper existe para dar.
+        Una renovación que falla por la base de datos se registra y el bucle
+        sigue: si el fallo persiste, la lease termina venciendo y el reaper
+        recupera el job. Si `melora_renew_lease` devuelve `False`, la lease
+        ya no es de este intento: no es un fallo de base de datos, y renovar
+        de nuevo no cambiaría nada, así que el bucle termina.
         """
         lease_ttl = timedelta(seconds=self._settings.lease_ttl_seconds)
         while True:
             await asyncio.sleep(self._settings.heartbeat_interval_seconds)
             try:
-                await _renew_lease(
+                still_ours = await _renew_lease(
                     self._engine,
                     job_id=job_id,
+                    attempt_no=attempt_no,
                     worker_id=self._worker_id,
                     lease_ttl=lease_ttl,
-                    clock=self._clock,
                 )
             except SQLAlchemyError:
                 logger.exception("No se pudo renovar el lease del job %s", job_id)
+                continue
+            if not still_ours:
+                logger.warning(
+                    "La lease del job %s (attempt_no=%d) ya no es de este worker; "
+                    "se deja de renovar",
+                    job_id,
+                    attempt_no,
+                )
+                return
 
     async def _run_attempt(self, claimed: ClaimedJob, *, attempt_no: int) -> None:
         job_id = claimed.id
@@ -1475,17 +1454,14 @@ class AcquisitionWorker:
         try:
             while not stop_event.is_set():
                 try:
-                    claimed_something = await self.run_once()
+                    wait_seconds = await self._claim_and_process()
                 except Exception:
-                    # Ya se registró dentro de `run_once`; aquí sólo se evita
-                    # que el bucle entero muera por un job roto.
-                    claimed_something = True
-                if not claimed_something:
+                    # Ya se registró dentro de `_claim_and_process`; aquí sólo
+                    # se evita que el bucle entero muera por un job roto.
+                    wait_seconds = None
+                if wait_seconds is not None:
                     try:
-                        await asyncio.wait_for(
-                            stop_event.wait(),
-                            timeout=self._settings.job_poll_interval_seconds,
-                        )
+                        await asyncio.wait_for(stop_event.wait(), timeout=wait_seconds)
                     except TimeoutError:
                         pass
         finally:
