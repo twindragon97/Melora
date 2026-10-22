@@ -602,7 +602,7 @@ async def _is_cancel_requested(engine: AsyncEngine, *, job_id: uuid.UUID) -> boo
 _MARK_AVAILABLE_SQL = text(
     "UPDATE acquisition_job SET "
     "  state = 'available', phase = NULL, resulting_asset_id = :asset_id, "
-    "  terminal_at = :now "
+    "  terminal_at = now() "
     "WHERE id = :job_id AND locked_by = :worker_id AND state = 'downloading' "
     "  AND EXISTS (SELECT 1 FROM job_attempt WHERE job_id = acquisition_job.id "
     "    AND attempt_no = :attempt_no AND ended_at IS NULL)"
@@ -612,7 +612,7 @@ _MARK_FAILED_BY_WORKER_SQL = text(
     "UPDATE acquisition_job SET "
     "  state = 'failed', phase = NULL, attempts = :attempts, "
     "  failure_class = :failure_class, failure_reason = :failure_reason, "
-    "  terminal_at = :now "
+    "  terminal_at = now() "
     "WHERE id = :job_id AND locked_by = :worker_id AND state = 'downloading' "
     "  AND EXISTS (SELECT 1 FROM job_attempt WHERE job_id = acquisition_job.id "
     "    AND attempt_no = :attempt_no AND ended_at IS NULL)"
@@ -621,7 +621,7 @@ _MARK_FAILED_BY_WORKER_SQL = text(
 _MARK_CANCELLED_SQL = text(
     "UPDATE acquisition_job SET "
     "  state = 'cancelled', phase = NULL, "
-    "  terminal_at = :now "
+    "  terminal_at = now() "
     "WHERE id = :job_id AND locked_by = :worker_id AND state = 'downloading' "
     "  AND EXISTS (SELECT 1 FROM job_attempt WHERE job_id = acquisition_job.id "
     "    AND attempt_no = :attempt_no AND ended_at IS NULL)"
@@ -636,13 +636,13 @@ _MARK_FAILED_BY_REAPER_SQL = text(
     "UPDATE acquisition_job SET "
     "  state = 'failed', phase = NULL, attempts = :attempts, "
     "  failure_class = :failure_class, failure_reason = :failure_reason, "
-    "  terminal_at = :now, locked_by = NULL, lease_expires_at = NULL "
+    "  terminal_at = now(), locked_by = NULL, lease_expires_at = NULL "
     "WHERE id = :job_id"
 )
 
 _FINISH_JOB_ATTEMPT_SQL = text(
     "UPDATE job_attempt SET "
-    "  ended_at = :ended_at, error_class = :error_class, "
+    "  ended_at = now(), error_class = :error_class, "
     "  error_detail = :error_detail, bytes_done = :bytes_done "
     "WHERE job_id = :job_id AND attempt_no = :attempt_no AND ended_at IS NULL"
 )
@@ -657,7 +657,7 @@ _FINISH_JOB_ATTEMPT_SQL = text(
 #: `error_detail`.
 _CLOSE_OPEN_ATTEMPTS_AT_REAP_SQL = text(
     "UPDATE job_attempt SET "
-    "  ended_at = :ended_at, error_class = :error_class, "
+    "  ended_at = now(), error_class = :error_class, "
     "  error_detail = :error_detail "
     "WHERE job_id = :job_id AND ended_at IS NULL"
 )
@@ -1002,7 +1002,6 @@ class AcquisitionWorker:
         await _set_phase(self._engine, job_id=job_id, phase=JobPhase.INGESTING, worker_id=self._worker_id)
         if progress_notifier is not None:
             await progress_notifier.notify(phase=JobPhase.INGESTING)
-        now = self._clock()
         async with self._engine.begin() as connection:
             # `publish_audio` mide, valida, hashea y renombra **antes** de
             # escribir ninguna fila (ver su docstring); el `UPDATE` de
@@ -1035,7 +1034,6 @@ class AcquisitionWorker:
                 {
                     "job_id": job_id,
                     "asset_id": published.asset_id,
-                    "now": now,
                     "worker_id": self._worker_id,
                     "attempt_no": attempt_no,
                 },
@@ -1100,7 +1098,6 @@ class AcquisitionWorker:
                 {
                     "job_id": job_id,
                     "attempt_no": attempt_no,
-                    "ended_at": now,
                     "error_class": None,
                     "error_detail": None,
                     # `published.byte_size`, no un `stat()` sobre
@@ -1169,7 +1166,6 @@ class AcquisitionWorker:
         expuesto por ninguna ruta) y nada más.
         """
         job_id = claimed.id
-        now = self._clock()
         logger.debug(
             "job_id=%s failure_class=%s detalle crudo (no persistido): %s",
             job_id,
@@ -1192,7 +1188,7 @@ class AcquisitionWorker:
                     worker_id=self._worker_id,
                     attempt_no=attempt_no,
                     attempts=disposition.attempts,
-                    next_attempt_at=now + disposition.next_attempt_delay,
+                    backoff_seconds=disposition.next_attempt_delay.total_seconds(),
                     failure_class=disposition.failure_class.value,
                     failure_reason=disposition.failure_reason,
                 )
@@ -1206,7 +1202,6 @@ class AcquisitionWorker:
                         "attempts": disposition.attempts,
                         "failure_class": disposition.failure_class.value,
                         "failure_reason": disposition.failure_reason,
-                        "now": now,
                         "worker_id": self._worker_id,
                         "attempt_no": attempt_no,
                     },
@@ -1236,7 +1231,6 @@ class AcquisitionWorker:
                 {
                     "job_id": job_id,
                     "attempt_no": attempt_no,
-                    "ended_at": now,
                     "error_class": failure_class.value,
                     "error_detail": catalog_reason,
                     "bytes_done": 0,
@@ -1274,7 +1268,6 @@ class AcquisitionWorker:
         asset que la pool pudiera aprovechar.
         """
         job_id = claimed.id
-        now = self._clock()
         # Bytes ya en disco en el momento de cancelar, sólo para que
         # `job_attempt` refleje lo que de verdad se llegó a bajar -- se
         # descartan igual que el resto del temporal, esto no es progreso
@@ -1289,7 +1282,6 @@ class AcquisitionWorker:
                 _MARK_CANCELLED_SQL,
                 {
                     "job_id": job_id,
-                    "now": now,
                     "worker_id": self._worker_id,
                     "attempt_no": attempt_no,
                 },
@@ -1315,7 +1307,6 @@ class AcquisitionWorker:
                 {
                     "job_id": job_id,
                     "attempt_no": attempt_no,
-                    "ended_at": now,
                     "error_class": None,
                     "error_detail": "cancelado cooperativamente",
                     "bytes_done": bytes_done,
@@ -1355,18 +1346,17 @@ class AcquisitionWorker:
 
     _SELECT_EXPIRED_LEASE_JOB_SQL = text(
         "SELECT id, attempts, lease_recoveries FROM acquisition_job "
-        "WHERE state = 'downloading' AND lease_expires_at < :now "
+        "WHERE state = 'downloading' AND lease_expires_at < now() "
         "ORDER BY lease_expires_at ASC "
         "LIMIT 1 "
         "FOR UPDATE SKIP LOCKED"
     )
 
     async def _reap_one_expired_lease(self) -> bool:
-        now = self._clock()
         async with self._engine.begin() as connection:
             row = (
                 await connection.execute(
-                    self._SELECT_EXPIRED_LEASE_JOB_SQL, {"now": now}
+                    self._SELECT_EXPIRED_LEASE_JOB_SQL
                 )
             ).one_or_none()
             if row is None:
@@ -1389,7 +1379,6 @@ class AcquisitionWorker:
                     _CLOSE_OPEN_ATTEMPTS_AT_REAP_SQL,
                     {
                         "job_id": job_id,
-                        "ended_at": now,
                         "error_class": FailureClass.POISON.value,
                         "error_detail": _LEASE_EXPIRED_ATTEMPT_DETAIL,
                     },
@@ -1404,7 +1393,6 @@ class AcquisitionWorker:
                             f"lease vencido {disposition.lease_recoveries} veces sin "
                             "dejar nunca un error; job envenenado"
                         ),
-                        "now": now,
                     },
                 )
                 await store.record_job_event(
@@ -1425,7 +1413,6 @@ class AcquisitionWorker:
                     _CLOSE_OPEN_ATTEMPTS_AT_REAP_SQL,
                     {
                         "job_id": job_id,
-                        "ended_at": now,
                         "error_class": FailureClass.TRANSIENT.value,
                         "error_detail": _LEASE_EXPIRED_ATTEMPT_DETAIL,
                     },
@@ -1435,7 +1422,7 @@ class AcquisitionWorker:
                     job_id=job_id,
                     attempts=disposition.attempts,
                     lease_recoveries=disposition.lease_recoveries,
-                    next_attempt_at=now + disposition.next_attempt_delay,
+                    backoff_seconds=disposition.next_attempt_delay.total_seconds(),
                     failure_class=FailureClass.TRANSIENT.value,
                     failure_reason="lease vencido; el worker no renovó a tiempo",
                 )

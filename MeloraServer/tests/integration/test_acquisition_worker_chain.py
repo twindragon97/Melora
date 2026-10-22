@@ -509,8 +509,8 @@ async def test_reaper_recupera_lease_vencido_y_envenena_tras_el_tope(
 
         async with worker_engine.begin() as connection:
             await connection.execute(
-                text("UPDATE acquisition_job SET lease_expires_at = :past WHERE id = :id"),
-                {"past": now - timedelta(seconds=1), "id": job_requeue_id},
+                text("UPDATE acquisition_job SET lease_expires_at = now() - interval '1 second' WHERE id = :id"),
+                {"id": job_requeue_id},
             )
 
         worker_normal = AcquisitionWorker(
@@ -549,8 +549,8 @@ async def test_reaper_recupera_lease_vencido_y_envenena_tras_el_tope(
 
         async with worker_engine.begin() as connection:
             await connection.execute(
-                text("UPDATE acquisition_job SET lease_expires_at = :past WHERE id = :id"),
-                {"past": now - timedelta(seconds=1), "id": job_poison_id},
+                text("UPDATE acquisition_job SET lease_expires_at = now() - interval '1 second' WHERE id = :id"),
+                {"id": job_poison_id},
             )
 
         worker_poison = AcquisitionWorker(
@@ -1109,7 +1109,7 @@ async def test_las_tres_rutas_de_reencolado_limpian_el_progreso(
                 worker_id=retrying_worker_id,
                 attempt_no=1,
                 attempts=1,
-                next_attempt_at=dirty_now + timedelta(seconds=30),
+                backoff_seconds=30.0,
                 failure_class=FailureClass.TRANSIENT.value,
                 failure_reason="corte de red",
             )
@@ -1118,7 +1118,7 @@ async def test_las_tres_rutas_de_reencolado_limpian_el_progreso(
                 job_id=job_lease_id,
                 attempts=1,
                 lease_recoveries=1,
-                next_attempt_at=dirty_now + timedelta(seconds=30),
+                backoff_seconds=30.0,
                 failure_class=FailureClass.TRANSIENT.value,
                 failure_reason="lease vencido; el worker no renovó a tiempo",
             )
@@ -1144,3 +1144,72 @@ async def test_las_tres_rutas_de_reencolado_limpian_el_progreso(
         assert fila["bytes_total"] is None, f"{origen}: no limpió bytes_total"
         assert fila["progress_updated_at"] is None, f"{origen}: no limpió progress_updated_at"
 
+
+
+class _AlwaysFailingAudioSource:
+    """Falla siempre con `TRANSIENT`: el worker reencola con *backoff*."""
+
+    async def probe(self, video_id: str) -> Any:  # pragma: no cover - no usado aquí
+        raise NotImplementedError
+
+    async def acquire(self, request: Any, on_progress: Any = None) -> AcquiredAudio:
+        raise AudioSourceError("corte de red", failure_class=FailureClass.TRANSIENT)
+
+
+async def test_el_reintento_transitorio_deja_next_attempt_at_calculado_por_la_base(
+    test_db_env: Settings, tmp_path: Path
+) -> None:
+    """ADR-0028 §2.6: `next_attempt_at` es `now() + backoff` **del reloj de la
+    base**, no el del worker. Con el reloj del worker un día atrasado, un valor
+    calculado en Python caería en el pasado y el job volvería a ser elegible de
+    inmediato; el de la base queda ~30 s en el futuro.
+    """
+    owner_engine = create_async_engine(test_db_env.owner_database_url, poolclass=NullPool)
+    try:
+        async with owner_engine.begin() as connection:
+            artist_id = await _insert_artist(connection)
+            track_id = await _insert_track_with_recording(
+                connection, artist_id, variant_key="reloj-base", video_id="video-reloj"
+            )
+    finally:
+        await owner_engine.dispose()
+
+    user_id = await _insert_user(test_db_env, suffix="reloj")
+    app_engine = create_async_engine(test_db_env.app_database_url, poolclass=NullPool)
+    worker_engine = create_async_engine(test_db_env.worker_database_url, poolclass=NullPool)
+    try:
+        service = AcquisitionService(
+            engine=app_engine, settings=AcquisitionSettings(max_active_requests_per_user=None)
+        )
+        ensured = await service.ensure_playable(
+            track_id=track_id,
+            variant_key="reloj-base",
+            user_id=user_id,
+            origin=RequesterOrigin.EXPLICIT_DOWNLOAD,
+        )
+        assert ensured.job_id is not None
+
+        skewed_worker = AcquisitionWorker(
+            engine=worker_engine,
+            audio_source=_AlwaysFailingAudioSource(),
+            settings=WorkerSettings(),
+            tmp_jobs_root=tmp_path / "jobs",
+            run_ffprobe=_fake_ffprobe_runner,
+            media_root=tmp_path / "media",
+            random_unit=lambda: 0.5,
+            clock=lambda: datetime.now(timezone.utc) - timedelta(days=1),
+        )
+        assert await skewed_worker.run_once() is True
+    finally:
+        await worker_engine.dispose()
+        await app_engine.dispose()
+
+    filas = await _owner_rows(
+        test_db_env,
+        "SELECT state, "
+        "  EXTRACT(EPOCH FROM (next_attempt_at - clock_timestamp())) AS remaining_seconds "
+        "FROM acquisition_job WHERE id = :id",
+        {"id": ensured.job_id},
+    )
+    assert filas[0]["state"] == "queued"
+    assert 0 < float(filas[0]["remaining_seconds"]) <= 30.0

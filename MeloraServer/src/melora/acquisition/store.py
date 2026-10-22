@@ -18,7 +18,6 @@ import uuid
 import zlib
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import datetime
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
@@ -460,7 +459,7 @@ async def retry_failed_job(connection: AsyncConnection, *, job_id: uuid.UUID) ->
 _RETRY_AFTER_TRANSIENT_FAILURE_SQL = text(
     "UPDATE acquisition_job SET "
     "  state = 'queued', phase = NULL, attempts = :attempts, "
-    "  next_attempt_at = :next_attempt_at, "
+    "  next_attempt_at = now() + make_interval(secs => CAST(:backoff_seconds AS double precision)), "
     "  failure_class = :failure_class, failure_reason = :failure_reason, "
     "  bytes_done = 0, bytes_total = NULL, progress_updated_at = NULL "
     "WHERE id = :job_id AND locked_by = :worker_id AND state = 'downloading' "
@@ -476,7 +475,7 @@ async def retry_job_after_transient_failure(
     worker_id: str,
     attempt_no: int,
     attempts: int,
-    next_attempt_at: datetime,
+    backoff_seconds: float,
     failure_class: str,
     failure_reason: str,
 ) -> bool:
@@ -498,7 +497,7 @@ async def retry_job_after_transient_failure(
             "worker_id": worker_id,
             "attempt_no": attempt_no,
             "attempts": attempts,
-            "next_attempt_at": next_attempt_at,
+            "backoff_seconds": backoff_seconds,
             "failure_class": failure_class,
             "failure_reason": failure_reason,
         },
@@ -510,7 +509,7 @@ _REQUEUE_AFTER_LEASE_EXPIRY_SQL = text(
     "UPDATE acquisition_job SET "
     "  state = 'queued', phase = NULL, attempts = :attempts, "
     "  lease_recoveries = :lease_recoveries, "
-    "  next_attempt_at = :next_attempt_at, "
+    "  next_attempt_at = now() + make_interval(secs => CAST(:backoff_seconds AS double precision)), "
     "  failure_class = :failure_class, failure_reason = :failure_reason, "
     "  bytes_done = 0, bytes_total = NULL, progress_updated_at = NULL, "
     "  locked_by = NULL, lease_expires_at = NULL "
@@ -524,7 +523,7 @@ async def requeue_job_after_lease_expiry(
     job_id: uuid.UUID,
     attempts: int,
     lease_recoveries: int,
-    next_attempt_at: datetime,
+    backoff_seconds: float,
     failure_class: str,
     failure_reason: str,
 ) -> None:
@@ -540,7 +539,7 @@ async def requeue_job_after_lease_expiry(
             "job_id": job_id,
             "attempts": attempts,
             "lease_recoveries": lease_recoveries,
-            "next_attempt_at": next_attempt_at,
+            "backoff_seconds": backoff_seconds,
             "failure_class": failure_class,
             "failure_reason": failure_reason,
         },
