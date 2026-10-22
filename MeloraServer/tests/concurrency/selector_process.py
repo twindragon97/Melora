@@ -112,3 +112,60 @@ def selector_main(
             selector_index, stop_event, work_dir, time.monotonic() + max_lifetime_seconds
         )
     )
+
+
+# ---------------------------------------------------------------------------
+# Selector trampa (G-b, I6 con muerte a mitad)
+# ---------------------------------------------------------------------------
+
+
+async def _run_trap(
+    claimed_count: Any, backend_pid: Any, ready_event: Any, deadline: float
+) -> None:
+    """Reclama con `melora_claim_jobs` y se queda con la transacción abierta y ociosa.
+
+    Nunca hace commit: o lo mata el padre (`Process.kill()`) o sale solo al vencer
+    `deadline`, y entonces la transacción se deshace al cerrar la conexión.
+    """
+    from datetime import timedelta
+
+    from sqlalchemy import text
+    from sqlalchemy.ext.asyncio import create_async_engine
+    from sqlalchemy.pool import NullPool
+
+    from melora.platform.config import load_settings
+
+    settings = load_settings()
+    test_db_name = os.environ.get("MELORA_TEST_DB_NAME")
+    if not test_db_name or settings.db_name != test_db_name or settings.db_name == "melora":
+        raise SystemExit("trampa: la base configurada no es la de pruebas")
+
+    engine = create_async_engine(settings.worker_database_url, poolclass=NullPool)
+    try:
+        async with engine.connect() as connection:
+            rows = (
+                await connection.execute(
+                    text("SELECT job_id FROM melora_claim_jobs(:worker_id, 1, :lease_ttl)"),
+                    {"worker_id": f"cc-trap-{os.getpid()}", "lease_ttl": timedelta(minutes=2)},
+                )
+            ).all()
+            backend_pid.value = (await connection.execute(text("SELECT pg_backend_pid()"))).scalar()
+            claimed_count.value = sum(1 for row in rows if row.job_id is not None)
+            ready_event.set()
+            while time.monotonic() < deadline:
+                await asyncio.sleep(0.05)
+    finally:
+        await engine.dispose()
+
+
+def trap_main(
+    claimed_count: Any,
+    backend_pid: Any,
+    ready_event: Any,
+    max_lifetime_seconds: float,
+) -> None:
+    asyncio.run(
+        _run_trap(
+            claimed_count, backend_pid, ready_event, time.monotonic() + max_lifetime_seconds
+        )
+    )

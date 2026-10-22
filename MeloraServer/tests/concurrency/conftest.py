@@ -44,7 +44,7 @@ from sqlalchemy.pool import NullPool
 
 from melora.data.migrate import apply_migrations
 from melora.platform.config import Settings, load_dotenv_into_environ, load_settings
-from tests.concurrency.selector_process import selector_main
+from tests.concurrency.selector_process import selector_main, trap_main
 
 REPETITIONS = 20
 USER_PREFIX = "cc-"
@@ -262,6 +262,23 @@ class SelectorFleet:
             handles.append(handle)
             self._job.assign(process.pid)
         return handles, stop_event
+
+    def start_trap(self) -> tuple[SelectorHandle, Any, Any, Any]:
+        """Lanza el selector trampa; devuelve `(handle, reclamadas, pid_backend, listo)`."""
+        claimed_count = self._context.Value("i", -1)
+        backend_pid = self._context.Value("i", 0)
+        ready_event = self._context.Event()
+        process = self._context.Process(
+            target=trap_main,
+            args=(claimed_count, backend_pid, ready_event, CHILD_MAX_LIFETIME_SECONDS),
+            daemon=True,
+            name="cc-trap",
+        )
+        process.start()
+        handle = SelectorHandle(-1, process)
+        self._launched.append(handle)
+        self._job.assign(process.pid)
+        return handle, claimed_count, backend_pid, ready_event
 
     def stop(self, handles: list[SelectorHandle], stop_event: Any) -> None:
         stop_event.set()
