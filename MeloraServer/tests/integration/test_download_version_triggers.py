@@ -138,7 +138,10 @@ async def test_latido_y_progreso_no_suben_el_contador_ni_avisan(
         before = await _download_version(test_db_env, seeded.user_id)
         await _drain_for(received, _SILENCE_SECONDS)
 
-        await _as_worker(
+        # La lease la escribe `melora_renew_lease` (definer del propietario), no el
+        # worker (0038): el latido se ejerce con el rol propietario.
+        write = _owner_execute if "lease_expires_at" in assignment else _as_worker
+        await write(
             test_db_env,
             f"UPDATE acquisition_job SET {assignment} WHERE id = :j",
             {"j": seeded.job_id},

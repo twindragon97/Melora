@@ -729,7 +729,7 @@ _MARK_FAILED_BY_REAPER_SQL = text(
     "UPDATE acquisition_job SET "
     "  state = 'failed', phase = NULL, attempts = :attempts, "
     "  failure_class = :failure_class, failure_reason = :failure_reason, "
-    "  terminal_at = now(), locked_by = NULL, lease_expires_at = NULL "
+    "  terminal_at = now() "
     "WHERE id = :job_id"
 )
 

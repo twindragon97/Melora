@@ -2038,7 +2038,7 @@ async def test_0034_disparadores_de_version_worker_rutas_sin_efecto_funciones_y_
         # Latido del lease y progreso: no es un cambio de lo que ve el usuario.
         await _as_worker(
             test_db_env,
-            "UPDATE acquisition_job SET lease_expires_at = now(), bytes_done = 10, "
+            "UPDATE acquisition_job SET bytes_done = 10, "
             "bytes_total = 100, progress_updated_at = now() WHERE id = :j",
             {"j": job_id},
         )

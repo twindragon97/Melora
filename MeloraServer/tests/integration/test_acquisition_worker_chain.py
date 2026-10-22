@@ -507,11 +507,13 @@ async def test_reaper_recupera_lease_vencido_y_envenena_tras_el_tope(
         requeue_job_dir.mkdir(parents=True)
         (requeue_job_dir / "partial.webm").write_bytes(b"incompleto")
 
-        async with worker_engine.begin() as connection:
-            await connection.execute(
-                text("UPDATE acquisition_job SET lease_expires_at = now() - interval '1 second' WHERE id = :id"),
-                {"id": job_requeue_id},
-            )
+        # `melora_worker` ya no escribe la lease (0038): el vencimiento artificial
+        # lo pone el propietario.
+        await _owner_execute(
+            test_db_env,
+            "UPDATE acquisition_job SET lease_expires_at = now() - interval '1 second' WHERE id = :id",
+            {"id": job_requeue_id},
+        )
 
         worker_normal = AcquisitionWorker(
             engine=worker_engine,
@@ -547,11 +549,11 @@ async def test_reaper_recupera_lease_vencido_y_envenena_tras_el_tope(
         poison_job_dir.mkdir(parents=True)
         (poison_job_dir / "partial.webm").write_bytes(b"incompleto")
 
-        async with worker_engine.begin() as connection:
-            await connection.execute(
-                text("UPDATE acquisition_job SET lease_expires_at = now() - interval '1 second' WHERE id = :id"),
-                {"id": job_poison_id},
-            )
+        await _owner_execute(
+            test_db_env,
+            "UPDATE acquisition_job SET lease_expires_at = now() - interval '1 second' WHERE id = :id",
+            {"id": job_poison_id},
+        )
 
         worker_poison = AcquisitionWorker(
             engine=worker_engine,

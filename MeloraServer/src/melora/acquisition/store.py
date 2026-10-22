@@ -511,8 +511,7 @@ _REQUEUE_AFTER_LEASE_EXPIRY_SQL = text(
     "  lease_recoveries = :lease_recoveries, "
     "  next_attempt_at = now() + make_interval(secs => CAST(:backoff_seconds AS double precision)), "
     "  failure_class = :failure_class, failure_reason = :failure_reason, "
-    "  bytes_done = 0, bytes_total = NULL, progress_updated_at = NULL, "
-    "  locked_by = NULL, lease_expires_at = NULL "
+    "  bytes_done = 0, bytes_total = NULL, progress_updated_at = NULL "
     "WHERE id = :job_id"
 )
 

@@ -336,9 +336,11 @@ async def test_al_salir_de_downloading_o_validating_el_job_no_conserva_la_lease(
         assert (state, locked_by) == ("validating", "worker-1")
         assert lease is not None
 
-        # Fuera de ellos, como `melora_worker` (rol real de esta transicion): ni
-        # siquiera una escritura explicita de los campos los conserva.
-        await _as_worker(
+        # Fuera de ellos, ni siquiera una escritura explicita de los campos los
+        # conserva. Con el propietario: desde la 0038 `melora_worker` no puede
+        # escribirlos (lo cubre `test_worker_grants.py`), pero la lease sigue
+        # soltandose en la transicion, que es lo que se ve aqui.
+        await _owner_execute(
             test_db_env,
             f"UPDATE acquisition_job SET state = :s, {extra_set}, locked_by = 'stale', "
             "lease_expires_at = now() + interval '1 hour' WHERE id = :j",
