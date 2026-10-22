@@ -11,9 +11,8 @@ from pathlib import Path
 from alembic.config import Config
 from alembic.script import ScriptDirectory
 from sqlalchemy import text
-from sqlalchemy.ext.asyncio import create_async_engine
-from sqlalchemy.pool import NullPool
 
+from melora.data.engine import create_worker_engine
 from melora.platform.config import Settings
 
 _MIGRATIONS_DIR = Path(__file__).resolve().parent.parent / "migrations"
@@ -35,7 +34,7 @@ async def database_schema_version(settings: Settings) -> str | None:
 
     Devuelve `None` si la tabla todavía no existe (base de datos sin migrar).
     """
-    engine = create_async_engine(settings.worker_database_url, poolclass=NullPool)
+    engine = create_worker_engine(settings)
     try:
         async with engine.connect() as connection:
             table_exists = await connection.scalar(

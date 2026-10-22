@@ -418,12 +418,12 @@ class LatestProgressWriter:
 # --- SQL de este módulo (ver el docstring de arriba sobre por qué aquí) ----
 
 #: ADR-0028 §2.3: la función elige, cobra, marca `downloading` e inserta el
-#: `job_attempt` en la misma transacción. Con `p_max = 1` (el worker multi-slot
-#: es S4) devuelve una fila con `job_id` o la **centinela** (`job_id` NULL) con
-#: la espera sugerida.
+#: `job_attempt` en la misma transacción. Devuelve una fila por job reclamado
+#: (como mucho `:max_jobs`; con ritmo, una por llamada) o la **centinela**
+#: (`job_id` NULL) con la espera sugerida.
 _CLAIM_JOBS_SQL = text(
     "SELECT job_id, track_id, variant_key, attempts, attempt_no, retry_after_ms "
-    "FROM melora_claim_jobs(:worker_id, 1, :lease_ttl)"
+    "FROM melora_claim_jobs(:worker_id, :max_jobs, :lease_ttl)"
 )
 
 _LOCK_NOT_AVAILABLE_SQLSTATE = "55P03"
@@ -532,12 +532,27 @@ async def _claim_next_job(
     worker_id: str,
     lease_ttl: timedelta,
 ) -> ClaimedJob | NothingToClaim:
-    """Reclama el próximo job elegible con `melora_claim_jobs`.
+    """Reclama un solo job (`run_once`)."""
+    result = await _claim_jobs(engine, worker_id=worker_id, lease_ttl=lease_ttl, max_jobs=1)
+    if isinstance(result, NothingToClaim):
+        return result
+    return result[0]
+
+
+async def _claim_jobs(
+    engine: AsyncEngine,
+    *,
+    worker_id: str,
+    lease_ttl: timedelta,
+    max_jobs: int,
+) -> list[ClaimedJob] | NothingToClaim:
+    """Reclama hasta `max_jobs` jobs elegibles con `melora_claim_jobs`.
 
     Toda la reclamación ocurre dentro de la función, en la única transacción
     de esta llamada, que se confirma al salir del `async with`. La función
     **no** descarga nada: quien llama recibe ya el resultado confirmado y
     decide, aparte, cuándo empezar a descargar (ver el docstring del módulo).
+    La lista que vuelve nunca está vacía: sin jobs, es la centinela.
 
     `55P03` y `40P01` (ADR-0028 §2.5) son contención esperada, no un fallo:
     equivalen a «vacío, reintentar tras el sondeo» y no se registran. `MLR09`
@@ -546,11 +561,12 @@ async def _claim_next_job(
     """
     try:
         async with engine.begin() as connection:
-            row = (
+            rows = (
                 await connection.execute(
-                    _CLAIM_JOBS_SQL, {"worker_id": worker_id, "lease_ttl": lease_ttl}
+                    _CLAIM_JOBS_SQL,
+                    {"worker_id": worker_id, "max_jobs": max_jobs, "lease_ttl": lease_ttl},
                 )
-            ).one()
+            ).all()
     except DBAPIError as exc:
         sqlstate = _sqlstate(exc)
         if sqlstate in (_LOCK_NOT_AVAILABLE_SQLSTATE, _DEADLOCK_DETECTED_SQLSTATE):
@@ -562,17 +578,22 @@ async def _claim_next_job(
             )
             return NothingToClaim(retry_after_seconds=None)
         raise
-    if row.job_id is None:
-        retry_after_ms = row.retry_after_ms
-        return NothingToClaim(
-            retry_after_seconds=None if retry_after_ms is None else retry_after_ms / 1000
+    claimed = [
+        ClaimedJob(
+            id=row.job_id,
+            track_id=row.track_id,
+            variant_key=row.variant_key,
+            attempts=row.attempts,
+            attempt_no=row.attempt_no,
         )
-    return ClaimedJob(
-        id=row.job_id,
-        track_id=row.track_id,
-        variant_key=row.variant_key,
-        attempts=row.attempts,
-        attempt_no=row.attempt_no,
+        for row in rows
+        if row.job_id is not None
+    ]
+    if claimed:
+        return claimed
+    retry_after_ms = rows[0].retry_after_ms if rows else None
+    return NothingToClaim(
+        retry_after_seconds=None if retry_after_ms is None else retry_after_ms / 1000
     )
 
 
@@ -1594,34 +1615,95 @@ class AcquisitionWorker:
 
     async def run_forever(self, stop_event: asyncio.Event) -> None:
         """Reclama y procesa jobs hasta el apagado, con el reaper corriendo
-        en su propio ritmo.
+        en su propio ritmo (ADR-0028 §7).
 
-        Un fallo no clasificado de `run_once` (ver su docstring) se registra
-        y el bucle sigue con el siguiente job: un solo job roto de forma
-        imprevista no puede tumbar al proceso entero, igual que
-        `worker/main.py::_run_purge_without_dying` ya protege la purga de
-        auditoría.
+        Un único bucle de reclamación pide `slots libres` jobs a la vez y
+        lanza cada uno en su propia tarea (con su latido y su `attempt_no`).
+        Si tras reclamar quedan slots libres vuelve a llamar sin esperar; con
+        la centinela duerme lo que ella diga, pero despierta antes si un slot
+        se libera. Un fallo no clasificado de un job se registra en su tarea:
+        un solo job roto no puede tumbar al proceso entero, igual que
+        `worker/main.py::_run_purge_without_dying` protege la purga.
+
+        Al parar, los jobs en curso terminan (como hacía el slot único); si
+        es el propio bucle el cancelado, se cancelan y se esperan.
         """
+        slots = self._settings.worker_slots
+        running: set[asyncio.Task[None]] = set()
         reaper_task = asyncio.create_task(self._reaper_loop(stop_event))
         try:
             while not stop_event.is_set():
-                try:
-                    wait_seconds = await self._claim_and_process()
-                except Exception:
-                    # Ya se registró dentro de `_claim_and_process`; aquí sólo
-                    # se evita que el bucle entero muera por un job roto.
-                    wait_seconds = None
-                if wait_seconds is not None:
+                free_slots = slots - len(running)
+                wait_seconds: float | None = None
+                if free_slots > 0:
                     try:
-                        await asyncio.wait_for(stop_event.wait(), timeout=wait_seconds)
-                    except TimeoutError:
-                        pass
+                        claim = await _claim_jobs(
+                            self._engine,
+                            worker_id=self._worker_id,
+                            lease_ttl=timedelta(seconds=self._settings.lease_ttl_seconds),
+                            max_jobs=free_slots,
+                        )
+                    except Exception:
+                        logger.exception("La reclamación de jobs falló; se reintenta")
+                        claim = NothingToClaim(retry_after_seconds=None)
+                    if isinstance(claim, NothingToClaim):
+                        wait_seconds = self._wait_after_empty_claim(claim)
+                    else:
+                        for claimed in claim:
+                            running.add(asyncio.create_task(self._run_slot(claimed)))
+                        if len(running) < slots:
+                            continue
+                await self._wait_for_change(stop_event, running, wait_seconds)
+                running = {task for task in running if not task.done()}
+            if running:
+                await asyncio.gather(*running)
         finally:
+            for task in running:
+                task.cancel()
+            await asyncio.gather(*running, return_exceptions=True)
             reaper_task.cancel()
             try:
                 await reaper_task
             except asyncio.CancelledError:
                 pass
+
+    def _wait_after_empty_claim(self, claim: NothingToClaim) -> float:
+        poll_seconds = self._settings.job_poll_interval_seconds
+        if claim.retry_after_seconds is None:
+            return poll_seconds
+        return min(max(claim.retry_after_seconds, 0.0), poll_seconds)
+
+    @staticmethod
+    async def _wait_for_change(
+        stop_event: asyncio.Event,
+        running: set[asyncio.Task[None]],
+        timeout: float | None,
+    ) -> None:
+        """Espera a la parada, a que termine algún slot o al `timeout`
+        (`None` = sin plazo: sólo despierta por parada o por un slot libre).
+        """
+        stop_waiter = asyncio.create_task(stop_event.wait())
+        try:
+            await asyncio.wait(
+                {stop_waiter, *running},
+                timeout=timeout,
+                return_when=asyncio.FIRST_COMPLETED,
+            )
+        finally:
+            stop_waiter.cancel()
+
+    async def _run_slot(self, claimed: ClaimedJob) -> None:
+        """El cuerpo de un slot: nunca propaga (salvo cancelación)."""
+        try:
+            await self._process_claimed_job(claimed)
+        except Exception:
+            logger.exception(
+                "El job %s falló sin clasificar; se deja al reaper (job_id=%s, "
+                "attempt_no=%d)",
+                claimed.id,
+                claimed.id,
+                claimed.attempt_no,
+            )
 
     async def _reaper_loop(self, stop_event: asyncio.Event) -> None:
         while not stop_event.is_set():

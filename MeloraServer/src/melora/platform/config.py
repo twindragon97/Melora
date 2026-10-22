@@ -986,6 +986,7 @@ WORKER_BACKOFF_CAP_SECONDS_ENV = f"{_ENV_PREFIX}WORKER_BACKOFF_CAP_SECONDS"
 WORKER_BACKOFF_JITTER_FRACTION_ENV = f"{_ENV_PREFIX}WORKER_BACKOFF_JITTER_FRACTION"
 WORKER_RATE_LIMITED_FLOOR_SECONDS_ENV = f"{_ENV_PREFIX}WORKER_RATE_LIMITED_FLOOR_SECONDS"
 WORKER_ACQUIRE_TIMEOUT_SECONDS_ENV = f"{_ENV_PREFIX}WORKER_ACQUIRE_TIMEOUT_SECONDS"
+WORKER_SLOTS_ENV = f"{_ENV_PREFIX}WORKER_SLOTS"
 
 
 def load_worker_settings() -> "WorkerSettings":
@@ -1024,6 +1025,11 @@ def load_worker_settings() -> "WorkerSettings":
                 str(defaults.job_poll_interval_seconds),
             ),
             minimum=0,
+        ),
+        worker_slots=parse_int_env(
+            WORKER_SLOTS_ENV,
+            _optional(WORKER_SLOTS_ENV, str(defaults.worker_slots)),
+            minimum=1,
         ),
         max_attempts=parse_int_env(
             WORKER_MAX_ATTEMPTS_ENV,

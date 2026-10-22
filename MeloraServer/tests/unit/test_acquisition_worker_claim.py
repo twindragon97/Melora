@@ -29,8 +29,8 @@ class _Result:
     def __init__(self, row: Any) -> None:
         self._row = row
 
-    def one(self) -> Any:
-        return self._row
+    def all(self) -> list[Any]:
+        return self._row if isinstance(self._row, list) else [self._row]
 
 
 class _Connection:
@@ -92,7 +92,20 @@ async def test_reclamacion_buena_lleva_el_attempt_no_y_llama_a_la_funcion() -> N
     assert (result.id, result.attempts, result.attempt_no) == (job_id, 2, 3)
     sql, params = engine.connection.calls[0]
     assert "melora_claim_jobs" in sql
-    assert params == {"worker_id": "w1", "lease_ttl": _TTL}
+    assert params == {"worker_id": "w1", "max_jobs": 1, "lease_ttl": _TTL}
+
+
+async def test_claim_jobs_devuelve_una_reclamacion_por_fila_y_pide_los_slots_libres() -> None:
+    rows = [_row(job_id=uuid.uuid4()) for _ in range(3)]
+    for index, row in enumerate(rows):
+        row.attempt_no = index + 1
+    engine = _Engine(rows)
+    result = await worker._claim_jobs(
+        engine, worker_id="w1", lease_ttl=_TTL, max_jobs=3  # type: ignore[arg-type]
+    )
+    assert isinstance(result, list)
+    assert [(c.id, c.attempt_no) for c in result] == [(r.job_id, r.attempt_no) for r in rows]
+    assert engine.connection.calls[0][1]["max_jobs"] == 3
 
 
 async def test_centinela_con_retry_after_conserva_la_espera_en_segundos() -> None:

@@ -95,6 +95,10 @@ class WorkerSettings:
     #: el resto, señalada aquí para que se revise si hace falta `NOTIFY/LISTEN`
     #: en vez de sondeo (service.py ya dejó esa puerta abierta sin resolver).
     job_poll_interval_seconds: float = 5.0
+    #: Jobs que un proceso del worker descarga a la vez (ADR-0028 §7). Es el
+    #: número de tareas del proceso; el tope de la instancia lo fija
+    #: `max_parallel_jobs` en la base, no `slots × procesos`.
+    worker_slots: int = 1
     #: Tope de intentos (ADR-0005 §8): valor de arranque 5.
     max_attempts: int = 5
     #: Tope de recuperaciones por lease vencido antes de `poison` (ADR-0005
