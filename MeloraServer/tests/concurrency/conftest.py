@@ -503,9 +503,163 @@ class SchedulerRepetition:
         run_sql(self.settings, statements)
         self.seeded_job_count = len(plan)
 
-    def run_selectors_until_drained(self, selector_count: int) -> None:
+    def seed_job_counts(self, counts: list[int]) -> None:
+        """Un usuario por elemento de `counts`, con tantos jobs `queued` propios.
+
+        Siembra con `INSERT ... SELECT generate_series` (una transacción): sembrar
+        miles de jobs con un bucle de Python por job tardaría más que la prueba. Los
+        vídeos se llaman `cc-{usuario}-{n}`, igual que `seed`.
+        """
+        artist_id = uuid.uuid4()
+        statements: list[tuple[str, dict | None]] = [
+            (
+                "INSERT INTO artist (id, name, name_normalized, normalizer_version, created_at) "
+                "VALUES (:id, 'Artist', 'artist', 1, now())",
+                {"id": artist_id},
+            )
+        ]
+        for user_index, job_count in enumerate(counts):
+            statements += self._user_statements(user_index)
+            statements += self._bulk_job_statements(artist_id, user_index, job_count)
+        run_sql(self.settings, statements)
+        self.seeded_job_count = sum(counts)
+
+    def set_virtual_time(self, user_index: int, virtual_time: float) -> None:
+        """Fija `V_u` de un usuario sembrado (historial de uso previo, estado persistente).
+
+        Falla si la fila `user_scheduler_state` no existe: la creaba la siembra.
+        """
+        run_sql(
+            self.settings,
+            [
+                (
+                    "UPDATE user_scheduler_state SET virtual_time = :virtual_time "
+                    "WHERE user_id = (SELECT id FROM app_user WHERE username = :username)",
+                    {"virtual_time": virtual_time, "username": f"{USER_PREFIX}user-{user_index}"},
+                )
+            ],
+        )
+        stored = query_rows(
+            self.settings,
+            "SELECT virtual_time FROM user_scheduler_state WHERE user_id = "
+            "(SELECT id FROM app_user WHERE username = :username)",
+            {"username": f"{USER_PREFIX}user-{user_index}"},
+        )
+        assert [row["virtual_time"] for row in stored] == [virtual_time], "V_u no quedó fijado"
+
+    def insert_job(self, user_index: int, video_id: str) -> None:
+        """Un job `queued` más para un usuario ya sembrado (llegada tardía)."""
+        artist_id = query_rows(self.settings, "SELECT id FROM artist WHERE name = 'Artist'")[0]["id"]
+        user_id = query_rows(
+            self.settings,
+            "SELECT id FROM app_user WHERE username = :username",
+            {"username": f"{USER_PREFIX}user-{user_index}"},
+        )[0]["id"]
+        self._seed_job_rows(artist_id, user_id, video_id)
+
+    def _user_statements(self, user_index: int) -> list[tuple[str, dict | None]]:
+        return [
+            (
+                "INSERT INTO app_user (id, username, email, display_name, password_hash, "
+                "role, status, created_at, updated_at) "
+                "VALUES (gen_random_uuid(), :username, :email, 'Concurrency', "
+                "'$argon2id$v=19$m=19456,t=2,p=1$c2FsdHNhbHRzYWx0$aGFzaGhhc2hoYXNo', "
+                "'listener', 'active', now(), now())",
+                {
+                    "username": f"{USER_PREFIX}user-{user_index}",
+                    "email": f"{USER_PREFIX}user-{user_index}@example.test",
+                },
+            )
+        ]
+
+    def _bulk_job_statements(
+        self, artist_id: uuid.UUID, user_index: int, job_count: int
+    ) -> list[tuple[str, dict | None]]:
+        params = {
+            "artist_id": artist_id,
+            "duration_ms": _TRACK_DURATION_MS,
+            "count": job_count,
+            "prefix": f"cc-{user_index}-",
+            "username": f"{USER_PREFIX}user-{user_index}",
+        }
+        return [
+            (
+                "CREATE TEMP TABLE seed_ids ON COMMIT DROP AS "
+                "SELECT CAST(:prefix AS text) || n AS video_id, gen_random_uuid() AS track_id, "
+                "gen_random_uuid() AS job_id FROM generate_series(0, CAST(:count AS integer) - 1) AS n",
+                params,
+            ),
+            (
+                "INSERT INTO track (id, title, title_normalized, primary_artist_id, "
+                "duration_ms_canonical, version_type, explicitness, version_label, "
+                "is_official_audio, variant_key, normalizer_version, created_at) "
+                "SELECT track_id, 'T', 't', :artist_id, :duration_ms, 'original', 'explicit', "
+                "'', true, video_id, 1, now() FROM seed_ids",
+                params,
+            ),
+            (
+                "INSERT INTO track_recording (id, track_id, video_id, confidence) "
+                "SELECT gen_random_uuid(), track_id, video_id, 'asserted' FROM seed_ids",
+                params,
+            ),
+            (
+                "INSERT INTO acquisition_job (id, track_id, variant_key, state) "
+                "SELECT job_id, track_id, video_id, 'queued' FROM seed_ids",
+                params,
+            ),
+            (
+                "INSERT INTO job_requester (id, job_id, user_id, origin, state, requested_at) "
+                "SELECT gen_random_uuid(), job_id, "
+                "(SELECT id FROM app_user WHERE username = :username), "
+                "'explicit_download', 'active', now() FROM seed_ids",
+                params,
+            ),
+            ("DROP TABLE seed_ids", None),
+        ]
+
+    def _seed_job_rows(self, artist_id: uuid.UUID, user_id: uuid.UUID, video_id: str) -> None:
+        track_id, job_id = uuid.uuid4(), uuid.uuid4()
+        run_sql(
+            self.settings,
+            [
+                (
+                    "INSERT INTO track (id, title, title_normalized, primary_artist_id, "
+                    "duration_ms_canonical, version_type, explicitness, version_label, "
+                    "is_official_audio, variant_key, normalizer_version, created_at) "
+                    "VALUES (:id, 'T', 't', :artist_id, :duration_ms, 'original', "
+                    "'explicit', '', true, :variant_key, 1, now())",
+                    {
+                        "id": track_id,
+                        "artist_id": artist_id,
+                        "duration_ms": _TRACK_DURATION_MS,
+                        "variant_key": video_id,
+                    },
+                ),
+                (
+                    "INSERT INTO track_recording (id, track_id, video_id, confidence) "
+                    "VALUES (:id, :track_id, :video_id, 'asserted')",
+                    {"id": uuid.uuid4(), "track_id": track_id, "video_id": video_id},
+                ),
+                (
+                    "INSERT INTO acquisition_job (id, track_id, variant_key, state) "
+                    "VALUES (:id, :track_id, :variant_key, 'queued')",
+                    {"id": job_id, "track_id": track_id, "variant_key": video_id},
+                ),
+                (
+                    "INSERT INTO job_requester (id, job_id, user_id, origin, state, "
+                    "requested_at) VALUES (:id, :job_id, :user_id, 'explicit_download', "
+                    "'active', now())",
+                    {"id": uuid.uuid4(), "job_id": job_id, "user_id": user_id},
+                ),
+            ],
+        )
+        self.seeded_job_count += 1
+
+    def run_selectors_until_drained(
+        self, selector_count: int, config: SelectorConfig | None = None
+    ) -> None:
         """Lanza los selectores y espera a que no quede ningún job sin terminar."""
-        handles, stop_event = self._fleet.start(selector_count, self._work_dir)
+        handles, stop_event = self._fleet.start(selector_count, self._work_dir, config)
         try:
             while True:
                 pending = query_rows(
