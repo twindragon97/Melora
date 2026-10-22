@@ -1,0 +1,540 @@
+"""Arnés del Scheduler Concurrency Gate (ADR-0028 §8, spec m15-queue.md §4), pieza G-a.
+
+Selectores = procesos del sistema operativo (`multiprocessing`, `spawn`) que ejecutan el
+bucle real del worker contra `melora_ci`. Estas pruebas:
+
+- llevan el marcador `concurrency` y **no corren** salvo que se pida con `-m concurrency`,
+  así que `pytest tests` y `pytest tests/integration` no las arrastran;
+- no pueden correr a la vez que otra batería del servidor: comparten la base `melora_ci`
+  y el estado global de `acquisition_scheduler`;
+- no aceptan `pytest-xdist` (`-n`).
+
+**Ningún proceso huérfano, como mecanismo** (`.claude/rules/background-tasks.md`):
+1. los selectores son `daemon=True`;
+2. cada hijo se asigna a un Job Object de Windows con `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`
+   (vía `ctypes`; el venv no tiene `pywin32` ni `psutil`): si el proceso de pytest muere,
+   Windows mata a los hijos;
+3. cada repetición tiene un plazo global; al vencer, falla y mata;
+4. un registro de procesos lanzados y un barrido final que mata lo que quede;
+5. el propio hijo sale solo pasado un tiempo máximo.
+
+Para la muerte a mitad (G-b): en Windows no hay `kill -9`; `SelectorHandle.kill()` es
+`Process.kill()`, o sea `TerminateProcess`.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import ctypes
+import dataclasses
+import multiprocessing
+import os
+import sys
+import time
+import uuid
+from collections.abc import Iterator
+from ctypes import wintypes
+from pathlib import Path
+from typing import Any
+
+import pytest
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import create_async_engine
+from sqlalchemy.pool import NullPool
+
+from melora.data.migrate import apply_migrations
+from melora.platform.config import Settings, load_dotenv_into_environ, load_settings
+from tests.concurrency.selector_process import selector_main
+
+REPETITIONS = 20
+USER_PREFIX = "cc-"
+#: Plazo global de una repetición, de la siembra al cierre. Vencido, falla y mata.
+REPETITION_DEADLINE_SECONDS = 60.0
+#: Vida máxima de un hijo aunque nadie se lo pida: por encima del plazo anterior.
+CHILD_MAX_LIFETIME_SECONDS = REPETITION_DEADLINE_SECONDS + 30.0
+CHILD_JOIN_SECONDS = 5.0
+_TRACK_DURATION_MS = 149_181
+
+_TRUNCATE = (
+    "TRUNCATE playlist_item, playlist, track_like, saved_album, followed_artist, "
+    "followed_external_artist, saved_external_album, bulk_download_item, "
+    "bulk_download_request, listen, job_event, job_attempt, job_requester, "
+    "acquisition_job, match_candidate, match_resolution, demo_catalog_row, "
+    "track_recording, track_asset, audio_asset, "
+    "track_artist, artist_provider_ref, album_track, track, album, artist"
+)
+
+# Lista del ADR §8: columnas de ejecución de acquisition_scheduler que se reinician.
+_RESET_EXECUTION_STATE = (
+    "UPDATE acquisition_scheduler SET next_start_not_before = NULL, brake_level = 0, "
+    "brake_until = NULL, brake_reason = NULL, clean_since_brake = 0, last_signal_at = NULL, "
+    "brake_signal_jobs = '{}', unavailable_streak_jobs = '{}', admin_paused_at = NULL "
+    "WHERE id = 1"
+)
+_CASE_CONFIGURATION = {
+    "max_parallel_jobs": 4,
+    "per_user_slot_share": 0.5,
+    "start_interval_ms": 0,
+    "start_jitter": 0,
+    "admin_priority_max_share": 0.5,
+    "max_queue_wait_s": 3600,
+    "claim_scan_limit": 16,
+}
+
+_UNFINISHED_JOB_STATES = "('queued', 'downloading', 'validating')"
+
+
+def pytest_configure(config: pytest.Config) -> None:
+    config.addinivalue_line(
+        "markers",
+        "concurrency: Scheduler Concurrency Gate; lanza procesos reales contra melora_ci y "
+        "no puede correr con otra batería (se pide con -m concurrency)",
+    )
+
+
+def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
+    here = Path(__file__).parent
+    selected = "concurrency" in (config.getoption("-m") or "")
+    for item in items:
+        if here not in Path(str(item.fspath)).parents:
+            continue
+        item.add_marker(pytest.mark.concurrency)
+        if not selected:
+            item.add_marker(pytest.mark.skip(reason="arnés de concurrencia: use -m concurrency"))
+    if selected and any(here not in Path(str(i.fspath)).parents for i in items):
+        raise pytest.UsageError(
+            "el arnés de concurrencia no corre junto a otra batería: "
+            "ejecute solo tests/concurrency con -m concurrency"
+        )
+
+
+def pytest_sessionstart(session: pytest.Session) -> None:
+    if getattr(session.config.option, "numprocesses", None):
+        raise pytest.UsageError("el arnés de concurrencia no admite pytest-xdist")
+
+
+# ---------------------------------------------------------------------------
+# Job Object de Windows (ctypes): KILL_ON_JOB_CLOSE
+# ---------------------------------------------------------------------------
+
+_JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x00002000
+_JOB_OBJECT_EXTENDED_LIMIT_INFORMATION_CLASS = 9
+_PROCESS_SET_QUOTA = 0x0100
+_PROCESS_TERMINATE = 0x0001
+
+
+class _BasicLimitInformation(ctypes.Structure):
+    _fields_ = [
+        ("PerProcessUserTimeLimit", ctypes.c_int64),
+        ("PerJobUserTimeLimit", ctypes.c_int64),
+        ("LimitFlags", wintypes.DWORD),
+        ("MinimumWorkingSetSize", ctypes.c_size_t),
+        ("MaximumWorkingSetSize", ctypes.c_size_t),
+        ("ActiveProcessLimit", wintypes.DWORD),
+        ("Affinity", ctypes.c_size_t),
+        ("PriorityClass", wintypes.DWORD),
+        ("SchedulingClass", wintypes.DWORD),
+    ]
+
+
+class _IoCounters(ctypes.Structure):
+    _fields_ = [
+        ("ReadOperationCount", ctypes.c_uint64),
+        ("WriteOperationCount", ctypes.c_uint64),
+        ("OtherOperationCount", ctypes.c_uint64),
+        ("ReadTransferCount", ctypes.c_uint64),
+        ("WriteTransferCount", ctypes.c_uint64),
+        ("OtherTransferCount", ctypes.c_uint64),
+    ]
+
+
+class _ExtendedLimitInformation(ctypes.Structure):
+    _fields_ = [
+        ("BasicLimitInformation", _BasicLimitInformation),
+        ("IoInfo", _IoCounters),
+        ("ProcessMemoryLimit", ctypes.c_size_t),
+        ("JobMemoryLimit", ctypes.c_size_t),
+        ("PeakProcessMemoryUsed", ctypes.c_size_t),
+        ("PeakJobMemoryUsed", ctypes.c_size_t),
+    ]
+
+
+class KillOnCloseJob:
+    """Job Object cuyo cierre mata a todos los procesos asignados."""
+
+    def __init__(self) -> None:
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel32.CreateJobObjectW.restype = wintypes.HANDLE
+        kernel32.CreateJobObjectW.argtypes = [wintypes.LPVOID, wintypes.LPCWSTR]
+        kernel32.SetInformationJobObject.restype = wintypes.BOOL
+        kernel32.SetInformationJobObject.argtypes = [
+            wintypes.HANDLE,
+            ctypes.c_int,
+            wintypes.LPVOID,
+            wintypes.DWORD,
+        ]
+        kernel32.OpenProcess.restype = wintypes.HANDLE
+        kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+        kernel32.AssignProcessToJobObject.restype = wintypes.BOOL
+        kernel32.AssignProcessToJobObject.argtypes = [wintypes.HANDLE, wintypes.HANDLE]
+        kernel32.CloseHandle.restype = wintypes.BOOL
+        kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+        self._kernel32 = kernel32
+        handle = kernel32.CreateJobObjectW(None, None)
+        if not handle:
+            raise ctypes.WinError(ctypes.get_last_error())
+        information = _ExtendedLimitInformation()
+        information.BasicLimitInformation.LimitFlags = _JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+        if not kernel32.SetInformationJobObject(
+            handle,
+            _JOB_OBJECT_EXTENDED_LIMIT_INFORMATION_CLASS,
+            ctypes.byref(information),
+            ctypes.sizeof(information),
+        ):
+            error = ctypes.WinError(ctypes.get_last_error())
+            kernel32.CloseHandle(handle)
+            raise error
+        self._handle: Any = handle
+
+    def assign(self, pid: int) -> None:
+        process_handle = self._kernel32.OpenProcess(
+            _PROCESS_SET_QUOTA | _PROCESS_TERMINATE, False, pid
+        )
+        if not process_handle:
+            raise ctypes.WinError(ctypes.get_last_error())
+        try:
+            if not self._kernel32.AssignProcessToJobObject(self._handle, process_handle):
+                raise ctypes.WinError(ctypes.get_last_error())
+        finally:
+            self._kernel32.CloseHandle(process_handle)
+
+    def close(self) -> None:
+        if self._handle:
+            self._kernel32.CloseHandle(self._handle)
+            self._handle = None
+
+
+# ---------------------------------------------------------------------------
+# Selectores
+# ---------------------------------------------------------------------------
+
+
+@dataclasses.dataclass
+class SelectorHandle:
+    index: int
+    process: Any
+
+    @property
+    def pid(self) -> int:
+        return self.process.pid
+
+    def kill(self) -> None:
+        """Muerte a mitad: `TerminateProcess` en Windows (no hay `kill -9`)."""
+        self.process.kill()
+
+
+class SelectorFleet:
+    """Procesos lanzados por la sesión, con registro de PID y barrido final."""
+
+    def __init__(self, job: KillOnCloseJob) -> None:
+        self._job = job
+        self._context = multiprocessing.get_context("spawn")
+        self._launched: list[SelectorHandle] = []
+
+    def start(self, count: int, work_dir: Path) -> tuple[list[SelectorHandle], Any]:
+        stop_event = self._context.Event()
+        handles: list[SelectorHandle] = []
+        for index in range(count):
+            process = self._context.Process(
+                target=selector_main,
+                args=(
+                    index,
+                    stop_event,
+                    work_dir / f"selector-{index}",
+                    CHILD_MAX_LIFETIME_SECONDS,
+                ),
+                daemon=True,
+                name=f"cc-selector-{index}",
+            )
+            process.start()
+            handle = SelectorHandle(index, process)
+            self._launched.append(handle)
+            handles.append(handle)
+            self._job.assign(process.pid)
+        return handles, stop_event
+
+    def stop(self, handles: list[SelectorHandle], stop_event: Any) -> None:
+        stop_event.set()
+        for handle in handles:
+            handle.process.join(CHILD_JOIN_SECONDS)
+            if handle.process.is_alive():
+                handle.kill()
+                handle.process.join(CHILD_JOIN_SECONDS)
+
+    def sweep(self) -> None:
+        """Mata todo lo lanzado que siga vivo."""
+        for handle in self._launched:
+            if handle.process.is_alive():
+                handle.kill()
+                handle.process.join(CHILD_JOIN_SECONDS)
+        self._launched.clear()
+
+
+@pytest.fixture(scope="session")
+def selector_fleet() -> Iterator[SelectorFleet]:
+    if sys.platform != "win32":
+        pytest.skip("el Job Object de este arnés es de Windows")
+    job = KillOnCloseJob()
+    fleet = SelectorFleet(job)
+    try:
+        yield fleet
+    finally:
+        fleet.sweep()
+        job.close()
+
+
+# ---------------------------------------------------------------------------
+# Base de pruebas y repetición
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture(scope="session")
+def concurrency_settings() -> Settings:
+    load_dotenv_into_environ()
+    test_db_name = os.environ.get("MELORA_TEST_DB_NAME")
+    if not test_db_name:
+        pytest.skip("MELORA_TEST_DB_NAME no está definida")
+    assert test_db_name != "melora", "el arnés de concurrencia nunca corre contra `melora`"
+    # Los hijos `spawn` heredan el entorno: así resuelven la misma base.
+    os.environ["MELORA_DB_NAME"] = test_db_name
+    return dataclasses.replace(load_settings(), db_name=test_db_name)
+
+
+def run_sql(settings: Settings, statements: list[tuple[str, dict | None]]) -> None:
+    async def execute() -> None:
+        engine = create_async_engine(settings.owner_database_url, poolclass=NullPool)
+        try:
+            async with engine.begin() as connection:
+                for sql, params in statements:
+                    await connection.execute(text(sql), params or {})
+        finally:
+            await engine.dispose()
+
+    asyncio.run(execute())
+
+
+def query_rows(settings: Settings, sql: str, params: dict | None = None) -> list[dict]:
+    async def fetch() -> list[dict]:
+        engine = create_async_engine(settings.owner_database_url, poolclass=NullPool)
+        try:
+            async with engine.connect() as connection:
+                result = await connection.execute(text(sql), params or {})
+                return [dict(row) for row in result.mappings()]
+        finally:
+            await engine.dispose()
+
+    return asyncio.run(fetch())
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _scheduler_configuration_restored(concurrency_settings: Settings) -> Iterator[None]:
+    """Migra a la cabeza y devuelve el planificador de `melora_ci` a como estaba."""
+    asyncio.run(apply_migrations())
+    names = list(_CASE_CONFIGURATION)
+    original = query_rows(
+        concurrency_settings,
+        "SELECT " + ", ".join(names) + " FROM acquisition_scheduler WHERE id = 1",
+    )[0]
+    try:
+        yield
+    finally:
+        run_sql(
+            concurrency_settings,
+            [
+                (_TRUNCATE, None),
+                (f"DELETE FROM app_user WHERE username LIKE '{USER_PREFIX}%'", None),
+                (_RESET_EXECUTION_STATE, None),
+                (
+                    "UPDATE acquisition_scheduler SET "
+                    + ", ".join(f"{name} = :{name}" for name in names)
+                    + " WHERE id = 1",
+                    original,
+                ),
+            ],
+        )
+
+
+class SchedulerRepetition:
+    """Una repetición: siembra, selectores, espera acotada, lectura de intentos y X4."""
+
+    def __init__(self, settings: Settings, fleet: SelectorFleet, work_dir: Path) -> None:
+        self.settings = settings
+        self._fleet = fleet
+        self._work_dir = work_dir
+        self._deadline = time.monotonic() + REPETITION_DEADLINE_SECONDS
+        self.seeded_job_count = 0
+
+    def configure(self, **overrides: int | float) -> None:
+        """Reinicia la ejecución del planificador y fija la configuración del caso."""
+        configuration = {**_CASE_CONFIGURATION, **overrides}
+        run_sql(
+            self.settings,
+            [
+                (_TRUNCATE, None),
+                (f"DELETE FROM app_user WHERE username LIKE '{USER_PREFIX}%'", None),
+                (_RESET_EXECUTION_STATE, None),
+                (
+                    "UPDATE acquisition_scheduler SET "
+                    + ", ".join(f"{name} = :{name}" for name in configuration)
+                    + " WHERE id = 1",
+                    configuration,
+                ),
+            ],
+        )
+
+    def seed(self, *, users: int, jobs_per_user: int) -> None:
+        """`users` usuarios, cada uno con `jobs_per_user` jobs `queued` propios."""
+        artist_id = uuid.uuid4()
+        statements: list[tuple[str, dict | None]] = [
+            (
+                "INSERT INTO artist (id, name, name_normalized, normalizer_version, created_at) "
+                "VALUES (:id, 'Artist', 'artist', 1, now())",
+                {"id": artist_id},
+            )
+        ]
+        for user_index in range(users):
+            user_id = uuid.uuid4()
+            statements.append(
+                (
+                    "INSERT INTO app_user (id, username, email, display_name, password_hash, "
+                    "role, status, created_at, updated_at) "
+                    "VALUES (:id, :username, :email, 'Concurrency', "
+                    "'$argon2id$v=19$m=19456,t=2,p=1$c2FsdHNhbHRzYWx0$aGFzaGhhc2hoYXNo', "
+                    "'listener', 'active', now(), now())",
+                    {
+                        "id": user_id,
+                        "username": f"{USER_PREFIX}user-{user_index}",
+                        "email": f"{USER_PREFIX}user-{user_index}@example.test",
+                    },
+                )
+            )
+            for job_index in range(jobs_per_user):
+                video_id = f"cc-{user_index}-{job_index}"
+                track_id, job_id = uuid.uuid4(), uuid.uuid4()
+                statements += [
+                    (
+                        "INSERT INTO track (id, title, title_normalized, primary_artist_id, "
+                        "duration_ms_canonical, version_type, explicitness, version_label, "
+                        "is_official_audio, variant_key, normalizer_version, created_at) "
+                        "VALUES (:id, 'T', 't', :artist_id, :duration_ms, 'original', "
+                        "'explicit', '', true, :variant_key, 1, now())",
+                        {
+                            "id": track_id,
+                            "artist_id": artist_id,
+                            "duration_ms": _TRACK_DURATION_MS,
+                            "variant_key": video_id,
+                        },
+                    ),
+                    (
+                        "INSERT INTO track_recording (id, track_id, video_id, confidence) "
+                        "VALUES (:id, :track_id, :video_id, 'asserted')",
+                        {"id": uuid.uuid4(), "track_id": track_id, "video_id": video_id},
+                    ),
+                    (
+                        "INSERT INTO acquisition_job (id, track_id, variant_key, state) "
+                        "VALUES (:id, :track_id, :variant_key, 'queued')",
+                        {"id": job_id, "track_id": track_id, "variant_key": video_id},
+                    ),
+                    (
+                        "INSERT INTO job_requester (id, job_id, user_id, origin, state, "
+                        "requested_at) VALUES (:id, :job_id, :user_id, 'explicit_download', "
+                        "'active', now())",
+                        {"id": uuid.uuid4(), "job_id": job_id, "user_id": user_id},
+                    ),
+                ]
+        run_sql(self.settings, statements)
+        self.seeded_job_count = users * jobs_per_user
+
+    def run_selectors_until_drained(self, selector_count: int) -> None:
+        """Lanza los selectores y espera a que no quede ningún job sin terminar."""
+        handles, stop_event = self._fleet.start(selector_count, self._work_dir)
+        try:
+            while True:
+                pending = query_rows(
+                    self.settings,
+                    "SELECT count(*) AS n FROM acquisition_job "
+                    f"WHERE state IN {_UNFINISHED_JOB_STATES}",
+                )[0]["n"]
+                if pending == 0:
+                    return
+                dead = [h.pid for h in handles if not h.process.is_alive()]
+                if dead:
+                    pytest.fail(f"un selector murió solo (pid {dead}); quedaban {pending} jobs")
+                if time.monotonic() > self._deadline:
+                    pytest.fail(
+                        f"plazo de repetición vencido ({REPETITION_DEADLINE_SECONDS:.0f} s) "
+                        f"con {pending} jobs sin terminar"
+                    )
+                time.sleep(0.05)
+        finally:
+            self._fleet.stop(handles, stop_event)
+
+    def attempts(self) -> list[dict]:
+        """Intentos por `started_at`, con ambos extremos del reloj de la base."""
+        return query_rows(
+            self.settings,
+            "SELECT job_id, attempt_no, worker_id, started_at, ended_at "
+            "FROM job_attempt ORDER BY started_at, job_id",
+        )
+
+    def assert_every_active_requester_has_scheduler_state(self) -> None:
+        """X4: todo usuario con solicitudes `active` tiene fila `user_scheduler_state`."""
+        missing = query_rows(
+            self.settings,
+            "SELECT DISTINCT requester.user_id FROM job_requester AS requester "
+            "WHERE requester.state = 'active' AND NOT EXISTS ("
+            "  SELECT 1 FROM user_scheduler_state AS state_row "
+            "  WHERE state_row.user_id = requester.user_id)",
+        )
+        assert missing == [], f"X4: solicitudes active sin user_scheduler_state: {missing}"
+
+
+@pytest.fixture
+def scheduler_repetition(
+    concurrency_settings: Settings, selector_fleet: SelectorFleet, tmp_path: Path
+) -> Iterator[SchedulerRepetition]:
+    repetition = SchedulerRepetition(concurrency_settings, selector_fleet, tmp_path)
+    try:
+        yield repetition
+    finally:
+        selector_fleet.sweep()
+        run_sql(
+            concurrency_settings,
+            [
+                (_TRUNCATE, None),
+                (f"DELETE FROM app_user WHERE username LIKE '{USER_PREFIX}%'", None),
+                (_RESET_EXECUTION_STATE, None),
+            ],
+        )
+
+
+def peak_overlap(attempts: list[dict]) -> tuple[int, Any]:
+    """Pico de intentos solapados por intervalos `[started_at, ended_at)`.
+
+    Devuelve `(pico, instante en que se alcanzó por primera vez)`. En un empate de
+    instantes, el fin va antes que el inicio (el intervalo es semiabierto). Un intento
+    sin `ended_at` sigue abierto para siempre.
+    """
+    events: list[tuple[Any, int]] = []
+    for attempt in attempts:
+        events.append((attempt["started_at"], 1))
+        if attempt["ended_at"] is not None:
+            events.append((attempt["ended_at"], -1))
+    events.sort(key=lambda event: (event[0], event[1]))
+    running = peak = 0
+    peak_at = None
+    for instant, delta in events:
+        running += delta
+        if running > peak:
+            peak, peak_at = running, instant
+    return peak, peak_at
