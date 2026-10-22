@@ -70,3 +70,16 @@ psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname postgres \
     SELECT format('GRANT CONNECT ON DATABASE %I TO %I', :'db_name', :'worker_user');
     \gexec
 SQL
+
+# Límites de tiempo del rol del worker (ADR-0028 §2.7). No pueden ir en una
+# migración: `melora_owner` no es superusuario ni tiene CREATEROLE. El motor del
+# worker (`create_worker_engine`) fija los mismos valores al conectar, que es lo
+# que cubre un volumen ya creado donde este script no vuelve a ejecutarse.
+# `ALTER ROLE ... SET` es idempotente.
+psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname postgres \
+    -v worker_user="$MELORA_DB_WORKER_USER" <<-'SQL'
+    SELECT format('ALTER ROLE %I SET statement_timeout = %L', :'worker_user', '30s');
+    \gexec
+    SELECT format('ALTER ROLE %I SET idle_in_transaction_session_timeout = %L', :'worker_user', '10s');
+    \gexec
+SQL

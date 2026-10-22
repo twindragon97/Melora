@@ -24,6 +24,12 @@ from sqlalchemy.pool import NullPool
 from melora.platform.config import Settings
 
 
+WORKER_SERVER_SETTINGS = {
+    "statement_timeout": "30000",
+    "idle_in_transaction_session_timeout": "10000",
+}
+
+
 def create_app_engine(settings: Settings) -> AsyncEngine:
     """Crea el motor asíncrono que usa `api` mientras sirve tráfico.
 
@@ -54,9 +60,18 @@ def create_worker_engine(settings: Settings) -> AsyncEngine:
     de mantenimiento, y una conexión de pool ociosa durante una hora es una
     conexión que un reinicio o un corte de red deja muerta justo cuando hace
     falta. Abrir una nueva por ejecución es barato a esta cadencia.
+
+    Los límites de tiempo del rol (ADR-0028 §2.7) se fijan aquí además de en
+    `01-init-roles.sh`: `melora_owner` no puede hacer `ALTER ROLE` en una
+    migración, y el script de inicialización no vuelve a ejecutarse en un
+    volumen ya creado. Los valores de `server_settings` van en milisegundos y
+    como texto, que es lo que asyncpg manda en el arranque de la conexión.
     """
     return create_async_engine(
-        settings.worker_database_url, poolclass=NullPool, hide_parameters=True
+        settings.worker_database_url,
+        poolclass=NullPool,
+        hide_parameters=True,
+        connect_args={"server_settings": WORKER_SERVER_SETTINGS},
     )
 
 

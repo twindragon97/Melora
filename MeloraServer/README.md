@@ -99,7 +99,16 @@ docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --build api
   `pgdata` vacío, ejecuta `docker/postgres-init/01-init-roles.sh`, que crea
   los tres roles (`melora_owner`, `melora_app`, `melora_worker`) y la base
   de datos de la instancia si no existen ya (ADR-0004 §7.1). El script es
-  idempotente: puede volver a ejecutarse a mano sin duplicar nada.
+  idempotente: puede volver a ejecutarse a mano sin duplicar nada. También
+  fija en `melora_worker` `statement_timeout = 30s` e
+  `idle_in_transaction_session_timeout = 10s` (ADR-0028 §2.7). Un volumen
+  ya creado no vuelve a ejecutar el script, pero el motor del worker
+  (`create_worker_engine`) fija los mismos límites al conectar, así que no
+  hace falta hacer nada. Si alguien conecta como `melora_worker` por otro
+  camino (`psql`, una herramienta externa) y quiere los mismos límites, como
+  superusuario: `ALTER ROLE melora_worker SET statement_timeout = '30s';` y
+  `ALTER ROLE melora_worker SET idle_in_transaction_session_timeout = '10s';`
+  (`melora_owner` no puede hacerlo: no es superusuario ni tiene CREATEROLE).
 - `api`: construida desde el target `melora-api` del `Dockerfile` (sin
   ffmpeg, yt-dlp ni runtime de JavaScript, ADR-0010 §3.1). Espera a que
   `postgres` esté `healthy`, migra y sirve `/healthz` en el puerto
