@@ -561,7 +561,7 @@ class SchedulerRepetition:
         return query_rows(
             self.settings,
             "SELECT brake_level, brake_until, brake_reason, clean_since_brake, last_signal_at, "
-            "brake_signal_jobs, "
+            "brake_signal_jobs, unavailable_streak_jobs, "
             "extract(epoch FROM (brake_until - last_signal_at)) AS brake_span_s, "
             "clock_timestamp() AS db_now FROM acquisition_scheduler WHERE id = 1",
         )[0]
@@ -609,7 +609,8 @@ class SchedulerRepetition:
         return query_rows(
             self.settings,
             "SELECT attempt.job_id, job.variant_key AS video_id, attempt.attempt_no, "
-            "attempt.worker_id, attempt.started_at, attempt.ended_at, attempt.error_class "
+            "attempt.worker_id, attempt.started_at, attempt.ended_at, attempt.error_class, "
+            "attempt.scheduler_outcome "
             "FROM job_attempt AS attempt JOIN acquisition_job AS job ON job.id = attempt.job_id "
             "ORDER BY attempt.started_at, attempt.job_id",
         )
