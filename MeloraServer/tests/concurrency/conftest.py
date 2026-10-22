@@ -39,7 +39,7 @@ from typing import Any
 
 import pytest
 from sqlalchemy import text
-from sqlalchemy.ext.asyncio import create_async_engine
+from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 from sqlalchemy.pool import NullPool
 
 from melora.data.migrate import apply_migrations
@@ -54,6 +54,12 @@ REPETITION_DEADLINE_SECONDS = 60.0
 CHILD_MAX_LIFETIME_SECONDS = REPETITION_DEADLINE_SECONDS + 30.0
 CHILD_JOIN_SECONDS = 5.0
 _TRACK_DURATION_MS = 149_181
+#: Límites de las conexiones del propio proceso de pytest (siembra, reinicio, consultas de las
+#: afirmaciones), en ms. El plazo de `REPETITION_DEADLINE_SECONDS` sólo vigila a los selectores:
+#: sin esto, una espera de bloqueo en una de estas conexiones cuelga la batería (medido: una
+#: pasada de `test_caps.py` se quedó más de 25 min). Con ellos un bloqueo falla.
+PYTEST_LOCK_TIMEOUT_MS = 15_000
+PYTEST_STATEMENT_TIMEOUT_MS = 60_000
 
 _TRUNCATE = (
     "TRUNCATE playlist_item, playlist, track_like, saved_album, followed_artist, "
@@ -344,9 +350,23 @@ def concurrency_settings() -> Settings:
     return dataclasses.replace(load_settings(), db_name=test_db_name)
 
 
+def bounded_owner_engine(settings: Settings) -> AsyncEngine:
+    """Motor del dueño para el proceso de pytest, con `lock_timeout` y `statement_timeout`."""
+    return create_async_engine(
+        settings.owner_database_url,
+        poolclass=NullPool,
+        connect_args={
+            "server_settings": {
+                "lock_timeout": str(PYTEST_LOCK_TIMEOUT_MS),
+                "statement_timeout": str(PYTEST_STATEMENT_TIMEOUT_MS),
+            }
+        },
+    )
+
+
 def run_sql(settings: Settings, statements: list[tuple[str, dict | None]]) -> None:
     async def execute() -> None:
-        engine = create_async_engine(settings.owner_database_url, poolclass=NullPool)
+        engine = bounded_owner_engine(settings)
         try:
             async with engine.begin() as connection:
                 for sql, params in statements:
@@ -359,7 +379,7 @@ def run_sql(settings: Settings, statements: list[tuple[str, dict | None]]) -> No
 
 def query_rows(settings: Settings, sql: str, params: dict | None = None) -> list[dict]:
     async def fetch() -> list[dict]:
-        engine = create_async_engine(settings.owner_database_url, poolclass=NullPool)
+        engine = bounded_owner_engine(settings)
         try:
             async with engine.connect() as connection:
                 result = await connection.execute(text(sql), params or {})

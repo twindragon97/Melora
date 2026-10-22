@@ -15,6 +15,7 @@ from __future__ import annotations
 import asyncio
 import dataclasses
 import json
+import logging
 import os
 import random
 import time
@@ -60,6 +61,12 @@ class VideoBehaviour:
 
     delay_seconds: float | None = None
     failure_class: str | None = None
+    #: Una entrada por llamada a `acquire()` de este vídeo, en orden: la llamada `i` espera,
+    #: antes de empezar su duración, a que el `Event` de `multiprocessing` `holds[i]` esté
+    #: activado (`None` = no espera). Retiene a un slot más que su lease, sin matarlo (I19).
+    #: Con `holds` el fichero que se entrega es determinista (el mismo para todas las
+    #: llamadas), para que un intento viejo y uno nuevo publiquen el mismo contenido.
+    holds: tuple[Any, ...] = ()
 
 
 @dataclasses.dataclass(frozen=True)
@@ -74,6 +81,17 @@ class SelectorConfig:
     #: de empezar su duración. Permite que el caso fije cuándo "arranca" lo que ya está
     #: en vuelo, sin depender de lo que tarde en levantarse cada proceso `spawn`.
     start_gate: Any = None
+    #: Ajustes de `WorkerSettings` que el caso cambia (p. ej. `worker_slots`, `lease_ttl_seconds`,
+    #: `heartbeat_interval_seconds`): topología A = un selector con `worker_slots=4`.
+    settings_overrides: dict[str, int | float] = dataclasses.field(default_factory=dict)
+    #: `video_id` -> `Event`: el latido del **primer** intento de ese vídeo no empieza hasta que
+    #: el evento esté activado. Es el slot que "deja vencer su lease": sin esto el latido real
+    #: la renovaría y no habría nada que reapear.
+    stalled_heartbeats: dict[str, Any] = dataclasses.field(default_factory=dict)
+    #: `(fragmento, Event)`: el `Event` se activa cuando el worker de este proceso registra, en
+    #: nivel WARNING o superior, un mensaje que contiene el fragmento. Es la única forma de ver
+    #: desde fuera qué hizo un slot concreto del proceso (p. ej. que su informe recibió `MLR02`).
+    log_watches: tuple[tuple[str, Any], ...] = ()
 
 
 class FakeAudioSource:
@@ -84,6 +102,7 @@ class FakeAudioSource:
     ) -> None:
         self._behaviours = behaviours or {}
         self._start_gate = start_gate
+        self._calls: dict[str, int] = {}
 
     async def probe(self, video_id: str) -> Any:  # pragma: no cover
         raise NotImplementedError
@@ -94,7 +113,12 @@ class FakeAudioSource:
         from melora.providers.audio_source import AudioSourceError
 
         behaviour = self._behaviours.get(request.video_id, VideoBehaviour())
+        call_index = self._calls.get(request.video_id, 0)
+        self._calls[request.video_id] = call_index + 1
+        hold = behaviour.holds[call_index] if call_index < len(behaviour.holds) else None
         while self._start_gate is not None and not self._start_gate.is_set():
+            await asyncio.sleep(0.01)
+        while hold is not None and not hold.is_set():
             await asyncio.sleep(0.01)
         await asyncio.sleep(
             behaviour.delay_seconds
@@ -107,8 +131,49 @@ class FakeAudioSource:
             )
         request.destination_dir.mkdir(parents=True, exist_ok=True)
         file_path = request.destination_dir / f"{request.video_id}.webm"
-        file_path.write_bytes(os.urandom(256))
+        file_path.write_bytes(
+            request.video_id.encode().ljust(256, b"\x00") if behaviour.holds else os.urandom(256)
+        )
         return AcquiredAudio(file_path=file_path)
+
+
+class _EventOnLog(logging.Handler):
+    """Activa un `Event` cuando se registra (WARNING o más) un mensaje con cierto fragmento."""
+
+    def __init__(self, fragment: str, event: Any) -> None:
+        super().__init__(level=logging.WARNING)
+        self._fragment = fragment
+        self._event = event
+
+    def emit(self, record: logging.LogRecord) -> None:
+        if self._fragment in record.getMessage():
+            self._event.set()
+
+
+def _stallable_worker_class() -> type:
+    from melora.acquisition.worker import AcquisitionWorker, ClaimedJob
+
+    class StallableWorker(AcquisitionWorker):
+        """El worker real, salvo que el latido del primer intento de ciertos vídeos espera."""
+
+        def __init__(self, stalled_heartbeats: dict[str, Any], **kwargs: Any) -> None:
+            super().__init__(**kwargs)
+            self._stalled_heartbeats = stalled_heartbeats
+            self._heartbeat_gates: dict[Any, Any] = {}
+
+        async def _run_slot(self, claimed: ClaimedJob) -> None:
+            gate = self._stalled_heartbeats.get(claimed.variant_key)
+            if gate is not None and claimed.attempt_no == 1:
+                self._heartbeat_gates[claimed.id] = gate
+            await super()._run_slot(claimed)
+
+        async def _heartbeat_loop(self, job_id: Any, attempt_no: int) -> None:
+            gate = self._heartbeat_gates.get(job_id) if attempt_no == 1 else None
+            while gate is not None and not gate.is_set():
+                await asyncio.sleep(0.01)
+            await super()._heartbeat_loop(job_id, attempt_no)
+
+    return StallableWorker
 
 
 async def _run_selector(
@@ -132,7 +197,9 @@ async def _run_selector(
         raise SystemExit("selector: la base configurada no es la de pruebas")
 
     engine = create_async_engine(settings.worker_database_url, poolclass=NullPool)
-    worker_settings = WorkerSettings(job_poll_interval_seconds=SELECTOR_POLL_SECONDS)
+    worker_settings = WorkerSettings(
+        job_poll_interval_seconds=SELECTOR_POLL_SECONDS, **config.settings_overrides
+    )
     if config.fast_retry_seconds is not None:
         worker_settings = dataclasses.replace(
             worker_settings,
@@ -143,7 +210,10 @@ async def _run_selector(
                 rate_limited_floor_seconds=0.0,
             ),
         )
-    worker = AcquisitionWorker(
+    for fragment, event in config.log_watches:
+        logging.getLogger("melora.acquisition.worker").addHandler(_EventOnLog(fragment, event))
+    worker = _stallable_worker_class()(
+        config.stalled_heartbeats,
         engine=engine,
         audio_source=FakeAudioSource(config.behaviours, config.start_gate),  # type: ignore[arg-type]
         settings=worker_settings,
