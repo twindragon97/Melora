@@ -879,6 +879,46 @@ def scheduler_repetition(
         )
 
 
+def assert_effective_rank_is_the_derivation(run: SchedulerRepetition) -> None:
+    """`eff_*` de toda solicitud viva = derivación de ADR-0028 §5.2, calculada aquí aparte:
+    suelta => (-1, NULL, NULL); si no, el item vivo de menor `position` (a igualdad, el lote más
+    reciente y luego el de menor id) en un lote activo del propio usuario."""
+    requesters = query_rows(
+        run.settings,
+        "SELECT id, job_id, user_id, loose_requested_at, eff_local_rank, eff_bulk_created_at, "
+        "eff_bulk_id FROM job_requester WHERE state IN ('active', 'paused')",
+    )
+    items = query_rows(
+        run.settings,
+        "SELECT item.job_id, item.position, bulk.user_id, bulk.created_at, bulk.id AS bulk_id "
+        "FROM bulk_download_item AS item JOIN bulk_download_request AS bulk "
+        "ON bulk.id = item.bulk_id WHERE bulk.state = 'active' "
+        "AND item.state IN ('deferred', 'active', 'needs_pick') AND item.job_id IS NOT NULL",
+    )
+    for requester in requesters:
+        candidates = [
+            item
+            for item in items
+            if item["job_id"] == requester["job_id"] and item["user_id"] == requester["user_id"]
+        ]
+        if requester["loose_requested_at"] is not None or not candidates:
+            expected = (-1, None, None)
+        else:
+            head = min(
+                candidates,
+                key=lambda item: (item["position"], -item["created_at"].timestamp(), item["bulk_id"]),
+            )
+            expected = (head["position"], head["created_at"], head["bulk_id"])
+        actual = (
+            requester["eff_local_rank"],
+            requester["eff_bulk_created_at"],
+            requester["eff_bulk_id"],
+        )
+        assert actual == expected, (
+            f"eff_* de la solicitud {requester['id']} es {actual} y la derivación da {expected}"
+        )
+
+
 def peak_overlap(attempts: list[dict]) -> tuple[int, Any]:
     """Pico de intentos solapados por intervalos `[started_at, ended_at)`.
 

@@ -38,6 +38,7 @@ from tests.concurrency.conftest import (
     REPETITIONS,
     USER_PREFIX,
     SchedulerRepetition,
+    assert_effective_rank_is_the_derivation,
     query_rows,
     run_sql,
 )
@@ -287,46 +288,6 @@ def _assert_one_job_per_track(run: SchedulerRepetition, seeded: Seeded) -> None:
     )
 
 
-def _assert_effective_rank_is_the_derivation(run: SchedulerRepetition) -> None:
-    """`eff_*` de toda solicitud viva = derivación de ADR-0028 §5.2, calculada aquí aparte:
-    suelta => (-1, NULL, NULL); si no, el item vivo de menor `position` (a igualdad, el lote más
-    reciente y luego el de menor id) en un lote activo del propio usuario."""
-    requesters = query_rows(
-        run.settings,
-        "SELECT id, job_id, user_id, loose_requested_at, eff_local_rank, eff_bulk_created_at, "
-        "eff_bulk_id FROM job_requester WHERE state IN ('active', 'paused')",
-    )
-    items = query_rows(
-        run.settings,
-        "SELECT item.job_id, item.position, bulk.user_id, bulk.created_at, bulk.id AS bulk_id "
-        "FROM bulk_download_item AS item JOIN bulk_download_request AS bulk "
-        "ON bulk.id = item.bulk_id WHERE bulk.state = 'active' "
-        "AND item.state IN ('deferred', 'active', 'needs_pick') AND item.job_id IS NOT NULL",
-    )
-    for requester in requesters:
-        candidates = [
-            item
-            for item in items
-            if item["job_id"] == requester["job_id"] and item["user_id"] == requester["user_id"]
-        ]
-        if requester["loose_requested_at"] is not None or not candidates:
-            expected = (-1, None, None)
-        else:
-            head = min(
-                candidates,
-                key=lambda item: (item["position"], -item["created_at"].timestamp(), item["bulk_id"]),
-            )
-            expected = (head["position"], head["created_at"], head["bulk_id"])
-        actual = (
-            requester["eff_local_rank"],
-            requester["eff_bulk_created_at"],
-            requester["eff_bulk_id"],
-        )
-        assert actual == expected, (
-            f"eff_* de la solicitud {requester['id']} es {actual} y la derivación da {expected}"
-        )
-
-
 def _start_held_selectors(run: SchedulerRepetition):
     """Selectores reales con la puerta cerrada: reclaman, pero nada termina de descargarse."""
     gate = run.new_event()
@@ -436,7 +397,7 @@ def test_i12_concurrent_download_all_keeps_one_item_per_track_and_one_job_each(
             {"user_id": cancelling_user},
         ) == [], "I12: el usuario que cancela conserva solicitudes activas"
         _assert_batch_requesters_match_live_items(run)
-        _assert_effective_rank_is_the_derivation(run)
+        assert_effective_rank_is_the_derivation(run)
 
         _release_and_drain(run, gate, handles)
         run.assert_every_active_requester_has_scheduler_state()
@@ -495,7 +456,7 @@ def test_i13_cancelling_a_loose_request_leaves_the_other_users_batch_and_job_alo
 
         _in_parallel(run.settings, first_phase)
         # `attach_requester` ya recalculó: una suelta manda sobre el lote que la contiene.
-        _assert_effective_rank_is_the_derivation(run)
+        assert_effective_rank_is_the_derivation(run)
         jobs_before = {
             row["track_id"]: row["id"]
             for row in query_rows(run.settings, "SELECT id, track_id FROM acquisition_job")
@@ -587,7 +548,7 @@ def test_i13_cancelling_a_loose_request_leaves_the_other_users_batch_and_job_alo
             assert not row["cancel_requested"], "I13: el job quedó marcado para cancelarse"
         _assert_batch_requesters_match_live_items(run)
         _assert_items_point_at_the_right_job(run)
-        _assert_effective_rank_is_the_derivation(run)
+        assert_effective_rank_is_the_derivation(run)
 
         # Y acaba descargándose para el usuario 2.
         _release_and_drain(run, gate, handles)
