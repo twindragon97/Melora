@@ -162,9 +162,13 @@ class DrainTurnResult:
 async def run_forever(
     drainer: "BulkDrainer",
     settings: BulkDrainSettings,
-    sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+    sleep: Callable[[float], Awaitable[None]] | None = None,
 ) -> None:
     """Un turno tras otro hasta que lo cancelen (S5c).
+
+    Entre turnos espera `interval_seconds` **o** a `drainer.wake()` (lo que
+    ocurra antes): "Reanudar todo" adelanta el turno en vez de esperar al sondeo.
+    Con `sleep` inyectado (pruebas) se espera solo eso.
 
     Un turno que falla se registra y el bucle sigue: un fallo transitorio de
     base de datos no puede dejar el drenador muerto hasta el próximo reinicio.
@@ -176,7 +180,10 @@ async def run_forever(
             await drainer.run_turn()
         except Exception:
             logging.getLogger(__name__).exception("Falló un turno del drenador de lotes.")
-        await sleep(settings.interval_seconds)
+        if sleep is not None:
+            await sleep(settings.interval_seconds)
+            continue
+        await drainer.wait_for_wake(settings.interval_seconds)
 
 
 class BulkDrainer:
@@ -219,6 +226,21 @@ class BulkDrainer:
         #: Orden en que se recorrieron los usuarios el turno anterior, para
         #: rotar bien cuando el último servido ya no tiene candidatos.
         self._previous_turn_user_order: list[uuid.UUID] = []
+        self._wake_requested = asyncio.Event()
+
+    def wake(self) -> None:
+        """Pide un turno ya. Vive en el proceso `api`, como el drenador."""
+        self._wake_requested.set()
+
+    async def wait_for_wake(self, timeout_seconds: float) -> None:
+        """Espera a `wake()` o al plazo. Limpia la señal al salir: un `wake()`
+        durante un turno se conserva hasta esta espera y adelanta el siguiente.
+        """
+        try:
+            await asyncio.wait_for(self._wake_requested.wait(), timeout_seconds)
+        except asyncio.TimeoutError:
+            pass
+        self._wake_requested.clear()
 
     async def run_turn(self) -> DrainTurnResult:
         """Un turno completo: asentar, revisar `needs_pick`, admitir e

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from uuid import UUID
 
@@ -42,19 +43,20 @@ class _FakePermissionStore:
 @dataclass
 class _FakePauseService:
     error: Exception | None = None
+    wrote: bool = True
     calls: list[tuple[str, UUID]] = field(default_factory=list)
 
     async def pause(self, *, user_id: UUID) -> PauseResult:
         self.calls.append(("pause", user_id))
         if self.error:
             raise self.error
-        return PauseResult(paused_by_you=True, version=7, wrote=True)
+        return PauseResult(paused_by_you=True, version=7, wrote=self.wrote)
 
     async def resume(self, *, user_id: UUID) -> PauseResult:
         self.calls.append(("resume", user_id))
         if self.error:
             raise self.error
-        return PauseResult(paused_by_you=False, version=8, wrote=True)
+        return PauseResult(paused_by_you=False, version=8, wrote=self.wrote)
 
 
 class _FakeRotationService:
@@ -67,6 +69,7 @@ def _app(
     *,
     limiter: RefreshSessionRateLimiter | None = None,
     permissions: frozenset[Permission] = frozenset({Permission.DOWNLOADS_MANAGE_OWN}),
+    on_resumed: Callable[[], None] | None = None,
 ) -> FastAPI:
     shared_limiter = limiter or RefreshSessionRateLimiter(limit_per_minute=100)
     app = FastAPI()
@@ -79,7 +82,7 @@ def _app(
         return {"captured": job_id}
 
     app.include_router(capture)
-    app.include_router(build_own_pause_router(service, shared_limiter))  # type: ignore[arg-type]
+    app.include_router(build_own_pause_router(service, shared_limiter, on_resumed))  # type: ignore[arg-type]
     app.include_router(
         build_queue_rotation_router(_FakeRotationService(), shared_limiter)  # type: ignore[arg-type]
     )
@@ -153,3 +156,26 @@ async def test_el_limitador_es_compartido_con_las_rutas_de_rotacion() -> None:
     assert third.json()["code"] == "rate_limited"
     assert int(third.headers["retry-after"]) >= 1
     assert service.calls == [("pause", _USER_ID)]
+
+
+async def test_reanudar_que_escribio_despierta_al_drenador() -> None:
+    wakes: list[None] = []
+    async with _client(_app(_FakePauseService(wrote=True), on_resumed=lambda: wakes.append(None))) as client:
+        response = await client.post(_RESUME_URL)
+    assert response.status_code == 200
+    assert len(wakes) == 1
+
+
+async def test_reanudar_sin_escribir_no_despierta_al_drenador() -> None:
+    wakes: list[None] = []
+    async with _client(_app(_FakePauseService(wrote=False), on_resumed=lambda: wakes.append(None))) as client:
+        response = await client.post(_RESUME_URL)
+    assert response.status_code == 200
+    assert wakes == []
+
+
+async def test_pausar_no_despierta_al_drenador() -> None:
+    wakes: list[None] = []
+    async with _client(_app(_FakePauseService(wrote=True), on_resumed=lambda: wakes.append(None))) as client:
+        await client.post(_PAUSE_URL)
+    assert wakes == []

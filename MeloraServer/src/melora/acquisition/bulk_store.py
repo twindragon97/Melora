@@ -576,6 +576,15 @@ _DRAIN_EXTRA_COLUMNS = (
 )
 
 
+# Un item diferido es trabajo pedido antes de la pausa: con la pausa propia
+# (ADR-0028 1) el drenador no lo toca ni cuenta intento hasta "Reanudar todo".
+_USER_NOT_PAUSED_SQL = """NOT EXISTS (
+                      SELECT 1 FROM user_scheduler_state AS scheduler
+                      WHERE scheduler.user_id = bulk.user_id
+                        AND scheduler.paused_at IS NOT NULL
+                  )"""
+
+
 def _drain_candidate(row: object) -> DrainCandidate:
     return DrainCandidate(
         item=_item_snapshot(row),
@@ -682,6 +691,7 @@ async def list_due_deferred_items(
                   AND item.deferred_reason IN ('quota', 'daily_cap')
                   AND item.track_id IS NOT NULL
                   AND (item.next_attempt_at IS NULL OR item.next_attempt_at <= :now)
+                  AND {_USER_NOT_PAUSED_SQL}
             ) AS ranked
             WHERE user_rank <= :per_user_limit
             """
@@ -718,6 +728,7 @@ async def list_due_provider_items(
                          AND item.track_id IS NULL)
                   )
                   AND (item.next_attempt_at IS NULL OR item.next_attempt_at <= :now)
+                  AND {_USER_NOT_PAUSED_SQL}
             ) AS ranked
             WHERE user_rank <= :per_user_limit
             """

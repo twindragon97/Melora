@@ -664,8 +664,14 @@ def create_app(
         )
     )
     # M15 S7a2: misma cuota que la rotación.
+    # S7a3: reanudar despierta al drenador (que se construye más abajo; se
+    # resuelve al llamar).
     app.include_router(
-        build_own_pause_router(OwnPauseService(engine=app_engine), queue_action_rate_limiter)
+        build_own_pause_router(
+            OwnPauseService(engine=app_engine),
+            queue_action_rate_limiter,
+            on_resumed=lambda: app.state.bulk_drainer.wake(),
+        )
     )
     # M14 S5c. Reloj real en UTC con zona: el drenador lo compara con columnas
     # `timestamptz`. Se arranca en el `lifespan` si `enabled`.

@@ -5,12 +5,13 @@
 
 Sin cuerpo, permiso `downloads.manage.own`, y el mismo limitador por usuario que
 la rotación (los cuatro endpoints de cola de M15 comparten cupo). `PauseResult.wrote`
-no sale en la respuesta: lo consumirá S7a3 para despertar al drenador.
+no sale en la respuesta: `resume` lo usa para despertar al drenador (S7a3).
 """
 
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse
@@ -39,8 +40,12 @@ def _result_response(result: PauseResult) -> JSONResponse:
 
 
 def build_own_pause_router(
-    service: OwnPauseService, rate_limiter: RefreshSessionRateLimiter
+    service: OwnPauseService,
+    rate_limiter: RefreshSessionRateLimiter,
+    on_resumed: Callable[[], None] | None = None,
 ) -> APIRouter:
+    """`on_resumed` se llama solo si la reanudación escribió (`wrote`): despierta
+    al drenador para que sus items diferidos no esperen al sondeo."""
     router = APIRouter()
 
     @router.post(
@@ -81,6 +86,8 @@ def build_own_pause_router(
                 "own_pause.resume: base de datos no disponible (request_id=%s)", request_id
             )
             return _database_unavailable_response(request_id)
+        if result.wrote and on_resumed is not None:
+            on_resumed()
         return _result_response(result)
 
     return router

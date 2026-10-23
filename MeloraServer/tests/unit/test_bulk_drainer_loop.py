@@ -8,7 +8,7 @@ from typing import Any
 import pytest
 from fastapi import FastAPI
 
-from melora.acquisition.bulk_drainer import BulkDrainSettings, run_forever
+from melora.acquisition.bulk_drainer import BulkDrainer, BulkDrainSettings, run_forever
 from melora.interfaces.http.app import _close_services_on_shutdown
 
 
@@ -18,6 +18,14 @@ class _FakeDrainer:
         self.fail_first = fail_first
         self.cancelled = False
         self.turn_started = asyncio.Event()
+        self.wake_requested = asyncio.Event()
+
+    async def wait_for_wake(self, timeout_seconds: float) -> None:
+        try:
+            await asyncio.wait_for(self.wake_requested.wait(), timeout_seconds)
+        except asyncio.TimeoutError:
+            pass
+        self.wake_requested.clear()
 
     async def run_turn(self) -> None:
         self.turns += 1
@@ -105,3 +113,41 @@ async def test_el_lifespan_arranca_el_bucle_y_lo_espera_al_apagar() -> None:
     # Al salir del lifespan la tarea ya terminó: se esperó, no sólo se canceló.
     assert running[0].done()
     assert not [t for t in asyncio.all_tasks() if t.get_name() == "bulk-drainer"]
+
+
+async def test_wake_adelanta_el_turno_sin_esperar_al_intervalo() -> None:
+    drainer = BulkDrainer.__new__(BulkDrainer)
+    drainer._wake_requested = asyncio.Event()  # type: ignore[attr-defined]
+    turns = 0
+    second_turn = asyncio.Event()
+
+    async def run_turn() -> None:
+        nonlocal turns
+        turns += 1
+        if turns == 2:
+            second_turn.set()
+
+    drainer.run_turn = run_turn  # type: ignore[method-assign]
+    task = asyncio.create_task(run_forever(drainer, BulkDrainSettings(interval_seconds=3600)))
+    while turns < 1:
+        await asyncio.sleep(0)
+    await asyncio.sleep(0.01)
+    assert turns == 1  # esperando el intervalo de una hora
+
+    drainer.wake()
+    await asyncio.wait_for(second_turn.wait(), timeout=2)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+
+    assert turns >= 2
+
+
+async def test_wake_durante_un_turno_se_conserva_para_el_siguiente() -> None:
+    drainer = BulkDrainer.__new__(BulkDrainer)
+    drainer._wake_requested = asyncio.Event()  # type: ignore[attr-defined]
+    drainer.wake()
+
+    await asyncio.wait_for(drainer.wait_for_wake(3600), timeout=2)
+
+    assert not drainer._wake_requested.is_set()  # type: ignore[attr-defined]
