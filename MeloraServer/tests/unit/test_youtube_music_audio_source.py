@@ -17,7 +17,7 @@ from pathlib import Path
 
 import pytest
 
-from melora.acquisition.models import FailureClass
+from melora.acquisition.models import FailureClass, SchedulerOutcome
 from melora.acquisition.settings import PreferredSourceFormat
 from melora.providers.audio_source import AcquisitionRequest, AudioSourceError
 from melora.providers.youtube_music_audio import (
@@ -196,21 +196,21 @@ def _patch_subprocess(
 
 
 def test_clasifica_id_inexistente_como_not_found() -> None:
-    assert _classify_stderr(_STDERR_INEXISTENTE) is FailureClass.NOT_FOUND
+    assert _classify_stderr(_STDERR_INEXISTENTE).failure_class is FailureClass.NOT_FOUND
 
 
 def test_clasifica_id_malformado_como_not_found() -> None:
-    assert _classify_stderr(_STDERR_MALFORMADO) is FailureClass.NOT_FOUND
+    assert _classify_stderr(_STDERR_MALFORMADO).failure_class is FailureClass.NOT_FOUND
 
 
 def test_clasifica_host_inalcanzable_como_transient() -> None:
-    assert _classify_stderr(_STDERR_HOST_INALCANZABLE) is FailureClass.TRANSIENT
+    assert _classify_stderr(_STDERR_HOST_INALCANZABLE).failure_class is FailureClass.TRANSIENT
 
 
 def test_un_patron_desconocido_es_upstream_changed_y_no_transient() -> None:
     """La decisión deliberada de ADR-0005 §8: lo que no se reconoce no se
     reintenta en silencio, se marca como rotura y levanta alarma."""
-    assert _classify_stderr(_STDERR_DESCONOCIDO) is FailureClass.UPSTREAM_CHANGED
+    assert _classify_stderr(_STDERR_DESCONOCIDO).failure_class is FailureClass.UPSTREAM_CHANGED
 
 
 # --- _classify_stderr: los tres patrones de m13-download.md §4.5.1 ---------
@@ -221,23 +221,23 @@ def test_clasifica_403_anti_bot_como_rate_limited_y_no_upstream_changed() -> Non
     """El caso que más importa (§4.5.1): un 403 anti-bot es pasajero --
     reintentando sin cambiar nada, la descarga bajó. `upstream_changed` lo
     dejaría muerto para siempre y levantaría una alarma de salud falsa."""
-    assert _classify_stderr(_STDERR_403_ANTIBOT) is FailureClass.RATE_LIMITED
+    assert _classify_stderr(_STDERR_403_ANTIBOT).failure_class is FailureClass.RATE_LIMITED
 
 
 def test_clasifica_429_como_rate_limited() -> None:
-    assert _classify_stderr(_STDERR_429_RATE_LIMITED) is FailureClass.RATE_LIMITED
+    assert _classify_stderr(_STDERR_429_RATE_LIMITED).failure_class is FailureClass.RATE_LIMITED
 
 
 def test_clasifica_bloqueo_geografico_como_forbidden() -> None:
-    assert _classify_stderr(_STDERR_BLOQUEO_GEOGRAFICO) is FailureClass.FORBIDDEN
+    assert _classify_stderr(_STDERR_BLOQUEO_GEOGRAFICO).failure_class is FailureClass.FORBIDDEN
 
 
 def test_los_tres_patrones_antiguos_siguen_clasificandose_igual() -> None:
     """Regresión del orden de evaluación: añadir los tres patrones nuevos no
     puede desplazar a los tres medidos antes (m13-download.md §4.5)."""
-    assert _classify_stderr(_STDERR_INEXISTENTE) is FailureClass.NOT_FOUND
-    assert _classify_stderr(_STDERR_MALFORMADO) is FailureClass.NOT_FOUND
-    assert _classify_stderr(_STDERR_HOST_INALCANZABLE) is FailureClass.TRANSIENT
+    assert _classify_stderr(_STDERR_INEXISTENTE).failure_class is FailureClass.NOT_FOUND
+    assert _classify_stderr(_STDERR_MALFORMADO).failure_class is FailureClass.NOT_FOUND
+    assert _classify_stderr(_STDERR_HOST_INALCANZABLE).failure_class is FailureClass.TRANSIENT
 
 
 # --- _classify_stderr: formato ausente y anti-bot persistente --------------
@@ -250,13 +250,13 @@ def test_clasifica_formato_no_disponible_como_not_found() -> None:
     """`bestaudio` a secas (m13-download.md §4.1) puede no tener nada que
     ofrecer para un vídeo concreto: no es yt-dlp roto, es esa pista sin
     audio disponible -- igual que un id inexistente."""
-    assert _classify_stderr(_STDERR_FORMATO_NO_DISPONIBLE) is FailureClass.NOT_FOUND
+    assert _classify_stderr(_STDERR_FORMATO_NO_DISPONIBLE).failure_class is FailureClass.NOT_FOUND
 
 
 def test_clasifica_antibot_persistente_como_forbidden() -> None:
     """Tabla de ADR-0005 §8: anti-bot persistente es terminal y pide revisar
     credenciales de instancia (D-29), no reintentar."""
-    assert _classify_stderr(_STDERR_ANTIBOT_PERSISTENTE) is FailureClass.FORBIDDEN
+    assert _classify_stderr(_STDERR_ANTIBOT_PERSISTENTE).failure_class is FailureClass.FORBIDDEN
 
 
 def test_antibot_persistente_manda_sobre_el_403_en_el_mismo_stderr() -> None:
@@ -266,19 +266,19 @@ def test_antibot_persistente_manda_sobre_el_403_en_el_mismo_stderr() -> None:
     (`RATE_LIMITED`). Confundirlos sería reintentar cinco veces y rendirse
     en vez de avisar al admin que faltan credenciales."""
     assert (
-        _classify_stderr(_STDERR_ANTIBOT_PERSISTENTE_CON_403) is FailureClass.FORBIDDEN
+        _classify_stderr(_STDERR_ANTIBOT_PERSISTENTE_CON_403).failure_class is FailureClass.FORBIDDEN
     )
 
 
 def test_los_cinco_patrones_anteriores_siguen_clasificandose_igual() -> None:
     """Regresión del orden de evaluación: los dos patrones nuevos no pueden
     desplazar a ninguno de los cinco ya medidos."""
-    assert _classify_stderr(_STDERR_INEXISTENTE) is FailureClass.NOT_FOUND
-    assert _classify_stderr(_STDERR_MALFORMADO) is FailureClass.NOT_FOUND
-    assert _classify_stderr(_STDERR_403_ANTIBOT) is FailureClass.RATE_LIMITED
-    assert _classify_stderr(_STDERR_429_RATE_LIMITED) is FailureClass.RATE_LIMITED
-    assert _classify_stderr(_STDERR_BLOQUEO_GEOGRAFICO) is FailureClass.FORBIDDEN
-    assert _classify_stderr(_STDERR_HOST_INALCANZABLE) is FailureClass.TRANSIENT
+    assert _classify_stderr(_STDERR_INEXISTENTE).failure_class is FailureClass.NOT_FOUND
+    assert _classify_stderr(_STDERR_MALFORMADO).failure_class is FailureClass.NOT_FOUND
+    assert _classify_stderr(_STDERR_403_ANTIBOT).failure_class is FailureClass.RATE_LIMITED
+    assert _classify_stderr(_STDERR_429_RATE_LIMITED).failure_class is FailureClass.RATE_LIMITED
+    assert _classify_stderr(_STDERR_BLOQUEO_GEOGRAFICO).failure_class is FailureClass.FORBIDDEN
+    assert _classify_stderr(_STDERR_HOST_INALCANZABLE).failure_class is FailureClass.TRANSIENT
 
 
 # --- Parseo de progreso: NA es ausencia, nunca cero -------------------------
@@ -1067,3 +1067,94 @@ def test_valor_desconocido_avisa_una_sola_vez_por_proceso(
         module._auto_update_enabled()
         module._auto_update_enabled()
     assert caplog.text.count("valor no reconocido") == 1
+
+
+# --- _classify_stderr: la señal al freno (ADR-0028 §4.1) y el anclaje a `ERROR:` ---
+
+_TEXTOS_DE_LA_TABLA = [
+    ("HTTP Error 429: Too Many Requests", FailureClass.RATE_LIMITED, SchedulerOutcome.RATE_LIMITED),
+    ("HTTP Error 403: Forbidden", FailureClass.RATE_LIMITED, SchedulerOutcome.RATE_LIMITED),
+    ("HTTP Error 402: Payment Required", FailureClass.RATE_LIMITED, SchedulerOutcome.RATE_LIMITED),
+    (
+        "This content isn't available, try again later",
+        FailureClass.RATE_LIMITED,
+        SchedulerOutcome.RATE_LIMITED,
+    ),
+    (
+        "Sign in to confirm you're not a bot. Use --cookies",
+        FailureClass.FORBIDDEN,
+        SchedulerOutcome.BOT_CHECK,
+    ),
+    ("This video is unavailable", FailureClass.NOT_FOUND, SchedulerOutcome.UNAVAILABLE),
+    (
+        "The uploader has not made this video available in your country (not available in your country)",
+        FailureClass.FORBIDDEN,
+        SchedulerOutcome.NEUTRAL,
+    ),
+    ("algo que yt-dlp nunca ha dicho", FailureClass.UPSTREAM_CHANGED, SchedulerOutcome.NEUTRAL),
+]
+
+
+@pytest.mark.parametrize(("message", "failure_class", "outcome"), _TEXTOS_DE_LA_TABLA)
+def test_cada_texto_de_la_tabla_da_su_clase_y_su_senal(
+    message: str, failure_class: FailureClass, outcome: SchedulerOutcome
+) -> None:
+    classified = _classify_stderr(f"ERROR: [youtube] {_VIDEO_ID}: {message}", _VIDEO_ID)
+    assert classified.failure_class is failure_class
+    assert classified.scheduler_outcome is outcome
+
+
+def test_bot_check_y_rate_limited_comparten_clase_solo_si_la_comparten_y_se_distinguen_por_senal() -> None:
+    bot = _classify_stderr(_STDERR_ANTIBOT_PERSISTENTE, _VIDEO_ID)
+    assert bot.scheduler_outcome is SchedulerOutcome.BOT_CHECK
+    # El caso combinado (bot + 403 en el mismo stderr) manda el bloqueo, no el 403.
+    both = _classify_stderr(_STDERR_ANTIBOT_PERSISTENTE_CON_403, _VIDEO_ID)
+    assert both.scheduler_outcome is SchedulerOutcome.BOT_CHECK
+
+
+def test_el_403_medido_en_vivo_sin_ancla_de_id_cuenta() -> None:
+    classified = _classify_stderr(_STDERR_403_ANTIBOT, _VIDEO_ID)
+    assert classified.scheduler_outcome is SchedulerOutcome.RATE_LIMITED
+
+
+@pytest.mark.parametrize(("message", "failure_class", "outcome"), _TEXTOS_DE_LA_TABLA[:7])
+def test_el_mismo_texto_en_una_linea_que_no_es_error_no_cuenta(
+    message: str, failure_class: FailureClass, outcome: SchedulerOutcome
+) -> None:
+    for prefix in ("WARNING: [youtube] ", "[youtube] ", "  ", "title: ", "description: "):
+        classified = _classify_stderr(f"{prefix}{_VIDEO_ID}: {message}", _VIDEO_ID)
+        assert classified.failure_class is FailureClass.UPSTREAM_CHANGED
+        assert classified.scheduler_outcome is SchedulerOutcome.NEUTRAL
+
+
+def test_http_429_dentro_de_la_descripcion_no_cuenta() -> None:
+    stderr = (
+        "Descripcion del video: si ves HTTP Error 429: Too Many Requests, espera\n"
+        "WARNING: [youtube] HTTP Error 429: Too Many Requests\n"
+        f"ERROR: [youtube] {_VIDEO_ID}: algo que yt-dlp nunca ha dicho"
+    )
+    classified = _classify_stderr(stderr, _VIDEO_ID)
+    assert classified.failure_class is FailureClass.UPSTREAM_CHANGED
+    assert classified.scheduler_outcome is SchedulerOutcome.NEUTRAL
+
+
+def test_una_linea_error_de_otro_id_no_cuenta() -> None:
+    stderr = f"ERROR: [youtube] otroVideo123: Sign in to confirm you're not a bot\nERROR: [youtube] {_VIDEO_ID}: raro"
+    classified = _classify_stderr(stderr, _VIDEO_ID)
+    assert classified.scheduler_outcome is SchedulerOutcome.NEUTRAL
+    assert classified.failure_class is FailureClass.UPSTREAM_CHANGED
+
+
+async def test_acquire_lleva_la_senal_del_clasificador_en_el_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    process = _FakeProcess(
+        stdout_lines=[], stderr_data=_STDERR_ANTIBOT_PERSISTENTE.encode("utf-8"), returncode=1
+    )
+    _patch_subprocess(monkeypatch, process)
+    source = YouTubeMusicAudioSource(binary_path=Path("/fake/yt-dlp"))
+
+    with pytest.raises(AudioSourceError) as excinfo:
+        await source.acquire(AcquisitionRequest(video_id=_VIDEO_ID, destination_dir=tmp_path))
+    assert excinfo.value.failure_class is FailureClass.FORBIDDEN
+    assert excinfo.value.scheduler_outcome is SchedulerOutcome.BOT_CHECK

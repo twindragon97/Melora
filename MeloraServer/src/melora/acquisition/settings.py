@@ -53,25 +53,20 @@ class WorkerBackoffSettings:
     """ADR-0005 §8: cómo se calcula la espera antes del siguiente intento.
 
     A diferencia de `max_active_requests_per_user`, el ADR sí da valores de
-    arranque concretos para éstos ("30 s × 2^(n-1) ... techo 30 min ... suelo
-    de 5 min para `rate_limited`"), así que no hay motivo para dejarlos sin
+    arranque concretos para éstos ("30 s × 2^(n-1) ... techo 30 min"; el suelo
+    de 5 min para `rate_limited` lo sustituyó el freno de instancia, ADR-0028 §4.3), así que no hay motivo para dejarlos sin
     valor por defecto como hace la cuota -- el ADR mismo los fija, y lo que
     queda abierto a nivel de operador es poder *cambiarlos*, no inventarlos.
     """
 
     #: Base del exponencial, en segundos. `base_seconds * 2**(attempt_no - 1)`.
     base_seconds: float = 30.0
-    #: Techo del exponencial, antes del jitter y antes del suelo de
-    #: `rate_limited`.
+    #: Techo del exponencial, antes del jitter.
     cap_seconds: float = 1800.0
     #: Fracción de jitter simétrico sobre el valor ya topado (±20 % por
     #: defecto). Existe para que varios jobs que fallaron a la vez (p. ej. un
     #: corte de red) no reintenten todos en el mismo instante exacto.
     jitter_fraction: float = 0.2
-    #: Suelo que sólo se aplica a `FailureClass.RATE_LIMITED` (ADR-0005 §8):
-    #: el origen pidió explícitamente que se baje el ritmo, así que un backoff
-    #: corto por haber fallado en el primer intento sería ignorar esa señal.
-    rate_limited_floor_seconds: float = 300.0
 
 
 @dataclass(frozen=True, slots=True)

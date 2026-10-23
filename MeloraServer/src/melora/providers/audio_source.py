@@ -26,7 +26,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
 
-from melora.acquisition.models import FailureClass
+from melora.acquisition.models import FailureClass, SchedulerOutcome
 from melora.providers.errors import ProviderError
 
 
@@ -138,9 +138,18 @@ class AudioSourceError(ProviderError):
     `AudioSourceError` seguiría siendo la base.
     """
 
-    def __init__(self, message: str, *, failure_class: FailureClass) -> None:
+    def __init__(
+        self,
+        message: str,
+        *,
+        failure_class: FailureClass,
+        scheduler_outcome: SchedulerOutcome = SchedulerOutcome.NEUTRAL,
+    ) -> None:
         super().__init__(message)
         self.failure_class = failure_class
+        #: Señal al freno de instancia (ADR-0028 §4.1). Va aparte de la clase
+        #: porque `bot_check` y `rate_limited` no se distinguen por ella.
+        self.scheduler_outcome = scheduler_outcome
 
 
 class AudioSource(Protocol):

@@ -55,7 +55,7 @@ class VideoBehaviour:
 
     `delay_seconds` fija la duración; `None` es el azar de 5-200 ms. `failure_class` es
     el valor de `FailureClass` con el que falla **cada** intento (p. ej. `rate_limited`,
-    que el worker traduce a la señal `rate_limited` por `_scheduler_outcome_for`); `None`
+    que el proveedor falso acompaña de la señal `rate_limited`, como hace el clasificador real); `None`
     acaba bien. Es un dato plano para que viaje al hijo `spawn` por argumentos.
     """
 
@@ -108,7 +108,7 @@ class FakeAudioSource:
         raise NotImplementedError
 
     async def acquire(self, request: Any, on_progress: Any = None) -> Any:
-        from melora.acquisition.models import FailureClass
+        from melora.acquisition.models import FailureClass, SchedulerOutcome
         from melora.acquisition.worker import AcquiredAudio
         from melora.providers.audio_source import AudioSourceError
 
@@ -126,8 +126,13 @@ class FakeAudioSource:
             else random.uniform(*FAKE_DELAY_RANGE_SECONDS)
         )
         if behaviour.failure_class is not None:
+            failure_class = FailureClass(behaviour.failure_class)
+            outcome = {
+                FailureClass.RATE_LIMITED: SchedulerOutcome.RATE_LIMITED,
+                FailureClass.NOT_FOUND: SchedulerOutcome.UNAVAILABLE,
+            }.get(failure_class, SchedulerOutcome.NEUTRAL)
             raise AudioSourceError(
-                "fallo pedido por el caso", failure_class=FailureClass(behaviour.failure_class)
+                "fallo pedido por el caso", failure_class=failure_class, scheduler_outcome=outcome
             )
         request.destination_dir.mkdir(parents=True, exist_ok=True)
         file_path = request.destination_dir / f"{request.video_id}.webm"
@@ -207,7 +212,6 @@ async def _run_selector(
                 base_seconds=config.fast_retry_seconds,
                 cap_seconds=config.fast_retry_seconds,
                 jitter_fraction=0.0,
-                rate_limited_floor_seconds=0.0,
             ),
         )
     for fragment, event in config.log_watches:

@@ -32,7 +32,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, create_async_en
 from sqlalchemy.pool import NullPool
 
 from melora.acquisition import worker as worker_module
-from melora.acquisition.models import FailureClass
+from melora.acquisition.models import FailureClass, SchedulerOutcome
 from melora.acquisition.settings import WorkerSettings
 from melora.acquisition.worker import AcquiredAudio, AcquisitionWorker
 from melora.data.migrate import apply_migrations
@@ -95,7 +95,14 @@ class _ScriptedAudioSource:
         self.acquired_video_ids.append(request.video_id)
         failure_class = self._failing.get(request.video_id)
         if failure_class is not None:
-            raise AudioSourceError("fallo guionizado", failure_class=failure_class)
+            outcome = (
+                SchedulerOutcome.RATE_LIMITED
+                if failure_class is FailureClass.RATE_LIMITED
+                else SchedulerOutcome.NEUTRAL
+            )
+            raise AudioSourceError(
+                "fallo guionizado", failure_class=failure_class, scheduler_outcome=outcome
+            )
         request.destination_dir.mkdir(parents=True, exist_ok=True)
         file_path = request.destination_dir / f"{request.video_id}.webm"
         file_path.write_bytes(os.urandom(256))

@@ -156,12 +156,12 @@ class JobInput:
 def compute_backoff(
     *,
     attempt_no: int,
-    failure_class: FailureClass,
     settings: WorkerBackoffSettings,
     random_unit: Callable[[], float] = random.random,
 ) -> timedelta:
-    """`base * 2**(attempt_no - 1)`, topado, con jitter ±`jitter_fraction`, y
-    con el suelo de `rate_limited` si corresponde (ADR-0005 §8).
+    """`base * 2**(attempt_no - 1)`, topado, con jitter ±`jitter_fraction`
+    (ADR-0005 §8). No hay suelo para `rate_limited`: lo que impide golpear a
+    YouTube es el freno de instancia (ADR-0028 §4.3).
 
     `attempt_no` es el número de intento que se **va a hacer** (1 para el
     primer reintento, no 0): así `attempt_no=1` da `base_seconds` sin topar
@@ -181,12 +181,7 @@ def compute_backoff(
     jitter_span = capped_seconds * settings.jitter_fraction
     jittered_seconds = capped_seconds + (random_unit() * 2 - 1) * jitter_span
 
-    floor_seconds = (
-        settings.rate_limited_floor_seconds
-        if failure_class is FailureClass.RATE_LIMITED
-        else 0.0
-    )
-    seconds = max(jittered_seconds, floor_seconds, 0.0)
+    seconds = max(jittered_seconds, 0.0)
     return timedelta(seconds=seconds)
 
 
@@ -232,7 +227,6 @@ def decide_failure_disposition(
     if failure_class in RETRYABLE_FAILURES and attempts_after < settings.max_attempts:
         delay = compute_backoff(
             attempt_no=attempts_after,
-            failure_class=failure_class,
             settings=settings.backoff,
             random_unit=random_unit,
         )
@@ -287,7 +281,6 @@ def decide_lease_expiry_disposition(
         return PoisonDisposition(lease_recoveries=lease_recoveries_after)
     delay = compute_backoff(
         attempt_no=attempts_before + 1,
-        failure_class=FailureClass.TRANSIENT,
         settings=settings.backoff,
         random_unit=random_unit,
     )
@@ -448,21 +441,6 @@ _SCHEDULER_HEALTH_EVENTS = (
     "unavailable_streak_brake",
     "unavailable_streak_single_requester",
 )
-
-#: Qué señal de bloqueo (ADR-0028 §4.1) corresponde a cada clase de fallo que
-#: existe hoy. `FORBIDDEN` es `neutral` a propósito: hoy cubre tanto el
-#: «Sign in to confirm you're not a bot» (que sería `bot_check`) como el «not
-#: available in your country» (que es `neutral`), y un `bot_check` falso aplica
-#: el freno más fuerte. Distinguirlos es del clasificador nuevo (S5).
-_OUTCOME_BY_FAILURE_CLASS: dict[FailureClass, SchedulerOutcome] = {
-    FailureClass.RATE_LIMITED: SchedulerOutcome.RATE_LIMITED,
-    FailureClass.NOT_FOUND: SchedulerOutcome.UNAVAILABLE,
-}
-
-
-def _scheduler_outcome_for(failure_class: FailureClass) -> SchedulerOutcome:
-    return _OUTCOME_BY_FAILURE_CLASS.get(failure_class, SchedulerOutcome.NEUTRAL)
-
 
 class AttemptLostError(Exception):
     """`melora_scheduler_report` dijo `MLR02`: este intento ya no es nuestro."""
@@ -1069,6 +1047,7 @@ class AcquisitionWorker:
                 attempt_no=attempt_no,
                 failure_class=exc.failure_class,
                 failure_reason=str(exc),
+                scheduler_outcome=exc.scheduler_outcome,
             )
             return
         except TimeoutError:
@@ -1296,10 +1275,11 @@ class AcquisitionWorker:
         attempt_no: int,
         failure_class: FailureClass,
         failure_reason: str,
-        scheduler_outcome: SchedulerOutcome | None = None,
+        scheduler_outcome: SchedulerOutcome = SchedulerOutcome.NEUTRAL,
     ) -> None:
-        """`scheduler_outcome` es la señal al planificador; si el proveedor no
-        trae una, sale de la clase de fallo (`_scheduler_outcome_for`).
+        """`scheduler_outcome` es la señal al freno de instancia: la decide el
+        clasificador del proveedor (ADR-0028 §4.1); todo fallo que no viene de
+        él (validación, plazo, identidad) es `neutral`.
 
         `failure_reason`, tal como llega aquí, es el detalle **crudo** de
         quien detectó el fallo: puede ser la línea `ERROR:` de yt-dlp o el
@@ -1323,8 +1303,6 @@ class AcquisitionWorker:
             failure_reason,
         )
         catalog_reason = FAILURE_CATALOG_MESSAGES[failure_class]
-        if scheduler_outcome is None:
-            scheduler_outcome = _scheduler_outcome_for(failure_class)
         disposition = decide_failure_disposition(
             attempts_before=claimed.attempts,
             failure_class=failure_class,

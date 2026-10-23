@@ -50,7 +50,7 @@ from melora.providers.audio_source import AudioSourceError
 # ---------------------------------------------------------------------------
 
 _BACKOFF = WorkerBackoffSettings(
-    base_seconds=30.0, cap_seconds=1800.0, jitter_fraction=0.2, rate_limited_floor_seconds=300.0
+    base_seconds=30.0, cap_seconds=1800.0, jitter_fraction=0.2,
 )
 
 
@@ -65,7 +65,7 @@ def test_backoff_crece_exponencialmente_antes_del_techo() -> None:
     """
     seconds = [
         compute_backoff(
-            attempt_no=n, failure_class=FailureClass.TRANSIENT, settings=_BACKOFF, random_unit=_no_jitter
+            attempt_no=n, settings=_BACKOFF, random_unit=_no_jitter
         ).total_seconds()
         for n in (1, 2, 3, 4)
     ]
@@ -76,7 +76,6 @@ def test_backoff_respeta_el_techo() -> None:
     """Mutación: quitar el `min(raw_seconds, settings.cap_seconds)`."""
     seconds = compute_backoff(
         attempt_no=10,
-        failure_class=FailureClass.TRANSIENT,
         settings=_BACKOFF,
         random_unit=_no_jitter,
     ).total_seconds()
@@ -89,52 +88,14 @@ def test_jitter_se_queda_dentro_de_la_fraccion() -> None:
     en vez de sobre `capped_seconds`, o usar una fracción fija distinta.
     """
     lower = compute_backoff(
-        attempt_no=10, failure_class=FailureClass.TRANSIENT, settings=_BACKOFF, random_unit=lambda: 0.0
+        attempt_no=10, settings=_BACKOFF, random_unit=lambda: 0.0
     ).total_seconds()
     upper = compute_backoff(
-        attempt_no=10, failure_class=FailureClass.TRANSIENT, settings=_BACKOFF, random_unit=lambda: 1.0
+        attempt_no=10, settings=_BACKOFF, random_unit=lambda: 1.0
     ).total_seconds()
     assert lower == pytest.approx(1800.0 * 0.8)
     assert upper == pytest.approx(1800.0 * 1.2)
 
-
-def test_suelo_de_rate_limited_manda_cuando_el_calculo_normal_es_menor() -> None:
-    """attempt_no=1 da 30 s sin jitter, muy por debajo del suelo de 300 s:
-    el suelo tiene que ganar. Mutación: aplicar el suelo a cualquier clase,
-    o no aplicarlo nunca.
-    """
-    seconds = compute_backoff(
-        attempt_no=1,
-        failure_class=FailureClass.RATE_LIMITED,
-        settings=_BACKOFF,
-        random_unit=_no_jitter,
-    ).total_seconds()
-    assert seconds == 300.0
-
-
-def test_suelo_de_rate_limited_no_baja_un_calculo_ya_mayor() -> None:
-    """attempt_no=5 da 480 s, por encima del suelo: el suelo es un suelo, no
-    un valor fijo. Mutación: sustituir el cálculo entero por el suelo cuando
-    la clase es `rate_limited`.
-    """
-    seconds = compute_backoff(
-        attempt_no=5,
-        failure_class=FailureClass.RATE_LIMITED,
-        settings=_BACKOFF,
-        random_unit=_no_jitter,
-    ).total_seconds()
-    assert seconds == 480.0
-
-
-def test_el_suelo_no_se_aplica_a_otras_clases() -> None:
-    """Mutación: aplicar `rate_limited_floor_seconds` sin comprobar la clase."""
-    seconds = compute_backoff(
-        attempt_no=1,
-        failure_class=FailureClass.TRANSIENT,
-        settings=_BACKOFF,
-        random_unit=_no_jitter,
-    ).total_seconds()
-    assert seconds == 30.0
 
 
 # ---------------------------------------------------------------------------

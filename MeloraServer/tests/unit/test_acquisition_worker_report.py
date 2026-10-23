@@ -30,18 +30,6 @@ from tests.unit.test_acquisition_worker import (
 
 pytestmark = pytest.mark.asyncio
 
-_EXPECTED_OUTCOME = {
-    FailureClass.TRANSIENT: SchedulerOutcome.NEUTRAL,
-    FailureClass.UNAVAILABLE: SchedulerOutcome.NEUTRAL,
-    FailureClass.RATE_LIMITED: SchedulerOutcome.RATE_LIMITED,
-    FailureClass.UPSTREAM_CHANGED: SchedulerOutcome.NEUTRAL,
-    FailureClass.NOT_FOUND: SchedulerOutcome.UNAVAILABLE,
-    FailureClass.FORBIDDEN: SchedulerOutcome.NEUTRAL,
-    FailureClass.VALIDATION: SchedulerOutcome.NEUTRAL,
-    FailureClass.POISON: SchedulerOutcome.NEUTRAL,
-}
-
-
 def _worker_for(engine: _RecordingEngine, error: Exception, tmp_path: Path) -> AcquisitionWorker:
     return AcquisitionWorker(
         engine=engine,
@@ -58,26 +46,38 @@ def _report_params(engine: _RecordingEngine) -> dict[str, Any]:
     )
 
 
-def test_la_tabla_de_senales_cubre_todas_las_clases() -> None:
-    assert set(_EXPECTED_OUTCOME) == set(FailureClass)
-
-
-@pytest.mark.parametrize("failure_class", list(FailureClass))
-async def test_cada_clase_de_error_produce_su_senal(
-    failure_class: FailureClass, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+@pytest.mark.parametrize("outcome", list(SchedulerOutcome))
+async def test_el_worker_informa_la_senal_que_trae_el_error(
+    outcome: SchedulerOutcome, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
+    """La señal sale del proveedor, no de la clase: `FORBIDDEN` es `bot_check` o
+    `neutral` según el texto (ADR-0028 §4.1). Mutación: derivarla de la clase."""
     claimed = _claimed()
     _patch_claim_and_input(monkeypatch, claimed)
+    engine = _RecordingEngine()
+    error = AudioSourceError("x", failure_class=FailureClass.FORBIDDEN, scheduler_outcome=outcome)
+    w = _worker_for(engine, error, tmp_path)
+
+    await w.run_once()
+
+    params = _report_params(engine)
+    assert params["outcome"] == outcome.value
+    assert params["job_id"] == claimed.id
+    assert params["attempt_no"] == claimed.attempt_no
+    assert params["worker_id"] == w.worker_id
+
+
+@pytest.mark.parametrize("failure_class", [FailureClass.RATE_LIMITED, FailureClass.NOT_FOUND])
+async def test_un_error_sin_senal_es_neutral_aunque_su_clase_sea_de_bloqueo(
+    failure_class: FailureClass, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _patch_claim_and_input(monkeypatch, _claimed())
     engine = _RecordingEngine()
     w = _worker_for(engine, AudioSourceError("x", failure_class=failure_class), tmp_path)
 
     await w.run_once()
 
-    params = _report_params(engine)
-    assert params["outcome"] == _EXPECTED_OUTCOME[failure_class].value
-    assert params["job_id"] == claimed.id
-    assert params["attempt_no"] == claimed.attempt_no
-    assert params["worker_id"] == w.worker_id
+    assert _report_params(engine)["outcome"] == "neutral"
 
 
 async def test_el_plazo_global_informa_neutral(

@@ -52,7 +52,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, create_async_en
 from sqlalchemy.pool import NullPool
 
 from melora.acquisition import store, worker as worker_module
-from melora.acquisition.models import FailureClass, JobState
+from melora.acquisition.models import FailureClass, JobState, SchedulerOutcome
 from melora.acquisition.service import AcquisitionService, EnsureOutcome, OnFailedPolicy
 from melora.acquisition.settings import AcquisitionSettings, WorkerSettings
 from melora.acquisition.models import RequesterOrigin
@@ -140,7 +140,14 @@ class _FailOnceThenWriteAudioSource:
     fichero de verdad en la segunda (tras el "Try again" explícito).
     """
 
-    def __init__(self, *, content: bytes, failure_class: FailureClass) -> None:
+    def __init__(
+        self,
+        *,
+        content: bytes,
+        failure_class: FailureClass,
+        scheduler_outcome: SchedulerOutcome = SchedulerOutcome.NEUTRAL,
+    ) -> None:
+        self._scheduler_outcome = scheduler_outcome
         self._content = content
         self._failure_class = failure_class
         self.acquire_calls = 0
@@ -152,7 +159,9 @@ class _FailOnceThenWriteAudioSource:
         self.acquire_calls += 1
         if self.acquire_calls == 1:
             raise AudioSourceError(
-                "video no encontrado", failure_class=self._failure_class
+                "video no encontrado",
+                failure_class=self._failure_class,
+                scheduler_outcome=self._scheduler_outcome,
             )
         request.destination_dir.mkdir(parents=True, exist_ok=True)
         file_path = request.destination_dir / f"{request.video_id}.webm"
@@ -1261,7 +1270,9 @@ async def test_un_job_reclamado_que_falla_con_rate_limited_frena_el_planificador
         acquisition_worker = AcquisitionWorker(
             engine=worker_engine,
             audio_source=_FailOnceThenWriteAudioSource(
-                content=os.urandom(16), failure_class=FailureClass.RATE_LIMITED
+                content=os.urandom(16),
+                failure_class=FailureClass.RATE_LIMITED,
+                scheduler_outcome=SchedulerOutcome.RATE_LIMITED,
             ),
             settings=WorkerSettings(),
             tmp_jobs_root=tmp_path / "jobs",

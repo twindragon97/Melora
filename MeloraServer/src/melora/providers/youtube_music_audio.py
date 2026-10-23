@@ -27,9 +27,11 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+import re
+from dataclasses import dataclass
 from pathlib import Path
 
-from melora.acquisition.models import FailureClass
+from melora.acquisition.models import FailureClass, SchedulerOutcome
 from melora.acquisition.settings import PreferredSourceFormat
 from melora.acquisition.ytdlp_toolchain import (
     CURRENT_LINK_NAME,
@@ -292,66 +294,93 @@ def _first_error_line(stderr_text: str) -> str:
     return "(yt-dlp no escribió nada en stderr)"
 
 
-def _classify_stderr(stderr_text: str) -> FailureClass:
+#: 429 es el límite de peticiones; 403 y 402 los usa YouTube para lo mismo
+#: (m13-download.md §4.5.1; FAQ de yt-dlp para el 402).
+_RATE_LIMIT_HTTP_CODES = ("429", "403", "402")
+
+#: Una línea de error de un extractor con id: `ERROR: [youtube] <id>: <mensaje>`.
+#: Sólo sirve para descartar las que nombran **otro** vídeo (D3-A-H.3). El id no
+#: puede llevar espacios ni `:`, así que `ERROR: [youtube] HTTP Error 429:` (sin
+#: id) no encaja y se trata como una línea `ERROR:` más.
+_YOUTUBE_ERROR_LINE = re.compile(r"^ERROR: \[youtube\] (?P<line_video_id>[^\s:]+): ")
+
+
+@dataclass(frozen=True, slots=True)
+class ClassifiedFailure:
+    """Lo que el clasificador saca de un `stderr`: la clase del **job** y la
+    señal que ese mismo texto manda al freno de instancia (ADR-0028 §4.1).
+    Van juntas porque `bot_check` y `rate_limited` no se distinguen por clase
+    (`bot_check` conserva `FORBIDDEN`)."""
+
+    failure_class: FailureClass
+    scheduler_outcome: SchedulerOutcome
+
+
+def _error_lines(stderr_text: str, video_id: str | None) -> str:
+    """Las líneas de `stderr` que cuentan para clasificar, unidas.
+
+    Sólo las que empiezan por `ERROR:` (D2-7): un `WARNING:` u otra línea puede
+    arrastrar texto ajeno al fallo (la descripción del vídeo, p. ej.; el título
+    no llega porque la plantilla de salida es `%(id)s.%(ext)s`). Con `video_id`,
+    una línea `ERROR: [youtube] <otro id>:` tampoco cuenta (D3-A-H.3). El resto
+    de formas de `ERROR:` se admiten porque yt-dlp las emite así de verdad:
+    `ERROR: unable to download video data: HTTP Error 403` (medido en vivo) o
+    `ERROR: [generic] Unable to download webpage`.
+    """
+    kept: list[str] = []
+    for line in stderr_text.splitlines():
+        if not line.startswith("ERROR:"):
+            continue
+        match = _YOUTUBE_ERROR_LINE.match(line)
+        if match and video_id is not None and match["line_video_id"] != video_id:
+            continue
+        kept.append(line)
+    return "\n".join(kept)
+
+
+def _classify_stderr(stderr_text: str, video_id: str | None = None) -> ClassifiedFailure:
     """Clasifica un fallo de yt-dlp por el texto de `stderr` -- el código de
     salida es `1` para todo y no discrimina nada (medido 2026-10-11,
-    m13-download.md §4.5).
+    m13-download.md §4.5) -- y decide la señal al freno (ADR-0028 §4.1).
+
+    Sólo se mira dentro de las líneas `ERROR:` (`_error_lines`).
 
     **Cualquier cosa que no coincida con ningún patrón se clasifica
     `UPSTREAM_CHANGED`, nunca `TRANSIENT`**: es la decisión ya tomada de
     ADR-0005 §8 -- un texto que no se reconoce es la señal de que yt-dlp o el
     origen cambiaron, y el lado seguro es fallar fuerte y levantar la alarma
-    de salud del proveedor, no reintentar cinco veces en silencio algo que
-    probablemente va a volver a fallar igual. Ese valor por defecto no
-    cambia (m13-download.md §4.5.1): lo que cambia es que tres fallos
-    frecuentes ya no caen en él porque no son desconocidos.
+    de salud del proveedor. Su señal al freno es `neutral`.
 
-    **Orden de evaluación, de más específico a más general** (importa
-    porque varios patrones podrían coincidir en el mismo texto):
-    1. Identidad del vídeo (`NOT_FOUND`) -- el mensaje nombra el id, dice
-       explícitamente que no existe, o dice que no hay ningún formato que
-       ofrecer (medido 2026-10-11 probando el orden de `player_client` de
-       Downtify: con esos clientes el vídeo no tiene ningún formato
-       sólo-audio, y `-f bestaudio` a secas -- la decisión de
-       m13-download.md §4.1 -- se queda sin nada que pedir). No es un fallo
-       de infraestructura: es la pista, sin audio disponible, igual que los
-       otros casos de este grupo.
-    2. Bloqueo/anti-bot persistente (`FORBIDDEN`) -- dos textos concretos de
-       yt-dlp, más específicos que cualquier código HTTP genérico: el
-       bloqueo geográfico/edad, y el aviso de "inicia sesión para confirmar
-       que no eres un bot" (tabla de ADR-0005 §8, fila `Forbidden`: no
-       reintentable, remedio es revisar credenciales de instancia, D-29,
-       M24b). **Va antes que el punto 3 a propósito**: este aviso puede
-       venir en el mismo `stderr` que un `HTTP Error 403`, y en ese caso
-       manda el mensaje específico -- es un bloqueo persistente que pide
-       credenciales, no el 403 pasajero que se resuelve reintentando.
-    3. Códigos HTTP 403/429 (`RATE_LIMITED`) -- el 403 es anti-bot pasajero
-       medido en vivo (m13-download.md §4.5.1): reintentando sin cambiar
-       nada, bajó. Por eso va a `RATE_LIMITED` con su suelo alto de 5 min
-       (ADR-0005 §8), y no a `TRANSIENT`: no es un fallo de red cualquiera,
-       es el origen pidiendo que bajemos el ritmo. Un 403 que **insiste** no
-       se queda aquí para siempre -- agota los reintentos de `RateLimited` y
-       acaba terminal por el camino normal; la distinción pasajero/persistente
-       la hace el contador de intentos, no este clasificador.
-    4. Host inalcanzable (`TRANSIENT`) -- el más genérico de los
-       reconocidos, por eso va último antes del valor por defecto.
+    **Orden de evaluación, de más específico a más general:**
+    1. Identidad del vídeo (`NOT_FOUND`). Sólo «video is unavailable» manda
+       `unavailable` (candidata a la racha); un id mal formado o «formato no
+       disponible» son `neutral`.
+    2. Bloqueo persistente (`FORBIDDEN`): el aviso anti-bot manda `bot_check`
+       y el bloqueo geográfico `neutral`. **Va antes que el punto 3 a
+       propósito**: el aviso puede venir con un `HTTP Error 403` en el mismo
+       `stderr`, y entonces manda el mensaje específico.
+    3. `HTTP Error 429/403/402:` y «This content isn't available»
+       (`RATE_LIMITED`, señal `rate_limited`). Lo segundo se comprueba antes
+       de la caída a `UPSTREAM_CHANGED`. El 403 pasajero se distingue del
+       persistente por el contador de intentos, no aquí.
+    4. Host inalcanzable (`TRANSIENT`, `neutral`).
     """
-    if (
-        "Incomplete YouTube ID" in stderr_text
-        or "video is unavailable" in stderr_text
-        or "Requested format is not available" in stderr_text
+    text = _error_lines(stderr_text, video_id)
+    if "video is unavailable" in text:
+        return ClassifiedFailure(FailureClass.NOT_FOUND, SchedulerOutcome.UNAVAILABLE)
+    if "Incomplete YouTube ID" in text or "Requested format is not available" in text:
+        return ClassifiedFailure(FailureClass.NOT_FOUND, SchedulerOutcome.NEUTRAL)
+    if "Sign in to confirm you're not a bot" in text:
+        return ClassifiedFailure(FailureClass.FORBIDDEN, SchedulerOutcome.BOT_CHECK)
+    if "not available in your country" in text:
+        return ClassifiedFailure(FailureClass.FORBIDDEN, SchedulerOutcome.NEUTRAL)
+    if "This content isn't available" in text or any(
+        f"HTTP Error {code}" in text for code in _RATE_LIMIT_HTTP_CODES
     ):
-        return FailureClass.NOT_FOUND
-    if (
-        "not available in your country" in stderr_text
-        or "Sign in to confirm you're not a bot" in stderr_text
-    ):
-        return FailureClass.FORBIDDEN
-    if "HTTP Error 403" in stderr_text or "HTTP Error 429" in stderr_text:
-        return FailureClass.RATE_LIMITED
-    if "Unable to download webpage" in stderr_text or "TransportError" in stderr_text:
-        return FailureClass.TRANSIENT
-    return FailureClass.UPSTREAM_CHANGED
+        return ClassifiedFailure(FailureClass.RATE_LIMITED, SchedulerOutcome.RATE_LIMITED)
+    if "Unable to download webpage" in text or "TransportError" in text:
+        return ClassifiedFailure(FailureClass.TRANSIENT, SchedulerOutcome.NEUTRAL)
+    return ClassifiedFailure(FailureClass.UPSTREAM_CHANGED, SchedulerOutcome.NEUTRAL)
 
 
 def _parse_probe_stdout(stdout_text: str) -> ProbeResult:
@@ -422,8 +451,8 @@ class YouTubeMusicAudioSource:
             return _parse_probe_stdout(stdout_bytes.decode("utf-8", errors="replace"))
 
         stderr_text = stderr_bytes.decode("utf-8", errors="replace")
-        failure_class = _classify_stderr(stderr_text)
-        if failure_class is FailureClass.NOT_FOUND:
+        classified = _classify_stderr(stderr_text, video_id)
+        if classified.failure_class is FailureClass.NOT_FOUND:
             # No es que `probe` haya fallado: es la respuesta que vino a
             # buscar. "El vídeo no existe" es disponibilidad, no un error de
             # infraestructura -- igual que `CandidateTrack.available=False`
@@ -431,7 +460,8 @@ class YouTubeMusicAudioSource:
             return ProbeResult(available=False, duration_s=None)
         raise AudioSourceError(
             f"yt-dlp no pudo comprobar {video_id}: {_first_error_line(stderr_text)}",
-            failure_class=failure_class,
+            failure_class=classified.failure_class,
+            scheduler_outcome=classified.scheduler_outcome,
         )
 
     async def acquire(
@@ -528,10 +558,12 @@ class YouTubeMusicAudioSource:
 
         if returncode != 0 or final_path is None:
             stderr_text = stderr_bytes.decode("utf-8", errors="replace")
+            classified = _classify_stderr(stderr_text, request.video_id)
             raise AudioSourceError(
                 f"yt-dlp no pudo adquirir {request.video_id}: "
                 f"{_first_error_line(stderr_text)}",
-                failure_class=_classify_stderr(stderr_text),
+                failure_class=classified.failure_class,
+                scheduler_outcome=classified.scheduler_outcome,
             )
         self._warn_if_preference_not_honored(request.video_id, downloaded_stream)
         return AcquiredAudio(file_path=final_path)
