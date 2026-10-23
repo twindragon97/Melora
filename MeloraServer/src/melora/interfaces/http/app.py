@@ -49,6 +49,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from melora.acquisition.bulk_drainer import BulkDrainer, run_forever
 from melora.realtime.lifecycle import build_realtime_runtime, start_realtime, stop_realtime
 from melora.acquisition.bulk_service import BulkDownloadService
+from melora.acquisition.queue_rotation import QueueRotationService
 from melora.acquisition.service import AcquisitionService
 from melora.audit.reading import AuditReader
 from melora.audit.retention_setting import AuditRetentionSetting
@@ -91,6 +92,7 @@ from melora.interfaces.http.routes.search import build_search_router
 from melora.interfaces.http.bulk_reader import BulkReader
 from melora.interfaces.http.downloads_feed_reader import DownloadsFeedReader
 from melora.interfaces.http.routes.bulk_downloads import build_bulk_downloads_router
+from melora.interfaces.http.routes.queue_rotation import build_queue_rotation_router
 from melora.interfaces.http.local_track_metadata import load_local_track_metadata
 from melora.interfaces.http.routes.downloads import build_downloads_router
 from melora.interfaces.http.routes.events import build_events_router
@@ -369,6 +371,10 @@ _DOWNLOAD_REQUEST_RATE_LIMIT_PER_MINUTE = 30
 _BULK_DOWNLOAD_CREATE_RATE_LIMIT_PER_MINUTE = 10
 _BULK_DOWNLOAD_CANCEL_RATE_LIMIT_PER_MINUTE = 30
 
+#: Las cuatro acciones de cola de M15 (`rotate` x2 y, en S7a, `pause`/`resume`),
+#: un solo limitador por usuario (m15-queue §1.7).
+_QUEUE_ACTION_RATE_LIMIT_PER_MINUTE = 30
+
 
 def _lazy_keyring() -> Callable[[], Keyring]:
     """Carga el llavero al primer ticket, no al construir la app.
@@ -643,6 +649,16 @@ def create_app(
             external_search_service,
             RefreshSessionRateLimiter(limit_per_minute=_BULK_DOWNLOAD_CREATE_RATE_LIMIT_PER_MINUTE),
             RefreshSessionRateLimiter(limit_per_minute=_BULK_DOWNLOAD_CANCEL_RATE_LIMIT_PER_MINUTE),
+        )
+    )
+    # M15 S6b2. S7a engancha `pause`/`resume` a este mismo limitador.
+    queue_action_rate_limiter = RefreshSessionRateLimiter(
+        limit_per_minute=_QUEUE_ACTION_RATE_LIMIT_PER_MINUTE
+    )
+    app.state.queue_action_rate_limiter = queue_action_rate_limiter
+    app.include_router(
+        build_queue_rotation_router(
+            QueueRotationService(engine=app_engine), queue_action_rate_limiter
         )
     )
     # M14 S5c. Reloj real en UTC con zona: el drenador lo compara con columnas
