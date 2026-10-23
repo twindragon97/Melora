@@ -49,6 +49,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from melora.acquisition.bulk_drainer import BulkDrainer, run_forever
 from melora.realtime.lifecycle import build_realtime_runtime, start_realtime, stop_realtime
 from melora.acquisition.bulk_service import BulkDownloadService
+from melora.acquisition.own_pause import OwnPauseService
 from melora.acquisition.queue_rotation import QueueRotationService
 from melora.acquisition.service import AcquisitionService
 from melora.audit.reading import AuditReader
@@ -92,6 +93,7 @@ from melora.interfaces.http.routes.search import build_search_router
 from melora.interfaces.http.bulk_reader import BulkReader
 from melora.interfaces.http.downloads_feed_reader import DownloadsFeedReader
 from melora.interfaces.http.routes.bulk_downloads import build_bulk_downloads_router
+from melora.interfaces.http.routes.own_pause import build_own_pause_router
 from melora.interfaces.http.routes.queue_rotation import build_queue_rotation_router
 from melora.interfaces.http.local_track_metadata import load_local_track_metadata
 from melora.interfaces.http.routes.downloads import build_downloads_router
@@ -660,6 +662,10 @@ def create_app(
         build_queue_rotation_router(
             QueueRotationService(engine=app_engine), queue_action_rate_limiter
         )
+    )
+    # M15 S7a2: misma cuota que la rotación.
+    app.include_router(
+        build_own_pause_router(OwnPauseService(engine=app_engine), queue_action_rate_limiter)
     )
     # M14 S5c. Reloj real en UTC con zona: el drenador lo compara con columnas
     # `timestamptz`. Se arranca en el `lifespan` si `enabled`.
