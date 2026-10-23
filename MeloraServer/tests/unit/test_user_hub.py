@@ -12,7 +12,10 @@ from collections.abc import AsyncIterator, Collection, Mapping
 
 import pytest
 
-from melora.acquisition.models import JobPhase
+from melora.acquisition.models import JobPhase, JobState, RequesterState
+from melora.acquisition.store import OwnDownloadSnapshot
+from melora.interfaces.http.download_rows import DownloadRowState, merge_download_rows, row_key
+from melora.interfaces.http.routes.downloads import download_row_bodies, download_summary_body
 from melora.realtime.downloads_delta import RowBody, RowKey
 from melora.realtime.hub import (
     MAX_CONCURRENT_HUB_READS,
@@ -30,6 +33,7 @@ USER = uuid.UUID(int=1)
 OTHER_USER = uuid.UUID(int=2)
 JOB = uuid.UUID(int=100)
 OTHER_JOB = uuid.UUID(int=101)
+TRACK = uuid.UUID(int=200)
 KEY_A = ("track", "a", "default")
 KEY_B = ("track", "b", "default")
 TIMEOUT = 2.0
@@ -624,6 +628,58 @@ async def test_progreso_solo_al_hub_con_la_fila_downloading_de_ese_job(world) ->
         "percent": 25.0,
     }
     assert other.drain() == []
+
+
+def _reading_of_real_job(
+    requester_state: RequesterState, *, version: int = 1
+) -> DownloadsReading:
+    """Lectura armada con la fusión y los cuerpos reales (las mismas piezas que
+    `DownloadsFeedReader`) para un job `downloading` compartido, visto por un
+    usuario cuya solicitud está en `requester_state`."""
+    snapshot = OwnDownloadSnapshot(
+        job_id=JOB,
+        track_id=TRACK,
+        variant_key="default",
+        state=JobState.DOWNLOADING,
+        phase=JobPhase.FETCHING,
+        bytes_done=10,
+        bytes_total=1000,
+        failure_reason=None,
+        requester_state=requester_state,
+    )
+    rows = merge_download_rows(live_jobs=[snapshot], batch_items=[], open_picks=[], failed_jobs=[])
+    bodies = download_row_bodies(rows, track_metadata={}, job_attempts={}, progress_cache=None)
+    return DownloadsReading(
+        version=version,
+        rows={row_key(row): body for row, body in zip(rows, bodies, strict=True)},
+        summary=download_summary_body(rows),
+        bulks={},
+        live_bulk_ids=frozenset(),
+        removed_row_states={},
+        open_attempts={JOB: 1} if rows[0].row_state is DownloadRowState.DOWNLOADING else {},
+    )
+
+
+async def test_d233_progreso_solo_al_usuario_cuya_solicitud_esta_activa(world) -> None:
+    registry, reader, _ = world
+    reader.readings[USER] = _reading_of_real_job(RequesterState.ACTIVE)
+    reader.readings[OTHER_USER] = _reading_of_real_job(RequesterState.PAUSED)
+    active, paused = QueueSubscriber(), QueueSubscriber()
+    await _connect(registry, USER, active)
+    await _connect(registry, OTHER_USER, paused)
+
+    registry.notify_progress(_notice(1, done=250))
+
+    assert [event.type for event in active.drain()] == ["download.progress"]
+    assert paused.drain() == []
+    # La foto del pausado (la misma lectura que `_snapshot_event` serializa) es la
+    # de D-233: en cola, sin fase ni progreso.
+    (row,) = reader.readings[OTHER_USER].rows.values()
+    assert row["row_state"] == "queued"
+    assert row["state"] == "queued"
+    for key in ("phase", "attempt", "progress_seq", "bytes_total", "percent"):
+        assert row[key] is None, key
+    assert row["bytes_done"] == 0
 
 
 async def test_progreso_de_un_job_fuera_del_conjunto_no_llega(world) -> None:
