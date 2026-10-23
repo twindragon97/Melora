@@ -33,11 +33,20 @@ from tests.integration.test_bulk_downloads_http import (
     _ensure,
     _get,
     _insert_bulk,
+    _BULKS,
     _insert_item,
+    _make_job_failed,
     _post,
     _rows,
     _set_job,
     _user,
+)
+
+from tests.integration.test_rotate import (
+    _eff_mismatches,
+    _positions,
+    _revision,
+    _seed_bulk,
 )
 
 pytestmark = pytest.mark.asyncio
@@ -427,3 +436,212 @@ async def test_la_peticion_31_en_un_minuto_da_429_mezclando_pausa_reanudar_y_rot
     assert limited_rotate.status_code == 429
     # El límite es por usuario.
     assert other_user.status_code == 200
+
+
+# --- S7-IT2 ---------------------------------------------------------------------------
+# Rotar y cancelar «Paused by you» (D-233, D3-A-H.1) y la rama `failed` (D-238), contra
+# PostgreSQL real. El SQL de D-238 (S7b3) sólo se había probado con dobles.
+
+
+def _stable(response: httpx.Response) -> tuple[int, dict]:
+    """Código y cuerpo sin lo que cambia por petición (`request_id`)."""
+    body = {k: v for k, v in response.json().items() if k != "request_id"}
+    return response.status_code, body
+
+
+async def _job_row(settings, job_id) -> dict:
+    rows = await _owner_rows(
+        settings,
+        "SELECT state, failure_reason, attempts FROM acquisition_job WHERE id = :j",
+        {"j": job_id},
+    )
+    assert len(rows) == 1, rows
+    return rows[0]
+
+
+async def _variant_key(settings, job_id) -> str:
+    rows = await _owner_rows(
+        settings, "SELECT variant_key FROM acquisition_job WHERE id = :j", {"j": job_id}
+    )
+    return rows[0]["variant_key"]
+
+
+# --- 6. D-238: pausado sobre un job `failed` -----------------------------------------
+
+
+async def _paused_b_on_failed_job(settings, services, app) -> _Pair:
+    pair = await _pair(settings, services, app)
+    assert (await _pause(app, pair.headers_b)).status_code == 200
+    await _make_job_failed(settings, pair.job)
+    return pair
+
+
+def _try_again(app, pair, on_failed: str):
+    return _post(
+        app, pair.headers_b, _DOWNLOADS,
+        {"track_id": str(pair.track), "variant_key": "v0",
+         "origin": RequesterOrigin.EXPLICIT_DOWNLOAD.value, "on_failed": on_failed},
+    )
+
+
+async def test_el_pausado_sobre_un_job_failed_ve_failed_en_filas_y_en_detalle(
+    test_db_env: Settings,
+) -> None:
+    services = _Services(test_db_env)
+    app = create_app()
+    try:
+        pair = await _paused_b_on_failed_job(test_db_env, services, app)
+
+        row_b = _row_for(await _rows(app, pair.headers_b), pair.track)
+        detail_b = await _get(app, pair.headers_b, f"{_DOWNLOADS}/{pair.job}")
+
+        assert row_b["row_state"] == "failed", row_b
+        assert row_b["failure_reason"] == "el proveedor no la tiene", row_b
+        assert detail_b.status_code == 200, detail_b.text
+        assert detail_b.json()["state"] == "failed", detail_b.json()
+        assert detail_b.json()["failure_reason"] == "el proveedor no la tiene"
+        # La pausa no se pierde por ver el fallo.
+        assert await _requester_states(test_db_env, pair.user_b) == {str(pair.job): "paused"}
+        assert await _paused_at(test_db_env, pair.user_b) is not None
+    finally:
+        await services.dispose()
+
+
+async def test_try_again_de_un_pausado_reencola_el_job_y_reactiva_su_solicitud(
+    test_db_env: Settings,
+) -> None:
+    services = _Services(test_db_env)
+    app = create_app()
+    try:
+        pair = await _paused_b_on_failed_job(test_db_env, services, app)
+        paused_at = await _paused_at(test_db_env, pair.user_b)
+        assert paused_at is not None
+
+        response = await _try_again(app, pair, "retry")
+
+        assert response.status_code in (200, 201), response.text
+        assert (await _job_row(test_db_env, pair.job))["state"] == "queued"
+        assert await _requester_states(test_db_env, pair.user_b) == {str(pair.job): "active"}
+        # Reactivar la solicitud no levanta la pausa del usuario (D-234).
+        assert await _paused_at(test_db_env, pair.user_b) == paused_at
+        row_b = _row_for(await _rows(app, pair.headers_b), pair.track)
+        assert row_b["row_state"] == "queued", row_b
+        # A no se toca.
+        assert await _requester_states(test_db_env, pair.user_a) == {str(pair.job): "active"}
+    finally:
+        await services.dispose()
+
+
+async def test_try_again_con_skip_no_reactiva_nada(test_db_env: Settings) -> None:
+    services = _Services(test_db_env)
+    app = create_app()
+    try:
+        pair = await _paused_b_on_failed_job(test_db_env, services, app)
+        job_before = await _job_row(test_db_env, pair.job)
+        snapshot_b = await _requester_snapshot(test_db_env, pair.user_b)
+        snapshot_a = await _requester_snapshot(test_db_env, pair.user_a)
+
+        response = await _try_again(app, pair, "skip")
+
+        assert response.status_code in (200, 201), response.text
+        assert job_before["state"] == "failed"
+        assert await _job_row(test_db_env, pair.job) == job_before
+        assert await _requester_snapshot(test_db_env, pair.user_b) == snapshot_b
+        assert await _requester_snapshot(test_db_env, pair.user_a) == snapshot_a
+        assert (await _requester_states(test_db_env, pair.user_b))[str(pair.job)] == "paused"
+        row_b = _row_for(await _rows(app, pair.headers_b), pair.track)
+        assert row_b["row_state"] == "failed", row_b
+    finally:
+        await services.dispose()
+
+
+# --- 7. Rotar una fila «Paused by you» -------------------------------------------------
+
+
+async def test_rotar_una_fila_pausada_da_el_mismo_409_con_el_job_en_cola_y_en_curso(
+    test_db_env: Settings,
+) -> None:
+    services = _Services(test_db_env)
+    app = create_app()
+    try:
+        seeded = await _seed_bulk(test_db_env, services, app, 3)
+        user_a, _ = await _user(test_db_env, app)
+        shared_track = seeded.tracks[0]
+        shared_job = seeded.jobs[shared_track]
+        variant_key = await _variant_key(test_db_env, shared_job)
+        assert await _ensure(services, user_a, shared_track, variant_key) == shared_job
+        assert (await _pause(app, seeded.headers)).status_code == 200
+        positions = await _positions(test_db_env, seeded.bulk_id)
+        revision = await _revision(test_db_env, seeded.bulk_id)
+        version = await _version(app, seeded.headers)
+
+        seen: dict[str, list[tuple[int, dict]]] = {}
+        for job_state, sql_set in (
+            ("queued", "state = 'queued', phase = NULL"),
+            ("downloading", "state = 'downloading', phase = 'fetching'"),
+        ):
+            await _set_job(test_db_env, shared_job, sql_set)
+            responses = [
+                await _post(app, seeded.headers, f"{_DOWNLOADS}/{shared_job}/rotate"),
+                await _post(
+                    app, seeded.headers, f"{_DOWNLOADS}/{seeded.jobs[seeded.tracks[1]]}/rotate"
+                ),
+                await _post(
+                    app, seeded.headers, f"{_BULKS}/{seeded.bulk_id}/rotate",
+                    {"track_id": str(shared_track)},
+                ),
+                await _post(
+                    app, seeded.headers, f"{_BULKS}/{seeded.bulk_id}/rotate",
+                    {"track_id": str(seeded.tracks[1])},
+                ),
+            ]
+            seen[job_state] = [_stable(r) for r in responses]
+
+        for status, body in seen["queued"]:
+            assert status == 409, body
+            assert body["code"] == "conflict.not_queued", body
+        assert seen["downloading"] == seen["queued"]
+        # Nada se movió: ni posiciones, ni revision, ni version.
+        assert await _positions(test_db_env, seeded.bulk_id) == positions
+        assert await _revision(test_db_env, seeded.bulk_id) == revision
+        assert await _version(app, seeded.headers) == version
+        assert await _eff_mismatches(test_db_env, seeded.bulk_id) == []
+    finally:
+        await services.dispose()
+
+
+# --- 8. Cancelar una fila «Paused by you» ----------------------------------------------
+
+
+async def test_cancelar_una_fila_pausada_responde_igual_con_el_job_en_cola_y_en_curso(
+    test_db_env: Settings,
+) -> None:
+    services = _Services(test_db_env)
+    app = create_app()
+    try:
+        pair = await _pair(test_db_env, services, app)  # job compartido A + B
+        solo_track = (await _insert_tracks(test_db_env, 1))[0]
+        solo_job = await _ensure(services, pair.user_b, solo_track, "v0")
+        assert solo_job != pair.job
+        assert (await _pause(app, pair.headers_b)).status_code == 200
+        await _set_job(test_db_env, pair.job, "state = 'downloading', phase = 'fetching'")
+
+        # En cola y B es el único solicitante: el job se cancela.
+        queued = await _post(app, pair.headers_b, f"{_DOWNLOADS}/{solo_job}/cancel")
+        # En curso para A: el job sigue vivo para A.
+        running = await _post(app, pair.headers_b, f"{_DOWNLOADS}/{pair.job}/cancel")
+
+        assert queued.status_code == running.status_code == 200, (queued.text, running.text)
+        assert queued.json()["result"] == "cancelled"
+        assert _without_version(queued.json()) == _without_version(running.json())
+        assert isinstance(queued.json()["version"], int)
+        assert isinstance(running.json()["version"], int)
+        assert (await _job_row(test_db_env, solo_job))["state"] == "cancelled"
+        assert (await _job_row(test_db_env, pair.job))["state"] == "downloading"
+        assert await _requester_states(test_db_env, pair.user_a) == {str(pair.job): "active"}
+        states_b = await _requester_states(test_db_env, pair.user_b)
+        assert states_b == {str(solo_job): "cancelled", str(pair.job): "cancelled"}
+        seen_by_a = _row_for(await _rows(app, pair.headers_a), pair.track)
+        assert seen_by_a["row_state"] == "downloading", seen_by_a
+    finally:
+        await services.dispose()
