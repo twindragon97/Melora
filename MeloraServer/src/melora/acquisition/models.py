@@ -128,6 +128,16 @@ LIVE_REQUESTER_STATES = frozenset(
     {RequesterState.ACTIVE, RequesterState.PAUSED}
 )
 
+#: Estados del job que, con la solicitud propia en `paused`, se ven como
+#: «Paused by you» (D-233): el usuario no distingue cuál es el real.
+PAUSED_BY_YOU_JOB_STATES = frozenset(
+    {JobState.QUEUED, JobState.DOWNLOADING, JobState.VALIDATING}
+)
+
+
+def is_paused_by_you(requester_state: RequesterState, job_state: JobState) -> bool:
+    return requester_state is RequesterState.PAUSED and job_state in PAUSED_BY_YOU_JOB_STATES
+
 
 class FailureClass(StrEnum):
     """Taxonomía de ADR-0005 §8, que a su vez descansa en ADR-0002 §5.3.
@@ -262,6 +272,14 @@ class BulkDeferredReason(StrEnum):
     IDENTITY = "identity"
     MATERIALIZATION = "materialization"
     DAILY_CAP = "daily_cap"
+
+
+#: Diferidos que el usuario ve como `matching` (esperan identidad o
+#: materialización) y no como cola: no están en `Q` (ADR-0028 §1). Fuente única
+#: de la rotación (`queue_rotation`) y de la proyección de filas (`track_row`).
+MATCHING_DEFERRED_REASONS: frozenset[BulkDeferredReason] = frozenset(
+    {BulkDeferredReason.IDENTITY, BulkDeferredReason.MATERIALIZATION}
+)
 
 
 class BulkFailureClass(StrEnum):

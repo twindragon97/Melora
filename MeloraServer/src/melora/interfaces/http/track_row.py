@@ -22,7 +22,12 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 
-from melora.acquisition.models import JobState, OwnJobProgress
+from melora.acquisition.models import (
+    MATCHING_DEFERRED_REASONS,
+    BulkDeferredReason,
+    JobState,
+    OwnJobProgress,
+)
 from melora.catalog.availability import PlayableAsset, TrackAvailability
 from melora.identity.permissions import Permission
 from melora.library.models import TrackUserState
@@ -112,12 +117,15 @@ class OwnBatchItemPhase(StrEnum):
     FAILED = "failed"
 
 
-# Un ítem deferred espera por cupo (cola) o por identificar/materializar.
+# Un ítem deferred espera por identificar/materializar (`matching`, la misma
+# lista que la rotación excluye de `Q`) o, si no, por cupo (cola).
 _BATCH_PHASE_BY_DEFERRED_REASON: dict[str, OwnBatchItemPhase] = {
-    "quota": OwnBatchItemPhase.QUEUED,
-    "daily_cap": OwnBatchItemPhase.QUEUED,
-    "identity": OwnBatchItemPhase.MATCHING,
-    "materialization": OwnBatchItemPhase.MATCHING,
+    reason.value: (
+        OwnBatchItemPhase.MATCHING
+        if reason in MATCHING_DEFERRED_REASONS
+        else OwnBatchItemPhase.QUEUED
+    )
+    for reason in BulkDeferredReason
 }
 
 
@@ -290,8 +298,11 @@ def derive_row_availability(inputs: RowAvailabilityInputs) -> RowAvailability:
 #: síntoma que esta línea corrige para `download`: un botón que parece activo
 #: y en la práctica no hace lo que promete si el cliente no manda
 #: `on_failed=retry`. M14 añade las acciones de bulk.
+#:
+#: M15 S7b1 añade `"reprioritize_own"` (rotación, `queue_rotation`): sólo se
+#: emite si `available_actions` recibe `can_reprioritize_own=True`.
 SERVED_ACTIONS: frozenset[str] = frozenset(
-    {"download", "cancel_own_request", "play", "add_to_playlist", "like"}
+    {"download", "cancel_own_request", "play", "add_to_playlist", "like", "reprioritize_own"}
 )
 
 # La tabla íntegra de ADR-0011 §10.6, con una excepción decidida hoy por el
@@ -353,6 +364,29 @@ _ACTION_REQUIRED_PERMISSION: Mapping[str, Permission | str] = {
 
 
 _CANCEL_OWN_REQUEST = "cancel_own_request"
+_REPRIORITIZE_OWN = "reprioritize_own"
+
+
+def can_reprioritize_own(
+    availability: RowAvailability,
+    *,
+    own_active_job_phase: OwnJobPhase | None,
+    own_job_is_rotatable: bool,
+    own_batch_item_phase: OwnBatchItemPhase | None,
+) -> bool:
+    """¿Rota algo tocar esta fila? (ADR-0028 §6, spec m15 §1.8).
+
+    Sólo una fila que se ve `queued`: o su job propio está en cola y su
+    solicitud es rotable (activa, con lote, no suelta; la «Paused by you» ya
+    llega aquí como `queued` pero con `own_job_is_rotatable=False`), o no hay
+    job propio y la fila es un item diferido en cola, que por construcción
+    pertenece a un lote y se rota por `bulk_id` + `track_id`.
+    """
+    if availability is not RowAvailability.QUEUED:
+        return False
+    if own_active_job_phase is OwnJobPhase.QUEUED:
+        return own_job_is_rotatable
+    return own_active_job_phase is None and own_batch_item_phase is OwnBatchItemPhase.QUEUED
 
 
 def available_actions(
@@ -361,6 +395,7 @@ def available_actions(
     permissions: frozenset[Permission],
     served_actions: frozenset[str] = SERVED_ACTIONS,
     has_own_active_job: bool = True,
+    can_reprioritize_own: bool = False,
 ) -> tuple[str, ...]:
     """`available_actions[]` de ADR-0011 §10.6: estado + permisos + lo servible.
 
@@ -382,8 +417,13 @@ def available_actions(
     item de lote (diferido o `needs_pick`), sin `job_requester` propio vivo: no
     anuncia `cancel_own_request`, porque no hay job que retirar y la descarga se
     cancela con «Cancel download» de la lista (m14 §19.1, como Spotify).
+
+    `reprioritize_own` falla cerrado: sólo sale con `can_reprioritize_own=True`
+    (ver `can_reprioritize_own`), porque la tabla la pone en toda fila `queued`.
     """
     candidates = _ACTIONS_BY_AVAILABILITY.get(availability, ())
+    if not can_reprioritize_own:
+        candidates = tuple(action for action in candidates if action != _REPRIORITIZE_OWN)
     if not has_own_active_job:
         candidates = tuple(action for action in candidates if action != _CANCEL_OWN_REQUEST)
     return tuple(

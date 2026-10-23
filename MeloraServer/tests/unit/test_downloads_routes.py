@@ -26,6 +26,7 @@ from fastapi import FastAPI
 
 from melora.acquisition.models import (
     BulkDeferredReason,
+    RequesterState,
     BulkItemState,
     JobPhase,
     JobState,
@@ -200,6 +201,7 @@ def _snapshot(
         bytes_done=bytes_done,
         bytes_total=bytes_total,
         failure_reason=failure_reason,
+        requester_state=RequesterState.ACTIVE,
     )
 
 

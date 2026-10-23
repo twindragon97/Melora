@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import uuid
 
-from melora.acquisition.models import JobPhase, JobState
+from melora.acquisition.models import JobPhase, JobState, RequesterState
 from melora.acquisition.store import OwnDownloadSnapshot
 from melora.interfaces.http.download_rows import DownloadRow, DownloadRowState
 from melora.interfaces.http.routes.downloads import (
@@ -32,6 +32,7 @@ def _row(
         bytes_done=bytes_done,
         bytes_total=bytes_total,
         failure_reason=None,
+        requester_state=RequesterState.ACTIVE,
     )
     return DownloadRow(
         row_state=row_state,

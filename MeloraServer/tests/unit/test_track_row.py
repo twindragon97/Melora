@@ -298,12 +298,16 @@ def test_matching_exige_downloads_manage_own_para_cancelar() -> None:
 def test_queued_exige_downloads_manage_own_para_cancelar_y_reordenar() -> None:
     servidas = frozenset({"cancel_own_request", "reprioritize_own"})
     sin_permiso = available_actions(
-        RowAvailability.QUEUED, permissions=frozenset(), served_actions=servidas
+        RowAvailability.QUEUED,
+        permissions=frozenset(),
+        served_actions=servidas,
+        can_reprioritize_own=True,
     )
     con_permiso = available_actions(
         RowAvailability.QUEUED,
         permissions=frozenset({Permission.DOWNLOADS_MANAGE_OWN}),
         served_actions=servidas,
+        can_reprioritize_own=True,
     )
     assert sin_permiso == ()
     assert con_permiso == ("cancel_own_request", "reprioritize_own")
@@ -439,7 +443,7 @@ def test_produccion_sirve_hoy_download_y_cancelacion_propia() -> None:
     que las pruebas de arriba pasan `served_actions` explícito y nunca
     ejercitan el valor por defecto.
 
-    `reprioritize_own` (sin endpoint, M14) y `try_again` (sin endpoint propio
+    `reprioritize_own` sólo sale con `can_reprioritize_own=True` (M15 S7b1) y `try_again` (sin endpoint propio
     hoy -- se pide con `on_failed` del mismo `POST /me/downloads`, deuda
     contra ADR-0011 §92) siguen sin servirse a propósito.
     """

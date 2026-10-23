@@ -22,7 +22,7 @@ from dataclasses import dataclass, replace
 from enum import StrEnum
 
 from melora.acquisition.bulk_store import BulkItemSnapshot
-from melora.acquisition.models import JobState
+from melora.acquisition.models import JobState, is_paused_by_you
 from melora.acquisition.store import FailedJob, OwnDownloadSnapshot
 from melora.interfaces.http.track_row import (
     OwnBatchItemPhase,
@@ -76,6 +76,13 @@ class DownloadRow:
     failure_class: str | None
 
     @property
+    def is_paused_by_you(self) -> bool:
+        """Interno, no se serializa: la fila se ve «Paused by you» (D-233)."""
+        return self.job is not None and is_paused_by_you(
+            self.job.requester_state, self.job.state
+        )
+
+    @property
     def legacy_state(self) -> str:
         if self.job is not None:
             return self.job.state.value
@@ -91,7 +98,10 @@ def _key(
 
 
 def _row_from_live_job(snapshot: OwnDownloadSnapshot) -> tuple[RowRung, DownloadRow] | None:
-    phase = own_job_phase(snapshot.state)
+    # D-233: con la solicitud propia `paused` decide la proyección, no el job real.
+    paused_by_you = is_paused_by_you(snapshot.requester_state, snapshot.state)
+    state = JobState.QUEUED if paused_by_you else snapshot.state
+    phase = own_job_phase(state)
     if phase is None:
         return None
     rung = rung_of_job_phase(phase)
@@ -103,7 +113,7 @@ def _row_from_live_job(snapshot: OwnDownloadSnapshot) -> tuple[RowRung, Download
         display_snapshot=None,
         job=snapshot,
         resolution_id=None,
-        failure_reason=snapshot.failure_reason,
+        failure_reason=None if paused_by_you else snapshot.failure_reason,
         failure_class=None,
     )
 

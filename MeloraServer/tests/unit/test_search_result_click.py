@@ -9,7 +9,7 @@ from uuid import UUID
 import pytest
 from fastapi.responses import JSONResponse
 
-from melora.acquisition.models import JobState
+from melora.acquisition.models import JobState, RequesterState
 from melora.acquisition.service import (
     OnFailedPolicy,
     ActiveRequestQuotaExceededError,
@@ -118,6 +118,7 @@ class _Rig:
             bytes_done=self.snapshot_bytes_done,
             bytes_total=1000 if self.snapshot_bytes_done else None,
             failure_reason=None,
+            requester_state=RequesterState.ACTIVE,
         )
 
     async def click(self, on_failed: OnFailedPolicy | None = None) -> JSONResponse:

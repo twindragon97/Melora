@@ -14,6 +14,7 @@ from datetime import UTC, datetime
 from melora.acquisition.bulk_store import BulkItemSnapshot
 from melora.acquisition.models import (
     BulkDeferredReason,
+    RequesterState,
     BulkFailureClass,
     BulkItemState,
     JobPhase,
@@ -59,6 +60,7 @@ def _job(
     return OwnDownloadSnapshot(
         job_id=uuid.uuid4(), track_id=track_id, variant_key="studio", state=state,
         phase=phase, bytes_done=bytes_done, bytes_total=bytes_total, failure_reason=None,
+        requester_state=RequesterState.ACTIVE,
     )
 
 

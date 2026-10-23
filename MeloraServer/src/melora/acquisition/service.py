@@ -267,6 +267,11 @@ class OwnTrackAcquisitionStates:
     previously_failed_track_ids: frozenset[uuid.UUID]
     #: Bytes del mismo job propio que `active_job_states` (misma consulta).
     active_job_progress: Mapping[uuid.UUID, OwnJobProgress] = field(default_factory=dict)
+    #: Pistas cuyo job propio está en un lote y rotar el lote lo mueve (S7b1).
+    rotatable_track_ids: frozenset[uuid.UUID] = frozenset()
+
+    def is_rotatable(self, track_id: uuid.UUID) -> bool:
+        return track_id in self.rotatable_track_ids
 
     def active_job_state_for(self, track_id: uuid.UUID) -> JobState | None:
         return self.active_job_states.get(track_id)
@@ -297,7 +302,11 @@ async def read_own_track_acquisition_states_on(
     )
     active_job_progress = await live_progress_of_own_jobs(connection, active_jobs, progress_cache)
     return OwnTrackAcquisitionStates(
-        active_job_states={track_id: job.state for track_id, job in active_jobs.items()},
+        # `visible_state`: con la solicitud propia `paused`, «Paused by you» (D-233).
+        active_job_states={track_id: job.visible_state for track_id, job in active_jobs.items()},
+        rotatable_track_ids=frozenset(
+            track_id for track_id, job in active_jobs.items() if job.is_rotatable
+        ),
         previously_failed_track_ids=previously_failed_track_ids,
         active_job_progress=active_job_progress,
     )

@@ -156,6 +156,7 @@ def local_track_row(
     position: int,
     user_state: TrackUserState,
     has_own_active_job: bool = True,
+    can_reprioritize_own: bool = False,
     download_progress: OwnJobProgress | None = None,
 ) -> dict[str, object]:
     """La fila de pista del catálogo de §3.1; la comparte la página externa de álbum (S21)."""
@@ -181,6 +182,7 @@ def local_track_row(
             permissions=permissions,
             served_actions=SERVED_ACTIONS,
             has_own_active_job=has_own_active_job,
+            can_reprioritize_own=can_reprioritize_own,
         ),
         user_state=user_state,
         download_progress=download_progress,
@@ -214,6 +216,7 @@ def _local_track_rows(
                 # Indexado, no `.get`: una pista sin estado debe fallar, no emitir `false`.
                 user_state=user_states[hit.track_id],
                 has_own_active_job=hit.has_own_active_job,
+                can_reprioritize_own=hit.can_reprioritize_own,
                 download_progress=hit.download_progress,
             )
         )
@@ -400,6 +403,7 @@ def build_search_router(
                                     availability=projections[track_id].availability,
                                     audio=projections[track_id].audio,
                                     has_own_active_job=projections[track_id].has_own_active_job,
+                                    can_reprioritize_own=projections[track_id].can_reprioritize_own,
                                     download_progress=projections[track_id].download_progress,
                                 )
                                 for track_id in missing_ids

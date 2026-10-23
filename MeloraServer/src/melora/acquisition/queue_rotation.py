@@ -23,7 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from melora.acquisition import store
 from melora.acquisition.bulk_service import BulkNotFoundError
-from melora.acquisition.models import BulkDeferredReason
+from melora.acquisition.models import MATCHING_DEFERRED_REASONS
 from melora.data.versioned_read import read_download_version
 from melora.platform.errors import DatabaseUnavailableError, MeloraError
 
@@ -85,14 +85,6 @@ def rotate_positions(
         if item.position != new_position
     }
 
-
-#: Diferidos que el usuario ve como `matching` (esperan identidad o
-#: materialización): no están en `Q`. Es la lectura de la proyección de ADR-0028
-#: §1 que hace esta pieza; la proyección completa llega con S7b1.
-_MATCHING_DEFERRED_REASONS = (
-    BulkDeferredReason.IDENTITY.value,
-    BulkDeferredReason.MATERIALIZATION.value,
-)
 
 _READ_ACTIVE_BULK_REVISION_SQL = text(
     "SELECT revision FROM bulk_download_request "
@@ -193,7 +185,7 @@ async def read_queue(
         {
             "bulk_id": bulk_id,
             "user_id": user_id,
-            "matching_reasons": list(_MATCHING_DEFERRED_REASONS),
+            "matching_reasons": sorted(reason.value for reason in MATCHING_DEFERRED_REASONS),
         },
     )
     return [

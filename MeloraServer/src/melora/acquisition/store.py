@@ -28,6 +28,7 @@ from melora.acquisition.models import (
     OwnJobProgress,
     RequesterOrigin,
     RequesterState,
+    is_paused_by_you,
 )
 from melora.data.advisory_lock import acquire_active_request_quota_lock
 from melora.platform.errors import DatabaseUnavailableError
@@ -944,11 +945,14 @@ class OwnDownloadSnapshot:
     bytes_done: int
     bytes_total: int | None
     failure_reason: str | None
+    #: Estado de la solicitud **de quien mira**. Con `paused` el job real no se
+    #: puede enseñar tal cual (D-233): ver `models.is_paused_by_you`.
+    requester_state: RequesterState
 
 
 _JOB_SNAPSHOT_COLUMNS_SQL = (
     "j.id AS job_id, j.track_id, j.variant_key, j.state, j.phase, "
-    "j.bytes_done, j.bytes_total, j.failure_reason"
+    "j.bytes_done, j.bytes_total, j.failure_reason, jr.state AS requester_state"
 )
 
 
@@ -962,6 +966,7 @@ def _own_download_snapshot(row: object) -> OwnDownloadSnapshot:
         bytes_done=row.bytes_done,  # type: ignore[attr-defined]
         bytes_total=row.bytes_total,  # type: ignore[attr-defined]
         failure_reason=row.failure_reason,  # type: ignore[attr-defined]
+        requester_state=RequesterState(row.requester_state),  # type: ignore[attr-defined]
     )
 
 
@@ -1145,10 +1150,23 @@ class OwnActiveJob:
     state: JobState
     phase: JobPhase | None
     progress: OwnJobProgress
+    #: Estado de la solicitud propia; `paused` oculta el estado real (D-233).
+    requester_state: RequesterState = RequesterState.ACTIVE
+    #: La solicitud propia está `active`, pertenece a un lote (`eff_bulk_id`) y
+    #: no es suelta (`loose_requested_at`): rotar su lote la mueve (ADR-0028 §6).
+    is_rotatable: bool = False
+
+    @property
+    def visible_state(self) -> JobState:
+        """El estado que ve el solicitante: `queued` si está «Paused by you»."""
+        return JobState.QUEUED if is_paused_by_you(self.requester_state, self.state) else self.state
 
 
 _FIND_OWN_ACTIVE_JOB_STATES_SQL = text(
-    "SELECT j.id AS job_id, j.track_id, j.state, j.phase, j.bytes_done, j.bytes_total "
+    "SELECT j.id AS job_id, j.track_id, j.state, j.phase, j.bytes_done, j.bytes_total, "
+    "  jr.state AS requester_state, "
+    "  (jr.state = 'active' AND jr.eff_bulk_id IS NOT NULL "
+    "   AND jr.loose_requested_at IS NULL) AS is_rotatable "
     "FROM acquisition_job j "
     "JOIN job_requester jr ON jr.job_id = j.id "
     "WHERE jr.user_id = :user_id AND jr.state IN ('active', 'paused') "
@@ -1204,6 +1222,8 @@ async def find_own_active_jobs(
             state=JobState(row.state),
             phase=JobPhase(row.phase) if row.phase else None,
             progress=OwnJobProgress(bytes_done=row.bytes_done, bytes_total=row.bytes_total),
+            requester_state=RequesterState(row.requester_state),
+            is_rotatable=row.is_rotatable,
         )
         for row in rows
     }

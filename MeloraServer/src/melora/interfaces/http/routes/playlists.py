@@ -356,6 +356,7 @@ def _item_body(
             position=record.position + 1,
             user_state=user_state,
             has_own_active_job=projection.has_own_active_job,
+            can_reprioritize_own=projection.can_reprioritize_own,
             download_progress=projection.download_progress,
         ),
     }

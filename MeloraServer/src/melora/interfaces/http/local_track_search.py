@@ -63,6 +63,7 @@ from melora.interfaces.http.track_row import (
     OwnBatchItemPhase,
     RowAvailability,
     RowAvailabilityInputs,
+    can_reprioritize_own,
     derive_row_availability,
     own_batch_item_phase,
     own_job_phase,
@@ -125,6 +126,7 @@ class LocalTrackHit:
     #: Falso si el estado de la fila viene sólo de un item de lote: sin job propio
     #: no hay `cancel_own_request` que anunciar (m14 §19.1).
     has_own_active_job: bool = True
+    can_reprioritize_own: bool = False
     download_progress: OwnJobProgress | None = None
 
 
@@ -168,6 +170,7 @@ async def search_local_tracks(
             availability=projections[row.track_id].availability,
             audio=projections[row.track_id].audio,
             has_own_active_job=projections[row.track_id].has_own_active_job,
+            can_reprioritize_own=projections[row.track_id].can_reprioritize_own,
             download_progress=projections[row.track_id].download_progress,
         )
         for row in rows
@@ -181,6 +184,8 @@ class TrackProjection:
     availability: RowAvailability
     audio: PlayableAsset | None
     has_own_active_job: bool = True
+    #: La fila está en cola y rotar su lote la mueve (`reprioritize_own`).
+    can_reprioritize_own: bool = False
     #: Bytes del job propio vivo; la fila sólo los publica si está `downloading`.
     download_progress: OwnJobProgress | None = None
 
@@ -191,7 +196,7 @@ def strongest_own_item_phase(items: list[tuple[str, str | None]]) -> OwnBatchIte
 
 
 def _state_of(job: OwnActiveJob | None) -> JobState | None:
-    return job.state if job is not None else None
+    return job.visible_state if job is not None else None
 
 
 async def load_track_projections(
@@ -218,22 +223,32 @@ async def load_track_projections(
     own_items = await find_own_live_items_by_track(
         connection, user_id=user_id, track_ids=track_ids
     )
-    return {
-        track_id: TrackProjection(
-            availability=derive_row_availability(
-                RowAvailabilityInputs(
-                    shared_availability=availability_by_track.get(
-                        track_id, TrackAvailability.METADATA_ONLY
-                    ),
-                    has_own_pending_pick=track_id in pending_pick_track_ids,
-                    own_active_job_phase=own_job_phase(_state_of(own_jobs.get(track_id))),
-                    own_last_attempt_failed=track_id in previously_failed,
-                    own_batch_item_phase=strongest_own_item_phase(own_items.get(track_id, [])),
-                )
-            ),
+    projections: dict[UUID, TrackProjection] = {}
+    for track_id in track_ids:
+        own_job = own_jobs.get(track_id)
+        job_phase = own_job_phase(_state_of(own_job))
+        batch_phase = strongest_own_item_phase(own_items.get(track_id, []))
+        availability = derive_row_availability(
+            RowAvailabilityInputs(
+                shared_availability=availability_by_track.get(
+                    track_id, TrackAvailability.METADATA_ONLY
+                ),
+                has_own_pending_pick=track_id in pending_pick_track_ids,
+                own_active_job_phase=job_phase,
+                own_last_attempt_failed=track_id in previously_failed,
+                own_batch_item_phase=batch_phase,
+            )
+        )
+        projections[track_id] = TrackProjection(
+            availability=availability,
             audio=playable_by_track.get(track_id),
-            has_own_active_job=own_job_phase(_state_of(own_jobs.get(track_id))) is not None,
+            has_own_active_job=job_phase is not None,
+            can_reprioritize_own=can_reprioritize_own(
+                availability,
+                own_active_job_phase=job_phase,
+                own_job_is_rotatable=own_job is not None and own_job.is_rotatable,
+                own_batch_item_phase=batch_phase,
+            ),
             download_progress=own_progress.get(track_id),
         )
-        for track_id in track_ids
-    }
+    return projections

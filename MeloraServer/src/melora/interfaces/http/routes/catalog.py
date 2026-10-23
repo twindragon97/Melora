@@ -80,6 +80,7 @@ from melora.interfaces.http.track_row import (
     SERVED_ACTIONS,
     RowAvailabilityInputs,
     available_actions,
+    can_reprioritize_own,
     derive_row_availability,
     download_summary,
     own_job_phase,
@@ -292,6 +293,7 @@ def _track_list_item_body(
     user_state: TrackUserState,
 ) -> _BuiltRow:
     own_active_job_phase = own_job_phase(own_acquisition_states.active_job_state_for(track.id))
+    own_batch_item_phase = strongest_own_item_phase(own_batch_items.get(track.id, []))
     row_inputs = RowAvailabilityInputs(
         shared_availability=track.availability,
         # Mismas fuentes que `load_track_projections` (pick de identidad abierto e
@@ -301,7 +303,7 @@ def _track_list_item_body(
         own_last_attempt_failed=own_acquisition_states.previous_attempt_failed_for(
             track.id
         ),
-        own_batch_item_phase=strongest_own_item_phase(own_batch_items.get(track.id, [])),
+        own_batch_item_phase=own_batch_item_phase,
     )
     row_availability = derive_row_availability(row_inputs)
     actions = available_actions(
@@ -309,6 +311,12 @@ def _track_list_item_body(
         permissions=permissions,
         served_actions=SERVED_ACTIONS,
         has_own_active_job=own_active_job_phase is not None,
+        can_reprioritize_own=can_reprioritize_own(
+            row_availability,
+            own_active_job_phase=own_active_job_phase,
+            own_job_is_rotatable=own_acquisition_states.is_rotatable(track.id),
+            own_batch_item_phase=own_batch_item_phase,
+        ),
     )
     body = track_list_item_body(
         # ADR-0011 §10.1 dice literalmente "posición estable, **no el

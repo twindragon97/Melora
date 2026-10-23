@@ -46,7 +46,7 @@ from fastapi import APIRouter, Depends, Path, Query, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-from melora.acquisition.models import JobPhase, JobState, RequesterOrigin
+from melora.acquisition.models import JobPhase, JobState, RequesterOrigin, is_paused_by_you
 from melora.acquisition.progress_projection import (
     JobProgress,
     discard_settled_notice,
@@ -143,6 +143,23 @@ def _download_body(snapshot: OwnDownloadSnapshot) -> dict[str, object]:
     un olvido de esta ruta, es que la columna de donde saldrían no la llena
     nadie todavía.
     """
+    if is_paused_by_you(snapshot.requester_state, snapshot.state):
+        # D-233: «Paused by you» se ve igual sea cual sea el job real (D-34); el
+        # cuerpo es el de un job en cola recién admitido, con bytes en 0 como
+        # `_fresh_admission_body` para no romper al cliente que los lee como int.
+        return {
+            "job_id": str(snapshot.job_id),
+            "track_id": str(snapshot.track_id),
+            "variant_key": snapshot.variant_key,
+            "state": JobState.QUEUED.value,
+            "phase": None,
+            "bytes_done": 0,
+            "bytes_total": None,
+            "percent": None,
+            "speed_bps": None,
+            "eta_s": None,
+            "failure_reason": None,
+        }
     return {
         "job_id": str(snapshot.job_id),
         "track_id": str(snapshot.track_id),
