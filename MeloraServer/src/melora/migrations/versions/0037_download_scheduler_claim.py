@@ -380,7 +380,7 @@ BEGIN
                 (id, job_id, attempt_no, worker_id, started_at)
             SELECT pg_catalog.gen_random_uuid(), chosen,
                    COALESCE(pg_catalog.max(earlier.attempt_no), 0) + 1,
-                   p_worker_id, t
+                   p_worker_id, pg_catalog.clock_timestamp()
             FROM public.job_attempt AS earlier
             WHERE earlier.job_id = chosen
             RETURNING new_attempt.attempt_no INTO new_attempt_no;

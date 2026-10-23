@@ -568,3 +568,25 @@ async def test_el_usuario_que_vuelve_se_ancla_al_minimo_de_los_activos_y_el_que_
         (20.0, 0, True),
         (3.0, 0, False),
     ]
+
+
+async def test_cada_intento_de_una_llamada_lleva_su_propio_started_at_creciente(
+    test_db_env: Settings, seed_world
+) -> None:
+    world = await seed_world([(0.0, True), (1.0, True), (2.0, True)])
+    for index in range(3):
+        await _add_job(test_db_env, world, {index: "active"})
+
+    rows = await _claim(test_db_env, max_jobs=3)
+
+    claimed = _claimed_job_ids(rows)
+    assert len(claimed) == 3
+    started = await _owner_run(
+        test_db_env,
+        "SELECT job_id, started_at FROM job_attempt WHERE job_id = ANY(:j)",
+        {"j": claimed},
+    )
+    by_job = {row[0]: row[1] for row in started}
+    ordered = [by_job[job_id] for job_id in claimed]
+    # Mismo instante para todos los intentos de la llamada impediria saber el orden.
+    assert all(earlier < later for earlier, later in zip(ordered, ordered[1:], strict=False))
