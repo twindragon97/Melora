@@ -1,6 +1,6 @@
-"""Scheduler Concurrency Gate, pieza G-i: I4 (tope por usuario) e I5 (sin inanición), topología B.
+"""Scheduler Concurrency Gate, pieza G-i: I4 (tope por usuario) e I5 (sin inanición), topologías B y A.
 
-Topología B = 4 procesos × 1 slot. Cada caso corre `REPETITIONS` veces.
+Topologías B (4 procesos × 1 slot) y A (1 proceso × 4 slots), fixture `topology`. Cada caso corre `REPETITIONS` veces.
 
 El tope por usuario no es una columna: es `max(1, floor(cap * per_user_slot_share))`
 (`melora_claim_jobs`, 0037). Para fijarlo en 1 con `cap` slots se ajusta la cuota.
@@ -17,7 +17,6 @@ from tests.concurrency.selector_process import SelectorConfig, VideoBehaviour
 
 pytestmark = pytest.mark.concurrency
 
-SELECTORS = 4
 PER_USER_CAP = 1
 BUSY_USER_JOBS = 30
 SMALL_USER_JOBS = 10
@@ -152,7 +151,7 @@ def test_i4_no_user_exceeds_the_per_user_cap_while_another_user_has_a_head(
         for n in range(SMALL_USER_JOBS)
     }
 
-    run.run_selectors_until_drained(SELECTORS, SelectorConfig(behaviours=behaviours))
+    run.run_topology_until_drained(SelectorConfig(behaviours=behaviours))
 
     attempts = run.attempts()
     assert len(attempts) == run.seeded_job_count, "un intento por job"
@@ -204,7 +203,7 @@ def test_i5_a_late_user_is_claimed_while_a_two_thousand_job_queue_is_running(
     run.configure(max_parallel_jobs=max_parallel_jobs, per_user_slot_share=1.0, start_interval_ms=0)
     run.seed_job_counts([STARVATION_QUEUE_JOBS, 0])
 
-    handles, stop_event = run.start_selectors(SELECTORS, SelectorConfig())
+    handles, stop_event = run.start_topology(SelectorConfig())
     try:
         run.wait_until(
             "el usuario A en marcha",

@@ -1,6 +1,6 @@
-"""Scheduler Concurrency Gate, pieza G-a: I3 (tope) e I16 (ritmo), topología B.
+"""Scheduler Concurrency Gate, pieza G-a: I3 (tope) e I16 (ritmo), topologías B y A.
 
-Topología B = 4 procesos × 1 slot. Cada invariante corre `REPETITIONS` veces.
+Topologías B (4 procesos × 1 slot) y A (1 proceso × 4 slots), fixture `topology`. Cada invariante corre `REPETITIONS` veces.
 """
 
 from __future__ import annotations
@@ -11,7 +11,6 @@ from tests.concurrency.conftest import REPETITIONS, SchedulerRepetition, peak_ov
 
 pytestmark = pytest.mark.concurrency
 
-SELECTORS = 4
 USERS = 4
 FIRST_ATTEMPT_WINDOW_SECONDS = 2.0
 
@@ -32,7 +31,7 @@ def test_i3_never_more_attempts_in_flight_than_max_parallel_jobs(
     run.configure(max_parallel_jobs=max_parallel_jobs, start_interval_ms=0)
     run.seed(users=USERS, jobs_per_user=6)
 
-    run.run_selectors_until_drained(SELECTORS)
+    run.run_topology_until_drained()
 
     attempts = run.attempts()
     assert len(attempts) == run.seeded_job_count, "un intento por job"
@@ -59,7 +58,7 @@ def test_i16_consecutive_starts_respect_the_start_interval(
     run.configure(max_parallel_jobs=4, start_interval_ms=interval_ms)
     run.seed(users=USERS, jobs_per_user=3)
 
-    run.run_selectors_until_drained(SELECTORS)
+    run.run_topology_until_drained()
 
     starts = [attempt["started_at"] for attempt in run.attempts()]
     assert len(starts) == run.seeded_job_count

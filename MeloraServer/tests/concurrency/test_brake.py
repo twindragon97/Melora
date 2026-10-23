@@ -1,6 +1,6 @@
-"""Scheduler Concurrency Gate, pieza G-c1a: I17 parte 1 (el freno), topología B.
+"""Scheduler Concurrency Gate, pieza G-c1a: I17 parte 1 (el freno), topologías B y A.
 
-Topología B = 4 procesos × 1 slot. Cada caso corre `REPETITIONS` veces con los valores del
+Topologías B (4 procesos × 1 slot) y A (1 proceso × 4 slots), fixture `topology`. Cada caso corre `REPETITIONS` veces con los valores del
 freno a segundos de `BRAKE_CONFIGURATION` (base 2, bot 3, máximo 8, 3 limpias, olvido grande).
 
 G-c1b (más abajo): el olvido (D-236), `MLR02` bajo carga y la racha de `unavailable`.
@@ -18,12 +18,16 @@ from datetime import timedelta
 import pytest
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
-from sqlalchemy.ext.asyncio import create_async_engine
-from sqlalchemy.pool import NullPool
 
 from melora.acquisition.worker import _sqlstate
 
-from tests.concurrency.conftest import REPETITIONS, SchedulerRepetition, peak_overlap, query_rows
+from tests.concurrency.conftest import (
+    REPETITIONS,
+    SchedulerRepetition,
+    bounded_worker_engine,
+    peak_overlap,
+    query_rows,
+)
 from tests.concurrency.selector_process import SelectorConfig, VideoBehaviour
 
 pytestmark = pytest.mark.concurrency
@@ -80,7 +84,7 @@ def test_i17_base_brake_starts_nothing_before_brake_until_and_absorbs_in_flight_
         start_gate=gate,
     )
 
-    handles, stop_event = run.start_selectors(SELECTORS, config)
+    handles, stop_event = run.start_topology(config)
     try:
         run.wait_until(
             "los cuatro intentos en vuelo",
@@ -150,7 +154,7 @@ def test_i17_recovery_runs_one_attempt_at_a_time_until_three_clean_then_returns_
         }
     )
 
-    handles, stop_event = run.start_selectors(SELECTORS, config)
+    handles, stop_event = run.start_topology(config)
     try:
         braked = run.wait_until(
             "la señal frena",
@@ -203,7 +207,7 @@ def test_i17_signal_in_recovery_from_another_job_brakes_at_a_higher_level(
     run.hold_jobs([second])
     config = SelectorConfig(behaviours={first: QUICK_FAILURE, second: QUICK_FAILURE})
 
-    handles, stop_event = run.start_selectors(SELECTORS, config)
+    handles, stop_event = run.start_topology(config)
     try:
         braked = run.wait_until(
             "la primera señal frena",
@@ -247,7 +251,7 @@ def test_i17_repeated_job_only_brakes_at_base_level_without_escalating(
     run.seed_videos([repeating])
     config = SelectorConfig(behaviours={repeating: QUICK_FAILURE}, fast_retry_seconds=0.1)
 
-    handles, stop_event = run.start_selectors(SELECTORS, config)
+    handles, stop_event = run.start_topology(config)
     try:
         run.wait_until(
             "tres intentos del mismo job",
@@ -307,7 +311,7 @@ def test_i17_forgetting_waits_for_the_end_of_the_brake_and_then_returns_to_the_b
     run.hold_jobs([second])
     config = SelectorConfig(behaviours={first: QUICK_FAILURE, second: QUICK_FAILURE})
 
-    handles, stop_event = run.start_selectors(SELECTORS, config)
+    handles, stop_event = run.start_topology(config)
     try:
         braked = run.wait_until(
             "la primera señal frena",
@@ -363,7 +367,7 @@ def test_i17_forgetting_waits_for_the_end_of_the_brake_and_then_returns_to_the_b
 
 
 async def _claim_open_attempts(settings, count: int) -> list[tuple[object, int]]:
-    engine = create_async_engine(settings.worker_database_url, poolclass=NullPool)
+    engine = bounded_worker_engine(settings)
     claimed: list[tuple[object, int]] = []
     try:
         for _ in range(count):
@@ -382,7 +386,7 @@ async def _claim_open_attempts(settings, count: int) -> list[tuple[object, int]]
 
 async def _report_twice_at_once(settings, claimed: list[tuple[object, int]]) -> list[list[str]]:
     """Por cada intento, dos informes simultáneos desde dos conexiones: `ok` o el SQLSTATE."""
-    engine = create_async_engine(settings.worker_database_url, poolclass=NullPool)
+    engine = bounded_worker_engine(settings)
 
     async def report(job_id: object, attempt_no: int) -> str:
         try:
@@ -422,7 +426,7 @@ def test_i17_no_attempt_gets_two_reports_under_load_and_none_is_left_unreported(
     claimed = asyncio.run(_claim_open_attempts(run.settings, DUPLICATE_REPORTERS))
     assert len(claimed) == DUPLICATE_REPORTERS, f"el worker aparte reclamó {claimed}"
 
-    handles, stop_event = run.start_selectors(SELECTORS, SelectorConfig())
+    handles, stop_event = run.start_topology(SelectorConfig())
     try:
         run.wait_until(
             "un selector ya sirve jobs",
@@ -471,7 +475,7 @@ def _run_one_by_one(
     run.configure_brake()
     run.seed_videos(videos, users=users)
     run.hold_jobs(videos)
-    handles, stop_event = run.start_selectors(SELECTORS, SelectorConfig(behaviours=behaviours))
+    handles, stop_event = run.start_topology(SelectorConfig(behaviours=behaviours))
     rows: list[dict] = []
     try:
         for video in videos:

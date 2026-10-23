@@ -1,4 +1,4 @@
-"""Scheduler Concurrency Gate, pieza G-b: I6 (cobro), topología B.
+"""Scheduler Concurrency Gate, pieza G-b: I6 (cobro), topologías B y A.
 
 I6 (ADR-0028 §8): para cada usuario, `claims_charged` = número de reclamaciones
 confirmadas (filas de `job_attempt`) de jobs que lo tenían como solicitante en la
@@ -19,8 +19,6 @@ from datetime import timedelta
 
 import pytest
 from sqlalchemy import text
-from sqlalchemy.ext.asyncio import create_async_engine
-from sqlalchemy.pool import NullPool
 
 from melora.acquisition.settings import WorkerBackoffSettings, WorkerSettings
 from melora.acquisition.worker import AcquisitionWorker
@@ -28,13 +26,13 @@ from tests.concurrency.conftest import (
     REPETITIONS,
     SchedulerRepetition,
     SelectorFleet,
+    bounded_worker_engine,
     query_rows,
 )
 from tests.concurrency.selector_process import FakeAudioSource
 
 pytestmark = pytest.mark.concurrency
 
-SELECTORS = 4
 USERS = 4
 JOBS_PER_USER = 3
 LEASE_TTL_SECONDS = 2
@@ -72,7 +70,7 @@ def _claim_in_transaction(run: SchedulerRepetition, *, commit: bool, lease_ttl: 
     """
 
     async def claim() -> int:
-        engine = create_async_engine(run.settings.worker_database_url, poolclass=NullPool)
+        engine = bounded_worker_engine(run.settings)
         try:
             connection = await engine.connect()
             try:
@@ -134,7 +132,7 @@ def test_i6_charge_equals_confirmed_claims_after_load(
     run.configure()
     run.seed(users=USERS, jobs_per_user=JOBS_PER_USER)
 
-    run.run_selectors_until_drained(SELECTORS)
+    run.run_topology_until_drained()
 
     rows = assert_charge_equals_confirmed_claims(run)
     assert sum(row["claims_charged"] for row in rows) == run.seeded_job_count
@@ -161,7 +159,7 @@ def test_i6_claim_rolled_back_after_charging_leaves_no_charge_and_no_attempt(
         run.settings, "SELECT count(*) AS n FROM acquisition_job WHERE state <> 'queued'"
     ) == [{"n": 0}], "el ROLLBACK dejó un job fuera de `queued`"
 
-    run.run_selectors_until_drained(SELECTORS)
+    run.run_topology_until_drained()
 
     rows = assert_charge_equals_confirmed_claims(run)
     assert sum(row["claims_charged"] for row in rows) == run.seeded_job_count
@@ -195,7 +193,7 @@ def test_i6_expired_lease_is_charged_twice_and_both_claims_have_an_attempt(
     )
 
     async def reap() -> int:
-        engine = create_async_engine(run.settings.worker_database_url, poolclass=NullPool)
+        engine = bounded_worker_engine(run.settings)
         try:
             worker = AcquisitionWorker(
                 engine=engine,
@@ -222,7 +220,7 @@ def test_i6_expired_lease_is_charged_twice_and_both_claims_have_an_attempt(
     assert len(first) == 1 and first[0]["ended_at"] is not None
     assert_charge_equals_confirmed_claims(run)
 
-    run.run_selectors_until_drained(SELECTORS)
+    run.run_topology_until_drained()
 
     attempts_of_hung_job = [a for a in run.attempts() if a["job_id"] == hung_job_id]
     assert [a["attempt_no"] for a in attempts_of_hung_job] == [1, 2]
@@ -256,7 +254,7 @@ def test_i6_process_killed_mid_claim_leaves_no_charge_and_no_attempt(
         run.settings, "SELECT count(*) AS n FROM acquisition_job WHERE state <> 'queued'"
     ) == [{"n": 0}], "la muerte a mitad dejó un job fuera de `queued`"
 
-    run.run_selectors_until_drained(SELECTORS)
+    run.run_topology_until_drained()
 
     rows = assert_charge_equals_confirmed_claims(run)
     assert sum(row["claims_charged"] for row in rows) == run.seeded_job_count

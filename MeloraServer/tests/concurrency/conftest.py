@@ -364,6 +364,21 @@ def bounded_owner_engine(settings: Settings) -> AsyncEngine:
     )
 
 
+def bounded_worker_engine(settings: Settings) -> AsyncEngine:
+    """Motor con el rol del worker para el proceso de pytest, con los mismos límites que
+    `bounded_owner_engine`: un bloqueo falla en vez de colgar la batería."""
+    return create_async_engine(
+        settings.worker_database_url,
+        poolclass=NullPool,
+        connect_args={
+            "server_settings": {
+                "lock_timeout": str(PYTEST_LOCK_TIMEOUT_MS),
+                "statement_timeout": str(PYTEST_STATEMENT_TIMEOUT_MS),
+            }
+        },
+    )
+
+
 def run_sql(settings: Settings, statements: list[tuple[str, dict | None]]) -> None:
     async def execute() -> None:
         engine = bounded_owner_engine(settings)
@@ -418,11 +433,36 @@ def _scheduler_configuration_restored(concurrency_settings: Settings) -> Iterato
         )
 
 
+@dataclasses.dataclass(frozen=True)
+class Topology:
+    """Cómo se reparten los 4 slots del Gate: B = 4 procesos × 1 slot, A = 1 proceso × 4."""
+
+    name: str
+    processes: int
+    worker_slots: int
+
+
+TOPOLOGY_B = Topology("B", processes=4, worker_slots=1)
+TOPOLOGY_A = Topology("A", processes=1, worker_slots=4)
+
+
+@pytest.fixture(params=[TOPOLOGY_B, TOPOLOGY_A], ids=lambda topology: topology.name)
+def topology(request: pytest.FixtureRequest) -> Topology:
+    return request.param
+
+
 class SchedulerRepetition:
     """Una repetición: siembra, selectores, espera acotada, lectura de intentos y X4."""
 
-    def __init__(self, settings: Settings, fleet: SelectorFleet, work_dir: Path) -> None:
+    def __init__(
+        self,
+        settings: Settings,
+        fleet: SelectorFleet,
+        work_dir: Path,
+        topology: Topology = TOPOLOGY_B,
+    ) -> None:
         self.settings = settings
+        self.topology = topology
         self._fleet = fleet
         self._work_dir = work_dir
         self._deadline = time.monotonic() + REPETITION_DEADLINE_SECONDS
@@ -675,6 +715,22 @@ class SchedulerRepetition:
         )
         self.seeded_job_count += 1
 
+    def _topology_config(self, config: SelectorConfig | None) -> SelectorConfig:
+        """`config` con `worker_slots` de la topología de la repetición."""
+        base = config or SelectorConfig()
+        return dataclasses.replace(
+            base,
+            settings_overrides={**base.settings_overrides, "worker_slots": self.topology.worker_slots},
+        )
+
+    def run_topology_until_drained(self, config: SelectorConfig | None = None) -> None:
+        """`run_selectors_until_drained` con los procesos y slots de la topología."""
+        self.run_selectors_until_drained(self.topology.processes, self._topology_config(config))
+
+    def start_topology(self, config: SelectorConfig | None = None) -> tuple[list[SelectorHandle], Any]:
+        """`start_selectors` con los procesos y slots de la topología."""
+        return self.start_selectors(self.topology.processes, self._topology_config(config))
+
     def run_selectors_until_drained(
         self, selector_count: int, config: SelectorConfig | None = None
     ) -> None:
@@ -803,9 +859,12 @@ class SchedulerRepetition:
 
 @pytest.fixture
 def scheduler_repetition(
-    concurrency_settings: Settings, selector_fleet: SelectorFleet, tmp_path: Path
+    concurrency_settings: Settings,
+    selector_fleet: SelectorFleet,
+    tmp_path: Path,
+    topology: Topology,
 ) -> Iterator[SchedulerRepetition]:
-    repetition = SchedulerRepetition(concurrency_settings, selector_fleet, tmp_path)
+    repetition = SchedulerRepetition(concurrency_settings, selector_fleet, tmp_path, topology)
     try:
         yield repetition
     finally:
