@@ -27,7 +27,6 @@ from melora.acquisition.bulk_service import (
     BulkDownloadService,
     CreateBulkOutcome,
 )
-from melora.acquisition import store
 from melora.acquisition.models import BulkSourceKind, RequesterOrigin
 from melora.acquisition.service import AcquisitionService, WithdrawOutcome
 from melora.acquisition.settings import AcquisitionSettings
@@ -180,24 +179,6 @@ class Api:
             origin=RequesterOrigin.EXPLICIT_DOWNLOAD,
         )
 
-    async def attach_loose_over_batch(self, user_id: uuid.UUID, job_id: uuid.UUID) -> None:
-        """Una suelta sobre una pista que el usuario ya tiene en un lote.
-
-        `ensure_playable` no llega a `attach_requester` cuando el usuario ya es solicitante
-        `active` del job (atajo de idempotencia), así que ese camino no fija
-        `loose_requested_at`; esta llamada ejercita `attach_requester` tal como lo hace la prueba
-        de integración de S6a, bajo la clave 5.
-        """
-        engine = self._services_engine()
-        async with engine.begin() as connection:
-            await store.lock_active_request_quota(connection, user_id=user_id)
-            await store.attach_requester(
-                connection,
-                job_id=job_id,
-                user_id=user_id,
-                origin=RequesterOrigin.EXPLICIT_DOWNLOAD,
-            )
-
     async def withdraw(self, user_id: uuid.UUID, job_id: uuid.UUID) -> WithdrawOutcome:
         _, acquisition = self._services()
         return await acquisition.withdraw_request(job_id=job_id, user_id=user_id)
@@ -213,12 +194,6 @@ class Api:
                 {"user_id": user_id},
             )
             return [row.id for row in result]
-
-    async def job_ids_by_track(self) -> dict[uuid.UUID, uuid.UUID]:
-        engine = self._services_engine()
-        async with engine.connect() as connection:
-            result = await connection.execute(text("SELECT id, track_id FROM acquisition_job"))
-            return {row.track_id: row.id for row in result}
 
     async def dispose(self) -> None:
         for engine in self._engines:
@@ -498,17 +473,10 @@ def test_i13_cancelling_a_loose_request_leaves_the_other_users_batch_and_job_alo
     loose = loose_before_bulk + loose_after_bulk
     gate, handles, stop_event = _start_held_selectors(run)
     try:
-
-        job_id_of: dict[uuid.UUID, uuid.UUID] = {}
-
         async def first_phase(api: Api) -> None:
             async def ask_loose(track_id: uuid.UUID, variant_key: str) -> None:
                 await _jitter()
                 await api.request_loose(first_user, track_id, variant_key)
-
-            async def ask_loose_over_batch(track_id: uuid.UUID) -> None:
-                await _jitter()
-                await api.attach_loose_over_batch(first_user, job_id_of[track_id])
 
             async def create(user_id: uuid.UUID) -> None:
                 await _jitter()
@@ -520,9 +488,8 @@ def test_i13_cancelling_a_loose_request_leaves_the_other_users_batch_and_job_alo
                 *(ask_loose(track_id, key) for track_id, key in loose_before_bulk),
             )
             # Las del segundo grupo se piden suelta cuando el lote ya las tiene.
-            job_id_of.update(await api.job_ids_by_track())
             await asyncio.gather(
-                *(ask_loose_over_batch(track_id) for track_id, _ in loose_after_bulk),
+                *(ask_loose(track_id, key) for track_id, key in loose_after_bulk),
                 create(second_user),
             )
 

@@ -24,7 +24,7 @@ from sqlalchemy.pool import NullPool
 
 from melora.acquisition import bulk_store, store
 from melora.acquisition.models import RequesterOrigin
-from melora.acquisition.service import AcquisitionService, WithdrawOutcome
+from melora.acquisition.service import AcquisitionService, EnsureOutcome, WithdrawOutcome
 from melora.acquisition.settings import AcquisitionSettings
 from melora.data.migrate import apply_migrations
 from melora.platform.config import Settings
@@ -297,3 +297,69 @@ async def test_cancelar_una_suelta_que_esta_en_un_lote_no_toca_el_lote_de_otro_u
     )
     assert job["state"] == "queued"
     assert await _rank(test_db_env, user_b, shared) == (0, _T0, bulk_b)
+
+
+async def test_pedir_suelta_por_ensure_playable_una_pista_de_un_lote_fija_la_marca_y_adelanta(
+    test_db_env: Settings, app_engine: AsyncEngine
+) -> None:
+    user_id, (head, in_batch) = await _world(test_db_env, "cabeza", "en-lote")
+    await _seed_bulk(test_db_env, user_id, "a", _T0, {head: 0, in_batch: 5})
+    await _attach(app_engine, user_id, head, RequesterOrigin.DOWNLOAD_ALL)
+    await _attach(app_engine, user_id, in_batch, RequesterOrigin.DOWNLOAD_ALL)
+    (before,) = await _owner_rows(
+        test_db_env,
+        "SELECT origin, loose_requested_at, eff_local_rank FROM job_requester "
+        "WHERE user_id = :u AND job_id = :j",
+        {"u": user_id, "j": in_batch},
+    )
+    assert before["origin"] == "download_all"
+    assert before["loose_requested_at"] is None
+    assert before["eff_local_rank"] >= 0
+    (job,) = await _owner_rows(
+        test_db_env,
+        "SELECT track_id, variant_key FROM acquisition_job WHERE id = :j",
+        {"j": in_batch},
+    )
+    await _owner_execute(
+        test_db_env,
+        "INSERT INTO track_recording (id, track_id, video_id, confidence) "
+        "VALUES (gen_random_uuid(), :t, 'vid-s6a2', 'asserted')",
+        {"t": job["track_id"]},
+    )
+    service = AcquisitionService(
+        engine=app_engine, settings=AcquisitionSettings(max_active_requests_per_user=None)
+    )
+
+    async def ask_loose():
+        return await service.ensure_playable(
+            track_id=job["track_id"],
+            variant_key=job["variant_key"],
+            user_id=user_id,
+            origin=RequesterOrigin.EXPLICIT_DOWNLOAD,
+        )
+
+    async def requester_rows() -> list:
+        return await _owner_rows(
+            test_db_env,
+            "SELECT loose_requested_at, eff_local_rank, eff_bulk_created_at, eff_bulk_id "
+            "FROM job_requester WHERE user_id = :u AND job_id = :j",
+            {"u": user_id, "j": in_batch},
+        )
+
+    result = await ask_loose()
+
+    assert result.outcome is EnsureOutcome.ACCEPTED
+    (first,) = await requester_rows()
+    assert first["loose_requested_at"] is not None
+    assert (
+        first["eff_local_rank"],
+        first["eff_bulk_created_at"],
+        first["eff_bulk_id"],
+    ) == (-1, None, None)
+    assert await _queue_order(test_db_env, user_id) == [in_batch, head]
+
+    again = await ask_loose()
+
+    assert again.outcome is EnsureOutcome.ACCEPTED
+    (second,) = await requester_rows()
+    assert second["loose_requested_at"] == first["loose_requested_at"]
