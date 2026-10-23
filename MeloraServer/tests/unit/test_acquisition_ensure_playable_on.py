@@ -94,6 +94,50 @@ async def test_core_neither_locks_nor_opens_a_transaction(
     lock.assert_not_awaited()
 
 
+@pytest.mark.parametrize(
+    ("origin", "writes"),
+    [
+        (RequesterOrigin.PLAY_CONFIRM, True),
+        (RequesterOrigin.EXPLICIT_DOWNLOAD, True),
+        (RequesterOrigin.DOWNLOAD_ALL, False),
+    ],
+)
+async def test_active_requester_writes_only_for_loose_origins(
+    monkeypatch: pytest.MonkeyPatch, origin: RequesterOrigin, writes: bool
+) -> None:
+    track_id = uuid.uuid4()
+    user_id = uuid.uuid4()
+    _patch_pipeline(monkeypatch, track_id=track_id, active_requests=99)
+    live_job = MagicMock(id=uuid.uuid4())
+    monkeypatch.setattr(store, "find_live_job", AsyncMock(return_value=live_job))
+    monkeypatch.setattr(
+        store,
+        "find_live_requester_state",
+        AsyncMock(return_value=service_module.RequesterState.ACTIVE),
+    )
+    connection = object()
+
+    # Cuota al límite: si la suelta la consumiera, saltaría la excepción.
+    result = await _service(1).ensure_playable_on(
+        connection,  # type: ignore[arg-type]
+        track_id=track_id,
+        variant_key=_VARIANT_KEY,
+        user_id=user_id,
+        origin=origin,
+    )
+
+    assert result.outcome is EnsureOutcome.ACCEPTED
+    assert result.created is False
+    attach = store.attach_requester  # type: ignore[attr-defined]
+    if writes:
+        attach.assert_awaited_once_with(
+            connection, job_id=live_job.id, user_id=user_id, origin=origin
+        )
+    else:
+        attach.assert_not_awaited()
+    store.count_active_requests.assert_not_awaited()  # type: ignore[attr-defined]
+
+
 async def test_core_raises_quota_error_without_swallowing_it(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

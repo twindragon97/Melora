@@ -538,6 +538,21 @@ class AcquisitionService:
             # (la pausa es M15/M24c), así que esta rama nunca se
             # ejercita en producción, pero el código ya no promete lo
             # que no hace.
+            #
+            # Excepción: una petición suelta (`LOOSE_ORIGINS`) sí
+            # escribe, aunque el usuario ya sea solicitante vivo. Si
+            # ya lo era a través de un lote, la suelta fija
+            # `loose_requested_at` y adelanta lo que estaba en el lote
+            # (ADR-0028 §5.2, D-228). `attach_requester` es
+            # idempotente (conserva la primera marca) y no es una
+            # solicitud nueva: ni cuota ni política de fallo.
+            if origin in store.LOOSE_ORIGINS:
+                await store.attach_requester(
+                    connection,
+                    job_id=live_job.id,
+                    user_id=user_id,
+                    origin=origin,
+                )
             return EnsuredAvailability(
                 outcome=EnsureOutcome.ACCEPTED,
                 track_id=effective_track_id,
