@@ -408,6 +408,9 @@ class BulkDownloadService:
             )
             if withdrew:
                 await close_job_if_no_requesters(connection, locked_job)
+        # Los jobs que siguen vivos para el usuario (otro lote, o una solicitud
+        # suelta) cambian de lote que gobierna al cancelar éste.
+        await store.recompute_effective_rank(connection, user_id=user_id, job_ids=job_ids)
 
     async def _create_or_join(
         self,
@@ -464,6 +467,11 @@ class BulkDownloadService:
             # activo posible: es un estado imposible, no un «unirse».
             raise DatabaseUnavailableError("Ya había un lote activo tras asentar el anterior.")
         await bulk_store.insert_items(connection, bulk_id=bulk_id, items=items)
+        await store.recompute_effective_rank(
+            connection,
+            user_id=user_id,
+            job_ids=[item.job_id for item in items if item.job_id is not None],
+        )
         created = await bulk_store.read_bulk(connection, user_id=user_id, bulk_id=bulk_id)
         if created is None:
             raise DatabaseUnavailableError("El lote recién creado no se puede leer.")

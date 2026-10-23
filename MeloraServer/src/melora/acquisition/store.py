@@ -554,13 +554,89 @@ async def requeue_job_after_lease_expiry(
 #: pidiendo otra vez). Cuando ya está `active`, la actualización no cambia
 #: nada observable, pero sigue sin añadir una fila -- que es lo único que la
 #: idempotencia exige.
+#:
+#: `loose_requested_at` (D-228, ADR-0028 §5.2): una petición suelta la fija; una
+#: de lote nunca la quita. Si la fila ya existía por un lote, la suelta también
+#: la adelanta. Se conserva la primera marca: pedir dos veces lo mismo no
+#: retrasa la pista detrás de lo que se pidió en medio.
 _ATTACH_REQUESTER_SQL = text(
-    "INSERT INTO job_requester (id, job_id, user_id, origin, state) "
-    "VALUES (:id, :job_id, :user_id, :origin, 'active') "
+    "INSERT INTO job_requester (id, job_id, user_id, origin, state, loose_requested_at) "
+    "VALUES (:id, :job_id, :user_id, :origin, 'active', "
+    "        CASE WHEN :is_loose THEN now() ELSE NULL END) "
     "ON CONFLICT (job_id, user_id) WHERE state IN ('active', 'paused') "
-    "DO UPDATE SET state = 'active', resolved_at = NULL "
+    "DO UPDATE SET state = 'active', resolved_at = NULL, "
+    "  loose_requested_at = CASE WHEN :is_loose "
+    "    THEN COALESCE(job_requester.loose_requested_at, now()) "
+    "    ELSE job_requester.loose_requested_at END "
     "RETURNING id"
 )
+
+#: Orígenes que ADR-0028 §5.2 llama «suelta» (D-228). Es la excepción
+#: declarada a «el origen no es una rama de comportamiento» (ADR-0003 frontera
+#: 12): el ADR de M15 define el rango por origen, y la migración 0035 rellenó
+#: `loose_requested_at` con el mismo criterio.
+LOOSE_ORIGINS = frozenset({RequesterOrigin.PLAY_CONFIRM, RequesterOrigin.EXPLICIT_DOWNLOAD})
+
+#: Derivación única de `eff_*` (ADR-0028 §5.2; ADR-0005 §16.6). Espejo en
+#: tiempo de ejecución de `_BACKFILL_EFF` de la migración 0035, con una
+#: diferencia: aquella sólo escribía cabezas, ésta también **repone** el valor
+#: por defecto `(-1, NULL, NULL)` cuando ya no hay lote que gobierne o la
+#: solicitud es suelta. `R(u,j)` = items del usuario en lotes activos, en
+#: `deferred`/`active`/`needs_pick`, que apuntan al job; manda el de menor
+#: `position`, y a igualdad el lote más reciente y luego el de menor id.
+#: Siempre se filtra por el `user_id` del lote.
+_RECOMPUTE_EFFECTIVE_RANK_SQL = text(
+    """
+    UPDATE job_requester AS requester
+    SET eff_local_rank = derived.local_rank,
+        eff_bulk_created_at = derived.bulk_created_at,
+        eff_bulk_id = derived.bulk_id
+    FROM (
+        SELECT candidate.id,
+               COALESCE(head.position, -1) AS local_rank,
+               head.created_at AS bulk_created_at,
+               head.bulk_id AS bulk_id
+        FROM job_requester AS candidate
+        LEFT JOIN LATERAL (
+            SELECT item.position, bulk.created_at, bulk.id AS bulk_id
+            FROM bulk_download_request AS bulk
+            JOIN bulk_download_item AS item ON item.bulk_id = bulk.id
+            WHERE bulk.user_id = candidate.user_id
+              AND bulk.state = 'active'
+              AND item.job_id = candidate.job_id
+              AND item.state IN ('deferred', 'active', 'needs_pick')
+              AND candidate.loose_requested_at IS NULL
+            ORDER BY item.position ASC, bulk.created_at DESC, bulk.id ASC
+            LIMIT 1
+        ) AS head ON true
+        WHERE candidate.user_id = :user_id
+          AND candidate.job_id = ANY(:job_ids)
+          AND candidate.state IN ('active', 'paused')
+    ) AS derived
+    WHERE requester.id = derived.id
+      AND (requester.eff_local_rank, requester.eff_bulk_created_at, requester.eff_bulk_id)
+          IS DISTINCT FROM (derived.local_rank, derived.bulk_created_at, derived.bulk_id)
+    """
+)
+
+
+async def recompute_effective_rank(
+    connection: AsyncConnection, *, user_id: uuid.UUID, job_ids: Sequence[uuid.UUID]
+) -> None:
+    """Pone al día `eff_*` de las solicitudes vivas de `user_id` sobre `job_ids`.
+
+    Único sitio que calcula `eff_*`: lo llaman todos los caminos que cambian
+    qué lotes activos del usuario tienen esa pista (alta de solicitud, alta de
+    lote, admisión del drenador, cancelación de lote). **Precondición:** la
+    clave 5 de `user_id` está tomada en `connection`. Sólo escribe las filas
+    cuyo valor cambia.
+    """
+    if not job_ids:
+        return
+    await connection.execute(
+        _RECOMPUTE_EFFECTIVE_RANK_SQL,
+        {"user_id": user_id, "job_ids": list(set(job_ids))},
+    )
 
 #: H3 (ADR-0005 §7.4): si el job estaba `downloading` con `cancel_requested
 #: = true` -- el último solicitante pidió cancelar y el worker todavía no
@@ -614,10 +690,12 @@ async def attach_requester(
                 "job_id": job_id,
                 "user_id": user_id,
                 "origin": origin.value,
+                "is_loose": origin in LOOSE_ORIGINS,
             },
         )
     ).one()
     await connection.execute(_CLEAR_CANCEL_REQUESTED_SQL, {"job_id": job_id})
+    await recompute_effective_rank(connection, user_id=user_id, job_ids=[job_id])
     return row.id
 
 
@@ -672,7 +750,10 @@ _MARK_REQUESTER_CANCELLED_SQL = text(
     "  AND j.id = jr.job_id "
     # M14 §3.3: cancelar un lote solo retira las solicitudes que el propio lote
     # hizo (`origin = download_all`). `NULL` = sin filtro (la retirada suelta).
-    "  AND (CAST(:only_origin AS text) IS NULL OR jr.origin = CAST(:only_origin AS text)) "
+    # Una solicitud que el usuario también pidió suelta (D-228) no es sólo del
+    # lote: cancelar el lote no la retira, aunque su `origin` sea el del lote.
+    "  AND (CAST(:only_origin AS text) IS NULL "
+    "       OR (jr.origin = CAST(:only_origin AS text) AND jr.loose_requested_at IS NULL)) "
     # Solo se excluye `available`, no los otros dos terminales: un job
     # `available` ya tiene su audio en la pool (D-03), así que "cancelar" ahí
     # sería mentir -- no hay nada que cancelar, la descarga terminó bien. En

@@ -550,6 +550,10 @@ class BulkDrainer:
                 job_id=admitted.job_id,
                 resolution_id=admitted.resolution_id,
             )
+            if admitted.job_id is not None:
+                await store.recompute_effective_rank(
+                    connection, user_id=candidate.user_id, job_ids=[admitted.job_id]
+                )
         _count_admission(result, admitted.state)
         return admitted.deferred_reason is BulkDeferredReason.QUOTA
 

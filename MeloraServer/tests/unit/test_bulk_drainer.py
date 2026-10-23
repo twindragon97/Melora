@@ -133,6 +133,7 @@ class _World:
         self.transitions: list[dict[str, Any]] = []
         self.admitted_item_positions: list[uuid.UUID] = []
         self.quota_locks: list[uuid.UUID] = []
+        self.rank_recomputes: list[tuple[uuid.UUID, list[uuid.UUID]]] = []
         self.purge_cutoffs: list[datetime] = []
         self.finished: list[uuid.UUID] = []
         self.lock_attempts = 0
@@ -279,6 +280,11 @@ def world(monkeypatch: pytest.MonkeyPatch) -> _World:
     async def lock_quota(connection: Any, *, user_id: uuid.UUID) -> None:
         world.quota_locks.append(user_id)
 
+    async def recompute_effective_rank(
+        connection: Any, *, user_id: uuid.UUID, job_ids: list[uuid.UUID]
+    ) -> None:
+        world.rank_recomputes.append((user_id, list(job_ids)))
+
     async def confirmed_identity_of(connection: Any, track_id: uuid.UUID) -> tuple[str, str] | None:
         return ("video", "high") if track_id in world.identity_confirmed else None
 
@@ -327,7 +333,11 @@ def world(monkeypatch: pytest.MonkeyPatch) -> _World:
     monkeypatch.setattr(
         module,
         "store",
-        SimpleNamespace(lock_active_request_quota=lock_quota, track_variant_key=track_variant_key),
+        SimpleNamespace(
+            lock_active_request_quota=lock_quota,
+            track_variant_key=track_variant_key,
+            recompute_effective_rank=recompute_effective_rank,
+        ),
     )
     monkeypatch.setattr(
         module, "matching_store", SimpleNamespace(confirmed_identity_of=confirmed_identity_of)
@@ -523,6 +533,22 @@ async def test_needs_pick_confirmed_is_admitted(world: _World) -> None:
     assert transition["from_state"] is BulkItemState.NEEDS_PICK
     assert transition["to_state"] is BulkItemState.ACTIVE
     assert world.reopened == [candidate.item.bulk_id]
+
+
+async def test_admitting_an_item_recomputes_the_rank_of_its_job_for_its_own_user(
+    world: _World,
+) -> None:
+    user = world.register_user()
+    candidate = _candidate(user, item=_item(state=BulkItemState.NEEDS_PICK))
+    assert candidate.item.track_id is not None
+    world.needs_pick = [NeedsPickCandidate(candidate, ResolutionState.RESOLVED_MANUAL.value)]
+    world.identity_confirmed = {candidate.item.track_id}
+    job_id = uuid.uuid4()
+    _track_with_admission(world, candidate, _active_job(job_id))
+
+    await _drainer(world).run_turn()
+
+    assert world.rank_recomputes == [(user, [job_id])]
 
 
 async def test_admitting_a_pick_of_a_finished_bulk_with_another_active_one_closes_the_pick(
