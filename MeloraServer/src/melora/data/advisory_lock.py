@@ -234,6 +234,13 @@ async def try_hold_ytdlp_updater_lock(engine: AsyncEngine) -> AsyncIterator[bool
     async with engine.connect() as connection:
         acquired = await _try_acquire_session_lock(connection, params)
         try:
+            # SQLAlchemy 2.x abre una transaccion implicita con el SELECT; sin este
+            # commit la sesion queda "idle in transaction" durante toda la pasada
+            # (minutos) y `idle_in_transaction_session_timeout` del rol worker la
+            # mata junto con el lock. El lock de sesion sobrevive al commit. Se
+            # prefiere al commit dentro de `_try_acquire_session_lock`, que
+            # comparte el drenador de lotes (ya en AUTOCOMMIT).
+            await connection.commit()
             yield acquired
         finally:
             if acquired:

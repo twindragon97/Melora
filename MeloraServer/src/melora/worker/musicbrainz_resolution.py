@@ -33,12 +33,24 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from melora.data.advisory_lock import try_acquire_musicbrainz_consumer_lock
-from melora.providers.musicbrainz import MbidResult, MbidStatus, MusicBrainzProvider
+from melora.providers.musicbrainz import (
+    TOTAL_DEADLINE_SECONDS,
+    MbidResult,
+    MbidStatus,
+    MusicBrainzProvider,
+)
 
 logger = logging.getLogger(__name__)
 
 #: MusicBrainz admite ~1 peticion/s por IP: una peticion por turno y este suelo entre turnos.
 MIN_SECONDS_BETWEEN_REQUESTS = 1.0
+#: El turno mantiene la transaccion (y el lock) abierta durante la peticion HTTP y el
+#: separo; el rol worker mata sesiones ociosas a los 10 s, asi que el turno sube su
+#: propio plazo (solo para esa transaccion) por encima de ambas esperas.
+_TURN_IDLE_MARGIN_SECONDS = 5.0
+TURN_IDLE_IN_TRANSACTION_TIMEOUT_MS = int(
+    (TOTAL_DEADLINE_SECONDS + MIN_SECONDS_BETWEEN_REQUESTS + _TURN_IDLE_MARGIN_SECONDS) * 1000
+)
 #: Espera cuando no hay nada vencido o otra replica tiene el turno.
 IDLE_SECONDS = 15.0
 #: Intentos fallidos seguidos antes de dar el canal por `none` (cache negativa).
@@ -139,6 +151,11 @@ async def resolve_next_lookup(
     claimed_channel: str | None = None
     try:
         async with engine.begin() as connection:
+            # set_config(..., true) = SET LOCAL, pero admite parametro enlazado.
+            await connection.execute(
+                text("SELECT set_config('idle_in_transaction_session_timeout', :timeout_ms, true)"),
+                {"timeout_ms": str(TURN_IDLE_IN_TRANSACTION_TIMEOUT_MS)},
+            )
             if not await try_acquire_musicbrainz_consumer_lock(connection):
                 return TurnResult(TurnKind.SKIPPED)
             current = now()

@@ -115,6 +115,8 @@ class _FakeConnection:
     async def execute(self, statement: object, params: dict | None = None) -> _Result:
         sql = str(statement)
         self.statements.append((sql, params or {}))
+        if "set_config('idle_in_transaction_session_timeout'" in sql:
+            return _Result()
         if "pg_try_advisory_xact_lock" in sql:
             return _Result(self.lock)
         if "FROM musicbrainz_lookup" in sql:
@@ -170,7 +172,7 @@ async def test_sin_el_lock_no_pregunta_a_nadie_ni_escribe() -> None:
     turn, provider = await _turn(connection, MbidResult(MbidStatus.RESOLVED, mbid=MBID))
     assert turn.kind is TurnKind.SKIPPED
     assert provider.calls == []
-    assert len(connection.statements) == 1
+    assert [sql for sql, _ in connection.statements if "pg_try_advisory_xact_lock" not in sql and "set_config" not in sql] == []
 
 
 async def test_sin_filas_vencidas_no_hay_peticion() -> None:
@@ -300,6 +302,39 @@ async def test_el_separo_se_espera_antes_del_commit_con_el_lock_tomado() -> None
         now=lambda: NOW, pace=pace,
     )
     assert events == ["pace=1.0", "commit"]
+
+
+async def test_el_turno_sube_el_plazo_de_ociosidad_por_encima_de_la_peticion_http() -> None:
+    from melora.providers.musicbrainz import TOTAL_DEADLINE_SECONDS
+
+    connection = _FakeConnection()
+    events: list[str] = []
+    original_execute = connection.execute
+
+    async def recording_execute(statement: object, params: dict | None = None) -> _Result:
+        if "set_config('idle_in_transaction_session_timeout'" in str(statement):
+            events.append("set_timeout")
+        return await original_execute(statement, params)
+
+    connection.execute = recording_execute  # type: ignore[method-assign]
+
+    class _Provider(_FakeProvider):
+        async def artist_for_channel(self, channel_id: str) -> MbidResult:
+            events.append("http")
+            return await super().artist_for_channel(channel_id)
+
+    await resolve_next_lookup(
+        _FakeEngine(connection), _Provider(MbidResult(MbidStatus.NOT_FOUND)),
+        now=lambda: NOW, pace=_no_pace,
+    )
+
+    assert events == ["set_timeout", "http"]
+    timeout_sql, params = next(
+        item for item in connection.statements if "idle_in_transaction_session_timeout" in item[0]
+    )
+    assert ", true)" in timeout_sql  # local a la transaccion del turno
+    timeout_seconds = int(params["timeout_ms"]) / 1000
+    assert timeout_seconds > TOTAL_DEADLINE_SECONDS + mr.MIN_SECONDS_BETWEEN_REQUESTS
 
 
 async def test_disabled_no_escribe_nada() -> None:

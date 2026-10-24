@@ -189,6 +189,9 @@ class _FakeConnection:
         self.statements.append(str(statement))
         return _FakeResult(self._acquired)
 
+    async def commit(self) -> None:
+        self.statements.append("COMMIT")
+
     async def __aenter__(self) -> "_FakeConnection":
         return self
 
@@ -211,6 +214,14 @@ async def test_real_lock_is_unlocked_after_the_body_raises() -> None:
             assert acquired
             raise RuntimeError("boom")
     assert any("pg_advisory_unlock" in sql for sql in connection.statements)
+
+
+async def test_real_lock_commits_before_the_pass_so_the_session_is_not_idle_in_transaction() -> None:
+    connection = _FakeConnection(acquired=True)
+    async with try_hold_ytdlp_updater_lock(_FakeEngine(connection)) as acquired:
+        assert acquired
+        assert connection.statements[-1] == "COMMIT"
+        assert "pg_try_advisory_lock" in connection.statements[-2]
 
 
 async def test_real_lock_not_obtained_is_not_unlocked() -> None:
