@@ -453,16 +453,20 @@ async def _report_to_scheduler(
     job_id: uuid.UUID,
     attempt_no: int,
     outcome: SchedulerOutcome,
-) -> None:
+) -> object:
     """Informa del resultado. Debe ser la **primera** sentencia de la
     transacción de cierre: toma `acquisition_scheduler FOR UPDATE` y lo retiene
     hasta el `COMMIT` (D2-S.5), así que entre esta llamada y el `COMMIT` sólo
     puede haber SQL.
 
+    Devuelve el evento de salud de la función, sin registrarlo: la transacción
+    de cierre se repite (F7) y el aviso debe salir una vez por intento, con
+    `_log_scheduler_health` tras `_run_closing_transaction`.
+
     Lanza `AttemptLostError` con `MLR02`; cualquier otro error se propaga.
     """
     try:
-        event = await connection.scalar(
+        return await connection.scalar(
             _SCHEDULER_REPORT_SQL,
             {
                 "worker_id": worker_id,
@@ -475,7 +479,6 @@ async def _report_to_scheduler(
         if _sqlstate(exc) == _ATTEMPT_LOST_SQLSTATE:
             raise AttemptLostError from exc
         raise
-    _log_scheduler_health(event)
 
 
 #: Errores transitorios de la transacción de cierre: `55P03` (el `lock_timeout`
@@ -913,6 +916,22 @@ class AcquisitionWorker:
         # admite: su parámetro tiene un `Path` concreto por defecto, no una
         # rama de `None`).
         self._media_root = media_root
+        # Intentos que ya no se pueden cancelar por lease perdida (F13): han
+        # empezado a publicar o a cerrar. Se llena en `_mark_past_cancellation`
+        # y se vacía en `_process_claimed_job`.
+        self._uncancellable_attempts: set[tuple[uuid.UUID, int]] = set()
+
+    def _mark_past_cancellation(self, job_id: uuid.UUID, attempt_no: int) -> None:
+        """A partir de aquí perder la lease ya no cancela el intento.
+
+        Publicar: cancelar durante `to_thread(...)` interrumpe la espera pero el
+        hilo termina el `rename` y el `INSERT` no llega a ejecutarse (fichero en
+        el layout final sin fila). Cerrar: `melora_renew_lease` también devuelve
+        `False` si el propio intento ya tiene `ended_at`, y cancelar tras el
+        `COMMIT` del cierre dejaría el temporal y un aviso falso. En ambos casos
+        el cierre ya está protegido por `MLR02`.
+        """
+        self._uncancellable_attempts.add((job_id, attempt_no))
 
     @property
     def worker_id(self) -> str:
@@ -980,6 +999,8 @@ class AcquisitionWorker:
             nonlocal lease_lost
             if finished.cancelled() or finished.exception() is not None:
                 return
+            if (claimed.id, claimed.attempt_no) in self._uncancellable_attempts:
+                return
             lease_lost = True
             attempt_task.cancel()
 
@@ -996,18 +1017,24 @@ class AcquisitionWorker:
                 claimed.id,
                 claimed.attempt_no,
             )
+            # El subproceso ya está muerto (la cancelación lo mata). El
+            # directorio es de este intento solo: lo escrito desde que el reaper
+            # borró el suyo quedaría huérfano.
+            _purge_job_tmp_dir(self._tmp_jobs_root, claimed.id, claimed.attempt_no)
         except AttemptLostError:
             # `MLR02` del informe (I19): el intento ya no es de este worker, la
             # transacción de cierre se deshizo entera. No es un error y no se
-            # reintenta el informe. Tampoco se purga el temporal: puede ser ya
-            # el de otro intento.
+            # reintenta el informe. El temporal es por intento, así que purgar
+            # el nuestro no toca el de otro.
             logger.warning(
                 "job_id=%s attempt_no=%d: el intento ya no es de este worker; "
                 "no se cierra nada",
                 claimed.id,
                 claimed.attempt_no,
             )
+            _purge_job_tmp_dir(self._tmp_jobs_root, claimed.id, claimed.attempt_no)
         finally:
+            self._uncancellable_attempts.discard((claimed.id, claimed.attempt_no))
             heartbeat_task.cancel()
             try:
                 await heartbeat_task
@@ -1220,6 +1247,7 @@ class AcquisitionWorker:
         progress_notifier: ProgressNotifier | None = None,
     ) -> None:
         job_id = claimed.id
+        self._mark_past_cancellation(job_id, attempt_no)
         await _set_phase(
             self._engine,
             job_id=job_id,
@@ -1257,8 +1285,11 @@ class AcquisitionWorker:
                 run_ffprobe=self._run_ffprobe,
                 **publish_audio_kwargs,
             )
+        scheduler_event: object = None
+
         async def close(connection: AsyncConnection) -> bool:
-            await _report_to_scheduler(
+            nonlocal scheduler_event
+            scheduler_event = await _report_to_scheduler(
                 connection,
                 worker_id=self._worker_id,
                 job_id=job_id,
@@ -1362,7 +1393,10 @@ class AcquisitionWorker:
             )
             return True
 
-        if not await _run_closing_transaction(self._engine, close):
+        self._mark_past_cancellation(job_id, attempt_no)
+        closed = await _run_closing_transaction(self._engine, close)
+        _log_scheduler_health(scheduler_event)
+        if not closed:
             return
         # Mismo borrado que ya hacen `_finish_failure` y `_finish_cancelled`:
         # un job `available` tampoco necesita su temporal -- el fichero ya
@@ -1429,8 +1463,11 @@ class AcquisitionWorker:
         event_kind = "attempt_failed_retry" if is_retry else "attempt_failed_terminal"
         to_state = JobState.QUEUED if is_retry else JobState.FAILED
 
+        scheduler_event: object = None
+
         async def close(connection: AsyncConnection) -> bool:
-            await _report_to_scheduler(
+            nonlocal scheduler_event
+            scheduler_event = await _report_to_scheduler(
                 connection,
                 worker_id=self._worker_id,
                 job_id=job_id,
@@ -1498,7 +1535,10 @@ class AcquisitionWorker:
             )
             return True
 
-        if not await _run_closing_transaction(self._engine, close):
+        self._mark_past_cancellation(job_id, attempt_no)
+        closed = await _run_closing_transaction(self._engine, close)
+        _log_scheduler_health(scheduler_event)
+        if not closed:
             return
         _purge_job_tmp_dir(self._tmp_jobs_root, job_id, attempt_no)
         logger.info(
@@ -1533,8 +1573,11 @@ class AcquisitionWorker:
             if downloaded is not None and downloaded.file_path.exists()
             else 0
         )
+        scheduler_event: object = None
+
         async def close(connection: AsyncConnection) -> bool:
-            await _report_to_scheduler(
+            nonlocal scheduler_event
+            scheduler_event = await _report_to_scheduler(
                 connection,
                 worker_id=self._worker_id,
                 job_id=job_id,
@@ -1584,7 +1627,10 @@ class AcquisitionWorker:
             )
             return True
 
-        if not await _run_closing_transaction(self._engine, close):
+        self._mark_past_cancellation(job_id, attempt_no)
+        closed = await _run_closing_transaction(self._engine, close)
+        _log_scheduler_health(scheduler_event)
+        if not closed:
             return
         _purge_job_tmp_dir(self._tmp_jobs_root, job_id, attempt_no)
         logger.info(
