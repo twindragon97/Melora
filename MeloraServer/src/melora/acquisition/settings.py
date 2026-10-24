@@ -110,8 +110,8 @@ class WorkerSettings:
     #: socket, no global, así que un yt-dlp colgado (no un error, un proceso
     #: que simplemente no avanza) mantenía el job vivo indefinidamente -- el
     #: *heartbeat* renueva el lease mientras el proceso del worker viva, sin
-    #: mirar si la descarga avanza. Y como `run_forever` procesa **un job a
-    #: la vez**, eso detenía la cola entera de la instancia, no sólo ese job.
+    #: mirar si la descarga avanza. Y el job colgado ocupaba una de las
+    #: ranuras del worker (`worker_slots`) todo ese tiempo.
     #:
     #: 600 s (10 min) de arranque: una canción se baja en segundos, incluso
     #: contando los reintentos internos de yt-dlp (`--retries 10

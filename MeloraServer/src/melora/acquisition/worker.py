@@ -4,8 +4,8 @@ Encargo de M13 citado literalmente en el prompt de la tarea (ADR-0005 §9):
 reclamación con `SELECT ... FOR UPDATE SKIP LOCKED` + lease condicional, con
 la descarga **siempre después del commit**; heartbeat que renueva el lease
 sin tocar el lock del planificador; reaper que recupera leases vencidos y
-borra el temporal; reintentos con backoff exponencial + jitter y suelo para
-`rate_limited`; progreso acotado a como mucho una escritura por segundo o un
+borra el temporal; reintentos con backoff exponencial + jitter (sin suelo para
+`rate_limited`: lo frena el planificador, ADR-0028); progreso acotado a como mucho una escritura por segundo o un
 5 %; cancelación cooperativa en los puntos de control; y job envenenado tras
 `max_lease_recoveries` sin dejar nunca un error.
 
@@ -476,6 +476,51 @@ async def _report_to_scheduler(
             raise AttemptLostError from exc
         raise
     _log_scheduler_health(event)
+
+
+#: Errores transitorios de la transacción de cierre: `55P03` (el `lock_timeout`
+#: de 5 s de la función sobre la fila del planificador), `40P01` (deadlock) y
+#: `57014` (`statement_timeout`). Si la transacción abortó no hay nada
+#: confirmado, y ADR-0028 §2.4 permite repetir un informe no confirmado.
+_QUERY_CANCELED_SQLSTATE = "57014"
+_CLOSE_RETRYABLE_SQLSTATES = (
+    _LOCK_NOT_AVAILABLE_SQLSTATE,
+    _DEADLOCK_DETECTED_SQLSTATE,
+    _QUERY_CANCELED_SQLSTATE,
+)
+_CLOSE_MAX_ATTEMPTS = 3
+#: Espera antes del reintento n: `base * n` (creciente). El latido sigue vivo
+#: durante estas esperas (se cancela después del cierre), así que la lease aguanta.
+_CLOSE_RETRY_BASE_DELAY_SECONDS = 0.5
+
+
+async def _run_closing_transaction(
+    engine: AsyncEngine,
+    close: Callable[[AsyncConnection], Awaitable[bool]],
+) -> bool:
+    """Ejecuta `close` en una transacción nueva por intento y la repite, hasta
+    `_CLOSE_MAX_ATTEMPTS` veces, ante un SQLSTATE transitorio. Si no se repitiera,
+    el resultado del intento se perdería (la lease vence y el reaper reencola).
+
+    `AttemptLostError` (`MLR02`) y cualquier otro error salen sin reintentar; al
+    agotar los intentos se propaga el último error.
+    """
+    for attempt in range(1, _CLOSE_MAX_ATTEMPTS + 1):
+        try:
+            async with engine.begin() as connection:
+                return await close(connection)
+        except DBAPIError as exc:
+            sqlstate = _sqlstate(exc)
+            if sqlstate not in _CLOSE_RETRYABLE_SQLSTATES or attempt == _CLOSE_MAX_ATTEMPTS:
+                raise
+            logger.warning(
+                "La transacción de cierre falló con sqlstate=%s; se repite (%d/%d)",
+                sqlstate,
+                attempt,
+                _CLOSE_MAX_ATTEMPTS,
+            )
+            await asyncio.sleep(_CLOSE_RETRY_BASE_DELAY_SECONDS * attempt)
+    raise AssertionError("inalcanzable")  # pragma: no cover
 
 
 def _log_scheduler_health(event: object) -> None:
@@ -1034,9 +1079,8 @@ class AcquisitionWorker:
             # yt-dlp colgado -- no un error, un proceso que simplemente no
             # avanza -- mantenía el job vivo indefinidamente: el *heartbeat*
             # renueva el lease mientras el proceso del worker viva, sin mirar
-            # si la descarga avanza. Y como `run_forever` procesa un job a la
-            # vez, eso detiene la cola **entera** de la instancia, no sólo
-            # este job. `asyncio.wait_for` cancela `acquire()` al vencer el
+            # si la descarga avanza. Y el job colgado ocupa una de las
+            # ranuras del worker todo ese tiempo. `asyncio.wait_for` cancela `acquire()` al vencer el
             # plazo; `youtube_music_audio.py` es quien mata el subproceso al
             # recibir esa cancelación (ver su comentario), así que aquí no
             # queda ningún hijo huérfano que cerrar.
@@ -1146,7 +1190,7 @@ class AcquisitionWorker:
                 run_ffprobe=self._run_ffprobe,
                 **publish_audio_kwargs,
             )
-        async with self._engine.begin() as connection:
+        async def close(connection: AsyncConnection) -> bool:
             await _report_to_scheduler(
                 connection,
                 worker_id=self._worker_id,
@@ -1173,9 +1217,9 @@ class AcquisitionWorker:
                 #
                 # Qué pasa con lo que `publish_audio` ya hizo (decisión de
                 # este arreglo, no una cita del ADR): el `rename` al layout
-                # final y el `INSERT` de `audio_asset`/`track_asset` ya
-                # corrieron en esta misma transacción y se confirman igual al
-                # salir del `async with` -- no se deshacen. D-03 dice que la
+                # final y el `INSERT` de `audio_asset`/`track_asset` ya se
+                # confirmaron en su propia transacción, anterior a la de
+                # cierre -- no se deshacen. D-03 dice que la
                 # pool de audio es compartida entre usuarios; unos bytes ya
                 # hasheados, validados y en su ruta final son contenido
                 # correcto para *cualquier* job que pida esta misma pista
@@ -1197,7 +1241,7 @@ class AcquisitionWorker:
                     attempt_no,
                     published.asset_id,
                 )
-                return
+                return False
             if progress_notifier is not None:
                 # Bytes finales dentro de la transacción que cierra la
                 # descarga: `pg_notify` entrega al confirmar, así que quien
@@ -1249,6 +1293,10 @@ class AcquisitionWorker:
                 from_state=JobState.DOWNLOADING,
                 to_state=JobState.AVAILABLE,
             )
+            return True
+
+        if not await _run_closing_transaction(self._engine, close):
+            return
         # Mismo borrado que ya hacen `_finish_failure` y `_finish_cancelled`:
         # un job `available` tampoco necesita su temporal -- el fichero ya
         # vive en el layout final, publicado por `publish_audio`. Faltaba
@@ -1310,7 +1358,11 @@ class AcquisitionWorker:
             settings=self._settings,
             random_unit=self._random_unit,
         )
-        async with self._engine.begin() as connection:
+        is_retry = isinstance(disposition, RetryDisposition)
+        event_kind = "attempt_failed_retry" if is_retry else "attempt_failed_terminal"
+        to_state = JobState.QUEUED if is_retry else JobState.FAILED
+
+        async def close(connection: AsyncConnection) -> bool:
             await _report_to_scheduler(
                 connection,
                 worker_id=self._worker_id,
@@ -1329,8 +1381,6 @@ class AcquisitionWorker:
                     failure_class=disposition.failure_class.value,
                     failure_reason=disposition.failure_reason,
                 )
-                event_kind = "attempt_failed_retry"
-                to_state = JobState.QUEUED
             else:
                 result = await connection.execute(
                     _MARK_FAILED_BY_WORKER_SQL,
@@ -1344,8 +1394,6 @@ class AcquisitionWorker:
                     },
                 )
                 still_ours = result.rowcount > 0
-                event_kind = "attempt_failed_terminal"
-                to_state = JobState.FAILED
             if not still_ours:
                 # H-4: fencing. No escribimos nada más de un intento que ya
                 # no es nuestro (ver la nota gemela en `_finish_success`); no
@@ -1362,7 +1410,7 @@ class AcquisitionWorker:
                     attempt_no,
                     failure_class.value,
                 )
-                return
+                return False
             await connection.execute(
                 _FINISH_JOB_ATTEMPT_SQL,
                 {
@@ -1381,6 +1429,10 @@ class AcquisitionWorker:
                 to_state=to_state,
                 detail=catalog_reason,
             )
+            return True
+
+        if not await _run_closing_transaction(self._engine, close):
+            return
         _purge_job_tmp_dir(self._tmp_jobs_root, job_id)
         logger.info(
             "job_id=%s track_id=%s attempt_no=%d error_class=%s: %s",
@@ -1414,7 +1466,7 @@ class AcquisitionWorker:
             if downloaded is not None and downloaded.file_path.exists()
             else 0
         )
-        async with self._engine.begin() as connection:
+        async def close(connection: AsyncConnection) -> bool:
             await _report_to_scheduler(
                 connection,
                 worker_id=self._worker_id,
@@ -1445,7 +1497,7 @@ class AcquisitionWorker:
                     claimed.track_id,
                     attempt_no,
                 )
-                return
+                return False
             await connection.execute(
                 _FINISH_JOB_ATTEMPT_SQL,
                 {
@@ -1463,6 +1515,10 @@ class AcquisitionWorker:
                 from_state=JobState.DOWNLOADING,
                 to_state=JobState.CANCELLED,
             )
+            return True
+
+        if not await _run_closing_transaction(self._engine, close):
+            return
         _purge_job_tmp_dir(self._tmp_jobs_root, job_id)
         logger.info(
             "job_id=%s track_id=%s attempt_no=%d error_class=none: cancelado "
