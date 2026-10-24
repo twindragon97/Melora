@@ -14,7 +14,7 @@ import '../../app/theme/app_typography.dart';
 import '../../domain/playback_context.dart';
 import '../../domain/track_list.dart';
 import 'detail_scaffold.dart'
-    show handleTrackAction, isRowLiked, trackActionLabel;
+    show handleTrackAction, menuActionsFor, trackActionLabel;
 
 Future<void> showDesktopTrackMenu(
   BuildContext context,
@@ -30,12 +30,10 @@ Future<void> showDesktopTrackMenu(
   // `{download, cancelDownload}` sin dejar ninguna disponible
   // (`server_catalog_controller.dart`), así que la lista vacía no es
   // exótica -- hallazgo de la revisión de M18.
-  if (item.availableActions.isEmpty) {
+  final List<TrackAction> actions = menuActionsFor(ref, item, bulkId);
+  if (actions.isEmpty) {
     return;
   }
-  final List<TrackAction> actions = item.actionsForLikeState(
-    isLiked: isRowLiked(ref, item),
-  );
   final RenderBox overlay =
       Overlay.of(context).context.findRenderObject()! as RenderBox;
   final TrackAction? chosen = await showMenu<TrackAction>(

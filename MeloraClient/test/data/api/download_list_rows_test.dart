@@ -224,6 +224,31 @@ void _queueFieldTests() {
     expect(read(<String, dynamic>{'reprioritizable': 'yes'}), isNull);
   });
 
+  test('bulk_id se lee por tipo, no por presencia; hasSameContentAs y '
+      'withProgress lo conservan', () {
+    DownloadListRow row(Object? value) => _parse(<Map<String, dynamic>>[
+      _row(<String, dynamic>{'bulk_id': value}),
+    ]).rows.single;
+
+    expect(row('bulk-1').bulkId, 'bulk-1');
+    expect(row(null).bulkId, isNull);
+    expect(row(7).bulkId, isNull);
+    expect(row('a').hasSameContentAs(row('b')), isFalse);
+    expect(
+      row('bulk-1')
+          .withProgress(
+            attempt: 1,
+            progressSeq: 1,
+            phase: null,
+            bytesDone: null,
+            bytesTotal: null,
+            percent: null,
+          )
+          .bulkId,
+      'bulk-1',
+    );
+  });
+
   test('hasSameContentAs distingue un cambio solo de reprioritizable y '
       'withProgress lo conserva', () {
     DownloadListRow row(Object? value) => _parse(<Map<String, dynamic>>[

@@ -438,6 +438,7 @@ class DownloadListRow {
     this.queuePosition,
     this.queueWait,
     this.reprioritizable,
+    this.bulkId,
   });
 
   factory DownloadListRow.fromJson(Map<String, dynamic> json) {
@@ -467,6 +468,7 @@ class DownloadListRow {
       reprioritizable: json['reprioritizable'] is bool
           ? json['reprioritizable'] as bool
           : null,
+      bulkId: _optionalString(json['bulk_id']),
     );
   }
 
@@ -501,6 +503,11 @@ class DownloadListRow {
   /// heurística (`isDownloadRowRotatable`).
   final bool? reprioritizable;
 
+  /// M15 F9: el lote que gobierna una fila diferida (sin job). Con 'trackId'
+  /// es lo que hace falta para rotarla (ADR-0028 §5.1). `null` si no aplica o
+  /// en un servidor anterior.
+  final String? bulkId;
+
   /// La misma fila con el avance de un `download.progress`.
   DownloadListRow withProgress({
     required int? attempt,
@@ -532,6 +539,7 @@ class DownloadListRow {
       queuePosition: queuePosition,
       queueWait: queueWait,
       reprioritizable: reprioritizable,
+      bulkId: bulkId,
     );
   }
 
@@ -570,7 +578,8 @@ class DownloadListRow {
         progressSeq == other.progressSeq &&
         queuePosition == other.queuePosition &&
         queueWait == other.queueWait &&
-        reprioritizable == other.reprioritizable;
+        reprioritizable == other.reprioritizable &&
+        bulkId == other.bulkId;
   }
 
   /// Clave de fila del servidor (`merge_download_rows._key`).

@@ -14,15 +14,13 @@ import '../../state/toast_controller.dart';
 import '../../ui/strings/app_strings.dart';
 import 'download_row_support.dart';
 
-/// Una fila de Downloads que se puede rotar. Manda `reprioritizable` del
-/// servidor (S8). Sin él (servidor anterior): en cola, con job, y que no es
-/// «Paused by you» (ADR §5.1: ahí tocar no hace nada); una fila suelta no se
-/// distingue y el servidor responde `409 not_in_bulk` sin aviso.
+/// Una fila de Downloads que se puede rotar: la que el servidor anuncia con
+/// `reprioritizable` (S8) y sobre la que de verdad se puede actuar, con `job_id`
+/// o con `bulk_id` y `track_id` (fila diferida, ADR §5.1). Sin el anuncio
+/// (servidor anterior a M15) no es tocable: daria 404 o 405.
 bool isDownloadRowRotatable(DownloadListRow row) =>
-    row.reprioritizable ??
-    (row.rowState == DownloadRowState.queued &&
-        row.jobId != null &&
-        row.queueWait != DownloadQueueWait.pausedByYou);
+    (row.reprioritizable ?? false) &&
+    (row.jobId != null || (row.bulkId != null && row.trackId != null));
 
 /// Rota la pista [trackId] dentro del lote [bulkId] de una lista.
 Future<void> rotateListItem(
@@ -36,19 +34,24 @@ Future<void> rotateListItem(
       .rotateBulkItem(baseUrl: baseUrl, bulkId: bulkId, trackId: trackId),
 );
 
-/// Rota la fila de Downloads por su `job_id`: el servidor elige el lote que
-/// gobierna su rango (ADR §5.1 [O]). No hace nada si la fila no es rotable.
+/// Rota la fila de Downloads por su `job_id` (el servidor elige el lote que
+/// gobierna su rango, ADR §5.1 [O]) o, si es diferida, por su lote.
+/// No hace nada si la fila no es rotable.
 Future<void> rotateDownloadRow(BuildContext context, DownloadListRow row) {
-  final String? jobId = row.jobId;
-  if (jobId == null || !isDownloadRowRotatable(row)) {
+  if (!isDownloadRowRotatable(row)) {
     return Future<void>.value();
   }
-  return _rotate(
-    context,
-    key: 'rotate:${downloadRowIdentity(row)}',
-    call: (DownloadQueueRepository repository, String baseUrl) =>
-        repository.rotateJob(baseUrl: baseUrl, jobId: jobId),
-  );
+  final String? jobId = row.jobId;
+  if (jobId != null) {
+    return _rotate(
+      context,
+      key: 'rotate:${downloadRowIdentity(row)}',
+      call: (DownloadQueueRepository repository, String baseUrl) =>
+          repository.rotateJob(baseUrl: baseUrl, jobId: jobId),
+    );
+  }
+  // Diferida: sin job, la rota el lote que la contiene (ADR §5.1).
+  return rotateListItem(context, bulkId: row.bulkId!, trackId: row.trackId!);
 }
 
 Future<void> _rotate(

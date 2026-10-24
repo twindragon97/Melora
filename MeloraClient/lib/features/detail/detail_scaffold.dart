@@ -837,12 +837,13 @@ void handleTrackAction(
           _confirmDownload(context, ref, item);
         case PlayRequestOutcome.showDownloadProgress:
           // Tocar una fila en cola con lote la pasa la primera de su lote
-          // (M15 C2, D-227); el resto de estados en curso siguen avisando.
+          // (M15 C2, D-227). En cola sin rotar («Paused by you», suelta, sin
+          // lote activo) (spec §3 C2); los demás estados en curso siguen avisando.
           if (_isRotatable(item, bulkId)) {
             unawaited(
               rotateListItem(context, bulkId: bulkId!, trackId: trackId),
             );
-          } else {
+          } else if (item.availability != Availability.queued) {
             toast.show(AppStrings.downloadAlreadyInProgress);
           }
       }
@@ -870,9 +871,7 @@ void handleTrackAction(
           ref.read(meloraShellProvider) == MeloraShell.desktop;
       toast.show(
         wasLiked
-            ? (isDesktop
-                  ? AppStrings.favRemovedDesktop
-                  : AppStrings.favRemoved)
+            ? (isDesktop ? AppStrings.favRemovedDesktop : AppStrings.favRemoved)
             : (isDesktop ? AppStrings.favAddedDesktop : AppStrings.favAdded),
       );
     case TrackAction.goToAlbum:
@@ -1346,7 +1345,8 @@ VoidCallback? externalRowTapHandler(
     context,
     ref,
     shown,
-    onConfirm: () => unawaited(handleExternalAction(context, ref, shown, action)),
+    onConfirm: () =>
+        unawaited(handleExternalAction(context, ref, shown, action)),
     isRetry: action == TrackAction.retryDownload,
   );
 }
@@ -1370,16 +1370,36 @@ String trackActionLabel(TrackAction action) => switch (action) {
 };
 String _routeTargetFor(CatalogController catalog, TrackList list) =>
     switch (list.kind) {
-  TrackListKind.album => catalog.albumRoute(list.id),
-  TrackListKind.artist => catalog.artistRoute(list.id),
-  TrackListKind.mix => Routes.mix(list.id),
-  TrackListKind.playlist => Routes.playlist(list.id),
-  TrackListKind.liked => Routes.libraryLiked,
-  TrackListKind.history => Routes.libraryHistory,
-  TrackListKind.searchResults => Routes.search,
-  TrackListKind.downloads => Routes.downloads,
-  TrackListKind.queue => Routes.queue,
-};
+      TrackListKind.album => catalog.albumRoute(list.id),
+      TrackListKind.artist => catalog.artistRoute(list.id),
+      TrackListKind.mix => Routes.mix(list.id),
+      TrackListKind.playlist => Routes.playlist(list.id),
+      TrackListKind.liked => Routes.libraryLiked,
+      TrackListKind.history => Routes.libraryHistory,
+      TrackListKind.searchResults => Routes.search,
+      TrackListKind.downloads => Routes.downloads,
+      TrackListKind.queue => Routes.queue,
+    };
+
+/// Las acciones de la hoja y del menu de escritorio. `reprioritise` solo actua
+/// con un lote activo en la lista (`handleTrackAction`): sin el, un boton que
+/// no hace nada no se ofrece.
+List<TrackAction> menuActionsFor(
+  WidgetRef ref,
+  TrackListItem item,
+  String? bulkId,
+) {
+  if (item.availableActions.isEmpty) {
+    return const <TrackAction>[];
+  }
+  return item
+      .actionsForLikeState(isLiked: isRowLiked(ref, item))
+      .where(
+        (TrackAction action) =>
+            bulkId != null || action != TrackAction.reprioritise,
+      )
+      .toList(growable: false);
+}
 
 /// Menú de acciones de una pista (`D-11`) con el estilo de hoja del
 /// prototipo. Se abre con pulsación larga y con `⋯`; las acciones y su orden
@@ -1404,12 +1424,10 @@ void showTrackActionSheet(
   PlaybackContext playbackContext = PlaybackContext.other,
   String? bulkId,
 }) {
-  if (item.availableActions.isEmpty) {
+  final List<TrackAction> actions = menuActionsFor(ref, item, bulkId);
+  if (actions.isEmpty) {
     return;
   }
-  final List<TrackAction> actions = item.actionsForLikeState(
-    isLiked: isRowLiked(ref, item),
-  );
   showMeloraSheet<void>(
     context: context,
     title: item.track.title,

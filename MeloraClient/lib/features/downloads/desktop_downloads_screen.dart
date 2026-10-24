@@ -7,9 +7,8 @@
 /// acciones distintas. ✕ retira la solicitud del usuario.
 ///
 /// Diferencias con el prototipo, por decisión:
-/// - Sin "Pause all" ni "Clear finished": no hay una pausa por usuario (pausar
-///   la cola del servidor es de Administración) y lo terminado ya sale de la
-///   lista solo. Un botón sin función real no se enseña.
+/// - Sin "Clear finished": lo terminado ya sale de la lista solo. "Pause all"
+///   existe desde M15 C3 (D-229).
 /// - Sin la cifra "Server free space": el servidor no informa de la capacidad
 ///   del disco. En su lugar, las fallidas.
 library;

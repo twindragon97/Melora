@@ -94,13 +94,15 @@ class _FakeRows implements DownloadRowsRepository {
 
 DownloadListRow _downloadRow(
   DownloadRowState rowState, {
-  required String jobId,
+  required String? jobId,
   required String title,
   DownloadQueueWait? queueWait,
   bool? reprioritizable,
+  String? bulkId,
+  String? trackId,
 }) => DownloadListRow(
   jobId: jobId,
-  trackId: 't-$jobId',
+  trackId: trackId ?? 't-$jobId',
   variantKey: 'v',
   state: rowState.name,
   rowState: rowState,
@@ -123,6 +125,7 @@ DownloadListRow _downloadRow(
   queuePosition: 2,
   queueWait: queueWait,
   reprioritizable: reprioritizable,
+  bulkId: bulkId,
 );
 
 TrackListItem _queuedItem({required List<TrackAction> actions}) {
@@ -167,7 +170,11 @@ void main() {
   String? toastMessage(WidgetTester tester) =>
       containerOf(tester).read(toastControllerProvider).message;
 
-  Future<void> pumpList(WidgetTester tester, List<TrackAction> actions) async {
+  Future<void> pumpList(
+    WidgetTester tester,
+    List<TrackAction> actions, {
+    bool withActiveBulk = true,
+  }) async {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(800, 3000);
     addTearDown(tester.view.reset);
@@ -200,10 +207,12 @@ void main() {
                 title: 'Album X',
                 items: items,
                 summary: TrackListDownloadSummary.from(items),
-                activeBulk: const ActiveBulk(
-                  id: 'bulk-1',
-                  state: BulkState.inProgress,
-                ),
+                activeBulk: withActiveBulk
+                    ? const ActiveBulk(
+                        id: 'bulk-1',
+                        state: BulkState.inProgress,
+                      )
+                    : null,
               ),
               kicker: 'Album',
               meta: 'meta',
@@ -240,6 +249,36 @@ void main() {
 
       expect(queue.calls, isEmpty);
       expect(rowsFloor(tester), isNull);
+      expect(toastMessage(tester), isNull);
+    });
+
+    testWidgets('(R4-M2) sin lote activo la hoja no ofrece Reprioritise', (
+      tester,
+    ) async {
+      await pumpList(tester, const <TrackAction>[
+        TrackAction.reprioritise,
+        TrackAction.playNext,
+      ], withActiveBulk: false);
+
+      await tester.longPress(find.text('Queued Song'));
+      await tester.pumpAndSettle();
+
+      expect(find.text(AppStrings.actionReprioritise), findsNothing);
+      expect(find.text(AppStrings.actionPlayNext), findsOneWidget);
+    });
+
+    testWidgets('con lote activo la hoja si ofrece Reprioritise', (
+      tester,
+    ) async {
+      await pumpList(tester, const <TrackAction>[
+        TrackAction.reprioritise,
+        TrackAction.playNext,
+      ]);
+
+      await tester.longPress(find.text('Queued Song'));
+      await tester.pumpAndSettle();
+
+      expect(find.text(AppStrings.actionReprioritise), findsOneWidget);
     });
 
     testWidgets('(d) un 429 muestra el aviso generico', (tester) async {
@@ -333,6 +372,7 @@ void main() {
             DownloadRowState.queued,
             jobId: 'job-1',
             title: 'Song Q1',
+            reprioritizable: true,
           ),
         ]);
         expect(rowsFloor(tester), isNull);
@@ -381,6 +421,62 @@ void main() {
         expect(queue.calls, <String>['job:job-1']);
       });
 
+      testWidgets('(R4-H1) fila diferida con bulk_id y track_id rota su lote', (
+        tester,
+      ) async {
+        await pumpDownloads(tester, <DownloadListRow>[
+          _downloadRow(
+            DownloadRowState.queued,
+            jobId: null,
+            trackId: 't-def',
+            bulkId: 'bulk-9',
+            title: 'Song Deferred',
+            reprioritizable: true,
+          ),
+        ]);
+
+        await tester.tap(find.text('Song Deferred'));
+        await tester.pump();
+        await tester.pump();
+
+        expect(queue.calls, <String>['bulk:bulk-9:t-def']);
+        expect(rowsFloor(tester), _responseVersion);
+      });
+
+      testWidgets('fila diferida sin bulk_id no es tocable', (tester) async {
+        await pumpDownloads(tester, <DownloadListRow>[
+          _downloadRow(
+            DownloadRowState.queued,
+            jobId: null,
+            trackId: 't-def',
+            title: 'Song Deferred',
+            reprioritizable: true,
+          ),
+        ]);
+
+        await tester.tap(find.text('Song Deferred'));
+        await tester.pump();
+
+        expect(queue.calls, isEmpty);
+      });
+
+      testWidgets('(R4-M1) sin reprioritizable (servidor anterior) no rota', (
+        tester,
+      ) async {
+        await pumpDownloads(tester, <DownloadListRow>[
+          _downloadRow(
+            DownloadRowState.queued,
+            jobId: 'job-1',
+            title: 'Song Q1',
+          ),
+        ]);
+
+        await tester.tap(find.text('Song Q1'));
+        await tester.pump();
+
+        expect(queue.calls, isEmpty);
+      });
+
       testWidgets('Paused by you no rota', (tester) async {
         await pumpDownloads(tester, <DownloadListRow>[
           _downloadRow(
@@ -407,6 +503,7 @@ void main() {
             DownloadRowState.queued,
             jobId: 'job-1',
             title: 'Song Q1',
+            reprioritizable: true,
           ),
         ]);
 
