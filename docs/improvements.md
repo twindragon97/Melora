@@ -1244,6 +1244,18 @@ implementación») que no bloquean el paquete. Las que se arreglaron están en F
 16. **Riesgo aceptado D3-A-R** (R2, auditoría): un vídeo que siempre da 403 más «Try again» deja que un
     usuario mantenga frenada la instancia. Mitigación posible: contar la señal `rate_limited` una vez por
     job y ventana.
+17. **Doble cancelación tras `kill()`** (re-revisión de F14): una segunda cancelación durante el
+    `await process.wait()` que sigue al `kill()` de yt-dlp (`youtube_music_audio.py:542-556`) o de ffprobe
+    (`publication.py`) corta la espera; puede quedar un zombi o un parcial ya sin escritor. Sólo con un
+    apagado impaciente. Arreglo: `asyncio.shield` sobre ese `wait()`. El comentario de `worker.py` que dice
+    «el subproceso ya está muerto» debería citar esa dependencia.
+18. **Apagado durante `publish_audio`** (re-auditoría de F14, hipótesis): si el apagado cancela el slot
+    mientras `to_thread` copia o renombra, el `finally` purga el temporal con el hilo aún vivo. No escribe
+    fuera de `tmp_jobs_root` ni deja una fila sin fichero; como mucho, el residuo ya aceptado en F13
+    (fichero en el layout final sin fila). Cerrarlo sería esperar al hilo antes de purgar.
+19. **ffprobe: 60 s por invocación, hasta tres** (re-auditoría de F14): `probe_audio` llama tres veces,
+    así que un ffprobe colgado retiene el slot hasta unos 180 s. Acotado y clasificado como `VALIDATION`;
+    un plazo global para `probe_audio` lo dejaría en 60.
 
 ## Dudosos, que el owner decida si son mejoras
 
