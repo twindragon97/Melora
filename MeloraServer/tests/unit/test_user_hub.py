@@ -71,6 +71,7 @@ def _reading(
     bulks: Mapping[str, dict[str, object]] | None = None,
     live_bulk_ids: frozenset[str] | None = None,
     removed_row_states: Mapping[RowKey, str] | None = None,
+    paused_by_you: bool = False,
     open_attempts: Mapping[uuid.UUID, int] | None = None,
 ) -> DownloadsReading:
     bulks = bulks or {}
@@ -82,6 +83,7 @@ def _reading(
         live_bulk_ids=frozenset(bulks) if live_bulk_ids is None else live_bulk_ids,
         removed_row_states=removed_row_states or {},
         open_attempts=open_attempts or {},
+        paused_by_you=paused_by_you,
     )
 
 
@@ -220,6 +222,7 @@ async def test_emite_downloads_changed_con_upserts_removed_bulks_y_summary(world
         ],
         "bulks": [{"id": "bulk-1"}],
         "summary": {"queued": 1},
+        "paused_by_you": False,
     }
 
 
@@ -577,6 +580,7 @@ async def test_alta_atomica_el_existente_recibe_el_changed_y_el_nuevo_solo_su_fo
         "rows": [_row("a"), _row("b")],
         "summary": {"queued": 2},
         "bulks": [{"id": "bulk-1"}],
+        "paused_by_you": False,
     }
 
     # Desde la foto del nuevo, los cambios son diferencias respecto a ella.
@@ -796,3 +800,26 @@ async def test_ninguna_tarea_del_hub_queda_viva_tras_shutdown() -> None:
         if task.get_name() in {"realtime-user-hub", "realtime-hub-checker"} and not task.done()
     ]
     assert leftovers == []
+
+
+async def test_solo_paused_by_you_cambia_emite_changed_y_snapshot_con_la_bandera(world) -> None:
+    registry, reader, _ = world
+    reader.readings[USER] = _reading(1, {KEY_A: _row("a")})
+    subscriber = QueueSubscriber()
+    hub = await _connect(registry, USER, subscriber)
+
+    # Pausa sin solicitudes: ninguna fila cambia, sube la versión (trigger 0035).
+    reader.readings[USER] = _reading(2, {KEY_A: _row("a")}, paused_by_you=True)
+    hub.mark_dirty()
+    event = await subscriber.next()
+
+    assert event.type == "downloads.changed"
+    assert event.data["upserts"] == []
+    assert event.data["removed"] == []
+    assert event.data["paused_by_you"] is True
+
+    newcomer = QueueSubscriber()
+    await asyncio.wait_for(registry.subscribe(USER, newcomer), TIMEOUT)
+    snapshot = await newcomer.next()
+    assert snapshot.type == "downloads.snapshot"
+    assert snapshot.data["paused_by_you"] is True

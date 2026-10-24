@@ -71,6 +71,7 @@ def _bulk_row(**overrides):  # type: ignore[no-untyped-def]
         finished_at=None,
         cancelled_at=None,
         item_count=3,
+        revision=4,
     )
     values.update(overrides)
     return SimpleNamespace(**values)
@@ -107,6 +108,7 @@ async def test_read_bulk_filtra_por_usuario_y_tipa_los_enums() -> None:
     assert snapshot is not None
     assert snapshot.source_kind is BulkSourceKind.PLAYLIST
     assert snapshot.state is BulkState.ACTIVE
+    assert snapshot.revision == 4
     sql, params = connection.executed[0]
     assert "user_id = :user_id" in sql
     assert params == {"bulk_id": _BULK, "user_id": _USER}

@@ -7,6 +7,7 @@ la foto del álbum externo). La integración contra PostgreSQL es S8-IT.
 
 from __future__ import annotations
 
+import dataclasses
 import uuid
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -560,3 +561,18 @@ async def test_cancelar_lleva_la_version_de_la_lectura_posterior_no_cero() -> No
         response = await client.post(f"{_URL}/{_BULK_ID}/cancel")
     assert response.status_code == 200
     assert response.json()["version"] == 44
+
+
+async def test_el_cuerpo_del_lote_lleva_la_revision_entera_de_la_base() -> None:
+    from unittest.mock import AsyncMock, patch
+
+    from melora.interfaces.http.bulk_reader import BulkReader
+
+    snapshot = dataclasses.replace(_snapshot(), revision=7)
+    with (
+        patch("melora.interfaces.http.bulk_reader.bulk_store.list_bulk_items", AsyncMock(return_value=[])),
+        patch("melora.interfaces.http.bulk_reader.bulk_store.read_job_states", AsyncMock(return_value={})),
+    ):
+        body = await BulkReader(None)._body(None, snapshot)  # type: ignore[arg-type]
+
+    assert body["revision"] == 7

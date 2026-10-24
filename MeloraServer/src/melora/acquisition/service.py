@@ -58,7 +58,7 @@ from enum import StrEnum
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
-from melora.acquisition import bulk_store, store
+from melora.acquisition import bulk_store, own_pause, store
 from melora.acquisition.models import JobState, OwnJobProgress, RequesterOrigin, RequesterState
 from melora.acquisition.progress_projection import (
     live_progress_of_own_jobs,
@@ -230,6 +230,8 @@ class OwnDownloadSources:
     attempts: Mapping[uuid.UUID, store.JobAttempts] = field(default_factory=dict)
     #: Una lectura de la instancia por petición, para `queue_wait` de todas las filas.
     wait_state: store.InstanceWaitState = field(default_factory=store.InstanceWaitState)
+    #: `user_scheduler_state.paused_at IS NOT NULL`; sin fila, `False`. Misma foto.
+    paused_by_you: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -871,6 +873,7 @@ class AcquisitionService:
                         connection, user_id=user_id
                     ),
                     failed_jobs=await store.list_own_failed_jobs(connection, user_id=user_id),
+                    paused_by_you=bool(await own_pause.read_is_paused(connection, user_id=user_id)),
                     wait_state=await store.read_instance_wait_state(
                         connection, user_id=user_id
                     ),

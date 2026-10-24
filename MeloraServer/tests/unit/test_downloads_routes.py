@@ -95,6 +95,7 @@ class _FakeAcquisitionService:
     download_version: int = 0
     download_version_error: Exception | None = None
     batch_items: list[BulkItemSnapshot] = field(default_factory=list)
+    paused_by_you: bool = False
     open_picks: list[OpenPick] = field(default_factory=list)
     failed_jobs: list[FailedJob] = field(default_factory=list)
     withdraw_request_result: WithdrawOutcome = WithdrawOutcome.WITHDRAWN
@@ -139,6 +140,7 @@ class _FakeAcquisitionService:
             batch_items=self.batch_items,
             open_picks=self.open_picks,
             failed_jobs=self.failed_jobs,
+            paused_by_you=self.paused_by_you,
         )
 
     async def withdraw_request(
@@ -837,3 +839,14 @@ async def test_cuerpo_con_campo_desconocido_422() -> None:
 
     assert response.status_code == 422
     assert service.ensure_playable_calls == []
+
+
+@pytest.mark.parametrize("paused", [True, False])
+async def test_view_rows_lleva_paused_by_you_en_la_raiz(paused: bool) -> None:
+    service = _multi_source_service()
+    service.paused_by_you = paused
+    async with _client(_app(service)) as client:
+        response = await client.get("/api/v1/me/downloads?view=rows")
+
+    assert response.status_code == 200
+    assert response.json()["paused_by_you"] is paused

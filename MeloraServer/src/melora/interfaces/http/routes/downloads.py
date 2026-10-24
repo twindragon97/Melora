@@ -639,6 +639,7 @@ def build_downloads_router(
             status_code=200,
             content={
                 "version": sources.version,
+                "paused_by_you": sources.paused_by_you,
                 "items": items,
                 "summary": download_summary_body(rows),
             },

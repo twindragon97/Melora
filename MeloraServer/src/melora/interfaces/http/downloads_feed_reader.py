@@ -17,7 +17,7 @@ from collections.abc import Collection, Mapping
 
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from melora.acquisition import bulk_store
+from melora.acquisition import bulk_store, own_pause
 from melora.acquisition import store as acquisition_store
 from melora.acquisition.progress_projection import read_attempts_of_cached_jobs
 from melora.data.versioned_read import read_download_versions, versioned_read
@@ -58,6 +58,7 @@ class DownloadsFeedReader:
             attempts = await read_attempts_of_cached_jobs(
                 connection, [job.job_id for job in live_jobs], self._progress_cache
             )
+            paused_by_you = bool(await own_pause.read_is_paused(connection, user_id=user_id))
             rows = merge_download_rows(
                 live_jobs=live_jobs,
                 batch_items=await bulk_store.list_own_download_items(connection, user_id=user_id),
@@ -100,6 +101,7 @@ class DownloadsFeedReader:
             live_bulk_ids=frozenset(str(bulk_id) for bulk_id in live_bulk_ids),
             removed_row_states=removed_row_states,
             open_attempts=open_attempts,
+            paused_by_you=paused_by_you,
         )
 
     async def _open_attempts_of_downloading(

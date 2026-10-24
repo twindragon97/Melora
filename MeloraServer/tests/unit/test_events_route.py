@@ -138,7 +138,7 @@ _HELLO = (
 _SNAPSHOT = (
     b"event: downloads.snapshot\n"
     b'data: {"v":1,"type":"downloads.snapshot","ts":"2026-10-21T10:00:00.250Z","data":'
-    b'{"version":3,"rows":[],"summary":{"queued":0},"bulks":[]}}\n\n'
+    b'{"version":3,"rows":[],"summary":{"queued":0},"bulks":[],"paused_by_you":false}}\n\n'
 )
 _REAUTHORIZE = (
     b"event: reauthorize_required\n"
@@ -226,7 +226,7 @@ _SNAPSHOT_CON_TITULO_ACENTUADO = (
     b"event: downloads.snapshot\n"
     b'data: {"v":1,"type":"downloads.snapshot","ts":"2026-10-21T10:00:00.250Z","data":'
     b'{"version":3,"rows":[{"display_snapshot":{"title":"Canci\xc3\xb3n \xe2\x80\x94 '
-    b'\xc3\x91and\xc3\xba"}}],"summary":{"queued":0},"bulks":[]}}\n\n'
+    b'\xc3\x91and\xc3\xba"}}],"summary":{"queued":0},"bulks":[],"paused_by_you":false}}\n\n'
 )
 
 

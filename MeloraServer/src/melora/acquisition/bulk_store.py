@@ -48,6 +48,8 @@ class BulkSnapshot:
     finished_at: datetime | None
     cancelled_at: datetime | None
     item_count: int
+    #: Sube con cada rotación (0035); contador del lote, no la revisión de una playlist.
+    revision: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -95,7 +97,7 @@ class NewBulkItem:
 
 _BULK_COLUMNS = (
     "id, user_id, source_kind, source_ref, created_session_id, state, "
-    "created_at, finished_at, cancelled_at, item_count"
+    "created_at, finished_at, cancelled_at, item_count, revision"
 )
 
 _ITEM_COLUMNS = (
@@ -121,6 +123,7 @@ def _bulk_snapshot(row: object) -> BulkSnapshot:
         finished_at=row.finished_at,  # type: ignore[attr-defined]
         cancelled_at=row.cancelled_at,  # type: ignore[attr-defined]
         item_count=row.item_count,  # type: ignore[attr-defined]
+        revision=row.revision,  # type: ignore[attr-defined]
     )
 
 

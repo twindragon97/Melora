@@ -120,5 +120,5 @@ class BulkReader:
             "created_at": format_contract_timestamp(bulk.created_at),
             "item_count": bulk.item_count,
             "download_summary": bulk_download_summary(bulk, items, job_states),
-            "revision": None,
+            "revision": bulk.revision,
         }

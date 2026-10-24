@@ -114,6 +114,10 @@ class DownloadsReading:
     #: Intento abierto en la base de cada job de una fila `downloading`: con él
     #: se valida un aviso de progreso (SA-1) sin releer.
     open_attempts: Mapping[uuid.UUID, int] = field(default_factory=dict)
+    #: `user_scheduler_state.paused_at IS NOT NULL` en la misma foto; viaja en
+    #: `snapshot` y `changed` para que otro dispositivo cambie la etiqueta sin
+    #: esperar a la lectura de respaldo.
+    paused_by_you: bool = False
 
 
 class DownloadsReader(Protocol):
@@ -193,6 +197,7 @@ def _changed_event(previous: _SentState, reading: DownloadsReading) -> HubEvent:
             "removed": delta.removed,
             "bulks": list(reading.bulks.values()),
             "summary": reading.summary,
+            "paused_by_you": reading.paused_by_you,
         },
     )
 
@@ -205,6 +210,7 @@ def _snapshot_event(reading: DownloadsReading) -> HubEvent:
             "rows": list(reading.rows.values()),
             "summary": reading.summary,
             "bulks": list(reading.bulks.values()),
+            "paused_by_you": reading.paused_by_you,
         },
     )
 
