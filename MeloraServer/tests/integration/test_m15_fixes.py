@@ -19,10 +19,25 @@ from melora.interfaces.http.app import create_app
 from melora.platform.config import Settings
 from tests.integration.test_bulk_download_service import (
     _TRUNCATE,
+    _USER_PATTERN,
     _insert_tracks,
+    _insert_user,
     _owner_execute,
     _owner_rows,
     _Services,
+)
+from tests.integration.test_bulk_drainer import _World as _DrainWorld
+from tests.integration.test_scheduler_claim import (  # noqa: F401  (_scheduler es autouse)
+    _add_job,
+    _attempt_numbers,
+    _claim,
+    _claimed_job_ids,
+    _job_state,
+    _owner_run,
+    _scheduler,
+    _scheduler_row,
+    _set_scheduler,
+    seed_world,
 )
 from tests.integration.test_bulk_downloads_http import (
     _DOWNLOADS,
@@ -47,8 +62,10 @@ pytestmark = pytest.mark.asyncio
 async def _migrated(test_db_env: Settings):
     await apply_migrations()
     await _owner_execute(test_db_env, _TRUNCATE)
+    await _owner_execute(test_db_env, _USER_PATTERN)
     yield
     await _owner_execute(test_db_env, _TRUNCATE)
+    await _owner_execute(test_db_env, _USER_PATTERN)
 
 
 async def _deferred_bulk(settings, user, track, variant_key: str = "v0") -> uuid.UUID:
@@ -219,3 +236,97 @@ async def test_pausar_entre_el_listado_y_la_admision_no_admite_lo_diferido(
     assert await _requester_count(test_db_env, user) == 0
     jobs = await _owner_rows(test_db_env, "SELECT count(*) AS n FROM acquisition_job", {})
     assert jobs[0]["n"] == 0
+
+
+# --- M-1 ----------------------------------------------------------------------------------
+
+
+async def test_m1_el_tope_por_usuario_lo_pone_el_portador_y_un_coosolicitante_en_su_tope_tambien_arranca(
+    test_db_env: Settings, seed_world
+) -> None:
+    """Fija el comportamiento actual de M-1 (ADR-0028, «Enmiendas de la implementación
+    y de la revisión final»): `melora_claim_jobs` (0037) sólo comprueba el tope por
+    usuario de quien aporta la cabeza (el portador). Un job compartido elegido para
+    `u` también arranca, y cobra, a un cosolicitante `v` que ya estaba en su tope.
+    Si algún día el tope pasa a aplicarse a todos los solicitantes, esta prueba debe
+    cambiar con una decisión nueva, no por accidente.
+    """
+    await _set_scheduler(test_db_env, max_parallel_jobs=2)  # tope por usuario = floor(2 * 0.5) = 1
+    world = await seed_world([(0.0, True), (0.0, True)])
+    carrier, co_requester = world.user_ids
+    job_a = await _add_job(test_db_env, world, {1: "active"}, state="downloading")
+    job_b = await _add_job(test_db_env, world, {0: "active", 1: "active"})
+
+    rows = await _claim(test_db_env)
+
+    assert _claimed_job_ids(rows) == [job_b]
+    assert await _job_state(test_db_env, job_a) == "downloading"
+    assert await _job_state(test_db_env, job_b) == "downloading"
+    in_flight = await _owner_run(
+        test_db_env,
+        "SELECT requester.user_id, count(*) AS n FROM job_requester AS requester "
+        "JOIN acquisition_job AS job ON job.id = requester.job_id "
+        "WHERE requester.state = 'active' AND job.state IN ('downloading', 'validating') "
+        "AND requester.user_id = ANY (:u) GROUP BY requester.user_id",
+        {"u": [carrier, co_requester]},
+    )
+    assert {row.user_id: row.n for row in in_flight} == {carrier: 1, co_requester: 2}
+    assert (await _scheduler_row(test_db_env, carrier))[:2] == (1.0, 1)
+    assert (await _scheduler_row(test_db_env, co_requester))[:2] == (1.0, 1)
+    assert await _attempt_numbers(test_db_env, job_b) == [1]
+
+
+# --- F5 -----------------------------------------------------------------------------------
+
+
+async def test_f5_el_drenador_admite_por_position_y_a_igualdad_el_lote_mas_reciente(
+    test_db_env: Settings,
+) -> None:
+    """ADR-0028 §5.2 con `batch=1`: la ventana SQL de `list_due_deferred_items`
+    (no el reordenado de Python) decide qué item de cada turno se admite.
+    """
+    holder = _DrainWorld(test_db_env, quota=None)
+    try:
+        user = await _insert_user(test_db_env, "f5")
+        tracks = await _insert_tracks(test_db_env, 4)
+        older, newer = [
+            await _insert_bulk(test_db_env, user, source_kind="liked", source_ref=f"f5-{name}")
+            for name in ("older", "newer")
+        ]
+        await _owner_execute(
+            test_db_env,
+            "UPDATE bulk_download_request SET created_at = now() - make_interval(hours => :h) "
+            "WHERE id = :b",
+            {"h": 2, "b": older},
+        )
+        await _owner_execute(
+            test_db_env,
+            "UPDATE bulk_download_request SET created_at = now() - make_interval(hours => :h) "
+            "WHERE id = :b",
+            {"h": 1, "b": newer},
+        )
+        # Se insertan en el orden contrario al esperado para que no lo dé el azar.
+        for bulk_id, offset in ((older, 0), (newer, 2)):
+            for position in (0, 1):
+                await _insert_item(
+                    test_db_env, bulk_id, position, state="deferred", deferred_reason="quota",
+                    track_id=tracks[offset + position], variant_key=f"v{offset + position}",
+                )
+
+        for _ in range(4):
+            result = await holder.drainer(batch=1).run_turn()
+            assert result.admitted == 1
+
+        admitted = await _owner_rows(
+            test_db_env,
+            "SELECT item.bulk_id, item.position FROM bulk_download_item AS item "
+            "JOIN job_requester AS requester ON requester.job_id = item.job_id "
+            "ORDER BY requester.requested_at",
+            {},
+        )
+        label = {older: "older", newer: "newer"}
+        assert [(label[row["bulk_id"]], row["position"]) for row in admitted] == [
+            ("newer", 0), ("older", 0), ("newer", 1), ("older", 1),
+        ]
+    finally:
+        await holder.dispose()
