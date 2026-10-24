@@ -9,8 +9,9 @@ Guion (ADR-0028 §8, I19). Un job J:
    falso no acaba y su latido no empieza (`stalled_heartbeats`);
 2. el reaper real del proceso vence la lease, cierra el intento 1 y reencola;
 3. otro slot **del mismo proceso** reclama J (intento 2) y el proveedor lo retiene;
-4. con el intento 2 abierto, el slot 1 despierta: su latido devuelve `false`, y su informe
-   recibe `MLR02` sin cerrar ni transicionar nada;
+4. con el intento 2 abierto, el slot 1 despierta: su latido devuelve `false` y (F8) cancela
+   su intento sin informe ni cierre; si el informe se adelantara, recibiría `MLR02`. En los
+   dos caminos no cierra ni transiciona nada (la sonda de abajo comprueba `MLR02` directo);
 5. el intento 2 sigue abierto, sin `scheduler_outcome`, y termina bien.
 
 Se ven desde fuera con los avisos que el worker ya registra (`log_watches`) y con el estado de
@@ -136,6 +137,7 @@ def test_i19_old_slot_cannot_report_renew_or_close_the_new_attempt(
     release_new_attempt = run.new_event()
     old_heartbeat_refused = run.new_event()
     old_report_refused = run.new_event()
+    old_attempt_cancelled = run.new_event()
     old_close_fenced = run.new_event()
     config = SelectorConfig(
         behaviours={
@@ -151,6 +153,7 @@ def test_i19_old_slot_cannot_report_renew_or_close_the_new_attempt(
         log_watches=(
             ("attempt_no=1) ya no es de este worker; se deja de renovar", old_heartbeat_refused),
             ("attempt_no=1: el intento ya no es de este worker", old_report_refused),
+            ("attempt_no=1: lease perdida; intento cancelado", old_attempt_cancelled),
             ("attempt_no=1: perdimos el lease antes de publicar", old_close_fenced),
         ),
     )
@@ -193,15 +196,21 @@ def test_i19_old_slot_cannot_report_renew_or_close_the_new_attempt(
             STEP_TIMEOUT_SECONDS,
         )
 
-        # 4b. El slot viejo despierta: su informe recibe MLR02 (no llega a cerrar nada).
+        # 4b. El slot viejo despierta. Con F8 su latido ya cancela el intento sin informe ni
+        # cierre (camino habitual); si el informe se adelantara al latido, recibiría MLR02.
+        # Los dos caminos valen; lo que no vale es que cierre o publique algo.
         release_old_attempt.set()
         run.wait_until(
-            "el slot viejo ve que su intento no es suyo",
-            lambda: old_report_refused.is_set() or old_close_fenced.is_set(),
+            "el slot viejo se retira (cancelado por su latido o con MLR02)",
+            lambda: (
+                old_attempt_cancelled.is_set()
+                or old_report_refused.is_set()
+                or old_close_fenced.is_set()
+            ),
             handles,
             STEP_TIMEOUT_SECONDS,
         )
-        assert old_report_refused.is_set(), "I19: el informe del slot viejo no recibió MLR02"
+        assert not old_close_fenced.is_set(), "I19: el slot viejo llegó a intentar el cierre"
 
         # 5. Con el intento 2 todavía abierto, nada del slot viejo lo ha tocado.
         first, second = _attempts_of(run, OLD_SLOT_VIDEO)

@@ -661,9 +661,8 @@ async def test_fallo_persiste_el_mensaje_de_catalogo_no_el_detalle_crudo(
         params for sql, params in engine.connection.calls if "state = 'failed'" in sql
     )
     assert mark_failed_params["failure_reason"] == catalog_message
-
     finish_attempt_params = next(
-        params for sql, params in engine.connection.calls if "UPDATE job_attempt SET" in sql
+        params for sql, params in engine.connection.calls if "error_detail = :error_detail" in sql
     )
     assert finish_attempt_params["error_detail"] == catalog_message
 
@@ -942,8 +941,8 @@ async def test_fencing_en_mark_available(
             )
         ),
     )
-    job_dir = tmp_path / str(claimed.id)
-    job_dir.mkdir()
+    job_dir = worker.attempt_tmp_dir(tmp_path, claimed.id, claimed.attempt_no)
+    job_dir.mkdir(parents=True)
     (job_dir / "en_progreso.part").write_bytes(b"x")
 
     engine = _RecordingEngine(fenced_writes_match=fenced_writes_match)
@@ -972,8 +971,8 @@ async def test_fencing_en_mark_failed_por_el_worker(
     _patch_claim_and_input(monkeypatch, claimed)
     record_job_event_mock = AsyncMock()
     monkeypatch.setattr(store, "record_job_event", record_job_event_mock)
-    job_dir = tmp_path / str(claimed.id)
-    job_dir.mkdir()
+    job_dir = worker.attempt_tmp_dir(tmp_path, claimed.id, claimed.attempt_no)
+    job_dir.mkdir(parents=True)
 
     engine = _RecordingEngine(fenced_writes_match=fenced_writes_match)
     audio_source = _FakeAudioSource(
@@ -1003,8 +1002,8 @@ async def test_fencing_en_retry_tras_fallo_transitorio(
     _patch_claim_and_input(monkeypatch, claimed)
     record_job_event_mock = AsyncMock()
     monkeypatch.setattr(store, "record_job_event", record_job_event_mock)
-    job_dir = tmp_path / str(claimed.id)
-    job_dir.mkdir()
+    job_dir = worker.attempt_tmp_dir(tmp_path, claimed.id, claimed.attempt_no)
+    job_dir.mkdir(parents=True)
 
     engine = _RecordingEngine(fenced_writes_match=fenced_writes_match)
     audio_source = _FakeAudioSource(
@@ -1043,8 +1042,8 @@ async def test_fencing_en_mark_cancelled(
     _patch_claim_and_input(monkeypatch, claimed, is_cancel_requested=[False, True])
     record_job_event_mock = AsyncMock()
     monkeypatch.setattr(store, "record_job_event", record_job_event_mock)
-    job_dir = tmp_path / str(claimed.id)
-    job_dir.mkdir()
+    job_dir = worker.attempt_tmp_dir(tmp_path, claimed.id, claimed.attempt_no)
+    job_dir.mkdir(parents=True)
 
     engine = _RecordingEngine(fenced_writes_match=fenced_writes_match)
     audio_source = _FakeAudioSource()
@@ -1187,3 +1186,123 @@ def test_last_dropped_se_limpia_al_escribir_y_se_fija_al_descartar() -> None:
     clock.value = 2.0
     assert throttle.should_write(_progress(downloaded=2, total=100)) is True
     assert throttle.last_dropped is None
+
+
+# ---------------------------------------------------------------------------
+# F8 (revisión final M15, R2-M3 y R2-M4)
+# ---------------------------------------------------------------------------
+
+
+async def test_el_intento_anota_source_ref_con_el_video_id(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """R2-M3. Mutación: quitar `_record_source_ref` de `_run_attempt`."""
+    claimed = _claimed()
+    _patch_claim_and_input(monkeypatch, claimed)
+    engine = _RecordingEngine()
+    audio_source = _FakeAudioSource(
+        error=AudioSourceError("boom", failure_class=FailureClass.VALIDATION)
+    )
+    w = AcquisitionWorker(
+        engine=engine, audio_source=audio_source, settings=_WORKER_SETTINGS, tmp_jobs_root=tmp_path
+    )
+
+    await w.run_once()
+
+    writes = [
+        params for sql, params in engine.connection.calls if "SET source_ref" in sql
+    ]
+    assert writes == [
+        {"job_id": claimed.id, "attempt_no": claimed.attempt_no, "source_ref": "abc123"}
+    ]
+
+
+async def test_si_la_lease_se_pierde_se_cancela_la_adquisicion_y_no_se_cierra_nada(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """R2-M4. `melora_renew_lease` devuelve `False`: el intento en curso se
+    cancela (no espera a `acquire_timeout_seconds`) y no hay cierre ni
+    informe al planificador. Mutación: no cancelar `attempt_task` en
+    `cancel_attempt_if_lease_lost`.
+    """
+    claimed = _claimed()
+    _patch_claim_and_input(monkeypatch, claimed)
+    monkeypatch.setattr(worker, "_renew_lease", AsyncMock(return_value=False))
+    engine = _RecordingEngine()
+    acquire_cancelled = asyncio.Event()
+
+    async def _acquire_forever(request: Any, on_progress: Any = None) -> AcquiredAudio:
+        try:
+            await asyncio.sleep(60)
+        except asyncio.CancelledError:
+            acquire_cancelled.set()
+            raise
+        raise AssertionError("no debía terminar sola")
+
+    settings = WorkerSettings(heartbeat_interval_seconds=0.01, backoff=_BACKOFF)
+    w = AcquisitionWorker(
+        engine=engine,
+        audio_source=_FakeAudioSource(impl=_acquire_forever),
+        settings=settings,
+        tmp_jobs_root=tmp_path,
+    )
+
+    await asyncio.wait_for(w.run_once(), timeout=5)
+
+    assert acquire_cancelled.is_set()
+    assert not engine.has_call("melora_scheduler_report")
+    for terminal in ("state = 'available'", "state = 'failed'", "state = 'cancelled'", "state = 'queued'"):
+        assert not engine.has_call(terminal)
+
+
+async def test_el_temporal_es_por_intento_y_el_reaper_borra_solo_el_del_intento_vencido(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """R2-M4. La ruta es `<job_id>/<attempt_no>` y el reaper no toca el
+    directorio de otro intento del mismo job. Mutación: devolver
+    `tmp_jobs_root / str(job_id)` en `attempt_tmp_dir`, o purgar el
+    directorio del job entero en el reaper.
+    """
+    job_id = uuid.uuid4()
+    assert worker.attempt_tmp_dir(tmp_path, job_id, 7) == tmp_path / str(job_id) / "7"
+
+    seen: list[Path] = []
+
+    async def _record_destination(request: Any, on_progress: Any = None) -> AcquiredAudio:
+        seen.append(request.destination_dir)
+        raise AudioSourceError("boom", failure_class=FailureClass.VALIDATION)
+
+    claimed = _claimed()
+    _patch_claim_and_input(monkeypatch, claimed)
+    w = AcquisitionWorker(
+        engine=_RecordingEngine(),
+        audio_source=_FakeAudioSource(impl=_record_destination),
+        settings=_WORKER_SETTINGS,
+        tmp_jobs_root=tmp_path,
+    )
+    await w.run_once()
+    assert seen == [tmp_path / str(claimed.id) / str(claimed.attempt_no)]
+
+    expired_dir = worker.attempt_tmp_dir(tmp_path, job_id, 7)
+    live_dir = worker.attempt_tmp_dir(tmp_path, job_id, 8)
+    for directory in (expired_dir, live_dir):
+        directory.mkdir(parents=True)
+        (directory / "partial.webm").write_bytes(b"x")
+    monkeypatch.setattr(store, "requeue_job_after_lease_expiry", AsyncMock())
+    monkeypatch.setattr(store, "record_job_event", AsyncMock())
+    reaper = AcquisitionWorker(
+        engine=_RecordingEngine(
+            expired_lease_rows=[
+                SimpleNamespace(id=job_id, attempts=1, lease_recoveries=0, open_attempt_no=7)
+            ]
+        ),
+        audio_source=_FakeAudioSource(),
+        settings=_LEASE_SETTINGS,
+        tmp_jobs_root=tmp_path,
+        random_unit=_no_jitter,
+    )
+
+    assert await reaper._reap_one_expired_lease() is True
+
+    assert not expired_dir.exists()
+    assert (live_dir / "partial.webm").exists()

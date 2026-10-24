@@ -512,7 +512,7 @@ async def test_reaper_recupera_lease_vencido_y_envenena_tras_el_tope(
         assert claimed_requeue is not None
         assert claimed_requeue.id == job_requeue_id
 
-        requeue_job_dir = tmp_jobs_root / str(job_requeue_id)
+        requeue_job_dir = worker_module.attempt_tmp_dir(tmp_jobs_root, job_requeue_id, claimed_requeue.attempt_no)
         requeue_job_dir.mkdir(parents=True)
         (requeue_job_dir / "partial.webm").write_bytes(b"incompleto")
 
@@ -554,7 +554,7 @@ async def test_reaper_recupera_lease_vencido_y_envenena_tras_el_tope(
         assert claimed_poison is not None
         assert claimed_poison.id == job_poison_id
 
-        poison_job_dir = tmp_jobs_root / str(job_poison_id)
+        poison_job_dir = worker_module.attempt_tmp_dir(tmp_jobs_root, job_poison_id, claimed_poison.attempt_no)
         poison_job_dir.mkdir(parents=True)
         (poison_job_dir / "partial.webm").write_bytes(b"incompleto")
 

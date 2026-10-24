@@ -102,7 +102,7 @@ async def test_el_informe_es_la_primera_sentencia_del_cierre(
 
     await w.run_once()
 
-    statements = [sql for sql, _ in engine.connection.calls]
+    statements = [sql for sql, _ in engine.connection.calls if "SET source_ref" not in sql]
     assert "melora_scheduler_report" in statements[0]
     assert sum("melora_scheduler_report" in sql for sql in statements) == 1
     assert any("state = 'failed'" in sql for sql in statements[1:])
@@ -120,7 +120,7 @@ async def test_mlr02_no_cierra_nada_ni_registra_error(
     with caplog.at_level(logging.DEBUG, logger="melora.acquisition.worker"):
         await w.run_once()
 
-    statements = [sql for sql, _ in engine.connection.calls]
+    statements = [sql for sql, _ in engine.connection.calls if "SET source_ref" not in sql]
     assert len(statements) == 1 and "melora_scheduler_report" in statements[0]
     assert not [r for r in caplog.records if r.levelno >= logging.ERROR]
 

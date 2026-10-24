@@ -671,6 +671,27 @@ _SET_PHASE_SQL = text(
 )
 
 
+#: R2-M3 (ADR-0028 §7, spec m15-queue §1.3): el intento deja anotado qué se
+#: descarga (el video id). Transacción propia y corta, nunca abierta durante la
+#: descarga (`idle_in_transaction_session_timeout` de 10 s). Sin mirar el
+#: `rowcount`, igual que `_set_phase`: si el intento ya no está abierto no hay
+#: nada que anotar.
+_SET_SOURCE_REF_SQL = text(
+    "UPDATE job_attempt SET source_ref = :source_ref "
+    "WHERE job_id = :job_id AND attempt_no = :attempt_no AND ended_at IS NULL"
+)
+
+
+async def _record_source_ref(
+    engine: AsyncEngine, *, job_id: uuid.UUID, attempt_no: int, source_ref: str
+) -> None:
+    async with engine.begin() as connection:
+        await connection.execute(
+            _SET_SOURCE_REF_SQL,
+            {"job_id": job_id, "attempt_no": attempt_no, "source_ref": source_ref},
+        )
+
+
 async def _set_phase(
     engine: AsyncEngine,
     *,
@@ -823,14 +844,26 @@ async def _load_job_input(
     return JobInput(video_id=video_id, expected_duration_ms=duration_ms)
 
 
-def _purge_job_tmp_dir(tmp_jobs_root: Path, job_id: uuid.UUID) -> None:
-    """Borra `/data/tmp/jobs/<job_id>` si existe. Nunca lanza: un temporal que
-    no se borró es disco desperdiciado, corregible luego; abortar el resto
+def attempt_tmp_dir(tmp_jobs_root: Path, job_id: uuid.UUID, attempt_no: int) -> Path:
+    """`<tmp_jobs_root>/<job_id>/<attempt_no>` (R2-M4): el temporal es del
+    intento, no del job, para que un intento perdido que aún escribe y el que
+    reclama el job después nunca compartan directorio."""
+    return tmp_jobs_root / str(job_id) / str(attempt_no)
+
+
+def _purge_job_tmp_dir(tmp_jobs_root: Path, job_id: uuid.UUID, attempt_no: int) -> None:
+    """Borra el temporal de **ese intento** (y el directorio del job si queda
+    vacío), nunca el de otro intento del mismo job. Nunca lanza: un temporal
+    que no se borró es disco desperdiciado, corregible luego; abortar el resto
     del flujo por un `rmtree` que falla sería peor.
     """
-    job_dir = tmp_jobs_root / str(job_id)
+    attempt_dir = attempt_tmp_dir(tmp_jobs_root, job_id, attempt_no)
     try:
-        shutil.rmtree(job_dir, ignore_errors=True)
+        shutil.rmtree(attempt_dir, ignore_errors=True)
+        try:
+            attempt_dir.parent.rmdir()
+        except OSError:
+            pass  # no vacío (otro intento vivo) o ya no existe: nada que hacer
     except OSError:
         logger.warning("No se pudo borrar el temporal del job %s", job_id, exc_info=True)
 
@@ -885,8 +918,8 @@ class AcquisitionWorker:
     def worker_id(self) -> str:
         return self._worker_id
 
-    def _job_dir(self, job_id: uuid.UUID) -> Path:
-        return self._tmp_jobs_root / str(job_id)
+    def _attempt_dir(self, job_id: uuid.UUID, attempt_no: int) -> Path:
+        return attempt_tmp_dir(self._tmp_jobs_root, job_id, attempt_no)
 
     async def run_once(self) -> bool:
         """Reclama como mucho un job y lo procesa hasta un estado terminal o
@@ -930,11 +963,39 @@ class AcquisitionWorker:
         return None
 
     async def _process_claimed_job(self, claimed: ClaimedJob) -> None:
+        attempt_task = asyncio.create_task(
+            self._run_attempt(claimed, attempt_no=claimed.attempt_no)
+        )
         heartbeat_task = asyncio.create_task(
             self._heartbeat_loop(claimed.id, claimed.attempt_no)
         )
+        lease_lost = False
+
+        def cancel_attempt_if_lease_lost(finished: asyncio.Task[None]) -> None:
+            # R2-M4: `_heartbeat_loop` sólo termina sola cuando
+            # `melora_renew_lease` dijo `False`. Sin cancelar el intento,
+            # `acquire` seguiría hasta `acquire_timeout_seconds` pidiendo a
+            # YouTube para un intento perdido. Cancelar `acquire` mata el
+            # subproceso (ver su comentario) y no se cierra nada, como con MLR02.
+            nonlocal lease_lost
+            if finished.cancelled() or finished.exception() is not None:
+                return
+            lease_lost = True
+            attempt_task.cancel()
+
+        heartbeat_task.add_done_callback(cancel_attempt_if_lease_lost)
         try:
-            await self._run_attempt(claimed, attempt_no=claimed.attempt_no)
+            await attempt_task
+        except asyncio.CancelledError:
+            current = asyncio.current_task()
+            if not lease_lost or (current is not None and current.cancelling() > 0):
+                raise
+            logger.warning(
+                "job_id=%s attempt_no=%d: lease perdida; intento cancelado sin "
+                "cerrar nada",
+                claimed.id,
+                claimed.attempt_no,
+            )
         except AttemptLostError:
             # `MLR02` del informe (I19): el intento ya no es de este worker, la
             # transacción de cierre se deshizo entera. No es un error y no se
@@ -1007,6 +1068,12 @@ class AcquisitionWorker:
             )
             return
 
+        await _record_source_ref(
+            self._engine,
+            job_id=job_id,
+            attempt_no=attempt_no,
+            source_ref=job_input.video_id,
+        )
         await _set_phase(
             self._engine,
             job_id=job_id,
@@ -1022,7 +1089,7 @@ class AcquisitionWorker:
         )
         await notifier.notify(bytes_done=0, bytes_total=None, phase=JobPhase.FETCHING)
 
-        destination_dir = self._job_dir(job_id)
+        destination_dir = self._attempt_dir(job_id, attempt_no)
         throttle = ProgressThrottle(
             min_interval_seconds=self._settings.progress_min_interval_seconds,
             min_percent_step=self._settings.progress_min_percent_step,
@@ -1306,7 +1373,7 @@ class AcquisitionWorker:
         # siempre, disco que nadie vuelve a reclamar. Solo se llega aquí
         # cuando el `UPDATE` fenced de arriba sí fue nuestro (si hubiera sido
         # fencing, ya habríamos vuelto antes sin purgar).
-        _purge_job_tmp_dir(self._tmp_jobs_root, job_id)
+        _purge_job_tmp_dir(self._tmp_jobs_root, job_id, attempt_no)
         logger.info(
             "job_id=%s track_id=%s attempt_no=%d error_class=none: publicado "
             "(reused_existing_asset=%s)",
@@ -1433,7 +1500,7 @@ class AcquisitionWorker:
 
         if not await _run_closing_transaction(self._engine, close):
             return
-        _purge_job_tmp_dir(self._tmp_jobs_root, job_id)
+        _purge_job_tmp_dir(self._tmp_jobs_root, job_id, attempt_no)
         logger.info(
             "job_id=%s track_id=%s attempt_no=%d error_class=%s: %s",
             job_id,
@@ -1519,7 +1586,7 @@ class AcquisitionWorker:
 
         if not await _run_closing_transaction(self._engine, close):
             return
-        _purge_job_tmp_dir(self._tmp_jobs_root, job_id)
+        _purge_job_tmp_dir(self._tmp_jobs_root, job_id, attempt_no)
         logger.info(
             "job_id=%s track_id=%s attempt_no=%d error_class=none: cancelado "
             "cooperativamente",
@@ -1545,7 +1612,10 @@ class AcquisitionWorker:
         return recovered
 
     _SELECT_EXPIRED_LEASE_JOB_SQL = text(
-        "SELECT id, attempts, lease_recoveries FROM acquisition_job "
+        "SELECT id, attempts, lease_recoveries, "
+        "  (SELECT max(attempt_no) FROM job_attempt "
+        "   WHERE job_id = acquisition_job.id AND ended_at IS NULL) AS open_attempt_no "
+        "FROM acquisition_job "
         "WHERE state = 'downloading' AND lease_expires_at < now() "
         "ORDER BY lease_expires_at ASC "
         "LIMIT 1 "
@@ -1562,6 +1632,7 @@ class AcquisitionWorker:
             if row is None:
                 return False
             job_id = row.id
+            open_attempt_no = row.open_attempt_no
             disposition = decide_lease_expiry_disposition(
                 attempts_before=row.attempts,
                 lease_recoveries_before=row.lease_recoveries,
@@ -1642,7 +1713,10 @@ class AcquisitionWorker:
         # El borrado del temporal es I/O de sistema de ficheros, fuera de la
         # transacción -- no hay "rollback" de un `rmtree`, igual que
         # `publication.py` mantiene el `rename` fuera de la suya.
-        _purge_job_tmp_dir(self._tmp_jobs_root, job_id)
+        # Sólo el temporal del intento vencido (leído antes de cerrarlo): el job
+        # ya puede estar reclamado por otro intento con su propio directorio.
+        if open_attempt_no is not None:
+            _purge_job_tmp_dir(self._tmp_jobs_root, job_id, open_attempt_no)
         return True
 
     # --- El bucle completo ---------------------------------------------------
