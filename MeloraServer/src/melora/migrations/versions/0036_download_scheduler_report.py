@@ -44,7 +44,7 @@ disparador diferido que sube `user_download_version`; estas funciones no la pide
 Decisiones donde el ADR no es literal (a revisar):
 - Una `unavailable` que no cuenta (intento anterior `not_found`, o absorbida) no
   toca `last_signal_at`: no es una señal de bloqueo.
-- Al llegar `brake_clean_to_recover` limpias no se toca `clean_since_brake`; lo
+- Al llegar `brake_clean_to_recover` limpias no se pone `clean_since_brake` a 0; lo
   pone a 0 la siguiente señal y el olvido.
 - El freno por racha de `unavailable` sí pone `clean_since_brake = 0`: sin eso una
   recuperación a medias heredaría sus limpias.

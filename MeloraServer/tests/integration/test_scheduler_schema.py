@@ -501,3 +501,96 @@ async def test_melora_app_no_escribe_admin_priority_y_si_las_columnas_concedidas
     finally:
         await _owner_execute(test_db_env, "DELETE FROM acquisition_job WHERE id = :j", {"j": new_job})
         await _unseed(test_db_env, seeded)
+
+
+# --- 6. R1-B1: CHECK de acquisition_scheduler; SEC-B1: sin DELETE ---------------
+
+_CHECK_VIOLATION = "23514"
+
+# (constraint, sentencia fuera de rango, sentencias en el límite). Cada una se
+# ejecuta en su propia transacción que se deshace: la fila única no cambia.
+_SCHEDULER_CHECK_CASES = [
+    ("ck_acquisition_scheduler_max_parallel_jobs", "max_parallel_jobs = 0", ["max_parallel_jobs = 1"]),
+    ("ck_acquisition_scheduler_claim_scan_limit", "claim_scan_limit = 0", ["claim_scan_limit = 1"]),
+    (
+        "ck_acquisition_scheduler_per_user_slot_share",
+        "per_user_slot_share = 1.01",
+        ["per_user_slot_share = 0", "per_user_slot_share = 1"],
+    ),
+    (
+        "ck_acquisition_scheduler_admin_priority_max_share",
+        "admin_priority_max_share = -0.01",
+        ["admin_priority_max_share = 0", "admin_priority_max_share = 1"],
+    ),
+    (
+        "ck_acquisition_scheduler_start_jitter",
+        "start_jitter = 1.5",
+        ["start_jitter = 0", "start_jitter = 1"],
+    ),
+    ("ck_acquisition_scheduler_brake_base_s", "brake_base_s = -1", ["brake_base_s = 0"]),
+    ("ck_acquisition_scheduler_brake_bot_base_s", "brake_bot_base_s = -1", ["brake_bot_base_s = 0"]),
+    ("ck_acquisition_scheduler_brake_max_s", "brake_max_s = -1", ["brake_max_s = 0"]),
+    ("ck_acquisition_scheduler_brake_decay_s", "brake_decay_s = -1", ["brake_decay_s = 0"]),
+    (
+        "ck_acquisition_scheduler_brake_level",
+        "brake_level = -1, brake_until = now()",
+        ["brake_level = 0"],
+    ),
+    (
+        "ck_acquisition_scheduler_brake_has_end",
+        "brake_level = 1, brake_until = NULL",
+        ["brake_level = 1, brake_until = now()", "brake_level = 0, brake_until = NULL"],
+    ),
+]
+
+
+async def _update_scheduler_rolled_back(settings: Settings, assignment: str) -> None:
+    engine = create_async_engine(settings.owner_database_url, poolclass=NullPool)
+    try:
+        async with engine.connect() as connection:
+            transaction = await connection.begin()
+            try:
+                await connection.execute(text(f"UPDATE acquisition_scheduler SET {assignment} WHERE id = 1"))
+            finally:
+                await transaction.rollback()
+    finally:
+        await engine.dispose()
+
+
+@pytest.mark.parametrize(
+    ("constraint", "out_of_range", "limits"),
+    _SCHEDULER_CHECK_CASES,
+    ids=[case[0] for case in _SCHEDULER_CHECK_CASES],
+)
+async def test_cada_check_de_acquisition_scheduler_rechaza_fuera_de_rango_y_acepta_los_limites(
+    test_db_env: Settings, constraint: str, out_of_range: str, limits: list[str]
+) -> None:
+    with pytest.raises(Exception) as raised:
+        await _update_scheduler_rolled_back(test_db_env, out_of_range)
+    assert raised.value.orig.sqlstate == _CHECK_VIOLATION
+    assert constraint in str(raised.value)
+    for limit in limits:
+        await _update_scheduler_rolled_back(test_db_env, limit)
+
+
+async def test_melora_app_no_tiene_delete_ni_insert_sobre_user_scheduler_state(
+    test_db_env: Settings,
+) -> None:
+    seeded = await _seed_job(test_db_env)
+    try:
+        privileges = {
+            privilege: await _owner_scalar(
+                test_db_env,
+                "SELECT has_table_privilege(:role, 'public.user_scheduler_state', :privilege)",
+                {"role": test_db_env.db_app.user, "privilege": privilege},
+            )
+            for privilege in ("SELECT", "INSERT", "UPDATE", "DELETE")
+        }
+        assert privileges == {"SELECT": True, "INSERT": False, "UPDATE": False, "DELETE": False}
+        await _assert_permission_denied(
+            test_db_env,
+            "DELETE FROM user_scheduler_state WHERE user_id = :u",
+            {"u": seeded.user_id},
+        )
+    finally:
+        await _unseed(test_db_env, seeded)

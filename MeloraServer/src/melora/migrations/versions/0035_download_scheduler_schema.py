@@ -5,9 +5,9 @@ Revises: 0034_download_version_triggers
 Create Date: 2026-10-21
 
 `docs/specifications/m15-queue.md` §1.1. Sólo el esquema: las funciones de
-reclamación, informe y latido son la migración 0036, y el endurecimiento de
-`melora_worker` (`UPDATE` por columnas, `MLR03`) es la 0037, posterior al cambio
-del worker. Aquí el worker **no** cambia de permisos.
+informe y latido son la migración 0036, la reclamación es la 0037 y el
+endurecimiento de `melora_worker` (`UPDATE` por columnas, `MLR03`) es la 0038,
+posterior al cambio del worker. Aquí el worker **no** cambia de permisos.
 
 - `acquisition_scheduler`: fila única `id = 1` con la configuración y el estado de
   ejecución de la instancia. Sin datos de usuario.
@@ -35,14 +35,14 @@ columna, al revés no).
   Quedan fuera, aunque el `grep` los encuentra y escriben `phase`,
   `_RETRY_AFTER_TRANSIENT_FAILURE_SQL` y `_REQUEUE_AFTER_LEASE_EXPIRY_SQL`: sus
   únicos llamadores son del worker (`worker.py`), que conserva el `UPDATE` de tabla
-  hasta la 0037.
+  hasta la 0038.
   No incluye `admin_priority` ni `phase`, `resulting_asset_id`, `track_id`,
   `variant_key`, `id`, `created_at`.
 La migración comprueba el resultado con `has_column_privilege` y, si falla, lanza
 `MLR04` (SQLSTATE propio de esta migración).
 
 `melora_app` recibe además `SELECT` sobre las dos tablas nuevas y, sobre
-`user_scheduler_state`, `UPDATE (paused_at)` y `DELETE` (como `0033`, para M24a).
+`user_scheduler_state`, sólo `UPDATE (paused_at)`: sin `DELETE` hasta que algo lo use.
 """
 
 from __future__ import annotations
@@ -115,7 +115,22 @@ CREATE TABLE public.acquisition_scheduler (
     last_signal_at              timestamptz NULL,
     brake_signal_jobs           uuid[] NOT NULL DEFAULT '{{}}',
     unavailable_streak_jobs     uuid[] NOT NULL DEFAULT '{{}}',
-    admin_paused_at             timestamptz NULL
+    admin_paused_at             timestamptz NULL,
+    CONSTRAINT ck_acquisition_scheduler_max_parallel_jobs CHECK (max_parallel_jobs >= 1),
+    CONSTRAINT ck_acquisition_scheduler_claim_scan_limit CHECK (claim_scan_limit >= 1),
+    CONSTRAINT ck_acquisition_scheduler_per_user_slot_share
+        CHECK (per_user_slot_share BETWEEN 0 AND 1),
+    CONSTRAINT ck_acquisition_scheduler_admin_priority_max_share
+        CHECK (admin_priority_max_share BETWEEN 0 AND 1),
+    CONSTRAINT ck_acquisition_scheduler_start_jitter CHECK (start_jitter BETWEEN 0 AND 1),
+    CONSTRAINT ck_acquisition_scheduler_brake_base_s CHECK (brake_base_s >= 0),
+    CONSTRAINT ck_acquisition_scheduler_brake_bot_base_s CHECK (brake_bot_base_s >= 0),
+    CONSTRAINT ck_acquisition_scheduler_brake_max_s CHECK (brake_max_s >= 0),
+    CONSTRAINT ck_acquisition_scheduler_brake_decay_s CHECK (brake_decay_s >= 0),
+    CONSTRAINT ck_acquisition_scheduler_brake_level CHECK (brake_level >= 0),
+    -- Un freno activo sin fecha de fin no se olvida nunca (D-236 cuenta desde brake_until).
+    CONSTRAINT ck_acquisition_scheduler_brake_has_end
+        CHECK (brake_level = 0 OR brake_until IS NOT NULL)
 )
 """
 
@@ -306,7 +321,7 @@ def upgrade() -> None:
     op.execute(
         f'GRANT SELECT ON public.acquisition_scheduler, public.user_scheduler_state TO "{app_role}"'
     )
-    op.execute(f'GRANT UPDATE (paused_at), DELETE ON public.user_scheduler_state TO "{app_role}"')
+    op.execute(f'GRANT UPDATE (paused_at) ON public.user_scheduler_state TO "{app_role}"')
 
     op.execute(
         "UPDATE public.job_requester SET loose_requested_at = requested_at "

@@ -46,6 +46,8 @@ from alembic import op
 from melora.data.migrate import validate_role_name
 from melora.platform.config import load_settings
 
+# Id más corto que el nombre del fichero a propósito: `alembic_version.version_num`
+# admite 32 caracteres y "0038_download_scheduler_worker_grants" no cabe.
 revision: str = "0038_scheduler_worker_grants"
 down_revision: Union[str, None] = "0037_download_scheduler_claim"
 branch_labels: Union[str, Sequence[str], None] = None
@@ -145,6 +147,7 @@ def upgrade() -> None:
     _verify_privileges(worker_role)
 
     op.execute(_CLOSED_ATTEMPT_FUNCTION)
+    op.execute("REVOKE ALL ON FUNCTION public.melora_closed_attempt_is_final() FROM PUBLIC")
     op.execute(
         "CREATE TRIGGER trg_job_attempt_closed_is_final "
         "BEFORE UPDATE ON public.job_attempt FOR EACH ROW "
