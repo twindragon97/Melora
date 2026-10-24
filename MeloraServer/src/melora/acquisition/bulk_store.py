@@ -390,19 +390,36 @@ async def mark_bulk_cancelled(
 async def cancel_live_items_for_job(
     connection: AsyncConnection, *, user_id: uuid.UUID, job_id: uuid.UUID
 ) -> int:
-    """Para la cancelación de un job suelto: cierra como `cancelled` los items
-    `active` o `needs_pick` del usuario que apuntan a ese job. Devuelve cuántos.
+    """Para la cancelación de un job suelto (D-237): cierra como `cancelled` los
+    items `active` o `needs_pick` del usuario que apuntan a ese job **y** los
+    `deferred` de su misma pista (`track_id`, `variant_key` del job). Un diferido
+    no tiene `job_id` (ADR-0028 §5.1), así que sin esto el drenador lo volvería a
+    pedir y la fila reaparecería tras cancelar. Siempre filtra por el `user_id`
+    del lote. Devuelve cuántos.
+
+    El estado final de los diferidos es el de `cancel_bulk_items` (sin
+    `deferred_reason`). No recalcula `eff_*`: la solicitud del usuario sobre este
+    job ya está retirada y los diferidos no tienen solicitud. La versión de
+    descargas la sube el disparador de `bulk_download_item`.
     """
     result = await connection.execute(
         text(
             """
             UPDATE bulk_download_item AS item
-            SET state = 'cancelled', resolved_at = now()
+            SET state = 'cancelled', deferred_reason = NULL, resolved_at = now()
             FROM bulk_download_request AS bulk
             WHERE bulk.id = item.bulk_id
               AND bulk.user_id = :user_id
-              AND item.job_id = :job_id
-              AND item.state IN ('active', 'needs_pick')
+              AND (
+                (item.job_id = :job_id AND item.state IN ('active', 'needs_pick'))
+                OR (
+                  item.state = 'deferred'
+                  AND (item.track_id, item.variant_key) = (
+                    SELECT job.track_id, job.variant_key
+                    FROM acquisition_job AS job WHERE job.id = :job_id
+                  )
+                )
+              )
             RETURNING item.id
             """
         ),

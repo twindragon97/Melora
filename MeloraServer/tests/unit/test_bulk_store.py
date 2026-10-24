@@ -256,6 +256,26 @@ async def test_cancel_live_items_for_job_filtra_por_usuario_y_cuenta() -> None:
     assert params == {"user_id": _USER, "job_id": _JOB}
 
 
+async def test_cancel_live_items_for_job_cancela_los_diferidos_de_la_misma_pista() -> None:
+    """D-237: un diferido no tiene job_id; se busca por (track_id, variant_key)
+    del job y siempre dentro de los lotes del usuario. El comportamiento contra
+    datos (otro usuario y otra pista intactos) es de la prueba de integracion.
+    """
+    connection = _Connection(_Result(rows=[SimpleNamespace(id=1)]))
+
+    await bulk_store.cancel_live_items_for_job(connection, user_id=_USER, job_id=_JOB)  # type: ignore[arg-type]
+
+    sql, params = connection.executed[0]
+    normalized = " ".join(sql.split())
+    assert "item.state = 'deferred'" in normalized
+    assert "(item.track_id, item.variant_key) = ( SELECT job.track_id, job.variant_key" in normalized
+    assert "WHERE job.id = :job_id" in normalized
+    # El filtro por usuario es comun a las dos ramas (va antes del OR).
+    assert normalized.index("bulk.user_id = :user_id") < normalized.index("item.state = 'deferred'")
+    assert "deferred_reason = NULL" in normalized
+    assert params == {"user_id": _USER, "job_id": _JOB}
+
+
 async def test_user_has_other_live_item_on_job_filtra_por_usuario() -> None:
     connection = _Connection(_Result(scalar=True), _Result(scalar=False))
 
