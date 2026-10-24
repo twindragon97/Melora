@@ -138,6 +138,97 @@ async def test_active_requester_writes_only_for_loose_origins(
     store.count_active_requests.assert_not_awaited()  # type: ignore[attr-defined]
 
 
+def _patch_paused_requester(monkeypatch: pytest.MonkeyPatch) -> Any:
+    live_job = MagicMock(id=uuid.uuid4())
+    monkeypatch.setattr(store, "find_live_job", AsyncMock(return_value=live_job))
+    monkeypatch.setattr(
+        store,
+        "find_live_requester_state",
+        AsyncMock(return_value=service_module.RequesterState.PAUSED),
+    )
+    return live_job
+
+
+async def test_paused_requester_stays_paused_for_download_all(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """D-239: un lote no reanuda; ni escritura, ni cuota, ni on_failed."""
+    track_id = uuid.uuid4()
+    _patch_pipeline(monkeypatch, track_id=track_id, active_requests=99)
+    live_job = _patch_paused_requester(monkeypatch)
+
+    # Cuota al límite: si la consumiera, saltaría la excepción.
+    result = await _service(1).ensure_playable_on(
+        object(),  # type: ignore[arg-type]
+        track_id=track_id,
+        variant_key=_VARIANT_KEY,
+        user_id=uuid.uuid4(),
+        origin=RequesterOrigin.DOWNLOAD_ALL,
+    )
+
+    assert result.outcome is EnsureOutcome.ACCEPTED
+    assert result.created is False
+    assert result.job_id == live_job.id
+    store.attach_requester.assert_not_awaited()  # type: ignore[attr-defined]
+    store.count_active_requests.assert_not_awaited()  # type: ignore[attr-defined]
+    store.find_previous_failure.assert_not_awaited()  # type: ignore[attr-defined]
+
+
+@pytest.mark.parametrize(
+    "origin", [RequesterOrigin.EXPLICIT_DOWNLOAD, RequesterOrigin.PLAY_CONFIRM]
+)
+async def test_paused_requester_resumes_for_loose_origins(
+    monkeypatch: pytest.MonkeyPatch, origin: RequesterOrigin
+) -> None:
+    """D-239: pedir esa pista en concreto reanuda, pasando por la cuota."""
+    track_id = uuid.uuid4()
+    user_id = uuid.uuid4()
+    _patch_pipeline(monkeypatch, track_id=track_id, active_requests=0)
+    live_job = _patch_paused_requester(monkeypatch)
+    connection = object()
+
+    result = await _service(5).ensure_playable_on(
+        connection,  # type: ignore[arg-type]
+        track_id=track_id,
+        variant_key=_VARIANT_KEY,
+        user_id=user_id,
+        origin=origin,
+    )
+
+    assert result.outcome is EnsureOutcome.ACCEPTED
+    store.count_active_requests.assert_awaited()  # type: ignore[attr-defined]
+    store.attach_requester.assert_awaited_once_with(  # type: ignore[attr-defined]
+        connection, job_id=live_job.id, user_id=user_id, origin=origin
+    )
+
+
+async def test_try_again_after_failure_never_reaches_the_paused_branch(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """D-238: con el job `failed` no hay job vivo, y el reintento sigue."""
+    track_id = uuid.uuid4()
+    _patch_pipeline(monkeypatch, track_id=track_id, active_requests=0)
+    monkeypatch.setattr(
+        store,
+        "find_previous_failure",
+        AsyncMock(return_value=MagicMock(job_id=uuid.uuid4())),
+    )
+    monkeypatch.setattr(store, "retry_failed_job", AsyncMock())
+
+    result = await _service(5).ensure_playable_on(
+        object(),  # type: ignore[arg-type]
+        track_id=track_id,
+        variant_key=_VARIANT_KEY,
+        user_id=uuid.uuid4(),
+        origin=RequesterOrigin.EXPLICIT_DOWNLOAD,
+        on_failed=service_module.OnFailedPolicy.RETRY,
+    )
+
+    assert result.outcome is EnsureOutcome.ACCEPTED
+    store.find_live_requester_state.assert_not_awaited()  # type: ignore[attr-defined]
+    store.retry_failed_job.assert_awaited_once()  # type: ignore[attr-defined]
+
+
 async def test_core_raises_quota_error_without_swallowing_it(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

@@ -536,21 +536,35 @@ class AcquisitionService:
             else None
         )
 
+        if (
+            live_requester_state is RequesterState.PAUSED
+            and origin not in store.LOOSE_ORIGINS
+        ):
+            # D-239: «Pausar todo» sigue en pie ante una petición que no
+            # es de esta pista en concreto (un «Descargar todo», una
+            # importación). Se responde como el atajo idempotente de
+            # abajo: sin escritura, sin cuota, sin política de fallo.
+            return EnsuredAvailability(
+                outcome=EnsureOutcome.ACCEPTED,
+                track_id=effective_track_id,
+                job_id=live_job.id,
+                job_state=live_job.state,
+                created=False,
+            )
+
         if live_requester_state is RequesterState.ACTIVE:
             # Idempotencia: la misma petición, otra vez. Ni cuota ni
             # política de fallo ni escritura -- no hay nada nuevo que
             # admitir. Se queda tal cual la aprobó la revisión.
             #
-            # H5: `paused` queda **fuera** a propósito de este atajo,
-            # aunque también es "solicitante vivo". Un usuario
-            # `paused` que repite la petición está reanudando, no
-            # repitiendo algo ya concedido -- tiene que atravesar la
-            # cuota y llegar a `attach_requester`, que es quien sabe
-            # reactivarlo (`DO UPDATE SET state = 'active'`). Hoy esta
-            # distinción es latente: nada escribe todavía `paused`
-            # (la pausa es M15/M24c), así que esta rama nunca se
-            # ejercita en producción, pero el código ya no promete lo
-            # que no hace.
+            # H5: `paused` queda **fuera** de este atajo. La pausa
+            # propia sí escribe `paused` (S7a). Un usuario pausado que
+            # vuelve a pedir *esa pista* (origen suelto: pulsar
+            # Descargar, o reproducir y confirmar) está reanudando
+            # (D-239, como «Reintentar» en D-238): atraviesa la cuota y
+            # llega a `attach_requester`, que lo reactiva
+            # (`DO UPDATE SET state = 'active'`). Con origen no suelto
+            # lo atiende el bloque de arriba y sigue pausado.
             #
             # Excepción: una petición suelta (`LOOSE_ORIGINS`) sí
             # escribe, aunque el usuario ya sea solicitante vivo. Si
