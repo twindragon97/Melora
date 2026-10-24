@@ -1,4 +1,5 @@
-"""Scheduler Concurrency Gate, pieza G-c2a: I18 parte 1 (la matriz de pausas), topologías B y A.
+"""Scheduler Concurrency Gate, piezas G-c2a y G-c2b: I18 (la matriz de pausas y la pausa
+concurrente R-H1), topologías B y A.
 
 Las tres pausas son independientes (ADR-0028 §1, §2.5):
 
@@ -13,13 +14,14 @@ algún intento** con selectores reales corriendo, nunca un estado intermedio: un
 acaba bien en milisegundos (proveedor falso), así que «reclamado» es «tiene `job_attempt`».
 Para afirmar que algo **no** se reclama se deja pasar `QUIET_SECONDS` con los selectores vivos.
 
-G-c2b añadirá aquí la pausa concurrente (cero `40P01`); `_pause`/`_resume` y `Api` están
-pensados para reutilizarse.
+La pausa concurrente (R-H1, G-c2b) cuenta los `40P01` con `pg_stat_database.deadlocks` antes
+y después, porque el worker los trata como «vacío» sin registrarlos.
 """
 
 from __future__ import annotations
 
 import asyncio
+import random
 import time
 import uuid
 
@@ -32,9 +34,11 @@ from melora.acquisition.own_pause import OwnPauseService
 from melora.acquisition.service import AcquisitionService
 from melora.acquisition.settings import AcquisitionSettings
 from melora.platform.config import Settings
+from tests.concurrency.test_charge import _CHARGE_VS_ATTEMPTS_SQL
 from tests.concurrency.conftest import (
     PYTEST_LOCK_TIMEOUT_MS,
     PYTEST_STATEMENT_TIMEOUT_MS,
+    _UNFINISHED_JOB_STATES,
     REPETITIONS,
     USER_PREFIX,
     SchedulerRepetition,
@@ -455,3 +459,131 @@ def _requester_states_by_video(run: SchedulerRepetition) -> dict[str, str]:
         "JOIN acquisition_job AS job ON job.id = requester.job_id",
     )
     return {row["video_id"]: row["state"] for row in rows}
+
+
+# ---------------------------------------------------------------------------
+# R-H1: pausa concurrente con la reclamación (cero 40P01)
+# ---------------------------------------------------------------------------
+
+CONCURRENT_USERS = 3
+CONCURRENT_JOBS_PER_USER = 50
+PAUSER_TASKS = 4
+CONCURRENT_PHASE_SECONDS = 8.0
+#: Las estadísticas de `pg_stat_database` las vuelca cada backend al quedar ocioso o salir, con
+#: un mínimo de ~1 s entre volcados: se espera un poco más antes de leerlas.
+STATS_FLUSH_SECONDS = 2.0
+_DEADLOCKS_SQL = "SELECT deadlocks FROM pg_stat_database WHERE datname = current_database()"
+_PAUSE_FLAG_VS_REQUESTERS_SQL = (
+    "SELECT app_user.username, (state_row.paused_at IS NOT NULL) AS is_paused, "
+    "count(*) FILTER (WHERE requester.state = 'active') AS active_requesters, "
+    "count(*) FILTER (WHERE requester.state = 'paused') AS paused_requesters "
+    "FROM user_scheduler_state AS state_row "
+    "JOIN app_user ON app_user.id = state_row.user_id "
+    "LEFT JOIN job_requester AS requester ON requester.user_id = state_row.user_id "
+    "WHERE app_user.username LIKE 'cc-%' GROUP BY app_user.username, state_row.paused_at"
+)
+
+
+def _deadlock_count(run: SchedulerRepetition) -> int:
+    """Interbloqueos que PostgreSQL ha detectado en la base de pruebas, de **todos** los
+    lados. El worker traga el `40P01` de la reclamación como «vacío» sin registrarlo
+    (`worker.py`), así que el contador del servidor es la única forma de verlo."""
+    time.sleep(STATS_FLUSH_SECONDS)
+    return query_rows(run.settings, _DEADLOCKS_SQL)[0]["deadlocks"]
+
+
+async def _pause_and_resume_at_random(
+    run: SchedulerRepetition, user_ids: list[uuid.UUID], seed: int
+) -> list[str]:
+    """`PAUSER_TASKS` tareas pausan/reanudan usuarios al azar hasta agotar la fase.
+
+    Va por el servicio y no por HTTP: el limitador de 30/min por usuario impide cientos de
+    llamadas, y la ruta es una envoltura fina que traduce la ausencia de excepción en 200.
+    «Devuelve 200» es aquí «el servicio no lanza». Cada llamada abre su propia conexión
+    (`NullPool`), así que dos tareas sobre el mismo usuario chocan de verdad en la clave 5.
+    Devuelve los fallos, uno por cadena.
+    """
+    engine = _app_engine(run.settings)
+    service = OwnPauseService(engine=engine)
+    failures: list[str] = []
+    stop_at = time.monotonic() + CONCURRENT_PHASE_SECONDS
+
+    async def pauser(task_index: int) -> None:
+        generator = random.Random(seed * 100 + task_index)
+        while time.monotonic() < stop_at:
+            user_id = generator.choice(user_ids)
+            action = generator.choice(("pause", "resume"))
+            try:
+                await getattr(service, action)(user_id=user_id)
+            except Exception as exc:  # noqa: BLE001 - se recoge para afirmar que no hay ninguno
+                failures.append(f"{action} {user_id}: {exc!r} / causa {exc.__cause__!r}")
+
+    try:
+        await asyncio.gather(*(pauser(index) for index in range(PAUSER_TASKS)))
+    finally:
+        await engine.dispose()
+    return failures
+
+
+@pytest.mark.parametrize("repetition", range(REPETITIONS))
+def test_i18_rh1_concurrent_pauses_while_selectors_claim_cause_no_deadlock(
+    scheduler_repetition: SchedulerRepetition, repetition: int
+) -> None:
+    """R-H1: selectores reclamando en bucle mientras varias tareas pausan y reanudan al azar.
+
+    Cero `40P01` en ambos lados (contador del servidor), ninguna pausa ni reanudación falla, la
+    bandera `paused_at` coincide con el estado de las solicitudes, y al final (todos reanudados)
+    se drena todo con I6 y X4.
+    """
+    run = scheduler_repetition
+    run.configure()
+    run.seed(users=CONCURRENT_USERS, jobs_per_user=CONCURRENT_JOBS_PER_USER)
+    user_ids = [_user_id(run, index) for index in range(CONCURRENT_USERS)]
+    deadlocks_before = _deadlock_count(run)
+
+    handles, stop_event = run.start_topology()
+    try:
+        failures = asyncio.run(_pause_and_resume_at_random(run, user_ids, repetition))
+        mismatched = [
+            row
+            for row in query_rows(run.settings, _PAUSE_FLAG_VS_REQUESTERS_SQL)
+            if (row["is_paused"] and row["active_requesters"])
+            or (not row["is_paused"] and row["paused_requesters"])
+        ]
+        asyncio.run(_resume_everyone(run, user_ids))
+        run.wait_until(
+            "que se drenen todos los jobs con todos reanudados",
+            lambda: query_rows(
+                run.settings,
+                "SELECT count(*) AS n FROM acquisition_job "
+                f"WHERE state IN {_UNFINISHED_JOB_STATES}",
+            )[0]["n"]
+            == 0,
+            handles,
+            STEP_TIMEOUT_SECONDS,
+        )
+    finally:
+        run.stop_selectors(handles, stop_event)
+    deadlocks_after = _deadlock_count(run)
+
+    assert deadlocks_after - deadlocks_before == 0, (
+        f"R-H1: {deadlocks_after - deadlocks_before} interbloqueos (40P01) durante la fase"
+    )
+    assert failures == [], f"R-H1: pausas o reanudaciones que fallaron: {failures[:5]}"
+    assert mismatched == [], f"R-H1: paused_at y solicitudes discrepan: {mismatched}"
+    rows = query_rows(run.settings, _CHARGE_VS_ATTEMPTS_SQL)
+    assert len(rows) == CONCURRENT_USERS, f"I6: se esperaban {CONCURRENT_USERS} usuarios, hay {len(rows)}"
+    wrong = [row for row in rows if row["claims_charged"] != row["confirmed_claims"]]
+    assert wrong == [], f"I6: cobro distinto de las reclamaciones confirmadas: {wrong}"
+    assert sum(row["claims_charged"] for row in rows) == run.seeded_job_count
+    run.assert_every_active_requester_has_scheduler_state()
+
+
+async def _resume_everyone(run: SchedulerRepetition, user_ids: list[uuid.UUID]) -> None:
+    engine = _app_engine(run.settings)
+    try:
+        service = OwnPauseService(engine=engine)
+        for user_id in user_ids:
+            await service.resume(user_id=user_id)
+    finally:
+        await engine.dispose()
