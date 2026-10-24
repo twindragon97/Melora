@@ -4058,3 +4058,12 @@ M15, especificación P1 (completa D-233). Si el usuario tiene sus descargas en p
 compartida se intenta para otro y **falla**, la ve **Failed con «Try again»**, como cualquier fallo;
 «Try again» la reactiva aunque siga en pausa (igual que pedir una nueva, D-234). Revela que alguien
 la intentó, igual que «disponible» revela que alguien la descargó (D-233).
+
+### D-239 · Volver a pedir una pista «Paused by you»: la petición explícita la reanuda, el lote no (2026-10-24, decidida)
+
+M15, revisión final (R3). Con «Pause all» puesto, si el usuario vuelve a pedir **esa pista en
+concreto** (Download, o play y confirmar) se reanuda, como «Try again» en D-238: la ha pedido por su
+nombre. Un «Download all» que la incluya la **deja en pausa**: pedir un lote no es pedir esa pista.
+Spotify no tiene pausa por pista, así que no hay referencia; propuesta propia aprobada por el owner.
+Precisa D-234 («lo que estaba en pausa sigue en pausa»), que hasta ahora se incumplía por cualquier
+origen.
