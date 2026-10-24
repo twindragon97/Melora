@@ -259,6 +259,7 @@ def _download_list_row_body(
     body["failure_class"] = row.failure_class
     body["queue_position"] = row.queue_position
     body["reprioritizable"] = row.is_reprioritizable
+    body["bulk_id"] = None if row.bulk_id is None else str(row.bulk_id)
     body["queue_wait"] = None if row.queue_wait is None else row.queue_wait.value
     if row.display_snapshot is not None:
         body["display_snapshot"] = row.display_snapshot

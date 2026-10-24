@@ -230,3 +230,22 @@ def test_una_fila_pausada_ocupa_el_mismo_sitio_sea_cual_sea_el_estado_real_del_j
 
     assert order_with(JobState.QUEUED) == order_with(JobState.DOWNLOADING) == [None, 1, 2]
 
+
+
+# --- 3. `bulk_id` (M15 F9, ADR-0028 §5.1) ------------------------------------
+
+
+def test_un_diferido_lleva_su_bulk_id_en_el_cuerpo() -> None:
+    (row,) = _merge(items=[_deferred(bulk_id=_BULK_NEW)])
+
+    assert row.bulk_id == _BULK_NEW
+    assert _download_list_row_body(row, {})["bulk_id"] == str(_BULK_NEW)
+
+
+def test_una_fila_con_job_no_lleva_bulk_id_aunque_venga_de_un_lote() -> None:
+    (row,) = _merge(jobs=[_job(local_rank=0, bulk_id=_BULK_OLD, is_rotatable=True)])
+
+    body = _download_list_row_body(row, {})
+
+    assert row.bulk_id is None
+    assert body["bulk_id"] is None

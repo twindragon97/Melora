@@ -101,6 +101,9 @@ class DownloadRow:
     #: Item diferido de un lote (sin job) y si su dueño está en pausa.
     is_deferred_item: bool = False
     is_owner_paused_item: bool = False
+    #: Lote al que pertenece un item diferido (ADR-0028 §5.1: se rota por
+    #: `bulk_id` + `track_id`); `None` en toda fila que no sea diferida.
+    bulk_id: uuid.UUID | None = None
 
     @property
     def is_paused_by_you(self) -> bool:
@@ -232,6 +235,7 @@ def _row_from_batch_item(item: BulkItemSnapshot) -> tuple[RowRung, DownloadRow] 
         is_reprioritizable=is_in_queue,
         is_deferred_item=phase is OwnBatchItemPhase.QUEUED,
         is_owner_paused_item=item.owner_paused,
+        bulk_id=item.bulk_id if phase is OwnBatchItemPhase.QUEUED else None,
     )
 
 
