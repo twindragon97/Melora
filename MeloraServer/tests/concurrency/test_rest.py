@@ -34,6 +34,8 @@ from datetime import timedelta
 
 import pytest
 
+from sqlalchemy import text
+
 from melora.acquisition.models import RequesterOrigin
 from melora.acquisition.service import ActiveRequestQuotaExceededError, AcquisitionService
 from melora.acquisition.settings import AcquisitionSettings
@@ -43,11 +45,21 @@ from tests.concurrency.conftest import (
     USER_PREFIX,
     SchedulerRepetition,
     SelectorFleet,
+    bounded_owner_engine,
+    bounded_worker_engine,
     query_rows,
     run_sql,
 )
 from tests.concurrency.selector_process import SelectorConfig, VideoBehaviour
+from tests.concurrency.test_caps import (
+    PER_USER_CAP,
+    _in_flight_at,
+    _other_user_has_head_under_the_cap,
+    _timeline,
+    _user_of,
+)
 from tests.concurrency.test_charge import (
+    _CLAIM_SQL,
     _claim_in_transaction,
     _wait_until,
     assert_charge_equals_confirmed_claims,
@@ -525,4 +537,199 @@ def test_i11_lease_expiry_recovered_by_racing_reapers_charges_each_claim_once(
         assert own[0]["ended_at"] is not None, "el reaper no cerró el intento vencido"
     rows = assert_charge_equals_confirmed_claims(run)
     assert sum(row["claims_charged"] for row in rows) == run.seeded_job_count + I11_HUNG_CLAIMS
+    run.assert_every_active_requester_has_scheduler_state()
+
+
+# ---------------------------------------------------------------------------
+# G-g2: `per_user_slot_share` en la pasada de envejecidos (X3) y `claim_scan_limit`
+# ---------------------------------------------------------------------------
+
+X3_AGED_USER_JOBS = 20
+X3_FRESH_USER_JOBS = 10
+X3_AGED_FOR = timedelta(hours=2)  # por encima de `max_queue_wait_s` (3600 s) de la configuración de caso
+X3_AGED_JOB_SECONDS = 0.3
+X3_FRESH_JOB_SECONDS = 0.01
+
+SCAN_LIMIT_LOCKED_HEADS = 3
+SCAN_LIMIT_DRAIN_USERS = 4
+SCAN_LIMIT_DRAIN_JOBS_PER_USER = 12
+
+
+@pytest.mark.parametrize("repetition", range(REPETITIONS))
+def test_x3_per_user_cap_also_holds_on_the_aged_pass(
+    scheduler_repetition: SchedulerRepetition, repetition: int
+) -> None:
+    """X3: el tope por usuario excluye también a las cabezas envejecidas (ADR-0028 §3).
+
+    El usuario 0 tiene todos sus jobs envejecidos (`first_eligible_at` por encima de
+    `max_queue_wait_s`) y el 1 jobs recientes con `V_u` muy alto. Las envejecidas van antes
+    que cualquier `V_u`, así que sin el tope sobre ellas el usuario 0 ocuparía los 4 slots y
+    el 1 esperaría. Se reconstruyen por intervalos los intentos en vuelo (como I4) y la
+    afirmación es la misma: sólo se supera el tope si ningún otro usuario tenía cabeza bajo
+    tope (relajación, ADR-0005 §5.10). Además se exige que el envejecido sea el primero en
+    arrancar (la pasada de envejecidos se ejerció) y que el usuario 1 arranque antes de que
+    el 0 agote su cola.
+    """
+    run = scheduler_repetition
+    run.configure(max_parallel_jobs=4, per_user_slot_share=0.25, start_interval_ms=0)
+    run.seed_job_counts([X3_AGED_USER_JOBS, X3_FRESH_USER_JOBS])
+    run.set_virtual_time(1, 1000.0)
+    run_sql(
+        run.settings,
+        [
+            (
+                "UPDATE acquisition_job SET first_eligible_at = now() - CAST(:aged_for AS interval) "
+                "WHERE variant_key LIKE 'cc-0-%'",
+                {"aged_for": X3_AGED_FOR},
+            )
+        ],
+    )
+    behaviours = {
+        f"cc-0-{n}": VideoBehaviour(delay_seconds=X3_AGED_JOB_SECONDS)
+        for n in range(X3_AGED_USER_JOBS)
+    } | {
+        f"cc-1-{n}": VideoBehaviour(delay_seconds=X3_FRESH_JOB_SECONDS)
+        for n in range(X3_FRESH_USER_JOBS)
+    }
+
+    run.run_topology_until_drained(SelectorConfig(behaviours=behaviours))
+
+    attempts = run.attempts()
+    assert len(attempts) == run.seeded_job_count, "un intento por job"
+    assert all(attempt["ended_at"] is not None for attempt in attempts)
+    assert _user_of(attempts[0]) == "0", "las envejecidas deben ir primero (pasada de envejecidos)"
+    for attempt in attempts:
+        user = _user_of(attempt)
+        in_flight = _in_flight_at(attempts, user, attempt["started_at"])
+        if in_flight > PER_USER_CAP:
+            assert not _other_user_has_head_under_the_cap(attempts, user, attempt["started_at"]), (
+                f"X3: el usuario {user} tiene {in_flight} en vuelo con tope {PER_USER_CAP} "
+                f"al arrancar {attempt['video_id']} y otro usuario tenía cabeza bajo tope. "
+                f"Intentos (ms): {_timeline(attempts)}"
+            )
+    first_fresh_start = min(a["started_at"] for a in attempts if _user_of(a) == "1")
+    aged_before_fresh = sum(
+        1 for a in attempts if _user_of(a) == "0" and a["started_at"] < first_fresh_start
+    )
+    assert aged_before_fresh <= PER_USER_CAP, (
+        f"X3: {aged_before_fresh} envejecidas arrancaron antes que la primera del usuario 1"
+    )
+    run.assert_every_active_requester_has_scheduler_state()
+
+
+async def _claim_one_per_scan_limit(
+    run: SchedulerRepetition, locked_usernames: list[str], scan_limits: list[int]
+) -> list[list[uuid.UUID]]:
+    """Con las solicitudes de `locked_usernames` bloqueadas `FOR UPDATE` por otra
+    transacción, una reclamación (`p_max = 1`) por cada `claim_scan_limit` de la lista.
+    Devuelve los `job_id` reclamados en cada una (vacía = fila centinela)."""
+    owner = bounded_owner_engine(run.settings)
+    worker = bounded_worker_engine(run.settings)
+    try:
+        async with owner.connect() as locker:
+            await locker.execute(
+                text(
+                    "SELECT requester.id FROM job_requester AS requester "
+                    "JOIN app_user ON app_user.id = requester.user_id "
+                    "WHERE app_user.username = ANY(:names) FOR UPDATE OF requester"
+                ),
+                {"names": locked_usernames},
+            )
+            claimed_per_limit: list[list[uuid.UUID]] = []
+            for scan_limit in scan_limits:
+                async with owner.begin() as configuration:
+                    await configuration.execute(
+                        text("UPDATE acquisition_scheduler SET claim_scan_limit = :limit WHERE id = 1"),
+                        {"limit": scan_limit},
+                    )
+                async with worker.connect() as claimer:
+                    rows = (
+                        await claimer.execute(
+                            _CLAIM_SQL,
+                            {"worker_id": "cc-scan-limit", "lease_ttl": timedelta(minutes=2)},
+                        )
+                    ).all()
+                    await claimer.commit()
+                claimed_per_limit.append([row.job_id for row in rows if row.job_id is not None])
+            await locker.rollback()
+            return claimed_per_limit
+    finally:
+        await owner.dispose()
+        await worker.dispose()
+
+
+@pytest.mark.parametrize("repetition", range(REPETITIONS))
+def test_claim_scan_limit_stops_the_scan_after_that_many_skips(
+    scheduler_repetition: SchedulerRepetition, repetition: int
+) -> None:
+    """`claim_scan_limit` acota los saltos de una llamada (no el tamaño de la cola).
+
+    Los 3 usuarios con menos `V_u` tienen sus solicitudes bloqueadas por otra transacción:
+    cada intento de reclamar su cabeza falla con `lock_not_available` y cuenta como un
+    salto. Con límite 3 la función se detiene tras los 3 saltos SIN llegar al usuario 3,
+    que está libre, y devuelve la fila centinela; con límite 4 llega a él y lo reclama. Eso
+    mide el escaneo en sí: una función que no respetase el límite habría reclamado ya al
+    usuario 3 en la primera llamada.
+    """
+    run = scheduler_repetition
+    users = SCAN_LIMIT_LOCKED_HEADS + 1
+    run.configure(max_parallel_jobs=4, per_user_slot_share=1.0, start_interval_ms=0)
+    run.seed_job_counts([2] * users)
+    for user_index in range(users):
+        run.set_virtual_time(user_index, float(user_index))
+
+    claimed_with_limit, claimed_with_one_more = asyncio.run(
+        _claim_one_per_scan_limit(
+            run,
+            [_username(index) for index in range(SCAN_LIMIT_LOCKED_HEADS)],
+            [SCAN_LIMIT_LOCKED_HEADS, SCAN_LIMIT_LOCKED_HEADS + 1],
+        )
+    )
+
+    assert claimed_with_limit == [], (
+        f"con claim_scan_limit={SCAN_LIMIT_LOCKED_HEADS} y {SCAN_LIMIT_LOCKED_HEADS} cabezas "
+        f"bloqueadas la función siguió escaneando y reclamó {claimed_with_limit}"
+    )
+    assert len(claimed_with_one_more) == 1, "con un salto más de margen debía reclamar al usuario libre"
+    attempts = run.attempts()
+    assert [_user_of(attempt) for attempt in attempts] == [str(SCAN_LIMIT_LOCKED_HEADS)]
+    assert attempts[0]["job_id"] == claimed_with_one_more[0]
+    charges = _charge_rows(run)
+    assert {name: row["claims_charged"] for name, row in charges.items()} == {
+        _username(index): int(index == SCAN_LIMIT_LOCKED_HEADS) for index in range(users)
+    }
+    run.assert_every_active_requester_has_scheduler_state()
+
+
+@pytest.mark.parametrize("repetition", range(REPETITIONS))
+def test_a_queue_larger_than_a_scan_limit_of_one_is_still_drained_exactly_once(
+    scheduler_repetition: SchedulerRepetition, repetition: int
+) -> None:
+    """Con `claim_scan_limit = 1` y selectores compitiendo, la cola se vacía bien.
+
+    Un único salto basta para que una llamada se rinda (los selectores compiten por las
+    mismas cabezas), pero la siguiente llamada vuelve a empezar: ningún job se pierde ni se
+    reclama dos veces, nadie queda sin servir, y el cobro coincide con las reclamaciones.
+    """
+    run = scheduler_repetition
+    run.configure(
+        max_parallel_jobs=4, per_user_slot_share=1.0, start_interval_ms=0, claim_scan_limit=1
+    )
+    run.seed_job_counts([SCAN_LIMIT_DRAIN_JOBS_PER_USER] * SCAN_LIMIT_DRAIN_USERS)
+
+    run.run_topology_until_drained(
+        SelectorConfig(
+            behaviours={
+                f"cc-{user}-{n}": VideoBehaviour(delay_seconds=0.02)
+                for user in range(SCAN_LIMIT_DRAIN_USERS)
+                for n in range(SCAN_LIMIT_DRAIN_JOBS_PER_USER)
+            }
+        )
+    )
+
+    _assert_one_attempt_per_job(run)
+    served = {_user_of(attempt) for attempt in run.attempts()}
+    assert served == {str(user) for user in range(SCAN_LIMIT_DRAIN_USERS)}
+    rows = assert_charge_equals_confirmed_claims(run)
+    assert sum(row["claims_charged"] for row in rows) == run.seeded_job_count
     run.assert_every_active_requester_has_scheduler_state()
