@@ -24,7 +24,7 @@ from enum import StrEnum
 
 from melora.acquisition.bulk_store import BulkItemSnapshot
 from melora.acquisition.models import JobState, RequesterState, is_paused_by_you
-from melora.acquisition.store import FailedJob, OwnDownloadSnapshot
+from melora.acquisition.store import FailedJob, InstanceWaitState, OwnDownloadSnapshot
 from melora.interfaces.http.track_row import (
     OwnBatchItemPhase,
     RowRung,
@@ -44,6 +44,19 @@ class DownloadRowState(StrEnum):
     DOWNLOADING = "downloading"
     NEEDS_PICK = "needs_pick"
     FAILED = "failed"
+
+
+class QueueWait(StrEnum):
+    """Por qué espera una fila en cola (ADR-0028 §6, U10). Cada valor es un
+    texto del cliente; ninguno cuantifica ni identifica a otros usuarios."""
+
+    PAUSED_BY_YOU = "paused_by_you"
+    PAUSED_BY_ADMIN = "paused_by_admin"
+    SLOWED_DOWN = "slowed_down"
+    ONE_AT_A_TIME = "one_at_a_time"
+    YOUR_LIMIT = "your_limit"
+    WAITING_TURN = "waiting_turn"
+    DEFERRED = "deferred"
 
 
 #: El `state` heredado de las filas con job es el `JobState` crudo. Las filas
@@ -83,6 +96,11 @@ class DownloadRow:
     is_reprioritizable: bool = False
     #: `#n` (ADR-0028 §5.3), lo pone `merge_download_rows` al ordenar.
     queue_position: int | None = None
+    #: Sólo filas que se ven `queued`; `None` en el resto. Lo pone `merge_download_rows`.
+    queue_wait: QueueWait | None = None
+    #: Item diferido de un lote (sin job) y si su dueño está en pausa.
+    is_deferred_item: bool = False
+    is_owner_paused_item: bool = False
 
     @property
     def is_paused_by_you(self) -> bool:
@@ -212,6 +230,8 @@ def _row_from_batch_item(item: BulkItemSnapshot) -> tuple[RowRung, DownloadRow] 
         if is_in_queue
         else None,
         is_reprioritizable=is_in_queue,
+        is_deferred_item=phase is OwnBatchItemPhase.QUEUED,
+        is_owner_paused_item=item.owner_paused,
     )
 
 
@@ -249,12 +269,15 @@ def merge_download_rows(
     batch_items: Iterable[BulkItemSnapshot],
     open_picks: Iterable[OpenPick],
     failed_jobs: Iterable[FailedJob],
+    wait_state: InstanceWaitState | None = None,
 ) -> list[DownloadRow]:
     """Una fila por `(track, variant)` o por `external_video_id`.
 
     Si dos fuentes empatan en estado gana la primera de este orden: job vivo,
     item de lote, pick abierto, job fallido (la que lleva más datos del job).
-    El orden de salida es el de primera aparición de cada clave.
+    El orden de salida es el de primera aparición de cada clave. `wait_state` es
+    la lectura única de la instancia para `queue_wait`; sin ella, la instancia se
+    supone libre.
     """
     candidates: list[tuple[RowRung, DownloadRow]] = []
     for snapshot in live_jobs:
@@ -285,7 +308,33 @@ def merge_download_rows(
         else replace(row, external_video_id=known_video_ids[key])
         for key, (_, row) in merged.items()
     ]
-    return _order_by_projection(rows)
+    wait = InstanceWaitState() if wait_state is None else wait_state
+    return _order_by_projection([replace(row, queue_wait=queue_wait_of(row, wait)) for row in rows])
+
+
+def queue_wait_of(row: DownloadRow, wait_state: InstanceWaitState) -> QueueWait | None:
+    """Precedencia de ADR-0028 §6, de arriba abajo. Sólo las filas que se ven
+    `queued` llevan valor.
+
+    «Paused by you» gana siempre, también a un item diferido; un diferido que
+    no está en pausa dice `deferred` y no lo que haga la instancia, porque no
+    espera al planificador sino a que acaben las suyas.
+    """
+    if row.row_state is not DownloadRowState.QUEUED:
+        return None
+    if row.is_paused_by_you or row.is_owner_paused_item:
+        return QueueWait.PAUSED_BY_YOU
+    if row.is_deferred_item:
+        return QueueWait.DEFERRED
+    if wait_state.is_admin_paused:
+        return QueueWait.PAUSED_BY_ADMIN
+    if wait_state.is_brake_active:
+        return QueueWait.SLOWED_DOWN
+    if wait_state.is_recovering:
+        return QueueWait.ONE_AT_A_TIME
+    if wait_state.is_at_own_limit:
+        return QueueWait.YOUR_LIMIT
+    return QueueWait.WAITING_TURN
 
 
 def _order_by_projection(rows: list[DownloadRow]) -> list[DownloadRow]:

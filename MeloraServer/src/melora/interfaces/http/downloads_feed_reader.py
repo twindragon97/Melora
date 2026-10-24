@@ -65,6 +65,9 @@ class DownloadsFeedReader:
                 failed_jobs=await acquisition_store.list_own_failed_jobs(
                     connection, user_id=user_id
                 ),
+                wait_state=await acquisition_store.read_instance_wait_state(
+                    connection, user_id=user_id
+                ),
             )
             open_attempts = await self._open_attempts_of_downloading(connection, rows, attempts)
             current_keys = {row_key(row) for row in rows}

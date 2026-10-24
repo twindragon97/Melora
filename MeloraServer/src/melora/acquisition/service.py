@@ -228,6 +228,8 @@ class OwnDownloadSources:
     failed_jobs: list[store.FailedJob]
     #: Intentos de los jobs de `live_jobs` con aviso en la caché, misma foto.
     attempts: Mapping[uuid.UUID, store.JobAttempts] = field(default_factory=dict)
+    #: Una lectura de la instancia por petición, para `queue_wait` de todas las filas.
+    wait_state: store.InstanceWaitState = field(default_factory=store.InstanceWaitState)
 
 
 @dataclass(frozen=True, slots=True)
@@ -869,6 +871,9 @@ class AcquisitionService:
                         connection, user_id=user_id
                     ),
                     failed_jobs=await store.list_own_failed_jobs(connection, user_id=user_id),
+                    wait_state=await store.read_instance_wait_state(
+                        connection, user_id=user_id
+                    ),
                 )
         except SQLAlchemyError as exc:
             raise DatabaseUnavailableError("No se pudo leer las descargas.") from exc

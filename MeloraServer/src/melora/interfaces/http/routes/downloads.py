@@ -259,6 +259,7 @@ def _download_list_row_body(
     body["failure_class"] = row.failure_class
     body["queue_position"] = row.queue_position
     body["reprioritizable"] = row.is_reprioritizable
+    body["queue_wait"] = None if row.queue_wait is None else row.queue_wait.value
     if row.display_snapshot is not None:
         body["display_snapshot"] = row.display_snapshot
     else:
@@ -611,6 +612,7 @@ def build_downloads_router(
                 batch_items=sources.batch_items,
                 open_picks=sources.open_picks,
                 failed_jobs=sources.failed_jobs,
+                wait_state=sources.wait_state,
             )
             if view == "summary":
                 return JSONResponse(

@@ -1285,3 +1285,92 @@ async def find_own_previous_failures(
         )
     ).all()
     return frozenset(row.track_id for row in rows)
+
+
+# --- Texto de espera de Downloads (M15 S8b, ADR-0028 §5 U10) ---------------
+
+
+@dataclass(frozen=True, slots=True)
+class InstanceWaitState:
+    """Lo que `queue_wait` necesita saber de la instancia, leído una vez.
+
+    Sólo booleanos y un entero propio: nada que cuantifique o identifique a otros
+    usuarios (ADR-0005 §5.8). Por defecto, la instancia sin pausa ni freno y sin
+    descargas propias en curso.
+    """
+
+    is_admin_paused: bool = False
+    #: `brake_until > now()`: el planificador no arranca nada.
+    is_brake_active: bool = False
+    #: Freno terminado pero con escalada vigente: `cap` vale 1 (D-236).
+    is_recovering: bool = False
+    #: Jobs propios `downloading`/`validating` con solicitud `active`.
+    own_in_flight: int = 0
+    #: `max(1, floor(cap * per_user_slot_share))`, con `cap` como en `0037`.
+    per_user_cap: int = 1
+
+    @property
+    def is_at_own_limit(self) -> bool:
+        return self.own_in_flight >= self.per_user_cap
+
+
+# Replica de `0037_download_scheduler_claim`: el olvido perezoso de la escalada
+# (paso 2), la pausa de instancia y el freno activo (paso 3) y `per_user_cap`.
+# Si el olvido ya procede pero nadie ha reclamado aún, el freno cuenta como
+# apagado, igual que haría el planificador al reclamar. Reloj: `now()` de la base.
+_READ_INSTANCE_WAIT_STATE_SQL = text(
+    """
+    WITH state AS (
+        SELECT
+            scheduler.admin_paused_at IS NOT NULL AS is_admin_paused,
+            COALESCE(scheduler.brake_until > now(), false) AS is_brake_active,
+            (
+                scheduler.brake_level > 0
+                AND NOT COALESCE(
+                    scheduler.brake_until <= now()
+                    AND now() - greatest(scheduler.brake_until, scheduler.last_signal_at)
+                        >= make_interval(secs => scheduler.brake_decay_s),
+                    false
+                )
+            ) AS is_recovering,
+            scheduler.max_parallel_jobs,
+            scheduler.per_user_slot_share
+        FROM public.acquisition_scheduler AS scheduler
+        WHERE scheduler.id = 1
+    )
+    SELECT
+        state.is_admin_paused,
+        state.is_brake_active,
+        state.is_recovering,
+        greatest(1, floor(
+            (CASE WHEN state.is_recovering THEN 1 ELSE state.max_parallel_jobs END)
+            * state.per_user_slot_share
+        ))::integer AS per_user_cap,
+        (
+            SELECT count(*)
+            FROM public.job_requester AS requester
+            JOIN public.acquisition_job AS job ON job.id = requester.job_id
+            WHERE requester.user_id = :user_id
+              AND requester.state = 'active'
+              AND job.state IN ('downloading', 'validating')
+              AND job.admin_priority IS NULL
+        )::integer AS own_in_flight
+    FROM state
+    """
+)
+
+
+async def read_instance_wait_state(
+    connection: AsyncConnection, *, user_id: uuid.UUID
+) -> InstanceWaitState:
+    """Una sola lectura por petición, no una por fila."""
+    row = (await connection.execute(_READ_INSTANCE_WAIT_STATE_SQL, {"user_id": user_id})).one_or_none()
+    if row is None:
+        return InstanceWaitState()
+    return InstanceWaitState(
+        is_admin_paused=row.is_admin_paused,
+        is_brake_active=row.is_brake_active,
+        is_recovering=row.is_recovering,
+        own_in_flight=row.own_in_flight,
+        per_user_cap=row.per_user_cap,
+    )
