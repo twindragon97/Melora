@@ -428,15 +428,20 @@ class DownloadSyncStore extends Notifier<DownloadSyncState> {
     required List<Map<String, Object?>> bulks,
     required DownloadRowsSummary? summary,
     bool alwaysTouchesRows = false,
+    bool alwaysTouchesBulks = false,
     Set<String> answeredKeys = const <String>{},
     bool? pausedByYou,
   }) {
     final DownloadSyncState before = state;
     final bool rowsAdmitted =
-        (alwaysTouchesRows || upserts.isNotEmpty || removed.isNotEmpty) &&
+        (alwaysTouchesRows ||
+            pausedByYou != null ||
+            upserts.isNotEmpty ||
+            removed.isNotEmpty) &&
         _admits(version, before.rowsFloor);
     final bool bulksAdmitted =
-        bulks.isNotEmpty && _admits(version, before.bulksFloor);
+        (alwaysTouchesBulks || bulks.isNotEmpty) &&
+        _admits(version, before.bulksFloor);
     final bool summaryAdmitted =
         summary != null && _admits(version, before.summaryFloor);
 
@@ -500,7 +505,7 @@ class DownloadSyncStore extends Notifier<DownloadSyncState> {
           ? before.structuralRevision + 1
           : before.structuralRevision,
       resyncRevision: before.resyncRevision,
-      pausedByYou: _admits(version, before.rowsFloor)
+      pausedByYou: rowsAdmitted
           ? (pausedByYou ?? before.pausedByYou)
           : before.pausedByYou,
     );
@@ -512,7 +517,7 @@ class DownloadSyncStore extends Notifier<DownloadSyncState> {
   /// cambia.
   void applyPauseResponse({required int? version, required bool pausedByYou}) {
     final bool isAdmitted = _admits(version, state.rowsFloor);
-    applyActionResponse(version: version, rows: true);
+    applyActionResponse(version: version, rows: true, touchesBulks: true);
     if (isAdmitted) {
       state = state.copyWith(pausedByYou: pausedByYou);
     }
@@ -534,6 +539,7 @@ class DownloadSyncStore extends Notifier<DownloadSyncState> {
     required int? version,
     String? answeredKey,
     bool rows = false,
+    bool touchesBulks = false,
     List<DownloadListRow> upserts = const <DownloadListRow>[],
     List<RemovedDownloadRow> removed = const <RemovedDownloadRow>[],
     List<Map<String, Object?>> bulks = const <Map<String, Object?>>[],
@@ -545,6 +551,7 @@ class DownloadSyncStore extends Notifier<DownloadSyncState> {
       bulks: bulks,
       summary: null,
       alwaysTouchesRows: rows,
+      alwaysTouchesBulks: touchesBulks,
       answeredKeys: <String>{?answeredKey, ?_identifiedKeyOf(answeredKey)},
     );
   }

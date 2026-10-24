@@ -99,7 +99,11 @@ Future<void> _rotate(
       case RotateSuccess(:final response):
         container
             .read(downloadSyncStoreProvider.notifier)
-            .applyActionResponse(version: response.version, rows: true);
+            .applyActionResponse(
+              version: response.version,
+              rows: true,
+              touchesBulks: true,
+            );
       case RotateFailure(:final code):
         // La fila cambió entretanto y el canal la corrige: sin aviso.
         if (code != DownloadQueueErrorCode.notQueued &&

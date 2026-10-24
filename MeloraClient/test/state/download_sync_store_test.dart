@@ -1023,6 +1023,47 @@ void main() {
     });
   });
 
+  group('suelos de la etiqueta y de los lotes (M15 F11)', () {
+    test('R4-M4: un changed que solo trae paused_by_you sube el suelo de '
+        'filas, y una lectura vieja no la devuelve', () {
+      store().applyChanged(
+        version: 10,
+        upserts: const <DownloadListRow>[],
+        removed: const <RemovedDownloadRow>[],
+        bulks: const <Map<String, Object?>>[],
+        summary: null,
+        pausedByYou: true,
+      );
+      expect(current().pausedByYou, isTrue);
+      expect(current().rowsFloor, 10);
+
+      store().applySnapshot(
+        version: 9,
+        rows: const <DownloadListRow>[],
+        summary: const DownloadRowsSummary(),
+        pausedByYou: false,
+      );
+      expect(current().pausedByYou, isTrue);
+    });
+
+    test('R4-M3: tras una rotacion v10, los lotes v9 se rechazan', () {
+      store().applyActionResponse(version: 10, rows: true, touchesBulks: true);
+      expect(current().bulksFloor, 10);
+
+      store().applyChanged(
+        version: 9,
+        upserts: const <DownloadListRow>[],
+        removed: const <RemovedDownloadRow>[],
+        bulks: <Map<String, Object?>>[
+          <String, Object?>{'id': 'b1'},
+        ],
+        summary: null,
+      );
+      expect(current().bulks, isEmpty);
+      expect(current().bulksFloor, 10);
+    });
+  });
+
   group('canal', () {
     test('foto, progreso y cambio viejo del canal llegan al almacén', () async {
       final StreamController<RealtimeEvent> events =
