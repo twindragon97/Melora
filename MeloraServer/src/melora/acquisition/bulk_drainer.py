@@ -342,9 +342,10 @@ class BulkDrainer:
         self, lock_connection: AsyncConnection, candidates: list[DrainCandidate], result: DrainTurnResult
     ) -> None:
         """Hasta `batch` items por turno, **un item por usuario y vuelta**
-        (reparto barato; la equidad de verdad es M15). Cada usuario va por lote
-        más antiguo y `position`. Si la cuota de un usuario sigue llena, el
+        (reparto barato; la equidad de verdad es M15). Si la cuota de un usuario sigue llena, el
         resto de sus items no se intenta este turno: seguirían igual de llenos.
+        Los usuarios entran al reparto por `_user_start_order`; dentro de cada
+        uno el orden es el de `_in_admission_order`.
 
         Un solo presupuesto para admisión, identidad y materialización: un item
         cuesta una unidad sea cual sea su paso. Separarlos dejaría a un lote
@@ -355,8 +356,10 @@ class BulkDrainer:
         que este limitó el ritmo, se saltan **sin gastar presupuesto**.
         """
         queues: dict[uuid.UUID, list[DrainCandidate]] = {}
-        for candidate in sorted(candidates, key=_drain_order):
+        for candidate in sorted(candidates, key=_user_start_order):
             queues.setdefault(candidate.user_id, []).append(candidate)
+        for queue in queues.values():
+            queue[:] = _in_admission_order(queue)
         queues = self._rotated_after_last_served(queues)
 
         budget = self._settings.batch
@@ -1029,8 +1032,27 @@ def _needs_provider(item: BulkItemSnapshot) -> bool:
     )
 
 
-def _drain_order(candidate: DrainCandidate) -> tuple[datetime, int]:
+def _user_start_order(candidate: DrainCandidate) -> tuple[datetime, int]:
+    """Solo fija en que orden entran los usuarios al reparto (equidad entre
+    usuarios, sin cambios); el orden dentro de cada usuario es otro.
+    """
     return (candidate.bulk_created_at, candidate.item.position)
+
+
+def _in_admission_order(candidates: list[DrainCandidate]) -> list[DrainCandidate]:
+    """Orden de ADR-0028 5.2/5.3 para las diferidas, el mismo del `#n` de
+    Downloads: `(position, lote mas reciente, bulk.id, item.created_at, item.id)`.
+    Asi el numero que ve el usuario es el orden real de admision. Ordena en
+    pasadas estables de la clave menos a la mas significativa porque la fecha
+    del lote va descendente.
+    """
+    ordered = sorted(candidates, key=lambda c: (c.item.created_at, c.item.id))
+    ordered.sort(key=lambda c: c.item.bulk_id)
+    ordered.sort(key=lambda c: c.bulk_created_at, reverse=True)
+    # Estable: `reverse=True` conserva el orden relativo de los empates, asi
+    # que bulk.id sigue ascendente dentro de una misma fecha.
+    ordered.sort(key=lambda c: c.item.position)
+    return ordered
 
 
 def _count_admission(result: DrainTurnResult, state: BulkItemState) -> None:

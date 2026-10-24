@@ -460,7 +460,7 @@ async def test_con_batch_uno_la_ventana_sql_toma_la_position_mas_baja(
     test_db_env: Settings, world: _World
 ) -> None:
     """Con `batch=1` el límite por usuario (`user_rank <= 1`) se aplica en SQL,
-    antes de que `_drain_order` reordene en Python: aquí sí importa el
+    antes de que `_in_admission_order` reordene en Python: aquí sí importa el
     `ORDER BY` de `list_due_deferred_items`.
     """
     user = await _insert_user(test_db_env, "ventana")

@@ -595,6 +595,21 @@ async def test_the_cursor_rotates_past_a_user_that_has_no_candidates_any_more(
     assert list(rotated) == [third, first]
 
 
+def test_deferred_items_of_two_bulks_are_admitted_in_the_order_of_adr_0028_5_2() -> None:
+    """Mismo usuario, dos lotes con posiciones solapadas: primero `position`, y a
+    igual posicion el lote mas reciente (el mismo orden del `#n` de Downloads).
+    """
+    user = uuid.uuid4()
+    older = _candidate(user, bulk_age_minutes=10, position=0)
+    newer = _candidate(user, bulk_age_minutes=1, position=0)
+    older_second = _candidate(user, bulk_age_minutes=10, position=1)
+    newer_second = _candidate(user, bulk_age_minutes=1, position=1)
+
+    ordered = module._in_admission_order([older_second, older, newer_second, newer])
+
+    assert ordered == [newer, older, newer_second, older_second]
+
+
 async def test_needs_pick_dismissed_fails_and_open_is_left(world: _World) -> None:
     user = world.register_user()
     dismissed = _candidate(user, item=_item(state=BulkItemState.NEEDS_PICK))

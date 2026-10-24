@@ -696,7 +696,7 @@ async def list_due_deferred_items(
 ) -> list[DrainCandidate]:
     """Items `deferred(quota|daily_cap)` con pista del catálogo y
     `next_attempt_at` vencido, de lotes activos. Como mucho `per_user_limit` por
-    usuario, por lote más antiguo y `position`: con reparto de uno por vuelta,
+    usuario, en el orden de ADR-0028 5.2 (`position`, lote más reciente): con reparto de uno por vuelta,
     nadie puede consumir más que el tamaño del turno.
     """
     result = await connection.execute(
@@ -706,7 +706,8 @@ async def list_due_deferred_items(
                 SELECT {_ITEM_COLUMNS}, {_DRAIN_EXTRA_COLUMNS},
                        row_number() OVER (
                            PARTITION BY bulk.user_id
-                           ORDER BY bulk.created_at, item.position
+                           ORDER BY item.position, bulk.created_at DESC, bulk.id,
+                                    item.created_at, item.id
                        ) AS user_rank
                 FROM bulk_download_item AS item
                 JOIN bulk_download_request AS bulk ON bulk.id = item.bulk_id
@@ -740,7 +741,8 @@ async def list_due_provider_items(
                 SELECT {_ITEM_COLUMNS}, {_DRAIN_EXTRA_COLUMNS},
                        row_number() OVER (
                            PARTITION BY bulk.user_id
-                           ORDER BY bulk.created_at, item.position
+                           ORDER BY item.position, bulk.created_at DESC, bulk.id,
+                                    item.created_at, item.id
                        ) AS user_rank
                 FROM bulk_download_item AS item
                 JOIN bulk_download_request AS bulk ON bulk.id = item.bulk_id
