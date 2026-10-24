@@ -161,6 +161,8 @@ class _World:
         # F6b: reabrir el lote `finished` de un pick que se admite.
         self.can_reopen = True
         self.reopened: list[uuid.UUID] = []
+        # F2: usuarios con `paused_at` puesto en el momento de la admisión.
+        self.paused_users: set[uuid.UUID] = set()
 
     def register_user(self, *, status: str = "active", can_download: bool = True) -> uuid.UUID:
         user_id = uuid.uuid4()
@@ -342,6 +344,11 @@ def world(monkeypatch: pytest.MonkeyPatch) -> _World:
     monkeypatch.setattr(
         module, "matching_store", SimpleNamespace(confirmed_identity_of=confirmed_identity_of)
     )
+
+    async def read_is_paused(connection: Any, *, user_id: uuid.UUID) -> bool | None:
+        return True if user_id in world.paused_users else None
+
+    monkeypatch.setattr(module, "own_pause", SimpleNamespace(read_is_paused=read_is_paused))
     return world
 
 
@@ -646,6 +653,56 @@ async def test_deferred_item_with_room_becomes_active(world: _World) -> None:
     assert transition["to_state"] is BulkItemState.ACTIVE
     assert transition["job_id"] == job_id
     assert result.admitted == 1
+
+
+async def test_deferred_item_of_a_user_paused_at_admission_time_is_left_untouched(
+    world: _World,
+) -> None:
+    user = world.register_user()
+    candidate = _candidate(user)
+    world.due = [candidate]
+    _track_with_admission(world, candidate, _active_job(uuid.uuid4()))
+    world.paused_users.add(user)
+
+    result = await _drainer(world).run_turn()
+
+    assert world.transitions == []
+    assert world.postponed == []
+    assert world.admitted_item_positions == []
+    assert result.admitted == 0
+    assert result.errors == 0
+
+
+async def test_materialization_of_a_user_paused_meanwhile_admits_and_assigns_nothing(
+    world: _World,
+) -> None:
+    candidate = _materializable(world)
+    world.paused_users.add(candidate.user_id)
+
+    result = await _drainer(world).run_turn()
+
+    assert "materialize" not in world.events
+    assert "assign" not in world.events
+    assert "admit" not in world.events
+    assert world.transitions == []
+    assert world.postponed == []
+    assert result.admitted == 0
+    assert result.errors == 0
+
+
+async def test_only_the_paused_user_is_skipped_at_admission(world: _World) -> None:
+    paused = world.register_user()
+    active = world.register_user()
+    paused_candidate = _candidate(paused)
+    active_candidate = _candidate(active)
+    world.due = [paused_candidate, active_candidate]
+    _track_with_admission(world, paused_candidate, _active_job(uuid.uuid4()))
+    _track_with_admission(world, active_candidate, _active_job(uuid.uuid4()))
+    world.paused_users.add(paused)
+
+    await _drainer(world).run_turn()
+
+    assert world.admitted_item_positions == [active_candidate.item.track_id]
 
 
 @pytest.mark.parametrize("scenario", ["no_permission", "disabled", "gone"])

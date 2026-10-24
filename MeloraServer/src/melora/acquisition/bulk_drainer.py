@@ -33,7 +33,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
-from melora.acquisition import bulk_store, store
+from melora.acquisition import bulk_store, own_pause, store
 from melora.acquisition.bulk_service import admit_track
 from melora.acquisition.bulk_store import BulkItemSnapshot, DrainCandidate
 from melora.acquisition.models import (
@@ -483,6 +483,18 @@ class BulkDrainer:
             return False
         return has_permission(effective.permissions, Permission.DOWNLOADS_REQUEST)
 
+    async def _is_paused_under_key_5(
+        self, connection: AsyncConnection, user_id: uuid.UUID
+    ) -> bool:
+        """ADR-0028 §1: una diferida de un usuario en pausa sigue en pausa. El
+        filtro del listado se evaluó antes de la clave 5 y la identidad o la
+        materialización pueden tardar una llamada entera al proveedor; pausar
+        también toma la clave 5, así que esta lectura simple ya es firme. Sin
+        fila de planificador, no está en pausa. El item se deja como estaba y no
+        cuenta intento.
+        """
+        return bool(await own_pause.read_is_paused(connection, user_id=user_id))
+
     async def _admit_in_own_transaction(
         self, candidate: DrainCandidate, result: DrainTurnResult
     ) -> bool:
@@ -495,6 +507,8 @@ class BulkDrainer:
                 or current.track_id is None
                 or current.variant_key is None
             ):
+                return False
+            if await self._is_paused_under_key_5(connection, candidate.user_id):
                 return False
             # La identidad pudo tardar hasta una llamada entera al proveedor: el
             # permiso se repite aquí, con el item ya bloqueado.
@@ -716,6 +730,8 @@ class BulkDrainer:
                 or current.state is not candidate.item.state
                 or current.track_id is not None
             ):
+                return False
+            if await self._is_paused_under_key_5(connection, user_id):
                 return False
             # Hubo llamadas al proveedor entre la comprobación del drenador y
             # aquí: el permiso se repite justo antes de gastar el tope.
