@@ -542,7 +542,7 @@ async def test_filas_internas_llevan_display_snapshot_del_catalogo_sin_track() -
     service = _FakeAcquisitionService(
         list_own_downloads_result=[
             _snapshot(),
-            _snapshot(job_id=uuid.uuid4(), track_id=other_track),
+            _snapshot(job_id=uuid.UUID(int=_JOB_ID.int + 1), track_id=other_track),
         ]
     )
     try:

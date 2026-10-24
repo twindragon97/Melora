@@ -117,6 +117,7 @@ def test_el_album_solo_lleva_progreso_en_el_job_propio_descargando() -> None:
         bulk_info=NO_BULK,
         user_states={t.id: EMPTY_USER_STATE for t in album.tracks},
         saved_at=None,
+        user_is_paused=False,
     )
 
     rows = body["items"]  # type: ignore[index]

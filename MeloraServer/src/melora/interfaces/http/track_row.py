@@ -373,8 +373,12 @@ def can_reprioritize_own(
     own_active_job_phase: OwnJobPhase | None,
     own_job_is_rotatable: bool,
     own_batch_item_phase: OwnBatchItemPhase | None,
+    user_is_paused: bool = False,
 ) -> bool:
     """¿Rota algo tocar esta fila? (ADR-0028 §6, spec m15 §1.8).
+
+    Un item diferido de un usuario con `paused_at` es «Paused by you»: `Q` lo
+    excluye y rotarlo da 409, así que tampoco anuncia la acción.
 
     Sólo una fila que se ve `queued`: o su job propio está en cola y su
     solicitud es rotable (activa, con lote, no suelta; la «Paused by you» ya
@@ -386,7 +390,11 @@ def can_reprioritize_own(
         return False
     if own_active_job_phase is OwnJobPhase.QUEUED:
         return own_job_is_rotatable
-    return own_active_job_phase is None and own_batch_item_phase is OwnBatchItemPhase.QUEUED
+    return (
+        own_active_job_phase is None
+        and own_batch_item_phase is OwnBatchItemPhase.QUEUED
+        and not user_is_paused
+    )
 
 
 def available_actions(

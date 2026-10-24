@@ -161,6 +161,7 @@ def test_el_album_de_catalogo_usa_pick_e_item_de_lote_y_conserva_track_list() ->
         ),
         user_states={t.id: EMPTY_USER_STATE for t in (picked, deferred, cancelled)},
         saved_at=None,
+        user_is_paused=False,
     )
 
     assert body["track_list"] == {

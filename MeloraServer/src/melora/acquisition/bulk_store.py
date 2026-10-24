@@ -18,7 +18,7 @@ from __future__ import annotations
 import json
 import uuid
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 
 from sqlalchemy import bindparam, text
@@ -68,6 +68,10 @@ class BulkItemSnapshot:
     next_attempt_at: datetime | None
     created_at: datetime
     resolved_at: datetime | None
+    #: Sólo los llena `list_own_download_items`, para ordenar y numerar Downloads
+    #: (ADR-0028 §5.2/§5.3): `bulk.created_at` y si el dueño tiene `paused_at`.
+    bulk_created_at: datetime | None = None
+    owner_paused: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -1068,7 +1072,10 @@ async def read_job_states(
 
 
 _LIST_OWN_DOWNLOAD_ITEMS_SQL = text(
-    f"SELECT {_ITEM_COLUMNS} "
+    f"SELECT {_ITEM_COLUMNS}, b.created_at AS bulk_created_at, "
+    "  EXISTS (SELECT 1 FROM user_scheduler_state scheduler "
+    "          WHERE scheduler.user_id = b.user_id AND scheduler.paused_at IS NOT NULL) "
+    "    AS owner_paused "
     "FROM bulk_download_item item JOIN bulk_download_request b ON b.id = item.bulk_id "
     "WHERE b.user_id = :user_id AND b.state <> 'cancelled' "
     "  AND item.state IN ('deferred', 'needs_pick', 'failed') "
@@ -1092,7 +1099,12 @@ async def list_own_download_items(
     sí mientras no se purguen (§19.3).
     """
     rows = (await connection.execute(_LIST_OWN_DOWNLOAD_ITEMS_SQL, {"user_id": user_id})).all()
-    return [_item_snapshot(row) for row in rows]
+    return [
+        replace(
+            _item_snapshot(row), bulk_created_at=row.bulk_created_at, owner_paused=row.owner_paused
+        )
+        for row in rows
+    ]
 
 
 _FIND_OWN_LIVE_ITEMS_BY_VIDEO_SQL = text(

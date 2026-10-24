@@ -17,6 +17,10 @@ async def _no_pending(connection: object, *, user_id: uuid.UUID, track_ids: list
     return frozenset()
 
 
+async def _not_paused(connection: object, *, user_id: uuid.UUID):  # type: ignore[no-untyped-def]
+    return False
+
+
 async def _no_items(connection: object, *, user_id: uuid.UUID, track_ids: list[uuid.UUID]):  # type: ignore[no-untyped-def]
     return {}
 
@@ -46,6 +50,7 @@ async def test_intento_fallido_propio_cambia_la_disponibilidad(
     monkeypatch.setattr(module, "find_own_previous_failures", failures)
     monkeypatch.setattr(module, "find_pending_track_ids", _no_pending)
     monkeypatch.setattr(module, "find_own_live_items_by_track", _no_items)
+    monkeypatch.setattr(module, "read_is_paused", _not_paused)
 
     result = await module.load_track_projections(
         object(), user_id=_USER, track_ids=[failed, clean]  # type: ignore[arg-type]
@@ -91,6 +96,7 @@ def _patch_sources(
     monkeypatch.setattr(module, "find_own_previous_failures", no_failures)
     monkeypatch.setattr(module, "find_pending_track_ids", pending_picks)
     monkeypatch.setattr(module, "find_own_live_items_by_track", live_items)
+    monkeypatch.setattr(module, "read_is_paused", _not_paused)
 
 
 async def test_pick_abierto_y_items_de_lote_propios_llegan_a_la_fila(

@@ -122,6 +122,7 @@ def test_cada_fila_del_album_lleva_el_estado_de_su_pista() -> None:
             bare.id: EMPTY_USER_STATE,
         },
         saved_at=None,
+        user_is_paused=False,
     )
 
     first, second = body["items"]  # type: ignore[misc]
@@ -155,4 +156,5 @@ def test_una_pista_sin_estado_cargado_hace_fallar_el_album() -> None:
             bulk_info=NO_BULK,
             user_states={},
             saved_at=None,
+            user_is_paused=False,
         )

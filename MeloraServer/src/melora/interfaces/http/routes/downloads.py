@@ -257,6 +257,8 @@ def _download_list_row_body(
     body["failure_reason"] = row.failure_reason
     body["external_video_id"] = row.external_video_id
     body["failure_class"] = row.failure_class
+    body["queue_position"] = row.queue_position
+    body["reprioritizable"] = row.is_reprioritizable
     if row.display_snapshot is not None:
         body["display_snapshot"] = row.display_snapshot
     else:

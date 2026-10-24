@@ -41,6 +41,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from melora.acquisition.bulk_store import find_own_live_items_by_track
+from melora.acquisition.own_pause import read_is_paused
 from melora.acquisition.service import (
     OwnTrackAcquisitionStates,
     read_own_track_acquisition_states_on,
@@ -291,6 +292,7 @@ def _track_list_item_body(
     pending_pick_track_ids: frozenset[UUID],
     own_batch_items: dict[UUID, list[tuple[str, str | None]]],
     user_state: TrackUserState,
+    user_is_paused: bool,
 ) -> _BuiltRow:
     own_active_job_phase = own_job_phase(own_acquisition_states.active_job_state_for(track.id))
     own_batch_item_phase = strongest_own_item_phase(own_batch_items.get(track.id, []))
@@ -316,6 +318,7 @@ def _track_list_item_body(
             own_active_job_phase=own_active_job_phase,
             own_job_is_rotatable=own_acquisition_states.is_rotatable(track.id),
             own_batch_item_phase=own_batch_item_phase,
+            user_is_paused=user_is_paused,
         ),
     )
     body = track_list_item_body(
@@ -355,6 +358,7 @@ def _album_detail_body(
     bulk_info: ListBulkInfo,
     user_states: dict[UUID, TrackUserState],
     saved_at: datetime | None,
+    user_is_paused: bool,
 ) -> dict[str, object]:
     rows = [
         _track_list_item_body(
@@ -368,6 +372,7 @@ def _album_detail_body(
             # Indexado, no `.get`: `load_user_states` devuelve toda pista pedida,
             # y una que falte es un fallo que debe verse, no un `false` mudo.
             user_state=user_states[track.id],
+            user_is_paused=user_is_paused,
         )
         for position, track in enumerate(detail.tracks, start=1)
     ]
@@ -620,6 +625,9 @@ def build_catalog_router(
                 own_batch_items = await find_own_live_items_by_track(
                     versioned_connection, user_id=session.user_id, track_ids=album_track_ids
                 )
+                user_is_paused = bool(
+                    await read_is_paused(versioned_connection, user_id=session.user_id)
+                )
                 bulk_info = await load_list_bulk_info(
                     versioned_connection, user_id=session.user_id, source=album_source(album_id)
                 )
@@ -644,6 +652,7 @@ def build_catalog_router(
                     bulk_info=bulk_info,
                     user_states=user_states,
                     saved_at=saved_at,
+                    user_is_paused=user_is_paused,
                 ),
             },
         )

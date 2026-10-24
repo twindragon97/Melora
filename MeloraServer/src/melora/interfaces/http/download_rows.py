@@ -19,10 +19,11 @@ from __future__ import annotations
 import uuid
 from collections.abc import Iterable
 from dataclasses import dataclass, replace
+from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 
 from melora.acquisition.bulk_store import BulkItemSnapshot
-from melora.acquisition.models import JobState, is_paused_by_you
+from melora.acquisition.models import JobState, RequesterState, is_paused_by_you
 from melora.acquisition.store import FailedJob, OwnDownloadSnapshot
 from melora.interfaces.http.track_row import (
     OwnBatchItemPhase,
@@ -74,6 +75,14 @@ class DownloadRow:
     resolution_id: uuid.UUID | None
     failure_reason: str | None
     failure_class: str | None
+    #: Clave de orden §5.2 de ADR-0028 si la fila es `queued` y **no** es «Paused
+    #: by you»; `None` en cualquier otra. Interno, no se serializa.
+    queue_order: QueueOrder | None = None
+    #: La fila está en la `Q` de un lote (en cola, con lote, no suelta, no
+    #: «Paused by you»): tocarla rota. Se serializa como `reprioritizable`.
+    is_reprioritizable: bool = False
+    #: `#n` (ADR-0028 §5.3), lo pone `merge_download_rows` al ordenar.
+    queue_position: int | None = None
 
     @property
     def is_paused_by_you(self) -> bool:
@@ -97,9 +106,47 @@ def _key(
     return ("external", external_video_id)
 
 
+#: `(eff_local_rank, bulk ausente, -bulk.created_at, bulk_id presente, bulk_id,
+#: pedida en, desempate)`: `ORDER BY` de ADR-0028 §5.2 con `NULLS LAST` /
+#: `NULLS FIRST` hechos explícitos para que Python ordene igual que Postgres.
+QueueOrder = tuple[int, int, int, int, int, int, int]
+
+_EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
+_MICROSECOND = timedelta(microseconds=1)
+
+
+def _microseconds(moment: datetime | None) -> int:
+    if moment is None:
+        return 0
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=UTC)
+    return (moment - _EPOCH) // _MICROSECOND
+
+
+def _queue_order(
+    *,
+    local_rank: int,
+    bulk_created_at: datetime | None,
+    bulk_id: uuid.UUID | None,
+    requested_at: datetime | None,
+    tiebreak: uuid.UUID,
+) -> QueueOrder:
+    return (
+        local_rank,
+        1 if bulk_created_at is None else 0,
+        -_microseconds(bulk_created_at),
+        0 if bulk_id is None else 1,
+        0 if bulk_id is None else bulk_id.int,
+        _microseconds(requested_at),
+        tiebreak.int,
+    )
+
+
 def _row_from_live_job(snapshot: OwnDownloadSnapshot) -> tuple[RowRung, DownloadRow] | None:
     # D-233: con la solicitud propia `paused` decide la proyección, no el job real.
     paused_by_you = is_paused_by_you(snapshot.requester_state, snapshot.state)
+    # `Q` (ADR-0028 §5.3): solicitud propia `active` sobre un job `queued`.
+    is_in_queue = snapshot.state is JobState.QUEUED and snapshot.requester_state is RequesterState.ACTIVE
     state = JobState.QUEUED if paused_by_you else snapshot.state
     phase = own_job_phase(state)
     if phase is None:
@@ -115,6 +162,16 @@ def _row_from_live_job(snapshot: OwnDownloadSnapshot) -> tuple[RowRung, Download
         resolution_id=None,
         failure_reason=None if paused_by_you else snapshot.failure_reason,
         failure_class=None,
+        queue_order=_queue_order(
+            local_rank=snapshot.eff_local_rank,
+            bulk_created_at=snapshot.eff_bulk_created_at,
+            bulk_id=snapshot.eff_bulk_id,
+            requested_at=snapshot.queue_requested_at,
+            tiebreak=snapshot.job_id,
+        )
+        if is_in_queue
+        else None,
+        is_reprioritizable=is_in_queue and snapshot.is_rotatable,
     )
 
 
@@ -130,6 +187,9 @@ def _row_from_batch_item(item: BulkItemSnapshot) -> tuple[RowRung, DownloadRow] 
     if phase is OwnBatchItemPhase.FAILED:
         failure_class = None if item.failure_class is None else item.failure_class.value
     is_external = item.track_id is None
+    # Un item diferido en cola va en la cola salvo que su dueño esté en pausa
+    # («Paused by you»); `Q` no lo cuenta y rotarlo daría 409 (S6b1).
+    is_in_queue = phase is OwnBatchItemPhase.QUEUED and not item.owner_paused
     return rung, DownloadRow(
         row_state=row_state,
         track_id=item.track_id,
@@ -140,6 +200,18 @@ def _row_from_batch_item(item: BulkItemSnapshot) -> tuple[RowRung, DownloadRow] 
         resolution_id=item.resolution_id if row_state is DownloadRowState.NEEDS_PICK else None,
         failure_reason=None,
         failure_class=failure_class,
+        # Decisión propia: el item no tiene `job_requester`, así que se coloca
+        # como lo haría su lote (`position`, `bulk.created_at`, `bulk.id`).
+        queue_order=_queue_order(
+            local_rank=item.position,
+            bulk_created_at=item.bulk_created_at,
+            bulk_id=item.bulk_id,
+            requested_at=item.created_at,
+            tiebreak=item.id,
+        )
+        if is_in_queue
+        else None,
+        is_reprioritizable=is_in_queue,
     )
 
 
@@ -207,12 +279,33 @@ def merge_download_rows(
             merged[key] = (rung, row)
     # La fila ganadora puede ser un job que no sabe de qué resultado externo
     # vino; el item de lote de la misma clave sí (enmienda M19 §2, S8a).
-    return [
+    rows = [
         row
         if row.external_video_id is not None or key not in known_video_ids
         else replace(row, external_video_id=known_video_ids[key])
         for key, (_, row) in merged.items()
     ]
+    return _order_by_projection(rows)
+
+
+def _order_by_projection(rows: list[DownloadRow]) -> list[DownloadRow]:
+    """Ordena por lo que el usuario ve (D3-A-H.2) y pone `#n`.
+
+    Decisión propia, la mínima: las filas que se ven en cola y no son «Paused by
+    you» (`queue_order`) se reparten **los huecos que ya ocupaban** en el orden de
+    §5.2 de ADR-0028; el resto, incluida toda fila «Paused by you», conserva su
+    sitio, que no depende del estado real de su job. `#n` es el índice 1-based en
+    ese orden.
+    """
+    queued_slots = [index for index, row in enumerate(rows) if row.queue_order is not None]
+    queued_rows = sorted(
+        (rows[index] for index in queued_slots),
+        key=lambda row: row.queue_order,  # type: ignore[arg-type, return-value]
+    )
+    ordered = list(rows)
+    for position, (slot, row) in enumerate(zip(queued_slots, queued_rows, strict=True), start=1):
+        ordered[slot] = replace(row, queue_position=position)
+    return ordered
 
 
 def row_key(row: DownloadRow) -> tuple[object, ...]:

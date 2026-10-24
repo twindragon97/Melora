@@ -18,6 +18,7 @@ import uuid
 import zlib
 from collections.abc import Sequence
 from dataclasses import dataclass
+from datetime import datetime
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
@@ -948,11 +949,25 @@ class OwnDownloadSnapshot:
     #: Estado de la solicitud **de quien mira**. Con `paused` el job real no se
     #: puede enseñar tal cual (D-233): ver `models.is_paused_by_you`.
     requester_state: RequesterState
+    #: Posición de la solicitud propia en la cola (ADR-0028 §5.2). Sólo sirve
+    #: para ordenar y numerar la pantalla Downloads (`download_rows`); los
+    #: valores por defecto son los de una solicitud suelta sin fecha.
+    eff_local_rank: int = -1
+    eff_bulk_created_at: datetime | None = None
+    eff_bulk_id: uuid.UUID | None = None
+    #: `COALESCE(loose_requested_at, requested_at)`.
+    queue_requested_at: datetime | None = None
+    #: Solicitud `active`, con lote y no suelta: rotar su lote la mueve.
+    is_rotatable: bool = False
 
 
 _JOB_SNAPSHOT_COLUMNS_SQL = (
     "j.id AS job_id, j.track_id, j.variant_key, j.state, j.phase, "
-    "j.bytes_done, j.bytes_total, j.failure_reason, jr.state AS requester_state"
+    "j.bytes_done, j.bytes_total, j.failure_reason, jr.state AS requester_state, "
+    "jr.eff_local_rank, jr.eff_bulk_created_at, jr.eff_bulk_id, "
+    "COALESCE(jr.loose_requested_at, jr.requested_at) AS queue_requested_at, "
+    "(jr.state = 'active' AND jr.eff_bulk_id IS NOT NULL "
+    " AND jr.loose_requested_at IS NULL) AS is_rotatable"
 )
 
 
@@ -967,6 +982,11 @@ def _own_download_snapshot(row: object) -> OwnDownloadSnapshot:
         bytes_total=row.bytes_total,  # type: ignore[attr-defined]
         failure_reason=row.failure_reason,  # type: ignore[attr-defined]
         requester_state=RequesterState(row.requester_state),  # type: ignore[attr-defined]
+        eff_local_rank=row.eff_local_rank,  # type: ignore[attr-defined]
+        eff_bulk_created_at=row.eff_bulk_created_at,  # type: ignore[attr-defined]
+        eff_bulk_id=row.eff_bulk_id,  # type: ignore[attr-defined]
+        queue_requested_at=row.queue_requested_at,  # type: ignore[attr-defined]
+        is_rotatable=row.is_rotatable,  # type: ignore[attr-defined]
     )
 
 

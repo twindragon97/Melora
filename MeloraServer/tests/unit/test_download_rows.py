@@ -358,7 +358,7 @@ def test_fila_con_job_conserva_exactamente_las_claves_y_valores_heredados() -> N
     }
     assert set(body) - _LEGACY_KEYS == {
         "row_state", "resolution_id", "external_video_id", "display_snapshot", "failure_class",
-        "attempt", "progress_seq",
+        "attempt", "progress_seq", "queue_position", "reprioritizable",
     }
 
 

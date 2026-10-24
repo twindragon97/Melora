@@ -45,6 +45,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 
 from melora.acquisition.bulk_store import find_own_live_items_by_track
 from melora.acquisition.models import JobState, OwnJobProgress
+from melora.acquisition.own_pause import read_is_paused
 from melora.acquisition.progress_projection import live_progress_of_own_jobs
 from melora.acquisition.store import (
     OwnActiveJob,
@@ -223,6 +224,7 @@ async def load_track_projections(
     own_items = await find_own_live_items_by_track(
         connection, user_id=user_id, track_ids=track_ids
     )
+    user_is_paused = bool(await read_is_paused(connection, user_id=user_id))
     projections: dict[UUID, TrackProjection] = {}
     for track_id in track_ids:
         own_job = own_jobs.get(track_id)
@@ -248,6 +250,7 @@ async def load_track_projections(
                 own_active_job_phase=job_phase,
                 own_job_is_rotatable=own_job is not None and own_job.is_rotatable,
                 own_batch_item_phase=batch_phase,
+                user_is_paused=user_is_paused,
             ),
             download_progress=own_progress.get(track_id),
         )

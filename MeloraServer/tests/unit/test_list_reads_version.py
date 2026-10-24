@@ -231,6 +231,10 @@ async def test_get_album_lleva_version_y_lee_el_estado_de_descarga_en_su_transac
         trace.read_on["picks"] = connection
         return frozenset()
 
+    async def fake_paused(connection, *, user_id):  # type: ignore[no-untyped-def]
+        trace.read_on["paused"] = connection
+        return False
+
     async def fake_batch_items(connection, *, user_id, track_ids):  # type: ignore[no-untyped-def]
         trace.read_on["batch_items"] = connection
         return {}
@@ -244,6 +248,7 @@ async def test_get_album_lleva_version_y_lee_el_estado_de_descarga_en_su_transac
     monkeypatch.setattr(catalog_module, "read_own_track_acquisition_states_on", fake_acquisition)
     monkeypatch.setattr(catalog_module, "find_pending_track_ids", fake_picks)
     monkeypatch.setattr(catalog_module, "find_own_live_items_by_track", fake_batch_items)
+    monkeypatch.setattr(catalog_module, "read_is_paused", fake_paused)
     app = FastAPI()
     app.include_router(
         catalog_module.build_catalog_router(
@@ -269,6 +274,7 @@ async def test_get_album_lleva_version_y_lee_el_estado_de_descarga_en_su_transac
         "acquisition": trace.versioned_connection,
         "picks": trace.versioned_connection,
         "batch_items": trace.versioned_connection,
+        "paused": trace.versioned_connection,
         "bulk_info": trace.versioned_connection,
     }
 

@@ -68,6 +68,7 @@ def _row(track: AlbumTrack) -> dict[str, object]:
         pending_pick_track_ids=frozenset(),
         own_batch_items={},
         user_state=EMPTY_USER_STATE,
+        user_is_paused=False,
     )
     return built.body
 
