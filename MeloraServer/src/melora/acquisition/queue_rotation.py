@@ -6,15 +6,16 @@ nueva **el mismo multiconjunto de `position`** que tenía `Q`; lo que está fuer
 de `Q` no se mueve. Tocar el primero de `Q` no escribe nada.
 
 Dos entradas: por item del lote (`bulk_id` + `track_id`) y por fila de descargas
-(`job_id`), que resuelve el lote que gobierna su rango (`eff_bulk_id`). Todo va
-bajo la clave 5 y en el orden de bloqueos de ADR-0028 §2.5: items -> solicitudes
--> lote. Sin HTTP ni limitador: son S6b2.
+(`job_id`), que resuelve el lote que gobierna su rango (`eff_bulk_id`). Toda
+rotación que escribe va bajo la clave 5 y en el orden de bloqueos de ADR-0028
+§2.5: items -> solicitudes -> lote; tocar el primero se resuelve antes, sin clave
+ni bloqueos (R-L2). Sin HTTP ni limitador: son S6b2.
 """
 
 from __future__ import annotations
 
 import uuid
-from collections.abc import Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 
 from sqlalchemy import bindparam, text
@@ -243,6 +244,15 @@ async def bump_revision(
     return int(await connection.scalar(_BUMP_REVISION_SQL, {"bulk_id": bulk_id, "user_id": user_id}))
 
 
+@dataclass(frozen=True, slots=True)
+class _Target:
+    """Lote a rotar, su `revision` y los items que el toque puede referirse."""
+
+    bulk_id: uuid.UUID
+    revision: int
+    candidate_item_ids: Sequence[uuid.UUID]
+
+
 class QueueRotationService:
     def __init__(self, *, engine: AsyncEngine) -> None:
         self._engine = engine
@@ -257,8 +267,7 @@ class QueueRotationService:
         `DatabaseUnavailableError`.
         """
         try:
-            async with self._engine.begin() as connection:
-                await store.lock_active_request_quota(connection, user_id=user_id)
+            async def resolve(connection: AsyncConnection) -> _Target:
                 revision = await read_active_bulk_revision(
                     connection, user_id=user_id, bulk_id=bulk_id
                 )
@@ -269,13 +278,10 @@ class QueueRotationService:
                 )
                 if not candidates:
                     raise BulkNotFoundError(f"La pista {track_id} no es un item del lote.")
-                revision = await self._rotate(
-                    connection,
-                    user_id=user_id,
-                    bulk_id=bulk_id,
-                    candidate_item_ids=candidates,
-                    revision=revision,
-                )
+                return _Target(bulk_id=bulk_id, revision=revision, candidate_item_ids=candidates)
+
+            async with self._engine.begin() as connection:
+                revision = await self._rotate(connection, user_id=user_id, resolve=resolve)
             return await self._with_version(user_id=user_id, revision=revision)
         except SQLAlchemyError as exc:
             raise DatabaseUnavailableError("No se pudo reordenar la descarga masiva.") from exc
@@ -291,8 +297,7 @@ class QueueRotationService:
         fuera de `Q`), `DatabaseUnavailableError`.
         """
         try:
-            async with self._engine.begin() as connection:
-                await store.lock_active_request_quota(connection, user_id=user_id)
+            async def resolve(connection: AsyncConnection) -> _Target:
                 requester = await read_own_requester(connection, user_id=user_id, job_id=job_id)
                 if requester is None:
                     raise DownloadRequestNotFoundError(f"No hay solicitud propia sobre {job_id}.")
@@ -310,13 +315,14 @@ class QueueRotationService:
                 )
                 if revision is None:
                     raise NotInBulkError(f"El lote que gobierna {job_id} ya no está activo.")
-                revision = await self._rotate(
-                    connection,
-                    user_id=user_id,
+                return _Target(
                     bulk_id=requester.governing_bulk_id,
-                    candidate_item_ids=[item_id],
                     revision=revision,
+                    candidate_item_ids=[item_id],
                 )
+
+            async with self._engine.begin() as connection:
+                revision = await self._rotate(connection, user_id=user_id, resolve=resolve)
             return await self._with_version(user_id=user_id, revision=revision)
         except SQLAlchemyError as exc:
             raise DatabaseUnavailableError("No se pudo reordenar la descarga.") from exc
@@ -326,30 +332,47 @@ class QueueRotationService:
         connection: AsyncConnection,
         *,
         user_id: uuid.UUID,
-        bulk_id: uuid.UUID,
-        candidate_item_ids: Sequence[uuid.UUID],
-        revision: int,
+        resolve: Callable[[AsyncConnection], Awaitable[_Target]],
     ) -> int:
-        """Aplica la rotación y devuelve la `revision` resultante (la actual,
-        sin escribir nada, si el tocado ya es el primero de `Q`).
+        """Aplica la rotación y devuelve la `revision` resultante.
+
+        Tocar el primero de `Q` no escribe ni toma la clave 5 ni bloquea filas
+        (ADR-0028 §5.1, §6): se decide con una lectura sin bloqueos. Si no es el
+        primero, se toma la clave 5 y se vuelve a resolver y leer bajo ella,
+        porque el estado pudo cambiar; ahí el tocado aún puede haber pasado a ser
+        el primero y entonces tampoco se escribe.
         """
-        await lock_bulk_rows(connection, user_id=user_id, bulk_id=bulk_id)
-        queue = await read_queue(connection, user_id=user_id, bulk_id=bulk_id)
-        candidates = set(candidate_item_ids)
-        tapped = next(
-            (item for item in queue if item.item_id in candidates and not item.is_loose), None
-        )
-        if tapped is None:
-            raise NotQueuedError("El item no está en la cola de descargas.")
+        target = await resolve(connection)
+        queue, tapped = await self._read_tapped(connection, user_id, target)
+        if queue[0].item_id == tapped.item_id:
+            return target.revision
+        await store.lock_active_request_quota(connection, user_id=user_id)
+        target = await resolve(connection)
+        await lock_bulk_rows(connection, user_id=user_id, bulk_id=target.bulk_id)
+        queue, tapped = await self._read_tapped(connection, user_id, target)
         new_positions = rotate_positions(queue, tapped.item_id)
         if not new_positions:
-            return revision
+            return target.revision
+        bulk_id = target.bulk_id
         await write_positions(connection, bulk_id=bulk_id, new_positions=new_positions)
         moved_job_ids = [
             item.job_id for item in queue if item.item_id in new_positions and item.job_id
         ]
         await store.recompute_effective_rank(connection, user_id=user_id, job_ids=moved_job_ids)
         return await bump_revision(connection, user_id=user_id, bulk_id=bulk_id)
+
+    async def _read_tapped(
+        self, connection: AsyncConnection, user_id: uuid.UUID, target: _Target
+    ) -> tuple[list[QueueItem], QueueItem]:
+        """`Q` y el item tocado en ella; `NotQueuedError` si no está."""
+        queue = await read_queue(connection, user_id=user_id, bulk_id=target.bulk_id)
+        candidates = set(target.candidate_item_ids)
+        tapped = next(
+            (item for item in queue if item.item_id in candidates and not item.is_loose), None
+        )
+        if tapped is None:
+            raise NotQueuedError("El item no está en la cola de descargas.")
+        return queue, tapped
 
     async def _with_version(self, *, user_id: uuid.UUID, revision: int) -> RotationResult:
         """La versión se lee tras el `COMMIT`: los disparadores que la suben son

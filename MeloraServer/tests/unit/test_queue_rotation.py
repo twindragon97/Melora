@@ -261,3 +261,68 @@ async def test_row_rotation_rotates_the_governing_bulk(monkeypatch: pytest.Monke
 
     assert (result.revision, result.version) == (5, 9)
     assert world.calls["write_positions"].await_args.kwargs["bulk_id"] == world.bulk_id
+
+
+async def test_rotating_the_first_item_takes_no_key_and_no_row_locks(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    world = _World(monkeypatch)
+    queue = [_item(0), _item(1)]
+    world.queue = queue
+    world.patch(module, "read_item_ids_of_track", [queue[0].item_id])
+
+    await world.service.rotate_bulk_item(
+        user_id=world.user_id, bulk_id=world.bulk_id, track_id=uuid.uuid4()
+    )
+
+    # `lock_bulk_rows` es lo único que ejecuta FOR UPDATE.
+    for name in ("lock_active_request_quota", "lock_bulk_rows"):
+        assert world.calls[name].await_count == 0
+
+    world.log.clear()
+    world.patch(
+        module, "read_own_requester", OwnRequester(is_paused=False, governing_bulk_id=world.bulk_id)
+    )
+    world.patch(module, "read_governing_item_id", queue[0].item_id)
+    result = await world.service.rotate_download_row(user_id=world.user_id, job_id=uuid.uuid4())
+
+    assert (result.revision, result.version) == (4, 9)
+    assert "lock_active_request_quota" not in world.log
+    assert "lock_bulk_rows" not in world.log
+    assert "write_positions" not in world.log
+
+
+async def test_rotating_the_second_item_takes_the_key_and_writes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    world = _World(monkeypatch)
+    queue = [_item(0), _item(1)]
+    world.queue = queue
+    world.patch(module, "read_item_ids_of_track", [queue[1].item_id])
+
+    await world.service.rotate_bulk_item(
+        user_id=world.user_id, bulk_id=world.bulk_id, track_id=uuid.uuid4()
+    )
+
+    assert world.calls["lock_active_request_quota"].await_count == 1
+    assert world.calls["lock_bulk_rows"].await_count == 1
+    assert world.calls["write_positions"].await_count == 1
+
+
+async def test_if_the_tapped_item_becomes_first_under_the_key_nothing_is_written(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    world = _World(monkeypatch)
+    tapped, other = _item(1), _item(0)
+    reads = iter([[other, tapped], [tapped, other]])
+    world.patch(module, "read_queue", lambda *a, **k: next(reads))
+    world.patch(module, "read_item_ids_of_track", [tapped.item_id])
+
+    result = await world.service.rotate_bulk_item(
+        user_id=world.user_id, bulk_id=world.bulk_id, track_id=uuid.uuid4()
+    )
+
+    assert (result.revision, result.version) == (4, 9)
+    assert world.calls["lock_active_request_quota"].await_count == 1
+    for name in ("write_positions", "bump_revision", "recompute_effective_rank"):
+        assert world.calls[name].await_count == 0
