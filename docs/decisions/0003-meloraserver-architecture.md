@@ -240,3 +240,9 @@ comparten `worker_id`, el `attempt_no` es lo que los distingue. El informe admit
 intento** (`job_attempt.scheduler_outcome`). Sus `RAISE` llevan mensajes constantes, sin datos de
 usuario ni argumentos. El propietario de las funciones no puede ser superusuario (la migración lo
 comprueba).
+
+## Enmienda 2026-10-24 (M15, revisión final): frontera 12
+
+La frontera 12 («el origen es una etiqueta de procedencia, nunca una rama de comportamiento») tiene una
+excepción declarada: `store.LOOSE_ORIGINS` decide si una solicitud es suelta (ADR-0028 §5.2, D-228) y si
+volver a pedir una pista en pausa la reanuda (D-239). Ver la enmienda del mismo día en ADR-0005.

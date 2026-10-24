@@ -369,7 +369,8 @@ está roto» cuando no lo está. El fallo más probable del sistema tratado como
 más grave.
 
 **Se clasifica `rate_limited`**, y no `transient`, por lo que dice ADR-0005 §8:
-`RateLimited` reintenta con **suelo alto** (5 min) y *«no cuenta como intento de
+`RateLimited` reintenta con **suelo alto** (5 min; **retirado en M15**, S5: ahora frena
+la instancia el freno de ADR-0028 §4) y *«no cuenta como intento de
 calidad: se limita por separado para no agotar los intentos por culpa del
 proveedor»*. Eso describe el anti-bot exactamente: no es un fallo de red
 cualquiera, es el origen pidiendo que bajemos el ritmo.

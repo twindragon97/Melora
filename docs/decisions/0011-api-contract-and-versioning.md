@@ -649,3 +649,36 @@ responde además `200 nothing_missing` y `409 bulk.deferral_not_acknowledged
 /me/bulk-downloads/preview`, sin efectos. `reorder` llega en M15. `Idempotency-Key`
 no se usa en M14 (ningún tipo sin clave natural). Las listas exponen `active_bulk`;
 `track_list.kind` gana `external_album`.
+
+## Enmienda de M15: cola propia, rotación y pausa (2026-10-24)
+
+Contrato de ADR-0028 §6, tal como quedó implementado. **`reorder` con `item_order` se retira** antes de
+existir: arrastrar para reordenar se sustituyó por **tocar para rotar** (D-227), así que la regla 4 de
+§10.8 («`item_order` fija el orden relativo del bulk») queda sin efecto y `item_order` sigue siendo
+`null`. La UI ya no promete «Drag to reprioritise».
+
+| Endpoint | Cuerpo | Respuesta | Errores, en este orden |
+|---|---|---|---|
+| `POST /api/v1/me/bulk-downloads/{bulk_id}/rotate` | `{"track_id": uuid}` | `200 {"revision": int, "version": int}` | `404` lote ajeno o no activo, o pista que no es item del lote · `409 conflict.not_queued` si el item no está en `Q` (incluye `matching`, sueltas y «Paused by you») |
+| `POST /api/v1/me/downloads/{job_id}/rotate` | — | igual | `404` sin solicitud propia viva, sea cual sea el estado del job · `409 conflict.not_in_bulk` si la solicitud es suelta o ningún lote activo la gobierna · `409 conflict.not_queued` si está `paused` (sin mirar el job) o no está en `Q` |
+| `POST /api/v1/me/downloads/pause` | — | `200 {"paused_by_you": true, "version": int}` | idempotente |
+| `POST /api/v1/me/downloads/resume` | — | `200 {"paused_by_you": false, "version": int}` | idempotente |
+
+Los cuatro exigen `downloads.manage.own` y comparten **un** limitador de 30/min por usuario (`429` con
+`Retry-After`). Rotar el primero de `Q` no escribe nada ni toma la clave 5 (R-L2). `503 unavailable` con
+`Retry-After` ante fallo de base de datos, como el resto.
+
+Campos nuevos, todos aditivos y nulables (el cliente no elige tipo por presencia de clave):
+
+- Cada fila de `GET /me/downloads?view=rows` y de `downloads.snapshot`/`downloads.changed`:
+  `queue_position` (int|null, 1-based sólo entre las filas propias en cola que no son «Paused by you»),
+  `queue_wait` (`paused_by_you`, `paused_by_admin`, `slowed_down`, `one_at_a_time`, `your_limit`,
+  `waiting_turn`, `deferred` o null), `reprioritizable` (bool: la fila está en el `Q` de un lote) y
+  `bulk_id` (sólo en las filas **diferidas**, que se rotan por el endpoint de lote; null en el resto).
+- Raíz de `view=rows` y de los dos eventos: `paused_by_you` (bool). `bulk.revision` pasa de `null` a
+  entero.
+- `reprioritize_own` entra en las acciones servidas de las filas de lista, sólo con lote activo, sin
+  `loose_requested_at` y con solicitud propia `active`. `try_again` sigue sin servirse: el cliente lo
+  deriva de `failed`.
+- Una fila «Paused by you» es idéntica sea cual sea el estado real del job (D-233): `queued`, sin `phase`
+  ni progreso, `bytes_done` = 0 (no `null`, porque el cliente instalado lo lee como entero).

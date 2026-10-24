@@ -579,3 +579,11 @@ falla. Lo que hace «Pause all» no cambia en ninguna opción; sólo lo que ves 
   tu cola sin aviso.
 
 Bloquea sólo la rama `failed` de S7b (y su prueba en S7-IT). El resto de M15 no.
+
+## Enmienda tras la revisión final (2026-10-24)
+
+El contrato de §2 queda como lo recoge la enmienda de M15 de ADR-0011: además de `queue_position`,
+`queue_wait` y `paused_by_you`, cada fila lleva `reprioritizable` (bool) y las diferidas `bulk_id`; en una
+fila «Paused by you» `bytes_done` es **0**, no `null`. Lo demás que decidió la revisión final está en la
+sección «Enmiendas de la implementación y de la revisión final» de ADR-0028 y en
+`docs/quality/m15-review.md`.

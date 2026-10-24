@@ -1033,3 +1033,15 @@ línea. «Try again» por el camino suelto no reabre el lote (deuda).
   no rotan. Ver ADR-0028 §5.1.
 - **§16.6:** las solicitudes sueltas (`loose_requested_at`) tienen rango `-1` y van antes que todo
   lo de lotes, entre sí por orden de petición (D-228).
+
+## Enmienda 2026-10-24 (M15, revisión final)
+
+- **§1 (`origin`, línea «nunca una rama de comportamiento»): excepción declarada.** `store.LOOSE_ORIGINS`
+  (`play_confirm`, `explicit_download`) decide si una solicitud es **suelta** (rango −1, D-228) y, con
+  D-239, si volver a pedir una pista en pausa la reanuda. Es la única rama por origen; una vez escrita,
+  lo que gobierna el comportamiento es la columna `loose_requested_at`, no el origen. Ver ADR-0028
+  §5.2 y su sección «Enmiendas de la implementación y de la revisión final».
+- **§15, I4:** el tope por usuario lo fija el **portador** de la cabeza; un co-solicitante de un job
+  compartido puede superarlo (ADR-0028, M-1).
+- **§5.7 (despertar del drenador):** no hay señal por evento de M14; «Resume all» despierta al drenador
+  con un `asyncio.Event` en el proceso de la API y el sondeo sigue de respaldo.

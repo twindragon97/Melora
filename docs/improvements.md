@@ -1197,6 +1197,54 @@ bloquean y se dejan para el final:
     de `failed` a `queued` sin que hagan nada (delata que otro pidió la pista, roza D-34/D-83).
     Decidir en ADR-0005 §8: pasar a los demás a otro estado al reencolar, o crear un job nuevo.
 
+## 29. Restos de la revisión final de M15 (cola, reparto y pausas, 2026-10-24)
+
+Bajas e informativas de la revisión final (`docs/quality/m15-review.md`, «Revisión final de la
+implementación») que no bloquean el paquete. Las que se arreglaron están en F1-F13.
+
+1. **Helpers privados entre routers** (R3): `routes/own_pause.py` importa `_database_unavailable_response`,
+   `_rate_limited_response` y `_request_id` de `routes/queue_rotation.py`; esos dos helpers existen en 17
+   copias por 12 ficheros. Hacerlos públicos en `problem_json.py`.
+2. **`recompute_effective_rank` tras `lock_job`** en la cancelación de un lote (R3): orden job →
+   solicitudes, distinto del de ADR-0028 §2.5. Sin ciclo posible (la clave 5 serializa); anotarlo en §2.5
+   o recalcular antes de bloquear los jobs.
+3. **`read_instance_wait_state` replica condiciones de 0037** (R3): si cambia 0037 hay que cambiar las
+   dos. Una prueba que compare las dos con el mismo estado, o sacar la derivación a una función SQL.
+4. **El despertar del drenador es por proceso** (R3): con varios procesos `api`, un «Resume all»
+   atendido en otro proceso cae al sondeo de 5 s. Hoy `api` es un solo proceso. Lo mismo vale para el
+   limitador de 30/min (auditoría).
+5. **Fusionar despertares del drenador** (auditoría): cada `resume` que escribe adelanta un turno global;
+   acotado (≈15 turnos extra por minuto y usuario).
+6. **`CHECK` parciales en `acquisition_scheduler`** (re-revisión): F12 cubre lo que paraba el planificador
+   en silencio; faltan `start_interval_ms`, `brake_clean_to_recover`, `unavailable_streak_*`,
+   `max_queue_wait_s` y `brake_recovery_interval_factor`.
+7. **MusicBrainz dentro de su transacción** (F1, decisión): se subió el `idle_in_transaction` sólo para
+   ese turno en vez de sacar la petición HTTP de la transacción, porque el cerrojo consultivo vive
+   exactamente esa transacción. Sacarla obligaría a otro modo de serializar a los consumidores.
+8. **Desvíos del reaper frente a ADR-0028 §2.4** (R2): selección sólo `state='downloading'`, `UPDATE`s sin
+   condición de estado ni de `attempt_no`. Seguros hoy por `FOR UPDATE SKIP LOCKED`; si se añaden las
+   condiciones, con un tope de vueltas por pasada (si no, un bucle sin fin).
+9. **`_FINISH_JOB_ATTEMPT_SQL` sin `worker_id`** y la rama `rowcount==0` de `_finish_success` que
+   confirma (R2): inalcanzables hoy porque el informe en la misma transacción ya ata por `worker_id`.
+10. **`_reaper_loop` y `_heartbeat_loop` sólo capturan `SQLAlchemyError`** (R2): otro error mata la tarea
+    en silencio.
+11. **`stop_grace_period`** del worker en compose (R2): Docker manda SIGKILL a los 10 s y `run_forever`
+    espera hasta 600 s a los slots.
+12. **Duplicación `_claim_and_process` / `_wait_after_empty_claim`** (R2).
+13. **Clasificador de yt-dlp** (R2): las líneas `ERROR:` sin id o de otros extractores siguen contando
+    (decisión medida: el 403 real no lleva prefijo); falta `:` en el patrón `HTTP Error NNN`.
+14. **Cliente** (R4): duplicación de ~30 líneas entre `pause_all.dart` y `queue_rotation.dart`; la clave
+    `rotate:` no alimenta `watchDownloadRowBusy` (sin estado ocupado al rotar); `PauseAllButton` de
+    escritorio sin foco ni teclado ni `Semantics`; en móvil `#n` va en la columna final y no delante del
+    texto de espera; ruido de formato en `detail_scaffold.dart`, `detail_desktop.dart`, `app_strings.dart`
+    y `server_catalog_controller.dart`.
+15. **Rendimiento de `ix_job_requester_head`** (R1): la selección ordena por
+    `COALESCE(loose_requested_at, requested_at)` y el índice termina en `requested_at`; medir con
+    `EXPLAIN` cuando haya volumen.
+16. **Riesgo aceptado D3-A-R** (R2, auditoría): un vídeo que siempre da 403 más «Try again» deja que un
+    usuario mantenga frenada la instancia. Mitigación posible: contar la señal `rate_limited` una vez por
+    job y ventana.
+
 ## Dudosos, que el owner decida si son mejoras
 
 - **AT-4 valida que una ruta declare capacidad, no que el valor sea una

@@ -229,7 +229,8 @@ ALTER TABLE public.job_attempt ADD COLUMN scheduler_outcome text NULL
   NULL)` → `RAISE` con mensaje constante (`MLR03`). Ninguna escritura legítima toca un intento cerrado:
   el informe va antes del cierre (§2.4), `source_ref` se escribe con el intento abierto (§7), y los dos
   cierres filtran `ended_at IS NULL` (§2.4, §7). Lo que sigue pudiendo hacer un worker comprometido es
-  escribir resultado falso en **su** intento abierto o mover `state` de jobs ajenos: denegación de
+  escribir resultado falso en **cualquier** intento abierto (el privilegio por columnas no distingue
+  filas, D3-A4; ver el docstring de 0038) o mover `state` de jobs ajenos: denegación de
   servicio, fuera del modelo como en §2.7; lo que ya no puede es fabricar las ataduras del informe
   (`locked_by`, lease, `attempt_no`, `started_at`, `scheduler_outcome`).
 - `user_scheduler_state` referencia `app_user` ⇒ **va al `TRUNCATE` de
@@ -938,3 +939,55 @@ ritmo real medido por encima de ~200/h; cualquier `40P01` en producción; evento
 
 Los de D1 y los de D2 están aplicados (2026-10-21): las secciones «Enmienda 2026-10-21 (M15,
 ADR-0028)» de `0005-jobs-and-downloads.md` y `0003-meloraserver-architecture.md` los recogen ya.
+
+## Enmiendas de la implementación y de la revisión final (2026-10-24)
+
+Lo que la implementación fijó donde el ADR no era literal, y lo que decidió la revisión final
+(`docs/quality/m15-review.md`, «Revisión final de la implementación»). Prevalece sobre el texto de arriba.
+
+- **§3.4 / ADR-0005 I4: el tope por usuario lo fija el portador (M-1).** `melora_claim_jobs` sólo mira el
+  tope del usuario cuya cabeza elige; un job compartido elegido para `u` pone en curso, y cobra, también a
+  un co-solicitante `v` que ya estaba en su tope. Filtrar las cabezas por el tope de todos sus solicitantes
+  dejaría a `u` sin cabeza por culpa de `v`. I4 se lee así: ningún usuario supera su tope **por cabezas
+  propias** mientras otro tenga cabeza bajo tope.
+- **§3.4: relajación.** El tope cede sólo si no queda ninguna cabeza bajo tope **y** el conjunto de
+  usuarios excluidos por contención (`E_users`) está vacío; con `cap = 1` (recuperación del freno) la
+  reserva admin es 0 y los jobs con `admin_priority` entran como cabezas normales y cobran.
+- **§2.3(e): `job_attempt.started_at = clock_timestamp()`** de cada inserción, no `t` (S2c): una llamada con
+  varios slots necesita ordenar sus intentos. Sigue cumpliéndose «posterior al freno».
+- **§2.3 / §2.5: la fila de `acquisition_scheduler` serializa también la reclamación.** Su `FOR UPDATE` basta
+  para que dos reclamaciones no se pisen; la clave 4 se conserva por el registro de claves y por el contrato
+  «nunca 4 y 5». La guarda `job.state = 'queued'` del `UPDATE` no es redundante: protege frente a escritores
+  que no toman ni la clave ni la fila (el `cancel` de la API y «Try again»).
+- **§4.2: «absorbida»** nombra sólo `rate_limited` y `bot_check`; una `unavailable` que no cuenta no toca
+  `last_signal_at`. Al recuperarse no se pone `clean_since_brake` a 0 (lo hace la siguiente señal o el
+  olvido).
+- **§1 / ADR-0005 §5.7: despertar al drenador.** La «señal por evento de la enmienda M14» no existía. «Resume
+  all» que escribe llama a `BulkDrainer.wake()` (`asyncio.Event` en el proceso de la API, donde corre el
+  drenador); el sondeo de 5 s sigue de respaldo. Es por proceso: hoy `api` es uno solo.
+- **§1, D-239.** Con «Pause all» puesto, volver a pedir **esa pista** (Download, play y confirmar) la reanuda;
+  un «Download all» que la incluya la deja en pausa. El drenador relee `paused_at` bajo la clave 5 al admitir
+  (antes sólo al listar).
+- **§5.1 / §5.3: orden de las diferidas.** El drenador admite las diferidas de cada usuario en el orden de
+  §5.2, igual que su `#n`: `(position, lote más reciente, bulk.id, item.created_at, item.id)`. El orden entre
+  usuarios del drenador no cambia. Cancelar desde la fila (D-237) también cancela las diferidas de esa pista
+  en los lotes del usuario (por `(track_id, variant_key)`, porque no tienen `job_id`).
+- **§6: rotar.** El `not_in_bulk` de la ruta por fila cubre también «ningún lote activo la gobierna». Rotar
+  el primero de `Q` se resuelve con una lectura sin clave ni bloqueos.
+- **§6: campos.** Además de los de la tabla, cada fila lleva `reprioritizable` (bool) y las diferidas
+  `bulk_id`; `bytes_done` es 0 en «Paused by you». Ver la enmienda de M15 de ADR-0011.
+- **§2.4 / §7: el worker.** El cierre del intento (informe + cierre) se repite hasta 3 veces en una
+  transacción nueva ante `55P03`, `40P01` y `57014`; `MLR02` no se repite. Si el latido pierde la lease
+  mientras se descarga, el intento se cancela sin informe ni cierre; una vez empezada la publicación o el
+  cierre ya no se cancela. El temporal es por intento (`<job_id>/<attempt_no>`). `source_ref` se anota al
+  cargar la entrada.
+- **§2.7: el `idle_in_transaction_session_timeout` del rol alcanza a todos los bucles del worker.** El turno
+  de MusicBrainz lo sube sólo para su transacción (21 s), y el cerrojo del actualizador de yt-dlp confirma
+  tras tomarlo.
+- **§8, I19.** Con la cancelación por latido, el slot viejo puede acabar de dos maneras: cancelado por su
+  latido sin informe ni cierre, o informando con `MLR02` sin efecto. En las dos el intento nuevo termina
+  limpio; la prueba acepta las dos.
+- **§2.1: `CHECK` en `acquisition_scheduler`** (`ck_acquisition_scheduler_*`): `max_parallel_jobs` y
+  `claim_scan_limit` ≥ 1, cuotas y `start_jitter` en [0, 1], tiempos del freno ≥ 0, `brake_level` ≥ 0 y
+  `brake_level = 0 OR brake_until IS NOT NULL`. La app ya no tiene `DELETE` sobre `user_scheduler_state`
+  (se concederá cuando M24a lo use).
