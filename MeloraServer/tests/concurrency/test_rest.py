@@ -39,6 +39,8 @@ from sqlalchemy import text
 from melora.acquisition.models import RequesterOrigin
 from melora.acquisition.service import ActiveRequestQuotaExceededError, AcquisitionService
 from melora.acquisition.settings import AcquisitionSettings
+from melora.acquisition.store import TERMINAL_STATES_SQL, _active_request_quota_lock_objid
+from melora.platform.errors import DatabaseUnavailableError
 from tests.concurrency.conftest import (
     _UNFINISHED_JOB_STATES,
     REPETITIONS,
@@ -733,3 +735,272 @@ def test_a_queue_larger_than_a_scan_limit_of_one_is_still_drained_exactly_once(
     rows = assert_charge_equals_confirmed_claims(run)
     assert sum(row["claims_charged"] for row in rows) == run.seeded_job_count
     run.assert_every_active_requester_has_scheduler_state()
+
+
+# ---------------------------------------------------------------------------
+# I1 e I2 (ADR-0005 §15)
+# ---------------------------------------------------------------------------
+
+I1_USERS = 4
+I1_CALLS_PER_USER = 3
+I2_USERS = 4
+I2_JOBS_PER_USER = 15
+# Claves de advisory del camino de descargas: 4 (planificador), 5 (por usuario), 10 (versión).
+_SCHEDULER_LOCK_CLASSIDS = (4, 5, 10)
+LOCK_TIMEOUT_SECONDS = 5.0
+LOCK_TIMEOUT_SLACK_SECONDS = 4.0
+FAST_CALL_SECONDS = 3.0
+TRAP_READY_SECONDS = 15.0
+
+_HELD_SCHEDULER_LOCKS_SQL = (
+    "SELECT classid, objid, pid FROM pg_locks "
+    "WHERE locktype = 'advisory' AND granted AND classid = ANY(:classids)"
+)
+
+
+def _held_scheduler_locks(run: SchedulerRepetition) -> list[dict]:
+    return query_rows(
+        run.settings, _HELD_SCHEDULER_LOCKS_SQL, {"classids": list(_SCHEDULER_LOCK_CLASSIDS)}
+    )
+
+
+def _track_ids_by_video(run: SchedulerRepetition) -> dict[str, uuid.UUID]:
+    return {
+        row["variant_key"]: row["id"]
+        for row in query_rows(run.settings, "SELECT id, variant_key FROM track")
+    }
+
+
+def _seed_tracks_without_jobs(run: SchedulerRepetition, videos: list[str], users: int) -> None:
+    run.seed_videos(videos, users=users)
+    run_sql(
+        run.settings,
+        [("DELETE FROM job_requester", None), ("DELETE FROM acquisition_job", None)],
+    )
+
+
+async def _ensure_playable_on_own_connection(
+    run: SchedulerRepetition, *, track_id: uuid.UUID, video: str, user_id: uuid.UUID
+) -> object:
+    """Una llamada real a `ensure_playable` con su propio motor `NullPool`: una conexión física
+    por llamada. Devuelve el resultado o la excepción; la prueba clasifica lo ocurrido."""
+    engine = _app_engine(run.settings)
+    try:
+        service = AcquisitionService(engine=engine, settings=AcquisitionSettings())
+        return await service.ensure_playable(
+            track_id=track_id,
+            variant_key=video,
+            user_id=user_id,
+            origin=RequesterOrigin.EXPLICIT_DOWNLOAD,
+        )
+    except Exception as exc:  # noqa: BLE001
+        return exc
+    finally:
+        await engine.dispose()
+
+
+@pytest.mark.parametrize("repetition", range(REPETITIONS))
+def test_i1_simultaneous_requests_for_one_track_leave_exactly_one_live_job(
+    scheduler_repetition: SchedulerRepetition, repetition: int
+) -> None:
+    """I1: usuarios distintos (la clave 5 no los serializa) piden a la vez la misma pista, cada
+    llamada con su conexión. Queda un solo job no terminal para `(track_id, variant_key)`, todas
+    las llamadas terminan sin error y cada usuario es solicitante `active` de ese único job."""
+    run = scheduler_repetition
+    run.configure()
+    video = "cc-i1-track"
+    _seed_tracks_without_jobs(run, [video], users=I1_USERS)
+    track_id = _track_ids_by_video(run)[video]
+    user_ids = [_user_id(run, index) for index in range(I1_USERS)]
+
+    async def request_all() -> list:
+        return await asyncio.gather(
+            *(
+                _ensure_playable_on_own_connection(
+                    run, track_id=track_id, video=video, user_id=user_ids[call % I1_USERS]
+                )
+                for call in range(I1_USERS * I1_CALLS_PER_USER)
+            )
+        )
+
+    results = asyncio.run(request_all())
+
+    errors = [result for result in results if isinstance(result, BaseException)]
+    assert not errors, f"I1: llamadas que fallaron: {errors!r}"
+    jobs = query_rows(
+        run.settings,
+        "SELECT id, state FROM acquisition_job WHERE track_id = :track AND variant_key = :video "
+        f"AND state NOT IN ({TERMINAL_STATES_SQL})",
+        {"track": track_id, "video": video},
+    )
+    assert len(jobs) == 1, f"I1: jobs vivos para la misma pista: {jobs}"
+    every_job = query_rows(run.settings, "SELECT id FROM acquisition_job")
+    assert len(every_job) == 1, f"I1: jobs en total: {every_job}"
+    requesters = query_rows(
+        run.settings,
+        "SELECT user_id, state FROM job_requester WHERE job_id = :job",
+        {"job": jobs[0]["id"]},
+    )
+    assert sorted(str(row["user_id"]) for row in requesters) == sorted(str(u) for u in user_ids)
+    assert {row["state"] for row in requesters} == {"active"}
+    assert _held_scheduler_locks(run) == [], "I1: queda una clave de advisory tomada"
+
+
+@pytest.mark.parametrize("repetition", range(REPETITIONS))
+def test_i2_no_job_is_claimed_twice_over_a_long_queue(
+    scheduler_repetition: SchedulerRepetition, repetition: int
+) -> None:
+    """I2: selectores reales sobre una cola larga; en toda la tabla `job_attempt` hay una sola
+    fila por `(job_id, attempt_no)` y un intento por job. Además, terminada la cola ninguna de
+    las claves 4, 5 y 10 sigue tomada (se liberan con la transacción)."""
+    run = scheduler_repetition
+    run.configure()
+    run.seed(users=I2_USERS, jobs_per_user=I2_JOBS_PER_USER)
+
+    run.run_topology_until_drained()
+
+    duplicates = query_rows(
+        run.settings,
+        "SELECT job_id, attempt_no, count(*) AS n FROM job_attempt "
+        "GROUP BY job_id, attempt_no HAVING count(*) > 1",
+    )
+    assert duplicates == [], f"I2: (job_id, attempt_no) con más de un intento: {duplicates}"
+    _assert_one_attempt_per_job(run)
+    assert run.seeded_job_count == I2_USERS * I2_JOBS_PER_USER
+    assert _held_scheduler_locks(run) == [], "I2: queda una clave de advisory tomada"
+
+
+# ---------------------------------------------------------------------------
+# lock_timeout y claves 5 y 10 (ADR-0028 §8)
+# ---------------------------------------------------------------------------
+
+
+async def _hold_advisory_lock(
+    engine, classid: int, objid: int, ready: asyncio.Event, release: asyncio.Event
+) -> None:
+    """Trampa: toma `pg_advisory_xact_lock(classid, objid)` y mantiene la transacción abierta."""
+    async with engine.connect() as connection:
+        await connection.execute(
+            text("SELECT pg_advisory_xact_lock(:classid, :objid)"),
+            {"classid": classid, "objid": objid},
+        )
+        ready.set()
+        await release.wait()
+        await connection.rollback()
+
+
+async def _timed(coroutine) -> tuple[object, float]:
+    started = time.monotonic()
+    result = await coroutine
+    return result, time.monotonic() - started
+
+
+def _assert_gave_up_at_the_lock_timeout(outcome: tuple[object, float], label: str) -> None:
+    result, elapsed = outcome
+    assert isinstance(result, DatabaseUnavailableError), (
+        f"{label}: se esperaba un 503 transitorio y fue {result!r}"
+    )
+    assert LOCK_TIMEOUT_SECONDS - 1.0 <= elapsed <= LOCK_TIMEOUT_SECONDS + LOCK_TIMEOUT_SLACK_SECONDS, (
+        f"{label}: esperó {elapsed:.1f}s; el lock_timeout es de {LOCK_TIMEOUT_SECONDS:.0f}s"
+    )
+
+
+@pytest.mark.parametrize("repetition", range(REPETITIONS))
+def test_key_5_serialises_only_its_own_user_and_gives_up_at_lock_timeout(
+    scheduler_repetition: SchedulerRepetition, repetition: int
+) -> None:
+    """Clave 5: la toma `ensure_playable` del usuario (con la trampa puesta espera y a los 5 s da
+    `DatabaseUnavailableError`); otro usuario no espera; soltada la trampa el mismo usuario entra,
+    y al terminar ninguna clave queda tomada (xact)."""
+    run = scheduler_repetition
+    run.configure()
+    videos = ["cc-k5-a", "cc-k5-b"]
+    _seed_tracks_without_jobs(run, videos, users=2)
+    track_of = _track_ids_by_video(run)
+    blocked_user, free_user = _user_id(run, 0), _user_id(run, 1)
+
+    async def scenario() -> tuple[tuple[object, float], tuple[object, float], object]:
+        engine = _app_engine(run.settings)
+        ready, release = asyncio.Event(), asyncio.Event()
+        trap = asyncio.create_task(
+            _hold_advisory_lock(
+                engine, 5, _active_request_quota_lock_objid(blocked_user), ready, release
+            )
+        )
+        try:
+            await asyncio.wait_for(ready.wait(), TRAP_READY_SECONDS)
+            blocked, free = await asyncio.gather(
+                _timed(
+                    _ensure_playable_on_own_connection(
+                        run, track_id=track_of[videos[0]], video=videos[0], user_id=blocked_user
+                    )
+                ),
+                _timed(
+                    _ensure_playable_on_own_connection(
+                        run, track_id=track_of[videos[1]], video=videos[1], user_id=free_user
+                    )
+                ),
+            )
+        finally:
+            release.set()
+            await trap
+            await engine.dispose()
+        after = await _ensure_playable_on_own_connection(
+            run, track_id=track_of[videos[0]], video=videos[0], user_id=blocked_user
+        )
+        return blocked, free, after
+
+    blocked, free, after = asyncio.run(scenario())
+
+    _assert_gave_up_at_the_lock_timeout(blocked, "clave 5")
+    assert not isinstance(free[0], BaseException), f"clave 5: el otro usuario falló: {free[0]!r}"
+    assert free[1] <= FAST_CALL_SECONDS, f"clave 5: el otro usuario esperó {free[1]:.1f}s"
+    assert not isinstance(after, BaseException), f"clave 5: tras soltar falló: {after!r}"
+    assert _held_scheduler_locks(run) == [], "clave 5: queda una clave tomada tras el commit"
+
+
+@pytest.mark.parametrize("repetition", range(REPETITIONS))
+def test_key_10_held_aborts_the_writer_at_lock_timeout_and_leaves_nothing(
+    scheduler_repetition: SchedulerRepetition, repetition: int
+) -> None:
+    """Clave 10: la sube `melora_bump_download_version` al confirmar. Con la trampa sosteniéndola,
+    la petición aborta a los 5 s con `DatabaseUnavailableError` y no deja job ni solicitud; soltada,
+    la misma petición entra y la versión del usuario sube; ninguna clave queda tomada."""
+    run = scheduler_repetition
+    run.configure()
+    video = "cc-k10"
+    _seed_tracks_without_jobs(run, [video], users=1)
+    track_id = _track_ids_by_video(run)[video]
+    user_id = _user_id(run, 0)
+    version_sql = "SELECT version FROM user_download_version WHERE user_id = :user"
+    before = query_rows(run.settings, version_sql, {"user": user_id})
+
+    async def request_while_key_10_is_held() -> tuple[object, float]:
+        engine = _app_engine(run.settings)
+        ready, release = asyncio.Event(), asyncio.Event()
+        trap = asyncio.create_task(_hold_advisory_lock(engine, 10, 0, ready, release))
+        try:
+            await asyncio.wait_for(ready.wait(), TRAP_READY_SECONDS)
+            return await _timed(
+                _ensure_playable_on_own_connection(
+                    run, track_id=track_id, video=video, user_id=user_id
+                )
+            )
+        finally:
+            release.set()
+            await trap
+            await engine.dispose()
+
+    blocked = asyncio.run(request_while_key_10_is_held())
+    leftovers = query_rows(run.settings, "SELECT id FROM acquisition_job") + query_rows(
+        run.settings, "SELECT id FROM job_requester"
+    )
+    assert leftovers == [], "clave 10: el escritor abortado dejó filas"
+    after = asyncio.run(
+        _ensure_playable_on_own_connection(run, track_id=track_id, video=video, user_id=user_id)
+    )
+
+    _assert_gave_up_at_the_lock_timeout(blocked, "clave 10")
+    assert not isinstance(after, BaseException), f"clave 10: tras soltar falló: {after!r}"
+    assert query_rows(run.settings, version_sql, {"user": user_id}) != before, "la versión no subió"
+    assert _held_scheduler_locks(run) == [], "clave 10: queda una clave tomada tras el commit"
