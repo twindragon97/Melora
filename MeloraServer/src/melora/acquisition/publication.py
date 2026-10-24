@@ -86,6 +86,10 @@ _DEFAULT_MEDIA_AUDIO_ROOT = Path("/data/media/audio")
 
 _HASH_CHUNK_BYTES = 1024 * 1024
 
+#: Plazo de cada invocación de `ffprobe`. Medir un fichero local tarda
+#: milisegundos; 60 s solo corta un proceso colgado.
+_FFPROBE_TIMEOUT_SECONDS = 60.0
+
 
 class AudioValidationError(MeloraError):
     """ADR-0005 §8, fila "Validación fallida": duración fuera de tolerancia,
@@ -120,7 +124,25 @@ async def _default_ffprobe_runner(argv: Sequence[str]) -> tuple[int, bytes, byte
         # diverjan).
         env=minimal_subprocess_env(),
     )
-    stdout_bytes, stderr_bytes = await process.communicate()
+    try:
+        stdout_bytes, stderr_bytes = await asyncio.wait_for(
+            process.communicate(), timeout=_FFPROBE_TIMEOUT_SECONDS
+        )
+    except (asyncio.CancelledError, TimeoutError) as exc:
+        # Desde F13 la publicación no se cancela por lease perdida, así que un
+        # ffprobe colgado retendría el slot para siempre sin este plazo. Igual
+        # que `youtube_music_audio.py`: matar y recoger antes de salir, para no
+        # dejar un huérfano ni un zombi.
+        try:
+            process.kill()
+        except ProcessLookupError:
+            pass  # terminó justo ahora: solo queda recogerlo
+        await process.wait()
+        if isinstance(exc, TimeoutError):
+            raise AudioValidationError(
+                f"ffprobe no terminó en {_FFPROBE_TIMEOUT_SECONDS:g} s"
+            ) from exc
+        raise
     return process.returncode, stdout_bytes, stderr_bytes
 
 

@@ -344,6 +344,66 @@ async def test_default_ffprobe_runner_pasa_env_explicito_sin_variables_melora(
     assert leaked == [], f"variables MELORA_* filtradas al subproceso: {leaked}"
 
 
+class _HangingProcess:
+    returncode = None
+
+    def __init__(self) -> None:
+        self.killed = False
+        self.waited = False
+
+    async def communicate(self) -> tuple[bytes, bytes]:
+        await asyncio.sleep(60)
+        return b"", b""
+
+    def kill(self) -> None:
+        self.killed = True
+
+    async def wait(self) -> int:
+        assert self.killed, "se espera a un proceso que no se ha matado"
+        self.waited = True
+        return -9
+
+
+def _patch_hanging_process(monkeypatch: pytest.MonkeyPatch) -> _HangingProcess:
+    process = _HangingProcess()
+
+    async def _fake_create_subprocess_exec(*args: object, **kwargs: object) -> _HangingProcess:
+        return process
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", _fake_create_subprocess_exec)
+    return process
+
+
+@pytest.mark.asyncio
+async def test_ffprobe_colgado_vence_el_plazo_y_es_fallo_de_validacion(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Mutación: quitar `asyncio.wait_for` (queda colgado, lo corta el timeout
+    de la prueba) o quitar `process.kill()` (el doble falla en `wait`)."""
+    monkeypatch.setattr(publication, "_FFPROBE_TIMEOUT_SECONDS", 0.05)
+    process = _patch_hanging_process(monkeypatch)
+
+    with pytest.raises(AudioValidationError, match="no terminó"):
+        await asyncio.wait_for(_default_ffprobe_runner(["ffprobe"]), timeout=5)
+
+    assert process.killed and process.waited
+
+
+@pytest.mark.asyncio
+async def test_ffprobe_cancelado_mata_el_proceso_y_relanza_la_cancelacion(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    process = _patch_hanging_process(monkeypatch)
+
+    task = asyncio.create_task(_default_ffprobe_runner(["ffprobe"]))
+    await asyncio.sleep(0.05)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await asyncio.wait_for(task, timeout=5)
+
+    assert process.killed and process.waited
+
+
 # ---------------------------------------------------------------------------
 # publish_audio: orquestación completa con una conexión doblada.
 # ---------------------------------------------------------------------------

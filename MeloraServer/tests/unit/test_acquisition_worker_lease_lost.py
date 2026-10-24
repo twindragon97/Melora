@@ -116,7 +116,7 @@ async def test_el_latido_que_devuelve_false_durante_el_cierre_no_cancela_el_inte
 async def test_lease_perdida_durante_la_adquisicion_borra_solo_su_temporal(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """Mutación: quitar el `_purge_job_tmp_dir` de la rama `CancelledError`."""
+    """Mutación: quitar la purga del `finally` de `_process_claimed_job`."""
     claimed = _claimed()
     _patch_claim_and_input(monkeypatch, claimed)
     monkeypatch.setattr(worker, "_renew_lease", AsyncMock(return_value=False))
@@ -140,11 +140,16 @@ async def test_lease_perdida_durante_la_adquisicion_borra_solo_su_temporal(
 
 
 async def test_mlr02_al_cerrar_borra_solo_su_temporal(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """Mutación: quitar el `_purge_job_tmp_dir` de la rama `AttemptLostError`."""
+    """Mutación: quitar la purga del `finally` de `_process_claimed_job`.
+
+    El latido no termina (`True`): con el de 10 ms que da `False` entraría la
+    rama de cancelación y la prueba no mediría `MLR02`.
+    """
     claimed = _claimed()
     _patch_claim_and_input(monkeypatch, claimed)
+    monkeypatch.setattr(worker, "_renew_lease", AsyncMock(return_value=True))
     own_dir = worker.attempt_tmp_dir(tmp_path, claimed.id, claimed.attempt_no)
     other_dir = worker.attempt_tmp_dir(tmp_path, claimed.id, claimed.attempt_no + 1)
     for directory in (own_dir, other_dir):
@@ -152,7 +157,82 @@ async def test_mlr02_al_cerrar_borra_solo_su_temporal(
         (directory / "parcial.part").write_bytes(b"x")
     source = _FakeAudioSource(error=AudioSourceError("x", failure_class=FailureClass.NOT_FOUND))
 
-    await _make_worker(_engine_with([_db_error("MLR02")]), source, tmp_path).run_once()
+    with caplog.at_level(logging.WARNING):
+        await _make_worker(_engine_with([_db_error("MLR02")]), source, tmp_path).run_once()
+
+    assert "ya no es de este worker" in caplog.text
+    assert _LEASE_LOST_LOG not in caplog.text
+    assert not own_dir.exists()
+    assert (other_dir / "parcial.part").exists()
+
+
+def _two_attempt_dirs(tmp_path: Path, claimed: Any) -> tuple[Path, Path]:
+    own_dir = worker.attempt_tmp_dir(tmp_path, claimed.id, claimed.attempt_no)
+    other_dir = worker.attempt_tmp_dir(tmp_path, claimed.id, claimed.attempt_no + 1)
+    for directory in (own_dir, other_dir):
+        directory.mkdir(parents=True)
+        (directory / "parcial.part").write_bytes(b"x")
+    return own_dir, other_dir
+
+
+async def test_cierre_que_vuelve_false_por_fencing_purga_solo_su_temporal(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Camino (a). Mutación: quitar la purga del `finally`."""
+    claimed = _claimed()
+    _patch_claim_and_input(monkeypatch, claimed)
+    monkeypatch.setattr(worker, "_renew_lease", AsyncMock(return_value=True))
+    monkeypatch.setattr(worker, "_run_closing_transaction", AsyncMock(return_value=False))
+    own_dir, other_dir = _two_attempt_dirs(tmp_path, claimed)
+    source = _FakeAudioSource(error=AudioSourceError("x", failure_class=FailureClass.NOT_FOUND))
+
+    await _make_worker(_RecordingEngine(), source, tmp_path).run_once()
+
+    assert not own_dir.exists()
+    assert (other_dir / "parcial.part").exists()
+
+
+async def test_apagado_durante_la_adquisicion_purga_solo_su_temporal(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Camino (b): la cancelación se relanza y el temporal propio se borra."""
+    claimed = _claimed()
+    _patch_claim_and_input(monkeypatch, claimed)
+    monkeypatch.setattr(worker, "_renew_lease", AsyncMock(return_value=True))
+    own_dir, other_dir = _two_attempt_dirs(tmp_path, claimed)
+    started = asyncio.Event()
+
+    async def acquire_forever(request: Any, on_progress: Any = None) -> AcquiredAudio:
+        started.set()
+        await asyncio.sleep(60)
+        raise AssertionError("no debía terminar sola")
+
+    source = _FakeAudioSource(impl=acquire_forever)
+    task = asyncio.create_task(_make_worker(_RecordingEngine(), source, tmp_path).run_once())
+    await asyncio.wait_for(started.wait(), timeout=5)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await asyncio.wait_for(task, timeout=5)
+
+    assert not own_dir.exists()
+    assert (other_dir / "parcial.part").exists()
+
+
+async def test_cierre_con_error_no_clasificado_purga_solo_su_temporal(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Camino (c): el error se propaga (lo recoge el reaper) pero el temporal no queda."""
+    claimed = _claimed()
+    _patch_claim_and_input(monkeypatch, claimed)
+    monkeypatch.setattr(worker, "_renew_lease", AsyncMock(return_value=True))
+    monkeypatch.setattr(
+        worker, "_run_closing_transaction", AsyncMock(side_effect=RuntimeError("boom"))
+    )
+    own_dir, other_dir = _two_attempt_dirs(tmp_path, claimed)
+    source = _FakeAudioSource(error=AudioSourceError("x", failure_class=FailureClass.NOT_FOUND))
+
+    with pytest.raises(RuntimeError, match="boom"):
+        await _make_worker(_RecordingEngine(), source, tmp_path).run_once()
 
     assert not own_dir.exists()
     assert (other_dir / "parcial.part").exists()
@@ -194,6 +274,7 @@ async def test_el_aviso_de_salud_sale_una_vez_aunque_el_cierre_se_repita(
     monkeypatch.setattr(worker, "_CLOSE_RETRY_BASE_DELAY_SECONDS", 0.0)
     claimed = _claimed()
     _patch_claim_and_input(monkeypatch, claimed)
+    monkeypatch.setattr(worker, "_renew_lease", AsyncMock(return_value=True))
     engine = _RecordingEngine()
     engine.connection = _FailsAfterReportConnection()
     source = _FakeAudioSource(error=AudioSourceError("x", failure_class=FailureClass.NOT_FOUND))

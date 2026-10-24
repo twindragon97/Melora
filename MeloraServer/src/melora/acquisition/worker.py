@@ -1017,23 +1017,24 @@ class AcquisitionWorker:
                 claimed.id,
                 claimed.attempt_no,
             )
-            # El subproceso ya está muerto (la cancelación lo mata). El
-            # directorio es de este intento solo: lo escrito desde que el reaper
-            # borró el suyo quedaría huérfano.
-            _purge_job_tmp_dir(self._tmp_jobs_root, claimed.id, claimed.attempt_no)
         except AttemptLostError:
             # `MLR02` del informe (I19): el intento ya no es de este worker, la
             # transacción de cierre se deshizo entera. No es un error y no se
-            # reintenta el informe. El temporal es por intento, así que purgar
-            # el nuestro no toca el de otro.
+            # reintenta el informe.
             logger.warning(
                 "job_id=%s attempt_no=%d: el intento ya no es de este worker; "
                 "no se cierra nada",
                 claimed.id,
                 claimed.attempt_no,
             )
-            _purge_job_tmp_dir(self._tmp_jobs_root, claimed.id, claimed.attempt_no)
         finally:
+            # Única purga del temporal propio, pase lo que pase (éxito, fallo,
+            # cancelación, lease perdida, MLR02, cierre con fencing, error no
+            # clasificado, apagado). Es seguro porque el directorio es del
+            # intento (`<job_id>/<attempt_no>`) y el intento termina aquí; y
+            # llega tras esperar a `attempt_task`, así que el subproceso de
+            # `acquire` ya está muerto (su cancelación lo mata).
+            _purge_job_tmp_dir(self._tmp_jobs_root, claimed.id, claimed.attempt_no)
             self._uncancellable_attempts.discard((claimed.id, claimed.attempt_no))
             heartbeat_task.cancel()
             try:
@@ -1325,11 +1326,9 @@ class AcquisitionWorker:
                 # carrera de fencing. Tirar ese trabajo bueno solo porque este
                 # intento en concreto llegó tarde sería peor que dejarlo.
                 #
-                # Tampoco purgamos el temporal (`_purge_job_tmp_dir`, más
-                # abajo): el directorio deriva solo de `job_id`, y si el job
-                # ya está en manos de otro intento, ese intento puede estar
-                # escribiendo ahí mismo ahora -- borrarlo le destruiría su
-                # descarga en curso.
+                # El temporal del intento se purga igualmente en el `finally`
+                # de `_process_claimed_job`: es `<job_id>/<attempt_no>`, así
+                # que no toca el de otro intento.
                 logger.warning(
                     "job_id=%s track_id=%s attempt_no=%d: perdimos el lease "
                     "antes de publicar 'available'; el asset %s ya quedó en "
@@ -1398,16 +1397,6 @@ class AcquisitionWorker:
         _log_scheduler_health(scheduler_event)
         if not closed:
             return
-        # Mismo borrado que ya hacen `_finish_failure` y `_finish_cancelled`:
-        # un job `available` tampoco necesita su temporal -- el fichero ya
-        # vive en el layout final, publicado por `publish_audio`. Faltaba
-        # aquí (encontrado al poner en verde la cadena completa, no estaba
-        # entre los tres arreglos encargados): sin esto, todo intento que
-        # termina con éxito deja su directorio en `tmp_jobs_root` para
-        # siempre, disco que nadie vuelve a reclamar. Solo se llega aquí
-        # cuando el `UPDATE` fenced de arriba sí fue nuestro (si hubiera sido
-        # fencing, ya habríamos vuelto antes sin purgar).
-        _purge_job_tmp_dir(self._tmp_jobs_root, job_id, attempt_no)
         logger.info(
             "job_id=%s track_id=%s attempt_no=%d error_class=none: publicado "
             "(reused_existing_asset=%s)",
@@ -1503,8 +1492,8 @@ class AcquisitionWorker:
                 # no es nuestro (ver la nota gemela en `_finish_success`); no
                 # hay ningún asset publicado que considerar aquí -- este
                 # camino solo se alcanza tras un fallo, nunca tras
-                # `publish_audio` habiendo escrito nada. Tampoco purgamos el
-                # temporal: puede pertenecer ya a otro intento en marcha.
+                # `publish_audio` habiendo escrito nada. El temporal propio se
+                # purga en el `finally` de `_process_claimed_job`.
                 logger.warning(
                     "job_id=%s track_id=%s attempt_no=%d failure_class=%s: "
                     "perdimos el lease antes de poder registrar el fallo; "
@@ -1540,7 +1529,6 @@ class AcquisitionWorker:
         _log_scheduler_health(scheduler_event)
         if not closed:
             return
-        _purge_job_tmp_dir(self._tmp_jobs_root, job_id, attempt_no)
         logger.info(
             "job_id=%s track_id=%s attempt_no=%d error_class=%s: %s",
             job_id,
@@ -1597,8 +1585,8 @@ class AcquisitionWorker:
                 # bytes ya descargados nunca pasaron por `publish_audio` en
                 # este camino (ver el docstring de arriba: no hay asset que
                 # considerar), así que no hay nada que deba sobrevivir salvo
-                # el temporal -- y ese tampoco se purga aquí, porque puede ser
-                # ya el de otro intento en marcha.
+                # el temporal, que se purga en el `finally` de
+                # `_process_claimed_job` (es el de este intento).
                 logger.warning(
                     "job_id=%s track_id=%s attempt_no=%d: perdimos el lease "
                     "antes de poder registrar la cancelación; el job ya no "
@@ -1632,7 +1620,6 @@ class AcquisitionWorker:
         _log_scheduler_health(scheduler_event)
         if not closed:
             return
-        _purge_job_tmp_dir(self._tmp_jobs_root, job_id, attempt_no)
         logger.info(
             "job_id=%s track_id=%s attempt_no=%d error_class=none: cancelado "
             "cooperativamente",

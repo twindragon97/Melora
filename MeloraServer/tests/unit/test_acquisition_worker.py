@@ -905,17 +905,15 @@ def _assert_attempt_closed_only_when_still_ours(
             "con el locked_by propio, el intento sí debe cerrarse en job_attempt"
         )
         assert record_job_event_mock.await_count == 1
-        assert not job_dir.exists(), "el temporal del intento propio sí se purga"
     else:
         assert finish_attempt_calls == [], (
             "con locked_by ajeno, no debe escribirse job_attempt de un intento "
             "que ya no es nuestro"
         )
         assert record_job_event_mock.await_count == 0
-        assert job_dir.exists(), (
-            "el temporal no se purga cuando el fencing corta: puede ser ya el "
-            "de otro intento en marcha"
-        )
+    # F14: el temporal es del intento (`<job_id>/<attempt_no>`), así que se
+    # purga también cuando el fencing corta el cierre.
+    assert not job_dir.exists(), "el temporal del intento propio se purga siempre"
 
 
 @pytest.mark.parametrize("fenced_writes_match", [True, False])
