@@ -387,6 +387,17 @@ apuntando al alias: no se repuntan, porque sería escribir en cuatro módulos; q
   de §0, y AT-6 pasa de una identidad a un **conjunto** de guardas.
 
 **Renovación (S6b):** `POST /api/v1/media/tickets` acepta `kind: "artwork"` con `artwork_ids` (de 1 a 200).
+
+**Forma exacta en el cable** (fijada por el orquestador el 2026-10-25, tras C2b; resuelve el choque con
+ADR-0011 §7.2 que vio A1):
+- **Petición:** `{"items": [{"kind": "artwork", "artwork_ids": ["…", …]}]}`. Para carátulas, `items` lleva
+  **exactamente un** elemento, con 1–200 ids. Mezclar en la misma petición elementos de audio y de
+  carátula, o mandar dos de carátula, da `422`. El tope de 50 elementos de audio no cambia. El modelo
+  es una unión discriminada por `kind` con `extra: forbid` en las dos ramas, así que la petición de
+  audio de hoy sigue valiendo tal cual.
+- **Respuesta:** `{"artworks": [ … ]}`, un elemento por id pedido (L1), en el orden pedido y sin
+  duplicados. El cliente (C2b, `lib/data/api/artwork_tickets.dart`) ya lee esta forma. Las respuestas
+  de audio (`tickets`, `unavailable`) no cambian.
 - No pide `playback.use`.
 - Devuelve **un elemento por cada id pedido**, con la forma de los elementos de §2.5
   (`artwork_id`, `state`, `blurhash`, `url`, `expires_at`), resolviendo el alias para el estado.
