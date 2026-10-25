@@ -1,0 +1,67 @@
+/// Estado de una carátula tal como lo publica el servidor (m27-artwork §2.1).
+enum ServerArtworkState { available, pending, unavailable }
+
+/// Carátula tal como llega del servidor (m27-artwork §2.1, DA-1).
+///
+/// Es aditivo: no sustituye al `Artwork` de la maqueta. `inherited` se lee en
+/// la respuesta pero no se guarda aquí, porque es de la referencia y no de la
+/// carátula.
+class ServerArtwork {
+  const ServerArtwork({
+    required this.artworkId,
+    required this.state,
+    this.blurhash,
+    this.urlTemplate,
+    this.expiresAt,
+  });
+
+  final String artworkId;
+  final ServerArtworkState state;
+  final String? blurhash;
+
+  /// Plantilla con el literal `{profile}`; `null` si la carátula no está
+  /// disponible.
+  final String? urlTemplate;
+  final DateTime? expiresAt;
+
+  /// Devuelve `null` si [json] no es un objeto con `artwork_id`. Nunca lanza:
+  /// los campos con un tipo inesperado se tratan como ausentes y los campos
+  /// desconocidos se ignoran.
+  static ServerArtwork? tryParse(Object? json) {
+    if (json is! Map) return null;
+    final artworkId = json['artwork_id'];
+    if (artworkId is! String || artworkId.isEmpty) return null;
+    final blurhash = json['blurhash'];
+    final url = json['url'];
+    final expiresAt = json['expires_at'];
+    return ServerArtwork(
+      artworkId: artworkId,
+      state: _parseState(json['state']),
+      blurhash: blurhash is String && blurhash.isNotEmpty ? blurhash : null,
+      urlTemplate: url is String && url.isNotEmpty ? url : null,
+      expiresAt: expiresAt is String ? DateTime.tryParse(expiresAt) : null,
+    );
+  }
+
+  /// Un valor desconocido se trata como `pending` (§2.1).
+  static ServerArtworkState _parseState(Object? raw) {
+    return switch (raw) {
+      'available' => ServerArtworkState.available,
+      'unavailable' => ServerArtworkState.unavailable,
+      _ => ServerArtworkState.pending,
+    };
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is ServerArtwork &&
+      other.artworkId == artworkId &&
+      other.state == state &&
+      other.blurhash == blurhash &&
+      other.urlTemplate == urlTemplate &&
+      other.expiresAt == expiresAt;
+
+  @override
+  int get hashCode =>
+      Object.hash(artworkId, state, blurhash, urlTemplate, expiresAt);
+}
