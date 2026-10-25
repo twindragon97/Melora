@@ -1256,6 +1256,18 @@ implementación») que no bloquean el paquete. Las que se arreglaron están en F
 19. **ffprobe: 60 s por invocación, hasta tres** (re-auditoría de F14): `probe_audio` llama tres veces,
     así que un ffprobe colgado retiene el slot hasta unos 180 s. Acotado y clasificado como `VALIDATION`;
     un plazo global para `probe_audio` lo dejaría en 60.
+20. **Feedback de la app (re-revisión y re-auditoría de V3, 2026-10-25), bajas aceptadas:**
+    - `pause_all_optimism.dart` no relee `state` después del `await` de `refreshUnlessReading`: un cambio
+      de usuario justo en esa ventana puede dar un «request failed» de más en la sesión siguiente. Sin
+      datos cruzados. Arreglo: leer `state` también tras el `await`.
+    - «No entró ninguna lectura» cuenta como fallo: si la app pasa a segundo plano justo tras la acción,
+      a los dos plazos sale «request failed» aunque la acción salió bien. Arreglo: no avisar si no se
+      llegó a intentar leer (`readsStarted`).
+    - `rotation_slide.dart` también anima al soltarse la última capa (suelta normal, instantánea, cambio
+      de usuario); su cabecera aún dice que eso es instantáneo. Cosmético. `armToken` debería llamarse
+      `armSerial` e `int`.
+    - Faltan dos pruebas: un reintento con lectura admitida suelta sin aviso; soltar con el mismo orden
+      no anima.
 
 ## Dudosos, que el owner decida si son mejoras
 
