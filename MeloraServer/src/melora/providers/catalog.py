@@ -110,6 +110,7 @@ class CandidateTrack:
     #: score en el camino principal.
     video_type: str | None = None
     track_number: int | None = None
+    images: tuple["ImageRef", ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -220,6 +221,7 @@ class SongDetails:
     video_type: str | None = None
     playability_status: str | None = None
     channel_id: str | None = None
+    images: tuple["ImageRef", ...] = ()
 
 
 class MusicCatalogProvider(Protocol):

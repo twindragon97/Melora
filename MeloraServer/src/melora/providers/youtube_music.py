@@ -346,6 +346,11 @@ class YouTubeMusicCatalogProvider:
                 video_type=_text(details.get("musicVideoType")),
                 playability_status=playability_status,
                 channel_id=channel_id,
+                images=(
+                    ()
+                    if is_other_video
+                    else _images_from(_dig(details, "thumbnail", "thumbnails"))
+                ),
             )
 
     async def get_first_artist_credit(self, video_id: str) -> ArtistRef | None:
@@ -709,6 +714,7 @@ def _track_from_row(
         available=_optional_bool(row.get("isAvailable")),
         video_type=_text(row.get("videoType")),
         track_number=_optional_int(row.get("trackNumber")),
+        images=_images_from(row.get("thumbnails")),
     )
 
 
@@ -793,6 +799,9 @@ def _genre_track_from_row(row: dict[str, Any]) -> CandidateTrack | None:
         artists=_genre_artists(_genre_runs(row, 1)),
         album_title=_genre_album(_genre_runs(row, 2)),
         video_type=video_type,
+        images=_images_from(
+            _dig(row, "thumbnail", "musicThumbnailRenderer", "thumbnail", "thumbnails")
+        ),
     )
 
 
