@@ -146,6 +146,9 @@ class _World:
         self.provider_due: list[DrainCandidate] = []
         self.postponed: list[dict[str, Any]] = []
         self.provider_call_times: list[datetime] = []
+        # X1: peticiones reales (crédito del artista) que hace el planificador falso.
+        self.prepare_requests = 0
+        self.request_times: list[datetime] = []
         self.resolutions: dict[uuid.UUID, Any] = {}
         self.song_details: dict[str, Any] = {}
         self.rejections: dict[str, Exception] = {}
@@ -241,9 +244,17 @@ def world(monkeypatch: pytest.MonkeyPatch) -> _World:
             raise rejection
         return details
 
-    async def prepare(engine: Any, provider: Any, details: Any) -> object:
+    async def prepare(
+        engine: Any, provider: Any, details: Any, *, run_request: Any = None
+    ) -> object:
         world.provider_call_times.append(world.now)
         world.events.append("prepare")
+
+        async def credit() -> None:
+            world.request_times.append(world.now)
+
+        for _ in range(world.prepare_requests):
+            await run_request(credit)
         return details
 
     async def materialize(connection: Any, plan: Any, **kwargs: Any) -> object:
@@ -984,6 +995,42 @@ def _materializable(world: _World, video_id: str = "vid") -> DrainCandidate:
     world.song_details[video_id] = SimpleNamespace(video_id=video_id)
     world.admission[world.materialized_track] = _active_job(uuid.uuid4())
     return candidate
+
+
+async def test_materialization_without_network_call_does_not_wait(world: _World) -> None:
+    _materializable(world)
+    world.prepare_requests = 0
+
+    await _drainer(world).run_turn()
+
+    assert "materialize" in world.events
+    assert world.sleeps == []
+
+
+async def test_materialization_with_network_call_waits_the_interval(world: _World) -> None:
+    _materializable(world)
+    world.prepare_requests = 1
+
+    await _drainer(world).run_turn()
+
+    assert "materialize" in world.events
+    # Una espera: la petición real, 6 s después de los detalles.
+    assert world.sleeps == [6]
+    assert len(world.request_times) == 1
+
+
+async def test_consecutive_real_requests_stay_at_least_the_interval_apart(
+    world: _World,
+) -> None:
+    _materializable(world, "vid-a")
+    _materializable(world, "vid-b")
+    world.prepare_requests = 1
+
+    await _drainer(world).run_turn()
+
+    times = world.request_times
+    assert len(times) == 2
+    assert (times[1] - times[0]).total_seconds() >= 6
 
 
 async def test_materialization_audits_and_assigns_before_admitting(world: _World) -> None:

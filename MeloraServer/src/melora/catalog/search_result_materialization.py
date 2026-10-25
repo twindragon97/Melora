@@ -15,8 +15,9 @@ from __future__ import annotations
 
 import logging
 import uuid
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from typing import Literal
+from typing import Any, Literal
 
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
@@ -107,15 +108,26 @@ async def materialize_search_result(
         raise DatabaseUnavailableError("No se pudo dar de alta la pista.") from exc
 
 
+RequestRunner = Callable[[Callable[[], Awaitable[Any]]], Awaitable[Any]]
+
+
 async def prepare_materialization_plan(
-    engine: AsyncEngine, provider: MusicCatalogProvider, details: SongDetails
+    engine: AsyncEngine,
+    provider: MusicCatalogProvider,
+    details: SongDetails,
+    *,
+    run_request: RequestRunner | None = None,
 ) -> MaterializationPlan:
     """El plan con el crédito del artista, **fuera de toda transacción de escritura**.
 
     Puede llamar al proveedor; por eso va antes de abrir la transacción que
-    llama a `materialize_planned_on`.
+    llama a `materialize_planned_on`. `run_request` envuelve esa única petición
+    de red (el drenador le pone ritmo y plazo); solo se invoca cuando de verdad
+    hay petición, de modo que un plan local no paga espera alguna.
     """
-    return await _plan_with_artist_credit(engine, provider, plan_materialization(details))
+    return await _plan_with_artist_credit(
+        engine, provider, plan_materialization(details), run_request
+    )
 
 
 async def materialize_planned_on(
@@ -169,7 +181,10 @@ async def materialize_planned_on(
 
 
 async def _plan_with_artist_credit(
-    engine: AsyncEngine, provider: MusicCatalogProvider, plan: MaterializationPlan
+    engine: AsyncEngine,
+    provider: MusicCatalogProvider,
+    plan: MaterializationPlan,
+    run_request: RequestRunner | None = None,
 ) -> MaterializationPlan:
     """Si el canal es nuevo, pide el crédito del artista antes de abrir la transacción.
 
@@ -183,7 +198,8 @@ async def _plan_with_artist_credit(
         if await channel_is_owned(connection, channel_id):
             return plan
     try:
-        credit = await provider.get_first_artist_credit(plan.video_id)
+        request = lambda: provider.get_first_artist_credit(plan.video_id)  # noqa: E731
+        credit = await (run_request(request) if run_request is not None else request())
     except ProviderError:
         logger.warning("materialización: sin crédito de artista, el canal no se asocia")
         credit = None

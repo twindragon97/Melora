@@ -691,8 +691,10 @@ class BulkDrainer:
             # Validación pura (D-153) antes de la segunda llamada, que se
             # esperaría 6 s de ritmo por un vídeo que se va a rechazar.
             plan_materialization(details)
-            plan = await self._call_provider(
-                lambda: prepare_materialization_plan(self._engine, provider, details)
+            # El ritmo y el plazo se aplican solo a la petición real del
+            # planificador (crédito del artista); un plan local no espera.
+            plan = await prepare_materialization_plan(
+                self._engine, provider, details, run_request=self._call_provider
             )
             self._note_provider_success()
         except RateLimited:
