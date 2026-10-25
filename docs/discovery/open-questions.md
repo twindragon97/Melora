@@ -4067,3 +4067,26 @@ nombre. Un «Download all» que la incluya la **deja en pausa**: pedir un lote n
 Spotify no tiene pausa por pista, así que no hay referencia; propuesta propia aprobada por el owner.
 Precisa D-234 («lo que estaba en pausa sigue en pausa»), que hasta ahora se incumplía por cualquier
 origen.
+
+### D-240 · Rotar una canción da feedback en la propia fila y con un aviso (2026-10-25, decidida)
+
+M15, prueba del owner. Al tocar una pista en cola para subirla, la fila **se mueve al instante** a su
+nuevo puesto con una animación (optimista), **queda resaltada** un momento y se mantiene a la vista, y
+sale un **aviso breve** abajo («Downloads next»). Si el servidor rechaza, vuelve a su sitio y se dice.
+Como Spotify con «Add to queue» (foros); el texto es propio. Guía: `docs/architecture/ui-feedback-guide.md`
+R2, R3, R5, R8.
+
+### D-241 · «Resume all» cambia al instante y avisa (2026-10-25, decidida)
+
+M15, prueba del owner. Al pulsar «Resume all», el botón pasa **al instante** a «Pause all», cada fila
+«Paused by you» pasa a un estado de espera propio («Waiting to start», distinto de pausada y de fallida)
+hasta que llega el estado real del servidor, y sale un aviso breve («Downloads resumed»). Lo mismo, a la
+inversa, para «Pause all». Botón y estado de espera como Steam y la Play Store; el aviso es propio.
+Guía R1, R2, R7, R9.
+
+### D-242 · La barra indeterminada rebota (2026-10-25, decidida)
+
+M15, prueba del owner. Mientras no se conoce el tamaño, el tramo de la barra **va y vuelve** con
+suavizado (patrón de GTK, «a block bounces back and forth»), en vez de reaparecer de golpe al principio.
+Elección propia: Material y Spotify no lo usan. Se para con `disableAnimations` y `reduceMotion`
+(guía R11).
