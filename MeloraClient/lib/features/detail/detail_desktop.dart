@@ -135,7 +135,7 @@ class DesktopDetailView extends ConsumerWidget {
       return _externalRow(context, ref, i, item);
     }
     return RotationHighlight(
-      trackId: item.track.id,
+      highlightKey: item.track.id,
       borderRadius: 11,
       child: TrackTableRow(
         index: i + 1,

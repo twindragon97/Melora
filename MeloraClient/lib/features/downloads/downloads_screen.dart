@@ -252,7 +252,7 @@ class _Group extends StatelessWidget {
             key: ValueKey<String>(row.key),
             rowKey: row.key,
             child: RotationHighlight(
-              trackId: row.key,
+              highlightKey: row.key,
               borderRadius: 14,
               child: _DownloadRow(row: row),
             ),

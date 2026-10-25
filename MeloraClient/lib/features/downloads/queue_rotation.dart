@@ -1,6 +1,8 @@
 /// Tocar una fila en cola la pasa la primera de su lote (M15 C2, D-227,
-/// ADR-0028 §5.1). Sin optimismo: el orden nuevo llega con la respuesta o por
-/// el canal; aquí solo se manda la petición y se sube el suelo de versiones.
+/// ADR-0028 §5.1). Se manda la petición y se sube el suelo de versiones. Al
+/// instante se resalta la fila y, en Downloads, se pone la capa optimista de
+/// `rotation_optimism.dart` (U3a/U3b); el orden real llega con la respuesta o
+/// por el canal y la capa se va.
 library;
 
 import 'dart:async';
@@ -37,7 +39,7 @@ Future<void> rotateListItem(
   context,
   key: 'rotate:$bulkId|$trackId',
   call: _bulkCall(bulkId, trackId),
-  highlightId: trackId,
+  highlightKey: trackId,
 );
 
 _RotateCall _bulkCall(String bulkId, String trackId) =>
@@ -58,7 +60,7 @@ Future<void> rotateDownloadRow(BuildContext context, DownloadListRow row) {
       key: 'rotate:${downloadRowIdentity(row)}',
       call: (DownloadQueueRepository repository, String baseUrl) =>
           repository.rotateJob(baseUrl: baseUrl, jobId: jobId),
-      highlightId: row.key,
+      highlightKey: row.key,
       optimisticRowKey: row.key,
     );
   }
@@ -67,7 +69,7 @@ Future<void> rotateDownloadRow(BuildContext context, DownloadListRow row) {
     context,
     key: 'rotate:${row.bulkId}|${row.trackId}',
     call: _bulkCall(row.bulkId!, row.trackId!),
-    highlightId: row.key,
+    highlightKey: row.key,
     optimisticRowKey: row.key,
   );
 }
@@ -78,7 +80,7 @@ typedef _RotateCall =
       String baseUrl,
     );
 
-/// Con [highlightId] resalta esa fila al instante y avisa «Downloads next»
+/// Con [highlightKey] resalta esa fila al instante y avisa «Downloads next»
 /// (D-240): en una lista es la pista; en Downloads, la clave de la fila.
 /// Con [optimisticRowKey] (solo Downloads) ademas la mueve ya a su sitio nuevo
 /// con la capa de `rotation_optimism.dart`; si el servidor rechaza, vuelve.
@@ -86,7 +88,7 @@ Future<void> _rotate(
   BuildContext context, {
   required String key,
   required _RotateCall call,
-  String? highlightId,
+  String? highlightKey,
   String? optimisticRowKey,
 }) async {
   // Nada de `ref` tras un `await`: el widget que tocó puede haberse ido.
@@ -116,7 +118,7 @@ Future<void> _rotate(
   // Antes del `await`: el contexto puede no estar montado cuando conteste.
   final FlutterView view = View.of(context);
   final TextDirection textDirection = Directionality.of(context);
-  final RotationHighlightController? highlight = highlightId == null
+  final RotationHighlightController? highlight = highlightKey == null
       ? null
       : container.read(rotationHighlightProvider.notifier);
   final RotationOptimismController? optimism = optimisticRowKey == null
@@ -129,8 +131,8 @@ Future<void> _rotate(
   }
 
   // R1: la fila se resalta ya; la respuesta solo confirma o lo quita (R3).
-  if (highlightId != null) {
-    highlight!.mark(highlightId);
+  if (highlightKey != null) {
+    highlight!.mark(highlightKey);
   }
   final int? optimismToken = optimisticRowKey == null
       ? null
@@ -157,7 +159,7 @@ Future<void> _rotate(
         if (optimismToken != null) {
           optimism!.settle(optimismToken);
         }
-        if (highlightId != null) {
+        if (highlightKey != null) {
           notify(AppStrings.downloadsNext);
         }
       case RotateFailure(:final code):
@@ -167,7 +169,7 @@ Future<void> _rotate(
                 code == DownloadQueueErrorCode.notInBulk
             ? AppStrings.downloadQueueChanged
             : AppStrings.downloadRequestFailed;
-        if (highlightId != null) {
+        if (highlightKey != null) {
           notify(message);
         } else {
           toast.show(message);
@@ -178,8 +180,8 @@ Future<void> _rotate(
       if (optimismToken != null) {
         optimism!.clear(optimismToken);
       }
-      if (highlightId != null) {
-        highlight!.clear(highlightId);
+      if (highlightKey != null) {
+        highlight!.clear(highlightKey);
       }
     }
     inFlight.end(key, generation);

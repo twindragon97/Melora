@@ -13,13 +13,15 @@ const double _peakOpacity = 0.28;
 
 class RotationHighlight extends ConsumerStatefulWidget {
   const RotationHighlight({
-    required this.trackId,
+    required this.highlightKey,
     required this.child,
     this.borderRadius = 12,
     super.key,
   });
 
-  final String trackId;
+  /// Lo que `rotationHighlightProvider` guarda: el id de la pista en una lista
+  /// y `DownloadListRow.key` en Downloads.
+  final String highlightKey;
   final Widget child;
   final double borderRadius;
 
@@ -44,7 +46,7 @@ class _RotationHighlightState extends ConsumerState<RotationHighlight>
   Widget build(BuildContext context) {
     final bool isHighlighted = ref.watch(
       rotationHighlightProvider.select(
-        (Set<String> ids) => ids.contains(widget.trackId),
+        (Set<String> ids) => ids.contains(widget.highlightKey),
       ),
     );
     // Con movimiento reducido el color aparece y se quita sin transicion.
@@ -53,7 +55,7 @@ class _RotationHighlightState extends ConsumerState<RotationHighlight>
         View.of(context).platformDispatcher.accessibilityFeatures.reduceMotion;
     ref.listen(
       rotationHighlightProvider.select(
-        (Set<String> ids) => ids.contains(widget.trackId),
+        (Set<String> ids) => ids.contains(widget.highlightKey),
       ),
       (bool? previous, bool next) {
         if (next && !reduceMotion) {

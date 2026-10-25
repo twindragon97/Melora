@@ -192,6 +192,7 @@ void main() {
             FakeLibrarySavesRepository(),
           ),
           serverDownloadsPollSchedulerProvider.overrideWithValue((_, _) {}),
+          optimismSchedulerProvider.overrideWithValue((_, _) {}),
           platformOverrideProvider.overrideWithValue(MeloraShell.mobile),
           toastSchedulerProvider.overrideWithValue((_, _) {}),
           realtimeChannelControllerProvider.overrideWith(

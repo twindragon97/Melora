@@ -57,6 +57,16 @@ Cómo se lee:
 - [ ] Prueba de widget del feedback: la señal aparece, se revierte si falla, y lo hace igual en móvil y
       en escritorio.
 
+## 3 bis. Desviaciones aceptadas
+
+Cosas que la guía pide y el cliente aún no cumple, con el motivo. Revisar si el owner cambia de idea.
+
+- **R7:** «Waiting to start» y las demás esperas de la cola son **sólo texto, sin animación**. La
+  carencia afecta a todos los estados de espera y es anterior a M15. Una pieza aparte añadirá
+  movimiento a todos si el owner lo quiere.
+- **R8:** el anuncio de una rotación dice «Downloads next» y no la **posición numérica** nueva. Se acepta
+  porque lo que importa al usuario es la posición relativa: la siguiente de su lote.
+
 ## 4. Lo que hacen las apps de referencia
 
 Las fuentes de Spotify son foros y prensa, porque su sistema de diseño (Encore) no es público. La

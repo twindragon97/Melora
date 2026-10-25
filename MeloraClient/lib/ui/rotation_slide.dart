@@ -2,13 +2,16 @@
 /// sitio (M15 U3b, D-240, guia R8), se deslice desde donde estaba en vez de
 /// saltar, y para que la fila tocada se mantenga a la vista.
 ///
-/// Solo anima mientras hay una rotacion optimista puesta: otros cambios de
-/// posicion (una fila que termina y desaparece) siguen siendo instantaneos,
-/// como antes.
+/// Solo anima cuando **se pone una rotacion optimista nueva** (cambia el token
+/// de la ultima entrada de `rotationOptimismProvider`). Cualquier otro cambio de
+/// posicion (una fila que termina y desaparece, un desplazamiento de la lista)
+/// sigue siendo instantaneo, como antes.
 ///
-/// El desplazamiento se calcula al pintar, no despues: asi el primer fotograma
-/// con la fila ya movida la pinta aun en su sitio viejo y no hay un destello en
-/// el sitio nuevo.
+/// La posicion de partida se anota al recibir el token, antes de que la lista
+/// recoloque las filas, y el desplazamiento se calcula en el primer pintado
+/// siguiente: asi ese primer fotograma ya pinta la fila en su sitio viejo y no
+/// hay un destello en el sitio nuevo. Fuera de ese pintado, `paint` no calcula
+/// nada.
 library;
 
 import 'package:flutter/material.dart';
@@ -50,6 +53,28 @@ class _RotationSlideState extends ConsumerState<RotationSlide>
   /// fotograma) la fila se pinta en su sitio viejo.
   bool _isStartPending = false;
 
+  /// Token de la ultima rotacion que esta fila ha visto. Una fila que nace con
+  /// una rotacion ya puesta no la anima: no tiene sitio viejo.
+  int? _seenToken;
+
+  /// Token pendiente de anotar la posicion de partida en el render object.
+  int? _armedToken;
+
+  late ScrollableState? _scrollable;
+  bool _reduceMotion = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _seenToken = _newestToken(ref.read(rotationOptimismProvider));
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _scrollable = Scrollable.maybeOf(context);
+  }
+
   @override
   void dispose() {
     _slide.dispose();
@@ -58,33 +83,44 @@ class _RotationSlideState extends ConsumerState<RotationSlide>
 
   @override
   Widget build(BuildContext context) {
+    final int? newest = ref.watch(
+      rotationOptimismProvider.select(_newestToken),
+    );
+    if (newest != _seenToken) {
+      _seenToken = newest;
+      if (newest != null) {
+        _armedToken = newest;
+      }
+    }
+    _reduceMotion =
+        MediaQuery.disableAnimationsOf(context) ||
+        View.of(context).platformDispatcher.accessibilityFeatures.reduceMotion;
     return _SlideBox(
       animation: _slide,
-      currentOffset: () => _isStartPending
-          ? _startOffset
-          : _startOffset * (1 - Curves.easeInOut.transform(_slide.value)),
-      scrollPixels: () => Scrollable.maybeOf(context)?.position.pixels ?? 0,
+      armToken: _armedToken,
+      currentOffset: _currentOffset,
+      scrollPixels: () => _scrollable?.position.pixels ?? 0,
       onMoved: _onMoved,
       child: widget.child,
     );
   }
 
-  /// Llamado desde el pintado: la fila ha cambiado de sitio [delta] puntos
-  /// (positivo: estaba mas abajo).
+  double _currentOffset() => _isStartPending
+      ? _startOffset
+      : _startOffset * (1 - Curves.easeInOut.transform(_slide.value));
+
+  /// Llamado desde el primer pintado tras poner una rotacion: la fila ha
+  /// cambiado de sitio [delta] puntos (positivo: estaba mas abajo).
   void _onMoved(double delta) {
-    final List<RotationEntry> rotations = ref.read(rotationOptimismProvider);
-    final bool isRotating = rotations.isNotEmpty;
-    final bool isRotatedRow = rotations.any(
-      (RotationEntry e) => e.rowKey == widget.rowKey,
-    );
-    final bool reduceMotion =
-        MediaQuery.disableAnimationsOf(context) ||
-        View.of(context).platformDispatcher.accessibilityFeatures.reduceMotion;
-    final bool shouldSlide = isRotating && !reduceMotion;
+    final bool shouldSlide = !_reduceMotion;
     if (shouldSlide) {
-      _startOffset = delta;
+      // Si ya iba deslizandose, parte de donde se ve ahora y no de donde
+      // estaba su sitio, para que una segunda rotacion no la haga saltar.
+      _startOffset = delta + _currentOffset();
       _isStartPending = true;
     }
+    final bool isRotatedRow =
+        ref.read(rotationOptimismProvider).lastOrNull?.rowKey == widget.rowKey;
     SchedulerBinding.instance.addPostFrameCallback((_) {
       if (!mounted) {
         return;
@@ -94,14 +130,14 @@ class _RotationSlideState extends ConsumerState<RotationSlide>
         _slide.forward(from: 0);
       }
       if (isRotatedRow) {
-        _keepInView(reduceMotion: reduceMotion);
+        _keepInView();
       }
     });
   }
 
-  void _keepInView({required bool reduceMotion}) {
+  void _keepInView() {
+    final ScrollableState? scrollable = _scrollable;
     final RenderObject? row = context.findRenderObject();
-    final ScrollableState? scrollable = Scrollable.maybeOf(context);
     final RenderObject? viewport = scrollable?.context.findRenderObject();
     if (row is! RenderBox || viewport is! RenderBox || !row.hasSize) {
       return;
@@ -115,15 +151,19 @@ class _RotationSlideState extends ConsumerState<RotationSlide>
     Scrollable.ensureVisible(
       context,
       alignment: 0.5,
-      duration: reduceMotion ? Duration.zero : _scrollIntoViewDuration,
+      duration: _reduceMotion ? Duration.zero : _scrollIntoViewDuration,
       curve: Curves.easeInOut,
     );
   }
 }
 
+int? _newestToken(List<RotationEntry> entries) =>
+    entries.isEmpty ? null : entries.last.token;
+
 class _SlideBox extends SingleChildRenderObjectWidget {
   const _SlideBox({
     required this.animation,
+    required this.armToken,
     required this.currentOffset,
     required this.scrollPixels,
     required this.onMoved,
@@ -131,6 +171,7 @@ class _SlideBox extends SingleChildRenderObjectWidget {
   });
 
   final Animation<double> animation;
+  final int? armToken;
   final double Function() currentOffset;
   final double Function() scrollPixels;
   final void Function(double delta) onMoved;
@@ -138,6 +179,7 @@ class _SlideBox extends SingleChildRenderObjectWidget {
   @override
   RenderObject createRenderObject(BuildContext context) => _RenderSlideBox(
     animation: animation,
+    armToken: armToken,
     currentOffset: currentOffset,
     scrollPixels: scrollPixels,
     onMoved: onMoved,
@@ -148,26 +190,49 @@ class _SlideBox extends SingleChildRenderObjectWidget {
     renderObject
       ..currentOffset = currentOffset
       ..scrollPixels = scrollPixels
-      ..onMoved = onMoved;
+      ..onMoved = onMoved
+      ..armToken = armToken;
   }
 }
 
 class _RenderSlideBox extends RenderProxyBox {
   _RenderSlideBox({
     required this.animation,
+    required int? armToken,
     required this.currentOffset,
     required this.scrollPixels,
     required this.onMoved,
-  });
+  }) : _armToken = armToken;
 
   final Animation<double> animation;
   double Function() currentOffset;
   double Function() scrollPixels;
   void Function(double delta) onMoved;
 
+  int? _armToken;
+
   /// Posicion vertical dentro del contenido de la lista (no cambia al
-  /// desplazar) en el ultimo pintado.
-  double? _lastContentY;
+  /// desplazar) anotada al armar; `null` si no hay un movimiento por medir.
+  double? _baselineY;
+
+  /// Anota ya el sitio viejo: se llama al reconstruir, antes de que la lista
+  /// recoloque las filas. Una fila aun sin colocar no tiene sitio viejo.
+  set armToken(int? value) {
+    if (value == _armToken) {
+      return;
+    }
+    _armToken = value;
+    if (value != null && attached && hasSize) {
+      _baselineY = _contentY();
+      markNeedsPaint();
+      // Una fila que no se pinta en este fotograma (fuera de la vista) no
+      // consume la posicion anotada: se descarta para que un cambio posterior,
+      // ajeno a la rotacion, no la tome por suya.
+      SchedulerBinding.instance.addPostFrameCallback((_) => _baselineY = null);
+    }
+  }
+
+  double _contentY() => localToGlobal(Offset.zero).dy + scrollPixels();
 
   @override
   void attach(PipelineOwner owner) {
@@ -183,11 +248,13 @@ class _RenderSlideBox extends RenderProxyBox {
 
   @override
   void paint(PaintingContext context, Offset offset) {
-    final double contentY = localToGlobal(Offset.zero).dy + scrollPixels();
-    final double? previousY = _lastContentY;
-    _lastContentY = contentY;
-    if (previousY != null && (previousY - contentY).abs() >= 0.5) {
-      onMoved(previousY - contentY);
+    final double? baseline = _baselineY;
+    if (baseline != null) {
+      _baselineY = null;
+      final double delta = baseline - _contentY();
+      if (delta.abs() >= 0.5) {
+        onMoved(delta);
+      }
     }
     super.paint(context, offset + Offset(0, currentOffset()));
   }

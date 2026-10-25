@@ -251,6 +251,9 @@ void main() {
 
         expect(toastMessage(tester), AppStrings.downloadRequestFailed);
         expect(highlightAlpha(tester), 0);
+
+        // El plazo planificado ya no se cancela: se deja vencer (no hace nada).
+        await tester.pump(rotationHighlightDuration);
       });
 
       testWidgets('con disableAnimations el resaltado no anima', (

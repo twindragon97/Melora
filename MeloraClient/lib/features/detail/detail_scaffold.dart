@@ -400,7 +400,7 @@ class DetailScaffold extends ConsumerWidget {
                       child: inertTrackIds.contains(item.track.id)
                           ? _externalRow(context, ref, item)
                           : RotationHighlight(
-                              trackId: item.track.id,
+                              highlightKey: item.track.id,
                               borderRadius: 14,
                               child: TrackRow(
                                 item: item,

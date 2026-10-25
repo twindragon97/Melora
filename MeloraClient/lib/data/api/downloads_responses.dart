@@ -548,35 +548,20 @@ class DownloadListRow {
   }
 
   /// La misma fila con otro motivo de espera (la capa optimista de U2).
-  DownloadListRow withQueueWait(DownloadQueueWait? wait) {
-    return DownloadListRow(
-      jobId: jobId,
-      trackId: trackId,
-      variantKey: variantKey,
-      state: state,
-      rowState: rowState,
-      phase: phase,
-      bytesDone: bytesDone,
-      bytesTotal: bytesTotal,
-      percent: percent,
-      speedBps: speedBps,
-      etaS: etaS,
-      failureReason: failureReason,
-      failureClass: failureClass,
-      resolutionId: resolutionId,
-      externalVideoId: externalVideoId,
-      displaySnapshot: displaySnapshot,
-      attempt: attempt,
-      progressSeq: progressSeq,
-      queuePosition: queuePosition,
-      queueWait: wait,
-      reprioritizable: reprioritizable,
-      bulkId: bulkId,
-    );
-  }
+  DownloadListRow withQueueWait(DownloadQueueWait? wait) =>
+      _withQueue(position: queuePosition, wait: wait);
 
   /// La misma fila con otro puesto en la cola (la capa optimista de U3b).
-  DownloadListRow withQueuePosition(int? position) {
+  DownloadListRow withQueuePosition(int? position) =>
+      _withQueue(position: position, wait: queueWait);
+
+  /// Copia con los dos campos que las capas optimistas cambian. Los dos son
+  /// obligatorios porque ambos admiten `null` y un valor por omisión no
+  /// distinguiria «dejar como esta» de «poner a null».
+  DownloadListRow _withQueue({
+    required int? position,
+    required DownloadQueueWait? wait,
+  }) {
     return DownloadListRow(
       jobId: jobId,
       trackId: trackId,
@@ -597,7 +582,7 @@ class DownloadListRow {
       attempt: attempt,
       progressSeq: progressSeq,
       queuePosition: position,
-      queueWait: queueWait,
+      queueWait: wait,
       reprioritizable: reprioritizable,
       bulkId: bulkId,
     );
