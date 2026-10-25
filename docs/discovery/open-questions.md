@@ -4174,3 +4174,17 @@ Cierra **D-78**. Inventario y propuesta en `docs/discovery/artwork-size-inventor
 5. **Mosaico de playlists**, cuando llegue, servido en los mismos perfiles P1–P4.
 
 Las carátulas serán **M27** (antes que M16, D-246).
+
+### D-248 · Especificación de M27 aprobada; riesgo de DA-7 aceptado (2026-10-25, decidida)
+
+El owner aprueba `docs/specifications/m27-artwork.md` (d8a8db6, 54 piezas), revisada
+(`docs/quality/m27-design-review.md`) y auditada (`docs/quality/m27-design-audit.md`) como diseño.
+Con la aprobación, el orquestador aplica sus dos recomendaciones pendientes (el owner puede corregirlas):
+
+- **[DA-7] riesgo aceptado:** las imágenes se decodifican en el proceso de la API, en hilos acotados.
+  Un fallo de memoria en libwebp/libjpeg/libpng alcanzaría la clave HMAC y las credenciales de la base
+  de datos. Lo hacen improbable la fuente (CDN de Google), los formatos cerrados, los topes y la imagen
+  reconstruida con cada parche. El aislamiento real (proceso `spawn` con entorno limpio) queda como mejora
+  (`improvements.md` §29.25).
+- **O1:** los mosaicos de playlists son **M28**, **después de M16**.
+- Respondidas también O2 (brillo sin tiempo mínimo) y O3 (caducidades largas sólo en integración).

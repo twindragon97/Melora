@@ -1320,6 +1320,15 @@ implementación») que no bloquean el paquete. Las que se arreglaron están en F
       los avisos al instante los da el canal, el sondeo sólo cubre un aviso perdido.
     Antes de elegir la cadencia, mirar cómo lo hacen Spotify y otras apps (regla
     `look-at-spotify-first.md`): lo de «canal más relectura de respaldo» lo dije de memoria.
+25. **Aislar la decodificación de imágenes (M27 [DA-7], riesgo aceptado por el owner en D-248).**
+    - **Situación:** M27 decodifica carátulas en el proceso de la API, en hilos acotados. Un fallo de
+      memoria en libwebp/libjpeg/libpng alcanzaría la clave HMAC de los tickets y las credenciales de la
+      base de datos.
+    - **Arreglo:** un proceso `spawn` con una función en un módulo hoja que no importe ajustes ni motor, el
+      entorno limpio (sin las variables con credenciales) y un `RLIMIT_AS` (sólo Linux), o un contenedor
+      aparte sin secretos.
+    - **Cuándo revisarlo:** los disparadores escritos en la especificación de M27, como aceptar imágenes
+      de otra fuente que no sea la CDN de Google, o portadas subidas por el usuario.
 
 ## Dudosos, que el owner decida si son mejoras
 
