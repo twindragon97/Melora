@@ -17,7 +17,7 @@ pista: pedirla otra vez lo sustituye.
 from __future__ import annotations
 
 import uuid
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
@@ -284,8 +284,13 @@ def merge_download_rows(
     open_picks: Iterable[OpenPick],
     failed_jobs: Iterable[FailedJob],
     wait_state: InstanceWaitState | None = None,
+    video_ids_by_track: Mapping[tuple[uuid.UUID, str | None], str] | None = None,
 ) -> list[DownloadRow]:
     """Una fila por `(track, variant)` o por `external_video_id`.
+
+    `video_ids_by_track` siembra el vid de las filas con pista cuyo item de lote
+    ya no se lista (`active`, `fulfilled`); un vid de una fila listada tiene
+    prioridad.
 
     Si dos fuentes empatan en estado gana la primera de este orden: job vivo,
     item de lote, pick abierto, job fallido (la que lleva más datos del job).
@@ -314,6 +319,8 @@ def merge_download_rows(
         current = merged.get(key)
         if current is None or rung_rank(rung) < rung_rank(current[0]):
             merged[key] = (rung, row)
+    for (track_id, variant_key), video_id in (video_ids_by_track or {}).items():
+        known_video_ids.setdefault(_key(track_id, variant_key, None), video_id)
     # La fila ganadora puede ser un job que no sabe de qué resultado externo
     # vino; el item de lote de la misma clave sí (enmienda M19 §2, S8a).
     rows = [

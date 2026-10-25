@@ -232,6 +232,8 @@ class OwnDownloadSources:
     wait_state: store.InstanceWaitState = field(default_factory=store.InstanceWaitState)
     #: `user_scheduler_state.paused_at IS NOT NULL`; sin fila, `False`. Misma foto.
     paused_by_you: bool = False
+    #: Vid de los items propios con pista, también `active`/`fulfilled` (X10).
+    video_ids_by_track: Mapping[tuple[uuid.UUID, str | None], str] = field(default_factory=dict)
 
 
 @dataclass(frozen=True, slots=True)
@@ -889,6 +891,9 @@ class AcquisitionService:
                     failed_jobs=await store.list_own_failed_jobs(connection, user_id=user_id),
                     paused_by_you=bool(await own_pause.read_is_paused(connection, user_id=user_id)),
                     wait_state=await store.read_instance_wait_state(
+                        connection, user_id=user_id
+                    ),
+                    video_ids_by_track=await bulk_store.read_own_video_ids_by_track(
                         connection, user_id=user_id
                     ),
                 )

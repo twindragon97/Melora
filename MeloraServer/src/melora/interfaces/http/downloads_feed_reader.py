@@ -69,6 +69,9 @@ class DownloadsFeedReader:
                 wait_state=await acquisition_store.read_instance_wait_state(
                     connection, user_id=user_id
                 ),
+                video_ids_by_track=await bulk_store.read_own_video_ids_by_track(
+                    connection, user_id=user_id
+                ),
             )
             open_attempts = await self._open_attempts_of_downloading(connection, rows, attempts)
             current_keys = {row_key(row) for row in rows}

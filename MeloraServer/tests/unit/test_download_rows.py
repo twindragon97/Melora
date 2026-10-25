@@ -415,6 +415,75 @@ def test_pista_sin_video_id_conocido_no_lo_inventa() -> None:
     assert rows[0].external_video_id is None
 
 
+# --- X10: el vid sobrevive a la materializacion del item --------------------
+
+
+def test_job_de_item_materializado_lleva_el_video_id_sembrado() -> None:
+    # El item pasa a `active`: ya no se lista, pero su vid se conserva en la siembra.
+    rows = _merge(
+        live_jobs=[_job(JobState.QUEUED)],
+        batch_items=[_item(BulkItemState.ACTIVE, external_video_id="vid-1")],
+        video_ids_by_track={(_TRACK, "studio"): "vid-1"},
+    )
+    assert len(rows) == 1
+    assert rows[0].job is not None
+    assert rows[0].external_video_id == "vid-1"
+    assert _key(rows[0]) == ("track", _TRACK, "studio")
+
+
+def test_sin_item_externo_el_job_sigue_sin_video_id() -> None:
+    rows = _merge(
+        live_jobs=[_job(JobState.QUEUED)],
+        video_ids_by_track={(_OTHER_TRACK, "studio"): "vid-9"},
+    )
+    assert rows[0].external_video_id is None
+
+
+def test_el_video_id_de_un_item_listado_gana_a_la_siembra() -> None:
+    rows = _merge(
+        live_jobs=[_job(JobState.DOWNLOADING)],
+        batch_items=[_item(BulkItemState.DEFERRED, deferred_reason=BulkDeferredReason.QUOTA, external_video_id="vid-listado")],
+        video_ids_by_track={(_TRACK, "studio"): "vid-sembrado"},
+    )
+    assert rows[0].external_video_id == "vid-listado"
+
+
+def test_la_siembra_con_dos_vids_es_determinista_gana_el_item_mas_reciente() -> None:
+    # `read_own_video_ids_by_track` ordena por (created_at, id) y el dict se queda
+    # con la ultima asignacion; aqui se fija ese contrato sobre la consulta.
+    from melora.acquisition import bulk_store
+
+    sql = str(bulk_store._LIST_OWN_VIDEO_IDS_BY_TRACK_SQL)
+    assert "ORDER BY item.created_at, item.id" in sql
+    assert "b.user_id = :user_id" in sql
+    assert "b.state <> 'cancelled'" in sql
+
+
+def test_read_own_video_ids_by_track_gana_la_ultima_fila_por_pista() -> None:
+    import asyncio
+    from types import SimpleNamespace
+
+    from melora.acquisition import bulk_store
+
+    class _Result:
+        def all(self):
+            return [
+                SimpleNamespace(track_id=_TRACK, variant_key="studio", external_video_id="vid-viejo"),
+                SimpleNamespace(track_id=_TRACK, variant_key="studio", external_video_id="vid-nuevo"),
+            ]
+
+    class _Connection:
+        async def execute(self, statement, params):
+            assert params == {"user_id": _USER}
+            return _Result()
+
+    result = asyncio.run(bulk_store.read_own_video_ids_by_track(_Connection(), user_id=_USER))  # type: ignore[arg-type]
+    assert result == {(_TRACK, "studio"): "vid-nuevo"}
+
+
+_USER = uuid.uuid4()
+
+
 def _key(row) -> tuple:
     from melora.interfaces.http.download_rows import _key as row_key
 

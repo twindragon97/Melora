@@ -1129,6 +1129,30 @@ async def list_own_download_items(
     ]
 
 
+_LIST_OWN_VIDEO_IDS_BY_TRACK_SQL = text(
+    "SELECT item.track_id, item.variant_key, item.external_video_id "
+    "FROM bulk_download_item item JOIN bulk_download_request b ON b.id = item.bulk_id "
+    "WHERE b.user_id = :user_id AND b.state <> 'cancelled' "
+    "  AND item.track_id IS NOT NULL AND item.external_video_id IS NOT NULL "
+    "ORDER BY item.created_at, item.id"
+)
+
+
+async def read_own_video_ids_by_track(
+    connection: AsyncConnection, *, user_id: uuid.UUID
+) -> dict[tuple[uuid.UUID, str | None], str]:
+    """`(track_id, variant_key) -> external_video_id` de los items **propios**
+    con pista, en cualquier estado salvo lote cancelado (D-83).
+
+    Un item `active` o `fulfilled` ya no sale de `list_own_download_items`, pero
+    `assign_track` conserva su `external_video_id`; sin esto la fila del job
+    pierde el vid al materializarse y el cliente ve la fila externa marcharse.
+    Con varios vids para la misma pista gana el del item más reciente.
+    """
+    rows = (await connection.execute(_LIST_OWN_VIDEO_IDS_BY_TRACK_SQL, {"user_id": user_id})).all()
+    return {(row.track_id, row.variant_key): row.external_video_id for row in rows}
+
+
 _FIND_OWN_LIVE_ITEMS_BY_VIDEO_SQL = text(
     "SELECT i.external_video_id, i.state, i.deferred_reason "
     "FROM bulk_download_item i JOIN bulk_download_request b ON b.id = i.bulk_id "

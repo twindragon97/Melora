@@ -614,6 +614,7 @@ def build_downloads_router(
                 open_picks=sources.open_picks,
                 failed_jobs=sources.failed_jobs,
                 wait_state=sources.wait_state,
+                video_ids_by_track=sources.video_ids_by_track,
             )
             if view == "summary":
                 return JSONResponse(
