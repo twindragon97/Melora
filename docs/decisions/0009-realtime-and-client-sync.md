@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-09-12
+- **Enmienda de M27 (2026-10-25), al final del documento:** nuevo evento `artwork.changed` (llegada del BlurHash y de la portada), entregado sólo a las sesiones que tenían anotada la carátula, y relectura en lote del cliente al reconectar. Fuente: `docs/specifications/m27-artwork.md` §1.10 y §2.5, aprobada en **D-248**; es la mitad «por evento» de **D-246.1**. El transporte concreto lo enmienda también ADR-0027.
 - **Revisión 2026-09-16 (D-89, D-94):** tras una restauración no sobrevive ningún stream, no se emiten eventos durante la reconciliación y el bloqueo de credenciales no viaja por este canal.
 - **Revisión 2026-09-15 (D-87, nomenclatura):** `capabilities_version` pasa a **`permissions_version`** y el evento `account.capabilities_changed` a **`account.permissions_changed`**, alineados con el campo `permissions[]` de ADR-0011.
 - **Revisión 2026-09-15:** incorpora **D-83** (el estado global de adquisición no es visible para quien no lo pidió) y la terminología de **D-84**. **Ya estaba cubierto:** `download.*` y `bulk_download.*` ya se entregaban solo al solicitante o al originador, sin atribución ni número de solicitantes (§9). **Corregido:** `catalog.availability_changed` se entregaba a usuarios *relacionados* por likes, playlists o biblioteca con el valor `Track.availability` de ADR-0001 §7, que incluye `acquiring`; eso revelaba a quien no había pedido la pista que otro la estaba descargando. Ahora transporta **solo la proyección compartida de ADR-0011 §8** (`metadata_only` | `available` | `unavailable`, derivada de assets y nunca de jobs) y **no se emite** cuando solo cambia el estado en vuelo. Se añade además, de forma explícita, la **regla de alcance del estado en vuelo**: `download.*`, `pick.*` de fuente y los eventos de bulk solo van a quien tiene **solicitud propia activa** y dejan de entregarse al cerrarla, y el resumen de bulk se calcula sobre la **proyección enmascarada** del originador (ADR-0011 §10.5). **D-84:** en este ADR `capabilities` significa siempre **permisos de usuario** (`capabilities_version`, `account.capabilities_changed`, filtros administrativos); `server_features[]` pertenece al handshake de ADR-0011 §5 y **no** viaja por el canal. Secciones afectadas: §2, §7.1, §9 y "Validation".
@@ -354,3 +355,46 @@ Se revisa esta decisión si:
 - se detecta que algún evento entrega a un usuario información derivada de la actividad de otro —incluido el progreso de un bulk ajeno—, lo que sería un fallo de la frontera 4 de ADR-0003 y exigiría corrección inmediata;
 - **se detecta que un usuario sin solicitud propia activa recibe cualquier señal de adquisición en vuelo** —`acquiring` en `catalog.availability_changed`, un `download.*`, un `pick.*` de fuente o un resumen que cuente pistas ajenas como `downloading`/`queued`—, lo que incumpliría D-83 y exigiría corrección inmediata más prueba de regresión;
 - se añade un cliente web, que cambia las premisas de §3 y §7.
+
+## Enmienda de M27 (2026-10-25): `artwork.changed`
+
+Fuente: `docs/specifications/m27-artwork.md` §1.9, §1.10, §2.5 y §3.6 (C7); tabla de §4, fila «0009 /
+0027»; aprobada por el owner en **D-248**. Es la mitad «por evento» de **D-246.1** (opción c): lo que
+la espera acotada de las respuestas no alcanza (ADR-0007, enmienda de M27 al §10) llega por aquí. El
+transporte concreto (canal `melora_artwork`, emisor único, réplica única) está en ADR-0027,
+«Enmiendas». Se añade al catálogo del §9 de forma aditiva; el cliente instalado descarta los eventos de
+nombre desconocido.
+
+| Tipo | Clase | Alcance | Disparador | Campos de `data` |
+|---|---|---|---|---|
+| `artwork.changed` | efímero | **sesiones que tenían anotada la carátula** | una carátula gana su BlurHash, su portada, pasa a `unavailable` o se fusiona por hash | `items[]`, cada uno con `artwork_id`, `state`, `blurhash`, `url`, `expires_at` |
+
+```json
+{"data": {"items": [
+  {"artwork_id": "…", "state": "available", "blurhash": "…", "url": "…{profile}?ticket=…",
+   "expires_at": "…"}
+]}}
+```
+
+- **Forma:** la del objeto `artwork` de ADR-0011 §7 (enmienda de M27) **sin `inherited`**, que es de la
+  referencia y no de la carátula. Es también la forma de los elementos de la renovación de tickets.
+  Como manda el §2, transporta **estado completo**, no deltas: recibirlo dos veces es inofensivo.
+- **Tamaño:** **50 elementos por evento como mucho** (~450 B cada uno, ~22 KB un evento lleno, por
+  debajo del tope de 64 KiB del cliente). Si hay más, se mandan varios.
+- **Alcance, sin broadcast (frontera 4 de ADR-0003):** se anota por sesión, en memoria de la API, cada
+  carátula que sale en una respuesta sin `blurhash` o en `pending`, y las que pide la renovación; cada
+  anotación dura 10 min, con un máximo de 2000 ids por sesión. El evento va **sólo** a los streams cuya
+  sesión tenía anotado el id, y el id se borra del registro cuando el estado es definitivo (`available`
+  o `unavailable`). La URL se firma **en cada stream** con su usuario y su sesión. Nadie recibe ni
+  deduce qué carátulas carga otro usuario.
+- **Alias:** tras un colapso por hash puede llegar el id de un **alias** con el estado y la URL de su
+  superviviente; la URL firma el id del alias y la ruta de bytes resuelve el salto.
+- **No es durable y no hay replay** (ADR-0027 ya retiró el outbox en v1). **Tras reconectar o tras un
+  reinicio de la API** el registro de interés puede haberse perdido: el cliente, al (re)abrir el stream,
+  **relee en lote** sus carátulas `pending` por `POST /api/v1/media/tickets` con `kind: "artwork"`
+  (ADR-0011 §7.2, enmienda de M27), una vez por reconexión, y esa llamada vuelve a anotarlas. Así se
+  cumple la regla del §2: el mismo estado es alcanzable por lectura de API.
+- **Sin canal (modo degradado del §1):** el cliente recurre al *fetch-through* de la ruta de bytes,
+  respetando `Retry-After` y con 3 intentos como mucho por carátula y sesión de la app; con el canal
+  conectado sólo hace una petición de respaldo a los 5 s. **Ninguna carátula se sondea en bucle.**
+- **`playlist.artwork_changed`** (mosaicos) sigue siendo diseño: llega con los mosaicos, M28 (D-248).

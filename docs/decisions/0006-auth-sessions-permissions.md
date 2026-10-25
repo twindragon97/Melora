@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-09-12
+- **Enmienda de M27 (2026-10-25), al final del documento:** §9, el ticket de artwork lleva **`prf="*"`**, aceptado **sólo** cuando el recurso que espera la ruta es artwork; `mint_artwork_ticket` no recibe perfil; y la carátula exige sesión viva en cada petición pero **no** `playback.use`. Fuente: `docs/specifications/m27-artwork.md` §1.8 y §4 ([DA-1]), aprobada en **D-248**; auditoría de diseño Aud-C7 y Aud-C8.
 - **Revisión 2026-09-16 (D-88 a D-94):** emisión atómica al Security Reconciliation Journal, estado **`CREDENTIAL_RESET_REQUIRED`**, tres flujos de recuperación sin email (incluido el *break-glass* del Owner), revocación total de sesiones tras restaurar, invitaciones del usuario eliminado y retención de 30 días, auditoría de la reconciliación y precisión del keyring.
 - **Revisión 2026-09-12:** incorpora **D-77** en su parte de permisos. **Cierra el residuo 5** ("nombres definitivos de las capabilities"), que este ADR había dejado abierto: los nombres son ahora **estables, semánticos, con segmentos separados por puntos y deliberadamente desligados de cualquier elemento visual de la UI**, y **el servidor es la fuente de verdad**. El catálogo del §1 se **revisa y renombra** conforme a ese criterio; la tabla de cambios está en §1.1. Secciones afectadas: §1, §1.1, §2, §3, §8, "Qué queda abierto" y "Validation". Impacto fuera de este ADR: ADR-0005 §7.5/§10/§12, ADR-0009 §3 y §9, y ADR-0011 §8 citan nombres antiguos y deben leerse con §1.1.
 - **Revisión 2026-09-15:** incorpora **D-85** (auditoría seudonimizada al eliminar un usuario), **D-86** (reaplicación desde tombstone tras restaurar un backup, en su parte de auditoría) y **D-87** (`permissions[]` frente a `server_features[]`). **§13 se reescribe**: la auditoría es append-only, `InstanceState`, con retención propia, y la eliminación de un usuario **seudonimiza** actor y objetivo en lugar de borrar; la operación es idempotente y reaplicable desde el tombstone (§13.3–§13.4). **§3** sustituye el tombstone con `user_id` por uno con digest con clave y seudónimo aleatorio. **§10** añade la subclave `k_tombstone`. **Nomenclatura (D-87):** el campo de `/me/bootstrap` que lista lo que puede hacer el usuario autenticado es **`permissions[]`**; en el texto vigente de este ADR "capability" pasa a "permiso" o "identificador de permiso" (mismo concepto, mismos identificadores de D-77) y `capabilities_version` pasa a `permissions_version`. Las líneas de revisión anteriores se conservan con su terminología original. Secciones afectadas: §1, §1.1, §2, §3, §5, §7, §8, §10, §11, §13, "Rationale", "Consequences", "Qué queda abierto" y "Validation". Impacto fuera de este ADR: ADR-0004 (categoría `InstanceState`, registro de tombstones, reconciliación tras restaurar) y ADR-0011 (nombre del campo en `/me/bootstrap` y lectura de auditoría).
@@ -561,3 +562,49 @@ Se revisa esta decisión si:
 - aparece una obligación legal de conservación o de borrado de auditoría distinta de la retención de §13.5;
 - Last.fm cambia su protocolo de autorización, lo que afectaría al §12 pero no al resto;
 - la falsa detección de reutilización de refresh aparece en producción pese a la ventana de gracia.
+
+## Enmienda de M27 a §9 (2026-10-25): el ticket de artwork
+
+Fuente: `docs/specifications/m27-artwork.md` §1.7, §1.8, §2.1 y §4 ([DA-1]); tabla de §4, fila «0006
+§9»; aprobada por el owner en **D-248**. Recoge las condiciones Aud-C7 y Aud-C8 de la auditoría de
+diseño (`docs/quality/m27-design-audit.md`). Prevalece sobre las reglas 1, 2, 5 y 13 del §9 en lo que
+se cita; el resto del §9 no cambia.
+
+**Por qué.** M27 incrusta **un ticket por fila** en el objeto `artwork`, con el perfil como plantilla
+(`…/{profile}?ticket=…`): los perfiles P1-P5 son versiones de **la misma** imagen, quien puede ver una
+puede ver todas, y firmar cinco tickets por fila multiplicaría por cinco el peso de las listas
+(ADR-0011, enmienda de M27 al §7). Pero la firma actual cubre `prf` (regla 5) y la verificación tiene un
+motivo `PROFILE_MISMATCH`, así que hace falta una excepción **escrita y estrecha**.
+
+- **`prf="*"` para artwork, y sólo para artwork.** `mint_artwork_ticket(user_id, session_id,
+  artwork_id, now)` **no recibe perfil**: emite `res=artwork`, `rid=artwork_id`, TTL de **24 h** (la
+  regla 3 no cambia) y `prf` igual a la constante `"*"`. `mint_audio_ticket` **rechaza**
+  `profile == "*"`.
+- **La excepción depende de la ruta, nunca del token.** En `verify_media_ticket`:
+  - la comprobación de `res` contra el recurso esperado sigue siendo **incondicional** y va **primero**;
+  - la excepción `prf="*"` se acepta sólo si `expected_resource == ARTWORK`, que lo fija **la ruta**;
+    nunca depende de `claims.resource`, del perfil esperado ni de la consulta;
+  - **ningún comparador compartido** trata `"*"` como comodín: la excepción vive en una sola rama.
+  Así un ticket de audio con `"*"` se rechaza, y uno de carátula presentado en la ruta de audio da
+  `RESOURCE_KIND_MISMATCH`. La regla 5 sigue valiendo en lo que importa: un ticket de una imagen no sirve
+  para otra (`rid`) ni para bajar audio (`res`).
+- **La regla 1 se mantiene.** El ticket sigue siendo de **un** recurso (`rid = artwork_id`) y **un**
+  usuario y sesión: el comodín cubre los perfiles de esa carátula, no «todo el artwork». En la ruta de
+  bytes se autoriza contra el `artwork_id` **pedido** y, después, se sigue el alias del colapso por hash
+  un salto (ADR-0007, enmienda de M27 al §1).
+- **Orden de comprobación en la ruta (Aud-C8):** `profile` en el conjunto cerrado y `artwork_id` UUID
+  se validan **antes** que el ticket y sin tocar disco; si no, `404`.
+- **Sesión viva en cada petición, sin `playback.use` (Aud-C7).** Con ticket, la sesión se comprueba viva
+  en **cada** petición con `session_liveness`, sin caché (si algún día hace falta, de segundos y con
+  invalidación al cerrar sesión), para que un ticket de 24 h no sobreviva al cierre de sesión (regla 2).
+  La regla 13 (D-121), que añade la comprobación de `playback.use` por petición, es del **audio**: la
+  carátula exige **sesión**, no ese permiso, igual que la renovación de tickets con `kind: "artwork"`.
+  La guarda `authorize_artwork_request` se registra en las mismas puertas que `authorize_audio_request`,
+  y la prueba de arquitectura AT-6 pasa de una guarda a un **conjunto** de guardas.
+- **Con `Authorization: Bearer`** (regla 7), la respuesta lleva `max-age=86400`; con ticket,
+  `max-age` = lo que le queda al ticket (ADR-0007, enmienda de M27 al §9).
+- **Ids desconocidos:** la renovación y la ruta de bytes los tratan igual que una carátula `pending`, sin
+  revelar que no existen (L1); y los `artwork_id` son aleatorios, no derivables de la URL de origen
+  (R-M2).
+- **La regla 12 se aplica igual:** `ticket=` se redacta en los registros, también en la ruta de artwork.
+- `mosaic` sigue como estaba: llega con los mosaicos (M28).

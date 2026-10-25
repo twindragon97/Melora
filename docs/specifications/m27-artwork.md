@@ -430,6 +430,12 @@ conexión del pool**:
 - **Tras un reinicio de la API** el registro se pierde: lo recupera el cliente, que al (re)abrir el
   stream relee en lote sus `pending` por la renovación (§3.6, R-M4), y esa llamada vuelve a anotarlas.
 - **Sin canal**, el cliente recurre al *fetch-through* (§3.6). Ninguna carátula se sondea en bucle.
+- **Usuarios sin permiso de descargas** (hallado al escribir A1): el stream exige y revalida cada 30 s el
+  permiso de `GET /me/downloads` (ADR-0027 §1). Un usuario al que se le retire (D-35) no abre stream y no
+  recibe `artwork.changed`. **Decisión del orquestador:** se acepta como degradación. Ese usuario sigue
+  viendo carátulas por la respuesta (con BlurHash cuando ya existe) y por el *fetch-through* de 3 s, igual
+  que «sin canal». Separar el canal de carátulas del de descargas sería un permiso o un stream nuevo, y no
+  compensa en M27. T5 lo cubre con un caso.
 
 ### 1.11 Limpieza y promoción (S12) — [DA-3]
 

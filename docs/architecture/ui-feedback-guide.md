@@ -73,6 +73,25 @@ Cosas que la guía pide y el cliente aún no cumple, con el motivo. Revisar si e
   representa la portada y una carátula que no llega no impide nada. Detalle en
   `docs/discovery/artwork-loading-proposal.md` §3.
 
+  **Cómo lo concreta M27** (`docs/specifications/m27-artwork.md` §3.5 y §3.6, aprobada en D-248; añadido
+  el 2026-10-25). Es lo que hay que cumplir al tocar una carátula:
+  - **Qué se pinta en cada estado:**
+    - id que el almacén no conoce, `artwork` nulo o sin BlurHash: las **iniciales** (D-41);
+    - `pending` con BlurHash: el **BlurHash** (D-245);
+    - portada lista: la portada, con un **fundido de 200 ms** sobre el BlurHash;
+    - `unavailable`, o la portada tarda o falla: **BlurHash quieto** si lo hay; si no, iniciales. Nunca
+      se vuelve del BlurHash a las iniciales (D-246.3).
+  - **La línea brillante** [propia]: aparece a los **300 ms** si la portada no ha llegado; es una pasada
+    lineal de **1200 ms** con una pausa de **400 ms**, invertida en RTL; se apaga al llegar la portada,
+    con el `404` del *fetch-through* o a los **5 s** como mucho, y **no se vuelve a encender** en los
+    reintentos ni ante un `429`. Sin tiempo mínimo visible (O2): la portada sale en cuanto llega, aunque
+    corte la pasada a medias.
+  - **Movimiento reducido (R11, D-246.4):** con `disableAnimations` **o** `reduceMotion` no hay línea
+    brillante y la portada sale **en seco**, sin fundido. Tampoco hay fundido si la imagen llega de forma
+    síncrona (`wasSynchronouslyLoaded`).
+  - **Accesibilidad:** cada carátula va en un `RepaintBoundary` y con `ExcludeSemantics`, y se conservan
+    las etiquetas semánticas que hay hoy.
+
 ## 4. Lo que hacen las apps de referencia
 
 Las fuentes de Spotify son foros y prensa, porque su sistema de diseño (Encore) no es público. La

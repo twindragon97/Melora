@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-09-12
+- **Enmienda de M27 (2026-10-25), al final del documento:** §7 (forma del objeto `artwork` sin `width`/`height`, `POST /media/tickets` con `kind: "artwork"`, `artwork_profiles` en `/api/v1/server`) y **§8 (el cuerpo `track` pasa a depender del solicitante, porque lleva un ticket por sesión)**. Fuente: `docs/specifications/m27-artwork.md` §2 y §4, aprobada en **D-248**, con **D-245**, **D-246** y **D-247**.
 - **Revisión 2026-09-16 (D-88, D-89):** bloqueo de login por `credential_reset_required` sin revelar el estado antes de validar la contraseña, forma de los endpoints de reset autorizado, y ausencia de sesiones tras una restauración.
 - **Revisión 2026-09-15 (D-87, nomenclatura):** el campo de permisos del usuario en `/me/bootstrap` pasa a llamarse **`permissions[]`** y su versión **`permissions_version`**. `server_features[]` sigue siendo la única taxonomía de funciones de instancia, y no existe ninguna lista `features[]` paralela.
 - **Revisión 2026-09-15 (alineación con ADR-0005):** el estado de job `requested` se proyecta como **`matching`** y no como `queued`. ADR-0005 es el dueño de la máquina de estados del job y lo proyecta así: una solicitud recién admitida todavía no ha resuelto candidatos y puede acabar en `needs_pick`, así que mostrarla como en cola sería prematuro.
@@ -682,3 +683,107 @@ Campos nuevos, todos aditivos y nulables (el cliente no elige tipo por presencia
   deriva de `failed`.
 - Una fila «Paused by you» es idéntica sea cual sea el estado real del job (D-233): `queued`, sin `phase`
   ni progreso, `bytes_done` = 0 (no `null`, porque el cliente instalado lo lee como entero).
+
+## Enmienda de M27: carátulas (2026-10-25)
+
+Fuente: `docs/specifications/m27-artwork.md` («spec»), §1.6-§1.8, §2 y §4 ([DA-1]); aprobada por el owner
+en **D-248**, con **D-245** (BlurHash), **D-246** (recorrido de carga) y **D-247** (tamaños). Prevalece
+sobre el texto del §7 y del §8 que se cita. Lo que corresponde a ADR-0007 está en su sección «Enmiendas
+de M27».
+
+### §7: la forma del objeto `artwork` ([DA-1])
+
+El ejemplo del §7 se sustituye por la forma de spec §2.1, que prevalece también sobre ADR-0007 §9:
+
+```
+"artwork": {
+  "artwork_id": "8a3c…-uuid",
+  "state": "available",
+  "blurhash": "LEHV6nWB2yk8pyo0adR*.7kCMdnj",
+  "inherited": "album",
+  "url": "/api/v1/media/artwork/8a3c…/{profile}?ticket=…",
+  "expires_at": "2026-10-26T10:00:00Z"
+}
+```
+
+- `artwork_id`: siempre presente, el de la **superviviente** si hubo colapso por hash; con el perfil, es la
+  clave de la caché del cliente.
+- `state` ∈ `available` | `pending` | `unavailable`; un valor desconocido se trata como `pending` (§1).
+- `blurhash`: cadena o `null` hasta que exista; su llegada se anuncia con `artwork.changed` (ADR-0009).
+- `inherited` ∈ `none` | `album` | `artist`: es de la **referencia**, no de la carátula.
+- `url`: plantilla con el literal `{profile}`; presente si `state ∈ {available, pending}`, `null` si
+  `unavailable`. Se firma también en `pending`, para el *fetch-through* con el canal caído.
+- `expires_at`: caducidad del ticket de `url`.
+- **Se quitan `width` y `height`.** El cliente dibuja en su caja con `BoxFit.cover` y elige el perfil por su
+  tamaño, no por el del original. Tampoco hay `kind`, ni `profiles` por fila, ni nada que afine el canal
+  lateral L3 (`fetched_at`, `persistence`, `last_accessed_at`).
+- Si la cadena de ADR-0007 §5 no da nada, `"artwork": null`, como hasta ahora.
+- **Compatibilidad (§5):** es aditivo para los clientes instalados, cuyos parsers dan `null` con un objeto.
+  **El objeto no contiene `track`, `video_id` ni `browse_id`**, que son claves por cuya presencia el
+  cliente elige tipo (spec §0); ninguna pieza las añade ni las quita.
+- **Un ticket por fila, con `{profile}` en plantilla, y no uno por perfil**: los perfiles son versiones de
+  la misma imagen, y cinco tickets por fila multiplicarían por cinco el peso de las listas (Negative /
+  trade-offs, `TrackListItem`). Sigue siendo cierto que «no existe un ticket para todo el artwork»: el
+  ticket es de **un** `artwork_id`, y el comodín `prf="*"` sólo cubre sus perfiles (ADR-0006 §9, enmienda
+  de M27).
+- **Dónde va el objeto** (spec §2.3): `track` y `track.album` de toda fila de TrackList, los resúmenes y
+  el detalle de álbum y artista, la búsqueda (local y externa), la biblioteca (también la externa) y las
+  filas de descargas. En `/me/downloads` y en `downloads.*` el objeto va **resuelto en la fila**; el
+  `artwork_id` que guarda el `display_snapshot` no se reenvía, y se sigue mandando `thumbnail: null`. El
+  resumen de playlist sigue en `null` hasta los mosaicos (M28).
+
+**Tabla de recursos del §7:**
+- **Artwork:** `GET /api/v1/media/artwork/{artwork_id}/{profile}`, con `?ticket=` o
+  `Authorization: Bearer`. Se exige sesión viva **en cada petición**, **no** `playback.use`. `profile` e id
+  se validan antes que el ticket; un id desconocido responde igual que una fila `pending` (`404
+  artwork.pending`, L1). `Cache-Control: private, max-age=<segundos que le quedan al ticket>, immutable`
+  (86400 con Bearer); `ETag: "<content_hash>-<perfil>"`. Errores de spec §2.6. Límites: 600/min por
+  sesión y 1200/min por usuario.
+- **Mosaico:** fuera de M27; llega con M28.
+
+**Perfiles (cierra el residuo 11 con D-247).** `GET /api/v1/server` publica, de forma aditiva (§5, D-73):
+
+```
+"artwork_profiles": [
+  {"name": "p1", "max_px": 192}, {"name": "p2", "max_px": 320}, {"name": "p3", "max_px": 480},
+  {"name": "p4", "max_px": 720}, {"name": "p5", "max_px": 1200}
+]
+```
+
+Los nombres son opacos y el cliente no codifica cifras: elige el menor con `max_px ≥ lado lógico mayor ×
+devicePixelRatio`, o el mayor si ninguno llega. No son estadísticas ni datos del catálogo, así que la regla
+4 del handshake se cumple.
+
+### §7.2: `POST /api/v1/media/tickets` con `kind: "artwork"`
+
+Spec §1.8 (S6b).
+
+- Acepta `kind: "artwork"` con `artwork_ids`, **de 1 a 200**. No pide `playback.use`.
+- Devuelve **un elemento por cada id pedido**, con la forma de los elementos de `artwork.changed`
+  (`artwork_id`, `state`, `blurhash`, `url`, `expires_at`; la forma de arriba sin `inherited`),
+  resolviendo el alias para el estado.
+- **Un id desconocido recibe un elemento `pending`, sin BlurHash y con URL firmada**, igual que una fila
+  conocida que aún no tiene bytes (L1). Es la misma intención que la lista `unavailable` del audio —que
+  el endpoint no sirva de oráculo—, resuelta de otra forma porque aquí `pending` es un estado normal.
+- La misma llamada sirve al cliente para **releer en lote al reconectar** el canal (ADR-0009, enmienda de
+  M27), y anota el interés de la sesión.
+- La envoltura exacta del cuerpo y de la respuesta respecto a los `items[]` y `tickets[]`/`unavailable[]`
+  del audio la fija la pieza S6b; spec §1.8 sólo fija lo anterior.
+
+### §8: el cuerpo `track` depende del solicitante (R-M6)
+
+El §8 dice que el recurso `track` es una «proyección compartida, idéntica para todos los usuarios», y la
+implementación lo documenta como «nada de este cuerpo depende del solicitante» (`track_object_body`, spec
+§0). **Con un ticket por sesión dentro de `artwork.url`, eso deja de ser cierto.**
+
+- **Lo que sigue siendo compartido e idéntico para todos:** el catálogo y, dentro de `artwork`,
+  `artwork_id`, `state`, `blurhash` e `inherited`. Nada de eso revela actividad de otros usuarios (D-03,
+  D-83), y el objeto no expone `persistence` ni `last_accessed_at`.
+- **Lo que depende del solicitante:** `artwork.url` y `artwork.expires_at`, firmados con su usuario y su
+  sesión.
+- **Regla:** el constructor del cuerpo recibe el **firmante** (usuario y sesión) como **parámetro
+  explícito**. Ningún sitio puede reutilizar un cuerpo `track` entre sesiones ni guardarlo en una caché
+  compartida.
+- **Consecuencia para los deltas:** el ticket lleva un *nonce*, así que cada lectura firma una URL
+  distinta. Quien compare cuerpos para decidir si algo cambió —el *hub* de `downloads.changed` y el
+  `hasSameContentAs` del cliente— lo hace **sin** `artwork.url` ni `artwork.expires_at` (spec §2.3).

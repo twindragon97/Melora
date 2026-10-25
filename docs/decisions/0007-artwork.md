@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-09-12
+- **Enmiendas de M27 (2026-10-25), al final del documento:** concreta y enmienda este ADR con `docs/specifications/m27-artwork.md` (§4), aprobada por el owner en **D-248**, y con **D-245**, **D-246** y **D-247** (esta última **cierra D-78**: perfil de ingesta de 1280 px y escalera 192/320/480/720/1200). Lo esencial: BlurHash desde una miniatura diminuta y la portada en un segundo paso; carátulas del catálogo **temporales salvo referencia privada**, con la promoción en la pasada de limpieza ([DA-3]) **salvo los mosaicos**; tras desalojar, la fila vuelve a `pending` y nunca se borra ([DA-4]); una sola forma JSON ([DA-1]); espera acotada a las miniaturas como excepción al §10 ([DA-2]); ritmo propio por host de imagen ([DA-5]); y decodificación en hilos acotados dentro del proceso de la API, con **riesgo aceptado** ([DA-7]). Secciones afectadas: §1, §2, §3 (incluido §3.6), §4, §5, §7, §8.1, §8.4, §9, §10, §11 y "Qué queda abierto".
 - **Revisión cruzada 2026-09-12 (d) — invalidación de mosaicos (punto 10 del cierre del Architecture Gate):** se audita la afirmación central del §6 ("la invalidación es la propia clave") contra cinco casos difíciles: playlist reordenada, pista que **gana** artwork más tarde, artwork **sustituido**, **mix regenerado** sin acción del usuario (D-13) y playlist con **menos de cuatro** portadas que luego alcanza cuatro. **Resultado: el principio se sostiene, pero faltaba la mitad operativa.** La clave determinista garantiza que *nunca se sirven bytes equivocados bajo una clave*; **no** garantizaba por sí sola que el **dueño** (playlist o mix) dejara de apuntar a la clave vieja, porque tres de los cinco casos cambian la composición **sin tocar el dueño**. Se añade el **§6.1** (quién recalcula, cuándo, con qué coalescencia y qué ocurre con el mosaico anterior), se precisa la fórmula del §6 con `tile_count` y separadores, se fija la **inmutabilidad de contenido** de una fila `artwork` como invariante de la que depende todo lo demás, se persiste `mosaic_components` para que el §8.5 pueda regenerar de verdad y se refuerza la condición **"solo mientras"** de D-79 en el §8.6. Secciones afectadas: §1, §6, **§6.1 (nueva)**, §7, §8.3, §8.5, §8.6, §9, "Consequences", "Qué queda abierto" y "Validation".
 - **Revisión cruzada 2026-09-12 (c) — D-82 (modelo común de TrackList):** se revisa el punto 16 de D-82 ("las iniciales son placeholder y fallback, nunca diseño") y su corolario ("una fila de lista con pista no descargada puede tener artwork igualmente"). **Resultado: ya cubierto, sin cambios de diseño.** El fallback de iniciales está fijado en **§5** (cadena `Track → Album → Artist → null`; solo cuando el resultado es `null` el cliente usa iniciales, que D-41 define como fallback y no como diseño) y los casos "está cargando" y "falló la carga" están cubiertos por el `state` de **§9** (`available | pending | unavailable`) y por **§10** (fetch-through con tope de 3 s ⇒ `404` con `Retry-After` y el cliente mantiene las iniciales; `failed` y `permanently_unavailable` caen por la cadena del §5). La independencia entre artwork y audio está en **Context 1** y **§10.5** (D-38/D-44: "metadatos sí, artwork sí, audio no" es un estado normal). Única adición, aclaratoria y no nueva: un bullet en **§5** que dice explícitamente que la cadena de artwork **no depende del estado de descarga de la fila**. Secciones afectadas: §5 (un bullet) y "Decisiones vinculantes".
 - **Revisión 2026-09-12 (b):** incorpora **D-78** y **D-79**. D-78 **sustituye** la propuesta de este ADR de un tamaño canónico de **1000 px "pendiente de confirmar"**: la cifra **no se fija todavía** y pasa a ser **parámetro de implementación** que se decidirá tras estudiar las necesidades reales de móvil, escritorio, reproductor grande, página de álbum y mosaico, evitando almacenar imágenes absurdamente grandes del proveedor. Lo que se conserva es el **modelo**: asset original o de referencia + derivados normalizados cacheables. D-79 **cierra la pregunta abierta sobre backups**: el artwork **persistente sí** entra; la caché temporal o de búsqueda, los derivados redimensionables y los mosaicos regenerables **no**. Secciones afectadas: §2, §4, §8 (nuevo §8.6), §9, "Consequences", "Qué queda abierto" y "Validation".
@@ -351,3 +352,160 @@ Se revisa esta decisión si:
 - aparece una portada personalizada de playlist o una segunda fuente de metadatos, que ampliarían la cadena del §5 y añadirían contenido no re-obtenible al backup;
 - se mide que el fetch-through de 3 s empeora la percepción de la búsqueda, lo que empujaría a precalentar más agresivamente o a devolver siempre `pending`;
 - **alguna pantalla acaba mostrando iniciales por el hecho de que la pista no esté descargada**, lo que sería un fallo del §5 frente a D-82 y D-41 y exigiría corrección inmediata.
+
+## Enmiendas de M27 (2026-10-25)
+
+Fuente: `docs/specifications/m27-artwork.md` («spec» en lo que sigue), §4 y su tabla «Enmiendas que escribe A1». La especificación la aprobó el owner en **D-248**, después de la revisión de diseño (`docs/quality/m27-design-review.md`) y de la auditoría de diseño (`docs/quality/m27-design-audit.md`). Decisiones del owner en las que se apoya: **D-245** (BlurHash desde una miniatura diminuta), **D-246** (recorrido de carga, carátulas temporales salvo referencia privada, BlurHash quieto si la portada no llega, excepción de movimiento reducido), **D-247** (tamaños; cierra D-78) y **D-248** (especificación aprobada, riesgo de [DA-7] aceptado, mosaicos en M28 después de M16).
+
+Estas enmiendas **prevalecen** sobre el texto de las secciones que citan. Lo que no citan no cambia. El cuerpo del ADR se deja como estaba para que se vea qué se decidió antes y qué cambia ahora.
+
+### Enmienda M27 a §1 (modelo de datos): alias, BlurHash y desalojo
+
+Spec §1.2 y §1.5; [DA-4].
+
+- **Columnas nuevas de `artwork`:** `blurhash` (nullable, `CHECK char_length BETWEEN 6 AND 64`) y `blurhash_computed_at`; `evicted_at` (nullable); `merged_into_id` (nullable, FK a `artwork`, `CHECK (merged_into_id <> id)`); `next_attempt_at` y `fetch_claimed_until` (nullable, la lease de la reclamación).
+- **`content_hash` pasa a ser nullable**, con **índice único parcial** `WHERE content_hash IS NOT NULL` y `CHECK (content_hash ~ '^[0-9a-f]{64}$')`. Una fila sin bytes (pendiente o desalojada) no tiene hash. `mime_type`, `width`, `height` y `byte_size` también son nullables.
+- **Se quitan dos columnas del §1:**
+  - `local_storage_reference`: la ruta se deriva de `content_hash` (ADR-0004 §3), y una columna que repite un dato derivable sólo puede desincronizarse;
+  - `expires_at` (R-L2): la caducidad es `last_accessed_at + artwork_ttl` y se calcula en la consulta de desalojo.
+- **`kind` en M27 es sólo `cover | artist`.** `generated_mosaic` y lo que necesita el mosaico (`mosaic_components`) llegan con los mosaicos, que quedan fuera de M27 ([DA-6]; M28, D-248).
+- **`id` es un `uuid4` aleatorio**, nunca derivado de la URL (R-M2). Un id calculable desde una URL pública permitiría preguntar a la renovación o a la ruta de bytes si alguien ha visto esa carátula sin haberla visto uno mismo (canal L3, spec §6).
+- **`artwork_source`:** FK `artwork_id` **`DEFERRABLE INITIALLY DEFERRED`**, que es lo que permite el `upsert` sin filas huérfanas de spec §1.5; único `(provider, source_url_canonical)`; la versión del normalizador se guarda como `url_normalizer_version`, junto a `ingest_profile_version`.
+- **Referencias:** `artist.artwork_id`, `album.artwork_id`, `track.artwork_id`, `followed_external_artist.artwork_id` y `saved_external_album.artwork_id`, todas `uuid NULL` con `ON DELETE RESTRICT`. **No hay `Playlist.artwork_id`** en M27: la portada subida sigue fuera de v1 (D-10).
+- **El alias del colapso por hash** (párrafo «Invariante de inmutabilidad») se concreta con `merged_into_id`:
+  - el colapso es una transacción: bloquea la superviviente, pone `merged_into_id` en la perdedora, repunta sus `artwork_source` y aplica **compresión de caminos** (`UPDATE … SET merged_into_id = <superviviente> WHERE merged_into_id = <perdedora>`), de modo que **ninguna cadena pasa de un salto** (R-H2);
+  - si la perdedora era `persistent`, la superviviente pasa a `persistent`;
+  - **las referencias no se repuntan**: quien las lee resuelve el alias con `COALESCE(merged_into_id, id)`;
+  - las filas fusionadas no vuelven a cambiar, su estado no se mira nunca (vale el de la superviviente, R-L3) y ninguna reclamación ni desalojo las elige.
+- **Matiz a la invariante de inmutabilidad ([DA-4]).** Dice ahora: «una fila **con** bytes no cambia de bytes; una `temporary_ttl` desalojada puede volver con otro `content_hash` si el proveedor recodificó la imagen, y si ese hash ya existe se fusiona con compresión de caminos; una `persistent`, nunca». Es seguro porque una temporal no puede componer mosaicos (enmienda del §7). En el cliente, la caché por `(artwork_id, perfil)` puede seguir mostrando los bytes anteriores, que son la misma portada.
+- **Crecimiento de las tablas (R-L7, M5).** Las filas `artwork` y `artwork_source` no se borran nunca (D-246.2). Lo acota la búsqueda externa, 60 por usuario y minuto: el techo teórico es ~3000 filas por usuario y minuto, a ~1 KB el par de filas con índices (~1 GB por millón). El uso real de una instancia de pocos usuarios está en decenas de miles de filas al año. D1 lo deja en el README.
+
+### Enmienda M27 a §2: perfil de ingesta, escalera y normalizador v1 (D-247 cierra D-78)
+
+Spec §1.1 y §1.5 (paso 2); D-247.
+
+- **Perfil de ingesta: 1280 px de lado mayor** (D-247.1). Se pide `=w1280-h1280-l90-rj` para portadas y `=w1280-h1280-p-l90-rj` para artistas (D-247.4: fotos de artista con el mismo perfil, recortadas en cuadrado con `-p`). Si el proveedor tiene menos, se guarda lo nativo.
+- **Escalera de derivados WebP (D-247.2):** P1 = 192, P2 = 320, P3 = 480, P4 = 720 y P5 = 1200 px. **Ningún derivado se amplía**: si el original es menor que el perfil, el derivado sale al tamaño del original. Los mosaicos, cuando lleguen, se servirán en P1-P4 (D-247.5).
+- **Normalizador versionado, `artwork_url_normalizer_version = 1`**, con **un único parser** (`httpx.URL`), el mismo que usa el descargador del §3 (M2): sólo `https`; host en la lista permitida; se rechazan las IP literales y el `userinfo`; se quita la consulta; se corta tras el último `=`. `source_url_canonical` es lo que queda **más** el tipo (`cover`/`artist`), porque el sufijo de artista lleva `-p`.
+- **La miniatura del BlurHash no es un perfil de ingesta** (D-245): se pide reescribiendo el mismo sufijo a un tamaño diminuto, se decodifica en memoria y se descarta sin tocar disco (enmienda del §3). No crea fichero ni hash.
+
+### Enmienda M27 a §3: ingesta en dos pasos, topes, DNS y ritmo por host
+
+Spec §1.3, §1.4 y §1.5; [DA-5]; auditoría M1, M2, M3, L4, L5.
+
+- **Dos pasos** (D-245, D-246.1):
+  - **paso 1, miniatura → BlurHash:** se pide la miniatura, se decodifica y se calcula el BlurHash (4 × 3 componentes, sobre la miniatura reducida a 32 px) **en memoria**. Un escritor único guarda los BlurHash en lote; ninguna miniatura pide una conexión del pool. Cola de segundo plano acotada a 2000 en la instancia, con descarte de la más antigua;
+  - **paso 2, la portada buena:** bucle `artwork-fetcher` del *lifespan* de la API, con reclamación `FOR UPDATE SKIP LOCKED` y lease de 60 s en una transacción que se cierra antes de descargar. Si la fila no tiene BlurHash, lo calcula también desde la portada.
+- **Punto 2 (hosts):** la lista permitida es `yt3.googleusercontent.com`, `lh3.googleusercontent.com`, `yt3.ggpht.com` y, según lo que mida S1b, `i.ytimg.com`. Sólo `https` y el puerto 443; URL con IP literal o con `userinfo`, rechazada. La lista (y el resolutor) se inyecta **sólo en el constructor**, para las pruebas; nunca por configuración de producción.
+- **Punto 3 (DNS), sustituido: por lista de permitidas, no de prohibidas (M2).** Una dirección vale sólo si `ipaddress.ip_address(x).is_global`, **después** de desenvolver `ipv4_mapped`, `sixtofour` y `teredo` y comprobar también la IPv4 embebida (y NAT64). **Si falla cualquiera de las direcciones devueltas, se rechaza el host entero.** La conexión se **fija a la IP comprobada** (L4), con `verify` **nunca** a `False`, `Host` explícito y SNI correcto, para que una segunda resolución no cambie el destino. Las redirecciones se siguen a mano, 3 como mucho, y cada salto vuelve a pasar por host y DNS. `trust_env=False`, sin cookies, `User-Agent` fijo y `Accept-Encoding: identity`.
+- **Punto 4 (topes), concretado (M1):**
+  - **miniatura: 64 KiB y 128 × 128 px; portada: 2 MiB y 2000 × 2000 px**, contados sobre los **bytes ya decodificados**; se rechaza una respuesta con `Content-Encoding` distinto de `identity`, y pronto si `Content-Length` pasa del tope;
+  - decodificador: `formats=["JPEG", "PNG", "WEBP"]`, `MAX_IMAGE_PIXELS = 4_000_000` con `DecompressionBombWarning` convertido en error, dimensiones leídas de la cabecera **antes** de decodificar, nada animado ni de varias páginas, y el formato detectado tiene que coincidir con el `Content-Type`;
+  - tiempos: portada, 2 s para conectar y 5 s para leer; miniatura en línea, lo que quede del presupuesto de [DA-2]; miniatura en segundo plano, 2 s.
+- **Punto 5, ampliado:** **el `original` nunca se sirve al cliente**, sólo los derivados recodificados.
+- **Punto 6 (*pacing*), enmendado por [DA-5]: el ritmo se aplica por host de imagen, no por proveedor.** `yt3`/`lh3.googleusercontent.com` son otros orígenes que la API de YouTube Music, y se midieron cero 429 en ~150 peticiones. `ImageHostLimiter`, de la instancia: 12 peticiones simultáneas (8 reservadas para miniaturas y 4 para portadas, que comparten el paso 2 y el *fetch-through*), 20 por segundo como mucho, y con un 429, un 403 o un 5xx frena 30 s, duplicando hasta 10 min. Expone «hay hueco ahora» además de «esperar hueco». **Nunca** alimenta `scheduler_health` ni frena las descargas, y el freno de descargas tampoco frena las imágenes. Sólo la resolución perezosa del catálogo existente (S-bf2) llama a la API de YouTube Music, y ésa respeta `RateLimited`.
+- **Punto 7 (publicación), concretado (L5):** temporal **del mismo sistema de ficheros** que el destino, con nombre aleatorio y `O_EXCL`, y `rename`; al arrancar, un barrido borra los temporales huérfanos. La extensión del original sale del **formato detectado**, nunca del `Content-Type` ni de la URL. El `content_hash` leído de la base de datos se valida con `^[0-9a-f]{64}$` antes de construir una ruta.
+- **Reintentos de la portada:** 1 min, 5 min, 30 min, 2 h y 12 h. Tras 6 intentos, o tras 2 `404` seguidos en todas sus fuentes, `permanently_unavailable`. Un fallo de la miniatura no consume intentos de la portada.
+- **Un solo proceso de API.** Los limitadores, el *single-flight* y el registro de interés (ADR-0009, enmienda de M27) son «de la instancia» porque la API es un proceso (`uvicorn` sin `workers`, spec §0). **Si algún día se añaden `workers`**, pasan a ser por proceso y hay que revisar spec §1.9, §1.10 y [DA-5].
+
+#### [DA-7] Las imágenes se decodifican en el proceso de la API, en hilos acotados; riesgo aceptado
+
+Spec §4 [DA-7], §1.4 y §6; auditoría M4; **riesgo aceptado por el owner en D-248**.
+
+- **Decisión:** un único ejecutor `image_cpu` de **4 hilos** (`asyncio.to_thread` con semáforo) para **toda** operación de Pillow: miniatura (paso 1), portada y hash (paso 2) y derivados (que dentro usan 2 como mucho). Va fuera del bucle de eventos; Pillow suelta el GIL al decodificar. Nadie llama a Pillow directamente. Los derivados esperan como mucho **2 s** a un hueco; si no lo hay, `404 artwork.pending` con `Retry-After: 5`.
+- **Por qué no un `ProcessPool` ni el worker:**
+  - la amenaza es que un fallo de memoria del decodificador llegue a las credenciales de la base de datos y a la clave HMAC. Un `ProcessPool` con `fork` copia la memoria del padre, **clave incluida**: aísla caídas, no la revelación;
+  - sólo aislaría de verdad un contexto `spawn`, con la función en un módulo hoja que no importe ajustes ni motor, el entorno limpio (las credenciales llegan por variables de entorno a todo el contenedor) y un `RLIMIT_AS` que sólo existe en Linux. Es un subsistema nuevo para un riesgo que hoy es bajo;
+  - el worker tiene sus propias credenciales y no es menos sensible; además la ingesta vive en el *lifespan* de la API.
+- **Riesgo aceptado, dicho tal cual:** un RCE en libwebp/libjpeg/libpng a través de una imagen manipulada **alcanzaría la clave HMAC de los tickets y las credenciales de `melora_app`**.
+- **Lo que lo hace improbable, y que son condiciones de las piezas:**
+  - la URL sale sólo del proveedor y de cuatro hosts de la CDN de Google, que recodifica;
+  - `formats=["JPEG","PNG","WEBP"]`, cabecera comprobada antes de decodificar, tope de píxeles y nada animado;
+  - A2a fija una versión reciente de Pillow, y D1 escribe en el README que la imagen de `api` se reconstruye con cada parche de seguridad de libwebp/libjpeg/libpng o de Pillow.
+- **Cuándo se revisa (cualquiera de las tres):** un host fuera de la CDN de Google en la lista permitida; la portada subida de playlist (D-10), que trae imágenes del usuario; o un CVE en un decodificador en uso sin parche disponible. Entonces se pasa a un proceso `spawn` aislado como el descrito, que queda como mejora (`docs/improvements.md` §29.25, D-248).
+- **Esto enmienda también el reparto de trabajo del §4 y del §11.** El §4 decía que las cargas masivas «las precalienta el worker» y el §11 que «el worker genera derivados y mosaicos en lote». En M27 **el worker no interviene**: la ingesta, los BlurHash y los derivados corren en los bucles del *lifespan* de la API y en `image_cpu`. Los derivados siguen siendo perezosos, en el primer `GET`. El precalentamiento masivo sigue abierto («Qué queda abierto», punto 8; spec §11), y el reparto de los mosaicos se decide con ellos (M28).
+
+### Enmienda M27 a §5: la cadena con alias y BlurHash
+
+Spec §1.6 y §3.5; D-246.3.
+
+- Cada eslabón se resuelve primero a su superviviente (`COALESCE(a.merged_into_id, a.id)`), y se toma el **primer eslabón no nulo cuyo estado, el de la superviviente, no sea `permanently_unavailable`** (R-L3). `inherited` dice de qué eslabón salió. El objeto lleva el id de la **superviviente**.
+- La cadena se resuelve **en la misma consulta** que ya lee las filas, nunca con una consulta por fila.
+- **El bullet de D-82 cambia en un punto:** con un `artwork` en `pending`, el cliente pinta el **BlurHash** si lo hay, y las iniciales sólo si no lo hay (D-245). Si la portada falla o tarda, el BlurHash se queda quieto y **no se vuelve a las iniciales** (D-246.3; enmienda del §10). Lo que no cambia: nunca iniciales por el hecho de que la pista no esté descargada.
+- `last_accessed_at` se escribe en lote **después de responder**, y sólo si tiene más de un día.
+
+### Enmienda M27 a §7: temporal salvo referencia privada; promoción en la pasada ([DA-3])
+
+Spec §1.11 y §4 [DA-3]; **D-246.2**.
+
+- **La fila «Artwork de una entidad del catálogo referenciada → `persistent`» deja de valer.** Una carátula del catálogo que ningún usuario tiene relacionada es **`temporary_ttl`** (7 días sin uso, D-59). Es `persistent` sólo si algún usuario tiene algo suyo relacionado. La lista cerrada de referencias de M27 es la de spec §1.11: `track_like`, `playlist_item`, `listen` y `track_asset` (que promocionan **todos** los eslabones no nulos de la cadena de la pista), `saved_album` (el álbum), `followed_artist` (el artista), y `saved_external_album` y `followed_external_artist` (su propio `artwork_id`). **`display_snapshot.artwork_id` no cuenta**: un ítem que se descarga se promociona por `track_asset`.
+- **El alias se resuelve en el lado referenciado** (R-H1): una referencia a `X` cuenta para `COALESCE(X.merged_into_id, X.id)`, en la promoción y en el desalojo por igual.
+- **La promoción ya no va «dentro de la misma transacción que crea la referencia»: va en la pasada de limpieza** (bucle `artwork-janitor`, cada hora, en lotes de 500), y promociona las temporales con referencia **estén caducadas o no**. Motivo: hacerlo en la escritura obligaría a tocar seis caminos de escritura en cuatro módulos, algunos en el worker con permisos restringidos (0038); la pasada vive sólo en Media y sólo devuelve ids de `artwork`.
+- **Lo que se garantiza:** una carátula con referencia —directa o a través de un alias— **cuando se evalúa la sentencia de desalojo** no pierde nunca su fichero; la comprobación va en la misma sentencia que la marca, y el fichero se borra después del `COMMIT`. **Lo que queda abierto, aceptado por D-246.2:** una referencia creada en una transacción concurrente que aún no ha confirmado. En ese caso sólo se pierde el **fichero**; la fila, el BlurHash y la fuente se quedan, y el paso 2 vuelve a bajar la portada. Desfase con el backup (D-79): una hora como mucho.
+- **Esto no vale para los mosaicos.** La regla del §7 y del §8.6 —las componentes de un mosaico son `persistent` **en la misma transacción** que publica su clave— **no se relaja**. Llega con los mosaicos (M28) tal como está escrita, y a ella **no** se le aplica [DA-3].
+- La promoción sigue siendo de un solo sentido, y sobrevive al colapso por hash (enmienda del §1).
+
+### Enmienda M27 a §8.1 y §8.4: la fila no se borra; presupuesto antes de publicar
+
+Spec §1.5 (paso 2), §1.7 y §1.11; [DA-4]; auditoría M3.
+
+- **§8.1:** la fila `artwork`, sus `artwork_source` y su `blurhash` **no se borran nunca** (D-246.2); caduca el fichero. La frase «si tampoco eso, se borra» queda sin efecto. **Tras desalojar, la fila vuelve a `pending`** ([DA-4]), con `content_hash = NULL`, `evicted_at = now()` y `fetch_attempts = 0`; no hay estado `evicted` nuevo, y no se reutiliza `missing`, que sigue siendo la anomalía de la reconciliación (§8.5). El desalojo es `SELECT … FOR UPDATE`, la referencia comprobada **en la misma sentencia** (`NOT EXISTS`), `COMMIT`, y **sólo entonces** se borran el original y los derivados. Si alguien vuelve a ver la carátula, el BlurHash sale al instante de la base de datos y el paso 2 vuelve a bajar sólo la portada.
+- **Caducidad:** `last_accessed_at + artwork_ttl` (7 días, D-59), sin columna `expires_at`.
+- **§8.4, presupuesto comprobado antes de publicar (M3):** si publicar un original dejaría el uso por encima de `artwork_storage_budget`, o el volumen por debajo de `artwork_min_free_bytes` (por defecto 1 GiB), **no se publica**: `next_attempt_at = now() + 30 min`, sin consumir un intento, y aviso en el registro. Antes de negarse, se desaloja por LRU **un lote** de temporales en el momento. El uso se estima como `SUM(byte_size) × 2` (original más derivados); S7b mide la proporción real y, si pasa de 1, se cambia el factor. Si las `persistent` pasan del 80 % del presupuesto, aviso en el registro. Con poco espacio libre, un derivado se sirve **sin guardarse**.
+- **«Nunca se borra un `original` referenciado»** se mantiene con la ventana aceptada de [DA-3] descrita en la enmienda del §7.
+- **Lo que M27 no construye:** la pasada de huérfanos persistentes (§8.2), los mosaicos (§8.3) y la reconciliación (§8.5) no están en la especificación. Si se construyen, la fila sigue sin borrarse (D-246.2).
+- §8.6 no cambia; su reflejo en ADR-0004 §8 lo escribe la pieza D1.
+
+### Enmienda M27 a §9: una sola forma JSON ([DA-1]), ruta y caché
+
+Spec §1.7, §1.8, §2.1, §2.2, §2.4 y §2.6; [DA-1]; Aud-C7, Aud-C8.
+
+- **Ruta:** `GET /api/v1/media/artwork/{artwork_id}/{profile}`. La de mosaicos llega con ellos (M28).
+- **La forma de la respuesta JSON del §9 se sustituye por la de spec §2.1**, que prevalece también sobre ADR-0011 §7:
+
+  ```
+  "artwork": {
+    "artwork_id": "…uuid",
+    "state": "available",        // available | pending | unavailable; desconocido ⇒ pending
+    "blurhash": "…",             // o null hasta que exista
+    "inherited": "album",        // none | album | artist
+    "url": "/api/v1/media/artwork/<id>/{profile}?ticket=…",   // null si unavailable
+    "expires_at": "…"            // caducidad del ticket de url
+  }
+  ```
+
+  - **`artwork_id` y no `id`**, que es el nombre de ADR-0011 §7 y evita confundirlo con el id de la entidad que lo contiene;
+  - **sin `profiles` por fila**: se publican una vez en `GET /api/v1/server` como `artwork_profiles` (`p1`…`p5`, con `max_px`); los nombres son opacos y el cliente sigue sin codificar cifras;
+  - **sin `kind`, sin `width`/`height`** y sin nada que afine el canal lateral L3 (`fetched_at`, `persistence`, `last_accessed_at`);
+  - si la cadena no da nada, `"artwork": null`;
+  - el mapeo del estado interno al de la red es el de spec §2.2 (`failed`, `missing` y desalojada ⇒ `pending`; `permanently_unavailable` ⇒ `unavailable`), siempre el de la superviviente.
+- **Un ticket por fila, con `{profile}` en plantilla**, firmado también en `pending` (es lo que permite el *fetch-through* cuando el canal está caído). Lleva `prf="*"` sólo en la ruta de artwork (ADR-0006 §9, enmienda de M27). TTL de 24 h.
+- **Autorización:** se comprueban primero `profile` en el conjunto cerrado e `artwork_id` UUID, sin tocar disco (si no, `404`); después el ticket o `Authorization: Bearer`. Con ticket, la sesión se comprueba **viva en cada petición** (Aud-C7) y se exige sesión, **no** `playback.use`. Se autoriza contra el `artwork_id` **pedido** y después se sigue `merged_into_id` un salto.
+- **`Cache-Control: private, max-age=<segundos que le quedan al ticket>, immutable`** (86400 con Bearer), en lugar de los 604800: sigue la regla del audio. `immutable` sigue siendo cierto porque **el cliente guarda en caché por `(artwork_id, perfil)`**, no por URL (riesgo anotado en D-245: con la URL como clave, cada renovación del ticket volvería a bajar todas las portadas). `ETag: "<content_hash>-<perfil>"` y `304` con `If-None-Match`.
+- **Errores** (spec §2.6): `404 artwork.pending` con `Retry-After: 5`; `404 artwork.unavailable` sin `Retry-After`; `401` sin los motivos del ticket en el cuerpo; `429` con `Retry-After`. **Un id desconocido se responde igual que una fila `pending`** (L1).
+- **Límites:** 600/min por sesión y 1200/min por usuario. `ticket=` se redacta en los registros.
+
+### Enmienda M27 a §10: espera acotada a las miniaturas ([DA-2]) y BlurHash quieto
+
+Spec §1.7, §1.9 y §4 [DA-2]; **D-246.1**, **D-246.3**.
+
+- **Excepción escrita a la «regla base»** (D-246.1, opción c). En las respuestas de lista y detalle que enumera spec §2.3, se espera **sólo a la miniatura** y sólo en las filas sin BlurHash: **400 ms de reloj por respuesta** (no por fila), **8 a la vez** y **24 filas** como mucho, las primeras en el orden de la respuesta. **No se espera nada** si el cupo de miniaturas de [DA-5] no tiene hueco inmediato. La espera va antes de serializar, fuera de cualquier transacción y sin retener una conexión del pool. Lo que no llega sale con `blurhash: null`, sigue en segundo plano sin cancelarse y se anuncia por `artwork.changed` (ADR-0009, enmienda de M27). Como mucho 48 miniaturas en cola o en vuelo por sesión. Las descargas (`display_snapshot`) y los eventos **nunca** esperan.
+- **Por qué 400 ms:** una miniatura en frío tiene un p90 de 118-160 ms, así que con 8 a la vez y la conexión reutilizada caben 24 en 2-3 idas y vueltas; es una décima parte del presupuesto de clic de 5 s de ADR-0020 §6.1; y no llega al segundo a partir del cual Fluent pide un indicador.
+- **La portada buena nunca se espera en las rutas de listas.** La única espera de la portada es la de 3 s del *fetch-through*, que se mantiene con dos condiciones nuevas: sólo adelanta la descarga si la fila es **reclamable** (la condición y la lease del paso 2) y si hay hueco en el cupo de portadas; si no, `404 artwork.pending` inmediato, sin saltarse el calendario de reintentos. La espera de 3 s va **sin conexión del pool abierta**.
+- **D-246.3: si la portada tarda más de 5 s o falla, se queda el BlurHash quieto**, no las iniciales. «El cliente mantiene las iniciales» (párrafo del *fetch-through*) pasa a ser «el cliente mantiene el BlurHash, o las iniciales si no lo hay». Con `unavailable`, BlurHash quieto si lo hay; si no, iniciales.
+- **Movimiento reducido (D-246.4):** «cargando» y «falló» se ven igual, el BlurHash quieto. Es una excepción escrita a R7/R11 de `docs/architecture/ui-feedback-guide.md` («3 bis»).
+
+### Enmienda M27 a §11 (fronteras)
+
+Spec §1.5 y §1.10.
+
+- El reparto API/worker de este apartado lo enmienda [DA-7] (arriba): en M27 todo el trabajo de imagen corre en la API.
+- **Media es el único emisor de `NOTIFY melora_artwork`**, desde `media/artwork_notify.py` (ADR-0027, enmienda de M27).
+- Sigue sin existir un `ArtworkProvider`, y la URL de origen sigue sin llegar nunca al cliente.
+
+### Enmienda M27 a «Qué queda abierto»
+
+- **Punto 1, cerrado por D-247:** perfil de ingesta de 1280 px y escalera P1-P5 (enmienda del §2).
+- **Punto 4:** el diseño gráfico del mosaico sigue abierto y va con los mosaicos, **M28**, que el owner fija **después de M16** (D-248, O1).
+- **Punto 8 (precalentamiento):** sigue abierto; queda fuera de M27 (spec §11).
+- **Nuevo:** el aislamiento de la decodificación en un proceso `spawn`, sólo si se cumple un disparador de [DA-7] (`docs/improvements.md` §29.25).

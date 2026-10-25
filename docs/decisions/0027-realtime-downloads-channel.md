@@ -12,6 +12,9 @@
   pedir la clave 10 (sustituye a RA-H: el borrado **no** toma la clave 10); búsqueda e
   historial llevan `version`; la app sólo tiene `DELETE` además de `SELECT`; el arranque
   construye la app; `download.progress` sin `version`; fin `superseded` sin reconexión.
+- **Enmienda 2026-10-25 (M27):** el canal transporta también `artwork.changed`, con su propio
+  canal `melora_artwork` y un único emisor; y el estado en memoria de M27 es una razón más para
+  la réplica única del §10. Al final, en «Enmiendas».
 - Decisiones vinculantes: **D-222** (M19 justo después de M14), **D-223** (SSE, foto al conectar y
   estado completo al cambiar, como MeTube; `LISTEN/NOTIFY` del worker a la API; sondeo de
   respaldo a 30 s con canal y a 2-4 s sin él), **D-224** (progreso cada 0,5 s o 1 %, y en cada
@@ -283,6 +286,37 @@ clave 10 (`pg_advisory_lock` es de `PUBLIC`) y hacer que todos los `COMMIT` de d
 aborten a los 5 s. Mitigarlo exige `ALTER ROLE … SET idle_in_transaction_session_timeout` /
 `statement_timeout`, que una migración no puede hacer (requiere `CREATEROLE`) y que hay que
 medir antes contra las transacciones reales del worker. Queda en `docs/improvements.md`.
+
+### Enmienda M27 (2026-10-25): `artwork.changed` y el canal `melora_artwork`
+
+Fuente: `docs/specifications/m27-artwork.md` §1.5, §1.10, §2.5 y §6 (tabla de §4, fila
+«0009 / 0027»); aprobada en **D-248**. La llegada del BlurHash y de la portada por el canal es la
+mitad «por evento» de **D-246.1** (opción c). Prevalece sobre el «en M19 sólo transporta
+descargas» del §1.
+
+- **Un canal propio, `melora_artwork`**, con el `artwork_id` como carga útil. **Un único emisor**:
+  `media/artwork_notify.py` (`notify_artwork_changed(conn, ids)`), al que llaman el paso de la
+  miniatura, el de la portada, el colapso por hash y el paso a `permanently_unavailable`. Ningún
+  otro sitio hace `NOTIFY melora_artwork`. La escucha es de la API (pieza S11a), que no toca a
+  los emisores.
+- **No se confía en la carga** (como §2): la escucha relee las filas en lote cada 250 ms,
+  resolviendo el alias del colapso. El `artwork_id` es de una fila **compartida** sin dueño, así
+  que, aunque `LISTEN` no tenga control de privilegios (enmienda del 2026-10-21), el aviso no
+  dice quién mira qué carátula: no repite el problema del `user_id` de `melora_downloads`.
+- **Va por el mismo stream** `GET /api/v1/events`, como evento `artwork.changed`, con la forma de
+  ADR-0009 (enmienda de M27). El cliente instalado descarta los eventos de nombre desconocido, así
+  que es aditivo.
+- **Entrega según el registro de interés por sesión**, en memoria de la API: el *hub* manda
+  `artwork.changed` **sólo** a los streams cuya sesión tenía anotado el id, y firma la URL **en
+  cada stream** con su usuario y su sesión. Nadie sabe qué carga otro usuario.
+- **Reinicio de la API:** el registro se pierde y lo recupera el cliente, que al (re)abrir el
+  stream relee en lote sus `pending` por la renovación de tickets (ADR-0011 §7.2, enmienda de
+  M27). Sin canal, el cliente recurre al *fetch-through*; ninguna carátula se sondea en bucle.
+- **§10, una razón más para la réplica única.** M27 añade estado «de la instancia» en memoria: el
+  registro de interés, el limitador de hosts de imagen y el *single-flight* de miniaturas,
+  portadas y derivados. Es correcto porque la API es **un solo proceso** (`uvicorn.Config` sin
+  `workers`, spec §0). **Si algún día se añaden `workers` o réplicas**, esas piezas pasan a ser
+  por proceso y hay que revisar spec §1.9, §1.10 y [DA-5] además del drenador.
 
 ## Validation / revisit trigger
 
