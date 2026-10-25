@@ -199,7 +199,12 @@ AlbumDetailResponse buildAlbumDetailResponse({
       total: 1,
       available: availability == Availability.available ? 1 : 0,
       downloading: availability == Availability.downloading ? 1 : 0,
-      queued: availability == Availability.queued ? 1 : 0,
+      // Como el servidor (ADR-0011 §10.5): MATCHING cuenta dentro de `queued`.
+      queued:
+          availability == Availability.queued ||
+              availability == Availability.matching
+          ? 1
+          : 0,
       needsPick: availability == Availability.needsPick ? 1 : 0,
       failed: availability == Availability.failed ? 1 : 0,
       cancelled: cancelledCount,

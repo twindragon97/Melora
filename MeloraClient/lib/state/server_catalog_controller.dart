@@ -14,6 +14,7 @@
 library;
 
 import 'dart:async';
+import 'dart:math';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -172,6 +173,11 @@ TrackList _trackListFromAlbumDetail(AlbumDetailResponse response) {
   final List<TrackListItem> items = response.items
       .map(trackListItemFromResponse)
       .toList(growable: false);
+  // El contrato no trae «matching»: se cuenta en las filas, o la tarjeta de
+  // estado las daría por «Not on your server».
+  final int matchingCount = items
+      .where((TrackListItem i) => i.availability == Availability.matching)
+      .length;
   return TrackList(
     id: response.id,
     kind: TrackListKind.album,
@@ -183,15 +189,14 @@ TrackList _trackListFromAlbumDetail(AlbumDetailResponse response) {
       total: response.downloadSummary.total,
       available: response.downloadSummary.available,
       downloading: response.downloadSummary.downloading,
-      queued: response.downloadSummary.queued,
+      // El servidor ya suma MATCHING dentro de `queued` (ADR-0011 §10.5,
+      // `counts[QUEUED] + counts[MATCHING]`); al contarlas aparte hay que
+      // quitarlas de aquí o cada fila en «Matching…» saldría dos veces.
+      queued: max(0, response.downloadSummary.queued - matchingCount),
       needsPick: response.downloadSummary.needsPick,
       failed: response.downloadSummary.failed,
       cancelled: response.downloadSummary.cancelled,
-      // El contrato no trae «matching»: se cuenta en las filas, o la tarjeta de
-      // estado las daría por «Not on your server».
-      matching: items
-          .where((TrackListItem i) => i.availability == Availability.matching)
-          .length,
+      matching: matchingCount,
     ),
     // Se lee del contrato (`track_list.supports_bulk_download`), no se infiere
     // de las filas.

@@ -87,6 +87,39 @@ Future<void> _signIn(ProviderContainer container) async {
 }
 
 void main() {
+  test('X12: un álbum con una fila en Matching no la cuenta también en '
+      'Queued (el servidor ya la suma en queued)', () async {
+    final ProviderContainer container = _containerWith(
+      getAlbumHandler:
+          ({required String baseUrl, required String albumId}) async =>
+              AlbumDetailSuccess(
+                buildAlbumDetailResponse(availability: Availability.matching),
+              ),
+    );
+    addTearDown(container.dispose);
+    await _signIn(container);
+    await container
+        .read(serverCatalogControllerProvider.notifier)
+        .loadAlbum('album-1');
+
+    final TrackListDownloadSummary s = container
+        .read(serverCatalogControllerProvider)
+        .albumDetailTrackList!
+        .summary;
+    expect(s.matching, 1);
+    expect(s.queued, 0);
+    // Los chips de _StatusCard suman el total: «Not on your server» no baja de 0.
+    final int notAvailable =
+        s.total -
+        s.available -
+        s.downloading -
+        s.queued -
+        s.needsPick -
+        s.failed -
+        s.matching;
+    expect(notAvailable, 0);
+  });
+
   group('cierre de sesión', () {
     test('signOut vacía el catálogo del servidor cargado', () async {
       final ProviderContainer container = _containerWith(
