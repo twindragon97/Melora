@@ -448,37 +448,103 @@ def test_el_video_id_de_un_item_listado_gana_a_la_siembra() -> None:
     assert rows[0].external_video_id == "vid-listado"
 
 
-def test_la_siembra_con_dos_vids_es_determinista_gana_el_item_mas_reciente() -> None:
-    # `read_own_video_ids_by_track` ordena por (created_at, id) y el dict se queda
-    # con la ultima asignacion; aqui se fija ese contrato sobre la consulta.
+def test_la_siembra_con_dos_vids_es_determinista_gana_el_active_y_luego_el_mas_reciente() -> None:
+    # X13: antes ordenaba solo por (created_at, id); ahora el item `active` va el
+    # ultimo (gana) y el filtro por usuario, lote cancelado y pistas se conserva.
     from melora.acquisition import bulk_store
 
     sql = str(bulk_store._LIST_OWN_VIDEO_IDS_BY_TRACK_SQL)
-    assert "ORDER BY item.created_at, item.id" in sql
+    assert "ORDER BY (item.state = 'active'), item.created_at, item.id" in sql
     assert "b.user_id = :user_id" in sql
     assert "b.state <> 'cancelled'" in sql
+    assert "item.track_id IN" in sql
+
+
+class _Result:
+    def __init__(self, rows) -> None:
+        self._rows = rows
+
+    def all(self):
+        return self._rows
+
+
+class _RecordingConnection:
+    def __init__(self, rows) -> None:
+        self._rows = rows
+        self.calls: list[dict] = []
+
+    async def execute(self, statement, params):
+        self.calls.append(params)
+        return _Result(self._rows)
+
+
+def _vid_row(track_id, variant_key, video_id):
+    from types import SimpleNamespace
+
+    return SimpleNamespace(track_id=track_id, variant_key=variant_key, external_video_id=video_id)
+
+
+def _read_vids(connection, keys):
+    import asyncio
+
+    from melora.acquisition import bulk_store
+
+    return asyncio.run(
+        bulk_store.read_own_video_ids_by_track(connection, user_id=_USER, keys=keys)  # type: ignore[arg-type]
+    )
 
 
 def test_read_own_video_ids_by_track_gana_la_ultima_fila_por_pista() -> None:
-    import asyncio
+    connection = _RecordingConnection(
+        [_vid_row(_TRACK, "studio", "vid-viejo"), _vid_row(_TRACK, "studio", "vid-nuevo")]
+    )
+    result = _read_vids(connection, {(_TRACK, "studio")})
+    assert result == {(_TRACK, "studio"): "vid-nuevo"}
+    assert connection.calls == [{"user_id": _USER, "track_ids": [_TRACK]}]
+
+
+def test_read_own_video_ids_by_track_sin_claves_no_consulta() -> None:
+    class _FailingConnection:
+        async def execute(self, statement, params):
+            raise AssertionError("no debe consultar con claves vacias")
+
+    assert _read_vids(_FailingConnection(), set()) == {}
+
+
+def test_read_own_video_ids_by_track_solo_devuelve_las_claves_pedidas() -> None:
+    connection = _RecordingConnection(
+        [
+            _vid_row(_TRACK, "studio", "vid-pedido"),
+            _vid_row(_TRACK, "live", "vid-otra-variante"),
+            _vid_row(_OTHER_TRACK, "studio", "vid-otra-pista"),
+        ]
+    )
+    result = _read_vids(connection, {(_TRACK, "studio")})
+    assert result == {(_TRACK, "studio"): "vid-pedido"}
+    assert connection.calls[0]["track_ids"] == [_TRACK]
+
+
+def test_read_own_video_ids_by_track_el_orden_del_sql_pone_el_active_ultimo() -> None:
+    # El Python se queda con la ultima fila; que el item `active` sea el ultimo
+    # depende del ORDER BY, fijado en la prueba de la consulta. Aqui se fija
+    # que Python respeta el orden recibido.
+    connection = _RecordingConnection(
+        [_vid_row(_TRACK, "studio", "vid-reciente-no-active"), _vid_row(_TRACK, "studio", "vid-active")]
+    )
+    assert _read_vids(connection, {(_TRACK, "studio")}) == {(_TRACK, "studio"): "vid-active"}
+
+
+def test_video_id_lookup_keys_une_las_fuentes() -> None:
     from types import SimpleNamespace
 
     from melora.acquisition import bulk_store
 
-    class _Result:
-        def all(self):
-            return [
-                SimpleNamespace(track_id=_TRACK, variant_key="studio", external_video_id="vid-viejo"),
-                SimpleNamespace(track_id=_TRACK, variant_key="studio", external_video_id="vid-nuevo"),
-            ]
-
-    class _Connection:
-        async def execute(self, statement, params):
-            assert params == {"user_id": _USER}
-            return _Result()
-
-    result = asyncio.run(bulk_store.read_own_video_ids_by_track(_Connection(), user_id=_USER))  # type: ignore[arg-type]
-    assert result == {(_TRACK, "studio"): "vid-nuevo"}
+    first = SimpleNamespace(track_id=_TRACK, variant_key="studio")
+    second = SimpleNamespace(track_id=_OTHER_TRACK, variant_key="live")
+    assert bulk_store.video_id_lookup_keys([first], [first, second], []) == {
+        (_TRACK, "studio"),
+        (_OTHER_TRACK, "live"),
+    }
 
 
 _USER = uuid.uuid4()

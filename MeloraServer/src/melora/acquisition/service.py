@@ -878,6 +878,10 @@ class AcquisitionService:
                 attempts = await read_attempts_of_cached_jobs(
                     connection, [job.job_id for job in live_jobs], progress_cache
                 )
+                open_picks = await matching_store.list_own_open_picks(
+                    connection, user_id=user_id
+                )
+                failed_jobs = await store.list_own_failed_jobs(connection, user_id=user_id)
                 return OwnDownloadSources(
                     version=version,
                     live_jobs=live_jobs,
@@ -885,16 +889,18 @@ class AcquisitionService:
                     batch_items=await bulk_store.list_own_download_items(
                         connection, user_id=user_id
                     ),
-                    open_picks=await matching_store.list_own_open_picks(
-                        connection, user_id=user_id
-                    ),
-                    failed_jobs=await store.list_own_failed_jobs(connection, user_id=user_id),
+                    open_picks=open_picks,
+                    failed_jobs=failed_jobs,
                     paused_by_you=bool(await own_pause.read_is_paused(connection, user_id=user_id)),
                     wait_state=await store.read_instance_wait_state(
                         connection, user_id=user_id
                     ),
                     video_ids_by_track=await bulk_store.read_own_video_ids_by_track(
-                        connection, user_id=user_id
+                        connection,
+                        user_id=user_id,
+                        keys=bulk_store.video_id_lookup_keys(
+                            live_jobs, open_picks, [failed.snapshot for failed in failed_jobs]
+                        ),
                     ),
                 )
         except SQLAlchemyError as exc:

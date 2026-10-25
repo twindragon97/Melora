@@ -17,9 +17,10 @@ from __future__ import annotations
 
 import json
 import uuid
-from collections.abc import Sequence
+from collections.abc import Collection, Iterable, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime
+from typing import Protocol
 
 from sqlalchemy import bindparam, text
 from sqlalchemy.exc import IntegrityError
@@ -1133,24 +1134,58 @@ _LIST_OWN_VIDEO_IDS_BY_TRACK_SQL = text(
     "SELECT item.track_id, item.variant_key, item.external_video_id "
     "FROM bulk_download_item item JOIN bulk_download_request b ON b.id = item.bulk_id "
     "WHERE b.user_id = :user_id AND b.state <> 'cancelled' "
-    "  AND item.track_id IS NOT NULL AND item.external_video_id IS NOT NULL "
-    "ORDER BY item.created_at, item.id"
-)
+    "  AND item.track_id IN :track_ids AND item.external_video_id IS NOT NULL "
+    "ORDER BY (item.state = 'active'), item.created_at, item.id"
+).bindparams(bindparam("track_ids", expanding=True))
+
+
+class _HasTrackAndVariant(Protocol):
+    track_id: uuid.UUID
+    variant_key: str | None
+
+
+def video_id_lookup_keys(
+    *sources: Iterable[_HasTrackAndVariant],
+) -> set[tuple[uuid.UUID, str | None]]:
+    """`(track_id, variant_key)` de las filas que el llamante va a fusionar."""
+    return {(row.track_id, row.variant_key) for source in sources for row in source}
 
 
 async def read_own_video_ids_by_track(
-    connection: AsyncConnection, *, user_id: uuid.UUID
+    connection: AsyncConnection,
+    *,
+    user_id: uuid.UUID,
+    keys: Collection[tuple[uuid.UUID, str | None]],
 ) -> dict[tuple[uuid.UUID, str | None], str]:
     """`(track_id, variant_key) -> external_video_id` de los items **propios**
-    con pista, en cualquier estado salvo lote cancelado (D-83).
+    con pista, en cualquier estado salvo lote cancelado (D-83), acotado a `keys`.
 
     Un item `active` o `fulfilled` ya no sale de `list_own_download_items`, pero
     `assign_track` conserva su `external_video_id`; sin esto la fila del job
     pierde el vid al materializarse y el cliente ve la fila externa marcharse.
-    Con varios vids para la misma pista gana el del item más reciente.
+    Los items cancelados por item y los fallidos aportan su vid a propósito: la
+    correspondencia vid -> pista sigue siendo cierta.
+
+    `keys` son las claves de los jobs, picks y fallos que el llamante va a
+    fusionar; sin ellas no se consulta (el coste no crece con el historial).
+    Con varios vids para la misma clave gana el item `active` (el que se está
+    materializando) y, entre iguales, el más reciente.
     """
-    rows = (await connection.execute(_LIST_OWN_VIDEO_IDS_BY_TRACK_SQL, {"user_id": user_id})).all()
-    return {(row.track_id, row.variant_key): row.external_video_id for row in rows}
+    if not keys:
+        return {}
+    rows = (
+        await connection.execute(
+            _LIST_OWN_VIDEO_IDS_BY_TRACK_SQL,
+            {"user_id": user_id, "track_ids": sorted({track_id for track_id, _ in keys}, key=str)},
+        )
+    ).all()
+    wanted = set(keys)
+    result: dict[tuple[uuid.UUID, str | None], str] = {}
+    # El SQL ordena de menos a más preferido: la última asignación gana.
+    for row in rows:
+        if (row.track_id, row.variant_key) in wanted:
+            result[(row.track_id, row.variant_key)] = row.external_video_id
+    return result
 
 
 _FIND_OWN_LIVE_ITEMS_BY_VIDEO_SQL = text(
