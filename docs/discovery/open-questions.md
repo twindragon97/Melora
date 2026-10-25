@@ -4155,3 +4155,22 @@ Propuesta: `docs/discovery/artwork-loading-proposal.md` (pule D-245). El owner a
 
 Además, el owner acepta la recomendación de hacer **las carátulas como siguiente milestone, antes que M16**.
 Queda por fijar en la especificación el tamaño de la portada buena (D-78) y medir la miniatura.
+
+### D-247 · Tamaños de carátula y portada del reproductor en tableta (2026-10-25, decidida)
+
+Cierra **D-78**. Inventario y propuesta en `docs/discovery/artwork-size-inventory.md` (33 sitios medidos;
+§7 sobre tableta). El owner acepta las recomendaciones:
+
+1. **Original guardado a 1280 px** de lado mayor (perfil de ingesta). Si el proveedor tiene menos, se guarda
+   lo nativo y ningún derivado se amplía.
+2. **Escalera de derivados WebP:** 192, 320, 480, 720 y 1200 px (P1–P5). Cada sitio de la interfaz usa el
+   perfil que le corresponde según el inventario.
+3. **Portada del reproductor móvil en tableta u horizontal: tope adaptable**, `max(400, 1200 / devicePixelRatio)`
+   lógicos, para no pedir nunca más de 1200 px físicos. Ni Spotify ni YouTube Music dejan la portada a todo
+   el ancho de una tableta (fuentes en el §7, sin cifra publicada: el número es propio). El reproductor a un
+   lado al estilo Spotify queda como mejora futura.
+4. **Fotos de artista** con el mismo perfil de ingesta (recortadas en cuadrado con `-p`, medido en
+   `artwork-thumbnail-measurement.md`).
+5. **Mosaico de playlists**, cuando llegue, servido en los mismos perfiles P1–P4.
+
+Las carátulas serán **M27** (antes que M16, D-246).
