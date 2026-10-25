@@ -991,3 +991,27 @@ Lo que la implementación fijó donde el ADR no era literal, y lo que decidió l
   `claim_scan_limit` ≥ 1, cuotas y `start_jitter` en [0, 1], tiempos del freno ≥ 0, `brake_level` ≥ 0 y
   `brake_level = 0 OR brake_until IS NOT NULL`. La app ya no tiene `DELETE` sobre `user_scheduler_state`
   (se concederá cuando M24a lo use).
+
+### Enmienda D-243 (2026-10-25): una fila en «Matching…» también se sube
+
+Prevalece sobre §5.1 R-L3, su tabla y §6.
+
+- **`Q` incluye los items diferidos en «Matching…»** (`deferred_reason` `identity` o `materialization`) que
+  no están pausados por su dueño. Tocarlos los rota como a los demás: reciben la `position` más baja de su
+  lote. Como el drenador identifica en orden de `position`, la pista tocada es la siguiente en
+  identificarse y, al admitirse, ya va la primera en la cola de descarga. En la tabla de §5.1, `matching`
+  pasa de «nada» a «rota».
+- **Proyección:** una fila «Matching…» en `Q` lleva `queue_order` (la misma tupla que las diferidas en cola)
+  y por tanto se mueve en Downloads, pero **sin `#n`**: `queue_position` sigue contando sólo las filas que
+  se ven en cola. Lleva `reprioritizable: true` y su `bulk_id`.
+- **§6, `POST /me/bulk-downloads/{bulk_id}/rotate`:** el cuerpo lleva **exactamente uno** de `track_id` o
+  `external_video_id` (una externa en «Matching…» puede no tener aún `track_id`); ninguno o los dos ⇒ `422`.
+  El orden de errores no cambia: `404` (lote ajeno o no activo, o referencia que no es item del lote) y
+  después `409 conflict.not_queued`. `matching` deja de dar `409`.
+- **Drenador:** una rotación que escribe lo despierta (`wake()`), y relee los candidatos de proveedor tras
+  cada item, así que una pista tocada a mitad de turno es la siguiente.
+- **Límite aceptado:** un item en «Matching…» que espera reintento tras un fallo del proveedor
+  (`not_before` futuro) también rota y recibe «Downloads next», pero el drenador no lo toma hasta que vence
+  esa espera.
+- **Ritmo hacia YouTube:** sin cambios. La espera de 6 s se paga sólo en peticiones reales al proveedor
+  (antes también la pagaba materializar sin llamada de red).

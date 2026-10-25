@@ -659,7 +659,7 @@ existir: arrastrar para reordenar se sustituyó por **tocar para rotar** (D-227)
 
 | Endpoint | Cuerpo | Respuesta | Errores, en este orden |
 |---|---|---|---|
-| `POST /api/v1/me/bulk-downloads/{bulk_id}/rotate` | `{"track_id": uuid}` | `200 {"revision": int, "version": int}` | `404` lote ajeno o no activo, o pista que no es item del lote · `409 conflict.not_queued` si el item no está en `Q` (incluye `matching`, sueltas y «Paused by you») |
+| `POST /api/v1/me/bulk-downloads/{bulk_id}/rotate` | exactamente uno de `{"track_id": uuid}` o `{"external_video_id": str}` (D-243); ninguno o los dos ⇒ `422` | `200 {"revision": int, "version": int}` | `404` lote ajeno o no activo, o referencia que no es item del lote · `409 conflict.not_queued` si el item no está en `Q` (sueltas y «Paused by you»; desde D-243 `matching` sí está en `Q`) |
 | `POST /api/v1/me/downloads/{job_id}/rotate` | — | igual | `404` sin solicitud propia viva, sea cual sea el estado del job · `409 conflict.not_in_bulk` si la solicitud es suelta o ningún lote activo la gobierna · `409 conflict.not_queued` si está `paused` (sin mirar el job) o no está en `Q` |
 | `POST /api/v1/me/downloads/pause` | — | `200 {"paused_by_you": true, "version": int}` | idempotente |
 | `POST /api/v1/me/downloads/resume` | — | `200 {"paused_by_you": false, "version": int}` | idempotente |
