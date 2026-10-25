@@ -150,10 +150,16 @@ def upgrade() -> None:
         )
 
     op.execute(f'GRANT SELECT, INSERT, UPDATE ON artwork, artwork_source TO "{app_role}"')
+    # La API escribe artwork_id (materializacion, backfill, follow/save, colapso) y nada
+    # mas en estas tablas: privilegio de columna, patron de la 0038.
+    for table in _REFERENCING_TABLES:
+        op.execute(f'GRANT UPDATE (artwork_id) ON {table} TO "{app_role}"')
 
 
 def downgrade() -> None:
+    app_role = validate_role_name(load_settings().db_app.user)
     for table in reversed(_REFERENCING_TABLES):
+        op.execute(f'REVOKE UPDATE (artwork_id) ON {table} FROM "{app_role}"')
         op.drop_constraint(f"fk_{table}_artwork", table, type_="foreignkey")
         op.drop_column(table, "artwork_id")
     op.drop_table("artwork_source")

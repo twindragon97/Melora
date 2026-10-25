@@ -2245,6 +2245,14 @@ async def test_0039_artwork_checks_unicos_fk_diferida_grants_y_downgrade(
             "saved_external_album",
         ):
             assert (await _foreign_key_actions(engine, table))["artwork_id"] == "r"
+            # La app puede actualizar artwork_id y ninguna otra columna.
+            columns = await _owner_scalar(
+                test_db_env,
+                "SELECT string_agg(attname, ',') FROM pg_attribute "
+                f"WHERE attrelid = 'public.{table}'::regclass AND attnum > 0 AND NOT attisdropped "
+                f"AND has_column_privilege('{app}', 'public.{table}', attname, 'UPDATE')",
+            )
+            assert columns == "artwork_id", table
 
         await downgrade_to("0038_scheduler_worker_grants")
         for table in ("artwork", "artwork_source"):
