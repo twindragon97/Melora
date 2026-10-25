@@ -4090,3 +4090,17 @@ M15, prueba del owner. Mientras no se conoce el tamaño, el tramo de la barra **
 suavizado (patrón de GTK, «a block bounces back and forth»), en vez de reaparecer de golpe al principio.
 Elección propia: Material y Spotify no lo usan. Se para con `disableAnimations` y `reduceMotion`
 (guía R11).
+
+### D-243 · Una pista en «Matching…» también se sube; la fase de identificar se acelera sin paralelizar (2026-10-25, decidida)
+
+M15, prueba 2 del owner. Tras «Download all» las pistas pasan minutos en «Matching…» (el servidor las
+identifica de una en una) y no se podían subir. El owner propuso identificar todo en paralelo antes de
+descargar y guardar las identificaciones 1 h; el análisis
+(`docs/discovery/batch-identify-first-proposal.md`) mostró que la identificación **ya** va antes que la
+descarga, que lo identificado ya se guarda para siempre (la caché sobra) y que paralelizar arriesga un
+bloqueo de YouTube que el freno no cubre. Decisión del owner: **opción C**, dentro de M15:
+- tocar una fila en «Matching…» la pone la primera de su lote, para identificarse y descargarse (enmienda
+  de ADR-0028 §5.1 R-L3: `Q` incluye las filas en «Matching…»);
+- tras rotar se despierta el drenador y relee el siguiente candidato;
+- se quita la espera de 6 s que pagaba la materialización sin llamar a la red.
+Las descargas sueltas no cambian.
