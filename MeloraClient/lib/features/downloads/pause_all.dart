@@ -1,10 +1,14 @@
-/// «Pause all / Resume all» de Downloads (M15 C3, D-229). La etiqueta sale de
-/// `paused_by_you` del servidor, sin bandera local ni optimismo: cambia con la
-/// respuesta (que sube el suelo del almacén con su `version`) o con la
-/// siguiente lectura.
+/// «Pause all / Resume all» de Downloads (M15 C3, D-229; U2, D-241). La etiqueta
+/// sale de `paused_by_you` del servidor, pero al pulsar cambia al instante con
+/// una capa optimista (`pause_all_optimism.dart`) que la respuesta concilia y un
+/// fallo revierte con aviso.
 library;
 
+import 'dart:async';
+import 'dart:ui' show FlutterView;
+
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/theme/app_colors.dart';
@@ -12,6 +16,7 @@ import '../../app/theme/app_typography.dart';
 import '../../app/theme/melora_shell.dart';
 import '../../data/api/download_queue_repository.dart';
 import '../../state/download_sync_store.dart';
+import '../../state/pause_all_optimism.dart';
 import '../../state/session_controller.dart';
 import '../../state/toast_controller.dart';
 import '../../ui/ghost_button.dart';
@@ -49,6 +54,20 @@ Future<void> togglePauseAll(
       .read(sessionControllerProvider)
       .user
       ?.id;
+  final PauseAllOptimismController optimism = container.read(
+    pauseAllOptimismProvider.notifier,
+  );
+  // Antes del `await`: el contexto puede no estar montado cuando conteste.
+  final FlutterView view = View.of(context);
+  final TextDirection textDirection = Directionality.of(context);
+  void notify(String message) {
+    toast.show(message);
+    // R10: se anuncia sin mover el foco.
+    unawaited(SemanticsService.sendAnnouncement(view, message, textDirection));
+  }
+
+  // R1/R2: el botón y las filas cambian ya; la respuesta lo concilia.
+  optimism.begin(pausedByYou: !isPausedByYou);
   try {
     final DownloadQueueRepository repository = container.read(
       downloadQueueRepositoryProvider,
@@ -67,8 +86,16 @@ Future<void> togglePauseAll(
               version: response.version,
               pausedByYou: response.pausedByYou,
             );
+        optimism.settle();
+        notify(
+          isPausedByYou
+              ? AppStrings.downloadsResumed
+              : AppStrings.downloadsPaused,
+        );
       case PauseFailure():
-        toast.show(AppStrings.downloadRequestFailed);
+        // R3: se vuelve a como estaba y se dice.
+        optimism.clear();
+        notify(AppStrings.downloadRequestFailed);
     }
   } finally {
     inFlight.end(_pauseAllKey, generation);
@@ -84,9 +111,7 @@ class PauseAllButton extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final bool? isPausedByYou = ref.watch(
-      downloadSyncStoreProvider.select((DownloadSyncState s) => s.pausedByYou),
-    );
+    final bool? isPausedByYou = ref.watch(displayedPausedByYouProvider);
     if (isPausedByYou == null) {
       return const SizedBox.shrink();
     }

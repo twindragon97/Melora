@@ -85,6 +85,36 @@ class _FakeRows implements DownloadRowsRepository {
   }) async => const DownloadSummarySuccess(DownloadRowsSummary());
 }
 
+DownloadListRow _row(String wait) => DownloadListRow.fromJson(<String, dynamic>{
+  'job_id': 'job-1',
+  'track_id': 'track-1',
+  'variant_key': 'v',
+  'state': 'queued',
+  'row_state': 'queued',
+  'queue_wait': wait,
+  'queue_position': 3,
+  'display_snapshot': <String, dynamic>{
+    'title': 'Una pista',
+    'artists': <String>['Alguien'],
+  },
+});
+
+void _seed(
+  ProviderContainer container, {
+  required bool pausedByYou,
+  required String wait,
+  int version = 10,
+}) {
+  container
+      .read(downloadSyncStoreProvider.notifier)
+      .applySnapshot(
+        version: version,
+        rows: <DownloadListRow>[_row(wait)],
+        summary: const DownloadRowsSummary(),
+        pausedByYou: pausedByYou,
+      );
+}
+
 void main() {
   late _FakeQueue queue;
 
@@ -150,8 +180,13 @@ void main() {
         await tester.pump();
 
         expect(queue.calls, <String>['pause']);
-        expect(find.text(AppStrings.pauseAll), findsOneWidget);
-        expect(find.text(AppStrings.resumeAll), findsNothing);
+        // D-241: el boton ya cambio, antes de que el servidor conteste.
+        expect(find.text(AppStrings.resumeAll), findsOneWidget);
+        expect(find.text(AppStrings.pauseAll), findsNothing);
+        expect(
+          containerOf(tester).read(downloadSyncStoreProvider).rowsFloor,
+          isNull,
+        );
 
         queue.gate!.complete();
         await tester.pump();
@@ -162,6 +197,166 @@ void main() {
         expect(
           containerOf(tester).read(downloadSyncStoreProvider).rowsFloor,
           _responseVersion,
+        );
+        expect(
+          containerOf(tester).read(toastControllerProvider).message,
+          AppStrings.downloadsPaused,
+        );
+      });
+
+      testWidgets('(f) Resume all: filas a «Waiting to start» al instante, '
+          'y siguen asi hasta que llega el estado real', (tester) async {
+        queue.gate = Completer<void>();
+        queue.result = const PauseSuccess(
+          PauseStateResponse(pausedByYou: false, version: _responseVersion),
+        );
+        await pumpDownloads(tester, true);
+        _seed(containerOf(tester), pausedByYou: true, wait: 'paused_by_you');
+        await tester.pump();
+        expect(find.text('Paused by you'), findsOneWidget);
+
+        await tester.tap(find.text(AppStrings.resumeAll));
+        await tester.pump();
+
+        expect(find.text(AppStrings.pauseAll), findsOneWidget);
+        expect(find.text('Waiting to start'), findsOneWidget);
+        expect(find.text('Paused by you'), findsNothing);
+
+        queue.gate!.complete();
+        await tester.pump();
+        await tester.pump();
+
+        // La respuesta llego pero las filas aun no: sigue la espera.
+        expect(find.text('Waiting to start'), findsOneWidget);
+        expect(
+          containerOf(tester).read(toastControllerProvider).message,
+          AppStrings.downloadsResumed,
+        );
+
+        // Llega el estado real (otro delta del canal).
+        containerOf(tester)
+            .read(downloadSyncStoreProvider.notifier)
+            .applyChanged(
+              version: _responseVersion + 1,
+              upserts: <DownloadListRow>[_row('waiting_turn')],
+              removed: const <RemovedDownloadRow>[],
+              bulks: const <Map<String, Object?>>[],
+              summary: null,
+            );
+        await tester.pump();
+
+        expect(find.text('Waiting to start'), findsNothing);
+        expect(
+          find.text(
+            AppStrings.downloadQueueWaitLabel(DownloadQueueWait.waitingTurn),
+          ),
+          findsOneWidget,
+        );
+      });
+
+      testWidgets('(g) Pause all: las filas en cola pasan a «Paused by you» '
+          'al instante', (tester) async {
+        queue.gate = Completer<void>();
+        await pumpDownloads(tester, false);
+        _seed(containerOf(tester), pausedByYou: false, wait: 'waiting_turn');
+        await tester.pump();
+
+        await tester.tap(find.text(AppStrings.pauseAll));
+        await tester.pump();
+
+        expect(find.text('Paused by you'), findsOneWidget);
+        queue.gate!.complete();
+        await tester.pump();
+        await tester.pump();
+      });
+
+      testWidgets('(h) un rechazo revierte boton y filas y lo dice', (
+        tester,
+      ) async {
+        queue.gate = Completer<void>();
+        queue.result = const PauseFailure(DownloadQueueErrorCode.rateLimited);
+        await pumpDownloads(tester, true);
+        _seed(containerOf(tester), pausedByYou: true, wait: 'paused_by_you');
+        await tester.pump();
+
+        await tester.tap(find.text(AppStrings.resumeAll));
+        await tester.pump();
+        expect(find.text('Waiting to start'), findsOneWidget);
+
+        queue.gate!.complete();
+        await tester.pump();
+        await tester.pump();
+
+        expect(find.text(AppStrings.resumeAll), findsOneWidget);
+        expect(find.text('Paused by you'), findsOneWidget);
+        expect(find.text('Waiting to start'), findsNothing);
+        expect(
+          containerOf(tester).read(toastControllerProvider).message,
+          AppStrings.downloadRequestFailed,
+        );
+      });
+
+      testWidgets('(i) una lectura vieja mientras vuela no pisa lo optimista', (
+        tester,
+      ) async {
+        queue.gate = Completer<void>();
+        queue.result = const PauseSuccess(
+          PauseStateResponse(pausedByYou: false, version: _responseVersion),
+        );
+        await pumpDownloads(tester, true);
+        _seed(containerOf(tester), pausedByYou: true, wait: 'paused_by_you');
+        await tester.pump();
+
+        await tester.tap(find.text(AppStrings.resumeAll));
+        await tester.pump();
+
+        // Una lectura anterior a la accion, que el suelo todavia admite.
+        _seed(
+          containerOf(tester),
+          pausedByYou: true,
+          wait: 'paused_by_you',
+          version: 11,
+        );
+        await tester.pump();
+
+        expect(find.text(AppStrings.pauseAll), findsOneWidget);
+        expect(find.text('Waiting to start'), findsOneWidget);
+        expect(find.text('Paused by you'), findsNothing);
+
+        queue.gate!.complete();
+        await tester.pump();
+        await tester.pump();
+
+        // Y una vieja que llega despues de la respuesta la rechaza el suelo.
+        _seed(
+          containerOf(tester),
+          pausedByYou: true,
+          wait: 'paused_by_you',
+          version: 12,
+        );
+        await tester.pump();
+        expect(find.text(AppStrings.pauseAll), findsOneWidget);
+        expect(
+          containerOf(tester).read(downloadSyncStoreProvider).pausedByYou,
+          isFalse,
+        );
+      });
+
+      testWidgets('(j) el aviso nuevo sustituye al actual al instante', (
+        tester,
+      ) async {
+        await pumpDownloads(tester, false);
+        containerOf(
+          tester,
+        ).read(toastControllerProvider.notifier).show('Aviso anterior');
+
+        await tester.tap(find.text(AppStrings.pauseAll));
+        await tester.pump();
+        await tester.pump();
+
+        expect(
+          containerOf(tester).read(toastControllerProvider).message,
+          AppStrings.downloadsPaused,
         );
       });
 
@@ -191,7 +386,7 @@ void main() {
         expect(find.text(AppStrings.resumeAll), findsNothing);
       });
 
-      testWidgets('(d) un 429 muestra el aviso y no cambia la etiqueta', (
+      testWidgets('(d) un 429 muestra el aviso y devuelve la etiqueta', (
         tester,
       ) async {
         queue.result = const PauseFailure(DownloadQueueErrorCode.rateLimited);
@@ -217,7 +412,8 @@ void main() {
 
         await tester.tap(find.text(AppStrings.pauseAll));
         await tester.pump();
-        await tester.tap(find.text(AppStrings.pauseAll));
+        // El boton ya dice «Resume all»: el segundo toque cae sobre el.
+        await tester.tap(find.text(AppStrings.resumeAll));
         await tester.pump();
 
         expect(queue.calls, <String>['pause']);

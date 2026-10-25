@@ -27,6 +27,7 @@ import '../../app/theme/melora_shell.dart';
 import '../../data/api/downloads_responses.dart';
 import '../../domain/track.dart';
 import '../../state/download_sync_store.dart';
+import '../../state/pause_all_optimism.dart';
 import '../../state/server_downloads_controller.dart';
 import '../../ui/artwork_image.dart';
 import '../../ui/download_progress_bar.dart';
@@ -87,7 +88,7 @@ class _DesktopDownloadsScreenState extends ConsumerState<DesktopDownloadsScreen>
   Widget build(BuildContext context) {
     final ServerDownloadsState downloads = ref.watch(serverDownloadsProvider);
     final DownloadSyncState sync = ref.watch(downloadSyncStoreProvider);
-    final List<DownloadListRow> rows = sync.rows.values.toList(growable: false);
+    final List<DownloadListRow> rows = ref.watch(displayedDownloadRowsProvider);
     // El almacén con filas manda: una lectura REST descartada por el suelo no
     // marca `isLoaded` y no debe dejar el esqueleto sobre filas ya pintables.
     final bool isLoaded = downloads.isLoaded || sync.hasRowsSnapshot;

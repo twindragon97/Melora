@@ -360,7 +360,11 @@ enum DownloadQueueWait {
   oneAtATime,
   yourLimit,
   waitingTurn,
-  deferred;
+  deferred,
+
+  /// Solo del cliente, nunca viene del servidor: lo que enseña una fila tras
+  /// «Resume all» hasta que llega su estado real (M15 U2, D-241).
+  waitingToStart;
 
   static DownloadQueueWait? tryParse(Object? value) {
     if (value is! String) {
@@ -538,6 +542,34 @@ class DownloadListRow {
       progressSeq: progressSeq,
       queuePosition: queuePosition,
       queueWait: queueWait,
+      reprioritizable: reprioritizable,
+      bulkId: bulkId,
+    );
+  }
+
+  /// La misma fila con otro motivo de espera (la capa optimista de U2).
+  DownloadListRow withQueueWait(DownloadQueueWait? wait) {
+    return DownloadListRow(
+      jobId: jobId,
+      trackId: trackId,
+      variantKey: variantKey,
+      state: state,
+      rowState: rowState,
+      phase: phase,
+      bytesDone: bytesDone,
+      bytesTotal: bytesTotal,
+      percent: percent,
+      speedBps: speedBps,
+      etaS: etaS,
+      failureReason: failureReason,
+      failureClass: failureClass,
+      resolutionId: resolutionId,
+      externalVideoId: externalVideoId,
+      displaySnapshot: displaySnapshot,
+      attempt: attempt,
+      progressSeq: progressSeq,
+      queuePosition: queuePosition,
+      queueWait: wait,
       reprioritizable: reprioritizable,
       bulkId: bulkId,
     );

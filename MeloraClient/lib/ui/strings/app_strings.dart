@@ -672,7 +672,12 @@ abstract final class AppStrings {
         DownloadQueueWait.waitingTurn =>
           'Waiting for other downloads on this server',
         DownloadQueueWait.deferred => 'Will be requested as yours finish',
+        DownloadQueueWait.waitingToStart => 'Waiting to start',
       };
+
+  /// U2 (D-241): avisos de «Pause all / Resume all». Propuesta, revisable.
+  static const String downloadsResumed = 'Downloads resumed';
+  static const String downloadsPaused = 'Downloads paused';
 
   static const String liveUpdatesPaused = 'Live updates paused';
 
