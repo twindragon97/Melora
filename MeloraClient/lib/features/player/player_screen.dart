@@ -14,6 +14,7 @@
 library;
 
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -37,6 +38,12 @@ import '../../ui/artwork_image.dart';
 import '../../ui/empty_state.dart';
 import '../../ui/strings/app_strings.dart';
 import '../detail/detail_scaffold.dart';
+
+/// Tope de la portada en píxeles lógicos (D-247.3): nunca hace falta más de
+/// 1200 px físicos, y los 400 lógicos mantienen intactos los móviles (el mayor
+/// mide 386).
+double _playerCoverCap(double devicePixelRatio) =>
+    math.max(400, 1200 / devicePixelRatio);
 
 class PlayerScreen extends ConsumerWidget {
   const PlayerScreen({super.key});
@@ -158,10 +165,15 @@ class PlayerScreen extends ConsumerWidget {
                                 BuildContext context,
                                 BoxConstraints constraints,
                               ) {
-                                final double size =
-                                    constraints.maxWidth < constraints.maxHeight
-                                    ? constraints.maxWidth
-                                    : constraints.maxHeight;
+                                final double size = math.min(
+                                  math.min(
+                                    constraints.maxWidth,
+                                    constraints.maxHeight,
+                                  ),
+                                  _playerCoverCap(
+                                    MediaQuery.devicePixelRatioOf(context),
+                                  ),
+                                );
                                 return DecoratedBox(
                                   decoration: const BoxDecoration(
                                     boxShadow: <BoxShadow>[
@@ -219,7 +231,8 @@ class PlayerScreen extends ConsumerWidget {
                           // Pista externa (sin id de catálogo, D-188) o sin
                           // permiso: no hay corazón, y el título ocupa el
                           // ancho.
-                          if (!track.isExternal && canManageLibrary) ...<Widget>[
+                          if (!track.isExternal &&
+                              canManageLibrary) ...<Widget>[
                             const SizedBox(width: 14),
                             _CircleButton(
                               size: 48,
