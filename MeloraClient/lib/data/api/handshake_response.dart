@@ -23,6 +23,7 @@ class HandshakeResponse {
     required this.serverName,
     required this.authenticationRequired,
     required this.serverFeatures,
+    this.artworkProfiles = const <ArtworkProfile>[],
   });
 
   /// `json['x'] as String? ?? ''` **no** cae al valor por defecto cuando la
@@ -45,6 +46,7 @@ class HandshakeResponse {
       serverName: _stringOr(json['server_name'], ''),
       authenticationRequired: _boolOr(json['authentication_required'], true),
       serverFeatures: _stringListOr(json['server_features'], const <String>[]),
+      artworkProfiles: _artworkProfilesOr(json['artwork_profiles']),
     );
   }
 
@@ -54,6 +56,11 @@ class HandshakeResponse {
   final String serverName;
   final bool authenticationRequired;
   final List<String> serverFeatures;
+
+  /// Escalera de tamaños de carátula (`docs/specifications/m27-artwork.md`
+  /// §2.4). Vacía si el servidor es antiguo o el campo viene mal: entonces no
+  /// se piden imágenes.
+  final List<ArtworkProfile> artworkProfiles;
 }
 
 String _stringOr(Object? value, String fallback) {
@@ -69,4 +76,33 @@ List<String> _stringListOr(Object? value, List<String> fallback) {
     return fallback;
   }
   return value.whereType<String>().toList(growable: false);
+}
+
+/// Un perfil de tamaño de carátula. El nombre es opaco: el cliente lo copia
+/// a la URL y nunca deduce cifras de él (ADR-0007 §9).
+class ArtworkProfile {
+  const ArtworkProfile({required this.name, required this.maxPx});
+
+  final String name;
+  final int maxPx;
+}
+
+/// Las entradas que no son un objeto con `name` no vacío y `max_px` entero
+/// positivo se descartan una a una; el resto se conserva en el orden recibido.
+List<ArtworkProfile> _artworkProfilesOr(Object? value) {
+  if (value is! List) {
+    return const <ArtworkProfile>[];
+  }
+  final List<ArtworkProfile> profiles = <ArtworkProfile>[];
+  for (final Object? entry in value) {
+    if (entry is! Map) {
+      continue;
+    }
+    final Object? name = entry['name'];
+    final Object? maxPx = entry['max_px'];
+    if (name is String && name.isNotEmpty && maxPx is int && maxPx > 0) {
+      profiles.add(ArtworkProfile(name: name, maxPx: maxPx));
+    }
+  }
+  return List<ArtworkProfile>.unmodifiable(profiles);
 }
