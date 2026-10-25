@@ -126,7 +126,6 @@ class _ChannelProvider(_FakeProvider):
 
     async def get_first_artist_credit(self, video_id: str):
         self.credit_calls += 1
-        self._clock.sleeps.append(0.0)  # marca de que se pidió (no mueve el reloj)
         return None
 
 

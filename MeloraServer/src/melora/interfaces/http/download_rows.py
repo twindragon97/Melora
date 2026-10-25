@@ -88,8 +88,9 @@ class DownloadRow:
     resolution_id: uuid.UUID | None
     failure_reason: str | None
     failure_class: str | None
-    #: Clave de orden §5.2 de ADR-0028 si la fila es `queued` y **no** es «Paused
-    #: by you»; `None` en cualquier otra. Interno, no se serializa.
+    #: Clave de orden §5.2 de ADR-0028 si la fila está en la `Q` (`queued` o, desde
+    #: D-243, «Matching…») y **no** es «Paused by you»; `None` en cualquier otra.
+    #: Interno, no se serializa.
     queue_order: QueueOrder | None = None
     #: La fila está en la `Q` de un lote (en cola, con lote, no suelta, no
     #: «Paused by you»): tocarla rota. Se serializa como `reprioritizable`.
@@ -218,7 +219,6 @@ def _row_from_batch_item(item: BulkItemSnapshot) -> tuple[RowRung, DownloadRow] 
     # (se mueve al rotar) aunque no tenga `#n`.
     is_rotatable_phase = phase in (OwnBatchItemPhase.QUEUED, OwnBatchItemPhase.MATCHING)
     is_in_queue = is_rotatable_phase and not item.owner_paused
-    is_rotatable = is_rotatable_phase and not item.owner_paused
     return rung, DownloadRow(
         row_state=row_state,
         track_id=item.track_id,
@@ -242,7 +242,7 @@ def _row_from_batch_item(item: BulkItemSnapshot) -> tuple[RowRung, DownloadRow] 
         else None,
         # D-243: una fila «Matching…» (diferida por identidad o materialización)
         # también está en `Q`, así que también rota; su `#n` sigue siendo nulo.
-        is_reprioritizable=is_rotatable,
+        is_reprioritizable=is_in_queue,
         is_deferred_item=phase is OwnBatchItemPhase.QUEUED,
         is_owner_paused_item=item.owner_paused,
         bulk_id=item.bulk_id if is_rotatable_phase else None,

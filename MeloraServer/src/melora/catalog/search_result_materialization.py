@@ -189,7 +189,9 @@ async def _plan_with_artist_credit(
     """Si el canal es nuevo, pide el crédito del artista antes de abrir la transacción.
 
     Con el canal ya referenciado se reutiliza su artista y no hay llamada. Un
-    fallo del proveedor no tumba el clic: el artista se crea sin canal.
+    fallo del proveedor no tumba el clic (el artista se crea sin canal), salvo un
+    429 (`RateLimited`): ese sale tal cual, la ruta lo responde 503
+    `provider_unavailable` con Retry-After y el drenador frena al proveedor.
     """
     channel_id = plan.youtube_music_artist_id
     if channel_id is None:

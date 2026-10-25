@@ -19,7 +19,10 @@ from melora.acquisition.service import (
 from melora.acquisition.store import OwnDownloadSnapshot
 from melora.audit.search_result_audit import SearchResultDailyCapReachedError
 from melora.catalog.search_result_materialization import MaterializationResult
-from melora.interfaces.http.routes.search_result_click import SearchResultClick
+from melora.interfaces.http.routes.search_result_click import (
+    SearchResultClick,
+    build_materializer,
+)
 from melora.platform.errors import DatabaseUnavailableError
 from melora.providers.catalog import SongDetails
 from melora.providers.errors import RateLimited, UpstreamUnavailable
@@ -200,6 +203,57 @@ async def test_provider_down_is_503_with_stable_code_and_nothing_is_written(
     response = await rig.click()
     assert response.status_code == 503
     assert _body(response)["code"] == "provider_unavailable"
+    assert rig.log == ["cap", "quota", "provider"]
+
+
+class _ChannelNotOwnedConnection:
+    async def __aenter__(self) -> "_ChannelNotOwnedConnection":
+        return self
+
+    async def __aexit__(self, *_rest: object) -> None:
+        return None
+
+    async def scalar(self, *_args: object, **_kwargs: object) -> None:
+        return None
+
+
+class _ChannelNotOwnedEngine:
+    """Canal nuevo: la consulta del dueño no encuentra nada, así que se pide el crédito."""
+
+    def connect(self) -> _ChannelNotOwnedConnection:
+        return _ChannelNotOwnedConnection()
+
+
+@pytest.mark.asyncio
+async def test_rate_limited_on_the_artist_credit_call_is_503_provider_unavailable() -> None:
+    # Pasa por el materializador real: un `RateLimited` tragado en
+    # `_plan_with_artist_credit` seguiría adelante y llegaría a `engine.begin()`.
+    rig = _Rig()
+    rig.details = _details(channel_id="UC" + "g" * 22)
+    credit_calls: list[str] = []
+
+    async def get_first_artist_credit(video_id: str) -> None:
+        credit_calls.append(video_id)
+        raise RateLimited("x")
+
+    rig.get_first_artist_credit = get_first_artist_credit  # type: ignore[attr-defined]
+    rig.handler = SearchResultClick(
+        acquisition=rig,  # type: ignore[arg-type]
+        provider=rig,  # type: ignore[arg-type]
+        read_cap=rig._read_cap,
+        materialize=build_materializer(
+            _ChannelNotOwnedEngine(),  # type: ignore[arg-type]
+            cap=100,
+            provider=rig,  # type: ignore[arg-type]
+        ),
+    )
+
+    response = await rig.click()
+
+    assert response.status_code == 503
+    assert _body(response)["code"] == "provider_unavailable"
+    assert response.headers["retry-after"]
+    assert credit_calls == [_VIDEO_ID]
     assert rig.log == ["cap", "quota", "provider"]
 
 
