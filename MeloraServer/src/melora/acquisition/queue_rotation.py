@@ -61,6 +61,9 @@ class QueueItem:
 class RotationResult:
     revision: int
     version: int
+    #: Falso si tocar el item no cambió ningún `position` (era el primero): la
+    #: ruta no despierta al drenador por una rotación que no escribió.
+    wrote: bool
 
 
 def rotate_positions(
@@ -304,8 +307,8 @@ class QueueRotationService:
                 return _Target(bulk_id=bulk_id, revision=revision, candidate_item_ids=candidates)
 
             async with self._engine.begin() as connection:
-                revision = await self._rotate(connection, user_id=user_id, resolve=resolve)
-            return await self._with_version(user_id=user_id, revision=revision)
+                revision, wrote = await self._rotate(connection, user_id=user_id, resolve=resolve)
+            return await self._with_version(user_id=user_id, revision=revision, wrote=wrote)
         except SQLAlchemyError as exc:
             raise DatabaseUnavailableError("No se pudo reordenar la descarga masiva.") from exc
 
@@ -345,8 +348,8 @@ class QueueRotationService:
                 )
 
             async with self._engine.begin() as connection:
-                revision = await self._rotate(connection, user_id=user_id, resolve=resolve)
-            return await self._with_version(user_id=user_id, revision=revision)
+                revision, wrote = await self._rotate(connection, user_id=user_id, resolve=resolve)
+            return await self._with_version(user_id=user_id, revision=revision, wrote=wrote)
         except SQLAlchemyError as exc:
             raise DatabaseUnavailableError("No se pudo reordenar la descarga.") from exc
 
@@ -356,8 +359,8 @@ class QueueRotationService:
         *,
         user_id: uuid.UUID,
         resolve: Callable[[AsyncConnection], Awaitable[_Target]],
-    ) -> int:
-        """Aplica la rotación y devuelve la `revision` resultante.
+    ) -> tuple[int, bool]:
+        """Aplica la rotación y devuelve la `revision` resultante y si escribió.
 
         Tocar el primero de `Q` no escribe ni toma la clave 5 ni bloquea filas
         (ADR-0028 §5.1, §6): se decide con una lectura sin bloqueos. Si no es el
@@ -368,21 +371,21 @@ class QueueRotationService:
         target = await resolve(connection)
         queue, tapped = await self._read_tapped(connection, user_id, target)
         if queue[0].item_id == tapped.item_id:
-            return target.revision
+            return target.revision, False
         await store.lock_active_request_quota(connection, user_id=user_id)
         target = await resolve(connection)
         await lock_bulk_rows(connection, user_id=user_id, bulk_id=target.bulk_id)
         queue, tapped = await self._read_tapped(connection, user_id, target)
         new_positions = rotate_positions(queue, tapped.item_id)
         if not new_positions:
-            return target.revision
+            return target.revision, False
         bulk_id = target.bulk_id
         await write_positions(connection, bulk_id=bulk_id, new_positions=new_positions)
         moved_job_ids = [
             item.job_id for item in queue if item.item_id in new_positions and item.job_id
         ]
         await store.recompute_effective_rank(connection, user_id=user_id, job_ids=moved_job_ids)
-        return await bump_revision(connection, user_id=user_id, bulk_id=bulk_id)
+        return await bump_revision(connection, user_id=user_id, bulk_id=bulk_id), True
 
     async def _read_tapped(
         self, connection: AsyncConnection, user_id: uuid.UUID, target: _Target
@@ -397,10 +400,12 @@ class QueueRotationService:
             raise NotQueuedError("El item no está en la cola de descargas.")
         return queue, tapped
 
-    async def _with_version(self, *, user_id: uuid.UUID, revision: int) -> RotationResult:
+    async def _with_version(
+        self, *, user_id: uuid.UUID, revision: int, wrote: bool
+    ) -> RotationResult:
         """La versión se lee tras el `COMMIT`: los disparadores que la suben son
         diferidos, y la leída después es >= la que dejó la rotación (ADR-0027 §4).
         """
         async with self._engine.connect() as connection:
             version = await read_download_version(connection, user_id=user_id)
-        return RotationResult(revision=revision, version=version)
+        return RotationResult(revision=revision, version=version, wrote=wrote)

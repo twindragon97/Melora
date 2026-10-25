@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import logging
 import uuid
+from collections.abc import Callable
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Path, Request
@@ -108,9 +109,19 @@ def _result_response(result: RotationResult) -> JSONResponse:
 
 
 def build_queue_rotation_router(
-    service: QueueRotationService, rate_limiter: RefreshSessionRateLimiter
+    service: QueueRotationService,
+    rate_limiter: RefreshSessionRateLimiter,
+    on_rotated: Callable[[], None] | None = None,
 ) -> APIRouter:
+    """`on_rotated` se llama solo si la rotación escribió (`wrote`): despierta al
+    drenador para que identifique ya lo que acaba de subir (D-243).
+    """
     router = APIRouter()
+
+    def respond(result: RotationResult) -> JSONResponse:
+        if result.wrote and on_rotated is not None:
+            on_rotated()
+        return _result_response(result)
 
     @router.post(
         "/api/v1/me/bulk-downloads/{bulk_id}/rotate",
@@ -151,7 +162,7 @@ def build_queue_rotation_router(
             return _conflict_response(
                 request_id, "conflict.not_queued", "Esa pista no está en la cola."
             )
-        return _result_response(result)
+        return respond(result)
 
     @router.post(
         "/api/v1/me/downloads/{job_id}/rotate",
@@ -186,6 +197,6 @@ def build_queue_rotation_router(
             return _conflict_response(
                 request_id, "conflict.not_queued", "Esa descarga no está en la cola."
             )
-        return _result_response(result)
+        return respond(result)
 
     return router

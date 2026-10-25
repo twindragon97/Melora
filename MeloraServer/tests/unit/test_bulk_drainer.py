@@ -1242,6 +1242,38 @@ async def test_quota_rejections_do_not_starve_the_users_behind_them(world: _Worl
     assert result.admitted == 1
 
 
+async def test_a_rotation_mid_turn_changes_the_next_provider_item(world: _World) -> None:
+    user = world.register_user()
+    first, second, third = (
+        _provider_item(world, _identity_candidate(user, position=n)) for n in range(3)
+    )
+    for candidate in (first, second, third):
+        assert candidate.item.track_id is not None
+        world.resolutions[candidate.item.track_id] = _requested(ResolutionState.RESOLVED_AUTO)
+        world.admission[candidate.item.track_id] = _active_job(uuid.uuid4())
+    drainer = _drainer(world, batch=2)
+    identified: list[uuid.UUID] = []
+    original_request = drainer._resolution.request
+
+    async def request_then_rotate(**kwargs: Any) -> RequestedResolution:
+        identified.append(kwargs["track_id"])
+        if len(identified) == 1:
+            # El usuario rota `third` al primer puesto mientras se identifica `first`.
+            rotated = [
+                replace(third, item=replace(third.item, position=0)),
+                replace(first, item=replace(first.item, position=1)),
+                replace(second, item=replace(second.item, position=2)),
+            ]
+            world.provider_due[:] = rotated
+        return await original_request(**kwargs)
+
+    drainer._resolution.request = request_then_rotate  # type: ignore[method-assign]
+
+    await drainer.run_turn()
+
+    assert identified == [first.item.track_id, third.item.track_id]
+
+
 async def test_start_user_rotates_across_turns(world: _World) -> None:
     users = [world.register_user() for _ in range(3)]
     firsts: list[DrainCandidate] = []

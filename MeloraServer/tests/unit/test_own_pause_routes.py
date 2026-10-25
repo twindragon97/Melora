@@ -61,7 +61,7 @@ class _FakePauseService:
 
 class _FakeRotationService:
     async def rotate_download_row(self, **kwargs: object) -> RotationResult:
-        return RotationResult(revision=1, version=1)
+        return RotationResult(revision=1, version=1, wrote=True)
 
 
 def _app(

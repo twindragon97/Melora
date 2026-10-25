@@ -660,7 +660,9 @@ def create_app(
     app.state.queue_action_rate_limiter = queue_action_rate_limiter
     app.include_router(
         build_queue_rotation_router(
-            QueueRotationService(engine=app_engine), queue_action_rate_limiter
+            QueueRotationService(engine=app_engine),
+            queue_action_rate_limiter,
+            on_rotated=lambda: app.state.bulk_drainer.wake(),
         )
     )
     # M15 S7a2: misma cuota que la rotación.

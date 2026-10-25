@@ -260,8 +260,16 @@ class BulkDrainer:
             needing_provider = await bulk_store.list_due_provider_items(
                 lock_connection, now=self._clock(), per_user_limit=self._settings.batch
             )
+            async def reread_provider_items() -> list[DrainCandidate]:
+                return await bulk_store.list_due_provider_items(
+                    lock_connection, now=self._clock(), per_user_limit=self._settings.batch
+                )
+
             await self._drain_round_robin(
-                lock_connection, [*ready_picks, *due, *needing_provider], result
+                lock_connection,
+                [*ready_picks, *due, *needing_provider],
+                result,
+                reread_provider_items,
             )
             result.provider_halted = self._is_provider_halted()
             await self._finish_idle_bulks(lock_connection, result)
@@ -339,7 +347,11 @@ class BulkDrainer:
         return ready
 
     async def _drain_round_robin(
-        self, lock_connection: AsyncConnection, candidates: list[DrainCandidate], result: DrainTurnResult
+        self,
+        lock_connection: AsyncConnection,
+        candidates: list[DrainCandidate],
+        result: DrainTurnResult,
+        reread_provider_items: Callable[[], Awaitable[list[DrainCandidate]]],
     ) -> None:
         """Hasta `batch` items por turno, **un item por usuario y vuelta**
         (reparto barato; la equidad de verdad es M15). Si la cuota de un usuario sigue llena, el
@@ -354,6 +366,16 @@ class BulkDrainer:
         orden de posición y el turno queda acotado en tiempo por
         `batch * (ritmo + plazo)`. Los items que necesitan al proveedor, una vez
         que este limitó el ritmo, se saltan **sin gastar presupuesto**.
+
+        Los candidatos de proveedor se **releen tras cada item de proveedor**
+        (D-243): una llamada tarda 6-12 s, un turno puede durar minutos y una
+        rotación del usuario en mitad cambia `position`; con la lista tomada al
+        principio no se vería hasta el turno siguiente. Se relee siempre y no
+        solo con `wake()` pendiente porque la lectura es una consulta acotada
+        por `batch` frente a una llamada de varios segundos, y así también se
+        ve lo que cambie sin pasar por la ruta (otro proceso, cancelaciones).
+        Las admisiones (sin proveedor) son transacciones baratas dentro del
+        mismo turno corto y no necesitan relectura.
         """
         queues: dict[uuid.UUID, list[DrainCandidate]] = {}
         for candidate in sorted(candidates, key=_user_start_order):
@@ -364,6 +386,7 @@ class BulkDrainer:
 
         budget = self._settings.batch
         quota_full: set[uuid.UUID] = set()
+        processed_item_ids: set[uuid.UUID] = set()
         while budget > 0:
             took_any = False
             for user_id, queue in queues.items():
@@ -378,6 +401,7 @@ class BulkDrainer:
                 spends_provider = _needs_provider(candidate.item)
                 budget -= 1
                 self._last_served_user_id = user_id
+                processed_item_ids.add(candidate.item.id)
                 if await self._drain_one(lock_connection, candidate, result):
                     quota_full.add(user_id)
                     if not spends_provider:
@@ -385,8 +409,37 @@ class BulkDrainer:
                         # barata: no puede dejar sin turno a los usuarios de
                         # detrás. Con proveedor sí cuenta: gastó ritmo y plazo.
                         budget += 1
+                if spends_provider:
+                    await self._refresh_provider_candidates(
+                        queues, processed_item_ids, reread_provider_items
+                    )
             if not took_any:
                 break
+
+    async def _refresh_provider_candidates(
+        self,
+        queues: dict[uuid.UUID, list[DrainCandidate]],
+        processed_item_ids: set[uuid.UUID],
+        reread_provider_items: Callable[[], Awaitable[list[DrainCandidate]]],
+    ) -> None:
+        """Sustituye, en la cola de cada usuario ya presente en el turno, sus
+        candidatos de proveedor por los recién leídos (sin los ya tratados). Los
+        usuarios nuevos esperan al turno siguiente: añadirlos aquí cambiaría el
+        reparto en mitad de la vuelta. Si la lectura falla se sigue con la lista
+        anterior: el turno no debe abortarse por una relectura.
+        """
+        try:
+            fresh = await reread_provider_items()
+        except (DatabaseUnavailableError, SQLAlchemyError):
+            logger.warning("El drenador no pudo releer los candidatos de proveedor.")
+            return
+        fresh_by_user: dict[uuid.UUID, list[DrainCandidate]] = {}
+        for candidate in fresh:
+            if candidate.item.id not in processed_item_ids:
+                fresh_by_user.setdefault(candidate.user_id, []).append(candidate)
+        for user_id, queue in queues.items():
+            kept = [candidate for candidate in queue if not _needs_provider(candidate.item)]
+            queue[:] = _in_admission_order([*kept, *fresh_by_user.get(user_id, [])])
 
     def _rotated_after_last_served(
         self, queues: dict[uuid.UUID, list[DrainCandidate]]

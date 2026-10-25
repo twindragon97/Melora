@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from uuid import UUID
 
@@ -48,7 +49,7 @@ class _FakePermissionStore:
 @dataclass
 class _FakeService:
     result: RotationResult | Exception = field(
-        default_factory=lambda: RotationResult(revision=4, version=9)
+        default_factory=lambda: RotationResult(revision=4, version=9, wrote=True)
     )
     calls: list[tuple[str, dict[str, object]]] = field(default_factory=list)
 
@@ -70,12 +71,14 @@ def _app(
     *,
     limiter: RefreshSessionRateLimiter | None = None,
     permissions: frozenset[Permission] = frozenset({Permission.DOWNLOADS_MANAGE_OWN}),
+    on_rotated: Callable[[], None] | None = None,
 ) -> FastAPI:
     app = FastAPI()
     app.include_router(
         build_queue_rotation_router(
             service,  # type: ignore[arg-type]
             limiter or RefreshSessionRateLimiter(limit_per_minute=100),
+            on_rotated,
         )
     )
     app.state.permission_store = _FakePermissionStore(permissions)
@@ -114,6 +117,25 @@ async def test_rotar_fila_200_con_revision_y_version() -> None:
     assert response.status_code == 200
     assert response.json() == {"revision": 4, "version": 9}
     assert service.calls == [("row", {"user_id": _USER_ID, "job_id": _JOB_ID})]
+
+
+async def test_rotar_que_escribio_despierta_al_drenador_en_las_dos_rutas() -> None:
+    wakes: list[str] = []
+    service = _FakeService(result=RotationResult(revision=4, version=9, wrote=True))
+    async with _client(_app(service, on_rotated=lambda: wakes.append("wake"))) as client:
+        await client.post(_BULK_URL, json=_BULK_REQUEST)
+        await client.post(_ROW_URL)
+    assert wakes == ["wake", "wake"]
+
+
+async def test_rotar_el_primero_no_escribe_y_no_despierta_al_drenador() -> None:
+    wakes: list[str] = []
+    service = _FakeService(result=RotationResult(revision=4, version=9, wrote=False))
+    async with _client(_app(service, on_rotated=lambda: wakes.append("wake"))) as client:
+        bulk = await client.post(_BULK_URL, json=_BULK_REQUEST)
+        row = await client.post(_ROW_URL)
+    assert (bulk.status_code, row.status_code) == (200, 200)
+    assert wakes == []
 
 
 async def test_cuerpo_invalido_o_con_claves_extra_422() -> None:
