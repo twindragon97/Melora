@@ -216,7 +216,7 @@ final Provider<bool?> displayedPausedByYouProvider = Provider<bool?>((Ref ref) {
 final Provider<List<DownloadListRow>> displayedDownloadRowsProvider =
     Provider<List<DownloadListRow>>((Ref ref) {
       final PauseOptimism? optimism = ref.watch(pauseAllOptimismProvider);
-      final RotationOptimism? rotation = ref.watch(rotationOptimismProvider);
+      final List<RotationEntry> rotations = ref.watch(rotationOptimismProvider);
       final List<DownloadListRow> stored = ref
           .watch(
             downloadSyncStoreProvider.select((DownloadSyncState s) => s.rows),
@@ -232,5 +232,5 @@ final Provider<List<DownloadListRow>> displayedDownloadRowsProvider =
                 else
                   row,
             ];
-      return rotation == null ? rows : applyRotation(rows, rotation.rowKey);
+      return applyRotations(rows, rotations);
     });

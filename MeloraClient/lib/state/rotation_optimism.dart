@@ -2,97 +2,216 @@
 /// guia de feedback R2, R3 y R8).
 ///
 /// Mismas reglas que la de Pause all (`pause_all_optimism.dart`): es una capa
-/// encima del almacen, no una escritura en el; se pone al pulsar ([begin]), se
-/// asienta con la respuesta ([settle]) y se quita ([clear]) al fallar, con el
-/// siguiente cambio estructural del almacen (llega el orden real), al cambiar de
-/// usuario o al vencer [rotationOptimismTimeout]. Una lectura vieja no la pisa
-/// porque la capa se aplica sobre las filas que haya en el almacen, por clave.
+/// encima del almacen, no una escritura en el. Cada rotacion es una entrada con
+/// su propio token, en orden de pulsacion: [RotationOptimismController.begin] la
+/// pone, `settle` la asienta con la respuesta y `clear` la quita al fallar, y
+/// ninguna de las dos toca a las demas. Asentada, la entrada sostiene las filas
+/// de su lote tal como estaban en el almacen y se va cuando **una de ellas**
+/// cambia (llego el orden real: un upsert o un snapshot), cuando cambia el
+/// usuario o cuando vence [rotationOptimismTimeout], que relee en vez de soltar a
+/// ciegas. Un cambio ajeno al lote no la suelta.
 library;
+
+import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../data/api/downloads_responses.dart';
+import '../ui/strings/app_strings.dart';
 import 'download_sync_store.dart';
+import 'optimism_scheduler.dart';
+import 'server_downloads_controller.dart';
 import 'session_controller.dart';
 import 'toast_controller.dart';
 
 /// Tope de la espera tras la respuesta (igual que Pause all).
 const Duration rotationOptimismTimeout = Duration(seconds: 10);
 
-class RotationOptimism {
-  const RotationOptimism({required this.rowKey, this.settledRevision});
+class RotationEntry {
+  const RotationEntry({
+    required this.token,
+    required this.rowKey,
+    required this.batchKeys,
+    this.settledRows,
+  });
+
+  /// Identifica esta rotacion: `settle` y `clear` solo tocan la suya.
+  final int token;
 
   /// `DownloadListRow.key` de la fila tocada.
   final String rowKey;
 
-  /// `structuralRevision` justo despues de aplicar la respuesta; `null` mientras
-  /// la peticion vuela.
-  final int? settledRevision;
+  /// Claves de las filas del lote de la tocada al pulsar.
+  final Set<String> batchKeys;
 
-  bool get isSettled => settledRevision != null;
+  /// Las filas del lote tal como estaban justo despues de aplicar la respuesta;
+  /// `null` mientras la peticion vuela. La entrada sale cuando alguna deja de
+  /// ser esta (llego el orden real) o desaparece.
+  final Map<String, DownloadListRow>? settledRows;
+
+  bool get isSettled => settledRows != null;
 }
 
-class RotationOptimismController extends Notifier<RotationOptimism?> {
-  /// Invalida el temporizador de una capa anterior.
-  int _generation = 0;
+/// Las rotaciones en curso, en el orden en que se pulsaron.
+class RotationOptimismController extends Notifier<List<RotationEntry>> {
+  int _lastToken = 0;
 
   @override
-  RotationOptimism? build() {
+  List<RotationEntry> build() {
     ref.watch(sessionControllerProvider.select((SessionState s) => s.user?.id));
     ref.listen(
-      downloadSyncStoreProvider.select(
-        (DownloadSyncState s) => s.structuralRevision,
-      ),
-      (int? _, int revision) {
-        final RotationOptimism? current = state;
-        if (current != null &&
-            current.isSettled &&
-            revision != current.settledRevision) {
-          clear();
+      downloadSyncStoreProvider.select((DownloadSyncState s) => s.rows),
+      (_, Map<String, DownloadListRow> rows) {
+        final List<RotationEntry> kept = <RotationEntry>[
+          for (final RotationEntry entry in state)
+            if (!_hasBatchChanged(entry, rows)) entry,
+        ];
+        if (kept.length != state.length) {
+          state = kept;
         }
       },
     );
-    _generation++;
-    return null;
+    return const <RotationEntry>[];
   }
 
-  void begin(String rowKey) {
-    _generation++;
-    state = RotationOptimism(rowKey: rowKey);
+  /// Identidad: un upsert de la fila la sustituye por otro objeto; los cambios
+  /// de filas de otros lotes la dejan como estaba.
+  bool _hasBatchChanged(
+    RotationEntry entry,
+    Map<String, DownloadListRow> rows,
+  ) {
+    final Map<String, DownloadListRow>? settled = entry.settledRows;
+    return settled != null &&
+        settled.entries.any(
+          (MapEntry<String, DownloadListRow> e) =>
+              !identical(rows[e.key], e.value),
+        );
+  }
+
+  /// Pone la capa y devuelve el token de esta rotacion. Una fila sin lote
+  /// (servidor anterior a V0) no se reordena: no hay entrada y `settle` y `clear`
+  /// con su token no hacen nada.
+  int begin(String rowKey) {
+    final int token = ++_lastToken;
+    final Map<String, DownloadListRow> stored = ref
+        .read(downloadSyncStoreProvider)
+        .rows;
+    final DownloadListRow? tapped = stored[rowKey];
+    if (tapped == null || tapped.bulkId == null || !_isRotatable(tapped)) {
+      return token;
+    }
+    state = <RotationEntry>[
+      ...state,
+      RotationEntry(
+        token: token,
+        rowKey: rowKey,
+        batchKeys: <String>{
+          for (final DownloadListRow row in stored.values)
+            if (_isInBatch(row, tapped.bulkId)) row.key,
+        },
+      ),
+    ];
+    return token;
   }
 
   /// Llamar **despues** de aplicar la respuesta al almacen.
-  void settle() {
-    final RotationOptimism? current = state;
-    if (current == null) {
+  void settle(int token) {
+    final RotationEntry? entry = _entryOf(token);
+    if (entry == null || !ref.mounted) {
       return;
     }
-    state = RotationOptimism(
-      rowKey: current.rowKey,
-      settledRevision: ref.read(downloadSyncStoreProvider).structuralRevision,
-    );
-    final int generation = ++_generation;
-    ref.read(toastSchedulerProvider)(rotationOptimismTimeout, () {
-      if (generation == _generation && ref.mounted) {
-        clear();
-      }
+    final Map<String, DownloadListRow> stored = ref
+        .read(downloadSyncStoreProvider)
+        .rows;
+    final Map<String, DownloadListRow> settledRows = <String, DownloadListRow>{
+      for (final String key in entry.batchKeys)
+        if (stored[key] case final DownloadListRow row) key: row,
+    };
+    if (settledRows.isEmpty) {
+      clear(token);
+      return;
+    }
+    state = <RotationEntry>[
+      for (final RotationEntry e in state)
+        if (e.token == token)
+          RotationEntry(
+            token: token,
+            rowKey: e.rowKey,
+            batchKeys: settledRows.keys.toSet(),
+            settledRows: settledRows,
+          )
+        else
+          e,
+    ];
+    ref.read(optimismSchedulerProvider)(rotationOptimismTimeout, () {
+      unawaited(_expire(token));
     });
   }
 
-  void clear() {
-    if (!ref.mounted) {
+  /// Vence el plazo sin que llegara el orden real: se relee y se suelta cuando
+  /// llega la lectura, en vez de devolver a ciegas una accion que salio bien.
+  Future<void> _expire(int token) async {
+    if (!ref.mounted || _entryOf(token) == null) {
       return;
     }
-    _generation++;
-    state = null;
+    await ref.read(serverDownloadsProvider.notifier).refreshUnlessReading();
+    if (!ref.mounted || _entryOf(token) == null) {
+      return;
+    }
+    final bool rereadFailed = ref.read(serverDownloadsProvider).hasError;
+    clear(token);
+    if (rereadFailed) {
+      ref
+          .read(toastControllerProvider.notifier)
+          .show(AppStrings.downloadRequestFailed);
+    }
+  }
+
+  RotationEntry? _entryOf(int token) {
+    for (final RotationEntry entry in state) {
+      if (entry.token == token) {
+        return entry;
+      }
+    }
+    return null;
+  }
+
+  void clear(int token) {
+    if (!ref.mounted || _entryOf(token) == null) {
+      return;
+    }
+    state = <RotationEntry>[
+      for (final RotationEntry e in state)
+        if (e.token != token) e,
+    ];
   }
 }
 
-final NotifierProvider<RotationOptimismController, RotationOptimism?>
+final NotifierProvider<RotationOptimismController, List<RotationEntry>>
 rotationOptimismProvider =
-    NotifierProvider<RotationOptimismController, RotationOptimism?>(
+    NotifierProvider<RotationOptimismController, List<RotationEntry>>(
       RotationOptimismController.new,
     );
+
+bool _isRotatable(DownloadListRow r) =>
+    r.rowState == DownloadRowState.queued &&
+    r.queueWait != DownloadQueueWait.pausedByYou &&
+    (r.reprioritizable ?? false);
+
+bool _isInBatch(DownloadListRow r, String? bulkId) =>
+    _isRotatable(r) && r.bulkId == bulkId;
+
+/// Aplica cada rotacion de [entries], en el orden en que se pulsaron.
+List<DownloadListRow> applyRotations(
+  List<DownloadListRow> rows,
+  List<RotationEntry> entries,
+) {
+  var result = rows;
+  for (final RotationEntry entry in entries) {
+    result = applyRotation(result, entry.rowKey);
+  }
+  return result;
+}
 
 /// Reproduce en [rows] lo que hace el servidor al rotar [rowKey] (ADR-0028
 /// §5.1): la fila tocada pasa al frente de la `Q` de su lote y las que iban
@@ -100,9 +219,9 @@ rotationOptimismProvider =
 /// sueltas y las «Paused by you» no se mueven. Los `#n` de los huecos se
 /// conservan: cada hueco guarda su numero y lo lleva la fila que lo ocupa.
 ///
-/// El lote es `bulkId` de la fila; si no lo trae (fila con job) se toman todas
-/// las rotables sin lote, que es una aproximacion: el servidor elige el lote por
-/// el rango de la fila (ADR-0028 §5.1) y el cliente no lo sabe.
+/// El lote es el `bulkId` de la fila (el que gobierna su rango, V0). Sin lote
+/// no se reordena. Si la fila ya va la primera de su lote no cambia nada, asi
+/// que aplicarla sobre un orden que ya es el correcto es idempotente.
 List<DownloadListRow> applyRotation(List<DownloadListRow> rows, String rowKey) {
   final int tappedIndex = rows.indexWhere(
     (DownloadListRow r) => r.key == rowKey,
@@ -111,17 +230,12 @@ List<DownloadListRow> applyRotation(List<DownloadListRow> rows, String rowKey) {
     return rows;
   }
   final DownloadListRow tapped = rows[tappedIndex];
-  bool inBatch(DownloadListRow r) =>
-      r.rowState == DownloadRowState.queued &&
-      r.queueWait != DownloadQueueWait.pausedByYou &&
-      (r.reprioritizable ?? false) &&
-      r.bulkId == tapped.bulkId;
-  if (!inBatch(tapped)) {
+  if (tapped.bulkId == null || !_isInBatch(tapped, tapped.bulkId)) {
     return rows;
   }
   final List<int> slots = <int>[
     for (int i = 0; i < rows.length; i++)
-      if (inBatch(rows[i])) i,
+      if (_isInBatch(rows[i], tapped.bulkId)) i,
   ];
   if (slots.first == tappedIndex) {
     return rows;

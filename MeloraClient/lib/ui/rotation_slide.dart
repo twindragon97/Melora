@@ -72,9 +72,11 @@ class _RotationSlideState extends ConsumerState<RotationSlide>
   /// Llamado desde el pintado: la fila ha cambiado de sitio [delta] puntos
   /// (positivo: estaba mas abajo).
   void _onMoved(double delta) {
-    final bool isRotating = ref.read(rotationOptimismProvider) != null;
-    final bool isRotatedRow =
-        ref.read(rotationOptimismProvider)?.rowKey == widget.rowKey;
+    final List<RotationEntry> rotations = ref.read(rotationOptimismProvider);
+    final bool isRotating = rotations.isNotEmpty;
+    final bool isRotatedRow = rotations.any(
+      (RotationEntry e) => e.rowKey == widget.rowKey,
+    );
     final bool reduceMotion =
         MediaQuery.disableAnimationsOf(context) ||
         View.of(context).platformDispatcher.accessibilityFeatures.reduceMotion;

@@ -125,6 +125,7 @@ class _StatefulServer
     queuePosition: isPausedByYou ? null : position,
     queueWait: isPausedByYou ? DownloadQueueWait.pausedByYou : null,
     reprioritizable: !isPausedByYou,
+    bulkId: 'lote',
   );
 }
 

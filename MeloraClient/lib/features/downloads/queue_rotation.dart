@@ -132,9 +132,9 @@ Future<void> _rotate(
   if (highlightId != null) {
     highlight!.mark(highlightId);
   }
-  if (optimisticRowKey != null) {
-    optimism!.begin(optimisticRowKey);
-  }
+  final int? optimismToken = optimisticRowKey == null
+      ? null
+      : optimism!.begin(optimisticRowKey);
   var succeeded = false;
   try {
     final RotateResult result = await call(
@@ -154,24 +154,30 @@ Future<void> _rotate(
               rows: true,
               touchesBulks: true,
             );
-        optimism?.settle();
+        if (optimismToken != null) {
+          optimism!.settle(optimismToken);
+        }
         if (highlightId != null) {
           notify(AppStrings.downloadsNext);
         }
       case RotateFailure(:final code):
-        // La fila cambió entretanto y el canal la corrige: sin aviso.
-        if (code != DownloadQueueErrorCode.notQueued &&
-            code != DownloadQueueErrorCode.notInBulk) {
-          if (highlightId != null) {
-            notify(AppStrings.downloadRequestFailed);
-          } else {
-            toast.show(AppStrings.downloadRequestFailed);
-          }
+        // R3: la fila vuelve y se dice. En un 409 la cola cambió entretanto.
+        final String message =
+            code == DownloadQueueErrorCode.notQueued ||
+                code == DownloadQueueErrorCode.notInBulk
+            ? AppStrings.downloadQueueChanged
+            : AppStrings.downloadRequestFailed;
+        if (highlightId != null) {
+          notify(message);
+        } else {
+          toast.show(message);
         }
     }
   } finally {
     if (!succeeded) {
-      optimism?.clear();
+      if (optimismToken != null) {
+        optimism!.clear(optimismToken);
+      }
       if (highlightId != null) {
         highlight!.clear(highlightId);
       }

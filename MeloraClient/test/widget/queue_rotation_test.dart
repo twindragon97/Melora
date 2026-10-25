@@ -24,6 +24,7 @@ import 'package:melora_client/features/detail/detail_scaffold.dart';
 import 'package:melora_client/features/downloads/desktop_downloads_screen.dart';
 import 'package:melora_client/features/downloads/downloads_screen.dart';
 import 'package:melora_client/state/download_sync_store.dart';
+import 'package:melora_client/state/optimism_scheduler.dart';
 import 'package:melora_client/state/realtime_channel_controller.dart';
 import 'package:melora_client/state/server_downloads_controller.dart';
 import 'package:melora_client/state/session_controller.dart';
@@ -295,17 +296,24 @@ void main() {
       expect(rowsFloor(tester), isNull);
     });
 
-    testWidgets('un 409 not_queued no avisa', (tester) async {
-      queue.result = const RotateFailure(DownloadQueueErrorCode.notQueued);
-      await pumpList(tester, const <TrackAction>[TrackAction.reprioritise]);
+    for (final DownloadQueueErrorCode code in <DownloadQueueErrorCode>[
+      DownloadQueueErrorCode.notQueued,
+      DownloadQueueErrorCode.notInBulk,
+    ]) {
+      testWidgets('un 409 ${code.name} avisa que la cola cambio', (
+        tester,
+      ) async {
+        queue.result = RotateFailure(code);
+        await pumpList(tester, const <TrackAction>[TrackAction.reprioritise]);
 
-      await tester.tap(find.text('Queued Song'));
-      await tester.pump();
-      await tester.pump();
+        await tester.tap(find.text('Queued Song'));
+        await tester.pump();
+        await tester.pump();
 
-      expect(queue.calls, hasLength(1));
-      expect(toastMessage(tester), isNull);
-    });
+        expect(queue.calls, hasLength(1));
+        expect(toastMessage(tester), AppStrings.downloadQueueChanged);
+      });
+    }
 
     testWidgets('(e) un doble toque manda una sola peticion', (tester) async {
       queue.gate = Completer<void>();
@@ -346,6 +354,7 @@ void main() {
               ),
               platformOverrideProvider.overrideWithValue(shell),
               toastSchedulerProvider.overrideWithValue((_, _) {}),
+              optimismSchedulerProvider.overrideWithValue((_, _) {}),
               realtimeChannelControllerProvider.overrideWith(
                 StoppedRealtimeChannel.new,
               ),
