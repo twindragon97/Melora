@@ -23,6 +23,7 @@
 /// progreso, no suponer que el servidor no manda ninguno.
 library;
 
+import '../../domain/server_artwork.dart';
 import '../../domain/track.dart' show Availability;
 import 'catalog_responses.dart' show TrackResponse;
 
@@ -389,6 +390,7 @@ class DownloadDisplaySnapshot {
     required this.artists,
     required this.durationMs,
     required this.thumbnail,
+    this.artwork,
   });
 
   /// `null` si no es un objeto; los campos sueltos que falten se toleran.
@@ -407,6 +409,7 @@ class DownloadDisplaySnapshot {
           : const <String>[],
       durationMs: _optionalInt(raw['duration']),
       thumbnail: raw['thumbnail'] is String ? raw['thumbnail'] as String : null,
+      artwork: ServerArtwork.tryParse(raw['artwork']),
     );
   }
 
@@ -414,6 +417,9 @@ class DownloadDisplaySnapshot {
   final List<String> artists;
   final int? durationMs;
   final String? thumbnail;
+
+  /// Carátula del servidor (m27 §3.1); `null` si falta o no es un objeto.
+  final ServerArtwork? artwork;
 }
 
 /// Una fila de `GET /me/downloads` tal como la manda el servidor tras S8/S8b.
@@ -599,6 +605,7 @@ class DownloadListRow {
         : mine.title == theirs.title &&
               mine.durationMs == theirs.durationMs &&
               mine.thumbnail == theirs.thumbnail &&
+              _hasSameArtworkContent(mine.artwork, theirs.artwork) &&
               mine.artists.length == theirs.artists.length &&
               Iterable<int>.generate(
                 mine.artists.length,
@@ -729,3 +736,15 @@ double? _optionalDouble(Object? value) {
 /// El servidor manda 0-100; lo que se salga de ahí se recorta.
 double? _optionalPercent(Object? value) =>
     _optionalDouble(value)?.clamp(0.0, 100.0);
+
+/// R-M5: el contenido de una carátula es su id, su estado y su blurhash. `url`
+/// y `expires_at` cambian en cada renovación del ticket y no cuentan; si
+/// contaran, cada renovación parecería un cambio de contenido.
+bool _hasSameArtworkContent(ServerArtwork? mine, ServerArtwork? theirs) {
+  if (mine == null || theirs == null) {
+    return mine == theirs;
+  }
+  return mine.artworkId == theirs.artworkId &&
+      mine.state == theirs.state &&
+      mine.blurhash == theirs.blurhash;
+}

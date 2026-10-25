@@ -22,6 +22,7 @@
 /// por una hoja que ni siquiera tiene productor todavía.
 library;
 
+import '../../domain/server_artwork.dart';
 import '../../domain/track.dart';
 import '../../domain/track_list.dart';
 import 'active_bulk.dart' show ActiveBulk, activeBulkFromListBody;
@@ -127,7 +128,7 @@ class AlbumSummaryResponse {
       // D-98: sin tabla de carátulas en M6; el campo viaja `null` siempre.
       // Se modela igual para no perder parte del contrato el día que deje
       // de estarlo.
-      artwork: _optionalString(json['artwork']),
+      artwork: ServerArtwork.tryParse(json['artwork']),
     );
   }
 
@@ -137,7 +138,7 @@ class AlbumSummaryResponse {
   final String releaseType;
   final String edition;
   final int? totalTracks;
-  final String? artwork;
+  final ServerArtwork? artwork;
 }
 
 /// Cuerpo `200` de `GET /api/v1/artists/{artist_id}`.
@@ -240,13 +241,13 @@ class TrackAlbumRefResponse {
     return TrackAlbumRefResponse(
       albumId: _requireString(json, 'album_id', 'TrackAlbumRefResponse'),
       title: _requireString(json, 'title', 'TrackAlbumRefResponse'),
-      artwork: _optionalString(json['artwork']),
+      artwork: ServerArtwork.tryParse(json['artwork']),
     );
   }
 
   final String albumId;
   final String title;
-  final String? artwork;
+  final ServerArtwork? artwork;
 }
 
 class TrackVariantResponse {
@@ -345,7 +346,7 @@ class TrackResponse {
       availability:
           SharedTrackAvailability.fromWire(availabilityWire) ??
           SharedTrackAvailability.unavailable,
-      artwork: _optionalString(json['artwork']),
+      artwork: ServerArtwork.tryParse(json['artwork']),
     );
   }
 
@@ -358,7 +359,7 @@ class TrackResponse {
   final TrackVariantResponse variant;
   final String variantKey;
   final SharedTrackAvailability availability;
-  final String? artwork;
+  final ServerArtwork? artwork;
 }
 
 /// `audio: { "asset_id": "..." }` o `audio: null` (ADR-0011 §7.1). El
@@ -710,7 +711,7 @@ class AlbumDetailResponse {
       releaseType: _requireString(json, 'release_type', 'AlbumDetailResponse'),
       edition: _requireString(json, 'edition', 'AlbumDetailResponse'),
       totalTracks: _optionalInt(json['total_tracks']),
-      artwork: _optionalString(json['artwork']),
+      artwork: ServerArtwork.tryParse(json['artwork']),
       items: rawItems
           .map(
             (Object? item) => TrackListItemResponse.fromJson(
@@ -758,7 +759,7 @@ class AlbumDetailResponse {
   final String releaseType;
   final String edition;
   final int? totalTracks;
-  final String? artwork;
+  final ServerArtwork? artwork;
   final List<TrackListItemResponse> items;
   final TrackListDescriptorResponse trackList;
   final DownloadSummaryResponse downloadSummary;

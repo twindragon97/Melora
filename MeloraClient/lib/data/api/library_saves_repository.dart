@@ -12,6 +12,7 @@ library;
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../domain/server_artwork.dart';
 import 'active_bulk.dart'
     show ActiveBulk, activeBulkFromListBody, supportsBulkDownloadFromListBody;
 import 'auth_repository.dart' show sessionDioProvider;
@@ -141,7 +142,7 @@ class SavedAlbum {
       releaseDate: _optionalDate(json, 'release_date'),
       releaseType: _string(json, 'release_type'),
       totalTracks: _optionalInt(json, 'total_tracks'),
-      artwork: _optionalString(json, 'artwork'),
+      artwork: ServerArtwork.tryParse(json['artwork']),
       primaryArtist: _artistRef(_map(json['primary_artist'], 'primary_artist')),
     );
   }
@@ -151,7 +152,7 @@ class SavedAlbum {
   final DateTime? releaseDate;
   final String releaseType;
   final int? totalTracks;
-  final String? artwork;
+  final ServerArtwork? artwork;
   final LibraryArtistRef primaryArtist;
 }
 
@@ -171,7 +172,7 @@ class FollowedArtist {
 
   final String id;
   final String name;
-  final String? artwork;
+  final ServerArtwork? artwork;
 }
 
 class FollowedArtistEntry {
@@ -449,7 +450,7 @@ class DioLibrarySavesRepository implements LibrarySavesRepository {
           artist: FollowedArtist(
             id: _string(artist, 'id'),
             name: _string(artist, 'name'),
-            artwork: _optionalString(artist, 'artwork'),
+            artwork: ServerArtwork.tryParse(artist['artwork']),
           ),
           albumCount: _int(raw, 'album_count'),
         );

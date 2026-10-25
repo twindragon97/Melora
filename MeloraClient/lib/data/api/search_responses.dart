@@ -20,6 +20,7 @@
 library;
 
 import '../../domain/track.dart' show Availability;
+import '../../domain/server_artwork.dart';
 import 'active_bulk.dart';
 import 'catalog_responses.dart';
 
@@ -66,6 +67,7 @@ class ExternalTrackRow {
     required this.durationMs,
     required this.explicit,
     this.downloadState = Availability.notAvailable,
+    this.artwork,
   });
 
   factory ExternalTrackRow.fromJson(Map<String, dynamic> json) {
@@ -78,6 +80,7 @@ class ExternalTrackRow {
       durationMs: _optionalWholeNumber(json['duration_ms']),
       explicit: json['explicit'] == true,
       downloadState: _providerRowDownloadState(json['download_state']),
+      artwork: ServerArtwork.tryParse(json['artwork']),
     );
   }
 
@@ -92,6 +95,9 @@ class ExternalTrackRow {
   /// `matching`, `needs_pick`, `failed` o `not_available`. Ausente o
   /// desconocido es `not_available`.
   final Availability downloadState;
+
+  /// Carátula del servidor (m27 §3.1); `null` si falta o no es un objeto.
+  final ServerArtwork? artwork;
 }
 
 class ExternalArtistRow {
@@ -99,12 +105,14 @@ class ExternalArtistRow {
     required this.browseId,
     required this.name,
     this.catalogArtistId,
+    this.artwork,
   });
 
   factory ExternalArtistRow.fromJson(Map<String, dynamic> json) {
     final Object? rawCatalogArtistId = json['catalog_artist_id'];
     return ExternalArtistRow(
       browseId: _requireIdentity(json, 'browse_id', 'ExternalArtistRow'),
+      artwork: ServerArtwork.tryParse(json['artwork']),
       name: _requireString(json, 'name', 'ExternalArtistRow'),
       // Aditivo (M10 v2 §8.3) y opcional: un servidor anterior no lo manda.
       catalogArtistId:
@@ -119,6 +127,9 @@ class ExternalArtistRow {
 
   /// Artista del catálogo al que ya resuelve este canal, si el servidor lo dice.
   final String? catalogArtistId;
+
+  /// Carátula del servidor (m27 §3.1); `null` si falta o no es un objeto.
+  final ServerArtwork? artwork;
 }
 
 class ExternalAlbumRow {
@@ -127,6 +138,7 @@ class ExternalAlbumRow {
     required this.title,
     required this.artists,
     required this.year,
+    this.artwork,
   });
 
   factory ExternalAlbumRow.fromJson(Map<String, dynamic> json) {
@@ -135,6 +147,7 @@ class ExternalAlbumRow {
       title: _requireString(json, 'title', 'ExternalAlbumRow'),
       artists: _stringList(json['artists']),
       year: _optionalWholeNumber(json['year']),
+      artwork: ServerArtwork.tryParse(json['artwork']),
     );
   }
 
@@ -144,6 +157,9 @@ class ExternalAlbumRow {
 
   /// Entero (`1980`) o `null`; cualquier otra forma se lee como `null`.
   final int? year;
+
+  /// Carátula del servidor (m27 §3.1); `null` si falta o no es un objeto.
+  final ServerArtwork? artwork;
 }
 
 /// Un bloque de resultados: lo que ya está en el servidor y, aparte, lo que
@@ -429,6 +445,7 @@ class ExternalArtistHeader {
     required this.name,
     required this.monthlyListeners,
     this.description,
+    this.artwork,
   });
 
   factory ExternalArtistHeader.fromJson(Map<String, dynamic> json) {
@@ -437,6 +454,7 @@ class ExternalArtistHeader {
       name: _requireString(json, 'name', 'ExternalArtistHeader'),
       monthlyListeners: _optionalText(json['monthly_listeners']),
       description: _nonBlankText(json['description']),
+      artwork: ServerArtwork.tryParse(json['artwork']),
     );
   }
 
@@ -449,6 +467,9 @@ class ExternalArtistHeader {
   /// Texto plano de «About» (párrafos separados por una línea en blanco), o
   /// `null`.
   final String? description;
+
+  /// Carátula del servidor (m27 §3.1); `null` si falta o no es un objeto.
+  final ServerArtwork? artwork;
 }
 
 /// Bloque aditivo `on_your_server` de la página externa de un artista.
@@ -572,6 +593,7 @@ class ExternalAlbumHeader {
     required this.title,
     required this.artists,
     required this.year,
+    this.artwork,
   });
 
   factory ExternalAlbumHeader.fromJson(Map<String, dynamic> json) {
@@ -580,6 +602,7 @@ class ExternalAlbumHeader {
       title: _requireString(json, 'title', 'ExternalAlbumHeader'),
       artists: _stringList(json['artists']),
       year: _optionalWholeNumber(json['year']),
+      artwork: ServerArtwork.tryParse(json['artwork']),
     );
   }
 
@@ -589,6 +612,9 @@ class ExternalAlbumHeader {
 
   /// Entero o `null` (§3.1.1).
   final int? year;
+
+  /// Carátula del servidor (m27 §3.1); `null` si falta o no es un objeto.
+  final ServerArtwork? artwork;
 }
 
 /// `GET /api/v1/external/albums/{browse_id}`; mismo criterio de cuerpo vacío
@@ -706,7 +732,9 @@ List<Row> _pageRows<Row>(
 /// `downloading` no existen aquí (la fila ya sería del catálogo) y, como
 /// cualquier valor desconocido, caen a `not_available`.
 Availability _providerRowDownloadState(Object? raw) {
-  final Availability? parsed = raw is String ? Availability.fromWire(raw) : null;
+  final Availability? parsed = raw is String
+      ? Availability.fromWire(raw)
+      : null;
   return switch (parsed) {
     Availability.queued ||
     Availability.matching ||
