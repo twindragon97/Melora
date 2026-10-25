@@ -80,6 +80,10 @@ class _FakeRows implements DownloadRowsRepository {
   int reads = 0;
   bool failing = false;
 
+  /// Version de la lectura: la respuesta de pausar sube el suelo a 41, asi que
+  /// una lectura mas vieja (o sin version) la descarta el almacen.
+  int? version;
+
   @override
   Future<DownloadListResult> listDownloadRows({required String baseUrl}) async {
     reads++;
@@ -89,6 +93,7 @@ class _FakeRows implements DownloadRowsRepository {
     return DownloadListSuccess(
       DownloadListResponse(
         items: const <DownloadInfoResponse>[],
+        version: version,
         pausedByYou: pausedByYou,
       ),
     );
@@ -517,6 +522,7 @@ void main() {
         tester,
       ) async {
         await resumeAllSettled(tester, realDeadline: true);
+        rowsRepository.version = 100;
         final int readsBefore = rowsRepository.reads;
 
         await tester.pump(pauseOptimismTimeout - const Duration(seconds: 1));
@@ -528,6 +534,29 @@ void main() {
 
         expect(rowsRepository.reads, readsBefore + 1);
         expect(containerOf(tester).read(pauseAllOptimismProvider), isNull);
+      });
+
+      testWidgets('(m2) una lectura que el almacen descarta no suelta la capa: '
+          'da otro plazo y despues suelta avisando', (tester) async {
+        await resumeAllSettled(tester, realDeadline: true);
+        rowsRepository.version = null;
+        containerOf(tester).read(toastControllerProvider.notifier).dismiss();
+
+        await tester.pump(pauseOptimismTimeout);
+        await tester.pump();
+
+        expect(containerOf(tester).read(pauseAllOptimismProvider), isNotNull);
+        expect(find.text('Waiting to start'), findsNWidgets(2));
+        expect(containerOf(tester).read(toastControllerProvider).message, isNull);
+
+        await tester.pump(pauseOptimismTimeout);
+        await tester.pump();
+
+        expect(containerOf(tester).read(pauseAllOptimismProvider), isNull);
+        expect(
+          containerOf(tester).read(toastControllerProvider).message,
+          AppStrings.downloadRequestFailed,
+        );
       });
 
       testWidgets('(n) vencido el plazo con la relectura fallida, suelta y '

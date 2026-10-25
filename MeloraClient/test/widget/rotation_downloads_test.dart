@@ -69,14 +69,21 @@ class _FakeRows implements DownloadRowsRepository {
   int reads = 0;
   bool failing = false;
 
+  /// Version de la lectura: la respuesta de rotar sube el suelo a 20, asi que una
+  /// lectura mas vieja (o sin version) la descarta el almacen.
+  int? version;
+
   @override
   Future<DownloadListResult> listDownloadRows({required String baseUrl}) async {
     reads++;
     if (failing) {
       return const DownloadListFailure(DownloadsErrorCode.forbidden);
     }
-    return const DownloadListSuccess(
-      DownloadListResponse(items: <DownloadInfoResponse>[]),
+    return DownloadListSuccess(
+      DownloadListResponse(
+        items: const <DownloadInfoResponse>[],
+        version: version,
+      ),
     );
   }
 
@@ -372,6 +379,7 @@ void main() {
         await frames(tester);
         queue.gate.complete();
         await frames(tester);
+        rows.version = 100;
         final int readsBefore = rows.reads;
 
         await tester.pump(rotationOptimismTimeout - const Duration(seconds: 1));
@@ -383,6 +391,36 @@ void main() {
 
         expect(rows.reads, readsBefore + 1);
         expect(container.read(rotationOptimismProvider), isEmpty);
+        await tester.pump(const Duration(seconds: 2));
+      });
+
+      testWidgets('una lectura que el almacen descarta no suelta la capa: da '
+          'otro plazo y despues suelta avisando', (tester) async {
+        final ProviderContainer container = await pumpDownloads(
+          tester,
+          realDeadline: true,
+        );
+        await tester.tap(find.text('Tres'));
+        await frames(tester);
+        queue.gate.complete();
+        await frames(tester);
+        rows.version = null;
+        container.read(toastControllerProvider.notifier).dismiss();
+
+        await tester.pump(rotationOptimismTimeout);
+        await tester.pump();
+
+        expect(container.read(rotationOptimismProvider), hasLength(1));
+        expect(container.read(toastControllerProvider).message, isNull);
+
+        await tester.pump(rotationOptimismTimeout);
+        await tester.pump();
+
+        expect(container.read(rotationOptimismProvider), isEmpty);
+        expect(
+          container.read(toastControllerProvider).message,
+          AppStrings.downloadRequestFailed,
+        );
         await tester.pump(const Duration(seconds: 2));
       });
 

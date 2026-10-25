@@ -15,15 +15,37 @@ class _Layer extends RotationOptimismController {
   void put(int token, String rowKey) => state = <RotationEntry>[
     RotationEntry(token: token, rowKey: rowKey, batchKeys: const <String>{}),
   ];
+
+  void clearAll() => state = const <RotationEntry>[];
 }
 
 const double _rowHeight = 100;
 
+/// Anota donde se pinta de verdad cada fila: el desplazamiento del deslizamiento
+/// no cambia la posicion de layout, solo el desplazamiento de pintado, que es lo
+/// que llega a `canvas`.
+class _PaintProbe extends CustomPainter {
+  _PaintProbe(this.id, this.paintedY);
+
+  final String id;
+  final Map<String, double> paintedY;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    paintedY[id] = canvas.getTransform()[13];
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => true;
+}
+
 void main() {
   late ValueNotifier<List<String>> order;
   late ScrollController scroll;
+  late Map<String, double> paintedY;
 
   Future<ProviderContainer> pumpList(WidgetTester tester) async {
+    paintedY = <String, double>{};
     order = ValueNotifier<List<String>>(<String>[
       for (int i = 0; i < 20; i++) 'r$i',
     ]);
@@ -51,7 +73,10 @@ void main() {
                             child: RotationSlide(
                               key: ValueKey<String>(id),
                               rowKey: id,
-                              child: Text(id),
+                              child: CustomPaint(
+                                painter: _PaintProbe(id, paintedY),
+                                child: Text(id),
+                              ),
                             ),
                           ),
                       ],
@@ -78,6 +103,72 @@ void main() {
     await tester.pump();
     await tester.pump();
 
+    expect(tester.hasRunningAnimations, isTrue);
+    await tester.pump(rotationSlideDuration * 2);
+    expect(tester.hasRunningAnimations, isFalse);
+  });
+
+  testWidgets('el primer fotograma tras rotar pinta la fila en su sitio viejo', (
+    tester,
+  ) async {
+    final ProviderContainer container = await pumpList(tester);
+    final double before = paintedY['r2']!;
+
+    layerOf(container).put(1, 'r2');
+    order.value = <String>['r2', ...order.value.where((id) => id != 'r2')];
+    await tester.pump();
+
+    expect(paintedY['r2'], closeTo(before, 0.5), reason: 'sin destello');
+    await tester.pump();
+    await tester.pump(rotationSlideDuration * 2);
+    expect(paintedY['r2'], closeTo(before - 2 * _rowHeight, 0.5));
+  });
+
+  testWidgets('una segunda rotacion a medio deslizamiento no da saltos', (
+    tester,
+  ) async {
+    final ProviderContainer container = await pumpList(tester);
+    layerOf(container).put(1, 'r2');
+    order.value = <String>['r2', ...order.value.where((id) => id != 'r2')];
+    await tester.pump();
+    await tester.pump();
+    await tester.pump(rotationSlideDuration ~/ 2);
+    final Map<String, double> mid = Map<String, double>.of(paintedY);
+
+    layerOf(container).put(2, 'r5');
+    order.value = <String>['r5', ...order.value.where((id) => id != 'r5')];
+    await tester.pump();
+
+    // Las filas que ya se movian (r2 y r0) y la tocada (r5) siguen donde se
+    // veian: la segunda rotacion parte de la posicion visible.
+    for (final String id in <String>['r2', 'r0', 'r5']) {
+      expect(paintedY[id], closeTo(mid[id]!, 0.5), reason: id);
+    }
+    await tester.pump();
+    await tester.pump(rotationSlideDuration * 2);
+    expect(tester.hasRunningAnimations, isFalse);
+  });
+
+  testWidgets('una unica rotacion que falla desliza la fila de vuelta', (
+    tester,
+  ) async {
+    final ProviderContainer container = await pumpList(tester);
+    final List<String> original = order.value;
+    layerOf(container).put(1, 'r2');
+    order.value = <String>['r2', ...original.where((id) => id != 'r2')];
+    await tester.pump();
+    await tester.pump();
+    await tester.pump(rotationSlideDuration * 2);
+    expect(tester.hasRunningAnimations, isFalse);
+    final double atTop = paintedY['r2']!;
+
+    // Falla: la capa se queda sin rotaciones y la lista vuelve a su orden.
+    layerOf(container).clearAll();
+    order.value = original;
+    await tester.pump();
+
+    expect(paintedY['r2'], closeTo(atTop, 0.5), reason: 'sin salto');
+    await tester.pump();
     expect(tester.hasRunningAnimations, isTrue);
     await tester.pump(rotationSlideDuration * 2);
     expect(tester.hasRunningAnimations, isFalse);

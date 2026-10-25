@@ -143,22 +143,39 @@ class RotationOptimismController extends Notifier<List<RotationEntry>> {
         else
           e,
     ];
+    _scheduleExpiry(token, isRetry: false);
+  }
+
+  void _scheduleExpiry(int token, {required bool isRetry}) {
     ref.read(optimismSchedulerProvider)(rotationOptimismTimeout, () {
-      unawaited(_expire(token));
+      unawaited(_expire(token, isRetry: isRetry));
     });
   }
 
   /// Vence el plazo sin que llegara el orden real: se relee y se suelta cuando
-  /// llega la lectura, en vez de devolver a ciegas una accion que salio bien.
-  Future<void> _expire(int token) async {
+  /// llega una lectura, en vez de devolver a ciegas una accion que salio bien.
+  /// Si la espera era de una lectura anterior a la accion, el almacen la
+  /// descarta y no cambia nada: se da otro plazo una sola vez y, si tampoco
+  /// llega ninguna, se suelta avisando.
+  Future<void> _expire(int token, {required bool isRetry}) async {
     if (!ref.mounted || _entryOf(token) == null) {
       return;
     }
-    await ref.read(serverDownloadsProvider.notifier).refreshUnlessReading();
+    final ServerDownloadsController downloads = ref.read(
+      serverDownloadsProvider.notifier,
+    );
+    final int landedBefore = downloads.readsLanded;
+    await downloads.refreshUnlessReading();
     if (!ref.mounted || _entryOf(token) == null) {
       return;
     }
-    final bool rereadFailed = ref.read(serverDownloadsProvider).hasError;
+    final bool hasLanded = downloads.readsLanded != landedBefore;
+    if (!hasLanded && !isRetry) {
+      _scheduleExpiry(token, isRetry: true);
+      return;
+    }
+    final bool rereadFailed =
+        !hasLanded || ref.read(serverDownloadsProvider).hasError;
     clear(token);
     if (rereadFailed) {
       ref

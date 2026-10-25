@@ -264,6 +264,12 @@ abstract class _PollingController<S> extends Notifier<S> {
   /// Lecturas que de verdad han empezado: `refresh()` puede salir sin leer.
   int get readsStarted => _readSequence;
 
+  /// Lecturas que de verdad han llegado al estado: una que falló (queda
+  /// `hasError`) o una que el almacén admitió. Una descartada por vieja no
+  /// cuenta: quien espera un dato fresco no debe darla por buena.
+  int get readsLanded => _landedReads;
+  int _landedReads = 0;
+
   Future<void> _poll(int generation) async {
     final String? baseUrl = ref.read(sessionControllerProvider).server?.url;
     if (generation != _generation ||
@@ -288,10 +294,12 @@ abstract class _PollingController<S> extends Notifier<S> {
       if (next == null) {
         _consecutiveErrors++;
         _hasRereadAfterDiscard = false;
+        _landedReads++;
         state = withError(state);
       } else {
         _consecutiveErrors = 0;
         if (onReadAccepted(next)) {
+          _landedReads++;
           _hasRereadAfterDiscard = false;
           state = next;
         } else if (!_hasRereadAfterDiscard) {

@@ -153,24 +153,46 @@ class PauseAllOptimismController extends Notifier<PauseOptimism?> {
       settledRows: settledRows,
     );
     final int generation = ++_generation;
+    _scheduleExpiry(generation, isRetry: false);
+  }
+
+  void _scheduleExpiry(int generation, {required bool isRetry}) {
     ref.read(optimismSchedulerProvider)(pauseOptimismTimeout, () {
-      unawaited(_expire(generation));
+      unawaited(_expire(generation, isRetry: isRetry));
     });
   }
 
   /// Vence el plazo sin que llegara el estado real. La respuesta de pausar no
   /// trae filas y el canal puede no entregar nada, así que soltar la capa a
   /// ciegas devolvería en silencio una acción que sí salió bien: se relee y se
-  /// suelta cuando llega la lectura.
-  Future<void> _expire(int generation) async {
+  /// suelta cuando llega una lectura. Si la espera era de una lectura anterior
+  /// a la acción, el almacén la descarta y no cambia nada: se da otro plazo una
+  /// sola vez y, si tampoco llega ninguna, se suelta avisando.
+  Future<void> _expire(int generation, {required bool isRetry}) async {
+    if (!ref.mounted) {
+      return;
+    }
+    // Leer `state` primero: tras un cambio de usuario Riverpod reconstruye aquí
+    // y `build` sube la generación.
+    final PauseOptimism? current = state;
+    if (current == null || generation != _generation) {
+      return;
+    }
+    final ServerDownloadsController downloads = ref.read(
+      serverDownloadsProvider.notifier,
+    );
+    final int landedBefore = downloads.readsLanded;
+    await downloads.refreshUnlessReading();
     if (generation != _generation || !ref.mounted) {
       return;
     }
-    await ref.read(serverDownloadsProvider.notifier).refreshUnlessReading();
-    if (generation != _generation || !ref.mounted) {
+    final bool hasLanded = downloads.readsLanded != landedBefore;
+    if (!hasLanded && !isRetry) {
+      _scheduleExpiry(++_generation, isRetry: true);
       return;
     }
-    final bool rereadFailed = ref.read(serverDownloadsProvider).hasError;
+    final bool rereadFailed =
+        !hasLanded || ref.read(serverDownloadsProvider).hasError;
     clear();
     if (rereadFailed) {
       ref

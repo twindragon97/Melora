@@ -57,8 +57,9 @@ class _RotationSlideState extends ConsumerState<RotationSlide>
   /// una rotacion ya puesta no la anima: no tiene sitio viejo.
   int? _seenToken;
 
-  /// Token pendiente de anotar la posicion de partida en el render object.
-  int? _armedToken;
+  /// Sube con cada cambio de la ultima rotacion (nueva o revertida): el render
+  /// object anota la posicion de partida cuando lo ve cambiar.
+  int _armSerial = 0;
 
   late ScrollableState? _scrollable;
   bool _reduceMotion = false;
@@ -88,16 +89,16 @@ class _RotationSlideState extends ConsumerState<RotationSlide>
     );
     if (newest != _seenToken) {
       _seenToken = newest;
-      if (newest != null) {
-        _armedToken = newest;
-      }
+      // También al quedarse sin rotaciones: una que falla y se revierte desliza
+      // la fila de vuelta igual que cuando falla la segunda de dos.
+      _armSerial++;
     }
     _reduceMotion =
         MediaQuery.disableAnimationsOf(context) ||
         View.of(context).platformDispatcher.accessibilityFeatures.reduceMotion;
     return _SlideBox(
       animation: _slide,
-      armToken: _armedToken,
+      armToken: _armSerial,
       currentOffset: _currentOffset,
       scrollPixels: () => _scrollable?.position.pixels ?? 0,
       onMoved: _onMoved,
