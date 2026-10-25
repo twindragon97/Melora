@@ -1305,6 +1305,21 @@ implementación») que no bloquean el paquete. Las que se arreglaron están en F
       un único array (`= ANY(:ids)`) o acotar los fallidos.
     - La prueba del delta de tiempo real (que el upsert lleve el vid) no se escribió; X14 compara los
       cuerpos de fila de REST y de `read_user`.
+24. **El sondeo de respaldo de Descargas (pedido por el owner, 2026-10-25).** En el log del servidor se
+    ve `GET /me/downloads` cada 30 s aunque no haya nada descargándose: es el respaldo de M19
+    (`MeloraClient/lib/state/sync_fallback_policy.dart`, `kFallbackIntervalChannelOpen`), que corre con el
+    canal en tiempo real abierto mientras el contador de Descargas se ve, es decir, casi siempre. Salen
+    **dos series** desfasadas 10 s, que parecen ser el contador (`ServerDownloadsSummaryController`) y las
+    filas (`ServerDownloadsController`, que no se libera al salir de Descargas porque las páginas de
+    álbum usan su almacén). Deducido del código y de los tiempos del log, no confirmado: el log oculta la
+    consulta. Coste hoy despreciable (~240 lecturas por hora por app abierta, sin YouTube ni escrituras),
+    pero es carga constante que crece con los usuarios conectados. Dos cambios baratos:
+    - **Una sola lectura:** sacar el contador de las filas, o pedir las dos cosas en la misma consulta,
+      para que sea la mitad de tráfico.
+    - **Espaciar el respaldo** (por ejemplo 60–120 s) mientras el canal en tiempo real está abierto y sano;
+      los avisos al instante los da el canal, el sondeo sólo cubre un aviso perdido.
+    Antes de elegir la cadencia, mirar cómo lo hacen Spotify y otras apps (regla
+    `look-at-spotify-first.md`): lo de «canal más relectura de respaldo» lo dije de memoria.
 
 ## Dudosos, que el owner decida si son mejoras
 
