@@ -453,6 +453,38 @@ def test_fila_con_job_suelta_pausada_o_no_en_cola_lleva_bulk_id_nulo() -> None:
         assert row.bulk_id is None
 
 
+def test_item_matching_se_puede_subir_y_lleva_su_lote_sin_posicion() -> None:
+    for reason in (BulkDeferredReason.IDENTITY, BulkDeferredReason.MATERIALIZATION):
+        item = _item(BulkItemState.DEFERRED, deferred_reason=reason)
+        (row,) = _merge(batch_items=[item])
+        assert row.row_state is DownloadRowState.MATCHING
+        assert row.is_reprioritizable is True
+        assert row.bulk_id == item.bulk_id
+        assert row.queue_position is None
+
+
+def test_item_matching_externo_sin_pista_expone_external_video_id_y_rota() -> None:
+    item = _item(
+        BulkItemState.DEFERRED,
+        track_id=None,
+        deferred_reason=BulkDeferredReason.IDENTITY,
+        external_video_id="abcdefghijk",
+    )
+    (row,) = _merge(batch_items=[item])
+    assert (row.track_id, row.external_video_id) == (None, "abcdefghijk")
+    assert row.is_reprioritizable is True
+    assert row.bulk_id == item.bulk_id
+
+
+def test_item_matching_de_usuario_en_pausa_no_se_puede_subir() -> None:
+    item = replace(
+        _item(BulkItemState.DEFERRED, deferred_reason=BulkDeferredReason.IDENTITY),
+        owner_paused=True,
+    )
+    (row,) = _merge(batch_items=[item])
+    assert row.is_reprioritizable is False
+
+
 def test_item_diferido_conserva_su_lote() -> None:
     item = _item(BulkItemState.DEFERRED, deferred_reason=BulkDeferredReason.QUOTA)
     (row,) = _merge(batch_items=[item])

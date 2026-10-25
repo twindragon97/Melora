@@ -277,6 +277,5 @@ def test_cada_motivo_diferido_se_proyecta_segun_la_fuente_unica(
     assert phase is expected
 
 
-def test_la_rotacion_usa_la_misma_fuente_que_la_proyeccion() -> None:
+def test_la_rotacion_no_guarda_copia_propia_de_los_motivos_matching() -> None:
     assert not hasattr(queue_rotation, "_MATCHING_DEFERRED_REASONS")
-    assert queue_rotation.MATCHING_DEFERRED_REASONS is MATCHING_DEFERRED_REASONS

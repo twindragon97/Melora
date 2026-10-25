@@ -18,13 +18,12 @@ import uuid
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 
-from sqlalchemy import bindparam, text
+from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from melora.acquisition import store
 from melora.acquisition.bulk_service import BulkNotFoundError
-from melora.acquisition.models import MATCHING_DEFERRED_REASONS
 from melora.data.versioned_read import read_download_version
 from melora.platform.errors import DatabaseUnavailableError, MeloraError
 
@@ -42,8 +41,8 @@ class NotInBulkError(MeloraError):
 
 
 class NotQueuedError(MeloraError):
-    """El item no está en `Q`: `matching`, pausado por el usuario, ya no en cola,
-    o suelto (rotar su lote no cambiaría su orden). Intención HTTP:
+    """El item no está en `Q`: pausado por el usuario, ya no en cola, con job
+    `matching` (resolviendo), o suelto (rotar su lote no cambiaría su orden). Intención HTTP:
     `409 conflict.not_queued`.
     """
 
@@ -105,8 +104,10 @@ _LOCK_OWN_REQUESTERS_SQL = text(
 )
 
 #: `Q`: items `active` con job `queued` y solicitud propia `active`, o
-#: `deferred` que no sea `matching` y cuyo usuario no esté en pausa. Una
-#: solicitud propia `paused` deja el item fuera, decida lo que decida el job.
+#: `deferred` (también los de «Matching…», D-243: el drenador identifica por
+#: `position`, así que rotarlos los identifica y admite antes) cuyo usuario no
+#: esté en pausa. Una solicitud propia `paused` deja el item fuera, decida lo
+#: que decida el job.
 _READ_QUEUE_SQL = text(
     """
     SELECT item.id, item.position, item.job_id,
@@ -121,17 +122,21 @@ _READ_QUEUE_SQL = text(
       AND (
             (item.state = 'active' AND job.state = 'queued' AND requester.state = 'active')
          OR (item.state = 'deferred'
-             AND item.deferred_reason NOT IN :matching_reasons
              AND NOT EXISTS (SELECT 1 FROM user_scheduler_state AS scheduler
                              WHERE scheduler.user_id = :user_id
                                AND scheduler.paused_at IS NOT NULL))
       )
     ORDER BY item.position, item.id
     """
-).bindparams(bindparam("matching_reasons", expanding=True))
+)
 
 _ITEMS_OF_TRACK_SQL = text(
     "SELECT id FROM bulk_download_item WHERE bulk_id = :bulk_id AND track_id = :track_id"
+)
+
+_ITEMS_OF_EXTERNAL_SQL = text(
+    "SELECT id FROM bulk_download_item "
+    "WHERE bulk_id = :bulk_id AND external_video_id = :external_video_id"
 )
 
 _OWN_REQUESTER_SQL = text(
@@ -183,11 +188,7 @@ async def read_queue(
 ) -> list[QueueItem]:
     rows = await connection.execute(
         _READ_QUEUE_SQL,
-        {
-            "bulk_id": bulk_id,
-            "user_id": user_id,
-            "matching_reasons": sorted(reason.value for reason in MATCHING_DEFERRED_REASONS),
-        },
+        {"bulk_id": bulk_id, "user_id": user_id},
     )
     return [
         QueueItem(item_id=row.id, position=row.position, job_id=row.job_id, is_loose=row.is_loose)
@@ -199,6 +200,15 @@ async def read_item_ids_of_track(
     connection: AsyncConnection, *, bulk_id: uuid.UUID, track_id: uuid.UUID
 ) -> list[uuid.UUID]:
     rows = await connection.execute(_ITEMS_OF_TRACK_SQL, {"bulk_id": bulk_id, "track_id": track_id})
+    return [row.id for row in rows]
+
+
+async def read_item_ids_of_external(
+    connection: AsyncConnection, *, bulk_id: uuid.UUID, external_video_id: str
+) -> list[uuid.UUID]:
+    rows = await connection.execute(
+        _ITEMS_OF_EXTERNAL_SQL, {"bulk_id": bulk_id, "external_video_id": external_video_id}
+    )
     return [row.id for row in rows]
 
 
@@ -258,14 +268,22 @@ class QueueRotationService:
         self._engine = engine
 
     async def rotate_bulk_item(
-        self, *, user_id: uuid.UUID, bulk_id: uuid.UUID, track_id: uuid.UUID
+        self,
+        *,
+        user_id: uuid.UUID,
+        bulk_id: uuid.UUID,
+        track_id: uuid.UUID | None = None,
+        external_video_id: str | None = None,
     ) -> RotationResult:
-        """Rota el lote activo poniendo primero el item de `track_id`.
+        """Rota el lote activo poniendo primero el item de `track_id` o, si es una
+        externa aún sin pista (D-243), el de `external_video_id`: exactamente uno.
 
         Errores en el orden de ADR-0028 §6: `BulkNotFoundError` (lote ajeno o no
-        activo, o `track_id` que no es item del lote), `NotQueuedError`,
+        activo, o referencia que no es item del lote), `NotQueuedError`,
         `DatabaseUnavailableError`.
         """
+        if (track_id is None) == (external_video_id is None):
+            raise ValueError("Se exige exactamente uno de track_id o external_video_id.")
         try:
             async def resolve(connection: AsyncConnection) -> _Target:
                 revision = await read_active_bulk_revision(
@@ -273,11 +291,16 @@ class QueueRotationService:
                 )
                 if revision is None:
                     raise BulkNotFoundError(f"No existe el lote activo {bulk_id}.")
-                candidates = await read_item_ids_of_track(
-                    connection, bulk_id=bulk_id, track_id=track_id
-                )
+                if track_id is not None:
+                    candidates = await read_item_ids_of_track(
+                        connection, bulk_id=bulk_id, track_id=track_id
+                    )
+                else:
+                    candidates = await read_item_ids_of_external(
+                        connection, bulk_id=bulk_id, external_video_id=external_video_id
+                    )
                 if not candidates:
-                    raise BulkNotFoundError(f"La pista {track_id} no es un item del lote.")
+                    raise BulkNotFoundError("La referencia no es un item del lote.")
                 return _Target(bulk_id=bulk_id, revision=revision, candidate_item_ids=candidates)
 
             async with self._engine.begin() as connection:

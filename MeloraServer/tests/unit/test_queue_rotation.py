@@ -132,6 +132,7 @@ class _World:
         patch(store, "recompute_effective_rank", None)
         patch(module, "read_active_bulk_revision", 4)
         patch(module, "read_item_ids_of_track", [])
+        patch(module, "read_item_ids_of_external", [])
         patch(module, "lock_bulk_rows", None)
         patch(module, "read_queue", lambda *a, **k: self.queue)
         patch(module, "write_positions", None)
@@ -326,3 +327,77 @@ async def test_if_the_tapped_item_becomes_first_under_the_key_nothing_is_written
     assert world.calls["lock_active_request_quota"].await_count == 1
     for name in ("write_positions", "bump_revision", "recompute_effective_rank"):
         assert world.calls[name].await_count == 0
+
+
+# --- D-243: «Matching…» entra en Q y se rota por external_video_id -----------------
+
+
+async def test_q_query_does_not_exclude_matching_deferred_items() -> None:
+    """`Q` incluye los diferidos de «Matching…» (identity, materialization): la
+    consulta no filtra por `deferred_reason` ni recibe la lista de motivos.
+    """
+    captured: dict[str, Any] = {}
+
+    class _Connection:
+        async def execute(self, statement: Any, params: dict[str, Any]) -> list[Any]:
+            captured["sql"] = str(statement)
+            captured["params"] = params
+            return []
+
+    await module.read_queue(_Connection(), user_id=uuid.uuid4(), bulk_id=uuid.uuid4())  # type: ignore[arg-type]
+
+    assert "deferred_reason" not in captured["sql"]
+    assert set(captured["params"]) == {"bulk_id", "user_id"}
+    assert "item.state = 'deferred'" in captured["sql"]
+
+
+async def test_external_rotation_finds_the_item_by_external_video_id(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    world = _World(monkeypatch)
+    queue = [_item(0), _item(1), _item(2)]
+    world.queue = queue
+    world.patch(module, "read_item_ids_of_external", [queue[2].item_id])
+
+    result = await world.service.rotate_bulk_item(
+        user_id=world.user_id, bulk_id=world.bulk_id, external_video_id="abcdefghijk"
+    )
+
+    assert (result.revision, result.version) == (5, 9)
+    assert world.calls["read_item_ids_of_external"].await_args.kwargs["external_video_id"] == (
+        "abcdefghijk"
+    )
+    assert world.calls["read_item_ids_of_track"].await_count == 0
+    written = world.calls["write_positions"].await_args.kwargs["new_positions"]
+    assert written[queue[2].item_id] == 0
+
+
+async def test_external_rotation_error_order(monkeypatch: pytest.MonkeyPatch) -> None:
+    world = _World(monkeypatch)
+    kwargs = {"user_id": world.user_id, "bulk_id": world.bulk_id, "external_video_id": "abc"}
+
+    world.patch(module, "read_active_bulk_revision", None)
+    with pytest.raises(BulkNotFoundError):  # lote ajeno o no activo
+        await world.service.rotate_bulk_item(**kwargs)
+
+    world.patch(module, "read_active_bulk_revision", 4)
+    with pytest.raises(BulkNotFoundError):  # la externa no es del lote
+        await world.service.rotate_bulk_item(**kwargs)
+
+    world.patch(module, "read_item_ids_of_external", [_item(0).item_id])
+    world.queue = [_item(1)]
+    with pytest.raises(NotQueuedError):  # es del lote pero no está en Q
+        await world.service.rotate_bulk_item(**kwargs)
+
+
+async def test_bulk_rotation_requires_exactly_one_reference(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    world = _World(monkeypatch)
+    base = {"user_id": world.user_id, "bulk_id": world.bulk_id}
+    with pytest.raises(ValueError):
+        await world.service.rotate_bulk_item(**base)
+    with pytest.raises(ValueError):
+        await world.service.rotate_bulk_item(
+            **base, track_id=uuid.uuid4(), external_video_id="abc"
+        )

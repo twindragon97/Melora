@@ -215,6 +215,8 @@ def _row_from_batch_item(item: BulkItemSnapshot) -> tuple[RowRung, DownloadRow] 
     # Un item diferido en cola va en la cola salvo que su dueño esté en pausa
     # («Paused by you»); `Q` no lo cuenta y rotarlo daría 409 (S6b1).
     is_in_queue = phase is OwnBatchItemPhase.QUEUED and not item.owner_paused
+    is_rotatable_phase = phase in (OwnBatchItemPhase.QUEUED, OwnBatchItemPhase.MATCHING)
+    is_rotatable = is_rotatable_phase and not item.owner_paused
     return rung, DownloadRow(
         row_state=row_state,
         track_id=item.track_id,
@@ -236,10 +238,12 @@ def _row_from_batch_item(item: BulkItemSnapshot) -> tuple[RowRung, DownloadRow] 
         )
         if is_in_queue
         else None,
-        is_reprioritizable=is_in_queue,
+        # D-243: una fila «Matching…» (diferida por identidad o materialización)
+        # también está en `Q`, así que también rota; su `#n` sigue siendo nulo.
+        is_reprioritizable=is_rotatable,
         is_deferred_item=phase is OwnBatchItemPhase.QUEUED,
         is_owner_paused_item=item.owner_paused,
-        bulk_id=item.bulk_id if phase is OwnBatchItemPhase.QUEUED else None,
+        bulk_id=item.bulk_id if is_rotatable_phase else None,
     )
 
 

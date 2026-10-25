@@ -170,7 +170,7 @@ def test_reprioritizable_solo_en_cola_de_lote_no_suelta_y_no_pausada() -> None:
     assert rows[downloading.job_id].is_reprioritizable is False
 
 
-def test_diferido_es_reprioritizable_salvo_con_su_dueno_en_pausa() -> None:
+def test_diferido_es_reprioritizable_salvo_con_su_dueno_en_pausa_tambien_matching_d243() -> None:
     free = _deferred()
     paused = _deferred(owner_paused=True)
     matching = _deferred(reason=BulkDeferredReason.IDENTITY)
@@ -179,7 +179,7 @@ def test_diferido_es_reprioritizable_salvo_con_su_dueno_en_pausa() -> None:
         id(item): _merge(items=[item])[0].is_reprioritizable for item in (free, paused, matching)
     }
 
-    assert flags == {id(free): True, id(paused): False, id(matching): False}
+    assert flags == {id(free): True, id(paused): False, id(matching): True}
 
 
 def test_el_cuerpo_lleva_las_dos_claves_aditivas() -> None:

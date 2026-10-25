@@ -2,7 +2,8 @@
 
 Dos rutas sobre `QueueRotationService`:
 
-- `POST /api/v1/me/bulk-downloads/{bulk_id}/rotate` con `{"track_id": uuid}`;
+- `POST /api/v1/me/bulk-downloads/{bulk_id}/rotate` con `{"track_id": uuid}` o
+  `{"external_video_id": str}` (exactamente uno, D-243);
 - `POST /api/v1/me/downloads/{job_id}/rotate` sin cuerpo.
 
 Las dos responden `200 {"revision", "version"}` y exigen `downloads.manage.own`
@@ -19,7 +20,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Path, Request
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, model_validator
 
 from melora.acquisition.bulk_service import BulkNotFoundError
 from melora.acquisition.queue_rotation import (
@@ -46,7 +47,15 @@ _DATABASE_UNAVAILABLE_RETRY_AFTER_SECONDS = 5
 class RotateBulkItemBody(BaseModel):
     model_config = {"extra": "forbid"}
 
-    track_id: uuid.UUID
+    track_id: uuid.UUID | None = None
+    #: Para una externa en «Matching…» que aún no tiene pista (D-243).
+    external_video_id: str | None = Field(default=None, min_length=1, max_length=64)
+
+    @model_validator(mode="after")
+    def _exactly_one_reference(self) -> RotateBulkItemBody:
+        if (self.track_id is None) == (self.external_video_id is None):
+            raise ValueError("Se exige exactamente uno de track_id o external_video_id.")
+        return self
 
 
 def _request_id(request: Request) -> str | None:
@@ -120,7 +129,10 @@ def build_queue_rotation_router(
             return _rate_limited_response(request_id, retry_after_s)
         try:
             result = await service.rotate_bulk_item(
-                user_id=session.user_id, bulk_id=bulk_id, track_id=body.track_id
+                user_id=session.user_id,
+                bulk_id=bulk_id,
+                track_id=body.track_id,
+                external_video_id=body.external_video_id,
             )
         except DatabaseUnavailableError:
             logger.error(

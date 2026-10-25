@@ -95,7 +95,15 @@ async def test_rotar_item_de_lote_200_con_revision_y_version() -> None:
     assert response.status_code == 200
     assert response.json() == {"revision": 4, "version": 9}
     assert service.calls == [
-        ("bulk", {"user_id": _USER_ID, "bulk_id": _BULK_ID, "track_id": _TRACK_ID})
+        (
+            "bulk",
+            {
+                "user_id": _USER_ID,
+                "bulk_id": _BULK_ID,
+                "track_id": _TRACK_ID,
+                "external_video_id": None,
+            },
+        )
     ]
 
 
@@ -115,6 +123,36 @@ async def test_cuerpo_invalido_o_con_claves_extra_422() -> None:
         extra = await client.post(_BULK_URL, json={**_BULK_REQUEST, "otra": 1})
         vacio = await client.post(_BULK_URL, json={})
     assert (no_uuid.status_code, extra.status_code, vacio.status_code) == (422, 422, 422)
+    assert service.calls == []
+
+
+async def test_rotar_por_external_video_id_200_y_pasa_solo_esa_referencia() -> None:
+    service = _FakeService()
+    async with _client(_app(service)) as client:
+        response = await client.post(_BULK_URL, json={"external_video_id": "abcdefghijk"})
+    assert response.status_code == 200
+    assert service.calls == [
+        (
+            "bulk",
+            {
+                "user_id": _USER_ID,
+                "bulk_id": _BULK_ID,
+                "track_id": None,
+                "external_video_id": "abcdefghijk",
+            },
+        )
+    ]
+
+
+async def test_cuerpo_con_ambas_referencias_o_ninguna_422() -> None:
+    service = _FakeService()
+    async with _client(_app(service)) as client:
+        ambas = await client.post(
+            _BULK_URL, json={**_BULK_REQUEST, "external_video_id": "abcdefghijk"}
+        )
+        ninguna = await client.post(_BULK_URL, json={"track_id": None})
+        vacia = await client.post(_BULK_URL, json={"external_video_id": ""})
+    assert (ambas.status_code, ninguna.status_code, vacia.status_code) == (422, 422, 422)
     assert service.calls == []
 
 
