@@ -158,5 +158,73 @@ void _addProgressBarGroup() {
       );
       expect(tester.hasRunningAnimations, isFalse);
     });
+
+    testWidgets('con reduceMotion queda quieta pero con el tramo visible', (
+      WidgetTester tester,
+    ) async {
+      tester.platformDispatcher.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures(reduceMotion: true);
+      addTearDown(
+        tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+      );
+      await tester.pumpWidget(
+        _wrap(
+          const SizedBox(
+            width: 300,
+            child: DownloadBar(progress: DownloadProgress()),
+          ),
+        ),
+      );
+      expect(tester.hasRunningAnimations, isFalse);
+      final Rect rect = _segmentRect(tester);
+      expect(rect.width, greaterThan(0));
+      expect(rect.left, greaterThan(0));
+      expect(rect.right, lessThan(300));
+    });
+
+    testWidgets('el tramo cambia de sentido y no teletransporta', (
+      WidgetTester tester,
+    ) async {
+      await tester.pumpWidget(
+        _wrap(
+          const SizedBox(
+            width: 300,
+            child: DownloadBar(progress: DownloadProgress()),
+          ),
+        ),
+      );
+      final List<double> lefts = <double>[_segmentRect(tester).left];
+      for (int i = 0; i < 100; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+        lefts.add(_segmentRect(tester).left);
+      }
+      // Cinco segundos cubren varias idas y vueltas de 1,1 s.
+      const double maxLeft = 300 * 0.6;
+      expect(lefts.reduce((a, b) => a > b ? a : b), closeTo(maxLeft, 8));
+      expect(lefts.reduce((a, b) => a < b ? a : b), closeTo(0, 8));
+      int directionChanges = 0;
+      for (int i = 2; i < lefts.length; i++) {
+        final double before = lefts[i - 1] - lefts[i - 2];
+        final double now = lefts[i] - lefts[i - 1];
+        if (before * now < 0) directionChanges++;
+      }
+      expect(directionChanges, greaterThanOrEqualTo(3));
+      // Un salto del borde derecho al izquierdo movería ~180 px de golpe.
+      for (int i = 1; i < lefts.length; i++) {
+        expect((lefts[i] - lefts[i - 1]).abs(), lessThan(60));
+      }
+      await tester.pumpWidget(const SizedBox());
+    });
   });
+}
+
+Rect _segmentRect(WidgetTester tester) {
+  final CustomPaint paint = tester.widget(
+    find.descendant(
+      of: find.byType(DownloadProgressBar),
+      matching: find.byType(CustomPaint),
+    ),
+  );
+  final Size size = tester.getSize(find.byType(DownloadProgressBar));
+  return (paint.painter! as dynamic).segmentRect(size) as Rect;
 }

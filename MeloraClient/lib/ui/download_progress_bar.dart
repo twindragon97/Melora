@@ -54,8 +54,12 @@ class _IndeterminateSegment extends StatefulWidget {
 }
 
 class _IndeterminateSegmentState extends State<_IndeterminateSegment>
-    with SingleTickerProviderStateMixin {
-  static const Duration _sweepDuration = Duration(milliseconds: 1400);
+    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
+  /// Un trayecto (ida o vuelta). El tramo va y vuelve, así que nunca salta.
+  static const Duration _sweepDuration = Duration(milliseconds: 1100);
+
+  /// Posición del tramo parado: centrado, para que se vea y no parezca vacía.
+  static const double _stillPosition = 0.5;
 
   late final AnimationController _controller = AnimationController(
     vsync: this,
@@ -63,18 +67,37 @@ class _IndeterminateSegmentState extends State<_IndeterminateSegment>
   );
 
   @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    // Con animaciones desactivadas el segmento queda quieto y no hay ticker.
-    if (MediaQuery.disableAnimationsOf(context)) {
+    _syncAnimation();
+  }
+
+  // «Reducir movimiento» de iOS sólo llega por AccessibilityFeatures (R11),
+  // y no provoca un rebuild por MediaQuery.disableAnimationsOf.
+  @override
+  void didChangeAccessibilityFeatures() => _syncAnimation();
+
+  void _syncAnimation() {
+    final bool reduceMotion =
+        MediaQuery.disableAnimationsOf(context) ||
+        View.of(context).platformDispatcher.accessibilityFeatures.reduceMotion;
+    if (reduceMotion) {
       _controller.stop();
+      _controller.value = _stillPosition;
     } else if (!_controller.isAnimating) {
-      _controller.repeat();
+      _controller.repeat(reverse: true);
     }
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _controller.dispose();
     super.dispose();
   }
@@ -102,11 +125,19 @@ class _SegmentPainter extends CustomPainter {
   final Animation<double> progress;
   final Gradient gradient;
 
+  /// Hueco del tramo en la pista; el suavizado frena el tramo en los bordes.
+  @visibleForTesting
+  Rect segmentRect(Size size) {
+    final double segmentWidth = size.width * _segmentWidthFactor;
+    final double left =
+        (size.width - segmentWidth) *
+        Curves.easeInOut.transform(progress.value);
+    return Rect.fromLTWH(left, 0, segmentWidth, size.height);
+  }
+
   @override
   void paint(Canvas canvas, Size size) {
-    final double segmentWidth = size.width * _segmentWidthFactor;
-    final double left = (size.width - segmentWidth) * progress.value;
-    final Rect rect = Rect.fromLTWH(left, 0, segmentWidth, size.height);
+    final Rect rect = segmentRect(size);
     canvas.drawRRect(
       RRect.fromRectAndRadius(rect, const Radius.circular(3)),
       Paint()..shader = gradient.createShader(rect),
