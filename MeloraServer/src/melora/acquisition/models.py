@@ -275,8 +275,9 @@ class BulkDeferredReason(StrEnum):
 
 
 #: Diferidos que el usuario ve como `matching` (esperan identidad o
-#: materialización) y no como cola: no están en `Q` (ADR-0028 §1). Fuente única
-#: de la rotación (`queue_rotation`) y de la proyección de filas (`track_row`).
+#: materialización) y no como cola, aunque sí están en `Q` y rotan (D-243): sin
+#: `#n`. Fuente única de la rotación (`queue_rotation`) y de la proyección de
+#: filas (`track_row`).
 MATCHING_DEFERRED_REASONS: frozenset[BulkDeferredReason] = frozenset(
     {BulkDeferredReason.IDENTITY, BulkDeferredReason.MATERIALIZATION}
 )

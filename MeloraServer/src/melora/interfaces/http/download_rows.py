@@ -214,8 +214,10 @@ def _row_from_batch_item(item: BulkItemSnapshot) -> tuple[RowRung, DownloadRow] 
     is_external = item.track_id is None
     # Un item diferido en cola va en la cola salvo que su dueño esté en pausa
     # («Paused by you»); `Q` no lo cuenta y rotarlo daría 409 (S6b1).
-    is_in_queue = phase is OwnBatchItemPhase.QUEUED and not item.owner_paused
+    # D-243: «Matching…» también está en `Q`, así que también lleva `queue_order`
+    # (se mueve al rotar) aunque no tenga `#n`.
     is_rotatable_phase = phase in (OwnBatchItemPhase.QUEUED, OwnBatchItemPhase.MATCHING)
+    is_in_queue = is_rotatable_phase and not item.owner_paused
     is_rotatable = is_rotatable_phase and not item.owner_paused
     return rung, DownloadRow(
         row_state=row_state,
@@ -355,8 +357,9 @@ def _order_by_projection(rows: list[DownloadRow]) -> list[DownloadRow]:
     Decisión propia, la mínima: las filas que se ven en cola y no son «Paused by
     you» (`queue_order`) se reparten **los huecos que ya ocupaban** en el orden de
     §5.2 de ADR-0028; el resto, incluida toda fila «Paused by you», conserva su
-    sitio, que no depende del estado real de su job. `#n` es el índice 1-based en
-    ese orden.
+    sitio, que no depende del estado real de su job. Una fila «Matching…» en `Q`
+    (D-243) se recoloca igual, pero no tiene `#n` ni consume número: `#n` es el
+    índice 1-based entre las filas que se ven `queued`, en ese orden.
     """
     queued_slots = [index for index, row in enumerate(rows) if row.queue_order is not None]
     queued_rows = sorted(
@@ -364,8 +367,13 @@ def _order_by_projection(rows: list[DownloadRow]) -> list[DownloadRow]:
         key=lambda row: row.queue_order,  # type: ignore[arg-type, return-value]
     )
     ordered = list(rows)
-    for position, (slot, row) in enumerate(zip(queued_slots, queued_rows, strict=True), start=1):
-        ordered[slot] = replace(row, queue_position=position)
+    next_position = 1
+    for slot, row in zip(queued_slots, queued_rows, strict=True):
+        if row.row_state is DownloadRowState.QUEUED:
+            ordered[slot] = replace(row, queue_position=next_position)
+            next_position += 1
+        else:
+            ordered[slot] = row
     return ordered
 
 

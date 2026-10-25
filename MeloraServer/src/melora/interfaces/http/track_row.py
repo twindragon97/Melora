@@ -117,8 +117,8 @@ class OwnBatchItemPhase(StrEnum):
     FAILED = "failed"
 
 
-# Un ítem deferred espera por identificar/materializar (`matching`, la misma
-# lista que la rotación excluye de `Q`) o, si no, por cupo (cola).
+# Un ítem deferred espera por identificar/materializar (`matching`, sin `#n`
+# aunque esté en `Q`, D-243) o, si no, por cupo (cola).
 _BATCH_PHASE_BY_DEFERRED_REASON: dict[str, OwnBatchItemPhase] = {
     reason.value: (
         OwnBatchItemPhase.MATCHING
