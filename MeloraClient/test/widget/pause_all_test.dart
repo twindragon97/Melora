@@ -16,7 +16,10 @@ import 'package:melora_client/data/api/downloads_repository.dart';
 import 'package:melora_client/data/api/downloads_responses.dart';
 import 'package:melora_client/features/downloads/desktop_downloads_screen.dart';
 import 'package:melora_client/features/downloads/downloads_screen.dart';
+import 'package:melora_client/features/downloads/pause_all.dart';
 import 'package:melora_client/state/download_sync_store.dart';
+import 'package:melora_client/state/optimism_scheduler.dart';
+import 'package:melora_client/state/pause_all_optimism.dart';
 import 'package:melora_client/state/realtime_channel_controller.dart';
 import 'package:melora_client/state/server_downloads_controller.dart';
 import 'package:melora_client/state/session_controller.dart';
@@ -36,10 +39,16 @@ class _FakeQueue implements DownloadQueueRepository {
     PauseStateResponse(pausedByYou: true, version: _responseVersion),
   );
 
+  /// Una excepción que no es de Dio, como un fallo de decodificación.
+  Object? error;
+
   @override
   Future<PauseResult> pauseDownloads({required String baseUrl}) async {
     calls.add('pause');
     await gate?.future;
+    if (error != null) {
+      throw error!;
+    }
     return result;
   }
 
@@ -68,16 +77,22 @@ class _FakeRows implements DownloadRowsRepository {
   _FakeRows(this.pausedByYou);
 
   final bool? pausedByYou;
+  int reads = 0;
+  bool failing = false;
 
   @override
-  Future<DownloadListResult> listDownloadRows({
-    required String baseUrl,
-  }) async => DownloadListSuccess(
-    DownloadListResponse(
-      items: const <DownloadInfoResponse>[],
-      pausedByYou: pausedByYou,
-    ),
-  );
+  Future<DownloadListResult> listDownloadRows({required String baseUrl}) async {
+    reads++;
+    if (failing) {
+      return const DownloadListFailure(DownloadsErrorCode.forbidden);
+    }
+    return DownloadListSuccess(
+      DownloadListResponse(
+        items: const <DownloadInfoResponse>[],
+        pausedByYou: pausedByYou,
+      ),
+    );
+  }
 
   @override
   Future<DownloadSummaryResult> listDownloadSummary({
@@ -85,19 +100,20 @@ class _FakeRows implements DownloadRowsRepository {
   }) async => const DownloadSummarySuccess(DownloadRowsSummary());
 }
 
-DownloadListRow _row(String wait) => DownloadListRow.fromJson(<String, dynamic>{
-  'job_id': 'job-1',
-  'track_id': 'track-1',
-  'variant_key': 'v',
-  'state': 'queued',
-  'row_state': 'queued',
-  'queue_wait': wait,
-  'queue_position': 3,
-  'display_snapshot': <String, dynamic>{
-    'title': 'Una pista',
-    'artists': <String>['Alguien'],
-  },
-});
+DownloadListRow _row(String wait, {String id = '1'}) =>
+    DownloadListRow.fromJson(<String, dynamic>{
+      'job_id': 'job-$id',
+      'track_id': 'track-$id',
+      'variant_key': 'v',
+      'state': 'queued',
+      'row_state': 'queued',
+      'queue_wait': wait,
+      'queue_position': 3,
+      'display_snapshot': <String, dynamic>{
+        'title': 'Una pista',
+        'artists': <String>['Alguien'],
+      },
+    });
 
 void _seed(
   ProviderContainer container, {
@@ -117,6 +133,7 @@ void _seed(
 
 void main() {
   late _FakeQueue queue;
+  late _FakeRows rowsRepository;
 
   setUp(() {
     queue = _FakeQueue();
@@ -125,25 +142,30 @@ void main() {
 
   for (final MeloraShell shell in MeloraShell.values) {
     group('Pause all en ${shell.name}', () {
-      Future<void> pumpDownloads(WidgetTester tester, bool? pausedByYou) async {
+      Future<void> pumpDownloads(
+        WidgetTester tester,
+        bool? pausedByYou, {
+        bool realDeadline = false,
+      }) async {
         tester.view.devicePixelRatio = 1;
         tester.view.physicalSize = shell == MeloraShell.desktop
             ? const Size(1500, 3000)
             : const Size(800, 3000);
         addTearDown(tester.view.reset);
+        rowsRepository = _FakeRows(pausedByYou);
         await tester.pumpWidget(
           ProviderScope(
             overrides: [
               sessionControllerProvider.overrideWith(FakeSignedInSession.new),
               downloadQueueRepositoryProvider.overrideWithValue(queue),
-              downloadRowsRepositoryProvider.overrideWithValue(
-                _FakeRows(pausedByYou),
-              ),
+              downloadRowsRepositoryProvider.overrideWithValue(rowsRepository),
               serverDownloadsPollSchedulerProvider.overrideWithValue(
                 ManualPollScheduler().call,
               ),
               platformOverrideProvider.overrideWithValue(shell),
               toastSchedulerProvider.overrideWithValue((_, _) {}),
+              if (!realDeadline)
+                optimismSchedulerProvider.overrideWithValue((_, _) {}),
               realtimeChannelControllerProvider.overrideWith(
                 StoppedRealtimeChannel.new,
               ),
@@ -420,6 +442,127 @@ void main() {
         queue.gate!.complete();
         await tester.pump();
         await tester.pump();
+      });
+
+      // Dos filas «Paused by you», Resume all y respuesta ya asentada.
+      Future<void> resumeAllSettled(
+        WidgetTester tester, {
+        bool realDeadline = false,
+      }) async {
+        queue.result = const PauseSuccess(
+          PauseStateResponse(pausedByYou: false, version: _responseVersion),
+        );
+        await pumpDownloads(tester, true, realDeadline: realDeadline);
+        containerOf(tester)
+            .read(downloadSyncStoreProvider.notifier)
+            .applySnapshot(
+              version: 10,
+              rows: <DownloadListRow>[
+                _row('paused_by_you', id: '1'),
+                _row('paused_by_you', id: '2'),
+              ],
+              summary: const DownloadRowsSummary(),
+              pausedByYou: true,
+            );
+        await tester.pump();
+        await tester.tap(find.text(AppStrings.resumeAll));
+        await tester.pump();
+        await tester.pump();
+        expect(find.text('Waiting to start'), findsNWidgets(2));
+      }
+
+      void upsert(WidgetTester tester, DownloadListRow row) {
+        containerOf(tester)
+            .read(downloadSyncStoreProvider.notifier)
+            .applyChanged(
+              version: _responseVersion + 1,
+              upserts: <DownloadListRow>[row],
+              removed: const <RemovedDownloadRow>[],
+              bulks: const <Map<String, Object?>>[],
+              summary: null,
+            );
+      }
+
+      testWidgets('(k) un delta de otra fila no suelta las afectadas', (
+        tester,
+      ) async {
+        await resumeAllSettled(tester);
+
+        upsert(tester, _row('waiting_turn', id: '3'));
+        await tester.pump();
+
+        expect(find.text('Waiting to start'), findsNWidgets(2));
+        expect(find.text('Paused by you'), findsNothing);
+        expect(find.text(AppStrings.pauseAll), findsOneWidget);
+      });
+
+      testWidgets('(l) el upsert de la propia fila la saca de la capa', (
+        tester,
+      ) async {
+        await resumeAllSettled(tester);
+
+        upsert(tester, _row('waiting_turn', id: '1'));
+        await tester.pump();
+
+        expect(find.text('Waiting to start'), findsOneWidget);
+        expect(
+          find.text(
+            AppStrings.downloadQueueWaitLabel(DownloadQueueWait.waitingTurn),
+          ),
+          findsOneWidget,
+        );
+      });
+
+      testWidgets('(m) vencido el plazo relee y suelta la capa al llegar', (
+        tester,
+      ) async {
+        await resumeAllSettled(tester, realDeadline: true);
+        final int readsBefore = rowsRepository.reads;
+
+        await tester.pump(pauseOptimismTimeout - const Duration(seconds: 1));
+        expect(rowsRepository.reads, readsBefore);
+        expect(containerOf(tester).read(pauseAllOptimismProvider), isNotNull);
+
+        await tester.pump(const Duration(seconds: 1));
+        await tester.pump();
+
+        expect(rowsRepository.reads, readsBefore + 1);
+        expect(containerOf(tester).read(pauseAllOptimismProvider), isNull);
+      });
+
+      testWidgets('(n) vencido el plazo con la relectura fallida, suelta y '
+          'avisa', (tester) async {
+        await resumeAllSettled(tester, realDeadline: true);
+        rowsRepository.failing = true;
+        containerOf(tester).read(toastControllerProvider.notifier).dismiss();
+
+        await tester.pump(pauseOptimismTimeout);
+        await tester.pump();
+
+        expect(containerOf(tester).read(pauseAllOptimismProvider), isNull);
+        expect(
+          containerOf(tester).read(toastControllerProvider).message,
+          AppStrings.downloadRequestFailed,
+        );
+      });
+
+      testWidgets('(o) una excepcion que no es de Dio limpia la capa', (
+        tester,
+      ) async {
+        await pumpDownloads(tester, false);
+        queue.error = StateError('cuerpo ilegible');
+
+        await expectLater(
+          togglePauseAll(
+            tester.element(find.byType(Scaffold).first),
+            isPausedByYou: false,
+          ),
+          throwsStateError,
+        );
+        await tester.pump();
+
+        expect(containerOf(tester).read(pauseAllOptimismProvider), isNull);
+        expect(find.text(AppStrings.pauseAll), findsOneWidget);
       });
     });
   }

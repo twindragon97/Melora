@@ -17,6 +17,7 @@ import 'package:melora_client/data/api/downloads_repository.dart';
 import 'package:melora_client/data/api/downloads_responses.dart';
 import 'package:melora_client/features/downloads/desktop_downloads_screen.dart';
 import 'package:melora_client/features/downloads/downloads_screen.dart';
+import 'package:melora_client/state/optimism_scheduler.dart';
 import 'package:melora_client/state/realtime_channel_controller.dart';
 import 'package:melora_client/state/server_downloads_controller.dart';
 import 'package:melora_client/state/session_controller.dart';
@@ -156,6 +157,7 @@ void main() {
               ),
               platformOverrideProvider.overrideWithValue(shell),
               toastSchedulerProvider.overrideWithValue((_, _) {}),
+              optimismSchedulerProvider.overrideWithValue((_, _) {}),
               realtimeChannelControllerProvider.overrideWith(
                 StoppedRealtimeChannel.new,
               ),

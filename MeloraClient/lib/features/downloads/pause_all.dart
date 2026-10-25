@@ -68,6 +68,7 @@ Future<void> togglePauseAll(
 
   // R1/R2: el botón y las filas cambian ya; la respuesta lo concilia.
   optimism.begin(pausedByYou: !isPausedByYou);
+  bool succeeded = false;
   try {
     final DownloadQueueRepository repository = container.read(
       downloadQueueRepositoryProvider,
@@ -87,6 +88,7 @@ Future<void> togglePauseAll(
               pausedByYou: response.pausedByYou,
             );
         optimism.settle();
+        succeeded = true;
         notify(
           isPausedByYou
               ? AppStrings.downloadsResumed
@@ -98,6 +100,10 @@ Future<void> togglePauseAll(
         notify(AppStrings.downloadRequestFailed);
     }
   } finally {
+    if (!succeeded) {
+      // Fallo, cambio de usuario o excepción: la capa no se queda sin asentar.
+      optimism.clear();
+    }
     inFlight.end(_pauseAllKey, generation);
   }
 }
