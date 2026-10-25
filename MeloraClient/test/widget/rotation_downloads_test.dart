@@ -598,8 +598,28 @@ void main() {
         await frames(tester);
 
         expect(queue.bulkCalls, <String>['lote:ext:vid-m']);
-        expect(top(tester, 'Emparejando'), lessThan(top(tester, 'Uno')));
-        expect(top(tester, 'Uno'), lessThan(top(tester, 'Dos')));
+        // Como el servidor: la Matching no lleva #n y las encoladas se
+        // renumeran 1..n saltandola.
+        void expectOrderAndNumbers() {
+          expect(top(tester, 'Emparejando'), lessThan(top(tester, 'Uno')));
+          expect(top(tester, 'Uno'), lessThan(top(tester, 'Dos')));
+          expect(find.text('#1'), findsOneWidget);
+          expect(find.text('#2'), findsOneWidget);
+          expect(find.text('#3'), findsNothing);
+          expect(
+            tester.getTopLeft(find.text('#1')).dy,
+            closeTo(top(tester, 'Uno'), 40),
+          );
+          expect(
+            tester.getTopLeft(find.text('#2')).dy,
+            closeTo(top(tester, 'Dos'), 40),
+          );
+        }
+
+        expectOrderAndNumbers();
+        final double matchingTop = top(tester, 'Emparejando');
+        final double unoTop = top(tester, 'Uno');
+        final double dosTop = top(tester, 'Dos');
         expect(container.read(rotationHighlightProvider), isNotEmpty);
         queue.gate.complete();
         await frames(tester);
@@ -607,6 +627,25 @@ void main() {
           container.read(toastControllerProvider).message,
           AppStrings.downloadsNext,
         );
+
+        // Llega la foto del servidor con ese mismo orden: nada salta.
+        container
+            .read(downloadSyncStoreProvider.notifier)
+            .applySnapshot(
+              version: 22,
+              rows: <DownloadListRow>[
+                matchingRow(reprioritizable: true),
+                _row('job-1', 'Uno', 1, bulkId: 'lote'),
+                _row('job-2', 'Dos', 2, bulkId: 'lote'),
+              ],
+              summary: const DownloadRowsSummary(),
+              pausedByYou: false,
+            );
+        await frames(tester);
+        expectOrderAndNumbers();
+        expect(top(tester, 'Emparejando'), matchingTop);
+        expect(top(tester, 'Uno'), unoTop);
+        expect(top(tester, 'Dos'), dosTop);
         await tester.pump(const Duration(seconds: 2));
       });
 

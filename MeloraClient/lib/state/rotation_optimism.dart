@@ -236,8 +236,8 @@ List<DownloadListRow> applyRotations(
 /// Reproduce en [rows] lo que hace el servidor al rotar [rowKey] (ADR-0028
 /// §5.1): la fila tocada pasa al frente de la `Q` de su lote y las que iban
 /// delante van al final, cada grupo en su orden. Las filas de otros lotes, las
-/// sueltas y las «Paused by you» no se mueven. Los `#n` de los huecos se
-/// conservan: cada hueco guarda su numero y lo lleva la fila que lo ocupa.
+/// sueltas y las «Paused by you» no se mueven. Las filas en cola se renumeran
+/// con los `#n` que ocupaba el lote; las «Matching…» no llevan `#n`.
 ///
 /// El lote es el `bulkId` de la fila (el que gobierna su rango, V0). Sin lote
 /// no se reordena. Si la fila ya va la primera de su lote no cambia nada, asi
@@ -267,10 +267,19 @@ List<DownloadListRow> applyRotation(List<DownloadListRow> rows, String rowKey) {
     for (final int i in slots)
       if (i < tappedIndex) rows[i],
   ];
+  // El `#n` es de las filas en cola, no de los huecos: las «Matching…» no lo
+  // llevan y las encoladas se renumeran con los mismos numeros que ocupaba el
+  // lote, en su nuevo orden, saltando las «Matching…» (como la proyeccion).
+  final Iterator<int?> queueNumbers = <int?>[
+    for (final int i in slots)
+      if (rows[i].rowState == DownloadRowState.queued) rows[i].queuePosition,
+  ].iterator;
   final List<DownloadListRow> result = List<DownloadListRow>.of(rows);
   for (int n = 0; n < slots.length; n++) {
-    result[slots[n]] = reordered[n].withQueuePosition(
-      rows[slots[n]].queuePosition,
+    final DownloadListRow row = reordered[n];
+    final bool isQueued = row.rowState == DownloadRowState.queued;
+    result[slots[n]] = row.withQueuePosition(
+      isQueued && queueNumbers.moveNext() ? queueNumbers.current : null,
     );
   }
   return result;
