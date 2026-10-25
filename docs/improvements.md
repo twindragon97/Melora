@@ -1268,6 +1268,17 @@ implementación») que no bloquean el paquete. Las que se arreglaron están en F
       `armSerial` e `int`.
     - Faltan dos pruebas: un reintento con lectura admitida suelta sin aviso; soltar con el mismo orden
       no anima.
+21. **Rotar desde listas (revisión de W1, 2026-10-25), bajas aceptadas:**
+    - En búsqueda, historial, biblioteca e inicio (listas sin la superposición de descargas) tocar una
+      pista en cola **sí** la sube, pero la hoja y el menú sólo ofrecen «Move up in queue» si la página
+      ya lo traía. Arreglo: que esas listas usen `watchDownloadOverlay` (una sola fuente).
+    - `_rotateFromList` cae a `list.activeBulkId` también cuando la fila del almacén existe pero no es
+      rotable (el docstring dice «sólo sin fila»); hoy casi inalcanzable y el servidor responde 409.
+    - Clave `inFlight` de una diferida distinta entre la lista y Downloads (doble toque cruzado sin
+      deduplicar; inofensivo). Unificar `rotateListItemByStoreRow` y `rotateDownloadRow`.
+    - `rotatableStoreRowOf` no mira `availability == queued` y el overlay sí.
+    - Pruebas que faltan: la fila del almacén gana a `activeBulkId`, sin permiso no hay acción, y el
+      respaldo sin fila del almacén.
 
 ## Dudosos, que el owner decida si son mejoras
 
