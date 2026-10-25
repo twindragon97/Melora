@@ -14,6 +14,7 @@ import '../../data/api/download_queue_repository.dart';
 import '../../data/api/downloads_responses.dart';
 import '../../state/download_sync_store.dart';
 import '../../state/rotation_highlight.dart';
+import '../../state/rotation_optimism.dart';
 import '../../state/session_controller.dart';
 import '../../state/toast_controller.dart';
 import '../../ui/strings/app_strings.dart';
@@ -36,7 +37,7 @@ Future<void> rotateListItem(
   context,
   key: 'rotate:$bulkId|$trackId',
   call: _bulkCall(bulkId, trackId),
-  listTrackId: trackId,
+  highlightId: trackId,
 );
 
 _RotateCall _bulkCall(String bulkId, String trackId) =>
@@ -57,14 +58,17 @@ Future<void> rotateDownloadRow(BuildContext context, DownloadListRow row) {
       key: 'rotate:${downloadRowIdentity(row)}',
       call: (DownloadQueueRepository repository, String baseUrl) =>
           repository.rotateJob(baseUrl: baseUrl, jobId: jobId),
+      highlightId: row.key,
+      optimisticRowKey: row.key,
     );
   }
   // Diferida: sin job, la rota el lote que la contiene (ADR §5.1).
-  // El feedback de Downloads es de U3b: aqui no se resalta ninguna fila.
   return _rotate(
     context,
     key: 'rotate:${row.bulkId}|${row.trackId}',
     call: _bulkCall(row.bulkId!, row.trackId!),
+    highlightId: row.key,
+    optimisticRowKey: row.key,
   );
 }
 
@@ -74,13 +78,16 @@ typedef _RotateCall =
       String baseUrl,
     );
 
-/// Con [listTrackId] es una rotacion desde una lista (album, playlist,
-/// artista; D-240): resalta esa fila al instante y avisa «Downloads next».
+/// Con [highlightId] resalta esa fila al instante y avisa «Downloads next»
+/// (D-240): en una lista es la pista; en Downloads, la clave de la fila.
+/// Con [optimisticRowKey] (solo Downloads) ademas la mueve ya a su sitio nuevo
+/// con la capa de `rotation_optimism.dart`; si el servidor rechaza, vuelve.
 Future<void> _rotate(
   BuildContext context, {
   required String key,
   required _RotateCall call,
-  String? listTrackId,
+  String? highlightId,
+  String? optimisticRowKey,
 }) async {
   // Nada de `ref` tras un `await`: el widget que tocó puede haberse ido.
   final ProviderContainer container = ProviderScope.containerOf(
@@ -109,9 +116,12 @@ Future<void> _rotate(
   // Antes del `await`: el contexto puede no estar montado cuando conteste.
   final FlutterView view = View.of(context);
   final TextDirection textDirection = Directionality.of(context);
-  final RotationHighlightController? highlight = listTrackId == null
+  final RotationHighlightController? highlight = highlightId == null
       ? null
       : container.read(rotationHighlightProvider.notifier);
+  final RotationOptimismController? optimism = optimisticRowKey == null
+      ? null
+      : container.read(rotationOptimismProvider.notifier);
   void notify(String message) {
     toast.show(message);
     // R10: se anuncia sin mover el foco.
@@ -119,8 +129,11 @@ Future<void> _rotate(
   }
 
   // R1: la fila se resalta ya; la respuesta solo confirma o lo quita (R3).
-  if (listTrackId != null) {
-    highlight!.mark(listTrackId);
+  if (highlightId != null) {
+    highlight!.mark(highlightId);
+  }
+  if (optimisticRowKey != null) {
+    optimism!.begin(optimisticRowKey);
   }
   var succeeded = false;
   try {
@@ -141,14 +154,15 @@ Future<void> _rotate(
               rows: true,
               touchesBulks: true,
             );
-        if (listTrackId != null) {
+        optimism?.settle();
+        if (highlightId != null) {
           notify(AppStrings.downloadsNext);
         }
       case RotateFailure(:final code):
         // La fila cambió entretanto y el canal la corrige: sin aviso.
         if (code != DownloadQueueErrorCode.notQueued &&
             code != DownloadQueueErrorCode.notInBulk) {
-          if (listTrackId != null) {
+          if (highlightId != null) {
             notify(AppStrings.downloadRequestFailed);
           } else {
             toast.show(AppStrings.downloadRequestFailed);
@@ -156,8 +170,11 @@ Future<void> _rotate(
         }
     }
   } finally {
-    if (!succeeded && listTrackId != null) {
-      highlight!.clear(listTrackId);
+    if (!succeeded) {
+      optimism?.clear();
+      if (highlightId != null) {
+        highlight!.clear(highlightId);
+      }
     }
     inFlight.end(key, generation);
   }

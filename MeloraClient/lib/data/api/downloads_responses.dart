@@ -575,6 +575,34 @@ class DownloadListRow {
     );
   }
 
+  /// La misma fila con otro puesto en la cola (la capa optimista de U3b).
+  DownloadListRow withQueuePosition(int? position) {
+    return DownloadListRow(
+      jobId: jobId,
+      trackId: trackId,
+      variantKey: variantKey,
+      state: state,
+      rowState: rowState,
+      phase: phase,
+      bytesDone: bytesDone,
+      bytesTotal: bytesTotal,
+      percent: percent,
+      speedBps: speedBps,
+      etaS: etaS,
+      failureReason: failureReason,
+      failureClass: failureClass,
+      resolutionId: resolutionId,
+      externalVideoId: externalVideoId,
+      displaySnapshot: displaySnapshot,
+      attempt: attempt,
+      progressSeq: progressSeq,
+      queuePosition: position,
+      queueWait: queueWait,
+      reprioritizable: reprioritizable,
+      bulkId: bulkId,
+    );
+  }
+
   /// ¿Las dos filas dicen lo mismo? Campo a campo, sin `==` de valor: la
   /// identidad de una fila importa a quien la guarda en un mapa. Al añadir un
   /// campo hay que añadirlo aquí, o una foto idéntica lo ocultaría.

@@ -32,6 +32,8 @@ import '../../state/download_sync_store.dart';
 import '../../state/pause_all_optimism.dart';
 import '../../state/server_downloads_controller.dart';
 import '../../ui/artwork_image.dart';
+import '../../ui/rotation_highlight.dart';
+import '../../ui/rotation_slide.dart';
 import '../../ui/download_progress_bar.dart';
 import '../../ui/button_size.dart';
 import '../../ui/error_state.dart';
@@ -245,7 +247,16 @@ class _Group extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 6),
-        for (final DownloadListRow row in rows) _DownloadRow(row: row),
+        for (final DownloadListRow row in rows)
+          RotationSlide(
+            key: ValueKey<String>(row.key),
+            rowKey: row.key,
+            child: RotationHighlight(
+              trackId: row.key,
+              borderRadius: 14,
+              child: _DownloadRow(row: row),
+            ),
+          ),
       ],
     );
   }

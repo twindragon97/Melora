@@ -19,6 +19,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../data/api/downloads_responses.dart';
 import 'download_sync_store.dart';
+import 'rotation_optimism.dart';
 import 'session_controller.dart';
 import 'toast_controller.dart';
 
@@ -116,31 +117,33 @@ final Provider<bool?> displayedPausedByYouProvider = Provider<bool?>((Ref ref) {
       : stored;
 });
 
-/// Las filas del almacén con la capa puesta. Reanudar: las «Paused by you» pasan
+/// Las filas del almacén con las capas puestas (Pause all y rotar, U3b).
+/// Reanudar: las «Paused by you» pasan
 /// a [DownloadQueueWait.waitingToStart]. Pausar: las que esperan en cola pasan a
 /// «Paused by you». El resto no se toca.
 final Provider<List<DownloadListRow>> displayedDownloadRowsProvider =
     Provider<List<DownloadListRow>>((Ref ref) {
       final PauseOptimism? optimism = ref.watch(pauseAllOptimismProvider);
-      final List<DownloadListRow> rows = ref
+      final RotationOptimism? rotation = ref.watch(rotationOptimismProvider);
+      final List<DownloadListRow> stored = ref
           .watch(
             downloadSyncStoreProvider.select((DownloadSyncState s) => s.rows),
           )
           .values
           .toList(growable: false);
-      if (optimism == null) {
-        return rows;
-      }
-      return <DownloadListRow>[
-        for (final DownloadListRow row in rows)
-          if (optimism.pausedByYou &&
-              row.rowState == DownloadRowState.queued &&
-              row.queueWait != DownloadQueueWait.pausedByAdmin)
-            row.withQueueWait(DownloadQueueWait.pausedByYou)
-          else if (!optimism.pausedByYou &&
-              row.queueWait == DownloadQueueWait.pausedByYou)
-            row.withQueueWait(DownloadQueueWait.waitingToStart)
-          else
-            row,
-      ];
+      final List<DownloadListRow> rows = optimism == null
+          ? stored
+          : <DownloadListRow>[
+              for (final DownloadListRow row in stored)
+                if (optimism.pausedByYou &&
+                    row.rowState == DownloadRowState.queued &&
+                    row.queueWait != DownloadQueueWait.pausedByAdmin)
+                  row.withQueueWait(DownloadQueueWait.pausedByYou)
+                else if (!optimism.pausedByYou &&
+                    row.queueWait == DownloadQueueWait.pausedByYou)
+                  row.withQueueWait(DownloadQueueWait.waitingToStart)
+                else
+                  row,
+            ];
+      return rotation == null ? rows : applyRotation(rows, rotation.rowKey);
     });

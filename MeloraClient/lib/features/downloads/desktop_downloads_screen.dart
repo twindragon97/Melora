@@ -30,6 +30,8 @@ import '../../state/download_sync_store.dart';
 import '../../state/pause_all_optimism.dart';
 import '../../state/server_downloads_controller.dart';
 import '../../ui/artwork_image.dart';
+import '../../ui/rotation_highlight.dart';
+import '../../ui/rotation_slide.dart';
 import '../../ui/download_progress_bar.dart';
 import '../../ui/error_state.dart';
 import '../../ui/hoverable.dart';
@@ -294,7 +296,18 @@ class _Group extends StatelessWidget {
           child: Column(
             children: <Widget>[
               for (int i = 0; i < rows.length; i++)
-                _DownloadRow(row: rows[i], showDivider: i != rows.length - 1),
+                RotationSlide(
+                  key: ValueKey<String>(rows[i].key),
+                  rowKey: rows[i].key,
+                  child: RotationHighlight(
+                    trackId: rows[i].key,
+                    borderRadius: 0,
+                    child: _DownloadRow(
+                      row: rows[i],
+                      showDivider: i != rows.length - 1,
+                    ),
+                  ),
+                ),
             ],
           ),
         ),

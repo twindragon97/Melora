@@ -209,21 +209,19 @@ void main() {
         expectPositionLabels(tester);
         expect(find.text(AppStrings.pauseAll), findsOneWidget);
 
-        // 1. Rotar la 3.a: el orden solo cambia tras la respuesta y la relectura.
+        // 1. Rotar la 3.a (U3b, D-240): el orden cambia al instante, antes de
+        // la respuesta, igual que lo hara el servidor.
         server.rotateGate = Completer<void>();
         await tester.tap(find.text('Song 3'));
         await tester.pump();
-        await tester.pump();
-        expect(shownOrder(tester), <int>[1, 2, 3, 4, 5]);
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(shownOrder(tester), <int>[3, 4, 5, 1, 2]);
+        expectPositionLabels(tester);
 
         server.rotateGate!.complete();
         await tester.pump();
         await tester.pump();
-        expect(
-          shownOrder(tester),
-          <int>[1, 2, 3, 4, 5],
-          reason: 'la respuesta sola no reordena: lo hace la lectura',
-        );
+        expect(shownOrder(tester), <int>[3, 4, 5, 1, 2]);
         await reread(tester);
         expect(shownOrder(tester), <int>[3, 4, 5, 1, 2]);
         expectPositionLabels(tester);
