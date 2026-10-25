@@ -26,22 +26,24 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable
 from datetime import datetime, timezone
-from typing import Literal
+from typing import Annotated, Literal
 from urllib.parse import quote, urlencode
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from melora.identity.permissions import Permission
 from melora.identity.session_validation import AuthenticatedSession
 from melora.interfaces.http.authentication import require_session
-from melora.interfaces.http.capability import requires_permission
+from melora.interfaces.http.authorization import require_permission
+from melora.interfaces.http.capability import requires_session_only
 from melora.interfaces.http.problem_json import problem_response
+from melora.media.artwork_states import ArtworkStates, ArtworkWireStatus
 from melora.media.playable_assets import PlayableAssets
 from melora.media.profiles import DEFAULT_PLAYBACK_PROFILE, PLAYBACK_PROFILES
-from melora.media.ticket import mint_audio_ticket
+from melora.media.ticket import mint_artwork_ticket, mint_audio_ticket
 from melora.platform.errors import ConfigurationError, DatabaseUnavailableError
 from melora.platform.keyring import Keyring
 
@@ -50,7 +52,12 @@ logger = logging.getLogger(__name__)
 #: Una cola larga cabe de sobra; más que esto es un cliente pidiendo "todo".
 MAX_REFERENCES_PER_REQUEST = 50
 
+#: Más ids que esto es un cliente pidiendo "todo el catálogo" (spec M27 §1.8).
+MAX_ARTWORK_IDS_PER_REQUEST = 200
+
 _AUDIO_PATH = "/api/v1/media/audio"
+_ARTWORK_URL_TEMPLATE = "/api/v1/media/artwork/{artwork_id}/{{profile}}?ticket={ticket}"
+_require_playback_use = require_permission(Permission.PLAYBACK_USE)
 _DATABASE_UNAVAILABLE_RETRY_AFTER_SECONDS = 5
 
 
@@ -69,10 +76,30 @@ class AudioReference(BaseModel):
         return value
 
 
-class MediaTicketsBody(BaseModel):
+class ArtworkReferences(BaseModel):
     model_config = {"extra": "forbid"}
 
-    items: list[AudioReference] = Field(min_length=1, max_length=MAX_REFERENCES_PER_REQUEST)
+    kind: Literal["artwork"]
+    artwork_ids: list[UUID] = Field(min_length=1, max_length=MAX_ARTWORK_IDS_PER_REQUEST)
+
+
+class MediaTicketsBody(BaseModel):
+    """Audio: de 1 a 50 elementos. Carátulas: exactamente un elemento con sus ids.
+
+    No se mezclan (spec M27 §1.8): cada rama tiene su permiso y su respuesta.
+    """
+
+    model_config = {"extra": "forbid"}
+
+    items: list[Annotated[AudioReference | ArtworkReferences, Field(discriminator="kind")]] = (
+        Field(min_length=1, max_length=MAX_REFERENCES_PER_REQUEST)
+    )
+
+    @model_validator(mode="after")
+    def _artwork_goes_alone(self) -> MediaTicketsBody:
+        if any(isinstance(item, ArtworkReferences) for item in self.items) and len(self.items) != 1:
+            raise ValueError("una petición de carátulas lleva exactamente un elemento")
+        return self
 
 
 def audio_url(asset_id: UUID, profile: str, ticket: str) -> str:
@@ -81,57 +108,86 @@ def audio_url(asset_id: UUID, profile: str, ticket: str) -> str:
     return f"{_AUDIO_PATH}/{asset_id}?{query}"
 
 
+def artwork_url(artwork_id: UUID, ticket: str) -> str:
+    """Plantilla con el literal `{profile}` que el cliente sustituye (spec M27 §2.1)."""
+    return _ARTWORK_URL_TEMPLATE.format(
+        artwork_id=artwork_id, ticket=quote(ticket, safe="")
+    )
+
+
 def _rfc3339_utc(moment: datetime) -> str:
     return moment.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
 
 
+def _database_unavailable_response(request_id: str | None) -> JSONResponse:
+    response = problem_response(
+        status_code=503,
+        title="Servicio no disponible",
+        code="unavailable",
+        detail="No se pudo completar la operación: la base de datos no está disponible.",
+        request_id=request_id,
+        retry_after_s=_DATABASE_UNAVAILABLE_RETRY_AFTER_SECONDS,
+    )
+    response.headers["Retry-After"] = str(_DATABASE_UNAVAILABLE_RETRY_AFTER_SECONDS)
+    return response
+
+
+def _no_store(content: dict[str, object]) -> JSONResponse:
+    response = JSONResponse(status_code=200, content=content)
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+def _artwork_element(
+    artwork_id: UUID,
+    status: ArtworkWireStatus | None,
+    signed: tuple[str, datetime] | None,
+) -> dict[str, object]:
+    """Un elemento con la forma de spec §2.1 sin `inherited`.
+
+    Un id desconocido (`status is None`) sale como `pending` sin BlurHash y con
+    URL firmada, igual que una fila conocida sin bytes (L1): no se distingue
+    "no existe" de "aún no hay".
+    """
+    state = status.state if status else "pending"
+    blurhash = status.blurhash if status else None
+    if signed is None:
+        return {
+            "artwork_id": str(artwork_id),
+            "state": state,
+            "blurhash": blurhash,
+            "url": None,
+            "expires_at": None,
+        }
+    ticket, expires_at = signed
+    return {
+        "artwork_id": str(artwork_id),
+        "state": state,
+        "blurhash": blurhash,
+        "url": artwork_url(artwork_id, ticket),
+        "expires_at": _rfc3339_utc(expires_at),
+    }
+
+
 def build_media_tickets_router(
     playable_assets: PlayableAssets,
+    artwork_states: ArtworkStates,
     keyring_provider: Callable[[], Keyring],
     *,
     clock: Callable[[], datetime] | None = None,
 ) -> APIRouter:
     """`keyring_provider` es una función y no el llavero: se resuelve al primer
     uso, no al construir la app (ver `app.py:_lazy_keyring`).
+
+    La ruta declara solo sesión: las carátulas no piden `playback.use` y el
+    audio lo exige dentro del handler, en su rama.
     """
     router = APIRouter()
     now_utc = clock or (lambda: datetime.now(timezone.utc))
 
-    @router.post(
-        "/api/v1/media/tickets",
-        include_in_schema=False,
-        **requires_permission(Permission.PLAYBACK_USE),
-    )
-    async def request_media_tickets(
-        request: Request,
-        body: MediaTicketsBody,
-        session: AuthenticatedSession = Depends(require_session),
-    ) -> JSONResponse:
-        request_id = getattr(request.state, "request_id", None)
-
-        # Sin duplicados y en el orden pedido: el mismo par no se firma dos veces.
-        references = list(dict.fromkeys((item.asset_id, item.profile) for item in body.items))
+    def keyring_or_unavailable(request_id: str | None) -> Keyring | JSONResponse:
         try:
-            playable = await playable_assets.filter_playable(
-                list(dict.fromkeys(asset_id for asset_id, _ in references))
-            )
-        except DatabaseUnavailableError:
-            logger.error(
-                "media.tickets: base de datos no disponible (request_id=%s)", request_id
-            )
-            response = problem_response(
-                status_code=503,
-                title="Servicio no disponible",
-                code="unavailable",
-                detail="No se pudo completar la operación: la base de datos no está disponible.",
-                request_id=request_id,
-                retry_after_s=_DATABASE_UNAVAILABLE_RETRY_AFTER_SECONDS,
-            )
-            response.headers["Retry-After"] = str(_DATABASE_UNAVAILABLE_RETRY_AFTER_SECONDS)
-            return response
-
-        try:
-            keyring = keyring_provider()
+            return keyring_provider()
         except ConfigurationError:
             # Sin llavero no se puede firmar nada. Se registra el hecho y no la
             # excepción: puede nombrar rutas de claves.
@@ -143,6 +199,67 @@ def build_media_tickets_router(
                 detail="El servidor no puede emitir tickets en este momento.",
                 request_id=request_id,
             )
+
+    @router.post(
+        "/api/v1/media/tickets",
+        include_in_schema=False,
+        **requires_session_only(),
+    )
+    async def request_media_tickets(
+        request: Request,
+        body: MediaTicketsBody,
+        session: AuthenticatedSession = Depends(require_session),
+    ) -> JSONResponse:
+        request_id = getattr(request.state, "request_id", None)
+        first_item = body.items[0]
+
+        if isinstance(first_item, ArtworkReferences):
+            # Sin duplicados y en el orden pedido.
+            artwork_ids = list(dict.fromkeys(first_item.artwork_ids))
+            try:
+                statuses = await artwork_states.resolve(artwork_ids)
+            except DatabaseUnavailableError:
+                logger.error(
+                    "media.tickets: base de datos no disponible (request_id=%s)", request_id
+                )
+                return _database_unavailable_response(request_id)
+            keyring = keyring_or_unavailable(request_id)
+            if isinstance(keyring, JSONResponse):
+                return keyring
+            now = now_utc()
+            artworks: list[dict[str, object]] = []
+            for artwork_id in artwork_ids:
+                status = statuses.get(artwork_id)
+                signed = None
+                if status is None or status.state != "unavailable":
+                    signed = mint_artwork_ticket(
+                        keyring,
+                        user_id=session.user_id,
+                        session_id=session.session_id,
+                        artwork_id=str(artwork_id),
+                        now=now,
+                    )
+                artworks.append(_artwork_element(artwork_id, status, signed))
+            return _no_store({"artworks": artworks})
+
+        await _require_playback_use(request, session)
+        audio_items = [item for item in body.items if isinstance(item, AudioReference)]
+
+        # Sin duplicados y en el orden pedido: el mismo par no se firma dos veces.
+        references = list(dict.fromkeys((item.asset_id, item.profile) for item in audio_items))
+        try:
+            playable = await playable_assets.filter_playable(
+                list(dict.fromkeys(asset_id for asset_id, _ in references))
+            )
+        except DatabaseUnavailableError:
+            logger.error(
+                "media.tickets: base de datos no disponible (request_id=%s)", request_id
+            )
+            return _database_unavailable_response(request_id)
+
+        keyring = keyring_or_unavailable(request_id)
+        if isinstance(keyring, JSONResponse):
+            return keyring
 
         now = now_utc()
         tickets: list[dict[str, str]] = []
@@ -169,10 +286,6 @@ def build_media_tickets_router(
                 }
             )
 
-        response = JSONResponse(
-            status_code=200, content={"tickets": tickets, "unavailable": unavailable}
-        )
-        response.headers["Cache-Control"] = "no-store"
-        return response
+        return _no_store({"tickets": tickets, "unavailable": unavailable})
 
     return router

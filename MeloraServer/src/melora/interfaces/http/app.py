@@ -146,6 +146,7 @@ from melora.media.artwork_ticket_authorizer import ArtworkTicketAuthorizer
 from melora.media.audio_ticket_authorizer import AudioTicketAuthorizer
 from melora.media.servable_audio import DEFAULT_MEDIA_ROOT, ServableAudioReader
 from melora.media.session_liveness import MediaSessionLiveness
+from melora.media.artwork_states import ArtworkStates
 from melora.media.playable_assets import PlayableAssets
 from melora.platform.config import load_keyring_settings
 from melora.platform.keyring import INITIAL_KEY_VERSION, Keyring, load_keyring
@@ -691,7 +692,11 @@ def create_app(
         search_result_daily_cap=search_result_daily_cap,
     )
     keyring_provider = (lambda: keyring) if keyring is not None else _lazy_keyring()
-    app.include_router(build_media_tickets_router(PlayableAssets(app_engine), keyring_provider))
+    app.include_router(
+        build_media_tickets_router(
+            PlayableAssets(app_engine), ArtworkStates(app_engine), keyring_provider
+        )
+    )
     app.include_router(
         build_media_audio_router(
             ServableAudioReader(app_engine), media_root or DEFAULT_MEDIA_ROOT

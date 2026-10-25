@@ -27,6 +27,7 @@ from melora.interfaces.http.routes.media_tickets import (
     MAX_REFERENCES_PER_REQUEST,
     build_media_tickets_router,
 )
+from melora.media.artwork_states import ArtworkWireStatus, wire_status
 from melora.media.ticket import MediaResource, MediaTicketClaims, verify_media_ticket
 from melora.platform.errors import DatabaseUnavailableError, KeyringUnavailableError
 from melora.platform.keyring import Keyring
@@ -62,15 +63,28 @@ class _FakePlayableAssets:
         return self.playable & set(asset_ids)
 
 
+@dataclass
+class _FakeArtworkStates:
+    known: dict[UUID, ArtworkWireStatus] = field(default_factory=dict)
+    calls: list[list[UUID]] = field(default_factory=list)
+
+    async def resolve(self, artwork_ids: list[UUID]) -> dict[UUID, ArtworkWireStatus]:
+        self.calls.append(list(artwork_ids))
+        return {i: self.known[i] for i in artwork_ids if i in self.known}
+
+
 def _app(
     assets: _FakePlayableAssets,
     *,
+    artworks: _FakeArtworkStates | None = None,
     permissions: frozenset[Permission] = frozenset({Permission.PLAYBACK_USE}),
     keyring_provider=lambda: _KEYRING,
 ) -> FastAPI:
     app = FastAPI()
     app.include_router(
-        build_media_tickets_router(assets, keyring_provider, clock=lambda: _NOW)  # type: ignore[arg-type]
+        build_media_tickets_router(  # type: ignore[arg-type]
+            assets, artworks or _FakeArtworkStates(), keyring_provider, clock=lambda: _NOW
+        )
     )
     app.state.permission_store = _FakePermissionStore(permissions)
     app.dependency_overrides[require_session] = lambda: _SESSION
@@ -243,3 +257,170 @@ async def test_el_ticket_nunca_se_registra_en_un_log(caplog: pytest.LogCaptureFi
 
     ticket = response.json()["tickets"][0]["ticket"]
     assert ticket not in caplog.text
+
+
+# --- Carátulas (M27 S6b) --------------------------------------------------
+
+_ART_A = uuid.uuid4()
+_ART_B = uuid.uuid4()
+_ART_UNKNOWN = uuid.uuid4()
+_ART_ALIAS = uuid.uuid4()
+
+
+def _art_body(ids: list[UUID]) -> dict[str, object]:
+    return {"items": [{"kind": "artwork", "artwork_ids": [str(i) for i in ids]}]}
+
+
+def _artworks() -> _FakeArtworkStates:
+    return _FakeArtworkStates(
+        known={
+            _ART_A: ArtworkWireStatus(state="available", blurhash="LEHV6nWB2yk8"),
+            _ART_B: ArtworkWireStatus(state="unavailable", blurhash=None),
+            # El almacén ya devuelve el alias resuelto al estado de su superviviente.
+            _ART_ALIAS: ArtworkWireStatus(state="available", blurhash="SURV"),
+        }
+    )
+
+
+async def test_caratulas_un_elemento_por_id_con_url_plantilla_y_ticket_valido() -> None:
+    response = await _post(
+        _app(_FakePlayableAssets(), artworks=_artworks()), _art_body([_ART_A])
+    )
+
+    assert response.status_code == 200
+    assert response.headers["cache-control"] == "no-store"
+    [element] = response.json()["artworks"]
+    assert set(element) == {"artwork_id", "state", "blurhash", "url", "expires_at"}
+    assert element["artwork_id"] == str(_ART_A)
+    assert (element["state"], element["blurhash"]) == ("available", "LEHV6nWB2yk8")
+    assert element["expires_at"] == "2026-10-13T12:00:00Z"
+    assert element["url"].startswith(f"/api/v1/media/artwork/{_ART_A}/{{profile}}?ticket=")
+    ticket = parse_qs(urlsplit(element["url"]).query)["ticket"][0]
+    claims = verify_media_ticket(
+        _KEYRING,
+        ticket,
+        expected_resource=MediaResource.ARTWORK,
+        expected_resource_id=str(_ART_A),
+        expected_profile="thumb",
+        now=_NOW,
+    )
+    assert isinstance(claims, MediaTicketClaims)
+    assert (claims.user_id, claims.session_id) == (_USER_ID, _SESSION.session_id)
+
+
+async def test_caratulas_conserva_el_orden_y_quita_duplicados() -> None:
+    artworks = _artworks()
+    response = await _post(
+        _app(_FakePlayableAssets(), artworks=artworks),
+        _art_body([_ART_B, _ART_A, _ART_B, _ART_UNKNOWN, _ART_A]),
+    )
+
+    assert [e["artwork_id"] for e in response.json()["artworks"]] == [
+        str(_ART_B),
+        str(_ART_A),
+        str(_ART_UNKNOWN),
+    ]
+    assert artworks.calls == [[_ART_B, _ART_A, _ART_UNKNOWN]]
+
+
+async def test_caratulas_id_desconocido_es_pending_sin_blurhash_y_con_url_firmada() -> None:
+    response = await _post(
+        _app(_FakePlayableAssets(), artworks=_artworks()), _art_body([_ART_UNKNOWN])
+    )
+
+    [element] = response.json()["artworks"]
+    assert (element["state"], element["blurhash"]) == ("pending", None)
+    assert "ticket=" in element["url"]
+    assert element["expires_at"] is not None
+
+
+async def test_caratulas_un_id_con_alias_trae_el_estado_de_su_superviviente() -> None:
+    response = await _post(
+        _app(_FakePlayableAssets(), artworks=_artworks()), _art_body([_ART_ALIAS])
+    )
+
+    [element] = response.json()["artworks"]
+    assert element["artwork_id"] == str(_ART_ALIAS)
+    assert (element["state"], element["blurhash"]) == ("available", "SURV")
+
+
+async def test_caratulas_unavailable_no_lleva_url_ni_ticket() -> None:
+    response = await _post(
+        _app(_FakePlayableAssets(), artworks=_artworks()), _art_body([_ART_B])
+    )
+
+    [element] = response.json()["artworks"]
+    assert (element["state"], element["url"], element["expires_at"]) == (
+        "unavailable",
+        None,
+        None,
+    )
+
+
+@pytest.mark.parametrize(
+    ("internal_state", "is_evicted", "expected"),
+    [
+        ("available", False, "available"),
+        ("available", True, "pending"),
+        ("pending", False, "pending"),
+        ("failed", False, "pending"),
+        ("missing", False, "pending"),
+        ("permanently_unavailable", False, "unavailable"),
+    ],
+)
+def test_tabla_de_estados_de_la_red(internal_state: str, is_evicted: bool, expected: str) -> None:
+    assert wire_status(internal_state, is_evicted=is_evicted, blurhash=None).state == expected
+
+
+async def test_caratulas_no_exigen_playback_use() -> None:
+    response = await _post(
+        _app(_FakePlayableAssets(), artworks=_artworks(), permissions=frozenset()),
+        _art_body([_ART_A]),
+    )
+    assert response.status_code == 200
+
+
+async def test_audio_sigue_exigiendo_playback_use() -> None:
+    response = await _post(
+        _app(_FakePlayableAssets(playable=frozenset({_ASSET_A})), permissions=frozenset()),
+        {"items": [_item(_ASSET_A)]},
+    )
+    assert response.status_code == 403
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"items": [_item(_ASSET_A), {"kind": "artwork", "artwork_ids": [str(_ART_A)]}]},
+        {"items": [{"kind": "artwork", "artwork_ids": [str(_ART_A)]}, _item(_ASSET_A)]},
+        {
+            "items": [
+                {"kind": "artwork", "artwork_ids": [str(_ART_A)]},
+                {"kind": "artwork", "artwork_ids": [str(_ART_B)]},
+            ]
+        },
+        {"items": [{"kind": "artwork", "artwork_ids": []}]},
+        {"items": [{"kind": "artwork", "artwork_ids": [str(_ART_A)], "extra": 1}]},
+        {"items": [{"kind": "artwork", "artwork_ids": ["no-es-uuid"]}]},
+    ],
+)
+async def test_caratulas_peticiones_mal_formadas_dan_422(body: object) -> None:
+    response = await _post(_app(_FakePlayableAssets(), artworks=_artworks()), body)
+    assert response.status_code == 422
+
+
+async def test_caratulas_tope_de_ids() -> None:
+    app = _app(_FakePlayableAssets(), artworks=_artworks())
+    at_cap = [uuid.uuid4() for _ in range(200)]
+
+    assert (await _post(app, _art_body(at_cap))).status_code == 200
+    assert (await _post(app, _art_body([*at_cap, uuid.uuid4()]))).status_code == 422
+
+
+async def test_audio_sin_cambios_responde_la_misma_forma() -> None:
+    response = await _post(
+        _app(_FakePlayableAssets(playable=frozenset({_ASSET_A}))), {"items": [_item(_ASSET_A)]}
+    )
+
+    assert response.status_code == 200
+    assert set(response.json()) == {"tickets", "unavailable"}
