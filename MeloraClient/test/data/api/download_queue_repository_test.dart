@@ -106,6 +106,19 @@ void main() {
       expect(success.response.version, 415);
     });
 
+    test('con external_video_id manda solo ese campo (D-243)', () async {
+      final r = _repo(200, _rotated);
+      await r.repository.rotateBulkItem(
+        baseUrl: _base,
+        bulkId: 'b1',
+        externalVideoId: 'vid-1',
+      );
+
+      expect(r.adapter.lastRequest!.data, <String, dynamic>{
+        'external_video_id': 'vid-1',
+      });
+    });
+
     test('404, 409 not_queued y 429 se traducen', () async {
       expect(
         await _rotateBulkError(404, _problem('not_found')),

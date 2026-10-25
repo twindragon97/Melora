@@ -77,7 +77,8 @@ class _StatefulServer
   Future<RotateResult> rotateBulkItem({
     required String baseUrl,
     required String bulkId,
-    required String trackId,
+    String? trackId,
+    String? externalVideoId,
   }) => throw StateError('C-IT rota por job');
 
   @override

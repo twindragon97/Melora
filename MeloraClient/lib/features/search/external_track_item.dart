@@ -22,6 +22,7 @@ import '../../state/server_downloads_controller.dart'
 import '../../state/session_controller.dart';
 import '../downloads/download_row_overlay.dart';
 import '../downloads/download_row_support.dart' show runDownloadRowAction;
+import '../downloads/queue_rotation.dart' show rotateListItemByStoreRow;
 
 TrackListItem externalTrackListItem(ExternalTrackRow row) {
   final int? durationMs = row.durationMs;
@@ -89,9 +90,16 @@ TrackListItem _withoutDownloadUnlessPermitted(
   TrackListItem item,
   Set<Permission> permissions,
 ) {
-  return permissions.contains(Permission.downloadsRequest)
-      ? item
-      : item.copyWith(availableActions: const <TrackAction>[]);
+  if (permissions.contains(Permission.downloadsRequest)) {
+    return item;
+  }
+  // Reprioritise (D-243) depende de `downloads.manage_own`, no de pedir.
+  return item.copyWith(
+    availableActions: <TrackAction>[
+      for (final TrackAction action in item.availableActions)
+        if (action == TrackAction.reprioritise) action,
+    ],
+  );
 }
 
 /// Pide la descarga de la fila externa [item]. Único camino del botón
@@ -146,6 +154,17 @@ Future<void> handleExternalAction(
         // pista: el reintento tiene que pedirse explícito o el servidor
         // contesta `previous_failure_skipped` y la fila vuelve a Try again.
         await requestExternalDownload(ref, item, retryFailed: true);
+      }
+    case TrackAction.reprioritise:
+      // Una externa en «Matching…» dentro de un lote se sube por su fila del
+      // almacen (D-243); sin fila rotable no hay nada que hacer.
+      final DownloadListRow? row = rotatableStoreRowOf(ref, item);
+      if (row != null) {
+        await rotateListItemByStoreRow(
+          context,
+          row: row,
+          trackId: item.track.id,
+        );
       }
     default:
       return;

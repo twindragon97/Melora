@@ -24,11 +24,27 @@ import 'download_row_support.dart';
 
 /// Una fila de Downloads que se puede rotar: la que el servidor anuncia con
 /// `reprioritizable` (S8) y sobre la que de verdad se puede actuar, con `job_id`
-/// o con `bulk_id` y `track_id` (fila diferida, ADR §5.1). Sin el anuncio
-/// (servidor anterior a M15) no es tocable: daria 404 o 405.
+/// o con `bulk_id` y `track_id` (fila diferida, ADR §5.1) o `bulk_id` y
+/// `external_video_id` (diferida en «Matching…» aun sin pista, D-243). Sin el
+/// anuncio (servidor anterior a M15) no es tocable: daria 404 o 405.
 bool isDownloadRowRotatable(DownloadListRow row) =>
     (row.reprioritizable ?? false) &&
-    (row.jobId != null || (row.bulkId != null && row.trackId != null));
+    (row.jobId != null ||
+        (row.bulkId != null &&
+            (row.trackId != null || row.externalVideoId != null)));
+
+/// La rotacion por lote de una fila diferida: por su pista si ya esta en el
+/// catalogo y, si no, por el video del proveedor (el servidor admite uno solo).
+_RotateCall _bulkCallOfRow(DownloadListRow row) {
+  final String? trackId = row.trackId;
+  return (DownloadQueueRepository repository, String baseUrl) =>
+      repository.rotateBulkItem(
+        baseUrl: baseUrl,
+        bulkId: row.bulkId!,
+        trackId: trackId,
+        externalVideoId: trackId == null ? row.externalVideoId : null,
+      );
+}
 
 /// Rota la pista [trackId] dentro del lote [bulkId] de una lista.
 Future<void> rotateListItem(
@@ -65,7 +81,7 @@ Future<void> rotateListItemByStoreRow(
     call: jobId != null
         ? (DownloadQueueRepository repository, String baseUrl) =>
               repository.rotateJob(baseUrl: baseUrl, jobId: jobId)
-        : _bulkCall(row.bulkId!, row.trackId!),
+        : _bulkCallOfRow(row),
     highlightKey: trackId,
   );
 }
@@ -91,8 +107,8 @@ Future<void> rotateDownloadRow(BuildContext context, DownloadListRow row) {
   // Diferida: sin job, la rota el lote que la contiene (ADR §5.1).
   return _rotate(
     context,
-    key: 'rotate:${row.bulkId}|${row.trackId}',
-    call: _bulkCall(row.bulkId!, row.trackId!),
+    key: 'rotate:${row.bulkId}|${row.trackId ?? row.externalVideoId}',
+    call: _bulkCallOfRow(row),
     highlightKey: row.key,
     optimisticRowKey: row.key,
   );

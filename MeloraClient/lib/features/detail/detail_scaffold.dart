@@ -273,14 +273,18 @@ class DetailScaffold extends ConsumerWidget {
   /// por [handleTrackAction]. Sin toque ni menú: no hay pista que reproducir.
   Widget _externalRow(BuildContext context, WidgetRef ref, TrackListItem item) {
     final TrackListItem shown = watchExternalItem(ref, item);
-    return TrackRow(
-      item: shown,
-      isNowPlaying: false,
-      subtitle: rowSubtitle?.call(item.track),
-      onTap: externalRowTapHandler(context, ref, shown),
-      onAction: (TrackAction action) {
-        handleExternalAction(context, ref, shown, action);
-      },
+    return RotationHighlight(
+      highlightKey: item.track.id,
+      borderRadius: 14,
+      child: TrackRow(
+        item: shown,
+        isNowPlaying: false,
+        subtitle: rowSubtitle?.call(item.track),
+        onTap: externalRowTapHandler(context, ref, shown),
+        onAction: (TrackAction action) {
+          handleExternalAction(context, ref, shown, action);
+        },
+      ),
     );
   }
 
@@ -1363,6 +1367,12 @@ VoidCallback? externalRowTapHandler(
       )
       .firstOrNull;
   if (action == null) {
+    // Una externa en «Matching…» dentro de un lote: el toque la sube (D-243).
+    if (shown.availableActions.contains(TrackAction.reprioritise)) {
+      return () => unawaited(
+        handleExternalAction(context, ref, shown, TrackAction.reprioritise),
+      );
+    }
     return null;
   }
   return () => _confirmDownload(

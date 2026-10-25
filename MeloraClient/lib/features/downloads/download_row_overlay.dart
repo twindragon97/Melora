@@ -101,7 +101,8 @@ TrackListItem _withRotationFromStore(
 ) {
   final bool offers = shown.availableActions.contains(TrackAction.reprioritise);
   final bool shouldOffer =
-      shown.availability == Availability.queued &&
+      (shown.availability == Availability.queued ||
+          shown.availability == Availability.matching) &&
       _canRotateStoreRow(row, permissions);
   if (offers == shouldOffer) {
     return shown;

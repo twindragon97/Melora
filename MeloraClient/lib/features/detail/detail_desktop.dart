@@ -112,15 +112,19 @@ class DesktopDetailView extends ConsumerWidget {
     TrackListItem item,
   ) {
     final TrackListItem shown = watchExternalItem(ref, item);
-    return TrackTableRow(
-      index: index + 1,
-      item: shown,
-      isNowPlaying: false,
-      showLikeHeart: false,
-      onTap: externalRowTapHandler(context, ref, shown),
-      onAction: (TrackAction action) {
-        handleExternalAction(context, ref, shown, action);
-      },
+    return RotationHighlight(
+      highlightKey: item.track.id,
+      borderRadius: 11,
+      child: TrackTableRow(
+        index: index + 1,
+        item: shown,
+        isNowPlaying: false,
+        showLikeHeart: false,
+        onTap: externalRowTapHandler(context, ref, shown),
+        onAction: (TrackAction action) {
+          handleExternalAction(context, ref, shown, action);
+        },
+      ),
     );
   }
 

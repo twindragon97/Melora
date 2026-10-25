@@ -53,8 +53,16 @@ class _FakeQueue implements DownloadQueueRepository {
   Future<RotateResult> rotateBulkItem({
     required String baseUrl,
     required String bulkId,
-    required String trackId,
-  }) => throw StateError('U3b rota por job');
+    String? trackId,
+    String? externalVideoId,
+  }) async {
+    bulkCalls.add('$bulkId:${trackId ?? 'ext:$externalVideoId'}');
+    await gate.future;
+    return result;
+  }
+
+  /// Rotaciones por lote (filas diferidas), como `lote:pista` o `lote:ext:video`.
+  final List<String> bulkCalls = <String>[];
 
   @override
   Future<PauseResult> pauseDownloads({required String baseUrl}) =>
@@ -558,6 +566,83 @@ void main() {
           container.read(toastControllerProvider).message,
           AppStrings.downloadsNext,
         );
+        await tester.pump(const Duration(seconds: 2));
+      });
+
+      DownloadListRow matchingRow({String? trackId, bool? reprioritizable}) =>
+          DownloadListRow.fromJson(<String, dynamic>{
+            'track_id': ?trackId,
+            'external_video_id': 'vid-m',
+            'state': 'resolving',
+            'row_state': 'matching',
+            'reprioritizable': ?reprioritizable,
+            'bulk_id': 'lote',
+            'display_snapshot': <String, dynamic>{
+              'title': 'Emparejando',
+              'artists': <String>['Alguien'],
+            },
+          });
+
+      testWidgets('X5: una fila en «Matching…» rota por su lote con el video '
+          'externo y sube al frente de la Q', (tester) async {
+        final ProviderContainer container = await pumpDownloads(tester);
+        seed(container, <DownloadListRow>[
+          _row('job-1', 'Uno', 1, bulkId: 'lote'),
+          _row('job-2', 'Dos', 2, bulkId: 'lote'),
+          matchingRow(reprioritizable: true),
+        ]);
+        await tester.pump();
+        expect(top(tester, 'Dos'), lessThan(top(tester, 'Emparejando')));
+
+        await tester.tap(find.text('Emparejando'));
+        await frames(tester);
+
+        expect(queue.bulkCalls, <String>['lote:ext:vid-m']);
+        expect(top(tester, 'Emparejando'), lessThan(top(tester, 'Uno')));
+        expect(top(tester, 'Uno'), lessThan(top(tester, 'Dos')));
+        expect(container.read(rotationHighlightProvider), isNotEmpty);
+        queue.gate.complete();
+        await frames(tester);
+        expect(
+          container.read(toastControllerProvider).message,
+          AppStrings.downloadsNext,
+        );
+        await tester.pump(const Duration(seconds: 2));
+      });
+
+      testWidgets('X5: una «Matching…» con pista de catalogo rota por '
+          'track_id', (tester) async {
+        final ProviderContainer container = await pumpDownloads(tester);
+        seed(container, <DownloadListRow>[
+          _row('job-1', 'Uno', 1, bulkId: 'lote'),
+          matchingRow(trackId: 't-m', reprioritizable: true),
+        ]);
+        await tester.pump();
+
+        await tester.tap(find.text('Emparejando'));
+        await frames(tester);
+
+        expect(queue.bulkCalls, <String>['lote:t-m']);
+        queue.gate.complete();
+        await frames(tester);
+        await tester.pump(const Duration(seconds: 2));
+      });
+
+      testWidgets('X5: una «Matching…» no reprioritizable no rota', (
+        tester,
+      ) async {
+        final ProviderContainer container = await pumpDownloads(tester);
+        seed(container, <DownloadListRow>[
+          _row('job-1', 'Uno', 1, bulkId: 'lote'),
+          matchingRow(reprioritizable: false),
+        ]);
+        await tester.pump();
+
+        await tester.tap(find.text('Emparejando'));
+        await frames(tester);
+
+        expect(queue.bulkCalls, isEmpty);
+        expect(container.read(rotationHighlightProvider), isEmpty);
         await tester.pump(const Duration(seconds: 2));
       });
 

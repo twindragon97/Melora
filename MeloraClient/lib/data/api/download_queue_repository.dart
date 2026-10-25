@@ -87,11 +87,14 @@ class PauseFailure extends PauseResult {
 }
 
 abstract class DownloadQueueRepository {
-  /// `POST /me/bulk-downloads/{bulk_id}/rotate` con `{"track_id": ...}`.
+  /// `POST /me/bulk-downloads/{bulk_id}/rotate` con `{"track_id": ...}` o, para
+  /// una pista del proveedor aun sin identificar, `{"external_video_id": ...}`
+  /// (D-243): exactamente uno de los dos.
   Future<RotateResult> rotateBulkItem({
     required String baseUrl,
     required String bulkId,
-    required String trackId,
+    String? trackId,
+    String? externalVideoId,
   });
 
   /// `POST /me/downloads/{job_id}/rotate`, sin cuerpo.
@@ -116,11 +119,21 @@ class DioDownloadQueueRepository implements DownloadQueueRepository {
   Future<RotateResult> rotateBulkItem({
     required String baseUrl,
     required String bulkId,
-    required String trackId,
-  }) => _rotate(
-    '${_trim(baseUrl)}/api/v1/me/bulk-downloads/${Uri.encodeComponent(bulkId)}/rotate',
-    <String, dynamic>{'track_id': trackId},
-  );
+    String? trackId,
+    String? externalVideoId,
+  }) {
+    assert(
+      (trackId == null) != (externalVideoId == null),
+      'exactamente uno de track_id y external_video_id',
+    );
+    return _rotate(
+      '${_trim(baseUrl)}/api/v1/me/bulk-downloads/${Uri.encodeComponent(bulkId)}/rotate',
+      <String, dynamic>{
+        'track_id': ?trackId,
+        'external_video_id': ?externalVideoId,
+      },
+    );
+  }
 
   @override
   Future<RotateResult> rotateJob({

@@ -58,9 +58,10 @@ class _FakeQueue implements DownloadQueueRepository {
   Future<RotateResult> rotateBulkItem({
     required String baseUrl,
     required String bulkId,
-    required String trackId,
+    String? trackId,
+    String? externalVideoId,
   }) async {
-    calls.add('bulk:$bulkId:$trackId');
+    calls.add('bulk:$bulkId:${trackId ?? 'ext:$externalVideoId'}');
     return const RotateSuccess(RotateResponse(revision: 3, version: 90));
   }
 
@@ -110,6 +111,36 @@ DownloadListRow _queuedRow(
   queueWait: queueWait,
   reprioritizable: reprioritizable,
   bulkId: bulkId,
+);
+
+/// Fila diferida en «Matching…» (X5, D-243): sin `job_id`, con lote, y con
+/// `track_id` si ya esta en el catalogo o solo con `external_video_id` si no.
+DownloadListRow _matchingRow({
+  String? trackId,
+  String? externalVideoId,
+  String? variantKey,
+  bool? reprioritizable,
+}) => DownloadListRow(
+  jobId: null,
+  trackId: trackId,
+  variantKey: variantKey,
+  state: 'resolving',
+  rowState: DownloadRowState.matching,
+  phase: null,
+  bytesDone: null,
+  bytesTotal: null,
+  percent: null,
+  speedBps: null,
+  etaS: null,
+  failureReason: null,
+  failureClass: null,
+  resolutionId: null,
+  externalVideoId: externalVideoId,
+  displaySnapshot: null,
+  queuePosition: null,
+  queueWait: null,
+  reprioritizable: reprioritizable,
+  bulkId: 'bulk-9',
 );
 
 List<Override> _commonOverrides(MeloraShell shell, _FakeQueue queue) => [
@@ -245,6 +276,56 @@ void main() {
         expect(queue.calls, <String>['bulk:bulk-9:track-1']);
       });
 
+      testWidgets('X5: fila en «Matching…» rotable: rota por track_id', (
+        tester,
+      ) async {
+        await open(tester);
+        channelChanged(
+          container,
+          version: 2,
+          upserts: <DownloadListRow>[
+            _matchingRow(
+              trackId: 'track-1',
+              variantKey: 'variant-key-1',
+              reprioritizable: true,
+            ),
+          ],
+        );
+        await tester.pump();
+
+        await tester.tap(find.text('Test Track'));
+        await tester.pump();
+        await tester.pump();
+
+        expect(queue.calls, <String>['bulk:bulk-9:track-1']);
+        expect(container.read(rotationHighlightProvider), <String>{'track-1'});
+      });
+
+      testWidgets('X5: fila en «Matching…» no rotable: el toque no rota', (
+        tester,
+      ) async {
+        await open(tester);
+        channelChanged(
+          container,
+          version: 2,
+          upserts: <DownloadListRow>[
+            _matchingRow(
+              trackId: 'track-1',
+              variantKey: 'variant-key-1',
+              reprioritizable: false,
+            ),
+          ],
+        );
+        await tester.pump();
+
+        await tester.tap(find.text('Test Track'));
+        await tester.pump();
+        await tester.pump();
+
+        expect(queue.calls, isEmpty);
+        expect(container.read(rotationHighlightProvider), isEmpty);
+      });
+
       testWidgets('«Paused by you» (no rotable): el toque no rota', (
         tester,
       ) async {
@@ -307,7 +388,7 @@ void main() {
 
       setUp(() => queue = _FakeQueue());
 
-      Future<void> open(WidgetTester tester) async {
+      Future<void> open(WidgetTester tester, {bool identified = true}) async {
         final FakeExternalPageRepository pages = FakeExternalPageRepository(
           albumResult: ExternalPageSuccess<ExternalAlbumPage>(
             ExternalAlbumPage.fromJson(<String, dynamic>{
@@ -343,13 +424,15 @@ void main() {
         row['track'] = track;
         row['availability'] = 'queued';
         row['available_actions'] = <dynamic>[];
-        pages.lookupResults = [
-          ExternalPageSuccess<Map<String, TrackListItemResponse?>>(
-            <String, TrackListItemResponse?>{
-              _videoNine: TrackListItemResponse.fromJson(row),
-            },
-          ),
-        ];
+        if (identified) {
+          pages.lookupResults = [
+            ExternalPageSuccess<Map<String, TrackListItemResponse?>>(
+              <String, TrackListItemResponse?>{
+                _videoNine: TrackListItemResponse.fromJson(row),
+              },
+            ),
+          ];
+        }
         container = await _mount(
           tester,
           shell,
@@ -392,6 +475,51 @@ void main() {
           container.read(toastControllerProvider).message,
           AppStrings.downloadsNext,
         );
+      });
+
+      testWidgets('X5: externa en «Matching…» (inerte): el toque rota con '
+          'external_video_id, resalta y avisa', (tester) async {
+        await open(tester, identified: false);
+        channelChanged(
+          container,
+          version: 2,
+          upserts: <DownloadListRow>[
+            _matchingRow(externalVideoId: _videoNine, reprioritizable: true),
+          ],
+        );
+        await tester.pump();
+
+        await tester.tap(find.text('Nine'));
+        await tester.pump();
+        await tester.pump();
+
+        expect(queue.calls, <String>['bulk:bulk-9:ext:$_videoNine']);
+        expect(container.read(rotationHighlightProvider), <String>{_videoNine});
+        expect(
+          container.read(toastControllerProvider).message,
+          AppStrings.downloadsNext,
+        );
+      });
+
+      testWidgets('X5: externa en «Matching…» no rotable: el toque no rota', (
+        tester,
+      ) async {
+        await open(tester, identified: false);
+        channelChanged(
+          container,
+          version: 2,
+          upserts: <DownloadListRow>[
+            _matchingRow(externalVideoId: _videoNine, reprioritizable: false),
+          ],
+        );
+        await tester.pump();
+
+        await tester.tap(find.text('Nine'));
+        await tester.pump();
+        await tester.pump();
+
+        expect(queue.calls, isEmpty);
+        expect(container.read(rotationHighlightProvider), isEmpty);
       });
 
       testWidgets('fila suelta (no rotable): el toque no rota', (tester) async {

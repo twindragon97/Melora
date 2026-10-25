@@ -49,9 +49,10 @@ class _FakeQueue implements DownloadQueueRepository {
   Future<RotateResult> rotateBulkItem({
     required String baseUrl,
     required String bulkId,
-    required String trackId,
+    String? trackId,
+    String? externalVideoId,
   }) async {
-    calls.add('bulk:$bulkId:$trackId');
+    calls.add('bulk:$bulkId:${trackId ?? 'ext:$externalVideoId'}');
     await gate?.future;
     return result;
   }

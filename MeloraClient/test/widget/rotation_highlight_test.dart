@@ -43,7 +43,8 @@ class _GatedQueue implements DownloadQueueRepository {
   Future<RotateResult> rotateBulkItem({
     required String baseUrl,
     required String bulkId,
-    required String trackId,
+    String? trackId,
+    String? externalVideoId,
   }) async {
     calls++;
     await gate.future;
