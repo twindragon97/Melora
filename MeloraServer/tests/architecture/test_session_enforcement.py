@@ -293,3 +293,56 @@ def test_at6_acepta_la_guarda_de_ticket_solo_si_la_ruta_declara_media_ticket() -
     flagged = {violation.path for violation in find_routes_without_session_guard(app)}
 
     assert flagged == {"/api/v1/guarda-sin-declarar", "/api/v1/declarada-sin-guarda"}
+
+
+def test_at6_empareja_cada_guarda_de_ticket_con_su_propia_declaracion() -> None:
+    """AT-6 es un conjunto de guardas (M27 §1.8), no una identidad.
+
+    La de carátula pasa con `ARTWORK_TICKET`; cruzar guarda y declaración, en
+    cualquier sentido, o usarla sin declarar, es violación.
+    """
+    from melora.interfaces.http.capability import (
+        ARTWORK_TICKET,
+        CAPABILITY_MARKER,
+        MEDIA_TICKET,
+    )
+    from melora.interfaces.http.media_authorization import (
+        authorize_artwork_request,
+        authorize_audio_request,
+    )
+
+    router = APIRouter()
+    router.add_api_route(
+        "/api/v1/car-ok", lambda: None, methods=["GET"],
+        openapi_extra={CAPABILITY_MARKER: ARTWORK_TICKET},
+        dependencies=[Depends(authorize_artwork_request)],
+    )
+    router.add_api_route(
+        "/api/v1/car-con-audio", lambda: None, methods=["GET"],
+        openapi_extra={CAPABILITY_MARKER: MEDIA_TICKET},
+        dependencies=[Depends(authorize_artwork_request)],
+    )
+    router.add_api_route(
+        "/api/v1/audio-con-car", lambda: None, methods=["GET"],
+        openapi_extra={CAPABILITY_MARKER: ARTWORK_TICKET},
+        dependencies=[Depends(authorize_audio_request)],
+    )
+    router.add_api_route(
+        "/api/v1/car-sin-declarar", lambda: None, methods=["GET"],
+        dependencies=[Depends(authorize_artwork_request)],
+    )
+    router.add_api_route(
+        "/api/v1/car-declarada-sin-guarda", lambda: None, methods=["GET"],
+        openapi_extra={CAPABILITY_MARKER: ARTWORK_TICKET},
+    )
+    app = _app()
+    app.include_router(router)
+
+    flagged = {violation.path for violation in find_routes_without_session_guard(app)}
+
+    assert flagged == {
+        "/api/v1/car-con-audio",
+        "/api/v1/audio-con-car",
+        "/api/v1/car-sin-declarar",
+        "/api/v1/car-declarada-sin-guarda",
+    }

@@ -56,9 +56,17 @@ from melora.interfaces.http._route_registry import (
     walk_routes,
 )
 from melora.interfaces.http.authentication import require_session
-from melora.interfaces.http.capability import CAPABILITY_MARKER, MEDIA_TICKET
-from melora.interfaces.http.media_authorization import authorize_audio_request
+from melora.interfaces.http.capability import ARTWORK_TICKET, CAPABILITY_MARKER, MEDIA_TICKET
+from melora.interfaces.http.media_authorization import (
+    authorize_artwork_request,
+    authorize_audio_request,
+)
 from melora.interfaces.http.public_endpoints import PUBLIC_ENDPOINTS
+
+_TICKET_GUARD_BY_DECLARATION: dict[object, Callable[..., Any]] = {
+    MEDIA_TICKET: authorize_audio_request,
+    ARTWORK_TICKET: authorize_artwork_request,
+}
 
 
 @dataclass(frozen=True, slots=True)
@@ -117,7 +125,9 @@ def _depends_on_require_session(route: Any) -> bool:
     # cabecera (ADR-0006 §9.7). Su guarda sustituye a `require_session` solo si
     # la ruta lo declara; una ruta cualquiera que la use sin declararlo no pasa.
     declared = (getattr(route, "openapi_extra", None) or {}).get(CAPABILITY_MARKER)
-    return declared == MEDIA_TICKET and authorize_audio_request in calls
+    # Conjunto de guardas, cada una emparejada con **su** declaración (M27 §1.8).
+    guard = _TICKET_GUARD_BY_DECLARATION.get(declared)
+    return guard is not None and guard in calls
 
 
 def find_routes_without_session_guard(app: FastAPI) -> list[UnprotectedRoute]:

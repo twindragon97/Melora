@@ -31,6 +31,7 @@ from melora.interfaces.http.authentication import (
     require_session,
 )
 from melora.interfaces.http.authorization import require_permission
+from melora.media.artwork_ticket_authorizer import ArtworkTicketAuthorizer
 from melora.media.audio_ticket_authorizer import AudioTicketAuthorizer
 from melora.media.profiles import DEFAULT_PLAYBACK_PROFILE
 from melora.media.ticket import RESOURCE_ID_MISMATCH, MediaTicketRejected
@@ -82,6 +83,37 @@ async def authorize_audio_request(
     authorizer: AudioTicketAuthorizer = request.app.state.audio_ticket_authorizer
     try:
         verdict = await authorizer.authorize(ticket, asset_id=asset_id, profile=prf)
+    except (DatabaseUnavailableError, ConfigurationError) as exc:
+        raise SessionValidationUnavailableError from exc
+    if isinstance(verdict, MediaTicketRejected):
+        raise SessionAuthenticationError(verdict.code)
+
+
+async def authorize_artwork_request(
+    request: Request,
+    background_tasks: BackgroundTasks,
+    ticket: str | None = Query(default=None),
+    authorization: str | None = Header(default=None),
+) -> None:
+    """Como `authorize_audio_request`, para carátulas (M27 §1.8).
+
+    Exige sesión viva, **no** `playback.use`. `artwork_id` y `profile` se leen
+    de `request.path_params` por la misma razón que `asset_id` arriba: no
+    pueden venir de la query. Con ticket la sesión se comprueba en cada
+    petición (Aud-C7); sin él, `require_session` ya lo hace.
+    """
+    if not ticket:
+        await require_session(request, background_tasks, authorization)
+        return
+
+    artwork_id = request.path_params.get("artwork_id")
+    profile = request.path_params.get("profile")
+    if artwork_id is None or profile is None:
+        raise SessionAuthenticationError(RESOURCE_ID_MISMATCH)
+
+    authorizer: ArtworkTicketAuthorizer = request.app.state.artwork_ticket_authorizer
+    try:
+        verdict = await authorizer.authorize(ticket, artwork_id=artwork_id, profile=profile)
     except (DatabaseUnavailableError, ConfigurationError) as exc:
         raise SessionValidationUnavailableError from exc
     if isinstance(verdict, MediaTicketRejected):

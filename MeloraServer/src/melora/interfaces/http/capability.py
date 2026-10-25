@@ -51,7 +51,10 @@ from fastapi import Depends
 
 from melora.identity.permissions import Permission
 from melora.interfaces.http.authorization import require_permission
-from melora.interfaces.http.media_authorization import authorize_audio_request
+from melora.interfaces.http.media_authorization import (
+    authorize_artwork_request,
+    authorize_audio_request,
+)
 from melora.interfaces.http.recent_reauth import require_recent_reauth
 
 CAPABILITY_MARKER = "x-melora-capability"
@@ -66,6 +69,11 @@ SESSION_ONLY = "session-only"
 #: MediaTicket **o** con `Authorization: Bearer` (ADR-0006 §9.7). Lleva guion
 #: por la misma razón que `SESSION_ONLY`: no puede confundirse con un permiso.
 MEDIA_TICKET = "media-ticket"
+
+#: Igual para la ruta de bytes de carátula (M27 §1.8): ticket **o** Bearer, sin
+#: `playback.use`. Declaración distinta de `MEDIA_TICKET` para que AT-6 empareje
+#: cada ruta con **su** guarda y no con cualquiera del conjunto.
+ARTWORK_TICKET = "artwork-ticket"
 
 
 def requires_session_only() -> dict[str, object]:
@@ -121,4 +129,12 @@ def requires_media_ticket_or_session() -> dict[str, object]:
     return {
         "openapi_extra": {CAPABILITY_MARKER: MEDIA_TICKET},
         "dependencies": [Depends(authorize_audio_request)],
+    }
+
+
+def requires_artwork_ticket_or_session() -> dict[str, object]:
+    """Kwargs de la ruta de bytes de carátula: declara `ARTWORK_TICKET` y exige su guarda."""
+    return {
+        "openapi_extra": {CAPABILITY_MARKER: ARTWORK_TICKET},
+        "dependencies": [Depends(authorize_artwork_request)],
     }

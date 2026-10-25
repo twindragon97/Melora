@@ -142,6 +142,7 @@ from melora.interfaces.http.routes.matching import build_matching_router
 from melora.interfaces.http.routes.me import build_me_router
 from melora.interfaces.http.routes.media_audio import build_media_audio_router
 from melora.interfaces.http.routes.media_tickets import build_media_tickets_router
+from melora.media.artwork_ticket_authorizer import ArtworkTicketAuthorizer
 from melora.media.audio_ticket_authorizer import AudioTicketAuthorizer
 from melora.media.servable_audio import DEFAULT_MEDIA_ROOT, ServableAudioReader
 from melora.media.session_liveness import MediaSessionLiveness
@@ -700,6 +701,11 @@ def create_app(
     # genérica y no puede recibirlo por closure (mismo motivo que
     # `permission_store`, abajo). Comparte el motor con el resto de servicios.
     app.state.audio_ticket_authorizer = AudioTicketAuthorizer(
+        keyring_provider=keyring_provider,
+        liveness=MediaSessionLiveness(engine=app_engine),
+    )
+    # Lo lee `authorize_artwork_request`; mismo motivo y mismo motor.
+    app.state.artwork_ticket_authorizer = ArtworkTicketAuthorizer(
         keyring_provider=keyring_provider,
         liveness=MediaSessionLiveness(engine=app_engine),
     )

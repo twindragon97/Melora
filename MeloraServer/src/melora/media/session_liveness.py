@@ -90,6 +90,21 @@ class MediaSessionLiveness:
         rechazo: no saber no es lo mismo que "la sesión murió", y el
         cliente no debe tirar su sesión por un fallo del servidor.
         """
+        return await self._check(claims, requires_playback_use=True)
+
+    async def require_session_alive(self, claims: MediaTicketClaims) -> MediaTicketVerification:
+        """Como `require_alive`, pero sin exigir `playback.use`.
+
+        Para los tickets de carátula (M27 §1.8): ver una portada no es
+        reproducir, y quitar `playback.use` no debe dejar la interfaz sin
+        imágenes. Sesión revocada, caducada, de otro usuario o cuenta no activa
+        se rechazan igual.
+        """
+        return await self._check(claims, requires_playback_use=False)
+
+    async def _check(
+        self, claims: MediaTicketClaims, *, requires_playback_use: bool
+    ) -> MediaTicketVerification:
         try:
             async with self._engine.connect() as connection:
                 rows = (
@@ -111,7 +126,7 @@ class MediaSessionLiveness:
             return MediaTicketRejected(SESSION_NOT_ALIVE)
         if row["status"] != "active":
             return MediaTicketRejected(SESSION_NOT_ALIVE)
-        if Permission.PLAYBACK_USE not in effective_permissions(rows):
+        if requires_playback_use and Permission.PLAYBACK_USE not in effective_permissions(rows):
             return MediaTicketRejected(SESSION_NOT_ALIVE)
         return claims
 

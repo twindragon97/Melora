@@ -25,7 +25,12 @@ from melora.interfaces.http._route_registry import (
     walk_routes,
 )
 from melora.interfaces.http.authorization import declared_permission_of
-from melora.interfaces.http.capability import CAPABILITY_MARKER, MEDIA_TICKET, SESSION_ONLY
+from melora.interfaces.http.capability import (
+    ARTWORK_TICKET,
+    CAPABILITY_MARKER,
+    MEDIA_TICKET,
+    SESSION_ONLY,
+)
 
 @dataclass(frozen=True, slots=True)
 class UnenforcedPermission:
@@ -84,7 +89,7 @@ def find_routes_declaring_unenforced_permissions(
         declared = (getattr(walked.route, "openapi_extra", None) or {}).get(
             CAPABILITY_MARKER
         )
-        if declared is None or declared in (SESSION_ONLY, MEDIA_TICKET):
+        if declared is None or declared in (SESSION_ONLY, MEDIA_TICKET, ARTWORK_TICKET):
             # Sin declaración lo caza AT-4. `session-only` es una declaración
             # legítima que no nombra ningún permiso: gestionar lo tuyo no es
             # ninguno de los 25 del catálogo, y no debe serlo. `media-ticket` tampoco

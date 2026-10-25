@@ -48,6 +48,13 @@ TICKET_VERSION = 1
 #: tienen su propia pieza; aquí solo se emite `audio`.
 AUDIO_TICKET_TTL = timedelta(hours=6)
 
+#: 24 h (ADR-0006 §9): una carátula se cachea en el cliente y no tiene pausas.
+ARTWORK_TICKET_TTL = timedelta(hours=24)
+
+#: Valor de `prf` de los tickets de carátula (M27 §1.8, DA-1). Solo lo trata
+#: como comodín la rama de `ARTWORK` de `verify_media_ticket`.
+ARTWORK_PROFILE = "*"
+
 _NONCE_ENTROPY_BYTES = 12
 
 
@@ -138,14 +145,62 @@ def mint_audio_ticket(
     cubre, así que un ticket de un perfil no sirve para otro. `exp` se
     redondea a segundos, que es lo que viaja en el payload.
     """
-    expires_at = datetime.fromtimestamp(int((now + AUDIO_TICKET_TTL).timestamp()), tz=timezone.utc)
+    if profile == ARTWORK_PROFILE:
+        # `"*"` es la marca de los tickets de carátula; un ticket de audio con
+        # ella sería uno que sirve para cualquier perfil.
+        raise ValueError("Un ticket de audio no puede llevar el perfil reservado de carátula.")
+    return _mint(
+        keyring,
+        user_id=user_id,
+        session_id=session_id,
+        resource=MediaResource.AUDIO,
+        resource_id=asset_id,
+        profile=profile,
+        ttl=AUDIO_TICKET_TTL,
+        now=now,
+    )
+
+
+def mint_artwork_ticket(
+    keyring: Keyring,
+    *,
+    user_id: UUID,
+    session_id: UUID,
+    artwork_id: str,
+    now: datetime,
+) -> tuple[str, datetime]:
+    """Emite un ticket de carátula. No recibe perfil: vale para todos (`prf="*"`)."""
+    return _mint(
+        keyring,
+        user_id=user_id,
+        session_id=session_id,
+        resource=MediaResource.ARTWORK,
+        resource_id=artwork_id,
+        profile=ARTWORK_PROFILE,
+        ttl=ARTWORK_TICKET_TTL,
+        now=now,
+    )
+
+
+def _mint(
+    keyring: Keyring,
+    *,
+    user_id: UUID,
+    session_id: UUID,
+    resource: MediaResource,
+    resource_id: str,
+    profile: str,
+    ttl: timedelta,
+    now: datetime,
+) -> tuple[str, datetime]:
+    expires_at = datetime.fromtimestamp(int((now + ttl).timestamp()), tz=timezone.utc)
     payload = json.dumps(
         {
             "v": TICKET_VERSION,
             "sub": str(user_id),
             "sid": str(session_id),
-            "res": MediaResource.AUDIO.value,
-            "rid": asset_id,
+            "res": resource.value,
+            "rid": resource_id,
             "prf": profile,
             "exp": int(expires_at.timestamp()),
             "nonce": secrets.token_urlsafe(_NONCE_ENTROPY_BYTES),
@@ -201,6 +256,14 @@ def verify_media_ticket(
         return MediaTicketRejected(RESOURCE_KIND_MISMATCH)
     if not _equal_text(claims.resource_id, expected_resource_id):
         return MediaTicketRejected(RESOURCE_ID_MISMATCH)
+    if expected_resource == MediaResource.ARTWORK:
+        # Única rama que conoce `"*"`. Se decide por el recurso de la **ruta**,
+        # nunca por `claims.resource`, `expected_profile` ni la query: una
+        # carátula sirve en todos los perfiles, pero su ticket debe llevar la
+        # marca exacta (no vale un ticket con otro perfil).
+        if claims.profile != ARTWORK_PROFILE:
+            return MediaTicketRejected(PROFILE_MISMATCH)
+        return claims
     if not _equal_text(claims.profile, expected_profile):
         return MediaTicketRejected(PROFILE_MISMATCH)
     return claims
