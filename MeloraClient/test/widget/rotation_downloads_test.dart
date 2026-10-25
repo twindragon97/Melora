@@ -649,6 +649,54 @@ void main() {
         await tester.pump(const Duration(seconds: 2));
       });
 
+      testWidgets('X8: con dos lotes intercalados el #n se renumera sobre toda '
+          'la lista, como el servidor', (tester) async {
+        final ProviderContainer container = await pumpDownloads(tester);
+        DownloadListRow matchingA() =>
+            DownloadListRow.fromJson(<String, dynamic>{
+              'external_video_id': 'vid-a',
+              'state': 'resolving',
+              'row_state': 'matching',
+              'reprioritizable': true,
+              'bulk_id': 'A',
+              'display_snapshot': <String, dynamic>{
+                'title': 'MatchA',
+                'artists': <String>['Alguien'],
+              },
+            });
+        seed(container, <DownloadListRow>[
+          _row('a-1', 'A-cola', 1, bulkId: 'A'),
+          _row('b-1', 'B-uno', 2, bulkId: 'B'),
+          matchingA(),
+          _row('b-2', 'B-dos', 3, bulkId: 'B'),
+        ]);
+        await tester.pump();
+
+        double numberTop(String n) => tester.getTopLeft(find.text(n)).dy;
+        // Antes: A-cola #1, B-uno #2, B-dos #3.
+        expect(numberTop('#1'), closeTo(top(tester, 'A-cola'), 40));
+        expect(numberTop('#2'), closeTo(top(tester, 'B-uno'), 40));
+        expect(numberTop('#3'), closeTo(top(tester, 'B-dos'), 40));
+
+        await tester.tap(find.text('MatchA'));
+        await frames(tester);
+
+        // Despues, como el servidor: MatchA sin #n, B-uno #1, A-cola #2,
+        // B-dos #3.
+        expect(top(tester, 'MatchA'), lessThan(top(tester, 'B-uno')));
+        expect(top(tester, 'B-uno'), lessThan(top(tester, 'A-cola')));
+        expect(top(tester, 'A-cola'), lessThan(top(tester, 'B-dos')));
+        expect(find.text('#1'), findsOneWidget);
+        expect(find.text('#2'), findsOneWidget);
+        expect(find.text('#3'), findsOneWidget);
+        expect(numberTop('#1'), closeTo(top(tester, 'B-uno'), 40));
+        expect(numberTop('#2'), closeTo(top(tester, 'A-cola'), 40));
+        expect(numberTop('#3'), closeTo(top(tester, 'B-dos'), 40));
+        queue.gate.complete();
+        await frames(tester);
+        await tester.pump(const Duration(seconds: 2));
+      });
+
       testWidgets('X5: una «Matching…» con pista de catalogo rota por '
           'track_id', (tester) async {
         final ProviderContainer container = await pumpDownloads(tester);

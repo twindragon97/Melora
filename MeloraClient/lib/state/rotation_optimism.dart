@@ -237,7 +237,7 @@ List<DownloadListRow> applyRotations(
 /// §5.1): la fila tocada pasa al frente de la `Q` de su lote y las que iban
 /// delante van al final, cada grupo en su orden. Las filas de otros lotes, las
 /// sueltas y las «Paused by you» no se mueven. Las filas en cola se renumeran
-/// con los `#n` que ocupaba el lote; las «Matching…» no llevan `#n`.
+/// sobre toda la lista, en orden de pantalla; las «Matching…» no llevan `#n`.
 ///
 /// El lote es el `bulkId` de la fila (el que gobierna su rango, V0). Sin lote
 /// no se reordena. Si la fila ya va la primera de su lote no cambia nada, asi
@@ -267,20 +267,30 @@ List<DownloadListRow> applyRotation(List<DownloadListRow> rows, String rowKey) {
     for (final int i in slots)
       if (i < tappedIndex) rows[i],
   ];
-  // El `#n` es de las filas en cola, no de los huecos: las «Matching…» no lo
-  // llevan y las encoladas se renumeran con los mismos numeros que ocupaba el
-  // lote, en su nuevo orden, saltando las «Matching…» (como la proyeccion).
-  final Iterator<int?> queueNumbers = <int?>[
-    for (final int i in slots)
-      if (rows[i].rowState == DownloadRowState.queued) rows[i].queuePosition,
-  ].iterator;
   final List<DownloadListRow> result = List<DownloadListRow>.of(rows);
   for (int n = 0; n < slots.length; n++) {
-    final DownloadListRow row = reordered[n];
-    final bool isQueued = row.rowState == DownloadRowState.queued;
-    result[slots[n]] = row.withQueuePosition(
-      isQueued && queueNumbers.moveNext() ? queueNumbers.current : null,
-    );
+    result[slots[n]] = reordered[n];
   }
-  return result;
+  return _renumberQueue(result);
+}
+
+/// El servidor numera `#n` sobre todas las filas en cola de la lista, de todos
+/// los lotes y en el orden en que se muestran; las «Matching…» no llevan
+/// numero. Al mover una fila cambia la numeracion de los otros lotes
+/// intercalados, asi que se reparten los numeros que ya habia (en una lista
+/// completa, 1..n) entre esas mismas filas, en orden de pantalla.
+List<DownloadListRow> _renumberQueue(List<DownloadListRow> rows) {
+  bool takesNumber(DownloadListRow r) =>
+      r.rowState == DownloadRowState.queued && r.queuePosition != null;
+  final Iterator<int> numbers = (<int>[
+    for (final DownloadListRow r in rows)
+      if (takesNumber(r)) r.queuePosition!,
+  ]..sort()).iterator;
+  return <DownloadListRow>[
+    for (final DownloadListRow r in rows)
+      if (takesNumber(r) && numbers.moveNext())
+        r.withQueuePosition(numbers.current)
+      else
+        r,
+  ];
 }
