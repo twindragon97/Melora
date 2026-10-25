@@ -129,7 +129,7 @@ según `artwork-thumbnail-measurement.md`.
    - Las tabletas Android sí llegan a esta pantalla, porque la interfaz se elige por plataforma.
    - En una tableta en vertical pediría más de 2000 px.
    - Propuesta: un tope de unos 400 lógicos, para que P5 siga bastando.
-   - **D:** qué hace Spotify; hay que mirarlo según la regla de mirar Spotify primero.
+   - **D:** qué hace Spotify; hay que mirarlo según la regla de mirar Spotify primero. → Mirado en el §7.
 3. **Mosaico: ¿un solo fichero de 720 o la escalera P1–P4?** Hoy el §4 guarda un único `<mosaic_key>.webp`.
    Con un solo fichero, una fila de 48 decodifica 720 px.
    - Recomendación: P1–P4, generados de forma perezosa igual que los derivados.
@@ -137,3 +137,92 @@ según `artwork-thumbnail-measurement.md`.
    800 px, pero un único perfil es más simple (§2). Recomendación: **el mismo, 1280**.
 5. **No bloqueante.** E13 se aparta del HTML: Flutter usa una fila de 6 columnas y el HTML 2 columnas en la
    columna 1fr. Las dos versiones caben en P4, así que la escalera no cambia.
+
+## 7. Reproductor en tableta y horizontal
+
+Investigado el 2026-10-25 para la pregunta 2, según `.claude/rules/look-at-spotify-first.md`. Sólo con
+búsqueda web y lectura de texto:
+
+- **no se ha abierto la aplicación en ninguna tableta**;
+- **no se ha podido ver ninguna captura**, porque la herramienta sólo devuelve texto. Todo lo que sigue sale
+  del texto de las páginas.
+
+### Lo que dicen las fuentes
+
+**Spotify, oficial.** El anuncio del rediseño para tabletas, del 2026-04-16
+([newsroom.spotify.com](https://newsroom.spotify.com/2026-04-16/new-tablet-app-experience/)), dice tres
+cosas:
+
+- La interfaz *«reconfigures—not just resizes—as you switch between portrait and landscape»*.
+- Tiene una barra lateral plegable para *«browse and discover alongside your playback, or expands for deeper
+  focus»*.
+- Permite *«keep music or video playing on one side of the screen»* mientras se navega por el otro.
+
+No dice cómo es el reproductor por dentro ni **da ninguna medida de la portada** (O). La cobertura de
+[9to5Mac](https://9to5mac.com/2026/04/16/spotifys-latest-update-is-a-redesign-for-ipads-with-four-features/)
+tampoco da medidas.
+
+**Spotify, terceros.**
+
+- [BGR, 2026-04-17](https://www.bgr.com/2150589/spotify-major-revamp-tablets-what-new/), sobre el mismo
+  rediseño:
+  - con la navegación en paralelo, *«the player view is displayed on the right side of the screen»*;
+  - la barra lateral se puede plegar para que el reproductor ocupe toda la app.
+  - No habla del tamaño de la portada.
+- [MacStories](https://www.macstories.net/news/spotify-brings-new-design-your-music-to-ipad-app/), sobre la
+  app de iPad: *«the Now Playing screen shows a large cover art on the right, with handy controls floating
+  on the left side»*. La página no trae fecha; sus enlaces apuntan al **2014-10-30**, así que es antigua.
+- [Android Central](https://www.androidcentral.com/spotify-no-longer-sucks-android-tablets-and-chromebooks),
+  sobre un rediseño anterior para tabletas Android:
+  - según el resumen del buscador, trajo *«larger album art»*;
+  - el cuerpo del artículo no se pudo leer, así que ni la fecha ni el detalle están verificados (**D**);
+  - «más grande» no significa «sin tope».
+
+**YouTube Music, terceros.** [9to5Google, 2022-02-11](https://9to5google.com/2022/02/11/youtube-music-tablet-ui/)
+cuenta dos cosas:
+
+- la tableta tenía un «Now Playing» propio **con la cola siempre a la derecha**;
+- en una tableta de 11" en horizontal acabó mostrando **la interfaz de móvil con márgenes negros a los
+  lados**.
+
+En las dos variantes la portada no ocupa todo el ancho.
+
+**Apple Music.** No sirve como prueba para la tableta:
+
+- La [guía oficial del iPad](https://support.apple.com/en-al/guide/ipad/ipadcdc3376e/ios) sólo explica cómo
+  se abre la letra en horizontal, no el tamaño de la portada.
+- La letra al lado de la portada en horizontal es una novedad de iOS 27 **en el iPhone**
+  ([9to5Mac](https://9to5mac.com/2026/09/18/apple-music-in-ios-27-five-new-features-iphone/)).
+- En el iPad: **D**.
+
+### Lo que se puede afirmar
+
+- **Verificado (oficial):** en tableta, Spotify reorganiza la interfaz al girarla en vez de escalarla, y
+  permite tener el reproductor en un lado mientras se navega por el otro.
+- **Verificado (terceros):**
+  - En el rediseño de 2026, el reproductor de Spotify ocupa el lado derecho mientras se navega (BGR).
+  - En 2014, el reproductor de iPad ponía la portada a un lado y los controles al otro (MacStories).
+  - YouTube Music en tableta nunca estiró la portada a todo el ancho (9to5Google).
+- **No encontrado:** ninguna fuente describe una portada que crezca hasta el ancho de una tableta de 12", y
+  ninguna publica un tope en lógicos (**D**).
+- **Inferido:** Spotify y YouTube Music **limitan** la portada en pantallas grandes, poniéndola junto a otros
+  paneles o centrando una columna estrecha. El tope exacto se desconoce.
+
+### Recomendación (propia, no de Spotify)
+
+**Sí al tope.** Ninguna aplicación observada deja crecer la portada sin límite, pero nadie publica la cifra,
+así que la cifra es nuestra.
+
+- **Opción simple: 400 lógicos.**
+  - No toca ningún teléfono, porque el mayor de M17 es 386.
+  - En una tableta típica a 2× sale de 800 px, muy por debajo de P5.
+  - Inconveniente: en una tableta de 12" en vertical, la portada ocuparía sólo un tercio del ancho.
+- **Opción ajustada a la densidad: `max(400, 1200 / devicePixelRatio)` lógicos.**
+  - Da 600 lógicos a 2× y ≈533 a 2,25×, sin pasar de 1200 px físicos.
+  - A 3× se queda en 400 (1200 px).
+  - A 3,5×, la rama de 400 pide 1400 px. Es el mismo caso QHD que el §3 ya acepta ampliar desde P5 y, de
+    hecho, el teléfono QHD no llega al tope: su portada es de 368.
+  - Aprovecha mejor la tableta sin pedir más al servidor.
+- **En horizontal**, la regla `min(ancho, alto)` ya limita la portada al alto disponible. Lo que hace Spotify,
+  con el reproductor junto a otro panel, sería un cambio de diseño posterior, no una condición de la
+  escalera.
