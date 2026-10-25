@@ -158,6 +158,179 @@ Propuesta [I, propia]:
 **En cualquier opción:** iniciales mientras `pending`, `unavailable` o `null`; fundido de 200 ms `easeOut` solo si la
 imagen no estaba en caché, y en seco con reducción de movimiento; mosaicos con los placeholders de sus componentes.
 
+## 6. Brillo que recorre el BlurHash mientras llega la portada (añadido 2026-10-25)
+
+Contexto: D-245 ya está decidido (BlurHash desde una miniatura de ~32×32 que se pide antes que la portada). El owner
+añade: mientras el servidor descarga la portada real, el cliente pinta el BlurHash con **una línea brillante que lo
+recorre de izquierda a derecha** (*shimmer*); cuando la portada está lista, el cliente la obtiene. La miniatura solo
+vive en memoria y el BlurHash se guarda para siempre. Esta sección solo recoge práctica de UX y parámetros; la
+arquitectura del aviso al cliente la decide otro rol.
+
+### 6.1 ¿Usan shimmer las apps de streaming? ¿Sobre la portada o solo en esqueletos?
+
+| App / sistema | Lo encontrado | Fuente |
+|---|---|---|
+| **Spotify** | En escritorio, la Home que no termina de cargar enseña **cajas grises con «la animación de carga»** donde van portada y texto. **No se ha podido leer el cuerpo del hilo**: si es shimmer, pulso u otra cosa queda **sin verificar**. | [T][37] · tipo de animación [NV] |
+| Spotify | En móvil, un usuario describe filas placeholder que **alternan en bucle** entre «Loading…» y el contenido. Es un fallo, pero sirve de **antipatrón**: el estado de carga no debe volver una vez resuelto. | [T][38] |
+| Spotify | Encore (su sistema de diseño) no tiene documentación pública de un componente de carga. | [NV] |
+| **Netflix** | Un blog de UX describe rectángulos grises en lugar de los pósteres con **un brillo suave cada 1,5–2 s**. No es fuente de Netflix. | [T][39] |
+| **YouTube / YouTube Music, Apple Music, Tidal, Deezer** | No se encontró nada sobre su placeholder animado. | [NV] |
+| **Apple HIG** | «*Consider showing placeholder text, graphics, or animations as content loads, replacing these elements as content becomes available*». No concreta la forma. | [O][31] |
+| **Facebook** | Creó Shimmer (iOS y Android) como «*unobtrusive loading indicator*» que se aplica **sobre cualquier vista**. Ambos repositorios están archivados (iOS en feb-2021, Android en ago-2023). | [O][28][29] |
+| **Microsoft Fluent 2** | «*Skeleton screens are useful for content rendering delays*»; el shimmer de degradado sirve para «*reassure users that content is loading*». | [O][33] |
+| **IBM Carbon** | Los esqueletos usan movimiento para decir que la página no está colgada; deben durar «unos pocos segundos». | [O][36] |
+| **MUI** (React) | Su `Skeleton` anima por defecto con **pulso**, y tiene *wave* y sin animación como alternativas. | [T][43] |
+
+**Conclusión honesta:** no hay ninguna prueba verificada de que una app de música haga brillar **la portada** mientras
+carga. El shimmer es un patrón de **esqueletos de lista**: bloques grises con la forma del contenido. Nada de lo
+encontrado permite decir «Spotify usa shimmer». Lo que pide el owner es una **variante propia** de un patrón común.
+
+### 6.2 Brillo sobre un BlurHash, no sobre una caja gris
+
+- **No se ha encontrado ningún precedente** de shimmer sobre un BlurHash ni sobre otro fondo de color. [NV]
+- **Hallazgo técnico importante:** todo lo revisado **enmascara**, no superpone, así que **borraría el BlurHash**.
+  - `shimmer` pinta un `ShaderMaskLayer` con `BlendMode.srcIn` [T][25].
+  - El *cookbook* de Flutter usa `ShaderMask` con `BlendMode.srcATop`, que «*replaces any color that your child
+    widget painted*» [O][24].
+  - `skeletonizer` cambia las imágenes por `Bone` o `Skeleton.replace` [T][26].
+  - Facebook Android, en modo alfa, **atenúa el contenido** al 30 % (`baseColor = 0x4cffffff`) y lo devuelve al 100 %
+    al paso de la banda [O][28]. Sobre un BlurHash, eso parecería una portada **deshabilitada o rota**, que es justo
+    lo que R7 prohíbe.
+- **Propuesta [I, propia]:** una **banda translúcida pintada encima** del BlurHash (un `CustomPainter` o una capa más
+  en el `Stack` de `ArtworkImage`), que **solo aclare** y nunca sustituya:
+  - color: blanco con alfa de **~0,20–0,30** en el pico, que cae a 0 en los bordes;
+  - mezcla: `BlendMode.plus` o `screen`. Las dos solo suben la luminancia; `screen` satura menos en colores claros;
+  - **portadas claras:** con el color medio, que ya viene en el DC del BlurHash (§2), si su luminancia es alta
+    (≳ 0,7) el blanco no se ve. En ese caso conviene una banda **oscura** de alfa ~0,08–0,12 con `multiply`. Esto
+    hay que **validarlo a ojo** con portadas reales (la de AC/DC, la de Avantasia…);
+  - ancho y ángulo: lo mismo que el *cookbook* y Facebook (§6.3).
+- **«No depender solo del color»:** la señal de carga es el **movimiento**, no un tono. Con movimiento reducido se
+  aplica §6.4.
+
+### 6.3 Parámetros
+
+**Lo que hacen las referencias:**
+
+| Parámetro | Referencias |
+|---|---|
+| Periodo | Facebook Android `animationDuration = 1000` ms, `repeatDelay = 0` [O][28] · Facebook iOS: velocidad de **230 pt/s** y **0,4 s de pausa** entre pasadas [O][29] · *cookbook* `period: 1000 ms` [O][24] · `shimmer` **1500 ms** [T][25] · Netflix según terceros, 1,5–2 s [T][39] |
+| Curva | Lineal en todas (`repeat()` / `ValueAnimator.RESTART`) [O][24][28] |
+| Ángulo | Facebook `tilt = 20°` [O][28] · *cookbook* `Alignment(-1,-0.3)` → `(1,0.3)`, unos 17° [O][24] |
+| Ancho de la banda | *cookbook*: paradas `0.1 / 0.3 / 0.4`, una banda de ~30 % del área [O][24] · Facebook `dropoff = 0.5` [O][28] |
+| Dirección | Facebook y `shimmer`: izquierda a derecha por defecto, con `rtl` como opción [O][28][T][25]. Ninguno la invierte solo según el idioma. |
+
+**Propuesta [I, propia]:**
+
+- Pasada de **1200 ms lineal** y **400 ms de pausa** (ciclo de 1,6 s). La pausa hace que se lea como «una línea que
+  pasa» y no como un brillo constante. El ritmo queda entre el de Facebook y el de Netflix.
+- Banda de unos **25–30 % del ancho**, con ángulo de **~20°**.
+- **RTL:** invertir según `Directionality.of(context)`. El sentido de lectura es el sentido del progreso, y los
+  paquetes ya tienen la opción `rtl`. [I]
+
+**Retardo antes de mostrarlo y tiempo mínimo:**
+
+| Fuente | Valor |
+|---|---|
+| Android `ContentLoadingProgressBar` | espera **500 ms** antes de mostrarse y, si se muestra, dura **500 ms** como mínimo «*to avoid "flashes" in the UI*» [O][32] |
+| Fluent 2 | «*If the wait is less than one second, don't show an indicator*» [O][33] |
+| Learning Equality | **300 ms** de retardo y **400 ms** mínimos visible [T][34] |
+| Sistema de diseño del Gobierno húngaro | no usar esqueleto en cargas de **menos de ~200 ms** [T][35] |
+| Material 3 | No se encontró que documente un retardo de aparición [NV] |
+| NN/g | **No se encontró nada primario**; solo citas de segunda mano [NV] |
+
+**Propuesta [I, propia]:** el BlurHash se pinta **al instante**, porque no es una animación. El brillo se activa a los
+**300 ms** si la portada no ha llegado. Si `wasSynchronouslyLoaded` (§3), no hay ni brillo ni fundido.
+
+**Tiempo mínimo visible: decisión del owner.** El tiempo mínimo de `ContentLoadingProgressBar` protege una barra de
+progreso, que es lo único que hay en pantalla; aquí lo que llega **es el contenido**, y retenerlo para terminar una
+animación es retrasar la portada. Opciones:
+- (a) **sin mínimo (recomendada):** la portada aparece en cuanto llega, con su fundido de 200 ms, que ya tapa una
+  banda cortada a mitad de pasada;
+- (b) **400 ms mínimos**, como Learning Equality: evita el destello de brillo, a cambio de retener la portada como
+  mucho 400 ms.
+
+**Cuándo parar (para no brillar para siempre):**
+
+- **Con fetch-through** (ADR-0007 §10): el tope de 3 s acaba en la imagen o en `404 + Retry-After`. Si llega el
+  `404`, el brillo **se apaga** y queda el **BlurHash quieto**. El reintento posterior no vuelve a encender el brillo:
+  la imagen aparecerá con su fundido cuando llegue.
+- **Sin fetch-through** (fila `pending` esperando el aviso, §6.6): apagarlo a los **5 s como máximo** desde que
+  aparece. [I]
+- **`failed` o `permanently_unavailable`:** BlurHash quieto si existe y, si no, **iniciales**. Nunca un icono de
+  error en la portada: la falta de portada es un estado normal (ADR-0007 §10.5).
+- **Por qué 5 s:** WCAG 2.2.2 se aplica a lo que se mueve, empieza solo, dura **más de 5 s** y se presenta **junto a
+  otro contenido** [O][30]. Una lista con portadas brillando **está** junto a otro contenido, así que la excepción de
+  precarga (nota 4, «*if interaction cannot occur during that phase*») **no la cubre**. Parar antes de 5 s (técnica
+  G11) lo hace conforme sin añadir un botón de pausa.
+
+### 6.4 Accesibilidad
+
+- **Movimiento reducido.** Con `MediaQuery.disableAnimationsOf` **o** `AccessibilityFeatures.reduceMotion` (este último
+  **solo existe en iOS** [O][42], por eso R11 exige los dos), **no hay brillo ni pulso**: queda el **BlurHash quieto**.
+  Es lo que hacen todos los sistemas consultados (Volvo, OutSystems, Toyota): caer a un relleno estático. Ninguno
+  propone un pulso lento como alternativa [T][40]. Toyota, además, describe el pulso como la opción tranquila y el
+  shimmer como «*the most familiar pattern, but the busiest*» [T][40].
+- **Tensión con R7 y R11 de la guía, para que la decida el owner.** Con movimiento reducido, «cargando», «el
+  fetch-through agotó los 3 s» y «falló» se ven **igual**: el BlurHash quieto. Eso choca con R7 («una espera nunca se
+  parece a un fallo») y con R11 («debe quedar un estado quieto que siga diciendo qué pasa, con su texto»). Y deja sin
+  cumplir para esos usuarios el objetivo del owner: *que entiendan que está cargando*.
+  - Defensa [I]: la falta de portada es **un estado normal** y no un fallo (ADR-0007 §10.5); la portada **no es una
+    acción del usuario que espera**; y un texto por portada en una lista de 50 sería ruido. El título de la fila
+    sigue ahí.
+  - Opciones: (a) aceptarlo como **excepción explícita** en la guía para placeholders de imagen (recomendada); (b) en
+    la portada grande (reproductor, hero), y solo ahí, un indicador quieto con texto, «Cargando portada».
+- **WCAG 2.2.2:** cubierto por el tope de 5 s (§6.3).
+- **Lector de pantalla:** la banda es decorativa, así que va con `ExcludeSemantics`, y **no se anuncia nada por
+  fila**. Cincuenta «cargando» seguidos serían inutilizables, y el consenso web es `aria-hidden` en las formas del
+  esqueleto [T][40]. La portada conserva la etiqueta que ya tenga, y su llegada **no se anuncia**. Si algún día hace
+  falta, el patrón es **un solo** estado para el contenedor (`role="status"` en Fluent [O][33]; en Flutter, un
+  `liveRegion` en el contenedor, no en cada celda). [I]
+
+### 6.5 Rendimiento con 20–50 brillos a la vez en Flutter
+
+- **Un solo reloj para toda la lista**, de modo que las bandas avancen sincronizadas como una superficie. Así lo
+  hacen el *cookbook* (un `AnimationController` en el ancestro `Shimmer`, cada celda calcula su desfase con
+  `localToGlobal` [O][24]), el consejo de `shimmer` («un `Shimmer` para la lista, no uno por fila») [T][25] y el
+  `ShimmerScope` de `skeleton_shimmer` [T][27].
+- Solo repintan las celdas que siguen cargando (en el *cookbook*, `isLoading`). Cada portada va en su propio
+  `RepaintBoundary`, para que el repintado de la banda no arrastre la fila entera. Las celdas fuera de pantalla no se
+  construyen (`ListView.builder`), y el reloj se para cuando no queda ninguna cargando. [I]
+- **Paquetes (comprobados el 2026-10-25):**
+
+| Paquete | Versión | Licencia / editor | Encaje |
+|---|---|---|---|
+| `shimmer` | **4.0.0** (hace ~2 meses), 5,46 k likes | BSD-3, hunghd.dev verificado | 4.0.0 pide **Flutter ≥ 3.44 y Dart ^3.12** [T][25]. El SDK instalado es **Flutter 3.41.7** (medido en `MeloraClient/.dart_tool/version`), así que **hoy solo resolvería la 3.0.0**. El motivo de fondo para no usarlo es otro: su `srcIn` borra el BlurHash |
+| `skeletonizer` | 3.0.0 (hace ~44 días), 2,37 k likes | MIT, codeness.ly verificado | Esqueleto de widgets completos; las imágenes se sustituyen. No sirve para pintar encima [T][26] |
+| `skeleton_shimmer` | 1.2.2, **0 likes, 165 descargas** | MIT | Tiene `ShimmerScope` y respeta `disableAnimations`, pero está sin adopción. No recomendable [T][27] |
+
+- **Recomendación [I, propia]:** **escribirlo en casa**, en unas 50 líneas: un ancestro con un controlador
+  compartido, más un `CustomPainter` con un `LinearGradient` y `BlendMode.plus`/`screen` sobre el BlurHash. Se toma
+  la estructura del *cookbook*, pero no su modo de mezcla. Así no entra ninguna dependencia nueva, y la reducción de
+  movimiento queda en el mismo sitio donde la guía ya la exige. Un shader de fragmento no aporta nada para una banda
+  lineal.
+
+### 6.6 Cómo se entera el cliente de que la portada ya está (solo UX)
+
+- La transición es **en el sitio**: el BlurHash queda debajo y la portada aparece encima con el fundido de **200 ms**
+  de §3 (en seco con movimiento reducido). **Sin aviso aparte ni toast**: el cambio visible es la confirmación (guía,
+  punto 2).
+- **Una vez resuelta, la portada no vuelve a cargar.** El bucle que se describe en Spotify (§6.1, [38]) es justo lo
+  que hay que evitar. Esto incluye no volver a encender el brillo al renovarse el ticket de la URL (riesgo de §3.5).
+- **Sin sondeo por imagen** visto desde el usuario: que la portada aparezca **cuando aparezca**, sin brillos que se
+  reenciendan en cada reintento. Si la imagen llega después de que el brillo se apagase (§6.3), aparece con su
+  fundido igualmente.
+- Si el aviso llega por el canal en tiempo real (m19) o por la siguiente lectura (ADR-0009), para el usuario es lo
+  mismo. Esa decisión no es de UX.
+
+### 6.7 Resumen de lo que se propone (todo propio salvo donde se cita)
+
+BlurHash al instante → brillo a los 300 ms si no hay imagen → pasada lineal de 1200 ms + 400 ms de pausa, banda de
+~25–30 % a ~20°, blanco con alfa de 0,2–0,3 en `plus`/`screen` (banda oscura en portadas claras), invertida en RTL,
+un reloj para toda la lista → se apaga cuando llega la imagen, con el `404` del fetch-through o a los 5 s como
+máximo → BlurHash quieto. Con movimiento reducido no hay brillo. Nada se anuncia por fila. Se escribe en casa, sin
+dependencia. Quedan dos decisiones para el owner: el tiempo mínimo visible (§6.3) y la excepción de R7/R11 con
+movimiento reducido (§6.4).
+
 ## Fuentes
 
 1. [T] https://community.spotify.com/t5/Content-Questions/My-Spotify-playlist-covers-thumbnails-are-not-showing-up/m-p/6973597/highlight/true
@@ -183,3 +356,23 @@ imagen no estaba en caché, y en seco con reducción de movimiento; mosaicos con
 21. [O] https://api.flutter.dev/flutter/material/Durations-class.html
 22. [O] https://api.flutter.dev/flutter/widgets/ImageFrameBuilder.html
 23. [T] https://deezer-python.readthedocs.io/en/latest/api_reference/resources/album.html
+24. [O] https://docs.flutter.dev/cookbook/effects/shimmer-loading
+25. [T] https://pub.dev/packages/shimmer · https://pub.dev/packages/shimmer/changelog
+26. [T] https://pub.dev/packages/skeletonizer
+27. [T] https://pub.dev/packages/skeleton_shimmer
+28. [O] https://github.com/facebookarchive/shimmer-android (archivado el 2023-08-01); valores por defecto leídos en `shimmer/src/main/java/com/facebook/shimmer/Shimmer.java`
+29. [O] https://github.com/facebookarchive/Shimmer (archivado el 2021-02-03); valores por defecto leídos en `FBShimmering/FBShimmering.h`
+30. [O] https://www.w3.org/WAI/WCAG22/Understanding/pause-stop-hide.html
+31. [O] https://developer.apple.com/design/human-interface-guidelines/loading (leído en su JSON: `https://developer.apple.com/tutorials/data/design/human-interface-guidelines/loading.json`)
+32. [O] https://developer.android.com/reference/androidx/core/widget/ContentLoadingProgressBar (constantes leídas en el código fuente de AndroidX, `core/core/src/main/java/androidx/core/widget/ContentLoadingProgressBar.java`)
+33. [O] https://fluent2.microsoft.design/wait-ux
+34. [T] https://design-system.learningequality.org/loaders
+35. [T] https://services.gov.hu/design-system-dev/webcomponents/skeleton
+36. [O] https://carbondesignsystem.com/patterns/loading-pattern · https://v9.carbondesignsystem.com/patterns/loading/
+37. [T] https://community.spotify.com/t5/Desktop-Windows/BUG-Spotify-Home-Page-no-loading/m-p/5820980/highlight/true (el cuerpo no se pudo leer; el dato sale del resumen del buscador)
+38. [T] https://community.spotify.com/t5/Android/Playlist-not-loading/m-p/4586142/highlight/true (atribución del hilo inferida del resumen del buscador; no se ha leído)
+39. [T] https://clay.global/blog/skeleton-screen
+40. [T] https://designsystem.volvocars.com/web/components/skeleton/ · https://www.outsystems.com/forge/component-documentation/25053/skeletonloader-o11 · https://dx-playbook.toyota-europe.com/cds/components/skeleton/
+41. [T] https://uxdesign.cc/what-you-should-know-about-skeleton-screens-a820c45a571a (estudio de Viget de 2017: el esqueleto no mejoró la espera percibida; no se cita en el texto, pero matiza el beneficio)
+42. [O] https://api.flutter.dev/flutter/dart-ui/AccessibilityFeatures/reduceMotion.html
+43. [T] https://mintlify.com/mui/material-ui/components/skeleton
