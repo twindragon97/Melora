@@ -67,6 +67,11 @@ Cosas que la guía pide y el cliente aún no cumple, con el motivo. Revisar si e
 - **R8:** el anuncio de una rotación dice «Downloads next» y no la **posición numérica** nueva. Lo que
   importa al usuario es la posición relativa: la siguiente de su lote. **Decidido por el owner
   (D-244, 2026-10-25): se queda así.**
+- **Carátulas (R7/R11), decidido por el owner (D-246, 2026-10-25):** mientras carga una carátula se ve su
+  BlurHash con una línea brillante que se para a los 5 s como mucho. Con movimiento reducido no hay línea,
+  así que «cargando», «tarda» y «falló» se ven igual: el BlurHash quieto. Se acepta porque el BlurHash ya
+  representa la portada y una carátula que no llega no impide nada. Detalle en
+  `docs/discovery/artwork-loading-proposal.md` §3.
 
 ## 4. Lo que hacen las apps de referencia
 

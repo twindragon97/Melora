@@ -123,7 +123,16 @@ Investigación: `docs/discovery/m14-realtime-sync-research.md`.
 el árbol `af8333d`, revisado y auditado, incluidos los arreglos de sus tres pruebas: el feedback de
 rotar y pausar (D-240–D-242), subir canciones en «Matching…» (D-243) y el aviso «Downloads next»
 (D-244). Paquetes `docs/quality/m15-test-package.md`, `-2.md` y `-3.md`. Queda sin responder si las
-esperas llevan movimiento (R7 de la guía de feedback). El siguiente milestone lo decide el owner.
+esperas llevan movimiento (R7 de la guía de feedback).
+
+## Siguiente milestone tras M15: carátulas (D-246)
+
+Decisión del owner (2026-10-25): **las carátulas van antes que M16**. Tienen diseño desde septiembre
+(ADR-0007) y no tenían milestone (D-98, D-143). La carga con BlurHash y línea brillante está decidida en
+D-245 y D-246 (`docs/discovery/artwork-loading-proposal.md`). Antes de especificar:
+- repasar ADR-0007 contra el código actual;
+- medir la miniatura con portadas reales;
+- proponer el tamaño de la portada (D-78).
 
 ## Mejoras pendientes
 

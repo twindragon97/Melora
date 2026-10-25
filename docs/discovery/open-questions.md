@@ -4138,3 +4138,20 @@ Apple Music manda el color medio (`bgColor`) en su API. Decisión del owner:
 
 Riesgo anotado para la implementación del cliente: la caché de imágenes debe ir por portada y perfil, no
 por URL, o al renovarse el ticket (`?t=`) se volverían a descargar todas las portadas.
+
+### D-246 · Carga de carátulas: las cuatro recomendaciones de la propuesta (2026-10-25, decidida)
+
+Propuesta: `docs/discovery/artwork-loading-proposal.md` (pule D-245). El owner acepta las recomendaciones:
+
+1. **Primera vez:** opción **c** — el servidor espera las miniaturas con un tope corto antes de contestar, y
+   lo que no llegue a tiempo se manda por el canal en tiempo real (M19) en cuanto exista.
+2. **Carátulas del catálogo que nadie sigue:** **temporales** (7 días sin uso, D-59). Son permanentes sólo
+   si algún usuario tiene relacionado algo suyo (like, álbum guardado, artista seguido, playlist, historial,
+   canción descargada, mosaico de playlist). Enmienda ADR-0007 §7, que las hacía permanentes por estar en
+   el catálogo. El BlurHash y la fila `artwork` **nunca se borran** (enmienda de §8.1); caduca el fichero.
+3. **Si la portada tarda más de 5 s o falla:** el BlurHash se queda **quieto**; no se vuelve a las iniciales.
+4. **Movimiento reducido:** que «cargando» y «falló» se vean igual (BlurHash quieto) es una **excepción
+   escrita** para las carátulas en la guía de feedback (R7/R11).
+
+Además, el owner acepta la recomendación de hacer **las carátulas como siguiente milestone, antes que M16**.
+Queda por fijar en la especificación el tamaño de la portada buena (D-78) y medir la miniatura.

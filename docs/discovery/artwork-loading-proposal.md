@@ -1,5 +1,8 @@
 # Carátulas: cómo se cargan (propuesta pulida, 2026-10-25)
 
+**Estado:** el owner aprobó las cuatro recomendaciones del §5 (**D-246**). La enmienda de ADR-0007 se
+escribe al especificar el milestone de carátulas.
+
 Pule la idea del owner sobre D-245. Fuentes:
 - `docs/discovery/artwork-placeholder-research.md` §1–§6, con los enlaces;
 - `docs/decisions/0007-artwork.md` (ADR-0007), el diseño de septiembre.
