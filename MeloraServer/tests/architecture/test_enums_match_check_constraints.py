@@ -62,6 +62,7 @@ from melora.acquisition.models import (
     RequesterState,
     SchedulerOutcome,
 )
+from melora.media.artwork_models import ArtworkKind, ArtworkPersistence, ArtworkState
 from melora.playback.models import ListenContextKind
 from melora.matching.models import (
     Band,
@@ -108,6 +109,10 @@ _PINNED = (
     # M15 S1. El planificador de descargas (`0035`).
     (BrakeReason, "_BRAKE_REASONS"),
     (SchedulerOutcome, "_SCHEDULER_OUTCOMES"),
+    # M27 S2. Carátulas (`0039`).
+    (ArtworkKind, "_ARTWORK_KINDS"),
+    (ArtworkPersistence, "_ARTWORK_PERSISTENCE"),
+    (ArtworkState, "_ARTWORK_STATES"),
 )
 
 

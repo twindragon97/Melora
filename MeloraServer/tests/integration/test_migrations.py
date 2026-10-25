@@ -1153,7 +1153,7 @@ async def test_0029_externos_en_biblioteca_tablas_checks_grants_y_downgrade(
         try:
             for table, (text_columns, date_column, list_index) in _EXTERNAL_TABLES_0029.items():
                 # FK al usuario con CASCADE; PK, indice del listado.
-                assert await _foreign_key_actions(engine, table) == {"user_id": "c"}
+                assert await _foreign_key_actions(engine, table) == {"user_id": "c", "artwork_id": "r"}  # artwork_id: 0039
                 async with engine.begin() as connection:
                     indexes = {
                         row.indexname: row.indexdef
@@ -2147,4 +2147,108 @@ async def test_0034_disparadores_de_version_worker_rutas_sin_efecto_funciones_y_
                     text("DELETE FROM track WHERE primary_artist_id = :a"), {"a": seeded[1]}
                 )
                 await connection.execute(text("DELETE FROM artist WHERE id = :a"), {"a": seeded[1]})
+        await engine.dispose()
+
+
+async def test_0039_artwork_checks_unicos_fk_diferida_grants_y_downgrade(
+    test_db_env: Settings,
+) -> None:
+    await apply_migrations()
+    await downgrade_to("0038_scheduler_worker_grants")
+    for table in ("artwork", "artwork_source"):
+        assert not await _table_exists(test_db_env, table)
+    await apply_migrations()
+    assert await _alembic_version(test_db_env) == code_head_revision()
+
+    engine = create_async_engine(test_db_env.owner_database_url, poolclass=NullPool)
+    good_hash = "a" * 64
+    insert = "INSERT INTO artwork (id, kind, content_hash) VALUES (:i, 'cover', :h)"
+    try:
+        # El CHECK del hash: no hexadecimal, mayúsculas y longitud errónea se rechazan.
+        for bad_hash in ("z" * 64, "A" * 64, "a" * 63):
+            with pytest.raises(IntegrityError, match="ck_artwork_content_hash_hex"):
+                async with engine.begin() as connection:
+                    await connection.execute(text(insert), {"i": uuid.uuid4(), "h": bad_hash})
+
+        async with engine.begin() as connection:
+            await connection.execute(text(insert), {"i": uuid.uuid4(), "h": good_hash})
+            # Varias filas sin hash conviven (índice único parcial).
+            for _ in range(2):
+                await connection.execute(
+                    text("INSERT INTO artwork (id, kind) VALUES (:i, 'artist')"),
+                    {"i": uuid.uuid4()},
+                )
+        with pytest.raises(IntegrityError, match="ux_artwork_content_hash"):
+            async with engine.begin() as connection:
+                await connection.execute(text(insert), {"i": uuid.uuid4(), "h": good_hash})
+
+        # Un alias no puede apuntarse a sí mismo.
+        own = uuid.uuid4()
+        with pytest.raises(IntegrityError, match="ck_artwork_not_self_alias"):
+            async with engine.begin() as connection:
+                await connection.execute(
+                    text("INSERT INTO artwork (id, kind, merged_into_id) VALUES (:i, 'cover', :i)"),
+                    {"i": own},
+                )
+
+        # FK diferida: la fuente puede ir antes que su artwork dentro de la transacción,
+        # pero no puede quedar huérfana al confirmar.
+        artwork_id = uuid.uuid4()
+        source = (
+            "INSERT INTO artwork_source (id, artwork_id, provider, source_url_canonical, "
+            "url_normalizer_version, ingest_profile_version) "
+            "VALUES (:s, :a, 'youtube_music', :u, 1, 1)"
+        )
+        async with engine.begin() as connection:
+            await connection.execute(
+                text(source), {"s": uuid.uuid4(), "a": artwork_id, "u": "https://yt3/x"}
+            )
+            await connection.execute(
+                text("INSERT INTO artwork (id, kind) VALUES (:i, 'cover')"), {"i": artwork_id}
+            )
+        with pytest.raises(IntegrityError, match="fk_artwork_source_artwork"):
+            async with engine.begin() as connection:
+                await connection.execute(
+                    text(source), {"s": uuid.uuid4(), "a": uuid.uuid4(), "u": "https://yt3/y"}
+                )
+        with pytest.raises(IntegrityError, match="ux_artwork_source_url"):
+            async with engine.begin() as connection:
+                await connection.execute(
+                    text(source), {"s": uuid.uuid4(), "a": artwork_id, "u": "https://yt3/x"}
+                )
+
+        # Permisos: la app lee, inserta y actualiza pero no borra; el worker, nada.
+        app, worker = test_db_env.db_app.user, test_db_env.db_worker.user
+        for table in ("artwork", "artwork_source"):
+            for privilege, expected in (
+                ("SELECT", True),
+                ("INSERT", True),
+                ("UPDATE", True),
+                ("DELETE", False),
+            ):
+                assert (
+                    await _owner_scalar(
+                        test_db_env, f"SELECT has_table_privilege('{app}', 'public.{table}', '{privilege}')"
+                    )
+                    is expected
+                )
+            assert not await _owner_scalar(
+                test_db_env, f"SELECT has_table_privilege('{worker}', 'public.{table}', 'SELECT')"
+            )
+
+        # Las cinco referencias existen y son ON DELETE RESTRICT.
+        for table in (
+            "artist",
+            "album",
+            "track",
+            "followed_external_artist",
+            "saved_external_album",
+        ):
+            assert (await _foreign_key_actions(engine, table))["artwork_id"] == "r"
+
+        await downgrade_to("0038_scheduler_worker_grants")
+        for table in ("artwork", "artwork_source"):
+            assert not await _table_exists(test_db_env, table)
+    finally:
+        await apply_migrations()
         await engine.dispose()
