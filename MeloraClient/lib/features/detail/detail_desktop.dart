@@ -25,6 +25,7 @@ import '../../state/playlist_view_sort.dart';
 import '../../ui/artwork_image.dart';
 import '../../ui/empty_state.dart';
 import '../../ui/hoverable.dart';
+import '../../ui/rotation_highlight.dart';
 import '../../ui/strings/app_strings.dart';
 import '../../ui/track_table_header.dart';
 import '../../ui/track_table_row.dart';
@@ -133,35 +134,39 @@ class DesktopDetailView extends ConsumerWidget {
     if (inertTrackIds.contains(item.track.id)) {
       return _externalRow(context, ref, i, item);
     }
-    return TrackTableRow(
-      index: i + 1,
-      item: item,
-      isNowPlaying: item.track.id == playback.currentTrackId,
-      isPlaying: playback.isPlayingTrackId(item.track.id),
-      showDisabledDownloadScaffold: showDisabledDownloadScaffold,
-      onTap: () => handleTrackAction(
-        context,
-        ref,
-        item,
-        TrackAction.play,
-        playbackContext: playbackContext,
-        bulkId: list.activeBulkId,
-      ),
-      onAction: (TrackAction action) => handleTrackAction(
-        context,
-        ref,
-        item,
-        action,
-        playbackContext: playbackContext,
-        bulkId: list.activeBulkId,
-      ),
-      onContextMenu: (Offset position) => showDesktopTrackMenu(
-        context,
-        ref,
-        item,
-        position,
-        playbackContext: playbackContext,
-        bulkId: list.activeBulkId,
+    return RotationHighlight(
+      trackId: item.track.id,
+      borderRadius: 11,
+      child: TrackTableRow(
+        index: i + 1,
+        item: item,
+        isNowPlaying: item.track.id == playback.currentTrackId,
+        isPlaying: playback.isPlayingTrackId(item.track.id),
+        showDisabledDownloadScaffold: showDisabledDownloadScaffold,
+        onTap: () => handleTrackAction(
+          context,
+          ref,
+          item,
+          TrackAction.play,
+          playbackContext: playbackContext,
+          bulkId: list.activeBulkId,
+        ),
+        onAction: (TrackAction action) => handleTrackAction(
+          context,
+          ref,
+          item,
+          action,
+          playbackContext: playbackContext,
+          bulkId: list.activeBulkId,
+        ),
+        onContextMenu: (Offset position) => showDesktopTrackMenu(
+          context,
+          ref,
+          item,
+          position,
+          playbackContext: playbackContext,
+          bulkId: list.activeBulkId,
+        ),
       ),
     );
   }

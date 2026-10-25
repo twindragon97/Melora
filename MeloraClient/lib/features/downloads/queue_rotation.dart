@@ -3,12 +3,17 @@
 /// el canal; aquí solo se manda la petición y se sube el suelo de versiones.
 library;
 
+import 'dart:async';
+import 'dart:ui' show FlutterView;
+
+import 'package:flutter/semantics.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../data/api/download_queue_repository.dart';
 import '../../data/api/downloads_responses.dart';
 import '../../state/download_sync_store.dart';
+import '../../state/rotation_highlight.dart';
 import '../../state/session_controller.dart';
 import '../../state/toast_controller.dart';
 import '../../ui/strings/app_strings.dart';
@@ -30,9 +35,13 @@ Future<void> rotateListItem(
 }) => _rotate(
   context,
   key: 'rotate:$bulkId|$trackId',
-  call: (DownloadQueueRepository repository, String baseUrl) => repository
-      .rotateBulkItem(baseUrl: baseUrl, bulkId: bulkId, trackId: trackId),
+  call: _bulkCall(bulkId, trackId),
+  listTrackId: trackId,
 );
+
+_RotateCall _bulkCall(String bulkId, String trackId) =>
+    (DownloadQueueRepository repository, String baseUrl) => repository
+        .rotateBulkItem(baseUrl: baseUrl, bulkId: bulkId, trackId: trackId);
 
 /// Rota la fila de Downloads por su `job_id` (el servidor elige el lote que
 /// gobierna su rango, ADR §5.1 [O]) o, si es diferida, por su lote.
@@ -51,17 +60,27 @@ Future<void> rotateDownloadRow(BuildContext context, DownloadListRow row) {
     );
   }
   // Diferida: sin job, la rota el lote que la contiene (ADR §5.1).
-  return rotateListItem(context, bulkId: row.bulkId!, trackId: row.trackId!);
+  // El feedback de Downloads es de U3b: aqui no se resalta ninguna fila.
+  return _rotate(
+    context,
+    key: 'rotate:${row.bulkId}|${row.trackId}',
+    call: _bulkCall(row.bulkId!, row.trackId!),
+  );
 }
 
+typedef _RotateCall =
+    Future<RotateResult> Function(
+      DownloadQueueRepository repository,
+      String baseUrl,
+    );
+
+/// Con [listTrackId] es una rotacion desde una lista (album, playlist,
+/// artista; D-240): resalta esa fila al instante y avisa «Downloads next».
 Future<void> _rotate(
   BuildContext context, {
   required String key,
-  required Future<RotateResult> Function(
-    DownloadQueueRepository repository,
-    String baseUrl,
-  )
-  call,
+  required _RotateCall call,
+  String? listTrackId,
 }) async {
   // Nada de `ref` tras un `await`: el widget que tocó puede haberse ido.
   final ProviderContainer container = ProviderScope.containerOf(
@@ -87,6 +106,23 @@ Future<void> _rotate(
       .read(sessionControllerProvider)
       .user
       ?.id;
+  // Antes del `await`: el contexto puede no estar montado cuando conteste.
+  final FlutterView view = View.of(context);
+  final TextDirection textDirection = Directionality.of(context);
+  final RotationHighlightController? highlight = listTrackId == null
+      ? null
+      : container.read(rotationHighlightProvider.notifier);
+  void notify(String message) {
+    toast.show(message);
+    // R10: se anuncia sin mover el foco.
+    unawaited(SemanticsService.sendAnnouncement(view, message, textDirection));
+  }
+
+  // R1: la fila se resalta ya; la respuesta solo confirma o lo quita (R3).
+  if (listTrackId != null) {
+    highlight!.mark(listTrackId);
+  }
+  var succeeded = false;
   try {
     final RotateResult result = await call(
       container.read(downloadQueueRepositoryProvider),
@@ -97,6 +133,7 @@ Future<void> _rotate(
     }
     switch (result) {
       case RotateSuccess(:final response):
+        succeeded = true;
         container
             .read(downloadSyncStoreProvider.notifier)
             .applyActionResponse(
@@ -104,14 +141,24 @@ Future<void> _rotate(
               rows: true,
               touchesBulks: true,
             );
+        if (listTrackId != null) {
+          notify(AppStrings.downloadsNext);
+        }
       case RotateFailure(:final code):
         // La fila cambió entretanto y el canal la corrige: sin aviso.
         if (code != DownloadQueueErrorCode.notQueued &&
             code != DownloadQueueErrorCode.notInBulk) {
-          toast.show(AppStrings.downloadRequestFailed);
+          if (listTrackId != null) {
+            notify(AppStrings.downloadRequestFailed);
+          } else {
+            toast.show(AppStrings.downloadRequestFailed);
+          }
         }
     }
   } finally {
+    if (!succeeded && listTrackId != null) {
+      highlight!.clear(listTrackId);
+    }
     inFlight.end(key, generation);
   }
 }

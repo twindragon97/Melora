@@ -237,7 +237,8 @@ void main() {
 
       expect(queue.calls, <String>['bulk:bulk-1:t1']);
       expect(rowsFloor(tester), _responseVersion);
-      expect(toastMessage(tester), isNull);
+      expect(toastMessage(tester), AppStrings.downloadsNext);
+      await tester.pump(const Duration(seconds: 2));
     });
 
     testWidgets('(c) sin reprioritise no se llama a rotar', (tester) async {

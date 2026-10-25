@@ -677,6 +677,9 @@ abstract final class AppStrings {
 
   /// U2 (D-241): avisos de «Pause all / Resume all». Propuesta, revisable.
   static const String downloadsResumed = 'Downloads resumed';
+
+  /// U3a (D-240): aviso al subir una pista en cola desde una lista.
+  static const String downloadsNext = 'Downloads next';
   static const String downloadsPaused = 'Downloads paused';
 
   static const String liveUpdatesPaused = 'Live updates paused';

@@ -56,6 +56,7 @@ import '../../ui/track_row.dart';
 import '../common/page_layout.dart';
 import '../downloads/needs_pick_screen.dart';
 import '../downloads/queue_rotation.dart';
+import '../../ui/rotation_highlight.dart';
 import '../../state/needs_pick_controller.dart';
 import '../search/external_track_item.dart';
 import 'bulk_download_action.dart';
@@ -398,39 +399,43 @@ class DetailScaffold extends ConsumerWidget {
                       padding: const EdgeInsets.only(bottom: 2),
                       child: inertTrackIds.contains(item.track.id)
                           ? _externalRow(context, ref, item)
-                          : TrackRow(
-                              item: item,
-                              isNowPlaying:
-                                  item.track.id == playback.currentTrackId,
-                              isPlaying: playback.isPlayingTrackId(
-                                item.track.id,
-                              ),
-                              subtitle: rowSubtitle?.call(item.track),
-                              showDisabledDownloadScaffold:
-                                  showDisabledDownloadScaffold,
-                              onTap: () => handleTrackAction(
-                                context,
-                                ref,
-                                item,
-                                TrackAction.play,
-                                playbackContext: playbackContext,
-                                bulkId: list.activeBulkId,
-                              ),
-                              onAction: (TrackAction action) =>
-                                  handleTrackAction(
-                                    context,
-                                    ref,
-                                    item,
-                                    action,
-                                    playbackContext: playbackContext,
-                                    bulkId: list.activeBulkId,
-                                  ),
-                              onLongPress: () => showTrackActionSheet(
-                                context,
-                                ref,
-                                item,
-                                playbackContext: playbackContext,
-                                bulkId: list.activeBulkId,
+                          : RotationHighlight(
+                              trackId: item.track.id,
+                              borderRadius: 14,
+                              child: TrackRow(
+                                item: item,
+                                isNowPlaying:
+                                    item.track.id == playback.currentTrackId,
+                                isPlaying: playback.isPlayingTrackId(
+                                  item.track.id,
+                                ),
+                                subtitle: rowSubtitle?.call(item.track),
+                                showDisabledDownloadScaffold:
+                                    showDisabledDownloadScaffold,
+                                onTap: () => handleTrackAction(
+                                  context,
+                                  ref,
+                                  item,
+                                  TrackAction.play,
+                                  playbackContext: playbackContext,
+                                  bulkId: list.activeBulkId,
+                                ),
+                                onAction: (TrackAction action) =>
+                                    handleTrackAction(
+                                      context,
+                                      ref,
+                                      item,
+                                      action,
+                                      playbackContext: playbackContext,
+                                      bulkId: list.activeBulkId,
+                                    ),
+                                onLongPress: () => showTrackActionSheet(
+                                  context,
+                                  ref,
+                                  item,
+                                  playbackContext: playbackContext,
+                                  bulkId: list.activeBulkId,
+                                ),
                               ),
                             ),
                     ),
