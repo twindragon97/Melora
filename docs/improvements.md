@@ -1279,6 +1279,18 @@ implementación») que no bloquean el paquete. Las que se arreglaron están en F
     - `rotatableStoreRowOf` no mira `availability == queued` y el overlay sí.
     - Pruebas que faltan: la fila del almacén gana a `activeBulkId`, sin permiso no hay acción, y el
       respaldo sin fila del almacén.
+22. **Rotar una «Matching…» (revisión y auditoría de D-243, X8/X9, 2026-10-25), bajas aceptadas:**
+    - `test_rate_limited_on_the_artist_credit_call_is_503_provider_unavailable` discrimina por accidente:
+      sin el `raise`, el clic llega a `engine.begin()` del motor falso y revienta con `AttributeError`. Dar
+      al falso un `begin()` que registre y afirmar que no se llamó, o afirmar el valor de Retry-After.
+    - La capa optimista de «Pause all» (`_withOptimisticWait`) cambia `queueWait` y conserva
+      `queuePosition`; si se solapa con una rotación, `_renumberQueue` le reparte número a una fila pausada
+      y las visibles pueden mostrar huecos (#1, #3) hasta la siguiente respuesta del servidor. Arreglo:
+      limpiar `queuePosition` al pausar en la capa optimista.
+    - `external_video_id` del cuerpo de rotate acepta `{1,64}`; el resto del código fija `{11}`. Inocuo
+      (sólo se compara con filas guardadas).
+    - Desde X6b, un 429 en el crédito de artista durante un clic de búsqueda da 503 con Retry-After en
+      vez de crear el artista sin canal: decidido, igual que un 429 en `get_song_details`.
 
 ## Dudosos, que el owner decida si son mejoras
 
