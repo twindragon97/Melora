@@ -4104,3 +4104,12 @@ bloqueo de YouTube que el freno no cubre. Decisión del owner: **opción C**, de
 - tras rotar se despierta el drenador y relee el siguiente candidato;
 - se quita la espera de 6 s que pagaba la materialización sin llamar a la red.
 Las descargas sueltas no cambian.
+
+### D-244 · El aviso de una rotación sigue siendo «Downloads next» (2026-10-25, decidida)
+
+M15, paquete 3. La guía de feedback (`docs/architecture/ui-feedback-guide.md` §3 bis, R8) dejaba como
+desviación pendiente del owner que el anuncio al subir una canción diga «Downloads next» y no la posición
+numérica («#1 in queue»). Decisión del owner: **se queda «Downloads next»**. Deja de ser una desviación.
+
+La otra pregunta del mismo paquete (R7: dar movimiento a las esperas como «Waiting to start») sigue
+**sin responder**; mientras tanto, las esperas son sólo texto.

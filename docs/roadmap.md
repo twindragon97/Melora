@@ -119,6 +119,12 @@ Investigación: `docs/discovery/m14-realtime-sync-research.md`.
 (R1–R20 de `docs/quality/m19-review.md`), con el paquete de prueba
 `docs/quality/m19-test-package.md` (E1–E6, que cubre lo pendiente de M14).
 
+**M15 APROBADO por el owner el 2026-10-25** (cola de descargas, reparto y pausas; ADR-0028), sobre
+el árbol `af8333d`, revisado y auditado, incluidos los arreglos de sus tres pruebas: el feedback de
+rotar y pausar (D-240–D-242), subir canciones en «Matching…» (D-243) y el aviso «Downloads next»
+(D-244). Paquetes `docs/quality/m15-test-package.md`, `-2.md` y `-3.md`. Queda sin responder si las
+esperas llevan movimiento (R7 de la guía de feedback). El siguiente milestone lo decide el owner.
+
 ## Mejoras pendientes
 
 Trabajo **decidido pero aplazado** —piezas con diseño escrito, refuerzos de
