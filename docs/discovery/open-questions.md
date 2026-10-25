@@ -4113,3 +4113,28 @@ numérica («#1 in queue»). Decisión del owner: **se queda «Downloads next»*
 
 La otra pregunta del mismo paquete (R7: dar movimiento a las esperas como «Waiting to start») sigue
 **sin responder**; mientras tanto, las esperas son sólo texto.
+
+### D-245 · Mientras carga una carátula se muestra su BlurHash, sacado de una miniatura diminuta (2026-10-25, decidida)
+
+Investigación: `docs/discovery/artwork-placeholder-research.md`. Lo que el owner recordaba de otras apps es
+**BlurHash** (una cadena corta, unos 22 caracteres, que la app convierte en un difuminado de la portada;
+lo usan Jellyfin, Mastodon y Signal). Spotify no tiene fuente oficial sobre qué pinta mientras carga;
+Apple Music manda el color medio (`bgColor`) en su API. Decisión del owner:
+
+- **BlurHash**, no sólo el color medio. Es decisión propia, no copiada de Spotify.
+- Se calcula en el servidor a partir de una **miniatura diminuta** (del orden de 32×32 px, ~1 KB) que se
+  pide al proveedor **antes** que la portada buena, reescribiendo el sufijo de tamaño de la URL de
+  YouTube Music (ADR-0007 §2). Se guarda junto al `artwork` y nunca se recalcula (los bytes no cambian).
+- **Sin escalón intermedio de color**: con la miniatura, color y BlurHash salen a la vez en microsegundos,
+  y el BlurHash ya contiene el color medio.
+- Antes del BlurHash, las iniciales de D-41; después, la portada real con un fundido de 200 ms
+  (instantáneo si ya estaba en caché o con movimiento reducido).
+
+**Sin decidir todavía** (se plantea al especificar el milestone de carátulas):
+- cómo llega el código a la app la primera vez: (a) esperar las miniaturas con un tope corto antes de
+  contestar, (b) mandarlo por el canal en tiempo real, o (c) las dos — la propuesta del orquestador es (c);
+- medir con portadas reales que la miniatura sea de verdad más rápida que la portada grande;
+- cómo se resuelve en otras apps esa primera vez (no se encontró nada de Spotify ni de Apple).
+
+Riesgo anotado para la implementación del cliente: la caché de imágenes debe ir por portada y perfil, no
+por URL, o al renovarse el ticket (`?t=`) se volverían a descargar todas las portadas.
