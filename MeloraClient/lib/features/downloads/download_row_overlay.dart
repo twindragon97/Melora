@@ -18,6 +18,7 @@ import '../../state/server_downloads_controller.dart'
     show ServerDownloadsState, serverDownloadsProvider;
 import '../../state/session_controller.dart';
 import 'download_row_support.dart';
+import 'queue_rotation.dart' show isDownloadRowRotatable;
 
 /// Disponibilidad que el servidor da a una fila que salió de la lista de
 /// descargas (`removed[].row_state`), o `null` si no se reconoce: entonces la
@@ -63,9 +64,10 @@ TrackListItem overlayDownloadState(
           : null,
       permissions,
     );
-    return item.track.isExternal
+    final TrackListItem withRetry = item.track.isExternal
         ? _withRetryWhenFailed(shown, permissions)
         : shown;
+    return _withRotationFromStore(withRetry, row, permissions);
   }
   // La identidad nueva manda sobre un `removed` viejo de `external|<vid>`.
   final String? departedState =
@@ -80,6 +82,58 @@ TrackListItem overlayDownloadState(
     return item;
   }
   return _withState(item, departedAvailability, null, permissions);
+}
+
+/// `true` si la fila del almacén se puede rotar y el usuario puede hacerlo
+/// (W1): el almacén, no la página con la que se abrió la lista, decide si la
+/// pista ofrece «Move up in queue».
+bool _canRotateStoreRow(DownloadListRow row, Set<Permission> permissions) =>
+    isDownloadRowRotatable(row) &&
+    permissions.contains(Permission.downloadsManageOwn);
+
+/// [shown] con `reprioritise` puesta o quitada según la fila del almacén: una
+/// lista abierta antes de «Download all» no la traía, y una fila que el
+/// almacén no da por rotable («Paused by you», suelta) no debe ofrecerla.
+TrackListItem _withRotationFromStore(
+  TrackListItem shown,
+  DownloadListRow row,
+  Set<Permission> permissions,
+) {
+  final bool offers = shown.availableActions.contains(TrackAction.reprioritise);
+  final bool shouldOffer =
+      shown.availability == Availability.queued &&
+      _canRotateStoreRow(row, permissions);
+  if (offers == shouldOffer) {
+    return shown;
+  }
+  return shown.copyWith(
+    availableActions: shouldOffer
+        ? <TrackAction>[...shown.availableActions, TrackAction.reprioritise]
+        : <TrackAction>[
+            for (final TrackAction action in shown.availableActions)
+              if (action != TrackAction.reprioritise) action,
+          ],
+  );
+}
+
+/// La fila del almacén que rota la pista de [item], o `null` si el almacén no
+/// la conoce o no es rotable por este usuario. Misma resolución de clave que
+/// [overlayDownloadState]. Lee sin observar: se llama al actuar, no al pintar.
+DownloadListRow? rotatableStoreRowOf(WidgetRef ref, TrackListItem item) {
+  final DownloadSyncState store = ref.read(downloadSyncStoreProvider);
+  final String? identifiedKey = item.track.isExternal
+      ? store.externalKeys[item.track.id]
+      : null;
+  final DownloadListRow? row =
+      (identifiedKey == null ? null : store.rows[identifiedKey]) ??
+      store.rows[downloadStoreKeyOf(item)];
+  if (row == null) {
+    return null;
+  }
+  final Set<Permission> permissions = ref
+      .read(sessionControllerProvider)
+      .permissions;
+  return _canRotateStoreRow(row, permissions) ? row : null;
 }
 
 /// Clave con la que el servidor fusiona la fila de [item] (`merge_download_rows`):

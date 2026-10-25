@@ -55,6 +55,7 @@ import '../../ui/strings/app_strings.dart';
 import '../../ui/track_row.dart';
 import '../common/page_layout.dart';
 import '../downloads/needs_pick_screen.dart';
+import '../downloads/download_row_overlay.dart' show rotatableStoreRowOf;
 import '../downloads/queue_rotation.dart';
 import '../../ui/rotation_highlight.dart';
 import '../../state/needs_pick_controller.dart';
@@ -844,11 +845,8 @@ void handleTrackAction(
           // Tocar una fila en cola con lote la pasa la primera de su lote
           // (M15 C2, D-227). En cola sin rotar («Paused by you», suelta, sin
           // lote activo) (spec §3 C2); los demás estados en curso siguen avisando.
-          if (_isRotatable(item, bulkId)) {
-            unawaited(
-              rotateListItem(context, bulkId: bulkId!, trackId: trackId),
-            );
-          } else if (item.availability != Availability.queued) {
+          if (!_rotateFromList(context, ref, item, bulkId) &&
+              item.availability != Availability.queued) {
             toast.show(AppStrings.downloadAlreadyInProgress);
           }
       }
@@ -928,10 +926,31 @@ void handleTrackAction(
         variantKey: item.track.variantKey,
       );
     case TrackAction.reprioritise:
-      if (_isRotatable(item, bulkId)) {
-        unawaited(rotateListItem(context, bulkId: bulkId!, trackId: trackId));
-      }
+      _rotateFromList(context, ref, item, bulkId);
   }
+}
+
+/// Rota [item] desde una lista y dice si lo hizo. Manda la fila del almacén de
+/// Downloads (W1): rota desde cualquier ruta aunque la lista no tenga el lote
+/// activo. Solo sin fila en el almacén cae al lote activo de la lista.
+bool _rotateFromList(
+  BuildContext context,
+  WidgetRef ref,
+  TrackListItem item,
+  String? bulkId,
+) {
+  final DownloadListRow? storeRow = rotatableStoreRowOf(ref, item);
+  if (storeRow != null) {
+    unawaited(
+      rotateListItemByStoreRow(context, row: storeRow, trackId: item.track.id),
+    );
+    return true;
+  }
+  if (_isRotatable(item, bulkId)) {
+    unawaited(rotateListItem(context, bulkId: bulkId!, trackId: item.track.id));
+    return true;
+  }
+  return false;
 }
 
 /// Rotable: en cola, con lote activo en esta lista y con `reprioritise`
@@ -1397,11 +1416,12 @@ List<TrackAction> menuActionsFor(
   if (item.availableActions.isEmpty) {
     return const <TrackAction>[];
   }
+  final bool canRotate =
+      bulkId != null || rotatableStoreRowOf(ref, item) != null;
   return item
       .actionsForLikeState(isLiked: isRowLiked(ref, item))
       .where(
-        (TrackAction action) =>
-            bulkId != null || action != TrackAction.reprioritise,
+        (TrackAction action) => canRotate || action != TrackAction.reprioritise,
       )
       .toList(growable: false);
 }

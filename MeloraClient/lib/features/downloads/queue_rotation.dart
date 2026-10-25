@@ -46,6 +46,30 @@ _RotateCall _bulkCall(String bulkId, String trackId) =>
     (DownloadQueueRepository repository, String baseUrl) => repository
         .rotateBulkItem(baseUrl: baseUrl, bulkId: bulkId, trackId: trackId);
 
+/// Rota la pista [trackId] de una lista usando su fila del almacén (W1): por
+/// `job_id` o, si es diferida, por su lote. Así rota aunque la lista no tenga
+/// el lote activo o se abriera antes de «Download all». Resalta la fila de la
+/// lista y avisa «Downloads next», pero no mueve filas de Downloads.
+Future<void> rotateListItemByStoreRow(
+  BuildContext context, {
+  required DownloadListRow row,
+  required String trackId,
+}) {
+  if (!isDownloadRowRotatable(row)) {
+    return Future<void>.value();
+  }
+  final String? jobId = row.jobId;
+  return _rotate(
+    context,
+    key: 'rotate:${downloadRowIdentity(row)}',
+    call: jobId != null
+        ? (DownloadQueueRepository repository, String baseUrl) =>
+              repository.rotateJob(baseUrl: baseUrl, jobId: jobId)
+        : _bulkCall(row.bulkId!, row.trackId!),
+    highlightKey: trackId,
+  );
+}
+
 /// Rota la fila de Downloads por su `job_id` (el servidor elige el lote que
 /// gobierna su rango, ADR §5.1 [O]) o, si es diferida, por su lote.
 /// No hace nada si la fila no es rotable.
