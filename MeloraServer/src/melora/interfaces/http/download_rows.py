@@ -168,6 +168,7 @@ def _row_from_live_job(snapshot: OwnDownloadSnapshot) -> tuple[RowRung, Download
     paused_by_you = is_paused_by_you(snapshot.requester_state, snapshot.state)
     # `Q` (ADR-0028 §5.3): solicitud propia `active` sobre un job `queued`.
     is_in_queue = snapshot.state is JobState.QUEUED and snapshot.requester_state is RequesterState.ACTIVE
+    is_reprioritizable = is_in_queue and snapshot.is_rotatable
     state = JobState.QUEUED if paused_by_you else snapshot.state
     phase = own_job_phase(state)
     if phase is None:
@@ -192,7 +193,10 @@ def _row_from_live_job(snapshot: OwnDownloadSnapshot) -> tuple[RowRung, Download
         )
         if is_in_queue
         else None,
-        is_reprioritizable=is_in_queue and snapshot.is_rotatable,
+        is_reprioritizable=is_reprioritizable,
+        # Lote que gobierna el rango de la solicitud PROPIA (D-34); sólo en filas
+        # rotables, para que el cliente reproduzca la rotación con varios lotes.
+        bulk_id=snapshot.eff_bulk_id if is_reprioritizable else None,
     )
 
 

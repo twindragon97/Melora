@@ -242,10 +242,10 @@ def test_un_diferido_lleva_su_bulk_id_en_el_cuerpo() -> None:
     assert _download_list_row_body(row, {})["bulk_id"] == str(_BULK_NEW)
 
 
-def test_una_fila_con_job_no_lleva_bulk_id_aunque_venga_de_un_lote() -> None:
+def test_una_fila_con_job_rotable_lleva_el_bulk_id_de_su_lote() -> None:
     (row,) = _merge(jobs=[_job(local_rank=0, bulk_id=_BULK_OLD, is_rotatable=True)])
 
     body = _download_list_row_body(row, {})
 
-    assert row.bulk_id is None
-    assert body["bulk_id"] is None
+    assert row.bulk_id == _BULK_OLD
+    assert body["bulk_id"] == str(_BULK_OLD)

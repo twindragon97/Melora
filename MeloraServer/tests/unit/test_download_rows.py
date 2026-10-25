@@ -419,3 +419,41 @@ def _key(row) -> tuple:
     from melora.interfaces.http.download_rows import _key as row_key
 
     return row_key(row.track_id, row.variant_key, row.external_video_id)
+
+
+# --- V0: bulk_id en filas con job ---------------------------------------------
+
+
+def _job_in_batch(bulk_id: uuid.UUID | None, **overrides) -> OwnDownloadSnapshot:
+    return replace(
+        _job(JobState.QUEUED, track_id=uuid.uuid4()),
+        eff_bulk_id=bulk_id,
+        is_rotatable=bulk_id is not None,
+        **overrides,
+    )
+
+
+def test_fila_con_job_rotable_lleva_el_lote_que_gobierna_su_rango() -> None:
+    batch = uuid.uuid4()
+    (row,) = _merge(live_jobs=[_job_in_batch(batch)])
+    assert row.is_reprioritizable is True
+    assert row.bulk_id == batch
+
+
+def test_fila_con_job_suelta_pausada_o_no_en_cola_lleva_bulk_id_nulo() -> None:
+    batch = uuid.uuid4()
+    loose = replace(_job_in_batch(batch), is_rotatable=False)
+    paused = _job_in_batch(batch, requester_state=RequesterState.PAUSED)
+    downloading = replace(
+        _job_in_batch(batch), state=JobState.DOWNLOADING, phase=JobPhase.FETCHING
+    )
+    for snapshot in (loose, paused, downloading):
+        (row,) = _merge(live_jobs=[snapshot])
+        assert row.is_reprioritizable is False
+        assert row.bulk_id is None
+
+
+def test_item_diferido_conserva_su_lote() -> None:
+    item = _item(BulkItemState.DEFERRED, deferred_reason=BulkDeferredReason.QUOTA)
+    (row,) = _merge(batch_items=[item])
+    assert row.bulk_id == item.bulk_id
