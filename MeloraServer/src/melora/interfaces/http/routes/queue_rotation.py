@@ -50,7 +50,7 @@ class RotateBulkItemBody(BaseModel):
 
     track_id: uuid.UUID | None = None
     #: Para una externa en «Matching…» que aún no tiene pista (D-243).
-    external_video_id: str | None = Field(default=None, min_length=1, max_length=64)
+    external_video_id: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_-]{1,64}$")
 
     @model_validator(mode="after")
     def _exactly_one_reference(self) -> RotateBulkItemBody:

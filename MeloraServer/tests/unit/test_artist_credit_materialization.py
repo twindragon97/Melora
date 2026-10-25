@@ -10,7 +10,7 @@ import pytest
 from melora.catalog.materialization import apply_artist_credit, plan_materialization
 from melora.catalog.search_result_materialization import _plan_with_artist_credit
 from melora.providers.catalog import ArtistRef, SongDetails
-from melora.providers.errors import UpstreamUnavailable
+from melora.providers.errors import RateLimited, UpstreamUnavailable
 
 _CHANNEL = "UC" + "g" * 22
 _VIDEO = "dQw4w9WgXcQ"
@@ -88,6 +88,11 @@ async def test_credito_que_no_confirma_el_canal_crea_el_artista_sin_canal(credit
 
     assert plan.youtube_music_artist_id is None
     assert plan.artist_name == "Lady Gaga & Bradley Cooper"
+
+
+async def test_un_429_en_el_credito_sube_al_llamante() -> None:
+    with pytest.raises(RateLimited):
+        await _resolve(None, _Provider(RateLimited("429")))
 
 
 async def test_canal_ya_conocido_no_llama_al_proveedor_y_no_cambia_el_plan() -> None:

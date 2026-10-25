@@ -38,7 +38,7 @@ from melora.catalog.materialization import (
 )
 from melora.platform.errors import DatabaseUnavailableError
 from melora.providers.catalog import MusicCatalogProvider, SongDetails
-from melora.providers.errors import ProviderError
+from melora.providers.errors import ProviderError, RateLimited
 
 logger = logging.getLogger(__name__)
 
@@ -200,6 +200,9 @@ async def _plan_with_artist_credit(
     try:
         request = lambda: provider.get_first_artist_credit(plan.video_id)  # noqa: E731
         credit = await (run_request(request) if run_request is not None else request())
+    except RateLimited:
+        # Un 429 no se traga: el drenador lo necesita para frenar al proveedor.
+        raise
     except ProviderError:
         logger.warning("materialización: sin crédito de artista, el canal no se asocia")
         credit = None

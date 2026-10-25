@@ -8,6 +8,7 @@ prueba en integración (S5-IT).
 from __future__ import annotations
 
 import asyncio
+import logging
 import uuid
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -18,6 +19,7 @@ from typing import Any
 from unittest.mock import AsyncMock
 
 import pytest
+from sqlalchemy.exc import SQLAlchemyError
 
 from melora.acquisition import bulk_drainer as module
 from melora.acquisition.bulk_drainer import BulkDrainer, BulkDrainSettings
@@ -37,7 +39,9 @@ from melora.acquisition.models import (
 from melora.identity.permission_store import EffectivePermissions, UnknownUserError
 from melora.identity.permissions import Permission
 from melora.audit.search_result_audit import SearchResultDailyCapReachedError
-from melora.catalog.materialization import NotOfficialVideoError
+from melora.catalog.materialization import NotOfficialVideoError, plan_materialization
+from melora.catalog.search_result_materialization import _plan_with_artist_credit
+from melora.providers.catalog import SongDetails
 from melora.matching.models import ResolutionState
 from melora.platform.errors import DatabaseUnavailableError
 from melora.matching.service import RequestedResolution
@@ -1272,6 +1276,138 @@ async def test_a_rotation_mid_turn_changes_the_next_provider_item(world: _World)
     await drainer.run_turn()
 
     assert identified == [first.item.track_id, third.item.track_id]
+
+
+async def test_an_item_already_processed_is_not_processed_again_if_the_reread_returns_it_first(
+    world: _World,
+) -> None:
+    user = world.register_user()
+    first, second, third = (
+        _provider_item(world, _identity_candidate(user, position=n)) for n in range(3)
+    )
+    for candidate in (first, second, third):
+        assert candidate.item.track_id is not None
+        world.resolutions[candidate.item.track_id] = _requested(ResolutionState.RESOLVED_AUTO)
+        world.admission[candidate.item.track_id] = _active_job(uuid.uuid4())
+    drainer = _drainer(world, batch=3)
+    identified: list[uuid.UUID] = []
+    original_request = drainer._resolution.request
+
+    async def request_and_reread_with_the_processed_one_first(**kwargs: Any) -> RequestedResolution:
+        identified.append(kwargs["track_id"])
+        # La relectura devuelve primero lo ya tratado (aún "debido" para la base).
+        world.provider_due[:] = [
+            first,
+            replace(third, item=replace(third.item, position=1)),
+            replace(second, item=replace(second.item, position=2)),
+        ]
+        return await original_request(**kwargs)
+
+    drainer._resolution.request = request_and_reread_with_the_processed_one_first  # type: ignore[method-assign]
+
+    await drainer.run_turn()
+
+    assert identified == [first.item.track_id, third.item.track_id, second.item.track_id]
+
+
+async def test_a_failed_reread_finishes_the_turn_with_the_old_list_and_warns(
+    world: _World, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    user = world.register_user()
+    items = [_provider_item(world, _identity_candidate(user, position=n)) for n in range(2)]
+    for candidate in items:
+        assert candidate.item.track_id is not None
+        world.resolutions[candidate.item.track_id] = _requested(ResolutionState.RESOLVED_AUTO)
+        world.admission[candidate.item.track_id] = _active_job(uuid.uuid4())
+    calls = 0
+    original_list = module.bulk_store.list_due_provider_items
+
+    async def list_then_fail(connection: Any, **kwargs: Any) -> list[DrainCandidate]:
+        nonlocal calls
+        calls += 1
+        if calls > 1:
+            raise SQLAlchemyError("relectura")
+        return await original_list(connection, **kwargs)
+
+    monkeypatch.setattr(module.bulk_store, "list_due_provider_items", list_then_fail)
+
+    with caplog.at_level(logging.WARNING, logger=module.__name__):
+        await _drainer(world, batch=2).run_turn()
+
+    assert calls >= 2
+    assert world.events.count("identify") == 2
+    assert any("releer" in record.getMessage() for record in caplog.records)
+
+
+class _NoOwnerEngine:
+    def connect(self) -> Any:
+        connection = AsyncMock()
+        connection.__aenter__.return_value = connection
+        connection.scalar.return_value = None
+        return connection
+
+
+class _CreditProvider:
+    def __init__(self, error: Exception) -> None:
+        self._error = error
+
+    async def get_first_artist_credit(self, video_id: str) -> None:
+        raise self._error
+
+
+def _use_the_real_artist_credit_step(
+    monkeypatch: pytest.MonkeyPatch, error: Exception
+) -> None:
+    plan = plan_materialization(
+        SongDetails(
+            video_id="vid",
+            title="Shallow",
+            author="Lady Gaga",
+            duration_s=215,
+            video_type="MUSIC_VIDEO_TYPE_ATV",
+            playability_status="OK",
+            channel_id="UC" + "g" * 22,
+        )
+    )
+
+    async def prepare(
+        engine: Any, provider: Any, details: Any, *, run_request: Any = None
+    ) -> object:
+        return await _plan_with_artist_credit(
+            _NoOwnerEngine(), _CreditProvider(error), plan, run_request  # type: ignore[arg-type]
+        )
+
+    monkeypatch.setattr(module, "prepare_materialization_plan", prepare)
+
+
+async def test_a_429_on_the_artist_credit_halts_the_provider(
+    world: _World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _materializable(world)
+    _use_the_real_artist_credit_step(monkeypatch, RateLimited("429"))
+    drainer = _drainer(world)
+    drainer._consecutive_rate_limits = 0
+
+    result = await drainer.run_turn()
+
+    assert result.provider_halted is True
+    assert drainer._consecutive_rate_limits == 1
+    assert "materialize" not in world.events
+
+
+async def test_another_provider_error_on_the_artist_credit_is_tolerated(
+    world: _World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _materializable(world)
+    _use_the_real_artist_credit_step(monkeypatch, UpstreamUnavailable("caído"))
+    drainer = _drainer(world)
+
+    result = await drainer.run_turn()
+
+    assert result.provider_halted is False
+    assert drainer._consecutive_rate_limits == 0
+    assert "materialize" in world.events
+    assert result.admitted == 1
 
 
 async def test_start_user_rotates_across_turns(world: _World) -> None:

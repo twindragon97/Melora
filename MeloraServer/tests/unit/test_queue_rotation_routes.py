@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 from uuid import UUID
 
 import httpx
+import pytest
 from fastapi import FastAPI
 
 from melora.acquisition.bulk_service import BulkNotFoundError
@@ -175,6 +176,15 @@ async def test_cuerpo_con_ambas_referencias_o_ninguna_422() -> None:
         ninguna = await client.post(_BULK_URL, json={"track_id": None})
         vacia = await client.post(_BULK_URL, json={"external_video_id": ""})
     assert (ambas.status_code, ninguna.status_code, vacia.status_code) == (422, 422, 422)
+    assert service.calls == []
+
+
+@pytest.mark.parametrize("video_id", ["abc def", "abc/def", "abc?x=1", "ábcdefghijk", "a" * 65])
+async def test_external_video_id_fuera_del_patron_422(video_id: str) -> None:
+    service = _FakeService()
+    async with _client(_app(service)) as client:
+        response = await client.post(_BULK_URL, json={"external_video_id": video_id})
+    assert response.status_code == 422
     assert service.calls == []
 
 
