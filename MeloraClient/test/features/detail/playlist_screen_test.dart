@@ -163,11 +163,11 @@ void main() {
         platformOverrideProvider.overrideWithValue(shell),
         playbackSchedulerProvider.overrideWithValue((_, _) {}),
         toastSchedulerProvider.overrideWithValue((_, _) {}),
-      // Las filas leen el like del controlador, que al construirse pide el
-      // resumen (M10 C4): sin doble usaría el Dio real.
-      librarySavesRepositoryProvider.overrideWithValue(
-        FakeLibrarySavesRepository(),
-      ),
+        // Las filas leen el like del controlador, que al construirse pide el
+        // resumen (M10 C4): sin doble usaría el Dio real.
+        librarySavesRepositoryProvider.overrideWithValue(
+          FakeLibrarySavesRepository(),
+        ),
 
         downloadTickSchedulerProvider.overrideWithValue((_, _) => () {}),
         importSchedulerProvider.overrideWithValue((_, _) {}),
@@ -277,6 +277,23 @@ void main() {
         expect(played.kind, PlaybackContextKind.playlist);
         expect(played.id, _playlistId);
       });
+
+      testWidgets(
+        'filas en Matching: la tarjeta dice «Matching…», no «Not on»',
+        (WidgetTester tester) async {
+          await pumpScreen(
+            tester,
+            shell: shell,
+            entries: <PlaylistEntry>[
+              _entry('i1', 't1', 'Uno', availability: Availability.matching),
+              _entry('i2', 't2', 'Dos', availability: Availability.matching),
+            ],
+          );
+
+          expect(find.text('2 Matching…'), findsOneWidget);
+          expect(find.textContaining('Not on'), findsNothing);
+        },
+      );
 
       testWidgets('vacía: enseña el estado vacío', (WidgetTester tester) async {
         await pumpScreen(

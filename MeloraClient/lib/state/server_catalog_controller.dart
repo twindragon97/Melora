@@ -187,6 +187,11 @@ TrackList _trackListFromAlbumDetail(AlbumDetailResponse response) {
       needsPick: response.downloadSummary.needsPick,
       failed: response.downloadSummary.failed,
       cancelled: response.downloadSummary.cancelled,
+      // El contrato no trae «matching»: se cuenta en las filas, o la tarjeta de
+      // estado las daría por «Not on your server».
+      matching: items
+          .where((TrackListItem i) => i.availability == Availability.matching)
+          .length,
     ),
     // Se lee del contrato (`track_list.supports_bulk_download`), no se infiere
     // de las filas.
@@ -833,11 +838,11 @@ class ServerCatalogController extends Notifier<ServerCatalogState> {
 /// aquí: fija `cancelled` a 0 y tiraría el contador real que manda el
 /// servidor -- ver el docstring de esa fábrica).
 ///
-/// Solo [Availability.available], `downloading`, `queued`, `needsPick` y
-/// `failed` tienen contador propio en [TrackListDownloadSummary]; `matching`
-/// y `notAvailable` no lo tienen (`notAvailable` es lo que sobra, se deriva
+/// Solo [Availability.available], `downloading`, `queued`, `needsPick`,
+/// `failed` y `matching` tienen contador propio en [TrackListDownloadSummary];
+/// `notAvailable` no lo tiene (es lo que sobra, se deriva
 /// en `_StatusCard`, nunca se guarda), así que una transición hacia o desde
-/// esos dos estados no mueve ningún contador -- que es justo lo que hace
+/// ese estado no mueve ningún contador -- que es justo lo que hace
 /// falta para que el resto siga cuadrando con `total`.
 ///
 /// `total` nunca cambia aquí: una pista que cambia de estado sigue siendo la
@@ -867,6 +872,8 @@ TrackListDownloadSummary _summaryAfterAvailabilityChange({
     // existir y la fila vuelve a `notAvailable` (docstring de la clase), así
     // que ninguna transición de disponibilidad lo toca aquí.
     cancelled: summary.cancelled,
+    matching:
+        summary.matching + _availabilityDelta(Availability.matching, from, to),
   );
 }
 

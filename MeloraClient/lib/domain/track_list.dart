@@ -243,6 +243,7 @@ class TrackListDownloadSummary {
     required this.needsPick,
     required this.failed,
     required this.cancelled,
+    this.matching = 0,
   });
 
   final int total;
@@ -253,6 +254,10 @@ class TrackListDownloadSummary {
   final int failed;
   final int cancelled;
 
+  /// Pistas con una solicitud en «Matching…». El servidor no manda este
+  /// contador en `download_summary`; por defecto es 0 y se deriva de las filas.
+  final int matching;
+
   /// Agrega los estados de [items]. Ver la nota de la clase sobre por qué
   /// `cancelled` siempre resulta 0 en esta derivación.
   factory TrackListDownloadSummary.from(List<TrackListItem> items) {
@@ -261,6 +266,7 @@ class TrackListDownloadSummary {
     int queued = 0;
     int needsPick = 0;
     int failed = 0;
+    int matching = 0;
 
     for (final TrackListItem item in items) {
       switch (item.availability) {
@@ -275,6 +281,7 @@ class TrackListDownloadSummary {
         case Availability.failed:
           failed++;
         case Availability.matching:
+          matching++;
         case Availability.notAvailable:
           break;
       }
@@ -288,6 +295,7 @@ class TrackListDownloadSummary {
       needsPick: needsPick,
       failed: failed,
       cancelled: 0,
+      matching: matching,
     );
   }
 
@@ -303,7 +311,8 @@ class TrackListDownloadSummary {
         other.queued == queued &&
         other.needsPick == needsPick &&
         other.failed == failed &&
-        other.cancelled == cancelled;
+        other.cancelled == cancelled &&
+        other.matching == matching;
   }
 
   @override
@@ -315,13 +324,14 @@ class TrackListDownloadSummary {
     needsPick,
     failed,
     cancelled,
+    matching,
   );
 
   @override
   String toString() =>
       'TrackListDownloadSummary(total: $total, available: $available, '
       'downloading: $downloading, queued: $queued, needsPick: $needsPick, '
-      'failed: $failed, cancelled: $cancelled)';
+      'failed: $failed, cancelled: $cancelled, matching: $matching)';
 }
 
 /// Una lista de pistas: álbum, playlist, mix, resultados de búsqueda...

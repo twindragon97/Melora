@@ -61,6 +61,20 @@ void main() {
     },
   );
 
+  test('TrackListDownloadSummary.from cuenta las filas en Matching aparte', () {
+    final TrackListDownloadSummary summary =
+        TrackListDownloadSummary.from(<TrackListItem>[
+          _itemWith(Availability.matching, 'm1'),
+          _itemWith(Availability.matching, 'm2'),
+          _itemWith(Availability.notAvailable, 'n1'),
+        ]);
+
+    expect(summary.total, 3);
+    expect(summary.matching, 2);
+    expect(summary.available, 0);
+    expect(summary.failed, 0);
+  });
+
   test('TrackListDownloadSummary.from con lista vacía da todo a cero', () {
     final TrackListDownloadSummary summary = TrackListDownloadSummary.from(
       const <TrackListItem>[],

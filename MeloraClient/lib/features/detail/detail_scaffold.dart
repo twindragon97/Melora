@@ -614,12 +614,14 @@ class _StatusCard extends StatelessWidget {
         s.downloading -
         s.queued -
         s.needsPick -
-        s.failed;
+        s.failed -
+        s.matching;
     final List<(Availability, int)> chips = <(Availability, int)>[
       (Availability.available, s.available),
       (Availability.downloading, s.downloading),
       (Availability.queued, s.queued),
       (Availability.needsPick, s.needsPick),
+      (Availability.matching, s.matching),
       (Availability.failed, s.failed),
       (Availability.notAvailable, notAvailable),
     ].where(((Availability, int) c) => c.$2 > 0).toList();
