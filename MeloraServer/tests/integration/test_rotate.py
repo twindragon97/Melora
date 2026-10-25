@@ -192,27 +192,31 @@ async def test_lo_que_esta_fuera_de_q_no_se_mueve_y_conserva_su_hueco(
     try:
         s = await _seed_bulk(test_db_env, services, app, 5)
         t = s.tracks
-        # t[1] pasa a `matching` (diferido por identidad): sale de Q y su posición
-        # (1) no se reparte.
+        # D-243: t[1] en «Matching…» (diferido por identidad) SÍ está en Q; t[3]
+        # «Paused by you» (solicitud propia pausada) queda fuera y conserva su hueco (3).
         await _owner_execute(
             test_db_env,
             "UPDATE bulk_download_item SET state = 'deferred', deferred_reason = 'identity' "
             "WHERE bulk_id = :b AND track_id = :t",
             {"b": s.bulk_id, "t": t[1]},
         )
+        await _owner_execute(
+            test_db_env,
+            "UPDATE job_requester SET state = 'paused' WHERE user_id = :u AND job_id = :j",
+            {"u": s.user, "j": s.jobs[t[3]]},
+        )
         before = await _positions(test_db_env, s.bulk_id)
 
-        response = await _rotate_bulk(app, s, t[3])
+        response = await _rotate_bulk(app, s, t[1])
 
         assert response.status_code == 200, response.text
         after = await _positions(test_db_env, s.bulk_id)
-        assert after[t[1]] == before[t[1]]
-        # Q = [t0, t2, t3, t4] con posiciones {0, 2, 3, 4} -> [t3, t4, t0, t2].
-        in_q = sorted(((p, k) for k, p in after.items() if k != t[1]))
-        assert [k for _, k in in_q] == [t[3], t[4], t[0], t[2]]
-        assert sorted(p for p, _ in in_q) == sorted(
-            before[k] for k in t if k != t[1]
-        )
+        assert after[t[3]] == before[t[3]]
+        # Q = [t0, t1, t2, t4] con posiciones {0, 1, 2, 4} -> [t1, t2, t4, t0].
+        in_q = sorted(((p, k) for k, p in after.items() if k != t[3]))
+        assert [k for _, k in in_q] == [t[1], t[2], t[4], t[0]]
+        assert after[t[1]] == min(before.values())
+        assert sorted(p for p, _ in in_q) == sorted(before[k] for k in t if k != t[3])
     finally:
         await services.dispose()
 
@@ -321,7 +325,7 @@ async def test_una_fila_suelta_da_409_not_in_bulk(test_db_env: Settings) -> None
         await services.dispose()
 
 
-async def test_matching_da_409_not_queued_por_la_ruta_de_lote(test_db_env: Settings) -> None:
+async def test_matching_rota_por_la_ruta_de_lote_y_queda_la_primera(test_db_env: Settings) -> None:
     services = _Services(test_db_env)
     app = create_app()
     try:
@@ -336,10 +340,114 @@ async def test_matching_da_409_not_queued_por_la_ruta_de_lote(test_db_env: Setti
 
         response = await _rotate_bulk(app, s, extra)
 
+        assert response.status_code == 200, response.text
+        after = await _positions(test_db_env, s.bulk_id)
+        assert after[extra] == min(before.values())
+        assert await _revision(test_db_env, s.bulk_id) == revision_before + 1
+    finally:
+        await services.dispose()
+
+
+async def test_paused_by_you_da_409_not_queued_por_la_ruta_de_lote(test_db_env: Settings) -> None:
+    services = _Services(test_db_env)
+    app = create_app()
+    try:
+        s = await _seed_bulk(test_db_env, services, app, 3)
+        await _owner_execute(
+            test_db_env,
+            "UPDATE job_requester SET state = 'paused' WHERE user_id = :u AND job_id = :j",
+            {"u": s.user, "j": s.jobs[s.tracks[1]]},
+        )
+        before = await _positions(test_db_env, s.bulk_id)
+        revision_before = await _revision(test_db_env, s.bulk_id)
+
+        response = await _rotate_bulk(app, s, s.tracks[1])
+
         assert response.status_code == 409, response.text
         assert response.json()["code"] == "conflict.not_queued"
         assert await _positions(test_db_env, s.bulk_id) == before
         assert await _revision(test_db_env, s.bulk_id) == revision_before
+    finally:
+        await services.dispose()
+
+
+# --- 4. D-243: rotar por `external_video_id` --------------------------------------------
+
+
+async def _external_matching(settings, bulk_id, video_id="vidext1", position=10):
+    await _insert_item(
+        settings, bulk_id, position, state="deferred", deferred_reason="identity",
+        external_video_id=video_id, display_snapshot={"title": "Ext", "artists": ["A"]},
+    )
+
+
+def _rotate_external(app, seeded, video_id):
+    return _post(
+        app, seeded.headers, f"{_BULKS}/{seeded.bulk_id}/rotate",
+        {"external_video_id": video_id},
+    )
+
+
+async def _external_position(settings, bulk_id, video_id) -> int:
+    rows = await _owner_rows(
+        settings,
+        "SELECT position FROM bulk_download_item WHERE bulk_id = :b AND external_video_id = :e",
+        {"b": bulk_id, "e": video_id},
+    )
+    return rows[0]["position"]
+
+
+async def test_rotar_una_externa_en_matching_por_external_video_id(test_db_env: Settings) -> None:
+    services = _Services(test_db_env)
+    app = create_app()
+    try:
+        s = await _seed_bulk(test_db_env, services, app, 3)
+        await _external_matching(test_db_env, s.bulk_id)
+        before = await _positions(test_db_env, s.bulk_id)
+        revision_before = await _revision(test_db_env, s.bulk_id)
+
+        response = await _rotate_external(app, s, "vidext1")
+
+        assert response.status_code == 200, response.text
+        assert response.json()["revision"] == revision_before + 1
+        assert await _revision(test_db_env, s.bulk_id) == revision_before + 1
+        assert await _external_position(test_db_env, s.bulk_id, "vidext1") == min(before.values())
+        rows = await _get(app, s.headers, f"{_DOWNLOADS}?view=rows")
+        external = [r for r in rows.json()["items"] if r["external_video_id"] == "vidext1"]
+        assert len(external) == 1
+        assert external[0]["row_state"] == "matching"
+        assert external[0]["reprioritizable"] is True
+        assert external[0]["bulk_id"] == str(s.bulk_id)
+        assert external[0]["queue_position"] is None
+    finally:
+        await services.dispose()
+
+
+async def test_rotar_exige_exactamente_un_identificador_y_404_si_no_es_del_lote(
+    test_db_env: Settings,
+) -> None:
+    services = _Services(test_db_env)
+    app = create_app()
+    try:
+        s = await _seed_bulk(test_db_env, services, app, 3)
+        await _external_matching(test_db_env, s.bulk_id)
+        before = await _positions(test_db_env, s.bulk_id)
+        revision_before = await _revision(test_db_env, s.bulk_id)
+        url = f"{_BULKS}/{s.bulk_id}/rotate"
+
+        both = await _post(
+            app, s.headers, url,
+            {"track_id": str(s.tracks[1]), "external_video_id": "vidext1"},
+        )
+        neither = await _post(app, s.headers, url, {})
+        unknown = await _rotate_external(app, s, "no-esta-en-el-lote")
+
+        assert both.status_code == 422, both.text
+        assert neither.status_code == 422, neither.text
+        assert unknown.status_code == 404, unknown.text
+        assert await _positions(test_db_env, s.bulk_id) == before
+        assert await _revision(test_db_env, s.bulk_id) == revision_before
+        assert await _external_position(test_db_env, s.bulk_id, "vidext1") == 10
     finally:
         await services.dispose()
 
