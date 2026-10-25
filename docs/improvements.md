@@ -1291,6 +1291,20 @@ implementación») que no bloquean el paquete. Las que se arreglaron están en F
       (sólo se compara con filas guardadas).
     - Desde X6b, un 429 en el crédito de artista durante un clic de búsqueda da 503 con Retry-After en
       vez de crear el artista sin canal: decidido, igual que un 429 en `get_song_details`.
+23. **El vid en la fila del job (X10-X14, 2026-10-25), bajas aceptadas.** Arreglan el parpadeo de 2-4 s
+    «Not on your server» + Download al identificarse cada pista de un álbum externo (visto en el emulador).
+    Quedan sin cubrir, raros:
+    - **Colisión:** `_finish_colliding_item` admite la pista sin darle `track_id` al item, así que su vid
+      no se siembra y esa fila externa todavía puede parpadear.
+    - **Un item `failed` listado gana a la siembra:** sus vids se registran con `setdefault` antes que
+      `video_ids_by_track`, así que con un `failed` y un `active` de lotes distintos para la misma pista
+      gana el vid del fallido y la fila del `active` parpadea (X14 lo midió).
+    - **Dos `active` de lotes distintos** para la misma clave: gana el más nuevo.
+    - `list_own_failed_jobs` no tiene cota temporal; con decenas de miles de fallos el `IN :track_ids`
+      expandido rozaría el límite de parámetros de asyncpg (auditoría, sólo afecta a ese usuario). Pasar
+      un único array (`= ANY(:ids)`) o acotar los fallidos.
+    - La prueba del delta de tiempo real (que el upsert lleve el vid) no se escribió; X14 compara los
+      cuerpos de fila de REST y de `read_user`.
 
 ## Dudosos, que el owner decida si son mejoras
 
