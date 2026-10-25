@@ -52,10 +52,12 @@ from melora.providers.catalog import (
     CandidateTrack,
     ExternalArtistRef,
     GenreKey,
+    ImageRef,
     SearchKind,
     SongDetails,
     resolve_language,
 )
+from melora.providers.artwork_url import strip_size_suffix
 from melora.providers.errors import (
     ProviderError,
     RateLimited,
@@ -410,6 +412,7 @@ class YouTubeMusicCatalogProvider:
                 year=_year(raw.get("year")),
                 tracks=tracks,
                 audio_playlist_id=_audio_playlist_id(raw.get("audioPlaylistId")),
+                images=_images_from(raw.get("thumbnails")),
             )
 
     async def get_album_audio_tracks(
@@ -477,7 +480,7 @@ class YouTubeMusicCatalogProvider:
     async def get_artist(
         self, browse_id: str, *, language: str = DEFAULT_LANGUAGE
     ) -> ArtistPage:
-        """La página de un artista (M7 S20). Sin miniaturas (Q8).
+        """La página de un artista (M7 S20); lleva las imágenes normalizadas (M27).
 
         `browse_id` inválido lanza `UpstreamChanged` **sin llamar** a ytmusicapi.
 
@@ -530,6 +533,7 @@ class YouTubeMusicCatalogProvider:
                     for row in _section_rows(raw, "related")
                     if (artist := _related_artist_from_row(row)) is not None
                 ),
+                images=_images_from(raw.get("thumbnails")),
             )
 
     async def _call(self, operation: Callable[[], _T], *, what: str) -> _T:
@@ -866,7 +870,34 @@ def _related_artist_from_row(row: dict[str, Any]) -> ExternalArtistRef | None:
     name = _text(row.get("title"))
     if browse_id is None or not _ARTIST_BROWSE_ID_PATTERN.fullmatch(browse_id) or not name:
         return None
-    return ExternalArtistRef(browse_id=browse_id, name=name)
+    return ExternalArtistRef(
+        browse_id=browse_id, name=name, images=_images_from(row.get("thumbnails"))
+    )
+
+
+def _images_from(raw: Any) -> tuple[ImageRef, ...]:
+    """Las miniaturas del proveedor que el normalizador acepta (m27 §1.1).
+
+    Lo que no es una lista de objetos con `url`, o cuya URL el normalizador
+    rechaza, se descarta sin error: una imagen mala no tumba la página.
+    """
+    if not isinstance(raw, list):
+        return ()
+    images: list[ImageRef] = []
+    for item in raw:
+        if not isinstance(item, dict):
+            continue
+        url = item.get("url")
+        if not isinstance(url, str) or strip_size_suffix(url) is None:
+            continue
+        images.append(
+            ImageRef(url=url, width=_dimension(item.get("width")), height=_dimension(item.get("height")))
+        )
+    return tuple(images)
+
+
+def _dimension(raw: Any) -> int | None:
+    return raw if isinstance(raw, int) and not isinstance(raw, bool) and raw > 0 else None
 
 
 def _album_ref_from_row(row: dict[str, Any]) -> AlbumRef | None:
@@ -891,6 +922,7 @@ def _album_ref_from_row(row: dict[str, Any]) -> AlbumRef | None:
         # D-108 quería cerrar.
         artists=_artist_names_from(row.get("artists")),
         year=_year(row.get("year")),
+        images=_images_from(row.get("thumbnails")),
     )
 
 
@@ -907,7 +939,9 @@ def _external_artist_from_row(row: dict[str, Any]) -> ExternalArtistRef | None:
     name = _text(row.get("artist"))
     if not name:
         return None
-    return ExternalArtistRef(browse_id=browse_id, name=name)
+    return ExternalArtistRef(
+        browse_id=browse_id, name=name, images=_images_from(row.get("thumbnails"))
+    )
 
 
 def _artist_names_from(raw: Any) -> tuple[str, ...]:

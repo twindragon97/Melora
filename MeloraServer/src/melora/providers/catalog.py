@@ -113,6 +113,19 @@ class CandidateTrack:
 
 
 @dataclass(frozen=True, slots=True)
+class ImageRef:
+    """Una imagen que el proveedor ofrece: URL y dimensiones, nunca bytes.
+
+    Sólo se construye con URLs que el normalizador acepta (host permitido,
+    https). `width`/`height` son `None` si el proveedor no los da.
+    """
+
+    url: str
+    width: int | None = None
+    height: int | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class AlbumRef:
     """Un álbum en los resultados de búsqueda, antes de pedir su contenido.
 
@@ -133,6 +146,7 @@ class AlbumRef:
     title: str
     artists: tuple[str, ...] = ()
     year: int | None = None
+    images: tuple[ImageRef, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -146,6 +160,7 @@ class ExternalArtistRef:
 
     browse_id: str
     name: str
+    images: tuple[ImageRef, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -160,6 +175,7 @@ class AlbumDetail:
     # Lista "OLAK5uy_..." con las grabaciones de audio (ATV) del álbum
     # (ADR-0021 §1). `None` si el proveedor no la da o no tiene la forma.
     audio_playlist_id: str | None = None
+    images: tuple[ImageRef, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -181,6 +197,7 @@ class ArtistPage:
     albums: tuple[AlbumRef, ...] = ()
     singles: tuple[AlbumRef, ...] = ()
     related: tuple[ExternalArtistRef, ...] = ()
+    images: tuple[ImageRef, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
