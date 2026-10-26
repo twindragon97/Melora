@@ -8,6 +8,7 @@ library;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../domain/server_artwork.dart';
+import 'session_ending.dart';
 
 class ArtworkStore extends Notifier<Map<String, ServerArtwork>> {
   /// Ids del más antiguo al más reciente en uso. Es aparte del estado porque
@@ -42,7 +43,9 @@ class ArtworkStore extends Notifier<Map<String, ServerArtwork>> {
     // `invalidate` reconstruye de forma perezosa: leer `state` ejecuta antes la
     // reconstrucción pendiente (y con ella el incremento de [_epoch]).
     state;
-    if (expectedEpoch != _epoch) return false;
+    if (expectedEpoch != _epoch || ref.read(sessionEndingProvider)) {
+      return false;
+    }
     mergeAll(incoming);
     return true;
   }
@@ -62,6 +65,9 @@ class ArtworkStore extends Notifier<Map<String, ServerArtwork>> {
   void merge(ServerArtwork incoming) => mergeAll(<ServerArtwork>[incoming]);
 
   void mergeAll(Iterable<ServerArtwork> incoming) {
+    // CF14: con el cierre en curso las carátulas que llegan son del usuario que
+    // sale y no deben volver a llenar el almacén.
+    if (ref.read(sessionEndingProvider)) return;
     final Map<String, ServerArtwork> next = Map<String, ServerArtwork>.of(
       state,
     );

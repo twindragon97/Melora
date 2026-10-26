@@ -36,6 +36,7 @@ import 'artwork_providers.dart';
 import 'artwork_realtime_sync.dart';
 import 'artwork_store.dart';
 import 'artwork_ticket_renewer.dart';
+import 'session_ending.dart';
 import 'download_sync_store.dart';
 import 'realtime_channel_controller.dart';
 import 'server_downloads_controller.dart';
@@ -828,6 +829,10 @@ class SessionController extends Notifier<SessionState>
       // La sesión privada es de quien la activó (D-172): quien entra después
       // no debe heredar el «no registrar» del anterior.
       ..invalidate(privateSessionControllerProvider)
+      // Segunda pasada (CF14): `_clearStoredCredentials` ya hizo estas tres
+      // invalidaciones al empezar el cierre, bajo la bandera de cierre. Aquí se
+      // repiten para vaciar lo que la ventana pudiera haber reconstruido y
+      // para los caminos que no pasan por ella (`changeServer`).
       // R-L1: ids pendientes y tickets de carátula son del usuario anterior.
       ..invalidate(artworkStoreProvider)
       // H-2: un lote encolado no debe salir tras el cierre ni arrastrar el
@@ -857,6 +862,8 @@ class SessionController extends Notifier<SessionState>
       errorMessage: errorMessage,
       activeSessions: const <Session>[],
     );
+    // CF14: ya no hay usuario viejo; el siguiente inicio de sesión funciona.
+    ref.read(sessionEndingProvider.notifier).set(isEnding: false);
   }
 
   /// Cierre de sesión pedido por el usuario (Ajustes → "Sign out", §8.5):
@@ -888,11 +895,16 @@ class SessionController extends Notifier<SessionState>
   /// secreto de la sesión y su fallo no debe impedir salir: lo peor que pasa
   /// es que quedan archivos hasta el tope de la caché.
   Future<void> _clearStoredCredentials() async {
-    // RA3-1 / RA4-1: antes de cualquier espera nada que pueda pedir o escribir
-    // carátulas del usuario viejo puede ejecutarse ni construirse. Con el
-    // almacén vacío `resolveUrl` da `null`, así que un cargador reconstruido
-    // por una portada montada no tiene nada que descargar; el sincronizador
-    // en tiempo real también se reinicia.
+    // CF14 (RA5-1): la bandera se pone síncronamente, antes de la primera
+    // espera, y la baja `_resetToAuthRequired` (o el fallo del borrado). Hasta
+    // entonces `state.user` y los tokens siguen siendo del usuario que sale, y
+    // lo que la bandera garantiza es exactamente esto: el cargador de
+    // carátulas es `null`, el almacén ignora `merge`/`mergeAll`/
+    // `mergeAllIfEpoch`, la sincronización en tiempo real no se suscribe y el
+    // renovador no envía nada. NO garantiza que nada más corra: el canal en
+    // tiempo real y el resto de controladores siguen vivos hasta el reinicio.
+    // No se persiste, así que un cierre interrumpido no deja bandera obsoleta.
+    ref.read(sessionEndingProvider.notifier).set(isEnding: true);
     ref.container
       ..invalidate(artworkRealtimeSyncProvider)
       ..invalidate(artworkStoreProvider)
@@ -901,15 +913,26 @@ class SessionController extends Notifier<SessionState>
     if (ref.exists(artworkDiskCacheProvider)) {
       ref.read(artworkDiskCacheProvider).value?.cancelPendingWrites();
     }
-    // `tokenStore.clear()` va antes de que la fase pase a `authRequired`: si
-    // la app muere a mitad, el próximo arranque no debe entrar como el viejo.
-    await ref.read(tokenStoreProvider).clear();
+    try {
+      // `tokenStore.clear()` va antes de que la fase pase a `authRequired`: si
+      // la app muere a mitad, el próximo arranque no debe entrar como el viejo.
+      await ref.read(tokenStoreProvider).clear();
+    } catch (_) {
+      // Sin reinicio posterior la sesión sigue viva: no debe quedar la bandera.
+      ref.read(sessionEndingProvider.notifier).set(isEnding: false);
+      rethrow;
+    }
     await _sweepArtworkDisk();
   }
 
   /// Borra la caché de carátulas en disco. No bloquea la salida si falla.
-  /// Se llama también al final del cierre (barrido final, RA4-1).
+  /// Se llama también al final del cierre (barrido final, RA4-1). Sube antes la
+  /// generación de la caché: defensa en profundidad para toda escritura que ya
+  /// estuviera en vuelo (CF14), porque el borrado del directorio no la sube.
   Future<void> _sweepArtworkDisk() async {
+    if (ref.exists(artworkDiskCacheProvider)) {
+      ref.read(artworkDiskCacheProvider).value?.cancelPendingWrites();
+    }
     try {
       await ref.read(artworkCacheClearerProvider)();
     } catch (_) {
@@ -1173,6 +1196,9 @@ class SessionController extends Notifier<SessionState>
       case RefreshSessionEnded():
         // 401 de cualquier clase: "es lo normal tras 90 días", sin aviso.
         await _clearStoredCredentials();
+        // Al arrancar no hay usuario ni carátulas, y aquí no hay reinicio que
+        // baje la bandera de cierre (CF14).
+        ref.read(sessionEndingProvider.notifier).set(isEnding: false);
         state = state.copyWith(rememberDevice: false);
       case RefreshUnavailable():
         // R-C6: sin respuesta, la credencial se conserva y se explica que

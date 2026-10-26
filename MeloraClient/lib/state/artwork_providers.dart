@@ -12,6 +12,7 @@ import 'artwork_realtime_sync.dart';
 import 'artwork_store.dart';
 import 'realtime_channel_controller.dart';
 import 'session_controller.dart';
+import 'session_ending.dart';
 
 /// Perfiles de carátula que publicó el handshake del servidor de la sesión
 /// (`artwork_profiles`). Vacío sin servidor o si no los anuncia: sin perfiles
@@ -52,6 +53,8 @@ final FutureProvider<ArtworkDiskCache> artworkDiskCacheProvider =
 /// hay perfiles y caché; sin él no se piden imágenes.
 final Provider<ArtworkLoader?> artworkLoaderProvider = Provider<ArtworkLoader?>(
   (Ref ref) {
+    // CF14: con el cierre en curso no se descarga nada del usuario que sale.
+    if (ref.watch(sessionEndingProvider)) return null;
     if (ref.watch(artworkProfilesProvider).isEmpty) return null;
     final ArtworkDiskCache? cache = ref.watch(artworkDiskCacheProvider).value;
     final String? baseUrl = ref.watch(

@@ -15,6 +15,7 @@ import 'package:melora_client/state/artwork_realtime_sync.dart';
 import 'package:melora_client/state/artwork_store.dart';
 import 'package:melora_client/state/realtime_channel_controller.dart';
 import 'package:melora_client/state/session_controller.dart';
+import 'package:melora_client/state/session_ending.dart';
 
 import '../support/fake_signed_in_session.dart';
 import '../support/realtime_fakes.dart';
@@ -109,6 +110,32 @@ void main() {
     );
     expect(store().lookup('a1')!.state, ServerArtworkState.available);
     expect(store().lookup('a1')!.blurhash, 'LEHV6n');
+  });
+
+  RealtimeEvent changedEvent() => parseRealtimeEvent(
+    'artwork.changed',
+    envelope(<Object?>[
+      <String, Object?>{'artwork_id': 'a1', 'state': 'available'},
+    ]),
+  )!;
+
+  test('CF14 (RA5-3): un artwork.changed tras reiniciar el almacen no se '
+      'fusiona en el almacen nuevo', () async {
+    container.invalidate(artworkStoreProvider);
+    await emit(changedEvent());
+    expect(store().lookup('a1'), isNull);
+    expect(container.read(artworkStoreProvider), isEmpty);
+  });
+
+  test('CF14: con el cierre en curso la sincronizacion no se suscribe y el '
+      'evento no se fusiona', () async {
+    container.read(sessionEndingProvider.notifier).set(isEnding: true);
+    container.read(artworkRealtimeSyncProvider);
+    await pumpEventQueue();
+    expect(_FakeChannelController.controller.hasListener, isFalse);
+
+    await emit(changedEvent());
+    expect(store().lookup('a1'), isNull);
   });
 
   test('un elemento mal formado se salta y el resto se fusiona', () {

@@ -29,6 +29,7 @@ import 'artwork_store.dart';
 import 'artwork_tickets_provider.dart';
 import 'realtime_channel_controller.dart';
 import 'session_controller.dart';
+import 'session_ending.dart';
 
 /// Tope de ids de la relectura al reconectar (§3.6).
 const int kArtworkRereadLimit = 200;
@@ -63,6 +64,9 @@ class ArtworkRealtimeSync extends Notifier<void> {
       sessionControllerProvider.select((SessionState s) => s.user?.id),
     );
     if (userId == null) return;
+    // CF14: con el cierre en curso `user.id` sigue siendo el del usuario que
+    // sale; no se suscribe a su canal.
+    if (ref.watch(sessionEndingProvider)) return;
     // Igual que `DownloadSyncStore`: leer el estado reconstruye el canal
     // antes de pedir `events`.
     ref.read(realtimeChannelControllerProvider);

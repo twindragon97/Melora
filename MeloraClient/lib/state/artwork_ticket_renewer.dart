@@ -25,6 +25,7 @@ import '../data/api/artwork_tickets.dart';
 import '../domain/server_artwork.dart';
 import 'artwork_tickets_provider.dart';
 import 'session_controller.dart';
+import 'session_ending.dart';
 
 /// Un ticket que caduca en menos que esto se renueva al usarlo.
 const Duration kArtworkRenewalLeadTime = Duration(hours: 1);
@@ -114,6 +115,10 @@ final Provider<ArtworkTicketRenewer> artworkTicketRenewerProvider =
       final ArtworkTicketRenewer renewer = ArtworkTicketRenewer(
         now: ref.watch(artworkRenewalClockProvider),
         renew: (List<String> ids) async {
+          // CF14: con el cierre en curso no se renueva nada.
+          if (ref.read(sessionEndingProvider)) {
+            return const ArtworkRenewalFailure(ArtworkRenewalErrorCode.network);
+          }
           final String? baseUrl = ref
               .read(sessionControllerProvider)
               .server

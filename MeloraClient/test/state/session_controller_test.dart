@@ -52,6 +52,7 @@ import 'package:melora_client/state/private_session_controller.dart';
 import 'package:melora_client/state/search_query_controller.dart';
 import 'package:melora_client/state/realtime_channel_controller.dart';
 import 'package:melora_client/state/session_controller.dart';
+import 'package:melora_client/state/session_ending.dart';
 import 'package:melora_client/state/toast_controller.dart';
 import 'package:melora_client/state/ui_flags_controller.dart';
 import 'package:melora_client/ui/strings/app_strings.dart';
@@ -1663,6 +1664,82 @@ void main() {
 
       expect(merged, isFalse);
       expect(c.read(artworkStoreProvider), isEmpty);
+    });
+
+    test('CF14 (RA5-1): una respuesta de biblioteca que llega en la ventana '
+        'del cierre no rellena el almacén ni habilita el cargador', () async {
+      final _HeldClearTokenStore tokenStore = _HeldClearTokenStore();
+      final ProviderContainer c = await signedIn(tokenStore: tokenStore);
+      final Future<void> ending = c
+          .read(sessionControllerProvider.notifier)
+          .onSessionEnded();
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+
+      // Como un controlador de biblioteca cuya guarda aún vale.
+      c.read(artworkStoreProvider.notifier).mergeAll(<ServerArtwork>[
+        _artworkWithTicket(idA, expiresAt: DateTime.utc(2030)),
+      ]);
+      expect(c.read(artworkStoreProvider), isEmpty);
+      final ArtworkLoader? loaderDuring = c.read(artworkLoaderProvider);
+      expect(loaderDuring, isNull);
+
+      tokenStore.release();
+      await ending;
+
+      expect(c.read(artworkStoreProvider), isEmpty);
+      expect(bytesAdapter.requested, isEmpty);
+      expect(_artworkFilesIn(cacheDirectory), isEmpty);
+    });
+
+    test('CF14: la bandera de cierre baja al volver a authRequired y B puede '
+        'entrar y cargar', () async {
+      final ProviderContainer c = await signedIn();
+      await c.read(sessionControllerProvider.notifier).onSessionEnded();
+      expect(c.read(sessionEndingProvider), isFalse);
+
+      await signIn(c);
+      c
+          .read(artworkStoreProvider.notifier)
+          .merge(_artworkWithTicket(idB, expiresAt: DateTime.utc(2030)));
+      expect(c.read(artworkStoreProvider), isNotEmpty);
+      expect(c.read(artworkLoaderProvider), isNotNull);
+    });
+
+    test('CF14 (RA5-1a): una descarga empezada en la ventana y acabada tras '
+        'el reinicio no deja ficheros', () async {
+      final Completer<void> release = Completer<void>();
+      bytesAdapter = _ArtworkAdapter((RequestOptions _) async {
+        await release.future;
+        return ResponseBody.fromBytes(
+          <int>[1, 2, 3],
+          200,
+          headers: <String, List<String>>{},
+        );
+      });
+      final _HeldClearTokenStore tokenStore = _HeldClearTokenStore();
+      final ProviderContainer c = await signedIn(tokenStore: tokenStore);
+      final Future<void> ending = c
+          .read(sessionControllerProvider.notifier)
+          .onSessionEnded();
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      // El proveedor ya no entrega cargador en la ventana: se construye uno a
+      // mano sobre la misma caché, que captura la generación ya subida.
+      final ArtworkLoader windowLoader = ArtworkLoader(
+        cache: c.read(artworkDiskCacheProvider).requireValue,
+        client: c.read(artworkBytesClientProvider),
+        resolveUrl: (String id, String profile) =>
+            '$_serverUrl/api/v1/media/artwork/$id/$profile?ticket=a',
+      );
+      final Future<ArtworkLoadResult> inFlight = windowLoader.load(idA, 'p1');
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+
+      tokenStore.release();
+      await ending;
+      release.complete();
+      await inFlight;
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+
+      expect(_artworkFilesIn(cacheDirectory), isEmpty);
     });
   });
 
