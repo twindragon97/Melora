@@ -63,6 +63,8 @@ MAX_PENDING_THUMBNAILS: Final = 2000
 MAX_THUMBNAILS_PER_SESSION: Final = 48
 WRITER_FLUSH_SECONDS: Final = 0.25
 WRITER_BATCH_SIZE: Final = 50
+# La especificación no fija tope; diez lotes de margen.
+WRITER_MAX_PENDING: Final = 500
 RECENT_FAILURE_SECONDS: Final = 600.0
 MAX_REMEMBERED_FAILURES: Final = 4096
 
@@ -108,8 +110,10 @@ class BlurhashBatchWriter:
         flush_seconds: float = WRITER_FLUSH_SECONDS,
         batch_size: int = WRITER_BATCH_SIZE,
         on_flushed: Callable[[], None] | None = None,
+        max_pending: int = WRITER_MAX_PENDING,
     ) -> None:
         self._store = store
+        self._max_pending = max_pending
         self._flush_seconds = flush_seconds
         self._batch_size = batch_size
         # Despierta al paso 2 en cuanto termina un lote del paso 1 (§1.5).
@@ -132,6 +136,10 @@ class BlurhashBatchWriter:
 
     def submit(self, artwork_id: UUID, blurhash: str) -> None:
         self._pending[artwork_id] = blurhash
+        # Con la base caída los envíos superan a los lotes: se suelta lo más antiguo
+        # (el paso 2 lo recalcula) en vez de crecer sin límite.
+        while len(self._pending) > self._max_pending:
+            del self._pending[next(iter(self._pending))]
         if len(self._pending) >= self._batch_size:
             self._is_full.set()
 
@@ -147,13 +155,24 @@ class BlurhashBatchWriter:
         except DatabaseUnavailableError:
             logger.warning("No se guardó un lote de %d BlurHash de miniatura", len(batch))
         if self._on_flushed is not None:
-            self._on_flushed()
+            try:
+                self._on_flushed()
+            except Exception as exc:
+                logger.error("Falló el aviso de lote de BlurHash (%s)", type(exc).__name__)
 
     async def _run(self) -> None:
+        # Un fallo no mata el bucle: sin él `_pending` crecería y ningún BlurHash
+        # de miniatura se escribiría hasta reiniciar (R-M2). El lote fallido se
+        # descarta; el paso 2 vuelve a calcularlo.
         while True:
             with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(self._is_full.wait(), self._flush_seconds)
-            await self.flush()
+            try:
+                await self.flush()
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                logger.error("Falló un lote de BlurHash de miniatura (%s)", type(exc).__name__)
 
 
 @dataclass(slots=True)
