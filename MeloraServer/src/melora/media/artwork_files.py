@@ -93,11 +93,22 @@ def publish_temp_file(temp_path: Path, destination: Path) -> bool:
     porque exista.
     """
     destination.parent.mkdir(parents=True, exist_ok=True)
-    if destination.is_file() and filecmp.cmp(temp_path, destination, shallow=False):
+    if _destination_matches(temp_path, destination):
         temp_path.unlink(missing_ok=True)
         return False
     os.replace(temp_path, destination)
     return True
+
+
+def _destination_matches(temp_path: Path, destination: Path) -> bool:
+    """`True` si el destino existe y es idéntico al temporal. Si el janitor lo borra entre
+    la comprobación y la comparación cuenta como ausente (M27 H3), no como error."""
+    if not destination.is_file():
+        return False
+    try:
+        return filecmp.cmp(temp_path, destination, shallow=False)
+    except FileNotFoundError:
+        return False
 
 
 def sweep_orphan_temp_files(root: Path) -> int:

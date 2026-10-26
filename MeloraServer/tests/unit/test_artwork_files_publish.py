@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import filecmp
 from pathlib import Path
+
+import pytest
 
 from melora.media.artwork_files import publish_temp_file, write_temp_file
 
@@ -58,6 +61,26 @@ def test_un_destino_vacio_se_sustituye(tmp_path: Path) -> None:
     publish_temp_file(temp, destination)
 
     assert destination.read_bytes() == _CONTENT
+
+
+def test_un_destino_que_desaparece_durante_la_comparacion_se_publica(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    destination = _destination(tmp_path)
+    destination.parent.mkdir(parents=True)
+    destination.write_bytes(_CONTENT[:10])
+    temp = write_temp_file(tmp_path, _CONTENT)
+
+    def janitor_deletes_then_compare_fails(*_args: object, **_kwargs: object) -> bool:
+        destination.unlink()
+        raise FileNotFoundError(str(destination))
+
+    monkeypatch.setattr(filecmp, "cmp", janitor_deletes_then_compare_fails)
+
+    assert publish_temp_file(temp, destination) is True
+
+    assert destination.read_bytes() == _CONTENT
+    assert not temp.exists()
 
 
 def test_un_destino_del_mismo_tamano_pero_distinto_se_sustituye(tmp_path: Path) -> None:
