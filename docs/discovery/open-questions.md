@@ -4205,3 +4205,17 @@ Hallazgo N3 de `docs/quality/m27-rereview-client.md`: sin canal en tiempo real, 
 `pending` o `429` la portada **no** se marca como fallida y la ventana de brillo ya abierta sigue corriendo
 con su tope de 5 s de siempre (no se reenciende). Sólo un fallo definitivo, o agotar los intentos, deja el
 BlurHash quieto. Es lo que hacen Spotify y las demás apps: el indicador dura mientras se sigue cargando.
+
+### D-251 · Las carátulas de lo que ya está en el servidor se rellenan al arrancar (2026-10-26, decidida)
+
+En la prueba de M27 el owner vio que las canciones, artistas y álbumes que ya tenía en su servidor no
+mostraban carátula. Causa medida: el relleno perezoso (S-bf2) sólo se encola al servir una página, a una
+entidad cada ~2 s, y los álbumes del catálogo estaban excluidos. El owner elige: **al arrancar el
+servidor, encolar en segundo plano todo lo que aún no tiene carátula**, con el mismo ritmo y freno; lo
+que se sirve en una página pasa delante. Los álbumes toman la carátula de su pista (F10).
+
+### D-252 · Una carátula que llega con la página abierta aparece sola (2026-10-26, decidida)
+
+Si una fila se sirvió sin carátula y el relleno se la encuentra después, el cliente la muestra **sin salir
+y volver**, con el fundido de siempre, avisado por el canal en tiempo real. Es lo que se espera de
+Spotify. El diseño concreto (qué evento y a quién) lo fija el orquestador antes de implementarlo.
