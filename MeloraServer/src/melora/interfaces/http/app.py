@@ -121,6 +121,7 @@ from melora.interfaces.http.routes.external_library import build_external_librar
 from melora.interfaces.http.routes.external_pages import build_external_pages_router
 from melora.platform.config import (
     load_acquisition_settings,
+    load_artwork_storage_limits,
     load_bulk_drain_settings,
     load_external_search_settings,
     load_matching_settings,
@@ -142,7 +143,12 @@ from melora.interfaces.http.routes.matching import build_matching_router
 from melora.interfaces.http.routes.me import build_me_router
 from melora.interfaces.http.routes.media_audio import build_media_audio_router
 from melora.interfaces.http.routes.media_tickets import build_media_tickets_router
+from melora.media.artwork_fetch_store import ArtworkFetchStore
+from melora.media.artwork_ingest import ArtworkFetcher
 from melora.media.artwork_ticket_authorizer import ArtworkTicketAuthorizer
+from melora.media.image_cpu import ImageCpu
+from melora.media.image_fetch import ImageFetcher
+from melora.media.image_host_limiter import ImageHostLimiter
 from melora.media.audio_ticket_authorizer import AudioTicketAuthorizer
 from melora.media.servable_audio import DEFAULT_MEDIA_ROOT, ServableAudioReader
 from melora.media.session_liveness import MediaSessionLiveness
@@ -319,6 +325,9 @@ async def _close_services_on_shutdown(app: FastAPI) -> AsyncIterator[None]:
     porque no pudo cerrar bien es peor que uno que muere dejando un aviso.
     """
     drain_task = _start_bulk_drainer(app)
+    artwork_fetcher: ArtworkFetcher | None = getattr(app.state, "artwork_fetcher", None)
+    if artwork_fetcher is not None:
+        artwork_fetcher.start()
     realtime_tasks = start_realtime(getattr(app.state, "realtime", None))
     try:
         yield
@@ -335,6 +344,16 @@ async def _close_services_on_shutdown(app: FastAPI) -> AsyncIterator[None]:
         except Exception as exc:
             logging.getLogger(__name__).error(
                 "No se pudo parar el drenador al apagar (%s).", type(exc).__name__
+            )
+        try:
+            if artwork_fetcher is not None:
+                await artwork_fetcher.aclose()
+            image_fetcher: ImageFetcher | None = getattr(app.state, "image_fetcher", None)
+            if image_fetcher is not None:
+                await image_fetcher.aclose()
+        except Exception as exc:
+            logging.getLogger(__name__).error(
+                "No se pudo parar el bucle de carátulas al apagar (%s).", type(exc).__name__
             )
         try:
             await stop_realtime(
@@ -690,6 +709,19 @@ def create_app(
         resolution=resolution_service,
         catalog_provider=shared_provider_factory,
         search_result_daily_cap=search_result_daily_cap,
+    )
+    # M27 S5a. Se arranca en el `lifespan`. El cliente HTTP, el limitador y `image_cpu`
+    # son de la instancia y los reutilizará el paso 1 cuando se cablee (S6).
+    app.state.image_fetcher = ImageFetcher()
+    app.state.image_host_limiter = ImageHostLimiter()
+    app.state.image_cpu = ImageCpu()
+    app.state.artwork_fetcher = ArtworkFetcher(
+        store=ArtworkFetchStore(app_engine),
+        fetcher=app.state.image_fetcher,
+        limiter=app.state.image_host_limiter,
+        image_cpu=app.state.image_cpu,
+        media_root=media_root or DEFAULT_MEDIA_ROOT,
+        limits=load_artwork_storage_limits(),
     )
     keyring_provider = (lambda: keyring) if keyring is not None else _lazy_keyring()
     app.include_router(

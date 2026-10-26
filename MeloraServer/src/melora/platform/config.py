@@ -20,6 +20,7 @@ from melora.platform.errors import ConfigurationError
 
 if TYPE_CHECKING:
     from melora.acquisition.bulk_drainer import BulkDrainSettings
+    from melora.media.artwork_ingest import ArtworkStorageLimits
     from melora.playback.rules import ListenWindow
 
 _ENV_FILE_NAME = ".env"
@@ -1294,6 +1295,36 @@ def load_bulk_drain_settings() -> "BulkDrainSettings":
         ),
         purge_after_days=number(
             BULK_DRAIN_PURGE_AFTER_DAYS_ENV, defaults.purge_after_days, minimum=1
+        ),
+    )
+
+
+# --- Presupuesto de disco de las carátulas (M27 S5a, ADR-0007 §8.4) -----------------
+ARTWORK_STORAGE_BUDGET_BYTES_ENV = f"{_ENV_PREFIX}ARTWORK_STORAGE_BUDGET_BYTES"
+ARTWORK_MIN_FREE_BYTES_ENV = f"{_ENV_PREFIX}ARTWORK_MIN_FREE_BYTES"
+_GIBIBYTE = 1024**3
+
+
+def load_artwork_storage_limits() -> "ArtworkStorageLimits":
+    """`artwork_storage_budget` y `artwork_min_free_bytes`.
+
+    D-59 quitó la cifra fija del presupuesto: el defecto (10 GiB) es sólo un valor
+    inicial que el administrador sustituye. El espacio libre mínimo es 1 GiB (spec §1.5).
+    Importación perezosa, mismo motivo que `load_bulk_drain_settings`.
+    """
+    from melora.media.artwork_ingest import ArtworkStorageLimits
+
+    load_dotenv_into_environ()
+    return ArtworkStorageLimits(
+        storage_budget_bytes=parse_int_env(
+            ARTWORK_STORAGE_BUDGET_BYTES_ENV,
+            _optional(ARTWORK_STORAGE_BUDGET_BYTES_ENV, str(10 * _GIBIBYTE)),
+            minimum=1,
+        ),
+        min_free_bytes=parse_int_env(
+            ARTWORK_MIN_FREE_BYTES_ENV,
+            _optional(ARTWORK_MIN_FREE_BYTES_ENV, str(_GIBIBYTE)),
+            minimum=0,
         ),
     )
 
