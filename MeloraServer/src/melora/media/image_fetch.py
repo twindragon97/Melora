@@ -47,9 +47,11 @@ Resolver = Callable[[str], Awaitable[list[str]]]
 class ImageFetchError(Exception):
     """Descarga rechazada. `reason` es estable; el mensaje no lleva datos del host remoto."""
 
-    def __init__(self, reason: str) -> None:
+    def __init__(self, reason: str, status_code: int | None = None) -> None:
         super().__init__(reason)
         self.reason = reason
+        # Sólo con `bad_status`: quien descarga decide con él si frena el host (S4b1).
+        self.status_code = status_code
 
 
 @dataclass(frozen=True, slots=True)
@@ -218,7 +220,7 @@ class ImageFetcher:
                 raise ImageFetchError("bad_redirect")
             return location
         if response.status_code != 200:
-            raise ImageFetchError("bad_status")
+            raise ImageFetchError("bad_status", response.status_code)
         encoding = response.headers.get("content-encoding", "identity").strip().lower()
         if encoding not in ("", "identity"):
             raise ImageFetchError("content_encoding_not_allowed")
