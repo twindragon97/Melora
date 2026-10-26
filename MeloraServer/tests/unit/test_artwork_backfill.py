@@ -19,9 +19,11 @@ from melora.media.artwork_backfill import (
     RATE_LIMIT_BRAKE_SECONDS,
     ArtworkBackfill,
     ArtworkBackfillQueue,
+    MAX_CONSECUTIVE_DATABASE_FAILURES,
     ArtworkBackfillStore,
     BackfillEntity,
     _Lookup,
+    _is_connection_error,
     _SETTLED_MEMORY,
 )
 from melora.media.artwork_models import ArtworkKind
@@ -70,6 +72,7 @@ class _FakeStore:
         self.sweep_calls: list[tuple[BackfillEntity, UUID, int]] = []
         self.sweep_error: Exception | None = None
         self.lookup_error: Exception | None = None
+        self.fill_error: Exception | None = None
 
     async def sweep_page(self, entity: BackfillEntity, after: UUID, limit: int) -> list[UUID]:
         self.sweep_calls.append((entity, after, limit))
@@ -90,6 +93,8 @@ class _FakeStore:
         return self.lookups.get((entity, entity_id))
 
     async def fill_if_null(self, entity: BackfillEntity, entity_id: UUID, artwork_id: UUID) -> None:
+        if self.fill_error is not None:
+            raise self.fill_error
         self.filled.append((entity, entity_id, artwork_id))
 
 
@@ -532,3 +537,93 @@ async def test_un_fallo_de_base_al_tratar_una_clave_la_deja_en_la_cabeza_y_se_re
 
     assert queue.peek() is None
     assert [filled[:2] for filled in store.filled] == [key]
+
+
+async def test_un_fallo_de_base_tras_la_llamada_al_proveedor_se_descarta_tras_el_tope() -> None:
+    key = (BackfillEntity.TRACK, uuid4())
+    store = _FakeStore({key: _Lookup("vid", ArtworkKind.COVER)})
+    store.fill_error = DatabaseUnavailableError("fila rota")
+    provider = _FakeProvider()
+    queue = ArtworkBackfillQueue()
+    queue.enqueue(*key)
+    backfill = _backfill(queue, store, provider)
+
+    for _ in range(MAX_CONSECUTIVE_DATABASE_FAILURES):
+        assert queue.peek() == key
+        await backfill.run_once()
+
+    assert queue.peek() is None
+    assert len(provider.calls) == MAX_CONSECUTIVE_DATABASE_FAILURES
+    await backfill.run_once()
+    assert len(provider.calls) == MAX_CONSECUTIVE_DATABASE_FAILURES
+
+
+async def test_el_contador_de_fallos_se_reinicia_al_tratar_otra_clave() -> None:
+    first = (BackfillEntity.TRACK, uuid4())
+    second = (BackfillEntity.ARTIST, uuid4())
+    store = _FakeStore({first: _Lookup("a", ArtworkKind.COVER)})
+    store.lookup_error = DatabaseUnavailableError("caída")
+    queue = ArtworkBackfillQueue()
+    queue.enqueue(*first)
+    backfill = _backfill(queue, store, _FakeProvider())
+
+    for _ in range(MAX_CONSECUTIVE_DATABASE_FAILURES - 1):
+        await backfill.run_once()
+    store.lookup_error = None
+    queue.enqueue(*second)  # sin carátula pendiente: se asienta sin llamada
+    queue._served.move_to_end(first)
+    await backfill.run_once()
+    assert queue.peek() == first
+    store.lookup_error = DatabaseUnavailableError("caída")
+    for _ in range(MAX_CONSECUTIVE_DATABASE_FAILURES - 1):
+        await backfill.run_once()
+
+    assert queue.peek() == first
+
+
+async def test_el_aviso_de_caida_se_repite_tras_un_exito(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    first = (BackfillEntity.TRACK, uuid4())
+    second = (BackfillEntity.TRACK, uuid4())
+    store = _FakeStore({first: _Lookup("a", ArtworkKind.COVER), second: _Lookup("b", ArtworkKind.COVER)})
+    queue = ArtworkBackfillQueue()
+    queue.enqueue(*first)
+    backfill = _backfill(queue, store, _FakeProvider())
+
+    with caplog.at_level("WARNING"):
+        store.lookup_error = DatabaseUnavailableError("caída")
+        await backfill.run_once()
+        await backfill.run_once()
+        store.lookup_error = None
+        await backfill.run_once()  # éxito
+        queue.enqueue(*second)
+        store.lookup_error = DatabaseUnavailableError("caída")
+        await backfill.run_once()
+        await backfill.run_once()
+
+    assert len(caplog.records) == 2
+
+
+async def test_una_pagina_llena_toda_ya_encolada_lee_la_siguiente_en_la_misma_vuelta() -> None:
+    store = _FakeStore({})
+    rows = _ids(SWEEP_PAGE_SIZE + 3)
+    store.sweep_rows = {BackfillEntity.TRACK: rows}
+    queue = ArtworkBackfillQueue()
+    queue.enqueue_many(BackfillEntity.TRACK, rows[:SWEEP_PAGE_SIZE])
+    backfill = _backfill(queue, store, _FakeProvider())
+
+    await backfill._load_sweep_page()
+
+    assert len(store.sweep_calls) == 2
+    assert len(queue._sweep) == 3
+
+
+def test_solo_la_caida_de_la_conexion_cuenta_como_base_no_disponible() -> None:
+    from sqlalchemy.exc import DataError, IntegrityError, InterfaceError, OperationalError
+
+    assert _is_connection_error(OperationalError("s", {}, Exception()))
+    assert _is_connection_error(InterfaceError("s", {}, Exception()))
+    assert _is_connection_error(OSError())
+    assert not _is_connection_error(IntegrityError("s", {}, Exception()))
+    assert not _is_connection_error(DataError("s", {}, Exception()))

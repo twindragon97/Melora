@@ -22,7 +22,7 @@ from typing import Final
 from uuid import UUID
 
 from sqlalchemy import text
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.exc import DBAPIError, InterfaceError, OperationalError, SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from melora.catalog.artist_identity import browse_ids_of_artists
@@ -94,6 +94,7 @@ _BROWSE_ID_SQL = {
 # Barrido de arranque (D-251, spec §1.2): sólo filas `NULL` que el relleno sabría resolver
 # (M1), con cursor por clave. Los nombres de tabla son fijos de este módulo.
 SWEEP_PAGE_SIZE: Final = 100
+MAX_CONSECUTIVE_DATABASE_FAILURES: Final = 5
 _SWEEP_START: Final = UUID(int=0)
 _SWEEP_ORDER: Final = (
     BackfillEntity.TRACK,
@@ -203,6 +204,13 @@ class _Lookup:
     kind: ArtworkKind
 
 
+def _is_connection_error(exc: Exception) -> bool:
+    """Sólo la caída de la conexión es "la base no responde"; un fallo de datos es de la fila."""
+    if isinstance(exc, OSError | OperationalError | InterfaceError):
+        return True
+    return isinstance(exc, DBAPIError) and exc.connection_invalidated
+
+
 class ArtworkBackfillStore:
     def __init__(self, engine: AsyncEngine) -> None:
         self._engine = engine
@@ -232,6 +240,8 @@ class ArtworkBackfillStore:
                 )
                 return _Lookup(browse_id, kind)
         except (OSError, SQLAlchemyError) as exc:
+            if not _is_connection_error(exc):
+                raise
             raise DatabaseUnavailableError(
                 "No se pudo leer la entidad de la carátula: la base de datos no respondió."
             ) from exc
@@ -244,6 +254,8 @@ class ArtworkBackfillStore:
                 if entity is BackfillEntity.TRACK and filled.rowcount == 1:
                     await connection.execute(_FILL_ALBUMS_OF_TRACK_SQL, params)
         except (OSError, SQLAlchemyError) as exc:
+            if not _is_connection_error(exc):
+                raise
             raise DatabaseUnavailableError(
                 "No se pudo fijar la carátula: la base de datos no respondió."
             ) from exc
@@ -258,6 +270,8 @@ class ArtworkBackfillStore:
                 )
                 return [row.id for row in result]
         except (OSError, SQLAlchemyError) as exc:
+            if not _is_connection_error(exc):
+                raise
             raise DatabaseUnavailableError(
                 "No se pudo leer la página del barrido: la base de datos no respondió."
             ) from exc
@@ -268,6 +282,8 @@ class ArtworkBackfillStore:
             async with self._engine.begin() as connection:
                 return (await connection.execute(_FILL_ALBUMS_FROM_TRACKS_SQL)).rowcount
         except (OSError, SQLAlchemyError) as exc:
+            if not _is_connection_error(exc):
+                raise
             raise DatabaseUnavailableError(
                 "No se pudo rellenar las carátulas de los álbumes: la base de datos no respondió."
             ) from exc
@@ -294,6 +310,8 @@ class ArtworkBackfill:
         self._sweep_kind_index = 0
         self._sweep_after = _SWEEP_START
         self._database_down_warned = False
+        self._failing_key: BackfillKey | None = None
+        self._failing_count = 0
 
     async def _load_sweep_page(self) -> None:
         """Carga la siguiente página con filas en el carril `sweep` (cola vacía)."""
@@ -347,6 +365,7 @@ class ArtworkBackfill:
             self._database_down_warned = False
             if lookup is None:
                 # Sin llamada al proveedor no hay ritmo que guardar (§1.4).
+                self._failing_key = None
                 self._queue.settle(key)
                 return 0.0
             await self._resolve(entity, entity_id, lookup)
@@ -359,6 +378,23 @@ class ArtworkBackfill:
             )
             return RATE_LIMIT_BRAKE_SECONDS
         except DatabaseUnavailableError as exc:
+            if self._failing_key == key:
+                self._failing_count += 1
+            else:
+                self._failing_key = key
+                self._failing_count = 1
+            if self._failing_count >= MAX_CONSECUTIVE_DATABASE_FAILURES:
+                # Un fallo de la fila (no de la conexión) repetiría la llamada al proveedor
+                # cada 2 s para siempre y bloquearía el barrido: se descarta la clave.
+                logger.warning(
+                    "artwork: se descarta %s tras %s fallos seguidos de la base de datos (%s)",
+                    entity.value,
+                    self._failing_count,
+                    type(exc).__name__,
+                )
+                self._failing_key = None
+                self._queue.settle(key)
+                return CALL_INTERVAL_SECONDS
             # Falla la base, no la entidad: la clave sigue en la cabeza de su carril (en el
             # barrido el cursor ya pasó de ella y no volvería hasta reiniciar). Reintentar
             # contra la base no es el bucle infinito sobre la misma entidad del caso siguiente.
@@ -373,6 +409,7 @@ class ArtworkBackfill:
             # bucle repetiría para siempre la misma llamada. Vuelve a encolarse al servirla.
             logger.warning("artwork: no se resolvió %s (%s)", entity.value, type(exc).__name__)
         self._database_down_warned = False
+        self._failing_key = None
         self._queue.settle(key)
         return CALL_INTERVAL_SECONDS
 
