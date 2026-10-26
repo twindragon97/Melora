@@ -15,6 +15,7 @@ from fastapi import FastAPI
 from melora.interfaces.http.app import _close_services_on_shutdown
 from melora.media.artwork_backfill import (
     CALL_INTERVAL_SECONDS,
+    SWEEP_PAGE_SIZE,
     RATE_LIMIT_BRAKE_SECONDS,
     ArtworkBackfill,
     ArtworkBackfillQueue,
@@ -65,6 +66,16 @@ class _FakeStore:
         self.filled: list[tuple[BackfillEntity, UUID, UUID]] = []
         self.album_pass_calls = 0
         self.album_pass_error: Exception | None = None
+        self.sweep_rows: dict[BackfillEntity, list[UUID]] = {}
+        self.sweep_calls: list[tuple[BackfillEntity, UUID, int]] = []
+        self.sweep_error: Exception | None = None
+
+    async def sweep_page(self, entity: BackfillEntity, after: UUID, limit: int) -> list[UUID]:
+        self.sweep_calls.append((entity, after, limit))
+        if self.sweep_error is not None:
+            raise self.sweep_error
+        rows = sorted(self.sweep_rows.get(entity, []))
+        return [row for row in rows if row > after][:limit]
 
     async def fill_albums_from_tracks(self) -> int:
         self.album_pass_calls += 1
@@ -400,3 +411,93 @@ async def test_si_la_pasada_de_álbumes_falla_el_bucle_arranca_igual() -> None:
     await _run_loop_for_one_pass(backfill, store)  # llegó a dormir: el bucle corre
 
     assert store.album_pass_calls == 1
+
+
+# --- barrido de arranque (D-251, S-sw3) --------------------------------------------------
+
+
+def _ids(count: int) -> list[UUID]:
+    return sorted(uuid4() for _ in range(count))
+
+
+async def test_el_barrido_recorre_los_tipos_en_orden_y_acaba_tras_el_ultimo() -> None:
+    store = _FakeStore({})
+    order = [
+        BackfillEntity.TRACK,
+        BackfillEntity.ARTIST,
+        BackfillEntity.FOLLOWED_EXTERNAL_ARTIST,
+        BackfillEntity.SAVED_EXTERNAL_ALBUM,
+    ]
+    store.sweep_rows = {entity: _ids(1) for entity in order}
+    queue = ArtworkBackfillQueue()
+    backfill = _backfill(queue, store, _FakeProvider())
+
+    for entity in order:
+        await backfill.run_once()
+        assert store.sweep_calls[-1][0] is entity
+    await backfill.run_once()
+    calls_when_done = len(store.sweep_calls)
+    await backfill.run_once()
+
+    assert len(store.sweep_calls) == calls_when_done
+    assert len(queue) == 0
+
+
+async def test_el_cursor_avanza_por_paginas_y_pasa_al_siguiente_tipo_con_la_pagina_corta() -> None:
+    store = _FakeStore({})
+    tracks = _ids(SWEEP_PAGE_SIZE + 5)
+    store.sweep_rows = {BackfillEntity.TRACK: tracks}
+    queue = ArtworkBackfillQueue()
+    backfill = _backfill(queue, store, _FakeProvider())
+
+    while len(store.sweep_calls) < 3:
+        await backfill.run_once()
+
+    assert [(entity, after) for entity, after, _ in store.sweep_calls[:3]] == [
+        (BackfillEntity.TRACK, UUID(int=0)),
+        (BackfillEntity.TRACK, tracks[SWEEP_PAGE_SIZE - 1]),
+        (BackfillEntity.ARTIST, UUID(int=0)),
+    ]
+
+
+async def test_la_pagina_siguiente_sólo_se_carga_con_el_carril_del_barrido_vacío() -> None:
+    store = _FakeStore({})
+    store.sweep_rows = {BackfillEntity.TRACK: _ids(SWEEP_PAGE_SIZE)}
+    queue = ArtworkBackfillQueue()
+    backfill = _backfill(queue, store, _FakeProvider())
+
+    await backfill.run_once()  # carga la primera página y trata una fila
+    assert len(store.sweep_calls) == 1
+    assert len(queue) == SWEEP_PAGE_SIZE - 1
+    for _ in range(SWEEP_PAGE_SIZE - 2):
+        await backfill.run_once()
+    assert len(store.sweep_calls) == 1
+    assert len(queue) == 1
+
+    await backfill.run_once()  # trata la última
+    rows_last = store.sweep_rows[BackfillEntity.TRACK][-1]
+    await backfill.run_once()  # carril vacío: pide la siguiente
+
+    assert store.sweep_calls[1][:2] == (BackfillEntity.TRACK, rows_last)
+
+
+async def test_un_fallo_de_base_al_leer_el_barrido_se_registra_y_se_reintenta() -> None:
+    store = _FakeStore({})
+    rows = _ids(1)
+    store.sweep_rows = {BackfillEntity.TRACK: rows}
+    store.sweep_error = DatabaseUnavailableError("caída")
+    queue = ArtworkBackfillQueue()
+    backfill = _backfill(queue, store, _FakeProvider())
+
+    wait = await backfill.run_once()
+    assert wait == CALL_INTERVAL_SECONDS
+    assert len(queue) == 0
+
+    store.sweep_error = None
+    await backfill.run_once()
+
+    assert [call[:2] for call in store.sweep_calls[:2]] == [
+        (BackfillEntity.TRACK, UUID(int=0)),
+        (BackfillEntity.TRACK, UUID(int=0)),
+    ]
+    assert (BackfillEntity.TRACK, rows[0]) in queue._sweep_settled

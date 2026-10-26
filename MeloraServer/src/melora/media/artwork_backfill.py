@@ -91,6 +91,47 @@ _BROWSE_ID_SQL = {
     ),
 }
 
+# Barrido de arranque (D-251, spec §1.2): sólo filas `NULL` que el relleno sabría resolver
+# (M1), con cursor por clave. Los nombres de tabla son fijos de este módulo.
+SWEEP_PAGE_SIZE: Final = 100
+_SWEEP_START: Final = UUID(int=0)
+_SWEEP_ORDER: Final = (
+    BackfillEntity.TRACK,
+    BackfillEntity.ARTIST,
+    BackfillEntity.FOLLOWED_EXTERNAL_ARTIST,
+    BackfillEntity.SAVED_EXTERNAL_ALBUM,
+)
+_SWEEP_PAGE_TAIL: Final = "AND id > :after ORDER BY id LIMIT :page_size"
+_SWEEP_PAGE_SQL = {
+    BackfillEntity.TRACK: text(
+        "SELECT id FROM track WHERE artwork_id IS NULL "
+        "AND EXISTS (SELECT 1 FROM track_recording r WHERE r.track_id = track.id) "
+        + _SWEEP_PAGE_TAIL
+    ),
+    # Misma regla de canal que `_BROWSE_REFS_OF_ARTISTS_SQL`.
+    BackfillEntity.ARTIST: text(
+        "SELECT id FROM artist WHERE artwork_id IS NULL AND ("
+        "EXISTS (SELECT 1 FROM artist_provider_ref p WHERE p.artist_id = artist.id "
+        "  AND p.provider = 'youtube_music') "
+        "OR EXISTS (SELECT 1 FROM artist_provider_ref mb "
+        "  JOIN musicbrainz_lookup lookup "
+        "    ON CAST(lookup.mbid AS text) = mb.external_id AND lookup.status = 'resolved' "
+        "  WHERE mb.artist_id = artist.id AND mb.provider = 'musicbrainz' "
+        "  AND lookup.channel_id IS NOT NULL "
+        "  AND NOT EXISTS (SELECT 1 FROM artist_provider_ref own "
+        "    WHERE own.provider = 'youtube_music' AND own.external_id = lookup.channel_id))) "
+        + _SWEEP_PAGE_TAIL
+    ),
+    BackfillEntity.FOLLOWED_EXTERNAL_ARTIST: text(
+        "SELECT id FROM followed_external_artist "
+        "WHERE artwork_id IS NULL AND browse_id IS NOT NULL " + _SWEEP_PAGE_TAIL
+    ),
+    BackfillEntity.SAVED_EXTERNAL_ALBUM: text(
+        "SELECT id FROM saved_external_album "
+        "WHERE artwork_id IS NULL AND browse_id IS NOT NULL " + _SWEEP_PAGE_TAIL
+    ),
+}
+
 
 class ArtworkBackfillQueue:
     """Cola de dos carriles (D-251, spec §1.3) con dedup por entidad.
@@ -206,6 +247,19 @@ class ArtworkBackfillStore:
             ) from exc
 
 
+    async def sweep_page(self, entity: BackfillEntity, after: UUID, limit: int) -> list[UUID]:
+        """Los ids resolubles sin carátula de `entity` por encima de `after`, ordenados."""
+        try:
+            async with self._engine.connect() as connection:
+                result = await connection.execute(
+                    _SWEEP_PAGE_SQL[entity], {"after": after, "page_size": limit}
+                )
+                return [row.id for row in result]
+        except (OSError, SQLAlchemyError) as exc:
+            raise DatabaseUnavailableError(
+                "No se pudo leer la página del barrido: la base de datos no respondió."
+            ) from exc
+
     async def fill_albums_from_tracks(self) -> int:
         """Devuelve cuántos álbumes se rellenaron."""
         try:
@@ -235,6 +289,32 @@ class ArtworkBackfill:
         self._clock = clock
         self._sleep = sleep
         self._halted_until: datetime | None = None
+        self._sweep_kind_index = 0
+        self._sweep_after = _SWEEP_START
+
+    async def _load_sweep_page(self) -> None:
+        """Carga la siguiente página con filas en el carril `sweep` (cola vacía)."""
+        while self._sweep_kind_index < len(_SWEEP_ORDER):
+            entity = _SWEEP_ORDER[self._sweep_kind_index]
+            try:
+                ids = await self._store.sweep_page(entity, self._sweep_after, SWEEP_PAGE_SIZE)
+            except Exception as exc:
+                # El cursor no avanza: la misma página se reintenta en la siguiente vuelta.
+                logger.warning(
+                    "artwork: falló la lectura del barrido de %s (%s)",
+                    entity.value,
+                    type(exc).__name__,
+                )
+                return
+            if len(ids) < SWEEP_PAGE_SIZE:
+                self._sweep_kind_index += 1
+                self._sweep_after = _SWEEP_START
+            else:
+                self._sweep_after = ids[-1]
+            for entity_id in ids:
+                self._queue.enqueue_sweep(entity, entity_id)
+            if ids:
+                return
 
     async def run_once(self) -> float:
         """Trata a lo sumo una entidad y devuelve los segundos que hay que esperar."""
@@ -244,6 +324,9 @@ class ArtworkBackfill:
                 return remaining
             self._halted_until = None
         key = self._queue.peek()
+        if key is None:
+            await self._load_sweep_page()
+            key = self._queue.peek()
         if key is None:
             return CALL_INTERVAL_SECONDS
         entity, entity_id = key

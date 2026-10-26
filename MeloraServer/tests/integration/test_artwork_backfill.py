@@ -537,3 +537,90 @@ async def test_la_pasada_de_álbumes_toma_la_primera_pista_con_carátula_sin_pis
     assert await _artwork_of(owner_engine, "album", kept) == existing
     assert await _artwork_of(owner_engine, "album", bare) is None
     assert await _bounded(store.fill_albums_from_tracks()) == 0  # idempotente
+
+
+# --- 5. barrido de arranque (D-251, S-sw3) -----------------------------------------------
+
+
+async def test_el_barrido_recorre_los_cuatro_tipos_en_orden_y_sólo_lo_resoluble(
+    owner_engine: AsyncEngine,  # noqa: F811
+    app_engine: AsyncEngine,  # noqa: F811
+    test_db_env: Settings,
+) -> None:
+    user_id = await _user_id(owner_engine, test_db_env)
+    track_a = await _track_with_video(owner_engine, "SWEEPTRACKA")
+    track_b = await _track_with_video(owner_engine, "SWEEPTRACKB")
+    track_no_recording = await _track(owner_engine, await _artist(owner_engine), [], None)
+    artist = await _artist_with_channel(owner_engine, "UCSWEEPARTIST")
+    artist_no_channel = await _artist_with_channel(owner_engine, None)
+    followed = await _external_row(
+        owner_engine, BackfillEntity.FOLLOWED_EXTERNAL_ARTIST, user_id, "UCSWEEPFOLLOW"
+    )
+    saved = await _external_row(
+        owner_engine, BackfillEntity.SAVED_EXTERNAL_ALBUM, user_id, "MPRESWEEPALBUM"
+    )
+    provider = _Provider()
+    backfill = _backfill(app_engine, ArtworkBackfillQueue(), provider)
+
+    for _ in range(12):
+        await _bounded(backfill.run_once())
+
+    assert sorted(provider.calls[:2]) == [("song", "SWEEPTRACKA"), ("song", "SWEEPTRACKB")]
+    assert provider.calls[2:] == [
+        ("artist", "UCSWEEPARTIST"),
+        ("artist", "UCSWEEPFOLLOW"),
+        ("album", "MPRESWEEPALBUM"),
+    ]
+    for table, row in (
+        ("track", track_a),
+        ("track", track_b),
+        ("artist", artist),
+        ("followed_external_artist", followed),
+        ("saved_external_album", saved),
+    ):
+        assert await _artwork_of(owner_engine, table, row) is not None
+    assert await _artwork_of(owner_engine, "track", track_no_recording) is None
+    assert await _artwork_of(owner_engine, "artist", artist_no_channel) is None
+
+
+async def test_lo_servido_a_mitad_del_barrido_pasa_delante(
+    owner_engine: AsyncEngine,  # noqa: F811
+    app_engine: AsyncEngine,  # noqa: F811
+    test_db_env: Settings,
+) -> None:
+    user_id = await _user_id(owner_engine, test_db_env)
+    await _track_with_video(owner_engine, "MIDTRACKA")
+    await _track_with_video(owner_engine, "MIDTRACKB")
+    saved = await _external_row(
+        owner_engine, BackfillEntity.SAVED_EXTERNAL_ALBUM, user_id, "MPREMIDALBUM"
+    )
+    provider = _Provider()
+    queue = ArtworkBackfillQueue()
+    backfill = _backfill(app_engine, queue, provider)
+
+    await _bounded(backfill.run_once())  # primera pista del barrido
+    queue.enqueue(BackfillEntity.SAVED_EXTERNAL_ALBUM, saved)
+    await _bounded(backfill.run_once())
+
+    assert [call[0] for call in provider.calls] == ["song", "album"]
+    assert provider.calls[1] == ("album", "MPREMIDALBUM")
+
+
+async def test_la_lectura_del_barrido_no_devuelve_lo_irresoluble(
+    owner_engine: AsyncEngine,  # noqa: F811
+    app_engine: AsyncEngine,  # noqa: F811
+) -> None:
+    track = await _track_with_video(owner_engine, "READTRACK")
+    track_no_recording = await _track(owner_engine, await _artist(owner_engine), [], None)
+    artist = await _artist_with_channel(owner_engine, "UCREADARTIST")
+    artist_no_channel = await _artist_with_channel(owner_engine, None)
+    store = ArtworkBackfillStore(app_engine)  # `melora_app`
+    start = uuid.UUID(int=0)
+
+    tracks = await store.sweep_page(BackfillEntity.TRACK, start, 100)
+    artists = await store.sweep_page(BackfillEntity.ARTIST, start, 100)
+
+    assert track in tracks
+    assert track_no_recording not in tracks
+    assert artist in artists
+    assert artist_no_channel not in artists
