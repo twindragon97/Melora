@@ -712,19 +712,67 @@ void main() {
       WidgetTester tester,
     ) async {
       final _Harness h = await mountCover(tester);
-      h.client.respond = (_) => const ArtworkPending(Duration(seconds: 2));
+      h.client.respond = (_) => const ArtworkPending(Duration(seconds: 3));
       h.store.merge(
         _artwork(_idA, ServerArtworkState.pending, blurhash: _blurhash),
       );
       await _tick(tester);
       expect(h.client.urls, hasLength(1));
 
-      // El segundo intento queda en vuelo dentro de la ventana de 0,3 a 5 s.
-      h.client.respond = (_) => Completer<ArtworkLoadResult>().future;
-      await advance(tester, const Duration(seconds: 2));
+      // D-250: el segundo intento cae dentro de la ventana de 0,3 a 5 s y el
+      // brillo sigue; el tercero cae fuera y no lo reenciende.
+      await advance(tester, const Duration(milliseconds: 2500));
+      expect(_shimmer, findsOneWidget, reason: 'el pending no lo apaga');
+      await advance(tester, const Duration(milliseconds: 1000));
       expect(h.client.urls, hasLength(2));
+      expect(_shimmer, findsOneWidget, reason: 'a 3,5 s aún dentro del tope');
+      await advance(tester, const Duration(milliseconds: 3000));
+      expect(h.client.urls, hasLength(3));
+      expect(_shimmer, findsNothing, reason: 'pasado el tope de 5 s');
       await advance(tester, const Duration(milliseconds: 500));
-      expect(_shimmer, findsNothing, reason: 'el 404 lo apago');
+      expect(_shimmer, findsNothing, reason: 'el reintento no lo reinicia');
+      expect(_blurhashLayer, findsOneWidget);
+    });
+
+    testWidgets('sin canal, un 404 pending a ~0,1 s no apaga el brillo hasta '
+        'el tope y la portada se pinta al llegar los bytes', (
+      WidgetTester tester,
+    ) async {
+      final _Harness h = await mountCover(tester);
+      h.client.respond = (_) => const ArtworkPending(Duration(seconds: 7));
+      h.store.merge(
+        _artwork(_idA, ServerArtworkState.pending, blurhash: _blurhash),
+      );
+      await advance(tester, const Duration(milliseconds: 100));
+      expect(h.client.urls, hasLength(1));
+      await advance(tester, const Duration(milliseconds: 900));
+      expect(_shimmer, findsOneWidget, reason: 'a 1 s sigue brillando');
+      await advance(tester, const Duration(milliseconds: 4300));
+      expect(_shimmer, findsNothing, reason: 'a 5,3 s ya paso el tope');
+      expect(_blurhashLayer, findsOneWidget);
+
+      h.client.respond = (_) => ArtworkBytes(_png);
+      await advance(tester, const Duration(milliseconds: 1900));
+      expect(h.client.urls, hasLength(2));
+      await _expectPainted(tester);
+    });
+
+    testWidgets('un resultado terminal apaga el brillo de inmediato', (
+      WidgetTester tester,
+    ) async {
+      final _Harness h = await mountCover(tester);
+      final Completer<ArtworkLoadResult> answer =
+          Completer<ArtworkLoadResult>();
+      h.client.respond = (_) => answer.future;
+      h.store.merge(
+        _artwork(_idA, ServerArtworkState.available, blurhash: _blurhash),
+      );
+      await advance(tester, const Duration(milliseconds: 500));
+      expect(_shimmer, findsOneWidget);
+
+      answer.complete(const ArtworkUnavailable());
+      await _tick(tester);
+      expect(_shimmer, findsNothing, reason: 'terminal: para al instante');
       expect(_blurhashLayer, findsOneWidget);
     });
   });

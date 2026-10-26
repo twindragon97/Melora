@@ -409,15 +409,17 @@ class _ServerCoverState extends ConsumerState<_ServerCover> {
         ? error.result
         : null;
     setState(() {
-      _hasFailed = true;
       _isLoading = false;
       if (_loadedEntryKey != _entryKey) {
         // Fallaron con una URL o un estado que ya no son los vigentes.
         _tries = 0;
         return;
       }
+      // D-250: un `pending` o un 429 con intentos por delante no es un fallo;
+      // el brillo abierto sigue hasta su tope. Solo lo terminal lo apaga antes.
       if (result is ArtworkUnavailable) {
         _tries = kArtworkMaxFetchTries;
+        _hasFailed = true;
         return;
       }
       if (result is ArtworkUnauthorized) {
@@ -425,6 +427,7 @@ class _ServerCoverState extends ConsumerState<_ServerCover> {
         // nuevo reinicia el cupo y recarga. Un segundo 401 ya es definitivo.
         if (_hasRenewedAfterUnauthorized) {
           _tries = kArtworkMaxFetchTries;
+          _hasFailed = true;
           return;
         }
         _hasRenewedAfterUnauthorized = true;
@@ -432,7 +435,14 @@ class _ServerCoverState extends ConsumerState<_ServerCover> {
             .read(artworkTicketRenewerProvider)
             .renewAfterUnauthorized(widget.image.artworkId!);
       }
-      if (_tries >= _maxTries) return;
+      if (_tries >= _maxTries) {
+        _hasFailed = true;
+        return;
+      }
+      if (result is! ArtworkPending && result is! ArtworkRateLimited) {
+        // Un fallo genérico o un 401 renovable ya se ve como fallo.
+        _hasFailed = true;
+      }
       final Duration wait = switch (result) {
         ArtworkPending(:final Duration retryAfter) => retryAfter,
         ArtworkRateLimited(:final Duration retryAfter) => retryAfter,
@@ -569,7 +579,9 @@ class _ServerCoverState extends ConsumerState<_ServerCover> {
                 (_) => _onLoadFailed(epoch, generation, error),
               );
             }
-            return const SizedBox.shrink();
+            // Mientras queden intentos (D-250) el brillo abierto sigue; `shimmer`
+            // ya es nulo si el fallo fue terminal.
+            return shimmer ?? const SizedBox.shrink();
           },
     );
   }
