@@ -23,6 +23,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../data/api/artwork_tickets.dart';
 import '../domain/server_artwork.dart';
+import 'artwork_tickets_provider.dart';
 import 'session_controller.dart';
 
 /// Un ticket que caduca en menos que esto se renueva al usarlo.

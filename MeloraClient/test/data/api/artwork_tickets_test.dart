@@ -99,9 +99,11 @@ _setup(
   );
   final _RecordingAdapter adapter = _RecordingAdapter(respond);
   dio.httpClientAdapter = adapter;
+  final ArtworkStore store = container.read(artworkStoreProvider.notifier);
   final DioArtworkTicketsRepository repo = DioArtworkTicketsRepository(
     dio,
-    container.read(artworkStoreProvider.notifier),
+    currentEpoch: () => store.epoch,
+    mergeIfEpoch: store.mergeAllIfEpoch,
   );
   return (container: container, repo: repo, adapter: adapter);
 }

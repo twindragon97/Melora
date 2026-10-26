@@ -41,6 +41,7 @@ import 'package:melora_client/domain/lastfm.dart';
 import 'package:melora_client/state/artwork_providers.dart';
 import 'package:melora_client/state/artwork_ticket_renewer.dart';
 import 'package:melora_client/data/api/artwork_tickets.dart';
+import 'package:melora_client/state/artwork_tickets_provider.dart';
 import 'package:melora_client/ui/artwork_provider.dart';
 import 'package:melora_client/state/external_download_controller.dart';
 import 'package:melora_client/state/lastfm_controller.dart';

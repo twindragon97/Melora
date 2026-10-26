@@ -13,11 +13,8 @@
 library;
 
 import 'package:dio/dio.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../domain/server_artwork.dart';
-import '../../state/artwork_store.dart';
-import 'auth_repository.dart' show sessionDioProvider;
 
 /// Tope de ids por petición (§1.8: de 1 a 200).
 const int kArtworkRenewalBatchSize = 200;
@@ -65,10 +62,20 @@ abstract class ArtworkTicketsRepository {
 }
 
 class DioArtworkTicketsRepository implements ArtworkTicketsRepository {
-  const DioArtworkTicketsRepository(this._dio, this._store);
+  const DioArtworkTicketsRepository(
+    this._dio, {
+    required this.currentEpoch,
+    required this.mergeIfEpoch,
+  });
 
   final Dio _dio;
-  final ArtworkStore _store;
+
+  /// Época actual del almacén de carátulas. `data` no conoce el almacén (vive
+  /// en `state`): quien construye el repositorio lo conecta.
+  final int Function() currentEpoch;
+
+  /// Fusiona un lote solo si la época sigue siendo [epoch]; `false` si no.
+  final bool Function(int epoch, Iterable<ServerArtwork> batch) mergeIfEpoch;
 
   @override
   Future<ArtworkRenewalResult> renew({
@@ -79,7 +86,7 @@ class DioArtworkTicketsRepository implements ArtworkTicketsRepository {
     int merged = 0;
     // RA3-2: una respuesta que llega tras un cierre de sesión es del usuario
     // anterior y no se fusiona en el almacén del siguiente.
-    final int epoch = _store.epoch;
+    final int epoch = currentEpoch();
     for (int start = 0; start < ids.length; start += kArtworkRenewalBatchSize) {
       final int end = start + kArtworkRenewalBatchSize < ids.length
           ? start + kArtworkRenewalBatchSize
@@ -90,7 +97,7 @@ class DioArtworkTicketsRepository implements ArtworkTicketsRepository {
       );
       if (outcome is ArtworkRenewalFailure) return outcome;
       final List<ServerArtwork> batch = outcome as List<ServerArtwork>;
-      if (!_store.mergeAllIfEpoch(epoch, batch)) break;
+      if (!mergeIfEpoch(epoch, batch)) break;
       merged += batch.length;
     }
     return ArtworkRenewalSuccess(mergedCount: merged);
@@ -146,11 +153,3 @@ class DioArtworkTicketsRepository implements ArtworkTicketsRepository {
 
 String _trim(String baseUrl) =>
     baseUrl.endsWith('/') ? baseUrl.substring(0, baseUrl.length - 1) : baseUrl;
-
-final Provider<ArtworkTicketsRepository> artworkTicketsRepositoryProvider =
-    Provider<ArtworkTicketsRepository>((Ref ref) {
-      return DioArtworkTicketsRepository(
-        ref.watch(sessionDioProvider),
-        ref.read(artworkStoreProvider.notifier),
-      );
-    });

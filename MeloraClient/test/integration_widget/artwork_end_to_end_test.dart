@@ -18,6 +18,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:melora_client/app/theme/melora_theme.dart';
 import 'package:melora_client/data/api/artwork_bytes_client.dart';
 import 'package:melora_client/data/api/artwork_tickets.dart';
+import 'package:melora_client/state/artwork_tickets_provider.dart';
 import 'package:melora_client/data/api/realtime_channel.dart';
 import 'package:melora_client/data/api/realtime_events.dart';
 import 'package:melora_client/domain/server_artwork.dart';

@@ -26,6 +26,7 @@ import '../data/api/artwork_tickets.dart';
 import '../data/api/realtime_channel.dart';
 import '../data/api/realtime_events.dart';
 import 'artwork_store.dart';
+import 'artwork_tickets_provider.dart';
 import 'realtime_channel_controller.dart';
 import 'session_controller.dart';
 
