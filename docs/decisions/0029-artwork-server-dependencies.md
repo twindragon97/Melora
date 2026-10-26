@@ -84,6 +84,7 @@ instalada en su informe.
 | **Versión exacta** | **13.0.0** (la última estable el 2026-10-25; no se encontró 13.0.1). S-ops comprueba en PyPI y en los avisos de GitHub que siga sin avisos abiertos el día que la instala (§1.5) |
 | En `pyproject.toml` | `"pillow>=13.0.0,<14.0"` (convención de `:8-13`) |
 | En `uv.lock` | exactamente `13.0.0`, con los hashes de las ruedas |
+| **Aviso abierto en 13.0.0 (comprobado 2026-10-26 por S-ops)** | GHSA-654x-cwwv-5j9c (media, 2026-10-19): «Arrow export leaks stale heap memory when PILLOW_ALIGNMENT > 1», rango 11.2.1–13.0.0, **sin versión corregida**. Decisión del orquestador: **se acepta** porque M27 no lo alcanza: no usa la exportación Arrow (`__arrow_c_array__`) ni fija `PILLOW_ALIGNMENT`. Condición para S4a: ningún código llama a la interfaz Arrow y `PILLOW_ALIGNMENT` no se define en el entorno de `api`. Disparador: subir en cuanto salga una 13.0.x que lo corrija. |
 
 ### 1.5 Cómo se elige y se comprueba la versión
 1. En `https://pypi.org/project/pillow/#history`, la última versión estable (no `rc`).
