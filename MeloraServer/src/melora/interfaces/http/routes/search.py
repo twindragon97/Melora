@@ -41,7 +41,12 @@ from melora.data.versioned_read import versioned_read
 from melora.identity.permission_store import PermissionStore, UnknownUserError
 from melora.identity.permissions import Permission, Role
 from melora.identity.session_validation import AuthenticatedSession
-from melora.interfaces.http.artwork_serving import ArtworkServing, RequestArtwork, touch_task_of
+from melora.interfaces.http.artwork_serving import (
+    ArtworkServing,
+    RequestArtwork,
+    external_source,
+    touch_task_of,
+)
 from melora.interfaces.http.authentication import require_session
 from melora.interfaces.http.capability import requires_session_only
 from melora.interfaces.http.external_search import (
@@ -77,7 +82,9 @@ from melora.interfaces.http.track_row import (
 )
 from melora.library.like_store import load_user_states
 from melora.library.models import TrackUserState
+from melora.media.artwork_store import SourceRef
 from melora.platform.errors import DatabaseUnavailableError
+from melora.providers.catalog import ImageRef
 from melora.realtime.progress_cache import ProgressCache
 from melora.search.query_text import is_acceptable_search_text
 
@@ -237,7 +244,23 @@ def _local_track_rows(
     return rows
 
 
-def _external_bodies(result: ExternalSearchResult) -> dict[str, list[dict[str, object]]]:
+def external_sources_of(result: ExternalSearchResult) -> list[SourceRef | None]:
+    """La imagen elegida de cada fila externa de la búsqueda, para un solo `upsert`."""
+    return [
+        *(external_source(track.images, "cover") for track in result.tracks),
+        *(external_source(artist.images, "artist") for artist in result.artists),
+        *(external_source(album.images, "cover") for album in result.albums),
+    ]
+
+
+def _external_bodies(
+    result: ExternalSearchResult, artwork: RequestArtwork | None = None
+) -> dict[str, list[dict[str, object]]]:
+    """Sin `artwork` (o sin imagen aceptable) la clave sale a `null`; nunca `track`."""
+
+    def cover(images: tuple[ImageRef, ...]) -> dict[str, object] | None:
+        return None if artwork is None else artwork.external_artwork(images, "cover")
+
     return {
         "tracks": [
             {
@@ -247,11 +270,19 @@ def _external_bodies(result: ExternalSearchResult) -> dict[str, list[dict[str, o
                 "album_title": track.album_title,
                 "duration_ms": track.duration_ms,
                 "explicit": track.explicit,
+                "artwork": cover(track.images),
             }
             for track in result.tracks
         ],
         "artists": [
-            {"browse_id": artist.browse_id, "name": artist.name} for artist in result.artists
+            {
+                "browse_id": artist.browse_id,
+                "name": artist.name,
+                "artwork": None
+                if artwork is None
+                else artwork.external_artwork(artist.images, "artist"),
+            }
+            for artist in result.artists
         ],
         "albums": [
             {
@@ -259,6 +290,7 @@ def _external_bodies(result: ExternalSearchResult) -> dict[str, list[dict[str, o
                 "title": album.title,
                 "artists": list(album.artists),
                 "year": album.year,
+                "artwork": cover(album.images),
             }
             for album in result.albums
         ],
@@ -496,10 +528,14 @@ def build_search_router(
                     track_ids=[hit.track_id for hit in track_hits],
                     album_ids=[hit.id for hit in album_hits],
                     artist_ids=[hit.id for hit in artist_hits],
+                    external_sources=external_sources_of(external),
                 )
             except DatabaseUnavailableError:
                 logger.error("search: carátulas no disponibles (request_id=%s)", request_id)
                 return database_unavailable_response(request_id)
+            # Las identidades de artistas ya se leyeron con los cuerpos sin carátula; estos
+            # son los definitivos, con el objeto de cada fila externa.
+            external_bodies = _external_bodies(external, request_artwork)
 
         artists_on_server, artists_not_yet = merge_artist_sections(
             artist_hits,

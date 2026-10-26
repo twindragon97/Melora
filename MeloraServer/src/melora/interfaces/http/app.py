@@ -77,6 +77,7 @@ from melora.interfaces.http.routes.reauth import build_reauth_router
 from melora.interfaces.http.artwork_serving import ArtworkServing
 from melora.interfaces.http.routes.catalog import build_catalog_router
 from melora.media.artwork_refs import ArtworkRefs
+from melora.media.artwork_store import ArtworkStore
 from melora.interfaces.http.routes.library import (
     LIBRARY_PATH,
     LIBRARY_WRITE_BODY_LIMIT_BYTES,
@@ -567,7 +568,9 @@ def create_app(
     app.include_router(build_me_router(permission_store, profile_reader))
     # M27 S8b: el llavero se resuelve aquí porque las rutas de lista firman carátulas.
     keyring_provider = (lambda: keyring) if keyring is not None else _lazy_keyring()
-    artwork_serving = ArtworkServing(ArtworkRefs(app_engine), keyring_provider)
+    artwork_serving = ArtworkServing(
+        ArtworkRefs(app_engine), keyring_provider, store=ArtworkStore(app_engine)
+    )
     app.include_router(
         build_catalog_router(catalog_store, permission_store, app_engine, artwork=artwork_serving)
     )
@@ -634,6 +637,7 @@ def create_app(
             RefreshSessionRateLimiter(
                 limit_per_minute=load_track_rows_lookup_rate_limit_per_minute()
             ),
+            artwork=artwork_serving,
         )
     )
     app.include_router(build_admin_audit_router(audit_reader))

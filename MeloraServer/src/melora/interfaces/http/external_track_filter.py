@@ -29,7 +29,7 @@ from uuid import UUID
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from melora.acquisition.visible_tracks import find_visible_catalog_tracks
-from melora.providers.catalog import ALLOWED_VIDEO_TYPES, CandidateTrack
+from melora.providers.catalog import ALLOWED_VIDEO_TYPES, CandidateTrack, ImageRef
 
 
 @dataclass(frozen=True, slots=True)
@@ -50,6 +50,8 @@ class ExternalTrackRow:
     album_title: str | None
     duration_ms: int | None
     explicit: bool
+    # Para la carátula (M27 S9a); no sale tal cual en la respuesta.
+    images: tuple[ImageRef, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -91,4 +93,5 @@ def _external_row(candidate: CandidateTrack) -> ExternalTrackRow:
         album_title=candidate.album_title,
         duration_ms=None if candidate.duration_s is None else candidate.duration_s * 1000,
         explicit=candidate.explicit is True,
+        images=candidate.images,
     )

@@ -75,6 +75,12 @@ from melora.interfaces.http.catalog_rows import (
 from melora.identity.permission_store import PermissionStore, UnknownUserError
 from melora.identity.permissions import Permission, Role
 from melora.identity.session_validation import AuthenticatedSession
+from melora.interfaces.http.artwork_serving import (
+    ArtworkServing,
+    RequestArtwork,
+    external_source,
+    touch_task_of,
+)
 from melora.interfaces.http.authentication import require_session
 from melora.interfaces.http.capability import requires_session_only
 from melora.interfaces.http.external_search import (
@@ -114,6 +120,7 @@ from melora.interfaces.http.routes.search import (
 )
 from melora.library.followed_external_artist_store import followed_at_of_external_artist
 from melora.library.saved_external_album_store import saved_at_of_external_album
+from melora.media.artwork_store import SourceRef
 from melora.platform.errors import DatabaseUnavailableError
 from melora.platform.timestamps import format_contract_timestamp
 from melora.providers.catalog import (
@@ -121,6 +128,7 @@ from melora.providers.catalog import (
     AlbumRef,
     CandidateTrack,
     GenreKey,
+    ImageRef,
     resolve_language,
 )
 from melora.providers.catalog import is_album_browse_id
@@ -154,7 +162,8 @@ def _external_track_body(
 ) -> dict[str, object]:
     """Fila del proveedor. **Nunca lleva la clave `track`**: los clientes
     instalados distinguen filas externas de filas del catálogo por esa clave.
-    `download_state` es aditivo (m14 §14 Q2).
+    `download_state` es aditivo (m14 §14 Q2). `artwork` sale a `null` y la ruta lo
+    rellena tras registrar las imágenes (M27 S9a).
     """
     return {
         "download_state": download_state.value,
@@ -164,16 +173,48 @@ def _external_track_body(
         "album_title": track.album_title,
         "duration_ms": track.duration_ms,
         "explicit": track.explicit,
+        "artwork": None,
     }
 
 
-def _external_album_body(album: AlbumRef) -> dict[str, object]:
+def _external_album_body(
+    album: AlbumRef, artwork: RequestArtwork | None = None
+) -> dict[str, object]:
     return {
         "browse_id": album.browse_id,
         "title": album.title,
         "artists": list(album.artists),
         "year": album.year,
+        "artwork": None if artwork is None else artwork.external_artwork(album.images, "cover"),
     }
+
+
+def _external_rows_with_images(
+    rows: list[dict[str, object]], candidates: Sequence[CandidateTrack]
+) -> list[tuple[dict[str, object], tuple[ImageRef, ...]]]:
+    """Las filas del proveedor (las que no llevan `track`) con las imágenes de su candidato."""
+    images_by_video_id = {candidate.video_id: candidate.images for candidate in candidates}
+    return [
+        (row, images_by_video_id.get(str(row["video_id"]), ()))
+        for row in rows
+        if "track" not in row
+    ]
+
+
+async def _load_artwork_or_problem(
+    artwork: ArtworkServing | None,
+    session: AuthenticatedSession,
+    sources: list[SourceRef | None],
+    request_id: str | None,
+) -> RequestArtwork | None | JSONResponse:
+    """Registra las imágenes de la respuesta (un `upsert`, fuera de la transacción de
+    lectura) y devuelve las carátulas ya firmadas para esta sesión; `None` sin servicio.
+    """
+    if artwork is None:
+        return None
+    return await _lookup_or_problem(
+        lambda: artwork.load(session, external_sources=sources), request_id
+    )
 
 
 def _empty_album_body(status: ExternalStatus) -> dict[str, object]:
@@ -570,10 +611,14 @@ def build_external_pages_router(
     permission_store: PermissionStore,
     external_search: ExternalSearchService,
     track_rows_lookup_limiter: RefreshSessionRateLimiter,
+    *,
+    artwork: ArtworkServing | None = None,
 ) -> APIRouter:
     """`external_search` es la misma instancia que usa la búsqueda: el cupo es uno.
 
     `track_rows_lookup_limiter` es solo de `POST /catalog/track-rows/lookup`.
+    `artwork` (M27 S9a): sin él, las carátulas de álbum y artista externos van a `null`.
+    El género queda fuera de S9a.
     """
     router = APIRouter()
 
@@ -611,7 +656,23 @@ def build_external_pages_router(
         if isinstance(page, JSONResponse):
             return page
         tracks, bulk_info, version = page
+        external_rows = _external_rows_with_images(tracks, album.tracks)
+        request_artwork = await _load_artwork_or_problem(
+            artwork,
+            session,
+            [
+                external_source(album.images, "cover"),
+                *(external_source(images, "cover") for _, images in external_rows),
+            ],
+            request_id,
+        )
+        if isinstance(request_artwork, JSONResponse):
+            return request_artwork
+        if request_artwork is not None:
+            for row, images in external_rows:
+                row["artwork"] = request_artwork.external_artwork(images, "cover")
         return JSONResponse(
+            background=touch_task_of(artwork, request_artwork),
             status_code=200,
             content={
                 "version": version,
@@ -622,6 +683,9 @@ def build_external_pages_router(
                     "title": album.title,
                     "artists": [artist.name for artist in album.artists],
                     "year": album.year,
+                    "artwork": None
+                    if request_artwork is None
+                    else request_artwork.external_artwork(album.images, "cover"),
                 },
                 "tracks": tracks,
                 **external_album_list_blocks(browse_id, tracks, bulk_info),
@@ -669,7 +733,25 @@ def build_external_pages_router(
         if isinstance(state, JSONResponse):
             return state
         user_state, actions, on_your_server = state
+        external_rows = _external_rows_with_images(top_tracks, artist.top_tracks)
+        request_artwork = await _load_artwork_or_problem(
+            artwork,
+            session,
+            [
+                external_source(artist.images, "artist"),
+                *(external_source(images, "cover") for _, images in external_rows),
+                *(external_source(a.images, "cover") for a in (*artist.albums, *artist.singles)),
+                *(external_source(r.images, "artist") for r in artist.related),
+            ],
+            request_id,
+        )
+        if isinstance(request_artwork, JSONResponse):
+            return request_artwork
+        if request_artwork is not None:
+            for row, images in external_rows:
+                row["artwork"] = request_artwork.external_artwork(images, "cover")
         return JSONResponse(
+            background=touch_task_of(artwork, request_artwork),
             status_code=200,
             content={
                 "version": version,
@@ -681,11 +763,23 @@ def build_external_pages_router(
                     "name": artist.name,
                     "monthly_listeners": artist.monthly_listeners,
                     "description": artist.description,
+                    "artwork": None
+                    if request_artwork is None
+                    else request_artwork.external_artwork(artist.images, "artist"),
                 },
                 "top_tracks": top_tracks,
-                "albums": [_external_album_body(a) for a in artist.albums],
-                "singles": [_external_album_body(a) for a in artist.singles],
-                "related": [{"browse_id": r.browse_id, "name": r.name} for r in artist.related],
+                "albums": [_external_album_body(a, request_artwork) for a in artist.albums],
+                "singles": [_external_album_body(a, request_artwork) for a in artist.singles],
+                "related": [
+                    {
+                        "browse_id": r.browse_id,
+                        "name": r.name,
+                        "artwork": None
+                        if request_artwork is None
+                        else request_artwork.external_artwork(r.images, "artist"),
+                    }
+                    for r in artist.related
+                ],
                 "external": {"status": fetched.status.value},
             },
         )

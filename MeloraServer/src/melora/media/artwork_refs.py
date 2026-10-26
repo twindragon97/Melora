@@ -118,6 +118,14 @@ _SELECT_ARTIST_CHAINS_SQL = text(
     "WHERE art.id IN :owner_ids"
 ).bindparams(bindparam("owner_ids", expanding=True))
 
+# Carátulas externas: se conoce el id de la fila (lo devolvió `upsert_sources`).
+_SELECT_BY_ARTWORK_ID_SQL = text(
+    "SELECT a.id AS requested_id, s.id AS survivor_id, s.state, s.blurhash, "
+    "s.evicted_at IS NOT NULL AS is_evicted "
+    "FROM artwork a JOIN artwork s ON s.id = COALESCE(a.merged_into_id, a.id) "
+    "WHERE a.id IN :artwork_ids"
+).bindparams(bindparam("artwork_ids", expanding=True))
+
 # Un solo UPDATE por respuesta. Sobre la superviviente: es la fila que se sirve.
 _TOUCH_SQL = text(
     "UPDATE artwork SET last_accessed_at = now() "
@@ -290,6 +298,31 @@ class ArtworkRefs:
             row["owner_id"]: pick_artwork([("none", _read_link(row, "ar"))])  # type: ignore[misc]
             for row in rows
         }
+
+    async def resolve_for_artwork_ids(
+        self, artwork_ids: Sequence[UUID]
+    ) -> dict[UUID, ArtworkRef]:
+        """Una consulta por ids de carátula (las externas no tienen pista, álbum ni artista).
+
+        La clave es el id pedido; el `ArtworkRef` lleva el de la superviviente, que es el
+        que se firma y se sirve. Un id desconocido no aparece.
+        """
+        unique_ids = list(dict.fromkeys(artwork_ids))
+        if not unique_ids:
+            return {}
+        rows = await self._select_rows(_SELECT_BY_ARTWORK_ID_SQL, {"artwork_ids": unique_ids})
+        refs: dict[UUID, ArtworkRef] = {}
+        for row in rows:
+            status = wire_status(
+                str(row["state"]), is_evicted=bool(row["is_evicted"]), blurhash=row["blurhash"]  # type: ignore[arg-type]
+            )
+            refs[row["requested_id"]] = ArtworkRef(  # type: ignore[index]
+                artwork_id=row["survivor_id"],  # type: ignore[arg-type]
+                state=status.state,
+                blurhash=status.blurhash,
+                inherited="none",
+            )
+        return refs
 
     async def touch(self, artwork_ids: Iterable[UUID]) -> None:
         """`last_accessed_at` de las carátulas servidas, en **una** sentencia.

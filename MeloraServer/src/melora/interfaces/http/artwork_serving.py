@@ -21,10 +21,25 @@ from starlette.background import BackgroundTask
 from melora.identity.session_validation import AuthenticatedSession
 from melora.interfaces.http.track_row import artwork_object
 from melora.media.artwork_refs import ArtworkRef, ArtworkRefs, ArtworkSigner, TrackArtworkRefs
+from melora.media.artwork_store import ArtworkStore, SourceRef
 from melora.platform.errors import ConfigurationError, DatabaseUnavailableError
 from melora.platform.keyring import Keyring
+from melora.providers.artwork_url import ArtworkKind, canonical_source_url
+from melora.providers.catalog import ImageRef
 
 logger = logging.getLogger(__name__)
+
+
+def external_source(images: Sequence[ImageRef], kind: ArtworkKind) -> SourceRef | None:
+    """La imagen más grande que el proveedor ofrece (spec §1.5, paso 1); `None` si no hay.
+
+    Sin dimensiones cuenta como 0: sólo gana si no hay otra con tamaño. Ante un empate
+    manda la primera, que es el orden del proveedor.
+    """
+    if not images:
+        return None
+    best = max(images, key=lambda image: (image.width or 0) * (image.height or 0))
+    return SourceRef(url=best.url, kind=kind)
 
 
 @dataclass(frozen=True, slots=True)
@@ -35,6 +50,20 @@ class RequestArtwork:
     tracks: dict[UUID, TrackArtworkRefs] = field(default_factory=dict)
     albums: dict[UUID, ArtworkRef | None] = field(default_factory=dict)
     artists: dict[UUID, ArtworkRef | None] = field(default_factory=dict)
+    #: Carátulas de lo externo (sin pista, álbum ni artista del catálogo), por `source_url_canonical`.
+    external: dict[str, ArtworkRef] = field(default_factory=dict)
+
+    def external_artwork(
+        self, images: Sequence[ImageRef], kind: ArtworkKind
+    ) -> dict[str, object] | None:
+        """El objeto de una fila externa; `null` si el proveedor no dio imagen aceptable."""
+        source = external_source(images, kind)
+        if source is None:
+            return None
+        canonical = canonical_source_url(source.url, source.kind)
+        if canonical is None:
+            return None
+        return artwork_object(self.external.get(canonical), self.signer)
 
     def album_artwork(self, album_id: UUID) -> dict[str, object] | None:
         return artwork_object(self.albums.get(album_id), self.signer)
@@ -45,7 +74,11 @@ class RequestArtwork:
     def served_ids(self) -> list[UUID]:
         """Los ids de carátula de todo lo resuelto, sin repetir, para `touch`."""
         ids: dict[UUID, None] = {}
-        refs: list[ArtworkRef | None] = [*self.albums.values(), *self.artists.values()]
+        refs: list[ArtworkRef | None] = [
+            *self.albums.values(),
+            *self.artists.values(),
+            *self.external.values(),
+        ]
         for track_refs in self.tracks.values():
             refs.extend((track_refs.track, track_refs.album))
         for ref in refs:
@@ -60,7 +93,10 @@ class ArtworkServing:
         refs: ArtworkRefs,
         keyring_provider: Callable[[], Keyring],
         clock: Callable[[], datetime] | None = None,
+        store: ArtworkStore | None = None,
     ) -> None:
+        """`store`: sin él, las carátulas de lo externo salen a `null` (no hay dónde registrarlas)."""
+        self._store = store
         self._refs = refs
         self._keyring_provider = keyring_provider
         self._clock = clock or (lambda: datetime.now(timezone.utc))
@@ -73,8 +109,14 @@ class ArtworkServing:
         album_ids: Sequence[UUID] = (),
         artist_ids: Sequence[UUID] = (),
         pinned_album_id: UUID | None = None,
+        external_sources: Sequence[SourceRef | None] = (),
     ) -> RequestArtwork:
         """Resuelve lo pedido (una consulta por tipo no vacío) y arma el firmante.
+
+        `external_sources`: las imágenes de lo externo, una por fila (los `None` se saltan).
+        Se registran con **un** `upsert_sources` en su propia transacción: llamar **fuera** de
+        la transacción de lectura de la ruta. Registrar no descarga nada; la miniatura
+        y el BlurHash los pide la espera acotada (S10) y la ingesta.
 
         Sin llavero no se puede firmar: se da por no disponible (503 en las rutas), no
         se responde con carátulas a `null` como si no hubiera. Nunca se registra la
@@ -98,7 +140,24 @@ class ArtworkServing:
         )
         albums = await self._refs.resolve_for_albums(album_ids) if album_ids else {}
         artists = await self._refs.resolve_for_artists(artist_ids) if artist_ids else {}
-        return RequestArtwork(signer=signer, tracks=tracks, albums=albums, artists=artists)
+        external = await self._resolve_external(external_sources)
+        return RequestArtwork(
+            signer=signer, tracks=tracks, albums=albums, artists=artists, external=external
+        )
+
+    async def _resolve_external(
+        self, sources: Sequence[SourceRef | None]
+    ) -> dict[str, ArtworkRef]:
+        wanted = [source for source in sources if source is not None]
+        if not wanted or self._store is None:
+            return {}
+        artwork_id_of = await self._store.upsert_sources(wanted)
+        refs = await self._refs.resolve_for_artwork_ids(list(artwork_id_of.values()))
+        return {
+            canonical: refs[artwork_id]
+            for canonical, artwork_id in artwork_id_of.items()
+            if artwork_id in refs
+        }
 
     def touch_task(self, artwork: RequestArtwork) -> BackgroundTask | None:
         """La escritura de `last_accessed_at`, para lanzar tras responder; `None` si no hay nada."""

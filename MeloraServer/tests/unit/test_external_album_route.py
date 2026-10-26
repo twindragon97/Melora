@@ -271,6 +271,7 @@ async def test_album_con_pistas_mezcladas_conserva_el_orden_del_proveedor(
         "title": "Back in Black",
         "artists": ["AC/DC", "Otro"],
         "year": 1980,
+        "artwork": None,
     }
     assert body["external"] == {"status": "ok"}
     kinds = [("track_id" in row, row.get("video_id")) for row in body["tracks"]]
@@ -457,12 +458,19 @@ async def test_artista_compone_secciones_y_top_tracks_en_orden_del_proveedor(
         "name": "AC/DC",
         "monthly_listeners": "36.7M",
         "description": None,
+        "artwork": None,
     }
     assert body["albums"] == [
-        {"browse_id": "MPREb_a", "title": "Back in Black", "artists": ["AC/DC"], "year": 1980}
+        {
+            "browse_id": "MPREb_a",
+            "title": "Back in Black",
+            "artists": ["AC/DC"],
+            "year": 1980,
+            "artwork": None,
+        }
     ]
     assert body["singles"][0]["year"] is None
-    assert body["related"] == [{"browse_id": "UC" + "b" * 22, "name": "Kiss"}]
+    assert body["related"] == [{"browse_id": "UC" + "b" * 22, "name": "Kiss", "artwork": None}]
     assert body["external"] == {"status": "ok"}
     kinds = [("track_id" in row, row.get("video_id")) for row in body["top_tracks"]]
     assert kinds == [(False, "bbbbbbbbbbb"), (True, "aaaaaaaaaaa")]

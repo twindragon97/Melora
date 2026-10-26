@@ -328,7 +328,9 @@ async def test_type_all_por_defecto_forma_del_cuerpo_y_top_result_null(calls: _C
     assert body["tracks"]["not_on_your_server_yet"][0]["video_id"] == "abc"
     assert "track_id" not in body["tracks"]["not_on_your_server_yet"][0]
     assert body["artists"]["on_your_server"][0]["name"] == "AC/DC"
-    assert body["artists"]["not_on_your_server_yet"] == [{"browse_id": "UC1", "name": "Y"}]
+    assert body["artists"]["not_on_your_server_yet"] == [
+        {"browse_id": "UC1", "name": "Y", "artwork": None}
+    ]
     assert body["albums"]["on_your_server"][0]["release_date"] == "1980-07-25"
     assert body["albums"]["not_on_your_server_yet"][0]["browse_id"] == "MPREb_1"
     assert external.calls == [SearchType.ALL]
@@ -591,7 +593,12 @@ async def test_artista_local_y_externo_del_mismo_canal_se_funden_en_el_externo(c
 
     assert artists["on_your_server"] == []
     assert artists["not_on_your_server_yet"] == [
-        {"browse_id": "UCacdc", "name": "AC/DC", "catalog_artist_id": str(_LOCAL_WITH_CHANNEL.id)}
+        {
+            "browse_id": "UCacdc",
+            "name": "AC/DC",
+            "artwork": None,
+            "catalog_artist_id": str(_LOCAL_WITH_CHANNEL.id),
+        }
     ]
 
 
@@ -606,7 +613,7 @@ async def test_local_con_canal_que_el_proveedor_no_devolvio_se_inserta_el_primer
     assert artists["on_your_server"] == []
     assert artists["not_on_your_server_yet"] == [
         {"browse_id": "UCacdc", "name": "AC/DC", "catalog_artist_id": str(_LOCAL_WITH_CHANNEL.id)},
-        {"browse_id": "UCotro", "name": "Otro"},
+        {"browse_id": "UCotro", "name": "Otro", "artwork": None},
     ]
 
 
@@ -620,8 +627,13 @@ async def test_externo_resuelto_por_identidad_mbid_lleva_catalog_artist_id(calls
     )
 
     assert artists["not_on_your_server_yet"] == [
-        {"browse_id": "UCmbid", "name": "Via MBID", "catalog_artist_id": str(other)},
-        {"browse_id": "UClibre", "name": "Libre"},
+        {
+            "browse_id": "UCmbid",
+            "name": "Via MBID",
+            "artwork": None,
+            "catalog_artist_id": str(other),
+        },
+        {"browse_id": "UClibre", "name": "Libre", "artwork": None},
     ]
 
 
@@ -638,7 +650,9 @@ async def test_local_sin_canal_se_queda_en_on_your_server_sin_cambios(calls: _Ca
             "artwork": None,
         }
     ]
-    assert artists["not_on_your_server_yet"] == [{"browse_id": "UCotro", "name": "Otro"}]
+    assert artists["not_on_your_server_yet"] == [
+        {"browse_id": "UCotro", "name": "Otro", "artwork": None}
+    ]
 
 
 # --- M19 S3c: `version` en la raíz ----------------------------------------------
