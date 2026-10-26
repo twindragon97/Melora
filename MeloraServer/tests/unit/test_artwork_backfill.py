@@ -21,6 +21,7 @@ from melora.media.artwork_backfill import (
     ArtworkBackfillStore,
     BackfillEntity,
     _Lookup,
+    _SETTLED_MEMORY,
 )
 from melora.media.artwork_models import ArtworkKind
 from melora.platform.errors import DatabaseUnavailableError
@@ -256,6 +257,96 @@ def test_una_entidad_repetida_se_encola_una_sola_vez() -> None:
     queue.enqueue(BackfillEntity.ARTIST, entity_id)  # otro tipo con el mismo id es otra entidad
 
     assert len(queue) == 2
+
+
+def test_lo_servido_se_atiende_antes_que_el_barrido() -> None:
+    queue = ArtworkBackfillQueue()
+    swept, served = uuid4(), uuid4()
+
+    queue.enqueue_sweep(BackfillEntity.TRACK, swept)
+    queue.enqueue(BackfillEntity.ARTIST, served)
+
+    assert queue.peek() == (BackfillEntity.ARTIST, served)
+    assert len(queue) == 2
+    queue.settle((BackfillEntity.ARTIST, served))
+    assert queue.peek() == (BackfillEntity.TRACK, swept)
+
+
+def test_servir_una_clave_del_barrido_la_promueve_al_carril_servido() -> None:
+    queue = ArtworkBackfillQueue()
+    first, second = uuid4(), uuid4()
+    queue.enqueue_sweep(BackfillEntity.TRACK, first)
+    queue.enqueue_sweep(BackfillEntity.TRACK, second)
+
+    queue.enqueue(BackfillEntity.TRACK, second)
+
+    assert queue.peek() == (BackfillEntity.TRACK, second)
+    assert len(queue) == 2  # movida, no duplicada
+
+
+def test_el_barrido_no_repite_lo_que_ya_esta_en_cola_ni_asentado() -> None:
+    queue = ArtworkBackfillQueue()
+    queued, settled = uuid4(), uuid4()
+    queue.enqueue(BackfillEntity.TRACK, queued)
+    queue.enqueue(BackfillEntity.TRACK, settled)
+    queue.settle((BackfillEntity.TRACK, settled))
+
+    queue.enqueue_sweep(BackfillEntity.TRACK, queued)
+    queue.enqueue_sweep(BackfillEntity.TRACK, settled)
+
+    assert len(queue) == 1
+
+
+def test_lo_asentado_por_el_barrido_no_se_encola_al_servirse() -> None:
+    queue = ArtworkBackfillQueue()
+    entity_id = uuid4()
+    queue.enqueue_sweep(BackfillEntity.TRACK, entity_id)
+    queue.settle((BackfillEntity.TRACK, entity_id))
+
+    queue.enqueue(BackfillEntity.TRACK, entity_id)
+
+    assert len(queue) == 0
+
+
+def test_un_barrido_grande_no_expulsa_las_asentadas_del_servido() -> None:
+    queue = ArtworkBackfillQueue()
+    served_id = uuid4()
+    queue.enqueue(BackfillEntity.TRACK, served_id)
+    queue.settle((BackfillEntity.TRACK, served_id))
+
+    for _ in range(_SETTLED_MEMORY + 10):
+        key = (BackfillEntity.ARTIST, uuid4())
+        queue.enqueue_sweep(*key)
+        queue.settle(key)
+    queue.enqueue(BackfillEntity.TRACK, served_id)
+
+    assert len(queue) == 0  # sigue asentada: el barrido tiene su propia memoria
+
+
+async def test_run_once_devuelve_cero_sin_llamada_y_dos_segundos_tras_una_llamada() -> None:
+    no_lookup, no_image = uuid4(), uuid4()
+    queue = ArtworkBackfillQueue()
+    queue.enqueue(BackfillEntity.TRACK, no_lookup)
+    queue.enqueue(BackfillEntity.TRACK, no_image)
+    store = _FakeStore({(BackfillEntity.TRACK, no_image): _Lookup("V", ArtworkKind.COVER)})
+    provider = _FakeProvider()
+    provider._answer = lambda name, provider_id: (  # type: ignore[method-assign]
+        provider.calls.append((name, provider_id)) or SimpleNamespace(images=())
+    )
+    backfill = _backfill(queue, store, provider)
+
+    without_call = await backfill.run_once()
+    after_call = await backfill.run_once()
+
+    assert without_call == 0
+    assert after_call == CALL_INTERVAL_SECONDS
+    assert provider.calls == [("song", "V")]
+
+
+async def test_una_cola_vacia_espera_dos_segundos_y_no_gira_en_vacio() -> None:
+    backfill = _backfill(ArtworkBackfillQueue(), _FakeStore({}), _FakeProvider())
+
+    assert await backfill.run_once() == CALL_INTERVAL_SECONDS
 
 
 async def test_parar_el_lifespan_cancela_el_bucle_y_no_deja_tareas() -> None:

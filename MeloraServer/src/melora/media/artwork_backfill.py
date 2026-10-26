@@ -93,36 +93,63 @@ _BROWSE_ID_SQL = {
 
 
 class ArtworkBackfillQueue:
-    """Cola acotada con dedup por entidad. Un solo hilo de eventos: sin cerrojos."""
+    """Cola de dos carriles (D-251, spec §1.3) con dedup por entidad.
+
+    `served` (lo que una respuesta acaba de servir, con tope) va siempre primero; `sweep`
+    (la página del barrido de arranque) sólo se atiende cuando `served` está vacío. Cada
+    carril tiene su propia memoria de asentadas, para que un barrido grande no expulse las
+    del servido. Un solo hilo de eventos: sin cerrojos.
+    """
 
     def __init__(self, capacity: int = QUEUE_CAPACITY) -> None:
         self._capacity = capacity
-        self._pending: OrderedDict[BackfillKey, None] = OrderedDict()
-        self._settled: OrderedDict[BackfillKey, None] = OrderedDict()
+        self._served: OrderedDict[BackfillKey, None] = OrderedDict()
+        self._sweep: OrderedDict[BackfillKey, None] = OrderedDict()
+        self._served_settled: OrderedDict[BackfillKey, None] = OrderedDict()
+        self._sweep_settled: OrderedDict[BackfillKey, None] = OrderedDict()
 
     def __len__(self) -> int:
-        return len(self._pending)
+        return len(self._served) + len(self._sweep)
+
+    def _is_settled(self, key: BackfillKey) -> bool:
+        return key in self._served_settled or key in self._sweep_settled
 
     def enqueue(self, entity: BackfillEntity, entity_id: UUID) -> None:
         key = (entity, entity_id)
-        if key in self._pending or key in self._settled:
+        if self._is_settled(key) or key in self._served:
             return
-        self._pending[key] = None
-        while len(self._pending) > self._capacity:
-            self._pending.popitem(last=False)
+        # Una clave del barrido que se sirve pasa al carril servido.
+        self._sweep.pop(key, None)
+        self._served[key] = None
+        while len(self._served) > self._capacity:
+            self._served.popitem(last=False)
 
     def enqueue_many(self, entity: BackfillEntity, entity_ids: Iterable[UUID]) -> None:
         for entity_id in entity_ids:
             self.enqueue(entity, entity_id)
 
+    def enqueue_sweep(self, entity: BackfillEntity, entity_id: UUID) -> None:
+        key = (entity, entity_id)
+        if self._is_settled(key) or key in self._served or key in self._sweep:
+            return
+        self._sweep[key] = None
+
     def peek(self) -> BackfillKey | None:
-        return next(iter(self._pending), None)
+        return next(iter(self._served), None) or next(iter(self._sweep), None)
 
     def settle(self, key: BackfillKey) -> None:
-        self._pending.pop(key, None)
-        self._settled[key] = None
-        while len(self._settled) > _SETTLED_MEMORY:
-            self._settled.popitem(last=False)
+        if key in self._served:
+            del self._served[key]
+            self._remember(self._served_settled, key)
+            return
+        self._sweep.pop(key, None)
+        self._remember(self._sweep_settled, key)
+
+    @staticmethod
+    def _remember(memory: OrderedDict[BackfillKey, None], key: BackfillKey) -> None:
+        memory[key] = None
+        while len(memory) > _SETTLED_MEMORY:
+            memory.popitem(last=False)
 
 
 @dataclass(frozen=True, slots=True)
@@ -222,8 +249,11 @@ class ArtworkBackfill:
         entity, entity_id = key
         try:
             lookup = await self._store.lookup(entity, entity_id)
-            if lookup is not None:
-                await self._resolve(entity, entity_id, lookup)
+            if lookup is None:
+                # Sin llamada al proveedor no hay ritmo que guardar (§1.4).
+                self._queue.settle(key)
+                return 0.0
+            await self._resolve(entity, entity_id, lookup)
         except RateLimited:
             # La entidad se queda en la cola: un 429 no consume nada.
             self._halted_until = self._clock() + timedelta(seconds=RATE_LIMIT_BRAKE_SECONDS)
