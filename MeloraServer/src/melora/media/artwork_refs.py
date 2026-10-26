@@ -131,7 +131,8 @@ _SELECT_BY_ARTWORK_ID_SQL = text(
 _TOUCH_SQL = text(
     "UPDATE artwork SET last_accessed_at = now() "
     "WHERE id IN :artwork_ids "
-    f"AND last_accessed_at < now() - interval '{_TOUCH_AFTER_DAYS} day'"
+    f"AND (last_accessed_at < now() - interval '{_TOUCH_AFTER_DAYS} day' "
+    "OR (evicted_at IS NOT NULL AND last_accessed_at <= evicted_at))"
 ).bindparams(bindparam("artwork_ids", expanding=True))
 
 

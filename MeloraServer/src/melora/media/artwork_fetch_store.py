@@ -58,6 +58,9 @@ class PublishOutcome(StrEnum):
 
 # Condición `reclamable` de la spec §1.5. `next_attempt_at` es NULL en una fila
 # nueva, así que la comparación sola nunca la reclamaría. Una fusionada no se elige.
+# Una desalojada por el janitor ([DA-4]) vuelve a `pending` con `next_attempt_at` NULL: sin la
+# última condición se re-descargaría en segundos y deshacería el desalojo. Sólo vuelve al
+# fondo cuando alguien la ha vuelto a ver (`last_accessed_at > evicted_at`).
 _CLAIM_SQL = text(
     """
     UPDATE artwork SET fetch_claimed_until = now() + make_interval(secs => :lease_seconds)
@@ -67,6 +70,8 @@ _CLAIM_SQL = text(
           AND merged_into_id IS NULL
           AND (next_attempt_at IS NULL OR next_attempt_at <= now())
           AND (fetch_claimed_until IS NULL OR fetch_claimed_until < now())
+          AND NOT (evicted_at IS NOT NULL
+                   AND (last_accessed_at IS NULL OR last_accessed_at <= evicted_at))
         ORDER BY last_accessed_at DESC
         LIMIT 1
         FOR UPDATE SKIP LOCKED
