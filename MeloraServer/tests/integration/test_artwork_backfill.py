@@ -489,3 +489,51 @@ async def test_melora_app_no_puede_actualizar_otras_columnas_de_track(
             )
 
 
+
+
+async def _track_at(
+    owner_engine: AsyncEngine,  # noqa: F811
+    artist: uuid.UUID,
+    album: uuid.UUID,
+    disc_no: int,
+    track_no: int,
+    artwork_id: uuid.UUID | None,
+) -> uuid.UUID:
+    track = await _track(owner_engine, artist, [], artwork_id)
+    async with owner_engine.begin() as connection:
+        await connection.execute(
+            text(
+                "INSERT INTO album_track (album_id, track_id, disc_no, track_no) "
+                "VALUES (:album, :track, :disc, :number)"
+            ),
+            {"album": album, "track": track, "disc": disc_no, "number": track_no},
+        )
+    return track
+
+
+async def test_la_pasada_de_álbumes_toma_la_primera_pista_con_carátula_sin_pisar_ninguna(
+    owner_engine: AsyncEngine,  # noqa: F811
+    app_engine: AsyncEngine,  # noqa: F811
+) -> None:
+    first = await _seed(owner_engine, "primera")
+    second = await _seed(owner_engine, "segunda")
+    existing = await _seed(owner_engine, "previa")
+    artist = await _artist(owner_engine)
+    ordered = await _album(owner_engine, artist)
+    kept = await _album(owner_engine, artist, existing)
+    bare = await _album(owner_engine, artist)
+    # La pista 2 se inserta antes que la 1 y la 0 no tiene carátula: manda disc_no, track_no.
+    await _track_at(owner_engine, artist, ordered, 1, 2, second)
+    await _track_at(owner_engine, artist, ordered, 1, 1, first)
+    await _track_at(owner_engine, artist, ordered, 1, 0, None)
+    await _track_at(owner_engine, artist, kept, 1, 1, first)
+    await _track_at(owner_engine, artist, bare, 1, 1, None)
+    store = ArtworkBackfillStore(app_engine)  # `melora_app`, no el propietario
+
+    filled = await _bounded(store.fill_albums_from_tracks())
+
+    assert filled == 1
+    assert await _artwork_of(owner_engine, "album", ordered) == first
+    assert await _artwork_of(owner_engine, "album", kept) == existing
+    assert await _artwork_of(owner_engine, "album", bare) is None
+    assert await _bounded(store.fill_albums_from_tracks()) == 0  # idempotente

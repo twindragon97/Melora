@@ -23,6 +23,7 @@ from melora.media.artwork_backfill import (
     _Lookup,
 )
 from melora.media.artwork_models import ArtworkKind
+from melora.platform.errors import DatabaseUnavailableError
 from melora.providers.catalog import ImageRef
 from melora.providers.errors import RateLimited
 
@@ -61,6 +62,14 @@ class _FakeStore:
     def __init__(self, lookups: dict[tuple[BackfillEntity, UUID], _Lookup]) -> None:
         self.lookups = lookups
         self.filled: list[tuple[BackfillEntity, UUID, UUID]] = []
+        self.album_pass_calls = 0
+        self.album_pass_error: Exception | None = None
+
+    async def fill_albums_from_tracks(self) -> int:
+        self.album_pass_calls += 1
+        if self.album_pass_error is not None:
+            raise self.album_pass_error
+        return 0
 
     async def lookup(self, entity: BackfillEntity, entity_id: UUID) -> _Lookup | None:
         return self.lookups.get((entity, entity_id))
@@ -269,3 +278,34 @@ async def test_parar_el_lifespan_cancela_el_bucle_y_no_deja_tareas() -> None:
     assert asyncio.all_tasks() == before
     assert running[0].cancelled()
 
+
+
+async def _run_loop_for_one_pass(backfill: ArtworkBackfill, store: _FakeStore) -> None:
+    class _Stop(Exception):
+        pass
+
+    async def stop_after_first_wait(_seconds: float) -> None:
+        raise _Stop
+
+    backfill._sleep = stop_after_first_wait  # type: ignore[assignment]
+    with pytest.raises(_Stop):
+        await backfill.run_forever()
+
+
+async def test_la_pasada_de_álbumes_corre_una_vez_antes_del_bucle() -> None:
+    store = _FakeStore({})
+    backfill = _backfill(ArtworkBackfillQueue(), store, _FakeProvider())
+
+    await _run_loop_for_one_pass(backfill, store)
+
+    assert store.album_pass_calls == 1
+
+
+async def test_si_la_pasada_de_álbumes_falla_el_bucle_arranca_igual() -> None:
+    store = _FakeStore({})
+    store.album_pass_error = DatabaseUnavailableError("caída")
+    backfill = _backfill(ArtworkBackfillQueue(), store, _FakeProvider())
+
+    await _run_loop_for_one_pass(backfill, store)  # llegó a dormir: el bucle corre
+
+    assert store.album_pass_calls == 1

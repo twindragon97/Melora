@@ -66,6 +66,16 @@ _FILL_ALBUMS_OF_TRACK_SQL = text(
     "UPDATE album SET artwork_id = :artwork_id WHERE artwork_id IS NULL "
     "AND id IN (SELECT album_id FROM album_track WHERE track_id = :entity_id)"
 )
+# Pasada de arranque (D-251): el álbum sin carátula toma la de la primera pista de su
+# tracklist que la tenga. Idempotente, sin cola ni proveedor, y nunca pisa una existente.
+_FILL_ALBUMS_FROM_TRACKS_SQL = text(
+    "UPDATE album SET artwork_id = first_cover.artwork_id "
+    "FROM (SELECT DISTINCT ON (at.album_id) at.album_id, t.artwork_id "
+    "FROM album_track at JOIN track t ON t.id = at.track_id "
+    "WHERE t.artwork_id IS NOT NULL "
+    "ORDER BY at.album_id, at.disc_no, at.track_no) AS first_cover "
+    "WHERE album.id = first_cover.album_id AND album.artwork_id IS NULL"
+)
 _TRACK_VIDEO_SQL = text(
     "SELECT r.video_id FROM track_recording r JOIN track t ON t.id = r.track_id "
     "WHERE t.id = :entity_id AND t.artwork_id IS NULL ORDER BY r.video_id LIMIT 1"
@@ -169,6 +179,17 @@ class ArtworkBackfillStore:
             ) from exc
 
 
+    async def fill_albums_from_tracks(self) -> int:
+        """Devuelve cuántos álbumes se rellenaron."""
+        try:
+            async with self._engine.begin() as connection:
+                return (await connection.execute(_FILL_ALBUMS_FROM_TRACKS_SQL)).rowcount
+        except (OSError, SQLAlchemyError) as exc:
+            raise DatabaseUnavailableError(
+                "No se pudo rellenar las carátulas de los álbumes: la base de datos no respondió."
+            ) from exc
+
+
 class ArtworkBackfill:
     def __init__(
         self,
@@ -242,5 +263,17 @@ class ArtworkBackfill:
         return (await provider.get_artist(provider_id)).images
 
     async def run_forever(self) -> None:
+        await self._fill_albums_once()
         while True:
             await self._sleep(await self.run_once())
+
+    async def _fill_albums_once(self) -> None:
+        # Un fallo de la base no debe impedir la resolución perezosa que viene después.
+        try:
+            filled = await self._store.fill_albums_from_tracks()
+        except Exception as exc:
+            logger.warning(
+                "artwork: falló la pasada de álbumes al arrancar (%s)", type(exc).__name__
+            )
+            return
+        logger.info("artwork: %s álbumes rellenados desde sus pistas", filled)
