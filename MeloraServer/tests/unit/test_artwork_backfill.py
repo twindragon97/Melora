@@ -69,6 +69,7 @@ class _FakeStore:
         self.sweep_rows: dict[BackfillEntity, list[UUID]] = {}
         self.sweep_calls: list[tuple[BackfillEntity, UUID, int]] = []
         self.sweep_error: Exception | None = None
+        self.lookup_error: Exception | None = None
 
     async def sweep_page(self, entity: BackfillEntity, after: UUID, limit: int) -> list[UUID]:
         self.sweep_calls.append((entity, after, limit))
@@ -84,6 +85,8 @@ class _FakeStore:
         return 0
 
     async def lookup(self, entity: BackfillEntity, entity_id: UUID) -> _Lookup | None:
+        if self.lookup_error is not None:
+            raise self.lookup_error
         return self.lookups.get((entity, entity_id))
 
     async def fill_if_null(self, entity: BackfillEntity, entity_id: UUID, artwork_id: UUID) -> None:
@@ -501,3 +504,31 @@ async def test_un_fallo_de_base_al_leer_el_barrido_se_registra_y_se_reintenta() 
         (BackfillEntity.TRACK, UUID(int=0)),
     ]
     assert (BackfillEntity.TRACK, rows[0]) in queue._sweep_settled
+
+
+@pytest.mark.parametrize("lane", ["served", "sweep"])
+async def test_un_fallo_de_base_al_tratar_una_clave_la_deja_en_la_cabeza_y_se_reintenta(
+    lane: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    key = (BackfillEntity.TRACK, uuid4())
+    store = _FakeStore({key: _Lookup("vid", ArtworkKind.COVER)})
+    store.lookup_error = DatabaseUnavailableError("caída")
+    queue = ArtworkBackfillQueue()
+    if lane == "served":
+        queue.enqueue(*key)
+    else:
+        queue.enqueue_sweep(*key)
+    backfill = _backfill(queue, store, _FakeProvider())
+
+    with caplog.at_level("WARNING"):
+        assert await backfill.run_once() == CALL_INTERVAL_SECONDS
+        assert await backfill.run_once() == CALL_INTERVAL_SECONDS
+    assert queue.peek() == key
+    assert not queue._served_settled and not queue._sweep_settled
+    assert len(caplog.records) == 1  # un aviso por caída, no uno cada 2 s
+
+    store.lookup_error = None
+    await backfill.run_once()
+
+    assert queue.peek() is None
+    assert [filled[:2] for filled in store.filled] == [key]

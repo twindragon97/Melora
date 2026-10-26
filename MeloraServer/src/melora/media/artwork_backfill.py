@@ -169,11 +169,13 @@ class ArtworkBackfillQueue:
         for entity_id in entity_ids:
             self.enqueue(entity, entity_id)
 
-    def enqueue_sweep(self, entity: BackfillEntity, entity_id: UUID) -> None:
+    def enqueue_sweep(self, entity: BackfillEntity, entity_id: UUID) -> bool:
+        """Devuelve si la clave entró en el carril (no estaba ya en cola ni asentada)."""
         key = (entity, entity_id)
         if self._is_settled(key) or key in self._served or key in self._sweep:
-            return
+            return False
         self._sweep[key] = None
+        return True
 
     def peek(self) -> BackfillKey | None:
         return next(iter(self._served), None) or next(iter(self._sweep), None)
@@ -291,6 +293,7 @@ class ArtworkBackfill:
         self._halted_until: datetime | None = None
         self._sweep_kind_index = 0
         self._sweep_after = _SWEEP_START
+        self._database_down_warned = False
 
     async def _load_sweep_page(self) -> None:
         """Carga la siguiente página con filas en el carril `sweep` (cola vacía)."""
@@ -300,21 +303,30 @@ class ArtworkBackfill:
                 ids = await self._store.sweep_page(entity, self._sweep_after, SWEEP_PAGE_SIZE)
             except Exception as exc:
                 # El cursor no avanza: la misma página se reintenta en la siguiente vuelta.
-                logger.warning(
+                self._warn_database_down(
                     "artwork: falló la lectura del barrido de %s (%s)",
                     entity.value,
                     type(exc).__name__,
                 )
                 return
+            self._database_down_warned = False
             if len(ids) < SWEEP_PAGE_SIZE:
                 self._sweep_kind_index += 1
                 self._sweep_after = _SWEEP_START
             else:
                 self._sweep_after = ids[-1]
-            for entity_id in ids:
-                self._queue.enqueue_sweep(entity, entity_id)
-            if ids:
+            enqueued = [
+                entity_id for entity_id in ids if self._queue.enqueue_sweep(entity, entity_id)
+            ]
+            if enqueued:
                 return
+
+    def _warn_database_down(self, message: str, *args: str) -> None:
+        """Un aviso por caída: con la base caída el bucle reintenta cada 2 s."""
+        if self._database_down_warned:
+            return
+        self._database_down_warned = True
+        logger.warning(message, *args)
 
     async def run_once(self) -> float:
         """Trata a lo sumo una entidad y devuelve los segundos que hay que esperar."""
@@ -332,6 +344,7 @@ class ArtworkBackfill:
         entity, entity_id = key
         try:
             lookup = await self._store.lookup(entity, entity_id)
+            self._database_down_warned = False
             if lookup is None:
                 # Sin llamada al proveedor no hay ritmo que guardar (§1.4).
                 self._queue.settle(key)
@@ -345,10 +358,21 @@ class ArtworkBackfill:
                 int(RATE_LIMIT_BRAKE_SECONDS),
             )
             return RATE_LIMIT_BRAKE_SECONDS
+        except DatabaseUnavailableError as exc:
+            # Falla la base, no la entidad: la clave sigue en la cabeza de su carril (en el
+            # barrido el cursor ya pasó de ella y no volvería hasta reiniciar). Reintentar
+            # contra la base no es el bucle infinito sobre la misma entidad del caso siguiente.
+            self._warn_database_down(
+                "artwork: la base de datos no respondió al tratar %s (%s)",
+                entity.value,
+                type(exc).__name__,
+            )
+            return CALL_INTERVAL_SECONDS
         except Exception as exc:
             # Cualquier otro fallo descarta esa entidad: si se quedara en la cabeza, el
             # bucle repetiría para siempre la misma llamada. Vuelve a encolarse al servirla.
             logger.warning("artwork: no se resolvió %s (%s)", entity.value, type(exc).__name__)
+        self._database_down_warned = False
         self._queue.settle(key)
         return CALL_INTERVAL_SECONDS
 
