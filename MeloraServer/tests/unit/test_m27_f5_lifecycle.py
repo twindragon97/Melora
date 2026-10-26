@@ -12,6 +12,7 @@ from fastapi import FastAPI
 
 from melora.interfaces.http.app import _close_services_on_shutdown
 from melora.media.artwork_ingest import LEASE_SECONDS
+from melora.media.image_fetch import COVER_DEADLINE_SECONDS
 from melora.media.derivatives import ArtworkDerivatives
 from melora.media.image_cpu import ImageCpu
 from melora.platform.config import (
@@ -138,7 +139,8 @@ def test_el_retraso_de_desarrollo_nunca_alcanza_el_lease(
 
     delay = load_artwork_dev_fetch_delay_seconds(is_development=True)
 
-    assert delay <= LEASE_SECONDS - 10
+    assert delay > 0
+    assert delay + COVER_DEADLINE_SECONDS < LEASE_SECONDS
 
 
 async def test_aclose_de_derivados_cancela_y_espera_lo_que_esta_en_vuelo(tmp_path: Path) -> None:

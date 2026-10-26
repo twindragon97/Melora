@@ -1330,9 +1330,19 @@ def load_artwork_storage_limits() -> "ArtworkStorageLimits":
 
 
 ARTWORK_DEV_FETCH_DELAY_MS_ENV = f"{_ENV_PREFIX}ARTWORK_DEV_FETCH_DELAY_MS"
-# El lease del paso 2 es de 60 s (`artwork_ingest.LEASE_SECONDS`): un retraso que lo alcance
-# haría que otro worker reclamase la fila (R-L8). Tope = lease - 10 s, sin extender el lease.
-_ARTWORK_DEV_FETCH_DELAY_MAX_MS = 50_000
+# Con el retraso la fila sigue reclamada mientras se descarga la portada: retraso + plazo de
+# descarga debe caber en el lease o otro worker la reclamaría (R-L8, H2). Tope derivado de
+# las constantes reales para que la relación no se desincronice.
+_ARTWORK_DEV_FETCH_DELAY_MARGIN_SECONDS = 5
+
+
+def artwork_dev_fetch_delay_max_ms() -> int:
+    # Import diferido: config se carga en todo el proceso y `media` arrastra httpx y Pillow.
+    from melora.media.artwork_ingest import LEASE_SECONDS
+    from melora.media.image_fetch import COVER_DEADLINE_SECONDS
+
+    seconds = LEASE_SECONDS - COVER_DEADLINE_SECONDS - _ARTWORK_DEV_FETCH_DELAY_MARGIN_SECONDS
+    return int(seconds * 1000)
 
 
 def load_artwork_dev_fetch_delay_seconds(*, is_development: bool) -> float:
@@ -1352,7 +1362,15 @@ def load_artwork_dev_fetch_delay_seconds(*, is_development: bool) -> float:
     if not is_development:
         _logger.warning("%s se ignora fuera de desarrollo", ARTWORK_DEV_FETCH_DELAY_MS_ENV)
         return 0.0
-    return min(delay_ms, _ARTWORK_DEV_FETCH_DELAY_MAX_MS) / 1000
+    max_ms = artwork_dev_fetch_delay_max_ms()
+    if delay_ms > max_ms:
+        _logger.warning(
+            "%s=%d supera el tope de %d ms (lease - plazo de portada - margen); se recorta",
+            ARTWORK_DEV_FETCH_DELAY_MS_ENV,
+            delay_ms,
+            max_ms,
+        )
+    return min(delay_ms, max_ms) / 1000
 
 
 # --- Escucha de avisos en tiempo real en el proceso api (M19 S6b) --------------
