@@ -27,7 +27,7 @@ from melora.media.artwork_backfill import (
     _SETTLED_MEMORY,
 )
 from melora.media.artwork_models import ArtworkKind
-from melora.platform.errors import DatabaseUnavailableError
+from melora.platform.errors import DatabaseUnavailableError, KeyringUnavailableError
 from melora.platform.keyring import Keyring
 from melora.providers.catalog import ImageRef
 from melora.providers.errors import RateLimited
@@ -74,6 +74,7 @@ class _FakeStore:
         self.sweep_error: Exception | None = None
         self.lookup_error: Exception | None = None
         self.fill_error: Exception | None = None
+        self.keyring_error: Exception | None = None
 
     async def sweep_page(self, entity: BackfillEntity, after: UUID, limit: int) -> list[UUID]:
         self.sweep_calls.append((entity, after, limit))
@@ -93,7 +94,18 @@ class _FakeStore:
             raise self.lookup_error
         return self.lookups.get((entity, entity_id))
 
-    async def fill_if_null(self, entity: BackfillEntity, entity_id: UUID, artwork_id: UUID) -> None:
+    def keyring(self) -> Keyring:
+        if self.keyring_error is not None:
+            raise self.keyring_error
+        return _KEYRING
+
+    async def fill_if_null(
+        self,
+        entity: BackfillEntity,
+        entity_id: UUID,
+        artwork_id: UUID,
+        keyring: Keyring | None = None,
+    ) -> None:
         if self.fill_error is not None:
             raise self.fill_error
         self.filled.append((entity, entity_id, artwork_id))
@@ -701,3 +713,54 @@ async def test_una_caida_antes_del_proveedor_nunca_descarta_la_clave() -> None:
     assert queue.peek() == key
     assert not queue._served_settled
     assert provider.calls == []
+
+
+async def test_un_llavero_roto_no_gasta_proveedor_ni_descarta_la_clave_y_avisa_una_vez(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    key = (BackfillEntity.TRACK, uuid4())
+    store = _FakeStore({key: _Lookup("vid", ArtworkKind.COVER)})
+    store.keyring_error = KeyringUnavailableError("sin llavero")
+    queue = ArtworkBackfillQueue()
+    queue.enqueue(*key)
+    provider = _FakeProvider()
+    backfill = _backfill(queue, store, provider)
+
+    with caplog.at_level("WARNING"):
+        for _ in range(MAX_CONSECUTIVE_DATABASE_FAILURES + 2):  # más que el tope por clave
+            assert await backfill.run_once() == CALL_INTERVAL_SECONDS
+
+    assert provider.calls == []
+    assert queue.peek() == key
+    assert not queue._served_settled
+    assert len(caplog.records) == 1
+
+    store.keyring_error = None
+    await backfill.run_once()
+
+    assert queue.peek() is None
+    assert [filled[:2] for filled in store.filled] == [key]
+
+
+class _UntouchableEngine:
+    def begin(self) -> Any:
+        raise AssertionError("no debe abrir transacción con el llavero roto")
+
+    connect = begin
+
+
+async def test_la_pasada_de_álbumes_con_llavero_roto_no_escribe_y_el_bucle_arranca() -> None:
+    def broken() -> Keyring:
+        raise KeyringUnavailableError("sin llavero")
+
+    real_store = ArtworkBackfillStore(_UntouchableEngine(), broken)  # type: ignore[arg-type]
+    with pytest.raises(KeyringUnavailableError):
+        await real_store.fill_albums_from_tracks()
+
+    store = _FakeStore({})
+    store.album_pass_error = KeyringUnavailableError("sin llavero")
+    backfill = _backfill(ArtworkBackfillQueue(), store, _FakeProvider())
+
+    await _run_loop_for_one_pass(backfill, store)  # llegó a dormir: el bucle corre
+
+    assert store.album_pass_calls == 1

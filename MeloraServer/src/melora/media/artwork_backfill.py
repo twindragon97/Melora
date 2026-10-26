@@ -36,7 +36,7 @@ from melora.catalog.artist_identity import browse_ids_of_artists
 from melora.media.artwork_models import ArtworkKind
 from melora.media.artwork_store import ArtworkStore, largest_image_source
 from melora.media.artwork_virtual import VirtualArtworkKind, attach_virtual_alias
-from melora.platform.errors import DatabaseUnavailableError
+from melora.platform.errors import ConfigurationError, DatabaseUnavailableError
 from melora.platform.keyring import Keyring
 from melora.providers.catalog import ImageRef, MusicCatalogProvider
 from melora.providers.errors import RateLimited
@@ -274,7 +274,20 @@ class ArtworkBackfillStore:
                 "No se pudo leer la entidad de la carátula: la base de datos no respondió."
             ) from exc
 
-    async def fill_if_null(self, entity: BackfillEntity, entity_id: UUID, artwork_id: UUID) -> None:
+    def keyring(self) -> Keyring:
+        """El llavero de los alias; `ConfigurationError` si no está disponible."""
+        return self._keyring_provider()
+
+    async def fill_if_null(
+        self,
+        entity: BackfillEntity,
+        entity_id: UUID,
+        artwork_id: UUID,
+        keyring: Keyring | None = None,
+    ) -> None:
+        # Antes de abrir la transacción: un llavero roto no es un fallo de la base y no
+        # debe deshacer un relleno ya pagado con la llamada al proveedor.
+        keyring = keyring if keyring is not None else self.keyring()
         try:
             async with self._engine.begin() as connection:
                 params = {"artwork_id": artwork_id, "entity_id": entity_id}
@@ -283,7 +296,6 @@ class ArtworkBackfillStore:
                     return
                 # El alias va en la misma transaccion que el relleno (spec 2.3): o hay
                 # carátula y alias, o ninguno de los dos.
-                keyring = self._keyring_provider()
                 await attach_virtual_alias(
                     connection, keyring, VirtualArtworkKind(entity.value), entity_id, artwork_id
                 )
@@ -317,10 +329,14 @@ class ArtworkBackfillStore:
             ) from exc
 
     async def fill_albums_from_tracks(self) -> int:
-        """Devuelve cuántos álbumes se rellenaron."""
+        """Devuelve cuántos álbumes se rellenaron.
+
+        Sin llavero se aborta antes de tocar nada (`ConfigurationError`): rellenar sin alias
+        dejaría álbumes con carátula y sin id virtual que avisar.
+        """
+        keyring = self.keyring()
         try:
             async with self._engine.begin() as connection:
-                keyring = self._keyring_provider()
                 filled = (await connection.execute(_FILL_ALBUMS_FROM_TRACKS_SQL)).all()
                 for album_id, artwork_id in filled:
                     await attach_virtual_alias(
@@ -356,6 +372,7 @@ class ArtworkBackfill:
         self._sweep_kind_index = 0
         self._sweep_after = _SWEEP_START
         self._database_down_warned = False
+        self._keyring_warned = False
         self._failing_key: BackfillKey | None = None
         self._failing_count = 0
 
@@ -415,8 +432,15 @@ class ArtworkBackfill:
                 self._failing_key = None
                 self._queue.settle(key)
                 return 0.0
+            try:
+                keyring = self._store.keyring()
+            except ConfigurationError as exc:
+                # Como una caída: ni se gasta la llamada al proveedor ni se pierde la clave,
+                # y no cuenta para el tope por clave.
+                self._warn_keyring_unavailable(type(exc).__name__)
+                return CALL_INTERVAL_SECONDS
             provider_called = True
-            await self._resolve(entity, entity_id, lookup)
+            await self._resolve(entity, entity_id, lookup, keyring)
         except RateLimited:
             # La entidad se queda en la cola: un 429 no consume nada.
             self._halted_until = self._clock() + timedelta(seconds=RATE_LIMIT_BRAKE_SECONDS)
@@ -464,7 +488,19 @@ class ArtworkBackfill:
         self._queue.settle(key)
         return CALL_INTERVAL_SECONDS
 
-    async def _resolve(self, entity: BackfillEntity, entity_id: UUID, lookup: _Lookup) -> None:
+    def _warn_keyring_unavailable(self, error_name: str) -> None:
+        """Un aviso por proceso; nunca material del llavero."""
+        if self._keyring_warned:
+            return
+        self._keyring_warned = True
+        logger.warning(
+            "artwork: el llavero no está disponible (%s); no se rellenan carátulas hasta que lo esté",
+            error_name,
+        )
+
+    async def _resolve(
+        self, entity: BackfillEntity, entity_id: UUID, lookup: _Lookup, keyring: Keyring
+    ) -> None:
         images = await asyncio.wait_for(
             self._fetch_images(entity, lookup.provider_id), PROVIDER_CALL_TIMEOUT_SECONDS
         )
@@ -474,7 +510,7 @@ class ArtworkBackfill:
         # Fuera de cualquier transacción: `upsert_sources` abre la suya.
         artwork_ids = await self._artwork_store.upsert_sources([source])
         for artwork_id in artwork_ids.values():
-            await self._store.fill_if_null(entity, entity_id, artwork_id)
+            await self._store.fill_if_null(entity, entity_id, artwork_id, keyring)
 
     async def _fetch_images(
         self, entity: BackfillEntity, provider_id: str
@@ -496,6 +532,10 @@ class ArtworkBackfill:
         # Un fallo de la base no debe impedir la resolución perezosa que viene después.
         try:
             filled = await self._store.fill_albums_from_tracks()
+        except ConfigurationError as exc:
+            # Se omite la pasada entera (no se rellena sin alias); la resolución perezosa sigue.
+            self._warn_keyring_unavailable(type(exc).__name__)
+            return
         except Exception as exc:
             logger.warning(
                 "artwork: falló la pasada de álbumes al arrancar (%s)", type(exc).__name__
