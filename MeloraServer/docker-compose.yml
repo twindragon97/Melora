@@ -65,6 +65,20 @@ services:
       timeout: 5s
       retries: 10
 
+  # Crea `artwork` dentro del volumen `media` (el montaje con subpath de `api`
+  # exige que exista; un volumen ya creado no recibe directorios nuevos de la
+  # imagen). Corre como el usuario `melora` de la imagen, que es el dueño de
+  # `/data/media`, y termina; es idempotente.
+  media-init:
+    build:
+      context: .
+      target: melora-api
+    image: melora-api
+    entrypoint: ["mkdir", "-p", "/data/media/artwork"]
+    restart: "no"
+    volumes:
+      - media:/data/media
+
   api:
     build:
       context: .
@@ -74,6 +88,8 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      media-init:
+        condition: service_completed_successfully
     environment:
       <<: *melora-database-env
       # `api` migra como melora_owner y sirve como melora_app. No recibe la
@@ -225,6 +241,15 @@ services:
       - "${MELORA_API_PUBLISHED_PORT:-8000}:8000"
     volumes:
       - media:/data/media:ro
+      # Excepción de ADR-0010 §3: `api` escribe originales y derivados de
+      # carátulas (M27). Mismo volumen `media`, solo el subdirectorio
+      # `artwork`; el audio sigue en solo lectura. Docker exige que el
+      # subdirectorio exista: lo crea `media-init` antes de arrancar `api`.
+      - type: volume
+        source: media
+        target: /data/media/artwork
+        volume:
+          subpath: artwork
       - cache:/data/cache
       - instance:/data/instance
       # El llavero vive en su propio volumen, FUERA de `/data` (D-91): un
