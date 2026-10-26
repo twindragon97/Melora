@@ -24,6 +24,7 @@ import 'package:melora_client/domain/server_artwork.dart';
 import 'package:melora_client/state/artwork_providers.dart';
 import 'package:melora_client/state/artwork_realtime_sync.dart';
 import 'package:melora_client/state/artwork_store.dart';
+import 'package:melora_client/state/artwork_ticket_renewer.dart';
 import 'package:melora_client/state/realtime_channel_controller.dart';
 import 'package:melora_client/state/session_controller.dart';
 import 'package:melora_client/ui/artwork_image.dart';
@@ -185,6 +186,10 @@ Widget _cover(String id) =>
 
 late Directory _cacheDirectory;
 
+/// Reloj del renovador de tickets: por defecto, tres horas antes de que
+/// caduque el ticket 1 de [_artwork].
+DateTime _renewalNow = DateTime.utc(2026, 10, 26, 10);
+
 /// Las E/S de disco y la decodificación son reales y no avanzan con el reloj
 /// falso: se les da tiempo real después de avanzar el falso [fake].
 Future<void> _tick(WidgetTester tester, [Duration fake = Duration.zero]) async {
@@ -229,6 +234,7 @@ Future<_Harness> _mount(
       realtimeChannelControllerProvider.overrideWith(
         _FakeChannelController.new,
       ),
+      artworkRenewalClockProvider.overrideWithValue(() => _renewalNow),
       artworkDiskCacheProvider.overrideWith((Ref ref) => cache),
       artworkBytesClientProvider.overrideWithValue(client),
       artworkTicketsRepositoryProvider.overrideWith(
@@ -293,6 +299,7 @@ void main() {
       ..clear()
       ..clearLiveImages();
     FakeSignedInSession.userId = 'user-a';
+    _renewalNow = DateTime.utc(2026, 10, 26, 10);
     _cacheDirectory = Directory.systemTemp.createTempSync('melora_artwork_it_');
   });
 
@@ -660,6 +667,8 @@ void main() {
       expect(h.client.urls, hasLength(2), reason: 'sin esperar al reintento');
       expect(h.client.urls.last, contains('ticket=t2'));
       expect(_paintedCover, findsOneWidget);
+      // El 401 también encoló una renovación (CF5): se deja vencer el retraso.
+      await _tick(tester, const Duration(milliseconds: 300));
     });
 
     testWidgets('al desmontar se cancelan los reintentos', (
@@ -694,6 +703,116 @@ void main() {
       await advance(tester, const Duration(milliseconds: 500));
       expect(_shimmer, findsNothing, reason: 'el 404 lo apago');
       expect(_blurhashLayer, findsOneWidget);
+    });
+  });
+
+  group('8. renovacion de tickets que caducan (CF5, R-M3)', () {
+    // El ticket 1 caduca a las 13:00 UTC; renovado (ticket 3) a las 15:00.
+    final DateTime nearExpiry = DateTime.utc(2026, 10, 26, 12, 30);
+
+    List<ServerArtwork> renewedTickets(List<String> ids, {int ticket = 3}) =>
+        <ServerArtwork>[
+          for (final String id in ids)
+            _artwork(id, ServerArtworkState.available, ticket: ticket),
+        ];
+
+    Widget twoCovers() => Column(
+      mainAxisSize: MainAxisSize.min,
+      children: <Widget>[_cover(_idA), _cover(_idB)],
+    );
+
+    testWidgets('un ticket que caduca pronto, en varias portadas a la vez, '
+        'pide un unico lote', (WidgetTester tester) async {
+      _renewalNow = nearExpiry;
+      final _Harness h = await _mount(tester, child: twoCovers());
+      h.tickets.reply = renewedTickets;
+      h.store.mergeAll(<ServerArtwork>[
+        _artwork(_idA, ServerArtworkState.available, blurhash: _blurhash),
+        _artwork(_idB, ServerArtworkState.available, blurhash: _blurhash),
+      ]);
+      await _tick(tester);
+      await _tick(tester, const Duration(milliseconds: 400));
+
+      expect(h.tickets.calls, hasLength(1));
+      expect(h.tickets.calls.single.toSet(), <String>{_idA, _idB});
+      expect(h.store.lookup(_idA)!.urlTemplate, contains('ticket=t3'));
+    });
+
+    testWidgets('un ticket vigente no renueva nada', (
+      WidgetTester tester,
+    ) async {
+      final _Harness h = await _mount(tester, child: twoCovers());
+      h.store.mergeAll(<ServerArtwork>[
+        _artwork(_idA, ServerArtworkState.available),
+        _artwork(_idB, ServerArtworkState.available),
+      ]);
+      await _tick(tester);
+      await _tick(tester, const Duration(milliseconds: 400));
+
+      expect(h.tickets.calls, isEmpty);
+    });
+
+    testWidgets('un 401 renueva una vez y la recarga con el ticket nuevo '
+        'pinta la portada', (WidgetTester tester) async {
+      final _Harness h = await _mount(tester, child: _cover(_idA));
+      h.client.respond = (String url) => url.contains('ticket=t2')
+          ? ArtworkBytes(_png)
+          : const ArtworkUnauthorized();
+      h.tickets.reply = (List<String> ids) =>
+          renewedTickets(ids, ticket: 2);
+      h.store.merge(
+        _artwork(_idA, ServerArtworkState.available, blurhash: _blurhash),
+      );
+      await _tick(tester);
+      await _tick(tester);
+      await _tick(tester, const Duration(milliseconds: 400));
+
+      expect(h.tickets.calls, <List<String>>[
+        <String>[_idA],
+      ]);
+      expect(h.client.urls, hasLength(2));
+      expect(h.client.urls.last, contains('ticket=t2'));
+      expect(_paintedCover, findsOneWidget);
+    });
+
+    testWidgets('un segundo 401 tras renovar no vuelve a renovar y deja el '
+        'BlurHash', (WidgetTester tester) async {
+      final _Harness h = await _mount(tester, child: _cover(_idA));
+      h.client.respond = (_) => const ArtworkUnauthorized();
+      h.tickets.reply = (List<String> ids) =>
+          renewedTickets(ids, ticket: 2);
+      h.store.merge(
+        _artwork(_idA, ServerArtworkState.available, blurhash: _blurhash),
+      );
+      await _tick(tester);
+      await _tick(tester);
+      await _tick(tester, const Duration(milliseconds: 400));
+      await _tick(tester, const Duration(seconds: 30));
+
+      expect(h.tickets.calls, hasLength(1));
+      expect(h.client.urls, hasLength(2), reason: 'ticket 1 y ticket 2');
+      expect(_blurhashLayer, findsOneWidget);
+      expect(_paintedCover, findsNothing);
+    });
+
+    testWidgets('una portada que ya esta en disco no vuelve a pedir bytes '
+        'tras la renovacion', (WidgetTester tester) async {
+      _renewalNow = nearExpiry;
+      final _Harness h = await _mount(tester, child: _cover(_idA));
+      await tester.runAsync(
+        () => File('${_cacheDirectory.path}/$_idA-p1').writeAsBytes(_png),
+      );
+      h.tickets.reply = renewedTickets;
+      h.store.merge(
+        _artwork(_idA, ServerArtworkState.available, blurhash: _blurhash),
+      );
+      await _tick(tester);
+      await _tick(tester, const Duration(milliseconds: 400));
+
+      expect(h.tickets.calls, hasLength(1));
+      expect(h.store.lookup(_idA)!.urlTemplate, contains('ticket=t3'));
+      expect(h.client.urls, isEmpty);
+      expect(_paintedCover, findsOneWidget);
     });
   });
 }

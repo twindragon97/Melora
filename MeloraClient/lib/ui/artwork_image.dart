@@ -12,6 +12,7 @@ import '../domain/artwork.dart';
 import '../domain/server_artwork.dart';
 import '../state/artwork_providers.dart';
 import '../state/artwork_store.dart';
+import '../state/artwork_ticket_renewer.dart';
 import 'artwork_provider.dart';
 import 'artwork_shimmer.dart';
 import 'blurhash_image.dart';
@@ -297,6 +298,9 @@ class _ServerCoverState extends ConsumerState<_ServerCover> {
   /// Tras el primer fallo el brillo no vuelve (§3.6): lo apaga el 404.
   bool _hasFailed = false;
   bool _isBackupElapsed = false;
+
+  /// Un `401` renueva el ticket una vez por portada; el siguiente es final.
+  bool _hasRenewedAfterUnauthorized = false;
   String? _entryKey;
   String? _loadedEntryKey;
   Timer? _backupTimer;
@@ -341,6 +345,7 @@ class _ServerCoverState extends ConsumerState<_ServerCover> {
     _isBackupElapsed = false;
     _entryKey = null;
     _loadedEntryKey = null;
+    _hasRenewedAfterUnauthorized = false;
   }
 
   /// Con el canal abierto una `pending` solo hace la petición de respaldo; sin
@@ -404,6 +409,18 @@ class _ServerCoverState extends ConsumerState<_ServerCover> {
       if (result is ArtworkUnavailable) {
         _tries = kArtworkMaxFetchTries;
         return;
+      }
+      if (result is ArtworkUnauthorized) {
+        // Ticket caducado o inválido (R-M3). Se renueva una sola vez; el ticket
+        // nuevo reinicia el cupo y recarga. Un segundo 401 ya es definitivo.
+        if (_hasRenewedAfterUnauthorized) {
+          _tries = kArtworkMaxFetchTries;
+          return;
+        }
+        _hasRenewedAfterUnauthorized = true;
+        ref
+            .read(artworkTicketRenewerProvider)
+            .renewAfterUnauthorized(widget.image.artworkId!);
       }
       if (_tries >= _maxTries) return;
       final Duration wait = switch (result) {
@@ -470,6 +487,9 @@ class _ServerCoverState extends ConsumerState<_ServerCover> {
     );
     _isChannelOpen = ref.watch(isArtworkChannelOpenProvider);
     _syncEntry(artwork);
+    if (artwork != null && artwork.state != ServerArtworkState.unavailable) {
+      ref.read(artworkTicketRenewerProvider).requestIfExpiring(artwork);
+    }
     _requestIfNeeded();
     return image._frame(
       image._stack(blurhash: _blurhash, cover: _cover(context, artwork)),
