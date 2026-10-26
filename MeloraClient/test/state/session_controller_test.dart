@@ -292,6 +292,25 @@ class _HeldClearTokenStore extends FakeTokenStore {
   }
 }
 
+/// `TokenStore` cuyo `clear()` lanza una vez armado con [failOnClear].
+class _FailingClearTokenStore extends FakeTokenStore {
+  bool failOnClear = false;
+
+  @override
+  Future<void> clear() async {
+    if (failOnClear) {
+      throw StateError('clear fallido');
+    }
+    await super.clear();
+  }
+}
+
+/// Toast cuyo `dismiss` lanza: simula una invalidación del reinicio que falla.
+class _ThrowingDismissToast extends ToastController {
+  @override
+  void dismiss() => throw StateError('dismiss fallido');
+}
+
 /// Ficheros (también temporales) que hay en la caché de carátulas.
 List<File> _artworkFilesIn(Directory directory) => directory.existsSync()
     ? directory.listSync(recursive: true).whereType<File>().toList()
@@ -1424,12 +1443,16 @@ void main() {
     Future<ProviderContainer> signedIn({
       Future<void> Function()? artworkCacheClearer,
       TokenStore? tokenStore,
+      RefreshHandler? refreshHandler,
+      List<Override> extraOverrides = const <Override>[],
     }) async {
       final ProviderContainer c = _containerWith(
         _authRequiredHandler,
         artworkCacheClearer: artworkCacheClearer,
         tokenStore: tokenStore,
+        refreshHandler: refreshHandler,
         extraOverrides: <Override>[
+          ...extraOverrides,
           artworkProfilesProvider.overrideWithValue(const <ArtworkProfile>[
             ArtworkProfile(name: 'p1', maxPx: 192),
           ]),
@@ -1703,6 +1726,73 @@ void main() {
           .merge(_artworkWithTicket(idB, expiresAt: DateTime.utc(2030)));
       expect(c.read(artworkStoreProvider), isNotEmpty);
       expect(c.read(artworkLoaderProvider), isNotNull);
+    });
+
+    test('CF15 (R6-1): resume que acaba en RefreshSessionEnded baja la bandera '
+        'y B puede entrar y cargar', () async {
+      final FakeTokenStore tokenStore = FakeTokenStore();
+      final ProviderContainer c = await signedIn(
+        tokenStore: tokenStore,
+        refreshHandler: ({required String baseUrl, required String refreshToken}) async =>
+            const RefreshSessionEnded(),
+      );
+      await c.read(sessionControllerProvider.notifier).onSessionEnded();
+      // Arranque en frío: hay credencial guardada y ningún usuario.
+      await tokenStore.writeRefreshToken('stored-refresh-token');
+      await tokenStore.writeResumeInfo(
+        const SessionResumeInfo(
+          serverUrl: _serverUrl,
+          userId: 'user-joel',
+          username: _username,
+          displayName: 'Joel',
+        ),
+      );
+
+      await c.read(sessionControllerProvider.notifier).resume();
+
+      expect(tokenStore.hasRefreshToken, isFalse);
+      expect(c.read(sessionEndingProvider), isFalse);
+
+      await signIn(c);
+      c
+          .read(artworkStoreProvider.notifier)
+          .merge(_artworkWithTicket(idB, expiresAt: DateTime.utc(2030)));
+      expect(c.read(artworkStoreProvider), isNotEmpty);
+      expect(c.read(artworkLoaderProvider), isNotNull);
+    });
+
+    test('CF15 (R6-2): si tokenStore.clear() lanza, la excepción se propaga y '
+        'la bandera queda baja', () async {
+      final _FailingClearTokenStore tokenStore = _FailingClearTokenStore();
+      final ProviderContainer c = await signedIn(tokenStore: tokenStore);
+      tokenStore.failOnClear = true;
+
+      await expectLater(
+        c.read(sessionControllerProvider.notifier).signOut(),
+        throwsA(isA<StateError>()),
+      );
+
+      expect(c.read(sessionEndingProvider), isFalse);
+      // La sesión sigue viva: nadie ha pasado a authRequired.
+      expect(
+        c.read(sessionControllerProvider).phase,
+        ConnectionPhase.authenticated,
+      );
+    });
+
+    test('CF15 (H2): si el reinicio lanza, la bandera de cierre baja igual', () async {
+      final ProviderContainer c = await signedIn(
+        extraOverrides: <Override>[
+          toastControllerProvider.overrideWith(_ThrowingDismissToast.new),
+        ],
+      );
+
+      await expectLater(
+        c.read(sessionControllerProvider.notifier).onSessionEnded(),
+        throwsA(isA<StateError>()),
+      );
+
+      expect(c.read(sessionEndingProvider), isFalse);
     });
 
     test('CF14 (RA5-1a): una descarga empezada en la ventana y acabada tras '

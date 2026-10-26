@@ -1,7 +1,9 @@
 /// Bandera síncrona de «la sesión se está cerrando» (M27 CF14, RA5-1).
 ///
 /// La pone `SessionController` antes de la primera espera del cierre y la baja
-/// `_resetToAuthRequired`. No se persiste: un cierre interrumpido no deja una
+/// en tres sitios: `_resetToAuthRequired`, el `catch` de `tokenStore.clear()`
+/// (que relanza) y `resume` en la rama `RefreshSessionEnded`, donde no hay
+/// reinicio posterior. No se persiste: un cierre interrumpido no deja una
 /// bandera obsoleta. Mientras está puesta, nada de carátulas del usuario que
 /// sale puede pedirse ni entrar en el almacén (cargador `null`, fusiones sin
 /// efecto, sincronización en tiempo real sin suscribir).

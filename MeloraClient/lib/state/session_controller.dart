@@ -851,19 +851,24 @@ class SessionController extends Notifier<SessionState>
   /// [errorMessage] es el hueco de mensaje del login (`null` en el cierre de
   /// sesión normal, con texto en la muerte de sesión de [onSessionEnded]).
   void _resetToAuthRequired({String? errorMessage}) {
-    _clearUserScopedState();
-    state = SessionState(
-      phase: ConnectionPhase.authRequired,
-      server: state.server,
-      user: null,
-      permissions: const <Permission>{},
-      security: state.security,
-      rememberDevice: false,
-      errorMessage: errorMessage,
-      activeSessions: const <Session>[],
-    );
-    // CF14: ya no hay usuario viejo; el siguiente inicio de sesión funciona.
-    ref.read(sessionEndingProvider.notifier).set(isEnding: false);
+    try {
+      _clearUserScopedState();
+      state = SessionState(
+        phase: ConnectionPhase.authRequired,
+        server: state.server,
+        user: null,
+        permissions: const <Permission>{},
+        security: state.security,
+        rememberDevice: false,
+        errorMessage: errorMessage,
+        activeSessions: const <Session>[],
+      );
+    } finally {
+      // CF14: ya no hay usuario viejo; el siguiente inicio de sesión funciona.
+      // En `finally` (H2): si una invalidación lanza, la bandera no puede
+      // quedar puesta y dejar sin carátulas a quien entre después.
+      ref.read(sessionEndingProvider.notifier).set(isEnding: false);
+    }
   }
 
   /// Cierre de sesión pedido por el usuario (Ajustes → "Sign out", §8.5):
@@ -896,7 +901,8 @@ class SessionController extends Notifier<SessionState>
   /// es que quedan archivos hasta el tope de la caché.
   Future<void> _clearStoredCredentials() async {
     // CF14 (RA5-1): la bandera se pone síncronamente, antes de la primera
-    // espera, y la baja `_resetToAuthRequired` (o el fallo del borrado). Hasta
+    // espera, y la baja `_resetToAuthRequired`, el fallo del borrado (`catch`
+    // de abajo) o `resume` en `RefreshSessionEnded`, que no reinicia. Hasta
     // entonces `state.user` y los tokens siguen siendo del usuario que sale, y
     // lo que la bandera garantiza es exactamente esto: el cargador de
     // carátulas es `null`, el almacén ignora `merge`/`mergeAll`/
