@@ -242,6 +242,10 @@ class ArtworkJanitor:
         self._interval_seconds = interval_seconds
         self._free_bytes = free_bytes
         self._sleep = sleep
+        # Sin exclusión, una rejilla de 48 derivados sin caché desalojaría ~2400 originales.
+        self._make_room_lock = asyncio.Lock()
+        self._passes_completed = 0
+        self._last_pass_evicted = 0
 
     async def run_forever(self) -> None:
         # Un fallo no mata el bucle: sin él nada se desalojaría y nada lo diría.
@@ -267,9 +271,18 @@ class ArtworkJanitor:
 
         Devuelve cuántas filas se desalojaron. Nunca toca una `persistent`.
         """
-        evicted = await self._store.evict_lru(LRU_BATCH_SIZE)
-        await self._delete_files(evicted)
-        return len(evicted)
+        passes_seen = self._passes_completed
+        async with self._make_room_lock:
+            if self._passes_completed != passes_seen and await self._exceeded_limit() is None:
+                # Otra petición desalojó mientras esperábamos y ya cabe: no se desaloja
+                # otro lote. Se devuelve lo que liberó esa pasada (> 0) para que quien
+                # llama vuelva a medir con sus propios bytes.
+                return self._last_pass_evicted
+            evicted = await self._store.evict_lru(LRU_BATCH_SIZE)
+            await self._delete_files(evicted)
+            self._passes_completed += 1
+            self._last_pass_evicted = len(evicted)
+            return len(evicted)
 
     async def _promote(self) -> None:
         for _ in range(MAX_BATCHES_PER_PASS):

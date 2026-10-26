@@ -26,6 +26,7 @@ from melora.media.artwork_janitor import (
     ARTWORK_TTL_SECONDS,
     ArtworkJanitor,
     ArtworkJanitorStore,
+    LRU_BATCH_SIZE,
     EvictedArtwork,
 )
 from melora.media.artwork_profiles import ARTWORK_PROFILE_NAMES
@@ -448,3 +449,37 @@ class TestMakeRoomFromStepTwo:
         fetcher = self._fetcher(tmp_path, [StorageUsage(GIB, 0)], make_room)
 
         assert await fetcher._refuses_for_budget(100) is False
+
+
+class TestMakeRoomMutualExclusion:
+    async def test_concurrent_callers_over_budget_produce_one_eviction_pass(
+        self, tmp_path: Path
+    ) -> None:
+        import asyncio
+
+        store = _FakeStore()
+        store.lru_batches.append((EvictedArtwork(uuid.uuid4(), _content_hash("a")),))
+        real_evict = store.evict_lru
+
+        async def slow_evict(limit: int = 50) -> tuple[EvictedArtwork, ...]:
+            await asyncio.sleep(0.01)  # deja que los demás lleguen al cerrojo
+            return await real_evict(limit)
+
+        store.evict_lru = slow_evict  # type: ignore[method-assign]
+
+        async def usage_after_eviction() -> StorageUsage:
+            over = 100 * GIB if not store.lru_calls else 0
+            return StorageUsage(over, 0)
+
+        janitor = ArtworkJanitor(
+            store=store,  # type: ignore[arg-type]
+            storage_usage=usage_after_eviction,
+            media_root=tmp_path,
+            limits=LIMITS,
+            free_bytes=lambda _path: 100 * GIB,
+        )
+
+        results = await asyncio.gather(*(janitor.make_room() for _ in range(5)))
+
+        assert store.lru_calls == [LRU_BATCH_SIZE]
+        assert results == [1] * 5
