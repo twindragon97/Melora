@@ -178,6 +178,17 @@ Solo para `docker-compose.yml` (no las lee `melora api`/`melora worker` directam
 | `MELORA_DB_SUPERUSER_USER` | Sí (compose) | Usuario superusuario de la imagen oficial `postgres` que ejecuta `docker/postgres-init/01-init-roles.sh` |
 | `MELORA_DB_SUPERUSER_PASSWORD` | Sí (compose) | Contraseña de ese superusuario |
 | `MELORA_API_PUBLISHED_PORT` | No (por defecto `8000`) | Puerto del host que se publica hacia el contenedor `api` |
+| `MELORA_ARTWORK_STORAGE_BUDGET_BYTES` | No (por defecto 10 GiB, `10737418240`) | Presupuesto de disco de las carátulas (ADR-0007 §8.4). Se comprueba antes de publicar un original; por encima, desalojo LRU de las temporales |
+| `MELORA_ARTWORK_MIN_FREE_BYTES` | No (por defecto 1 GiB, `1073741824`) | Espacio libre mínimo del volumen de medios; por debajo no se publican originales y los derivados se sirven sin guardarse |
+| `MELORA_ARTWORK_DEV_FETCH_DELAY_MS` | No (por defecto `0`) | Sólo con `MELORA_ENVIRONMENT=development`: retraso artificial antes de descargar cada portada, para ver el BlurHash y el brillo. Fuera de desarrollo se ignora con un aviso. Se recorta a lease − plazo de portada − 5 s |
+
+Dos notas de las carátulas (M27):
+
+- Las filas `artwork` y `artwork_source` no se borran nunca (D-246): al desalojar se borran los ficheros y
+  se conserva el BlurHash. Ocupan del orden de 1 GB por millón de filas; en una instancia pequeña son
+  decenas de miles al año.
+- La imagen de `api` decodifica imágenes con Pillow: hay que reconstruirla con cada parche de seguridad de
+  Pillow, libwebp, libjpeg o libpng (D-248, riesgo aceptado).
 
 ## Pruebas
 

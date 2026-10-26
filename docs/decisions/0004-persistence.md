@@ -7,6 +7,17 @@
 - Depende de: ADR-0001, ADR-0002, ADR-0003. Coordina con: ADR-0006 §10 y §13 (llavero, `k_tombstone`, `user_tombstone`, `pseudonymize_audit`) y ADR-0010 §3.3 (arranque).
 - Revisión 2026-09-15 (D-84, revisión final de consistencia del Architecture Gate): añade la **clasificación de datos de primer nivel** (§2.1); explicita que la ruta direccionada por contenido deriva del hash del **fichero publicado**, que un remux produce otra ruta y que la ruta no identifica la pista (§3); y alinea la retención (§5, D-58) y los backups (§8, D-79) con decisiones ya tomadas. Aplica también D-58, D-59, D-64, D-66, D-69 y D-79.
 - **Revisión 2026-09-15 (D-85 y D-86, última pasada del Architecture Gate):** la clasificación de §2.1 pasa de tres a **cuatro** categorías con **`InstanceState`**, que recibe invitaciones, ajustes de instancia, credenciales y secretos de instancia, configuración de proveedores, administración, **auditoría** y **`user_tombstone`**; **cierra el caso frontera F9** y los puntos 8 y 9 de "Qué queda abierto". Añade §2.2 (backup, caducidad y eliminación de usuario para `InstanceState`), §6.1 (**secretos de instancia cifrados en los backups y supervivencia del llavero y de `k_tombstone`**, pendiente de confirmación del owner), §7.1 (**roles de base de datos** para los disparadores de la auditoría; cierra el residuo 11 de ADR-0006 en su parte de roles) y reescribe §8 con el **diseño completo de D-86**: diario de tombstones fuera del volcado, orden de generaciones frente al punto del backup, detección de restauración, secuencia y alcance de la reconciliación **por digest**, re-seudonimización de la auditoría restaurada, restauración histórica peligrosa y pérdida del diario o del llavero. **Se alinea con el esquema de `user_tombstone` y con `pseudonymize_audit` fijados en ADR-0006 §13, sin redefinir sus campos.** La integración en el arranque de `api` y `worker` está en ADR-0010 §3.3.
+- **Enmienda 2026-10-26 (M27, carátulas).** Fuentes: ADR-0029, las enmiendas de ADR-0007 y `docs/specifications/m27-artwork.md`.
+  1. **§3, derivados:** se llaman `<perfil>.webp`, con los perfiles de `media/artwork_profiles.py`. Se generan de forma perezosa en la primera petición (`media/derivatives.py`) y nunca se amplían. El original sigue en `<h[0:2]>/<h>/original.<ext>`.
+  2. **§4, persistencia:**
+     - Toda carátula nace `temporary_ttl`.
+     - La promoción a `persistent` ocurre en la pasada horaria de limpieza (`media/artwork_janitor.py`), no al escribir, y resuelve el alias `merged_into_id`.
+     - Una `persistent` nunca se desaloja.
+     - Una `temporary_ttl` caduca a los 7 días de `last_accessed_at` (constante `ARTWORK_TTL_SECONDS`, no configurable) o por LRU bajo presupuesto.
+  3. **Al desalojar** se borran los ficheros, pero la fila, sus `artwork_source` y el `blurhash` no se borran nunca. La fila vuelve a `pending` con `content_hash = NULL` y `evicted_at`.
+  4. **§8.1, backup:** entran los `**/original.<ext>` de las filas `persistent`. No entran los derivados ni los originales `temporary_ttl`; D-79 no cambia.
+  5. **«Qué queda abierto» 4, presupuesto:** las carátulas tienen presupuesto de instancia, `MELORA_ARTWORK_STORAGE_BUDGET_BYTES` (10 GiB) y `MELORA_ARTWORK_MIN_FREE_BYTES` (1 GiB), y se comprueba antes de publicar.
+  6. **Montaje:** la `api` escribe sólo en `/data/media/artwork`, con un submontaje escribible del volumen `media` (ADR-0010).
 
 ## Context
 

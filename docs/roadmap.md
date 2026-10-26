@@ -134,6 +134,13 @@ D-245 y D-246 (`docs/discovery/artwork-loading-proposal.md`). Antes de especific
 - medir la miniatura con portadas reales;
 - proponer el tamaño de la portada (D-78).
 
+**M27 implementado, pendiente del APROBADO del owner** (estado al 2026-10-26). Especificación
+`docs/specifications/m27-artwork.md` (D-247, D-248, D-250); dependencias en ADR-0029 y ADR-0030; las
+piezas, en `git log --oneline 1856cdf..HEAD`. Servidor y cliente revisados hasta CF17 y auditados
+hasta CF16 (CF17 sólo añade pruebas); informes en `docs/quality/m27-*.md`, y los restos de bajo riesgo
+en `docs/improvements.md` §30. Estado construido en `docs/architecture/overview.md`. Los mosaicos de
+playlists quedan para M28, después de M16 (D-248).
+
 ## Mejoras pendientes
 
 Trabajo **decidido pero aplazado** —piezas con diseño escrito, refuerzos de

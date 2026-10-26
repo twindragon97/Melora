@@ -130,3 +130,66 @@ proceso; revalidación por sesión cada 30 s; TTL del access token; apagado limp
 el sondeo queda de respaldo (30 s con canal, 2/4 s sin él). **Restricción**: una sola
 réplica de `api` (la escucha y el hub son por proceso). Detalle:
 `docs/specifications/m19-realtime.md`, ADR-0027; revisión en `docs/quality/m19-review.md`.
+
+## Realidad actual: carátulas servidas por Melora (M27, 2026-10-26)
+
+Nota de estado construido. Especificación: `docs/specifications/m27-artwork.md`; dependencias en
+ADR-0029 (servidor: Pillow, BlurHash propio, httpx) y ADR-0030 (cliente); modelo y enmiendas de M27 en
+ADR-0007 y ADR-0011. Rutas de servidor relativas a `MeloraServer/src/melora/`, de cliente a
+`MeloraClient/lib/`.
+
+**Servidor.** Los bucles de carátulas y el ejecutor de imágenes son tareas de *lifespan* de
+`melora-api`, cableadas en `interfaces/http/app.py`:
+- **Fila compartida sin dueño** `artwork` + `artwork_source` (migración `0039_artwork`), con
+  `blurhash`, `content_hash` nullable y alias `merged_into_id` (colapso por hash con compresión de
+  caminos, un salto como mucho). Las referencias (`track`/`album`/`artist.artwork_id`) apuntan a la
+  fila; la cadena pista → álbum → artista se resuelve en la misma consulta (`media/artwork_refs.py`).
+- **Paso 1, miniatura → BlurHash** (`media/artwork_ingest.py`: `ArtworkThumbnailIngest`,
+  `BlurhashBatchWriter`): la miniatura no toca disco; un escritor único guarda los BlurHash en un
+  `UPDATE` por lote. Las respuestas de lista esperan como mucho 400 ms a las 24 primeras filas sin
+  BlurHash (`media/artwork_wait.py`).
+- **Paso 2, portada completa** (`ArtworkFetcher`, mismo módulo; reclamación en
+  `media/artwork_fetch_store.py`): `FOR UPDATE SKIP LOCKED` con lease de 60 s, reintentos con espera
+  creciente y `permanently_unavailable` al agotarlos. Comprueba presupuesto y espacio libre antes de
+  publicar `/data/media/artwork/<h[0:2]>/<h>/original.<ext>` (`media/artwork_files.py`).
+- **Derivados WebP perezosos** (`media/derivatives.py`): `<perfil>.webp` junto al original,
+  generado al primer pedido de cada perfil (`media/artwork_profiles.py`); nunca se amplía.
+- **Ruta de bytes** `GET /api/v1/media/artwork/{artwork_id}/{profile}`
+  (`interfaces/http/routes/media_artwork.py`, `interfaces/http/artwork_serving.py`) con ticket de
+  artwork de 24 h, `prf="*"`, sesión viva comprobada en cada petición
+  (`media/artwork_ticket_authorizer.py`); renovación por `POST /api/v1/media/tickets` con
+  `kind: "artwork"`. Un id desconocido responde igual que `pending`. *Fetch-through* de 3 s si la
+  fila es reclamable.
+- **Limpieza** (`media/artwork_janitor.py`, tarea `artwork-janitor`, cada hora en lotes de 500):
+  promociona a `persistent` lo que tenga referencia privada (alias resuelto) y nunca lo desaloja; el
+  resto es `temporary_ttl` con TTL de 7 días desde `last_accessed_at` y desalojo LRU por presupuesto.
+  Al desalojar se borran los ficheros, pero la fila, sus fuentes y el BlurHash se quedan y vuelve a
+  `pending`.
+- **Resolución perezosa** del catálogo anterior a M27 (`media/artwork_backfill.py`, tarea
+  `artwork-backfill`): 1 llamada a YouTube Music cada 2 s, para 10 min ante `RateLimited`.
+- **Tiempo real:** `media/artwork_notify.py` es el único emisor de `NOTIFY melora_artwork` (carga:
+  sólo el `artwork_id`); `realtime/listener.py` relee en lote y `realtime/hub.py` envía
+  `artwork.changed` por el SSE de M19 sólo a las sesiones que tenían el id anotado
+  (`media/artwork_interest.py`, en memoria, 10 min por anotación).
+- **Pillow sólo en `ImageCpu`** (`media/image_cpu.py`, 4 hilos fuera del bucle de eventos); las
+  imágenes se piden con un cliente anti-SSRF a la CDN de Google y con `ImageHostLimiter` propio,
+  separado del freno de descargas.
+
+**Cliente.**
+- `ArtworkStore` (`state/artwork_store.dart`), indexado por `artwork_id`, sin retroceder de estado.
+  Lleva un **epoch**: quien pide por red lo lee antes y sólo fusiona si sigue igual, y nada fusiona
+  mientras `sessionEndingProvider` (`state/session_ending.dart`) esté alto, la bandera que cubre el
+  cierre de sesión. El almacén se reinicia al pasar a autenticado.
+- `ArtworkDiskCache` (`ui/artwork_provider.dart`) con clave `(artwork_id, perfil)`, nunca la URL; su
+  `clearGeneration` descarta las escrituras que empezaron antes de un borrado.
+- `ArtworkImage.server` (`ui/artwork_image.dart`): iniciales → BlurHash → brillo a los 300 ms
+  (`ui/artwork_shimmer.dart`, tope de 5 s) → portada con fundido. Por D-250, `pending` o `429` con
+  intentos por delante no apagan el brillo; sólo un fallo definitivo deja el BlurHash quieto.
+- `state/artwork_ticket_renewer.dart` renueva en lote los tickets que caducan en menos de 1 h, y
+  `state/artwork_realtime_sync.dart` aplica `artwork.changed` y relee las `pending` al reabrir el
+  stream.
+
+**Restricción**: una sola réplica de `api`, ahora también porque el limitador de hosts, el registro
+de interés, el *single-flight* y las colas acotadas de miniaturas y de resolución perezosa viven en
+memoria del proceso. Revisiones y auditorías en `docs/quality/m27-*.md`; restos en
+`docs/improvements.md` §30.
