@@ -245,6 +245,31 @@ void main() {
       expect(find.byType(AnimatedOpacity), findsNothing);
     });
 
+    testWidgets('un fallo no se queda en la caché de imágenes: al volver a '
+        'montar la portada se carga (N1)', (tester) async {
+      final _FakeLoader loader = _FakeLoader(
+        (_, _) => const ArtworkFailed('boom'),
+      );
+      final ProviderContainer container = _container(
+        loader: loader,
+        artwork: _artwork(ServerArtworkState.available),
+      );
+      await tester.pumpWidget(_wrap(container, _cover));
+      await _settle(tester);
+      expect(_coverImages(), findsNothing);
+      final int requestsAfterFailure = loader.requestedProfiles.length;
+      expect(requestsAfterFailure, greaterThan(0));
+
+      // Sin `imageCache.clear()`: lo que importa es lo que quedó en la caché.
+      await tester.pumpWidget(_wrap(container, const SizedBox()));
+      loader.respond = _okPng;
+      await tester.pumpWidget(_wrap(container, _cover));
+      await _settle(tester);
+
+      expect(loader.requestedProfiles.length, greaterThan(requestsAfterFailure));
+      expect(_coverImages(), findsOneWidget);
+    });
+
     testWidgets('unavailable sin BlurHash: iniciales', (tester) async {
       final ProviderContainer container = _container(
         loader: _FakeLoader(_okPng),
