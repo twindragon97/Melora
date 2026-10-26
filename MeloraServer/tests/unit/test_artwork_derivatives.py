@@ -15,6 +15,7 @@ import pytest
 from PIL import Image
 
 from melora.media.artwork_files import InvalidArtworkPathError, derivative_path
+from melora.media.artwork_fetch_store import StorageUsage
 from melora.media.artwork_ingest import ArtworkStorageLimits
 from melora.media.derivatives import ArtworkDerivatives, DerivativeUnavailableError
 from melora.media.image_cpu import ImageCpu, ImageCpuBusyError
@@ -33,6 +34,25 @@ class _CountingImageCpu(ImageCpu):
     async def run_within(self, wait_seconds: float, function: Any, *args: Any, **kwargs: Any) -> Any:
         self.runs += 1
         return await super().run_within(wait_seconds, function, *args, **kwargs)
+
+
+class _FakeBudget:
+    """Cada medición devuelve el siguiente `total_bytes` (el último se repite)."""
+
+    def __init__(self, totals: list[int], freed: int = 1) -> None:
+        self._totals = totals
+        self._freed = freed
+        self.measurements = 0
+        self.make_room_calls = 0
+
+    async def storage_usage(self) -> StorageUsage:
+        index = min(self.measurements, len(self._totals) - 1)
+        self.measurements += 1
+        return StorageUsage(total_bytes=self._totals[index], persistent_bytes=0)
+
+    async def make_room(self) -> int:
+        self.make_room_calls += 1
+        return self._freed
 
 
 def _artwork_dir(root: Path) -> Path:
@@ -60,11 +80,15 @@ def _build(
     *,
     slot_wait_seconds: float = 2.0,
     free_bytes: int = 100 * GIB,
+    budget: _FakeBudget | None = None,
 ) -> ArtworkDerivatives:
+    budget = budget or _FakeBudget([0])
     return ArtworkDerivatives(
         media_root=root,
         image_cpu=image_cpu or ImageCpu(),
         limits=LIMITS,
+        storage_usage=budget.storage_usage,
+        make_room=budget.make_room,
         slot_wait_seconds=slot_wait_seconds,
         free_bytes=lambda path: free_bytes,
     )
@@ -163,6 +187,54 @@ async def test_bajo_el_minimo_libre_se_sirve_sin_guardar(tmp_path: Path) -> None
 
     content = await _build(tmp_path, free_bytes=GIB // 2).render(HASH, "p1")
 
+    assert _open(content).format == "WEBP"
+    assert not (_artwork_dir(tmp_path) / "p1.webp").exists()
+
+
+OVER_BUDGET = 6 * GIB  # (6 GiB + derivado) * STORAGE_FACTOR > 10 GiB
+
+
+async def test_dentro_del_presupuesto_se_guarda_sin_desalojar(tmp_path: Path) -> None:
+    _write_original(tmp_path, 500, 500)
+    budget = _FakeBudget([GIB])
+
+    await _build(tmp_path, budget=budget).render(HASH, "p1")
+
+    assert (_artwork_dir(tmp_path) / "p1.webp").is_file()
+    assert budget.make_room_calls == 0
+
+
+async def test_sobre_el_presupuesto_desaloja_una_vez_y_guarda_si_hay_hueco(tmp_path: Path) -> None:
+    _write_original(tmp_path, 500, 500)
+    budget = _FakeBudget([OVER_BUDGET, GIB])
+
+    await _build(tmp_path, budget=budget).render(HASH, "p1")
+
+    assert budget.make_room_calls == 1
+    assert budget.measurements == 2
+    assert (_artwork_dir(tmp_path) / "p1.webp").is_file()
+
+
+async def test_sobre_el_presupuesto_sin_hueco_se_sirve_sin_guardar(tmp_path: Path) -> None:
+    _write_original(tmp_path, 500, 500)
+    budget = _FakeBudget([OVER_BUDGET])
+
+    content = await _build(tmp_path, budget=budget).render(HASH, "p1")
+
+    assert budget.make_room_calls == 1
+    assert _open(content).format == "WEBP"
+    assert not (_artwork_dir(tmp_path) / "p1.webp").exists()
+
+
+async def test_si_el_desalojo_no_libera_nada_no_se_remide_y_se_sirve_sin_guardar(
+    tmp_path: Path,
+) -> None:
+    _write_original(tmp_path, 500, 500)
+    budget = _FakeBudget([OVER_BUDGET, GIB], freed=0)
+
+    content = await _build(tmp_path, budget=budget).render(HASH, "p1")
+
+    assert budget.measurements == 1
     assert _open(content).format == "WEBP"
     assert not (_artwork_dir(tmp_path) / "p1.webp").exists()
 

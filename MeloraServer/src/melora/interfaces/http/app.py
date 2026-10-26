@@ -862,6 +862,8 @@ def create_app(
                 media_root=media_root or DEFAULT_MEDIA_ROOT,
                 image_cpu=app.state.image_cpu,
                 limits=load_artwork_storage_limits(),
+                storage_usage=artwork_fetch_store.storage_usage,
+                make_room=app.state.artwork_janitor.make_room,
             ),
             app.state.artwork_fetcher.fetch_through,
         )
