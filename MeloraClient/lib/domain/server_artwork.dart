@@ -66,6 +66,14 @@ class ServerArtwork {
       Object.hash(artworkId, state, blurhash, urlTemplate, expiresAt);
 }
 
+final RegExp _profileNamePattern = RegExp(r'^[A-Za-z0-9_-]{1,32}$');
+
+/// El nombre de perfil llega del servidor y se copia a la URL y al nombre del
+/// fichero de caché: solo se admite lo que no puede salirse de un segmento
+/// (R-M1). Único sitio donde vive la regla.
+bool isValidArtworkProfileName(String name) =>
+    _profileNamePattern.hasMatch(name);
+
 /// Un perfil de tamaño de carátula que publica el handshake. El nombre es
 /// opaco: el cliente lo copia a la URL y nunca deduce cifras de él
 /// (ADR-0007 §9).

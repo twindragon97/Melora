@@ -15,6 +15,7 @@ import 'package:flutter/painting.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../data/api/artwork_bytes_client.dart';
+import '../domain/server_artwork.dart';
 
 /// Tope de la caché en disco (cifra propia de ADR-0030, no de la
 /// especificación).
@@ -54,7 +55,9 @@ class ArtworkDiskCache {
   /// `true` si ambos valores pueden convertirse en nombre de fichero sin
   /// riesgo: UUID y perfil conocido.
   bool isValidKey(String artworkId, String profile) =>
-      _uuidPattern.hasMatch(artworkId) && profiles.contains(profile);
+      _uuidPattern.hasMatch(artworkId) &&
+      isValidArtworkProfileName(profile) &&
+      profiles.contains(profile);
 
   File _fileFor(String artworkId, String profile) {
     if (!isValidKey(artworkId, profile)) {

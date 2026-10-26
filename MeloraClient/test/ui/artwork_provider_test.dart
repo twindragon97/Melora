@@ -164,6 +164,28 @@ void main() {
     );
   });
 
+  test('un perfil no válido, aunque esté en el conjunto, no toca disco ni red', () async {
+    final ArtworkDiskCache lax = ArtworkDiskCache(
+      directory: Directory('${dir.path}/lax'),
+      profiles: <String>{'../x', 'a/b', 'a' * 33},
+    );
+    final ArtworkLoader loader = ArtworkLoader(
+      cache: lax,
+      client: ArtworkBytesClient(dio),
+      resolveUrl: (String id, String profile) => 'http://x/$id/$profile',
+    );
+    for (final String profile in <String>['../x', 'a/b', 'a' * 33]) {
+      expect(await loader.load(_id, profile), isA<ArtworkFailed>());
+      expect(lax.isValidKey(_id, profile), isFalse);
+      expect(
+        () => lax.write(_id, profile, Uint8List(1)),
+        throwsArgumentError,
+      );
+    }
+    expect(adapter.requested, isEmpty);
+    expect(await lax.directory.exists(), isFalse);
+  });
+
   group('disco', () {
     test(
       'la escritura es atómica: no queda temporal y no hay medio fichero',

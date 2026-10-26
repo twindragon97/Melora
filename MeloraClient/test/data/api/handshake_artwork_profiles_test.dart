@@ -61,6 +61,21 @@ void main() {
     expect(profiles.single.name, 'p1');
   });
 
+  test('nombres que se saldrían del segmento se descartan, el resto queda', () {
+    final List<ArtworkProfile> profiles = _parse(<Object>[
+      <String, Object>{'name': '../x', 'max_px': 1},
+      <String, Object>{'name': 'a/b', 'max_px': 2},
+      <String, Object>{'name': '', 'max_px': 3},
+      <String, Object>{'name': 'a' * 33, 'max_px': 4},
+      <String, Object>{'name': 'ok_1-B', 'max_px': 5},
+      <String, Object>{'name': 'a' * 32, 'max_px': 6},
+    ]);
+    expect(profiles.map((ArtworkProfile p) => p.name), <String>[
+      'ok_1-B',
+      'a' * 32,
+    ]);
+  });
+
   test('un campo desconocido de más no rompe el handshake ni los perfiles', () {
     final HandshakeResponse response = HandshakeResponse.fromJson(
       _body()

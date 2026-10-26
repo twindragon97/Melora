@@ -95,7 +95,10 @@ List<ArtworkProfile> _artworkProfilesOr(Object? value) {
     }
     final Object? name = entry['name'];
     final Object? maxPx = entry['max_px'];
-    if (name is String && name.isNotEmpty && maxPx is int && maxPx > 0) {
+    if (name is String &&
+        isValidArtworkProfileName(name) &&
+        maxPx is int &&
+        maxPx > 0) {
       profiles.add(ArtworkProfile(name: name, maxPx: maxPx));
     }
   }
