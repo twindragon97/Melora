@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
@@ -252,6 +253,49 @@ class _ServerCoverState extends ConsumerState<_ServerCover> {
   String? _hash;
   ui.Image? _blurhash;
 
+  // La ventana del brillo se cuenta una vez por aparición de la portada y vive
+  // aquí, no en la capa del brillo: esa se remonta al pasar de pendiente a
+  // disponible y reiniciaría los plazos (el tope de 5 s es WCAG 2.2.2).
+  Timer? _shimmerShowTimer;
+  Timer? _shimmerStopTimer;
+  bool _shimmerDelayElapsed = false;
+  bool _shimmerExpired = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _startShimmerWindow();
+  }
+
+  @override
+  void didUpdateWidget(_ServerCover oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // Una fila reciclada para otra portada empieza su propia ventana.
+    if (oldWidget.image.artworkId != widget.image.artworkId) {
+      _startShimmerWindow();
+    }
+  }
+
+  @override
+  void dispose() {
+    _shimmerShowTimer?.cancel();
+    _shimmerStopTimer?.cancel();
+    super.dispose();
+  }
+
+  void _startShimmerWindow() {
+    _shimmerShowTimer?.cancel();
+    _shimmerStopTimer?.cancel();
+    _shimmerDelayElapsed = false;
+    _shimmerExpired = false;
+    _shimmerShowTimer = Timer(shimmerDelay, () {
+      setState(() => _shimmerDelayElapsed = true);
+    });
+    _shimmerStopTimer = Timer(shimmerMaxDuration, () {
+      setState(() => _shimmerExpired = true);
+    });
+  }
+
   /// Sólo apunta el hash y busca lo ya convertido; la conversión es asíncrona
   /// y llama a `setState` cuando termina.
   void _syncBlurhash(String? hash) {
@@ -295,7 +339,11 @@ class _ServerCoverState extends ConsumerState<_ServerCover> {
         MediaQuery.disableAnimationsOf(context) ||
         View.of(context).platformDispatcher.accessibilityFeatures.reduceMotion;
     // Sin movimiento reducido y con BlurHash, lo que aún no ha llegado brilla.
-    final Widget? shimmer = reduceMotion ? null : _shimmer(artwork.blurhash);
+    final bool isShimmerWindowOpen =
+        _shimmerDelayElapsed && !_shimmerExpired;
+    final Widget? shimmer = reduceMotion || !isShimmerWindowOpen
+        ? null
+        : _shimmer(artwork.blurhash);
     if (artwork.state == ServerArtworkState.pending) return shimmer;
     if (artwork.state != ServerArtworkState.available) return null;
     final ArtworkLoader? loader = ref.watch(artworkLoaderProvider);

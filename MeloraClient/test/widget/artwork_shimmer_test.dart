@@ -252,6 +252,70 @@ void main() {
         reason: 'el BlurHash se queda quieto',
       );
     });
+
+    testWidgets('pasar de pendiente a disponible no reinicia el tope de 5 s', (
+      tester,
+    ) async {
+      final Completer<ArtworkLoadResult> gate = Completer<ArtworkLoadResult>();
+      final ProviderContainer container = _container(
+        _artwork(ServerArtworkState.pending),
+        _FakeLoader(() => gate.future),
+      );
+      await tester.pumpWidget(_wrap(container, _cover));
+      await _settle(tester);
+      await tester.pump(const Duration(seconds: 3));
+      expect(find.byKey(shimmerBandKey), findsOneWidget);
+
+      container
+          .read(artworkStoreProvider.notifier)
+          .merge(_artwork(ServerArtworkState.available));
+      await _settle(tester);
+      await tester.pump(const Duration(milliseconds: 1900));
+      expect(find.byKey(shimmerBandKey), findsOneWidget);
+
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(find.byKey(shimmerBandKey), findsNothing);
+      expect(find.byKey(blurhashLayerKey), findsOneWidget);
+    });
+
+    testWidgets('otro artworkId en el mismo widget reinicia la ventana', (
+      tester,
+    ) async {
+      const String otherId = '99999999-2222-3333-4444-555555555555';
+      final ProviderContainer container = _container(
+        _artwork(ServerArtworkState.pending),
+        _FakeLoader(() => ArtworkBytes(_png)),
+      );
+      container
+          .read(artworkStoreProvider.notifier)
+          .merge(
+            const ServerArtwork(
+              artworkId: otherId,
+              state: ServerArtworkState.pending,
+              blurhash: _darkHash,
+              urlTemplate: 'http://x/artwork/$otherId/{profile}',
+            ),
+          );
+      await tester.pumpWidget(_wrap(container, _cover));
+      await _settle(tester);
+      await tester.pump(const Duration(seconds: 6));
+      expect(find.byKey(shimmerBandKey), findsNothing);
+
+      await tester.pumpWidget(
+        _wrap(
+          container,
+          const ArtworkImage.server(
+            artworkId: otherId,
+            fallbackText: 'Guns Roses',
+            size: 96,
+          ),
+        ),
+      );
+      await _settle(tester);
+      await tester.pump(const Duration(milliseconds: 400));
+
+      expect(find.byKey(shimmerBandKey), findsOneWidget);
+    });
   });
 
   group('movimiento reducido', () {

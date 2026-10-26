@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -97,9 +96,11 @@ class _ShimmerInherited extends InheritedWidget {
 
 /// Brillo sobre el BlurHash de una portada que aún no ha llegado.
 ///
-/// Aparece a los [shimmerDelay] y se apaga solo a los [shimmerMaxDuration];
-/// quien lo pinta lo quita antes, en cuanto llega la portada. Sin
-/// [ShimmerScope] arriba, lleva el suyo.
+/// Pinta desde que se monta y hasta que se desmonta. La ventana de
+/// [shimmerDelay] y [shimmerMaxDuration] la cuenta quien lo monta, una vez por
+/// aparición de la portada: si la contara este widget, remontarlo (de pendiente
+/// a disponible) la reiniciaría y rompería el tope de 5 s. Sin [ShimmerScope]
+/// arriba, lleva el suyo.
 class ArtworkShimmer extends StatelessWidget {
   const ArtworkShimmer({required this.isLightBackground, super.key});
 
@@ -129,45 +130,24 @@ class _ShimmerLayer extends StatefulWidget {
 }
 
 class _ShimmerLayerState extends State<_ShimmerLayer> {
-  Timer? _showTimer;
-  Timer? _stopTimer;
   ShimmerClock? _clock;
 
   @override
-  void initState() {
-    super.initState();
-    _showTimer = Timer(shimmerDelay, _start);
-    _stopTimer = Timer(shimmerMaxDuration, _stop);
-  }
-
-  void _start() {
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_clock != null) return;
     _clock = ShimmerScope.maybeOf(context)!..acquire();
-    setState(() {});
-  }
-
-  void _stop() {
-    _showTimer?.cancel();
-    _release();
-    setState(() {});
-  }
-
-  void _release() {
-    _clock?.release();
-    _clock = null;
   }
 
   @override
   void dispose() {
-    _showTimer?.cancel();
-    _stopTimer?.cancel();
-    _release();
+    _clock?.release();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    final ShimmerClock? clock = _clock;
-    if (clock == null) return const SizedBox.shrink();
+    final ShimmerClock clock = _clock!;
     return ExcludeSemantics(
       child: IgnorePointer(
         child: RepaintBoundary(
