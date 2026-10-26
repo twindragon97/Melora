@@ -41,12 +41,14 @@ from melora.interfaces.http.local_track_metadata import LocalTrackMetadata
 from melora.interfaces.http.local_track_search import TrackProjection
 from melora.interfaces.http.refresh_session_rate_limit import RefreshSessionRateLimiter
 from melora.interfaces.http.routes import catalog as catalog_module
+from melora.interfaces.http.routes import history as history_module
 from melora.interfaces.http.routes import library as library_module
+from melora.interfaces.http.routes import playlists as playlists_module
 from melora.interfaces.http.routes import recently_played as recent_module
 from melora.interfaces.http.track_row import RowAvailability
 from melora.library.followed_artist_store import FollowedArtist
 from melora.library.like_store import LikedTrack
-from melora.library.models import TrackUserState
+from melora.library.models import PlaylistDetail, PlaylistItemRecord, PlaylistSummary, TrackUserState
 from melora.library.saved_album_store import SavedAlbum
 from melora.media.artwork_refs import ArtworkRef, TrackArtworkRefs
 from melora.media.ticket import MediaResource, verify_media_ticket
@@ -490,3 +492,156 @@ async def test_recently_played_wires_album_and_artist_cards(monkeypatch: pytest.
     assert refs.track_calls == []
     assert len(refs.touched) == 1
     assert set(refs.touched[0]) == {album_ref.artwork_id, artist_ref.artwork_id}
+
+
+# --- historial y detalle de playlist (S8c) -------------------------------------
+# Liked Songs ya pasa por `GET /me/library/tracks`, cubierto arriba.
+
+
+class _Permissions:
+    async def load(self, user_id, role):  # type: ignore[no-untyped-def]
+        return EffectivePermissions(permissions=frozenset({Permission.PLAYBACK_USE}), version=1)
+
+
+def _patch_track_reads(monkeypatch: pytest.MonkeyPatch, module: object) -> None:
+    @asynccontextmanager
+    async def versioned(engine, *, user_id):  # type: ignore[no-untyped-def]
+        yield object(), 3
+
+    async def metadata(connection, track_ids):  # type: ignore[no-untyped-def]
+        return {
+            i: LocalTrackMetadata(
+                track_id=i, title="P", duration_ms=1, variant={}, variant_key="v",
+                album_id=uuid.uuid4(), album_title="Álbum", artists=(),
+                shared_availability=TrackAvailability.METADATA_ONLY,
+            )
+            for i in track_ids
+        }
+
+    async def projections(connection, *, user_id, track_ids, progress_cache=None):  # type: ignore[no-untyped-def]
+        return {i: TrackProjection(availability=RowAvailability.NOT_AVAILABLE, audio=None) for i in track_ids}
+
+    async def states(connection, user_id, track_ids):  # type: ignore[no-untyped-def]
+        return {i: TrackUserState(is_liked=False, added_at=None, in_library=False) for i in track_ids}
+
+    async def bulk(connection, *, user_id, source):  # type: ignore[no-untyped-def]
+        return NO_BULK
+
+    for name, fake in (
+        ("versioned_read", versioned),
+        ("load_local_track_metadata", metadata),
+        ("load_track_projections", projections),
+        ("load_user_states", states),
+        ("load_list_bulk_info", bulk),
+    ):
+        if hasattr(module, name):
+            monkeypatch.setattr(module, name, fake)
+
+
+async def test_history_wires_track_artwork_signed_for_the_request(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    with_art, without = uuid.uuid4(), uuid.uuid4()
+    ref = _ref("album")
+    refs = _FakeRefs(tracks={with_art: TrackArtworkRefs(track=ref, album=ref)})
+
+    def listen(minutes: int, track_id: uuid.UUID) -> HistoryListen:
+        return HistoryListen(
+            listen_id=uuid.uuid4(),
+            track_id=track_id,
+            started_at=_NOW - timedelta(minutes=minutes),
+            context_kind="other",
+            context_id=None,
+            external_album_title=None,
+        )
+
+    listens = [listen(1, with_art), listen(2, without), listen(3, with_art)]
+
+    async def history(connection, user_id, *, window_start_at, cursor, limit):  # type: ignore[no-untyped-def]
+        return listens
+
+    _patch_track_reads(monkeypatch, history_module)
+    monkeypatch.setattr(history_module, "list_history", history)
+    app = FastAPI()
+    app.include_router(
+        history_module.build_history_router(
+            _Engine(), _Permissions(), clock=lambda: _NOW, artwork=_serving(refs)  # type: ignore[arg-type]
+        )
+    )
+    async with _http(app) as client:
+        items = (await client.get("/api/v1/me/history")).json()["items"]
+
+    first, second, third = (item["row"]["track"] for item in items)
+    _assert_signed_for_request(first["artwork"], ref)
+    _assert_signed_for_request(first["album"]["artwork"], ref)
+    assert second["artwork"] is None and second["album"]["artwork"] is None
+    _assert_signed_for_request(third["artwork"], ref)
+    # Una consulta por respuesta, con la pista repetida una sola vez; un `touch`.
+    assert refs.track_calls == [([with_art, without], None)] and refs.total_queries() == 1
+    assert refs.touched == [[ref.artwork_id]]
+
+
+async def test_playlist_detail_wires_row_artwork_but_summary_stays_null(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    with_art, without = uuid.uuid4(), uuid.uuid4()
+    ref = _ref()
+    refs = _FakeRefs(tracks={with_art: TrackArtworkRefs(track=ref, album=None)})
+    playlist_id = uuid.uuid4()
+    detail = PlaylistDetail(
+        PlaylistSummary(
+            id=playlist_id, name="Gym", description=None, track_count=2,
+            created_at=_NOW, updated_at=_NOW, revision=1,
+        ),
+        [
+            PlaylistItemRecord(uuid.uuid4(), with_art, 0, _NOW),
+            PlaylistItemRecord(uuid.uuid4(), without, 1, _NOW),
+        ],
+    )
+
+    async def get_detail(connection, user_id, wanted):  # type: ignore[no-untyped-def]
+        return detail
+
+    _patch_track_reads(monkeypatch, playlists_module)
+    monkeypatch.setattr(playlists_module, "get_playlist", get_detail)
+    app = FastAPI()
+    app.include_router(
+        playlists_module.build_playlists_router(
+            _Engine(), _Permissions(), RefreshSessionRateLimiter(),  # type: ignore[arg-type]
+            artwork=_serving(refs),
+        )
+    )
+    async with _http(app) as client:
+        body = (await client.get(f"/api/v1/me/playlists/{playlist_id}")).json()
+
+    rows = [item["row"]["track"] for item in body["items"]]
+    _assert_signed_for_request(rows[0]["artwork"], ref)
+    assert rows[0]["album"]["artwork"] is None
+    assert rows[1]["artwork"] is None
+    assert body["playlist"]["artwork"] is None  # mosaicos: M28
+    assert refs.track_calls == [([with_art, without], None)] and refs.total_queries() == 1
+    assert refs.touched == [[ref.artwork_id]]
+
+
+async def test_history_and_playlist_without_serving_keep_null(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    track_id = uuid.uuid4()
+
+    async def history(connection, user_id, *, window_start_at, cursor, limit):  # type: ignore[no-untyped-def]
+        return [
+            HistoryListen(
+                listen_id=uuid.uuid4(), track_id=track_id, started_at=_NOW,
+                context_kind="other", context_id=None, external_album_title=None,
+            )
+        ]
+
+    _patch_track_reads(monkeypatch, history_module)
+    monkeypatch.setattr(history_module, "list_history", history)
+    app = FastAPI()
+    app.include_router(
+        history_module.build_history_router(_Engine(), _Permissions(), clock=lambda: _NOW)  # type: ignore[arg-type]
+    )
+    async with _http(app) as client:
+        track = (await client.get("/api/v1/me/history")).json()["items"][0]["row"]["track"]
+    assert track["artwork"] is None and track["album"]["artwork"] is None

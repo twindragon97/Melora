@@ -35,6 +35,7 @@ from melora.data.versioned_read import versioned_read
 from melora.identity.permission_store import PermissionStore, UnknownUserError
 from melora.identity.permissions import Permission, Role
 from melora.identity.session_validation import AuthenticatedSession
+from melora.interfaces.http.artwork_serving import ArtworkServing, RequestArtwork, touch_task_of
 from melora.interfaces.http.authentication import require_session
 from melora.interfaces.http.capability import requires_permission, requires_session_only
 from melora.interfaces.http.listen_visibility import is_track_addable_by_user
@@ -294,9 +295,12 @@ def playlist_detail_body(
     permissions: frozenset[Permission],
     user_states: dict[UUID, TrackUserState],
     bulk_info: ListBulkInfo,
+    artwork: RequestArtwork | None = None,
 ) -> dict[str, object]:
     """Detalle de §2.2.2. Un ítem cuya pista no tiene metadatos se omite (FK
-    `RESTRICT` lo hace imposible salvo carrera), mejor que un 500."""
+    `RESTRICT` lo hace imposible salvo carrera), mejor que un 500.
+
+    `artwork` solo llega a las filas; el `artwork` del resumen sigue a `null` (mosaicos: M28)."""
     items: list[dict[str, object]] = []
     row_track_ids: list[UUID] = []
     total_duration_ms = 0
@@ -313,6 +317,7 @@ def playlist_detail_body(
                 projections[record.track_id],
                 permissions,
                 user_states[record.track_id],
+                artwork,
             )
         )
     summary = detail.summary
@@ -342,6 +347,7 @@ def _item_body(
     projection: TrackProjection,
     permissions: frozenset[Permission],
     user_state: TrackUserState,
+    artwork: RequestArtwork | None,
 ) -> dict[str, object]:
     return {
         "item_id": str(record.item_id),
@@ -358,6 +364,7 @@ def _item_body(
             has_own_active_job=projection.has_own_active_job,
             can_reprioritize_own=projection.can_reprioritize_own,
             download_progress=projection.download_progress,
+            artwork=artwork,
         ),
     }
 
@@ -383,7 +390,9 @@ def build_playlists_router(
     *,
     max_playlists: int = MAX_PLAYLISTS_PER_USER,
     max_items: int = MAX_ITEMS_PER_PLAYLIST,
+    artwork: ArtworkServing | None = None,
 ) -> APIRouter:
+    """`artwork` (M27 S8c): sin él las carátulas de las filas del detalle siguen a `null`."""
     router = APIRouter()
 
     def _throttled(session: AuthenticatedSession, request_id: str | None) -> JSONResponse | None:
@@ -442,6 +451,9 @@ def build_playlists_router(
                 permissions = (
                     await permission_store.load(session.user_id, Role(session.role))
                 ).permissions
+            request_artwork = (
+                None if artwork is None else await artwork.load(session, track_ids=track_ids)
+            )
         except UnknownUserError:
             logger.warning("playlists: la cuenta ya no existe (request_id=%s)", request_id)
             return problem_response(
@@ -456,12 +468,13 @@ def build_playlists_router(
             return database_unavailable_response(request_id)
 
         body = playlist_detail_body(
-            detail, metadata, projections, permissions, user_states, bulk_info
+            detail, metadata, projections, permissions, user_states, bulk_info, request_artwork
         )
         return JSONResponse(
             status_code=200,
             content={"version": version, **body},
             headers={"ETag": f'"{detail.summary.revision}"'},
+            background=touch_task_of(artwork, request_artwork),
         )
 
     @router.post(

@@ -586,7 +586,9 @@ def create_app(
     )
     app.include_router(build_recent_searches_router(app_engine))
     # M8 S4.
-    app.include_router(build_history_router(app_engine, permission_store))
+    app.include_router(
+        build_history_router(app_engine, permission_store, artwork=artwork_serving)
+    )
     # M8 S5.
     app.include_router(build_recently_played_router(app_engine, artwork=artwork_serving))
     # M9 S3.
@@ -597,6 +599,7 @@ def create_app(
             RefreshSessionRateLimiter(limit_per_minute=load_playlist_write_rate_limit_per_minute()),
             max_playlists=load_max_playlists_per_user(),
             max_items=load_max_items_per_playlist(),
+            artwork=artwork_serving,
         )
     )
     # M10 S5. Limitador propio, con su ajuste: no comparte cubo con playlists.

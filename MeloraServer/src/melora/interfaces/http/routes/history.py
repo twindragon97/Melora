@@ -31,6 +31,7 @@ from melora.data.versioned_read import versioned_read
 from melora.identity.permission_store import PermissionStore, UnknownUserError
 from melora.identity.permissions import Permission, Role
 from melora.identity.session_validation import AuthenticatedSession
+from melora.interfaces.http.artwork_serving import ArtworkServing, RequestArtwork, touch_task_of
 from melora.interfaces.http.authentication import require_session
 from melora.interfaces.http.capability import requires_session_only
 from melora.interfaces.http.local_track_metadata import (
@@ -71,7 +72,10 @@ def build_history_router(
     engine: AsyncEngine,
     permission_store: PermissionStore,
     clock: Callable[[], datetime] = _utc_now,
+    *,
+    artwork: ArtworkServing | None = None,
 ) -> APIRouter:
+    """`artwork` (M27 S8c): sin él las carátulas de las filas siguen a `null`."""
     router = APIRouter()
 
     @router.get(_PATH, include_in_schema=False, **requires_session_only())
@@ -111,6 +115,9 @@ def build_history_router(
                 permissions = (
                     await permission_store.load(session.user_id, Role(session.role))
                 ).permissions
+            request_artwork = (
+                None if artwork is None else await artwork.load(session, track_ids=track_ids)
+            )
         except InvalidCursorError:
             return problem_response(
                 status_code=422,
@@ -132,7 +139,7 @@ def build_history_router(
             logger.error("history: base de datos no disponible (request_id=%s)", request_id)
             return database_unavailable_response(request_id)
 
-        items = _items(page, metadata, projections, permissions, user_states)
+        items = _items(page, metadata, projections, permissions, user_states, request_artwork)
         next_cursor = (
             encode_cursor(page[-1].started_at, page[-1].listen_id)
             if len(fetched) > limit
@@ -141,6 +148,7 @@ def build_history_router(
         return JSONResponse(
             status_code=200,
             content={"version": version, "items": items, "next_cursor": next_cursor},
+            background=touch_task_of(artwork, request_artwork),
         )
 
     return router
@@ -152,6 +160,7 @@ def _items(
     projections: dict[UUID, TrackProjection],
     permissions: frozenset[Permission],
     user_states: dict[UUID, TrackUserState],
+    artwork: RequestArtwork | None = None,
 ) -> list[dict[str, object]]:
     items: list[dict[str, object]] = []
     for listen in page:
@@ -177,6 +186,7 @@ def _items(
                     has_own_active_job=projection.has_own_active_job,
                     can_reprioritize_own=projection.can_reprioritize_own,
                     download_progress=projection.download_progress,
+                    artwork=artwork,
                 ),
             }
         )
