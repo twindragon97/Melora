@@ -11,7 +11,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:melora_client/app/theme/melora_theme.dart';
 import 'package:melora_client/data/api/artwork_bytes_client.dart';
-import 'package:melora_client/data/api/handshake_response.dart';
 import 'package:melora_client/domain/server_artwork.dart';
 import 'package:melora_client/state/artwork_providers.dart';
 import 'package:melora_client/state/artwork_store.dart';

@@ -486,6 +486,7 @@ class _Results extends ConsumerWidget {
                     in response.artists.notOnYourServerYet)
                   SearchArtistRow(
                     name: artist.name,
+                    artworkId: artist.artwork?.artworkId,
                     shell: MeloraShell.mobile,
                     onTap: () {
                       recordSearch();
@@ -503,6 +504,7 @@ class _Results extends ConsumerWidget {
                   SearchAlbumRow(
                     title: album.title,
                     subtitle: album.releaseDate?.year.toString(),
+                    artworkId: album.artwork?.artworkId,
                     shell: MeloraShell.mobile,
                     onTap: () {
                       recordSearch();
@@ -519,6 +521,7 @@ class _Results extends ConsumerWidget {
                       ...album.artists,
                       if (album.year != null) album.year.toString(),
                     ].join(' · '),
+                    artworkId: album.artwork?.artworkId,
                     shell: MeloraShell.mobile,
                     onTap: () {
                       recordSearch();

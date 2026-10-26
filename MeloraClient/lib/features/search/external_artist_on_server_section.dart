@@ -12,7 +12,6 @@ import '../../app/routing/routes.dart';
 import '../../app/theme/melora_shell.dart';
 import '../../data/api/search_responses.dart';
 import '../../domain/album.dart';
-import '../../domain/artwork.dart';
 import '../../domain/track_list.dart';
 import '../../state/playback_controller.dart';
 import '../../state/server_catalog_controller.dart';
@@ -141,7 +140,7 @@ class ExternalArtistOnServerSection extends ConsumerWidget {
                 AlbumCard(
                   title: album.title,
                   subtitle: albumYearLabel(album),
-                  artwork: Artwork(id: album.artworkId),
+                  artworkId: album.artworkId,
                   size: 126,
                   initialsFontSize: 27,
                   compactText: true,

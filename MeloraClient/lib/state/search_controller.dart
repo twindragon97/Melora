@@ -22,7 +22,9 @@ import '../data/api/catalog_responses.dart' show TrackListItemResponse;
 import '../data/api/catalog_result.dart' show CatalogErrorCode;
 import '../data/api/search_repository.dart';
 import '../data/api/search_responses.dart';
+import '../data/api/response_artworks.dart' show artworksOfSearch;
 import '../domain/session.dart';
+import 'artwork_store.dart';
 import 'external_download_controller.dart'
     show externalDownloadCompletionsProvider;
 import 'library_saves_controller.dart';
@@ -269,6 +271,9 @@ class SearchController extends Notifier<SearchState> {
         if (keepOnFailure && response.externalStatus != ExternalStatus.ok) {
           return;
         }
+        ref
+            .read(artworkStoreProvider.notifier)
+            .mergeAll(artworksOfSearch(response));
         // D-195: el like de cada fila local lo manda el servidor sobre un
         // override viejo. Las externas no tienen like: no están en el catálogo.
         ref

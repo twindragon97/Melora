@@ -19,7 +19,6 @@ import '../../data/api/external_page_repository.dart';
 import '../../data/api/search_responses.dart';
 import '../../domain/album.dart';
 import '../../domain/artist.dart';
-import '../../domain/artwork.dart';
 import '../../domain/track_list.dart';
 import '../../state/external_artist_rows.dart';
 import '../../state/external_page_providers.dart';
@@ -214,6 +213,7 @@ class _LoadedState extends ConsumerState<_Loaded> {
       kicker: AppStrings.detailKindArtist,
       // D-52: el texto del proveedor tal cual; sin él, la línea queda vacía.
       meta: header.monthlyListeners ?? '',
+      coverArtworkId: header.artwork?.artworkId,
       circleCover: true,
       showPlaybackButtons: false,
       inertTrackIds: externalIds,
@@ -260,14 +260,12 @@ class _LoadedState extends ConsumerState<_Loaded> {
             for (final ExternalAlbumRow row in page.singles)
               _albumOf(row, AlbumKind.single),
           ],
-          artworkFor: _noArtwork,
           routeFor: Routes.externalAlbum,
         ),
         SimilarArtistsSection(
           artists: <Artist>[
             for (final ExternalArtistRow row in page.related) _artistOf(row),
           ],
-          artworkFor: _noArtwork,
           routeFor: Routes.externalArtist,
         ),
       ],
@@ -280,7 +278,7 @@ class _LoadedState extends ConsumerState<_Loaded> {
     artistId: header.browseId,
     artistName: header.name,
     year: row.year,
-    artworkId: row.browseId,
+    artworkId: row.artwork?.artworkId ?? row.browseId,
     trackIds: const <String>[],
     kind: kind,
   );
@@ -288,7 +286,7 @@ class _LoadedState extends ConsumerState<_Loaded> {
   Artist _artistOf(ExternalArtistRow row) => Artist(
     id: row.browseId,
     name: row.name,
-    artworkId: row.browseId,
+    artworkId: row.artwork?.artworkId ?? row.browseId,
     albumIds: const <String>[],
     topTrackIds: const <String>[],
     similarArtistIds: const <String>[],
@@ -304,7 +302,3 @@ TrackListItem _providerRowItem(
       ? externalTrackListItem(row)
       : trackListItemFromResponse(foundRow);
 }
-
-/// Sin imagen del proveedor todavía (D-143): el id no resuelve a nada y las
-/// tarjetas pintan el placeholder.
-Artwork? _noArtwork(String artworkId) => null;

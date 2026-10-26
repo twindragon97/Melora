@@ -83,7 +83,7 @@ enum TrackAction {
 class TrackListItem {
   const TrackListItem({
     required this.track,
-    required this.artwork,
+    this.artwork,
     required this.availability,
     this.downloadProgress,
     required this.playbackState,
@@ -98,7 +98,10 @@ class TrackListItem {
   final bool acquisitionJob;
 
   final Track track;
-  final Artwork artwork;
+
+  /// Carátula de la maqueta (C9 la retira). `null` en las filas del servidor:
+  /// se pintan con `ArtworkImage.server` por `track.artworkId`.
+  final Artwork? artwork;
   final Availability availability;
   final DownloadProgress? downloadProgress;
   final PlaybackState playbackState;

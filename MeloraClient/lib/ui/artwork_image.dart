@@ -7,7 +7,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../app/theme/app_colors.dart';
 import '../app/theme/app_gradients.dart';
 import '../app/theme/app_typography.dart';
-import '../data/api/handshake_response.dart';
 import '../domain/artwork.dart';
 import '../domain/server_artwork.dart';
 import '../state/artwork_providers.dart';

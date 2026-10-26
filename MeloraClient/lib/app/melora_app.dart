@@ -9,7 +9,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../features/shell/mobile_toast_host.dart';
+import '../state/artwork_realtime_sync.dart';
 import '../state/real_audio_playback_provider.dart';
+import '../ui/artwork_shimmer.dart';
 import 'layout_resolver.dart';
 import 'routing/desktop_router.dart';
 import 'routing/mobile_router.dart';
@@ -66,6 +68,9 @@ class _MeloraAppState extends ConsumerState<MeloraApp> {
   Widget build(BuildContext context) {
     final MeloraShell shell = ref.watch(meloraShellProvider);
     final GoRouter router = ref.watch(_routerProvider);
+    // Lo observa la raíz: mientras haya sesión escucha `artwork.changed` y relee
+    // las carátulas pendientes al abrir el canal (m27-artwork §3.6, C7).
+    ref.watch(artworkRealtimeSyncProvider);
 
     return MaterialApp.router(
       debugShowCheckedModeBanner: false,
@@ -76,10 +81,12 @@ class _MeloraAppState extends ConsumerState<MeloraApp> {
       // El toast móvil vive por encima del `Navigator`: las rutas fuera del
       // shell (editor de playlist, reproductor, cola) lo taparían si lo
       // pintara `MobileShell`. En escritorio lo sigue pintando `DesktopShell`.
-      builder: (BuildContext context, Widget? navigator) =>
-          shell == MeloraShell.mobile
-          ? MobileToastHost(child: navigator!)
-          : navigator!,
+      // Un solo reloj de brillo para todas las listas (C6).
+      builder: (BuildContext context, Widget? navigator) => ShimmerScope(
+        child: shell == MeloraShell.mobile
+            ? MobileToastHost(child: navigator!)
+            : navigator!,
+      ),
     );
   }
 }

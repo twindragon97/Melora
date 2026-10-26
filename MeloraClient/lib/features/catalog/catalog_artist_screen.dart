@@ -19,7 +19,6 @@ import '../../app/routing/routes.dart';
 import '../../data/api/search_responses.dart' show ExternalArtistOnServer;
 import '../../domain/album.dart';
 import '../../domain/artist.dart';
-import '../../domain/artwork.dart';
 import '../../domain/playback_context.dart';
 import '../../domain/track.dart';
 import '../../domain/track_list.dart';
@@ -170,7 +169,7 @@ class _Loaded extends ConsumerWidget {
       list: list,
       kicker: AppStrings.detailKindArtist,
       meta: artistHeroMeta(albumCount: albums.length, songCount: 0),
-      coverArtwork: Artwork(id: artist.artworkId),
+      coverArtworkId: artist.artworkId,
       circleCover: true,
       playbackContext: PlaybackContext.artist(artist.id),
       rowSubtitle: (Track track) => track.albumName ?? track.artistName,
@@ -211,7 +210,6 @@ class _Loaded extends ConsumerWidget {
       extraSections: <Widget>[
         DiscographySection(
           albums: albums,
-          artworkFor: (String id) => Artwork(id: id),
           routeFor: Routes.catalogAlbum,
         ),
         // Página de reserva (D-212, desviación §8.7): sin "Similar artists".

@@ -17,8 +17,11 @@ import 'package:flutter/foundation.dart'
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../data/api/external_page_repository.dart';
+import '../data/api/response_artworks.dart';
 import '../data/api/search_responses.dart';
+import '../domain/server_artwork.dart';
 import 'app_language.dart';
+import 'artwork_store.dart';
 import 'external_download_controller.dart'
     show externalDownloadCompletionsProvider;
 import 'session_controller.dart';
@@ -43,8 +46,9 @@ final _prefetchedPageProvider = Provider.autoDispose
 Future<ExternalPageResult<PageT>> _loadPage<PageT>(
   Ref ref,
   String key,
-  Future<ExternalPageResult<PageT>> Function(String baseUrl) fetch,
-  bool Function(PageT page) isUsable, {
+  Future<ExternalPageResult<PageT>> Function(String baseUrl) fetchPage,
+  bool Function(PageT page) isUsable,
+  List<ServerArtwork> Function(PageT page) artworksOf, {
   bool refreshOnDownloadCompletion = true,
 }) async {
   // La página trae datos por usuario (`active_bulk`): con otro usuario se pide
@@ -53,6 +57,16 @@ Future<ExternalPageResult<PageT>> _loadPage<PageT>(
     sessionControllerProvider.select((s) => s.user?.id),
   );
   final _PrefetchedPage prefetched = ref.watch(_prefetchedPageProvider(key));
+  // Toda página que llega, de la carga o de la recarga silenciosa, deja sus
+  // carátulas en el almacén antes de que nadie la pinte.
+  Future<ExternalPageResult<PageT>> fetch(String baseUrl) async {
+    final ExternalPageResult<PageT> result = await fetchPage(baseUrl);
+    if (ref.mounted && result is ExternalPageSuccess<PageT>) {
+      ref.read(artworkStoreProvider.notifier).mergeAll(artworksOf(result.page));
+    }
+    return result;
+  }
+
   if (refreshOnDownloadCompletion) {
     ref.listen<int>(externalDownloadCompletionsProvider, (
       int? previous,
@@ -117,6 +131,7 @@ final externalArtistPageProvider = FutureProvider.autoDispose
               .read(externalPageRepositoryProvider)
               .artist(baseUrl: baseUrl, browseId: browseId, language: language),
           (ExternalArtistPage page) => page.externalStatus == ExternalStatus.ok,
+          artworksOfExternalArtistPage,
         );
       },
     );
@@ -130,6 +145,7 @@ final externalGenrePageProvider = FutureProvider.autoDispose
             .read(externalPageRepositoryProvider)
             .genre(baseUrl: baseUrl, genre: genre),
         (ExternalGenrePage page) => page.externalStatus == ExternalStatus.ok,
+        artworksOfExternalGenrePage,
       ),
     );
 
@@ -143,6 +159,7 @@ final externalAlbumPageProvider = FutureProvider.autoDispose
             .album(baseUrl: baseUrl, browseId: browseId),
         (ExternalAlbumPage page) =>
             page.externalStatus == ExternalStatus.ok && page.album != null,
+        artworksOfExternalAlbumPage,
         // El álbum se actualiza con `externalAlbumLiveRowsProvider`: volver a
         // pedir la página gasta cupo de búsqueda y llama al proveedor.
         refreshOnDownloadCompletion: false,

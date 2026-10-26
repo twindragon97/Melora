@@ -25,14 +25,15 @@ import '../data/api/catalog_responses.dart';
 import '../data/api/search_responses.dart' show ExternalArtistOnServer;
 import '../data/api/catalog_result.dart';
 import '../data/api/downloads_responses.dart';
+import '../data/api/response_artworks.dart';
 import '../domain/album.dart';
 import '../domain/artist.dart';
-import '../domain/artwork.dart';
 import '../domain/session.dart';
 import '../domain/track.dart';
 import '../domain/track_list.dart';
 import '../domain/user_state.dart';
 import '../domain/user.dart';
+import 'artwork_store.dart';
 import 'library_saves_controller.dart';
 import 'session_controller.dart';
 
@@ -90,7 +91,7 @@ Album albumFromSummary(
     artistId: artistId,
     artistName: artistName,
     year: _albumYearFrom(response.releaseDate),
-    artworkId: response.id,
+    artworkId: response.artwork?.artworkId ?? response.id,
     // La ficha de álbum dentro de un artista no trae `items[]` (solo
     // `GET /api/v1/albums/{id}` los trae): sin pistas que enumerar aquí, se
     // deja vacía en vez de inventar ids.
@@ -106,7 +107,7 @@ Album _albumFromDetail(AlbumDetailResponse response) {
     artistId: response.primaryArtistId,
     artistName: response.primaryArtistName,
     year: _albumYearFrom(response.releaseDate),
-    artworkId: response.id,
+    artworkId: response.artwork?.artworkId ?? response.id,
     trackIds: response.items
         .map((TrackListItemResponse item) => item.track.id)
         .toList(growable: false),
@@ -145,7 +146,8 @@ TrackListItem trackListItemFromResponse(TrackListItemResponse item) {
     albumId: track.album?.albumId,
     albumName: track.album?.title,
     duration: duration,
-    artworkId: track.id,
+    artworkId:
+        track.artwork?.artworkId ?? track.album?.artwork?.artworkId ?? track.id,
     trackNumber: item.position,
     isExplicit: track.variant.explicitness == 'explicit',
     // Mitad de la clave de convergencia del servidor (M13): hace falta tal
@@ -157,7 +159,6 @@ TrackListItem trackListItemFromResponse(TrackListItemResponse item) {
 
   return TrackListItem(
     track: domainTrack,
-    artwork: Artwork(id: track.id),
     availability: item.availability,
     downloadProgress: item.downloadProgress,
     playbackState: item.playbackState,
@@ -183,7 +184,7 @@ TrackList _trackListFromAlbumDetail(AlbumDetailResponse response) {
     kind: TrackListKind.album,
     title: response.title,
     subtitle: null,
-    artworkId: response.id,
+    artworkId: response.artwork?.artworkId ?? response.id,
     items: items,
     summary: TrackListDownloadSummary(
       total: response.downloadSummary.total,
@@ -566,6 +567,9 @@ class ServerCatalogController extends Notifier<ServerCatalogState> {
 
     switch (result) {
       case ArtistDetailSuccess(:final response):
+        ref
+            .read(artworkStoreProvider.notifier)
+            .mergeAll(artworksOfArtistDetail(response));
         // D-195: lo que el servidor dice manda sobre un override viejo.
         if (response.canFollowArtist) {
           ref
@@ -653,6 +657,9 @@ class ServerCatalogController extends Notifier<ServerCatalogState> {
     switch (result) {
       case AlbumDetailSuccess(:final response):
         _appliedAlbumLoadSequence = mySequence;
+        ref
+            .read(artworkStoreProvider.notifier)
+            .mergeAll(artworksOfAlbumDetail(response));
         // D-195: lo que el servidor dice manda sobre un override viejo, tanto
         // del álbum como del like de cada fila.
         final LibrarySavesController saves = ref.read(

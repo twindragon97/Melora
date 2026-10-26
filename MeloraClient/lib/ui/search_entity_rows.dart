@@ -23,12 +23,16 @@ class SearchArtistRow extends StatelessWidget {
     required this.name,
     required this.shell,
     this.subtitle,
+    this.artworkId,
     this.onTap,
     super.key,
   });
 
   final String name;
   final String? subtitle;
+
+  /// Carátula del servidor; sin ella, las iniciales.
+  final String? artworkId;
   final MeloraShell shell;
   final VoidCallback? onTap;
 
@@ -37,6 +41,7 @@ class SearchArtistRow extends StatelessWidget {
     return _SearchEntityRow(
       title: name,
       subtitle: subtitle,
+      artworkId: artworkId,
       shell: shell,
       circleArtwork: true,
       onTap: onTap,
@@ -51,12 +56,16 @@ class SearchAlbumRow extends StatelessWidget {
     required this.title,
     required this.shell,
     this.subtitle,
+    this.artworkId,
     this.onTap,
     super.key,
   });
 
   final String title;
   final String? subtitle;
+
+  /// Carátula del servidor; sin ella, las iniciales.
+  final String? artworkId;
   final MeloraShell shell;
   final VoidCallback? onTap;
 
@@ -65,6 +74,7 @@ class SearchAlbumRow extends StatelessWidget {
     return _SearchEntityRow(
       title: title,
       subtitle: subtitle,
+      artworkId: artworkId,
       shell: shell,
       circleArtwork: false,
       onTap: onTap,
@@ -76,6 +86,7 @@ class _SearchEntityRow extends StatelessWidget {
   const _SearchEntityRow({
     required this.title,
     required this.subtitle,
+    required this.artworkId,
     required this.shell,
     required this.circleArtwork,
     required this.onTap,
@@ -83,6 +94,7 @@ class _SearchEntityRow extends StatelessWidget {
 
   final String title;
   final String? subtitle;
+  final String? artworkId;
   final MeloraShell shell;
   final bool circleArtwork;
   final VoidCallback? onTap;
@@ -135,16 +147,28 @@ class _SearchEntityRow extends StatelessWidget {
     required double artworkRadius,
   }) {
     final String? secondLine = subtitle;
+    final String? serverArtworkId = artworkId;
     return Row(
       children: <Widget>[
-        ArtworkImage(
-          fallbackText: title,
-          size: artworkSize,
-          circle: circleArtwork,
-          radius: BorderRadius.circular(artworkRadius),
-          initialsFontSize: artworkSize * 0.31,
-          gloss: CoverGloss.row,
-        ),
+        if (serverArtworkId == null)
+          ArtworkImage(
+            fallbackText: title,
+            size: artworkSize,
+            circle: circleArtwork,
+            radius: BorderRadius.circular(artworkRadius),
+            initialsFontSize: artworkSize * 0.31,
+            gloss: CoverGloss.row,
+          )
+        else
+          ArtworkImage.server(
+            artworkId: serverArtworkId,
+            fallbackText: title,
+            size: artworkSize,
+            circle: circleArtwork,
+            radius: BorderRadius.circular(artworkRadius),
+            initialsFontSize: artworkSize * 0.31,
+            gloss: CoverGloss.row,
+          ),
         SizedBox(width: gap),
         Expanded(
           child: Column(

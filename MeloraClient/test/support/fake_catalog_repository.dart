@@ -7,6 +7,7 @@ import 'package:melora_client/data/api/active_bulk.dart';
 import 'package:melora_client/data/api/catalog_repository.dart';
 import 'package:melora_client/data/api/catalog_responses.dart';
 import 'package:melora_client/data/api/catalog_result.dart';
+import 'package:melora_client/domain/server_artwork.dart';
 import 'package:melora_client/domain/track.dart';
 import 'package:melora_client/domain/track_list.dart';
 
@@ -124,6 +125,7 @@ AlbumDetailResponse buildAlbumDetailResponse({
   ActiveBulk? activeBulk,
   DownloadProgress? downloadProgress,
   int cancelledCount = 0,
+  ServerArtwork? artwork,
 }) {
   return AlbumDetailResponse(
     id: id,
@@ -134,7 +136,7 @@ AlbumDetailResponse buildAlbumDetailResponse({
     releaseType: 'album',
     edition: 'standard',
     totalTracks: 1,
-    artwork: null,
+    artwork: artwork,
     items: <TrackListItemResponse>[
       TrackListItemResponse(
         itemId: '1-1',

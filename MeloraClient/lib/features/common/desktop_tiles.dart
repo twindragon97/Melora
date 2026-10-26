@@ -9,6 +9,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../app/theme/app_colors.dart';
 import '../../app/theme/app_typography.dart';
 import '../../domain/album.dart';
+import '../../domain/artwork.dart';
 import '../../state/catalog_controller.dart';
 import '../../ui/artwork_image.dart';
 import '../../ui/hoverable.dart';
@@ -28,6 +29,9 @@ class DesktopArtistTile extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final Artwork? mockArtwork = ref
+        .read(catalogControllerProvider.notifier)
+        .artworkOf(artworkId);
     return Hoverable(
       onTap: onTap,
       builder: (bool hovered) => SizedBox(
@@ -36,10 +40,10 @@ class DesktopArtistTile extends ConsumerWidget {
           children: <Widget>[
             Opacity(
               opacity: hovered ? 0.88 : 1,
-              child: ArtworkImage(
-                artwork: ref
-                    .read(catalogControllerProvider.notifier)
-                    .artworkOf(artworkId),
+              child: ArtworkImage.server(
+                artworkId: artworkId,
+                gradientKey: mockArtwork?.placeholderGradient,
+                initials: mockArtwork?.placeholderInitials,
                 fallbackText: name,
                 size: 108,
                 circle: true,
@@ -81,6 +85,9 @@ class DesktopAlbumTile extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final Artwork? mockArtwork = ref
+        .read(catalogControllerProvider.notifier)
+        .artworkOf(album.artworkId);
     return Hoverable(
       onTap: onTap,
       builder: (bool hovered) => Column(
@@ -90,10 +97,10 @@ class DesktopAlbumTile extends ConsumerWidget {
             builder: (BuildContext context, BoxConstraints constraints) =>
                 Opacity(
                   opacity: hovered ? 0.88 : 1,
-                  child: ArtworkImage(
-                    artwork: ref
-                        .read(catalogControllerProvider.notifier)
-                        .artworkOf(album.artworkId),
+                  child: ArtworkImage.server(
+                    artworkId: album.artworkId,
+                    gradientKey: mockArtwork?.placeholderGradient,
+                    initials: mockArtwork?.placeholderInitials,
                     fallbackText: album.title,
                     size: constraints.maxWidth,
                     radius: BorderRadius.circular(13),

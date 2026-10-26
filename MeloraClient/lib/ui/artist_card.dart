@@ -11,6 +11,7 @@ class ArtistCard extends StatelessWidget {
   const ArtistCard({
     required this.name,
     this.artwork,
+    this.artworkId,
     this.diameter = 96,
     this.subtitle,
     this.onTap,
@@ -22,6 +23,10 @@ class ArtistCard extends StatelessWidget {
   /// Segunda línea bajo el nombre (en los artistas seguidos, «N albums»).
   final String? subtitle;
   final Artwork? artwork;
+
+  /// Carátula del servidor: si viene, se pinta desde el `ArtworkStore` y
+  /// [artwork] solo aporta el degradado de reserva.
+  final String? artworkId;
 
   /// Diámetro del círculo. `null` ocupa el ancho disponible.
   final double? diameter;
@@ -40,6 +45,19 @@ class ArtistCard extends StatelessWidget {
             LayoutBuilder(
               builder: (BuildContext context, BoxConstraints constraints) {
                 final double side = diameter ?? constraints.maxWidth;
+                final String? serverArtworkId = artworkId;
+                if (serverArtworkId != null) {
+                  return ArtworkImage.server(
+                    artworkId: serverArtworkId,
+                    gradientKey: artwork?.placeholderGradient,
+                    initials: artwork?.placeholderInitials,
+                    fallbackText: name,
+                    size: side,
+                    circle: true,
+                    gloss: CoverGloss.none,
+                    initialsFontSize: (side * 0.24).clamp(18, 30),
+                  );
+                }
                 return ArtworkImage(
                   artwork: artwork,
                   fallbackText: name,

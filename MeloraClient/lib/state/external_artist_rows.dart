@@ -15,6 +15,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../data/api/catalog_responses.dart' show TrackListItemResponse;
 import '../data/api/external_page_repository.dart';
+import '../data/api/response_artworks.dart' show artworksOfTrackRow;
+import '../domain/server_artwork.dart';
+import 'artwork_store.dart';
 import 'session_controller.dart';
 
 class ExternalArtistRows extends Notifier<Map<String, TrackListItemResponse>> {
@@ -48,6 +51,10 @@ class ExternalArtistRows extends Notifier<Map<String, TrackListItemResponse>> {
       return;
     }
     if (result case ExternalPageSuccess(:final page)) {
+      ref.read(artworkStoreProvider.notifier).mergeAll(<ServerArtwork>[
+        for (final TrackListItemResponse? row in page.values)
+          if (row != null) ...artworksOfTrackRow(row),
+      ]);
       state = <String, TrackListItemResponse>{
         ...state,
         for (final MapEntry<String, TrackListItemResponse?> entry

@@ -181,6 +181,7 @@ class DetailScaffold extends ConsumerWidget {
     required this.kicker,
     required this.meta,
     this.coverArtwork,
+    this.coverArtworkId,
     this.coverGradientKey,
     this.coverInitials,
     this.circleCover = false,
@@ -245,6 +246,10 @@ class DetailScaffold extends ConsumerWidget {
   final String meta;
 
   final Artwork? coverArtwork;
+
+  /// Carátula del servidor: si viene, la portada se pinta con
+  /// `ArtworkImage.server` y [coverArtwork] solo aporta el degradado.
+  final String? coverArtworkId;
   final String? coverGradientKey;
   final String? coverInitials;
 
@@ -296,6 +301,7 @@ class DetailScaffold extends ConsumerWidget {
         kicker: kicker,
         meta: meta,
         coverArtwork: coverArtwork,
+        coverArtworkId: coverArtworkId,
         coverGradientKey: coverGradientKey,
         coverInitials: coverInitials,
         circleCover: circleCover,
@@ -327,16 +333,27 @@ class DetailScaffold extends ConsumerWidget {
           _Hero(
             topInset: topInset,
             tint: AppGradients.coverTint(gradientKey),
-            cover: ArtworkImage(
-              artwork: coverArtwork,
-              gradientKey: coverGradientKey,
-              initials: coverInitials,
-              fallbackText: list.title,
-              size: 128,
-              radius: BorderRadius.circular(18),
-              circle: circleCover,
-              initialsFontSize: 36,
-            ),
+            cover: coverArtworkId == null
+                ? ArtworkImage(
+                    artwork: coverArtwork,
+                    gradientKey: coverGradientKey,
+                    initials: coverInitials,
+                    fallbackText: list.title,
+                    size: 128,
+                    radius: BorderRadius.circular(18),
+                    circle: circleCover,
+                    initialsFontSize: 36,
+                  )
+                : ArtworkImage.server(
+                    artworkId: coverArtworkId!,
+                    gradientKey: coverGradientKey,
+                    initials: coverInitials,
+                    fallbackText: list.title,
+                    size: 128,
+                    radius: BorderRadius.circular(18),
+                    circle: circleCover,
+                    initialsFontSize: 36,
+                  ),
             kicker: kicker,
             title: list.title,
             meta: meta,

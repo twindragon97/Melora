@@ -9,6 +9,9 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import 'auth_repository.dart' show sessionDioProvider;
 
 const Duration _defaultPendingRetryAfter = Duration(seconds: 5);
 const Duration _defaultRateLimitRetryAfter = Duration(seconds: 10);
@@ -112,3 +115,9 @@ class ArtworkBytesClient {
     return parsed > _maxRetryAfter ? _maxRetryAfter : parsed;
   }
 }
+
+/// Cliente de bytes sobre el `Dio` de la sesión (`Bearer` y refresco incluidos).
+final Provider<ArtworkBytesClient> artworkBytesClientProvider =
+    Provider<ArtworkBytesClient>(
+      (Ref ref) => ArtworkBytesClient(ref.watch(sessionDioProvider)),
+    );

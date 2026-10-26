@@ -41,6 +41,7 @@ class DesktopDetailView extends ConsumerWidget {
     required this.kicker,
     required this.meta,
     required this.coverArtwork,
+    this.coverArtworkId,
     required this.coverGradientKey,
     required this.coverInitials,
     required this.circleCover,
@@ -82,6 +83,9 @@ class DesktopDetailView extends ConsumerWidget {
   final String kicker;
   final String meta;
   final Artwork? coverArtwork;
+
+  /// Carátula del servidor; ver `DetailScaffold.coverArtworkId`.
+  final String? coverArtworkId;
   final String? coverGradientKey;
   final String? coverInitials;
   final bool circleCover;
@@ -185,16 +189,27 @@ class DesktopDetailView extends ConsumerWidget {
       children: <Widget>[
         _Hero(
           tint: AppGradients.coverTint(gradientKey),
-          cover: ArtworkImage(
-            artwork: coverArtwork,
-            gradientKey: coverGradientKey,
-            initials: coverInitials,
-            fallbackText: list.title,
-            size: 196,
-            radius: BorderRadius.circular(18),
-            circle: circleCover,
-            initialsFontSize: 58,
-          ),
+          cover: coverArtworkId == null
+              ? ArtworkImage(
+                  artwork: coverArtwork,
+                  gradientKey: coverGradientKey,
+                  initials: coverInitials,
+                  fallbackText: list.title,
+                  size: 196,
+                  radius: BorderRadius.circular(18),
+                  circle: circleCover,
+                  initialsFontSize: 58,
+                )
+              : ArtworkImage.server(
+                  artworkId: coverArtworkId!,
+                  gradientKey: coverGradientKey,
+                  initials: coverInitials,
+                  fallbackText: list.title,
+                  size: 196,
+                  radius: BorderRadius.circular(18),
+                  circle: circleCover,
+                  initialsFontSize: 58,
+                ),
           kicker: kicker,
           title: list.title,
           meta: meta,

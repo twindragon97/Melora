@@ -166,15 +166,17 @@ void main() {
     tester,
   ) async {
     Future<void> pump(ExternalTrackRow row) => tester.pumpWidget(
-      MaterialApp(
-        theme: MeloraTheme.desktop(),
-        home: Scaffold(
-          body: SizedBox(
-            width: 900,
-            child: TrackTableRow(
-              index: 0,
-              item: externalTrackListItem(row),
-              isNowPlaying: false,
+      ProviderScope(
+        child: MaterialApp(
+          theme: MeloraTheme.desktop(),
+          home: Scaffold(
+            body: SizedBox(
+              width: 900,
+              child: TrackTableRow(
+                index: 0,
+                item: externalTrackListItem(row),
+                isNowPlaying: false,
+              ),
             ),
           ),
         ),

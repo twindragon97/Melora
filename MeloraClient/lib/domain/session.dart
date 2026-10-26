@@ -2,6 +2,7 @@
 /// Flutter en `domain/`.
 library;
 
+import 'server_artwork.dart' show ArtworkProfile;
 import 'user.dart';
 
 /// Fase del flujo de conexión + autenticación con el servidor.
@@ -33,6 +34,7 @@ class ServerInfo {
     this.serverVersion,
     required this.url,
     this.serverFeatures = const <String>[],
+    this.artworkProfiles = const <ArtworkProfile>[],
   });
 
   final String productId;
@@ -56,6 +58,10 @@ class ServerInfo {
   /// viajaba desde el servidor.
   final List<String> serverFeatures;
 
+  /// Perfiles de carátula del handshake (m27-artwork §3.1, C1h). Vacío si el
+  /// servidor no los anuncia: entonces no se piden imágenes.
+  final List<ArtworkProfile> artworkProfiles;
+
   ServerInfo copyWith({
     String? productId,
     String? apiVersion,
@@ -65,6 +71,7 @@ class ServerInfo {
     String? serverVersion,
     String? url,
     List<String>? serverFeatures,
+    List<ArtworkProfile>? artworkProfiles,
   }) {
     return ServerInfo(
       productId: productId ?? this.productId,
@@ -76,6 +83,7 @@ class ServerInfo {
       serverVersion: serverVersion ?? this.serverVersion,
       url: url ?? this.url,
       serverFeatures: serverFeatures ?? this.serverFeatures,
+      artworkProfiles: artworkProfiles ?? this.artworkProfiles,
     );
   }
 
@@ -92,7 +100,8 @@ class ServerInfo {
         other.authenticationRequired == authenticationRequired &&
         other.url == url &&
         other.serverVersion == serverVersion &&
-        _stringListEquals(other.serverFeatures, serverFeatures);
+        _listEquals(other.serverFeatures, serverFeatures) &&
+        _listEquals(other.artworkProfiles, artworkProfiles);
   }
 
   @override
@@ -105,6 +114,7 @@ class ServerInfo {
     url,
     serverVersion,
     Object.hashAll(serverFeatures),
+    Object.hashAll(artworkProfiles),
   );
 
   @override
@@ -211,7 +221,7 @@ class Session {
       'Session(deviceName: $deviceName, isCurrent: $isCurrent)';
 }
 
-bool _stringListEquals(List<String> a, List<String> b) {
+bool _listEquals<T>(List<T> a, List<T> b) {
   if (a.length != b.length) {
     return false;
   }

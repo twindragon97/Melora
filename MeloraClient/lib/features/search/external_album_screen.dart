@@ -305,6 +305,7 @@ class _LoadedState extends ConsumerState<_Loaded> with WidgetsBindingObserver {
     return DetailScaffold(
       list: list,
       kicker: AppStrings.albumKindAlbum,
+      coverArtworkId: header.artwork?.artworkId,
       meta: albumHeroMeta(
         artistName: header.artists.join(', '),
         year: header.year,

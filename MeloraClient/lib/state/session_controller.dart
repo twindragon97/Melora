@@ -427,6 +427,7 @@ class SessionController extends Notifier<SessionState>
       authenticationRequired: response.authenticationRequired,
       url: url,
       serverFeatures: response.serverFeatures,
+      artworkProfiles: response.artworkProfiles,
     );
 
     if (!kSupportedApiVersions.contains(response.apiVersion) ||

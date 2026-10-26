@@ -5,6 +5,7 @@ import '../app/theme/app_colors.dart';
 import '../app/theme/app_gradients.dart';
 import '../app/theme/app_typography.dart';
 import '../app/theme/melora_shell.dart';
+import '../domain/artwork.dart';
 import '../domain/track.dart';
 import '../domain/track_list.dart';
 import '../state/library_saves_controller.dart';
@@ -162,19 +163,7 @@ class TrackRow extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 9),
             child: Row(
               children: <Widget>[
-                ArtworkImage(
-                  artwork: item.artwork,
-                  fallbackText: item.track.artworkFallbackText,
-                  size: 48,
-                  radius: BorderRadius.circular(11),
-                  initialsFontSize: 15,
-                  gloss: CoverGloss.row,
-                  dimmed:
-                      availability == Availability.notAvailable ||
-                      availability == Availability.failed,
-                  nowPlaying: isNowPlaying,
-                  isPlaying: isPlaying,
-                ),
+                _cover(availability),
                 const SizedBox(width: 13),
                 Expanded(child: _texts()),
                 const SizedBox(width: 10),
@@ -184,6 +173,39 @@ class TrackRow extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+
+  /// Filas del servidor (`item.artwork == null`): portada por `artworkId`.
+  /// Las de la maqueta siguen con su `Artwork` hasta C9.
+  Widget _cover(Availability availability) {
+    final bool isDimmed =
+        availability == Availability.notAvailable ||
+        availability == Availability.failed;
+    final Artwork? mockArtwork = item.artwork;
+    if (mockArtwork == null) {
+      return ArtworkImage.server(
+        artworkId: item.track.artworkId,
+        fallbackText: item.track.artworkFallbackText,
+        size: 48,
+        radius: BorderRadius.circular(11),
+        initialsFontSize: 15,
+        gloss: CoverGloss.row,
+        dimmed: isDimmed,
+        nowPlaying: isNowPlaying,
+        isPlaying: isPlaying,
+      );
+    }
+    return ArtworkImage(
+      artwork: mockArtwork,
+      fallbackText: item.track.artworkFallbackText,
+      size: 48,
+      radius: BorderRadius.circular(11),
+      initialsFontSize: 15,
+      gloss: CoverGloss.row,
+      dimmed: isDimmed,
+      nowPlaying: isNowPlaying,
+      isPlaying: isPlaying,
     );
   }
 

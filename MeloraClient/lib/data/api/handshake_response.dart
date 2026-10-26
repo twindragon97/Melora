@@ -6,6 +6,10 @@
 /// hacia delante).
 library;
 
+import '../../domain/server_artwork.dart';
+
+export '../../domain/server_artwork.dart' show ArtworkProfile;
+
 /// El único `product_id` que identifica un servidor Melora
 /// (`docs/specifications/m2-handshake.md` §2.1).
 const String kMeloraProductId = 'melora';
@@ -76,15 +80,6 @@ List<String> _stringListOr(Object? value, List<String> fallback) {
     return fallback;
   }
   return value.whereType<String>().toList(growable: false);
-}
-
-/// Un perfil de tamaño de carátula. El nombre es opaco: el cliente lo copia
-/// a la URL y nunca deduce cifras de él (ADR-0007 §9).
-class ArtworkProfile {
-  const ArtworkProfile({required this.name, required this.maxPx});
-
-  final String name;
-  final int maxPx;
 }
 
 /// Las entradas que no son un objeto con `name` no vacío y `max_px` entero

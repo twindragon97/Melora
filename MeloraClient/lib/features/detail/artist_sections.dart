@@ -28,13 +28,14 @@ import '../common/page_layout.dart';
 class DiscographySection extends ConsumerWidget {
   const DiscographySection({
     required this.albums,
-    required this.artworkFor,
+    this.artworkFor,
     required this.routeFor,
     super.key,
   });
 
   final List<Album> albums;
-  final Artwork? Function(String artworkId) artworkFor;
+  /// Solo el camino simulado: aporta el degradado de reserva de la maqueta.
+  final Artwork? Function(String artworkId)? artworkFor;
 
   /// Ruta de un álbum, distinta en el camino simulado (`Routes.album`) y en
   /// el real (`Routes.catalogAlbum`).
@@ -80,7 +81,8 @@ class DiscographySection extends ConsumerWidget {
               AlbumCard(
                 title: album.title,
                 subtitle: albumYearLabel(album),
-                artwork: artworkFor(album.artworkId),
+                artwork: artworkFor?.call(album.artworkId),
+                artworkId: album.artworkId,
                 size: 126,
                 initialsFontSize: 27,
                 compactText: true,
@@ -103,13 +105,14 @@ class DiscographySection extends ConsumerWidget {
 class SimilarArtistsSection extends ConsumerWidget {
   const SimilarArtistsSection({
     required this.artists,
-    required this.artworkFor,
+    this.artworkFor,
     required this.routeFor,
     super.key,
   });
 
   final List<Artist> artists;
-  final Artwork? Function(String artworkId) artworkFor;
+  /// Solo el camino simulado: aporta el degradado de reserva de la maqueta.
+  final Artwork? Function(String artworkId)? artworkFor;
   final String Function(String artistId) routeFor;
 
   @override
@@ -152,7 +155,8 @@ class SimilarArtistsSection extends ConsumerWidget {
             for (final Artist other in artists)
               ArtistCard(
                 name: other.name,
-                artwork: artworkFor(other.artworkId),
+                artwork: artworkFor?.call(other.artworkId),
+                artworkId: other.artworkId,
                 onTap: () => context.push(routeFor(other.id)),
               ),
           ],

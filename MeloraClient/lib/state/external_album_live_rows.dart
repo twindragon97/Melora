@@ -24,9 +24,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../data/api/catalog_responses.dart' show TrackListItemResponse;
 import '../data/api/external_page_repository.dart';
+import '../data/api/response_artworks.dart' show artworksOfTrackRow;
 import '../data/api/active_bulk.dart' show ActiveBulk;
+import '../domain/server_artwork.dart';
 import 'external_album_bulk.dart';
 import 'external_download_controller.dart';
+import 'artwork_store.dart';
 import 'session_controller.dart';
 
 /// Una descarga por el camino del catálogo aceptada por el servidor. El número
@@ -200,6 +203,10 @@ class ExternalAlbumLiveRows
     _isLookupInFlight = false;
     switch (result) {
       case ExternalPageSuccess(:final page):
+        ref.read(artworkStoreProvider.notifier).mergeAll(<ServerArtwork>[
+          for (final TrackListItemResponse? row in page.values)
+            if (row != null) ...artworksOfTrackRow(row),
+        ]);
         // Una clave consultada que vuelve null o no viene (la pista ya no
         // está en el pool) pierde su fila; las no consultadas se conservan.
         state = <String, TrackListItemResponse>{

@@ -65,3 +65,20 @@ class ServerArtwork {
   int get hashCode =>
       Object.hash(artworkId, state, blurhash, urlTemplate, expiresAt);
 }
+
+/// Un perfil de tamaño de carátula que publica el handshake. El nombre es
+/// opaco: el cliente lo copia a la URL y nunca deduce cifras de él
+/// (ADR-0007 §9).
+class ArtworkProfile {
+  const ArtworkProfile({required this.name, required this.maxPx});
+
+  final String name;
+  final int maxPx;
+
+  @override
+  bool operator ==(Object other) =>
+      other is ArtworkProfile && other.name == name && other.maxPx == maxPx;
+
+  @override
+  int get hashCode => Object.hash(name, maxPx);
+}

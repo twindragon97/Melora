@@ -196,17 +196,30 @@ class TrackTableRow extends StatelessWidget {
         : AppColors.textPrimary;
     return Row(
       children: <Widget>[
-        ArtworkImage(
-          artwork: item.artwork,
-          fallbackText: item.track.artworkFallbackText,
-          size: _isCompact ? 40 : 42,
-          radius: BorderRadius.circular(_isCompact ? 8 : 9),
-          initialsFontSize: _isCompact ? 12.5 : 13,
-          gloss: CoverGloss.none,
-          dimmed: dimmed,
-          nowPlaying: isNowPlaying,
-          isPlaying: isPlaying,
-        ),
+        if (item.artwork == null)
+          ArtworkImage.server(
+            artworkId: item.track.artworkId,
+            fallbackText: item.track.artworkFallbackText,
+            size: _isCompact ? 40 : 42,
+            radius: BorderRadius.circular(_isCompact ? 8 : 9),
+            initialsFontSize: _isCompact ? 12.5 : 13,
+            gloss: CoverGloss.none,
+            dimmed: dimmed,
+            nowPlaying: isNowPlaying,
+            isPlaying: isPlaying,
+          )
+        else
+          ArtworkImage(
+            artwork: item.artwork,
+            fallbackText: item.track.artworkFallbackText,
+            size: _isCompact ? 40 : 42,
+            radius: BorderRadius.circular(_isCompact ? 8 : 9),
+            initialsFontSize: _isCompact ? 12.5 : 13,
+            gloss: CoverGloss.none,
+            dimmed: dimmed,
+            nowPlaying: isNowPlaying,
+            isPlaying: isPlaying,
+          ),
         SizedBox(width: _isCompact ? 11 : 12),
         Expanded(
           child: Column(

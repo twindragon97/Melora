@@ -12,7 +12,6 @@ import '../../app/routing/catalog_album_route_observer.dart';
 import '../../data/api/bulk_downloads_repository.dart'
     show BulkSource, BulkSourceKind;
 import '../../domain/album.dart';
-import '../../domain/artwork.dart';
 import '../../domain/playback_context.dart';
 import '../../domain/track_list.dart';
 import '../../state/library_saves_controller.dart';
@@ -174,7 +173,7 @@ class _Loaded extends ConsumerWidget {
         year: album.year,
         songsAndMinutesSegments: songsAndMinutesFromItems(items),
       ),
-      coverArtwork: Artwork(id: album.artworkId),
+      coverArtworkId: album.artworkId,
       playbackContext: PlaybackContext.album(album.id),
       showDisabledDownloadScaffold: true,
       extraButtons: <Widget>[

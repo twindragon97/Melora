@@ -16,6 +16,7 @@ class AlbumCard extends StatelessWidget {
     required this.title,
     required this.subtitle,
     this.artwork,
+    this.artworkId,
     this.gradientKey,
     this.initials,
     this.size = 132,
@@ -31,6 +32,10 @@ class AlbumCard extends StatelessWidget {
   final String title;
   final String subtitle;
   final Artwork? artwork;
+
+  /// Carátula del servidor: si viene, se pinta desde el `ArtworkStore` y
+  /// [artwork] solo aporta el degradado de reserva.
+  final String? artworkId;
   final String? gradientKey;
   final String? initials;
 
@@ -57,6 +62,7 @@ class AlbumCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final String? serverArtworkId = artworkId;
     final Widget cover = LayoutBuilder(
       builder: (BuildContext context, BoxConstraints constraints) {
         final double side = size ?? constraints.maxWidth;
@@ -75,17 +81,31 @@ class AlbumCard extends StatelessWidget {
               ),
             ],
           ),
-          child: ArtworkImage(
-            artwork: artwork,
-            gradientKey: gradientKey,
-            initials: initials,
-            fallbackText: title,
-            size: side,
-            radius: BorderRadius.circular(16),
-            circle: circle,
-            icon: icon,
-            initialsFontSize: initialsFontSize ?? (side * 0.227).clamp(20, 32),
-          ),
+          child: serverArtworkId == null
+              ? ArtworkImage(
+                  artwork: artwork,
+                  gradientKey: gradientKey,
+                  initials: initials,
+                  fallbackText: title,
+                  size: side,
+                  radius: BorderRadius.circular(16),
+                  circle: circle,
+                  icon: icon,
+                  initialsFontSize:
+                      initialsFontSize ?? (side * 0.227).clamp(20, 32),
+                )
+              : ArtworkImage.server(
+                  artworkId: serverArtworkId,
+                  gradientKey: gradientKey ?? artwork?.placeholderGradient,
+                  initials: initials ?? artwork?.placeholderInitials,
+                  fallbackText: title,
+                  size: side,
+                  radius: BorderRadius.circular(16),
+                  circle: circle,
+                  icon: icon,
+                  initialsFontSize:
+                      initialsFontSize ?? (side * 0.227).clamp(20, 32),
+                ),
         );
       },
     );

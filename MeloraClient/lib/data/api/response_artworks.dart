@@ -1,0 +1,95 @@
+/// Las carátulas que lleva cada respuesta del servidor (m27-artwork §3.1,
+/// R-H3). Quien consume la respuesta las funde en el `ArtworkStore`; el
+/// dominio solo conserva el `artworkId`.
+library;
+
+import '../../domain/server_artwork.dart';
+import 'catalog_responses.dart';
+import 'search_responses.dart';
+
+List<ServerArtwork> _present(Iterable<ServerArtwork?> candidates) =>
+    <ServerArtwork>[
+      for (final ServerArtwork? candidate in candidates) ?candidate,
+    ];
+
+List<ServerArtwork> artworksOfTrackRow(TrackListItemResponse row) =>
+    _present(<ServerArtwork?>[row.track.artwork, row.track.album?.artwork]);
+
+List<ServerArtwork> _artworksOfTrackRows(
+  Iterable<TrackListItemResponse> rows,
+) => <ServerArtwork>[for (final row in rows) ...artworksOfTrackRow(row)];
+
+List<ServerArtwork> artworksOfArtistDetail(ArtistDetailResponse response) =>
+    _present(response.albums.map((AlbumSummaryResponse a) => a.artwork));
+
+List<ServerArtwork> artworksOfAlbumDetail(AlbumDetailResponse response) =>
+    <ServerArtwork>[
+      ..._present(<ServerArtwork?>[response.artwork]),
+      ..._artworksOfTrackRows(response.items),
+    ];
+
+List<ServerArtwork> artworksOfExternalTrackRows(
+  Iterable<ExternalTrackRow> rows,
+) => _present(rows.map((ExternalTrackRow r) => r.artwork));
+
+List<ServerArtwork> _artworksOfPageTracks(List<ExternalPageTrack> tracks) =>
+    <ServerArtwork>[
+      for (final ExternalPageTrack track in tracks)
+        ...switch (track) {
+          ExternalPageTrackOnServer(:final row) => artworksOfTrackRow(row),
+          ExternalPageTrackFromProvider(:final row) => _present(
+            <ServerArtwork?>[row.artwork],
+          ),
+        },
+    ];
+
+List<ServerArtwork> artworksOfSearch(SearchResponse response) {
+  final Object? top = response.topResult?.item;
+  return <ServerArtwork>[
+    ..._artworksOfTrackRows(response.tracks.onYourServer),
+    ...artworksOfExternalTrackRows(response.tracks.notOnYourServerYet),
+    ..._present(
+      response.artists.notOnYourServerYet.map(
+        (ExternalArtistRow r) => r.artwork,
+      ),
+    ),
+    ..._present(
+      response.albums.onYourServer.map((AlbumSummaryResponse r) => r.artwork),
+    ),
+    ..._present(
+      response.albums.notOnYourServerYet.map((ExternalAlbumRow r) => r.artwork),
+    ),
+    ...switch (top) {
+      final TrackListItemResponse row => artworksOfTrackRow(row),
+      final ExternalTrackRow row => _present(<ServerArtwork?>[row.artwork]),
+      final ExternalArtistRow row => _present(<ServerArtwork?>[row.artwork]),
+      final AlbumSummaryResponse row => _present(<ServerArtwork?>[row.artwork]),
+      final ExternalAlbumRow row => _present(<ServerArtwork?>[row.artwork]),
+      _ => const <ServerArtwork>[],
+    },
+  ];
+}
+
+List<ServerArtwork> artworksOfExternalArtistPage(ExternalArtistPage page) =>
+    <ServerArtwork>[
+      ..._present(<ServerArtwork?>[page.artist?.artwork]),
+      ..._artworksOfPageTracks(page.topTracks),
+      ..._present(page.albums.map((ExternalAlbumRow r) => r.artwork)),
+      ..._present(page.singles.map((ExternalAlbumRow r) => r.artwork)),
+      ..._present(page.related.map((ExternalArtistRow r) => r.artwork)),
+      ..._artworksOfTrackRows(page.onYourServer?.tracks ?? const []),
+      ..._present(
+        (page.onYourServer?.albums ?? const <AlbumSummaryResponse>[]).map(
+          (AlbumSummaryResponse a) => a.artwork,
+        ),
+      ),
+    ];
+
+List<ServerArtwork> artworksOfExternalAlbumPage(ExternalAlbumPage page) =>
+    <ServerArtwork>[
+      ..._present(<ServerArtwork?>[page.album?.artwork]),
+      ..._artworksOfPageTracks(page.tracks),
+    ];
+
+List<ServerArtwork> artworksOfExternalGenrePage(ExternalGenrePage page) =>
+    _artworksOfPageTracks(page.tracks);

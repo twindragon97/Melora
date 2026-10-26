@@ -1,23 +1,79 @@
-/// Dependencias de `ArtworkImage.server` que el cableado (CW1-CW3) fija y las
-/// pruebas sustituyen (m27-artwork §3.5, D-249).
+/// Dependencias de `ArtworkImage.server` que el cableado fija y las pruebas
+/// sustituyen (m27-artwork §3.5, D-249).
 library;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../data/api/handshake_response.dart';
+import '../data/api/artwork_bytes_client.dart';
+import '../domain/server_artwork.dart';
 import '../ui/artwork_provider.dart';
+import 'artwork_store.dart';
+import 'session_controller.dart';
 
-/// Perfiles de carátula que publica el handshake (`artwork_profiles`). Vacío
-/// hasta que el cableado los publique: sin perfiles no se piden imágenes y
-/// quedan el BlurHash o las iniciales (§3.1, C1h).
+/// Perfiles de carátula que publicó el handshake del servidor de la sesión
+/// (`artwork_profiles`). Vacío sin servidor o si no los anuncia: sin perfiles
+/// no se piden imágenes y quedan el BlurHash o las iniciales (§3.1, C1h).
 final Provider<List<ArtworkProfile>> artworkProfilesProvider =
-    Provider<List<ArtworkProfile>>((Ref ref) => const <ArtworkProfile>[]);
+    Provider<List<ArtworkProfile>>((Ref ref) {
+      return ref.watch(
+        sessionControllerProvider.select(
+          (SessionState session) =>
+              session.server?.artworkProfiles ?? const <ArtworkProfile>[],
+        ),
+      );
+    });
 
-/// Cargador de bytes de carátula. `null` hasta que el cableado lo construya
-/// con el cliente HTTP de la sesión; sin él no se piden imágenes.
+/// Caché en disco de bytes, abierta una vez por conjunto de perfiles. Es un
+/// proveedor aparte porque abrir el directorio es asíncrono; mientras no está
+/// lista, [artworkLoaderProvider] es `null`.
+final FutureProvider<ArtworkDiskCache> artworkDiskCacheProvider =
+    FutureProvider<ArtworkDiskCache>((Ref ref) {
+      final List<ArtworkProfile> profiles = ref.watch(artworkProfilesProvider);
+      return openArtworkDiskCache(
+        profiles: <String>{
+          for (final ArtworkProfile profile in profiles) profile.name,
+        },
+      );
+    });
+
+/// Cargador de bytes de carátula sobre el `Dio` de la sesión. `null` hasta que
+/// hay perfiles y caché; sin él no se piden imágenes.
 final Provider<ArtworkLoader?> artworkLoaderProvider = Provider<ArtworkLoader?>(
-  (Ref ref) => null,
+  (Ref ref) {
+    if (ref.watch(artworkProfilesProvider).isEmpty) return null;
+    final ArtworkDiskCache? cache = ref.watch(artworkDiskCacheProvider).value;
+    final String? baseUrl = ref.watch(
+      sessionControllerProvider.select((SessionState s) => s.server?.url),
+    );
+    if (cache == null || baseUrl == null) return null;
+    final ArtworkStore store = ref.read(artworkStoreProvider.notifier);
+    return ArtworkLoader(
+      cache: cache,
+      client: ref.watch(artworkBytesClientProvider),
+      resolveUrl: (String artworkId, String profile) =>
+          resolveArtworkUrl(baseUrl, store.lookup(artworkId), profile),
+    );
+  },
 );
+
+/// La URL absoluta de [artwork] para [profile], o `null` si no hay plantilla o
+/// apunta a otro servidor: la petición lleva el `Bearer` de la sesión y no debe
+/// salir hacia un host que no sea el que la emitió.
+String? resolveArtworkUrl(
+  String baseUrl,
+  ServerArtwork? artwork,
+  String profile,
+) {
+  final String? template = artwork?.urlTemplate;
+  if (template == null) return null;
+  final Uri base = Uri.parse(baseUrl);
+  final Uri resolved = base.resolve(template.replaceAll('{profile}', profile));
+  final bool isSameServer =
+      resolved.scheme == base.scheme &&
+      resolved.host == base.host &&
+      resolved.port == base.port;
+  return isSameServer ? resolved.toString() : null;
+}
 
 /// Vacía la caché de carátulas al cerrar sesión (D-249). Es un proveedor para
 /// que las pruebas lo sustituyan: la implementación real usa un canal de

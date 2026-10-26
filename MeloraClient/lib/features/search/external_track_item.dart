@@ -10,7 +10,6 @@ import 'package:flutter/widgets.dart' show BuildContext;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../data/api/search_responses.dart';
-import '../../domain/artwork.dart';
 import '../../domain/track.dart';
 import '../../domain/track_list.dart';
 import '../../domain/user.dart' show Permission;
@@ -38,12 +37,11 @@ TrackListItem externalTrackListItem(ExternalTrackRow row) {
       albumId: null,
       albumName: row.albumTitle,
       duration: duration ?? Duration.zero,
-      artworkId: row.videoId,
+      artworkId: row.artwork?.artworkId ?? row.videoId,
       trackNumber: 0,
       isExplicit: row.explicit,
       variantKey: '',
     ),
-    artwork: Artwork(id: row.videoId),
     availability: row.downloadState,
     playbackState: PlaybackState.idle,
     duration: duration,
