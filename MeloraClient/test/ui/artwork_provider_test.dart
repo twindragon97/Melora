@@ -198,6 +198,32 @@ void main() {
       },
     );
 
+    test('CF10 (RA3-1): un clear() a mitad de write no publica ni deja '
+        'temporal', () async {
+      final Future<void> writing = cache.write(
+        _id,
+        'thumb',
+        Uint8List.fromList(<int>[9, 9, 9]),
+      );
+      final Future<void> clearing = cache.clear();
+      await Future.wait(<Future<void>>[writing, clearing]);
+      expect(await cache.directory.exists(), isFalse);
+    });
+
+    test('CF10 (RA3-1): una descarga que acaba tras clear() no recrea la '
+        'caché', () async {
+      final Completer<ResponseBody> gate = Completer<ResponseBody>();
+      adapter.handler = (_) => gate.future;
+      final ArtworkLoader loader = makeLoader();
+      final Future<ArtworkLoadResult> loading = loader.load(_id, 'thumb');
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      loader.dispose();
+      await cache.clear();
+      gate.complete(_bytes(<int>[1, 2, 3]));
+      await loading;
+      expect(await cache.directory.exists(), isFalse);
+    });
+
     test('un temporal huérfano no cuenta ni se sirve', () async {
       await cache.directory.create(recursive: true);
       await File(

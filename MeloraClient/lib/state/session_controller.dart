@@ -879,8 +879,18 @@ class SessionController extends Notifier<SessionState>
   /// secreto de la sesión y su fallo no debe impedir salir: lo peor que pasa
   /// es que quedan archivos hasta el tope de la caché.
   Future<void> _clearStoredCredentials() async {
+    // RA3-1: antes de cualquier espera, el cargador y el renovador dejan de
+    // escribir y la caché invalida las escrituras en curso; si no, una
+    // descarga que acaba durante el borrado recrearía el directorio.
+    ref.container
+      ..invalidate(artworkTicketRenewerProvider)
+      ..invalidate(artworkLoaderProvider);
+    final Future<void>? generationBump = ref.exists(artworkDiskCacheProvider)
+        ? ref.read(artworkDiskCacheProvider).value?.clear()
+        : null;
     await ref.read(tokenStoreProvider).clear();
     try {
+      await generationBump;
       await ref.read(artworkCacheClearerProvider)();
     } catch (_) {
       // Ver arriba: deliberadamente no bloquea la salida.

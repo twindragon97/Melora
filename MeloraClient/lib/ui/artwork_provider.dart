@@ -58,6 +58,7 @@ class ArtworkDiskCache {
   final int maxBytes;
 
   int _tempCounter = 0;
+  int _clearGeneration = 0;
   Future<void> _trimming = Future<void>.value();
 
   /// `true` si ambos valores pueden convertirse en nombre de fichero sin
@@ -93,11 +94,39 @@ class ArtworkDiskCache {
   /// a mitad no deja una imagen truncada con el nombre definitivo.
   Future<void> write(String artworkId, String profile, Uint8List bytes) async {
     final File target = _fileFor(artworkId, profile);
+    final int generationAtStart = _clearGeneration;
     await directory.create(recursive: true);
+    if (generationAtStart != _clearGeneration) {
+      await _removeEmptyDirectory();
+      return;
+    }
     final File temp = File('${target.path}$_tempMarker${_tempCounter++}');
     await temp.writeAsBytes(bytes, flush: true);
+    // Un `clear()` (cierre de sesión) que llegó durante la escritura: no se
+    // publica nada y no queda el temporal (RA3-1).
+    if (generationAtStart != _clearGeneration) {
+      await _discard(temp);
+      await _removeEmptyDirectory();
+      return;
+    }
     await temp.rename(target.path);
     await trim();
+  }
+
+  Future<void> _discard(File file) async {
+    try {
+      await file.delete();
+    } on FileSystemException {
+      // Ya no está (el `clear()` se lo llevó): es lo que se quería.
+    }
+  }
+
+  Future<void> _removeEmptyDirectory() async {
+    try {
+      await directory.delete();
+    } on FileSystemException {
+      // No existe o no está vacío: no es cosa de esta escritura.
+    }
   }
 
   /// Desaloja los menos usados hasta caber en [maxBytes]. Se serializa para
@@ -149,7 +178,11 @@ class ArtworkDiskCache {
   }
 
   /// Borra todo lo cacheado (cierre de sesión, D-249).
-  Future<void> clear() => clearArtworkCacheDirectory(directory);
+  /// Invalida las escrituras en curso: ninguna publica tras esta llamada.
+  Future<void> clear() {
+    _clearGeneration++;
+    return clearArtworkCacheDirectory(directory);
+  }
 }
 
 /// Vacía [directory] entera. No necesita conocer los perfiles.

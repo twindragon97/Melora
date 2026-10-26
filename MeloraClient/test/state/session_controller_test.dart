@@ -1359,7 +1359,11 @@ void main() {
 
     setUp(() {
       cacheDirectory = Directory.systemTemp.createTempSync('melora_cf6_');
-      addTearDown(() => cacheDirectory.deleteSync(recursive: true));
+      addTearDown(() {
+        if (cacheDirectory.existsSync()) {
+          cacheDirectory.deleteSync(recursive: true);
+        }
+      });
       bytesAdapter = _ArtworkAdapter(
         (RequestOptions _) => ResponseBody.fromBytes(
           <int>[1, 2, 3],
@@ -1392,9 +1396,12 @@ void main() {
         .read(sessionControllerProvider.notifier)
         .signIn(username: _username, password: _password, rememberDevice: true);
 
-    Future<ProviderContainer> signedIn() async {
+    Future<ProviderContainer> signedIn({
+      Future<void> Function()? artworkCacheClearer,
+    }) async {
       final ProviderContainer c = _containerWith(
         _authRequiredHandler,
+        artworkCacheClearer: artworkCacheClearer,
         extraOverrides: <Override>[
           artworkProfilesProvider.overrideWithValue(const <ArtworkProfile>[
             ArtworkProfile(name: 'p1', maxPx: 192),
@@ -1499,6 +1506,37 @@ void main() {
           cacheDirectory.listSync(recursive: true).whereType<File>().isNotEmpty;
       expect(c.read(artworkLoaderProvider), isNot(same(loaderBefore)));
       expect(hasFiles, isFalse);
+    });
+
+    test('CF10 (RA3-1): una descarga que acaba durante el borrado del '
+        'disco no recrea el directorio', () async {
+      final Completer<void> release = Completer<void>();
+      bytesAdapter = _ArtworkAdapter((RequestOptions _) async {
+        await release.future;
+        return ResponseBody.fromBytes(
+          <int>[1, 2, 3],
+          200,
+          headers: <String, List<String>>{},
+        );
+      });
+      Future<ArtworkLoadResult>? inFlight;
+      final ProviderContainer c = await signedIn(
+        artworkCacheClearer: () async {
+          // La descarga se resuelve mientras el cierre aún espera al disco.
+          release.complete();
+          await inFlight;
+        },
+      );
+      c
+          .read(artworkStoreProvider.notifier)
+          .merge(_artworkWithTicket(idA, expiresAt: DateTime.utc(2030)));
+      inFlight = c.read(artworkLoaderProvider)!.load(idA, 'p1');
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+
+      await c.read(sessionControllerProvider.notifier).onSessionEnded();
+      await inFlight;
+
+      expect(cacheDirectory.existsSync(), isFalse);
     });
   });
 
