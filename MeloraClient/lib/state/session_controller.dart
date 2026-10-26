@@ -33,6 +33,7 @@ import '../mock/mock_users.dart' as mock_users;
 import '../ui/strings/app_strings.dart';
 import 'artwork_providers.dart';
 import 'artwork_store.dart';
+import 'artwork_ticket_renewer.dart';
 import 'download_sync_store.dart';
 import 'realtime_channel_controller.dart';
 import 'server_downloads_controller.dart';
@@ -825,7 +826,12 @@ class SessionController extends Notifier<SessionState>
       // no debe heredar el «no registrar» del anterior.
       ..invalidate(privateSessionControllerProvider)
       // R-L1: ids pendientes y tickets de carátula son del usuario anterior.
-      ..invalidate(artworkStoreProvider);
+      ..invalidate(artworkStoreProvider)
+      // H-2: un lote encolado no debe salir tras el cierre ni arrastrar el
+      // enfriamiento de los ids del usuario anterior.
+      ..invalidate(artworkTicketRenewerProvider)
+      // H-3: el cargador viejo deja de escribir en la caché que se vacía.
+      ..invalidate(artworkLoaderProvider);
   }
 
   /// Vuelve a `authRequired` y limpia usuario y permisos y credenciales.

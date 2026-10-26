@@ -100,6 +100,7 @@ class ArtworkTicketRenewer {
     _debounce?.cancel();
     _debounce = null;
     _queued.clear();
+    _lastProactive.clear();
   }
 }
 

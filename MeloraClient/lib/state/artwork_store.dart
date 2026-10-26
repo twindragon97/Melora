@@ -16,8 +16,9 @@ class ArtworkStore extends Notifier<Map<String, ServerArtwork>> {
 
   @override
   Map<String, ServerArtwork> build() {
-    // Un notifier puede sobrevivir a `invalidate`: el orden de uso es de la
-    // sesión anterior igual que el estado.
+    // Medido con riverpod 3.3.2: `invalidate` vuelve a ejecutar `build` sobre
+    // la misma instancia del notifier (no la recrea), así que el orden de uso
+    // de la sesión anterior sobreviviría sin este `clear`.
     _usage.clear();
     return const <String, ServerArtwork>{};
   }

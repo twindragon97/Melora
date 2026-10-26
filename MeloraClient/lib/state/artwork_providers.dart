@@ -58,13 +58,19 @@ final Provider<ArtworkLoader?> artworkLoaderProvider = Provider<ArtworkLoader?>(
       sessionControllerProvider.select((SessionState s) => s.server?.url),
     );
     if (cache == null || baseUrl == null) return null;
+    // Medido con riverpod 3.3.2: `invalidate` de este `NotifierProvider` reinicia
+    // el estado pero conserva la misma instancia del notifier, así que guardarla
+    // es seguro. Lo que no se reconstruye solo al cerrar sesión es el cargador
+    // (nada de lo que observa cambia): `_clearUserScopedState` lo invalida.
     final ArtworkStore store = ref.read(artworkStoreProvider.notifier);
-    return ArtworkLoader(
+    final ArtworkLoader loader = ArtworkLoader(
       cache: cache,
       client: ref.watch(artworkBytesClientProvider),
       resolveUrl: (String artworkId, String profile) =>
           resolveArtworkUrl(baseUrl, store.lookup(artworkId), profile),
     );
+    ref.onDispose(loader.dispose);
+    return loader;
   },
 );
 

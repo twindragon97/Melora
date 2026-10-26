@@ -8,10 +8,16 @@
 // dependen de que haya un servidor levantado.
 
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
 
+import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:melora_client/data/api/api_error.dart';
+import 'package:melora_client/data/api/artwork_bytes_client.dart';
 import 'package:melora_client/data/api/auth_repository.dart';
 import 'package:melora_client/data/api/external_download_repository.dart';
 import 'package:melora_client/data/api/handshake_repository.dart';
@@ -32,6 +38,9 @@ import 'package:melora_client/domain/user.dart';
 import 'package:melora_client/mock/mock_users.dart';
 import 'package:melora_client/domain/lastfm.dart';
 import 'package:melora_client/state/artwork_providers.dart';
+import 'package:melora_client/state/artwork_ticket_renewer.dart';
+import 'package:melora_client/data/api/artwork_tickets.dart';
+import 'package:melora_client/ui/artwork_provider.dart';
 import 'package:melora_client/state/external_download_controller.dart';
 import 'package:melora_client/state/lastfm_controller.dart';
 import 'package:melora_client/state/needs_pick_controller.dart';
@@ -219,6 +228,7 @@ ProviderContainer _containerWith(
   FakeExternalDownloadRepository? externalDownloadRepository,
   MatchingRepository? matchingRepository,
   Future<void> Function()? artworkCacheClearer,
+  List<Override> extraOverrides = const <Override>[],
 }) {
   final _FakeSessionServer sessionServer = _FakeSessionServer(_threeSessions());
   return ProviderContainer(
@@ -260,9 +270,39 @@ ProviderContainer _containerWith(
         ),
       ),
       if (tokenStore != null) tokenStoreProvider.overrideWithValue(tokenStore),
+      ...extraOverrides,
     ],
   );
 }
+
+/// Adaptador de Dio que apunta lo pedido y responde con [handler].
+class _ArtworkAdapter implements HttpClientAdapter {
+  _ArtworkAdapter(this.handler);
+
+  final FutureOr<ResponseBody> Function(RequestOptions options) handler;
+  final List<String> requested = <String>[];
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    requested.add(options.uri.toString());
+    return handler(options);
+  }
+
+  @override
+  void close({bool force = false}) {}
+}
+
+ServerArtwork _artworkWithTicket(String id, {required DateTime expiresAt}) =>
+    ServerArtwork(
+      artworkId: id,
+      state: ServerArtworkState.available,
+      urlTemplate: '/api/v1/media/artwork/$id/{profile}?ticket=old',
+      expiresAt: expiresAt,
+    );
 
 Future<HandshakeResult> _authRequiredHandler(String baseUrl) async {
   return HandshakeResult.success(buildHandshakeResponse());
@@ -1308,6 +1348,158 @@ void main() {
         expect(c.read(artworkStoreProvider), isEmpty);
       });
     }
+  });
+
+  group('CF6 (RA-1, H-2, H-3): lo que se reconstruye al cerrar sesión', () {
+    const String idA = '11111111-2222-3333-4444-555555555555';
+    const String idB = '66666666-7777-8888-9999-000000000000';
+    late Directory cacheDirectory;
+    late _ArtworkAdapter bytesAdapter;
+    late _ArtworkAdapter ticketsAdapter;
+
+    setUp(() {
+      cacheDirectory = Directory.systemTemp.createTempSync('melora_cf6_');
+      addTearDown(() => cacheDirectory.deleteSync(recursive: true));
+      bytesAdapter = _ArtworkAdapter(
+        (RequestOptions _) => ResponseBody.fromBytes(
+          <int>[1, 2, 3],
+          200,
+          headers: <String, List<String>>{},
+        ),
+      );
+      ticketsAdapter = _ArtworkAdapter(
+        (RequestOptions _) => ResponseBody.fromString(
+          jsonEncode(<String, dynamic>{
+            'artworks': <Map<String, dynamic>>[
+              <String, dynamic>{
+                'artwork_id': idB,
+                'state': 'available',
+                'blurhash': null,
+                'url': '/api/v1/media/artwork/$idB/{profile}?ticket=new',
+                'expires_at': '2030-01-01T00:00:00Z',
+              },
+            ],
+          }),
+          200,
+          headers: <String, List<String>>{
+            Headers.contentTypeHeader: <String>[Headers.jsonContentType],
+          },
+        ),
+      );
+    });
+
+    Future<void> signIn(ProviderContainer c) => c
+        .read(sessionControllerProvider.notifier)
+        .signIn(username: _username, password: _password, rememberDevice: true);
+
+    Future<ProviderContainer> signedIn() async {
+      final ProviderContainer c = _containerWith(
+        _authRequiredHandler,
+        extraOverrides: <Override>[
+          artworkProfilesProvider.overrideWithValue(const <ArtworkProfile>[
+            ArtworkProfile(name: 'p1', maxPx: 192),
+          ]),
+          artworkDiskCacheProvider.overrideWith(
+            (Ref ref) => ArtworkDiskCache(
+              directory: cacheDirectory,
+              profiles: <String>{'p1'},
+            ),
+          ),
+          artworkBytesClientProvider.overrideWithValue(
+            ArtworkBytesClient(Dio()..httpClientAdapter = bytesAdapter),
+          ),
+          sessionDioProvider.overrideWithValue(
+            Dio(BaseOptions(validateStatus: (int? s) => s != null && s < 300))
+              ..httpClientAdapter = ticketsAdapter,
+          ),
+        ],
+      );
+      addTearDown(c.dispose);
+      await c.read(sessionControllerProvider.notifier).connect(_serverUrl);
+      await signIn(c);
+      await c.read(artworkDiskCacheProvider.future);
+      return c;
+    }
+
+    test(
+      'cerrar y volver a entrar: la portada carga y la renovación fusiona en '
+      'el almacén nuevo, sin excepción',
+      () async {
+        final ProviderContainer c = await signedIn();
+        c
+            .read(artworkStoreProvider.notifier)
+            .merge(_artworkWithTicket(idA, expiresAt: DateTime.utc(2030)));
+        expect(c.read(artworkLoaderProvider), isNotNull);
+
+        await c.read(sessionControllerProvider.notifier).onSessionEnded();
+        await signIn(c);
+
+        c
+            .read(artworkStoreProvider.notifier)
+            .merge(_artworkWithTicket(idB, expiresAt: DateTime.utc(2030)));
+        final ArtworkLoader? loader = c.read(artworkLoaderProvider);
+        expect(loader, isNotNull);
+        final ArtworkLoadResult loaded = await loader!.load(idB, 'p1');
+        expect(loaded, isA<ArtworkBytes>());
+        expect(bytesAdapter.requested.single, contains(idB));
+
+        final ArtworkRenewalResult renewed = await c
+            .read(artworkTicketsRepositoryProvider)
+            .renew(baseUrl: _serverUrl, artworkIds: <String>[idB]);
+        expect(renewed, isA<ArtworkRenewalSuccess>());
+        expect(
+          c.read(artworkStoreProvider.notifier).lookup(idB)!.urlTemplate,
+          contains('ticket=new'),
+        );
+      },
+    );
+
+    test('H-2: el lote del renovador en cola no sale tras el cierre', () async {
+      final ProviderContainer c = await signedIn();
+      c
+          .read(artworkTicketRenewerProvider)
+          .requestIfExpiring(
+            _artworkWithTicket(idB, expiresAt: DateTime.utc(2020)),
+          );
+
+      await c.read(sessionControllerProvider.notifier).onSessionEnded();
+      await Future<void>.delayed(
+        kArtworkRenewalDebounce + const Duration(milliseconds: 200),
+      );
+
+      expect(ticketsAdapter.requested, isEmpty);
+    });
+
+    test('H-3: una descarga en vuelo al cerrar no recrea ficheros', () async {
+      final Completer<void> release = Completer<void>();
+      bytesAdapter = _ArtworkAdapter((RequestOptions _) async {
+        await release.future;
+        return ResponseBody.fromBytes(
+          <int>[1, 2, 3],
+          200,
+          headers: <String, List<String>>{},
+        );
+      });
+      final ProviderContainer c = await signedIn();
+      c
+          .read(artworkStoreProvider.notifier)
+          .merge(_artworkWithTicket(idA, expiresAt: DateTime.utc(2030)));
+      final Object? loaderBefore = c.read(artworkLoaderProvider);
+      final Future<ArtworkLoadResult> inFlight = c
+          .read(artworkLoaderProvider)!
+          .load(idA, 'p1');
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+
+      await c.read(sessionControllerProvider.notifier).onSessionEnded();
+      release.complete();
+      await inFlight;
+
+      final bool hasFiles =
+          cacheDirectory.existsSync() &&
+          cacheDirectory.listSync(recursive: true).whereType<File>().isNotEmpty;
+      expect(c.read(artworkLoaderProvider), isNot(same(loaderBefore)));
+      expect(hasFiles, isFalse);
+    });
   });
 
   group('cerrar sesión no deja datos privados detrás (D-03, D-83)', () {

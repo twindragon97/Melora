@@ -220,6 +220,11 @@ class ArtworkLoader {
       <String, ({DateTime until, ArtworkLoadResult result})>{};
   final List<Completer<void>> _waiting = <Completer<void>>[];
   int _running = 0;
+  bool _isDisposed = false;
+
+  /// El proveedor lo llama al reconstruir el cargador (p. ej. al cerrar
+  /// sesión): lo que quede en vuelo ya no escribe en disco.
+  void dispose() => _isDisposed = true;
 
   /// Disco primero; si no está, red. Peticiones iguales en curso se
   /// comparten, salen en serie por carátula y como mucho [maxConcurrent] a
@@ -261,7 +266,9 @@ class ArtworkLoader {
     final ArtworkLoadResult result = await client.fetch(url);
     switch (result) {
       case ArtworkBytes(:final Uint8List bytes):
-        await cache.write(artworkId, profile, bytes);
+        // Una descarga que acaba tras el cierre de sesión no debe recrear un
+        // fichero en la caché que el cierre acaba de vaciar (H-3).
+        if (!_isDisposed) await cache.write(artworkId, profile, bytes);
       case ArtworkPending(:final Duration retryAfter) ||
           ArtworkRateLimited(:final Duration retryAfter):
         _holds[key] = (until: _now().add(retryAfter), result: result);
