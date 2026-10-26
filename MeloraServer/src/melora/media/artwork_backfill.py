@@ -60,6 +60,12 @@ _FILL_SQL: Final = {
     )
     for entity in BackfillEntity
 }
+# La imagen de una canción de YouTube Music es la portada de su álbum, y los álbumes del
+# catálogo no tienen id de proveedor con el que pedirla (F10).
+_FILL_ALBUMS_OF_TRACK_SQL = text(
+    "UPDATE album SET artwork_id = :artwork_id WHERE artwork_id IS NULL "
+    "AND id IN (SELECT album_id FROM album_track WHERE track_id = :entity_id)"
+)
 _TRACK_VIDEO_SQL = text(
     "SELECT r.video_id FROM track_recording r JOIN track t ON t.id = r.track_id "
     "WHERE t.id = :entity_id AND t.artwork_id IS NULL ORDER BY r.video_id LIMIT 1"
@@ -153,9 +159,10 @@ class ArtworkBackfillStore:
     async def fill_if_null(self, entity: BackfillEntity, entity_id: UUID, artwork_id: UUID) -> None:
         try:
             async with self._engine.begin() as connection:
-                await connection.execute(
-                    _FILL_SQL[entity], {"artwork_id": artwork_id, "entity_id": entity_id}
-                )
+                params = {"artwork_id": artwork_id, "entity_id": entity_id}
+                filled = await connection.execute(_FILL_SQL[entity], params)
+                if entity is BackfillEntity.TRACK and filled.rowcount == 1:
+                    await connection.execute(_FILL_ALBUMS_OF_TRACK_SQL, params)
         except (OSError, SQLAlchemyError) as exc:
             raise DatabaseUnavailableError(
                 "No se pudo fijar la carátula: la base de datos no respondió."

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any
@@ -17,6 +18,7 @@ from melora.media.artwork_backfill import (
     RATE_LIMIT_BRAKE_SECONDS,
     ArtworkBackfill,
     ArtworkBackfillQueue,
+    ArtworkBackfillStore,
     BackfillEntity,
     _Lookup,
 )
@@ -182,6 +184,47 @@ async def test_un_429_para_el_bucle_y_no_consume_la_entidad() -> None:
     assert len(provider.calls) == 2
     assert len(store.filled) == 1
     assert len(queue) == 0
+
+
+class _RecordingConnection:
+    def __init__(self, track_rowcount: int) -> None:
+        self.track_rowcount = track_rowcount
+        self.statements: list[str] = []
+
+    async def execute(self, statement: Any, params: Any) -> Any:
+        sql = str(statement)
+        self.statements.append(sql)
+        return SimpleNamespace(rowcount=self.track_rowcount)
+
+
+class _RecordingEngine:
+    def __init__(self, track_rowcount: int) -> None:
+        self.connection = _RecordingConnection(track_rowcount)
+
+    @asynccontextmanager
+    async def begin(self) -> Any:
+        yield self.connection
+
+
+@pytest.mark.parametrize(
+    ("entity", "track_rowcount", "fills_album"),
+    [
+        (BackfillEntity.TRACK, 1, True),
+        (BackfillEntity.TRACK, 0, False),  # la pista ya tenía carátula: no se toca el álbum
+        (BackfillEntity.ARTIST, 1, False),
+    ],
+)
+async def test_rellenar_una_pista_rellena_en_la_misma_transaccion_los_albumes_sin_carátula(
+    entity: BackfillEntity, track_rowcount: int, fills_album: bool
+) -> None:
+    engine = _RecordingEngine(track_rowcount)
+
+    await ArtworkBackfillStore(engine).fill_if_null(entity, uuid4(), uuid4())  # type: ignore[arg-type]
+
+    album_updates = [s for s in engine.connection.statements if s.startswith("UPDATE album")]
+    assert bool(album_updates) is fills_album
+    if fills_album:
+        assert "artwork_id IS NULL" in album_updates[0]
 
 
 def test_la_cola_descarta_la_mas_antigua_al_llenarse() -> None:

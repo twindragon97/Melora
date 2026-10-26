@@ -36,7 +36,7 @@ from melora.media.artwork_store import ArtworkStore
 from melora.platform.config import Settings
 from melora.providers.catalog import ImageRef
 from melora.providers.errors import RateLimited
-from tests.integration.test_artwork_chain import _artist, _track  # noqa: F401
+from tests.integration.test_artwork_chain import _album, _artist, _track  # noqa: F401
 from tests.integration.test_artwork_ingest import (  # noqa: F401  (fixtures y ayudas de T1)
     _seed,
     app_engine,
@@ -359,6 +359,27 @@ async def test_fill_if_null_no_pisa_y_lookup_ignora_lo_que_ya_tiene_carátula(
     await _bounded(store.fill_if_null(BackfillEntity.ARTIST, artist, other))
 
     assert await _artwork_of(owner_engine, "artist", artist) == existing
+
+
+async def test_rellenar_una_pista_rellena_su_álbum_sin_carátula_y_no_pisa_el_que_la_tiene(
+    owner_engine: AsyncEngine,  # noqa: F811
+    app_engine: AsyncEngine,  # noqa: F811
+) -> None:
+    existing = await _seed(owner_engine, "albumprevio")
+    artwork = await _seed(owner_engine, "pista")
+    artist = await _artist(owner_engine)
+    empty_album = await _album(owner_engine, artist)
+    kept_album = await _album(owner_engine, artist, existing)
+    unrelated_album = await _album(owner_engine, artist)
+    track = await _track(owner_engine, artist, [empty_album, kept_album])
+    store = ArtworkBackfillStore(app_engine)
+
+    await _bounded(store.fill_if_null(BackfillEntity.TRACK, track, artwork))
+
+    assert await _artwork_of(owner_engine, "track", track) == artwork
+    assert await _artwork_of(owner_engine, "album", empty_album) == artwork
+    assert await _artwork_of(owner_engine, "album", kept_album) == existing
+    assert await _artwork_of(owner_engine, "album", unrelated_album) is None
 
 
 async def test_un_artista_sin_referencia_de_proveedor_se_salta_y_sale_de_la_cola(
