@@ -28,6 +28,7 @@ from melora.media.artwork_backfill import (
 )
 from melora.media.artwork_models import ArtworkKind
 from melora.platform.errors import DatabaseUnavailableError
+from melora.platform.keyring import Keyring
 from melora.providers.catalog import ImageRef
 from melora.providers.errors import RateLimited
 
@@ -215,6 +216,9 @@ async def test_un_429_para_el_bucle_y_no_consume_la_entidad() -> None:
     assert len(queue) == 0
 
 
+_KEYRING = Keyring(active_version=1, keys_by_version={1: bytes(range(32))})
+
+
 class _RecordingConnection:
     def __init__(self, track_rowcount: int) -> None:
         self.track_rowcount = track_rowcount
@@ -223,7 +227,11 @@ class _RecordingConnection:
     async def execute(self, statement: Any, params: Any) -> Any:
         sql = str(statement)
         self.statements.append(sql)
-        return SimpleNamespace(rowcount=self.track_rowcount)
+        return SimpleNamespace(
+            rowcount=self.track_rowcount,
+            first=lambda: SimpleNamespace(),
+            scalars=lambda: SimpleNamespace(all=list),
+        )
 
 
 class _RecordingEngine:
@@ -248,8 +256,12 @@ async def test_rellenar_una_pista_rellena_en_la_misma_transaccion_los_albumes_si
 ) -> None:
     engine = _RecordingEngine(track_rowcount)
 
-    await ArtworkBackfillStore(engine).fill_if_null(entity, uuid4(), uuid4())  # type: ignore[arg-type]
+    await ArtworkBackfillStore(engine, lambda: _KEYRING).fill_if_null(  # type: ignore[arg-type]
+        entity, uuid4(), uuid4()
+    )
 
+    alias_inserts = [s for s in engine.connection.statements if s.startswith("INSERT INTO artwork")]
+    assert len(alias_inserts) == (1 if track_rowcount == 1 else 0)
     album_updates = [s for s in engine.connection.statements if s.startswith("UPDATE album")]
     assert bool(album_updates) is fills_album
     if fills_album:
@@ -656,7 +668,7 @@ class _FailingEngine:
 async def test_el_almacen_relanza_un_fallo_de_fila_sin_envolverlo() -> None:
     from sqlalchemy.exc import IntegrityError
 
-    store = ArtworkBackfillStore(_FailingEngine(IntegrityError("s", {}, Exception())))  # type: ignore[arg-type]
+    store = ArtworkBackfillStore(_FailingEngine(IntegrityError("s", {}, Exception())), lambda: _KEYRING)  # type: ignore[arg-type]
 
     with pytest.raises(IntegrityError):
         await store.lookup(BackfillEntity.TRACK, uuid4())
@@ -669,7 +681,7 @@ async def test_el_almacen_envuelve_la_caida_de_conexion_y_el_error_de_asyncpg_al
     from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 
     for error in (PoolTimeoutError("pool agotado"), TooManyConnectionsError()):
-        store = ArtworkBackfillStore(_FailingEngine(error))  # type: ignore[arg-type]
+        store = ArtworkBackfillStore(_FailingEngine(error), lambda: _KEYRING)  # type: ignore[arg-type]
         with pytest.raises(DatabaseUnavailableError):
             await store.lookup(BackfillEntity.TRACK, uuid4())
 

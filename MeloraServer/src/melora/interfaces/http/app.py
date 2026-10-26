@@ -828,7 +828,7 @@ def create_app(
     # son de la instancia y los reutilizará el paso 1 cuando se cablee (S6).
     app.state.artwork_backfill = ArtworkBackfill(
         artwork_backfill_queue,
-        ArtworkBackfillStore(app_engine),
+        ArtworkBackfillStore(app_engine, keyring_provider),
         ArtworkStore(app_engine),
         shared_provider_factory,
     )

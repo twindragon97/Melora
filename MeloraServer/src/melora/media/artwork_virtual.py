@@ -17,6 +17,10 @@ import hmac
 import uuid
 from enum import StrEnum
 
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncConnection
+
+from melora.media.artwork_notify import notify_artwork_changed
 from melora.platform.keyring import Keyring, KeyPurpose
 
 #: **Congelada**: cambiarla cambia todos los `V` ya servidos.
@@ -67,3 +71,35 @@ def is_virtual_artwork_id(artwork_id: uuid.UUID) -> bool:
 def is_unserved_virtual(artwork_id: uuid.UUID, state: str) -> bool:
     """Un `V` cuyo estado resuelto no es `available` no lleva URL ni ticket (H1 + C2)."""
     return is_virtual_artwork_id(artwork_id) and state != "available"
+
+
+# `COALESCE` y `FOR SHARE` respetan "un alias nunca es destino de otro alias": `R` puede
+# ser a su vez un alias que el colapso acaba de crear, y se apunta a su superviviente.
+_ATTACH_ALIAS_SQL = text(
+    "INSERT INTO artwork (id, kind, merged_into_id) "
+    "SELECT :virtual_id, r.kind, COALESCE(r.merged_into_id, r.id) "
+    "FROM artwork r WHERE r.id = :artwork_id "
+    "FOR SHARE "
+    "ON CONFLICT (id) DO NOTHING "
+    "RETURNING id"
+)
+
+
+async def attach_virtual_alias(
+    connection: AsyncConnection,
+    keyring: Keyring,
+    kind: VirtualArtworkKind,
+    entity_id: uuid.UUID,
+    artwork_id: uuid.UUID,
+) -> None:
+    """Convierte el `V` de la entidad en alias de `artwork_id` y avisa (spec 2.3, Alias).
+
+    Va en la misma transaccion que el relleno de la entidad: `pg_notify` entrega al
+    confirmarla, asi que nadie recibe el aviso de un alias que luego se deshace.
+    """
+    virtual_id = virtual_artwork_id(keyring, kind, entity_id)
+    inserted = await connection.execute(
+        _ATTACH_ALIAS_SQL, {"virtual_id": virtual_id, "artwork_id": artwork_id}
+    )
+    if inserted.first() is not None:
+        await notify_artwork_changed(connection, [virtual_id])

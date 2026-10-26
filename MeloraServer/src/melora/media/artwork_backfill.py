@@ -35,7 +35,9 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from melora.catalog.artist_identity import browse_ids_of_artists
 from melora.media.artwork_models import ArtworkKind
 from melora.media.artwork_store import ArtworkStore, largest_image_source
+from melora.media.artwork_virtual import VirtualArtworkKind, attach_virtual_alias
 from melora.platform.errors import DatabaseUnavailableError
+from melora.platform.keyring import Keyring
 from melora.providers.catalog import ImageRef, MusicCatalogProvider
 from melora.providers.errors import RateLimited
 
@@ -71,7 +73,8 @@ _FILL_SQL: Final = {
 # catálogo no tienen id de proveedor con el que pedirla (F10).
 _FILL_ALBUMS_OF_TRACK_SQL = text(
     "UPDATE album SET artwork_id = :artwork_id WHERE artwork_id IS NULL "
-    "AND id IN (SELECT album_id FROM album_track WHERE track_id = :entity_id)"
+    "AND id IN (SELECT album_id FROM album_track WHERE track_id = :entity_id) "
+    "RETURNING id"
 )
 # Pasada de arranque (D-251): el álbum sin carátula toma la de la primera pista de su
 # tracklist que la tenga. Idempotente, sin cola ni proveedor, y nunca pisa una existente.
@@ -81,7 +84,8 @@ _FILL_ALBUMS_FROM_TRACKS_SQL = text(
     "FROM album_track at JOIN track t ON t.id = at.track_id "
     "WHERE t.artwork_id IS NOT NULL "
     "ORDER BY at.album_id, at.disc_no, at.track_no) AS first_cover "
-    "WHERE album.id = first_cover.album_id AND album.artwork_id IS NULL"
+    "WHERE album.id = first_cover.album_id AND album.artwork_id IS NULL "
+    "RETURNING album.id, album.artwork_id"
 )
 _TRACK_VIDEO_SQL = text(
     "SELECT r.video_id FROM track_recording r JOIN track t ON t.id = r.track_id "
@@ -235,8 +239,9 @@ def _is_connection_error(exc: Exception) -> bool:
 
 
 class ArtworkBackfillStore:
-    def __init__(self, engine: AsyncEngine) -> None:
+    def __init__(self, engine: AsyncEngine, keyring_provider: Callable[[], Keyring]) -> None:
         self._engine = engine
+        self._keyring_provider = keyring_provider
 
     async def lookup(self, entity: BackfillEntity, entity_id: UUID) -> _Lookup | None:
         """El id del proveedor de una entidad que **sigue** sin carátula; `None` si no hay."""
@@ -274,8 +279,20 @@ class ArtworkBackfillStore:
             async with self._engine.begin() as connection:
                 params = {"artwork_id": artwork_id, "entity_id": entity_id}
                 filled = await connection.execute(_FILL_SQL[entity], params)
-                if entity is BackfillEntity.TRACK and filled.rowcount == 1:
-                    await connection.execute(_FILL_ALBUMS_OF_TRACK_SQL, params)
+                if filled.rowcount != 1:
+                    return
+                # El alias va en la misma transaccion que el relleno (spec 2.3): o hay
+                # carátula y alias, o ninguno de los dos.
+                keyring = self._keyring_provider()
+                await attach_virtual_alias(
+                    connection, keyring, VirtualArtworkKind(entity.value), entity_id, artwork_id
+                )
+                if entity is BackfillEntity.TRACK:
+                    albums = await connection.execute(_FILL_ALBUMS_OF_TRACK_SQL, params)
+                    for album_id in albums.scalars().all():
+                        await attach_virtual_alias(
+                            connection, keyring, VirtualArtworkKind.ALBUM, album_id, artwork_id
+                        )
         except _DATABASE_ERRORS as exc:
             if not _is_connection_error(exc):
                 raise
@@ -303,7 +320,13 @@ class ArtworkBackfillStore:
         """Devuelve cuántos álbumes se rellenaron."""
         try:
             async with self._engine.begin() as connection:
-                return (await connection.execute(_FILL_ALBUMS_FROM_TRACKS_SQL)).rowcount
+                keyring = self._keyring_provider()
+                filled = (await connection.execute(_FILL_ALBUMS_FROM_TRACKS_SQL)).all()
+                for album_id, artwork_id in filled:
+                    await attach_virtual_alias(
+                        connection, keyring, VirtualArtworkKind.ALBUM, album_id, artwork_id
+                    )
+                return len(filled)
         except _DATABASE_ERRORS as exc:
             if not _is_connection_error(exc):
                 raise

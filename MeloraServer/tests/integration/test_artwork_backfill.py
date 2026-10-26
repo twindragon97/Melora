@@ -32,14 +32,19 @@ from melora.media.artwork_backfill import (
     ArtworkBackfillStore,
     BackfillEntity,
 )
+from melora.media.artwork_fetch_store import ArtworkFetchStore
 from melora.media.artwork_store import ArtworkStore
+from melora.media.artwork_virtual import VirtualArtworkKind, virtual_artwork_id
 from melora.platform.config import Settings
+from melora.platform.keyring import Keyring
 from melora.providers.catalog import ImageRef
 from melora.providers.errors import RateLimited
 from tests.integration.test_artwork_chain import _album, _artist, _track  # noqa: F401
 from tests.integration.test_artwork_ingest import (  # noqa: F401  (fixtures y ayudas de T1)
     _seed,
+    _NotifyListener,
     app_engine,
+    listener,
     owner_engine,
 )
 from tests.integration.test_artwork_route import _clean_catalog  # noqa: F401  (autouse)
@@ -109,7 +114,7 @@ def _backfill(
 ) -> ArtworkBackfill:
     return ArtworkBackfill(
         queue,
-        ArtworkBackfillStore(app_engine),
+        ArtworkBackfillStore(app_engine, lambda: _KEYRING),
         ArtworkStore(app_engine),
         lambda: provider,  # type: ignore[arg-type,return-value]
         clock=clock or _Clock(),
@@ -353,7 +358,7 @@ async def test_fill_if_null_no_pisa_y_lookup_ignora_lo_que_ya_tiene_carátula(
     existing = await _seed(owner_engine, "existente")
     other = await _seed(owner_engine, "otra")
     artist = await _artist_with_channel(owner_engine, "UCartistaCANAL0000001", existing)
-    store = ArtworkBackfillStore(app_engine)
+    store = ArtworkBackfillStore(app_engine, lambda: _KEYRING)
 
     assert await _bounded(store.lookup(BackfillEntity.ARTIST, artist)) is None
     await _bounded(store.fill_if_null(BackfillEntity.ARTIST, artist, other))
@@ -372,7 +377,7 @@ async def test_rellenar_una_pista_rellena_su_álbum_sin_carátula_y_no_pisa_el_q
     kept_album = await _album(owner_engine, artist, existing)
     unrelated_album = await _album(owner_engine, artist)
     track = await _track(owner_engine, artist, [empty_album, kept_album])
-    store = ArtworkBackfillStore(app_engine)
+    store = ArtworkBackfillStore(app_engine, lambda: _KEYRING)
 
     await _bounded(store.fill_if_null(BackfillEntity.TRACK, track, artwork))
 
@@ -528,7 +533,7 @@ async def test_la_pasada_de_álbumes_toma_la_primera_pista_con_carátula_sin_pis
     await _track_at(owner_engine, artist, ordered, 1, 0, None)
     await _track_at(owner_engine, artist, kept, 1, 1, first)
     await _track_at(owner_engine, artist, bare, 1, 1, None)
-    store = ArtworkBackfillStore(app_engine)  # `melora_app`, no el propietario
+    store = ArtworkBackfillStore(app_engine, lambda: _KEYRING)  # `melora_app`, no el propietario
 
     filled = await _bounded(store.fill_albums_from_tracks())
 
@@ -614,7 +619,7 @@ async def test_la_lectura_del_barrido_no_devuelve_lo_irresoluble(
     track_no_recording = await _track(owner_engine, await _artist(owner_engine), [], None)
     artist = await _artist_with_channel(owner_engine, "UCREADARTIST")
     artist_no_channel = await _artist_with_channel(owner_engine, None)
-    store = ArtworkBackfillStore(app_engine)  # `melora_app`
+    store = ArtworkBackfillStore(app_engine, lambda: _KEYRING)  # `melora_app`
     start = uuid.UUID(int=0)
 
     tracks = await store.sweep_page(BackfillEntity.TRACK, start, 100)
@@ -624,3 +629,149 @@ async def test_la_lectura_del_barrido_no_devuelve_lo_irresoluble(
     assert track_no_recording not in tracks
     assert artist in artists
     assert artist_no_channel not in artists
+
+
+# --- 6. alias virtual (D-252, S-live2) -----------------------------------------------------
+
+_KEYRING = Keyring(active_version=1, keys_by_version={1: bytes(range(32))})
+
+
+async def _artwork_row(owner_engine: AsyncEngine, artwork_id: uuid.UUID) -> Any:  # noqa: F811
+    async with owner_engine.connect() as connection:
+        return (
+            await connection.execute(
+                text(
+                    "SELECT kind, state, merged_into_id, "
+                    "(SELECT count(*) FROM artwork_source WHERE artwork_id = :id) AS sources "
+                    "FROM artwork WHERE id = :id"
+                ),
+                {"id": artwork_id},
+            )
+        ).first()
+
+
+async def _count_artwork(owner_engine: AsyncEngine, artwork_id: uuid.UUID) -> int:  # noqa: F811
+    async with owner_engine.connect() as connection:
+        return await connection.scalar(
+            text("SELECT count(*) FROM artwork WHERE id = :id"), {"id": artwork_id}
+        )
+
+
+async def test_rellenar_una_pista_aliasa_su_v_y_avisa_de_v(
+    owner_engine: AsyncEngine,  # noqa: F811
+    app_engine: AsyncEngine,  # noqa: F811
+    listener: _NotifyListener,
+) -> None:
+    real = await _seed(owner_engine, "aliaspista")
+    track = await _track(owner_engine, await _artist(owner_engine), [])
+    virtual = virtual_artwork_id(_KEYRING, VirtualArtworkKind.TRACK, track)
+    store = ArtworkBackfillStore(app_engine, lambda: _KEYRING)
+
+    await _bounded(store.fill_if_null(BackfillEntity.TRACK, track, real))
+
+    row = await _artwork_row(owner_engine, virtual)
+    assert row.merged_into_id == real
+    assert row.state == "pending"
+    assert row.kind == "cover"
+    assert row.sources == 0
+    await listener.wait_for(virtual)
+
+
+async def test_rellenar_una_pista_aliasa_tambien_sus_álbumes_rellenados(
+    owner_engine: AsyncEngine,  # noqa: F811
+    app_engine: AsyncEngine,  # noqa: F811
+) -> None:
+    existing = await _seed(owner_engine, "aliasalbumprevio")
+    real = await _seed(owner_engine, "aliasalbumpista")
+    artist = await _artist(owner_engine)
+    empty_album = await _album(owner_engine, artist)
+    kept_album = await _album(owner_engine, artist, existing)
+    track = await _track(owner_engine, artist, [empty_album, kept_album])
+    store = ArtworkBackfillStore(app_engine, lambda: _KEYRING)
+
+    await _bounded(store.fill_if_null(BackfillEntity.TRACK, track, real))
+
+    filled_alias = virtual_artwork_id(_KEYRING, VirtualArtworkKind.ALBUM, empty_album)
+    kept_alias = virtual_artwork_id(_KEYRING, VirtualArtworkKind.ALBUM, kept_album)
+    assert (await _artwork_row(owner_engine, filled_alias)).merged_into_id == real
+    assert await _count_artwork(owner_engine, kept_alias) == 0
+
+
+@pytest.mark.parametrize(
+    ("entity", "table"),
+    [
+        (BackfillEntity.ARTIST, "artist"),
+    ],
+)
+async def test_rellenar_un_artista_aliasa_con_su_tipo(
+    owner_engine: AsyncEngine,  # noqa: F811
+    app_engine: AsyncEngine,  # noqa: F811
+    entity: BackfillEntity,
+    table: str,
+) -> None:
+    real = await _seed(owner_engine, f"alias{table}")
+    row_id = await _artist_with_channel(owner_engine, "UCALIASARTIST")
+    store = ArtworkBackfillStore(app_engine, lambda: _KEYRING)
+
+    await _bounded(store.fill_if_null(entity, row_id, real))
+
+    virtual = virtual_artwork_id(_KEYRING, VirtualArtworkKind(entity.value), row_id)
+    assert (await _artwork_row(owner_engine, virtual)).merged_into_id == real
+
+
+async def test_la_pasada_de_álbumes_aliasa_cada_álbum_rellenado(
+    owner_engine: AsyncEngine,  # noqa: F811
+    app_engine: AsyncEngine,  # noqa: F811
+) -> None:
+    cover = await _seed(owner_engine, "aliaspasada")
+    artist = await _artist(owner_engine)
+    album = await _album(owner_engine, artist)
+    await _track_at(owner_engine, artist, album, 1, 1, cover)
+    store = ArtworkBackfillStore(app_engine, lambda: _KEYRING)
+
+    assert await _bounded(store.fill_albums_from_tracks()) == 1
+
+    virtual = virtual_artwork_id(_KEYRING, VirtualArtworkKind.ALBUM, album)
+    assert (await _artwork_row(owner_engine, virtual)).merged_into_id == cover
+
+
+async def test_si_r_es_un_alias_v_apunta_a_su_superviviente(
+    owner_engine: AsyncEngine,  # noqa: F811
+    app_engine: AsyncEngine,  # noqa: F811
+) -> None:
+    survivor = await _seed(owner_engine, "supervivienteR")
+    alias_r = await _seed(owner_engine, "aliasR", merged_into_id=survivor)
+    track = await _track(owner_engine, await _artist(owner_engine), [])
+    store = ArtworkBackfillStore(app_engine, lambda: _KEYRING)
+
+    await _bounded(store.fill_if_null(BackfillEntity.TRACK, track, alias_r))
+
+    virtual = virtual_artwork_id(_KEYRING, VirtualArtworkKind.TRACK, track)
+    assert (await _artwork_row(owner_engine, virtual)).merged_into_id == survivor
+
+
+async def test_repetir_el_relleno_no_duplica_ni_falla_y_v_no_es_reclamable(
+    owner_engine: AsyncEngine,  # noqa: F811
+    app_engine: AsyncEngine,  # noqa: F811
+) -> None:
+    real = await _seed(owner_engine, "repetir")
+    other = await _seed(owner_engine, "repetirotra")
+    track = await _track(owner_engine, await _artist(owner_engine), [])
+    virtual = virtual_artwork_id(_KEYRING, VirtualArtworkKind.TRACK, track)
+    store = ArtworkBackfillStore(app_engine, lambda: _KEYRING)
+
+    await _bounded(store.fill_if_null(BackfillEntity.TRACK, track, real))
+    await _bounded(store.fill_if_null(BackfillEntity.TRACK, track, other))  # no pisa: 0 filas
+    await _bounded(
+        ArtworkBackfillStore(app_engine, lambda: _KEYRING).fill_if_null(
+            BackfillEntity.TRACK, track, real
+        )
+    )
+
+    assert await _count_artwork(owner_engine, virtual) == 1
+    assert (await _artwork_row(owner_engine, virtual)).merged_into_id == real
+    # El reclamo del fetcher ignora un alias aunque este `pending`.
+    fetch_store = ArtworkFetchStore(app_engine)
+    assert await _bounded(fetch_store.claim_one(virtual, 60)) is None
+    claimed = await _bounded(fetch_store.claim_next(60))
+    assert claimed is None or claimed.artwork_id != virtual
