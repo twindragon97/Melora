@@ -95,12 +95,15 @@ def build_realtime_runtime(
             result = await connection.execute(text("SELECT pg_notification_queue_usage()"))
             return float(result.scalar_one())
 
+    artwork_refs = ArtworkRefs(engine)
     listener = RealtimeListener(
         connect=lambda: connect_with_app_role(settings),
         on_downloads_changed=on_downloads_changed,
         on_progress=on_progress,
         on_reconnect=on_reconnect,
-        read_artwork=ArtworkRefs(engine).resolve_for_artwork_ids,
+        read_artwork=artwork_refs.resolve_for_artwork_ids,
+        read_artwork_aliases=artwork_refs.aliases_of,
+        artwork_interest=artwork_interest,
     )
     if hubs is not None:
         listener.set_artwork_sink(hubs.notify_artwork_changes)

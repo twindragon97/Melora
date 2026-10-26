@@ -27,6 +27,7 @@ from typing import Any, Awaitable, Callable
 import asyncpg
 
 from melora.acquisition.models import JobPhase
+from melora.media.artwork_interest import ArtworkInterest
 from melora.media.artwork_notify import ARTWORK_CHANNEL
 from melora.media.artwork_refs import ArtworkRef
 from melora.media.artwork_states import WireArtworkState
@@ -226,8 +227,14 @@ class RealtimeListener:
         on_artwork_changes: Callable[[list[ArtworkChange]], None] | None = None,
         artwork_batch_seconds: float = ARTWORK_BATCH_SECONDS,
         artwork_sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+        read_artwork_aliases: Callable[[list[uuid.UUID], int], Awaitable[list[uuid.UUID]]]
+        | None = None,
+        artwork_interest: ArtworkInterest | None = None,
     ) -> None:
+        """`read_artwork_aliases` y `artwork_interest` van juntos: sin los dos no se expande."""
         self._read_artwork = read_artwork
+        self._read_artwork_aliases = read_artwork_aliases
+        self._artwork_interest = artwork_interest
         self._on_artwork_changes = on_artwork_changes
         self._artwork_batch_seconds = artwork_batch_seconds
         self._artwork_sleep = artwork_sleep
@@ -275,6 +282,7 @@ class RealtimeListener:
         sink = self._on_artwork_changes
         if not batch or sink is None or self._read_artwork is None:
             return
+        batch = batch + await self._interested_aliases(batch)
         try:
             refs = await self._read_artwork(batch)
         except asyncio.CancelledError:
@@ -295,6 +303,37 @@ class RealtimeListener:
         ]
         if changes:
             self._call(lambda: sink(changes), "on_artwork_changes")
+
+    async def _interested_aliases(self, notified: list[uuid.UUID]) -> list[uuid.UUID]:
+        """Alias (p. ej. un `V`) de los ids avisados que alguna sesión tiene anotados.
+
+        El aviso llega por la superviviente `R`, pero la sesión anotó el alias que se le sirvió;
+        sin releer el alias, el hub no encuentra a quién entregar (D-252, 2.4). Un alias sin
+        interés no se relee (C3). Un fallo de la consulta no debe perder el lote principal.
+        """
+        if self._read_artwork_aliases is None or self._artwork_interest is None:
+            return []
+        already = set(notified)
+        found: dict[uuid.UUID, None] = {}
+        try:
+            for start in range(0, len(notified), MAX_PENDING_ARTWORK_IDS):
+                room = MAX_PENDING_ARTWORK_IDS - len(found)
+                if room <= 0:
+                    break
+                chunk = notified[start : start + MAX_PENDING_ARTWORK_IDS]
+                for alias in await self._read_artwork_aliases(chunk, room):
+                    if alias not in already:
+                        found[alias] = None
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            logger.warning("No se pudieron leer los alias de carátulas (%s)", type(exc).__name__)
+            return []
+        if not found:
+            return []
+        interested = self._artwork_interest.sessions_matching(found)
+        wanted = set().union(*interested.values())
+        return [alias for alias in found if alias in wanted]
 
     def _on_artwork_message(
         self, _connection: object, _pid: int, _channel: str, payload: str

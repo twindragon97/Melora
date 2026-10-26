@@ -8,7 +8,13 @@ import uuid
 import pytest
 
 from melora.media.artwork_refs import ArtworkRef
-from melora.realtime.listener import ArtworkChange, RealtimeListener, parse_artwork_payload
+from melora.media.artwork_interest import ArtworkInterest
+from melora.realtime.listener import (
+    MAX_PENDING_ARTWORK_IDS,
+    ArtworkChange,
+    RealtimeListener,
+    parse_artwork_payload,
+)
 
 TIMEOUT = 2.0
 FIRST = uuid.UUID("11111111-1111-4111-8111-111111111111")
@@ -260,3 +266,98 @@ def test_parse_artwork_payload_rejects_non_canonical(payload: object) -> None:
 
 def test_parse_artwork_payload_accepts_canonical_uuid() -> None:
     assert parse_artwork_payload(str(FIRST)) == FIRST
+
+
+ALIAS = uuid.UUID("55555555-5555-4555-8555-555555555555")
+OTHER_ALIAS = uuid.UUID("66666666-6666-4666-8666-666666666666")
+
+
+class _AliasHarness:
+    def __init__(self, aliases: list[uuid.UUID], interested: list[uuid.UUID]) -> None:
+        self.aliases = aliases
+        self.alias_calls: list[tuple[list[uuid.UUID], int]] = []
+        self.reads: list[list[uuid.UUID]] = []
+        self.changes: list[list[ArtworkChange]] = []
+        self.interest = ArtworkInterest()
+        # Cada sesión guarda como mucho 2000 ids: se reparten para probar la cota del lote.
+        for start in range(0, len(interested), 1000):
+            self.interest.register(uuid.uuid4(), interested[start : start + 1000])
+
+    async def read(self, ids: list[uuid.UUID]) -> dict[uuid.UUID, ArtworkRef]:
+        self.reads.append(list(ids))
+        return {item: ArtworkRef(SURVIVOR, "available", "LKO2?U%2Tw=w", "none") for item in ids}
+
+    async def read_aliases(self, ids: list[uuid.UUID], max_rows: int) -> list[uuid.UUID]:
+        self.alias_calls.append((list(ids), max_rows))
+        return self.aliases[:max_rows]
+
+    async def flush(self, notified: list[uuid.UUID]) -> None:
+        listener = RealtimeListener(
+            connect=lambda: None,  # type: ignore[arg-type, return-value]
+            on_downloads_changed=lambda: None,
+            on_progress=lambda _notice: None,
+            on_reconnect=lambda: None,
+            read_artwork=self.read,
+            on_artwork_changes=self.changes.append,
+            read_artwork_aliases=self.read_aliases,
+            artwork_interest=self.interest,
+        )
+        for item in notified:
+            listener._pending_artwork_ids[item] = None
+        await listener._flush_artwork_batch()
+
+
+async def test_alias_with_interest_is_reread_as_its_own_change() -> None:
+    harness = _AliasHarness(aliases=[ALIAS], interested=[ALIAS])
+
+    await harness.flush([SURVIVOR])
+
+    assert sorted(harness.reads[0]) == sorted([SURVIVOR, ALIAS])
+    assert {change.requested_id for change in harness.changes[0]} == {SURVIVOR, ALIAS}
+
+
+async def test_alias_without_interest_is_not_reread() -> None:
+    harness = _AliasHarness(aliases=[ALIAS], interested=[OTHER_ALIAS])
+
+    await harness.flush([SURVIVOR])
+
+    assert harness.reads == [[SURVIVOR]]
+
+
+async def test_alias_count_is_capped_per_listener_batch() -> None:
+    many = [uuid.uuid4() for _ in range(MAX_PENDING_ARTWORK_IDS + 10)]
+    harness = _AliasHarness(aliases=many, interested=many)
+
+    await harness.flush([SURVIVOR])
+
+    assert harness.alias_calls[0][1] == MAX_PENDING_ARTWORK_IDS
+    assert len(harness.reads[0]) == 1 + MAX_PENDING_ARTWORK_IDS
+
+
+async def test_duplicate_aliases_and_notified_ids_are_not_repeated() -> None:
+    harness = _AliasHarness(aliases=[ALIAS, ALIAS, FIRST], interested=[ALIAS, FIRST])
+
+    await harness.flush([FIRST, SURVIVOR])
+
+    assert sorted(harness.reads[0]) == sorted([FIRST, SURVIVOR, ALIAS])
+
+
+async def test_without_aliases_the_batch_is_unchanged() -> None:
+    harness = _AliasHarness(aliases=[], interested=[ALIAS])
+
+    await harness.flush([FIRST, SECOND])
+
+    assert harness.reads == [[FIRST, SECOND]]
+
+
+async def test_alias_lookup_failure_still_rereads_the_notified_ids() -> None:
+    harness = _AliasHarness(aliases=[ALIAS], interested=[ALIAS])
+
+    async def broken(_ids: list[uuid.UUID], _max_rows: int) -> list[uuid.UUID]:
+        raise RuntimeError("boom")
+
+    harness.read_aliases = broken  # type: ignore[method-assign]
+
+    await harness.flush([SURVIVOR])
+
+    assert harness.reads == [[SURVIVOR]]

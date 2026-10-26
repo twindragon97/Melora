@@ -128,6 +128,10 @@ _SELECT_BY_ARTWORK_ID_SQL = text(
     "WHERE a.id IN :artwork_ids"
 ).bindparams(bindparam("artwork_ids", expanding=True))
 
+_SELECT_ALIASES_SQL = text(
+    "SELECT id FROM artwork WHERE merged_into_id IN :artwork_ids LIMIT :max_rows"
+).bindparams(bindparam("artwork_ids", expanding=True))
+
 # Un solo UPDATE por respuesta. Sobre la superviviente: es la fila que se sirve.
 _TOUCH_SQL = text(
     "UPDATE artwork SET last_accessed_at = now() "
@@ -370,6 +374,15 @@ class ArtworkRefs:
                 inherited="none",
             )
         return refs
+
+    async def aliases_of(self, artwork_ids: Sequence[UUID], max_rows: int) -> list[UUID]:
+        """Ids fusionados en alguno de `artwork_ids` (p. ej. un `V` cuyo `R` acaba de publicarse)."""
+        if not artwork_ids or max_rows <= 0:
+            return []
+        rows = await self._select_rows(
+            _SELECT_ALIASES_SQL, {"artwork_ids": list(artwork_ids), "max_rows": max_rows}
+        )
+        return [row["id"] for row in rows]  # type: ignore[misc]
 
     async def touch(self, artwork_ids: Iterable[UUID]) -> None:
         """`last_accessed_at` de las carátulas servidas, en **una** sentencia.
