@@ -1511,6 +1511,26 @@ void main() {
       },
     );
 
+    test('CF16: lo que A fusiona tras bajar la bandera de cierre no llega al '
+        'almacén de B', () async {
+      final ProviderContainer c = await signedIn();
+      await c.read(sessionControllerProvider.notifier).onSessionEnded();
+      // Respuesta tardía de A: la bandera de cierre ya bajó.
+      c
+          .read(artworkStoreProvider.notifier)
+          .merge(_artworkWithTicket(idA, expiresAt: DateTime.utc(2030)));
+      expect(c.read(artworkStoreProvider), isNotEmpty);
+
+      await signIn(c);
+
+      expect(c.read(artworkStoreProvider), isEmpty);
+      c
+          .read(artworkStoreProvider.notifier)
+          .merge(_artworkWithTicket(idB, expiresAt: DateTime.utc(2030)));
+      expect(c.read(artworkStoreProvider.notifier).lookup(idB), isNotNull);
+      expect(c.read(artworkStoreProvider.notifier).lookup(idA), isNull);
+    });
+
     test('H-2: el lote del renovador en cola no sale tras el cierre', () async {
       final ProviderContainer c = await signedIn();
       c

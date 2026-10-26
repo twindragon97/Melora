@@ -60,8 +60,15 @@ Future<ExternalPageResult<PageT>> _loadPage<PageT>(
   // Toda página que llega, de la carga o de la recarga silenciosa, deja sus
   // carátulas en el almacén antes de que nadie la pinte.
   Future<ExternalPageResult<PageT>> fetch(String baseUrl) async {
+    final String? requesterId = ref.read(sessionControllerProvider).user?.id;
     final ExternalPageResult<PageT> result = await fetchPage(baseUrl);
-    if (ref.mounted && result is ExternalPageSuccess<PageT>) {
+    // CF16: un `ref` invalidado sigue «montado» hasta su reconstrucción, que
+    // bajo Flutter espera al siguiente frame. La sesión se lee en el momento: si
+    // ya no es de quien pidió, la respuesta no fusiona carátulas en el almacén
+    // del usuario que entra.
+    if (ref.mounted &&
+        ref.read(sessionControllerProvider).user?.id == requesterId &&
+        result is ExternalPageSuccess<PageT>) {
       ref.read(artworkStoreProvider.notifier).mergeAll(artworksOf(result.page));
     }
     return result;

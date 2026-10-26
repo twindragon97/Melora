@@ -43,11 +43,19 @@ class ExternalArtistRows extends Notifier<Map<String, TrackListItemResponse>> {
       return;
     }
     final int sequence = ++_sequence;
+    final String? requesterId = ref.read(sessionControllerProvider).user?.id;
     final ExternalPageResult<Map<String, TrackListItemResponse?>> result =
         await ref
             .read(externalPageRepositoryProvider)
             .lookupTrackRows(baseUrl: baseUrl, videoIds: videoIds);
-    if (!ref.mounted || sequence != _sequence) {
+    // CF16: `ref.mounted` sigue siendo true entre la invalidación y la
+    // reconstrucción (bajo Flutter, hasta el siguiente frame), y `_sequence`
+    // sólo sube al reconstruir. La sesión se lee en el momento: si ya no es de
+    // quien pidió, la respuesta no fusiona carátulas en el almacén del
+    // siguiente usuario.
+    if (!ref.mounted ||
+        sequence != _sequence ||
+        ref.read(sessionControllerProvider).user?.id != requesterId) {
       return;
     }
     if (result case ExternalPageSuccess(:final page)) {

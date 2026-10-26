@@ -640,6 +640,7 @@ class SessionController extends Notifier<SessionState>
           );
         }
 
+        _startFreshArtworkStore();
         state = SessionState(
           phase: ConnectionPhase.authenticated,
           server: connectedServer,
@@ -845,6 +846,15 @@ class SessionController extends Notifier<SessionState>
     PaintingBinding.instance.imageCache
       ..clear()
       ..clearLiveImages();
+  }
+
+  /// CF16: quien entra empieza con un almacén que ningún usuario anterior ha
+  /// podido tocar. Una respuesta tardía del anterior puede haberse fusionado
+  /// tras bajar la bandera de cierre, y el almacén no se vacía al entrar. La
+  /// reconstrucción sube la época, así que las renovaciones en vuelo del
+  /// anterior también se descartan.
+  void _startFreshArtworkStore() {
+    ref.invalidate(artworkStoreProvider);
   }
 
   /// Vuelve a `authRequired` y limpia usuario y permisos y credenciales.
@@ -1182,6 +1192,7 @@ class SessionController extends Notifier<SessionState>
           return;
         }
 
+        _startFreshArtworkStore();
         state = SessionState(
           phase: ConnectionPhase.authenticated,
           server: state.server,

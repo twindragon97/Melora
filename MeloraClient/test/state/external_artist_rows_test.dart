@@ -1,10 +1,13 @@
 // M19 C7d: la página de un artista externo relee sus filas con
 // `track-rows/lookup` cuando llega una foto del canal.
 
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:melora_client/data/api/catalog_responses.dart';
 import 'package:melora_client/data/api/external_page_repository.dart';
+import 'package:melora_client/state/artwork_store.dart';
 import 'package:melora_client/state/external_artist_rows.dart';
 import 'package:melora_client/state/session_controller.dart';
 
@@ -56,6 +59,35 @@ void main() {
       );
     },
   );
+
+  test('CF16: la respuesta de A que llega tras cerrar sesion, antes de la '
+      'reconstruccion, no fusiona carátulas', () async {
+    final Map<String, dynamic> json = localTrackRowFixture();
+    (json['track'] as Map<String, dynamic>)['artwork'] = <String, dynamic>{
+      'artwork_id': 'art-of-a',
+      'state': 'pending',
+    };
+    pages
+      ..lookupGate = Completer<void>()
+      ..lookupResults = [
+        ExternalPageSuccess<Map<String, TrackListItemResponse?>>(
+          <String, TrackListItemResponse?>{
+            'vid-1': TrackListItemResponse.fromJson(json),
+          },
+        ),
+      ];
+
+    final Future<void> inFlight = notifier().reread(<String>['vid-1']);
+    // Sin leer el proveedor entre medias: la reconstrucción sigue pendiente y
+    // `ref.mounted` sigue siendo true.
+    (container.read(sessionControllerProvider.notifier)
+            as FakeSignedInSession)
+        .signInAs(null);
+    pages.lookupGate!.complete();
+    await inFlight;
+
+    expect(container.read(artworkStoreProvider).containsKey('art-of-a'), false);
+  });
 
   test('sin video_id no hay red; un fallo conserva lo que habia', () async {
     final TrackListItemResponse row = TrackListItemResponse.fromJson(
