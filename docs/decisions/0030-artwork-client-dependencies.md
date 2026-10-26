@@ -1,6 +1,6 @@
 # ADR-0030 — Dependencias del cliente para las carátulas (M27, A2b)
 
-- Estado: **propuesto — pendiente de aceptación del owner** (2026-10-25).
+- Estado: **aceptado por el owner** (2026-10-26, D-249). Con la aceptación, la caché de carátulas **se borra al cerrar sesión** (la propuesta del §2; el owner aceptó la recomendación).
 - Pieza: A2b de `docs/specifications/m27-artwork.md` (§3.3, §3.4, §3.6; tabla de piezas, fila A2b).
   Bloquea C4 y C3, y con ellas todo el cableado del cliente de M27.
 - Número: se reserva el **0029 para el ADR del servidor (A2a)**, que se escribe a la vez; al redactar

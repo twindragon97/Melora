@@ -4188,3 +4188,11 @@ Con la aprobación, el orquestador aplica sus dos recomendaciones pendientes (el
   (`improvements.md` §29.25).
 - **O1:** los mosaicos de playlists son **M28**, **después de M16**.
 - Respondidas también O2 (brillo sin tiempo mínimo) y O3 (caducidades largas sólo en integración).
+
+### D-249 · ADR-0029 y ADR-0030 aceptados; la caché de carátulas se borra al cerrar sesión (2026-10-26, decidida)
+
+El owner da permiso para seguir con M27: acepta **ADR-0029** (servidor: Pillow 13.0.0 fijado, BlurHash
+propio, httpx sin cambios) y **ADR-0030** (cliente: decodificador BlurHash y caché en disco propios, sin
+paquetes nuevos salvo `path_provider` directo). Con la aceptación se aplica la recomendación del
+orquestador: **la caché de carátulas del cliente se borra al cerrar sesión**, por privacidad en
+dispositivos compartidos. El owner puede corregirla.

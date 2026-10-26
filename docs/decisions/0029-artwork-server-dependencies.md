@@ -1,6 +1,6 @@
 # ADR-0029: Dependencias del servidor para las carátulas (M27, pieza A2a)
 
-- Status: Proposed – pending owner acceptance
+- Status: Accepted (owner, 2026-10-26, D-249)
 - Date: 2026-10-25
 - Pieza: A2a de `docs/specifications/m27-artwork.md` (fila de la tabla de piezas, §1.4, [DA-7])
 - Relacionado: ADR-0007 §3 (lo escribe A1, con [DA-7]), ADR-0010 §3.5 (dependencias fijadas en
