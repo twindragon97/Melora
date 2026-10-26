@@ -24,6 +24,7 @@ from sqlalchemy import TextClause, bindparam, text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from melora.media.artwork_backfill import ArtworkBackfillQueue, BackfillEntity
 from melora.media.artwork_models import ArtworkState
 from melora.media.artwork_states import WireArtworkState, wire_status
 from melora.media.ticket import mint_artwork_ticket
@@ -239,8 +240,11 @@ def chains_from_row(row: dict[str, object]) -> TrackArtworkRefs:
 class ArtworkRefs:
     """Consulta con el motor de `melora_app`; `touch` es la única escritura."""
 
-    def __init__(self, engine: AsyncEngine) -> None:
+    def __init__(
+        self, engine: AsyncEngine, backfill_queue: ArtworkBackfillQueue | None = None
+    ) -> None:
         self._engine = engine
+        self._backfill_queue = backfill_queue
 
     async def _select_rows(self, statement: TextClause, params: dict[str, object]) -> list[dict[str, object]]:
         try:
@@ -269,6 +273,10 @@ class ArtworkRefs:
                 _SELECT_PINNED_ALBUM_CHAINS_SQL,
                 {"track_ids": unique_ids, "pinned_album_id": pinned_album_id},
             )
+        if self._backfill_queue is not None:
+            self._backfill_queue.enqueue_many(
+                BackfillEntity.TRACK, [row["track_id"] for row in rows if row["t_id"] is None]  # type: ignore[misc]
+            )
         return {row["track_id"]: chains_from_row(row) for row in rows}  # type: ignore[misc]
 
     async def resolve_for_albums(
@@ -294,6 +302,10 @@ class ArtworkRefs:
         if not unique_ids:
             return {}
         rows = await self._select_rows(_SELECT_ARTIST_CHAINS_SQL, {"owner_ids": unique_ids})
+        if self._backfill_queue is not None:
+            self._backfill_queue.enqueue_many(
+                BackfillEntity.ARTIST, [row["owner_id"] for row in rows if row["ar_id"] is None]  # type: ignore[misc]
+            )
         return {
             row["owner_id"]: pick_artwork([("none", _read_link(row, "ar"))])  # type: ignore[misc]
             for row in rows

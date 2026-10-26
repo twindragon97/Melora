@@ -1,0 +1,228 @@
+"""La resolución perezosa de carátulas de filas existentes (M27 S-bf2)."""
+
+from __future__ import annotations
+
+import asyncio
+from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
+from typing import Any
+from uuid import UUID, uuid4
+
+import pytest
+from fastapi import FastAPI
+
+from melora.interfaces.http.app import _close_services_on_shutdown
+from melora.media.artwork_backfill import (
+    CALL_INTERVAL_SECONDS,
+    RATE_LIMIT_BRAKE_SECONDS,
+    ArtworkBackfill,
+    ArtworkBackfillQueue,
+    BackfillEntity,
+    _Lookup,
+)
+from melora.media.artwork_models import ArtworkKind
+from melora.providers.catalog import ImageRef
+from melora.providers.errors import RateLimited
+
+_NOW = datetime(2026, 10, 26, 12, 0, tzinfo=UTC)
+_IMAGE_URL = "https://lh3.googleusercontent.com/abc=w544-h544"
+
+
+def _images(url: str = _IMAGE_URL) -> tuple[ImageRef, ...]:
+    return (ImageRef(url=url, width=544, height=544),)
+
+
+class _FakeProvider:
+    def __init__(self, *, rate_limited: bool = False) -> None:
+        self.rate_limited = rate_limited
+        self.calls: list[tuple[str, str]] = []
+
+    def _answer(self, name: str, provider_id: str) -> Any:
+        self.calls.append((name, provider_id))
+        if self.rate_limited:
+            raise RateLimited("429")
+        return SimpleNamespace(images=_images())
+
+    async def get_song_details(self, video_id: str) -> Any:
+        return self._answer("song", video_id)
+
+    async def get_artist(self, browse_id: str) -> Any:
+        return self._answer("artist", browse_id)
+
+    async def get_album(self, browse_id: str) -> Any:
+        return self._answer("album", browse_id)
+
+
+class _FakeStore:
+    """Sólo devuelve identificador del proveedor para lo que tenga; el resto, `None`."""
+
+    def __init__(self, lookups: dict[tuple[BackfillEntity, UUID], _Lookup]) -> None:
+        self.lookups = lookups
+        self.filled: list[tuple[BackfillEntity, UUID, UUID]] = []
+
+    async def lookup(self, entity: BackfillEntity, entity_id: UUID) -> _Lookup | None:
+        return self.lookups.get((entity, entity_id))
+
+    async def fill_if_null(self, entity: BackfillEntity, entity_id: UUID, artwork_id: UUID) -> None:
+        self.filled.append((entity, entity_id, artwork_id))
+
+
+class _FakeArtworkStore:
+    def __init__(self) -> None:
+        self.registered: list[Any] = []
+        self.artwork_id = uuid4()
+
+    async def upsert_sources(self, refs: Any) -> dict[str, UUID]:
+        self.registered.extend(refs)
+        return {"canonical": self.artwork_id}
+
+
+class _Clock:
+    def __init__(self) -> None:
+        self.now = _NOW
+
+    def __call__(self) -> datetime:
+        return self.now
+
+
+def _backfill(
+    queue: ArtworkBackfillQueue,
+    store: _FakeStore,
+    provider: _FakeProvider,
+    artwork_store: _FakeArtworkStore | None = None,
+    clock: _Clock | None = None,
+) -> ArtworkBackfill:
+    return ArtworkBackfill(
+        queue,
+        store,  # type: ignore[arg-type]
+        artwork_store or _FakeArtworkStore(),  # type: ignore[arg-type]
+        lambda: provider,  # type: ignore[arg-type,return-value]
+        clock=clock or _Clock(),
+    )
+
+
+@pytest.mark.parametrize(
+    ("entity", "kind", "call"),
+    [
+        (BackfillEntity.TRACK, ArtworkKind.COVER, "song"),
+        (BackfillEntity.ARTIST, ArtworkKind.ARTIST, "artist"),
+        (BackfillEntity.FOLLOWED_EXTERNAL_ARTIST, ArtworkKind.ARTIST, "artist"),
+        (BackfillEntity.SAVED_EXTERNAL_ALBUM, ArtworkKind.COVER, "album"),
+    ],
+)
+async def test_cada_tipo_se_resuelve_con_su_llamada_y_rellena_la_fila(
+    entity: BackfillEntity, kind: ArtworkKind, call: str
+) -> None:
+    entity_id = uuid4()
+    queue = ArtworkBackfillQueue()
+    queue.enqueue(entity, entity_id)
+    store = _FakeStore({(entity, entity_id): _Lookup("PROVIDER-ID", kind)})
+    provider = _FakeProvider()
+    artwork_store = _FakeArtworkStore()
+
+    wait = await _backfill(queue, store, provider, artwork_store).run_once()
+
+    assert provider.calls == [(call, "PROVIDER-ID")]
+    assert [ref.kind for ref in artwork_store.registered] == [kind]
+    assert store.filled == [(entity, entity_id, artwork_store.artwork_id)]
+    assert len(queue) == 0
+    assert wait == CALL_INTERVAL_SECONDS
+
+
+async def test_una_entidad_que_ya_tiene_carátula_no_llama_al_proveedor() -> None:
+    entity_id = uuid4()
+    queue = ArtworkBackfillQueue()
+    queue.enqueue(BackfillEntity.TRACK, entity_id)
+    store = _FakeStore({})  # el almacén sólo devuelve filas con `artwork_id IS NULL`
+    provider = _FakeProvider()
+
+    await _backfill(queue, store, provider).run_once()
+
+    assert provider.calls == []
+    assert store.filled == []
+    assert len(queue) == 0
+
+
+async def test_un_artista_sin_referencia_se_salta_y_no_vuelve_a_encolarse() -> None:
+    artist_id = uuid4()
+    queue = ArtworkBackfillQueue()
+    queue.enqueue(BackfillEntity.ARTIST, artist_id)
+    provider = _FakeProvider()
+
+    await _backfill(queue, _FakeStore({}), provider).run_once()
+    queue.enqueue(BackfillEntity.ARTIST, artist_id)
+
+    assert provider.calls == []
+    assert len(queue) == 0
+
+
+async def test_un_429_para_el_bucle_y_no_consume_la_entidad() -> None:
+    entity_id = uuid4()
+    queue = ArtworkBackfillQueue()
+    queue.enqueue(BackfillEntity.TRACK, entity_id)
+    store = _FakeStore({(BackfillEntity.TRACK, entity_id): _Lookup("V", ArtworkKind.COVER)})
+    provider = _FakeProvider(rate_limited=True)
+    clock = _Clock()
+    backfill = _backfill(queue, store, provider, clock=clock)
+
+    first_wait = await backfill.run_once()
+    clock.now += timedelta(seconds=30)
+    second_wait = await backfill.run_once()
+
+    assert first_wait == RATE_LIMIT_BRAKE_SECONDS
+    assert second_wait == RATE_LIMIT_BRAKE_SECONDS - 30
+    assert len(provider.calls) == 1  # durante el freno no se vuelve a llamar
+    assert len(queue) == 1
+    assert store.filled == []
+
+    clock.now += timedelta(seconds=RATE_LIMIT_BRAKE_SECONDS)
+    provider.rate_limited = False
+    await backfill.run_once()
+
+    assert len(provider.calls) == 2
+    assert len(store.filled) == 1
+    assert len(queue) == 0
+
+
+def test_la_cola_descarta_la_mas_antigua_al_llenarse() -> None:
+    queue = ArtworkBackfillQueue(capacity=3)
+    ids = [uuid4() for _ in range(4)]
+
+    for entity_id in ids:
+        queue.enqueue(BackfillEntity.TRACK, entity_id)
+
+    assert len(queue) == 3
+    assert queue.peek() == (BackfillEntity.TRACK, ids[1])
+
+
+def test_una_entidad_repetida_se_encola_una_sola_vez() -> None:
+    queue = ArtworkBackfillQueue()
+    entity_id = uuid4()
+
+    queue.enqueue_many(BackfillEntity.TRACK, [entity_id, entity_id])
+    queue.enqueue(BackfillEntity.TRACK, entity_id)
+    queue.enqueue(BackfillEntity.ARTIST, entity_id)  # otro tipo con el mismo id es otra entidad
+
+    assert len(queue) == 2
+
+
+async def test_parar_el_lifespan_cancela_el_bucle_y_no_deja_tareas() -> None:
+    app = FastAPI()
+    started = asyncio.Event()
+
+    class _Loop:
+        async def run_forever(self) -> None:
+            started.set()
+            await asyncio.Event().wait()
+
+    app.state.artwork_backfill = _Loop()
+    before = asyncio.all_tasks()
+
+    async with _close_services_on_shutdown(app):
+        await started.wait()
+        running = [t for t in asyncio.all_tasks() if t.get_name() == "artwork-backfill"]
+        assert len(running) == 1
+
+    assert asyncio.all_tasks() == before
+    assert running[0].cancelled()
+

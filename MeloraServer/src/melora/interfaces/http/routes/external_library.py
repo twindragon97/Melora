@@ -47,6 +47,7 @@ from melora.catalog.artist_identity import resolve_catalog_artists
 from melora.identity.permissions import Permission
 from melora.identity.session_validation import AuthenticatedSession
 from melora.interfaces.http.artwork_serving import ArtworkServing, RequestArtwork, touch_task_of
+from melora.media.artwork_backfill import ArtworkBackfillQueue, BackfillEntity
 from melora.interfaces.http.authentication import require_session
 from melora.interfaces.http.capability import requires_permission, requires_session_only
 from melora.interfaces.http.external_search import ExternalSearchService, ExternalStatus
@@ -212,10 +213,12 @@ def build_external_library_router(
     write_rate_limiter: RefreshSessionRateLimiter,
     external_search: ExternalSearchService,
     artwork: ArtworkServing | None = None,
+    artwork_backfill: ArtworkBackfillQueue | None = None,
 ) -> APIRouter:
     """`write_rate_limiter` es el de `build_library_router`; `external_search`, el de la búsqueda.
 
     `artwork` (M27 S9b): sin él `artwork_id` queda `NULL` al escribir y las filas salen con `null`.
+    `artwork_backfill` (S-bf2): las filas servidas sin `artwork_id` se encolan para resolverse.
     """
     router = APIRouter()
 
@@ -255,6 +258,11 @@ def build_external_library_router(
         except (OSError, SQLAlchemyError, DatabaseUnavailableError):
             logger.error("library: base de datos no disponible (request_id=%s)", request_id)
             return database_unavailable_response(request_id)
+        if artwork_backfill is not None:
+            artwork_backfill.enqueue_many(
+                BackfillEntity.FOLLOWED_EXTERNAL_ARTIST,
+                [followed.id for followed in page if followed.artwork_id is None],
+            )
         next_cursor = (
             encode_cursor(page[-1].followed_at, page[-1].id) if len(fetched) > limit else None
         )
@@ -390,6 +398,11 @@ def build_external_library_router(
         except (OSError, SQLAlchemyError, DatabaseUnavailableError):
             logger.error("library: base de datos no disponible (request_id=%s)", request_id)
             return database_unavailable_response(request_id)
+        if artwork_backfill is not None:
+            artwork_backfill.enqueue_many(
+                BackfillEntity.SAVED_EXTERNAL_ALBUM,
+                [saved.id for saved in page if saved.artwork_id is None],
+            )
         next_cursor = (
             encode_cursor(page[-1].saved_at, page[-1].id) if len(fetched) > limit else None
         )

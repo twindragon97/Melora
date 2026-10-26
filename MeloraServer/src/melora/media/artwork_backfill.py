@@ -1,0 +1,239 @@
+"""Resolución perezosa de carátulas de filas ya existentes (M27 spec §1.12, S-bf2).
+
+Las filas anteriores a S-bf1/S9b tienen `artwork_id NULL` y ningún `ImageRef` guardado.
+Cuando una respuesta sirve una de ellas, se encola aquí (en memoria, sin duplicados, con
+tope y descartando la más antigua, M5); un bucle del `lifespan` la resuelve a **una
+llamada cada 2 s** contra la **API** de YouTube Music. Por eso respeta `RateLimited` y
+para 10 min (no es el `ImageHostLimiter`, que es de las descargas de imagen al CDN).
+
+Una entidad sólo sale de la cola cuando se ha tratado, así que un 429 no consume nada.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from collections import OrderedDict
+from collections.abc import Awaitable, Callable, Iterable
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from enum import StrEnum
+from typing import Final
+from uuid import UUID
+
+from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.ext.asyncio import AsyncEngine
+
+from melora.catalog.artist_identity import browse_ids_of_artists
+from melora.media.artwork_models import ArtworkKind
+from melora.media.artwork_store import ArtworkStore, largest_image_source
+from melora.platform.errors import DatabaseUnavailableError
+from melora.providers.catalog import ImageRef, MusicCatalogProvider
+from melora.providers.errors import RateLimited
+
+logger = logging.getLogger(__name__)
+
+QUEUE_CAPACITY: Final = 500
+CALL_INTERVAL_SECONDS: Final = 2.0
+RATE_LIMIT_BRAKE_SECONDS: Final = 600.0
+PROVIDER_CALL_TIMEOUT_SECONDS: Final = 30.0
+#: Entidades ya tratadas que no vuelven a encolarse (si no, una sin imagen se pediría en
+#: cada respuesta que la sirva).
+_SETTLED_MEMORY: Final = 2000
+
+
+class BackfillEntity(StrEnum):
+    TRACK = "track"
+    ARTIST = "artist"
+    FOLLOWED_EXTERNAL_ARTIST = "followed_external_artist"
+    SAVED_EXTERNAL_ALBUM = "saved_external_album"
+
+
+BackfillKey = tuple[BackfillEntity, UUID]
+
+# Nombres de tabla fijos de este módulo, nunca de la entrada.
+_FILL_SQL: Final = {
+    entity: text(
+        f"UPDATE {entity.value} SET artwork_id = :artwork_id "
+        "WHERE id = :entity_id AND artwork_id IS NULL"
+    )
+    for entity in BackfillEntity
+}
+_TRACK_VIDEO_SQL = text(
+    "SELECT r.video_id FROM track_recording r JOIN track t ON t.id = r.track_id "
+    "WHERE t.id = :entity_id AND t.artwork_id IS NULL ORDER BY r.video_id LIMIT 1"
+)
+_ARTIST_PENDING_SQL = text("SELECT 1 FROM artist WHERE id = :entity_id AND artwork_id IS NULL")
+_BROWSE_ID_SQL = {
+    BackfillEntity.FOLLOWED_EXTERNAL_ARTIST: text(
+        "SELECT browse_id FROM followed_external_artist "
+        "WHERE id = :entity_id AND artwork_id IS NULL"
+    ),
+    BackfillEntity.SAVED_EXTERNAL_ALBUM: text(
+        "SELECT browse_id FROM saved_external_album WHERE id = :entity_id AND artwork_id IS NULL"
+    ),
+}
+
+
+class ArtworkBackfillQueue:
+    """Cola acotada con dedup por entidad. Un solo hilo de eventos: sin cerrojos."""
+
+    def __init__(self, capacity: int = QUEUE_CAPACITY) -> None:
+        self._capacity = capacity
+        self._pending: OrderedDict[BackfillKey, None] = OrderedDict()
+        self._settled: OrderedDict[BackfillKey, None] = OrderedDict()
+
+    def __len__(self) -> int:
+        return len(self._pending)
+
+    def enqueue(self, entity: BackfillEntity, entity_id: UUID) -> None:
+        key = (entity, entity_id)
+        if key in self._pending or key in self._settled:
+            return
+        self._pending[key] = None
+        while len(self._pending) > self._capacity:
+            self._pending.popitem(last=False)
+
+    def enqueue_many(self, entity: BackfillEntity, entity_ids: Iterable[UUID]) -> None:
+        for entity_id in entity_ids:
+            self.enqueue(entity, entity_id)
+
+    def peek(self) -> BackfillKey | None:
+        return next(iter(self._pending), None)
+
+    def settle(self, key: BackfillKey) -> None:
+        self._pending.pop(key, None)
+        self._settled[key] = None
+        while len(self._settled) > _SETTLED_MEMORY:
+            self._settled.popitem(last=False)
+
+
+@dataclass(frozen=True, slots=True)
+class _Lookup:
+    """Qué pedir al proveedor para una entidad."""
+
+    provider_id: str
+    kind: ArtworkKind
+
+
+class ArtworkBackfillStore:
+    def __init__(self, engine: AsyncEngine) -> None:
+        self._engine = engine
+
+    async def lookup(self, entity: BackfillEntity, entity_id: UUID) -> _Lookup | None:
+        """El id del proveedor de una entidad que **sigue** sin carátula; `None` si no hay."""
+        params = {"entity_id": entity_id}
+        try:
+            async with self._engine.connect() as connection:
+                if entity is BackfillEntity.TRACK:
+                    video_id = (await connection.execute(_TRACK_VIDEO_SQL, params)).scalar()
+                    return _Lookup(video_id, ArtworkKind.COVER) if video_id else None
+                if entity is BackfillEntity.ARTIST:
+                    pending = (await connection.execute(_ARTIST_PENDING_SQL, params)).first()
+                    if pending is None:
+                        return None
+                    channels = await browse_ids_of_artists(connection, [entity_id])
+                    channel = channels.get(entity_id)
+                    return _Lookup(channel, ArtworkKind.ARTIST) if channel else None
+                browse_id = (await connection.execute(_BROWSE_ID_SQL[entity], params)).scalar()
+                if not browse_id:
+                    return None
+                kind = (
+                    ArtworkKind.COVER
+                    if entity is BackfillEntity.SAVED_EXTERNAL_ALBUM
+                    else ArtworkKind.ARTIST
+                )
+                return _Lookup(browse_id, kind)
+        except (OSError, SQLAlchemyError) as exc:
+            raise DatabaseUnavailableError(
+                "No se pudo leer la entidad de la carátula: la base de datos no respondió."
+            ) from exc
+
+    async def fill_if_null(self, entity: BackfillEntity, entity_id: UUID, artwork_id: UUID) -> None:
+        try:
+            async with self._engine.begin() as connection:
+                await connection.execute(
+                    _FILL_SQL[entity], {"artwork_id": artwork_id, "entity_id": entity_id}
+                )
+        except (OSError, SQLAlchemyError) as exc:
+            raise DatabaseUnavailableError(
+                "No se pudo fijar la carátula: la base de datos no respondió."
+            ) from exc
+
+
+class ArtworkBackfill:
+    def __init__(
+        self,
+        queue: ArtworkBackfillQueue,
+        store: ArtworkBackfillStore,
+        artwork_store: ArtworkStore,
+        provider_factory: Callable[[], MusicCatalogProvider],
+        *,
+        clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+        sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+    ) -> None:
+        self._queue = queue
+        self._store = store
+        self._artwork_store = artwork_store
+        self._provider_factory = provider_factory
+        self._clock = clock
+        self._sleep = sleep
+        self._halted_until: datetime | None = None
+
+    async def run_once(self) -> float:
+        """Trata a lo sumo una entidad y devuelve los segundos que hay que esperar."""
+        if self._halted_until is not None:
+            remaining = (self._halted_until - self._clock()).total_seconds()
+            if remaining > 0:
+                return remaining
+            self._halted_until = None
+        key = self._queue.peek()
+        if key is None:
+            return CALL_INTERVAL_SECONDS
+        entity, entity_id = key
+        try:
+            lookup = await self._store.lookup(entity, entity_id)
+            if lookup is not None:
+                await self._resolve(entity, entity_id, lookup)
+        except RateLimited:
+            # La entidad se queda en la cola: un 429 no consume nada.
+            self._halted_until = self._clock() + timedelta(seconds=RATE_LIMIT_BRAKE_SECONDS)
+            logger.warning(
+                "artwork: el proveedor limita el ritmo; la resolución perezosa para %s s",
+                int(RATE_LIMIT_BRAKE_SECONDS),
+            )
+            return RATE_LIMIT_BRAKE_SECONDS
+        except Exception as exc:
+            # Cualquier otro fallo descarta esa entidad: si se quedara en la cabeza, el
+            # bucle repetiría para siempre la misma llamada. Vuelve a encolarse al servirla.
+            logger.warning("artwork: no se resolvió %s (%s)", entity.value, type(exc).__name__)
+        self._queue.settle(key)
+        return CALL_INTERVAL_SECONDS
+
+    async def _resolve(self, entity: BackfillEntity, entity_id: UUID, lookup: _Lookup) -> None:
+        images = await asyncio.wait_for(
+            self._fetch_images(entity, lookup.provider_id), PROVIDER_CALL_TIMEOUT_SECONDS
+        )
+        source = largest_image_source(images, lookup.kind)
+        if source is None:
+            return
+        # Fuera de cualquier transacción: `upsert_sources` abre la suya.
+        artwork_ids = await self._artwork_store.upsert_sources([source])
+        for artwork_id in artwork_ids.values():
+            await self._store.fill_if_null(entity, entity_id, artwork_id)
+
+    async def _fetch_images(
+        self, entity: BackfillEntity, provider_id: str
+    ) -> tuple[ImageRef, ...]:
+        provider = self._provider_factory()
+        if entity is BackfillEntity.TRACK:
+            return (await provider.get_song_details(provider_id)).images
+        if entity is BackfillEntity.SAVED_EXTERNAL_ALBUM:
+            album = await provider.get_album(provider_id)
+            return album.images if album is not None else ()
+        return (await provider.get_artist(provider_id)).images
+
+    async def run_forever(self) -> None:
+        while True:
+            await self._sleep(await self.run_once())

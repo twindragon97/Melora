@@ -76,6 +76,7 @@ from melora.interfaces.http.routes.admin_settings import build_admin_settings_ro
 from melora.interfaces.http.routes.reauth import build_reauth_router
 from melora.interfaces.http.artwork_serving import ArtworkServing
 from melora.interfaces.http.routes.catalog import build_catalog_router
+from melora.media.artwork_backfill import ArtworkBackfill, ArtworkBackfillQueue, ArtworkBackfillStore
 from melora.media.artwork_refs import ArtworkRefs
 from melora.media.artwork_store import ArtworkStore
 from melora.interfaces.http.routes.library import (
@@ -304,6 +305,18 @@ def _start_bulk_drainer(app: FastAPI) -> "asyncio.Task[None] | None":
 
 
 async def _stop_bulk_drainer(task: "asyncio.Task[None] | None") -> None:
+    await _stop_task(task)
+
+
+def _start_artwork_backfill(app: FastAPI) -> "asyncio.Task[None] | None":
+    """Arranca la resolución perezosa de carátulas (M27 S-bf2)."""
+    backfill: ArtworkBackfill | None = getattr(app.state, "artwork_backfill", None)
+    if backfill is None:
+        return None
+    return asyncio.create_task(backfill.run_forever(), name="artwork-backfill")
+
+
+async def _stop_task(task: "asyncio.Task[None] | None") -> None:
     if task is None:
         return
     task.cancel()
@@ -332,6 +345,7 @@ async def _close_services_on_shutdown(app: FastAPI) -> AsyncIterator[None]:
     porque no pudo cerrar bien es peor que uno que muere dejando un aviso.
     """
     drain_task = _start_bulk_drainer(app)
+    backfill_task = _start_artwork_backfill(app)
     artwork_fetcher: ArtworkFetcher | None = getattr(app.state, "artwork_fetcher", None)
     if artwork_fetcher is not None:
         artwork_fetcher.start()
@@ -351,6 +365,13 @@ async def _close_services_on_shutdown(app: FastAPI) -> AsyncIterator[None]:
         except Exception as exc:
             logging.getLogger(__name__).error(
                 "No se pudo parar el drenador al apagar (%s).", type(exc).__name__
+            )
+        try:
+            await _stop_task(backfill_task)
+        except Exception as exc:
+            logging.getLogger(__name__).error(
+                "No se pudo parar la resolución perezosa de carátulas al apagar (%s).",
+                type(exc).__name__,
             )
         try:
             if artwork_fetcher is not None:
@@ -570,8 +591,11 @@ def create_app(
     app.include_router(build_me_router(permission_store, profile_reader))
     # M27 S8b: el llavero se resuelve aquí porque las rutas de lista firman carátulas.
     keyring_provider = (lambda: keyring) if keyring is not None else _lazy_keyring()
+    artwork_backfill_queue = ArtworkBackfillQueue()
     artwork_serving = ArtworkServing(
-        ArtworkRefs(app_engine), keyring_provider, store=ArtworkStore(app_engine)
+        ArtworkRefs(app_engine, artwork_backfill_queue),
+        keyring_provider,
+        store=ArtworkStore(app_engine),
     )
     app.include_router(
         build_catalog_router(catalog_store, permission_store, app_engine, artwork=artwork_serving)
@@ -623,6 +647,7 @@ def create_app(
             library_write_rate_limiter,
             external_search_service,
             artwork=artwork_serving,
+            artwork_backfill=artwork_backfill_queue,
         )
     )
     # M8 S3. Limitador propio por usuario: no comparte contador con ninguna otra ruta.
@@ -745,6 +770,12 @@ def create_app(
     )
     # M27 S5a. Se arranca en el `lifespan`. El cliente HTTP, el limitador y `image_cpu`
     # son de la instancia y los reutilizará el paso 1 cuando se cablee (S6).
+    app.state.artwork_backfill = ArtworkBackfill(
+        artwork_backfill_queue,
+        ArtworkBackfillStore(app_engine),
+        ArtworkStore(app_engine),
+        shared_provider_factory,
+    )
     app.state.image_fetcher = ImageFetcher()
     app.state.image_host_limiter = ImageHostLimiter()
     app.state.image_cpu = ImageCpu()
