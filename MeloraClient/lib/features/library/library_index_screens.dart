@@ -18,7 +18,6 @@ import '../../app/theme/app_colors.dart';
 import '../../app/theme/app_typography.dart';
 import '../../app/theme/melora_shell.dart';
 import '../../data/api/library_saves_repository.dart' show FollowedArtistEntry;
-import '../../domain/artwork.dart';
 import '../../domain/history_entry.dart'
     show HistoryGroup, HistoryGroupKind, groupHistoryByLocalDay;
 import '../../domain/playback_context.dart';
@@ -300,22 +299,19 @@ class _LibraryPlaylistsScreenState
 /// Tarjeta de Library → Albums (§7.13): el del catálogo abre su página; el
 /// externo, la página viva por `browse_id`, con el artista que dio el proveedor.
 Widget _albumCard(BuildContext context, LibraryAlbumItem item) {
-  final (String, Artwork?, String) target = switch (item) {
+  final (String, String) target = switch (item) {
     CatalogLibraryAlbum(:final entry) => (
       Routes.catalogAlbum(entry.album.id),
-      Artwork(id: entry.album.id),
       entry.album.primaryArtist.name,
     ),
     ExternalLibraryAlbum(:final entry) => (
       Routes.externalAlbum(entry.album.browseId),
-      null,
       entry.album.artistName ?? '',
     ),
   };
   return AlbumCard(
     title: item.title,
-    subtitle: target.$3,
-    artwork: target.$2,
+    subtitle: target.$2,
     artworkId: item.artworkId,
     size: null,
     initialsFontSize: 28,
@@ -333,7 +329,6 @@ Widget _artistCard(BuildContext context, LibraryArtistItem item) {
     subtitle: catalog == null
         ? AppStrings.detailKindArtist
         : AppStrings.artistAlbumCount(catalog.albumCount),
-    artwork: catalog == null ? null : Artwork(id: catalog.artist.id),
     artworkId: item.artworkId,
     diameter: null,
     onTap: () => context.push(

@@ -24,7 +24,6 @@ import '../../app/theme/app_colors.dart';
 import '../../app/theme/app_typography.dart';
 import '../../app/theme/melora_shell.dart';
 import '../../data/api/library_saves_repository.dart' show FollowedArtistEntry;
-import '../../domain/artwork.dart';
 import '../../domain/history_entry.dart'
     show HistoryGroup, groupHistoryByLocalDay;
 import '../../domain/playback_context.dart';
@@ -332,37 +331,26 @@ class _PlaylistsState extends ConsumerState<_Playlists> {
 /// Tarjeta de Library → Albums (§7.13): el externo abre la página viva por
 /// `browse_id`, sin portada propia (iniciales), con el artista del proveedor.
 Widget _albumTile(BuildContext context, LibraryAlbumItem item) {
-  final (String, Artwork?, String) target = switch (item) {
+  final (String, String) target = switch (item) {
     CatalogLibraryAlbum(:final entry) => (
       Routes.catalogAlbum(entry.album.id),
-      Artwork(id: entry.album.id),
       entry.album.primaryArtist.name,
     ),
     ExternalLibraryAlbum(:final entry) => (
       Routes.externalAlbum(entry.album.browseId),
-      null,
       entry.album.artistName ?? '',
     ),
   };
-  final String? serverArtworkId = item.artworkId;
   return _GridTile(
-    cover: (double size) => serverArtworkId == null
-        ? ArtworkImage(
-            artwork: target.$2,
-            fallbackText: item.title,
-            size: size,
-            radius: BorderRadius.circular(13),
-            initialsFontSize: 30,
-          )
-        : ArtworkImage.server(
-            artworkId: serverArtworkId,
-            fallbackText: item.title,
-            size: size,
-            radius: BorderRadius.circular(13),
-            initialsFontSize: 30,
-          ),
+    cover: (double size) => ArtworkImage.server(
+      artworkId: item.artworkId,
+      fallbackText: item.title,
+      size: size,
+      radius: BorderRadius.circular(13),
+      initialsFontSize: 30,
+    ),
     title: item.title,
-    subtitle: target.$3,
+    subtitle: target.$2,
     onTap: () => context.go(target.$1),
   );
 }
@@ -371,23 +359,14 @@ Widget _albumTile(BuildContext context, LibraryAlbumItem item) {
 /// YouTube Music; la externa sin pareja dice «Artist» en vez de contar álbumes.
 Widget _artistTile(BuildContext context, LibraryArtistItem item) {
   final FollowedArtistEntry? catalog = item.catalogEntry;
-  final String? serverArtworkId = item.artworkId;
   return _GridTile(
-    cover: (double size) => serverArtworkId == null
-        ? ArtworkImage(
-            artwork: catalog == null ? null : Artwork(id: catalog.artist.id),
-            fallbackText: item.name,
-            size: size,
-            circle: true,
-            initialsFontSize: 30,
-          )
-        : ArtworkImage.server(
-            artworkId: serverArtworkId,
-            fallbackText: item.name,
-            size: size,
-            circle: true,
-            initialsFontSize: 30,
-          ),
+    cover: (double size) => ArtworkImage.server(
+      artworkId: item.artworkId,
+      fallbackText: item.name,
+      size: size,
+      circle: true,
+      initialsFontSize: 30,
+    ),
     title: item.name,
     subtitle: catalog == null
         ? AppStrings.detailKindArtist

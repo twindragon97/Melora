@@ -191,9 +191,15 @@ class CatalogController extends Notifier<CatalogState> {
           ? state.progressByTrackId[trackId]
           : null;
 
-      final Artwork artwork =
-          mock_catalog.artworkById[track.artworkId] ??
-          Artwork(id: track.artworkId ?? track.id);
+      // Este catálogo es solo el de la maqueta: su `artworkId` no existe en el
+      // servidor, así que una portada sin entrada sigue en la rama de maqueta
+      // (iniciales) y no pide nada al almacén. Sin `artworkId`, `null`: la fila
+      // cae a `ArtworkImage.server`. Nunca el id de la pista como carátula.
+      final String? mockArtworkId = track.artworkId;
+      final Artwork? artwork = mockArtworkId == null
+          ? null
+          : mock_catalog.artworkById[mockArtworkId] ??
+                Artwork(id: mockArtworkId);
 
       final TrackListItem provisional = TrackListItem(
         track: track,

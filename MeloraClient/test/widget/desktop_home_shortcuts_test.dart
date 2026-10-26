@@ -267,7 +267,7 @@ void main() {
   });
 
   testWidgets('un album guardado con artwork pinta ArtworkImage.server en el '
-      'acceso de Home; sin artwork queda el camino viejo', (
+      'acceso de Home; sin artwork pinta iniciales sin Artwork de maqueta', (
     WidgetTester tester,
   ) async {
     await _pump(
@@ -284,10 +284,13 @@ void main() {
           w is ArtworkImage && w.artwork == null && w.artworkId == _artworkId,
     );
     expect(server, findsOneWidget);
-    final Finder oldPath = find.byWidgetPredicate(
+    final Finder withoutArtwork = find.byWidgetPredicate(
       (Widget w) =>
-          w is ArtworkImage && w.artwork != null && w.fallbackText == 'Sin Portada',
+          w is ArtworkImage &&
+          w.artwork == null &&
+          w.artworkId == null &&
+          w.fallbackText == 'Sin Portada',
     );
-    expect(oldPath, findsOneWidget);
+    expect(withoutArtwork, findsOneWidget);
   });
 }

@@ -25,7 +25,6 @@ import '../../app/theme/melora_shell.dart';
 import '../../domain/lastfm.dart';
 import '../../domain/mix.dart';
 import '../../data/api/library_saves_repository.dart' show SavedAlbumEntry;
-import '../../domain/artwork.dart';
 import '../../data/api/playlists_repository.dart' show PlaylistSummary;
 import '../../state/playlists_controller.dart';
 import '../../domain/recent_context.dart';
@@ -291,23 +290,14 @@ class _ShortcutsState extends ConsumerState<_Shortcuts> {
       for (final SavedAlbumEntry entry in albums.entries)
         if (saves.savedAlbumOverrides[entry.album.id] ?? true)
           _ShortcutTile(
-            cover: entry.album.artwork == null
-                ? ArtworkImage(
-                    artwork: Artwork(id: entry.album.id),
-                    fallbackText: entry.album.title,
-                    size: 48,
-                    radius: BorderRadius.circular(9),
-                    initialsFontSize: 14,
-                    gloss: CoverGloss.none,
-                  )
-                : ArtworkImage.server(
-                    artworkId: entry.album.artwork!.artworkId,
-                    fallbackText: entry.album.title,
-                    size: 48,
-                    radius: BorderRadius.circular(9),
-                    initialsFontSize: 14,
-                    gloss: CoverGloss.none,
-                  ),
+            cover: ArtworkImage.server(
+              artworkId: entry.album.artwork?.artworkId,
+              fallbackText: entry.album.title,
+              size: 48,
+              radius: BorderRadius.circular(9),
+              initialsFontSize: 14,
+              gloss: CoverGloss.none,
+            ),
             title: entry.album.title,
             subtitle: entry.album.primaryArtist.name,
             onTap: () => context.go(Routes.catalogAlbum(entry.album.id)),

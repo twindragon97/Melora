@@ -23,8 +23,7 @@ import '../../app/theme/app_gradients.dart';
 import '../../app/theme/app_typography.dart';
 import '../../app/theme/melora_shell.dart';
 import '../../data/api/library_saves_repository.dart'
-    show FollowedArtistEntry, LibrarySummary;
-import '../../domain/artwork.dart';
+    show LibrarySummary;
 import '../../mock/mock_catalog.dart' as mock_catalog;
 import '../../state/external_library_controller.dart';
 import '../../state/followed_artists_controller.dart';
@@ -353,7 +352,6 @@ class _RecentlyAddedGrid extends StatelessWidget {
           CatalogLibraryAlbum(:final entry) => AlbumCard(
             title: entry.album.title,
             subtitle: entry.album.primaryArtist.name,
-            artwork: Artwork(id: entry.album.id),
             artworkId: entry.album.artwork?.artworkId,
             size: null,
             initialsFontSize: 28,
@@ -372,10 +370,8 @@ class _RecentlyAddedGrid extends StatelessWidget {
           ),
         };
       case RecentlyAddedArtist(:final item):
-        final FollowedArtistEntry? catalog = item.catalogEntry;
         return ArtistCard(
           name: item.name,
-          artwork: catalog == null ? null : Artwork(id: catalog.artist.id),
           artworkId: item.artworkId,
           diameter: null,
           onTap: () => context.push(
