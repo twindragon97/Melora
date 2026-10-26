@@ -46,7 +46,7 @@ Artist _artistFromDetail(ArtistDetailResponse response) {
   return Artist(
     id: response.id,
     name: response.name,
-    artworkId: response.id,
+    artworkId: null,
     albumIds: response.albums
         .map((AlbumSummaryResponse album) => album.id)
         .toList(growable: false),
@@ -91,7 +91,7 @@ Album albumFromSummary(
     artistId: artistId,
     artistName: artistName,
     year: _albumYearFrom(response.releaseDate),
-    artworkId: response.artwork?.artworkId ?? response.id,
+    artworkId: response.artwork?.artworkId,
     // La ficha de álbum dentro de un artista no trae `items[]` (solo
     // `GET /api/v1/albums/{id}` los trae): sin pistas que enumerar aquí, se
     // deja vacía en vez de inventar ids.
@@ -107,7 +107,7 @@ Album _albumFromDetail(AlbumDetailResponse response) {
     artistId: response.primaryArtistId,
     artistName: response.primaryArtistName,
     year: _albumYearFrom(response.releaseDate),
-    artworkId: response.artwork?.artworkId ?? response.id,
+    artworkId: response.artwork?.artworkId,
     trackIds: response.items
         .map((TrackListItemResponse item) => item.track.id)
         .toList(growable: false),
@@ -146,8 +146,7 @@ TrackListItem trackListItemFromResponse(TrackListItemResponse item) {
     albumId: track.album?.albumId,
     albumName: track.album?.title,
     duration: duration,
-    artworkId:
-        track.artwork?.artworkId ?? track.album?.artwork?.artworkId ?? track.id,
+    artworkId: track.artwork?.artworkId ?? track.album?.artwork?.artworkId,
     trackNumber: item.position,
     isExplicit: track.variant.explicitness == 'explicit',
     // Mitad de la clave de convergencia del servidor (M13): hace falta tal
@@ -184,7 +183,7 @@ TrackList _trackListFromAlbumDetail(AlbumDetailResponse response) {
     kind: TrackListKind.album,
     title: response.title,
     subtitle: null,
-    artworkId: response.artwork?.artworkId ?? response.id,
+    artworkId: response.artwork?.artworkId,
     items: items,
     summary: TrackListDownloadSummary(
       total: response.downloadSummary.total,

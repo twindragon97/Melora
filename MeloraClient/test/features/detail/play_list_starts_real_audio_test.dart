@@ -50,7 +50,7 @@ class _SessionWithServer extends SessionController {
 TrackListItem _item(Track track) {
   return TrackListItem(
     track: track,
-    artwork: Artwork(id: track.artworkId),
+    artwork: Artwork(id: track.artworkId!),
     availability: Availability.available,
     playbackState: PlaybackState.idle,
     duration: track.duration,

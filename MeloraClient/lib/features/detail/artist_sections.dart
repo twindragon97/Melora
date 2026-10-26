@@ -35,7 +35,7 @@ class DiscographySection extends ConsumerWidget {
 
   final List<Album> albums;
   /// Solo el camino simulado: aporta el degradado de reserva de la maqueta.
-  final Artwork? Function(String artworkId)? artworkFor;
+  final Artwork? Function(String? artworkId)? artworkFor;
 
   /// Ruta de un álbum, distinta en el camino simulado (`Routes.album`) y en
   /// el real (`Routes.catalogAlbum`).
@@ -112,7 +112,7 @@ class SimilarArtistsSection extends ConsumerWidget {
 
   final List<Artist> artists;
   /// Solo el camino simulado: aporta el degradado de reserva de la maqueta.
-  final Artwork? Function(String artworkId)? artworkFor;
+  final Artwork? Function(String? artworkId)? artworkFor;
   final String Function(String artistId) routeFor;
 
   @override

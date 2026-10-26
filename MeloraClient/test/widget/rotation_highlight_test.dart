@@ -96,7 +96,7 @@ TrackListItem _queuedItem() {
   );
   return TrackListItem(
     track: track,
-    artwork: Artwork(id: track.artworkId),
+    artwork: Artwork(id: track.artworkId!),
     availability: Availability.queued,
     playbackState: PlaybackState.idle,
     duration: track.duration,

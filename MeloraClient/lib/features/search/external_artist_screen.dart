@@ -278,7 +278,7 @@ class _LoadedState extends ConsumerState<_Loaded> {
     artistId: header.browseId,
     artistName: header.name,
     year: row.year,
-    artworkId: row.artwork?.artworkId ?? row.browseId,
+    artworkId: row.artwork?.artworkId,
     trackIds: const <String>[],
     kind: kind,
   );
@@ -286,7 +286,7 @@ class _LoadedState extends ConsumerState<_Loaded> {
   Artist _artistOf(ExternalArtistRow row) => Artist(
     id: row.browseId,
     name: row.name,
-    artworkId: row.artwork?.artworkId ?? row.browseId,
+    artworkId: row.artwork?.artworkId,
     albumIds: const <String>[],
     topTrackIds: const <String>[],
     similarArtistIds: const <String>[],

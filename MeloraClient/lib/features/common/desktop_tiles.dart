@@ -24,7 +24,7 @@ class DesktopArtistTile extends ConsumerWidget {
   });
 
   final String name;
-  final String artworkId;
+  final String? artworkId;
   final VoidCallback onTap;
 
   @override

@@ -135,7 +135,9 @@ void main() {
       final ProviderContainer container = await _pumpAlbum(tester);
 
       expect(container.read(artworkStoreProvider), isEmpty);
-      expect(_serverCover('album-1'), findsWidgets);
+      // CWf: sin artwork no hay id que buscar, ni el de la entidad.
+      expect(_serverCover('album-1'), findsNothing);
+      expect(_serverCover('track-1'), findsNothing);
       expect(find.text('TA'), findsWidgets);
     });
   });
@@ -228,7 +230,7 @@ void main() {
       expect(_serverCover(_id), findsOneWidget);
 
       await pump(row());
-      expect(_serverCover('v1'), findsOneWidget);
+      expect(_serverCover('v1'), findsNothing);
       expect(find.text('SO'), findsOneWidget);
     });
 

@@ -271,7 +271,9 @@ class Track {
   final String? albumId;
   final String? albumName;
   final Duration duration;
-  final String artworkId;
+  /// `null` cuando el servidor no manda carátula: nunca el id de la pista.
+  /// Las pistas de la maqueta siempre lo traen.
+  final String? artworkId;
   final int trackNumber;
   final bool isExplicit;
 

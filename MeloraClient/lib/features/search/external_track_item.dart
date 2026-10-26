@@ -37,7 +37,7 @@ TrackListItem externalTrackListItem(ExternalTrackRow row) {
       albumId: null,
       albumName: row.albumTitle,
       duration: duration ?? Duration.zero,
-      artworkId: row.artwork?.artworkId ?? row.videoId,
+      artworkId: row.artwork?.artworkId,
       trackNumber: 0,
       isExplicit: row.explicit,
       variantKey: '',

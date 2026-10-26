@@ -28,7 +28,8 @@ class Album {
   /// muestre omite el segmento; quien ordene por año pone los
   /// desconocidos al final.
   final int? year;
-  final String artworkId;
+  /// `null` sin carátula del servidor: nunca el id del álbum.
+  final String? artworkId;
   final List<String> trackIds;
 
   final AlbumKind kind;

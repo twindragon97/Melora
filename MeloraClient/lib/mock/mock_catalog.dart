@@ -714,8 +714,8 @@ final Map<String, Artwork> artworkById = <String, Artwork>{
       ),
   for (final Artist artist in catalogArtists)
     if (!intentionallyMissingArtworkIds.contains(artist.artworkId))
-      artist.artworkId: Artwork(
-        id: artist.artworkId,
+      artist.artworkId!: Artwork(
+        id: artist.artworkId!,
         localReference: 'assets/images/artists/${artist.id}.png',
         mimeType: 'image/png',
         width: 640,

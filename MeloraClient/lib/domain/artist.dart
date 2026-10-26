@@ -14,7 +14,8 @@ class Artist {
 
   final String id;
   final String name;
-  final String artworkId;
+  /// `null` sin carátula del servidor: nunca el id del artista.
+  final String? artworkId;
 
   final List<String> albumIds;
   final List<String> topTrackIds;

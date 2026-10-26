@@ -207,7 +207,7 @@ void main() {
       );
       await tester.pump();
 
-      final Finder cover = _serverCover(_trackWithoutArtwork.artworkId);
+      final Finder cover = _serverCover(_trackWithoutArtwork.artworkId!);
       expect(cover, findsOneWidget);
       expect(
         find.descendant(of: cover, matching: find.byType(Text)),
@@ -346,7 +346,7 @@ void main() {
           .playTrack(_trackWithoutArtwork.id, track: _trackWithoutArtwork);
       await pumpBar(tester, container);
 
-      final Finder cover = _serverCover(_trackWithoutArtwork.artworkId);
+      final Finder cover = _serverCover(_trackWithoutArtwork.artworkId!);
       expect(cover, findsOneWidget);
       expect(
         find.descendant(of: cover, matching: find.byType(Text)),

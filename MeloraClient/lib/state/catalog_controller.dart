@@ -193,7 +193,7 @@ class CatalogController extends Notifier<CatalogState> {
 
       final Artwork artwork =
           mock_catalog.artworkById[track.artworkId] ??
-          Artwork(id: track.artworkId);
+          Artwork(id: track.artworkId ?? track.id);
 
       final TrackListItem provisional = TrackListItem(
         track: track,

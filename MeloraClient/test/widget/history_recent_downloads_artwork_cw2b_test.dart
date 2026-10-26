@@ -272,9 +272,9 @@ void main() {
     );
     expect(store.keys, <String>[_historyArt]);
     expect(_serverCover(_historyArt), findsOneWidget);
-    // La fila sin artwork se queda con el id de su pista: el almacen no lo
-    // conoce y pinta iniciales.
-    expect(_serverCover('track-l-2'), findsOneWidget);
+    // CWf: la fila sin artwork no lleva id (ni el de su pista) y pinta
+    // iniciales.
+    expect(_serverCover('track-l-2'), findsNothing);
   });
 
   test('recently played: el controlador funde las portadas de album y '

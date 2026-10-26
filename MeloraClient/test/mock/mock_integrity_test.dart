@@ -110,9 +110,9 @@ void main() {
     test('todo artworkId referenciado existe en artworkById o está en '
         'intentionallyMissingArtworkIds', () {
       final Set<String> referenced = <String>{
-        for (final track in catalogTracks) track.artworkId,
-        for (final album in catalogAlbums) album.artworkId,
-        for (final artist in catalogArtists) artist.artworkId,
+        for (final track in catalogTracks) track.artworkId!,
+        for (final album in catalogAlbums) album.artworkId!,
+        for (final artist in catalogArtists) artist.artworkId!,
       };
       for (final String id in referenced) {
         final bool present = artworkById.containsKey(id);

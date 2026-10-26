@@ -59,8 +59,12 @@ class ArtworkImage extends StatelessWidget {
   /// [artworkId] y pinta iniciales, BlurHash o la portada según el estado.
   /// [fallbackText] da las iniciales (D-41). Un id que el almacén no conoce
   /// pinta lo mismo que el constructor de siempre.
+  ///
+  /// Un [artworkId] `null` (el servidor no mandó carátula) no consulta el
+  /// almacén ni pide nada: pinta solo las iniciales, igual que el constructor
+  /// de siempre. Nunca se debe pasar aquí el id de una pista, álbum o artista.
   const ArtworkImage.server({
-    required String this.artworkId,
+    required this.artworkId,
     required this.fallbackText,
     this.fallbackSeed,
     this.gradientKey,
@@ -76,7 +80,7 @@ class ArtworkImage extends StatelessWidget {
     this.icon,
     super.key,
   }) : artwork = null,
-       _fromServer = true;
+       _fromServer = artworkId != null;
 
   final bool _fromServer;
 
@@ -321,7 +325,7 @@ class _ServerCoverState extends ConsumerState<_ServerCover> {
     final ArtworkImage image = widget.image;
     final ServerArtwork? artwork = ref.watch(
       artworkStoreProvider.select(
-        (Map<String, ServerArtwork> store) => store[image.artworkId],
+        (Map<String, ServerArtwork> store) => store[image.artworkId!],
       ),
     );
     _syncBlurhash(artwork?.blurhash);
