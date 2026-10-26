@@ -32,6 +32,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from melora.catalog.queries import load_albums_with_primary_artist, load_visible_artist_summaries
 from melora.identity.session_validation import AuthenticatedSession
+from melora.interfaces.http.artwork_serving import ArtworkServing, RequestArtwork, touch_task_of
 from melora.interfaces.http.authentication import require_session
 from melora.interfaces.http.capability import requires_session_only
 from melora.interfaces.http.local_track_metadata import load_local_track_metadata
@@ -64,13 +65,18 @@ _SELF_DESCRIBING_KINDS = (*_ID_CONTEXT_KINDS, _LIKED_SONGS, _EXTERNAL_ALBUM)
 
 
 async def load_album_bodies(
-    connection: AsyncConnection, album_ids: Sequence[UUID]
+    connection: AsyncConnection,
+    album_ids: Sequence[UUID],
+    *,
+    artwork: RequestArtwork | None = None,
 ) -> dict[UUID, dict[str, object]]:
     """Cuerpo de lista de álbum del catálogo más `artist`, el subtítulo de la tarjeta."""
     cards = await load_albums_with_primary_artist(connection, album_ids)
     return {
         album_id: {
-            **album_summary_body(card.album),
+            **album_summary_body(
+                card.album, None if artwork is None else artwork.album_artwork(album_id)
+            ),
             "artist": {"id": str(card.artist_id), "name": card.artist_name},
         }
         for album_id, card in cards.items()
@@ -78,11 +84,19 @@ async def load_album_bodies(
 
 
 async def load_artist_bodies(
-    connection: AsyncConnection, artist_ids: Sequence[UUID]
+    connection: AsyncConnection,
+    artist_ids: Sequence[UUID],
+    *,
+    artwork: RequestArtwork | None = None,
 ) -> dict[UUID, dict[str, object]]:
     """Cuerpo de lista de artista del catálogo; los no visibles no salen."""
     artists = await load_visible_artist_summaries(connection, artist_ids)
-    return {artist_id: artist_summary_body(artist) for artist_id, artist in artists.items()}
+    return {
+        artist_id: artist_summary_body(
+            artist, None if artwork is None else artwork.artist_artwork(artist_id)
+        )
+        for artist_id, artist in artists.items()
+    }
 
 
 def _utc_now() -> datetime:
@@ -126,8 +140,12 @@ def recent_context_keys(
 
 
 def build_recently_played_router(
-    engine: AsyncEngine, clock: Callable[[], datetime] = _utc_now
+    engine: AsyncEngine,
+    clock: Callable[[], datetime] = _utc_now,
+    *,
+    artwork: ArtworkServing | None = None,
 ) -> APIRouter:
+    """`artwork` (M27 S8b): sin él las carátulas de álbum y artista siguen a `null`."""
     router = APIRouter()
 
     @router.get(_PATH, include_in_schema=False, **requires_session_only())
@@ -157,8 +175,17 @@ def build_recently_played_router(
                 keys = recent_context_keys(
                     listens, {track_id: item.album_id for track_id, item in metadata.items()}
                 )
-                albums = await load_album_bodies(connection, _ids_of_kind(keys, "album"))
-                artists = await load_artist_bodies(connection, _ids_of_kind(keys, "artist"))
+                album_ids = _ids_of_kind(keys, "album")
+                artist_ids = _ids_of_kind(keys, "artist")
+                request_artwork = (
+                    None
+                    if artwork is None
+                    else await artwork.load(session, album_ids=album_ids, artist_ids=artist_ids)
+                )
+                albums = await load_album_bodies(connection, album_ids, artwork=request_artwork)
+                artists = await load_artist_bodies(
+                    connection, artist_ids, artwork=request_artwork
+                )
                 # Solo las vivas y del usuario: borrada o ajena no sale (M9 §2.3).
                 playlists = {
                     summary.id: playlist_summary_body(summary)
@@ -206,6 +233,10 @@ def build_recently_played_router(
             )
             if len(items) == limit:
                 break
-        return JSONResponse(status_code=200, content={"items": items})
+        return JSONResponse(
+            status_code=200,
+            content={"items": items},
+            background=touch_task_of(artwork, request_artwork),
+        )
 
     return router

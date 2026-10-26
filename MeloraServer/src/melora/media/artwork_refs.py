@@ -20,7 +20,7 @@ from typing import Final, Literal
 from urllib.parse import quote
 from uuid import UUID
 
-from sqlalchemy import bindparam, text
+from sqlalchemy import TextClause, bindparam, text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncEngine
 
@@ -81,6 +81,42 @@ _SELECT_CHAINS_SQL = text(
     f"{_LINK_JOINS} "
     "WHERE t.id IN :track_ids"
 ).bindparams(bindparam("track_ids", expanding=True))
+
+# Variante con el álbum fijado: la página de un álbum nombra **ese** álbum en
+# `track.album`, y una pista de compilación puede estar en varios. Sin fijarlo, la
+# carátula saldría del «más antiguo» y `inherited: "album"` hablaría de otro.
+_SELECT_PINNED_ALBUM_CHAINS_SQL = text(
+    f"SELECT t.id AS track_id, {_LINK_SELECTS} "
+    "FROM track t "
+    "LEFT JOIN LATERAL ("
+    "  SELECT al.id, al.artwork_id, al.primary_artist_id "
+    "  FROM album_track at JOIN album al ON al.id = at.album_id "
+    "  WHERE at.track_id = t.id AND al.id = :pinned_album_id "
+    ") alb ON TRUE "
+    "LEFT JOIN artist art ON art.id = t.primary_artist_id "
+    "LEFT JOIN artist alart ON alart.id = alb.primary_artist_id "
+    f"{_LINK_JOINS} "
+    "WHERE t.id IN :track_ids"
+).bindparams(bindparam("track_ids", expanding=True))
+
+# Un álbum: su carátula y, si no tiene, la de su artista principal.
+_ALBUM_LINK_PARTS: Final = [_link_columns("al", "alb.artwork_id"), _link_columns("aa", "alart.artwork_id")]
+_SELECT_ALBUM_CHAINS_SQL = text(
+    "SELECT alb.id AS owner_id, "
+    + ", ".join(select for select, _ in _ALBUM_LINK_PARTS)
+    + " FROM album alb "
+    "LEFT JOIN artist alart ON alart.id = alb.primary_artist_id "
+    + " ".join(join for _, join in _ALBUM_LINK_PARTS)
+    + " WHERE alb.id IN :owner_ids"
+).bindparams(bindparam("owner_ids", expanding=True))
+
+# Un artista: sólo la suya.
+_ARTIST_LINK_PART: Final = _link_columns("ar", "art.artwork_id")
+_SELECT_ARTIST_CHAINS_SQL = text(
+    f"SELECT art.id AS owner_id, {_ARTIST_LINK_PART[0]} "
+    f"FROM artist art {_ARTIST_LINK_PART[1]} "
+    "WHERE art.id IN :owner_ids"
+).bindparams(bindparam("owner_ids", expanding=True))
 
 # Un solo UPDATE por respuesta. Sobre la superviviente: es la fila que se sirve.
 _TOUCH_SQL = text(
@@ -198,22 +234,62 @@ class ArtworkRefs:
     def __init__(self, engine: AsyncEngine) -> None:
         self._engine = engine
 
-    async def resolve_for_tracks(
-        self, track_ids: Sequence[UUID]
-    ) -> dict[UUID, TrackArtworkRefs]:
-        """Una consulta para toda la lista. Una pista desconocida no aparece."""
-        unique_ids = list(dict.fromkeys(track_ids))
-        if not unique_ids:
-            return {}
+    async def _select_rows(self, statement: TextClause, params: dict[str, object]) -> list[dict[str, object]]:
         try:
             async with self._engine.connect() as connection:
-                result = await connection.execute(_SELECT_CHAINS_SQL, {"track_ids": unique_ids})
-                rows = result.mappings().all()
+                result = await connection.execute(statement, params)
+                return [dict(row) for row in result.mappings().all()]
         except (OSError, SQLAlchemyError) as exc:
             raise DatabaseUnavailableError(
                 "No se pudo resolver las carátulas: la base de datos no respondió."
             ) from exc
-        return {row["track_id"]: chains_from_row(dict(row)) for row in rows}
+
+    async def resolve_for_tracks(
+        self, track_ids: Sequence[UUID], *, pinned_album_id: UUID | None = None
+    ) -> dict[UUID, TrackArtworkRefs]:
+        """Una consulta para toda la lista. Una pista desconocida no aparece.
+
+        `pinned_album_id`: la página de ese álbum; `track.album` es **ese** álbum.
+        """
+        unique_ids = list(dict.fromkeys(track_ids))
+        if not unique_ids:
+            return {}
+        if pinned_album_id is None:
+            rows = await self._select_rows(_SELECT_CHAINS_SQL, {"track_ids": unique_ids})
+        else:
+            rows = await self._select_rows(
+                _SELECT_PINNED_ALBUM_CHAINS_SQL,
+                {"track_ids": unique_ids, "pinned_album_id": pinned_album_id},
+            )
+        return {row["track_id"]: chains_from_row(row) for row in rows}  # type: ignore[misc]
+
+    async def resolve_for_albums(
+        self, album_ids: Sequence[UUID]
+    ) -> dict[UUID, ArtworkRef | None]:
+        """Una consulta: álbum -> artista principal. Un álbum desconocido no aparece."""
+        unique_ids = list(dict.fromkeys(album_ids))
+        if not unique_ids:
+            return {}
+        rows = await self._select_rows(_SELECT_ALBUM_CHAINS_SQL, {"owner_ids": unique_ids})
+        return {
+            row["owner_id"]: pick_artwork(  # type: ignore[misc]
+                [("none", _read_link(row, "al")), ("artist", _read_link(row, "aa"))]
+            )
+            for row in rows
+        }
+
+    async def resolve_for_artists(
+        self, artist_ids: Sequence[UUID]
+    ) -> dict[UUID, ArtworkRef | None]:
+        """Una consulta. Un artista desconocido no aparece."""
+        unique_ids = list(dict.fromkeys(artist_ids))
+        if not unique_ids:
+            return {}
+        rows = await self._select_rows(_SELECT_ARTIST_CHAINS_SQL, {"owner_ids": unique_ids})
+        return {
+            row["owner_id"]: pick_artwork([("none", _read_link(row, "ar"))])  # type: ignore[misc]
+            for row in rows
+        }
 
     async def touch(self, artwork_ids: Iterable[UUID]) -> None:
         """`last_accessed_at` de las carátulas servidas, en **una** sentencia.

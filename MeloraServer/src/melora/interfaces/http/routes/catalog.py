@@ -30,6 +30,7 @@ de disponibilidad ni de acciones vive aquí -- ambas ya llegan resueltas de
 from __future__ import annotations
 
 import logging
+from collections.abc import Sequence
 from datetime import date, datetime
 from typing import Annotated, NamedTuple
 from uuid import UUID
@@ -68,6 +69,7 @@ from melora.identity.permission_store import (
 from melora.identity.permissions import Permission, Role
 from melora.identity.session_validation import AuthenticatedSession
 from melora.interfaces.http.artist_on_server import load_artist_on_server
+from melora.interfaces.http.artwork_serving import ArtworkServing, RequestArtwork, touch_task_of
 from melora.interfaces.http.authentication import require_session
 from melora.interfaces.http.capability import requires_session_only
 from melora.interfaces.http.catalog_rows import load_catalog_row_inputs, on_server_track_rows
@@ -172,21 +174,22 @@ class ListArtistsQuery(BaseModel):
     cursor: str | None = None
 
 
-def artist_summary_body(artist: ArtistSummary) -> dict[str, object]:
+def artist_summary_body(
+    artist: ArtistSummary, artwork: dict[str, object] | None = None
+) -> dict[str, object]:
+    # `artwork` es el objeto de M27 §2.1 ya firmado para el solicitante, o `None`
+    # (sin carátula, o quien llama aún no resuelve carátulas: páginas externas, S9a).
     return {
         "id": str(artist.id),
         "name": artist.name,
         "disambiguation": artist.disambiguation,
-        # Igual que `album_summary_body` y `track.album.artwork`: sin tabla de
-        # carátulas en M6 (D-98) el campo viaja vacío, pero **existe**. Faltaba
-        # solo aquí, y esa asimetría es la que hace que un cliente escriba dos
-        # rutas de lectura distintas para el mismo concepto y que una de las
-        # dos se olvide el día que las imágenes lleguen de verdad.
-        "artwork": None,
+        "artwork": artwork,
     }
 
 
-def album_summary_body(album: AlbumSummary) -> dict[str, object]:
+def album_summary_body(
+    album: AlbumSummary, artwork: dict[str, object] | None = None
+) -> dict[str, object]:
     return {
         "id": str(album.id),
         "title": album.title,
@@ -194,10 +197,17 @@ def album_summary_body(album: AlbumSummary) -> dict[str, object]:
         "release_type": album.release_type,
         "edition": album.edition,
         "total_tracks": album.total_tracks,
-        # Sin tabla de carátulas en M6 (D-98): el campo existe y viaja
-        # honestamente vacío, igual que en `track.album.artwork` (§8).
-        "artwork": None,
+        "artwork": artwork,
     }
+
+
+def _album_summaries(
+    albums: Sequence[AlbumSummary], artwork: RequestArtwork | None
+) -> list[dict[str, object]]:
+    return [
+        album_summary_body(album, None if artwork is None else artwork.album_artwork(album.id))
+        for album in albums
+    ]
 
 
 def _artist_detail_body(
@@ -207,14 +217,16 @@ def _artist_detail_body(
     followed_at: datetime | None,
     youtube_music_browse_id: str | None,
     on_your_server: dict[str, object],
+    artwork: RequestArtwork | None = None,
 ) -> dict[str, object]:
     return {
         "id": str(detail.id),
         "name": detail.name,
         "disambiguation": detail.disambiguation,
+        "artwork": None if artwork is None else artwork.artist_artwork(detail.id),
         # M10 v2 S2: el canal de YouTube Music del artista, o `null` si no tiene.
         "youtube_music_browse_id": youtube_music_browse_id,
-        "albums": [album_summary_body(album) for album in detail.albums],
+        "albums": _album_summaries(detail.albums, artwork),
         # M10 v2 S4b: lo mismo que la sección de la página externa del artista.
         "on_your_server": on_your_server,
         # M10 §2.2.5: una sola acción para las dos direcciones; el sentido lo
@@ -231,8 +243,12 @@ def _artist_detail_body(
     }
 
 
-def _track_object_body(track: AlbumTrack, album: AlbumDetail) -> dict[str, object]:
+def _track_object_body(
+    track: AlbumTrack, album: AlbumDetail, artwork: RequestArtwork | None
+) -> dict[str, object]:
     return track_object_body(
+        artwork_refs=None if artwork is None else artwork.tracks.get(track.id),
+        signer=None if artwork is None else artwork.signer,
         track_id=track.id,
         title=track.title,
         artists=[
@@ -293,6 +309,7 @@ def _track_list_item_body(
     own_batch_items: dict[UUID, list[tuple[str, str | None]]],
     user_state: TrackUserState,
     user_is_paused: bool,
+    artwork: RequestArtwork | None = None,
 ) -> _BuiltRow:
     own_active_job_phase = own_job_phase(own_acquisition_states.active_job_state_for(track.id))
     own_batch_item_phase = strongest_own_item_phase(own_batch_items.get(track.id, []))
@@ -337,7 +354,7 @@ def _track_list_item_body(
         # estable, es la identidad de la fila, y no es el id de nada más.
         item_id=f"{track.disc_no}-{track.track_no}",
         position=position,
-        track=_track_object_body(track, album),
+        track=_track_object_body(track, album, artwork),
         row_availability=row_availability,
         playable_asset=track.playable_asset,
         actions=actions,
@@ -359,6 +376,7 @@ def _album_detail_body(
     user_states: dict[UUID, TrackUserState],
     saved_at: datetime | None,
     user_is_paused: bool,
+    artwork: RequestArtwork | None = None,
 ) -> dict[str, object]:
     rows = [
         _track_list_item_body(
@@ -373,6 +391,7 @@ def _album_detail_body(
             # y una que falte es un fallo que debe verse, no un `false` mudo.
             user_state=user_states[track.id],
             user_is_paused=user_is_paused,
+            artwork=artwork,
         )
         for position, track in enumerate(detail.tracks, start=1)
     ]
@@ -385,7 +404,7 @@ def _album_detail_body(
         "release_type": detail.release_type,
         "edition": detail.edition,
         "total_tracks": detail.total_tracks,
-        "artwork": None,
+        "artwork": None if artwork is None else artwork.album_artwork(detail.id),
         # M10 §2.2.5: una sola acción para las dos direcciones; el sentido lo
         # decide `user_state.is_saved`.
         "user_state": {
@@ -455,8 +474,29 @@ def build_catalog_router(
     catalog_store: CatalogStore,
     permission_store: PermissionStore,
     engine: AsyncEngine,
+    *,
+    artwork: ArtworkServing | None = None,
 ) -> APIRouter:
+    """`artwork` (M27 S8b): sin él las carátulas siguen saliendo a `null`."""
     router = APIRouter()
+
+    async def load_artwork(
+        session: AuthenticatedSession,
+        *,
+        track_ids: Sequence[UUID] = (),
+        album_ids: Sequence[UUID] = (),
+        artist_ids: Sequence[UUID] = (),
+        pinned_album_id: UUID | None = None,
+    ) -> RequestArtwork | None:
+        if artwork is None:
+            return None
+        return await artwork.load(
+            session,
+            track_ids=track_ids,
+            album_ids=album_ids,
+            artist_ids=artist_ids,
+            pinned_album_id=pinned_album_id,
+        )
 
     @router.get(
         "/api/v1/artists",
@@ -480,12 +520,29 @@ def build_catalog_router(
             )
             return _database_unavailable_response(request_id)
 
+        try:
+            request_artwork = await load_artwork(
+                session, artist_ids=[artist.id for artist in page.items]
+            )
+        except DatabaseUnavailableError:
+            logger.error(
+                "catalog.artists.list: carátulas no disponibles (request_id=%s)", request_id
+            )
+            return _database_unavailable_response(request_id)
+
         return JSONResponse(
             status_code=200,
             content={
-                "items": [artist_summary_body(artist) for artist in page.items],
+                "items": [
+                    artist_summary_body(
+                        artist,
+                        None if request_artwork is None else request_artwork.artist_artwork(artist.id),
+                    )
+                    for artist in page.items
+                ],
                 "next_cursor": page.next_cursor,
             },
+            background=touch_task_of(artwork, request_artwork),
         )
 
     @router.get(
@@ -538,6 +595,17 @@ def build_catalog_router(
             )
             return _database_unavailable_response(request_id)
 
+        try:
+            request_artwork = await load_artwork(
+                session,
+                track_ids=found.track_ids,
+                album_ids=[album.id for album in [*detail.albums, *found.albums]],
+                artist_ids=[artist_id],
+            )
+        except DatabaseUnavailableError:
+            logger.error("catalog.artist.get: carátulas no disponibles (request_id=%s)", request_id)
+            return _database_unavailable_response(request_id)
+
         return JSONResponse(
             status_code=200,
             content=_artist_detail_body(
@@ -551,11 +619,14 @@ def build_catalog_router(
                         row_inputs,
                         effective.permissions,
                         item_id_prefix="artist-on-server",
+                        artwork=request_artwork,
                     ),
-                    "albums": [album_summary_body(album) for album in found.albums],
+                    "albums": _album_summaries(found.albums, request_artwork),
                     "total_tracks": found.total_tracks,
                 },
+                artwork=request_artwork,
             ),
+            background=touch_task_of(artwork, request_artwork),
         )
 
     @router.get(
@@ -639,8 +710,21 @@ def build_catalog_router(
             )
             return _database_unavailable_response(request_id)
 
+        try:
+            # Álbum fijado: `track.album` de cada fila es **este** álbum, no el más antiguo.
+            request_artwork = await load_artwork(
+                session,
+                track_ids=album_track_ids,
+                album_ids=[album_id],
+                pinned_album_id=album_id,
+            )
+        except DatabaseUnavailableError:
+            logger.error("catalog.album.get: carátulas no disponibles (request_id=%s)", request_id)
+            return _database_unavailable_response(request_id)
+
         return JSONResponse(
             status_code=200,
+            background=touch_task_of(artwork, request_artwork),
             content={
                 "version": version,
                 **_album_detail_body(
@@ -653,6 +737,7 @@ def build_catalog_router(
                     user_states=user_states,
                     saved_at=saved_at,
                     user_is_paused=user_is_paused,
+                    artwork=request_artwork,
                 ),
             },
         )

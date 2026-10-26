@@ -20,7 +20,12 @@ import httpx
 import pytest
 from fastapi import FastAPI
 
+from urllib.parse import parse_qs, urlsplit
+
 from melora.catalog.availability import PlayableAsset, TrackAvailability
+from melora.media.artwork_refs import TrackArtworkRefs
+from melora.media.ticket import MediaResource, verify_media_ticket
+from tests.unit.test_artwork_route_wiring import _KEYRING, _NOW, _FakeRefs, _ref, _serving
 from melora.identity.permission_store import EffectivePermissions
 from melora.identity.permissions import Permission
 from melora.identity.session_validation import AuthenticatedSession
@@ -51,6 +56,8 @@ _SESSION = AuthenticatedSession(
 _TRACK_ID = uuid.uuid4()
 _SECRET_QUERY = "consulta-que-no-debe-salir-en-logs"
 _VERSION = 44
+_ARTWORK_KEYRING = _KEYRING
+_ARTWORK_NOW = _NOW
 
 
 class _FakeEngine:
@@ -738,3 +745,78 @@ async def test_la_busqueda_pasa_la_cache_de_progreso_a_las_pistas_locales(
 
     assert response.status_code == 200
     assert received == [sentinel]
+
+
+# --- M27 S8b: carátulas de lo local -------------------------------------------
+
+
+@dataclass
+class _EveryIdHasArtwork(_FakeRefs):
+    """Da carátula a todo id pedido: el doble de búsqueda genera los ids al vuelo."""
+
+    async def resolve_for_tracks(self, track_ids, *, pinned_album_id=None):  # type: ignore[no-untyped-def]
+        self.track_calls.append((list(track_ids), pinned_album_id))
+        return {i: TrackArtworkRefs(track=_ref(), album=_ref()) for i in track_ids}
+
+    async def resolve_for_albums(self, album_ids):  # type: ignore[no-untyped-def]
+        self.album_calls.append(list(album_ids))
+        return {i: _ref() for i in album_ids}
+
+    async def resolve_for_artists(self, artist_ids):  # type: ignore[no-untyped-def]
+        self.artist_calls.append(list(artist_ids))
+        return {i: _ref() for i in artist_ids}
+
+
+def _artwork_client(refs: _FakeRefs) -> httpx.AsyncClient:
+    app = FastAPI()
+    app.include_router(
+        build_search_router(
+            _FakeEngine(),  # type: ignore[arg-type]
+            _FakePermissionStore(),  # type: ignore[arg-type]
+            _FakeExternalSearch(),  # type: ignore[arg-type]
+            artwork=_serving(refs),
+        )
+    )
+    app.dependency_overrides[require_session] = lambda: _SESSION
+    install_error_handlers(app)
+    return httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://testserver")
+
+
+async def test_busqueda_local_lleva_caratula_en_pista_album_y_artista(calls: _Calls) -> None:
+    refs = _EveryIdHasArtwork()
+    async with _artwork_client(refs) as client:
+        body = (await client.get("/api/v1/search", params={"q": "thunderstruck"})).json()
+
+    track = body["tracks"]["on_your_server"][0]
+    for artwork in (
+        track["track"]["artwork"],
+        track["track"]["album"]["artwork"],
+        body["albums"]["on_your_server"][0]["artwork"],
+        body["artists"]["on_your_server"][0]["artwork"],
+    ):
+        assert set(artwork) == {"artwork_id", "state", "blurhash", "inherited", "url", "expires_at"}
+        ticket = parse_qs(urlsplit(artwork["url"]).query)["ticket"][0]
+        claims = verify_media_ticket(
+            _ARTWORK_KEYRING,
+            ticket,
+            expected_resource=MediaResource.ARTWORK,
+            expected_resource_id=artwork["artwork_id"],
+            expected_profile="original",
+            now=_ARTWORK_NOW,
+        )
+        assert (claims.user_id, claims.session_id) == (_USER_ID, _SESSION.session_id)
+    # Una consulta por tipo, y un solo touch con lo servido.
+    assert (len(refs.track_calls), len(refs.album_calls), len(refs.artist_calls)) == (1, 1, 1)
+    assert len(refs.touched) == 1 and len(refs.touched[0]) == 4
+
+
+async def test_busqueda_local_sin_caratula_da_null_y_sin_touch(calls: _Calls) -> None:
+    refs = _FakeRefs()
+    async with _artwork_client(refs) as client:
+        body = (await client.get("/api/v1/search", params={"q": "thunderstruck"})).json()
+
+    track = body["tracks"]["on_your_server"][0]["track"]
+    assert track["artwork"] is None and track["album"]["artwork"] is None
+    assert body["albums"]["on_your_server"][0]["artwork"] is None
+    assert body["artists"]["on_your_server"][0]["artwork"] is None
+    assert refs.touched == []

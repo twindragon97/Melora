@@ -41,6 +41,7 @@ from melora.data.versioned_read import versioned_read
 from melora.identity.permission_store import PermissionStore, UnknownUserError
 from melora.identity.permissions import Permission, Role
 from melora.identity.session_validation import AuthenticatedSession
+from melora.interfaces.http.artwork_serving import ArtworkServing, RequestArtwork, touch_task_of
 from melora.interfaces.http.authentication import require_session
 from melora.interfaces.http.capability import requires_session_only
 from melora.interfaces.http.external_search import (
@@ -121,16 +122,20 @@ def database_unavailable_response(request_id: str | None) -> JSONResponse:
     return response
 
 
-def _local_artist_body(artist: LocalArtistHit) -> dict[str, object]:
+def _local_artist_body(
+    artist: LocalArtistHit, artwork: RequestArtwork | None = None
+) -> dict[str, object]:
     return {
         "id": str(artist.id),
         "name": artist.name,
         "disambiguation": artist.disambiguation,
-        "artwork": None,
+        "artwork": None if artwork is None else artwork.artist_artwork(artist.id),
     }
 
 
-def _local_album_body(album: LocalAlbumHit) -> dict[str, object]:
+def _local_album_body(
+    album: LocalAlbumHit, artwork: RequestArtwork | None = None
+) -> dict[str, object]:
     return {
         "id": str(album.id),
         "title": album.title,
@@ -138,7 +143,7 @@ def _local_album_body(album: LocalAlbumHit) -> dict[str, object]:
         "release_type": album.release_type,
         "edition": album.edition,
         "total_tracks": album.total_tracks,
-        "artwork": None,
+        "artwork": None if artwork is None else artwork.album_artwork(album.id),
         # Añadidos sobre la forma de lista de M6 (§3.1 permite añadir): sin el
         # artista, dos álbumes homónimos son indistinguibles en una búsqueda.
         "primary_artist_id": str(album.primary_artist_id),
@@ -158,13 +163,20 @@ def local_track_row(
     has_own_active_job: bool = True,
     can_reprioritize_own: bool = False,
     download_progress: OwnJobProgress | None = None,
+    artwork: RequestArtwork | None = None,
 ) -> dict[str, object]:
-    """La fila de pista del catálogo de §3.1; la comparte la página externa de álbum (S21)."""
+    """La fila de pista del catálogo de §3.1; la comparte la página externa de álbum (S21).
+
+    Sin `artwork` (historial, playlists, páginas externas: aún sin cablear) las dos
+    carátulas salen a `null`.
+    """
     row = track_list_item_body(
         # No es el `track_id`: ADR-0011 §10.1 (ver `routes/catalog.py`).
         item_id=item_id,
         position=position,
         track=track_object_body(
+            artwork_refs=None if artwork is None else artwork.tracks.get(track.track_id),
+            signer=None if artwork is None else artwork.signer,
             track_id=track.track_id,
             title=track.title,
             artists=track.artists,
@@ -198,6 +210,7 @@ def _local_track_rows(
     metadata: dict[UUID, LocalTrackMetadata],
     permissions: frozenset[Permission],
     user_states: dict[UUID, TrackUserState],
+    artwork: RequestArtwork | None = None,
 ) -> list[dict[str, object]]:
     rows: list[dict[str, object]] = []
     for hit in hits:
@@ -218,6 +231,7 @@ def _local_track_rows(
                 has_own_active_job=hit.has_own_active_job,
                 can_reprioritize_own=hit.can_reprioritize_own,
                 download_progress=hit.download_progress,
+                artwork=artwork,
             )
         )
     return rows
@@ -257,6 +271,7 @@ def merge_artist_sections(
     *,
     browse_ids_of_local: dict[UUID, str],
     catalog_artist_of_browse_id: dict[str, UUID],
+    artwork: RequestArtwork | None = None,
 ) -> tuple[list[dict[str, object]], list[dict[str, object]]]:
     """Un artista, una fila, sin cambiar el contrato (M10 v2 §8.3: aditivo).
 
@@ -283,7 +298,7 @@ def merge_artist_sections(
             continue
         browse_id = browse_ids_of_local.get(hit.id)
         if browse_id is None:
-            on_your_server.append(_local_artist_body(hit))
+            on_your_server.append(_local_artist_body(hit, artwork))
             continue
         inserted.append(
             {"browse_id": browse_id, "name": hit.name, "catalog_artist_id": str(hit.id)}
@@ -341,8 +356,14 @@ def build_search_router(
     engine: AsyncEngine,
     permission_store: PermissionStore,
     external_search: ExternalSearchService,
+    *,
+    artwork: ArtworkServing | None = None,
 ) -> APIRouter:
-    """`external_search` es **una sola instancia por proceso**: el limitador vive en ella."""
+    """`external_search` es **una sola instancia por proceso**: el limitador vive en ella.
+
+    `artwork` (M27 S8b): sin él las carátulas de lo local siguen a `null`. Las de lo
+    externo no son de esta pieza (S9a).
+    """
     router = APIRouter()
 
     @router.get("/api/v1/search", include_in_schema=False, **requires_session_only())
@@ -467,13 +488,28 @@ def build_search_router(
                 return database_unavailable_response(request_id)
             permissions = effective.permissions
 
+        request_artwork: RequestArtwork | None = None
+        if artwork is not None:
+            try:
+                request_artwork = await artwork.load(
+                    session,
+                    track_ids=[hit.track_id for hit in track_hits],
+                    album_ids=[hit.id for hit in album_hits],
+                    artist_ids=[hit.id for hit in artist_hits],
+                )
+            except DatabaseUnavailableError:
+                logger.error("search: carátulas no disponibles (request_id=%s)", request_id)
+                return database_unavailable_response(request_id)
+
         artists_on_server, artists_not_yet = merge_artist_sections(
             artist_hits,
             external_bodies["artists"],
             browse_ids_of_local=browse_ids_of_local,
             catalog_artist_of_browse_id=catalog_artist_of_browse_id,
+            artwork=request_artwork,
         )
         return JSONResponse(
+            background=touch_task_of(artwork, request_artwork),
             status_code=200,
             content={
                 "version": version,
@@ -483,7 +519,7 @@ def build_search_router(
                 "top_result": None,
                 "tracks": {
                     "on_your_server": _local_track_rows(
-                        track_hits, track_metadata, permissions, user_states
+                        track_hits, track_metadata, permissions, user_states, request_artwork
                     ),
                     "not_on_your_server_yet": external_bodies["tracks"],
                 },
@@ -492,7 +528,7 @@ def build_search_router(
                     "not_on_your_server_yet": artists_not_yet,
                 },
                 "albums": {
-                    "on_your_server": [_local_album_body(a) for a in album_hits],
+                    "on_your_server": [_local_album_body(a, request_artwork) for a in album_hits],
                     "not_on_your_server_yet": external_bodies["albums"],
                 },
                 "external": {"status": external.status.value},

@@ -78,14 +78,14 @@ def world(monkeypatch: pytest.MonkeyPatch) -> _World:
             for track_id in track_ids
         }
 
-    async def fake_albums(connection, ids):  # type: ignore[no-untyped-def]
+    async def fake_albums(connection, ids, *, artwork=None):  # type: ignore[no-untyped-def]
         return {
             album_id: {"id": str(album_id), "title": "T", "artist": {"id": "x", "name": "N"}}
             for album_id in ids
             if album_id != _ALBUM_C  # _ALBUM_C: ya no existe
         }
 
-    async def fake_artists(connection, ids):  # type: ignore[no-untyped-def]
+    async def fake_artists(connection, ids, *, artwork=None):  # type: ignore[no-untyped-def]
         return {artist_id: {"id": str(artist_id), "name": "Ar"} for artist_id in ids}
 
     async def fake_playlists(connection, user_id, playlist_ids):  # type: ignore[no-untyped-def]

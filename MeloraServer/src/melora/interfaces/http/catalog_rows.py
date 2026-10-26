@@ -20,6 +20,7 @@ from melora.identity.permission_store import PermissionStore
 from melora.identity.permissions import Permission, Role
 from melora.identity.session_validation import AuthenticatedSession
 from melora.interfaces.http.artist_on_server import ArtistOnServer
+from melora.interfaces.http.artwork_serving import RequestArtwork
 from melora.interfaces.http.local_track_metadata import (
     LocalTrackMetadata,
     load_local_track_metadata,
@@ -72,6 +73,7 @@ def catalog_row(
     item_id: str,
     position: int,
     video_id: str | None,
+    artwork: RequestArtwork | None = None,
 ) -> dict[str, object] | None:
     """La fila de pista del catálogo, única para páginas externas, lookup y `on_your_server`.
 
@@ -94,6 +96,7 @@ def catalog_row(
         has_own_active_job=projection.has_own_active_job,
         can_reprioritize_own=projection.can_reprioritize_own,
         download_progress=projection.download_progress,
+        artwork=artwork,
     )
     row["video_id"] = video_id
     return row
@@ -105,6 +108,7 @@ def on_server_track_rows(
     permissions: frozenset[Permission],
     *,
     item_id_prefix: str,
+    artwork: RequestArtwork | None = None,
 ) -> list[dict[str, object]]:
     """Las filas de «On your server»; una pista sin metadatos visibles no sale."""
     rows = [
@@ -115,6 +119,7 @@ def on_server_track_rows(
             item_id=f"{item_id_prefix}-{position}",
             position=position,
             video_id=found.video_ids.get(track_id),
+            artwork=artwork,
         )
         for position, track_id in enumerate(found.track_ids, start=1)
     ]

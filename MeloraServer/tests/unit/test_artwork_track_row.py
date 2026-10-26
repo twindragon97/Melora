@@ -260,3 +260,67 @@ def test_without_refs_artwork_is_null_and_refs_demand_a_signer() -> None:
     except ValueError:
         return
     raise AssertionError("artwork_refs sin firmante debe fallar")
+
+
+# --- álbumes y artistas (S8b) -------------------------------------------------
+
+
+def _owner_row(prefixes: tuple[str, ...], **links: tuple[uuid.UUID, str]) -> dict[str, object]:
+    row: dict[str, object] = {"owner_id": uuid.uuid4()}
+    for prefix in prefixes:
+        link = links.get(prefix)
+        row[f"{prefix}_id"] = link[0] if link else None
+        row[f"{prefix}_state"] = link[1] if link else None
+        row[f"{prefix}_blurhash"] = None
+        row[f"{prefix}_evicted"] = False
+    return row
+
+
+def test_albums_one_query_alias_in_sql_and_falls_back_to_artist() -> None:
+    own, artist = uuid.uuid4(), uuid.uuid4()
+    rows = [
+        _owner_row(("al", "aa"), al=(own, "available"), aa=(artist, "available")),
+        _owner_row(("al", "aa"), aa=(artist, "pending")),
+        _owner_row(("al", "aa")),
+    ]
+    engine = _Engine(rows)
+    resolved = asyncio.run(
+        ArtworkRefs(engine).resolve_for_albums([row["owner_id"] for row in rows])  # type: ignore[arg-type]
+    )
+    assert len(engine.statements) == 1
+    assert engine.statements[0][0].count("COALESCE(") == 2
+    first, second, third = (resolved[row["owner_id"]] for row in rows)  # type: ignore[index]
+    assert (first.artwork_id, first.inherited) == (own, "none")
+    assert (second.artwork_id, second.inherited) == (artist, "artist")
+    assert third is None
+
+
+def test_artists_one_query_alias_in_sql() -> None:
+    own = uuid.uuid4()
+    rows = [_owner_row(("ar",), ar=(own, "available")), _owner_row(("ar",))]
+    engine = _Engine(rows)
+    resolved = asyncio.run(
+        ArtworkRefs(engine).resolve_for_artists([row["owner_id"] for row in rows])  # type: ignore[arg-type]
+    )
+    assert len(engine.statements) == 1
+    assert engine.statements[0][0].count("COALESCE(") == 1
+    assert resolved[rows[0]["owner_id"]].artwork_id == own  # type: ignore[index]
+    assert resolved[rows[1]["owner_id"]] is None  # type: ignore[index]
+
+
+def test_empty_lists_do_not_query() -> None:
+    engine = _Engine([])
+    refs = ArtworkRefs(engine)
+    asyncio.run(refs.resolve_for_albums([]))
+    asyncio.run(refs.resolve_for_artists([]))
+    assert engine.statements == []
+
+
+def test_pinned_album_uses_that_album_not_the_oldest() -> None:
+    engine = _Engine([])
+    album_id = uuid.uuid4()
+    asyncio.run(ArtworkRefs(engine).resolve_for_tracks([uuid.uuid4()], pinned_album_id=album_id))
+    sql, params = engine.statements[0]
+    assert "al.id = :pinned_album_id" in sql
+    assert "ORDER BY al.release_date" not in sql
+    assert params["pinned_album_id"] == album_id

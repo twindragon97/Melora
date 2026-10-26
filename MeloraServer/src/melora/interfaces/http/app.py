@@ -74,7 +74,9 @@ from melora.interfaces.http.routes.auth import build_auth_router
 from melora.interfaces.http.routes.admin_audit import build_admin_audit_router
 from melora.interfaces.http.routes.admin_settings import build_admin_settings_router
 from melora.interfaces.http.routes.reauth import build_reauth_router
+from melora.interfaces.http.artwork_serving import ArtworkServing
 from melora.interfaces.http.routes.catalog import build_catalog_router
+from melora.media.artwork_refs import ArtworkRefs
 from melora.interfaces.http.routes.library import (
     LIBRARY_PATH,
     LIBRARY_WRITE_BODY_LIMIT_BYTES,
@@ -563,8 +565,11 @@ def create_app(
     app.include_router(build_refresh_router(refresh_service, refresh_session_rate_limiter))
     app.include_router(build_sessions_router(session_service, session_mutation_rate_limiter))
     app.include_router(build_me_router(permission_store, profile_reader))
+    # M27 S8b: el llavero se resuelve aquí porque las rutas de lista firman carátulas.
+    keyring_provider = (lambda: keyring) if keyring is not None else _lazy_keyring()
+    artwork_serving = ArtworkServing(ArtworkRefs(app_engine), keyring_provider)
     app.include_router(
-        build_catalog_router(catalog_store, permission_store, app_engine)
+        build_catalog_router(catalog_store, permission_store, app_engine, artwork=artwork_serving)
     )
     app.include_router(
         build_matching_router(resolution_service, resolution_rate_limiter)
@@ -575,13 +580,15 @@ def create_app(
         LazyCatalogProvider(shared_provider_factory), load_external_search_settings()
     )
     app.include_router(
-        build_search_router(app_engine, permission_store, external_search_service)
+        build_search_router(
+            app_engine, permission_store, external_search_service, artwork=artwork_serving
+        )
     )
     app.include_router(build_recent_searches_router(app_engine))
     # M8 S4.
     app.include_router(build_history_router(app_engine, permission_store))
     # M8 S5.
-    app.include_router(build_recently_played_router(app_engine))
+    app.include_router(build_recently_played_router(app_engine, artwork=artwork_serving))
     # M9 S3.
     app.include_router(
         build_playlists_router(
@@ -597,7 +604,9 @@ def create_app(
         limit_per_minute=load_library_write_rate_limit_per_minute()
     )
     app.include_router(
-        build_library_router(app_engine, library_write_rate_limiter, permission_store)
+        build_library_router(
+            app_engine, library_write_rate_limiter, permission_store, artwork=artwork_serving
+        )
     )
     # M10 S16. Mismo limitador de escritura que la biblioteca y mismo cupo del proveedor.
     app.include_router(
@@ -730,7 +739,6 @@ def create_app(
             is_development=resolved_settings.is_development
         ),
     )
-    keyring_provider = (lambda: keyring) if keyring is not None else _lazy_keyring()
     app.include_router(
         build_media_tickets_router(
             PlayableAssets(app_engine), ArtworkStates(app_engine), keyring_provider

@@ -56,6 +56,7 @@ from melora.data.versioned_read import versioned_read
 from melora.identity.permission_store import PermissionStore, UnknownUserError
 from melora.identity.permissions import Permission, Role
 from melora.identity.session_validation import AuthenticatedSession
+from melora.interfaces.http.artwork_serving import ArtworkServing, RequestArtwork, touch_task_of
 from melora.interfaces.http.authentication import require_session
 from melora.interfaces.http.capability import requires_permission, requires_session_only
 from melora.interfaces.http.follow_identity import (
@@ -167,6 +168,7 @@ def liked_tracks_body(
     user_states: dict[UUID, TrackUserState],
     bulk_info: ListBulkInfo,
     all_liked_track_ids: list[UUID],
+    artwork: RequestArtwork | None = None,
 ) -> dict[str, object]:
     """Sobre de Liked Songs (§2.2.2). Sin metadatos (la FK `RESTRICT` lo impide salvo carrera) se omite."""
     items: list[dict[str, object]] = []
@@ -191,6 +193,7 @@ def liked_tracks_body(
                     has_own_active_job=projection.has_own_active_job,
                     can_reprioritize_own=projection.can_reprioritize_own,
                     download_progress=projection.download_progress,
+                    artwork=artwork,
                 ),
             }
         )
@@ -221,6 +224,7 @@ def saved_albums_body(
     page: list[SavedAlbum],
     next_cursor: str | None,
     cards: dict[UUID, AlbumWithPrimaryArtist],
+    artwork: RequestArtwork | None = None,
 ) -> dict[str, object]:
     """Sobre de álbumes guardados (§2.2.2). Sin metadatos (la FK `RESTRICT` lo impide salvo carrera) se omite."""
     items: list[dict[str, object]] = []
@@ -238,8 +242,7 @@ def saved_albums_body(
                     "release_date": release_date.isoformat() if release_date else None,
                     "release_type": card.album.release_type,
                     "total_tracks": card.album.total_tracks,
-                    # Sin tabla de carátulas (D-98): el campo existe y viaja vacío.
-                    "artwork": None,
+                    "artwork": None if artwork is None else artwork.album_artwork(saved.album_id),
                     "primary_artist": {"id": str(card.artist_id), "name": card.artist_name},
                 },
             }
@@ -251,6 +254,7 @@ def followed_artists_body(
     page: list[FollowedArtist],
     next_cursor: str | None,
     artists: dict[UUID, ArtistSummary],
+    artwork: RequestArtwork | None = None,
 ) -> dict[str, object]:
     """Sobre de artistas seguidos (§2.2.2). Sin metadatos (FK `RESTRICT`) se omite."""
     items: list[dict[str, object]] = []
@@ -261,7 +265,11 @@ def followed_artists_body(
         items.append(
             {
                 "followed_at": format_contract_timestamp(followed.followed_at),
-                "artist": {"id": str(artist.id), "name": artist.name, "artwork": None},
+                "artist": {
+                    "id": str(artist.id),
+                    "name": artist.name,
+                    "artwork": None if artwork is None else artwork.artist_artwork(artist.id),
+                },
                 "album_count": followed.album_count,
             }
         )
@@ -307,8 +315,27 @@ def build_library_router(
     engine: AsyncEngine,
     write_rate_limiter: RefreshSessionRateLimiter,
     permission_store: PermissionStore,
+    *,
+    artwork: ArtworkServing | None = None,
 ) -> APIRouter:
+    """`artwork` (M27 S8b): sin él las carátulas siguen a `null`."""
     router = APIRouter()
+
+    async def load_artwork(
+        session: AuthenticatedSession,
+        *,
+        track_ids: list[UUID] | None = None,
+        album_ids: list[UUID] | None = None,
+        artist_ids: list[UUID] | None = None,
+    ) -> RequestArtwork | None:
+        if artwork is None:
+            return None
+        return await artwork.load(
+            session,
+            track_ids=track_ids or (),
+            album_ids=album_ids or (),
+            artist_ids=artist_ids or (),
+        )
 
     def _throttled(session: AuthenticatedSession, request_id: str | None) -> JSONResponse | None:
         allowed, retry_after_s = write_rate_limiter.hit(str(session.user_id))
@@ -382,6 +409,7 @@ def build_library_router(
                 permissions = (
                     await permission_store.load(session.user_id, Role(session.role))
                 ).permissions
+            request_artwork = await load_artwork(session, track_ids=track_ids)
         except InvalidCursorError:
             return _invalid_query_response(request_id, "El cursor de paginación no es válido.")
         except UnknownUserError:
@@ -409,8 +437,13 @@ def build_library_router(
             user_states,
             bulk_info,
             all_liked_track_ids,
+            request_artwork,
         )
-        return JSONResponse(status_code=200, content={"version": version, **body})
+        return JSONResponse(
+            status_code=200,
+            content={"version": version, **body},
+            background=touch_task_of(artwork, request_artwork),
+        )
 
     @router.get(_CONTAINS_PATH, include_in_schema=False, **requires_session_only())
     async def get_tracks_contains(
@@ -504,6 +537,9 @@ def build_library_router(
                 cards = await load_albums_with_primary_artist(
                     connection, [saved.album_id for saved in page]
                 )
+            request_artwork = await load_artwork(
+                session, album_ids=[saved.album_id for saved in page]
+            )
         except InvalidCursorError:
             return _invalid_query_response(request_id, "El cursor de paginación no es válido.")
         except (OSError, SQLAlchemyError, DatabaseUnavailableError):
@@ -512,7 +548,11 @@ def build_library_router(
         next_cursor = (
             encode_cursor(page[-1].saved_at, page[-1].album_id) if len(fetched) > limit else None
         )
-        return JSONResponse(status_code=200, content=saved_albums_body(page, next_cursor, cards))
+        return JSONResponse(
+            status_code=200,
+            content=saved_albums_body(page, next_cursor, cards, request_artwork),
+            background=touch_task_of(artwork, request_artwork),
+        )
 
     @router.get(_ARTISTS_PATH, include_in_schema=False, **requires_session_only())
     async def get_followed_artists(
@@ -534,6 +574,9 @@ def build_library_router(
                 artists = await load_artist_summaries(
                     connection, [followed.artist_id for followed in page]
                 )
+            request_artwork = await load_artwork(
+                session, artist_ids=[followed.artist_id for followed in page]
+            )
         except InvalidCursorError:
             return _invalid_query_response(request_id, "El cursor de paginación no es válido.")
         except (OSError, SQLAlchemyError, DatabaseUnavailableError):
@@ -545,7 +588,9 @@ def build_library_router(
             else None
         )
         return JSONResponse(
-            status_code=200, content=followed_artists_body(page, next_cursor, artists)
+            status_code=200,
+            content=followed_artists_body(page, next_cursor, artists, request_artwork),
+            background=touch_task_of(artwork, request_artwork),
         )
 
     @router.put(
