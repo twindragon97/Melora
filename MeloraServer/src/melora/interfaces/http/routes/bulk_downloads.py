@@ -35,6 +35,7 @@ from melora.acquisition.bulk_service import (
 from melora.acquisition.models import BulkSourceKind
 from melora.identity.permissions import Permission
 from melora.identity.session_validation import AuthenticatedSession
+from melora.interfaces.http.artwork_serving import ArtworkServing
 from melora.interfaces.http.authentication import require_session
 from melora.interfaces.http.bulk_reader import BulkReader
 from melora.interfaces.http.capability import requires_permission, requires_session_only
@@ -156,8 +157,12 @@ def _nothing_missing_summary(counts: BulkCounts) -> dict[str, int]:
     }
 
 
-def _external_track(candidate: CandidateTrack) -> ExternalBulkTrack:
-    """`thumbnail` es `null`: el proveedor no da carátula por pista del álbum."""
+def _external_track(candidate: CandidateTrack, artwork_id: uuid.UUID | None) -> ExternalBulkTrack:
+    """`thumbnail` es `null`: el proveedor no da carátula por pista del álbum.
+
+    `artwork_id` es la carátula del álbum, registrada por el servidor a partir de las
+    imágenes que leyó del proveedor (M27 S9c); nunca viene del cliente.
+    """
     return ExternalBulkTrack(
         video_id=candidate.video_id,
         display_snapshot={
@@ -165,12 +170,14 @@ def _external_track(candidate: CandidateTrack) -> ExternalBulkTrack:
             "artists": [artist.name for artist in candidate.artists],
             "duration": None if candidate.duration_s is None else candidate.duration_s * 1000,
             "thumbnail": None,
+            "artwork_id": None if artwork_id is None else str(artwork_id),
         },
     )
 
 
 async def _external_snapshot(
     external_search: ExternalSearchService,
+    artwork: ArtworkServing | None,
     *,
     user_id: uuid.UUID,
     browse_id: str,
@@ -183,8 +190,14 @@ async def _external_snapshot(
         return _provider_unavailable_response(request_id)
     if fetched.album is None:
         return _not_found_response(request_id, "No hay ningún álbum externo con ese identificador.")
+    # Una sola carátula para todo el álbum, registrada fuera de la transacción de `create_bulk`.
+    artwork_id = (
+        None
+        if artwork is None
+        else await artwork.register_source(fetched.album.images, "cover")
+    )
     return [
-        _external_track(candidate)
+        _external_track(candidate, artwork_id)
         for candidate in fetched.album.tracks
         if candidate.video_type in ALLOWED_VIDEO_TYPES
     ]
@@ -196,6 +209,7 @@ def build_bulk_downloads_router(
     external_search: ExternalSearchService,
     create_rate_limiter: RefreshSessionRateLimiter,
     cancel_rate_limiter: RefreshSessionRateLimiter,
+    artwork: ArtworkServing | None = None,
 ) -> APIRouter:
     """`create_rate_limiter` lo comparten `POST` y `preview` (10/min); el de
     `cancel` es propio (30/min). Los límites los fija `app.py`.
@@ -219,7 +233,7 @@ def build_bulk_downloads_router(
                 request_id=request_id,
             )
         tracks = await _external_snapshot(
-            external_search, user_id=user_id, browse_id=browse_id, request_id=request_id
+            external_search, artwork, user_id=user_id, browse_id=browse_id, request_id=request_id
         )
         if isinstance(tracks, JSONResponse):
             return tracks

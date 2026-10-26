@@ -22,6 +22,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import timezone
 from enum import StrEnum
+from uuid import UUID
 
 from melora.acquisition.models import (
     MATCHING_DEFERRED_REASONS,
@@ -506,13 +507,7 @@ def artwork_object(ref: ArtworkRef | None, signer: ArtworkSigner) -> dict[str, o
     """
     if ref is None:
         return None
-    url: str | None = None
-    expires_at: str | None = None
-    if ref.state != "unavailable":
-        ticket, expiry = signer.sign(ref.artwork_id)
-        url = artwork_url(ref.artwork_id, ticket)
-        # Mismo formato que la renovación (`routes/media_tickets.py`): el ticket va en segundos.
-        expires_at = expiry.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
+    url, expires_at = artwork_url_fields(ref.artwork_id, ref.state, signer)
     return {
         "artwork_id": str(ref.artwork_id),
         "state": ref.state,
@@ -521,6 +516,20 @@ def artwork_object(ref: ArtworkRef | None, signer: ArtworkSigner) -> dict[str, o
         "url": url,
         "expires_at": expires_at,
     }
+
+
+def artwork_url_fields(
+    artwork_id: UUID, state: str, signer: ArtworkSigner
+) -> tuple[str | None, str | None]:
+    """`(url, expires_at)` firmados para la sesión del `signer`; `(None, None)` en `unavailable`."""
+    if state == "unavailable":
+        return None, None
+    ticket, expiry = signer.sign(artwork_id)
+    # Mismo formato que la renovación (`routes/media_tickets.py`): el ticket va en segundos.
+    return (
+        artwork_url(artwork_id, ticket),
+        expiry.astimezone(timezone.utc).isoformat().replace("+00:00", "Z"),
+    )
 
 
 def _album_object(

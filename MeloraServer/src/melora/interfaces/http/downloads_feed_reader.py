@@ -32,15 +32,25 @@ from melora.interfaces.http.local_track_metadata import load_local_track_metadat
 from melora.interfaces.http.local_track_search import load_track_projections
 from melora.interfaces.http.routes.downloads import download_row_bodies, download_summary_body
 from melora.matching import store as matching_store
+from melora.media.artwork_refs import ArtworkRefs
 from melora.realtime.downloads_delta import RowBody, RowKey
 from melora.realtime.hub import DownloadsReading
 from melora.realtime.progress_cache import ProgressCache
 
 
 class DownloadsFeedReader:
-    def __init__(self, engine: AsyncEngine, progress_cache: ProgressCache | None) -> None:
+    def __init__(
+        self,
+        engine: AsyncEngine,
+        progress_cache: ProgressCache | None,
+        artwork_refs: ArtworkRefs | None = None,
+    ) -> None:
+        """`artwork_refs`: resuelve las carátulas de las filas externas (M27 S9c). Sin él
+        esas filas salen con `artwork: null`. Las filas del *hub* van **sin firmar**: cada
+        stream firma las suyas (`routes/events.py`)."""
         self._engine = engine
         self._progress_cache = progress_cache
+        self._artwork_refs = artwork_refs
         self._bulk_reader = BulkReader(engine)
 
     async def read_versions(self, user_ids: list[uuid.UUID]) -> dict[uuid.UUID, int]:
@@ -96,11 +106,20 @@ class DownloadsFeedReader:
                 connection,
                 sorted({row.track_id for row in rows if row.track_id is not None}, key=str),
             )
+        artwork_ids = list(
+            dict.fromkeys(row.artwork_id for row in rows if row.artwork_id is not None)
+        )
+        artwork_refs = (
+            await self._artwork_refs.resolve_for_artwork_ids(artwork_ids)
+            if self._artwork_refs is not None and artwork_ids
+            else {}
+        )
         bodies = download_row_bodies(
             rows,
             track_metadata=track_metadata,
             job_attempts=attempts,
             progress_cache=self._progress_cache,
+            artwork_refs=artwork_refs,
         )
         return DownloadsReading(
             version=version,

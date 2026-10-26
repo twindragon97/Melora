@@ -110,6 +110,25 @@ class ArtworkServing:
         self._keyring_provider = keyring_provider
         self._clock = clock or (lambda: datetime.now(timezone.utc))
 
+    def signer_for(self, session: AuthenticatedSession) -> ArtworkSigner:
+        """El firmante de esa sesión con la hora de ahora. Un stream largo pide uno por trama
+        para que `expires_at` sea honesto.
+
+        Sin llavero no se puede firmar: `DatabaseUnavailableError` (503 en las rutas). Nunca se
+        registra la excepción: puede nombrar rutas de claves.
+        """
+        try:
+            keyring = self._keyring_provider()
+        except ConfigurationError as exc:
+            logger.error("artwork: llavero no disponible")
+            raise DatabaseUnavailableError("El servidor no puede firmar carátulas.") from exc
+        return ArtworkSigner(
+            user_id=session.user_id,
+            session_id=session.session_id,
+            keyring=keyring,
+            now=self._clock(),
+        )
+
     async def load(
         self,
         session: AuthenticatedSession,
@@ -135,17 +154,7 @@ class ArtworkServing:
         se responde con carátulas a `null` como si no hubiera. Nunca se registra la
         excepción: puede nombrar rutas de claves.
         """
-        try:
-            keyring = self._keyring_provider()
-        except ConfigurationError as exc:
-            logger.error("artwork: llavero no disponible")
-            raise DatabaseUnavailableError("El servidor no puede firmar carátulas.") from exc
-        signer = ArtworkSigner(
-            user_id=session.user_id,
-            session_id=session.session_id,
-            keyring=keyring,
-            now=self._clock(),
-        )
+        signer = self.signer_for(session)
         tracks = (
             await self._refs.resolve_for_tracks(track_ids, pinned_album_id=pinned_album_id)
             if track_ids

@@ -26,6 +26,11 @@ RowBody = Mapping[str, object]
 #: la fila.
 PROGRESS_FIELDS = frozenset({"bytes_done", "bytes_total", "percent", "speed_bps", "eta_s", "progress_seq"})
 
+#: Campos de `display_snapshot.artwork` que dependen de la sesión y del reloj (M27 R-M5): cada
+#: firma lleva un *nonce*, así que compararlos haría un upsert por cada lectura. El cambio que
+#: importa es el de `artwork_id`, `state` o `blurhash`.
+SIGNED_ARTWORK_FIELDS = frozenset({"url", "expires_at"})
+
 #: `row_state` de una fila salida de la que no se sabe nada más (una fila
 #: externa sin pista): la misma respuesta que da la escalera de disponibilidad
 #: cuando no hay solicitud propia ni audio.
@@ -73,8 +78,18 @@ def compute_delta(
 def _differs(previous: RowBody | None, current: RowBody) -> bool:
     if previous is None:
         return True
-    return _without_progress(previous) != _without_progress(current)
+    return _comparable(previous) != _comparable(current)
 
 
-def _without_progress(body: RowBody) -> dict[str, object]:
-    return {name: value for name, value in body.items() if name not in PROGRESS_FIELDS}
+def _comparable(body: RowBody) -> dict[str, object]:
+    comparable = {name: value for name, value in body.items() if name not in PROGRESS_FIELDS}
+    snapshot = comparable.get("display_snapshot")
+    if isinstance(snapshot, Mapping) and isinstance(snapshot.get("artwork"), Mapping):
+        artwork = snapshot["artwork"]
+        comparable["display_snapshot"] = {
+            **snapshot,
+            "artwork": {
+                name: value for name, value in artwork.items() if name not in SIGNED_ARTWORK_FIELDS
+            },
+        }
+    return comparable

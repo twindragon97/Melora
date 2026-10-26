@@ -403,6 +403,7 @@ async def test_album_externo_foto_filtrada_por_video_type_y_en_orden() -> None:
         "artists": ["Artista"],
         "duration": 200_000,
         "thumbnail": None,
+        "artwork_id": None,
     }
     assert tracks[1].display_snapshot["duration"] is None  # type: ignore[index]
 

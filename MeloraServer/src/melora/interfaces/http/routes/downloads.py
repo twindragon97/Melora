@@ -70,7 +70,10 @@ from melora.interfaces.http.download_rows import (
     DownloadRowState,
     merge_download_rows,
 )
+from melora.interfaces.http.artwork_serving import ArtworkServing, touch_task_of
+from melora.interfaces.http.download_artwork import sign_row_bodies, unsigned_artwork
 from melora.interfaces.http.local_track_metadata import LocalTrackMetadata
+from melora.media.artwork_refs import ArtworkRef
 from melora.identity.session_validation import AuthenticatedSession
 from melora.interfaces.http.authentication import require_session
 from melora.interfaces.http.capability import requires_permission
@@ -216,8 +219,12 @@ def _download_list_row_body(
     row: DownloadRow,
     track_metadata: Mapping[UUID, LocalTrackMetadata],
     progress: JobProgress | None = None,
+    artwork_refs: Mapping[UUID, ArtworkRef] | None = None,
 ) -> dict[str, object]:
     """Una fila de `GET /me/downloads` (M14 S8). Aditiva sobre `_download_body`.
+
+    Las filas externas llevan `display_snapshot.artwork` **sin firmar** (M27 S9c): quien
+    sirve la fila a una sesión la firma después (`download_artwork.sign_row_bodies`).
 
     Las once claves heredadas conservan su nombre y significado: `state` sigue
     siendo el `JobState` crudo (en filas sin job, el más parecido, para no
@@ -262,7 +269,10 @@ def _download_list_row_body(
     body["bulk_id"] = None if row.bulk_id is None else str(row.bulk_id)
     body["queue_wait"] = None if row.queue_wait is None else row.queue_wait.value
     if row.display_snapshot is not None:
-        body["display_snapshot"] = row.display_snapshot
+        ref = None
+        if row.artwork_id is not None and artwork_refs is not None:
+            ref = artwork_refs.get(row.artwork_id)
+        body["display_snapshot"] = {**row.display_snapshot, "artwork": unsigned_artwork(ref)}
     else:
         metadata = None if row.track_id is None else track_metadata.get(row.track_id)
         body["display_snapshot"] = (
@@ -277,8 +287,11 @@ def download_row_bodies(
     track_metadata: Mapping[UUID, LocalTrackMetadata],
     job_attempts: Mapping[UUID, JobAttempts],
     progress_cache: ProgressCache | None,
+    artwork_refs: Mapping[UUID, ArtworkRef] | None = None,
 ) -> list[dict[str, object]]:
     """Las filas de `view=rows` con el progreso de memoria proyectado (S7a).
+
+    `artwork_refs`: carátulas resueltas por el id pedido (`RequestArtwork.by_id`).
 
     Las comparten `GET /me/downloads` y la relectura del hub de tiempo real
     (`downloads_feed_reader`), para que ambos canales digan lo mismo de una fila.
@@ -296,7 +309,7 @@ def download_row_bodies(
             discard_settled_notice(
                 progress_cache, job_id=row.job.job_id, state=row.job.state, attempts=attempts
             )
-        bodies.append(_download_list_row_body(row, track_metadata, progress))
+        bodies.append(_download_list_row_body(row, track_metadata, progress, artwork_refs))
     return bodies
 
 
@@ -523,6 +536,7 @@ def build_downloads_router(
     rate_limiter: RefreshSessionRateLimiter,
     load_track_metadata: TrackMetadataLoader,
     progress_cache: ProgressCache | None = None,
+    artwork: ArtworkServing | None = None,
 ) -> APIRouter:
     """Las tres rutas de descarga de M13.
 
@@ -624,6 +638,15 @@ def build_downloads_router(
             track_metadata = await load_track_metadata(
                 sorted({row.track_id for row in rows if row.track_id is not None}, key=str)
             )
+            artwork_ids = list(
+                dict.fromkeys(row.artwork_id for row in rows if row.artwork_id is not None)
+            )
+            # Sin ids no hace falta firmante: la petición no depende del llavero.
+            request_artwork = (
+                await artwork.load(session, artwork_ids=artwork_ids)
+                if artwork is not None and artwork_ids
+                else None
+            )
         except DatabaseUnavailableError:
             logger.error(
                 "downloads.list: base de datos no disponible (request_id=%s)",
@@ -636,7 +659,10 @@ def build_downloads_router(
             track_metadata=track_metadata,
             job_attempts=sources.attempts,
             progress_cache=progress_cache,
+            artwork_refs={} if request_artwork is None else request_artwork.by_id,
         )
+        if request_artwork is not None:
+            items = sign_row_bodies(items, request_artwork.signer)
         return JSONResponse(
             status_code=200,
             content={
@@ -645,6 +671,7 @@ def build_downloads_router(
                 "items": items,
                 "summary": download_summary_body(rows),
             },
+            background=touch_task_of(artwork, request_artwork),
         )
 
     @router.get(

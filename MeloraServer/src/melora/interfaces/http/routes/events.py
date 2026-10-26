@@ -30,16 +30,20 @@ from fastapi.sse import EventSourceResponse, ServerSentEvent
 
 from melora.identity.permissions import Permission
 from melora.identity.session_validation import AuthenticatedSession
+from melora.interfaces.http.artwork_serving import ArtworkServing
 from melora.interfaces.http.authentication import require_session
 from melora.interfaces.http.capability import requires_permission
+from melora.interfaces.http.download_artwork import sign_downloads_event
+from melora.platform.errors import DatabaseUnavailableError
 from melora.realtime.event_stream import (
     MIN_TTL_FOR_SNAPSHOT_SECONDS,
     REVALIDATION_INTERVAL_SECONDS,
+    StreamFrame,
     StreamLiveness,
     envelope_json,
     supervise_event_stream,
 )
-from melora.realtime.hub import HubRegistry
+from melora.realtime.hub import DOWNLOADS_CHANGED, DOWNLOADS_SNAPSHOT, HubRegistry
 from melora.realtime.stream_registry import (
     MAX_STREAMS_PER_PROCESS,
     MAX_STREAMS_PER_USER,
@@ -47,6 +51,27 @@ from melora.realtime.stream_registry import (
     StreamRegistry,
     StreamTicket,
 )
+
+
+_ROW_FRAME_TYPES = frozenset({DOWNLOADS_SNAPSHOT, DOWNLOADS_CHANGED})
+
+
+def _signed_for_stream(
+    frame: StreamFrame, artwork: ArtworkServing | None, session: AuthenticatedSession
+) -> StreamFrame:
+    """Copia de la trama con las carátulas firmadas para la sesión del stream.
+
+    El evento del *hub* es el mismo objeto para todos los streams del usuario y es la base
+    del delta siguiente, así que nunca se firma en el sitio. Sin llavero el stream sigue:
+    las filas salen sin URL y el cliente recurre a la renovación (§1.8).
+    """
+    if artwork is None or frame.type not in _ROW_FRAME_TYPES:
+        return frame
+    try:
+        signer = artwork.signer_for(session)
+    except DatabaseUnavailableError:
+        return frame
+    return StreamFrame(frame.type, sign_downloads_event(frame.data, signer))
 
 
 def build_events_router(
@@ -59,9 +84,13 @@ def build_events_router(
     registry: StreamRegistry | None = None,
     shutdown_event: Event | None = None,
     min_ttl_for_snapshot_seconds: float = MIN_TTL_FOR_SNAPSHOT_SECONDS,
+    artwork: ArtworkServing | None = None,
 ) -> APIRouter:
     """`now`, el intervalo y los límites se inyectan en las pruebas; en
     producción, los del núcleo.
+
+    `artwork` firma, en cada trama de filas y con la sesión de **este** stream, la URL de
+    `display_snapshot.artwork` (M27 S9c). Sin él las filas salen sin URL.
 
     `registry` lo construye quien necesite verlo desde fuera (`create_app` lo
     deja en `app.state.stream_registry`); `shutdown_event` es el apagado del
@@ -115,6 +144,9 @@ def build_events_router(
             revalidation_interval_seconds=revalidation_interval_seconds,
             min_ttl_for_snapshot_seconds=min_ttl_for_snapshot_seconds,
         ):
-            yield ServerSentEvent(event=frame.type, raw_data=envelope_json(frame, clock()))
+            yield ServerSentEvent(
+                event=frame.type,
+                raw_data=envelope_json(_signed_for_stream(frame, artwork, session), clock()),
+            )
 
     return router

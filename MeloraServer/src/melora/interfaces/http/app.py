@@ -498,7 +498,9 @@ def create_app(
         settings=resolved_settings,
         engine=app_engine,
         enabled=load_realtime_enabled(),
-        build_reader=lambda progress_cache: DownloadsFeedReader(app_engine, progress_cache),
+        build_reader=lambda progress_cache: DownloadsFeedReader(
+            app_engine, progress_cache, ArtworkRefs(app_engine)
+        ),
     )
     password_hasher = Argon2PasswordHasher(load_password_hashing_settings())
     login_service = _build_login_service(app_engine, password_hasher)
@@ -655,6 +657,7 @@ def create_app(
             download_rate_limiter,
             load_download_track_metadata,
             app.state.realtime.progress_cache,
+            artwork=artwork_serving,
         )
     )
     # M19 S9a. Comparte el motor de la aplicación.
@@ -663,6 +666,7 @@ def create_app(
             EventStreamLiveness(engine=app_engine, touch_last_seen=session_validator.touch_last_seen),
             registry=app.state.stream_registry,
             shutdown_event=app.state.shutdown_event,
+            artwork=artwork_serving,
         )
     )
     # M7 S18 (1/2). Limitador propio de 10/min, no el de 30/min de
@@ -695,6 +699,7 @@ def create_app(
             external_search_service,
             RefreshSessionRateLimiter(limit_per_minute=_BULK_DOWNLOAD_CREATE_RATE_LIMIT_PER_MINUTE),
             RefreshSessionRateLimiter(limit_per_minute=_BULK_DOWNLOAD_CANCEL_RATE_LIMIT_PER_MINUTE),
+            artwork=artwork_serving,
         )
     )
     # M15 S6b2. S7a engancha `pause`/`resume` a este mismo limitador.

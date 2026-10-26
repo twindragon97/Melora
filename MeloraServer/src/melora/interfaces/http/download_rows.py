@@ -25,6 +25,7 @@ from enum import StrEnum
 from melora.acquisition.bulk_store import BulkItemSnapshot
 from melora.acquisition.models import JobState, RequesterState, is_paused_by_you
 from melora.acquisition.store import FailedJob, InstanceWaitState, OwnDownloadSnapshot
+from melora.interfaces.http.download_artwork import parse_snapshot_artwork_id
 from melora.interfaces.http.track_row import (
     OwnBatchItemPhase,
     RowRung,
@@ -105,6 +106,9 @@ class DownloadRow:
     #: Lote al que pertenece un item diferido (ADR-0028 §5.1: se rota por
     #: `bulk_id` + `track_id`); `None` en toda fila que no sea diferida.
     bulk_id: uuid.UUID | None = None
+    #: Carátula guardada en el jsonb del item externo (M27 S9c, R-L5). Interno, no se
+    #: serializa: la fila lleva el objeto resuelto, nunca este id.
+    artwork_id: uuid.UUID | None = None
 
     @property
     def is_paused_by_you(self) -> bool:
@@ -224,7 +228,13 @@ def _row_from_batch_item(item: BulkItemSnapshot) -> tuple[RowRung, DownloadRow] 
         track_id=item.track_id,
         variant_key=item.variant_key,
         external_video_id=item.external_video_id,
-        display_snapshot=dict(item.display_snapshot) if is_external else None,
+        # El `artwork_id` del jsonb se saca de la copia que sale al cliente (R-L5).
+        display_snapshot=(
+            {name: value for name, value in item.display_snapshot.items() if name != "artwork_id"}
+            if is_external
+            else None
+        ),
+        artwork_id=parse_snapshot_artwork_id(item.display_snapshot) if is_external else None,
         job=None,
         resolution_id=item.resolution_id if row_state is DownloadRowState.NEEDS_PICK else None,
         failure_reason=None,

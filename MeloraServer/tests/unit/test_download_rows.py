@@ -316,7 +316,7 @@ def test_fila_externa_lleva_display_snapshot_y_nunca_track() -> None:
     )
     body = _download_list_row_body(row, {})
     assert "track" not in body
-    assert body["display_snapshot"] == snapshot
+    assert body["display_snapshot"] == {**snapshot, "artwork": None}
     assert body["external_video_id"] == "vid"
     assert body["track_id"] is None
     assert body["row_state"] == "matching"
