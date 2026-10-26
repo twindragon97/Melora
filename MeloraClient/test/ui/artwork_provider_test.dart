@@ -227,6 +227,54 @@ void main() {
       expect(await small.read(_otherId, 'thumb'), isNotNull);
     });
 
+    test('un pase de poda que falla no envenena los siguientes', () async {
+      int calls = 0;
+      final ArtworkDiskCache small = ArtworkDiskCache(
+        directory: cache.directory,
+        profiles: _profiles,
+        maxBytes: 15,
+        deleteFile: (File file) async {
+          if (calls++ == 0) throw StateError('fallo de la primera poda');
+          await file.delete();
+        },
+      );
+      final Uint8List ten = Uint8List(10);
+      await small.write(_id, 'thumb', ten);
+      // Este pase supera el tope, intenta borrar y el borrado revienta.
+      await small.write(_id, 'medium', ten);
+      expect(await small.read(_id, 'medium'), isNotNull);
+
+      // El pase siguiente sí poda.
+      await small.write(_otherId, 'thumb', ten);
+      expect(calls, greaterThan(1));
+      final int files = cache.directory
+          .listSync()
+          .whereType<File>()
+          .where((File f) => !f.path.contains('.tmp-'))
+          .length;
+      expect(files, 1);
+    });
+
+    test('un fichero que desaparece durante la poda se tolera', () async {
+      final ArtworkDiskCache small = ArtworkDiskCache(
+        directory: cache.directory,
+        profiles: _profiles,
+        maxBytes: 15,
+        deleteFile: (File file) async {
+          await file.delete();
+          throw PathNotFoundException(file.path, const OSError('gone', 2));
+        },
+      );
+      final Uint8List ten = Uint8List(10);
+      await small.write(_id, 'thumb', ten);
+      await File(
+        '${small.directory.path}/$_id-thumb',
+      ).setLastModified(DateTime(2020));
+      await small.write(_id, 'medium', ten);
+      expect(await small.read(_id, 'medium'), isNotNull);
+      expect(await small.read(_id, 'thumb'), isNull);
+    });
+
     test('clear vacía la caché', () async {
       await cache.write(_id, 'thumb', Uint8List(4));
       await cache.clear();

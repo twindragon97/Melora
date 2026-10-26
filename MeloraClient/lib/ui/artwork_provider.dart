@@ -41,7 +41,15 @@ class ArtworkDiskCache {
     required this.directory,
     required Set<String> profiles,
     this.maxBytes = artworkCacheMaxBytes,
-  }) : profiles = Set<String>.unmodifiable(profiles);
+    @visibleForTesting Future<void> Function(File file)? deleteFile,
+  }) : profiles = Set<String>.unmodifiable(profiles),
+       _deleteFile = deleteFile ?? _deleteFromDisk;
+
+  static Future<void> _deleteFromDisk(File file) async {
+    await file.delete();
+  }
+
+  final Future<void> Function(File file) _deleteFile;
 
   final Directory directory;
 
@@ -94,8 +102,17 @@ class ArtworkDiskCache {
 
   /// Desaloja los menos usados hasta caber en [maxBytes]. Se serializa para
   /// que dos escrituras seguidas no cuenten dos veces lo mismo.
+  ///
+  /// Un pase que falla (fichero ocupado, `clear()` concurrente...) se anota y
+  /// no envenena la cola: los bytes ya están escritos y el pase siguiente
+  /// vuelve a intentarlo, así que nunca se propaga a `write` ni a `load`.
   Future<void> trim() {
-    _trimming = _trimming.then((_) => _trimNow());
+    _trimming = _trimming.then((_) => _trimNow()).catchError((
+      Object error,
+      StackTrace stack,
+    ) {
+      debugPrint('ArtworkDiskCache: la poda falló: $error');
+    });
     return _trimming;
   }
 
@@ -108,13 +125,25 @@ class ArtworkDiskCache {
       if (entity is! File) continue;
       if (entity.path.contains(_tempMarker)) continue;
       final FileStat stat = await entity.stat();
+      if (stat.type == FileSystemEntityType.notFound) continue;
       entries.add((file: entity, size: stat.size, used: stat.modified));
       total += stat.size;
     }
     entries.sort((a, b) => a.used.compareTo(b.used));
     for (final entry in entries) {
       if (total <= maxBytes) break;
-      if (await entry.file.exists()) await entry.file.delete();
+      try {
+        await _deleteFile(entry.file);
+      } on PathNotFoundException {
+        // Ya no está: da igual quién lo borró, el espacio está libre.
+      } on FileSystemException catch (error) {
+        // Un fichero que no se puede borrar no aborta el pase.
+        debugPrint(
+          'ArtworkDiskCache: no se pudo borrar ${entry.file.path}: '
+          '$error',
+        );
+        continue;
+      }
       total -= entry.size;
     }
   }
