@@ -59,6 +59,9 @@ class ArtworkDiskCache {
 
   int _tempCounter = 0;
   int _clearGeneration = 0;
+
+  /// Sube con cada [clear].
+  int get clearGeneration => _clearGeneration;
   Future<void> _trimming = Future<void>.value();
 
   /// `true` si ambos valores pueden convertirse en nombre de fichero sin
@@ -92,21 +95,28 @@ class ArtworkDiskCache {
 
   /// Escritura atómica: fichero temporal y renombrado, de modo que un cierre
   /// a mitad no deja una imagen truncada con el nombre definitivo.
-  Future<void> write(String artworkId, String profile, Uint8List bytes) async {
+  ///
+  /// [expectedGeneration] es la [clearGeneration] que veía quien empezó la
+  /// carga: un cargador creado tras un `clear()` (RA4-1) leería la generación
+  /// ya subida y su comprobación nunca saltaría, así que la captura quien
+  /// empieza, no esta función al entrar. Sin ella se lee aquí (escrituras que
+  /// no vienen de una carga).
+  Future<void> write(
+    String artworkId,
+    String profile,
+    Uint8List bytes, {
+    int? expectedGeneration,
+  }) async {
     final File target = _fileFor(artworkId, profile);
-    final int generationAtStart = _clearGeneration;
+    final int generationAtStart = expectedGeneration ?? _clearGeneration;
     await directory.create(recursive: true);
-    if (generationAtStart != _clearGeneration) {
-      await _removeEmptyDirectory();
-      return;
-    }
+    if (generationAtStart != _clearGeneration) return;
     final File temp = File('${target.path}$_tempMarker${_tempCounter++}');
     await temp.writeAsBytes(bytes, flush: true);
     // Un `clear()` (cierre de sesión) que llegó durante la escritura: no se
     // publica nada y no queda el temporal (RA3-1).
     if (generationAtStart != _clearGeneration) {
       await _discard(temp);
-      await _removeEmptyDirectory();
       return;
     }
     await temp.rename(target.path);
@@ -118,14 +128,6 @@ class ArtworkDiskCache {
       await file.delete();
     } on FileSystemException {
       // Ya no está (el `clear()` se lo llevó): es lo que se quería.
-    }
-  }
-
-  Future<void> _removeEmptyDirectory() async {
-    try {
-      await directory.delete();
-    } on FileSystemException {
-      // No existe o no está vacío: no es cosa de esta escritura.
     }
   }
 
@@ -180,9 +182,13 @@ class ArtworkDiskCache {
   /// Borra todo lo cacheado (cierre de sesión, D-249).
   /// Invalida las escrituras en curso: ninguna publica tras esta llamada.
   Future<void> clear() {
-    _clearGeneration++;
+    cancelPendingWrites();
     return clearArtworkCacheDirectory(directory);
   }
+
+  /// Solo la parte síncrona de [clear]: ninguna escritura empezada antes
+  /// publica ya. El cierre de sesión la usa antes de su primera espera.
+  void cancelPendingWrites() => _clearGeneration++;
 }
 
 /// Vacía [directory] entera. No necesita conocer los perfiles.
@@ -283,6 +289,7 @@ class ArtworkLoader {
     String artworkId,
     String profile,
   ) async {
+    final int generationAtStart = cache.clearGeneration;
     final Uint8List? cached = await cache.read(artworkId, profile);
     if (cached != null) return ArtworkBytes(cached, fromDisk: true);
 
@@ -301,7 +308,14 @@ class ArtworkLoader {
       case ArtworkBytes(:final Uint8List bytes):
         // Una descarga que acaba tras el cierre de sesión no debe recrear un
         // fichero en la caché que el cierre acaba de vaciar (H-3).
-        if (!_isDisposed) await cache.write(artworkId, profile, bytes);
+        if (!_isDisposed) {
+          await cache.write(
+            artworkId,
+            profile,
+            bytes,
+            expectedGeneration: generationAtStart,
+          );
+        }
       case ArtworkPending(:final Duration retryAfter) ||
           ArtworkRateLimited(:final Duration retryAfter):
         _holds[key] = (until: _now().add(retryAfter), result: result);

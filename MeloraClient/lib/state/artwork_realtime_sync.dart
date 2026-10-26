@@ -65,16 +65,21 @@ class ArtworkRealtimeSync extends Notifier<void> {
     // Igual que `DownloadSyncStore`: leer el estado reconstruye el canal
     // antes de pedir `events`.
     ref.read(realtimeChannelControllerProvider);
+    // H3-a: la época del almacén al suscribirse; un evento tardío tras un
+    // cierre de sesión (almacén reconstruido) no se fusiona.
+    final int subscribedEpoch = ref.read(artworkStoreProvider.notifier).epoch;
     _subscription = ref
         .read(realtimeChannelControllerProvider.notifier)
         .events
-        .listen(_onEvent);
+        .listen((RealtimeEvent event) => _onEvent(event, subscribedEpoch));
   }
 
-  void _onEvent(RealtimeEvent event) {
+  void _onEvent(RealtimeEvent event, int subscribedEpoch) {
     switch (event) {
       case ArtworkChangedEvent():
-        ref.read(artworkStoreProvider.notifier).mergeAll(event.items);
+        ref
+            .read(artworkStoreProvider.notifier)
+            .mergeAllIfEpoch(subscribedEpoch, event.items);
       case RealtimeHello():
         _generation++;
         _cancelWait?.call();

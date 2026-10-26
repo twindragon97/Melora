@@ -33,6 +33,7 @@ import '../domain/user.dart';
 import '../mock/mock_users.dart' as mock_users;
 import '../ui/strings/app_strings.dart';
 import 'artwork_providers.dart';
+import 'artwork_realtime_sync.dart';
 import 'artwork_store.dart';
 import 'artwork_ticket_renewer.dart';
 import 'download_sync_store.dart';
@@ -296,6 +297,7 @@ class SessionController extends Notifier<SessionState>
     // 2026-09-25): vuelve al login con una explicación en el hueco de
     // mensaje que ya existe bajo los campos, no una pantalla nueva.
     _resetToAuthRequired(errorMessage: AppStrings.loginSessionEnded);
+    await _sweepArtworkDisk();
   }
 
   /// Guarda [refreshToken] según "Remember this device" (§8.3): en el
@@ -878,6 +880,7 @@ class SessionController extends Notifier<SessionState>
     await _clearStoredCredentials();
     _inMemoryRefreshToken = null;
     _resetToAuthRequired();
+    await _sweepArtworkDisk();
   }
 
   /// Borra la credencial persistida y la caché de carátulas en disco (D-249).
@@ -885,18 +888,29 @@ class SessionController extends Notifier<SessionState>
   /// secreto de la sesión y su fallo no debe impedir salir: lo peor que pasa
   /// es que quedan archivos hasta el tope de la caché.
   Future<void> _clearStoredCredentials() async {
-    // RA3-1: antes de cualquier espera, el cargador y el renovador dejan de
-    // escribir y la caché invalida las escrituras en curso; si no, una
-    // descarga que acaba durante el borrado recrearía el directorio.
+    // RA3-1 / RA4-1: antes de cualquier espera nada que pueda pedir o escribir
+    // carátulas del usuario viejo puede ejecutarse ni construirse. Con el
+    // almacén vacío `resolveUrl` da `null`, así que un cargador reconstruido
+    // por una portada montada no tiene nada que descargar; el sincronizador
+    // en tiempo real también se reinicia.
     ref.container
+      ..invalidate(artworkRealtimeSyncProvider)
+      ..invalidate(artworkStoreProvider)
       ..invalidate(artworkTicketRenewerProvider)
       ..invalidate(artworkLoaderProvider);
-    final Future<void>? generationBump = ref.exists(artworkDiskCacheProvider)
-        ? ref.read(artworkDiskCacheProvider).value?.clear()
-        : null;
+    if (ref.exists(artworkDiskCacheProvider)) {
+      ref.read(artworkDiskCacheProvider).value?.cancelPendingWrites();
+    }
+    // `tokenStore.clear()` va antes de que la fase pase a `authRequired`: si
+    // la app muere a mitad, el próximo arranque no debe entrar como el viejo.
     await ref.read(tokenStoreProvider).clear();
+    await _sweepArtworkDisk();
+  }
+
+  /// Borra la caché de carátulas en disco. No bloquea la salida si falla.
+  /// Se llama también al final del cierre (barrido final, RA4-1).
+  Future<void> _sweepArtworkDisk() async {
     try {
-      await generationBump;
       await ref.read(artworkCacheClearerProvider)();
     } catch (_) {
       // Ver arriba: deliberadamente no bloquea la salida.
@@ -941,6 +955,7 @@ class SessionController extends Notifier<SessionState>
       await _clearStoredCredentials();
       _inMemoryRefreshToken = null;
       _resetToAuthRequired();
+      await _sweepArtworkDisk();
       return true;
     }
     // Se relee del servidor en vez de editar la lista en memoria: es la
@@ -1070,6 +1085,7 @@ class SessionController extends Notifier<SessionState>
     await _clearStoredCredentials();
     _inMemoryRefreshToken = null;
     _resetToAuthRequired();
+    await _sweepArtworkDisk();
   }
 
   /// Reanudación al arrancar (`docs/specifications/m4-sessions.md` §8.4):

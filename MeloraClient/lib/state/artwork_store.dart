@@ -30,7 +30,11 @@ class ArtworkStore extends Notifier<Map<String, ServerArtwork>> {
   /// notifier sobrevive a `invalidate`, se colaría en el del siguiente.
   int _epoch = 0;
 
-  int get epoch => _epoch;
+  int get epoch {
+    // Fuerza la reconstrucción perezosa pendiente, como mergeAllIfEpoch.
+    state;
+    return _epoch;
+  }
 
   /// Como [mergeAll], pero descarta [incoming] si el almacén se reconstruyó
   /// desde que se leyó [expectedEpoch]. Devuelve si fusionó.

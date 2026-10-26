@@ -276,6 +276,25 @@ ProviderContainer _containerWith(
   );
 }
 
+/// `TokenStore` cuyo `clear()` espera a [release]: congela el cierre de sesión
+/// en su primera espera.
+class _HeldClearTokenStore extends FakeTokenStore {
+  final Completer<void> _gate = Completer<void>();
+
+  void release() => _gate.complete();
+
+  @override
+  Future<void> clear() async {
+    await _gate.future;
+    await super.clear();
+  }
+}
+
+/// Ficheros (también temporales) que hay en la caché de carátulas.
+List<File> _artworkFilesIn(Directory directory) => directory.existsSync()
+    ? directory.listSync(recursive: true).whereType<File>().toList()
+    : <File>[];
+
 /// Adaptador de Dio que apunta lo pedido y responde con [handler].
 class _ArtworkAdapter implements HttpClientAdapter {
   _ArtworkAdapter(this.handler);
@@ -978,7 +997,8 @@ void main() {
 
       await c.read(sessionControllerProvider.notifier).signOut();
 
-      expect(clears, 1);
+      // Dos: el borrado del cierre y el barrido final (CF12).
+      expect(clears, 2);
     });
 
     test('si vaciar la caché falla, la sesión se cierra igual', () async {
@@ -1321,7 +1341,7 @@ void main() {
         return c;
       }
 
-      test('${ending.key}: vacía la caché una vez y reinicia el almacén', () async {
+      test('${ending.key}: vacía la caché (y la barre al final) y reinicia el almacén', () async {
         int clears = 0;
         final ProviderContainer c = await signedIn(() async {
           clears++;
@@ -1329,7 +1349,7 @@ void main() {
 
         await ending.value(c);
 
-        expect(clears, 1);
+        expect(clears, 2);
         expect(c.read(artworkStoreProvider), isEmpty);
         expect(
           c.read(sessionControllerProvider).phase,
@@ -1401,10 +1421,12 @@ void main() {
 
     Future<ProviderContainer> signedIn({
       Future<void> Function()? artworkCacheClearer,
+      TokenStore? tokenStore,
     }) async {
       final ProviderContainer c = _containerWith(
         _authRequiredHandler,
         artworkCacheClearer: artworkCacheClearer,
+        tokenStore: tokenStore,
         extraOverrides: <Override>[
           artworkProfilesProvider.overrideWithValue(const <ArtworkProfile>[
             ArtworkProfile(name: 'p1', maxPx: 192),
@@ -1582,7 +1604,7 @@ void main() {
       final ProviderContainer c = await signedIn(
         artworkCacheClearer: () async {
           // La descarga se resuelve mientras el cierre aún espera al disco.
-          release.complete();
+          if (!release.isCompleted) release.complete();
           await inFlight;
         },
       );
@@ -1595,7 +1617,51 @@ void main() {
       await c.read(sessionControllerProvider.notifier).onSessionEnded();
       await inFlight;
 
-      expect(cacheDirectory.existsSync(), isFalse);
+      expect(_artworkFilesIn(cacheDirectory), isEmpty);
+    });
+
+    test('CF12 (RA4-1): un cargador reconstruido mientras el cierre espera '
+        'a tokenStore.clear() no descarga ni escribe', () async {
+      final _HeldClearTokenStore tokenStore = _HeldClearTokenStore();
+      final ProviderContainer c = await signedIn(tokenStore: tokenStore);
+      c
+          .read(artworkStoreProvider.notifier)
+          .merge(_artworkWithTicket(idA, expiresAt: DateTime.utc(2030)));
+      final ArtworkLoader? loaderBefore = c.read(artworkLoaderProvider);
+      expect(loaderBefore, isNotNull);
+
+      final Future<void> ending = c
+          .read(sessionControllerProvider.notifier)
+          .onSessionEnded();
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      // El cierre sigue esperando a tokenStore.clear(): la sesión aún no ha
+      // pasado a authRequired. Una portada montada que reintenta lee el
+      // cargador, que Riverpod ha reconstruido.
+      final ArtworkLoader? loaderDuring = c.read(artworkLoaderProvider);
+      expect(loaderDuring, isNot(same(loaderBefore)));
+      final ArtworkLoadResult? attempt = await loaderDuring?.load(idA, 'p1');
+      expect(attempt, anyOf(isNull, isNot(isA<ArtworkBytes>())));
+
+      tokenStore.release();
+      await ending;
+
+      expect(bytesAdapter.requested, isEmpty);
+      expect(_artworkFilesIn(cacheDirectory), isEmpty);
+    });
+
+    test('CF12 (H3-a): un artwork.changed tardío tras cerrar sesión no se '
+        'fusiona', () async {
+      final ProviderContainer c = await signedIn();
+      final ArtworkStore store = c.read(artworkStoreProvider.notifier);
+      final int epochBefore = store.epoch;
+      await c.read(sessionControllerProvider.notifier).onSessionEnded();
+
+      final bool merged = store.mergeAllIfEpoch(epochBefore, <ServerArtwork>[
+        _artworkWithTicket(idA, expiresAt: DateTime.utc(2030)),
+      ]);
+
+      expect(merged, isFalse);
+      expect(c.read(artworkStoreProvider), isEmpty);
     });
   });
 

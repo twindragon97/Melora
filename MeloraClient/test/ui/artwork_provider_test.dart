@@ -55,6 +55,10 @@ ResponseBody _json(int status, String code, {Map<String, String>? headers}) =>
       },
     );
 
+List<File> _filesIn(Directory directory) => directory.existsSync()
+    ? directory.listSync(recursive: true).whereType<File>().toList()
+    : <File>[];
+
 void main() {
   late Directory dir;
   late ArtworkDiskCache cache;
@@ -207,7 +211,20 @@ void main() {
       );
       final Future<void> clearing = cache.clear();
       await Future.wait(<Future<void>>[writing, clearing]);
-      expect(await cache.directory.exists(), isFalse);
+      expect(_filesIn(cache.directory), isEmpty);
+    });
+
+    test('CF12 (RA4-1): una descarga que empezó antes de clear() no publica '
+        'aunque su cargador siga vivo', () async {
+      final Completer<ResponseBody> gate = Completer<ResponseBody>();
+      adapter.handler = (_) => gate.future;
+      final ArtworkLoader loader = makeLoader();
+      final Future<ArtworkLoadResult> loading = loader.load(_id, 'thumb');
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      await cache.clear();
+      gate.complete(_bytes(<int>[1, 2, 3]));
+      await loading;
+      expect(_filesIn(cache.directory), isEmpty);
     });
 
     test('CF10 (RA3-1): una descarga que acaba tras clear() no recrea la '
@@ -221,7 +238,7 @@ void main() {
       await cache.clear();
       gate.complete(_bytes(<int>[1, 2, 3]));
       await loading;
-      expect(await cache.directory.exists(), isFalse);
+      expect(_filesIn(cache.directory), isEmpty);
     });
 
     test('un temporal huérfano no cuenta ni se sirve', () async {
