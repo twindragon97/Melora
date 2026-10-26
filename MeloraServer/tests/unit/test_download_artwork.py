@@ -213,7 +213,11 @@ async def test_la_fila_lleva_el_objeto_firmado_y_no_el_jsonb() -> None:
     async with _rows_client(service, _serving(refs=refs)) as client:
         response = await client.get(_ROWS_URL, params={"view": "rows"})
     assert response.status_code == 200
-    with_art, without = (item["display_snapshot"] for item in response.json()["items"])
+    # Las dos filas empatan en posición y desempatan por ids aleatorios: el orden
+    # de la respuesta no es fijo, así que se buscan por su vídeo.
+    by_video = {item["external_video_id"]: item for item in response.json()["items"]}
+    with_art = by_video["vid00000001"]["display_snapshot"]
+    without = by_video["vid00000002"]["display_snapshot"]
     # Solo las claves del contrato: ni el id del jsonb ni discriminadores del cliente.
     assert set(with_art) == _SNAPSHOT_KEYS == set(without)
     assert with_art["thumbnail"] is None
