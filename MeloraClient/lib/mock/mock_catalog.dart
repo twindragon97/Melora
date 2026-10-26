@@ -694,21 +694,13 @@ const Set<String> intentionallyMissingArtworkIds = <String>{
   'art-single-gnr-november-rain',
 };
 
-/// Rutas de referencia local. Todavía no hay ningún fichero de imagen
-/// empaquetado (`pubspec.yaml` no declara `assets/` de carátulas): son solo
-/// datos de marcador de posición para que la UI tenga algo que resolver el
-/// día que exista un pipeline real de artwork. Hasta entonces, `D-41` hace
-/// que la ausencia de un asset real caiga igualmente al fallback de
-/// iniciales, así que estas rutas no bloquean nada de M0.
+/// Degradado e iniciales de la maqueta por id de carátula. No hay imágenes
+/// empaquetadas: `ArtworkImage` dibuja siempre el respaldo de iniciales.
 final Map<String, Artwork> artworkById = <String, Artwork>{
   for (final _AlbumSeed album in _albumSeeds)
     if (album.hasArtwork)
       album.artworkId: Artwork(
         id: album.artworkId,
-        localReference: 'assets/images/covers/${album.id}.png',
-        mimeType: 'image/png',
-        width: 640,
-        height: 640,
         placeholderGradient: _coverPalette[album.id]?.$1,
         placeholderInitials: _coverPalette[album.id]?.$2,
       ),
@@ -716,10 +708,6 @@ final Map<String, Artwork> artworkById = <String, Artwork>{
     if (!intentionallyMissingArtworkIds.contains(artist.artworkId))
       artist.artworkId!: Artwork(
         id: artist.artworkId!,
-        localReference: 'assets/images/artists/${artist.id}.png',
-        mimeType: 'image/png',
-        width: 640,
-        height: 640,
         placeholderGradient: _coverPalette[artist.id]?.$1,
         placeholderInitials: _coverPalette[artist.id]?.$2,
       ),

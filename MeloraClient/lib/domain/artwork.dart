@@ -1,60 +1,25 @@
 /// Modelos de carátula. Dart puro: prohibido importar Flutter en `domain/`.
 library;
 
-/// Referencia a una carátula, ya esté cacheada localmente o solo apuntada
-/// por URL de origen.
+/// Carátula de la maqueta: solo lo que las pantallas de prueba necesitan para
+/// dibujar la portada mientras no haya imagen. Las carátulas del servidor
+/// viajan en `ServerArtwork` (`server_artwork.dart`).
 class Artwork {
   const Artwork({
     required this.id,
-    this.sourceUrl,
-    this.localReference,
-    this.hash,
-    this.mimeType,
-    this.width,
-    this.height,
     this.placeholderGradient,
     this.placeholderInitials,
   });
 
   final String id;
-  final String? sourceUrl;
-  final String? localReference;
-  final String? hash;
-  final String? mimeType;
-  final int? width;
-  final int? height;
 
   /// Cómo dibujar la portada mientras no haya imagen: la clave del degradado
   /// del artista o álbum y sus dos iniciales. El prototipo dibuja así todas
   /// las portadas, y M0 lo reproduce tal cual por decisión del owner
-  /// (2026-09-21). Cuando MeloraServer sirva la imagen real (`D-41`), estos
-  /// dos campos pasan a ser solo el respaldo.
+  /// (2026-09-21). Con la imagen real del servidor (`D-41`), estos dos campos
+  /// son solo el respaldo.
   final String? placeholderGradient;
   final String? placeholderInitials;
-
-  Artwork copyWith({
-    String? id,
-    String? sourceUrl,
-    String? localReference,
-    String? hash,
-    String? mimeType,
-    int? width,
-    int? height,
-    String? placeholderGradient,
-    String? placeholderInitials,
-  }) {
-    return Artwork(
-      id: id ?? this.id,
-      sourceUrl: sourceUrl ?? this.sourceUrl,
-      localReference: localReference ?? this.localReference,
-      hash: hash ?? this.hash,
-      mimeType: mimeType ?? this.mimeType,
-      width: width ?? this.width,
-      height: height ?? this.height,
-      placeholderGradient: placeholderGradient ?? this.placeholderGradient,
-      placeholderInitials: placeholderInitials ?? this.placeholderInitials,
-    );
-  }
 
   @override
   bool operator ==(Object other) {
@@ -63,28 +28,12 @@ class Artwork {
     }
     return other is Artwork &&
         other.id == id &&
-        other.sourceUrl == sourceUrl &&
-        other.localReference == localReference &&
-        other.hash == hash &&
-        other.mimeType == mimeType &&
-        other.width == width &&
-        other.height == height &&
         other.placeholderGradient == placeholderGradient &&
         other.placeholderInitials == placeholderInitials;
   }
 
   @override
-  int get hashCode => Object.hash(
-    id,
-    sourceUrl,
-    localReference,
-    hash,
-    mimeType,
-    width,
-    height,
-    placeholderGradient,
-    placeholderInitials,
-  );
+  int get hashCode => Object.hash(id, placeholderGradient, placeholderInitials);
 
   @override
   String toString() => 'Artwork(id: $id)';
