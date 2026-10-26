@@ -44,6 +44,12 @@ class DerivativeUnavailableError(Exception):
     """No hay original legible del que sacar el derivado (desalojado, borrado o corrupto)."""
 
 
+class OriginalMissingError(DerivativeUnavailableError):
+    """El original no está en disco aunque quien llama lo daba por publicado (M27 R-M1).
+
+    Se distingue del original ilegible porque la fila puede recuperarse volviendo a `pending`."""
+
+
 def _free_bytes(path: Path) -> int:
     return shutil.disk_usage(path).free
 
@@ -61,7 +67,7 @@ def _render_from_disk(root: Path, content_hash: str, max_px: int) -> tuple[bytes
         source = original_path(root, content_hash, extension)
         if source.is_file():
             return render_derivative_sync(source, max_px), source.stat().st_size
-    raise DerivativeUnavailableError("el original no está en disco")
+    raise OriginalMissingError("el original no está en disco")
 
 
 class ArtworkDerivatives:

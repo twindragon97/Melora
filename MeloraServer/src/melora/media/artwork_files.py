@@ -13,6 +13,7 @@ que dejó un proceso muerto.
 
 from __future__ import annotations
 
+import filecmp
 import os
 import re
 import secrets
@@ -84,13 +85,15 @@ def write_temp_file(root: Path, content: bytes) -> Path:
 
 
 def publish_temp_file(temp_path: Path, destination: Path) -> bool:
-    """Renombra el temporal a su destino. Devuelve `False` si el destino ya existía.
+    """Renombra el temporal a su destino. Devuelve `False` si el destino ya existía **y es
+    idéntico**, y entonces descarta el temporal.
 
-    Un mismo hash es el mismo contenido: si ya está, se descarta el temporal en vez de
-    pisarlo, que es lo que haría `os.replace`.
+    Un destino que existe pero difiere (truncado, o dejado a medias por una carrera con el
+    janitor, M27 R-M1) se sustituye con el renombrado atómico: no se da por bueno sólo
+    porque exista.
     """
     destination.parent.mkdir(parents=True, exist_ok=True)
-    if destination.exists():
+    if destination.is_file() and filecmp.cmp(temp_path, destination, shallow=False):
         temp_path.unlink(missing_ok=True)
         return False
     os.replace(temp_path, destination)

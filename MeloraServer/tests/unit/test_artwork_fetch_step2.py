@@ -368,7 +368,7 @@ class TestPublishing:
         assert original.mime_type == "image/jpeg"
         assert (original.width, original.byte_size) == (1280, len(JPEG_BYTES))
 
-    async def test_the_destination_is_not_overwritten_when_it_already_exists(
+    async def test_a_wrong_existing_destination_is_replaced_by_the_downloaded_content(
         self, harness: _Harness
     ) -> None:
         content_hash = artwork_ingest._sha256_hex(JPEG_BYTES)
@@ -378,7 +378,7 @@ class TestPublishing:
 
         await harness.process(_claim())
 
-        assert existing.read_bytes() == b"sentinel"
+        assert existing.read_bytes() == JPEG_BYTES
         assert harness.temp_files() == []
 
     async def test_a_duplicate_hash_collapses_without_writing_anything(

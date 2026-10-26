@@ -32,7 +32,11 @@ from melora.interfaces.http.refresh_session_rate_limit import RefreshSessionRate
 from melora.media.artwork_servable import ServableArtwork, ServableArtworkReader
 from melora.media.artwork_states import wire_status
 from melora.media.byte_range import if_none_match_matches
-from melora.media.derivatives import ArtworkDerivatives, DerivativeUnavailableError
+from melora.media.derivatives import (
+    ArtworkDerivatives,
+    DerivativeUnavailableError,
+    OriginalMissingError,
+)
 from melora.media.image_cpu import ImageCpuBusyError
 from melora.platform.errors import DatabaseUnavailableError
 
@@ -157,6 +161,12 @@ def build_media_artwork_router(
             return Response(status_code=304, headers=headers)
         try:
             body = await derivatives.render(content_hash, profile)
+        except OriginalMissingError:
+            # R-M1: `available` sin fichero no se arregla solo; se devuelve a `pending` y la
+            # siguiente petición (o el paso de fondo) la vuelve a traer.
+            logger.warning("media.artwork: %s available sin original en disco", artwork.survivor_id)
+            await reader.mark_original_missing(artwork.survivor_id, content_hash)
+            return _pending(request)
         except (ImageCpuBusyError, DerivativeUnavailableError):
             return _pending(request)
         return Response(content=body, media_type="image/webp", headers=headers)

@@ -24,6 +24,18 @@ _SELECT_SERVABLE_SQL = text(
     "WHERE a.id = :artwork_id"
 )
 
+# Misma semántica que el desalojo del janitor, pero con `last_accessed_at > evicted_at`
+# (una micro-diferencia, porque `now()` es el mismo dentro de la sentencia): alguien acaba de
+# pedirla, así que el paso de fondo la puede reclamar sin esperar a otra petición.
+_MARK_ORIGINAL_MISSING_SQL = text(
+    """
+    UPDATE artwork SET state = 'pending', content_hash = NULL, evicted_at = now(),
+        last_accessed_at = now() + interval '1 microsecond',
+        fetch_attempts = 0, next_attempt_at = NULL, fetch_claimed_until = NULL
+    WHERE id = :artwork_id AND state = 'available' AND content_hash = :content_hash
+    """
+)
+
 
 @dataclass(frozen=True)
 class ServableArtwork:
@@ -37,6 +49,24 @@ class ServableArtwork:
 class ServableArtworkReader:
     def __init__(self, engine: AsyncEngine) -> None:
         self._engine = engine
+
+    async def mark_original_missing(self, artwork_id: UUID, content_hash: str) -> bool:
+        """Devuelve a `pending` una fila `available` cuyo original no está en disco.
+
+        Idempotente y segura con peticiones simultáneas: el `UPDATE` condicional sólo cambia
+        la fila una vez. `True` si esta llamada hizo la transición.
+        """
+        try:
+            async with self._engine.begin() as connection:
+                result = await connection.execute(
+                    _MARK_ORIGINAL_MISSING_SQL,
+                    {"artwork_id": artwork_id, "content_hash": content_hash},
+                )
+        except (OSError, SQLAlchemyError) as exc:
+            raise DatabaseUnavailableError(
+                "No se pudo corregir la carátula: la base de datos no respondió."
+            ) from exc
+        return result.rowcount == 1
 
     async def find(self, artwork_id: UUID) -> ServableArtwork | None:
         try:

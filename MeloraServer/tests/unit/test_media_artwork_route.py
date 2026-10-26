@@ -6,6 +6,7 @@ ticket, la guarda y la ruta HTTP son de verdad. Los derivados y el fetch-through
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import uuid
 from dataclasses import dataclass, field
@@ -22,7 +23,8 @@ from melora.interfaces.http.routes.media_artwork import build_media_artwork_rout
 from melora.interfaces.http.routes.server import build_server_router
 from melora.media.artwork_servable import ServableArtwork, ServableArtworkReader
 from melora.media.artwork_ticket_authorizer import ArtworkTicketAuthorizer
-from melora.media.derivatives import DerivativeUnavailableError
+from melora.media.artwork_servable import _MARK_ORIGINAL_MISSING_SQL
+from melora.media.derivatives import DerivativeUnavailableError, OriginalMissingError
 from melora.media.image_cpu import ImageCpuBusyError
 from melora.media.ticket import (
     ARTWORK_TICKET_TTL,
@@ -63,10 +65,27 @@ def _servable(**overrides: object) -> ServableArtwork:
 class _FakeReader:
     artworks: dict[uuid.UUID, ServableArtwork] = field(default_factory=dict)
     calls: list[uuid.UUID] = field(default_factory=list)
+    transitions: list[uuid.UUID] = field(default_factory=list)
 
     async def find(self, artwork_id: uuid.UUID) -> ServableArtwork | None:
         self.calls.append(artwork_id)
         return self.artworks.get(artwork_id)
+
+    async def mark_original_missing(self, artwork_id: uuid.UUID, content_hash: str) -> bool:
+        """Imita el `UPDATE ... WHERE state = 'available' AND content_hash = :hash`: sólo la
+        primera llamada cambia la fila."""
+        for key, artwork in self.artworks.items():
+            if (
+                artwork.survivor_id == artwork_id
+                and artwork.internal_state == "available"
+                and artwork.content_hash == content_hash
+            ):
+                self.artworks[key] = _servable(
+                    internal_state="pending", content_hash=None, is_evicted=True
+                )
+                self.transitions.append(artwork_id)
+                return True
+        return False
 
 
 class _FakeDerivatives:
@@ -340,6 +359,52 @@ async def test_un_original_ilegible_es_404_pending_y_no_un_500() -> None:
 
     assert response.status_code == 404
     assert response.headers["retry-after"] == "5"
+
+
+# --- Autocuración: available sin original en disco (R-M1) ------------------------
+
+
+async def test_available_sin_original_es_404_pending_y_la_fila_vuelve_a_pending() -> None:
+    harness = _harness()
+    harness.derivatives.error = OriginalMissingError("sin original")
+
+    response = await _get(harness, ticket=_ticket())
+
+    assert response.status_code == 404
+    assert response.json()["code"] == "artwork.pending"
+    assert response.headers["retry-after"] == "5"
+    assert harness.reader.transitions == [_SURVIVOR_ID]
+    assert harness.reader.artworks[_ARTWORK_ID].internal_state == "pending"
+
+
+async def test_dos_peticiones_simultaneas_sin_original_hacen_una_sola_transicion() -> None:
+    harness = _harness()
+    harness.derivatives.error = OriginalMissingError("sin original")
+
+    first, second = await asyncio.gather(
+        _get(harness, ticket=_ticket()), _get(harness, ticket=_ticket())
+    )
+
+    assert first.status_code == second.status_code == 404
+    assert harness.reader.transitions == [_SURVIVOR_ID]
+
+
+async def test_un_original_ilegible_no_devuelve_la_fila_a_pending() -> None:
+    harness = _harness()
+    harness.derivatives.error = DerivativeUnavailableError("ilegible")
+
+    await _get(harness, ticket=_ticket())
+
+    assert harness.reader.transitions == []
+
+
+def test_la_transicion_es_condicional_y_la_deja_reclamable_por_el_paso_de_fondo() -> None:
+    sql = " ".join(str(_MARK_ORIGINAL_MISSING_SQL).split())
+
+    assert "WHERE id = :artwork_id AND state = 'available' AND content_hash = :content_hash" in sql
+    assert "state = 'pending', content_hash = NULL, evicted_at = now()" in sql
+    # `last_accessed_at > evicted_at` es lo que el paso 2 exige a una fila desalojada.
+    assert "last_accessed_at = now() + interval '1 microsecond'" in sql
 
 
 # --- Fetch-through (R-M3) -------------------------------------------------------
