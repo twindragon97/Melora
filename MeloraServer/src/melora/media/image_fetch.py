@@ -33,12 +33,33 @@ MAX_REDIRECTS: Final = 3
 USER_AGENT: Final = "Melora/1 (image-fetch)"
 COVER_CONNECT_TIMEOUT_SECONDS: Final = 2.0
 COVER_READ_TIMEOUT_SECONDS: Final = 5.0
+# La especificación no fija plazo total; elegido aquí (auditoría L-1/plazo total).
+THUMBNAIL_DEADLINE_SECONDS: Final = 10.0
+COVER_DEADLINE_SECONDS: Final = 30.0
 
 _REDIRECT_STATUSES: Final = frozenset({301, 302, 303, 307, 308})
 _HTTPS_PORT: Final = 443
 _NAT64_WELL_KNOWN = ipaddress.ip_network("64:ff9b::/96")
 _NAT64_LOCAL_USE = ipaddress.ip_network("64:ff9b:1::/48")
 _IPV4_COMPATIBLE = ipaddress.ip_network("::/96")
+# Rangos que `is_global` ha tratado como globales según la versión de CPython (L-1:
+# `fec0::/10` lo es en 3.12 y 3.14). Se niegan por nombre para no depender de ella;
+# el resto es cinturón por si una versión futura o pasada cambia su tabla.
+_DENIED_NETWORKS: Final = tuple(
+    ipaddress.ip_network(text)
+    for text in (
+        "fec0::/10",
+        "100::/64",
+        "2001:db8::/32",
+        "0.0.0.0/8",
+        "192.0.0.0/24",
+        "198.18.0.0/15",
+        "192.0.2.0/24",
+        "198.51.100.0/24",
+        "203.0.113.0/24",
+        "240.0.0.0/4",
+    )
+)
 
 ImageKind = Literal["thumbnail", "cover"]
 Resolver = Callable[[str], Awaitable[list[str]]]
@@ -87,6 +108,8 @@ def is_allowed_address(text: str) -> bool:
         return False
     for candidate in _with_embedded(address):
         if candidate is None or not candidate.is_global:
+            return False
+        if any(candidate in network for network in _DENIED_NETWORKS):
             return False
     return True
 
@@ -148,6 +171,18 @@ class ImageFetcher:
         timeout = httpx.Timeout(
             connect=connect_timeout, read=read_timeout, write=read_timeout, pool=connect_timeout
         )
+        deadline = THUMBNAIL_DEADLINE_SECONDS if kind == "thumbnail" else COVER_DEADLINE_SECONDS
+        # Los plazos por operación no acotan un servidor que gotea un byte cada pocos
+        # segundos; éste cubre todas las redirecciones y la lectura del cuerpo.
+        try:
+            async with asyncio.timeout(deadline):
+                return await self._fetch_following_redirects(url, max_bytes, timeout)
+        except TimeoutError as error:
+            raise ImageFetchError("deadline_exceeded") from error
+
+    async def _fetch_following_redirects(
+        self, url: str, max_bytes: int, timeout: httpx.Timeout
+    ) -> FetchedImage:
         current = url
         for _ in range(MAX_REDIRECTS + 1):
             parsed = self._checked_url(current)

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import gzip
 import ssl
 from collections.abc import AsyncIterator, Callable
@@ -9,6 +10,7 @@ from collections.abc import AsyncIterator, Callable
 import httpx
 import pytest
 
+from melora.media import image_fetch
 from melora.media.image_fetch import (
     COVER_MAX_BYTES,
     THUMBNAIL_MAX_BYTES,
@@ -84,6 +86,28 @@ def fetcher(
     ],
 )
 def test_forbidden_addresses_are_rejected(address: str) -> None:
+    assert not is_allowed_address(address)
+
+
+@pytest.mark.parametrize(
+    "address",
+    [
+        "fec0::1",
+        "feff::1",
+        "100::1",
+        "2001:db8::1",
+        "192.0.0.8",
+        "198.18.0.1",
+        "192.0.2.1",
+        "240.0.0.1",
+        # IPv4 embebida en un rango negado: mapeada, 6to4 y servidor Teredo.
+        "::ffff:192.0.2.1",
+        "::ffff:240.0.0.1",
+        "2002:c000:201::",
+        "2001:0:c612:1:0:0:80ff:fffe",
+    ],
+)
+def test_ranges_global_for_some_cpython_versions_are_denied_by_name(address: str) -> None:
     assert not is_allowed_address(address)
 
 
@@ -306,6 +330,30 @@ async def test_thumbnail_and_cover_caps_differ() -> None:
     client, _ = fetcher(lambda r: png_response(big))
     with pytest.raises(ImageFetchError):
         await client.fetch(URL, kind="cover")
+
+
+@pytest.mark.parametrize("kind", ["thumbnail", "cover"])
+async def test_dripping_server_is_cut_off_by_the_overall_deadline(
+    monkeypatch: pytest.MonkeyPatch, kind: str
+) -> None:
+    monkeypatch.setattr(image_fetch, "THUMBNAIL_DEADLINE_SECONDS", 0.3)
+    monkeypatch.setattr(image_fetch, "COVER_DEADLINE_SECONDS", 0.3)
+
+    class Dripping(httpx.AsyncByteStream):
+        async def __aiter__(self) -> AsyncIterator[bytes]:
+            while True:  # cada byte llega antes del plazo por operación
+                await asyncio.sleep(0.05)
+                yield b"x"
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, headers={"content-type": "image/png"}, stream=Dripping())
+
+    client, _ = fetcher(handler)
+    with pytest.raises(ImageFetchError) as error:
+        # Tope propio: si el plazo total faltara, la prueba falla en vez de colgarse.
+        await asyncio.wait_for(client.fetch(URL, kind=kind), timeout=5)  # type: ignore[arg-type]
+    assert error.value.reason == "deadline_exceeded"
+    assert error.value.status_code is None  # no frena el host como throttle
 
 
 async def test_non_image_and_bad_status_are_rejected() -> None:
