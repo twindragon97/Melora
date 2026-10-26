@@ -58,13 +58,21 @@ class DesktopNowPlayingPanel extends ConsumerWidget {
                   ),
                 ],
               ),
-              child: ArtworkImage(
-                artwork: artwork,
-                fallbackText: track.artworkFallbackText,
-                size: constraints.maxWidth,
-                radius: BorderRadius.circular(16),
-                initialsFontSize: 54,
-              ),
+              child: artwork == null
+                  ? ArtworkImage.server(
+                      artworkId: track.artworkId,
+                      fallbackText: track.artworkFallbackText,
+                      size: constraints.maxWidth,
+                      radius: BorderRadius.circular(16),
+                      initialsFontSize: 54,
+                    )
+                  : ArtworkImage(
+                      artwork: artwork,
+                      fallbackText: track.artworkFallbackText,
+                      size: constraints.maxWidth,
+                      radius: BorderRadius.circular(16),
+                      initialsFontSize: 54,
+                    ),
             );
           },
         ),

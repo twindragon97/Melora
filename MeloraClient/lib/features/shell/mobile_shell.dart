@@ -317,14 +317,24 @@ class _MiniPlayer extends ConsumerWidget {
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
               child: Row(
                 children: <Widget>[
-                  ArtworkImage(
-                    artwork: artwork,
-                    fallbackText: track.artworkFallbackText,
-                    size: 42,
-                    radius: BorderRadius.circular(11),
-                    initialsFontSize: 14,
-                    gloss: CoverGloss.none,
-                  ),
+                  if (artwork == null)
+                    ArtworkImage.server(
+                      artworkId: track.artworkId,
+                      fallbackText: track.artworkFallbackText,
+                      size: 42,
+                      radius: BorderRadius.circular(11),
+                      initialsFontSize: 14,
+                      gloss: CoverGloss.none,
+                    )
+                  else
+                    ArtworkImage(
+                      artwork: artwork,
+                      fallbackText: track.artworkFallbackText,
+                      size: 42,
+                      radius: BorderRadius.circular(11),
+                      initialsFontSize: 14,
+                      gloss: CoverGloss.none,
+                    ),
                   const SizedBox(width: 12),
                   Expanded(
                     child: Column(

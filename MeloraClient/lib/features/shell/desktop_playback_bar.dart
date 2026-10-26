@@ -73,14 +73,24 @@ class DesktopPlaybackBar extends ConsumerWidget {
                   ? const SizedBox.shrink()
                   : Row(
                       children: <Widget>[
-                        ArtworkImage(
-                          artwork: catalog.artworkOf(track.artworkId),
-                          fallbackText: track.artworkFallbackText,
-                          size: 52,
-                          radius: BorderRadius.circular(11),
-                          initialsFontSize: 15,
-                          gloss: CoverGloss.none,
-                        ),
+                        if (catalog.artworkOf(track.artworkId) == null)
+                          ArtworkImage.server(
+                            artworkId: track.artworkId,
+                            fallbackText: track.artworkFallbackText,
+                            size: 52,
+                            radius: BorderRadius.circular(11),
+                            initialsFontSize: 15,
+                            gloss: CoverGloss.none,
+                          )
+                        else
+                          ArtworkImage(
+                            artwork: catalog.artworkOf(track.artworkId),
+                            fallbackText: track.artworkFallbackText,
+                            size: 52,
+                            radius: BorderRadius.circular(11),
+                            initialsFontSize: 15,
+                            gloss: CoverGloss.none,
+                          ),
                         const SizedBox(width: 12),
                         Expanded(
                           child: Column(

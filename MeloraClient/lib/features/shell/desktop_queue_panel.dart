@@ -76,16 +76,28 @@ class DesktopQueuePanel extends ConsumerWidget {
                   ),
                   child: Row(
                     children: <Widget>[
-                      ArtworkImage(
-                        artwork: catalog.artworkOf(nowPlaying.artworkId),
-                        fallbackText: nowPlaying.artworkFallbackText,
-                        size: 42,
-                        radius: BorderRadius.circular(10),
-                        gloss: CoverGloss.none,
-                        nowPlaying: true,
-                        isPlaying:
-                            playback.playbackState == PlaybackState.playing,
-                      ),
+                      if (catalog.artworkOf(nowPlaying.artworkId) == null)
+                        ArtworkImage.server(
+                          artworkId: nowPlaying.artworkId,
+                          fallbackText: nowPlaying.artworkFallbackText,
+                          size: 42,
+                          radius: BorderRadius.circular(10),
+                          gloss: CoverGloss.none,
+                          nowPlaying: true,
+                          isPlaying:
+                              playback.playbackState == PlaybackState.playing,
+                        )
+                      else
+                        ArtworkImage(
+                          artwork: catalog.artworkOf(nowPlaying.artworkId),
+                          fallbackText: nowPlaying.artworkFallbackText,
+                          size: 42,
+                          radius: BorderRadius.circular(10),
+                          gloss: CoverGloss.none,
+                          nowPlaying: true,
+                          isPlaying:
+                              playback.playbackState == PlaybackState.playing,
+                        ),
                       const SizedBox(width: 11),
                       Expanded(
                         child: _TitleArtist(
@@ -278,14 +290,24 @@ class _QueueRow extends StatelessWidget {
                   cursor: SystemMouseCursors.click,
                   child: Row(
                     children: <Widget>[
-                      ArtworkImage(
-                        artwork: artwork,
-                        fallbackText: value.artworkFallbackText,
-                        size: 36,
-                        radius: BorderRadius.circular(8),
-                        initialsFontSize: 11,
-                        gloss: CoverGloss.none,
-                      ),
+                      if (artwork == null)
+                        ArtworkImage.server(
+                          artworkId: value.artworkId,
+                          fallbackText: value.artworkFallbackText,
+                          size: 36,
+                          radius: BorderRadius.circular(8),
+                          initialsFontSize: 11,
+                          gloss: CoverGloss.none,
+                        )
+                      else
+                        ArtworkImage(
+                          artwork: artwork,
+                          fallbackText: value.artworkFallbackText,
+                          size: 36,
+                          radius: BorderRadius.circular(8),
+                          initialsFontSize: 11,
+                          gloss: CoverGloss.none,
+                        ),
                       const SizedBox(width: 10),
                       Expanded(
                         child: _TitleArtist(

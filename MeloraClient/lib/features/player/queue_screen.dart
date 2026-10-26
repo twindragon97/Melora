@@ -357,7 +357,6 @@ class _QueueScreenState extends ConsumerState<QueueScreen> {
     }
     return TrackListItem(
       track: track,
-      artwork: Artwork(id: track.artworkId),
       availability: Availability.available,
       playbackState: trackId == playback.currentTrackId
           ? playback.playbackState
@@ -496,14 +495,24 @@ class _NowPlayingCard extends StatelessWidget {
           ),
           child: Row(
             children: <Widget>[
-              ArtworkImage(
-                artwork: artwork,
-                fallbackText: track.artworkFallbackText,
-                radius: BorderRadius.circular(12),
-                gloss: CoverGloss.none,
-                nowPlaying: true,
-                isPlaying: playback.playbackState == PlaybackState.playing,
-              ),
+              if (artwork == null)
+                ArtworkImage.server(
+                  artworkId: track.artworkId,
+                  fallbackText: track.artworkFallbackText,
+                  radius: BorderRadius.circular(12),
+                  gloss: CoverGloss.none,
+                  nowPlaying: true,
+                  isPlaying: playback.playbackState == PlaybackState.playing,
+                )
+              else
+                ArtworkImage(
+                  artwork: artwork,
+                  fallbackText: track.artworkFallbackText,
+                  radius: BorderRadius.circular(12),
+                  gloss: CoverGloss.none,
+                  nowPlaying: true,
+                  isPlaying: playback.playbackState == PlaybackState.playing,
+                ),
               const SizedBox(width: 13),
               Expanded(
                 child: Column(

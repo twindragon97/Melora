@@ -45,6 +45,11 @@ import '../detail/detail_scaffold.dart';
 double _playerCoverCap(double devicePixelRatio) =>
     math.max(400, 1200 / devicePixelRatio);
 
+/// 76 px como el prototipo; solo se reducen si la portada encoge por debajo
+/// de sus 349 px.
+double _initialsSize(double coverSize) =>
+    coverSize < 349 ? coverSize * 76 / 349 : 76;
+
 class PlayerScreen extends ConsumerWidget {
   const PlayerScreen({super.key});
 
@@ -185,17 +190,23 @@ class PlayerScreen extends ConsumerWidget {
                                       ),
                                     ],
                                   ),
-                                  child: ArtworkImage(
-                                    artwork: artwork,
-                                    fallbackText: track.artworkFallbackText,
-                                    size: size,
-                                    radius: BorderRadius.circular(26),
-                                    // 76 px como el prototipo; solo se reducen si la portada encoge
-                                    // por debajo de sus 349 px.
-                                    initialsFontSize: size < 349
-                                        ? size * 76 / 349
-                                        : 76,
-                                  ),
+                                  child: artwork == null
+                                      ? ArtworkImage.server(
+                                          artworkId: track.artworkId,
+                                          fallbackText:
+                                              track.artworkFallbackText,
+                                          size: size,
+                                          radius: BorderRadius.circular(26),
+                                          initialsFontSize: _initialsSize(size),
+                                        )
+                                      : ArtworkImage(
+                                          artwork: artwork,
+                                          fallbackText:
+                                              track.artworkFallbackText,
+                                          size: size,
+                                          radius: BorderRadius.circular(26),
+                                          initialsFontSize: _initialsSize(size),
+                                        ),
                                 );
                               },
                         ),
