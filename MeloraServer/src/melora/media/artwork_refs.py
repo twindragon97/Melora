@@ -1,0 +1,241 @@
+"""Cadena de resolución de carátulas de una lista de pistas (M27 spec §1.6, S8a).
+
+`track.artwork_id -> álbum.artwork_id -> artista principal.artwork_id -> null`.
+Cada eslabón se resuelve a su superviviente **en la consulta** (`COALESCE(merged_into_id,
+id)`), y toda la lista en **una sola** sentencia: el número de consultas no depende del
+número de filas (T5). Dato compartido del catálogo: nada de aquí lee ni guarda nada de
+ningún usuario; el firmante (usuario y sesión) sólo entra al construir la URL.
+
+La URL lleva un ticket por usuario y sesión (R-M6): el objeto firmado **no se puede
+reutilizar** entre sesiones ni guardar en una caché compartida.
+"""
+
+from __future__ import annotations
+
+import logging
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Final, Literal
+from urllib.parse import quote
+from uuid import UUID
+
+from sqlalchemy import bindparam, text
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.ext.asyncio import AsyncEngine
+
+from melora.media.artwork_models import ArtworkState
+from melora.media.artwork_states import WireArtworkState, wire_status
+from melora.media.ticket import mint_artwork_ticket
+from melora.platform.errors import DatabaseUnavailableError
+from melora.platform.keyring import Keyring
+
+logger = logging.getLogger(__name__)
+
+Inherited = Literal["none", "album", "artist"]
+
+#: Literal `{profile}`: el cliente lo sustituye por el perfil que necesita (spec §2.1).
+_ARTWORK_URL_TEMPLATE: Final = "/api/v1/media/artwork/{artwork_id}/{{profile}}?ticket={ticket}"
+
+#: `last_accessed_at` sólo se reescribe si tiene más de un día (spec §1.6).
+_TOUCH_AFTER_DAYS: Final = 1
+
+
+def _link_columns(prefix: str, artwork_column: str) -> tuple[str, str]:
+    """(columnas del SELECT, JOINs) de un eslabón resuelto a su superviviente."""
+    select = (
+        f"{prefix}s.id AS {prefix}_id, {prefix}s.state AS {prefix}_state, "
+        f"{prefix}s.blurhash AS {prefix}_blurhash, "
+        f"{prefix}s.evicted_at IS NOT NULL AS {prefix}_evicted"
+    )
+    join = (
+        f"LEFT JOIN artwork {prefix}a ON {prefix}a.id = {artwork_column} "
+        f"LEFT JOIN artwork {prefix}s ON {prefix}s.id = COALESCE({prefix}a.merged_into_id, {prefix}a.id)"
+    )
+    return select, join
+
+
+_LINKS: Final = (
+    ("t", "t.artwork_id"),  # la pista
+    ("al", "alb.artwork_id"),  # su álbum
+    ("ar", "art.artwork_id"),  # su artista principal
+    ("aa", "alart.artwork_id"),  # el artista principal de su álbum
+)
+_LINK_PARTS: Final = [_link_columns(prefix, column) for prefix, column in _LINKS]
+_LINK_SELECTS: Final = ", ".join(select for select, _ in _LINK_PARTS)
+_LINK_JOINS: Final = " ".join(join for _, join in _LINK_PARTS)
+
+# El álbum se elige igual que `local_track_metadata` (el más antiguo, luego por id): la
+# carátula del objeto `album` tiene que ser la del álbum que ese mismo objeto nombra.
+_SELECT_CHAINS_SQL = text(
+    f"SELECT t.id AS track_id, {_LINK_SELECTS} "
+    "FROM track t "
+    "LEFT JOIN LATERAL ("
+    "  SELECT al.id, al.artwork_id, al.primary_artist_id "
+    "  FROM album_track at JOIN album al ON al.id = at.album_id "
+    "  WHERE at.track_id = t.id "
+    "  ORDER BY al.release_date ASC NULLS LAST, al.id ASC LIMIT 1"
+    ") alb ON TRUE "
+    "LEFT JOIN artist art ON art.id = t.primary_artist_id "
+    "LEFT JOIN artist alart ON alart.id = alb.primary_artist_id "
+    f"{_LINK_JOINS} "
+    "WHERE t.id IN :track_ids"
+).bindparams(bindparam("track_ids", expanding=True))
+
+# Un solo UPDATE por respuesta. Sobre la superviviente: es la fila que se sirve.
+_TOUCH_SQL = text(
+    "UPDATE artwork SET last_accessed_at = now() "
+    "WHERE id IN :artwork_ids "
+    f"AND last_accessed_at < now() - interval '{_TOUCH_AFTER_DAYS} day'"
+).bindparams(bindparam("artwork_ids", expanding=True))
+
+
+@dataclass(frozen=True, slots=True)
+class ArtworkRef:
+    """La carátula de la superviviente y de qué eslabón salió."""
+
+    artwork_id: UUID
+    state: WireArtworkState
+    blurhash: str | None
+    inherited: Inherited
+
+
+@dataclass(frozen=True, slots=True)
+class TrackArtworkRefs:
+    """`track.artwork` y `track.album.artwork`; `None` = la cadena no da nada."""
+
+    track: ArtworkRef | None
+    album: ArtworkRef | None
+
+
+@dataclass(frozen=True, slots=True)
+class _Link:
+    artwork_id: UUID
+    internal_state: str
+    blurhash: str | None
+    is_evicted: bool
+
+
+@dataclass(frozen=True, slots=True)
+class ArtworkSigner:
+    """Quién pide, explícito: nunca se lee de un global (R-M6, A1).
+
+    El reloj va dentro para que todas las filas de una respuesta compartan `expires_at`.
+    """
+
+    user_id: UUID
+    session_id: UUID
+    keyring: Keyring
+    now: datetime
+
+    def sign(self, artwork_id: UUID) -> tuple[str, datetime]:
+        return mint_artwork_ticket(
+            self.keyring,
+            user_id=self.user_id,
+            session_id=self.session_id,
+            artwork_id=str(artwork_id),
+            now=self.now,
+        )
+
+
+def artwork_url(artwork_id: UUID, ticket: str) -> str:
+    return _ARTWORK_URL_TEMPLATE.format(artwork_id=artwork_id, ticket=quote(ticket, safe=""))
+
+
+def _read_link(row: dict[str, object], prefix: str) -> _Link | None:
+    artwork_id = row[f"{prefix}_id"]
+    if artwork_id is None:
+        return None
+    return _Link(
+        artwork_id=artwork_id,  # type: ignore[arg-type]
+        internal_state=str(row[f"{prefix}_state"]),
+        blurhash=row[f"{prefix}_blurhash"],  # type: ignore[arg-type]
+        is_evicted=bool(row[f"{prefix}_evicted"]),
+    )
+
+
+def pick_artwork(chain: Sequence[tuple[Inherited, _Link | None]]) -> ArtworkRef | None:
+    """El primer eslabón no nulo que no sea `permanently_unavailable` (R-L3).
+
+    Si todos los no nulos lo son, sale el primero con `unavailable` (§2.2: «casi nunca
+    llega»); con la cadena vacía, `None`.
+    """
+    present = [(inherited, link) for inherited, link in chain if link is not None]
+    usable = [
+        pair
+        for pair in present
+        if pair[1].internal_state != ArtworkState.PERMANENTLY_UNAVAILABLE
+    ]
+    chosen = (usable or present[:1])
+    if not chosen:
+        return None
+    inherited, link = chosen[0]
+    status = wire_status(link.internal_state, is_evicted=link.is_evicted, blurhash=link.blurhash)
+    return ArtworkRef(
+        artwork_id=link.artwork_id,
+        state=status.state,
+        blurhash=status.blurhash,
+        inherited=inherited,
+    )
+
+
+def chains_from_row(row: dict[str, object]) -> TrackArtworkRefs:
+    track_link = _read_link(row, "t")
+    album_link = _read_link(row, "al")
+    track_artist_link = _read_link(row, "ar")
+    album_artist_link = _read_link(row, "aa")
+    return TrackArtworkRefs(
+        track=pick_artwork(
+            [("none", track_link), ("album", album_link), ("artist", track_artist_link)]
+        ),
+        album=pick_artwork([("none", album_link), ("artist", album_artist_link)]),
+    )
+
+
+class ArtworkRefs:
+    """Consulta con el motor de `melora_app`; `touch` es la única escritura."""
+
+    def __init__(self, engine: AsyncEngine) -> None:
+        self._engine = engine
+
+    async def resolve_for_tracks(
+        self, track_ids: Sequence[UUID]
+    ) -> dict[UUID, TrackArtworkRefs]:
+        """Una consulta para toda la lista. Una pista desconocida no aparece."""
+        unique_ids = list(dict.fromkeys(track_ids))
+        if not unique_ids:
+            return {}
+        try:
+            async with self._engine.connect() as connection:
+                result = await connection.execute(_SELECT_CHAINS_SQL, {"track_ids": unique_ids})
+                rows = result.mappings().all()
+        except (OSError, SQLAlchemyError) as exc:
+            raise DatabaseUnavailableError(
+                "No se pudo resolver las carátulas: la base de datos no respondió."
+            ) from exc
+        return {row["track_id"]: chains_from_row(dict(row)) for row in rows}
+
+    async def touch(self, artwork_ids: Iterable[UUID]) -> None:
+        """`last_accessed_at` de las carátulas servidas, en **una** sentencia.
+
+        Se llama **después** de responder y fuera de la transacción de lectura. Un fallo
+        sólo retrasa el reloj del TTL: se registra y no tumba la respuesta.
+        """
+        unique_ids = list(dict.fromkeys(artwork_ids))
+        if not unique_ids:
+            return
+        try:
+            async with self._engine.begin() as connection:
+                await connection.execute(_TOUCH_SQL, {"artwork_ids": unique_ids})
+        except (OSError, SQLAlchemyError):
+            logger.warning("artwork: no se pudo actualizar last_accessed_at (%d ids)", len(unique_ids))
+
+
+def served_artwork_ids(refs: Iterable[TrackArtworkRefs]) -> list[UUID]:
+    """Ids que una respuesta va a mostrar, sin repetir, para `touch`."""
+    ids: dict[UUID, None] = {}
+    for item in refs:
+        for ref in (item.track, item.album):
+            if ref is not None:
+                ids[ref.artwork_id] = None
+    return list(ids)

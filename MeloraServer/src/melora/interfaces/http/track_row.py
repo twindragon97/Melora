@@ -20,6 +20,7 @@ from __future__ import annotations
 from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from datetime import timezone
 from enum import StrEnum
 
 from melora.acquisition.models import (
@@ -31,6 +32,7 @@ from melora.acquisition.models import (
 from melora.catalog.availability import PlayableAsset, TrackAvailability
 from melora.identity.permissions import Permission
 from melora.library.models import TrackUserState
+from melora.media.artwork_refs import ArtworkRef, ArtworkSigner, TrackArtworkRefs, artwork_url
 from melora.platform.timestamps import format_contract_timestamp
 
 
@@ -495,13 +497,43 @@ def audio_reference(playable_asset: PlayableAsset | None) -> dict[str, object] |
     }
 
 
-def _album_object(album_id: object | None, album_title: str | None) -> dict[str, object] | None:
+def artwork_object(ref: ArtworkRef | None, signer: ArtworkSigner) -> dict[str, object] | None:
+    """El objeto `artwork` de spec M27 §2.1, o `None` si la cadena no dio nada.
+
+    Lista blanca de seis claves: ni `persistence`, `last_accessed_at` ni `fetched_at`
+    (L3), ni `track`/`video_id`/`browse_id`, que son discriminadores del cliente.
+    Se firma también en `pending`; en `unavailable` no hay URL ni caducidad.
+    """
+    if ref is None:
+        return None
+    url: str | None = None
+    expires_at: str | None = None
+    if ref.state != "unavailable":
+        ticket, expiry = signer.sign(ref.artwork_id)
+        url = artwork_url(ref.artwork_id, ticket)
+        # Mismo formato que la renovación (`routes/media_tickets.py`): el ticket va en segundos.
+        expires_at = expiry.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
+    return {
+        "artwork_id": str(ref.artwork_id),
+        "state": ref.state,
+        "blurhash": ref.blurhash,
+        "inherited": ref.inherited,
+        "url": url,
+        "expires_at": expires_at,
+    }
+
+
+def _album_object(
+    album_id: object | None,
+    album_title: str | None,
+    artwork: dict[str, object] | None,
+) -> dict[str, object] | None:
     """`null` si la pista no tiene `album_track` (ADR-0020 §1.1): la que se da de
     alta desde la búsqueda nunca lo tiene y aun así debe salir en «On your server».
     """
     if album_id is None:
         return None
-    return {"album_id": str(album_id), "title": album_title, "artwork": None}
+    return {"album_id": str(album_id), "title": album_title, "artwork": artwork}
 
 
 def track_object_body(
@@ -515,26 +547,40 @@ def track_object_body(
     variant: Mapping[str, object],
     variant_key: str,
     shared_availability: TrackAvailability,
+    artwork_refs: TrackArtworkRefs | None = None,
+    signer: ArtworkSigner | None = None,
 ) -> dict[str, object]:
-    """El recurso `track` compartido de ADR-0011 §8, idéntico para cualquier
-    usuario que lo pida -- nada de este cuerpo depende del solicitante.
+    """El recurso `track` de ADR-0011 §8.
 
     Lo comparten el catálogo (`routes/catalog.py`) y la búsqueda
     (`routes/search.py`): dos rutas que construyeran el literal por su cuenta
     acabarían devolviendo dos formas de la misma pista.
+
+    **Con carátula, el cuerpo depende del solicitante** (R-M6, A1): la URL lleva un
+    ticket de su usuario y su sesión, así que este cuerpo no se reutiliza entre sesiones
+    ni se guarda en una caché compartida. `signer` es explícito y obligatorio en cuanto
+    hay `artwork_refs`: falla en vez de emitir URLs sin firmar o con un firmante ajeno.
+    Sin `artwork_refs` salen las dos carátulas a `null` (el cuerpo vuelve a ser común).
     """
+    track_artwork: dict[str, object] | None = None
+    album_artwork: dict[str, object] | None = None
+    if artwork_refs is not None:
+        if signer is None:
+            raise ValueError("track_object_body: artwork_refs exige un firmante explícito")
+        track_artwork = artwork_object(artwork_refs.track, signer)
+        album_artwork = artwork_object(artwork_refs.album, signer)
     return {
         "id": str(track_id),
         "title": title,
         "artists": [dict(artist) for artist in artists],
-        "album": _album_object(album_id, album_title),
+        "album": _album_object(album_id, album_title, album_artwork),
         "duration_ms": duration_ms,
         # ADR-0001 §5 R1: siempre `NULL` en v1, ningún productor todavía.
         "isrc": None,
         "variant": dict(variant),
         "variant_key": variant_key,
         "availability": shared_availability.value,
-        "artwork": None,
+        "artwork": track_artwork,
     }
 
 
