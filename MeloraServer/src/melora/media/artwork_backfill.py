@@ -21,8 +21,15 @@ from enum import StrEnum
 from typing import Final
 from uuid import UUID
 
+from asyncpg.exceptions import CannotConnectNowError, TooManyConnectionsError
 from sqlalchemy import text
-from sqlalchemy.exc import DBAPIError, InterfaceError, OperationalError, SQLAlchemyError
+from sqlalchemy.exc import (
+    DBAPIError,
+    InterfaceError,
+    OperationalError,
+    SQLAlchemyError,
+    TimeoutError as PoolTimeoutError,
+)
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from melora.catalog.artist_identity import browse_ids_of_artists
@@ -204,9 +211,25 @@ class _Lookup:
     kind: ArtworkKind
 
 
+# asyncpg lanza estos dos al conectar y llegan sin traducir a SQLAlchemy.
+_CONNECT_TIME_ERRORS: Final = (CannotConnectNowError, TooManyConnectionsError)
+_CONNECTION_ERRORS: Final = (
+    OSError,
+    OperationalError,
+    InterfaceError,
+    PoolTimeoutError,
+    *_CONNECT_TIME_ERRORS,
+)
+_DATABASE_ERRORS: Final = (OSError, SQLAlchemyError, *_CONNECT_TIME_ERRORS)
+
+
 def _is_connection_error(exc: Exception) -> bool:
-    """Sólo la caída de la conexión es "la base no responde"; un fallo de datos es de la fila."""
-    if isinstance(exc, OSError | OperationalError | InterfaceError):
+    """Sólo la caída de la conexión es "la base no responde"; un fallo de datos es de la fila.
+
+    El agotamiento del pool (`TimeoutError` de SQLAlchemy) también es presión de conexiones,
+    no un fallo de la fila.
+    """
+    if isinstance(exc, _CONNECTION_ERRORS):
         return True
     return isinstance(exc, DBAPIError) and exc.connection_invalidated
 
@@ -239,7 +262,7 @@ class ArtworkBackfillStore:
                     else ArtworkKind.ARTIST
                 )
                 return _Lookup(browse_id, kind)
-        except (OSError, SQLAlchemyError) as exc:
+        except _DATABASE_ERRORS as exc:
             if not _is_connection_error(exc):
                 raise
             raise DatabaseUnavailableError(
@@ -253,7 +276,7 @@ class ArtworkBackfillStore:
                 filled = await connection.execute(_FILL_SQL[entity], params)
                 if entity is BackfillEntity.TRACK and filled.rowcount == 1:
                     await connection.execute(_FILL_ALBUMS_OF_TRACK_SQL, params)
-        except (OSError, SQLAlchemyError) as exc:
+        except _DATABASE_ERRORS as exc:
             if not _is_connection_error(exc):
                 raise
             raise DatabaseUnavailableError(
@@ -269,7 +292,7 @@ class ArtworkBackfillStore:
                     _SWEEP_PAGE_SQL[entity], {"after": after, "page_size": limit}
                 )
                 return [row.id for row in result]
-        except (OSError, SQLAlchemyError) as exc:
+        except _DATABASE_ERRORS as exc:
             if not _is_connection_error(exc):
                 raise
             raise DatabaseUnavailableError(
@@ -281,7 +304,7 @@ class ArtworkBackfillStore:
         try:
             async with self._engine.begin() as connection:
                 return (await connection.execute(_FILL_ALBUMS_FROM_TRACKS_SQL)).rowcount
-        except (OSError, SQLAlchemyError) as exc:
+        except _DATABASE_ERRORS as exc:
             if not _is_connection_error(exc):
                 raise
             raise DatabaseUnavailableError(
@@ -360,6 +383,7 @@ class ArtworkBackfill:
         if key is None:
             return CALL_INTERVAL_SECONDS
         entity, entity_id = key
+        provider_called = False
         try:
             lookup = await self._store.lookup(entity, entity_id)
             self._database_down_warned = False
@@ -368,6 +392,7 @@ class ArtworkBackfill:
                 self._failing_key = None
                 self._queue.settle(key)
                 return 0.0
+            provider_called = True
             await self._resolve(entity, entity_id, lookup)
         except RateLimited:
             # La entidad se queda en la cola: un 429 no consume nada.
@@ -378,12 +403,15 @@ class ArtworkBackfill:
             )
             return RATE_LIMIT_BRAKE_SECONDS
         except DatabaseUnavailableError as exc:
-            if self._failing_key == key:
-                self._failing_count += 1
-            else:
-                self._failing_key = key
-                self._failing_count = 1
-            if self._failing_count >= MAX_CONSECUTIVE_DATABASE_FAILURES:
+            # Sólo cuentan los fallos posteriores a la llamada al proveedor: son los que la
+            # repiten. Una caída real antes de ella no gasta nada y no debe descartar claves.
+            if provider_called:
+                if self._failing_key == key:
+                    self._failing_count += 1
+                else:
+                    self._failing_key = key
+                    self._failing_count = 1
+            if provider_called and self._failing_count >= MAX_CONSECUTIVE_DATABASE_FAILURES:
                 # Un fallo de la fila (no de la conexión) repetiría la llamada al proveedor
                 # cada 2 s para siempre y bloquearía el barrido: se descarta la clave.
                 logger.warning(

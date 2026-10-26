@@ -562,19 +562,19 @@ async def test_el_contador_de_fallos_se_reinicia_al_tratar_otra_clave() -> None:
     first = (BackfillEntity.TRACK, uuid4())
     second = (BackfillEntity.ARTIST, uuid4())
     store = _FakeStore({first: _Lookup("a", ArtworkKind.COVER)})
-    store.lookup_error = DatabaseUnavailableError("caída")
+    store.fill_error = DatabaseUnavailableError("caída")
     queue = ArtworkBackfillQueue()
     queue.enqueue(*first)
     backfill = _backfill(queue, store, _FakeProvider())
 
     for _ in range(MAX_CONSECUTIVE_DATABASE_FAILURES - 1):
         await backfill.run_once()
-    store.lookup_error = None
+    store.fill_error = None
     queue.enqueue(*second)  # sin carátula pendiente: se asienta sin llamada
     queue._served.move_to_end(first)
     await backfill.run_once()
     assert queue.peek() == first
-    store.lookup_error = DatabaseUnavailableError("caída")
+    store.fill_error = DatabaseUnavailableError("caída")
     for _ in range(MAX_CONSECUTIVE_DATABASE_FAILURES - 1):
         await backfill.run_once()
 
@@ -627,3 +627,65 @@ def test_solo_la_caida_de_la_conexion_cuenta_como_base_no_disponible() -> None:
     assert _is_connection_error(OSError())
     assert not _is_connection_error(IntegrityError("s", {}, Exception()))
     assert not _is_connection_error(DataError("s", {}, Exception()))
+
+
+def test_clasificacion_de_errores_de_conexion_del_pool_y_de_dbapi() -> None:
+    from asyncpg.exceptions import CannotConnectNowError, TooManyConnectionsError
+    from sqlalchemy.exc import DBAPIError
+    from sqlalchemy.exc import TimeoutError as PoolTimeoutError
+
+    assert _is_connection_error(DBAPIError("s", {}, Exception(), connection_invalidated=True))
+    assert not _is_connection_error(DBAPIError("s", {}, Exception(), connection_invalidated=False))
+    assert _is_connection_error(PoolTimeoutError("pool agotado"))
+    assert _is_connection_error(CannotConnectNowError())
+    assert _is_connection_error(TooManyConnectionsError())
+
+
+class _FailingEngine:
+    def __init__(self, error: Exception) -> None:
+        self.error = error
+
+    @asynccontextmanager
+    async def connect(self) -> Any:
+        raise self.error
+        yield
+
+    begin = connect
+
+
+async def test_el_almacen_relanza_un_fallo_de_fila_sin_envolverlo() -> None:
+    from sqlalchemy.exc import IntegrityError
+
+    store = ArtworkBackfillStore(_FailingEngine(IntegrityError("s", {}, Exception())))  # type: ignore[arg-type]
+
+    with pytest.raises(IntegrityError):
+        await store.lookup(BackfillEntity.TRACK, uuid4())
+    with pytest.raises(IntegrityError):
+        await store.fill_if_null(BackfillEntity.TRACK, uuid4(), uuid4())
+
+
+async def test_el_almacen_envuelve_la_caida_de_conexion_y_el_error_de_asyncpg_al_conectar() -> None:
+    from asyncpg.exceptions import TooManyConnectionsError
+    from sqlalchemy.exc import TimeoutError as PoolTimeoutError
+
+    for error in (PoolTimeoutError("pool agotado"), TooManyConnectionsError()):
+        store = ArtworkBackfillStore(_FailingEngine(error))  # type: ignore[arg-type]
+        with pytest.raises(DatabaseUnavailableError):
+            await store.lookup(BackfillEntity.TRACK, uuid4())
+
+
+async def test_una_caida_antes_del_proveedor_nunca_descarta_la_clave() -> None:
+    key = (BackfillEntity.TRACK, uuid4())
+    store = _FakeStore({key: _Lookup("vid", ArtworkKind.COVER)})
+    store.lookup_error = DatabaseUnavailableError("caída")
+    provider = _FakeProvider()
+    queue = ArtworkBackfillQueue()
+    queue.enqueue(*key)
+    backfill = _backfill(queue, store, provider)
+
+    for _ in range(2 * MAX_CONSECUTIVE_DATABASE_FAILURES):
+        assert await backfill.run_once() == CALL_INTERVAL_SECONDS
+
+    assert queue.peek() == key
+    assert not queue._served_settled
+    assert provider.calls == []
