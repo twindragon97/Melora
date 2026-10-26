@@ -643,7 +643,7 @@ def create_app(
         ),
     )
     artwork_serving = ArtworkServing(
-        ArtworkRefs(app_engine, artwork_backfill_queue),
+        ArtworkRefs(app_engine, artwork_backfill_queue, keyring_provider),
         keyring_provider,
         store=artwork_store,
         wait=ArtworkWait(

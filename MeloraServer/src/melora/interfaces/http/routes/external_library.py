@@ -48,6 +48,7 @@ from melora.identity.permissions import Permission
 from melora.identity.session_validation import AuthenticatedSession
 from melora.interfaces.http.artwork_serving import ArtworkServing, RequestArtwork, touch_task_of
 from melora.media.artwork_backfill import ArtworkBackfillQueue, BackfillEntity
+from melora.media.artwork_virtual import VirtualArtworkKind
 from melora.interfaces.http.authentication import require_session
 from melora.interfaces.http.capability import requires_permission, requires_session_only
 from melora.interfaces.http.external_search import ExternalSearchService, ExternalStatus
@@ -117,7 +118,7 @@ def followed_external_artists_body(
                         if followed.browse_id in resolved
                         else None
                     ),
-                    "artwork": None if artwork is None else artwork.artwork_of_id(followed.artwork_id),
+                    "artwork": None if artwork is None else artwork.artwork_of_id(followed.artwork_id, followed.id),
                 },
             }
             for followed in page
@@ -140,7 +141,7 @@ def saved_external_albums_body(
                     "browse_id": saved.browse_id,
                     "title": saved.title,
                     "artist_name": saved.artist_name,
-                    "artwork": None if artwork is None else artwork.artwork_of_id(saved.artwork_id),
+                    "artwork": None if artwork is None else artwork.artwork_of_id(saved.artwork_id, saved.id),
                 },
             }
             for saved in page
@@ -223,12 +224,17 @@ def build_external_library_router(
     router = APIRouter()
 
     async def load_artwork(
-        session: AuthenticatedSession, artwork_ids: list[uuid.UUID | None]
+        session: AuthenticatedSession,
+        rows: Sequence[tuple[uuid.UUID, uuid.UUID | None]],
+        virtual_kind: VirtualArtworkKind,
     ) -> RequestArtwork | None:
+        """`rows`: `(clave primaria, artwork_id)`. Sin `artwork_id`, la fila recibe el `V` de su clave."""
         if artwork is None:
             return None
         return await artwork.load(
-            session, artwork_ids=[artwork_id for artwork_id in artwork_ids if artwork_id]
+            session,
+            artwork_ids=[artwork_id for _, artwork_id in rows if artwork_id],
+            virtual_rows=[(virtual_kind, row_id) for row_id, artwork_id in rows if artwork_id is None],
         )
 
     @router.get(EXTERNAL_ARTISTS_PATH, include_in_schema=False, **requires_session_only())
@@ -251,7 +257,9 @@ def build_external_library_router(
                     connection, [followed.browse_id for followed in page]
                 )
             request_artwork = await load_artwork(
-                session, [followed.artwork_id for followed in page]
+                session,
+                [(followed.id, followed.artwork_id) for followed in page],
+                VirtualArtworkKind.FOLLOWED_EXTERNAL_ARTIST,
             )
         except InvalidCursorError:
             return _invalid_response(request_id, "El cursor de paginación no es válido.")
@@ -392,7 +400,11 @@ def build_external_library_router(
                     connection, session.user_id, cursor=cursor, limit=limit + 1
                 )
             page = fetched[:limit]
-            request_artwork = await load_artwork(session, [saved.artwork_id for saved in page])
+            request_artwork = await load_artwork(
+                session,
+                [(saved.id, saved.artwork_id) for saved in page],
+                VirtualArtworkKind.SAVED_EXTERNAL_ALBUM,
+            )
         except InvalidCursorError:
             return _invalid_response(request_id, "El cursor de paginación no es válido.")
         except (OSError, SQLAlchemyError, DatabaseUnavailableError):

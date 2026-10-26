@@ -23,6 +23,7 @@ from melora.interfaces.http.track_row import artwork_object
 from melora.media.artwork_interest import ArtworkInterest, needs_interest
 from melora.media.artwork_refs import ArtworkRef, ArtworkRefs, ArtworkSigner, TrackArtworkRefs
 from melora.media.artwork_store import ArtworkStore, SourceRef, largest_image_source
+from melora.media.artwork_virtual import VirtualArtworkKind
 from melora.media.artwork_wait import ArtworkWait, apply_blurhashes
 from melora.platform.errors import ConfigurationError, DatabaseUnavailableError
 from melora.platform.keyring import Keyring
@@ -49,11 +50,15 @@ class RequestArtwork:
     external: dict[str, ArtworkRef] = field(default_factory=dict)
     #: Carátulas pedidas por su propio id (las promovidas de la biblioteca externa), por el id pedido.
     by_id: dict[UUID, ArtworkRef] = field(default_factory=dict)
+    #: `V` de las filas externas sin `artwork_id`, por la clave primaria de la fila (D-252).
+    virtual_rows: dict[UUID, ArtworkRef] = field(default_factory=dict)
 
-    def artwork_of_id(self, artwork_id: UUID | None) -> dict[str, object] | None:
-        """El objeto de una fila con `artwork_id` propio; `null` sin id o si no se resolvió."""
+    def artwork_of_id(
+        self, artwork_id: UUID | None, row_id: UUID | None = None
+    ) -> dict[str, object] | None:
+        """El objeto de una fila con `artwork_id` propio; sin id, el `V` de la fila (`row_id`) si lo hay."""
         if artwork_id is None:
-            return None
+            return artwork_object(self.virtual_rows.get(row_id), self.signer) if row_id else None
         return artwork_object(self.by_id.get(artwork_id), self.signer)
 
     def external_artwork(
@@ -81,6 +86,7 @@ class RequestArtwork:
             *self.artists.values(),
             *self.external.values(),
             *self.by_id.values(),
+            *self.virtual_rows.values(),
         ]
         for track_refs in self.tracks.values():
             refs.extend((track_refs.track, track_refs.album))
@@ -153,6 +159,7 @@ class ArtworkServing:
         pinned_album_id: UUID | None = None,
         external_sources: Sequence[SourceRef | None] = (),
         artwork_ids: Sequence[UUID] = (),
+        virtual_rows: Sequence[tuple[VirtualArtworkKind, UUID]] = (),
         wait_for_thumbnails: bool = True,
     ) -> RequestArtwork:
         """Resuelve lo pedido (una consulta por tipo no vacío) y arma el firmante.
@@ -164,6 +171,9 @@ class ArtworkServing:
 
         `artwork_ids`: ids de carátula ya guardados en filas del servidor (biblioteca externa);
         una consulta, con el alias resuelto a la superviviente.
+
+        `virtual_rows`: `(tipo, clave primaria)` de las filas externas sin `artwork_id`; cada una
+        recibe su `V` (sólo si la instancia acuña) y queda anotado el interés como cualquier `pending`.
 
         Sin llavero no se puede firmar: se da por no disponible (503 en las rutas), no
         se responde con carátulas a `null` como si no hubiera. Nunca se registra la
@@ -179,6 +189,7 @@ class ArtworkServing:
         artists = await self._refs.resolve_for_artists(artist_ids) if artist_ids else {}
         external = await self._resolve_external(external_sources)
         by_id = await self._refs.resolve_for_artwork_ids(artwork_ids) if artwork_ids else {}
+        minted = {row_id: self._refs.virtual_ref(kind, row_id) for kind, row_id in virtual_rows}
         artwork = RequestArtwork(
             signer=signer,
             tracks=tracks,
@@ -186,6 +197,7 @@ class ArtworkServing:
             artists=artists,
             external=external,
             by_id=by_id,
+            virtual_rows={row_id: ref for row_id, ref in minted.items() if ref is not None},
         )
         if self._wait is not None and wait_for_thumbnails:
             artwork = await self._with_waited_blurhashes(session, artwork)
@@ -224,6 +236,7 @@ class ArtworkServing:
                 key: apply_blurhashes(ref, arrived) for key, ref in artwork.external.items()  # type: ignore[misc]
             },
             by_id={key: apply_blurhashes(ref, arrived) for key, ref in artwork.by_id.items()},  # type: ignore[misc]
+            virtual_rows=artwork.virtual_rows,
         )
 
     async def register_source(

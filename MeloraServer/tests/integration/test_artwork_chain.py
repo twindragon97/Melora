@@ -220,9 +220,10 @@ async def test_the_album_page_inherits_track_then_album_then_artist_then_null(
     page_c = await _album_items(client, header, nothing_album)
     (row_c,) = [item["track"] for item in page_c["items"]]
     assert row_c["id"] == str(nothing_track)
-    assert row_c["artwork"] is None
-    assert row_c["album"]["artwork"] is None
-    assert page_c["artwork"] is None
+    # D-252: sin cadena no sale `null` sino un `V` pendiente (v8) sin URL.
+    for element in (row_c["artwork"], row_c["album"]["artwork"], page_c["artwork"]):
+        assert uuid.UUID(element["artwork_id"]).version == 8
+        assert (element["state"], element["url"], element["expires_at"]) == ("pending", None, None)
 
 
 # --- 2. permanently_unavailable saltado ----------------------------------------------------

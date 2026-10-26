@@ -190,11 +190,14 @@ async def test_seguir_nuevo_guarda_el_nombre_del_proveedor_y_repetir_no_vuelve_a
     assert second.json()["followed_at"] == first.json()["followed_at"]
     items = listed.json()["items"]
     assert [item["artist"]["name"] for item in items] == ["Nombre Del Proveedor"]
+    artwork = items[0]["artist"].pop("artwork")
+    # M27 D-252: sin imagen del proveedor sale un `V` pendiente (v8) sin URL, no `null`.
+    assert uuid.UUID(artwork["artwork_id"]).version == 8
+    assert (artwork["state"], artwork["url"], artwork["expires_at"]) == ("pending", None, None)
     assert items[0]["artist"] == {
         "provider": "youtube_music",
         "browse_id": _channel("a"),
         "name": "Nombre Del Proveedor",
-        "artwork": None,  # M27: siempre presente; sin imagen del proveedor, null.
         "catalog_artist_id": None,
     }
     assert items[0]["followed_at"] == first.json()["followed_at"]

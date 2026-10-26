@@ -20,7 +20,8 @@ import time
 from collections.abc import Callable, Iterable
 from uuid import UUID
 
-INTEREST_TTL_SECONDS = 600.0
+# 1800: un `V` se sirve sin ticket, nada refresca su interés, y vaciar el carril del relleno tarda ~1000 s (D-252, H2).
+INTEREST_TTL_SECONDS = 1800.0
 MAX_INTERESTS_PER_SESSION = 2000
 
 

@@ -95,6 +95,9 @@ class _Refs:
             i: ArtworkRef(self.aliases.get(i, i), "pending", None, "none") for i in artwork_ids
         }
 
+    def virtual_ref(self, kind, entity_id):  # type: ignore[no-untyped-def]
+        return None  # esta instancia no acuña `V` (D-252, M2)
+
     async def touch(self, artwork_ids):  # type: ignore[no-untyped-def]
         self.touched.append(list(artwork_ids))
 

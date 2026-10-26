@@ -19,6 +19,12 @@ from melora.media.artwork_refs import (
     chains_from_row,
     served_artwork_ids,
 )
+from melora.interfaces.http.artwork_serving import RequestArtwork
+from melora.media.artwork_virtual import (
+    VirtualArtworkKind,
+    is_virtual_artwork_id,
+    virtual_artwork_id,
+)
 from melora.media.ticket import MediaResource, verify_media_ticket
 from melora.platform.keyring import Keyring
 
@@ -37,7 +43,7 @@ def _signer(session: uuid.UUID = _SESSION) -> ArtworkSigner:
 
 
 def _row(**links: tuple[uuid.UUID, str] | None) -> dict[str, object]:
-    row: dict[str, object] = {"track_id": uuid.uuid4()}
+    row: dict[str, object] = {"track_id": uuid.uuid4(), "album_id": None}
     for prefix in ("t", "al", "ar", "aa"):
         link = links.get(prefix)
         row[f"{prefix}_id"] = link[0] if link else None
@@ -160,6 +166,42 @@ def test_one_query_for_n_rows_with_alias_resolved_in_sql() -> None:
     # Cada eslabón se resuelve al superviviente en la propia consulta, no en Python.
     assert sql.count("COALESCE(") == 4
     assert "merged_into_id" in sql
+
+
+# --- id virtual (D-252) -------------------------------------------------------
+
+
+def test_an_empty_chain_mints_virtual_ids_from_primary_keys_and_registers_interest() -> None:
+    album_id = uuid.uuid4()
+    bare = _row()
+    bare["album_id"] = album_id
+    inheriting = _row(al=(uuid.uuid4(), "available"))
+    inheriting["album_id"] = uuid.uuid4()
+    refs = ArtworkRefs(_Engine([bare, inheriting]), keyring_provider=lambda: _KEYRING)
+
+    resolved = asyncio.run(refs.resolve_for_tracks([bare["track_id"], inheriting["track_id"]]))  # type: ignore[arg-type]
+
+    minted = resolved[bare["track_id"]]  # type: ignore[index]
+    assert minted.track.artwork_id == virtual_artwork_id(
+        _KEYRING, VirtualArtworkKind.TRACK, bare["track_id"]  # type: ignore[arg-type]
+    )
+    assert minted.album.artwork_id == virtual_artwork_id(_KEYRING, VirtualArtworkKind.ALBUM, album_id)
+    assert (minted.track.state, minted.track.blurhash, minted.track.inherited) == ("pending", None, "none")
+    assert is_virtual_artwork_id(minted.track.artwork_id)
+    # La que hereda sale como siempre, sin `V`.
+    assert not is_virtual_artwork_id(resolved[inheriting["track_id"]].track.artwork_id)  # type: ignore[index]
+    # Interés: el `V` sin URL se anota como cualquier `pending`.
+    served = RequestArtwork(signer=_signer(), tracks=resolved)  # type: ignore[arg-type]
+    assert minted.track.artwork_id in served.unsettled_ids()
+    body = artwork_object(minted.track, _signer())
+    assert body["url"] is None and body["expires_at"] is None  # type: ignore[index]
+
+
+def test_an_instance_without_keyring_does_not_mint() -> None:
+    bare = _row()
+    bare["album_id"] = uuid.uuid4()
+    resolved = asyncio.run(ArtworkRefs(_Engine([bare])).resolve_for_tracks([bare["track_id"]]))  # type: ignore[arg-type]
+    assert resolved[bare["track_id"]] == TrackArtworkRefs(track=None, album=None)  # type: ignore[index]
 
 
 # --- last_accessed_at ---------------------------------------------------------

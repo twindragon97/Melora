@@ -8,7 +8,7 @@ from urllib.parse import parse_qs, urlsplit
 from melora.identity.session_validation import AuthenticatedSession
 from melora.interfaces.http.artwork_serving import ArtworkServing
 from melora.interfaces.http.download_artwork import sign_artwork_changed
-from melora.media.artwork_interest import ArtworkInterest
+from melora.media.artwork_interest import INTEREST_TTL_SECONDS, ArtworkInterest
 from melora.media.artwork_refs import ArtworkRef, ArtworkSigner, TrackArtworkRefs
 from melora.media.artwork_states import ArtworkWireStatus
 from melora.media.ticket import MediaResource, MediaTicketClaims, verify_media_ticket
@@ -103,14 +103,15 @@ async def _hub_with_streams(
 # --- registro ------------------------------------------------------------------
 
 
-def test_una_anotacion_caduca_a_los_diez_minutos() -> None:
+def test_una_anotacion_caduca_a_los_treinta_minutos() -> None:
+    assert INTEREST_TTL_SECONDS == 1800
     clock = _Clock()
     interest = ArtworkInterest(clock=clock)
     interest.register(_ALICE_1.session_id, [_id(1)])
 
-    clock.now = 599.0
+    clock.now = 1799.0
     assert interest.sessions_matching([_id(1)]) == {_ALICE_1.session_id: {_id(1)}}
-    clock.now = 601.0
+    clock.now = 1801.0
     assert interest.sessions_matching([_id(1)]) == {}
     assert interest.count(_ALICE_1.session_id) == 0
 

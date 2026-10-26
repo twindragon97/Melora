@@ -13,7 +13,7 @@ reutilizar** entre sesiones ni guardar en una caché compartida.
 from __future__ import annotations
 
 import logging
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Final, Literal
@@ -27,8 +27,9 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from melora.media.artwork_backfill import ArtworkBackfillQueue, BackfillEntity
 from melora.media.artwork_models import ArtworkState
 from melora.media.artwork_states import WireArtworkState, wire_status
+from melora.media.artwork_virtual import VirtualArtworkKind, virtual_artwork_id
 from melora.media.ticket import mint_artwork_ticket
-from melora.platform.errors import DatabaseUnavailableError
+from melora.platform.errors import ConfigurationError, DatabaseUnavailableError
 from melora.platform.keyring import Keyring
 
 logger = logging.getLogger(__name__)
@@ -69,7 +70,7 @@ _LINK_JOINS: Final = " ".join(join for _, join in _LINK_PARTS)
 # El álbum se elige igual que `local_track_metadata` (el más antiguo, luego por id): la
 # carátula del objeto `album` tiene que ser la del álbum que ese mismo objeto nombra.
 _SELECT_CHAINS_SQL = text(
-    f"SELECT t.id AS track_id, {_LINK_SELECTS} "
+    f"SELECT t.id AS track_id, alb.id AS album_id, {_LINK_SELECTS} "
     "FROM track t "
     "LEFT JOIN LATERAL ("
     "  SELECT al.id, al.artwork_id, al.primary_artist_id "
@@ -87,7 +88,7 @@ _SELECT_CHAINS_SQL = text(
 # `track.album`, y una pista de compilación puede estar en varios. Sin fijarlo, la
 # carátula saldría del «más antiguo» y `inherited: "album"` hablaría de otro.
 _SELECT_PINNED_ALBUM_CHAINS_SQL = text(
-    f"SELECT t.id AS track_id, {_LINK_SELECTS} "
+    f"SELECT t.id AS track_id, alb.id AS album_id, {_LINK_SELECTS} "
     "FROM track t "
     "LEFT JOIN LATERAL ("
     "  SELECT al.id, al.artwork_id, al.primary_artist_id "
@@ -242,10 +243,30 @@ class ArtworkRefs:
     """Consulta con el motor de `melora_app`; `touch` es la única escritura."""
 
     def __init__(
-        self, engine: AsyncEngine, backfill_queue: ArtworkBackfillQueue | None = None
+        self,
+        engine: AsyncEngine,
+        backfill_queue: ArtworkBackfillQueue | None = None,
+        keyring_provider: Callable[[], Keyring] | None = None,
     ) -> None:
+        """`keyring_provider`: sólo la instancia con cola acuña ids virtuales (spec D-252, M2)."""
         self._engine = engine
         self._backfill_queue = backfill_queue
+        self._keyring_provider = keyring_provider
+
+    def virtual_ref(self, kind: VirtualArtworkKind, entity_id: UUID) -> ArtworkRef | None:
+        """El `V` pendiente de una entidad sin carátula; `None` en una instancia que no acuña."""
+        if self._keyring_provider is None:
+            return None
+        try:
+            keyring = self._keyring_provider()
+        except ConfigurationError as exc:
+            raise DatabaseUnavailableError("El servidor no puede firmar carátulas.") from exc
+        return ArtworkRef(
+            artwork_id=virtual_artwork_id(keyring, kind, entity_id),
+            state="pending",
+            blurhash=None,
+            inherited="none",
+        )
 
     async def _select_rows(self, statement: TextClause, params: dict[str, object]) -> list[dict[str, object]]:
         try:
@@ -278,7 +299,18 @@ class ArtworkRefs:
             self._backfill_queue.enqueue_many(
                 BackfillEntity.TRACK, [row["track_id"] for row in rows if row["t_id"] is None]  # type: ignore[misc]
             )
-        return {row["track_id"]: chains_from_row(row) for row in rows}  # type: ignore[misc]
+        return {row["track_id"]: self._with_virtual(row) for row in rows}  # type: ignore[misc]
+
+    def _with_virtual(self, row: dict[str, object]) -> TrackArtworkRefs:
+        """La cadena de la fila; donde sale `None`, el `V` de la entidad (por su clave primaria)."""
+        chains = chains_from_row(row)
+        track = chains.track
+        if track is None:
+            track = self.virtual_ref(VirtualArtworkKind.TRACK, row["track_id"])  # type: ignore[arg-type]
+        album = chains.album
+        if album is None and row["album_id"] is not None:
+            album = self.virtual_ref(VirtualArtworkKind.ALBUM, row["album_id"])  # type: ignore[arg-type]
+        return TrackArtworkRefs(track=track, album=album)
 
     async def resolve_for_albums(
         self, album_ids: Sequence[UUID]
@@ -292,6 +324,7 @@ class ArtworkRefs:
             row["owner_id"]: pick_artwork(  # type: ignore[misc]
                 [("none", _read_link(row, "al")), ("artist", _read_link(row, "aa"))]
             )
+            or self.virtual_ref(VirtualArtworkKind.ALBUM, row["owner_id"])  # type: ignore[arg-type]
             for row in rows
         }
 
@@ -309,6 +342,7 @@ class ArtworkRefs:
             )
         return {
             row["owner_id"]: pick_artwork([("none", _read_link(row, "ar"))])  # type: ignore[misc]
+            or self.virtual_ref(VirtualArtworkKind.ARTIST, row["owner_id"])  # type: ignore[arg-type]
             for row in rows
         }
 
