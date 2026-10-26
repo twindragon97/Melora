@@ -20,7 +20,27 @@ class ArtworkStore extends Notifier<Map<String, ServerArtwork>> {
     // la misma instancia del notifier (no la recrea), así que el orden de uso
     // de la sesión anterior sobreviviría sin este `clear`.
     _usage.clear();
+    _epoch++;
     return const <String, ServerArtwork>{};
+  }
+
+  /// Cuenta las reconstrucciones del almacén (cada cierre de sesión). Quien
+  /// pide algo por red lee [epoch] antes y fusiona con [mergeAllIfEpoch]: una
+  /// respuesta que llega tras el cierre es del usuario anterior y, como el
+  /// notifier sobrevive a `invalidate`, se colaría en el del siguiente.
+  int _epoch = 0;
+
+  int get epoch => _epoch;
+
+  /// Como [mergeAll], pero descarta [incoming] si el almacén se reconstruyó
+  /// desde que se leyó [expectedEpoch]. Devuelve si fusionó.
+  bool mergeAllIfEpoch(int expectedEpoch, Iterable<ServerArtwork> incoming) {
+    // `invalidate` reconstruye de forma perezosa: leer `state` ejecuta antes la
+    // reconstrucción pendiente (y con ella el incremento de [_epoch]).
+    state;
+    if (expectedEpoch != _epoch) return false;
+    mergeAll(incoming);
+    return true;
   }
 
   /// Lectura síncrona; `null` si el id no se conoce. No cuenta como uso.

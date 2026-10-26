@@ -101,6 +101,7 @@ List<LikedTrackEntry> _likedEntries(int count, {Set<int> queued = const {}}) =>
     ];
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
   late _GatedRepository server;
   late FakeLikedViewSortStore likedViewStore;
   late FakeSavedAlbumsViewStore savedAlbumsViewStore;

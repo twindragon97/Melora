@@ -7,6 +7,7 @@ library;
 
 import 'dart:async';
 
+import 'package:flutter/painting.dart' show PaintingBinding;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../app/layout_resolver.dart';
@@ -832,6 +833,11 @@ class SessionController extends Notifier<SessionState>
       ..invalidate(artworkTicketRenewerProvider)
       // H-3: el cargador viejo deja de escribir en la caché que se vacía.
       ..invalidate(artworkLoaderProvider);
+    // D-249: las portadas decodificadas del usuario anterior tampoco quedan en
+    // la caché de imágenes de Flutter.
+    PaintingBinding.instance.imageCache
+      ..clear()
+      ..clearLiveImages();
   }
 
   /// Vuelve a `authRequired` y limpia usuario y permisos y credenciales.

@@ -101,7 +101,7 @@ _setup(
   dio.httpClientAdapter = adapter;
   final DioArtworkTicketsRepository repo = DioArtworkTicketsRepository(
     dio,
-    container.read(artworkStoreProvider.notifier).mergeAll,
+    container.read(artworkStoreProvider.notifier),
   );
   return (container: container, repo: repo, adapter: adapter);
 }

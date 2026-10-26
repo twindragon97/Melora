@@ -94,6 +94,7 @@ RecentSearchesController _controller(ProviderContainer container) =>
     container.read(recentSearchesControllerProvider.notifier);
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
   test('carga la lista al abrir sesion', () async {
     final FakeRecentSearchesRepository repository =
         FakeRecentSearchesRepository(initial: _seed);

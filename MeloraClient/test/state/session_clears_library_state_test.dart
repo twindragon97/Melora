@@ -38,6 +38,7 @@ base class _DisposedProviders extends ProviderObserver {
 }
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
   late ProviderContainer container;
   late _DisposedProviders disposed;
 

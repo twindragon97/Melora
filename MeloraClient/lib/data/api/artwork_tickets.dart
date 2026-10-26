@@ -65,10 +65,10 @@ abstract class ArtworkTicketsRepository {
 }
 
 class DioArtworkTicketsRepository implements ArtworkTicketsRepository {
-  const DioArtworkTicketsRepository(this._dio, this._onRenewed);
+  const DioArtworkTicketsRepository(this._dio, this._store);
 
   final Dio _dio;
-  final void Function(List<ServerArtwork> renewed) _onRenewed;
+  final ArtworkStore _store;
 
   @override
   Future<ArtworkRenewalResult> renew({
@@ -77,6 +77,9 @@ class DioArtworkTicketsRepository implements ArtworkTicketsRepository {
   }) async {
     final List<String> ids = artworkIds.toSet().toList(growable: false);
     int merged = 0;
+    // RA3-2: una respuesta que llega tras un cierre de sesión es del usuario
+    // anterior y no se fusiona en el almacén del siguiente.
+    final int epoch = _store.epoch;
     for (int start = 0; start < ids.length; start += kArtworkRenewalBatchSize) {
       final int end = start + kArtworkRenewalBatchSize < ids.length
           ? start + kArtworkRenewalBatchSize
@@ -87,7 +90,7 @@ class DioArtworkTicketsRepository implements ArtworkTicketsRepository {
       );
       if (outcome is ArtworkRenewalFailure) return outcome;
       final List<ServerArtwork> batch = outcome as List<ServerArtwork>;
-      _onRenewed(batch);
+      if (!_store.mergeAllIfEpoch(epoch, batch)) break;
       merged += batch.length;
     }
     return ArtworkRenewalSuccess(mergedCount: merged);
@@ -148,6 +151,6 @@ final Provider<ArtworkTicketsRepository> artworkTicketsRepositoryProvider =
     Provider<ArtworkTicketsRepository>((Ref ref) {
       return DioArtworkTicketsRepository(
         ref.watch(sessionDioProvider),
-        ref.read(artworkStoreProvider.notifier).mergeAll,
+        ref.read(artworkStoreProvider.notifier),
       );
     });

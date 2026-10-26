@@ -299,7 +299,8 @@ class _ServerCoverState extends ConsumerState<_ServerCover> {
   /// Hay una petición en curso o ya llegó la imagen: no se lanza otra.
   bool _isLoading = false;
 
-  /// Tras el primer fallo el brillo no vuelve (§3.6): lo apaga el 404.
+  /// Solo un resultado terminal (D-250) apaga el brillo y no vuelve (§3.6); un
+  /// `pending` o un `429` con intentos restantes mantienen la ventana abierta.
   bool _hasFailed = false;
   bool _isBackupElapsed = false;
 

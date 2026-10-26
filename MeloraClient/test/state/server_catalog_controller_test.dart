@@ -87,6 +87,7 @@ Future<void> _signIn(ProviderContainer container) async {
 }
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
   test('X12: un álbum con una fila en Matching no la cuenta también en '
       'Queued (el servidor ya la suma en queued)', () async {
     final ProviderContainer container = _containerWith(

@@ -13,6 +13,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
+import 'package:flutter/painting.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
@@ -309,6 +310,8 @@ Future<HandshakeResult> _authRequiredHandler(String baseUrl) async {
 }
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
   late ProviderContainer container;
 
   setUp(() {
@@ -1475,6 +1478,62 @@ void main() {
       );
 
       expect(ticketsAdapter.requested, isEmpty);
+    });
+
+    test('CF11 (RA3-2): una renovación en vuelo al cerrar no fusiona su '
+        'respuesta en el almacén del siguiente', () async {
+      final Completer<void> release = Completer<void>();
+      ticketsAdapter = _ArtworkAdapter((RequestOptions _) async {
+        await release.future;
+        return ResponseBody.fromString(
+          jsonEncode(<String, dynamic>{
+            'artworks': <Map<String, dynamic>>[
+              <String, dynamic>{
+                'artwork_id': idA,
+                'state': 'available',
+                'blurhash': null,
+                'url': '/api/v1/media/artwork/$idA/{profile}?ticket=of-a',
+                'expires_at': '2030-01-01T00:00:00Z',
+              },
+            ],
+          }),
+          200,
+          headers: <String, List<String>>{
+            Headers.contentTypeHeader: <String>[Headers.jsonContentType],
+          },
+        );
+      });
+      final ProviderContainer c = await signedIn();
+      final Future<ArtworkRenewalResult> inFlight = c
+          .read(artworkTicketsRepositoryProvider)
+          .renew(baseUrl: _serverUrl, artworkIds: <String>[idA]);
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+
+      await c.read(sessionControllerProvider.notifier).onSessionEnded();
+      await signIn(c);
+      release.complete();
+      await inFlight;
+
+      expect(c.read(artworkStoreProvider.notifier).lookup(idA), isNull);
+      expect(c.read(artworkStoreProvider), isEmpty);
+    });
+
+    test('D-249: cerrar sesión vacía la caché de imágenes de Flutter', () async {
+      final ProviderContainer c = await signedIn();
+      PaintingBinding.instance.imageCache.maximumSize = 10;
+      final Object key = Object();
+      PaintingBinding.instance.imageCache.putIfAbsent(
+        key,
+        () => OneFrameImageStreamCompleter(
+          Completer<ImageInfo>().future,
+        ),
+      );
+      expect(PaintingBinding.instance.imageCache.pendingImageCount, 1);
+
+      await c.read(sessionControllerProvider.notifier).onSessionEnded();
+
+      expect(PaintingBinding.instance.imageCache.pendingImageCount, 0);
+      expect(PaintingBinding.instance.imageCache.containsKey(key), isFalse);
     });
 
     test('H-3: una descarga en vuelo al cerrar no recrea ficheros', () async {

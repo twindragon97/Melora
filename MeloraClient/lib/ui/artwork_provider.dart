@@ -381,14 +381,14 @@ class ArtworkImageProvider extends ImageProvider<ArtworkImageProvider> {
     ImageDecoderCallback decode,
   ) {
     return MultiFrameImageStreamCompleter(
-      codec: _decode(key, decode).catchError((Object error) {
+      codec: _decode(key, decode).catchError((Object error, StackTrace stack) {
         // `ImageCache.putIfAbsent` no escucha el error: sin esto el fallo se
         // queda en la caché y se repite en cada montaje (como hacen
         // `NetworkImage` y `ResizeImage`).
         scheduleMicrotask(() {
           PaintingBinding.instance.imageCache.evict(key);
         });
-        throw error;
+        Error.throwWithStackTrace(error, stack);
       }),
       scale: key.scale,
       debugLabel: '${key.artworkId}-${key.profile}',

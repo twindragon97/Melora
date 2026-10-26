@@ -149,6 +149,7 @@ List<String> _ids(ProviderContainer container) => _state(
 ).entries.map((HistoryEntry entry) => entry.listenId).toList();
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
   group('groupHistoryByLocalDay', () {
     // Zona simulada UTC+2 sin depender de la máquina que corre las pruebas.
     DateTime plusTwo(DateTime instant) =>
