@@ -150,6 +150,20 @@ class TestWhoWaits:
         assert sources.lookups == [[pending.artwork_id]]
         assert list(ingest.futures) == [pending.artwork_id]
 
+    async def test_virtual_ids_do_not_take_the_slots_of_real_pending_rows(self) -> None:
+        virtual_refs = [
+            ArtworkRef(uuid.UUID(int=index, version=8), "pending", None, "none")  # type: ignore[arg-type]
+            for index in range(24)
+        ]
+        real = _ref()
+        refs = [*virtual_refs, real]
+        waiter, ingest, sources = _wait(refs, budget_seconds=0.05)
+
+        await waiter.blurhashes_within_budget("s", refs)
+
+        assert sources.lookups == [[real.artwork_id]]
+        assert list(ingest.futures) == [real.artwork_id]
+
     async def test_repeated_artwork_is_requested_once(self) -> None:
         ref = _ref()
         waiter, ingest, sources = _wait([ref], budget_seconds=0.05)

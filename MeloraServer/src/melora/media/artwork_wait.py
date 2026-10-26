@@ -25,6 +25,7 @@ from melora.media.artwork_ingest import thumbnail_url
 from melora.media.artwork_models import ArtworkKind
 from melora.media.artwork_refs import ArtworkRef
 from melora.media.artwork_store import ThumbnailSource
+from melora.media.artwork_virtual import is_virtual_artwork_id
 from melora.media.image_host_limiter import ImageHostLimiter, ImageSlotClass
 from melora.platform.errors import DatabaseUnavailableError
 
@@ -99,10 +100,15 @@ class ArtworkWait:
         return await self._run(session_id, rows)
 
     def _candidates(self, refs: Sequence[ArtworkRef | None]) -> list[UUID]:
-        """Las `pending` sin BlurHash y sin fallo reciente, sin repetir; las primeras N."""
+        """Las `pending` sin BlurHash y sin fallo reciente, sin repetir; las primeras N.
+
+        Un `V` (D-252) no tiene fuente que pedir: se descarta antes del tope para que no
+        ocupe un hueco de las filas reales."""
         wanted: dict[UUID, None] = {}
         for ref in refs:
             if ref is None or ref.state != "pending" or ref.blurhash is not None:
+                continue
+            if is_virtual_artwork_id(ref.artwork_id):
                 continue
             if ref.artwork_id in wanted or self._ingest.has_failed_recently(ref.artwork_id):
                 continue
