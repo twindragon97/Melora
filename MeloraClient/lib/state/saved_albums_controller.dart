@@ -16,6 +16,8 @@ library;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../data/api/library_saves_repository.dart';
+import '../data/api/response_artworks.dart';
+import 'artwork_store.dart';
 import 'library_saves_controller.dart';
 import 'session_controller.dart';
 
@@ -100,6 +102,9 @@ class SavedAlbumsController extends Notifier<SavedAlbumsState> {
           );
           return;
         case LibrarySavesSuccess(:final value):
+          ref
+              .read(artworkStoreProvider.notifier)
+              .mergeAll(artworksOfSavedAlbums(value.items));
           // D-195: lo que el servidor dice manda sobre un override viejo.
           ref
               .read(librarySavesControllerProvider.notifier)

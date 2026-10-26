@@ -23,7 +23,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../data/api/active_bulk.dart' show ActiveBulk;
 import '../data/api/downloads_responses.dart';
 import '../data/api/library_saves_repository.dart';
+import '../data/api/response_artworks.dart';
 import '../domain/user.dart';
+import 'artwork_store.dart';
 import 'library_saves_controller.dart';
 import 'server_catalog_controller.dart'
     show rowAfterDownload;
@@ -146,6 +148,9 @@ class LikedSongsController extends Notifier<LikedSongsState> {
           );
           return;
         case LibrarySavesSuccess(:final value):
+          ref
+              .read(artworkStoreProvider.notifier)
+              .mergeAll(artworksOfLikedTracks(value.items));
           _adoptLikes(value.items, ticket);
           final String? nextCursor = value.nextCursor;
           final bool isStuck =

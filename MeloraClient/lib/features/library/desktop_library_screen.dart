@@ -344,14 +344,23 @@ Widget _albumTile(BuildContext context, LibraryAlbumItem item) {
       entry.album.artistName ?? '',
     ),
   };
+  final String? serverArtworkId = item.artworkId;
   return _GridTile(
-    cover: (double size) => ArtworkImage(
-      artwork: target.$2,
-      fallbackText: item.title,
-      size: size,
-      radius: BorderRadius.circular(13),
-      initialsFontSize: 30,
-    ),
+    cover: (double size) => serverArtworkId == null
+        ? ArtworkImage(
+            artwork: target.$2,
+            fallbackText: item.title,
+            size: size,
+            radius: BorderRadius.circular(13),
+            initialsFontSize: 30,
+          )
+        : ArtworkImage.server(
+            artworkId: serverArtworkId,
+            fallbackText: item.title,
+            size: size,
+            radius: BorderRadius.circular(13),
+            initialsFontSize: 30,
+          ),
     title: item.title,
     subtitle: target.$3,
     onTap: () => context.go(target.$1),
@@ -362,14 +371,23 @@ Widget _albumTile(BuildContext context, LibraryAlbumItem item) {
 /// YouTube Music; la externa sin pareja dice «Artist» en vez de contar álbumes.
 Widget _artistTile(BuildContext context, LibraryArtistItem item) {
   final FollowedArtistEntry? catalog = item.catalogEntry;
+  final String? serverArtworkId = item.artworkId;
   return _GridTile(
-    cover: (double size) => ArtworkImage(
-      artwork: catalog == null ? null : Artwork(id: catalog.artist.id),
-      fallbackText: item.name,
-      size: size,
-      circle: true,
-      initialsFontSize: 30,
-    ),
+    cover: (double size) => serverArtworkId == null
+        ? ArtworkImage(
+            artwork: catalog == null ? null : Artwork(id: catalog.artist.id),
+            fallbackText: item.name,
+            size: size,
+            circle: true,
+            initialsFontSize: 30,
+          )
+        : ArtworkImage.server(
+            artworkId: serverArtworkId,
+            fallbackText: item.name,
+            size: size,
+            circle: true,
+            initialsFontSize: 30,
+          ),
     title: item.name,
     subtitle: catalog == null
         ? AppStrings.detailKindArtist

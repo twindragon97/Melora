@@ -316,6 +316,7 @@ Widget _albumCard(BuildContext context, LibraryAlbumItem item) {
     title: item.title,
     subtitle: target.$3,
     artwork: target.$2,
+    artworkId: item.artworkId,
     size: null,
     initialsFontSize: 28,
     compactText: true,
@@ -333,6 +334,7 @@ Widget _artistCard(BuildContext context, LibraryArtistItem item) {
         ? AppStrings.detailKindArtist
         : AppStrings.artistAlbumCount(catalog.albumCount),
     artwork: catalog == null ? null : Artwork(id: catalog.artist.id),
+    artworkId: item.artworkId,
     diameter: null,
     onTap: () => context.push(
       item.opensLivePage

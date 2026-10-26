@@ -67,12 +67,14 @@ class ExternalFollowedArtist {
     required this.browseId,
     required this.name,
     required this.catalogArtistId,
+    this.artwork,
   });
 
   final String provider;
   final String browseId;
   final String name;
   final String? catalogArtistId;
+  final ServerArtwork? artwork;
 }
 
 class ExternalFollowedArtistEntry {
@@ -93,12 +95,14 @@ class ExternalSavedAlbum {
     required this.browseId,
     required this.title,
     required this.artistName,
+    this.artwork,
   });
 
   final String provider;
   final String browseId;
   final String title;
   final String? artistName;
+  final ServerArtwork? artwork;
 }
 
 class ExternalSavedAlbumEntry {
@@ -551,6 +555,7 @@ class DioLibrarySavesRepository implements LibrarySavesRepository {
             browseId: _string(artist, 'browse_id'),
             name: _string(artist, 'name'),
             catalogArtistId: _optionalString(artist, 'catalog_artist_id'),
+            artwork: ServerArtwork.tryParse(artist['artwork']),
           ),
         );
       },
@@ -598,6 +603,7 @@ class DioLibrarySavesRepository implements LibrarySavesRepository {
             browseId: _string(album, 'browse_id'),
             title: _string(album, 'title'),
             artistName: _optionalString(album, 'artist_name'),
+            artwork: ServerArtwork.tryParse(album['artwork']),
           ),
         );
       },

@@ -354,6 +354,7 @@ class _RecentlyAddedGrid extends StatelessWidget {
             title: entry.album.title,
             subtitle: entry.album.primaryArtist.name,
             artwork: Artwork(id: entry.album.id),
+            artworkId: entry.album.artwork?.artworkId,
             size: null,
             initialsFontSize: 28,
             compactText: true,
@@ -362,6 +363,7 @@ class _RecentlyAddedGrid extends StatelessWidget {
           ExternalLibraryAlbum(:final entry) => AlbumCard(
             title: entry.album.title,
             subtitle: entry.album.artistName ?? '',
+            artworkId: entry.album.artwork?.artworkId,
             size: null,
             initialsFontSize: 28,
             compactText: true,
@@ -374,6 +376,7 @@ class _RecentlyAddedGrid extends StatelessWidget {
         return ArtistCard(
           name: item.name,
           artwork: catalog == null ? null : Artwork(id: catalog.artist.id),
+          artworkId: item.artworkId,
           diameter: null,
           onTap: () => context.push(
             item.opensLivePage

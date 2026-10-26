@@ -5,6 +5,8 @@ library;
 
 import '../../domain/server_artwork.dart';
 import 'catalog_responses.dart';
+import 'library_saves_repository.dart';
+import 'playlists_repository.dart';
 import 'search_responses.dart';
 
 List<ServerArtwork> _present(Iterable<ServerArtwork?> candidates) =>
@@ -93,3 +95,26 @@ List<ServerArtwork> artworksOfExternalAlbumPage(ExternalAlbumPage page) =>
 
 List<ServerArtwork> artworksOfExternalGenrePage(ExternalGenrePage page) =>
     _artworksOfPageTracks(page.tracks);
+
+List<ServerArtwork> artworksOfPlaylistDetail(PlaylistDetail detail) =>
+    _artworksOfTrackRows(
+      detail.items.map((PlaylistEntry entry) => entry.row),
+    );
+
+List<ServerArtwork> artworksOfLikedTracks(Iterable<LikedTrackEntry> entries) =>
+    _artworksOfTrackRows(entries.map((LikedTrackEntry entry) => entry.row));
+
+List<ServerArtwork> artworksOfSavedAlbums(Iterable<SavedAlbumEntry> entries) =>
+    _present(entries.map((SavedAlbumEntry entry) => entry.album.artwork));
+
+List<ServerArtwork> artworksOfFollowedArtists(
+  Iterable<FollowedArtistEntry> entries,
+) => _present(entries.map((FollowedArtistEntry e) => e.artist.artwork));
+
+List<ServerArtwork> artworksOfFollowedExternalArtists(
+  Iterable<ExternalFollowedArtistEntry> entries,
+) => _present(entries.map((ExternalFollowedArtistEntry e) => e.artist.artwork));
+
+List<ServerArtwork> artworksOfSavedExternalAlbums(
+  Iterable<ExternalSavedAlbumEntry> entries,
+) => _present(entries.map((ExternalSavedAlbumEntry e) => e.album.artwork));

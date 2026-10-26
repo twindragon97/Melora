@@ -291,14 +291,23 @@ class _ShortcutsState extends ConsumerState<_Shortcuts> {
       for (final SavedAlbumEntry entry in albums.entries)
         if (saves.savedAlbumOverrides[entry.album.id] ?? true)
           _ShortcutTile(
-            cover: ArtworkImage(
-              artwork: Artwork(id: entry.album.id),
-              fallbackText: entry.album.title,
-              size: 48,
-              radius: BorderRadius.circular(9),
-              initialsFontSize: 14,
-              gloss: CoverGloss.none,
-            ),
+            cover: entry.album.artwork == null
+                ? ArtworkImage(
+                    artwork: Artwork(id: entry.album.id),
+                    fallbackText: entry.album.title,
+                    size: 48,
+                    radius: BorderRadius.circular(9),
+                    initialsFontSize: 14,
+                    gloss: CoverGloss.none,
+                  )
+                : ArtworkImage.server(
+                    artworkId: entry.album.artwork!.artworkId,
+                    fallbackText: entry.album.title,
+                    size: 48,
+                    radius: BorderRadius.circular(9),
+                    initialsFontSize: 14,
+                    gloss: CoverGloss.none,
+                  ),
             title: entry.album.title,
             subtitle: entry.album.primaryArtist.name,
             onTap: () => context.go(Routes.catalogAlbum(entry.album.id)),

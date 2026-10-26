@@ -10,6 +10,8 @@ library;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../data/api/library_saves_repository.dart';
+import '../data/api/response_artworks.dart';
+import 'artwork_store.dart';
 import 'followed_artists_controller.dart';
 import 'library_saves_controller.dart';
 import 'saved_albums_controller.dart';
@@ -104,6 +106,9 @@ class FollowedExternalArtistsController
           return;
         case LibrarySavesSuccess(:final value):
           ref
+              .read(artworkStoreProvider.notifier)
+              .mergeAll(artworksOfFollowedExternalArtists(value.items));
+          ref
               .read(librarySavesControllerProvider.notifier)
               .adoptServerFollowedExternalArtists(<String, bool>{
                 for (final ExternalFollowedArtistEntry entry in value.items)
@@ -186,6 +191,9 @@ class SavedExternalAlbumsController extends Notifier<SavedExternalAlbumsState> {
           return;
         case LibrarySavesSuccess(:final value):
           ref
+              .read(artworkStoreProvider.notifier)
+              .mergeAll(artworksOfSavedExternalAlbums(value.items));
+          ref
               .read(librarySavesControllerProvider.notifier)
               .adoptServerSavedExternalAlbums(<String, bool>{
                 for (final ExternalSavedAlbumEntry entry in value.items)
@@ -236,6 +244,7 @@ class LibraryArtistItem {
     this.catalogArtistId,
     this.browseId,
     this.catalogEntry,
+    this.artworkId,
   });
 
   final String name;
@@ -247,6 +256,10 @@ class LibraryArtistItem {
 
   /// La fila del catálogo (imagen, nº de álbumes), si hay.
   final FollowedArtistEntry? catalogEntry;
+
+  /// Carátula del servidor (la del catálogo o, si no hay, la del canal
+  /// externo); `null` si ninguna trae `artwork`: iniciales.
+  final String? artworkId;
 
   bool get opensLivePage => browseId != null;
 }
@@ -262,6 +275,9 @@ sealed class LibraryAlbumItem {
 
   /// `null` si el proveedor no dio el artista de un álbum externo (§7.13).
   String? get artistName;
+
+  /// `null` si la respuesta no trae `artwork`: iniciales.
+  String? get artworkId;
 }
 
 class CatalogLibraryAlbum extends LibraryAlbumItem {
@@ -274,6 +290,9 @@ class CatalogLibraryAlbum extends LibraryAlbumItem {
 
   @override
   String? get artistName => entry.album.primaryArtist.name;
+
+  @override
+  String? get artworkId => entry.album.artwork?.artworkId;
 }
 
 class ExternalLibraryAlbum extends LibraryAlbumItem {
@@ -286,6 +305,9 @@ class ExternalLibraryAlbum extends LibraryAlbumItem {
 
   @override
   String? get artistName => entry.album.artistName;
+
+  @override
+  String? get artworkId => entry.album.artwork?.artworkId;
 }
 
 /// Fusiona los artistas seguidos (D-205), más reciente primero. Los externos
@@ -355,6 +377,7 @@ List<LibraryArtistItem> mergeLibraryArtists({
         followedAt: entry.followedAt,
         catalogArtistId: catalogId,
         browseId: entry.artist.browseId,
+        artworkId: entry.artist.artwork?.artworkId,
       ),
     );
   }
@@ -373,6 +396,8 @@ List<LibraryArtistItem> mergeLibraryArtists({
         catalogArtistId: entry.artist.id,
         browseId: pair?.artist.browseId,
         catalogEntry: entry,
+        artworkId:
+            entry.artist.artwork?.artworkId ?? pair?.artist.artwork?.artworkId,
       ),
     );
   }

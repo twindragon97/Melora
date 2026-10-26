@@ -24,6 +24,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../data/api/downloads_responses.dart';
 import '../data/api/playlists_repository.dart';
+import '../data/api/response_artworks.dart';
+import 'artwork_store.dart';
 import '../domain/session.dart';
 import '../domain/user.dart';
 import '../ui/strings/app_strings.dart';
@@ -369,6 +371,9 @@ class PlaylistsController extends Notifier<PlaylistsState> {
     }
     switch (result) {
       case PlaylistsSuccess(:final value, :final revision):
+        ref
+            .read(artworkStoreProvider.notifier)
+            .mergeAll(artworksOfPlaylistDetail(value));
         // D-195: el like de cada fila lo manda el servidor sobre un override
         // viejo.
         ref

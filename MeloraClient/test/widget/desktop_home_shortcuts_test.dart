@@ -18,12 +18,14 @@ import 'package:melora_client/data/api/catalog_result.dart';
 import 'package:melora_client/data/api/library_saves_repository.dart';
 import 'package:melora_client/data/auth/token_store.dart';
 import 'package:melora_client/domain/session.dart';
+import 'package:melora_client/domain/server_artwork.dart';
 import 'package:melora_client/features/catalog/catalog_album_screen.dart';
 import 'package:melora_client/features/home/desktop_home_screen.dart';
 import 'package:melora_client/features/library/desktop_library_screen.dart';
 import 'package:melora_client/state/library_saves_controller.dart';
 import 'package:melora_client/state/playback_controller.dart';
 import 'package:melora_client/state/session_controller.dart';
+import 'package:melora_client/ui/artwork_image.dart';
 import 'package:melora_client/ui/strings/app_strings.dart';
 
 import '../support/fake_catalog_repository.dart';
@@ -79,6 +81,26 @@ SavedAlbumEntry _entry(String id, String title, String artist) =>
         primaryArtist: LibraryArtistRef(id: 'ar-$id', name: artist),
       ),
     );
+
+const String _artworkId = '11111111-2222-3333-4444-555555555555';
+
+SavedAlbumEntry _withArtwork(SavedAlbumEntry entry) => SavedAlbumEntry(
+  savedAt: entry.savedAt,
+  album: SavedAlbum(
+    id: entry.album.id,
+    title: entry.album.title,
+    releaseDate: null,
+    releaseType: 'album',
+    totalTracks: 10,
+    artwork: const ServerArtwork(
+      artworkId: _artworkId,
+      state: ServerArtworkState.pending,
+      blurhash: 'LEHV6nWB2yk8pyo0adR*.7kCMdnj',
+      urlTemplate: '/api/v1/media/artwork/x/{profile}?ticket=t',
+    ),
+    primaryArtist: entry.album.primaryArtist,
+  ),
+);
 
 Future<void> _pump(
   WidgetTester tester, {
@@ -242,5 +264,30 @@ void main() {
 
     expect(find.text('Midnight Atlas'), findsNothing);
     expect(find.text('Quiet Rooms'), findsOneWidget);
+  });
+
+  testWidgets('un album guardado con artwork pinta ArtworkImage.server en el '
+      'acceso de Home; sin artwork queda el camino viejo', (
+    WidgetTester tester,
+  ) async {
+    await _pump(
+      tester,
+      saves: const LibrarySavesState(summary: _summary),
+      albums: <SavedAlbumEntry>[
+        _withArtwork(_entry('al1', 'Con Portada', 'Abe')),
+        _entry('al2', 'Sin Portada', 'Abe'),
+      ],
+    );
+
+    final Finder server = find.byWidgetPredicate(
+      (Widget w) =>
+          w is ArtworkImage && w.artwork == null && w.artworkId == _artworkId,
+    );
+    expect(server, findsOneWidget);
+    final Finder oldPath = find.byWidgetPredicate(
+      (Widget w) =>
+          w is ArtworkImage && w.artwork != null && w.fallbackText == 'Sin Portada',
+    );
+    expect(oldPath, findsOneWidget);
   });
 }
