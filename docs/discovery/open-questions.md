@@ -4196,3 +4196,12 @@ propio, httpx sin cambios) y **ADR-0030** (cliente: decodificador BlurHash y cac
 paquetes nuevos salvo `path_provider` directo). Con la aceptación se aplica la recomendación del
 orquestador: **la caché de carátulas del cliente se borra al cerrar sesión**, por privacidad en
 dispositivos compartidos. El owner puede corregirla.
+
+### D-250 · Una carátula que aún se prepara mantiene el brillo mientras reintenta (2026-10-26, decidida)
+
+Hallazgo N3 de `docs/quality/m27-rereview-client.md`: sin canal en tiempo real, el servidor contesta
+`404 pending` casi al instante y el cliente apagaba el brillo, así que una espera parecía un fallo
+(contra la guía de feedback §3, regla 4). El owner elige la **opción A**: mientras queden intentos, ante
+`pending` o `429` la portada **no** se marca como fallida y la ventana de brillo ya abierta sigue corriendo
+con su tope de 5 s de siempre (no se reenciende). Sólo un fallo definitivo, o agotar los intentos, deja el
+BlurHash quieto. Es lo que hacen Spotify y las demás apps: el indicador dura mientras se sigue cargando.
