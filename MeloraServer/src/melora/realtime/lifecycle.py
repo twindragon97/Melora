@@ -23,6 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from melora.platform.config import Settings
 from melora.realtime.hub import DownloadsReader, HubRegistry
+from melora.media.artwork_refs import ArtworkRefs
 from melora.realtime.listener import ProgressNotice, RealtimeListener, connect_with_app_role
 from melora.realtime.progress_cache import ProgressCache
 
@@ -91,6 +92,8 @@ def build_realtime_runtime(
         on_downloads_changed=on_downloads_changed,
         on_progress=on_progress,
         on_reconnect=on_reconnect,
+        # El destino (`set_artwork_sink`) lo pone S11b; hasta entonces no se relee nada.
+        read_artwork=ArtworkRefs(engine).resolve_for_artwork_ids,
     )
     return RealtimeRuntime(
         enabled=enabled,

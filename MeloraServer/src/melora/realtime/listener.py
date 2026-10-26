@@ -27,9 +27,19 @@ from typing import Any, Awaitable, Callable
 import asyncpg
 
 from melora.acquisition.models import JobPhase
+from melora.media.artwork_notify import ARTWORK_CHANNEL
+from melora.media.artwork_refs import ArtworkRef
+from melora.media.artwork_states import WireArtworkState
 from melora.platform.config import Settings
 
 logger = logging.getLogger(__name__)
+
+# Ventana de agrupación de avisos de carátulas (spec m27 §1.10).
+ARTWORK_BATCH_SECONDS = 0.25
+# Cota de ids pendientes entre dos relecturas; el resto se descarta y lo
+# recupera el cliente por la renovación (R-M4).
+MAX_PENDING_ARTWORK_IDS = 5000
+_CANONICAL_UUID_LENGTH = 36
 
 DOWNLOADS_CHANNEL = "melora_downloads"
 PROGRESS_CHANNEL = "melora_progress"
@@ -62,6 +72,34 @@ class ProgressNotice:
     bytes_done: int
     bytes_total: int | None
     phase: JobPhase
+
+
+@dataclass(frozen=True)
+class ArtworkChange:
+    """Costura hacia S11b: una carátula releída de la base y con el alias resuelto.
+
+    `requested_id` es el id avisado (el que un cliente pudo anotar); `artwork_id`
+    es el de la superviviente, que es el que se firma y se sirve.
+    """
+
+    requested_id: uuid.UUID
+    artwork_id: uuid.UUID
+    state: WireArtworkState
+    blurhash: str | None
+
+
+def parse_artwork_payload(payload: object) -> uuid.UUID | None:
+    """El aviso de carátulas es sólo un UUID canónico; cualquier otra cosa se descarta.
+
+    No se confía en él: sólo decide qué filas releer.
+    """
+    if type(payload) is not str or len(payload) != _CANONICAL_UUID_LENGTH:
+        return None
+    try:
+        artwork_id = uuid.UUID(payload)
+    except ValueError:
+        return None
+    return artwork_id if str(artwork_id) == payload else None
 
 
 def is_valid_downloads_payload(payload: object) -> bool:
@@ -183,7 +221,18 @@ class RealtimeListener:
         monotonic: Callable[[], float] = time.monotonic,
         ping_interval_seconds: float = PING_INTERVAL_SECONDS,
         ping_timeout_seconds: float = PING_TIMEOUT_SECONDS,
+        read_artwork: Callable[[list[uuid.UUID]], Awaitable[dict[uuid.UUID, ArtworkRef]]]
+        | None = None,
+        on_artwork_changes: Callable[[list[ArtworkChange]], None] | None = None,
+        artwork_batch_seconds: float = ARTWORK_BATCH_SECONDS,
+        artwork_sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
     ) -> None:
+        self._read_artwork = read_artwork
+        self._on_artwork_changes = on_artwork_changes
+        self._artwork_batch_seconds = artwork_batch_seconds
+        self._artwork_sleep = artwork_sleep
+        self._pending_artwork_ids: dict[uuid.UUID, None] = {}
+        self._artwork_wakeup = asyncio.Event()
         self._ping_interval_seconds = ping_interval_seconds
         self._ping_timeout_seconds = ping_timeout_seconds
         self._connect = connect
@@ -195,8 +244,72 @@ class RealtimeListener:
         self._connection_lost = asyncio.Event()
         self._last_invalid_logged_at: dict[str, float] = {}
 
+    def set_artwork_sink(self, on_artwork_changes: Callable[[list[ArtworkChange]], None]) -> None:
+        """Donde S11b recibe las carátulas releídas. Sin destino no se relee nada."""
+        self._on_artwork_changes = on_artwork_changes
+
     async def run(self) -> None:
         """Escucha hasta que se cancele la tarea."""
+        flusher = None
+        if self._read_artwork is not None:
+            flusher = asyncio.create_task(self._flush_artwork_loop(), name="artwork-flusher")
+        try:
+            await self._run_connection_loop()
+        finally:
+            if flusher is not None:
+                flusher.cancel()
+                await asyncio.gather(flusher, return_exceptions=True)
+
+    async def _flush_artwork_loop(self) -> None:
+        while True:
+            await self._artwork_wakeup.wait()
+            self._artwork_wakeup.clear()
+            # La ventana se espera antes de tomar el lote: los avisos que lleguen
+            # durante ella entran en la misma relectura.
+            await self._artwork_sleep(self._artwork_batch_seconds)
+            await self._flush_artwork_batch()
+
+    async def _flush_artwork_batch(self) -> None:
+        batch = list(self._pending_artwork_ids)
+        self._pending_artwork_ids.clear()
+        sink = self._on_artwork_changes
+        if not batch or sink is None or self._read_artwork is None:
+            return
+        try:
+            refs = await self._read_artwork(batch)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            # Se descarta el lote: reencolarlo haría un bucle caliente con la base
+            # caída, y el cliente se recupera al reabrir el stream (R-M4).
+            logger.warning("No se pudo releer un lote de carátulas (%s)", type(exc).__name__)
+            return
+        changes = [
+            ArtworkChange(
+                requested_id=requested_id,
+                artwork_id=ref.artwork_id,
+                state=ref.state,
+                blurhash=ref.blurhash,
+            )
+            for requested_id, ref in refs.items()
+        ]
+        if changes:
+            self._call(lambda: sink(changes), "on_artwork_changes")
+
+    def _on_artwork_message(
+        self, _connection: object, _pid: int, _channel: str, payload: str
+    ) -> None:
+        artwork_id = parse_artwork_payload(payload)
+        if artwork_id is None:
+            self._log_invalid(ARTWORK_CHANNEL)
+            return
+        if len(self._pending_artwork_ids) >= MAX_PENDING_ARTWORK_IDS:
+            self._log_invalid(ARTWORK_CHANNEL)
+            return
+        self._pending_artwork_ids[artwork_id] = None
+        self._artwork_wakeup.set()
+
+    async def _run_connection_loop(self) -> None:
         delay = RECONNECT_INITIAL_DELAY_SECONDS
         needs_resync = False
         while True:
@@ -207,6 +320,8 @@ class RealtimeListener:
                 connection.add_termination_listener(self._on_connection_lost)
                 await connection.add_listener(DOWNLOADS_CHANNEL, self._on_downloads)
                 await connection.add_listener(PROGRESS_CHANNEL, self._on_progress_message)
+                if self._read_artwork is not None:
+                    await connection.add_listener(ARTWORK_CHANNEL, self._on_artwork_message)
             except asyncio.CancelledError:
                 await self._close(connection)
                 raise
