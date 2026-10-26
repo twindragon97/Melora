@@ -12,6 +12,7 @@ import '../domain/server_artwork.dart';
 import '../state/artwork_providers.dart';
 import '../state/artwork_store.dart';
 import 'artwork_provider.dart';
+import 'artwork_shimmer.dart';
 import 'blurhash_image.dart';
 import 'equalizer_bars.dart';
 
@@ -179,8 +180,8 @@ class ArtworkImage extends StatelessWidget {
             fit: BoxFit.cover,
             filterQuality: FilterQuality.medium,
           ),
-        // C6 pondrá aquí el brillo (`ShimmerScope`): encima del BlurHash y
-        // debajo de la portada, que lo tapa al llegar.
+        // `cover` lleva el brillo (C6) mientras espera: encima del BlurHash y
+        // debajo de la portada, que lo reemplaza al llegar.
         ?cover,
         if (dimmed) const ColoredBox(color: AppColors.coverDim),
         if (nowPlaying)
@@ -287,22 +288,23 @@ class _ServerCoverState extends ConsumerState<_ServerCover> {
   }
 
   Widget? _cover(BuildContext context, ServerArtwork? artwork) {
-    if (artwork == null || artwork.state != ServerArtworkState.available) {
-      return null;
-    }
+    if (artwork == null) return null;
+    // R11: las dos señales, porque «Reducir movimiento» de iOS sólo llega por
+    // `accessibilityFeatures`.
+    final bool reduceMotion =
+        MediaQuery.disableAnimationsOf(context) ||
+        View.of(context).platformDispatcher.accessibilityFeatures.reduceMotion;
+    // Sin movimiento reducido y con BlurHash, lo que aún no ha llegado brilla.
+    final Widget? shimmer = reduceMotion ? null : _shimmer(artwork.blurhash);
+    if (artwork.state == ServerArtworkState.pending) return shimmer;
+    if (artwork.state != ServerArtworkState.available) return null;
     final ArtworkLoader? loader = ref.watch(artworkLoaderProvider);
     final ArtworkProfile? profile = pickArtworkProfile(
       ref.watch(artworkProfilesProvider),
       widget.image.size,
       MediaQuery.devicePixelRatioOf(context),
     );
-    if (loader == null || profile == null) return null;
-
-    // R11: las dos señales, porque «Reducir movimiento» de iOS sólo llega por
-    // `accessibilityFeatures`.
-    final bool reduceMotion =
-        MediaQuery.disableAnimationsOf(context) ||
-        View.of(context).platformDispatcher.accessibilityFeatures.reduceMotion;
+    if (loader == null || profile == null) return shimmer;
 
     return Image(
       image: ArtworkImageProvider(
@@ -320,7 +322,8 @@ class _ServerCoverState extends ConsumerState<_ServerCover> {
             int? frame,
             bool wasSynchronouslyLoaded,
           ) {
-            if (frame == null) return const SizedBox.shrink();
+            // Una portada síncrona llega con `frame` y nunca ve el brillo.
+            if (frame == null) return shimmer ?? const SizedBox.shrink();
             if (wasSynchronouslyLoaded || reduceMotion) return child;
             return _FadeIn(child: child);
           },
@@ -330,6 +333,14 @@ class _ServerCoverState extends ConsumerState<_ServerCover> {
               const SizedBox.shrink(),
     );
   }
+}
+
+Widget? _shimmer(String? hash) {
+  final DecodedBlurHash? decoded = BlurHashDecoder.decode(hash);
+  if (decoded == null) return null;
+  return ArtworkShimmer(
+    isLightBackground: ArtworkShimmer.isLight(decoded.averageColor),
+  );
 }
 
 /// Sube de 0 a 1 en [artworkFadeDuration] al montarse.
