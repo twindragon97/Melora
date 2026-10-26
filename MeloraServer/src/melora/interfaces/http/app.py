@@ -152,6 +152,7 @@ from melora.interfaces.http.routes.media_audio import build_media_audio_router
 from melora.interfaces.http.routes.media_tickets import build_media_tickets_router
 from melora.media.artwork_fetch_store import ArtworkFetchStore
 from melora.media.artwork_ingest import ArtworkFetcher, ArtworkThumbnailIngest, BlurhashBatchWriter
+from melora.media.artwork_janitor import ArtworkJanitor, ArtworkJanitorStore
 from melora.media.artwork_wait import ArtworkWait
 from melora.media.artwork_servable import ServableArtworkReader
 from melora.media.artwork_ticket_authorizer import ArtworkTicketAuthorizer
@@ -317,6 +318,14 @@ def _start_artwork_backfill(app: FastAPI) -> "asyncio.Task[None] | None":
     return asyncio.create_task(backfill.run_forever(), name="artwork-backfill")
 
 
+def _start_artwork_janitor(app: FastAPI) -> "asyncio.Task[None] | None":
+    """Arranca la limpieza y promoción de carátulas (M27 S12)."""
+    janitor: ArtworkJanitor | None = getattr(app.state, "artwork_janitor", None)
+    if janitor is None:
+        return None
+    return asyncio.create_task(janitor.run_forever(), name="artwork-janitor")
+
+
 async def _stop_task(task: "asyncio.Task[None] | None") -> None:
     if task is None:
         return
@@ -347,6 +356,7 @@ async def _close_services_on_shutdown(app: FastAPI) -> AsyncIterator[None]:
     """
     drain_task = _start_bulk_drainer(app)
     backfill_task = _start_artwork_backfill(app)
+    janitor_task = _start_artwork_janitor(app)
     artwork_fetcher: ArtworkFetcher | None = getattr(app.state, "artwork_fetcher", None)
     if artwork_fetcher is not None:
         artwork_fetcher.start()
@@ -369,6 +379,13 @@ async def _close_services_on_shutdown(app: FastAPI) -> AsyncIterator[None]:
         except Exception as exc:
             logging.getLogger(__name__).error(
                 "No se pudo parar el drenador al apagar (%s).", type(exc).__name__
+            )
+        try:
+            await _stop_task(janitor_task)
+        except Exception as exc:
+            logging.getLogger(__name__).error(
+                "No se pudo parar la limpieza de carátulas al apagar (%s).",
+                type(exc).__name__,
             )
         try:
             await _stop_task(backfill_task)
@@ -803,16 +820,26 @@ def create_app(
         ArtworkStore(app_engine),
         shared_provider_factory,
     )
+    artwork_fetch_store = ArtworkFetchStore(app_engine)
+    artwork_limits = load_artwork_storage_limits()
+    artwork_media_root = media_root or DEFAULT_MEDIA_ROOT
+    app.state.artwork_janitor = ArtworkJanitor(
+        store=ArtworkJanitorStore(app_engine),
+        storage_usage=artwork_fetch_store.storage_usage,
+        media_root=artwork_media_root,
+        limits=artwork_limits,
+    )
     app.state.artwork_fetcher = ArtworkFetcher(
-        store=ArtworkFetchStore(app_engine),
+        store=artwork_fetch_store,
         fetcher=app.state.image_fetcher,
         limiter=app.state.image_host_limiter,
         image_cpu=app.state.image_cpu,
-        media_root=media_root or DEFAULT_MEDIA_ROOT,
-        limits=load_artwork_storage_limits(),
+        media_root=artwork_media_root,
+        limits=artwork_limits,
         dev_fetch_delay_seconds=load_artwork_dev_fetch_delay_seconds(
             is_development=resolved_settings.is_development
         ),
+        make_room=app.state.artwork_janitor.make_room,
     )
     app.include_router(
         build_media_tickets_router(

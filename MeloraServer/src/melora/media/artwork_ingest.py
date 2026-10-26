@@ -21,7 +21,7 @@ import math
 import shutil
 import time
 from collections import deque
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Final
@@ -390,7 +390,10 @@ class ArtworkFetcher:
         idle_seconds: float = IDLE_WAKE_SECONDS,
         free_bytes: Callable[[Path], int] = _free_bytes,
         dev_fetch_delay_seconds: float = 0.0,
+        make_room: Callable[[], Awaitable[int]] | None = None,
     ) -> None:
+        # Desalojo LRU de un lote (S12): se intenta una vez antes de negarse por presupuesto.
+        self._make_room = make_room
         # Sólo para el paquete de prueba del owner (§10 E3): la configuración ya lo
         # deja a 0 fuera de desarrollo.
         self._dev_fetch_delay_seconds = dev_fetch_delay_seconds
@@ -625,7 +628,17 @@ class ArtworkFetcher:
             await self._on_duplicate_hash(claim, survivor_id)
 
     async def _refuses_for_budget(self, new_bytes: int) -> bool:
-        """M3: se comprueba **antes** de publicar. Un aviso en el registro, nunca silencioso."""
+        """M3: se comprueba **antes** de publicar. Un aviso en el registro, nunca silencioso.
+
+        Si no cabe, se pide un desalojo LRU de un lote (S12) y se mide **una** vez más.
+        """
+        if not await self._exceeds_limits(new_bytes):
+            return False
+        if self._make_room is None or await self._make_room() == 0:
+            return True
+        return await self._exceeds_limits(new_bytes)
+
+    async def _exceeds_limits(self, new_bytes: int) -> bool:
         usage = await self._store.storage_usage()
         budget = self._limits.storage_budget_bytes
         self._warn_if_persistent_near_budget(usage)
