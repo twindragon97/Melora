@@ -332,8 +332,14 @@ def merge_artist_sections(
         if browse_id is None:
             on_your_server.append(_local_artist_body(hit, artwork))
             continue
+        # M27: como toda fila externa, lleva `artwork`; aquí la del artista del catálogo.
         inserted.append(
-            {"browse_id": browse_id, "name": hit.name, "catalog_artist_id": str(hit.id)}
+            {
+                "browse_id": browse_id,
+                "name": hit.name,
+                "catalog_artist_id": str(hit.id),
+                "artwork": None if artwork is None else artwork.artist_artwork(hit.id),
+            }
         )
     return on_your_server, [*inserted, *external]
 

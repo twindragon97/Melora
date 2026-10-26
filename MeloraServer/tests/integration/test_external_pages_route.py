@@ -589,10 +589,17 @@ async def test_artista_devuelve_albums_singles_y_related_con_la_forma_del_contra
         "name": "Grupo Externo",
         "monthly_listeners": listeners,
         "description": None,
+        "artwork": None,  # M27: siempre presente; sin imagen del proveedor, null.
     }
     assert body["top_tracks"] == []
     assert body["albums"] == [
-        {"browse_id": "MPREb_alb1", "title": "Disco Uno", "artists": ["Grupo Externo"], "year": 2019}
+        {
+            "browse_id": "MPREb_alb1",
+            "title": "Disco Uno",
+            "artists": ["Grupo Externo"],
+            "year": 2019,
+            "artwork": None,  # M27: siempre presente; sin imagen del proveedor, null.
+        }
     ]
     assert body["singles"] == [
         {
@@ -600,9 +607,13 @@ async def test_artista_devuelve_albums_singles_y_related_con_la_forma_del_contra
             "title": "Sencillo Uno",
             "artists": ["Grupo Externo"],
             "year": None,
+            "artwork": None,  # M27: siempre presente; sin imagen del proveedor, null.
         }
     ]
-    assert body["related"] == [{"browse_id": "UC" + "b" * 22, "name": "Parecido"}]
+    assert body["related"] == [
+        # M27: siempre presente; sin imagen del proveedor, null.
+        {"browse_id": "UC" + "b" * 22, "name": "Parecido", "artwork": None}
+    ]
 
 
 async def test_album_devuelve_su_cabecera(test_db_env: Settings) -> None:
@@ -617,6 +628,7 @@ async def test_album_devuelve_su_cabecera(test_db_env: Settings) -> None:
         "title": "Disco Externo",
         "artists": ["Grupo Externo"],
         "year": 2020,
+        "artwork": None,  # M27: siempre presente; sin imagen del proveedor, null.
     }
 
 

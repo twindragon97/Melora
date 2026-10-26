@@ -426,7 +426,8 @@ async def test_cada_grupo_lleva_su_row_state_y_sus_campos(test_db_env: Settings)
         assert len(external) == 1
         assert external[0]["external_video_id"] == seed.external_video_id
         assert external[0]["row_state"] == "queued"
-        assert external[0]["display_snapshot"] == seed.external_snapshot
+        # M27: siempre presente; sin imagen del proveedor, null.
+        assert external[0]["display_snapshot"] == {**seed.external_snapshot, "artwork": None}
         assert external[0]["job_id"] is None
     finally:
         await services.dispose()

@@ -183,9 +183,15 @@ async def test_busqueda_de_artista_solo_enlazado_por_musicbrainz_sale_de_on_your
     body = (await _get(app, headers, "/api/v1/search", q="zafiro", type="artists")).json()
 
     assert body["artists"]["on_your_server"] == []
+    # M27: siempre presente; sin imagen del proveedor, null.
     assert body["artists"]["not_on_your_server_yet"] == [
-        {"browse_id": _channel("m"), "name": "Zafiro Uno", "catalog_artist_id": str(artist)},
-        {"browse_id": _channel("z"), "name": "Zafiro Otro"},
+        {
+            "browse_id": _channel("m"),
+            "name": "Zafiro Uno",
+            "catalog_artist_id": str(artist),
+            "artwork": None,
+        },
+        {"browse_id": _channel("z"), "name": "Zafiro Otro", "artwork": None},
     ]
 
 
@@ -295,8 +301,9 @@ async def test_busqueda_artista_con_canal_que_el_proveedor_devuelve_lleva_catalo
     body = (await _get(app, headers, "/api/v1/search", q="zafiro", type="artists")).json()
 
     assert body["artists"]["on_your_server"] == []
+    # M27: siempre presente; sin imagen del proveedor, null.
     assert body["artists"]["not_on_your_server_yet"] == [
-        {"browse_id": _channel("a"), "name": "Zafiro Uno", "catalog_artist_id": str(artist)}
+        {"browse_id": _channel("a"), "name": "Zafiro Uno", "artwork": None, "catalog_artist_id": str(artist)}
     ]
 
 
@@ -312,9 +319,15 @@ async def test_busqueda_artista_con_canal_que_el_proveedor_no_devuelve_va_primer
     body = (await _get(app, headers, "/api/v1/search", q="zafiro", type="artists")).json()
 
     assert body["artists"]["on_your_server"] == []
+    # M27: siempre presente; sin imagen del proveedor, null.
     assert body["artists"]["not_on_your_server_yet"] == [
-        {"browse_id": _channel("a"), "name": "Zafiro Uno", "catalog_artist_id": str(artist)},
-        {"browse_id": _channel("z"), "name": "Zafiro Otro"},
+        {
+            "browse_id": _channel("a"),
+            "name": "Zafiro Uno",
+            "catalog_artist_id": str(artist),
+            "artwork": None,
+        },
+        {"browse_id": _channel("z"), "name": "Zafiro Otro", "artwork": None},
     ]
 
 
@@ -336,8 +349,9 @@ async def test_busqueda_resuelta_por_musicbrainz_marca_al_externo_y_quita_al_loc
     body = (await _get(app, headers, "/api/v1/search", q="zafiro", type="artists")).json()
 
     assert body["artists"]["on_your_server"] == []
+    # M27: siempre presente; sin imagen del proveedor, null.
     assert body["artists"]["not_on_your_server_yet"] == [
-        {"browse_id": _channel("m"), "name": "Zafiro 1", "catalog_artist_id": str(artist)}
+        {"browse_id": _channel("m"), "name": "Zafiro 1", "artwork": None, "catalog_artist_id": str(artist)}
     ]
 
 
@@ -352,8 +366,9 @@ async def test_busqueda_artista_local_sin_canal_se_queda_en_on_your_server(
     body = (await _get(app, headers, "/api/v1/search", q="zafiro", type="artists")).json()
 
     assert [a["id"] for a in body["artists"]["on_your_server"]] == [str(artist)]
+    # M27: siempre presente; sin imagen del proveedor, null.
     assert body["artists"]["not_on_your_server_yet"] == [
-        {"browse_id": _channel("z"), "name": "Zafiro Otro"}
+        {"browse_id": _channel("z"), "name": "Zafiro Otro", "artwork": None}
     ]
 
 

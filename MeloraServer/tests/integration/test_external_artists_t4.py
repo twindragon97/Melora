@@ -194,6 +194,7 @@ async def test_seguir_nuevo_guarda_el_nombre_del_proveedor_y_repetir_no_vuelve_a
         "provider": "youtube_music",
         "browse_id": _channel("a"),
         "name": "Nombre Del Proveedor",
+        "artwork": None,  # M27: siempre presente; sin imagen del proveedor, null.
         "catalog_artist_id": None,
     }
     assert items[0]["followed_at"] == first.json()["followed_at"]

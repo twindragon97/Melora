@@ -612,7 +612,12 @@ async def test_local_con_canal_que_el_proveedor_no_devolvio_se_inserta_el_primer
 
     assert artists["on_your_server"] == []
     assert artists["not_on_your_server_yet"] == [
-        {"browse_id": "UCacdc", "name": "AC/DC", "catalog_artist_id": str(_LOCAL_WITH_CHANNEL.id)},
+        {
+            "browse_id": "UCacdc",
+            "name": "AC/DC",
+            "catalog_artist_id": str(_LOCAL_WITH_CHANNEL.id),
+            "artwork": None,
+        },
         {"browse_id": "UCotro", "name": "Otro", "artwork": None},
     ]
 
