@@ -22,6 +22,7 @@ from melora.identity.session_validation import AuthenticatedSession
 from melora.interfaces.http.track_row import artwork_object
 from melora.media.artwork_refs import ArtworkRef, ArtworkRefs, ArtworkSigner, TrackArtworkRefs
 from melora.media.artwork_store import ArtworkStore, SourceRef, largest_image_source
+from melora.media.artwork_wait import ArtworkWait, apply_blurhashes
 from melora.platform.errors import ConfigurationError, DatabaseUnavailableError
 from melora.platform.keyring import Keyring
 from melora.providers.artwork_url import ArtworkKind, canonical_source_url
@@ -96,9 +97,14 @@ class ArtworkServing:
         keyring_provider: Callable[[], Keyring],
         clock: Callable[[], datetime] | None = None,
         store: ArtworkStore | None = None,
+        wait: ArtworkWait | None = None,
     ) -> None:
-        """`store`: sin él, las carátulas de lo externo salen a `null` (no hay dónde registrarlas)."""
+        """`store`: sin él, las carátulas de lo externo salen a `null` (no hay dónde registrarlas).
+
+        `wait`: la espera acotada de §1.9; sin ella las respuestas no esperan a ninguna miniatura.
+        """
         self._store = store
+        self._wait = wait
         self._refs = refs
         self._keyring_provider = keyring_provider
         self._clock = clock or (lambda: datetime.now(timezone.utc))
@@ -132,6 +138,7 @@ class ArtworkServing:
         pinned_album_id: UUID | None = None,
         external_sources: Sequence[SourceRef | None] = (),
         artwork_ids: Sequence[UUID] = (),
+        wait_for_thumbnails: bool = True,
     ) -> RequestArtwork:
         """Resuelve lo pedido (una consulta por tipo no vacío) y arma el firmante.
 
@@ -157,13 +164,48 @@ class ArtworkServing:
         artists = await self._refs.resolve_for_artists(artist_ids) if artist_ids else {}
         external = await self._resolve_external(external_sources)
         by_id = await self._refs.resolve_for_artwork_ids(artwork_ids) if artwork_ids else {}
-        return RequestArtwork(
+        artwork = RequestArtwork(
             signer=signer,
             tracks=tracks,
             albums=albums,
             artists=artists,
             external=external,
             by_id=by_id,
+        )
+        if self._wait is None or not wait_for_thumbnails:
+            return artwork
+        return await self._with_waited_blurhashes(session, artwork)
+
+    async def _with_waited_blurhashes(
+        self, session: AuthenticatedSession, artwork: RequestArtwork
+    ) -> RequestArtwork:
+        """Espera acotada de [DA-2] (§1.9), ya fuera de la transacción de lectura de la ruta."""
+        assert self._wait is not None
+        refs: list[ArtworkRef | None] = []
+        for track_refs in artwork.tracks.values():
+            refs.extend((track_refs.track, track_refs.album))
+        refs.extend(artwork.albums.values())
+        refs.extend(artwork.artists.values())
+        refs.extend(artwork.external.values())
+        refs.extend(artwork.by_id.values())
+        arrived = await self._wait.blurhashes_within_budget(str(session.session_id), refs)
+        if not arrived:
+            return artwork
+        return RequestArtwork(
+            signer=artwork.signer,
+            tracks={
+                track_id: TrackArtworkRefs(
+                    track=apply_blurhashes(track_refs.track, arrived),
+                    album=apply_blurhashes(track_refs.album, arrived),
+                )
+                for track_id, track_refs in artwork.tracks.items()
+            },
+            albums={key: apply_blurhashes(ref, arrived) for key, ref in artwork.albums.items()},
+            artists={key: apply_blurhashes(ref, arrived) for key, ref in artwork.artists.items()},
+            external={
+                key: apply_blurhashes(ref, arrived) for key, ref in artwork.external.items()  # type: ignore[misc]
+            },
+            by_id={key: apply_blurhashes(ref, arrived) for key, ref in artwork.by_id.items()},  # type: ignore[misc]
         )
 
     async def register_source(

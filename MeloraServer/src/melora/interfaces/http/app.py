@@ -151,7 +151,8 @@ from melora.media.derivatives import ArtworkDerivatives
 from melora.interfaces.http.routes.media_audio import build_media_audio_router
 from melora.interfaces.http.routes.media_tickets import build_media_tickets_router
 from melora.media.artwork_fetch_store import ArtworkFetchStore
-from melora.media.artwork_ingest import ArtworkFetcher
+from melora.media.artwork_ingest import ArtworkFetcher, ArtworkThumbnailIngest, BlurhashBatchWriter
+from melora.media.artwork_wait import ArtworkWait
 from melora.media.artwork_servable import ServableArtworkReader
 from melora.media.artwork_ticket_authorizer import ArtworkTicketAuthorizer
 from melora.media.image_cpu import ImageCpu
@@ -349,6 +350,9 @@ async def _close_services_on_shutdown(app: FastAPI) -> AsyncIterator[None]:
     artwork_fetcher: ArtworkFetcher | None = getattr(app.state, "artwork_fetcher", None)
     if artwork_fetcher is not None:
         artwork_fetcher.start()
+    thumbnail_ingest: ArtworkThumbnailIngest | None = getattr(app.state, "thumbnail_ingest", None)
+    if thumbnail_ingest is not None:
+        thumbnail_ingest.start()
     realtime_tasks = start_realtime(getattr(app.state, "realtime", None))
     try:
         yield
@@ -374,6 +378,8 @@ async def _close_services_on_shutdown(app: FastAPI) -> AsyncIterator[None]:
                 type(exc).__name__,
             )
         try:
+            if thumbnail_ingest is not None:
+                await thumbnail_ingest.aclose()
             if artwork_fetcher is not None:
                 await artwork_fetcher.aclose()
             image_fetcher: ImageFetcher | None = getattr(app.state, "image_fetcher", None)
@@ -592,10 +598,30 @@ def create_app(
     # M27 S8b: el llavero se resuelve aquí porque las rutas de lista firman carátulas.
     keyring_provider = (lambda: keyring) if keyring is not None else _lazy_keyring()
     artwork_backfill_queue = ArtworkBackfillQueue()
+    # Del proceso: los comparten la espera acotada de §1.9, el paso 1 y el paso 2.
+    app.state.image_fetcher = ImageFetcher()
+    app.state.image_host_limiter = ImageHostLimiter()
+    app.state.image_cpu = ImageCpu()
+    artwork_store = ArtworkStore(app_engine)
+    # El escritor despierta al paso 2 al terminar cada lote (§1.5); `artwork_fetcher` se
+    # crea más abajo, así que se lee de `app.state` al llamar.
+    app.state.thumbnail_ingest = ArtworkThumbnailIngest(
+        fetcher=app.state.image_fetcher,
+        limiter=app.state.image_host_limiter,
+        image_cpu=app.state.image_cpu,
+        writer=BlurhashBatchWriter(
+            artwork_store, on_flushed=lambda: app.state.artwork_fetcher.wake()
+        ),
+    )
     artwork_serving = ArtworkServing(
         ArtworkRefs(app_engine, artwork_backfill_queue),
         keyring_provider,
-        store=ArtworkStore(app_engine),
+        store=artwork_store,
+        wait=ArtworkWait(
+            sources=artwork_store,
+            ingest=app.state.thumbnail_ingest,
+            limiter=app.state.image_host_limiter,
+        ),
     )
     app.include_router(
         build_catalog_router(catalog_store, permission_store, app_engine, artwork=artwork_serving)
@@ -776,9 +802,6 @@ def create_app(
         ArtworkStore(app_engine),
         shared_provider_factory,
     )
-    app.state.image_fetcher = ImageFetcher()
-    app.state.image_host_limiter = ImageHostLimiter()
-    app.state.image_cpu = ImageCpu()
     app.state.artwork_fetcher = ArtworkFetcher(
         store=ArtworkFetchStore(app_engine),
         fetcher=app.state.image_fetcher,

@@ -72,6 +72,22 @@ _WRITE_BLURHASHES_SQL = text(
 )
 
 
+_SELECT_THUMBNAIL_SOURCES_SQL = text(
+    "SELECT DISTINCT ON (a.id) a.id, a.kind, s.source_url_canonical "
+    "FROM artwork a JOIN artwork_source s ON s.artwork_id = a.id AND s.state = 'active' "
+    "WHERE a.id = ANY(CAST(:artwork_ids AS uuid[])) "
+    "ORDER BY a.id, s.id"
+)
+
+
+@dataclass(frozen=True, slots=True)
+class ThumbnailSource:
+    """De dónde sale la miniatura de una carátula: su primera fuente activa."""
+
+    source_url_canonical: str
+    kind: ArtworkKind
+
+
 @dataclass(frozen=True, slots=True)
 class SourceRef:
     """Una imagen del proveedor y de qué tipo de carátula es."""
@@ -140,6 +156,25 @@ class ArtworkStore:
                 "No se pudieron registrar las carátulas: la base de datos no respondió."
             ) from exc
         return result
+
+    async def thumbnail_sources(
+        self, artwork_ids: Sequence[UUID]
+    ) -> dict[UUID, ThumbnailSource]:
+        """Una lectura corta (conexión devuelta al volver) para la espera acotada de §1.9."""
+        if not artwork_ids:
+            return {}
+        try:
+            async with self._engine.connect() as connection:
+                rows = (
+                    await connection.execute(
+                        _SELECT_THUMBNAIL_SOURCES_SQL, {"artwork_ids": list(artwork_ids)}
+                    )
+                ).all()
+        except SQLAlchemyError as exc:
+            raise DatabaseUnavailableError(
+                "No se pudieron leer las fuentes de miniatura: la base de datos no respondió."
+            ) from exc
+        return {row[0]: ThumbnailSource(row[2], ArtworkKind(row[1])) for row in rows}
 
     async def write_blurhashes(self, blurhash_by_artwork: dict[UUID, str]) -> list[UUID]:
         """Un `UPDATE` para todo el lote y el aviso en la misma transacción.

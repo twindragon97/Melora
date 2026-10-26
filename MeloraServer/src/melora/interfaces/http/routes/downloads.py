@@ -643,7 +643,7 @@ def build_downloads_router(
             )
             # Sin ids no hace falta firmante: la petición no depende del llavero.
             request_artwork = (
-                await artwork.load(session, artwork_ids=artwork_ids)
+                await artwork.load(session, artwork_ids=artwork_ids, wait_for_thumbnails=False)
                 if artwork is not None and artwork_ids
                 else None
             )

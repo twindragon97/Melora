@@ -227,6 +227,10 @@ class ArtworkThumbnailIngest:
     def has_failed_recently(self, artwork_id: UUID) -> bool:
         return self._failed_recently(artwork_id)
 
+    def start(self) -> None:
+        """Arranca el escritor de BlurHash; los trabajadores nacen con la primera petición."""
+        self._writer.start()
+
     async def aclose(self) -> None:
         for worker in list(self._workers):
             worker.cancel()
@@ -238,7 +242,10 @@ class ArtworkThumbnailIngest:
         await self._writer.aclose()
 
     def _start_workers(self) -> None:
-        while len(self._workers) < min(self._concurrency, len(self._queue)):
+        # Los trabajadores vivos pueden estar todos bloqueados en una descarga lenta: se
+        # cuentan contra el tope de concurrencia, no contra la cola, o una sesión con dos
+        # miniaturas atascadas dejaría esperando a las de las demás.
+        for _ in range(min(self._concurrency - len(self._workers), len(self._queue))):
             worker = asyncio.get_running_loop().create_task(self._work())
             self._workers.add(worker)
             worker.add_done_callback(self._workers.discard)
