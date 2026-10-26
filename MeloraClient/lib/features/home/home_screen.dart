@@ -425,6 +425,7 @@ class _RecentlyPlayedState extends ConsumerState<_RecentlyPlayed> {
                   ? AppStrings.detailKindArtist
                   : item.artistName ?? '',
               circle: item.kind == RecentContextKind.artist,
+              artworkId: item.artwork?.artworkId,
               size: 132,
               initialsFontSize: 30,
               onTap: () => context.go(recentContextRoute(item)),

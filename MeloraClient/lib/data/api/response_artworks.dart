@@ -3,8 +3,11 @@
 /// dominio solo conserva el `artworkId`.
 library;
 
+import '../../domain/recent_context.dart';
 import '../../domain/server_artwork.dart';
 import 'catalog_responses.dart';
+import 'downloads_responses.dart';
+import 'history_repository.dart';
 import 'library_saves_repository.dart';
 import 'playlists_repository.dart';
 import 'search_responses.dart';
@@ -118,3 +121,13 @@ List<ServerArtwork> artworksOfFollowedExternalArtists(
 List<ServerArtwork> artworksOfSavedExternalAlbums(
   Iterable<ExternalSavedAlbumEntry> entries,
 ) => _present(entries.map((ExternalSavedAlbumEntry e) => e.album.artwork));
+
+List<ServerArtwork> artworksOfHistoryItems(
+  Iterable<HistoryItemResponse> items,
+) => _artworksOfTrackRows(items.map((HistoryItemResponse i) => i.row));
+
+List<ServerArtwork> artworksOfRecentContexts(Iterable<RecentContext> items) =>
+    _present(items.map((RecentContext c) => c.artwork));
+
+List<ServerArtwork> artworksOfDownloadRows(Iterable<DownloadListRow> rows) =>
+    _present(rows.map((DownloadListRow r) => r.displaySnapshot?.artwork));

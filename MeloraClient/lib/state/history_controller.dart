@@ -17,8 +17,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../data/api/catalog_result.dart' show CatalogErrorCode;
 import '../data/api/history_repository.dart';
+import '../data/api/response_artworks.dart';
 import '../domain/history_entry.dart';
 import '../domain/session.dart';
+import 'artwork_store.dart';
 import 'listen_outbox.dart' show listenRecordedCountProvider;
 import 'server_catalog_controller.dart' show trackListItemFromResponse;
 import 'library_saves_controller.dart';
@@ -143,6 +145,9 @@ class HistoryController extends Notifier<HistoryState> {
               for (final HistoryItemResponse item in page.items)
                 item.row.track.id: item.row.userState.isLiked,
             }, ticket);
+        ref
+            .read(artworkStoreProvider.notifier)
+            .mergeAll(artworksOfHistoryItems(page.items));
         final List<HistoryEntry> incoming = page.items
             .map(_entryFromResponse)
             .toList(growable: false);

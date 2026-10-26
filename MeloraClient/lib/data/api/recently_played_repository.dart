@@ -6,6 +6,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../domain/recent_context.dart';
+import '../../domain/server_artwork.dart';
 import 'auth_repository.dart' show sessionDioProvider;
 import 'catalog_result.dart' show CatalogErrorCode;
 
@@ -50,6 +51,7 @@ RecentContext? _parseItem(Object? raw) {
         title: _requireString(album, 'title'),
         artistName: artistName is String ? artistName : null,
         lastPlayedAt: playedAt,
+        artwork: ServerArtwork.tryParse(album['artwork']),
       );
     case 'artist':
       final Object? artist = raw['artist'];
@@ -61,6 +63,7 @@ RecentContext? _parseItem(Object? raw) {
         id: _requireString(artist, 'id'),
         title: _requireString(artist, 'name'),
         lastPlayedAt: playedAt,
+        artwork: ServerArtwork.tryParse(artist['artwork']),
       );
     case 'playlist':
       final Object? playlist = raw['playlist'];
@@ -88,6 +91,7 @@ RecentContext? _parseItem(Object? raw) {
         id: _requireString(externalAlbum, 'browse_id'),
         title: _requireString(externalAlbum, 'title'),
         lastPlayedAt: playedAt,
+        artwork: ServerArtwork.tryParse(externalAlbum['artwork']),
       );
     default:
       return null;

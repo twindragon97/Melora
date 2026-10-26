@@ -13,8 +13,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../data/api/catalog_result.dart' show CatalogErrorCode;
 import '../data/api/recently_played_repository.dart';
+import '../data/api/response_artworks.dart';
 import '../domain/recent_context.dart';
 import '../domain/session.dart';
+import 'artwork_store.dart';
 import 'listen_outbox.dart' show listenRecordedCountProvider;
 import 'session_controller.dart';
 
@@ -90,6 +92,9 @@ class RecentlyPlayedController extends Notifier<RecentlyPlayedState> {
     }
     switch (result) {
       case RecentlyPlayedSuccess(:final items):
+        ref
+            .read(artworkStoreProvider.notifier)
+            .mergeAll(artworksOfRecentContexts(items));
         state = RecentlyPlayedState(items: items);
       case RecentlyPlayedFailure(:final code):
         state = RecentlyPlayedState(items: state.items, error: code);

@@ -607,6 +607,7 @@ class _RecentlyPlayedState extends ConsumerState<_RecentlyPlayed> {
                   RecentContextKind.externalAlbum => '',
                 },
                 isArtist: item.kind == RecentContextKind.artist,
+                artworkId: item.artwork?.artworkId,
                 gradientKey: switch (item.kind) {
                   RecentContextKind.playlist => mock_catalog
                       .coverGradientForList(item.id),
@@ -631,6 +632,7 @@ class _RecentTile extends StatelessWidget {
     required this.subtitle,
     required this.isArtist,
     required this.onTap,
+    this.artworkId,
     this.gradientKey,
     this.icon,
   });
@@ -638,6 +640,9 @@ class _RecentTile extends StatelessWidget {
   final String title;
   final String subtitle;
   final bool isArtist;
+
+  /// Carátula del servidor; sin ella, el camino de siempre.
+  final String? artworkId;
 
   /// Portada de playlist del prototipo; sin ella, la inicial de siempre.
   final String? gradientKey;
@@ -669,15 +674,26 @@ class _RecentTile extends StatelessWidget {
                   ),
                   child: Opacity(
                     opacity: hovered ? 0.88 : 1,
-                    child: ArtworkImage(
-                      fallbackText: title,
-                      gradientKey: gradientKey,
-                      icon: icon,
-                      size: constraints.maxWidth,
-                      radius: BorderRadius.circular(13),
-                      circle: isArtist,
-                      initialsFontSize: 28,
-                    ),
+                    child: artworkId == null
+                        ? ArtworkImage(
+                            fallbackText: title,
+                            gradientKey: gradientKey,
+                            icon: icon,
+                            size: constraints.maxWidth,
+                            radius: BorderRadius.circular(13),
+                            circle: isArtist,
+                            initialsFontSize: 28,
+                          )
+                        : ArtworkImage.server(
+                            artworkId: artworkId!,
+                            fallbackText: title,
+                            gradientKey: gradientKey,
+                            icon: icon,
+                            size: constraints.maxWidth,
+                            radius: BorderRadius.circular(13),
+                            circle: isArtist,
+                            initialsFontSize: 28,
+                          ),
                   ),
                 ),
           ),

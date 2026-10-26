@@ -295,8 +295,8 @@ class _DownloadRow extends ConsumerWidget {
             padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 9),
             child: Row(
               children: <Widget>[
-                ArtworkImage(
-                  fallbackText: downloadRowTitle(row),
+                downloadRowCover(
+                  row,
                   size: 48,
                   radius: BorderRadius.circular(11),
                   initialsFontSize: 15,

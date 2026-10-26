@@ -11,6 +11,7 @@ import '../../domain/track.dart';
 import '../../state/server_downloads_controller.dart';
 import '../../state/session_controller.dart';
 import '../../state/toast_controller.dart';
+import '../../ui/artwork_image.dart';
 import '../../ui/strings/app_strings.dart';
 import 'needs_pick_screen.dart';
 
@@ -26,6 +27,38 @@ Availability availabilityOfRow(DownloadListRow row) => switch (row.rowState) {
 String downloadRowTitle(DownloadListRow row) {
   final String title = row.displaySnapshot?.title ?? '';
   return title.isEmpty ? AppStrings.downloadsUnknownTrack : title;
+}
+
+/// Portada de una fila: la del `display_snapshot` si el servidor la manda; sin
+/// ella, las iniciales de siempre. No se recurre al id de la pista.
+Widget downloadRowCover(
+  DownloadListRow row, {
+  required double size,
+  required BorderRadius radius,
+  required double initialsFontSize,
+  required CoverGloss gloss,
+  bool dimmed = false,
+}) {
+  final String? artworkId = row.displaySnapshot?.artwork?.artworkId;
+  if (artworkId == null) {
+    return ArtworkImage(
+      fallbackText: downloadRowTitle(row),
+      size: size,
+      radius: radius,
+      initialsFontSize: initialsFontSize,
+      gloss: gloss,
+      dimmed: dimmed,
+    );
+  }
+  return ArtworkImage.server(
+    artworkId: artworkId,
+    fallbackText: downloadRowTitle(row),
+    size: size,
+    radius: radius,
+    initialsFontSize: initialsFontSize,
+    gloss: gloss,
+    dimmed: dimmed,
+  );
 }
 
 /// Artistas unidos; con duración, `artistas · m:ss`. Vacío si no hay nada.

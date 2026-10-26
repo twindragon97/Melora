@@ -368,8 +368,8 @@ class _DownloadRow extends ConsumerWidget {
           Expanded(
             child: Row(
               children: <Widget>[
-                ArtworkImage(
-                  fallbackText: downloadRowTitle(row),
+                downloadRowCover(
+                  row,
                   size: 42,
                   radius: BorderRadius.circular(9),
                   initialsFontSize: 13,

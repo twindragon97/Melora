@@ -23,6 +23,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../data/api/downloads_responses.dart';
 import '../data/api/realtime_events.dart';
+import '../data/api/response_artworks.dart';
+import 'artwork_store.dart';
 import 'realtime_channel_controller.dart';
 import 'session_controller.dart';
 
@@ -267,6 +269,9 @@ class DownloadSyncStore extends Notifier<DownloadSyncState> {
   }) {
     final DownloadSyncState before = state;
     final bool rowsAdmitted = _admits(version, before.rowsFloor);
+    if (rowsAdmitted) {
+      _mergeArtworks(rows);
+    }
     final bool bulksAdmitted =
         bulks != null && _admits(version, before.bulksFloor);
     final bool summaryAdmitted = _admits(version, before.summaryFloor);
@@ -348,6 +353,14 @@ class DownloadSyncStore extends Notifier<DownloadSyncState> {
           : before.pausedByYou,
     );
     return rowsAdmitted;
+  }
+
+  /// La carátula de cada fila (`display_snapshot.artwork`) entra en el almacén
+  /// de carátulas al aplicar las filas; el almacén no mira el ticket.
+  void _mergeArtworks(List<DownloadListRow> rows) {
+    ref
+        .read(artworkStoreProvider.notifier)
+        .mergeAll(artworksOfDownloadRows(rows));
   }
 
   static bool _sameRows(
@@ -450,6 +463,7 @@ class DownloadSyncStore extends Notifier<DownloadSyncState> {
     Map<String, String> departed = before.departed;
     Map<String, String> externalKeys = before.externalKeys;
     if (rowsAdmitted) {
+      _mergeArtworks(upserts);
       rows = <String, DownloadListRow>{...before.rows};
       departed = <String, String>{...before.departed};
       // El índice solo se copia si algún elemento aporta un `video_id`.
