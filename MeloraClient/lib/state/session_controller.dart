@@ -32,6 +32,7 @@ import '../domain/user.dart';
 import '../mock/mock_users.dart' as mock_users;
 import '../ui/strings/app_strings.dart';
 import 'artwork_providers.dart';
+import 'artwork_store.dart';
 import 'download_sync_store.dart';
 import 'realtime_channel_controller.dart';
 import 'server_downloads_controller.dart';
@@ -287,7 +288,7 @@ class SessionController extends Notifier<SessionState>
       // de la sesión ya no repiten el borrado.
       return;
     }
-    await ref.read(tokenStoreProvider).clear();
+    await _clearStoredCredentials();
     _inMemoryRefreshToken = null;
     // P3 (`docs/specifications/m4-sessions.md` §11, decidida el
     // 2026-09-25): vuelve al login con una explicación en el hueco de
@@ -822,7 +823,9 @@ class SessionController extends Notifier<SessionState>
       ..invalidate(uiFlagsControllerProvider)
       // La sesión privada es de quien la activó (D-172): quien entra después
       // no debe heredar el «no registrar» del anterior.
-      ..invalidate(privateSessionControllerProvider);
+      ..invalidate(privateSessionControllerProvider)
+      // R-L1: ids pendientes y tickets de carátula son del usuario anterior.
+      ..invalidate(artworkStoreProvider);
   }
 
   /// Vuelve a `authRequired` y limpia usuario y permisos y credenciales.
@@ -860,16 +863,22 @@ class SessionController extends Notifier<SessionState>
         // servidor (§7.3).
       }
     }
+    await _clearStoredCredentials();
+    _inMemoryRefreshToken = null;
+    _resetToAuthRequired();
+  }
+
+  /// Borra la credencial persistida y la caché de carátulas en disco (D-249).
+  /// Todo camino que termina la sesión pasa por aquí. La caché no es un
+  /// secreto de la sesión y su fallo no debe impedir salir: lo peor que pasa
+  /// es que quedan archivos hasta el tope de la caché.
+  Future<void> _clearStoredCredentials() async {
     await ref.read(tokenStoreProvider).clear();
     try {
       await ref.read(artworkCacheClearerProvider)();
     } catch (_) {
-      // D-249: las carátulas en caché no son un secreto de la sesión y no
-      // deben impedir salir; lo peor que pasa es que quedan en disco hasta
-      // el tope de la caché.
+      // Ver arriba: deliberadamente no bloquea la salida.
     }
-    _inMemoryRefreshToken = null;
-    _resetToAuthRequired();
   }
 
   /// Vuelve a `disconnected`, listo para escribir otra dirección.
@@ -907,7 +916,7 @@ class SessionController extends Notifier<SessionState>
       return false;
     }
     if (targetIsCurrent) {
-      await ref.read(tokenStoreProvider).clear();
+      await _clearStoredCredentials();
       _inMemoryRefreshToken = null;
       _resetToAuthRequired();
       return true;
@@ -1036,7 +1045,7 @@ class SessionController extends Notifier<SessionState>
           .read(authRepositoryProvider)
           .revokeSessions(baseUrl: server.url, scope: SessionRevokeScope.all);
     }
-    await ref.read(tokenStoreProvider).clear();
+    await _clearStoredCredentials();
     _inMemoryRefreshToken = null;
     _resetToAuthRequired();
   }
@@ -1125,7 +1134,7 @@ class SessionController extends Notifier<SessionState>
         );
       case RefreshSessionEnded():
         // 401 de cualquier clase: "es lo normal tras 90 días", sin aviso.
-        await tokenStore.clear();
+        await _clearStoredCredentials();
         state = state.copyWith(rememberDevice: false);
       case RefreshUnavailable():
         // R-C6: sin respuesta, la credencial se conserva y se explica que

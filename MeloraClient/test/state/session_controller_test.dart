@@ -25,7 +25,9 @@ import 'package:melora_client/data/api/refresh_result.dart';
 import 'package:melora_client/data/api/session_list_response.dart';
 import 'package:melora_client/data/api/session_management_result.dart';
 import 'package:melora_client/data/auth/token_store.dart';
+import 'package:melora_client/domain/server_artwork.dart';
 import 'package:melora_client/domain/session.dart';
+import 'package:melora_client/state/artwork_store.dart';
 import 'package:melora_client/domain/user.dart';
 import 'package:melora_client/mock/mock_users.dart';
 import 'package:melora_client/domain/lastfm.dart';
@@ -1229,6 +1231,84 @@ void main() {
     );
   });
 
+
+  group('D-249 / R-H3: toda salida de sesión vacía la caché de carátulas', () {
+    const ServerArtwork pendingArtwork = ServerArtwork(
+      artworkId: 'art-previous-user',
+      state: ServerArtworkState.pending,
+    );
+
+    // Cada camino que termina la sesión, con el mismo contrato.
+    final Map<String, Future<void> Function(ProviderContainer)> endings =
+        <String, Future<void> Function(ProviderContainer)>{
+      'revocar la sesión actual': (ProviderContainer c) async {
+        final String currentId = _threeSessions()
+            .firstWhere((SessionListItemResponse item) => item.isCurrent)
+            .id;
+        await c
+            .read(sessionControllerProvider.notifier)
+            .revokeSession(currentId);
+      },
+      'cerrar sesión en todas partes': (ProviderContainer c) =>
+          c.read(sessionControllerProvider.notifier).revokeAllSessions(),
+      'muerte de sesión por 401 o fallo de refresh': (ProviderContainer c) =>
+          c.read(sessionControllerProvider.notifier).onSessionEnded(),
+    };
+
+    for (final MapEntry<String, Future<void> Function(ProviderContainer)> ending
+        in endings.entries) {
+      Future<ProviderContainer> signedIn(
+        Future<void> Function() clearer,
+      ) async {
+        final ProviderContainer c = _containerWith(
+          _authRequiredHandler,
+          artworkCacheClearer: clearer,
+        );
+        addTearDown(c.dispose);
+        await c.read(sessionControllerProvider.notifier).connect(_serverUrl);
+        await c
+            .read(sessionControllerProvider.notifier)
+            .signIn(
+              username: _username,
+              password: _password,
+              rememberDevice: true,
+            );
+        c.read(artworkStoreProvider.notifier).merge(pendingArtwork);
+        expect(c.read(artworkStoreProvider), isNotEmpty);
+        return c;
+      }
+
+      test('${ending.key}: vacía la caché una vez y reinicia el almacén', () async {
+        int clears = 0;
+        final ProviderContainer c = await signedIn(() async {
+          clears++;
+        });
+
+        await ending.value(c);
+
+        expect(clears, 1);
+        expect(c.read(artworkStoreProvider), isEmpty);
+        expect(
+          c.read(sessionControllerProvider).phase,
+          ConnectionPhase.authRequired,
+        );
+      });
+
+      test('${ending.key}: si vaciar la caché falla, sale igual', () async {
+        final ProviderContainer c = await signedIn(
+          () async => throw StateError('disco'),
+        );
+
+        await ending.value(c);
+
+        expect(
+          c.read(sessionControllerProvider).phase,
+          ConnectionPhase.authRequired,
+        );
+        expect(c.read(artworkStoreProvider), isEmpty);
+      });
+    }
+  });
 
   group('cerrar sesión no deja datos privados detrás (D-03, D-83)', () {
     /// Deja huella en todo lo que pertenece a la persona que entra.

@@ -15,7 +15,12 @@ class ArtworkStore extends Notifier<Map<String, ServerArtwork>> {
   final List<String> _usage = <String>[];
 
   @override
-  Map<String, ServerArtwork> build() => const <String, ServerArtwork>{};
+  Map<String, ServerArtwork> build() {
+    // Un notifier puede sobrevivir a `invalidate`: el orden de uso es de la
+    // sesión anterior igual que el estado.
+    _usage.clear();
+    return const <String, ServerArtwork>{};
+  }
 
   /// Lectura síncrona; `null` si el id no se conoce. No cuenta como uso.
   ServerArtwork? lookup(String artworkId) => state[artworkId];
