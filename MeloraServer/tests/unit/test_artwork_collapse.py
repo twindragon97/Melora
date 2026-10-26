@@ -231,4 +231,4 @@ class TestDevFetchDelay:
     def test_it_is_capped(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setenv(self.ENV, "9999999")
 
-        assert config.load_artwork_dev_fetch_delay_seconds(is_development=True) == 60.0
+        assert config.load_artwork_dev_fetch_delay_seconds(is_development=True) == 50.0

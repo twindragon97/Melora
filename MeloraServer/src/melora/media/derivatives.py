@@ -111,6 +111,13 @@ class ArtworkDerivatives:
             task.add_done_callback(lambda finished: self._forget(key, finished))
         return await asyncio.shield(task)
 
+    async def aclose(self) -> None:
+        """Cancela y espera las generaciones en vuelo al apagar (R-L5)."""
+        pending = list(self._in_flight.values())
+        for task in pending:
+            task.cancel()
+        await asyncio.gather(*pending, return_exceptions=True)
+
     def _forget(self, key: tuple[str, str], finished: asyncio.Task[bytes]) -> None:
         self._in_flight.pop(key, None)
         if not finished.cancelled():

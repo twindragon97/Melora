@@ -1330,7 +1330,9 @@ def load_artwork_storage_limits() -> "ArtworkStorageLimits":
 
 
 ARTWORK_DEV_FETCH_DELAY_MS_ENV = f"{_ENV_PREFIX}ARTWORK_DEV_FETCH_DELAY_MS"
-_ARTWORK_DEV_FETCH_DELAY_MAX_MS = 60_000
+# El lease del paso 2 es de 60 s (`artwork_ingest.LEASE_SECONDS`): un retraso que lo alcance
+# haría que otro worker reclamase la fila (R-L8). Tope = lease - 10 s, sin extender el lease.
+_ARTWORK_DEV_FETCH_DELAY_MAX_MS = 50_000
 
 
 def load_artwork_dev_fetch_delay_seconds(*, is_development: bool) -> float:

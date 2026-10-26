@@ -40,6 +40,7 @@ import asyncio
 import logging
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
+from typing import Protocol
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -336,6 +337,22 @@ async def _stop_task(task: "asyncio.Task[None] | None") -> None:
         pass
 
 
+async def _close_quietly(description: str, closable: "_AsyncClosable | None") -> None:
+    """Cierra una pieza al apagar; un fallo se registra y no impide cerrar las demás."""
+    if closable is None:
+        return
+    try:
+        await closable.aclose()
+    except Exception as exc:
+        logging.getLogger(__name__).error(
+            "No se pudo cerrar %s al apagar (%s).", description, type(exc).__name__
+        )
+
+
+class _AsyncClosable(Protocol):
+    async def aclose(self) -> None: ...
+
+
 @asynccontextmanager
 async def _close_services_on_shutdown(app: FastAPI) -> AsyncIterator[None]:
     """Cierra al apagar lo que tiene hilos propios que haya que parar.
@@ -394,18 +411,13 @@ async def _close_services_on_shutdown(app: FastAPI) -> AsyncIterator[None]:
                 "No se pudo parar la resolución perezosa de carátulas al apagar (%s).",
                 type(exc).__name__,
             )
-        try:
-            if thumbnail_ingest is not None:
-                await thumbnail_ingest.aclose()
-            if artwork_fetcher is not None:
-                await artwork_fetcher.aclose()
-            image_fetcher: ImageFetcher | None = getattr(app.state, "image_fetcher", None)
-            if image_fetcher is not None:
-                await image_fetcher.aclose()
-        except Exception as exc:
-            logging.getLogger(__name__).error(
-                "No se pudo parar el bucle de carátulas al apagar (%s).", type(exc).__name__
-            )
+        image_fetcher: ImageFetcher | None = getattr(app.state, "image_fetcher", None)
+        derivatives: ArtworkDerivatives | None = getattr(app.state, "artwork_derivatives", None)
+        # Cada cierre con su guarda: que uno falle no deja sin cerrar a los demás (R-L6).
+        await _close_quietly("la ingesta de miniaturas", thumbnail_ingest)
+        await _close_quietly("el fetcher de carátulas", artwork_fetcher)
+        await _close_quietly("el cliente de imágenes", image_fetcher)
+        await _close_quietly("los derivados de carátulas", derivatives)
         try:
             await stop_realtime(
                 realtime_tasks, getattr(getattr(app.state, "realtime", None), "hubs", None)
@@ -855,16 +867,17 @@ def create_app(
         )
     )
     # M27 S7a/S7b: ruta de bytes de carátula (derivados perezosos y fetch-through).
+    app.state.artwork_derivatives = ArtworkDerivatives(
+        media_root=media_root or DEFAULT_MEDIA_ROOT,
+        image_cpu=app.state.image_cpu,
+        limits=load_artwork_storage_limits(),
+        storage_usage=artwork_fetch_store.storage_usage,
+        make_room=app.state.artwork_janitor.make_room,
+    )
     app.include_router(
         build_media_artwork_router(
             ServableArtworkReader(app_engine),
-            ArtworkDerivatives(
-                media_root=media_root or DEFAULT_MEDIA_ROOT,
-                image_cpu=app.state.image_cpu,
-                limits=load_artwork_storage_limits(),
-                storage_usage=artwork_fetch_store.storage_usage,
-                make_room=app.state.artwork_janitor.make_room,
-            ),
+            app.state.artwork_derivatives,
             app.state.artwork_fetcher.fetch_through,
         )
     )
