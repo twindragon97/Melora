@@ -19,6 +19,7 @@ from __future__ import annotations
 import io
 import warnings
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Final
 
 from PIL import Image
@@ -29,6 +30,7 @@ from melora.media.image_fetch import COVER_MAX_BYTES, THUMBNAIL_MAX_BYTES, Image
 
 MAX_IMAGE_PIXELS: Final = 4_000_000
 COVER_MAX_SIDE: Final = 2000
+DERIVATIVE_QUALITY: Final = 82
 THUMBNAIL_MAX_SIDE: Final = 128
 
 _ALLOWED_FORMATS: Final = ["JPEG", "PNG", "WEBP"]
@@ -101,6 +103,39 @@ def _decode_artwork_sync(content: bytes, content_type: str, kind: ImageKind) -> 
                 height=height,
                 blurhash=encode_blurhash(rgb.tobytes()),
             )
+    except ImageDecodeError:
+        raise
+    except (Image.DecompressionBombError, Image.DecompressionBombWarning) as error:
+        raise ImageDecodeError("decompression_bomb") from error
+    except Image.UnidentifiedImageError as error:
+        raise ImageDecodeError("unsupported_format") from error
+    except (OSError, SyntaxError, ValueError, EOFError) as error:
+        raise ImageDecodeError("corrupt") from error
+
+
+def render_derivative_sync(source: Path, max_px: int) -> bytes:
+    """WebP del original con el lado mayor a `max_px` como mucho; **nunca se amplía**.
+
+    Se rehace desde los píxeles (aplanados sobre blanco), así que ningún EXIF, perfil ICC
+    ni XMP del original llega al derivado. Corre en un hilo de `image_cpu`.
+    """
+    _refuse_bomb_warnings()
+    try:
+        with Image.open(source, formats=_ALLOWED_FORMATS) as image:
+            width, height = image.size
+            if width * height > MAX_IMAGE_PIXELS or max(width, height) > COVER_MAX_SIDE:
+                raise ImageDecodeError("dimensions_exceeded")
+            image.load()
+            rgb = _flatten_on_white(image)
+        longest_side = max(rgb.size)
+        if longest_side > max_px:
+            scale = max_px / longest_side
+            target = (max(1, round(rgb.width * scale)), max(1, round(rgb.height * scale)))
+            rgb = rgb.resize(target, Image.Resampling.LANCZOS)
+        rgb.info.clear()
+        buffer = io.BytesIO()
+        rgb.save(buffer, format="WEBP", quality=DERIVATIVE_QUALITY)
+        return buffer.getvalue()
     except ImageDecodeError:
         raise
     except (Image.DecompressionBombError, Image.DecompressionBombWarning) as error:

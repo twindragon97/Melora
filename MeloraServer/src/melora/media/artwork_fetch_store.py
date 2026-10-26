@@ -75,6 +75,24 @@ _CLAIM_SQL = text(
     """
 )
 
+# La misma condición `reclamable` sobre una fila concreta: es la del *fetch-through* (§1.7).
+# Con `SKIP LOCKED` y el lease, dos peticiones o procesos no la reclaman a la vez.
+_CLAIM_ONE_SQL = text(
+    """
+    UPDATE artwork SET fetch_claimed_until = now() + make_interval(secs => :lease_seconds)
+    WHERE id = (
+        SELECT id FROM artwork
+        WHERE id = :artwork_id
+          AND state IN ('pending', 'failed')
+          AND merged_into_id IS NULL
+          AND (next_attempt_at IS NULL OR next_attempt_at <= now())
+          AND (fetch_claimed_until IS NULL OR fetch_claimed_until < now())
+        FOR UPDATE SKIP LOCKED
+    )
+    RETURNING id, kind, fetch_attempts, blurhash IS NOT NULL AS has_blurhash
+    """
+)
+
 _SELECT_ACTIVE_SOURCES_SQL = text(
     "SELECT source_url_canonical FROM artwork_source "
     "WHERE artwork_id = :artwork_id AND state = 'active' ORDER BY id"
@@ -175,11 +193,18 @@ class ArtworkFetchStore:
 
     async def claim_next(self, lease_seconds: int) -> ClaimedArtwork | None:
         """Reclama una fila con lease. La transacción se cierra antes de descargar."""
+        return await self._claim(_CLAIM_SQL, {"lease_seconds": lease_seconds})
+
+    async def claim_one(self, artwork_id: UUID, lease_seconds: int) -> ClaimedArtwork | None:
+        """Como `claim_next` sobre una fila; `None` si no es reclamable ahora."""
+        return await self._claim(
+            _CLAIM_ONE_SQL, {"lease_seconds": lease_seconds, "artwork_id": artwork_id}
+        )
+
+    async def _claim(self, statement: Any, parameters: dict[str, Any]) -> ClaimedArtwork | None:
         try:
             async with self._engine.begin() as connection:
-                row = (
-                    await connection.execute(_CLAIM_SQL, {"lease_seconds": lease_seconds})
-                ).first()
+                row = (await connection.execute(statement, parameters)).first()
                 if row is None:
                     return None
                 sources = (

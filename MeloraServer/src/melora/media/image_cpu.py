@@ -15,6 +15,10 @@ from typing import Final
 IMAGE_CPU_THREADS: Final = 4
 
 
+class ImageCpuBusyError(Exception):
+    """No hubo hueco en `image_cpu` dentro de la espera máxima (M6)."""
+
+
 class ImageCpu:
     def __init__(self, threads: int = IMAGE_CPU_THREADS) -> None:
         if threads < 1:
@@ -24,3 +28,20 @@ class ImageCpu:
     async def run[**P, R](self, function: Callable[P, R], *args: P.args, **kwargs: P.kwargs) -> R:
         async with self._slots:
             return await asyncio.to_thread(function, *args, **kwargs)
+
+    async def run_within[**P, R](
+        self, wait_seconds: float, function: Callable[P, R], *args: P.args, **kwargs: P.kwargs
+    ) -> R:
+        """Como `run`, pero espera **hueco** como mucho `wait_seconds`; la espera, no el trabajo.
+
+        Un `wait_for` alrededor de `run` cancelaría a quien espera mientras el hilo sigue
+        trabajando y liberaría el cupo antes de tiempo.
+        """
+        try:
+            await asyncio.wait_for(self._slots.acquire(), wait_seconds)
+        except TimeoutError as error:
+            raise ImageCpuBusyError from error
+        try:
+            return await asyncio.to_thread(function, *args, **kwargs)
+        finally:
+            self._slots.release()

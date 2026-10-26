@@ -312,6 +312,8 @@ class ArtworkThumbnailIngest:
 # --- Paso 2: la portada buena (S5a) ---------------------------------------------------
 
 LEASE_SECONDS: Final = 60
+#: Espera máxima del *fetch-through* de la ruta de bytes (ADR-0007 §10).
+FETCH_THROUGH_WAIT_SECONDS: Final = 3.0
 IDLE_WAKE_SECONDS: Final = 10.0
 BUDGET_REFUSAL_DELAY_SECONDS: Final = 30 * 60
 BRAKED_HOST_MIN_DELAY_SECONDS: Final = 30
@@ -400,6 +402,7 @@ class ArtworkFetcher:
         # para contarlos: es memoria de la instancia, y el tope de 6 intentos es la
         # red de seguridad si se pierde al reiniciar.
         self._not_found_streak: dict[UUID, int] = {}
+        self._through_tasks: dict[UUID, asyncio.Task[None]] = {}
 
     def start(self) -> None:
         """Barre los temporales huérfanos y arranca los trabajadores."""
@@ -424,6 +427,7 @@ class ArtworkFetcher:
 
     async def aclose(self) -> None:
         tasks, self._tasks = self._tasks, []
+        tasks.extend(self._through_tasks.values())
         for task in tasks:
             task.cancel()
         for task in tasks:
@@ -437,6 +441,42 @@ class ArtworkFetcher:
             return False
         await self._process(claim)
         return True
+
+    async def fetch_through(
+        self, artwork_id: UUID, wait_seconds: float = FETCH_THROUGH_WAIT_SECONDS
+    ) -> None:
+        """Adelanta la descarga de una fila `pending`/`failed` y espera `wait_seconds` como mucho.
+
+        Reutiliza el paso 2 para **esa** fila: sólo si es reclamable (calendario de
+        reintentos y lease respetados, R-M3) y hay hueco de portadas para su host. Si no
+        llega a tiempo la descarga sigue en segundo plano (no se cancela con `wait_for`).
+        Quien llama relee la fila después.
+        """
+        task = self._through_tasks.get(artwork_id)
+        if task is None:
+            task = asyncio.get_running_loop().create_task(self._fetch_through(artwork_id))
+            self._through_tasks[artwork_id] = task
+            task.add_done_callback(lambda _: self._through_tasks.pop(artwork_id, None))
+        await asyncio.wait({task}, timeout=wait_seconds)
+
+    async def _fetch_through(self, artwork_id: UUID) -> None:
+        try:
+            claim = await self._store.claim_one(artwork_id, LEASE_SECONDS)
+            if claim is None:
+                return
+            if claim.source_urls and not self._has_cover_slot(claim):
+                # Sin hueco: se suelta el lease sin consumir intento y el calendario sigue.
+                await self._store.defer(artwork_id, 0)
+                return
+            await self._process(claim)
+        except DatabaseUnavailableError:
+            logger.warning("El fetch-through de una carátula no pudo hablar con la base de datos")
+        except Exception:
+            logger.exception("Fallo inesperado en el fetch-through de una carátula")
+
+    def _has_cover_slot(self, claim: ClaimedArtwork) -> bool:
+        host = httpx.URL(ingest_url(claim.source_urls[0], claim.kind)).host
+        return self._limiter.has_slot_now(ImageSlotClass.COVER, host)
 
     async def _work(self) -> None:
         # Un fallo no mata el bucle: sin él ninguna carátula se bajaría y nada lo diría.

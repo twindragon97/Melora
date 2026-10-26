@@ -1,9 +1,9 @@
 """`GET /api/v1/media/artwork/{artwork_id}/{profile}` (M27 spec §1.7, S7a).
 
-S7a deja puesta la ruta y su autorización; **no sirve bytes todavía**: los derivados
-perezosos y el *fetch-through* son S7b. Mientras tanto toda carátula que no está
-`unavailable` responde `404 artwork.pending` con `Retry-After: 5`, salvo el `304` de
-quien ya tiene la representación (`If-None-Match`).
+S7a puso la ruta y su autorización; S7b sirve los bytes: el derivado WebP del perfil
+(nunca el original) y el *fetch-through* de las filas `pending`/`failed`. Lo que no se
+puede servir a tiempo responde `404 artwork.pending` con `Retry-After: 5`; el `304` de
+quien ya tiene la representación (`If-None-Match`) no genera nada.
 
 Orden: la validación del perfil y del id y la autorización son dependencias de la ruta
 (`capability.requires_artwork_ticket_or_session`) y corren antes que este handler, en
@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import logging
 import re
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from datetime import datetime, timezone
 from typing import Final
 from uuid import UUID
@@ -29,9 +29,11 @@ from melora.interfaces.http.capability import requires_artwork_ticket_or_session
 from melora.interfaces.http.media_authorization import ArtworkPrincipal
 from melora.interfaces.http.problem_json import problem_response
 from melora.interfaces.http.refresh_session_rate_limit import RefreshSessionRateLimiter
-from melora.media.artwork_servable import ServableArtworkReader
+from melora.media.artwork_servable import ServableArtwork, ServableArtworkReader
 from melora.media.artwork_states import wire_status
 from melora.media.byte_range import if_none_match_matches
+from melora.media.derivatives import ArtworkDerivatives, DerivativeUnavailableError
+from melora.media.image_cpu import ImageCpuBusyError
 from melora.platform.errors import DatabaseUnavailableError
 
 logger = logging.getLogger(__name__)
@@ -79,6 +81,8 @@ def _cache_control(principal: ArtworkPrincipal, now: datetime) -> str:
 
 def build_media_artwork_router(
     reader: ServableArtworkReader,
+    derivatives: ArtworkDerivatives,
+    fetch_through: Callable[[UUID], Awaitable[None]],
     session_limiter: RefreshSessionRateLimiter | None = None,
     user_limiter: RefreshSessionRateLimiter | None = None,
     clock: Callable[[], datetime] | None = None,
@@ -111,7 +115,7 @@ def build_media_artwork_router(
                 )
 
         try:
-            artwork = await reader.find(UUID(artwork_id))
+            return await _serve(request, UUID(artwork_id), profile, principal)
         except DatabaseUnavailableError:
             logger.error("media.artwork: base de datos no disponible")
             return _problem(
@@ -121,6 +125,15 @@ def build_media_artwork_router(
                 request,
                 _DATABASE_UNAVAILABLE_RETRY_AFTER_SECONDS,
             )
+
+    async def _serve(
+        request: Request, artwork_id: UUID, profile: str, principal: ArtworkPrincipal
+    ) -> Response:
+        artwork = await reader.find(artwork_id)
+        if artwork is not None and _wire_state(artwork) == "pending":
+            # Fetch-through (R-M3): sólo adelanta lo que el paso 2 ya podría reclamar.
+            await fetch_through(artwork.survivor_id)
+            artwork = await reader.find(artwork_id)
         if artwork is None:
             return _pending(request)
         if artwork.survivor_is_alias:
@@ -128,25 +141,28 @@ def build_media_artwork_router(
             logger.error("media.artwork: la superviviente %s es un alias", artwork.survivor_id)
             return _pending(request)
 
-        status = wire_status(
-            artwork.internal_state, is_evicted=artwork.is_evicted, blurhash=None
-        )
-        if status.state == "unavailable":
+        state = _wire_state(artwork)
+        if state == "unavailable":
             return _problem(404, "Carátula no disponible", "artwork.unavailable", request)
-        if status.state == "available":
-            content_hash = artwork.content_hash
-            if content_hash is None or _CONTENT_HASH_PATTERN.fullmatch(content_hash) is None:
-                logger.error(
-                    "media.artwork: content_hash inválido en %s", artwork.survivor_id
-                )
-                return _pending(request)
-            etag = f'"{content_hash}-{profile}"'
-            if if_none_match_matches(request.headers.get("if-none-match"), etag):
-                return Response(
-                    status_code=304,
-                    headers={"ETag": etag, "Cache-Control": _cache_control(principal, now_utc())},
-                )
-        # S7b sirve aquí el derivado y el fetch-through de `pending`/`failed`.
-        return _pending(request)
+        content_hash = artwork.content_hash
+        if state != "available":
+            return _pending(request)
+        if content_hash is None or _CONTENT_HASH_PATTERN.fullmatch(content_hash) is None:
+            logger.error("media.artwork: content_hash inválido en %s", artwork.survivor_id)
+            return _pending(request)
+
+        etag = f'"{content_hash}-{profile}"'
+        headers = {"ETag": etag, "Cache-Control": _cache_control(principal, now_utc())}
+        if if_none_match_matches(request.headers.get("if-none-match"), etag):
+            return Response(status_code=304, headers=headers)
+        try:
+            body = await derivatives.render(content_hash, profile)
+        except (ImageCpuBusyError, DerivativeUnavailableError):
+            return _pending(request)
+        return Response(content=body, media_type="image/webp", headers=headers)
 
     return router
+
+
+def _wire_state(artwork: ServableArtwork) -> str:
+    return wire_status(artwork.internal_state, is_evicted=artwork.is_evicted, blurhash=None).state

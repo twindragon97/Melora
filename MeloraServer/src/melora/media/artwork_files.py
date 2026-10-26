@@ -19,12 +19,15 @@ import secrets
 from pathlib import Path
 from typing import Final
 
+from melora.media.artwork_profiles import ARTWORK_PROFILE_NAMES
+
 TEMP_DIRECTORY_NAME: Final = ".tmp"
 TEMP_FILE_PREFIX: Final = ".tmp-"
 ARTWORK_DIRECTORY_NAME: Final = "artwork"
 
 _CONTENT_HASH_PATTERN: Final = re.compile(r"[0-9a-f]{64}")
-_ALLOWED_EXTENSIONS: Final = frozenset({"jpg", "png", "webp"})
+ORIGINAL_EXTENSIONS: Final = ("jpg", "png", "webp")
+_ALLOWED_EXTENSIONS: Final = frozenset(ORIGINAL_EXTENSIONS)
 _TEMP_FILE_MODE: Final = 0o640
 # `O_BINARY` sólo existe en Windows (desarrollo); `O_NOFOLLOW` no lo hay en todas partes.
 _TEMP_OPEN_FLAGS: Final = (
@@ -51,6 +54,15 @@ def original_path(root: Path, content_hash: str, extension: str) -> Path:
     if extension not in _ALLOWED_EXTENSIONS:
         raise InvalidArtworkPathError("extensión de original no permitida")
     return root / content_hash[:2] / content_hash / f"original.{extension}"
+
+
+def derivative_path(root: Path, content_hash: str, profile: str) -> Path:
+    """`<h[0:2]>/<h>/<perfil>.webp` (ADR-0007 §4). Los derivados son desechables."""
+    if _CONTENT_HASH_PATTERN.fullmatch(content_hash) is None:
+        raise InvalidArtworkPathError("content_hash no es un SHA-256 hexadecimal en minúscula")
+    if profile not in ARTWORK_PROFILE_NAMES:
+        raise InvalidArtworkPathError("perfil de derivado desconocido")
+    return root / content_hash[:2] / content_hash / f"{profile}.webp"
 
 
 def write_temp_file(root: Path, content: bytes) -> Path:

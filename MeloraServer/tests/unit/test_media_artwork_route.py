@@ -1,7 +1,7 @@
 """`GET /api/v1/media/artwork/{artwork_id}/{profile}` (M27 S7a, spec §1.7), sin base real.
 
 El lector de carátulas y la comprobación de sesión viva son dobles; el llavero, el
-ticket, la guarda y la ruta HTTP son de verdad. S7a no sirve bytes: la integración es T2.
+ticket, la guarda y la ruta HTTP son de verdad. Los derivados y el fetch-through son dobles (S7b); la integración es T2.
 """
 
 from __future__ import annotations
@@ -22,6 +22,8 @@ from melora.interfaces.http.routes.media_artwork import build_media_artwork_rout
 from melora.interfaces.http.routes.server import build_server_router
 from melora.media.artwork_servable import ServableArtwork, ServableArtworkReader
 from melora.media.artwork_ticket_authorizer import ArtworkTicketAuthorizer
+from melora.media.derivatives import DerivativeUnavailableError
+from melora.media.image_cpu import ImageCpuBusyError
 from melora.media.ticket import (
     ARTWORK_TICKET_TTL,
     SESSION_NOT_ALIVE,
@@ -67,6 +69,18 @@ class _FakeReader:
         return self.artworks.get(artwork_id)
 
 
+class _FakeDerivatives:
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, str]] = []
+        self.error: Exception | None = None
+
+    async def render(self, content_hash: str, profile: str) -> bytes:
+        self.calls.append((content_hash, profile))
+        if self.error is not None:
+            raise self.error
+        return b"RIFF-fake-webp"
+
+
 @dataclass
 class _FakeLiveness:
     alive: bool = True
@@ -97,6 +111,8 @@ class _Harness:
     app: FastAPI
     reader: _FakeReader
     liveness: _FakeLiveness
+    derivatives: _FakeDerivatives
+    fetch_calls: list[uuid.UUID]
 
 
 def _harness(
@@ -104,13 +120,24 @@ def _harness(
     artwork: ServableArtwork | None = None,
     session_limiter: RefreshSessionRateLimiter | None = None,
     user_limiter: RefreshSessionRateLimiter | None = None,
+    after_fetch: ServableArtwork | None = None,
 ) -> _Harness:
     reader = _FakeReader(artworks={_ARTWORK_ID: artwork or _servable()})
+    derivatives = _FakeDerivatives()
+    fetch_calls: list[uuid.UUID] = []
+
+    async def fetch_through(survivor_id: uuid.UUID) -> None:
+        fetch_calls.append(survivor_id)
+        if after_fetch is not None:
+            reader.artworks[_ARTWORK_ID] = after_fetch
+
     liveness = _FakeLiveness()
     app = FastAPI()
     app.include_router(
         build_media_artwork_router(
             reader,  # type: ignore[arg-type]
+            derivatives,  # type: ignore[arg-type]
+            fetch_through,
             session_limiter,
             user_limiter,
             clock=lambda: _NOW,
@@ -124,7 +151,7 @@ def _harness(
     app.state.session_validator = _FakeValidator()
     app.state.permission_store = _FakePermissionStore()
     install_error_handlers(app)
-    return _Harness(app=app, reader=reader, liveness=liveness)
+    return _Harness(app, reader, liveness, derivatives, fetch_calls)
 
 
 def _ticket(
@@ -265,21 +292,93 @@ async def test_un_etag_de_otro_perfil_no_da_304() -> None:
         harness, profile="p4", ticket=_ticket(), headers={"If-None-Match": f'"{_HASH}-p1"'}
     )
 
-    assert response.status_code == 404
-    assert response.json()["code"] == "artwork.pending"
+    assert response.status_code == 200
+    assert harness.derivatives.calls == [(_HASH, "p4")]
 
 
-# --- Estados antes de S7b -------------------------------------------------------
+# --- Bytes (S7b): derivado, nunca el original -----------------------------------
 
 
-async def test_available_sin_bytes_todavia_es_pending_con_retry_after() -> None:
+async def test_available_sirve_el_derivado_webp_con_etag_y_cache() -> None:
     harness = _harness()
+
+    response = await _get(harness, ticket=_ticket())
+
+    assert response.status_code == 200
+    assert response.content == b"RIFF-fake-webp"
+    assert response.headers["content-type"] == "image/webp"
+    assert response.headers["etag"] == f'"{_HASH}-p2"'
+    assert response.headers["cache-control"] == "private, max-age=86400, immutable"
+    assert harness.derivatives.calls == [(_HASH, "p2")]
+
+
+async def test_el_304_no_genera_el_derivado() -> None:
+    harness = _harness()
+
+    response = await _get(harness, ticket=_ticket(), headers={"If-None-Match": f'"{_HASH}-p2"'})
+
+    assert response.status_code == 304
+    assert harness.derivatives.calls == []
+
+
+async def test_sin_hueco_en_image_cpu_es_404_pending_con_retry_after() -> None:
+    harness = _harness()
+    harness.derivatives.error = ImageCpuBusyError()
 
     response = await _get(harness, ticket=_ticket())
 
     assert response.status_code == 404
     assert response.json()["code"] == "artwork.pending"
     assert response.headers["retry-after"] == "5"
+
+
+async def test_un_original_ilegible_es_404_pending_y_no_un_500() -> None:
+    harness = _harness()
+    harness.derivatives.error = DerivativeUnavailableError("sin original")
+
+    response = await _get(harness, ticket=_ticket())
+
+    assert response.status_code == 404
+    assert response.headers["retry-after"] == "5"
+
+
+# --- Fetch-through (R-M3) -------------------------------------------------------
+
+
+async def test_pending_dispara_el_fetch_through_de_la_superviviente_y_sirve_si_llega() -> None:
+    harness = _harness(
+        artwork=_servable(internal_state="pending", content_hash=None), after_fetch=_servable()
+    )
+
+    response = await _get(harness, ticket=_ticket())
+
+    assert harness.fetch_calls == [_SURVIVOR_ID]
+    assert response.status_code == 200
+    assert response.content == b"RIFF-fake-webp"
+
+
+async def test_si_el_fetch_through_no_llega_a_tiempo_es_404_pending_con_retry_after() -> None:
+    harness = _harness(artwork=_servable(internal_state="failed", content_hash=None))
+
+    response = await _get(harness, ticket=_ticket())
+
+    assert harness.fetch_calls == [_SURVIVOR_ID]
+    assert response.status_code == 404
+    assert response.json()["code"] == "artwork.pending"
+    assert response.headers["retry-after"] == "5"
+    assert harness.derivatives.calls == []
+
+
+async def test_available_y_unavailable_no_disparan_fetch_through() -> None:
+    available = _harness()
+    unavailable = _harness(
+        artwork=_servable(internal_state="permanently_unavailable", content_hash=None)
+    )
+
+    await _get(available, ticket=_ticket())
+    await _get(unavailable, ticket=_ticket())
+
+    assert available.fetch_calls == [] and unavailable.fetch_calls == []
 
 
 async def test_un_id_desconocido_se_responde_como_pending() -> None:
@@ -382,7 +481,7 @@ async def test_el_limite_por_sesion_da_429_con_retry_after() -> None:
     statuses = [(await _get(harness, ticket=_ticket())).status_code for _ in range(3)]
     third = await _get(harness, ticket=_ticket())
 
-    assert statuses == [404, 404, 429]
+    assert statuses == [200, 200, 429]
     assert third.json()["code"] == "rate_limited"
     assert int(third.headers["retry-after"]) >= 1
 
@@ -398,7 +497,7 @@ async def test_el_limite_por_usuario_suma_todas_sus_sesiones() -> None:
         for _ in range(4)
     ]
 
-    assert statuses == [404, 404, 404, 429]
+    assert statuses == [200, 200, 200, 429]
 
 
 async def test_el_limite_de_una_sesion_no_afecta_a_otro_usuario() -> None:
@@ -410,7 +509,7 @@ async def test_el_limite_de_una_sesion_no_afecta_a_otro_usuario() -> None:
 
     other_session = await _get(harness, ticket=_ticket(session_id=uuid.uuid4()))
 
-    assert other_session.status_code == 404
+    assert other_session.status_code == 200
 
 
 # --- Handshake y registro -------------------------------------------------------
