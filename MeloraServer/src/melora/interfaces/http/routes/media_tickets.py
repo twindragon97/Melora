@@ -44,6 +44,7 @@ from melora.media.artwork_interest import ArtworkInterest, needs_interest
 from melora.media.artwork_states import ArtworkStates, ArtworkWireStatus
 from melora.media.playable_assets import PlayableAssets
 from melora.media.profiles import DEFAULT_PLAYBACK_PROFILE, PLAYBACK_PROFILES
+from melora.media.artwork_virtual import is_unserved_virtual
 from melora.media.ticket import mint_artwork_ticket, mint_audio_ticket
 from melora.platform.errors import ConfigurationError, DatabaseUnavailableError
 from melora.platform.keyring import Keyring
@@ -244,7 +245,8 @@ def build_media_tickets_router(
             for artwork_id in artwork_ids:
                 status = statuses.get(artwork_id)
                 signed = None
-                if status is None or status.state != "unavailable":
+                state = status.state if status else "pending"
+                if state != "unavailable" and not is_unserved_virtual(artwork_id, state):
                     signed = mint_artwork_ticket(
                         keyring,
                         user_id=session.user_id,

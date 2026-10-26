@@ -34,6 +34,7 @@ from melora.catalog.availability import PlayableAsset, TrackAvailability
 from melora.identity.permissions import Permission
 from melora.library.models import TrackUserState
 from melora.media.artwork_refs import ArtworkRef, ArtworkSigner, TrackArtworkRefs, artwork_url
+from melora.media.artwork_virtual import is_unserved_virtual
 from melora.platform.timestamps import format_contract_timestamp
 
 
@@ -521,8 +522,13 @@ def artwork_object(ref: ArtworkRef | None, signer: ArtworkSigner) -> dict[str, o
 def artwork_url_fields(
     artwork_id: UUID, state: str, signer: ArtworkSigner
 ) -> tuple[str | None, str | None]:
-    """`(url, expires_at)` firmados para la sesión del `signer`; `(None, None)` en `unavailable`."""
-    if state == "unavailable":
+    """`(url, expires_at)` firmados para la sesión del `signer`.
+
+    `(None, None)` en `unavailable` y, para un id virtual (v8), en todo estado que no sea
+    `available` (spec m27-backfill-live §2.2, H1 + C2): sin URL el cliente no hace la
+    petición de respaldo.
+    """
+    if state == "unavailable" or is_unserved_virtual(artwork_id, state):
         return None, None
     ticket, expiry = signer.sign(artwork_id)
     # Mismo formato que la renovación (`routes/media_tickets.py`): el ticket va en segundos.

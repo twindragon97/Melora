@@ -62,3 +62,8 @@ def virtual_artwork_id(
 def is_virtual_artwork_id(artwork_id: uuid.UUID) -> bool:
     """Un id real de `artwork` es v4; `version == 8` identifica un virtual."""
     return artwork_id.version == _VIRTUAL_UUID_VERSION
+
+
+def is_unserved_virtual(artwork_id: uuid.UUID, state: str) -> bool:
+    """Un `V` cuyo estado resuelto no es `available` no lleva URL ni ticket (H1 + C2)."""
+    return is_virtual_artwork_id(artwork_id) and state != "available"
