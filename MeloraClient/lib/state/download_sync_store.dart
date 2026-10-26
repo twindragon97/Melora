@@ -208,6 +208,7 @@ class DownloadSyncStore extends Notifier<DownloadSyncState> {
           bytesTotal: event.bytesTotal,
           percent: event.percent,
         );
+      case ArtworkChangedEvent():
       case RealtimeHello():
       case ReauthorizeRequiredEvent():
       case StreamClosingEvent():

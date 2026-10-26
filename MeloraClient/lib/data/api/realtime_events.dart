@@ -12,6 +12,8 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 
+import '../../domain/server_artwork.dart';
+
 sealed class RealtimeEvent {
   const RealtimeEvent();
 }
@@ -97,6 +99,15 @@ class DownloadProgressEvent extends RealtimeEvent {
   final double? percent;
 }
 
+/// `artwork.changed` (m27-artwork §2.5). Efímero y sin repetición (ADR-0009).
+class ArtworkChangedEvent extends RealtimeEvent {
+  const ArtworkChangedEvent(this.items);
+
+  /// Solo los elementos que se pudieron leer: uno malformado se descarta y no
+  /// tira a los demás.
+  final List<ServerArtwork> items;
+}
+
 enum ReauthorizeReason { tokenExpired, sessionInvalid }
 
 class ReauthorizeRequiredEvent extends RealtimeEvent {
@@ -165,6 +176,16 @@ RealtimeEvent? parseRealtimeEvent(String eventName, String rawData) {
           bytesTotal: payload['bytes_total'] as int?,
           percent: (payload['percent'] as num?)?.toDouble(),
         );
+      case 'artwork.changed':
+        final Object? rawItems = payload['items'];
+        if (rawItems is! List) {
+          throw const FormatException('falta la lista items');
+        }
+        return ArtworkChangedEvent(<ServerArtwork>[
+          for (final Object? item in rawItems)
+            if (ServerArtwork.tryParse(item) case final ServerArtwork parsed)
+              parsed,
+        ]);
       case 'reauthorize_required':
         return ReauthorizeRequiredEvent(switch (payload['reason']) {
           'token_expired' => ReauthorizeReason.tokenExpired,
