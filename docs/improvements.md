@@ -1377,13 +1377,13 @@ Bajas e informativas que no bloquean el paquete. Las arregladas están en F1–F
     retención negativa corta en `_holds`, o fusionar `unavailable` en el almacén.
 13. **La prueba de N6 no discrimina** (B-4). Flutter ya descarta el fallo de la portada anterior al cambiar
     de imagen. La guarda `_coverEpoch` queda como seguro barato y sin prueba que la distinga.
-15. **Endurecer el montaje de carátulas (F9)**, según `m27-audit-f9.md`:
+14. **Endurecer el montaje de carátulas (F9)**, según `m27-audit-f9.md`:
     - `media-init` debe fallar si `artwork` es un enlace simbólico (H1);
     - declarar como versión mínima Docker 26 y comprobar al arrancar que el audio no es escribible (H2);
     - en `media-init`: `network_mode: none`, `read_only`, `cap_drop: [ALL]` y `no-new-privileges` (H3).
       Los dos últimos también en la api;
     - acotar la comprobación de `read_only` de la prueba de arquitectura a la entrada de `artwork` (R1).
-14. **Residuos aceptados** (R6-4, R6-5):
+15. **Residuos aceptados** (R6-4, R6-5):
     - una petición de bytes que ya estaba en la red al cerrar sesión termina con el Bearer de A (su
       escritura se descarta);
     - el `rename` puede cruzarse con el barrido final en una ventana mínima.
