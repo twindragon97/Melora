@@ -1330,6 +1330,58 @@ implementación») que no bloquean el paquete. Las que se arreglaron están en F
     - **Cuándo revisarlo:** los disparadores escritos en la especificación de M27, como aceptar imágenes
       de otra fuente que no sea la CDN de Google, o portadas subidas por el usuario.
 
+## 30. Restos de las revisiones y auditorías de M27 (carátulas, 2026-10-26)
+
+Bajas e informativas que no bloquean el paquete. Las arregladas están en F1–F8 (servidor) y CF1–CF16
+(cliente). Los informes están en `docs/quality/m27-*.md`.
+
+**Servidor**
+
+1. **`make_room` mide sin los bytes de quien llama** (`m27-rereview3-server.md`). En un caso de borde, quien
+   esperó el candado no desaloja otra vez y su derivado se sirve sin guardar. Arreglo: `make_room(needed_bytes)`.
+   A la prueba del candado le falta el caso «sigue lleno, segunda pasada».
+2. **El candado de `make_room` no tiene plazo** (H-5, `m27-reaudit3-server.md`). Con la base lenta se
+   acumulan esperas, y la ingesta puede superar su lease (sólo duplica trabajo). Arreglo: si el candado
+   está ocupado, los derivados se sirven sin guardar; la ingesta espera con un plazo acotado.
+3. **Varias fuentes frente al lease.** `_download` recorre todas las `source_urls` con 30 s cada una: con
+   dos fuentes se alcanzan los 60 s del lease aunque el retraso de desarrollo sea 0.
+4. **La autocuración no tiene freno** (H5, `m27-rereview-server.md`). Si falta el original de forma
+   sistemática (p. ej. api y worker con volúmenes distintos), cada vista vuelve a descargar. Contar las
+   autocuraciones y pasar a `unavailable` al superar un umbral, o al menos una métrica.
+5. **El pool de `ImageCpu` no se cierra** (H6). Arreglo: `aclose()` con `shutdown(wait=False,
+   cancel_futures=True)` en el lifespan.
+6. Las bajas restantes de la primera revisión del servidor (`m27-review.md`: R-L1/L2/L3, L7 y la
+   duplicación R-D1) siguen anotadas allí.
+
+**Cliente**
+
+7. **Reentrada del cierre de sesión.** `onSessionEnded` puede empezar un segundo cierre dentro de la
+   ventana, porque `state.tokens` sigue puesto. Si B entra antes de que acabe, ese cierre le echaría y
+   borraría su token. La ventana es de milisegundos (`m27-reaudit6-client.md`).
+8. **Un refresco que termina después de cerrar sesión** (H3-b, `m27-reaudit4-client.md`).
+   `onTokensRefreshed` no tiene guarda de sesión, así que vuelve a poner en memoria el token de acceso y
+   el de refresco de A, y una petición encolada sale como A. La revocación del servidor probablemente lo
+   neutraliza. Arreglo: una generación de sesión que `signOut` y `onSessionEnded` suban. Es del ciclo de
+   autenticación, no de M27.
+9. **Estado a medias si el reinicio lanza** (R7-1, `m27-rereview7-client.md`). El cliente queda
+   `authenticated` como A con tokens en memoria tras cerrar sesión en el servidor. Asignar el estado
+   `authRequired` en el `finally`, o proteger cada paso.
+10. **Controladores invalidados que siguen «montados»** (R7-4). Una respuesta de A que sobreviva a todo el
+    inicio de sesión de B puede fusionar tickets de A en el almacén de B. Está acotado: el ticket es de una
+    sesión cerrada, así que da 401 y se renueva, y las carátulas son catálogo. Arreglo: extender la guarda
+    de usuario o la época a esos sitios.
+11. **La guarda de usuario no incluye el servidor** (N1, `m27-reaudit7-client.md`). Sólo importa con dos
+    servidores clonados con el mismo UUID de usuario. Arreglo: comparar `(server.url, user.id)`.
+12. **Peticiones de más en portadas que fallan** (`m27-reaudit3-client.md`). Desde CF7, una portada
+    `available` sin bytes cuesta un 404 en cada remontaje, y un fallo genérico hasta 3. Arreglo: una
+    retención negativa corta en `_holds`, o fusionar `unavailable` en el almacén.
+13. **La prueba de N6 no discrimina** (B-4). Flutter ya descarta el fallo de la portada anterior al cambiar
+    de imagen. La guarda `_coverEpoch` queda como seguro barato y sin prueba que la distinga.
+14. **Residuos aceptados** (R6-4, R6-5):
+    - una petición de bytes que ya estaba en la red al cerrar sesión termina con el Bearer de A (su
+      escritura se descarta);
+    - el `rename` puede cruzarse con el barrido final en una ventana mínima.
+
 ## Dudosos, que el owner decida si son mejoras
 
 - **AT-4 valida que una ruta declare capacidad, no que el valor sea una
