@@ -152,6 +152,7 @@ class ArtistDetailResponse {
     this.isFollowed = false,
     this.youtubeMusicBrowseId,
     this.onYourServer,
+    this.artwork,
   });
 
   factory ArtistDetailResponse.fromJson(Map<String, dynamic> json) {
@@ -182,6 +183,7 @@ class ArtistDetailResponse {
       isFollowed: rawIsFollowed is bool && rawIsFollowed,
       youtubeMusicBrowseId: _nonEmptyString(json['youtube_music_browse_id']),
       onYourServer: ExternalArtistOnServer.tryParse(json['on_your_server']),
+      artwork: ServerArtwork.tryParse(json['artwork']),
     );
   }
 
@@ -189,6 +191,10 @@ class ArtistDetailResponse {
   final String name;
   final String? disambiguation;
   final List<AlbumSummaryResponse> albums;
+
+  /// Carátula del propio artista (M27 S8b); tolerante: ausente o malformada
+  /// da `null`, sin ramificar el resto del análisis.
+  final ServerArtwork? artwork;
 
   /// Canal de YouTube Music del artista (M10 v2 B.1), o `null` si aún no se
   /// conoce: sin él no hay página viva a la que ir (D-212).

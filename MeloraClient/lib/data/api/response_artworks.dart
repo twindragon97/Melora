@@ -25,7 +25,10 @@ List<ServerArtwork> _artworksOfTrackRows(
 ) => <ServerArtwork>[for (final row in rows) ...artworksOfTrackRow(row)];
 
 List<ServerArtwork> artworksOfArtistDetail(ArtistDetailResponse response) =>
-    _present(response.albums.map((AlbumSummaryResponse a) => a.artwork));
+    _present(<ServerArtwork?>[
+      response.artwork,
+      ...response.albums.map((AlbumSummaryResponse a) => a.artwork),
+    ]);
 
 List<ServerArtwork> artworksOfAlbumDetail(AlbumDetailResponse response) =>
     <ServerArtwork>[

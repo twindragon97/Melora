@@ -46,7 +46,7 @@ Artist _artistFromDetail(ArtistDetailResponse response) {
   return Artist(
     id: response.id,
     name: response.name,
-    artworkId: null,
+    artworkId: response.artwork?.artworkId,
     albumIds: response.albums
         .map((AlbumSummaryResponse album) => album.id)
         .toList(growable: false),
