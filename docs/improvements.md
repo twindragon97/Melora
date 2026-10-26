@@ -1383,6 +1383,24 @@ Bajas e informativas que no bloquean el paquete. Las arregladas están en F1–F
     - en `media-init`: `network_mode: none`, `read_only`, `cap_drop: [ALL]` y `no-new-privileges` (H3).
       Los dos últimos también en la api;
     - acotar la comprobación de `read_only` de la prueba de arquitectura a la entrada de `artwork` (R1).
+16. **Restos de D-251 (relleno al arrancar)**, en `m27-d251-review.md` y `m27-d251-audit.md`:
+    - falta una prueba de la rama `musicbrainz_lookup` del filtro de artistas del barrido;
+    - la regla del canal está escrita a mano en tres sitios: si cambia, derivar el barrido de
+      `browse_ids_of_artists`;
+    - **decisión de producto pendiente:** si la grabación de una canción es un vídeo, su álbum puede quedarse
+      con la miniatura del vídeo, y una recopilación toma la carátula de la primera pista que se rellene;
+    - el barrido y `lookup` usan predicados distintos para artistas, aunque siempre termina;
+    - filas de usuarios distintos con el mismo `browse_id` cuestan una llamada cada una;
+    - la pasada de álbumes es un único `UPDATE`: vigilar el bloqueo en catálogos grandes.
+17. **Restos de D-252 (la carátula aparece sola)**, en `m27-d252-review.md` y `m27-d252-audit.md`:
+    - **O1:** guardar y quitar una fila externa deja alias permanentes. Recolectar los alias huérfanos o
+      limitar el ritmo de guardado;
+    - **O2/R4:** el `LIMIT` de los alias va antes del filtro de interés. Pasar el conjunto con interés a la
+      consulta;
+    - **R5:** el lote más los alias puede llegar a 2×5000. Topar la suma;
+    - **R6:** la pasada de álbumes hace una inserción y un NOTIFY por álbum en una sola transacción.
+      Agrupar con `unnest`, y corregir la etiqueta «invalid» del desbordamiento;
+    - **R9:** V y R ocupan dos entradas en la caché del cliente para la misma imagen.
 15. **Residuos aceptados** (R6-4, R6-5):
     - una petición de bytes que ya estaba en la red al cerrar sesión termina con el Bearer de A (su
       escritura se descarta);

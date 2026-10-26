@@ -201,6 +201,14 @@ Una pista cuya cadena **no** está vacía (hereda) se sirve como hoy.
 - **Álbum creado después del arranque cuyas pistas ya tienen carátula:** se sirve con `V pending`, se
   anota interés, pero ningún relleno lo toca (F10 sólo actúa al rellenar una pista y la pasada de §1.1
   sólo corre al arrancar). Espera al siguiente reinicio, que lo rellena y lo aliasa. Aceptado.
+  **Más general (revisión de D-252, R3):** ningún álbum se encola; el `V` de un álbum sólo se rellena por
+  F10 (al rellenar una de sus pistas) o por la pasada del arranque. Lo mismo vale para `track.album`
+  cuando la pista ya tiene carátula propia. Inocuo: sin peticiones, y el interés caduca.
+- **Rotación de la clave (auditoría de D-252, O3):** un `V` servido antes de rotar no se aliasa (el
+  relleno usa el `V` de la versión activa); aparece al recargar. Las filas alias antiguas quedan inertes.
+- **Alias por clave primaria (auditoría de D-252, O1):** guardar y quitar repetidamente una fila externa
+  sin carátula deja un alias permanente por cada clave primaria rellenada. Lo frena el ritmo del
+  proveedor; aceptado y anotado en `improvements.md` §30.
 
 ### 2.3 Derivación de `V` (C1) y alias en todos los caminos que rellenan
 
@@ -319,15 +327,15 @@ Ninguna lleva migración. Todas de servidor salvo T-c2 (prueba de cliente, sin p
 | F10 | server-engineer | Álbumes de la pista en la misma transacción | `artwork_backfill.py` | — | — | **hecho** `fe9cdfc` |
 | S-sw1 | server-engineer | Pasada de álbumes §1.1 (sin alias) | `artwork_backfill.py`, `app.py` | L2 | — | **hecho** `361887a` |
 | T-sw1 | test-verifier | Integración de §1.1 | `test_artwork_backfill.py` | rojo visto | S-sw1 | comprobar si `361887a` ya la cubre («integración del relleno 14») |
-| S-sw2 | server-engineer | Dos carriles §1.3 + memoria propia del barrido + `run_once` = 0 **sólo** con `lookup` `None` | `artwork_backfill.py` | L3, §1.4 | — | pendiente |
-| S-sw3 | server-engineer | Cursor paginado con filtros de resolubilidad | `artwork_backfill.py` | M1 | S-sw2 | pendiente |
-| T-sw3 | test-verifier | Integración: cuatro tipos `NULL`; orden; una servida a mitad pasa delante; una pista sin `track_recording`, un externo sin `browse_id` y un artista sin canal **no** se encolan | `test_artwork_backfill.py` | M1 (rojo visto) | S-sw3 | pendiente |
-| S-live0 | server-engineer | `virtual_artwork_id` (§2.3) con K derivada de `MEDIA` + etiqueta congelada | nuevo `media/artwork_virtual.py` | C1 (vector, bits v8, separación por `kind` y por clave) | — | pendiente |
-| S-live1 | server-engineer | Acuñar `V` en los caminos de M2; regla de serialización de §2.2 en listas, renovación y `artwork.changed`; `INTEREST_TTL_SECONDS = 1800`; comprobar `display_snapshot` | `artwork_refs.py`, `routes/external_library.py`, `routes/media_tickets.py`, serialización del hub, `artwork_interest.py`, `app.py` | H1, H2, M2, **C2** (pruebas: una lista con `V` no firma ticket para `V` y lleva `url`/`expires_at` `null`; renovación con `V` antes del alias → `url: null`; evento `V pending` tras el alias → sin URL; `V available` → con URL; los limitadores de la ruta de bytes no cambian) | S-live0 | pendiente |
-| S-live2 | server-engineer | `attach_virtual_alias` + llamadas en `fill_if_null`, F10 y pasada de álbumes, con aviso | `artwork_backfill.py`, `artwork_virtual.py` | §2.3, L4 | S-live0, S-sw1 | pendiente |
-| S-live3 | server-engineer | Abanico acotado y filtrado por interés en `_flush_artwork_batch` | `realtime/listener.py`, `realtime/lifecycle.py` | **C3**, L1 | — | pendiente |
-| T-live | test-verifier | Extremo a extremo con el arnés `_World` (LISTEN real → lote → relectura): servir fila `NULL` → `V pending` sin URL → relleno → el stream recibe `V pending` sin URL → publicar `R` → el stream recibe `V available` con URL; otra sesión no recibe nada | `tests/integration/test_artwork_events.py` | **M3** (mutación: quitar §2.4 lo pone en rojo, salida pegada, mutación revertida), L4 | S-live1, S-live2, S-live3 | pendiente |
-| T-c2 | test-verifier | Prueba de widget: `ArtworkImage` con `pending` y `urlTemplate == null` no llama al cargador, pinta iniciales y no muestra brillo (si ya existe una equivalente, citarla y no duplicar) | `MeloraClient/test/…` | C2 (lado cliente) | — | pendiente |
+| S-sw2 | server-engineer | Dos carriles §1.3 + memoria propia del barrido + `run_once` = 0 **sólo** con `lookup` `None` | `artwork_backfill.py` | L3, §1.4 | — | **hecho** `a7ed9d1` |
+| S-sw3 | server-engineer | Cursor paginado con filtros de resolubilidad | `artwork_backfill.py` | M1 | S-sw2 | **hecho** `81e928a` (+ F11 `0b7d150`, F12 `04340b5`, F13 `4dc1642`) |
+| T-sw3 | test-verifier | Integración: cuatro tipos `NULL`; orden; una servida a mitad pasa delante; una pista sin `track_recording`, un externo sin `browse_id` y un artista sin canal **no** se encolan | `test_artwork_backfill.py` | M1 (rojo visto) | S-sw3 | **hecho** dentro de `81e928a` (prueba directa de `sweep_page`) |
+| S-live0 | server-engineer | `virtual_artwork_id` (§2.3) con K derivada de `MEDIA` + etiqueta congelada | nuevo `media/artwork_virtual.py` | C1 (vector, bits v8, separación por `kind` y por clave) | — | **hecho** `195ed12` |
+| S-live1 | server-engineer | Acuñar `V` en los caminos de M2; regla de serialización de §2.2 en listas, renovación y `artwork.changed`; `INTEREST_TTL_SECONDS = 1800`; comprobar `display_snapshot` | `artwork_refs.py`, `routes/external_library.py`, `routes/media_tickets.py`, serialización del hub, `artwork_interest.py`, `app.py` | H1, H2, M2, **C2** (pruebas: una lista con `V` no firma ticket para `V` y lleva `url`/`expires_at` `null`; renovación con `V` antes del alias → `url: null`; evento `V pending` tras el alias → sin URL; `V available` → con URL; los limitadores de la ruta de bytes no cambian) | S-live0 | **hecho** en dos mitades: `97aacd9` (regla) y `ad53c03` (acuñar) |
+| S-live2 | server-engineer | `attach_virtual_alias` + llamadas en `fill_if_null`, F10 y pasada de álbumes, con aviso | `artwork_backfill.py`, `artwork_virtual.py` | §2.3, L4 | S-live0, S-sw1 | **hecho** `a617500` (+ F15 `e0ae832`) |
+| S-live3 | server-engineer | Abanico acotado y filtrado por interés en `_flush_artwork_batch` | `realtime/listener.py`, `realtime/lifecycle.py` | **C3**, L1 | — | **hecho** `76d2e08` |
+| T-live | test-verifier | Extremo a extremo con el arnés `_World` (LISTEN real → lote → relectura): servir fila `NULL` → `V pending` sin URL → relleno → el stream recibe `V pending` sin URL → publicar `R` → el stream recibe `V available` con URL; otra sesión no recibe nada | `tests/integration/test_artwork_events.py` | **M3** (mutación: quitar §2.4 lo pone en rojo, salida pegada, mutación revertida), L4 | S-live1, S-live2, S-live3 | **hecho** `639987f` |
+| T-c2 | test-verifier | Prueba de widget: `ArtworkImage` con `pending` y `urlTemplate == null` no llama al cargador, pinta iniciales y no muestra brillo (si ya existe una equivalente, citarla y no duplicar) | `MeloraClient/test/…` | C2 (lado cliente) | — | **hecho** `f7dfdb5` |
 
 S-live1 es la pieza más ancha; si al lanzarla no cabe en un encargo, partirla en S-live1a (acuñar `V`
 en listas + TTL) y S-live1b (regla de serialización en renovación y evento).
