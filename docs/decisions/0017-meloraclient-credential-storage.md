@@ -133,3 +133,26 @@ Se reconsidera esta decisión si:
   punto 2 y el modelo de amenaza entero;
 - la prueba de arquitectura que confina el paquete empieza a necesitar excepciones: sería señal de
   que la frontera del punto 3 está mal puesta, no de que haya que relajar la prueba.
+
+## Enmienda M27 (2026-10-26): la caché de carátulas en disco
+
+**Qué cambia.** ADR-0030, aceptado por el owner (D-249), pide una caché de carátulas en disco
+(`lib/ui/artwork_provider.dart`, `path_provider` directo). La prueba `secure_storage_confinement_test.dart`
+prohibía cualquier escritura a disco y `path_provider` fuera de `token_store.dart`. Esa prohibición era
+un **atajo** para vigilar el invariante del punto 3 (*nadie fuera de `token_store.dart` custodia
+credenciales persistentes*), no el invariante.
+
+El disparador de revisión de este ADR avisa de que una excepción en la prueba puede ser señal de que la
+frontera está mal puesta. Revisado: **la frontera sigue bien**. La caché guarda **bytes de imagen**,
+nunca una credencial. ADR-0030 obliga a que no guarde la URL ni el ticket (la clave es
+`(artwork_id, perfil)`).
+
+**Decisión (del orquestador, consecuencia de D-249):** una **segunda exención, por fichero y acotada**,
+para `lib/ui/artwork_provider.dart`. Puede importar `path_provider` y escribir **bytes**, con tres
+límites que vigila la misma prueba:
+1. no importa `flutter_secure_storage`, `token_store.dart` ni nada de `lib/data/auth/`;
+2. no usa `writeAsString` ni `openWrite`: sólo bytes de imagen, ningún texto;
+3. la exención es por fichero, como la del custodio: otro fichero que escriba a disco sigue siendo
+   violación.
+
+El invariante del punto 3 no cambia. La caché se borra al cerrar sesión (D-249).
