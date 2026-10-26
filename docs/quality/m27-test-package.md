@@ -9,7 +9,7 @@ Lo que pediste:
 
 Decisiones: D-245 a D-250. La última es tuya de hoy: el brillo sigue mientras una portada aún se prepara.
 
-**Árbol entregado:** `main` hasta el commit de este paquete.
+**Árbol entregado:** `main` hasta `9956b0c0` (código: `a38c545` y anteriores; lo demás, documentación).
 
 **Servidor:**
 - imagen reconstruida hoy sobre el árbol final; la **migración 0039 ya está aplicada** en tu base de desarrollo;
