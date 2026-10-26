@@ -162,6 +162,25 @@ class _Harness {
           .setConnection(next);
 }
 
+/// Cuenta las llamadas al cargador: sin URL el cargador falla sin tocar el
+/// cliente de bytes, así que `client.urls` no basta para probar que no se pidió.
+class _CountingLoader extends ArtworkLoader {
+  _CountingLoader({
+    required super.cache,
+    required super.client,
+    required super.resolveUrl,
+    super.now,
+  });
+
+  static int loadCalls = 0;
+
+  @override
+  Future<ArtworkLoadResult> load(String artworkId, String profile) {
+    loadCalls++;
+    return super.load(artworkId, profile);
+  }
+}
+
 /// Observa la sincronización como lo hace `MeloraApp`, dentro de un
 /// `ShimmerScope`.
 class _Root extends ConsumerWidget {
@@ -269,7 +288,7 @@ Future<_Harness> _mount(
           final String baseUrl = ref.watch(
             sessionControllerProvider.select((SessionState s) => s.server!.url),
           );
-          return ArtworkLoader(
+          return _CountingLoader(
             cache: cache,
             client: client,
             now: now,
@@ -320,6 +339,7 @@ void main() {
       ..clear()
       ..clearLiveImages();
     FakeSignedInSession.userId = 'user-a';
+    _CountingLoader.loadCalls = 0;
     _renewalNow = DateTime.utc(2026, 10, 26, 10);
     _cacheDirectory = Directory.systemTemp.createTempSync('melora_artwork_it_');
   });
@@ -633,6 +653,47 @@ void main() {
       await advance(tester, const Duration(seconds: 60));
       expect(h.client.urls, hasLength(1), reason: 'una sola, sin reintento');
     });
+
+    for (final bool channelOpen in <bool>[false, true]) {
+      testWidgets('un id virtual pending sin url ni BlurHash (canal '
+          '${channelOpen ? 'abierto' : 'cerrado'}) pinta iniciales, no pide '
+          'bytes ni brilla, y al pasar a available carga la portada', (
+        WidgetTester tester,
+      ) async {
+        final _Harness h = await mountCover(tester, channelOpen: channelOpen);
+        h.store.merge(
+          const ServerArtwork(
+            artworkId: _idA,
+            state: ServerArtworkState.pending,
+          ),
+        );
+        await _tick(tester);
+        await advance(tester, const Duration(seconds: 6));
+
+        expect(h.client.urls, isEmpty, reason: 'ninguna peticion de bytes');
+        expect(
+          _CountingLoader.loadCalls,
+          0,
+          reason: 'ni se llama al cargador',
+        );
+        expect(find.text('GR'), findsOneWidget);
+        expect(_blurhashLayer, findsNothing);
+        expect(_shimmer, findsNothing);
+        expect(_paintedCover, findsNothing);
+        // Sin respaldo ni reintento: ningun fotograma ni temporizador vivo
+        // (el final de la prueba falla si queda un Timer pendiente).
+        expect(tester.binding.hasScheduledFrame, isFalse);
+
+        h.emit(
+          ArtworkChangedEvent(<ServerArtwork>[
+            _artwork(_idA, ServerArtworkState.available),
+          ]),
+        );
+        await _tick(tester);
+        expect(h.client.urls, hasLength(1));
+        await _expectPainted(tester);
+      });
+    }
 
     testWidgets('al pasar a available por el almacen o por el canal, carga '
         'enseguida', (WidgetTester tester) async {
