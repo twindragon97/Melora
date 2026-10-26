@@ -1,0 +1,470 @@
+"""M27 T7: carátula en la materialización y resolución perezosa (S-bf1, S-bf2) contra `melora_ci`.
+
+Lo que las pruebas unitarias no ejercitaban: el SQL de `ArtworkBackfillStore.lookup` y
+`fill_if_null` sobre filas reales de las cuatro tablas, el `INSERT`/`UPDATE ... IS NULL`
+de la materialización y el privilegio `UPDATE (artwork_id)` de `melora_app`. Sin red: el
+proveedor es un doble; el reloj del freno es inyectable. Toda espera lleva tope de tiempo.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import uuid
+from dataclasses import replace
+from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+from sqlalchemy import text
+from sqlalchemy.exc import DBAPIError
+from sqlalchemy.ext.asyncio import AsyncEngine
+
+from melora.catalog.materialization import plan_materialization
+from melora.catalog.search_result_materialization import (
+    materialize_planned_on,
+    prepare_materialization_plan,
+)
+from melora.media.artwork_backfill import (
+    RATE_LIMIT_BRAKE_SECONDS,
+    ArtworkBackfill,
+    ArtworkBackfillQueue,
+    ArtworkBackfillStore,
+    BackfillEntity,
+)
+from melora.media.artwork_store import ArtworkStore
+from melora.platform.config import Settings
+from melora.providers.catalog import ImageRef
+from melora.providers.errors import RateLimited
+from tests.integration.test_artwork_chain import _artist, _track  # noqa: F401
+from tests.integration.test_artwork_ingest import (  # noqa: F401  (fixtures y ayudas de T1)
+    _seed,
+    app_engine,
+    owner_engine,
+)
+from tests.integration.test_artwork_route import _clean_catalog  # noqa: F401  (autouse)
+from tests.integration.test_search_result_download_route import (
+    _user,
+    _valid_details,
+)
+
+TIMEOUT_SECONDS = 30.0
+_HOST = "lh3.googleusercontent.com"
+_NOW = datetime(2026, 10, 26, 12, 0, tzinfo=UTC)
+_CAP = 1000
+_RECORDING_SQL = (
+    "INSERT INTO track_recording (id, track_id, video_id, confidence, resolution_id) "
+    "VALUES (gen_random_uuid(), :track, :video, 'matched_manual', NULL)"
+)
+
+
+async def _bounded[T](awaitable) -> T:
+    async with asyncio.timeout(TIMEOUT_SECONDS):
+        return await awaitable
+
+
+def _images_for(provider_id: str) -> tuple[ImageRef, ...]:
+    return (
+        ImageRef(url=f"https://{_HOST}/{provider_id}=w60-h60", width=60, height=60),
+        ImageRef(url=f"https://{_HOST}/{provider_id}=w544-h544", width=544, height=544),
+    )
+
+
+class _Provider:
+    """Responde con imágenes derivadas del id pedido; `rate_limited` lanza un 429."""
+
+    def __init__(self, *, rate_limited: bool = False) -> None:
+        self.rate_limited = rate_limited
+        self.calls: list[tuple[str, str]] = []
+
+    def _answer(self, name: str, provider_id: str) -> Any:
+        self.calls.append((name, provider_id))
+        if self.rate_limited:
+            raise RateLimited("429")
+        return SimpleNamespace(images=_images_for(provider_id))
+
+    async def get_song_details(self, video_id: str) -> Any:
+        return self._answer("song", video_id)
+
+    async def get_artist(self, browse_id: str) -> Any:
+        return self._answer("artist", browse_id)
+
+    async def get_album(self, browse_id: str) -> Any:
+        return self._answer("album", browse_id)
+
+
+class _Clock:
+    def __init__(self) -> None:
+        self.now = _NOW
+
+    def __call__(self) -> datetime:
+        return self.now
+
+
+def _backfill(
+    app_engine: AsyncEngine,  # noqa: F811
+    queue: ArtworkBackfillQueue,
+    provider: _Provider,
+    clock: _Clock | None = None,
+) -> ArtworkBackfill:
+    return ArtworkBackfill(
+        queue,
+        ArtworkBackfillStore(app_engine),
+        ArtworkStore(app_engine),
+        lambda: provider,  # type: ignore[arg-type,return-value]
+        clock=clock or _Clock(),
+    )
+
+
+# --- sembrado ----------------------------------------------------------------------------
+
+
+async def _track_with_video(
+    owner_engine: AsyncEngine,  # noqa: F811
+    video_id: str,
+    artwork_id: uuid.UUID | None = None,
+) -> uuid.UUID:
+    artist_id = await _artist(owner_engine)
+    track_id = await _track(owner_engine, artist_id, [], artwork_id)
+    async with owner_engine.begin() as connection:
+        await connection.execute(text(_RECORDING_SQL), {"track": track_id, "video": video_id})
+    return track_id
+
+
+async def _artist_with_channel(
+    owner_engine: AsyncEngine,  # noqa: F811
+    channel: str | None,
+    artwork_id: uuid.UUID | None = None,
+) -> uuid.UUID:
+    artist_id = await _artist(owner_engine, artwork_id)
+    if channel is not None:
+        async with owner_engine.begin() as connection:
+            await connection.execute(
+                text(
+                    "INSERT INTO artist_provider_ref (artist_id, provider, external_id, "
+                    "confidence) VALUES (:a, 'youtube_music', :c, 'provider_declared')"
+                ),
+                {"a": artist_id, "c": channel},
+            )
+    return artist_id
+
+
+async def _user_id(owner_engine: AsyncEngine, settings: Settings) -> uuid.UUID:  # noqa: F811
+    account = await _user(settings)
+    async with owner_engine.connect() as connection:
+        return await connection.scalar(
+            text("SELECT id FROM app_user WHERE username = :u"), {"u": account.username}
+        )
+
+
+async def _external_row(
+    owner_engine: AsyncEngine,  # noqa: F811
+    entity: BackfillEntity,
+    user_id: uuid.UUID,
+    browse_id: str,
+    artwork_id: uuid.UUID | None = None,
+) -> uuid.UUID:
+    row_id = uuid.uuid4()
+    if entity is BackfillEntity.FOLLOWED_EXTERNAL_ARTIST:
+        sql = (
+            "INSERT INTO followed_external_artist (id, user_id, provider, browse_id, name, "
+            "artwork_id) VALUES (:id, :u, 'youtube_music', :b, 'Externo', :art)"
+        )
+    else:
+        sql = (
+            "INSERT INTO saved_external_album (id, user_id, provider, browse_id, title, "
+            "artwork_id) VALUES (:id, :u, 'youtube_music', :b, 'Disco', :art)"
+        )
+    async with owner_engine.begin() as connection:
+        await connection.execute(
+            text(sql), {"id": row_id, "u": user_id, "b": browse_id, "art": artwork_id}
+        )
+    return row_id
+
+
+async def _artwork_of(
+    owner_engine: AsyncEngine,  # noqa: F811
+    table: str,
+    row_id: uuid.UUID,
+) -> uuid.UUID | None:
+    async with owner_engine.connect() as connection:
+        return await connection.scalar(
+            text(f"SELECT artwork_id FROM {table} WHERE id = :id"), {"id": row_id}
+        )
+
+
+async def _source_of(owner_engine: AsyncEngine, artwork_id: uuid.UUID) -> str:  # noqa: F811
+    async with owner_engine.connect() as connection:
+        return await connection.scalar(
+            text("SELECT source_url_canonical FROM artwork_source WHERE artwork_id = :a"),
+            {"a": artwork_id},
+        )
+
+
+# --- 1. materialización (S-bf1) ----------------------------------------------------------
+
+
+async def _materialize(
+    app_engine: AsyncEngine,  # noqa: F811
+    user_id: uuid.UUID,
+    video_id: str,
+):
+    details = replace(
+        _valid_details(video_id=video_id),
+        images=(
+            ImageRef(url=f"https://{_HOST}/{video_id}=w60-h60", width=60, height=60),
+            ImageRef(url=f"https://{_HOST}/{video_id}=w544-h544", width=544, height=544),
+        ),
+    )
+    # Sin `channel_id` el plan no llama al proveedor; la carátula se registra aparte.
+    plan = await _bounded(
+        prepare_materialization_plan(
+            app_engine,
+            None,  # type: ignore[arg-type]
+            details,
+            artwork_store=ArtworkStore(app_engine),
+        )
+    )
+    async with app_engine.begin() as connection:
+        return plan, await _bounded(
+            materialize_planned_on(connection, plan, user_id=user_id, session_id=None, cap=_CAP)
+        )
+
+
+async def test_el_alta_copia_el_imageref_mayor_a_la_pista_nueva(
+    test_db_env: Settings,
+    owner_engine: AsyncEngine,  # noqa: F811
+    app_engine: AsyncEngine,  # noqa: F811
+) -> None:
+    user_id = await _user_id(owner_engine, test_db_env)
+
+    plan, result = await _materialize(app_engine, user_id, "NUEVAAAAAAA")
+
+    assert result.kind == "created"
+    artwork_id = await _artwork_of(owner_engine, "track", result.track_id)
+    assert artwork_id is not None
+    assert artwork_id == plan.track_artwork_id
+    # La mayor de las dos, no la miniatura.
+    assert (await _source_of(owner_engine, artwork_id)).startswith("cover:")
+    assert "NUEVAAAAAAA" in await _source_of(owner_engine, artwork_id)
+
+
+async def test_una_pista_existente_sin_carátula_se_rellena_y_con_carátula_no_se_pisa(
+    test_db_env: Settings,
+    owner_engine: AsyncEngine,  # noqa: F811
+    app_engine: AsyncEngine,  # noqa: F811
+) -> None:
+    user_id = await _user_id(owner_engine, test_db_env)
+    previous = await _seed(owner_engine, "previa")
+    kept = await _track_with_video(owner_engine, "CONARTEAAAA", previous)
+    empty = await _track_with_video(owner_engine, "SINARTEAAAA")
+
+    _, reused_kept = await _materialize(app_engine, user_id, "CONARTEAAAA")
+    _, reused_empty = await _materialize(app_engine, user_id, "SINARTEAAAA")
+
+    assert (reused_kept.kind, reused_kept.track_id) == ("reused", kept)
+    assert (reused_empty.kind, reused_empty.track_id) == ("reused", empty)
+    assert await _artwork_of(owner_engine, "track", kept) == previous
+    filled = await _artwork_of(owner_engine, "track", empty)
+    assert filled is not None
+    assert "SINARTEAAAA" in await _source_of(owner_engine, filled)
+
+
+async def test_sin_artwork_store_el_alta_no_pone_carátula(
+    test_db_env: Settings,
+    owner_engine: AsyncEngine,  # noqa: F811
+    app_engine: AsyncEngine,  # noqa: F811
+) -> None:
+    user_id = await _user_id(owner_engine, test_db_env)
+    details = replace(
+        _valid_details(video_id="SINSTOREAAA"),
+        images=(ImageRef(url=f"https://{_HOST}/x=w544-h544", width=544, height=544),),
+    )
+    plan = plan_materialization(details)
+    async with app_engine.begin() as connection:
+        result = await _bounded(
+            materialize_planned_on(connection, plan, user_id=user_id, session_id=None, cap=_CAP)
+        )
+
+    assert await _artwork_of(owner_engine, "track", result.track_id) is None
+
+
+# --- 2. la resolución perezosa sobre filas reales ----------------------------------------
+
+
+async def test_cada_tipo_rellena_su_fila_real_y_deja_en_paz_la_que_ya_tiene_carátula(
+    test_db_env: Settings,
+    owner_engine: AsyncEngine,  # noqa: F811
+    app_engine: AsyncEngine,  # noqa: F811
+) -> None:
+    user_id = await _user_id(owner_engine, test_db_env)
+    existing = await _seed(owner_engine, "existente")
+    track = await _track_with_video(owner_engine, "PISTAVIDEO1")
+    artist = await _artist_with_channel(owner_engine, "UCartistaCANAL0000001")
+    followed = await _external_row(
+        owner_engine, BackfillEntity.FOLLOWED_EXTERNAL_ARTIST, user_id, "UCseguidoCANAL000001"
+    )
+    album = await _external_row(
+        owner_engine, BackfillEntity.SAVED_EXTERNAL_ALBUM, user_id, "MPREb_albumGuardado"
+    )
+    track_done = await _track_with_video(owner_engine, "PISTAVIDEO2", existing)
+    queue = ArtworkBackfillQueue()
+    provider = _Provider()
+    cases = [
+        (BackfillEntity.TRACK, track, "track", "PISTAVIDEO1", "song"),
+        (BackfillEntity.ARTIST, artist, "artist", "UCartistaCANAL0000001", "artist"),
+        (
+            BackfillEntity.FOLLOWED_EXTERNAL_ARTIST,
+            followed,
+            "followed_external_artist",
+            "UCseguidoCANAL000001",
+            "artist",
+        ),
+        (
+            BackfillEntity.SAVED_EXTERNAL_ALBUM,
+            album,
+            "saved_external_album",
+            "MPREb_albumGuardado",
+            "album",
+        ),
+    ]
+    for entity, row_id, *_ in cases:
+        queue.enqueue(entity, row_id)
+    queue.enqueue(BackfillEntity.TRACK, track_done)
+    backfill = _backfill(app_engine, queue, provider)
+
+    for _ in range(len(cases) + 1):
+        await _bounded(backfill.run_once())
+
+    for _, row_id, table, provider_id, _call in cases:
+        filled = await _artwork_of(owner_engine, table, row_id)
+        assert filled is not None, table
+        assert provider_id in await _source_of(owner_engine, filled)
+    assert sorted(provider.calls) == sorted((call, pid) for *_, pid, call in cases)
+    # La que ya tenía carátula no se tocó ni se llamó por ella.
+    assert await _artwork_of(owner_engine, "track", track_done) == existing
+    assert len(queue) == 0
+
+
+async def test_fill_if_null_no_pisa_y_lookup_ignora_lo_que_ya_tiene_carátula(
+    owner_engine: AsyncEngine,  # noqa: F811
+    app_engine: AsyncEngine,  # noqa: F811
+) -> None:
+    existing = await _seed(owner_engine, "existente")
+    other = await _seed(owner_engine, "otra")
+    artist = await _artist_with_channel(owner_engine, "UCartistaCANAL0000001", existing)
+    store = ArtworkBackfillStore(app_engine)
+
+    assert await _bounded(store.lookup(BackfillEntity.ARTIST, artist)) is None
+    await _bounded(store.fill_if_null(BackfillEntity.ARTIST, artist, other))
+
+    assert await _artwork_of(owner_engine, "artist", artist) == existing
+
+
+async def test_un_artista_sin_referencia_de_proveedor_se_salta_y_sale_de_la_cola(
+    owner_engine: AsyncEngine,  # noqa: F811
+    app_engine: AsyncEngine,  # noqa: F811
+) -> None:
+    artist = await _artist_with_channel(owner_engine, None)
+    queue = ArtworkBackfillQueue()
+    queue.enqueue(BackfillEntity.ARTIST, artist)
+    provider = _Provider()
+
+    await _bounded(_backfill(app_engine, queue, provider).run_once())
+
+    assert provider.calls == []
+    assert await _artwork_of(owner_engine, "artist", artist) is None
+    assert len(queue) == 0
+
+
+# --- 3. freno ante RateLimited -----------------------------------------------------------
+
+
+async def test_un_429_para_diez_minutos_sin_llamadas_y_la_entidad_sigue_en_la_cola(
+    owner_engine: AsyncEngine,  # noqa: F811
+    app_engine: AsyncEngine,  # noqa: F811
+) -> None:
+    track = await _track_with_video(owner_engine, "PISTAVIDEO1")
+    queue = ArtworkBackfillQueue()
+    queue.enqueue(BackfillEntity.TRACK, track)
+    provider = _Provider(rate_limited=True)
+    clock = _Clock()
+    backfill = _backfill(app_engine, queue, provider, clock)
+
+    wait = await _bounded(backfill.run_once())
+
+    assert wait == RATE_LIMIT_BRAKE_SECONDS
+    assert len(provider.calls) == 1
+    assert len(queue) == 1
+
+    clock.now = _NOW + timedelta(seconds=RATE_LIMIT_BRAKE_SECONDS - 1)
+    remaining = await _bounded(backfill.run_once())
+
+    assert remaining == pytest.approx(1.0)
+    assert len(provider.calls) == 1, "durante el freno no puede haber llamadas"
+    assert len(queue) == 1
+
+    provider.rate_limited = False
+    clock.now = _NOW + timedelta(seconds=RATE_LIMIT_BRAKE_SECONDS + 1)
+    await _bounded(backfill.run_once())
+
+    assert len(provider.calls) == 2
+    assert len(queue) == 0
+    assert await _artwork_of(owner_engine, "track", track) is not None
+
+
+# --- 4. el privilegio UPDATE (artwork_id) de melora_app ----------------------------------
+
+
+@pytest.mark.parametrize(
+    "entity",
+    [
+        BackfillEntity.TRACK,
+        BackfillEntity.ARTIST,
+        BackfillEntity.FOLLOWED_EXTERNAL_ARTIST,
+        BackfillEntity.SAVED_EXTERNAL_ALBUM,
+    ],
+)
+async def test_melora_app_puede_actualizar_artwork_id_en_las_cuatro_tablas(
+    entity: BackfillEntity,
+    test_db_env: Settings,
+    owner_engine: AsyncEngine,  # noqa: F811
+    app_engine: AsyncEngine,  # noqa: F811
+) -> None:
+    artwork_id = await _seed(owner_engine, "grant")
+    if entity is BackfillEntity.TRACK:
+        row_id = await _track_with_video(owner_engine, "GRANTVIDEO1")
+    elif entity is BackfillEntity.ARTIST:
+        row_id = await _artist_with_channel(owner_engine, None)
+    else:
+        row_id = await _external_row(
+            owner_engine, entity, await _user_id(owner_engine, test_db_env), "UCgrantCANAL00000001"
+        )
+
+    async with app_engine.begin() as connection:
+        result = await _bounded(
+            connection.execute(
+                text(f"UPDATE {entity.value} SET artwork_id = :a WHERE id = :id"),
+                {"a": artwork_id, "id": row_id},
+            )
+        )
+
+    assert result.rowcount == 1
+    assert await _artwork_of(owner_engine, entity.value, row_id) == artwork_id
+
+
+async def test_melora_app_no_puede_actualizar_otras_columnas_de_track(
+    owner_engine: AsyncEngine,  # noqa: F811
+    app_engine: AsyncEngine,  # noqa: F811
+) -> None:
+    track = await _track_with_video(owner_engine, "GRANTVIDEO2")
+
+    with pytest.raises(DBAPIError, match="permission denied"):
+        async with app_engine.begin() as connection:
+            await _bounded(
+                connection.execute(
+                    text("UPDATE track SET title = 'otro' WHERE id = :id"), {"id": track}
+                )
+            )
+
+
