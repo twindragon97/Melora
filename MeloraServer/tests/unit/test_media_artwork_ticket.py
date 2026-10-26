@@ -255,7 +255,7 @@ async def _get(
     app: FastAPI,
     *,
     artwork_id: uuid.UUID = _ARTWORK_ID,
-    profile: str = "thumb",
+    profile: str = "p1",
     params: dict[str, str] | None = None,
     headers: dict[str, str] | None = None,
 ) -> httpx.Response:
@@ -279,7 +279,7 @@ async def test_a_valid_ticket_serves_any_profile_without_playback_use() -> None:
     engine = _FakeEngine([_row(permission="playback.use", granted=False)])
     app = _app(engine)
 
-    for profile in ("thumb", "full"):
+    for profile in ("p1", "p5"):
         response = await _get(app, profile=profile, params={"ticket": _artwork_ticket()})
         assert response.status_code == 200, response.text
 
@@ -367,8 +367,10 @@ async def test_a_route_without_artwork_id_or_profile_in_its_path_fails_closed() 
             params={"ticket": _artwork_ticket(), "artwork_id": str(_ARTWORK_ID), "profile": "x"},
         )
 
-    assert response.status_code == 401
-    assert response.json()["code"] == RESOURCE_ID_MISMATCH
+    # Desde S7a la validación del camino va antes que la guarda y cierra primero (404);
+    # la guarda sigue cerrando con RESOURCE_ID_MISMATCH si se usa sin ella.
+    assert response.status_code == 404
+    assert engine.queries == 0
 
 
 async def test_without_ticket_a_bearer_session_serves_without_playback_use() -> None:

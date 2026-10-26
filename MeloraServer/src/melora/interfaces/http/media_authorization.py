@@ -22,7 +22,11 @@ esta función (auditoría de seguridad M17, H1; ADR-0008 §5.2).
 
 from __future__ import annotations
 
-from fastapi import BackgroundTasks, Header, Query, Request
+from dataclasses import dataclass
+from datetime import datetime
+from uuid import UUID
+
+from fastapi import BackgroundTasks, Header, HTTPException, Query, Request
 
 from melora.identity.permissions import Permission
 from melora.interfaces.http.authentication import (
@@ -32,6 +36,7 @@ from melora.interfaces.http.authentication import (
 )
 from melora.interfaces.http.authorization import require_permission
 from melora.media.artwork_ticket_authorizer import ArtworkTicketAuthorizer
+from melora.media.artwork_profiles import ARTWORK_PROFILE_NAMES
 from melora.media.audio_ticket_authorizer import AudioTicketAuthorizer
 from melora.media.profiles import DEFAULT_PLAYBACK_PROFILE
 from melora.media.ticket import RESOURCE_ID_MISMATCH, MediaTicketRejected
@@ -89,6 +94,36 @@ async def authorize_audio_request(
         raise SessionAuthenticationError(verdict.code)
 
 
+@dataclass(frozen=True, slots=True)
+class ArtworkPrincipal:
+    """Quién pide los bytes de una carátula; lo deja la guarda en `request.state`.
+
+    `ticket_expires_at` es `None` con `Authorization: Bearer`: sin ticket no hay
+    vida que acotar en `Cache-Control`.
+    """
+
+    user_id: UUID
+    session_id: UUID
+    ticket_expires_at: datetime | None
+
+
+def validate_artwork_path(request: Request) -> None:
+    """`404` si el perfil no es de la escalera o el id no es un UUID (M27 §1.7, Aud-C8).
+
+    Va **antes** que la guarda de autorización en las dependencias de la ruta: no lee
+    el ticket ni toca disco ni base de datos, así que una petición con un perfil
+    inventado no distingue un ticket válido de uno que no lo es.
+    """
+    profile = request.path_params.get("profile")
+    artwork_id = request.path_params.get("artwork_id")
+    if profile not in ARTWORK_PROFILE_NAMES:
+        raise HTTPException(status_code=404)
+    try:
+        UUID(str(artwork_id))
+    except ValueError:
+        raise HTTPException(status_code=404) from None
+
+
 async def authorize_artwork_request(
     request: Request,
     background_tasks: BackgroundTasks,
@@ -100,10 +135,14 @@ async def authorize_artwork_request(
     Exige sesión viva, **no** `playback.use`. `artwork_id` y `profile` se leen
     de `request.path_params` por la misma razón que `asset_id` arriba: no
     pueden venir de la query. Con ticket la sesión se comprueba en cada
-    petición (Aud-C7); sin él, `require_session` ya lo hace.
+    petición (Aud-C7); sin él, `require_session` ya lo hace. Deja el
+    `ArtworkPrincipal` en `request.state.artwork_principal`.
     """
     if not ticket:
-        await require_session(request, background_tasks, authorization)
+        session = await require_session(request, background_tasks, authorization)
+        request.state.artwork_principal = ArtworkPrincipal(
+            user_id=session.user_id, session_id=session.session_id, ticket_expires_at=None
+        )
         return
 
     artwork_id = request.path_params.get("artwork_id")
@@ -118,3 +157,8 @@ async def authorize_artwork_request(
         raise SessionValidationUnavailableError from exc
     if isinstance(verdict, MediaTicketRejected):
         raise SessionAuthenticationError(verdict.code)
+    request.state.artwork_principal = ArtworkPrincipal(
+        user_id=verdict.user_id,
+        session_id=verdict.session_id,
+        ticket_expires_at=verdict.expires_at,
+    )

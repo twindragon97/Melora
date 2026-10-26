@@ -142,10 +142,12 @@ from melora.providers.lazy import LazyCatalogProvider
 from melora.providers.factory import build_catalog_provider
 from melora.interfaces.http.routes.matching import build_matching_router
 from melora.interfaces.http.routes.me import build_me_router
+from melora.interfaces.http.routes.media_artwork import build_media_artwork_router
 from melora.interfaces.http.routes.media_audio import build_media_audio_router
 from melora.interfaces.http.routes.media_tickets import build_media_tickets_router
 from melora.media.artwork_fetch_store import ArtworkFetchStore
 from melora.media.artwork_ingest import ArtworkFetcher
+from melora.media.artwork_servable import ServableArtworkReader
 from melora.media.artwork_ticket_authorizer import ArtworkTicketAuthorizer
 from melora.media.image_cpu import ImageCpu
 from melora.media.image_fetch import ImageFetcher
@@ -738,6 +740,8 @@ def create_app(
             ServableAudioReader(app_engine), media_root or DEFAULT_MEDIA_ROOT
         )
     )
+    # M27 S7a: ruta de bytes de carátula, sin bytes hasta S7b.
+    app.include_router(build_media_artwork_router(ServableArtworkReader(app_engine)))
     # Lo lee la guarda `authorize_audio_request`, que es una dependencia
     # genérica y no puede recibirlo por closure (mismo motivo que
     # `permission_store`, abajo). Comparte el motor con el resto de servicios.

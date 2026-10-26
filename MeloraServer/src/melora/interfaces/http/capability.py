@@ -54,6 +54,7 @@ from melora.interfaces.http.authorization import require_permission
 from melora.interfaces.http.media_authorization import (
     authorize_artwork_request,
     authorize_audio_request,
+    validate_artwork_path,
 )
 from melora.interfaces.http.recent_reauth import require_recent_reauth
 
@@ -136,5 +137,5 @@ def requires_artwork_ticket_or_session() -> dict[str, object]:
     """Kwargs de la ruta de bytes de carátula: declara `ARTWORK_TICKET` y exige su guarda."""
     return {
         "openapi_extra": {CAPABILITY_MARKER: ARTWORK_TICKET},
-        "dependencies": [Depends(authorize_artwork_request)],
+        "dependencies": [Depends(validate_artwork_path), Depends(authorize_artwork_request)],
     }

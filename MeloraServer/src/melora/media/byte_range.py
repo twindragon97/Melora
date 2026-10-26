@@ -65,7 +65,7 @@ def decide_delivery(
     `etag` va con comillas, tal cual se emite. El orden es el de RFC 9110
     §13.2.2: `If-None-Match` antes que `Range`.
     """
-    if _if_none_match_matches(if_none_match_header, etag):
+    if if_none_match_matches(if_none_match_header, etag):
         return DeliveryDecision(Delivery.NOT_MODIFIED)
 
     full = DeliveryDecision(Delivery.FULL, 0, size - 1)
@@ -80,7 +80,7 @@ def decide_delivery(
     return _resolve(requested, size)
 
 
-def _if_none_match_matches(header: str | None, etag: str) -> bool:
+def if_none_match_matches(header: str | None, etag: str) -> bool:
     """Comparación débil (RFC 9110 §13.1.2): el prefijo `W/` no cuenta."""
     if header is None:
         return False

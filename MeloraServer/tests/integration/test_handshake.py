@@ -24,6 +24,7 @@ _MANDATORY_FIELDS = {
     "minimum_client_version",
     "authentication_required",
     "server_features",
+    "artwork_profiles",
 }
 
 
@@ -53,6 +54,13 @@ async def test_handshake_returns_exactly_the_mandatory_fields(
         "minimum_client_version": "0.1.0",
         "authentication_required": True,
         "server_features": [],
+        "artwork_profiles": [
+            {"name": "p1", "max_px": 192},
+            {"name": "p2", "max_px": 320},
+            {"name": "p3", "max_px": 480},
+            {"name": "p4", "max_px": 720},
+            {"name": "p5", "max_px": 1200},
+        ],
     }
 
 

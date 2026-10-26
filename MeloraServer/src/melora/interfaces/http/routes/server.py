@@ -24,6 +24,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter
 
+from melora.media.artwork_profiles import ARTWORK_PROFILES
 from melora.platform.config import HandshakeSettings
 
 PRODUCT_ID = "melora"
@@ -51,6 +52,11 @@ def build_server_router(settings: HandshakeSettings) -> APIRouter:
         # opcional de servidor existe todavía (ni `invitations.preview` ni
         # `lastfm.callback`). Vacía significa "nada anunciado", no error.
         body["server_features"] = []
+        # M27 §2.4: nombres opacos y lado mayor máximo; un cliente que no los
+        # reciba (servidor antiguo) no pide imágenes.
+        body["artwork_profiles"] = [
+            {"name": name, "max_px": max_px} for name, max_px in ARTWORK_PROFILES
+        ]
         return body
 
     return router
