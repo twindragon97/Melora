@@ -251,6 +251,10 @@ const Duration kArtworkBackupRequestDelay = Duration(seconds: 5);
 /// Espera de un reintento cuando el fallo no trae `Retry-After`.
 const Duration kArtworkRetryDefaultWait = Duration(seconds: 5);
 
+/// Tras un 401 se espera al ticket renovado; si no llega en este plazo se
+/// reintenta una vez con lo que haya (un segundo 401 es definitivo).
+const Duration kArtworkRenewalFallbackWait = Duration(seconds: 30);
+
 /// BlurHash ya convertidos en imagen, por cadena. Son 32 x 32 px y se
 /// conservan para que una portada que reaparece lo haga sin parpadeo.
 final Map<String, ui.Image> _blurhashImages = <String, ui.Image>{};
@@ -305,6 +309,7 @@ class _ServerCoverState extends ConsumerState<_ServerCover> {
   String? _loadedEntryKey;
   Timer? _backupTimer;
   Timer? _retryTimer;
+  int _coverEpoch = 0;
 
   @override
   void initState() {
@@ -332,6 +337,9 @@ class _ServerCoverState extends ConsumerState<_ServerCover> {
   }
 
   void _resetRequests() {
+    // Un fallo del `Image` anterior puede llegar en un postFrameCallback ya
+    // encolado y con generación 0: la época lo distingue del de la portada nueva.
+    _coverEpoch++;
     _backupTimer?.cancel();
     _retryTimer?.cancel();
     _backupTimer = null;
@@ -393,8 +401,10 @@ class _ServerCoverState extends ConsumerState<_ServerCover> {
     _retryTimer = null;
   }
 
-  void _onLoadFailed(int generation, Object error) {
-    if (!mounted || generation != _loadGeneration) return;
+  void _onLoadFailed(int epoch, int generation, Object error) {
+    if (!mounted || epoch != _coverEpoch || generation != _loadGeneration) {
+      return;
+    }
     final ArtworkLoadResult? result = error is ArtworkLoadException
         ? error.result
         : null;
@@ -426,6 +436,10 @@ class _ServerCoverState extends ConsumerState<_ServerCover> {
       final Duration wait = switch (result) {
         ArtworkPending(:final Duration retryAfter) => retryAfter,
         ArtworkRateLimited(:final Duration retryAfter) => retryAfter,
+        // Tras renovar no se reintenta con el ticket viejo: ese reintento
+        // gastaría el único 401 permitido. Lo recarga `_syncEntry` cuando llega
+        // el ticket nuevo; este plazo es solo el respaldo si no llega.
+        ArtworkUnauthorized() => kArtworkRenewalFallbackWait,
         _ => kArtworkRetryDefaultWait,
       };
       _retryTimer = Timer(wait, () {
@@ -550,8 +564,9 @@ class _ServerCoverState extends ConsumerState<_ServerCover> {
           (BuildContext context, Object error, StackTrace? stackTrace) {
             if (_failureHandledGeneration != generation) {
               _failureHandledGeneration = generation;
+              final int epoch = _coverEpoch;
               WidgetsBinding.instance.addPostFrameCallback(
-                (_) => _onLoadFailed(generation, error),
+                (_) => _onLoadFailed(epoch, generation, error),
               );
             }
             return const SizedBox.shrink();

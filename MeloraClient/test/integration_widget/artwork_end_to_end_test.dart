@@ -86,6 +86,9 @@ class _FakeTickets implements ArtworkTicketsRepository {
   List<ServerArtwork> Function(List<String> ids) reply = (_) =>
       const <ServerArtwork>[];
 
+  /// Lo que tarda el servidor en contestar la renovación (reloj falso).
+  Duration latency = Duration.zero;
+
   @override
   Future<ArtworkRenewalResult> renew({
     required String baseUrl,
@@ -93,6 +96,7 @@ class _FakeTickets implements ArtworkTicketsRepository {
   }) async {
     final List<String> ids = artworkIds.toList();
     calls.add(ids);
+    if (latency > Duration.zero) await Future<void>.delayed(latency);
     final List<ServerArtwork> renewed = reply(ids);
     _store().mergeAll(renewed);
     return ArtworkRenewalSuccess(mergedCount: renewed.length);
@@ -773,6 +777,78 @@ void main() {
       expect(h.client.urls, hasLength(2));
       expect(h.client.urls.last, contains('ticket=t2'));
       expect(_paintedCover, findsOneWidget);
+    });
+
+    testWidgets('N5: un 401 con una renovacion lenta no reintenta con el '
+        'ticket viejo y carga al llegar el nuevo', (
+      WidgetTester tester,
+    ) async {
+      final _Harness h = await _mount(tester, child: _cover(_idA));
+      h.client.respond = (String url) => url.contains('ticket=t2')
+          ? ArtworkBytes(_png)
+          : const ArtworkUnauthorized();
+      h.tickets.latency = const Duration(seconds: 8);
+      h.tickets.reply = (List<String> ids) =>
+          renewedTickets(ids, ticket: 2);
+      h.store.merge(
+        _artwork(_idA, ServerArtworkState.available, blurhash: _blurhash),
+      );
+      await _tick(tester);
+      await _tick(tester, const Duration(milliseconds: 400));
+      expect(h.tickets.calls, hasLength(1), reason: 'la renovacion esta en vuelo');
+
+      await _tick(tester, const Duration(seconds: 7));
+      expect(h.client.urls, hasLength(1), reason: 'sin reintento con t1');
+      expect(h.client.urls.single, contains('ticket=t1'));
+
+      await _tick(tester, const Duration(seconds: 2));
+      await _tick(tester);
+      expect(h.client.urls, hasLength(2));
+      expect(h.client.urls.last, contains('ticket=t2'));
+      expect(_paintedCover, findsOneWidget);
+    });
+
+    testWidgets('N6: el fallo de la portada anterior no gasta el cupo de la '
+        'nueva', (WidgetTester tester) async {
+      final _Harness h = await _mount(tester, child: _cover(_idA));
+      final Completer<ArtworkLoadResult> aReply =
+          Completer<ArtworkLoadResult>();
+      h.client.respond = (String url) =>
+          url.contains(_idA) ? aReply.future : Completer<ArtworkLoadResult>().future;
+      h.store.mergeAll(<ServerArtwork>[
+        _artwork(_idA, ServerArtworkState.available),
+        _artwork(_idB, ServerArtworkState.available),
+      ]);
+      await _tick(tester);
+      expect(h.client.urls, hasLength(1));
+      expect(h.client.urls.single, contains(_idA));
+
+      // El fallo de A llega justo cuando la fila pasa a ser la portada B.
+      // Nota: `Image` limpia su error al cambiar de proveedor, asi que esta
+      // prueba no se pone roja sin la epoca; es una guarda de comportamiento.
+      aReply.complete(const ArtworkRateLimited(Duration(seconds: 5)));
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)),
+      );
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: h.container,
+          child: _Root(disableAnimations: false, child: _cover(_idB)),
+        ),
+      );
+      await _tick(tester);
+      await _tick(tester, const Duration(seconds: 12));
+
+      expect(
+        h.client.urls.where((String u) => u.contains(_idA)),
+        hasLength(1),
+        reason: 'A no se vuelve a pedir',
+      );
+      expect(
+        h.client.urls.where((String u) => u.contains(_idB)),
+        hasLength(1),
+        reason: 'B sigue en su primera peticion; nada la reintenta',
+      );
     });
 
     testWidgets('un segundo 401 tras renovar no vuelve a renovar y deja el '
