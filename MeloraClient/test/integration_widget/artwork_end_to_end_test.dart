@@ -208,6 +208,22 @@ Future<void> _tick(WidgetTester tester, [Duration fake = Duration.zero]) async {
   }
 }
 
+/// Espera a que la portada esté pintada y lo afirma. La decodificación del
+/// códec es trabajo real fuera del reloj falso y, con la máquina cargada,
+/// puede tardar más que las vueltas fijas de [_tick]: aquí se sigue dando
+/// tiempo real (sin avanzar el reloj falso) hasta que aparece, con tope.
+Future<void> _expectPainted(WidgetTester tester, {String? reason}) async {
+  for (int attempt = 0;
+      attempt < 200 && _paintedCover.evaluate().length != 1;
+      attempt++) {
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 25)),
+    );
+    await tester.pump();
+  }
+  expect(_paintedCover, findsOneWidget, reason: reason);
+}
+
 Future<_Harness> _mount(
   WidgetTester tester, {
   required Widget child,
@@ -362,7 +378,10 @@ void main() {
 
     gate.complete(ArtworkBytes(_png));
     await _tick(tester);
-    expect(_paintedCover, findsOneWidget);
+    await _expectPainted(tester);
+    // El fundido arranca en el fotograma siguiente al que pinta la portada;
+    // sin este, con la máquina cargada los 100 ms de abajo lo arrancarían.
+    await tester.pump();
     expect(_fade, findsOneWidget);
     expect(_fadeOpacity(tester), lessThan(1));
     expect(_shimmer, findsNothing);
@@ -413,7 +432,7 @@ void main() {
         _artwork(_idA, ServerArtworkState.available, blurhash: _blurhash),
       );
       await _tick(tester);
-      expect(_paintedCover, findsOneWidget);
+      await _expectPainted(tester);
       expect(_fade, findsNothing, reason: 'la portada sale en seco');
       expect(_shimmer, findsNothing);
     }
@@ -442,7 +461,7 @@ void main() {
     await _tick(tester, const Duration(milliseconds: 400));
     expect(h.client.urls, hasLength(1));
     expect(h.client.urls.single, contains('ticket=t1'));
-    expect(_paintedCover, findsOneWidget);
+    await _expectPainted(tester);
 
     // Mismo artwork_id, URL y caducidad nuevas.
     h.emit(
@@ -458,7 +477,7 @@ void main() {
     );
     expect(h.client.urls, hasLength(1));
     expect(_shimmer, findsNothing);
-    expect(_paintedCover, findsOneWidget);
+    await _expectPainted(tester);
 
     // La portada sale de pantalla y vuelve (lista que se desplaza), sin caché
     // en memoria: lo que la sirve es el disco, que no depende de la URL.
@@ -474,7 +493,7 @@ void main() {
     );
     await _tick(tester);
     await _tick(tester, const Duration(milliseconds: 100));
-    expect(_paintedCover, findsOneWidget);
+    await _expectPainted(tester);
     expect(h.client.urls, hasLength(1), reason: 'sale del disco');
     expect(_shimmer, findsNothing);
   });
@@ -537,7 +556,7 @@ void main() {
 
     expect(h.client.urls, hasLength(1), reason: 'A salió del disco');
     expect(h.client.urls.single, contains(_idB));
-    expect(_paintedCover, findsOneWidget, reason: 'sólo A tiene portada');
+    await _expectPainted(tester, reason: 'sólo A tiene portada');
     expect(File('${_cacheDirectory.path}/$_idA-p1').existsSync(), isTrue);
 
     final ArtworkLoader loader = h.container.read(artworkLoaderProvider)!;
@@ -628,7 +647,7 @@ void main() {
       );
       await _tick(tester);
       expect(h.client.urls, hasLength(1));
-      expect(_paintedCover, findsOneWidget);
+      await _expectPainted(tester);
     });
 
     testWidgets('un 429 reintenta tras Retry-After y pinta la portada', (
@@ -648,7 +667,7 @@ void main() {
       expect(_blurhashLayer, findsOneWidget);
       await advance(tester, const Duration(seconds: 1));
       expect(h.client.urls, hasLength(2), reason: 'a los 7 s reintenta');
-      expect(_paintedCover, findsOneWidget);
+      await _expectPainted(tester);
     });
 
     testWidgets('un ticket renovado tras un fallo recarga sin esperar', (
@@ -670,7 +689,7 @@ void main() {
       await _tick(tester);
       expect(h.client.urls, hasLength(2), reason: 'sin esperar al reintento');
       expect(h.client.urls.last, contains('ticket=t2'));
-      expect(_paintedCover, findsOneWidget);
+      await _expectPainted(tester);
       // El 401 también encoló una renovación (CF5): se deja vencer el retraso.
       await _tick(tester, const Duration(milliseconds: 300));
     });
@@ -776,7 +795,7 @@ void main() {
       ]);
       expect(h.client.urls, hasLength(2));
       expect(h.client.urls.last, contains('ticket=t2'));
-      expect(_paintedCover, findsOneWidget);
+      await _expectPainted(tester);
     });
 
     testWidgets('N5: un 401 con una renovacion lenta no reintenta con el '
@@ -805,7 +824,7 @@ void main() {
       await _tick(tester);
       expect(h.client.urls, hasLength(2));
       expect(h.client.urls.last, contains('ticket=t2'));
-      expect(_paintedCover, findsOneWidget);
+      await _expectPainted(tester);
     });
 
     testWidgets('N6: el fallo de la portada anterior no gasta el cupo de la '
@@ -888,7 +907,7 @@ void main() {
       expect(h.tickets.calls, hasLength(1));
       expect(h.store.lookup(_idA)!.urlTemplate, contains('ticket=t3'));
       expect(h.client.urls, isEmpty);
-      expect(_paintedCover, findsOneWidget);
+      await _expectPainted(tester);
     });
   });
 }
