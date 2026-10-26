@@ -31,6 +31,7 @@ import '../domain/session.dart';
 import '../domain/user.dart';
 import '../mock/mock_users.dart' as mock_users;
 import '../ui/strings/app_strings.dart';
+import 'artwork_providers.dart';
 import 'download_sync_store.dart';
 import 'realtime_channel_controller.dart';
 import 'server_downloads_controller.dart';
@@ -859,6 +860,13 @@ class SessionController extends Notifier<SessionState>
       }
     }
     await ref.read(tokenStoreProvider).clear();
+    try {
+      await ref.read(artworkCacheClearerProvider)();
+    } catch (_) {
+      // D-249: las carátulas en caché no son un secreto de la sesión y no
+      // deben impedir salir; lo peor que pasa es que quedan en disco hasta
+      // el tope de la caché.
+    }
     _inMemoryRefreshToken = null;
     _resetToAuthRequired();
   }

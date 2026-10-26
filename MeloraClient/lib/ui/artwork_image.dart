@@ -1,9 +1,18 @@
+import 'dart:ui' as ui;
+
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../app/theme/app_colors.dart';
 import '../app/theme/app_gradients.dart';
 import '../app/theme/app_typography.dart';
+import '../data/api/handshake_response.dart';
 import '../domain/artwork.dart';
+import '../domain/server_artwork.dart';
+import '../state/artwork_providers.dart';
+import '../state/artwork_store.dart';
+import 'artwork_provider.dart';
+import 'blurhash_image.dart';
 import 'equalizer_bars.dart';
 
 /// Qué brillo lleva la portada encima. El prototipo usa dos intensidades: una
@@ -43,7 +52,32 @@ class ArtworkImage extends StatelessWidget {
     this.circle = false,
     this.icon,
     super.key,
-  });
+  }) : _fromServer = false;
+
+  /// Portada del servidor (m27-artwork §3.5): lee el almacén por
+  /// [artworkId] y pinta iniciales, BlurHash o la portada según el estado.
+  /// [fallbackText] da las iniciales (D-41). Un id que el almacén no conoce
+  /// pinta lo mismo que el constructor de siempre.
+  const ArtworkImage.server({
+    required String this.artworkId,
+    required this.fallbackText,
+    this.fallbackSeed,
+    this.gradientKey,
+    this.initials,
+    this.size = 48,
+    this.radius,
+    this.initialsFontSize,
+    this.gloss = CoverGloss.cover,
+    this.dimmed = false,
+    this.nowPlaying = false,
+    this.isPlaying = true,
+    this.circle = false,
+    this.icon,
+    super.key,
+  }) : artwork = null,
+       _fromServer = true;
+
+  final bool _fromServer;
 
   /// Texto legible del que salen las iniciales si nadie las da.
   final String fallbackText;
@@ -90,63 +124,77 @@ class ArtworkImage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (_fromServer) return _ServerCover(image: this);
+    return _frame(_stack());
+  }
+
+  Widget _frame(Widget content) {
     final BorderRadius borderRadius = circle
         ? BorderRadius.circular(size / 2)
         : radius ?? BorderRadius.circular(size * 0.23);
 
     return ClipRRect(
       borderRadius: borderRadius,
-      child: SizedBox(
-        width: size,
-        height: size,
-        child: Stack(
-          fit: StackFit.expand,
-          children: <Widget>[
-            DecoratedBox(decoration: BoxDecoration(gradient: _gradient())),
-            if (gloss != CoverGloss.none)
-              DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: gloss == CoverGloss.row
-                      ? AppGradients.rowCoverGloss
-                      : AppGradients.coverGloss,
-                ),
+      child: SizedBox(width: size, height: size, child: content),
+    );
+  }
+
+  /// Capas de la portada. [blurhash] y [cover] son las del servidor: van
+  /// encima del respaldo y, con el BlurHash puesto, las iniciales se quitan
+  /// (escalera de §3.5: iniciales, BlurHash, portada).
+  Widget _stack({ui.Image? blurhash, Widget? cover}) {
+    return Stack(
+      fit: StackFit.expand,
+      children: <Widget>[
+        DecoratedBox(decoration: BoxDecoration(gradient: _gradient())),
+        if (gloss != CoverGloss.none)
+          DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: gloss == CoverGloss.row
+                  ? AppGradients.rowCoverGloss
+                  : AppGradients.coverGloss,
+            ),
+          ),
+        // Sonando, el prototipo quita las iniciales y deja solo el ecualizador
+        // (`TrackRow.dc.html`).
+        if (!nowPlaying && icon != null && blurhash == null)
+          Center(
+            child: Icon(icon, size: size * 0.42, color: AppColors.textPrimary),
+          )
+        else if (!nowPlaying && blurhash == null)
+          Center(
+            child: Text(
+              _initials(),
+              style: AppTypography.coverInitials.copyWith(
+                fontSize: initialsFontSize ?? _defaultInitialsSize(),
+                letterSpacing:
+                    -(initialsFontSize ?? _defaultInitialsSize()) * 0.035,
               ),
-            // Sonando, el prototipo quita las iniciales y deja solo el ecualizador
-            // (`TrackRow.dc.html`).
-            if (!nowPlaying && icon != null)
-              Center(
-                child: Icon(
-                  icon,
-                  size: size * 0.42,
-                  color: AppColors.textPrimary,
-                ),
-              )
-            else if (!nowPlaying)
-              Center(
-                child: Text(
-                  _initials(),
-                  style: AppTypography.coverInitials.copyWith(
-                    fontSize: initialsFontSize ?? _defaultInitialsSize(),
-                    letterSpacing:
-                        -(initialsFontSize ?? _defaultInitialsSize()) * 0.035,
-                  ),
-                ),
+            ),
+          ),
+        if (blurhash != null)
+          RawImage(
+            key: blurhashLayerKey,
+            image: blurhash,
+            fit: BoxFit.cover,
+            filterQuality: FilterQuality.medium,
+          ),
+        // C6 pondrá aquí el brillo (`ShimmerScope`): encima del BlurHash y
+        // debajo de la portada, que lo tapa al llegar.
+        ?cover,
+        if (dimmed) const ColoredBox(color: AppColors.coverDim),
+        if (nowPlaying)
+          ColoredBox(
+            color: AppColors.coverNowPlaying,
+            child: Align(
+              alignment: Alignment.bottomCenter,
+              child: Padding(
+                padding: EdgeInsets.only(bottom: size * 0.3),
+                child: EqualizerBars(isAnimating: isPlaying),
               ),
-            if (dimmed) const ColoredBox(color: AppColors.coverDim),
-            if (nowPlaying)
-              ColoredBox(
-                color: AppColors.coverNowPlaying,
-                child: Align(
-                  alignment: Alignment.bottomCenter,
-                  child: Padding(
-                    padding: EdgeInsets.only(bottom: size * 0.3),
-                    child: EqualizerBars(isAnimating: isPlaying),
-                  ),
-                ),
-              ),
-          ],
-        ),
-      ),
+            ),
+          ),
+      ],
     );
   }
 
@@ -178,4 +226,137 @@ class ArtworkImage extends StatelessWidget {
   /// 128 en el hero, 76 en el reproductor. Queda alrededor de un cuarto del
   /// lado.
   double _defaultInitialsSize() => (size * 0.24).clamp(11, 80);
+}
+
+/// Duración del fundido de la portada sobre el BlurHash (§3.5).
+const Duration artworkFadeDuration = Duration(milliseconds: 200);
+
+/// Clave de la capa del BlurHash; las pruebas y C6 la usan para localizarla.
+const Key blurhashLayerKey = ValueKey<String>('artwork-blurhash-layer');
+
+/// BlurHash ya convertidos en imagen, por cadena. Son 32 x 32 px y se
+/// conservan para que una portada que reaparece lo haga sin parpadeo.
+final Map<String, ui.Image> _blurhashImages = <String, ui.Image>{};
+
+class _ServerCover extends ConsumerStatefulWidget {
+  const _ServerCover({required this.image});
+
+  final ArtworkImage image;
+
+  @override
+  ConsumerState<_ServerCover> createState() => _ServerCoverState();
+}
+
+class _ServerCoverState extends ConsumerState<_ServerCover> {
+  String? _hash;
+  ui.Image? _blurhash;
+
+  /// Sólo apunta el hash y busca lo ya convertido; la conversión es asíncrona
+  /// y llama a `setState` cuando termina.
+  void _syncBlurhash(String? hash) {
+    if (hash == _hash) return;
+    _hash = hash;
+    _blurhash = hash == null ? null : _blurhashImages[hash];
+    if (hash == null || _blurhash != null) return;
+    final DecodedBlurHash? decoded = BlurHashDecoder.decode(hash);
+    if (decoded == null) return;
+    ui.decodeImageFromPixels(
+      decoded.rgba,
+      decoded.width,
+      decoded.height,
+      ui.PixelFormat.rgba8888,
+      (ui.Image converted) {
+        _blurhashImages[hash] = converted;
+        if (mounted && _hash == hash) setState(() => _blurhash = converted);
+      },
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final ArtworkImage image = widget.image;
+    final ServerArtwork? artwork = ref.watch(
+      artworkStoreProvider.select(
+        (Map<String, ServerArtwork> store) => store[image.artworkId],
+      ),
+    );
+    _syncBlurhash(artwork?.blurhash);
+    return image._frame(
+      image._stack(blurhash: _blurhash, cover: _cover(context, artwork)),
+    );
+  }
+
+  Widget? _cover(BuildContext context, ServerArtwork? artwork) {
+    if (artwork == null || artwork.state != ServerArtworkState.available) {
+      return null;
+    }
+    final ArtworkLoader? loader = ref.watch(artworkLoaderProvider);
+    final ArtworkProfile? profile = pickArtworkProfile(
+      ref.watch(artworkProfilesProvider),
+      widget.image.size,
+      MediaQuery.devicePixelRatioOf(context),
+    );
+    if (loader == null || profile == null) return null;
+
+    // R11: las dos señales, porque «Reducir movimiento» de iOS sólo llega por
+    // `accessibilityFeatures`.
+    final bool reduceMotion =
+        MediaQuery.disableAnimationsOf(context) ||
+        View.of(context).platformDispatcher.accessibilityFeatures.reduceMotion;
+
+    return Image(
+      image: ArtworkImageProvider(
+        artworkId: artwork.artworkId,
+        profile: profile.name,
+        loader: loader,
+      ),
+      fit: BoxFit.cover,
+      gaplessPlayback: true,
+      excludeFromSemantics: true,
+      frameBuilder:
+          (
+            BuildContext context,
+            Widget child,
+            int? frame,
+            bool wasSynchronouslyLoaded,
+          ) {
+            if (frame == null) return const SizedBox.shrink();
+            if (wasSynchronouslyLoaded || reduceMotion) return child;
+            return _FadeIn(child: child);
+          },
+      // Un fallo deja el BlurHash quieto, sin volver a las iniciales (D-246.3).
+      errorBuilder:
+          (BuildContext context, Object error, StackTrace? stackTrace) =>
+              const SizedBox.shrink(),
+    );
+  }
+}
+
+/// Sube de 0 a 1 en [artworkFadeDuration] al montarse.
+class _FadeIn extends StatefulWidget {
+  const _FadeIn({required this.child});
+
+  final Widget child;
+
+  @override
+  State<_FadeIn> createState() => _FadeInState();
+}
+
+class _FadeInState extends State<_FadeIn> {
+  double _opacity = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) setState(() => _opacity = 1);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => AnimatedOpacity(
+    opacity: _opacity,
+    duration: artworkFadeDuration,
+    child: widget.child,
+  );
 }

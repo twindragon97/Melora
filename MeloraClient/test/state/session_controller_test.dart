@@ -29,6 +29,7 @@ import 'package:melora_client/domain/session.dart';
 import 'package:melora_client/domain/user.dart';
 import 'package:melora_client/mock/mock_users.dart';
 import 'package:melora_client/domain/lastfm.dart';
+import 'package:melora_client/state/artwork_providers.dart';
 import 'package:melora_client/state/external_download_controller.dart';
 import 'package:melora_client/state/lastfm_controller.dart';
 import 'package:melora_client/state/needs_pick_controller.dart';
@@ -215,6 +216,7 @@ ProviderContainer _containerWith(
   FakeRealAudioPlayback? realAudioPlayback,
   FakeExternalDownloadRepository? externalDownloadRepository,
   MatchingRepository? matchingRepository,
+  Future<void> Function()? artworkCacheClearer,
 }) {
   final _FakeSessionServer sessionServer = _FakeSessionServer(_threeSessions());
   return ProviderContainer(
@@ -222,6 +224,9 @@ ProviderContainer _containerWith(
       realtimeChannelControllerProvider.overrideWith(StoppedRealtimeChannel.new),
       handshakeRepositoryProvider.overrideWithValue(
         FakeHandshakeRepository(handler),
+      ),
+      artworkCacheClearerProvider.overrideWithValue(
+        artworkCacheClearer ?? () async {},
       ),
       if (realAudioPlayback != null)
         realAudioPlaybackProvider.overrideWithValue(realAudioPlayback),
@@ -908,6 +913,52 @@ void main() {
   });
 
   group('signOut', () {
+    test('vacía la caché de carátulas (D-249)', () async {
+      int clears = 0;
+      final ProviderContainer c = _containerWith(
+        _authRequiredHandler,
+        artworkCacheClearer: () async {
+          clears++;
+        },
+      );
+      addTearDown(c.dispose);
+      await c.read(sessionControllerProvider.notifier).connect(_serverUrl);
+      await c
+          .read(sessionControllerProvider.notifier)
+          .signIn(
+            username: _username,
+            password: _password,
+            rememberDevice: true,
+          );
+
+      await c.read(sessionControllerProvider.notifier).signOut();
+
+      expect(clears, 1);
+    });
+
+    test('si vaciar la caché falla, la sesión se cierra igual', () async {
+      final ProviderContainer c = _containerWith(
+        _authRequiredHandler,
+        artworkCacheClearer: () async => throw StateError('disco'),
+      );
+      addTearDown(c.dispose);
+      await c.read(sessionControllerProvider.notifier).connect(_serverUrl);
+      await c
+          .read(sessionControllerProvider.notifier)
+          .signIn(
+            username: _username,
+            password: _password,
+            rememberDevice: true,
+          );
+
+      await c.read(sessionControllerProvider.notifier).signOut();
+
+      expect(
+        c.read(sessionControllerProvider).phase,
+        ConnectionPhase.authRequired,
+      );
+    });
+
     test('vuelve a authRequired y limpia usuario y permisos', () async {
       await notifier().connect(_serverUrl);
       await notifier().signIn(
