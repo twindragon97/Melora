@@ -19,6 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 from melora.interfaces.http.app import create_app
 from melora.platform.config import Settings
 from melora.providers.catalog import ExternalArtistRef
+from tests.integration.virtual_artwork_shape import assert_pending_virtual_artwork
 from tests.integration.test_external_pages_route import (
     _artist_page as _page,
     _candidate,
@@ -184,15 +185,16 @@ async def test_busqueda_de_artista_solo_enlazado_por_musicbrainz_sale_de_on_your
 
     assert body["artists"]["on_your_server"] == []
     # M27: siempre presente; sin imagen del proveedor, null.
-    assert body["artists"]["not_on_your_server_yet"] == [
-        {
-            "browse_id": _channel("m"),
-            "name": "Zafiro Uno",
-            "catalog_artist_id": str(artist),
-            "artwork": None,
-        },
-        {"browse_id": _channel("z"), "name": "Zafiro Otro", "artwork": None},
-    ]
+    # D-252: el artista del catálogo sin carátula sale con id virtual pendiente;
+    # el externo sin imagen del proveedor sigue en null.
+    linked, external = body["artists"]["not_on_your_server_yet"]
+    assert_pending_virtual_artwork(linked.pop("artwork"))
+    assert linked == {
+        "browse_id": _channel("m"),
+        "name": "Zafiro Uno",
+        "catalog_artist_id": str(artist),
+    }
+    assert external == {"browse_id": _channel("z"), "name": "Zafiro Otro", "artwork": None}
 
 
 async def test_on_your_server_respeta_los_topes_de_5_pistas_y_10_albumes(
@@ -320,15 +322,16 @@ async def test_busqueda_artista_con_canal_que_el_proveedor_no_devuelve_va_primer
 
     assert body["artists"]["on_your_server"] == []
     # M27: siempre presente; sin imagen del proveedor, null.
-    assert body["artists"]["not_on_your_server_yet"] == [
-        {
-            "browse_id": _channel("a"),
-            "name": "Zafiro Uno",
-            "catalog_artist_id": str(artist),
-            "artwork": None,
-        },
-        {"browse_id": _channel("z"), "name": "Zafiro Otro", "artwork": None},
-    ]
+    # D-252: el artista del catálogo sin carátula sale con id virtual pendiente;
+    # el externo sin imagen del proveedor sigue en null.
+    linked, external = body["artists"]["not_on_your_server_yet"]
+    assert_pending_virtual_artwork(linked.pop("artwork"))
+    assert linked == {
+        "browse_id": _channel("a"),
+        "name": "Zafiro Uno",
+        "catalog_artist_id": str(artist),
+    }
+    assert external == {"browse_id": _channel("z"), "name": "Zafiro Otro", "artwork": None}
 
 
 async def test_busqueda_resuelta_por_musicbrainz_marca_al_externo_y_quita_al_local(

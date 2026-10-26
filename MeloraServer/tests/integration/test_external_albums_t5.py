@@ -18,6 +18,7 @@ from melora.platform.keyring import Keyring
 from melora.providers.catalog import AlbumDetail, ArtistRef
 from melora.providers.errors import RateLimited, UpstreamUnavailable
 from tests.integration.test_external_artists_t4 import _TRUNCATE, _call, _owner, _session
+from tests.integration.virtual_artwork_shape import assert_pending_virtual_artwork
 
 _EXTERNAL = "/api/v1/me/library/external-albums"
 _SUMMARY = "/api/v1/me/library/summary"
@@ -121,19 +122,18 @@ async def test_guardar_nuevo_usa_el_titulo_y_el_primer_artista_del_proveedor_y_r
     assert second.status_code == 200
     assert second.json()["saved_at"] == first.json()["saved_at"]
     assert provider.calls == [_album_id("a")]
-    assert listed["items"] == [
-        {
-            "saved_at": first.json()["saved_at"],
-            "album": {
-                "provider": "youtube_music",
-                "browse_id": _album_id("a"),
-                "title": "Titulo Del Proveedor",
-                "artist_name": "Artista Uno",
-                # M27 S9b: siempre presente; sin imagen del proveedor, null.
-                "artwork": None,
-            },
-        }
-    ]
+    # D-252: sin imagen del proveedor, la carátula sale como id virtual pendiente.
+    (saved,) = listed["items"]
+    assert_pending_virtual_artwork(saved["album"].pop("artwork"))
+    assert saved == {
+        "saved_at": first.json()["saved_at"],
+        "album": {
+            "provider": "youtube_music",
+            "browse_id": _album_id("a"),
+            "title": "Titulo Del Proveedor",
+            "artist_name": "Artista Uno",
+        },
+    }
 
 
 async def test_quitar_lo_borra_de_la_lista_y_del_resumen(test_db_env: Settings) -> None:

@@ -16,6 +16,7 @@ from sqlalchemy import text
 
 from melora.data.migrate import apply_migrations
 from melora.platform.config import Settings
+from tests.integration.virtual_artwork_shape import assert_pending_virtual_artwork
 from tests.integration.seed_playback import insertar_asset, enlazar
 from tests.integration.test_history_routes import (
     _HISTORY,
@@ -212,11 +213,12 @@ async def test_artista_visible_y_album_traen_su_forma_completa(world: World) -> 
         recent = await client.get(_RECENT, headers=headers)
 
     items = {i["kind"]: i for i in recent.json()["items"]}
-    assert items["artist"]["artist"] == {
+    shown_artist = items["artist"]["artist"]
+    assert_pending_virtual_artwork(shown_artist.pop("artwork"))
+    assert shown_artist == {
         "id": str(artist),
         "name": "Visible-Artista",
         "disambiguation": None,
-        "artwork": None,
     }
     assert items["album"]["album"]["artist"] == {"id": str(artist), "name": "Visible-Artista"}
 

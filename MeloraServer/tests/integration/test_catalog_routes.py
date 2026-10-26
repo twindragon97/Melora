@@ -25,6 +25,7 @@ from melora.identity.permissions import Role
 from melora.identity.user_provisioning import NewUser, create_user
 from melora.interfaces.http.app import create_app
 from melora.platform.config import Settings
+from tests.integration.virtual_artwork_shape import assert_pending_virtual_artwork
 
 _LOGIN_PATH = "/api/v1/auth/login"
 _PASSWORD = "correcaminos-azul-42"
@@ -397,7 +398,7 @@ async def test_album_sin_audio_trae_la_forma_exacta_de_trackListItem(
     assert respuesta.status_code == 200
     cuerpo = respuesta.json()
 
-    assert cuerpo["artwork"] is None
+    assert_pending_virtual_artwork(cuerpo["artwork"])
     # El nombre del artista principal viaja en el cuerpo, no se deduce.
     # Sin este campo el cliente lo rebuscaba entre los artistas de las pistas,
     # que deja la cabecera en blanco justo en un álbum sin pistas.
@@ -462,8 +463,8 @@ async def test_album_sin_audio_trae_la_forma_exacta_de_trackListItem(
     assert item["available_actions"] == ["download", "like", "add_to_playlist"]
     assert item["user_state"] == {"is_liked": False, "in_library": False, "added_at": None}
     assert item["track"]["availability"] == "metadata_only"
-    assert item["track"]["artwork"] is None
-    assert item["track"]["album"]["artwork"] is None
+    assert_pending_virtual_artwork(item["track"]["artwork"])
+    assert_pending_virtual_artwork(item["track"]["album"]["artwork"])
     assert item["track"]["isrc"] is None
 
 
@@ -839,7 +840,7 @@ async def test_una_fila_de_artista_lleva_su_referencia_de_caratula(
     assert respuesta.status_code == 200
     fila = respuesta.json()["items"][0]
     assert set(fila) == {"id", "name", "disambiguation", "artwork"}
-    assert fila["artwork"] is None
+    assert_pending_virtual_artwork(fila["artwork"])
 
 
 @pytest.mark.parametrize("con_asset_disponible", [False, True])
