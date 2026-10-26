@@ -32,7 +32,9 @@ from melora.interfaces.http import app as app_module
 from melora.interfaces.http.app import create_app
 from melora.media.artwork_files import artwork_root
 from melora.media.artwork_ingest import ArtworkFetcher, ArtworkThumbnailIngest
+from melora.media.artwork_backfill import ArtworkBackfillStore, BackfillEntity
 from melora.media.artwork_notify import ARTWORK_CHANNEL, notify_artwork_changed
+from melora.media.artwork_virtual import VirtualArtworkKind, virtual_artwork_id
 from melora.media.ticket import (
     ARTWORK_PROFILE,
     MediaResource,
@@ -49,6 +51,7 @@ from tests.integration.test_artwork_ingest import (  # noqa: F401  (fixtures y a
     owner_engine,
     server,
 )
+from tests.integration.test_artwork_chain import _album, _album_items, _artist, _track
 from tests.integration.test_catalog_own_download_state import (
     _TRUNCATE,
     _client,
@@ -401,3 +404,58 @@ async def test_a_change_of_the_survivor_reaches_the_session_that_registered_the_
     assert _verified(item["url"], alias).session_id == session_a.session_id
     assert (await _artwork_row(world.owner, alias))["merged_into_id"] == survivor
     assert _interest_count(world, session_a) == 0
+
+
+# --- 7. D-252 de punta a punta: fila sin carátula -> V -> relleno -> R disponible --------------
+
+
+async def _item_for(session: _Session, wanted: uuid.UUID) -> dict[str, Any]:
+    """El elemento de `wanted` en el siguiente `artwork.changed` que lo traiga (otros se ignoran)."""
+    async with asyncio.timeout(TIMEOUT_SECONDS):
+        while True:
+            for item in (await _artwork_event(session))["items"]:
+                if item["artwork_id"] == str(wanted):
+                    return item
+
+
+async def test_a_bare_row_served_as_v_receives_v_pending_after_the_fill_and_v_available_with_url(
+    world: _World,
+    app_engine: AsyncEngine,  # noqa: F811
+) -> None:
+    session_a = await world.login("a")
+    session_b = await world.login("b")
+
+    # 1. Una pista sin carátula, servida por la API real: V pending, sin URL, con interés.
+    artist = await _artist(world.owner)
+    album = await _album(world.owner, artist)
+    track = await _track(world.owner, artist, [album])
+    virtual = virtual_artwork_id(_KEYRING, VirtualArtworkKind.TRACK, track)
+    page = await _album_items(world.client, session_a.header, album)
+    served = page["items"][0]["track"]["artwork"]
+    assert served["artwork_id"] == str(virtual)
+    assert uuid.UUID(served["artwork_id"]).version == 8
+    assert (served["state"], served["url"]) == ("pending", None)
+    assert _interest_count(world, session_a) >= 1
+    assert _interest_count(world, session_b) == 0
+
+    # 2. El relleno: R sigue pending. V pasa a ser alias de R y A recibe V pending sin URL.
+    real = await world.seed("r", state="pending")
+    await ArtworkBackfillStore(app_engine, lambda: _KEYRING).fill_if_null(
+        BackfillEntity.TRACK, track, real
+    )
+    alias_row = await _artwork_row(world.owner, virtual)  # L4: el INSERT .. FOR SHARE valió
+    assert alias_row["merged_into_id"] == real
+    first = await _item_for(session_a, virtual)
+    assert first["state"] == "pending"
+    assert first["url"] is None
+
+    # 3. El fetcher publica R, que avisa R: el listener lo amplía al alias V.
+    await world.change(real, state="available", blurhash=_BLURHASH)
+    second = await _item_for(session_a, virtual)
+    assert second["state"] == "available"
+    assert second["blurhash"] == _BLURHASH
+    claims = _verified(second["url"], virtual)
+    assert (claims.user_id, claims.session_id) == (session_a.user_id, session_a.session_id)
+
+    # 4. B nunca fue servida con V: no recibe nada de V ni de R.
+    await _expect_no_artwork_event(session_b)
