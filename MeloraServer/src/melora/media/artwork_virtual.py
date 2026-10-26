@@ -1,0 +1,64 @@
+"""Id virtual de caratula (M27, D-252, spec m27-backfill-live.md 2.3, C1).
+
+Una entidad sin caratula se sirve con un id virtual `V` que no apunta a ninguna
+fila de `artwork`; cuando el relleno consigue la imagen, `V` pasa a ser alias de
+la real. `V` es un HMAC, asi que no se puede enumerar ni deducir de la entidad
+sin la clave del servidor.
+
+La clave `K` sale de la subclave `MEDIA` del llavero (la de los tickets) con una
+etiqueta fija: no es un secreto nuevo ni un `KeyPurpose` nuevo (los cinco los
+fija ADR-0006 10). Ni la subclave ni `K` se guardan ni se registran.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import hmac
+import uuid
+from enum import StrEnum
+
+from melora.platform.keyring import Keyring, KeyPurpose
+
+#: **Congelada**: cambiarla cambia todos los `V` ya servidos.
+_VIRTUAL_KEY_LABEL = b"melora.artwork.virtual.v1"
+
+_VIRTUAL_UUID_VERSION = 8
+_UUID_VERSION_BYTE = 6
+_UUID_VARIANT_BYTE = 8
+_UUID_BYTES = 16
+
+
+class VirtualArtworkKind(StrEnum):
+    """Tipos de entidad que pueden recibir un `V`. Los valores estan congelados."""
+
+    TRACK = "track"
+    ALBUM = "album"
+    ARTIST = "artist"
+    FOLLOWED_EXTERNAL_ARTIST = "followed_external_artist"
+    SAVED_EXTERNAL_ALBUM = "saved_external_album"
+
+
+def virtual_artwork_id(
+    keyring: Keyring, kind: VirtualArtworkKind, entity_id: uuid.UUID
+) -> uuid.UUID:
+    """El `V` de una entidad, con la version **activa** del llavero.
+
+    `entity_id` es la clave primaria de la fila, nunca un `browse_id` (que es
+    compartido entre usuarios); pedir un `UUID` lo hace incomodo de violar.
+    """
+    if not isinstance(entity_id, uuid.UUID):
+        raise TypeError("entity_id debe ser la clave primaria (UUID) de la fila")
+    kind = VirtualArtworkKind(kind)
+    virtual_key = hmac.new(
+        keyring.derive(KeyPurpose.MEDIA), _VIRTUAL_KEY_LABEL, hashlib.sha256
+    ).digest()
+    mac = hmac.new(virtual_key, f"{kind.value}:{entity_id}".encode("ascii"), hashlib.sha256)
+    raw = bytearray(mac.digest()[:_UUID_BYTES])
+    raw[_UUID_VERSION_BYTE] = (raw[_UUID_VERSION_BYTE] & 0x0F) | (_VIRTUAL_UUID_VERSION << 4)
+    raw[_UUID_VARIANT_BYTE] = (raw[_UUID_VARIANT_BYTE] & 0x3F) | 0x80
+    return uuid.UUID(bytes=bytes(raw))
+
+
+def is_virtual_artwork_id(artwork_id: uuid.UUID) -> bool:
+    """Un id real de `artwork` es v4; `version == 8` identifica un virtual."""
+    return artwork_id.version == _VIRTUAL_UUID_VERSION
