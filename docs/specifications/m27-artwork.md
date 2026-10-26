@@ -525,7 +525,7 @@ URL de origen. Hacen falta dos cosas:
 | `state` | `available` \| `pending` \| `unavailable` | Vocabulario de la red (§2.2). Un valor desconocido se trata como `pending` |
 | `blurhash` | cadena o `null` | `null` hasta que exista; su llegada se anuncia con `artwork.changed` |
 | `inherited` | `none` \| `album` \| `artist` | Eslabón de la cadena del que salió. Es de la **referencia**, no de la carátula |
-| `url` | cadena o `null` | Plantilla con el literal `{profile}`. Presente si `state ∈ {available, pending}`; `null` si `unavailable` |
+| `url` | cadena o `null` | Plantilla con el literal `{profile}`. Presente si `state ∈ {available, pending}`, **salvo un id virtual (`m27-backfill-live.md` §2.2) que no esté `available`, que lleva `url: null` y `expires_at: null`**; `null` si `unavailable`. Con `pending` y `url: null` el cliente pinta iniciales y no pide nada |
 | `expires_at` | ISO-8601 o `null` | Caducidad del ticket de `url` |
 
 Si la cadena no da nada, se manda `"artwork": null`, como hoy, y el cliente pinta iniciales.
