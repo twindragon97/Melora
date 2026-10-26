@@ -673,6 +673,7 @@ def create_app(
     # `POST /me/downloads` ni el de la resolución: cuenta todos los clics.
     search_result_daily_cap = load_search_result_daily_cap()
     click_provider = LazyCatalogProvider(shared_provider_factory)
+    materialization_artwork_store = ArtworkStore(app_engine)
     app.include_router(
         build_search_result_download_router(
             SearchResultClick(
@@ -680,7 +681,10 @@ def create_app(
                 provider=click_provider,
                 read_cap=build_cap_reader(app_engine, cap=search_result_daily_cap),
                 materialize=build_materializer(
-                    app_engine, cap=search_result_daily_cap, provider=click_provider
+                    app_engine,
+                    cap=search_result_daily_cap,
+                    provider=click_provider,
+                    artwork_store=materialization_artwork_store,
                 ),
             ),
             RefreshSessionRateLimiter(limit_per_minute=_RESOLUTION_RATE_LIMIT_PER_MINUTE),
@@ -737,6 +741,7 @@ def create_app(
         resolution=resolution_service,
         catalog_provider=shared_provider_factory,
         search_result_daily_cap=search_result_daily_cap,
+        artwork_store=materialization_artwork_store,
     )
     # M27 S5a. Se arranca en el `lifespan`. El cliente HTTP, el limitador y `image_cpu`
     # son de la instancia y los reutilizará el paso 1 cuando se cablee (S6).

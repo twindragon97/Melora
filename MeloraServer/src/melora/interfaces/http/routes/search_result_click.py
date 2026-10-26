@@ -57,6 +57,7 @@ from melora.interfaces.http.routes.downloads import (
 )
 from melora.platform.errors import DatabaseUnavailableError
 from melora.providers.catalog import MusicCatalogProvider, SongDetails
+from melora.media.artwork_store import ArtworkStore
 from melora.providers.errors import ProviderError
 
 logger = logging.getLogger(__name__)
@@ -90,7 +91,11 @@ def build_cap_reader(engine: AsyncEngine, *, cap: int) -> CapReader:
 
 
 def build_materializer(
-    engine: AsyncEngine, *, cap: int, provider: MusicCatalogProvider
+    engine: AsyncEngine,
+    *,
+    cap: int,
+    provider: MusicCatalogProvider,
+    artwork_store: ArtworkStore | None = None,
 ) -> Materializer:
     async def materialize(
         user_id: UUID, session_id: UUID, details: SongDetails
@@ -102,6 +107,7 @@ def build_materializer(
             details=details,
             cap=cap,
             provider=provider,
+            artwork_store=artwork_store,
         )
 
     return materialize

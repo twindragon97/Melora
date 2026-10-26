@@ -249,7 +249,7 @@ def world(monkeypatch: pytest.MonkeyPatch) -> _World:
         return details
 
     async def prepare(
-        engine: Any, provider: Any, details: Any, *, run_request: Any = None
+        engine: Any, provider: Any, details: Any, *, run_request: Any = None, artwork_store: Any = None
     ) -> object:
         world.provider_call_times.append(world.now)
         world.events.append("prepare")
@@ -1371,7 +1371,7 @@ def _use_the_real_artist_credit_step(
     )
 
     async def prepare(
-        engine: Any, provider: Any, details: Any, *, run_request: Any = None
+        engine: Any, provider: Any, details: Any, *, run_request: Any = None, artwork_store: Any = None
     ) -> object:
         return await _plan_with_artist_credit(
             _NoOwnerEngine(), _CreditProvider(error), plan, run_request  # type: ignore[arg-type]

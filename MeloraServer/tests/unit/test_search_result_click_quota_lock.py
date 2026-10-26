@@ -34,7 +34,9 @@ class _Engine:
 def _rig(monkeypatch: pytest.MonkeyPatch, events: list[str], *, lock_error: Exception | None):
     connection = object()
 
-    async def prepare(engine: Any, provider: Any, details: Any) -> object:
+    async def prepare(
+        engine: Any, provider: Any, details: Any, *, artwork_store: Any = None
+    ) -> object:
         events.append("prepare")
         return object()
 

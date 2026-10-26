@@ -10,6 +10,7 @@ Rechazar antes que inventar: sin título, sin autor o sin duración no hay pista
 
 from __future__ import annotations
 
+import uuid
 from dataclasses import dataclass, replace
 
 from melora.catalog.normalization import NORMALIZER_VERSION, normalize_name, normalize_title
@@ -20,6 +21,7 @@ from melora.providers.catalog import (
     MUSIC_VIDEO_TYPE,
     OFFICIAL_AUDIO_VIDEO_TYPE,
     ArtistRef,
+    ImageRef,
     SongDetails,
 )
 
@@ -109,6 +111,10 @@ class MaterializationPlan:
     normalizer_version: int
     #: Canal de YouTube Music del artista, solo si es de fiar (ver `plan_materialization`).
     youtube_music_artist_id: str | None = None
+    #: Imágenes del vídeo tal y como las dio el proveedor; la carátula de la pista (S-bf1).
+    images: tuple[ImageRef, ...] = ()
+    #: Lo rellena `prepare_materialization_plan` tras registrar la fuente; el plan puro lo deja vacío.
+    track_artwork_id: uuid.UUID | None = None
 
 
 def plan_materialization(details: SongDetails) -> MaterializationPlan:
@@ -148,6 +154,7 @@ def plan_materialization(details: SongDetails) -> MaterializationPlan:
         youtube_music_artist_id=(
             details.channel_id if details.video_type == OFFICIAL_AUDIO_VIDEO_TYPE else None
         ),
+        images=details.images,
     )
 
 

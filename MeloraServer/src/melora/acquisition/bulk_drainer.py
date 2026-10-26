@@ -68,6 +68,7 @@ from melora.identity.permissions import Permission, Role, has_permission
 from melora.matching import store as matching_store
 from melora.matching.models import ResolutionState
 from melora.matching.service import ResolutionService
+from melora.media.artwork_store import ArtworkStore
 from melora.platform.errors import DatabaseUnavailableError
 from melora.providers.catalog import MusicCatalogProvider
 from melora.providers.errors import ProviderError, RateLimited
@@ -199,6 +200,7 @@ class BulkDrainer:
         catalog_provider: Callable[[], MusicCatalogProvider],
         search_result_daily_cap: int,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+        artwork_store: ArtworkStore | None = None,
     ) -> None:
         """`catalog_provider` es una fábrica, como en `ResolutionService`: el
         proveedor real no se construye hasta que se necesita. `sleep` y `clock`
@@ -213,6 +215,7 @@ class BulkDrainer:
         self._catalog_provider = catalog_provider
         self._search_result_daily_cap = search_result_daily_cap
         self._sleep = sleep
+        self._artwork_store = artwork_store
         #: Ritmo global del drenador: sobrevive de un turno a otro (en memoria).
         self._last_provider_call_at: datetime | None = None
         #: Freno por `RateLimited`: sobrevive de un turno a otro y se alarga con
@@ -747,7 +750,11 @@ class BulkDrainer:
             # El ritmo y el plazo se aplican solo a la petición real del
             # planificador (crédito del artista); un plan local no espera.
             plan = await prepare_materialization_plan(
-                self._engine, provider, details, run_request=self._call_provider
+                self._engine,
+                provider,
+                details,
+                run_request=self._call_provider,
+                artwork_store=self._artwork_store,
             )
             self._note_provider_success()
         except RateLimited:

@@ -20,6 +20,7 @@ from melora.media.artwork_models import ArtworkKind
 from melora.media.artwork_notify import notify_artwork_changed
 from melora.platform.errors import DatabaseUnavailableError
 from melora.providers.artwork_url import ARTWORK_URL_NORMALIZER_VERSION, canonical_source_url
+from melora.providers.catalog import ImageRef
 
 ARTWORK_PROVIDER: Final = "ytmusic"
 INGEST_PROFILE_VERSION: Final = 1
@@ -77,6 +78,18 @@ class SourceRef:
 
     url: str
     kind: ArtworkKind
+
+
+def largest_image_source(images: Sequence[ImageRef], kind: ArtworkKind) -> SourceRef | None:
+    """La imagen más grande que el proveedor ofrece (spec §1.5, paso 1); `None` si no hay.
+
+    Sin dimensiones cuenta como 0: sólo gana si no hay otra con tamaño. Ante un empate
+    manda la primera, que es el orden del proveedor.
+    """
+    if not images:
+        return None
+    best = max(images, key=lambda image: (image.width or 0) * (image.height or 0))
+    return SourceRef(url=best.url, kind=kind)
 
 
 class ArtworkStore:

@@ -16,7 +16,7 @@ from __future__ import annotations
 import logging
 import uuid
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Literal
 
 from sqlalchemy import text
@@ -36,7 +36,9 @@ from melora.catalog.materialization import (
     apply_artist_credit,
     plan_materialization,
 )
+from melora.media.artwork_store import ArtworkStore, largest_image_source
 from melora.platform.errors import DatabaseUnavailableError
+from melora.providers.artwork_url import canonical_source_url
 from melora.providers.catalog import MusicCatalogProvider, SongDetails
 from melora.providers.errors import ProviderError, RateLimited
 
@@ -54,10 +56,14 @@ _INSERT_TRACK_SQL = text(
     "INSERT INTO track (id, title, title_normalized, primary_artist_id, "
     "duration_ms_canonical, isrc, version_type, explicitness, version_label, "
     "remaster_year, is_official_audio, variant_key, normalizer_version, "
-    "merged_into_id, created_at) "
+    "merged_into_id, created_at, artwork_id) "
     "VALUES (:id, :title, :title_normalized, :primary_artist_id, :duration_ms, NULL, "
     ":version_type, :explicitness, :version_label, :remaster_year, :is_official_audio, "
-    ":variant_key, :normalizer_version, NULL, now())"
+    ":variant_key, :normalizer_version, NULL, now(), :artwork_id)"
+)
+# Una pista ya existente sólo recibe carátula si no tenía: nunca se pisa la que tenga.
+_FILL_TRACK_ARTWORK_SQL = text(
+    "UPDATE track SET artwork_id = :artwork_id WHERE id = :track_id AND artwork_id IS NULL"
 )
 _INSERT_TRACK_ARTIST_SQL = text(
     "INSERT INTO track_artist (track_id, artist_id, role, position) "
@@ -92,9 +98,12 @@ async def materialize_search_result(
     details: SongDetails,
     cap: int,
     provider: MusicCatalogProvider,
+    artwork_store: ArtworkStore | None = None,
 ) -> MaterializationResult:
     try:
-        plan = await prepare_materialization_plan(engine, provider, details)
+        plan = await prepare_materialization_plan(
+            engine, provider, details, artwork_store=artwork_store
+        )
         async with engine.begin() as connection:
             # Clave 5 como primera sentencia: el drenador cuenta el mismo tope
             # bajo ella, y sin ella un clic y el drenador a cap-1 insertarían
@@ -117,17 +126,39 @@ async def prepare_materialization_plan(
     details: SongDetails,
     *,
     run_request: RequestRunner | None = None,
+    artwork_store: ArtworkStore | None = None,
 ) -> MaterializationPlan:
-    """El plan con el crédito del artista, **fuera de toda transacción de escritura**.
+    """El plan con el crédito del artista y la carátula, **fuera de toda transacción de escritura**.
 
     Puede llamar al proveedor; por eso va antes de abrir la transacción que
     llama a `materialize_planned_on`. `run_request` envuelve esa única petición
     de red (el drenador le pone ritmo y plazo); solo se invoca cuando de verdad
     hay petición, de modo que un plan local no paga espera alguna.
+
+    `artwork_store` registra la mayor imagen del vídeo en su propia transacción
+    (S-bf1) y deja el id en el plan; la transacción de alta sólo lo copia.
     """
-    return await _plan_with_artist_credit(
+    plan = await _plan_with_artist_credit(
         engine, provider, plan_materialization(details), run_request
     )
+    return await _with_track_artwork(plan, artwork_store)
+
+
+async def _with_track_artwork(
+    plan: MaterializationPlan, artwork_store: ArtworkStore | None
+) -> MaterializationPlan:
+    source = largest_image_source(plan.images, "cover")
+    if source is None or artwork_store is None:
+        return plan
+    try:
+        registered = await artwork_store.upsert_sources([source])
+    except DatabaseUnavailableError:
+        # La carátula es accesoria: sin ella la pista se da de alta igual y la
+        # resolución perezosa (S-bf2) la rellena después.
+        logger.warning("materialización: no se pudo registrar la carátula de la pista")
+        return plan
+    canonical = canonical_source_url(source.url, source.kind)
+    return replace(plan, track_artwork_id=registered.get(canonical) if canonical else None)
 
 
 async def materialize_planned_on(
@@ -159,16 +190,14 @@ async def materialize_planned_on(
     existing = await connection.scalar(_SELECT_RECORDING_SQL, {"video_id": plan.video_id})
     if existing is not None:
         return await _record_reuse(
-            connection, existing, plan.video_id, user_id=user_id, session_id=session_id
+            connection, existing, plan, user_id=user_id, session_id=session_id
         )
 
     try:
         async with connection.begin_nested():
             track_id = await _create_track_and_recording(connection, plan)
     except _LostTheRace:
-        return await _reuse_winner(
-            connection, plan.video_id, user_id=user_id, session_id=session_id, cap=cap
-        )
+        return await _reuse_winner(connection, plan, user_id=user_id, session_id=session_id, cap=cap)
 
     await record_search_result_confirmed(
         connection,
@@ -240,6 +269,7 @@ async def _create_track_and_recording(
             "is_official_audio": descriptor.is_official_audio,
             "variant_key": plan.variant_key,
             "normalizer_version": plan.normalizer_version,
+            "artwork_id": plan.track_artwork_id,
         },
     )
     await connection.execute(
@@ -267,7 +297,7 @@ async def _create_track_and_recording(
 
 async def _reuse_winner(
     connection: AsyncConnection,
-    video_id: str,
+    plan: MaterializationPlan,
     *,
     user_id: uuid.UUID,
     session_id: uuid.UUID | None,
@@ -275,32 +305,34 @@ async def _reuse_winner(
 ) -> MaterializationResult:
     """El clic que perdió la carrera, ya como R0: tope repetido y auditoría de reutilización."""
     await _ensure_under_cap(connection, user_id, cap)
-    winner = await connection.scalar(_SELECT_RECORDING_SQL, {"video_id": video_id})
+    winner = await connection.scalar(_SELECT_RECORDING_SQL, {"video_id": plan.video_id})
     if winner is None:
         # `track_recording` no tiene DELETE para la aplicación: no debería ocurrir.
         raise DatabaseUnavailableError(
             "La grabación que ganó la carrera no se encuentra al releerla."
         )
-    return await _record_reuse(
-        connection, winner, video_id, user_id=user_id, session_id=session_id
-    )
+    return await _record_reuse(connection, winner, plan, user_id=user_id, session_id=session_id)
 
 
 async def _record_reuse(
     connection: AsyncConnection,
     recorded_track_id: uuid.UUID,
-    video_id: str,
+    plan: MaterializationPlan,
     *,
     user_id: uuid.UUID,
     session_id: uuid.UUID | None,
 ) -> MaterializationResult:
     track_id = await resolve_live_track_id(connection, recorded_track_id)
+    if plan.track_artwork_id is not None:
+        await connection.execute(
+            _FILL_TRACK_ARTWORK_SQL, {"artwork_id": plan.track_artwork_id, "track_id": track_id}
+        )
     await record_search_result_reused(
         connection,
         user_id=user_id,
         session_id=session_id,
         track_id=track_id,
-        video_id=video_id,
+        video_id=plan.video_id,
     )
     return MaterializationResult(track_id=track_id, kind="reused")
 

@@ -21,7 +21,7 @@ from starlette.background import BackgroundTask
 from melora.identity.session_validation import AuthenticatedSession
 from melora.interfaces.http.track_row import artwork_object
 from melora.media.artwork_refs import ArtworkRef, ArtworkRefs, ArtworkSigner, TrackArtworkRefs
-from melora.media.artwork_store import ArtworkStore, SourceRef
+from melora.media.artwork_store import ArtworkStore, SourceRef, largest_image_source
 from melora.platform.errors import ConfigurationError, DatabaseUnavailableError
 from melora.platform.keyring import Keyring
 from melora.providers.artwork_url import ArtworkKind, canonical_source_url
@@ -31,15 +31,8 @@ logger = logging.getLogger(__name__)
 
 
 def external_source(images: Sequence[ImageRef], kind: ArtworkKind) -> SourceRef | None:
-    """La imagen más grande que el proveedor ofrece (spec §1.5, paso 1); `None` si no hay.
-
-    Sin dimensiones cuenta como 0: sólo gana si no hay otra con tamaño. Ante un empate
-    manda la primera, que es el orden del proveedor.
-    """
-    if not images:
-        return None
-    best = max(images, key=lambda image: (image.width or 0) * (image.height or 0))
-    return SourceRef(url=best.url, kind=kind)
+    """La imagen más grande que el proveedor ofrece; vive en `artwork_store` para la materialización."""
+    return largest_image_source(images, kind)
 
 
 @dataclass(frozen=True, slots=True)
