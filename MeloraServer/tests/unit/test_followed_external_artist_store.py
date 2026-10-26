@@ -145,13 +145,23 @@ async def test_orden_descendente_y_cursor_solo_en_la_segunda_pagina() -> None:
 
 
 async def test_el_listado_conserva_el_orden_y_trae_nombre_e_id() -> None:
-    newer, older = uuid.uuid4(), uuid.uuid4()
+    newer, older, artwork = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
     rows = [
         SimpleNamespace(
-            id=newer, provider="youtube_music", browse_id="UCnew", name="A", followed_at=_OTHER_DATE
+            id=newer,
+            provider="youtube_music",
+            browse_id="UCnew",
+            name="A",
+            followed_at=_OTHER_DATE,
+            artwork_id=artwork,
         ),
         SimpleNamespace(
-            id=older, provider="youtube_music", browse_id="UCold", name="B", followed_at=_DATE
+            id=older,
+            provider="youtube_music",
+            browse_id="UCold",
+            name="B",
+            followed_at=_DATE,
+            artwork_id=None,
         ),
     ]
     connection = _Connection(_Result(rows=rows))
@@ -159,6 +169,6 @@ async def test_el_listado_conserva_el_orden_y_trae_nombre_e_id() -> None:
     page = await store.list_followed_external_artists(connection, _USER, cursor=None, limit=10)  # type: ignore[arg-type]
 
     assert page == [
-        store.FollowedExternalArtist(newer, "youtube_music", "UCnew", "A", _OTHER_DATE),
-        store.FollowedExternalArtist(older, "youtube_music", "UCold", "B", _DATE),
+        store.FollowedExternalArtist(newer, "youtube_music", "UCnew", "A", _OTHER_DATE, artwork),
+        store.FollowedExternalArtist(older, "youtube_music", "UCold", "B", _DATE, None),
     ]

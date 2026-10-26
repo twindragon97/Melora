@@ -163,7 +163,7 @@ async def test_orden_descendente_y_cursor_solo_en_la_segunda_pagina() -> None:
 
 
 async def test_el_listado_conserva_el_orden_y_trae_titulo_artista_e_id() -> None:
-    newer, older = uuid.uuid4(), uuid.uuid4()
+    newer, older, artwork = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
     rows = [
         SimpleNamespace(
             id=newer,
@@ -172,6 +172,7 @@ async def test_el_listado_conserva_el_orden_y_trae_titulo_artista_e_id() -> None
             title="A",
             artist_name="X",
             saved_at=_OTHER_DATE,
+            artwork_id=artwork,
         ),
         SimpleNamespace(
             id=older,
@@ -180,6 +181,7 @@ async def test_el_listado_conserva_el_orden_y_trae_titulo_artista_e_id() -> None
             title="B",
             artist_name=None,
             saved_at=_DATE,
+            artwork_id=None,
         ),
     ]
     connection = _Connection(_Result(rows=rows))
@@ -187,6 +189,8 @@ async def test_el_listado_conserva_el_orden_y_trae_titulo_artista_e_id() -> None
     page = await store.list_saved_external_albums(connection, _USER, cursor=None, limit=10)  # type: ignore[arg-type]
 
     assert page == [
-        store.SavedExternalAlbum(newer, "youtube_music", "MPREb_new", "A", "X", _OTHER_DATE),
-        store.SavedExternalAlbum(older, "youtube_music", "MPREb_old", "B", None, _DATE),
+        store.SavedExternalAlbum(
+            newer, "youtube_music", "MPREb_new", "A", "X", _OTHER_DATE, artwork
+        ),
+        store.SavedExternalAlbum(older, "youtube_music", "MPREb_old", "B", None, _DATE, None),
     ]

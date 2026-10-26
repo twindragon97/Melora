@@ -129,6 +129,8 @@ async def test_guardar_nuevo_usa_el_titulo_y_el_primer_artista_del_proveedor_y_r
                 "browse_id": _album_id("a"),
                 "title": "Titulo Del Proveedor",
                 "artist_name": "Artista Uno",
+                # M27 S9b: siempre presente; sin imagen del proveedor, null.
+                "artwork": None,
             },
         }
     ]

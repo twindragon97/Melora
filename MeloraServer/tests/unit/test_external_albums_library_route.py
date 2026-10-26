@@ -58,7 +58,7 @@ class _PermissionStore:
 
 
 def _album(title: str = "  Disco  ", artists: tuple[ArtistRef, ...] = (ArtistRef(" Ana "),)):
-    return SimpleNamespace(title=title, artists=artists)
+    return SimpleNamespace(title=title, artists=artists, images=())
 
 
 class _Provider:
@@ -80,7 +80,7 @@ class _Store:
         row = self.saved.get((user_id, browse_id))
         return row[2] if row else None
 
-    async def put(self, connection, user_id, browse_id, title, artist_name):  # type: ignore[no-untyped-def]
+    async def put(self, connection, user_id, browse_id, title, artist_name, artwork_id=None):  # type: ignore[no-untyped-def]
         return self.saved.setdefault((user_id, browse_id), (title, artist_name, self.clock))[2]
 
     async def delete(self, connection, user_id, browse_id):  # type: ignore[no-untyped-def]
@@ -278,6 +278,7 @@ async def test_listado_forma_cursor_y_solo_lo_propio(store: _Store, provider: _P
                 "browse_id": "MPREb_new",
                 "title": "Nuevo",
                 "artist_name": "Ana",
+                "artwork": None,
             },
         }
     ]

@@ -61,7 +61,7 @@ class _Provider:
 
     def __init__(self) -> None:
         self.response = FetchedArtist(
-            status=ExternalStatus.OK, artist=SimpleNamespace(name="  Nombre  ")  # type: ignore[arg-type]
+            status=ExternalStatus.OK, artist=SimpleNamespace(name="  Nombre  ", images=())  # type: ignore[arg-type]
         )
         self.calls: list[str] = []
 
@@ -83,7 +83,7 @@ class _Store:
         row = self.followed.get((user_id, browse_id))
         return row[1] if row else None
 
-    async def put(self, connection, user_id, browse_id, name):  # type: ignore[no-untyped-def]
+    async def put(self, connection, user_id, browse_id, name, artwork_id=None):  # type: ignore[no-untyped-def]
         return self.followed.setdefault((user_id, browse_id), (name, self.clock))[1]
 
     async def delete(self, connection, user_id, browse_id):  # type: ignore[no-untyped-def]
@@ -266,6 +266,7 @@ async def test_listado_forma_cursor_y_solo_lo_propio(store: _Store, provider: _P
                 "browse_id": "UCnew",
                 "name": "Nuevo",
                 "catalog_artist_id": None,
+                "artwork": None,
             },
         }
     ]

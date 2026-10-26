@@ -26,8 +26,9 @@ DEFAULT_SAVED_EXTERNAL_ALBUMS_LIMIT = 50
 MAX_SAVED_EXTERNAL_ALBUMS_LIMIT = 200
 
 _INSERT_SAVE = text(
-    "INSERT INTO saved_external_album (id, user_id, provider, browse_id, title, artist_name) "
-    "VALUES (:id, :user_id, :provider, :browse_id, :title, :artist_name) "
+    "INSERT INTO saved_external_album "
+    "(id, user_id, provider, browse_id, title, artist_name, artwork_id) "
+    "VALUES (:id, :user_id, :provider, :browse_id, :title, :artist_name, :artwork_id) "
     "ON CONFLICT (user_id, provider, browse_id) DO NOTHING RETURNING saved_at"
 )
 
@@ -44,13 +45,15 @@ _DELETE_SAVE = text(
 _COUNT_SAVES = text("SELECT count(*) FROM saved_external_album WHERE user_id = :user_id")
 
 _SELECT_FIRST_PAGE = text(
-    "SELECT id, provider, browse_id, title, artist_name, saved_at FROM saved_external_album "
+    "SELECT id, provider, browse_id, title, artist_name, saved_at, artwork_id "
+    "FROM saved_external_album "
     "WHERE user_id = :user_id "
     "ORDER BY saved_at DESC, id DESC LIMIT :limit"
 )
 
 _SELECT_AFTER_CURSOR = text(
-    "SELECT id, provider, browse_id, title, artist_name, saved_at FROM saved_external_album "
+    "SELECT id, provider, browse_id, title, artist_name, saved_at, artwork_id "
+    "FROM saved_external_album "
     "WHERE user_id = :user_id AND (saved_at, id) < (:cursor_saved_at, :cursor_id) "
     "ORDER BY saved_at DESC, id DESC LIMIT :limit"
 )
@@ -64,6 +67,7 @@ class SavedExternalAlbum:
     title: str
     artist_name: str | None
     saved_at: datetime
+    artwork_id: uuid.UUID | None = None
 
 
 async def count_saved_external_albums(connection: AsyncConnection, user_id: uuid.UUID) -> int:
@@ -77,13 +81,21 @@ async def put_external_save(
     browse_id: str,
     title: str,
     artist_name: str | None,
+    artwork_id: uuid.UUID | None = None,
 ) -> datetime:
     """Guarda el album y devuelve `saved_at`; si ya estaba guardado, la fecha **original**.
 
-    Si ya estaba, `title` y `artist_name` se ignoran: no hay `UPDATE`.
+    Si ya estaba, `title`, `artist_name` y `artwork_id` se ignoran. `artwork_id` (M27) lo
+    resuelve la ruta desde las imagenes del proveedor, nunca el cliente.
     """
     lookup = {"user_id": user_id, "provider": EXTERNAL_PROVIDER, "browse_id": browse_id}
-    insert = {**lookup, "id": uuid.uuid4(), "title": title, "artist_name": artist_name}
+    insert = {
+        **lookup,
+        "id": uuid.uuid4(),
+        "title": title,
+        "artist_name": artist_name,
+        "artwork_id": artwork_id,
+    }
     inserted = (await connection.execute(_INSERT_SAVE, insert)).scalar_one_or_none()
     if inserted is not None:
         return inserted
@@ -153,6 +165,7 @@ async def list_saved_external_albums(
             title=row.title,
             artist_name=row.artist_name,
             saved_at=row.saved_at,
+            artwork_id=row.artwork_id,
         )
         for row in result
     ]

@@ -52,6 +52,14 @@ class RequestArtwork:
     artists: dict[UUID, ArtworkRef | None] = field(default_factory=dict)
     #: Carátulas de lo externo (sin pista, álbum ni artista del catálogo), por `source_url_canonical`.
     external: dict[str, ArtworkRef] = field(default_factory=dict)
+    #: Carátulas pedidas por su propio id (las promovidas de la biblioteca externa), por el id pedido.
+    by_id: dict[UUID, ArtworkRef] = field(default_factory=dict)
+
+    def artwork_of_id(self, artwork_id: UUID | None) -> dict[str, object] | None:
+        """El objeto de una fila con `artwork_id` propio; `null` sin id o si no se resolvió."""
+        if artwork_id is None:
+            return None
+        return artwork_object(self.by_id.get(artwork_id), self.signer)
 
     def external_artwork(
         self, images: Sequence[ImageRef], kind: ArtworkKind
@@ -78,6 +86,7 @@ class RequestArtwork:
             *self.albums.values(),
             *self.artists.values(),
             *self.external.values(),
+            *self.by_id.values(),
         ]
         for track_refs in self.tracks.values():
             refs.extend((track_refs.track, track_refs.album))
@@ -110,6 +119,7 @@ class ArtworkServing:
         artist_ids: Sequence[UUID] = (),
         pinned_album_id: UUID | None = None,
         external_sources: Sequence[SourceRef | None] = (),
+        artwork_ids: Sequence[UUID] = (),
     ) -> RequestArtwork:
         """Resuelve lo pedido (una consulta por tipo no vacío) y arma el firmante.
 
@@ -117,6 +127,9 @@ class ArtworkServing:
         Se registran con **un** `upsert_sources` en su propia transacción: llamar **fuera** de
         la transacción de lectura de la ruta. Registrar no descarga nada; la miniatura
         y el BlurHash los pide la espera acotada (S10) y la ingesta.
+
+        `artwork_ids`: ids de carátula ya guardados en filas del servidor (biblioteca externa);
+        una consulta, con el alias resuelto a la superviviente.
 
         Sin llavero no se puede firmar: se da por no disponible (503 en las rutas), no
         se responde con carátulas a `null` como si no hubiera. Nunca se registra la
@@ -141,9 +154,31 @@ class ArtworkServing:
         albums = await self._refs.resolve_for_albums(album_ids) if album_ids else {}
         artists = await self._refs.resolve_for_artists(artist_ids) if artist_ids else {}
         external = await self._resolve_external(external_sources)
+        by_id = await self._refs.resolve_for_artwork_ids(artwork_ids) if artwork_ids else {}
         return RequestArtwork(
-            signer=signer, tracks=tracks, albums=albums, artists=artists, external=external
+            signer=signer,
+            tracks=tracks,
+            albums=albums,
+            artists=artists,
+            external=external,
+            by_id=by_id,
         )
+
+    async def register_source(
+        self, images: Sequence[ImageRef], kind: ArtworkKind
+    ) -> UUID | None:
+        """Registra la mayor imagen del proveedor y devuelve su id; `None` si no hay imagen
+        aceptable o no hay almacén. Para fijar `artwork_id` al seguir o guardar: el id sale
+        siempre de las imágenes que el servidor leyó, nunca de lo que mande el cliente.
+        Llamar **fuera** de una transacción de escritura de la ruta (abre la suya).
+        """
+        source = external_source(images, kind)
+        if source is None or self._store is None:
+            return None
+        canonical = canonical_source_url(source.url, source.kind)
+        if canonical is None:
+            return None
+        return (await self._store.upsert_sources([source])).get(canonical)
 
     async def _resolve_external(
         self, sources: Sequence[SourceRef | None]

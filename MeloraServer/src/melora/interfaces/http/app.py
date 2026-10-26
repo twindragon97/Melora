@@ -617,7 +617,10 @@ def create_app(
     # M10 S16. Mismo limitador de escritura que la biblioteca y mismo cupo del proveedor.
     app.include_router(
         build_external_library_router(
-            app_engine, library_write_rate_limiter, external_search_service
+            app_engine,
+            library_write_rate_limiter,
+            external_search_service,
+            artwork=artwork_serving,
         )
     )
     # M8 S3. Limitador propio por usuario: no comparte contador con ninguna otra ruta.

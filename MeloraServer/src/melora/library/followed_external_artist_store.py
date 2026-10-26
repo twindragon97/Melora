@@ -31,8 +31,8 @@ DEFAULT_FOLLOWED_EXTERNAL_ARTISTS_LIMIT = 50
 MAX_FOLLOWED_EXTERNAL_ARTISTS_LIMIT = 200
 
 _INSERT_FOLLOW = text(
-    "INSERT INTO followed_external_artist (id, user_id, provider, browse_id, name) "
-    "VALUES (:id, :user_id, :provider, :browse_id, :name) "
+    "INSERT INTO followed_external_artist (id, user_id, provider, browse_id, name, artwork_id) "
+    "VALUES (:id, :user_id, :provider, :browse_id, :name, :artwork_id) "
     "ON CONFLICT (user_id, provider, browse_id) DO NOTHING RETURNING followed_at"
 )
 
@@ -49,13 +49,15 @@ _DELETE_FOLLOW = text(
 _COUNT_FOLLOWS = text("SELECT count(*) FROM followed_external_artist WHERE user_id = :user_id")
 
 _SELECT_FIRST_PAGE = text(
-    "SELECT id, provider, browse_id, name, followed_at FROM followed_external_artist "
+    "SELECT id, provider, browse_id, name, followed_at, artwork_id "
+    "FROM followed_external_artist "
     "WHERE user_id = :user_id "
     "ORDER BY followed_at DESC, id DESC LIMIT :limit"
 )
 
 _SELECT_AFTER_CURSOR = text(
-    "SELECT id, provider, browse_id, name, followed_at FROM followed_external_artist "
+    "SELECT id, provider, browse_id, name, followed_at, artwork_id "
+    "FROM followed_external_artist "
     "WHERE user_id = :user_id AND (followed_at, id) < (:cursor_followed_at, :cursor_id) "
     "ORDER BY followed_at DESC, id DESC LIMIT :limit"
 )
@@ -68,6 +70,7 @@ class FollowedExternalArtist:
     browse_id: str
     name: str
     followed_at: datetime
+    artwork_id: uuid.UUID | None = None
 
 
 async def count_followed_external_artists(connection: AsyncConnection, user_id: uuid.UUID) -> int:
@@ -76,15 +79,20 @@ async def count_followed_external_artists(connection: AsyncConnection, user_id: 
 
 
 async def put_external_follow(
-    connection: AsyncConnection, user_id: uuid.UUID, browse_id: str, name: str
+    connection: AsyncConnection,
+    user_id: uuid.UUID,
+    browse_id: str,
+    name: str,
+    artwork_id: uuid.UUID | None = None,
 ) -> datetime:
     """Sigue al artista y devuelve `followed_at`; si ya lo seguía, la fecha **original**.
 
-    Si ya lo seguía, `name` se ignora: no hay `UPDATE` y la foto del nombre es la
-    del primer seguimiento.
+    Si ya lo seguía, `name` y `artwork_id` se ignoran: no hay `UPDATE` y la foto del
+    nombre es la del primer seguimiento. `artwork_id` (M27) lo resuelve la ruta desde las
+    imagenes del proveedor, nunca el cliente.
     """
     lookup = {"user_id": user_id, "provider": EXTERNAL_PROVIDER, "browse_id": browse_id}
-    insert = {**lookup, "id": uuid.uuid4(), "name": name}
+    insert = {**lookup, "id": uuid.uuid4(), "name": name, "artwork_id": artwork_id}
     inserted = (await connection.execute(_INSERT_FOLLOW, insert)).scalar_one_or_none()
     if inserted is not None:
         return inserted
@@ -154,6 +162,7 @@ async def list_followed_external_artists(
             browse_id=row.browse_id,
             name=row.name,
             followed_at=row.followed_at,
+            artwork_id=row.artwork_id,
         )
         for row in result
     ]

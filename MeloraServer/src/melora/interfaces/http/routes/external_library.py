@@ -35,6 +35,7 @@ from __future__ import annotations
 
 import logging
 import uuid
+from collections.abc import Sequence
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query, Request, Response
@@ -45,6 +46,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from melora.catalog.artist_identity import resolve_catalog_artists
 from melora.identity.permissions import Permission
 from melora.identity.session_validation import AuthenticatedSession
+from melora.interfaces.http.artwork_serving import ArtworkServing, RequestArtwork, touch_task_of
 from melora.interfaces.http.authentication import require_session
 from melora.interfaces.http.capability import requires_permission, requires_session_only
 from melora.interfaces.http.external_search import ExternalSearchService, ExternalStatus
@@ -73,7 +75,8 @@ from melora.library.saved_external_album_store import (
 from melora.platform.errors import DatabaseUnavailableError
 from melora.platform.pagination import InvalidCursorError, encode_cursor
 from melora.platform.timestamps import format_contract_timestamp
-from melora.providers.catalog import ArtistRef
+from melora.providers.artwork_url import ArtworkKind
+from melora.providers.catalog import ArtistRef, ImageRef
 from melora.providers.catalog import is_album_browse_id
 from melora.providers.youtube_music import is_artist_browse_id
 
@@ -97,6 +100,7 @@ def followed_external_artists_body(
     page: list[FollowedExternalArtist],
     next_cursor: str | None,
     catalog_artist_ids: dict[str, uuid.UUID] | None = None,
+    artwork: RequestArtwork | None = None,
 ) -> dict[str, object]:
     resolved = catalog_artist_ids or {}
     return {
@@ -112,6 +116,7 @@ def followed_external_artists_body(
                         if followed.browse_id in resolved
                         else None
                     ),
+                    "artwork": None if artwork is None else artwork.artwork_of_id(followed.artwork_id),
                 },
             }
             for followed in page
@@ -121,7 +126,9 @@ def followed_external_artists_body(
 
 
 def saved_external_albums_body(
-    page: list[SavedExternalAlbum], next_cursor: str | None
+    page: list[SavedExternalAlbum],
+    next_cursor: str | None,
+    artwork: RequestArtwork | None = None,
 ) -> dict[str, object]:
     return {
         "items": [
@@ -132,12 +139,25 @@ def saved_external_albums_body(
                     "browse_id": saved.browse_id,
                     "title": saved.title,
                     "artist_name": saved.artist_name,
+                    "artwork": None if artwork is None else artwork.artwork_of_id(saved.artwork_id),
                 },
             }
             for saved in page
         ],
         "next_cursor": next_cursor,
     }
+
+
+async def _source_artwork_id(
+    artwork: ArtworkServing | None, images: Sequence[ImageRef], kind: ArtworkKind
+) -> uuid.UUID | None:
+    """El `artwork_id` de la fila nueva: sale de las imágenes que el proveedor dio a la ruta.
+
+    La petición no lleva cuerpo, así que no hay id del cliente que validar.
+    """
+    if artwork is None:
+        return None
+    return await artwork.register_source(images, kind)
 
 
 def _album_artist_name(artists: tuple[ArtistRef, ...]) -> str | None:
@@ -191,9 +211,22 @@ def build_external_library_router(
     engine: AsyncEngine,
     write_rate_limiter: RefreshSessionRateLimiter,
     external_search: ExternalSearchService,
+    artwork: ArtworkServing | None = None,
 ) -> APIRouter:
-    """`write_rate_limiter` es el de `build_library_router`; `external_search`, el de la búsqueda."""
+    """`write_rate_limiter` es el de `build_library_router`; `external_search`, el de la búsqueda.
+
+    `artwork` (M27 S9b): sin él `artwork_id` queda `NULL` al escribir y las filas salen con `null`.
+    """
     router = APIRouter()
+
+    async def load_artwork(
+        session: AuthenticatedSession, artwork_ids: list[uuid.UUID | None]
+    ) -> RequestArtwork | None:
+        if artwork is None:
+            return None
+        return await artwork.load(
+            session, artwork_ids=[artwork_id for artwork_id in artwork_ids if artwork_id]
+        )
 
     @router.get(EXTERNAL_ARTISTS_PATH, include_in_schema=False, **requires_session_only())
     async def get_followed_external_artists(
@@ -214,6 +247,9 @@ def build_external_library_router(
                 resolved = await resolve_catalog_artists(
                     connection, [followed.browse_id for followed in page]
                 )
+            request_artwork = await load_artwork(
+                session, [followed.artwork_id for followed in page]
+            )
         except InvalidCursorError:
             return _invalid_response(request_id, "El cursor de paginación no es válido.")
         except (OSError, SQLAlchemyError, DatabaseUnavailableError):
@@ -223,7 +259,9 @@ def build_external_library_router(
             encode_cursor(page[-1].followed_at, page[-1].id) if len(fetched) > limit else None
         )
         return JSONResponse(
-            status_code=200, content=followed_external_artists_body(page, next_cursor, resolved)
+            status_code=200,
+            content=followed_external_artists_body(page, next_cursor, resolved, request_artwork),
+            background=touch_task_of(artwork, request_artwork),
         )
 
     @router.put(
@@ -272,9 +310,10 @@ def build_external_library_router(
             if not 1 <= len(name) <= MAX_EXTERNAL_ARTIST_NAME_LENGTH:
                 return _provider_unavailable_response(request_id, _ARTIST_UNAVAILABLE_DETAIL)
             try:
+                artwork_id = await _source_artwork_id(artwork, fetched.artist.images, "artist")
                 async with engine.begin() as connection:
                     followed_at = await put_external_follow(
-                        connection, session.user_id, browse_id, name
+                        connection, session.user_id, browse_id, name, artwork_id=artwork_id
                     )
             except (OSError, SQLAlchemyError, DatabaseUnavailableError):
                 logger.error("library: base de datos no disponible (request_id=%s)", request_id)
@@ -344,16 +383,21 @@ def build_external_library_router(
                 fetched = await list_saved_external_albums(
                     connection, session.user_id, cursor=cursor, limit=limit + 1
                 )
+            page = fetched[:limit]
+            request_artwork = await load_artwork(session, [saved.artwork_id for saved in page])
         except InvalidCursorError:
             return _invalid_response(request_id, "El cursor de paginación no es válido.")
         except (OSError, SQLAlchemyError, DatabaseUnavailableError):
             logger.error("library: base de datos no disponible (request_id=%s)", request_id)
             return database_unavailable_response(request_id)
-        page = fetched[:limit]
         next_cursor = (
             encode_cursor(page[-1].saved_at, page[-1].id) if len(fetched) > limit else None
         )
-        return JSONResponse(status_code=200, content=saved_external_albums_body(page, next_cursor))
+        return JSONResponse(
+            status_code=200,
+            content=saved_external_albums_body(page, next_cursor, request_artwork),
+            background=touch_task_of(artwork, request_artwork),
+        )
 
     @router.put(
         EXTERNAL_ALBUMS_PATH,
@@ -392,6 +436,7 @@ def build_external_library_router(
             if album is None or not 1 <= len(title) <= MAX_EXTERNAL_ALBUM_TEXT_LENGTH:
                 return _provider_unavailable_response(request_id, _ALBUM_UNAVAILABLE_DETAIL)
             try:
+                artwork_id = await _source_artwork_id(artwork, album.images, "cover")
                 async with engine.begin() as connection:
                     saved_at = await put_external_save(
                         connection,
@@ -399,6 +444,7 @@ def build_external_library_router(
                         browse_id,
                         title,
                         _album_artist_name(album.artists),
+                        artwork_id=artwork_id,
                     )
             except (OSError, SQLAlchemyError, DatabaseUnavailableError):
                 logger.error("library: base de datos no disponible (request_id=%s)", request_id)
