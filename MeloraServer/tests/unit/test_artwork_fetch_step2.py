@@ -70,6 +70,7 @@ class _FakeStore:
         self.usage = StorageUsage(total_bytes=0, persistent_bytes=0)
         self.hash_owner: uuid.UUID | None = None
         self.publish_outcome = PublishOutcome.PUBLISHED
+        self.collapse_result = True
 
     async def claim_next(self, lease_seconds: int) -> ClaimedArtwork | None:
         await asyncio.sleep(0)
@@ -90,6 +91,10 @@ class _FakeStore:
     ) -> PublishOutcome:
         self.calls.append(("publish", original))
         return self.publish_outcome
+
+    async def collapse_into(self, loser_id: uuid.UUID, survivor_id: uuid.UUID) -> bool:
+        self.calls.append(("collapse", (loser_id, survivor_id)))
+        return self.collapse_result
 
     async def defer(self, artwork_id: uuid.UUID, delay_seconds: int) -> None:
         self.calls.append(("defer", delay_seconds))
@@ -376,24 +381,43 @@ class TestPublishing:
         assert existing.read_bytes() == b"sentinel"
         assert harness.temp_files() == []
 
-    async def test_a_duplicate_hash_defers_without_writing_anything(
+    async def test_a_duplicate_hash_collapses_without_writing_anything(
         self, harness: _Harness
     ) -> None:
-        harness.store.hash_owner = uuid.uuid4()
+        survivor = uuid.uuid4()
+        harness.store.hash_owner = survivor
+        claim = _claim()
 
-        await harness.process(_claim())
+        await harness.process(claim)
 
-        assert harness.store.names() == ["claim", "defer"]
+        assert harness.store.names() == ["claim", "collapse"]
+        assert harness.store.calls[-1] == ("collapse", (claim.artwork_id, survivor))
         assert harness.published_files() == []
 
-    async def test_a_duplicate_hash_found_by_the_unique_index_also_defers(
+    async def test_a_duplicate_hash_found_by_the_unique_index_also_collapses(
         self, harness: _Harness
     ) -> None:
         harness.store.publish_outcome = PublishOutcome.DUPLICATE_HASH
+        harness.store.hash_owner = None
+        survivor = uuid.uuid4()
+
+        async def owner_appears(artwork_id: uuid.UUID, content_hash: str) -> uuid.UUID | None:
+            return survivor if harness.store.names().count("publish") else None
+
+        harness.store.find_hash_owner = owner_appears  # type: ignore[method-assign]
 
         await harness.process(_claim())
 
-        assert harness.store.names()[-1] == "defer"
+        assert harness.store.names()[-1] == "collapse"
+        assert harness.store.calls[-1][1][1] == survivor
+
+    async def test_a_collapse_that_cannot_happen_defers_the_row(self, harness: _Harness) -> None:
+        harness.store.hash_owner = uuid.uuid4()
+        harness.store.collapse_result = False
+
+        await harness.process(_claim())
+
+        assert harness.store.names() == ["claim", "collapse", "defer"]
 
     async def test_an_undecodable_cover_consumes_an_attempt(self, harness: _Harness) -> None:
         harness.decode_error = ImageDecodeError("corrupt")

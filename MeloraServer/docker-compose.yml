@@ -169,6 +169,9 @@ services:
       MELORA_BULK_DRAIN_PURGE_AFTER_DAYS: ${MELORA_BULK_DRAIN_PURGE_AFTER_DAYS:-}
       MELORA_ARTWORK_STORAGE_BUDGET_BYTES: ${MELORA_ARTWORK_STORAGE_BUDGET_BYTES:-}
       MELORA_ARTWORK_MIN_FREE_BYTES: ${MELORA_ARTWORK_MIN_FREE_BYTES:-}
+      # Solo desarrollo (paquete de prueba E3): retraso en ms antes de bajar cada
+      # carátula. En producción se ignora con un aviso. 0 = sin retraso.
+      MELORA_ARTWORK_DEV_FETCH_DELAY_MS: ${MELORA_ARTWORK_DEV_FETCH_DELAY_MS:-0}
       # Tope del cuerpo de las peticiones en bytes (M7 H3). Vacío = 65536.
       MELORA_MAX_REQUEST_BODY_BYTES: ${MELORA_MAX_REQUEST_BODY_BYTES:-}
       # Ingesta de escuchas (M8 S3). Vacío = defecto: 300 s (0-3600), 30 días

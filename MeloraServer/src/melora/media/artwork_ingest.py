@@ -380,7 +380,11 @@ class ArtworkFetcher:
         workers: int = DEFAULT_FETCH_WORKERS,
         idle_seconds: float = IDLE_WAKE_SECONDS,
         free_bytes: Callable[[Path], int] = _free_bytes,
+        dev_fetch_delay_seconds: float = 0.0,
     ) -> None:
+        # Sólo para el paquete de prueba del owner (§10 E3): la configuración ya lo
+        # deja a 0 fuera de desarrollo.
+        self._dev_fetch_delay_seconds = dev_fetch_delay_seconds
         self._store = store
         self._fetcher = fetcher
         self._limiter = limiter
@@ -455,6 +459,8 @@ class ArtworkFetcher:
         self._wake_event.clear()
 
     async def _process(self, claim: ClaimedArtwork) -> None:
+        if self._dev_fetch_delay_seconds > 0:
+            await asyncio.sleep(self._dev_fetch_delay_seconds)
         downloaded = await self._download(claim)
         if isinstance(downloaded, _FetchFailure):
             await self._handle_fetch_failure(claim, downloaded)
@@ -595,11 +601,16 @@ class ArtworkFetcher:
             )
 
     async def _on_duplicate_hash(self, claim: ClaimedArtwork, survivor_id: UUID | None) -> None:
-        """Costura del colapso por hash (S5b): otra fila ya tiene este contenido.
+        """Colapso por hash (spec §1.5): otra fila ya tiene este contenido.
 
-        S5a no fusiona: deja la fila como estaba, sin consumir un intento, y avisa.
-        S5b sustituye este cuerpo por el colapso transaccional (superviviente
-        bloqueada, alias, compresión de caminos, herencia de `persistent`, notify).
+        La fila reclamada pasa a alias de la superviviente. Si no se puede (la
+        superviviente desapareció entre medias o es ella misma un alias), se pospone
+        sin consumir un intento y queda un aviso en el registro.
         """
-        logger.warning("Portada con el hash de otra fila (%s): colapso pendiente de S5b", survivor_id)
+        if survivor_id is not None and await self._store.collapse_into(
+            claim.artwork_id, survivor_id
+        ):
+            self._not_found_streak.pop(claim.artwork_id, None)
+            return
+        logger.warning("Portada con el hash de otra fila (%s): no se pudo fusionar", survivor_id)
         await self._store.defer(claim.artwork_id, BUDGET_REFUSAL_DELAY_SECONDS)

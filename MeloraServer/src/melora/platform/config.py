@@ -1329,6 +1329,30 @@ def load_artwork_storage_limits() -> "ArtworkStorageLimits":
     )
 
 
+ARTWORK_DEV_FETCH_DELAY_MS_ENV = f"{_ENV_PREFIX}ARTWORK_DEV_FETCH_DELAY_MS"
+_ARTWORK_DEV_FETCH_DELAY_MAX_MS = 60_000
+
+
+def load_artwork_dev_fetch_delay_seconds(*, is_development: bool) -> float:
+    """Retraso artificial antes de descargar cada carátula (spec §1.5, paquete E3).
+
+    Sólo se honra en desarrollo. En producción se ignora con un aviso: no es un ajuste
+    normal, para que no haya forma de volver lento el servidor desde la configuración.
+    """
+    load_dotenv_into_environ()
+    delay_ms = parse_int_env(
+        ARTWORK_DEV_FETCH_DELAY_MS_ENV,
+        _optional(ARTWORK_DEV_FETCH_DELAY_MS_ENV, "0"),
+        minimum=0,
+    )
+    if delay_ms == 0:
+        return 0.0
+    if not is_development:
+        _logger.warning("%s se ignora fuera de desarrollo", ARTWORK_DEV_FETCH_DELAY_MS_ENV)
+        return 0.0
+    return min(delay_ms, _ARTWORK_DEV_FETCH_DELAY_MAX_MS) / 1000
+
+
 # --- Escucha de avisos en tiempo real en el proceso api (M19 S6b) --------------
 REALTIME_ENABLED_ENV = f"{_ENV_PREFIX}REALTIME_ENABLED"
 

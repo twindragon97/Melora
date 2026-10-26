@@ -132,6 +132,38 @@ _MARK_PERMANENT_SQL = text(
     "WHERE id = :artwork_id AND merged_into_id IS NULL"
 )
 
+# Colapso por hash (spec §1.5, S5b). El orden de ejecución es el de esta lista.
+# 1. La superviviente se bloquea antes de tocar nada: dos colapsos sobre la misma
+#    no se bifurcan. Se lee su propio `merged_into_id` para comprobar que no es alias (L5).
+_LOCK_SURVIVOR_SQL = text("SELECT merged_into_id FROM artwork WHERE id = :survivor_id FOR UPDATE")
+
+# 2. La perdedora pasa a alias y suelta su lease. Nunca se borra (ADR-0007 §1).
+_MERGE_LOSER_SQL = text(
+    "UPDATE artwork SET merged_into_id = :survivor_id, "
+    "fetch_claimed_until = NULL, next_attempt_at = NULL "
+    "WHERE id = :loser_id AND merged_into_id IS NULL "
+    "RETURNING persistence"
+)
+
+_REPOINT_SOURCES_SQL = text(
+    "UPDATE artwork_source SET artwork_id = :survivor_id WHERE artwork_id = :loser_id"
+)
+
+# 3. Compresión de caminos (R-H2): los alias de la perdedora pasan a apuntar a la
+#    superviviente, así que una cadena nunca pasa de un salto.
+_COMPRESS_ALIASES_SQL = text(
+    "UPDATE artwork SET merged_into_id = :survivor_id "
+    "WHERE merged_into_id = :loser_id RETURNING id"
+)
+
+# 4. La promoción de la perdedora no se pierde por fusionarse.
+_PROMOTE_SURVIVOR_SQL = text(
+    "UPDATE artwork SET persistence = 'persistent' "
+    "WHERE id = :survivor_id AND persistence <> 'persistent'"
+)
+
+_PERSISTENT = "persistent"
+
 _MARK_SOURCES_GONE_SQL = text(
     "UPDATE artwork_source SET state = 'gone' WHERE artwork_id = :artwork_id AND state = 'active'"
 )
@@ -227,6 +259,36 @@ class ArtworkFetchStore:
                 "No se pudo publicar una carátula: la base de datos no respondió."
             ) from exc
         return PublishOutcome.PUBLISHED
+
+    async def collapse_into(self, loser_id: UUID, survivor_id: UUID) -> bool:
+        """Funde `loser_id` en `survivor_id` en una transacción y avisa de ambos.
+
+        `False` si no se pudo fusionar (la superviviente no existe o es ella misma un
+        alias, o la perdedora ya no estaba libre): no se escribe nada y quien llama
+        pospone la fila. Las referencias (`track.artwork_id`...) no se tocan: quien las
+        lee sigue el alias un salto (spec §1.5).
+        """
+        parameters = {"loser_id": loser_id, "survivor_id": survivor_id}
+        try:
+            async with self._engine.begin() as connection:
+                survivor = (await connection.execute(_LOCK_SURVIVOR_SQL, parameters)).first()
+                if survivor is None or survivor[0] is not None:
+                    return False
+                merged = (await connection.execute(_MERGE_LOSER_SQL, parameters)).first()
+                if merged is None:
+                    return False
+                await connection.execute(_REPOINT_SOURCES_SQL, parameters)
+                repointed = (await connection.execute(_COMPRESS_ALIASES_SQL, parameters)).all()
+                if merged[0] == _PERSISTENT:
+                    await connection.execute(_PROMOTE_SURVIVOR_SQL, parameters)
+                await notify_artwork_changed(
+                    connection, [survivor_id, loser_id, *(alias[0] for alias in repointed)]
+                )
+        except SQLAlchemyError as exc:
+            raise DatabaseUnavailableError(
+                "No se pudo fusionar una carátula: la base de datos no respondió."
+            ) from exc
+        return True
 
     async def defer(self, artwork_id: UUID, delay_seconds: int) -> None:
         """Suelta el lease y pospone, sin consumir un intento (presupuesto, host frenado)."""

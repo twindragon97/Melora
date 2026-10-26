@@ -121,6 +121,7 @@ from melora.interfaces.http.routes.external_library import build_external_librar
 from melora.interfaces.http.routes.external_pages import build_external_pages_router
 from melora.platform.config import (
     load_acquisition_settings,
+    load_artwork_dev_fetch_delay_seconds,
     load_artwork_storage_limits,
     load_bulk_drain_settings,
     load_external_search_settings,
@@ -722,6 +723,9 @@ def create_app(
         image_cpu=app.state.image_cpu,
         media_root=media_root or DEFAULT_MEDIA_ROOT,
         limits=load_artwork_storage_limits(),
+        dev_fetch_delay_seconds=load_artwork_dev_fetch_delay_seconds(
+            is_development=resolved_settings.is_development
+        ),
     )
     keyring_provider = (lambda: keyring) if keyring is not None else _lazy_keyring()
     app.include_router(
