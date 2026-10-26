@@ -30,7 +30,15 @@ Decisiones: D-245 a D-250. La última es tuya de hoy: el brillo sigue mientras u
 **Medido por mí antes de entregar:**
 - servidor: **3647** pruebas unitarias y de arquitectura en verde;
 - servidor: la integración completa, **1416 en verde y 1 saltada**, sobre el árbol final del servidor;
-- cliente: `analyze` limpio y **2670** pruebas en verde.
+- cliente: `analyze` limpio y **2670** pruebas en verde;
+- **humo de extremo a extremo sobre tu stack**, con la API real: busqué «Sabaton» y obtuve 26 carátulas en
+  `pending`. A los 5 s, 17 de 20 estaban `available` y bajé 3 en WebP `p1`. En disco quedaron 25 originales
+  y 3 derivados, y en la base 25 filas `available`, todas con BlurHash. Es la primera vez que corre el camino
+  real (DNS → CDN de Google), porque las pruebas usan una CDN falsa.
+
+**No medido:** cuántas peticiones de bytes hace una navegación real (T2m) frente al límite de 600/min por
+sesión. Sólo hay un análisis estático en `m27-reaudit.md`: haría falta ver unas 200 portadas nuevas por minuto.
+Si en C2 ves portadas que se quedan sin cargar al desplazarte rápido, dímelo.
 
 ## Cómo arrancar
 
@@ -60,7 +68,7 @@ Después quítala de nuevo.
 | **C2** | Busca un artista que **nunca** hayas abierto y entra en él y en uno de sus álbumes | Al principio iniciales o difuminado, y en unos segundos las portadas reales. Nada de cuadros vacíos que se queden así |
 | **C3** | Con el retraso de 8 s puesto, repite C2 con otro artista nuevo | Sobre el difuminado aparece la **línea brillante de izquierda a derecha** (a los 0,3 s), **se para como mucho a los 5 s** y la portada llega después con fundido |
 | **C4** | Vuelve a una pantalla que ya habías visto | Las portadas salen **al instante**, sin brillo ni fundido (vienen del disco) |
-| **C5** | Activa **reducir movimiento** en Windows (Configuración → Accesibilidad → Efectos visuales → Efectos de animación: desactivado) y repite C3 | **Sin brillo y sin fundido**: difuminado quieto y la portada aparece de golpe |
+| **C5** | **En el emulador**: Ajustes → Accesibilidad → **Quitar animaciones**, y repite C3 | **Sin brillo y sin fundido**: difuminado quieto y la portada aparece de golpe. En Windows no lo pruebes: no sé si Flutter recibe ese ajuste de Windows, y fallaría por un motivo que no es de M27 |
 | **C6** | Cierra sesión, entra con otro usuario (o el mismo) y abre lo mismo | Funciona normal. Las portadas se vuelven a descargar, porque la caché se borra al cerrar sesión (D-249) |
 | **C7** | Deja la app abierta en una pantalla con portadas y reinicia la api | Al volver la conexión, las que faltaban llegan solas |
 | **C8** | Repite C1–C3 en el móvil (`flutter run`) | Igual que en escritorio |
