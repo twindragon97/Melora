@@ -1748,6 +1748,48 @@ void main() {
       expect(c.read(artworkLoaderProvider), isNotNull);
     });
 
+    test('CF17 (R7-3): resume con RefreshSuccess arranca con el almacen de '
+        'caratulas vacio', () async {
+      final FakeTokenStore tokenStore = FakeTokenStore();
+      final ProviderContainer c = await signedIn(
+        tokenStore: tokenStore,
+        refreshHandler: ({required String baseUrl, required String refreshToken}) async =>
+            const RefreshSuccess(
+              RefreshResponse(
+                accessToken: 'resumed-access-token',
+                tokenType: 'Bearer',
+                expiresInSeconds: 900,
+                refreshToken: 'rotated-refresh-token',
+                refreshExpiresInSeconds: 7776000,
+                sessionId: 'session-test',
+              ),
+            ),
+      );
+      await c.read(sessionControllerProvider.notifier).onSessionEnded();
+      await tokenStore.writeRefreshToken('stored-refresh-token');
+      await tokenStore.writeResumeInfo(
+        const SessionResumeInfo(
+          serverUrl: _serverUrl,
+          userId: 'user-joel',
+          username: _username,
+          displayName: 'Joel',
+        ),
+      );
+      // Una entrada que alguien dejó en el almacén antes del arranque.
+      c
+          .read(artworkStoreProvider.notifier)
+          .merge(_artworkWithTicket(idA, expiresAt: DateTime.utc(2030)));
+      expect(c.read(artworkStoreProvider), isNotEmpty);
+
+      await c.read(sessionControllerProvider.notifier).resume();
+
+      expect(
+        c.read(sessionControllerProvider).phase,
+        ConnectionPhase.authenticated,
+      );
+      expect(c.read(artworkStoreProvider), isEmpty);
+    });
+
     test('CF15 (R6-1): resume que acaba en RefreshSessionEnded baja la bandera '
         'y B puede entrar y cargar', () async {
       final FakeTokenStore tokenStore = FakeTokenStore();

@@ -8,6 +8,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:melora_client/data/api/auth_repository.dart';
 import 'package:melora_client/data/api/bootstrap_result.dart';
+import 'package:melora_client/data/api/catalog_responses.dart';
+import 'package:melora_client/state/artwork_store.dart';
 import 'package:melora_client/data/api/external_page_repository.dart';
 import 'package:melora_client/data/api/handshake_repository.dart';
 import 'package:melora_client/data/api/handshake_result.dart';
@@ -25,6 +27,8 @@ import 'package:melora_client/state/session_controller.dart';
 import '../support/fake_auth_repository.dart';
 import '../support/fake_external_page_repository.dart';
 import '../support/fake_handshake_repository.dart';
+import '../support/fake_signed_in_session.dart';
+import '../support/search_screen_fixtures.dart';
 import '../support/fake_token_store.dart';
 import '../support/manual_refresh_scheduler.dart';
 
@@ -328,7 +332,82 @@ void main() {
       expect(subscription.read().value, same(page));
     });
   });
+
+  test('CF17: la página de A que llega tras cerrar sesion, antes de la '
+      'reconstruccion, no fusiona carátulas', () async {
+    FakeSignedInSession.userId = 'user-a';
+    final Map<String, dynamic> json = localTrackRowFixture();
+    (json['track'] as Map<String, dynamic>)['artwork'] = <String, dynamic>{
+      'artwork_id': 'art-of-a',
+      'state': 'pending',
+    };
+    final _GatedGenreRepository repository = _GatedGenreRepository(
+      ExternalPageSuccess<ExternalGenrePage>(
+        ExternalGenrePage(
+          genre: 'rock',
+          tracks: <ExternalPageTrack>[
+            ExternalPageTrackOnServer(TrackListItemResponse.fromJson(json)),
+          ],
+          externalStatus: ExternalStatus.ok,
+        ),
+      ),
+    );
+    final ProviderContainer container = ProviderContainer(
+      overrides: [
+        sessionControllerProvider.overrideWith(FakeSignedInSession.new),
+        externalPageRepositoryProvider.overrideWithValue(repository),
+      ],
+    );
+    addTearDown(container.dispose);
+    final ProviderSubscription<
+      AsyncValue<ExternalPageResult<ExternalGenrePage>>
+    >
+    subscription = container.listen(
+      externalGenrePageProvider('rock'),
+      (_, _) {},
+    );
+    addTearDown(subscription.close);
+    await Future<void>.delayed(Duration.zero);
+    expect(repository.gate.isCompleted, false);
+
+    // Sin leer el proveedor entre medias: la reconstrucción sigue pendiente y
+    // `ref.mounted` sigue siendo true.
+    (container.read(sessionControllerProvider.notifier) as FakeSignedInSession)
+        .signInAs(null);
+    repository.gate.complete();
+    await Future<void>.delayed(Duration.zero);
+    await Future<void>.delayed(Duration.zero);
+
+    expect(container.read(artworkStoreProvider).containsKey('art-of-a'), false);
+  });
 }
+
+/// Género cuya primera respuesta no sale hasta que la prueba abre [gate]; la
+/// reconstrucción posterior (otra sesión) recibe un fallo, para que no deje
+/// carátulas en el almacén por su cuenta.
+class _GatedGenreRepository extends FakeExternalPageRepository {
+  _GatedGenreRepository(ExternalPageResult<ExternalGenrePage> result)
+    : super(genreResult: result);
+
+  final Completer<void> gate = Completer<void>();
+  bool _gated = false;
+
+  @override
+  Future<ExternalPageResult<ExternalGenrePage>> genre({
+    required String baseUrl,
+    required String genre,
+  }) async {
+    if (_gated) {
+      return const ExternalPageFailure<ExternalGenrePage>(
+        ExternalPageError.network,
+      );
+    }
+    _gated = true;
+    await gate.future;
+    return genreResult!;
+  }
+}
+
 /// Género cuya primera lectura es inmediata y las siguientes se resuelven a
 /// mano, en el orden que la prueba quiera.
 class _QueuedGenreRepository extends FakeExternalPageRepository {
