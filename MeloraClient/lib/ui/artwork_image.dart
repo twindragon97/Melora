@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../app/theme/app_colors.dart';
 import '../app/theme/app_gradients.dart';
 import '../app/theme/app_typography.dart';
+import '../data/api/artwork_bytes_client.dart';
 import '../domain/artwork.dart';
 import '../domain/server_artwork.dart';
 import '../state/artwork_providers.dart';
@@ -239,6 +240,16 @@ const Duration artworkFadeDuration = Duration(milliseconds: 200);
 /// Clave de la capa del BlurHash; las pruebas y C6 la usan para localizarla.
 const Key blurhashLayerKey = ValueKey<String>('artwork-blurhash-layer');
 
+/// Intentos de pedir los bytes de una portada por ciclo de vida de su estado
+/// (§3.6): una `pending` sin canal, o un fallo de una `available`.
+const int kArtworkMaxFetchTries = 3;
+
+/// Con el canal abierto, la única petición de respaldo de una `pending` (§3.6).
+const Duration kArtworkBackupRequestDelay = Duration(seconds: 5);
+
+/// Espera de un reintento cuando el fallo no trae `Retry-After`.
+const Duration kArtworkRetryDefaultWait = Duration(seconds: 5);
+
 /// BlurHash ya convertidos en imagen, por cadena. Son 32 x 32 px y se
 /// conservan para que una portada que reaparece lo haga sin parpadeo.
 final Map<String, ui.Image> _blurhashImages = <String, ui.Image>{};
@@ -264,6 +275,33 @@ class _ServerCoverState extends ConsumerState<_ServerCover> {
   bool _shimmerDelayElapsed = false;
   bool _shimmerExpired = false;
 
+  // Petición de bytes y reintentos (§3.6, C7). Todo se decide en
+  // `_requestIfNeeded`, que `build` llama tras guardar las entradas; los
+  // temporizadores solo reconstruyen.
+  ArtworkLoader? _loader;
+  ArtworkProfile? _profile;
+  ServerArtwork? _artwork;
+  bool _isChannelOpen = false;
+
+  /// Cuenta de reintentos; la lleva el proveedor para que un reintento no sea
+  /// «el mismo» y `Image` lo resuelva de nuevo. La primera carga es la 0, igual
+  /// que la de quien precarga con un `ArtworkImageProvider` sin generación.
+  int _loadGeneration = 0;
+  bool _hasRequested = false;
+  int _failureHandledGeneration = -1;
+  int _tries = 0;
+
+  /// Hay una petición en curso o ya llegó la imagen: no se lanza otra.
+  bool _isLoading = false;
+
+  /// Tras el primer fallo el brillo no vuelve (§3.6): lo apaga el 404.
+  bool _hasFailed = false;
+  bool _isBackupElapsed = false;
+  String? _entryKey;
+  String? _loadedEntryKey;
+  Timer? _backupTimer;
+  Timer? _retryTimer;
+
   @override
   void initState() {
     super.initState();
@@ -276,6 +314,7 @@ class _ServerCoverState extends ConsumerState<_ServerCover> {
     // Una fila reciclada para otra portada empieza su propia ventana.
     if (oldWidget.image.artworkId != widget.image.artworkId) {
       _startShimmerWindow();
+      _resetRequests();
     }
   }
 
@@ -283,7 +322,100 @@ class _ServerCoverState extends ConsumerState<_ServerCover> {
   void dispose() {
     _shimmerShowTimer?.cancel();
     _shimmerStopTimer?.cancel();
+    _backupTimer?.cancel();
+    _retryTimer?.cancel();
     super.dispose();
+  }
+
+  void _resetRequests() {
+    _backupTimer?.cancel();
+    _retryTimer?.cancel();
+    _backupTimer = null;
+    _retryTimer = null;
+    _loadGeneration = 0;
+    _hasRequested = false;
+    _failureHandledGeneration = -1;
+    _tries = 0;
+    _isLoading = false;
+    _hasFailed = false;
+    _isBackupElapsed = false;
+    _entryKey = null;
+    _loadedEntryKey = null;
+  }
+
+  /// Con el canal abierto una `pending` solo hace la petición de respaldo; sin
+  /// canal hace *fetch-through* con tope de intentos.
+  int get _maxTries =>
+      _artwork?.state == ServerArtworkState.pending && _isChannelOpen
+      ? 1
+      : kArtworkMaxFetchTries;
+
+  /// Lanza la carga si toca. Se llama desde `build`, así que solo cambia
+  /// campos: la carga arranca en este mismo fotograma y una portada ya
+  /// cacheada en memoria sale síncrona.
+  void _requestIfNeeded() {
+    final ServerArtwork? artwork = _artwork;
+    if (artwork == null || _loader == null || _profile == null) return;
+    final bool isPending = artwork.state == ServerArtworkState.pending;
+    if (!isPending && artwork.state != ServerArtworkState.available) return;
+    if (isPending && artwork.urlTemplate == null) return;
+    if (_isLoading || _retryTimer != null || _tries >= _maxTries) return;
+    if (isPending && _isChannelOpen && !_isBackupElapsed) {
+      _backupTimer ??= Timer(kArtworkBackupRequestDelay, () {
+        _backupTimer = null;
+        if (!mounted) return;
+        setState(() => _isBackupElapsed = true);
+      });
+      return;
+    }
+    if (_hasRequested) _loadGeneration++;
+    _hasRequested = true;
+    _tries++;
+    _isLoading = true;
+    _loadedEntryKey = _entryKey;
+  }
+
+  /// Un ticket nuevo o un cambio de estado es información nueva: vuelve a
+  /// valer el cupo de intentos y se quita la espera de un reintento viejo.
+  void _syncEntry(ServerArtwork? artwork) {
+    final String? key = artwork == null
+        ? null
+        : '${artwork.state.name}|${artwork.urlTemplate}';
+    if (key == _entryKey) return;
+    _entryKey = key;
+    _tries = 0;
+    _retryTimer?.cancel();
+    _retryTimer = null;
+  }
+
+  void _onLoadFailed(int generation, Object error) {
+    if (!mounted || generation != _loadGeneration) return;
+    final ArtworkLoadResult? result = error is ArtworkLoadException
+        ? error.result
+        : null;
+    setState(() {
+      _hasFailed = true;
+      _isLoading = false;
+      if (_loadedEntryKey != _entryKey) {
+        // Fallaron con una URL o un estado que ya no son los vigentes.
+        _tries = 0;
+        return;
+      }
+      if (result is ArtworkUnavailable) {
+        _tries = kArtworkMaxFetchTries;
+        return;
+      }
+      if (_tries >= _maxTries) return;
+      final Duration wait = switch (result) {
+        ArtworkPending(:final Duration retryAfter) => retryAfter,
+        ArtworkRateLimited(:final Duration retryAfter) => retryAfter,
+        _ => kArtworkRetryDefaultWait,
+      };
+      _retryTimer = Timer(wait, () {
+        _retryTimer = null;
+        if (mounted) setState(() {});
+      });
+    });
   }
 
   void _startShimmerWindow() {
@@ -329,6 +461,16 @@ class _ServerCoverState extends ConsumerState<_ServerCover> {
       ),
     );
     _syncBlurhash(artwork?.blurhash);
+    _artwork = artwork;
+    _loader = ref.watch(artworkLoaderProvider);
+    _profile = pickArtworkProfile(
+      ref.watch(artworkProfilesProvider),
+      image.size,
+      MediaQuery.devicePixelRatioOf(context),
+    );
+    _isChannelOpen = ref.watch(isArtworkChannelOpenProvider);
+    _syncEntry(artwork);
+    _requestIfNeeded();
     return image._frame(
       image._stack(blurhash: _blurhash, cover: _cover(context, artwork)),
     );
@@ -344,24 +486,28 @@ class _ServerCoverState extends ConsumerState<_ServerCover> {
     // Sin movimiento reducido y con BlurHash, lo que aún no ha llegado brilla.
     final bool isShimmerWindowOpen =
         _shimmerDelayElapsed && !_shimmerExpired;
-    final Widget? shimmer = reduceMotion || !isShimmerWindowOpen
+    final Widget? shimmer = reduceMotion || !isShimmerWindowOpen || _hasFailed
         ? null
         : _shimmer(artwork.blurhash);
-    if (artwork.state == ServerArtworkState.pending) return shimmer;
-    if (artwork.state != ServerArtworkState.available) return null;
-    final ArtworkLoader? loader = ref.watch(artworkLoaderProvider);
-    final ArtworkProfile? profile = pickArtworkProfile(
-      ref.watch(artworkProfilesProvider),
-      widget.image.size,
-      MediaQuery.devicePixelRatioOf(context),
-    );
+    final bool isPending = artwork.state == ServerArtworkState.pending;
+    if (isPending && !_hasRequested) return shimmer;
+    if (!isPending && artwork.state != ServerArtworkState.available) {
+      return null;
+    }
+    final ArtworkLoader? loader = _loader;
+    final ArtworkProfile? profile = _profile;
     if (loader == null || profile == null) return shimmer;
 
+    final int generation = _loadGeneration;
     return Image(
+      // Un reintento es una carga nueva: sin la clave, `Image` conservaría el
+      // error del intento anterior.
+      key: ValueKey<int>(generation),
       image: ArtworkImageProvider(
         artworkId: artwork.artworkId,
         profile: profile.name,
         loader: loader,
+        loadGeneration: generation,
       ),
       fit: BoxFit.cover,
       gaplessPlayback: true,
@@ -378,10 +524,18 @@ class _ServerCoverState extends ConsumerState<_ServerCover> {
             if (wasSynchronouslyLoaded || reduceMotion) return child;
             return _FadeIn(child: child);
           },
-      // Un fallo deja el BlurHash quieto, sin volver a las iniciales (D-246.3).
+      // Un fallo deja el BlurHash quieto, sin volver a las iniciales (D-246.3),
+      // y programa el reintento.
       errorBuilder:
-          (BuildContext context, Object error, StackTrace? stackTrace) =>
-              const SizedBox.shrink(),
+          (BuildContext context, Object error, StackTrace? stackTrace) {
+            if (_failureHandledGeneration != generation) {
+              _failureHandledGeneration = generation;
+              WidgetsBinding.instance.addPostFrameCallback(
+                (_) => _onLoadFailed(generation, error),
+              );
+            }
+            return const SizedBox.shrink();
+          },
     );
   }
 }

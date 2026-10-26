@@ -105,8 +105,12 @@ class _FakeChannelController extends RealtimeChannelController {
   @override
   Stream<RealtimeEvent> get events => controller.stream;
 
+  static RealtimeConnectionState initial = const RealtimeStopped();
+
   @override
-  RealtimeConnectionState build() => const RealtimeStopped();
+  RealtimeConnectionState build() => initial;
+
+  void setConnection(RealtimeConnectionState next) => state = next;
 }
 
 /// La sesión de la raíz: servidor con los perfiles que anunció el handshake.
@@ -145,6 +149,11 @@ class _Harness {
 
   void emit(RealtimeEvent event) =>
       _FakeChannelController.controller.add(event);
+
+  void setChannel(RealtimeConnectionState next) =>
+      (container.read(realtimeChannelControllerProvider.notifier)
+              as _FakeChannelController)
+          .setConnection(next);
 }
 
 /// Observa la sincronización como lo hace `MeloraApp`, dentro de un
@@ -195,7 +204,11 @@ Future<_Harness> _mount(
   required Widget child,
   bool disableAnimations = false,
   DateTime Function()? now,
+  bool channelOpen = false,
 }) async {
+  _FakeChannelController.initial = channelOpen
+      ? const RealtimeOpen()
+      : const RealtimeStopped();
   tester.view.devicePixelRatio = 1.0;
   addTearDown(tester.view.resetDevicePixelRatio);
   _FakeChannelController.controller =
@@ -296,7 +309,12 @@ void main() {
 
   testWidgets('1. escalera: iniciales, BlurHash, brillo a 300 ms y portada '
       'con fundido', (WidgetTester tester) async {
-    final _Harness h = await _mount(tester, child: _cover(_idA));
+    // Con el canal abierto una `pending` espera el evento (§3.6).
+    final _Harness h = await _mount(
+      tester,
+      child: _cover(_idA),
+      channelOpen: true,
+    );
     h.store.merge(_artwork(_idA, ServerArtworkState.pending));
     await _tick(tester);
 
@@ -371,6 +389,7 @@ void main() {
         tester,
         child: _cover(_idA),
         disableAnimations: disable,
+        channelOpen: true,
       );
       h.store.merge(
         _artwork(_idA, ServerArtworkState.pending, blurhash: _blurhash),
@@ -523,5 +542,158 @@ void main() {
     await tester.runAsync(() => loader.load(_idB, 'p1'));
     expect(h.client.urls, hasLength(2), reason: 'a los 5 s sí');
     expect(File('${_cacheDirectory.path}/$_idA-p1').existsSync(), isTrue);
+  });
+
+  group('7. peticion de bytes y reintentos (CF1, R-H1, R-H2)', () {
+    const ArtworkLoadResult pending5 = ArtworkPending(Duration(seconds: 5));
+    DateTime clock = DateTime.utc(2026, 10, 26, 10);
+
+    setUp(() => clock = DateTime.utc(2026, 10, 26, 10));
+
+    /// El reloj del cargador (`Retry-After`) avanza junto al falso.
+    Future<void> advance(WidgetTester tester, Duration by) async {
+      clock = clock.add(by);
+      await _tick(tester, by);
+    }
+
+    Future<_Harness> mountCover(
+      WidgetTester tester, {
+      bool channelOpen = false,
+      Widget? child,
+    }) => _mount(
+      tester,
+      child: child ?? _cover(_idA),
+      now: () => clock,
+      channelOpen: channelOpen,
+    );
+
+    testWidgets('sin canal, una pending pide los bytes, reintenta a los 5 s '
+        'y para a los 3 intentos', (WidgetTester tester) async {
+      final _Harness h = await mountCover(tester);
+      h.client.respond = (_) => pending5;
+      h.store.merge(
+        _artwork(_idA, ServerArtworkState.pending, blurhash: _blurhash),
+      );
+      await _tick(tester);
+      expect(h.client.urls, hasLength(1), reason: 'pide sin esperar al evento');
+
+      await advance(tester, const Duration(seconds: 4));
+      expect(h.client.urls, hasLength(1), reason: 'a los 4 s aun no');
+      await advance(tester, const Duration(seconds: 1));
+      expect(h.client.urls, hasLength(2), reason: 'a los 5 s, segundo intento');
+      await advance(tester, const Duration(seconds: 5));
+      expect(h.client.urls, hasLength(3), reason: 'tercer intento');
+      await advance(tester, const Duration(seconds: 30));
+      expect(h.client.urls, hasLength(3), reason: 'tope de 3 intentos');
+      expect(_blurhashLayer, findsOneWidget, reason: 'el BlurHash se queda');
+    });
+
+    testWidgets('con canal abierto, una pending hace una sola peticion a los '
+        '5 s', (WidgetTester tester) async {
+      final _Harness h = await mountCover(tester, channelOpen: true);
+      h.client.respond = (_) => pending5;
+      h.store.merge(_artwork(_idA, ServerArtworkState.pending));
+      await _tick(tester);
+      await advance(tester, const Duration(milliseconds: 4900));
+      expect(h.client.urls, isEmpty, reason: 'espera al evento');
+
+      await advance(tester, const Duration(milliseconds: 200));
+      expect(h.client.urls, hasLength(1), reason: 'respaldo a los 5 s');
+      await advance(tester, const Duration(seconds: 60));
+      expect(h.client.urls, hasLength(1), reason: 'una sola, sin reintento');
+    });
+
+    testWidgets('al pasar a available por el almacen o por el canal, carga '
+        'enseguida', (WidgetTester tester) async {
+      final _Harness h = await mountCover(tester, channelOpen: true);
+      h.store.merge(_artwork(_idA, ServerArtworkState.pending));
+      await _tick(tester);
+      expect(h.client.urls, isEmpty);
+
+      h.emit(
+        ArtworkChangedEvent(<ServerArtwork>[
+          _artwork(_idA, ServerArtworkState.available),
+        ]),
+      );
+      await _tick(tester);
+      expect(h.client.urls, hasLength(1));
+      expect(_paintedCover, findsOneWidget);
+    });
+
+    testWidgets('un 429 reintenta tras Retry-After y pinta la portada', (
+      WidgetTester tester,
+    ) async {
+      final _Harness h = await mountCover(tester);
+      h.client.respond = (_) => const ArtworkRateLimited(Duration(seconds: 7));
+      h.store.merge(
+        _artwork(_idA, ServerArtworkState.available, blurhash: _blurhash),
+      );
+      await _tick(tester);
+      expect(h.client.urls, hasLength(1));
+      h.client.respond = (_) => ArtworkBytes(_png);
+
+      await advance(tester, const Duration(seconds: 6));
+      expect(h.client.urls, hasLength(1), reason: 'a los 6 s aun no');
+      expect(_blurhashLayer, findsOneWidget);
+      await advance(tester, const Duration(seconds: 1));
+      expect(h.client.urls, hasLength(2), reason: 'a los 7 s reintenta');
+      expect(_paintedCover, findsOneWidget);
+    });
+
+    testWidgets('un ticket renovado tras un fallo recarga sin esperar', (
+      WidgetTester tester,
+    ) async {
+      final _Harness h = await mountCover(tester);
+      h.client.respond = (_) => const ArtworkUnauthorized();
+      h.store.merge(_artwork(_idA, ServerArtworkState.available));
+      await _tick(tester);
+      expect(h.client.urls, hasLength(1));
+      expect(h.client.urls.single, contains('ticket=t1'));
+
+      h.client.respond = (_) => ArtworkBytes(_png);
+      h.emit(
+        ArtworkChangedEvent(<ServerArtwork>[
+          _artwork(_idA, ServerArtworkState.available, ticket: 2),
+        ]),
+      );
+      await _tick(tester);
+      expect(h.client.urls, hasLength(2), reason: 'sin esperar al reintento');
+      expect(h.client.urls.last, contains('ticket=t2'));
+      expect(_paintedCover, findsOneWidget);
+    });
+
+    testWidgets('al desmontar se cancelan los reintentos', (
+      WidgetTester tester,
+    ) async {
+      final _Harness h = await mountCover(tester);
+      h.client.respond = (_) => pending5;
+      h.store.merge(_artwork(_idA, ServerArtworkState.pending));
+      await _tick(tester);
+      expect(h.client.urls, hasLength(1));
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await advance(tester, const Duration(seconds: 30));
+      expect(h.client.urls, hasLength(1));
+    });
+
+    testWidgets('un reintento no reinicia el brillo', (
+      WidgetTester tester,
+    ) async {
+      final _Harness h = await mountCover(tester);
+      h.client.respond = (_) => const ArtworkPending(Duration(seconds: 2));
+      h.store.merge(
+        _artwork(_idA, ServerArtworkState.pending, blurhash: _blurhash),
+      );
+      await _tick(tester);
+      expect(h.client.urls, hasLength(1));
+
+      // El segundo intento queda en vuelo dentro de la ventana de 0,3 a 5 s.
+      h.client.respond = (_) => Completer<ArtworkLoadResult>().future;
+      await advance(tester, const Duration(seconds: 2));
+      expect(h.client.urls, hasLength(2));
+      await advance(tester, const Duration(milliseconds: 500));
+      expect(_shimmer, findsNothing, reason: 'el 404 lo apago');
+      expect(_blurhashLayer, findsOneWidget);
+    });
   });
 }

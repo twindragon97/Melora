@@ -8,9 +8,11 @@
 /// - No hay sondeo por carátula en ningún sitio.
 ///
 /// **Sin canal** (cerrado, o un usuario sin permiso de descargas, §1.10) este
-/// provider no hace nada, y no hace falta: el *fetch-through* de
-/// `ArtworkLoader` (C3) cubre la llegada pidiendo la imagen en el momento y
-/// respetando `Retry-After`.
+/// provider no hace nada, y no hace falta: el *fetch-through* lo hace cada
+/// portada en `_ServerCoverState` (`ui/artwork_image.dart`), que pide los
+/// bytes aunque esté `pending` (hasta 3 intentos, esperando `Retry-After`) y,
+/// con el canal abierto, una sola vez a los 5 s. `ArtworkLoader` (C3) solo
+/// sirve la petición y retiene la respuesta mientras dure `Retry-After`.
 ///
 /// Es perezoso, como `downloadSyncStoreProvider`: algo debe observarlo para
 /// que escuche (lo cablean las pantallas, CW1-CW3).

@@ -124,7 +124,8 @@ Future<ProviderContainer> _pumpPending(
 }) async {
   final ProviderContainer container = _container(
     _artwork(ServerArtworkState.pending, hash: hash),
-    _FakeLoader(() => ArtworkBytes(_png)),
+    // Una `pending` pide los bytes (§3.6); aqui la peticion queda en vuelo.
+    _FakeLoader(() => Completer<ArtworkLoadResult>().future),
   );
   await tester.pumpWidget(
     _wrap(
@@ -283,7 +284,7 @@ void main() {
       const String otherId = '99999999-2222-3333-4444-555555555555';
       final ProviderContainer container = _container(
         _artwork(ServerArtworkState.pending),
-        _FakeLoader(() => ArtworkBytes(_png)),
+        _FakeLoader(() => Completer<ArtworkLoadResult>().future),
       );
       container
           .read(artworkStoreProvider.notifier)
@@ -399,7 +400,7 @@ void main() {
     ) async {
       final ProviderContainer container = _container(
         _artwork(ServerArtworkState.pending),
-        _FakeLoader(() => ArtworkBytes(_png)),
+        _FakeLoader(() => Completer<ArtworkLoadResult>().future),
       );
       await tester.pumpWidget(
         _wrap(

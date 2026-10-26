@@ -165,8 +165,11 @@ void main() {
     testWidgets('pending con BlurHash: BlurHash en lugar de las iniciales', (
       tester,
     ) async {
+      final _FakeLoader loader = _FakeLoader(
+        (_, _) => const ArtworkPending(Duration(seconds: 5)),
+      );
       final ProviderContainer container = _container(
-        loader: _FakeLoader(_okPng),
+        loader: loader,
         artwork: _artwork(ServerArtworkState.pending),
       );
       await tester.pumpWidget(_wrap(container, _cover));
@@ -174,7 +177,14 @@ void main() {
 
       expect(find.byKey(blurhashLayerKey), findsOneWidget);
       expect(find.text('GR'), findsNothing);
-      expect(find.byType(Image), findsNothing);
+      expect(loader.requestedProfiles, hasLength(1), reason: 'pide los bytes');
+      expect(
+        find.byWidgetPredicate(
+          (Widget w) => w is RawImage && w.key != blurhashLayerKey,
+        ),
+        findsNothing,
+        reason: 'el 404 deja el BlurHash, sin portada',
+      );
     });
 
     testWidgets('available: BlurHash primero y luego la portada con fundido', (

@@ -7,7 +7,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../data/api/artwork_bytes_client.dart';
 import '../domain/server_artwork.dart';
 import '../ui/artwork_provider.dart';
+import '../data/api/realtime_channel.dart';
+import 'artwork_realtime_sync.dart';
 import 'artwork_store.dart';
+import 'realtime_channel_controller.dart';
 import 'session_controller.dart';
 
 /// Perfiles de carátula que publicó el handshake del servidor de la sesión
@@ -22,6 +25,15 @@ final Provider<List<ArtworkProfile>> artworkProfilesProvider =
         ),
       );
     });
+
+/// `true` si `artwork.changed` está llegando: el canal está abierto **y** la
+/// sincronización de carátulas lo escucha. Sin ella los eventos no alcanzan el
+/// almacén, así que esperarlos no tiene sentido y la portada pide sus bytes
+/// (§3.6). Tampoco arranca el canal: solo lo lee si ya existe.
+final Provider<bool> isArtworkChannelOpenProvider = Provider<bool>((Ref ref) {
+  if (!ref.exists(artworkRealtimeSyncProvider)) return false;
+  return ref.watch(realtimeChannelControllerProvider) is RealtimeOpen;
+});
 
 /// Caché en disco de bytes, abierta una vez por conjunto de perfiles. Es un
 /// proveedor aparte porque abrir el directorio es asíncrono; mientras no está

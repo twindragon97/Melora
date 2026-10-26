@@ -277,8 +277,8 @@ class ArtworkLoader {
 // ImageProvider
 // ---------------------------------------------------------------------------
 
-/// Identidad: `(artworkId, profile, scale)`. El [loader] es dependencia, no
-/// identidad, y la URL ni aparece.
+/// Identidad: `(artworkId, profile, scale, loadGeneration)`. El [loader] es
+/// dependencia, no identidad, y la URL ni aparece.
 @immutable
 class ArtworkImageProvider extends ImageProvider<ArtworkImageProvider> {
   const ArtworkImageProvider({
@@ -286,12 +286,18 @@ class ArtworkImageProvider extends ImageProvider<ArtworkImageProvider> {
     required this.profile,
     required this.loader,
     this.scale = 1.0,
+    this.loadGeneration = 0,
   });
 
   final String artworkId;
   final String profile;
   final ArtworkLoader loader;
   final double scale;
+
+  /// Quien reintenta tras un fallo la incrementa: sin ella el proveedor sería
+  /// igual al anterior y `Image` no volvería a resolverlo. La identidad en
+  /// disco sigue siendo `(artworkId, profile)`.
+  final int loadGeneration;
 
   @override
   Future<ArtworkImageProvider> obtainKey(ImageConfiguration configuration) =>
@@ -329,11 +335,13 @@ class ArtworkImageProvider extends ImageProvider<ArtworkImageProvider> {
       other is ArtworkImageProvider &&
       other.artworkId == artworkId &&
       other.profile == profile &&
-      other.scale == scale;
+      other.scale == scale &&
+      other.loadGeneration == loadGeneration;
 
   @override
-  int get hashCode => Object.hash(artworkId, profile, scale);
+  int get hashCode => Object.hash(artworkId, profile, scale, loadGeneration);
 
   @override
-  String toString() => 'ArtworkImageProvider($artworkId, $profile, $scale)';
+  String toString() =>
+      'ArtworkImageProvider($artworkId, $profile, $scale, $loadGeneration)';
 }
