@@ -33,7 +33,7 @@ from melora.identity.session_validation import AuthenticatedSession
 from melora.interfaces.http.artwork_serving import ArtworkServing
 from melora.interfaces.http.authentication import require_session
 from melora.interfaces.http.capability import requires_permission
-from melora.interfaces.http.download_artwork import sign_downloads_event
+from melora.interfaces.http.download_artwork import sign_artwork_changed, sign_downloads_event
 from melora.platform.errors import DatabaseUnavailableError
 from melora.realtime.event_stream import (
     MIN_TTL_FOR_SNAPSHOT_SECONDS,
@@ -43,7 +43,7 @@ from melora.realtime.event_stream import (
     envelope_json,
     supervise_event_stream,
 )
-from melora.realtime.hub import DOWNLOADS_CHANGED, DOWNLOADS_SNAPSHOT, HubRegistry
+from melora.realtime.hub import ARTWORK_CHANGED, DOWNLOADS_CHANGED, DOWNLOADS_SNAPSHOT, HubRegistry
 from melora.realtime.stream_registry import (
     MAX_STREAMS_PER_PROCESS,
     MAX_STREAMS_PER_USER,
@@ -65,12 +65,14 @@ def _signed_for_stream(
     del delta siguiente, así que nunca se firma en el sitio. Sin llavero el stream sigue:
     las filas salen sin URL y el cliente recurre a la renovación (§1.8).
     """
-    if artwork is None or frame.type not in _ROW_FRAME_TYPES:
+    if artwork is None or (frame.type not in _ROW_FRAME_TYPES and frame.type != ARTWORK_CHANGED):
         return frame
     try:
         signer = artwork.signer_for(session)
     except DatabaseUnavailableError:
         return frame
+    if frame.type == ARTWORK_CHANGED:
+        return StreamFrame(frame.type, sign_artwork_changed(frame.data, signer))
     return StreamFrame(frame.type, sign_downloads_event(frame.data, signer))
 
 

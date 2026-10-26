@@ -138,7 +138,9 @@ class _HubsThatVanished:
     def __init__(self) -> None:
         self.queue: StreamQueue | None = None
 
-    async def subscribe(self, user_id: uuid.UUID, subscriber: Subscriber) -> None:
+    async def subscribe(
+        self, user_id: uuid.UUID, subscriber: Subscriber, session_id: uuid.UUID | None = None
+    ) -> None:
         self.queue = subscriber  # type: ignore[assignment]
 
     async def resend_snapshot(self, user_id: uuid.UUID, subscriber: Subscriber) -> bool:

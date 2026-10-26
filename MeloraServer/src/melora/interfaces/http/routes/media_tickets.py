@@ -40,6 +40,7 @@ from melora.interfaces.http.authentication import require_session
 from melora.interfaces.http.authorization import require_permission
 from melora.interfaces.http.capability import requires_session_only
 from melora.interfaces.http.problem_json import problem_response
+from melora.media.artwork_interest import ArtworkInterest, needs_interest
 from melora.media.artwork_states import ArtworkStates, ArtworkWireStatus
 from melora.media.playable_assets import PlayableAssets
 from melora.media.profiles import DEFAULT_PLAYBACK_PROFILE, PLAYBACK_PROFILES
@@ -175,6 +176,7 @@ def build_media_tickets_router(
     keyring_provider: Callable[[], Keyring],
     *,
     clock: Callable[[], datetime] | None = None,
+    interest: ArtworkInterest | None = None,
 ) -> APIRouter:
     """`keyring_provider` es una función y no el llavero: se resuelve al primer
     uso, no al construir la app (ver `app.py:_lazy_keyring`).
@@ -226,6 +228,17 @@ def build_media_tickets_router(
             keyring = keyring_or_unavailable(request_id)
             if isinstance(keyring, JSONResponse):
                 return keyring
+            if interest is not None:
+                # Un id desconocido sale `pending` sin BlurHash (L1), así que también se anota.
+                interest.register(
+                    session.session_id,
+                    [
+                        artwork_id
+                        for artwork_id in artwork_ids
+                        if (status := statuses.get(artwork_id)) is None
+                        or needs_interest(status.state, status.blurhash)
+                    ],
+                )
             now = now_utc()
             artworks: list[dict[str, object]] = []
             for artwork_id in artwork_ids:

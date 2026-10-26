@@ -46,16 +46,22 @@ import logging
 import random
 import time
 import uuid
-from collections.abc import Awaitable, Callable, Collection, Mapping
+from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Protocol
 
 from melora.acquisition.models import JobPhase, JobState
 from melora.acquisition.progress_projection import project_job_progress
 from melora.realtime.downloads_delta import RowBody, RowKey, compute_delta
-from melora.realtime.listener import ProgressNotice
+from melora.media.artwork_interest import ArtworkInterest
+from melora.realtime.listener import ArtworkChange, ProgressNotice
 
 logger = logging.getLogger(__name__)
+
+#: Elementos por evento `artwork.changed` (spec m27 §2.5): ~450 B cada uno, muy por debajo del
+#: tope de 64 KiB del cliente.
+ARTWORK_ITEMS_PER_EVENT = 50
+_FINAL_ARTWORK_STATES = frozenset({"available", "unavailable"})
 
 MIN_INTERVAL_SECONDS = 0.25
 # Tras un fallo de lectura (base caída) la espera crece desde aquí hasta el
@@ -70,6 +76,8 @@ MAX_CONCURRENT_HUB_READS = 4
 DOWNLOADS_CHANGED = "downloads.changed"
 DOWNLOADS_SNAPSHOT = "downloads.snapshot"
 DOWNLOAD_PROGRESS = "download.progress"
+#: Efímero y sin repetición (ADR-0009, enmienda): quien lo pierde recurre a la renovación.
+ARTWORK_CHANGED = "artwork.changed"
 
 Clock = Callable[[], float]
 Sleep = Callable[[float], Awaitable[None]]
@@ -448,6 +456,10 @@ class HubRegistry:
     _notice_pending: bool = False
     _last_check_at: float | None = None
     _checker: "asyncio.Task[None] | None" = None
+    #: Quién espera qué carátula; sin él `artwork.changed` no se entrega a nadie.
+    interest: ArtworkInterest | None = None
+    #: Streams abiertos por sesión, para entregar `artwork.changed` sólo a la sesión interesada.
+    _streams_by_session: dict[uuid.UUID, list[Subscriber]] = field(default_factory=dict)
 
     def __len__(self) -> int:
         return len(self._hubs)
@@ -455,7 +467,12 @@ class HubRegistry:
     def hub_of(self, user_id: uuid.UUID) -> UserHub | None:
         return self._hubs.get(user_id)
 
-    async def subscribe(self, user_id: uuid.UUID, subscriber: Subscriber) -> UserHub:
+    async def subscribe(
+        self,
+        user_id: uuid.UUID,
+        subscriber: Subscriber,
+        session_id: uuid.UUID | None = None,
+    ) -> UserHub:
         """Da de alta un stream y le entrega su `downloads.snapshot` (ver
         `UserHub.subscribe`). Si la lectura falla, la excepción sale y no queda
         ni suscriptor ni hub.
@@ -481,6 +498,8 @@ class HubRegistry:
         except BaseException:
             self._close_if_idle(user_id, hub)
             raise
+        if session_id is not None:
+            self._streams_by_session.setdefault(session_id, []).append(subscriber)
         return hub
 
     async def resend_snapshot(self, user_id: uuid.UUID, subscriber: Subscriber) -> bool:
@@ -496,6 +515,7 @@ class HubRegistry:
     def unsubscribe(self, user_id: uuid.UUID, subscriber: Subscriber) -> None:
         """Al irse el último suscriptor se descartan el hub y su último estado.
         Idempotente: darse de baja dos veces no hace nada la segunda."""
+        self._forget_stream(subscriber)
         hub = self._hubs.get(user_id)
         if hub is None or not hub.remove_subscriber(subscriber):
             return
@@ -514,6 +534,57 @@ class HubRegistry:
         """Aviso `melora_progress` ya validado por el listener."""
         for hub in tuple(self._hubs.values()):
             hub.deliver_progress(notice)
+
+    def notify_artwork_changes(self, changes: Sequence[ArtworkChange]) -> None:
+        """Lote de carátulas releídas (S11a). Síncrono: lo llama el listener.
+
+        Cada sesión recibe **sólo** los ids que anotó (el pedido o su superviviente), con el id
+        anotado como `artwork_id` —es el que el cliente tiene— y el estado de la superviviente.
+        Los elementos van sin URL: cada stream firma los suyos con su usuario y su sesión
+        (`routes/events.py`). Un estado definitivo borra la anotación. Una sesión sin stream
+        abierto conserva la suya hasta que caduque: el aviso se pierde, la renovación lo cubre.
+        """
+        interest = self.interest
+        if interest is None or not changes or not self._streams_by_session:
+            return
+        ids = {i for change in changes for i in (change.requested_id, change.artwork_id)}
+        for session_id, matched in interest.sessions_matching(ids).items():
+            streams = self._streams_by_session.get(session_id)
+            if not streams:
+                continue
+            items: dict[uuid.UUID, dict[str, object]] = {}
+            for change in changes:
+                for artwork_id in {change.requested_id, change.artwork_id} & matched:
+                    items[artwork_id] = {
+                        "artwork_id": str(artwork_id),
+                        "state": change.state,
+                        "blurhash": change.blurhash,
+                        "url": None,
+                        "expires_at": None,
+                    }
+            interest.forget(
+                session_id,
+                [
+                    artwork_id
+                    for artwork_id, item in items.items()
+                    if item["state"] in _FINAL_ARTWORK_STATES
+                ],
+            )
+            elements = list(items.values())
+            for start in range(0, len(elements), ARTWORK_ITEMS_PER_EVENT):
+                event = HubEvent(
+                    type=ARTWORK_CHANGED,
+                    data={"items": elements[start : start + ARTWORK_ITEMS_PER_EVENT]},
+                )
+                for stream in tuple(streams):
+                    _deliver_to(stream, event)
+
+    def _forget_stream(self, subscriber: Subscriber) -> None:
+        for session_id, streams in tuple(self._streams_by_session.items()):
+            if subscriber in streams:
+                streams.remove(subscriber)
+            if not streams:
+                del self._streams_by_session[session_id]
 
     async def check_versions(self) -> bool:
         """Una consulta para todos los hubs conectados; marca sucio los que
@@ -542,6 +613,7 @@ class HubRegistry:
         for hub in self._hubs.values():
             self._closing.add(self._cancel_tracked(hub))
         self._hubs.clear()
+        self._streams_by_session.clear()
         pending = [task for task in (*self._closing, checker) if task is not None]
         for task in pending:
             try:

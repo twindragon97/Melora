@@ -70,6 +70,28 @@ def sign_downloads_event(data: Mapping[str, object], signer: ArtworkSigner) -> d
     return signed
 
 
+def sign_artwork_changed(data: Mapping[str, object], signer: ArtworkSigner) -> dict[str, object]:
+    """Copia de `artwork.changed` con la URL de cada elemento firmada para un stream (S11b).
+
+    El elemento que sale del *hub* no lleva URL; cada stream firma la suya con su usuario y su
+    sesión. Un elemento sin `artwork_id` válido se descarta en vez de firmarse.
+    """
+    items = data.get("items")
+    if not isinstance(items, list):
+        return dict(data)
+    signed: list[dict[str, object]] = []
+    for item in items:
+        if not isinstance(item, Mapping):
+            continue
+        try:
+            artwork_id = UUID(str(item["artwork_id"]))
+        except (KeyError, ValueError):
+            continue
+        url, expires_at = artwork_url_fields(artwork_id, str(item["state"]), signer)
+        signed.append({**item, "url": url, "expires_at": expires_at})
+    return {**data, "items": signed}
+
+
 def _signed_row(body: Mapping[str, object], signer: ArtworkSigner) -> dict[str, object]:
     snapshot = body.get("display_snapshot")
     if not isinstance(snapshot, Mapping):

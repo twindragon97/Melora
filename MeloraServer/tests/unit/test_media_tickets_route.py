@@ -79,11 +79,16 @@ def _app(
     artworks: _FakeArtworkStates | None = None,
     permissions: frozenset[Permission] = frozenset({Permission.PLAYBACK_USE}),
     keyring_provider=lambda: _KEYRING,
+    interest=None,
 ) -> FastAPI:
     app = FastAPI()
     app.include_router(
         build_media_tickets_router(  # type: ignore[arg-type]
-            assets, artworks or _FakeArtworkStates(), keyring_provider, clock=lambda: _NOW
+            assets,
+            artworks or _FakeArtworkStates(),
+            keyring_provider,
+            clock=lambda: _NOW,
+            interest=interest,
         )
     )
     app.state.permission_store = _FakePermissionStore(permissions)

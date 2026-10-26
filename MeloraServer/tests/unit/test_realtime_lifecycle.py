@@ -10,6 +10,7 @@ import pytest
 from fastapi import FastAPI
 
 from melora.interfaces.http.app import _close_services_on_shutdown
+from melora.media.artwork_interest import ArtworkInterest
 from melora.realtime.lifecycle import (
     RealtimeRuntime,
     run_queue_usage_monitor,
@@ -43,6 +44,7 @@ def _runtime(listener: Any, *, enabled: bool = True, usage: Any = None) -> Realt
         progress_cache=ProgressCache(),
         listener=listener,
         read_queue_usage=usage or read_queue_usage,
+        artwork_interest=ArtworkInterest(),
     )
 
 

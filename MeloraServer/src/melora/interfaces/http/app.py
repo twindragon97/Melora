@@ -622,6 +622,7 @@ def create_app(
             ingest=app.state.thumbnail_ingest,
             limiter=app.state.image_host_limiter,
         ),
+        interest=app.state.realtime.artwork_interest,
     )
     app.include_router(
         build_catalog_router(catalog_store, permission_store, app_engine, artwork=artwork_serving)
@@ -815,7 +816,10 @@ def create_app(
     )
     app.include_router(
         build_media_tickets_router(
-            PlayableAssets(app_engine), ArtworkStates(app_engine), keyring_provider
+            PlayableAssets(app_engine),
+            ArtworkStates(app_engine),
+            keyring_provider,
+            interest=app.state.realtime.artwork_interest,
         )
     )
     app.include_router(

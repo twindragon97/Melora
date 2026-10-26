@@ -140,7 +140,7 @@ async def run_event_stream(
         await asyncio.Event().wait()
     try:
         try:
-            await hubs.subscribe(user_id, queue)
+            await hubs.subscribe(user_id, queue, session_id=session_id)
         except Exception as exc:
             logger.warning("No se pudo dar de alta el stream de eventos (%s)", type(exc).__name__)
             yield _server_unavailable()

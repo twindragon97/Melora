@@ -23,6 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from melora.platform.config import Settings
 from melora.realtime.hub import DownloadsReader, HubRegistry
+from melora.media.artwork_interest import ArtworkInterest
 from melora.media.artwork_refs import ArtworkRefs
 from melora.realtime.listener import ProgressNotice, RealtimeListener, connect_with_app_role
 from melora.realtime.progress_cache import ProgressCache
@@ -47,6 +48,8 @@ class RealtimeRuntime:
     progress_cache: ProgressCache
     listener: RealtimeListener
     read_queue_usage: Callable[[], Awaitable[float]]
+    #: Interés por sesión en carátulas (S11b): lo anotan las respuestas, lo consume el hub.
+    artwork_interest: ArtworkInterest
     #: Hubs por usuario (S8b). `None` cuando quien construye no aporta lector.
     hubs: HubRegistry | None = None
 
@@ -62,7 +65,12 @@ def build_realtime_runtime(
     descargas del hub. Lo aporta `create_app` para que `realtime/` no importe
     `interfaces/`."""
     progress_cache = ProgressCache()
-    hubs = None if build_reader is None else HubRegistry(reader=build_reader(progress_cache))
+    artwork_interest = ArtworkInterest()
+    hubs = (
+        None
+        if build_reader is None
+        else HubRegistry(reader=build_reader(progress_cache), interest=artwork_interest)
+    )
 
     def on_progress(notice: ProgressNotice) -> None:
         # Un aviso que la caché rechaza (repetido, atrasado, salto inventado)
@@ -92,10 +100,12 @@ def build_realtime_runtime(
         on_downloads_changed=on_downloads_changed,
         on_progress=on_progress,
         on_reconnect=on_reconnect,
-        # El destino (`set_artwork_sink`) lo pone S11b; hasta entonces no se relee nada.
         read_artwork=ArtworkRefs(engine).resolve_for_artwork_ids,
     )
+    if hubs is not None:
+        listener.set_artwork_sink(hubs.notify_artwork_changes)
     return RealtimeRuntime(
+        artwork_interest=artwork_interest,
         enabled=enabled,
         progress_cache=progress_cache,
         listener=listener,

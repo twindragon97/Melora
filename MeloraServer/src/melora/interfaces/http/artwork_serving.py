@@ -20,6 +20,7 @@ from starlette.background import BackgroundTask
 
 from melora.identity.session_validation import AuthenticatedSession
 from melora.interfaces.http.track_row import artwork_object
+from melora.media.artwork_interest import ArtworkInterest, needs_interest
 from melora.media.artwork_refs import ArtworkRef, ArtworkRefs, ArtworkSigner, TrackArtworkRefs
 from melora.media.artwork_store import ArtworkStore, SourceRef, largest_image_source
 from melora.media.artwork_wait import ArtworkWait, apply_blurhashes
@@ -73,9 +74,8 @@ class RequestArtwork:
     def artist_artwork(self, artist_id: UUID) -> dict[str, object] | None:
         return artwork_object(self.artists.get(artist_id), self.signer)
 
-    def served_ids(self) -> list[UUID]:
-        """Los ids de carátula de todo lo resuelto, sin repetir, para `touch`."""
-        ids: dict[UUID, None] = {}
+    def resolved_refs(self) -> list[ArtworkRef]:
+        """Todas las referencias resueltas de la respuesta, con repeticiones."""
         refs: list[ArtworkRef | None] = [
             *self.albums.values(),
             *self.artists.values(),
@@ -84,10 +84,21 @@ class RequestArtwork:
         ]
         for track_refs in self.tracks.values():
             refs.extend((track_refs.track, track_refs.album))
-        for ref in refs:
-            if ref is not None:
-                ids[ref.artwork_id] = None
-        return list(ids)
+        return [ref for ref in refs if ref is not None]
+
+    def served_ids(self) -> list[UUID]:
+        """Los ids de carátula de todo lo resuelto, sin repetir, para `touch`."""
+        return list(dict.fromkeys(ref.artwork_id for ref in self.resolved_refs()))
+
+    def unsettled_ids(self) -> list[UUID]:
+        """Los ids servidos aún `pending` o sin BlurHash: los que esta sesión espera (S11b)."""
+        return list(
+            dict.fromkeys(
+                ref.artwork_id
+                for ref in self.resolved_refs()
+                if needs_interest(ref.state, ref.blurhash)
+            )
+        )
 
 
 class ArtworkServing:
@@ -98,13 +109,17 @@ class ArtworkServing:
         clock: Callable[[], datetime] | None = None,
         store: ArtworkStore | None = None,
         wait: ArtworkWait | None = None,
+        interest: ArtworkInterest | None = None,
     ) -> None:
         """`store`: sin él, las carátulas de lo externo salen a `null` (no hay dónde registrarlas).
+
+        `interest`: donde se anota, por sesión, lo que sale `pending` o sin BlurHash (S11b).
 
         `wait`: la espera acotada de §1.9; sin ella las respuestas no esperan a ninguna miniatura.
         """
         self._store = store
         self._wait = wait
+        self._interest = interest
         self._refs = refs
         self._keyring_provider = keyring_provider
         self._clock = clock or (lambda: datetime.now(timezone.utc))
@@ -172,9 +187,12 @@ class ArtworkServing:
             external=external,
             by_id=by_id,
         )
-        if self._wait is None or not wait_for_thumbnails:
-            return artwork
-        return await self._with_waited_blurhashes(session, artwork)
+        if self._wait is not None and wait_for_thumbnails:
+            artwork = await self._with_waited_blurhashes(session, artwork)
+        # Después de la espera: lo que ya llegó con BlurHash no se anota.
+        if self._interest is not None:
+            self._interest.register(session.session_id, artwork.unsettled_ids())
+        return artwork
 
     async def _with_waited_blurhashes(
         self, session: AuthenticatedSession, artwork: RequestArtwork
