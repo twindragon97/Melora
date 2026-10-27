@@ -463,3 +463,15 @@ async def test_startup_task_swallows_a_failing_conversion() -> None:
             raise RuntimeError("boom")
 
     await app_module._run_saved_album_conversion(_Broken())  # type: ignore[arg-type]
+
+
+def test_app_with_refresh_budget_zero_still_has_a_conversion_with_its_own_budget(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("MELORA_ALBUM_REFRESH_HOURLY_BUDGET", "0")
+
+    app = app_module.create_app()
+
+    conversion = app.state.saved_album_conversion
+    assert isinstance(conversion, SavedAlbumConversion)
+    assert conversion._budget._max_attempts == module.CONVERSION_READS_PER_HOUR == 30

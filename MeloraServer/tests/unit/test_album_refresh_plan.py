@@ -9,6 +9,7 @@ import pytest
 
 from melora.catalog.album_refresh_plan import (
     BACKOFF_WAIT,
+    SKIP_WAIT,
     SUSPECT_CONFIRMATION_WAIT,
     CopyPosition,
     ExistingEntry,
@@ -269,7 +270,7 @@ def test_tope_201_es_skip_cap_sin_tocar_posiciones() -> None:
     decision = _cap_case(101)  # 201
 
     assert decision.outcome is RefreshOutcome.SKIP_CAP
-    assert decision.wait == BACKOFF_WAIT
+    assert decision.wait == SKIP_WAIT == timedelta(hours=24)
     assert decision.entries == ()
     assert not decision.clear_suspect_since
 
@@ -300,13 +301,14 @@ def test_metadatos_invalidos_con_sustitucion_fallida_se_omiten() -> None:
     decision = _refresh(_copy("A"), album, resolved=False)
 
     assert decision.outcome is RefreshOutcome.SKIP_NOT_IMPORTABLE
+    assert decision.wait == SKIP_WAIT
 
 
 def test_album_no_importable_se_omite_sin_tocar_nada() -> None:
     decision = _refresh(_copy("A", "B"), _album(["A"], artists=()))
 
     assert decision.outcome is RefreshOutcome.SKIP_NOT_IMPORTABLE
-    assert decision.wait == BACKOFF_WAIT
+    assert decision.wait == SKIP_WAIT == timedelta(hours=24)
     assert decision.entries == ()
     assert not decision.set_suspect_since and not decision.clear_suspect_since
 
@@ -315,6 +317,7 @@ def test_mas_de_200_posiciones_leidas_se_omite() -> None:
     decision = _refresh(_copy("A"), _album(_ids(201)))
 
     assert decision.outcome is RefreshOutcome.SKIP_NOT_IMPORTABLE
+    assert decision.wait == SKIP_WAIT
 
 
 def test_lectura_ok_sin_album_es_un_error_de_programacion() -> None:

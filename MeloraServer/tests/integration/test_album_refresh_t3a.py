@@ -527,7 +527,7 @@ async def test_la_espera_tras_un_proveedor_caido_se_respeta(world: _World) -> No
     assert attempts == []
 
 
-async def test_pasar_del_tope_de_200_posiciones_se_salta_y_espera_15_min(world: _World) -> None:
+async def test_pasar_del_tope_de_200_posiciones_se_salta_y_espera_24_h(world: _World) -> None:
     started = time.monotonic()
     await _create_copy(world, _album(tuple(range(1, 201))))
     print(f"CAP_FIXTURE_SECONDS={time.monotonic() - started:.1f}")
@@ -547,7 +547,7 @@ async def test_pasar_del_tope_de_200_posiciones_se_salta_y_espera_15_min(world: 
         _SKIPPED,
     )
     assert [r[0] for r in rows] == ["position_cap"]
-    assert 14 * 60 < (await world.ref())["claim_secs"] <= 15 * 60
+    assert 23 * 3600 < (await world.ref())["claim_secs"] <= 24 * 3600
 
 
 async def test_fila_sin_provider_video_id_no_rompe_el_refresco(world: _World) -> None:

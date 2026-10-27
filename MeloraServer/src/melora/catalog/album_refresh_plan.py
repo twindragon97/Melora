@@ -29,8 +29,11 @@ from melora.catalog.album_import import (
 )
 from melora.providers.catalog import AlbumDetail
 
-#: Espera tras un fallo del proveedor, una sustitución fallida o una omisión (§3.3).
+#: Espera tras un fallo del proveedor o una sustitución fallida (§3.3): transitorio, se reintenta pronto.
 BACKOFF_WAIT = timedelta(minutes=15)
+#: Espera tras una omisión (no importable, o por encima del tope de posiciones): es determinista,
+#: releer a los 15 min da lo mismo y gasta el presupuesto horario de lecturas.
+SKIP_WAIT = timedelta(hours=24)
 #: Una sospecha se confirma con una segunda lectura sospechosa tras este tiempo (A2).
 SUSPECT_CONFIRMATION_WAIT = timedelta(hours=24)
 #: Se sospecha si se pierde *más* de esta fracción de las posiciones presentes (A2).
@@ -151,13 +154,13 @@ def plan_album_refresh(
         try:
             metadata = album_metadata(album)
         except AlbumNotImportableError:
-            return RefreshDecision(RefreshOutcome.SKIP_NOT_IMPORTABLE, wait=BACKOFF_WAIT)
+            return RefreshDecision(RefreshOutcome.SKIP_NOT_IMPORTABLE, wait=SKIP_WAIT)
         return RefreshDecision(RefreshOutcome.METADATA_ONLY, wait=BACKOFF_WAIT, metadata=metadata)
     except AlbumImportRejected:
         # Sin artista o título, sin posiciones importables o por encima del tope: no es un
         # fallo del proveedor que se arregle esperando, pero tampoco prueba que la copia
         # esté mal. Se omite sin tocar nada; el rechazo, con su espera, queda auditado.
-        return RefreshDecision(RefreshOutcome.SKIP_NOT_IMPORTABLE, wait=BACKOFF_WAIT)
+        return RefreshDecision(RefreshOutcome.SKIP_NOT_IMPORTABLE, wait=SKIP_WAIT)
 
     if _is_suspect_read(copy, plan):
         return _suspect_decision(
@@ -262,7 +265,7 @@ def _apply_merge(copy: tuple[CopyPosition, ...], plan: AlbumImportPlan) -> Refre
 
     summary = MergeSummary(added=added, marked=marked, unmarked=unmarked, kept=kept)
     if len(entries) > MAX_ALBUM_POSITIONS:
-        return RefreshDecision(RefreshOutcome.SKIP_CAP, wait=BACKOFF_WAIT, summary=summary)
+        return RefreshDecision(RefreshOutcome.SKIP_CAP, wait=SKIP_WAIT, summary=summary)
     return RefreshDecision(
         RefreshOutcome.APPLY,
         wait=None,

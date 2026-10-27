@@ -289,7 +289,7 @@ aquí son Library → Albums (§7, C1) y la carátula de Recently played (§6.2,
   - **Unión obligatoria** [A7]: todo `UPDATE` de `album` y `album_track` lleva el `album_id` obtenido de
     esa fila de `album_provider_ref` (join o subconsulta); un álbum que no es copia nunca se toca.
   - **Tope** [A1]: presentes + ausentes conservadas ≤ **200**. Si lo nuevo lo superara, no se aplica
-    nada de posiciones, se audita `catalog.album_import.refresh_skipped` y se pone la espera de 15 min.
+    nada de posiciones, se audita `catalog.album_import.refresh_skipped` y se pone la espera de 24 h (determinista: releer antes da lo mismo).
   - Metadatos del álbum (`title`, `title_normalized`, `release_year`, `total_tracks`, artista principal)
     y la portada registrada: se aplican.
   - Posición nueva (`video_id` que no estaba): pista como en §1.3, nueva fila `album_track`.
@@ -373,7 +373,7 @@ Guardar/quitar no se audita (tampoco hoy). Los eventos sólo los lee el administ
 
 **Bloqueada hasta que el owner responda A8 (§9).** Una migración no puede llamar al proveedor ni a
 `resolve_artist_for_insert` con las reglas de hoy, así que **0040 sólo añade esquema** y la conversión
-es un paso de arranque idempotente (`melora/library/saved_album_conversion.py`), con el presupuesto de
+es un paso de arranque idempotente (`melora/library/saved_album_conversion.py`), con su propio presupuesto (30 lecturas/hora, constante, independiente del ajuste del refresco), no el de
 §3.3:
 
 1. Por cada fila de `saved_external_album` (4 en la base del owner):

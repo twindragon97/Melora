@@ -25,7 +25,7 @@ paralelo. Las transcribe el orquestador; el estado de cada hallazgo se actualiza
 | A-SF2 | Rev. A | `album_import` copia el procedimiento de alta de pista de `search_result_materialization` usando nombres privados | Pendiente (función pública compartida) |
 | C-SF1 | Rev. C | Una pista nueva que resuelve a la `track_id` de una fila sin `provider_video_id` choca con la PK y el refresco falla en bucle | Arreglado `693d83a` |
 | C-SF2 / Aud. A4 | Rev. C + Aud. | La unidad del presupuesto es una lectura de álbum, que pueden ser 2 llamadas | Se documenta (spec §3.3 y docstring) |
-| Aud. ML1 + C-L3 | Aud. + Rev. C | Las omisiones deterministas esperan sólo 15 min y pueden agotar el presupuesto; la conversión comparte presupuesto y se apaga con 0 | Pendiente (24 h y presupuesto propio) |
+| Aud. ML1 + C-L3 | Aud. + Rev. C | Las omisiones deterministas esperan sólo 15 min y pueden agotar el presupuesto; la conversión comparte presupuesto y se apaga con 0 | Arreglado (ML1) |
 | Aud. L3 | Aud. | 0040 concede `UPDATE (provider_video_id)` y `UPDATE (last_failure_refresh_at)` sin uso; `put_external_save` muerto con `INSERT` aún concedido | Arreglado `2df195e` |
 
 ## Decisiones

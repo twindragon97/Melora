@@ -70,6 +70,10 @@ _FILL_ALBUM_ARTWORK_SQL = text(
     "UPDATE album SET artwork_id = :artwork_id WHERE id = :album_id AND artwork_id IS NULL"
 )
 
+#: Lecturas al proveedor por hora de la conversión de arranque. Es un trabajo único y finito, por
+#: eso es una constante y no un ajuste; el refresco tiene su propio presupuesto.
+CONVERSION_READS_PER_HOUR = 30
+
 
 @dataclass(frozen=True, slots=True)
 class LegacyAlbumSave:

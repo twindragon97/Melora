@@ -123,7 +123,10 @@ from melora.matching.target_source import MatchTargetSource
 from functools import cache
 
 from melora.interfaces.http.album_refresh import AlbumRefreshBudget, AlbumRefresher
-from melora.library.saved_album_conversion import SavedAlbumConversion
+from melora.library.saved_album_conversion import (
+    CONVERSION_READS_PER_HOUR,
+    SavedAlbumConversion,
+)
 from melora.interfaces.http.external_search import ExternalSearchService
 from melora.interfaces.http.routes.external_library import build_external_library_router
 from melora.interfaces.http.routes.external_pages import build_external_pages_router
@@ -759,7 +762,8 @@ def create_app(
             load_listen_window(),
         )
     )
-    # D-257 S5. Un presupuesto y un refrescador por proceso; con presupuesto 0 no hay refresco.
+    # D-257 S5. Un presupuesto y un refrescador por proceso; con presupuesto 0 no hay refresco
+    # (la conversión de S6 no depende de él).
     album_refresh_budget_per_hour = load_album_refresh_hourly_budget()
     album_refresh_budget = (
         AlbumRefreshBudget(album_refresh_budget_per_hour, time.monotonic)
@@ -771,14 +775,14 @@ def create_app(
         if album_refresh_budget is not None
         else None
     )
-    # D-257.7 S6. Comparte el presupuesto con el refrescador: el techo del proveedor es uno.
-    # Sin presupuesto no hay lectura posible y la conversión no se arranca.
-    app.state.saved_album_conversion = (
-        SavedAlbumConversion(
-            app_engine, external_search_service, artwork_serving, album_refresh_budget
-        )
-        if album_refresh_budget is not None
-        else None
+    # D-257.7 S6. La conversión es un trabajo único y finito: tiene su propio presupuesto, que no
+    # depende del ajuste del refresco (con 0 el refresco se apaga, pero las filas heredadas
+    # deben convertirse igual). No comparte contador con el refrescador.
+    app.state.saved_album_conversion = SavedAlbumConversion(
+        app_engine,
+        external_search_service,
+        artwork_serving,
+        AlbumRefreshBudget(CONVERSION_READS_PER_HOUR, time.monotonic),
     )
     # M7 S21: la página externa de álbum comparte el limitador de la búsqueda.
     app.include_router(
