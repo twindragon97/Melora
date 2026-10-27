@@ -93,8 +93,8 @@ Reglas de obtención, aplicadas en el módulo Media:
 Se reutiliza el layout ya decidido en ADR-0004 §3:
 
 ```
-/data/media/artwork/<hash[0:2]>/<hash>/original.<ext>
-/data/media/artwork/<hash[0:2]>/<hash>/<size>.webp
+/data/artwork/<hash[0:2]>/<hash>/original.<ext>
+/data/artwork/<hash[0:2]>/<hash>/<size>.webp
 /data/media/generated/mosaic/<mosaic_key>.webp
 ```
 
@@ -232,7 +232,7 @@ Cierra la pregunta que este ADR dejaba abierta. La regla se apoya en una sola di
 
 Consecuencias operativas:
 
-- **El layout hace la regla expresable como exclusión de rutas**, sin lógica a medida: se respalda `**/original.*` bajo `/data/media/artwork/` y se excluyen `**/<size>.webp` y todo `/data/media/generated/`. Esa es una razón más para no haber mezclado originales y derivados en el mismo nombre de fichero.
+- **El layout hace la regla expresable como exclusión de rutas**, sin lógica a medida: se respalda `**/original.*` bajo `/data/artwork/` y se excluyen `**/<size>.webp` y todo `/data/media/generated/`. Esa es una razón más para no haber mezclado originales y derivados en el mismo nombre de fichero.
 - **Tras restaurar**, la instancia arranca con originales y base de datos, y **regenera derivados y mosaicos de forma perezosa** conforme se piden (§4, §6). Como `mosaic_components` viaja en la base de datos, la regeneración no depende de recorrer las listas. El primer uso tras una restauración es algo más lento; no hay pérdida de datos ni pantallas rotas.
 - **El backup no debe excluir la fila y conservar el fichero, ni al revés.** Restaurar una base de datos sin sus originales deja filas `available` sin fichero: la reconciliación (§8.5) lo detecta, marca `missing` y reintenta desde `artwork_source`; es un camino previsto, pero es degradación, no el objetivo.
 - La política **no cambia** el hecho de que el audio y la clave maestra tienen sus propias reglas (ADR-0004 §8, ADR-0006 §10); el artwork solo añade su fila a esa tabla.
@@ -509,3 +509,8 @@ Spec §1.5 y §1.10.
 - **Punto 4:** el diseño gráfico del mosaico sigue abierto y va con los mosaicos, **M28**, que el owner fija **después de M16** (D-248, O1).
 - **Punto 8 (precalentamiento):** sigue abierto; queda fuera de M27 (spec §11).
 - **Nuevo:** el aislamiento de la decodificación en un proceso `spawn`, sólo si se cumple un disparador de [DA-7] (`docs/improvements.md` §29.25).
+
+
+## Enmienda 2026-10-27 (D-253)
+
+La raíz de las carátulas pasa de `/data/media/artwork/` a `/data/artwork/`, un volumen Docker propio (un volumen anidado bajo `media:ro` falla en Docker 29.8.0: `mkdirat ... read-only file system`). La regla de respaldo de la línea 235 aplica a `/data/artwork/`: se respalda `**/original.*` y se excluyen los `<size>.webp`.

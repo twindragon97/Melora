@@ -20,7 +20,7 @@ import pytest
 
 from melora.media import artwork_janitor
 from melora.media.artwork_fetch_store import StorageUsage
-from melora.media.artwork_files import artwork_root, derivative_path, original_path
+from melora.media.artwork_files import derivative_path, original_path
 from melora.media.artwork_ingest import ArtworkFetcher, ArtworkStorageLimits
 from melora.media.artwork_janitor import (
     ARTWORK_TTL_SECONDS,
@@ -222,7 +222,7 @@ def _janitor(
     return ArtworkJanitor(
         store=store,
         storage_usage=storage_usage,
-        media_root=tmp_path,
+        artwork_root=tmp_path / "artwork",
         limits=limits,
         free_bytes=lambda _path: free,
     )
@@ -241,7 +241,7 @@ class TestEvictionStore:
 
     async def test_the_files_are_deleted_only_after_the_commit(self, tmp_path: Path) -> None:
         content_hash = _content_hash("a")
-        root = artwork_root(tmp_path)
+        root = (tmp_path / "artwork")
         paths = _make_files(root, content_hash)
         engine = _Engine([(uuid.uuid4(), content_hash)])
         seen_at_commit: list[bool] = []
@@ -257,7 +257,7 @@ class TestEvictionStore:
         from sqlalchemy.exc import OperationalError
 
         content_hash = _content_hash("a")
-        paths = _make_files(artwork_root(tmp_path), content_hash)
+        paths = _make_files((tmp_path / "artwork"), content_hash)
 
         class _Failing(_Engine):
             def begin(self) -> Any:
@@ -276,7 +276,7 @@ class TestFiles:
         self, tmp_path: Path
     ) -> None:
         content_hash = _content_hash("a")
-        paths = _make_files(artwork_root(tmp_path), content_hash)
+        paths = _make_files((tmp_path / "artwork"), content_hash)
         store = _FakeStore()
         store.expired_batches.append((EvictedArtwork(uuid.uuid4(), content_hash),))
 
@@ -286,7 +286,7 @@ class TestFiles:
 
     async def test_a_row_the_statement_did_not_return_keeps_its_files(self, tmp_path: Path) -> None:
         # Referenciada (o persistente): la sentencia no la devuelve y su original sigue.
-        kept = _make_files(artwork_root(tmp_path), _content_hash("persistent"))
+        kept = _make_files((tmp_path / "artwork"), _content_hash("persistent"))
         store = _FakeStore()
 
         await _janitor(tmp_path, store).run_once()
@@ -297,7 +297,7 @@ class TestFiles:
         self, tmp_path: Path
     ) -> None:
         content_hash = _content_hash("a")
-        paths = _make_files(artwork_root(tmp_path), content_hash)
+        paths = _make_files((tmp_path / "artwork"), content_hash)
         store = _FakeStore()
         store.hashes_in_use.add(content_hash)
         store.expired_batches.append((EvictedArtwork(uuid.uuid4(), content_hash),))
@@ -403,7 +403,7 @@ class TestMakeRoomFromStepTwo:
             fetcher=None,  # type: ignore[arg-type]
             limiter=None,  # type: ignore[arg-type]
             image_cpu=None,  # type: ignore[arg-type]
-            media_root=tmp_path,
+            artwork_root=tmp_path / "artwork",
             limits=LIMITS,
             free_bytes=lambda _path: 100 * GIB,
             make_room=make_room,
@@ -474,7 +474,7 @@ class TestMakeRoomMutualExclusion:
         janitor = ArtworkJanitor(
             store=store,  # type: ignore[arg-type]
             storage_usage=usage_after_eviction,
-            media_root=tmp_path,
+            artwork_root=tmp_path / "artwork",
             limits=LIMITS,
             free_bytes=lambda _path: 100 * GIB,
         )

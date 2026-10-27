@@ -30,7 +30,6 @@ from melora.media.artwork_fetch_store import StorageUsage
 from melora.media.artwork_files import (
     ORIGINAL_EXTENSIONS,
     InvalidArtworkPathError,
-    artwork_root,
     derivative_path,
     original_path,
 )
@@ -229,7 +228,7 @@ class ArtworkJanitor:
         *,
         store: ArtworkJanitorStore,
         storage_usage: Callable[[], Awaitable[StorageUsage]],
-        media_root: Path,
+        artwork_root: Path,
         limits: ArtworkStorageLimits,
         interval_seconds: float = JANITOR_INTERVAL_SECONDS,
         free_bytes: Callable[[Path], int] = _free_bytes,
@@ -237,7 +236,7 @@ class ArtworkJanitor:
     ) -> None:
         self._store = store
         self._storage_usage = storage_usage
-        self._root = artwork_root(media_root)
+        self._root = artwork_root
         self._limits = limits
         self._interval_seconds = interval_seconds
         self._free_bytes = free_bytes

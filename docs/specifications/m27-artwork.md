@@ -267,7 +267,7 @@ además de «espera hueco», porque la espera acotada no espera si no lo hay (§
   - Si las `persistent` pasan del 80 % del presupuesto, aviso en el registro: el LRU no puede liberarlas.
 - **Dónde lo deja (L5):** en un temporal **del mismo sistema de ficheros** que el destino, con nombre
   aleatorio y `O_EXCL`, que se publica con `rename` en
-  `/data/media/artwork/<h[0:2]>/<h>/original.<ext>`. Al arrancar, un barrido borra los temporales
+  `/data/artwork/<h[0:2]>/<h>/original.<ext>`. Al arrancar, un barrido borra los temporales
   huérfanos.
 - **Reintentos** con espera creciente: 1 min, 5 min, 30 min, 2 h y 12 h. Tras 6 intentos, o tras 2
   `404` seguidos en todas sus fuentes, la fila pasa a `permanently_unavailable`. Al terminar (bien, o

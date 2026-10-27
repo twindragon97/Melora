@@ -20,7 +20,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from melora.media.artwork_fetch_store import ArtworkFetchStore
-from melora.media.artwork_files import artwork_root, derivative_path, original_path
+from melora.media.artwork_files import derivative_path, original_path
 from melora.media.artwork_ingest import ArtworkStorageLimits
 from melora.media.artwork_janitor import ArtworkJanitor, ArtworkJanitorStore
 from melora.media.artwork_profiles import ARTWORK_PROFILE_NAMES
@@ -57,14 +57,14 @@ def _janitor(
     return ArtworkJanitor(
         store=ArtworkJanitorStore(app_engine),
         storage_usage=ArtworkFetchStore(app_engine).storage_usage,
-        media_root=media_root,
+        artwork_root=media_root / "artwork",
         limits=limits,
         free_bytes=lambda _path: 10**12,
     )
 
 
 def _write_files(media_root: Path, content_hash: str) -> tuple[Path, Path]:
-    root = artwork_root(media_root)
+    root = (media_root / "artwork")
     original = original_path(root, content_hash, "jpg")
     derivative = derivative_path(root, content_hash, _PROFILE)
     original.parent.mkdir(parents=True, exist_ok=True)
@@ -306,7 +306,7 @@ async def test_una_desalojada_no_se_reclama_hasta_que_alguien_la_ve_y_al_volver_
     assert row["content_hash"] == content_hash
     assert row["evicted_at"] is None
     assert row["merged_into_id"] is None
-    assert original_path(artwork_root(tmp_path), content_hash, "jpg").read_bytes() == content
+    assert original_path((tmp_path / "artwork"), content_hash, "jpg").read_bytes() == content
 
 
 async def test_el_fetch_through_reclama_una_desalojada_sin_esperar_a_la_vista(

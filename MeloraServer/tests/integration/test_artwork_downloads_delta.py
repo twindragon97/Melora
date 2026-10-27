@@ -94,6 +94,7 @@ async def session(test_db_env: Settings, tmp_path: Path) -> AsyncIterator[_Sessi
     )
     app = create_app(
         settings=test_db_env, keyring=_KEYRING, media_root=tmp_path,
+        artwork_root=tmp_path / "artwork",
         catalog_provider_factory=lambda: _FakeProvider(album),
     )
     async with httpx.AsyncClient(

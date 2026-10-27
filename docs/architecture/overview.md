@@ -151,7 +151,7 @@ ADR-0007 y ADR-0011. Rutas de servidor relativas a `MeloraServer/src/melora/`, d
 - **Paso 2, portada completa** (`ArtworkFetcher`, mismo módulo; reclamación en
   `media/artwork_fetch_store.py`): `FOR UPDATE SKIP LOCKED` con lease de 60 s, reintentos con espera
   creciente y `permanently_unavailable` al agotarlos. Comprueba presupuesto y espacio libre antes de
-  publicar `/data/media/artwork/<h[0:2]>/<h>/original.<ext>` (`media/artwork_files.py`).
+  publicar `/data/artwork/<h[0:2]>/<h>/original.<ext>` (`media/artwork_files.py`).
 - **Derivados WebP perezosos** (`media/derivatives.py`): `<perfil>.webp` junto al original,
   generado al primer pedido de cada perfil (`media/artwork_profiles.py`); nunca se amplía.
 - **Ruta de bytes** `GET /api/v1/media/artwork/{artwork_id}/{profile}`

@@ -184,7 +184,7 @@ class _Harness:
             fetcher=self.fetcher,  # type: ignore[arg-type]
             limiter=self.limiter,  # type: ignore[arg-type]
             image_cpu=_InlineImageCpu(),  # type: ignore[arg-type]
-            media_root=self.root,
+            artwork_root=self.root / "artwork",
             limits=self.limits,
             free_bytes=lambda path: self.free_bytes,
             **options,

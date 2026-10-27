@@ -29,7 +29,6 @@ from sqlalchemy.pool import NullPool
 
 from melora.data.migrate import apply_migrations
 from melora.media.artwork_fetch_store import _CLAIM_SQL, ArtworkFetchStore
-from melora.media.artwork_files import artwork_root
 from melora.media.artwork_ingest import (
     RETRY_DELAYS_SECONDS,
     ArtworkFetcher,
@@ -114,7 +113,7 @@ def _cover_fetcher(
         fetcher=_image_fetcher(server),
         limiter=ImageHostLimiter(),
         image_cpu=ImageCpu(),
-        media_root=media_root,
+        artwork_root=media_root / "artwork",
         limits=_LIMITS,
         free_bytes=lambda _path: 10**12,
     )
@@ -384,7 +383,7 @@ async def test_step_two_publishes_the_file_and_marks_the_row_available(
     assert row["blurhash"] is not None
     assert row["fetch_attempts"] == 0
     assert row["fetch_claimed_until"] is None
-    published = artwork_root(tmp_path) / content_hash[0:2] / content_hash / "original.jpg"
+    published = (tmp_path / "artwork") / content_hash[0:2] / content_hash / "original.jpg"
     assert published.read_bytes() == content
     assert server.requested_paths == [f"/portada{_INGEST_SUFFIX}"]
     ((_, source_state, fetched_at),) = await _source_states(owner_engine, artwork_id)

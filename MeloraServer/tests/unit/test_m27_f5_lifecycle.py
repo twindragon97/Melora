@@ -145,7 +145,7 @@ def test_el_retraso_de_desarrollo_nunca_alcanza_el_lease(
 
 async def test_aclose_de_derivados_cancela_y_espera_lo_que_esta_en_vuelo(tmp_path: Path) -> None:
     derivatives = ArtworkDerivatives(
-        media_root=tmp_path,
+        artwork_root=tmp_path / "artwork",
         image_cpu=SimpleNamespace(),  # type: ignore[arg-type]
         limits=SimpleNamespace(),  # type: ignore[arg-type]
         storage_usage=None,  # type: ignore[arg-type]

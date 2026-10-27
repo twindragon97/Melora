@@ -127,6 +127,7 @@ from melora.interfaces.http.routes.external_pages import build_external_pages_ro
 from melora.platform.config import (
     load_acquisition_settings,
     load_artwork_dev_fetch_delay_seconds,
+    load_artwork_root,
     load_artwork_storage_limits,
     load_bulk_drain_settings,
     load_external_search_settings,
@@ -492,9 +493,11 @@ def create_app(
     catalog_provider_factory: Callable[[], MusicCatalogProvider] | None = None,
     keyring: Keyring | None = None,
     media_root: Path | None = None,
+    artwork_root: Path | None = None,
     shutdown_event: asyncio.Event | None = None,
 ) -> FastAPI:
-    """La aplicación. `catalog_provider_factory`, `keyring` y `media_root` existen para las pruebas.
+    """La aplicación. `catalog_provider_factory`, `keyring`, `media_root` y
+    `artwork_root` existen para las pruebas.
 
     `shutdown_event` lo activa el arranque cuando Uvicorn empieza a apagarse
     (`api_entrypoint`); cada stream de eventos lo vigila y termina. Si no se
@@ -834,11 +837,11 @@ def create_app(
     )
     artwork_fetch_store = ArtworkFetchStore(app_engine)
     artwork_limits = load_artwork_storage_limits()
-    artwork_media_root = media_root or DEFAULT_MEDIA_ROOT
+    artwork_root = artwork_root or load_artwork_root()
     app.state.artwork_janitor = ArtworkJanitor(
         store=ArtworkJanitorStore(app_engine),
         storage_usage=artwork_fetch_store.storage_usage,
-        media_root=artwork_media_root,
+        artwork_root=artwork_root,
         limits=artwork_limits,
     )
     app.state.artwork_fetcher = ArtworkFetcher(
@@ -846,7 +849,7 @@ def create_app(
         fetcher=app.state.image_fetcher,
         limiter=app.state.image_host_limiter,
         image_cpu=app.state.image_cpu,
-        media_root=artwork_media_root,
+        artwork_root=artwork_root,
         limits=artwork_limits,
         dev_fetch_delay_seconds=load_artwork_dev_fetch_delay_seconds(
             is_development=resolved_settings.is_development
@@ -868,7 +871,7 @@ def create_app(
     )
     # M27 S7a/S7b: ruta de bytes de carátula (derivados perezosos y fetch-through).
     app.state.artwork_derivatives = ArtworkDerivatives(
-        media_root=media_root or DEFAULT_MEDIA_ROOT,
+        artwork_root=artwork_root,
         image_cpu=app.state.image_cpu,
         limits=load_artwork_storage_limits(),
         storage_usage=artwork_fetch_store.storage_usage,

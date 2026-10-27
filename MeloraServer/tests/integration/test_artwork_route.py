@@ -25,7 +25,6 @@ from melora.identity.user_provisioning import NewUser, create_user
 from melora.interfaces.http import app as app_module
 from melora.interfaces.http.app import create_app
 from melora.interfaces.http.refresh_session_rate_limit import RefreshSessionRateLimiter
-from melora.media.artwork_files import artwork_root
 from melora.media.ticket import (
     PROFILE_MISMATCH,
     RESOURCE_ID_MISMATCH,
@@ -96,7 +95,7 @@ async def make_client(
     apps = []
     clients: list[httpx.AsyncClient] = []
     # Lo que haría `ArtworkFetcher.start()`, que el `lifespan` no ejecuta con ASGITransport.
-    artwork_root(tmp_path).mkdir(parents=True, exist_ok=True)
+    (tmp_path / "artwork").mkdir(parents=True, exist_ok=True)
 
     def build(
         *,
@@ -118,7 +117,8 @@ async def make_client(
             return real_router(*args, **kwargs)
 
         monkeypatch.setattr(app_module, "build_media_artwork_router", router_with_limits)
-        app = create_app(settings=test_db_env, keyring=_KEYRING, media_root=tmp_path)
+        app = create_app(settings=test_db_env, keyring=_KEYRING, media_root=tmp_path,
+                         artwork_root=tmp_path / "artwork")
         apps.append(app)
         client = httpx.AsyncClient(
             transport=httpx.ASGITransport(app=app), base_url="http://testserver"

@@ -38,7 +38,6 @@ from melora.media.artwork_fetch_store import (
 )
 from melora.media.artwork_files import (
     InvalidArtworkPathError,
-    artwork_root,
     original_path,
     publish_temp_file,
     sweep_orphan_temp_files,
@@ -403,7 +402,7 @@ class ArtworkFetcher:
         fetcher: ImageFetcher,
         limiter: ImageHostLimiter,
         image_cpu: ImageCpu,
-        media_root: Path,
+        artwork_root: Path,
         limits: ArtworkStorageLimits,
         workers: int = DEFAULT_FETCH_WORKERS,
         idle_seconds: float = IDLE_WAKE_SECONDS,
@@ -420,7 +419,7 @@ class ArtworkFetcher:
         self._fetcher = fetcher
         self._limiter = limiter
         self._image_cpu = image_cpu
-        self._root = artwork_root(media_root)
+        self._root = artwork_root
         self._limits = limits
         self._worker_count = workers
         self._idle_seconds = idle_seconds

@@ -67,7 +67,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 RUN groupadd --system melora \
     && useradd --system --gid melora --home-dir /app --no-create-home melora \
-    && mkdir -p /data/media /data/cache /data/instance /data/toolchain /data/tmp \
+    && mkdir -p /data/media /data/artwork /data/cache /data/instance /data/toolchain /data/tmp \
     && chown -R melora:melora /data \
     && mkdir -p /keyring \
     && chown melora:melora /keyring \

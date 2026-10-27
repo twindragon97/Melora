@@ -1,9 +1,9 @@
-"""El audio es de solo lectura para `api`; solo `artwork` es escribible (ADR-0010 §3).
+"""El audio es de solo lectura para `api`; las carátulas tienen su propio volumen (D-253).
 
-`api` escribe las carátulas bajo `/data/media/artwork` (M27). Montar todo
-`media` en lectura y escritura rompería la separación de ADR-0010; dejarlo en
-solo lectura rompe la ingesta de carátulas (observado al levantar las
-imágenes: `Read-only file system: '/data/media/artwork'`).
+`api` escribe las carátulas en `/data/artwork`, un volumen `artwork` aparte. Montar
+`media` en lectura y escritura rompería la separación de ADR-0010; anidar el volumen
+bajo `/data/media` (con `subpath` o como volumen) falla en Docker con
+`mkdirat ...: read-only file system` (medido en Engine 29.8.0).
 """
 
 from __future__ import annotations
@@ -25,17 +25,18 @@ def test_api_mounts_media_read_only() -> None:
     assert "- media:/data/media:ro" in _service_block("api")
 
 
-def test_api_artwork_is_a_writable_subpath_of_media() -> None:
+def test_api_mounts_artwork_read_write_outside_media() -> None:
     block = _service_block("api")
-    assert re.search(
-        r"type: volume\s+source: media\s+target: /data/media/artwork\s+"
-        r"volume:\s+subpath: artwork\b",
-        block,
-    )
+    assert re.search(r"^\s+- artwork:/data/artwork\s*$", block, re.M)
     assert "read_only" not in block
 
 
-def test_api_waits_for_the_artwork_directory_to_exist() -> None:
-    assert "media-init:" in _service_block("api")
-    assert "mkdir" in _service_block("media-init")
-    assert "/data/media/artwork" in _service_block("media-init")
+def test_there_is_no_media_init_service() -> None:
+    assert not re.search(r"^  media-init:", _COMPOSE, re.M)
+    assert "media-init" not in _COMPOSE
+
+
+def test_no_mount_nests_under_media_or_uses_subpath() -> None:
+    assert "subpath" not in _COMPOSE
+    assert not re.search(r"target:\s*/data/media/", _COMPOSE)
+    assert not re.search(r"\w+:/data/media/", _COMPOSE)

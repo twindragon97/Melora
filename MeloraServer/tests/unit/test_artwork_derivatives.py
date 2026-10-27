@@ -84,7 +84,7 @@ def _build(
 ) -> ArtworkDerivatives:
     budget = budget or _FakeBudget([0])
     return ArtworkDerivatives(
-        media_root=root,
+        artwork_root=root / "artwork",
         image_cpu=image_cpu or ImageCpu(),
         limits=LIMITS,
         storage_usage=budget.storage_usage,

@@ -1303,6 +1303,18 @@ def load_bulk_drain_settings() -> "BulkDrainSettings":
 ARTWORK_STORAGE_BUDGET_BYTES_ENV = f"{_ENV_PREFIX}ARTWORK_STORAGE_BUDGET_BYTES"
 ARTWORK_MIN_FREE_BYTES_ENV = f"{_ENV_PREFIX}ARTWORK_MIN_FREE_BYTES"
 _GIBIBYTE = 1024**3
+ARTWORK_ROOT_ENV = f"{_ENV_PREFIX}ARTWORK_ROOT"
+DEFAULT_ARTWORK_ROOT = "/data/artwork"
+
+
+def load_artwork_root() -> Path:
+    """Raíz de los ficheros de carátulas: un volumen propio, fuera de `/data/media`.
+
+    D-253: anidar un volumen bajo `/data/media`, que `api` monta en solo lectura, falla
+    en Docker (`mkdirat ...: read-only file system`), así que no puede colgar de ahí.
+    """
+    load_dotenv_into_environ()
+    return Path(_optional(ARTWORK_ROOT_ENV, DEFAULT_ARTWORK_ROOT))
 
 
 def load_artwork_storage_limits() -> "ArtworkStorageLimits":

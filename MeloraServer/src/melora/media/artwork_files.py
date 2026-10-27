@@ -24,7 +24,6 @@ from melora.media.artwork_profiles import ARTWORK_PROFILE_NAMES
 
 TEMP_DIRECTORY_NAME: Final = ".tmp"
 TEMP_FILE_PREFIX: Final = ".tmp-"
-ARTWORK_DIRECTORY_NAME: Final = "artwork"
 
 _CONTENT_HASH_PATTERN: Final = re.compile(r"[0-9a-f]{64}")
 ORIGINAL_EXTENSIONS: Final = ("jpg", "png", "webp")
@@ -43,9 +42,6 @@ _TEMP_OPEN_FLAGS: Final = (
 class InvalidArtworkPathError(ValueError):
     """El hash o la extensión no son los esperados; no se construye ninguna ruta."""
 
-
-def artwork_root(media_root: Path) -> Path:
-    return media_root / ARTWORK_DIRECTORY_NAME
 
 
 def original_path(root: Path, content_hash: str, extension: str) -> Path:

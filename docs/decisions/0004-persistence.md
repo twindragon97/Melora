@@ -17,7 +17,7 @@
   3. **Al desalojar** se borran los ficheros, pero la fila, sus `artwork_source` y el `blurhash` no se borran nunca. La fila vuelve a `pending` con `content_hash = NULL` y `evicted_at`.
   4. **§8.1, backup:** entran los `**/original.<ext>` de las filas `persistent`. No entran los derivados ni los originales `temporary_ttl`; D-79 no cambia.
   5. **«Qué queda abierto» 4, presupuesto:** las carátulas tienen presupuesto de instancia, `MELORA_ARTWORK_STORAGE_BUDGET_BYTES` (10 GiB) y `MELORA_ARTWORK_MIN_FREE_BYTES` (1 GiB), y se comprueba antes de publicar.
-  6. **Montaje:** la `api` escribe sólo en `/data/media/artwork`, con un submontaje escribible del volumen `media` (ADR-0010).
+  6. **Montaje:** la `api` escribe sólo en `/data/artwork`, en su propio volumen `artwork` (enmienda 2026-10-27, D-253; ADR-0010).
 
 ## Context
 
@@ -136,9 +136,9 @@ Todo dato que MeloraServer persiste o cachea, en la base de datos o en disco, pe
 | `/data/toolchain/ytdlp/…` y su puntero `current` (ADR-0010 §4.2) | **`InstanceState`** | instancia | Administración de la instancia; sin backup: tras restaurar se usa la versión fijada en la imagen hasta reinstalar |
 | Caché de proveedor: tabla + LRU en proceso (§2, §4) | `ExternalProviderData` | compartido | Caché con TTL |
 | `/data/media/audio/…` (§3) | `ExternalProviderData` promovido | compartido | F10 |
-| `/data/media/artwork/…/original.<ext>` con `persistence = persistent` (§3, §4) | `ExternalProviderData` promovido | compartido | F10; backup sí (D-79) |
+| `/data/artwork/…/original.<ext>` con `persistence = persistent` (§3, §4) | `ExternalProviderData` promovido | compartido | F10; backup sí (D-79) |
 | Artwork con `persistence = temporary_ttl` (§4) | `ExternalProviderData` | compartido | Caché: TTL (D-59), sin backup |
-| `/data/media/artwork/…/<size>.webp` y `/data/media/generated/mosaic/…` (§3, §4) | `DerivedMeloraData` | compartido | Regenerables; sin backup (mosaicos, con condición) |
+| `/data/artwork/…/<size>.webp` y `/data/media/generated/mosaic/…` (§3, §4) | `DerivedMeloraData` | compartido | Regenerables; sin backup (mosaicos, con condición) |
 | `/data/cache/transcode/…` (§3, §4) | `DerivedMeloraData` | compartido | Regenerable; sin backup |
 | `/data/tmp/jobs/<job_id>/…` (§3, §4) | `ExternalProviderData` | compartido | Transitorio; nunca en backup |
 
@@ -181,8 +181,8 @@ Los almacenes definidos en otros ADR usan esta misma taxonomía: en ADR-0014 §3
 
 ```
 /data/media/audio/<sha256[0:2]>/<sha256[2:4]>/<sha256>.<ext>    # direccionado por el sha256 del fichero publicado
-/data/media/artwork/<hash[0:2]>/<hash>/original.<ext>
-/data/media/artwork/<hash[0:2]>/<hash>/<size>.webp              # derivados por tamaño
+/data/artwork/<hash[0:2]>/<hash>/original.<ext>
+/data/artwork/<hash[0:2]>/<hash>/<size>.webp              # derivados por tamaño
 /data/media/generated/mosaic/<mosaic_key>.webp                  # mosaicos de playlist/mix (D-41)
 /data/cache/transcode/<asset_sha256>/<perfil>.<ext>             # caché de transcodificación (D-39)
 /data/tmp/jobs/<job_id>/…                                       # descargas en curso
@@ -542,3 +542,8 @@ Se revisa si:
 - una restauración real resucita una cuenta eliminada con el diario y el llavero intactos, o la verificación del paso 7 de §8.4 encuentra residuos que la rutina de D-24 no borra: sería un defecto del alcance de §8.5, no una revisión opcional;
 - el volumen `instance` o el llavero resultan difíciles de conservar en la práctica (operadores que los sobrescriben o los pierden al restaurar), lo que obligaría a replantear dónde viven, por ejemplo con copia automática fuera del anfitrión;
 - Melora pasa a gestionar los backups (UI-Q66), lo que permitiría escribir el marcador S1 automáticamente, compactar el diario según la retención real de backups y revisar la opción C de §6.1.
+
+
+## Enmienda 2026-10-27 (D-253)
+
+Las carátulas viven en su propio volumen Docker `artwork`, montado en `/data/artwork`, fuera de `/data/media` (un volumen anidado bajo `media:ro` falla en Docker 29.8.0 con `mkdirat ... read-only file system`). Las rutas del layout pasan de `/data/media/artwork/` a `/data/artwork/` (misma estructura bajo la raíz). **Las copias de seguridad deben incluir el volumen `artwork`** (los originales persistentes, D-79), además de `media`.

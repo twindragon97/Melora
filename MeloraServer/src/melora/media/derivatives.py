@@ -23,7 +23,6 @@ from typing import Final
 
 from melora.media.artwork_files import (
     ORIGINAL_EXTENSIONS,
-    artwork_root,
     derivative_path,
     original_path,
     publish_temp_file,
@@ -77,7 +76,7 @@ class ArtworkDerivatives:
     def __init__(
         self,
         *,
-        media_root: Path,
+        artwork_root: Path,
         image_cpu: ImageCpu,
         limits: ArtworkStorageLimits,
         storage_usage: Callable[[], Awaitable[StorageUsage]],
@@ -87,7 +86,7 @@ class ArtworkDerivatives:
     ) -> None:
         self._storage_usage = storage_usage
         self._make_room = make_room
-        self._root = artwork_root(media_root)
+        self._root = artwork_root
         self._image_cpu = image_cpu
         self._limits = limits
         self._slot_wait_seconds = slot_wait_seconds

@@ -30,7 +30,6 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from melora.data.migrate import apply_migrations
 from melora.interfaces.http import app as app_module
 from melora.interfaces.http.app import create_app
-from melora.media.artwork_files import artwork_root
 from melora.media.artwork_ingest import ArtworkFetcher, ArtworkThumbnailIngest
 from melora.media.artwork_backfill import ArtworkBackfillStore, BackfillEntity
 from melora.media.artwork_notify import ARTWORK_CHANNEL, notify_artwork_changed
@@ -175,8 +174,9 @@ async def world(
     monkeypatch.setattr(app_module, "_start_artwork_backfill", lambda app: None)
     monkeypatch.setattr(app_module, "_start_artwork_janitor", lambda app: None)
     monkeypatch.setattr(app_module, "ImageFetcher", lambda: _image_fetcher(server))
-    artwork_root(tmp_path).mkdir(parents=True, exist_ok=True)
-    app = create_app(settings=test_db_env, keyring=_KEYRING, media_root=tmp_path)
+    (tmp_path / "artwork").mkdir(parents=True, exist_ok=True)
+    app = create_app(settings=test_db_env, keyring=_KEYRING, media_root=tmp_path,
+                      artwork_root=tmp_path / "artwork")
 
     listener = app.state.realtime.listener
     opened: list[Any] = []
