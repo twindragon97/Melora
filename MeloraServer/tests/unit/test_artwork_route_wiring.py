@@ -40,6 +40,7 @@ from melora.interfaces.http.list_bulk import NO_BULK
 from melora.interfaces.http.local_track_metadata import LocalTrackMetadata
 from melora.interfaces.http.local_track_search import TrackProjection
 from melora.interfaces.http.refresh_session_rate_limit import RefreshSessionRateLimiter
+from melora.interfaces.http.routes import albums as albums_module
 from melora.interfaces.http.routes import catalog as catalog_module
 from melora.interfaces.http.routes import history as history_module
 from melora.interfaces.http.routes import library as library_module
@@ -241,7 +242,6 @@ async def test_catalog_album_page_wires_album_and_tracks_pinned_to_this_album(
     for name, fake in (
         ("versioned_read", versioned),
         ("saved_at_of_album", saved_at),
-        ("browse_ids_by_album_id", no_browse_ids),
         ("load_user_states", states),
         ("read_own_track_acquisition_states_on", acquisition),
         ("find_pending_track_ids", picks),
@@ -250,6 +250,8 @@ async def test_catalog_album_page_wires_album_and_tracks_pinned_to_this_album(
         ("load_list_bulk_info", bulk),
     ):
         monkeypatch.setattr(catalog_module, name, fake)
+    # El UUID no es copia de YouTube Music: la vista única sirve el álbum del catálogo.
+    monkeypatch.setattr(albums_module, "browse_ids_by_album_id", no_browse_ids)
 
     class _Store:
         async def get_album_with_tracks(self, album_id):  # type: ignore[no-untyped-def]
@@ -261,14 +263,14 @@ async def test_catalog_album_page_wires_album_and_tracks_pinned_to_this_album(
 
     app = FastAPI()
     app.include_router(
-        catalog_module.build_catalog_router(
-            _Store(), _Permissions(), _Engine(), artwork=_serving(refs)  # type: ignore[arg-type]
+        albums_module.build_albums_router(
+            _Store(), _Permissions(), _Engine(), SimpleNamespace(), artwork=_serving(refs)  # type: ignore[arg-type]
         )
     )
     async with _http(app) as client:
         body = (await client.get(f"/api/v1/albums/{_ALBUM_ID}")).json()
 
-    _assert_signed_for_request(body["artwork"], album_ref)
+    _assert_signed_for_request(body["album"]["artwork"], album_ref)
     rows = [item["track"] for item in body["items"]]
     _assert_signed_for_request(rows[0]["artwork"], track_ref)
     _assert_signed_for_request(rows[0]["album"]["artwork"], album_ref)

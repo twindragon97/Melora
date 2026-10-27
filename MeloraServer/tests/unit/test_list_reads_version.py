@@ -26,6 +26,7 @@ from melora.interfaces.http.authentication import require_session
 from melora.interfaces.http.error_handlers import install_error_handlers
 from melora.interfaces.http.list_bulk import NO_BULK
 from melora.interfaces.http.refresh_session_rate_limit import RefreshSessionRateLimiter
+from melora.interfaces.http.routes import albums as albums_module
 from melora.interfaces.http.routes import catalog as catalog_module
 from melora.interfaces.http.routes import library as library_module
 from melora.interfaces.http.routes import playlists as playlists_module
@@ -248,17 +249,18 @@ async def test_get_album_lleva_version_y_lee_el_estado_de_descarga_en_su_transac
         return {}
 
     monkeypatch.setattr(catalog_module, "saved_at_of_album", fake_saved_at)
-    monkeypatch.setattr(catalog_module, "browse_ids_by_album_id", fake_browse_ids)
+    monkeypatch.setattr(albums_module, "browse_ids_by_album_id", fake_browse_ids)
     monkeypatch.setattr(catalog_module, "read_own_track_acquisition_states_on", fake_acquisition)
     monkeypatch.setattr(catalog_module, "find_pending_track_ids", fake_picks)
     monkeypatch.setattr(catalog_module, "find_own_live_items_by_track", fake_batch_items)
     monkeypatch.setattr(catalog_module, "read_is_paused", fake_paused)
     app = FastAPI()
     app.include_router(
-        catalog_module.build_catalog_router(
+        albums_module.build_albums_router(
             _Store(),  # type: ignore[arg-type]
             _PermissionStore(),  # type: ignore[arg-type]
             _Engine(trace),  # type: ignore[arg-type]
+            SimpleNamespace(),  # type: ignore[arg-type]
         )
     )
 
@@ -267,7 +269,10 @@ async def test_get_album_lleva_version_y_lee_el_estado_de_descarga_en_su_transac
 
     assert response.status_code == 200
     assert response.json()["version"] == _VERSION
+    # La vista única mira primero si el UUID es una copia (una conexión) y luego lee el catálogo.
     assert trace.events == [
+        "connect-open",
+        "connect-close",
         "get_album",
         "connect-open",
         "connect-close",
