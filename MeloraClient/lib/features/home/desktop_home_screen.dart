@@ -25,6 +25,7 @@ import '../../app/theme/melora_shell.dart';
 import '../../domain/lastfm.dart';
 import '../../domain/mix.dart';
 import '../../data/api/library_saves_repository.dart' show SavedAlbumEntry;
+import '../library/library_index_screens.dart' show savedAlbumRoute;
 import '../../data/api/playlists_repository.dart' show PlaylistSummary;
 import '../../state/playlists_controller.dart';
 import '../../domain/recent_context.dart';
@@ -300,7 +301,7 @@ class _ShortcutsState extends ConsumerState<_Shortcuts> {
             ),
             title: entry.album.title,
             subtitle: entry.album.primaryArtist.name,
-            onTap: () => context.go(Routes.catalogAlbum(entry.album.id)),
+            onTap: () => context.go(savedAlbumRoute(entry.album)),
           ),
     ];
 

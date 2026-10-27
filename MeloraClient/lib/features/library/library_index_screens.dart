@@ -17,7 +17,12 @@ import '../../app/routing/routes.dart';
 import '../../app/theme/app_colors.dart';
 import '../../app/theme/app_typography.dart';
 import '../../app/theme/melora_shell.dart';
-import '../../data/api/library_saves_repository.dart' show FollowedArtistEntry;
+import '../../data/api/library_saves_repository.dart'
+    show
+        ExternalSavedAlbumEntry,
+        FollowedArtistEntry,
+        SavedAlbum,
+        SavedAlbumEntry;
 import '../../domain/history_entry.dart'
     show HistoryGroup, HistoryGroupKind, groupHistoryByLocalDay;
 import '../../domain/playback_context.dart';
@@ -312,11 +317,20 @@ Widget _albumCard(BuildContext context, LibraryAlbumItem item) {
 
 /// Con `browse_id` (copia del servidor de un álbum de YouTube Music, o atajo
 /// externo antiguo) abre la página externa; sin él, la del catálogo.
-String libraryAlbumRoute(LibraryAlbumItem item) {
-  final String? browseId = item.browseId;
+String libraryAlbumRoute(LibraryAlbumItem item) => switch (item) {
+  CatalogLibraryAlbum(:final SavedAlbumEntry entry) => savedAlbumRoute(
+    entry.album,
+  ),
+  ExternalLibraryAlbum(:final ExternalSavedAlbumEntry entry) =>
+    Routes.externalAlbum(entry.album.browseId),
+};
+
+/// La regla vive aquí para que Library y los atajos de Home no se separen.
+String savedAlbumRoute(SavedAlbum album) {
+  final String? browseId = album.browseId;
   return browseId != null
       ? Routes.externalAlbum(browseId)
-      : Routes.catalogAlbum((item as CatalogLibraryAlbum).entry.album.id);
+      : Routes.catalogAlbum(album.id);
 }
 
 /// Tarjeta de Library → Artists (D-205): con `browse_id` abre la página viva de

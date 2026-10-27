@@ -68,11 +68,16 @@ class _SavesWithState extends LibrarySavesController {
   Future<void> reloadSummary() async => summaryReloads++;
 }
 
-SavedAlbumEntry _entry(String id, String title, String artist) =>
-    SavedAlbumEntry(
+SavedAlbumEntry _entry(
+  String id,
+  String title,
+  String artist, {
+  String? browseId,
+}) => SavedAlbumEntry(
       savedAt: DateTime.utc(2026, 10, 1),
       album: SavedAlbum(
         id: id,
+        browseId: browseId,
         title: title,
         releaseDate: null,
         releaseType: 'album',
@@ -126,6 +131,11 @@ Future<void> _pump(
         path: Routes.catalogAlbumPattern,
         builder: (_, GoRouterState s) =>
             CatalogAlbumScreen(albumId: s.pathParameters['id']!),
+      ),
+      GoRoute(
+        path: Routes.externalAlbumPattern,
+        builder: (_, GoRouterState s) =>
+            Text('external:${s.pathParameters['id']}'),
       ),
     ],
   );
@@ -241,6 +251,24 @@ void main() {
     await tester.pump(const Duration(milliseconds: 500));
 
     expect(find.byType(CatalogAlbumScreen), findsOneWidget);
+  });
+
+  testWidgets('un guardado con browse_id abre la página externa (D-S1)', (
+    WidgetTester tester,
+  ) async {
+    await _pump(
+      tester,
+      albums: <SavedAlbumEntry>[
+        _entry('al-1', 'Copia YTM', 'Nova Reyes', browseId: 'MPREb_x'),
+      ],
+    );
+
+    await tester.tap(find.text('Copia YTM'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+
+    expect(find.text('external:MPREb_x'), findsOneWidget);
+    expect(find.byType(CatalogAlbumScreen), findsNothing);
   });
 
   testWidgets('un álbum quitado desde su página sale de los accesos', (
