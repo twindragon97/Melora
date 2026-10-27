@@ -11,7 +11,7 @@ import logging
 import os
 from dataclasses import dataclass, field
 from enum import StrEnum
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING
 
 from sqlalchemy.engine import URL
@@ -1305,6 +1305,8 @@ ARTWORK_MIN_FREE_BYTES_ENV = f"{_ENV_PREFIX}ARTWORK_MIN_FREE_BYTES"
 _GIBIBYTE = 1024**3
 ARTWORK_ROOT_ENV = f"{_ENV_PREFIX}ARTWORK_ROOT"
 DEFAULT_ARTWORK_ROOT = "/data/artwork"
+_INSTANCE_ROOT = Path("/data/instance")
+_APPLICATION_ROOT = Path("/app")
 
 
 def load_artwork_root() -> Path:
@@ -1314,7 +1316,39 @@ def load_artwork_root() -> Path:
     en Docker (`mkdirat ...: read-only file system`), así que no puede colgar de ahí.
     """
     load_dotenv_into_environ()
-    return Path(_optional(ARTWORK_ROOT_ENV, DEFAULT_ARTWORK_ROOT))
+    raw = _optional(ARTWORK_ROOT_ENV, DEFAULT_ARTWORK_ROOT)
+    if not (PurePosixPath(raw).is_absolute() or Path(raw).is_absolute()):
+        raise ConfigurationError(
+            f"{ARTWORK_ROOT_ENV} debe ser una ruta absoluta: una relativa acabaría "
+            "dentro del directorio de la aplicación."
+        )
+    root = Path(raw).resolve()
+    for reserved in _artwork_reserved_roots():
+        resolved = reserved.resolve()
+        if root == resolved or root.is_relative_to(resolved) or resolved.is_relative_to(root):
+            raise ConfigurationError(
+                f"{ARTWORK_ROOT_ENV} no puede solaparse con {reserved.as_posix()}: "
+                "las carátulas tienen su propio volumen, separado de los medios, "
+                "el diario de la instancia, el llavero, la aplicación y las herramientas."
+            )
+    return Path(raw)
+
+
+def _artwork_reserved_roots() -> tuple[Path, ...]:
+    """Raíces que las carátulas no pueden pisar ni contener.
+
+    Importación perezosa: `platform` no depende de `media` ni de `acquisition` al cargar.
+    """
+    from melora.acquisition.ytdlp_toolchain import TOOLCHAIN_ROOT
+    from melora.media.servable_audio import DEFAULT_MEDIA_ROOT
+
+    return (
+        DEFAULT_MEDIA_ROOT,
+        _INSTANCE_ROOT,
+        Path(DEFAULT_SECRET_KEY_FILE).parent,
+        _APPLICATION_ROOT,
+        TOOLCHAIN_ROOT.parent,
+    )
 
 
 def load_artwork_storage_limits() -> "ArtworkStorageLimits":
