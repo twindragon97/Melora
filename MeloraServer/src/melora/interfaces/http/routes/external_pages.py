@@ -352,8 +352,8 @@ async def _compose_tracks(
 
     Sin candidatos no abre ninguna conexión. Álbum y artista externos no pasan
     por aquí: leen con `_read_track_page_inputs` dentro de su `versioned_read`.
-    Con `artwork`, una sola carga sirve las carátulas de las filas del catálogo; las del
-    proveedor siguen a `null` en el género (fuera de alcance de F19).
+    Con `artwork`, una sola carga sirve las carátulas de las filas del catálogo y registra
+    las imágenes de las del proveedor, como en álbum y artista.
     """
     if not candidates:
         return [], None
@@ -362,7 +362,11 @@ async def _compose_tracks(
     request_artwork = (
         None
         if artwork is None
-        else await artwork.load(session, track_ids=_catalog_track_ids(inputs))
+        else await artwork.load(
+            session,
+            external_sources=_external_sources(inputs, candidates),
+            track_ids=_catalog_track_ids(inputs),
+        )
     )
     rows = await _compose_rows(
         permission_store,
@@ -372,6 +376,9 @@ async def _compose_tracks(
         item_id_prefix=item_id_prefix,
         artwork=request_artwork,
     )
+    if request_artwork is not None:
+        for row, images in _external_rows_with_images(rows, candidates):
+            row["artwork"] = request_artwork.external_artwork(images, "cover")
     return rows, request_artwork
 
 

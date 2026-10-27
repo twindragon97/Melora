@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import uuid
+from dataclasses import replace
 
 import pytest
 from sqlalchemy import text
@@ -28,6 +29,8 @@ from tests.integration.test_external_pages_route import (
     _seed,
     _session,
 )
+from melora.providers.catalog import ImageRef
+from tests.integration.test_artwork_ingest import _public_url
 from tests.integration.test_genre_route import _GenreProvider, _row
 from tests.integration.virtual_artwork_shape import assert_pending_virtual_artwork
 
@@ -114,3 +117,27 @@ async def test_pistas_de_genero_traen_caratula_en_filas_del_catalogo(
 
     assert response.status_code == 200
     _check_rows(response.json()["tracks"], ids)
+
+
+async def test_pistas_del_proveedor_en_genero_traen_caratula_o_nulo(
+    test_db_env: Settings,
+) -> None:
+    """F22: las filas del proveedor del género registran su imagen; sin imagen, `null`."""
+    ids = await _seed_two_catalog_tracks(test_db_env)
+    with_thumb = replace(
+        _row(_EXTERNAL), images=(ImageRef(_public_url("genero-externa"), 544, 544),)
+    )
+    provider = _GenreProvider((_row(_WITH_ART), with_thumb, _row("vidSinImagen")))
+    app = create_app(catalog_provider_factory=lambda: provider)
+    _, headers = await _session(test_db_env, app)
+
+    response = await _get(app, headers, "/api/v1/genres/rock")
+
+    assert response.status_code == 200
+    by_video = {row["video_id"]: row for row in response.json()["tracks"]}
+    assert by_video[_WITH_ART]["track"]["artwork"]["artwork_id"] == str(ids["cover"])
+    external = by_video[_EXTERNAL]["artwork"]
+    assert external is not None
+    assert external["state"] in {"pending", "available"}
+    assert external["artwork_id"]
+    assert by_video["vidSinImagen"]["artwork"] is None
