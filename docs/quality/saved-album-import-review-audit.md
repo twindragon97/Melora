@@ -16,17 +16,17 @@ paralelo. Las transcribe el orquestador; el estado de cada hallazgo se actualiza
 | Id | Origen | Hallazgo | Estado |
 |---|---|---|---|
 | D-B1 | Rev. D | La marca «No longer available» y la retirada de Download se pierden al sustituir la fila por la de `track-rows/lookup` | Arreglado `fde4aa0` |
-| D-B2 | Rev. D | «Download all» se ofrece cuando lo único que falta son pistas retiradas | En curso |
-| B-SF1 | Rev. B | El `download_summary` de la página desde la copia cuenta como faltantes las retiradas sin audio | Pendiente (servidor) |
-| D-S1 | Rev. D | Los atajos de Home en escritorio abren la página del catálogo de una copia | Pendiente |
-| A-SF1 | Rev. A | El tope diario se comprueba aunque la copia la haya creado otro mientras tanto (`external_album_save.py:120-125`) | Pendiente |
-| A-L3 / Aud. L2 | Rev. A + Aud. | El proveedor y la carátula se gastan antes de comprobar el tope | Pendiente (precomprobación sin bloqueo) |
-| A-L5 | Rev. A | Un PUT no borra la fila heredada del usuario | Pendiente |
+| D-B2 | Rev. D | «Download all» se ofrece cuando lo único que falta son pistas retiradas | Arreglado `67b4a51` |
+| B-SF1 | Rev. B | El `download_summary` de la página desde la copia cuenta como faltantes las retiradas sin audio | Arreglado `6eb6198` |
+| D-S1 | Rev. D | Los atajos de Home en escritorio abren la página del catálogo de una copia | Arreglado `fcc6aea` |
+| A-SF1 | Rev. A | El tope diario se comprueba aunque la copia la haya creado otro mientras tanto (`external_album_save.py:120-125`) | Arreglado `73a6175` |
+| A-L3 / Aud. L2 | Rev. A + Aud. | El proveedor y la carátula se gastan antes de comprobar el tope | Arreglado `73a6175` |
+| A-L5 | Rev. A | Un PUT no borra la fila heredada del usuario | Arreglado (A-L5) |
 | A-SF2 | Rev. A | `album_import` copia el procedimiento de alta de pista de `search_result_materialization` usando nombres privados | Pendiente (función pública compartida) |
-| C-SF1 | Rev. C | Una pista nueva que resuelve a la `track_id` de una fila sin `provider_video_id` choca con la PK y el refresco falla en bucle | Pendiente |
+| C-SF1 | Rev. C | Una pista nueva que resuelve a la `track_id` de una fila sin `provider_video_id` choca con la PK y el refresco falla en bucle | Arreglado `693d83a` |
 | C-SF2 / Aud. A4 | Rev. C + Aud. | La unidad del presupuesto es una lectura de álbum, que pueden ser 2 llamadas | Se documenta (spec §3.3 y docstring) |
 | Aud. ML1 + C-L3 | Aud. + Rev. C | Las omisiones deterministas esperan sólo 15 min y pueden agotar el presupuesto; la conversión comparte presupuesto y se apaga con 0 | Pendiente (24 h y presupuesto propio) |
-| Aud. L3 | Aud. | 0040 concede `UPDATE (provider_video_id)` y `UPDATE (last_failure_refresh_at)` sin uso; `put_external_save` muerto con `INSERT` aún concedido | Pendiente (0040 aún no está aplicada en la base del owner) |
+| Aud. L3 | Aud. | 0040 concede `UPDATE (provider_video_id)` y `UPDATE (last_failure_refresh_at)` sin uso; `put_external_save` muerto con `INSERT` aún concedido | Arreglado `2df195e` |
 
 ## Decisiones
 

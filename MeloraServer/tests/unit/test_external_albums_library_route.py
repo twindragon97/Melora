@@ -95,7 +95,7 @@ class _Store:
     async def find(self, connection, browse_id):  # type: ignore[no-untyped-def]
         return self.copies.get(browse_id)
 
-    async def save_existing(self, engine, *, user_id, album_id):  # type: ignore[no-untyped-def]
+    async def save_existing(self, engine, *, user_id, album_id, browse_id):  # type: ignore[no-untyped-def]
         self.saved_albums.add((user_id, album_id))
         return SaveResult(album_id=album_id, saved_at=self.clock)
 

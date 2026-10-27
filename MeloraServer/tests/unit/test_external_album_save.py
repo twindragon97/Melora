@@ -82,6 +82,7 @@ def _rig(
     created: bool = True,
     lock_error: Exception | None = None,
     imported_album: object = None,
+    legacy_saved_at: datetime | None = None,
 ) -> tuple[_Engine, list[str], list[Any]]:
     events: list[str] = []
     recorded: list[Any] = []
@@ -116,6 +117,21 @@ def _rig(
         assert (user_id, album_id) == (_USER, _ALBUM)
         return _SAVED_AT
 
+    async def legacy_date(conn: object, user_id: uuid.UUID, browse_id: str) -> datetime | None:
+        assert (user_id, browse_id) == (_USER, _BROWSE_ID)
+        return legacy_saved_at
+
+    async def save_at(
+        conn: object, user_id: uuid.UUID, album_id: uuid.UUID, saved_at: datetime
+    ) -> None:
+        events.append(f"save_at:{saved_at.isoformat()}")
+
+    async def delete_legacy(conn: object, user_id: uuid.UUID, browse_id: str) -> None:
+        events.append("delete_legacy")
+
+    monkeypatch.setattr(module, "saved_at_of_external_album", legacy_date)
+    monkeypatch.setattr(module, "put_saved_album_at", save_at)
+    monkeypatch.setattr(module, "delete_external_save", delete_legacy)
     monkeypatch.setattr(module, "acquire_album_import_lock", lock)
     monkeypatch.setattr(module, "write_album_import", write)
     monkeypatch.setattr(module, "load_audit_actor", actor)
@@ -238,11 +254,46 @@ async def test_find_imported_album_devuelve_none_sin_copia() -> None:
 async def test_save_existing_guarda_y_devuelve_la_fecha(monkeypatch: pytest.MonkeyPatch) -> None:
     engine, events, recorded = _rig(monkeypatch, count=0)
 
-    result = await module.save_existing(engine, user_id=_USER, album_id=_ALBUM)  # type: ignore[arg-type]
+    result = await module.save_existing(
+        engine, user_id=_USER, album_id=_ALBUM, browse_id=_BROWSE_ID
+    )  # type: ignore[arg-type]
 
     assert result == module.SaveResult(album_id=_ALBUM, saved_at=_SAVED_AT)
     assert events == ["save"]
     assert recorded == []
+
+
+_LEGACY = datetime(2026, 1, 1, tzinfo=timezone.utc)
+
+
+async def test_save_existing_absorbe_la_fila_antigua_antes_de_guardar(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    engine, events, _ = _rig(monkeypatch, count=0, legacy_saved_at=_LEGACY)
+
+    await module.save_existing(engine, user_id=_USER, album_id=_ALBUM, browse_id=_BROWSE_ID)  # type: ignore[arg-type]
+
+    assert events == [f"save_at:{_LEGACY.isoformat()}", "delete_legacy", "save"]
+
+
+async def test_import_and_save_absorbe_la_fila_antigua_en_la_ruta_normal(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    engine, events, _ = _rig(monkeypatch, count=0, legacy_saved_at=_LEGACY)
+
+    await _import(engine)
+
+    assert events[-3:] == [f"save_at:{_LEGACY.isoformat()}", "delete_legacy", "save"]
+
+
+async def test_import_and_save_absorbe_la_fila_antigua_en_la_rama_ganadora(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    engine, events, _ = _rig(monkeypatch, count=0, imported_album=_ALBUM, legacy_saved_at=_LEGACY)
+
+    await _import(engine)
+
+    assert events == ["lock", "find", f"save_at:{_LEGACY.isoformat()}", "delete_legacy", "save"]
 
 
 @pytest.mark.parametrize("bad", ["", "MPREb_", "OLAK5uy_abc", "MPREb_a b", "a@b.c", "MPREb_" + "x" * 33])

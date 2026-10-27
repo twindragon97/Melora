@@ -476,7 +476,7 @@ def build_external_library_router(
             if existing_album_id is not None:
                 # Copia ya hecha: no hay proveedor ni tope, y basta `library.manage.own`.
                 result = await save_existing(
-                    engine, user_id=session.user_id, album_id=existing_album_id
+                    engine, user_id=session.user_id, album_id=existing_album_id, browse_id=browse_id
                 )
                 return _saved_album_response(result)
         except (OSError, SQLAlchemyError, DatabaseUnavailableError):

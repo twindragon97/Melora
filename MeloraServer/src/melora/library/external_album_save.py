@@ -33,7 +33,11 @@ from melora.audit.entry import (
 )
 from melora.catalog.album_import import AlbumImportPlan, write_album_import
 from melora.data.advisory_lock import acquire_album_import_lock
-from melora.library.saved_album_store import put_saved_album
+from melora.library.saved_album_store import put_saved_album, put_saved_album_at
+from melora.library.saved_external_album_store import (
+    delete_external_save,
+    saved_at_of_external_album,
+)
 from melora.platform.errors import MeloraError
 
 ALBUM_IMPORT_PROVIDER = "youtube_music"
@@ -90,13 +94,27 @@ async def find_imported_album(connection: AsyncConnection, browse_id: str) -> uu
     return result.scalar_one_or_none()
 
 
+async def _save_keeping_legacy_date(
+    connection: AsyncConnection, user_id: uuid.UUID, album_id: uuid.UUID, browse_id: str
+) -> datetime:
+    """Guarda el álbum; si el usuario aún tiene la fila antigua de `browse_id`
+    (la conversión de arranque no la ha tocado), la absorbe en la misma transacción:
+    conserva su fecha original y la borra, como hace la conversión. Sin esto el
+    álbum quedaría guardado dos veces."""
+    legacy_saved_at = await saved_at_of_external_album(connection, user_id, browse_id)
+    if legacy_saved_at is not None:
+        await put_saved_album_at(connection, user_id, album_id, legacy_saved_at)
+        await delete_external_save(connection, user_id, browse_id)
+    return await put_saved_album(connection, user_id, album_id)
+
+
 async def save_existing(
-    engine: AsyncEngine, *, user_id: uuid.UUID, album_id: uuid.UUID
+    engine: AsyncEngine, *, user_id: uuid.UUID, album_id: uuid.UUID, browse_id: str
 ) -> SaveResult:
     """Guarda una copia que ya existe (paso 3 -> 7). Idempotente: si ya estaba
     guardada, devuelve el `saved_at` original."""
     async with engine.begin() as connection:
-        saved_at = await put_saved_album(connection, user_id, album_id)
+        saved_at = await _save_keeping_legacy_date(connection, user_id, album_id, browse_id)
     return SaveResult(album_id=album_id, saved_at=saved_at)
 
 
@@ -125,7 +143,9 @@ async def import_and_save(
         # guardar una copia existente no cuesta tope y no se audita (nada se creó).
         winner_album_id = await find_imported_album(connection, plan.browse_id)
         if winner_album_id is not None:
-            saved_at = await put_saved_album(connection, user_id, winner_album_id)
+            saved_at = await _save_keeping_legacy_date(
+                connection, user_id, winner_album_id, plan.browse_id
+            )
             return SaveResult(album_id=winner_album_id, saved_at=saved_at)
         await _ensure_under_cap(connection, user_id, daily_cap)
         imported = await write_album_import(connection, plan, artwork_id=artwork_id)
@@ -139,7 +159,9 @@ async def import_and_save(
                 tracks_created=imported.tracks_created,
                 tracks_reused=imported.tracks_reused,
             )
-        saved_at = await put_saved_album(connection, user_id, imported.album_id)
+        saved_at = await _save_keeping_legacy_date(
+            connection, user_id, imported.album_id, plan.browse_id
+        )
     return SaveResult(album_id=imported.album_id, saved_at=saved_at)
 
 
