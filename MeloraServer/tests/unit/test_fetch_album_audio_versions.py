@@ -18,7 +18,7 @@ from melora.providers.catalog import (
     ArtistRef,
     CandidateTrack,
 )
-from melora.providers.errors import RateLimited, UpstreamUnavailable
+from melora.providers.errors import ProviderError, RateLimited, UpstreamChanged, UpstreamUnavailable
 
 _OMV = "MUSIC_VIDEO_TYPE_OMV"
 _USER = uuid.uuid4()
@@ -117,3 +117,54 @@ async def test_audio_call_consumes_no_extra_limiter_hit() -> None:
     assert first.status is ExternalStatus.OK
     assert second.status is ExternalStatus.OK
     assert third.status is ExternalStatus.RATE_LIMITED
+
+
+class _NotFoundProvider(_Provider):
+    async def get_album(self, browse_id: str) -> AlbumDetail | None:  # type: ignore[override]
+        return None
+
+
+class _FailingAlbumProvider(_Provider):
+    error: Exception = UpstreamUnavailable("x")
+
+    async def get_album(self, browse_id: str) -> AlbumDetail:
+        raise self.error
+
+
+async def test_provider_none_is_not_found() -> None:
+    provider = _NotFoundProvider(_album(_OMV, None), _AUDIO)
+    fetched = await _service(provider).fetch_album(user_id=_USER, browse_id="MPREb_abc")
+    assert fetched.status is ExternalStatus.NOT_FOUND
+    assert fetched.album is None
+
+
+@pytest.mark.parametrize("error", [UpstreamUnavailable("x"), UpstreamChanged("x")])
+async def test_provider_error_is_unavailable_never_not_found(error: ProviderError) -> None:
+    provider = _FailingAlbumProvider(_album(_OMV, None), _AUDIO)
+    provider.error = error
+    fetched = await _service(provider).fetch_album(user_id=_USER, browse_id="MPREb_abc")
+    assert fetched.status is ExternalStatus.UNAVAILABLE
+    assert fetched.album is None
+
+
+async def test_failed_audio_call_marks_versions_unresolved() -> None:
+    provider = _Provider(_album(_OMV, "OLAK5uy_x"), _AUDIO)
+    provider.audio_error = UpstreamUnavailable("x")
+    fetched = await _service(provider).fetch_album(user_id=_USER, browse_id="MPREb_abc")
+    assert fetched.audio_versions_resolved is False
+    assert fetched.album == provider.album
+
+
+async def test_versions_resolved_when_substituted_or_not_needed() -> None:
+    substituted = await _service(_Provider(_album(_OMV, "OLAK5uy_x"), _AUDIO)).fetch_album(
+        user_id=_USER, browse_id="MPREb_abc"
+    )
+    no_video = await _service(_Provider(_album(OFFICIAL_AUDIO_VIDEO_TYPE, "OLAK5uy_x"), _AUDIO)).fetch_album(
+        user_id=_USER, browse_id="MPREb_abc"
+    )
+    no_playlist = await _service(_Provider(_album(_OMV, None), _AUDIO)).fetch_album(
+        user_id=_USER, browse_id="MPREb_abc"
+    )
+    assert substituted.audio_versions_resolved is True
+    assert no_video.audio_versions_resolved is True
+    assert no_playlist.audio_versions_resolved is True

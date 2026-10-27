@@ -1408,6 +1408,16 @@ Bajas e informativas que no bloquean el paquete. Las arregladas están en F1–F
       escritura se descarta);
     - el `rename` puede cruzarse con el barrido final en una ventana mínima.
 
+## 31. Restos de la corrección de álbumes guardados (D-257, 2026-10-27)
+
+1. **`NOT_FOUND` no se dispara con YouTube Music real.** Medido en S0: un `MPREb_` inexistente devuelve
+   `200` con un cuerpo que hace fallar `nav` con `KeyError`, y no un 404. S0 sólo cuenta como «no existe»
+   un 404 explícito, así que un álbum retirado se queda como `UNAVAILABLE` para siempre: no se marca en
+   gris (D-258) y la conversión de §6 no crea la copia mínima. Es seguro (nunca marca de más), pero deja
+   sin efecto esa parte de D-258. Arreglo posible: reconocer en el cuerpo `200` la señal concreta de
+   «no existe» (un `alerts`/mensaje de error del upstream), medida con red real y con prueba de contrato,
+   sin aceptar cualquier `KeyError`. Spec: `saved-album-import.md` §1.3.
+
 ## Dudosos, que el owner decida si son mejoras
 
 - **AT-4 valida que una ruta declare capacidad, no que el valor sea una

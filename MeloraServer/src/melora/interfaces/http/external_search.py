@@ -83,6 +83,10 @@ class ExternalStatus(StrEnum):
     OK = "ok"
     UNAVAILABLE = "unavailable"
     RATE_LIMITED = "rate_limited"
+    # El proveedor contestó que el recurso no existe. Solo `fetch_album` lo
+    # produce, y solo ante una señal inequívoca; ante la duda es `UNAVAILABLE`.
+    # Nunca se serializa al cliente: las rutas lo muestran como `unavailable`.
+    NOT_FOUND = "not_found"
 
 
 @dataclass(frozen=True, slots=True)
@@ -132,6 +136,10 @@ class FetchedAlbum:
 
     status: ExternalStatus
     album: AlbumDetail | None = None
+    # Falso solo si la sustitución de videoclips por audio falló con un
+    # `ProviderError` y las pistas son las originales. Verdadero también cuando
+    # no hacía falta sustituir.
+    audio_versions_resolved: bool = True
 
 
 @dataclass(frozen=True, slots=True)
@@ -230,7 +238,9 @@ class ExternalSearchService:
 
         `browse_id` ya viene validado por la ruta. Un álbum inexistente (`None`
         o `KeyError` traducido) y un fallo del proveedor son lo mismo para el
-        cliente: `unavailable` (m7-search §3.1.1).
+        cliente: `unavailable` (m7-search §3.1.1). Para quien llama sí se
+        distinguen: `NOT_FOUND` es solo `None` del proveedor (404 explícito);
+        `ProviderError` y cualquier respuesta rota son `UNAVAILABLE`.
         """
         allowed, _retry_after = self._limiter.hit(str(user_id))
         if not allowed:
@@ -242,17 +252,25 @@ class ExternalSearchService:
         except ProviderError:
             return FetchedAlbum(status=ExternalStatus.UNAVAILABLE)
         if album is None:
-            return FetchedAlbum(status=ExternalStatus.UNAVAILABLE)
-        return FetchedAlbum(status=ExternalStatus.OK, album=await self._with_audio_versions(album))
+            return FetchedAlbum(status=ExternalStatus.NOT_FOUND)
+        resolved_album, audio_versions_resolved = await self._with_audio_versions(album)
+        return FetchedAlbum(
+            status=ExternalStatus.OK,
+            album=resolved_album,
+            audio_versions_resolved=audio_versions_resolved,
+        )
 
-    async def _with_audio_versions(self, album: AlbumDetail) -> AlbumDetail:
+    async def _with_audio_versions(self, album: AlbumDetail) -> tuple[AlbumDetail, bool]:
         """Cambia los videoclips por su audio (ADR-0021 §1); si falla, el álbum tal cual.
+
+        Devuelve el álbum y si las versiones de audio quedaron resueltas: `False`
+        solo cuando la llamada falló con `ProviderError`.
 
         Segunda llamada de la misma página: no cuenta otro golpe del cupo.
         """
         has_music_video = any(t.video_type == MUSIC_VIDEO_TYPE for t in album.tracks)
         if not has_music_video or album.audio_playlist_id is None:
-            return album
+            return album, True
         try:
             audio_tracks = await self._provider.get_album_audio_tracks(
                 album.audio_playlist_id,
@@ -260,8 +278,8 @@ class ExternalSearchService:
                 fallback_artists=album.artists,
             )
         except ProviderError:
-            return album
-        return replace(album, tracks=substitute_audio_versions(album.tracks, audio_tracks))
+            return album, False
+        return replace(album, tracks=substitute_audio_versions(album.tracks, audio_tracks)), True
 
     async def fetch_artist(
         self, *, user_id: UUID, browse_id: str, language: str = DEFAULT_LANGUAGE

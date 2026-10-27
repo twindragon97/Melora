@@ -577,3 +577,13 @@ async def test_el_cuerpo_del_lote_lleva_la_revision_entera_de_la_base() -> None:
         body = await BulkReader(None)._body(None, snapshot)  # type: ignore[arg-type]
 
     assert body["revision"] == 7
+
+
+async def test_album_externo_inexistente_sigue_siendo_503_provider_unavailable() -> None:
+    service = _FakeService()
+    external = _FakeExternalSearch(FetchedAlbum(status=ExternalStatus.NOT_FOUND))
+    async with _client(_app(service, external=external)) as client:
+        response = await client.post(_URL, json=_body("external_album", _BROWSE_ID))
+    assert response.status_code == 503
+    assert response.json()["code"] == "provider_unavailable"
+    assert service.calls == []

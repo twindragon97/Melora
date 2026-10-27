@@ -16,6 +16,7 @@ import threading
 from typing import Any
 
 import pytest
+from ytmusicapi.exceptions import YTMusicServerError
 
 from melora.catalog.materialization import (
     IncompleteVideoDetailsError,
@@ -1588,3 +1589,26 @@ async def test_la_factoria_crea_un_cliente_por_idioma_y_lo_reutiliza(
     assert client_for_language("en") is provider._client  # noqa: SLF001
     assert client_for_language("fr") is provider._client  # noqa: SLF001
     assert built == [None, "es"]
+
+
+@pytest.mark.parametrize(
+    ("error", "is_not_found"),
+    [
+        (YTMusicServerError("Server returned HTTP 404: Not Found.\nnope"), True),
+        (YTMusicServerError("Server returned HTTP 400: Bad Request.\nbad"), False),
+        (YTMusicServerError("Server returned HTTP 500: Internal.\nboom"), False),
+        (KeyError("Unable to find 'contents' using path"), False),
+        (OSError("conexión perdida"), False),
+    ],
+    ids=["404", "400", "500", "keyerror", "red"],
+)
+async def test_solo_un_404_explicito_es_album_inexistente(
+    error: Exception, is_not_found: bool
+) -> None:
+    provider = YouTubeMusicCatalogProvider(_FakeClient(raises=error))
+
+    if is_not_found:
+        assert await provider.get_album("MPREb_x") is None
+    else:
+        with pytest.raises(UpstreamUnavailable):
+            await provider.get_album("MPREb_x")

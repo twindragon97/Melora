@@ -186,7 +186,7 @@ async def _external_snapshot(
     fetched = await external_search.fetch_album(user_id=user_id, browse_id=browse_id)
     if fetched.status is ExternalStatus.RATE_LIMITED:
         return _rate_limited_response(request_id, _EXTERNAL_RATE_LIMITED_RETRY_AFTER_SECONDS)
-    if fetched.status is ExternalStatus.UNAVAILABLE:
+    if fetched.status in (ExternalStatus.UNAVAILABLE, ExternalStatus.NOT_FOUND):
         return _provider_unavailable_response(request_id)
     if fetched.album is None:
         return _not_found_response(request_id, "No hay ningún álbum externo con ese identificador.")

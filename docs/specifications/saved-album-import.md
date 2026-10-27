@@ -116,6 +116,12 @@ que hoy pierde [R2, R3]:
   reserva y no se borra nada.
 - **bandera de sustitución** (`audio_versions_resolved`): falsa cuando `_with_audio_versions` se tragó
   un `ProviderError`. El proveedor la expone y `fetch_album` la propaga.
+- **Medido en S0 (2026-10-27, ytmusicapi 1.12.3, red real):** un `MPREb_` inexistente **no** da 404: da
+  un `200` cuyo cuerpo hace fallar `nav` con `KeyError`, indistinguible de un cambio del upstream. S0 sólo
+  traduce a `NOT_FOUND` un HTTP 404 explícito, así que **hoy `NOT_FOUND` no se dispara en la práctica**: un
+  álbum retirado se trata como `UNAVAILABLE` (nada se marca, nada se borra, la copia se queda tal cual), y
+  la copia mínima de §6 no llega a crearse. Es la dirección segura. Distinguir el «no existe» real dentro
+  del cuerpo `200` queda en `improvements.md` §31.
 
 «Sólo videoclip» significa **«sin ATV después de la sustitución»**. Por posición, en orden,
 deduplicando por `video_id` y luego por `track_id` resuelto (dos `video_id` que llevan a la misma pista

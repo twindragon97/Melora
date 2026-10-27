@@ -227,6 +227,10 @@ async def _load_artwork_or_problem(
 
 
 def _empty_album_body(status: ExternalStatus) -> dict[str, object]:
+    # El cliente instalado solo conoce ok/unavailable/rate_limited: `not_found`
+    # es para el servidor y al cliente le llega como `unavailable`.
+    if status is ExternalStatus.NOT_FOUND:
+        status = ExternalStatus.UNAVAILABLE
     return {"album": None, "tracks": [], "external": {"status": status.value}}
 
 

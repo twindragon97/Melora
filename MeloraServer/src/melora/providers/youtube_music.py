@@ -42,6 +42,8 @@ from contextlib import contextmanager
 from dataclasses import replace
 from typing import Any, Callable, NoReturn, TypeVar
 
+from ytmusicapi.exceptions import YTMusicServerError
+
 from melora.providers.catalog import (
     ALBUM_BROWSE_ID_PATTERN,
     DEFAULT_LANGUAGE,
@@ -179,6 +181,18 @@ def _raise_reclassified(exc: Exception, what: str) -> NoReturn:
     raise UpstreamUnavailable(
         f"No se pudo consultar YouTube Music ({what}): {type(exc).__name__}."
     ) from exc
+
+
+def _is_http_not_found(cause: BaseException | None) -> bool:
+    """Un HTTP 404 explícito del upstream: la única señal fiable de «no existe».
+
+    Un `KeyError` de `ytmusicapi` (cuerpo 200 sin la forma esperada) es
+    indistinguible de un cambio del upstream, y un 400 puede ser una petición
+    mal formada por un cambio de la API: ninguno cuenta como «no existe».
+    """
+    return isinstance(cause, YTMusicServerError) and str(cause).startswith(
+        "Server returned HTTP 404"
+    )
 
 
 class YouTubeMusicCatalogProvider:
@@ -387,10 +401,15 @@ class YouTubeMusicCatalogProvider:
         # (M7 S21) lo recibirá del cliente, que es inyección de parámetro hacia
         # el upstream si no se valida aquí (M11-9). Sin E/S.
         _require_browse_id(browse_id, ALBUM_BROWSE_ID_PATTERN)
-        raw = await self._call(
-            lambda: self._client.get_album(browse_id),
-            what="get_album",
-        )
+        try:
+            raw = await self._call(
+                lambda: self._client.get_album(browse_id),
+                what="get_album",
+            )
+        except UpstreamUnavailable as exc:
+            if _is_http_not_found(exc.__cause__):
+                return None
+            raise
         if raw is None:
             return None
         with _translation_errors_contained("get_album"):
