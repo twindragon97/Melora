@@ -587,7 +587,11 @@ async def test_copia_sin_fetched_at_se_sirve_desde_el_proveedor(test_db_env: Set
 
     await _copy_page(app, headers)
 
-    assert len(provider.calls) == calls_before + 1
+    # Una llamada sirve la pagina en vivo y otra es el refresco en segundo plano (S5c); el
+    # transporte ASGI espera a las tareas de fondo antes de devolver.
+    assert len(provider.calls) == calls_before + 2
+    (fetched_at,) = (await _owner(test_db_env, "SELECT fetched_at FROM album_provider_ref"))[0]
+    assert fetched_at is not None
 
 
 async def test_guardado_con_copia_es_por_usuario_y_cuenta_la_fila_heredada(
