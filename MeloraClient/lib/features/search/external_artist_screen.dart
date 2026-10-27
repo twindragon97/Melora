@@ -32,7 +32,7 @@ import '../detail/artist_sections.dart';
 import '../downloads/download_row_overlay.dart' show watchDownloadOverlay;
 import '../downloads/list_header_refresh.dart';
 import '../detail/detail_scaffold.dart';
-import 'external_album_screen.dart' show ExternalPageStateView;
+import 'external_page_state_view.dart';
 import 'external_artist_about.dart';
 import 'external_artist_on_server_section.dart';
 import 'external_track_item.dart';

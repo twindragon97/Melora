@@ -43,7 +43,6 @@ import '../../state/liked_songs_controller.dart';
 import '../../state/playlists_controller.dart';
 import '../../state/playback_controller.dart';
 import '../../state/queue_controller.dart';
-import '../../state/server_catalog_controller.dart';
 import '../../state/session_controller.dart';
 import '../../state/toast_controller.dart';
 import '../../ui/artwork_image.dart';
@@ -1152,15 +1151,8 @@ Future<void> requestRealDownload(
 
   switch (result) {
     case RequestDownloadSuccess(:final response):
-      // El toast decía la verdad y la fila no (hallazgo del owner, M13): la
-      // respuesta ya trae el estado del job, así que la fila se actualiza
-      // con lo mismo que el toast acaba de anunciar, sin volver a pedir
-      // nada (`ServerCatalogController.applyDownloadResult`).
-      ref
-          .read(serverCatalogControllerProvider.notifier)
-          .applyDownloadResult(trackId, response);
       // La misma pista puede estar en playlists abiertas o cargadas: su
-      // controlador es independiente del del álbum (D-175).
+      // controlador es independiente del de las demás listas (D-175).
       ref
           .read(playlistsControllerProvider.notifier)
           .applyDownloadResult(
@@ -1293,9 +1285,6 @@ Future<void> _cancelRealDownload(
       // usuario (comentario de la función); el `200` de `cancel` es lo que
       // confirma que la petición se mandó y el servidor la procesó. Entre
       // los dos, y solo entre los dos, el toast puede decir "cancelado".
-      ref
-          .read(serverCatalogControllerProvider.notifier)
-          .applyCancelResult(trackId);
       toast.show(AppStrings.downloadCancelled);
     case CancelDownloadFailure(:final code):
       toast.show(_cancelErrorMessageFor(code));

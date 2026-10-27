@@ -12,9 +12,9 @@ library;
 import 'package:flutter/widgets.dart';
 import 'package:go_router/go_router.dart';
 
+import 'album_route_observer.dart';
 import '../../features/admin/admin_screen.dart';
 import '../../features/album/album_screen.dart' as unified_album;
-import '../../features/catalog/catalog_album_screen.dart';
 import '../../features/catalog/catalog_artist_screen.dart';
 import '../../features/detail/album_screen.dart';
 import '../../features/detail/artist_screen.dart';
@@ -24,7 +24,6 @@ import '../../features/downloads/needs_pick_screen.dart';
 import '../../features/home/desktop_home_screen.dart';
 import '../../features/lastfm/lastfm_screen.dart';
 import '../../features/library/desktop_library_screen.dart';
-import '../../features/search/external_album_screen.dart';
 import '../../features/search/external_artist_screen.dart';
 import '../../features/search/genre_screen.dart';
 import '../../features/search/desktop_search_screen.dart';
@@ -68,6 +67,7 @@ GoRouter buildDesktopRouter() {
         builder: (_, _) => const DesktopOnboardingFrame(child: LoginScreen()),
       ),
       ShellRoute(
+        observers: <NavigatorObserver>[albumRouteObservers[desktopShellObserver]],
         builder: (_, GoRouterState state, Widget child) =>
             DesktopShell(location: state.uri.toString(), child: child),
         routes: <RouteBase>[
@@ -103,20 +103,10 @@ GoRouter buildDesktopRouter() {
                 CatalogArtistScreen(artistId: state.pathParameters['id']!),
           ),
           _instantRoute(
-            Routes.catalogAlbumPattern,
-            (GoRouterState state) =>
-                CatalogAlbumScreen(albumId: state.pathParameters['id']!),
-          ),
-          _instantRoute(
             Routes.albumPagePattern,
             (GoRouterState state) => unified_album.AlbumScreen(
               albumRef: state.pathParameters['ref']!,
             ),
-          ),
-          _instantRoute(
-            Routes.externalAlbumPattern,
-            (GoRouterState state) =>
-                ExternalAlbumScreen(browseId: state.pathParameters['id']!),
           ),
           _instantRoute(
             Routes.externalArtistPattern,

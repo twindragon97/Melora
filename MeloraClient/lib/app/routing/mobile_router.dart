@@ -11,7 +11,6 @@ import 'package:go_router/go_router.dart';
 import '../../features/onboarding/connect_screen.dart';
 import '../../features/onboarding/login_screen.dart';
 import '../../features/album/album_screen.dart' as unified_album;
-import '../../features/catalog/catalog_album_screen.dart';
 import '../../features/catalog/catalog_artist_screen.dart';
 import '../../features/detail/album_screen.dart';
 import '../../features/detail/artist_screen.dart';
@@ -30,12 +29,11 @@ import '../../features/player/queue_screen.dart';
 import '../../features/library/library_hub_screen.dart';
 import '../../features/library/library_index_screens.dart';
 import '../../features/onboarding/splash_screen.dart';
-import '../../features/search/external_album_screen.dart';
 import '../../features/search/external_artist_screen.dart';
 import '../../features/search/genre_screen.dart';
 import '../../features/search/search_screen.dart';
 import '../../features/shell/mobile_shell.dart';
-import 'catalog_album_route_observer.dart';
+import 'album_route_observer.dart';
 import 'routes.dart';
 
 /// Construye las cuatro rutas de detalle (`album/:id`, `artist/:id`,
@@ -70,11 +68,6 @@ List<RouteBase> _detailRoutes() => <RouteBase>[
         unified_album.AlbumScreen(albumRef: state.pathParameters['ref']!),
   ),
   GoRoute(
-    path: Routes.externalAlbumPattern,
-    builder: (_, GoRouterState state) =>
-        ExternalAlbumScreen(browseId: state.pathParameters['id']!),
-  ),
-  GoRoute(
     path: Routes.externalArtistPattern,
     builder: (_, GoRouterState state) =>
         ExternalArtistScreen(browseId: state.pathParameters['id']!),
@@ -86,7 +79,7 @@ List<RouteBase> _detailRoutes() => <RouteBase>[
   ),
 ];
 
-/// Páginas reales de artista y álbum del catálogo (M6 §6.1, D-100; sin índice,
+/// Página real de artista del catálogo (M6 §6.1, D-100; sin índice,
 /// D-189). Viven solo en la rama de Biblioteca y no en `_detailRoutes()`
 /// (que las cuatro ramas duplican).
 List<RouteBase> _catalogRoutes() => <RouteBase>[
@@ -94,11 +87,6 @@ List<RouteBase> _catalogRoutes() => <RouteBase>[
     path: Routes.catalogArtistPattern,
     builder: (_, GoRouterState state) =>
         CatalogArtistScreen(artistId: state.pathParameters['id']!),
-  ),
-  GoRoute(
-    path: Routes.catalogAlbumPattern,
-    builder: (_, GoRouterState state) =>
-        CatalogAlbumScreen(albumId: state.pathParameters['id']!),
   ),
 ];
 
@@ -161,12 +149,18 @@ GoRouter buildMobileRouter() {
             MobileShell(navigationShell: shell),
         branches: <StatefulShellBranch>[
           StatefulShellBranch(
+            observers: <NavigatorObserver>[
+              albumRouteObservers[homeBranchObserver],
+            ],
             routes: <RouteBase>[
               GoRoute(path: Routes.home, builder: (_, _) => const HomeScreen()),
               ..._detailRoutes(),
             ],
           ),
           StatefulShellBranch(
+            observers: <NavigatorObserver>[
+              albumRouteObservers[searchBranchObserver],
+            ],
             routes: <RouteBase>[
               GoRoute(
                 path: Routes.search,
@@ -176,11 +170,11 @@ GoRouter buildMobileRouter() {
             ],
           ),
           StatefulShellBranch(
-            // `CatalogAlbumScreen` es la única pantalla de esta rama (de
-            // hecho, de toda la app) que necesita saber cuándo vuelve a ser
-            // la visible tras desechar la que la tapaba (ADR-0009 §1): de
-            // ahí el `RouteObserver`, que ninguna otra rama necesita.
-            observers: <NavigatorObserver>[catalogAlbumRouteObserver],
+            // Una rama con `AlbumScreen` necesita saber cuándo vuelve a ser la
+            // visible tras desechar la que la tapaba (ADR-0009 §1).
+            observers: <NavigatorObserver>[
+              albumRouteObservers[libraryBranchObserver],
+            ],
             routes: <RouteBase>[
               GoRoute(
                 path: Routes.library,

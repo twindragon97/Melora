@@ -15,7 +15,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../app/layout_resolver.dart';
-import '../../app/routing/catalog_album_route_observer.dart';
+import '../../app/routing/album_route_observer.dart';
 import '../../app/routing/desktop_history.dart';
 import '../../app/routing/routes.dart';
 import '../../app/theme/melora_shell.dart';
@@ -44,8 +44,8 @@ import '../detail/detail_meta.dart';
 import '../detail/detail_scaffold.dart';
 import '../downloads/download_row_overlay.dart' show watchDownloadOverlay;
 import '../downloads/list_header_refresh.dart';
-import '../search/external_album_screen.dart'
-    show ExternalPageStateView, albumOnServerItem, albumProviderItem;
+import '../search/external_page_state_view.dart';
+import 'album_row_items.dart';
 import '../search/external_track_item.dart';
 
 const String _youtubeMusicRefPrefix = 'ytm:';
@@ -61,6 +61,9 @@ class AlbumScreen extends ConsumerStatefulWidget {
 }
 
 class _AlbumScreenState extends ConsumerState<AlbumScreen> with RouteAware {
+  // Observador de la pila donde vive esta pantalla; `null` si no tiene.
+  RouteObserver<ModalRoute<void>>? _observer;
+
   // La sustitución de ruta ocurre una sola vez por pantalla (§4.2).
   bool _hasRedirected = false;
 
@@ -69,7 +72,7 @@ class _AlbumScreenState extends ConsumerState<AlbumScreen> with RouteAware {
     super.didChangeDependencies();
     final ModalRoute<Object?>? route = ModalRoute.of(context);
     if (route != null) {
-      catalogAlbumRouteObserver.subscribe(this, route);
+      _observer = albumRouteObserverFor(context)?..subscribe(this, route);
     }
   }
 
@@ -87,7 +90,7 @@ class _AlbumScreenState extends ConsumerState<AlbumScreen> with RouteAware {
 
   @override
   void dispose() {
-    catalogAlbumRouteObserver.unsubscribe(this);
+    _observer?.unsubscribe(this);
     super.dispose();
   }
 

@@ -46,17 +46,9 @@ abstract final class Routes {
   // M6 §6.1: el catálogo real vive fuera de `/artist/:id` y `/album/:id` a
   // propósito -- esas siguen sirviendo al mock hasta su propio milestone.
   // D-189: no hay índice `/catalog`; se entra por la búsqueda y por las páginas
-  // de artista y álbum.
+  // de artista y álbum (el álbum es `Routes.albumPage`).
   static const String catalogArtistPattern = '/catalog/artist/:id';
   static String catalogArtist(String id) => '/catalog/artist/$id';
-
-  static const String catalogAlbumPattern = '/catalog/album/:id';
-  static String catalogAlbum(String id) => '/catalog/album/$id';
-
-  /// M7 C10: álbum del proveedor externo, por `browse_id`. Fuera de
-  /// `/album/:id` porque aquel id es del mock y este no es un id de Melora.
-  static const String externalAlbumPattern = '/external/album/:id';
-  static String externalAlbum(String browseId) => '/external/album/$browseId';
 
   /// M7 C11: artista del proveedor externo, por `browse_id`.
   static const String externalArtistPattern = '/external/artist/:id';

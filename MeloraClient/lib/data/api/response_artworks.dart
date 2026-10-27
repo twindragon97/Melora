@@ -31,12 +31,6 @@ List<ServerArtwork> artworksOfArtistDetail(ArtistDetailResponse response) =>
       ...response.albums.map((AlbumSummaryResponse a) => a.artwork),
     ]);
 
-List<ServerArtwork> artworksOfAlbumDetail(AlbumDetailResponse response) =>
-    <ServerArtwork>[
-      ..._present(<ServerArtwork?>[response.artwork]),
-      ..._artworksOfTrackRows(response.items),
-    ];
-
 List<ServerArtwork> artworksOfExternalTrackRows(
   Iterable<ExternalTrackRow> rows,
 ) => _present(rows.map((ExternalTrackRow r) => r.artwork));
@@ -92,12 +86,6 @@ List<ServerArtwork> artworksOfExternalArtistPage(ExternalArtistPage page) =>
           (AlbumSummaryResponse a) => a.artwork,
         ),
       ),
-    ];
-
-List<ServerArtwork> artworksOfExternalAlbumPage(ExternalAlbumPage page) =>
-    <ServerArtwork>[
-      ..._present(<ServerArtwork?>[page.album?.artwork]),
-      ..._artworksOfPageTracks(page.tracks),
     ];
 
 List<ServerArtwork> artworksOfExternalGenrePage(ExternalGenrePage page) =>

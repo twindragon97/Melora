@@ -158,23 +158,6 @@ final externalGenrePageProvider = FutureProvider.autoDispose
       ),
     );
 
-final externalAlbumPageProvider = FutureProvider.autoDispose
-    .family<ExternalPageResult<ExternalAlbumPage>, String>(
-      (Ref ref, String browseId) => _loadPage<ExternalAlbumPage>(
-        ref,
-        'album:$browseId',
-        (String baseUrl) => ref
-            .read(externalPageRepositoryProvider)
-            .album(baseUrl: baseUrl, browseId: browseId),
-        (ExternalAlbumPage page) =>
-            page.externalStatus == ExternalStatus.ok && page.album != null,
-        artworksOfExternalAlbumPage,
-        // El álbum se actualiza con `externalAlbumLiveRowsProvider`: volver a
-        // pedir la página gasta cupo de búsqueda y llama al proveedor.
-        refreshOnDownloadCompletion: false,
-      ),
-    );
-
 /// Vista única de álbum (`GET /albums/{ref}`). Como el álbum externo, no se
 /// recarga al terminar una descarga: lo mantienen al día
 /// `externalAlbumLiveRowsProvider` y el lote.

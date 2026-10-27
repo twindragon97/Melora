@@ -19,10 +19,6 @@ import 'search_responses.dart';
 /// `UC` + 22 caracteres del alfabeto de YouTube.
 final RegExp _artistBrowseId = RegExp(r'^UC[A-Za-z0-9_-]{22}$');
 
-/// `MPREb_` + de 1 a 32 caracteres, igual que el servidor
-/// (`providers/youtube_music.py`).
-final RegExp _albumBrowseId = RegExp(r'^MPREb_[A-Za-z0-9_-]{1,32}$');
-
 /// Formato de `video_id` que acepta `POST /catalog/track-rows/lookup`.
 final RegExp _videoId = RegExp(r'^[A-Za-z0-9_-]{11}$');
 
@@ -31,9 +27,6 @@ const int maxLookupVideoIds = 200;
 
 bool isValidExternalArtistBrowseId(String browseId) =>
     _artistBrowseId.hasMatch(browseId);
-
-bool isValidExternalAlbumBrowseId(String browseId) =>
-    _albumBrowseId.hasMatch(browseId);
 
 /// Los tres géneros del servidor (§3.1.3, D-151). [title] es el texto de la
 /// casilla de Browse; [tileId] es el id de esa casilla.
@@ -118,11 +111,6 @@ abstract class ExternalPageRepository {
     String? language,
   });
 
-  Future<ExternalPageResult<ExternalAlbumPage>> album({
-    required String baseUrl,
-    required String browseId,
-  });
-
   /// [genre] llega como texto (viene de la ruta) y se valida aquí.
   Future<ExternalPageResult<ExternalGenrePage>> genre({
     required String baseUrl,
@@ -160,24 +148,6 @@ class DioExternalPageRepository implements ExternalPageRepository {
       '${_trim(baseUrl)}/api/v1/external/artists/$browseId',
       ExternalArtistPage.fromJson,
       queryParameters: <String, dynamic>{'language': ?language},
-    );
-  }
-
-  @override
-  Future<ExternalPageResult<ExternalAlbumPage>> album({
-    required String baseUrl,
-    required String browseId,
-  }) {
-    if (!isValidExternalAlbumBrowseId(browseId)) {
-      return Future.value(
-        const ExternalPageFailure<ExternalAlbumPage>(
-          ExternalPageError.invalidBrowseId,
-        ),
-      );
-    }
-    return _get(
-      '${_trim(baseUrl)}/api/v1/external/albums/$browseId',
-      ExternalAlbumPage.fromJson,
     );
   }
 

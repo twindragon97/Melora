@@ -21,7 +21,6 @@ library;
 
 import '../../domain/track.dart' show Availability;
 import '../../domain/server_artwork.dart';
-import 'active_bulk.dart';
 import 'catalog_responses.dart';
 
 /// Chip de la pantalla y valor de `type` en la URL.
@@ -584,98 +583,6 @@ class ExternalArtistPage {
   final List<ExternalAlbumRow> albums;
   final List<ExternalAlbumRow> singles;
   final List<ExternalArtistRow> related;
-  final ExternalStatus externalStatus;
-}
-
-class ExternalAlbumHeader {
-  const ExternalAlbumHeader({
-    required this.browseId,
-    required this.title,
-    required this.artists,
-    required this.year,
-    this.artwork,
-  });
-
-  factory ExternalAlbumHeader.fromJson(Map<String, dynamic> json) {
-    return ExternalAlbumHeader(
-      browseId: _requireIdentity(json, 'browse_id', 'ExternalAlbumHeader'),
-      title: _requireString(json, 'title', 'ExternalAlbumHeader'),
-      artists: _stringList(json['artists']),
-      year: _optionalWholeNumber(json['year']),
-      artwork: ServerArtwork.tryParse(json['artwork']),
-    );
-  }
-
-  final String browseId;
-  final String title;
-  final List<String> artists;
-
-  /// Entero o `null` (§3.1.1).
-  final int? year;
-
-  /// Carátula del servidor (m27 §3.1); `null` si falta o no es un objeto.
-  final ServerArtwork? artwork;
-}
-
-/// `GET /api/v1/external/albums/{browse_id}`; mismo criterio de cuerpo vacío
-/// que [ExternalArtistPage].
-class ExternalAlbumPage {
-  const ExternalAlbumPage({
-    required this.album,
-    required this.tracks,
-    required this.externalStatus,
-    this.activeBulk,
-    this.supportsBulkDownload = false,
-    this.downloadSummary,
-    this.canSaveAlbum = false,
-    this.isSaved = false,
-  });
-
-  factory ExternalAlbumPage.fromJson(Map<String, dynamic> json) {
-    final ExternalStatus status = ExternalStatus.fromWire(
-      _requireMap(json, 'external', 'ExternalAlbumPage')['status'],
-    );
-    // M10 §7.13: aditivos y opcionales; sin ellos no hay botón.
-    final Object? rawActions = json['available_actions'];
-    final Object? rawUserState = json['user_state'];
-    final Object? rawIsSaved = rawUserState is Map<String, dynamic>
-        ? rawUserState['is_saved']
-        : null;
-    final Object? albumJson = json['album'];
-    if (albumJson is! Map<String, dynamic> && status == ExternalStatus.ok) {
-      throw const FormatException('ExternalAlbumPage: falta album');
-    }
-    return ExternalAlbumPage(
-      album: albumJson is Map<String, dynamic>
-          ? ExternalAlbumHeader.fromJson(albumJson)
-          : null,
-      tracks: _pageRows(json, 'tracks', ExternalPageTrack.fromJson),
-      externalStatus: status,
-      activeBulk: activeBulkFromListBody(json),
-      supportsBulkDownload: supportsBulkDownloadFromListBody(json),
-      downloadSummary: DownloadSummaryResponse.tryParse(
-        json['download_summary'],
-      ),
-      canSaveAlbum:
-          rawActions is List<dynamic> && rawActions.contains('save_album'),
-      isSaved: rawIsSaved is bool && rawIsSaved,
-    );
-  }
-
-  /// `active_bulk` y `download_summary` de M14 §4; `null` si el servidor no
-  /// los emite.
-  final ActiveBulk? activeBulk;
-  final bool supportsBulkDownload;
-  final DownloadSummaryResponse? downloadSummary;
-
-  /// El servidor anuncia `save_album`: sin la acción, el botón no se pinta.
-  final bool canSaveAlbum;
-
-  /// `user_state.is_saved` al servir la página.
-  final bool isSaved;
-
-  final ExternalAlbumHeader? album;
-  final List<ExternalPageTrack> tracks;
   final ExternalStatus externalStatus;
 }
 

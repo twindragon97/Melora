@@ -25,7 +25,6 @@ library;
 import '../../domain/server_artwork.dart';
 import '../../domain/track.dart';
 import '../../domain/track_list.dart';
-import 'active_bulk.dart' show ActiveBulk, activeBulkFromListBody;
 import 'search_responses.dart' show ExternalArtistOnServer;
 
 /// `track.availability` del recurso compartido (ADR-0011 §8, ADR-0001 §7):
@@ -683,115 +682,6 @@ class DownloadSummaryResponse {
   final int cancelled;
 }
 
-/// Cuerpo `200` de `GET /api/v1/albums/{album_id}`.
-class AlbumDetailResponse {
-  const AlbumDetailResponse({
-    required this.id,
-    required this.title,
-    required this.primaryArtistId,
-    required this.primaryArtistName,
-    required this.releaseDate,
-    required this.releaseType,
-    required this.edition,
-    required this.totalTracks,
-    required this.artwork,
-    required this.items,
-    required this.trackList,
-    required this.downloadSummary,
-    this.activeBulk,
-    this.canSaveAlbum = false,
-    this.isSaved = false,
-    this.browseId,
-  });
-
-  factory AlbumDetailResponse.fromJson(Map<String, dynamic> json) {
-    final List<dynamic> rawItems = _requireList(
-      json,
-      'items',
-      'AlbumDetailResponse',
-    );
-    // M10 §2.2.5: aditivos y opcionales. Un servidor que aún no los emite (o
-    // un cuerpo con otra forma) deja el botón oculto, no rompe la página.
-    final Object? rawActions = json['available_actions'];
-    final Object? rawUserState = json['user_state'];
-    final Object? rawIsSaved = rawUserState is Map<String, dynamic>
-        ? rawUserState['is_saved']
-        : null;
-    return AlbumDetailResponse(
-      id: _requireString(json, 'id', 'AlbumDetailResponse'),
-      title: _requireString(json, 'title', 'AlbumDetailResponse'),
-      primaryArtistId: _requireString(
-        json,
-        'primary_artist_id',
-        'AlbumDetailResponse',
-      ),
-      primaryArtistName: _requireString(
-        json,
-        'primary_artist_name',
-        'AlbumDetailResponse',
-      ),
-      releaseDate: _optionalDate(json['release_date']),
-      releaseType: _requireString(json, 'release_type', 'AlbumDetailResponse'),
-      edition: _requireString(json, 'edition', 'AlbumDetailResponse'),
-      totalTracks: _optionalInt(json['total_tracks']),
-      artwork: ServerArtwork.tryParse(json['artwork']),
-      items: rawItems
-          .map(
-            (Object? item) => TrackListItemResponse.fromJson(
-              _requireMapValue(item, 'AlbumDetailResponse.items[]'),
-            ),
-          )
-          .toList(growable: false),
-      trackList: TrackListDescriptorResponse.fromJson(
-        _requireMap(json, 'track_list', 'AlbumDetailResponse'),
-      ),
-      downloadSummary: DownloadSummaryResponse.fromJson(
-        _requireMap(json, 'download_summary', 'AlbumDetailResponse'),
-      ),
-      activeBulk: activeBulkFromListBody(json),
-      canSaveAlbum:
-          rawActions is List<dynamic> && rawActions.contains('save_album'),
-      isSaved: rawIsSaved is bool && rawIsSaved,
-      browseId: _nonEmptyString(json['browse_id']),
-    );
-  }
-
-  final String id;
-  final String title;
-  final String primaryArtistId;
-
-  /// D-261: solo una copia de un álbum guardado de YouTube Music lo trae. Es
-  /// aditivo y opcional: no decide ningún tipo, solo a qué página se salta.
-  final String? browseId;
-
-  /// `active_bulk` (M14 §4): `null` si no hay lote activo o el servidor aún
-  /// no lo emite.
-  final ActiveBulk? activeBulk;
-
-  /// El servidor anuncia `save_album`: el solicitante puede guardar y quitar
-  /// el álbum. Sin la acción, el botón no se pinta.
-  final bool canSaveAlbum;
-
-  /// `user_state.is_saved`: lo que el servidor sabía al servir la página.
-  final bool isSaved;
-
-  /// Nombre del artista principal, servido en el cuerpo del álbum.
-  ///
-  /// El servidor lo une desde `artist` a propósito: deducirlo recorriendo
-  /// `items[].track.artists[]` fallaba justo en un álbum sin pistas y dejaba
-  /// la cabecera con el nombre en blanco.
-  final String primaryArtistName;
-  final DateTime? releaseDate;
-
-  /// `album` / `single` / `ep` / `compilation` (M6 §2.1).
-  final String releaseType;
-  final String edition;
-  final int? totalTracks;
-  final ServerArtwork? artwork;
-  final List<TrackListItemResponse> items;
-  final TrackListDescriptorResponse trackList;
-  final DownloadSummaryResponse downloadSummary;
-}
 
 // --- Helpers de parseo, compartidos por todos los modelos de arriba -------
 

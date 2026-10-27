@@ -62,33 +62,3 @@ class ArtistDetailFailure extends ArtistDetailResult {
   final CatalogErrorCode code;
 }
 
-sealed class AlbumDetailResult {
-  const AlbumDetailResult();
-}
-
-class AlbumDetailSuccess extends AlbumDetailResult {
-  const AlbumDetailSuccess(this.response);
-
-  final AlbumDetailResponse response;
-}
-
-class AlbumDetailFailure extends AlbumDetailResult {
-  const AlbumDetailFailure(this.code, {this.retryAfter});
-
-  final CatalogErrorCode code;
-
-  /// Cuánto pide esperar el servidor, si lo dijo (`429`/`503`). Solo lo usa
-  /// el sondeo de ADR-0009 §1 (regla de higiene "ante error, no machaques");
-  /// el resto de llamadas a `getAlbum` lo ignora.
-  ///
-  /// Sale de la cabecera `Retry-After`, y si no estuviera, del campo
-  /// `retry_after_s` del cuerpo `problem+json`. Hoy los dos caminos que lo
-  /// mandan (`429` del limitador y `503` del catálogo) ponen **las dos cosas**,
-  /// así que la lectura del cuerpo es fidelidad al contrato y no el arreglo de
-  /// un hueco: el porqué está en `catalog_repository.dart#_retryAfter`, junto
-  /// con la corrección de lo que este comentario afirmaba antes.
-  ///
-  /// `null` si no venía ninguno de los dos o si el fallo no vino de una
-  /// respuesta HTTP (sin red).
-  final Duration? retryAfter;
-}

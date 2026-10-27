@@ -21,7 +21,7 @@ import '../../ui/error_state.dart';
 import '../../ui/strings/app_strings.dart';
 import '../catalog/catalog_detail_state.dart';
 import '../detail/detail_scaffold.dart';
-import 'external_album_screen.dart' show ExternalPageStateView;
+import 'external_page_state_view.dart';
 import 'external_track_item.dart';
 
 class GenreScreen extends ConsumerWidget {

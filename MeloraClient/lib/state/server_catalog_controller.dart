@@ -14,12 +14,9 @@
 library;
 
 import 'dart:async';
-import 'dart:math';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../data/api/bulk_downloads_repository.dart'
-    show BulkSource, BulkSourceKind;
 import '../data/api/catalog_repository.dart';
 import '../data/api/catalog_responses.dart';
 import '../data/api/search_responses.dart' show ExternalArtistOnServer;
@@ -100,21 +97,6 @@ Album albumFromSummary(
   );
 }
 
-Album _albumFromDetail(AlbumDetailResponse response) {
-  return Album(
-    id: response.id,
-    title: response.title,
-    artistId: response.primaryArtistId,
-    artistName: response.primaryArtistName,
-    year: _albumYearFrom(response.releaseDate),
-    artworkId: response.artwork?.artworkId,
-    trackIds: response.items
-        .map((TrackListItemResponse item) => item.track.id)
-        .toList(growable: false),
-    kind: _albumKindFromReleaseType(response.releaseType),
-  );
-}
-
 TrackArtistResponse? _primaryTrackArtist(List<TrackArtistResponse> artists) {
   for (final TrackArtistResponse artist in artists) {
     if (artist.role == 'primary') {
@@ -170,43 +152,6 @@ TrackListItem trackListItemFromResponse(TrackListItemResponse item) {
   );
 }
 
-TrackList _trackListFromAlbumDetail(AlbumDetailResponse response) {
-  final List<TrackListItem> items = response.items
-      .map(trackListItemFromResponse)
-      .toList(growable: false);
-  // El contrato no trae «matching»: se cuenta en las filas, o la tarjeta de
-  // estado las daría por «Not on your server».
-  final int matchingCount = items
-      .where((TrackListItem i) => i.availability == Availability.matching)
-      .length;
-  return TrackList(
-    id: response.id,
-    kind: TrackListKind.album,
-    title: response.title,
-    subtitle: null,
-    artworkId: response.artwork?.artworkId,
-    items: items,
-    summary: TrackListDownloadSummary(
-      total: response.downloadSummary.total,
-      available: response.downloadSummary.available,
-      downloading: response.downloadSummary.downloading,
-      // El servidor ya suma MATCHING dentro de `queued` (ADR-0011 §10.5,
-      // `counts[QUEUED] + counts[MATCHING]`); al contarlas aparte hay que
-      // quitarlas de aquí o cada fila en «Matching…» saldría dos veces.
-      queued: max(0, response.downloadSummary.queued - matchingCount),
-      needsPick: response.downloadSummary.needsPick,
-      failed: response.downloadSummary.failed,
-      cancelled: response.downloadSummary.cancelled,
-      matching: matchingCount,
-    ),
-    // Se lee del contrato (`track_list.supports_bulk_download`), no se infiere
-    // de las filas.
-    supportsBulkDownload: response.trackList.supportsBulkDownload,
-    bulkSource: BulkSource(kind: BulkSourceKind.album, id: response.id),
-    activeBulk: response.activeBulk,
-  );
-}
-
 /// Estado inmutable del catálogo del servidor. Ningún campo de datos se
 /// interpreta sin mirar el `status` que lo acompaña: `loading`/`loaded`/
 /// `empty`/`error` son estados distintos, nunca inferidos de si un campo es
@@ -221,13 +166,6 @@ class ServerCatalogState {
     this.artistDetailBrowseId,
     this.artistDetailOnServer,
     required this.artistDetailError,
-    required this.albumDetailStatus,
-    this.albumDetailAlbum,
-    this.albumDetailTrackList,
-    this.albumDetailCanSave = false,
-    this.albumDetailIsSaved = false,
-    this.albumDetailBrowseId,
-    required this.albumDetailError,
   });
 
   const ServerCatalogState.initial()
@@ -238,14 +176,7 @@ class ServerCatalogState {
       artistDetailIsFollowed = false,
       artistDetailBrowseId = null,
       artistDetailOnServer = null,
-      artistDetailError = null,
-      albumDetailStatus = CatalogDetailStatus.idle,
-      albumDetailAlbum = null,
-      albumDetailTrackList = null,
-      albumDetailCanSave = false,
-      albumDetailIsSaved = false,
-      albumDetailBrowseId = null,
-      albumDetailError = null;
+      artistDetailError = null;
 
   final CatalogDetailStatus artistDetailStatus;
   final Artist? artistDetailArtist;
@@ -263,19 +194,6 @@ class ServerCatalogState {
   final ExternalArtistOnServer? artistDetailOnServer;
   final CatalogErrorCode? artistDetailError;
 
-  final CatalogDetailStatus albumDetailStatus;
-  final Album? albumDetailAlbum;
-  final TrackList? albumDetailTrackList;
-
-  /// El servidor anunció `save_album` en la página (M10 C8) y lo que decía
-  /// `user_state.is_saved`. La verdad en pantalla es `override ?? isSaved`.
-  final bool albumDetailCanSave;
-  final bool albumDetailIsSaved;
-
-  /// D-261: `browse_id` de YouTube Music del álbum cargado si es una copia guardada.
-  final String? albumDetailBrowseId;
-  final CatalogErrorCode? albumDetailError;
-
   ServerCatalogState copyWith({
     CatalogDetailStatus? artistDetailStatus,
     Artist? artistDetailArtist,
@@ -288,15 +206,6 @@ class ServerCatalogState {
     bool clearArtistDetailOnServer = false,
     CatalogErrorCode? artistDetailError,
     bool clearArtistDetailError = false,
-    CatalogDetailStatus? albumDetailStatus,
-    Album? albumDetailAlbum,
-    TrackList? albumDetailTrackList,
-    bool? albumDetailCanSave,
-    bool? albumDetailIsSaved,
-    String? albumDetailBrowseId,
-    bool clearAlbumDetailBrowseId = false,
-    CatalogErrorCode? albumDetailError,
-    bool clearAlbumDetailError = false,
   }) {
     return ServerCatalogState(
       artistDetailStatus: artistDetailStatus ?? this.artistDetailStatus,
@@ -315,17 +224,6 @@ class ServerCatalogState {
       artistDetailError: clearArtistDetailError
           ? null
           : (artistDetailError ?? this.artistDetailError),
-      albumDetailStatus: albumDetailStatus ?? this.albumDetailStatus,
-      albumDetailAlbum: albumDetailAlbum ?? this.albumDetailAlbum,
-      albumDetailTrackList: albumDetailTrackList ?? this.albumDetailTrackList,
-      albumDetailCanSave: albumDetailCanSave ?? this.albumDetailCanSave,
-      albumDetailIsSaved: albumDetailIsSaved ?? this.albumDetailIsSaved,
-      albumDetailBrowseId: clearAlbumDetailBrowseId
-          ? null
-          : (albumDetailBrowseId ?? this.albumDetailBrowseId),
-      albumDetailError: clearAlbumDetailError
-          ? null
-          : (albumDetailError ?? this.albumDetailError),
     );
   }
 
@@ -342,14 +240,7 @@ class ServerCatalogState {
         other.artistDetailIsFollowed == artistDetailIsFollowed &&
         other.artistDetailBrowseId == artistDetailBrowseId &&
         other.artistDetailOnServer == artistDetailOnServer &&
-        other.artistDetailError == artistDetailError &&
-        other.albumDetailStatus == albumDetailStatus &&
-        other.albumDetailAlbum == albumDetailAlbum &&
-        other.albumDetailTrackList == albumDetailTrackList &&
-        other.albumDetailCanSave == albumDetailCanSave &&
-        other.albumDetailIsSaved == albumDetailIsSaved &&
-        other.albumDetailBrowseId == albumDetailBrowseId &&
-        other.albumDetailError == albumDetailError;
+        other.artistDetailError == artistDetailError;
   }
 
   @override
@@ -362,19 +253,11 @@ class ServerCatalogState {
     artistDetailBrowseId,
     artistDetailOnServer,
     artistDetailError,
-    albumDetailStatus,
-    albumDetailAlbum,
-    albumDetailTrackList,
-    albumDetailCanSave,
-    albumDetailIsSaved,
-    albumDetailBrowseId,
-    albumDetailError,
   );
 
   @override
   String toString() =>
-      'ServerCatalogState(artistDetailStatus: $artistDetailStatus, '
-      'albumDetailStatus: $albumDetailStatus)';
+      'ServerCatalogState(artistDetailStatus: $artistDetailStatus)';
 }
 
 /// Techo del espaciado entre lecturas tras errores consecutivos de Descargas
@@ -492,19 +375,6 @@ TrackListItemResponse rowAfterDownload(
 }
 
 class ServerCatalogController extends Notifier<ServerCatalogState> {
-  /// Reloj lógico de escrituras sobre `albumDetailTrackList`: cada
-  /// `loadAlbum` reserva el siguiente número antes de pedir al servidor, y
-  /// `applyDownloadResult` también avanza este mismo contador al escribir
-  /// de forma optimista. `_appliedAlbumLoadSequence` guarda el número de la
-  /// última escritura que de verdad se aplicó. Una respuesta de `loadAlbum`
-  /// cuyo número sea menor que el ya aplicado es más vieja que lo que ya
-  /// se ve en pantalla y se descarta sin tocar el estado -- es la defensa
-  /// contra el sondeo en vuelo *antes* de pulsar Download que vuelve
-  /// *después*: sin esto, pisaría la fila optimista con un "Not on your
-  /// server" calculado con datos de antes de pedir la descarga.
-  int _nextAlbumLoadSequence = 0;
-  int _appliedAlbumLoadSequence = 0;
-
   /// Sube cuando la sesión termina o cambia de usuario. `loadArtist` y
   /// `loadAlbum` la capturan antes del `await` y descartan su respuesta si
   /// cambió: desde M10 lo que traen es privado (`isSaved`, `isFollowed`, el
@@ -512,13 +382,6 @@ class ServerCatalogController extends Notifier<ServerCatalogState> {
   /// ya dentro no puede pintarse. Mismo patrón que
   /// `LikedSongsController.sessionGeneration`.
   int _sessionGeneration = 0;
-
-  String? _requestedAlbumId;
-
-  /// Último álbum pedido a [loadAlbum], aunque su primera respuesta no haya
-  /// llegado. `albumDetailAlbum` no sirve para saber qué álbum tiene abierto el
-  /// usuario: durante esa primera carga sigue guardando el anterior.
-  String? get requestedAlbumId => _requestedAlbumId;
 
   @override
   ServerCatalogState build() {
@@ -544,7 +407,6 @@ class ServerCatalogController extends Notifier<ServerCatalogState> {
           isAuthenticated && previous?.user?.id != next.user?.id;
       if (wasAuthenticated && (!isAuthenticated || isOtherUser)) {
         _sessionGeneration++;
-        _requestedAlbumId = null;
         state = const ServerCatalogState.initial();
       }
     });
@@ -618,306 +480,6 @@ class ServerCatalogController extends Notifier<ServerCatalogState> {
         );
     }
   }
-
-  /// `GET /api/v1/albums/{album_id}`.
-  ///
-  /// Refresco silencioso (M6-E): si el
-  /// álbum que se pide ya es el que se ve en pantalla, una recarga (manual
-  /// o de sondeo) no vuelve a `loading` -- repintar el esqueleto cada 10 s
-  /// sería un parpadeo peor que el síntoma que el sondeo viene a arreglar.
-  /// Navegar a un álbum **distinto** sí pasa por `loading`/`error` como
-  /// siempre: `hasVisibleAlbum` compara el id, no solo "hay algo pintado".
-  Future<void> loadAlbum(String albumId) async {
-    final String? baseUrl = _baseUrl();
-    if (baseUrl == null) {
-      return;
-    }
-    _requestedAlbumId = albumId;
-
-    final bool hasVisibleAlbum =
-        state.albumDetailAlbum?.id == albumId &&
-        state.albumDetailTrackList != null;
-    if (!hasVisibleAlbum) {
-      state = state.copyWith(
-        albumDetailStatus: CatalogDetailStatus.loading,
-        clearAlbumDetailError: true,
-      );
-    }
-
-    final int mySequence = ++_nextAlbumLoadSequence;
-    final int sessionGeneration = _sessionGeneration;
-    final ServerReadTicket ticket = ref
-        .read(librarySavesControllerProvider.notifier)
-        .beginServerRead();
-    final AlbumDetailResult result = await ref
-        .read(catalogRepositoryProvider)
-        .getAlbum(baseUrl: baseUrl, albumId: albumId);
-
-    if (!ref.mounted || sessionGeneration != _sessionGeneration) {
-      return;
-    }
-
-    if (mySequence < _appliedAlbumLoadSequence) {
-      // Una escritura más reciente ya se aplicó mientras esta petición
-      // seguía en vuelo -- otra carga que terminó antes, o una descarga
-      // optimista (`applyDownloadResult`) pedida después de que esta
-      // empezara. Aplicarla ahora pisaría con datos más viejos lo que ya
-      // se ve en pantalla.
-      return;
-    }
-
-    switch (result) {
-      case AlbumDetailSuccess(:final response):
-        _appliedAlbumLoadSequence = mySequence;
-        ref
-            .read(artworkStoreProvider.notifier)
-            .mergeAll(artworksOfAlbumDetail(response));
-        // D-195: lo que el servidor dice manda sobre un override viejo, tanto
-        // del álbum como del like de cada fila.
-        final LibrarySavesController saves = ref.read(
-          librarySavesControllerProvider.notifier,
-        );
-        if (response.canSaveAlbum) {
-          saves.adoptServerSavedAlbums(<String, bool>{
-            response.id: response.isSaved,
-          }, ticket);
-        }
-        saves.adoptServerLiked(<String, bool>{
-          for (final TrackListItemResponse item in response.items)
-            item.track.id: item.userState.isLiked,
-        }, ticket);
-        final TrackList trackList = _trackListFromAlbumDetail(response);
-        state = state.copyWith(
-          albumDetailStatus: CatalogDetailStatus.loaded,
-          albumDetailAlbum: _albumFromDetail(response),
-          albumDetailTrackList: trackList,
-          albumDetailCanSave: response.canSaveAlbum,
-          albumDetailIsSaved: response.isSaved,
-          albumDetailBrowseId: response.browseId,
-          clearAlbumDetailBrowseId: response.browseId == null,
-          clearAlbumDetailError: true,
-        );
-      case AlbumDetailFailure(:final code):
-        // Con álbum ya visible, una relectura fallida no lo tira.
-        if (!hasVisibleAlbum) {
-          state = state.copyWith(
-            albumDetailStatus: CatalogDetailStatus.error,
-            albumDetailError: code,
-          );
-        }
-    }
-  }
-
-  /// Pinta en la fila de [trackId] el estado que acaba de devolver
-  /// `POST /me/downloads`, sin volver a pedir nada (hallazgo del owner,
-  /// M13): la respuesta ya trae el estado del job, así que la fila puede
-  /// reflejarlo de inmediato en vez de quedarse en `notAvailable` mientras
-  /// el toast dice otra cosa.
-  ///
-  /// Esto **no** es progreso por byte -- `percent`/`speed_bps`/`eta_s` siguen
-  /// siendo de M16 -- sino la foto del instante en que se pidió: sin el
-  /// sondeo de `loadAlbum` ya retirado (M19), esta fila se habría quedado así
-  /// hasta recargar la pantalla a mano si el canal no la superpusiera. Por eso
-  /// `downloadProgress` se borra explícitamente en vez de reusar el de la fila
-  /// anterior.
-  ///
-  /// **Y no se borra porque el servidor no mande progreso**, que es lo que
-  /// decía antes este comentario y es falso: con `result: "joined"` el cuerpo
-  /// sale de un job ya en marcha, con sus `bytes_done`/`bytes_total`, así que
-  /// `percent` puede venir con un número real (`routes/downloads.py:151`). Se
-  /// borra porque la regla de `D-37` es **no inventar un progreso**, y esta
-  /// fila es la foto de un instante, no una medida que se vaya a refrescar
-  /// byte a byte: pintar una barra aquí prometería un avance que sólo M16
-  /// sostiene. La regla se aguanta sola; la premisa falsa no.
-  /// (`TrackListItem.copyWith` no
-  /// sirve aquí: su patrón `campo ?? this.campo` no puede expresar "borra
-  /// esto", así que la fila se reconstruye entera en vez de partir de la
-  /// anterior.)
-  ///
-  /// Si no hay álbum cargado o [trackId] no es una de sus filas, no hace
-  /// nada: la pista se pudo pedir desde una pantalla que no es esta (un
-  /// bulk de M14, u otro álbum que ya no está en memoria).
-  void applyDownloadResult(String trackId, RequestDownloadResponse response) {
-    final TrackList? list = state.albumDetailTrackList;
-    if (list == null) {
-      return;
-    }
-    final int index = list.items.indexWhere(
-      (TrackListItem item) => item.track.id == trackId,
-    );
-    if (index == -1) {
-      return;
-    }
-
-    // Marca esta escritura como la más reciente conocida (sondeo de
-    // ADR-0009 §1, "cuidado con una cosa concreta" del encargo): un
-    // `GET /albums/{id}` que ya estuviera en vuelo *antes* de este pulso de
-    // Download se calculó con datos de antes de pedir la descarga, así que
-    // si responde después no puede pisar esta fila. `loadAlbum` descarta
-    // cualquier respuesta cuyo número sea anterior a
-    // `_appliedAlbumLoadSequence`.
-    _appliedAlbumLoadSequence = ++_nextAlbumLoadSequence;
-
-    final Set<Permission> permissions = ref
-        .read(sessionControllerProvider)
-        .permissions;
-    final TrackListItem current = list.items[index];
-    // `alreadyInPool` manda un `TrackResponse` (campo `track`), y ese
-    // objeto nunca trae `audio`: el servidor pone `asset_id` **en la fila**
-    // (ADR-0011 §7.1), no dentro de `track`. El `asset_id` real de una
-    // pista recién disponible llega con la relectura del álbum, que ya
-    // refresca esta fila con lo que `TrackListItemResponse` sí trae.
-    final TrackListItem provisional = TrackListItem(
-      track: current.track,
-      artwork: current.artwork,
-      availability: response.rowAvailability,
-      downloadProgress: null,
-      playbackState: current.playbackState,
-      duration: current.duration,
-      availableActions: current.availableActions,
-      userState: current.userState,
-      acquisitionJob: response.hasAcquisitionJob,
-    );
-    final TrackListItem updated = provisional.copyWith(
-      availableActions: servedActionsFor(provisional, permissions),
-    );
-
-    final List<TrackListItem> items = List<TrackListItem>.of(list.items);
-    items[index] = updated;
-    final TrackListDownloadSummary summary = _summaryAfterAvailabilityChange(
-      summary: list.summary,
-      from: current.availability,
-      to: updated.availability,
-    );
-    final TrackList updatedList = list.copyWith(items: items, summary: summary);
-    state = state.copyWith(albumDetailTrackList: updatedList);
-  }
-
-  /// Pinta en la fila de [trackId] el resultado de cancelar su descarga
-  /// (M13, el hallazgo del owner: el toast decía "cancelado" sin que nadie
-  /// llamara al servidor, y la fila se quedaba tal cual).
-  ///
-  /// Mismo patrón que [applyDownloadResult] -- sin volver a pedir nada --
-  /// porque quien llama (`detail_scaffold.dart._cancelRealDownload`) ya solo
-  /// invoca esto después de que `POST .../cancel` respondiera `200` **para
-  /// un `job_id` que salió de la propia lista de descargas del usuario**
-  /// (`GET /me/downloads`), que es la única confirmación de la que este
-  /// cliente puede fiarse (`D-83`: el `200` de cancelar no distingue por sí
-  /// solo un job propio de uno ajeno o inexistente).
-  ///
-  /// Sin solicitud propia activa, la fila vuelve a `notAvailable` -- no hay
-  /// un estado "cancelled" en [Availability] (docstring de
-  /// [TrackListDownloadSummary]), así que no hace falta más que eso. No
-  /// reprograma nada: cancelar quita una fila viva, nunca añade una.
-  ///
-  /// Si no hay álbum cargado o [trackId] no es una de sus filas, no hace
-  /// nada: la pista se pudo cancelar desde una pantalla que no es esta.
-  void applyCancelResult(String trackId) {
-    final TrackList? list = state.albumDetailTrackList;
-    if (list == null) {
-      return;
-    }
-    final int index = list.items.indexWhere(
-      (TrackListItem item) => item.track.id == trackId,
-    );
-    if (index == -1) {
-      return;
-    }
-
-    // Misma regla que `applyDownloadResult`: esta escritura es la más
-    // reciente conocida, así que un sondeo en vuelo con datos de antes de
-    // cancelar no puede pisarla al responder después.
-    _appliedAlbumLoadSequence = ++_nextAlbumLoadSequence;
-
-    final Set<Permission> permissions = ref
-        .read(sessionControllerProvider)
-        .permissions;
-    final TrackListItem current = list.items[index];
-    final TrackListItem provisional = TrackListItem(
-      track: current.track,
-      artwork: current.artwork,
-      availability: Availability.notAvailable,
-      downloadProgress: null,
-      playbackState: current.playbackState,
-      duration: current.duration,
-      availableActions: current.availableActions,
-      userState: current.userState,
-    );
-    final TrackListItem updated = provisional.copyWith(
-      availableActions: servedActionsFor(provisional, permissions),
-    );
-
-    final List<TrackListItem> items = List<TrackListItem>.of(list.items);
-    items[index] = updated;
-    final TrackListDownloadSummary summary = _summaryAfterAvailabilityChange(
-      summary: list.summary,
-      from: current.availability,
-      to: updated.availability,
-    );
-    final TrackList updatedList = list.copyWith(items: items, summary: summary);
-    state = state.copyWith(albumDetailTrackList: updatedList);
-  }
-}
-
-/// Mueve el resumen de un estado de disponibilidad a otro **sin
-/// recalcularlo entero** (`TrackListDownloadSummary.from(items)` no sirve
-/// aquí: fija `cancelled` a 0 y tiraría el contador real que manda el
-/// servidor -- ver el docstring de esa fábrica).
-///
-/// Solo [Availability.available], `downloading`, `queued`, `needsPick`,
-/// `failed` y `matching` tienen contador propio en [TrackListDownloadSummary];
-/// `notAvailable` no lo tiene (es lo que sobra, se deriva
-/// en `_StatusCard`, nunca se guarda), así que una transición hacia o desde
-/// ese estado no mueve ningún contador -- que es justo lo que hace
-/// falta para que el resto siga cuadrando con `total`.
-///
-/// `total` nunca cambia aquí: una pista que cambia de estado sigue siendo la
-/// misma pista del álbum, no una pista nueva.
-TrackListDownloadSummary _summaryAfterAvailabilityChange({
-  required TrackListDownloadSummary summary,
-  required Availability from,
-  required Availability to,
-}) {
-  if (from == to) {
-    return summary;
-  }
-  return TrackListDownloadSummary(
-    total: summary.total,
-    available:
-        summary.available +
-        _availabilityDelta(Availability.available, from, to),
-    downloading:
-        summary.downloading +
-        _availabilityDelta(Availability.downloading, from, to),
-    queued: summary.queued + _availabilityDelta(Availability.queued, from, to),
-    needsPick:
-        summary.needsPick +
-        _availabilityDelta(Availability.needsPick, from, to),
-    failed: summary.failed + _availabilityDelta(Availability.failed, from, to),
-    // `cancelled` no es un `Availability`: una solicitud cancelada deja de
-    // existir y la fila vuelve a `notAvailable` (docstring de la clase), así
-    // que ninguna transición de disponibilidad lo toca aquí.
-    cancelled: summary.cancelled,
-    matching:
-        summary.matching + _availabilityDelta(Availability.matching, from, to),
-  );
-}
-
-/// Cuánto se mueve el contador de [counter] cuando una fila pasa de [from] a
-/// [to]: -1 si salía de ese contador, +1 si entra en él, 0 si no participa.
-int _availabilityDelta(
-  Availability counter,
-  Availability from,
-  Availability to,
-) {
-  int delta = 0;
-  if (from == counter) {
-    delta -= 1;
-  }
-  if (to == counter) {
-    delta += 1;
-  }
-  return delta;
 }
 
 final NotifierProvider<ServerCatalogController, ServerCatalogState>

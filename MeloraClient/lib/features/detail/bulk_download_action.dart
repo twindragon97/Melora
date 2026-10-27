@@ -17,7 +17,7 @@ import '../../state/external_album_bulk.dart';
 import '../../state/download_sync_store.dart';
 import '../../state/liked_songs_controller.dart';
 import '../../state/playlists_controller.dart';
-import '../../state/server_catalog_controller.dart';
+import '../../state/external_page_providers.dart' show albumPageProvider;
 import '../../state/session_controller.dart';
 import '../../state/toast_controller.dart';
 import '../../ui/button_size.dart';
@@ -329,18 +329,10 @@ Future<void> _refreshList(ProviderContainer container, BulkSource source) {
           .read(playlistsControllerProvider.notifier)
           .openDetail(source.id);
     case BulkSourceKind.album:
-      // `loadAlbum` escribe en un hueco compartido que la pantalla pinta sin
-      // mirar su id: con otro álbum abierto mientras tanto, recargar este lo
-      // sustituiría. Al abrir el álbum ya se pide de nuevo.
-      // Se compara con el último álbum pedido y no con el pintado: mientras
-      // carga otro álbum, el hueco aún guarda el anterior.
-      final ServerCatalogController catalog = container.read(
-        serverCatalogControllerProvider.notifier,
-      );
-      if (catalog.requestedAlbumId != source.id) {
-        return Future<void>.value();
-      }
-      return catalog.loadAlbum(source.id);
+      // La vista única está indexada por referencia: invalidar la de este
+      // álbum no toca a otro álbum abierto. Sin pantalla abierta no hace nada.
+      container.invalidate(albumPageProvider(source.id));
+      return Future<void>.value();
     case BulkSourceKind.liked:
       return container.read(likedSongsControllerProvider.notifier).reload();
     case BulkSourceKind.externalAlbum:
