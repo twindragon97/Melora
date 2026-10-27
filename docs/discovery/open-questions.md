@@ -4247,3 +4247,24 @@ un videoclip. Es lo que hace Spotify: la portada del álbum es siempre la oficia
 
 Con permiso del owner se borró `media/artwork`, que tenía 189 ficheros. Antes se comprobó que el volumen `artwork` tenía todos los
 originales (0 que faltaran; 394 ficheros contando los derivados). El audio no se tocó: 140 ficheros.
+
+### D-257 · Guardar un álbum de YouTube Music lo copia al servidor (2026-10-27, decidida; sustituye a D-207)
+
+El owner precisa la idea tras M27 y la trata como corrección de M10. Opciones recomendadas en todos los puntos:
+
+1. **Copia compartida y anónima.** El álbum se guarda una vez en el catálogo del servidor y lo aprovecha cualquiera que
+   lo abra. Nadie ve quién lo guardó, y en la biblioteca sólo aparece a quien lo guarda.
+2. **Se guarda todo menos el audio:** título, artista, año, lista completa de canciones con duración y portada. Al
+   abrirlo no se pregunta a YouTube; las canciones quedan «no están en tu servidor» hasta descargarlas.
+3. **Se actualiza de vez en cuando, en segundo plano.** Siempre se abre al instante desde el servidor. Si la copia tiene
+   más de un mes, se comprueba en YouTube en segundo plano y se actualiza si cambió. Pendiente de confirmar con fuentes
+   cómo lo hace Spotify, según la regla de mirar Spotify primero.
+4. **Quien lo abra, desde donde lo abra** (buscador, página del artista), recibe la copia del servidor si existe.
+5. **Quitarlo de guardados no borra la copia:** sólo la relación del usuario.
+6. **Guardar no descarga.** Para tener el audio se usa «Descargar todo» (D-09, D-210).
+7. **Los guardados actuales se convierten una vez** al actualizar.
+8. **Se guarda el álbum completo**, incluidas las pistas que en YouTube sólo existen como videoclip. Al descargar se
+   prefiere la versión de audio cuando exista.
+
+D-199 (artista seguido = enlace vivo) no cambia. El diseño D-200 y `m10-external-library.md` §7.4, que nunca se
+implementó, son el punto de partida; hay que actualizarlos con 2, 3 y 8.
