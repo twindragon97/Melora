@@ -63,6 +63,11 @@ _INSERT_PROVIDER_REF_SQL = text(
     "VALUES (:provider, :external_id, :album_id, now()) "
     "ON CONFLICT (provider, external_id) DO NOTHING RETURNING album_id"
 )
+_INSERT_UNREAD_PROVIDER_REF_SQL = text(
+    "INSERT INTO album_provider_ref (provider, external_id, album_id, fetched_at) "
+    "VALUES (:provider, :external_id, :album_id, NULL) "
+    "ON CONFLICT (provider, external_id) DO NOTHING RETURNING album_id"
+)
 _SELECT_PROVIDER_REF_SQL = text(
     "SELECT album_id FROM album_provider_ref WHERE provider = :provider AND external_id = :external_id"
 )
@@ -248,13 +253,72 @@ async def write_album_import(
         async with connection.begin_nested():
             return await _write(connection, plan, artwork_id)
     except _LostTheAlbumRace:
-        winner = await connection.scalar(
-            _SELECT_PROVIDER_REF_SQL, {"provider": PROVIDER, "external_id": plan.browse_id}
-        )
-        if winner is None:
-            # La aplicación no tiene DELETE sobre `album_provider_ref`: no debería ocurrir.
-            raise DatabaseUnavailableError("El álbum que ganó la carrera no se encuentra al releerlo.")
-        return AlbumImportResult(album_id=winner, created=False, tracks_created=0, tracks_reused=0)
+        return await _race_winner(connection, plan.browse_id)
+
+
+async def write_minimal_album_copy(
+    connection: AsyncConnection,
+    *,
+    browse_id: str,
+    title: str,
+    artist_name: str | None,
+    artwork_id: uuid.UUID | None,
+) -> AlbumImportResult:
+    """Copia mínima de un álbum que el proveedor ya no da (conversión D-257.7, §6).
+
+    Título, artista **nuevo por nombre** (sin id de proveedor `resolve_artist_for_insert`
+    nunca une, D-206), carátula, `album_provider_ref` con `fetched_at` NULL y ninguna
+    `album_track`: la lista se completa si el proveedor vuelve a dar el álbum.
+    Mismas reglas de transacción y de carrera que `write_album_import`.
+    """
+    clean_title = _clean(title)
+    clean_artist = _clean(artist_name)
+    if clean_title is None or clean_artist is None:
+        raise AlbumNotImportableError("La fila antigua no tiene título o artista.")
+    try:
+        async with connection.begin_nested():
+            artist_id = await resolve_artist_for_insert(
+                connection,
+                youtube_music_id=None,
+                artist_name=clean_artist,
+                artist_name_normalized=normalize_name(clean_artist),
+                normalizer_version=NORMALIZER_VERSION,
+            )
+            album_id = uuid.uuid4()
+            await connection.execute(
+                _INSERT_ALBUM_SQL,
+                {
+                    "id": album_id,
+                    "title": clean_title,
+                    "title_normalized": normalize_title(clean_title),
+                    "primary_artist_id": artist_id,
+                    "release_type": _ALBUM_RELEASE_TYPE,
+                    "edition": _ALBUM_EDITION,
+                    "total_tracks": None,
+                    "release_year": None,
+                    "normalizer_version": NORMALIZER_VERSION,
+                    "artwork_id": artwork_id,
+                },
+            )
+            claimed = await connection.scalar(
+                _INSERT_UNREAD_PROVIDER_REF_SQL,
+                {"provider": PROVIDER, "external_id": browse_id, "album_id": album_id},
+            )
+            if claimed is None:
+                raise _LostTheAlbumRace
+    except _LostTheAlbumRace:
+        return await _race_winner(connection, browse_id)
+    return AlbumImportResult(album_id=album_id, created=True, tracks_created=0, tracks_reused=0)
+
+
+async def _race_winner(connection: AsyncConnection, browse_id: str) -> AlbumImportResult:
+    winner = await connection.scalar(
+        _SELECT_PROVIDER_REF_SQL, {"provider": PROVIDER, "external_id": browse_id}
+    )
+    if winner is None:
+        # La aplicación no tiene DELETE sobre `album_provider_ref`: no debería ocurrir.
+        raise DatabaseUnavailableError("El álbum que ganó la carrera no se encuentra al releerlo.")
+    return AlbumImportResult(album_id=winner, created=False, tracks_created=0, tracks_reused=0)
 
 
 async def _write(

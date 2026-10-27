@@ -397,6 +397,10 @@ es un paso de arranque idempotente (`melora/library/saved_album_conversion.py`),
    owner confirme `count(*) = 0` en su base, junto con las rutas y el campo del resumen de §2.
    **Requisitos previos de 0041** [R5]: `routes/recently_played.py` ya resuelto por
    `album_provider_ref` (S4b) y `media/artwork_janitor.py:89` sin leer `saved_external_album` (S6).
+4. **Cambio de reparto (orquestador, 2026-10-27, en S6):** el janitor y el barrido de carátulas **no** dejan
+   de leer `saved_external_album` en S6, sino con la 0041. Mientras quede una fila heredada sin convertir
+   (por ejemplo, el proveedor caído en el arranque), el janitor tiene que seguir protegiendo su carátula.
+   S6 es sólo la conversión; la retirada de §4 («Backfill y janitor») va junto al borrado de la tabla.
 
 ## 7. Cliente
 

@@ -29,6 +29,11 @@ _INSERT_SAVE = text(
     "ON CONFLICT (user_id, album_id) DO NOTHING RETURNING saved_at"
 )
 
+_INSERT_SAVE_AT = text(
+    "INSERT INTO saved_album (user_id, album_id, saved_at) "
+    "VALUES (:user_id, :album_id, :saved_at) ON CONFLICT (user_id, album_id) DO NOTHING"
+)
+
 _SELECT_SAVE_DATE = text(
     "SELECT saved_at FROM saved_album WHERE user_id = :user_id AND album_id = :album_id"
 )
@@ -84,6 +89,18 @@ async def put_saved_album(
     # Otra petición volvió a guardarlo entre medias (DELETE y PUT concurrentes): el
     # reintento hizo `DO NOTHING`, pero la fila existe y se lee.
     return (await connection.execute(_SELECT_SAVE_DATE, params)).scalar_one()
+
+
+async def put_saved_album_at(
+    connection: AsyncConnection, user_id: uuid.UUID, album_id: uuid.UUID, saved_at: datetime
+) -> None:
+    """Guarda el álbum con una fecha dada (la conversión de lo antiguo conserva la original).
+
+    Si ya estaba guardado no cambia nada, ni la fecha.
+    """
+    await connection.execute(
+        _INSERT_SAVE_AT, {"user_id": user_id, "album_id": album_id, "saved_at": saved_at}
+    )
 
 
 async def delete_saved_album(
