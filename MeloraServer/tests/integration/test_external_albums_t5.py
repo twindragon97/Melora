@@ -18,6 +18,7 @@ from melora.interfaces.http.app import create_app
 from melora.platform.config import Settings
 from melora.platform.keyring import Keyring
 from melora.providers.catalog import (
+    MUSIC_VIDEO_TYPE,
     OFFICIAL_AUDIO_VIDEO_TYPE,
     AlbumDetail,
     ArtistRef,
@@ -482,3 +483,147 @@ async def test_guardar_escribe_la_copia_y_quitar_la_conserva(test_db_env: Settin
         "SELECT count(*) FROM audit_event WHERE action = 'catalog.album_import.created'",
     )
     assert audit[0][0] == 1
+
+
+# --- 6. La pagina servida desde la copia (S4a, D-257.3) -----------------------
+
+
+def _three_positions(browse_id: str) -> AlbumDetail:
+    """Tres posiciones: dos de audio oficial (ATV) y un videoclip (OMV)."""
+    kinds = (OFFICIAL_AUDIO_VIDEO_TYPE, MUSIC_VIDEO_TYPE, OFFICIAL_AUDIO_VIDEO_TYPE)
+    tracks = tuple(
+        CandidateTrack(
+            video_id=f"copyvid{n:04d}"[:11],
+            title=f"Cancion {n}",
+            artists=(ArtistRef(name="Artista Uno", provider_id="UC" + "x" * 22),),
+            duration_s=200 + n,
+            video_type=kind,
+        )
+        for n, kind in enumerate(kinds, start=1)
+    )
+    return _detail(browse_id, tracks=tracks)
+
+
+_VIDEO_IDS = ["copyvid0001", "copyvid0002", "copyvid0003"]
+
+
+async def _copy_page(app, headers, letter="a") -> dict:
+    response = await _call(app, "GET", _page(_album_id(letter)), headers)
+    assert response.status_code == 200
+    return response.json()
+
+
+async def test_copia_recien_importada_sin_audio_muestra_todas_las_posiciones_en_orden(
+    test_db_env: Settings,
+) -> None:
+    provider = _Provider({_album_id("a"): _three_positions(_album_id("a"))})
+    app = _app(provider)
+    _, headers = await _session(test_db_env, app)
+    await _put(app, headers)
+    assert (await _owner(test_db_env, "SELECT count(*) FROM audio_asset"))[0][0] == 0
+
+    page = await _copy_page(app, headers)
+
+    assert [row["video_id"] for row in page["tracks"]] == _VIDEO_IDS
+    assert [row["item_id"] for row in page["tracks"]] == [
+        "external-album-1", "external-album-2", "external-album-3"
+    ]
+
+
+async def test_pagina_desde_la_copia_no_llama_al_proveedor_y_lleva_el_album(
+    test_db_env: Settings,
+) -> None:
+    provider = _Provider({_album_id("a"): _three_positions(_album_id("a"))})
+    app = _app(provider)
+    _, headers = await _session(test_db_env, app)
+    put = await _put(app, headers)
+    assert provider.calls == [_album_id("a")]
+
+    page = await _copy_page(app, headers)
+
+    assert provider.calls == [_album_id("a")]
+    assert page["external"]["status"] == "ok"
+    assert page["album"]["album_id"] == put.json()["album_id"]
+    assert page["album"]["browse_id"] == _album_id("a")
+    assert page["album"]["year"] == 2020
+    assert page["album"]["artists"] == ["Artista Uno"]
+
+
+async def test_posicion_marcada_sale_no_disponible_y_sin_descarga_y_sin_fecha(
+    test_db_env: Settings,
+) -> None:
+    provider = _Provider({_album_id("a"): _three_positions(_album_id("a"))})
+    app = _app(provider)
+    _, headers = await _session(test_db_env, app)
+    await _put(app, headers)
+    before = await _copy_page(app, headers)
+    assert all("download" in row["available_actions"] for row in before["tracks"])
+    await _owner(
+        test_db_env,
+        "UPDATE album_track SET upstream_missing_since = now() WHERE track_no = 2",
+    )
+
+    response = await _call(app, "GET", _page(_album_id("a")), headers)
+    page = response.json()
+
+    marked = page["tracks"][1]
+    assert marked["upstream"] == {"available": False}
+    assert "download" not in marked["available_actions"]
+    for other in (page["tracks"][0], page["tracks"][2]):
+        assert "upstream" not in other
+        assert "download" in other["available_actions"]
+    year_month = (await _owner(test_db_env, "SELECT to_char(now(), 'YYYY-MM')"))[0][0]
+    assert year_month not in str(marked["upstream"])
+    assert "upstream_missing_since" not in response.text
+
+
+async def test_copia_sin_fetched_at_se_sirve_desde_el_proveedor(test_db_env: Settings) -> None:
+    provider = _Provider({_album_id("a"): _three_positions(_album_id("a"))})
+    app = _app(provider)
+    _, headers = await _session(test_db_env, app)
+    await _put(app, headers)
+    await _owner(test_db_env, "UPDATE album_provider_ref SET fetched_at = NULL")
+    calls_before = len(provider.calls)
+
+    await _copy_page(app, headers)
+
+    assert len(provider.calls) == calls_before + 1
+
+
+async def test_guardado_con_copia_es_por_usuario_y_cuenta_la_fila_heredada(
+    test_db_env: Settings,
+) -> None:
+    provider = _Provider({_album_id("a"): _three_positions(_album_id("a"))})
+    app = _app(provider)
+    _, headers_a = await _session(test_db_env, app)
+    _, headers_b = await _session(test_db_env, app)
+    user_c, headers_c = await _session(test_db_env, app)
+    await _put(app, headers_a)
+    await _seed_legacy(test_db_env, user_c, "a")
+
+    page_a = await _copy_page(app, headers_a)
+    page_b = await _copy_page(app, headers_b)
+    page_c = await _copy_page(app, headers_c)
+
+    assert page_a["user_state"]["is_saved"] is True
+    assert page_b["user_state"] == {"is_saved": False, "saved_at": None}
+    assert page_c["user_state"]["is_saved"] is True
+    assert [r["video_id"] for r in page_b["tracks"]] == _VIDEO_IDS
+    assert [r["video_id"] for r in page_a["tracks"]] == _VIDEO_IDS
+
+
+async def test_guardar_se_ofrece_con_copia_sin_downloads_request_y_sin_copia_no(
+    test_db_env: Settings,
+) -> None:
+    provider = _Provider({_album_id("a"): _three_positions(_album_id("a"))})
+    app = _app(provider)
+    _, headers_a = await _session(test_db_env, app)
+    user_b, headers_b = await _session(test_db_env, app)
+    await _revoke_downloads(test_db_env, user_b)
+
+    without_copy = await _copy_page(app, headers_b)
+    await _put(app, headers_a)
+    with_copy = await _copy_page(app, headers_b)
+
+    assert "save_album" not in without_copy["available_actions"]
+    assert "save_album" in with_copy["available_actions"]
