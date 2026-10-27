@@ -108,7 +108,11 @@ def world(monkeypatch: pytest.MonkeyPatch) -> _World:
         state.liked_count_users.append(user_id)
         return state.liked_count
 
+    async def fake_saved_artwork(connection, user_id, browse_ids):  # type: ignore[no-untyped-def]
+        return {}
+
     monkeypatch.setattr(module, "list_history", fake_list)
+    monkeypatch.setattr(module, "saved_artwork_by_browse_id", fake_saved_artwork)
     monkeypatch.setattr(module, "count_liked_tracks", fake_count_liked)
     monkeypatch.setattr(module, "load_local_track_metadata", fake_metadata)
     monkeypatch.setattr(module, "load_album_bodies", fake_albums)
@@ -348,7 +352,7 @@ async def test_external_album_sale_con_browse_id_y_titulo_sin_tocar_el_catalogo(
         "items": [
             {
                 "kind": "external_album",
-                "external_album": {"browse_id": "MPREb_abc", "title": "Un album"},
+                "external_album": {"browse_id": "MPREb_abc", "title": "Un album", "artwork": None},
                 "last_played_at": "2026-10-16T11:55:00.000000Z",
             }
         ]
@@ -367,7 +371,7 @@ async def test_external_album_se_agrupa_por_browse_id_con_el_titulo_de_la_ultima
     ]
     items = (await _get()).json()["items"]
     assert [item["external_album"] for item in items] == [
-        {"browse_id": "MPREb_a", "title": "Nuevo"},
-        {"browse_id": "MPREb_b", "title": "Otro"},
+        {"browse_id": "MPREb_a", "title": "Nuevo", "artwork": None},
+        {"browse_id": "MPREb_b", "title": "Otro", "artwork": None},
     ]
     assert items[0]["last_played_at"] == "2026-10-16T11:59:00.000000Z"

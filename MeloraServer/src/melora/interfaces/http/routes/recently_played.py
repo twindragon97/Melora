@@ -41,6 +41,8 @@ from melora.interfaces.http.routes.playlists import playlist_summary_body
 from melora.interfaces.http.routes.search import database_unavailable_response, request_id_of
 from melora.library.like_store import count_liked_tracks
 from melora.library.playlist_store import list_playlists_by_ids
+from melora.library.saved_external_album_store import saved_artwork_by_browse_id
+from melora.media.artwork_virtual import VirtualArtworkKind
 from melora.platform.errors import DatabaseUnavailableError
 from melora.platform.timestamps import format_contract_timestamp
 from melora.playback.history_store import HistoryListen, list_history, window_start
@@ -124,6 +126,34 @@ def _context_key(listen: HistoryListen, album_of_track: dict[UUID, UUID | None])
     return None if album_id is None else ("album", album_id)
 
 
+def _latest_track_of_external_albums(listens: Sequence[HistoryListen]) -> dict[str, UUID]:
+    """`browse_id -> pista de su escucha más reciente` (`listens` va de la más reciente a la más antigua)."""
+    latest: dict[str, UUID] = {}
+    for listen in listens:
+        if listen.context_kind == _EXTERNAL_ALBUM and listen.context_id is not None:
+            latest.setdefault(listen.context_id, listen.track_id)
+    return latest
+
+
+def _external_album_artwork(
+    artwork: RequestArtwork | None,
+    saved: tuple[UUID, UUID | None] | None,
+    listened_track_id: UUID,
+) -> dict[str, object] | None:
+    """Fila guardada por el usuario (su `artwork_id` o el `V` de su clave); si no, la pista escuchada.
+
+    Nunca se acuña un `V` desde el browse id: es compartido entre usuarios (D-252).
+    """
+    if artwork is None:
+        return None
+    if saved is not None:
+        row_id, artwork_id = saved
+        saved_artwork = artwork.artwork_of_id(artwork_id, row_id)
+        if saved_artwork is not None:
+            return saved_artwork
+    return artwork.track_artwork(listened_track_id)
+
+
 def recent_context_keys(
     listens: Sequence[HistoryListen], album_of_track: dict[UUID, UUID | None]
 ) -> list[tuple[ContextKey, datetime]]:
@@ -177,10 +207,30 @@ def build_recently_played_router(
                 )
                 album_ids = _ids_of_kind(keys, "album")
                 artist_ids = _ids_of_kind(keys, "artist")
+                external_ids = [
+                    key[1] for key, _ in keys if key[0] == _EXTERNAL_ALBUM and isinstance(key[1], str)
+                ]
+                saved_externals = await saved_artwork_by_browse_id(
+                    connection, session.user_id, external_ids
+                )
+                listened_track_of = _latest_track_of_external_albums(listens)
                 request_artwork = (
                     None
                     if artwork is None
-                    else await artwork.load(session, album_ids=album_ids, artist_ids=artist_ids)
+                    else await artwork.load(
+                        session,
+                        track_ids=[listened_track_of[browse_id] for browse_id in external_ids],
+                        album_ids=album_ids,
+                        artist_ids=artist_ids,
+                        artwork_ids=[
+                            artwork_id for _, artwork_id in saved_externals.values() if artwork_id
+                        ],
+                        virtual_rows=[
+                            (VirtualArtworkKind.SAVED_EXTERNAL_ALBUM, row_id)
+                            for row_id, artwork_id in saved_externals.values()
+                            if artwork_id is None
+                        ],
+                    )
                 )
                 albums = await load_album_bodies(connection, album_ids, artwork=request_artwork)
                 artists = await load_artist_bodies(
@@ -218,7 +268,15 @@ def build_recently_played_router(
             if kind == _LIKED_SONGS:
                 body = {"track_count": liked_track_count}
             elif kind == _EXTERNAL_ALBUM:
-                body = {"browse_id": entity_id, "title": external_titles[str(entity_id)]}
+                body = {
+                    "browse_id": entity_id,
+                    "title": external_titles[str(entity_id)],
+                    "artwork": _external_album_artwork(
+                        request_artwork,
+                        saved_externals.get(str(entity_id)),
+                        listened_track_of[str(entity_id)],
+                    ),
+                }
             else:
                 bodies = {"album": albums, "artist": artists, "playlist": playlists}[kind]
                 body = bodies.get(entity_id) if entity_id is not None else None

@@ -73,6 +73,10 @@ class RequestArtwork:
             return None
         return artwork_object(self.external.get(canonical), self.signer)
 
+    def track_artwork(self, track_id: UUID) -> dict[str, object] | None:
+        refs = self.tracks.get(track_id)
+        return None if refs is None else artwork_object(refs.track, self.signer)
+
     def album_artwork(self, album_id: UUID) -> dict[str, object] | None:
         return artwork_object(self.albums.get(album_id), self.signer)
 

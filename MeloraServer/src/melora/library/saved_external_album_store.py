@@ -13,6 +13,7 @@ del cliente). Guardar no escribe el catalogo compartido. `melora_app` no tiene
 from __future__ import annotations
 
 import uuid
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
 
@@ -58,6 +59,12 @@ _SELECT_AFTER_CURSOR = text(
     "ORDER BY saved_at DESC, id DESC LIMIT :limit"
 )
 
+_SELECT_BY_BROWSE_IDS = text(
+    "SELECT id, browse_id, artwork_id FROM saved_external_album "
+    "WHERE user_id = :user_id AND provider = :provider "
+    "AND browse_id = ANY(CAST(:browse_ids AS text[]))"
+)
+
 
 @dataclass(frozen=True, slots=True)
 class SavedExternalAlbum:
@@ -73,6 +80,19 @@ class SavedExternalAlbum:
 async def count_saved_external_albums(connection: AsyncConnection, user_id: uuid.UUID) -> int:
     result = await connection.execute(_COUNT_SAVES, {"user_id": user_id})
     return int(result.scalar_one())
+
+
+async def saved_artwork_by_browse_id(
+    connection: AsyncConnection, user_id: uuid.UUID, browse_ids: Sequence[str]
+) -> dict[str, tuple[uuid.UUID, uuid.UUID | None]]:
+    """`browse_id -> (clave primaria, artwork_id)` de los guardados **de ese usuario**; una consulta."""
+    if not browse_ids:
+        return {}
+    result = await connection.execute(
+        _SELECT_BY_BROWSE_IDS,
+        {"user_id": user_id, "provider": EXTERNAL_PROVIDER, "browse_ids": list(browse_ids)},
+    )
+    return {row.browse_id: (row.id, row.artwork_id) for row in result}
 
 
 async def put_external_save(

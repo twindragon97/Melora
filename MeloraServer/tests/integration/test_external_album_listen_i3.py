@@ -18,12 +18,15 @@ from sqlalchemy import text
 
 from melora.data.migrate import apply_migrations
 from melora.platform.config import Settings
+from tests.integration.virtual_artwork_shape import assert_pending_virtual_artwork
 from tests.integration.test_history_routes import _HISTORY, _RECENT, World, _client, _login
 from tests.integration.test_playlist_routes import _visible_track
 
 _LISTENS = "/api/v1/me/listens"
 _ALBUM_A = "MPREb_aaaaaaaa"
 _ALBUM_B = "MPREb_bbbbbbbb"
+#: Carátulas que una prueba sembró; la fixture `world` las borra tras limpiar usuarios y pistas.
+_ARTWORK_CREATED: list[uuid.UUID] = []
 
 
 @pytest.fixture(autouse=True)
@@ -40,6 +43,15 @@ async def world(test_db_env: Settings):
             text("DELETE FROM listen WHERE user_id = ANY(:u)"), {"u": seeded.user_ids}
         )
     await seeded.cleanup()
+    async with seeded.engine.begin() as connection:
+        await connection.execute(
+            text("DELETE FROM saved_external_album WHERE user_id = ANY(:u)"),
+            {"u": seeded.user_ids},
+        )
+        await connection.execute(
+            text("DELETE FROM artwork WHERE id = ANY(:ids)"), {"ids": list(_ARTWORK_CREATED)}
+        )
+    _ARTWORK_CREATED.clear()
 
 
 def _context(browse_id: str | None, title: str | None) -> dict:
@@ -207,7 +219,8 @@ async def test_dos_escuchas_del_mismo_album_dan_una_tarjeta_con_el_titulo_mas_re
 
     assert len(recent) == 1
     assert recent[0]["kind"] == "external_album"
-    assert recent[0]["external_album"] == {"browse_id": _ALBUM_A, "title": "Titulo Nuevo"}
+    assert recent[0]["external_album"]["browse_id"] == _ALBUM_A
+    assert recent[0]["external_album"]["title"] == "Titulo Nuevo"
     assert _instant(recent[0]["last_played_at"]) == _instant(newer["started_at"])
     assert set(recent[0]) == {"kind", "external_album", "last_played_at"}
 
@@ -237,3 +250,120 @@ async def test_recently_played_de_un_usuario_no_aparece_a_otro(world: World) -> 
 
     assert [i["external_album"]["title"] for i in recent_a] == ["Titulo De A"]
     assert [i["external_album"]["title"] for i in recent_b] == ["Titulo De B"]
+
+
+# --- Carátula de la tarjeta (M27 F17) ------------------------------------------
+
+
+async def _new_artwork(world: World) -> uuid.UUID:
+    artwork_id = uuid.uuid4()
+    async with world.engine.begin() as connection:
+        await connection.execute(
+            text(
+                "INSERT INTO artwork (id, kind, state, content_hash) "
+                "VALUES (:id, 'cover', 'available', :h)"
+            ),
+            {"id": artwork_id, "h": uuid.uuid4().hex * 2},
+        )
+    _ARTWORK_CREATED.append(artwork_id)
+    return artwork_id
+
+
+async def _give_track_artwork(world: World, track: uuid.UUID) -> uuid.UUID:
+    artwork_id = await _new_artwork(world)
+    async with world.engine.begin() as connection:
+        await connection.execute(
+            text("UPDATE track SET artwork_id = :a WHERE id = :t"), {"a": artwork_id, "t": track}
+        )
+    return artwork_id
+
+
+async def _save_album(
+    world: World, user_id: uuid.UUID, browse_id: str, artwork_id: uuid.UUID | None
+) -> None:
+    async with world.engine.begin() as connection:
+        await connection.execute(
+            text(
+                "INSERT INTO saved_external_album (id, user_id, provider, browse_id, title, "
+                "artwork_id) VALUES (gen_random_uuid(), :u, 'youtube_music', :b, 'Guardado', :a)"
+            ),
+            {"u": user_id, "b": browse_id, "a": artwork_id},
+        )
+
+
+async def _recent_artwork(world: World, track: uuid.UUID):
+    """La `artwork` de la tarjeta de `_ALBUM_A` tras una escucha de `track` de un usuario nuevo."""
+    async with _client() as client:
+        _, headers = await _login(world, client)
+        await _post(client, headers, _item(track, _context(_ALBUM_A, "Disco")))
+        recent = await _get_items(client, headers, _RECENT)
+    return recent[0]["external_album"]["artwork"]
+
+
+async def test_album_externo_guardado_con_caratula_sale_available_con_url(world: World) -> None:
+    track = await _visible_track(world)
+    async with _client() as client:
+        user_id, headers = await _login(world, client)
+        saved_artwork = await _new_artwork(world)
+        await _save_album(world, user_id, _ALBUM_A, saved_artwork)
+        await _post(client, headers, _item(track, _context(_ALBUM_A, "Disco")))
+        recent = await _get_items(client, headers, _RECENT)
+
+    artwork = recent[0]["external_album"]["artwork"]
+    assert artwork["artwork_id"] == str(saved_artwork)
+    assert artwork["state"] == "available"
+    assert artwork["url"]
+
+
+async def test_album_externo_guardado_sin_caratula_lleva_el_virtual_de_su_fila(
+    world: World,
+) -> None:
+    track = await _visible_track(world)
+    async with _client() as client:
+        user_id, headers = await _login(world, client)
+        await _save_album(world, user_id, _ALBUM_A, None)
+        await _post(client, headers, _item(track, _context(_ALBUM_A, "Disco")))
+        recent = await _get_items(client, headers, _RECENT)
+
+    assert_pending_virtual_artwork(recent[0]["external_album"]["artwork"])
+
+
+async def test_album_externo_no_guardado_usa_la_caratula_de_la_pista_escuchada(
+    world: World,
+) -> None:
+    track = await _visible_track(world)
+    track_artwork = await _give_track_artwork(world, track)
+
+    artwork = await _recent_artwork(world, track)
+
+    assert artwork["artwork_id"] == str(track_artwork)
+    assert artwork["state"] == "available"
+    assert artwork["url"]
+
+
+async def test_album_externo_sin_fila_ni_caratula_de_pista_no_acuna_un_virtual_del_browse_id(
+    world: World,
+) -> None:
+    """Sin nada que mostrar sale el `V` de la **pista** (propio del servidor), nunca uno del browse id."""
+    track = await _visible_track(world)
+
+    artwork = await _recent_artwork(world, track)
+
+    assert_pending_virtual_artwork(artwork)
+    other_track = await _visible_track(world)
+    assert artwork != await _recent_artwork(world, other_track)
+
+
+async def test_la_fila_guardada_de_otro_usuario_no_se_usa(world: World) -> None:
+    track = await _visible_track(world)
+    async with _client() as client:
+        owner_id, _ = await _login(world, client)
+        foreign_artwork = await _new_artwork(world)
+        await _save_album(world, owner_id, _ALBUM_A, foreign_artwork)
+        _, headers = await _login(world, client)
+        await _post(client, headers, _item(track, _context(_ALBUM_A, "Disco")))
+        recent = await _get_items(client, headers, _RECENT)
+
+    artwork = recent[0]["external_album"]["artwork"]
+    assert artwork["artwork_id"] != str(foreign_artwork)
+    assert_pending_virtual_artwork(artwork)
