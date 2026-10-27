@@ -398,12 +398,17 @@ async def test_album_sin_audio_trae_la_forma_exacta_de_trackListItem(
     assert respuesta.status_code == 200
     cuerpo = respuesta.json()
 
-    assert_pending_virtual_artwork(cuerpo["artwork"])
+    # Vista única (§2.3): la cabecera va anidada bajo `album`.
+    assert cuerpo["source"] == "catalog"
+    assert cuerpo["album"]["canonical_ref"] == str(album_id)
+    assert "browse_id" not in cuerpo
+    assert_pending_virtual_artwork(cuerpo["album"]["artwork"])
     # El nombre del artista principal viaja en el cuerpo, no se deduce.
     # Sin este campo el cliente lo rebuscaba entre los artistas de las pistas,
     # que deja la cabecera en blanco justo en un álbum sin pistas.
-    assert cuerpo["primary_artist_id"] == str(_artist_id)
-    assert cuerpo["primary_artist_name"] == "Artista de Prueba"
+    (artista,) = cuerpo["album"]["artists"]
+    assert artista["id"] == str(_artist_id)
+    assert artista["name"] == "Artista de Prueba"
     assert cuerpo["track_list"] == {
         "kind": "album",
         "id": str(album_id),
@@ -791,7 +796,7 @@ async def test_album_desconocido_da_404_problem_json(test_db_env: Settings) -> N
     assert respuesta.status_code == 404
     cuerpo = respuesta.json()
     assert cuerpo["status"] == 404
-    assert cuerpo["code"] == "not_found"
+    assert cuerpo["code"] == "album.not_found"
     assert respuesta.headers["content-type"].startswith("application/problem+json")
 
 

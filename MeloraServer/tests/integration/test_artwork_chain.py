@@ -206,22 +206,22 @@ async def test_the_album_page_inherits_track_then_album_then_artist_then_null(
     assert by_id[str(own_track)]["artwork"]["inherited"] == "none"
     assert by_id[str(inheriting_album)]["artwork"]["artwork_id"] == str(of_album)
     assert by_id[str(inheriting_album)]["artwork"]["inherited"] == "album"
-    assert page["artwork"]["artwork_id"] == str(of_album)
-    assert page["artwork"]["inherited"] == "none"
+    assert page["album"]["artwork"]["artwork_id"] == str(of_album)
+    assert page["album"]["artwork"]["inherited"] == "none"
 
     page_b = await _album_items(client, header, bare_album)
     (row_b,) = [item["track"] for item in page_b["items"]]
     assert row_b["id"] == str(inheriting_artist)
     assert row_b["artwork"]["artwork_id"] == str(other_artist_art)
     assert row_b["artwork"]["inherited"] == "artist"
-    assert page_b["artwork"]["artwork_id"] == str(other_artist_art)
-    assert page_b["artwork"]["inherited"] == "artist"
+    assert page_b["album"]["artwork"]["artwork_id"] == str(other_artist_art)
+    assert page_b["album"]["artwork"]["inherited"] == "artist"
 
     page_c = await _album_items(client, header, nothing_album)
     (row_c,) = [item["track"] for item in page_c["items"]]
     assert row_c["id"] == str(nothing_track)
     # D-252: sin cadena no sale `null` sino un `V` pendiente (v8) sin URL.
-    for element in (row_c["artwork"], row_c["album"]["artwork"], page_c["artwork"]):
+    for element in (row_c["artwork"], row_c["album"]["artwork"], page_c["album"]["artwork"]):
         assert uuid.UUID(element["artwork_id"]).version == 8
         assert (element["state"], element["url"], element["expires_at"]) == ("pending", None, None)
 
