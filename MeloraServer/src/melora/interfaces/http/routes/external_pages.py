@@ -95,7 +95,7 @@ from melora.interfaces.http.external_track_filter import (
 from melora.acquisition.bulk_store import find_own_live_items_by_video_id
 from melora.acquisition.visible_tracks import find_visible_catalog_tracks
 from melora.catalog.availability import TrackAvailability
-from melora.interfaces.http.artist_on_server import load_artist_on_server
+from melora.interfaces.http.artist_on_server import ArtistOnServer, load_artist_on_server
 from melora.interfaces.http.follow_identity import followed_at_of_identity
 from melora.interfaces.http.list_bulk import (
     ListBulkInfo,
@@ -206,14 +206,23 @@ async def _load_artwork_or_problem(
     session: AuthenticatedSession,
     sources: list[SourceRef | None],
     request_id: str | None,
+    *,
+    track_ids: Sequence[UUID] = (),
+    album_ids: Sequence[UUID] = (),
 ) -> RequestArtwork | None | JSONResponse:
     """Registra las imágenes de la respuesta (un `upsert`, fuera de la transacción de
     lectura) y devuelve las carátulas ya firmadas para esta sesión; `None` sin servicio.
+
+    `track_ids` y `album_ids` son las filas del servidor de la misma página («On your
+    server»): se resuelven en la misma carga, como en la página del artista del catálogo.
     """
     if artwork is None:
         return None
     return await _lookup_or_problem(
-        lambda: artwork.load(session, external_sources=sources), request_id
+        lambda: artwork.load(
+            session, external_sources=sources, track_ids=track_ids, album_ids=album_ids
+        ),
+        request_id,
     )
 
 
@@ -415,8 +424,8 @@ async def _artist_user_state(
     session: AuthenticatedSession,
     browse_id: str,
     progress_cache: ProgressCache | None = None,
-) -> tuple[dict[str, object], list[str], dict[str, object]]:
-    """`user_state`, `available_actions` y `on_your_server` de la página externa del artista.
+) -> tuple[dict[str, object], list[str], _OnYourServerInputs]:
+    """`user_state`, `available_actions` y lo de `on_your_server` de la página externa del artista.
 
     D-205 para lo primero. `on_your_server` (M10 v2 S4) va siempre: vacío y con total 0
     si el canal no es de ningún artista del catálogo o no hay nada visible. Todo en la
@@ -449,14 +458,34 @@ async def _artist_user_state(
     actions = ["follow_artist"] if Permission.LIBRARY_MANAGE_OWN in permissions else []
     # Mismo criterio que `row_permissions`, sin volver a cargar lo ya cargado.
     rows_permissions = permissions if catalog.metadata else frozenset()
-    on_your_server: dict[str, object] = {
-        "tracks": on_server_track_rows(
-            found, catalog, rows_permissions, item_id_prefix="external-artist-on-server"
-        ),
-        "albums": [album_summary_body(album) for album in found.albums],
-        "total_tracks": found.total_tracks,
-    }
-    return user_state, actions, on_your_server
+    return user_state, actions, _OnYourServerInputs(found, catalog, rows_permissions)
+
+
+@dataclass(frozen=True)
+class _OnYourServerInputs:
+    """Lo leído para «On your server»; las filas se arman tras cargar las carátulas."""
+
+    found: ArtistOnServer
+    catalog: CatalogRowInputs
+    permissions: frozenset[Permission]
+
+    def body(self, artwork: RequestArtwork | None) -> dict[str, object]:
+        return {
+            "tracks": on_server_track_rows(
+                self.found,
+                self.catalog,
+                self.permissions,
+                item_id_prefix="external-artist-on-server",
+                artwork=artwork,
+            ),
+            "albums": [
+                album_summary_body(
+                    album, None if artwork is None else artwork.album_artwork(album.id)
+                )
+                for album in self.found.albums
+            ],
+            "total_tracks": self.found.total_tracks,
+        }
 
 
 async def _album_user_state(
@@ -732,7 +761,7 @@ def build_external_pages_router(
         )
         if isinstance(state, JSONResponse):
             return state
-        user_state, actions, on_your_server = state
+        user_state, actions, on_server_inputs = state
         external_rows = _external_rows_with_images(top_tracks, artist.top_tracks)
         request_artwork = await _load_artwork_or_problem(
             artwork,
@@ -744,9 +773,12 @@ def build_external_pages_router(
                 *(external_source(r.images, "artist") for r in artist.related),
             ],
             request_id,
+            track_ids=on_server_inputs.found.track_ids,
+            album_ids=[album.id for album in on_server_inputs.found.albums],
         )
         if isinstance(request_artwork, JSONResponse):
             return request_artwork
+        on_your_server = on_server_inputs.body(request_artwork)
         if request_artwork is not None:
             for row, images in external_rows:
                 row["artwork"] = request_artwork.external_artwork(images, "cover")

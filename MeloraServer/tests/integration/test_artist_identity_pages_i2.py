@@ -405,6 +405,69 @@ async def test_pagina_externa_de_artista_mapeado_trae_on_your_server_con_video_i
     assert shown["total_tracks"] == 1
 
 
+async def test_pagina_externa_de_artista_trae_caratulas_en_on_your_server(
+    test_db_env: Settings,
+) -> None:
+    """F16: pistas y álbumes de «On your server» llevan carátula, como en la página del catálogo."""
+    ids: dict[str, uuid.UUID] = {}
+    covered, bare = uuid.uuid4(), uuid.uuid4()
+
+    async def fill(connection: AsyncConnection) -> None:
+        ids["artist"] = await _insert_artist(connection, "Grupo Prueba")
+        ids["with_art"] = await _insert_track(
+            connection, ids["artist"], "Con caratula", video_id="vidConArte1"
+        )
+        ids["without_art"] = await _insert_track(
+            connection, ids["artist"], "Sin caratula", video_id="vidSinArte1"
+        )
+        await connection.execute(
+            text(
+                "INSERT INTO artwork (id, kind, state, content_hash) "
+                "VALUES (:id, 'cover', 'available', :h)"
+            ),
+            {"id": covered, "h": uuid.uuid4().hex * 2},
+        )
+        await connection.execute(
+            text("UPDATE track SET artwork_id = :a WHERE id = :t"),
+            {"a": covered, "t": ids["with_art"]},
+        )
+        for key, artwork_id in (("album_with", covered), ("album_without", None)):
+            ids[key] = uuid.uuid4()
+            await connection.execute(
+                text(
+                    "INSERT INTO album (id, title, title_normalized, primary_artist_id, "
+                    "release_date, release_type, edition, total_tracks, normalizer_version, "
+                    "created_at, artwork_id) VALUES (:id, :t, :t, :a, NULL, 'album', "
+                    "'standard', NULL, 1, :now, :art)"
+                ),
+                {
+                    "id": ids[key],
+                    "t": key,
+                    "a": ids["artist"],
+                    "now": datetime.now(timezone.utc),
+                    "art": artwork_id,
+                },
+            )
+
+    await _seed(test_db_env, fill)
+    await _ref(test_db_env, ids["artist"], _channel("a"))
+    app = _app(_FakeProvider(artist=_page(_candidate("vidExterno1"))))
+    _, headers = await _session(test_db_env, app)
+
+    body = (await _get(app, headers, f"/api/v1/external/artists/{_channel('a')}")).json()
+
+    shown = body["on_your_server"]
+    tracks = {row["track_id"]: row["track"]["artwork"] for row in shown["tracks"]}
+    assert tracks[str(ids["with_art"])]["state"] == "available"
+    assert tracks[str(ids["with_art"])]["artwork_id"] == str(covered)
+    assert tracks[str(ids["with_art"])]["url"]
+    assert_pending_virtual_artwork(tracks[str(ids["without_art"])])
+    albums = {album["title"]: album["artwork"] for album in shown["albums"]}
+    assert albums["album_with"]["state"] == "available"
+    assert albums["album_with"]["url"]
+    assert_pending_virtual_artwork(albums["album_without"])
+
+
 async def test_pagina_externa_de_artista_sin_mapeo_trae_on_your_server_vacio_y_description(
     test_db_env: Settings,
 ) -> None:
