@@ -10,7 +10,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../app/routing/catalog_album_route_observer.dart';
-import '../../app/routing/desktop_router.dart';
+import '../../app/routing/desktop_history.dart';
 import '../../app/routing/routes.dart';
 import '../../data/api/bulk_downloads_repository.dart'
     show BulkSource, BulkSourceKind;

@@ -5,7 +5,7 @@
 /// con `go` la vacía, y a partir de ahí el "atrás" no tiene a dónde volver y
 /// acaba saltando a Home. En escritorio no hay pilas por pestaña y la barra
 /// de título lleva su propio historial construido sobre la ubicación actual
-/// (`desktop_router.dart#DesktopHistoryController`), así que allí `go` es
+/// (`desktop_history.dart#DesktopHistoryController`), así que allí `go` es
 /// justo lo correcto.
 library;
 

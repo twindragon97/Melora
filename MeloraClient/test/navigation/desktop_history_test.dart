@@ -5,7 +5,7 @@
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:melora_client/app/routing/desktop_router.dart';
+import 'package:melora_client/app/routing/desktop_history.dart';
 
 void main() {
   late ProviderContainer container;
@@ -102,6 +102,27 @@ void main() {
     expect(state().entries, <String>['/search', '/external/album/x']);
     expect(history().back(), '/search');
     expect(history().forward(), '/external/album/x');
+  });
+
+  test('replaceCurrent a la entrada anterior quita la actual en vez de '
+      'duplicar', () {
+    history()
+      ..recordLocation('/a')
+      ..recordLocation('/external/album/x')
+      ..recordLocation('/catalog/album/c');
+
+    history().replaceCurrent('/external/album/x');
+    history().recordLocation('/external/album/x'); // lo que hace el shell
+
+    expect(state().entries, <String>['/a', '/external/album/x']);
+    expect(state().index, 1);
+    expect(history().back(), '/a');
+    history().recordLocation('/a');
+    expect(history().forward(), '/external/album/x');
+    history().recordLocation('/external/album/x');
+    // Nada pendiente de suprimir: la siguiente navegación real se registra.
+    history().recordLocation('/search');
+    expect(state().entries, <String>['/a', '/external/album/x', '/search']);
   });
 
   test('replaceCurrent sin historial no hace nada', () {
