@@ -243,6 +243,7 @@ class _RecordingConnection:
             rowcount=self.track_rowcount,
             first=lambda: SimpleNamespace(),
             scalars=lambda: SimpleNamespace(all=list),
+            all=list,
         )
 
 

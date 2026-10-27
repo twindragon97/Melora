@@ -615,6 +615,78 @@ async def test_rellenar_una_pista_de_videoclip_espera_a_la_atv_del_álbum_y_sin_
     assert await _artwork_of(owner_engine, "album", kept) == previous
 
 
+async def test_f26_una_atv_que_ya_tenia_portada_rellena_el_album_al_rellenar_su_videoclip(
+    owner_engine: AsyncEngine,  # noqa: F811
+    app_engine: AsyncEngine,  # noqa: F811
+) -> None:
+    frame = await _seed(owner_engine, "fotogramaf26a")
+    official = await _seed(owner_engine, "oficialf26a")
+    artist = await _artist(owner_engine)
+    album = await _album(owner_engine, artist)
+    video = await _track_at(owner_engine, artist, album, 1, 1, None)
+    await _as_video(owner_engine, video, "VIDF26A01")
+    # La ATV ya tiene portada por otra vía (S-bf1) y el álbum quedó NULL.
+    atv = await _track_at(owner_engine, artist, album, 1, 2, official)
+    async with owner_engine.begin() as connection:
+        await connection.execute(text(_RECORDING_SQL), {"track": atv, "video": "ATVF26A02"})
+    store = ArtworkBackfillStore(app_engine, lambda: _KEYRING)
+
+    await _bounded(store.fill_if_null(BackfillEntity.TRACK, video, frame))
+
+    assert await _artwork_of(owner_engine, "album", album) == official
+
+
+class _NoImageForAtv(_Provider):
+    async def get_song_details(self, video_id: str) -> Any:
+        if video_id.startswith("ATV"):
+            self.calls.append(("song", video_id))
+            return SimpleNamespace(images=())
+        return await super().get_song_details(video_id)
+
+
+async def test_f26_si_la_atv_no_tiene_imagen_el_album_toma_la_del_videoclip_sin_reiniciar(
+    owner_engine: AsyncEngine,  # noqa: F811
+    app_engine: AsyncEngine,  # noqa: F811
+) -> None:
+    frame = await _seed(owner_engine, "fotogramaf26b")
+    artist = await _artist(owner_engine)
+    album = await _album(owner_engine, artist)
+    video = await _track_at(owner_engine, artist, album, 1, 1, None)
+    await _as_video(owner_engine, video, "VIDF26B01")
+    atv = await _track_at(owner_engine, artist, album, 1, 2, None)
+    async with owner_engine.begin() as connection:
+        await connection.execute(text(_RECORDING_SQL), {"track": atv, "video": "ATVF26B02"})
+    store = ArtworkBackfillStore(app_engine, lambda: _KEYRING)
+    # El vídeo se rellena mientras la ATV está pendiente: el álbum espera.
+    await _bounded(store.fill_if_null(BackfillEntity.TRACK, video, frame))
+    assert await _artwork_of(owner_engine, "album", album) is None
+    queue = ArtworkBackfillQueue()
+    queue.enqueue(BackfillEntity.TRACK, atv)
+    backfill = _backfill(app_engine, queue, _NoImageForAtv())
+
+    await _bounded(backfill.run_once())
+
+    assert await _artwork_of(owner_engine, "album", album) == frame
+    assert await _artwork_of(owner_engine, "track", atv) is None
+
+
+async def test_f26_una_atv_sin_grabacion_no_bloquea_el_album_de_un_videoclip(
+    owner_engine: AsyncEngine,  # noqa: F811
+    app_engine: AsyncEngine,  # noqa: F811
+) -> None:
+    frame = await _seed(owner_engine, "fotogramaf26c")
+    artist = await _artist(owner_engine)
+    album = await _album(owner_engine, artist)
+    video = await _track_at(owner_engine, artist, album, 1, 1, None)
+    await _as_video(owner_engine, video, "VIDF26C01")
+    await _track_at(owner_engine, artist, album, 1, 2, None)  # ATV sin track_recording
+    store = ArtworkBackfillStore(app_engine, lambda: _KEYRING)
+
+    await _bounded(store.fill_if_null(BackfillEntity.TRACK, video, frame))
+
+    assert await _artwork_of(owner_engine, "album", album) == frame
+
+
 # --- 5. barrido de arranque (D-251, S-sw3) -----------------------------------------------
 
 

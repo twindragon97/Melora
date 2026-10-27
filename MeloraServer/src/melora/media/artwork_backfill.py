@@ -30,7 +30,7 @@ from sqlalchemy.exc import (
     SQLAlchemyError,
     TimeoutError as PoolTimeoutError,
 )
-from sqlalchemy.ext.asyncio import AsyncEngine
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from melora.catalog.artist_identity import browse_ids_of_artists
 from melora.media.artwork_models import ArtworkKind
@@ -94,6 +94,26 @@ _FILL_ALBUMS_FROM_TRACKS_SQL = text(
     "WHERE t.artwork_id IS NOT NULL "
     "ORDER BY at.album_id, t.is_official_audio DESC, at.disc_no, at.track_no) AS first_cover "
     "WHERE album.id = first_cover.album_id AND album.artwork_id IS NULL "
+    "RETURNING album.id, album.artwork_id"
+)
+# F26: la pasada de arranque acotada a los álbumes de una pista, para no esperar al próximo
+# arranque. Una portada de vídeo sólo entra si el álbum no tiene una ATV con grabación aún
+# sin portada (D-255) o si `allow_video` dice que esa ATV ya no la tendrá (el proveedor no
+# devolvió imagen). Una ATV con portada ya existente (S-bf1) gana siempre por el orden.
+_FILL_ALBUMS_OF_TRACK_FROM_TRACKS_SQL = text(
+    "UPDATE album SET artwork_id = first_cover.artwork_id "
+    "FROM (SELECT DISTINCT ON (at.album_id) at.album_id, t.artwork_id, t.is_official_audio "
+    "FROM album_track at JOIN track t ON t.id = at.track_id "
+    "WHERE t.artwork_id IS NOT NULL "
+    "ORDER BY at.album_id, t.is_official_audio DESC, at.disc_no, at.track_no) AS first_cover "
+    "WHERE album.id = first_cover.album_id AND album.artwork_id IS NULL "
+    "AND album.id IN (SELECT album_id FROM album_track WHERE track_id = :entity_id) "
+    "AND (first_cover.is_official_audio OR CAST(:allow_video AS boolean) "
+    "OR NOT EXISTS (SELECT 1 FROM album_track pending "
+    "JOIN track pending_track ON pending_track.id = pending.track_id "
+    "WHERE pending.album_id = album.id AND pending_track.is_official_audio "
+    "AND pending_track.artwork_id IS NULL "
+    "AND EXISTS (SELECT 1 FROM track_recording r WHERE r.track_id = pending_track.id))) "
     "RETURNING album.id, album.artwork_id"
 )
 _TRACK_VIDEO_SQL = text(
@@ -314,6 +334,9 @@ class ArtworkBackfillStore:
                         await attach_virtual_alias(
                             connection, keyring, VirtualArtworkKind.ALBUM, album_id, artwork_id
                         )
+                    await self._fill_albums_of_track_from_tracks(
+                        connection, keyring, entity_id, allow_video=False
+                    )
         except _DATABASE_ERRORS as exc:
             if not _is_connection_error(exc):
                 raise
@@ -321,6 +344,32 @@ class ArtworkBackfillStore:
                 "No se pudo fijar la carátula: la base de datos no respondió."
             ) from exc
 
+    @staticmethod
+    async def _fill_albums_of_track_from_tracks(
+        connection: AsyncConnection, keyring: Keyring, track_id: UUID, *, allow_video: bool
+    ) -> None:
+        filled = await connection.execute(
+            _FILL_ALBUMS_OF_TRACK_FROM_TRACKS_SQL,
+            {"entity_id": track_id, "allow_video": allow_video},
+        )
+        for album_id, artwork_id in filled.all():
+            await attach_virtual_alias(
+                connection, keyring, VirtualArtworkKind.ALBUM, album_id, artwork_id
+            )
+
+    async def release_albums_of_track(self, track_id: UUID, keyring: Keyring) -> None:
+        """La ATV no tendrá portada: sus álbumes pueden tomar la de un vídeo (F26)."""
+        try:
+            async with self._engine.begin() as connection:
+                await self._fill_albums_of_track_from_tracks(
+                    connection, keyring, track_id, allow_video=True
+                )
+        except _DATABASE_ERRORS as exc:
+            if not _is_connection_error(exc):
+                raise
+            raise DatabaseUnavailableError(
+                "No se pudo rellenar los álbumes de la pista: la base de datos no respondió."
+            ) from exc
 
     async def sweep_page(self, entity: BackfillEntity, after: UUID, limit: int) -> list[UUID]:
         """Los ids resolubles sin carátula de `entity` por encima de `after`, ordenados."""
@@ -515,6 +564,8 @@ class ArtworkBackfill:
         )
         source = largest_image_source(images, lookup.kind)
         if source is None:
+            if entity is BackfillEntity.TRACK:
+                await self._store.release_albums_of_track(entity_id, keyring)
             return
         # Fuera de cualquier transacción: `upsert_sources` abre la suya.
         artwork_ids = await self._artwork_store.upsert_sources([source])
