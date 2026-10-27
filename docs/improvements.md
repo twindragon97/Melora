@@ -1456,6 +1456,21 @@ Bajas e informativas que no bloquean el paquete. Las arregladas están en F1–F
    - **D-L6**: `mergeLibraryAlbums` no mira los `savedAlbumOverrides` (sólo durante la transición).
    - **Fuera del diff**: búsqueda, la sección «on your server» del artista y Recently played abren la página del
      catálogo de un álbum que es copia (sin marcas).
+5. **Bajos de la segunda pasada** (revisión y auditoría de `5d43dee..a281b48`, 2026-10-27):
+   - **C-L2 ampliado por A-L5**: `_save_keeping_legacy_date` lee, inserta y borra; con `DELETE … RETURNING` primero
+     sería atómico y cerraría también la carrera con la conversión.
+   - **F2**: una fila sin `provider_video_id` nunca lo recibe (F4 quitó ese `UPDATE`), así que cada refresco la
+     vuelve a ver nueva, la omite y audita `duplicates_skipped=1`. Hoy ninguna copia tiene filas así: la importación
+     siempre lo pone.
+   - **F1**: falso 429 si otro usuario crea la copia entre la búsqueda y la precomprobación; reintentar lo arregla.
+     La precomprobación sin bloqueo deja que N peticiones simultáneas en el tope gasten N lecturas del proveedor
+     (sólo las acota el limitador de búsqueda). Las importaciones fallidas no cuentan para el tope.
+   - **F3**: las claves de cancelación del lote usan `None` en vez de `"None"` para filas sin `video_id`; sin prueba.
+   - **F2**: el comentario «leídas tras el `FOR UPDATE`» exagera: el cerrojo es de `album_provider_ref`.
+   - **Cliente B1**: `copyWith(downloadProgress: …)` conserva un progreso viejo si el lookup trae `null`; mejor
+     construir la fila desde el lookup. La prueba de la fila sin marca no distingue si el lookup se usó; falta una
+     prueba de pantalla de «Download all» oculto con sólo retiradas.
+   - **ML1**: el techo de lecturas por proceso es ahora el presupuesto del refresco más 30 de la conversión.
 
 ## Dudosos, que el owner decida si son mejoras
 

@@ -37,3 +37,19 @@ paralelo. Las transcribe el orquestador; el estado de cada hallazgo se actualiza
 A-L4 (posible interbloqueo entre importaciones con ATV compartidas), A-L6 (pequeñas duplicaciones), A-L7 (403 nuevo
 para quien no tiene `downloads.request`), A-L8 (`_is_http_not_found` depende del texto de ytmusicapi), B-L1 a B-L4,
 C-L1, C-L2, C-L4 a C-L8, D-L1 a D-L6. Detalle en `improvements.md` §31.4.
+
+## Segunda pasada: los arreglos (`5d43dee..a281b48`)
+
+Regla de `milestone-gates.md`: lo escrito después de la revisión se vuelve a revisar y auditar antes del paquete.
+
+| Pasada | Alcance | Veredicto |
+|---|---|---|
+| Revisión servidor | F1, F2, F3, F4, A-L5, ML1, A-SF2 | PASS con cambios (sin bloqueantes) |
+| Revisión cliente | B1, B2, D-S1 | PASS con cambios (sólo bajos) |
+| Auditoría | 0040, A-L5, F1, ML1, catálogo compartido | PASS, sin hallazgos altos ni medios |
+
+- **Should-fix de la revisión: la 0040 se editó en el sitio.** Una base que ya esté en la 0040 no recoge F4. La
+  del owner está en la 0039 (se comprueba con un `SELECT` de sólo lectura antes de reconstruir) y `test_migrations`
+  baja y sube la 0040 sobre `melora_ci`. Editarla sólo es aceptable porque el milestone no está aprobado; a partir
+  de la reconstrucción la 0040 queda inmutable.
+- Los bajos van a `improvements.md` §31.5.
