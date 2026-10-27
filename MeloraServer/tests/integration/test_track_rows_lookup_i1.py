@@ -9,6 +9,7 @@ import uuid
 
 import httpx
 import pytest
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from melora.interfaces.http.app import create_app
@@ -27,6 +28,7 @@ from tests.integration.test_external_pages_route import (
     _seed,
     _session,
 )
+from tests.integration.virtual_artwork_shape import assert_pending_virtual_artwork
 
 _PATH = "/api/v1/catalog/track-rows/lookup"
 _VISIBLE = "vidVisible1"
@@ -134,6 +136,42 @@ async def test_el_estado_de_usuario_no_se_filtra_entre_usuarios(test_db_env: Set
 
     assert mine["user_state"]["is_liked"] is True
     assert theirs["user_state"] == {"is_liked": False, "in_library": False, "added_at": None}
+
+
+async def test_la_fila_del_lookup_lleva_caratula_o_id_virtual(test_db_env: Settings) -> None:
+    """F20: el cliente sustituye la fila de la página por ésta; sin carátula la pisaría."""
+    cover_id = uuid.uuid4()
+
+    async def fill(connection: AsyncConnection) -> None:
+        artista = await _insert_artist(connection, "Grupo Prueba")
+        with_art = await _insert_track(connection, artista, "Con", video_id=_VISIBLE)
+        await _insert_track(connection, artista, "Sin", video_id=_THEIRS)
+        await connection.execute(
+            text(
+                "INSERT INTO artwork (id, kind, state, content_hash) "
+                "VALUES (:id, 'cover', 'available', :h)"
+            ),
+            {"id": cover_id, "h": uuid.uuid4().hex * 2},
+        )
+        await connection.execute(
+            text("UPDATE track SET artwork_id = :a WHERE id = :t"),
+            {"a": cover_id, "t": with_art},
+        )
+
+    await _seed(test_db_env, fill)
+    app = create_app(catalog_provider_factory=lambda: _FakeProvider())
+    _, headers = await _session(test_db_env, app)
+
+    response = await _lookup(app, headers, {"video_ids": [_VISIBLE, _THEIRS]})
+
+    assert response.status_code == 200
+    body = response.json()
+    assert set(body) == {"version", "rows"}
+    covered = body["rows"][_VISIBLE]["track"]["artwork"]
+    assert covered["state"] == "available"
+    assert covered["artwork_id"] == str(cover_id)
+    assert covered["url"]
+    assert_pending_virtual_artwork(body["rows"][_THEIRS]["track"]["artwork"])
 
 
 _BAD_BODIES = [

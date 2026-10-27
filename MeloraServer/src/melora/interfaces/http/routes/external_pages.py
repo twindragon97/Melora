@@ -249,8 +249,9 @@ async def compose_catalog_rows_by_video_id(
     *,
     item_id_prefix: str,
     progress_cache: ProgressCache | None = None,
-) -> tuple[dict[str, dict[str, object] | None], int]:
-    """(`video_id` -> fila de pista del catálogo, o `None` si no es visible; versión).
+    artwork: ArtworkServing | None = None,
+) -> tuple[dict[str, dict[str, object] | None], int, RequestArtwork | None]:
+    """(`video_id` -> fila de pista del catálogo, o `None` si no es visible; versión; carátulas).
 
     La versión de «mis descargas» sale de la misma transacción que las
     proyecciones (`versioned_read`, spec m19 §1.2).
@@ -258,6 +259,9 @@ async def compose_catalog_rows_by_video_id(
     Sólo base de datos: sin proveedor ni cupo. Usa la misma visibilidad
     (`find_visible_catalog_tracks`) y la misma fila (`catalog_row`) que las
     páginas externas. La posición es la del `video_id` en la petición.
+    Con `artwork`, una sola carga (fuera de la transacción de lectura) sirve las
+    carátulas de las filas: el cliente sustituye la fila de la página por ésta, así
+    que sin ellas la carátula que el usuario ya veía se pisaría con `null`.
     """
     async with versioned_read(engine, user_id=session.user_id) as (connection, version):
         track_by_video_id = await find_visible_catalog_tracks(
@@ -267,6 +271,11 @@ async def compose_catalog_rows_by_video_id(
             connection, session, list(track_by_video_id.values()), progress_cache
         )
     permissions = await row_permissions(permission_store, session, catalog)
+    request_artwork = (
+        None
+        if artwork is None
+        else await artwork.load(session, track_ids=list(track_by_video_id.values()))
+    )
 
     rows: dict[str, dict[str, object] | None] = {}
     for position, video_id in enumerate(video_ids, start=1):
@@ -281,9 +290,10 @@ async def compose_catalog_rows_by_video_id(
                 item_id=f"{item_id_prefix}-{position}",
                 position=position,
                 video_id=video_id,
+                artwork=request_artwork,
             )
         )
-    return rows, version
+    return rows, version, request_artwork
 
 
 @dataclass(frozen=True, slots=True)
@@ -902,13 +912,18 @@ def build_external_pages_router(
                 body.video_ids,
                 item_id_prefix="track-lookup",
                 progress_cache=progress_cache_of(request),
+                artwork=artwork,
             ),
             request_id,
         )
         if isinstance(looked_up, JSONResponse):
             return looked_up
-        rows, version = looked_up
-        return JSONResponse(status_code=200, content={"version": version, "rows": rows})
+        rows, version, request_artwork = looked_up
+        return JSONResponse(
+            background=touch_task_of(artwork, request_artwork),
+            status_code=200,
+            content={"version": version, "rows": rows},
+        )
 
     @router.get(
         "/api/v1/genres/{genre}",
