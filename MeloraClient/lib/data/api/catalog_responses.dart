@@ -476,6 +476,14 @@ DownloadProgress? _downloadProgressFromJson(Object? value) {
   );
 }
 
+bool? _upstreamAvailableFromField(Object? upstream) {
+  if (upstream is! Map<String, dynamic>) {
+    return null;
+  }
+  final Object? available = upstream['available'];
+  return available is bool ? available : null;
+}
+
 /// Una fila de `TrackList` (ADR-0011 §10.1), idéntica en forma a la que
 /// devolverán playlist, mix, liked songs y búsqueda.
 class TrackListItemResponse {
@@ -494,6 +502,7 @@ class TrackListItemResponse {
     this.measuredDurationMs,
     this.videoId,
     this.acquisitionJob = false,
+    this.upstreamAvailable,
   });
 
   factory TrackListItemResponse.fromJson(Map<String, dynamic> json) {
@@ -543,8 +552,15 @@ class TrackListItemResponse {
       // Aditivo (M14 QF3): un servidor anterior no lo manda, y entonces vale
       // `false` (la fila no se sondea rápido por una cola que no sabemos propia).
       acquisitionJob: json['acquisition_job'] == true,
+      // Aditivo (D-258): sólo las filas servidas desde la copia de un álbum
+      // externo lo traen, y sólo cuando el proveedor ya no las tiene.
+      upstreamAvailable: _upstreamAvailableFromField(json['upstream']),
     );
   }
+
+  /// `upstream.available`, o `null` si la fila no trae `upstream`. `false`
+  /// marca la pista como retirada del proveedor.
+  final bool? upstreamAvailable;
 
   final String itemId;
   final int position;

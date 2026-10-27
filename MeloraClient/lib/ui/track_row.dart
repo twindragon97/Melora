@@ -65,6 +65,7 @@ String trackActionLabel(TrackAction action) =>
 /// `download` en `available_actions[]` sigue dibujando el botón que
 /// funciona.
 bool shouldShowDisabledDownloadScaffold(TrackListItem item) =>
+    !item.isUpstreamUnavailable &&
     item.availability == Availability.notAvailable &&
     !item.availableActions.contains(TrackAction.download);
 
@@ -180,6 +181,7 @@ class TrackRow extends StatelessWidget {
   /// Las de la maqueta siguen con su `Artwork` hasta C9.
   Widget _cover(Availability availability) {
     final bool isDimmed =
+        item.isUpstreamUnavailable ||
         availability == Availability.notAvailable ||
         availability == Availability.failed;
     final Artwork? mockArtwork = item.artwork;
@@ -213,10 +215,17 @@ class TrackRow extends StatelessWidget {
     final Availability availability = item.availability;
     final Color titleColor = isNowPlaying
         ? AppColors.blueLight
-        : availability == Availability.notAvailable
+        : item.isUpstreamUnavailable || availability == Availability.notAvailable
         ? AppColors.textSecondary
         : AppColors.textPrimary;
-    final Color stateColor = AppColors.colorForAvailability(availability);
+    final Color stateColor = item.isUpstreamUnavailable
+        ? AppColors.textMuted
+        : AppColors.colorForAvailability(availability);
+    final bool showsStateLabel =
+        item.isUpstreamUnavailable || availability != Availability.available;
+    final String stateLabel = item.isUpstreamUnavailable
+        ? AppStrings.trackNoLongerAvailable
+        : AppStrings.availabilityLabel(availability, MeloraShell.mobile);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -248,7 +257,7 @@ class TrackRow extends StatelessWidget {
             ),
             // Una pista disponible no lleva etiqueta: en el prototipo, estar
             // en el servidor es lo normal y solo se señala lo demás.
-            if (availability != Availability.available) ...<Widget>[
+            if (showsStateLabel) ...<Widget>[
               const SizedBox(width: 7),
               Container(
                 width: 5,
@@ -261,10 +270,7 @@ class TrackRow extends StatelessWidget {
               const SizedBox(width: 5),
               Flexible(
                 child: Text(
-                  AppStrings.availabilityLabel(
-                    availability,
-                    MeloraShell.mobile,
-                  ),
+                  stateLabel,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: AppTypography.statusLabel.copyWith(color: stateColor),

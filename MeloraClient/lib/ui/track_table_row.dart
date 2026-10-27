@@ -112,6 +112,7 @@ class TrackTableRow extends StatelessWidget {
   Widget _build(bool showAlbum) {
     final Availability availability = item.availability;
     final bool dimmed =
+        item.isUpstreamUnavailable ||
         availability == Availability.notAvailable ||
         availability == Availability.failed;
 
@@ -191,7 +192,8 @@ class TrackTableRow extends StatelessWidget {
   Widget _titleCell(bool dimmed) {
     final Color titleColor = isNowPlaying
         ? AppColors.blueLight
-        : item.availability == Availability.notAvailable
+        : item.isUpstreamUnavailable ||
+              item.availability == Availability.notAvailable
         ? AppColors.textSecondary
         : AppColors.textPrimary;
     return Row(
@@ -253,6 +255,12 @@ class TrackTableRow extends StatelessWidget {
 
   Widget _stateCell() {
     final Availability availability = item.availability;
+    if (item.isUpstreamUnavailable) {
+      return const Align(
+        alignment: Alignment.centerLeft,
+        child: _NoLongerAvailableChip(),
+      );
+    }
     if (availability == Availability.available) {
       return const SizedBox.shrink();
     }
@@ -481,6 +489,32 @@ class _Pill extends StatelessWidget {
               color: Colors.white,
             ),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Etiqueta de una fila retirada del proveedor (D-258): píldora neutra, como
+/// «Not on server»; el texto es la señal que no depende del color.
+class _NoLongerAvailableChip extends StatelessWidget {
+  const _NoLongerAvailableChip();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      decoration: BoxDecoration(
+        color: AppColors.ghostFillStrong,
+        borderRadius: BorderRadius.circular(99),
+      ),
+      child: Text(
+        AppStrings.trackNoLongerAvailable,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: AppTypography.statusLabel.copyWith(
+          fontSize: 10.5,
+          color: AppColors.textMuted,
         ),
       ),
     );

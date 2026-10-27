@@ -182,14 +182,24 @@ TrackListItem _withState(
     availableActions: item.availableActions,
     userState: item.userState,
     acquisitionJob: item.acquisitionJob,
+    isUpstreamUnavailable: item.isUpstreamUnavailable,
   );
   if (item.availability == availability) {
     return shown;
   }
+  final List<TrackAction> recalculated = item.track.isExternal
+      ? _externalActionsFor(availability, permissions)
+      : servedActionsFor(shown, permissions);
+  // Una fila retirada del proveedor no se puede volver a pedir (D-258).
   return shown.copyWith(
-    availableActions: item.track.isExternal
-        ? _externalActionsFor(availability, permissions)
-        : servedActionsFor(shown, permissions),
+    availableActions: item.isUpstreamUnavailable
+        ? <TrackAction>[
+            for (final TrackAction action in recalculated)
+              if (action != TrackAction.download &&
+                  action != TrackAction.retryDownload)
+                action,
+          ]
+        : recalculated,
   );
 }
 

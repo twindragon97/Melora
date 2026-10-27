@@ -48,6 +48,10 @@ abstract final class AppStrings {
     }
   }
 
+  /// Etiqueta de una fila que el proveedor ya no tiene (D-258). Texto
+  /// revisable; es la señal que no depende del color.
+  static const String trackNoLongerAvailable = 'No longer available';
+
   /// Aviso de que el audio descargado vive en el servidor, no en el
   /// dispositivo del usuario. Diverge entre móvil ("phone") y desktop
   /// ("this computer").

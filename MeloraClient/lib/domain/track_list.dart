@@ -91,7 +91,12 @@ class TrackListItem {
     required this.availableActions,
     this.userState = const TrackUserState(),
     this.acquisitionJob = false,
+    this.isUpstreamUnavailable = false,
   });
+
+  /// El servidor marcó la fila como retirada del proveedor (D-258): se pinta
+  /// apagada con su etiqueta y no ofrece Download. Si tiene audio, suena.
+  final bool isUpstreamUnavailable;
 
   /// Un job del propio usuario tiene la fila en curso (M14 QF3). Distingue una
   /// `queued` que un worker va a tomar de una diferida por cuota o tope diario.
@@ -167,6 +172,7 @@ class TrackListItem {
     bool? acquisitionJob,
   }) {
     return TrackListItem(
+      isUpstreamUnavailable: isUpstreamUnavailable,
       acquisitionJob: acquisitionJob ?? this.acquisitionJob,
       track: track ?? this.track,
       artwork: artwork ?? this.artwork,
@@ -193,6 +199,7 @@ class TrackListItem {
         other.duration == duration &&
         other.userState == userState &&
         other.acquisitionJob == acquisitionJob &&
+        other.isUpstreamUnavailable == isUpstreamUnavailable &&
         _listEquals(other.availableActions, availableActions);
   }
 
@@ -206,6 +213,7 @@ class TrackListItem {
     duration,
     userState,
     acquisitionJob,
+    isUpstreamUnavailable,
     Object.hashAll(availableActions),
   );
 

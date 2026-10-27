@@ -166,6 +166,7 @@ TrackListItem trackListItemFromResponse(TrackListItemResponse item) {
     // `user_state` viaja junto al objeto de catálogo, no dentro (§6.5).
     userState: TrackUserState(isLiked: item.userState.isLiked),
     acquisitionJob: item.acquisitionJob,
+    isUpstreamUnavailable: item.upstreamAvailable == false,
   );
 }
 
