@@ -4276,3 +4276,9 @@ Completa D-257, con las preguntas de `saved-album-import.md` §9:
   disponible»**, en su sitio. No se puede descargar mientras siga así, y si vuelve se reactiva sola. Es lo que hace
   Spotify por defecto.
 - Una copia de álbum que ya nadie tiene guardada **se queda siempre** en el servidor.
+
+### D-259 · Especificación de álbumes guardados aprobada; se convierten los 4 actuales (2026-10-27, decidida)
+
+El owner aprueba `docs/specifications/saved-album-import.md` (revisada y auditada como diseño) y responde A8: sí se
+convierten los 4 álbumes guardados actuales, aceptando que cualquier usuario podrá ver que «alguien» del servidor los
+guardó (no quién).
