@@ -15,6 +15,7 @@ from datetime import datetime
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
+from melora.catalog.album_refresh_plan import CopyPosition as PlanCopyPosition
 from melora.library.external_album_save import ALBUM_IMPORT_PROVIDER
 
 _SELECT_COPY_SQL = text(
@@ -74,6 +75,47 @@ async def load_album_copy(connection: AsyncConnection, browse_id: str) -> AlbumC
         artist_name=row.artist_name,
         positions=positions,
     )
+
+
+_SELECT_SUSPECT_SQL = text(
+    "SELECT album_id, upstream_suspect_since FROM album_provider_ref "
+    "WHERE provider = :provider AND external_id = :external_id"
+)
+
+# Una posición sin `provider_video_id` no puede casarse con la lectura del proveedor: no entra
+# en el refresco y queda donde está (el aplicador sólo renumera las que recibe).
+_SELECT_REFRESH_POSITIONS_SQL = text(
+    "SELECT track_id, provider_video_id, upstream_missing_since IS NOT NULL AS is_missing "
+    "FROM album_track WHERE album_id = :album_id AND provider_video_id IS NOT NULL "
+    "ORDER BY disc_no, track_no"
+)
+
+
+@dataclass(frozen=True, slots=True)
+class RefreshInput:
+    upstream_suspect_since: datetime | None
+    positions: tuple[PlanCopyPosition, ...]
+
+
+async def load_refresh_input(connection: AsyncConnection, browse_id: str) -> RefreshInput | None:
+    """Lo que `plan_album_refresh` necesita de la copia, o `None` si ya no hay copia.
+
+    Lee las posiciones aunque `fetched_at` sea `None` (copia convertida sin lista): el
+    refresco es justo lo que la rellena.
+    """
+    ref = (
+        await connection.execute(
+            _SELECT_SUSPECT_SQL, {"provider": ALBUM_IMPORT_PROVIDER, "external_id": browse_id}
+        )
+    ).one_or_none()
+    if ref is None:
+        return None
+    result = await connection.execute(_SELECT_REFRESH_POSITIONS_SQL, {"album_id": ref.album_id})
+    positions = tuple(
+        PlanCopyPosition(item.track_id, item.provider_video_id, bool(item.is_missing))
+        for item in result
+    )
+    return RefreshInput(ref.upstream_suspect_since, positions)
 
 
 _SELECT_BROWSE_IDS_SQL = text(

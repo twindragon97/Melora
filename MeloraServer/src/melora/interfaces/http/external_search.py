@@ -245,6 +245,17 @@ class ExternalSearchService:
         allowed, _retry_after = self._limiter.hit(str(user_id))
         if not allowed:
             return FetchedAlbum(status=ExternalStatus.RATE_LIMITED)
+        return await self._read_album(browse_id)
+
+    async def fetch_album_for_refresh(self, *, browse_id: str) -> FetchedAlbum:
+        """La misma lectura que `fetch_album` para el refresco de una copia (D-257 §3.3).
+
+        **No toca el cupo por usuario**: el refresco no lo inicia el usuario y no debe
+        gastarle ni quitarle búsquedas. Su tope es `AlbumRefreshBudget`, de quien llama.
+        """
+        return await self._read_album(browse_id)
+
+    async def _read_album(self, browse_id: str) -> FetchedAlbum:
         try:
             album = await self._provider.get_album(browse_id)
         except RateLimited:
