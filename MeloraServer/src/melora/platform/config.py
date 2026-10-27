@@ -1331,21 +1331,28 @@ def load_artwork_root() -> Path:
                 "las carátulas tienen su propio volumen, separado de los medios, "
                 "el diario de la instancia, el llavero, la aplicación y las herramientas."
             )
-    return Path(raw)
+    # Se devuelve la ruta resuelta: la que se usa es la que se ha validado.
+    return root
 
 
 def _artwork_reserved_roots() -> tuple[Path, ...]:
     """Raíces que las carátulas no pueden pisar ni contener.
 
     Importación perezosa: `platform` no depende de `media` ni de `acquisition` al cargar.
+    Solo se lee la ruta del fichero de clave, nunca su contenido.
     """
     from melora.acquisition.ytdlp_toolchain import TOOLCHAIN_ROOT
     from melora.media.servable_audio import DEFAULT_MEDIA_ROOT
 
+    keyring_roots = {Path(DEFAULT_SECRET_KEY_FILE).parent}
+    configured_key_file = load_keyring_settings().secret_key_file
+    if configured_key_file is not None:
+        keyring_roots.add(configured_key_file.parent)
+
     return (
         DEFAULT_MEDIA_ROOT,
         _INSTANCE_ROOT,
-        Path(DEFAULT_SECRET_KEY_FILE).parent,
+        *sorted(keyring_roots),
         _APPLICATION_ROOT,
         TOOLCHAIN_ROOT.parent,
     )
