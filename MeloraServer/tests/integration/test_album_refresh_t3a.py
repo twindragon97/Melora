@@ -449,3 +449,122 @@ async def test_el_presupuesto_agotado_libera_la_reserva_y_no_llama_al_proveedor(
     assert len(provider.calls) == calls
     assert (await world.ref())["claim_secs"] is None
     await engine.dispose()
+
+
+# --- T3b. Concurrencia, cerrojo, espera, tope y fila sin provider_video_id ---------------
+
+_AUDIT_SQL = "SELECT count(*) FROM audit_event WHERE action = :a"
+_REFRESHED = {"a": "catalog.album_import.refreshed"}
+_SKIPPED = {"a": "catalog.album_import.refresh_skipped"}
+
+
+async def _audit_count(settings: Settings, params: dict) -> int:
+    return (await _owner(settings, _AUDIT_SQL, params))[0][0]
+
+
+async def test_dos_refrescos_a_la_vez_reservan_una_sola_vez(world: _World) -> None:
+    import asyncio
+
+    await _create_copy(world, _album((1, 2, 3)))
+    world.provider._albums[_BROWSE] = _album((1, 3))
+    await world.age()
+    calls_before = len(world.provider.calls)
+
+    results = await asyncio.gather(world.refresh(), world.refresh())
+
+    assert sorted(r.status.value for r in results) == ["applied", "not_claimed"]
+    assert len(world.provider.calls) - calls_before == 1
+    assert await _audit_count(world.settings, _REFRESHED) == 1
+
+
+async def test_reserva_tomada_a_mitad_de_vuelo_no_escribe_nada(world: _World) -> None:
+    await _create_copy(world, _album((1, 2, 3)))
+    world.provider._albums[_BROWSE] = _album((1, 3), title="Titulo Que No Debe Entrar")
+    await world.age()
+    positions_before = await world.positions()
+    fetched_before = (await world.ref())["fetched_at"]
+    title_before = (await _owner(world.settings, "SELECT title FROM album"))[0][0]
+    audit_before = await _audit_count(world.settings, _REFRESHED)
+    original_get_album = world.provider.get_album
+
+    async def get_album_while_another_worker_takes_the_claim(browse_id: str):
+        await _owner(
+            world.settings,
+            "UPDATE album_provider_ref SET refresh_claimed_until = now() + interval '1 hour'",
+        )
+        return await original_get_album(browse_id)
+
+    world.provider.get_album = get_album_while_another_worker_takes_the_claim  # type: ignore[method-assign]
+
+    result = await world.refresh()
+
+    assert result.status is RefreshRunStatus.CLAIM_LOST
+    assert await world.positions() == positions_before
+    ref = await world.ref()
+    assert ref["fetched_at"] == fetched_before
+    assert 59 * 60 < ref["claim_secs"] <= 60 * 60  # sigue siendo la del otro trabajador
+    assert (await _owner(world.settings, "SELECT title FROM album"))[0][0] == title_before
+    assert await _audit_count(world.settings, _REFRESHED) == audit_before
+
+
+async def test_la_espera_tras_un_proveedor_caido_se_respeta(world: _World) -> None:
+    await _create_copy(world, _album((1, 2, 3)))
+    await world.age()
+    world.provider.get_album = _raise_unavailable  # type: ignore[method-assign]
+    first = await world.refresh()
+    assert first.outcome is RefreshOutcome.BACKOFF
+    attempts = []
+
+    async def count_calls(browse_id: str):
+        attempts.append(browse_id)
+        raise UpstreamUnavailable("no debia llamarse")
+
+    world.provider.get_album = count_calls  # type: ignore[method-assign]
+
+    second = await world.refresh()
+
+    assert second.status is RefreshRunStatus.NOT_CLAIMED
+    assert attempts == []
+
+
+async def test_pasar_del_tope_de_200_posiciones_se_salta_y_espera_15_min(world: _World) -> None:
+    started = time.monotonic()
+    await _create_copy(world, _album(tuple(range(1, 201))))
+    print(f"CAP_FIXTURE_SECONDS={time.monotonic() - started:.1f}")
+    assert len(await world.positions()) == 200
+    # 199 de las viejas + 1 nueva = 200 presentes (importable), y la que falta se conserva: 201.
+    world.provider._albums[_BROWSE] = _album((*range(1, 200), 201))
+    await world.age()
+    before = await world.positions()
+
+    result = await world.refresh()
+
+    assert (result.status, result.outcome) == (RefreshRunStatus.APPLIED, RefreshOutcome.SKIP_CAP)
+    assert await world.positions() == before
+    rows = await _owner(
+        world.settings,
+        "SELECT change_summary->>'reason' FROM audit_event WHERE action = :a",
+        _SKIPPED,
+    )
+    assert [r[0] for r in rows] == ["position_cap"]
+    assert 14 * 60 < (await world.ref())["claim_secs"] <= 15 * 60
+
+
+async def test_fila_sin_provider_video_id_no_rompe_el_refresco(world: _World) -> None:
+    await _create_copy(world, _album((1, 2, 3)))
+    await _owner(
+        world.settings, "UPDATE album_track SET provider_video_id = NULL WHERE track_no = 3"
+    )
+    world.provider._albums[_BROWSE] = _album((1, 2))
+    await world.age()
+
+    result = await world.refresh()
+
+    positions = await world.positions()
+    assert result.status is RefreshRunStatus.APPLIED
+    # La fila que el plan no conoce va al final y no se queda en `track_no + 10000`.
+    assert [(no, video_id) for no, video_id, _ in positions] == [
+        (1, "copyvid0001"),
+        (2, "copyvid0002"),
+        (3, None),
+    ]

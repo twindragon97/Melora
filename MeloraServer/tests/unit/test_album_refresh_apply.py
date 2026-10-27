@@ -49,6 +49,9 @@ _POSITION = PlannedPosition(
 
 
 class _Rows:
+    # Ninguna fila desplazada queda sin renumerar en estos dobles.
+    rowcount = 0
+
     def __init__(self, row: object) -> None:
         self._row = row
 

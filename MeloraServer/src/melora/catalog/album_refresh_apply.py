@@ -78,6 +78,14 @@ _INSERT_ALBUM_TRACK_SQL = text(
     "VALUES (:album_id, :track_id, :disc_no, :track_no, :provider_video_id)"
 )
 _UPDATE_TOTAL_TRACKS_SQL = text("UPDATE album SET total_tracks = :total_tracks WHERE id = :album_id")
+# Las filas que el plan no conoce (sin `provider_video_id`) siguen desplazadas: van al final,
+# en su orden, para que no se queden en `track_no + 10000` ni crezcan en cada refresco.
+_PLACE_LEFTOVERS_SQL = text(
+    "UPDATE album_track AS at SET track_no = :after + ranked.n "
+    "FROM (SELECT track_id, row_number() OVER (ORDER BY track_no) AS n "
+    "      FROM album_track WHERE album_id = :album_id AND track_no >= :shift) AS ranked "
+    "WHERE at.album_id = :album_id AND at.track_id = ranked.track_id"
+)
 _RELEASE_REF_SQL = text(
     "UPDATE album_provider_ref SET fetched_at = :now, refresh_claimed_until = NULL, "
     "upstream_suspect_since = CASE WHEN :clear_suspect_since THEN NULL ELSE upstream_suspect_since END "
@@ -192,6 +200,11 @@ async def _apply_merge(
         )
         written += 1
 
+    last_track_no = max((entry.track_no for entry in decision.entries), default=0)
+    leftovers = await connection.execute(
+        _PLACE_LEFTOVERS_SQL, {"after": last_track_no, "album_id": album_id, "shift": _SHIFT}
+    )
+    written += leftovers.rowcount
     await connection.execute(
         _UPDATE_TOTAL_TRACKS_SQL, {"total_tracks": written, "album_id": album_id}
     )
