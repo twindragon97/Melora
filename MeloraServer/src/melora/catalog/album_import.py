@@ -124,27 +124,51 @@ class AlbumImportResult:
     tracks_reused: int
 
 
-def plan_album_import(album: AlbumDetail, *, audio_versions_resolved: bool) -> AlbumImportPlan:
+@dataclass(frozen=True, slots=True)
+class AlbumMetadata:
+    """Los metadatos del álbum, validados igual que en `plan_album_import`."""
+
+    title: str
+    title_normalized: str
+    release_year: int | None
+    album_artist: PlannedArtist
+
+
+def album_metadata(album: AlbumDetail) -> AlbumMetadata:
+    """Valida y normaliza los metadatos del álbum, sin mirar las posiciones.
+
+    Es la primera mitad de `plan_album_import` y la usa también el refresco cuando
+    la sustitución OMV falló: se aplican sólo los metadatos (§3.3, R3).
+    """
     if len(album.tracks) > MAX_ALBUM_POSITIONS:
         raise AlbumNotImportableError("El álbum tiene demasiadas posiciones.")
     title = _clean(album.title)
     album_artist = _artist(album.artists[0] if album.artists else None)
     if title is None or album_artist is None:
         raise AlbumNotImportableError("El álbum no tiene título o artista.")
+    year = album.year
+    return AlbumMetadata(
+        title=title,
+        title_normalized=normalize_title(title),
+        release_year=year if year is not None and _MIN_RELEASE_YEAR <= year <= _MAX_RELEASE_YEAR else None,
+        album_artist=album_artist,
+    )
 
-    positions = _importable_positions(album, album_artist)
+
+def plan_album_import(album: AlbumDetail, *, audio_versions_resolved: bool) -> AlbumImportPlan:
+    metadata = album_metadata(album)
+    positions = _importable_positions(album, metadata.album_artist)
     if not audio_versions_resolved and any(not p.is_official_audio for p in positions):
         raise AlbumProviderUnavailableError("No se pudo sustituir el videoclip por su audio.")
     if not positions:
         raise AlbumNotImportableError("El álbum no tiene ninguna posición importable.")
 
-    year = album.year
     return AlbumImportPlan(
         browse_id=album.browse_id,
-        title=title,
-        title_normalized=normalize_title(title),
-        release_year=year if year is not None and _MIN_RELEASE_YEAR <= year <= _MAX_RELEASE_YEAR else None,
-        album_artist=album_artist,
+        title=metadata.title,
+        title_normalized=metadata.title_normalized,
+        release_year=metadata.release_year,
+        album_artist=metadata.album_artist,
         positions=positions,
     )
 
