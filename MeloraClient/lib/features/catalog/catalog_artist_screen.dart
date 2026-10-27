@@ -15,6 +15,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../app/routing/desktop_router.dart';
 import '../../app/routing/routes.dart';
 import '../../data/api/search_responses.dart' show ExternalArtistOnServer;
 import '../../domain/album.dart';
@@ -71,7 +72,9 @@ class _CatalogArtistScreenState extends ConsumerState<CatalogArtistScreen> {
     _hasRedirected = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
-        context.replace(Routes.externalArtist(browseId));
+        final String target = Routes.externalArtist(browseId);
+        ref.read(desktopHistoryProvider.notifier).replaceCurrent(target);
+        context.replace(target);
       }
     });
   }

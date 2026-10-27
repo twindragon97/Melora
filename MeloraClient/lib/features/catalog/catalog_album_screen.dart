@@ -10,6 +10,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../app/routing/catalog_album_route_observer.dart';
+import '../../app/routing/desktop_router.dart';
 import '../../app/routing/routes.dart';
 import '../../data/api/bulk_downloads_repository.dart'
     show BulkSource, BulkSourceKind;
@@ -125,7 +126,9 @@ class _CatalogAlbumScreenState extends ConsumerState<CatalogAlbumScreen>
     _hasRedirected = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
-        context.replace(Routes.externalAlbum(browseId));
+        final String target = Routes.externalAlbum(browseId);
+        ref.read(desktopHistoryProvider.notifier).replaceCurrent(target);
+        context.replace(target);
       }
     });
   }

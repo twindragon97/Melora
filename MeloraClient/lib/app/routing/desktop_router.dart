@@ -82,6 +82,20 @@ class DesktopHistoryController extends Notifier<DesktopHistoryState> {
     );
   }
 
+  /// Una redirección (`context.replace`) sustituye la entrada actual en vez de
+  /// añadir otra: así Atrás no cae en la página de paso, que volvería a saltar
+  /// y dejaría el historial atascado. Al cambiar la entrada antes del
+  /// `replace`, el [recordLocation] posterior ve que ya es la actual y no hace
+  /// nada. Sin historial (móvil, donde no se usa) no hace nada.
+  void replaceCurrent(String location) {
+    if (state.index < 0) {
+      return;
+    }
+    final List<String> entries = <String>[...state.entries];
+    entries[state.index] = location;
+    state = DesktopHistoryState(entries: entries, index: state.index);
+  }
+
   String? back() {
     if (!state.canGoBack) {
       return null;

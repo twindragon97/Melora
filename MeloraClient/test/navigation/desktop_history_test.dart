@@ -90,6 +90,26 @@ void main() {
     expect(state().canGoForward, isFalse);
   });
 
+  test('replaceCurrent sustituye la entrada y el registro siguiente no la '
+      'duplica', () {
+    history()
+      ..recordLocation('/search')
+      ..recordLocation('/catalog/album/a');
+
+    history().replaceCurrent('/external/album/x');
+    history().recordLocation('/external/album/x'); // lo que hace el shell
+
+    expect(state().entries, <String>['/search', '/external/album/x']);
+    expect(history().back(), '/search');
+    expect(history().forward(), '/external/album/x');
+  });
+
+  test('replaceCurrent sin historial no hace nada', () {
+    history().replaceCurrent('/external/album/x');
+
+    expect(state().entries, isEmpty);
+  });
+
   test('registrar la misma ubicación dos veces no duplica entradas', () {
     history()
       ..recordLocation('/home')

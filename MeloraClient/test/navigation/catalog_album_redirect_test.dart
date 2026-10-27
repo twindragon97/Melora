@@ -162,6 +162,33 @@ void main() {
     MeloraShell.desktop: DesktopSearchScreen,
   };
 
+  // Escritorio navega con `go` y el historial de la barra de título, no con
+  // push/pop: la redirección debe sustituir la entrada, no añadir otra.
+  testWidgets('escritorio: Atrás desde la página externa de una copia vuelve '
+      'a Search y Adelante a la externa', (WidgetTester tester) async {
+    final GoRouter router = await _pumpApp(
+      tester,
+      shell: MeloraShell.desktop,
+    );
+    router.go(Routes.search);
+    await tester.pumpAndSettle();
+
+    router.go(Routes.catalogAlbum('copy-1'));
+    await _pumpFrames(tester);
+    expect(find.byType(ExternalAlbumScreen), findsOneWidget);
+
+    await tester.tap(find.byIcon(Icons.chevron_left_rounded).first);
+    await _pumpFrames(tester);
+    expect(find.byType(DesktopSearchScreen), findsOneWidget);
+    expect(find.byType(ExternalAlbumScreen), findsNothing);
+    expect(find.byType(CatalogAlbumScreen), findsNothing);
+
+    await tester.tap(find.byIcon(Icons.chevron_right_rounded).first);
+    await _pumpFrames(tester);
+    expect(find.byType(ExternalAlbumScreen), findsOneWidget);
+    expect(find.byType(CatalogAlbumScreen), findsNothing);
+  });
+
   for (final MeloraShell shell in searchScreenOf.keys) {
     final Type searchScreen = searchScreenOf[shell]!;
     group(shell.name, () {
