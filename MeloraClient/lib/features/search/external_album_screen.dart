@@ -140,7 +140,7 @@ class ExternalPageStateView extends ConsumerWidget {
 
 /// La fila del catálogo que la consulta halló para [row]; si no, la del
 /// proveedor (el almacén le superpone después su estado de descarga).
-TrackListItem _providerItem(
+TrackListItem albumProviderItem(
   ExternalTrackRow row,
   Map<String, TrackListItemResponse> found,
 ) {
@@ -155,7 +155,7 @@ TrackListItem _providerItem(
 /// La consulta nunca trae `upstream` y conserva `download` en las acciones, así
 /// que una fila marcada como retirada del proveedor (D-258) conserva la marca y
 /// pierde Download aunque tome el resto del estado vivo de la consulta.
-TrackListItem _onServerItem(
+TrackListItem albumOnServerItem(
   TrackListItemResponse row,
   Map<String, TrackListItemResponse> found,
 ) {
@@ -296,8 +296,8 @@ class _LoadedState extends ConsumerState<_Loaded> with WidgetsBindingObserver {
     final List<TrackListItem> items = watchDownloadOverlay(ref, <TrackListItem>[
       for (final ExternalPageTrack track in tracks)
         switch (track) {
-          ExternalPageTrackOnServer(:final row) => _onServerItem(row, found),
-          ExternalPageTrackFromProvider(:final row) => _providerItem(
+          ExternalPageTrackOnServer(:final row) => albumOnServerItem(row, found),
+          ExternalPageTrackFromProvider(:final row) => albumProviderItem(
             row,
             found,
           ),

@@ -13,6 +13,7 @@ import 'package:flutter/widgets.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../features/admin/admin_screen.dart';
+import '../../features/album/album_screen.dart' as unified_album;
 import '../../features/catalog/catalog_album_screen.dart';
 import '../../features/catalog/catalog_artist_screen.dart';
 import '../../features/detail/album_screen.dart';
@@ -105,6 +106,12 @@ GoRouter buildDesktopRouter() {
             Routes.catalogAlbumPattern,
             (GoRouterState state) =>
                 CatalogAlbumScreen(albumId: state.pathParameters['id']!),
+          ),
+          _instantRoute(
+            Routes.albumPagePattern,
+            (GoRouterState state) => unified_album.AlbumScreen(
+              albumRef: state.pathParameters['ref']!,
+            ),
           ),
           _instantRoute(
             Routes.externalAlbumPattern,

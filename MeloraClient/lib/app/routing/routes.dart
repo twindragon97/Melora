@@ -25,6 +25,11 @@ abstract final class Routes {
   static const String albumPattern = '/album/:id';
   static String album(String id) => '/album/$id';
 
+  /// Vista única de álbum. [ref] es `ytm:MPREb_…` o un UUID: un solo segmento,
+  /// codificado para que `:` sobreviva al router.
+  static const String albumPagePattern = '/albums/:ref';
+  static String albumPage(String ref) => '/albums/${Uri.encodeComponent(ref)}';
+
   static const String artistPattern = '/artist/:id';
   static String artist(String id) => '/artist/$id';
 

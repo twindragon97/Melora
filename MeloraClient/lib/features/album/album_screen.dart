@@ -1,0 +1,421 @@
+/// Vista única de álbum (`unified-album-view.md` §4): una pantalla para el
+/// álbum del servidor, su copia y el de YouTube Music en vivo, sobre el
+/// `DetailScaffold` que ya comparten móvil y escritorio.
+///
+/// Guardar, «Download all» y el contexto de escucha se reparten por el tipo de
+/// la referencia canónica (`ytm:` o UUID); la decisión de fuente es del
+/// servidor. C-D los refinará.
+library;
+
+import 'dart:async';
+import 'dart:math' show max;
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+
+import '../../app/layout_resolver.dart';
+import '../../app/routing/catalog_album_route_observer.dart';
+import '../../app/routing/desktop_history.dart';
+import '../../app/routing/routes.dart';
+import '../../app/theme/melora_shell.dart';
+import '../../data/api/album_page.dart';
+import '../../data/api/bulk_downloads_repository.dart'
+    show BulkSource, BulkSourceKind;
+import '../../data/api/catalog_responses.dart'
+    show DownloadSummaryResponse, TrackListItemResponse;
+import '../../data/api/external_page_repository.dart';
+import '../../data/api/search_responses.dart';
+import '../../domain/playback_context.dart';
+import '../../domain/track.dart' show Availability;
+import '../../domain/track_list.dart';
+import '../../state/external_album_bulk.dart';
+import '../../state/external_album_live_rows.dart';
+import '../../state/external_page_providers.dart';
+import '../../state/library_saves_controller.dart';
+import '../../state/polling_lifecycle.dart';
+import '../../state/server_catalog_controller.dart'
+    show trackListItemFromResponse;
+import '../../ui/empty_state.dart';
+import '../../ui/error_state.dart';
+import '../../ui/strings/app_strings.dart';
+import '../catalog/catalog_detail_state.dart';
+import '../detail/detail_meta.dart';
+import '../detail/detail_scaffold.dart';
+import '../downloads/download_row_overlay.dart' show watchDownloadOverlay;
+import '../downloads/list_header_refresh.dart';
+import '../search/external_album_screen.dart'
+    show ExternalPageStateView, albumOnServerItem, albumProviderItem;
+import '../search/external_track_item.dart';
+
+const String _youtubeMusicRefPrefix = 'ytm:';
+
+class AlbumScreen extends ConsumerStatefulWidget {
+  const AlbumScreen({required this.albumRef, super.key});
+
+  /// Referencia pedida: `ytm:MPREb_…` o UUID (§1.1).
+  final String albumRef;
+
+  @override
+  ConsumerState<AlbumScreen> createState() => _AlbumScreenState();
+}
+
+class _AlbumScreenState extends ConsumerState<AlbumScreen> with RouteAware {
+  // La sustitución de ruta ocurre una sola vez por pantalla (§4.2).
+  bool _hasRedirected = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final ModalRoute<Object?>? route = ModalRoute.of(context);
+    if (route != null) {
+      catalogAlbumRouteObserver.subscribe(this, route);
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant AlbumScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.albumRef != widget.albumRef) {
+      _hasRedirected = false;
+    }
+  }
+
+  // Volver a esta pantalla tras otra página relee guardado y descargas.
+  @override
+  void didPopNext() => _reload();
+
+  @override
+  void dispose() {
+    catalogAlbumRouteObserver.unsubscribe(this);
+    super.dispose();
+  }
+
+  void _reload() => ref.invalidate(albumPageProvider(widget.albumRef));
+
+  /// Sin animación ni aviso: es la misma página con otra dirección (ui-feedback).
+  void _replaceWithCanonical(String canonicalRef) {
+    _hasRedirected = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) {
+        return;
+      }
+      final String target = Routes.albumPage(canonicalRef);
+      ref.read(desktopHistoryProvider.notifier).replaceCurrent(target);
+      context.replace(target);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final AsyncValue<ExternalPageResult<AlbumPage>> async = ref.watch(
+      albumPageProvider(widget.albumRef),
+    );
+    return switch (async) {
+      AsyncData(:final ExternalPageResult<AlbumPage> value) => switch (value) {
+        ExternalPageSuccess<AlbumPage>(:final page) => _fromPage(page),
+        ExternalPageFailure<AlbumPage>(:final error) => _fromError(error),
+      },
+      AsyncError() => _unavailable(AppStrings.catalogServerUnavailable),
+      _ => const CatalogDetailLoadingView(),
+    };
+  }
+
+  Widget _fromPage(AlbumPage page) {
+    final AlbumPageHeader? header = page.album;
+    if (page.externalStatus != ExternalStatus.ok || header == null) {
+      return _unavailable(
+        page.externalStatus == ExternalStatus.rateLimited
+            ? AppStrings.externalAlbumRateLimited
+            : AppStrings.externalAlbumUnavailable,
+      );
+    }
+    if (header.canonicalRef != widget.albumRef) {
+      if (!_hasRedirected) {
+        _replaceWithCanonical(header.canonicalRef);
+      }
+      return const CatalogDetailLoadingView();
+    }
+    return _Loaded(header: header, page: page, onReload: _reload);
+  }
+
+  Widget _fromError(ExternalPageError error) {
+    return switch (error) {
+      // Pedirlo otra vez no crea el álbum ni arregla una referencia mal formada.
+      ExternalPageError.notFound ||
+      ExternalPageError.invalidBrowseId => ExternalPageStateView(
+        builder: (MeloraShell shell) => EmptyState(
+          icon: Icons.album_outlined,
+          title: AppStrings.albumNotFound,
+          shell: shell,
+        ),
+      ),
+      ExternalPageError.unavailable ||
+      ExternalPageError.network ||
+      ExternalPageError.invalidResponse => _unavailable(
+        AppStrings.catalogServerUnavailable,
+      ),
+    };
+  }
+
+  Widget _unavailable(String title) => ExternalPageStateView(
+    builder: (MeloraShell shell) => ErrorState(
+      icon: Icons.cloud_off,
+      title: title,
+      shell: shell,
+      onRetry: _reload,
+    ),
+  );
+}
+
+class _Loaded extends ConsumerStatefulWidget {
+  const _Loaded({
+    required this.header,
+    required this.page,
+    required this.onReload,
+  });
+
+  final AlbumPageHeader header;
+  final AlbumPage page;
+  final VoidCallback onReload;
+
+  @override
+  ConsumerState<_Loaded> createState() => _LoadedState();
+}
+
+class _LoadedState extends ConsumerState<_Loaded> with WidgetsBindingObserver {
+  late final ListHeaderRefresh _headerRefresh;
+
+  AlbumPageHeader get header => widget.header;
+  AlbumPage get page => widget.page;
+
+  /// Clave de las filas vivas y del lote: sólo si hay `browse_id`. Un álbum
+  /// sólo del servidor no tiene filas de proveedor que sondear.
+  String? get _browseId => header.browseId;
+
+  bool get _isYoutubeMusicRef =>
+      header.canonicalRef.startsWith(_youtubeMusicRefPrefix);
+
+  ExternalAlbumLiveRows? get _liveRows {
+    final String? browseId = _browseId;
+    return browseId == null
+        ? null
+        : ref.read(externalAlbumLiveRowsProvider(browseId).notifier);
+  }
+
+  ExternalAlbumBulk? get _bulkNotifier {
+    final String? browseId = _browseId;
+    return browseId == null
+        ? null
+        : ref.read(externalAlbumBulkProvider(browseId).notifier);
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _bulkNotifier?.track(page.activeBulk);
+    _headerRefresh = ListHeaderRefresh(
+      ref: ref,
+      source: _bulkSource,
+      items: () => <TrackListItem>[
+        for (final ExternalPageTrack track in page.items)
+          switch (track) {
+            ExternalPageTrackOnServer(:final row) => trackListItemFromResponse(
+              row,
+            ),
+            ExternalPageTrackFromProvider(:final row) => externalTrackListItem(
+              row,
+            ),
+          },
+      ],
+      // Con canal propio, lote y filas por `lookup`; sin él, se relee la página.
+      onRefresh: () {
+        final ExternalAlbumBulk? bulk = _bulkNotifier;
+        if (bulk == null) {
+          widget.onReload();
+          return;
+        }
+        bulk.refresh();
+        _liveRows?.reread();
+      },
+    );
+    _watchRows();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void didUpdateWidget(_Loaded oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _watchRows();
+  }
+
+  void _watchRows() => _liveRows?.watch(
+    <String>[
+      for (final ExternalPageTrack track in page.items)
+        if (track is ExternalPageTrackFromProvider) track.row.videoId,
+    ],
+    catalogRows: <String, String>{
+      for (final ExternalPageTrack track in page.items)
+        if (track is ExternalPageTrackOnServer && track.row.videoId != null)
+          track.row.videoId!: track.row.track.id,
+    },
+  );
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    applyPollingLifecycle(
+      state,
+      ref.read(meloraShellProvider),
+      pause: () {
+        _liveRows?.pause();
+        _bulkNotifier?.pause();
+      },
+      resume: () {
+        _liveRows?.resume();
+        _bulkNotifier?.resume();
+      },
+    );
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _headerRefresh.dispose();
+    super.dispose();
+  }
+
+  BulkSource get _bulkSource => _isYoutubeMusicRef
+      ? BulkSource(kind: BulkSourceKind.externalAlbum, id: header.browseId!)
+      : BulkSource(kind: BulkSourceKind.album, id: header.albumId!);
+
+  PlaybackContext get _playbackContext => _isYoutubeMusicRef
+      ? PlaybackContext.externalAlbum(
+          browseId: header.browseId!,
+          title: header.title,
+        )
+      : PlaybackContext.album(header.albumId!);
+
+  @override
+  Widget build(BuildContext context) {
+    final String? browseId = _browseId;
+    final Map<String, TrackListItemResponse> found = browseId == null
+        ? const <String, TrackListItemResponse>{}
+        : ref.watch(externalAlbumLiveRowsProvider(browseId));
+    final bool isSaved = _watchIsSaved();
+    final List<TrackListItem> items = watchDownloadOverlay(ref, <TrackListItem>[
+      for (final ExternalPageTrack track in page.items)
+        switch (track) {
+          ExternalPageTrackOnServer(:final row) => albumOnServerItem(
+            row,
+            found,
+          ),
+          ExternalPageTrackFromProvider(:final row) => albumProviderItem(
+            row,
+            found,
+          ),
+        },
+    ]);
+    final Set<String> inertIds = <String>{
+      for (final ExternalPageTrack track in page.items)
+        if (track is ExternalPageTrackFromProvider &&
+            !found.containsKey(track.row.videoId))
+          track.row.videoId,
+    };
+    final TrackList list = TrackList(
+      id: header.canonicalRef,
+      kind: TrackListKind.album,
+      title: header.title,
+      items: items,
+      summary: _summary(items),
+      supportsBulkDownload: page.supportsBulkDownload,
+      bulkSource: _bulkSource,
+      // El lote adoptado o sondeado manda sobre el de la página, que es la
+      // foto del momento de abrirla.
+      activeBulk: browseId == null
+          ? page.activeBulk
+          : ref.watch(externalAlbumBulkProvider(browseId)) ?? page.activeBulk,
+    );
+
+    return DetailScaffold(
+      list: list,
+      kicker: AppStrings.albumKindAlbum,
+      coverArtworkId: header.artwork?.artworkId,
+      meta: albumHeroMeta(
+        artistName: header.artistNames,
+        year: header.year,
+        songsAndMinutesSegments: songsAndMinutesFromItems(items),
+      ),
+      playFromRouteTarget: Routes.albumPage(header.canonicalRef),
+      playbackContext: _playbackContext,
+      inertTrackIds: inertIds,
+      extraButtons: <Widget>[
+        if (page.canSaveAlbum)
+          HeroSquareButton(
+            icon: isSaved
+                ? Icons.library_add_check_rounded
+                : Icons.library_add_outlined,
+            // Dice el estado, no la acción.
+            tooltip: isSaved
+                ? AppStrings.albumSavedState
+                : AppStrings.albumSaveShort,
+            active: isSaved,
+            onPressed: () => _toggleSaved(isSaved),
+          ),
+      ],
+      emptyMessage: AppStrings.albumEmpty,
+    );
+  }
+
+  bool _watchIsSaved() {
+    return ref.watch(
+      librarySavesControllerProvider.select(
+        (LibrarySavesState saves) => _isYoutubeMusicRef
+            ? saves.isSavedExternal(
+                header.browseId!,
+                rowSaysSaved: page.isSaved,
+              )
+            : saves.savedAlbumOverrides[header.albumId!] ?? page.isSaved,
+      ),
+    );
+  }
+
+  // El controlador revierte y avisa si la escritura falla.
+  void _toggleSaved(bool isSaved) {
+    final LibrarySavesController saves = ref.read(
+      librarySavesControllerProvider.notifier,
+    );
+    final Future<void> write;
+    if (_isYoutubeMusicRef) {
+      final String browseId = header.browseId!;
+      write = isSaved
+          ? saves.unsaveExternalAlbum(browseId)
+          : saves.saveExternalAlbum(browseId);
+    } else {
+      final String albumId = header.albumId!;
+      write = isSaved ? saves.unsaveAlbum(albumId) : saves.saveAlbum(albumId);
+    }
+    unawaited(write);
+  }
+
+  /// Contadores del servidor (§2.3). Sólo `matching` se cuenta en las filas: el
+  /// contrato no lo trae y el servidor lo suma dentro de `queued`.
+  TrackListDownloadSummary _summary(List<TrackListItem> items) {
+    final DownloadSummaryResponse? server = page.downloadSummary;
+    if (server == null) {
+      return TrackListDownloadSummary.from(items);
+    }
+    final int matching = items
+        .where((TrackListItem i) => i.availability == Availability.matching)
+        .length;
+    return TrackListDownloadSummary(
+      total: server.total,
+      available: server.available,
+      downloading: server.downloading,
+      queued: max(0, server.queued - matching),
+      needsPick: server.needsPick,
+      failed: server.failed,
+      cancelled: server.cancelled,
+      matching: matching,
+    );
+  }
+}

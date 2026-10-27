@@ -16,6 +16,8 @@ import 'package:flutter/foundation.dart'
     show ErrorDescription, FlutterError, FlutterErrorDetails;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../data/api/album_page.dart';
+import '../data/api/album_repository.dart';
 import '../data/api/external_page_repository.dart';
 import '../data/api/response_artworks.dart';
 import '../data/api/search_responses.dart';
@@ -169,6 +171,24 @@ final externalAlbumPageProvider = FutureProvider.autoDispose
         artworksOfExternalAlbumPage,
         // El álbum se actualiza con `externalAlbumLiveRowsProvider`: volver a
         // pedir la página gasta cupo de búsqueda y llama al proveedor.
+        refreshOnDownloadCompletion: false,
+      ),
+    );
+
+/// Vista única de álbum (`GET /albums/{ref}`). Como el álbum externo, no se
+/// recarga al terminar una descarga: lo mantienen al día
+/// `externalAlbumLiveRowsProvider` y el lote.
+final albumPageProvider = FutureProvider.autoDispose
+    .family<ExternalPageResult<AlbumPage>, String>(
+      (Ref ref, String albumRef) => _loadPage<AlbumPage>(
+        ref,
+        'albumPage:$albumRef',
+        (String baseUrl) => ref
+            .read(albumRepositoryProvider)
+            .page(baseUrl: baseUrl, ref: albumRef),
+        (AlbumPage page) =>
+            page.externalStatus == ExternalStatus.ok && page.album != null,
+        artworksOfAlbumPage,
         refreshOnDownloadCompletion: false,
       ),
     );

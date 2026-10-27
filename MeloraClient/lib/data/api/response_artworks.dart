@@ -5,6 +5,7 @@ library;
 
 import '../../domain/recent_context.dart';
 import '../../domain/server_artwork.dart';
+import 'album_page.dart';
 import 'catalog_responses.dart';
 import 'downloads_responses.dart';
 import 'history_repository.dart';
@@ -134,3 +135,8 @@ List<ServerArtwork> artworksOfRecentContexts(Iterable<RecentContext> items) =>
 
 List<ServerArtwork> artworksOfDownloadRows(Iterable<DownloadListRow> rows) =>
     _present(rows.map((DownloadListRow r) => r.displaySnapshot?.artwork));
+
+List<ServerArtwork> artworksOfAlbumPage(AlbumPage page) => <ServerArtwork>[
+  ..._present(<ServerArtwork?>[page.album?.artwork]),
+  ..._artworksOfPageTracks(page.items),
+];

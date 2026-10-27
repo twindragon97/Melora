@@ -10,6 +10,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../features/onboarding/connect_screen.dart';
 import '../../features/onboarding/login_screen.dart';
+import '../../features/album/album_screen.dart' as unified_album;
 import '../../features/catalog/catalog_album_screen.dart';
 import '../../features/catalog/catalog_artist_screen.dart';
 import '../../features/detail/album_screen.dart';
@@ -62,6 +63,11 @@ List<RouteBase> _detailRoutes() => <RouteBase>[
     path: Routes.mixPattern,
     builder: (_, GoRouterState state) =>
         MixScreen(mixId: state.pathParameters['id']!),
+  ),
+  GoRoute(
+    path: Routes.albumPagePattern,
+    builder: (_, GoRouterState state) =>
+        unified_album.AlbumScreen(albumRef: state.pathParameters['ref']!),
   ),
   GoRoute(
     path: Routes.externalAlbumPattern,
