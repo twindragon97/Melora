@@ -52,6 +52,7 @@ class _Connection:
             return _Result(self._count)
         assert statement is module._SELECT_IMPORTED_ALBUM_SQL
         assert params == {"provider": "youtube_music", "external_id": _BROWSE_ID}
+        self._events.append("find")
         return _Result(self._imported_album)
 
 
@@ -80,10 +81,11 @@ def _rig(
     count: int,
     created: bool = True,
     lock_error: Exception | None = None,
+    imported_album: object = None,
 ) -> tuple[_Engine, list[str], list[Any]]:
     events: list[str] = []
     recorded: list[Any] = []
-    connection = _Connection(events, count)
+    connection = _Connection(events, count, imported_album)
 
     async def lock(conn: object, *, objid: int, lock_timeout_ms: int) -> None:
         assert conn is connection
@@ -139,7 +141,19 @@ async def test_el_bloqueo_se_toma_antes_de_contar_el_tope(monkeypatch: pytest.Mo
 
     await _import(engine)
 
-    assert events == ["lock", "count", "write", "audit", "save"]
+    assert events == ["lock", "find", "count", "write", "audit", "save"]
+
+
+async def test_copia_aparecida_tras_el_bloqueo_no_cuenta_tope_ni_importa_ni_audita(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    engine, events, recorded = _rig(monkeypatch, count=20, imported_album=_ALBUM)
+
+    result = await _import(engine, cap=20)
+
+    assert result == module.SaveResult(album_id=_ALBUM, saved_at=_SAVED_AT)
+    assert events == ["lock", "find", "save"]
+    assert recorded == []
 
 
 async def test_en_el_tope_falla_sin_importar_ni_guardar(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -151,7 +165,7 @@ async def test_en_el_tope_falla_sin_importar_ni_guardar(monkeypatch: pytest.Monk
     assert raised.value.limit == 20
     assert raised.value.code == "catalog.album_import_daily_cap"
     assert raised.value.http_status == 429
-    assert events == ["lock", "count"]
+    assert events == ["lock", "find", "count"]
     assert recorded == []
 
 
@@ -193,7 +207,7 @@ async def test_carrera_perdida_reutiliza_el_ganador_sin_auditar_pero_guarda(
 
     assert result == module.SaveResult(album_id=_ALBUM, saved_at=_SAVED_AT)
     assert recorded == []
-    assert events == ["lock", "count", "write", "save"]
+    assert events == ["lock", "find", "count", "write", "save"]
 
 
 async def test_lock_timeout_sale_como_database_unavailable_sin_contar(

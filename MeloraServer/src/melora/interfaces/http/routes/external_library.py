@@ -74,9 +74,12 @@ from melora.library.followed_external_artist_store import (
     put_external_follow,
 )
 from melora.library.external_album_save import (
+    ALBUM_IMPORT_DAILY_CAP_ERROR_CODE,
+    ALBUM_IMPORT_DAILY_CAP_HTTP_STATUS,
     DEFAULT_ALBUM_IMPORT_DAILY_CAP,
     AlbumImportDailyCapReachedError,
     SaveResult,
+    count_recent_imports,
     find_imported_album,
     import_and_save,
     save_existing,
@@ -232,6 +235,16 @@ def build_external_library_router(
     """
     router = APIRouter()
     require_downloads_request = require_permission(Permission.DOWNLOADS_REQUEST)
+
+    def _import_cap_response(request_id: str, limit: int) -> JSONResponse:
+        return problem_response(
+            status_code=ALBUM_IMPORT_DAILY_CAP_HTTP_STATUS,
+            title="Tope diario alcanzado",
+            code=ALBUM_IMPORT_DAILY_CAP_ERROR_CODE,
+            detail="Has alcanzado el límite diario de álbumes importados.",
+            request_id=request_id,
+            extra={"limit": limit},
+        )
 
     def _saved_album_response(result: SaveResult) -> JSONResponse:
         return JSONResponse(
@@ -472,6 +485,16 @@ def build_external_library_router(
         # Crear la copia escribe en el catalogo compartido: exige ademas `downloads.request`
         # (ADR-0020). Si falta, `PermissionDeniedError` sale como 403 por los manejadores.
         await require_downloads_request(request, session)
+        # Pre-comprobacion sin bloqueo: quien ya esta en el tope no gasta lectura de proveedor
+        # ni el upsert de caratula antes del 429. La cuenta con bloqueo de `import_and_save` manda.
+        try:
+            async with engine.connect() as connection:
+                recent_imports = await count_recent_imports(connection, session.user_id)
+        except (OSError, SQLAlchemyError, DatabaseUnavailableError):
+            logger.error("library: base de datos no disponible (request_id=%s)", request_id)
+            return database_unavailable_response(request_id)
+        if recent_imports >= album_import_daily_cap:
+            return _import_cap_response(request_id, album_import_daily_cap)
         fetched = await external_search.fetch_album(user_id=session.user_id, browse_id=browse_id)
         if fetched.status is ExternalStatus.RATE_LIMITED:
             return _throttled_response(
@@ -516,14 +539,7 @@ def build_external_library_router(
                 lock_timeout_ms=ALBUM_IMPORT_LOCK_TIMEOUT_MS,
             )
         except AlbumImportDailyCapReachedError as exc:
-            return problem_response(
-                status_code=exc.http_status,
-                title="Tope diario alcanzado",
-                code=exc.code,
-                detail="Has alcanzado el límite diario de álbumes importados.",
-                request_id=request_id,
-                extra={"limit": exc.limit},
-            )
+            return _import_cap_response(request_id, exc.limit)
         except (OSError, SQLAlchemyError, DatabaseUnavailableError):
             logger.error("library: base de datos no disponible (request_id=%s)", request_id)
             return database_unavailable_response(request_id)

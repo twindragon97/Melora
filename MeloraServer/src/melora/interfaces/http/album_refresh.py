@@ -65,7 +65,10 @@ def needs_refresh(fetched_at: datetime | None, now: datetime, max_age: timedelta
 
 
 class AlbumRefreshBudget:
-    """`max_attempts` llamadas al proveedor por hora deslizante; cuenta **todas**, fallidas incluidas.
+    """`max_attempts` lecturas de álbum por hora deslizante; cuenta **todas**, fallidas incluidas.
+
+    La unidad es una lectura de álbum, no una petición HTTP: con videoclips la lectura hace
+    `get_album` y además `get_album_audio_tracks`, así que el techo en llamadas puede ser el doble.
 
     Es por proceso: el techo real es `max_attempts` × procesos `api`. Si la API llega a
     correr en varios procesos, tiene que pasar a la base de datos (lo dice la

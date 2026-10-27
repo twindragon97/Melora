@@ -207,6 +207,19 @@ async def test_lost_race_reuses_copy_without_audit_or_cap(
     assert await _audit_count(owner_engine, user_b) == 1
 
 
+async def test_existing_copy_saves_even_when_user_is_at_the_cap(
+    app_engine: AsyncEngine, owner_engine: AsyncEngine  # noqa: F811
+) -> None:
+    user_a = await _user(owner_engine)
+    user_b = await _user(owner_engine)
+    first = await _save(app_engine, user_a, _plan("o"))
+    second = await _save(app_engine, user_b, _plan("o"), cap=0)
+    assert second.album_id == first.album_id
+    assert await _count(owner_engine, "album") == 1
+    assert await _audit_count(owner_engine, user_b) == 0
+    assert await _saved_count(owner_engine, user_b) == 1
+
+
 async def test_save_existing_is_idempotent(
     app_engine: AsyncEngine, owner_engine: AsyncEngine  # noqa: F811
 ) -> None:

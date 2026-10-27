@@ -261,7 +261,7 @@ aquí son Library → Albums (§7, C1) y la carátula de Recently played (§6.2,
   fila ⇒ otro lo hace. El valor devuelto es la ficha de la reserva (`:mine`).
 - **Presupuesto de proveedor** [R7, A4]: **limitador propio**, global para el refresco, **30 llamadas
   /hora** (`album_refresh_hourly_budget`), **nunca** el cupo por usuario del `ExternalSearchService`
-  (`external_search.py:235`). Cuenta **toda llamada intentada**, fallos incluidos. Vive en memoria
+  (`external_search.py:235`). Cuenta **toda lectura intentada**, fallos incluidos. La unidad es una lectura de álbum: con videoclips son dos peticiones (`get_album` y `get_album_audio_tracks`), así que el techo en peticiones puede ser el doble (revisión C-SF2, 2026-10-27). Vive en memoria
   **por proceso**: el techo real es 30/h × procesos que refrescan. Hoy son la API, que es un solo
   proceso (§0, `api_entrypoint.py:153-155`), y el worker si llega S7. Si algún día la API corre con
   varios procesos, el límite tiene que pasar a la base de datos; S5 lo deja dicho en el código.

@@ -86,6 +86,11 @@ class _Store:
         self.import_error: Exception | None = None
         self.import_calls: list[dict[str, object]] = []
         self.plan_calls: list[bool] = []
+        self.recent_imports = 0
+
+    async def count_recent(self, connection, user_id):  # type: ignore[no-untyped-def]
+        assert user_id == _USER_ID
+        return self.recent_imports
 
     async def find(self, connection, browse_id):  # type: ignore[no-untyped-def]
         return self.copies.get(browse_id)
@@ -138,6 +143,7 @@ def provider() -> _Provider:
 def store(monkeypatch: pytest.MonkeyPatch) -> _Store:
     fake = _Store()
     monkeypatch.setattr(module, "find_imported_album", fake.find)
+    monkeypatch.setattr(module, "count_recent_imports", fake.count_recent)
     monkeypatch.setattr(module, "save_existing", fake.save_existing)
     monkeypatch.setattr(module, "plan_album_import", fake.plan)
     monkeypatch.setattr(module, "import_and_save", fake.import_and_save)
@@ -285,6 +291,41 @@ async def test_tope_diario_es_429_con_su_codigo_y_el_limite(
     assert response.status_code == 429
     assert response.json()["code"] == "catalog.album_import_daily_cap"
     assert response.json()["limit"] == 7
+
+
+async def test_precomprobacion_en_el_tope_da_429_sin_proveedor_ni_importar(
+    store: _Store, provider: _Provider
+) -> None:
+    store.recent_imports = 7
+    async with _client(provider) as client:
+        response = await client.put(_PATH, params={"browse_id": _BROWSE_ID})
+    assert response.status_code == 429
+    assert response.json()["code"] == "catalog.album_import_daily_cap"
+    assert response.json()["limit"] == 7
+    assert provider.calls == []
+    assert store.import_calls == []
+
+
+async def test_precomprobacion_por_debajo_del_tope_continua(
+    store: _Store, provider: _Provider
+) -> None:
+    store.recent_imports = 6
+    async with _client(provider) as client:
+        response = await client.put(_PATH, params={"browse_id": _BROWSE_ID})
+    assert response.status_code == 200
+    assert provider.calls == [_BROWSE_ID]
+    assert len(store.import_calls) == 1
+
+
+async def test_en_el_tope_pero_con_copia_existente_guarda_sin_precomprobar(
+    store: _Store, provider: _Provider
+) -> None:
+    store.recent_imports = 7
+    store.copies[_BROWSE_ID] = _ALBUM_ID
+    async with _client(provider) as client:
+        response = await client.put(_PATH, params={"browse_id": _BROWSE_ID})
+    assert response.status_code == 200
+    assert provider.calls == []
 
 
 async def test_base_no_disponible_al_importar_es_503(store: _Store, provider: _Provider) -> None:

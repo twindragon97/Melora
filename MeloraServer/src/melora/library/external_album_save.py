@@ -121,6 +121,12 @@ async def import_and_save(
         await acquire_album_import_lock(
             connection, objid=_lock_objid(user_id), lock_timeout_ms=lock_timeout_ms
         )
+        # Otro usuario pudo crear la copia entre el paso 3 de la ruta y este bloqueo:
+        # guardar una copia existente no cuesta tope y no se audita (nada se creó).
+        winner_album_id = await find_imported_album(connection, plan.browse_id)
+        if winner_album_id is not None:
+            saved_at = await put_saved_album(connection, user_id, winner_album_id)
+            return SaveResult(album_id=winner_album_id, saved_at=saved_at)
         await _ensure_under_cap(connection, user_id, daily_cap)
         imported = await write_album_import(connection, plan, artwork_id=artwork_id)
         if imported.created:
@@ -137,7 +143,8 @@ async def import_and_save(
     return SaveResult(album_id=imported.album_id, saved_at=saved_at)
 
 
-async def _ensure_under_cap(connection: AsyncConnection, user_id: uuid.UUID, limit: int) -> None:
+async def count_recent_imports(connection: AsyncConnection, user_id: uuid.UUID) -> int:
+    """Álbumes que `user_id` creó en las últimas 24 h (la cuenta del tope)."""
     result = await connection.execute(
         _COUNT_CREATED_SQL,
         {
@@ -145,7 +152,11 @@ async def _ensure_under_cap(connection: AsyncConnection, user_id: uuid.UUID, lim
             "action": AuditAction.CATALOG_ALBUM_IMPORT_CREATED.value,
         },
     )
-    if int(result.scalar_one()) >= limit:
+    return int(result.scalar_one())
+
+
+async def _ensure_under_cap(connection: AsyncConnection, user_id: uuid.UUID, limit: int) -> None:
+    if await count_recent_imports(connection, user_id) >= limit:
         raise AlbumImportDailyCapReachedError(limit=limit)
 
 

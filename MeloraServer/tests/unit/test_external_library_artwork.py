@@ -160,6 +160,11 @@ def world(monkeypatch: pytest.MonkeyPatch) -> _World:
 
     monkeypatch.setattr(module, "followed_at_of_external_artist", none_found)
     monkeypatch.setattr(module, "find_imported_album", no_copy)
+
+    async def under_cap(connection, user_id):  # type: ignore[no-untyped-def]
+        return 0
+
+    monkeypatch.setattr(module, "count_recent_imports", under_cap)
     monkeypatch.setattr(module, "plan_album_import", plan)
     monkeypatch.setattr(module, "import_and_save", import_save)
     monkeypatch.setattr(module, "put_external_follow", put_follow)
