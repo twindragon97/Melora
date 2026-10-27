@@ -29,6 +29,7 @@ from melora.interfaces.http.external_track_filter import ExternalTrackRow
 from melora.interfaces.http.refresh_session_rate_limit import RefreshSessionRateLimiter
 from melora.interfaces.http.routes import external_pages as pages_module
 from melora.interfaces.http.routes import search as search_module
+from melora.interfaces.http.routes.albums import build_albums_router
 from melora.interfaces.http.routes.external_pages import build_external_pages_router
 from melora.interfaces.http.routes.search import build_search_router
 from melora.media.artwork_refs import ArtworkRef
@@ -262,6 +263,11 @@ def _pages_client(engine: _CountingEngine, provider: _Provider, world: _World) -
             artwork=world.serving(),
         )
     )
+    app.include_router(
+        build_albums_router(  # type: ignore[arg-type]
+            None, _PermissionStore(), engine, service, artwork=world.serving()
+        )
+    )
     app.dependency_overrides[require_session] = lambda: _SESSION
     install_error_handlers(app)
     return httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://testserver")
@@ -289,10 +295,10 @@ async def test_external_album_page_header_and_rows_carry_artwork(
         images=(_image("album-cover"),),
     )
     async with _pages_client(engine, _Provider(engine, album), world) as client:
-        body = (await client.get(f"/api/v1/external/albums/{_BROWSE_ID}")).json()
+        body = (await client.get(f"/api/v1/albums/ytm:{_BROWSE_ID}")).json()
 
     _assert_pending_signed(body["album"]["artwork"])
-    rows = {row["video_id"]: row for row in body["tracks"]}
+    rows = {row["video_id"]: row for row in body["items"]}
     _assert_pending_signed(rows["bbbbbbbbbbb"]["artwork"])
     # F23: sin miniatura propia, hereda la del álbum.
     assert rows["ccccccccccc"]["artwork"]["artwork_id"] == body["album"]["artwork"]["artwork_id"]
@@ -303,7 +309,7 @@ async def test_external_album_page_header_and_rows_carry_artwork(
     assert sent == {_image("album-cover").url, _image("row-b").url}
     _assert_upsert_after_read(world.events)
     assert len(world.refs.touched) == 1
-    assert all("track" not in row for row in body["tracks"] if "track_id" not in row)
+    assert all("track" not in row for row in body["items"] if "track_id" not in row)
 
 
 async def test_external_artist_page_header_and_sections_carry_artwork(
@@ -346,6 +352,6 @@ async def test_external_page_image_from_disallowed_host_gives_null(
     bad = ImageRef("https://evil.example.com/x=w544-h544", 544, 544)
     album = AlbumDetail(browse_id=_BROWSE_ID, title="T", images=(bad,))
     async with _pages_client(engine, _Provider(engine, album), world) as client:
-        body = (await client.get(f"/api/v1/external/albums/{_BROWSE_ID}")).json()
+        body = (await client.get(f"/api/v1/albums/ytm:{_BROWSE_ID}")).json()
 
     assert body["album"]["artwork"] is None

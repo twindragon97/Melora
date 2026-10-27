@@ -44,6 +44,7 @@ from melora.interfaces.http import catalog_rows as rows_module
 from melora.interfaces.http.list_bulk import NO_BULK, ListBulkInfo
 from melora.interfaces.http.routes import external_pages as pages_module
 from melora.interfaces.http.refresh_session_rate_limit import RefreshSessionRateLimiter
+from melora.interfaces.http.routes.albums import build_albums_router
 from melora.interfaces.http.routes.external_pages import build_external_pages_router
 from melora.interfaces.http.track_row import RowAvailability
 from melora.library.models import TrackUserState
@@ -229,6 +230,14 @@ def _client(
             permission_store,
             service,
             RefreshSessionRateLimiter(limit_per_minute=1000),
+        )
+    )
+    app.include_router(
+        build_albums_router(  # type: ignore[arg-type]
+            None,
+            permission_store,
+            engine,
+            service,
             album_refresher=album_refresher,
         )
     )
@@ -237,19 +246,31 @@ def _client(
     return httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://testserver")
 
 
+def _degraded_view(body: dict[str, object]) -> dict[str, object]:
+    """La vista única añade campos fijos (§2.3); aquí importa lo que no cambia."""
+    return {key: body[key] for key in ("album", "items", "external")}
+
+
+async def test_la_ruta_vieja_de_album_externo_ya_no_existe(engine: _CountingEngine) -> None:
+    async with _client(engine, _Provider(engine, _album())) as client:
+        response = await client.get(f"/api/v1/external/albums/{_BROWSE_ID}")
+
+    assert response.status_code == 404
+
+
 @pytest.mark.parametrize(
     "browse_id",
     ["UCabcdefghijklmnopqrstuv", "MPREb_", "MPREb_a b", "MPREb_" + "a" * 33, "MPREb_ab%0A", "xMPREb_ab"],
 )
-async def test_browse_id_fuera_de_formato_es_422_sin_proveedor_ni_cupo(
+async def test_ref_fuera_de_formato_es_404_sin_proveedor_ni_cupo(
     engine: _CountingEngine, browse_id: str
 ) -> None:
     provider = _Provider(engine, _album())
     async with _client(engine, provider, rate_limit=1) as client:
-        response = await client.get(f"/api/v1/external/albums/{browse_id}")
-        assert response.status_code == 422
+        response = await client.get(f"/api/v1/albums/ytm:{browse_id}")
+        assert response.status_code == 404
         # El cupo de 1 sigue intacto: la petición válida siguiente pasa.
-        ok = await client.get(f"/api/v1/external/albums/{_BROWSE_ID}")
+        ok = await client.get(f"/api/v1/albums/ytm:{_BROWSE_ID}")
 
     assert provider.calls == [_BROWSE_ID]
     assert ok.json()["external"]["status"] == "ok"
@@ -269,21 +290,19 @@ async def test_album_con_pistas_mezcladas_conserva_el_orden_del_proveedor(
         ),
     )
     async with _client(engine, provider) as client:
-        response = await client.get(f"/api/v1/external/albums/{_BROWSE_ID}")
+        response = await client.get(f"/api/v1/albums/ytm:{_BROWSE_ID}")
 
     body = response.json()
     assert response.status_code == 200
-    assert body["album"] == {
-        "browse_id": _BROWSE_ID,
-        "title": "Back in Black",
-        "artists": ["AC/DC", "Otro"],
-        "year": 1980,
-        "artwork": None,
-    }
+    assert body["album"]["browse_id"] == _BROWSE_ID
+    assert body["album"]["title"] == "Back in Black"
+    assert [a["name"] for a in body["album"]["artists"]] == ["AC/DC", "Otro"]
+    assert body["album"]["year"] == 1980
+    assert body["album"]["artwork"] is None
     assert body["external"] == {"status": "ok"}
-    kinds = [("track_id" in row, row.get("video_id")) for row in body["tracks"]]
+    kinds = [("track_id" in row, row.get("video_id")) for row in body["items"]]
     assert kinds == [(False, "bbbbbbbbbbb"), (True, "aaaaaaaaaaa"), (False, "ccccccccccc")]
-    assert body["tracks"][1]["track_id"] == str(_CATALOG_TRACK_ID)
+    assert body["items"][1]["track_id"] == str(_CATALOG_TRACK_ID)
 
 
 async def test_la_fila_local_lleva_el_estado_del_solicitante_y_las_externas_no(
@@ -292,10 +311,10 @@ async def test_la_fila_local_lleva_el_estado_del_solicitante_y_las_externas_no(
     provider = _Provider(engine, _album(_track("bbbbbbbbbbb"), _track("aaaaaaaaaaa")))
     crossing.likers = {_SESSION.user_id}
     async with _client(engine, provider) as client:
-        mine = (await client.get(f"/api/v1/external/albums/{_BROWSE_ID}")).json()["tracks"]
+        mine = (await client.get(f"/api/v1/albums/ytm:{_BROWSE_ID}")).json()["items"]
     crossing.likers = {uuid.uuid4()}
     async with _client(engine, provider) as client:
-        theirs = (await client.get(f"/api/v1/external/albums/{_BROWSE_ID}")).json()["tracks"]
+        theirs = (await client.get(f"/api/v1/albums/ytm:{_BROWSE_ID}")).json()["items"]
 
     assert mine[1]["user_state"]["is_liked"] is True
     assert mine[1]["user_state"]["added_at"].endswith("Z")
@@ -311,7 +330,7 @@ async def test_el_estado_se_carga_una_vez_por_pagina_solo_con_pistas_del_catalog
         _album(_track("bbbbbbbbbbb"), _track("aaaaaaaaaaa"), _track("ccccccccccc")),
     )
     async with _client(engine, provider) as client:
-        response = await client.get(f"/api/v1/external/albums/{_BROWSE_ID}")
+        response = await client.get(f"/api/v1/albums/ytm:{_BROWSE_ID}")
 
     assert response.status_code == 200
     assert crossing.calls == [(_SESSION.user_id, [_CATALOG_TRACK_ID])]
@@ -326,25 +345,25 @@ async def test_proveedor_roto_es_200_unavailable_con_cuerpo_vacio(
     provider = _Provider(engine)
     provider.error = error
     async with _client(engine, provider) as client:
-        response = await client.get(f"/api/v1/external/albums/{_BROWSE_ID}")
+        response = await client.get(f"/api/v1/albums/ytm:{_BROWSE_ID}")
 
     assert response.status_code == 200
-    assert response.json() == {"album": None, "tracks": [], "external": {"status": "unavailable"}}
+    assert _degraded_view(response.json()) == {"album": None, "items": [], "external": {"status": "unavailable"}}
 
 
 async def test_album_inexistente_none_es_200_unavailable(engine: _CountingEngine) -> None:
     async with _client(engine, _Provider(engine, None)) as client:
-        response = await client.get(f"/api/v1/external/albums/{_BROWSE_ID}")
+        response = await client.get(f"/api/v1/albums/ytm:{_BROWSE_ID}")
 
     assert response.status_code == 200
-    assert response.json() == {"album": None, "tracks": [], "external": {"status": "unavailable"}}
+    assert _degraded_view(response.json()) == {"album": None, "items": [], "external": {"status": "unavailable"}}
 
 
 async def test_limite_del_proveedor_es_200_rate_limited(engine: _CountingEngine) -> None:
     provider = _Provider(engine)
     provider.error = RateLimited("429")
     async with _client(engine, provider) as client:
-        response = await client.get(f"/api/v1/external/albums/{_BROWSE_ID}")
+        response = await client.get(f"/api/v1/albums/ytm:{_BROWSE_ID}")
 
     assert response.status_code == 200
     assert response.json()["external"] == {"status": "rate_limited"}
@@ -355,12 +374,12 @@ async def test_limite_por_usuario_lleno_es_200_rate_limited_sin_llamar_al_provee
 ) -> None:
     provider = _Provider(engine, _album(_track("bbbbbbbbbbb")))
     async with _client(engine, provider, rate_limit=1) as client:
-        first = await client.get(f"/api/v1/external/albums/{_BROWSE_ID}")
-        second = await client.get(f"/api/v1/external/albums/{_BROWSE_ID}")
+        first = await client.get(f"/api/v1/albums/ytm:{_BROWSE_ID}")
+        second = await client.get(f"/api/v1/albums/ytm:{_BROWSE_ID}")
 
     assert first.json()["external"]["status"] == "ok"
     assert second.status_code == 200
-    assert second.json() == {"album": None, "tracks": [], "external": {"status": "rate_limited"}}
+    assert _degraded_view(second.json()) == {"album": None, "items": [], "external": {"status": "rate_limited"}}
     assert len(provider.calls) == 1
 
 
@@ -369,7 +388,7 @@ async def test_no_hay_conexion_abierta_mientras_se_espera_al_proveedor(
 ) -> None:
     provider = _Provider(engine, _album(_track("bbbbbbbbbbb")))
     async with _client(engine, provider) as client:
-        response = await client.get(f"/api/v1/external/albums/{_BROWSE_ID}")
+        response = await client.get(f"/api/v1/albums/ytm:{_BROWSE_ID}")
 
     assert response.status_code == 200
     assert provider.open_during_calls == [0]
@@ -380,7 +399,7 @@ async def test_no_hay_conexion_abierta_mientras_se_espera_al_proveedor(
 
 async def test_degradado_no_abre_ninguna_conexion(engine: _CountingEngine) -> None:
     async with _client(engine, _Provider(engine, None)) as client:
-        await client.get(f"/api/v1/external/albums/{_BROWSE_ID}")
+        await client.get(f"/api/v1/albums/ytm:{_BROWSE_ID}")
 
     assert engine.opened == 0
 
@@ -526,7 +545,7 @@ async def test_artista_comparte_cupo_con_el_album(engine: _CountingEngine) -> No
     provider = _ArtistProvider(engine, _page())
     provider.album = _album()
     async with _client(engine, provider, rate_limit=1) as client:
-        first = await client.get(f"/api/v1/external/albums/{_BROWSE_ID}")
+        first = await client.get(f"/api/v1/albums/ytm:{_BROWSE_ID}")
         second = await client.get(f"/api/v1/external/artists/{_ARTIST_ID}")
 
     assert first.json()["external"]["status"] == "ok"
@@ -650,7 +669,7 @@ def saved(monkeypatch: pytest.MonkeyPatch) -> dict[str, datetime | None]:
 async def _album_body(engine: _CountingEngine, **client_args: object) -> dict[str, object]:
     provider = _Provider(engine, _album())
     async with _client(engine, provider, **client_args) as client:  # type: ignore[arg-type]
-        return (await client.get(f"/api/v1/external/albums/{_BROWSE_ID}")).json()
+        return (await client.get(f"/api/v1/albums/ytm:{_BROWSE_ID}")).json()
 
 
 async def test_album_no_guardado_con_permiso_ofrece_guardar(engine: _CountingEngine) -> None:
@@ -679,9 +698,10 @@ async def test_album_degradado_no_lleva_estado(engine: _CountingEngine) -> None:
     provider = _Provider(engine)
     provider.error = UpstreamUnavailable("x")
     async with _client(engine, provider) as client:
-        body = (await client.get(f"/api/v1/external/albums/{_BROWSE_ID}")).json()
-    assert "user_state" not in body
-    assert "available_actions" not in body
+        body = (await client.get(f"/api/v1/albums/ytm:{_BROWSE_ID}")).json()
+    assert body["album"] is None
+    assert body["available_actions"] == []
+    assert "version" not in body
 
 
 # --- S4 (M10 v2): `on_your_server` en la página externa de artista -------------
@@ -826,14 +846,9 @@ async def test_album_externo_lleva_track_list_active_bulk_y_resumen(
     crossing.bulk_info = ListBulkInfo({"id": "b-1", "state": "in_progress"}, frozenset(), frozenset())
     provider = _Provider(engine, _album(_track("bbbbbbbbbbb"), _track("aaaaaaaaaaa")))
     async with _client(engine, provider) as client:
-        body = (await client.get(f"/api/v1/external/albums/{_BROWSE_ID}")).json()
+        body = (await client.get(f"/api/v1/albums/ytm:{_BROWSE_ID}")).json()
 
-    assert body["track_list"] == {
-        "kind": "external_album",
-        "id": _BROWSE_ID,
-        "supports_bulk_download": True,
-        "revision": None,
-    }
+    assert body["track_list"] == {"kind": "external_album", "id": _BROWSE_ID}
     assert body["active_bulk"] == {"id": "b-1", "state": "in_progress"}
     assert set(body["download_summary"]) == _SUMMARY_KEYS
     # Una fila del catálogo `available` y una externa sin item: total 2, available 1.
@@ -858,9 +873,9 @@ async def test_fila_externa_proyecta_el_item_propio_y_nunca_lleva_la_clave_track
         _album(*(_track(v) for v in ("bbbbbbbbbbb", "ccccccccccc", "ddddddddddd", "eeeeeeeeeee", "fffffffffff"))),
     )
     async with _client(engine, provider) as client:
-        body = (await client.get(f"/api/v1/external/albums/{_BROWSE_ID}")).json()
+        body = (await client.get(f"/api/v1/albums/ytm:{_BROWSE_ID}")).json()
 
-    states = {row["video_id"]: row["download_state"] for row in body["tracks"]}
+    states = {row["video_id"]: row["download_state"] for row in body["items"]}
     assert states == {
         "bbbbbbbbbbb": "queued",
         "ccccccccccc": "matching",
@@ -868,7 +883,7 @@ async def test_fila_externa_proyecta_el_item_propio_y_nunca_lleva_la_clave_track
         "eeeeeeeeeee": "failed",
         "fffffffffff": "not_available",
     }
-    assert all("track" not in row for row in body["tracks"])
+    assert all("track" not in row for row in body["items"])
     # `matching` cuenta como `queued` en el resumen (m14 §14 Q1).
     assert body["download_summary"] == {
         "total": 5,
@@ -889,7 +904,7 @@ async def test_resumen_del_album_externo_cuenta_cancelados_de_filas_externas_y_d
     )
     provider = _Provider(engine, _album(_track("bbbbbbbbbbb"), _track("aaaaaaaaaaa"), _track("ccccccccccc")))
     async with _client(engine, provider) as client:
-        body = (await client.get(f"/api/v1/external/albums/{_BROWSE_ID}")).json()
+        body = (await client.get(f"/api/v1/albums/ytm:{_BROWSE_ID}")).json()
 
     assert body["active_bulk"] is None
     # La externa `bbb...`; `zzz...` no está en la lista. La del catálogo `aaa...` tiene el
@@ -909,7 +924,7 @@ async def test_resumen_del_album_externo_cuenta_la_cancelada_del_catalogo_si_no_
     crossing.bulk_info = ListBulkInfo(None, frozenset({_CATALOG_TRACK_ID}), frozenset())
     provider = _Provider(engine, _album(_track("aaaaaaaaaaa"), _track("ccccccccccc")))
     async with _client(engine, provider) as client:
-        body = (await client.get(f"/api/v1/external/albums/{_BROWSE_ID}")).json()
+        body = (await client.get(f"/api/v1/albums/ytm:{_BROWSE_ID}")).json()
 
     assert body["download_summary"]["cancelled"] == 1
 
@@ -953,7 +968,7 @@ async def test_album_externo_lleva_version_en_la_raiz_y_lee_todo_en_la_misma_con
     monkeypatch.setattr(pages_module, "load_list_bulk_info", spy_bulk)
 
     async with _client(engine, _Provider(engine, _album(_track("bbbbbbbbbbb")))) as client:
-        response = await client.get(f"/api/v1/external/albums/{_BROWSE_ID}")
+        response = await client.get(f"/api/v1/albums/ytm:{_BROWSE_ID}")
 
     body = response.json()
     assert response.status_code == 200
@@ -964,7 +979,7 @@ async def test_album_externo_lleva_version_en_la_raiz_y_lee_todo_en_la_misma_con
         "bulk_info": versioned_connections[0],
     }
     # Nada dentro de pistas ni filas cambia de forma (discriminan por clave).
-    assert all("version" not in row for row in body["tracks"])
+    assert all("version" not in row for row in body["items"])
 
 
 async def test_artista_externo_lleva_version_y_lee_top_tracks_tras_el_proveedor(
@@ -1022,7 +1037,7 @@ async def test_el_album_externo_pasa_la_cache_de_progreso_a_la_proyeccion(
     monkeypatch.setattr(rows_module, "load_track_projections", recording_projections)
     provider = _Provider(engine, _album(_track("aaaaaaaaaaa")))
     async with _client(engine, provider) as client:
-        response = await client.get(f"/api/v1/external/albums/{_BROWSE_ID}")
+        response = await client.get(f"/api/v1/albums/ytm:{_BROWSE_ID}")
 
     assert response.status_code == 200
     assert received == [sentinel]
@@ -1068,14 +1083,14 @@ def copy_world(monkeypatch: pytest.MonkeyPatch) -> _CopyWorld:
         assert album_id == _COPY_ALBUM_ID
         return world.saved_album_at
 
-    monkeypatch.setattr(pages_module, "_read_album_copy", read_copy)
+    monkeypatch.setattr(pages_module, "read_album_copy", read_copy)
     monkeypatch.setattr(pages_module, "saved_at_of_album", saved_album_at)
     return world
 
 
 async def _get_album(engine: _CountingEngine, provider: _Provider, **client_args: object) -> dict:  # type: ignore[type-arg]
     async with _client(engine, provider, **client_args) as client:  # type: ignore[arg-type]
-        response = await client.get(f"/api/v1/external/albums/{_BROWSE_ID}")
+        response = await client.get(f"/api/v1/albums/ytm:{_BROWSE_ID}")
     assert response.status_code == 200
     return response.json()
 
@@ -1093,17 +1108,15 @@ async def test_con_copia_no_llama_al_proveedor_y_sirve_la_copia_en_orden(
 
     assert provider.calls == []
     assert body["external"] == {"status": "ok"}
-    assert [row["track_id"] for row in body["tracks"]] == [str(_TRACK_2), str(_TRACK_1)]
-    assert [row["video_id"] for row in body["tracks"]] == ["bbbbbbbbbbb", "aaaaaaaaaaa"]
-    assert [row["position"] for row in body["tracks"]] == [1, 2]
-    assert body["album"] == {
-        "browse_id": _BROWSE_ID,
-        "album_id": str(_COPY_ALBUM_ID),
-        "title": "Copia",
-        "artists": ["AC/DC"],
-        "year": 1980,
-        "artwork": None,
-    }
+    assert [row["track_id"] for row in body["items"]] == [str(_TRACK_2), str(_TRACK_1)]
+    assert [row["video_id"] for row in body["items"]] == ["bbbbbbbbbbb", "aaaaaaaaaaa"]
+    assert [row["position"] for row in body["items"]] == [1, 2]
+    assert body["album"]["browse_id"] == _BROWSE_ID
+    assert body["album"]["album_id"] == str(_COPY_ALBUM_ID)
+    assert body["album"]["title"] == "Copia"
+    assert [a["name"] for a in body["album"]["artists"]] == ["AC/DC"]
+    assert body["album"]["year"] == 1980
+    assert body["album"]["artwork"] is None
     assert body["track_list"]["kind"] == "external_album"
     assert body["track_list"]["id"] == _BROWSE_ID
     assert body["download_summary"]["total"] == 2
@@ -1123,7 +1136,7 @@ async def test_fila_marcada_lleva_solo_available_false_sin_fecha_ni_descarga(
 
     response_body = await _get_album(engine, _Provider(engine))
 
-    normal, marked = response_body["tracks"]
+    normal, marked = response_body["items"]
     assert "upstream" not in normal
     assert "download" in normal["available_actions"]
     assert marked["upstream"] == {"available": False}
@@ -1161,7 +1174,7 @@ async def test_resumen_de_la_copia_no_cuenta_la_marcada_sin_audio(
 
     body = await _get_album(engine, _Provider(engine))
 
-    assert len(body["tracks"]) == 3
+    assert len(body["items"]) == 3
     summary = body["download_summary"]
     assert summary["total"] == 2
     assert summary["available"] == 2
@@ -1207,8 +1220,8 @@ async def test_sin_copia_se_usa_el_proveedor(engine: _CountingEngine) -> None:
     provider = _Provider(engine, _album(_track("bbbbbbbbbbb")))
     body = await _get_album(engine, provider)
     assert provider.calls == [_BROWSE_ID]
-    assert "album_id" not in body["album"]
-    assert all("upstream" not in row for row in body["tracks"])
+    assert body["album"]["album_id"] is None
+    assert all("upstream" not in row for row in body["items"])
 
 
 async def test_copia_sin_lista_fetched_at_nulo_se_usa_el_proveedor(

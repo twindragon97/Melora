@@ -785,7 +785,7 @@ def create_app(
         artwork_serving,
         AlbumRefreshBudget(CONVERSION_READS_PER_HOUR, time.monotonic),
     )
-    # M7 S21: la página externa de álbum comparte el limitador de la búsqueda.
+    # M7 S21: la página externa de artista comparte el limitador de la búsqueda.
     app.include_router(
         build_external_pages_router(
             app_engine,
@@ -795,8 +795,6 @@ def create_app(
                 limit_per_minute=load_track_rows_lookup_rate_limit_per_minute()
             ),
             artwork=artwork_serving,
-            album_refresher=album_refresher,
-            album_refresh_max_age=timedelta(days=load_album_refresh_max_age_days()),
         )
     )
     # D-262: la vista única de álbum (`GET /albums/{ref}`) elige entre catálogo, copia y YouTube Music.

@@ -1,7 +1,10 @@
-"""Páginas externas de álbum y artista (M7 S21 y S22, `m7-search.md` §3.1.1).
+"""Página externa de artista y utilidades de álbum (M7 S21 y S22, `m7-search.md` §3.1.1).
+
+El endpoint `GET /external/albums/{browse_id}` se retiró (vista única, S-B1): lo sirve
+`GET /api/v1/albums/{ref}` (`routes/albums.py`), que sigue usando `serve_external_album`,
+`read_album_copy` y `lookup_or_problem` de aquí.
 
 ```
-GET /api/v1/external/albums/{browse_id}
 GET /api/v1/external/artists/{browse_id}
 ```
 
@@ -225,7 +228,7 @@ async def _load_artwork_or_problem(
     """
     if artwork is None:
         return None
-    return await _lookup_or_problem(
+    return await lookup_or_problem(
         lambda: artwork.load(
             session,
             external_sources=sources,
@@ -592,7 +595,7 @@ async def _album_user_state(
     return user_state, actions
 
 
-async def _read_album_copy(engine: AsyncEngine, browse_id: str) -> AlbumCopy | None:
+async def read_album_copy(engine: AsyncEngine, browse_id: str) -> AlbumCopy | None:
     """La copia del catálogo de `browse_id`, en una conexión corta y antes del proveedor."""
     async with engine.connect() as connection:
         return await load_album_copy(connection, browse_id)
@@ -685,7 +688,7 @@ async def _serve_album_copy(
     if isinstance(state, JSONResponse):
         return state
     user_state, actions = state
-    page = await _lookup_or_problem(
+    page = await lookup_or_problem(
         lambda: _copy_page_inputs(engine, session, copy, browse_id, progress_cache_of(request)),
         request_id,
     )
@@ -703,7 +706,7 @@ async def _serve_album_copy(
     )
     if isinstance(request_artwork, JSONResponse):
         return request_artwork
-    permissions = await _lookup_or_problem(
+    permissions = await lookup_or_problem(
         lambda: row_permissions(permission_store, session, catalog), request_id
     )
     if isinstance(permissions, JSONResponse):
@@ -796,7 +799,7 @@ async def serve_external_album(
     if isinstance(state, JSONResponse):
         return state
     user_state, actions = state
-    page = await _lookup_or_problem(
+    page = await lookup_or_problem(
         lambda: _album_page_inputs(engine, session, album, progress_cache_of(request)),
         request_id,
     )
@@ -815,7 +818,7 @@ async def serve_external_album(
     )
     if isinstance(request_artwork, JSONResponse):
         return request_artwork
-    composed = await _lookup_or_problem(
+    composed = await lookup_or_problem(
         lambda: _compose_rows(
             permission_store,
             session,
@@ -906,7 +909,7 @@ async def _user_state_or_problem(
     load_state: Callable[[], Awaitable[tuple[dict[str, object], list[str]]]],
     request_id: str | None,
 ) -> tuple[dict[str, object], list[str]] | JSONResponse:
-    return await _lookup_or_problem(load_state, request_id)
+    return await lookup_or_problem(load_state, request_id)
 
 
 def external_album_list_blocks(
@@ -944,7 +947,7 @@ def external_album_list_blocks(
     }
 
 
-async def _lookup_or_problem[T](
+async def lookup_or_problem[T](
     load: Callable[[], Awaitable[T]], request_id: str | None
 ) -> T | JSONResponse:
     """Ejecuta una lectura de base de datos y traduce sus dos fallos a problem+json."""
@@ -1001,51 +1004,14 @@ def build_external_pages_router(
     track_rows_lookup_limiter: RefreshSessionRateLimiter,
     *,
     artwork: ArtworkServing | None = None,
-    album_refresher: AlbumRefresher | None = None,
-    album_refresh_max_age: timedelta = DEFAULT_MAX_AGE,
 ) -> APIRouter:
     """`external_search` es la misma instancia que usa la búsqueda: el cupo es uno.
-
-    `album_refresher` (D-257 S5): sin él, la ruta nunca refresca copias.
 
     `track_rows_lookup_limiter` es solo de `POST /catalog/track-rows/lookup`.
     `artwork` (M27 S9a): sin él, las carátulas de álbum y artista externos van a `null`.
     El género queda fuera de S9a.
     """
     router = APIRouter()
-
-    @router.get(
-        "/api/v1/external/albums/{browse_id}",
-        include_in_schema=False,
-        **requires_session_only(),
-    )
-    async def get_external_album(
-        browse_id: str,
-        request: Request,
-        session: AuthenticatedSession = Depends(require_session),
-    ) -> JSONResponse:
-        request_id = request_id_of(request)
-        if not is_album_browse_id(browse_id):
-            return _invalid_browse_id_response(request_id, "del álbum")
-
-        copy = await _lookup_or_problem(lambda: _read_album_copy(engine, browse_id), request_id)
-        if isinstance(copy, JSONResponse):
-            return copy
-        page = await serve_external_album(
-            engine,
-            permission_store,
-            external_search,
-            artwork,
-            album_refresher,
-            album_refresh_max_age,
-            request,
-            session,
-            browse_id,
-            copy,
-        )
-        if isinstance(page, JSONResponse):
-            return page
-        return JSONResponse(status_code=200, content=page.content, background=page.background)
 
     @router.get(
         "/api/v1/external/artists/{browse_id}",
@@ -1069,7 +1035,7 @@ def build_external_pages_router(
             return JSONResponse(status_code=200, content=_empty_artist_body(fetched.status))
 
         artist = fetched.artist
-        top = await _lookup_or_problem(
+        top = await lookup_or_problem(
             lambda: _artist_top_tracks_inputs(
                 engine, session, artist.top_tracks, progress_cache_of(request)
             ),
@@ -1078,7 +1044,7 @@ def build_external_pages_router(
         if isinstance(top, JSONResponse):
             return top
         top_inputs, version = top
-        state = await _lookup_or_problem(
+        state = await lookup_or_problem(
             lambda: _artist_user_state(
                 engine, permission_store, session, browse_id, progress_cache_of(request)
             ),
@@ -1103,7 +1069,7 @@ def build_external_pages_router(
         if isinstance(request_artwork, JSONResponse):
             return request_artwork
         on_your_server = on_server_inputs.body(request_artwork)
-        composed = await _lookup_or_problem(
+        composed = await lookup_or_problem(
             lambda: _compose_rows(
                 permission_store,
                 session,
@@ -1177,7 +1143,7 @@ def build_external_pages_router(
             )
             throttled.headers[RETRY_AFTER_HEADER] = str(retry_after_s)
             return throttled
-        looked_up = await _lookup_or_problem(
+        looked_up = await lookup_or_problem(
             lambda: compose_catalog_rows_by_video_id(
                 engine,
                 permission_store,

@@ -32,6 +32,7 @@ from melora.interfaces.http.local_track_search import TrackProjection
 from melora.interfaces.http import catalog_rows as rows_module
 from melora.interfaces.http.routes import external_pages as pages_module
 from melora.interfaces.http.refresh_session_rate_limit import RefreshSessionRateLimiter
+from melora.interfaces.http.routes.albums import build_albums_router
 from melora.interfaces.http.routes.external_pages import build_external_pages_router
 from melora.interfaces.http.track_row import RowAvailability
 from melora.library.models import TrackUserState
@@ -123,7 +124,7 @@ def database_doubles(monkeypatch: pytest.MonkeyPatch) -> None:
 
     monkeypatch.setattr(pages_module, "saved_at_of_external_album", fake_saved_at)
     monkeypatch.setattr(pages_module, "find_visible_catalog_tracks", fake_visible)
-    monkeypatch.setattr(pages_module, "_read_album_copy", _no_copy)
+    monkeypatch.setattr(pages_module, "read_album_copy", _no_copy)
     monkeypatch.setattr(pages_module, "split_external_tracks", fake_split)
 
     @asynccontextmanager
@@ -158,6 +159,9 @@ def _client(
         build_external_pages_router(  # type: ignore[arg-type]
             _Engine(), _PermissionStore(), service, RefreshSessionRateLimiter(limit_per_minute=limit_per_minute)
         )
+    )
+    app.include_router(
+        build_albums_router(None, _PermissionStore(), _Engine(), service)  # type: ignore[arg-type]
     )
     if authenticated:
         app.dependency_overrides[require_session] = lambda: _SESSION
@@ -217,10 +221,10 @@ async def test_desconocido_y_no_visible_son_null_y_el_visible_es_fila() -> None:
 async def test_la_fila_es_la_de_la_pagina_del_album_para_la_misma_pista() -> None:
     provider = _Provider()
     async with _client(provider) as client:
-        album = await client.get("/api/v1/external/albums/MPREb_abc123")
+        album = await client.get("/api/v1/albums/ytm:MPREb_abc123")
         lookup = await client.post(_URL, json={"video_ids": [_VISIBLE]})
 
-    album_row = album.json()["tracks"][0]
+    album_row = album.json()["items"][0]
     lookup_row = lookup.json()["rows"][_VISIBLE]
     # Solo cambia el identificador de elemento: depende de la página que pinta la fila.
     assert album_row.pop("item_id") == "external-album-1"

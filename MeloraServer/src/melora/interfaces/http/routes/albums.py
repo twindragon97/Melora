@@ -185,7 +185,7 @@ def build_albums_router(
             browse_id = (await browse_ids_by_album_id(connection, [album_id])).get(album_id)
         if browse_id is None:
             return None
-        return browse_id, await external_pages._read_album_copy(engine, browse_id)
+        return browse_id, await external_pages.read_album_copy(engine, browse_id)
 
     async def serve_ytm(
         request: Request,
@@ -225,8 +225,8 @@ def build_albums_router(
             return _invalid_ref_response(request_id)
 
         if parsed.browse_id is not None:
-            copy = await external_pages._lookup_or_problem(
-                lambda: external_pages._read_album_copy(engine, parsed.browse_id), request_id
+            copy = await external_pages.lookup_or_problem(
+                lambda: external_pages.read_album_copy(engine, parsed.browse_id), request_id
             )
             if isinstance(copy, JSONResponse):
                 return copy
@@ -234,7 +234,7 @@ def build_albums_router(
 
         assert parsed.album_id is not None
         album_id = parsed.album_id
-        linked = await external_pages._lookup_or_problem(
+        linked = await external_pages.lookup_or_problem(
             lambda: read_copy_of_album_id(album_id), request_id
         )
         if isinstance(linked, JSONResponse):
