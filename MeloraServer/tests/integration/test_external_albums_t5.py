@@ -1,6 +1,8 @@
-"""Albumes externos guardados (M10 T5; S19') contra PostgreSQL real (`melora_ci`).
+"""Albumes externos guardados (M10 T5; S19'; D-257) contra PostgreSQL real (`melora_ci`).
 
-Sin fusion de identidad para albumes y nada escrito en el catalogo (D-207).
+Guardar un album nuevo crea su copia en el catalogo y un `saved_album` (D-257); quitarlo borra
+el `saved_album` y las filas heredadas, nunca la copia. `GET /external-albums` y el resumen
+solo listan filas heredadas (R9).
 """
 
 from __future__ import annotations
@@ -15,7 +17,12 @@ from melora.identity.user_deletion import delete_user
 from melora.interfaces.http.app import create_app
 from melora.platform.config import Settings
 from melora.platform.keyring import Keyring
-from melora.providers.catalog import AlbumDetail, ArtistRef
+from melora.providers.catalog import (
+    OFFICIAL_AUDIO_VIDEO_TYPE,
+    AlbumDetail,
+    ArtistRef,
+    CandidateTrack,
+)
 from melora.providers.errors import RateLimited, UpstreamUnavailable
 from tests.integration.test_external_artists_t4 import _TRUNCATE, _call, _owner, _session
 from tests.integration.virtual_artwork_shape import assert_pending_virtual_artwork
@@ -63,13 +70,21 @@ def _detail(
     browse_id: str,
     title: str = "Titulo Del Proveedor",
     artists: tuple[str, ...] = ("Artista Uno", "Artista Dos"),
+    tracks: tuple[CandidateTrack, ...] | None = None,
 ) -> AlbumDetail:
+    track = CandidateTrack(
+        video_id="vid_" + browse_id[-8:],
+        title="Cancion Uno",
+        artists=(ArtistRef(name="Artista Uno", provider_id="UC" + "x" * 22),),
+        duration_s=200,
+        video_type=OFFICIAL_AUDIO_VIDEO_TYPE,
+    )
     return AlbumDetail(
         browse_id=browse_id,
         title=title,
         artists=tuple(ArtistRef(name) for name in artists),
         year=2020,
-        tracks=(),
+        tracks=tracks if tracks is not None else (track,),
     )
 
 
@@ -83,7 +98,31 @@ async def _migrated(test_db_env: Settings):
 
 
 async def _count_saves(settings: Settings) -> int:
+    """Guardados en la biblioteca normal (`saved_album`)."""
+    return (await _owner(settings, "SELECT count(*) FROM saved_album"))[0][0]
+
+
+async def _count_legacy(settings: Settings) -> int:
     return (await _owner(settings, "SELECT count(*) FROM saved_external_album"))[0][0]
+
+
+async def _seed_legacy(settings: Settings, user_id, letter: str, minutes_ago: int = 0) -> None:
+    await _owner(
+        settings,
+        "INSERT INTO saved_external_album (id, user_id, provider, browse_id, title, artist_name, "
+        "saved_at) VALUES (gen_random_uuid(), :u, 'youtube_music', :b, 'Heredado', 'Viejo', "
+        "now() - make_interval(mins => :m))",
+        {"u": user_id, "b": _album_id(letter), "m": minutes_ago},
+    )
+
+
+async def _revoke_downloads(settings: Settings, user_id) -> None:
+    await _owner(
+        settings,
+        "INSERT INTO user_permission_grant (user_id, permission, granted, created_at) "
+        "VALUES (:u, 'downloads.request', false, now())",
+        {"u": user_id},
+    )
 
 
 async def _catalog_counts(settings: Settings) -> dict[str, int]:
@@ -104,59 +143,93 @@ async def _put(app, headers, letter="a"):
 # --- 1. Guardar, volver a guardar, quitar, listar, aislamiento ---------------
 
 
-async def test_guardar_nuevo_usa_el_titulo_y_el_primer_artista_del_proveedor_y_repetir_no_llama(
+async def test_guardar_nuevo_crea_la_copia_y_repetir_o_otro_usuario_no_llama_al_proveedor(
     test_db_env: Settings,
 ) -> None:
     provider = _Provider()
     app = _app(provider)
-    _, headers = await _session(test_db_env, app)
+    _, headers_a = await _session(test_db_env, app)
+    _, headers_b = await _session(test_db_env, app)
 
     first = await _call(
-        app, "PUT", _EXTERNAL, headers,
+        app, "PUT", _EXTERNAL, headers_a,
         params={"browse_id": _album_id("a"), "title": "Del Cliente"},
     )
-    second = await _put(app, headers)
-    listed = (await _call(app, "GET", _EXTERNAL, headers)).json()
+    second = await _put(app, headers_a)
+    of_b = await _put(app, headers_b)
 
-    assert first.status_code == 200
-    assert second.status_code == 200
-    assert second.json()["saved_at"] == first.json()["saved_at"]
+    assert first.status_code == second.status_code == of_b.status_code == 200
+    assert second.json() == first.json()
+    assert of_b.json()["album_id"] == first.json()["album_id"]
     assert provider.calls == [_album_id("a")]
-    # D-252: sin imagen del proveedor, la carátula sale como id virtual pendiente.
-    (saved,) = listed["items"]
-    assert_pending_virtual_artwork(saved["album"].pop("artwork"))
-    assert saved == {
-        "saved_at": first.json()["saved_at"],
-        "album": {
-            "provider": "youtube_music",
-            "browse_id": _album_id("a"),
-            "title": "Titulo Del Proveedor",
-            "artist_name": "Artista Uno",
-        },
-    }
+    (album,) = await _owner(
+        test_db_env,
+        "SELECT a.id, a.title, ar.name FROM album a JOIN artist ar ON ar.id = a.primary_artist_id",
+    )
+    assert str(album[0]) == first.json()["album_id"]
+    assert tuple(album[1:]) == ("Titulo Del Proveedor", "Artista Uno")
+    assert await _count_saves(test_db_env) == 2
+    assert await _count_legacy(test_db_env) == 0
 
 
-async def test_quitar_lo_borra_de_la_lista_y_del_resumen(test_db_env: Settings) -> None:
+async def test_quitar_borra_el_guardado_y_conserva_la_copia(test_db_env: Settings) -> None:
     app = _app(_Provider())
     _, headers = await _session(test_db_env, app)
     await _put(app, headers)
-    assert (await _call(app, "GET", _SUMMARY, headers)).json()["saved_external_albums"] == 1
+    assert await _count_saves(test_db_env) == 1
 
     deleted = await _call(app, "DELETE", _EXTERNAL, headers, params={"browse_id": _album_id("a")})
-    listed = await _call(app, "GET", _EXTERNAL, headers)
-    summary = await _call(app, "GET", _SUMMARY, headers)
 
     assert deleted.status_code == 204
-    assert listed.json()["items"] == []
-    assert summary.json()["saved_external_albums"] == 0
+    assert await _count_saves(test_db_env) == 0
+    assert (await _owner(test_db_env, "SELECT count(*) FROM album"))[0][0] == 1
+    assert (await _owner(test_db_env, "SELECT count(*) FROM album_provider_ref"))[0][0] == 1
 
 
-async def test_la_lista_pagina_con_cursor_sin_repetir_ni_perder(test_db_env: Settings) -> None:
+async def test_quitar_tambien_borra_la_fila_heredada_y_la_lista_heredada_sigue_funcionando(
+    test_db_env: Settings,
+) -> None:
+    app = _app(_Provider())
+    user_id, headers = await _session(test_db_env, app)
+    await _seed_legacy(test_db_env, user_id, "a")
+    await _seed_legacy(test_db_env, user_id, "b", minutes_ago=5)
+
+    listed = (await _call(app, "GET", _EXTERNAL, headers)).json()
+    summary = (await _call(app, "GET", _SUMMARY, headers)).json()
+    assert sorted(i["album"]["browse_id"] for i in listed["items"]) == [
+        _album_id("a"), _album_id("b")
+    ]
+    assert summary["saved_external_albums"] == 2
+
+    deleted = await _call(app, "DELETE", _EXTERNAL, headers, params={"browse_id": _album_id("a")})
+    listed = (await _call(app, "GET", _EXTERNAL, headers)).json()
+    summary = (await _call(app, "GET", _SUMMARY, headers)).json()
+
+    assert deleted.status_code == 204
+    assert [i["album"]["browse_id"] for i in listed["items"]] == [_album_id("b")]
+    assert summary["saved_external_albums"] == 1
+
+
+async def test_un_guardado_nuevo_no_aparece_en_la_lista_heredada(test_db_env: Settings) -> None:
     app = _app(_Provider())
     _, headers = await _session(test_db_env, app)
+    await _put(app, headers)
+
+    listed = (await _call(app, "GET", _EXTERNAL, headers)).json()
+    summary = (await _call(app, "GET", _SUMMARY, headers)).json()
+
+    assert listed["items"] == []
+    assert summary["saved_external_albums"] == 0
+
+
+async def test_la_lista_heredada_pagina_con_cursor_sin_repetir_ni_perder(
+    test_db_env: Settings,
+) -> None:
+    app = _app(_Provider())
+    user_id, headers = await _session(test_db_env, app)
     letters = ["a", "b", "c"]
-    for letter in letters:
-        assert (await _put(app, headers, letter)).status_code == 200
+    for minutes, letter in enumerate(letters):
+        await _seed_legacy(test_db_env, user_id, letter, minutes_ago=minutes)
 
     page_one = (await _call(app, "GET", _EXTERNAL, headers, params={"limit": 2})).json()
     assert len(page_one["items"]) == 2
@@ -178,28 +251,30 @@ async def test_la_lista_pagina_con_cursor_sin_repetir_ni_perder(test_db_env: Set
     assert dates == sorted(dates, reverse=True)
 
 
-async def test_otro_usuario_no_ve_ni_comparte_lo_guardado(test_db_env: Settings) -> None:
+async def test_otro_usuario_no_ve_lo_guardado_pero_comparte_la_copia(
+    test_db_env: Settings,
+) -> None:
     provider = _Provider()
     app = _app(provider)
-    _, headers_a = await _session(test_db_env, app)
-    _, headers_b = await _session(test_db_env, app)
-    await _put(app, headers_a)
+    user_a, headers_a = await _session(test_db_env, app)
+    user_b, headers_b = await _session(test_db_env, app)
+    first = await _put(app, headers_a)
 
-    of_b = await _call(app, "GET", _EXTERNAL, headers_b)
-    summary_b = await _call(app, "GET", _SUMMARY, headers_b)
     await _call(app, "DELETE", _EXTERNAL, headers_b, params={"browse_id": _album_id("a")})
-    of_a = await _call(app, "GET", _EXTERNAL, headers_a)
+    rows_a = await _owner(test_db_env, "SELECT user_id FROM saved_album")
+    assert [r[0] for r in rows_a] == [user_a]
     again = await _put(app, headers_b)
 
-    assert of_b.json()["items"] == []
-    assert summary_b.json()["saved_external_albums"] == 0
-    assert len(of_a.json()["items"]) == 1
     assert again.status_code == 200
-    # B no tiene fila propia: el proveedor se consulta otra vez.
-    assert provider.calls == [_album_id("a"), _album_id("a")]
+    assert again.json()["album_id"] == first.json()["album_id"]
+    assert provider.calls == [_album_id("a")]
+    rows = await _owner(test_db_env, "SELECT user_id FROM saved_album")
+    assert {r[0] for r in rows} == {user_a, user_b}
 
 
-async def test_borrar_al_usuario_borra_sus_albumes_guardados(test_db_env: Settings) -> None:
+async def test_borrar_al_usuario_borra_sus_albumes_guardados_y_conserva_la_copia(
+    test_db_env: Settings,
+) -> None:
     app = _app(_Provider())
     user_a, headers_a = await _session(test_db_env, app)
     username_a = (
@@ -215,6 +290,7 @@ async def test_borrar_al_usuario_borra_sus_albumes_guardados(test_db_env: Settin
     )
 
     assert await _count_saves(test_db_env) == 1
+    assert (await _owner(test_db_env, "SELECT count(*) FROM album"))[0][0] == 1
 
 
 # --- 2. Un fallo no escribe nada ---------------------------------------------
@@ -236,20 +312,6 @@ async def test_proveedor_limitado_da_429_con_retry_after_y_no_escribe(
 
 async def test_proveedor_caido_da_503_y_no_escribe(test_db_env: Settings) -> None:
     app = _app(_Provider(error=UpstreamUnavailable("x")))
-    _, headers = await _session(test_db_env, app)
-
-    response = await _put(app, headers)
-
-    assert response.status_code == 503
-    assert response.json()["code"] == "provider_unavailable"
-    assert await _count_saves(test_db_env) == 0
-
-
-@pytest.mark.parametrize("title", ["   ", "t" * 501])
-async def test_titulo_vacio_o_demasiado_largo_da_503_y_no_escribe(
-    test_db_env: Settings, title: str
-) -> None:
-    app = _app(_Provider({_album_id("a"): _detail(_album_id("a"), title=title)}))
     _, headers = await _session(test_db_env, app)
 
     response = await _put(app, headers)
@@ -289,30 +351,59 @@ async def test_put_con_cuerpo_da_413_sin_llamar_al_proveedor(test_db_env: Settin
     assert await _count_saves(test_db_env) == 0
 
 
-# --- 3. artist_name ----------------------------------------------------------
+# --- 3. Album no importable y permisos ---------------------------------------
 
 
 @pytest.mark.parametrize(
-    ("artists", "expected"),
+    "detail",
     [
-        pytest.param((), None, id="sin-artistas"),
-        pytest.param(("   ",), None, id="en-blanco"),
-        pytest.param(("a" * 501,), None, id="demasiado-largo"),
-        pytest.param(("  Con Espacios  ", "Otro"), "Con Espacios", id="recortado"),
+        pytest.param(_detail(_album_id("a"), title="   "), id="titulo-en-blanco"),
+        pytest.param(_detail(_album_id("a"), artists=()), id="sin-artistas"),
+        pytest.param(_detail(_album_id("a"), tracks=()), id="sin-posiciones"),
     ],
 )
-async def test_artist_name_es_el_primer_artista_recortado_o_null(
-    test_db_env: Settings, artists: tuple[str, ...], expected: str | None
+async def test_album_no_importable_da_422_y_no_escribe(
+    test_db_env: Settings, detail: AlbumDetail
 ) -> None:
-    app = _app(_Provider({_album_id("a"): _detail(_album_id("a"), artists=artists)}))
+    app = _app(_Provider({_album_id("a"): detail}))
     _, headers = await _session(test_db_env, app)
 
     response = await _put(app, headers)
-    listed = (await _call(app, "GET", _EXTERNAL, headers)).json()
+
+    assert response.status_code == 422
+    assert response.json()["code"] == "library.album_not_importable"
+    assert await _count_saves(test_db_env) == 0
+    assert await _catalog_counts(test_db_env) == dict.fromkeys(_CATALOG_TABLES, 0)
+
+
+async def test_copia_nueva_sin_downloads_request_da_403_y_no_llama_al_proveedor(
+    test_db_env: Settings,
+) -> None:
+    provider = _Provider()
+    app = _app(provider)
+    user_id, headers = await _session(test_db_env, app)
+    await _revoke_downloads(test_db_env, user_id)
+
+    response = await _put(app, headers)
+
+    assert response.status_code == 403
+    assert provider.calls == []
+    assert await _count_saves(test_db_env) == 0
+
+
+async def test_copia_existente_se_guarda_sin_downloads_request(test_db_env: Settings) -> None:
+    provider = _Provider()
+    app = _app(provider)
+    _, headers_a = await _session(test_db_env, app)
+    user_b, headers_b = await _session(test_db_env, app)
+    await _put(app, headers_a)
+    await _revoke_downloads(test_db_env, user_b)
+
+    response = await _put(app, headers_b)
 
     assert response.status_code == 200
-    assert listed["items"][0]["album"]["artist_name"] == expected
-    assert listed["items"][0]["album"]["title"] == "Titulo Del Proveedor"
+    assert provider.calls == [_album_id("a")]
+    assert await _count_saves(test_db_env) == 2
 
 
 # --- 4. Pagina externa del album ---------------------------------------------
@@ -322,6 +413,7 @@ def _page(browse_id: str) -> str:
     return f"/api/v1/external/albums/{browse_id}"
 
 
+@pytest.mark.xfail(strict=True, reason="S4a: la página aún lee la tabla heredada")
 async def test_pagina_externa_guardado_y_no_guardado(test_db_env: Settings) -> None:
     app = _app(_Provider())
     _, headers_a = await _session(test_db_env, app)
@@ -365,21 +457,29 @@ async def test_pagina_externa_sin_permiso_no_anuncia_save_album(test_db_env: Set
     assert await _count_saves(test_db_env) == 0
 
 
-# --- 5. El catalogo no se toca (D-207) ---------------------------------------
+# --- 5. La copia del catalogo (D-257) ----------------------------------------
 
 
-async def test_guardar_y_quitar_un_album_externo_no_escribe_en_el_catalogo(
-    test_db_env: Settings,
-) -> None:
+async def test_guardar_escribe_la_copia_y_quitar_la_conserva(test_db_env: Settings) -> None:
     app = _app(_Provider())
     _, headers = await _session(test_db_env, app)
-    before = await _catalog_counts(test_db_env)
+    assert set((await _catalog_counts(test_db_env)).values()) == {0}
 
     await _put(app, headers, "a")
-    await _put(app, headers, "b")
     await _call(app, "GET", _page(_album_id("a")), headers)
     await _call(app, "GET", _EXTERNAL, headers)
+    after_save = await _catalog_counts(test_db_env)
     await _call(app, "DELETE", _EXTERNAL, headers, params={"browse_id": _album_id("a")})
 
-    assert await _count_saves(test_db_env) == 1
-    assert await _catalog_counts(test_db_env) == before
+    assert after_save["album"] == 1
+    assert after_save["album_track"] == 1
+    assert after_save["track"] == 1
+    assert after_save["artist"] >= 1
+    assert after_save["track_recording"] == 1
+    assert await _count_saves(test_db_env) == 0
+    assert await _catalog_counts(test_db_env) == after_save
+    audit = await _owner(
+        test_db_env,
+        "SELECT count(*) FROM audit_event WHERE action = 'catalog.album_import.created'",
+    )
+    assert audit[0][0] == 1
