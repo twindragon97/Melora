@@ -9,14 +9,9 @@ import 'package:melora_client/data/api/catalog_responses.dart';
 import 'package:melora_client/data/api/search_responses.dart';
 
 class FakeExternalPageRepository implements ExternalPageRepository {
-  FakeExternalPageRepository({
-    this.artistResult,
-    this.albumResult,
-    this.genreResult,
-  });
+  FakeExternalPageRepository({this.artistResult, this.genreResult});
 
   ExternalPageResult<ExternalArtistPage>? artistResult;
-  ExternalPageResult<ExternalAlbumPage>? albumResult;
   ExternalPageResult<ExternalGenrePage>? genreResult;
   final List<String> genreCalls = <String>[];
 
@@ -34,7 +29,6 @@ class FakeExternalPageRepository implements ExternalPageRepository {
 
   /// `language` de cada llamada a `artist`, en orden.
   final List<String?> artistLanguages = <String?>[];
-  final List<String> albumCalls = <String>[];
 
   /// Respuestas de `lookupTrackRows`, en orden; la última se repite. Sin
   /// ninguna, el servidor no conoce ninguna pista.
@@ -82,14 +76,5 @@ class FakeExternalPageRepository implements ExternalPageRepository {
     artistCalls.add(browseId);
     artistLanguages.add(language);
     return artistResult!;
-  }
-
-  @override
-  Future<ExternalPageResult<ExternalAlbumPage>> album({
-    required String baseUrl,
-    required String browseId,
-  }) async {
-    albumCalls.add(browseId);
-    return albumResult!;
   }
 }

@@ -9,11 +9,11 @@ import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:melora_client/data/api/album_page.dart';
 import 'package:melora_client/data/api/bulk_downloads_repository.dart';
-import 'package:melora_client/data/api/catalog_responses.dart';
 import 'package:melora_client/data/api/library_saves_repository.dart';
 import 'package:melora_client/data/api/playlists_repository.dart';
-import 'package:melora_client/data/api/search_responses.dart';
+import '../../support/album_page_json.dart';
 
 class _FixedAdapter implements HttpClientAdapter {
   _FixedAdapter(this.statusCode, this.body);
@@ -518,47 +518,22 @@ void main() {
       'clave_nueva': true,
     };
 
-    test('álbum de catálogo', () {
-      final AlbumDetailResponse album = AlbumDetailResponse.fromJson(
-        <String, dynamic>{
-          'id': 'al-1',
-          'title': 'T',
-          'primary_artist_id': 'a-1',
-          'primary_artist_name': 'A',
-          'release_type': 'album',
-          'edition': 'standard',
-          'items': <Object>[],
-          'track_list': <String, dynamic>{
-            'kind': 'album',
-            'id': 'al-1',
-            'supports_bulk_download': true,
-          },
-          'download_summary': _summaryJson(),
-          'active_bulk': active,
-        },
+    test('página de álbum (catálogo o copia)', () {
+      final AlbumPage album = AlbumPage.fromJson(
+        albumPageJson(downloadSummary: _summaryJson())
+          ..['active_bulk'] = active,
       );
       expect(album.activeBulk!.id, 'b-7');
       expect(album.activeBulk!.state, BulkState.waitingForChoices);
+      expect(album.supportsBulkDownload, isTrue);
     });
 
-    test('álbum de catálogo: ausente y null dan null', () {
-      Map<String, dynamic> body() => <String, dynamic>{
-        'id': 'al-1',
-        'title': 'T',
-        'primary_artist_id': 'a-1',
-        'primary_artist_name': 'A',
-        'release_type': 'album',
-        'edition': 'standard',
-        'items': <Object>[],
-        'track_list': <String, dynamic>{
-          'kind': 'album',
-          'supports_bulk_download': true,
-        },
-        'download_summary': _summaryJson(),
-      };
-      expect(AlbumDetailResponse.fromJson(body()).activeBulk, isNull);
+    test('página de álbum: ausente y null dan null', () {
+      Map<String, dynamic> body() =>
+          albumPageJson(downloadSummary: _summaryJson())..remove('active_bulk');
+      expect(AlbumPage.fromJson(body()).activeBulk, isNull);
       expect(
-        AlbumDetailResponse.fromJson(body()..['active_bulk'] = null).activeBulk,
+        AlbumPage.fromJson(body()..['active_bulk'] = null).activeBulk,
         isNull,
       );
     });
@@ -579,24 +554,15 @@ void main() {
       );
     });
 
-    test('álbum externo', () {
-      final ExternalAlbumPage page = ExternalAlbumPage.fromJson(
-        <String, dynamic>{
-          'external': <String, dynamic>{'status': 'ok'},
-          'album': <String, dynamic>{
-            'browse_id': 'MPREb_abc',
-            'title': 'T',
-            'artists': <String>['A'],
-          },
-          'tracks': <Object>[],
-          'track_list': <String, dynamic>{
-            'kind': 'external_album',
-            'id': 'MPREb_abc',
-            'supports_bulk_download': true,
-          },
-          'download_summary': _summaryJson(total: 9),
-          'active_bulk': active,
-        },
+    test('página de álbum en vivo', () {
+      final AlbumPage page = AlbumPage.fromJson(
+        albumPageJson(
+          source: 'youtube_music',
+          canonicalRef: 'ytm:MPREb_abc',
+          albumId: null,
+          browseId: 'MPREb_abc',
+          downloadSummary: _summaryJson(total: 9),
+        )..['active_bulk'] = active,
       );
       expect(page.activeBulk!.id, 'b-7');
       expect(page.downloadSummary!.total, 9);

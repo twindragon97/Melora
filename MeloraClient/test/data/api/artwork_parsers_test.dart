@@ -8,11 +8,14 @@ import 'dart:convert';
 
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:melora_client/data/api/album_page.dart';
 import 'package:melora_client/data/api/catalog_responses.dart';
 import 'package:melora_client/data/api/downloads_responses.dart';
 import 'package:melora_client/data/api/library_saves_repository.dart';
 import 'package:melora_client/data/api/search_responses.dart';
 import 'package:melora_client/domain/server_artwork.dart';
+
+import '../../support/album_page_json.dart';
 
 Map<String, dynamic> _artworkJson({
   String id = 'art-1',
@@ -190,55 +193,60 @@ void main() {
       }
     });
 
-    test('AlbumDetailResponse.browseId (D-261): aditivo, solo de las copias', () {
-      Map<String, dynamic> body() => _albumDetail(
-        albumDetailForm: 'object',
-        trackForm: 'object',
-        albumRefForm: 'object',
-      );
+    test(
+      'AlbumPageHeader.browseId (D-261): aditivo, solo de copias y vivo',
+      () {
+        Map<String, dynamic> header() =>
+            albumPageJson()['album'] as Map<String, dynamic>;
 
-      expect(AlbumDetailResponse.fromJson(body()).browseId, isNull);
-      expect(
-        AlbumDetailResponse.fromJson(
-          body()..['browse_id'] = 'MPREb_copy',
-        ).browseId,
-        'MPREb_copy',
-      );
-      for (final Object? absent in <Object?>[null, '', 7]) {
-        final AlbumDetailResponse parsed = AlbumDetailResponse.fromJson(
-          body()..['browse_id'] = absent,
+        expect(AlbumPageHeader.fromJson(header()).browseId, isNull);
+        expect(
+          AlbumPageHeader.fromJson(
+            header()..['browse_id'] = 'MPREb_copy',
+          ).browseId,
+          'MPREb_copy',
         );
-        expect(parsed.browseId, isNull, reason: '$absent');
-        expect(parsed.title, 'Album', reason: 'el resto no cambia');
-      }
-    });
+        for (final Object? absent in <Object?>[null, '', 7]) {
+          final AlbumPageHeader parsed = AlbumPageHeader.fromJson(
+            header()..['browse_id'] = absent,
+          );
+          expect(parsed.browseId, isNull, reason: '$absent');
+          expect(parsed.title, 'The Razors Edge', reason: 'el resto no cambia');
+        }
+      },
+    );
 
-    test('AlbumDetailResponse, TrackResponse y TrackAlbumRefResponse', () {
-      final AlbumDetailResponse present = AlbumDetailResponse.fromJson(
-        _albumDetail(
-          albumDetailForm: 'object',
-          trackForm: 'object',
-          albumRefForm: 'object',
-        ),
+    test('AlbumPageHeader, TrackResponse y TrackAlbumRefResponse', () {
+      Map<String, dynamic> headerOf(String form) => _withArtwork(
+        albumPageJson()['album'] as Map<String, dynamic>,
+        'artwork',
+        form,
       );
-      _expectParsed(present.artwork);
-      _expectParsed(present.items.single.track.artwork);
-      _expectParsed(present.items.single.track.album!.artwork);
+      TrackListItemResponse rowOf(String trackForm, String albumRefForm) =>
+          TrackListItemResponse.fromJson(
+            (_albumDetail(
+                          albumDetailForm: 'object',
+                          trackForm: trackForm,
+                          albumRefForm: albumRefForm,
+                        )['items']
+                        as List<dynamic>)
+                    .first
+                as Map<String, dynamic>,
+          );
+
+      _expectParsed(AlbumPageHeader.fromJson(headerOf('object')).artwork);
+      final TrackListItemResponse present = rowOf('object', 'object');
+      _expectParsed(present.track.artwork);
+      _expectParsed(present.track.album!.artwork);
 
       for (final String form in _nullForms) {
-        final AlbumDetailResponse parsed = AlbumDetailResponse.fromJson(
-          _albumDetail(
-            albumDetailForm: form,
-            trackForm: form,
-            albumRefForm: form,
-          ),
-        );
-        expect(parsed.artwork, isNull, reason: form);
-        expect(parsed.items.single.track.artwork, isNull, reason: form);
-        expect(parsed.items.single.track.album!.artwork, isNull, reason: form);
-        expect(parsed.title, 'Album', reason: form);
-        expect(parsed.items.single.track.title, 'Track', reason: form);
-        expect(parsed.items.single.track.album!.title, 'Album', reason: form);
+        final AlbumPageHeader header = AlbumPageHeader.fromJson(headerOf(form));
+        final TrackListItemResponse row = rowOf(form, form);
+        expect(row.track.artwork, isNull, reason: form);
+        expect(row.track.album!.artwork, isNull, reason: form);
+        expect(header.title, 'The Razors Edge', reason: form);
+        expect(row.track.title, 'Track', reason: form);
+        expect(row.track.album!.title, 'Album', reason: form);
       }
     });
   });
@@ -348,7 +356,7 @@ void main() {
       }
     });
 
-    test('ExternalAlbumRow y ExternalAlbumHeader', () {
+    test('ExternalAlbumRow', () {
       final Map<String, dynamic> base = <String, dynamic>{
         'browse_id': 'b1',
         'title': 'T',
@@ -361,15 +369,11 @@ void main() {
         'object',
       );
       _expectParsed(ExternalAlbumRow.fromJson(present).artwork);
-      _expectParsed(ExternalAlbumHeader.fromJson(present).artwork);
       for (final String form in _nullForms) {
         final Map<String, dynamic> json = _withArtwork(base, 'artwork', form);
         final ExternalAlbumRow row = ExternalAlbumRow.fromJson(json);
-        final ExternalAlbumHeader header = ExternalAlbumHeader.fromJson(json);
         expect(row.artwork, isNull, reason: form);
         expect(row.year, 1980, reason: form);
-        expect(header.artwork, isNull, reason: form);
-        expect(header.year, 1980, reason: form);
       }
     });
 

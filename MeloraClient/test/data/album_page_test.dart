@@ -120,4 +120,86 @@ void main() {
     expect(page.version, isNull);
     expect(page.externalStatus, ExternalStatus.unavailable);
   });
+
+  test('cabecera: fecha, tipo, edición y pistas se leen del contrato', () {
+    final Map<String, dynamic> json = albumPageJson();
+    (json['album'] as Map<String, dynamic>)
+      ..['release_date'] = '2020-05-15'
+      ..['release_type'] = 'album'
+      ..['edition'] = 'standard';
+
+    final AlbumPage page = AlbumPage.fromJson(json);
+
+    expect(page.album?.releaseDate, '2020-05-15');
+    expect(page.album?.releaseType, 'album');
+    expect(page.album?.edition, 'standard');
+    expect(page.album?.totalTracks, 2);
+    expect(page.album?.year, 1990);
+    expect(page.album?.title, 'The Razors Edge');
+    expect(page.album?.artwork, isNull);
+  });
+
+  test('guardado: save_album e is_saved verdadero se leen; sin ellos, no', () {
+    final AlbumPage saved = AlbumPage.fromJson(
+      albumPageJson(isSaved: true, availableActions: <String>['save_album']),
+    );
+    expect(saved.canSaveAlbum, isTrue);
+    expect(saved.isSaved, isTrue);
+
+    final AlbumPage plain = AlbumPage.fromJson(
+      albumPageJson(availableActions: <String>[]),
+    );
+    expect(plain.canSaveAlbum, isFalse);
+    expect(plain.isSaved, isFalse);
+  });
+
+  test('acción desconocida o user_state raro: se ignoran sin lanzar', () {
+    final Map<String, dynamic> json = albumPageJson(
+      availableActions: <String>['follow_artist'],
+    )..['user_state'] = 'no soy un objeto';
+
+    final AlbumPage page = AlbumPage.fromJson(json);
+
+    expect(page.canSaveAlbum, isFalse);
+    expect(page.isSaved, isFalse);
+  });
+
+  group('fallo claro en campos requeridos', () {
+    test('falta album, items o external con external ok -> lanza', () {
+      expect(
+        () => AlbumPage.fromJson(albumPageJson()..remove('album')),
+        throwsFormatException,
+      );
+      expect(
+        () => AlbumPage.fromJson(albumPageJson()..remove('items')),
+        throwsFormatException,
+      );
+      expect(
+        () => AlbumPage.fromJson(albumPageJson()..remove('external')),
+        throwsFormatException,
+      );
+    });
+
+    test('título de otro tipo -> lanza', () {
+      final Map<String, dynamic> json = albumPageJson();
+      (json['album'] as Map<String, dynamic>)['title'] = 42;
+
+      expect(() => AlbumPage.fromJson(json), throwsFormatException);
+    });
+
+    test('una fila que no es objeto o con track roto -> lanza', () {
+      expect(
+        () => AlbumPage.fromJson(albumPageJson()..['items'] = <dynamic>['x']),
+        throwsFormatException,
+      );
+      final Map<String, dynamic> row = albumPageCatalogRow();
+      (row['track'] as Map<String, dynamic>).remove('id');
+      expect(
+        () => AlbumPage.fromJson(
+          albumPageJson(items: <Map<String, dynamic>>[row]),
+        ),
+        throwsFormatException,
+      );
+    });
+  });
 }

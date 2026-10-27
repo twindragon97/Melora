@@ -51,7 +51,6 @@ DioExternalPageRepository _repositoryWith(_FakeAdapter adapter) {
 
 const String _server = 'https://music.melora.io/';
 const String _artistId = 'UCaaaaaaaaaaaaaaaaaaaaaa';
-const String _albumId = 'MPREb_abc-DEF_123';
 
 Map<String, dynamic> _artistBody(String status) => <String, dynamic>{
   'artist': <String, dynamic>{'browse_id': _artistId, 'name': 'AC/DC'},
@@ -170,72 +169,6 @@ void main() {
         (broken as ExternalPageFailure<ExternalArtistPage>).error,
         ExternalPageError.invalidResponse,
       );
-    });
-  });
-
-  group('album', () {
-    test('pide la ruta correcta y parsea', () async {
-      final _FakeAdapter adapter = _FakeAdapter(
-        (_) => _json(200, <String, dynamic>{
-          'album': <String, dynamic>{
-            'browse_id': _albumId,
-            'title': 'T',
-            'artists': <dynamic>['A'],
-            'year': 1980,
-          },
-          'tracks': <dynamic>[],
-          'external': <String, dynamic>{'status': 'ok'},
-        }),
-      );
-      final ExternalPageResult<ExternalAlbumPage> result =
-          await _repositoryWith(
-            adapter,
-          ).album(baseUrl: _server, browseId: _albumId);
-
-      expect(
-        (result as ExternalPageSuccess<ExternalAlbumPage>).page.album?.year,
-        1980,
-      );
-      expect(
-        adapter.requests.single.uri.toString(),
-        'https://music.melora.io/api/v1/external/albums/$_albumId',
-      );
-    });
-
-    test('browse_id fuera de formato falla sin red', () async {
-      final _FakeAdapter adapter = _FakeAdapter((_) => _json(200, {}));
-      final DioExternalPageRepository repository = _repositoryWith(adapter);
-      for (final String bad in <String>[
-        '',
-        'MPREb_',
-        _artistId,
-        'MPREb_a/b',
-        'MPREb_${'a' * 33}',
-        'mpreb_abc',
-      ]) {
-        final ExternalPageResult<ExternalAlbumPage> result = await repository
-            .album(baseUrl: _server, browseId: bad);
-        expect(
-          (result as ExternalPageFailure<ExternalAlbumPage>).error,
-          ExternalPageError.invalidBrowseId,
-          reason: bad,
-        );
-      }
-      expect(adapter.requests, isEmpty);
-    });
-
-    test('404 y 422 se traducen', () async {
-      for (final (int code, ExternalPageError error)
-          in <(int, ExternalPageError)>[
-            (404, ExternalPageError.notFound),
-            (422, ExternalPageError.invalidBrowseId),
-          ]) {
-        final ExternalPageResult<ExternalAlbumPage> result =
-            await _repositoryWith(
-              _FakeAdapter((_) => _json(code, <String, dynamic>{})),
-            ).album(baseUrl: _server, browseId: _albumId);
-        expect((result as ExternalPageFailure<ExternalAlbumPage>).error, error);
-      }
     });
   });
 }

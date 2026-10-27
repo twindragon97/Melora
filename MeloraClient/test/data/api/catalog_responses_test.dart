@@ -1,121 +1,78 @@
 // Pruebas de parseo de `catalog_responses.dart` (M6 §4, §7 paso 7): cada
-// modelo lee exactamente lo que manda `catalog.py`, campo por campo,
-// incluidos los que M6 siempre deja `null`/vacío. Sin `dio` de por medio:
-// solo `fromJson` sobre `Map<String, dynamic>` a mano, igual que
-// `bootstrap_response.dart`/`session_list_response.dart`.
+// modelo lee exactamente lo que manda `catalog.py`, campo por campo. Las
+// filas (`TrackListItemResponse`) son las mismas en la página de álbum
+// (`AlbumPage`; su cabecera se prueba en `album_page_test.dart`). Sin `dio`
+// de por medio: solo `fromJson` sobre `Map<String, dynamic>` a mano.
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:melora_client/data/api/catalog_responses.dart';
 import 'package:melora_client/domain/track.dart';
 import 'package:melora_client/domain/track_list.dart';
 
-/// Cuerpo `200` completo de `GET /api/v1/albums/{album_id}`, con todos los
-/// campos rellenos (incluidos los que M6 siempre manda vacíos/`null`), tal
-/// como los construye `catalog.py:_album_detail_body`.
-Map<String, dynamic> _fullAlbumDetailJson() {
+/// Una fila completa, con todos los campos rellenos, tal como la construye
+/// `catalog.py:_track_list_item_body`.
+Map<String, dynamic> _fullRowJson() {
   return <String, dynamic>{
-    'id': 'album-1',
-    'title': 'Test Album',
-    'primary_artist_id': 'artist-1',
-    'primary_artist_name': 'Artista de Prueba',
-    'release_date': '2020-05-15',
-    'release_type': 'album',
-    'edition': 'standard',
-    'total_tracks': 1,
-    'artwork': null,
-    'items': <Map<String, dynamic>>[
-      <String, dynamic>{
-        'item_id': '1-1',
-        'position': 1,
-        'track': <String, dynamic>{
-          'id': 'track-1',
-          'title': 'Test Track',
-          'artists': <Map<String, dynamic>>[
-            <String, dynamic>{
-              'artist_id': 'artist-1',
-              'name': 'Test Artist',
-              'role': 'primary',
-              'position': 0,
-            },
-          ],
-          'album': <String, dynamic>{
-            'album_id': 'album-1',
-            'title': 'Test Album',
-            'artwork': null,
-          },
-          'duration_ms': 210000,
-          'isrc': null,
-          'variant': <String, dynamic>{
-            'version_type': 'original',
-            'explicitness': 'explicit',
-            'version_label': null,
-            'remaster_year': null,
-            'is_official_audio': true,
-          },
-          'variant_key': 'sha1-fixture',
-          'availability': 'metadata_only',
-          'artwork': null,
+    'item_id': '1-1',
+    'position': 1,
+    'track': <String, dynamic>{
+      'id': 'track-1',
+      'title': 'Test Track',
+      'artists': <Map<String, dynamic>>[
+        <String, dynamic>{
+          'artist_id': 'artist-1',
+          'name': 'Test Artist',
+          'role': 'primary',
+          'position': 0,
         },
-        'user_state': <String, dynamic>{
-          'is_liked': false,
-          'in_library': false,
-          'added_at': null,
-        },
-        'availability': 'not_available',
-        'playback_state': 'idle',
-        'download_progress': null,
-        'pick_ref': null,
-        'failure': null,
-        'available_actions': <String>[],
+      ],
+      'album': <String, dynamic>{
+        'album_id': 'album-1',
+        'title': 'Test Album',
+        'artwork': null,
       },
-    ],
-    'track_list': <String, dynamic>{
-      'kind': 'album',
-      'id': 'album-1',
-      'supports_bulk_download': false,
-      'revision': null,
+      'duration_ms': 210000,
+      'isrc': null,
+      'variant': <String, dynamic>{
+        'version_type': 'original',
+        'explicitness': 'explicit',
+        'version_label': null,
+        'remaster_year': null,
+        'is_official_audio': true,
+      },
+      'variant_key': 'sha1-fixture',
+      'availability': 'metadata_only',
+      'artwork': null,
     },
-    'download_summary': <String, dynamic>{
-      'total': 1,
-      'available': 0,
-      'downloading': 0,
-      'queued': 0,
-      'needs_pick': 0,
-      'failed': 0,
-      'cancelled': 0,
+    'user_state': <String, dynamic>{
+      'is_liked': false,
+      'in_library': false,
+      'added_at': null,
     },
+    'availability': 'not_available',
+    'playback_state': 'idle',
+    'download_progress': null,
+    'pick_ref': null,
+    'failure': null,
+    'available_actions': <String>[],
   };
 }
 
-/// El cuerpo completo, pero con un `download_progress` concreto en su única
-/// fila. M6 lo manda siempre `null`, así que este ayudante es la única forma
-/// de recorrer ese mapeo antes de M13.
-Map<String, dynamic> _albumBodyWithProgress(Map<String, dynamic> progress) {
-  final Map<String, dynamic> cuerpo = _fullAlbumDetailJson();
-  final List<dynamic> items = cuerpo['items'] as List<dynamic>;
-  (items.first as Map<String, dynamic>)['download_progress'] = progress;
-  return cuerpo;
+/// La fila completa, pero con un `download_progress` concreto. M6 lo manda
+/// siempre `null`, así que este ayudante es la única forma de recorrer ese
+/// mapeo antes de M13.
+Map<String, dynamic> _rowWithProgress(Map<String, dynamic> progress) {
+  return _fullRowJson()..['download_progress'] = progress;
 }
 
+TrackListItemResponse _parse(Map<String, dynamic> row) =>
+    TrackListItemResponse.fromJson(row);
+
 void main() {
-  group('AlbumDetailResponse.fromJson: cuerpo completo', () {
+  group('TrackListItemResponse.fromJson: fila completa', () {
     test('parsea todos los campos, incluidos los siempre-nulos', () {
-      final AlbumDetailResponse response = AlbumDetailResponse.fromJson(
-        _fullAlbumDetailJson(),
-      );
+      final TrackListItemResponse item = _parse(_fullRowJson());
 
-      expect(response.id, 'album-1');
-      expect(response.title, 'Test Album');
-      expect(response.primaryArtistId, 'artist-1');
-      expect(response.releaseDate, DateTime.utc(2020, 5, 15));
-      expect(response.releaseType, 'album');
-      expect(response.edition, 'standard');
-      expect(response.totalTracks, 1);
-      // D-98: sin carátulas en M6, y el modelo lo conserva como campo.
-      expect(response.artwork, isNull);
-
-      expect(response.items, hasLength(1));
-      final TrackListItemResponse item = response.items.single;
       expect(item.itemId, '1-1');
       expect(item.position, 1);
       expect(item.availability, Availability.notAvailable);
@@ -143,47 +100,6 @@ void main() {
       expect(track.variantKey, 'sha1-fixture');
       expect(track.availability, SharedTrackAvailability.metadataOnly);
       expect(track.artwork, isNull);
-
-      expect(response.trackList.kind, 'album');
-      expect(response.trackList.supportsBulkDownload, isFalse);
-      expect(response.trackList.revision, isNull);
-
-      expect(response.downloadSummary.total, 1);
-      expect(response.downloadSummary.cancelled, 0);
-    });
-  });
-
-  group('AlbumDetailResponse.fromJson: save_album / user_state (M10 C8)', () {
-    test(
-      'sin los campos aditivos -> no se puede guardar y no está guardado',
-      () {
-        final AlbumDetailResponse response = AlbumDetailResponse.fromJson(
-          _fullAlbumDetailJson(),
-        );
-        expect(response.canSaveAlbum, isFalse);
-        expect(response.isSaved, isFalse);
-      },
-    );
-
-    test('con `save_album` y `is_saved: true` -> los dos verdaderos', () {
-      final Map<String, dynamic> json = _fullAlbumDetailJson()
-        ..['available_actions'] = <String>['save_album']
-        ..['user_state'] = <String, dynamic>{
-          'is_saved': true,
-          'saved_at': '2026-10-17T10:00:00Z',
-        };
-      final AlbumDetailResponse response = AlbumDetailResponse.fromJson(json);
-      expect(response.canSaveAlbum, isTrue);
-      expect(response.isSaved, isTrue);
-    });
-
-    test('acción desconocida o formas raras -> se ignoran sin lanzar', () {
-      final Map<String, dynamic> json = _fullAlbumDetailJson()
-        ..['available_actions'] = <String>['follow_artist']
-        ..['user_state'] = 'no soy un objeto';
-      final AlbumDetailResponse response = AlbumDetailResponse.fromJson(json);
-      expect(response.canSaveAlbum, isFalse);
-      expect(response.isSaved, isFalse);
     });
   });
 
@@ -238,93 +154,70 @@ void main() {
   );
 
   group('fallo claro en campos requeridos', () {
-    test('falta un campo requerido en la raíz -> lanza', () {
-      final Map<String, dynamic> json = _fullAlbumDetailJson()..remove('id');
-      expect(() => AlbumDetailResponse.fromJson(json), throwsFormatException);
+    test('falta un campo requerido en la fila -> lanza', () {
+      final Map<String, dynamic> json = _fullRowJson()..remove('item_id');
+      expect(() => _parse(json), throwsFormatException);
     });
 
     test('un campo requerido llega con otro tipo -> lanza', () {
-      final Map<String, dynamic> json = _fullAlbumDetailJson();
-      json['title'] = 42; // no es texto
-      expect(() => AlbumDetailResponse.fromJson(json), throwsFormatException);
+      final Map<String, dynamic> json = _fullRowJson();
+      json['position'] = 'primera'; // no es entero
+      expect(() => _parse(json), throwsFormatException);
     });
 
-    test('un campo requerido anidado (item.track.id) roto -> lanza', () {
-      final Map<String, dynamic> json = _fullAlbumDetailJson();
-      final List<dynamic> items = json['items'] as List<dynamic>;
-      final Map<String, dynamic> firstItem =
-          items.first as Map<String, dynamic>;
-      final Map<String, dynamic> track =
-          firstItem['track'] as Map<String, dynamic>;
-      track.remove('id');
-      expect(() => AlbumDetailResponse.fromJson(json), throwsFormatException);
+    test('un campo requerido anidado (track.id) roto -> lanza', () {
+      final Map<String, dynamic> json = _fullRowJson();
+      (json['track'] as Map<String, dynamic>).remove('id');
+      expect(() => _parse(json), throwsFormatException);
     });
 
-    test(
-      'no produce un objeto a medias: no hay valor parcial que capturar',
-      () {
-        final Map<String, dynamic> json = _fullAlbumDetailJson()
-          ..remove('download_summary');
-        // El fallo debe ocurrir dentro de `fromJson`, antes de devolver nada:
-        // no hay forma de obtener un `AlbumDetailResponse` con
-        // `downloadSummary` a medio construir.
-        expect(() => AlbumDetailResponse.fromJson(json), throwsFormatException);
-      },
-    );
+    test('falta user_state -> lanza, sin objeto a medias', () {
+      final Map<String, dynamic> json = _fullRowJson()..remove('user_state');
+      expect(() => _parse(json), throwsFormatException);
+    });
   });
 
   group('track.album opcional (ADR-0020 §1.1)', () {
-    Map<String, dynamic> trackJsonOf(Map<String, dynamic> body) {
-      final Map<String, dynamic> item =
-          (body['items'] as List<dynamic>).first as Map<String, dynamic>;
-      return item['track'] as Map<String, dynamic>;
-    }
+    Map<String, dynamic> trackJsonOf(Map<String, dynamic> row) =>
+        row['track'] as Map<String, dynamic>;
 
     test('"album": null -> pista sin album, no lanza', () {
-      final Map<String, dynamic> json = _fullAlbumDetailJson();
+      final Map<String, dynamic> json = _fullRowJson();
       trackJsonOf(json)['album'] = null;
 
-      final TrackResponse track = AlbumDetailResponse.fromJson(
-        json,
-      ).items.single.track;
+      final TrackResponse track = _parse(json).track;
       expect(track.album, isNull);
       expect(track.id, 'track-1');
     });
 
     test('"album" ausente -> pista sin album', () {
-      final Map<String, dynamic> json = _fullAlbumDetailJson();
+      final Map<String, dynamic> json = _fullRowJson();
       trackJsonOf(json).remove('album');
 
-      final TrackResponse track = AlbumDetailResponse.fromJson(
-        json,
-      ).items.single.track;
-      expect(track.album, isNull);
+      expect(_parse(json).track.album, isNull);
     });
 
     test('"album" presente pero roto (sin album_id) sigue siendo error', () {
-      final Map<String, dynamic> json = _fullAlbumDetailJson();
+      final Map<String, dynamic> json = _fullRowJson();
       trackJsonOf(json)['album'] = <String, dynamic>{'title': 'Sin id'};
 
-      expect(() => AlbumDetailResponse.fromJson(json), throwsFormatException);
+      expect(() => _parse(json), throwsFormatException);
     });
 
     test('"album" con otro tipo (texto) sigue siendo error', () {
-      final Map<String, dynamic> json = _fullAlbumDetailJson();
+      final Map<String, dynamic> json = _fullRowJson();
       trackJsonOf(json)['album'] = 'album-1';
 
-      expect(() => AlbumDetailResponse.fromJson(json), throwsFormatException);
+      expect(() => _parse(json), throwsFormatException);
     });
   });
 
   group('Availability desconocida en la fila (§10.2)', () {
     test('un valor no reconocido cae a notAvailable, nunca a available', () {
-      final Map<String, dynamic> json = _fullAlbumDetailJson();
-      final Map<String, dynamic> item =
-          (json['items'] as List<dynamic>).first as Map<String, dynamic>;
-      item['availability'] = 'some_future_state';
+      final Map<String, dynamic> json = _fullRowJson();
+      json['availability'] = 'some_future_state';
 
-      final AlbumDetailResponse response = AlbumDetailResponse.fromJson(json);
-      expect(response.items.single.availability, Availability.notAvailable);
+      expect(_parse(json).availability, Availability.notAvailable);
     });
   });
 
@@ -332,17 +225,14 @@ void main() {
     'available_actions[]: conocidas sobreviven, desconocidas se ignoran',
     () {
       test('mezcla de acciones conocidas y una desconocida', () {
-        final Map<String, dynamic> json = _fullAlbumDetailJson();
-        final Map<String, dynamic> item =
-            (json['items'] as List<dynamic>).first as Map<String, dynamic>;
-        item['available_actions'] = <String>[
+        final Map<String, dynamic> json = _fullRowJson();
+        json['available_actions'] = <String>[
           'download',
           'a_future_action_this_client_does_not_know',
           'like',
         ];
 
-        final AlbumDetailResponse response = AlbumDetailResponse.fromJson(json);
-        expect(response.items.single.availableActions, <TrackAction>[
+        expect(_parse(json).availableActions, <TrackAction>[
           TrackAction.download,
           TrackAction.like,
         ]);
@@ -352,15 +242,11 @@ void main() {
 
   group('SharedTrackAvailability (track.availability, ADR-0011 §8)', () {
     test('un valor no reconocido cae a unavailable, nunca a available', () {
-      final Map<String, dynamic> json = _fullAlbumDetailJson();
-      final Map<String, dynamic> item =
-          (json['items'] as List<dynamic>).first as Map<String, dynamic>;
-      final Map<String, dynamic> track = item['track'] as Map<String, dynamic>;
-      track['availability'] = 'something_new';
+      final Map<String, dynamic> json = _fullRowJson();
+      (json['track'] as Map<String, dynamic>)['availability'] = 'something_new';
 
-      final AlbumDetailResponse response = AlbumDetailResponse.fromJson(json);
       expect(
-        response.items.single.track.availability,
+        _parse(json).track.availability,
         SharedTrackAvailability.unavailable,
       );
     });
@@ -424,7 +310,6 @@ void main() {
       expect(response.albums.single.totalTracks, 4);
     });
   });
-
   group('download_progress (ADR-0011 §10.7)', () {
     test('se leen los nombres del **contrato**, no los del modelo', () {
       // Los cinco nombres de §10.7 son progress_percent, downloaded_bytes,
@@ -433,17 +318,15 @@ void main() {
       // fallaba: dejaba esos dos a null, que §10.7 considera un valor
       // legítimo. En M13 eso habría sido una barra indeterminada y sin
       // velocidad en todas las descargas.
-      final Map<String, dynamic> cuerpo =
-          _albumBodyWithProgress(<String, dynamic>{
-            'progress_percent': 42.5,
-            'downloaded_bytes': 1234567,
-            'total_bytes': 2930000,
-            'speed_bytes_per_second': 180000,
-            'eta_seconds': 9,
-          });
-
-      final AlbumDetailResponse album = AlbumDetailResponse.fromJson(cuerpo);
-      final DownloadProgress? progreso = album.items.first.downloadProgress;
+      final DownloadProgress? progreso = _parse(
+        _rowWithProgress(<String, dynamic>{
+          'progress_percent': 42.5,
+          'downloaded_bytes': 1234567,
+          'total_bytes': 2930000,
+          'speed_bytes_per_second': 180000,
+          'eta_seconds': 9,
+        }),
+      ).downloadProgress;
 
       expect(progreso, isNotNull);
       // El contrato manda 0-100; el dominio guarda la fracción 0-1.
@@ -455,16 +338,15 @@ void main() {
     });
 
     test('los nombres del modelo de dominio NO se aceptan', () {
-      // El complemento del anterior: si alguien volviera a los nombres del
-      // modelo, el caso de arriba fallaría, pero este deja claro por qué --
-      // un cuerpo con `percent` y `bytes_per_second` no es contrato válido y
-      // no debe colarse como si lo fuera.
-      final Map<String, dynamic> cuerpo = _albumBodyWithProgress(
-        <String, dynamic>{'percent': 42.5, 'bytes_per_second': 180000},
-      );
-
-      final AlbumDetailResponse album = AlbumDetailResponse.fromJson(cuerpo);
-      final DownloadProgress? progreso = album.items.first.downloadProgress;
+      // El complemento del anterior: un cuerpo con `percent` y
+      // `bytes_per_second` no es contrato válido y no debe colarse como si
+      // lo fuera.
+      final DownloadProgress? progreso = _parse(
+        _rowWithProgress(<String, dynamic>{
+          'percent': 42.5,
+          'bytes_per_second': 180000,
+        }),
+      ).downloadProgress;
 
       expect(progreso, isNotNull, reason: 'el objeto existe aunque esté vacío');
       expect(progreso!.percent, isNull);
@@ -472,13 +354,12 @@ void main() {
     });
 
     test('la escala del contrato es 0-100: 50 se guarda como la mitad', () {
-      final Map<String, dynamic> cuerpo = _albumBodyWithProgress(
-        <String, dynamic>{'progress_percent': 50, 'downloaded_bytes': 5},
-      );
-
-      final DownloadProgress? progreso = AlbumDetailResponse.fromJson(
-        cuerpo,
-      ).items.first.downloadProgress;
+      final DownloadProgress? progreso = _parse(
+        _rowWithProgress(<String, dynamic>{
+          'progress_percent': 50,
+          'downloaded_bytes': 5,
+        }),
+      ).downloadProgress;
 
       expect(progreso!.percent, 0.5);
     });
@@ -486,21 +367,18 @@ void main() {
     test('un porcentaje no finito o fuera de rango no revienta ni se pinta', () {
       // `1e400` llega de jsonDecode como infinito; `(percent * 100).round()` en
       // la fila lanzaría.
-      final Map<String, dynamic> infinito = _albumBodyWithProgress(
-        <String, dynamic>{'progress_percent': double.infinity},
-      );
-      final Map<String, dynamic> pasado = _albumBodyWithProgress(
-        <String, dynamic>{'progress_percent': 250},
-      );
-
       expect(
-        AlbumDetailResponse.fromJson(infinito).items.first.downloadProgress!
-            .percent,
+        _parse(
+          _rowWithProgress(<String, dynamic>{
+            'progress_percent': double.infinity,
+          }),
+        ).downloadProgress!.percent,
         isNull,
       );
       expect(
-        AlbumDetailResponse.fromJson(pasado).items.first.downloadProgress!
-            .percent,
+        _parse(
+          _rowWithProgress(<String, dynamic>{'progress_percent': 250}),
+        ).downloadProgress!.percent,
         1.0,
       );
     });
@@ -585,18 +463,15 @@ void main() {
   );
 }
 
-/// La fila suelta de `_fullAlbumDetailJson()`, con el campo `audio` que esa
-/// fixture no trae (es anterior a P7) puesto a mano **en la fila**, no en
+/// La fila suelta de `_fullRowJson()`, con el campo `audio` que esa
+/// fila no trae (es anterior a P7) puesto a mano **en la fila**, no en
 /// `track` -- es ahí donde lo manda el servidor (ADR-0011 §7.1).
 /// `includeKey: false` simula el servidor que ni siquiera manda la clave.
 Map<String, dynamic> _itemJsonWithAudio(
   Object? audio, {
   bool includeKey = true,
 }) {
-  final Map<String, dynamic> cuerpo = _fullAlbumDetailJson();
-  final Map<String, dynamic> item = Map<String, dynamic>.from(
-    (cuerpo['items'] as List<dynamic>).first as Map<String, dynamic>,
-  );
+  final Map<String, dynamic> item = _fullRowJson();
   if (includeKey) {
     item['audio'] = audio;
   } else {

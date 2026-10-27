@@ -8,8 +8,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:melora_client/data/api/album_page.dart';
+import 'package:melora_client/data/api/album_repository.dart';
+import 'package:melora_client/data/api/external_page_repository.dart';
 import 'package:melora_client/data/api/library_saves_repository.dart';
-import 'package:melora_client/features/catalog/catalog_album_screen.dart';
+import 'package:melora_client/features/album/album_screen.dart' as unified;
 import 'package:melora_client/features/catalog/catalog_artist_screen.dart';
 import 'package:go_router/go_router.dart';
 import 'package:melora_client/app/layout_resolver.dart';
@@ -33,6 +36,8 @@ import 'package:melora_client/state/toast_controller.dart';
 import 'package:melora_client/ui/strings/app_strings.dart';
 
 import 'package:melora_client/data/api/playlists_repository.dart';
+import '../support/album_page_json.dart';
+import '../support/fake_album_repository.dart';
 import '../support/fake_playlists_repository.dart';
 import '../support/quiet_downloads_sync.dart';
 import '../support/realtime_fakes.dart' show StoppedRealtimeChannel;
@@ -63,14 +68,6 @@ Future<ArtistDetailResult> _echoArtist({
   );
 }
 
-/// Mismo eco que [_echoArtist], pero para `/catalog/album/:id`.
-Future<AlbumDetailResult> _echoAlbum({
-  required String baseUrl,
-  required String albumId,
-}) async {
-  return AlbumDetailSuccess(buildAlbumDetailResponse(id: albumId));
-}
-
 /// Rutas comunes a los dos shells, con ids reales del mock.
 const List<String> _sharedRoutes = <String>[
   Routes.home,
@@ -89,7 +86,7 @@ const List<String> _sharedRoutes = <String>[
   '/album/album-acdc-back-in-black',
   '/artist/artist-acdc',
   '/catalog/artist/artist-acdc',
-  '/catalog/album/album-acdc-back-in-black',
+  '/albums/al-1',
   '/playlist/playlist-custom-1',
   '/playlist/playlist-custom-1/edit',
   '/mix/mix-daily-1',
@@ -181,10 +178,15 @@ Future<ProviderContainer> _signedIn(MeloraShell shell) async {
       // doble, `/catalog/...` dispararía una petición HTTP real contra
       // `https://melora.test`, que ni existe.
       catalogRepositoryProvider.overrideWithValue(
-        FakeCatalogRepository(
-          getArtistHandler: _echoArtist,
-          getAlbumHandler: _echoAlbum,
-        ),
+        FakeCatalogRepository(getArtistHandler: _echoArtist),
+      ),
+      // Vista única de álbum: `/albums/:ref` pide la página al montar.
+      albumRepositoryProvider.overrideWithValue(
+        FakeAlbumRepository(<String, ExternalPageResult<AlbumPage>>{
+          'al-1': ExternalPageSuccess<AlbumPage>(
+            AlbumPage.fromJson(albumPageJson()),
+          ),
+        }),
       ),
     ],
   );
@@ -237,6 +239,12 @@ Future<GoRouter> _pumpRoute(
 
 void main() {
   setUpAll(_loadFonts);
+
+  test('Routes.albumPage codifica la ref ytm: como un solo segmento', () {
+    expect(Routes.albumPage('ytm:MPREb_x'), '/albums/ytm%3AMPREb_x');
+    expect(Routes.albumPageFromBrowseId('MPREb_x'), '/albums/ytm%3AMPREb_x');
+    expect(Routes.albumPage('al-1'), '/albums/al-1');
+  });
 
   for (final MeloraShell shell in MeloraShell.values) {
     final List<String> routes = <String>[
@@ -301,15 +309,11 @@ void main() {
         expect(find.byType(CatalogArtistScreen), findsOneWidget);
       });
 
-      testWidgets('/catalog/album/:id abre la página real del álbum', (
+      testWidgets('/albums/:ref abre la vista única del álbum', (
         WidgetTester tester,
       ) async {
-        await _pumpRoute(
-          tester,
-          shell,
-          Routes.catalogAlbum('album-acdc-back-in-black'),
-        );
-        expect(find.byType(CatalogAlbumScreen), findsOneWidget);
+        await _pumpRoute(tester, shell, Routes.albumPage('al-1'));
+        expect(find.byType(unified.AlbumScreen), findsOneWidget);
       });
     });
   }

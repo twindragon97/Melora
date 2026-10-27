@@ -23,12 +23,15 @@ library;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:melora_client/data/api/album_page.dart';
+import 'package:melora_client/data/api/album_repository.dart';
 import 'package:melora_client/data/api/catalog_repository.dart';
 import 'package:melora_client/data/api/catalog_responses.dart';
 import 'package:melora_client/data/api/catalog_result.dart';
+import 'package:melora_client/data/api/external_page_repository.dart';
+import 'package:melora_client/data/api/search_responses.dart';
 import 'package:melora_client/domain/album.dart';
 import 'package:melora_client/domain/track.dart';
-import 'package:melora_client/domain/track_list.dart';
 import 'package:melora_client/data/auth/token_store.dart';
 import 'package:melora_client/state/server_catalog_controller.dart';
 import 'package:melora_client/state/session_controller.dart';
@@ -106,6 +109,20 @@ void main() {
     return items;
   }
 
+  /// La página única de un álbum del servidor (`GET /api/v1/albums/{ref}`).
+  Future<AlbumPage> albumPage(String ref) async {
+    final ExternalPageResult<AlbumPage> result = await container
+        .read(albumRepositoryProvider)
+        .page(baseUrl: _serverUrl, ref: ref);
+    expect(result, isA<ExternalPageSuccess<AlbumPage>>());
+    return (result as ExternalPageSuccess<AlbumPage>).page;
+  }
+
+  List<TrackListItemResponse> rowsOf(AlbumPage page) => <TrackListItemResponse>[
+    for (final ExternalPageTrack track in page.items)
+      if (track is ExternalPageTrackOnServer) track.row,
+  ];
+
   test('el camino completo: artistas → artista → álbum → pistas', () async {
     final ServerCatalogController catalog = container.read(
       serverCatalogControllerProvider.notifier,
@@ -116,7 +133,9 @@ void main() {
 
     // 2. Un artista con su discografía.
     await catalog.loadArtist(artists.first.id);
-    ServerCatalogState state = container.read(serverCatalogControllerProvider);
+    final ServerCatalogState state = container.read(
+      serverCatalogControllerProvider,
+    );
     expect(state.artistDetailStatus, CatalogDetailStatus.loaded);
     expect(
       state.artistDetailAlbums,
@@ -126,16 +145,12 @@ void main() {
 
     // 3. Un álbum con sus pistas.
     final Album album = state.artistDetailAlbums!.first;
-    await catalog.loadAlbum(album.id);
-    state = container.read(serverCatalogControllerProvider);
-    expect(state.albumDetailStatus, CatalogDetailStatus.loaded);
-
-    final TrackList? list = state.albumDetailTrackList;
-    expect(list, isNotNull);
-    expect(list!.items, isNotEmpty);
+    final AlbumPage page = await albumPage(album.id);
+    final List<TrackListItemResponse> rows = rowsOf(page);
+    expect(rows, isNotEmpty);
 
     // 4. Lo que el owner va a ver en pantalla, afirmado aquí antes que él.
-    for (final TrackListItem item in list.items) {
+    for (final TrackListItemResponse item in rows) {
       expect(
         item.availability,
         Availability.notAvailable,
@@ -150,7 +165,7 @@ void main() {
       );
     }
     expect(
-      list.supportsBulkDownload,
+      page.supportsBulkDownload,
       isFalse,
       reason: 'Download all se dibuja deshabilitado desde este campo (M14)',
     );
@@ -171,14 +186,11 @@ void main() {
         .artistDetailAlbums!
         .first;
 
-    await catalog.loadAlbum(album.id);
-    final Album? cargado = container
-        .read(serverCatalogControllerProvider)
-        .albumDetailAlbum;
+    final AlbumPage page = await albumPage(album.id);
 
-    expect(cargado, isNotNull);
-    expect(cargado!.artistName, isNotEmpty);
-    expect(cargado.artistName, primero.name);
+    expect(page.album, isNotNull);
+    expect(page.album!.artistNames, isNotEmpty);
+    expect(page.album!.artistNames, primero.name);
   });
 
   test('la misma grabación aparece en dos álbumes (relación N:M)', () async {
@@ -206,11 +218,9 @@ void main() {
           container.read(serverCatalogControllerProvider).artistDetailAlbums ??
           <Album>[];
       for (final Album album in albumes) {
-        await catalog.loadAlbum(album.id);
-        final TrackList? list = container
-            .read(serverCatalogControllerProvider)
-            .albumDetailTrackList;
-        for (final TrackListItem item in list?.items ?? <TrackListItem>[]) {
+        for (final TrackListItemResponse item in rowsOf(
+          await albumPage(album.id),
+        )) {
           albumesPorPista
               .putIfAbsent(item.track.id, () => <String>{})
               .add(album.id);

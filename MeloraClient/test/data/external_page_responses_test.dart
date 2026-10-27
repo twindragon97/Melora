@@ -1,4 +1,5 @@
-// Parseo de `GET /api/v1/external/{artists,albums}/{browse_id}` (M7 §3.1.1)
+// Parseo de GET /api/v1/external/artists/{browse_id} (M7 §3.1.1); el álbum
+// vive en album_page_test.dart; aquí viven también las filas de ejemplo.
 // con una respuesta completa que mezcla fila del catálogo y fila externa.
 
 import 'package:flutter_test/flutter_test.dart';
@@ -138,48 +139,5 @@ void main() {
       }),
       throwsFormatException,
     );
-  });
-
-  test('parsea la página de álbum completa con year entero', () {
-    final ExternalAlbumPage page = ExternalAlbumPage.fromJson(<String, dynamic>{
-      'album': <String, dynamic>{
-        'browse_id': 'MPREb_one',
-        'title': 'Back In Black',
-        'artists': <dynamic>['AC/DC'],
-        'year': 1980,
-      },
-      'tracks': <dynamic>[catalogTrackRow(), externalTrackRow()],
-      'external': <String, dynamic>{'status': 'ok'},
-    });
-
-    expect(page.album?.title, 'Back In Black');
-    expect(page.album?.artists, <String>['AC/DC']);
-    expect(page.album?.year, 1980);
-    expect(page.tracks[0], isA<ExternalPageTrackOnServer>());
-    expect(page.tracks[1], isA<ExternalPageTrackFromProvider>());
-  });
-
-  test('album year null y unavailable vacío', () {
-    final ExternalAlbumPage withoutYear = ExternalAlbumPage.fromJson(
-      <String, dynamic>{
-        'album': <String, dynamic>{
-          'browse_id': 'MPREb_one',
-          'title': 'T',
-          'artists': <dynamic>[],
-          'year': null,
-        },
-        'tracks': <dynamic>[],
-        'external': <String, dynamic>{'status': 'ok'},
-      },
-    );
-    expect(withoutYear.album?.year, isNull);
-
-    final ExternalAlbumPage unavailable = ExternalAlbumPage.fromJson(
-      <String, dynamic>{
-        'external': <String, dynamic>{'status': 'unavailable'},
-      },
-    );
-    expect(unavailable.album, isNull);
-    expect(unavailable.externalStatus, ExternalStatus.unavailable);
   });
 }
