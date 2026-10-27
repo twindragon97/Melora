@@ -4219,3 +4219,12 @@ que se sirve en una página pasa delante. Los álbumes toman la carátula de su 
 Si una fila se sirvió sin carátula y el relleno se la encuentra después, el cliente la muestra **sin salir
 y volver**, con el fundido de siempre, avisado por el canal en tiempo real. Es lo que se espera de
 Spotify. El diseño concreto (qué evento y a quién) lo fija el orquestador antes de implementarlo.
+
+### D-253 · Las carátulas tienen su propio volumen de Docker; se elimina media-init (2026-10-27, decidida)
+
+El owner considera excesivo un servicio (`media-init`, F9) que sólo crea una carpeta. Elige la opción
+recomendada: las carátulas pasan a un volumen propio, `artwork`, montado con escritura en
+`/data/media/artwork` de la api; `media` sigue en sólo lectura para la api, así que el audio sigue
+protegido. Docker crea la carpeta del volumen, así que `media-init` desaparece. Coste aceptado: las copias de
+seguridad tienen que incluir el volumen `artwork` además de `media` (enmienda de ADR-0004/ADR-0010). Las
+carátulas ya guardadas se mueven al volumen nuevo o se vuelven a descargar solas.
