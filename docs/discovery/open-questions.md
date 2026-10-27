@@ -4228,3 +4228,11 @@ recomendada: las carátulas pasan a un volumen propio, `artwork`, montado con es
 protegido. Docker crea la carpeta del volumen, así que `media-init` desaparece. Coste aceptado: las copias de
 seguridad tienen que incluir el volumen `artwork` además de `media` (enmienda de ADR-0004/ADR-0010). Las
 carátulas ya guardadas se mueven al volumen nuevo o se vuelven a descargar solas.
+
+### D-254 · M27 aprobado (2026-10-27)
+
+El owner da su APROBADO de M27 (carátulas) tras el paquete de prueba 3: carátulas en todas las pantallas,
+relleno al arrancar (D-251), carátula en vivo (D-252) y volumen propio sin media-init (D-253). Quedan
+anotados para después: afinar con él cómo se guardan los álbumes en el servidor, la decisión de producto
+sobre la miniatura de vídeo en álbumes (improvements §30.15) y borrar con él la copia antigua de
+carátulas del volumen media.
