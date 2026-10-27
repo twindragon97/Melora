@@ -78,7 +78,7 @@ En la sesión WWDC21 «Meet the Apple Music API» (10293) Apple explica que cat�
 `relate=library` el inverso, que la correspondencia catálogo→biblioteca **es personal** (requiere el
 token del usuario) y que leer del catálogo es más rápido, así que la relación de biblioteca debe
 pedirse solo cuando hace falta [oficial, citado vía resumen de búsqueda]
-(<https://developer.apple.com/videos/play/wwdc2021/10293>; la sesión 10293 es la del API).
+(<https://developer.apple.com/videos/play/wwdc2021/10293>, sesión del Apple Music API).
 
 **Fallo conocido** [terceros, foro de desarrolladores de Apple]
 (<https://developer.apple.com/forums/thread/730141>): para algunos álbumes de biblioteca
