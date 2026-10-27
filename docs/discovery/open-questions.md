@@ -4268,3 +4268,11 @@ El owner precisa la idea tras M27 y la trata como corrección de M10. Opciones r
 
 D-199 (artista seguido = enlace vivo) no cambia. El diseño D-200 y `m10-external-library.md` §7.4, que nunca se
 implementó, son el punto de partida; hay que actualizarlos con 2, 3 y 8.
+
+### D-258 · Pistas desaparecidas en gris y copias sin dueño que se quedan (2026-10-27, decidida)
+
+Completa D-257, con las preguntas de `saved-album-import.md` §9:
+- Una pista de un álbum guardado que desaparece de YouTube y no está descargada se muestra **en gris con «Ya no
+  disponible»**, en su sitio. No se puede descargar mientras siga así, y si vuelve se reactiva sola. Es lo que hace
+  Spotify por defecto.
+- Una copia de álbum que ya nadie tiene guardada **se queda siempre** en el servidor.
