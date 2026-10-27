@@ -4309,3 +4309,13 @@ cliente, y que se rellene de manera inteligente»*. **Cuándo:** dentro de esta 
 la redirección de D-261 se sustituye por la vista única. **Cómo:** antes de especificar, investigar cómo lo resuelve la
 industria (petición explícita del owner: *«igual yo me equivoco y no es la mejor manera»*); la especificación se le
 enseña para aprobar.
+
+### D-263 · Diseño de la vista única: un álbum, el servidor elige la fuente (2026-10-27, decidida)
+
+Tras la investigación (`docs/research/unified-album-view.md`) el owner elige la **opción A**: el cliente tiene una
+sola pantalla y pide el álbum por la referencia que tenga (de YouTube Music o del servidor); el servidor resuelve la
+fuente —copia guardada sin llamar al proveedor, álbum sólo del servidor, o YouTube Music en vivo— y devuelve siempre
+una referencia canónica para que rutas, historial, «Recently played» y Atrás vean un solo álbum. Abrir un álbum no
+escribe en el catálogo compartido (descartada la B por el precedente de Plex + TIDAL). Referentes: las relaciones
+catálogo/biblioteca de Apple Music y la regla de nombre canónico de Google AIP-122. Siguiente: especificación para
+aprobar.
