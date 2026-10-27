@@ -31,7 +31,7 @@ from melora.interfaces.http.capability import CAPABILITY_MARKER, SESSION_ONLY
 _EXPECTED_CATALOG_PATHS = {
     "/api/v1/artists",
     "/api/v1/artists/{artist_id}",
-    "/api/v1/albums/{album_id}",
+    "/api/v1/albums/{ref}",
 }
 
 

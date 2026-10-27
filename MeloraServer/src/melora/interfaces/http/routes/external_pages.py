@@ -672,7 +672,7 @@ async def _serve_album_copy(
     browse_id: str,
     copy: AlbumCopy,
     refresh_task: BackgroundTask | None = None,
-) -> JSONResponse:
+) -> AlbumPage | JSONResponse:
     """`GET /external/albums/{browse_id}` con copia leída (D-257.3): cero llamadas al proveedor.
 
     Mismo cuerpo que la página viva; añade `album.album_id` y `upstream` en las filas marcadas.
@@ -709,9 +709,10 @@ async def _serve_album_copy(
     if isinstance(permissions, JSONResponse):
         return permissions
     tracks = _copy_rows(copy, catalog, permissions, request_artwork)
-    return JSONResponse(
+    return AlbumPage(
+        source="copy",
+        album_id=copy.album_id,
         background=_background_of(touch_task_of(artwork, request_artwork), refresh_task),
-        status_code=200,
         content={
             "version": version,
             "user_state": user_state,
@@ -731,6 +732,132 @@ async def _serve_album_copy(
                 browse_id, [row for row in tracks if not _is_withdrawn_without_audio(row)], bulk_info
             ),
             "external": {"status": ExternalStatus.OK.value},
+        },
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class AlbumPage:
+    """El cuerpo (forma de la página externa) de un álbum de YouTube Music, ya compuesto.
+
+    `source` es `copy` si salió de la copia sin proveedor y `youtube_music` si se consultó
+    la página viva (sin copia, o con copia sin lista). Lo comparten la ruta externa y
+    `GET /albums/{ref}`, que cada una viste a su manera.
+    """
+
+    source: str
+    album_id: UUID | None
+    content: dict[str, object]
+    background: BackgroundTasks | None
+
+
+async def serve_external_album(
+    engine: AsyncEngine,
+    permission_store: PermissionStore,
+    external_search: ExternalSearchService,
+    artwork: ArtworkServing | None,
+    album_refresher: AlbumRefresher | None,
+    album_refresh_max_age: timedelta,
+    request: Request,
+    session: AuthenticatedSession,
+    browse_id: str,
+    copy: AlbumCopy | None,
+) -> AlbumPage | JSONResponse:
+    """Copia sin proveedor si tiene lista; si no, la página viva (D-257 §3.2 pasos 2-5)."""
+    request_id = request_id_of(request)
+    # Sin copia nunca se refresca: abrir la página no crea copias (§3.2 paso 2).
+    refresh_task = (
+        BackgroundTask(album_refresher.refresh, browse_id)
+        if album_refresher is not None
+        and copy is not None
+        and needs_refresh(copy.fetched_at, datetime.now(UTC), album_refresh_max_age)
+        else None
+    )
+    if copy is not None and copy.fetched_at is not None:
+        return await _serve_album_copy(
+            engine, permission_store, artwork, request, session, browse_id, copy, refresh_task
+        )
+    # Con copia sin lista (`fetched_at` NULL), S5 completa la lista al fondo con `refresh_task`.
+    album_id = None if copy is None else copy.album_id
+    fetched = await external_search.fetch_album(user_id=session.user_id, browse_id=browse_id)
+    if fetched.album is None:
+        return AlbumPage(
+            source="youtube_music",
+            album_id=album_id,
+            background=None,
+            content=_empty_album_body(fetched.status),
+        )
+
+    album = fetched.album
+    state = await _user_state_or_problem(
+        lambda: _album_user_state(engine, permission_store, session, browse_id, album_id),
+        request_id,
+    )
+    if isinstance(state, JSONResponse):
+        return state
+    user_state, actions = state
+    page = await _lookup_or_problem(
+        lambda: _album_page_inputs(engine, session, album, progress_cache_of(request)),
+        request_id,
+    )
+    if isinstance(page, JSONResponse):
+        return page
+    track_inputs, bulk_info, version = page
+    request_artwork = await _load_artwork_or_problem(
+        artwork,
+        session,
+        [
+            external_source(album.images, "cover"),
+            *_external_sources(track_inputs, album.tracks),
+        ],
+        request_id,
+        track_ids=_catalog_track_ids(track_inputs),
+    )
+    if isinstance(request_artwork, JSONResponse):
+        return request_artwork
+    composed = await _lookup_or_problem(
+        lambda: _compose_rows(
+            permission_store,
+            session,
+            album.tracks,
+            track_inputs,
+            item_id_prefix="external-album",
+            artwork=request_artwork,
+        ),
+        request_id,
+    )
+    if isinstance(composed, JSONResponse):
+        return composed
+    tracks = composed
+    album_artwork = (
+        None if request_artwork is None else request_artwork.external_artwork(album.images, "cover")
+    )
+    if request_artwork is not None:
+        for row, images in _external_rows_with_images(tracks, album.tracks):
+            own = request_artwork.external_artwork(images, "cover")
+            # YouTube Music no da miniatura por pista en un álbum: hereda la del álbum,
+            # como las filas del catálogo (cadena pista -> álbum).
+            if own is None and album_artwork is not None:
+                own = {**album_artwork, "inherited": "album"}
+            row["artwork"] = own
+    return AlbumPage(
+        source="youtube_music",
+        album_id=album_id,
+        background=_background_of(touch_task_of(artwork, request_artwork), refresh_task),
+        content={
+            "version": version,
+            "user_state": user_state,
+            "available_actions": actions,
+            "album": {
+                "browse_id": album.browse_id,
+                "title": album.title,
+                "artists": [artist.name for artist in album.artists],
+                "year": album.year,
+                "artwork": album_artwork,
+            },
+            "tracks": tracks,
+            **external_album_list_blocks(browse_id, tracks, bulk_info),
+            "external": {"status": fetched.status.value},
         },
     )
 
@@ -904,97 +1031,21 @@ def build_external_pages_router(
         copy = await _lookup_or_problem(lambda: _read_album_copy(engine, browse_id), request_id)
         if isinstance(copy, JSONResponse):
             return copy
-        # Sin copia nunca se refresca: abrir la página no crea copias (§3.2 paso 2).
-        refresh_task = (
-            BackgroundTask(album_refresher.refresh, browse_id)
-            if album_refresher is not None
-            and copy is not None
-            and needs_refresh(copy.fetched_at, datetime.now(UTC), album_refresh_max_age)
-            else None
-        )
-        if copy is not None and copy.fetched_at is not None:
-            return await _serve_album_copy(
-                engine, permission_store, artwork, request, session, browse_id, copy, refresh_task
-            )
-        # Sin copia, o con copia sin lista (`fetched_at` NULL), se sirve la página viva;
-        # con copia sin lista, S5 ya está cableada: `refresh_task` completa la lista al fondo.
-        album_id = None if copy is None else copy.album_id
-
-        fetched = await external_search.fetch_album(user_id=session.user_id, browse_id=browse_id)
-        if fetched.album is None:
-            return JSONResponse(status_code=200, content=_empty_album_body(fetched.status))
-
-        album = fetched.album
-        state = await _user_state_or_problem(
-            lambda: _album_user_state(engine, permission_store, session, browse_id, album_id),
-            request_id,
-        )
-        if isinstance(state, JSONResponse):
-            return state
-        user_state, actions = state
-        page = await _lookup_or_problem(
-            lambda: _album_page_inputs(engine, session, album, progress_cache_of(request)),
-            request_id,
+        page = await serve_external_album(
+            engine,
+            permission_store,
+            external_search,
+            artwork,
+            album_refresher,
+            album_refresh_max_age,
+            request,
+            session,
+            browse_id,
+            copy,
         )
         if isinstance(page, JSONResponse):
             return page
-        track_inputs, bulk_info, version = page
-        request_artwork = await _load_artwork_or_problem(
-            artwork,
-            session,
-            [
-                external_source(album.images, "cover"),
-                *_external_sources(track_inputs, album.tracks),
-            ],
-            request_id,
-            track_ids=_catalog_track_ids(track_inputs),
-        )
-        if isinstance(request_artwork, JSONResponse):
-            return request_artwork
-        composed = await _lookup_or_problem(
-            lambda: _compose_rows(
-                permission_store,
-                session,
-                album.tracks,
-                track_inputs,
-                item_id_prefix="external-album",
-                artwork=request_artwork,
-            ),
-            request_id,
-        )
-        if isinstance(composed, JSONResponse):
-            return composed
-        tracks = composed
-        album_artwork = (
-            None if request_artwork is None else request_artwork.external_artwork(album.images, "cover")
-        )
-        if request_artwork is not None:
-            for row, images in _external_rows_with_images(tracks, album.tracks):
-                own = request_artwork.external_artwork(images, "cover")
-                # YouTube Music no da miniatura por pista en un álbum: hereda la del álbum,
-                # como las filas del catálogo (cadena pista -> álbum).
-                if own is None and album_artwork is not None:
-                    own = {**album_artwork, "inherited": "album"}
-                row["artwork"] = own
-        return JSONResponse(
-            background=_background_of(touch_task_of(artwork, request_artwork), refresh_task),
-            status_code=200,
-            content={
-                "version": version,
-                "user_state": user_state,
-                "available_actions": actions,
-                "album": {
-                    "browse_id": album.browse_id,
-                    "title": album.title,
-                    "artists": [artist.name for artist in album.artists],
-                    "year": album.year,
-                    "artwork": album_artwork,
-                },
-                "tracks": tracks,
-                **external_album_list_blocks(browse_id, tracks, bulk_info),
-                "external": {"status": fetched.status.value},
-            },
-        )
+        return JSONResponse(status_code=200, content=page.content, background=page.background)
 
     @router.get(
         "/api/v1/external/artists/{browse_id}",

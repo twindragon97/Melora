@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Sequence
+from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Annotated, NamedTuple
 from uuid import UUID
@@ -40,6 +41,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncEngine
+from starlette.background import BackgroundTask
 
 from melora.acquisition.bulk_store import find_own_live_items_by_track
 from melora.acquisition.own_pause import read_is_paused
@@ -47,7 +49,6 @@ from melora.acquisition.service import (
     OwnTrackAcquisitionStates,
     read_own_track_acquisition_states_on,
 )
-from melora.catalog.album_copy_read import browse_ids_by_album_id
 from melora.catalog.artist_identity import browse_ids_of_artists
 from melora.catalog.queries import (
     AlbumDetail,
@@ -378,7 +379,6 @@ def _album_detail_body(
     saved_at: datetime | None,
     user_is_paused: bool,
     artwork: RequestArtwork | None = None,
-    browse_id: str | None = None,
 ) -> dict[str, object]:
     rows = [
         _track_list_item_body(
@@ -397,7 +397,7 @@ def _album_detail_body(
         )
         for position, track in enumerate(detail.tracks, start=1)
     ]
-    body: dict[str, object] = {
+    return {
         "id": str(detail.id),
         "title": detail.title,
         "primary_artist_id": str(detail.primary_artist_id),
@@ -432,12 +432,6 @@ def _album_detail_body(
             ),
         ),
     }
-    # D-261 (aditivo): sólo en las copias de un álbum externo; en el resto la clave
-    # no se emite (mismo criterio que la biblioteca, D-257), para que `null` no se
-    # confunda con un valor y el cliente instalado ignore la clave desconocida.
-    if browse_id is not None:
-        body["browse_id"] = browse_id
-    return body
 
 
 async def _load_effective_permissions(
@@ -476,6 +470,135 @@ async def _load_effective_permissions(
             request_id,
         )
         return _database_unavailable_response(request_id)
+
+
+@dataclass(frozen=True, slots=True)
+class CatalogAlbumPage:
+    """Un álbum sólo del servidor, con la forma antigua de `GET /albums/{id}` (sin `browse_id`)."""
+
+    content: dict[str, object]
+    background: BackgroundTask | None
+
+
+async def serve_catalog_album(
+    catalog_store: CatalogStore,
+    permission_store: PermissionStore,
+    engine: AsyncEngine,
+    artwork: ArtworkServing | None,
+    request: Request,
+    session: AuthenticatedSession,
+    album_id: UUID,
+) -> CatalogAlbumPage | JSONResponse:
+    """Lectura del álbum del catálogo para el solicitante; 404 `album.not_found` si no existe."""
+    request_id = _request_id(request)
+    try:
+        detail = await catalog_store.get_album_with_tracks(album_id)
+    except UnknownAlbumError:
+        return problem_response(
+            status_code=404,
+            title="No encontrado",
+            code="album.not_found",
+            detail="No existe un álbum con ese identificador.",
+            request_id=request_id,
+        )
+    except DatabaseUnavailableError:
+        logger.error(
+            "catalog.album.get: base de datos no disponible (request_id=%s)",
+            request_id,
+        )
+        return _database_unavailable_response(request_id)
+
+    # Una sola consulta de permisos por petición, después de confirmar
+    # que el álbum existe (no tiene sentido pagarla para un 404) y antes
+    # de construir ninguna fila: `_track_list_item_body` recibe el
+    # resultado ya resuelto y no vuelve a preguntar, aunque el álbum
+    # tenga N pistas.
+    effective = await _load_effective_permissions(
+        permission_store, session, request_id, operation="catalog.album.get"
+    )
+    if isinstance(effective, JSONResponse):
+        return effective
+
+    # El estado del solicitante (like, en biblioteca) de todas las pistas del
+    # álbum, en una sola consulta por página y no una por fila; y si el álbum
+    # mismo está guardado, en la misma conexión.
+    album_track_ids = [track.id for track in detail.tracks]
+    try:
+        async with engine.connect() as connection:
+            user_states = await load_user_states(connection, session.user_id, album_track_ids)
+            saved_at = await saved_at_of_album(connection, session.user_id, album_id)
+        # Todo lo que decide la disponibilidad de las filas, con la versión
+        # de «mis descargas», en una transacción nueva (spec m19 §1.2,
+        # ADR-0027 §4). Una sola consulta por lote (pasos 3 y 4 de
+        # ADR-0011 §10.2) con los `track_id` de **todas** las pistas del
+        # álbum, no una por fila; sin ella el servidor olvidaba la descarga
+        # propia en cuanto el cliente volvía a pedir el álbum.
+        async with versioned_read(engine, user_id=session.user_id) as (
+            versioned_connection,
+            version,
+        ):
+            own_acquisition_states = await read_own_track_acquisition_states_on(
+                versioned_connection,
+                user_id=session.user_id,
+                track_ids=album_track_ids,
+                progress_cache=progress_cache_of(request),
+            )
+            # M14: pick de identidad e items de lote propios de las pistas del
+            # álbum, y el lote del usuario sobre este álbum.
+            pending_pick_track_ids = await find_pending_track_ids(
+                versioned_connection, user_id=session.user_id, track_ids=album_track_ids
+            )
+            own_batch_items = await find_own_live_items_by_track(
+                versioned_connection, user_id=session.user_id, track_ids=album_track_ids
+            )
+            user_is_paused = bool(
+                await read_is_paused(versioned_connection, user_id=session.user_id)
+            )
+            bulk_info = await load_list_bulk_info(
+                versioned_connection, user_id=session.user_id, source=album_source(album_id)
+            )
+    except (OSError, SQLAlchemyError):
+        logger.error(
+            "catalog.album.get: base de datos no disponible al leer "
+            "el estado de biblioteca (request_id=%s)",
+            request_id,
+        )
+        return _database_unavailable_response(request_id)
+
+    try:
+        # Álbum fijado: `track.album` de cada fila es **este** álbum, no el más antiguo.
+        request_artwork = (
+            None
+            if artwork is None
+            else await artwork.load(
+                session,
+                track_ids=album_track_ids,
+                album_ids=[album_id],
+                pinned_album_id=album_id,
+            )
+        )
+    except DatabaseUnavailableError:
+        logger.error("catalog.album.get: carátulas no disponibles (request_id=%s)", request_id)
+        return _database_unavailable_response(request_id)
+
+    return CatalogAlbumPage(
+        background=touch_task_of(artwork, request_artwork),
+        content={
+            "version": version,
+            **_album_detail_body(
+                detail,
+                permissions=effective.permissions,
+                own_acquisition_states=own_acquisition_states,
+                pending_pick_track_ids=pending_pick_track_ids,
+                own_batch_items=own_batch_items,
+                bulk_info=bulk_info,
+                user_states=user_states,
+                saved_at=saved_at,
+                user_is_paused=user_is_paused,
+                artwork=request_artwork,
+            ),
+        },
+    )
 
 
 def build_catalog_router(
@@ -635,122 +758,6 @@ def build_catalog_router(
                 artwork=request_artwork,
             ),
             background=touch_task_of(artwork, request_artwork),
-        )
-
-    @router.get(
-        "/api/v1/albums/{album_id}",
-        include_in_schema=False,
-        **requires_session_only(),
-    )
-    async def get_album(
-        album_id: UUID,
-        request: Request,
-        session: AuthenticatedSession = Depends(require_session),
-    ) -> JSONResponse:
-        request_id = _request_id(request)
-        try:
-            detail = await catalog_store.get_album_with_tracks(album_id)
-        except UnknownAlbumError:
-            return _not_found_response(
-                request_id, "No existe un álbum con ese identificador."
-            )
-        except DatabaseUnavailableError:
-            logger.error(
-                "catalog.album.get: base de datos no disponible (request_id=%s)",
-                request_id,
-            )
-            return _database_unavailable_response(request_id)
-
-        # Una sola consulta de permisos por petición, después de confirmar
-        # que el álbum existe (no tiene sentido pagarla para un 404) y antes
-        # de construir ninguna fila: `_track_list_item_body` recibe el
-        # resultado ya resuelto y no vuelve a preguntar, aunque el álbum
-        # tenga N pistas.
-        effective = await _load_effective_permissions(
-            permission_store, session, request_id, operation="catalog.album.get"
-        )
-        if isinstance(effective, JSONResponse):
-            return effective
-
-        # El estado del solicitante (like, en biblioteca) de todas las pistas del
-        # álbum, en una sola consulta por página y no una por fila; y si el álbum
-        # mismo está guardado, en la misma conexión.
-        album_track_ids = [track.id for track in detail.tracks]
-        try:
-            async with engine.connect() as connection:
-                user_states = await load_user_states(connection, session.user_id, album_track_ids)
-                saved_at = await saved_at_of_album(connection, session.user_id, album_id)
-                # Hecho del catálogo compartido (sin usuario): si es copia, su `browse_id`.
-                browse_id = (await browse_ids_by_album_id(connection, [album_id])).get(album_id)
-            # Todo lo que decide la disponibilidad de las filas, con la versión
-            # de «mis descargas», en una transacción nueva (spec m19 §1.2,
-            # ADR-0027 §4). Una sola consulta por lote (pasos 3 y 4 de
-            # ADR-0011 §10.2) con los `track_id` de **todas** las pistas del
-            # álbum, no una por fila; sin ella el servidor olvidaba la descarga
-            # propia en cuanto el cliente volvía a pedir el álbum.
-            async with versioned_read(engine, user_id=session.user_id) as (
-                versioned_connection,
-                version,
-            ):
-                own_acquisition_states = await read_own_track_acquisition_states_on(
-                    versioned_connection,
-                    user_id=session.user_id,
-                    track_ids=album_track_ids,
-                    progress_cache=progress_cache_of(request),
-                )
-                # M14: pick de identidad e items de lote propios de las pistas del
-                # álbum, y el lote del usuario sobre este álbum.
-                pending_pick_track_ids = await find_pending_track_ids(
-                    versioned_connection, user_id=session.user_id, track_ids=album_track_ids
-                )
-                own_batch_items = await find_own_live_items_by_track(
-                    versioned_connection, user_id=session.user_id, track_ids=album_track_ids
-                )
-                user_is_paused = bool(
-                    await read_is_paused(versioned_connection, user_id=session.user_id)
-                )
-                bulk_info = await load_list_bulk_info(
-                    versioned_connection, user_id=session.user_id, source=album_source(album_id)
-                )
-        except (OSError, SQLAlchemyError):
-            logger.error(
-                "catalog.album.get: base de datos no disponible al leer "
-                "el estado de biblioteca (request_id=%s)",
-                request_id,
-            )
-            return _database_unavailable_response(request_id)
-
-        try:
-            # Álbum fijado: `track.album` de cada fila es **este** álbum, no el más antiguo.
-            request_artwork = await load_artwork(
-                session,
-                track_ids=album_track_ids,
-                album_ids=[album_id],
-                pinned_album_id=album_id,
-            )
-        except DatabaseUnavailableError:
-            logger.error("catalog.album.get: carátulas no disponibles (request_id=%s)", request_id)
-            return _database_unavailable_response(request_id)
-
-        return JSONResponse(
-            status_code=200,
-            background=touch_task_of(artwork, request_artwork),
-            content={
-                "version": version,
-                **_album_detail_body(
-                    detail,
-                    permissions=effective.permissions,
-                    own_acquisition_states=own_acquisition_states,
-                    pending_pick_track_ids=pending_pick_track_ids,
-                    own_batch_items=own_batch_items,
-                    bulk_info=bulk_info,
-                    user_states=user_states,
-                    saved_at=saved_at,
-                    user_is_paused=user_is_paused,
-                    artwork=request_artwork,
-                    browse_id=browse_id,
-                ),
-            },
         )
 
     return router

@@ -77,6 +77,7 @@ from melora.interfaces.http.routes.admin_audit import build_admin_audit_router
 from melora.interfaces.http.routes.admin_settings import build_admin_settings_router
 from melora.interfaces.http.routes.reauth import build_reauth_router
 from melora.interfaces.http.artwork_serving import ArtworkServing
+from melora.interfaces.http.routes.albums import build_albums_router
 from melora.interfaces.http.routes.catalog import build_catalog_router
 from melora.media.artwork_backfill import ArtworkBackfill, ArtworkBackfillQueue, ArtworkBackfillStore
 from melora.media.artwork_refs import ArtworkRefs
@@ -793,6 +794,18 @@ def create_app(
             RefreshSessionRateLimiter(
                 limit_per_minute=load_track_rows_lookup_rate_limit_per_minute()
             ),
+            artwork=artwork_serving,
+            album_refresher=album_refresher,
+            album_refresh_max_age=timedelta(days=load_album_refresh_max_age_days()),
+        )
+    )
+    # D-262: la vista única de álbum (`GET /albums/{ref}`) elige entre catálogo, copia y YouTube Music.
+    app.include_router(
+        build_albums_router(
+            catalog_store,
+            permission_store,
+            app_engine,
+            external_search_service,
             artwork=artwork_serving,
             album_refresher=album_refresher,
             album_refresh_max_age=timedelta(days=load_album_refresh_max_age_days()),
