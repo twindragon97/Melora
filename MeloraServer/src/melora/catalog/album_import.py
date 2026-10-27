@@ -59,8 +59,8 @@ _INSERT_ALBUM_SQL = text(
     ":total_tracks, :release_year, :normalizer_version, now(), :artwork_id)"
 )
 _INSERT_PROVIDER_REF_SQL = text(
-    "INSERT INTO album_provider_ref (provider, external_id, album_id) "
-    "VALUES (:provider, :external_id, :album_id) "
+    "INSERT INTO album_provider_ref (provider, external_id, album_id, fetched_at) "
+    "VALUES (:provider, :external_id, :album_id, now()) "
     "ON CONFLICT (provider, external_id) DO NOTHING RETURNING album_id"
 )
 _SELECT_PROVIDER_REF_SQL = text(

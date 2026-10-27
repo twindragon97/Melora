@@ -127,9 +127,9 @@ async def test_happy_path_writes_every_table(app_engine: AsyncEngine, owner_engi
     assert row[6] >= 1
     assert await _rows(
         owner_engine,
-        "SELECT provider, external_id FROM album_provider_ref WHERE album_id = :id",
+        "SELECT provider, external_id, fetched_at IS NOT NULL FROM album_provider_ref WHERE album_id = :id",
         id=result.album_id,
-    ) == [(PROVIDER, "MPREb_happy")]
+    ) == [(PROVIDER, "MPREb_happy", True)]
     album_tracks = await _rows(
         owner_engine,
         "SELECT at.track_no, at.disc_no, at.provider_video_id, t.is_official_audio, t.title, "
