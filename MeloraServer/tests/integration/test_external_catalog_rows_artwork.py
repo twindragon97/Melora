@@ -88,7 +88,7 @@ async def test_album_externo_trae_caratula_en_filas_del_catalogo(test_db_env: Se
     response = await _get(app, headers, _album_path())
 
     assert response.status_code == 200
-    _check_rows(response.json()["tracks"], ids)
+    _check_rows(response.json()["items"], ids)
 
 
 async def test_top_tracks_del_artista_externo_traen_caratula_en_filas_del_catalogo(
@@ -124,7 +124,7 @@ async def test_pistas_del_proveedor_sin_miniatura_heredan_la_del_album(
     assert response.status_code == 200
     body = response.json()
     album_artwork = body["album"]["artwork"]
-    by_video = {row["video_id"]: row for row in body["tracks"]}
+    by_video = {row["video_id"]: row for row in body["items"]}
     inherited = by_video[_EXTERNAL]["artwork"]
     assert inherited["artwork_id"] == album_artwork["artwork_id"]
     assert inherited["inherited"] == "album"

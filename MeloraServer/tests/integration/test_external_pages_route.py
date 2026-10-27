@@ -209,7 +209,7 @@ async def _get(app: object, headers: dict[str, str], path: str) -> httpx.Respons
 
 
 def _album_path(browse_id: str = _ALBUM_ID) -> str:
-    return f"/api/v1/external/albums/{browse_id}"
+    return f"/api/v1/albums/ytm:{browse_id}"
 
 
 def _artist_path(browse_id: str = _ARTIST_ID) -> str:
@@ -338,7 +338,7 @@ _INVALID_ARTIST_IDS = [
 
 
 @pytest.mark.parametrize("browse_id", _INVALID_ALBUM_IDS)
-async def test_album_con_browse_id_invalido_da_422_sin_llamar_al_proveedor(
+async def test_album_con_browse_id_invalido_da_404_invalid_ref_sin_llamar_al_proveedor(
     test_db_env: Settings, browse_id: str
 ) -> None:
     provider = _FakeProvider(album=_album())
@@ -347,7 +347,8 @@ async def test_album_con_browse_id_invalido_da_422_sin_llamar_al_proveedor(
 
     response = await _get(app, headers, _album_path(browse_id))
 
-    assert response.status_code == 422
+    assert response.status_code == 404
+    assert response.json()["code"] == "album.invalid_ref"
     assert provider.calls == []
 
 
@@ -415,7 +416,9 @@ async def test_proveedor_caido_da_200_unavailable_con_cuerpo_vacio(
     artist = await _get(app, headers, _artist_path())
 
     assert album.status_code == 200
-    assert album.json() == {"album": None, "tracks": [], "external": {"status": "unavailable"}}
+    assert album.json()["album"] is None
+    assert album.json()["items"] == []
+    assert album.json()["external"] == {"status": "unavailable"}
     assert artist.status_code == 200
     assert artist.json() == {
         "artist": None,
@@ -452,7 +455,7 @@ async def test_pista_disponible_sale_como_fila_del_catalogo_una_vez_y_en_su_posi
     app = create_app(catalog_provider_factory=lambda: provider)
     _, headers = await _session(test_db_env, app)
 
-    album_rows = (await _get(app, headers, _album_path())).json()["tracks"]
+    album_rows = (await _get(app, headers, _album_path())).json()["items"]
     artist_rows = (await _get(app, headers, _artist_path())).json()["top_tracks"]
 
     for rows in (album_rows, artist_rows):
@@ -480,7 +483,7 @@ async def test_pista_ajena_con_recording_y_sin_audio_sale_externa_sin_track_id(
     app = create_app(catalog_provider_factory=lambda: provider)
     _, headers = await _session(test_db_env, app)
 
-    album_rows = (await _get(app, headers, _album_path())).json()["tracks"]
+    album_rows = (await _get(app, headers, _album_path())).json()["items"]
     artist_rows = (await _get(app, headers, _artist_path())).json()["top_tracks"]
 
     for rows in (album_rows, artist_rows):
@@ -502,7 +505,7 @@ async def test_un_video_type_no_permitido_o_ausente_no_sale(test_db_env: Setting
     app = create_app(catalog_provider_factory=lambda: provider)
     _, headers = await _session(test_db_env, app)
 
-    album_rows = (await _get(app, headers, _album_path())).json()["tracks"]
+    album_rows = (await _get(app, headers, _album_path())).json()["items"]
     artist_rows = (await _get(app, headers, _artist_path())).json()["top_tracks"]
 
     for rows in (album_rows, artist_rows):
@@ -537,7 +540,7 @@ async def test_pista_descargando_sale_del_catalogo_solo_para_su_solicitante(
 
     await _seed(test_db_env, fill)
 
-    for path, key in ((_album_path(), "tracks"), (_artist_path(), "top_tracks")):
+    for path, key in ((_album_path(), "items"), (_artist_path(), "top_tracks")):
         rows_a = (await _get(app, headers_a, path)).json()[key]
         rows_b = (await _get(app, headers_b, path)).json()[key]
 
@@ -623,13 +626,14 @@ async def test_album_devuelve_su_cabecera(test_db_env: Settings) -> None:
 
     body = (await _get(app, headers, _album_path())).json()
 
-    assert body["album"] == {
-        "browse_id": _ALBUM_ID,
-        "title": "Disco Externo",
-        "artists": ["Grupo Externo"],
-        "year": 2020,
-        "artwork": None,  # M27: siempre presente; sin imagen del proveedor, null.
-    }
+    assert body["source"] == "youtube_music"
+    assert body["album"]["canonical_ref"] == f"ytm:{_ALBUM_ID}"
+    assert body["album"]["browse_id"] == _ALBUM_ID
+    assert body["album"]["title"] == "Disco Externo"
+    assert body["album"]["artists"] == [{"id": None, "browse_id": None, "name": "Grupo Externo"}]
+    assert body["album"]["year"] == 2020
+    assert body["album"]["artwork"] is None  # M27: siempre presente; sin imagen, null.
+    assert body["external"]["status"] == "ok"
 
 
 # --- 10. Sin sesión ---------------------------------------------------------
@@ -671,7 +675,7 @@ async def test_la_fila_local_trae_el_like_del_solicitante_y_la_externa_no_trae_e
         f"INSERT INTO track_like (user_id, track_id) VALUES ('{liker_id}', '{ids['local']}')",
     )
 
-    for path, key in ((_album_path(), "tracks"), (_artist_path(), "top_tracks")):
+    for path, key in ((_album_path(), "items"), (_artist_path(), "top_tracks")):
         mine = (await _get(app, liker_headers, path)).json()[key]
         theirs = (await _get(app, stranger_headers, path)).json()[key]
         assert mine[1]["user_state"]["is_liked"] is True
@@ -696,7 +700,7 @@ async def test_la_fila_del_catalogo_lleva_el_video_id_que_la_pagina_encontro(
     app = create_app(catalog_provider_factory=lambda: provider)
     _, headers = await _session(test_db_env, app)
 
-    album_row = (await _get(app, headers, _album_path())).json()["tracks"][0]
+    album_row = (await _get(app, headers, _album_path())).json()["items"][0]
     artist_row = (await _get(app, headers, _artist_path())).json()["top_tracks"][0]
 
     assert album_row["video_id"] == "vid-local"

@@ -227,10 +227,10 @@ async def test_el_videoclip_del_album_sale_como_fila_del_catalogo_por_su_version
     headers = await _session(test_db_env, app)
 
     async with _client(app) as client:
-        response = await client.get(f"/api/v1/external/albums/{_ALBUM_ID}", headers=headers)
+        response = await client.get(f"/api/v1/albums/ytm:{_ALBUM_ID}", headers=headers)
 
     assert response.status_code == 200, response.text
-    rows = response.json()["tracks"]
+    rows = response.json()["items"]
     assert provider.audio_calls == [_AUDIO_PLAYLIST_ID]
     assert len(rows) == 2
     assert rows[0]["track_id"] == str(track_id)

@@ -411,7 +411,7 @@ async def test_copia_existente_se_guarda_sin_downloads_request(test_db_env: Sett
 
 
 def _page(browse_id: str) -> str:
-    return f"/api/v1/external/albums/{browse_id}"
+    return f"/api/v1/albums/ytm:{browse_id}"
 
 
 async def test_pagina_externa_guardado_y_no_guardado(test_db_env: Settings) -> None:
@@ -428,15 +428,16 @@ async def test_pagina_externa_guardado_y_no_guardado(test_db_env: Settings) -> N
     assert other["user_state"] == {"is_saved": False, "saved_at": None}
 
 
-async def test_pagina_externa_degradada_no_lleva_user_state(test_db_env: Settings) -> None:
+async def test_pagina_externa_degradada_lleva_user_state_neutro(test_db_env: Settings) -> None:
     app = _app(_Provider(error=UpstreamUnavailable("x")))
     _, headers = await _session(test_db_env, app)
 
     page = (await _call(app, "GET", _page(_album_id("a")), headers)).json()
 
     assert page["album"] is None
-    assert "user_state" not in page
-    assert "available_actions" not in page
+    assert page["items"] == []
+    assert page["available_actions"] == []
+    assert page["user_state"] == {"is_saved": False, "saved_at": None}
 
 
 async def test_pagina_externa_sin_permiso_no_anuncia_save_album(test_db_env: Settings) -> None:
@@ -524,8 +525,8 @@ async def test_copia_recien_importada_sin_audio_muestra_todas_las_posiciones_en_
 
     page = await _copy_page(app, headers)
 
-    assert [row["video_id"] for row in page["tracks"]] == _VIDEO_IDS
-    assert [row["item_id"] for row in page["tracks"]] == [
+    assert [row["video_id"] for row in page["items"]] == _VIDEO_IDS
+    assert [row["item_id"] for row in page["items"]] == [
         "external-album-1", "external-album-2", "external-album-3"
     ]
 
@@ -546,7 +547,7 @@ async def test_pagina_desde_la_copia_no_llama_al_proveedor_y_lleva_el_album(
     assert page["album"]["album_id"] == put.json()["album_id"]
     assert page["album"]["browse_id"] == _album_id("a")
     assert page["album"]["year"] == 2020
-    assert page["album"]["artists"] == ["Artista Uno"]
+    assert [a["name"] for a in page["album"]["artists"]] == ["Artista Uno"]
 
 
 async def test_posicion_marcada_sale_no_disponible_y_sin_descarga_y_sin_fecha(
@@ -557,7 +558,7 @@ async def test_posicion_marcada_sale_no_disponible_y_sin_descarga_y_sin_fecha(
     _, headers = await _session(test_db_env, app)
     await _put(app, headers)
     before = await _copy_page(app, headers)
-    assert all("download" in row["available_actions"] for row in before["tracks"])
+    assert all("download" in row["available_actions"] for row in before["items"])
     await _owner(
         test_db_env,
         "UPDATE album_track SET upstream_missing_since = now() WHERE track_no = 2",
@@ -566,10 +567,10 @@ async def test_posicion_marcada_sale_no_disponible_y_sin_descarga_y_sin_fecha(
     response = await _call(app, "GET", _page(_album_id("a")), headers)
     page = response.json()
 
-    marked = page["tracks"][1]
+    marked = page["items"][1]
     assert marked["upstream"] == {"available": False}
     assert "download" not in marked["available_actions"]
-    for other in (page["tracks"][0], page["tracks"][2]):
+    for other in (page["items"][0], page["items"][2]):
         assert "upstream" not in other
         assert "download" in other["available_actions"]
     year_month = (await _owner(test_db_env, "SELECT to_char(now(), 'YYYY-MM')"))[0][0]
@@ -593,7 +594,7 @@ async def test_resumen_de_la_copia_excluye_la_posicion_marcada_sin_audio(
 
     page = await _copy_page(app, headers)
 
-    assert len(page["tracks"]) == 3
+    assert len(page["items"]) == 3
     assert page["download_summary"]["total"] == 2
     assert page["download_summary"]["available"] == 0
 
@@ -633,8 +634,8 @@ async def test_guardado_con_copia_es_por_usuario_y_cuenta_la_fila_heredada(
     assert page_a["user_state"]["is_saved"] is True
     assert page_b["user_state"] == {"is_saved": False, "saved_at": None}
     assert page_c["user_state"]["is_saved"] is True
-    assert [r["video_id"] for r in page_b["tracks"]] == _VIDEO_IDS
-    assert [r["video_id"] for r in page_a["tracks"]] == _VIDEO_IDS
+    assert [r["video_id"] for r in page_b["items"]] == _VIDEO_IDS
+    assert [r["video_id"] for r in page_a["items"]] == _VIDEO_IDS
 
 
 async def test_guardar_se_ofrece_con_copia_sin_downloads_request_y_sin_copia_no(

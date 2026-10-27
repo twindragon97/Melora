@@ -84,7 +84,7 @@ async def test_la_fila_es_la_misma_que_la_de_la_pagina_del_album(test_db_env: Se
         f"INSERT INTO track_like (user_id, track_id) VALUES ('{liker_id}', '{ids['visible']}')",
     )
 
-    page_row = (await _get(app, headers, _album_path())).json()["tracks"][0]
+    page_row = (await _get(app, headers, _album_path())).json()["items"][0]
     calls_after_page = list(provider.calls)
     lookup_row = (await _lookup(app, headers, {"video_ids": [_VISIBLE]})).json()["rows"][_VISIBLE]
 

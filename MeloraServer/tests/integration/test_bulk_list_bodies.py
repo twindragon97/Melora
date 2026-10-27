@@ -279,7 +279,7 @@ async def test_album_externo_filas_del_proveedor_en_matching_sin_clave_track(
     try:
         user, headers = await _user(test_db_env, app)
         _, headers_b = await _user(test_db_env, app)
-        path = f"/api/v1/external/albums/{_BROWSE_ID}"
+        path = f"/api/v1/albums/ytm:{_BROWSE_ID}"
         before = await _body(app, headers, path)
         assert before["track_list"]["kind"] == "external_album"
         assert before["download_summary"]["total"] == 3
@@ -301,7 +301,7 @@ async def test_album_externo_filas_del_proveedor_en_matching_sin_clave_track(
         assert body["download_summary"]["total"] == 3
         assert set(body["download_summary"]) == _SUMMARY_KEYS
         assert body["active_bulk"]["id"] == str(created.bulk.id)
-        rows = body["tracks"]
+        rows = body["items"]
         assert len(rows) == 3
         for row in rows:
             assert "track" not in row, row
@@ -309,7 +309,7 @@ async def test_album_externo_filas_del_proveedor_en_matching_sin_clave_track(
 
         other = await _body(app, headers_b, path)
         assert other["active_bulk"] is None
-        assert all(row["download_state"] != "matching" for row in other["tracks"])
+        assert all(row["download_state"] != "matching" for row in other["items"])
     finally:
         await services.dispose()
 
