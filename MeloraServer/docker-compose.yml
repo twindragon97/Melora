@@ -156,6 +156,9 @@ services:
       # Tope diario de Downloads sobre resultados externos por usuario (M7 S16,
       # ADR-0020 6.2). Vacío = 100; mínimo 1.
       MELORA_SEARCH_RESULT_DAILY_CAP: ${MELORA_SEARCH_RESULT_DAILY_CAP:-}
+      # Tope diario de álbumes externos copiados al catálogo al guardarlos, por
+      # usuario (D-257). Vacío = 20; mínimo 1.
+      MELORA_ALBUM_IMPORT_DAILY_CAP: ${MELORA_ALBUM_IMPORT_DAILY_CAP:-}
       # Escucha de avisos en tiempo real (M19 S6b), solo en `api`. Vacío = activada.
       MELORA_REALTIME_ENABLED: ${MELORA_REALTIME_ENABLED:-}
       # Drenador de lotes (M14 S5c), solo en `api`. Vacío = el defecto del

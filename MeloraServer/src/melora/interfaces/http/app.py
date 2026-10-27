@@ -126,6 +126,7 @@ from melora.interfaces.http.routes.external_library import build_external_librar
 from melora.interfaces.http.routes.external_pages import build_external_pages_router
 from melora.platform.config import (
     load_acquisition_settings,
+    load_album_import_daily_cap,
     load_artwork_dev_fetch_delay_seconds,
     load_artwork_root,
     load_artwork_storage_limits,
@@ -707,6 +708,7 @@ def create_app(
             external_search_service,
             artwork=artwork_serving,
             artwork_backfill=artwork_backfill_queue,
+            album_import_daily_cap=load_album_import_daily_cap(),
         )
     )
     # M8 S3. Limitador propio por usuario: no comparte contador con ninguna otra ruta.

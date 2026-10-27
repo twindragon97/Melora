@@ -19,12 +19,14 @@ Limitado es 429 `external.rate_limited`; inexistente, caído o roto es 503
 `provider_unavailable` y no se escribe nada. El `browse_id` no va a ningún
 registro propio.
 
-`/external-albums` es el gemelo (§7.13): mismo contrato, `browse_id` validado con
-`is_album_browse_id`, y el servidor lee titulo y primer artista de la pagina
-externa del album (`fetch_album`). El titulo fuera de 1..500 es una respuesta
-rota (503); el artista ausente, vacio o de mas de 500 queda como `NULL`, porque
-es un dato accesorio y no debe impedir guardar. `fetch_album` no distingue un
-album inexistente de un proveedor caido: ambos son 503, no el 404 de §7.13.
+`/external-albums` (D-257, `saved-album-import.md` §2): `PUT` guarda el album **copiandolo al
+catalogo** compartido. Si la copia ya existe (`album_provider_ref`) basta `library.manage.own`:
+sin proveedor ni tope. Crearla exige ademas `downloads.request` (403), lee el album del proveedor
+fuera de transaccion y la importa y guarda en una sola (`import_and_save`, con tope diario).
+Responde 200 `{"saved_at", "album_id"}`; limitado 429, caido o sustitucion fallida 503,
+inexistente 404, no importable 422 `library.album_not_importable`, tope 429
+`catalog.album_import_daily_cap`. `DELETE` quita el guardado del usuario (y su fila antigua de
+`saved_external_album`); la copia del catalogo no se borra. `GET` sigue listando las filas antiguas.
 
 Las filas llevan `catalog_artist_id` si el canal es un artista del catalogo
 (identidad, S25; una consulta por pagina) y `null` si no; dejar de seguir borra
@@ -43,6 +45,11 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from melora.catalog.album_import import (
+    AlbumNotImportableError,
+    AlbumProviderUnavailableError,
+    plan_album_import,
+)
 from melora.catalog.artist_identity import resolve_catalog_artists
 from melora.identity.permissions import Permission
 from melora.identity.session_validation import AuthenticatedSession
@@ -50,6 +57,7 @@ from melora.interfaces.http.artwork_serving import ArtworkServing, RequestArtwor
 from melora.media.artwork_backfill import ArtworkBackfillQueue, BackfillEntity
 from melora.media.artwork_virtual import VirtualArtworkKind
 from melora.interfaces.http.authentication import require_session
+from melora.interfaces.http.authorization import require_permission
 from melora.interfaces.http.capability import requires_permission, requires_session_only
 from melora.interfaces.http.external_search import ExternalSearchService, ExternalStatus
 from melora.interfaces.http.follow_identity import unfollow_external_identity
@@ -65,20 +73,27 @@ from melora.library.followed_external_artist_store import (
     list_followed_external_artists,
     put_external_follow,
 )
+from melora.library.external_album_save import (
+    DEFAULT_ALBUM_IMPORT_DAILY_CAP,
+    AlbumImportDailyCapReachedError,
+    SaveResult,
+    find_imported_album,
+    import_and_save,
+    save_existing,
+)
+from melora.library.saved_album_store import delete_saved_album
 from melora.library.saved_external_album_store import (
     DEFAULT_SAVED_EXTERNAL_ALBUMS_LIMIT,
     MAX_SAVED_EXTERNAL_ALBUMS_LIMIT,
     SavedExternalAlbum,
     delete_external_save,
     list_saved_external_albums,
-    put_external_save,
-    saved_at_of_external_album,
 )
 from melora.platform.errors import DatabaseUnavailableError
 from melora.platform.pagination import InvalidCursorError, encode_cursor
 from melora.platform.timestamps import format_contract_timestamp
 from melora.providers.artwork_url import ArtworkKind
-from melora.providers.catalog import ArtistRef, ImageRef
+from melora.providers.catalog import ImageRef
 from melora.providers.catalog import is_album_browse_id
 from melora.providers.youtube_music import is_artist_browse_id
 
@@ -88,11 +103,11 @@ EXTERNAL_ARTISTS_PATH = "/api/v1/me/library/external-artists"
 EXTERNAL_ALBUMS_PATH = "/api/v1/me/library/external-albums"
 #: Misma cota que `CHECK (char_length(name) BETWEEN 1 AND 500)` de `0029`.
 MAX_EXTERNAL_ARTIST_NAME_LENGTH = 500
-#: Misma cota para `title` y `artist_name` de `saved_external_album`.
-MAX_EXTERNAL_ALBUM_TEXT_LENGTH = 500
 #: `fetch_artist` no devuelve el tiempo de espera del cupo del proveedor.
 PROVIDER_RETRY_AFTER_S = 60
 _ARTIST_UNAVAILABLE_DETAIL = "No se pudo leer el artista en el proveedor."
+#: Misma espera que el bloqueo de crear lista: pasada, la peticion falla con 503 en vez de colgarse.
+ALBUM_IMPORT_LOCK_TIMEOUT_MS = 5000
 _ALBUM_UNAVAILABLE_DETAIL = "No se pudo leer el álbum en el proveedor."
 
 BrowseIdQuery = Annotated[str, Query(alias="browse_id")]
@@ -162,14 +177,6 @@ async def _source_artwork_id(
     return await artwork.register_source(images, kind)
 
 
-def _album_artist_name(artists: tuple[ArtistRef, ...]) -> str | None:
-    """Nombre del primer artista; `None` si falta, esta vacio o no cabe en el `CHECK`."""
-    if not artists:
-        return None
-    name = artists[0].name.strip()
-    return name if 1 <= len(name) <= MAX_EXTERNAL_ALBUM_TEXT_LENGTH else None
-
-
 def _invalid_response(request_id: str | None, detail: str) -> JSONResponse:
     return problem_response(
         status_code=422,
@@ -215,13 +222,25 @@ def build_external_library_router(
     external_search: ExternalSearchService,
     artwork: ArtworkServing | None = None,
     artwork_backfill: ArtworkBackfillQueue | None = None,
+    album_import_daily_cap: int = DEFAULT_ALBUM_IMPORT_DAILY_CAP,
 ) -> APIRouter:
     """`write_rate_limiter` es el de `build_library_router`; `external_search`, el de la búsqueda.
 
     `artwork` (M27 S9b): sin él `artwork_id` queda `NULL` al escribir y las filas salen con `null`.
     `artwork_backfill` (S-bf2): las filas servidas sin `artwork_id` se encolan para resolverse.
+    `album_import_daily_cap` (D-257): albumes creados por usuario y 24 h en `PUT /external-albums`.
     """
     router = APIRouter()
+    require_downloads_request = require_permission(Permission.DOWNLOADS_REQUEST)
+
+    def _saved_album_response(result: SaveResult) -> JSONResponse:
+        return JSONResponse(
+            status_code=200,
+            content={
+                "saved_at": format_contract_timestamp(result.saved_at),
+                "album_id": str(result.album_id),
+            },
+        )
 
     async def load_artwork(
         session: AuthenticatedSession,
@@ -440,43 +459,75 @@ def build_external_library_router(
             return rejected
         try:
             async with engine.connect() as connection:
-                saved_at = await saved_at_of_external_album(connection, session.user_id, browse_id)
+                existing_album_id = await find_imported_album(connection, browse_id)
+            if existing_album_id is not None:
+                # Copia ya hecha: no hay proveedor ni tope, y basta `library.manage.own`.
+                result = await save_existing(
+                    engine, user_id=session.user_id, album_id=existing_album_id
+                )
+                return _saved_album_response(result)
         except (OSError, SQLAlchemyError, DatabaseUnavailableError):
             logger.error("library: base de datos no disponible (request_id=%s)", request_id)
             return database_unavailable_response(request_id)
-        if saved_at is None:
-            fetched = await external_search.fetch_album(
-                user_id=session.user_id, browse_id=browse_id
+        # Crear la copia escribe en el catalogo compartido: exige ademas `downloads.request`
+        # (ADR-0020). Si falta, `PermissionDeniedError` sale como 403 por los manejadores.
+        await require_downloads_request(request, session)
+        fetched = await external_search.fetch_album(user_id=session.user_id, browse_id=browse_id)
+        if fetched.status is ExternalStatus.RATE_LIMITED:
+            return _throttled_response(
+                request_id,
+                "external.rate_limited",
+                "El proveedor está limitado. Inténtalo de nuevo en un momento.",
+                PROVIDER_RETRY_AFTER_S,
             )
-            if fetched.status is ExternalStatus.RATE_LIMITED:
-                return _throttled_response(
-                    request_id,
-                    "external.rate_limited",
-                    "El proveedor está limitado. Inténtalo de nuevo en un momento.",
-                    PROVIDER_RETRY_AFTER_S,
-                )
-            album = fetched.album
-            title = album.title.strip() if album is not None else ""
-            # Un titulo vacio o fuera de la cota del `CHECK` es una respuesta rota.
-            if album is None or not 1 <= len(title) <= MAX_EXTERNAL_ALBUM_TEXT_LENGTH:
-                return _provider_unavailable_response(request_id, _ALBUM_UNAVAILABLE_DETAIL)
-            try:
-                artwork_id = await _source_artwork_id(artwork, album.images, "cover")
-                async with engine.begin() as connection:
-                    saved_at = await put_external_save(
-                        connection,
-                        session.user_id,
-                        browse_id,
-                        title,
-                        _album_artist_name(album.artists),
-                        artwork_id=artwork_id,
-                    )
-            except (OSError, SQLAlchemyError, DatabaseUnavailableError):
-                logger.error("library: base de datos no disponible (request_id=%s)", request_id)
-                return database_unavailable_response(request_id)
-        return JSONResponse(
-            status_code=200, content={"saved_at": format_contract_timestamp(saved_at)}
-        )
+        if fetched.status is ExternalStatus.NOT_FOUND:
+            return problem_response(
+                status_code=404,
+                title="No encontrado",
+                code="not_found",
+                detail="El álbum no existe en el proveedor.",
+                request_id=request_id,
+            )
+        if fetched.album is None:
+            return _provider_unavailable_response(request_id, _ALBUM_UNAVAILABLE_DETAIL)
+        try:
+            plan = plan_album_import(
+                fetched.album, audio_versions_resolved=fetched.audio_versions_resolved
+            )
+        except AlbumNotImportableError:
+            return problem_response(
+                status_code=422,
+                title="Álbum no importable",
+                code="library.album_not_importable",
+                detail="Este álbum no se puede guardar en la biblioteca.",
+                request_id=request_id,
+            )
+        except AlbumProviderUnavailableError:
+            return _provider_unavailable_response(request_id, _ALBUM_UNAVAILABLE_DETAIL)
+        try:
+            artwork_id = await _source_artwork_id(artwork, fetched.album.images, "cover")
+            result = await import_and_save(
+                engine,
+                user_id=session.user_id,
+                session_id=session.session_id,
+                plan=plan,
+                artwork_id=artwork_id,
+                daily_cap=album_import_daily_cap,
+                lock_timeout_ms=ALBUM_IMPORT_LOCK_TIMEOUT_MS,
+            )
+        except AlbumImportDailyCapReachedError as exc:
+            return problem_response(
+                status_code=exc.http_status,
+                title="Tope diario alcanzado",
+                code=exc.code,
+                detail="Has alcanzado el límite diario de álbumes importados.",
+                request_id=request_id,
+                extra={"limit": exc.limit},
+            )
+        except (OSError, SQLAlchemyError, DatabaseUnavailableError):
+            logger.error("library: base de datos no disponible (request_id=%s)", request_id)
+            return database_unavailable_response(request_id)
+        return _saved_album_response(result)
 
     @router.delete(
         EXTERNAL_ALBUMS_PATH,
@@ -494,6 +545,10 @@ def build_external_library_router(
             return rejected
         try:
             async with engine.begin() as connection:
+                album_id = await find_imported_album(connection, browse_id)
+                if album_id is not None:
+                    await delete_saved_album(connection, session.user_id, album_id)
+                # Filas anteriores a la copia (R9); la copia del catalogo no se borra nunca.
                 await delete_external_save(connection, session.user_id, browse_id)
         except (OSError, SQLAlchemyError, DatabaseUnavailableError):
             logger.error("library: base de datos no disponible (request_id=%s)", request_id)

@@ -38,6 +38,9 @@ from melora.platform.errors import MeloraError
 
 ALBUM_IMPORT_PROVIDER = "youtube_music"
 
+#: Álbumes creados por usuario y 24 h (D-257); `MELORA_ALBUM_IMPORT_DAILY_CAP` lo cambia.
+DEFAULT_ALBUM_IMPORT_DAILY_CAP = 20
+
 ALBUM_IMPORT_DAILY_CAP_ERROR_CODE = "catalog.album_import_daily_cap"
 ALBUM_IMPORT_DAILY_CAP_HTTP_STATUS = 429
 

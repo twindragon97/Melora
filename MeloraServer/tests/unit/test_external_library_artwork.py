@@ -27,6 +27,7 @@ from melora.interfaces.http.external_search import ExternalStatus, FetchedAlbum,
 from melora.interfaces.http.refresh_session_rate_limit import RefreshSessionRateLimiter
 from melora.interfaces.http.routes import external_library as module
 from melora.library.followed_external_artist_store import FollowedExternalArtist
+from melora.library.external_album_save import SaveResult
 from melora.library.saved_external_album_store import SavedExternalAlbum
 from melora.media.artwork_refs import ArtworkRef
 from melora.providers.artwork_url import canonical_source_url
@@ -60,7 +61,8 @@ class _Engine:
 class _PermissionStore:
     async def load(self, user_id, role):  # type: ignore[no-untyped-def]
         return EffectivePermissions(
-            permissions=frozenset({Permission.LIBRARY_MANAGE_OWN}), version=1
+            permissions=frozenset({Permission.LIBRARY_MANAGE_OWN, Permission.DOWNLOADS_REQUEST}),
+            version=1,
         )
 
 
@@ -133,11 +135,15 @@ def world(monkeypatch: pytest.MonkeyPatch) -> _World:
     async def none_found(connection, user_id, browse_id):  # type: ignore[no-untyped-def]
         return None
 
-    async def put_save(  # type: ignore[no-untyped-def]
-        connection, user_id, browse_id, title, artist_name, artwork_id=None
-    ):
-        state.written[browse_id] = artwork_id
-        return _SAVED_AT
+    async def no_copy(connection, browse_id):  # type: ignore[no-untyped-def]
+        return None
+
+    def plan(album, *, audio_versions_resolved):  # type: ignore[no-untyped-def]
+        return object()
+
+    async def import_save(engine, *, artwork_id, **kwargs):  # type: ignore[no-untyped-def]
+        state.written[_ALBUM_ID] = artwork_id
+        return SaveResult(album_id=uuid.uuid4(), saved_at=_SAVED_AT)
 
     async def put_follow(connection, user_id, browse_id, name, artwork_id=None):  # type: ignore[no-untyped-def]
         state.written[browse_id] = artwork_id
@@ -152,9 +158,10 @@ def world(monkeypatch: pytest.MonkeyPatch) -> _World:
     async def no_catalog_artists(connection, browse_ids):  # type: ignore[no-untyped-def]
         return {}
 
-    monkeypatch.setattr(module, "saved_at_of_external_album", none_found)
     monkeypatch.setattr(module, "followed_at_of_external_artist", none_found)
-    monkeypatch.setattr(module, "put_external_save", put_save)
+    monkeypatch.setattr(module, "find_imported_album", no_copy)
+    monkeypatch.setattr(module, "plan_album_import", plan)
+    monkeypatch.setattr(module, "import_and_save", import_save)
     monkeypatch.setattr(module, "put_external_follow", put_follow)
     monkeypatch.setattr(module, "list_saved_external_albums", list_albums)
     monkeypatch.setattr(module, "list_followed_external_artists", list_artists)

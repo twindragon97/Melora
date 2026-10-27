@@ -1455,6 +1455,25 @@ def load_search_result_daily_cap() -> int:
     )
 
 
+# --- Tope diario de albumes importados al guardar (D-257) ---------------------
+ALBUM_IMPORT_DAILY_CAP_ENV = f"{_ENV_PREFIX}ALBUM_IMPORT_DAILY_CAP"
+
+
+def load_album_import_daily_cap() -> int:
+    """Albumes que un usuario puede crear en el catalogo por 24 h al guardar uno externo.
+
+    Defecto 20 y minimo 1: no hay «sin tope» por omision.
+    """
+    from melora.library.external_album_save import DEFAULT_ALBUM_IMPORT_DAILY_CAP
+
+    load_dotenv_into_environ()
+    return parse_int_env(
+        ALBUM_IMPORT_DAILY_CAP_ENV,
+        _optional(ALBUM_IMPORT_DAILY_CAP_ENV, str(DEFAULT_ALBUM_IMPORT_DAILY_CAP)),
+        minimum=1,
+    )
+
+
 # --- Tope del cuerpo de las peticiones (M7, hallazgo H3) ----------------------
 MAX_REQUEST_BODY_BYTES_ENV = f"{_ENV_PREFIX}MAX_REQUEST_BODY_BYTES"
 
