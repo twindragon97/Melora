@@ -568,3 +568,33 @@ async def test_fila_sin_provider_video_id_no_rompe_el_refresco(world: _World) ->
         (2, "copyvid0002"),
         (3, None),
     ]
+
+
+async def test_posicion_nueva_que_resuelve_a_la_pista_de_una_fila_sin_video_id_se_omite(
+    world: _World,
+) -> None:
+    await _create_copy(world, _album((1, 2, 3)))
+    # La fila 3 pierde su video_id y su grabacion pasa al video 4: el video 4, nuevo para el
+    # plan, resuelve a una pista que ya esta en el album pero que el plan no conoce.
+    await _owner(
+        world.settings, "UPDATE album_track SET provider_video_id = NULL WHERE track_no = 3"
+    )
+    await _owner(
+        world.settings,
+        "UPDATE track_recording SET video_id = :new WHERE video_id = :old",
+        {"new": _V4, "old": _V3},
+    )
+    world.provider._albums[_BROWSE] = _album((1, 2, 4))
+    await world.age()
+
+    result = await world.refresh()
+
+    assert result.status is RefreshRunStatus.APPLIED
+    assert await _count(world.settings, "album_track") == 3
+    # La posicion nueva se omite, pero su numero cuenta: la fila sin video_id va detras (4).
+    assert (await world.ref())["fetched_at"] is not None
+    assert [(no, video_id) for no, video_id, _ in await world.positions()] == [
+        (1, _V1),
+        (2, _V2),
+        (4, None),
+    ]

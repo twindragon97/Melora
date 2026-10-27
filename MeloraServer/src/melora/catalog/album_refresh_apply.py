@@ -77,6 +77,7 @@ _INSERT_ALBUM_TRACK_SQL = text(
     "INSERT INTO album_track (album_id, track_id, disc_no, track_no, provider_video_id) "
     "VALUES (:album_id, :track_id, :disc_no, :track_no, :provider_video_id)"
 )
+_ALBUM_TRACK_IDS_SQL = text("SELECT track_id FROM album_track WHERE album_id = :album_id")
 _UPDATE_TOTAL_TRACKS_SQL = text("UPDATE album SET total_tracks = :total_tracks WHERE id = :album_id")
 # Las filas que el plan no conoce (sin `provider_video_id`) siguen desplazadas: van al final,
 # en su orden, para que no se queden en `track_no + 10000` ni crezcan en cada refresco.
@@ -163,8 +164,11 @@ async def _apply_merge(
     await connection.execute(_SHIFT_POSITIONS_SQL, {"album_id": album_id, "shift": _SHIFT})
 
     # Una posición nueva puede resolver a una pista que ya está en el álbum, incluso a una
-    # que una entrada existente más adelante va a renumerar: se siembra con todas.
-    track_ids_in_album = {e.track_id for e in decision.entries if isinstance(e, ExistingEntry)}
+    # que una entrada existente más adelante va a renumerar o a una fila sin `provider_video_id`
+    # que el plan no conoce: se siembra con todas las del álbum, leídas tras el `FOR UPDATE`.
+    track_ids_in_album = set(
+        (await connection.execute(_ALBUM_TRACK_IDS_SQL, {"album_id": album_id})).scalars().all()
+    )
     written = created = reused = duplicates = 0
     for entry in decision.entries:
         if isinstance(entry, ExistingEntry):

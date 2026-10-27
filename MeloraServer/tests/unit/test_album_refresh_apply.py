@@ -58,14 +58,26 @@ class _Rows:
     def one_or_none(self) -> object:
         return self._row
 
+    def scalars(self) -> _Rows:
+        return self
+
+    def all(self) -> list[uuid.UUID]:
+        return list(self._row)  # type: ignore[call-overload]
+
 
 class _Connection:
-    def __init__(self, claimed_until: datetime | None) -> None:
+    def __init__(
+        self, claimed_until: datetime | None, album_track_ids: tuple[uuid.UUID, ...] = ()
+    ) -> None:
         self.calls: list[tuple[object, dict[str, Any]]] = []
         self._ref = SimpleNamespace(album_id=_ALBUM, refresh_claimed_until=claimed_until)
+        # Las pistas del álbum que el plan no conoce (filas sin `provider_video_id`).
+        self._album_track_ids = album_track_ids
 
     async def execute(self, statement: object, params: dict[str, Any]) -> _Rows:
         self.calls.append((statement, params))
+        if statement is module._ALBUM_TRACK_IDS_SQL:
+            return _Rows(self._album_track_ids)
         return _Rows(self._ref if statement is module._LOCK_REF_SQL else None)
 
     def statements(self) -> list[object]:
@@ -250,7 +262,7 @@ async def test_apply_writes_metadata_artwork_total_and_releases_the_reservation(
 async def test_a_new_position_that_resolves_to_a_track_already_in_the_album_is_skipped(
     audited: list[Any],
 ) -> None:
-    connection = _Connection(_MINE)
+    connection = _Connection(_MINE, album_track_ids=(_NEW_TRACK,))
     entries = (
         ExistingEntry(track_no=1, track_id=_NEW_TRACK, is_missing=False),
         NewEntry(track_no=2, position=_POSITION),
@@ -263,6 +275,20 @@ async def test_a_new_position_that_resolves_to_a_track_already_in_the_album_is_s
     assert connection.params_of(module._UPDATE_TOTAL_TRACKS_SQL) == [
         {"album_id": _ALBUM, "total_tracks": 1}
     ]
+    assert audited[0].change_summary.as_json()["duplicates_skipped_count"] == 1
+
+
+async def test_a_new_position_that_resolves_to_an_unplanned_album_track_is_skipped(
+    audited: list[Any],
+) -> None:
+    # La pista ya está en el álbum pero el plan no la conoce (fila sin `provider_video_id`).
+    connection = _Connection(_MINE, album_track_ids=(_NEW_TRACK,))
+    entries = (NewEntry(track_no=1, position=_POSITION),)
+
+    result = await _run(connection, _apply_decision(*entries))
+
+    assert result.duplicates_skipped == 1
+    assert connection.params_of(module._INSERT_ALBUM_TRACK_SQL) == []
     assert audited[0].change_summary.as_json()["duplicates_skipped_count"] == 1
 
 
