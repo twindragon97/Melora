@@ -4282,3 +4282,10 @@ Completa D-257, con las preguntas de `saved-album-import.md` §9:
 El owner aprueba `docs/specifications/saved-album-import.md` (revisada y auditada como diseño) y responde A8: sí se
 convierten los 4 álbumes guardados actuales, aceptando que cualquier usuario podrá ver que «alguien» del servidor los
 guardó (no quién).
+
+### D-260 · «Descargar todo» desde una copia no gasta el límite de resultados de búsqueda (2026-10-27, decidida)
+
+La auditoría de la corrección de álbumes guardados señaló que el lote construido desde la copia trata sus canciones como
+del catálogo y no gasta el límite diario de 100 descargas de resultados de búsqueda. El owner decide **dejarlo así**: el
+freno es el tope de 20 álbumes nuevos al día (`MELORA_ALBUM_IMPORT_DAILY_CAP`) más la cuota de descargas activas, igual
+que un álbum del catálogo, que tampoco gasta ese límite.

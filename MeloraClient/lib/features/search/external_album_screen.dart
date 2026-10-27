@@ -150,6 +150,35 @@ TrackListItem _providerItem(
       : trackListItemFromResponse(materialized);
 }
 
+/// La fila de la página sustituida por la de la consulta, si la hay.
+///
+/// La consulta nunca trae `upstream` y conserva `download` en las acciones, así
+/// que una fila marcada como retirada del proveedor (D-258) conserva la marca y
+/// pierde Download aunque tome el resto del estado vivo de la consulta.
+TrackListItem _onServerItem(
+  TrackListItemResponse row,
+  Map<String, TrackListItemResponse> found,
+) {
+  final TrackListItemResponse? lookedUp = found[row.videoId];
+  if (lookedUp == null || row.upstreamAvailable != false) {
+    return trackListItemFromResponse(lookedUp ?? row);
+  }
+  final TrackListItem live = trackListItemFromResponse(lookedUp);
+  return trackListItemFromResponse(row).copyWith(
+    availability: live.availability,
+    downloadProgress: live.downloadProgress,
+    playbackState: live.playbackState,
+    availableActions: <TrackAction>[
+      for (final TrackAction action in live.availableActions)
+        if (action != TrackAction.download &&
+            action != TrackAction.retryDownload)
+          action,
+    ],
+    userState: live.userState,
+    acquisitionJob: live.acquisitionJob,
+  );
+}
+
 class _Loaded extends ConsumerStatefulWidget {
   const _Loaded({required this.header, required this.page});
 
@@ -267,9 +296,7 @@ class _LoadedState extends ConsumerState<_Loaded> with WidgetsBindingObserver {
     final List<TrackListItem> items = watchDownloadOverlay(ref, <TrackListItem>[
       for (final ExternalPageTrack track in tracks)
         switch (track) {
-          ExternalPageTrackOnServer(:final row) => trackListItemFromResponse(
-            found[row.videoId] ?? row,
-          ),
+          ExternalPageTrackOnServer(:final row) => _onServerItem(row, found),
           ExternalPageTrackFromProvider(:final row) => _providerItem(
             row,
             found,
