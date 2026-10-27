@@ -41,7 +41,8 @@ import logging
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from typing import Protocol
-from datetime import UTC, datetime
+import time
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from fastapi import FastAPI
@@ -121,12 +122,15 @@ from melora.providers.catalog import MusicCatalogProvider
 from melora.matching.target_source import MatchTargetSource
 from functools import cache
 
+from melora.interfaces.http.album_refresh import AlbumRefreshBudget, AlbumRefresher
 from melora.interfaces.http.external_search import ExternalSearchService
 from melora.interfaces.http.routes.external_library import build_external_library_router
 from melora.interfaces.http.routes.external_pages import build_external_pages_router
 from melora.platform.config import (
     load_acquisition_settings,
     load_album_import_daily_cap,
+    load_album_refresh_hourly_budget,
+    load_album_refresh_max_age_days,
     load_artwork_dev_fetch_delay_seconds,
     load_artwork_root,
     load_artwork_storage_limits,
@@ -719,6 +723,18 @@ def create_app(
             load_listen_window(),
         )
     )
+    # D-257 S5. Un presupuesto y un refrescador por proceso; con presupuesto 0 no hay refresco.
+    album_refresh_budget_per_hour = load_album_refresh_hourly_budget()
+    album_refresher = (
+        AlbumRefresher(
+            app_engine,
+            external_search_service,
+            artwork_serving,
+            AlbumRefreshBudget(album_refresh_budget_per_hour, time.monotonic),
+        )
+        if album_refresh_budget_per_hour > 0
+        else None
+    )
     # M7 S21: la página externa de álbum comparte el limitador de la búsqueda.
     app.include_router(
         build_external_pages_router(
@@ -729,6 +745,8 @@ def create_app(
                 limit_per_minute=load_track_rows_lookup_rate_limit_per_minute()
             ),
             artwork=artwork_serving,
+            album_refresher=album_refresher,
+            album_refresh_max_age=timedelta(days=load_album_refresh_max_age_days()),
         )
     )
     app.include_router(build_admin_audit_router(audit_reader))

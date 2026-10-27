@@ -1474,6 +1474,35 @@ def load_album_import_daily_cap() -> int:
     )
 
 
+# --- Refresco de la copia de un album (D-257, S5) ------------------------------
+ALBUM_REFRESH_MAX_AGE_DAYS_ENV = f"{_ENV_PREFIX}ALBUM_REFRESH_MAX_AGE_DAYS"
+ALBUM_REFRESH_HOURLY_BUDGET_ENV = f"{_ENV_PREFIX}ALBUM_REFRESH_HOURLY_BUDGET"
+
+
+def load_album_refresh_max_age_days() -> int:
+    """Dias desde la ultima lectura tras los que una copia pide refresco. Defecto 30, minimo 1."""
+    from melora.interfaces.http.album_refresh import DEFAULT_MAX_AGE
+
+    load_dotenv_into_environ()
+    return parse_int_env(
+        ALBUM_REFRESH_MAX_AGE_DAYS_ENV,
+        _optional(ALBUM_REFRESH_MAX_AGE_DAYS_ENV, str(DEFAULT_MAX_AGE.days)),
+        minimum=1,
+    )
+
+
+def load_album_refresh_hourly_budget() -> int:
+    """Lecturas del proveedor por hora para refrescar copias. Defecto 30; 0 apaga el refresco."""
+    from melora.interfaces.http.album_refresh import DEFAULT_MAX_ATTEMPTS_PER_HOUR
+
+    load_dotenv_into_environ()
+    return parse_int_env(
+        ALBUM_REFRESH_HOURLY_BUDGET_ENV,
+        _optional(ALBUM_REFRESH_HOURLY_BUDGET_ENV, str(DEFAULT_MAX_ATTEMPTS_PER_HOUR)),
+        minimum=0,
+    )
+
+
 # --- Tope del cuerpo de las peticiones (M7, hallazgo H3) ----------------------
 MAX_REQUEST_BODY_BYTES_ENV = f"{_ENV_PREFIX}MAX_REQUEST_BODY_BYTES"
 

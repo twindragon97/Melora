@@ -57,8 +57,11 @@ from collections.abc import Awaitable, Callable, Sequence
 from typing import Annotated
 from uuid import UUID
 
+from datetime import UTC, datetime, timedelta
+
 from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import JSONResponse
+from starlette.background import BackgroundTask, BackgroundTasks
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
@@ -82,6 +85,7 @@ from melora.interfaces.http.artwork_serving import (
     external_source,
     touch_task_of,
 )
+from melora.interfaces.http.album_refresh import DEFAULT_MAX_AGE, AlbumRefresher, needs_refresh
 from melora.interfaces.http.authentication import require_session
 from melora.interfaces.http.capability import requires_session_only
 from melora.interfaces.http.external_search import (
@@ -648,6 +652,17 @@ def _copy_rows(
     return rows
 
 
+def _background_of(*tasks: BackgroundTask | None) -> BackgroundTasks | None:
+    """Une las tareas presentes en una sola de la respuesta; ninguna, `None`.
+
+    `touch_task_of` y el refresco de la copia conviven: ninguno sustituye al otro.
+    """
+    present = [task for task in tasks if task is not None]
+    if not present:
+        return None
+    return BackgroundTasks(present)
+
+
 async def _serve_album_copy(
     engine: AsyncEngine,
     permission_store: PermissionStore,
@@ -656,6 +671,7 @@ async def _serve_album_copy(
     session: AuthenticatedSession,
     browse_id: str,
     copy: AlbumCopy,
+    refresh_task: BackgroundTask | None = None,
 ) -> JSONResponse:
     """`GET /external/albums/{browse_id}` con copia leída (D-257.3): cero llamadas al proveedor.
 
@@ -694,7 +710,7 @@ async def _serve_album_copy(
         return permissions
     tracks = _copy_rows(copy, catalog, permissions, request_artwork)
     return JSONResponse(
-        background=touch_task_of(artwork, request_artwork),
+        background=_background_of(touch_task_of(artwork, request_artwork), refresh_task),
         status_code=200,
         content={
             "version": version,
@@ -842,8 +858,12 @@ def build_external_pages_router(
     track_rows_lookup_limiter: RefreshSessionRateLimiter,
     *,
     artwork: ArtworkServing | None = None,
+    album_refresher: AlbumRefresher | None = None,
+    album_refresh_max_age: timedelta = DEFAULT_MAX_AGE,
 ) -> APIRouter:
     """`external_search` es la misma instancia que usa la búsqueda: el cupo es uno.
+
+    `album_refresher` (D-257 S5): sin él, la ruta nunca refresca copias.
 
     `track_rows_lookup_limiter` es solo de `POST /catalog/track-rows/lookup`.
     `artwork` (M27 S9a): sin él, las carátulas de álbum y artista externos van a `null`.
@@ -868,12 +888,20 @@ def build_external_pages_router(
         copy = await _lookup_or_problem(lambda: _read_album_copy(engine, browse_id), request_id)
         if isinstance(copy, JSONResponse):
             return copy
+        # Sin copia nunca se refresca: abrir la página no crea copias (§3.2 paso 2).
+        refresh_task = (
+            BackgroundTask(album_refresher.refresh, browse_id)
+            if album_refresher is not None
+            and copy is not None
+            and needs_refresh(copy.fetched_at, datetime.now(UTC), album_refresh_max_age)
+            else None
+        )
         if copy is not None and copy.fetched_at is not None:
             return await _serve_album_copy(
-                engine, permission_store, artwork, request, session, browse_id, copy
+                engine, permission_store, artwork, request, session, browse_id, copy, refresh_task
             )
-        # Sin copia, o con copia sin lista (`fetched_at` NULL), se sirve la página viva.
-        # Pieza S5: con copia sin lista, aquí se encola la completación en segundo plano.
+        # Sin copia, o con copia sin lista (`fetched_at` NULL), se sirve la página viva;
+        # con copia sin lista, S5 ya está cableada: `refresh_task` completa la lista al fondo.
         album_id = None if copy is None else copy.album_id
 
         fetched = await external_search.fetch_album(user_id=session.user_id, browse_id=browse_id)
@@ -933,7 +961,7 @@ def build_external_pages_router(
                     own = {**album_artwork, "inherited": "album"}
                 row["artwork"] = own
         return JSONResponse(
-            background=touch_task_of(artwork, request_artwork),
+            background=_background_of(touch_task_of(artwork, request_artwork), refresh_task),
             status_code=200,
             content={
                 "version": version,

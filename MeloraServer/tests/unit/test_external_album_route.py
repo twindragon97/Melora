@@ -11,12 +11,13 @@ from __future__ import annotations
 import uuid
 from dataclasses import replace
 from contextlib import asynccontextmanager
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
 import httpx
 import pytest
 from fastapi import FastAPI
+from starlette.background import BackgroundTask
 
 from melora.catalog.album_copy_read import AlbumCopy, CopyPosition
 from melora.catalog.availability import TrackAvailability
@@ -215,6 +216,7 @@ def _client(
     *,
     rate_limit: int = 60,
     permission_store: _PermissionStore = _PermissionStore(),
+    album_refresher: object | None = None,
 ) -> httpx.AsyncClient:
     service = ExternalSearchService(
         provider,  # type: ignore[arg-type]
@@ -223,7 +225,11 @@ def _client(
     app = FastAPI()
     app.include_router(
         build_external_pages_router(  # type: ignore[arg-type]
-            engine, permission_store, service, RefreshSessionRateLimiter(limit_per_minute=1000)
+            engine,
+            permission_store,
+            service,
+            RefreshSessionRateLimiter(limit_per_minute=1000),
+            album_refresher=album_refresher,
         )
     )
     app.dependency_overrides[require_session] = lambda: _SESSION
@@ -1211,3 +1217,116 @@ async def test_acciones_segun_copia_y_permisos(
     body = await _get_album(engine, _Provider(engine, _album()), permission_store=store)
 
     assert body["available_actions"] == expected
+
+
+# --- S5c (D-257): el refresco de la copia en segundo plano -----------------------
+
+
+class _RecordingRefresher:
+    def __init__(self) -> None:
+        self.calls: list[str] = []
+
+    async def refresh(self, browse_id: str) -> None:
+        self.calls.append(browse_id)
+
+
+@pytest.fixture
+def touches(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """`touch_task_of` sustituido por una tarea que anota que corrió."""
+    ran: list[str] = []
+
+    async def touch() -> None:
+        ran.append("touch")
+
+    monkeypatch.setattr(pages_module, "touch_task_of", lambda serving, artwork: BackgroundTask(touch))
+    return ran
+
+
+_FRESH = datetime.now(UTC) - timedelta(days=1)
+_STALE = datetime.now(UTC) - timedelta(days=31)
+
+
+async def test_copia_vieja_se_sirve_y_se_refresca_una_vez_al_fondo(
+    engine: _CountingEngine, copy_world: _CopyWorld
+) -> None:
+    copy_world.copy = _copy(CopyPosition(_TRACK_1, "aaaaaaaaaaa", False), fetched_at=_STALE)
+    provider = _Provider(engine, _album())
+    refresher = _RecordingRefresher()
+
+    body = await _get_album(engine, provider, album_refresher=refresher)
+
+    assert provider.calls == []
+    assert body["album"]["title"] == "Copia"
+    assert refresher.calls == [_BROWSE_ID]
+
+
+async def test_copia_reciente_no_se_refresca(
+    engine: _CountingEngine, copy_world: _CopyWorld
+) -> None:
+    copy_world.copy = _copy(CopyPosition(_TRACK_1, "aaaaaaaaaaa", False), fetched_at=_FRESH)
+    refresher = _RecordingRefresher()
+
+    await _get_album(engine, _Provider(engine), album_refresher=refresher)
+
+    assert refresher.calls == []
+
+
+async def test_copia_sin_lista_sirve_la_pagina_viva_y_refresca(
+    engine: _CountingEngine, copy_world: _CopyWorld
+) -> None:
+    copy_world.copy = _copy(fetched_at=None)
+    provider = _Provider(engine, _album(_track("bbbbbbbbbbb")))
+    refresher = _RecordingRefresher()
+
+    body = await _get_album(engine, provider, album_refresher=refresher)
+
+    assert provider.calls == [_BROWSE_ID]
+    assert body["album"]["title"] == "Back in Black"
+    assert refresher.calls == [_BROWSE_ID]
+
+
+async def test_sin_copia_nunca_se_refresca(engine: _CountingEngine) -> None:
+    refresher = _RecordingRefresher()
+
+    await _get_album(engine, _Provider(engine, _album(_track("bbbbbbbbbbb"))), album_refresher=refresher)
+
+    assert refresher.calls == []
+
+
+@pytest.mark.parametrize("fetched_at", [_STALE, None], ids=["vieja", "sin_lista"])
+async def test_sin_refrescador_no_se_refresca_y_no_falla(
+    engine: _CountingEngine, copy_world: _CopyWorld, fetched_at: datetime | None
+) -> None:
+    copy_world.copy = _copy(CopyPosition(_TRACK_1, "aaaaaaaaaaa", False), fetched_at=fetched_at)
+
+    body = await _get_album(engine, _Provider(engine, _album(_track("bbbbbbbbbbb"))))
+
+    assert "album" in body
+
+
+@pytest.mark.parametrize("fetched_at", [_STALE, None], ids=["vieja", "sin_lista"])
+async def test_la_tarea_de_caratulas_corre_junto_al_refresco(
+    engine: _CountingEngine,
+    copy_world: _CopyWorld,
+    touches: list[str],
+    fetched_at: datetime | None,
+) -> None:
+    copy_world.copy = _copy(CopyPosition(_TRACK_1, "aaaaaaaaaaa", False), fetched_at=fetched_at)
+    refresher = _RecordingRefresher()
+
+    await _get_album(engine, _Provider(engine, _album(_track("bbbbbbbbbbb"))), album_refresher=refresher)
+
+    assert touches == ["touch"]
+    assert refresher.calls == [_BROWSE_ID]
+
+
+async def test_la_tarea_de_caratulas_corre_sin_refresco(
+    engine: _CountingEngine, copy_world: _CopyWorld, touches: list[str]
+) -> None:
+    copy_world.copy = _copy(CopyPosition(_TRACK_1, "aaaaaaaaaaa", False), fetched_at=_FRESH)
+    refresher = _RecordingRefresher()
+
+    await _get_album(engine, _Provider(engine), album_refresher=refresher)
+
+    assert touches == ["touch"]
+    assert refresher.calls == []

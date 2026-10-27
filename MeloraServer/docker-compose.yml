@@ -159,6 +159,8 @@ services:
       # Tope diario de álbumes externos copiados al catálogo al guardarlos, por
       # usuario (D-257). Vacío = 20; mínimo 1.
       MELORA_ALBUM_IMPORT_DAILY_CAP: ${MELORA_ALBUM_IMPORT_DAILY_CAP:-}
+      MELORA_ALBUM_REFRESH_MAX_AGE_DAYS: ${MELORA_ALBUM_REFRESH_MAX_AGE_DAYS:-}
+      MELORA_ALBUM_REFRESH_HOURLY_BUDGET: ${MELORA_ALBUM_REFRESH_HOURLY_BUDGET:-}
       # Escucha de avisos en tiempo real (M19 S6b), solo en `api`. Vacío = activada.
       MELORA_REALTIME_ENABLED: ${MELORA_REALTIME_ENABLED:-}
       # Drenador de lotes (M14 S5c), solo en `api`. Vacío = el defecto del
