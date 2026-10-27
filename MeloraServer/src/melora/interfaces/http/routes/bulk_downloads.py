@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import logging
 import uuid
+from dataclasses import dataclass
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Path, Request
@@ -157,6 +158,16 @@ def _nothing_missing_summary(counts: BulkCounts) -> dict[str, int]:
     }
 
 
+@dataclass(frozen=True, slots=True)
+class _SourceArguments:
+    kind: BulkSourceKind
+    source_ref: str
+    #: Foto del proveedor (`external_album` sin copia).
+    external_tracks: list[ExternalBulkTrack] | None
+    #: Pistas de la copia del catálogo, en orden de álbum (`external_album` con copia).
+    copy_track_ids: list[uuid.UUID] | None
+
+
 def _external_track(candidate: CandidateTrack, artwork_id: uuid.UUID | None) -> ExternalBulkTrack:
     """`thumbnail` es `null`: el proveedor no da carátula por pista del álbum.
 
@@ -218,11 +229,13 @@ def build_bulk_downloads_router(
 
     async def source_arguments(
         body: BulkRequestBody, *, user_id: uuid.UUID, request_id: str | None
-    ) -> tuple[BulkSourceKind, str, list[ExternalBulkTrack] | None] | JSONResponse:
-        """`kind`, `source_ref` y, para `external_album`, la foto del proveedor."""
+    ) -> _SourceArguments | JSONResponse:
+        """`kind`, `source_ref` y, para `external_album`, la foto: la copia del
+        catálogo si la hay (S4c, sin llamar al proveedor) o la del proveedor.
+        """
         kind = BulkSourceKind(body.source.kind)
         if kind is not BulkSourceKind.EXTERNAL_ALBUM:
-            return kind, body.source.id, None
+            return _SourceArguments(kind, body.source.id, None, None)
         browse_id = body.source.id
         if not is_album_browse_id(browse_id):
             return problem_response(
@@ -232,12 +245,22 @@ def build_bulk_downloads_router(
                 detail="El identificador del álbum no tiene un formato válido.",
                 request_id=request_id,
             )
+        try:
+            copy_track_ids = await service.album_copy_track_ids(browse_id)
+        except DatabaseUnavailableError:
+            logger.error(
+                "bulk_downloads: base de datos no disponible leyendo la copia (request_id=%s)",
+                request_id,
+            )
+            return _database_unavailable_response(request_id)
+        if copy_track_ids is not None:
+            return _SourceArguments(kind, EXTERNAL_ALBUM_REF_PREFIX + browse_id, None, copy_track_ids)
         tracks = await _external_snapshot(
             external_search, artwork, user_id=user_id, browse_id=browse_id, request_id=request_id
         )
         if isinstance(tracks, JSONResponse):
             return tracks
-        return kind, EXTERNAL_ALBUM_REF_PREFIX + browse_id, tracks
+        return _SourceArguments(kind, EXTERNAL_ALBUM_REF_PREFIX + browse_id, tracks, None)
 
     @router.post(
         "/api/v1/me/bulk-downloads",
@@ -257,15 +280,15 @@ def build_bulk_downloads_router(
         arguments = await source_arguments(body, user_id=session.user_id, request_id=request_id)
         if isinstance(arguments, JSONResponse):
             return arguments
-        source_kind, source_ref, external_tracks = arguments
 
         try:
             result = await service.create_bulk(
                 user_id=session.user_id,
                 session_id=session.session_id,
-                source_kind=source_kind,
-                source_ref=source_ref,
-                external_tracks=external_tracks,
+                source_kind=arguments.kind,
+                source_ref=arguments.source_ref,
+                external_tracks=arguments.external_tracks,
+                copy_track_ids=arguments.copy_track_ids,
                 acknowledge_deferral=body.acknowledge_deferral,
             )
             if result.outcome is CreateBulkOutcome.NOTHING_MISSING:
@@ -321,14 +344,14 @@ def build_bulk_downloads_router(
         arguments = await source_arguments(body, user_id=session.user_id, request_id=request_id)
         if isinstance(arguments, JSONResponse):
             return arguments
-        source_kind, source_ref, external_tracks = arguments
 
         try:
             preview = await service.preview_bulk(
                 user_id=session.user_id,
-                source_kind=source_kind,
-                source_ref=source_ref,
-                external_tracks=external_tracks,
+                source_kind=arguments.kind,
+                source_ref=arguments.source_ref,
+                external_tracks=arguments.external_tracks,
+                copy_track_ids=arguments.copy_track_ids,
             )
         except DatabaseUnavailableError:
             logger.error(

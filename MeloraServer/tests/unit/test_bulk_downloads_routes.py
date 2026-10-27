@@ -102,6 +102,13 @@ class _FakeService:
     preview_result: BulkPreview | Exception | None = None
     cancel_result: BulkSnapshot | Exception | None = None
     calls: list[tuple[str, dict[str, object]]] = field(default_factory=list)
+    #: Pistas de la copia del catálogo; `None` = sin copia (S4c).
+    copy_track_ids: list[UUID] | None = None
+    copy_lookups: list[str] = field(default_factory=list)
+
+    async def album_copy_track_ids(self, browse_id: str) -> list[UUID] | None:
+        self.copy_lookups.append(browse_id)
+        return self.copy_track_ids
 
     async def create_bulk(self, **kwargs: object) -> CreateBulkResult:
         self.calls.append(("create", kwargs))
@@ -406,6 +413,60 @@ async def test_album_externo_foto_filtrada_por_video_type_y_en_orden() -> None:
         "artwork_id": None,
     }
     assert tracks[1].display_snapshot["duration"] is None  # type: ignore[index]
+
+
+async def test_album_externo_con_copia_usa_la_copia_y_no_llama_al_proveedor() -> None:
+    copy_ids = [uuid.uuid4(), uuid.uuid4()]
+    service = _FakeService(
+        create_result=_created(CreateBulkOutcome.CREATED), copy_track_ids=copy_ids
+    )
+    external = _FakeExternalSearch()
+    async with _client(_app(service, external=external)) as client:
+        response = await client.post(_URL, json=_body("external_album", _BROWSE_ID))
+    assert response.status_code == 201
+    assert external.calls == []
+    kwargs = service.calls[0][1]
+    assert kwargs["source_kind"] is BulkSourceKind.EXTERNAL_ALBUM
+    assert kwargs["source_ref"] == f"ytmusic:{_BROWSE_ID}"
+    assert kwargs["copy_track_ids"] == copy_ids
+    assert kwargs["external_tracks"] is None
+
+
+async def test_album_externo_con_copia_tambien_en_preview() -> None:
+    copy_ids = [uuid.uuid4()]
+    service = _FakeService(
+        preview_result=BulkPreview(
+            would_join=False, total=1, missing=1, external_missing=0, fits_today=0, later=0
+        ),
+        copy_track_ids=copy_ids,
+    )
+    external = _FakeExternalSearch()
+    async with _client(_app(service, external=external)) as client:
+        response = await client.post(f"{_URL}/preview", json=_body("external_album", _BROWSE_ID))
+    assert response.status_code == 200
+    assert external.calls == []
+    assert service.calls[0][1]["copy_track_ids"] == copy_ids
+
+
+async def test_album_externo_sin_copia_sigue_llamando_al_proveedor() -> None:
+    service = _FakeService(create_result=_created(CreateBulkOutcome.CREATED))
+    external = _FakeExternalSearch(
+        FetchedAlbum(
+            status=ExternalStatus.OK,
+            album=AlbumDetail(
+                browse_id=_BROWSE_ID,
+                title="A",
+                tracks=(_candidate("v1", "MUSIC_VIDEO_TYPE_ATV"),),
+            ),
+        )
+    )
+    async with _client(_app(service, external=external)) as client:
+        await client.post(_URL, json=_body("external_album", _BROWSE_ID))
+    assert service.copy_lookups == [_BROWSE_ID]
+    assert external.calls == [_BROWSE_ID]
+    kwargs = service.calls[0][1]
+    assert kwargs["copy_track_ids"] is None
+    assert [t.video_id for t in kwargs["external_tracks"]] == ["v1"]  # type: ignore[union-attr]
 
 
 async def test_album_externo_proveedor_caido_503_provider_unavailable() -> None:

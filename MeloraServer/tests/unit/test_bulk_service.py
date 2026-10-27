@@ -899,3 +899,87 @@ async def test_item_count_no_cuenta_las_pistas_borradas_antes_de_la_admision(
 
     assert world.patched["insert_bulk"].await_args.kwargs["item_count"] == 2
     assert (result.counts.total, result.counts.available) == (2, 1)
+
+
+# --- external_album con copia del catálogo (S4c) ------------------------------
+
+
+def _copy_position(track_id: uuid.UUID, *, is_missing: bool = False) -> Any:
+    return SimpleNamespace(track_id=track_id, video_id=None, is_missing_upstream=is_missing)
+
+
+def _copy(*positions: Any, fetched_at: datetime | None = None) -> Any:
+    return SimpleNamespace(
+        album_id=uuid.uuid4(),
+        fetched_at=fetched_at or datetime.now(UTC),
+        positions=positions,
+    )
+
+
+@pytest.mark.asyncio
+async def test_copia_sus_posiciones_en_orden_y_sin_las_marcadas(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    world = _World(monkeypatch, [])
+    first, marked, third = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+    monkeypatch.setattr(
+        module,
+        "load_album_copy",
+        AsyncMock(
+            return_value=_copy(
+                _copy_position(first), _copy_position(marked, is_missing=True), _copy_position(third)
+            )
+        ),
+    )
+
+    assert await world.service.album_copy_track_ids("MPREb_abc") == [first, third]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("copy", [None, "sin_lista"])
+async def test_sin_copia_o_convertida_sin_lista_no_hay_posiciones(
+    monkeypatch: pytest.MonkeyPatch, copy: str | None
+) -> None:
+    world = _World(monkeypatch, [])
+    loaded = (
+        None
+        if copy is None
+        else SimpleNamespace(album_id=uuid.uuid4(), fetched_at=None, positions=())
+    )
+    monkeypatch.setattr(module, "load_album_copy", AsyncMock(return_value=loaded))
+
+    assert await world.service.album_copy_track_ids("MPREb_abc") is None
+
+
+@pytest.mark.asyncio
+async def test_lote_con_copia_admite_pistas_del_catalogo_sin_mapear_por_video_id(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Una posición OMV (pista del catálogo sin grabación) entra como pista, no
+    como `ExternalBulkTrack` diferida por materialización."""
+    world = _World(monkeypatch, [])
+    first, omv, job = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+    _ensure_by_track(
+        world,
+        {
+            first: _ensured(EnsureOutcome.ACCEPTED, first, job),
+            omv: _ensured(EnsureOutcome.ACCEPTED, omv, uuid.uuid4()),
+        },
+    )
+
+    result = await world.service.create_bulk(
+        user_id=world.user_id,
+        session_id=None,
+        source_kind=BulkSourceKind.EXTERNAL_ALBUM,
+        source_ref=EXTERNAL_REF,
+        copy_track_ids=[first, omv],
+    )
+
+    assert result.outcome is CreateBulkOutcome.CREATED
+    first_item, omv_item = world.inserted_items()
+    assert (first_item.position, first_item.track_id) == (0, first)
+    assert (omv_item.position, omv_item.track_id) == (1, omv)
+    assert first_item.external_video_id is None and omv_item.external_video_id is None
+    assert first_item.state is BulkItemState.ACTIVE
+    world.patched["find_visible_catalog_tracks"].assert_not_awaited()
+    assert world.patched["insert_bulk"].await_args.kwargs["source_ref"] == EXTERNAL_REF

@@ -55,6 +55,7 @@ from melora.acquisition.service import (
 )
 from melora.acquisition.visible_tracks import find_visible_catalog_tracks
 from melora.audit.search_result_audit import count_search_result_downloads
+from melora.catalog.album_copy_read import load_album_copy
 from melora.catalog.availability import TrackAvailability, load_track_availability
 from melora.catalog.queries import CatalogStore, UnknownAlbumError
 from melora.data.advisory_lock import is_deadlock_detected
@@ -234,13 +235,15 @@ class BulkDownloadService:
         source_kind: BulkSourceKind,
         source_ref: str,
         external_tracks: Sequence[ExternalBulkTrack] | None = None,
+        copy_track_ids: Sequence[uuid.UUID] | None = None,
         acknowledge_deferral: bool = False,
     ) -> CreateBulkResult:
         """Crea el lote de una lista, se une al que ya está en curso, o dice que
         no falta nada (m14 §3.1, pasos 1-6).
 
         `external_tracks` es obligatorio para `external_album` y se rechaza para
-        el resto. `acknowledge_deferral` solo importa en `external_album`.
+        el resto, salvo que se pase `copy_track_ids` (la copia del catálogo, S4c),
+        que lo sustituye. `acknowledge_deferral` solo importa en `external_album`.
 
         Lanza `UnsupportedBulkSourceError`, `BulkListNotFoundError`,
         `BulkDeferralNotAcknowledgedError` (D-219, sin escribir nada) y
@@ -250,7 +253,7 @@ class BulkDownloadService:
         ese camino no se escribió nada salvo, quizá, el asentado de un lote
         anterior ya terminado, que conviene conservar.
         """
-        normalized_ref = _validate_request(source_kind, source_ref, external_tracks)
+        normalized_ref = _validate_request(source_kind, source_ref, external_tracks, copy_track_ids)
 
         # Fuera de la transacción del lote: el álbum y la playlist abren la suya.
         preloaded = await self._load_preloaded_snapshot(user_id, source_kind, normalized_ref)
@@ -264,6 +267,7 @@ class BulkDownloadService:
                         source_kind=source_kind,
                         preloaded=preloaded,
                         external_tracks=external_tracks,
+                        copy_track_ids=copy_track_ids,
                     )
                     return await self._create_or_join(
                         connection,
@@ -292,6 +296,7 @@ class BulkDownloadService:
         source_kind: BulkSourceKind,
         source_ref: str,
         external_tracks: Sequence[ExternalBulkTrack] | None = None,
+        copy_track_ids: Sequence[uuid.UUID] | None = None,
     ) -> BulkPreview:
         """Lo que haría `create_bulk`, sin escribir (m14 §3.2): transacción de
         solo lectura (`SET TRANSACTION READ ONLY`, la base lo impone), sin la
@@ -309,7 +314,7 @@ class BulkDownloadService:
         Lanza `UnsupportedBulkSourceError`, `BulkListNotFoundError` y
         `DatabaseUnavailableError`.
         """
-        normalized_ref = _validate_request(source_kind, source_ref, external_tracks)
+        normalized_ref = _validate_request(source_kind, source_ref, external_tracks, copy_track_ids)
         preloaded = await self._load_preloaded_snapshot(user_id, source_kind, normalized_ref)
         try:
             async with self._engine.begin() as connection:
@@ -320,6 +325,7 @@ class BulkDownloadService:
                     source_kind=source_kind,
                     preloaded=preloaded,
                     external_tracks=external_tracks,
+                    copy_track_ids=copy_track_ids,
                 )
                 existing = await bulk_store.find_active_bulk(
                     connection,
@@ -352,6 +358,20 @@ class BulkDownloadService:
                 )
         except SQLAlchemyError as exc:
             raise DatabaseUnavailableError("No se pudo previsualizar la descarga masiva.") from exc
+
+    async def album_copy_track_ids(self, browse_id: str) -> list[uuid.UUID] | None:
+        """Pistas de la copia de `browse_id` en orden de álbum, sin las marcadas
+        sin audio (D-258); `None` si no hay copia o se convirtió sin lista de
+        pistas (§6: entonces manda la página viva). No llama al proveedor (S4c).
+        """
+        try:
+            async with self._engine.begin() as connection:
+                copy = await load_album_copy(connection, browse_id)
+        except SQLAlchemyError as exc:
+            raise DatabaseUnavailableError("No se pudo leer la copia del álbum.") from exc
+        if copy is None or copy.fetched_at is None:
+            return None
+        return [p.track_id for p in copy.positions if not p.is_missing_upstream]
 
     async def cancel_bulk(self, *, user_id: uuid.UUID, bulk_id: uuid.UUID) -> BulkSnapshot:
         """Cancela el lote (m14 §3.3) y devuelve su estado final. Idempotente:
@@ -567,12 +587,16 @@ class BulkDownloadService:
         source_kind: BulkSourceKind,
         preloaded: list[_BulkEntry] | None,
         external_tracks: Sequence[ExternalBulkTrack] | None,
+        copy_track_ids: Sequence[uuid.UUID] | None,
     ) -> list[_BulkEntry]:
         """Foto de la lista en su orden visible (§3.1 paso 3), con el tope de
         `MAX_BULK_ITEMS` pistas para cualquier fuente.
         """
         if preloaded is not None:
             entries = preloaded
+        elif copy_track_ids is not None:
+            # Copia del catálogo (S4c): pistas del catálogo, sin `ExternalBulkTrack`.
+            entries = _dedupe(_SnapshotEntry(track_id, None) for track_id in copy_track_ids)
         elif source_kind is BulkSourceKind.EXTERNAL_ALBUM:
             entries = await self._map_external_album(connection, user_id, external_tracks or [])
         else:
@@ -756,6 +780,7 @@ def _validate_request(
     source_kind: BulkSourceKind,
     source_ref: str,
     external_tracks: Sequence[ExternalBulkTrack] | None,
+    copy_track_ids: Sequence[uuid.UUID] | None = None,
 ) -> str:
     """Comprobaciones de entrada comunes a `create_bulk` y `preview_bulk`;
     devuelve la referencia normalizada. La foto externa es un contrato entre el
@@ -765,9 +790,9 @@ def _validate_request(
     if source_kind not in _SUPPORTED_KINDS:
         raise UnsupportedBulkSourceError(f"Tipo de lista no admitido: {source_kind.value}.")
     is_external = source_kind is BulkSourceKind.EXTERNAL_ALBUM
-    if is_external and external_tracks is None:
+    if is_external and external_tracks is None and copy_track_ids is None:
         raise ValueError("external_album exige la foto de pistas (external_tracks).")
-    if not is_external and external_tracks is not None:
+    if not is_external and (external_tracks is not None or copy_track_ids is not None):
         raise ValueError("external_tracks solo se admite con external_album.")
     return _normalize_ref(source_kind, source_ref)
 
