@@ -31,7 +31,7 @@ async def _truncate_catalog_tables(settings: Settings) -> None:
                         "TRUNCATE playlist_item, playlist, track_like, saved_album, followed_artist, followed_external_artist, saved_external_album, bulk_download_item, bulk_download_request, listen, job_event, job_attempt, job_requester, acquisition_job, "
                         "match_candidate, match_resolution, demo_catalog_row, "
                         "track_recording, track_asset, audio_asset, "
-                        "track_artist, artist_provider_ref, album_track, track, album, artist"
+                        "track_artist, artist_provider_ref, album_provider_ref, album_track, track, album, artist"
                     )
                 )
     finally:

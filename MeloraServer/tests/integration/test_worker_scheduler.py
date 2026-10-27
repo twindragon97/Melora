@@ -47,7 +47,7 @@ _TRUNCATE = (
     "bulk_download_request, listen, job_event, job_attempt, job_requester, "
     "acquisition_job, match_candidate, match_resolution, demo_catalog_row, "
     "track_recording, track_asset, audio_asset, "
-    "track_artist, artist_provider_ref, album_track, track, album, artist"
+    "track_artist, artist_provider_ref, album_provider_ref, album_track, track, album, artist"
 )
 _USER_PREFIX = "sit-"
 

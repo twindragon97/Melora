@@ -1142,7 +1142,7 @@ async def test_0029_externos_en_biblioteca_tablas_checks_grants_y_downgrade(
     assert not await _table_exists(test_db_env, "album_provider_ref")
     await apply_migrations()  # ejecuta el upgrade de 0029
     assert await _alembic_version(test_db_env) == code_head_revision()
-    assert not await _table_exists(test_db_env, "album_provider_ref")
+    # `album_provider_ref` existe desde la 0040; antes de ella (arriba) no existía.
 
     engine = create_async_engine(test_db_env.owner_database_url, poolclass=NullPool)
     try:
@@ -1234,20 +1234,9 @@ async def test_0029_externos_en_biblioteca_tablas_checks_grants_y_downgrade(
                         )
                 assert "ck_saved_external_album_artist_name" in str(raised.value)
 
-            # Guardar un album externo no escribe el catalogo: sin INSERT en album.
-            await _assert_permission_denied(
-                test_db_env,
-                "INSERT INTO album (id, title, title_normalized, primary_artist_id, "
-                "release_type, edition, normalizer_version, created_at) "
-                "VALUES (gen_random_uuid(), 'a', 'a', :ar, 'album', 'standard', 1, now())",
-                {"ar": artist_id},
-            )
-            await _assert_permission_denied(
-                test_db_env,
-                "INSERT INTO album_track (album_id, track_id, disc_no, track_no) "
-                "VALUES (:a, :t, 1, 1)",
-                {"a": album_id, "t": track_id},
-            )
+            # Hasta la 0039 la app no tenia INSERT en album/album_track (guardar un album
+            # externo no escribia el catalogo); la 0040 lo concede para el importador
+            # (D-257) y lo cubre test_0040_*.
 
             # Borrar al usuario arrastra sus guardados (D-24).
             async with engine.begin() as connection:
@@ -2252,11 +2241,201 @@ async def test_0039_artwork_checks_unicos_fk_diferida_grants_y_downgrade(
                 f"WHERE attrelid = 'public.{table}'::regclass AND attnum > 0 AND NOT attisdropped "
                 f"AND has_column_privilege('{app}', 'public.{table}', attname, 'UPDATE')",
             )
-            assert columns == "artwork_id", table
+            expected = {"artwork_id"}
+            if table == "album":
+                # 0040 concede además las columnas del importador de álbumes.
+                expected |= {
+                    "title",
+                    "title_normalized",
+                    "release_year",
+                    "total_tracks",
+                    "primary_artist_id",
+                }
+            assert set(columns.split(",")) == expected, table
 
         await downgrade_to("0038_scheduler_worker_grants")
         for table in ("artwork", "artwork_source"):
             assert not await _table_exists(test_db_env, table)
     finally:
         await apply_migrations()
+        await engine.dispose()
+
+
+async def _updatable_columns(settings: Settings, table: str) -> set[str]:
+    app = settings.db_app.user
+    joined = await _owner_scalar(
+        settings,
+        "SELECT string_agg(attname, ',') FROM pg_attribute "
+        f"WHERE attrelid = 'public.{table}'::regclass AND attnum > 0 AND NOT attisdropped "
+        f"AND has_column_privilege('{app}', 'public.{table}', attname, 'UPDATE')",
+    )
+    return set(joined.split(",")) if joined else set()
+
+
+async def test_0040_album_provider_ref_checks_unico_grants_y_downgrade(
+    test_db_env: Settings,
+) -> None:
+    await apply_migrations()
+    await downgrade_to("0039_artwork")
+    assert not await _table_exists(test_db_env, "album_provider_ref")
+    for table, column in (
+        ("album", "release_year"),
+        ("album_track", "upstream_missing_since"),
+        ("album_track", "provider_video_id"),
+    ):
+        assert not await _owner_scalar(
+            test_db_env,
+            "SELECT count(*) > 0 FROM information_schema.columns "
+            f"WHERE table_name = '{table}' AND column_name = '{column}'",
+        )
+    await apply_migrations()
+    assert await _alembic_version(test_db_env) == code_head_revision()
+
+    engine = create_async_engine(test_db_env.owner_database_url, poolclass=NullPool)
+    artist_id, album_id, other_album_id = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+    insert_ref = (
+        "INSERT INTO album_provider_ref (provider, external_id, album_id) VALUES (:p, :e, :a)"
+    )
+    try:
+        async with engine.begin() as connection:
+            await connection.execute(
+                text(
+                    "INSERT INTO artist (id, name, name_normalized, normalizer_version, created_at) "
+                    "VALUES (:a, 't0040', 't0040', 1, now())"
+                ),
+                {"a": artist_id},
+            )
+            for identifier in (album_id, other_album_id):
+                await connection.execute(
+                    text(
+                        "INSERT INTO album (id, title, title_normalized, primary_artist_id, "
+                        "release_type, edition, normalizer_version, created_at) "
+                        "VALUES (:i, 't0040', 't0040', :a, 'album', 'standard', 1, now())"
+                    ),
+                    {"i": identifier, "a": artist_id},
+                )
+
+        for bad_year in (999, 10000):
+            with pytest.raises(IntegrityError, match="ck_album_release_year"):
+                async with engine.begin() as connection:
+                    await connection.execute(
+                        text("UPDATE album SET release_year = :y WHERE id = :i"),
+                        {"y": bad_year, "i": album_id},
+                    )
+        with pytest.raises(IntegrityError, match="ck_album_provider_ref_provider"):
+            async with engine.begin() as connection:
+                await connection.execute(
+                    text(insert_ref), {"p": "spotify", "e": "MPREb_abc", "a": album_id}
+                )
+        for bad_id in ("MPREb_", "MPREb_" + "a" * 33, "MPREb_a b", "OLAK5uy_abc"):
+            with pytest.raises(IntegrityError, match="ck_album_provider_ref_external_id"):
+                async with engine.begin() as connection:
+                    await connection.execute(
+                        text(insert_ref), {"p": "youtube_music", "e": bad_id, "a": album_id}
+                    )
+
+        params = {"p": "youtube_music", "e": "MPREb_abc-_1", "a": album_id}
+        async with engine.begin() as connection:
+            await connection.execute(text(insert_ref), params)
+        with pytest.raises(IntegrityError, match="pk_album_provider_ref"):
+            async with engine.begin() as connection:
+                await connection.execute(text(insert_ref), {**params, "a": other_album_id})
+        with pytest.raises(IntegrityError, match="ux_album_provider_ref_album"):
+            async with engine.begin() as connection:
+                await connection.execute(text(insert_ref), {**params, "e": "MPREb_other"})
+
+        # La app inserta y actualiza sólo las columnas listadas, y nunca borra.
+        app = test_db_env.db_app.user
+        for table, inserts in (
+            ("album_provider_ref", True),
+            ("album", True),
+            ("album_track", True),
+        ):
+            for privilege, expected in (
+                ("SELECT", True),
+                ("INSERT", inserts),
+                ("DELETE", False),
+            ):
+                assert (
+                    await _owner_scalar(
+                        test_db_env,
+                        f"SELECT has_table_privilege('{app}', 'public.{table}', '{privilege}')",
+                    )
+                    is expected
+                ), (table, privilege)
+        assert await _updatable_columns(test_db_env, "album_provider_ref") == {
+            "fetched_at",
+            "refresh_claimed_until",
+            "upstream_suspect_since",
+            "last_failure_refresh_at",
+        }
+        assert await _updatable_columns(test_db_env, "album") == {
+            "title",
+            "title_normalized",
+            "release_year",
+            "total_tracks",
+            "primary_artist_id",
+            "artwork_id",  # 0039
+        }
+        assert await _updatable_columns(test_db_env, "album_track") == {
+            "track_no",
+            "upstream_missing_since",
+            "provider_video_id",
+        }
+
+        # Lo efectivo, con el rol de la aplicación.
+        await _as_app(
+            test_db_env,
+            "UPDATE album_provider_ref SET fetched_at = now() WHERE album_id = :a",
+            {"a": album_id},
+        )
+        await _as_app(
+            test_db_env,
+            "UPDATE album SET release_year = 1999 WHERE id = :a",
+            {"a": album_id},
+        )
+        await _assert_permission_denied(
+            test_db_env, "UPDATE album_provider_ref SET album_id = :a", {"a": album_id}
+        )
+        await _assert_permission_denied(
+            test_db_env, "UPDATE album SET release_type = 'ep' WHERE id = :a", {"a": album_id}
+        )
+        await _assert_permission_denied(
+            test_db_env, "UPDATE album_track SET track_id = :a", {"a": album_id}
+        )
+        for table in ("album_provider_ref", "album", "album_track"):
+            await _assert_permission_denied(test_db_env, f"DELETE FROM {table}")
+
+        # El borrado del álbum arrastra su identidad de proveedor.
+        async with engine.begin() as connection:
+            await connection.execute(text("DELETE FROM album WHERE id = :a"), {"a": album_id})
+        assert (
+            await _owner_scalar(
+                test_db_env,
+                "SELECT count(*) FROM album_provider_ref WHERE external_id = 'MPREb_abc-_1'",
+            )
+            == 0
+        )
+
+        await downgrade_to("0039_artwork")
+        assert not await _table_exists(test_db_env, "album_provider_ref")
+        assert not await _owner_scalar(
+            test_db_env,
+            "SELECT count(*) > 0 FROM information_schema.columns "
+            "WHERE table_name = 'album' AND column_name = 'release_year'",
+        )
+        assert await _updatable_columns(test_db_env, "album") == {"artwork_id"}
+        await _assert_permission_denied(
+            test_db_env,
+            "INSERT INTO album_track (album_id, track_id, disc_no, track_no) "
+            "VALUES (:a, :a, 1, 1)",
+            {"a": uuid.uuid4()},
+        )
+    finally:
+        await apply_migrations()
+        async with engine.begin() as connection:
+            await connection.execute(
+                text("DELETE FROM album WHERE id IN (:a, :b)"), {"a": album_id, "b": other_album_id}
+            )
+            await connection.execute(text("DELETE FROM artist WHERE id = :a"), {"a": artist_id})
         await engine.dispose()
