@@ -1427,6 +1427,35 @@ Bajas e informativas que no bloquean el paquete. Las arregladas están en F1–F
    pasajero y nada más: incumple la regla 3 de `.claude/rules/ui-feedback.md` («un error deja marca
    persistente»). Tampoco se ha comprobado que el aviso se anuncie al lector de pantalla (regla 5). Es de
    todas las relaciones, no sólo de D-257. `MeloraClient/lib/state/library_saves_controller.dart`.
+4. **Bajos de la revisión y la auditoría del código** (`docs/quality/saved-album-import-review-audit.md`):
+   - **A-L4**: dos importaciones de álbumes distintos que crean dos ATV (o dos artistas) compartidas en orden inverso
+     pueden interbloquearse (`40P01` ⇒ 503, reintentable). Arreglo: ordenar las altas de pista por `video_id`.
+   - **A-L6**: `ALBUM_IMPORT_PROVIDER` duplica `PROVIDER`; `_SELECT_IMPORTED_ALBUM_SQL` duplica
+     `_SELECT_PROVIDER_REF_SQL`; el CRC32 de la clave 11 repite el de las claves 5 y 7.
+   - **A-L7**: el PUT puede devolver 403 a quien tiene `library.manage.own` sin `downloads.request` (decidido en §2);
+     el cliente lo muestra como error genérico.
+   - **A-L8**: `_is_http_not_found` depende del texto «Server returned HTTP 404» de ytmusicapi; un cambio de versión lo
+     vuelve `UNAVAILABLE` sin aviso (dirección segura).
+   - **B-L1**: posición sin `provider_video_id` ⇒ clave `"None"` en `count_cancelled` y `video_id: null` en una fila
+     del catálogo.
+   - **B-L2**: la página desde la copia no deduplica una `track_id` repetida (la viva sí, el lote también).
+   - **B-L3/B-L4, C-L7**: `# type: ignore` en `_copy_rows`, orden de imports en `external_pages.py`, `app.py` y
+     `album_refresh_plan.py`; `album_refresh.py` vive en `interfaces/http` sin ser HTTP (moverlo si llega S7).
+   - **C-L1**: un `NewEntry` duplicado deja hueco en `track_no` y cuenta en `added`.
+   - **C-L2**: la conversión puede devolver un guardado que el usuario quitó durante el arranque (borrar primero con
+     `RETURNING` y guardar sólo si había fila).
+   - **C-L4**: `needs_refresh` compara `fetched_at` de la base con el reloj de Python.
+   - **C-L5**: `assert` en código de producción (`album_refresh_apply.py:183`, `saved_album_conversion.py:241`).
+   - **C-L6**: faltan comentarios en `docker-compose.yml` para `MELORA_ALBUM_REFRESH_*`.
+   - **C-L8**: la carátula registrada antes de perder la carrera queda huérfana (la recoge el janitor).
+   - **D-L1**: `rowAfterDownload`, `applyDownloadResult` y `applyCancelResult` reconstruyen sin `isUpstreamUnavailable`
+     (sin efecto hoy).
+   - **D-L2**: en escritorio, el chip de «No longer available» tapa la barra de progreso de una descarga en curso.
+   - **D-L3 a D-L5**: cast inseguro en `libraryAlbumRoute`, registro sobrante en `_albumTile`, enrutado duplicado en el
+     hub.
+   - **D-L6**: `mergeLibraryAlbums` no mira los `savedAlbumOverrides` (sólo durante la transición).
+   - **Fuera del diff**: búsqueda, la sección «on your server» del artista y Recently played abren la página del
+     catálogo de un álbum que es copia (sin marcas).
 
 ## Dudosos, que el owner decida si son mejoras
 

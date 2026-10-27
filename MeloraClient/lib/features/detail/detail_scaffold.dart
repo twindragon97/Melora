@@ -1649,7 +1649,7 @@ Future<bool> _confirmAddDuplicate(
 /// una acción propia (`D-82` §2), así que por sí solas no cuentan.
 bool hasSomethingToDownload(TrackList list) => list.items.any(
   (TrackListItem item) => switch (item.availability) {
-    Availability.notAvailable ||
+    Availability.notAvailable => !item.isRetired,
     Availability.queued ||
     Availability.downloading ||
     Availability.matching => true,

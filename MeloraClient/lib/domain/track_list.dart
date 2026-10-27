@@ -98,6 +98,12 @@ class TrackListItem {
   /// apagada con su etiqueta y no ofrece Download. Si tiene audio, suena.
   final bool isUpstreamUnavailable;
 
+  /// Retirada y sin audio: no hay nada que descargar ni que echar en falta (el
+  /// servidor la excluye de "Download all"). Sigue visible en su sitio, pero no
+  /// cuenta como pista pendiente ni en el total de la lista.
+  bool get isRetired =>
+      isUpstreamUnavailable && availability == Availability.notAvailable;
+
   /// Un job del propio usuario tiene la fila en curso (M14 QF3). Distingue una
   /// `queued` que un worker va a tomar de una diferida por cuota o tope diario.
   final bool acquisitionJob;
@@ -279,7 +285,13 @@ class TrackListDownloadSummary {
     int failed = 0;
     int matching = 0;
 
+    int total = 0;
+
     for (final TrackListItem item in items) {
+      if (item.isRetired) {
+        continue;
+      }
+      total++;
       switch (item.availability) {
         case Availability.available:
           available++;
@@ -299,7 +311,7 @@ class TrackListDownloadSummary {
     }
 
     return TrackListDownloadSummary(
-      total: items.length,
+      total: total,
       available: available,
       downloading: downloading,
       queued: queued,
