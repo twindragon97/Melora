@@ -1377,12 +1377,10 @@ Bajas e informativas que no bloquean el paquete. Las arregladas están en F1–F
     retención negativa corta en `_holds`, o fusionar `unavailable` en el almacén.
 13. **La prueba de N6 no discrimina** (B-4). Flutter ya descarta el fallo de la portada anterior al cambiar
     de imagen. La guarda `_coverEpoch` queda como seguro barato y sin prueba que la distinga.
-14. **Endurecer el montaje de carátulas (F9)**, según `m27-audit-f9.md`:
-    - `media-init` debe fallar si `artwork` es un enlace simbólico (H1);
-    - declarar como versión mínima Docker 26 y comprobar al arrancar que el audio no es escribible (H2);
-    - en `media-init`: `network_mode: none`, `read_only`, `cap_drop: [ALL]` y `no-new-privileges` (H3).
-      Los dos últimos también en la api;
-    - acotar la comprobación de `read_only` de la prueba de arquitectura a la entrada de `artwork` (R1).
+14. **Endurecer la api (resto de la auditoría de F9).** Desde D-253 (F18) ya no hay `media-init` ni submontaje,
+    así que H1, H2 y R1 de `m27-audit-f9.md` no aplican. Queda de H3, para la api: `cap_drop: [ALL]` y
+    `no-new-privileges`. Al borrar la copia antigua `media/artwork` del volumen `media` (la dejó F18 sin tocar),
+    hacerlo con el owner.
 15. **Restos de D-251 (relleno al arrancar)**, en `m27-d251-review.md` y `m27-d251-audit.md`:
     - falta una prueba de la rama `musicbrainz_lookup` del filtro de artistas del barrido;
     - la regla del canal está escrita a mano en tres sitios: si cambia, derivar el barrido de
