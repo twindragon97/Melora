@@ -687,6 +687,30 @@ async def test_f26_una_atv_sin_grabacion_no_bloquea_el_album_de_un_videoclip(
     assert await _artwork_of(owner_engine, "album", album) == frame
 
 
+async def test_f27_liberar_una_atv_no_libera_a_las_demas_atv_pendientes_del_álbum(
+    owner_engine: AsyncEngine,  # noqa: F811
+    app_engine: AsyncEngine,  # noqa: F811
+) -> None:
+    frame = await _seed(owner_engine, "fotogramaf27")
+    official = await _seed(owner_engine, "oficialf27")
+    artist = await _artist(owner_engine)
+    album = await _album(owner_engine, artist)
+    video = await _track_at(owner_engine, artist, album, 1, 1, frame)
+    await _as_video(owner_engine, video, "VIDF27A01")
+    atv_one = await _track_at(owner_engine, artist, album, 1, 2, None)
+    atv_two = await _track_at(owner_engine, artist, album, 1, 3, None)
+    async with owner_engine.begin() as connection:
+        await connection.execute(text(_RECORDING_SQL), {"track": atv_one, "video": "ATVF27A02"})
+        await connection.execute(text(_RECORDING_SQL), {"track": atv_two, "video": "ATVF27A03"})
+    store = ArtworkBackfillStore(app_engine, lambda: _KEYRING)
+
+    await _bounded(store.release_albums_of_track(atv_one, _KEYRING))
+    assert await _artwork_of(owner_engine, "album", album) is None  # ATV2 sigue pendiente
+
+    await _bounded(store.fill_if_null(BackfillEntity.TRACK, atv_two, official))
+    assert await _artwork_of(owner_engine, "album", album) == official
+
+
 # --- 5. barrido de arranque (D-251, S-sw3) -----------------------------------------------
 
 
