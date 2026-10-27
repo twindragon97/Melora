@@ -12,7 +12,10 @@ artista; `liked_songs` ⇒ la tarjeta de Liked Songs (una por usuario, sin id, c
 `search`/`genre`/`other` ⇒ el álbum de la pista (el mismo que elige
 `load_local_track_metadata`), y sin álbum se salta. Un contexto `album`/`artist`
 cuyo objetivo se borró (id `NULL` por SET NULL) también se salta, sin caer al
-álbum de la pista. Distintos por `(kind, id)`; gana la escucha más reciente.
+álbum de la pista. Si ese álbum (o el de un contexto `album`) es la copia de un álbum de
+YouTube Music, la tarjeta es `external_album` con su browse id, la misma que abre Library, y se
+funde con las escuchas explícitas de ese mismo browse id. Distintos por `(kind, id)`; gana la
+escucha más reciente.
 
 Solo sesión de usuario: la consulta usa el `user_id` de la sesión.
 """
@@ -30,7 +33,11 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
-from melora.catalog.album_copy_read import CopyCard, copy_cards_by_browse_id
+from melora.catalog.album_copy_read import (
+    CopyCard,
+    browse_ids_by_album_id,
+    copy_cards_by_browse_id,
+)
 from melora.catalog.queries import load_albums_with_primary_artist, load_visible_artist_summaries
 from melora.identity.session_validation import AuthenticatedSession
 from melora.interfaces.http.artwork_serving import ArtworkServing, RequestArtwork, touch_task_of
@@ -110,7 +117,18 @@ def _ids_of_kind(keys: Sequence[tuple[ContextKey, datetime]], kind: str) -> list
     return [key[1] for key, _ in keys if key[0] == kind and isinstance(key[1], UUID)]
 
 
-def _context_key(listen: HistoryListen, album_of_track: dict[UUID, UUID | None]) -> ContextKey | None:
+def _album_key(album_id: UUID, copy_browse_ids: dict[UUID, str]) -> ContextKey:
+    # Las pistas de un álbum guardado de YouTube Music cuelgan de su copia en el catálogo; la
+    # tarjeta debe ser la del browse id (página externa), no la del álbum local de la copia.
+    browse_id = copy_browse_ids.get(album_id)
+    return (_EXTERNAL_ALBUM, browse_id) if browse_id is not None else ("album", album_id)
+
+
+def _context_key(
+    listen: HistoryListen,
+    album_of_track: dict[UUID, UUID | None],
+    copy_browse_ids: dict[UUID, str],
+) -> ContextKey | None:
     # Explícito: lo que no está en `_ID_CONTEXT_KINDS` cae al álbum de la pista, y Liked
     # es un contexto que el usuario eligió, no uno que se pueda adivinar desde la pista.
     if listen.context_kind == _LIKED_SONGS:
@@ -122,17 +140,27 @@ def _context_key(listen: HistoryListen, album_of_track: dict[UUID, UUID | None])
     if listen.context_kind in _ID_CONTEXT_KINDS:
         if listen.context_id is None:
             return None
+        if listen.context_kind == "album":
+            return _album_key(UUID(listen.context_id), copy_browse_ids)
         return listen.context_kind, UUID(listen.context_id)
     album_id = album_of_track.get(listen.track_id)
-    return None if album_id is None else ("album", album_id)
+    return None if album_id is None else _album_key(album_id, copy_browse_ids)
 
 
-def _latest_track_of_external_albums(listens: Sequence[HistoryListen]) -> dict[str, UUID]:
-    """`browse_id -> pista de su escucha más reciente` (`listens` va de la más reciente a la más antigua)."""
+def _latest_track_of_external_albums(
+    listens: Sequence[HistoryListen],
+    album_of_track: dict[UUID, UUID | None],
+    copy_browse_ids: dict[UUID, str],
+) -> dict[str, UUID]:
+    """`browse_id -> pista de su escucha más reciente` (`listens` va de la más reciente a la más antigua).
+
+    Cuenta toda escucha cuya clave sea `external_album`, también las que llegan por la copia.
+    """
     latest: dict[str, UUID] = {}
     for listen in listens:
-        if listen.context_kind == _EXTERNAL_ALBUM and listen.context_id is not None:
-            latest.setdefault(listen.context_id, listen.track_id)
+        key = _context_key(listen, album_of_track, copy_browse_ids)
+        if key is not None and key[0] == _EXTERNAL_ALBUM and isinstance(key[1], str):
+            latest.setdefault(key[1], listen.track_id)
     return latest
 
 
@@ -162,13 +190,15 @@ def _external_album_artwork(
 
 
 def recent_context_keys(
-    listens: Sequence[HistoryListen], album_of_track: dict[UUID, UUID | None]
+    listens: Sequence[HistoryListen],
+    album_of_track: dict[UUID, UUID | None],
+    copy_browse_ids: dict[UUID, str],
 ) -> list[tuple[ContextKey, datetime]]:
     """Contextos distintos en el orden de la escucha más reciente de cada uno."""
     seen: set[ContextKey] = set()
     ordered: list[tuple[ContextKey, datetime]] = []
     for listen in listens:
-        key = _context_key(listen, album_of_track)
+        key = _context_key(listen, album_of_track, copy_browse_ids)
         if key is None or key in seen:
             continue
         seen.add(key)
@@ -209,9 +239,17 @@ def build_recently_played_router(
                     )
                 )
                 metadata = await load_local_track_metadata(connection, fallback_track_ids)
-                keys = recent_context_keys(
-                    listens, {track_id: item.album_id for track_id, item in metadata.items()}
-                )
+                album_of_track = {track_id: item.album_id for track_id, item in metadata.items()}
+                candidate_album_ids = [
+                    *(album_id for album_id in album_of_track.values() if album_id is not None),
+                    *(
+                        UUID(listen.context_id)
+                        for listen in listens
+                        if listen.context_kind == "album" and listen.context_id is not None
+                    ),
+                ]
+                copy_browse_ids = await browse_ids_by_album_id(connection, candidate_album_ids)
+                keys = recent_context_keys(listens, album_of_track, copy_browse_ids)
                 album_ids = _ids_of_kind(keys, "album")
                 artist_ids = _ids_of_kind(keys, "artist")
                 external_ids = [
@@ -225,7 +263,9 @@ def build_recently_played_router(
                     session.user_id,
                     [browse_id for browse_id in external_ids if browse_id not in copies],
                 )
-                listened_track_of = _latest_track_of_external_albums(listens)
+                listened_track_of = _latest_track_of_external_albums(
+                    listens, album_of_track, copy_browse_ids
+                )
                 request_artwork = (
                     None
                     if artwork is None
@@ -283,9 +323,14 @@ def build_recently_played_router(
                 body = {"track_count": liked_track_count}
             elif kind == _EXTERNAL_ALBUM:
                 copy = copies.get(str(entity_id))
+                # Una clave que llegó por la copia no trae título de escucha: si la copia no se
+                # resuelve (borrada entre las dos lecturas) la tarjeta se salta.
+                title = external_titles.get(str(entity_id)) if copy is None else copy.title
+                if title is None:
+                    continue
                 body = {
                     "browse_id": entity_id,
-                    "title": external_titles[str(entity_id)] if copy is None else copy.title,
+                    "title": title,
                     "artwork": _external_album_artwork(
                         request_artwork,
                         saved_externals.get(str(entity_id)),

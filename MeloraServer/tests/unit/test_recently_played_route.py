@@ -64,6 +64,7 @@ class _World:
         self.copies: dict[str, module.CopyCard] = {}  # browse_id -> copia en el catalogo
         self.legacy_lookups: list[list[str]] = []
         self.artwork_album_ids: list[list[uuid.UUID]] = []
+        self.copy_browse_id_of_album: dict[uuid.UUID, str] = {}  # album copia -> browse_id
 
 
 @pytest.fixture
@@ -118,7 +119,11 @@ def world(monkeypatch: pytest.MonkeyPatch) -> _World:
         state.legacy_lookups.append(list(browse_ids))
         return {}
 
+    async def fake_browse_ids(connection, album_ids):  # type: ignore[no-untyped-def]
+        return {a: state.copy_browse_id_of_album[a] for a in album_ids if a in state.copy_browse_id_of_album}
+
     monkeypatch.setattr(module, "list_history", fake_list)
+    monkeypatch.setattr(module, "browse_ids_by_album_id", fake_browse_ids)
     monkeypatch.setattr(module, "saved_artwork_by_browse_id", fake_saved_artwork)
     monkeypatch.setattr(module, "copy_cards_by_browse_id", fake_copies)
     monkeypatch.setattr(module, "count_liked_tracks", fake_count_liked)
@@ -413,3 +418,61 @@ async def test_external_album_con_copia_no_toca_saved_external_album(world: _Wor
     world.listens = [_listen(1, kind="external_album", context_id="MPREb_copia", title="x")]
     await _get()
     assert world.legacy_lookups == [[]]
+
+
+async def test_escucha_sin_contexto_de_pista_en_una_copia_sale_como_external_album(
+    world: _World,
+) -> None:
+    track, copy_album = uuid.uuid4(), uuid.uuid4()
+    world.album_of_track[track] = copy_album
+    world.copy_browse_id_of_album[copy_album] = "MPREb_copia"
+    world.copies["MPREb_copia"] = module.CopyCard(copy_album, "Power Train")
+    world.listens = [_listen(5, kind="search", track_id=track)]
+    items = (await _get()).json()["items"]
+    assert items == [
+        {
+            "kind": "external_album",
+            "external_album": {"browse_id": "MPREb_copia", "title": "Power Train", "artwork": None},
+            "last_played_at": "2026-10-16T11:55:00.000000Z",
+        }
+    ]
+
+
+async def test_escucha_por_la_copia_y_explicita_del_mismo_browse_id_dan_una_tarjeta_la_mas_reciente(
+    world: _World,
+) -> None:
+    track, copy_album = uuid.uuid4(), uuid.uuid4()
+    world.album_of_track[track] = copy_album
+    world.copy_browse_id_of_album[copy_album] = "MPREb_copia"
+    world.copies["MPREb_copia"] = module.CopyCard(copy_album, "Power Train")
+    world.listens = [
+        _listen(10, kind="external_album", context_id="MPREb_copia", title="x"),
+        _listen(2, kind="other", track_id=track),
+    ]
+    items = (await _get()).json()["items"]
+    assert len(items) == 1
+    assert items[0]["kind"] == "external_album"
+    assert items[0]["external_album"]["browse_id"] == "MPREb_copia"
+    assert items[0]["last_played_at"] == "2026-10-16T11:58:00.000000Z"
+
+
+async def test_contexto_album_con_la_id_de_una_copia_sale_como_external_album(
+    world: _World,
+) -> None:
+    copy_album = uuid.uuid4()
+    world.copy_browse_id_of_album[copy_album] = "MPREb_copia"
+    world.copies["MPREb_copia"] = module.CopyCard(copy_album, "Power Train")
+    world.listens = [_listen(3, kind="album", context_id=copy_album)]
+    items = (await _get()).json()["items"]
+    assert [item["kind"] for item in items] == ["external_album"]
+    assert items[0]["external_album"]["browse_id"] == "MPREb_copia"
+
+
+async def test_album_que_no_es_copia_sigue_siendo_album(world: _World) -> None:
+    track, copy_album = uuid.uuid4(), uuid.uuid4()
+    world.album_of_track[track] = _ALBUM_A
+    world.copy_browse_id_of_album[copy_album] = "MPREb_otra"  # otra copia: no afecta a _ALBUM_A
+    world.listens = [_listen(4, kind="search", track_id=track)]
+    items = (await _get()).json()["items"]
+    assert [item["kind"] for item in items] == ["album"]
+    assert items[0]["album"]["id"] == str(_ALBUM_A)

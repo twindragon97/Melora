@@ -480,6 +480,7 @@ async def test_recently_played_wires_album_and_artist_cards(monkeypatch: pytest.
     monkeypatch.setattr(recent_module, "load_local_track_metadata", metadata)
     monkeypatch.setattr(recent_module, "load_albums_with_primary_artist", cards)
     monkeypatch.setattr(recent_module, "load_visible_artist_summaries", artists)
+    monkeypatch.setattr(recent_module, "browse_ids_by_album_id", _no_browse_ids)
     monkeypatch.setattr(recent_module, "list_playlists_by_ids", playlists)
     app = FastAPI()
     app.include_router(
