@@ -727,10 +727,22 @@ async def _serve_album_copy(
                 ),
             },
             "tracks": tracks,
-            **external_album_list_blocks(browse_id, tracks, bulk_info),
+            **external_album_list_blocks(
+                browse_id, [row for row in tracks if not _is_withdrawn_without_audio(row)], bulk_info
+            ),
             "external": {"status": ExternalStatus.OK.value},
         },
     )
+
+
+def _is_withdrawn_without_audio(row: dict[str, object]) -> bool:
+    """Fila marcada `upstream.available=false` y sin audio en el servidor.
+
+    No hay de dónde bajarla y el lote de la copia la excluye, así que no cuenta
+    como «falta» en el resumen. Con audio (`availability` distinta de `not_available`)
+    sí cuenta, como disponible.
+    """
+    return "upstream" in row and row["availability"] == RowAvailability.NOT_AVAILABLE.value
 
 
 async def _album_page_inputs(
@@ -784,7 +796,11 @@ def external_album_list_blocks(
         for row in tracks
     ]
     keys = [
-        (UUID(str(row["track_id"])) if "track_id" in row else None, str(row["video_id"]), state)
+        (
+            UUID(str(row["track_id"])) if "track_id" in row else None,
+            None if row.get("video_id") is None else str(row["video_id"]),
+            state,
+        )
         for row, state in zip(tracks, states, strict=True)
     ]
     return {

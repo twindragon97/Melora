@@ -1133,6 +1133,76 @@ async def test_fila_marcada_lleva_solo_available_false_sin_fecha_ni_descarga(
     assert "2026-09-09" not in raw and "missing" not in raw
 
 
+def _project(
+    monkeypatch: pytest.MonkeyPatch, availability: dict[UUID, RowAvailability]
+) -> None:
+    async def projections(connection: object, *, user_id: UUID, track_ids: list[UUID], progress_cache: object = None):  # type: ignore[no-untyped-def]
+        return {t: TrackProjection(availability[t], None) for t in track_ids}
+
+    monkeypatch.setattr(rows_module, "load_track_projections", projections)
+
+
+async def test_resumen_de_la_copia_no_cuenta_la_marcada_sin_audio(
+    engine: _CountingEngine, copy_world: _CopyWorld, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _project(
+        monkeypatch,
+        {
+            _TRACK_1: RowAvailability.AVAILABLE,
+            _TRACK_2: RowAvailability.AVAILABLE,
+            _TRACK_3: RowAvailability.NOT_AVAILABLE,
+        },
+    )
+    copy_world.copy = _copy(
+        CopyPosition(_TRACK_1, "aaaaaaaaaaa", False),
+        CopyPosition(_TRACK_2, "bbbbbbbbbbb", False),
+        CopyPosition(_TRACK_3, "ccccccccccc", True),
+    )
+
+    body = await _get_album(engine, _Provider(engine))
+
+    assert len(body["tracks"]) == 3
+    summary = body["download_summary"]
+    assert summary["total"] == 2
+    assert summary["available"] == 2
+
+
+async def test_resumen_de_la_copia_cuenta_la_marcada_con_audio_como_disponible(
+    engine: _CountingEngine, copy_world: _CopyWorld, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _project(
+        monkeypatch,
+        {_TRACK_1: RowAvailability.AVAILABLE, _TRACK_2: RowAvailability.AVAILABLE},
+    )
+    copy_world.copy = _copy(
+        CopyPosition(_TRACK_1, "aaaaaaaaaaa", False),
+        CopyPosition(_TRACK_2, "bbbbbbbbbbb", True),
+    )
+
+    summary = (await _get_album(engine, _Provider(engine)))["download_summary"]
+
+    assert summary["total"] == 2
+    assert summary["available"] == 2
+
+
+async def test_resumen_de_la_copia_sigue_contando_la_no_marcada_que_falta(
+    engine: _CountingEngine, copy_world: _CopyWorld, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _project(
+        monkeypatch,
+        {_TRACK_1: RowAvailability.AVAILABLE, _TRACK_2: RowAvailability.NOT_AVAILABLE},
+    )
+    copy_world.copy = _copy(
+        CopyPosition(_TRACK_1, "aaaaaaaaaaa", False),
+        CopyPosition(_TRACK_2, "bbbbbbbbbbb", False),
+    )
+
+    summary = (await _get_album(engine, _Provider(engine)))["download_summary"]
+
+    assert summary["total"] == 2
+    assert summary["available"] == 1
+
+
 async def test_sin_copia_se_usa_el_proveedor(engine: _CountingEngine) -> None:
     provider = _Provider(engine, _album(_track("bbbbbbbbbbb")))
     body = await _get_album(engine, provider)

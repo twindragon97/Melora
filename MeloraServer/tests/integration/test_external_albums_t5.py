@@ -577,6 +577,27 @@ async def test_posicion_marcada_sale_no_disponible_y_sin_descarga_y_sin_fecha(
     assert "upstream_missing_since" not in response.text
 
 
+async def test_resumen_de_la_copia_excluye_la_posicion_marcada_sin_audio(
+    test_db_env: Settings,
+) -> None:
+    provider = _Provider({_album_id("a"): _three_positions(_album_id("a"))})
+    app = _app(provider)
+    _, headers = await _session(test_db_env, app)
+    await _put(app, headers)
+    before = await _copy_page(app, headers)
+    assert before["download_summary"]["total"] == 3
+    await _owner(
+        test_db_env,
+        "UPDATE album_track SET upstream_missing_since = now() WHERE track_no = 2",
+    )
+
+    page = await _copy_page(app, headers)
+
+    assert len(page["tracks"]) == 3
+    assert page["download_summary"]["total"] == 2
+    assert page["download_summary"]["available"] == 0
+
+
 async def test_copia_sin_fetched_at_se_sirve_desde_el_proveedor(test_db_env: Settings) -> None:
     provider = _Provider({_album_id("a"): _three_positions(_album_id("a"))})
     app = _app(provider)

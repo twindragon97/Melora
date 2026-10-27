@@ -238,7 +238,8 @@ parser discrimina»). Flujo:
    estado (D-209/D-214) y el contexto de escucha D-215 no cambian. Campos aditivos: `album.album_id` y,
    sólo en las filas marcadas, **`upstream: {"available": false}`**. La fecha `upstream_missing_since`
    **no se manda**: revelaría cuándo alguien abrió el álbum [A3]. Una fila marcada sin audio no ofrece
-   descarga (D-258).
+   descarga (D-258). `download_summary` (y las claves de `cancelled`) no cuentan las filas marcadas
+   con `availability = not_available`, igual que el lote; una marcada con audio cuenta como disponible.
 4. **Con copia y `fetched_at` NULL** (convertida sin lista, §6) ⇒ como el paso 2, y en segundo plano se
    completa la lista (§3.3) sin esperar a que caduque.
 5. `user_state.is_saved` sale de `saved_album` del usuario sobre ese `album_id`;
