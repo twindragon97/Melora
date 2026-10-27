@@ -1471,6 +1471,8 @@ Bajas e informativas que no bloquean el paquete. Las arregladas están en F1–F
      construir la fila desde el lookup. La prueba de la fila sin marca no distingue si el lookup se usó; falta una
      prueba de pantalla de «Download all» oculto con sólo retiradas.
    - **ML1**: el techo de lecturas por proceso es ahora el presupuesto del refresco más 30 de la conversión.
+   - **Recently played (`f27822f`)**: si la copia desaparece entre dos lecturas la tarjeta se salta en vez de caer a
+     `album`; faltan unitarias de la fusión con la escucha por la copia como más reciente, del salto y de la carátula.
 
 ## Dudosos, que el owner decida si son mejoras
 

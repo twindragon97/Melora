@@ -53,3 +53,9 @@ Regla de `milestone-gates.md`: lo escrito después de la revisión se vuelve a r
   baja y sube la 0040 sobre `melora_ci`. Editarla sólo es aceptable porque el milestone no está aprobado; a partir
   de la reconstrucción la 0040 queda inmutable.
 - Los bajos van a `improvements.md` §31.5.
+
+## Hallazgo del humo sobre el servidor del owner (`f27822f`)
+
+Tras convertir sus 4 álbumes, «Recently played» enseñaba Power Train como tarjeta `album` con el id de la copia y
+el cliente abría la página del catálogo. Arreglado en `f27822f`, pruebas de integración en el commit siguiente.
+Revisión (con pasada de seguridad): PASS con cambios menores, sólo pruebas; los bajos van a `improvements.md` §31.5.

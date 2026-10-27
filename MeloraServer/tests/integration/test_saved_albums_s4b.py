@@ -18,6 +18,7 @@ from tests.integration.test_external_album_listen_i3 import (
     _ARTWORK_CREATED,
     _context,
     _get_items,
+    _instant,
     _item,
     _new_artwork,
     _post,
@@ -188,3 +189,78 @@ async def test_sin_copia_el_titulo_es_el_de_la_escucha(world: World) -> None:
 
     assert card["title"] == _LISTEN_TITLE
     assert card["browse_id"] == _ALBUM_A
+
+
+# --- 6. Escucha por la pista de una copia (f27822f) ----------------------------------
+
+_NO_CONTEXT = None  # sin contexto: cae al album de la pista
+
+
+async def _recent_items(world: World, album: uuid.UUID, *items_fn) -> list[dict]:
+    """Publica las escuchas (de la pista del `album`) que construye cada `items_fn(track)`."""
+    async with world.engine.connect() as connection:
+        track = (
+            await connection.execute(
+                text("SELECT track_id FROM album_track WHERE album_id = :a"), {"a": album}
+            )
+        ).scalar_one()
+    async with _client() as client:
+        _, headers = await _login(world, client)
+        await _post(client, headers, *(fn(track) for fn in items_fn))
+        return await _get_items(client, headers, _RECENT)
+
+
+async def test_escucha_sin_contexto_de_pista_de_copia_da_una_tarjeta_externa(world: World) -> None:
+    album = await _seed_album(world, browse_id=_ALBUM_A)
+
+    items = await _recent_items(world, album, lambda t: _item(t, _NO_CONTEXT))
+
+    assert [i["kind"] for i in items] == ["external_album"]
+    assert "album" not in items[0]
+    assert items[0]["external_album"]["browse_id"] == _ALBUM_A
+    assert items[0]["external_album"]["title"] == _COPY_TITLE
+
+
+async def test_escucha_por_la_copia_y_explicita_del_mismo_browse_id_se_funden(
+    world: World,
+) -> None:
+    album = await _seed_album(world, browse_id=_ALBUM_A)
+    older = lambda t: _item(t, _NO_CONTEXT, minutes_ago=30)  # noqa: E731
+    newer_item: dict = {}
+
+    def newer(track: uuid.UUID) -> dict:
+        newer_item.update(_item(track, _context(_ALBUM_A, _LISTEN_TITLE), minutes_ago=5))
+        return newer_item
+
+    items = await _recent_items(world, album, older, newer)
+
+    assert len(items) == 1
+    assert items[0]["kind"] == "external_album"
+    assert items[0]["external_album"]["browse_id"] == _ALBUM_A
+    assert _instant(items[0]["last_played_at"]) == _instant(newer_item["started_at"])
+
+
+async def test_contexto_album_con_el_id_de_la_copia_da_tarjeta_externa(world: World) -> None:
+    album = await _seed_album(world, browse_id=_ALBUM_A)
+
+    items = await _recent_items(
+        world, album, lambda t: _item(t, {"kind": "album", "id": str(album)})
+    )
+
+    assert [i["kind"] for i in items] == ["external_album"]
+    assert items[0]["external_album"]["browse_id"] == _ALBUM_A
+    assert items[0]["external_album"]["title"] == _COPY_TITLE
+
+
+async def test_album_sin_copia_sigue_siendo_tarjeta_album(world: World) -> None:
+    album = await _seed_album(world, browse_id=None)
+
+    items = await _recent_items(
+        world,
+        album,
+        lambda t: _item(t, {"kind": "album", "id": str(album)}, minutes_ago=20),
+        lambda t: _item(t, _NO_CONTEXT, minutes_ago=5),
+    )
+
+    assert [(i["kind"], i["album"]["id"]) for i in items] == [("album", str(album))]
+    assert "external_album" not in items[0]
