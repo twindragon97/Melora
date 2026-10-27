@@ -627,3 +627,140 @@ async def test_guardar_se_ofrece_con_copia_sin_downloads_request_y_sin_copia_no(
 
     assert "save_album" not in without_copy["available_actions"]
     assert "save_album" in with_copy["available_actions"]
+
+
+# --- 7. Descargar todo de un album externo con copia (S4c, T2e) ----------------
+
+_BULKS = "/api/v1/me/bulk-downloads"
+
+
+def _bulk_body(browse_id: str) -> dict:
+    return {
+        "source": {"kind": "external_album", "id": browse_id},
+        "scope": "missing",
+        "item_order": None,
+        "acknowledge_deferral": True,
+    }
+
+
+async def _copy_track_ids(settings: Settings) -> list[uuid.UUID]:
+    rows = await _owner(
+        settings, "SELECT track_id FROM album_track ORDER BY disc_no, track_no"
+    )
+    return [row[0] for row in rows]
+
+
+async def _bulk_items(settings: Settings) -> list:
+    return await _owner(
+        settings,
+        "SELECT position, track_id, external_video_id, state, deferred_reason, failure_class "
+        "FROM bulk_download_item ORDER BY position",
+    )
+
+
+async def _saved_copy(test_db_env: Settings):
+    provider = _Provider({_album_id("a"): _three_positions(_album_id("a"))})
+    app = _app(provider)
+    user, headers = await _session(test_db_env, app)
+    await _put(app, headers)
+    assert provider.calls == [_album_id("a")]
+    return provider, app, user, headers
+
+
+async def test_t2e_bulk_con_copia_no_llama_al_proveedor_y_usa_las_pistas_de_la_copia(
+    test_db_env: Settings,
+) -> None:
+    provider, app, _, headers = await _saved_copy(test_db_env)
+    ids = await _copy_track_ids(test_db_env)
+    assert len(ids) == 3
+
+    response = await _call(app, "POST", _BULKS, headers, json=_bulk_body(_album_id("a")))
+
+    assert response.status_code == 201, response.text
+    assert provider.calls == [_album_id("a")]
+    bulk = response.json()["bulk"]
+    assert bulk["source"] == {"kind": "external_album", "id": _album_id("a")}
+    assert (await _owner(test_db_env, "SELECT source_ref FROM bulk_download_request"))[0][0] == (
+        "ytmusic:" + _album_id("a")
+    )
+    items = await _bulk_items(test_db_env)
+    assert [row.track_id for row in items] == ids
+    assert all(row.external_video_id is None for row in items)
+
+
+async def test_t2e_el_omv_de_la_copia_no_se_rechaza_en_la_admision_queda_diferido_por_identidad(
+    test_db_env: Settings,
+) -> None:
+    _, app, _, headers = await _saved_copy(test_db_env)
+
+    response = await _call(app, "POST", _BULKS, headers, json=_bulk_body(_album_id("a")))
+
+    assert response.status_code == 201, response.text
+    items = await _bulk_items(test_db_env)
+    states = [(row.state, row.deferred_reason, row.failure_class) for row in items]
+    assert states == [("active", None, None), ("deferred", "identity", None), ("active", None, None)]
+
+
+async def test_t2e_posicion_marcada_no_entra_en_el_lote(test_db_env: Settings) -> None:
+    provider, app, _, headers = await _saved_copy(test_db_env)
+    ids = await _copy_track_ids(test_db_env)
+    await _owner(
+        test_db_env, "UPDATE album_track SET upstream_missing_since = now() WHERE track_no = 2"
+    )
+
+    response = await _call(app, "POST", _BULKS, headers, json=_bulk_body(_album_id("a")))
+
+    assert response.status_code == 201, response.text
+    assert provider.calls == [_album_id("a")]
+    items = await _bulk_items(test_db_env)
+    assert [row.track_id for row in items] == [ids[0], ids[2]]
+
+
+async def test_t2e_copia_sin_fetched_at_vuelve_al_proveedor_y_da_pistas_externas(
+    test_db_env: Settings,
+) -> None:
+    provider, app, _, headers = await _saved_copy(test_db_env)
+    await _owner(test_db_env, "UPDATE album_provider_ref SET fetched_at = NULL")
+
+    response = await _call(app, "POST", _BULKS, headers, json=_bulk_body(_album_id("a")))
+
+    assert response.status_code == 201, response.text
+    assert provider.calls == [_album_id("a"), _album_id("a")]
+    items = await _bulk_items(test_db_env)
+    assert [row.external_video_id for row in items] == _VIDEO_IDS
+    assert all(row.track_id is None for row in items)
+    assert all(row.state == "deferred" for row in items)
+
+
+async def test_t2e_previsualizacion_coincide_con_la_creacion(test_db_env: Settings) -> None:
+    provider, app, _, headers = await _saved_copy(test_db_env)
+    await _owner(
+        test_db_env, "UPDATE album_track SET upstream_missing_since = now() WHERE track_no = 3"
+    )
+
+    preview = await _call(app, "POST", _BULKS + "/preview", headers, json=_bulk_body(_album_id("a")))
+    assert preview.status_code == 200, preview.text
+    assert provider.calls == [_album_id("a")]
+    assert (await _owner(test_db_env, "SELECT count(*) FROM bulk_download_request"))[0][0] == 0
+
+    created = await _call(app, "POST", _BULKS, headers, json=_bulk_body(_album_id("a")))
+    assert created.status_code == 201, created.text
+    body = preview.json()
+    items = await _bulk_items(test_db_env)
+    assert body["total"] == len(items) == created.json()["bulk"]["item_count"] == 2
+    assert body["missing"] == 2
+    assert body["external_missing"] == 0
+
+
+async def test_t2e_todas_las_posiciones_marcadas_da_nothing_missing(
+    test_db_env: Settings,
+) -> None:
+    provider, app, _, headers = await _saved_copy(test_db_env)
+    await _owner(test_db_env, "UPDATE album_track SET upstream_missing_since = now()")
+
+    response = await _call(app, "POST", _BULKS, headers, json=_bulk_body(_album_id("a")))
+
+    assert response.status_code == 200, response.text
+    assert response.json()["result"] == "nothing_missing"
+    assert provider.calls == [_album_id("a")]
+    assert (await _owner(test_db_env, "SELECT count(*) FROM bulk_download_request"))[0][0] == 0
