@@ -4299,3 +4299,13 @@ Así funciona ya la página externa (desde la copia sin llamar al proveedor, o e
 se ve siempre en la página externa**, entre por donde entre. Mecanismo: el detalle del catálogo de un álbum lleva
 `browse_id` si es copia (aditivo) y la pantalla del catálogo, al recibirlo, se sustituye por la externa; así cubre
 todas las entradas, también las futuras, sin tocar cada tarjeta. Los álbumes del catálogo que no son copia no cambian.
+
+### D-262 · Una única vista de álbum en el cliente, rellenada por el servidor (2026-10-27, decidida; diseño pendiente)
+
+Al explicarle D-261 el owner precisa: *«mi idea es que el cliente solo tenga una única página de álbum, pero al
+pedirlo el servidor sepa si lo tiene que buscar en YouTube o devolverle el álbum que tiene guardado»*, y confirma que
+abarca también los álbumes que sólo existen en el servidor: *«la idea es que solo exista una única vista de álbum en el
+cliente, y que se rellene de manera inteligente»*. **Cuándo:** dentro de esta corrección, antes del paquete de prueba;
+la redirección de D-261 se sustituye por la vista única. **Cómo:** antes de especificar, investigar cómo lo resuelve la
+industria (petición explícita del owner: *«igual yo me equivoco y no es la mejor manera»*); la especificación se le
+enseña para aprobar.
