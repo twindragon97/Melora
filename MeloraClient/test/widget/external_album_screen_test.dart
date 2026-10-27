@@ -14,6 +14,7 @@ import 'package:melora_client/app/theme/melora_shell.dart';
 import 'package:melora_client/app/theme/melora_theme.dart';
 import 'package:melora_client/data/api/external_page_repository.dart';
 import 'package:melora_client/data/api/search_responses.dart';
+import 'package:melora_client/features/album/album_screen.dart';
 import 'package:melora_client/features/search/desktop_search_screen.dart';
 import 'package:melora_client/features/search/external_album_screen.dart';
 import 'package:melora_client/features/search/search_screen.dart';
@@ -228,9 +229,9 @@ void main() {
                 : const SearchScreen(),
           ),
           GoRoute(
-            path: Routes.externalAlbumPattern,
+            path: Routes.albumPagePattern,
             builder: (_, GoRouterState state) =>
-                Text('abierto ${state.pathParameters['id']}'),
+                AlbumScreen(albumRef: state.pathParameters['ref']!),
           ),
         ],
       );
@@ -264,7 +265,24 @@ void main() {
         await tester.tap(find.text('Live Album'));
         await tester.pumpAndSettle();
 
-        expect(find.text('abierto MP1'), findsOneWidget);
+        expect(
+          tester.widget<AlbumScreen>(find.byType(AlbumScreen)).albumRef,
+          'ytm:MP1',
+        );
+      });
+
+      testWidgets('${shell.name}: tap en el álbum de On your server', (
+        tester,
+      ) async {
+        await pumpSearch(tester, shell);
+
+        await tester.tap(find.text('The Razors Edge').last);
+        await tester.pumpAndSettle();
+
+        expect(
+          tester.widget<AlbumScreen>(find.byType(AlbumScreen)).albumRef,
+          'al-1',
+        );
       });
     }
   });

@@ -253,7 +253,7 @@ void main() {
         expect(harness.queue.trackIds, <String>['t-1']);
         expect(
           harness.queue.playingFromRouteTarget,
-          Routes.externalAlbum(_browseId),
+          Routes.albumPageFromBrowseId(_browseId),
         );
         expect(harness.external.videoIds, isEmpty);
         expect(harness.catalogPath.calls, 0);

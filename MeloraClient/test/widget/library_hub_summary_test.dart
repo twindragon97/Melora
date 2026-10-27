@@ -17,7 +17,7 @@ import 'package:melora_client/data/api/catalog_result.dart';
 import 'package:melora_client/data/api/library_saves_repository.dart';
 import 'package:melora_client/data/api/playlists_repository.dart';
 import 'package:melora_client/data/auth/token_store.dart';
-import 'package:melora_client/features/catalog/catalog_album_screen.dart';
+import 'package:melora_client/features/album/album_screen.dart';
 import 'package:melora_client/features/catalog/catalog_artist_screen.dart';
 import 'package:melora_client/features/library/library_hub_screen.dart';
 import 'package:melora_client/features/profile/profile_screen.dart';
@@ -148,9 +148,9 @@ Future<void> _pumpHub(
     routes: <RouteBase>[
       GoRoute(path: '/', builder: (_, _) => const LibraryHubScreen()),
       GoRoute(
-        path: Routes.catalogAlbumPattern,
+        path: Routes.albumPagePattern,
         builder: (_, GoRouterState state) =>
-            CatalogAlbumScreen(albumId: state.pathParameters['id']!),
+            AlbumScreen(albumRef: state.pathParameters['ref']!),
       ),
       GoRoute(
         path: Routes.catalogArtistPattern,
@@ -324,9 +324,7 @@ void main() {
       );
       await openAndGoBack('Album ten');
       expect(
-        tester
-            .widget<CatalogAlbumScreen>(find.byType(CatalogAlbumScreen))
-            .albumId,
+        tester.widget<AlbumScreen>(find.byType(AlbumScreen)).albumRef,
         'a1',
       );
 

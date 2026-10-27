@@ -260,7 +260,7 @@ class _LoadedState extends ConsumerState<_Loaded> {
             for (final ExternalAlbumRow row in page.singles)
               _albumOf(row, AlbumKind.single),
           ],
-          routeFor: Routes.externalAlbum,
+          routeFor: Routes.albumPageFromBrowseId,
         ),
         SimilarArtistsSection(
           artists: <Artist>[

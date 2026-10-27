@@ -131,11 +131,14 @@ Future<void> _pump(
   final GoRouter router = GoRouter(
     routes: <RouteBase>[
       GoRoute(path: '/', builder: (_, _) => home),
+      GoRoute(
+        path: Routes.albumPagePattern,
+        builder: (_, GoRouterState state) =>
+            Text('album ${state.pathParameters['ref']}'),
+      ),
       for (final (String, String) page in <(String, String)>[
         (Routes.catalogArtistPattern, 'catalog artist'),
-        (Routes.catalogAlbumPattern, 'catalog album'),
         (Routes.externalArtistPattern, 'external artist'),
-        (Routes.externalAlbumPattern, 'external album'),
       ])
         GoRoute(
           path: page.$1,
@@ -285,34 +288,42 @@ void main() {
 
         await tester.tap(find.text('Ext Album'));
         await tester.pumpAndSettle();
-        expect(find.text('external album MP1'), findsOneWidget);
+        expect(find.text('album ytm:MP1'), findsOneWidget);
       });
 
-      testWidgets('Albums: con browse_id abre la página externa; sin él, la del '
-          'catálogo; y la copia no se repite como atajo antiguo', (
-        tester,
-      ) async {
-        final FakeLibrarySavesRepository server = FakeLibrarySavesRepository(
-          albumEntries: <SavedAlbumEntry>[
-            _catalogAlbum('a1', 'Plain Album', 10),
-            _catalogAlbum('a2', 'Copy Album', 11, browseId: 'MPREb_copy'),
-          ],
-        )..externalAlbumEntries = <ExternalSavedAlbumEntry>[
-            _externalAlbum('MPREb_copy', 'Copy Album', 'Some artist', 9),
-          ];
-        await _pump(tester, shell, server, _albumsIndex(shell));
+      testWidgets(
+        'Albums: con browse_id abre la página externa; sin él, la del '
+        'catálogo; y la copia no se repite como atajo antiguo',
+        (tester) async {
+          final FakeLibrarySavesRepository server =
+              FakeLibrarySavesRepository(
+                  albumEntries: <SavedAlbumEntry>[
+                    _catalogAlbum('a1', 'Plain Album', 10),
+                    _catalogAlbum(
+                      'a2',
+                      'Copy Album',
+                      11,
+                      browseId: 'MPREb_copy',
+                    ),
+                  ],
+                )
+                ..externalAlbumEntries = <ExternalSavedAlbumEntry>[
+                  _externalAlbum('MPREb_copy', 'Copy Album', 'Some artist', 9),
+                ];
+          await _pump(tester, shell, server, _albumsIndex(shell));
 
-        expect(find.text('Copy Album'), findsOneWidget);
+          expect(find.text('Copy Album'), findsOneWidget);
 
-        await tester.tap(find.text('Copy Album'));
-        await tester.pumpAndSettle();
-        expect(find.text('external album MPREb_copy'), findsOneWidget);
+          await tester.tap(find.text('Copy Album'));
+          await tester.pumpAndSettle();
+          expect(find.text('album ytm:MPREb_copy'), findsOneWidget);
 
-        await _pump(tester, shell, server, _albumsIndex(shell));
-        await tester.tap(find.text('Plain Album'));
-        await tester.pumpAndSettle();
-        expect(find.text('catalog album a1'), findsOneWidget);
-      });
+          await _pump(tester, shell, server, _albumsIndex(shell));
+          await tester.tap(find.text('Plain Album'));
+          await tester.pumpAndSettle();
+          expect(find.text('album a1'), findsOneWidget);
+        },
+      );
 
       testWidgets('abrir Artists y Albums pide también las listas externas', (
         tester,
@@ -367,7 +378,7 @@ void main() {
 
       await tester.tap(find.text('Ext Album'));
       await tester.pumpAndSettle();
-      expect(find.text('external album MP1'), findsOneWidget);
+      expect(find.text('album ytm:MP1'), findsOneWidget);
     });
   });
 }

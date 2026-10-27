@@ -19,7 +19,6 @@ import 'package:melora_client/data/api/library_saves_repository.dart';
 import 'package:melora_client/data/auth/token_store.dart';
 import 'package:melora_client/domain/session.dart';
 import 'package:melora_client/domain/server_artwork.dart';
-import 'package:melora_client/features/catalog/catalog_album_screen.dart';
 import 'package:melora_client/features/home/desktop_home_screen.dart';
 import 'package:melora_client/features/library/desktop_library_screen.dart';
 import 'package:melora_client/state/library_saves_controller.dart';
@@ -128,14 +127,9 @@ Future<void> _pump(
             const DesktopLibraryScreen(tab: DesktopLibraryTab.liked),
       ),
       GoRoute(
-        path: Routes.catalogAlbumPattern,
+        path: Routes.albumPagePattern,
         builder: (_, GoRouterState s) =>
-            CatalogAlbumScreen(albumId: s.pathParameters['id']!),
-      ),
-      GoRoute(
-        path: Routes.externalAlbumPattern,
-        builder: (_, GoRouterState s) =>
-            Text('external:${s.pathParameters['id']}'),
+            Text('album:${s.pathParameters['ref']}'),
       ),
     ],
   );
@@ -250,7 +244,7 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 500));
 
-    expect(find.byType(CatalogAlbumScreen), findsOneWidget);
+    expect(find.text('album:al-1'), findsOneWidget);
   });
 
   testWidgets('un guardado con browse_id abre la página externa (D-S1)', (
@@ -267,8 +261,7 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 500));
 
-    expect(find.text('external:MPREb_x'), findsOneWidget);
-    expect(find.byType(CatalogAlbumScreen), findsNothing);
+    expect(find.text('album:ytm:MPREb_x'), findsOneWidget);
   });
 
   testWidgets('un álbum quitado desde su página sale de los accesos', (

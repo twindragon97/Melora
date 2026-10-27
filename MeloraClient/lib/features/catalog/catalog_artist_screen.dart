@@ -211,10 +211,7 @@ class _Loaded extends ConsumerWidget {
           ),
       ],
       extraSections: <Widget>[
-        DiscographySection(
-          albums: albums,
-          routeFor: Routes.catalogAlbum,
-        ),
+        DiscographySection(albums: albums, routeFor: Routes.albumPage),
         // Página de reserva (D-212, desviación §8.7): sin "Similar artists".
       ],
     );

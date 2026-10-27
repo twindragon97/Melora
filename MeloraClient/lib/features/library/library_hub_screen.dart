@@ -22,8 +22,7 @@ import '../../app/theme/app_colors.dart';
 import '../../app/theme/app_gradients.dart';
 import '../../app/theme/app_typography.dart';
 import '../../app/theme/melora_shell.dart';
-import '../../data/api/library_saves_repository.dart'
-    show LibrarySummary;
+import '../../data/api/library_saves_repository.dart' show LibrarySummary;
 import '../../mock/mock_catalog.dart' as mock_catalog;
 import '../../state/external_library_controller.dart';
 import '../../state/followed_artists_controller.dart';
@@ -366,8 +365,9 @@ class _RecentlyAddedGrid extends StatelessWidget {
             size: null,
             initialsFontSize: 28,
             compactText: true,
-            onTap: () =>
-                context.push(Routes.externalAlbum(entry.album.browseId)),
+            onTap: () => context.push(
+              Routes.albumPageFromBrowseId(entry.album.browseId),
+            ),
           ),
         };
       case RecentlyAddedArtist(:final item):

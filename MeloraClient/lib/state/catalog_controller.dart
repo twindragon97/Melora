@@ -282,7 +282,7 @@ class CatalogController extends Notifier<CatalogState> {
 
   /// Ídem para un álbum; ver [artistRoute].
   String albumRoute(String id) =>
-      albumById(id) == null ? Routes.catalogAlbum(id) : Routes.album(id);
+      albumById(id) == null ? Routes.albumPage(id) : Routes.album(id);
 
   /// Artwork de un álbum, artista o pista, con el degradado y las iniciales
   /// con que se dibuja la portada. `null` si no hay artwork para ese id, y

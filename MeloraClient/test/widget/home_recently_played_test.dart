@@ -6,6 +6,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:melora_client/app/routing/routes.dart';
 import 'package:go_router/go_router.dart';
 import 'package:melora_client/app/layout_resolver.dart';
 import 'package:melora_client/app/theme/melora_shell.dart';
@@ -107,9 +108,9 @@ Future<void> _pump(
             Text('ARTIST PAGE ${s.pathParameters['id']}'),
       ),
       GoRoute(
-        path: '/catalog/album/:id',
+        path: Routes.albumPagePattern,
         builder: (_, GoRouterState s) =>
-            Text('ALBUM PAGE ${s.pathParameters['id']}'),
+            Text('ALBUM PAGE ${s.pathParameters['ref']}'),
       ),
     ],
   );

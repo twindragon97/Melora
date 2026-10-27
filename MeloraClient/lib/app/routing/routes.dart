@@ -30,6 +30,10 @@ abstract final class Routes {
   static const String albumPagePattern = '/albums/:ref';
   static String albumPage(String ref) => '/albums/${Uri.encodeComponent(ref)}';
 
+  /// Vista única de un álbum de YouTube Music a partir de su browse id.
+  static String albumPageFromBrowseId(String browseId) =>
+      albumPage('ytm:$browseId');
+
   static const String artistPattern = '/artist/:id';
   static String artist(String id) => '/artist/$id';
 

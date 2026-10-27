@@ -508,7 +508,7 @@ class _Results extends ConsumerWidget {
                     shell: MeloraShell.mobile,
                     onTap: () {
                       recordSearch();
-                      context.push(Routes.catalogAlbum(album.id));
+                      context.push(Routes.albumPage(album.id));
                     },
                   ),
               ],
@@ -525,7 +525,9 @@ class _Results extends ConsumerWidget {
                     shell: MeloraShell.mobile,
                     onTap: () {
                       recordSearch();
-                      context.push(Routes.externalAlbum(album.browseId));
+                      context.push(
+                        Routes.albumPageFromBrowseId(album.browseId),
+                      );
                     },
                   ),
               ],

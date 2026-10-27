@@ -94,7 +94,7 @@ class ExternalArtistOnServerSection extends ConsumerWidget {
                   DesktopAlbumTile(
                     album: album,
                     subtitle: albumYearLabel(album),
-                    onTap: () => context.go(Routes.catalogAlbum(album.id)),
+                    onTap: () => context.go(Routes.albumPage(album.id)),
                   ),
               ],
             ),
@@ -144,7 +144,7 @@ class ExternalArtistOnServerSection extends ConsumerWidget {
                   size: 126,
                   initialsFontSize: 27,
                   compactText: true,
-                  onTap: () => context.push(Routes.catalogAlbum(album.id)),
+                  onTap: () => context.push(Routes.albumPage(album.id)),
                 ),
             ],
           ),

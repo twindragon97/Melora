@@ -129,9 +129,9 @@ void main() {
                   : const HomeScreen(),
             ),
             GoRoute(
-              path: Routes.externalAlbumPattern,
+              path: Routes.albumPagePattern,
               builder: (_, GoRouterState s) =>
-                  Text('EXTERNAL ${s.pathParameters['id']}'),
+                  Text('EXTERNAL ${s.pathParameters['ref']}'),
             ),
           ],
         );
@@ -164,7 +164,7 @@ void main() {
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 300));
 
-        expect(find.text('EXTERNAL $_browseId'), findsOneWidget);
+        expect(find.text('EXTERNAL ytm:$_browseId'), findsOneWidget);
       });
     });
   }

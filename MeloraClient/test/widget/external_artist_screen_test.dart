@@ -291,9 +291,9 @@ void main() {
                 Text('artista ${state.pathParameters['id']}'),
           ),
           GoRoute(
-            path: Routes.externalAlbumPattern,
+            path: Routes.albumPagePattern,
             builder: (_, GoRouterState state) =>
-                Text('album ${state.pathParameters['id']}'),
+                Text('album ${state.pathParameters['ref']}'),
           ),
         ],
       );
@@ -362,7 +362,7 @@ void main() {
 
         await tester.tap(find.text('Lone Single'));
         await tester.pumpAndSettle();
-        expect(find.text('album MP_single'), findsOneWidget);
+        expect(find.text('album ytm:MP_single'), findsOneWidget);
 
         // Vuelve a una página nueva para probar el segundo salto.
         await pumpRouted(

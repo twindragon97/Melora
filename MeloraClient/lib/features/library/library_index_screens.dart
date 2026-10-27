@@ -322,15 +322,15 @@ String libraryAlbumRoute(LibraryAlbumItem item) => switch (item) {
     entry.album,
   ),
   ExternalLibraryAlbum(:final ExternalSavedAlbumEntry entry) =>
-    Routes.externalAlbum(entry.album.browseId),
+    Routes.albumPageFromBrowseId(entry.album.browseId),
 };
 
 /// La regla vive aquí para que Library y los atajos de Home no se separen.
 String savedAlbumRoute(SavedAlbum album) {
   final String? browseId = album.browseId;
   return browseId != null
-      ? Routes.externalAlbum(browseId)
-      : Routes.catalogAlbum(album.id);
+      ? Routes.albumPageFromBrowseId(browseId)
+      : Routes.albumPage(album.id);
 }
 
 /// Tarjeta de Library → Artists (D-205): con `browse_id` abre la página viva de

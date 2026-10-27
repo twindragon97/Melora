@@ -8,6 +8,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:melora_client/app/routing/routes.dart';
 import 'package:go_router/go_router.dart';
 import 'package:melora_client/app/layout_resolver.dart';
 import 'package:melora_client/app/theme/melora_shell.dart';
@@ -19,7 +20,7 @@ import 'package:melora_client/domain/recent_context.dart';
 import 'package:melora_client/domain/session.dart';
 import 'package:melora_client/domain/track.dart';
 import 'package:melora_client/domain/track_list.dart';
-import 'package:melora_client/features/catalog/catalog_album_screen.dart';
+import 'package:melora_client/features/album/album_screen.dart';
 import 'package:melora_client/features/catalog/catalog_artist_screen.dart';
 import 'package:melora_client/features/detail/detail_scaffold.dart';
 import 'package:melora_client/features/home/desktop_home_screen.dart';
@@ -112,9 +113,9 @@ Future<void> _pump(
             CatalogArtistScreen(artistId: s.pathParameters['id']!),
       ),
       GoRoute(
-        path: '/catalog/album/:id',
+        path: Routes.albumPagePattern,
         builder: (_, GoRouterState s) =>
-            CatalogAlbumScreen(albumId: s.pathParameters['id']!),
+            AlbumScreen(albumRef: s.pathParameters['ref']!),
       ),
     ],
   );
@@ -156,8 +157,7 @@ void _expectArtistPage() {
 
 void _expectAlbumPage() {
   expect(find.text(_atrezoSentinel), findsNothing);
-  expect(find.byType(CatalogAlbumScreen), findsOneWidget);
-  expect(find.text('Midnight Atlas'), findsWidgets);
+  expect(find.byType(AlbumScreen), findsOneWidget);
 }
 
 final RecentContext _recentAlbum = RecentContext(

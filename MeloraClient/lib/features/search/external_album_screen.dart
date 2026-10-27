@@ -296,7 +296,10 @@ class _LoadedState extends ConsumerState<_Loaded> with WidgetsBindingObserver {
     final List<TrackListItem> items = watchDownloadOverlay(ref, <TrackListItem>[
       for (final ExternalPageTrack track in tracks)
         switch (track) {
-          ExternalPageTrackOnServer(:final row) => albumOnServerItem(row, found),
+          ExternalPageTrackOnServer(:final row) => albumOnServerItem(
+            row,
+            found,
+          ),
           ExternalPageTrackFromProvider(:final row) => albumProviderItem(
             row,
             found,
@@ -338,7 +341,7 @@ class _LoadedState extends ConsumerState<_Loaded> with WidgetsBindingObserver {
         year: header.year,
         songsAndMinutesSegments: songsAndMinutesFromItems(items),
       ),
-      playFromRouteTarget: Routes.externalAlbum(header.browseId),
+      playFromRouteTarget: Routes.albumPageFromBrowseId(header.browseId),
       playbackContext: PlaybackContext.externalAlbum(
         browseId: header.browseId,
         title: header.title,

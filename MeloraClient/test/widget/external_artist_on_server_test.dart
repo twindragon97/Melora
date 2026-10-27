@@ -6,6 +6,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:melora_client/app/routing/routes.dart';
 import 'package:go_router/go_router.dart';
 import 'package:melora_client/app/layout_resolver.dart';
 import 'package:melora_client/app/theme/melora_shell.dart';
@@ -86,9 +87,9 @@ Future<void> _pump(
             const Scaffold(body: ExternalArtistScreen(browseId: _browseId)),
       ),
       GoRoute(
-        path: '/catalog/album/:id',
+        path: Routes.albumPagePattern,
         builder: (_, GoRouterState state) =>
-            Text('catalog-album:${state.pathParameters['id']}'),
+            Text('catalog-album:${state.pathParameters['ref']}'),
       ),
     ],
   );

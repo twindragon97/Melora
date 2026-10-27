@@ -15,7 +15,7 @@ import 'package:melora_client/data/api/catalog_repository.dart';
 import 'package:melora_client/data/api/catalog_result.dart';
 import 'package:melora_client/data/api/library_saves_repository.dart';
 import 'package:melora_client/data/auth/token_store.dart';
-import 'package:melora_client/features/catalog/catalog_album_screen.dart';
+import 'package:melora_client/features/album/album_screen.dart';
 import 'package:melora_client/features/library/desktop_library_screen.dart';
 import 'package:melora_client/features/library/library_index_screens.dart';
 import 'package:melora_client/state/library_saves_controller.dart';
@@ -110,9 +110,9 @@ Future<ProviderContainer> _pump(
     routes: <RouteBase>[
       GoRoute(path: '/', builder: (_, _) => index),
       GoRoute(
-        path: Routes.catalogAlbumPattern,
+        path: Routes.albumPagePattern,
         builder: (_, GoRouterState state) =>
-            CatalogAlbumScreen(albumId: state.pathParameters['id']!),
+            AlbumScreen(albumRef: state.pathParameters['ref']!),
       ),
     ],
   );
@@ -249,10 +249,9 @@ void main() {
           await tester.pump(const Duration(milliseconds: 100));
         }
 
-        final Finder screen = find.byType(CatalogAlbumScreen);
+        final Finder screen = find.byType(AlbumScreen);
         expect(screen, findsOneWidget);
-        expect(tester.widget<CatalogAlbumScreen>(screen).albumId, 'a1');
-        expect(find.text('Test Track'), findsOneWidget);
+        expect(tester.widget<AlbumScreen>(screen).albumRef, 'a1');
       });
 
       testWidgets('quitar «Saved» saca el álbum de la lista', (

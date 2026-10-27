@@ -8,12 +8,12 @@ import '../../domain/recent_context.dart';
 import '../../ui/strings/app_strings.dart';
 
 String recentContextRoute(RecentContext context) => switch (context.kind) {
-  RecentContextKind.album => Routes.catalogAlbum(context.id),
+  RecentContextKind.album => Routes.albumPage(context.id),
   RecentContextKind.artist => Routes.catalogArtist(context.id),
   RecentContextKind.playlist => Routes.playlist(context.id),
   // Liked Songs real (C15, D-196): la pantalla en móvil, la pestaña en escritorio.
   RecentContextKind.likedSongs => Routes.libraryLiked,
-  RecentContextKind.externalAlbum => Routes.externalAlbum(context.id),
+  RecentContextKind.externalAlbum => Routes.albumPageFromBrowseId(context.id),
 };
 
 /// Liked no trae título del servidor (es una por usuario, sin nombre propio):
