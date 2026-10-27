@@ -190,6 +190,29 @@ void main() {
       }
     });
 
+    test('AlbumDetailResponse.browseId (D-261): aditivo, solo de las copias', () {
+      Map<String, dynamic> body() => _albumDetail(
+        albumDetailForm: 'object',
+        trackForm: 'object',
+        albumRefForm: 'object',
+      );
+
+      expect(AlbumDetailResponse.fromJson(body()).browseId, isNull);
+      expect(
+        AlbumDetailResponse.fromJson(
+          body()..['browse_id'] = 'MPREb_copy',
+        ).browseId,
+        'MPREb_copy',
+      );
+      for (final Object? absent in <Object?>[null, '', 7]) {
+        final AlbumDetailResponse parsed = AlbumDetailResponse.fromJson(
+          body()..['browse_id'] = absent,
+        );
+        expect(parsed.browseId, isNull, reason: '$absent');
+        expect(parsed.title, 'Album', reason: 'el resto no cambia');
+      }
+    });
+
     test('AlbumDetailResponse, TrackResponse y TrackAlbumRefResponse', () {
       final AlbumDetailResponse present = AlbumDetailResponse.fromJson(
         _albumDetail(

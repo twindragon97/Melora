@@ -126,6 +126,7 @@ AlbumDetailResponse buildAlbumDetailResponse({
   DownloadProgress? downloadProgress,
   int cancelledCount = 0,
   ServerArtwork? artwork,
+  String? browseId,
 }) {
   return AlbumDetailResponse(
     id: id,
@@ -197,6 +198,7 @@ AlbumDetailResponse buildAlbumDetailResponse({
     activeBulk: activeBulk,
     canSaveAlbum: canSaveAlbum,
     isSaved: isSaved,
+    browseId: browseId,
     downloadSummary: DownloadSummaryResponse(
       total: 1,
       available: availability == Availability.available ? 1 : 0,

@@ -701,6 +701,7 @@ class AlbumDetailResponse {
     this.activeBulk,
     this.canSaveAlbum = false,
     this.isSaved = false,
+    this.browseId,
   });
 
   factory AlbumDetailResponse.fromJson(Map<String, dynamic> json) {
@@ -751,12 +752,17 @@ class AlbumDetailResponse {
       canSaveAlbum:
           rawActions is List<dynamic> && rawActions.contains('save_album'),
       isSaved: rawIsSaved is bool && rawIsSaved,
+      browseId: _nonEmptyString(json['browse_id']),
     );
   }
 
   final String id;
   final String title;
   final String primaryArtistId;
+
+  /// D-261: solo una copia de un álbum guardado de YouTube Music lo trae. Es
+  /// aditivo y opcional: no decide ningún tipo, solo a qué página se salta.
+  final String? browseId;
 
   /// `active_bulk` (M14 §4): `null` si no hay lote activo o el servidor aún
   /// no lo emite.

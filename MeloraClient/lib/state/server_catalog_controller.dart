@@ -226,6 +226,7 @@ class ServerCatalogState {
     this.albumDetailTrackList,
     this.albumDetailCanSave = false,
     this.albumDetailIsSaved = false,
+    this.albumDetailBrowseId,
     required this.albumDetailError,
   });
 
@@ -243,6 +244,7 @@ class ServerCatalogState {
       albumDetailTrackList = null,
       albumDetailCanSave = false,
       albumDetailIsSaved = false,
+      albumDetailBrowseId = null,
       albumDetailError = null;
 
   final CatalogDetailStatus artistDetailStatus;
@@ -269,6 +271,9 @@ class ServerCatalogState {
   /// `user_state.is_saved`. La verdad en pantalla es `override ?? isSaved`.
   final bool albumDetailCanSave;
   final bool albumDetailIsSaved;
+
+  /// D-261: `browse_id` de YouTube Music del álbum cargado si es una copia guardada.
+  final String? albumDetailBrowseId;
   final CatalogErrorCode? albumDetailError;
 
   ServerCatalogState copyWith({
@@ -288,6 +293,8 @@ class ServerCatalogState {
     TrackList? albumDetailTrackList,
     bool? albumDetailCanSave,
     bool? albumDetailIsSaved,
+    String? albumDetailBrowseId,
+    bool clearAlbumDetailBrowseId = false,
     CatalogErrorCode? albumDetailError,
     bool clearAlbumDetailError = false,
   }) {
@@ -313,6 +320,9 @@ class ServerCatalogState {
       albumDetailTrackList: albumDetailTrackList ?? this.albumDetailTrackList,
       albumDetailCanSave: albumDetailCanSave ?? this.albumDetailCanSave,
       albumDetailIsSaved: albumDetailIsSaved ?? this.albumDetailIsSaved,
+      albumDetailBrowseId: clearAlbumDetailBrowseId
+          ? null
+          : (albumDetailBrowseId ?? this.albumDetailBrowseId),
       albumDetailError: clearAlbumDetailError
           ? null
           : (albumDetailError ?? this.albumDetailError),
@@ -338,6 +348,7 @@ class ServerCatalogState {
         other.albumDetailTrackList == albumDetailTrackList &&
         other.albumDetailCanSave == albumDetailCanSave &&
         other.albumDetailIsSaved == albumDetailIsSaved &&
+        other.albumDetailBrowseId == albumDetailBrowseId &&
         other.albumDetailError == albumDetailError;
   }
 
@@ -356,6 +367,7 @@ class ServerCatalogState {
     albumDetailTrackList,
     albumDetailCanSave,
     albumDetailIsSaved,
+    albumDetailBrowseId,
     albumDetailError,
   );
 
@@ -681,6 +693,8 @@ class ServerCatalogController extends Notifier<ServerCatalogState> {
           albumDetailTrackList: trackList,
           albumDetailCanSave: response.canSaveAlbum,
           albumDetailIsSaved: response.isSaved,
+          albumDetailBrowseId: response.browseId,
+          clearAlbumDetailBrowseId: response.browseId == null,
           clearAlbumDetailError: true,
         );
       case AlbumDetailFailure(:final code):

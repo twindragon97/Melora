@@ -7,8 +7,10 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../app/routing/catalog_album_route_observer.dart';
+import '../../app/routing/routes.dart';
 import '../../data/api/bulk_downloads_repository.dart'
     show BulkSource, BulkSourceKind;
 import '../../domain/album.dart';
@@ -115,9 +117,34 @@ class _CatalogAlbumScreenState extends ConsumerState<CatalogAlbumScreen>
       .read(serverCatalogControllerProvider.notifier)
       .loadAlbum(widget.albumId);
 
+  /// D-261: una copia guardada tiene una sola página, la externa. `replace` y
+  /// no `push`: Atrás debe volver a donde estaba el usuario, no a esta página.
+  bool _hasRedirected = false;
+
+  void _redirectToExternalAlbum(String browseId) {
+    _hasRedirected = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        context.replace(Routes.externalAlbum(browseId));
+      }
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final ServerCatalogState state = ref.watch(serverCatalogControllerProvider);
+
+    // El estado es global: el canal solo vale si es el álbum de esta ruta.
+    final String? browseId = state.albumDetailAlbum?.id == widget.albumId
+        ? state.albumDetailBrowseId
+        : null;
+    if (state.albumDetailStatus == CatalogDetailStatus.loaded &&
+        browseId != null) {
+      if (!_hasRedirected) {
+        _redirectToExternalAlbum(browseId);
+      }
+      return const CatalogDetailLoadingView();
+    }
 
     return switch (state.albumDetailStatus) {
       CatalogDetailStatus.idle ||
