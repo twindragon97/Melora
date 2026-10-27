@@ -108,6 +108,32 @@ void main() {
       expect(toast(), "Couldn't update your library. Try again.");
     });
 
+    test('guardar album externo: tope diario revierte y dice el motivo', () async {
+      await start();
+      server.failWith = LibrarySavesErrorCode.importCapReached;
+
+      final LibrarySavesErrorCode? failure = await controller()
+          .saveExternalAlbum('MPREb_1');
+      await pumpEventQueue();
+
+      expect(failure, LibrarySavesErrorCode.importCapReached);
+      expect(state().savedExternalAlbumOverrides.containsKey('MPREb_1'), false);
+      expect(toast(), "You've reached today's limit for adding albums.");
+    });
+
+    test('guardar album externo: no importable revierte y dice el motivo', () async {
+      await start();
+      server.failWith = LibrarySavesErrorCode.notImportable;
+
+      final LibrarySavesErrorCode? failure = await controller()
+          .saveExternalAlbum('MPREb_1');
+      await pumpEventQueue();
+
+      expect(failure, LibrarySavesErrorCode.notImportable);
+      expect(state().savedExternalAlbumOverrides.containsKey('MPREb_1'), false);
+      expect(toast(), "This album can't be added.");
+    });
+
     test('el fallo vuelve a lo último que el servidor confirmó', () async {
       await start();
       await controller().like('t-1');

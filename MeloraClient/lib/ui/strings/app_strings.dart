@@ -624,6 +624,9 @@ abstract final class AppStrings {
   // para cualquier cambio de la biblioteca que se revierte (m10-saves.md §2.4).
   static const String libraryUpdateFailed =
       "Couldn't update your library. Try again.";
+  static const String albumImportCapReached =
+      "You've reached today's limit for adding albums.";
+  static const String albumNotImportable = "This album can't be added.";
   static const String playlistCreated = 'Playlist created';
   static const String playlistSaved = 'Playlist saved';
   static const String playlistDeleted = 'Playlist deleted';

@@ -538,7 +538,7 @@ class LibrarySavesController extends Notifier<LibrarySavesState> {
     }
     if (_pendingWrites[key] == 0) {
       if (failure != null) {
-        _revert(relation, id);
+        _revert(relation, id, failure);
       }
       _outstandingDelta[key] = 0;
     }
@@ -549,7 +549,7 @@ class LibrarySavesController extends Notifier<LibrarySavesState> {
 
   /// Devuelve la entidad a lo último que el servidor confirmó, deshace lo que
   /// el contador había ajustado por escrituras que no salieron, y avisa.
-  void _revert(_Relation relation, String id) {
+  void _revert(_Relation relation, String id, LibrarySavesErrorCode failure) {
     final String key = _key(relation, id);
     final bool? confirmed = _confirmed[key];
     if (confirmed == null) {
@@ -560,8 +560,14 @@ class LibrarySavesController extends Notifier<LibrarySavesState> {
     _adjustSummary(relation, -(_outstandingDelta[key] ?? 0));
     ref
         .read(toastControllerProvider.notifier)
-        .show(AppStrings.libraryUpdateFailed);
+        .show(_failureMessage(failure));
   }
+
+  String _failureMessage(LibrarySavesErrorCode failure) => switch (failure) {
+    LibrarySavesErrorCode.importCapReached => AppStrings.albumImportCapReached,
+    LibrarySavesErrorCode.notImportable => AppStrings.albumNotImportable,
+    _ => AppStrings.libraryUpdateFailed,
+  };
 
   void _clearForSessionEnd() {
     _forgetSession();

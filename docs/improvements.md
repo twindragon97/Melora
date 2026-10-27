@@ -1422,6 +1422,11 @@ Bajas e informativas que no bloquean el paquete. Las arregladas están en F1–F
    **otra** pista, `matching/service.py` captura `VideoIdTakenByOtherTrackError`, excluye el id y vuelve
    a decidir; no reutiliza la otra pista, así que quedan dos pistas canónicas hasta una fusión (M24). Con
    la sustitución ATV de `fetch_album` es raro. Spec: `saved-album-import.md` §1.3.
+3. **Guardar en la biblioteca que falla no deja marca persistente** (encontrado en C3, anterior a D-257).
+   El guardado optimista (canciones, álbumes, artistas, álbumes externos) se revierte con un aviso
+   pasajero y nada más: incumple la regla 3 de `.claude/rules/ui-feedback.md` («un error deja marca
+   persistente»). Tampoco se ha comprobado que el aviso se anuncie al lector de pantalla (regla 5). Es de
+   todas las relaciones, no sólo de D-257. `MeloraClient/lib/state/library_saves_controller.dart`.
 
 ## Dudosos, que el owner decida si son mejoras
 

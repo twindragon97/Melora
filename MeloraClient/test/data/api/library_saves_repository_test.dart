@@ -850,6 +850,42 @@ void main() {
       );
     });
 
+    test('guardar un album externo: codigos de la copia al catalogo', () async {
+      Future<LibrarySavesErrorCode> saveError(int status, String code) async {
+        final result = await _repo(status, <String, dynamic>{
+          'code': code,
+          'limit': 20,
+        }).repository.saveExternalAlbum(baseUrl: _base, browseId: browseId);
+        return (result as LibrarySavesFailure<Object?>).code;
+      }
+
+      expect(
+        await saveError(429, 'catalog.album_import_daily_cap'),
+        LibrarySavesErrorCode.importCapReached,
+      );
+      expect(
+        await saveError(422, 'library.album_not_importable'),
+        LibrarySavesErrorCode.notImportable,
+      );
+      expect(await saveError(404, 'not_found'), LibrarySavesErrorCode.notFound);
+      expect(
+        await saveError(403, 'forbidden'),
+        LibrarySavesErrorCode.forbidden,
+      );
+    });
+
+    test('guardar un album externo: el 200 con album_id sigue valiendo', () async {
+      final result = await _repo(200, <String, dynamic>{
+        'saved_at': '2026-10-02T10:00:00Z',
+        'album_id': '5f0c1c1e-0000-4000-8000-000000000001',
+      }).repository.saveExternalAlbum(baseUrl: _base, browseId: browseId);
+
+      expect(
+        (result as LibrarySavesSuccess<DateTime>).value,
+        DateTime.utc(2026, 10, 2, 10),
+      );
+    });
+
     test('unfollow 404 y sin conexion', () async {
       final notFound = await _repo(
         404,

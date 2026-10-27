@@ -266,6 +266,14 @@ enum LibrarySavesErrorCode {
   /// 503 `provider_unavailable`: el proveedor no contesta o no tiene la
   /// entidad. Nada se escribió.
   providerUnavailable,
+
+  /// 429 `catalog.album_import_daily_cap`: tope diario de álbumes copiados al
+  /// catálogo. Distinto de [providerRateLimited] y de [rateLimited].
+  importCapReached,
+
+  /// 422 `library.album_not_importable`: el álbum externo no se puede copiar
+  /// al catálogo. Distinto de [validation] (id mal formado).
+  notImportable,
 }
 
 /// Códigos estables del cuerpo de error (`{"code": …}`), §7.3 y §7.13.
@@ -273,6 +281,8 @@ const Map<String, LibrarySavesErrorCode> _errorCodeByWire =
     <String, LibrarySavesErrorCode>{
       'external.rate_limited': LibrarySavesErrorCode.providerRateLimited,
       'provider_unavailable': LibrarySavesErrorCode.providerUnavailable,
+      'catalog.album_import_daily_cap': LibrarySavesErrorCode.importCapReached,
+      'library.album_not_importable': LibrarySavesErrorCode.notImportable,
     };
 
 sealed class LibrarySavesResult<T> {
