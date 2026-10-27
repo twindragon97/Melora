@@ -27,6 +27,8 @@ aquí:
   toda la instancia como las claves 1 y 2.
 - **Clave 7** (altas de playlist por usuario, tope de playlists, M9):
   `library/playlist_store.py`, mismo `objid` derivado que la clave 5.
+- **Clave 11** (altas de álbum importado por usuario, tope diario, D-257):
+  `library/external_album_save.py`, mismo `objid` derivado.
 """
 
 from __future__ import annotations
@@ -64,6 +66,9 @@ MUSICBRAINZ_CONSUMER_LOCK_OBJID = 0
 
 BULK_DRAINER_LOCK_CLASSID = 9
 BULK_DRAINER_LOCK_OBJID = 0
+
+# Clave 10: la usa el ayudante SQL `melora_bump_download_version`, no Python.
+ALBUM_IMPORT_LOCK_CLASSID = 11
 
 logger = logging.getLogger(__name__)
 
@@ -216,6 +221,29 @@ async def acquire_playlist_create_lock(
         timeout_message=(
             "No se pudo obtener el advisory lock de altas de playlist "
             f"(classid=7) dentro de {lock_timeout_ms} ms."
+        ),
+    )
+
+
+async def acquire_album_import_lock(
+    connection: AsyncConnection, *, objid: int, lock_timeout_ms: int
+) -> None:
+    """Toma el advisory lock de importación de álbumes (clave 11), por usuario.
+
+    Serializa *contar-comparar-insertar* del tope diario de álbumes creados.
+    `objid` lo deriva `library/external_album_save.py` del `user_id` (CRC32,
+    misma derivación que las claves 5 y 7). Si vence `lock_timeout`, sale
+    `DatabaseUnavailableError` (503 en la ruta).
+    """
+    await _acquire_advisory_xact_lock(
+        connection,
+        classid=ALBUM_IMPORT_LOCK_CLASSID,
+        objid=objid,
+        lock_timeout_ms=lock_timeout_ms,
+        timeout_error_type=DatabaseUnavailableError,
+        timeout_message=(
+            "No se pudo obtener el advisory lock de importación de álbumes "
+            f"(classid=11) dentro de {lock_timeout_ms} ms."
         ),
     )
 

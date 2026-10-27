@@ -112,6 +112,7 @@ class AuditResourceType(StrEnum):
     SESSION = "session"
     SETTING = "setting"
     TRACK = "track"
+    ALBUM = "album"
 
 
 class PersonalField(StrEnum):
@@ -181,6 +182,9 @@ class SummaryKey(StrEnum):
     FROM_VERSION = "from_version"
     TO_VERSION = "to_version"
     RESULT = "result"
+    BROWSE_ID = "browse_id"
+    TRACKS_CREATED = "tracks_created"
+    TRACKS_REUSED = "tracks_reused"
 
 
 _YTDLP_VERSION_PATTERN = re.compile(r"\d{4}\.\d{1,2}\.\d{1,2}")
@@ -220,6 +224,23 @@ class VideoId:
             raise ValueError("Un video_id de auditoría debe tener 11 caracteres [A-Za-z0-9_-].")
 
 
+# Mismo patrón que `ALBUM_BROWSE_ID_PATTERN` de `providers/catalog.py`; se repite aquí
+# porque auditoría no importa proveedores.
+_ALBUM_BROWSE_ID_PATTERN = re.compile(r"MPREb_[A-Za-z0-9_-]{1,32}")
+
+
+@dataclass(frozen=True, slots=True)
+class AlbumBrowseId:
+    """Identificador público de álbum de YouTube Music: el único texto, junto con `VideoId`,
+    que admite un resumen. Se valida al construirse para no relajar la guarda de cadenas."""
+
+    value: str
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.value, str) or not _ALBUM_BROWSE_ID_PATTERN.fullmatch(self.value):
+            raise ValueError("Un browse_id de álbum de auditoría debe ser MPREb_ más 1-32 [A-Za-z0-9_-].")
+
+
 # Las únicas enumeraciones cuyos miembros pueden ser valor de un resumen.
 _ALLOWED_ENUMS: tuple[type[Enum], ...] = (
     Role,
@@ -230,7 +251,7 @@ _ALLOWED_ENUMS: tuple[type[Enum], ...] = (
     ToolchainUpdateResult,
 )
 
-SummaryValue = Union[bool, int, datetime, Enum, VideoId, YtdlpVersion]
+SummaryValue = Union[bool, int, datetime, Enum, VideoId, AlbumBrowseId, YtdlpVersion]
 
 
 def _check_summary_fact(key: object, value: object) -> None:
@@ -244,7 +265,7 @@ def _check_summary_fact(key: object, value: object) -> None:
         if value.tzinfo is None:
             raise TypeError("Un instante de auditoría debe llevar zona horaria.")
         return
-    if isinstance(value, (_ALLOWED_ENUMS, VideoId, YtdlpVersion)):
+    if isinstance(value, (_ALLOWED_ENUMS, VideoId, AlbumBrowseId, YtdlpVersion)):
         return
     # Solo el tipo, nunca el valor: el mensaje acaba en los registros y el valor
     # rechazado puede ser justo lo que no debía estar ahí.
@@ -256,7 +277,7 @@ def _check_summary_fact(key: object, value: object) -> None:
 
 
 def _json_value(value: SummaryValue) -> object:
-    if isinstance(value, (VideoId, YtdlpVersion)):
+    if isinstance(value, (VideoId, AlbumBrowseId, YtdlpVersion)):
         return value.value
     if isinstance(value, datetime):
         return value.isoformat()
@@ -326,6 +347,19 @@ class ChangeSummary:
         """`{"video_id": "dQw4w9WgXcQ"}`: el vídeo del clic, para las dos acciones
         de ADR-0020 §5.2 (la diferencia entre ellas la lleva `action`)."""
         return cls(facts=((SummaryKey.VIDEO_ID, video_id),))
+
+    @classmethod
+    def album_import_created(
+        cls, browse_id: AlbumBrowseId, tracks_created: int, tracks_reused: int
+    ) -> ChangeSummary:
+        """El `browse_id` importado y cuántas pistas se crearon o se reutilizaron."""
+        return cls(
+            facts=(
+                (SummaryKey.BROWSE_ID, browse_id),
+                (SummaryKey.TRACKS_CREATED, tracks_created),
+                (SummaryKey.TRACKS_REUSED, tracks_reused),
+            )
+        )
 
     @classmethod
     def toolchain_update(
