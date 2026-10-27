@@ -48,6 +48,7 @@ from tests.unit.test_artwork_route_wiring import _KEYRING, _NOW, _FakeRefs
 from tests.unit.test_external_album_route import (  # noqa: F401  (fixtures autouse)
     _ARTIST_ID,
     _ATV,
+    copy_world,
     _BROWSE_ID,
     _SESSION,
     _ArtistProvider,

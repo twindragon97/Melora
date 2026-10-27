@@ -63,6 +63,7 @@ from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
+from melora.catalog.album_copy_read import AlbumCopy, load_album_copy
 from melora.catalog.artist_identity import resolve_catalog_artists
 from melora.data.versioned_read import versioned_read
 from melora.interfaces.http.catalog_rows import (
@@ -119,6 +120,7 @@ from melora.interfaces.http.routes.search import (
     request_id_of,
 )
 from melora.library.followed_external_artist_store import followed_at_of_external_artist
+from melora.library.saved_album_store import saved_at_of_album
 from melora.library.saved_external_album_store import saved_at_of_external_album
 from melora.media.artwork_store import SourceRef
 from melora.platform.errors import DatabaseUnavailableError
@@ -209,6 +211,7 @@ async def _load_artwork_or_problem(
     *,
     track_ids: Sequence[UUID] = (),
     album_ids: Sequence[UUID] = (),
+    pinned_album_id: UUID | None = None,
 ) -> RequestArtwork | None | JSONResponse:
     """Registra las imágenes de la respuesta (un `upsert`, fuera de la transacción de
     lectura) y devuelve las carátulas ya firmadas para esta sesión; `None` sin servicio.
@@ -220,7 +223,11 @@ async def _load_artwork_or_problem(
         return None
     return await _lookup_or_problem(
         lambda: artwork.load(
-            session, external_sources=sources, track_ids=track_ids, album_ids=album_ids
+            session,
+            external_sources=sources,
+            track_ids=track_ids,
+            album_ids=album_ids,
+            pinned_album_id=pinned_album_id,
         ),
         request_id,
     )
@@ -552,20 +559,162 @@ async def _album_user_state(
     permission_store: PermissionStore,
     session: AuthenticatedSession,
     browse_id: str,
+    album_id: UUID | None = None,
 ) -> tuple[dict[str, object], list[str]]:
-    """`user_state` y `available_actions` de la página externa del álbum (D-207).
+    """`user_state` y `available_actions` de la página externa del álbum (D-207, D-257).
 
-    Sin identidad de álbum: sólo importa si el usuario guardó este `browse_id`.
+    Con copia (`album_id`), guardado es una fila de `saved_album` **o** una heredada de
+    `saved_external_album` mientras la conversión de arranque (S6) no la haya movido; gana
+    la fecha de `saved_album`. Guardar sólo exige `library.manage.own`. Sin copia, sólo
+    cuenta la heredada y guardar crearía la copia, así que exige además `downloads.request`.
     """
     async with engine.connect() as connection:
-        saved_at = await saved_at_of_external_album(connection, session.user_id, browse_id)
+        saved_at = (
+            await saved_at_of_album(connection, session.user_id, album_id)
+            if album_id is not None
+            else None
+        )
+        if saved_at is None:
+            saved_at = await saved_at_of_external_album(connection, session.user_id, browse_id)
     permissions = (await permission_store.load(session.user_id, Role(session.role))).permissions
     user_state: dict[str, object] = {
         "is_saved": saved_at is not None,
         "saved_at": format_contract_timestamp(saved_at) if saved_at is not None else None,
     }
-    actions = ["save_album"] if Permission.LIBRARY_MANAGE_OWN in permissions else []
+    required = {Permission.LIBRARY_MANAGE_OWN}
+    if album_id is None:
+        required.add(Permission.DOWNLOADS_REQUEST)
+    actions = ["save_album"] if required <= permissions else []
     return user_state, actions
+
+
+async def _read_album_copy(engine: AsyncEngine, browse_id: str) -> AlbumCopy | None:
+    """La copia del catálogo de `browse_id`, en una conexión corta y antes del proveedor."""
+    async with engine.connect() as connection:
+        return await load_album_copy(connection, browse_id)
+
+
+async def _copy_page_inputs(
+    engine: AsyncEngine,
+    session: AuthenticatedSession,
+    copy: AlbumCopy,
+    browse_id: str,
+    progress_cache: ProgressCache | None = None,
+) -> tuple[CatalogRowInputs, ListBulkInfo, int]:
+    """Como `_album_page_inputs`, pero las filas salen de la copia: sin proveedor."""
+    async with versioned_read(engine, user_id=session.user_id) as (connection, version):
+        catalog = await load_catalog_row_inputs(
+            connection, session, [position.track_id for position in copy.positions], progress_cache
+        )
+        bulk_info = await load_list_bulk_info(
+            connection, user_id=session.user_id, source=external_album_source(browse_id)
+        )
+    return catalog, bulk_info, version
+
+
+def _copy_rows(
+    copy: AlbumCopy,
+    catalog: CatalogRowInputs,
+    permissions: frozenset[Permission],
+    artwork: RequestArtwork | None,
+) -> list[dict[str, object]]:
+    """Las filas de la copia en orden; una pista no visible no sale.
+
+    Una posición que el proveedor ya no lista lleva `upstream: {"available": false}`
+    (sin fecha: [A3]) y no ofrece descarga, porque no hay de dónde bajarla (D-258).
+    """
+    rows: list[dict[str, object]] = []
+    for position in copy.positions:
+        number = len(rows) + 1
+        row = catalog_row(
+            catalog,
+            permissions,
+            position.track_id,
+            item_id=f"external-album-{number}",
+            position=number,
+            video_id=position.video_id,
+            artwork=artwork,
+        )
+        if row is None:
+            continue
+        if position.is_missing_upstream:
+            row["upstream"] = {"available": False}
+            row["available_actions"] = [
+                action
+                for action in row["available_actions"]  # type: ignore[attr-defined]
+                if action != "download"
+            ]
+        rows.append(row)
+    return rows
+
+
+async def _serve_album_copy(
+    engine: AsyncEngine,
+    permission_store: PermissionStore,
+    artwork: ArtworkServing | None,
+    request: Request,
+    session: AuthenticatedSession,
+    browse_id: str,
+    copy: AlbumCopy,
+) -> JSONResponse:
+    """`GET /external/albums/{browse_id}` con copia leída (D-257.3): cero llamadas al proveedor.
+
+    Mismo cuerpo que la página viva; añade `album.album_id` y `upstream` en las filas marcadas.
+    """
+    request_id = request_id_of(request)
+    state = await _user_state_or_problem(
+        lambda: _album_user_state(engine, permission_store, session, browse_id, copy.album_id),
+        request_id,
+    )
+    if isinstance(state, JSONResponse):
+        return state
+    user_state, actions = state
+    page = await _lookup_or_problem(
+        lambda: _copy_page_inputs(engine, session, copy, browse_id, progress_cache_of(request)),
+        request_id,
+    )
+    if isinstance(page, JSONResponse):
+        return page
+    catalog, bulk_info, version = page
+    request_artwork = await _load_artwork_or_problem(
+        artwork,
+        session,
+        [],
+        request_id,
+        track_ids=[position.track_id for position in copy.positions],
+        album_ids=[copy.album_id],
+        pinned_album_id=copy.album_id,
+    )
+    if isinstance(request_artwork, JSONResponse):
+        return request_artwork
+    permissions = await _lookup_or_problem(
+        lambda: row_permissions(permission_store, session, catalog), request_id
+    )
+    if isinstance(permissions, JSONResponse):
+        return permissions
+    tracks = _copy_rows(copy, catalog, permissions, request_artwork)
+    return JSONResponse(
+        background=touch_task_of(artwork, request_artwork),
+        status_code=200,
+        content={
+            "version": version,
+            "user_state": user_state,
+            "available_actions": actions,
+            "album": {
+                "browse_id": browse_id,
+                "album_id": str(copy.album_id),
+                "title": copy.title,
+                "artists": [] if copy.artist_name is None else [copy.artist_name],
+                "year": copy.release_year,
+                "artwork": (
+                    None if request_artwork is None else request_artwork.album_artwork(copy.album_id)
+                ),
+            },
+            "tracks": tracks,
+            **external_album_list_blocks(browse_id, tracks, bulk_info),
+            "external": {"status": ExternalStatus.OK.value},
+        },
+    )
 
 
 async def _album_page_inputs(
@@ -716,13 +865,25 @@ def build_external_pages_router(
         if not is_album_browse_id(browse_id):
             return _invalid_browse_id_response(request_id, "del álbum")
 
+        copy = await _lookup_or_problem(lambda: _read_album_copy(engine, browse_id), request_id)
+        if isinstance(copy, JSONResponse):
+            return copy
+        if copy is not None and copy.fetched_at is not None:
+            return await _serve_album_copy(
+                engine, permission_store, artwork, request, session, browse_id, copy
+            )
+        # Sin copia, o con copia sin lista (`fetched_at` NULL), se sirve la página viva.
+        # Pieza S5: con copia sin lista, aquí se encola la completación en segundo plano.
+        album_id = None if copy is None else copy.album_id
+
         fetched = await external_search.fetch_album(user_id=session.user_id, browse_id=browse_id)
         if fetched.album is None:
             return JSONResponse(status_code=200, content=_empty_album_body(fetched.status))
 
         album = fetched.album
         state = await _user_state_or_problem(
-            lambda: _album_user_state(engine, permission_store, session, browse_id), request_id
+            lambda: _album_user_state(engine, permission_store, session, browse_id, album_id),
+            request_id,
         )
         if isinstance(state, JSONResponse):
             return state

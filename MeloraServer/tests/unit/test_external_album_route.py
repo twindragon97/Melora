@@ -18,6 +18,7 @@ import httpx
 import pytest
 from fastapi import FastAPI
 
+from melora.catalog.album_copy_read import AlbumCopy, CopyPosition
 from melora.catalog.availability import TrackAvailability
 from melora.identity.permission_store import EffectivePermissions
 from melora.identity.permissions import Permission
@@ -1019,3 +1020,194 @@ async def test_el_album_externo_pasa_la_cache_de_progreso_a_la_proyeccion(
 
     assert response.status_code == 200
     assert received == [sentinel]
+
+
+# --- S4a (D-257): la página sirve la copia del catálogo -------------------------
+
+_COPY_ALBUM_ID = uuid.uuid4()
+_TRACK_1, _TRACK_2, _TRACK_3 = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+_MISSING_DATE = datetime(2026, 9, 9, 8, 7, 6, tzinfo=UTC)
+
+
+class _CopyWorld:
+    def __init__(self) -> None:
+        self.copy: AlbumCopy | None = None
+        self.saved_album_at: datetime | None = None
+        self.reads: list[str] = []
+
+
+def _copy(
+    *positions: CopyPosition, fetched_at: datetime | None = datetime(2026, 10, 1, tzinfo=UTC)
+) -> AlbumCopy:
+    return AlbumCopy(
+        album_id=_COPY_ALBUM_ID,
+        fetched_at=fetched_at,
+        title="Copia",
+        release_year=1980,
+        artist_name="AC/DC",
+        positions=positions if fetched_at is not None else (),
+    )
+
+
+@pytest.fixture(autouse=True)
+def copy_world(monkeypatch: pytest.MonkeyPatch) -> _CopyWorld:
+    """Por omisión no hay copia: las pruebas anteriores siguen sobre la página viva."""
+    world = _CopyWorld()
+
+    async def read_copy(engine_: object, browse_id: str) -> AlbumCopy | None:
+        world.reads.append(browse_id)
+        return world.copy
+
+    async def saved_album_at(connection, user_id, album_id):  # type: ignore[no-untyped-def]
+        assert album_id == _COPY_ALBUM_ID
+        return world.saved_album_at
+
+    monkeypatch.setattr(pages_module, "_read_album_copy", read_copy)
+    monkeypatch.setattr(pages_module, "saved_at_of_album", saved_album_at)
+    return world
+
+
+async def _get_album(engine: _CountingEngine, provider: _Provider, **client_args: object) -> dict:  # type: ignore[type-arg]
+    async with _client(engine, provider, **client_args) as client:  # type: ignore[arg-type]
+        response = await client.get(f"/api/v1/external/albums/{_BROWSE_ID}")
+    assert response.status_code == 200
+    return response.json()
+
+
+async def test_con_copia_no_llama_al_proveedor_y_sirve_la_copia_en_orden(
+    engine: _CountingEngine, copy_world: _CopyWorld
+) -> None:
+    copy_world.copy = _copy(
+        CopyPosition(_TRACK_2, "bbbbbbbbbbb", False),
+        CopyPosition(_TRACK_1, "aaaaaaaaaaa", False),
+    )
+    provider = _Provider(engine, _album(_track("ccccccccccc")))
+
+    body = await _get_album(engine, provider)
+
+    assert provider.calls == []
+    assert body["external"] == {"status": "ok"}
+    assert [row["track_id"] for row in body["tracks"]] == [str(_TRACK_2), str(_TRACK_1)]
+    assert [row["video_id"] for row in body["tracks"]] == ["bbbbbbbbbbb", "aaaaaaaaaaa"]
+    assert [row["position"] for row in body["tracks"]] == [1, 2]
+    assert body["album"] == {
+        "browse_id": _BROWSE_ID,
+        "album_id": str(_COPY_ALBUM_ID),
+        "title": "Copia",
+        "artists": ["AC/DC"],
+        "year": 1980,
+        "artwork": None,
+    }
+    assert body["track_list"]["kind"] == "external_album"
+    assert body["track_list"]["id"] == _BROWSE_ID
+    assert body["download_summary"]["total"] == 2
+
+
+async def test_fila_marcada_lleva_solo_available_false_sin_fecha_ni_descarga(
+    engine: _CountingEngine, copy_world: _CopyWorld, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def not_available(connection: object, *, user_id: UUID, track_ids: list[UUID], progress_cache: object = None):  # type: ignore[no-untyped-def]
+        return {t: TrackProjection(RowAvailability.NOT_AVAILABLE, None) for t in track_ids}
+
+    monkeypatch.setattr(rows_module, "load_track_projections", not_available)
+    copy_world.copy = _copy(
+        CopyPosition(_TRACK_1, "aaaaaaaaaaa", False),
+        CopyPosition(_TRACK_2, "bbbbbbbbbbb", True),
+    )
+
+    response_body = await _get_album(engine, _Provider(engine))
+
+    normal, marked = response_body["tracks"]
+    assert "upstream" not in normal
+    assert "download" in normal["available_actions"]
+    assert marked["upstream"] == {"available": False}
+    assert "download" not in marked["available_actions"]
+    assert "like" in marked["available_actions"]
+    raw = str(response_body)
+    assert "2026-09-09" not in raw and "missing" not in raw
+
+
+async def test_sin_copia_se_usa_el_proveedor(engine: _CountingEngine) -> None:
+    provider = _Provider(engine, _album(_track("bbbbbbbbbbb")))
+    body = await _get_album(engine, provider)
+    assert provider.calls == [_BROWSE_ID]
+    assert "album_id" not in body["album"]
+    assert all("upstream" not in row for row in body["tracks"])
+
+
+async def test_copia_sin_lista_fetched_at_nulo_se_usa_el_proveedor(
+    engine: _CountingEngine, copy_world: _CopyWorld
+) -> None:
+    copy_world.copy = _copy(fetched_at=None)
+    provider = _Provider(engine, _album(_track("bbbbbbbbbbb")))
+
+    body = await _get_album(engine, provider)
+
+    assert provider.calls == [_BROWSE_ID]
+    assert body["album"]["title"] == "Back in Black"
+
+
+async def test_is_saved_con_copia_por_saved_album_y_gana_su_fecha(
+    engine: _CountingEngine, copy_world: _CopyWorld, saved: dict[str, datetime | None]
+) -> None:
+    copy_world.copy = _copy(CopyPosition(_TRACK_1, "aaaaaaaaaaa", False))
+    copy_world.saved_album_at = _SAVED_AT
+    saved["saved_at"] = datetime(2026, 1, 1, tzinfo=UTC)
+
+    body = await _get_album(engine, _Provider(engine))
+
+    assert body["user_state"] == {"is_saved": True, "saved_at": "2026-04-01T00:00:00.000000Z"}
+
+
+async def test_is_saved_con_copia_por_fila_heredada(
+    engine: _CountingEngine, copy_world: _CopyWorld, saved: dict[str, datetime | None]
+) -> None:
+    copy_world.copy = _copy(CopyPosition(_TRACK_1, "aaaaaaaaaaa", False))
+    saved["saved_at"] = datetime(2026, 1, 1, tzinfo=UTC)
+
+    body = await _get_album(engine, _Provider(engine))
+
+    assert body["user_state"] == {"is_saved": True, "saved_at": "2026-01-01T00:00:00.000000Z"}
+
+
+async def test_is_saved_falso_con_copia_sin_ninguna_fila(
+    engine: _CountingEngine, copy_world: _CopyWorld
+) -> None:
+    copy_world.copy = _copy(CopyPosition(_TRACK_1, "aaaaaaaaaaa", False))
+    body = await _get_album(engine, _Provider(engine))
+    assert body["user_state"] == {"is_saved": False, "saved_at": None}
+
+
+async def test_sin_copia_is_saved_es_el_chequeo_heredado(
+    engine: _CountingEngine, saved: dict[str, datetime | None]
+) -> None:
+    saved["saved_at"] = _SAVED_AT
+    body = await _get_album(engine, _Provider(engine, _album()))
+    assert body["user_state"]["is_saved"] is True  # type: ignore[index]
+
+
+@pytest.mark.parametrize(
+    ("permissions", "with_copy", "expected"),
+    [
+        ({Permission.LIBRARY_MANAGE_OWN}, True, ["save_album"]),
+        ({Permission.LIBRARY_MANAGE_OWN}, False, []),
+        ({Permission.LIBRARY_MANAGE_OWN, Permission.DOWNLOADS_REQUEST}, False, ["save_album"]),
+        ({Permission.LIBRARY_MANAGE_OWN, Permission.DOWNLOADS_REQUEST}, True, ["save_album"]),
+        ({Permission.DOWNLOADS_REQUEST}, True, []),
+    ],
+)
+async def test_acciones_segun_copia_y_permisos(
+    engine: _CountingEngine,
+    copy_world: _CopyWorld,
+    permissions: set[Permission],
+    with_copy: bool,
+    expected: list[str],
+) -> None:
+    if with_copy:
+        copy_world.copy = _copy(CopyPosition(_TRACK_1, "aaaaaaaaaaa", False))
+    store = _PermissionStore()
+    store.permissions = frozenset(permissions)
+
+    body = await _get_album(engine, _Provider(engine, _album()), permission_store=store)
+
+    assert body["available_actions"] == expected

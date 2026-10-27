@@ -139,6 +139,7 @@ def crossing(monkeypatch: pytest.MonkeyPatch) -> None:
     async def fake_projections(connection: object, *, user_id: UUID, track_ids: list[UUID], progress_cache: object = None):  # type: ignore[no-untyped-def]
         return {t: TrackProjection(RowAvailability.AVAILABLE, None) for t in track_ids}
 
+    monkeypatch.setattr(pages_module, "_read_album_copy", _no_copy)
     monkeypatch.setattr(pages_module, "split_external_tracks", fake_split)
     monkeypatch.setattr(rows_module, "load_local_track_metadata", fake_metadata)
     monkeypatch.setattr(rows_module, "load_track_projections", fake_projections)
@@ -310,3 +311,8 @@ async def test_el_genero_pasa_la_cache_de_progreso_a_la_proyeccion(
 
     assert response.status_code == 200
     assert received == [sentinel]
+
+
+async def _no_copy(engine: object, browse_id: str) -> None:
+    """Estas pruebas no tienen copia del álbum: la página sirve la del proveedor."""
+    return None

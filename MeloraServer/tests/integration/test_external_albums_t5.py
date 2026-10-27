@@ -413,7 +413,6 @@ def _page(browse_id: str) -> str:
     return f"/api/v1/external/albums/{browse_id}"
 
 
-@pytest.mark.xfail(strict=True, reason="S4a: la página aún lee la tabla heredada")
 async def test_pagina_externa_guardado_y_no_guardado(test_db_env: Settings) -> None:
     app = _app(_Provider())
     _, headers_a = await _session(test_db_env, app)

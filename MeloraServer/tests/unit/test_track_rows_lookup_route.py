@@ -123,6 +123,7 @@ def database_doubles(monkeypatch: pytest.MonkeyPatch) -> None:
 
     monkeypatch.setattr(pages_module, "saved_at_of_external_album", fake_saved_at)
     monkeypatch.setattr(pages_module, "find_visible_catalog_tracks", fake_visible)
+    monkeypatch.setattr(pages_module, "_read_album_copy", _no_copy)
     monkeypatch.setattr(pages_module, "split_external_tracks", fake_split)
 
     @asynccontextmanager
@@ -278,3 +279,8 @@ async def test_lookup_lleva_version_en_la_raiz_y_lee_en_la_transaccion_versionad
     assert set(body["rows"]) == {_VISIBLE, _UNKNOWN}
     assert seen == [versioned_connection]
     assert events == ["versioned-open", "versioned-close"]
+
+
+async def _no_copy(engine: object, browse_id: str) -> None:
+    """Estas pruebas no tienen copia del álbum: la página sirve la del proveedor."""
+    return None
