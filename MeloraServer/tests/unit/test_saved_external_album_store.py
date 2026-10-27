@@ -48,63 +48,6 @@ class _Connection:
         return self._results.pop(0)
 
 
-async def test_guardar_nuevo_inserta_con_id_titulo_artista_y_proveedor_sin_leer() -> None:
-    connection = _Connection(_Result(scalar=_DATE))
-
-    saved_at = await store.put_external_save(connection, _USER, _BROWSE_ID, "Titulo", "Artista")  # type: ignore[arg-type]
-
-    assert saved_at == _DATE
-    (sql, params), = connection.executed
-    assert "INSERT INTO saved_external_album" in sql
-    assert "ON CONFLICT (user_id, provider, browse_id) DO NOTHING" in sql
-    assert {k: params[k] for k in _LOOKUP} == _LOOKUP
-    assert params["title"] == "Titulo"
-    assert params["artist_name"] == "Artista"
-    assert isinstance(params["id"], uuid.UUID)
-
-
-async def test_guardar_sin_artista_pasa_none() -> None:
-    connection = _Connection(_Result(scalar=_DATE))
-
-    await store.put_external_save(connection, _USER, _BROWSE_ID, "Titulo", None)  # type: ignore[arg-type]
-
-    assert connection.executed[0][1]["artist_name"] is None
-
-
-async def test_guardar_repetido_devuelve_la_fecha_original_leida() -> None:
-    connection = _Connection(_Result(scalar=None), _Result(scalar=_DATE))
-
-    saved_at = await store.put_external_save(connection, _USER, _BROWSE_ID, "Otro", "Otro")  # type: ignore[arg-type]
-
-    assert saved_at == _DATE
-    assert "SELECT saved_at" in connection.executed[1][0]
-    assert "UPDATE" not in connection.executed[1][0]
-    assert connection.executed[1][1] == _LOOKUP
-
-
-async def test_guardar_con_borrado_concurrente_reintenta_el_insert() -> None:
-    connection = _Connection(
-        _Result(scalar=None), _Result(scalar=None), _Result(scalar=_OTHER_DATE)
-    )
-
-    saved_at = await store.put_external_save(connection, _USER, _BROWSE_ID, "T", None)  # type: ignore[arg-type]
-
-    assert saved_at == _OTHER_DATE
-    assert len(connection.executed) == 3
-    assert "INSERT INTO" in connection.executed[2][0]
-
-
-async def test_guardar_con_carrera_triple_relee_la_fecha_en_vez_de_fallar() -> None:
-    connection = _Connection(
-        _Result(scalar=None), _Result(scalar=None), _Result(scalar=None), _Result(scalar=_DATE)
-    )
-
-    saved_at = await store.put_external_save(connection, _USER, _BROWSE_ID, "T", None)  # type: ignore[arg-type]
-
-    assert saved_at == _DATE
-    assert "SELECT saved_at" in connection.executed[3][0]
-
-
 async def test_quitar_filtra_por_usuario_proveedor_y_browse_id() -> None:
     connection = _Connection(_Result())
 

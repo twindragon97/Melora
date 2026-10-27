@@ -18,7 +18,10 @@ Create Date: 2026-10-27
   `album_track.provider_video_id` van en `album_track` y no en `track` porque la pista es
   compartida y puede estar en varios álbumes.
 - Permisos de `melora_app`: `INSERT` y `UPDATE` por columnas, **sin `DELETE`** en ninguna
-  tabla. `UPDATE (artwork_id)` sobre `album` ya lo concedió la 0039 y no se toca. Los
+  tabla, y se retira `INSERT` sobre `saved_external_album` (la 0029 lo dio; el
+  downgrade lo devuelve). `provider_video_id` y `last_failure_refresh_at` no se
+  actualizan: lo primero solo se inserta; lo segundo llega con la pieza S7.
+  `UPDATE (artwork_id)` sobre `album` ya lo concedió la 0039 y no se toca. Los
   permisos del worker llegan con la pieza S7 (§3.4).
 - Comprobado en S1: ningún trabajo de fusión reescribe `album_track.track_id`, así que no
   se concede `UPDATE (track_id)`.
@@ -49,7 +52,6 @@ _REF_UPDATE_COLUMNS = (
     "fetched_at",
     "refresh_claimed_until",
     "upstream_suspect_since",
-    "last_failure_refresh_at",
 )
 _ALBUM_UPDATE_COLUMNS = (
     "title",
@@ -58,7 +60,7 @@ _ALBUM_UPDATE_COLUMNS = (
     "total_tracks",
     "primary_artist_id",
 )
-_ALBUM_TRACK_UPDATE_COLUMNS = ("track_no", "upstream_missing_since", "provider_video_id")
+_ALBUM_TRACK_UPDATE_COLUMNS = ("track_no", "upstream_missing_since")
 
 
 def _in_list(column: str, values: tuple[str, ...]) -> str:
@@ -103,6 +105,9 @@ def upgrade() -> None:
         f'GRANT UPDATE ({", ".join(_REF_UPDATE_COLUMNS)}) ON album_provider_ref TO "{app_role}"'
     )
     op.execute(f'GRANT INSERT ON album, album_track TO "{app_role}"')
+    # Guardar un álbum ya no escribe `saved_external_album`: sin escritor no debe haber
+    # vía a copias sin tope diario (la conversión de arranque importa cada fila heredada).
+    op.execute(f'REVOKE INSERT ON saved_external_album FROM "{app_role}"')
     op.execute(f'GRANT UPDATE ({", ".join(_ALBUM_UPDATE_COLUMNS)}) ON album TO "{app_role}"')
     op.execute(
         f'GRANT UPDATE ({", ".join(_ALBUM_TRACK_UPDATE_COLUMNS)}) ON album_track TO "{app_role}"'
@@ -112,6 +117,7 @@ def upgrade() -> None:
 def downgrade() -> None:
     app_role = validate_role_name(load_settings().db_app.user)
 
+    op.execute(f'GRANT INSERT ON saved_external_album TO "{app_role}"')
     op.execute(
         f'REVOKE UPDATE ({", ".join(_ALBUM_TRACK_UPDATE_COLUMNS)}) ON album_track FROM "{app_role}"'
     )

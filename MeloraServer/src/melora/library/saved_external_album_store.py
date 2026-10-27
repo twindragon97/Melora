@@ -5,9 +5,9 @@ sesion, recibe una conexion y el commit es del llamador. Clave natural
 `(user_id, provider, browse_id)`; `id` lo genera la aplicacion y solo desempata
 el cursor.
 
-El titulo y el artista los pone el llamador (la ruta los lee del proveedor, nunca
-del cliente). Guardar no escribe el catalogo compartido. `melora_app` no tiene
-`UPDATE`: volver a guardar conserva la fecha, el titulo y el artista originales.
+Ya no se guarda aqui: desde la 0040 `melora_app` no tiene `INSERT` ni `UPDATE` sobre la
+tabla (solo `SELECT` y `DELETE`, para el listado, el borrado heredado y la conversion
+de arranque). Guardar un album es copiarlo al catalogo.
 """
 
 from __future__ import annotations
@@ -25,13 +25,6 @@ from melora.platform.pagination import decode_cursor
 
 DEFAULT_SAVED_EXTERNAL_ALBUMS_LIMIT = 50
 MAX_SAVED_EXTERNAL_ALBUMS_LIMIT = 200
-
-_INSERT_SAVE = text(
-    "INSERT INTO saved_external_album "
-    "(id, user_id, provider, browse_id, title, artist_name, artwork_id) "
-    "VALUES (:id, :user_id, :provider, :browse_id, :title, :artist_name, :artwork_id) "
-    "ON CONFLICT (user_id, provider, browse_id) DO NOTHING RETURNING saved_at"
-)
 
 _SELECT_SAVE_DATE = text(
     "SELECT saved_at FROM saved_external_album "
@@ -93,42 +86,6 @@ async def saved_artwork_by_browse_id(
         {"user_id": user_id, "provider": EXTERNAL_PROVIDER, "browse_ids": list(browse_ids)},
     )
     return {row.browse_id: (row.id, row.artwork_id) for row in result}
-
-
-async def put_external_save(
-    connection: AsyncConnection,
-    user_id: uuid.UUID,
-    browse_id: str,
-    title: str,
-    artist_name: str | None,
-    artwork_id: uuid.UUID | None = None,
-) -> datetime:
-    """Guarda el album y devuelve `saved_at`; si ya estaba guardado, la fecha **original**.
-
-    Si ya estaba, `title`, `artist_name` y `artwork_id` se ignoran. `artwork_id` (M27) lo
-    resuelve la ruta desde las imagenes del proveedor, nunca el cliente.
-    """
-    lookup = {"user_id": user_id, "provider": EXTERNAL_PROVIDER, "browse_id": browse_id}
-    insert = {
-        **lookup,
-        "id": uuid.uuid4(),
-        "title": title,
-        "artist_name": artist_name,
-        "artwork_id": artwork_id,
-    }
-    inserted = (await connection.execute(_INSERT_SAVE, insert)).scalar_one_or_none()
-    if inserted is not None:
-        return inserted
-    existing = (await connection.execute(_SELECT_SAVE_DATE, lookup)).scalar_one_or_none()
-    if existing is not None:
-        return existing
-    # Estaba guardado al insertar y otra peticion lo borro antes de leerlo: un
-    # segundo intento inserta limpio.
-    retried = (await connection.execute(_INSERT_SAVE, insert)).scalar_one_or_none()
-    if retried is not None:
-        return retried
-    # DELETE y PUT concurrentes otra vez: la fila existe y se lee.
-    return (await connection.execute(_SELECT_SAVE_DATE, lookup)).scalar_one()
 
 
 async def delete_external_save(

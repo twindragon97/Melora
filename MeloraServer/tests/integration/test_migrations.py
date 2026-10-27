@@ -1214,7 +1214,13 @@ async def test_0029_externos_en_biblioteca_tablas_checks_grants_y_downgrade(
                     {"u": user_id},
                 )
                 await _as_app(test_db_env, f"DELETE FROM {table} WHERE user_id = :u", {"u": user_id})
-                await _as_app(test_db_env, insert, ok | {"i": uuid.uuid4()})
+                if table == "saved_external_album":
+                    # La 0040 retira el INSERT de la app sobre esta tabla.
+                    await _assert_permission_denied(
+                        test_db_env, insert, ok | {"i": uuid.uuid4()}
+                    )
+                else:
+                    await _as_app(test_db_env, insert, ok | {"i": uuid.uuid4()})
 
             # `artist_name` del album es opcional, pero si existe tiene longitud.
             album_insert = (
@@ -2367,7 +2373,6 @@ async def test_0040_album_provider_ref_checks_unico_grants_y_downgrade(
             "fetched_at",
             "refresh_claimed_until",
             "upstream_suspect_since",
-            "last_failure_refresh_at",
         }
         assert await _updatable_columns(test_db_env, "album") == {
             "title",
@@ -2380,7 +2385,6 @@ async def test_0040_album_provider_ref_checks_unico_grants_y_downgrade(
         assert await _updatable_columns(test_db_env, "album_track") == {
             "track_no",
             "upstream_missing_since",
-            "provider_video_id",
         }
 
         # Lo efectivo, con el rol de la aplicación.
@@ -2402,6 +2406,26 @@ async def test_0040_album_provider_ref_checks_unico_grants_y_downgrade(
         )
         await _assert_permission_denied(
             test_db_env, "UPDATE album_track SET track_id = :a", {"a": album_id}
+        )
+        await _assert_permission_denied(
+            test_db_env, "UPDATE album_track SET provider_video_id = 'x'"
+        )
+        await _assert_permission_denied(
+            test_db_env, "UPDATE album_provider_ref SET last_failure_refresh_at = now()"
+        )
+        legacy_insert = (
+            "INSERT INTO saved_external_album (id, user_id, provider, browse_id, title) "
+            "VALUES (:i, :u, 'youtube_music', 'MPREb_leg', 't')"
+        )
+        legacy_params = {"i": uuid.uuid4(), "u": uuid.uuid4()}
+        await _assert_permission_denied(test_db_env, legacy_insert, legacy_params)
+        assert await _owner_scalar(
+            test_db_env,
+            f"SELECT has_table_privilege('{app}', 'public.saved_external_album', 'SELECT')",
+        )
+        assert await _owner_scalar(
+            test_db_env,
+            f"SELECT has_table_privilege('{app}', 'public.saved_external_album', 'DELETE')",
         )
         for table in ("album_provider_ref", "album", "album_track"):
             await _assert_permission_denied(test_db_env, f"DELETE FROM {table}")
@@ -2425,6 +2449,11 @@ async def test_0040_album_provider_ref_checks_unico_grants_y_downgrade(
             "WHERE table_name = 'album' AND column_name = 'release_year'",
         )
         assert await _updatable_columns(test_db_env, "album") == {"artwork_id"}
+        # Downgrade a la 0039: la app vuelve a poder insertar en saved_external_album. El
+        # usuario no existe, asi que el permiso se prueba por la FK, no por "permission denied".
+        with pytest.raises(Exception) as raised:
+            await _as_app(test_db_env, legacy_insert, legacy_params)
+        assert "permission denied" not in str(raised.value)
         await _assert_permission_denied(
             test_db_env,
             "INSERT INTO album_track (album_id, track_id, disc_no, track_no) "
