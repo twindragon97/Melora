@@ -142,6 +142,13 @@ class MatchChoice(StrEnum):
     AUTOMATIC = "automatic"
 
 
+class RefreshSkipReason(StrEnum):
+    """Por qué un refresco de copia de álbum no tocó las posiciones."""
+
+    POSITION_CAP = "position_cap"
+    NOT_IMPORTABLE = "not_importable"
+
+
 class ToolchainUpdateResult(StrEnum):
     """Cómo acabó una pasada del actualizador de yt-dlp que hizo algo o falló."""
 
@@ -185,6 +192,12 @@ class SummaryKey(StrEnum):
     BROWSE_ID = "browse_id"
     TRACKS_CREATED = "tracks_created"
     TRACKS_REUSED = "tracks_reused"
+    ADDED_COUNT = "added_count"
+    MARKED_COUNT = "marked_count"
+    UNMARKED_COUNT = "unmarked_count"
+    KEPT_COUNT = "kept_count"
+    DUPLICATES_SKIPPED_COUNT = "duplicates_skipped_count"
+    REASON = "reason"
 
 
 _YTDLP_VERSION_PATTERN = re.compile(r"\d{4}\.\d{1,2}\.\d{1,2}")
@@ -249,6 +262,7 @@ _ALLOWED_ENUMS: tuple[type[Enum], ...] = (
     SessionRevokeScope,
     ProvisioningOrigin,
     ToolchainUpdateResult,
+    RefreshSkipReason,
 )
 
 SummaryValue = Union[bool, int, datetime, Enum, VideoId, AlbumBrowseId, YtdlpVersion]
@@ -360,6 +374,35 @@ class ChangeSummary:
                 (SummaryKey.TRACKS_REUSED, tracks_reused),
             )
         )
+
+    @classmethod
+    def album_import_refreshed(
+        cls,
+        browse_id: AlbumBrowseId,
+        *,
+        added: int,
+        marked: int,
+        unmarked: int,
+        kept: int,
+        duplicates_skipped: int,
+    ) -> ChangeSummary:
+        """Qué hizo la mezcla de un refresco: contadores, nunca títulos."""
+        return cls(
+            facts=(
+                (SummaryKey.BROWSE_ID, browse_id),
+                (SummaryKey.ADDED_COUNT, added),
+                (SummaryKey.MARKED_COUNT, marked),
+                (SummaryKey.UNMARKED_COUNT, unmarked),
+                (SummaryKey.KEPT_COUNT, kept),
+                (SummaryKey.DUPLICATES_SKIPPED_COUNT, duplicates_skipped),
+            )
+        )
+
+    @classmethod
+    def album_import_refresh_skipped(
+        cls, browse_id: AlbumBrowseId, reason: RefreshSkipReason
+    ) -> ChangeSummary:
+        return cls(facts=((SummaryKey.BROWSE_ID, browse_id), (SummaryKey.REASON, reason)))
 
     @classmethod
     def toolchain_update(
