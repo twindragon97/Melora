@@ -1417,6 +1417,11 @@ Bajas e informativas que no bloquean el paquete. Las arregladas están en F1–F
    sin efecto esa parte de D-258. Arreglo posible: reconocer en el cuerpo `200` la señal concreta de
    «no existe» (un `alerts`/mensaje de error del upstream), medida con red real y con prueba de contrato,
    sin aceptar cualquier `KeyError`. Spec: `saved-album-import.md` §1.3.
+2. **Pista canónica duplicada al descargar una posición OMV** (riesgo R6 de la spec, aceptado al cerrar
+   S2). Si el matching de una pista OMV de una copia acaba en un `video_id` ATV que ya tiene grabación de
+   **otra** pista, `matching/service.py` captura `VideoIdTakenByOtherTrackError`, excluye el id y vuelve
+   a decidir; no reutiliza la otra pista, así que quedan dos pistas canónicas hasta una fusión (M24). Con
+   la sustitución ATV de `fetch_album` es raro. Spec: `saved-album-import.md` §1.3.
 
 ## Dudosos, que el owner decida si son mejoras
 
