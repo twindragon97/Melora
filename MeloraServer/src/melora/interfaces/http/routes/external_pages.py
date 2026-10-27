@@ -312,6 +312,22 @@ async def _read_track_page_inputs(
     return _TrackPageInputs(split, catalog, own_items_by_video_id)
 
 
+def _external_sources(
+    inputs: _TrackPageInputs, candidates: tuple[CandidateTrack, ...]
+) -> list[SourceRef | None]:
+    """Las imágenes de las filas del proveedor, conocidas antes de componer las filas."""
+    external_video_ids = {row.video_id for row in inputs.split.external}
+    return [
+        external_source(candidate.images, "cover")
+        for candidate in candidates
+        if candidate.video_id in external_video_ids
+    ]
+
+
+def _catalog_track_ids(inputs: _TrackPageInputs) -> list[UUID]:
+    return [match.track_id for match in inputs.split.catalog]
+
+
 async def _compose_tracks(
     engine: AsyncEngine,
     permission_store: PermissionStore,
@@ -320,19 +336,33 @@ async def _compose_tracks(
     *,
     item_id_prefix: str,
     progress_cache: ProgressCache | None = None,
-) -> list[dict[str, object]]:
+    artwork: ArtworkServing | None = None,
+) -> tuple[list[dict[str, object]], RequestArtwork | None]:
     """Una conexión corta: cruza con el catálogo y compone en el orden del proveedor.
 
     Sin candidatos no abre ninguna conexión. Álbum y artista externos no pasan
     por aquí: leen con `_read_track_page_inputs` dentro de su `versioned_read`.
+    Con `artwork`, una sola carga sirve las carátulas de las filas del catálogo; las del
+    proveedor siguen a `null` en el género (fuera de alcance de F19).
     """
     if not candidates:
-        return []
+        return [], None
     async with engine.connect() as connection:
         inputs = await _read_track_page_inputs(connection, session, candidates, progress_cache)
-    return await _compose_rows(
-        permission_store, session, candidates, inputs, item_id_prefix=item_id_prefix
+    request_artwork = (
+        None
+        if artwork is None
+        else await artwork.load(session, track_ids=_catalog_track_ids(inputs))
     )
+    rows = await _compose_rows(
+        permission_store,
+        session,
+        candidates,
+        inputs,
+        item_id_prefix=item_id_prefix,
+        artwork=request_artwork,
+    )
+    return rows, request_artwork
 
 
 async def _compose_rows(
@@ -342,8 +372,13 @@ async def _compose_rows(
     inputs: _TrackPageInputs,
     *,
     item_id_prefix: str,
+    artwork: RequestArtwork | None = None,
 ) -> list[dict[str, object]]:
-    """Compone las filas, en el orden del proveedor, con lo ya leído."""
+    """Compone las filas, en el orden del proveedor, con lo ya leído.
+
+    `artwork` sólo alcanza a las filas del catálogo; las del proveedor reciben la suya
+    después (`_external_rows_with_images`).
+    """
     split, catalog = inputs.split, inputs.catalog
     own_items_by_video_id = inputs.own_items_by_video_id
     permissions = await row_permissions(permission_store, session, catalog)
@@ -366,6 +401,7 @@ async def _compose_rows(
                 item_id=f"{item_id_prefix}-{position}",
                 position=position,
                 video_id=video_id,
+                artwork=artwork,
             )
             if row is None:
                 continue
@@ -392,7 +428,8 @@ async def _compose_or_problem(
     item_id_prefix: str,
     request_id: str | None,
     progress_cache: ProgressCache | None = None,
-) -> list[dict[str, object]] | JSONResponse:
+    artwork: ArtworkServing | None = None,
+) -> tuple[list[dict[str, object]], RequestArtwork | None] | JSONResponse:
     try:
         return await _compose_tracks(
             engine,
@@ -401,6 +438,7 @@ async def _compose_or_problem(
             candidates,
             item_id_prefix=item_id_prefix,
             progress_cache=progress_cache,
+            artwork=artwork,
         )
     except UnknownUserError:
         logger.warning("external page: la cuenta ya no existe (request_id=%s)", request_id)
@@ -509,42 +547,34 @@ async def _album_user_state(
     return user_state, actions
 
 
-async def _album_tracks_and_bulk_info(
+async def _album_page_inputs(
     engine: AsyncEngine,
-    permission_store: PermissionStore,
     session: AuthenticatedSession,
     album: AlbumDetail,
     progress_cache: ProgressCache | None = None,
-) -> tuple[list[dict[str, object]], ListBulkInfo, int]:
-    """Filas, lote activo y versión del álbum externo en una sola transacción
+) -> tuple[_TrackPageInputs, ListBulkInfo, int]:
+    """Lecturas, lote activo y versión del álbum externo en una sola transacción
     (`versioned_read`, spec m19 §1.2). Va **después** del proveedor: dentro no
-    cabe E/S externa.
+    cabe E/S externa. Las filas se componen luego, con las carátulas ya cargadas.
     """
     async with versioned_read(engine, user_id=session.user_id) as (connection, version):
         inputs = await _read_track_page_inputs(connection, session, album.tracks, progress_cache)
         bulk_info = await load_list_bulk_info(
             connection, user_id=session.user_id, source=external_album_source(album.browse_id)
         )
-    tracks = await _compose_rows(
-        permission_store, session, album.tracks, inputs, item_id_prefix="external-album"
-    )
-    return tracks, bulk_info, version
+    return inputs, bulk_info, version
 
 
-async def _artist_top_tracks(
+async def _artist_top_tracks_inputs(
     engine: AsyncEngine,
-    permission_store: PermissionStore,
     session: AuthenticatedSession,
     candidates: tuple[CandidateTrack, ...],
     progress_cache: ProgressCache | None = None,
-) -> tuple[list[dict[str, object]], int]:
-    """`top_tracks` y versión en una sola transacción, tras el proveedor."""
+) -> tuple[_TrackPageInputs, int]:
+    """Lecturas de `top_tracks` y versión en una sola transacción, tras el proveedor."""
     async with versioned_read(engine, user_id=session.user_id) as (connection, version):
         inputs = await _read_track_page_inputs(connection, session, candidates, progress_cache)
-    rows = await _compose_rows(
-        permission_store, session, candidates, inputs, item_id_prefix="external-artist"
-    )
-    return rows, version
+    return inputs, version
 
 
 async def _user_state_or_problem(
@@ -677,28 +707,40 @@ def build_external_pages_router(
             return state
         user_state, actions = state
         page = await _lookup_or_problem(
-            lambda: _album_tracks_and_bulk_info(
-                engine, permission_store, session, album, progress_cache_of(request)
-            ),
+            lambda: _album_page_inputs(engine, session, album, progress_cache_of(request)),
             request_id,
         )
         if isinstance(page, JSONResponse):
             return page
-        tracks, bulk_info, version = page
-        external_rows = _external_rows_with_images(tracks, album.tracks)
+        track_inputs, bulk_info, version = page
         request_artwork = await _load_artwork_or_problem(
             artwork,
             session,
             [
                 external_source(album.images, "cover"),
-                *(external_source(images, "cover") for _, images in external_rows),
+                *_external_sources(track_inputs, album.tracks),
             ],
             request_id,
+            track_ids=_catalog_track_ids(track_inputs),
         )
         if isinstance(request_artwork, JSONResponse):
             return request_artwork
+        composed = await _lookup_or_problem(
+            lambda: _compose_rows(
+                permission_store,
+                session,
+                album.tracks,
+                track_inputs,
+                item_id_prefix="external-album",
+                artwork=request_artwork,
+            ),
+            request_id,
+        )
+        if isinstance(composed, JSONResponse):
+            return composed
+        tracks = composed
         if request_artwork is not None:
-            for row, images in external_rows:
+            for row, images in _external_rows_with_images(tracks, album.tracks):
                 row["artwork"] = request_artwork.external_artwork(images, "cover")
         return JSONResponse(
             background=touch_task_of(artwork, request_artwork),
@@ -745,14 +787,14 @@ def build_external_pages_router(
 
         artist = fetched.artist
         top = await _lookup_or_problem(
-            lambda: _artist_top_tracks(
-                engine, permission_store, session, artist.top_tracks, progress_cache_of(request)
+            lambda: _artist_top_tracks_inputs(
+                engine, session, artist.top_tracks, progress_cache_of(request)
             ),
             request_id,
         )
         if isinstance(top, JSONResponse):
             return top
-        top_tracks, version = top
+        top_inputs, version = top
         state = await _lookup_or_problem(
             lambda: _artist_user_state(
                 engine, permission_store, session, browse_id, progress_cache_of(request)
@@ -762,25 +804,38 @@ def build_external_pages_router(
         if isinstance(state, JSONResponse):
             return state
         user_state, actions, on_server_inputs = state
-        external_rows = _external_rows_with_images(top_tracks, artist.top_tracks)
         request_artwork = await _load_artwork_or_problem(
             artwork,
             session,
             [
                 external_source(artist.images, "artist"),
-                *(external_source(images, "cover") for _, images in external_rows),
+                *_external_sources(top_inputs, artist.top_tracks),
                 *(external_source(a.images, "cover") for a in (*artist.albums, *artist.singles)),
                 *(external_source(r.images, "artist") for r in artist.related),
             ],
             request_id,
-            track_ids=on_server_inputs.found.track_ids,
+            track_ids=[*on_server_inputs.found.track_ids, *_catalog_track_ids(top_inputs)],
             album_ids=[album.id for album in on_server_inputs.found.albums],
         )
         if isinstance(request_artwork, JSONResponse):
             return request_artwork
         on_your_server = on_server_inputs.body(request_artwork)
+        composed = await _lookup_or_problem(
+            lambda: _compose_rows(
+                permission_store,
+                session,
+                artist.top_tracks,
+                top_inputs,
+                item_id_prefix="external-artist",
+                artwork=request_artwork,
+            ),
+            request_id,
+        )
+        if isinstance(composed, JSONResponse):
+            return composed
+        top_tracks = composed
         if request_artwork is not None:
-            for row, images in external_rows:
+            for row, images in _external_rows_with_images(top_tracks, artist.top_tracks):
                 row["artwork"] = request_artwork.external_artwork(images, "cover")
         return JSONResponse(
             background=touch_task_of(artwork, request_artwork),
@@ -872,7 +927,7 @@ def build_external_pages_router(
             return _invalid_browse_id_response(request_id, "del género")
 
         fetched = await external_search.fetch_genre(user_id=session.user_id, genre=genre_key)
-        tracks = await _compose_or_problem(
+        composed = await _compose_or_problem(
             engine,
             permission_store,
             session,
@@ -880,10 +935,13 @@ def build_external_pages_router(
             item_id_prefix=f"genre-{genre_key.value}",
             request_id=request_id,
             progress_cache=progress_cache_of(request),
+            artwork=artwork,
         )
-        if isinstance(tracks, JSONResponse):
-            return tracks
+        if isinstance(composed, JSONResponse):
+            return composed
+        tracks, request_artwork = composed
         return JSONResponse(
+            background=touch_task_of(artwork, request_artwork),
             status_code=200,
             content={
                 "genre": genre_key.value,
