@@ -4236,3 +4236,14 @@ relleno al arrancar (D-251), carátula en vivo (D-252) y volumen propio sin medi
 anotados para después: afinar con él cómo se guardan los álbumes en el servidor, la decisión de producto
 sobre la miniatura de vídeo en álbumes (improvements §30.15) y borrar con él la copia antigua de
 carátulas del volumen media.
+
+### D-255 · El álbum prefiere la portada de una grabación de audio, no la de un videoclip (2026-10-27, decidida)
+
+Al tomar la carátula de un álbum desde sus pistas (F10 y la pasada del arranque), se prefieren las pistas cuya
+grabación es la versión de audio de YouTube Music, que lleva la portada oficial; sólo si ninguna lo es se usa
+un videoclip. Es lo que hace Spotify: la portada del álbum es siempre la oficial.
+
+### D-256 · Se borra la copia antigua de carátulas del volumen media (2026-10-27, hecha)
+
+Con permiso del owner se borró `media/artwork`, que tenía 189 ficheros. Antes se comprobó que el volumen `artwork` tenía todos los
+originales (0 que faltaran; 394 ficheros contando los derivados). El audio no se tocó: 140 ficheros.
