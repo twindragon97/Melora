@@ -137,6 +137,7 @@ class SavedAlbum {
     required this.totalTracks,
     required this.artwork,
     required this.primaryArtist,
+    this.browseId,
   });
 
   factory SavedAlbum.fromJson(Map<String, dynamic> json) {
@@ -148,11 +149,19 @@ class SavedAlbum {
       totalTracks: _optionalInt(json, 'total_tracks'),
       artwork: ServerArtwork.tryParse(json['artwork']),
       primaryArtist: _artistRef(_map(json['primary_artist'], 'primary_artist')),
+      browseId: switch (json['browse_id']) {
+        final String value when value.isNotEmpty => value,
+        _ => null,
+      },
     );
   }
 
   final String id;
   final String title;
+
+  /// Id de YouTube Music si el álbum es una copia de uno de allí (aditivo: sin
+  /// él, el álbum abre la página del catálogo).
+  final String? browseId;
   final DateTime? releaseDate;
   final String releaseType;
   final int? totalTracks;

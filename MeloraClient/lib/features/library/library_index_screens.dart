@@ -299,25 +299,24 @@ class _LibraryPlaylistsScreenState
 /// Tarjeta de Library → Albums (§7.13): el del catálogo abre su página; el
 /// externo, la página viva por `browse_id`, con el artista que dio el proveedor.
 Widget _albumCard(BuildContext context, LibraryAlbumItem item) {
-  final (String, String) target = switch (item) {
-    CatalogLibraryAlbum(:final entry) => (
-      Routes.catalogAlbum(entry.album.id),
-      entry.album.primaryArtist.name,
-    ),
-    ExternalLibraryAlbum(:final entry) => (
-      Routes.externalAlbum(entry.album.browseId),
-      entry.album.artistName ?? '',
-    ),
-  };
   return AlbumCard(
     title: item.title,
-    subtitle: target.$2,
+    subtitle: item.artistName ?? '',
     artworkId: item.artworkId,
     size: null,
     initialsFontSize: 28,
     compactText: true,
-    onTap: () => context.push(target.$1),
+    onTap: () => context.push(libraryAlbumRoute(item)),
   );
+}
+
+/// Con `browse_id` (copia del servidor de un álbum de YouTube Music, o atajo
+/// externo antiguo) abre la página externa; sin él, la del catálogo.
+String libraryAlbumRoute(LibraryAlbumItem item) {
+  final String? browseId = item.browseId;
+  return browseId != null
+      ? Routes.externalAlbum(browseId)
+      : Routes.catalogAlbum((item as CatalogLibraryAlbum).entry.album.id);
 }
 
 /// Tarjeta de Library → Artists (D-205): con `browse_id` abre la página viva de

@@ -175,6 +175,29 @@ void main() {
       expect(page.nextCursor, isNull);
     });
 
+    test('savedAlbums: browse_id aditivo, null si no viene', () async {
+      final r = _repo(200, <String, dynamic>{
+        'items': <Map<String, dynamic>>[
+          <String, dynamic>{
+            'saved_at': '2026-10-03T08:00:00Z',
+            'album': <String, dynamic>{..._album(), 'browse_id': 'MPREb_x'},
+          },
+          <String, dynamic>{
+            'saved_at': '2026-10-02T08:00:00Z',
+            'album': _album(),
+          },
+        ],
+        'next_cursor': null,
+      });
+
+      final result = await r.repository.savedAlbums(baseUrl: _base);
+
+      final page =
+          (result as LibrarySavesSuccess<LibraryPage<SavedAlbumEntry>>).value;
+      expect(page.items[0].album.browseId, 'MPREb_x');
+      expect(page.items[1].album.browseId, isNull);
+    });
+
     test(
       'followedArtists: parsea artista, album_count y followed_at',
       () async {

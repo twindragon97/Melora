@@ -57,6 +57,7 @@ import 'library_index_screens.dart'
     show
         LibrarySort,
         followedArtistsViewLabels,
+        libraryAlbumRoute,
         historyGroupLabel,
         savedAlbumsViewLabels,
         sortedPlaylists;
@@ -331,16 +332,10 @@ class _PlaylistsState extends ConsumerState<_Playlists> {
 /// Tarjeta de Library → Albums (§7.13): el externo abre la página viva por
 /// `browse_id`, sin portada propia (iniciales), con el artista del proveedor.
 Widget _albumTile(BuildContext context, LibraryAlbumItem item) {
-  final (String, String) target = switch (item) {
-    CatalogLibraryAlbum(:final entry) => (
-      Routes.catalogAlbum(entry.album.id),
-      entry.album.primaryArtist.name,
-    ),
-    ExternalLibraryAlbum(:final entry) => (
-      Routes.externalAlbum(entry.album.browseId),
-      entry.album.artistName ?? '',
-    ),
-  };
+  final (String, String) target = (
+    libraryAlbumRoute(item),
+    item.artistName ?? '',
+  );
   return _GridTile(
     cover: (double size) => ArtworkImage.server(
       artworkId: item.artworkId,

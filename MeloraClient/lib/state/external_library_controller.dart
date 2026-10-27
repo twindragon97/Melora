@@ -278,12 +278,19 @@ sealed class LibraryAlbumItem {
 
   /// `null` si la respuesta no trae `artwork`: iniciales.
   String? get artworkId;
+
+  /// Si lo hay, la tarjeta abre la página externa del álbum (con su caja de
+  /// descarga) y no la del catálogo.
+  String? get browseId;
 }
 
 class CatalogLibraryAlbum extends LibraryAlbumItem {
   CatalogLibraryAlbum(this.entry) : super(entry.savedAt);
 
   final SavedAlbumEntry entry;
+
+  @override
+  String? get browseId => entry.album.browseId;
 
   @override
   String get title => entry.album.title;
@@ -299,6 +306,9 @@ class ExternalLibraryAlbum extends LibraryAlbumItem {
   ExternalLibraryAlbum(this.entry) : super(entry.savedAt);
 
   final ExternalSavedAlbumEntry entry;
+
+  @override
+  String? get browseId => entry.album.browseId;
 
   @override
   String get title => entry.album.title;
@@ -410,12 +420,19 @@ List<LibraryAlbumItem> mergeLibraryAlbums({
   required List<ExternalSavedAlbumEntry> external,
   required LibrarySavesState saves,
 }) {
+  // Un álbum ya guardado como copia del servidor no se repite como atajo
+  // externo antiguo durante la transición.
+  final Set<String> copiedBrowseIds = <String>{
+    for (final SavedAlbumEntry entry in catalog)
+      if (entry.album.browseId != null) entry.album.browseId!,
+  };
   final List<LibraryAlbumItem> items = <LibraryAlbumItem>[
     for (final SavedAlbumEntry entry in catalog)
       if (saves.savedAlbumOverrides[entry.album.id] != false)
         CatalogLibraryAlbum(entry),
     for (final ExternalSavedAlbumEntry entry in external)
-      if (saves.savedExternalAlbumOverrides[entry.album.browseId] != false)
+      if (!copiedBrowseIds.contains(entry.album.browseId) &&
+          saves.savedExternalAlbumOverrides[entry.album.browseId] != false)
         ExternalLibraryAlbum(entry),
   ];
   return _newestFirst(items, (LibraryAlbumItem item) => item.savedAt);

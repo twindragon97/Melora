@@ -40,6 +40,7 @@ import '../../ui/error_state.dart';
 import '../../ui/loading_state.dart';
 import '../../ui/strings/app_strings.dart';
 import '../common/page_layout.dart';
+import 'library_index_screens.dart' show libraryAlbumRoute;
 
 class LibraryHubScreen extends ConsumerWidget {
   const LibraryHubScreen({super.key});
@@ -356,7 +357,7 @@ class _RecentlyAddedGrid extends StatelessWidget {
             size: null,
             initialsFontSize: 28,
             compactText: true,
-            onTap: () => context.push(Routes.catalogAlbum(entry.album.id)),
+            onTap: () => context.push(libraryAlbumRoute(item)),
           ),
           ExternalLibraryAlbum(:final entry) => AlbumCard(
             title: entry.album.title,
