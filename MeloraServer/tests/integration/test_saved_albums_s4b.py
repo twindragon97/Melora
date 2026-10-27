@@ -115,6 +115,26 @@ async def test_album_guardado_con_copia_lleva_browse_id_y_sin_copia_no_lleva_la_
     assert "browse_id" not in by_id[str(without_copy)]
 
 
+async def test_detalle_de_album_copia_lleva_browse_id(world: World) -> None:
+    album = await _seed_album(world, browse_id=_ALBUM_A)
+    async with _client() as client:
+        _, headers = await _login(world, client)
+        response = await client.get(f"/api/v1/albums/{album}", headers=headers)
+
+    assert response.status_code == 200, response.text
+    assert response.json()["browse_id"] == _ALBUM_A
+
+
+async def test_detalle_de_album_sin_copia_no_lleva_la_clave_browse_id(world: World) -> None:
+    album = await _seed_album(world, browse_id=None)
+    async with _client() as client:
+        _, headers = await _login(world, client)
+        response = await client.get(f"/api/v1/albums/{album}", headers=headers)
+
+    assert response.status_code == 200, response.text
+    assert "browse_id" not in response.json()
+
+
 # --- 2-4. Recently played con copia -----------------------------------------------
 
 
