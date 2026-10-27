@@ -4319,3 +4319,10 @@ una referencia canónica para que rutas, historial, «Recently played» y Atrás
 escribe en el catálogo compartido (descartada la B por el precedente de Plex + TIDAL). Referentes: las relaciones
 catálogo/biblioteca de Apple Music y la regla de nombre canónico de Google AIP-122. Siguiente: especificación para
 aprobar.
+
+### D-264 · Especificación de la vista única aprobada (2026-10-27, decidida)
+
+El owner aprueba `docs/specifications/unified-album-view.md` («Apruebo») y elige las dos recomendaciones de §8: un
+álbum guardado que desaparece entero de YouTube Music **no cambia por ahora** (se sigue viendo y suena lo
+descargado; la marca de D-258 llegará cuando haya detección fiable), y **no se muestran** las pistas que la copia no
+tenga frente a YouTube Music (el refresco en segundo plano ya las incorpora).
