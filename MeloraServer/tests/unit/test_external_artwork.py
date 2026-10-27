@@ -293,7 +293,9 @@ async def test_external_album_page_header_and_rows_carry_artwork(
     _assert_pending_signed(body["album"]["artwork"])
     rows = {row["video_id"]: row for row in body["tracks"]}
     _assert_pending_signed(rows["bbbbbbbbbbb"]["artwork"])
-    assert rows["ccccccccccc"]["artwork"] is None
+    # F23: sin miniatura propia, hereda la del álbum.
+    assert rows["ccccccccccc"]["artwork"]["artwork_id"] == body["album"]["artwork"]["artwork_id"]
+    assert rows["ccccccccccc"]["artwork"]["inherited"] == "album"
     # La fila del catálogo no gana ninguna clave nueva en la raíz y no se registra su imagen.
     assert "artwork" not in rows["aaaaaaaaaaa"]
     sent = {ref.url for ref in world.store.calls[0]}

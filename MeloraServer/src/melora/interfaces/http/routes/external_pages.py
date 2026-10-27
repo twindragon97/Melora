@@ -756,9 +756,17 @@ def build_external_pages_router(
         if isinstance(composed, JSONResponse):
             return composed
         tracks = composed
+        album_artwork = (
+            None if request_artwork is None else request_artwork.external_artwork(album.images, "cover")
+        )
         if request_artwork is not None:
             for row, images in _external_rows_with_images(tracks, album.tracks):
-                row["artwork"] = request_artwork.external_artwork(images, "cover")
+                own = request_artwork.external_artwork(images, "cover")
+                # YouTube Music no da miniatura por pista en un álbum: hereda la del álbum,
+                # como las filas del catálogo (cadena pista -> álbum).
+                if own is None and album_artwork is not None:
+                    own = {**album_artwork, "inherited": "album"}
+                row["artwork"] = own
         return JSONResponse(
             background=touch_task_of(artwork, request_artwork),
             status_code=200,
@@ -771,9 +779,7 @@ def build_external_pages_router(
                     "title": album.title,
                     "artists": [artist.name for artist in album.artists],
                     "year": album.year,
-                    "artwork": None
-                    if request_artwork is None
-                    else request_artwork.external_artwork(album.images, "cover"),
+                    "artwork": album_artwork,
                 },
                 "tracks": tracks,
                 **external_album_list_blocks(browse_id, tracks, bulk_info),

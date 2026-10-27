@@ -75,6 +75,8 @@ def _check_rows(rows: list[dict], ids: dict[str, uuid.UUID]) -> None:
     assert_pending_virtual_artwork(by_video[_WITHOUT_ART]["track"]["artwork"])
     external = by_video[_EXTERNAL]
     assert "track_id" not in external
+    # El álbum de este helper no trae imagen, así que no hay nada que heredar (F23 lo cubre
+    # abajo con un álbum con carátula).
     assert external["artwork"] is None
 
 
@@ -102,6 +104,34 @@ async def test_top_tracks_del_artista_externo_traen_caratula_en_filas_del_catalo
 
     assert response.status_code == 200
     _check_rows(response.json()["top_tracks"], ids)
+
+
+async def test_pistas_del_proveedor_sin_miniatura_heredan_la_del_album(
+    test_db_env: Settings,
+) -> None:
+    """F23: la fila del proveedor sin imagen propia toma la del álbum; con imagen, la suya."""
+    ids = await _seed_two_catalog_tracks(test_db_env)
+    cover = ImageRef(_public_url("album-heredada"), 544, 544)
+    own = ImageRef(_public_url("pista-propia"), 544, 544)
+    inheriting = replace(_candidate(_EXTERNAL), images=())
+    with_own = replace(_candidate("vidPropia001"), images=(own,))
+    album = replace(_album(_candidate(_WITH_ART), inheriting, with_own), images=(cover,))
+    app = create_app(catalog_provider_factory=lambda: _FakeProvider(album=album))
+    _, headers = await _session(test_db_env, app)
+
+    response = await _get(app, headers, _album_path())
+
+    assert response.status_code == 200
+    body = response.json()
+    album_artwork = body["album"]["artwork"]
+    by_video = {row["video_id"]: row for row in body["tracks"]}
+    inherited = by_video[_EXTERNAL]["artwork"]
+    assert inherited["artwork_id"] == album_artwork["artwork_id"]
+    assert inherited["inherited"] == "album"
+    assert by_video["vidPropia001"]["artwork"]["artwork_id"] != album_artwork["artwork_id"]
+    assert by_video["vidPropia001"]["artwork"]["inherited"] != "album"
+    catalog_art = by_video[_WITH_ART]["track"]["artwork"]
+    assert catalog_art["artwork_id"] == str(ids["cover"])
 
 
 @pytest.mark.parametrize("genre", ["rock"])
