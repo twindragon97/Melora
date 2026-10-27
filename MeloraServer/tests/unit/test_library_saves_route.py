@@ -85,9 +85,15 @@ class _Saves:
         self.followed: dict[tuple[uuid.UUID, uuid.UUID], datetime] = {}
         self.clock = _NOW
         self.list_calls: list[dict] = []
+        self.browse_id_of_album: dict[uuid.UUID, str] = {}  # álbumes con copia: album_id -> browse_id
+        self.browse_id_queries: list[list[uuid.UUID]] = []
 
     async def load_albums(self, connection, album_ids):  # type: ignore[no-untyped-def]
         return {i: self.albums_in_catalog[i] for i in album_ids if i in self.albums_in_catalog}
+
+    async def browse_ids(self, connection, album_ids):  # type: ignore[no-untyped-def]
+        self.browse_id_queries.append(list(album_ids))
+        return {i: self.browse_id_of_album[i] for i in album_ids if i in self.browse_id_of_album}
 
     async def load_visible(self, connection, artist_ids):  # type: ignore[no-untyped-def]
         return {
@@ -150,6 +156,7 @@ def saves(monkeypatch: pytest.MonkeyPatch) -> _Saves:
     monkeypatch.setattr(module, "unfollow_catalog_identity", fake.delete_follow)
     monkeypatch.setattr(module, "followed_at_of_artist", fake.followed_at)
     monkeypatch.setattr(module, "list_saved_albums", fake.list_albums)
+    monkeypatch.setattr(module, "browse_ids_by_album_id", fake.browse_ids)
     monkeypatch.setattr(module, "list_followed_artists", fake.list_artists)
     return fake
 
@@ -431,3 +438,33 @@ async def test_limit_fuera_de_rango_es_validation_error(
         response = await client.get(path, params={"limit": limit})
     assert response.status_code == 422
     assert response.json()["code"] == "validation_error"
+
+
+async def test_album_guardado_con_copia_lleva_browse_id_y_sin_copia_no_emite_la_clave(
+    saves: _Saves,
+) -> None:
+    with_copy, without_copy = uuid.uuid4(), uuid.uuid4()
+    for index, album_id in enumerate((with_copy, without_copy)):
+        saves.albums_in_catalog[album_id] = _card(album_id, title=f"Disco {index}")
+        saves.saved[(_USER_ID, album_id)] = _NOW + timedelta(minutes=index)
+    saves.browse_id_of_album[with_copy] = "MPREb_copia"
+    async with _client() as client:
+        response = await client.get(_ALBUMS)
+    by_id = {item["album"]["id"]: item["album"] for item in response.json()["items"]}
+    assert by_id[str(with_copy)]["browse_id"] == "MPREb_copia"
+    assert "browse_id" not in by_id[str(without_copy)]
+    # El resto del cuerpo no cambia: las mismas siete claves de siempre mas `browse_id`.
+    assert set(by_id[str(without_copy)]) == {
+        "id", "title", "release_date", "release_type", "total_tracks", "artwork", "primary_artist"
+    }
+
+
+async def test_los_browse_id_se_piden_en_una_sola_consulta_por_pagina(saves: _Saves) -> None:
+    ids = [uuid.uuid4() for _ in range(3)]
+    for index, album_id in enumerate(ids):
+        saves.albums_in_catalog[album_id] = _card(album_id)
+        saves.saved[(_USER_ID, album_id)] = _NOW + timedelta(minutes=index)
+    async with _client() as client:
+        await client.get(_ALBUMS, params={"limit": 2})
+    assert len(saves.browse_id_queries) == 1
+    assert len(saves.browse_id_queries[0]) == 2  # los de la pagina, no el `limit + 1`

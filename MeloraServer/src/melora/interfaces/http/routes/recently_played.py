@@ -30,6 +30,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
+from melora.catalog.album_copy_read import CopyCard, copy_cards_by_browse_id
 from melora.catalog.queries import load_albums_with_primary_artist, load_visible_artist_summaries
 from melora.identity.session_validation import AuthenticatedSession
 from melora.interfaces.http.artwork_serving import ArtworkServing, RequestArtwork, touch_task_of
@@ -139,14 +140,20 @@ def _external_album_artwork(
     artwork: RequestArtwork | None,
     saved: tuple[UUID, UUID | None] | None,
     listened_track_id: UUID,
+    copy: CopyCard | None = None,
 ) -> dict[str, object] | None:
-    """Fila guardada por el usuario (su `artwork_id` o el `V` de su clave); si no, la pista escuchada.
+    """Copia del catálogo (cadena normal del álbum, que ya acuña el `V` si falta); si no, fila guardada
+    por el usuario (su `artwork_id` o el `V` de su clave); si no, la pista escuchada.
 
     Nunca se acuña un `V` desde el browse id: es compartido entre usuarios (D-252).
     """
     if artwork is None:
         return None
-    if saved is not None:
+    if copy is not None:
+        album_artwork = artwork.album_artwork(copy.album_id)
+        if album_artwork is not None:
+            return album_artwork
+    elif saved is not None:
         row_id, artwork_id = saved
         saved_artwork = artwork.artwork_of_id(artwork_id, row_id)
         if saved_artwork is not None:
@@ -210,8 +217,13 @@ def build_recently_played_router(
                 external_ids = [
                     key[1] for key, _ in keys if key[0] == _EXTERNAL_ALBUM and isinstance(key[1], str)
                 ]
+                # Con copia en el catálogo se resuelve por ella y no se lee la fila vieja del
+                # usuario (0041 borrará `saved_external_album`); sin copia, como antes.
+                copies = await copy_cards_by_browse_id(connection, external_ids)
                 saved_externals = await saved_artwork_by_browse_id(
-                    connection, session.user_id, external_ids
+                    connection,
+                    session.user_id,
+                    [browse_id for browse_id in external_ids if browse_id not in copies],
                 )
                 listened_track_of = _latest_track_of_external_albums(listens)
                 request_artwork = (
@@ -220,7 +232,9 @@ def build_recently_played_router(
                     else await artwork.load(
                         session,
                         track_ids=[listened_track_of[browse_id] for browse_id in external_ids],
-                        album_ids=album_ids,
+                        album_ids=list(
+                            dict.fromkeys([*album_ids, *(card.album_id for card in copies.values())])
+                        ),
                         artist_ids=artist_ids,
                         artwork_ids=[
                             artwork_id for _, artwork_id in saved_externals.values() if artwork_id
@@ -268,13 +282,15 @@ def build_recently_played_router(
             if kind == _LIKED_SONGS:
                 body = {"track_count": liked_track_count}
             elif kind == _EXTERNAL_ALBUM:
+                copy = copies.get(str(entity_id))
                 body = {
                     "browse_id": entity_id,
-                    "title": external_titles[str(entity_id)],
+                    "title": external_titles[str(entity_id)] if copy is None else copy.title,
                     "artwork": _external_album_artwork(
                         request_artwork,
                         saved_externals.get(str(entity_id)),
                         listened_track_of[str(entity_id)],
+                        copy,
                     ),
                 }
             else:

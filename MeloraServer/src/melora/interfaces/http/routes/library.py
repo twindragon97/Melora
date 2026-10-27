@@ -45,6 +45,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from melora.catalog.album_copy_read import browse_ids_by_album_id
 from melora.catalog.queries import (
     AlbumWithPrimaryArtist,
     ArtistSummary,
@@ -225,28 +226,32 @@ def saved_albums_body(
     next_cursor: str | None,
     cards: dict[UUID, AlbumWithPrimaryArtist],
     artwork: RequestArtwork | None = None,
+    browse_ids: dict[UUID, str] | None = None,
 ) -> dict[str, object]:
-    """Sobre de álbumes guardados (§2.2.2). Sin metadatos (la FK `RESTRICT` lo impide salvo carrera) se omite."""
+    """Sobre de álbumes guardados (§2.2.2). Sin metadatos (la FK `RESTRICT` lo impide salvo carrera) se omite.
+
+    `browse_id` (aditivo, D-257): sólo en los álbumes que son copia de uno externo; en el resto
+    la clave **no se emite** (el cliente instalado ignora claves desconocidas, y así `null` no
+    se confunde con un valor).
+    """
     items: list[dict[str, object]] = []
     for saved in page:
         card = cards.get(saved.album_id)
         if card is None:
             continue
         release_date = card.album.release_date
-        items.append(
-            {
-                "saved_at": format_contract_timestamp(saved.saved_at),
-                "album": {
-                    "id": str(card.album.id),
-                    "title": card.album.title,
-                    "release_date": release_date.isoformat() if release_date else None,
-                    "release_type": card.album.release_type,
-                    "total_tracks": card.album.total_tracks,
-                    "artwork": None if artwork is None else artwork.album_artwork(saved.album_id),
-                    "primary_artist": {"id": str(card.artist_id), "name": card.artist_name},
-                },
-            }
-        )
+        album: dict[str, object] = {
+            "id": str(card.album.id),
+            "title": card.album.title,
+            "release_date": release_date.isoformat() if release_date else None,
+            "release_type": card.album.release_type,
+            "total_tracks": card.album.total_tracks,
+            "artwork": None if artwork is None else artwork.album_artwork(saved.album_id),
+            "primary_artist": {"id": str(card.artist_id), "name": card.artist_name},
+        }
+        if browse_ids is not None and saved.album_id in browse_ids:
+            album["browse_id"] = browse_ids[saved.album_id]
+        items.append({"saved_at": format_contract_timestamp(saved.saved_at), "album": album})
     return {"items": items, "next_cursor": next_cursor}
 
 
@@ -537,6 +542,9 @@ def build_library_router(
                 cards = await load_albums_with_primary_artist(
                     connection, [saved.album_id for saved in page]
                 )
+                browse_ids = await browse_ids_by_album_id(
+                    connection, [saved.album_id for saved in page]
+                )
             request_artwork = await load_artwork(
                 session, album_ids=[saved.album_id for saved in page]
             )
@@ -550,7 +558,7 @@ def build_library_router(
         )
         return JSONResponse(
             status_code=200,
-            content=saved_albums_body(page, next_cursor, cards, request_artwork),
+            content=saved_albums_body(page, next_cursor, cards, request_artwork, browse_ids),
             background=touch_task_of(artwork, request_artwork),
         )
 

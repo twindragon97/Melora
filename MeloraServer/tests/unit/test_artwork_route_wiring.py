@@ -375,6 +375,10 @@ async def test_library_liked_tracks_wires_track_artwork(monkeypatch: pytest.Monk
     assert refs.touched == [[ref.artwork_id]]
 
 
+async def _no_browse_ids(connection, album_ids):  # type: ignore[no-untyped-def]
+    return {}
+
+
 async def test_library_saved_albums_wires_album_artwork(monkeypatch: pytest.MonkeyPatch) -> None:
     with_art, without = uuid.uuid4(), uuid.uuid4()
     ref = _ref()
@@ -394,6 +398,7 @@ async def test_library_saved_albums_wires_album_artwork(monkeypatch: pytest.Monk
         }
 
     monkeypatch.setattr(library_module, "list_saved_albums", list_saved)
+    monkeypatch.setattr(library_module, "browse_ids_by_album_id", _no_browse_ids)
     monkeypatch.setattr(library_module, "load_albums_with_primary_artist", cards)
     async with _http(_library_app(refs)) as client:
         items = (await client.get("/api/v1/me/library/albums")).json()["items"]
@@ -645,3 +650,67 @@ async def test_history_and_playlist_without_serving_keep_null(
     async with _http(app) as client:
         track = (await client.get("/api/v1/me/history")).json()["items"][0]["row"]["track"]
     assert track["artwork"] is None and track["album"]["artwork"] is None
+
+
+async def test_recently_played_external_album_con_copia_firma_la_caratula_del_album(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """La cadena normal del album decide (incluido el `V` si falta); la fila vieja no se lee."""
+    copy_album = uuid.uuid4()
+    copy_ref = _ref()
+    refs = _FakeRefs(albums={copy_album: copy_ref})
+    legacy_lookups: list[list[str]] = []
+
+    def listen(minutes: int, browse_id: str) -> HistoryListen:
+        return HistoryListen(
+            listen_id=uuid.uuid4(),
+            track_id=uuid.uuid4(),
+            started_at=_NOW - timedelta(minutes=minutes),
+            context_kind="external_album",
+            context_id=browse_id,
+            external_album_title="Titulo de la escucha",
+        )
+
+    async def history(connection, user_id, *, window_start_at, cursor, limit):  # type: ignore[no-untyped-def]
+        return [listen(1, "MPREb_copia")]
+
+    async def metadata(connection, track_ids):  # type: ignore[no-untyped-def]
+        return {}
+
+    async def copies(connection, browse_ids):  # type: ignore[no-untyped-def]
+        return {"MPREb_copia": recent_module.CopyCard(copy_album, "Titulo del catalogo")}
+
+    async def legacy(connection, user_id, browse_ids):  # type: ignore[no-untyped-def]
+        legacy_lookups.append(list(browse_ids))
+        return {}
+
+    async def no_albums(connection, album_ids):  # type: ignore[no-untyped-def]
+        return {}
+
+    async def no_artists(connection, artist_ids):  # type: ignore[no-untyped-def]
+        return {}
+
+    async def no_playlists(connection, user_id, playlist_ids):  # type: ignore[no-untyped-def]
+        return []
+
+    monkeypatch.setattr(recent_module, "list_history", history)
+    monkeypatch.setattr(recent_module, "load_local_track_metadata", metadata)
+    monkeypatch.setattr(recent_module, "copy_cards_by_browse_id", copies)
+    monkeypatch.setattr(recent_module, "saved_artwork_by_browse_id", legacy)
+    monkeypatch.setattr(recent_module, "load_albums_with_primary_artist", no_albums)
+    monkeypatch.setattr(recent_module, "load_visible_artist_summaries", no_artists)
+    monkeypatch.setattr(recent_module, "list_playlists_by_ids", no_playlists)
+    app = FastAPI()
+    app.include_router(
+        recent_module.build_recently_played_router(
+            _Engine(), clock=lambda: _NOW, artwork=_serving(refs)  # type: ignore[arg-type]
+        )
+    )
+    async with _http(app) as client:
+        items = (await client.get("/api/v1/me/recently-played")).json()["items"]
+
+    card = items[0]["external_album"]
+    assert card["title"] == "Titulo del catalogo" and card["browse_id"] == "MPREb_copia"
+    _assert_signed_for_request(card["artwork"], copy_ref)
+    assert refs.album_calls == [[copy_album]]
+    assert legacy_lookups == [[]]

@@ -8,6 +8,7 @@ abrió el álbum [A3].
 from __future__ import annotations
 
 import uuid
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
 
@@ -73,3 +74,47 @@ async def load_album_copy(connection: AsyncConnection, browse_id: str) -> AlbumC
         artist_name=row.artist_name,
         positions=positions,
     )
+
+
+_SELECT_BROWSE_IDS_SQL = text(
+    "SELECT album_id, external_id FROM album_provider_ref "
+    "WHERE provider = :provider AND album_id = ANY(:album_ids)"
+)
+
+_SELECT_TITLES_SQL = text(
+    "SELECT r.external_id, r.album_id, a.title "
+    "FROM album_provider_ref r JOIN album a ON a.id = r.album_id "
+    "WHERE r.provider = :provider AND r.external_id = ANY(:browse_ids)"
+)
+
+
+@dataclass(frozen=True, slots=True)
+class CopyCard:
+    album_id: uuid.UUID
+    title: str
+
+
+async def browse_ids_by_album_id(
+    connection: AsyncConnection, album_ids: Sequence[uuid.UUID]
+) -> dict[uuid.UUID, str]:
+    """`album_id -> browse_id` de los álbumes que son copia de uno externo; una consulta, sin usuario."""
+    if not album_ids:
+        return {}
+    result = await connection.execute(
+        _SELECT_BROWSE_IDS_SQL,
+        {"provider": ALBUM_IMPORT_PROVIDER, "album_ids": list(dict.fromkeys(album_ids))},
+    )
+    return {row.album_id: row.external_id for row in result}
+
+
+async def copy_cards_by_browse_id(
+    connection: AsyncConnection, browse_ids: Sequence[str]
+) -> dict[str, CopyCard]:
+    """`browse_id -> (album_id, título del catálogo)` de los que tienen copia; una consulta, sin usuario."""
+    if not browse_ids:
+        return {}
+    result = await connection.execute(
+        _SELECT_TITLES_SQL,
+        {"provider": ALBUM_IMPORT_PROVIDER, "browse_ids": list(dict.fromkeys(browse_ids))},
+    )
+    return {row.external_id: CopyCard(row.album_id, row.title) for row in result}
