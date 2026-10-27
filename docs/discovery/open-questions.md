@@ -4289,3 +4289,13 @@ La auditoría de la corrección de álbumes guardados señaló que el lote const
 del catálogo y no gasta el límite diario de 100 descargas de resultados de búsqueda. El owner decide **dejarlo así**: el
 freno es el tope de 20 álbumes nuevos al día (`MELORA_ALBUM_IMPORT_DAILY_CAP`) más la cuota de descargas activas, igual
 que un álbum del catálogo, que tampoco gasta ese límite.
+
+### D-261 · Una sola página por álbum: la de un álbum guardado se abre desde cualquier sitio (2026-10-27, decidida)
+
+En el humo sobre su servidor, Búsqueda («On your server») y la página del artista abrían la página del catálogo de las
+copias, mientras Library abría la externa. El owner: *«lo suyo es unificar las vistas y que el servidor sepa cómo
+rellenarla, si el servidor lo tiene guardado él se lo da al cliente, si no lo tiene se lo da desde YouTube Music»*.
+Así funciona ya la página externa (desde la copia sin llamar al proveedor, o en vivo). Decisión: **un álbum que es copia
+se ve siempre en la página externa**, entre por donde entre. Mecanismo: el detalle del catálogo de un álbum lleva
+`browse_id` si es copia (aditivo) y la pantalla del catálogo, al recibirlo, se sustituye por la externa; así cubre
+todas las entradas, también las futuras, sin tocar cada tarjeta. Los álbumes del catálogo que no son copia no cambian.
