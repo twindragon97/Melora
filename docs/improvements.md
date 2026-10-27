@@ -1399,6 +1399,10 @@ Bajas e informativas que no bloquean el paquete. Las arregladas están en F1–F
     - **R6:** la pasada de álbumes hace una inserción y un NOTIFY por álbum en una sola transacción.
       Agrupar con `unnest`, y corregir la etiqueta «invalid» del desbordamiento;
     - **R9:** V y R ocupan dos entradas en la caché del cliente para la misma imagen.
+18. **Portada de álbum con varias ATV sin imagen** (revisión de F27, R1). Si un álbum tiene dos o más pistas
+    de audio oficial con grabación y **ninguna** consigue imagen del proveedor, el videoclip no rellena el álbum
+    hasta el siguiente arranque (la pasada de álbumes no tiene guarda). D-255 se cumple; sólo es latencia.
+    Arreglo, si molesta: persistir «sin imagen» por pista, o pasar a la guarda las pistas ya asentadas sin imagen.
 17. **Residuos aceptados** (R6-4, R6-5):
     - una petición de bytes que ya estaba en la red al cerrar sesión termina con el Bearer de A (su
       escritura se descarta);
