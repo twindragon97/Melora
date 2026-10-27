@@ -235,9 +235,13 @@ async def test_catalog_album_page_wires_album_and_tracks_pinned_to_this_album(
     async def bulk(connection, *, user_id, source):  # type: ignore[no-untyped-def]
         return NO_BULK
 
+    async def no_browse_ids(connection, album_ids):  # type: ignore[no-untyped-def]
+        return {}
+
     for name, fake in (
         ("versioned_read", versioned),
         ("saved_at_of_album", saved_at),
+        ("browse_ids_by_album_id", no_browse_ids),
         ("load_user_states", states),
         ("read_own_track_acquisition_states_on", acquisition),
         ("find_pending_track_ids", picks),

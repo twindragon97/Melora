@@ -244,7 +244,11 @@ async def test_get_album_lleva_version_y_lee_el_estado_de_descarga_en_su_transac
             trace.events.append("get_album")
             return _ALBUM
 
+    async def fake_browse_ids(connection, album_ids):  # type: ignore[no-untyped-def]
+        return {}
+
     monkeypatch.setattr(catalog_module, "saved_at_of_album", fake_saved_at)
+    monkeypatch.setattr(catalog_module, "browse_ids_by_album_id", fake_browse_ids)
     monkeypatch.setattr(catalog_module, "read_own_track_acquisition_states_on", fake_acquisition)
     monkeypatch.setattr(catalog_module, "find_pending_track_ids", fake_picks)
     monkeypatch.setattr(catalog_module, "find_own_live_items_by_track", fake_batch_items)

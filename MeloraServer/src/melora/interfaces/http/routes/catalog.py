@@ -47,6 +47,7 @@ from melora.acquisition.service import (
     OwnTrackAcquisitionStates,
     read_own_track_acquisition_states_on,
 )
+from melora.catalog.album_copy_read import browse_ids_by_album_id
 from melora.catalog.artist_identity import browse_ids_of_artists
 from melora.catalog.queries import (
     AlbumDetail,
@@ -377,6 +378,7 @@ def _album_detail_body(
     saved_at: datetime | None,
     user_is_paused: bool,
     artwork: RequestArtwork | None = None,
+    browse_id: str | None = None,
 ) -> dict[str, object]:
     rows = [
         _track_list_item_body(
@@ -395,7 +397,7 @@ def _album_detail_body(
         )
         for position, track in enumerate(detail.tracks, start=1)
     ]
-    return {
+    body: dict[str, object] = {
         "id": str(detail.id),
         "title": detail.title,
         "primary_artist_id": str(detail.primary_artist_id),
@@ -430,6 +432,12 @@ def _album_detail_body(
             ),
         ),
     }
+    # D-261 (aditivo): sólo en las copias de un álbum externo; en el resto la clave
+    # no se emite (mismo criterio que la biblioteca, D-257), para que `null` no se
+    # confunda con un valor y el cliente instalado ignore la clave desconocida.
+    if browse_id is not None:
+        body["browse_id"] = browse_id
+    return body
 
 
 async def _load_effective_permissions(
@@ -672,6 +680,8 @@ def build_catalog_router(
             async with engine.connect() as connection:
                 user_states = await load_user_states(connection, session.user_id, album_track_ids)
                 saved_at = await saved_at_of_album(connection, session.user_id, album_id)
+                # Hecho del catálogo compartido (sin usuario): si es copia, su `browse_id`.
+                browse_id = (await browse_ids_by_album_id(connection, [album_id])).get(album_id)
             # Todo lo que decide la disponibilidad de las filas, con la versión
             # de «mis descargas», en una transacción nueva (spec m19 §1.2,
             # ADR-0027 §4). Una sola consulta por lote (pasos 3 y 4 de
@@ -738,6 +748,7 @@ def build_catalog_router(
                     saved_at=saved_at,
                     user_is_paused=user_is_paused,
                     artwork=request_artwork,
+                    browse_id=browse_id,
                 ),
             },
         )

@@ -184,3 +184,43 @@ def test_el_album_de_catalogo_usa_pick_e_item_de_lote_y_conserva_track_list() ->
     }
     # §19.1: la fila `queued` viene sólo del item de lote.
     assert "cancel_own_request" not in body["items"][1]["available_actions"]
+
+
+def _detalle_de_album_vacio(browse_id: str | None) -> dict[str, object]:
+    from melora.acquisition.service import OwnTrackAcquisitionStates
+    from melora.catalog.queries import AlbumDetail
+    from melora.interfaces.http.routes.catalog import _album_detail_body
+
+    album = AlbumDetail(
+        id=uuid.uuid4(),
+        title="Álbum",
+        primary_artist_id=uuid.uuid4(),
+        primary_artist_name="Artista",
+        release_date=None,
+        release_type="album",
+        edition="standard",
+        total_tracks=0,
+        tracks=(),
+    )
+    return _album_detail_body(
+        album,
+        permissions=_ALL_PERMISSIONS,
+        own_acquisition_states=OwnTrackAcquisitionStates(
+            active_job_states={}, previously_failed_track_ids=frozenset()
+        ),
+        pending_pick_track_ids=frozenset(),
+        own_batch_items={},
+        bulk_info=ListBulkInfo(None, frozenset(), frozenset()),
+        user_states={},
+        saved_at=None,
+        user_is_paused=False,
+        browse_id=browse_id,
+    )
+
+
+def test_el_album_copia_emite_browse_id_en_el_detalle() -> None:
+    assert _detalle_de_album_vacio("MPREb_copia")["browse_id"] == "MPREb_copia"
+
+
+def test_el_album_que_no_es_copia_no_emite_la_clave_browse_id() -> None:
+    assert "browse_id" not in _detalle_de_album_vacio(None)
