@@ -51,7 +51,7 @@ go_router en los dos shells.
 Caso límite: un álbum sólo del servidor (UUID) que **más tarde** quede enlazado a YouTube Music pasa a
 canónica `ytm:`. Sus escuchas `album`/UUID antiguas ya las funde `_album_key`. Hoy no hay ningún camino que
 enlace un álbum existente (la importación crea siempre `album` nuevo, D257 §1.2), así que es teórico; ver
-P3.
+el final de §8.
 
 ## 2. Endpoint único
 
