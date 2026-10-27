@@ -26,16 +26,12 @@ from melora.catalog.artist_identity import resolve_artist_for_insert
 from melora.catalog.materialization import MAX_DURATION_SECONDS, MAX_TEXT_LENGTH
 from melora.catalog.normalization import NORMALIZER_VERSION, normalize_name, normalize_title
 from melora.catalog.search_result_materialization import (
-    _FILL_TRACK_ARTWORK_SQL,
-    _INSERT_RECORDING_SQL,
-    _INSERT_TRACK_ARTIST_SQL,
-    _INSERT_TRACK_SQL,
-    _MANUAL_CONFIDENCE,
-    _PRIMARY_POSITION,
-    _PRIMARY_ROLE,
-    _SELECT_RECORDING_SQL,
+    fill_track_artwork,
+    find_recording_track_id,
+    insert_manual_recording,
+    insert_track_with_primary_artist,
 )
-from melora.catalog.variant import VariantDescriptor, variant_key
+from melora.catalog.variant import VariantDescriptor
 from melora.platform.errors import DatabaseUnavailableError
 from melora.providers.catalog import OFFICIAL_AUDIO_VIDEO_TYPE, AlbumDetail, ArtistRef
 
@@ -358,7 +354,7 @@ async def _write(
     created = reused = 0
     track_ids_written: set[uuid.UUID] = set()
     for position in plan.positions:
-        track_id, was_created = await _track_for_position(connection, position, artwork_id)
+        track_id, was_created = await track_for_position(connection, position, artwork_id)
         # Dos video_id que llevan a la misma pista violarían la PK de `album_track`.
         if track_id in track_ids_written:
             continue
@@ -385,14 +381,14 @@ async def _write(
     )
 
 
-async def _track_for_position(
+async def track_for_position(
     connection: AsyncConnection, position: PlannedPosition, artwork_id: uuid.UUID | None
 ) -> tuple[uuid.UUID, bool]:
     """La pista de la posición y si se creó. Una existente no se reescribe."""
     if not position.is_official_audio:
         return await _insert_track(connection, position, artwork_id=None, with_recording=False), True
 
-    existing = await connection.scalar(_SELECT_RECORDING_SQL, {"video_id": position.video_id})
+    existing = await find_recording_track_id(connection, position.video_id)
     if existing is None:
         try:
             async with connection.begin_nested():
@@ -401,16 +397,14 @@ async def _track_for_position(
                 )
             return track_id, True
         except _LostTheRecordingRace:
-            existing = await connection.scalar(_SELECT_RECORDING_SQL, {"video_id": position.video_id})
+            existing = await find_recording_track_id(connection, position.video_id)
             if existing is None:
                 raise DatabaseUnavailableError(
                     "La grabación que ganó la carrera no se encuentra al releerla."
                 ) from None
     track_id = await resolve_live_track_id(connection, existing)
     if artwork_id is not None:
-        await connection.execute(
-            _FILL_TRACK_ARTWORK_SQL, {"artwork_id": artwork_id, "track_id": track_id}
-        )
+        await fill_track_artwork(connection, track_id=track_id, artwork_id=artwork_id)
     return track_id, False
 
 
@@ -422,13 +416,6 @@ async def _insert_track(
     with_recording: bool,
 ) -> uuid.UUID:
     artist = position.artist
-    artist_id = await resolve_artist_for_insert(
-        connection,
-        youtube_music_id=artist.youtube_music_id,
-        artist_name=artist.name,
-        artist_name_normalized=artist.name_normalized,
-        normalizer_version=NORMALIZER_VERSION,
-    )
     descriptor = VariantDescriptor(
         version_type=_DEFAULT_VERSION_TYPE,
         explicitness=_UNKNOWN_EXPLICITNESS,
@@ -436,44 +423,20 @@ async def _insert_track(
         remaster_year=None,
         is_official_audio=position.is_official_audio,
     )
-    track_id = uuid.uuid4()
-    await connection.execute(
-        _INSERT_TRACK_SQL,
-        {
-            "id": track_id,
-            "title": position.title,
-            "title_normalized": position.title_normalized,
-            "primary_artist_id": artist_id,
-            "duration_ms": position.duration_ms,
-            "version_type": descriptor.version_type,
-            "explicitness": descriptor.explicitness,
-            "version_label": descriptor.version_label,
-            "remaster_year": descriptor.remaster_year,
-            "is_official_audio": descriptor.is_official_audio,
-            "variant_key": variant_key(descriptor),
-            "normalizer_version": NORMALIZER_VERSION,
-            "artwork_id": artwork_id,
-        },
+    track_id = await insert_track_with_primary_artist(
+        connection,
+        title=position.title,
+        title_normalized=position.title_normalized,
+        youtube_music_artist_id=artist.youtube_music_id,
+        artist_name=artist.name,
+        artist_name_normalized=artist.name_normalized,
+        duration_ms=position.duration_ms,
+        descriptor=descriptor,
+        normalizer_version=NORMALIZER_VERSION,
+        artwork_id=artwork_id,
     )
-    await connection.execute(
-        _INSERT_TRACK_ARTIST_SQL,
-        {
-            "track_id": track_id,
-            "artist_id": artist_id,
-            "role": _PRIMARY_ROLE,
-            "position": _PRIMARY_POSITION,
-        },
-    )
-    if with_recording:
-        inserted = await connection.scalar(
-            _INSERT_RECORDING_SQL,
-            {
-                "id": uuid.uuid4(),
-                "track_id": track_id,
-                "video_id": position.video_id,
-                "confidence": _MANUAL_CONFIDENCE,
-            },
-        )
-        if inserted is None:
-            raise _LostTheRecordingRace
+    if with_recording and not await insert_manual_recording(
+        connection, track_id=track_id, video_id=position.video_id
+    ):
+        raise _LostTheRecordingRace
     return track_id

@@ -39,7 +39,7 @@ from melora.audit.entry import (
     ChangeSummary,
     RefreshSkipReason,
 )
-from melora.catalog.album_import import PROVIDER, _track_for_position
+from melora.catalog.album_import import PROVIDER, track_for_position
 from melora.catalog.album_refresh_plan import (
     ExistingEntry,
     NewEntry,
@@ -185,7 +185,7 @@ async def _apply_merge(
             written += 1
             continue
         assert isinstance(entry, NewEntry)
-        track_id, was_created = await _track_for_position(connection, entry.position, artwork_id)
+        track_id, was_created = await track_for_position(connection, entry.position, artwork_id)
         if track_id in track_ids_in_album:
             duplicates += 1
             continue

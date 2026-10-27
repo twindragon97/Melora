@@ -36,6 +36,7 @@ from melora.catalog.materialization import (
     apply_artist_credit,
     plan_materialization,
 )
+from melora.catalog.variant import VariantDescriptor, variant_key
 from melora.media.artwork_store import ArtworkStore, largest_image_source
 from melora.platform.errors import DatabaseUnavailableError
 from melora.providers.artwork_url import canonical_source_url
@@ -187,7 +188,7 @@ async def materialize_planned_on(
     """
     await _ensure_under_cap(connection, user_id, cap)
 
-    existing = await connection.scalar(_SELECT_RECORDING_SQL, {"video_id": plan.video_id})
+    existing = await find_recording_track_id(connection, plan.video_id)
     if existing is not None:
         return await _record_reuse(
             connection, existing, plan, user_id=user_id, session_id=session_id
@@ -244,32 +245,65 @@ async def _create_track_and_recording(
     connection: AsyncConnection, plan: MaterializationPlan
 ) -> uuid.UUID:
     """Artista, pista, `track_artist` y grabación; `_LostTheRace` si la grabación ya existe."""
-    artist_id = await resolve_artist_for_insert(
+    track_id = await insert_track_with_primary_artist(
         connection,
-        youtube_music_id=plan.youtube_music_artist_id,
+        title=plan.title,
+        title_normalized=plan.title_normalized,
+        youtube_music_artist_id=plan.youtube_music_artist_id,
         artist_name=plan.artist_name,
         artist_name_normalized=plan.artist_name_normalized,
+        duration_ms=plan.duration_ms,
+        descriptor=plan.descriptor,
         normalizer_version=plan.normalizer_version,
+        artwork_id=plan.track_artwork_id,
     )
+    if not await insert_manual_recording(connection, track_id=track_id, video_id=plan.video_id):
+        raise _LostTheRace
+    return track_id
 
+
+async def insert_track_with_primary_artist(
+    connection: AsyncConnection,
+    *,
+    title: str,
+    title_normalized: str,
+    youtube_music_artist_id: str | None,
+    artist_name: str,
+    artist_name_normalized: str,
+    duration_ms: int | None,
+    descriptor: VariantDescriptor,
+    normalizer_version: int,
+    artwork_id: uuid.UUID | None,
+) -> uuid.UUID:
+    """Resuelve el artista, inserta la pista y su `track_artist` principal; devuelve el id.
+
+    La `variant_key` sale del descriptor (es la misma que calcula el plan). No
+    crea la grabación: eso es `insert_manual_recording`.
+    """
+    artist_id = await resolve_artist_for_insert(
+        connection,
+        youtube_music_id=youtube_music_artist_id,
+        artist_name=artist_name,
+        artist_name_normalized=artist_name_normalized,
+        normalizer_version=normalizer_version,
+    )
     track_id = uuid.uuid4()
-    descriptor = plan.descriptor
     await connection.execute(
         _INSERT_TRACK_SQL,
         {
             "id": track_id,
-            "title": plan.title,
-            "title_normalized": plan.title_normalized,
+            "title": title,
+            "title_normalized": title_normalized,
             "primary_artist_id": artist_id,
-            "duration_ms": plan.duration_ms,
+            "duration_ms": duration_ms,
             "version_type": descriptor.version_type,
             "explicitness": descriptor.explicitness,
             "version_label": descriptor.version_label,
             "remaster_year": descriptor.remaster_year,
             "is_official_audio": descriptor.is_official_audio,
-            "variant_key": plan.variant_key,
-            "normalizer_version": plan.normalizer_version,
-            "artwork_id": plan.track_artwork_id,
+            "variant_key": variant_key(descriptor),
+            "normalizer_version": normalizer_version,
+            "artwork_id": artwork_id,
         },
     )
     await connection.execute(
@@ -281,18 +315,37 @@ async def _create_track_and_recording(
             "position": _PRIMARY_POSITION,
         },
     )
+    return track_id
+
+
+async def insert_manual_recording(
+    connection: AsyncConnection, *, track_id: uuid.UUID, video_id: str
+) -> bool:
+    """Inserta la grabación `matched_manual`; `False` si otra petición ganó el `video_id`."""
     inserted = await connection.scalar(
         _INSERT_RECORDING_SQL,
         {
             "id": uuid.uuid4(),
             "track_id": track_id,
-            "video_id": plan.video_id,
+            "video_id": video_id,
             "confidence": _MANUAL_CONFIDENCE,
         },
     )
-    if inserted is None:
-        raise _LostTheRace
-    return track_id
+    return inserted is not None
+
+
+async def find_recording_track_id(connection: AsyncConnection, video_id: str) -> uuid.UUID | None:
+    """El `track_id` que ya tiene grabación para ese `video_id`, o `None`."""
+    return await connection.scalar(_SELECT_RECORDING_SQL, {"video_id": video_id})
+
+
+async def fill_track_artwork(
+    connection: AsyncConnection, *, track_id: uuid.UUID, artwork_id: uuid.UUID
+) -> None:
+    """Pone la carátula a una pista que no tenía; nunca pisa la existente."""
+    await connection.execute(
+        _FILL_TRACK_ARTWORK_SQL, {"artwork_id": artwork_id, "track_id": track_id}
+    )
 
 
 async def _reuse_winner(
@@ -305,7 +358,7 @@ async def _reuse_winner(
 ) -> MaterializationResult:
     """El clic que perdió la carrera, ya como R0: tope repetido y auditoría de reutilización."""
     await _ensure_under_cap(connection, user_id, cap)
-    winner = await connection.scalar(_SELECT_RECORDING_SQL, {"video_id": plan.video_id})
+    winner = await find_recording_track_id(connection, plan.video_id)
     if winner is None:
         # `track_recording` no tiene DELETE para la aplicación: no debería ocurrir.
         raise DatabaseUnavailableError(
@@ -324,8 +377,8 @@ async def _record_reuse(
 ) -> MaterializationResult:
     track_id = await resolve_live_track_id(connection, recorded_track_id)
     if plan.track_artwork_id is not None:
-        await connection.execute(
-            _FILL_TRACK_ARTWORK_SQL, {"artwork_id": plan.track_artwork_id, "track_id": track_id}
+        await fill_track_artwork(
+            connection, track_id=track_id, artwork_id=plan.track_artwork_id
         )
     await record_search_result_reused(
         connection,

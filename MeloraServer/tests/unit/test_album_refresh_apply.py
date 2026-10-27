@@ -104,7 +104,7 @@ def audited(monkeypatch: pytest.MonkeyPatch) -> list[Any]:
 
     monkeypatch.setattr(module, "audit_store", SimpleNamespace(record=record))
     monkeypatch.setattr(module, "resolve_artist_for_insert", resolve_artist)
-    monkeypatch.setattr(module, "_track_for_position", track_for_position)
+    monkeypatch.setattr(module, "track_for_position", track_for_position)
     return recorded
 
 
