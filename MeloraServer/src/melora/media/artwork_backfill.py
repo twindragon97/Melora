@@ -71,9 +71,18 @@ _FILL_SQL: Final = {
 }
 # La imagen de una canción de YouTube Music es la portada de su álbum, y los álbumes del
 # catálogo no tienen id de proveedor con el que pedirla (F10).
+# D-255: la portada oficial es la de la grabación de audio (ATV); la de un videoclip es un
+# fotograma. `track.is_official_audio` (ya persistido, sin migración) distingue ambas. Una
+# pista de vídeo sólo rellena el álbum si éste no tiene ninguna pista ATV con grabación a
+# la espera de su carátula; si no, queda `NULL` y la ATV lo rellenará.
 _FILL_ALBUMS_OF_TRACK_SQL = text(
     "UPDATE album SET artwork_id = :artwork_id WHERE artwork_id IS NULL "
     "AND id IN (SELECT album_id FROM album_track WHERE track_id = :entity_id) "
+    "AND ((SELECT is_official_audio FROM track WHERE id = :entity_id) "
+    "OR NOT EXISTS (SELECT 1 FROM album_track other "
+    "JOIN track other_track ON other_track.id = other.track_id "
+    "WHERE other.album_id = album.id AND other_track.is_official_audio "
+    "AND EXISTS (SELECT 1 FROM track_recording r WHERE r.track_id = other_track.id))) "
     "RETURNING id"
 )
 # Pasada de arranque (D-251): el álbum sin carátula toma la de la primera pista de su
@@ -83,7 +92,7 @@ _FILL_ALBUMS_FROM_TRACKS_SQL = text(
     "FROM (SELECT DISTINCT ON (at.album_id) at.album_id, t.artwork_id "
     "FROM album_track at JOIN track t ON t.id = at.track_id "
     "WHERE t.artwork_id IS NOT NULL "
-    "ORDER BY at.album_id, at.disc_no, at.track_no) AS first_cover "
+    "ORDER BY at.album_id, t.is_official_audio DESC, at.disc_no, at.track_no) AS first_cover "
     "WHERE album.id = first_cover.album_id AND album.artwork_id IS NULL "
     "RETURNING album.id, album.artwork_id"
 )

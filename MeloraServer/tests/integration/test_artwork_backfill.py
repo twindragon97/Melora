@@ -544,6 +544,77 @@ async def test_la_pasada_de_álbumes_toma_la_primera_pista_con_carátula_sin_pis
     assert await _bounded(store.fill_albums_from_tracks()) == 0  # idempotente
 
 
+async def _as_video(owner_engine: AsyncEngine, track: uuid.UUID, video_id: str) -> None:  # noqa: F811
+    """Marca la pista como grabación de videoclip y le da una grabación (D-255)."""
+    async with owner_engine.begin() as connection:
+        await connection.execute(
+            text("UPDATE track SET is_official_audio = false WHERE id = :track"), {"track": track}
+        )
+        await connection.execute(text(_RECORDING_SQL), {"track": track, "video": video_id})
+
+
+async def test_la_pasada_de_álbumes_prefiere_la_pista_atv_al_videoclip(
+    owner_engine: AsyncEngine,  # noqa: F811
+    app_engine: AsyncEngine,  # noqa: F811
+) -> None:
+    frame = await _seed(owner_engine, "fotogramapasada")
+    official = await _seed(owner_engine, "oficialpasada")
+    previous = await _seed(owner_engine, "previaatv")
+    artist = await _artist(owner_engine)
+    mixed = await _album(owner_engine, artist)
+    only_videos = await _album(owner_engine, artist)
+    kept = await _album(owner_engine, artist, previous)
+    video_one = await _track_at(owner_engine, artist, mixed, 1, 1, frame)
+    await _as_video(owner_engine, video_one, "VIDPASADA01")
+    await _track_at(owner_engine, artist, mixed, 1, 2, official)
+    for number, video_id in ((1, "VIDPASADA02"), (2, "VIDPASADA03")):
+        video = await _track_at(owner_engine, artist, only_videos, 1, number, frame)
+        await _as_video(owner_engine, video, video_id)
+    kept_video = await _track_at(owner_engine, artist, kept, 1, 1, frame)
+    await _as_video(owner_engine, kept_video, "VIDPASADA04")
+    await _track_at(owner_engine, artist, kept, 1, 2, official)
+    store = ArtworkBackfillStore(app_engine, lambda: _KEYRING)
+
+    await _bounded(store.fill_albums_from_tracks())
+
+    assert await _artwork_of(owner_engine, "album", mixed) == official
+    assert await _artwork_of(owner_engine, "album", only_videos) == frame
+    assert await _artwork_of(owner_engine, "album", kept) == previous
+
+
+async def test_rellenar_una_pista_de_videoclip_espera_a_la_atv_del_álbum_y_sin_atv_rellena(
+    owner_engine: AsyncEngine,  # noqa: F811
+    app_engine: AsyncEngine,  # noqa: F811
+) -> None:
+    frame = await _seed(owner_engine, "fotogramaf10")
+    official = await _seed(owner_engine, "oficialf10")
+    previous = await _seed(owner_engine, "previaf10")
+    artist = await _artist(owner_engine)
+    mixed = await _album(owner_engine, artist)
+    only_videos = await _album(owner_engine, artist)
+    kept = await _album(owner_engine, artist, previous)
+    video_one = await _track_at(owner_engine, artist, mixed, 1, 1, None)
+    await _as_video(owner_engine, video_one, "VIDF10A01")
+    atv_two = await _track_at(owner_engine, artist, mixed, 1, 2, None)
+    async with owner_engine.begin() as connection:
+        await connection.execute(text(_RECORDING_SQL), {"track": atv_two, "video": "ATVF10A02"})
+    lone_video = await _track_at(owner_engine, artist, only_videos, 1, 1, None)
+    await _as_video(owner_engine, lone_video, "VIDF10B01")
+    kept_video = await _track_at(owner_engine, artist, kept, 1, 1, None)
+    await _as_video(owner_engine, kept_video, "VIDF10C01")
+    store = ArtworkBackfillStore(app_engine, lambda: _KEYRING)
+
+    await _bounded(store.fill_if_null(BackfillEntity.TRACK, video_one, frame))
+    assert await _artwork_of(owner_engine, "album", mixed) is None  # espera a la ATV
+    await _bounded(store.fill_if_null(BackfillEntity.TRACK, atv_two, official))
+    assert await _artwork_of(owner_engine, "album", mixed) == official
+
+    await _bounded(store.fill_if_null(BackfillEntity.TRACK, lone_video, frame))
+    assert await _artwork_of(owner_engine, "album", only_videos) == frame
+    await _bounded(store.fill_if_null(BackfillEntity.TRACK, kept_video, frame))
+    assert await _artwork_of(owner_engine, "album", kept) == previous
+
+
 # --- 5. barrido de arranque (D-251, S-sw3) -----------------------------------------------
 
 
