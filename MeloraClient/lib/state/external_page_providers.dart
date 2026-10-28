@@ -175,6 +175,17 @@ final albumPageProvider = FutureProvider.autoDispose
       ),
     );
 
+/// Orden en que se pidieron las páginas de álbum: una pantalla compara el de la
+/// página que le llega con el que había al aplicar una acción suya, para no
+/// deshacerla con una página pedida antes (ui-feedback, regla 3).
+int albumPagesRequested = 0;
+final Expando<int> _albumPageRequestOrder = Expando<int>('albumPageRequest');
+
+/// Orden de petición de [page]; una página que no pasó por el proveedor se trata
+/// como la más reciente.
+int albumPageRequestOrder(AlbumPage page) =>
+    _albumPageRequestOrder[page] ?? albumPagesRequested + 1;
+
 /// Lee la página del álbum y deja lo que el servidor dice de «guardado» en los
 /// overrides de guardados (D-195): un álbum quitado desde otro dispositivo se
 /// ve quitado al releerlo. El billete se toma antes de enviar la petición, así
@@ -188,9 +199,13 @@ Future<ExternalPageResult<AlbumPage>> _readAlbumPage(
     librarySavesControllerProvider.notifier,
   );
   final ServerReadTicket ticket = saves.beginServerRead();
+  final int order = ++albumPagesRequested;
   final ExternalPageResult<AlbumPage> result = await ref
       .read(albumRepositoryProvider)
       .page(baseUrl: baseUrl, ref: albumRef);
+  if (result is ExternalPageSuccess<AlbumPage>) {
+    _albumPageRequestOrder[result.page] = order;
+  }
   if (ref.mounted && result is ExternalPageSuccess<AlbumPage>) {
     final AlbumPage page = result.page;
     final AlbumPageHeader? header = page.album;

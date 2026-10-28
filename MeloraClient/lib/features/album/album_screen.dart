@@ -57,6 +57,10 @@ const String _youtubeMusicRefPrefix = 'ytm:';
 /// pantalla, pintado al momento. [response] nulo es una cancelación; [from] es
 /// la disponibilidad de antes de la primera acción, para mover el resumen.
 typedef _AppliedDownloadResult = ({
+  // Consultas de filas pedidas al aplicar el resultado: sólo una pedida
+  // después (o por la propia acción) trae un estado posterior a ella.
+  int lookupsRequested,
+  int pagesRequested,
   Availability from,
   Availability to,
   RequestDownloadResponse? response,
@@ -276,7 +280,13 @@ class _LoadedState extends ConsumerState<_Loaded> with WidgetsBindingObserver {
   void didUpdateWidget(_Loaded oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (!identical(oldWidget.page, widget.page)) {
-      _applied.clear();
+      // Una página pedida antes de la acción puede llegar después de su
+      // respuesta con la fila de antes: no la deshace. En un álbum sólo del
+      // servidor nada más la restauraría (Download no escribe en el almacén).
+      final int order = albumPageRequestOrder(widget.page);
+      _applied.removeWhere(
+        (_, _AppliedDownloadResult applied) => applied.pagesRequested < order,
+      );
     }
     _watchRows();
   }
@@ -296,7 +306,12 @@ class _LoadedState extends ConsumerState<_Loaded> with WidgetsBindingObserver {
       return;
     }
     setState(() {
+      // El almacén de filas vivas ya pidió (y contó) la consulta que provoca
+      // esta misma acción: su escucha se registró antes que la de esta
+      // pantalla, y una prueba lo fija. Esa consulta es posterior a la acción.
       _applied[request.trackId] = (
+        lookupsRequested: _liveRows?.lookupsRequested ?? 0,
+        pagesRequested: albumPagesRequested,
         from: _applied[request.trackId]?.from ?? shown.availability,
         to: response?.rowAvailability ?? Availability.notAvailable,
         response: response,
@@ -373,7 +388,16 @@ class _LoadedState extends ConsumerState<_Loaded> with WidgetsBindingObserver {
     if (browseId != null) {
       ref.listen<Map<String, TrackListItemResponse>>(
         externalAlbumLiveRowsProvider(browseId),
-        (_, _) => _applied.clear(),
+        (_, _) {
+          // Una consulta pedida antes que la acción puede aterrizar después de
+          // su respuesta con la fila de antes: no la deshace (ui-feedback,
+          // regla 3). Sólo manda una pedida después.
+          final int landed = _liveRows?.lastLandedLookup ?? 0;
+          _applied.removeWhere(
+            (_, _AppliedDownloadResult applied) =>
+                applied.lookupsRequested <= landed,
+          );
+        },
       );
     }
     ref.listen<CatalogDownloadRequest?>(
@@ -483,7 +507,9 @@ class _LoadedState extends ConsumerState<_Loaded> with WidgetsBindingObserver {
   /// contrato no lo trae y el servidor lo suma dentro de `queued`.
   TrackListDownloadSummary _summary(List<TrackListItem> items) {
     final DownloadSummaryResponse? server = page.downloadSummary;
-    if (server == null) {
+    // Con filas vivas el resumen del servidor es la foto de abrir la página y
+    // no se relee al acabar una descarga: se cuenta lo que se pinta.
+    if (server == null || _browseId != null) {
       return TrackListDownloadSummary.from(items);
     }
     // Las acciones aplicadas al momento mueven los contadores del servidor.

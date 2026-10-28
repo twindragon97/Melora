@@ -90,6 +90,14 @@ class ExternalAlbumLiveRows
   int _sessionGeneration = 0;
 
   bool _isPaused = false;
+
+  /// Consultas pedidas hasta ahora (también las que no salieron por estar en
+  /// pausa o encoladas) y número de la última cuya respuesta ya está en el
+  /// estado. Una pantalla compara ambos para saber si una respuesta es anterior
+  /// a una acción suya.
+  int lookupsRequested = 0;
+  int lastLandedLookup = 0;
+
   bool _isLookupInFlight = false;
   bool _isLookupQueued = false;
 
@@ -183,6 +191,7 @@ class ExternalAlbumLiveRows
   void reread() => unawaited(_lookup());
 
   Future<void> _lookup() async {
+    final int request = ++lookupsRequested;
     final String? baseUrl = ref.read(sessionControllerProvider).server?.url;
     if (baseUrl == null || _videoIds.isEmpty || _isPaused) {
       return;
@@ -232,6 +241,7 @@ class ExternalAlbumLiveRows
         ]);
         // Una clave consultada que vuelve null o no viene (la pista ya no
         // está en el pool) pierde su fila; las no consultadas se conservan.
+        lastLandedLookup = request;
         state = <String, TrackListItemResponse>{
           for (final MapEntry<String, TrackListItemResponse> entry
               in state.entries)

@@ -7,6 +7,8 @@
 // Se afirma la fila y el resumen, no el toast: la costura es la llamada de
 // `requestRealDownload`/`_cancelRealDownload` al aviso que escucha AlbumScreen.
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -27,6 +29,8 @@ import 'package:melora_client/domain/track_list.dart';
 import 'package:melora_client/features/album/album_screen.dart';
 import 'package:melora_client/features/detail/detail_scaffold.dart';
 import 'package:melora_client/state/download_sync_store.dart';
+import 'package:melora_client/state/external_page_providers.dart'
+    show albumPageProvider;
 import 'package:melora_client/state/external_album_live_rows.dart';
 import 'package:melora_client/state/external_download_controller.dart'
     show downloadTickSchedulerProvider;
@@ -47,6 +51,7 @@ import '../support/quiet_downloads_sync.dart';
 import '../support/realtime_fakes.dart' show storeHasAuthority;
 
 const String _trackId = 't-1';
+const String _videoId = 'vid-1';
 
 class _ResolvedAutoMatching implements MatchingRepository {
   @override
@@ -116,7 +121,7 @@ class _FixedDownloads implements DownloadsRepository {
       );
 }
 
-Map<String, dynamic> _row(String availability) {
+Map<String, dynamic> _row(String availability, {bool withVideoId = false}) {
   final Map<String, dynamic> row = albumPageCatalogRow();
   (row['track'] as Map<String, dynamic>)['availability'] = 'metadata_only';
   row['availability'] = availability;
@@ -124,6 +129,9 @@ Map<String, dynamic> _row(String availability) {
       ? <dynamic>['cancel_own_request']
       : <dynamic>['download'];
   row.remove('audio');
+  if (withVideoId) {
+    row['video_id'] = _videoId;
+  }
   return row;
 }
 
@@ -138,14 +146,18 @@ Map<String, dynamic> _summary({required int queued}) => <String, dynamic>{
 };
 
 /// Álbum de una pista: UUID (sólo del servidor) o `ytm:` (con browse id).
-FakeAlbumRepository _album({required bool isYtm, required String rowState}) {
+FakeAlbumRepository _album({
+  required bool isYtm,
+  required String rowState,
+  bool withVideoId = false,
+}) {
   final String ref = isYtm ? 'ytm:MPREb_abc' : 'al-1';
   final Map<String, dynamic> json = albumPageJson(
     source: isYtm ? 'youtube_music' : 'catalog',
     canonicalRef: ref,
     albumId: isYtm ? null : 'al-1',
     browseId: isYtm ? 'MPREb_abc' : null,
-    items: <Map<String, dynamic>>[_row(rowState)],
+    items: <Map<String, dynamic>>[_row(rowState, withVideoId: withVideoId)],
     downloadSummary: _summary(queued: rowState == 'queued' ? 1 : 0),
   );
   return FakeAlbumRepository(<String, ExternalPageResult<AlbumPage>>{
@@ -166,6 +178,9 @@ Future<_Mounted> _mount(
   required MeloraShell shell,
   required bool isYtm,
   required String rowState,
+  bool withVideoId = false,
+  FakeExternalPageRepository? externalPages,
+  AlbumRepository? albumRepository,
 }) async {
   sizeViewFor(tester, shell);
   late BuildContext context;
@@ -184,10 +199,15 @@ Future<_Mounted> _mount(
         ),
         sessionControllerProvider.overrideWith(AlbumSessionWithServer.new),
         albumRepositoryProvider.overrideWithValue(
-          _album(isYtm: isYtm, rowState: rowState),
+          albumRepository ??
+              _album(
+                isYtm: isYtm,
+                rowState: rowState,
+                withVideoId: withVideoId,
+              ),
         ),
         externalPageRepositoryProvider.overrideWithValue(
-          FakeExternalPageRepository(),
+          externalPages ?? FakeExternalPageRepository(),
         ),
         downloadsRepositoryProvider.overrideWithValue(_FixedDownloads()),
         matchingRepositoryProvider.overrideWithValue(_ResolvedAutoMatching()),
@@ -371,4 +391,152 @@ void main() {
     );
     expect(find.text(queued), findsNothing);
   });
+
+  for (final MeloraShell shell in MeloraShell.values) {
+    testWidgets('${shell.name} ytm:: una consulta pedida antes de la acción y '
+        'aterrizada después no deshace el resultado', (tester) async {
+      final Completer<void> gate = Completer<void>();
+      final FakeExternalPageRepository pages = FakeExternalPageRepository()
+        ..lookupGate = gate
+        ..lookupResults =
+            <ExternalPageResult<Map<String, TrackListItemResponse?>>>[
+              ExternalPageSuccess<Map<String, TrackListItemResponse?>>(
+                <String, TrackListItemResponse?>{
+                  _videoId: TrackListItemResponse.fromJson(
+                    _row('not_available', withVideoId: true),
+                  ),
+                },
+              ),
+            ];
+      final _Mounted app = await _mount(
+        tester,
+        shell: shell,
+        isYtm: true,
+        rowState: 'not_available',
+        withVideoId: true,
+        externalPages: pages,
+      );
+      final ExternalAlbumLiveRows liveRows = app.container.read(
+        externalAlbumLiveRowsProvider('MPREb_abc').notifier,
+      );
+      // La consulta sale con la fila de antes y se queda esperando; en pausa,
+      // la que provoca la propia acción ya no sale detrás.
+      liveRows.reread();
+      liveRows.pause();
+      final String queued = _label(Availability.queued, MeloraShell.mobile);
+
+      handleTrackAction(
+        app.context,
+        app.ref,
+        _item('not_available'),
+        TrackAction.download,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('1 $queued'), findsOneWidget);
+
+      gate.complete();
+      await tester.pumpAndSettle();
+
+      expect(pages.lookupCalls, hasLength(1));
+      expect(find.text('1 $queued'), findsOneWidget);
+    });
+
+    testWidgets('${shell.name} ytm:: el contador de la cabecera sigue a las '
+        'filas vivas, no a la foto de la página', (tester) async {
+      final FakeExternalPageRepository pages = FakeExternalPageRepository()
+        ..lookupResults =
+            <ExternalPageResult<Map<String, TrackListItemResponse?>>>[
+              ExternalPageSuccess<Map<String, TrackListItemResponse?>>(
+                <String, TrackListItemResponse?>{
+                  _videoId: TrackListItemResponse.fromJson(
+                    _row('available', withVideoId: true),
+                  ),
+                },
+              ),
+            ];
+      final _Mounted app = await _mount(
+        tester,
+        shell: shell,
+        isYtm: true,
+        rowState: 'not_available',
+        withVideoId: true,
+        externalPages: pages,
+      );
+      handleTrackAction(
+        app.context,
+        app.ref,
+        _item('not_available'),
+        TrackAction.download,
+      );
+      await tester.pumpAndSettle();
+
+      expect(pages.lookupCalls, hasLength(1));
+      final String notAvailable = _label(
+        Availability.notAvailable,
+        MeloraShell.mobile,
+      );
+      expect(find.text('1 $notAvailable'), findsNothing);
+    });
+  }
+
+  testWidgets('UUID: una página pedida antes de la acción y llegada después no '
+      'deshace el resultado', (tester) async {
+    final Completer<void> gate = Completer<void>();
+    final _GatedAlbumRepository albums = _GatedAlbumRepository(gate);
+    final _Mounted app = await _mount(
+      tester,
+      shell: MeloraShell.mobile,
+      isYtm: false,
+      rowState: 'not_available',
+      albumRepository: albums,
+    );
+    // La relectura sale con la fila de antes y se queda esperando.
+    app.container.invalidate(albumPageProvider('al-1'));
+    await tester.pump();
+    expect(albums.calls, 2);
+
+    handleTrackAction(
+      app.context,
+      app.ref,
+      _item('not_available'),
+      TrackAction.download,
+    );
+    await tester.pumpAndSettle();
+    final String queued = _label(Availability.queued, MeloraShell.mobile);
+    expect(find.text('1 $queued'), findsOneWidget);
+
+    gate.complete();
+    await tester.pumpAndSettle();
+
+    expect(find.text('1 $queued'), findsOneWidget);
+    expect(find.text(queued), findsOneWidget, reason: 'la fila dice Queued');
+  });
+}
+
+/// La segunda lectura (y las siguientes) espera a [gate]; cada una devuelve una
+/// página nueva, como la red.
+class _GatedAlbumRepository implements AlbumRepository {
+  _GatedAlbumRepository(this.gate);
+
+  final Completer<void> gate;
+  int calls = 0;
+
+  @override
+  Future<ExternalPageResult<AlbumPage>> page({
+    required String baseUrl,
+    required String ref,
+  }) async {
+    calls++;
+    if (calls > 1) {
+      await gate.future;
+    }
+    return ExternalPageSuccess<AlbumPage>(
+      AlbumPage.fromJson(
+        albumPageJson(
+          items: <Map<String, dynamic>>[_row('not_available')],
+          downloadSummary: _summary(queued: 0),
+        ),
+      ),
+    );
+  }
 }
