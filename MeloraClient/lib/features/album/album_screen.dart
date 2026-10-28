@@ -26,6 +26,8 @@ import '../../data/api/downloads_responses.dart' show RequestDownloadResponse;
 import '../../data/api/catalog_responses.dart'
     show DownloadSummaryResponse, TrackListItemResponse;
 import '../../data/api/external_page_repository.dart';
+import '../../data/api/library_saves_repository.dart'
+    show LibrarySavesErrorCode;
 import '../../data/api/search_responses.dart';
 import '../../domain/playback_context.dart';
 import '../../domain/track.dart' show Availability;
@@ -36,6 +38,7 @@ import '../../state/external_album_live_rows.dart';
 import '../../state/external_page_providers.dart';
 import '../../state/library_saves_controller.dart';
 import '../../state/polling_lifecycle.dart';
+import '../../state/saved_albums_controller.dart';
 import '../../state/server_catalog_controller.dart'
     show trackListItemFromResponse;
 import '../../state/session_controller.dart';
@@ -538,7 +541,7 @@ class _LoadedState extends ConsumerState<_Loaded> with WidgetsBindingObserver {
     final LibrarySavesController saves = ref.read(
       librarySavesControllerProvider.notifier,
     );
-    final Future<void> write;
+    final Future<LibrarySavesErrorCode?> write;
     if (_isYoutubeMusicRef) {
       final String browseId = header.browseId!;
       write = isSaved
@@ -548,7 +551,21 @@ class _LoadedState extends ConsumerState<_Loaded> with WidgetsBindingObserver {
       final String albumId = header.albumId!;
       write = isSaved ? saves.unsaveAlbum(albumId) : saves.saveAlbum(albumId);
     }
-    unawaited(write);
+    unawaited(_reloadLibraryAfterSave(write, wasSaved: isSaved));
+  }
+
+  /// Un álbum recién guardado aún no está en la lista de la Biblioteca (quitarlo
+  /// sí se refleja al momento por el override): se relee en silencio, sin
+  /// tocar `hasLoaded`, para que aparezca al volver.
+  Future<void> _reloadLibraryAfterSave(
+    Future<LibrarySavesErrorCode?> write, {
+    required bool wasSaved,
+  }) async {
+    final LibrarySavesErrorCode? failure = await write;
+    if (wasSaved || failure != null || !mounted) {
+      return;
+    }
+    await ref.read(savedAlbumsControllerProvider.notifier).reload();
   }
 
   /// Contadores del servidor (§2.3). Sólo `matching` se cuenta en las filas: el

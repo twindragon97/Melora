@@ -360,7 +360,11 @@ List<LibraryAlbumItem> mergeLibraryAlbums({
 }) {
   final List<LibraryAlbumItem> items = <LibraryAlbumItem>[
     for (final SavedAlbumEntry entry in catalog)
-      if (saves.savedAlbumOverrides[entry.album.id] != false)
+      // Quitar «Saved» desde la página del álbum de YouTube Music escribe el
+      // override por `browseId`, no por id del catálogo: se miran los dos.
+      if (saves.savedAlbumOverrides[entry.album.id] != false &&
+          (entry.album.browseId == null ||
+              saves.savedExternalAlbumOverrides[entry.album.browseId] != false))
         CatalogLibraryAlbum(entry),
   ];
   return _newestFirst(items, (LibraryAlbumItem item) => item.savedAt);
