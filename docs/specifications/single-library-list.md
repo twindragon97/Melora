@@ -1,6 +1,6 @@
 # Una sola lista de álbumes guardados en la Biblioteca (D-265, D-268)
 
-Estado: **plan para aprobar**, 2026-10-28. Base: el inventario de usos de `saved_external_album` (en esta sesión) y la
+Estado: **plan aprobado** por el owner el 2026-10-28 («me parece bien»). Base: el inventario de usos de `saved_external_album` (en esta sesión) y la
 corrección de álbumes guardados (`saved-album-import.md`).
 
 ## Qué cambia
