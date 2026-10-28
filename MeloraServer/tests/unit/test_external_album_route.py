@@ -660,17 +660,6 @@ async def test_artista_el_estado_se_lee_despues_del_proveedor(
 _SAVED_AT = datetime(2026, 4, 1, tzinfo=UTC)
 
 
-@pytest.fixture(autouse=True)
-def saved(monkeypatch: pytest.MonkeyPatch) -> dict[str, datetime | None]:
-    world: dict[str, datetime | None] = {"saved_at": None}
-
-    async def saved_at(connection, user_id, browse_id):  # type: ignore[no-untyped-def]
-        return world["saved_at"]
-
-    monkeypatch.setattr(pages_module, "saved_at_of_external_album", saved_at)
-    return world
-
-
 async def _album_body(engine: _CountingEngine, **client_args: object) -> dict[str, object]:
     provider = _Provider(engine, _album())
     async with _client(engine, provider, **client_args) as client:  # type: ignore[arg-type]
@@ -681,14 +670,6 @@ async def test_album_no_guardado_con_permiso_ofrece_guardar(engine: _CountingEng
     body = await _album_body(engine)
     assert body["user_state"] == {"is_saved": False, "saved_at": None}
     assert body["available_actions"] == ["save_album"]
-
-
-async def test_album_guardado_lleva_la_fecha(
-    engine: _CountingEngine, saved: dict[str, datetime | None]
-) -> None:
-    saved["saved_at"] = _SAVED_AT
-    body = await _album_body(engine)
-    assert body["user_state"] == {"is_saved": True, "saved_at": "2026-04-01T00:00:00.000000Z"}
 
 
 async def test_album_sin_permiso_no_ofrece_guardar(engine: _CountingEngine) -> None:
@@ -1248,27 +1229,15 @@ async def test_copia_sin_lista_fetched_at_nulo_se_usa_el_proveedor(
     assert body["album"]["title"] == "Back in Black"
 
 
-async def test_is_saved_con_copia_por_saved_album_y_gana_su_fecha(
-    engine: _CountingEngine, copy_world: _CopyWorld, saved: dict[str, datetime | None]
+async def test_is_saved_con_copia_por_saved_album(
+    engine: _CountingEngine, copy_world: _CopyWorld
 ) -> None:
     copy_world.copy = _copy(CopyPosition(_TRACK_1, "aaaaaaaaaaa", False))
     copy_world.saved_album_at = _SAVED_AT
-    saved["saved_at"] = datetime(2026, 1, 1, tzinfo=UTC)
 
     body = await _get_album(engine, _Provider(engine))
 
     assert body["user_state"] == {"is_saved": True, "saved_at": "2026-04-01T00:00:00.000000Z"}
-
-
-async def test_is_saved_con_copia_por_fila_heredada(
-    engine: _CountingEngine, copy_world: _CopyWorld, saved: dict[str, datetime | None]
-) -> None:
-    copy_world.copy = _copy(CopyPosition(_TRACK_1, "aaaaaaaaaaa", False))
-    saved["saved_at"] = datetime(2026, 1, 1, tzinfo=UTC)
-
-    body = await _get_album(engine, _Provider(engine))
-
-    assert body["user_state"] == {"is_saved": True, "saved_at": "2026-01-01T00:00:00.000000Z"}
 
 
 async def test_is_saved_falso_con_copia_sin_ninguna_fila(
@@ -1279,12 +1248,41 @@ async def test_is_saved_falso_con_copia_sin_ninguna_fila(
     assert body["user_state"] == {"is_saved": False, "saved_at": None}
 
 
-async def test_sin_copia_is_saved_es_el_chequeo_heredado(
-    engine: _CountingEngine, saved: dict[str, datetime | None]
+class _RecordingConnection:
+    """Conexión que anota cada sentencia: `saved_at_of_album` está sustituido, así que
+    cualquier `execute` que llegue aquí es una consulta que `_album_user_state` hace por su cuenta."""
+
+    def __init__(self) -> None:
+        self.statements: list[str] = []
+
+    async def execute(self, statement: object, *args: object, **kwargs: object) -> object:
+        self.statements.append(str(statement))
+        raise AssertionError(f"consulta inesperada: {statement}")
+
+
+class _RecordingEngine:
+    def __init__(self) -> None:
+        self.connection = _RecordingConnection()
+
+    @asynccontextmanager
+    async def connect(self):  # type: ignore[no-untyped-def]
+        yield self.connection
+
+
+async def test_sin_fila_en_saved_album_no_esta_guardado_y_no_se_consulta_la_tabla_antigua(
+    copy_world: _CopyWorld,
 ) -> None:
-    saved["saved_at"] = _SAVED_AT
-    body = await _get_album(engine, _Provider(engine, _album()))
-    assert body["user_state"]["is_saved"] is True  # type: ignore[index]
+    """Sin fila en `saved_album` el álbum no está guardado, aunque el usuario hubiera tenido una
+    fila antigua en `saved_external_album`: esa tabla ya no se lee (L-S1)."""
+    engine = _RecordingEngine()
+    copy_world.saved_album_at = None
+
+    user_state, _ = await pages_module._album_user_state(  # type: ignore[arg-type]
+        engine, _PermissionStore(), _SESSION, _COPY_ALBUM_ID
+    )
+
+    assert user_state == {"is_saved": False, "saved_at": None}
+    assert engine.connection.statements == []
 
 
 @pytest.mark.parametrize(

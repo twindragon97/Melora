@@ -662,11 +662,10 @@ async def test_history_and_playlist_without_serving_keep_null(
 async def test_recently_played_external_album_con_copia_firma_la_caratula_del_album(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """La cadena normal del album decide (incluido el `V` si falta); la fila vieja no se lee."""
+    """La cadena normal del album decide (incluido el `V` si falta); no hay tabla antigua que leer."""
     copy_album = uuid.uuid4()
     copy_ref = _ref()
     refs = _FakeRefs(albums={copy_album: copy_ref})
-    legacy_lookups: list[list[str]] = []
 
     def listen(minutes: int, browse_id: str) -> HistoryListen:
         return HistoryListen(
@@ -687,10 +686,6 @@ async def test_recently_played_external_album_con_copia_firma_la_caratula_del_al
     async def copies(connection, browse_ids):  # type: ignore[no-untyped-def]
         return {"MPREb_copia": recent_module.CopyCard(copy_album, "Titulo del catalogo")}
 
-    async def legacy(connection, user_id, browse_ids):  # type: ignore[no-untyped-def]
-        legacy_lookups.append(list(browse_ids))
-        return {}
-
     async def no_albums(connection, album_ids):  # type: ignore[no-untyped-def]
         return {}
 
@@ -703,7 +698,6 @@ async def test_recently_played_external_album_con_copia_firma_la_caratula_del_al
     monkeypatch.setattr(recent_module, "list_history", history)
     monkeypatch.setattr(recent_module, "load_local_track_metadata", metadata)
     monkeypatch.setattr(recent_module, "copy_cards_by_browse_id", copies)
-    monkeypatch.setattr(recent_module, "saved_artwork_by_browse_id", legacy)
     monkeypatch.setattr(recent_module, "load_albums_with_primary_artist", no_albums)
     monkeypatch.setattr(recent_module, "load_visible_artist_summaries", no_artists)
     monkeypatch.setattr(recent_module, "list_playlists_by_ids", no_playlists)
@@ -720,4 +714,3 @@ async def test_recently_played_external_album_con_copia_firma_la_caratula_del_al
     assert card["title"] == "Titulo del catalogo" and card["browse_id"] == "MPREb_copia"
     _assert_signed_for_request(card["artwork"], copy_ref)
     assert refs.album_calls == [[copy_album]]
-    assert legacy_lookups == [[]]

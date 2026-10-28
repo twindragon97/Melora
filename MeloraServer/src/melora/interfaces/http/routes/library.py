@@ -113,7 +113,6 @@ from melora.library.saved_album_store import (
     list_saved_albums,
     put_saved_album,
 )
-from melora.library.saved_external_album_store import count_saved_external_albums
 from melora.platform.errors import DatabaseUnavailableError
 from melora.platform.pagination import InvalidCursorError, encode_cursor
 from melora.platform.timestamps import format_contract_timestamp
@@ -362,9 +361,6 @@ def build_library_router(
                     "saved_albums": await count_saved_albums(connection, session.user_id),
                     "followed_artists": await count_followed_artists(connection, session.user_id),
                     "followed_external_artists": await count_external_follow_identities(
-                        connection, session.user_id
-                    ),
-                    "saved_external_albums": await count_saved_external_albums(
                         connection, session.user_id
                     ),
                 }

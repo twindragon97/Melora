@@ -23,9 +23,7 @@ from melora.interfaces.http.request_body_limit import RequestBodyLimitMiddleware
 from melora.interfaces.http.routes import external_library as module
 from melora.interfaces.http.routes import library as library_module
 from melora.library.external_album_save import AlbumImportDailyCapReachedError, SaveResult
-from melora.library.saved_external_album_store import SavedExternalAlbum
 from melora.platform.errors import DatabaseUnavailableError
-from melora.platform.pagination import decode_cursor
 
 _USER_ID = uuid.uuid4()
 _SESSION = AuthenticatedSession(
@@ -80,7 +78,6 @@ class _Store:
     def __init__(self) -> None:
         self.copies: dict[str, uuid.UUID] = {}
         self.saved_albums: set[tuple[uuid.UUID, uuid.UUID]] = set()
-        self.legacy: dict[tuple[uuid.UUID, str], tuple[str, str | None, datetime]] = {}
         self.clock = _NOW
         self.plan_error: Exception | None = None
         self.import_error: Exception | None = None
@@ -95,7 +92,7 @@ class _Store:
     async def find(self, connection, browse_id):  # type: ignore[no-untyped-def]
         return self.copies.get(browse_id)
 
-    async def save_existing(self, engine, *, user_id, album_id, browse_id):  # type: ignore[no-untyped-def]
+    async def save_existing(self, engine, *, user_id, album_id):  # type: ignore[no-untyped-def]
         self.saved_albums.add((user_id, album_id))
         return SaveResult(album_id=album_id, saved_at=self.clock)
 
@@ -116,23 +113,6 @@ class _Store:
     async def delete_saved_album(self, connection, user_id, album_id):  # type: ignore[no-untyped-def]
         self.saved_albums.discard((user_id, album_id))
 
-    async def delete_legacy(self, connection, user_id, browse_id):  # type: ignore[no-untyped-def]
-        self.legacy.pop((user_id, browse_id), None)
-
-    async def list(self, connection, user_id, *, cursor, limit):  # type: ignore[no-untyped-def]
-        rows = sorted(
-            ((b, t, a, d) for (u, b), (t, a, d) in self.legacy.items() if u == user_id),
-            key=lambda row: row[3],
-            reverse=True,
-        )
-        if cursor is not None:
-            cursor_at, _cursor_id = decode_cursor(cursor)
-            rows = [r for r in rows if r[3] < cursor_at]
-        return [
-            SavedExternalAlbum(uuid.uuid4(), "youtube_music", b, t, a, d)
-            for b, t, a, d in rows[:limit]
-        ]
-
 
 @pytest.fixture
 def provider() -> _Provider:
@@ -148,8 +128,6 @@ def store(monkeypatch: pytest.MonkeyPatch) -> _Store:
     monkeypatch.setattr(module, "plan_album_import", fake.plan)
     monkeypatch.setattr(module, "import_and_save", fake.import_and_save)
     monkeypatch.setattr(module, "delete_saved_album", fake.delete_saved_album)
-    monkeypatch.setattr(module, "delete_external_save", fake.delete_legacy)
-    monkeypatch.setattr(module, "list_saved_external_albums", fake.list)
     return fake
 
 
@@ -348,13 +326,12 @@ async def test_browse_id_ausente_o_invalido_es_422_sin_proveedor(
     assert provider.calls == []
 
 
-async def test_quitar_borra_el_guardado_y_la_fila_antigua_pero_no_la_copia(
+async def test_quitar_borra_el_guardado_pero_no_la_copia(
     store: _Store, provider: _Provider
 ) -> None:
     store.copies[_BROWSE_ID] = _ALBUM_ID
     store.saved_albums.add((_USER_ID, _ALBUM_ID))
     store.saved_albums.add((uuid.uuid4(), _ALBUM_ID))
-    store.legacy[(_USER_ID, _BROWSE_ID)] = ("Disco", None, _NOW)
     engine = _Engine()
     async with _client(provider, engine) as client:
         response = await client.delete(_PATH, params={"browse_id": _BROWSE_ID})
@@ -362,7 +339,6 @@ async def test_quitar_borra_el_guardado_y_la_fila_antigua_pero_no_la_copia(
     assert engine.transactions == 1
     assert (_USER_ID, _ALBUM_ID) not in store.saved_albums
     assert len(store.saved_albums) == 1  # el de otro usuario sigue
-    assert store.legacy == {}
     assert store.copies == {_BROWSE_ID: _ALBUM_ID}
     assert provider.calls == []
 
@@ -374,14 +350,6 @@ async def test_quitar_sin_nada_que_borrar_es_204_e_idempotente(
         first = await client.delete(_PATH, params={"browse_id": _BROWSE_ID})
         second = await client.delete(_PATH, params={"browse_id": _BROWSE_ID})
     assert first.status_code == second.status_code == 204
-
-
-async def test_quitar_solo_la_fila_antigua_sin_copia(store: _Store, provider: _Provider) -> None:
-    store.legacy[(_USER_ID, _BROWSE_ID)] = ("Disco", None, _NOW)
-    async with _client(provider) as client:
-        response = await client.delete(_PATH, params={"browse_id": _BROWSE_ID})
-    assert response.status_code == 204
-    assert store.legacy == {}
 
 
 async def test_escribir_sin_library_manage_own_es_403(store: _Store, provider: _Provider) -> None:
@@ -410,33 +378,8 @@ async def test_put_con_cuerpo_es_413(store: _Store, provider: _Provider) -> None
     assert provider.calls == []
 
 
-async def test_listado_forma_cursor_y_solo_lo_propio(store: _Store, provider: _Provider) -> None:
-    store.legacy[(_USER_ID, "MPREb_new")] = ("Nuevo", "Ana", datetime(2026, 10, 18, tzinfo=UTC))
-    store.legacy[(_USER_ID, "MPREb_old")] = ("Viejo", None, datetime(2026, 10, 17, tzinfo=UTC))
-    store.legacy[(uuid.uuid4(), "MPREb_ajeno")] = ("Ajeno", None, datetime(2026, 10, 19, tzinfo=UTC))
+async def test_ya_no_hay_listado_de_albumes_externos(store: _Store, provider: _Provider) -> None:
+    """La Biblioteca lista los albumes guardados por la vista unica (L-S1): el GET se retiro."""
     async with _client(provider) as client:
-        first = await client.get(_PATH, params={"limit": 1})
-        second = await client.get(_PATH, params={"limit": 1, "cursor": first.json()["next_cursor"]})
-    assert first.status_code == 200
-    assert first.json()["items"] == [
-        {
-            "saved_at": "2026-10-18T00:00:00.000000Z",
-            "album": {
-                "provider": "youtube_music",
-                "browse_id": "MPREb_new",
-                "title": "Nuevo",
-                "artist_name": "Ana",
-                "artwork": None,
-            },
-        }
-    ]
-    assert first.json()["next_cursor"] is not None
-    assert [i["album"]["browse_id"] for i in second.json()["items"]] == ["MPREb_old"]
-    assert second.json()["items"][0]["album"]["artist_name"] is None
-    assert second.json()["next_cursor"] is None
-
-
-async def test_listado_con_cursor_ilegible_es_422(store: _Store, provider: _Provider) -> None:
-    async with _client(provider) as client:
-        response = await client.get(_PATH, params={"cursor": "no-es-un-cursor!!"})
-    assert response.status_code == 422
+        response = await client.get(_PATH)
+    assert response.status_code == 405

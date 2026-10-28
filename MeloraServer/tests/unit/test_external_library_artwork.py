@@ -28,7 +28,6 @@ from melora.interfaces.http.refresh_session_rate_limit import RefreshSessionRate
 from melora.interfaces.http.routes import external_library as module
 from melora.library.followed_external_artist_store import FollowedExternalArtist
 from melora.library.external_album_save import SaveResult
-from melora.library.saved_external_album_store import SavedExternalAlbum
 from melora.media.artwork_refs import ArtworkRef
 from melora.providers.artwork_url import canonical_source_url
 from melora.providers.catalog import ArtistRef, ImageRef
@@ -109,7 +108,6 @@ class _World:
     store: _Store = field(default_factory=_Store)
     refs: _Refs = field(default_factory=_Refs)
     written: dict[str, uuid.UUID | None] = field(default_factory=dict)
-    albums: list[SavedExternalAlbum] = field(default_factory=list)
     artists: list[FollowedExternalArtist] = field(default_factory=list)
     album_images: tuple[ImageRef, ...] = ()
     artist_images: tuple[ImageRef, ...] = ()
@@ -149,9 +147,6 @@ def world(monkeypatch: pytest.MonkeyPatch) -> _World:
         state.written[browse_id] = artwork_id
         return _SAVED_AT
 
-    async def list_albums(connection, user_id, *, cursor, limit):  # type: ignore[no-untyped-def]
-        return state.albums[:limit]
-
     async def list_artists(connection, user_id, *, cursor, limit):  # type: ignore[no-untyped-def]
         return state.artists[:limit]
 
@@ -168,7 +163,6 @@ def world(monkeypatch: pytest.MonkeyPatch) -> _World:
     monkeypatch.setattr(module, "plan_album_import", plan)
     monkeypatch.setattr(module, "import_and_save", import_save)
     monkeypatch.setattr(module, "put_external_follow", put_follow)
-    monkeypatch.setattr(module, "list_saved_external_albums", list_albums)
     monkeypatch.setattr(module, "list_followed_external_artists", list_artists)
     monkeypatch.setattr(module, "resolve_catalog_artists", no_catalog_artists)
     return state
@@ -257,30 +251,10 @@ async def test_un_artwork_id_enviado_por_el_cliente_se_ignora(world: _World) -> 
 # --- leer ----------------------------------------------------------------------
 
 
-def _saved(artwork_id: uuid.UUID | None, browse_id: str = _ALBUM_ID) -> SavedExternalAlbum:
-    return SavedExternalAlbum(
-        uuid.uuid4(), "youtube_music", browse_id, "Disco", None, _SAVED_AT, artwork_id
-    )
-
-
 def _followed(artwork_id: uuid.UUID | None, browse_id: str = _ARTIST_ID) -> FollowedExternalArtist:
     return FollowedExternalArtist(
         uuid.uuid4(), "youtube_music", browse_id, "Nombre", _SAVED_AT, artwork_id
     )
-
-
-async def test_leer_albumes_emite_el_objeto_firmado_y_null_sin_id(world: _World) -> None:
-    with_art, without = uuid.uuid4(), None
-    world.albums = [_saved(with_art, "MPREb_" + "b" * 11), _saved(without)]
-    async with _client(world) as client:
-        response = await client.get(_ALBUMS)
-    assert response.status_code == 200
-    first, second = (item["album"] for item in response.json()["items"])
-    _assert_pending_signed(first["artwork"])
-    assert first["artwork"]["artwork_id"] == str(with_art)
-    assert second["artwork"] is None
-    for album in (first, second):
-        assert not {"track", "video_id"} & set(album)
 
 
 async def test_leer_artistas_emite_el_objeto_firmado_y_null_sin_id(world: _World) -> None:
@@ -298,27 +272,25 @@ async def test_leer_artistas_emite_el_objeto_firmado_y_null_sin_id(world: _World
 async def test_un_alias_se_lee_como_la_superviviente(world: _World) -> None:
     alias, survivor = uuid.uuid4(), uuid.uuid4()
     world.refs.aliases[alias] = survivor
-    world.albums = [_saved(alias)]
+    world.artists = [_followed(alias)]
     async with _client(world) as client:
-        response = await client.get(_ALBUMS)
-    assert response.json()["items"][0]["album"]["artwork"]["artwork_id"] == str(survivor)
+        response = await client.get(_ARTISTS)
+    assert response.json()["items"][0]["artist"]["artwork"]["artwork_id"] == str(survivor)
     assert world.refs.touched == [[survivor]]
 
 
 async def test_una_carga_por_respuesta_y_touch_tras_responder(world: _World) -> None:
     ids = [uuid.uuid4() for _ in range(3)]
-    world.albums = [_saved(i, f"MPREb_{n:011d}") for n, i in enumerate(ids)]
     world.artists = [_followed(i, f"UC{n:022d}") for n, i in enumerate(ids)]
     async with _client(world) as client:
-        await client.get(_ALBUMS)
         await client.get(_ARTISTS)
-    assert world.refs.id_calls == [ids, ids]
-    assert world.refs.touched == [ids, ids]
+    assert world.refs.id_calls == [ids]
+    assert world.refs.touched == [ids]
 
 
 async def test_lista_vacia_no_consulta_caratulas(world: _World) -> None:
     async with _client(world) as client:
-        response = await client.get(_ALBUMS)
+        response = await client.get(_ARTISTS)
     assert response.json()["items"] == []
     assert world.refs.id_calls == []
     assert world.refs.touched == []

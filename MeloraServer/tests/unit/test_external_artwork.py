@@ -59,7 +59,6 @@ from tests.unit.test_external_album_route import (  # noqa: F401  (fixtures auto
     crossing,
     engine,
     follows,
-    saved,
 )
 from tests.unit.test_search_route import (  # noqa: F401  (fixture)
     _FakeEngine,

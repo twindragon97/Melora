@@ -43,7 +43,6 @@ from tests.unit.test_external_album_route import (  # noqa: F401  (fixtures auto
     crossing,
     engine,
     pages_module,
-    saved,
 )
 
 _CANONICAL = f"ytm:{_BROWSE_ID}"
@@ -303,24 +302,6 @@ def test_pagina_viva_fallida_conserva_la_forma_de_track_list_sin_descarga_masiva
     }
 
 
-async def test_vivo_fallido_con_fila_heredada_se_ve_guardado(
-    engine: _CountingEngine, copy_world: _CopyWorld, linked: _Linked, saved: dict[str, datetime | None]
-) -> None:
-    saved["saved_at"] = _SAVED_AT
-    provider = _Provider(engine)
-    provider.error = UpstreamUnavailable("x")
-
-    body = (await _get(engine, provider, _CANONICAL)).json()
-
-    assert body["album"] is None
-    assert body["external"] == {"status": "unavailable"}
-    assert body["user_state"]["is_saved"] is True
-    assert body["user_state"]["saved_at"].endswith("Z")
-    assert body["available_actions"] == ["save_album"]
-    assert "version" not in body
-    assert "download_summary" not in body
-
-
 async def test_copia_sin_lista_servida_en_vivo_lleva_su_album_id(
     engine: _CountingEngine, copy_world: _CopyWorld, linked: _Linked
 ) -> None:
@@ -382,21 +363,6 @@ async def test_version_es_la_de_descargas_en_cada_fuente(
     assert live["version"] == 44
     assert copied["version"] == 44
     assert server["version"] == _CATALOG_VERSION
-
-
-async def test_is_saved_cuenta_la_fila_heredada_aunque_haya_copia(
-    engine: _CountingEngine, copy_world: _CopyWorld, linked: _Linked, saved: dict[str, datetime | None]
-) -> None:
-    copy_world.copy = _copy(CopyPosition(_TRACK_1, "aaaaaaaaaaa", False))
-    provider = _Provider(engine, _album())
-
-    unsaved = (await _get(engine, provider, _CANONICAL)).json()
-    saved["saved_at"] = _SAVED_AT
-    legacy = (await _get(engine, provider, _CANONICAL)).json()
-
-    assert unsaved["user_state"]["is_saved"] is False
-    assert legacy["user_state"]["is_saved"] is True
-    assert legacy["user_state"]["saved_at"].endswith("Z")
 
 
 async def test_filas_del_proveedor_no_llevan_track_y_las_del_catalogo_si(

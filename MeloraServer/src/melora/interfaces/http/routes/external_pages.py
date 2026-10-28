@@ -128,7 +128,6 @@ from melora.interfaces.http.routes.search import (
 )
 from melora.library.followed_external_artist_store import followed_at_of_external_artist
 from melora.library.saved_album_store import saved_at_of_album
-from melora.library.saved_external_album_store import saved_at_of_external_album
 from melora.media.artwork_store import SourceRef
 from melora.platform.errors import DatabaseUnavailableError
 from melora.platform.timestamps import format_contract_timestamp
@@ -565,15 +564,13 @@ async def _album_user_state(
     engine: AsyncEngine,
     permission_store: PermissionStore,
     session: AuthenticatedSession,
-    browse_id: str,
     album_id: UUID | None = None,
 ) -> tuple[dict[str, object], list[str]]:
     """`user_state` y `available_actions` de la página externa del álbum (D-207, D-257).
 
-    Con copia (`album_id`), guardado es una fila de `saved_album` **o** una heredada de
-    `saved_external_album` mientras la conversión de arranque (S6) no la haya movido; gana
-    la fecha de `saved_album`. Guardar sólo exige `library.manage.own`. Sin copia, sólo
-    cuenta la heredada y guardar crearía la copia, así que exige además `downloads.request`.
+    Con copia (`album_id`), guardado es una fila de `saved_album`; guardar sólo exige
+    `library.manage.own`. Sin copia nada puede estar guardado y guardar crearía la copia,
+    así que exige además `downloads.request`.
     """
     async with engine.connect() as connection:
         saved_at = (
@@ -581,8 +578,6 @@ async def _album_user_state(
             if album_id is not None
             else None
         )
-        if saved_at is None:
-            saved_at = await saved_at_of_external_album(connection, session.user_id, browse_id)
     permissions = (await permission_store.load(session.user_id, Role(session.role))).permissions
     user_state: dict[str, object] = {
         "is_saved": saved_at is not None,
@@ -682,7 +677,7 @@ async def _serve_album_copy(
     """
     request_id = request_id_of(request)
     state = await _user_state_or_problem(
-        lambda: _album_user_state(engine, permission_store, session, browse_id, copy.album_id),
+        lambda: _album_user_state(engine, permission_store, session, copy.album_id),
         request_id,
     )
     if isinstance(state, JSONResponse):
@@ -786,7 +781,7 @@ async def serve_external_album(
     # También con la lectura viva fallida: guardado es estado de la base, no del proveedor
     # (spec §2.3: una fila guardada debe verse guardada aunque YouTube Music no conteste).
     state = await _user_state_or_problem(
-        lambda: _album_user_state(engine, permission_store, session, browse_id, album_id),
+        lambda: _album_user_state(engine, permission_store, session, album_id),
         request_id,
     )
     if isinstance(state, JSONResponse):

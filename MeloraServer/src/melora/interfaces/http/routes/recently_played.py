@@ -49,8 +49,6 @@ from melora.interfaces.http.routes.playlists import playlist_summary_body
 from melora.interfaces.http.routes.search import database_unavailable_response, request_id_of
 from melora.library.like_store import count_liked_tracks
 from melora.library.playlist_store import list_playlists_by_ids
-from melora.library.saved_external_album_store import saved_artwork_by_browse_id
-from melora.media.artwork_virtual import VirtualArtworkKind
 from melora.platform.errors import DatabaseUnavailableError
 from melora.platform.timestamps import format_contract_timestamp
 from melora.playback.history_store import HistoryListen, list_history, window_start
@@ -166,12 +164,10 @@ def _latest_track_of_external_albums(
 
 def _external_album_artwork(
     artwork: RequestArtwork | None,
-    saved: tuple[UUID, UUID | None] | None,
     listened_track_id: UUID,
     copy: CopyCard | None = None,
 ) -> dict[str, object] | None:
-    """Copia del catálogo (cadena normal del álbum, que ya acuña el `V` si falta); si no, fila guardada
-    por el usuario (su `artwork_id` o el `V` de su clave); si no, la pista escuchada.
+    """Copia del catálogo (cadena normal del álbum, que ya acuña el `V` si falta); si no, la pista escuchada.
 
     Nunca se acuña un `V` desde el browse id: es compartido entre usuarios (D-252).
     """
@@ -181,11 +177,6 @@ def _external_album_artwork(
         album_artwork = artwork.album_artwork(copy.album_id)
         if album_artwork is not None:
             return album_artwork
-    elif saved is not None:
-        row_id, artwork_id = saved
-        saved_artwork = artwork.artwork_of_id(artwork_id, row_id)
-        if saved_artwork is not None:
-            return saved_artwork
     return artwork.track_artwork(listened_track_id)
 
 
@@ -255,14 +246,7 @@ def build_recently_played_router(
                 external_ids = [
                     key[1] for key, _ in keys if key[0] == _EXTERNAL_ALBUM and isinstance(key[1], str)
                 ]
-                # Con copia en el catálogo se resuelve por ella y no se lee la fila vieja del
-                # usuario (0041 borrará `saved_external_album`); sin copia, como antes.
                 copies = await copy_cards_by_browse_id(connection, external_ids)
-                saved_externals = await saved_artwork_by_browse_id(
-                    connection,
-                    session.user_id,
-                    [browse_id for browse_id in external_ids if browse_id not in copies],
-                )
                 listened_track_of = _latest_track_of_external_albums(
                     listens, album_of_track, copy_browse_ids
                 )
@@ -276,14 +260,6 @@ def build_recently_played_router(
                             dict.fromkeys([*album_ids, *(card.album_id for card in copies.values())])
                         ),
                         artist_ids=artist_ids,
-                        artwork_ids=[
-                            artwork_id for _, artwork_id in saved_externals.values() if artwork_id
-                        ],
-                        virtual_rows=[
-                            (VirtualArtworkKind.SAVED_EXTERNAL_ALBUM, row_id)
-                            for row_id, artwork_id in saved_externals.values()
-                            if artwork_id is None
-                        ],
                     )
                 )
                 albums = await load_album_bodies(connection, album_ids, artwork=request_artwork)
@@ -333,7 +309,6 @@ def build_recently_played_router(
                     "title": title,
                     "artwork": _external_album_artwork(
                         request_artwork,
-                        saved_externals.get(str(entity_id)),
                         listened_track_of[str(entity_id)],
                         copy,
                     ),

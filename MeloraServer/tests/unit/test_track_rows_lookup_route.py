@@ -119,10 +119,6 @@ def database_doubles(monkeypatch: pytest.MonkeyPatch) -> None:
     async def fake_states(connection: object, user_id: UUID, track_ids: list[UUID]):  # type: ignore[no-untyped-def]
         return {t: TrackUserState(is_liked=False, added_at=None, in_library=False) for t in track_ids}
 
-    async def fake_saved_at(connection: object, user_id: UUID, browse_id: str) -> None:
-        return None
-
-    monkeypatch.setattr(pages_module, "saved_at_of_external_album", fake_saved_at)
     monkeypatch.setattr(pages_module, "find_visible_catalog_tracks", fake_visible)
     monkeypatch.setattr(pages_module, "read_album_copy", _no_copy)
     monkeypatch.setattr(pages_module, "split_external_tracks", fake_split)

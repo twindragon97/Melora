@@ -124,10 +124,6 @@ from melora.matching.target_source import MatchTargetSource
 from functools import cache
 
 from melora.interfaces.http.album_refresh import AlbumRefreshBudget, AlbumRefresher
-from melora.library.saved_album_conversion import (
-    CONVERSION_READS_PER_HOUR,
-    SavedAlbumConversion,
-)
 from melora.interfaces.http.external_search import ExternalSearchService
 from melora.interfaces.http.routes.external_library import build_external_library_router
 from melora.interfaces.http.routes.external_pages import build_external_pages_router
@@ -338,33 +334,6 @@ def _start_artwork_janitor(app: FastAPI) -> "asyncio.Task[None] | None":
     return asyncio.create_task(janitor.run_forever(), name="artwork-janitor")
 
 
-async def _run_saved_album_conversion(conversion: SavedAlbumConversion) -> None:
-    try:
-        report = await conversion.run_once()
-    except Exception as exc:  # noqa: BLE001 - un fallo del arranque en segundo plano no tumba la API
-        logging.getLogger(__name__).error(
-            "La conversión de álbumes guardados falló (%s).", type(exc).__name__
-        )
-        return
-    logging.getLogger(__name__).info(
-        "Conversión de álbumes guardados: %d convertidos, %d pendientes, %d fallidos%s.",
-        report.converted,
-        report.skipped,
-        report.failed,
-        ", presupuesto agotado" if report.budget_exhausted else "",
-    )
-
-
-def _start_saved_album_conversion(app: FastAPI) -> "asyncio.Task[None] | None":
-    """Lanza la conversión única de guardados antiguos (D-257.7); no bloquea el arranque."""
-    conversion: SavedAlbumConversion | None = getattr(app.state, "saved_album_conversion", None)
-    if conversion is None:
-        return None
-    return asyncio.create_task(
-        _run_saved_album_conversion(conversion), name="saved-album-conversion"
-    )
-
-
 async def _stop_task(task: "asyncio.Task[None] | None") -> None:
     if task is None:
         return
@@ -412,7 +381,6 @@ async def _close_services_on_shutdown(app: FastAPI) -> AsyncIterator[None]:
     drain_task = _start_bulk_drainer(app)
     backfill_task = _start_artwork_backfill(app)
     janitor_task = _start_artwork_janitor(app)
-    conversion_task = _start_saved_album_conversion(app)
     artwork_fetcher: ArtworkFetcher | None = getattr(app.state, "artwork_fetcher", None)
     if artwork_fetcher is not None:
         artwork_fetcher.start()
@@ -435,13 +403,6 @@ async def _close_services_on_shutdown(app: FastAPI) -> AsyncIterator[None]:
         except Exception as exc:
             logging.getLogger(__name__).error(
                 "No se pudo parar el drenador al apagar (%s).", type(exc).__name__
-            )
-        try:
-            await _stop_task(conversion_task)
-        except Exception as exc:
-            logging.getLogger(__name__).error(
-                "No se pudo parar la conversión de álbumes guardados al apagar (%s).",
-                type(exc).__name__,
             )
         try:
             await _stop_task(janitor_task)
@@ -775,15 +736,6 @@ def create_app(
         AlbumRefresher(app_engine, external_search_service, artwork_serving, album_refresh_budget)
         if album_refresh_budget is not None
         else None
-    )
-    # D-257.7 S6. La conversión es un trabajo único y finito: tiene su propio presupuesto, que no
-    # depende del ajuste del refresco (con 0 el refresco se apaga, pero las filas heredadas
-    # deben convertirse igual). No comparte contador con el refrescador.
-    app.state.saved_album_conversion = SavedAlbumConversion(
-        app_engine,
-        external_search_service,
-        artwork_serving,
-        AlbumRefreshBudget(CONVERSION_READS_PER_HOUR, time.monotonic),
     )
     # M7 S21: la página externa de artista comparte el limitador de la búsqueda.
     app.include_router(

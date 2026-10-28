@@ -62,7 +62,6 @@ class _World:
         self.liked_count_users: list[uuid.UUID] = []
         self.metadata_requests: list[list[uuid.UUID]] = []
         self.copies: dict[str, module.CopyCard] = {}  # browse_id -> copia en el catalogo
-        self.legacy_lookups: list[list[str]] = []
         self.artwork_album_ids: list[list[uuid.UUID]] = []
         self.copy_browse_id_of_album: dict[uuid.UUID, str] = {}  # album copia -> browse_id
 
@@ -115,16 +114,11 @@ def world(monkeypatch: pytest.MonkeyPatch) -> _World:
     async def fake_copies(connection, browse_ids):  # type: ignore[no-untyped-def]
         return {b: state.copies[b] for b in browse_ids if b in state.copies}
 
-    async def fake_saved_artwork(connection, user_id, browse_ids):  # type: ignore[no-untyped-def]
-        state.legacy_lookups.append(list(browse_ids))
-        return {}
-
     async def fake_browse_ids(connection, album_ids):  # type: ignore[no-untyped-def]
         return {a: state.copy_browse_id_of_album[a] for a in album_ids if a in state.copy_browse_id_of_album}
 
     monkeypatch.setattr(module, "list_history", fake_list)
     monkeypatch.setattr(module, "browse_ids_by_album_id", fake_browse_ids)
-    monkeypatch.setattr(module, "saved_artwork_by_browse_id", fake_saved_artwork)
     monkeypatch.setattr(module, "copy_cards_by_browse_id", fake_copies)
     monkeypatch.setattr(module, "count_liked_tracks", fake_count_liked)
     monkeypatch.setattr(module, "load_local_track_metadata", fake_metadata)
@@ -390,7 +384,7 @@ async def test_external_album_se_agrupa_por_browse_id_con_el_titulo_de_la_ultima
     assert items[0]["last_played_at"] == "2026-10-16T11:59:00.000000Z"
 
 
-async def test_external_album_con_copia_toma_el_titulo_del_catalogo_y_no_lee_la_fila_vieja(
+async def test_external_album_con_copia_toma_el_titulo_del_catalogo(
     world: _World,
 ) -> None:
     album_id = uuid.uuid4()
@@ -409,15 +403,6 @@ async def test_external_album_con_copia_toma_el_titulo_del_catalogo_y_no_lee_la_
     }
     # Sin copia: el titulo de la escucha, como siempre.
     assert items[1]["external_album"]["title"] == "Fila vieja"
-    # La fila vieja del usuario solo se consulta por lo que no tiene copia.
-    assert world.legacy_lookups == [["MPREb_vieja"]]
-
-
-async def test_external_album_con_copia_no_toca_saved_external_album(world: _World) -> None:
-    world.copies["MPREb_copia"] = module.CopyCard(uuid.uuid4(), "Copia")
-    world.listens = [_listen(1, kind="external_album", context_id="MPREb_copia", title="x")]
-    await _get()
-    assert world.legacy_lookups == [[]]
 
 
 async def test_escucha_sin_contexto_de_pista_en_una_copia_sale_como_external_album(

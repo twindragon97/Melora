@@ -25,8 +25,8 @@ sin proveedor ni tope. Crearla exige ademas `downloads.request` (403), lee el al
 fuera de transaccion y la importa y guarda en una sola (`import_and_save`, con tope diario).
 Responde 200 `{"saved_at", "album_id"}`; limitado 429, caido o sustitucion fallida 503,
 inexistente 404, no importable 422 `library.album_not_importable`, tope 429
-`catalog.album_import_daily_cap`. `DELETE` quita el guardado del usuario (y su fila antigua de
-`saved_external_album`); la copia del catalogo no se borra. `GET` sigue listando las filas antiguas.
+`catalog.album_import_daily_cap`. `DELETE` quita el guardado del usuario; la copia del catalogo no se borra. No hay `GET`: la
+Biblioteca lista los albumes guardados por la vista unica.
 
 Las filas llevan `catalog_artist_id` si el canal es un artista del catalogo
 (identidad, S25; una consulta por pagina) y `null` si no; dejar de seguir borra
@@ -85,13 +85,6 @@ from melora.library.external_album_save import (
     save_existing,
 )
 from melora.library.saved_album_store import delete_saved_album
-from melora.library.saved_external_album_store import (
-    DEFAULT_SAVED_EXTERNAL_ALBUMS_LIMIT,
-    MAX_SAVED_EXTERNAL_ALBUMS_LIMIT,
-    SavedExternalAlbum,
-    delete_external_save,
-    list_saved_external_albums,
-)
 from melora.platform.errors import DatabaseUnavailableError
 from melora.platform.pagination import InvalidCursorError, encode_cursor
 from melora.platform.timestamps import format_contract_timestamp
@@ -140,29 +133,6 @@ def followed_external_artists_body(
                 },
             }
             for followed in page
-        ],
-        "next_cursor": next_cursor,
-    }
-
-
-def saved_external_albums_body(
-    page: list[SavedExternalAlbum],
-    next_cursor: str | None,
-    artwork: RequestArtwork | None = None,
-) -> dict[str, object]:
-    return {
-        "items": [
-            {
-                "saved_at": format_contract_timestamp(saved.saved_at),
-                "album": {
-                    "provider": saved.provider,
-                    "browse_id": saved.browse_id,
-                    "title": saved.title,
-                    "artist_name": saved.artist_name,
-                    "artwork": None if artwork is None else artwork.artwork_of_id(saved.artwork_id, saved.id),
-                },
-            }
-            for saved in page
         ],
         "next_cursor": next_cursor,
     }
@@ -416,46 +386,6 @@ def build_external_library_router(
             retry_after_s,
         )
 
-    @router.get(EXTERNAL_ALBUMS_PATH, include_in_schema=False, **requires_session_only())
-    async def get_saved_external_albums(
-        request: Request,
-        limit: Annotated[
-            int, Query(ge=1, le=MAX_SAVED_EXTERNAL_ALBUMS_LIMIT)
-        ] = DEFAULT_SAVED_EXTERNAL_ALBUMS_LIMIT,
-        cursor: str | None = None,
-        session: AuthenticatedSession = Depends(require_session),
-    ) -> JSONResponse:
-        request_id = request_id_of(request)
-        try:
-            async with engine.connect() as connection:
-                fetched = await list_saved_external_albums(
-                    connection, session.user_id, cursor=cursor, limit=limit + 1
-                )
-            page = fetched[:limit]
-            request_artwork = await load_artwork(
-                session,
-                [(saved.id, saved.artwork_id) for saved in page],
-                VirtualArtworkKind.SAVED_EXTERNAL_ALBUM,
-            )
-        except InvalidCursorError:
-            return _invalid_response(request_id, "El cursor de paginación no es válido.")
-        except (OSError, SQLAlchemyError, DatabaseUnavailableError):
-            logger.error("library: base de datos no disponible (request_id=%s)", request_id)
-            return database_unavailable_response(request_id)
-        if artwork_backfill is not None:
-            artwork_backfill.enqueue_many(
-                BackfillEntity.SAVED_EXTERNAL_ALBUM,
-                [saved.id for saved in page if saved.artwork_id is None],
-            )
-        next_cursor = (
-            encode_cursor(page[-1].saved_at, page[-1].id) if len(fetched) > limit else None
-        )
-        return JSONResponse(
-            status_code=200,
-            content=saved_external_albums_body(page, next_cursor, request_artwork),
-            background=touch_task_of(artwork, request_artwork),
-        )
-
     @router.put(
         EXTERNAL_ALBUMS_PATH,
         include_in_schema=False,
@@ -476,7 +406,7 @@ def build_external_library_router(
             if existing_album_id is not None:
                 # Copia ya hecha: no hay proveedor ni tope, y basta `library.manage.own`.
                 result = await save_existing(
-                    engine, user_id=session.user_id, album_id=existing_album_id, browse_id=browse_id
+                    engine, user_id=session.user_id, album_id=existing_album_id
                 )
                 return _saved_album_response(result)
         except (OSError, SQLAlchemyError, DatabaseUnavailableError):
@@ -564,8 +494,6 @@ def build_external_library_router(
                 album_id = await find_imported_album(connection, browse_id)
                 if album_id is not None:
                     await delete_saved_album(connection, session.user_id, album_id)
-                # Filas anteriores a la copia (R9); la copia del catalogo no se borra nunca.
-                await delete_external_save(connection, session.user_id, browse_id)
         except (OSError, SQLAlchemyError, DatabaseUnavailableError):
             logger.error("library: base de datos no disponible (request_id=%s)", request_id)
             return database_unavailable_response(request_id)

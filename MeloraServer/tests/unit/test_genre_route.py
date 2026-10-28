@@ -257,10 +257,6 @@ async def test_limite_del_proveedor_es_200_rate_limited(engine: _CountingEngine)
 async def test_comparte_cupo_con_las_demas_paginas_externas(
     engine: _CountingEngine, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    async def not_saved(connection, user_id, browse_id):  # type: ignore[no-untyped-def]
-        return None
-
-    monkeypatch.setattr(pages_module, "saved_at_of_external_album", not_saved)
     provider = _Provider(engine, (_track("bbbbbbbbbbb"),))
     provider.album = None
     async with _client(engine, provider, rate_limit=1) as client:
