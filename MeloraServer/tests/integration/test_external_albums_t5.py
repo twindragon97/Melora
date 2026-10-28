@@ -428,7 +428,11 @@ async def test_pagina_externa_guardado_y_no_guardado(test_db_env: Settings) -> N
     assert other["user_state"] == {"is_saved": False, "saved_at": None}
 
 
-async def test_pagina_externa_degradada_lleva_user_state_neutro(test_db_env: Settings) -> None:
+async def test_pagina_externa_degradada_lleva_el_estado_de_guardado_de_la_base(
+    test_db_env: Settings,
+) -> None:
+    # S-2 de la revisión de la vista única: con YouTube Music caído, el estado de guardado y
+    # las acciones se leen de la base, como en una página buena; nada se guardó aquí.
     app = _app(_Provider(error=UpstreamUnavailable("x")))
     _, headers = await _session(test_db_env, app)
 
@@ -436,7 +440,7 @@ async def test_pagina_externa_degradada_lleva_user_state_neutro(test_db_env: Set
 
     assert page["album"] is None
     assert page["items"] == []
-    assert page["available_actions"] == []
+    assert page["available_actions"] == ["save_album"]
     assert page["user_state"] == {"is_saved": False, "saved_at": None}
 
 
