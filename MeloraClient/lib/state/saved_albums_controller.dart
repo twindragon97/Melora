@@ -112,6 +112,16 @@ class SavedAlbumsController extends Notifier<SavedAlbumsState> {
                 for (final SavedAlbumEntry entry in value.items)
                   entry.album.id: true,
               }, ticket);
+          // La copia guardada también responde por su browseId: sin esto, un
+          // «quitar» hecho desde la página de YouTube Music dejaría su override
+          // en false y ocultaría la tarjeta aunque el servidor ya la devuelva.
+          ref
+              .read(librarySavesControllerProvider.notifier)
+              .adoptServerSavedExternalAlbums(<String, bool>{
+                for (final SavedAlbumEntry entry in value.items)
+                  if (entry.album.browseId case final String browseId)
+                    browseId: true,
+              }, ticket);
           final String? nextCursor = value.nextCursor;
           final bool isStuck =
               nextCursor != null && !cursorGuard.admits(nextCursor);

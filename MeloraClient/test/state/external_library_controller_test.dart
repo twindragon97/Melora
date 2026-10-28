@@ -389,6 +389,25 @@ void main() {
       expect(items.first.browseId, 'MPRE1');
     });
 
+    test('quitar por browseId y guardar luego por id: tras releer la copia '
+        'vuelve a la lista', () async {
+      await start();
+      final SavedAlbumEntry copy = _savedAlbum('al-1', browseId: 'MPRE1');
+      server.albumEntries = <SavedAlbumEntry>[copy];
+
+      await controller().unsaveExternalAlbum('MPRE1');
+      await controller().saveAlbum('al-1');
+      await container.read(savedAlbumsControllerProvider.notifier).reload();
+
+      expect(
+        mergeLibraryAlbums(
+          catalog: container.read(savedAlbumsControllerProvider).entries,
+          saves: state(),
+        ),
+        hasLength(1),
+      );
+    });
+
     test('quitar una copia la saca de la lista al momento', () async {
       await start();
       server.writeGate = Completer<void>().future;

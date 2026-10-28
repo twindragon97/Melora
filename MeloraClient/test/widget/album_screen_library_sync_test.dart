@@ -4,10 +4,12 @@
 
 import 'dart:async';
 
+import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:melora_client/app/theme/melora_shell.dart';
 import 'package:melora_client/data/api/library_saves_repository.dart';
+import 'package:melora_client/features/album/album_screen.dart';
 import 'package:melora_client/state/external_library_controller.dart';
 import 'package:melora_client/state/saved_albums_controller.dart';
 import 'package:melora_client/state/toast_controller.dart';
@@ -119,6 +121,48 @@ void main() {
           AppStrings.libraryUpdateFailed,
         );
         expect(_button(shell, AppStrings.albumSavedState), findsOneWidget);
+      });
+
+      testWidgets('guardar y salir antes de la respuesta relee la Biblioteca', (
+        tester,
+      ) async {
+        final FakeLibrarySavesRepository saves = FakeLibrarySavesRepository();
+        final ProviderContainer container = await pump(
+          tester,
+          saves,
+          isSaved: false,
+        );
+        final Completer<void> gate = Completer<void>();
+        saves.writeGate = gate.future;
+        saves.albumEntries = <SavedAlbumEntry>[_copy()];
+
+        await tester.tap(_button(shell, AppStrings.albumSaveShort));
+        await tester.pump();
+        // Salir de la pantalla con la escritura aún en vuelo.
+        unawaited(
+          Navigator.of(
+            tester.element(find.byType(AlbumScreen)),
+          ).pushReplacement(
+            MaterialPageRoute<void>(builder: (_) => const SizedBox.shrink()),
+          ),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 1));
+        expect(find.byType(AlbumScreen), findsNothing);
+        final int readsBefore = saves.calls
+            .where((String c) => c == 'savedAlbums')
+            .length;
+
+        gate.complete();
+        for (int i = 0; i < 5; i++) {
+          await tester.pump();
+        }
+
+        expect(
+          saves.calls.where((String c) => c == 'savedAlbums').length,
+          readsBefore + 1,
+        );
+        expect(container.read(libraryAlbumsProvider), hasLength(1));
       });
 
       testWidgets('guardar desde la página añade la copia a la Biblioteca', (

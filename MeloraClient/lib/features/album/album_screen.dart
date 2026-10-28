@@ -561,11 +561,16 @@ class _LoadedState extends ConsumerState<_Loaded> with WidgetsBindingObserver {
     Future<LibrarySavesErrorCode?> write, {
     required bool wasSaved,
   }) async {
+    // El controlador es global: se lee antes de esperar para que guardar y
+    // salir de la pantalla no se salte la relectura de la Biblioteca.
+    final SavedAlbumsController savedAlbums = ref.read(
+      savedAlbumsControllerProvider.notifier,
+    );
     final LibrarySavesErrorCode? failure = await write;
-    if (wasSaved || failure != null || !mounted) {
+    if (wasSaved || failure != null) {
       return;
     }
-    await ref.read(savedAlbumsControllerProvider.notifier).reload();
+    await savedAlbums.reload();
   }
 
   /// Contadores del servidor (§2.3). Sólo `matching` se cuenta en las filas: el

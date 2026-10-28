@@ -342,7 +342,7 @@ void main() {
   }
 
   group('hub móvil', () {
-    testWidgets('los contadores suman catálogo y externos', (tester) async {
+    testWidgets('los contadores del hub cuentan las copias guardadas y los artistas seguidos, del catálogo o externos', (tester) async {
       final FakeLibrarySavesRepository server = FakeLibrarySavesRepository(
         savedAlbumIds: <String>{'a1'},
         followedArtistIds: <String>{'c1', 'c2'},
