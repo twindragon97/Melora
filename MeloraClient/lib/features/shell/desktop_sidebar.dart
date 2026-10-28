@@ -17,6 +17,7 @@ import '../../mock/mock_catalog.dart' as mock_catalog;
 import '../../state/session_controller.dart';
 import '../../ui/artwork_image.dart';
 import '../../ui/hoverable.dart';
+import '../../ui/playlist_cover.dart';
 import '../../ui/accessible_label.dart';
 import '../../ui/nav_icon.dart';
 import '../../ui/strings/app_strings.dart';
@@ -269,9 +270,12 @@ class _SidebarPlaylist extends StatelessWidget {
         ),
         child: Row(
           children: <Widget>[
-            ArtworkImage(
-              fallbackText: playlist.name,
+            PlaylistCover(
+              fallbackLabel: playlist.name,
               gradientKey: mock_catalog.coverGradientForList(playlist.id),
+              tiles: <String>[
+                for (final tile in playlist.artworkTiles) tile.artworkId,
+              ],
               size: 30,
               radius: BorderRadius.circular(8),
               initialsFontSize: 10.5,

@@ -46,6 +46,7 @@ import '../../ui/filter_chips.dart';
 import '../../ui/ghost_button.dart';
 import '../../ui/hoverable.dart';
 import '../../ui/loading_state.dart';
+import '../../ui/playlist_cover.dart';
 import '../../ui/strings/app_strings.dart';
 import '../../ui/track_table_row.dart';
 import '../common/desktop_page.dart';
@@ -309,9 +310,12 @@ class _PlaylistsState extends ConsumerState<_Playlists> {
             children: <Widget>[
               for (final PlaylistSummary playlist in playlists)
                 _GridTile(
-                  cover: (double size) => ArtworkImage(
-                    fallbackText: playlist.name,
+                  cover: (double size) => PlaylistCover(
+                    fallbackLabel: playlist.name,
                     gradientKey: mock_catalog.coverGradientForList(playlist.id),
+                    tiles: <String>[
+                      for (final tile in playlist.artworkTiles) tile.artworkId,
+                    ],
                     size: size,
                     radius: BorderRadius.circular(13),
                     initialsFontSize: 30,

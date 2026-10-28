@@ -207,6 +207,31 @@ void main() {
     expect(tester.widget<PlaylistCover>(covers).tiles, ids);
   });
 
+  testWidgets('Home escritorio: un reciente playlist pinta el mosaico', (
+    WidgetTester tester,
+  ) async {
+    const List<String> ids = <String>['t-a', 't-b', 't-c', 't-d'];
+    await _pump(tester, <RecentContext>[
+      RecentContext(
+        kind: RecentContextKind.playlist,
+        id: 'pl-1',
+        title: 'Gym mix',
+        lastPlayedAt: _when,
+        artworkTiles: <ServerArtwork>[
+          for (final String id in ids)
+            ServerArtwork(
+              artworkId: id,
+              state: ServerArtworkState.available,
+            ),
+        ],
+      ),
+    ], shell: MeloraShell.desktop);
+
+    final Finder covers = find.byType(PlaylistCover);
+    expect(covers, findsOneWidget);
+    expect(tester.widget<PlaylistCover>(covers).tiles, ids);
+  });
+
   for (final MeloraShell shell in MeloraShell.values) {
     group('Home ${shell.name}', () {
       testWidgets('estante vacio no se pinta', (WidgetTester tester) async {

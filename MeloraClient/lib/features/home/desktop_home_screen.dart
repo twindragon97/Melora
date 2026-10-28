@@ -47,6 +47,7 @@ import '../../ui/error_state.dart';
 import '../../ui/hoverable.dart';
 import '../../ui/loading_state.dart';
 import '../../ui/mix_card.dart';
+import '../../ui/playlist_cover.dart';
 import '../../ui/strings/app_strings.dart';
 import '../../ui/track_table_row.dart';
 import '../common/desktop_page.dart';
@@ -272,9 +273,12 @@ class _ShortcutsState extends ConsumerState<_Shortcuts> {
       ),
       for (final PlaylistSummary playlist in ref.watch(playlistsControllerProvider).playlists)
         _ShortcutTile(
-          cover: ArtworkImage(
-            fallbackText: playlist.name,
+          cover: PlaylistCover(
+            fallbackLabel: playlist.name,
             gradientKey: mock_catalog.coverGradientForList(playlist.id),
+            tiles: <String>[
+              for (final tile in playlist.artworkTiles) tile.artworkId,
+            ],
             size: 48,
             radius: BorderRadius.circular(9),
             initialsFontSize: 14,
@@ -608,6 +612,11 @@ class _RecentlyPlayedState extends ConsumerState<_RecentlyPlayed> {
                 icon: item.kind == RecentContextKind.likedSongs
                     ? Icons.favorite_rounded
                     : null,
+                coverTiles: item.kind == RecentContextKind.playlist
+                    ? <String>[
+                        for (final tile in item.artworkTiles) tile.artworkId,
+                      ]
+                    : null,
                 onTap: () => context.go(recentContextRoute(item)),
               ),
           ],
@@ -626,11 +635,16 @@ class _RecentTile extends StatelessWidget {
     this.artworkId,
     this.gradientKey,
     this.icon,
+    this.coverTiles,
   });
 
   final String title;
   final String subtitle;
   final bool isArtist;
+
+  /// Teselas de una playlist: si no es null la portada es un mosaico
+  /// (`PlaylistCover`), con el degradado de [gradientKey] si está vacío.
+  final List<String>? coverTiles;
 
   /// Carátula del servidor; sin ella, el camino de siempre.
   final String? artworkId;
@@ -665,7 +679,16 @@ class _RecentTile extends StatelessWidget {
                   ),
                   child: Opacity(
                     opacity: hovered ? 0.88 : 1,
-                    child: artworkId == null
+                    child: coverTiles != null
+                        ? PlaylistCover(
+                            tiles: coverTiles!,
+                            fallbackLabel: title,
+                            gradientKey: gradientKey,
+                            size: constraints.maxWidth,
+                            radius: BorderRadius.circular(13),
+                            initialsFontSize: 28,
+                          )
+                        : artworkId == null
                         ? ArtworkImage(
                             fallbackText: title,
                             gradientKey: gradientKey,
