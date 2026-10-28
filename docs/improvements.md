@@ -1546,3 +1546,19 @@ Bajas e informativas que no bloquean el paquete. Las arregladas están en F1–F
 - La tarjeta de espacio libre redondea justo por debajo de 1 GB a «1000 MB».
 - `batchKeys` no suelta la clave de una fila que sale por cambio de identidad (`external|vid` → pista).
 - Sin prueba del cableado de los avisos en el shell de escritorio ni de `reduceMotion` (no hay animación).
+
+## 34. Restos de M28 (mosaicos de playlist, 2026-10-28)
+
+Informe: `docs/quality/m28-review-audit.md`.
+
+1. **Relecturas agrupadas (M3a).** Añadir una pista a N playlists con el detalle cerrado hace N `reload()` de la lista,
+   una por cola vaciada. Agruparlas en una sola si se nota.
+2. **Error de una relectura de fondo (M3c).** Un `reload()` que el usuario no pidió y falla pone `state.error`; hoy no se
+   pinta con la lista cargada, pero una pantalla futura que lo pinte mostraría un error espurio.
+3. **Fundido 0 ⇒ N en la tarjeta de Home (N3).** `PlaylistCard` rejilla inserta el `PlaylistCover` sólo con teselas, así
+   que la primera aparición del mosaico no funde con el degradado.
+4. **`resolveArtworkUrl` con plantilla malformada (H1, anterior a M28).** `Uri.resolve` sin protección: usar
+   `Uri.tryParse` y devolver `null`, con prueba.
+5. **Carátulas de playlist a `null` si falla su carga (A-N2, N2).** Hoy `GET /me/playlists` responde 503 (política de
+   M27) y `PATCH` responde `[]`. Si se quiere degradar a «sin portada» en vez de error, es una decisión de toda la
+   familia de rutas con carátula, no sólo de playlists.
