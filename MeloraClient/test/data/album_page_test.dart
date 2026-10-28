@@ -7,6 +7,7 @@ import 'package:melora_client/data/api/search_responses.dart';
 import '../support/album_page_json.dart';
 
 void main() {
+  _headerContractTests();
   test('filas mixtas: la clave track decide el tipo, una sola lista', () {
     final AlbumPage page = AlbumPage.fromJson(
       albumPageJson(
@@ -200,6 +201,27 @@ void main() {
         ),
         throwsFormatException,
       );
+    });
+  });
+}
+
+void _headerContractTests() {
+  group('cabecera: identidad coherente con la canónica (C-L1)', () {
+    test('ytm: sin browse_id -> lanza', () {
+      final Map<String, dynamic> json = albumPageJson(
+        source: 'youtube_music',
+        canonicalRef: 'ytm:MPREb_x',
+        albumId: null,
+      );
+      expect(() => AlbumPage.fromJson(json), throwsFormatException);
+    });
+
+    test('UUID sin album_id -> lanza', () {
+      final Map<String, dynamic> json = albumPageJson(
+        canonicalRef: 'server-uuid-1',
+        albumId: null,
+      );
+      expect(() => AlbumPage.fromJson(json), throwsFormatException);
     });
   });
 }

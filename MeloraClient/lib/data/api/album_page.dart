@@ -51,8 +51,16 @@ class AlbumPageHeader {
 
   factory AlbumPageHeader.fromJson(Map<String, dynamic> json) {
     final Object? rawArtists = json['artists'];
+    final String canonicalRef = _requireIdentity(json, 'canonical_ref');
+    final bool isYoutubeMusicRef = canonicalRef.startsWith('ytm:');
+    if (isYoutubeMusicRef && _nonBlank(json['browse_id']) == null) {
+      throw const FormatException('AlbumPageHeader: ytm: sin browse_id');
+    }
+    if (!isYoutubeMusicRef && _nonBlank(json['album_id']) == null) {
+      throw const FormatException('AlbumPageHeader: UUID sin album_id');
+    }
     return AlbumPageHeader(
-      canonicalRef: _requireIdentity(json, 'canonical_ref'),
+      canonicalRef: canonicalRef,
       title: _requireText(json, 'title'),
       artists: rawArtists is List
           ? <AlbumPageArtist>[

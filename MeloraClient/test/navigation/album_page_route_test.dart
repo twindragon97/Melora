@@ -34,6 +34,7 @@ import 'package:melora_client/state/playback_controller.dart';
 import 'package:melora_client/state/server_downloads_controller.dart';
 import 'package:melora_client/state/session_controller.dart';
 import 'package:melora_client/state/toast_controller.dart';
+import 'package:melora_client/ui/error_state.dart';
 
 import '../support/album_page_json.dart';
 import '../support/fake_album_repository.dart';
@@ -276,6 +277,40 @@ void main() {
 
         expect(find.byType(searchScreen), findsOneWidget);
         expect(find.byType(unified.AlbumScreen), findsNothing);
+      });
+
+      testWidgets('volver con la relectura fallida (rateLimited) conserva la '
+          'página en vivo ya mostrada', (WidgetTester tester) async {
+        final FakeAlbumRepository albums = _albums();
+        final GoRouter router = await _pumpApp(
+          tester,
+          shell: shell,
+          albums: albums,
+        );
+        router.go(Routes.search);
+        await tester.pumpAndSettle();
+        unawaited(router.push(Routes.albumPage(_ytmRef)));
+        await _pumpFrames(tester);
+        expect(find.text('Live Album'), findsWidgets);
+
+        albums.pages[_ytmRef] = _page(
+          albumPageJson(
+            source: 'youtube_music',
+            canonicalRef: _ytmRef,
+            albumId: null,
+            browseId: 'MPREb_x',
+            externalStatus: 'rate_limited',
+          )..remove('album'),
+        );
+        unawaited(router.push(Routes.albumPage(_serverOnlyUuid)));
+        await _pumpFrames(tester);
+        expect(find.text('Server Album'), findsWidgets);
+        router.pop();
+        await _pumpFrames(tester);
+
+        expect(albums.calls.where((r) => r == _ytmRef), hasLength(2));
+        expect(find.byType(ErrorState), findsNothing);
+        expect(find.text('Live Album'), findsWidgets);
       });
 
       testWidgets('álbum sólo del servidor: se pinta con el resumen del '

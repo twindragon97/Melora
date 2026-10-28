@@ -83,6 +83,9 @@ class _AlbumScreenState extends ConsumerState<AlbumScreen> with RouteAware {
   // La sustitución de ruta ocurre una sola vez por pantalla (§4.2).
   bool _hasRedirected = false;
 
+  // Última página buena mostrada para esta referencia (C-3).
+  AlbumPage? _lastGoodPage;
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
@@ -97,6 +100,7 @@ class _AlbumScreenState extends ConsumerState<AlbumScreen> with RouteAware {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.albumRef != widget.albumRef) {
       _hasRedirected = false;
+      _lastGoodPage = null;
     }
   }
 
@@ -136,7 +140,8 @@ class _AlbumScreenState extends ConsumerState<AlbumScreen> with RouteAware {
     if (shown != null) {
       return switch (shown) {
         ExternalPageSuccess<AlbumPage>(:final page) => _fromPage(page),
-        ExternalPageFailure<AlbumPage>(:final error) => _fromError(error),
+        ExternalPageFailure<AlbumPage>(:final error) =>
+          _lastGoodPage != null ? _fromPage(_lastGoodPage!) : _fromError(error),
       };
     }
     return async is AsyncError
@@ -146,7 +151,16 @@ class _AlbumScreenState extends ConsumerState<AlbumScreen> with RouteAware {
 
   Widget _fromPage(AlbumPage page) {
     final AlbumPageHeader? header = page.album;
-    if (page.externalStatus != ExternalStatus.ok || header == null) {
+    final bool isUsable =
+        page.externalStatus == ExternalStatus.ok && header != null;
+    if (isUsable && header.canonicalRef == widget.albumRef) {
+      _lastGoodPage = page;
+    } else if (isUsable == false && _lastGoodPage != null) {
+      // Una relectura fallida (cuota, proveedor caído) no quita la página que
+      // ya se está viendo.
+      return _fromPage(_lastGoodPage!);
+    }
+    if (!isUsable) {
       return _unavailable(
         page.externalStatus == ExternalStatus.rateLimited
             ? AppStrings.externalAlbumRateLimited
