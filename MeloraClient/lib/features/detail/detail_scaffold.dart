@@ -1169,7 +1169,9 @@ Future<void> requestRealDownload(
             sessionGeneration: likedGeneration,
           );
       // La página externa de álbum sondea sus filas del catálogo con esto.
-      ref.read(catalogDownloadRequestedProvider.notifier).report(trackId);
+      ref
+          .read(catalogDownloadRequestedProvider.notifier)
+          .report(trackId, response: response);
       toast.show(_downloadResultMessageFor(response, title));
     case RequestDownloadFailure(:final code):
       toast.show(_downloadErrorMessageFor(code));
@@ -1285,6 +1287,9 @@ Future<void> _cancelRealDownload(
       // usuario (comentario de la función); el `200` de `cancel` es lo que
       // confirma que la petición se mandó y el servidor la procesó. Entre
       // los dos, y solo entre los dos, el toast puede decir "cancelado".
+      ref
+          .read(catalogDownloadRequestedProvider.notifier)
+          .reportCancelled(trackId);
       toast.show(AppStrings.downloadCancelled);
     case CancelDownloadFailure(:final code):
       toast.show(_cancelErrorMessageFor(code));

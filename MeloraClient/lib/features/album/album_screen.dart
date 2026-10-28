@@ -22,6 +22,7 @@ import '../../app/theme/melora_shell.dart';
 import '../../data/api/album_page.dart';
 import '../../data/api/bulk_downloads_repository.dart'
     show BulkSource, BulkSourceKind;
+import '../../data/api/downloads_responses.dart' show RequestDownloadResponse;
 import '../../data/api/catalog_responses.dart'
     show DownloadSummaryResponse, TrackListItemResponse;
 import '../../data/api/external_page_repository.dart';
@@ -29,6 +30,7 @@ import '../../data/api/search_responses.dart';
 import '../../domain/playback_context.dart';
 import '../../domain/track.dart' show Availability;
 import '../../domain/track_list.dart';
+import '../../domain/user.dart' show Permission;
 import '../../state/external_album_bulk.dart';
 import '../../state/external_album_live_rows.dart';
 import '../../state/external_page_providers.dart';
@@ -36,6 +38,7 @@ import '../../state/library_saves_controller.dart';
 import '../../state/polling_lifecycle.dart';
 import '../../state/server_catalog_controller.dart'
     show trackListItemFromResponse;
+import '../../state/session_controller.dart';
 import '../../ui/empty_state.dart';
 import '../../ui/error_state.dart';
 import '../../ui/strings/app_strings.dart';
@@ -49,6 +52,15 @@ import 'album_row_items.dart';
 import '../search/external_track_item.dart';
 
 const String _youtubeMusicRefPrefix = 'ytm:';
+
+/// Lo que el servidor contestó a Download o Cancelar sobre una fila de esta
+/// pantalla, pintado al momento. [response] nulo es una cancelación; [from] es
+/// la disponibilidad de antes de la primera acción, para mover el resumen.
+typedef _AppliedDownloadResult = ({
+  Availability from,
+  Availability to,
+  RequestDownloadResponse? response,
+});
 
 class AlbumScreen extends ConsumerStatefulWidget {
   const AlbumScreen({required this.albumRef, super.key});
@@ -189,6 +201,16 @@ class _Loaded extends ConsumerStatefulWidget {
 class _LoadedState extends ConsumerState<_Loaded> with WidgetsBindingObserver {
   late final ListHeaderRefresh _headerRefresh;
 
+  /// Resultado de Download/Cancelar por `track_id` (ui-feedback: la fila
+  /// responde sin esperar al canal ni a otra lectura). Por pantalla y sobre la
+  /// página: se descarta cuando llega una página o una consulta de filas nueva,
+  /// que ya traen ese estado, y el almacén de descargas se superpone después.
+  final Map<String, _AppliedDownloadResult> _applied =
+      <String, _AppliedDownloadResult>{};
+
+  /// Las filas que se pintan ahora, para saber de qué estado parte cada acción.
+  List<TrackListItem> _shownItems = const <TrackListItem>[];
+
   AlbumPageHeader get header => widget.header;
   AlbumPage get page => widget.page;
 
@@ -249,7 +271,47 @@ class _LoadedState extends ConsumerState<_Loaded> with WidgetsBindingObserver {
   @override
   void didUpdateWidget(_Loaded oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.page, widget.page)) {
+      _applied.clear();
+    }
     _watchRows();
+  }
+
+  void _onCatalogDownloadResult(CatalogDownloadRequest? request) {
+    if (request == null) {
+      return;
+    }
+    final TrackListItem? shown = _shownItems
+        .where((TrackListItem item) => item.track.id == request.trackId)
+        .firstOrNull;
+    if (shown == null) {
+      return;
+    }
+    final RequestDownloadResponse? response = request.response;
+    if (response == null && !request.wasCancelled) {
+      return;
+    }
+    setState(() {
+      _applied[request.trackId] = (
+        from: _applied[request.trackId]?.from ?? shown.availability,
+        to: response?.rowAvailability ?? Availability.notAvailable,
+        response: response,
+      );
+    });
+  }
+
+  TrackListItem _withAppliedResult(TrackListItem item) {
+    final _AppliedDownloadResult? applied = _applied[item.track.id];
+    if (applied == null) {
+      return item;
+    }
+    final Set<Permission> permissions = ref
+        .read(sessionControllerProvider)
+        .permissions;
+    final RequestDownloadResponse? response = applied.response;
+    return response == null
+        ? albumItemAfterCancel(item, permissions)
+        : albumItemAfterDownload(item, response, permissions);
   }
 
   void _watchRows() => _liveRows?.watch(
@@ -304,20 +366,33 @@ class _LoadedState extends ConsumerState<_Loaded> with WidgetsBindingObserver {
     final Map<String, TrackListItemResponse> found = browseId == null
         ? const <String, TrackListItemResponse>{}
         : ref.watch(externalAlbumLiveRowsProvider(browseId));
+    if (browseId != null) {
+      ref.listen<Map<String, TrackListItemResponse>>(
+        externalAlbumLiveRowsProvider(browseId),
+        (_, _) => _applied.clear(),
+      );
+    }
+    ref.listen<CatalogDownloadRequest?>(
+      catalogDownloadRequestedProvider,
+      (_, CatalogDownloadRequest? next) => _onCatalogDownloadResult(next),
+    );
     final bool isSaved = _watchIsSaved();
-    final List<TrackListItem> items = watchDownloadOverlay(ref, <TrackListItem>[
-      for (final ExternalPageTrack track in page.items)
-        switch (track) {
-          ExternalPageTrackOnServer(:final row) => albumOnServerItem(
-            row,
-            found,
-          ),
-          ExternalPageTrackFromProvider(:final row) => albumProviderItem(
-            row,
-            found,
-          ),
-        },
-    ]);
+    // El resultado aplicado va antes del almacén: si éste tiene un estado más
+    // reciente, manda.
+    final List<TrackListItem> items = _shownItems =
+        watchDownloadOverlay(ref, <TrackListItem>[
+          for (final ExternalPageTrack track in page.items)
+            _withAppliedResult(switch (track) {
+              ExternalPageTrackOnServer(:final row) => albumOnServerItem(
+                row,
+                found,
+              ),
+              ExternalPageTrackFromProvider(:final row) => albumProviderItem(
+                row,
+                found,
+              ),
+            }),
+        ]);
     final Set<String> inertIds = <String>{
       for (final ExternalPageTrack track in page.items)
         if (track is ExternalPageTrackFromProvider &&
@@ -407,17 +482,34 @@ class _LoadedState extends ConsumerState<_Loaded> with WidgetsBindingObserver {
     if (server == null) {
       return TrackListDownloadSummary.from(items);
     }
+    // Las acciones aplicadas al momento mueven los contadores del servidor.
+    TrackListDownloadSummary counted = TrackListDownloadSummary(
+      total: server.total,
+      available: server.available,
+      downloading: server.downloading,
+      queued: server.queued,
+      needsPick: server.needsPick,
+      failed: server.failed,
+      cancelled: server.cancelled,
+    );
+    for (final _AppliedDownloadResult applied in _applied.values) {
+      counted = summaryAfterAvailabilityChange(
+        summary: counted,
+        from: applied.from,
+        to: applied.to,
+      );
+    }
     final int matching = items
         .where((TrackListItem i) => i.availability == Availability.matching)
         .length;
     return TrackListDownloadSummary(
-      total: server.total,
-      available: server.available,
-      downloading: server.downloading,
-      queued: max(0, server.queued - matching),
-      needsPick: server.needsPick,
-      failed: server.failed,
-      cancelled: server.cancelled,
+      total: counted.total,
+      available: counted.available,
+      downloading: counted.downloading,
+      queued: max(0, counted.queued - matching),
+      needsPick: counted.needsPick,
+      failed: counted.failed,
+      cancelled: counted.cancelled,
       matching: matching,
     );
   }

@@ -23,6 +23,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../data/api/catalog_responses.dart' show TrackListItemResponse;
+import '../data/api/downloads_responses.dart' show RequestDownloadResponse;
 import '../data/api/external_page_repository.dart';
 import '../data/api/response_artworks.dart' show artworksOfTrackRow;
 import '../data/api/active_bulk.dart' show ActiveBulk;
@@ -32,16 +33,37 @@ import 'external_download_controller.dart';
 import 'artwork_store.dart';
 import 'session_controller.dart';
 
-/// Una descarga por el camino del catálogo aceptada por el servidor. El número
-/// distingue dos peticiones seguidas de la misma pista.
-typedef CatalogDownloadRequest = ({int sequence, String trackId});
+/// Una descarga por el camino del catálogo aceptada por el servidor, o una
+/// cancelación confirmada. El número distingue dos avisos seguidos de la misma
+/// pista. [response] es lo que contestó el servidor al pedirla (para pintar la
+/// fila al momento); [wasCancelled] marca que fue una cancelación.
+typedef CatalogDownloadRequest = ({
+  int sequence,
+  String trackId,
+  RequestDownloadResponse? response,
+  bool wasCancelled,
+});
 
 class CatalogDownloadRequested extends Notifier<CatalogDownloadRequest?> {
   @override
   CatalogDownloadRequest? build() => null;
 
-  void report(String trackId) {
-    state = (sequence: (state?.sequence ?? 0) + 1, trackId: trackId);
+  void report(String trackId, {RequestDownloadResponse? response}) {
+    state = (
+      sequence: (state?.sequence ?? 0) + 1,
+      trackId: trackId,
+      response: response,
+      wasCancelled: false,
+    );
+  }
+
+  void reportCancelled(String trackId) {
+    state = (
+      sequence: (state?.sequence ?? 0) + 1,
+      trackId: trackId,
+      response: null,
+      wasCancelled: true,
+    );
   }
 }
 
@@ -106,7 +128,8 @@ class ExternalAlbumLiveRows
       // consulta: sólo cuando cambia el lote o su vigencia.
       final bool changed =
           previous?.id != next?.id ||
-          (previous?.state.isActive ?? false) != (next?.state.isActive ?? false);
+          (previous?.state.isActive ?? false) !=
+              (next?.state.isActive ?? false);
       if (next != null && changed) {
         unawaited(_lookup());
       }
