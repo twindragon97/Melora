@@ -178,7 +178,8 @@ final albumPageProvider = FutureProvider.autoDispose
 /// Orden en que se pidieron las páginas de álbum: una pantalla compara el de la
 /// página que le llega con el que había al aplicar una acción suya, para no
 /// deshacerla con una página pedida antes (ui-feedback, regla 3).
-int albumPagesRequested = 0;
+int _albumPagesRequested = 0;
+int get albumPagesRequested => _albumPagesRequested;
 final Expando<int> _albumPageRequestOrder = Expando<int>('albumPageRequest');
 
 /// Orden de petición de [page]; una página que no pasó por el proveedor se trata
@@ -199,7 +200,7 @@ Future<ExternalPageResult<AlbumPage>> _readAlbumPage(
     librarySavesControllerProvider.notifier,
   );
   final ServerReadTicket ticket = saves.beginServerRead();
-  final int order = ++albumPagesRequested;
+  final int order = ++_albumPagesRequested;
   final ExternalPageResult<AlbumPage> result = await ref
       .read(albumRepositoryProvider)
       .page(baseUrl: baseUrl, ref: albumRef);

@@ -86,6 +86,14 @@ class _AlbumScreenState extends ConsumerState<AlbumScreen> with RouteAware {
   // Última página buena mostrada para esta referencia (C-3).
   AlbumPage? _lastGoodPage;
 
+  // Usuario de esa página: trae datos por usuario (guardado, lote), así que no
+  // se enseña a otro si su propia lectura falla.
+  String? _lastGoodUserId;
+
+  // Usuario con el que la lectura quedó resuelta por última vez: el valor que
+  // conserva una relectura en curso es de ese usuario, no del actual.
+  String? _settledUserId;
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
@@ -131,11 +139,24 @@ class _AlbumScreenState extends ConsumerState<AlbumScreen> with RouteAware {
 
   @override
   Widget build(BuildContext context) {
+    final String? userId = ref.watch(
+      sessionControllerProvider.select((SessionState s) => s.user?.id),
+    );
+    if (userId != _lastGoodUserId) {
+      _lastGoodPage = null;
+      _lastGoodUserId = userId;
+    }
     final AsyncValue<ExternalPageResult<AlbumPage>> async = ref.watch(
       albumPageProvider(widget.albumRef),
     );
     // Una relectura (descargar todo, volver a la pantalla) conserva la página
     // anterior mientras llega la nueva: sin parpadeo de carga.
+    if (!async.isLoading) {
+      _settledUserId = userId;
+    }
+    if (async.isLoading && _settledUserId != userId) {
+      return const CatalogDetailLoadingView();
+    }
     final ExternalPageResult<AlbumPage>? shown = async.value;
     if (shown != null) {
       return switch (shown) {
@@ -324,13 +345,23 @@ class _LoadedState extends ConsumerState<_Loaded> with WidgetsBindingObserver {
       // esta misma acción: su escucha se registró antes que la de esta
       // pantalla, y una prueba lo fija. Esa consulta es posterior a la acción.
       _applied[request.trackId] = (
-        lookupsRequested: _liveRows?.lookupsRequested ?? 0,
+        lookupsRequested: _lookupsRequestedFor(request.trackId),
         pagesRequested: albumPagesRequested,
         from: _applied[request.trackId]?.from ?? shown.availability,
         to: response?.rowAvailability ?? Availability.notAvailable,
         response: response,
       );
     });
+  }
+
+  // Si el almacén no vigila esa pista no pidió consulta alguna por la acción: la
+  // que cuenta como posterior es la que ella provoque, no una ya en vuelo.
+  int _lookupsRequestedFor(String trackId) {
+    final ExternalAlbumLiveRows? liveRows = _liveRows;
+    if (liveRows == null) {
+      return 0;
+    }
+    return liveRows.lookupsRequested + (liveRows.watchesTrack(trackId) ? 0 : 1);
   }
 
   TrackListItem _withAppliedResult(TrackListItem item) {

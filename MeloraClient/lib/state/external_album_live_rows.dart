@@ -173,6 +173,10 @@ class ExternalAlbumLiveRows
       _catalogTrackIds.contains(trackId) ||
       state.values.any((TrackListItemResponse row) => row.track.id == trackId);
 
+  /// Si [trackId] es una fila que este almacén consulta (y por tanto una acción
+  /// sobre ella provoca una consulta suya).
+  bool watchesTrack(String trackId) => _isCatalogDownload(trackId);
+
   void pause() {
     _isPaused = true;
   }
