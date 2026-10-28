@@ -4339,3 +4339,12 @@ bueno, se aborda (quitar la petición del cliente y retirar la ruta y la tabla `
 El owner prueba el paquete `docs/quality/saved-albums-test-package.md`: *«esta última batería de pruebas está todo
 bien o eso creo»*. Pide seguir con D-265 (una sola lista en la Biblioteca). El APROBADO de la corrección se pide tras
 D-265, con su re-cierre (revisión y auditoría del diff nuevo).
+
+### D-267 · Repaso del objetivo de la corrección: se queda como está (2026-10-28, decidida)
+
+El owner repasa qué buscaba (que el servidor guarde los álbumes para no volver a pedirlos a YouTube Music, una sola
+vista rellenada por el servidor, y comprobar cambios en los guardados) y confirma el diseño implementado:
+- **Sólo se copia lo que alguien guarda** (D-257/D-263), no cualquier álbum que se abra.
+- **La comprobación de cambios salta al abrir una copia de más de 30 días** (D-257.3, spec §3.3), en segundo plano y
+  con su tope de lecturas por hora; no hay tarea periódica sobre todos los guardados.
+Queda pendiente sólo D-265 (una sola lista en la Biblioteca), por aclarar con el owner antes de empezar.
