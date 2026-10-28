@@ -4371,3 +4371,17 @@ auditado. Paquetes: `docs/quality/saved-albums-test-package.md` y la prueba cort
 Tras el APROBADO de la corrección de álbumes guardados, el owner elige **M16** (progreso individual y de lote, según
 `docs/implementation-plan.md`), requisito de M28. Primer paso: medir qué cubren ya M15 y M19 antes de especificar, y
 aclarar con el owner qué falta antes de programar nada.
+
+### D-271 · Alcance de M16 (2026-10-28, decidida)
+
+Sobre `docs/discovery/m16-progress-inventory.md`, el owner elige las recomendaciones:
+1. **Progreso de lote = como el diseño:** sólo los contadores del recuadro de estado, ya hechos (se verifican en vivo).
+2. **«Server free space» sólo para Owner y Admin** (dato de administración).
+3. **«Speed» en escritorio = suma de la velocidad de mis descargas en curso**; «—» si no hay o están en pausa. «Failed»
+   se queda como quinta tarjeta.
+4. **Aviso al terminar:** uno por descarga suelta y uno solo por lote, en móvil y escritorio (propuesta propia; el
+   prototipo sólo lo tiene en móvil y por pista).
+5. **Barra de progreso en Downloads de escritorio sólo en las filas que descargan** (desvío del prototipo, que la
+   pinta también a 0 % en cola o fallidas).
+Decisiones técnicas del orquestador: velocidad y ETA las calcula el servidor con los deltas de progreso (ADR-0005
+§11), no las cifras de yt-dlp; los formatos de texto distintos de móvil y escritorio se mantienen 1:1 con el diseño.
