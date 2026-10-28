@@ -4429,3 +4429,9 @@ recomendaciones:
 6. **Mixes:** fuera de M28 (llegan con M23).
 Decisión técnica del orquestador, a recoger en enmienda de ADR-0007 §6: el **servidor elige** hasta 4 carátulas al leer
 la playlist y el **cliente las coloca** en 2×2 (opción B del inventario), sin imagen compuesta ni migración.
+
+### D-278 · Especificación de M28 aprobada (2026-10-28, decidida)
+
+El owner aprueba `docs/specifications/m28-mosaics.md` (`82eb9aed`) tal cual, incluida la decisión [DM-2] del
+arquitecto: una carátula `pending` con BlurHash cuenta como válida para el mosaico. Empieza la implementación por
+piezas (§7): servidor S1→S2a→S2b→T1 y cliente C1a→C1b→C2→C3a→C3b→C3c→C4, solapables entre sí.
