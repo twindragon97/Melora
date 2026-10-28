@@ -319,6 +319,7 @@ class _PlaylistsState extends ConsumerState<_Playlists> {
                     size: size,
                     radius: BorderRadius.circular(13),
                     initialsFontSize: 30,
+                    decorative: true,
                   ),
                   title: playlist.name,
                   subtitle: AppStrings.playlistTrackCountLabel(

@@ -89,7 +89,7 @@ class PlaylistCard extends StatelessWidget {
                       size: size,
                       radius: BorderRadius.zero,
                       gloss: CoverGloss.none,
-                      semanticLabel: title,
+                      decorative: true,
                     ),
                   const DecoratedBox(
                     decoration: BoxDecoration(
@@ -148,6 +148,7 @@ class PlaylistCard extends StatelessWidget {
                   size: 48,
                   radius: BorderRadius.circular(14),
                   initialsFontSize: 15,
+                  decorative: true,
                 ),
                 const SizedBox(width: 14),
                 Expanded(

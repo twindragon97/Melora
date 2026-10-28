@@ -1572,6 +1572,7 @@ Future<void> _openAddToPlaylistSheet(
               radius: BorderRadius.circular(12),
               initialsFontSize: 14,
               gloss: CoverGloss.none,
+              decorative: true,
             ),
             onTap: () {
               closeMeloraSheet(context);

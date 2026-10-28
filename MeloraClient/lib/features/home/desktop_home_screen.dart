@@ -282,6 +282,7 @@ class _ShortcutsState extends ConsumerState<_Shortcuts> {
             size: 48,
             radius: BorderRadius.circular(9),
             initialsFontSize: 14,
+            decorative: true,
             gloss: CoverGloss.none,
           ),
           title: playlist.name,
@@ -687,6 +688,7 @@ class _RecentTile extends StatelessWidget {
                             size: constraints.maxWidth,
                             radius: BorderRadius.circular(13),
                             initialsFontSize: 28,
+                            decorative: true,
                           )
                         : artworkId == null
                         ? ArtworkImage(

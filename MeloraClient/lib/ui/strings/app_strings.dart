@@ -381,6 +381,8 @@ abstract final class AppStrings {
   static const String searchArtists = 'Artists';
   static const String searchAlbums = 'Albums';
   static String searchResultsFor(String query) => 'Results for “$query”';
+  static String playlistCoverLabel(String playlistName) =>
+      'Cover of $playlistName';
   static const String searchExternalUnavailable =
       'Search outside your server is unavailable right now. What is already on '
       'your server is shown above.';

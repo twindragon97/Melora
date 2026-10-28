@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../app/theme/app_gradients.dart';
 import 'artwork_image.dart';
+import 'strings/app_strings.dart';
 
 /// Portada de una playlist: mosaico 2x2 con cuatro carátulas, una sola a
 /// tamaño completo, o el degradado con iniciales de siempre (m28 §4.2).
@@ -18,6 +19,7 @@ class PlaylistCover extends StatelessWidget {
     this.initialsFontSize,
     this.gloss = CoverGloss.cover,
     this.semanticLabel,
+    this.decorative = false,
     super.key,
   });
 
@@ -34,7 +36,14 @@ class PlaylistCover extends StatelessWidget {
   final CoverGloss gloss;
   final String? semanticLabel;
 
+  /// Sin nodo semántico: para donde el nombre ya está visible al lado y el
+  /// lector lo diría dos veces.
+  final bool decorative;
+
   static const int mosaicTileCount = 4;
+
+  /// Clave que `AppGradients.cover` no conoce: da el degradado por defecto.
+  static const String coverMixKey = 'mix';
 
   @override
   Widget build(BuildContext context) {
@@ -47,20 +56,19 @@ class PlaylistCover extends StatelessWidget {
       key: ValueKey<String>(_compositionKey()),
       child: _composition(),
     );
+    final Widget sized = SizedBox(
+      width: size,
+      height: size,
+      child: reduceMotion
+          ? composition
+          : AnimatedSwitcher(duration: artworkFadeDuration, child: composition),
+    );
+    if (decorative) return ExcludeSemantics(child: sized);
     return Semantics(
-      label: semanticLabel ?? 'Portada de $fallbackLabel',
+      label: semanticLabel ?? AppStrings.playlistCoverLabel(fallbackLabel),
       image: true,
       excludeSemantics: true,
-      child: SizedBox(
-        width: size,
-        height: size,
-        child: reduceMotion
-            ? composition
-            : AnimatedSwitcher(
-                duration: artworkFadeDuration,
-                child: composition,
-              ),
-      ),
+      child: sized,
     );
   }
 
@@ -105,6 +113,13 @@ class PlaylistCover extends StatelessWidget {
         child: Stack(
           fit: StackFit.expand,
           children: <Widget>[
+            // Una costura entre celdas fraccionarias sale del color de la
+            // playlist y no del fondo de la pantalla.
+            DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: AppGradients.cover(gradientKey ?? coverMixKey),
+              ),
+            ),
             Column(
               children: <Widget>[
                 for (int row = 0; row < 2; row++)

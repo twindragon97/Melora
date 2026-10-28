@@ -4,7 +4,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:melora_client/ui/artwork_image.dart';
+import 'package:melora_client/ui/playlist_card.dart';
 import 'package:melora_client/ui/playlist_cover.dart';
+import 'package:melora_client/ui/strings/app_strings.dart';
 
 const double _size = 100;
 
@@ -12,6 +14,7 @@ Widget _host(
   List<String> tiles, {
   bool disableAnimations = false,
   CoverGloss gloss = CoverGloss.cover,
+  bool decorative = false,
 }) {
   return ProviderScope(
     child: MaterialApp(
@@ -26,6 +29,7 @@ Widget _host(
               size: _size,
               radius: BorderRadius.circular(12),
               gloss: gloss,
+              decorative: decorative,
             ),
           ),
         ),
@@ -117,8 +121,49 @@ void main() {
     final SemanticsHandle handle = tester.ensureSemantics();
     await tester.pumpWidget(_host(<String>['a', 'b', 'c', 'd']));
 
-    expect(find.bySemanticsLabel('Portada de Road Trip'), findsOneWidget);
+    expect(
+      find.bySemanticsLabel(AppStrings.playlistCoverLabel('Road Trip')),
+      findsOneWidget,
+    );
     expect(find.bySemanticsLabel(RegExp('.+')), findsOneWidget);
+    handle.dispose();
+  });
+
+  testWidgets('decorativa: ningun nodo semantico para la portada', (
+    WidgetTester tester,
+  ) async {
+    final SemanticsHandle handle = tester.ensureSemantics();
+    await tester.pumpWidget(
+      _host(<String>['a', 'b', 'c', 'd'], decorative: true),
+    );
+
+    expect(find.bySemanticsLabel(RegExp('.+')), findsNothing);
+    handle.dispose();
+  });
+
+  testWidgets('tarjeta de rejilla: el titulo se anuncia una sola vez', (
+    WidgetTester tester,
+  ) async {
+    final SemanticsHandle handle = tester.ensureSemantics();
+    await tester.pumpWidget(
+      ProviderScope(
+        child: MaterialApp(
+          home: Scaffold(
+            body: PlaylistCard(
+              title: 'Road Trip',
+              gradientKey: 'g1',
+              tiles: const <String>['a', 'b', 'c', 'd'],
+              onTap: () {},
+            ),
+          ),
+        ),
+      ),
+    );
+
+    // La tarjeta fusiona sus nodos: se cuentan las apariciones del titulo en
+    // la etiqueta fusionada.
+    final String label = tester.getSemantics(find.byType(PlaylistCard)).label;
+    expect('Road Trip'.allMatches(label), hasLength(1), reason: label);
     handle.dispose();
   });
 

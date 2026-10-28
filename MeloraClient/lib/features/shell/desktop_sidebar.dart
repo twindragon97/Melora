@@ -279,6 +279,7 @@ class _SidebarPlaylist extends StatelessWidget {
               size: 30,
               radius: BorderRadius.circular(8),
               initialsFontSize: 10.5,
+              decorative: true,
               gloss: CoverGloss.none,
             ),
             const SizedBox(width: 10),
