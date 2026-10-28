@@ -23,6 +23,7 @@ import '../../domain/track_list.dart';
 import '../../state/playback_controller.dart';
 import '../../state/playlist_view_sort.dart';
 import '../../ui/artwork_image.dart';
+import '../../ui/playlist_cover.dart';
 import '../../ui/empty_state.dart';
 import '../../ui/hoverable.dart';
 import '../../ui/rotation_highlight.dart';
@@ -42,6 +43,7 @@ class DesktopDetailView extends ConsumerWidget {
     required this.meta,
     required this.coverArtwork,
     this.coverArtworkId,
+    this.coverTiles,
     required this.coverGradientKey,
     required this.coverInitials,
     required this.circleCover,
@@ -86,6 +88,9 @@ class DesktopDetailView extends ConsumerWidget {
 
   /// Carátula del servidor; ver `DetailScaffold.coverArtworkId`.
   final String? coverArtworkId;
+
+  /// Ver `DetailScaffold.coverTiles`.
+  final List<String>? coverTiles;
   final String? coverGradientKey;
   final String? coverInitials;
   final bool circleCover;
@@ -189,7 +194,16 @@ class DesktopDetailView extends ConsumerWidget {
       children: <Widget>[
         _Hero(
           tint: AppGradients.coverTint(gradientKey),
-          cover: coverArtworkId == null
+          cover: coverTiles != null
+              ? PlaylistCover(
+                  tiles: coverTiles!,
+                  fallbackLabel: list.title,
+                  gradientKey: coverGradientKey,
+                  size: 196,
+                  radius: BorderRadius.circular(18),
+                  initialsFontSize: 58,
+                )
+              : coverArtworkId == null
               ? ArtworkImage(
                   artwork: coverArtwork,
                   gradientKey: coverGradientKey,

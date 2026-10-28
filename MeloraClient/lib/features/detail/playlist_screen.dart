@@ -26,6 +26,7 @@ import '../../data/api/bulk_downloads_repository.dart'
     show BulkSource, BulkSourceKind;
 import '../../data/api/playlists_repository.dart';
 import '../../domain/playback_context.dart';
+import '../../domain/server_artwork.dart';
 import '../../domain/track_list.dart';
 import '../../mock/mock_catalog.dart' as mock_catalog;
 import '../../mock/mock_mixes.dart' as mock_mixes;
@@ -187,6 +188,9 @@ class _PlaylistScreenState extends ConsumerState<PlaylistScreen> {
       meta: description == null || description.isEmpty
           ? counts
           : '$counts\n$description',
+      coverTiles: <String>[
+        for (final ServerArtwork tile in playlist.artworkTiles) tile.artworkId,
+      ],
       coverGradientKey: mock_catalog.coverGradientForList(playlist.id),
       playbackContext: PlaybackContext.playlist(playlist.id),
       // «Drag to reprioritise» no aplica hasta M14.

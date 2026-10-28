@@ -46,6 +46,7 @@ import '../../state/queue_controller.dart';
 import '../../state/session_controller.dart';
 import '../../state/toast_controller.dart';
 import '../../ui/artwork_image.dart';
+import '../../ui/playlist_cover.dart';
 import '../../ui/button_size.dart';
 import '../../ui/empty_state.dart';
 import '../../ui/melora_sheet.dart';
@@ -181,6 +182,7 @@ class DetailScaffold extends ConsumerWidget {
     required this.meta,
     this.coverArtwork,
     this.coverArtworkId,
+    this.coverTiles,
     this.coverGradientKey,
     this.coverInitials,
     this.circleCover = false,
@@ -249,6 +251,10 @@ class DetailScaffold extends ConsumerWidget {
   /// Carátula del servidor: si viene, la portada se pinta con
   /// `ArtworkImage.server` y [coverArtwork] solo aporta el degradado.
   final String? coverArtworkId;
+
+  /// M28: ids de las teselas de una playlist (0, 1 o 4). Si no es null, la
+  /// portada es un `PlaylistCover` y [coverArtworkId] se ignora.
+  final List<String>? coverTiles;
   final String? coverGradientKey;
   final String? coverInitials;
 
@@ -301,6 +307,7 @@ class DetailScaffold extends ConsumerWidget {
         meta: meta,
         coverArtwork: coverArtwork,
         coverArtworkId: coverArtworkId,
+        coverTiles: coverTiles,
         coverGradientKey: coverGradientKey,
         coverInitials: coverInitials,
         circleCover: circleCover,
@@ -332,7 +339,16 @@ class DetailScaffold extends ConsumerWidget {
           _Hero(
             topInset: topInset,
             tint: AppGradients.coverTint(gradientKey),
-            cover: coverArtworkId == null
+            cover: coverTiles != null
+                ? PlaylistCover(
+                    tiles: coverTiles!,
+                    fallbackLabel: list.title,
+                    gradientKey: coverGradientKey,
+                    size: 128,
+                    radius: BorderRadius.circular(18),
+                    initialsFontSize: 36,
+                  )
+                : coverArtworkId == null
                 ? ArtworkImage(
                     artwork: coverArtwork,
                     gradientKey: coverGradientKey,
