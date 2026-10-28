@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import asyncio
 import uuid
-from datetime import datetime, timezone
 from typing import Any
 
 import pytest
@@ -228,69 +227,10 @@ async def test_save_existing_is_idempotent(
     user_b = await _user(owner_engine)
     imported = await _save(app_engine, user_a, _plan("n"))
     first = await save_existing(
-        app_engine, user_id=user_b, album_id=imported.album_id, browse_id=_plan("n").browse_id
+        app_engine, user_id=user_b, album_id=imported.album_id
     )
     second = await save_existing(
-        app_engine, user_id=user_b, album_id=imported.album_id, browse_id=_plan("n").browse_id
+        app_engine, user_id=user_b, album_id=imported.album_id
     )
     assert first.saved_at == second.saved_at
     assert await _saved_count(owner_engine, user_b) == 1
-
-
-_LEGACY_SAVED_AT = datetime(2026, 1, 1, tzinfo=timezone.utc)
-
-
-async def _seed_legacy(owner_engine: AsyncEngine, user_id: uuid.UUID, browse_id: str) -> None:  # noqa: F811
-    async with owner_engine.begin() as connection:
-        await connection.execute(
-            text(
-                "INSERT INTO saved_external_album (id, user_id, provider, browse_id, title, "
-                "saved_at) VALUES (gen_random_uuid(), :u, 'youtube_music', :b, 'Heredado', :s)"
-            ),
-            {"u": user_id, "b": browse_id, "s": _LEGACY_SAVED_AT},
-        )
-
-
-async def _assert_legacy_absorbed(
-    owner_engine: AsyncEngine, user_id: uuid.UUID, album_id: uuid.UUID, saved_at: datetime  # noqa: F811
-) -> None:
-    legacy = await _rows(
-        owner_engine, "SELECT count(*) FROM saved_external_album WHERE user_id = :u", u=user_id
-    )
-    assert legacy[0][0] == 0
-    kept = await _rows(
-        owner_engine,
-        "SELECT saved_at FROM saved_album WHERE user_id = :u AND album_id = :a",
-        u=user_id,
-        a=album_id,
-    )
-    assert [row[0] for row in kept] == [_LEGACY_SAVED_AT]
-    assert saved_at == _LEGACY_SAVED_AT
-
-
-async def test_save_existing_absorbs_the_legacy_row_keeping_its_date(
-    app_engine: AsyncEngine, owner_engine: AsyncEngine  # noqa: F811
-) -> None:
-    user_a = await _user(owner_engine)
-    user_b = await _user(owner_engine)
-    plan = _plan("p")
-    imported = await _save(app_engine, user_a, plan)
-    await _seed_legacy(owner_engine, user_b, plan.browse_id)
-
-    result = await save_existing(
-        app_engine, user_id=user_b, album_id=imported.album_id, browse_id=plan.browse_id
-    )
-
-    await _assert_legacy_absorbed(owner_engine, user_b, imported.album_id, result.saved_at)
-
-
-async def test_import_and_save_absorbs_the_legacy_row_keeping_its_date(
-    app_engine: AsyncEngine, owner_engine: AsyncEngine  # noqa: F811
-) -> None:
-    user = await _user(owner_engine)
-    plan = _plan("q")
-    await _seed_legacy(owner_engine, user, plan.browse_id)
-
-    result = await _save(app_engine, user, plan)
-
-    await _assert_legacy_absorbed(owner_engine, user, result.album_id, result.saved_at)

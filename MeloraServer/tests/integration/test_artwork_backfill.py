@@ -164,22 +164,15 @@ async def _user_id(owner_engine: AsyncEngine, settings: Settings) -> uuid.UUID: 
 
 async def _external_row(
     owner_engine: AsyncEngine,  # noqa: F811
-    entity: BackfillEntity,
     user_id: uuid.UUID,
     browse_id: str,
     artwork_id: uuid.UUID | None = None,
 ) -> uuid.UUID:
     row_id = uuid.uuid4()
-    if entity is BackfillEntity.FOLLOWED_EXTERNAL_ARTIST:
-        sql = (
-            "INSERT INTO followed_external_artist (id, user_id, provider, browse_id, name, "
-            "artwork_id) VALUES (:id, :u, 'youtube_music', :b, 'Externo', :art)"
-        )
-    else:
-        sql = (
-            "INSERT INTO saved_external_album (id, user_id, provider, browse_id, title, "
-            "artwork_id) VALUES (:id, :u, 'youtube_music', :b, 'Disco', :art)"
-        )
+    sql = (
+        "INSERT INTO followed_external_artist (id, user_id, provider, browse_id, name, "
+        "artwork_id) VALUES (:id, :u, 'youtube_music', :b, 'Externo', :art)"
+    )
     async with owner_engine.begin() as connection:
         await connection.execute(
             text(sql), {"id": row_id, "u": user_id, "b": browse_id, "art": artwork_id}
@@ -307,10 +300,7 @@ async def test_cada_tipo_rellena_su_fila_real_y_deja_en_paz_la_que_ya_tiene_car�
     track = await _track_with_video(owner_engine, "PISTAVIDEO1")
     artist = await _artist_with_channel(owner_engine, "UCartistaCANAL0000001")
     followed = await _external_row(
-        owner_engine, BackfillEntity.FOLLOWED_EXTERNAL_ARTIST, user_id, "UCseguidoCANAL000001"
-    )
-    album = await _external_row(
-        owner_engine, BackfillEntity.SAVED_EXTERNAL_ALBUM, user_id, "MPREb_albumGuardado"
+        owner_engine, user_id, "UCseguidoCANAL000001"
     )
     track_done = await _track_with_video(owner_engine, "PISTAVIDEO2", existing)
     queue = ArtworkBackfillQueue()
@@ -324,13 +314,6 @@ async def test_cada_tipo_rellena_su_fila_real_y_deja_en_paz_la_que_ya_tiene_car�
             "followed_external_artist",
             "UCseguidoCANAL000001",
             "artist",
-        ),
-        (
-            BackfillEntity.SAVED_EXTERNAL_ALBUM,
-            album,
-            "saved_external_album",
-            "MPREb_albumGuardado",
-            "album",
         ),
     ]
     for entity, row_id, *_ in cases:
@@ -448,10 +431,9 @@ async def test_un_429_para_diez_minutos_sin_llamadas_y_la_entidad_sigue_en_la_co
         BackfillEntity.TRACK,
         BackfillEntity.ARTIST,
         BackfillEntity.FOLLOWED_EXTERNAL_ARTIST,
-        BackfillEntity.SAVED_EXTERNAL_ALBUM,
     ],
 )
-async def test_melora_app_puede_actualizar_artwork_id_en_las_cuatro_tablas(
+async def test_melora_app_puede_actualizar_artwork_id_en_las_tres_tablas(
     entity: BackfillEntity,
     test_db_env: Settings,
     owner_engine: AsyncEngine,  # noqa: F811
@@ -464,7 +446,7 @@ async def test_melora_app_puede_actualizar_artwork_id_en_las_cuatro_tablas(
         row_id = await _artist_with_channel(owner_engine, None)
     else:
         row_id = await _external_row(
-            owner_engine, entity, await _user_id(owner_engine, test_db_env), "UCgrantCANAL00000001"
+            owner_engine, await _user_id(owner_engine, test_db_env), "UCgrantCANAL00000001"
         )
 
     async with app_engine.begin() as connection:
@@ -714,7 +696,7 @@ async def test_f27_liberar_una_atv_no_libera_a_las_demas_atv_pendientes_del_álb
 # --- 5. barrido de arranque (D-251, S-sw3) -----------------------------------------------
 
 
-async def test_el_barrido_recorre_los_cuatro_tipos_en_orden_y_sólo_lo_resoluble(
+async def test_el_barrido_recorre_los_tres_tipos_en_orden_y_sólo_lo_resoluble(
     owner_engine: AsyncEngine,  # noqa: F811
     app_engine: AsyncEngine,  # noqa: F811
     test_db_env: Settings,
@@ -726,10 +708,7 @@ async def test_el_barrido_recorre_los_cuatro_tipos_en_orden_y_sólo_lo_resoluble
     artist = await _artist_with_channel(owner_engine, "UCSWEEPARTIST")
     artist_no_channel = await _artist_with_channel(owner_engine, None)
     followed = await _external_row(
-        owner_engine, BackfillEntity.FOLLOWED_EXTERNAL_ARTIST, user_id, "UCSWEEPFOLLOW"
-    )
-    saved = await _external_row(
-        owner_engine, BackfillEntity.SAVED_EXTERNAL_ALBUM, user_id, "MPRESWEEPALBUM"
+        owner_engine, user_id, "UCSWEEPFOLLOW"
     )
     provider = _Provider()
     backfill = _backfill(app_engine, ArtworkBackfillQueue(), provider)
@@ -741,14 +720,12 @@ async def test_el_barrido_recorre_los_cuatro_tipos_en_orden_y_sólo_lo_resoluble
     assert provider.calls[2:] == [
         ("artist", "UCSWEEPARTIST"),
         ("artist", "UCSWEEPFOLLOW"),
-        ("album", "MPRESWEEPALBUM"),
     ]
     for table, row in (
         ("track", track_a),
         ("track", track_b),
         ("artist", artist),
         ("followed_external_artist", followed),
-        ("saved_external_album", saved),
     ):
         assert await _artwork_of(owner_engine, table, row) is not None
     assert await _artwork_of(owner_engine, "track", track_no_recording) is None
@@ -763,19 +740,19 @@ async def test_lo_servido_a_mitad_del_barrido_pasa_delante(
     user_id = await _user_id(owner_engine, test_db_env)
     await _track_with_video(owner_engine, "MIDTRACKA")
     await _track_with_video(owner_engine, "MIDTRACKB")
-    saved = await _external_row(
-        owner_engine, BackfillEntity.SAVED_EXTERNAL_ALBUM, user_id, "MPREMIDALBUM"
+    followed = await _external_row(
+        owner_engine, user_id, "UCMIDFOLLOW"
     )
     provider = _Provider()
     queue = ArtworkBackfillQueue()
     backfill = _backfill(app_engine, queue, provider)
 
     await _bounded(backfill.run_once())  # primera pista del barrido
-    queue.enqueue(BackfillEntity.SAVED_EXTERNAL_ALBUM, saved)
+    queue.enqueue(BackfillEntity.FOLLOWED_EXTERNAL_ARTIST, followed)
     await _bounded(backfill.run_once())
 
-    assert [call[0] for call in provider.calls] == ["song", "album"]
-    assert provider.calls[1] == ("album", "MPREMIDALBUM")
+    assert [call[0] for call in provider.calls] == ["song", "artist"]
+    assert provider.calls[1] == ("artist", "UCMIDFOLLOW")
 
 
 async def test_la_lectura_del_barrido_no_devuelve_lo_irresoluble(

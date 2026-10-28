@@ -71,7 +71,6 @@ async def test_el_resumen_cuenta_lo_del_solicitante_y_no_se_mueve_con_lo_de_otro
             "saved_albums": 0,
             "followed_artists": 0,
             "followed_external_artists": 0,
-            "saved_external_albums": 0,
         }
 
         assert (
@@ -105,7 +104,6 @@ async def test_el_resumen_cuenta_lo_del_solicitante_y_no_se_mueve_con_lo_de_otro
         "saved_albums": 1,
         "followed_artists": 1,
         "followed_external_artists": 0,
-        "saved_external_albums": 0,
     }
     assert before.status_code == 200
     assert before.json() == expected

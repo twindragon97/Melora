@@ -1,8 +1,7 @@
 """Albumes externos guardados (M10 T5; S19'; D-257) contra PostgreSQL real (`melora_ci`).
 
 Guardar un album nuevo crea su copia en el catalogo y un `saved_album` (D-257); quitarlo borra
-el `saved_album` y las filas heredadas, nunca la copia. `GET /external-albums` y el resumen
-solo listan filas heredadas (R9).
+el `saved_album`, nunca la copia.
 """
 
 from __future__ import annotations
@@ -103,20 +102,6 @@ async def _count_saves(settings: Settings) -> int:
     return (await _owner(settings, "SELECT count(*) FROM saved_album"))[0][0]
 
 
-async def _count_legacy(settings: Settings) -> int:
-    return (await _owner(settings, "SELECT count(*) FROM saved_external_album"))[0][0]
-
-
-async def _seed_legacy(settings: Settings, user_id, letter: str, minutes_ago: int = 0) -> None:
-    await _owner(
-        settings,
-        "INSERT INTO saved_external_album (id, user_id, provider, browse_id, title, artist_name, "
-        "saved_at) VALUES (gen_random_uuid(), :u, 'youtube_music', :b, 'Heredado', 'Viejo', "
-        "now() - make_interval(mins => :m))",
-        {"u": user_id, "b": _album_id(letter), "m": minutes_ago},
-    )
-
-
 async def _revoke_downloads(settings: Settings, user_id) -> None:
     await _owner(
         settings,
@@ -170,7 +155,6 @@ async def test_guardar_nuevo_crea_la_copia_y_repetir_o_otro_usuario_no_llama_al_
     assert str(album[0]) == first.json()["album_id"]
     assert tuple(album[1:]) == ("Titulo Del Proveedor", "Artista Uno")
     assert await _count_saves(test_db_env) == 2
-    assert await _count_legacy(test_db_env) == 0
 
 
 async def test_quitar_borra_el_guardado_y_conserva_la_copia(test_db_env: Settings) -> None:
@@ -185,71 +169,6 @@ async def test_quitar_borra_el_guardado_y_conserva_la_copia(test_db_env: Setting
     assert await _count_saves(test_db_env) == 0
     assert (await _owner(test_db_env, "SELECT count(*) FROM album"))[0][0] == 1
     assert (await _owner(test_db_env, "SELECT count(*) FROM album_provider_ref"))[0][0] == 1
-
-
-async def test_quitar_tambien_borra_la_fila_heredada_y_la_lista_heredada_sigue_funcionando(
-    test_db_env: Settings,
-) -> None:
-    app = _app(_Provider())
-    user_id, headers = await _session(test_db_env, app)
-    await _seed_legacy(test_db_env, user_id, "a")
-    await _seed_legacy(test_db_env, user_id, "b", minutes_ago=5)
-
-    listed = (await _call(app, "GET", _EXTERNAL, headers)).json()
-    summary = (await _call(app, "GET", _SUMMARY, headers)).json()
-    assert sorted(i["album"]["browse_id"] for i in listed["items"]) == [
-        _album_id("a"), _album_id("b")
-    ]
-    assert summary["saved_external_albums"] == 2
-
-    deleted = await _call(app, "DELETE", _EXTERNAL, headers, params={"browse_id": _album_id("a")})
-    listed = (await _call(app, "GET", _EXTERNAL, headers)).json()
-    summary = (await _call(app, "GET", _SUMMARY, headers)).json()
-
-    assert deleted.status_code == 204
-    assert [i["album"]["browse_id"] for i in listed["items"]] == [_album_id("b")]
-    assert summary["saved_external_albums"] == 1
-
-
-async def test_un_guardado_nuevo_no_aparece_en_la_lista_heredada(test_db_env: Settings) -> None:
-    app = _app(_Provider())
-    _, headers = await _session(test_db_env, app)
-    await _put(app, headers)
-
-    listed = (await _call(app, "GET", _EXTERNAL, headers)).json()
-    summary = (await _call(app, "GET", _SUMMARY, headers)).json()
-
-    assert listed["items"] == []
-    assert summary["saved_external_albums"] == 0
-
-
-async def test_la_lista_heredada_pagina_con_cursor_sin_repetir_ni_perder(
-    test_db_env: Settings,
-) -> None:
-    app = _app(_Provider())
-    user_id, headers = await _session(test_db_env, app)
-    letters = ["a", "b", "c"]
-    for minutes, letter in enumerate(letters):
-        await _seed_legacy(test_db_env, user_id, letter, minutes_ago=minutes)
-
-    page_one = (await _call(app, "GET", _EXTERNAL, headers, params={"limit": 2})).json()
-    assert len(page_one["items"]) == 2
-    assert page_one["next_cursor"] is not None
-    page_two = (
-        await _call(
-            app, "GET", _EXTERNAL, headers,
-            params={"limit": 2, "cursor": page_one["next_cursor"]},
-        )
-    ).json()
-
-    items = page_one["items"] + page_two["items"]
-    assert sorted(item["album"]["browse_id"] for item in items) == sorted(
-        _album_id(letter) for letter in letters
-    )
-    assert len(page_two["items"]) == 1
-    assert page_two["next_cursor"] is None
-    dates = [item["saved_at"] for item in items]
-    assert dates == sorted(dates, reverse=True)
 
 
 async def test_otro_usuario_no_ve_lo_guardado_pero_comparte_la_copia(
@@ -620,16 +539,16 @@ async def test_copia_sin_fetched_at_se_sirve_desde_el_proveedor(test_db_env: Set
     assert fetched_at is not None
 
 
-async def test_guardado_con_copia_es_por_usuario_y_cuenta_la_fila_heredada(
+async def test_guardado_con_copia_es_por_usuario(
     test_db_env: Settings,
 ) -> None:
     provider = _Provider({_album_id("a"): _three_positions(_album_id("a"))})
     app = _app(provider)
     _, headers_a = await _session(test_db_env, app)
     _, headers_b = await _session(test_db_env, app)
-    user_c, headers_c = await _session(test_db_env, app)
+    _, headers_c = await _session(test_db_env, app)
     await _put(app, headers_a)
-    await _seed_legacy(test_db_env, user_c, "a")
+    await _put(app, headers_c)
 
     page_a = await _copy_page(app, headers_a)
     page_b = await _copy_page(app, headers_b)

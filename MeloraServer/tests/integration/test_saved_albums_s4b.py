@@ -1,7 +1,7 @@
 """S4b (D-257): biblioteca y Recently played resuelven por `album_provider_ref` (PostgreSQL real).
 
 La copia se siembra directamente (`album` + `album_provider_ref`); el guardado y la escucha
-usan las rutas reales. Con copia la tarjeta sale del catalogo y no se lee `saved_external_album`.
+usan las rutas reales. Con copia la tarjeta sale del catalogo.
 """
 
 from __future__ import annotations
@@ -46,9 +46,6 @@ async def world(test_db_env: Settings):
         await connection.execute(text("DELETE FROM saved_album WHERE album_id = ANY(:al)"), params)
         await connection.execute(
             text("DELETE FROM album_provider_ref WHERE album_id = ANY(:al)"), params
-        )
-        await connection.execute(
-            text("DELETE FROM saved_external_album WHERE user_id = ANY(:u)"), params
         )
     await seeded.cleanup()
     async with seeded.engine.begin() as connection:
@@ -150,45 +147,6 @@ async def test_con_copia_y_caratula_se_usa_la_del_album(world: World) -> None:
     assert card["artwork"]["artwork_id"] == str(artwork)
     assert card["artwork"]["state"] == "available"
     assert card["artwork"]["url"]
-
-
-async def test_con_copia_no_se_lee_la_fila_heredada_aunque_exista(world: World) -> None:
-    legacy_artwork = await _new_artwork(world)
-    await _seed_album(world, browse_id=_ALBUM_A, artwork_id=None)
-    track = await _visible_track(world)
-    async with _client() as client:
-        user_id, headers = await _login(world, client)
-        async with world.engine.begin() as connection:
-            await connection.execute(
-                text(
-                    "INSERT INTO saved_external_album (id, user_id, provider, browse_id, title, "
-                    "artwork_id) VALUES (gen_random_uuid(), :u, 'youtube_music', :b, 'Heredado', :a)"
-                ),
-                {"u": user_id, "b": _ALBUM_A, "a": legacy_artwork},
-            )
-        await _post(client, headers, _item(track, _context(_ALBUM_A, _LISTEN_TITLE)))
-        (item,) = await _get_items(client, headers, _RECENT)
-
-    card = item["external_album"]
-    assert card["title"] == _COPY_TITLE
-    assert card["artwork"]["artwork_id"] != str(legacy_artwork)
-    assert_pending_virtual_artwork(card["artwork"])
-
-
-async def test_con_copia_y_sin_filas_heredadas_funciona(world: World) -> None:
-    """El caso de 0041: `saved_external_album` vacia."""
-    await _seed_album(world, browse_id=_ALBUM_A)
-    assert await _legacy_count(world) == 0
-
-    card = await _recent_card(world)
-
-    assert card["title"] == _COPY_TITLE
-    assert_pending_virtual_artwork(card["artwork"])
-
-
-async def _legacy_count(world: World) -> int:
-    async with world.engine.connect() as connection:
-        return (await connection.execute(text("SELECT count(*) FROM saved_external_album"))).scalar_one()
 
 
 # --- 5. Sin copia: como antes -----------------------------------------------------

@@ -45,10 +45,6 @@ async def world(test_db_env: Settings):
     await seeded.cleanup()
     async with seeded.engine.begin() as connection:
         await connection.execute(
-            text("DELETE FROM saved_external_album WHERE user_id = ANY(:u)"),
-            {"u": seeded.user_ids},
-        )
-        await connection.execute(
             text("DELETE FROM artwork WHERE id = ANY(:ids)"), {"ids": list(_ARTWORK_CREATED)}
         )
     _ARTWORK_CREATED.clear()
@@ -278,19 +274,6 @@ async def _give_track_artwork(world: World, track: uuid.UUID) -> uuid.UUID:
     return artwork_id
 
 
-async def _save_album(
-    world: World, user_id: uuid.UUID, browse_id: str, artwork_id: uuid.UUID | None
-) -> None:
-    async with world.engine.begin() as connection:
-        await connection.execute(
-            text(
-                "INSERT INTO saved_external_album (id, user_id, provider, browse_id, title, "
-                "artwork_id) VALUES (gen_random_uuid(), :u, 'youtube_music', :b, 'Guardado', :a)"
-            ),
-            {"u": user_id, "b": browse_id, "a": artwork_id},
-        )
-
-
 async def _recent_artwork(world: World, track: uuid.UUID):
     """La `artwork` de la tarjeta de `_ALBUM_A` tras una escucha de `track` de un usuario nuevo."""
     async with _client() as client:
@@ -298,34 +281,6 @@ async def _recent_artwork(world: World, track: uuid.UUID):
         await _post(client, headers, _item(track, _context(_ALBUM_A, "Disco")))
         recent = await _get_items(client, headers, _RECENT)
     return recent[0]["external_album"]["artwork"]
-
-
-async def test_album_externo_guardado_con_caratula_sale_available_con_url(world: World) -> None:
-    track = await _visible_track(world)
-    async with _client() as client:
-        user_id, headers = await _login(world, client)
-        saved_artwork = await _new_artwork(world)
-        await _save_album(world, user_id, _ALBUM_A, saved_artwork)
-        await _post(client, headers, _item(track, _context(_ALBUM_A, "Disco")))
-        recent = await _get_items(client, headers, _RECENT)
-
-    artwork = recent[0]["external_album"]["artwork"]
-    assert artwork["artwork_id"] == str(saved_artwork)
-    assert artwork["state"] == "available"
-    assert artwork["url"]
-
-
-async def test_album_externo_guardado_sin_caratula_lleva_el_virtual_de_su_fila(
-    world: World,
-) -> None:
-    track = await _visible_track(world)
-    async with _client() as client:
-        user_id, headers = await _login(world, client)
-        await _save_album(world, user_id, _ALBUM_A, None)
-        await _post(client, headers, _item(track, _context(_ALBUM_A, "Disco")))
-        recent = await _get_items(client, headers, _RECENT)
-
-    assert_pending_virtual_artwork(recent[0]["external_album"]["artwork"])
 
 
 async def test_album_externo_no_guardado_usa_la_caratula_de_la_pista_escuchada(
@@ -352,18 +307,3 @@ async def test_album_externo_sin_fila_ni_caratula_de_pista_no_acuna_un_virtual_d
     assert_pending_virtual_artwork(artwork)
     other_track = await _visible_track(world)
     assert artwork != await _recent_artwork(world, other_track)
-
-
-async def test_la_fila_guardada_de_otro_usuario_no_se_usa(world: World) -> None:
-    track = await _visible_track(world)
-    async with _client() as client:
-        owner_id, _ = await _login(world, client)
-        foreign_artwork = await _new_artwork(world)
-        await _save_album(world, owner_id, _ALBUM_A, foreign_artwork)
-        _, headers = await _login(world, client)
-        await _post(client, headers, _item(track, _context(_ALBUM_A, "Disco")))
-        recent = await _get_items(client, headers, _RECENT)
-
-    artwork = recent[0]["external_album"]["artwork"]
-    assert artwork["artwork_id"] != str(foreign_artwork)
-    assert_pending_virtual_artwork(artwork)
