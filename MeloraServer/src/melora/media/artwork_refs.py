@@ -48,6 +48,7 @@ def _link_columns(prefix: str, artwork_column: str) -> tuple[str, str]:
     select = (
         f"{prefix}s.id AS {prefix}_id, {prefix}s.state AS {prefix}_state, "
         f"{prefix}s.blurhash AS {prefix}_blurhash, "
+        f"{prefix}s.content_hash AS {prefix}_content_hash, "
         f"{prefix}s.evicted_at IS NOT NULL AS {prefix}_evicted"
     )
     join = (
@@ -69,20 +70,39 @@ _LINK_JOINS: Final = " ".join(join for _, join in _LINK_PARTS)
 
 # El álbum se elige igual que `local_track_metadata` (el más antiguo, luego por id): la
 # carátula del objeto `album` tiene que ser la del álbum que ese mismo objeto nombra.
-_SELECT_CHAINS_SQL = text(
-    f"SELECT t.id AS track_id, alb.id AS album_id, {_LINK_SELECTS} "
-    "FROM track t "
+_OLDEST_ALBUM_LATERAL: Final = (
     "LEFT JOIN LATERAL ("
     "  SELECT al.id, al.artwork_id, al.primary_artist_id "
     "  FROM album_track at JOIN album al ON al.id = at.album_id "
     "  WHERE at.track_id = t.id "
     "  ORDER BY al.release_date ASC NULLS LAST, al.id ASC LIMIT 1"
     ") alb ON TRUE "
+)
+_SELECT_CHAINS_SQL = text(
+    f"SELECT t.id AS track_id, alb.id AS album_id, {_LINK_SELECTS} "
+    "FROM track t "
+    f"{_OLDEST_ALBUM_LATERAL}"
     "LEFT JOIN artist art ON art.id = t.primary_artist_id "
     "LEFT JOIN artist alart ON alart.id = alb.primary_artist_id "
     f"{_LINK_JOINS} "
     "WHERE t.id IN :track_ids"
 ).bindparams(bindparam("track_ids", expanding=True))
+
+# Teselas del mosaico de playlists (M28 §2.1): las primeras `scan_limit` posiciones de
+# cada lista, de **este** usuario y no borrada. Misma cadena que las pistas.
+_SELECT_PLAYLIST_TILES_SQL = text(
+    f"SELECT pi.playlist_id AS playlist_id, {_LINK_SELECTS} "
+    "FROM playlist_item pi "
+    "JOIN playlist p ON p.id = pi.playlist_id "
+    "AND p.user_id = :user_id AND p.deleted_at IS NULL "
+    "JOIN track t ON t.id = pi.track_id "
+    f"{_OLDEST_ALBUM_LATERAL}"
+    "LEFT JOIN artist art ON art.id = t.primary_artist_id "
+    "LEFT JOIN artist alart ON alart.id = alb.primary_artist_id "
+    f"{_LINK_JOINS} "
+    "WHERE pi.playlist_id IN :playlist_ids AND pi.position < :scan_limit "
+    "ORDER BY pi.playlist_id, pi.position"
+).bindparams(bindparam("playlist_ids", expanding=True))
 
 # Variante con el álbum fijado: la página de un álbum nombra **ese** álbum en
 # `track.album`, y una pista de compilación puede estar en varios. Sin fijarlo, la
@@ -243,6 +263,34 @@ def chains_from_row(row: dict[str, object]) -> TrackArtworkRefs:
     )
 
 
+#: Teselas que forman un mosaico completo (M28 §2.1).
+MOSAIC_TILES: Final = 4
+
+
+def _is_tile_candidate(ref: ArtworkRef) -> bool:
+    return ref.state == "available" or (ref.state == "pending" and ref.blurhash is not None)
+
+
+def pick_tiles(pairs: Sequence[tuple[ArtworkRef, str | None] | None]) -> list[ArtworkRef]:
+    """Las teselas de una playlist, en orden, a partir de `(ref, content_hash)` por pista.
+
+    Válida: `available`, o `pending` con BlurHash. Distinta: por `content_hash` y, si no
+    lo tiene, por `artwork_id`. Con 4 distintas, 4; con 1 a 3, sólo la primera (un
+    mosaico a medias parece roto); con 0, `[]`. `None` = pista sin cadena.
+    """
+    distinct: dict[str, ArtworkRef] = {}
+    for pair in pairs:
+        if pair is None:
+            continue
+        ref, content_hash = pair
+        if not _is_tile_candidate(ref):
+            continue
+        distinct.setdefault(content_hash or str(ref.artwork_id), ref)
+        if len(distinct) == MOSAIC_TILES:
+            return list(distinct.values())
+    return list(distinct.values())[:1]
+
+
 class ArtworkRefs:
     """Consulta con el motor de `melora_app`; `touch` es la única escritura."""
 
@@ -315,6 +363,38 @@ class ArtworkRefs:
         if album is None and row["album_id"] is not None:
             album = self.virtual_ref(VirtualArtworkKind.ALBUM, row["album_id"])  # type: ignore[arg-type]
         return TrackArtworkRefs(track=track, album=album)
+
+    async def resolve_playlist_tiles(
+        self, user_id: UUID, playlist_ids: Sequence[UUID], scan_limit: int
+    ) -> dict[UUID, list[ArtworkRef]]:
+        """Una consulta para N playlists; cada id pedido aparece, con `[]` si no hay teselas.
+
+        Las ajenas o borradas también dan `[]` (el filtro por usuario va en la sentencia).
+        No acuña ids virtuales ni encola backfill: una lista sin carátulas no las pide.
+        """
+        unique_ids = list(dict.fromkeys(playlist_ids))
+        if not unique_ids:
+            return {}
+        rows = await self._select_rows(
+            _SELECT_PLAYLIST_TILES_SQL,
+            {"user_id": user_id, "playlist_ids": unique_ids, "scan_limit": scan_limit},
+        )
+        pairs: dict[UUID, list[tuple[ArtworkRef, str | None]]] = {pid: [] for pid in unique_ids}
+        for row in rows:
+            ref = chains_from_row(row).track
+            if ref is None:
+                continue
+            # El hash es el del eslabón del que salió `ref`, no el de la pista sin más.
+            content_hash = next(
+                (
+                    row[f"{prefix}_content_hash"]
+                    for prefix, _ in _LINKS
+                    if row[f"{prefix}_id"] == ref.artwork_id
+                ),
+                None,
+            )
+            pairs[row["playlist_id"]].append((ref, content_hash))  # type: ignore[index,arg-type]
+        return {pid: pick_tiles(items) for pid, items in pairs.items()}
 
     async def resolve_for_albums(
         self, album_ids: Sequence[UUID]
