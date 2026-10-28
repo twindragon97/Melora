@@ -4348,3 +4348,13 @@ vista rellenada por el servidor, y comprobar cambios en los guardados) y confirm
 - **La comprobación de cambios salta al abrir una copia de más de 30 días** (D-257.3, spec §3.3), en segundo plano y
   con su tope de lecturas por hora; no hay tarea periódica sobre todos los guardados.
 Queda pendiente sólo D-265 (una sola lista en la Biblioteca), por aclarar con el owner antes de empezar.
+
+### D-268 · Una sola lista en la Biblioteca: cómo se quita la antigua (2026-10-28, decidida)
+
+Completa D-265 con las tres respuestas del owner (todas las recomendadas):
+1. La migración 0041 que borra `saved_external_album` **se para si la tabla no está vacía** (mensaje claro, no borra
+   nada); se arranca el servidor para que la conversión la vacíe y se repite.
+2. **No se mantiene nada para apps viejas:** la ruta `GET /me/library/external-albums` se retira del todo.
+3. **Se arregla a la vez** que un álbum quitado desde su página siga en la Biblioteca hasta recargar.
+Guardar y quitar un álbum de YouTube Music (`PUT`/`DELETE /me/library/external-albums`) se quedan: crean y quitan el
+guardado de la copia (D-257).
