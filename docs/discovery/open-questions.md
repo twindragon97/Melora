@@ -4410,3 +4410,8 @@ descarga suelta que termina mientras hay un lote en curso no avisa.
 El owner da el **APROBADO** a M16 (progreso de descargas), sobre el árbol `c97ccc7`, revisado y auditado. Paquete
 `docs/quality/m16-test-package.md`; informe `docs/quality/m16-review-audit.md`; restos en `improvements.md` §33. M28
 (mosaicos de playlists), que esperaba a M16 (D-248), queda desbloqueado.
+
+### D-276 · Siguiente milestone: M28, mosaicos de playlists (2026-10-28, decidida)
+
+Tras el APROBADO de M16, el owner elige **M28** (mosaicos de playlists, ADR-0007 §6, D-247.5/D-248). Primer paso:
+medir qué piden los prototipos y qué existe ya tras M27, y aclarar con el owner antes de especificar o programar.
