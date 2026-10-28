@@ -3,12 +3,21 @@
 // vacío de `PlaylistCover`; por eso cada llamada tiene que vivir en una lista
 // de argumentos que también pase `tiles:` o `coverTiles:`. Un sitio nuevo (o
 // uno existente que olvide pasarlas) volvería a pintar el degradado a secas.
+//
+// Límites conocidos (lee el fuente como texto): no salta cadenas ni comentarios
+// al contar paréntesis, y acepta cualquier `tiles:` de la misma lista de
+// argumentos aunque sea de un widget anidado.
 
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 
 const String _call = 'coverGradientForList(';
+
+/// Sitios de playlist medidos en M28, sin contar los mixes. Si la cuenta baja
+/// de aquí la prueba ya no mira lo que creía mirar: un renombrado o un
+/// traslado fuera de `lib/features` la dejaría en verde sin comprobar nada.
+const int _minPlaylistCalls = 10;
 
 /// Los mixes no son playlists y no tienen mosaico (spec M28 §4.3, «Fuera»):
 /// su portada es el degradado del mix. Se reconocen por el argumento.
@@ -52,6 +61,7 @@ int _matchingClose(String source, int open) {
 void main() {
   test('cada coverGradientForList de lib/features viaja con las teselas', () {
     final List<String> offences = <String>[];
+    int checked = 0;
     for (final FileSystemEntity entity in Directory(
       'lib/features',
     ).listSync(recursive: true)) {
@@ -65,6 +75,7 @@ void main() {
           (String exception) => source.startsWith(exception, index),
         );
         if (!isMix) {
+          checked++;
           final int open = _enclosingOpen(source, index);
           final String arguments = open == -1
               ? ''
@@ -80,6 +91,7 @@ void main() {
         index = source.indexOf(_call, index + _call.length);
       }
     }
+    expect(checked, greaterThanOrEqualTo(_minPlaylistCalls));
     expect(offences, isEmpty);
   });
 }
