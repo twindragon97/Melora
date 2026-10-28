@@ -38,6 +38,9 @@ class _FlakyAlbumRepository extends FakeAlbumRepository {
   _FlakyAlbumRepository(super.pages);
   bool fails = false;
 
+  /// Si es cierto, la lectura lanza (un defecto, no un fallo esperado).
+  bool throws = false;
+
   /// Si no es nulo, la lectura espera a que se complete.
   Completer<void>? gate;
 
@@ -47,6 +50,9 @@ class _FlakyAlbumRepository extends FakeAlbumRepository {
     required String ref,
   }) async {
     await gate?.future;
+    if (throws) {
+      throw StateError('respuesta inesperada');
+    }
     return fails
         ? const ExternalPageFailure<AlbumPage>(ExternalPageError.network)
         : super.page(baseUrl: baseUrl, ref: ref);
@@ -124,4 +130,33 @@ void main() {
       expect(find.text('Live Album'), findsWidgets);
     },
   );
+
+  testWidgets('otro usuario cuya lectura lanza no ve la página del anterior', (
+    tester,
+  ) async {
+    final FakeAlbumRepository source = fakeYtmAlbum(
+      browseId: _browseId,
+      items: <Map<String, dynamic>>[],
+    );
+    final _FlakyAlbumRepository albums = _FlakyAlbumRepository(source.pages);
+    final ProviderContainer container = await pumpAlbumScreen(
+      tester,
+      shell: MeloraShell.mobile,
+      albums: albums,
+      albumRef: _ref,
+    );
+    final SessionController session = container.read(
+      sessionControllerProvider.notifier,
+    );
+    session.state = session.state.copyWith(user: _user('a'));
+    await _settle(tester);
+    expect(find.text('Live Album'), findsWidgets);
+
+    albums.throws = true;
+    session.state = session.state.copyWith(user: _user('b'));
+    await _settle(tester);
+
+    expect(find.byType(ErrorState), findsOneWidget);
+    expect(find.text('Live Album'), findsNothing);
+  });
 }

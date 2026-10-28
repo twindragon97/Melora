@@ -479,6 +479,65 @@ void main() {
     });
   }
 
+  testWidgets(
+    'ytm:: una acción sobre una pista que el almacén de filas vivas no '
+    'vigila no se deshace con la consulta que ya volaba',
+    (tester) async {
+      final Completer<void> gate = Completer<void>();
+      final FakeExternalPageRepository pages = FakeExternalPageRepository()
+        ..lookupGate = gate;
+      // Una fila del proveedor (vigilada, hace volar consultas) y otra del
+      // servidor sin `video_id` (no vigilada).
+      final Map<String, dynamic> json = albumPageJson(
+        source: 'youtube_music',
+        canonicalRef: 'ytm:MPREb_abc',
+        albumId: null,
+        browseId: 'MPREb_abc',
+        items: <Map<String, dynamic>>[
+          albumPageProviderRow(),
+          _row('not_available'),
+        ],
+        downloadSummary: <String, dynamic>{..._summary(queued: 0), 'total': 2},
+      );
+      final _Mounted app = await _mount(
+        tester,
+        shell: MeloraShell.mobile,
+        isYtm: true,
+        rowState: 'not_available',
+        externalPages: pages,
+        albumRepository:
+            FakeAlbumRepository(<String, ExternalPageResult<AlbumPage>>{
+              'ytm:MPREb_abc': ExternalPageSuccess<AlbumPage>(
+                AlbumPage.fromJson(json),
+              ),
+            }),
+      );
+      final ExternalAlbumLiveRows liveRows = app.container.read(
+        externalAlbumLiveRowsProvider('MPREb_abc').notifier,
+      );
+      expect(liveRows.watchesTrack(_trackId), isFalse);
+      // La consulta 1 sale con la fila de antes y se queda esperando.
+      liveRows.reread();
+      liveRows.pause();
+      final String queued = _label(Availability.queued, MeloraShell.mobile);
+
+      handleTrackAction(
+        app.context,
+        app.ref,
+        _item('not_available'),
+        TrackAction.download,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text(queued), findsOneWidget, reason: 'la fila dice Queued');
+
+      gate.complete();
+      await tester.pumpAndSettle();
+
+      expect(liveRows.lastLandedLookup, 1);
+      expect(find.text(queued), findsOneWidget, reason: 'sigue en Queued');
+    },
+  );
+
   testWidgets('UUID: una página pedida antes de la acción y llegada después no '
       'deshace el resultado', (tester) async {
     final Completer<void> gate = Completer<void>();

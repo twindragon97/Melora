@@ -157,7 +157,10 @@ class _AlbumScreenState extends ConsumerState<AlbumScreen> with RouteAware {
     if (async.isLoading && _settledUserId != userId) {
       return const CatalogDetailLoadingView();
     }
-    final ExternalPageResult<AlbumPage>? shown = async.value;
+    final ExternalPageResult<AlbumPage>? held = async.value;
+    // Una lectura que lanza deja el valor anterior, que puede ser de otro usuario.
+    final ExternalPageResult<AlbumPage>? shown =
+        held != null && pageBelongsToOtherUser(held, userId) ? null : held;
     if (shown != null) {
       return switch (shown) {
         ExternalPageSuccess<AlbumPage>(:final page) => _fromPage(page),

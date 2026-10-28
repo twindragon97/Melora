@@ -65,6 +65,9 @@ Future<ExternalPageResult<PageT>> _loadPage<PageT>(
   Future<ExternalPageResult<PageT>> fetch(String baseUrl) async {
     final String? requesterId = ref.read(sessionControllerProvider).user?.id;
     final ExternalPageResult<PageT> result = await fetchPage(baseUrl);
+    if (result is ExternalPageSuccess<PageT>) {
+      _pageRequester[result] = _Requester(requesterId);
+    }
     // CF16: un `ref` invalidado sigue «montado» hasta su reconstrucción, que
     // bajo Flutter espera al siguiente frame. La sesión se lee en el momento: si
     // ya no es de quien pidió, la respuesta no fusiona carátulas en el almacén
@@ -180,6 +183,27 @@ final albumPageProvider = FutureProvider.autoDispose
 /// deshacerla con una página pedida antes (ui-feedback, regla 3).
 int _albumPagesRequested = 0;
 int get albumPagesRequested => _albumPagesRequested;
+
+/// Quién pidió cada página que llegó con éxito. Riverpod conserva el valor
+/// anterior cuando una lectura posterior lanza, y ese valor puede ser de otro
+/// usuario.
+final Expando<_Requester> _pageRequester = Expando<_Requester>('pageRequester');
+
+class _Requester {
+  const _Requester(this.userId);
+  final String? userId;
+}
+
+/// Si [result] es de otro usuario que [userId]. Un valor que no pasó por el
+/// proveedor (una prueba que lo sustituye) no se discute.
+bool pageBelongsToOtherUser(
+  ExternalPageResult<Object?> result,
+  String? userId,
+) {
+  final _Requester? requester = _pageRequester[result];
+  return requester != null && requester.userId != userId;
+}
+
 final Expando<int> _albumPageRequestOrder = Expando<int>('albumPageRequest');
 
 /// Orden de petición de [page]; una página que no pasó por el proveedor se trata
@@ -200,6 +224,7 @@ Future<ExternalPageResult<AlbumPage>> _readAlbumPage(
     librarySavesControllerProvider.notifier,
   );
   final ServerReadTicket ticket = saves.beginServerRead();
+  final String? requesterId = ref.read(sessionControllerProvider).user?.id;
   final int order = ++_albumPagesRequested;
   final ExternalPageResult<AlbumPage> result = await ref
       .read(albumRepositoryProvider)
@@ -207,7 +232,9 @@ Future<ExternalPageResult<AlbumPage>> _readAlbumPage(
   if (result is ExternalPageSuccess<AlbumPage>) {
     _albumPageRequestOrder[result.page] = order;
   }
-  if (ref.mounted && result is ExternalPageSuccess<AlbumPage>) {
+  if (ref.mounted &&
+      ref.read(sessionControllerProvider).user?.id == requesterId &&
+      result is ExternalPageSuccess<AlbumPage>) {
     final AlbumPage page = result.page;
     final AlbumPageHeader? header = page.album;
     if (page.externalStatus == ExternalStatus.ok && header != null) {
