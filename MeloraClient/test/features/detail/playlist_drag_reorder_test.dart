@@ -91,6 +91,16 @@ class _MoveRepository extends FakePlaylistsRepository {
   final List<({String itemId, int toIndex, int ifMatch})> moves =
       <({String itemId, int toIndex, int ifMatch})>[];
 
+  // El servidor aplica el movimiento: al vaciarse la fila el controlador relee
+  // el detalle y debe encontrar el orden nuevo.
+  final List<String> _order = <String>['i1', 'i2', 'i3', 'i4'];
+  static const Map<String, (String, String)> _rows = <String, (String, String)>{
+    'i1': ('t1', 'Charlie'),
+    'i2': ('t2', 'Alpha'),
+    'i3': ('t3', 'Bravo'),
+    'i4': ('t2', 'Alpha'),
+  };
+
   @override
   Future<PlaylistsResult<PlaylistDetail>> get({
     required String baseUrl,
@@ -108,10 +118,7 @@ class _MoveRepository extends FakePlaylistsRepository {
       ),
       totalDurationMs: 0,
       items: <PlaylistEntry>[
-        _entry('i1', 't1', 'Charlie'),
-        _entry('i2', 't2', 'Alpha'),
-        _entry('i3', 't3', 'Bravo'),
-        _entry('i4', 't2', 'Alpha'),
+        for (final String id in _order) _entry(id, _rows[id]!.$1, _rows[id]!.$2),
       ],
     ),
     revision: 3,
@@ -126,6 +133,11 @@ class _MoveRepository extends FakePlaylistsRepository {
     required int ifMatchRevision,
   }) async {
     moves.add((itemId: itemId, toIndex: toIndex, ifMatch: ifMatchRevision));
+    if (moveResult is PlaylistsSuccess<void>) {
+      _order
+        ..remove(itemId)
+        ..insert(toIndex, itemId);
+    }
     return moveResult;
   }
 }

@@ -169,6 +169,11 @@ class PlaylistsController extends Notifier<PlaylistsState> {
   /// cola: se vuelven a pedir al vaciarse la fila.
   final Set<String> _refetchOnDrain = <String>{};
 
+  /// Playlists con detalle cerrado que tuvieron algún éxito de ítem: al
+  /// vaciarse la fila se relee la lista (una vez por vaciado) para que su
+  /// mosaico se actualice.
+  final Set<String> _reloadListOnDrain = <String>{};
+
   @override
   PlaylistsState build() {
     ref.onDispose(_forgetSession);
@@ -206,6 +211,7 @@ class PlaylistsController extends Notifier<PlaylistsState> {
     _failures.clear();
     _unresolvedConflicts.clear();
     _refetchOnDrain.clear();
+    _reloadListOnDrain.clear();
   }
 
   String? get _baseUrl => ref.read(sessionControllerProvider).server?.url;
@@ -597,9 +603,7 @@ class PlaylistsController extends Notifier<PlaylistsState> {
           // El detalle cargado ya no refleja el servidor: se recarga si estaba
           // abierto en alguna pantalla. Espera al vaciado de la fila para no
           // pisar los cambios optimistas de las escrituras que siguen en cola.
-          if (state.details.containsKey(playlistId)) {
-            _refetchOnDrain.add(playlistId);
-          }
+          _refreshOnDrain(playlistId);
         case PlaylistsFailure(:final code):
           if (code == PlaylistsErrorCode.revisionConflict) {
             _noteConflict(playlistId, before);
@@ -648,6 +652,7 @@ class PlaylistsController extends Notifier<PlaylistsState> {
         case PlaylistsSuccess(:final revision):
           _noteSuccess(playlistId);
           _adoptRevision(playlistId, revision);
+          _refreshOnDrain(playlistId);
           return null;
         case PlaylistsFailure(:final code):
           return _failWrite(before, playlistId, code);
@@ -702,11 +707,22 @@ class PlaylistsController extends Notifier<PlaylistsState> {
         case PlaylistsSuccess(:final revision):
           _noteSuccess(playlistId);
           _adoptRevision(playlistId, revision);
+          _refreshOnDrain(playlistId);
           return null;
         case PlaylistsFailure(:final code):
           return _failWrite(before, playlistId, code);
       }
     });
+  }
+
+  /// Tras un éxito de ítem, anota qué se releerá al vaciarse la fila: el
+  /// detalle si está abierto, la lista si no (el mosaico sale de ella).
+  void _refreshOnDrain(String playlistId) {
+    if (state.details.containsKey(playlistId)) {
+      _refetchOnDrain.add(playlistId);
+    } else {
+      _reloadListOnDrain.add(playlistId);
+    }
   }
 
   /// Serializa las escrituras de una playlist: cada una lee la revisión al
@@ -825,15 +841,18 @@ class PlaylistsController extends Notifier<PlaylistsState> {
 
   Future<void> _recoverFromFailures(String playlistId) async {
     final _WriteFailure? failure = _failures.remove(playlistId);
+    final bool shouldReloadList = _reloadListOnDrain.remove(playlistId);
     if (failure == null) {
       if (_refetchOnDrain.remove(playlistId)) {
         await _fetchDetail(playlistId, onlyWhenIdle: true);
+      } else if (shouldReloadList) {
+        await reload();
       }
       return;
     }
     _refetchOnDrain.remove(playlistId);
     final int generation = _generation;
-    if (failure.reloadList) {
+    if (failure.reloadList || shouldReloadList) {
       await reload();
     }
     if (!_isCurrent(generation)) {

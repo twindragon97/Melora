@@ -73,6 +73,7 @@ class _FakeServer implements PlaylistsRepository {
   String holdWriteOn = _id;
   final List<int?> ifMatchSeen = <int?>[];
   int detailReads = 0;
+  int listReads = 0;
 
   /// Si se pone, el siguiente GET de detalle falla con este código.
   PlaylistsErrorCode? failNextGet;
@@ -118,6 +119,7 @@ class _FakeServer implements PlaylistsRepository {
   Future<PlaylistsResult<List<PlaylistSummary>>> list({
     required String baseUrl,
   }) async {
+    listReads++;
     await holdList?.future;
     return PlaylistsSuccess<List<PlaylistSummary>>(<PlaylistSummary>[
       for (final String id in items.keys) _summary(id),
@@ -653,6 +655,98 @@ void main() {
     await controller().reload();
     await controller().openDetail('pl-2');
   }
+
+  group('U-C4: relectura al vaciar la fila', () {
+    // 'pl-2' existe en la lista pero su detalle no se abre.
+    Future<void> seedClosedPlaylist() async {
+      server.revisions['pl-2'] = 3;
+      server.items['pl-2'] = <String>['x', 'y', 'z'];
+      await controller().reload();
+    }
+
+    test('quitar con detalle cerrado relee la lista una vez', () async {
+      await seedClosedPlaylist();
+      final int listBefore = server.listReads;
+
+      await controller().removeItem('pl-2', 'x');
+      await settle();
+
+      expect(server.listReads, listBefore + 1);
+      expect(state().playlists.last.trackCount, 2);
+    });
+
+    test('mover con detalle cerrado relee la lista una vez', () async {
+      await seedClosedPlaylist();
+      final int listBefore = server.listReads;
+
+      await controller().moveItem('pl-2', 'z', 0);
+      await settle();
+
+      expect(server.listReads, listBefore + 1);
+    });
+
+    test('añadir con detalle cerrado relee la lista una vez', () async {
+      await seedClosedPlaylist();
+      final int listBefore = server.listReads;
+
+      await controller().addItem('pl-2', 'track-1');
+      await settle();
+
+      expect(server.listReads, listBefore + 1);
+    });
+
+    test('dos quitar seguidos en cola releen la lista una sola vez', () async {
+      await seedClosedPlaylist();
+      final int listBefore = server.listReads;
+
+      final Future<PlaylistsErrorCode?> first = controller().removeItem(
+        'pl-2',
+        'x',
+      );
+      final Future<PlaylistsErrorCode?> second = controller().removeItem(
+        'pl-2',
+        'y',
+      );
+      await first;
+      await second;
+      await settle();
+
+      expect(server.listReads, listBefore + 1);
+    });
+
+    test('quitar con detalle abierto relee el detalle y no la lista', () async {
+      final int listBefore = server.listReads;
+      final int detailBefore = server.detailReads;
+
+      await controller().removeItem(_id, 'b');
+      await settle();
+
+      expect(server.detailReads, detailBefore + 1);
+      expect(server.listReads, listBefore);
+    });
+
+    test('mover con detalle abierto relee el detalle y no la lista', () async {
+      final int listBefore = server.listReads;
+      final int detailBefore = server.detailReads;
+
+      await controller().moveItem(_id, 'c', 0);
+      await settle();
+
+      expect(server.detailReads, detailBefore + 1);
+      expect(server.listReads, listBefore);
+    });
+
+    test('un quitar fallido sin éxitos no añade relectura', () async {
+      final int listBefore = server.listReads;
+      server.failNextWrite = PlaylistsErrorCode.network;
+
+      await controller().removeItem(_id, 'b');
+      await settle();
+
+      // Un fallo de red no recarga la lista; sólo repone el detalle.
+      expect(server.listReads, listBefore);
+    });
+  });
 
   test('un borrado que falla restaura sólo esa playlist', () async {
     await openSecondPlaylist();
