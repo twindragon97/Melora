@@ -239,15 +239,22 @@ def _rate_limited_response(request_id: str | None, retry_after_s: int) -> JSONRe
 
 
 def _outcome_summary_response(
-    status_code: int, outcome: WriteOutcome, request_id: str | None
+    status_code: int,
+    outcome: WriteOutcome,
+    request_id: str | None,
+    request_artwork: RequestArtwork | None = None,
+    artwork: ArtworkServing | None = None,
 ) -> JSONResponse:
+    """Crear no pasa carátulas (lista recién creada: sin teselas, sin consulta); `PATCH` sí."""
     if outcome.status is not WriteStatus.OK:
         return write_failure_response(outcome.status, request_id)
     assert outcome.playlist is not None, "el store devolvió OK sin playlist"
+    tiles = [] if request_artwork is None else request_artwork.playlist_tiles_of(outcome.playlist.id)
     return JSONResponse(
         status_code=status_code,
-        content=playlist_summary_body(outcome.playlist, []),  # M28 S2b
+        content=playlist_summary_body(outcome.playlist, tiles),
         headers={"ETag": f'"{outcome.playlist.revision}"'},
+        background=touch_task_of(artwork, request_artwork),
     )
 
 
@@ -303,7 +310,7 @@ def playlist_detail_body(
     """Detalle de §2.2.2. Un ítem cuya pista no tiene metadatos se omite (FK
     `RESTRICT` lo hace imposible salvo carrera), mejor que un 500.
 
-    `artwork` solo llega a las filas; el `artwork` del resumen sigue a `null` (mosaicos: M28)."""
+    `artwork` llega a las filas y a las teselas del resumen; su `artwork` sigue a `null`."""
     items: list[dict[str, object]] = []
     row_track_ids: list[UUID] = []
     total_duration_ms = 0
@@ -324,8 +331,12 @@ def playlist_detail_body(
             )
         )
     summary = detail.summary
+    tiles = [] if artwork is None else artwork.playlist_tiles_of(summary.id)
     return {
-        "playlist": {**playlist_summary_body(summary, []), "total_duration_ms": total_duration_ms},
+        "playlist": {
+            **playlist_summary_body(summary, tiles),
+            "total_duration_ms": total_duration_ms,
+        },
         "track_list": {
             "kind": "playlist",
             "id": str(summary.id),
@@ -372,9 +383,17 @@ def _item_body(
     }
 
 
-def playlist_list_body(summaries: Sequence[PlaylistSummary]) -> dict[str, object]:
-    # M28 S2b: las teselas de cada resumen se cablean en otro encargo.
-    return {"items": [playlist_summary_body(summary, []) for summary in summaries]}
+def playlist_list_body(
+    summaries: Sequence[PlaylistSummary], artwork: RequestArtwork | None = None
+) -> dict[str, object]:
+    return {
+        "items": [
+            playlist_summary_body(
+                summary, [] if artwork is None else artwork.playlist_tiles_of(summary.id)
+            )
+            for summary in summaries
+        ]
+    }
 
 
 def _not_found_response(request_id: str | None) -> JSONResponse:
@@ -410,10 +429,19 @@ def build_playlists_router(
         try:
             async with engine.connect() as connection:
                 summaries = await list_playlists(connection, session.user_id)
+            request_artwork = (
+                await artwork.load(session, playlist_ids=[summary.id for summary in summaries])
+                if artwork is not None and summaries
+                else None
+            )
         except (OSError, SQLAlchemyError, DatabaseUnavailableError):
             logger.error("playlists: base de datos no disponible")
             return database_unavailable_response(request_id_of(request))
-        return JSONResponse(status_code=200, content=playlist_list_body(summaries))
+        return JSONResponse(
+            status_code=200,
+            content=playlist_list_body(summaries, request_artwork),
+            background=touch_task_of(artwork, request_artwork),
+        )
 
     @router.get(_PATH + "/{playlist_id}", include_in_schema=False, **requires_session_only())
     async def get_playlist_detail(
@@ -456,7 +484,9 @@ def build_playlists_router(
                     await permission_store.load(session.user_id, Role(session.role))
                 ).permissions
             request_artwork = (
-                None if artwork is None else await artwork.load(session, track_ids=track_ids)
+                None
+                if artwork is None
+                else await artwork.load(session, track_ids=track_ids, playlist_ids=[playlist_id])
             )
         except UnknownUserError:
             logger.warning("playlists: la cuenta ya no existe (request_id=%s)", request_id)
@@ -549,10 +579,16 @@ def build_playlists_router(
                 outcome = await update_playlist(
                     connection, session.user_id, playlist_id, changes, expected_revision
                 )
+            # Renombrar no puede borrar la portada en el cliente: las teselas viajan también aquí.
+            request_artwork = (
+                await artwork.load(session, playlist_ids=[playlist_id])
+                if artwork is not None and outcome.status is WriteStatus.OK
+                else None
+            )
         except (OSError, SQLAlchemyError, DatabaseUnavailableError):
             logger.error("playlists: base de datos no disponible (request_id=%s)", request_id)
             return database_unavailable_response(request_id)
-        return _outcome_summary_response(200, outcome, request_id)
+        return _outcome_summary_response(200, outcome, request_id, request_artwork, artwork)
 
     @router.delete(
         _PATH + "/{playlist_id}",

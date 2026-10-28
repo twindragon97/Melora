@@ -260,6 +260,7 @@ def build_recently_played_router(
                             dict.fromkeys([*album_ids, *(card.album_id for card in copies.values())])
                         ),
                         artist_ids=artist_ids,
+                        playlist_ids=_ids_of_kind(keys, "playlist"),
                     )
                 )
                 albums = await load_album_bodies(connection, album_ids, artwork=request_artwork)
@@ -268,7 +269,10 @@ def build_recently_played_router(
                 )
                 # Solo las vivas y del usuario: borrada o ajena no sale (M9 §2.3).
                 playlists = {
-                    summary.id: playlist_summary_body(summary, [])  # M28 S2b
+                    summary.id: playlist_summary_body(
+                        summary,
+                        [] if request_artwork is None else request_artwork.playlist_tiles_of(summary.id),
+                    )
                     for summary in await list_playlists_by_ids(
                         connection,
                         session.user_id,

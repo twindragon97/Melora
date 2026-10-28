@@ -80,6 +80,12 @@ class _FakeRefs:
     album_calls: list[list[uuid.UUID]] = field(default_factory=list)
     artist_calls: list[list[uuid.UUID]] = field(default_factory=list)
     touched: list[list[uuid.UUID]] = field(default_factory=list)
+    playlist_tiles: dict[uuid.UUID, list[ArtworkRef]] = field(default_factory=dict)
+    tile_calls: list[list[uuid.UUID]] = field(default_factory=list)
+
+    async def resolve_playlist_tiles(self, user_id, playlist_ids, scan_limit):  # type: ignore[no-untyped-def]
+        self.tile_calls.append(list(playlist_ids))
+        return {i: self.playlist_tiles[i] for i in playlist_ids if i in self.playlist_tiles}
 
     async def resolve_for_tracks(self, track_ids, *, pinned_album_id=None):  # type: ignore[no-untyped-def]
         self.track_calls.append((list(track_ids), pinned_album_id))
