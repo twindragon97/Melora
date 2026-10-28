@@ -391,7 +391,6 @@ async def test_guardar_escribe_la_copia_y_quitar_la_conserva(test_db_env: Settin
 
     await _put(app, headers, "a")
     await _call(app, "GET", _page(_album_id("a")), headers)
-    await _call(app, "GET", _EXTERNAL, headers)
     after_save = await _catalog_counts(test_db_env)
     await _call(app, "DELETE", _EXTERNAL, headers, params={"browse_id": _album_id("a")})
 
