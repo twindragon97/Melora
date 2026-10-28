@@ -4435,3 +4435,9 @@ la playlist y el **cliente las coloca** en 2×2 (opción B del inventario), sin 
 El owner aprueba `docs/specifications/m28-mosaics.md` (`82eb9aed`) tal cual, incluida la decisión [DM-2] del
 arquitecto: una carátula `pending` con BlurHash cuenta como válida para el mosaico. Empieza la implementación por
 piezas (§7): servidor S1→S2a→S2b→T1 y cliente C1a→C1b→C2→C3a→C3b→C3c→C4, solapables entre sí.
+
+### D-279 · APROBADO de M28 (2026-10-28)
+
+El owner prueba el paquete `docs/quality/m28-test-package.md` y da el **APROBADO** de M28 (mosaicos de playlist):
+«esta perfecta, le doy el aprobado». Restos de bajo riesgo en `docs/improvements.md` §34. El siguiente milestone lo
+decide el owner.

@@ -139,7 +139,7 @@ Owner approval
 | **M25** | Backup, restauración y recuperación | Técnico | M5b, M24a |
 | **M26** | Endurecimiento y preparación de release | Técnico | todos |
 | **M27** | Carátulas: artwork servido por el servidor, BlurHash y carga progresiva (D-245–D-248), **antes que M16** — **APROBADO** (2026-10-27) | Slice | M17, M19 |
-| **M28** | Mosaicos de playlists (ADR-0007 §6), **después de M16** (D-248) | Slice | M27, M9 |
+| **M28** | Mosaicos de playlists (ADR-0007 §6), **después de M16** (D-248) — **APROBADO** (2026-10-28) | Slice | M27, M9 |
 
 ### Ajustes documentados
 

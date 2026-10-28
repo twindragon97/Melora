@@ -139,7 +139,7 @@ D-245 y D-246 (`docs/discovery/artwork-loading-proposal.md`). Antes de especific
 piezas, en `git log --oneline 1856cdf..HEAD`. Servidor y cliente revisados hasta CF17 y auditados
 hasta CF16 (CF17 sólo añade pruebas); informes en `docs/quality/m27-*.md`, y los restos de bajo riesgo
 en `docs/improvements.md` §30. Estado construido en `docs/architecture/overview.md`. Los mosaicos de
-playlists quedan para M28, después de M16 (D-248).
+playlists llegaron con M28, **APROBADO** el 2026-10-28 (D-279): spec `docs/specifications/m28-mosaics.md`, informes `docs/quality/m28-*.md`, restos en `docs/improvements.md` §34.
 
 ## Mejoras pendientes
 
