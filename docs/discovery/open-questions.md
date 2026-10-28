@@ -4448,3 +4448,18 @@ Tras el APROBADO de M28, el owner elige **M20** (importar playlists de Spotify),
 de lo que piden los prototipos y de lo que ya existe, y re-verificar el mecanismo de `docs/specifications/integrations/
 spotify-import.md` (verificado el 2026-09-12, D-40) antes de aclarar con el owner. Downtify es GPL-3.0: no se copia
 código (D-01).
+
+### D-281 · M20, decisiones de fondo y primer bloque (2026-10-28, decidida)
+
+Sobre `docs/discovery/m20-spotify-import-inventory.md` y `docs/research/spotify-import-2026-10.md`:
+1. **D-40 se mantiene** para uso privado en el servidor del owner, conociendo el riesgo nuevo (retirada de SpotiFLAC
+   el 2026-10-20). Si Melora se publicara algún día, se revisa entonces.
+2. **Sin API oficial de Spotify**, como Downtify (la retiró a propósito: `downtify/CONTRIBUTING.md:198`).
+3. **Mixes personalizados** (Daily Mix, Discover Weekly…): se importan **avisando** de que llega la versión genérica,
+   no la del usuario (mejora sobre Downtify, incidencia #489).
+4. **No resueltas en la playlist, en su sitio**: todas las posiciones en el orden de Spotify; las no resueltas como
+   filas con estado («Needs your pick», «Not found») que no se reproducen (P1 a).
+5. **Progreso: mezcla** pedida por el owner: pantalla de espera/progreso con un botón para pasar la importación a
+   segundo plano y seguir usando la app (P2, propia del owner).
+6. **Enlaces aceptados: como Downtify, los tres** (playlist, álbum y canción). Qué hace cada uno al importarlo, en el
+   siguiente bloque.
