@@ -87,7 +87,14 @@ def _reading(
     )
 
 
-def _notice(seq: int, *, job: uuid.UUID = JOB, attempt: int = 1, done: int = 100) -> ProgressNotice:
+def _notice(
+    seq: int,
+    *,
+    job: uuid.UUID = JOB,
+    attempt: int = 1,
+    done: int = 100,
+    speed_bps: int | None = None,
+) -> ProgressNotice:
     return ProgressNotice(
         job_id=job,
         attempt_no=attempt,
@@ -95,6 +102,7 @@ def _notice(seq: int, *, job: uuid.UUID = JOB, attempt: int = 1, done: int = 100
         bytes_done=done,
         bytes_total=1000,
         phase=JobPhase.FETCHING,
+        speed_bps=speed_bps,
     )
 
 
@@ -630,8 +638,23 @@ async def test_progreso_solo_al_hub_con_la_fila_downloading_de_ese_job(world) ->
         "bytes_done": 250,
         "bytes_total": 1000,
         "percent": 25.0,
+        "speed_bps": None,
+        "eta_s": None,
     }
     assert other.drain() == []
+
+
+async def test_m16_el_evento_de_progreso_lleva_velocidad_y_eta(world) -> None:
+    registry, reader, _ = world
+    reader.readings[USER] = _reading(1, {KEY_A: _downloading_row("a")}, open_attempts={JOB: 1})
+    own = QueueSubscriber()
+    await _connect(registry, USER, own)
+
+    registry.notify_progress(_notice(1, done=250, speed_bps=100))
+
+    (event,) = own.drain()
+    assert event.data["speed_bps"] == 100
+    assert event.data["eta_s"] == 8  # ceil(750 / 100) = 7.5 -> 8
 
 
 def _reading_of_real_job(

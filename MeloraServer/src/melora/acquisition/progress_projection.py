@@ -11,6 +11,7 @@ supera `bytes_total`.
 
 from __future__ import annotations
 
+import math
 import uuid
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -18,7 +19,7 @@ from dataclasses import dataclass
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from melora.acquisition import store
-from melora.acquisition.models import JobPhase, JobState, OwnJobProgress
+from melora.acquisition.models import JobPhase, JobState, OwnJobProgress, is_paused_by_you
 from melora.realtime.listener import ProgressNotice
 from melora.realtime.progress_cache import ProgressCache
 
@@ -52,6 +53,20 @@ class JobProgress:
     phase: str | None
     attempt: int | None
     progress_seq: int | None
+    speed_bps: int | None = None
+    eta_s: int | None = None
+
+
+# M16 §1.2: una descarga parada deja de avisar (el worker sólo avisa cuando
+# llegan bytes), así que una velocidad más vieja que esto ya no es actual.
+SPEED_STALE_S = 5.0
+
+
+def eta_seconds(bytes_done: int, bytes_total: int | None, speed_bps: int | None) -> int | None:
+    """`ceil((total - hecho) / velocidad)`; `None` sin total (D-37) o sin velocidad."""
+    if not bytes_total or not speed_bps:
+        return None
+    return math.ceil(max(0, bytes_total - bytes_done) / speed_bps)
 
 
 def _persisted_progress(
@@ -75,8 +90,15 @@ def project_job_progress(
     phase: JobPhase | None,
     current_attempt: int | None,
     notice: ProgressNotice | None,
+    notice_age_s: float | None = None,
+    is_paused_by_me: bool = False,
 ) -> JobProgress:
-    """`current_attempt` es el intento abierto de la base, o `None` si no hay."""
+    """`current_attempt` es el intento abierto de la base, o `None` si no hay.
+
+    `notice_age_s`: segundos desde que llegó el aviso (`None` = recién llegado).
+    `is_paused_by_me`: el solicitante lo tiene en «Paused by you»; el job real
+    puede seguir descargando para otro usuario y su velocidad no es suya (§8).
+    """
     persisted_phase = phase.value if isinstance(phase, JobPhase) else None
     persisted = _persisted_progress(bytes_done, bytes_total, persisted_phase, current_attempt)
     if (
@@ -95,13 +117,22 @@ def project_job_progress(
     if merged_total is not None:
         merged_total = max(merged_total, bytes_done)
         merged_done = min(merged_done, merged_total)
+    merged_phase = _forward_phase(phase, notice.phase)
+    is_stale = notice_age_s is not None and notice_age_s > SPEED_STALE_S
+    speed_bps = (
+        None
+        if is_paused_by_me or is_stale or merged_phase is not JobPhase.FETCHING
+        else notice.speed_bps
+    )
     return JobProgress(
         bytes_done=merged_done,
         bytes_total=merged_total,
         percent=percent_of(merged_done, merged_total),
-        phase=_forward_phase(phase, notice.phase).value,
+        phase=merged_phase.value,
         attempt=notice.attempt_no,
         progress_seq=notice.seq,
+        speed_bps=speed_bps,
+        eta_s=eta_seconds(merged_done, merged_total, speed_bps),
     )
 
 
@@ -178,6 +209,8 @@ async def live_progress_of_own_jobs(
             phase=job.phase,
             current_attempt=None if attempts is None else attempts.open,
             notice=notice,
+            notice_age_s=None if progress_cache is None else progress_cache.age_of(job.job_id),
+            is_paused_by_me=is_paused_by_you(job.requester_state, job.state),
         )
         discard_settled_notice(progress_cache, job_id=job.job_id, state=job.state, attempts=attempts)
         result[track_id] = OwnJobProgress(
@@ -185,5 +218,7 @@ async def live_progress_of_own_jobs(
             bytes_total=projected.bytes_total,
             phase=projected.phase,
             state=job.state.value,
+            speed_bps=projected.speed_bps,
+            eta_s=projected.eta_s,
         )
     return result

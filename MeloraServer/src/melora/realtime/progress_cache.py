@@ -12,8 +12,10 @@ no haga crecer la memoria sin límite.
 
 from __future__ import annotations
 
+import time
 import uuid
 from collections import OrderedDict
+from collections.abc import Callable
 
 from melora.realtime.listener import ProgressNotice
 
@@ -35,11 +37,15 @@ class ProgressCache:
     actualizarse.
     """
 
-    def __init__(self, *, max_entries: int = MAX_CACHED_JOBS) -> None:
+    def __init__(
+        self, *, max_entries: int = MAX_CACHED_JOBS, clock: Callable[[], float] = time.monotonic
+    ) -> None:
         if max_entries < 1:
             raise ValueError("max_entries debe ser al menos 1")
         self._max_entries = max_entries
+        self._clock = clock
         self._points: OrderedDict[uuid.UUID, ProgressNotice] = OrderedDict()
+        self._arrivals: dict[uuid.UUID, float] = {}
 
     def __len__(self) -> int:
         return len(self._points)
@@ -62,14 +68,22 @@ class ProgressCache:
                 return False
         self._points[notice.job_id] = notice
         self._points.move_to_end(notice.job_id)
+        self._arrivals[notice.job_id] = self._clock()
         while len(self._points) > self._max_entries:
-            self._points.popitem(last=False)
+            expelled, _ = self._points.popitem(last=False)
+            self._arrivals.pop(expelled, None)
         return True
 
     def get(self, job_id: uuid.UUID) -> ProgressNotice | None:
         return self._points.get(job_id)
 
+    def age_of(self, job_id: uuid.UUID) -> float | None:
+        """Segundos desde que llegó el aviso guardado; `None` si no hay (M16 §1.2)."""
+        arrived = self._arrivals.get(job_id)
+        return None if arrived is None else self._clock() - arrived
+
     def discard(self, job_id: uuid.UUID) -> None:
         """Borra la entrada. Lo llama quien lee el job y lo ve fuera de
         `downloading`: a partir de ahí el valor definitivo está en la base."""
         self._points.pop(job_id, None)
+        self._arrivals.pop(job_id, None)

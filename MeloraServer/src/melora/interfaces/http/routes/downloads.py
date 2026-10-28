@@ -140,11 +140,9 @@ def _rate_limited_response(request_id: str | None, retry_after_s: int) -> JSONRe
 def _download_body(snapshot: OwnDownloadSnapshot) -> dict[str, object]:
     """El objeto `download` del contrato, con el progreso de ADR-0005 §11.
 
-    `speed_bps` y `eta_s` son siempre `null` en M13: ningún worker escribe
-    todavía deltas de progreso entre dos lecturas (medido en
-    `docs/specifications/m13-download.md` §4.4 para cuando exista) -- no es
-    un olvido de esta ruta, es que la columna de donde saldrían no la llena
-    nadie todavía.
+    `speed_bps` y `eta_s` son `null` aquí: la velocidad no se persiste, viaja
+    en el aviso en memoria, y los de una fila viva los pone
+    `_download_list_row_body` desde la proyección (M16).
     """
     if is_paused_by_you(snapshot.requester_state, snapshot.state):
         # D-233: «Paused by you» se ve igual sea cual sea el job real (D-34); el
@@ -179,7 +177,11 @@ def _download_body(snapshot: OwnDownloadSnapshot) -> dict[str, object]:
 
 
 def project_row_progress(
-    row: DownloadRow, *, current_attempt: int | None, notice: ProgressNotice | None
+    row: DownloadRow,
+    *,
+    current_attempt: int | None,
+    notice: ProgressNotice | None,
+    notice_age_s: float | None = None,
 ) -> JobProgress | None:
     """Progreso de una fila: `None` si no está `downloading` (los campos de
     progreso `attempt` y `progress_seq` van a `null` y el resto sigue el cuerpo
@@ -199,6 +201,8 @@ def project_row_progress(
         phase=job.phase,
         current_attempt=current_attempt,
         notice=notice,
+        notice_age_s=notice_age_s,
+        is_paused_by_me=row.is_paused_by_you,
     )
 
 
@@ -259,6 +263,8 @@ def _download_list_row_body(
         body["phase"] = progress.phase
         body["attempt"] = progress.attempt
         body["progress_seq"] = progress.progress_seq
+        body["speed_bps"] = progress.speed_bps
+        body["eta_s"] = progress.eta_s
     body["row_state"] = row.row_state.value
     body["resolution_id"] = None if row.resolution_id is None else str(row.resolution_id)
     body["failure_reason"] = row.failure_reason
@@ -305,6 +311,7 @@ def download_row_bodies(
                 row,
                 current_attempt=None if attempts is None else attempts.open,
                 notice=None if progress_cache is None else progress_cache.get(row.job.job_id),
+                notice_age_s=None if progress_cache is None else progress_cache.age_of(row.job.job_id),
             )
             discard_settled_notice(
                 progress_cache, job_id=row.job.job_id, state=row.job.state, attempts=attempts

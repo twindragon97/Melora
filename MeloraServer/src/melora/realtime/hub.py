@@ -381,6 +381,8 @@ class UserHub:
                     "bytes_done": projected.bytes_done,
                     "bytes_total": projected.bytes_total,
                     "percent": projected.percent,
+                    "speed_bps": projected.speed_bps,
+                    "eta_s": projected.eta_s,
                 },
             )
         )

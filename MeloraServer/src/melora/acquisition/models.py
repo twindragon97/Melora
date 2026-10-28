@@ -307,3 +307,7 @@ class OwnJobProgress:
     #: quien construye el progreso sin pasar por la lectura de la base.
     phase: str | None = None
     state: str | None = None
+    #: M16: velocidad (bytes/s) y ETA (s) del aviso vigente; `None` sin aviso
+    #: fresco, en pausa propia o fuera de `fetching`.
+    speed_bps: int | None = None
+    eta_s: int | None = None
