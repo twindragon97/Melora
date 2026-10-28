@@ -15,17 +15,17 @@ orquestador; el estado de cada hallazgo se actualiza al cerrarlo.
 | Id | Origen | Hallazgo | Estado |
 |---|---|---|---|
 | S-1 | Rev. servidor | El log de acceso deja en claro `/api/v1/albums/ytm:…` (la ruta retirada se tapaba) | Arreglado `90cdba8` |
-| S-2 | Rev. servidor | Página viva fallida: un álbum guardado sale «no guardado» y se pierde el refresco | En curso |
-| S-4 | Rev. servidor | `album.album_id` nulo con copia `fetched_at` NULL servida en vivo | En curso |
-| S-5 | Rev. servidor | Conexión de más por GET | En curso |
-| S-3 | Rev. servidor | La página viva fallida no lleva `version` ni `download_summary` | Se anota en la spec §2.3 (en curso) |
+| S-2 | Rev. servidor | Página viva fallida: un álbum guardado sale «no guardado» y se pierde el refresco | Arreglado (S-2) |
+| S-4 | Rev. servidor | `album.album_id` nulo con copia `fetched_at` NULL servida en vivo | Arreglado (S-2) |
+| S-5 | Rev. servidor | Conexión de más por GET | Arreglado (S-2) |
+| S-3 | Rev. servidor | La página viva fallida no lleva `version` ni `download_summary` | Anotado en la spec §2.3 |
 | S-6 | Rev. servidor | Docstrings con la ruta vieja | Arreglado `90cdba8` |
-| C-1 / Cob-4 | Rev. cliente + Cob. | Un lookup o una relectura de página en vuelo antes de Download borra el resultado aplicado | En curso (CF1) |
-| C-2 | Rev. cliente | Los contadores de un álbum con filas vivas se congelan en la foto de la página | En curso (CF1) |
-| C-3 | Rev. cliente | Volver a un álbum vivo relee YouTube Music y un fallo sustituye la página ya vista | Pendiente |
-| C-L1 | Rev. cliente | La cabecera no valida `ytm:` ⇒ `browse_id` y UUID ⇒ `album_id` (crash con `!`) | Pendiente |
-| Cob-1..3 | Cob. | Sin prueba: `track.assetId` desde la fila, duración medida que gana a la del catálogo, y su respaldo | Pendiente |
-| Cob-6 | Cob. | Aislamiento: el fallo tardío de A no deja error en la pantalla de B | Pendiente |
+| C-1 / Cob-4 | Rev. cliente + Cob. | Un lookup o una relectura de página en vuelo antes de Download borra el resultado aplicado | Arreglado `2c9d63c` |
+| C-2 | Rev. cliente | Los contadores de un álbum con filas vivas se congelan en la foto de la página | Arreglado `2c9d63c` |
+| C-3 | Rev. cliente | Volver a un álbum vivo relee YouTube Music y un fallo sustituye la página ya vista | Arreglado `dd58eac` |
+| C-L1 | Rev. cliente | La cabecera no valida `ytm:` ⇒ `browse_id` y UUID ⇒ `album_id` (crash con `!`) | Arreglado `dd58eac` |
+| Cob-1..3 | Cob. | Sin prueba: `track.assetId` desde la fila, duración medida que gana a la del catálogo, y su respaldo | Repuestas (cobertura) |
+| Cob-6 | Cob. | Aislamiento: el fallo tardío de A no deja error en la pantalla de B | Repuesta (cobertura) |
 
 ## Decisiones
 
