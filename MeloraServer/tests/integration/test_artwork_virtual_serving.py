@@ -76,7 +76,7 @@ async def test_a_bare_track_album_and_artist_get_stable_virtual_ids_without_url(
         row["album"]["artwork"], virtual_artwork_id(_KEYRING, VirtualArtworkKind.ALBUM, album)
     )
     _expect_pending_virtual(
-        first["artwork"], virtual_artwork_id(_KEYRING, VirtualArtworkKind.ALBUM, album)
+        first["album"]["artwork"], virtual_artwork_id(_KEYRING, VirtualArtworkKind.ALBUM, album)
     )
     assert second["items"][0]["track"]["artwork"] == row["artwork"]
 
@@ -123,7 +123,7 @@ async def test_the_renewal_of_a_virtual_id_never_returns_a_url(
     album = await _album(owner_engine, artist)
     await _track(owner_engine, artist, [album])
     page = await _album_items(client, header, album)
-    virtual_id = page["artwork"]["artwork_id"]
+    virtual_id = page["album"]["artwork"]["artwork_id"]
 
     response = await _bounded(
         client.post(
