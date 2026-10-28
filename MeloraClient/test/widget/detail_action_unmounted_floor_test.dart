@@ -12,21 +12,22 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:melora_client/app/layout_resolver.dart';
 import 'package:melora_client/app/theme/melora_shell.dart';
 import 'package:melora_client/app/theme/melora_theme.dart';
-import 'package:melora_client/data/api/catalog_repository.dart';
-import 'package:melora_client/data/api/catalog_result.dart';
+import 'package:melora_client/data/api/album_repository.dart';
 import 'package:melora_client/data/api/downloads_repository.dart';
 import 'package:melora_client/data/api/downloads_responses.dart';
 import 'package:melora_client/data/api/matching_repository.dart';
 import 'package:melora_client/data/api/matching_responses.dart';
 import 'package:melora_client/domain/track_list.dart';
+import 'package:melora_client/features/album/album_screen.dart';
 import 'package:melora_client/features/detail/detail_scaffold.dart';
 import 'package:melora_client/state/download_sync_store.dart';
 import 'package:melora_client/state/external_download_controller.dart';
-import 'package:melora_client/state/server_catalog_controller.dart';
+import 'package:melora_client/state/playback_controller.dart'
+    show playbackSchedulerProvider;
 import 'package:melora_client/state/session_controller.dart';
 import 'package:melora_client/state/toast_controller.dart';
 
-import '../support/fake_catalog_repository.dart';
+import '../support/album_detail_fixture.dart';
 import '../support/fake_signed_in_session.dart';
 import '../support/quiet_downloads_sync.dart';
 
@@ -141,13 +142,8 @@ void main() {
           ...quietDownloadsSync,
           platformOverrideProvider.overrideWithValue(MeloraShell.mobile),
           sessionControllerProvider.overrideWith(FakeSignedInSession.new),
-          catalogRepositoryProvider.overrideWithValue(
-            FakeCatalogRepository(
-              getAlbumHandler:
-                  ({required String baseUrl, required String albumId}) async =>
-                      AlbumDetailSuccess(buildAlbumDetailResponse()),
-            ),
-          ),
+          albumRepositoryProvider.overrideWithValue(fakeAlbumDetail()),
+          playbackSchedulerProvider.overrideWithValue((_, _) {}),
           downloadsRepositoryProvider.overrideWithValue(downloads),
           matchingRepositoryProvider.overrideWithValue(_ResolvedAutoMatching()),
           toastSchedulerProvider.overrideWithValue((_, _) {}),
@@ -169,7 +165,9 @@ void main() {
                           (BuildContext context, WidgetRef ref, Widget? _) {
                             pageContext = context;
                             pageRef = ref;
-                            return const Scaffold(body: Text('PAGE'));
+                            return const Scaffold(
+                              body: AlbumScreen(albumRef: 'album-1'),
+                            );
                           },
                     )
                   : const Scaffold(body: Text('OTHER')),
@@ -177,13 +175,12 @@ void main() {
           ),
         ),
       );
-      await pageRef
-          .read(serverCatalogControllerProvider.notifier)
-          .loadAlbum('album-1');
-      await tester.pump();
-      final TrackListItem row = pageRef
-          .read(serverCatalogControllerProvider)
-          .albumDetailTrackList!
+      for (int i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      final TrackListItem row = tester
+          .widget<DetailScaffold>(find.byType(DetailScaffold))
+          .list
           .items
           .single;
       downloads.listedTrackId = row.track.id;

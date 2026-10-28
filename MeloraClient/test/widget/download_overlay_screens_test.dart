@@ -9,15 +9,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:melora_client/app/layout_resolver.dart';
 import 'package:melora_client/app/theme/melora_shell.dart';
 import 'package:melora_client/app/theme/melora_theme.dart';
-import 'package:melora_client/data/api/catalog_repository.dart';
+import 'package:melora_client/data/api/album_repository.dart';
 import 'package:melora_client/data/api/catalog_responses.dart';
-import 'package:melora_client/data/api/catalog_result.dart';
 import 'package:melora_client/data/api/downloads_responses.dart';
 import 'package:melora_client/data/api/playlists_repository.dart';
 import 'package:melora_client/data/auth/token_store.dart';
 import 'package:melora_client/domain/history_entry.dart';
-import 'package:melora_client/domain/track.dart';
-import 'package:melora_client/features/catalog/catalog_album_screen.dart';
+import 'package:melora_client/features/album/album_screen.dart';
 import 'package:melora_client/features/detail/detail_scaffold.dart';
 import 'package:melora_client/features/detail/playlist_screen.dart';
 import 'package:melora_client/features/library/library_index_screens.dart';
@@ -26,11 +24,11 @@ import '../support/realtime_fakes.dart' show storeHasAuthority;
 import 'package:melora_client/state/external_download_controller.dart';
 import 'package:melora_client/state/history_controller.dart';
 import 'package:melora_client/state/playback_controller.dart';
-import 'package:melora_client/state/server_catalog_controller.dart';
+import 'package:melora_client/state/server_catalog_controller.dart' show trackListItemFromResponse;
 import 'package:melora_client/state/session_controller.dart';
 import 'package:melora_client/ui/download_progress_bar.dart';
 
-import '../support/fake_catalog_repository.dart';
+import '../support/album_detail_fixture.dart';
 import '../support/fake_playlist_view_sort_store.dart';
 import '../support/fake_record_store.dart';
 import '../support/fake_signed_in_session.dart';
@@ -141,23 +139,14 @@ Future<ProviderContainer> _pumpAlbum(
         sessionControllerProvider.overrideWith(FakeSignedInSession.new),
         playbackSchedulerProvider.overrideWithValue((_, _) {}),
         listenOutboxStoreProvider.overrideWithValue(FakeRecordStore()),
-        catalogRepositoryProvider.overrideWithValue(
-          FakeCatalogRepository(
-            getAlbumHandler:
-                ({required String baseUrl, required String albumId}) async =>
-                    AlbumDetailSuccess(
-                      buildAlbumDetailResponse(
-                        id: 'album-A',
-                        availability: Availability.notAvailable,
-                        cancelledCount: cancelledCount,
-                      ),
-                    ),
-          ),
+        albumRepositoryProvider.overrideWithValue(
+          fakeAlbumDetail(id: 'album-A', cancelledCount: cancelledCount),
         ),
+        downloadTickSchedulerProvider.overrideWithValue((_, _) => () {}),
       ],
       child: MaterialApp(
         theme: _theme(shell),
-        home: const CatalogAlbumScreen(albumId: 'album-A'),
+        home: const AlbumScreen(albumRef: 'album-A'),
       ),
     ),
   );
@@ -165,7 +154,7 @@ Future<ProviderContainer> _pumpAlbum(
     await tester.pump(const Duration(milliseconds: 100));
   }
   return ProviderScope.containerOf(
-    tester.element(find.byType(CatalogAlbumScreen)),
+    tester.element(find.byType(AlbumScreen)),
   );
 }
 

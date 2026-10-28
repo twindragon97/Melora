@@ -11,16 +11,16 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:melora_client/app/layout_resolver.dart';
 import 'package:melora_client/app/theme/melora_shell.dart';
 import 'package:melora_client/app/theme/melora_theme.dart';
-import 'package:melora_client/data/api/catalog_repository.dart';
-import 'package:melora_client/data/api/catalog_responses.dart';
-import 'package:melora_client/data/api/catalog_result.dart';
+import 'package:melora_client/data/api/album_page.dart';
+import 'package:melora_client/data/api/album_repository.dart';
 import 'package:melora_client/data/api/downloads_responses.dart'
     show DownloadListRow, DownloadRowState;
 import 'package:melora_client/data/api/library_saves_repository.dart';
+import 'package:melora_client/data/api/search_responses.dart' show ExternalPageTrackOnServer;
 import 'package:melora_client/data/api/playlists_repository.dart';
 import 'package:melora_client/data/auth/token_store.dart';
 import 'package:melora_client/domain/track.dart';
-import 'package:melora_client/features/catalog/catalog_album_screen.dart';
+import 'package:melora_client/features/album/album_screen.dart';
 import 'package:melora_client/features/detail/playlist_screen.dart';
 import 'package:melora_client/features/library/library_index_screens.dart';
 import 'package:melora_client/state/liked_songs_controller.dart';
@@ -31,7 +31,8 @@ import 'package:melora_client/state/session_controller.dart';
 import 'package:melora_client/ui/strings/app_strings.dart';
 
 import '../support/download_store_rows.dart';
-import '../support/fake_catalog_repository.dart';
+import '../support/album_detail_fixture.dart';
+import '../support/fake_album_repository.dart';
 import '../support/fake_library_saves_repository.dart';
 import '../support/fake_liked_view_sort_store.dart';
 import '../support/fake_playlist_view_sort_store.dart';
@@ -83,23 +84,13 @@ void main() {
   testWidgets('álbum de catálogo: el canal cambia la fila y no pide el álbum', (
     WidgetTester tester,
   ) async {
-    int albumReads = 0;
-    final AlbumDetailResponse album = buildAlbumDetailResponse(
-      availability: Availability.queued,
-    );
+    final AlbumPage album = buildAlbumDetailPage(availability: 'queued');
+    final FakeAlbumRepository albums = fakeAlbumDetail(availability: 'queued');
     final ProviderContainer container =
-        await _mount(tester, const CatalogAlbumScreen(albumId: 'album-1'), [
-          catalogRepositoryProvider.overrideWithValue(
-            FakeCatalogRepository(
-              getAlbumHandler:
-                  ({required String baseUrl, required String albumId}) async {
-                    albumReads++;
-                    return AlbumDetailSuccess(album);
-                  },
-            ),
-          ),
+        await _mount(tester, const AlbumScreen(albumRef: 'album-1'), [
+          albumRepositoryProvider.overrideWithValue(albums),
         ]);
-    expect(albumReads, 1, reason: 'la carga inicial');
+    expect(albums.calls, hasLength(1), reason: 'la carga inicial');
     expect(find.text(_label(Availability.queued)), findsOneWidget);
 
     channelChanged(
@@ -107,7 +98,9 @@ void main() {
       version: 2,
       upserts: <DownloadListRow>[
         downloadStoreRow(
-          trackListItemFromResponse(album.items.single),
+          trackListItemFromResponse(
+            (album.items.single as ExternalPageTrackOnServer).row,
+          ),
           DownloadRowState.downloading,
         ),
       ],
@@ -116,7 +109,7 @@ void main() {
 
     expect(find.text(_label(Availability.downloading)), findsOneWidget);
     expect(find.text(_label(Availability.queued)), findsNothing);
-    expect(albumReads, 1, reason: 'el álbum no hace red propia');
+    expect(albums.calls, hasLength(1), reason: 'el álbum no hace red propia');
   });
 
   testWidgets('playlist: el canal cambia la fila y no pide el detalle', (

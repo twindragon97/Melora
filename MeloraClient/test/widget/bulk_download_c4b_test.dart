@@ -16,15 +16,14 @@ import 'package:melora_client/app/theme/melora_theme.dart';
 import 'package:melora_client/data/api/bulk_downloads_repository.dart';
 import 'package:melora_client/data/api/downloads_repository.dart';
 import 'package:melora_client/data/api/downloads_responses.dart';
-import 'package:melora_client/data/api/external_page_repository.dart';
+import 'package:melora_client/data/api/album_repository.dart';
 import 'package:melora_client/data/api/library_saves_repository.dart';
-import 'package:melora_client/data/api/search_responses.dart';
 import 'package:melora_client/data/auth/token_store.dart';
 import 'package:melora_client/domain/session.dart';
 import 'package:melora_client/domain/track.dart' show Availability;
 import 'package:melora_client/domain/user.dart';
 import 'package:melora_client/features/library/liked_songs_view.dart';
-import 'package:melora_client/features/search/external_album_screen.dart';
+import 'package:melora_client/features/album/album_screen.dart';
 import 'package:melora_client/state/download_sync_store.dart';
 import 'package:melora_client/state/external_album_bulk.dart';
 import 'package:melora_client/state/playback_controller.dart';
@@ -35,7 +34,8 @@ import 'package:melora_client/state/toast_controller.dart';
 import 'package:melora_client/ui/primary_button.dart';
 import 'package:melora_client/ui/strings/app_strings.dart';
 
-import '../support/fake_external_page_repository.dart';
+import '../support/fake_album_repository.dart';
+import '../support/ytm_album_fixture.dart';
 import '../support/fake_library_saves_repository.dart';
 import '../support/fake_liked_view_sort_store.dart';
 import '../support/playlist_download_fakes.dart';
@@ -249,33 +249,25 @@ Map<String, dynamic> _providerRow(
   'download_state': ?state,
 };
 
-ExternalAlbumPage _albumPage({
+FakeAlbumRepository _albums({
   ActiveBulk? activeBulk,
   String? stateOfNine,
   bool supportsBulk = true,
-}) =>
-    ExternalAlbumPage.fromJson(<String, dynamic>{
-      'album': <String, dynamic>{
-        'browse_id': _browseId,
-        'title': 'Live Album',
-        'artists': <dynamic>['AC/DC'],
-        'year': 1992,
-      },
-      'tracks': <dynamic>[
-        _providerRow('vid-9aaaaaa', 'Nine', stateOfNine),
-        _providerRow('vid-10bbbbb', 'Ten', null),
-      ],
-      'external': <String, dynamic>{'status': 'ok'},
-      'track_list': <String, dynamic>{
-        'kind': 'album',
-        'supports_bulk_download': supportsBulk,
-      },
-      if (activeBulk != null)
-        'active_bulk': <String, dynamic>{
+}) => fakeYtmAlbum(
+  browseId: _browseId,
+  items: <Map<String, dynamic>>[
+    _providerRow('vid-9aaaaaa', 'Nine', stateOfNine),
+    _providerRow('vid-10bbbbb', 'Ten', null),
+  ],
+  activeBulk: activeBulk == null
+      ? null
+      : <String, dynamic>{
           'id': activeBulk.id,
           'state': activeBulk.state.wire,
         },
-    });
+  availableActions: const <String>[],
+  supportsBulkDownload: supportsBulk,
+);
 
 Future<_Harness> _pump(
   WidgetTester tester, {
@@ -305,14 +297,10 @@ Future<_Harness> _pump(
   final _FakeBulkRepository bulk = _FakeBulkRepository(
     (ActiveBulk? bulk) => library.likedActiveBulk = bulk,
   );
-  final FakeExternalPageRepository pages = FakeExternalPageRepository(
-    albumResult: ExternalPageSuccess<ExternalAlbumPage>(
-      _albumPage(
-        activeBulk: initialBulk,
-        stateOfNine: stateOfNine,
-        supportsBulk: supportsBulk,
-      ),
-    ),
+  final FakeAlbumRepository albums = _albums(
+    activeBulk: initialBulk,
+    stateOfNine: stateOfNine,
+    supportsBulk: supportsBulk,
   );
   await tester.pumpWidget(
     ProviderScope(
@@ -328,7 +316,7 @@ Future<_Harness> _pump(
         // lote (Q2); aquí no interesan y no deben dejar temporizadores.
         downloadRowsRepositoryProvider.overrideWithValue(_NoDownloadRows()),
         serverDownloadsPollSchedulerProvider.overrideWithValue((_, _) {}),
-        externalPageRepositoryProvider.overrideWithValue(pages),
+        albumRepositoryProvider.overrideWithValue(albums),
         ...quietDownloadsSync,
       ],
       child: MaterialApp(
@@ -348,7 +336,7 @@ Future<_Harness> _pump(
                     ),
                   ),
                 )
-              : const ExternalAlbumScreen(browseId: _browseId),
+              : AlbumScreen(albumRef: ytmAlbumRef(_browseId)),
         ),
       ),
     ),

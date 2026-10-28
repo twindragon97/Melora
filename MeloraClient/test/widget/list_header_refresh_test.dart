@@ -4,9 +4,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:melora_client/data/api/catalog_repository.dart';
+import 'package:melora_client/data/api/album_page.dart';
+import 'package:melora_client/data/api/album_repository.dart';
 import 'package:melora_client/data/api/catalog_responses.dart';
-import 'package:melora_client/data/api/catalog_result.dart';
+import 'package:melora_client/data/api/external_page_repository.dart';
 import 'package:melora_client/data/api/downloads_responses.dart';
 import 'package:melora_client/data/api/bulk_downloads_repository.dart'
     show ActiveBulk, BulkSource, BulkSourceKind, BulkState;
@@ -15,7 +16,7 @@ import 'package:melora_client/app/theme/melora_shell.dart';
 import 'package:melora_client/app/theme/melora_theme.dart';
 import 'package:melora_client/data/auth/token_store.dart';
 import 'package:melora_client/domain/track_list.dart';
-import 'package:melora_client/features/catalog/catalog_album_screen.dart';
+import 'package:melora_client/features/album/album_screen.dart';
 import 'package:melora_client/features/detail/detail_scaffold.dart';
 import 'package:melora_client/features/downloads/list_header_refresh.dart';
 import 'package:melora_client/state/download_sync_store.dart';
@@ -23,7 +24,8 @@ import 'package:melora_client/state/playback_controller.dart';
 import 'package:melora_client/state/server_catalog_controller.dart';
 import 'package:melora_client/state/session_controller.dart';
 
-import '../support/fake_catalog_repository.dart';
+import '../support/album_detail_fixture.dart';
+import '../support/fake_album_repository.dart';
 import '../support/fake_record_store.dart';
 import '../support/fake_signed_in_session.dart';
 import '../support/quiet_downloads_sync.dart';
@@ -159,6 +161,32 @@ void _applyRows(
       bulks: const <Map<String, Object?>>[],
       summary: null,
     );
+
+/// Álbum `album-A` cuyo `active_bulk` es el que [served] diga al pedirlo.
+class _ServedAlbums extends FakeAlbumRepository {
+  _ServedAlbums(this.served)
+    : super(const <String, ExternalPageResult<AlbumPage>>{});
+
+  final ActiveBulk? Function() served;
+
+  @override
+  Future<ExternalPageResult<AlbumPage>> page({
+    required String baseUrl,
+    required String ref,
+  }) async {
+    calls.add(ref);
+    final ActiveBulk? bulk = served();
+    return ExternalPageSuccess<AlbumPage>(
+      buildAlbumDetailPage(
+        id: 'album-A',
+        supportsBulkDownload: true,
+        activeBulk: bulk == null
+            ? null
+            : <String, dynamic>{'id': bulk.id, 'state': bulk.state.wire},
+      ),
+    );
+  }
+}
 
 void main() {
   testWidgets('cambios cada 500 ms durante 7 s: la relectura llega a los 5 s '
@@ -421,8 +449,8 @@ void main() {
     tester.view.physicalSize = const Size(412, 6000);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    int reads = 0;
     ActiveBulk? served;
+    final _ServedAlbums albums = _ServedAlbums(() => served);
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
@@ -431,25 +459,11 @@ void main() {
           sessionControllerProvider.overrideWith(FakeSignedInSession.new),
           playbackSchedulerProvider.overrideWithValue((_, _) {}),
           listenOutboxStoreProvider.overrideWithValue(FakeRecordStore()),
-          catalogRepositoryProvider.overrideWithValue(
-            FakeCatalogRepository(
-              getAlbumHandler:
-                  ({required String baseUrl, required String albumId}) async {
-                    reads++;
-                    return AlbumDetailSuccess(
-                      buildAlbumDetailResponse(
-                        id: 'album-A',
-                        supportsBulkDownload: true,
-                        activeBulk: served,
-                      ),
-                    );
-                  },
-            ),
-          ),
+          albumRepositoryProvider.overrideWithValue(albums),
         ],
         child: MaterialApp(
           theme: MeloraTheme.mobile(),
-          home: const CatalogAlbumScreen(albumId: 'album-A'),
+          home: const AlbumScreen(albumRef: 'album-A'),
         ),
       ),
     );
@@ -457,7 +471,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 100));
     }
     final ProviderContainer container = ProviderScope.containerOf(
-      tester.element(find.byType(CatalogAlbumScreen)),
+      tester.element(find.byType(AlbumScreen)),
     );
     expect(
       tester
@@ -466,17 +480,17 @@ void main() {
           .activeBulk,
       isNull,
     );
-    final int readsBefore = reads;
+    final int readsBefore = albums.calls.length;
 
     served = const ActiveBulk(id: 'b1', state: BulkState.inProgress);
     _applyBulks(container, 1, [_bulk('b1', 'album', 'album-A', 'in_progress')]);
     await tester.pump(const Duration(milliseconds: 999));
-    expect(reads, readsBefore);
+    expect(albums.calls, hasLength(readsBefore));
     await tester.pump(const Duration(milliseconds: 1));
     await tester.pump();
     await tester.pump();
 
-    expect(reads, readsBefore + 1);
+    expect(albums.calls, hasLength(readsBefore + 1));
     expect(
       tester
           .widget<DetailScaffold>(find.byType(DetailScaffold))

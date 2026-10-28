@@ -11,18 +11,14 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:melora_client/app/layout_resolver.dart';
 import 'package:melora_client/app/theme/melora_shell.dart';
 import 'package:melora_client/app/theme/melora_theme.dart';
-import 'package:melora_client/data/api/catalog_repository.dart';
+import 'package:melora_client/data/api/album_repository.dart';
 import 'package:melora_client/data/api/catalog_responses.dart';
-import 'package:melora_client/data/api/catalog_result.dart';
 import 'package:melora_client/data/api/download_queue_repository.dart';
 import 'package:melora_client/data/api/downloads_responses.dart';
 import 'package:melora_client/data/api/external_page_repository.dart';
 import 'package:melora_client/data/api/library_saves_repository.dart';
-import 'package:melora_client/data/api/search_responses.dart';
-import 'package:melora_client/domain/track.dart';
 import 'package:melora_client/domain/user.dart' show Permission;
-import 'package:melora_client/features/catalog/catalog_album_screen.dart';
-import 'package:melora_client/features/search/external_album_screen.dart';
+import 'package:melora_client/features/album/album_screen.dart';
 import 'package:melora_client/state/external_album_live_rows.dart';
 import 'package:melora_client/state/optimism_scheduler.dart';
 import 'package:melora_client/state/playback_controller.dart';
@@ -32,11 +28,13 @@ import 'package:melora_client/state/toast_controller.dart';
 import 'package:melora_client/ui/strings/app_strings.dart';
 
 import '../support/download_store_rows.dart';
-import '../support/fake_catalog_repository.dart';
+import '../support/album_detail_fixture.dart';
+import '../support/fake_album_repository.dart';
 import '../support/fake_external_page_repository.dart';
 import '../support/fake_library_saves_repository.dart';
 import '../support/fake_signed_in_session.dart';
 import '../support/quiet_downloads_sync.dart';
+import '../support/ytm_album_fixture.dart';
 import '../support/realtime_fakes.dart' show OpenRealtimeChannel;
 import '../support/search_screen_fixtures.dart';
 import 'package:melora_client/state/realtime_channel_controller.dart';
@@ -201,23 +199,14 @@ void main() {
       // El álbum se abre con la pista en cola pero SIN `reprioritise` ni lote
       // activo (abierto antes de «Download all», o encolada por otro lote).
       Future<void> open(WidgetTester tester) async {
-        final AlbumDetailResponse album = buildAlbumDetailResponse(
-          availability: Availability.queued,
-        );
         container = await _mount(
           tester,
           shell,
-          const CatalogAlbumScreen(albumId: 'album-1'),
+          const AlbumScreen(albumRef: 'album-1'),
           [
             ..._commonOverrides(shell, queue),
-            catalogRepositoryProvider.overrideWithValue(
-              FakeCatalogRepository(
-                getAlbumHandler:
-                    ({
-                      required String baseUrl,
-                      required String albumId,
-                    }) async => AlbumDetailSuccess(album),
-              ),
+            albumRepositoryProvider.overrideWithValue(
+              fakeAlbumDetail(availability: 'queued'),
             ),
           ],
         );
@@ -389,32 +378,20 @@ void main() {
       setUp(() => queue = _FakeQueue());
 
       Future<void> open(WidgetTester tester, {bool identified = true}) async {
-        final FakeExternalPageRepository pages = FakeExternalPageRepository(
-          albumResult: ExternalPageSuccess<ExternalAlbumPage>(
-            ExternalAlbumPage.fromJson(<String, dynamic>{
-              'album': <String, dynamic>{
-                'browse_id': _browseId,
-                'title': 'Live Album',
-                'artists': <dynamic>['AC/DC'],
-                'year': 1992,
-              },
-              'tracks': <dynamic>[
-                <String, dynamic>{
-                  'video_id': _videoNine,
-                  'title': 'Nine',
-                  'artists': <dynamic>['AC/DC'],
-                  'album_title': 'Live Album',
-                  'duration_ms': 200000,
-                  'explicit': false,
-                },
-              ],
-              'external': <String, dynamic>{'status': 'ok'},
-              'track_list': <String, dynamic>{
-                'kind': 'album',
-                'supports_bulk_download': true,
-              },
-            }),
-          ),
+        final FakeExternalPageRepository pages = FakeExternalPageRepository();
+        final FakeAlbumRepository albums = fakeYtmAlbum(
+          browseId: _browseId,
+          items: <Map<String, dynamic>>[
+            <String, dynamic>{
+              'video_id': _videoNine,
+              'title': 'Nine',
+              'artists': <dynamic>['AC/DC'],
+              'album_title': 'Live Album',
+              'duration_ms': 200000,
+              'explicit': false,
+            },
+          ],
+          availableActions: const <String>[],
         );
         final Map<String, dynamic> row = localTrackRowFixture();
         final Map<String, dynamic> track =
@@ -436,9 +413,10 @@ void main() {
         container = await _mount(
           tester,
           shell,
-          const ExternalAlbumScreen(browseId: _browseId),
+          AlbumScreen(albumRef: ytmAlbumRef(_browseId)),
           [
             ..._commonOverrides(shell, queue),
+            albumRepositoryProvider.overrideWithValue(albums),
             externalPageRepositoryProvider.overrideWithValue(pages),
           ],
         );

@@ -14,23 +14,25 @@ import 'package:melora_client/app/layout_resolver.dart';
 import 'package:melora_client/app/theme/melora_shell.dart';
 import 'package:melora_client/app/theme/melora_theme.dart';
 import 'package:melora_client/data/api/bulk_downloads_repository.dart';
-import 'package:melora_client/data/api/catalog_repository.dart';
-import 'package:melora_client/data/api/catalog_result.dart';
+import 'package:melora_client/data/api/album_page.dart';
+import 'package:melora_client/data/api/album_repository.dart';
+import 'package:melora_client/data/api/external_page_repository.dart';
 import 'package:melora_client/data/api/library_saves_repository.dart';
 import 'package:melora_client/data/api/playlists_repository.dart';
 import 'package:melora_client/data/auth/token_store.dart';
 import 'package:melora_client/domain/session.dart';
 import 'package:melora_client/domain/user.dart';
-import 'package:melora_client/features/catalog/catalog_album_screen.dart';
+import 'package:melora_client/features/album/album_screen.dart';
 import 'package:melora_client/features/detail/playlist_screen.dart';
 import 'package:melora_client/state/playback_controller.dart';
-import 'package:melora_client/state/server_catalog_controller.dart'
-    show serverCatalogControllerProvider;
+import 'package:melora_client/state/external_download_controller.dart'
+    show downloadTickSchedulerProvider;
 import 'package:melora_client/state/session_controller.dart';
 import 'package:melora_client/state/toast_controller.dart';
 import 'package:melora_client/ui/strings/app_strings.dart';
 
-import '../support/fake_catalog_repository.dart';
+import '../support/album_page_json.dart';
+import '../support/fake_album_repository.dart';
 import '../support/fake_library_saves_repository.dart';
 import '../support/fake_playlist_view_sort_store.dart';
 import '../support/fake_playlists_repository.dart';
@@ -199,15 +201,50 @@ class _DetailPlaylists extends FakePlaylistsRepository {
   }
 }
 
+/// Álbum del servidor cuyo `active_bulk` es el del doble de lotes al pedirlo:
+/// pedir la página otra vez es lo que hace pasar el botón a «Cancel».
+class _BulkAwareAlbums extends FakeAlbumRepository {
+  _BulkAwareAlbums(this.bulk, this.gates, {required this.supportsBulk})
+    : super(const <String, ExternalPageResult<AlbumPage>>{});
+
+  final _FakeBulkRepository bulk;
+  final Map<String, Completer<void>> gates;
+  final bool supportsBulk;
+
+  @override
+  Future<ExternalPageResult<AlbumPage>> page({
+    required String baseUrl,
+    required String ref,
+  }) async {
+    calls.add(ref);
+    await gates[ref]?.future;
+    // Sin audio: es lo que hace que haya algo que pedir con «Download all».
+    final Map<String, dynamic> row = albumPageCatalogRow();
+    (row['track'] as Map<String, dynamic>)['availability'] = 'metadata_only';
+    row['availability'] = 'not_available';
+    row['audio'] = null;
+    row['available_actions'] = <dynamic>['download'];
+    final Map<String, dynamic> json = albumPageJson(
+      items: <Map<String, dynamic>>[row],
+      canonicalRef: ref,
+      albumId: ref,
+      title: 'Title of $ref',
+      availableActions: const <String>[],
+    );
+    (json['track_list'] as Map<String, dynamic>)['supports_bulk_download'] =
+        supportsBulk;
+    final ActiveBulk? active = bulk.activeBulk;
+    json['active_bulk'] = active == null
+        ? null
+        : <String, dynamic>{'id': active.id, 'state': active.state.wire};
+    return ExternalPageSuccess<AlbumPage>(AlbumPage.fromJson(json));
+  }
+}
+
 enum _Kind { album, playlist }
 
 class _Harness {
-  _Harness(
-    this.container,
-    this.bulk,
-    this.loads,
-    this.albumGates,
-  );
+  _Harness(this.container, this.bulk, this.loads, this.albumGates);
 
   /// Detiene la respuesta de `getAlbum` de los ids que tengan puerta.
   final Map<String, Completer<void>> albumGates;
@@ -235,6 +272,11 @@ Future<_Harness> _pump(
     ..activeBulk = initialBulk;
   final List<String> loads = <String>[];
   final Map<String, Completer<void>> albumGates = <String, Completer<void>>{};
+  final _BulkAwareAlbums albums = _BulkAwareAlbums(
+    bulk,
+    albumGates,
+    supportsBulk: supportsBulk,
+  );
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
@@ -253,22 +295,8 @@ Future<_Harness> _pump(
         playlistsRepositoryProvider.overrideWithValue(
           _DetailPlaylists(bulk, loads, supportsBulk: supportsBulk),
         ),
-        catalogRepositoryProvider.overrideWithValue(
-          FakeCatalogRepository(
-            getAlbumHandler:
-                ({required String baseUrl, required String albumId}) async {
-                  loads.add(albumId);
-                  await albumGates[albumId]?.future;
-                  return AlbumDetailSuccess(
-                    buildAlbumDetailResponse(
-                      id: albumId,
-                      supportsBulkDownload: supportsBulk,
-                      activeBulk: bulk.activeBulk,
-                    ),
-                  );
-                },
-          ),
-        ),
+        downloadTickSchedulerProvider.overrideWithValue((_, _) => () {}),
+        albumRepositoryProvider.overrideWithValue(albums),
       ],
       child: MaterialApp(
         theme: shell == MeloraShell.desktop
@@ -276,7 +304,7 @@ Future<_Harness> _pump(
             : MeloraTheme.mobile(),
         home: Scaffold(
           body: kind == _Kind.album
-              ? const CatalogAlbumScreen(albumId: 'album-A')
+              ? const AlbumScreen(albumRef: 'album-A')
               : const PlaylistScreen(playlistId: 'pl-1'),
         ),
       ),
@@ -288,7 +316,7 @@ Future<_Harness> _pump(
   return _Harness(
     ProviderScope.containerOf(tester.element(find.byType(Scaffold).first)),
     bulk,
-    loads,
+    kind == _Kind.album ? albums.calls : loads,
     albumGates,
   );
 }
@@ -419,7 +447,6 @@ void main() {
               state: BulkState.inProgress,
             ),
           );
-          final int loadsBefore = harness.loads.length;
           harness.bulk.gate = Completer<void>();
 
           await tester.tap(_button(shell, AppStrings.albumCancelDownload));
@@ -427,6 +454,12 @@ void main() {
           (harness.container.read(sessionControllerProvider.notifier)
                   as _Session)
               .changeUser(null);
+          // La vista única depende del usuario y se pide otra vez al cambiar:
+          // eso no es el refresco de la cancelación, que es lo que se mide.
+          for (int i = 0; i < 6; i++) {
+            await tester.pump(const Duration(milliseconds: 100));
+          }
+          final int loadsBefore = harness.loads.length;
           harness.bulk.gate!.complete();
           for (int i = 0; i < 6; i++) {
             await tester.pump(const Duration(milliseconds: 100));
@@ -471,7 +504,13 @@ void main() {
           expect(tester.takeException(), isNull);
           expect(harness.bulk.started, hasLength(1));
           expect(harness.toast, AppStrings.downloadAllRequested);
-          expect(harness.loads.length, greaterThan(loadsBefore));
+          if (kind == _Kind.album) {
+            // La vista única se indexa por referencia y, sin pantalla abierta,
+            // invalidarla no la vuelve a pedir (`_refreshList`).
+            expect(harness.loads.length, loadsBefore);
+          } else {
+            expect(harness.loads.length, greaterThan(loadsBefore));
+          }
         });
 
         if (kind == _Kind.album) {
@@ -494,7 +533,7 @@ void main() {
               ).pushReplacement(
                 MaterialPageRoute<void>(
                   builder: (_) =>
-                      const Scaffold(body: CatalogAlbumScreen(albumId: 'album-B')),
+                      const Scaffold(body: AlbumScreen(albumRef: 'album-B')),
                 ),
               ),
             );
@@ -515,13 +554,7 @@ void main() {
               harness.loads.where((String id) => id == 'album-A').length,
               loadsOfAAfterOpeningB,
             );
-            expect(
-              harness.container
-                  .read(serverCatalogControllerProvider)
-                  .albumDetailAlbum
-                  ?.id,
-              'album-B',
-            );
+            expect(find.text('Title of album-B'), findsWidgets);
             expect(harness.toast, AppStrings.downloadAllRequested);
           });
         }
@@ -547,22 +580,16 @@ void main() {
               ).pushReplacement(
                 MaterialPageRoute<void>(
                   builder: (_) =>
-                      const Scaffold(body: CatalogAlbumScreen(albumId: 'album-B')),
+                      const Scaffold(body: AlbumScreen(albumRef: 'album-B')),
                 ),
               ),
             );
             for (int i = 0; i < 10; i++) {
               await tester.pump(const Duration(milliseconds: 100));
             }
-            // B está pedido y su respuesta retenida: el hueco aún guarda A.
+            // B está pedido y su respuesta retenida: aún no se pinta.
             expect(harness.loads, contains('album-B'));
-            expect(
-              harness.container
-                  .read(serverCatalogControllerProvider)
-                  .albumDetailAlbum
-                  ?.id,
-              'album-A',
-            );
+            expect(find.text('Title of album-B'), findsNothing);
             final int loadsOfAWhileBLoads = harness.loads
                 .where((String id) => id == 'album-A')
                 .length;
@@ -581,13 +608,7 @@ void main() {
               await tester.pump(const Duration(milliseconds: 100));
             }
             expect(tester.takeException(), isNull);
-            expect(
-              harness.container
-                  .read(serverCatalogControllerProvider)
-                  .albumDetailAlbum
-                  ?.id,
-              'album-B',
-            );
+            expect(find.text('Title of album-B'), findsWidgets);
           });
         }
 

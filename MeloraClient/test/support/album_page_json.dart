@@ -23,6 +23,7 @@ Map<String, dynamic> albumPageJson({
   String externalStatus = 'ok',
   List<String> availableActions = const <String>['save_album'],
   bool isSaved = false,
+  bool supportsBulkDownload = true,
 }) {
   return <String, dynamic>{
     'version': 586,
@@ -45,7 +46,7 @@ Map<String, dynamic> albumPageJson({
     'track_list': <String, dynamic>{
       'kind': 'album',
       'id': albumId ?? browseId,
-      'supports_bulk_download': true,
+      'supports_bulk_download': supportsBulkDownload,
     },
     'active_bulk': null,
     'download_summary': ?downloadSummary,
