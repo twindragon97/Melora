@@ -35,3 +35,11 @@ sin bucles, `warning` de servidor sólo con `request_id`.
 | N3 | revisión | En la tarjeta de Home, pasar de 0 a N teselas no tiene fundido cruzado | Aceptado; a `improvements.md` |
 | H1 | auditoría | `resolveArtworkUrl` no protege `Uri.resolve` de una plantilla malformada (anterior a M28; sólo el propio servidor) | A `improvements.md` |
 | H2 | auditoría | Las fusiones usan `mergeAll` con guarda de generación, no `mergeAllIfEpoch` | Aceptado: mismo patrón que el detalle desde M27, cubierto por `sessionEnding` |
+
+## Re-revisión de lo escrito tras la revisión (`7aee9326..6d8405a3`)
+
+**PASS** (code-reviewer). Los siete sitios decorativos tienen el nombre visible al lado; las dos cabeceras conservan
+«Cover of …»; el modo decorativo no cambia lo pintado; el fondo sólo vive en el caso 4; el mínimo de 10 llamadas es
+exacto (13 en `lib/features`, 3 de mixes). Nits aceptados: el fondo usa `coverMix` si `gradientKey` es `null` (hoy
+ningún llamador lo deja así), y sólo la tarjeta rejilla tiene prueba de «una aparición». Sin superficie sensible: no
+requiere nueva auditoría.
