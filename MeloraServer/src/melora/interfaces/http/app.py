@@ -5,9 +5,9 @@ Los routers son `/healthz`, el handshake público `GET /api/v1/server`
 §3), `POST /api/v1/auth/refresh` (M4 §4 y §7.2) y, desde el paso 5 de M4 §9,
 `POST /api/v1/auth/logout`, `GET /api/v1/me/sessions`,
 `DELETE /api/v1/me/sessions/{session_id}` y `POST /api/v1/me/sessions/revoke`
-(M4 §6-7.5), y desde M6 §7 paso 5 los tres de navegación de catálogo
-(`GET /api/v1/artists`, `GET /api/v1/artists/{artist_id}`,
-`GET /api/v1/albums/{album_id}`, `routes/catalog.py`) y, desde M5b §6 paso 8,
+(M4 §6-7.5), y desde M6 §7 paso 5 los de navegación de catálogo
+(`GET /api/v1/artists`, `GET /api/v1/artists/{artist_id}`, `routes/catalog.py`;
+el álbum, `GET /api/v1/albums/{ref}`, está en `routes/albums.py`) y, desde M5b §6 paso 8,
 `GET /api/v1/admin/audit` (`routes/admin_audit.py`), la primera ruta que exige
 un permiso real (`audit.read`), y, desde el paso 7, `POST /api/v1/auth/reauth`
 (`routes/reauth.py`) y el ajuste de retención de la auditoría

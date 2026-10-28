@@ -107,8 +107,7 @@ def test_varias_claves_y_parametros_ajenos_quedan_tapados() -> None:
 
 
 def test_el_identificador_de_una_pagina_externa_se_tapa_con_y_sin_query() -> None:
-    for kind in ("albums", "artists"):
-        prefix = f"/api/v1/external/{kind}/"
+    for prefix in ("/api/v1/external/artists/", "/api/v1/albums/ytm:", "/api/v1/albums/ytm%3A"):
         assert _redacted_message(f"{prefix}MPREb_secreto") == (
             f'127.0.0.1:5000 - "GET {prefix}<redactado> HTTP/1.1" 200'
         )
@@ -123,6 +122,7 @@ def test_rutas_parecidas_no_se_tocan() -> None:
         "/api/v1/genres/rock",
         "/api/v1/albums/3f2b8c1e-0000-4000-8000-000000000000",
         "/api/v1/external/albums",
+        "/api/v1/albums/ytmx",
     ):
         assert _redacted_message(path) == f'127.0.0.1:5000 - "GET {path} HTTP/1.1" 200'
 
@@ -135,8 +135,8 @@ def test_una_ruta_sin_query_no_cambia() -> None:
 
 def test_la_ruta_de_una_pagina_externa_se_tapa_con_la_funcion_publica() -> None:
     assert (
-        redact_external_page_path("/api/v1/external/albums/MPREb_abc")
-        == "/api/v1/external/albums/<redactado>"
+        redact_external_page_path("/api/v1/albums/ytm:MPREb_abc")
+        == "/api/v1/albums/ytm:<redactado>"
     )
     assert redact_external_page_path("/api/v1/genres/pop") == "/api/v1/genres/pop"
 
@@ -145,31 +145,31 @@ def test_el_registro_de_errores_no_lleva_el_browse_id(caplog: pytest.LogCaptureF
     app = FastAPI()
     install_error_handlers(app)
 
-    @app.get("/api/v1/external/albums/{browse_id}")
-    async def boom(browse_id: str) -> None:
+    @app.get("/api/v1/albums/{ref}")
+    async def boom(ref: str) -> None:
         raise RuntimeError("fallo")
 
     with caplog.at_level(logging.ERROR):
         response = TestClient(app, raise_server_exceptions=False).get(
-            "/api/v1/external/albums/MPREb_secreto"
+            "/api/v1/albums/ytm:MPREb_secreto"
         )
 
     assert response.status_code == 500
     assert "MPREb_secreto" not in caplog.text
-    assert "/api/v1/external/albums/<redactado>" in caplog.text
+    assert "/api/v1/albums/ytm:<redactado>" in caplog.text
 
 
 def test_un_identificador_con_barra_codificada_se_tapa_entero() -> None:
     # `%2F` llega a la ruta como `/`: lo que sigue al primer segmento tambien es el id.
-    for kind in ("albums", "artists"):
-        path = f"/api/v1/external/{kind}/MPREb_a/secreto"
+    for prefix in ("/api/v1/external/artists/", "/api/v1/albums/ytm:"):
+        path = f"{prefix}MPREb_a/secreto"
         assert "secreto" not in redact_external_page_path(path)
-        assert redact_external_page_path(path) == f"/api/v1/external/{kind}/<redactado>"
+        assert redact_external_page_path(path) == f"{prefix}<redactado>"
         assert "secreto" not in _redacted_message(path)
 
 
 def test_un_salto_de_linea_decodificado_no_deja_el_identificador_en_claro() -> None:
     # En el manejador de excepciones `request.url.path` ya viene decodificado (`%0A`).
-    for kind in ("albums", "artists"):
-        path = f"/api/v1/external/{kind}/MPREb_a\nsecreto"
-        assert redact_external_page_path(path) == f"/api/v1/external/{kind}/<redactado>"
+    for prefix in ("/api/v1/external/artists/", "/api/v1/albums/ytm:"):
+        path = f"{prefix}MPREb_a\nsecreto"
+        assert redact_external_page_path(path) == f"{prefix}<redactado>"

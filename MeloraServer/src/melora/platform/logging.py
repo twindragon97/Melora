@@ -34,7 +34,13 @@ _REDACTED = "<redactado>"
 
 # El identificador del álbum o artista externo viaja en la ruta: abrirlo es
 # actividad personal, igual que `q`. `/genres/{genre}` no se toca (categorías públicas).
-_EXTERNAL_PAGE_PATH = re.compile(r"^(/api/v1/external/(?:albums|artists)/).+", re.DOTALL)
+# El álbum externo es `GET /albums/ytm:{browse_id}` (vista única); Uvicorn cita la ruta,
+# así que los dos puntos pueden llegar como `%3A`. Un álbum por UUID del catálogo se
+# registra en claro como antes: es un identificador compartido del catálogo, no una
+# búsqueda en el proveedor, y no delata nada que el catálogo no tenga ya.
+_EXTERNAL_PAGE_PATH = re.compile(
+    r"^(/api/v1/external/artists/|/api/v1/albums/ytm(?::|%3[Aa])).+", re.DOTALL
+)
 
 
 def redact_external_page_path(path: str) -> str:

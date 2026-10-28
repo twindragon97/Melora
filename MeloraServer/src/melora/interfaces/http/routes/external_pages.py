@@ -676,7 +676,7 @@ async def _serve_album_copy(
     copy: AlbumCopy,
     refresh_task: BackgroundTask | None = None,
 ) -> AlbumPage | JSONResponse:
-    """`GET /external/albums/{browse_id}` con copia leída (D-257.3): cero llamadas al proveedor.
+    """`GET /albums/ytm:{browse_id}` (`routes/albums.py`) con copia leída (D-257.3): cero llamadas al proveedor.
 
     Mismo cuerpo que la página viva; añade `album.album_id` y `upstream` en las filas marcadas.
     """

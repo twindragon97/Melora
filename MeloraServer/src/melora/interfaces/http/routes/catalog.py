@@ -1,5 +1,5 @@
-"""`GET /api/v1/artists`, `GET /api/v1/artists/{artist_id}`, `GET
-/api/v1/albums/{album_id}` (M6 §4, ADR-0011 §8 y §10.1).
+"""`GET /api/v1/artists` y `GET /api/v1/artists/{artist_id}` (M6 §4, ADR-0011 §8 y §10.1).
+`GET /api/v1/albums/{ref}` ya no vive aquí: lo sirve `routes/albums.py` (vista única).
 
 Los tres son **session-only** (`requires_session_only()`): ADR-0006 §1 no
 tiene ningún permiso `catalog.*` en su catálogo congelado de 25, y M6 no
@@ -8,7 +8,7 @@ aquí para exigir sesión -- ninguna ruta exige un permiso del catálogo para
 responder.
 
 Eso no quiere decir que las tres respuestas sean idénticas para cualquier
-sesión. Desde M13, `GET /albums/{album_id}` sí personaliza cada fila en dos
+sesión. Desde M13, el detalle de álbum (hoy `GET /albums/{ref}`, `routes/albums.py`) sí personaliza cada fila en dos
 sentidos, cada uno resuelto **una vez por petición, nunca una vez por fila**:
 los permisos efectivos del solicitante (`PermissionStore`, igual que
 `routes/me.py`), que deciden qué acciones anunciar (D-05: sin
