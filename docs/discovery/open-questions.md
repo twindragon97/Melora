@@ -4358,3 +4358,10 @@ Completa D-265 con las tres respuestas del owner (todas las recomendadas):
 3. **Se arregla a la vez** que un álbum quitado desde su página siga en la Biblioteca hasta recargar.
 Guardar y quitar un álbum de YouTube Music (`PUT`/`DELETE /me/library/external-albums`) se quedan: crean y quitan el
 guardado de la copia (D-257).
+
+### D-269 · APROBADO de la corrección de álbumes guardados (2026-10-28)
+
+El owner da el **APROBADO** a la corrección de M10 completa: copia de álbumes guardados (D-257..D-260), vista única de
+álbum (D-261..D-264, D-267) y una sola lista en la Biblioteca (D-265, D-268), sobre el árbol `4c78d97`, revisado y
+auditado. Paquetes: `docs/quality/saved-albums-test-package.md` y la prueba corta de
+`docs/specifications/single-library-list.md`. Restos en `improvements.md` §31 y §32.

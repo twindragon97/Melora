@@ -149,3 +149,8 @@ casos hoy inalcanzables y preguntas de producto sin contestar— vive en
 
 No es un milestone: es la lista de la que se saca trabajo cuando toque, con el
 análisis ya hecho y las prioridades razonadas.
+
+**Corrección de M10, álbumes guardados — APROBADA por el owner el 2026-10-28** (D-269): guardar un álbum de YouTube
+Music lo copia al servidor (`docs/specifications/saved-album-import.md`), una única vista de álbum rellenada por el
+servidor (`unified-album-view.md`, ADR-0031) y una sola lista en la Biblioteca (`single-library-list.md`, migración
+0041). Revisión y auditoría en `docs/quality/saved-album-import-review-audit.md` y `unified-album-view-review-audit.md`.
