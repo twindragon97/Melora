@@ -43,6 +43,7 @@ import '../../state/playback_controller.dart';
 import '../../state/recently_played_controller.dart';
 import '../../state/session_controller.dart';
 import '../../state/ui_flags_controller.dart';
+import '../../domain/server_artwork.dart';
 import '../../ui/album_card.dart';
 import '../../ui/button_size.dart';
 import '../../ui/empty_state.dart';
@@ -406,6 +407,10 @@ class _RecentlyPlayedState extends ConsumerState<_RecentlyPlayed> {
               title: item.title,
               subtitle: AppStrings.detailKindPlaylist,
               gradientKey: mock_catalog.coverGradientForList(item.id),
+              tiles: <String>[
+                for (final ServerArtwork tile in item.artworkTiles)
+                  tile.artworkId,
+              ],
               size: 132,
               onTap: () => context.go(recentContextRoute(item)),
             )
@@ -528,6 +533,10 @@ class _YourPlaylists extends StatelessWidget {
               playlist.trackCount,
             ),
             gradientKey: mock_catalog.coverGradientForList(playlist.id),
+            tiles: <String>[
+              for (final ServerArtwork tile in playlist.artworkTiles)
+                tile.artworkId,
+            ],
             onTap: () => context.go(Routes.playlist(playlist.id)),
           ),
       ],

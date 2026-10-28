@@ -4,6 +4,7 @@ import '../app/theme/app_colors.dart';
 import '../app/theme/app_gradients.dart';
 import '../app/theme/app_typography.dart';
 import 'artwork_image.dart';
+import 'playlist_cover.dart';
 
 /// Presentaciones de una playlist.
 enum PlaylistCardVariant {
@@ -21,12 +22,14 @@ enum PlaylistCardVariant {
 /// nocturno) y, en la tarjeta, el nombre escrito dentro.
 ///
 /// `D-10` y `D-41` hacen que la portada de una playlist sea un mosaico de sus
-/// primeras carátulas; como en M0 las carátulas son degradados del prototipo,
-/// la portada es el degradado de la playlist, que es lo que dibuja el diseño.
+/// primeras carátulas: con [tiles] (0, 1 o 4 ids de `artworkTiles`) la portada
+/// es un [PlaylistCover]; sin ellas, el degradado de [gradientKey]. En la
+/// rejilla el título y su sombreado van encima del mosaico.
 class PlaylistCard extends StatelessWidget {
   const PlaylistCard({
     required this.title,
     required this.gradientKey,
+    this.tiles = const <String>[],
     this.subtitle,
     this.variant = PlaylistCardVariant.grid,
     this.size = 150,
@@ -36,6 +39,7 @@ class PlaylistCard extends StatelessWidget {
 
   final String title;
   final String gradientKey;
+  final List<String> tiles;
   final String? subtitle;
   final PlaylistCardVariant variant;
   final double size;
@@ -77,6 +81,16 @@ class PlaylistCard extends StatelessWidget {
               child: Stack(
                 fit: StackFit.expand,
                 children: <Widget>[
+                  if (tiles.isNotEmpty)
+                    PlaylistCover(
+                      tiles: tiles,
+                      gradientKey: gradientKey,
+                      fallbackLabel: title,
+                      size: size,
+                      radius: BorderRadius.zero,
+                      gloss: CoverGloss.none,
+                      semanticLabel: title,
+                    ),
                   const DecoratedBox(
                     decoration: BoxDecoration(
                       gradient: AppGradients.playlistCardShade,
@@ -127,9 +141,10 @@ class PlaylistCard extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
             child: Row(
               children: <Widget>[
-                ArtworkImage(
+                PlaylistCover(
+                  tiles: tiles,
                   gradientKey: gradientKey,
-                  fallbackText: title,
+                  fallbackLabel: title,
                   size: 48,
                   radius: BorderRadius.circular(14),
                   initialsFontSize: 15,

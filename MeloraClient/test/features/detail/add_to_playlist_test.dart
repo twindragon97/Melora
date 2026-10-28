@@ -15,6 +15,7 @@ import 'package:melora_client/data/api/catalog_responses.dart';
 import 'package:melora_client/data/api/handshake_repository.dart';
 import 'package:melora_client/data/api/playlists_repository.dart';
 import 'package:melora_client/data/auth/token_store.dart';
+import 'package:melora_client/domain/server_artwork.dart';
 import 'package:melora_client/domain/track.dart';
 import 'package:melora_client/domain/track_list.dart';
 import 'package:melora_client/features/detail/detail_scaffold.dart';
@@ -24,6 +25,7 @@ import 'package:melora_client/state/playback_controller.dart';
 import 'package:melora_client/state/server_catalog_controller.dart';
 import 'package:melora_client/state/session_controller.dart';
 import 'package:melora_client/state/toast_controller.dart';
+import 'package:melora_client/ui/playlist_cover.dart';
 import 'package:melora_client/ui/strings/app_strings.dart';
 
 import '../../support/fake_auth_repository.dart';
@@ -81,7 +83,28 @@ TrackListItem _item(List<TrackAction> actions) {
 
 class _AddRepository extends FakePlaylistsRepository {
   _AddRepository()
-    : super(seed: <PlaylistSummary>[FakePlaylistsRepository.summary('pl-1')]);
+    : super(
+        seed: <PlaylistSummary>[
+          PlaylistSummary(
+            id: 'pl-1',
+            name: 'Test',
+            description: null,
+            trackCount: 0,
+            createdAt: DateTime.utc(2026, 10, 1),
+            updatedAt: DateTime.utc(2026, 10, 1),
+            revision: 1,
+            artworkTiles: <ServerArtwork>[
+              for (final String id in coverTiles)
+                ServerArtwork(
+                  artworkId: id,
+                  state: ServerArtworkState.available,
+                ),
+            ],
+          ),
+        ],
+      );
+
+  static const List<String> coverTiles = <String>['t-a', 't-b', 't-c', 't-d'];
 
   /// `allowDuplicate` de cada llamada a `addItem`.
   final List<bool> addCalls = <bool>[];
@@ -189,6 +212,30 @@ void main() {
     await tester.tap(find.text('Test'));
     await tester.pumpAndSettle();
   }
+
+  testWidgets('la hoja pinta el mosaico de 4 teselas de cada playlist', (
+    WidgetTester tester,
+  ) async {
+    await pumpOpener(
+      tester,
+      (BuildContext context, WidgetRef ref) => showTrackActionSheet(
+        context,
+        ref,
+        _item(const <TrackAction>[TrackAction.addToPlaylist]),
+      ),
+    );
+    await tester.tap(find.text('abrir'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(AppStrings.actionAddToPlaylist));
+    await tester.pumpAndSettle();
+
+    final Finder covers = find.byType(PlaylistCover);
+    expect(covers, findsOneWidget);
+    expect(
+      tester.widget<PlaylistCover>(covers).tiles,
+      _AddRepository.coverTiles,
+    );
+  });
 
   testWidgets('una fila sin add_to_playlist no ofrece la acción', (
     WidgetTester tester,

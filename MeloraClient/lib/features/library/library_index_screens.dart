@@ -37,6 +37,7 @@ import '../../state/followed_artists_view.dart';
 import '../../state/saved_albums_controller.dart';
 import '../../state/saved_albums_view.dart';
 import '../../state/playback_controller.dart';
+import '../../domain/server_artwork.dart';
 import '../../ui/album_card.dart';
 import '../../ui/artist_card.dart';
 import '../../ui/button_size.dart';
@@ -291,6 +292,10 @@ class _LibraryPlaylistsScreenState
               title: playlist.name,
               subtitle: AppStrings.playlistTrackCountLabel(playlist.trackCount),
               gradientKey: mock_catalog.coverGradientForList(playlist.id),
+              tiles: <String>[
+                for (final ServerArtwork tile in playlist.artworkTiles)
+                  tile.artworkId,
+              ],
               variant: PlaylistCardVariant.listItem,
               onTap: () => context.push(Routes.playlist(playlist.id)),
             ),

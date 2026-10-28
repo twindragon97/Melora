@@ -9,13 +9,20 @@ import 'package:melora_client/app/layout_resolver.dart';
 import 'package:melora_client/app/theme/melora_shell.dart';
 import 'package:melora_client/app/theme/melora_theme.dart';
 import 'package:melora_client/data/api/playlists_repository.dart';
+import 'package:melora_client/domain/server_artwork.dart';
 import 'package:melora_client/features/home/home_screen.dart';
 import 'package:melora_client/features/library/library_hub_screen.dart';
 import 'package:melora_client/features/library/library_index_screens.dart';
 import 'package:melora_client/state/playlists_controller.dart';
+import 'package:melora_client/ui/playlist_cover.dart';
 import 'package:melora_client/ui/strings/app_strings.dart';
 
-PlaylistSummary _playlist(String name, {required int created, int? updated}) {
+PlaylistSummary _playlist(
+  String name, {
+  required int created,
+  int? updated,
+  List<String> tiles = const <String>[],
+}) {
   return PlaylistSummary(
     id: 'id-$name',
     name: name,
@@ -24,7 +31,24 @@ PlaylistSummary _playlist(String name, {required int created, int? updated}) {
     createdAt: DateTime.utc(2026, 10, created),
     updatedAt: DateTime.utc(2026, 10, updated ?? created),
     revision: 1,
+    artworkTiles: <ServerArtwork>[
+      for (final String id in tiles)
+        ServerArtwork(artworkId: id, state: ServerArtworkState.available),
+    ],
   );
+}
+
+const List<String> _fourTiles = <String>['t-a', 't-b', 't-c', 't-d'];
+
+/// Una playlist de cuatro teselas entre las sembradas; el resto, sin ellas.
+final List<PlaylistSummary> _withMosaic = <PlaylistSummary>[
+  _playlist('banana', created: 2, updated: 9, tiles: _fourTiles),
+];
+
+void _expectOneMosaic(WidgetTester tester) {
+  final Finder covers = find.byType(PlaylistCover);
+  expect(covers, findsOneWidget);
+  expect(tester.widget<PlaylistCover>(covers).tiles, _fourTiles);
 }
 
 /// Orden del servidor (`updated_at DESC`): banana, Apple, cherry. Creadas al
@@ -153,6 +177,30 @@ void main() {
     await pump(tester, const HomeScreen(), const <PlaylistSummary>[]);
 
     expect(find.text(AppStrings.homeYourPlaylists), findsNothing);
+  });
+
+  testWidgets('índice: la fila de playlist pinta el mosaico de 4 teselas', (
+    WidgetTester tester,
+  ) async {
+    await pump(tester, const LibraryPlaylistsScreen(), _withMosaic);
+
+    _expectOneMosaic(tester);
+  });
+
+  testWidgets('hub: «Recently added» pinta el mosaico de la playlist', (
+    WidgetTester tester,
+  ) async {
+    await pump(tester, const LibraryHubScreen(), _withMosaic);
+
+    _expectOneMosaic(tester);
+  });
+
+  testWidgets('Home: «Your playlists» pinta el mosaico de la playlist', (
+    WidgetTester tester,
+  ) async {
+    await pump(tester, const HomeScreen(), _withMosaic);
+
+    _expectOneMosaic(tester);
   });
 
   testWidgets('Home con playlists pinta «Your playlists»', (

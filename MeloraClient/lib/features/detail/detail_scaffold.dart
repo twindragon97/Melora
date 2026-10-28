@@ -45,6 +45,7 @@ import '../../state/playback_controller.dart';
 import '../../state/queue_controller.dart';
 import '../../state/session_controller.dart';
 import '../../state/toast_controller.dart';
+import '../../domain/server_artwork.dart';
 import '../../ui/artwork_image.dart';
 import '../../ui/playlist_cover.dart';
 import '../../ui/button_size.dart';
@@ -1560,9 +1561,13 @@ Future<void> _openAddToPlaylistSheet(
             title: playlist.name,
             subtitle: AppStrings.addToPlaylistRowSubtitle(playlist.trackCount),
             tag: '+',
-            leading: ArtworkImage(
+            leading: PlaylistCover(
+              tiles: <String>[
+                for (final ServerArtwork tile in playlist.artworkTiles)
+                  tile.artworkId,
+              ],
               gradientKey: mock_catalog.coverGradientForList(playlist.id),
-              fallbackText: playlist.name,
+              fallbackLabel: playlist.name,
               size: 44,
               radius: BorderRadius.circular(12),
               initialsFontSize: 14,

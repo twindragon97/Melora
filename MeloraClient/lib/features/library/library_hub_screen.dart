@@ -31,6 +31,7 @@ import '../../state/library_saves_controller.dart';
 import '../../state/saved_albums_controller.dart';
 import '../../state/playlists_controller.dart';
 import '../../state/ui_flags_controller.dart';
+import '../../domain/server_artwork.dart';
 import '../../ui/album_card.dart';
 import '../../ui/artist_card.dart';
 import '../../ui/playlist_card.dart';
@@ -376,6 +377,10 @@ class _RecentlyAddedGrid extends StatelessWidget {
                   playlist.trackCount,
                 ),
                 gradientKey: mock_catalog.coverGradientForList(playlist.id),
+                tiles: <String>[
+                  for (final ServerArtwork tile in playlist.artworkTiles)
+                    tile.artworkId,
+                ],
                 size: constraints.maxWidth,
                 onTap: () => context.push(Routes.playlist(playlist.id)),
               ),

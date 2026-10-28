@@ -19,12 +19,14 @@ import 'package:melora_client/data/api/login_result.dart';
 import 'package:melora_client/data/api/recently_played_repository.dart';
 import 'package:melora_client/data/auth/token_store.dart';
 import 'package:melora_client/domain/recent_context.dart';
+import 'package:melora_client/domain/server_artwork.dart';
 import 'package:melora_client/features/home/desktop_home_screen.dart';
 import 'package:melora_client/features/home/home_screen.dart';
 import 'package:melora_client/features/detail/playlist_screen.dart';
 import 'package:melora_client/state/playback_controller.dart';
 import 'package:melora_client/state/recently_played_controller.dart';
 import 'package:melora_client/state/session_controller.dart';
+import 'package:melora_client/ui/playlist_cover.dart';
 import 'package:melora_client/ui/strings/app_strings.dart';
 
 import '../support/fake_auth_repository.dart';
@@ -178,6 +180,31 @@ void main() {
 
     await tester.pump();
     expect(refreshes, 2);
+  });
+
+  testWidgets('Home movil: un reciente playlist pinta el mosaico de sus teselas', (
+    WidgetTester tester,
+  ) async {
+    const List<String> ids = <String>['t-a', 't-b', 't-c', 't-d'];
+    await _pump(tester, <RecentContext>[
+      RecentContext(
+        kind: RecentContextKind.playlist,
+        id: 'pl-1',
+        title: 'Gym mix',
+        lastPlayedAt: _when,
+        artworkTiles: <ServerArtwork>[
+          for (final String id in ids)
+            ServerArtwork(
+              artworkId: id,
+              state: ServerArtworkState.available,
+            ),
+        ],
+      ),
+    ], shell: MeloraShell.mobile);
+
+    final Finder covers = find.byType(PlaylistCover);
+    expect(covers, findsOneWidget);
+    expect(tester.widget<PlaylistCover>(covers).tiles, ids);
   });
 
   for (final MeloraShell shell in MeloraShell.values) {
