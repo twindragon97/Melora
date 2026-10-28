@@ -4326,3 +4326,10 @@ El owner aprueba `docs/specifications/unified-album-view.md` («Apruebo») y eli
 álbum guardado que desaparece entero de YouTube Music **no cambia por ahora** (se sigue viendo y suena lo
 descargado; la marca de D-258 llegará cuando haya detección fiable), y **no se muestran** las pistas que la copia no
 tenga frente a YouTube Music (el refresco en segundo plano ya las incorpora).
+
+### D-265 · La Biblioteca aún pide la lista de guardados antiguos: anotado como defecto (2026-10-28, decidida)
+
+La Biblioteca sigue pidiendo `GET /me/library/external-albums` además de `GET /me/library/albums`. Es sólo base de
+datos (no llama a YouTube Music) y tras la conversión llega vacía, pero el owner lo considera **no correcto**: la
+Biblioteca debe usar una sola lista. **No se arregla ahora:** primero prueba la vista única de álbum y, tras su visto
+bueno, se aborda (quitar la petición del cliente y retirar la ruta y la tabla `saved_external_album` en la 0041).
