@@ -91,10 +91,18 @@ List<ServerArtwork> artworksOfExternalArtistPage(ExternalArtistPage page) =>
 List<ServerArtwork> artworksOfExternalGenrePage(ExternalGenrePage page) =>
     _artworksOfPageTracks(page.tracks);
 
-List<ServerArtwork> artworksOfPlaylistDetail(PlaylistDetail detail) =>
-    _artworksOfTrackRows(
-      detail.items.map((PlaylistEntry entry) => entry.row),
-    );
+List<ServerArtwork> artworksOfPlaylistSummaries(
+  Iterable<PlaylistSummary> summaries,
+) => <ServerArtwork>[
+  for (final PlaylistSummary summary in summaries) ...summary.artworkTiles,
+];
+
+List<ServerArtwork> artworksOfPlaylistDetail(
+  PlaylistDetail detail,
+) => <ServerArtwork>[
+  ...artworksOfPlaylistSummaries(<PlaylistSummary>[detail.summary]),
+  ..._artworksOfTrackRows(detail.items.map((PlaylistEntry entry) => entry.row)),
+];
 
 List<ServerArtwork> artworksOfLikedTracks(Iterable<LikedTrackEntry> entries) =>
     _artworksOfTrackRows(entries.map((LikedTrackEntry entry) => entry.row));

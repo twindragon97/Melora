@@ -9,6 +9,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:melora_client/data/api/playlists_repository.dart';
 import 'package:melora_client/domain/session.dart';
+import 'package:melora_client/domain/server_artwork.dart';
+import 'package:melora_client/state/artwork_store.dart';
 import 'package:melora_client/domain/user.dart';
 import 'package:melora_client/state/playlists_controller.dart';
 import 'package:melora_client/state/session_controller.dart';
@@ -48,6 +50,11 @@ class _FakeSession extends SessionController {
 
 /// Servidor en memoria con una playlist de tres ítems y una revisión que
 /// sube en cada escritura, como el contrato.
+final List<ServerArtwork> _tiles = <ServerArtwork>[
+  for (final String id in <String>['t1', 't2', 't3', 't4'])
+    ServerArtwork(artworkId: id, state: ServerArtworkState.available),
+];
+
 class _FakeServer implements PlaylistsRepository {
   final Map<String, int> revisions = <String, int>{_id: 7};
   final Map<String, List<String>> items = <String, List<String>>{
@@ -70,6 +77,8 @@ class _FakeServer implements PlaylistsRepository {
   /// Si se pone, el siguiente GET de detalle falla con este código.
   PlaylistsErrorCode? failNextGet;
 
+  List<ServerArtwork> listTiles = _tiles;
+
   int get revision => revisions[_id]!;
   set revision(int value) => revisions[_id] = value;
   List<String> get itemIds => items[_id]!;
@@ -83,6 +92,7 @@ class _FakeServer implements PlaylistsRepository {
     createdAt: DateTime.utc(2026, 10, 1),
     updatedAt: DateTime.utc(2026, 10, 2),
     revision: revisions[id]!,
+    artworkTiles: listTiles,
   );
 
   Future<PlaylistsResult<T>> _write<T>(String id, T value, int? ifMatch) async {
@@ -308,6 +318,51 @@ void main() {
     expect(server.ifMatchSeen, <int?>[7, 8]);
     expect(state().details[_id]!.revision, 9);
     expect(shownIds(), <String>['c', 'a', 'b']);
+  });
+
+  test('U-C1: la lista funde las teselas en el ArtworkStore', () async {
+    server.listTiles = <ServerArtwork>[
+      const ServerArtwork(
+        artworkId: 'only-in-list',
+        state: ServerArtworkState.available,
+      ),
+    ];
+
+    await controller().reload();
+
+    expect(container.read(artworkStoreProvider), contains('only-in-list'));
+  });
+
+  test('U-C1: quitar, mover y editar conservan las teselas de la lista', () async {
+    final List<ServerArtwork> tiles = _tiles;
+    expect(state().playlists.single.artworkTiles, tiles);
+
+    await controller().removeItem(_id, 'b');
+    expect(state().playlists.single.trackCount, 2);
+    expect(state().playlists.single.artworkTiles, tiles, reason: 'trackCount');
+
+    await controller().moveItem(_id, 'c', 0);
+    expect(state().playlists.single.artworkTiles, tiles, reason: 'revision');
+
+    await controller().update(_id, name: 'Gym 2');
+    expect(state().playlists.single.artworkTiles, tiles, reason: 'update');
+  });
+
+  test('U-C1: el optimista de editar conserva las teselas del detalle', () async {
+    final Completer<void> gate = Completer<void>();
+    server.holdWrite = gate;
+
+    final Future<PlaylistsErrorCode?> pending = controller().update(
+      _id,
+      name: 'Gym 2',
+    );
+    await settle();
+
+    final PlaylistSummary optimistic = state().details[_id]!.detail!.summary;
+    expect(optimistic.name, 'Gym 2');
+    expect(optimistic.artworkTiles, _tiles);
+    gate.complete();
+    await pending;
   });
 
   test('409 de revisión levanta el aviso y recarga', () async {

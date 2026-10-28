@@ -10,6 +10,7 @@ library;
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../domain/server_artwork.dart';
 import 'active_bulk.dart' show ActiveBulk, activeBulkFromListBody;
 import 'auth_repository.dart' show sessionDioProvider;
 import 'catalog_responses.dart'
@@ -24,6 +25,7 @@ class PlaylistSummary {
     required this.createdAt,
     required this.updatedAt,
     required this.revision,
+    this.artworkTiles = const <ServerArtwork>[],
   });
 
   factory PlaylistSummary.fromJson(Map<String, dynamic> json) {
@@ -35,6 +37,7 @@ class PlaylistSummary {
       createdAt: DateTime.parse(_string(json, 'created_at')).toUtc(),
       updatedAt: DateTime.parse(_string(json, 'updated_at')).toUtc(),
       revision: _int(json, 'revision'),
+      artworkTiles: _tilesToShow(_parseTiles(json['artwork_tiles'])),
     );
   }
 
@@ -45,6 +48,28 @@ class PlaylistSummary {
   final DateTime createdAt;
   final DateTime updatedAt;
   final int revision;
+
+  /// Carátulas de las teselas del mosaico: 0, 1 o 4 (m28 §1). Quien recibe el
+  /// resumen las funde en el `ArtworkStore` (`artworksOfPlaylistSummaries`).
+  final List<ServerArtwork> artworkTiles;
+
+  PlaylistSummary copyWith({
+    int? trackCount,
+    int? revision,
+    String? name,
+    ({String? value})? description,
+  }) {
+    return PlaylistSummary(
+      id: id,
+      name: name ?? this.name,
+      description: description == null ? this.description : description.value,
+      trackCount: trackCount ?? this.trackCount,
+      createdAt: createdAt,
+      updatedAt: updatedAt,
+      revision: revision ?? this.revision,
+      artworkTiles: artworkTiles,
+    );
+  }
 }
 
 /// Un ítem del detalle: la envoltura `{item_id, added_at, row}`.
@@ -557,4 +582,23 @@ bool _supportsBulkDownload(Map<String, dynamic> body) {
   final Object? descriptor = body['track_list'];
   return descriptor is Map<String, dynamic> &&
       descriptor['supports_bulk_download'] == true;
+}
+
+/// Ausente, no lista o con elementos que no son carátulas ⇒ solo las válidas.
+List<ServerArtwork> _parseTiles(Object? raw) {
+  if (raw is! List<dynamic>) {
+    return const <ServerArtwork>[];
+  }
+  return <ServerArtwork>[
+    for (final Object? element in raw) ?ServerArtwork.tryParse(element),
+  ];
+}
+
+/// 4 ⇒ 2×2; 1-3 o más de 4 ⇒ solo la primera; así un layout futuro de 2 o 3
+/// celdas no rompe a este cliente (m28 §1).
+List<ServerArtwork> _tilesToShow(List<ServerArtwork> tiles) {
+  if (tiles.length == 4) {
+    return tiles;
+  }
+  return tiles.isEmpty ? tiles : tiles.sublist(0, 1);
 }

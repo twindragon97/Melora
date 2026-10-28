@@ -237,6 +237,9 @@ class PlaylistsController extends Notifier<PlaylistsState> {
     }
     switch (result) {
       case PlaylistsSuccess(:final value):
+        ref
+            .read(artworkStoreProvider.notifier)
+            .mergeAll(artworksOfPlaylistSummaries(value));
         state = state.copyWith(
           playlists: <PlaylistSummary>[
             for (final PlaylistSummary listed in value)
@@ -422,6 +425,11 @@ class PlaylistsController extends Notifier<PlaylistsState> {
       initialTrackId: initialTrackId,
     );
     if (_isCurrent(generation) && result is PlaylistsSuccess<PlaylistSummary>) {
+      ref
+          .read(artworkStoreProvider.notifier)
+          .mergeAll(
+            artworksOfPlaylistSummaries(<PlaylistSummary>[result.value]),
+          );
       state = state.copyWith(
         playlists: <PlaylistSummary>[result.value, ...state.playlists],
       );
@@ -453,17 +461,7 @@ class PlaylistsController extends Notifier<PlaylistsState> {
     _applyOptimistic(playlistId, (PlaylistDetail detail) {
       final PlaylistSummary summary = detail.summary;
       return detail.copyWith(
-        summary: PlaylistSummary(
-          id: summary.id,
-          name: name ?? summary.name,
-          description: description == null
-              ? summary.description
-              : description.value,
-          trackCount: summary.trackCount,
-          createdAt: summary.createdAt,
-          updatedAt: summary.updatedAt,
-          revision: summary.revision,
-        ),
+        summary: summary.copyWith(name: name, description: description),
       );
     });
     final int generation = _generation;
@@ -488,6 +486,9 @@ class PlaylistsController extends Notifier<PlaylistsState> {
       switch (result) {
         case PlaylistsSuccess(:final value, :final revision):
           _noteSuccess(playlistId);
+          ref
+              .read(artworkStoreProvider.notifier)
+              .mergeAll(artworksOfPlaylistSummaries(<PlaylistSummary>[value]));
           _replaceSummary(value);
           _adoptRevision(playlistId, revision ?? value.revision);
           return null;
@@ -1036,27 +1037,11 @@ class PlaylistsController extends Notifier<PlaylistsState> {
   }
 
   PlaylistSummary _withTrackCount(PlaylistSummary summary, int trackCount) {
-    return PlaylistSummary(
-      id: summary.id,
-      name: summary.name,
-      description: summary.description,
-      trackCount: trackCount,
-      createdAt: summary.createdAt,
-      updatedAt: summary.updatedAt,
-      revision: summary.revision,
-    );
+    return summary.copyWith(trackCount: trackCount);
   }
 
   PlaylistSummary _withRevision(PlaylistSummary summary, int revision) {
-    return PlaylistSummary(
-      id: summary.id,
-      name: summary.name,
-      description: summary.description,
-      trackCount: summary.trackCount,
-      createdAt: summary.createdAt,
-      updatedAt: summary.updatedAt,
-      revision: revision,
-    );
+    return summary.copyWith(revision: revision);
   }
 }
 
