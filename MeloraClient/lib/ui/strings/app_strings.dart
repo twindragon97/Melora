@@ -1490,6 +1490,18 @@ abstract final class AppStrings {
       'This track is already downloading';
   static const String toastPlayingNext = 'Playing next';
   static const String toastAddedToQueue = 'Added to queue';
+
+  /// Aviso al terminar una descarga o un lote (M16 C4): `stAvailable · ‹x›` de
+  /// M (L1072).
+  static String toastOnYourServer(String subject) =>
+      'On your server · $subject';
+
+  /// Lote con fallos: «2 of 3 on your server · ‹lista›» (propuesta propia).
+  static String toastBatchPartial(int available, int total, String subject) =>
+      '$available of $total on your server · $subject';
+
+  /// Nombre de reserva de un lote cuya lista no está cargada.
+  static String toastSongsCount(int count) => '$count songs';
   static const String nothingToPlayYet =
       'Nothing here is on your server yet. Download something first.';
 

@@ -42,6 +42,7 @@ import '../../state/server_downloads_controller.dart';
 import '../../state/listen_accumulator.dart';
 import '../../state/listen_outbox.dart';
 import '../../state/search_query_controller.dart';
+import '../../state/download_completion_toast.dart';
 import '../../state/toast_controller.dart';
 import '../downloads/live_updates_paused.dart' show DownloadsBadgeVisibility;
 import 'desktop_playback_bar.dart';
@@ -162,6 +163,7 @@ class _DesktopShellState extends ConsumerState<DesktopShell> {
     ref.watch(listenAccumulatorProvider);
     ref.watch(listenOutboxProvider);
     final ToastState toast = ref.watch(toastControllerProvider);
+    ref.watch(downloadCompletionToastsProvider);
     final bool overlayRightPanel = density != DesktopDensity.full;
     final bool compactSidebar = density == DesktopDensity.compact;
 
@@ -298,7 +300,11 @@ class _DesktopShellState extends ConsumerState<DesktopShell> {
                         left: 0,
                         right: 0,
                         bottom: AppSpacing.playbackBarHeight + 44,
-                        child: Center(child: _Toast(message: toast.message!)),
+                        child: Semantics(
+                          liveRegion: true,
+                          container: true,
+                          child: Center(child: _Toast(message: toast.message!)),
+                        ),
                       ),
                   ],
                 ),

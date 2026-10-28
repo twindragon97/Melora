@@ -14,6 +14,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../app/theme/app_colors.dart';
 import '../../app/theme/app_gradients.dart';
 import '../../app/theme/app_typography.dart';
+import '../../state/download_completion_toast.dart';
 import '../../state/toast_controller.dart';
 
 /// Distancia al borde inferior útil: encima de la barra de navegación (74) y
@@ -30,6 +31,7 @@ class MobileToastHost extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final ToastState toast = ref.watch(toastControllerProvider);
+    ref.watch(downloadCompletionToastsProvider);
     // Con el teclado abierto, el `Scaffold` del shell encoge su cuerpo y el
     // toast quedaba 158 px por encima del teclado; aquí, que no está dentro
     // de ningún `Scaffold`, hay que sumar ese inset a mano para ir al mismo
@@ -53,10 +55,16 @@ class MobileToastHost extends ConsumerWidget {
             // Sin tocar: el toast queda por encima de hojas y diálogos, y si
             // recibiera toques taparía lo que haya debajo (la fila Delete de
             // una hoja, por ejemplo).
+            // Región viva: el lector de pantalla anuncia cada toast nuevo. No
+            // hay animación de entrada que parar con `reduceMotion`.
             child: IgnorePointer(
-              child: Material(
-                type: MaterialType.transparency,
-                child: _Toast(message: toast.message!),
+              child: Semantics(
+                liveRegion: true,
+                container: true,
+                child: Material(
+                  type: MaterialType.transparency,
+                  child: _Toast(message: toast.message!),
+                ),
               ),
             ),
           ),
