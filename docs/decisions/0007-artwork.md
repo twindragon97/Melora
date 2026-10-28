@@ -514,3 +514,62 @@ Spec §1.5 y §1.10.
 ## Enmienda 2026-10-27 (D-253)
 
 La raíz de las carátulas pasa de `/data/media/artwork/` a `/data/artwork/`, un volumen Docker propio (un volumen anidado bajo `media:ro` falla en Docker 29.8.0: `mkdirat ... read-only file system`). La regla de respaldo de la línea 235 aplica a `/data/artwork/`: se respalda `**/original.*` y se excluyen los `<size>.webp`.
+
+
+
+## Enmienda (D-277), 2026-10-28: el servidor elige las teselas, el cliente las coloca
+
+Origen: **D-277** (alcance de M28 elegido por el owner sobre `docs/discovery/m28-mosaics-inventory.md` y
+`docs/research/playlist-mosaics.md`) y la decisión técnica del orquestador recogida allí (opción B del inventario §3).
+Contrato y piezas: `docs/specifications/m28-mosaics.md`. Afecta a §1, §4, §6, §6.1, §7, §8.3, §8.5, §8.6, §9 y a la
+opción 4 de «Options considered». **Sólo playlists**: los mixes (M23) no están construidos y, cuando lleguen, decidirán
+si reutilizan esta forma o la del §6 original.
+
+**Qué cambia en el §6.**
+- No se compone ninguna imagen. Al **leer** una playlist, el servidor calcula su composición —regla base del §6.1, que
+  se conserva: *la composición es la verdad y recalcularla es una consulta indexada sin imagen*— y la devuelve como
+  `artwork_tiles`: una lista de **0, 1 o 4** objetos `artwork` ordinarios (forma de la enmienda M27 a §9, [DA-1]). El
+  cliente los coloca en 2×2 sin separación, con el radio del sitio sobre el conjunto.
+- Composición (D-277): se recorren los ítems con `position < mosaic_scan_limit` (50, sin cambios) en orden; cada pista
+  aporta **su** carátula resuelta por la cadena del §5 (la misma que pinta su fila); se descartan las no válidas y las
+  repetidas; 4 distintas ⇒ 4 teselas; **1-3 ⇒ una sola, la primera** (sustituye la «composición adaptada» de 2-3);
+  0 ⇒ lista vacía y el cliente pinta **degradado con iniciales** (sustituye el «artwork genérico de Melora»).
+- «Válida» se amplía: estado de red `available`, **o** `pending` con BlurHash ya calculado. Motivo: con sólo
+  `available`, una playlist recién importada se quedaría en degradado y nada avisaría al cliente; una tesela `pending`
+  con BlurHash entra en el registro de interés de la sesión (enmienda M27, spec m27 §1.10) y su llegada viaja por
+  `artwork.changed` sin releer la playlist.
+- **Deduplicación nueva** (el §6 no deduplicaba): clave `content_hash` de la superviviente; si aún no lo tiene, su
+  `artwork_id`. Dos álbumes con la misma imagen cuentan como una. Divergencia con Spotify, que (según terceros)
+  deduplica por álbum: propia y dicha como propia.
+- **No se construyen:** `mosaic_key`, `layout_version`, `kind = generated_mosaic`, `mosaic_components`,
+  `mosaic_key_current`, el fichero `/data/media/generated/mosaic/<key>.webp` del §4 ni la ruta `GET /media/mosaic/…` del
+  §9. Sin migración. `Playlist.artwork_id` y el campo `artwork` del resumen (siempre `null`) quedan reservados a la
+  portada subida (D-10, fuera de v1), que tendría prioridad sobre las teselas.
+
+**§6.1 (ciclo de vida).** Al no haber puntero cacheado no hay nada que invalidar: los disparadores A, B, D y E
+desaparecen para playlists, y con ellos el debounce de B en el worker y la pasada de reconciliación del §8.5 para
+mosaicos. Lo que sigue vigente es la frase final del §6.1: *la frescura viene del payload*. El cliente relee tras sus
+propias mutaciones (spec m28 §3.1); un cambio desde otro dispositivo se ve en la siguiente relectura (degradación
+aceptada, la misma que el nombre o el recuento). Los cinco casos auditados se resuelven todos por construcción al leer.
+
+**§7 / §8.3 / §8.6.** La fila «Mosaico de playlist o mix» del §7 y la limpieza de mosaicos a 7 días del §8.3 no aplican.
+La precondición del §8.6 (toda componente es `persistent`) se cumple sin trabajo nuevo: las teselas salen de pistas
+referenciadas por `playlist_item`, y la promoción de M27 (spec m27 §1.11) ya pasa a `persistent` todos los eslabones de
+su cadena, con el desalojo re-comprobando la referencia en la misma sentencia.
+
+**Opción 4 de «Options considered».** Sus dos motivos de rechazo no aplican a esta forma: los resultados no divergen
+porque **el servidor elige** las componentes y el layout, y el «trabajo repetido» del cliente es maquetar ≤4 imágenes
+que su caché por `(artwork_id, perfil)` ya suele tener (las filas de la playlist son las mismas carátulas). Lo que sigue
+rechazado es que el cliente **elija** las componentes.
+
+**Coste aceptado.** Hasta 4 peticiones de imagen por portada en vez de 1 (perfil por celda: media caja, normalmente
+P1); se pierde compartir un fichero de mosaico entre playlists, que sin fichero no aplica; `GET /me/playlists` lee
+≤ 50 × N ítems en una sola sentencia (N ≤ 1000).
+
+**Referencias cruzadas, sin editar esos ADR:** ADR-0006 §9 `res=mosaic` (y `MediaResource.MOSAIC`, `media/ticket.py:71`)
+y ADR-0009:249 `playlist.artwork_changed` quedan **reservados y sin uso**; ADR-0011 §7 y su conflicto `{profile}` en
+la ruta de mosaico dejan de ser bloqueantes. «Qué queda abierto», punto 4 (diseño gráfico del mosaico): **cerrado por
+D-277** para playlists.
+
+**Revisitar si:** el coste de 4 imágenes por portada se mide como problema en la barra lateral o en Library; los mixes
+(M23) necesitan una portada compartible entre usuarios; o se decide la portada subida.
