@@ -4463,3 +4463,14 @@ Sobre `docs/discovery/m20-spotify-import-inventory.md` y `docs/research/spotify-
    segundo plano y seguir usando la app (P2, propia del owner).
 6. **Enlaces aceptados: como Downtify, los tres** (playlist, álbum y canción). Qué hace cada uno al importarlo, en el
    siguiente bloque.
+
+### D-282 · M20, segundo bloque (2026-10-28, decidida)
+
+Todas las recomendaciones:
+1. **Enlace de álbum** ⇒ se busca en YouTube Music y se **guarda como álbum** en la Biblioteca (copia de D-257), con
+   «Descargar todo»; misma página de álbum única (ADR-0031).
+2. **Enlace de canción** ⇒ se busca y **se abre en Melora** (o «Needs your pick» si hay varias candidatas), con sus
+   acciones de siempre; no descarga sola.
+3. **Reimportar la misma playlist** ⇒ aviso «ya la importaste» con dos opciones: abrirla o importarla otra vez como
+   copia aparte (P4 b).
+4. **Sin permiso de descarga** ⇒ puede importar; la casilla «Descargar» sale desactivada (P9 a).
