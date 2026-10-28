@@ -131,7 +131,7 @@ Sin UI nueva (D-271.1). Se **verifica en vivo** que los chips del recuadro (M L3
 `detail_scaffold.dart:618-669`, `detail_desktop.dart:527`) cambian sin recargar al avanzar un lote, por SSE y
 con el SSE cortado (*polling*). Entra en los escenarios del owner (§9), no en una pieza de código.
 
-## 7. Desvíos del prototipo (D-271)
+## 7. Desvíos del prototipo (D-271, D-273)
 
 1. «Server free space» sólo con `server.status.read`. 2. Quinta tarjeta «Failed». 3. Barra sólo en filas que
 descargan (D L394-399 la pinta en todas). 4. Aviso al terminar también en D y uno por lote (M: por pista, sólo móvil).

@@ -4391,3 +4391,9 @@ Decisiones técnicas del orquestador: velocidad y ETA las calcula el servidor co
 El owner aprueba `docs/specifications/m16-progress.md` («Apruebo») con las dos propuestas recomendadas: una descarga
 sin avance en 5 s muestra velocidad y ETA «—», y el aviso de lote es «On your server · ‹lista›» (con «‹a› of ‹n› on
 your server · ‹lista›» si alguna falló; sin aviso si se cancela).
+
+### D-273 · Fila de Downloads en escritorio con velocidad y ETA (2026-10-28, decidida)
+
+El prototipo de escritorio pone bajo la barra sólo «‹x› / ‹y› MB · ‹p›%» (D L1038); la app añade desde M1 velocidad y
+ETA cuando los tiene, y con M16 se verán. El owner elige **mantenerlos** («Con velocidad y ETA»): desvío consciente del
+prototipo, igual que en móvil.
