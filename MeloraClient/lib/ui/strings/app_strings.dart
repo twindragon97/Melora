@@ -118,6 +118,7 @@ abstract final class AppStrings {
   static const String downloadBarEtaUnknown = 'ETA —';
   static const String downloadsSpeedLabel = 'Speed';
   static const String downloadsSpeedNone = '—';
+  static const String downloadsServerFreeSpaceLabel = 'Server free space';
 
   static String downloadBarSizeLabel({
     required int downloadedBytes,

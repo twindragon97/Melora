@@ -9,11 +9,12 @@
 /// Diferencias con el prototipo, por decisión:
 /// - Sin "Clear finished": lo terminado ya sale de la lista solo. "Pause all"
 ///   existe desde M15 C3 (D-229).
-/// - Sin la cifra "Server free space" (llega en M16 C3). Además de las del
+/// - "Server free space" solo con `server.status.read` (M16 C3). Además de las del
 ///   prototipo, una quinta tarjeta con las fallidas (D-271).
 /// - La barra solo en las filas que descargan (D-271).
 library;
 
+import 'dart:async';
 import 'dart:ui' show PathMetric;
 
 import 'package:flutter/material.dart';
@@ -26,9 +27,12 @@ import '../../app/theme/app_gradients.dart';
 import '../../app/theme/app_typography.dart';
 import '../../app/theme/melora_shell.dart';
 import '../../data/api/downloads_responses.dart';
+import '../../data/api/server_storage_repository.dart';
 import '../../domain/track.dart';
+import '../../domain/user.dart' show Permission;
 import '../../state/download_sync_store.dart';
 import '../../state/pause_all_optimism.dart';
+import '../../state/session_controller.dart';
 import '../../state/server_downloads_controller.dart';
 import '../../ui/artwork_image.dart';
 import '../../ui/rotation_highlight.dart';
@@ -117,6 +121,12 @@ class _DesktopDownloadsScreenState extends ConsumerState<DesktopDownloadsScreen>
     // El almacén con filas manda: una lectura REST descartada por el suelo no
     // marca `isLoaded` y no debe dejar el esqueleto sobre filas ya pintables.
     final bool isLoaded = downloads.isLoaded || sync.hasRowsSnapshot;
+    final bool canReadServerStatus = ref.watch(
+      sessionControllerProvider.select(
+        (SessionState session) =>
+            session.permissions.contains(Permission.serverStatusRead),
+      ),
+    );
 
     final List<Widget> content = <Widget>[
       if (!isLoaded && !downloads.hasError)
@@ -158,6 +168,7 @@ class _DesktopDownloadsScreenState extends ConsumerState<DesktopDownloadsScreen>
               value: downloadsSpeedLabel(rows),
               color: AppColors.textPrimary,
             ),
+            if (canReadServerStatus) const _ServerFreeSpaceStat(),
             _Stat(
               label: AppStrings.availabilityLabel(
                 Availability.failed,
@@ -231,6 +242,64 @@ class _DesktopDownloadsScreenState extends ConsumerState<DesktopDownloadsScreen>
         ),
         ...content,
       ],
+    );
+  }
+}
+
+/// Cadencia de la tarjeta «Server free space» (spec M16 §2).
+const Duration _freeSpaceRefreshInterval = Duration(seconds: 30);
+
+/// Tarjeta «Server free space». Solo se monta con `server.status.read`, y vive
+/// lo que viva la pantalla: al salir se cancela el temporizador. Sin dato o con
+/// error enseña «—», sin aviso.
+class _ServerFreeSpaceStat extends ConsumerStatefulWidget {
+  const _ServerFreeSpaceStat();
+
+  @override
+  ConsumerState<_ServerFreeSpaceStat> createState() =>
+      _ServerFreeSpaceStatState();
+}
+
+class _ServerFreeSpaceStatState extends ConsumerState<_ServerFreeSpaceStat> {
+  Timer? _timer;
+  int? _freeBytes;
+
+  @override
+  void initState() {
+    super.initState();
+    _timer = Timer.periodic(_freeSpaceRefreshInterval, (_) => _refresh());
+    _refresh();
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _refresh() async {
+    final String? baseUrl = ref.read(sessionControllerProvider).server?.url;
+    if (baseUrl == null) {
+      return;
+    }
+    final ServerStorageReading? reading = await ref
+        .read(serverStorageRepositoryProvider)
+        .fetchStorage(baseUrl: baseUrl);
+    if (!mounted) {
+      return;
+    }
+    setState(() => _freeBytes = reading?.freeBytes);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final int? freeBytes = _freeBytes;
+    return _Stat(
+      label: AppStrings.downloadsServerFreeSpaceLabel,
+      value: freeBytes == null
+          ? AppStrings.downloadsSpeedNone
+          : AppStrings.adminStorageBytes(freeBytes),
+      color: AppColors.success,
     );
   }
 }
