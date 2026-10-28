@@ -709,6 +709,21 @@ async def test_d233_progreso_solo_al_usuario_cuya_solicitud_esta_activa(world) -
     assert row["bytes_done"] == 0
 
 
+async def test_m16_job_marcado_paused_by_you_no_emite_progreso_ni_velocidad(world) -> None:
+    registry, reader, _ = world
+    # La fila sigue `downloading` (como si `_live_job_of` fuera laxo): sólo la
+    # marca de pausa del usuario debe impedir el evento.
+    reader.readings[USER] = _reading(
+        1, {KEY_A: _downloading_row("a")}, open_attempts={JOB: 1}, paused_by_you=True
+    )
+    own = QueueSubscriber()
+    await _connect(registry, USER, own)
+
+    registry.notify_progress(_notice(1, done=250, speed_bps=100))
+
+    assert own.drain() == []
+
+
 async def test_progreso_de_un_job_fuera_del_conjunto_no_llega(world) -> None:
     registry, reader, _ = world
     reader.readings[USER] = _reading(1, {KEY_A: _downloading_row("a")}, open_attempts={JOB: 1})

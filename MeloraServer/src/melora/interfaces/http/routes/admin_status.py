@@ -11,6 +11,7 @@ barato. Si no se puede medir (la ruta no existe o falla el `stat`) responde
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import shutil
 from collections.abc import Callable
@@ -46,7 +47,8 @@ def build_admin_status_router(
     )
     async def read_storage(request: Request) -> JSONResponse:
         try:
-            usage = disk_usage(media_root)
+            # `statvfs` es barato pero bloqueante: fuera del bucle de eventos.
+            usage = await asyncio.to_thread(disk_usage, media_root)
         except OSError:
             # Mensaje fijo: la ruta es de la instancia y no hace falta en el log.
             request_id = getattr(request.state, "request_id", None)

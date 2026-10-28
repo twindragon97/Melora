@@ -69,6 +69,10 @@ que es justo lo que prohíbe R7 de la guía (una espera no puede parecer otra co
    (reglas SA-1) ambos son `null`.
 3. **`/me/downloads`** (`view=rows` y cuerpos de `_download_body`): `speed_bps`, `eta_s` desde la proyección.
    Los cuerpos de admisión nueva y de «Paused by you» siguen a `null`.
+   **Aclaración:** `speed_bps`/`eta_s` se rellenan **sólo** en `/me/downloads?view=rows`, en el evento SSE
+   `download.progress` y en las filas de lista. Los cuerpos `download` heredados (`/me/downloads` sin `view`,
+   `GET /me/downloads/{job_id}` y los cuerpos de los POST) los mantienen a `null`, porque no proyectan los
+   bytes vivos desde la caché.
 4. **SSE `download.progress`:** añade `speed_bps` y `eta_s` (ADR-0009 ya los lista en su catálogo, L240).
    `downloads.changed` no cambia: `PROGRESS_FIELDS` ya los excluye de la comparación (`downloads_delta.py:27`).
 5. **Filas de lista** `download_progress`: `speed_bytes_per_second` = `speed_bps`, `eta_seconds` = `eta_s`.

@@ -160,6 +160,8 @@ class _LiveJob:
     bytes_total: int | None
     phase: JobPhase | None
     progress_seq: int | None
+    #: El usuario tiene sus descargas en «Paused by you» en esta foto.
+    is_paused_by_you: bool = False
 
 
 def _optional_text(value: object) -> str | None:
@@ -171,7 +173,7 @@ def _optional_int(value: object) -> int | None:
 
 
 def _live_job_of(
-    body: RowBody, open_attempts: Mapping[uuid.UUID, int]
+    body: RowBody, open_attempts: Mapping[uuid.UUID, int], *, is_paused_by_you: bool = False
 ) -> tuple[uuid.UUID, _LiveJob] | None:
     if body.get("row_state") != "downloading" or body.get("state") != JobState.DOWNLOADING.value:
         return None
@@ -192,6 +194,7 @@ def _live_job_of(
         bytes_total=_optional_int(body.get("bytes_total")),
         phase=phase,
         progress_seq=_optional_int(body.get("progress_seq")),
+        is_paused_by_you=is_paused_by_you,
     )
 
 
@@ -351,6 +354,12 @@ class UserHub:
         job = self._live_jobs.get(notice.job_id)
         if job is None or not self._subscribers:
             return
+        # Defensa en profundidad (D-233): hoy una fila «Paused by you» se proyecta
+        # `queued` y `_live_job_of` ya la descarta, pero si algún día entrara aquí
+        # el progreso (y la velocidad/ETA) del job real, que es de otros, le
+        # llegaría a quien lo tiene en pausa. Mejor no emitir nada.
+        if job.is_paused_by_you:
+            return
         if job.progress_seq is not None and notice.seq <= job.progress_seq:
             return
         projected = project_job_progress(
@@ -409,7 +418,9 @@ class UserHub:
         )
         live_jobs = {}
         for body in reading.rows.values():
-            found = _live_job_of(body, reading.open_attempts)
+            found = _live_job_of(
+                body, reading.open_attempts, is_paused_by_you=reading.paused_by_you
+            )
             if found is not None:
                 live_jobs[found[0]] = found[1]
         self._live_jobs = live_jobs
