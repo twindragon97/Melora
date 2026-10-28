@@ -112,6 +112,12 @@ abstract final class AppStrings {
   static const String downloadBarSpeedUnit = 'MB/s';
   static const String downloadBarOf = '/';
   static const String downloadBarSegmentSeparator = ' · ';
+  // D-272: una descarga con bytes medibles cuya velocidad caducó (o aún no
+  // llegó) enseña guion, no calla el segmento.
+  static const String downloadBarSpeedUnknown = '—';
+  static const String downloadBarEtaUnknown = 'ETA —';
+  static const String downloadsSpeedLabel = 'Speed';
+  static const String downloadsSpeedNone = '—';
 
   static String downloadBarSizeLabel({
     required int downloadedBytes,

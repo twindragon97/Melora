@@ -9,8 +9,9 @@
 /// Diferencias con el prototipo, por decisión:
 /// - Sin "Clear finished": lo terminado ya sale de la lista solo. "Pause all"
 ///   existe desde M15 C3 (D-229).
-/// - Sin la cifra "Server free space": el servidor no informa de la capacidad
-///   del disco. En su lugar, las fallidas.
+/// - Sin la cifra "Server free space" (llega en M16 C3). Además de las del
+///   prototipo, una quinta tarjeta con las fallidas (D-271).
+/// - La barra solo en las filas que descargan (D-271).
 library;
 
 import 'dart:ui' show PathMetric;
@@ -76,6 +77,28 @@ List<DownloadListRow> _rowsOfGroup(
   ];
 }
 
+/// Valor de la tarjeta "Speed" (spec M16 §3): suma de la velocidad de mis
+/// filas que descargan; "—" sin filas descargando, con pausa propia o si
+/// ninguna trae velocidad.
+@visibleForTesting
+String downloadsSpeedLabel(List<DownloadListRow> rows) {
+  double total = 0;
+  bool hasSpeed = false;
+  for (final DownloadListRow row in rows) {
+    final double? speed = row.speedBps;
+    if (row.rowState != DownloadRowState.downloading ||
+        isPausedByYou(row) ||
+        speed == null) {
+      continue;
+    }
+    total += speed;
+    hasSpeed = true;
+  }
+  return hasSpeed
+      ? AppStrings.downloadBarSpeedLabel(total)
+      : AppStrings.downloadsSpeedNone;
+}
+
 class DesktopDownloadsScreen extends ConsumerStatefulWidget {
   const DesktopDownloadsScreen({super.key});
 
@@ -129,6 +152,11 @@ class _DesktopDownloadsScreenState extends ConsumerState<DesktopDownloadsScreen>
               ),
               value: '${sync.summary.queued + sync.summary.matching}',
               color: AppColors.warning,
+            ),
+            _Stat(
+              label: AppStrings.downloadsSpeedLabel,
+              value: downloadsSpeedLabel(rows),
+              color: AppColors.textPrimary,
             ),
             _Stat(
               label: AppStrings.availabilityLabel(
@@ -409,7 +437,8 @@ class _DownloadRow extends ConsumerWidget {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               mainAxisSize: MainAxisSize.min,
               children: <Widget>[
-                if (!isPausedByYou(row)) ...<Widget>[
+                if (availability == Availability.downloading &&
+                    !isPausedByYou(row)) ...<Widget>[
                   DownloadProgressBar(
                     fraction: fraction,
                     height: 5,

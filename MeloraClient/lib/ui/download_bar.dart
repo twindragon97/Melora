@@ -9,10 +9,9 @@ import 'strings/app_strings.dart';
 
 /// Barra de progreso de una descarga y su línea de datos.
 ///
-/// Solo dibuja los campos que [progress] realmente trae: si
-/// `bytesPerSecond` o `etaSeconds` son `null`, esa parte de la línea de
-/// datos no se dibuja, nunca se inventa ni se sustituye por un guion. Si
-/// [progress] es `null`, el widget no dibuja nada.
+/// Con tamaño conocido, una velocidad o ETA `null` se dibuja como "—" /
+/// "ETA —" (D-272, descarga parada); sin tamaño (fase indeterminada) esa
+/// parte no se dibuja. Si [progress] es `null`, el widget no dibuja nada.
 class DownloadBar extends StatelessWidget {
   const DownloadBar({required this.progress, super.key});
 
@@ -54,6 +53,10 @@ class DownloadBar extends StatelessWidget {
     final int? totalBytes = progress.totalBytes;
     final double? bytesPerSecond = progress.bytesPerSecond;
     final int? etaSeconds = progress.etaSeconds;
+    // Fase de descarga con tamaño conocido: ahí un dato ausente es "parada"
+    // (D-272), no "aún sin datos".
+    final bool hasMeasurableBytes =
+        downloadedBytes != null && totalBytes != null;
 
     return <String>[
       if (downloadedBytes != null && totalBytes != null)
@@ -62,8 +65,13 @@ class DownloadBar extends StatelessWidget {
           totalBytes: totalBytes,
         ),
       if (bytesPerSecond != null)
-        AppStrings.downloadBarSpeedLabel(bytesPerSecond),
-      if (etaSeconds != null) AppStrings.downloadBarEtaLabel(etaSeconds),
+        AppStrings.downloadBarSpeedLabel(bytesPerSecond)
+      else if (hasMeasurableBytes)
+        AppStrings.downloadBarSpeedUnknown,
+      if (etaSeconds != null)
+        AppStrings.downloadBarEtaLabel(etaSeconds)
+      else if (hasMeasurableBytes)
+        AppStrings.downloadBarEtaUnknown,
     ];
   }
 }

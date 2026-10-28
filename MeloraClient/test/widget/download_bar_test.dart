@@ -59,6 +59,18 @@ void main() {
     expect(find.byType(FractionallySizedBox), findsOneWidget);
     expect(find.textContaining('1.9 MB'), findsOneWidget);
     expect(find.textContaining('MB/s'), findsNothing);
+    expect(find.textContaining('ETA 1'), findsNothing);
+    expect(find.text('1.9 MB / 10.5 MB · — · ETA —'), findsOneWidget);
+  });
+
+  testWidgets('sin tamaño (fase indeterminada) no inventa guiones', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(
+      _wrap(const DownloadBar(progress: DownloadProgress(percent: 0.2))),
+    );
+
+    expect(find.textContaining('—'), findsNothing);
     expect(find.textContaining('ETA'), findsNothing);
   });
 

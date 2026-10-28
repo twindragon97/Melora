@@ -15,6 +15,7 @@ import 'package:melora_client/data/api/downloads_repository.dart';
 import 'package:melora_client/data/api/downloads_responses.dart';
 import 'package:melora_client/data/api/matching_repository.dart';
 import 'package:melora_client/data/api/matching_responses.dart';
+import 'package:melora_client/domain/track.dart';
 import 'package:melora_client/features/downloads/desktop_downloads_screen.dart';
 import 'package:melora_client/features/downloads/downloads_screen.dart';
 import 'package:melora_client/state/download_sync_store.dart';
@@ -42,6 +43,7 @@ DownloadListRow _row(
   String? variantKey,
   String? resolutionId,
   double? percent,
+  double? speedBps,
   String? state,
   String? failureClass,
   DownloadDisplaySnapshot? snapshot,
@@ -57,7 +59,7 @@ DownloadListRow _row(
   bytesDone: null,
   bytesTotal: null,
   percent: percent,
-  speedBps: null,
+  speedBps: speedBps,
   etaS: null,
   failureReason: null,
   failureClass: failureClass,
@@ -269,6 +271,104 @@ void main() {
     await tester.pump();
     await tester.pump();
   }
+
+  group('Escritorio: tarjeta Speed y barras (M16 C2)', () {
+    testWidgets('la tarjeta suma la velocidad de mis filas descargando', (
+      tester,
+    ) async {
+      downloads.rows = <DownloadListRow>[
+        _row(
+          DownloadRowState.downloading,
+          jobId: 'd1',
+          percent: 10,
+          speedBps: 3200000,
+          snapshot: _snap('Song A'),
+        ),
+        _row(
+          DownloadRowState.downloading,
+          jobId: 'd2',
+          percent: 20,
+          speedBps: 3300000,
+          snapshot: _snap('Song B'),
+        ),
+      ];
+      await pumpScreen(tester, MeloraShell.desktop);
+
+      expect(
+        find.text(AppStrings.downloadsSpeedLabel.toUpperCase()),
+        findsOneWidget,
+      );
+      expect(find.text('6.5 MB/s'), findsOneWidget);
+    });
+
+    testWidgets('sin filas descargando, con pausa propia o sin velocidad '
+        'enseña guion', (tester) async {
+      downloads.rows = <DownloadListRow>[
+        _row(
+          DownloadRowState.queued,
+          jobId: 'q1',
+          speedBps: 5000000,
+          queueWait: DownloadQueueWait.pausedByYou,
+          snapshot: _snap('Song Q'),
+        ),
+        _row(
+          DownloadRowState.downloading,
+          jobId: 'd1',
+          percent: 10,
+          snapshot: _snap('Song A'),
+        ),
+      ];
+      await pumpScreen(tester, MeloraShell.desktop);
+
+      expect(find.text(AppStrings.downloadsSpeedNone), findsOneWidget);
+      expect(find.textContaining('MB/s'), findsNothing);
+    });
+
+    testWidgets('Speed va antes que Failed', (tester) async {
+      downloads.rows = <DownloadListRow>[];
+      await pumpScreen(tester, MeloraShell.desktop);
+
+      final double speedX = tester
+          .getTopLeft(find.text(AppStrings.downloadsSpeedLabel.toUpperCase()))
+          .dx;
+      final double failedX = tester
+          .getTopLeft(
+            find.text(
+              AppStrings.availabilityLabel(
+                Availability.failed,
+                MeloraShell.desktop,
+              ).toUpperCase(),
+            ),
+          )
+          .dx;
+      expect(speedX, lessThan(failedX));
+    });
+
+    testWidgets('la barra solo sale en las filas que descargan', (
+      tester,
+    ) async {
+      downloads.rows = <DownloadListRow>[
+        _row(
+          DownloadRowState.downloading,
+          jobId: 'd1',
+          percent: 10,
+          speedBps: 1000000,
+          snapshot: _snap('Song A'),
+        ),
+        _row(DownloadRowState.queued, jobId: 'q1', snapshot: _snap('Song Q')),
+        _row(
+          DownloadRowState.failed,
+          jobId: 'f1',
+          trackId: 'tf',
+          variantKey: 'vf',
+          snapshot: _snap('Song F'),
+        ),
+      ];
+      await pumpScreen(tester, MeloraShell.desktop);
+
+      expect(find.byType(DownloadProgressBar), findsOneWidget);
+    });
+  });
 
   for (final MeloraShell shell in MeloraShell.values) {
     group('Downloads en ${shell.name}', () {

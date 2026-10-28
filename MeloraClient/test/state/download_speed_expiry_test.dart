@@ -10,6 +10,7 @@ import 'package:melora_client/app/theme/melora_theme.dart';
 import 'package:melora_client/data/api/downloads_responses.dart';
 import 'package:melora_client/data/api/realtime_channel.dart';
 import 'package:melora_client/data/api/realtime_events.dart';
+import 'package:melora_client/ui/strings/app_strings.dart';
 import 'package:melora_client/features/downloads/download_row_support.dart';
 import 'package:melora_client/state/download_sync_store.dart';
 import 'package:melora_client/state/realtime_channel_controller.dart';
@@ -185,7 +186,18 @@ void main() {
         ),
       );
       expect(find.textContaining('MB/s'), findsNothing);
-      expect(find.textContaining('ETA'), findsNothing);
+      expect(find.textContaining('ETA 6s'), findsNothing);
+      // D-272: parada, no desaparecida: guion en vez de silencio.
+      expect(
+        find.textContaining(
+          '${AppStrings.downloadBarSegmentSeparator}${AppStrings.downloadBarSpeedUnknown}${AppStrings.downloadBarSegmentSeparator}',
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining(AppStrings.downloadBarEtaUnknown),
+        findsOneWidget,
+      );
     });
 
     testWidgets('un aviso nuevo rearma el plazo', (WidgetTester tester) async {
