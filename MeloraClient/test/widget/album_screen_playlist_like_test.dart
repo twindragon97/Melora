@@ -1,54 +1,29 @@
-// Álbum externo = hijo de la playlist (M10 v2 C1, D-209/D-214): Play y Shuffle
-// como en una playlist, tarjeta de estado con el recuento real, Download all
-// deshabilitado, y el toque de una fila sin audio por el camino que le toca
-// (catálogo: /me/downloads por track_id; proveedor: search-result por video_id).
+// Álbum de YouTube Music = hijo de la playlist (M10 v2 C1, D-209/D-214): Play y
+// Shuffle como en una playlist, tarjeta de estado con el recuento real,
+// Download all, y el toque de una fila sin audio por el camino que le toca
+// (catálogo: /me/downloads por track_id; proveedor: search-result por
+// video_id).
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:melora_client/app/layout_resolver.dart';
+
 import 'package:melora_client/app/routing/routes.dart';
 import 'package:melora_client/app/theme/melora_shell.dart';
-import 'package:melora_client/app/theme/melora_theme.dart';
 import 'package:melora_client/data/api/downloads_repository.dart';
 import 'package:melora_client/data/api/external_download_repository.dart';
-import 'package:melora_client/data/api/external_page_repository.dart';
-import 'package:melora_client/data/api/search_responses.dart';
-import 'package:melora_client/data/api/library_saves_repository.dart';
 import 'package:melora_client/data/api/matching_repository.dart';
-import 'package:melora_client/domain/session.dart';
 import 'package:melora_client/domain/track.dart' show Availability;
-import 'package:melora_client/domain/user.dart' show Permission;
-import 'package:melora_client/features/search/external_album_screen.dart';
-import 'package:melora_client/state/external_page_providers.dart';
-import 'package:melora_client/state/playback_controller.dart';
 import 'package:melora_client/state/queue_controller.dart';
-import 'package:melora_client/state/session_controller.dart';
 import 'package:melora_client/state/toast_controller.dart';
 import 'package:melora_client/ui/strings/app_strings.dart';
 
+import '../support/album_screen_harness.dart';
 import '../support/fake_external_download_repository.dart';
-import '../support/fake_library_saves_repository.dart';
 import '../support/search_screen_fixtures.dart';
+import '../support/ytm_album_fixture.dart';
 
 const String _browseId = 'MPREb_abc';
-
-class _SessionWithServer extends SessionController {
-  @override
-  SessionState build() => const SessionState.initial().copyWith(
-    permissions: const <Permission>{Permission.downloadsRequest},
-    server: const ServerInfo(
-      serverName: 'Melora',
-      url: 'http://melora.test',
-      productId: 'melora',
-      apiVersion: 'v1',
-      minimumClientVersion: '1.0.0',
-      authenticationRequired: true,
-      serverVersion: '1.4.0',
-      serverFeatures: <String>[],
-    ),
-  );
-}
 
 /// Cuenta las llamadas del camino del catálogo (`/me/downloads` y la
 /// identificación que lo precede).
@@ -155,64 +130,21 @@ Future<_Harness> _pump(
   MeloraShell shell,
   List<Map<String, dynamic>> tracks,
 ) async {
-  tester.view.physicalSize = shell == MeloraShell.desktop
-      ? const Size(1440, 4000)
-      : const Size(412, 4000);
-  tester.view.devicePixelRatio = 1;
-  addTearDown(tester.view.reset);
-
-  final ExternalPageResult<ExternalAlbumPage> page =
-      ExternalPageSuccess<ExternalAlbumPage>(
-        ExternalAlbumPage.fromJson(<String, dynamic>{
-          'album': <String, dynamic>{
-            'browse_id': _browseId,
-            'title': 'Live Album',
-            'artists': <dynamic>['AC/DC'],
-            'year': 1992,
-          },
-          'tracks': tracks,
-          'external': <String, dynamic>{'status': 'ok'},
-          'track_list': <String, dynamic>{
-            'kind': 'album',
-            'supports_bulk_download': true,
-          },
-        }),
-      );
   final FakeExternalDownloadRepository external =
       FakeExternalDownloadRepository(acceptedExternalDownload);
   final _CatalogPath catalogPath = _CatalogPath();
-  await tester.pumpWidget(
-    ProviderScope(
-      overrides: [
-        platformOverrideProvider.overrideWithValue(shell),
-        toastSchedulerProvider.overrideWithValue((_, _) {}),
-        playbackSchedulerProvider.overrideWithValue((_, _) {}),
-        librarySavesRepositoryProvider.overrideWithValue(
-          FakeLibrarySavesRepository(),
-        ),
-        sessionControllerProvider.overrideWith(_SessionWithServer.new),
-        externalDownloadRepositoryProvider.overrideWithValue(external),
-        downloadsRepositoryProvider.overrideWithValue(catalogPath),
-        matchingRepositoryProvider.overrideWithValue(catalogPath),
-        externalAlbumPageProvider.overrideWith(
-          (ref, String browseId) async => page,
-        ),
-      ],
-      child: MaterialApp(
-        theme: shell == MeloraShell.desktop
-            ? MeloraTheme.desktop()
-            : MeloraTheme.mobile(),
-        home: const Scaffold(body: ExternalAlbumScreen(browseId: _browseId)),
-      ),
-    ),
+  final ProviderContainer container = await pumpAlbumScreen(
+    tester,
+    shell: shell,
+    albums: fakeYtmAlbum(browseId: _browseId, items: tracks),
+    albumRef: ytmAlbumRef(_browseId),
+    overrides: [
+      externalDownloadRepositoryProvider.overrideWithValue(external),
+      downloadsRepositoryProvider.overrideWithValue(catalogPath),
+      matchingRepositoryProvider.overrideWithValue(catalogPath),
+    ],
   );
-  await tester.pump();
-  await tester.pump();
-  return _Harness(
-    ProviderScope.containerOf(tester.element(find.byType(Scaffold).first)),
-    external,
-    catalogPath,
-  );
+  return _Harness(container, external, catalogPath);
 }
 
 void main() {
@@ -253,7 +185,7 @@ void main() {
         expect(harness.queue.trackIds, <String>['t-1']);
         expect(
           harness.queue.playingFromRouteTarget,
-          Routes.albumPageFromBrowseId(_browseId),
+          Routes.albumPage(ytmAlbumRef(_browseId)),
         );
         expect(harness.external.videoIds, isEmpty);
         expect(harness.catalogPath.calls, 0);
