@@ -1523,3 +1523,14 @@ Bajas e informativas que no bloquean el paquete. Las arregladas están en F1–F
   con destino conocido, no deuda.
 - **El análisis histórico de los milestones se queda donde está.** Las actas
   cuentan lo que pasó; esta lista sólo dice qué queda por hacer.
+
+## 32. Restos de la vista única de álbum (D-262..D-264, 2026-10-28)
+
+- Una relectura fallida de la página de álbum conserva la página vieja sin ninguna marca de «no se pudo
+  actualizar» (L-1; ui-feedback §3 pide marca persistente). Hoy se comporta como Spotify sin conexión.
+- Volver a un álbum vivo sin copia relee YouTube Music cada vez; se podría releer solo las filas vivas.
+- El presupuesto global de refrescos de copias lo puede agotar un solo usuario (auditoría, anterior a esto).
+- Sin prueba propia: `_readAlbumPage` no adopta `is_saved` si la sesión cambió durante la lectura.
+- Las páginas de artista y de género también llevan datos por usuario y no comprueban `pageBelongsToOtherUser`:
+  revisar si conservan el valor de otro usuario cuando una lectura lanza.
+- Teórico: canónicas que alternan provocarían una redirección por pantalla nueva sin tope en el cliente.
