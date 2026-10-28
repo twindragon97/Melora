@@ -336,8 +336,10 @@ Future<void> _refreshList(ProviderContainer container, BulkSource source) {
     case BulkSourceKind.liked:
       return container.read(likedSongsControllerProvider.notifier).reload();
     case BulkSourceKind.externalAlbum:
-    // La página del proveedor no se vuelve a pedir (gasta cupo): el lote se
-    // adopta de la respuesta de crear o cancelar y se sondea aparte.
+      // La pantalla se indexa por la referencia canónica (`ytm:<browse_id>`),
+      // no por el `browse_id` pelado que lleva la fuente.
+      container.invalidate(albumPageProvider('ytm:${source.id}'));
+      return Future<void>.value();
     case BulkSourceKind.unknown:
       return Future<void>.value();
   }

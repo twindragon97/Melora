@@ -24,6 +24,7 @@ import '../data/api/search_responses.dart';
 import '../domain/server_artwork.dart';
 import 'app_language.dart';
 import 'artwork_store.dart';
+import 'library_saves_controller.dart';
 import 'external_download_controller.dart'
     show externalDownloadCompletionsProvider;
 import 'session_controller.dart';
@@ -166,12 +167,46 @@ final albumPageProvider = FutureProvider.autoDispose
       (Ref ref, String albumRef) => _loadPage<AlbumPage>(
         ref,
         'albumPage:$albumRef',
-        (String baseUrl) => ref
-            .read(albumRepositoryProvider)
-            .page(baseUrl: baseUrl, ref: albumRef),
+        (String baseUrl) => _readAlbumPage(ref, baseUrl, albumRef),
         (AlbumPage page) =>
             page.externalStatus == ExternalStatus.ok && page.album != null,
         artworksOfAlbumPage,
         refreshOnDownloadCompletion: false,
       ),
     );
+
+/// Lee la página del álbum y deja lo que el servidor dice de «guardado» en los
+/// overrides de guardados (D-195): un álbum quitado desde otro dispositivo se
+/// ve quitado al releerlo. El billete se toma antes de enviar la petición, así
+/// que un guardado en vuelo o posterior a la petición no se retira.
+Future<ExternalPageResult<AlbumPage>> _readAlbumPage(
+  Ref ref,
+  String baseUrl,
+  String albumRef,
+) async {
+  final LibrarySavesController saves = ref.read(
+    librarySavesControllerProvider.notifier,
+  );
+  final ServerReadTicket ticket = saves.beginServerRead();
+  final ExternalPageResult<AlbumPage> result = await ref
+      .read(albumRepositoryProvider)
+      .page(baseUrl: baseUrl, ref: albumRef);
+  if (ref.mounted && result is ExternalPageSuccess<AlbumPage>) {
+    final AlbumPage page = result.page;
+    final AlbumPageHeader? header = page.album;
+    if (page.externalStatus == ExternalStatus.ok && header != null) {
+      final String? browseId = header.browseId;
+      final String? albumId = header.albumId;
+      if (header.canonicalRef.startsWith('ytm:') && browseId != null) {
+        saves.adoptServerSavedExternalAlbums(<String, bool>{
+          browseId: page.isSaved,
+        }, ticket);
+      } else if (albumId != null) {
+        saves.adoptServerSavedAlbums(<String, bool>{
+          albumId: page.isSaved,
+        }, ticket);
+      }
+    }
+  }
+  return result;
+}

@@ -126,14 +126,18 @@ class _AlbumScreenState extends ConsumerState<AlbumScreen> with RouteAware {
     final AsyncValue<ExternalPageResult<AlbumPage>> async = ref.watch(
       albumPageProvider(widget.albumRef),
     );
-    return switch (async) {
-      AsyncData(:final ExternalPageResult<AlbumPage> value) => switch (value) {
+    // Una relectura (descargar todo, volver a la pantalla) conserva la página
+    // anterior mientras llega la nueva: sin parpadeo de carga.
+    final ExternalPageResult<AlbumPage>? shown = async.value;
+    if (shown != null) {
+      return switch (shown) {
         ExternalPageSuccess<AlbumPage>(:final page) => _fromPage(page),
         ExternalPageFailure<AlbumPage>(:final error) => _fromError(error),
-      },
-      AsyncError() => _unavailable(AppStrings.catalogServerUnavailable),
-      _ => const CatalogDetailLoadingView(),
-    };
+      };
+    }
+    return async is AsyncError
+        ? _unavailable(AppStrings.catalogServerUnavailable)
+        : const CatalogDetailLoadingView();
   }
 
   Widget _fromPage(AlbumPage page) {

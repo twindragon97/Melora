@@ -211,26 +211,27 @@ BulkSummary _summary(
   BulkState state, [
   int? version,
 ]) => BulkSummary(
-      id: id,
-      source: source,
-      state: state,
-      createdAt: null,
-      itemCount: 1,
-      downloadSummary: null,
-      revision: null,
-      version: version,
-      wire: <String, Object?>{'id': id, 'state': state.wire},
-    );
+  id: id,
+  source: source,
+  state: state,
+  createdAt: null,
+  itemCount: 1,
+  downloadSummary: null,
+  revision: null,
+  version: version,
+  wire: <String, Object?>{'id': id, 'state': state.wire},
+);
 
 enum _Kind { liked, externalAlbum }
 
 class _Harness {
-  _Harness(this.container, this.bulk, this.polls, this.library);
+  _Harness(this.container, this.bulk, this.polls, this.library, this.albums);
 
   final ProviderContainer container;
   final _FakeBulkRepository bulk;
   final ManualPollScheduler polls;
   final FakeLibrarySavesRepository library;
+  final FakeAlbumRepository albums;
 
   String? get toast => container.read(toastControllerProvider).message;
 }
@@ -261,10 +262,7 @@ FakeAlbumRepository _albums({
   ],
   activeBulk: activeBulk == null
       ? null
-      : <String, dynamic>{
-          'id': activeBulk.id,
-          'state': activeBulk.state.wire,
-        },
+      : <String, dynamic>{'id': activeBulk.id, 'state': activeBulk.state.wire},
   availableActions: const <String>[],
   supportsBulkDownload: supportsBulk,
 );
@@ -284,16 +282,17 @@ Future<_Harness> _pump(
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
   final ManualPollScheduler polls = ManualPollScheduler();
-  final FakeLibrarySavesRepository library = FakeLibrarySavesRepository(
-    likedEntries: <LikedTrackEntry>[
-      LikedTrackEntry(
-        addedAt: DateTime.utc(2026, 10, 18),
-        row: buildPlaylistEntry('i1', 't1').row,
-      ),
-    ],
-  )
-    ..likedActiveBulk = initialBulk
-    ..likedSupportsBulkDownload = supportsBulk;
+  final FakeLibrarySavesRepository library =
+      FakeLibrarySavesRepository(
+          likedEntries: <LikedTrackEntry>[
+            LikedTrackEntry(
+              addedAt: DateTime.utc(2026, 10, 18),
+              row: buildPlaylistEntry('i1', 't1').row,
+            ),
+          ],
+        )
+        ..likedActiveBulk = initialBulk
+        ..likedSupportsBulkDownload = supportsBulk;
   final _FakeBulkRepository bulk = _FakeBulkRepository(
     (ActiveBulk? bulk) => library.likedActiveBulk = bulk,
   );
@@ -349,6 +348,7 @@ Future<_Harness> _pump(
     bulk,
     polls,
     library,
+    albums,
   );
 }
 
@@ -374,6 +374,37 @@ void main() {
             ? BulkSourceKind.liked
             : BulkSourceKind.externalAlbum;
         final String expectedId = kind == _Kind.liked ? 'liked' : _browseId;
+
+        if (kind == _Kind.externalAlbum) {
+          testWidgets('Download all relee la página por su referencia '
+              'canónica ytm: y no la deja en carga', (
+            WidgetTester tester,
+          ) async {
+            final _Harness harness = await _pump(
+              tester,
+              shell: shell,
+              kind: kind,
+            );
+            final String ref = ytmAlbumRef(_browseId);
+            expect(
+              harness.albums.calls.where((String r) => r == ref),
+              hasLength(1),
+            );
+
+            await tester.tap(_button(shell, AppStrings.albumDownloadAll));
+            await tester.pump();
+            await tester.pump();
+            // La relectura ya salió y la pantalla sigue pintando el álbum.
+            expect(find.text('Nine'), findsOneWidget);
+            await _settle(tester);
+
+            expect(
+              harness.albums.calls.where((String r) => r == ref),
+              hasLength(2),
+            );
+            expect(find.text('Nine'), findsOneWidget);
+          });
+        }
 
         testWidgets('doble toque: una sola petición (y un solo preview)', (
           WidgetTester tester,
