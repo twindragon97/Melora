@@ -4397,3 +4397,10 @@ your server · ‹lista›» si alguna falló; sin aviso si se cancela).
 El prototipo de escritorio pone bajo la barra sólo «‹x› / ‹y› MB · ‹p›%» (D L1038); la app añade desde M1 velocidad y
 ETA cuando los tiene, y con M16 se verán. El owner elige **mantenerlos** («Con velocidad y ETA»): desvío consciente del
 prototipo, igual que en móvil.
+
+### D-274 · Avisos al terminar sólo con tiempo real (2026-10-28, decidida)
+
+La revisión de M16 señaló que en el modo de respaldo por *polling* (sin canal SSE) no salen avisos al terminar: la foto
+REST no distingue una fila que desaparece por terminar de una cancelada. El owner elige **dejarlo así** («Solo con
+tiempo real»): la spec §5 se ajusta a «con el canal en tiempo real». También se documenta el hueco conocido: una
+descarga suelta que termina mientras hay un lote en curso no avisa.
