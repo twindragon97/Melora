@@ -579,15 +579,21 @@ def build_playlists_router(
                 outcome = await update_playlist(
                     connection, session.user_id, playlist_id, changes, expected_revision
                 )
-            # Renombrar no puede borrar la portada en el cliente: las teselas viajan también aquí.
-            request_artwork = (
-                await artwork.load(session, playlist_ids=[playlist_id])
-                if artwork is not None and outcome.status is WriteStatus.OK
-                else None
-            )
         except (OSError, SQLAlchemyError, DatabaseUnavailableError):
             logger.error("playlists: base de datos no disponible (request_id=%s)", request_id)
             return database_unavailable_response(request_id)
+        # Renombrar no puede borrar la portada en el cliente: las teselas viajan también aquí.
+        # La escritura ya está confirmada: si la carga falla, un 503 haría que el reintento con
+        # el `If-Match` viejo acabase en 412; se responde 200 con `artwork_tiles: []`.
+        request_artwork = None
+        if artwork is not None and outcome.status is WriteStatus.OK:
+            try:
+                request_artwork = await artwork.load(session, playlist_ids=[playlist_id])
+            except (OSError, SQLAlchemyError, DatabaseUnavailableError):
+                logger.warning(
+                    "playlists: teselas no disponibles tras confirmar la escritura (request_id=%s)",
+                    request_id,
+                )
         return _outcome_summary_response(200, outcome, request_id, request_artwork, artwork)
 
     @router.delete(

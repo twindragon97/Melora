@@ -58,6 +58,8 @@ class RequestArtwork:
 
     def playlist_tiles_of(self, playlist_id: UUID) -> list[dict[str, object]]:
         """Los objetos de carátula de las teselas de una playlist; desconocida ⇒ `[]`."""
+        # El filtro de `None` descartaría teselas en silencio y dejaría 2-3 («0, 1 o 4»); hoy no
+        # puede pasar porque las candidatas siempre llevan id y estado válidos.
         tiles = (artwork_object(ref, self.signer) for ref in self.playlist_tiles.get(playlist_id, ()))
         return [tile for tile in tiles if tile is not None]
 

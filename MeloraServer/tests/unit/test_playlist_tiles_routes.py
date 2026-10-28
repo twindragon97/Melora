@@ -145,6 +145,29 @@ async def test_patch_emits_the_tiles_so_renaming_keeps_the_cover(
     assert refs.touched == [[tile.artwork_id]]
 
 
+async def test_patch_answers_200_without_tiles_when_the_tile_load_fails(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from melora.platform.errors import DatabaseUnavailableError
+
+    class _FailingRefs(_FakeRefs):
+        async def resolve_playlist_tiles(self, user_id, playlist_ids, scan_limit):  # type: ignore[no-untyped-def]
+            raise DatabaseUnavailableError("llavero caído")
+
+    async def update(connection, user_id, playlist_id, changes, expected_revision):  # type: ignore[no-untyped-def]
+        return WriteOutcome(WriteStatus.OK, playlist=_SUMMARY)
+
+    monkeypatch.setattr(playlists_module, "update_playlist", update)
+    async with _http(_app(_FailingRefs())) as client:
+        response = await client.patch(
+            f"/api/v1/me/playlists/{_PLAYLIST_ID}", json={"name": "Otro"}, headers={"If-Match": '"3"'}
+        )
+
+    assert response.status_code == 200
+    assert response.json()["artwork_tiles"] == []
+    assert response.headers["ETag"] == '"3"'
+
+
 async def test_patch_that_fails_does_not_query_tiles(monkeypatch: pytest.MonkeyPatch) -> None:
     refs = _FakeRefs()
 
