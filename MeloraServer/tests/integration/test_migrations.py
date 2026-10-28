@@ -1142,6 +1142,10 @@ async def test_0029_externos_en_biblioteca_tablas_checks_grants_y_downgrade(
     assert not await _table_exists(test_db_env, "album_provider_ref")
     await apply_migrations()  # ejecuta el upgrade de 0029
     assert await _alembic_version(test_db_env) == code_head_revision()
+    # La 0041 elimina `saved_external_album`: el comportamiento de la 0029 se comprueba
+    # en la 0040, la última revisión en que la tabla existe.
+    await downgrade_to("0040_album_provider_ref")
+    assert await _alembic_version(test_db_env) == "0040_album_provider_ref"
     # `album_provider_ref` existe desde la 0040; antes de ella (arriba) no existía.
 
     engine = create_async_engine(test_db_env.owner_database_url, poolclass=NullPool)
@@ -2231,13 +2235,13 @@ async def test_0039_artwork_checks_unicos_fk_diferida_grants_y_downgrade(
                 test_db_env, f"SELECT has_table_privilege('{worker}', 'public.{table}', 'SELECT')"
             )
 
-        # Las cinco referencias existen y son ON DELETE RESTRICT.
+        # Las referencias existen y son ON DELETE RESTRICT. La quinta,
+        # `saved_external_album`, desaparece en la 0041 (cubierta en test_0041_*).
         for table in (
             "artist",
             "album",
             "track",
             "followed_external_artist",
-            "saved_external_album",
         ):
             assert (await _foreign_key_actions(engine, table))["artwork_id"] == "r"
             # La app puede actualizar artwork_id y ninguna otra columna.
@@ -2418,15 +2422,9 @@ async def test_0040_album_provider_ref_checks_unico_grants_y_downgrade(
             "VALUES (:i, :u, 'youtube_music', 'MPREb_leg', 't')"
         )
         legacy_params = {"i": uuid.uuid4(), "u": uuid.uuid4()}
-        await _assert_permission_denied(test_db_env, legacy_insert, legacy_params)
-        assert await _owner_scalar(
-            test_db_env,
-            f"SELECT has_table_privilege('{app}', 'public.saved_external_album', 'SELECT')",
-        )
-        assert await _owner_scalar(
-            test_db_env,
-            f"SELECT has_table_privilege('{app}', 'public.saved_external_album', 'DELETE')",
-        )
+        # En head `saved_external_album` ya no existe (0041); la retirada de INSERT y la
+        # conservación de SELECT/DELETE de la 0040 se comprueban en test_0041_* (c).
+        assert not await _table_exists(test_db_env, "saved_external_album")
         for table in ("album_provider_ref", "album", "album_track"):
             await _assert_permission_denied(test_db_env, f"DELETE FROM {table}")
 
@@ -2467,4 +2465,137 @@ async def test_0040_album_provider_ref_checks_unico_grants_y_downgrade(
                 text("DELETE FROM album WHERE id IN (:a, :b)"), {"a": album_id, "b": other_album_id}
             )
             await connection.execute(text("DELETE FROM artist WHERE id = :a"), {"a": artist_id})
+        await engine.dispose()
+
+
+_SAVED_ALBUM_INSERT_0041 = (
+    "INSERT INTO saved_external_album (id, user_id, provider, browse_id, title) "
+    "VALUES (:i, :u, 'youtube_music', 'MPREb_0041', 'T')"
+)
+
+
+async def test_0041_vacia_la_tabla_antigua_la_elimina(test_db_env: Settings) -> None:
+    await apply_migrations()
+    await downgrade_to("0040_album_provider_ref")
+    assert await _table_exists(test_db_env, "saved_external_album")
+    try:
+        await apply_migrations()
+        assert not await _table_exists(test_db_env, "saved_external_album")
+        assert await _alembic_version(test_db_env) == code_head_revision()
+    finally:
+        await apply_migrations()
+
+
+async def test_0041_con_filas_antiguas_aborta_sin_cambiar_nada(test_db_env: Settings) -> None:
+    await apply_migrations()
+    await downgrade_to("0040_album_provider_ref")
+    engine = create_async_engine(test_db_env.owner_database_url, poolclass=NullPool)
+    user_id = None
+    try:
+        async with engine.begin() as connection:
+            user_id, artist_id, _track_id, album_id = await _seed_user_artist_track_album(
+                connection, "t0041b"
+            )
+            await connection.execute(
+                text(_SAVED_ALBUM_INSERT_0041), {"i": uuid.uuid4(), "u": user_id}
+            )
+        with pytest.raises(Exception, match="quedan 1 guardados antiguos sin convertir"):
+            await apply_migrations()
+        assert await _table_exists(test_db_env, "saved_external_album")
+        assert await _alembic_version(test_db_env) == "0040_album_provider_ref"
+        assert (
+            await _owner_scalar(test_db_env, "SELECT count(*) FROM saved_external_album") == 1
+        )
+    finally:
+        if user_id is not None:
+            async with engine.begin() as connection:
+                await connection.execute(text("DELETE FROM app_user WHERE id = :u"), {"u": user_id})
+                await connection.execute(text("DELETE FROM album WHERE id = :a"), {"a": album_id})
+                await connection.execute(
+                    text("DELETE FROM track WHERE primary_artist_id = :a"), {"a": artist_id}
+                )
+                await connection.execute(text("DELETE FROM artist WHERE id = :a"), {"a": artist_id})
+        await apply_migrations()
+        await engine.dispose()
+
+
+async def test_0041_downgrade_recrea_la_tabla_como_en_la_0040(test_db_env: Settings) -> None:
+    await apply_migrations()
+    assert not await _table_exists(test_db_env, "saved_external_album")
+    engine = create_async_engine(test_db_env.owner_database_url, poolclass=NullPool)
+    try:
+        await downgrade_to("0040_album_provider_ref")
+        assert await _table_exists(test_db_env, "saved_external_album")
+
+        async with engine.begin() as connection:
+            rows = await connection.execute(
+                text(
+                    "SELECT column_name, data_type, is_nullable FROM information_schema.columns "
+                    "WHERE table_name = 'saved_external_album'"
+                )
+            )
+            columns = {row.column_name: (row.data_type, row.is_nullable) for row in rows}
+            constraints = {
+                row.conname
+                for row in await connection.execute(
+                    text(
+                        "SELECT conname FROM pg_constraint "
+                        "WHERE conrelid = 'public.saved_external_album'::regclass"
+                    )
+                )
+            }
+            indexes = {
+                row.indexname: row.indexdef
+                for row in await connection.execute(
+                    text("SELECT indexname, indexdef FROM pg_indexes WHERE tablename = :t"),
+                    {"t": "saved_external_album"},
+                )
+            }
+        assert columns == {
+            "id": ("uuid", "NO"),
+            "user_id": ("uuid", "NO"),
+            "provider": ("text", "NO"),
+            "browse_id": ("text", "NO"),
+            "title": ("text", "NO"),
+            "artist_name": ("text", "YES"),
+            "saved_at": ("timestamp with time zone", "NO"),
+            "artwork_id": ("uuid", "YES"),
+        }
+        assert {
+            "pk_saved_external_album",
+            "ux_saved_external_album_id",
+            "ck_saved_external_album_provider",
+            "ck_saved_external_album_browse_id",
+            "ck_saved_external_album_title",
+            "ck_saved_external_album_artist_name",
+            "fk_saved_external_album_artwork",
+        } <= constraints
+        assert "(user_id, saved_at DESC, id DESC)" in indexes["ix_saved_external_album_user_saved"]
+        assert await _foreign_key_actions(engine, "saved_external_album") == {
+            "user_id": "c",
+            "artwork_id": "r",
+        }
+
+        app = test_db_env.db_app.user
+        for privilege, expected in (
+            ("SELECT", True),
+            ("DELETE", True),
+            ("INSERT", False),
+            ("UPDATE", False),  # sólo por columna
+        ):
+            assert (
+                await _owner_scalar(
+                    test_db_env,
+                    f"SELECT has_table_privilege('{app}', 'public.saved_external_album', "
+                    f"'{privilege}')",
+                )
+                is expected
+            ), privilege
+        assert await _updatable_columns(test_db_env, "saved_external_album") == {"artwork_id"}
+        await _assert_permission_denied(
+            test_db_env, _SAVED_ALBUM_INSERT_0041, {"i": uuid.uuid4(), "u": uuid.uuid4()}
+        )
+        await _as_app(test_db_env, "DELETE FROM saved_external_album")
+    finally:
+        await apply_migrations()
         await engine.dispose()
