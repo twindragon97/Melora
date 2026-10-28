@@ -4441,3 +4441,10 @@ piezas (§7): servidor S1→S2a→S2b→T1 y cliente C1a→C1b→C2→C3a→C3b�
 El owner prueba el paquete `docs/quality/m28-test-package.md` y da el **APROBADO** de M28 (mosaicos de playlist):
 «esta perfecta, le doy el aprobado». Restos de bajo riesgo en `docs/improvements.md` §34. El siguiente milestone lo
 decide el owner.
+
+### D-280 · Siguiente milestone: M20, importación de Spotify (2026-10-28, decidida)
+
+Tras el APROBADO de M28, el owner elige **M20** (importar playlists de Spotify), la recomendación. Primer paso: inventario
+de lo que piden los prototipos y de lo que ya existe, y re-verificar el mecanismo de `docs/specifications/integrations/
+spotify-import.md` (verificado el 2026-09-12, D-40) antes de aclarar con el owner. Downtify es GPL-3.0: no se copia
+código (D-01).
