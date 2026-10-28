@@ -197,6 +197,42 @@ void main() {
       );
     });
 
+    test('álbum: el fallo tardío de A no deja un error en la pantalla de '
+        'B', () async {
+      final Completer<ExternalPageResult<AlbumPage>> sessionAResponse =
+          Completer<ExternalPageResult<AlbumPage>>();
+      final ProviderContainer container = _containerWith(
+        albumRepository: _GatedFirstAlbumRepository(
+          sessionAResponse,
+          ExternalPageSuccess<AlbumPage>(
+            buildAlbumDetailPage(title: 'Álbum de B'),
+          ),
+        ),
+      );
+      addTearDown(container.dispose);
+      await _signIn(container);
+      container.listen(albumPageProvider('album-1'), (_, _) {});
+
+      final Future<ExternalPageResult<AlbumPage>> loadOfA = container.read(
+        albumPageProvider('album-1').future,
+      );
+      await signOutAndInAgain(container);
+      await container.read(albumPageProvider('album-1').future);
+      sessionAResponse.complete(
+        const ExternalPageFailure<AlbumPage>(ExternalPageError.network),
+      );
+      await loadOfA;
+
+      final ExternalPageResult<AlbumPage>? shown = container
+          .read(albumPageProvider('album-1'))
+          .value;
+      expect(shown, isA<ExternalPageSuccess<AlbumPage>>());
+      expect(
+        (shown! as ExternalPageSuccess<AlbumPage>).page.album!.title,
+        'Álbum de B',
+      );
+    });
+
     test('artista: la respuesta de A que llega con B autenticado no se '
         'aplica', () async {
       final Completer<ArtistDetailResult> sessionAResponse =
