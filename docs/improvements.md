@@ -1534,3 +1534,5 @@ Bajas e informativas que no bloquean el paquete. Las arregladas están en F1–F
 - Las páginas de artista y de género también llevan datos por usuario y no comprueban `pageBelongsToOtherUser`:
   revisar si conservan el valor de otro usuario cuando una lectura lanza.
 - Teórico: canónicas que alternan provocarían una redirección por pantalla nueva sin tope en el cliente.
+- La Biblioteca sigue pidiendo `GET /me/library/external-albums` (lista de guardados antiguos) cada vez que se
+  abre, aunque tras la conversión siempre viene vacía. Retirarla junto con `saved_external_album` en la 0041.
