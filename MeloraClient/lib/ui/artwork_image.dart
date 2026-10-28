@@ -49,6 +49,7 @@ class ArtworkImage extends StatelessWidget {
     this.radius,
     this.initialsFontSize,
     this.gloss = CoverGloss.cover,
+    this.showInitials = true,
     this.dimmed = false,
     this.nowPlaying = false,
     this.isPlaying = true,
@@ -75,6 +76,7 @@ class ArtworkImage extends StatelessWidget {
     this.radius,
     this.initialsFontSize,
     this.gloss = CoverGloss.cover,
+    this.showInitials = true,
     this.dimmed = false,
     this.nowPlaying = false,
     this.isPlaying = true,
@@ -111,6 +113,10 @@ class ArtworkImage extends StatelessWidget {
   final double? initialsFontSize;
 
   final CoverGloss gloss;
+
+  /// `false` deja solo el degradado: las celdas de un mosaico no llevan
+  /// iniciales (m28 §4.2). El icono y el BlurHash no dependen de esto.
+  final bool showInitials;
 
   /// Pista no disponible o fallida: la portada se apaga (`TrackRow.dc.html`).
   final bool dimmed;
@@ -168,7 +174,7 @@ class ArtworkImage extends StatelessWidget {
           Center(
             child: Icon(icon, size: size * 0.42, color: AppColors.textPrimary),
           )
-        else if (!nowPlaying && blurhash == null)
+        else if (!nowPlaying && showInitials && blurhash == null)
           Center(
             child: Text(
               _initials(),
