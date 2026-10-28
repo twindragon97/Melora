@@ -4365,3 +4365,9 @@ El owner da el **APROBADO** a la corrección de M10 completa: copia de álbumes 
 álbum (D-261..D-264, D-267) y una sola lista en la Biblioteca (D-265, D-268), sobre el árbol `4c78d97`, revisado y
 auditado. Paquetes: `docs/quality/saved-albums-test-package.md` y la prueba corta de
 `docs/specifications/single-library-list.md`. Restos en `improvements.md` §31 y §32.
+
+### D-270 · Siguiente milestone: M16, progreso de descargas (2026-10-28, decidida)
+
+Tras el APROBADO de la corrección de álbumes guardados, el owner elige **M16** (progreso individual y de lote, según
+`docs/implementation-plan.md`), requisito de M28. Primer paso: medir qué cubren ya M15 y M19 antes de especificar, y
+aclarar con el owner qué falta antes de programar nada.
