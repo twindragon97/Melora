@@ -105,3 +105,34 @@ Fuentes: [Apple 118249](https://support.apple.com/118249), [YouTube Music 147293
 4. **No encontradas**: ¿lista aparte revisable tipo Apple/TuneMyMusic? ¿con plazo?
 5. **Sincronización**: D-31 ya dice «Volver a sincronizar» manual, alineado con Apple/Google (sin sync automática).
 6. **Locales y episodios**: comportamiento del scraper sin verificar; decidir si se omiten con aviso.
+
+## 6. Sonda empírica (spec §2.1), 2026-10-28
+
+Ejecutada **por el owner** en su máquina (el clasificador de permisos de la sesión bloqueó la llamada desde el agente),
+con `scratchpad/probe_spotify.py`: dos playlists editoriales públicas, sólo lecturas; se imprimen recuentos y nombres
+de claves, nunca el token. **Medido:**
+
+| Qué | Today's Top Hits (`37i9dQZF1DXcBWIGoYBM5M`) | All Out 80s (`37i9dQZF1DX4UtSsGT1Sbe`) |
+|---|---|---|
+| Embed `open.spotify.com/embed/playlist/<id>` | 200, `__NEXT_DATA__` presente | 200, igual |
+| Ruta de la entidad | `props.pageProps.state.data.entity` (la primera de las tres) | igual |
+| Filas en el embed | 50 (la playlist tiene 50) | **100 de 150**: el embed corta en **100** |
+| Claves de una fila del embed | `audioPreview, contentRatings, duration, entityType, isExplicit, isNineteenPlus, isPlayable, playabilityReason, subtitle, title, uid, uri` (sin lista de artistas ni álbum) | igual |
+| Token anónimo | presente; `session` = `accessToken`, **`accessTokenExpirationTimestampMs`**, `isAnonymous` | igual |
+| `pathfinder` `fetchPlaylist`, hash `a65e1219…` | **200** | **200** |
+| `playlistV2` | `name`, **`description`**, **`ownerV2`**, `images`, `revisionId`, `content`, … | igual |
+| `content.totalCount` / ítems en la página | 50 / 50 | 150 / 100 (pagina de 100) |
+| Ítem | `addedAt, addedBy, attributes, itemV2, itemV3, uid`; `itemV2.data.__typename = Track` con **`artists`, `albumOfTrack`, `trackDuration`, `discNumber`, `trackNumber`, `uri`** | igual |
+| Locales / episodios | 0 / 0 (no medible con estas playlists) | 0 / 0 |
+
+**Conclusiones:**
+1. El mecanismo de D-40 **funciona hoy** tal como lo describe la spec de 2026-09-12: misma ruta, mismo hash, sin
+   `client-token`.
+2. El tope del embed es **100**: el *fallback* sólo vale para playlists de ≤ 100 y, por D-283.5, una lectura más larga
+   que falle en `pathfinder` falla entera.
+3. El token trae su **caducidad** (`accessTokenExpirationTimestampMs`): se puede respetar sin adivinarla. Nunca se
+   persiste.
+4. `pathfinder` da **artistas, álbum y duración por pista**; el embed sólo `subtitle`. Para el *matching* la fuente es
+   `pathfinder`.
+5. **Sin verificar:** cómo vienen las pistas locales y los episodios (`__typename` distinto de `Track`, o `uri`
+   `spotify:local:` / `spotify:episode:`). La spec debe detectarlos por ambos y probarlo con datos grabados.
