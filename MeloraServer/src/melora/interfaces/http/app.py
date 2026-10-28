@@ -75,6 +75,7 @@ from melora.interfaces.http.response_headers import ResponseHeadersMiddleware
 from melora.interfaces.http.routes.auth import build_auth_router
 from melora.interfaces.http.routes.admin_audit import build_admin_audit_router
 from melora.interfaces.http.routes.admin_settings import build_admin_settings_router
+from melora.interfaces.http.routes.admin_status import build_admin_status_router
 from melora.interfaces.http.routes.reauth import build_reauth_router
 from melora.interfaces.http.artwork_serving import ArtworkServing
 from melora.interfaces.http.routes.albums import build_albums_router
@@ -763,6 +764,7 @@ def create_app(
     )
     app.include_router(build_admin_audit_router(audit_reader))
     app.include_router(build_admin_settings_router(audit_retention_setting))
+    app.include_router(build_admin_status_router(media_root or DEFAULT_MEDIA_ROOT))
     async def load_download_track_metadata(track_ids):
         async with app_engine.connect() as connection:
             return await load_local_track_metadata(connection, track_ids)
