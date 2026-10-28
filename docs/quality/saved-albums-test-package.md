@@ -3,11 +3,21 @@
 Cubre la corrección de M10 (D-257..D-260: guardar un álbum lo copia a tu servidor) y la vista única de álbum que
 pediste después (D-261..D-264).
 
-## Antes de empezar: instala la app nueva
+## Antes de empezar: la app nueva
 
-El servidor ya está reconstruido y **la app que tienes instalada no sabe abrir álbumes con él**: la forma de la
-página de álbum cambió (no era un cambio aditivo). Compila e instala la app desde `main` (móvil y escritorio)
-antes de probar nada.
+**Tu servidor ya está reconstruido, y la app que tienes instalada ya no abre ningún álbum** hasta que lances la
+nueva: la página de álbum cambió de forma (no era un cambio aditivo). Lánzala desde `main`, en PowerShell, desde
+`C:\Users\Joel\Documents\Melora\MeloraClient`:
+
+```powershell
+$env:VCToolsVersion = "14.44.35207"; flutter run -d windows
+```
+
+```powershell
+flutter run
+```
+
+La primera es el escritorio de Windows; la segunda, el emulador o el teléfono, como siempre.
 
 ## Qué cambia para ti
 
@@ -45,11 +55,11 @@ escrito después volvió a revisarse hasta quedar en PASS (`saved-album-import-r
 | # | Qué hacer | Qué tiene que pasar |
 |---|---|---|
 | **E1** | Biblioteca → Moonglow (o cualquiera de los 4) | Se abre al momento, con sus canciones y su carátula, marcado como guardado |
-| **E2** | Abre el mismo álbum desde Home, Recently played, la búsqueda («Avantasia») y la página del artista | Siempre la **misma** página |
-| **E3** | En escritorio: búsqueda → álbum guardado → **Atrás** → **Adelante** | Atrás vuelve a la búsqueda; Adelante, al álbum |
+| **E2** | Abre el mismo álbum desde Home, Recently played y desde la búsqueda → página del artista («Avantasia») → el álbum | Siempre la **misma** página |
+| **E3** | En escritorio: búsqueda → artista → álbum guardado → **Atrás** → **Adelante** | Atrás vuelve al artista; Adelante, al álbum |
 | **E4** | Busca un álbum de YouTube Music que no tengas y ábrelo | Se ve y suena lo que tenga audio. Pulsa **Guardar**: el corazón cambia al instante |
 | **E5** | Vuelve a abrir ese álbum | Sigue guardado, y ahora aparece en tu Biblioteca |
-| **E6** | En un álbum guardado, **Descargar** una canción y luego **Cancelar** | La fila cambia al momento en cada paso |
+| **E6** | En un álbum guardado, **Descargar** una canción y luego **Cancelar** | La fila cambia en cuanto contesta el servidor, en cada paso, sin volver atrás |
 | **E7** | **Descargar todo** en un álbum guardado | Se pone en cola y el recuadro de estado y los contadores se van rellenando |
 | **E8** | Abre Back in Black | Su página de siempre: reproducir, descargar, guardar |
 | **E9** | Reproduce desde un álbum y pulsa «Reproduciendo desde» | Te lleva a esa misma página; en Recently played sale **una** tarjeta del álbum |

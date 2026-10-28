@@ -1,5 +1,9 @@
 # Guardar un álbum de YouTube Music: copia en el catálogo del servidor (D-257, D-258)
 
+> **Nota (2026-10-28, D-263):** la página de álbum ya no es `GET /api/v1/external/albums/{browse_id}`, retirada; es
+> `GET /api/v1/albums/ytm:{browse_id}` (o el UUID), según `docs/specifications/unified-album-view.md`. Donde esta
+> especificación nombra la ruta vieja, léase la nueva; el comportamiento de la copia (§3.2) no cambia.
+
 Estado: **especificación revisada**, 2026-10-27. Corrección de M10, no parte de M27. Sustituye a D-207 y
 a `m10-external-library.md` §7.13 (522-565); parte del diseño nunca implementado de §7.4 (267-328) y lo
 actualiza con D-257 puntos 2, 3 y 8. D-199 (artista seguido = enlace vivo) no cambia.

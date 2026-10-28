@@ -1,7 +1,8 @@
 # Una única vista de álbum, rellenada por el servidor (D-262, D-263)
 
-Estado: **especificación para aprobar**, 2026-10-27. Describe un **estado objetivo**: nada de esto existe aún,
-salvo lo marcado como «hoy». Sustituye la redirección de D-261 (`3da77a3`, `502f49e`, `0cdf43f`).
+Estado: **implementada**, aprobada por el owner el 2026-10-27 (D-264) y entregada en `3ab8875..6235b8e`
+(2026-10-28), pendiente del APROBADO tras su prueba. Sustituyó la redirección de D-261 (`3da77a3`, `502f49e`,
+`0cdf43f`), que ya no existe. Hallazgos y arreglos: `docs/quality/unified-album-view-review-audit.md`.
 
 Entradas (no re-derivar): `docs/discovery/open-questions.md` D-261..D-263;
 `docs/research/album-screens-inventory.md` (en adelante **INV**); `docs/research/unified-album-view.md`
