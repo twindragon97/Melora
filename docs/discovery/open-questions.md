@@ -4474,3 +4474,18 @@ Todas las recomendaciones:
 3. **Reimportar la misma playlist** ⇒ aviso «ya la importaste» con dos opciones: abrirla o importarla otra vez como
    copia aparte (P4 b).
 4. **Sin permiso de descarga** ⇒ puede importar; la casilla «Descargar» sale desactivada (P9 a).
+
+### D-283 · M20, tercer y cuarto bloque (2026-10-28, decidida)
+
+Todas las recomendaciones:
+1. **Límites:** la playlist entra entera (hasta 10 000); las descargas que no caben en el cupo quedan «en espera» y
+   salen solas (P7 a).
+2. **Volver a sincronizar:** fuera de M20; M20 **guarda el origen** de cada playlist importada (P5 b). Antes del botón
+   habrá que decidir qué pasa con las ediciones del usuario (`open-questions.md:1029`).
+3. **Origen visible:** marca discreta «Imported from Spotify» con enlace a la original (P6 a).
+4. **Portada:** el mosaico de M28, sin bajar la portada de Spotify (P10 b).
+5. **Lectura cortada a mitad:** falla entera con «prueba otra vez»; nunca una playlist a medias que parezca entera (P8 a).
+6. **Locales y episodios:** se omiten y se cuentan en la vista previa y el resumen.
+7. **Al terminar:** «Open playlist» y acceso a «Needs your pick» si hay pendientes; en segundo plano, un aviso con lo
+   mismo (P12 a).
+Pendiente sólo de criterio técnico (P11): nombre > 100 o descripción > 300 ⇒ se recortan.
