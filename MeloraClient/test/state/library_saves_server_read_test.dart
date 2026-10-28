@@ -7,18 +7,14 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:melora_client/data/api/catalog_repository.dart';
-import 'package:melora_client/data/api/catalog_result.dart';
 import 'package:melora_client/data/api/library_saves_repository.dart';
 import 'package:melora_client/state/followed_artists_controller.dart';
 import 'package:melora_client/state/liked_songs_controller.dart';
 import 'package:melora_client/state/library_saves_controller.dart';
 import 'package:melora_client/state/saved_albums_controller.dart';
-import 'package:melora_client/state/server_catalog_controller.dart';
 import 'package:melora_client/state/session_controller.dart';
 import 'package:melora_client/state/toast_controller.dart';
 
-import '../support/fake_catalog_repository.dart';
 import '../support/fake_library_saves_repository.dart';
 import '../support/fake_signed_in_session.dart';
 import '../support/playlist_rows.dart';
@@ -50,7 +46,6 @@ FollowedArtistEntry _followedArtist(String id) => FollowedArtistEntry(
 void main() {
   late FakeLibrarySavesRepository server;
   late ProviderContainer container;
-  late bool albumIsSavedOnServer;
 
   LibrarySavesController saves() =>
       container.read(librarySavesControllerProvider.notifier);
@@ -58,26 +53,12 @@ void main() {
 
   Future<void> start() async {
     FakeSignedInSession.userId = 'user-a';
-    albumIsSavedOnServer = false;
     server = FakeLibrarySavesRepository();
     container = ProviderContainer(
       overrides: [
         sessionControllerProvider.overrideWith(FakeSignedInSession.new),
         librarySavesRepositoryProvider.overrideWithValue(server),
         toastSchedulerProvider.overrideWithValue((_, _) {}),
-        catalogRepositoryProvider.overrideWithValue(
-          FakeCatalogRepository(
-            getAlbumHandler:
-                ({required String baseUrl, required String albumId}) async =>
-                    AlbumDetailSuccess(
-                      buildAlbumDetailResponse(
-                        id: albumId,
-                        canSaveAlbum: true,
-                        isSaved: albumIsSavedOnServer,
-                      ),
-                    ),
-          ),
-        ),
       ],
     );
     addTearDown(container.dispose);
@@ -133,21 +114,6 @@ void main() {
   });
 
   group('escenario (b): álbum guardado en A, quitado en B', () {
-    test('la página del álbum releída dice no guardado: manda el servidor', () async {
-      await start();
-      final ServerCatalogController catalog = container.read(
-        serverCatalogControllerProvider.notifier,
-      );
-
-      await saves().saveAlbum('al-1');
-      expect(savesState().savedAlbumOverrides['al-1'], isTrue);
-
-      albumIsSavedOnServer = false;
-      await catalog.loadAlbum('al-1');
-
-      expect(savesState().savedAlbumOverrides['al-1'], isFalse);
-    });
-
     test('el índice releído que vuelve a traer el álbum lo da por guardado', () async {
       await start();
       server.albumEntries = <SavedAlbumEntry>[_savedAlbum('al-1')];
@@ -157,21 +123,6 @@ void main() {
       await container.read(savedAlbumsControllerProvider.notifier).reload();
 
       expect(savesState().savedAlbumOverrides['al-1'], isTrue);
-    });
-
-    test('con el guardado en vuelo, la página releída no retira el override', () async {
-      await start();
-      final Completer<void> gate = Completer<void>();
-      server.writeGate = gate.future;
-
-      final Future<LibrarySavesErrorCode?> write = saves().saveAlbum('al-1');
-      await container
-          .read(serverCatalogControllerProvider.notifier)
-          .loadAlbum('al-1');
-
-      expect(savesState().savedAlbumOverrides['al-1'], isTrue);
-      gate.complete();
-      await write;
     });
   });
 

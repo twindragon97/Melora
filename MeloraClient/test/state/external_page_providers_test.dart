@@ -6,6 +6,8 @@ import 'dart:async';
 import 'package:flutter/foundation.dart' show FlutterError, FlutterErrorDetails;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:melora_client/data/api/album_page.dart';
+import 'package:melora_client/data/api/album_repository.dart';
 import 'package:melora_client/data/api/auth_repository.dart';
 import 'package:melora_client/data/api/bootstrap_result.dart';
 import 'package:melora_client/data/api/catalog_responses.dart';
@@ -24,6 +26,7 @@ import 'package:melora_client/state/external_download_controller.dart'
 import 'package:melora_client/state/external_page_providers.dart';
 import 'package:melora_client/state/session_controller.dart';
 
+import '../support/fake_album_repository.dart';
 import '../support/fake_auth_repository.dart';
 import '../support/fake_external_page_repository.dart';
 import '../support/fake_handshake_repository.dart';
@@ -36,7 +39,10 @@ ManualRefreshScheduler _refresh = ManualRefreshScheduler();
 
 const String _artistId = 'UCaaaaaaaaaaaaaaaaaaaaaa';
 
-ProviderContainer _container(FakeExternalPageRepository repository) {
+ProviderContainer _container(
+  FakeExternalPageRepository repository, [
+  FakeAlbumRepository? albumRepository,
+]) {
   _refresh = ManualRefreshScheduler();
   return ProviderContainer(
     overrides: [
@@ -63,6 +69,9 @@ ProviderContainer _container(FakeExternalPageRepository repository) {
       tokenStoreProvider.overrideWithValue(FakeTokenStore()),
       externalRefreshDelaySchedulerProvider.overrideWithValue(_refresh.call),
       externalPageRepositoryProvider.overrideWithValue(repository),
+      albumRepositoryProvider.overrideWithValue(
+        albumRepository ?? FakeAlbumRepository(const {}),
+      ),
     ],
   );
 }
@@ -85,15 +94,13 @@ void main() {
   });
 
   test('con sesión pide el browse_id de la familia', () async {
+    final FakeAlbumRepository albumRepository = FakeAlbumRepository(const {});
     final FakeExternalPageRepository repository = FakeExternalPageRepository(
       artistResult: const ExternalPageFailure<ExternalArtistPage>(
         ExternalPageError.notFound,
       ),
-      albumResult: const ExternalPageFailure<ExternalAlbumPage>(
-        ExternalPageError.notFound,
-      ),
     );
-    final ProviderContainer container = _container(repository);
+    final ProviderContainer container = _container(repository, albumRepository);
     addTearDown(container.dispose);
     final SessionController session = container.read(
       sessionControllerProvider.notifier,
@@ -108,17 +115,17 @@ void main() {
     final ExternalPageResult<ExternalArtistPage> artist = await container.read(
       externalArtistPageProvider(_artistId).future,
     );
-    final ExternalPageResult<ExternalAlbumPage> album = await container.read(
-      externalAlbumPageProvider('MPREb_x').future,
+    final ExternalPageResult<AlbumPage> album = await container.read(
+      albumPageProvider('MPREb_x').future,
     );
 
     expect(
       (artist as ExternalPageFailure<ExternalArtistPage>).error,
       ExternalPageError.notFound,
     );
-    expect(album, isA<ExternalPageFailure<ExternalAlbumPage>>());
+    expect(album, isA<ExternalPageFailure<AlbumPage>>());
     expect(repository.artistCalls, <String>[_artistId]);
-    expect(repository.albumCalls, <String>['MPREb_x']);
+    expect(albumRepository.calls, <String>['MPREb_x']);
   });
 
   group('descarga externa completada', () {
@@ -230,7 +237,9 @@ void main() {
 
       expect(repository.genreCalls, <String>['rock']);
     });
-    Future<ProviderSubscription<AsyncValue<ExternalPageResult<ExternalGenrePage>>>>
+    Future<
+      ProviderSubscription<AsyncValue<ExternalPageResult<ExternalGenrePage>>>
+    >
     open(ProviderContainer container) async {
       final subscription = container.listen(
         externalGenrePageProvider('rock'),
@@ -274,27 +283,34 @@ void main() {
       expect(subscription.read().value, same(page));
     });
 
-    test('tres descargas dentro de la ventana hacen una sola recarga', () async {
-      final repository = FakeExternalPageRepository(genreResult: page);
-      final container = await signedIn(repository);
-      await open(container);
-      final notifier = container.read(externalDownloadCompletionsProvider.notifier);
+    test(
+      'tres descargas dentro de la ventana hacen una sola recarga',
+      () async {
+        final repository = FakeExternalPageRepository(genreResult: page);
+        final container = await signedIn(repository);
+        await open(container);
+        final notifier = container.read(
+          externalDownloadCompletionsProvider.notifier,
+        );
 
-      notifier.increment();
-      notifier.increment();
-      notifier.increment();
-      expect(_refresh.delays, everyElement(externalRefreshWindow));
-      _refresh.elapse();
-      await settle();
+        notifier.increment();
+        notifier.increment();
+        notifier.increment();
+        expect(_refresh.delays, everyElement(externalRefreshWindow));
+        _refresh.elapse();
+        await settle();
 
-      expect(repository.genreCalls.length, 2);
-    });
+        expect(repository.genreCalls.length, 2);
+      },
+    );
 
     test('una respuesta de una recarga anterior no pisa a la última', () async {
       final repository = _QueuedGenreRepository(page);
       final container = await signedIn(repository);
       final subscription = await open(container);
-      final notifier = container.read(externalDownloadCompletionsProvider.notifier);
+      final notifier = container.read(
+        externalDownloadCompletionsProvider.notifier,
+      );
 
       notifier.increment();
       _refresh.elapse();
@@ -312,25 +328,29 @@ void main() {
       expect(subscription.read().value, same(newest));
     });
 
-    test('un error que no es de red en la recarga deja la página y no escapa',
-        () async {
-      final repository = _QueuedGenreRepository(page);
-      final container = await signedIn(repository);
-      final subscription = await open(container);
-      final reported = <FlutterErrorDetails>[];
-      final previous = FlutterError.onError;
-      FlutterError.onError = reported.add;
-      addTearDown(() => FlutterError.onError = previous);
+    test(
+      'un error que no es de red en la recarga deja la página y no escapa',
+      () async {
+        final repository = _QueuedGenreRepository(page);
+        final container = await signedIn(repository);
+        final subscription = await open(container);
+        final reported = <FlutterErrorDetails>[];
+        final previous = FlutterError.onError;
+        FlutterError.onError = reported.add;
+        addTearDown(() => FlutterError.onError = previous);
 
-      container.read(externalDownloadCompletionsProvider.notifier).increment();
-      _refresh.elapse();
-      await settle();
-      repository.pending[0].completeError(StateError('defecto'));
-      await settle();
+        container
+            .read(externalDownloadCompletionsProvider.notifier)
+            .increment();
+        _refresh.elapse();
+        await settle();
+        repository.pending[0].completeError(StateError('defecto'));
+        await settle();
 
-      expect(reported.single.exception, isA<StateError>());
-      expect(subscription.read().value, same(page));
-    });
+        expect(reported.single.exception, isA<StateError>());
+        expect(subscription.read().value, same(page));
+      },
+    );
   });
 
   test('CF17: la página de A que llega tras cerrar sesion, antes de la '

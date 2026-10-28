@@ -15,7 +15,7 @@ import 'package:melora_client/state/session_controller.dart';
 import 'package:melora_client/state/toast_controller.dart';
 import 'package:melora_client/ui/strings/app_strings.dart';
 
-import '../support/fake_catalog_repository.dart';
+import '../support/album_detail_fixture.dart';
 
 const String _id = 'pl-1';
 
@@ -120,7 +120,7 @@ class _FakeServer implements PlaylistsRepository {
     required String playlistId,
   }) async {
     detailReads++;
-    final entryRow = buildAlbumDetailResponse().items.first;
+    final entryRow = albumDetailFirstRow();
     final PlaylistsSuccess<PlaylistDetail> snapshot =
         PlaylistsSuccess<PlaylistDetail>(
           PlaylistDetail(

@@ -3,8 +3,8 @@
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:melora_client/data/api/catalog_repository.dart';
-import 'package:melora_client/data/api/catalog_result.dart';
+import 'package:melora_client/data/api/album_page.dart';
+import 'package:melora_client/data/api/album_repository.dart';
 import 'package:melora_client/data/api/external_page_repository.dart';
 import 'package:melora_client/data/api/search_responses.dart';
 import 'package:melora_client/domain/session.dart';
@@ -15,10 +15,9 @@ import 'package:melora_client/state/external_download_controller.dart'
         externalDownloadCompletionsProvider,
         externalRefreshDelaySchedulerProvider;
 import 'package:melora_client/state/external_page_providers.dart';
-import 'package:melora_client/state/server_catalog_controller.dart';
 import 'package:melora_client/state/session_controller.dart';
 
-import '../support/fake_catalog_repository.dart';
+import '../support/fake_album_repository.dart';
 import '../support/fake_external_page_repository.dart';
 import '../support/manual_refresh_scheduler.dart';
 
@@ -149,46 +148,7 @@ void main() {
       externalGenrePageProvider('rock').future,
     );
 
-    expect(
-      (forB as ExternalPageSuccess<ExternalGenrePage>).page.genre,
-      'de B',
-    );
-  });
-
-  test('un cambio de usuario vacía el álbum del catálogo', () async {
-    final ProviderContainer container = ProviderContainer(
-      overrides: [
-        sessionControllerProvider.overrideWith(_Session.new),
-        catalogRepositoryProvider.overrideWithValue(
-          FakeCatalogRepository(
-            getAlbumHandler:
-                ({required String baseUrl, required String albumId}) async =>
-                    AlbumDetailSuccess(buildAlbumDetailResponse(id: albumId)),
-          ),
-        ),
-      ],
-    );
-    addTearDown(container.dispose);
-    container.listen(serverCatalogControllerProvider, (_, _) {});
-    final ServerCatalogController catalog = container.read(
-      serverCatalogControllerProvider.notifier,
-    );
-    await catalog.loadAlbum('album-1');
-    expect(
-      container.read(serverCatalogControllerProvider).albumDetailAlbum,
-      isNotNull,
-    );
-
-    (container.read(sessionControllerProvider.notifier) as _Session).changeUser(
-      _user('b'),
-    );
-
-    final ServerCatalogState after = container.read(
-      serverCatalogControllerProvider,
-    );
-    expect(after.albumDetailAlbum, isNull);
-    expect(after.albumDetailTrackList, isNull);
-    expect(catalog.requestedAlbumId, isNull);
+    expect((forB as ExternalPageSuccess<ExternalGenrePage>).page.genre, 'de B');
   });
 
   test('el end de otro usuario no libera la clave idéntica del nuevo', () {
@@ -215,42 +175,42 @@ void main() {
     expect(container.read(downloadRowActionsInFlightProvider), isEmpty);
   });
 
-  test(
-    'la página del álbum externo se pide de nuevo para el usuario nuevo',
-    () async {
-      final FakeExternalPageRepository repository = FakeExternalPageRepository(
-        albumResult: const ExternalPageFailure<ExternalAlbumPage>(
+  test('la página del álbum se pide de nuevo para el usuario nuevo', () async {
+    final FakeAlbumRepository repository = FakeAlbumRepository(
+      <String, ExternalPageResult<AlbumPage>>{
+        'MPREb_x': const ExternalPageFailure<AlbumPage>(
           ExternalPageError.network,
         ),
-      );
-      final ProviderContainer container = ProviderContainer(
-        overrides: [
-          sessionControllerProvider.overrideWith(_Session.new),
-          externalPageRepositoryProvider.overrideWithValue(repository),
-        ],
-      );
-      addTearDown(container.dispose);
-      container.listen(externalAlbumPageProvider('MPREb_x'), (_, _) {});
+      },
+    );
+    final ProviderContainer container = ProviderContainer(
+      overrides: [
+        sessionControllerProvider.overrideWith(_Session.new),
+        albumRepositoryProvider.overrideWithValue(repository),
+      ],
+    );
+    addTearDown(container.dispose);
+    container.listen(albumPageProvider('MPREb_x'), (_, _) {});
 
-      final ExternalPageResult<ExternalAlbumPage> first = await container.read(
-        externalAlbumPageProvider('MPREb_x').future,
-      );
-      expect(first, isA<ExternalPageFailure<ExternalAlbumPage>>());
+    final ExternalPageResult<AlbumPage> first = await container.read(
+      albumPageProvider('MPREb_x').future,
+    );
+    expect(first, isA<ExternalPageFailure<AlbumPage>>());
 
-      repository.albumResult = const ExternalPageFailure<ExternalAlbumPage>(
-        ExternalPageError.notFound,
-      );
-      (container.read(sessionControllerProvider.notifier) as _Session)
-          .changeUser(_user('b'));
-      final ExternalPageResult<ExternalAlbumPage> second = await container.read(
-        externalAlbumPageProvider('MPREb_x').future,
-      );
+    repository.pages['MPREb_x'] = const ExternalPageFailure<AlbumPage>(
+      ExternalPageError.notFound,
+    );
+    (container.read(sessionControllerProvider.notifier) as _Session).changeUser(
+      _user('b'),
+    );
+    final ExternalPageResult<AlbumPage> second = await container.read(
+      albumPageProvider('MPREb_x').future,
+    );
 
-      expect(repository.albumCalls, <String>['MPREb_x', 'MPREb_x']);
-      expect(
-        (second as ExternalPageFailure<ExternalAlbumPage>).error,
-        ExternalPageError.notFound,
-      );
-    },
-  );
+    expect(repository.calls, <String>['MPREb_x', 'MPREb_x']);
+    expect(
+      (second as ExternalPageFailure<AlbumPage>).error,
+      ExternalPageError.notFound,
+    );
+  });
 }
