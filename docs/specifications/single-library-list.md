@@ -1,6 +1,6 @@
 # Una sola lista de álbumes guardados en la Biblioteca (D-265, D-268)
 
-Estado: **plan aprobado** por el owner el 2026-10-28 («me parece bien»). Base: el inventario de usos de `saved_external_album` (en esta sesión) y la
+Estado: **implementado** (`344def8..d49f926`), plan aprobado por el owner el 2026-10-28; revisión, re-revisión y auditoría en PASS; 0041 aplicada en el servidor del owner. Pendiente de su prueba. Base: el inventario de usos de `saved_external_album` (en esta sesión) y la
 corrección de álbumes guardados (`saved-album-import.md`).
 
 ## Qué cambia
