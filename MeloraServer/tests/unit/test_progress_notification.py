@@ -57,7 +57,7 @@ async def test_el_payload_tiene_la_forma_pedida_y_no_lleva_nada_de_usuario() -> 
     await _notifier(sent, attempt_no=3).notify(bytes_done=10, bytes_total=None)
 
     assert sent.payloads == [
-        {"j": str(_JOB_ID), "a": 3, "s": 1, "b": 10, "t": None, "p": "fetching"}
+        {"j": str(_JOB_ID), "a": 3, "s": 1, "b": 10, "t": None, "p": "fetching", "v": None}
     ]
 
 

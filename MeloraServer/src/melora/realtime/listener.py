@@ -62,7 +62,7 @@ PING_TIMEOUT_SECONDS = 5.0
 CLOSE_TIMEOUT_SECONDS = 5.0
 _INVALID_LOG_INTERVAL_SECONDS = 60.0
 
-_PROGRESS_KEYS = frozenset({"j", "a", "s", "b", "t", "p"})
+_PROGRESS_KEYS = frozenset({"j", "a", "s", "b", "t", "p", "v"})
 
 
 @dataclass(frozen=True)
@@ -73,6 +73,7 @@ class ProgressNotice:
     bytes_done: int
     bytes_total: int | None
     phase: JobPhase
+    speed_bps: int | None = None
 
 
 @dataclass(frozen=True)
@@ -165,6 +166,9 @@ def parse_progress_payload(payload: object) -> ProgressNotice | None:
         return None
     if bytes_total is not None and not _is_int_in(bytes_total, 0, MAX_BYTES):
         return None
+    speed_bps = decoded["v"]
+    if speed_bps is not None and not _is_int_in(speed_bps, 0, MAX_BYTES):
+        return None
 
     phase_text = decoded["p"]
     if type(phase_text) is not str:
@@ -181,6 +185,7 @@ def parse_progress_payload(payload: object) -> ProgressNotice | None:
         bytes_done=bytes_done,
         bytes_total=bytes_total,
         phase=phase,
+        speed_bps=speed_bps,
     )
 
 

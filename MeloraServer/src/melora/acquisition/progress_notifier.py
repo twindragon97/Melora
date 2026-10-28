@@ -22,6 +22,7 @@ import json
 import logging
 import time
 import uuid
+from collections import deque
 from typing import Awaitable, Callable
 
 from melora.acquisition.models import JobPhase
@@ -31,6 +32,10 @@ logger = logging.getLogger(__name__)
 PROGRESS_CHANNEL = "melora_progress"
 MAX_PAYLOAD_BYTES = 300
 _FAILURE_LOG_INTERVAL_SECONDS = 60.0
+# Ventana de suavizado de la velocidad (M16 spec §1.1).
+SPEED_WINDOW_SECONDS = 4.0
+SPEED_MAX_SAMPLES = 32
+SPEED_MIN_ELAPSED_SECONDS = 1.0
 
 
 def build_progress_payload(
@@ -41,6 +46,7 @@ def build_progress_payload(
     bytes_done: int,
     bytes_total: int | None,
     phase: JobPhase,
+    speed_bps: int | None = None,
 ) -> str:
     payload = json.dumps(
         {
@@ -50,6 +56,7 @@ def build_progress_payload(
             "b": bytes_done,
             "t": bytes_total,
             "p": phase.value,
+            "v": speed_bps,
         },
         separators=(",", ":"),
     )
@@ -76,6 +83,7 @@ class ProgressNotifier:
         self._bytes_done = 0
         self._bytes_total: int | None = None
         self._last_failure_logged_at: float | None = None
+        self._samples: deque[tuple[float, int]] = deque(maxlen=SPEED_MAX_SAMPLES)
 
     def next_payload(
         self,
@@ -90,12 +98,15 @@ class ProgressNotifier:
         transacción que cierra la descarga y no por la conexión AUTOCOMMIT.
         """
         if phase is not None:
+            if phase != self._phase:
+                self._samples.clear()
             self._phase = phase
         if bytes_done is not None:
             # Sin `bytes_done` (un cambio de fase) se repiten los últimos
             # bytes conocidos, no se inventa un cero.
             self._bytes_done = bytes_done
             self._bytes_total = bytes_total
+            self._record_sample(bytes_done)
         self._seq += 1
         return build_progress_payload(
             job_id=self._job_id,
@@ -104,7 +115,29 @@ class ProgressNotifier:
             bytes_done=self._bytes_done,
             bytes_total=self._bytes_total,
             phase=self._phase,
+            speed_bps=self._speed_bps(),
         )
+
+    def _record_sample(self, bytes_done: int) -> None:
+        if self._phase is not JobPhase.FETCHING:
+            return
+        now = self._monotonic()
+        if self._samples and bytes_done < self._samples[-1][1]:
+            # El flujo se reinició: lo anterior ya no mide esta descarga.
+            self._samples.clear()
+        self._samples.append((now, bytes_done))
+        while self._samples[0][0] < now - SPEED_WINDOW_SECONDS:
+            self._samples.popleft()
+
+    def _speed_bps(self) -> int | None:
+        if self._phase is not JobPhase.FETCHING or len(self._samples) < 2:
+            return None
+        reference_time, reference_bytes = self._samples[0]
+        last_time, last_bytes = self._samples[-1]
+        elapsed = last_time - reference_time
+        if elapsed < SPEED_MIN_ELAPSED_SECONDS:
+            return None
+        return round((last_bytes - reference_bytes) / elapsed)
 
     async def notify(
         self,

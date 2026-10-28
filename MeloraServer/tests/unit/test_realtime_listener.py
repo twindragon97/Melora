@@ -31,6 +31,7 @@ def _payload(**overrides: object) -> str:
         "b": 0,
         "t": None,
         "p": "fetching",
+        "v": None,
     }
     fields.update(overrides)
     return json.dumps(fields, separators=(",", ":"))
@@ -88,11 +89,29 @@ def test_rejects_bad_field(overrides: dict[str, object]) -> None:
     assert parse_progress_payload(_payload(**overrides)) is None
 
 
+def test_accepts_speed_int_zero_and_null() -> None:
+    for speed in (0, 3_200_000, None):
+        notice = parse_progress_payload(_payload(v=speed))
+        assert notice is not None and notice.speed_bps == speed
+
+
+@pytest.mark.parametrize("speed", [True, -1, 1.5, "10", 2**50 + 1, [1]])
+def test_rejects_bad_speed(speed: object) -> None:
+    assert parse_progress_payload(_payload(v=speed)) is None
+
+
+def test_old_notice_without_speed_key_is_rejected() -> None:
+    """Spec §1.3: el conjunto de claves es exacto; worker y API se despliegan juntos."""
+    old = json.loads(_payload())
+    del old["v"]
+    assert parse_progress_payload(json.dumps(old, separators=(",", ":"))) is None
+
+
 def test_rejects_extra_key() -> None:
     assert parse_progress_payload(_payload(x=1)) is None
 
 
-@pytest.mark.parametrize("missing", ["j", "a", "s", "b", "t", "p"])
+@pytest.mark.parametrize("missing", ["j", "a", "s", "b", "t", "p", "v"])
 def test_rejects_missing_key(missing: str) -> None:
     fields = json.loads(_payload())
     del fields[missing]
