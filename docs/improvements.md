@@ -1536,3 +1536,13 @@ Bajas e informativas que no bloquean el paquete. Las arregladas están en F1–F
 - Teórico: canónicas que alternan provocarían una redirección por pantalla nueva sin tope en el cliente.
 - ~~La Biblioteca sigue pidiendo `GET /me/library/external-albums` (lista de guardados antiguos) cada vez que se
   abre, aunque tras la conversión siempre viene vacía. Retirarla junto con `saved_external_album` en la 0041.~~ Hecho (D-268, `344def8..d49f926`).
+
+## 33. Restos de M16 (progreso de descargas, 2026-10-28)
+
+- Prueba de que una foto idéntica no rearma la caducidad de 5 s, y de que `batchKeys` queda vacío al cambiar de usuario.
+- Tope de tiempo (`asyncio.wait_for`) a la medida del disco: un disco colgado retiene un hilo por petición.
+- «— · ETA —» aparece desde el inicio de una descarga con bytes conocidos y sin primera velocidad, no sólo tras 5 s
+  sin avance; anotarlo en la spec o esperar a la primera lectura.
+- La tarjeta de espacio libre redondea justo por debajo de 1 GB a «1000 MB».
+- `batchKeys` no suelta la clave de una fila que sale por cambio de identidad (`external|vid` → pista).
+- Sin prueba del cableado de los avisos en el shell de escritorio ni de `reduceMotion` (no hay animación).
