@@ -17,15 +17,16 @@ import 'package:melora_client/data/api/downloads_repository.dart';
 import 'package:melora_client/data/api/external_download_repository.dart';
 import 'package:melora_client/data/api/external_page_repository.dart';
 import 'package:melora_client/data/api/matching_repository.dart';
-import 'package:melora_client/data/api/search_responses.dart';
 import 'package:melora_client/domain/track.dart' show Availability;
 import 'package:melora_client/domain/session.dart';
 import 'package:melora_client/domain/user.dart' show Permission;
 import 'package:melora_client/features/search/desktop_search_screen.dart';
-import 'package:melora_client/features/search/external_album_screen.dart';
+import 'package:melora_client/features/album/album_screen.dart';
 import 'package:melora_client/features/search/search_screen.dart';
 import 'package:melora_client/state/download_sync_store.dart';
-import 'package:melora_client/state/external_page_providers.dart';
+import 'package:melora_client/data/api/album_repository.dart';
+import 'package:melora_client/data/api/library_saves_repository.dart';
+import 'package:melora_client/state/playback_controller.dart';
 import 'package:melora_client/state/realtime_channel_controller.dart';
 import 'package:melora_client/state/recent_searches_controller.dart';
 import 'package:melora_client/state/search_controller.dart';
@@ -35,7 +36,10 @@ import 'package:melora_client/state/toast_controller.dart';
 import 'package:melora_client/ui/strings/app_strings.dart';
 
 import '../support/fake_external_download_repository.dart';
+import '../support/fake_album_repository.dart';
 import '../support/fake_external_page_repository.dart';
+import '../support/fake_library_saves_repository.dart';
+import '../support/ytm_album_fixture.dart';
 import '../support/realtime_fakes.dart'
     show OpenRealtimeChannel, SnapshotReceivedStore;
 import '../support/search_screen_fixtures.dart';
@@ -224,47 +228,43 @@ Future<_Harness> _pumpAlbum(
   MeloraShell shell, {
   required ExternalDownloadResult result,
 }) async {
-  final FakeExternalPageRepository pages = FakeExternalPageRepository(
-    albumResult: ExternalPageSuccess<ExternalAlbumPage>(
-      ExternalAlbumPage.fromJson(<String, dynamic>{
-        'album': <String, dynamic>{
-          'browse_id': 'MPREb_abc',
-          'title': 'Live Album',
-          'artists': <dynamic>['AC/DC'],
-          'year': 1992,
-        },
-        'tracks': <dynamic>[
-          <String, dynamic>{
-            'video_id': 'vid-9',
-            'title': 'Only On Provider',
-            'artists': <dynamic>['AC/DC'],
-            'album_title': 'Live Album',
-            'duration_ms': 200000,
-            'explicit': false,
-          },
-        ],
-        'external': <String, dynamic>{'status': 'ok'},
-      }),
-    ),
+  final FakeAlbumRepository albums = fakeYtmAlbum(
+    browseId: 'MPREb_abc',
+    items: <Map<String, dynamic>>[
+      <String, dynamic>{
+        'video_id': 'vid-9',
+        'title': 'Only On Provider',
+        'artists': <dynamic>['AC/DC'],
+        'album_title': 'Live Album',
+        'duration_ms': 200000,
+        'explicit': false,
+      },
+    ],
   );
   final _Harness harness = await _pump(
     tester,
     shell,
-    screen: const Scaffold(body: ExternalAlbumScreen(browseId: 'MPREb_abc')),
+    screen: const Scaffold(body: AlbumScreen(albumRef: 'ytm:MPREb_abc')),
     result: result,
     extra: [
       // Con una búsqueda cargada, grabar sería posible: que no ocurra es del botón.
       searchControllerProvider.overrideWith(
         () => StubSearchController(loadedSearchState(searchResponseFixture())),
       ),
-      externalAlbumPageProvider.overrideWith(
-        (ref, String browseId) =>
-            pages.album(baseUrl: 'http://x', browseId: browseId),
+      albumRepositoryProvider.overrideWithValue(albums),
+      externalPageRepositoryProvider.overrideWithValue(
+        FakeExternalPageRepository(),
+      ),
+      playbackSchedulerProvider.overrideWithValue((_, _) {}),
+      librarySavesRepositoryProvider.overrideWithValue(
+        FakeLibrarySavesRepository(),
       ),
     ],
   );
   harness.container.read(searchQueryControllerProvider.notifier).set('acdc');
-  await tester.pump();
+  for (int i = 0; i < 10; i++) {
+    await tester.pump(const Duration(milliseconds: 100));
+  }
   return harness;
 }
 

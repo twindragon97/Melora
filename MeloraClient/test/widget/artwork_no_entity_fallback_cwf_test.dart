@@ -4,25 +4,20 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:melora_client/app/layout_resolver.dart';
 import 'package:melora_client/app/theme/melora_shell.dart';
 import 'package:melora_client/app/theme/melora_theme.dart';
-import 'package:melora_client/data/api/catalog_repository.dart';
-import 'package:melora_client/data/api/catalog_result.dart';
 import 'package:melora_client/domain/server_artwork.dart';
 import 'package:melora_client/domain/track_list.dart';
-import 'package:melora_client/features/catalog/catalog_album_screen.dart';
 import 'package:melora_client/state/server_catalog_controller.dart';
-import 'package:melora_client/state/session_controller.dart';
 import 'package:melora_client/ui/artwork_image.dart';
 import 'package:melora_client/ui/track_row.dart';
 
-import '../support/fake_catalog_repository.dart';
-import '../support/fake_signed_in_session.dart';
+
+import '../support/album_detail_fixture.dart';
+import '../support/album_screen_harness.dart';
 
 const String _artId = '11111111-2222-3333-4444-555555555555';
 
-class _SessionOnServer extends FakeSignedInSession {}
 
 ServerArtwork _artwork(String id) => ServerArtwork(
   artworkId: id,
@@ -42,30 +37,22 @@ Finder _serverCover(String id) => find.byWidgetPredicate(
 );
 
 Future<void> _pumpAlbum(WidgetTester tester, {ServerArtwork? artwork}) async {
-  await tester.pumpWidget(
-    ProviderScope(
-      overrides: [
-        platformOverrideProvider.overrideWithValue(MeloraShell.mobile),
-        sessionControllerProvider.overrideWith(_SessionOnServer.new),
-        catalogRepositoryProvider.overrideWithValue(
-          FakeCatalogRepository(
-            getAlbumHandler:
-                ({required String baseUrl, required String albumId}) async =>
-                    AlbumDetailSuccess(
-                      buildAlbumDetailResponse(id: 'album-1', artwork: artwork),
-                    ),
-          ),
-        ),
-      ],
-      child: MaterialApp(
-        theme: MeloraTheme.mobile(),
-        home: const CatalogAlbumScreen(albumId: 'album-1'),
-      ),
+  await pumpAlbumScreen(
+    tester,
+    shell: MeloraShell.mobile,
+    albums: fakeAlbumDetail(
+      id: 'album-1',
+      artwork: artwork == null
+          ? null
+          : <String, dynamic>{
+              'artwork_id': artwork.artworkId,
+              'state': artwork.state.name,
+              'blurhash': artwork.blurhash,
+              'url': artwork.urlTemplate,
+            },
     ),
+    albumRef: 'album-1',
   );
-  for (int i = 0; i < 10; i++) {
-    await tester.pump(const Duration(milliseconds: 100));
-  }
 }
 
 Future<void> _pumpRow(WidgetTester tester, TrackListItem item) =>
@@ -82,7 +69,7 @@ void main() {
   group('trackListItemFromResponse', () {
     test('sin artwork de pista ni de album el artworkId es null', () {
       final TrackListItem item = trackListItemFromResponse(
-        buildAlbumDetailResponse().items.first,
+        albumDetailFirstRow(),
       );
 
       expect(item.track.id, 'track-1');
@@ -95,7 +82,7 @@ void main() {
       WidgetTester tester,
     ) async {
       final TrackListItem item = trackListItemFromResponse(
-        buildAlbumDetailResponse().items.first,
+        albumDetailFirstRow(),
       );
 
       await _pumpRow(tester, item);
@@ -115,7 +102,7 @@ void main() {
       WidgetTester tester,
     ) async {
       final TrackListItem base = trackListItemFromResponse(
-        buildAlbumDetailResponse().items.first,
+        albumDetailFirstRow(),
       );
       final TrackListItem item = base.copyWith(
         track: base.track.copyWith(artworkId: _artId),

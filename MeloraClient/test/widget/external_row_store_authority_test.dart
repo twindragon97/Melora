@@ -15,13 +15,13 @@ import 'package:melora_client/app/theme/melora_theme.dart';
 import 'package:melora_client/data/api/downloads_responses.dart';
 import 'package:melora_client/data/api/external_download_repository.dart';
 import 'package:melora_client/data/api/external_page_repository.dart';
+import 'package:melora_client/data/api/album_repository.dart';
 import 'package:melora_client/data/api/library_saves_repository.dart';
-import 'package:melora_client/data/api/search_responses.dart';
 import 'package:melora_client/domain/track.dart' show Availability;
 import 'package:melora_client/domain/user.dart' show Permission;
 import 'package:melora_client/features/downloads/list_header_refresh.dart'
     show kListHeaderRefreshDelay;
-import 'package:melora_client/features/search/external_album_screen.dart';
+import 'package:melora_client/features/album/album_screen.dart';
 import 'package:melora_client/state/download_sync_store.dart';
 import 'package:melora_client/state/external_download_controller.dart';
 import 'package:melora_client/state/playback_controller.dart';
@@ -30,7 +30,9 @@ import 'package:melora_client/state/toast_controller.dart';
 import 'package:melora_client/ui/strings/app_strings.dart';
 
 import '../support/fake_external_download_repository.dart';
+import '../support/fake_album_repository.dart';
 import '../support/fake_external_page_repository.dart';
+import '../support/ytm_album_fixture.dart';
 import '../support/fake_library_saves_repository.dart';
 import '../support/fake_signed_in_session.dart';
 import '../support/quiet_downloads_sync.dart';
@@ -91,29 +93,20 @@ Future<(DownloadSyncStore, FakeExternalPageRepository)> _pumpAlbum(
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
   FakeSignedInSession.userId = 'user-a';
-  final FakeExternalPageRepository pages = FakeExternalPageRepository(
-    albumResult: ExternalPageSuccess<ExternalAlbumPage>(
-      ExternalAlbumPage.fromJson(<String, dynamic>{
-        'album': <String, dynamic>{
-          'browse_id': _browseId,
-          'title': 'Live Album',
-          'artists': <dynamic>['AC/DC'],
-          'year': 1992,
-        },
-        'tracks': <dynamic>[
-          <String, dynamic>{
-            'video_id': _video,
-            'title': 'Nine',
-            'artists': <dynamic>['AC/DC'],
-            'album_title': 'Live Album',
-            'duration_ms': 200000,
-            'explicit': false,
-            'download_state': ?pageDownloadState,
-          },
-        ],
-        'external': <String, dynamic>{'status': 'ok'},
-      }),
-    ),
+  final FakeExternalPageRepository pages = FakeExternalPageRepository();
+  final FakeAlbumRepository albums = fakeYtmAlbum(
+    browseId: _browseId,
+    items: <Map<String, dynamic>>[
+      <String, dynamic>{
+        'video_id': _video,
+        'title': 'Nine',
+        'artists': <dynamic>['AC/DC'],
+        'album_title': 'Live Album',
+        'duration_ms': 200000,
+        'explicit': false,
+        'download_state': ?pageDownloadState,
+      },
+    ],
   );
   await tester.pumpWidget(
     ProviderScope(
@@ -141,17 +134,19 @@ Future<(DownloadSyncStore, FakeExternalPageRepository)> _pumpAlbum(
               : FakeSignedInSession.new,
         ),
         externalPageRepositoryProvider.overrideWithValue(pages),
+        albumRepositoryProvider.overrideWithValue(albums),
         if (optimisticQueued)
           externalDownloadControllerProvider.overrideWith(_RequestedQueued.new),
       ],
       child: MaterialApp(
         theme: MeloraTheme.mobile(),
-        home: const Scaffold(body: ExternalAlbumScreen(browseId: _browseId)),
+        home: const Scaffold(body: AlbumScreen(albumRef: 'ytm:$_browseId')),
       ),
     ),
   );
-  await tester.pump();
-  await tester.pump();
+  for (int i = 0; i < 10; i++) {
+    await tester.pump(const Duration(milliseconds: 50));
+  }
   final DownloadSyncStore store = ProviderScope.containerOf(
     tester.element(find.byType(Scaffold).first),
   ).read(downloadSyncStoreProvider.notifier);

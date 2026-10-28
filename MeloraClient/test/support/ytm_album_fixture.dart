@@ -20,6 +20,7 @@ FakeAlbumRepository fakeYtmAlbum({
   List<String> availableActions = const <String>['save_album'],
   bool isSaved = false,
   bool supportsBulkDownload = true,
+  Map<String, dynamic>? artwork,
 }) {
   final String ref = ytmAlbumRef(browseId);
   final Map<String, dynamic> json = albumPageJson(
@@ -33,6 +34,7 @@ FakeAlbumRepository fakeYtmAlbum({
     availableActions: availableActions,
     isSaved: isSaved,
     supportsBulkDownload: supportsBulkDownload,
+    artwork: artwork,
   );
   json['active_bulk'] = activeBulk;
   return FakeAlbumRepository(<String, ExternalPageResult<AlbumPage>>{

@@ -24,6 +24,7 @@ Map<String, dynamic> albumPageJson({
   List<String> availableActions = const <String>['save_album'],
   bool isSaved = false,
   bool supportsBulkDownload = true,
+  Map<String, dynamic>? artwork,
 }) {
   return <String, dynamic>{
     'version': 586,
@@ -38,7 +39,7 @@ Map<String, dynamic> albumPageJson({
       ],
       'year': 1990,
       'total_tracks': 2,
-      'artwork': null,
+      'artwork': artwork,
     },
     'user_state': <String, dynamic>{'is_saved': isSaved},
     'available_actions': availableActions,

@@ -11,6 +11,7 @@ import 'package:melora_client/app/layout_resolver.dart';
 import 'package:melora_client/app/routing/routes.dart';
 import 'package:melora_client/app/theme/melora_shell.dart';
 import 'package:melora_client/app/theme/melora_theme.dart';
+import 'package:melora_client/data/api/album_repository.dart';
 import 'package:melora_client/data/api/catalog_repository.dart';
 import 'package:melora_client/data/api/catalog_responses.dart';
 import 'package:melora_client/data/api/catalog_result.dart';
@@ -34,6 +35,7 @@ import 'package:melora_client/ui/error_state.dart';
 import 'package:melora_client/ui/playlist_card.dart';
 import 'package:melora_client/ui/strings/app_strings.dart';
 
+import '../support/album_detail_fixture.dart';
 import '../support/fake_catalog_repository.dart';
 import '../support/fake_followed_artists_view_store.dart';
 import '../support/fake_library_saves_repository.dart';
@@ -116,11 +118,9 @@ List<Override> _overrides(
   playlistsRepositoryProvider.overrideWithValue(
     playlistsRepository ?? FakePlaylistsRepository(),
   ),
+  albumRepositoryProvider.overrideWithValue(AnyAlbumDetailRepository()),
   catalogRepositoryProvider.overrideWithValue(
     FakeCatalogRepository(
-      getAlbumHandler:
-          ({required String baseUrl, required String albumId}) async =>
-              AlbumDetailSuccess(buildAlbumDetailResponse(id: albumId)),
       getArtistHandler:
           ({required String baseUrl, required String artistId}) async =>
               ArtistDetailSuccess(

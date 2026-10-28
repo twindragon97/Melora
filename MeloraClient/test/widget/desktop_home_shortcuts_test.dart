@@ -13,8 +13,7 @@ import 'package:melora_client/app/layout_resolver.dart';
 import 'package:melora_client/app/routing/routes.dart';
 import 'package:melora_client/app/theme/melora_shell.dart';
 import 'package:melora_client/app/theme/melora_theme.dart';
-import 'package:melora_client/data/api/catalog_repository.dart';
-import 'package:melora_client/data/api/catalog_result.dart';
+import 'package:melora_client/data/api/album_repository.dart';
 import 'package:melora_client/data/api/library_saves_repository.dart';
 import 'package:melora_client/data/auth/token_store.dart';
 import 'package:melora_client/domain/session.dart';
@@ -27,7 +26,7 @@ import 'package:melora_client/state/session_controller.dart';
 import 'package:melora_client/ui/artwork_image.dart';
 import 'package:melora_client/ui/strings/app_strings.dart';
 
-import '../support/fake_catalog_repository.dart';
+import '../support/album_detail_fixture.dart';
 import '../support/fake_followed_artists_view_store.dart';
 import '../support/fake_library_saves_repository.dart';
 import '../support/fake_liked_view_sort_store.dart';
@@ -149,15 +148,7 @@ Future<void> _pump(
     followedArtistsViewStoreProvider.overrideWithValue(
       FakeFollowedArtistsViewStore(),
     ),
-    catalogRepositoryProvider.overrideWithValue(
-      FakeCatalogRepository(
-        getAlbumHandler:
-            ({required String baseUrl, required String albumId}) async =>
-                AlbumDetailSuccess(
-                  buildAlbumDetailResponse(id: albumId, title: 'Real page'),
-                ),
-      ),
-    ),
+    albumRepositoryProvider.overrideWithValue(AnyAlbumDetailRepository()),
   ];
   await tester.pumpWidget(
     ProviderScope(

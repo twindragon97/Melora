@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:melora_client/app/layout_resolver.dart';
 import 'package:melora_client/app/theme/melora_shell.dart';
 import 'package:melora_client/app/theme/melora_theme.dart';
+import 'package:melora_client/data/api/album_repository.dart';
 import 'package:melora_client/data/api/bulk_downloads_repository.dart';
 import 'package:melora_client/data/api/downloads_repository.dart';
 import 'package:melora_client/data/api/downloads_responses.dart';
@@ -15,7 +16,7 @@ import 'package:melora_client/data/api/external_page_repository.dart';
 import 'package:melora_client/data/api/library_saves_repository.dart';
 import 'package:melora_client/data/api/search_responses.dart';
 import 'package:melora_client/domain/track.dart' show Availability;
-import 'package:melora_client/features/search/external_album_screen.dart';
+import 'package:melora_client/features/album/album_screen.dart';
 import 'package:melora_client/features/search/external_artist_screen.dart';
 import 'package:melora_client/state/download_sync_store.dart';
 import 'package:melora_client/state/realtime_channel_controller.dart'
@@ -28,7 +29,9 @@ import 'package:melora_client/state/session_controller.dart';
 import 'package:melora_client/state/toast_controller.dart';
 import 'package:melora_client/ui/strings/app_strings.dart';
 
+import '../support/fake_album_repository.dart';
 import '../support/fake_external_page_repository.dart';
+import '../support/ytm_album_fixture.dart';
 import '../support/fake_library_saves_repository.dart';
 import '../support/fake_signed_in_session.dart';
 import '../support/quiet_downloads_sync.dart';
@@ -140,6 +143,7 @@ Future<ProviderContainer> _pump(
   MeloraShell shell,
   Widget screen, {
   required FakeExternalPageRepository pages,
+  FakeAlbumRepository? albums,
   List<DownloadListRow> pageRows = const <DownloadListRow>[],
 }) async {
   tester.view.physicalSize = shell == MeloraShell.desktop
@@ -165,6 +169,7 @@ Future<ProviderContainer> _pump(
         ),
         sessionControllerProvider.overrideWith(FakeSignedInSession.new),
         externalPageRepositoryProvider.overrideWithValue(pages),
+        if (albums != null) albumRepositoryProvider.overrideWithValue(albums),
         downloadRowsRepositoryProvider.overrideWithValue(_PageRows(pageRows)),
         bulkDownloadsRepositoryProvider.overrideWithValue(_ActiveBulk()),
       ],
@@ -182,27 +187,13 @@ Future<ProviderContainer> _pump(
   return ProviderScope.containerOf(tester.element(find.byType(Scaffold).first));
 }
 
-FakeExternalPageRepository _albumPages() => FakeExternalPageRepository(
-  albumResult: ExternalPageSuccess<ExternalAlbumPage>(
-    ExternalAlbumPage.fromJson(<String, dynamic>{
-      'album': <String, dynamic>{
-        'browse_id': _albumId,
-        'title': 'Live Album',
-        'artists': <dynamic>['AC/DC'],
-        'year': 1992,
-      },
-      'tracks': <dynamic>[_providerRow()],
-      'external': <String, dynamic>{'status': 'ok'},
-      'track_list': <String, dynamic>{
-        'kind': 'album',
-        'supports_bulk_download': true,
-      },
-      'active_bulk': <String, dynamic>{
-        'id': 'bulk-1',
-        'state': BulkState.inProgress.wire,
-      },
-    }),
-  ),
+FakeAlbumRepository _albumRepository() => fakeYtmAlbum(
+  browseId: _albumId,
+  items: <Map<String, dynamic>>[_providerRow()],
+  activeBulk: <String, dynamic>{
+    'id': 'bulk-1',
+    'state': BulkState.inProgress.wire,
+  },
 );
 
 FakeExternalPageRepository _artistPages() => FakeExternalPageRepository(
@@ -260,8 +251,9 @@ void main() {
           final ProviderContainer container = await _pump(
             tester,
             shell,
-            const ExternalAlbumScreen(browseId: _albumId),
-            pages: _albumPages(),
+            const AlbumScreen(albumRef: 'ytm:$_albumId'),
+            pages: FakeExternalPageRepository(),
+            albums: _albumRepository(),
             pageRows: <DownloadListRow>[_row(DownloadRowState.matching)],
           );
           expect(find.text(_matchingLabel), findsOneWidget);
@@ -280,8 +272,9 @@ void main() {
           final ProviderContainer container = await _pump(
             tester,
             shell,
-            const ExternalAlbumScreen(browseId: _albumId),
-            pages: _albumPages(),
+            const AlbumScreen(albumRef: 'ytm:$_albumId'),
+            pages: FakeExternalPageRepository(),
+            albums: _albumRepository(),
             pageRows: <DownloadListRow>[_row(DownloadRowState.matching)],
           );
           expect(find.text(_matchingLabel), findsOneWidget);

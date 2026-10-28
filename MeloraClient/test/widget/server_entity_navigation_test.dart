@@ -13,9 +13,11 @@ import 'package:go_router/go_router.dart';
 import 'package:melora_client/app/layout_resolver.dart';
 import 'package:melora_client/app/theme/melora_shell.dart';
 import 'package:melora_client/app/theme/melora_theme.dart';
+import 'package:melora_client/data/api/album_repository.dart';
 import 'package:melora_client/data/api/catalog_repository.dart';
 import 'package:melora_client/data/api/catalog_responses.dart';
 import 'package:melora_client/data/api/catalog_result.dart';
+import 'package:melora_client/data/api/library_saves_repository.dart';
 import 'package:melora_client/domain/recent_context.dart';
 import 'package:melora_client/domain/session.dart';
 import 'package:melora_client/domain/track.dart';
@@ -32,7 +34,9 @@ import 'package:melora_client/state/server_catalog_controller.dart';
 import 'package:melora_client/state/session_controller.dart';
 import 'package:melora_client/ui/strings/app_strings.dart';
 
+import '../support/album_detail_fixture.dart';
 import '../support/fake_catalog_repository.dart';
+import '../support/fake_library_saves_repository.dart';
 
 const String _atrezoSentinel = 'PANTALLA DE ATREZO';
 
@@ -76,10 +80,6 @@ FakeCatalogRepository _repository() => FakeCatalogRepository(
               albums: const <AlbumSummaryResponse>[],
             ),
           ),
-  getAlbumHandler: ({required String baseUrl, required String albumId}) async =>
-      AlbumDetailSuccess(
-        buildAlbumDetailResponse(id: albumId, title: 'Midnight Atlas'),
-      ),
 );
 
 Future<void> _pump(
@@ -127,6 +127,12 @@ Future<void> _pump(
         sessionControllerProvider.overrideWith(_SessionWithServer.new),
         playbackSchedulerProvider.overrideWithValue((_, _) {}),
         catalogRepositoryProvider.overrideWithValue(_repository()),
+        albumRepositoryProvider.overrideWithValue(
+          fakeAlbumDetail(id: 'al-1', title: 'Midnight Atlas'),
+        ),
+        librarySavesRepositoryProvider.overrideWithValue(
+          FakeLibrarySavesRepository(),
+        ),
         recentlyPlayedControllerProvider.overrideWith(
           () => _FakeRecentlyPlayed(recent),
         ),
@@ -261,11 +267,11 @@ void main() {
       testWidgets('${action.name} de una fila del servidor abre catalogo '
           '(${shell.name})', (WidgetTester tester) async {
         final TrackListItem item = trackListItemFromResponse(
-          buildAlbumDetailResponse(
-            id: 'al-1',
-            title: 'Midnight Atlas',
-            primaryArtistId: 'ar-1',
-          ).items.first,
+          albumDetailFirstRow(
+            albumId: 'al-1',
+            albumTitle: 'Midnight Atlas',
+            artistId: 'ar-1',
+          ),
         );
         await _pump(
           tester,

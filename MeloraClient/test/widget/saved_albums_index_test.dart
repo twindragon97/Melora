@@ -11,8 +11,7 @@ import 'package:melora_client/app/layout_resolver.dart';
 import 'package:melora_client/app/routing/routes.dart';
 import 'package:melora_client/app/theme/melora_shell.dart';
 import 'package:melora_client/app/theme/melora_theme.dart';
-import 'package:melora_client/data/api/catalog_repository.dart';
-import 'package:melora_client/data/api/catalog_result.dart';
+import 'package:melora_client/data/api/album_repository.dart';
 import 'package:melora_client/data/api/library_saves_repository.dart';
 import 'package:melora_client/data/auth/token_store.dart';
 import 'package:melora_client/features/album/album_screen.dart';
@@ -26,7 +25,7 @@ import 'package:melora_client/state/saved_albums_view.dart';
 import 'package:melora_client/state/session_controller.dart';
 import 'package:melora_client/ui/strings/app_strings.dart';
 
-import '../support/fake_catalog_repository.dart';
+import '../support/album_detail_fixture.dart';
 import '../support/fake_library_saves_repository.dart';
 import '../support/fake_liked_view_sort_store.dart';
 import '../support/fake_record_store.dart';
@@ -80,13 +79,7 @@ List<Override> _overrides(
   likedViewSortStoreProvider.overrideWithValue(FakeLikedViewSortStore()),
   savedAlbumsViewStoreProvider.overrideWithValue(store),
   listenOutboxStoreProvider.overrideWithValue(FakeRecordStore()),
-  catalogRepositoryProvider.overrideWithValue(
-    FakeCatalogRepository(
-      getAlbumHandler:
-          ({required String baseUrl, required String albumId}) async =>
-              AlbumDetailSuccess(buildAlbumDetailResponse(id: albumId)),
-    ),
-  ),
+  albumRepositoryProvider.overrideWithValue(AnyAlbumDetailRepository()),
 ];
 
 Future<ProviderContainer> _pump(

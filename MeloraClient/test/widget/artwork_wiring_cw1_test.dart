@@ -12,9 +12,9 @@ import 'package:melora_client/app/layout_resolver.dart';
 import 'package:melora_client/app/melora_app.dart';
 import 'package:melora_client/app/theme/melora_shell.dart';
 import 'package:melora_client/app/theme/melora_theme.dart';
+import 'package:melora_client/data/api/album_repository.dart';
 import 'package:melora_client/data/api/auth_repository.dart';
-import 'package:melora_client/data/api/catalog_repository.dart';
-import 'package:melora_client/data/api/catalog_result.dart';
+import 'package:melora_client/data/api/library_saves_repository.dart';
 import 'package:melora_client/data/api/external_page_repository.dart';
 import 'package:melora_client/data/api/handshake_repository.dart';
 import 'package:melora_client/data/api/handshake_response.dart';
@@ -23,9 +23,10 @@ import 'package:melora_client/data/api/search_repository.dart';
 import 'package:melora_client/data/api/search_responses.dart';
 import 'package:melora_client/data/auth/token_store.dart';
 import 'package:melora_client/domain/server_artwork.dart';
-import 'package:melora_client/features/catalog/catalog_album_screen.dart';
+import 'package:melora_client/features/album/album_screen.dart';
 import 'package:melora_client/features/search/external_track_item.dart';
 import 'package:melora_client/state/artwork_providers.dart';
+import 'package:melora_client/state/playback_controller.dart';
 import 'package:melora_client/state/artwork_realtime_sync.dart';
 import 'package:melora_client/state/artwork_store.dart';
 import 'package:melora_client/state/external_page_providers.dart';
@@ -36,8 +37,10 @@ import 'package:melora_client/ui/artwork_shimmer.dart';
 import 'package:melora_client/ui/search_entity_rows.dart';
 import 'package:melora_client/ui/track_row.dart';
 
+import '../support/album_detail_fixture.dart';
 import '../support/fake_auth_repository.dart';
-import '../support/fake_catalog_repository.dart';
+import '../support/fake_library_saves_repository.dart';
+import '../support/ytm_album_fixture.dart';
 import '../support/fake_external_page_repository.dart';
 import '../support/fake_handshake_repository.dart';
 import '../support/fake_search_repository.dart';
@@ -53,6 +56,13 @@ ServerArtwork _artwork(String id) => ServerArtwork(
   blurhash: 'LEHV6nWB2yk8pyo0adR*.7kCMdnj',
   urlTemplate: '/api/v1/media/artwork/$id/{profile}?ticket=t',
 );
+
+Map<String, dynamic> _artworkJson(ServerArtwork artwork) => <String, dynamic>{
+  'artwork_id': artwork.artworkId,
+  'state': artwork.state.name,
+  'blurhash': artwork.blurhash,
+  'url': artwork.urlTemplate,
+};
 
 Finder _serverCover(String id) => find.byWidgetPredicate(
   (Widget widget) =>
@@ -90,30 +100,26 @@ Future<ProviderContainer> _pumpAlbum(
       overrides: [
         platformOverrideProvider.overrideWithValue(MeloraShell.mobile),
         sessionControllerProvider.overrideWith(_SessionOnServer.new),
-        catalogRepositoryProvider.overrideWithValue(
-          FakeCatalogRepository(
-            getAlbumHandler:
-                ({required String baseUrl, required String albumId}) async =>
-                    AlbumDetailSuccess(
-                      buildAlbumDetailResponse(
-                        id: 'album-1',
-                        title: 'Test Album',
-                        artwork: artwork,
-                      ),
-                    ),
+        albumRepositoryProvider.overrideWithValue(
+          fakeAlbumDetail(
+            id: 'album-1',
+            title: 'Test Album',
+            artwork: artwork == null ? null : _artworkJson(artwork),
           ),
         ),
+        librarySavesRepositoryProvider.overrideWithValue(
+          FakeLibrarySavesRepository(),
+        ),
+        playbackSchedulerProvider.overrideWithValue((_, _) {}),
       ],
       child: MaterialApp(
         theme: MeloraTheme.mobile(),
-        home: const CatalogAlbumScreen(albumId: 'album-1'),
+        home: const Scaffold(body: AlbumScreen(albumRef: 'album-1')),
       ),
     ),
   );
   await _settle(tester);
-  return ProviderScope.containerOf(
-    tester.element(find.byType(CatalogAlbumScreen)),
-  );
+  return ProviderScope.containerOf(tester.element(find.byType(AlbumScreen)));
 }
 
 void main() {
@@ -269,38 +275,27 @@ void main() {
   group('paginas externas', () {
     test('el album externo funde la cabecera y las pistas', () async {
       final ProviderContainer container = _signedIn([
-        externalPageRepositoryProvider.overrideWithValue(
-          FakeExternalPageRepository(
-            albumResult: ExternalPageSuccess<ExternalAlbumPage>(
-              ExternalAlbumPage(
-                album: ExternalAlbumHeader(
-                  browseId: 'b1',
-                  title: 'Record',
-                  artists: const <String>['Band'],
-                  year: 2020,
-                  artwork: _artwork(_id),
-                ),
-                tracks: <ExternalPageTrack>[
-                  ExternalPageTrackFromProvider(
-                    ExternalTrackRow(
-                      videoId: 'v1',
-                      title: 'Song',
-                      artists: const <String>['Band'],
-                      albumTitle: 'Record',
-                      durationMs: 1000,
-                      explicit: false,
-                      artwork: _artwork(_otherId),
-                    ),
-                  ),
-                ],
-                externalStatus: ExternalStatus.ok,
-              ),
-            ),
+        albumRepositoryProvider.overrideWithValue(
+          fakeYtmAlbum(
+            browseId: 'b1',
+            title: 'Record',
+            artwork: _artworkJson(_artwork(_id)),
+            items: <Map<String, dynamic>>[
+              <String, dynamic>{
+                'video_id': 'v1',
+                'title': 'Song',
+                'artists': <dynamic>['Band'],
+                'album_title': 'Record',
+                'duration_ms': 1000,
+                'explicit': false,
+                'artwork': _artworkJson(_artwork(_otherId)),
+              },
+            ],
           ),
         ),
       ]);
 
-      await container.read(externalAlbumPageProvider('b1').future);
+      await container.read(albumPageProvider('ytm:b1').future);
 
       expect(
         container.read(artworkStoreProvider).keys,

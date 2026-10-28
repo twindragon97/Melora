@@ -17,7 +17,7 @@ import 'package:melora_client/state/server_catalog_controller.dart';
 import 'package:melora_client/ui/artwork_image.dart';
 import 'package:melora_client/ui/track_row.dart';
 
-import '../support/fake_catalog_repository.dart';
+import '../support/album_detail_fixture.dart';
 
 const String _artId = '11111111-2222-3333-4444-555555555555';
 
@@ -77,7 +77,7 @@ void main() {
     WidgetTester tester,
   ) async {
     final TrackListItem base = trackListItemFromResponse(
-      buildAlbumDetailResponse().items.first,
+      albumDetailFirstRow(),
     );
     final TrackListItem item = base.copyWith(
       track: base.track.copyWith(artworkId: _artId),
@@ -97,7 +97,7 @@ void main() {
     WidgetTester tester,
   ) async {
     final TrackListItem item = trackListItemFromResponse(
-      buildAlbumDetailResponse().items.first,
+      albumDetailFirstRow(),
     );
 
     await _pumpRow(tester, item);

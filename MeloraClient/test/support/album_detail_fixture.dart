@@ -4,6 +4,9 @@
 // «Test Track», sin audio).
 
 import 'package:melora_client/data/api/album_page.dart';
+import 'package:melora_client/data/api/album_repository.dart';
+import 'package:melora_client/data/api/catalog_responses.dart'
+    show TrackListItemResponse;
 import 'package:melora_client/data/api/external_page_repository.dart';
 
 import 'album_page_json.dart';
@@ -15,6 +18,7 @@ Map<String, dynamic> albumDetailRowJson({
   String availability = 'not_available',
   bool isLiked = false,
   List<String> availableActions = const <String>[],
+  String artistId = 'artist-1',
 }) {
   final Map<String, dynamic> row = albumPageCatalogRow(title: 'Test Track');
   final Map<String, dynamic> track = row['track'] as Map<String, dynamic>;
@@ -24,7 +28,7 @@ Map<String, dynamic> albumDetailRowJson({
   track['availability'] = 'metadata_only';
   track['artists'] = <dynamic>[
     <String, dynamic>{
-      'artist_id': 'artist-1',
+      'artist_id': artistId,
       'name': 'Test Artist',
       'role': 'primary',
       'position': 0,
@@ -68,6 +72,7 @@ AlbumPage buildAlbumDetailPage({
   int cancelledCount = 0,
   bool isLiked = false,
   bool supportsBulkDownload = false,
+  Map<String, dynamic>? artwork,
   Map<String, dynamic>? activeBulk,
   List<String> rowActions = const <String>[],
 }) {
@@ -92,6 +97,7 @@ AlbumPage buildAlbumDetailPage({
     supportsBulkDownload: supportsBulkDownload,
   );
   json['active_bulk'] = activeBulk;
+  (json['album'] as Map<String, dynamic>)['artwork'] = artwork;
   return AlbumPage.fromJson(json);
 }
 
@@ -103,6 +109,7 @@ FakeAlbumRepository fakeAlbumDetail({
   int cancelledCount = 0,
   bool isLiked = false,
   bool supportsBulkDownload = false,
+  Map<String, dynamic>? artwork,
   Map<String, dynamic>? activeBulk,
   List<String> rowActions = const <String>[],
 }) => FakeAlbumRepository(<String, ExternalPageResult<AlbumPage>>{
@@ -114,8 +121,33 @@ FakeAlbumRepository fakeAlbumDetail({
       cancelledCount: cancelledCount,
       isLiked: isLiked,
       supportsBulkDownload: supportsBulkDownload,
+      artwork: artwork,
       activeBulk: activeBulk,
       rowActions: rowActions,
     ),
   ),
 });
+
+/// La fila del servidor de [albumDetailRowJson], tal como la parsea el cliente.
+TrackListItemResponse albumDetailFirstRow({
+  String albumId = 'album-1',
+  String albumTitle = 'Test Album',
+  String artistId = 'artist-1',
+}) => TrackListItemResponse.fromJson(
+  albumDetailRowJson(
+    albumId: albumId,
+    albumTitle: albumTitle,
+    artistId: artistId,
+  ),
+);
+
+/// Doble que sirve un álbum de [buildAlbumDetailPage] para cualquier
+/// referencia pedida: para las pruebas que sólo comprueban que se abre la
+/// página, sea cual sea el álbum.
+class AnyAlbumDetailRepository implements AlbumRepository {
+  @override
+  Future<ExternalPageResult<AlbumPage>> page({
+    required String baseUrl,
+    required String ref,
+  }) async => ExternalPageSuccess<AlbumPage>(buildAlbumDetailPage(id: ref));
+}
