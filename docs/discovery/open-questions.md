@@ -4415,3 +4415,17 @@ El owner da el **APROBADO** a M16 (progreso de descargas), sobre el árbol `c97c
 
 Tras el APROBADO de M16, el owner elige **M28** (mosaicos de playlists, ADR-0007 §6, D-247.5/D-248). Primer paso:
 medir qué piden los prototipos y qué existe ya tras M27, y aclarar con el owner antes de especificar o programar.
+
+### D-277 · Alcance de M28 (2026-10-28, decidida)
+
+Sobre `docs/discovery/m28-mosaics-inventory.md` y `docs/research/playlist-mosaics.md`, el owner elige las
+recomendaciones:
+1. **Carátulas:** las 4 primeras **distintas** (por contenido) en el orden de la playlist.
+2. **Con 1-3 carátulas distintas:** una sola, la primera, ocupando el cuadrado (como Spotify y YouTube Music).
+3. **Vacía o sin carátulas:** degradado con iniciales, como hoy y como los prototipos.
+4. **Aspecto:** 2×2 sin separación, con el radio de cada sitio sobre el conjunto; en la tarjeta de Home el título sigue
+   encima.
+5. **Liked Songs:** portada fija, sin mosaico.
+6. **Mixes:** fuera de M28 (llegan con M23).
+Decisión técnica del orquestador, a recoger en enmienda de ADR-0007 §6: el **servidor elige** hasta 4 carátulas al leer
+la playlist y el **cliente las coloca** en 2×2 (opción B del inventario), sin imagen compuesta ni migración.
