@@ -246,7 +246,7 @@ def _outcome_summary_response(
     assert outcome.playlist is not None, "el store devolvió OK sin playlist"
     return JSONResponse(
         status_code=status_code,
-        content=playlist_summary_body(outcome.playlist),
+        content=playlist_summary_body(outcome.playlist, []),  # M28 S2b
         headers={"ETag": f'"{outcome.playlist.revision}"'},
     )
 
@@ -274,8 +274,10 @@ def clean_changes(fields_set: set[str], name: str | None, description: str | Non
     )
 
 
-def playlist_summary_body(summary: PlaylistSummary) -> dict[str, object]:
-    """Resumen de §2.2.1. `artwork` es `null` en M9."""
+def playlist_summary_body(
+    summary: PlaylistSummary, artwork_tiles: list[dict[str, object]]
+) -> dict[str, object]:
+    """Resumen de §2.2.1. `artwork` es `null` en M9; `artwork_tiles` va siempre (M28)."""
     return {
         "id": str(summary.id),
         "name": summary.name,
@@ -285,6 +287,7 @@ def playlist_summary_body(summary: PlaylistSummary) -> dict[str, object]:
         "updated_at": format_contract_timestamp(summary.updated_at),
         "revision": summary.revision,
         "artwork": None,
+        "artwork_tiles": artwork_tiles,
     }
 
 
@@ -322,7 +325,7 @@ def playlist_detail_body(
         )
     summary = detail.summary
     return {
-        "playlist": {**playlist_summary_body(summary), "total_duration_ms": total_duration_ms},
+        "playlist": {**playlist_summary_body(summary, []), "total_duration_ms": total_duration_ms},
         "track_list": {
             "kind": "playlist",
             "id": str(summary.id),
@@ -370,7 +373,8 @@ def _item_body(
 
 
 def playlist_list_body(summaries: Sequence[PlaylistSummary]) -> dict[str, object]:
-    return {"items": [playlist_summary_body(summary) for summary in summaries]}
+    # M28 S2b: las teselas de cada resumen se cablean en otro encargo.
+    return {"items": [playlist_summary_body(summary, []) for summary in summaries]}
 
 
 def _not_found_response(request_id: str | None) -> JSONResponse:

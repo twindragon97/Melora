@@ -45,7 +45,7 @@ _SUMMARY = PlaylistSummary(
 
 
 def test_summary_has_the_documented_fields() -> None:
-    assert playlist_summary_body(_SUMMARY) == {
+    assert playlist_summary_body(_SUMMARY, []) == {
         "id": "00000000-0000-4000-8000-000000000001",
         "name": "Gym",
         "description": None,
@@ -54,6 +54,7 @@ def test_summary_has_the_documented_fields() -> None:
         "updated_at": "2026-10-02T09:30:15.123000Z",
         "revision": 7,
         "artwork": None,
+        "artwork_tiles": [],
     }
 
 

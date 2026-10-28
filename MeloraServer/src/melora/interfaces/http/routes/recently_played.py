@@ -268,7 +268,7 @@ def build_recently_played_router(
                 )
                 # Solo las vivas y del usuario: borrada o ajena no sale (M9 §2.3).
                 playlists = {
-                    summary.id: playlist_summary_body(summary)
+                    summary.id: playlist_summary_body(summary, [])  # M28 S2b
                     for summary in await list_playlists_by_ids(
                         connection,
                         session.user_id,

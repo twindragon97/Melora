@@ -20,6 +20,7 @@ from starlette.background import BackgroundTask
 
 from melora.identity.session_validation import AuthenticatedSession
 from melora.interfaces.http.track_row import artwork_object
+from melora.library.rules import MOSAIC_SCAN_LIMIT
 from melora.media.artwork_interest import ArtworkInterest, needs_interest
 from melora.media.artwork_refs import ArtworkRef, ArtworkRefs, ArtworkSigner, TrackArtworkRefs
 from melora.media.artwork_store import ArtworkStore, SourceRef, largest_image_source
@@ -52,6 +53,13 @@ class RequestArtwork:
     by_id: dict[UUID, ArtworkRef] = field(default_factory=dict)
     #: `V` de las filas externas sin `artwork_id`, por la clave primaria de la fila (D-252).
     virtual_rows: dict[UUID, ArtworkRef] = field(default_factory=dict)
+    #: Teselas del mosaico de cada playlist pedida, por id de playlist (M28). Nunca se esperan.
+    playlist_tiles: dict[UUID, list[ArtworkRef]] = field(default_factory=dict)
+
+    def playlist_tiles_of(self, playlist_id: UUID) -> list[dict[str, object]]:
+        """Los objetos de carátula de las teselas de una playlist; desconocida ⇒ `[]`."""
+        tiles = (artwork_object(ref, self.signer) for ref in self.playlist_tiles.get(playlist_id, ()))
+        return [tile for tile in tiles if tile is not None]
 
     def artwork_of_id(
         self, artwork_id: UUID | None, row_id: UUID | None = None
@@ -91,6 +99,7 @@ class RequestArtwork:
             *self.external.values(),
             *self.by_id.values(),
             *self.virtual_rows.values(),
+            *(ref for tiles in self.playlist_tiles.values() for ref in tiles),
         ]
         for track_refs in self.tracks.values():
             refs.extend((track_refs.track, track_refs.album))
@@ -164,6 +173,7 @@ class ArtworkServing:
         external_sources: Sequence[SourceRef | None] = (),
         artwork_ids: Sequence[UUID] = (),
         virtual_rows: Sequence[tuple[VirtualArtworkKind, UUID]] = (),
+        playlist_ids: Sequence[UUID] = (),
         wait_for_thumbnails: bool = True,
     ) -> RequestArtwork:
         """Resuelve lo pedido (una consulta por tipo no vacío) y arma el firmante.
@@ -194,7 +204,13 @@ class ArtworkServing:
         external = await self._resolve_external(external_sources)
         by_id = await self._refs.resolve_for_artwork_ids(artwork_ids) if artwork_ids else {}
         minted = {row_id: self._refs.virtual_ref(kind, row_id) for kind, row_id in virtual_rows}
+        playlist_tiles = (
+            await self._refs.resolve_playlist_tiles(session.user_id, playlist_ids, MOSAIC_SCAN_LIMIT)
+            if playlist_ids
+            else {}
+        )
         artwork = RequestArtwork(
+            playlist_tiles=playlist_tiles,
             signer=signer,
             tracks=tracks,
             albums=albums,
@@ -241,6 +257,9 @@ class ArtworkServing:
             },
             by_id={key: apply_blurhashes(ref, arrived) for key, ref in artwork.by_id.items()},  # type: ignore[misc]
             virtual_rows=artwork.virtual_rows,
+            # [DM-4] Las teselas no entraron en la espera; se conservan tal cual, sin BlurHash
+            # llegado, y siguen contando como `pending` para el interés.
+            playlist_tiles=artwork.playlist_tiles,
         )
 
     async def register_source(
