@@ -85,8 +85,6 @@ _RAW_REFERENCES = f"""
     SELECT art.artwork_id FROM artist art JOIN followed_artist fa ON fa.artist_id = art.id
     UNION ALL
     SELECT artwork_id FROM followed_external_artist
-    UNION ALL
-    SELECT artwork_id FROM saved_external_album
 """
 
 # El alias se resuelve en el lado **referenciado**: una referencia a `X` cuenta para

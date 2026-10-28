@@ -151,7 +151,6 @@ def _backfill(
         (BackfillEntity.TRACK, ArtworkKind.COVER, "song"),
         (BackfillEntity.ARTIST, ArtworkKind.ARTIST, "artist"),
         (BackfillEntity.FOLLOWED_EXTERNAL_ARTIST, ArtworkKind.ARTIST, "artist"),
-        (BackfillEntity.SAVED_EXTERNAL_ALBUM, ArtworkKind.COVER, "album"),
     ],
 )
 async def test_cada_tipo_se_resuelve_con_su_llamada_y_rellena_la_fila(
@@ -459,7 +458,6 @@ async def test_el_barrido_recorre_los_tipos_en_orden_y_acaba_tras_el_ultimo() ->
         BackfillEntity.TRACK,
         BackfillEntity.ARTIST,
         BackfillEntity.FOLLOWED_EXTERNAL_ARTIST,
-        BackfillEntity.SAVED_EXTERNAL_ALBUM,
     ]
     store.sweep_rows = {entity: _ids(1) for entity in order}
     queue = ArtworkBackfillQueue()

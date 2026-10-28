@@ -64,6 +64,12 @@ def test_entity_id_must_be_a_uuid_not_a_string() -> None:
         virtual_artwork_id(_KEYRING, VirtualArtworkKind.ALBUM, str(_ENTITY_ID))  # type: ignore[arg-type]
 
 
+def test_retired_saved_external_album_kind_is_rejected() -> None:
+    # Retirado con la tabla (L-S2): no se acuña ningun `V` nuevo de ese tipo.
+    with pytest.raises(ValueError):
+        virtual_artwork_id(_KEYRING, "saved_external_album", _ENTITY_ID)  # type: ignore[arg-type]
+
+
 def test_unknown_kind_is_rejected() -> None:
     with pytest.raises(ValueError):
         virtual_artwork_id(_KEYRING, "playlist", _ENTITY_ID)  # type: ignore[arg-type]

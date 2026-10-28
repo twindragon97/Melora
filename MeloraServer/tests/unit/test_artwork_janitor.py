@@ -54,7 +54,6 @@ class TestReferenceQuery:
             "JOIN saved_album sa",
             "JOIN followed_artist fa",
             "FROM followed_external_artist",
-            "FROM saved_external_album",
         ],
     )
     def test_every_table_counts_as_a_reference(self, fragment: str) -> None:

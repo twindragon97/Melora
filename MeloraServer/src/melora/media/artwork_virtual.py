@@ -33,13 +33,17 @@ _UUID_BYTES = 16
 
 
 class VirtualArtworkKind(StrEnum):
-    """Tipos de entidad que pueden recibir un `V`. Los valores estan congelados."""
+    """Tipos de entidad que pueden recibir un `V`. Los valores estan congelados.
+
+    `saved_external_album` esta **retirado** (la tabla desaparece, D-265/D-268): ya no se
+    acuñan `V` de ese tipo y el valor no debe reutilizarse. Los `V` ya emitidos son opacos
+    (HMAC) y se resuelven por su fila de `artwork`, sin consultar el tipo.
+    """
 
     TRACK = "track"
     ALBUM = "album"
     ARTIST = "artist"
     FOLLOWED_EXTERNAL_ARTIST = "followed_external_artist"
-    SAVED_EXTERNAL_ALBUM = "saved_external_album"
 
 
 def virtual_artwork_id(

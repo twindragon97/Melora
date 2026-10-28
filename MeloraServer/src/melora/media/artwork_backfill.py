@@ -56,7 +56,6 @@ class BackfillEntity(StrEnum):
     TRACK = "track"
     ARTIST = "artist"
     FOLLOWED_EXTERNAL_ARTIST = "followed_external_artist"
-    SAVED_EXTERNAL_ALBUM = "saved_external_album"
 
 
 BackfillKey = tuple[BackfillEntity, UUID]
@@ -118,9 +117,6 @@ _BROWSE_ID_SQL = {
         "SELECT browse_id FROM followed_external_artist "
         "WHERE id = :entity_id AND artwork_id IS NULL"
     ),
-    BackfillEntity.SAVED_EXTERNAL_ALBUM: text(
-        "SELECT browse_id FROM saved_external_album WHERE id = :entity_id AND artwork_id IS NULL"
-    ),
 }
 
 # Barrido de arranque (D-251, spec §1.2): sólo filas `NULL` que el relleno sabría resolver
@@ -132,7 +128,6 @@ _SWEEP_ORDER: Final = (
     BackfillEntity.TRACK,
     BackfillEntity.ARTIST,
     BackfillEntity.FOLLOWED_EXTERNAL_ARTIST,
-    BackfillEntity.SAVED_EXTERNAL_ALBUM,
 )
 _SWEEP_PAGE_TAIL: Final = "AND id > :after ORDER BY id LIMIT :page_size"
 _SWEEP_PAGE_SQL = {
@@ -157,10 +152,6 @@ _SWEEP_PAGE_SQL = {
     ),
     BackfillEntity.FOLLOWED_EXTERNAL_ARTIST: text(
         "SELECT id FROM followed_external_artist "
-        "WHERE artwork_id IS NULL AND browse_id IS NOT NULL " + _SWEEP_PAGE_TAIL
-    ),
-    BackfillEntity.SAVED_EXTERNAL_ALBUM: text(
-        "SELECT id FROM saved_external_album "
         "WHERE artwork_id IS NULL AND browse_id IS NOT NULL " + _SWEEP_PAGE_TAIL
     ),
 }
@@ -282,12 +273,7 @@ class ArtworkBackfillStore:
                 browse_id = (await connection.execute(_BROWSE_ID_SQL[entity], params)).scalar()
                 if not browse_id:
                     return None
-                kind = (
-                    ArtworkKind.COVER
-                    if entity is BackfillEntity.SAVED_EXTERNAL_ALBUM
-                    else ArtworkKind.ARTIST
-                )
-                return _Lookup(browse_id, kind)
+                return _Lookup(browse_id, ArtworkKind.ARTIST)
         except _DATABASE_ERRORS as exc:
             if not _is_connection_error(exc):
                 raise
@@ -565,9 +551,6 @@ class ArtworkBackfill:
         provider = self._provider_factory()
         if entity is BackfillEntity.TRACK:
             return (await provider.get_song_details(provider_id)).images
-        if entity is BackfillEntity.SAVED_EXTERNAL_ALBUM:
-            album = await provider.get_album(provider_id)
-            return album.images if album is not None else ()
         return (await provider.get_artist(provider_id)).images
 
     async def run_forever(self) -> None:
