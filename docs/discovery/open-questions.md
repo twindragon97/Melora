@@ -4333,3 +4333,9 @@ La Biblioteca sigue pidiendo `GET /me/library/external-albums` además de `GET /
 datos (no llama a YouTube Music) y tras la conversión llega vacía, pero el owner lo considera **no correcto**: la
 Biblioteca debe usar una sola lista. **No se arregla ahora:** primero prueba la vista única de álbum y, tras su visto
 bueno, se aborda (quitar la petición del cliente y retirar la ruta y la tabla `saved_external_album` en la 0041).
+
+### D-266 · Prueba de la vista única: escenarios bien (2026-10-28)
+
+El owner prueba el paquete `docs/quality/saved-albums-test-package.md`: *«esta última batería de pruebas está todo
+bien o eso creo»*. Pide seguir con D-265 (una sola lista en la Biblioteca). El APROBADO de la corrección se pide tras
+D-265, con su re-cierre (revisión y auditoría del diff nuevo).
