@@ -783,15 +783,8 @@ async def serve_external_album(
     # Con copia sin lista (`fetched_at` NULL), S5 completa la lista al fondo con `refresh_task`.
     album_id = None if copy is None else copy.album_id
     fetched = await external_search.fetch_album(user_id=session.user_id, browse_id=browse_id)
-    if fetched.album is None:
-        return AlbumPage(
-            source="youtube_music",
-            album_id=album_id,
-            background=None,
-            content=_empty_album_body(fetched.status),
-        )
-
-    album = fetched.album
+    # También con la lectura viva fallida: guardado es estado de la base, no del proveedor
+    # (spec §2.3: una fila guardada debe verse guardada aunque YouTube Music no conteste).
     state = await _user_state_or_problem(
         lambda: _album_user_state(engine, permission_store, session, browse_id, album_id),
         request_id,
@@ -799,6 +792,19 @@ async def serve_external_album(
     if isinstance(state, JSONResponse):
         return state
     user_state, actions = state
+    if fetched.album is None:
+        return AlbumPage(
+            source="youtube_music",
+            album_id=album_id,
+            background=_background_of(refresh_task),
+            content={
+                **_empty_album_body(fetched.status),
+                "user_state": user_state,
+                "available_actions": actions,
+            },
+        )
+
+    album = fetched.album
     page = await lookup_or_problem(
         lambda: _album_page_inputs(engine, session, album, progress_cache_of(request)),
         request_id,

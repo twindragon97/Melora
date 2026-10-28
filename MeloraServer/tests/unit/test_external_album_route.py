@@ -397,11 +397,16 @@ async def test_no_hay_conexion_abierta_mientras_se_espera_al_proveedor(
     assert engine.open_now == 0
 
 
-async def test_degradado_no_abre_ninguna_conexion(engine: _CountingEngine) -> None:
-    async with _client(engine, _Provider(engine, None)) as client:
+async def test_degradado_no_mantiene_conexion_durante_la_llamada_al_proveedor(
+    engine: _CountingEngine,
+) -> None:
+    provider = _Provider(engine, None)
+    async with _client(engine, provider) as client:
         await client.get(f"/api/v1/albums/ytm:{_BROWSE_ID}")
 
-    assert engine.opened == 0
+    # El estado «guardado» se lee en la base después, nunca durante la llamada externa.
+    assert provider.open_during_calls == [0]
+    assert engine.open_now == 0
 
 
 # --- S22: página externa de artista -------------------------------------------
@@ -694,13 +699,14 @@ async def test_album_sin_permiso_no_ofrece_guardar(engine: _CountingEngine) -> N
     assert "user_state" in body
 
 
-async def test_album_degradado_no_lleva_estado(engine: _CountingEngine) -> None:
+async def test_album_degradado_no_lleva_version_pero_si_estado_de_guardado(engine: _CountingEngine) -> None:
     provider = _Provider(engine)
     provider.error = UpstreamUnavailable("x")
     async with _client(engine, provider) as client:
         body = (await client.get(f"/api/v1/albums/ytm:{_BROWSE_ID}")).json()
     assert body["album"] is None
-    assert body["available_actions"] == []
+    assert body["user_state"] == {"is_saved": False, "saved_at": None}
+    assert body["available_actions"] == ["save_album"]
     assert "version" not in body
 
 
@@ -1060,6 +1066,7 @@ class _CopyWorld:
         self.copy: AlbumCopy | None = None
         self.saved_album_at: datetime | None = None
         self.reads: list[str] = []
+        self.read_connections: list[object] = []
 
 
 def _copy(

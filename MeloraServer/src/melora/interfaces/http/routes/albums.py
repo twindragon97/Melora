@@ -25,7 +25,7 @@ from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from melora.catalog.album_copy_read import AlbumCopy, browse_ids_by_album_id
+from melora.catalog.album_copy_read import AlbumCopy, browse_ids_by_album_id, load_album_copy
 from melora.catalog.queries import CatalogStore
 from melora.identity.permission_store import PermissionStore
 from melora.identity.session_validation import AuthenticatedSession
@@ -115,8 +115,8 @@ def external_album_view(page: AlbumPage, browse_id: str) -> dict[str, object]:
         return {
             "source": page.source,
             "album": None,
-            "user_state": {"is_saved": False, "saved_at": None},
-            "available_actions": [],
+            "user_state": content["user_state"],
+            "available_actions": content["available_actions"],
             "items": [],
             "track_list": {
                 "kind": "external_album",
@@ -135,7 +135,7 @@ def external_album_view(page: AlbumPage, browse_id: str) -> dict[str, object]:
         "source": page.source,
         "album": {
             "canonical_ref": canonical_ref,
-            "album_id": album.get("album_id"),
+            "album_id": None if page.album_id is None else str(page.album_id),
             "browse_id": browse_id,
             "title": album["title"],
             "artists": [{"id": None, "browse_id": None, "name": name} for name in album["artists"]],
@@ -182,9 +182,9 @@ def build_albums_router(
         """`(browse_id, copia)` si el UUID es una copia de YouTube Music; `None` si no."""
         async with engine.connect() as connection:
             browse_id = (await browse_ids_by_album_id(connection, [album_id])).get(album_id)
-        if browse_id is None:
-            return None
-        return browse_id, await external_pages.read_album_copy(engine, browse_id)
+            if browse_id is None:
+                return None
+            return browse_id, await load_album_copy(connection, browse_id)
 
     async def serve_ytm(
         request: Request,

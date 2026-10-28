@@ -112,6 +112,10 @@ Base: la página externa de hoy (INV §3), con los cambios marcados **[nuevo]**.
   también `supports_bulk_download` y `revision` tal como los emite el contenido de cada fuente (el cliente
   lee `supports_bulk_download` para habilitar «Descargar todo»); la página viva que no se pudo leer manda
   `supports_bulk_download: false` y `revision: null`, para que la forma sea constante.
+- **Excepción: página viva que no se pudo leer** (YouTube Music `unavailable`/`rate_limited`): `album: null`,
+  `items: []`, **sin `version` ni `download_summary`** (no se lee «mis descargas»), `track_list` de forma
+  constante como arriba. `user_state` y `available_actions` sí salen de la base (sin proveedor), de modo que
+  una copia con `fetched_at` nulo o una fila heredada se ve guardada, y se conserva el refresco de la copia.
 - **`download_summary`** lo da **siempre el servidor**, con `matching` recalculado como hoy en el catálogo;
   el cliente deja de calcularlo desde las filas (`TrackListDownloadSummary.from`, hoy en la externa). Las
   filas marcadas sin audio no cuentan (D257 §3.2.3).

@@ -21,6 +21,7 @@ from melora.interfaces.http.authentication import require_session
 from melora.interfaces.http.error_handlers import install_error_handlers
 from melora.interfaces.http.external_search import ExternalSearchService, ExternalSearchSettings
 from melora.interfaces.http.list_bulk import NO_BULK
+from melora.providers.errors import UpstreamUnavailable
 from melora.interfaces.http.routes import albums as albums_module
 from melora.interfaces.http.routes import catalog as catalog_module
 from melora.interfaces.http.routes.albums import build_albums_router, parse_album_ref
@@ -103,6 +104,7 @@ class _Linked:
     def __init__(self) -> None:
         self.by_album_id: dict[uuid.UUID, str] = {}
         self.lookups = 0
+        self.connections: list[object] = []
 
 
 @pytest.fixture
@@ -111,10 +113,25 @@ def linked(monkeypatch: pytest.MonkeyPatch) -> _Linked:
 
     async def browse_ids(connection: object, album_ids: list[uuid.UUID]) -> dict[uuid.UUID, str]:
         world.lookups += 1
+        world.connections.append(connection)
         return {a: world.by_album_id[a] for a in album_ids if a in world.by_album_id}
 
     monkeypatch.setattr(albums_module, "browse_ids_by_album_id", browse_ids)
     return world
+
+
+@pytest.fixture(autouse=True)
+def copy_read_on_same_connection(
+    monkeypatch: pytest.MonkeyPatch, copy_world: _CopyWorld, engine: _CountingEngine
+) -> None:
+    """`load_album_copy` (la lectura de la copia de un UUID) usa la conexión de `browse_ids`."""
+
+    async def load(connection: object, browse_id: str):  # type: ignore[no-untyped-def]
+        copy_world.reads.append(browse_id)
+        copy_world.read_connections.append(connection)
+        return copy_world.copy
+
+    monkeypatch.setattr(albums_module, "load_album_copy", load)
 
 
 @pytest.fixture(autouse=True)
@@ -267,7 +284,12 @@ def test_pagina_viva_fallida_conserva_la_forma_de_track_list_sin_descarga_masiva
     page = albums_module.AlbumPage(
         source="youtube_music",
         album_id=None,
-        content={"album": None, "external": {"status": "unavailable"}},
+        content={
+            "album": None,
+            "external": {"status": "unavailable"},
+            "user_state": {"is_saved": False, "saved_at": None},
+            "available_actions": [],
+        },
         background=None,
     )
 
@@ -279,6 +301,50 @@ def test_pagina_viva_fallida_conserva_la_forma_de_track_list_sin_descarga_masiva
         "supports_bulk_download": False,
         "revision": None,
     }
+
+
+async def test_vivo_fallido_con_fila_heredada_se_ve_guardado(
+    engine: _CountingEngine, copy_world: _CopyWorld, linked: _Linked, saved: dict[str, datetime | None]
+) -> None:
+    saved["saved_at"] = _SAVED_AT
+    provider = _Provider(engine)
+    provider.error = UpstreamUnavailable("x")
+
+    body = (await _get(engine, provider, _CANONICAL)).json()
+
+    assert body["album"] is None
+    assert body["external"] == {"status": "unavailable"}
+    assert body["user_state"]["is_saved"] is True
+    assert body["user_state"]["saved_at"].endswith("Z")
+    assert body["available_actions"] == ["save_album"]
+    assert "version" not in body
+    assert "download_summary" not in body
+
+
+async def test_copia_sin_lista_servida_en_vivo_lleva_su_album_id(
+    engine: _CountingEngine, copy_world: _CopyWorld, linked: _Linked
+) -> None:
+    copy_world.copy = _copy(fetched_at=None)
+    provider = _Provider(engine, _album(_track("bbbbbbbbbbb")))
+
+    body = (await _get(engine, provider, _CANONICAL)).json()
+
+    assert body["source"] == "youtube_music"
+    assert body["album"]["album_id"] == str(_COPY_ALBUM_ID)
+
+
+async def test_get_de_uuid_de_copia_abre_una_sola_conexion(
+    engine: _CountingEngine, copy_world: _CopyWorld, linked: _Linked
+) -> None:
+    linked.by_album_id[_COPY_ALBUM_ID] = _BROWSE_ID
+    copy_world.copy = _copy(CopyPosition(_TRACK_1, "aaaaaaaaaaa", False))
+
+    await _get(engine, _Provider(engine, _album()), str(_COPY_ALBUM_ID))
+
+    assert copy_world.reads == [_BROWSE_ID]
+    assert linked.lookups == 1
+    assert len(linked.connections) == 1
+    assert linked.connections == copy_world.read_connections
 
 
 async def test_uuid_sin_enlace_es_del_servidor(
