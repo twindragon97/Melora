@@ -185,6 +185,44 @@ void main() {
     MeloraShell.desktop: DesktopSearchScreen,
   };
 
+  // Escritorio navega con `go` y el historial de la barra de título, no con
+  // push/pop: la sustitución de la copia debe reemplazar la entrada, no añadir
+  // otra, y Adelante debe volver a la canónica.
+  testWidgets('escritorio: Atrás desde la canónica de una copia vuelve a '
+      'Search y Adelante a la canónica', (WidgetTester tester) async {
+    final GoRouter router = await _pumpApp(
+      tester,
+      shell: MeloraShell.desktop,
+      albums: _albums(),
+    );
+    router.go(Routes.search);
+    await tester.pumpAndSettle();
+
+    router.go(Routes.albumPage(_copyUuid));
+    await _pumpFrames(tester);
+    expect(_shownRef(tester), _ytmRef);
+
+    final Finder titleBar = find.byType(DesktopTitleBar);
+    await tester.tap(
+      find.descendant(
+        of: titleBar,
+        matching: find.byIcon(Icons.chevron_left_rounded),
+      ),
+    );
+    await _pumpFrames(tester);
+    expect(find.byType(DesktopSearchScreen), findsOneWidget);
+    expect(find.byType(unified.AlbumScreen), findsNothing);
+
+    await tester.tap(
+      find.descendant(
+        of: titleBar,
+        matching: find.byIcon(Icons.chevron_right_rounded),
+      ),
+    );
+    await _pumpFrames(tester);
+    expect(_shownRef(tester), _ytmRef);
+  });
+
   for (final MeloraShell shell in searchScreenOf.keys) {
     final Type searchScreen = searchScreenOf[shell]!;
     group(shell.name, () {

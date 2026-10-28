@@ -134,9 +134,9 @@ Future<void> _pumpHome(
       ),
       GoRoute(path: Routes.libraryLiked, builder: (_, _) => _realLiked(shell)),
       GoRoute(
-        path: Routes.catalogAlbumPattern,
+        path: Routes.albumPagePattern,
         builder: (_, GoRouterState s) =>
-            Text('ALBUM PAGE ${s.pathParameters['id']}'),
+            Text('ALBUM PAGE ${s.pathParameters['ref']}'),
       ),
     ],
   );

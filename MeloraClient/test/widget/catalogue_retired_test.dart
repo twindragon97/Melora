@@ -80,8 +80,8 @@ void main() {
     expect(find.byIcon(Icons.travel_explore_rounded), findsNothing);
   });
 
-  test('las rutas de las páginas reales de catálogo conservan su forma', () {
+  test('las rutas de las páginas reales de catálogo conservan su forma (el álbum, en la vista única)', () {
     expect(Routes.catalogArtist('abc'), '/catalog/artist/abc');
-    expect(Routes.catalogAlbum('abc'), '/catalog/album/abc');
+    expect(Routes.albumPage('ytm:abc'), '/albums/ytm%3Aabc');
   });
 }

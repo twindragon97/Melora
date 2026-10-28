@@ -6,7 +6,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:melora_client/app/theme/melora_theme.dart';
+import 'package:melora_client/data/api/album_page.dart';
 import 'package:melora_client/data/api/catalog_responses.dart';
+import 'package:melora_client/data/api/external_page_repository.dart';
 import 'package:melora_client/data/api/search_responses.dart';
 import 'package:melora_client/domain/track_list.dart';
 import 'package:melora_client/state/server_catalog_controller.dart';
@@ -15,6 +17,7 @@ import 'package:melora_client/ui/track_row.dart';
 import 'package:melora_client/ui/track_table_row.dart';
 
 import '../data/external_page_responses_test.dart' show catalogTrackRow;
+import '../support/ytm_album_fixture.dart';
 
 Map<String, dynamic> _row({Object? upstream, bool withAudio = false}) {
   final Map<String, dynamic> row = catalogTrackRow();
@@ -61,24 +64,17 @@ void main() {
       expect(TrackListItemResponse.fromJson(_row()).upstreamAvailable, isNull);
     });
 
-    test('la página admite album.album_id y propaga la marca', () {
-      final ExternalAlbumPage page = ExternalAlbumPage.fromJson(
-        <String, dynamic>{
-          'album': <String, dynamic>{
-            'browse_id': 'MPREb_one',
-            'album_id': 'al-1',
-            'title': 'Back In Black',
-            'artists': <dynamic>['AC/DC'],
-            'year': 1980,
-          },
-          'tracks': <dynamic>[
-            _row(upstream: <String, dynamic>{'available': false}),
-          ],
-          'external': <String, dynamic>{'status': 'ok'},
-        },
-      );
+    test('la página del álbum propaga la marca a la fila', () async {
+      final ExternalPageResult<AlbumPage> result = await fakeYtmAlbum(
+        browseId: 'MPREb_one',
+        title: 'Back In Black',
+        items: <Map<String, dynamic>>[
+          _row(upstream: <String, dynamic>{'available': false}),
+        ],
+      ).page(baseUrl: 'http://melora.test', ref: ytmAlbumRef('MPREb_one'));
+      final AlbumPage page = (result as ExternalPageSuccess<AlbumPage>).page;
       final ExternalPageTrackOnServer track =
-          page.tracks.single as ExternalPageTrackOnServer;
+          page.items.single as ExternalPageTrackOnServer;
       expect(track.row.upstreamAvailable, isFalse);
       expect(
         trackListItemFromResponse(track.row).isUpstreamUnavailable,
