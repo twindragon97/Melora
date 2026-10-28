@@ -848,7 +848,12 @@ async def test_album_externo_lleva_track_list_active_bulk_y_resumen(
     async with _client(engine, provider) as client:
         body = (await client.get(f"/api/v1/albums/ytm:{_BROWSE_ID}")).json()
 
-    assert body["track_list"] == {"kind": "external_album", "id": _BROWSE_ID}
+    assert body["track_list"] == {
+        "kind": "external_album",
+        "id": _BROWSE_ID,
+        "supports_bulk_download": True,
+        "revision": None,
+    }
     assert body["active_bulk"] == {"id": "b-1", "state": "in_progress"}
     assert set(body["download_summary"]) == _SUMMARY_KEYS
     # Una fila del catálogo `available` y una externa sin item: total 2, available 1.

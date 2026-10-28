@@ -69,12 +69,6 @@ def canonical_ref_of_browse_id(browse_id: str) -> str:
     return _YTM_PREFIX + browse_id
 
 
-def _track_list_of(canonical_ref: str, album_id: UUID | None) -> dict[str, object]:
-    if canonical_ref.startswith(_YTM_PREFIX):
-        return {"kind": "external_album", "id": canonical_ref[len(_YTM_PREFIX) :]}
-    return {"kind": "album", "id": str(album_id)}
-
-
 def catalog_album_view(content: dict[str, object]) -> dict[str, object]:
     """Viste el cuerpo de un álbum sólo del servidor con la forma de §2.3."""
     album_id = str(content["id"])
@@ -124,7 +118,12 @@ def external_album_view(page: AlbumPage, browse_id: str) -> dict[str, object]:
             "user_state": {"is_saved": False, "saved_at": None},
             "available_actions": [],
             "items": [],
-            "track_list": _track_list_of(canonical_ref, page.album_id),
+            "track_list": {
+                "kind": "external_album",
+                "id": browse_id,
+                "supports_bulk_download": False,
+                "revision": None,
+            },
             "active_bulk": None,
             "external": content["external"],
         }
@@ -150,7 +149,7 @@ def external_album_view(page: AlbumPage, browse_id: str) -> dict[str, object]:
         "user_state": content["user_state"],
         "available_actions": content["available_actions"],
         "items": items,
-        "track_list": _track_list_of(canonical_ref, page.album_id),
+        "track_list": content["track_list"],
         "active_bulk": content["active_bulk"],
         "download_summary": content["download_summary"],
         "external": content["external"],

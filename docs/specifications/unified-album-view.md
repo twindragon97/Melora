@@ -99,7 +99,8 @@ Base: la página externa de hoy (INV §3), con los cambios marcados **[nuevo]**.
   "user_state": {"is_saved": true},
   "available_actions": ["save_album", …],
   "items": [ /* filas, §2.4 */ ],                            // [nuevo nombre] antes `items` / `tracks`
-  "track_list": {"kind": "album | external_album", "id": "<uuid> | MPREb_…"},
+  "track_list": {"kind": "album | external_album", "id": "<uuid> | MPREb_…",
+                 "supports_bulk_download": true, "revision": <int> | null},
   "active_bulk": { … } | null,
   "download_summary": { … },
   "external": {"status": "ok | unavailable | rate_limited | not_found | invalid_browse_id"}
@@ -107,7 +108,10 @@ Base: la página externa de hoy (INV §3), con los cambios marcados **[nuevo]**.
 ```
 
 - **`track_list`** se deriva de la canónica: `ytm:X` ⇒ `{external_album, X}`; UUID ⇒ `{album, uuid}`. Es lo
-  que ya mandan hoy los dos endpoints, así que lote, recuadro D-209/D-214 y escucha no cambian.
+  que ya mandan hoy los dos endpoints, así que lote, recuadro D-209/D-214 y escucha no cambian. Lleva
+  también `supports_bulk_download` y `revision` tal como los emite el contenido de cada fuente (el cliente
+  lee `supports_bulk_download` para habilitar «Descargar todo»); la página viva que no se pudo leer manda
+  `supports_bulk_download: false` y `revision: null`, para que la forma sea constante.
 - **`download_summary`** lo da **siempre el servidor**, con `matching` recalculado como hoy en el catálogo;
   el cliente deja de calcularlo desde las filas (`TrackListDownloadSummary.from`, hoy en la externa). Las
   filas marcadas sin audio no cuentan (D257 §3.2.3).

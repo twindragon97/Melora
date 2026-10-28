@@ -91,7 +91,12 @@ async def test_uuid_de_copia_se_sirve_como_copia_sin_proveedor(test_db_env: Sett
     assert body["source"] == "copy"
     assert body["album"]["canonical_ref"] == "ytm:" + _album_id("a")
     assert body["album"]["album_id"] == album_id
-    assert body["track_list"] == {"kind": "external_album", "id": _album_id("a")}
+    assert body["track_list"] == {
+        "kind": "external_album",
+        "id": _album_id("a"),
+        "supports_bulk_download": True,
+        "revision": None,
+    }
     assert provider.calls == calls
 
 

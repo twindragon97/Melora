@@ -218,7 +218,10 @@ async def test_uuid_de_copia_es_canonica_ytm_sin_llamar_al_proveedor(
     assert body["album"]["canonical_ref"] == _CANONICAL
     assert body["album"]["album_id"] == str(_COPY_ALBUM_ID)
     assert body["album"]["browse_id"] == _BROWSE_ID
-    assert body["track_list"] == {"kind": "external_album", "id": _BROWSE_ID}
+    assert body["track_list"]["kind"] == "external_album"
+    assert body["track_list"]["id"] == _BROWSE_ID
+    assert body["track_list"]["supports_bulk_download"] is True
+    assert "revision" in body["track_list"]
     assert [row["track_id"] for row in body["items"]] == [str(_TRACK_1)]
 
 
@@ -253,8 +256,29 @@ async def test_ytm_sin_copia_es_vivo_y_no_escribe_en_el_catalogo(
     assert body["album"]["album_id"] is None
     assert body["album"]["browse_id"] == _BROWSE_ID
     assert body["album"]["canonical_ref"] == _CANONICAL
-    assert body["track_list"] == {"kind": "external_album", "id": _BROWSE_ID}
+    assert body["track_list"]["kind"] == "external_album"
+    assert body["track_list"]["id"] == _BROWSE_ID
+    assert body["track_list"]["supports_bulk_download"] is True
+    assert "revision" in body["track_list"]
     # El doble de conexión es un `object()`: cualquier `execute` (lectura o escritura) habría fallado.
+
+
+def test_pagina_viva_fallida_conserva_la_forma_de_track_list_sin_descarga_masiva() -> None:
+    page = albums_module.AlbumPage(
+        source="youtube_music",
+        album_id=None,
+        content={"album": None, "external": {"status": "unavailable"}},
+        background=None,
+    )
+
+    body = albums_module.external_album_view(page, _BROWSE_ID)
+
+    assert body["track_list"] == {
+        "kind": "external_album",
+        "id": _BROWSE_ID,
+        "supports_bulk_download": False,
+        "revision": None,
+    }
 
 
 async def test_uuid_sin_enlace_es_del_servidor(
