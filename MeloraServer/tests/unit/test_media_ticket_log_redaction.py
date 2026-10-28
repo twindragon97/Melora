@@ -117,6 +117,13 @@ def test_el_identificador_de_una_pagina_externa_se_tapa_con_y_sin_query() -> Non
         assert f"{prefix}<redactado>?<redactado> HTTP" in with_query
 
 
+def test_la_ruta_retirada_de_album_externo_sigue_tapando_el_id() -> None:
+    # Un cliente antiguo aun la llama (404): el browse id no debe quedar en el log.
+    path = "/api/v1/external/albums/MPREb_secreto"
+    assert redact_external_page_path(path) == "/api/v1/external/albums/<redactado>"
+    assert "secreto" not in _redacted_message(path)
+
+
 def test_rutas_parecidas_no_se_tocan() -> None:
     for path in (
         "/api/v1/genres/rock",

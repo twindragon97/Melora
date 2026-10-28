@@ -38,8 +38,10 @@ _REDACTED = "<redactado>"
 # así que los dos puntos pueden llegar como `%3A`. Un álbum por UUID del catálogo se
 # registra en claro como antes: es un identificador compartido del catálogo, no una
 # búsqueda en el proveedor, y no delata nada que el catálogo no tenga ya.
+# `/external/albums/` ya no existe como ruta, pero se queda en la expresion mientras haya
+# clientes antiguos instalados: su peticion da 404 y el browse id se registraria en claro.
 _EXTERNAL_PAGE_PATH = re.compile(
-    r"^(/api/v1/external/artists/|/api/v1/albums/ytm(?::|%3[Aa])).+", re.DOTALL
+    r"^(/api/v1/external/(?:artists|albums)/|/api/v1/albums/ytm(?::|%3[Aa])).+", re.DOTALL
 )
 
 
