@@ -123,7 +123,11 @@ List<ServerArtwork> artworksOfHistoryItems(
 ) => _artworksOfTrackRows(items.map((HistoryItemResponse i) => i.row));
 
 List<ServerArtwork> artworksOfRecentContexts(Iterable<RecentContext> items) =>
-    _present(items.map((RecentContext c) => c.artwork));
+    _present(
+      items.expand(
+        (RecentContext c) => <ServerArtwork?>[c.artwork, ...c.artworkTiles],
+      ),
+    );
 
 List<ServerArtwork> artworksOfDownloadRows(Iterable<DownloadListRow> rows) =>
     _present(rows.map((DownloadListRow r) => r.displaySnapshot?.artwork));

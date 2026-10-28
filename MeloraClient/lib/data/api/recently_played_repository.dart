@@ -9,6 +9,7 @@ import '../../domain/recent_context.dart';
 import '../../domain/server_artwork.dart';
 import 'auth_repository.dart' show sessionDioProvider;
 import 'catalog_result.dart' show CatalogErrorCode;
+import 'playlists_repository.dart' show parsePlaylistArtworkTiles;
 
 /// Parsea `{"items": [...]}`. Lanza [FormatException] si el cuerpo o una
 /// entrada de un `kind` conocido no encajan: un estante con huecos silenciosos
@@ -75,6 +76,7 @@ RecentContext? _parseItem(Object? raw) {
         id: _requireString(playlist, 'id'),
         title: _requireString(playlist, 'name'),
         lastPlayedAt: playedAt,
+        artworkTiles: parsePlaylistArtworkTiles(playlist['artwork_tiles']),
       );
     case 'liked_songs':
       // Un `id` en esta entrada no se lee: Liked no tiene id, se ignora.

@@ -37,7 +37,7 @@ class PlaylistSummary {
       createdAt: DateTime.parse(_string(json, 'created_at')).toUtc(),
       updatedAt: DateTime.parse(_string(json, 'updated_at')).toUtc(),
       revision: _int(json, 'revision'),
-      artworkTiles: _tilesToShow(_parseTiles(json['artwork_tiles'])),
+      artworkTiles: parsePlaylistArtworkTiles(json['artwork_tiles']),
     );
   }
 
@@ -584,21 +584,19 @@ bool _supportsBulkDownload(Map<String, dynamic> body) {
       descriptor['supports_bulk_download'] == true;
 }
 
+/// Lee `artwork_tiles` de una playlist (también dentro de «Recently played»).
 /// Ausente, no lista o con elementos que no son carátulas ⇒ solo las válidas.
-List<ServerArtwork> _parseTiles(Object? raw) {
+/// 4 ⇒ 2×2; 1-3 o más de 4 ⇒ solo la primera; así un layout futuro de 2 o 3
+/// celdas no rompe a este cliente (m28 §1).
+List<ServerArtwork> parsePlaylistArtworkTiles(Object? raw) {
   if (raw is! List<dynamic>) {
     return const <ServerArtwork>[];
   }
-  return <ServerArtwork>[
+  final List<ServerArtwork> valid = <ServerArtwork>[
     for (final Object? element in raw) ?ServerArtwork.tryParse(element),
   ];
-}
-
-/// 4 ⇒ 2×2; 1-3 o más de 4 ⇒ solo la primera; así un layout futuro de 2 o 3
-/// celdas no rompe a este cliente (m28 §1).
-List<ServerArtwork> _tilesToShow(List<ServerArtwork> tiles) {
-  if (tiles.length == 4) {
-    return tiles;
+  if (valid.length == 4 || valid.isEmpty) {
+    return valid;
   }
-  return tiles.isEmpty ? tiles : tiles.sublist(0, 1);
+  return valid.sublist(0, 1);
 }

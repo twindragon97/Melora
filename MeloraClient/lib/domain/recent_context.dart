@@ -15,6 +15,7 @@ class RecentContext {
     required this.lastPlayedAt,
     this.artistName,
     this.artwork,
+    this.artworkTiles = const <ServerArtwork>[],
   });
 
   /// La tarjeta de Liked Songs (M10 D-196): no tiene id ni título propios,
@@ -24,7 +25,8 @@ class RecentContext {
       id = '',
       title = '',
       artistName = null,
-      artwork = null;
+      artwork = null,
+      artworkTiles = const <ServerArtwork>[];
 
   /// Álbum de YouTube Music (M10 v2 C7, D-215): [id] es el `browse_id`.
   const RecentContext.externalAlbum({
@@ -33,7 +35,8 @@ class RecentContext {
     required this.lastPlayedAt,
     this.artwork,
   }) : kind = RecentContextKind.externalAlbum,
-       artistName = null;
+       artistName = null,
+       artworkTiles = const <ServerArtwork>[];
 
   final RecentContextKind kind;
   final String id;
@@ -46,7 +49,10 @@ class RecentContext {
   final DateTime lastPlayedAt;
 
   /// Carátula del servidor (álbum, artista y álbum externo); `null` si la
-  /// respuesta no la trae: iniciales. La playlist no la lleva hasta los
-  /// mosaicos (m27 §2.3).
+  /// respuesta no la trae: iniciales. La playlist usa [artworkTiles].
   final ServerArtwork? artwork;
+
+  /// Solo las playlists (M28): 4 teselas (mosaico 2×2), 1 (portada única) o
+  /// vacío (iniciales).
+  final List<ServerArtwork> artworkTiles;
 }
