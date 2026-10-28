@@ -4385,3 +4385,9 @@ Sobre `docs/discovery/m16-progress-inventory.md`, el owner elige las recomendaci
    pinta también a 0 % en cola o fallidas).
 Decisiones técnicas del orquestador: velocidad y ETA las calcula el servidor con los deltas de progreso (ADR-0005
 §11), no las cifras de yt-dlp; los formatos de texto distintos de móvil y escritorio se mantienen 1:1 con el diseño.
+
+### D-272 · Especificación de M16 aprobada (2026-10-28, decidida)
+
+El owner aprueba `docs/specifications/m16-progress.md` («Apruebo») con las dos propuestas recomendadas: una descarga
+sin avance en 5 s muestra velocidad y ETA «—», y el aviso de lote es «On your server · ‹lista›» (con «‹a› of ‹n› on
+your server · ‹lista›» si alguna falló; sin aviso si se cancela).
