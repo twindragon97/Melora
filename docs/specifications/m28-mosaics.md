@@ -177,7 +177,7 @@ milestone), no uno de portada.
 | T1 | servidor integración | nº de sentencias de S1 igual con 1 y con 30 playlists; `position = 50` no entra y 49 sí; id de otro usuario o borrada ⇒ sin teselas; alias ⇒ superviviente; `PATCH` y `recently_played` las traen; `/me/playlists` no espera a teselas `pending`; tiempo de 200 × 50 en el informe | quitar el filtro de `user_id` |
 | U-C1 | cliente unit | parser tolerante (ausente, no lista, basura, 2 o 3 ⇒ 1, 5 ⇒ 1); fusión en el almacén; `_withTrackCount`/`_withRevision`/optimistas conservan las teselas; `RecentContext` | volver a construir `PlaylistSummary` a mano |
 | W-C2 | cliente widget | 4 ⇒ 4 celdas `size/2` y un solo recorte; 1 ⇒ una; 0 ⇒ iniciales; una sola etiqueta semántica; sin fundido con `disableAnimations` y con `reduceMotion` | dar radio a cada celda |
-| W-C3 | cliente widget | los 10 sitios pintan `PlaylistCover`; ningún fichero de `lib/features` llama a `coverGradientForList` con un id de playlist (prueba de arquitectura) | dejar uno |
+| W-C3 | cliente widget | los 10 sitios pintan `PlaylistCover`; toda llamada a `coverGradientForList` en `lib/features` va en una lista de argumentos que también pasa `tiles:`/`coverTiles:`, salvo una lista nombrada de excepciones para los mixes (prueba de arquitectura). *Corregido en implementación: la versión anterior («ninguna llamada con un id de playlist») contradecía §4.2, donde el degradado sigue saliendo de ahí para el caso 0* | dejar uno |
 | U-C4 | cliente unit | quitar y mover con detalle cerrado ⇒ una `reload()` tras vaciar; con detalle abierto ⇒ relee el detalle | quitar la relectura de `moveItem` |
 
 ## 7. Piezas (una por encargo; implementación + unitarias juntas, integración aparte)
