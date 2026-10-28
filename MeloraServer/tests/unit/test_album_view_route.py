@@ -314,6 +314,26 @@ async def test_copia_sin_lista_servida_en_vivo_lleva_su_album_id(
     assert body["album"]["album_id"] == str(_COPY_ALBUM_ID)
 
 
+async def test_vivo_fallido_con_copia_guardada_se_ve_guardado(
+    engine: _CountingEngine, copy_world: _CopyWorld, linked: _Linked
+) -> None:
+    # Spec unified-album-view §2.3: guardado es estado de la base, no del proveedor.
+    copy_world.copy = _copy(fetched_at=None)
+    copy_world.saved_album_at = _SAVED_AT
+    provider = _Provider(engine, _album())
+    provider.error = UpstreamUnavailable("x")
+
+    response = await _get(engine, provider, _CANONICAL)
+
+    body = response.json()
+    assert response.status_code == 200
+    assert provider.calls == [_BROWSE_ID]
+    assert body["album"] is None
+    assert body["external"] == {"status": "unavailable"}
+    assert body["user_state"]["is_saved"] is True
+    assert body["user_state"]["saved_at"] is not None
+
+
 async def test_get_de_uuid_de_copia_abre_una_sola_conexion(
     engine: _CountingEngine, copy_world: _CopyWorld, linked: _Linked
 ) -> None:
