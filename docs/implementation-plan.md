@@ -125,7 +125,7 @@ Owner approval
 | **M13** | Descarga de una pista | Slice | M11, M5b |
 | **M14** | Download all y `BulkDownloadRequest` | Slice | M13 |
 | **M15** | Cola, fairness y repriorización | Slice | M14 |
-| **M16** | Progreso individual y de lote (sobre el tiempo real de M19, D-222; alcance en D-271) | Slice | M15 |
+| **M16** | Progreso individual y de lote (sobre el tiempo real de M19, D-222; alcance en D-271) — **APROBADO** (2026-10-28) | Slice | M15 |
 | **M17** | Streaming **y reproducción mínima** (D-119) | Slice | M13 |
 | **M18** | Player: la *experiencia* (cola, seek, miniplayer) — la reproducción ya existe en M17 (D-119) | Slice | M17 |
 | **M19** | SSE y tiempo real (sustituye el *polling* de M16) | Slice | M16, M18 |

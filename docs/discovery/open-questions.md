@@ -4404,3 +4404,9 @@ La revisión de M16 señaló que en el modo de respaldo por *polling* (sin canal
 REST no distingue una fila que desaparece por terminar de una cancelada. El owner elige **dejarlo así** («Solo con
 tiempo real»): la spec §5 se ajusta a «con el canal en tiempo real». También se documenta el hueco conocido: una
 descarga suelta que termina mientras hay un lote en curso no avisa.
+
+### D-275 · APROBADO de M16 (2026-10-28)
+
+El owner da el **APROBADO** a M16 (progreso de descargas), sobre el árbol `c97ccc7`, revisado y auditado. Paquete
+`docs/quality/m16-test-package.md`; informe `docs/quality/m16-review-audit.md`; restos en `improvements.md` §33. M28
+(mosaicos de playlists), que esperaba a M16 (D-248), queda desbloqueado.

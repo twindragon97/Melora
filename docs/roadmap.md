@@ -154,3 +154,7 @@ análisis ya hecho y las prioridades razonadas.
 Music lo copia al servidor (`docs/specifications/saved-album-import.md`), una única vista de álbum rellenada por el
 servidor (`unified-album-view.md`, ADR-0031) y una sola lista en la Biblioteca (`single-library-list.md`, migración
 0041). Revisión y auditoría en `docs/quality/saved-album-import-review-audit.md` y `unified-album-view-review-audit.md`.
+
+**M16 APROBADO por el owner el 2026-10-28** (D-275): velocidad y ETA reales por descarga, tarjetas Speed y Server free
+space (sólo Owner/Admin) en escritorio, barras sólo en descargas en curso y avisos al terminar (uno por suelta, uno por
+lote). Especificación `docs/specifications/m16-progress.md`; revisión y auditoría en `docs/quality/m16-review-audit.md`.
