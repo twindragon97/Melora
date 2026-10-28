@@ -85,6 +85,8 @@ class DownloadProgressEvent extends RealtimeEvent {
     required this.bytesDone,
     required this.bytesTotal,
     required this.percent,
+    this.speedBps,
+    this.etaS,
   });
 
   final String jobId;
@@ -97,6 +99,11 @@ class DownloadProgressEvent extends RealtimeEvent {
   final int? bytesDone;
   final int? bytesTotal;
   final double? percent;
+
+  /// M16 §1.3: `null` si el servidor no la tiene todavía, o es anterior y no
+  /// manda la clave. Un valor que no sea entero se descarta.
+  final int? speedBps;
+  final int? etaS;
 }
 
 /// `artwork.changed` (m27-artwork §2.5). Efímero y sin repetición (ADR-0009).
@@ -175,6 +182,8 @@ RealtimeEvent? parseRealtimeEvent(String eventName, String rawData) {
           bytesDone: payload['bytes_done'] as int?,
           bytesTotal: payload['bytes_total'] as int?,
           percent: (payload['percent'] as num?)?.toDouble(),
+          speedBps: _intOrNull(payload['speed_bps']),
+          etaS: _intOrNull(payload['eta_s']),
         );
       case 'artwork.changed':
         final Object? rawItems = payload['items'];
@@ -236,6 +245,8 @@ String loggableEventName(String eventName) {
 /// Un opcional que no es booleano (o falta) cuenta como ausente: no descarta
 /// el evento.
 bool? _optionalBool(Object? value) => value is bool ? value : null;
+
+int? _intOrNull(Object? value) => value is int ? value : null;
 
 Map<String, Object?> _map(Object? value) =>
     Map<String, Object?>.from(value! as Map<dynamic, dynamic>);

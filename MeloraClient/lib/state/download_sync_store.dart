@@ -130,12 +130,21 @@ downloadSyncStoreProvider =
     );
 
 class DownloadSyncStore extends Notifier<DownloadSyncState> {
+  /// M16 §1.2: pasado este plazo sin aviso del job, su velocidad y ETA dejan de
+  /// mostrarse. Es el mismo valor que `SPEED_STALE_S` del servidor.
+  static const Duration speedStaleAfter = Duration(seconds: 5);
+
   StreamSubscription<RealtimeEvent>? _eventsSubscription;
+  final Map<String, Timer> _speedExpiry = <String, Timer>{};
 
   @override
   DownloadSyncState build() {
     // Lo primero: lo que se registre tras un `return` temprano no se desharía.
     ref.onDispose(() {
+      for (final Timer timer in _speedExpiry.values) {
+        timer.cancel();
+      }
+      _speedExpiry.clear();
       unawaited(_eventsSubscription?.cancel());
       _eventsSubscription = null;
     });
@@ -209,6 +218,8 @@ class DownloadSyncStore extends Notifier<DownloadSyncState> {
           bytesDone: event.bytesDone,
           bytesTotal: event.bytesTotal,
           percent: event.percent,
+          speedBps: event.speedBps,
+          etaS: event.etaS,
         );
       case ArtworkChangedEvent():
       case RealtimeHello():
@@ -592,6 +603,8 @@ class DownloadSyncStore extends Notifier<DownloadSyncState> {
     required int? bytesDone,
     required int? bytesTotal,
     required double? percent,
+    int? speedBps,
+    int? etaS,
   }) {
     for (final MapEntry<String, DownloadListRow> entry in state.rows.entries) {
       final DownloadListRow row = entry.value;
@@ -612,6 +625,57 @@ class DownloadSyncStore extends Notifier<DownloadSyncState> {
             bytesDone: bytesDone,
             bytesTotal: bytesTotal,
             percent: percent,
+            speedBps: speedBps,
+            etaS: etaS,
+          ),
+        },
+      );
+      _armSpeedExpiry(jobId, attempt, progressSeq, hasSpeed: speedBps != null);
+      return;
+    }
+  }
+
+  /// M16 §1.2: por SSE no llega nada si los bytes se paran, así que la
+  /// velocidad recibida caduca aquí. Un aviso nuevo del job rearma el plazo.
+  void _armSpeedExpiry(
+    String jobId,
+    int? attempt,
+    int? progressSeq, {
+    required bool hasSpeed,
+  }) {
+    _speedExpiry.remove(jobId)?.cancel();
+    if (!hasSpeed) {
+      return;
+    }
+    _speedExpiry[jobId] = Timer(speedStaleAfter, () {
+      _speedExpiry.remove(jobId);
+      _clearSpeed(jobId, attempt, progressSeq);
+    });
+  }
+
+  /// Sólo borra si la fila sigue en el aviso que armó el plazo: una foto o un
+  /// delta posterior ya trajo valores más nuevos.
+  void _clearSpeed(String jobId, int? attempt, int? progressSeq) {
+    for (final MapEntry<String, DownloadListRow> entry in state.rows.entries) {
+      final DownloadListRow row = entry.value;
+      if (row.jobId != jobId) {
+        continue;
+      }
+      if (row.attempt != attempt || row.progressSeq != progressSeq) {
+        return;
+      }
+      state = state.copyWith(
+        rows: <String, DownloadListRow>{
+          ...state.rows,
+          entry.key: row.withProgress(
+            attempt: row.attempt,
+            progressSeq: row.progressSeq,
+            phase: row.phase,
+            bytesDone: row.bytesDone,
+            bytesTotal: row.bytesTotal,
+            percent: row.percent,
+            speedBps: null,
+            etaS: null,
           ),
         },
       );
@@ -646,6 +710,8 @@ class DownloadSyncStore extends Notifier<DownloadSyncState> {
       bytesDone: known.bytesDone,
       bytesTotal: known.bytesTotal,
       percent: known.percent,
+      speedBps: known.speedBps?.round(),
+      etaS: known.etaS,
     );
   }
 

@@ -518,7 +518,8 @@ class DownloadListRow {
   /// en un servidor anterior.
   final String? bulkId;
 
-  /// La misma fila con el avance de un `download.progress`.
+  /// La misma fila con el avance de un `download.progress`. Velocidad y ETA
+  /// son los del evento: `null` los borra (M16 §1.3), no conserva los viejos.
   DownloadListRow withProgress({
     required int? attempt,
     required int? progressSeq,
@@ -526,6 +527,8 @@ class DownloadListRow {
     required int? bytesDone,
     required int? bytesTotal,
     required double? percent,
+    required int? speedBps,
+    required int? etaS,
   }) {
     return DownloadListRow(
       jobId: jobId,
@@ -537,7 +540,7 @@ class DownloadListRow {
       bytesDone: bytesDone,
       bytesTotal: bytesTotal,
       percent: percent,
-      speedBps: speedBps,
+      speedBps: speedBps?.toDouble(),
       etaS: etaS,
       failureReason: failureReason,
       failureClass: failureClass,

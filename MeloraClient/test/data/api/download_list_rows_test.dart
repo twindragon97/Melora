@@ -243,6 +243,8 @@ void _queueFieldTests() {
             bytesDone: null,
             bytesTotal: null,
             percent: null,
+            speedBps: null,
+            etaS: null,
           )
           .bulkId,
       'bulk-1',
@@ -267,6 +269,8 @@ void _queueFieldTests() {
             bytesDone: null,
             bytesTotal: null,
             percent: null,
+            speedBps: null,
+            etaS: null,
           )
           .reprioritizable,
       isFalse,
@@ -314,6 +318,8 @@ void _queueFieldTests() {
       bytesDone: null,
       bytesTotal: null,
       percent: null,
+      speedBps: null,
+      etaS: null,
     );
     expect(progressed.queuePosition, 2);
     expect(progressed.queueWait, DownloadQueueWait.waitingTurn);
