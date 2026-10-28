@@ -63,6 +63,27 @@ void main() {
     expect(find.text('1.9 MB / 10.5 MB · — · ETA —'), findsOneWidget);
   });
 
+  testWidgets('en postprocessing con bytes repetidos no salen guiones', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(
+      _wrap(
+        const DownloadBar(
+          progress: DownloadProgress(
+            percent: 1,
+            phase: 'postprocessing',
+            downloadedBytes: 10000000,
+            totalBytes: 10000000,
+          ),
+        ),
+      ),
+    );
+
+    expect(find.textContaining('—'), findsNothing);
+    expect(find.textContaining('ETA'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('sin tamaño (fase indeterminada) no inventa guiones', (
     WidgetTester tester,
   ) async {

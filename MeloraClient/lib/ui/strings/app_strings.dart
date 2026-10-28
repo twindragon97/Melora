@@ -1285,6 +1285,15 @@ abstract final class AppStrings {
     return '${gigabytes.round()} GB';
   }
 
+  /// Espacio libre del servidor: por debajo de 1 GB se da en MB para no
+  /// mostrar «0 GB» con espacio todavía disponible.
+  static String serverFreeSpaceBytes(int bytes) {
+    if (bytes >= 1000 * 1000 * 1000) {
+      return adminStorageBytes(bytes);
+    }
+    return '${(bytes / (1000 * 1000)).round()} MB';
+  }
+
   /// `D-29`: de un proveedor se muestra su **estado**, nunca su secreto.
   static const String adminProviderConfigured = 'Configured';
   static const String adminProviderNotConfigured = 'Not configured';
@@ -1556,6 +1565,11 @@ abstract final class AppStrings {
   /// ETA, solo los que traiga el progreso; si no hay ninguno, el porcentaje, y
   /// `null` si tampoco hay porcentaje (quien llama enseña entonces el estado).
   static String? desktopDownloadRowMeta(DownloadProgress progress) {
+    // Descargando con tamaño conocido, un dato ausente es "parada" (D-272).
+    final bool isMeasurable =
+        progress.downloadedBytes != null &&
+        progress.totalBytes != null &&
+        progress.determinateFraction != null;
     final List<String> parts = <String>[
       if (progress.downloadedBytes != null && progress.totalBytes != null)
         downloadBarSizeLabel(
@@ -1563,9 +1577,13 @@ abstract final class AppStrings {
           totalBytes: progress.totalBytes!,
         ),
       if (progress.bytesPerSecond != null)
-        downloadBarSpeedLabel(progress.bytesPerSecond!),
+        downloadBarSpeedLabel(progress.bytesPerSecond!)
+      else if (isMeasurable)
+        downloadBarSpeedUnknown,
       if (progress.etaSeconds != null)
-        downloadBarEtaLabel(progress.etaSeconds!),
+        downloadBarEtaLabel(progress.etaSeconds!)
+      else if (isMeasurable)
+        downloadBarEtaUnknown,
     ];
     if (parts.isNotEmpty) {
       return parts.join(downloadBarSegmentSeparator);

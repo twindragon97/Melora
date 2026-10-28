@@ -15,6 +15,7 @@ import '../ui/strings/app_strings.dart';
 import 'download_sync_store.dart';
 import 'playlists_controller.dart';
 import 'saved_albums_controller.dart';
+import 'session_controller.dart';
 import 'toast_controller.dart';
 
 /// Nombre de la lista de un lote, o `null` si el cliente no la tiene cargada.
@@ -57,6 +58,10 @@ final Provider<void> downloadCompletionToastsProvider = Provider<void>((
 ) {
   // Claves que se han visto alguna vez como fila diferida de un lote: al
   // empezar a descargar pierden `bulk_id`, y no deben avisar una a una.
+  // Se recrea al cambiar de usuario para no arrastrar claves de otra sesión.
+  ref.watch(
+    sessionControllerProvider.select((SessionState state) => state.user?.id),
+  );
   final Set<String> batchKeys = <String>{};
   ref.listen<DownloadSyncState>(downloadSyncStoreProvider, (
     DownloadSyncState? previous,
@@ -76,6 +81,8 @@ final Provider<void> downloadCompletionToastsProvider = Provider<void>((
       batchKeys: batchKeys,
       resolveName: ref.read(bulkListNameResolverProvider),
     );
+    // Ya salieron: si la pista vuelve a descargarse suelta, debe avisar.
+    batchKeys.removeAll(next.departed.keys);
     if (message != null) {
       ref.read(toastControllerProvider.notifier).show(message);
     }
@@ -145,8 +152,10 @@ String? _singleMessage(
 ) {
   // Con un lote en marcha las filas de sus pistas ya han perdido `bulk_id` y no
   // se distinguen de una suelta: se prefiere no avisar a avisar pista a pista.
+  // Un lote esperando elecciones no descarga nada: no silencia las sueltas.
   final bool batchWasRunning = previous.bulks.any(
-    (Map<String, Object?> bulk) => BulkState.fromWire(bulk['state']).isActive,
+    (Map<String, Object?> bulk) =>
+        BulkState.fromWire(bulk['state']) == BulkState.inProgress,
   );
   if (batchWasRunning) {
     return null;

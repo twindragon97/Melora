@@ -244,6 +244,56 @@ void main() {
     });
   });
 
+  group('regresiones de revision', () {
+    test('un lote esperando elecciones no silencia las sueltas', () {
+      final _Harness h = _Harness();
+      addTearDown(h.container.dispose);
+      h.snapshot(
+        <DownloadListRow>[_row('a')],
+        <Map<String, Object?>>[_bulk('waiting_for_choices')],
+      );
+      h.finish(<String>['a']);
+      expect(h.toasts, <String>['On your server · Song a']);
+    });
+
+    test('una pista de un lote cancelado, descargada luego suelta, avisa', () {
+      final _Harness h = _Harness();
+      addTearDown(h.container.dispose);
+      h.snapshot(
+        <DownloadListRow>[_row('a', bulkId: 'b1')],
+        <Map<String, Object?>>[_bulk('in_progress')],
+      );
+      h.store.applyChanged(
+        version: 10,
+        upserts: const <DownloadListRow>[],
+        removed: <RemovedDownloadRow>[
+          RemovedDownloadRow.fromJson(<String, dynamic>{
+            'track_id': 'a',
+            'variant_key': 'default',
+            'row_state': 'cancelled',
+          }),
+        ],
+        bulks: <Map<String, Object?>>[_bulk('cancelled')],
+        summary: null,
+      );
+      h.store.applyChanged(
+        version: 11,
+        upserts: <DownloadListRow>[_row('a')],
+        removed: const <RemovedDownloadRow>[],
+        bulks: const <Map<String, Object?>>[],
+        summary: null,
+      );
+      h.store.applyChanged(
+        version: 12,
+        upserts: const <DownloadListRow>[],
+        removed: <RemovedDownloadRow>[_available('a')],
+        bulks: const <Map<String, Object?>>[],
+        summary: null,
+      );
+      expect(h.toasts, <String>['On your server · Song a']);
+    });
+  });
+
   group('anuncio', () {
     testWidgets('el toast es una region viva y aparece sin animacion', (
       WidgetTester tester,

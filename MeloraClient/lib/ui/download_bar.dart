@@ -56,7 +56,9 @@ class DownloadBar extends StatelessWidget {
     // Fase de descarga con tamaño conocido: ahí un dato ausente es "parada"
     // (D-272), no "aún sin datos".
     final bool hasMeasurableBytes =
-        downloadedBytes != null && totalBytes != null;
+        downloadedBytes != null &&
+        totalBytes != null &&
+        progress.determinateFraction != null;
 
     return <String>[
       if (downloadedBytes != null && totalBytes != null)

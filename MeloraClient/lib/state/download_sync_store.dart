@@ -363,6 +363,9 @@ class DownloadSyncStore extends Notifier<DownloadSyncState> {
           ? (pausedByYou ?? before.pausedByYou)
           : before.pausedByYou,
     );
+    if (rowsAdmitted) {
+      _armSpeedExpiryForChanged(admittedRows, before.rows);
+    }
     return rowsAdmitted;
   }
 
@@ -535,6 +538,9 @@ class DownloadSyncStore extends Notifier<DownloadSyncState> {
           ? (pausedByYou ?? before.pausedByYou)
           : before.pausedByYou,
     );
+    if (rowsAdmitted) {
+      _armSpeedExpiryForChanged(rows, before.rows);
+    }
   }
 
   /// Respuesta de pausar o reanudar (M15 C3): sube el suelo de filas con su
@@ -632,6 +638,29 @@ class DownloadSyncStore extends Notifier<DownloadSyncState> {
       );
       _armSpeedExpiry(jobId, attempt, progressSeq, hasSpeed: speedBps != null);
       return;
+    }
+  }
+
+  /// Una fila admitida por foto o delta con velocidad también caduca: sin
+  /// esto sólo caducaban las que llegaron por `applyProgress`. Sólo rearma las
+  /// filas cuyo aviso cambió respecto a [before].
+  void _armSpeedExpiryForChanged(
+    Map<String, DownloadListRow> admitted,
+    Map<String, DownloadListRow> before,
+  ) {
+    for (final MapEntry<String, DownloadListRow> entry in admitted.entries) {
+      final DownloadListRow row = entry.value;
+      final DownloadListRow? old = before[entry.key];
+      if (row.jobId == null ||
+          row.rowState != DownloadRowState.downloading ||
+          row.speedBps == null ||
+          (old != null &&
+              old.jobId == row.jobId &&
+              old.attempt == row.attempt &&
+              old.progressSeq == row.progressSeq)) {
+        continue;
+      }
+      _armSpeedExpiry(row.jobId!, row.attempt, row.progressSeq, hasSpeed: true);
     }
   }
 

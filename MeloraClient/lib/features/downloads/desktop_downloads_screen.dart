@@ -298,7 +298,7 @@ class _ServerFreeSpaceStatState extends ConsumerState<_ServerFreeSpaceStat> {
       label: AppStrings.downloadsServerFreeSpaceLabel,
       value: freeBytes == null
           ? AppStrings.downloadsSpeedNone
-          : AppStrings.adminStorageBytes(freeBytes),
+          : AppStrings.serverFreeSpaceBytes(freeBytes),
       color: AppColors.success,
     );
   }

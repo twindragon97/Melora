@@ -200,6 +200,63 @@ void main() {
       );
     });
 
+    testWidgets('una fila de la foto con velocidad caduca a los 5 s sin '
+        'avisos', (WidgetTester tester) async {
+      // El `setUp` corre fuera del reloj falso: la foto nueva se aplica aqui.
+      store().applySnapshot(
+        version: 2,
+        rows: <DownloadListRow>[
+          DownloadListRow.fromJson(<String, dynamic>{
+            'job_id': 'j1',
+            'track_id': 't1',
+            'variant_key': 'default',
+            'state': 'downloading',
+            'row_state': 'downloading',
+            'attempt': 1,
+            'progress_seq': 5,
+            'speed_bps': 1000.0,
+            'eta_s': 99,
+          }),
+        ],
+        summary: const DownloadRowsSummary(),
+      );
+      expect(only().speedBps, 1000.0);
+      await tester.pump(
+        DownloadSyncStore.speedStaleAfter - const Duration(milliseconds: 1),
+      );
+      expect(only().speedBps, 1000.0);
+      await tester.pump(const Duration(milliseconds: 1));
+      expect(only().speedBps, isNull);
+      expect(only().etaS, isNull);
+    });
+
+    testWidgets('un delta con velocidad caduca a los 5 s sin avisos', (
+      WidgetTester tester,
+    ) async {
+      store().applyChanged(
+        version: 2,
+        upserts: <DownloadListRow>[
+          DownloadListRow.fromJson(<String, dynamic>{
+            'job_id': 'j1',
+            'track_id': 't1',
+            'variant_key': 'default',
+            'state': 'downloading',
+            'row_state': 'downloading',
+            'attempt': 1,
+            'progress_seq': 3,
+            'speed_bps': 2000.0,
+            'eta_s': 7,
+          }),
+        ],
+        removed: const <RemovedDownloadRow>[],
+        bulks: const <Map<String, Object?>>[],
+        summary: null,
+      );
+      expect(only().speedBps, 2000.0);
+      await tester.pump(DownloadSyncStore.speedStaleAfter);
+      expect(only().speedBps, isNull);
+    });
+
     testWidgets('un aviso nuevo rearma el plazo', (WidgetTester tester) async {
       progress(1, speedBps: 3000000, etaS: 6);
       await tester.pump(const Duration(seconds: 4));

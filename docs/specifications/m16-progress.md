@@ -128,6 +128,11 @@ Formatos de texto 1:1: M `x MB / y MB · velocidad · ETA` (M L1135); D `x / y M
   `disableAnimations` **y** `reduceMotion` (R10, R11). Verificar si el host actual ya lo hace; si no, es parte de la pieza.
 - **Privacidad:** sólo avisa de solicitudes propias; un job compartido que termina por otro usuario avisa a cada
   solicitante por su propia fila, sin revelar a los demás.
+- **Sólo con el canal en tiempo real (D-274):** los avisos funcionan únicamente con el canal SSE activo; en el
+  *polling* de respaldo no hay avisos (el cliente no ve las transiciones de forma fiable).
+- **Limitación conocida (D-274):** una descarga suelta que termina mientras un lote está `in_progress` no avisa:
+  las filas de las pistas del lote ya han perdido `bulk_id` y no se distinguen de una suelta, y se prefiere no
+  avisar a avisar pista a pista. Un lote en `waiting_for_choices` no silencia las sueltas.
 
 ## 6. Progreso de lote = contadores existentes
 
