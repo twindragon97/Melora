@@ -14,9 +14,9 @@ import 'package:melora_client/data/api/bulk_downloads_repository.dart';
 import 'package:melora_client/data/api/downloads_responses.dart';
 import 'package:melora_client/data/api/external_page_repository.dart';
 import 'package:melora_client/data/api/library_saves_repository.dart';
-import 'package:melora_client/data/api/search_responses.dart';
 import 'package:melora_client/domain/track.dart' show Availability;
-import 'package:melora_client/features/search/external_album_screen.dart';
+import 'package:melora_client/data/api/album_repository.dart';
+import 'package:melora_client/features/album/album_screen.dart';
 import 'package:melora_client/state/download_sync_store.dart';
 import 'package:melora_client/state/external_album_live_rows.dart';
 import 'package:melora_client/state/playback_controller.dart';
@@ -24,7 +24,9 @@ import 'package:melora_client/state/session_controller.dart';
 import 'package:melora_client/state/toast_controller.dart';
 import 'package:melora_client/ui/strings/app_strings.dart';
 
+import '../support/fake_album_repository.dart';
 import '../support/fake_external_page_repository.dart';
+import '../support/ytm_album_fixture.dart';
 import '../support/fake_library_saves_repository.dart';
 import '../support/fake_signed_in_session.dart';
 import '../support/quiet_downloads_sync.dart';
@@ -91,30 +93,17 @@ void main() {
         tester.view.devicePixelRatio = 1;
         addTearDown(tester.view.reset);
         FakeSignedInSession.userId = 'user-a';
-        final FakeExternalPageRepository pages = FakeExternalPageRepository(
-          albumResult: ExternalPageSuccess<ExternalAlbumPage>(
-            ExternalAlbumPage.fromJson(<String, dynamic>{
-              'album': <String, dynamic>{
-                'browse_id': _albumId,
-                'title': 'Live Album',
-                'artists': <dynamic>['AC/DC'],
-                'year': 1992,
-              },
-              'tracks': <dynamic>[
-                _providerRow(_videoNine, 'Nine'),
-                _providerRow(_videoTen, 'Ten'),
-              ],
-              'external': <String, dynamic>{'status': 'ok'},
-              'track_list': <String, dynamic>{
-                'kind': 'album',
-                'supports_bulk_download': true,
-              },
-              'active_bulk': <String, dynamic>{
-                'id': 'bulk-1',
-                'state': BulkState.inProgress.wire,
-              },
-            }),
-          ),
+        final FakeExternalPageRepository pages = FakeExternalPageRepository();
+        final FakeAlbumRepository albums = fakeYtmAlbum(
+          browseId: _albumId,
+          items: <Map<String, dynamic>>[
+            _providerRow(_videoNine, 'Nine'),
+            _providerRow(_videoTen, 'Ten'),
+          ],
+          activeBulk: <String, dynamic>{
+            'id': 'bulk-1',
+            'state': BulkState.inProgress.wire,
+          },
         );
         await tester.pumpWidget(
           ProviderScope(
@@ -129,13 +118,14 @@ void main() {
               ),
               sessionControllerProvider.overrideWith(FakeSignedInSession.new),
               externalPageRepositoryProvider.overrideWithValue(pages),
+              albumRepositoryProvider.overrideWithValue(albums),
             ],
             child: MaterialApp(
               theme: shell == MeloraShell.desktop
                   ? MeloraTheme.desktop()
                   : MeloraTheme.mobile(),
               home: const Scaffold(
-                body: ExternalAlbumScreen(browseId: _albumId),
+                body: AlbumScreen(albumRef: 'ytm:$_albumId'),
               ),
             ),
           ),

@@ -17,11 +17,11 @@ import 'package:melora_client/data/api/external_page_repository.dart';
 import 'package:melora_client/data/api/library_saves_repository.dart';
 import 'package:melora_client/data/api/matching_repository.dart';
 import 'package:melora_client/data/api/matching_responses.dart';
-import 'package:melora_client/data/api/search_responses.dart';
 import 'package:melora_client/domain/session.dart';
 import 'package:melora_client/domain/track.dart' show Availability;
 import 'package:melora_client/domain/user.dart' show Permission;
-import 'package:melora_client/features/search/external_album_screen.dart';
+import 'package:melora_client/data/api/album_repository.dart';
+import 'package:melora_client/features/album/album_screen.dart';
 import 'package:melora_client/state/external_download_controller.dart'
     show downloadTickSchedulerProvider;
 import 'package:melora_client/state/external_album_live_rows.dart'
@@ -34,7 +34,9 @@ import 'package:melora_client/state/session_controller.dart';
 import 'package:melora_client/state/toast_controller.dart';
 import 'package:melora_client/ui/strings/app_strings.dart';
 
+import '../support/fake_album_repository.dart';
 import '../support/fake_external_page_repository.dart';
+import '../support/ytm_album_fixture.dart';
 import '../support/fake_library_saves_repository.dart';
 import '../support/search_screen_fixtures.dart';
 
@@ -161,19 +163,12 @@ Future<_Harness> _pump(
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
 
-  final FakeExternalPageRepository pages = FakeExternalPageRepository(
-    albumResult: ExternalPageSuccess<ExternalAlbumPage>(
-      ExternalAlbumPage.fromJson(<String, dynamic>{
-        'album': <String, dynamic>{
-          'browse_id': _browseId,
-          'title': 'Live Album',
-          'artists': <dynamic>['AC/DC'],
-          'year': 1992,
-        },
-        'tracks': <dynamic>[_catalogRowJson(state: rowState, videoId: videoId)],
-        'external': <String, dynamic>{'status': 'ok'},
-      }),
-    ),
+  final FakeExternalPageRepository pages = FakeExternalPageRepository();
+  final FakeAlbumRepository albums = fakeYtmAlbum(
+    browseId: _browseId,
+    items: <Map<String, dynamic>>[
+      _catalogRowJson(state: rowState, videoId: videoId),
+    ],
   );
   configure?.call(pages);
   final ValueNotifier<bool> shown = isShown ?? ValueNotifier<bool>(true);
@@ -190,6 +185,7 @@ Future<_Harness> _pump(
         ),
         sessionControllerProvider.overrideWith(_SessionWithServer.new),
         externalPageRepositoryProvider.overrideWithValue(pages),
+        albumRepositoryProvider.overrideWithValue(albums),
         downloadsRepositoryProvider.overrideWithValue(_QueuedDownloads()),
         matchingRepositoryProvider.overrideWithValue(_ResolvedAutoMatching()),
       ],
@@ -199,7 +195,7 @@ Future<_Harness> _pump(
           body: ValueListenableBuilder<bool>(
             valueListenable: shown,
             builder: (_, bool isOn, _) => isOn
-                ? const ExternalAlbumScreen(browseId: _browseId)
+                ? const AlbumScreen(albumRef: 'ytm:$_browseId')
                 : const SizedBox.shrink(),
           ),
         ),
@@ -223,7 +219,7 @@ String _chip(int count, Availability availability) =>
 
 ExternalAlbumLiveRows _liveRows(WidgetTester tester) =>
     ProviderScope.containerOf(
-      tester.element(find.byType(ExternalAlbumScreen)),
+      tester.element(find.byType(AlbumScreen)),
     ).read(externalAlbumLiveRowsProvider(_browseId).notifier);
 
 void main() {
@@ -298,7 +294,7 @@ void main() {
     final int callsBefore = harness.pages.lookupCalls.length;
 
     ProviderScope.containerOf(
-      tester.element(find.byType(ExternalAlbumScreen)),
+      tester.element(find.byType(AlbumScreen)),
     ).read(catalogDownloadRequestedProvider.notifier).report('polled-in-track');
     await tester.pump();
 

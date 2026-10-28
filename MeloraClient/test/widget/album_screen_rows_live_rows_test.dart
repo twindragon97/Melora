@@ -13,11 +13,11 @@ import 'package:melora_client/data/api/catalog_responses.dart';
 import 'package:melora_client/data/api/external_download_repository.dart';
 import 'package:melora_client/data/api/external_page_repository.dart';
 import 'package:melora_client/data/api/library_saves_repository.dart';
-import 'package:melora_client/data/api/search_responses.dart';
 import 'package:melora_client/domain/session.dart';
 import 'package:melora_client/domain/track.dart' show Availability;
 import 'package:melora_client/domain/user.dart' show Permission;
-import 'package:melora_client/features/search/external_album_screen.dart';
+import 'package:melora_client/data/api/album_repository.dart';
+import 'package:melora_client/features/album/album_screen.dart';
 import 'package:melora_client/state/external_album_live_rows.dart';
 import 'package:melora_client/state/external_download_controller.dart';
 import 'package:melora_client/state/playback_controller.dart';
@@ -26,7 +26,9 @@ import 'package:melora_client/state/toast_controller.dart';
 import 'package:melora_client/ui/strings/app_strings.dart';
 
 import '../support/fake_external_download_repository.dart';
+import '../support/fake_album_repository.dart';
 import '../support/fake_external_page_repository.dart';
+import '../support/ytm_album_fixture.dart';
 import '../support/fake_library_saves_repository.dart';
 import '../support/search_screen_fixtures.dart';
 
@@ -79,9 +81,10 @@ ExternalPageResult<Map<String, TrackListItemResponse?>> _lookup(
 ) => ExternalPageSuccess<Map<String, TrackListItemResponse?>>(rows);
 
 class _Harness {
-  _Harness(this.pages, this.polls, this.container);
+  _Harness(this.pages, this.albums, this.polls, this.container);
 
   final FakeExternalPageRepository pages;
+  final FakeAlbumRepository albums;
 
   /// Programaciones pedidas al planificador: la página ya no debe hacer ninguna.
   final List<void Function()> polls;
@@ -96,23 +99,14 @@ Future<_Harness> _pump(WidgetTester tester, MeloraShell shell) async {
   addTearDown(tester.view.reset);
 
   final Map<String, dynamic> onServer = localTrackRowFixture();
-  final FakeExternalPageRepository pages = FakeExternalPageRepository(
-    albumResult: ExternalPageSuccess<ExternalAlbumPage>(
-      ExternalAlbumPage.fromJson(<String, dynamic>{
-        'album': <String, dynamic>{
-          'browse_id': _browseId,
-          'title': 'Live Album',
-          'artists': <dynamic>['AC/DC'],
-          'year': 1992,
-        },
-        'tracks': <dynamic>[
-          onServer,
-          _providerRow(_videoNine, 'Nine'),
-          _providerRow(_videoTen, 'Ten'),
-        ],
-        'external': <String, dynamic>{'status': 'ok'},
-      }),
-    ),
+  final FakeExternalPageRepository pages = FakeExternalPageRepository();
+  final FakeAlbumRepository albums = fakeYtmAlbum(
+    browseId: _browseId,
+    items: <Map<String, dynamic>>[
+      onServer,
+      _providerRow(_videoNine, 'Nine'),
+      _providerRow(_videoTen, 'Ten'),
+    ],
   );
   final List<void Function()> polls = <void Function()>[];
   await tester.pumpWidget(
@@ -134,6 +128,7 @@ Future<_Harness> _pump(WidgetTester tester, MeloraShell shell) async {
         ),
         sessionControllerProvider.overrideWith(_SessionWithServer.new),
         externalPageRepositoryProvider.overrideWithValue(pages),
+        albumRepositoryProvider.overrideWithValue(albums),
         externalDownloadRepositoryProvider.overrideWithValue(
           FakeExternalDownloadRepository(acceptedExternalDownload),
         ),
@@ -142,7 +137,7 @@ Future<_Harness> _pump(WidgetTester tester, MeloraShell shell) async {
         theme: shell == MeloraShell.desktop
             ? MeloraTheme.desktop()
             : MeloraTheme.mobile(),
-        home: const Scaffold(body: ExternalAlbumScreen(browseId: _browseId)),
+        home: const Scaffold(body: AlbumScreen(albumRef: 'ytm:$_browseId')),
       ),
     ),
   );
@@ -150,6 +145,7 @@ Future<_Harness> _pump(WidgetTester tester, MeloraShell shell) async {
   await tester.pump();
   return _Harness(
     pages,
+    albums,
     polls,
     ProviderScope.containerOf(tester.element(find.byType(Scaffold).first)),
   );
@@ -223,7 +219,7 @@ void main() {
             .reread();
         await tester.pumpAndSettle();
 
-        expect(harness.pages.albumCalls, <String>[_browseId]);
+        expect(harness.albums.calls, <String>[ytmAlbumRef(_browseId)]);
       });
     });
   }

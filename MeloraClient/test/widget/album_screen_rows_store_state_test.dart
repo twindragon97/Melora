@@ -14,9 +14,9 @@ import 'package:melora_client/data/api/catalog_responses.dart';
 import 'package:melora_client/data/api/downloads_responses.dart';
 import 'package:melora_client/data/api/external_page_repository.dart';
 import 'package:melora_client/data/api/library_saves_repository.dart';
-import 'package:melora_client/data/api/search_responses.dart';
 import 'package:melora_client/domain/track.dart' show Availability;
-import 'package:melora_client/features/search/external_album_screen.dart';
+import 'package:melora_client/data/api/album_repository.dart';
+import 'package:melora_client/features/album/album_screen.dart';
 import 'package:melora_client/state/download_sync_store.dart';
 import 'package:melora_client/state/external_album_live_rows.dart';
 import 'package:melora_client/state/playback_controller.dart';
@@ -25,7 +25,9 @@ import 'package:melora_client/state/toast_controller.dart';
 import 'package:melora_client/ui/download_bar.dart';
 import 'package:melora_client/ui/strings/app_strings.dart';
 
+import '../support/fake_album_repository.dart';
 import '../support/fake_external_page_repository.dart';
+import '../support/ytm_album_fixture.dart';
 import '../support/fake_library_saves_repository.dart';
 import '../support/fake_signed_in_session.dart';
 import '../support/quiet_downloads_sync.dart';
@@ -84,9 +86,10 @@ TrackListItemResponse _catalogRow(String id, String title, String state) {
 }
 
 class _Harness {
-  _Harness(this.pages, this.container);
+  _Harness(this.pages, this.albums, this.container);
 
   final FakeExternalPageRepository pages;
+  final FakeAlbumRepository albums;
   final ProviderContainer container;
 
   int _version = 10;
@@ -124,31 +127,16 @@ Future<_Harness> _pump(
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
 
-  final FakeExternalPageRepository pages = FakeExternalPageRepository(
-    albumResult: ExternalPageSuccess<ExternalAlbumPage>(
-      ExternalAlbumPage.fromJson(<String, dynamic>{
-        'album': <String, dynamic>{
-          'browse_id': _browseId,
-          'title': 'Live Album',
-          'artists': <dynamic>['AC/DC'],
-          'year': 1992,
-        },
-        'tracks': <dynamic>[
-          _providerRow(_videoNine, 'Nine'),
-          _providerRow(_videoTen, 'Ten'),
-        ],
-        'external': <String, dynamic>{'status': 'ok'},
-        'track_list': <String, dynamic>{
-          'kind': 'album',
-          'supports_bulk_download': true,
-        },
-        if (hasActiveBulk)
-          'active_bulk': <String, dynamic>{
-            'id': 'bulk-1',
-            'state': BulkState.inProgress.wire,
-          },
-      }),
-    ),
+  final FakeExternalPageRepository pages = FakeExternalPageRepository();
+  final FakeAlbumRepository albums = fakeYtmAlbum(
+    browseId: _browseId,
+    items: <Map<String, dynamic>>[
+      _providerRow(_videoNine, 'Nine'),
+      _providerRow(_videoTen, 'Ten'),
+    ],
+    activeBulk: hasActiveBulk
+        ? <String, dynamic>{'id': 'bulk-1', 'state': BulkState.inProgress.wire}
+        : null,
   );
   FakeSignedInSession.userId = 'user-a';
   await tester.pumpWidget(
@@ -164,12 +152,13 @@ Future<_Harness> _pump(
         ),
         sessionControllerProvider.overrideWith(FakeSignedInSession.new),
         externalPageRepositoryProvider.overrideWithValue(pages),
+        albumRepositoryProvider.overrideWithValue(albums),
       ],
       child: MaterialApp(
         theme: shell == MeloraShell.desktop
             ? MeloraTheme.desktop()
             : MeloraTheme.mobile(),
-        home: const Scaffold(body: ExternalAlbumScreen(browseId: _browseId)),
+        home: const Scaffold(body: AlbumScreen(albumRef: 'ytm:$_browseId')),
       ),
     ),
   );
@@ -178,6 +167,7 @@ Future<_Harness> _pump(
   }
   return _Harness(
     pages,
+    albums,
     ProviderScope.containerOf(tester.element(find.byType(Scaffold).first)),
   );
 }
@@ -286,7 +276,7 @@ void main() {
         expect(find.text(_chip(1, Availability.available)), findsOneWidget);
         _expectNoProgress();
         expect(find.text(_chip(1, Availability.queued)), findsOneWidget);
-        expect(harness.pages.albumCalls, <String>[_browseId]);
+        expect(harness.albums.calls, <String>[ytmAlbumRef(_browseId)]);
       });
 
       testWidgets('una fila fallida o a elegir se pinta con su estado', (

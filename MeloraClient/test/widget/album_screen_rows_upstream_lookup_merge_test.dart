@@ -12,10 +12,11 @@ import 'package:melora_client/app/theme/melora_theme.dart';
 import 'package:melora_client/data/api/catalog_responses.dart';
 import 'package:melora_client/data/api/external_page_repository.dart';
 import 'package:melora_client/data/api/library_saves_repository.dart';
-import 'package:melora_client/data/api/search_responses.dart';
 import 'package:melora_client/domain/session.dart';
 import 'package:melora_client/domain/user.dart' show Permission;
-import 'package:melora_client/features/search/external_album_screen.dart';
+import 'package:melora_client/data/api/album_page.dart';
+import 'package:melora_client/data/api/album_repository.dart';
+import 'package:melora_client/features/album/album_screen.dart';
 import 'package:melora_client/state/external_album_live_rows.dart'
     show externalAlbumLiveRowsProvider;
 import 'package:melora_client/state/external_download_controller.dart'
@@ -25,11 +26,14 @@ import 'package:melora_client/state/session_controller.dart';
 import 'package:melora_client/state/toast_controller.dart';
 import 'package:melora_client/ui/strings/app_strings.dart';
 
+import '../support/album_page_json.dart';
+import '../support/fake_album_repository.dart';
 import '../support/fake_external_page_repository.dart';
 import '../support/fake_library_saves_repository.dart';
 import '../support/search_screen_fixtures.dart';
 
 const String _browseId = 'MPREb_abc';
+const String _albumRef = 'ytm:MPREb_abc';
 const String _videoId = 'vid-cat0001';
 
 class _SessionWithServer extends SessionController {
@@ -80,20 +84,25 @@ Future<FakeExternalPageRepository> _pump(
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
 
-  final FakeExternalPageRepository pages = FakeExternalPageRepository(
-    albumResult: ExternalPageSuccess<ExternalAlbumPage>(
-      ExternalAlbumPage.fromJson(<String, dynamic>{
-        'album': <String, dynamic>{
-          'browse_id': _browseId,
-          'title': 'Live Album',
-          'artists': <dynamic>['AC/DC'],
-          'year': 1992,
-        },
-        'tracks': <dynamic>[_rowJson(pageRow: true, marked: marked)],
-        'external': <String, dynamic>{'status': 'ok'},
-      }),
-    ),
+  final FakeAlbumRepository albums = FakeAlbumRepository(
+    <String, ExternalPageResult<AlbumPage>>{
+      _albumRef: ExternalPageSuccess<AlbumPage>(
+        AlbumPage.fromJson(
+          albumPageJson(
+            source: 'youtube_music',
+            canonicalRef: _albumRef,
+            albumId: null,
+            browseId: _browseId,
+            title: 'Live Album',
+            items: <Map<String, dynamic>>[
+              _rowJson(pageRow: true, marked: marked),
+            ],
+          ),
+        ),
+      ),
+    },
   );
+  final FakeExternalPageRepository pages = FakeExternalPageRepository();
   pages.lookupResults = [
     ExternalPageSuccess<Map<String, TrackListItemResponse?>>(
       <String, TrackListItemResponse?>{
@@ -115,12 +124,13 @@ Future<FakeExternalPageRepository> _pump(
         ),
         sessionControllerProvider.overrideWith(_SessionWithServer.new),
         externalPageRepositoryProvider.overrideWithValue(pages),
+        albumRepositoryProvider.overrideWithValue(albums),
       ],
       child: MaterialApp(
         theme: shell == MeloraShell.desktop
             ? MeloraTheme.desktop()
             : MeloraTheme.mobile(),
-        home: const Scaffold(body: ExternalAlbumScreen(browseId: _browseId)),
+        home: const Scaffold(body: AlbumScreen(albumRef: _albumRef)),
       ),
     ),
   );
@@ -145,7 +155,7 @@ void main() {
         expect(find.text(AppStrings.trackNoLongerAvailable), findsOneWidget);
 
         ProviderScope.containerOf(
-          tester.element(find.byType(ExternalAlbumScreen)),
+          tester.element(find.byType(AlbumScreen)),
         ).read(externalAlbumLiveRowsProvider(_browseId).notifier).reread();
         await tester.pumpAndSettle();
 
@@ -164,7 +174,7 @@ void main() {
         );
 
         ProviderScope.containerOf(
-          tester.element(find.byType(ExternalAlbumScreen)),
+          tester.element(find.byType(AlbumScreen)),
         ).read(externalAlbumLiveRowsProvider(_browseId).notifier).reread();
         await tester.pumpAndSettle();
 
