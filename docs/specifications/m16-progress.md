@@ -1,6 +1,6 @@
 # M16 · Progreso de descargas — especificación
 
-Fecha: 2026-10-28. Alcance decidido: **D-271** (`open-questions.md` L4375-4387) sobre
+Fecha: 2026-10-28. **Aprobada** por el owner (D-272), con las propuestas de §1.2 y del texto del aviso de lote. Alcance decidido: **D-271** (`open-questions.md` L4375-4387) sobre
 `docs/discovery/m16-progress-inventory.md` (en adelante **INV**). Prototipos: **M** = `Melora App.dc.html`,
 **D** = `Melora App Desktop.dc.html`. Fidelidad 1:1 salvo los desvíos de D-271 (§7).
 Base técnica: ADR-0005 §11 (+ nota D-224), ADR-0009 (SSE, con *polling* como modo degradado obligatorio),
