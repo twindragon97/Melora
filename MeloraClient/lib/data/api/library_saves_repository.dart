@@ -29,7 +29,6 @@ class LibrarySummary {
     required this.savedAlbums,
     required this.followedArtists,
     this.followedExternalArtists = 0,
-    this.savedExternalAlbums = 0,
   });
 
   factory LibrarySummary.fromJson(Map<String, dynamic> json) {
@@ -41,7 +40,6 @@ class LibrarySummary {
       // Un servidor anterior a M10 no lo manda: 0, no una respuesta inválida.
       followedExternalArtists:
           _optionalInt(json, 'followed_external_artists') ?? 0,
-      savedExternalAlbums: _optionalInt(json, 'saved_external_albums') ?? 0,
     );
   }
 
@@ -55,8 +53,6 @@ class LibrarySummary {
   /// sin doble cuenta.
   final int followedExternalArtists;
 
-  /// Álbumes externos guardados (§7.13); el cliente los suma a [savedAlbums].
-  final int savedExternalAlbums;
 }
 
 /// Un artista externo seguido (§7.3). [catalogArtistId] es la identidad
@@ -85,31 +81,6 @@ class ExternalFollowedArtistEntry {
 
   final DateTime followedAt;
   final ExternalFollowedArtist artist;
-}
-
-/// Un álbum externo guardado (§7.13): atajo privado, sin catálogo detrás.
-/// [artistName] es `null` si el proveedor no lo dio.
-class ExternalSavedAlbum {
-  const ExternalSavedAlbum({
-    required this.provider,
-    required this.browseId,
-    required this.title,
-    required this.artistName,
-    this.artwork,
-  });
-
-  final String provider;
-  final String browseId;
-  final String title;
-  final String? artistName;
-  final ServerArtwork? artwork;
-}
-
-class ExternalSavedAlbumEntry {
-  const ExternalSavedAlbumEntry({required this.savedAt, required this.album});
-
-  final DateTime savedAt;
-  final ExternalSavedAlbum album;
 }
 
 /// Una pista de Liked: `added_at` es la fecha del like y `row` la fila común,
@@ -395,9 +366,6 @@ abstract class LibrarySavesRepository {
     required String browseId,
   });
 
-  Future<LibrarySavesResult<LibraryPage<ExternalSavedAlbumEntry>>>
-  savedExternalAlbums({required String baseUrl, String? cursor, int? limit});
-
   /// Para cada id de [trackIds] (1 a [maxContainsIds]), si el solicitante le
   /// dio like. Un id desconocido responde `false`.
   Future<LibrarySavesResult<Map<String, bool>>> likedContains({
@@ -603,29 +571,6 @@ class DioLibrarySavesRepository implements LibrarySavesRepository {
       '${_root(baseUrl)}/external-albums',
       browseId,
       idParameter: 'browse_id',
-    );
-  }
-
-  @override
-  Future<LibrarySavesResult<LibraryPage<ExternalSavedAlbumEntry>>>
-  savedExternalAlbums({required String baseUrl, String? cursor, int? limit}) {
-    return _page<ExternalSavedAlbumEntry>(
-      '${_root(baseUrl)}/external-albums',
-      cursor,
-      limit,
-      (Map<String, dynamic> raw) {
-        final Map<String, dynamic> album = _map(raw['album'], 'album');
-        return ExternalSavedAlbumEntry(
-          savedAt: _date(raw, 'saved_at'),
-          album: ExternalSavedAlbum(
-            provider: _string(album, 'provider'),
-            browseId: _string(album, 'browse_id'),
-            title: _string(album, 'title'),
-            artistName: _optionalString(album, 'artist_name'),
-            artwork: ServerArtwork.tryParse(album['artwork']),
-          ),
-        );
-      },
     );
   }
 

@@ -75,13 +75,9 @@ class LibrarySavesState {
         : current.followedArtists + current.followedExternalArtists;
   }
 
-  /// Álbumes guardados para el contador de Library: catálogo más externos.
-  int? get savedAlbumsTotal {
-    final LibrarySummary? current = summary;
-    return current == null
-        ? null
-        : current.savedAlbums + current.savedExternalAlbums;
-  }
+  /// Álbumes guardados para el contador de Library: el servidor cuenta las
+  /// copias, también las de un álbum externo.
+  int? get savedAlbumsTotal => summary?.savedAlbums;
 
   /// Si el usuario sigue al artista externo [browseId]: el override manda sobre
   /// lo que decía la fila ([rowSaysFollowed], su `user_state`).
@@ -644,7 +640,9 @@ class LibrarySavesController extends Notifier<LibrarySavesState> {
             ? adjusted(summary.likedTracks)
             : summary.likedTracks,
         playlists: summary.playlists,
-        savedAlbums: relation == _Relation.savedAlbum
+        savedAlbums:
+            relation == _Relation.savedAlbum ||
+                relation == _Relation.savedExternalAlbum
             ? adjusted(summary.savedAlbums)
             : summary.savedAlbums,
         followedArtists: relation == _Relation.followedArtist
@@ -653,9 +651,6 @@ class LibrarySavesController extends Notifier<LibrarySavesState> {
         followedExternalArtists: relation == _Relation.followedExternalArtist
             ? adjusted(summary.followedExternalArtists)
             : summary.followedExternalArtists,
-        savedExternalAlbums: relation == _Relation.savedExternalAlbum
-            ? adjusted(summary.savedExternalAlbums)
-            : summary.savedExternalAlbums,
       ),
     );
   }

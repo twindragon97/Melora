@@ -106,9 +106,6 @@ class _HubContentState extends ConsumerState<_HubContent> {
       ref.read(librarySavesControllerProvider.notifier).reloadSummary(),
     );
     unawaited(ref.read(savedAlbumsControllerProvider.notifier).reload());
-    unawaited(
-      ref.read(savedExternalAlbumsControllerProvider.notifier).reload(),
-    );
     unawaited(ref.read(followedArtistsControllerProvider.notifier).reload());
     unawaited(
       ref.read(followedExternalArtistsControllerProvider.notifier).reload(),
@@ -357,17 +354,6 @@ class _RecentlyAddedGrid extends StatelessWidget {
             initialsFontSize: 28,
             compactText: true,
             onTap: () => context.push(libraryAlbumRoute(item)),
-          ),
-          ExternalLibraryAlbum(:final entry) => AlbumCard(
-            title: entry.album.title,
-            subtitle: entry.album.artistName ?? '',
-            artworkId: entry.album.artwork?.artworkId,
-            size: null,
-            initialsFontSize: 28,
-            compactText: true,
-            onTap: () => context.push(
-              Routes.albumPageFromBrowseId(entry.album.browseId),
-            ),
           ),
         };
       case RecentlyAddedArtist(:final item):

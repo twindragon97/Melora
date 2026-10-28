@@ -62,6 +62,7 @@ SavedAlbumEntry _catalogAlbum(
   String title,
   int day, {
   String? browseId,
+  String artistName = 'Some artist',
 }) => SavedAlbumEntry(
   savedAt: DateTime.utc(2026, 10, day),
   album: SavedAlbum(
@@ -71,23 +72,8 @@ SavedAlbumEntry _catalogAlbum(
     releaseType: 'album',
     totalTracks: null,
     artwork: null,
-    primaryArtist: const LibraryArtistRef(id: 'ar', name: 'Some artist'),
+    primaryArtist: LibraryArtistRef(id: 'ar', name: artistName),
     browseId: browseId,
-  ),
-);
-
-ExternalSavedAlbumEntry _externalAlbum(
-  String browseId,
-  String title,
-  String? artistName,
-  int day,
-) => ExternalSavedAlbumEntry(
-  savedAt: DateTime.utc(2026, 10, day),
-  album: ExternalSavedAlbum(
-    provider: 'youtube_music',
-    browseId: browseId,
-    title: title,
-    artistName: artistName,
   ),
 );
 
@@ -108,12 +94,25 @@ FakeLibrarySavesRepository _artistsServer() {
 
 FakeLibrarySavesRepository _albumsServer() {
   return FakeLibrarySavesRepository(
-      albumEntries: <SavedAlbumEntry>[_catalogAlbum('a1', 'Cat Album', 10)],
-    )
-    ..externalAlbumEntries = <ExternalSavedAlbumEntry>[
-      _externalAlbum('MP1', 'Ext Album', 'Ext Artist', 12),
-      _externalAlbum('MP2', 'Nameless Album', null, 11),
-    ];
+    albumEntries: <SavedAlbumEntry>[
+      _catalogAlbum('a1', 'Cat Album', 10),
+      // Copias de álbumes de YouTube Music: llevan `browse_id`.
+      _catalogAlbum(
+        'a2',
+        'Ext Album',
+        12,
+        browseId: 'MP1',
+        artistName: 'Ext Artist',
+      ),
+      _catalogAlbum(
+        'a3',
+        'Nameless Album',
+        11,
+        browseId: 'MP2',
+        artistName: 'Zzz Artist',
+      ),
+    ],
+  );
 }
 
 Future<void> _pump(
@@ -256,10 +255,8 @@ void main() {
         },
       );
 
-      testWidgets('Albums: el externo muestra su artista, abre la página viva '
-          'y se ordena por título y por artista (sin artista, el último)', (
-        tester,
-      ) async {
+      testWidgets('Albums: la copia con browse_id muestra su artista, abre la '
+          'página viva y se ordena por fecha y por artista', (tester) async {
         final FakeLibrarySavesRepository server = _albumsServer();
         await _pump(tester, shell, server, _albumsIndex(shell));
         const List<String> titles = <String>[
@@ -279,7 +276,7 @@ void main() {
         await tester.tap(find.text(AppStrings.sortByArtist));
         await tester.pump();
         await tester.pump();
-        // Ext Artist < Some artist < (sin artista).
+        // Ext Artist < Some artist < Zzz Artist.
         expect(_readingOrder(tester, titles), <String>[
           'Ext Album',
           'Cat Album',
@@ -293,23 +290,14 @@ void main() {
 
       testWidgets(
         'Albums: con browse_id abre la página externa; sin él, la del '
-        'catálogo; y la copia no se repite como atajo antiguo',
+        'catálogo; y la copia sale una sola vez',
         (tester) async {
-          final FakeLibrarySavesRepository server =
-              FakeLibrarySavesRepository(
-                  albumEntries: <SavedAlbumEntry>[
-                    _catalogAlbum('a1', 'Plain Album', 10),
-                    _catalogAlbum(
-                      'a2',
-                      'Copy Album',
-                      11,
-                      browseId: 'MPREb_copy',
-                    ),
-                  ],
-                )
-                ..externalAlbumEntries = <ExternalSavedAlbumEntry>[
-                  _externalAlbum('MPREb_copy', 'Copy Album', 'Some artist', 9),
-                ];
+          final FakeLibrarySavesRepository server = FakeLibrarySavesRepository(
+            albumEntries: <SavedAlbumEntry>[
+              _catalogAlbum('a1', 'Plain Album', 10),
+              _catalogAlbum('a2', 'Copy Album', 11, browseId: 'MPREb_copy'),
+            ],
+          );
           await _pump(tester, shell, server, _albumsIndex(shell));
 
           expect(find.text('Copy Album'), findsOneWidget);
@@ -325,18 +313,30 @@ void main() {
         },
       );
 
-      testWidgets('abrir Artists y Albums pide también las listas externas', (
+      testWidgets('abrir Artists pide también la lista externa', (
         tester,
       ) async {
         final FakeLibrarySavesRepository artists = _artistsServer();
         await _pump(tester, shell, artists, _artistsIndex(shell));
         expect(artists.calls, contains('followedArtists'));
         expect(artists.calls, contains('followedExternalArtists'));
+      });
 
+      testWidgets('abrir Albums pide una sola lista, la de guardados, y '
+          'enseña las copias', (tester) async {
         final FakeLibrarySavesRepository albums = _albumsServer();
         await _pump(tester, shell, albums, _albumsIndex(shell));
-        expect(albums.calls, contains('savedAlbums'));
-        expect(albums.calls, contains('savedExternalAlbums'));
+
+        expect(
+          albums.calls.where((String call) => call == 'savedAlbums'),
+          hasLength(1),
+        );
+        expect(
+          albums.calls.where((String call) => call.startsWith('saved')),
+          everyElement('savedAlbums'),
+        );
+        expect(find.text('Ext Album'), findsOneWidget);
+        expect(find.text('Cat Album'), findsOneWidget);
       });
     });
   }
@@ -355,30 +355,51 @@ void main() {
       expect(find.text(AppStrings.libraryArtistCount(3)), findsOneWidget);
     });
 
-    testWidgets('Recently added incluye externos por su fecha y sigue en 4', (
-      tester,
-    ) async {
-      final FakeLibrarySavesRepository server = _albumsServer()
-        ..artistEntries = <FollowedArtistEntry>[
-          _catalogArtist('c1', 'Zed', 1),
-          _catalogArtist('c3', 'Old One', 2),
-        ]
-        ..externalArtistEntries = <ExternalFollowedArtistEntry>[
-          _externalArtist('UC1', 'Ext Band', 13),
-        ];
+    testWidgets('abrir el hub pide sólo la lista de guardados', (tester) async {
+      final FakeLibrarySavesRepository server = _albumsServer();
       await _pump(tester, MeloraShell.mobile, server, const LibraryHubScreen());
 
-      // Por fecha: Ext Band (13), Ext Album (12), Nameless (11), Cat Album (10).
-      expect(find.text('Ext Band'), findsOneWidget);
+      expect(
+        server.calls.where((String call) => call == 'savedAlbums'),
+        hasLength(1),
+      );
+      expect(
+        server.calls.where((String call) => call.startsWith('saved')),
+        everyElement('savedAlbums'),
+      );
       expect(find.text('Ext Album'), findsOneWidget);
-      expect(find.text('Nameless Album'), findsOneWidget);
-      expect(find.text('Cat Album'), findsOneWidget);
-      expect(find.text('Zed'), findsNothing);
-      expect(find.text('Old One'), findsNothing);
-
-      await tester.tap(find.text('Ext Album'));
-      await tester.pumpAndSettle();
-      expect(find.text('album ytm:MP1'), findsOneWidget);
     });
+
+    testWidgets(
+      'Recently added mezcla copias y artistas por su fecha y sigue en 4',
+      (tester) async {
+        final FakeLibrarySavesRepository server = _albumsServer()
+          ..artistEntries = <FollowedArtistEntry>[
+            _catalogArtist('c1', 'Zed', 1),
+            _catalogArtist('c3', 'Old One', 2),
+          ]
+          ..externalArtistEntries = <ExternalFollowedArtistEntry>[
+            _externalArtist('UC1', 'Ext Band', 13),
+          ];
+        await _pump(
+          tester,
+          MeloraShell.mobile,
+          server,
+          const LibraryHubScreen(),
+        );
+
+        // Por fecha: Ext Band (13), Ext Album (12), Nameless (11), Cat Album (10).
+        expect(find.text('Ext Band'), findsOneWidget);
+        expect(find.text('Ext Album'), findsOneWidget);
+        expect(find.text('Nameless Album'), findsOneWidget);
+        expect(find.text('Cat Album'), findsOneWidget);
+        expect(find.text('Zed'), findsNothing);
+        expect(find.text('Old One'), findsNothing);
+
+        await tester.tap(find.text('Ext Album'));
+        await tester.pumpAndSettle();
+        expect(find.text('album ytm:MP1'), findsOneWidget);
+      },
+    );
   });
 }

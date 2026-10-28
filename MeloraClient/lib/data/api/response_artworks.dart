@@ -110,10 +110,6 @@ List<ServerArtwork> artworksOfFollowedExternalArtists(
   Iterable<ExternalFollowedArtistEntry> entries,
 ) => _present(entries.map((ExternalFollowedArtistEntry e) => e.artist.artwork));
 
-List<ServerArtwork> artworksOfSavedExternalAlbums(
-  Iterable<ExternalSavedAlbumEntry> entries,
-) => _present(entries.map((ExternalSavedAlbumEntry e) => e.album.artwork));
-
 List<ServerArtwork> artworksOfHistoryItems(
   Iterable<HistoryItemResponse> items,
 ) => _artworksOfTrackRows(items.map((HistoryItemResponse i) => i.row));

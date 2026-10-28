@@ -42,8 +42,6 @@ class FakeLibrarySavesRepository implements LibrarySavesRepository {
   List<FollowedArtistEntry> artistEntries;
   List<ExternalFollowedArtistEntry> externalArtistEntries =
       <ExternalFollowedArtistEntry>[];
-  List<ExternalSavedAlbumEntry> externalAlbumEntries =
-      <ExternalSavedAlbumEntry>[];
 
   /// Si no es `null`, toda lectura y escritura falla con este código sin
   /// tocar el estado.
@@ -96,10 +94,9 @@ class FakeLibrarySavesRepository implements LibrarySavesRepository {
       () => LibrarySummary(
         likedTracks: likedTrackIds.length,
         playlists: playlistCount,
-        savedAlbums: savedAlbumIds.length,
+        savedAlbums: savedAlbumIds.length + savedExternalBrowseIds.length,
         followedArtists: followedArtistIds.length,
         followedExternalArtists: followedExternalBrowseIds.length,
-        savedExternalAlbums: savedExternalBrowseIds.length,
       ),
     );
     await _takeReadHold();
@@ -237,20 +234,6 @@ class FakeLibrarySavesRepository implements LibrarySavesRepository {
     required String baseUrl,
     required String browseId,
   }) => _remove('unsaveExternalAlbum', savedExternalBrowseIds, browseId);
-
-  @override
-  Future<LibrarySavesResult<LibraryPage<ExternalSavedAlbumEntry>>>
-  savedExternalAlbums({
-    required String baseUrl,
-    String? cursor,
-    int? limit,
-  }) async {
-    calls.add('savedExternalAlbums');
-    return _listFailureOr(
-      failExternalLists,
-      () => _slice(externalAlbumEntries, cursor, limit),
-    );
-  }
 
   @override
   Future<LibrarySavesResult<Map<String, bool>>> likedContains({

@@ -40,14 +40,18 @@ FollowedArtistEntry _catalogArtist(String id, String name, {DateTime? at}) =>
       albumCount: 1,
     );
 
-ExternalSavedAlbumEntry _externalAlbum(String browseId, {DateTime? at}) =>
-    ExternalSavedAlbumEntry(
+SavedAlbumEntry _savedAlbum(String id, {DateTime? at, String? browseId}) =>
+    SavedAlbumEntry(
       savedAt: at ?? DateTime.utc(2026, 10, 2),
-      album: ExternalSavedAlbum(
-        provider: 'youtube_music',
+      album: SavedAlbum(
+        id: id,
+        title: 'Disco $id',
+        releaseDate: null,
+        releaseType: 'album',
+        totalTracks: null,
+        artwork: null,
+        primaryArtist: const LibraryArtistRef(id: 'a', name: 'A'),
         browseId: browseId,
-        title: 'Disco $browseId',
-        artistName: null,
       ),
     );
 
@@ -126,7 +130,7 @@ void main() {
       unawaited(controller().saveExternalAlbum('MPRE1'));
 
       expect(state().isSavedExternal('MPRE1', rowSaysSaved: false), isTrue);
-      expect(state().summary!.savedExternalAlbums, 1);
+      expect(state().summary!.savedAlbums, 1);
       expect(state().savedAlbumsTotal, 1);
     });
 
@@ -356,9 +360,8 @@ void main() {
       ]);
 
       final List<LibraryAlbumItem> albums = mergeLibraryAlbums(
-        catalog: const <SavedAlbumEntry>[],
-        external: <ExternalSavedAlbumEntry>[
-          for (int i = 0; i < 100; i++) _externalAlbum('M$i', at: same),
+        catalog: <SavedAlbumEntry>[
+          for (int i = 0; i < 100; i++) _savedAlbum('M$i', at: same),
         ],
         saves: state(),
       );
@@ -369,43 +372,32 @@ void main() {
   });
 
   group('álbumes mezclados', () {
-    test('catálogo y externos juntos, sin deduplicar, más reciente '
-        'primero', () async {
+    test('las copias guardadas, la más reciente primero', () async {
       await start();
       final List<LibraryAlbumItem> items = mergeLibraryAlbums(
         catalog: <SavedAlbumEntry>[
-          SavedAlbumEntry(
-            savedAt: DateTime.utc(2026, 10, 1),
-            album: const SavedAlbum(
-              id: 'al-1',
-              title: 'Disco',
-              releaseDate: null,
-              releaseType: 'album',
-              totalTracks: null,
-              artwork: null,
-              primaryArtist: LibraryArtistRef(id: 'a', name: 'A'),
-            ),
-          ),
+          _savedAlbum('al-1', at: DateTime.utc(2026, 10, 1)),
+          _savedAlbum('al-2', at: DateTime.utc(2026, 10, 3), browseId: 'MPRE1'),
         ],
-        external: <ExternalSavedAlbumEntry>[_externalAlbum('MPRE1')],
         saves: state(),
       );
 
-      expect(items, hasLength(2));
-      expect(items.first, isA<ExternalLibraryAlbum>());
-      expect(items.last, isA<CatalogLibraryAlbum>());
+      expect(items.map((LibraryAlbumItem i) => i.title).toList(), <String>[
+        'Disco al-2',
+        'Disco al-1',
+      ]);
+      expect(items.first.browseId, 'MPRE1');
     });
 
-    test('quitar un álbum externo lo saca de la lista al momento', () async {
+    test('quitar una copia la saca de la lista al momento', () async {
       await start();
       server.writeGate = Completer<void>().future;
 
-      unawaited(controller().unsaveExternalAlbum('MPRE1'));
+      unawaited(controller().unsaveAlbum('al-1'));
 
       expect(
         mergeLibraryAlbums(
-          catalog: const <SavedAlbumEntry>[],
-          external: <ExternalSavedAlbumEntry>[_externalAlbum('MPRE1')],
+          catalog: <SavedAlbumEntry>[_savedAlbum('al-1')],
           saves: state(),
         ),
         isEmpty,
@@ -420,54 +412,57 @@ void main() {
           .read(followedExternalArtistsControllerProvider.notifier)
           .reload();
       await container.read(savedAlbumsControllerProvider.notifier).reload();
-      await container
-          .read(savedExternalAlbumsControllerProvider.notifier)
-          .reload();
     }
 
-    test('si fallan las externas se pinta el catálogo con el error '
-        'a la vista', () async {
+    test('si fallan los artistas externos se pinta el catálogo con el error '
+        'a la vista, y los álbumes no se ven afectados', () async {
       await start();
       server.failExternalLists = true;
       await reloadAll();
 
-      for (final LibraryListStatus status in <LibraryListStatus>[
-        container.read(libraryArtistsStatusProvider),
-        container.read(libraryAlbumsStatusProvider),
-      ]) {
-        expect(status.hasLoaded, isTrue);
-        expect(status.error, LibrarySavesErrorCode.network);
-      }
+      final LibraryListStatus artists = container.read(
+        libraryArtistsStatusProvider,
+      );
+      expect(artists.hasLoaded, isTrue);
+      expect(artists.error, LibrarySavesErrorCode.network);
+      final LibraryListStatus albums = container.read(
+        libraryAlbumsStatusProvider,
+      );
+      expect(albums.hasLoaded, isTrue);
+      expect(albums.error, isNull);
     });
 
-    test('si falla el catálogo se pintan las externas con el error '
-        'a la vista', () async {
+    test('si falla el catálogo, los álbumes quedan sin nada que pintar y '
+        'con el error a la vista', () async {
       await start();
       server.failCatalogLists = true;
       await reloadAll();
 
-      for (final LibraryListStatus status in <LibraryListStatus>[
-        container.read(libraryArtistsStatusProvider),
-        container.read(libraryAlbumsStatusProvider),
-      ]) {
-        expect(status.hasLoaded, isTrue);
-        expect(status.error, LibrarySavesErrorCode.network);
-      }
+      final LibraryListStatus albums = container.read(
+        libraryAlbumsStatusProvider,
+      );
+      expect(albums.hasLoaded, isFalse);
+      expect(albums.error, LibrarySavesErrorCode.network);
+      // Los artistas siguen pintándose con lo externo.
+      final LibraryListStatus artists = container.read(
+        libraryArtistsStatusProvider,
+      );
+      expect(artists.hasLoaded, isTrue);
+      expect(artists.error, LibrarySavesErrorCode.network);
     });
 
-    test('si fallan las dos no hay nada que pintar: error completo', () async {
+    test('si fallan las dos mitades de artistas no hay nada que pintar: '
+        'error completo', () async {
       await start();
       server.failCatalogLists = true;
       server.failExternalLists = true;
       await reloadAll();
 
-      for (final LibraryListStatus status in <LibraryListStatus>[
-        container.read(libraryArtistsStatusProvider),
-        container.read(libraryAlbumsStatusProvider),
-      ]) {
-        expect(status.hasLoaded, isFalse);
-        expect(status.error, LibrarySavesErrorCode.network);
-      }
+      final LibraryListStatus artists = container.read(
+        libraryArtistsStatusProvider,
+      );
+      expect(artists.hasLoaded, isFalse);
+      expect(artists.error, LibrarySavesErrorCode.network);
     });
   });
 
@@ -477,28 +472,18 @@ void main() {
       server.externalArtistEntries = <ExternalFollowedArtistEntry>[
         for (int i = 0; i < 60; i++) _externalArtist('UC$i', 'N$i'),
       ];
-      server.externalAlbumEntries = <ExternalSavedAlbumEntry>[
-        _externalAlbum('MPRE1'),
-      ];
 
       await container
           .read(followedExternalArtistsControllerProvider.notifier)
-          .reload();
-      await container
-          .read(savedExternalAlbumsControllerProvider.notifier)
           .reload();
 
       expect(
         container.read(followedExternalArtistsControllerProvider).entries,
         hasLength(60),
       );
-      expect(
-        container.read(savedExternalAlbumsControllerProvider).entries,
-        hasLength(1),
-      );
       expect(container.read(libraryArtistsProvider), hasLength(60));
-      expect(container.read(libraryAlbumsProvider), hasLength(1));
-      // Los tres providers de catálogo existen y siguen vacíos.
+      expect(container.read(libraryAlbumsProvider), isEmpty);
+      // Los providers de catálogo existen y siguen vacíos.
       expect(
         container.read(followedArtistsControllerProvider).entries,
         isEmpty,

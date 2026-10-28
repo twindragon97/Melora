@@ -414,9 +414,6 @@ class _AlbumsState extends ConsumerState<_Albums> {
   void _reload() {
     if (mounted) {
       unawaited(ref.read(savedAlbumsControllerProvider.notifier).reload());
-      unawaited(
-        ref.read(savedExternalAlbumsControllerProvider.notifier).reload(),
-      );
     }
   }
 

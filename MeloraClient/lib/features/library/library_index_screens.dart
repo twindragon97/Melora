@@ -19,7 +19,6 @@ import '../../app/theme/app_typography.dart';
 import '../../app/theme/melora_shell.dart';
 import '../../data/api/library_saves_repository.dart'
     show
-        ExternalSavedAlbumEntry,
         FollowedArtistEntry,
         SavedAlbum,
         SavedAlbumEntry;
@@ -301,8 +300,7 @@ class _LibraryPlaylistsScreenState
   }
 }
 
-/// Tarjeta de Library → Albums (§7.13): el del catálogo abre su página; el
-/// externo, la página viva por `browse_id`, con el artista que dio el proveedor.
+/// Tarjeta de Library → Albums: una copia guardada; abre la página del álbum.
 Widget _albumCard(BuildContext context, LibraryAlbumItem item) {
   return AlbumCard(
     title: item.title,
@@ -315,14 +313,12 @@ Widget _albumCard(BuildContext context, LibraryAlbumItem item) {
   );
 }
 
-/// Con `browse_id` (copia del servidor de un álbum de YouTube Music, o atajo
-/// externo antiguo) abre la página externa; sin él, la del catálogo.
+/// Con `browse_id` (copia de un álbum de YouTube Music) abre la página externa;
+/// sin él, la del catálogo.
 String libraryAlbumRoute(LibraryAlbumItem item) => switch (item) {
   CatalogLibraryAlbum(:final SavedAlbumEntry entry) => savedAlbumRoute(
     entry.album,
   ),
-  ExternalLibraryAlbum(:final ExternalSavedAlbumEntry entry) =>
-    Routes.albumPageFromBrowseId(entry.album.browseId),
 };
 
 /// La regla vive aquí para que Library y los atajos de Home no se separen.
@@ -380,9 +376,6 @@ class _LibraryAlbumsScreenState extends ConsumerState<LibraryAlbumsScreen> {
   void _reload() {
     if (mounted) {
       unawaited(ref.read(savedAlbumsControllerProvider.notifier).reload());
-      unawaited(
-        ref.read(savedExternalAlbumsControllerProvider.notifier).reload(),
-      );
     }
   }
 

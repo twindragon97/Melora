@@ -31,20 +31,6 @@ class FollowedExternalArtistsState {
   final LibrarySavesErrorCode? error;
 }
 
-class SavedExternalAlbumsState {
-  const SavedExternalAlbumsState({
-    this.entries = const <ExternalSavedAlbumEntry>[],
-    this.hasLoaded = false,
-    this.isLoading = false,
-    this.error,
-  });
-
-  final List<ExternalSavedAlbumEntry> entries;
-  final bool hasLoaded;
-  final bool isLoading;
-  final LibrarySavesErrorCode? error;
-}
-
 class FollowedExternalArtistsController
     extends Notifier<FollowedExternalArtistsState> {
   /// Sube al cambiar de usuario y con cada relectura.
@@ -133,91 +119,6 @@ class FollowedExternalArtistsController
   }
 }
 
-class SavedExternalAlbumsController extends Notifier<SavedExternalAlbumsState> {
-  int _generation = 0;
-
-  @override
-  SavedExternalAlbumsState build() {
-    ref.onDispose(() => _generation++);
-    ref.listen<SessionState>(sessionControllerProvider, (
-      SessionState? previous,
-      SessionState next,
-    ) {
-      if (previous?.user?.id != next.user?.id) {
-        _generation++;
-        state = const SavedExternalAlbumsState();
-      }
-    });
-    return const SavedExternalAlbumsState();
-  }
-
-  Future<void> reload() async {
-    final String? baseUrl = ref.read(sessionControllerProvider).server?.url;
-    final int generation = ++_generation;
-    if (baseUrl == null) {
-      state = const SavedExternalAlbumsState(hasLoaded: true);
-      return;
-    }
-    final LibrarySavesRepository repository = ref.read(
-      librarySavesRepositoryProvider,
-    );
-    state = SavedExternalAlbumsState(
-      entries: state.entries,
-      hasLoaded: state.hasLoaded,
-      isLoading: true,
-    );
-    String? cursor;
-    bool isFirstPage = true;
-    final PageCursorGuard cursorGuard = PageCursorGuard();
-    do {
-      final ServerReadTicket ticket = ref
-          .read(librarySavesControllerProvider.notifier)
-          .beginServerRead();
-      final LibrarySavesResult<LibraryPage<ExternalSavedAlbumEntry>> result =
-          await repository.savedExternalAlbums(
-            baseUrl: baseUrl,
-            cursor: cursor,
-          );
-      if (!ref.mounted || generation != _generation) {
-        return;
-      }
-      switch (result) {
-        case LibrarySavesFailure(:final code):
-          state = SavedExternalAlbumsState(
-            entries: state.entries,
-            hasLoaded: state.hasLoaded,
-            error: code,
-          );
-          return;
-        case LibrarySavesSuccess(:final value):
-          ref
-              .read(artworkStoreProvider.notifier)
-              .mergeAll(artworksOfSavedExternalAlbums(value.items));
-          ref
-              .read(librarySavesControllerProvider.notifier)
-              .adoptServerSavedExternalAlbums(<String, bool>{
-                for (final ExternalSavedAlbumEntry entry in value.items)
-                  entry.album.browseId: true,
-              }, ticket);
-          final String? nextCursor = value.nextCursor;
-          final bool isStuck =
-              nextCursor != null && !cursorGuard.admits(nextCursor);
-          cursor = isStuck ? null : nextCursor;
-          state = SavedExternalAlbumsState(
-            entries: <ExternalSavedAlbumEntry>[
-              if (!isFirstPage) ...state.entries,
-              ...value.items,
-            ],
-            hasLoaded: true,
-            isLoading: cursor != null,
-            error: isStuck ? LibrarySavesErrorCode.invalidResponse : null,
-          );
-          isFirstPage = false;
-      }
-    } while (cursor != null);
-  }
-}
-
 final NotifierProvider<
   FollowedExternalArtistsController,
   FollowedExternalArtistsState
@@ -227,12 +128,6 @@ followedExternalArtistsControllerProvider =
       FollowedExternalArtistsController,
       FollowedExternalArtistsState
     >(FollowedExternalArtistsController.new);
-
-final NotifierProvider<SavedExternalAlbumsController, SavedExternalAlbumsState>
-savedExternalAlbumsControllerProvider =
-    NotifierProvider<SavedExternalAlbumsController, SavedExternalAlbumsState>(
-      SavedExternalAlbumsController.new,
-    );
 
 /// Una tarjeta de Library → Artists (D-205). [browseId] != null ⇒ abre la
 /// página viva de YouTube Music; si no, la del catálogo ([catalogArtistId]).
@@ -264,8 +159,7 @@ class LibraryArtistItem {
   bool get opensLivePage => browseId != null;
 }
 
-/// Una tarjeta de Library → Albums: del catálogo o externa (§7.13, sin
-/// deduplicar entre ambas).
+/// Una tarjeta de Library → Albums: una copia guardada en el servidor.
 sealed class LibraryAlbumItem {
   const LibraryAlbumItem(this.savedAt);
 
@@ -273,7 +167,7 @@ sealed class LibraryAlbumItem {
 
   String get title;
 
-  /// `null` si el proveedor no dio el artista de un álbum externo (§7.13).
+  /// `null` si la copia no trae artista.
   String? get artistName;
 
   /// `null` si la respuesta no trae `artwork`: iniciales.
@@ -297,24 +191,6 @@ class CatalogLibraryAlbum extends LibraryAlbumItem {
 
   @override
   String? get artistName => entry.album.primaryArtist.name;
-
-  @override
-  String? get artworkId => entry.album.artwork?.artworkId;
-}
-
-class ExternalLibraryAlbum extends LibraryAlbumItem {
-  ExternalLibraryAlbum(this.entry) : super(entry.savedAt);
-
-  final ExternalSavedAlbumEntry entry;
-
-  @override
-  String? get browseId => entry.album.browseId;
-
-  @override
-  String get title => entry.album.title;
-
-  @override
-  String? get artistName => entry.album.artistName;
 
   @override
   String? get artworkId => entry.album.artwork?.artworkId;
@@ -414,30 +290,6 @@ List<LibraryArtistItem> mergeLibraryArtists({
   return _newestFirst(items, (LibraryArtistItem item) => item.followedAt);
 }
 
-/// Álbumes del catálogo y externos juntos, el guardado más reciente primero.
-List<LibraryAlbumItem> mergeLibraryAlbums({
-  required List<SavedAlbumEntry> catalog,
-  required List<ExternalSavedAlbumEntry> external,
-  required LibrarySavesState saves,
-}) {
-  // Un álbum ya guardado como copia del servidor no se repite como atajo
-  // externo antiguo durante la transición.
-  final Set<String> copiedBrowseIds = <String>{
-    for (final SavedAlbumEntry entry in catalog)
-      if (entry.album.browseId != null) entry.album.browseId!,
-  };
-  final List<LibraryAlbumItem> items = <LibraryAlbumItem>[
-    for (final SavedAlbumEntry entry in catalog)
-      if (saves.savedAlbumOverrides[entry.album.id] != false)
-        CatalogLibraryAlbum(entry),
-    for (final ExternalSavedAlbumEntry entry in external)
-      if (!copiedBrowseIds.contains(entry.album.browseId) &&
-          saves.savedExternalAlbumOverrides[entry.album.browseId] != false)
-        ExternalLibraryAlbum(entry),
-  ];
-  return _newestFirst(items, (LibraryAlbumItem item) => item.savedAt);
-}
-
 /// `List.sort` no es estable: con fechas iguales el empate se resuelve por el
 /// orden recibido, para que las tarjetas no bailen entre reconstrucciones.
 List<T> _newestFirst<T>(List<T> items, DateTime Function(T item) dateOf) {
@@ -454,15 +306,6 @@ final Provider<List<LibraryArtistItem>> libraryArtistsProvider =
       (Ref ref) => mergeLibraryArtists(
         catalog: ref.watch(followedArtistsControllerProvider).entries,
         external: ref.watch(followedExternalArtistsControllerProvider).entries,
-        saves: ref.watch(librarySavesControllerProvider),
-      ),
-    );
-
-final Provider<List<LibraryAlbumItem>> libraryAlbumsProvider =
-    Provider<List<LibraryAlbumItem>>(
-      (Ref ref) => mergeLibraryAlbums(
-        catalog: ref.watch(savedAlbumsControllerProvider).entries,
-        external: ref.watch(savedExternalAlbumsControllerProvider).entries,
         saves: ref.watch(librarySavesControllerProvider),
       ),
     );
@@ -510,19 +353,32 @@ final Provider<LibraryListStatus> libraryArtistsStatusProvider =
       );
     });
 
+/// Álbumes guardados (copias del servidor), el guardado más reciente primero.
+List<LibraryAlbumItem> mergeLibraryAlbums({
+  required List<SavedAlbumEntry> catalog,
+  required LibrarySavesState saves,
+}) {
+  final List<LibraryAlbumItem> items = <LibraryAlbumItem>[
+    for (final SavedAlbumEntry entry in catalog)
+      if (saves.savedAlbumOverrides[entry.album.id] != false)
+        CatalogLibraryAlbum(entry),
+  ];
+  return _newestFirst(items, (LibraryAlbumItem item) => item.savedAt);
+}
+
+final Provider<List<LibraryAlbumItem>> libraryAlbumsProvider =
+    Provider<List<LibraryAlbumItem>>(
+      (Ref ref) => mergeLibraryAlbums(
+        catalog: ref.watch(savedAlbumsControllerProvider).entries,
+        saves: ref.watch(librarySavesControllerProvider),
+      ),
+    );
+
 final Provider<LibraryListStatus> libraryAlbumsStatusProvider =
     Provider<LibraryListStatus>((Ref ref) {
       final SavedAlbumsState catalog = ref.watch(savedAlbumsControllerProvider);
-      final SavedExternalAlbumsState external = ref.watch(
-        savedExternalAlbumsControllerProvider,
-      );
       return LibraryListStatus(
-        hasLoaded: _canPaintMergedList(
-          catalogLoaded: catalog.hasLoaded,
-          catalogError: catalog.error,
-          externalLoaded: external.hasLoaded,
-          externalError: external.error,
-        ),
-        error: catalog.error ?? external.error,
+        hasLoaded: catalog.hasLoaded,
+        error: catalog.error,
       );
     });
