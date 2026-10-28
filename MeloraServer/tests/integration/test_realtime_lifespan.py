@@ -19,7 +19,7 @@ _DEADLINE_SECONDS = 10.0
 
 def _payload(job_id: uuid.UUID, seq: int) -> str:
     return json.dumps(
-        {"j": str(job_id), "a": 1, "s": seq, "b": seq * 10, "t": None, "p": "fetching"},
+        {"j": str(job_id), "a": 1, "s": seq, "b": seq * 10, "t": None, "p": "fetching", "v": None},
         separators=(",", ":"),
     )
 
