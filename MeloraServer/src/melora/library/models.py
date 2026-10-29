@@ -5,7 +5,7 @@ from __future__ import annotations
 import uuid
 from dataclasses import dataclass
 from datetime import datetime
-from enum import Enum
+from enum import Enum, StrEnum
 
 
 @dataclass(frozen=True, slots=True)
@@ -70,3 +70,25 @@ class WriteOutcome:
     playlist: PlaylistSummary | None = None
     item_id: uuid.UUID | None = None
     position: int | None = None
+
+
+class PlaylistImportState(StrEnum):
+    """Estado del trabajo de importación (`CHECK` de la 0042, `_PLAYLIST_IMPORT_STATES`)."""
+
+    READING = "reading"
+    RESOLVING = "resolving"
+    FINISHED = "finished"
+    FAILED = "failed"
+
+
+class PlaylistImportFailure(StrEnum):
+    """Clase del fallo de una importación (`_PLAYLIST_IMPORT_FAILURES`, spec M20 §1.4)."""
+
+    NOT_FOUND = "not_found"
+    UNAVAILABLE = "unavailable"
+    PROVIDER_CHANGED = "provider_changed"
+    INCOMPLETE = "incomplete"
+    RATE_LIMITED = "rate_limited"
+    UPSTREAM_TIMEOUT = "upstream_timeout"
+    TOO_LARGE = "too_large"
+    INTERRUPTED = "interrupted"

@@ -63,6 +63,7 @@ from melora.acquisition.models import (
     SchedulerOutcome,
 )
 from melora.media.artwork_models import ArtworkKind, ArtworkPersistence, ArtworkState
+from melora.library.models import PlaylistImportFailure, PlaylistImportState
 from melora.playback.models import ListenContextKind
 from melora.matching.models import (
     Band,
@@ -113,6 +114,9 @@ _PINNED = (
     (ArtworkKind, "_ARTWORK_KINDS"),
     (ArtworkPersistence, "_ARTWORK_PERSISTENCE"),
     (ArtworkState, "_ARTWORK_STATES"),
+    # M20 S1. Importar de Spotify (`0042`).
+    (PlaylistImportState, "_PLAYLIST_IMPORT_STATES"),
+    (PlaylistImportFailure, "_PLAYLIST_IMPORT_FAILURES"),
 )
 
 

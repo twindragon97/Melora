@@ -41,6 +41,10 @@ class ResolutionState(StrEnum):
     porque el producto hace cosas distintas: uno reintenta, el otro pregunta.
     """
 
+    #: M20 (0042): el expediente de una fila de importación, creado antes de que el
+    #: resolvedor lo procese. No es un resultado: `resolve()` nunca lo devuelve.
+    QUEUED = "queued"
+
     #: Los cinco que devuelve `resolve()`.
     RESOLVED_AUTO = "resolved_auto"
     NEEDS_CHOICE = "needs_choice"

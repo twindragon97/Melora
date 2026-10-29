@@ -31,7 +31,7 @@ _CATALOG = "/api/v1/me/library/artists"
 _SUMMARY = "/api/v1/me/library/summary"
 
 _TRUNCATE = (
-    "TRUNCATE playlist_item, playlist, track_like, saved_album, followed_artist, "
+    "TRUNCATE playlist_item, playlist_import, playlist, track_like, saved_album, followed_artist, "
     "followed_external_artist, bulk_download_item, bulk_download_request, listen, job_event, job_attempt, "
     "job_requester, acquisition_job, match_candidate, match_resolution, demo_catalog_row, "
     "track_recording, track_asset, audio_asset, track_artist, artist_provider_ref, "
