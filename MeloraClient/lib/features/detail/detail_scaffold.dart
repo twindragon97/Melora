@@ -64,6 +64,7 @@ import '../search/external_track_item.dart';
 import 'bulk_download_action.dart';
 import 'detail_desktop.dart';
 import 'playlist_sort_bar.dart';
+import 'unresolved_playlist_rows.dart';
 
 /// Construye la `TrackList` de una pantalla de detalle con el contexto del
 /// usuario actual ya aplicado.
@@ -201,8 +202,20 @@ class DetailScaffold extends ConsumerWidget {
     this.rowKeys,
     this.viewSortPlaylistId,
     this.onReorderRows,
+    this.metaExtra,
+    this.unresolvedSlots = const <UnresolvedRowSlot>[],
+    this.onPickUnresolved,
+    this.onRemoveUnresolved,
     super.key,
   });
+
+  /// Bajo el meta del hero (la marca de origen de una playlist importada).
+  final Widget? metaExtra;
+
+  /// Filas sin pista de una playlist importada, con su sitio (m20 §4.4).
+  final List<UnresolvedRowSlot> unresolvedSlots;
+  final ValueChanged<UnresolvedPlaylistItem>? onPickUnresolved;
+  final ValueChanged<UnresolvedPlaylistItem>? onRemoveUnresolved;
 
   final TrackList list;
 
@@ -325,6 +338,10 @@ class DetailScaffold extends ConsumerWidget {
         rowKeys: rowKeys,
         viewSortPlaylistId: viewSortPlaylistId,
         onReorderRows: onReorderRows,
+        metaExtra: metaExtra,
+        unresolvedSlots: unresolvedSlots,
+        onPickUnresolved: onPickUnresolved,
+        onRemoveUnresolved: onRemoveUnresolved,
       );
     }
     final PlaybackSessionState playback = ref.watch(playbackControllerProvider);
@@ -373,6 +390,7 @@ class DetailScaffold extends ConsumerWidget {
             kicker: kicker,
             title: list.title,
             meta: meta,
+            metaExtra: metaExtra,
             buttons: <Widget>[
               if (showPlaybackButtons) ...<Widget>[
                 Expanded(
@@ -415,7 +433,9 @@ class DetailScaffold extends ConsumerWidget {
             section,
             const SizedBox(height: 20),
           ],
-          if (list.items.isEmpty && emptyMessage != null)
+          if (list.items.isEmpty &&
+              unresolvedSlots.isEmpty &&
+              emptyMessage != null)
             Padding(
               padding: const EdgeInsets.only(top: 36),
               child: EmptyState(
@@ -431,52 +451,76 @@ class DetailScaffold extends ConsumerWidget {
                 children: <Widget>[
                   if (viewSortPlaylistId != null)
                     PlaylistSortBar(playlistId: viewSortPlaylistId!),
-                  for (final (int i, TrackListItem item) in list.items.indexed)
-                    Padding(
-                      key: rowKeys?[i],
-                      padding: const EdgeInsets.only(bottom: 2),
-                      child: inertTrackIds.contains(item.track.id)
-                          ? _externalRow(context, ref, item)
-                          : RotationHighlight(
-                              highlightKey: item.track.id,
-                              borderRadius: 14,
-                              child: TrackRow(
-                                item: item,
-                                isNowPlaying:
-                                    item.track.id == playback.currentTrackId,
-                                isPlaying: playback.isPlayingTrackId(
-                                  item.track.id,
-                                ),
-                                subtitle: rowSubtitle?.call(item.track),
-                                showDisabledDownloadScaffold:
-                                    showDisabledDownloadScaffold,
-                                onTap: () => handleTrackAction(
-                                  context,
-                                  ref,
-                                  item,
-                                  TrackAction.play,
-                                  playbackContext: playbackContext,
-                                  bulkId: list.activeBulkId,
-                                ),
-                                onAction: (TrackAction action) =>
-                                    handleTrackAction(
-                                      context,
-                                      ref,
-                                      item,
-                                      action,
-                                      playbackContext: playbackContext,
-                                      bulkId: list.activeBulkId,
+                  for (final MergedRow merged in mergeRows(
+                    list.items.length,
+                    unresolvedSlots,
+                  ))
+                    if (merged.unresolved case final UnresolvedPlaylistItem gap)
+                      Padding(
+                        key: ValueKey<String>('unresolved-${gap.itemId}'),
+                        padding: const EdgeInsets.only(bottom: 2),
+                        child: UnresolvedPlaylistRow(
+                          item: gap,
+                          shell: MeloraShell.mobile,
+                          onPick: () => onPickUnresolved?.call(gap),
+                          onRemove: onRemoveUnresolved == null
+                              ? null
+                              : () => onRemoveUnresolved!(gap),
+                        ),
+                      )
+                    else
+                      Builder(
+                        key: rowKeys?[merged.trackIndex!],
+                        builder: (BuildContext _) {
+                          final TrackListItem item =
+                              list.items[merged.trackIndex!];
+                          return Padding(
+                            padding: const EdgeInsets.only(bottom: 2),
+                            child: inertTrackIds.contains(item.track.id)
+                                ? _externalRow(context, ref, item)
+                                : RotationHighlight(
+                                    highlightKey: item.track.id,
+                                    borderRadius: 14,
+                                    child: TrackRow(
+                                      item: item,
+                                      isNowPlaying:
+                                          item.track.id ==
+                                          playback.currentTrackId,
+                                      isPlaying: playback.isPlayingTrackId(
+                                        item.track.id,
+                                      ),
+                                      subtitle: rowSubtitle?.call(item.track),
+                                      showDisabledDownloadScaffold:
+                                          showDisabledDownloadScaffold,
+                                      onTap: () => handleTrackAction(
+                                        context,
+                                        ref,
+                                        item,
+                                        TrackAction.play,
+                                        playbackContext: playbackContext,
+                                        bulkId: list.activeBulkId,
+                                      ),
+                                      onAction: (TrackAction action) =>
+                                          handleTrackAction(
+                                            context,
+                                            ref,
+                                            item,
+                                            action,
+                                            playbackContext: playbackContext,
+                                            bulkId: list.activeBulkId,
+                                          ),
+                                      onLongPress: () => showTrackActionSheet(
+                                        context,
+                                        ref,
+                                        item,
+                                        playbackContext: playbackContext,
+                                        bulkId: list.activeBulkId,
+                                      ),
                                     ),
-                                onLongPress: () => showTrackActionSheet(
-                                  context,
-                                  ref,
-                                  item,
-                                  playbackContext: playbackContext,
-                                  bulkId: list.activeBulkId,
-                                ),
-                              ),
-                            ),
-                    ),
+                                  ),
+                          );
+                        },
+                      ),
                 ],
               ),
             ),
@@ -499,9 +543,11 @@ class _Hero extends StatelessWidget {
     required this.kicker,
     required this.title,
     required this.meta,
+    required this.metaExtra,
     required this.buttons,
   });
 
+  final Widget? metaExtra;
   final double topInset;
   final Color tint;
   final Widget cover;
@@ -566,6 +612,10 @@ class _Hero extends StatelessWidget {
                           meta,
                           style: AppTypography.caption.copyWith(height: 1.45),
                         ),
+                        if (metaExtra != null) ...<Widget>[
+                          const SizedBox(height: 4),
+                          metaExtra!,
+                        ],
                       ],
                     ),
                   ),

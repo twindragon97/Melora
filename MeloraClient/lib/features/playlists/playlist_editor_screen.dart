@@ -374,11 +374,13 @@ class _PlaylistEditScreenState extends ConsumerState<PlaylistEditScreen> {
     int oldIndex,
     int newIndex,
     List<PlaylistEntry> items,
+    List<UnresolvedPlaylistItem> unresolved,
   ) async {
     await reorderPlaylistItem(
       ref,
       playlistId: widget.playlistId,
       items: items,
+      unresolved: unresolved,
       oldIndex: oldIndex,
       newIndex: newIndex,
     );
@@ -503,8 +505,15 @@ class _PlaylistEditScreenState extends ConsumerState<PlaylistEditScreen> {
               padding: const EdgeInsets.symmetric(horizontal: pageSideGap),
               sliver: SliverReorderableList(
                 itemCount: items.length,
-                onReorder: (int oldIndex, int newIndex) =>
-                    unawaited(_move(oldIndex, newIndex, items)),
+                onReorder: (int oldIndex, int newIndex) => unawaited(
+                  _move(
+                    oldIndex,
+                    newIndex,
+                    items,
+                    loaded?.detail?.unresolvedItems ??
+                        const <UnresolvedPlaylistItem>[],
+                  ),
+                ),
                 itemBuilder: (BuildContext context, int index) {
                   final PlaylistEntry entry = items[index];
                   return _EditorRow(

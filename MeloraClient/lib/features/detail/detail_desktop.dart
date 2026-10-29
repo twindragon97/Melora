@@ -16,6 +16,7 @@ import '../../app/theme/app_colors.dart';
 import '../../app/theme/app_gradients.dart';
 import '../../app/theme/app_typography.dart';
 import '../../app/theme/melora_shell.dart';
+import '../../data/api/playlists_repository.dart' show UnresolvedPlaylistItem;
 import '../../domain/artwork.dart';
 import '../../domain/playback_context.dart';
 import '../../domain/track.dart';
@@ -35,6 +36,7 @@ import 'bulk_download_action.dart';
 import 'desktop_track_menu.dart';
 import 'detail_scaffold.dart';
 import 'playlist_sort_bar.dart';
+import 'unresolved_playlist_rows.dart';
 
 class DesktopDetailView extends ConsumerWidget {
   const DesktopDetailView({
@@ -60,8 +62,18 @@ class DesktopDetailView extends ConsumerWidget {
     this.rowKeys,
     this.viewSortPlaylistId,
     this.onReorderRows,
+    this.metaExtra,
+    this.unresolvedSlots = const <UnresolvedRowSlot>[],
+    this.onPickUnresolved,
+    this.onRemoveUnresolved,
     super.key,
   });
+
+  /// Ver `DetailScaffold.metaExtra` y las filas sin pista.
+  final Widget? metaExtra;
+  final List<UnresolvedRowSlot> unresolvedSlots;
+  final ValueChanged<UnresolvedPlaylistItem>? onPickUnresolved;
+  final ValueChanged<UnresolvedPlaylistItem>? onRemoveUnresolved;
 
   /// Ver `DetailScaffold.onReorderRows`.
   final ReorderCallback? onReorderRows;
@@ -141,17 +153,18 @@ class DesktopDetailView extends ConsumerWidget {
     BuildContext context,
     WidgetRef ref,
     PlaybackSessionState playback,
-    int i,
-  ) {
+    int i, {
+    required int number,
+  }) {
     final TrackListItem item = list.items[i];
     if (inertTrackIds.contains(item.track.id)) {
-      return _externalRow(context, ref, i, item);
+      return _externalRow(context, ref, number - 1, item);
     }
     return RotationHighlight(
       highlightKey: item.track.id,
       borderRadius: 11,
       child: TrackTableRow(
-        index: i + 1,
+        index: number,
         item: item,
         isNowPlaying: item.track.id == playback.currentTrackId,
         isPlaying: playback.isPlayingTrackId(item.track.id),
@@ -184,11 +197,45 @@ class DesktopDetailView extends ConsumerWidget {
     );
   }
 
+  Key? _keyOf(MergedRow row) {
+    final UnresolvedPlaylistItem? gap = row.unresolved;
+    if (gap != null) {
+      return ValueKey<String>('unresolved-${gap.itemId}');
+    }
+    return rowKeys?[row.trackIndex!];
+  }
+
+  Widget _mergedRow(
+    BuildContext context,
+    WidgetRef ref,
+    PlaybackSessionState playback,
+    List<MergedRow> merged,
+    int m,
+  ) {
+    final UnresolvedPlaylistItem? gap = merged[m].unresolved;
+    if (gap == null) {
+      return _row(context, ref, playback, merged[m].trackIndex!, number: m + 1);
+    }
+    return UnresolvedPlaylistRow(
+      item: gap,
+      shell: MeloraShell.desktop,
+      index: m + 1,
+      onPick: () => onPickUnresolved?.call(gap),
+      onRemove: onRemoveUnresolved == null
+          ? null
+          : () => onRemoveUnresolved!(gap),
+    );
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final PlaybackSessionState playback = ref.watch(playbackControllerProvider);
     final String gradientKey =
         coverGradientKey ?? coverArtwork?.placeholderGradient ?? 'mix';
+    final List<MergedRow> merged = mergeRows(
+      list.items.length,
+      unresolvedSlots,
+    );
 
     return ListView(
       children: <Widget>[
@@ -227,6 +274,7 @@ class DesktopDetailView extends ConsumerWidget {
           kicker: kicker,
           title: list.title,
           meta: meta,
+          metaExtra: metaExtra,
           buttons: <Widget>[
             if (showPlaybackButtons) ...<Widget>[
               _PlayButton(
@@ -268,7 +316,9 @@ class DesktopDetailView extends ConsumerWidget {
                 section,
                 const SizedBox(height: 22),
               ],
-              if (list.items.isEmpty && emptyMessage != null)
+              if (list.items.isEmpty &&
+                  unresolvedSlots.isEmpty &&
+                  emptyMessage != null)
                 Padding(
                   padding: const EdgeInsets.only(top: 36),
                   child: EmptyState(
@@ -301,24 +351,33 @@ class DesktopDetailView extends ConsumerWidget {
                     shrinkWrap: true,
                     physics: const NeverScrollableScrollPhysics(),
                     buildDefaultDragHandles: false,
-                    itemCount: list.items.length,
+                    itemCount: merged.length,
                     onReorder: onReorderRows!,
-                    itemBuilder: (BuildContext context, int i) =>
+                    itemBuilder: (BuildContext context, int m) =>
                         ReorderableDragStartListener(
-                          key: rowKeys?[i],
-                          index: i,
+                          key: _keyOf(merged[m]),
+                          index: m,
+                          // Una fila sin pista no se arrastra (no hay nada que
+                          // mover a mano), pero sí cuenta en los índices.
+                          enabled: merged[m].unresolved == null,
                           child: Padding(
                             padding: const EdgeInsets.only(bottom: 2),
-                            child: _row(context, ref, playback, i),
+                            child: _mergedRow(
+                              context,
+                              ref,
+                              playback,
+                              merged,
+                              m,
+                            ),
                           ),
                         ),
                   )
                 else
-                  for (int i = 0; i < list.items.length; i++)
+                  for (int m = 0; m < merged.length; m++)
                     Padding(
-                      key: rowKeys?[i],
+                      key: _keyOf(merged[m]),
                       padding: const EdgeInsets.only(bottom: 2),
-                      child: _row(context, ref, playback, i),
+                      child: _mergedRow(context, ref, playback, merged, m),
                     ),
               ],
               for (final Widget section in extraSections) ...<Widget>[
@@ -341,9 +400,11 @@ class _Hero extends StatelessWidget {
     required this.kicker,
     required this.title,
     required this.meta,
+    required this.metaExtra,
     required this.buttons,
   });
 
+  final Widget? metaExtra;
   final Color tint;
   final Widget cover;
   final String kicker;
@@ -409,6 +470,10 @@ class _Hero extends StatelessWidget {
                       meta,
                       style: AppTypography.caption.copyWith(fontSize: 13.5),
                     ),
+                    if (metaExtra != null) ...<Widget>[
+                      const SizedBox(height: 6),
+                      metaExtra!,
+                    ],
                     if (buttons.isNotEmpty) ...<Widget>[
                       const SizedBox(height: 18),
                       Wrap(spacing: 10, runSpacing: 10, children: buttons),

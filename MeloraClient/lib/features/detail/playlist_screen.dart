@@ -35,13 +35,17 @@ import '../../state/playlists_controller.dart';
 import '../../state/playlist_view_sort.dart';
 import '../../state/server_catalog_controller.dart';
 import '../../state/session_controller.dart';
+import '../../state/toast_controller.dart';
 import '../../ui/empty_state.dart';
 import '../../ui/strings/app_strings.dart';
 import '../downloads/download_row_overlay.dart';
+import '../downloads/needs_pick_screen.dart'
+    show showNeedsPickSheetForResolution;
 import '../downloads/list_header_refresh.dart';
 import '../playlists/reorder_playlist_item.dart';
 import 'detail_meta.dart';
 import 'detail_scaffold.dart';
+import 'unresolved_playlist_rows.dart';
 
 class PlaylistScreen extends ConsumerStatefulWidget {
   const PlaylistScreen({required this.playlistId, super.key});
@@ -114,6 +118,32 @@ class _PlaylistScreenState extends ConsumerState<PlaylistScreen> {
         .openDetail(widget.playlistId);
   }
 
+  /// «Needs your pick»: la hoja de elección de la resolución. Al cerrarse se
+  /// relee el detalle, porque elegir cambia la fila en el servidor.
+  Future<void> _pick(UnresolvedPlaylistItem gap) async {
+    await showNeedsPickSheetForResolution(
+      context,
+      ref,
+      resolutionId: gap.resolutionId,
+      trackId: null,
+      variantKey: null,
+    );
+    if (mounted) {
+      _open();
+    }
+  }
+
+  Future<void> _remove(UnresolvedPlaylistItem gap) async {
+    final ToastController toast = ref.read(toastControllerProvider.notifier);
+    final PlaylistsErrorCode? failure = await _playlistsController.removeItem(
+      widget.playlistId,
+      gap.itemId,
+    );
+    if (failure != null) {
+      toast.show(AppStrings.playlistActionFailed);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final PlaylistDetailState? loaded = ref.watch(
@@ -173,6 +203,14 @@ class _PlaylistScreenState extends ConsumerState<PlaylistScreen> {
       activeBulk: detail.activeBulk,
     );
 
+    final bool isSavedOrder = viewSort == PlaylistViewSort.saved;
+    final List<UnresolvedRowSlot> unresolvedSlots = unresolvedSlotsFor(
+      shown: shownEntries,
+      unresolved: detail.unresolvedItems,
+      isSavedOrder: isSavedOrder,
+    );
+    final String? originLink = spotifyPlaylistLink(playlist.origin);
+
     final String? description = playlist.description;
     final String counts = <String>[
       owner,
@@ -180,6 +218,8 @@ class _PlaylistScreenState extends ConsumerState<PlaylistScreen> {
         trackCount: playlist.trackCount,
         totalSeconds: (detail.totalDurationMs / 1000).round(),
       ),
+      if (playlist.unresolvedCount > 0)
+        AppStrings.playlistPendingCount(playlist.unresolvedCount),
     ].where((String part) => part.isNotEmpty).join(' · ');
 
     return DetailScaffold(
@@ -198,7 +238,11 @@ class _PlaylistScreenState extends ConsumerState<PlaylistScreen> {
       viewSortPlaylistId: playlist.id,
       // Arrastrar (escritorio) sólo en el orden guardado: con otra vista los
       // índices de la tabla no son los del servidor (M9 C11, como Spotify).
-      onReorderRows: viewSort == PlaylistViewSort.saved
+      // Con filas sin pista la tabla cuenta todas las filas, igual que el
+      // servidor (m20 §1.5): los índices ya son los suyos.
+      onReorderRows: !isSavedOrder
+          ? null
+          : unresolvedSlots.isEmpty
           ? (int oldIndex, int newIndex) => unawaited(
               reorderPlaylistItem(
                 ref,
@@ -208,7 +252,29 @@ class _PlaylistScreenState extends ConsumerState<PlaylistScreen> {
                 newIndex: newIndex,
               ),
             )
-          : null,
+          : (int oldIndex, int newIndex) => unawaited(
+              reorderPlaylistRow(
+                ref,
+                playlistId: playlist.id,
+                rowItemIds: <String>[
+                  for (final MergedRow row in mergeRows(
+                    shownEntries.length,
+                    unresolvedSlots,
+                  ))
+                    row.unresolved?.itemId ??
+                        shownEntries[row.trackIndex!].itemId,
+                ],
+                oldIndex: oldIndex,
+                newIndex: newIndex,
+              ),
+            ),
+      metaExtra: originLink == null
+          ? null
+          : ImportedFromSpotifyMark(link: originLink),
+      unresolvedSlots: unresolvedSlots,
+      onPickUnresolved: (UnresolvedPlaylistItem gap) => unawaited(_pick(gap)),
+      onRemoveUnresolved: (UnresolvedPlaylistItem gap) =>
+          unawaited(_remove(gap)),
       rowKeys: <Key>[
         for (final PlaylistEntry entry in shownEntries)
           ValueKey<String>(entry.itemId),

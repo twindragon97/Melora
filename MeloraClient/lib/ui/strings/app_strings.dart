@@ -426,7 +426,16 @@ abstract final class AppStrings {
   /// "Playing from" de una cola con contexto Liked Songs (M10 D-196).
   static const String playingFromLikedSongs = 'Liked Songs';
   static const String detailKindImportedPlaylist = 'Imported playlist';
-  static String detailMinutes(int minutes) => '$minutes min';
+
+  /// M20 C4 (m20 §4.4): marca bajo el título de una playlist importada.
+  static const String playlistImportedFromSpotify = 'Imported from Spotify';
+  static const String playlistOriginLinkCopied = 'Spotify link copied';
+  static String playlistPendingCount(int count) => '$count pending';
+  static const String unresolvedLookingForIt = 'Looking for it…';
+  static const String unresolvedNeedsPick = 'Needs your pick';
+  static const String unresolvedNotFound = 'Not found';
+  static const String unresolvedMenuTooltip = 'More';
+  static const String unresolvedRemoveFromPlaylist = 'Remove from playlist';  static String detailMinutes(int minutes) => '$minutes min';
   static String artistAlbumCount(int count) =>
       count == 1 ? '1 album' : '$count albums';
   static String mixMadeFor(String name) => 'Made for $name';
