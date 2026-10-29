@@ -4513,3 +4513,24 @@ siguiente milestone lo decide el owner.
 Tras cerrar M20, el owner elige **M21** (vincular la cuenta de Last.fm), la recomendación: abre M22 (scrobbling y
 sincronizar «Me gusta») y M23 (mixes). Primer paso: inventario de lo que piden los prototipos y de lo ya decidido, y
 re-verificar el protocolo de autenticación de Last.fm (no es OAuth 2.0; CLAUDE.md) antes de aclarar con el owner.
+
+### D-288 · M21, alcance decidido (2026-10-29, decidida)
+
+Sobre `docs/discovery/m21-lastfm-link-inventory.md` y `docs/research/lastfm-link-2026-10.md`, el owner elige todas las
+recomendaciones:
+1. **Espera de la vinculación en la misma tarjeta**: «Esperando a que autorices en Last.fm…» con «Ya he autorizado»,
+   «Abrir otra vez» y «Cancelar»; pasa sola a «Vinculado como <usuario>» (P1).
+2. **Ventajas como «Coming soon»**: scrobbling, loved y recomendaciones atenuadas hasta M22/M23; «Recently scrobbled»
+   oculto hasta M22 (P2).
+3. **Vuelta por tiempo real**: el *callback* llega al servidor, que termina la vinculación y avisa a la app por SSE; sin
+   *deep link* en M21 (P4).
+4. **Servidor sin clave de Last.fm**: botón desactivado con explicación; a Owner/Admin se le dice dónde configurarla (P5).
+5. **`url_launcher`** se añade para abrir el navegador del sistema (con su ADR). La marca «Imported from Spotify» sigue
+   copiando el enlace (D-285) salvo que el owner diga otra cosa.
+6. **Una cuenta de Last.fm por usuario de Melora y servidor**: si ya está vinculada a otro usuario del mismo servidor,
+   se avisa y no se vincula (P6).
+7. **Desvincular con confirmación** y el texto de D-66, con enlace a la página de aplicaciones de Last.fm (P7).
+8. **Atribución «Powered by Last.fm»** con enlace, hasta que M22/M23 muestren datos suyos (P3).
+Decisiones técnicas pendientes del arquitecto (ADR): dónde viven `api_key`/`shared_secret` en M21 (variables de entorno
+o configuración cifrada), cifrado AEAD de campos (primer uso), *callback* público (revisar ADR-0011 §6) y URL pública de
+la instancia para el `cb`.
