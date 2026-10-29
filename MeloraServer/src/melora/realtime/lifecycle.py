@@ -28,6 +28,7 @@ from melora.media.artwork_interest import ArtworkInterest
 from melora.media.artwork_refs import ArtworkRefs
 from melora.library import playlist_import_store
 from melora.realtime.listener import (
+    AccountLinkChange,
     ImportChange,
     ProgressNotice,
     RealtimeListener,
@@ -115,6 +116,22 @@ def build_realtime_runtime(
             for row in rows
         ]
 
+    async def read_account_links(
+        notices: list[tuple[uuid.UUID, str]],
+    ) -> list[AccountLinkChange]:
+        # Un NOTIFY no está autenticado: sólo se entrega a usuarios que existen.
+        async with engine.connect() as connection:
+            result = await connection.execute(
+                text("SELECT id FROM app_user WHERE id = ANY(CAST(:user_ids AS uuid[]))"),
+                {"user_ids": [str(user_id) for user_id, _ in notices]},
+            )
+            existing = {row[0] for row in result}
+        return [
+            AccountLinkChange(user_id=user_id, state=state)
+            for user_id, state in notices
+            if user_id in existing
+        ]
+
     artwork_refs = ArtworkRefs(engine)
     listener = RealtimeListener(
         connect=lambda: connect_with_app_role(settings),
@@ -125,10 +142,12 @@ def build_realtime_runtime(
         read_artwork_aliases=artwork_refs.aliases_of,
         artwork_interest=artwork_interest,
         read_imports=read_imports,
+        read_account_links=read_account_links,
     )
     if hubs is not None:
         listener.set_artwork_sink(hubs.notify_artwork_changes)
         listener.set_import_sink(hubs.notify_import_changes)
+        listener.set_account_link_sink(hubs.notify_account_link_changes)
     return RealtimeRuntime(
         artwork_interest=artwork_interest,
         enabled=enabled,

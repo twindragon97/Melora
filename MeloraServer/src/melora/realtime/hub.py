@@ -54,7 +54,7 @@ from melora.acquisition.models import JobPhase, JobState
 from melora.acquisition.progress_projection import project_job_progress
 from melora.realtime.downloads_delta import RowBody, RowKey, compute_delta
 from melora.media.artwork_interest import ArtworkInterest
-from melora.realtime.listener import ArtworkChange, ImportChange, ProgressNotice
+from melora.realtime.listener import AccountLinkChange, ArtworkChange, ImportChange, ProgressNotice
 
 logger = logging.getLogger(__name__)
 
@@ -81,6 +81,10 @@ ARTWORK_CHANGED = "artwork.changed"
 #: Aviso de que una importación de playlist cambió (spec m20 §1.9): sólo ids y estado, el
 #: cliente relee con su sesión. Efímero como `artwork.changed`; al reconectar relee `?active=true`.
 PLAYLIST_IMPORT_CHANGED = "playlist_import.changed"
+#: Aviso de que la vinculación de una cuenta externa cambió (spec m21 §2.8). Sin datos de la
+#: cuenta: `state` es una pista y el cliente relee. Efímero; al reconectar el cliente relee.
+ACCOUNT_LINK_CHANGED = "account.link_changed"
+ACCOUNT_LINK_PROVIDER_LASTFM = "lastfm"
 
 Clock = Callable[[], float]
 Sleep = Callable[[float], Awaitable[None]]
@@ -615,6 +619,19 @@ class HubRegistry:
                         "playlist_id": None if change.playlist_id is None else str(change.playlist_id),
                         "state": change.state,
                     },
+                )
+            )
+
+    def notify_account_link_changes(self, changes: Sequence[AccountLinkChange]) -> None:
+        """Sólo a los streams del dueño; sin streams abiertos se descarta (el cliente relee)."""
+        for change in changes:
+            hub = self._hubs.get(change.user_id)
+            if hub is None:
+                continue
+            hub.deliver_event(
+                HubEvent(
+                    type=ACCOUNT_LINK_CHANGED,
+                    data={"provider": ACCOUNT_LINK_PROVIDER_LASTFM, "state": change.state},
                 )
             )
 

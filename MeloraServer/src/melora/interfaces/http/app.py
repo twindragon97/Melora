@@ -186,6 +186,7 @@ from melora.media.artwork_states import ArtworkStates
 from melora.media.playable_assets import PlayableAssets
 from melora.platform.config import load_lastfm_credentials, load_public_url
 from melora.lastfm.link_service import LastFmLinkService, lastfm_server_features
+from melora.lastfm.link_notify import build_link_announcer
 from melora.lastfm.link_store import LastFmLinkStore
 from melora.interfaces.http.routes.lastfm_link import (
     CONFIRM_RATE_LIMIT_PER_MINUTE,
@@ -689,6 +690,7 @@ def create_app(
         load_lastfm_credentials,
         load_public_url,
         lambda credentials, public_url: LastFmClient(credentials, lastfm_http_client, public_url),
+        on_changed=build_link_announcer(app_engine),
     )
     app.include_router(
         build_lastfm_link_router(

@@ -36,6 +36,7 @@ from melora.audit.retention import PurgeResult, purge_expired_entries
 from melora.data.engine import create_worker_engine
 from melora.data.schema_version import code_head_revision, database_schema_version
 from melora.lastfm.link_service import LastFmLinkService
+from melora.lastfm.link_notify import build_link_announcer
 from melora.lastfm.link_store import LastFmLinkStore
 from melora.platform.config import (
     Settings,
@@ -192,7 +193,12 @@ def _lastfm_poll_loops(
         load_public_url,
         lambda creds, url: LastFmClient(creds, http_client, url),
     )
-    poller = LinkPoller(store, service, LastFmClient(credentials, http_client, public_url))
+    poller = LinkPoller(
+        store,
+        service,
+        LastFmClient(credentials, http_client, public_url),
+        on_changed=build_link_announcer(engine),
+    )
     return [run_link_poll_loop(stop_event, run_turn=poller.run_turn)]
 
 

@@ -31,6 +31,7 @@ from melora.media.artwork_interest import ArtworkInterest
 from melora.media.artwork_notify import ARTWORK_CHANNEL
 from melora.media.artwork_refs import ArtworkRef
 from melora.media.artwork_states import WireArtworkState
+from melora.lastfm.link_notify import ACCOUNT_LINKS_CHANNEL, LINK_EVENT_STATES
 from melora.library.playlist_import_notify import IMPORTS_CHANNEL
 from melora.platform.config import Settings
 
@@ -47,6 +48,10 @@ IMPORT_BATCH_SECONDS = 2.0
 MAX_PENDING_IMPORTS = 1000
 MAX_IMPORT_PAYLOAD_BYTES = 200
 _CANONICAL_UUID_LENGTH = 36
+# Avisos de vinculación de cuenta (M21 S8): una ráfaga de un mismo usuario se funde en el último.
+ACCOUNT_LINK_BATCH_SECONDS = 0.5
+MAX_PENDING_ACCOUNT_LINKS = 1000
+MAX_ACCOUNT_LINK_PAYLOAD_BYTES = 120
 
 DOWNLOADS_CHANNEL = "melora_downloads"
 PROGRESS_CHANNEL = "melora_progress"
@@ -70,6 +75,7 @@ _INVALID_LOG_INTERVAL_SECONDS = 60.0
 
 _PROGRESS_KEYS = frozenset({"j", "a", "s", "b", "t", "p", "v"})
 _IMPORT_KEYS = frozenset({"user_id", "import_id"})
+_ACCOUNT_LINK_KEYS = frozenset({"user_id", "state"})
 
 
 @dataclass(frozen=True)
@@ -105,6 +111,41 @@ class ImportChange:
     import_id: uuid.UUID
     playlist_id: uuid.UUID | None
     state: str
+
+
+@dataclass(frozen=True)
+class AccountLinkChange:
+    """Un usuario cuya vinculación de cuenta cambió, ya comprobado que existe.
+
+    `state` es sólo la pista del aviso; no lleva datos de la cuenta externa.
+    """
+
+    user_id: uuid.UUID
+    state: str
+
+
+def parse_account_link_payload(payload: object) -> tuple[uuid.UUID, str] | None:
+    """`(user_id, state)` de un aviso de `melora_account_links`, o `None`.
+
+    No se confía en él: sólo decide a qué usuario avisar, y la relectura exige que exista.
+    """
+    if type(payload) is not str or len(payload) > MAX_ACCOUNT_LINK_PAYLOAD_BYTES:
+        return None
+    try:
+        decoded = json.loads(
+            payload,
+            object_pairs_hook=_reject_duplicate_keys,
+            parse_constant=_reject_constant,
+        )
+    except (ValueError, RecursionError):
+        return None
+    if type(decoded) is not dict or decoded.keys() != _ACCOUNT_LINK_KEYS:
+        return None
+    user_id = _canonical_uuid(decoded["user_id"])
+    state = decoded["state"]
+    if user_id is None or type(state) is not str or state not in LINK_EVENT_STATES:
+        return None
+    return user_id, state
 
 
 def _canonical_uuid(value: object) -> uuid.UUID | None:
@@ -294,6 +335,13 @@ class RealtimeListener:
         on_import_changes: Callable[[list[ImportChange]], None] | None = None,
         import_batch_seconds: float = IMPORT_BATCH_SECONDS,
         import_sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+        read_account_links: Callable[
+            [list[tuple[uuid.UUID, str]]], Awaitable[list[AccountLinkChange]]
+        ]
+        | None = None,
+        on_account_link_changes: Callable[[list[AccountLinkChange]], None] | None = None,
+        account_link_batch_seconds: float = ACCOUNT_LINK_BATCH_SECONDS,
+        account_link_sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
     ) -> None:
         """`read_artwork_aliases` y `artwork_interest` van juntos: sin los dos no se expande."""
         self._read_artwork = read_artwork
@@ -309,6 +357,12 @@ class RealtimeListener:
         self._import_sleep = import_sleep
         self._pending_imports: dict[tuple[uuid.UUID, uuid.UUID], None] = {}
         self._import_wakeup = asyncio.Event()
+        self._read_account_links = read_account_links
+        self._on_account_link_changes = on_account_link_changes
+        self._account_link_batch_seconds = account_link_batch_seconds
+        self._account_link_sleep = account_link_sleep
+        self._pending_account_links: dict[uuid.UUID, str] = {}
+        self._account_link_wakeup = asyncio.Event()
         self._artwork_wakeup = asyncio.Event()
         self._ping_interval_seconds = ping_interval_seconds
         self._ping_timeout_seconds = ping_timeout_seconds
@@ -329,6 +383,12 @@ class RealtimeListener:
         """Donde el hub recibe las importaciones releídas. Sin destino no se relee nada."""
         self._on_import_changes = on_import_changes
 
+    def set_account_link_sink(
+        self, on_account_link_changes: Callable[[list[AccountLinkChange]], None]
+    ) -> None:
+        """Donde el hub recibe los cambios de vinculación releídos."""
+        self._on_account_link_changes = on_account_link_changes
+
     async def run(self) -> None:
         """Escucha hasta que se cancele la tarea."""
         flushers = []
@@ -338,12 +398,54 @@ class RealtimeListener:
             )
         if self._read_imports is not None:
             flushers.append(asyncio.create_task(self._flush_import_loop(), name="import-flusher"))
+        if self._read_account_links is not None:
+            flushers.append(
+                asyncio.create_task(self._flush_account_link_loop(), name="account-link-flusher")
+            )
         try:
             await self._run_connection_loop()
         finally:
             for flusher in flushers:
                 flusher.cancel()
             await asyncio.gather(*flushers, return_exceptions=True)
+
+    async def _flush_account_link_loop(self) -> None:
+        while True:
+            await self._account_link_wakeup.wait()
+            self._account_link_wakeup.clear()
+            await self._account_link_sleep(self._account_link_batch_seconds)
+            await self._flush_account_link_batch()
+
+    async def _flush_account_link_batch(self) -> None:
+        batch = list(self._pending_account_links.items())
+        self._pending_account_links.clear()
+        sink = self._on_account_link_changes
+        if not batch or sink is None or self._read_account_links is None:
+            return
+        try:
+            changes = await self._read_account_links(batch)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            # Se descarta el lote: el cliente relee al reconectar (`hello`).
+            logger.warning("No se pudo releer un lote de vinculaciones (%s)", type(exc).__name__)
+            return
+        if changes:
+            self._call(lambda: sink(changes), "on_account_link_changes")
+
+    def _on_account_link_message(
+        self, _connection: object, _pid: int, _channel: str, payload: str
+    ) -> None:
+        notice = parse_account_link_payload(payload)
+        if notice is None or (
+            len(self._pending_account_links) >= MAX_PENDING_ACCOUNT_LINKS
+            and notice[0] not in self._pending_account_links
+        ):
+            self._log_invalid(ACCOUNT_LINKS_CHANNEL)
+            return
+        # El último estado del usuario gana: una ráfaga se entrega como un solo evento.
+        self._pending_account_links[notice[0]] = notice[1]
+        self._account_link_wakeup.set()
 
     async def _flush_import_loop(self) -> None:
         while True:
@@ -478,6 +580,10 @@ class RealtimeListener:
                     await connection.add_listener(ARTWORK_CHANNEL, self._on_artwork_message)
                 if self._read_imports is not None:
                     await connection.add_listener(IMPORTS_CHANNEL, self._on_import_message)
+                if self._read_account_links is not None:
+                    await connection.add_listener(
+                        ACCOUNT_LINKS_CHANNEL, self._on_account_link_message
+                    )
             except asyncio.CancelledError:
                 await self._close(connection)
                 raise
