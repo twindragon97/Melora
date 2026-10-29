@@ -160,6 +160,7 @@ from melora.providers.spotify_import import SpotifyImportProvider
 from melora.library.playlist_import_runner import PlaylistImportRunner, run_forever as run_import_runner
 from melora.library.playlist_import_service import PlaylistImportService
 from melora.interfaces.http.routes.spotify_imports import build_spotify_imports_router
+from melora.interfaces.http.spotify_album_link import SpotifyAlbumLinkService
 from melora.providers.factory import build_catalog_provider
 from melora.interfaces.http.routes.matching import build_matching_router
 from melora.interfaces.http.routes.me import build_me_router
@@ -747,6 +748,13 @@ def create_app(
             RefreshSessionRateLimiter(
                 limit_per_minute=load_spotify_import_preview_rate_limit_per_minute()
             ),
+            album_link=SpotifyAlbumLinkService(
+                app_engine,
+                external_search_service,
+                artwork_serving,
+                daily_cap=load_album_import_daily_cap(),
+            ),
+            artwork=artwork_serving,
         )
     )
     # M10 S5. Limitador propio, con su ajuste: no comparte cubo con playlists.

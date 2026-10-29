@@ -21,6 +21,7 @@ from melora.library.playlist_import_store import AlreadyImported, ImportRecord
 from melora.library.playlist_store import count_live_playlists, lock_playlist_creation
 from melora.library.rules import MAX_PLAYLISTS_PER_USER
 from melora.providers.playlist_import import (
+    AlbumHead,
     ImportErrorCode,
     PlaylistHead,
     PlaylistImportError,
@@ -122,6 +123,13 @@ class PlaylistImportService:
                 connection, user_id, ORIGIN_PROVIDER, ref.source_id
             )
         return PreviewResult(head=head, already_imported=existing)
+
+    async def read_album_head(self, url: str) -> AlbumHead:
+        """Enlace de álbum (S7): valida el tipo y lee nombre y artistas; no persiste nada."""
+        ref = parse_spotify_url(url)
+        if ref.kind is not SpotifyKind.ALBUM:
+            raise WrongKindError(ref.kind)
+        return await self._provider.read_album(ref.source_id)
 
     async def start(
         self,

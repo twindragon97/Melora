@@ -37,6 +37,7 @@ import httpx
 
 from melora.library.rules import MAX_ITEMS_PER_PLAYLIST
 from melora.providers.playlist_import import (
+    AlbumHead,
     Completeness,
     ImportedTrack,
     ImportErrorCode,
@@ -397,6 +398,25 @@ class SpotifyImportProvider:
             fetched_at=datetime.fromtimestamp(self._clock(), tz=UTC),
         )
 
+    async def read_album(self, source_id: str) -> AlbumHead:
+        """Nombre y artistas del álbum, sólo del embed (no hay consulta persistida de álbum medida).
+
+        SUPUESTO (la sonda sólo midió playlists): misma entidad que la playlist, con `type` "album",
+        `name`/`title`, artistas en `authors[].name` o en `subtitle` separados por comas, y `trackList`
+        presente. Si la forma no encaja es `provider_changed`/`embed_shape_changed`, nunca un
+        álbum vacío en silencio.
+        """
+        if _ID_ONLY.fullmatch(source_id) is None:
+            raise PlaylistImportError(ImportErrorCode.URL_UNSUPPORTED)
+        try:
+            embed = await self._fetch_embed(SpotifyKind.ALBUM, source_id)
+            head = _album_head(source_id, embed.entity)
+        except PlaylistImportError as error:
+            logger.warning("spotify_import: id=%s kind=album fallo=%s", source_id, error.code.value)
+            raise
+        logger.info("spotify_import: id=%s kind=album", source_id)
+        return head
+
     async def _collect(self, source_id: str, *, first_page_only: bool) -> _Collected:
         if _ID_ONLY.fullmatch(source_id) is None:
             raise PlaylistImportError(ImportErrorCode.URL_UNSUPPORTED)
@@ -630,6 +650,24 @@ class SpotifyImportProvider:
                 if len(body) > max_bytes:
                     return response.status_code, response.headers.get("Retry-After"), b"", True
             return response.status_code, response.headers.get("Retry-After"), bytes(body), False
+
+
+def _album_head(source_id: str, entity: dict[str, Any]) -> AlbumHead:
+    entity_type = entity.get("type")
+    if entity_type is not None and entity_type != "album":
+        raise _changed()
+    if not isinstance(entity.get("trackList"), list):
+        raise PlaylistImportError(ImportErrorCode.EMBED_SHAPE_CHANGED)
+    name = _text(entity.get("name", entity.get("title")))
+    authors = entity.get("authors")
+    subtitle = entity.get("subtitle")
+    if isinstance(authors, list):
+        artists = tuple(n for author in authors if (n := _optional_text(_dig(author, ("name",)))) is not None)
+    elif isinstance(subtitle, str):
+        artists = tuple(part.strip() for part in subtitle.split(",") if part.strip())
+    else:
+        artists = ()
+    return AlbumHead(source_id=source_id, name=name, artists=artists)
 
 
 def _retry_after_seconds(value: str | None) -> float:

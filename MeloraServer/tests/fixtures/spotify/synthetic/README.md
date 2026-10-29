@@ -9,3 +9,12 @@ nivel de `itemV2.data`.
 Supuesto: forma interna de `artists`/`albumOfTrack`/`trackDuration`/`ownerV2`, `contentRating`, la
 forma de locales y episodios, la unidad de `duration` en el embed y el cuerpo de un hash caducado.
 El token (`SYNTHETIC-TOKEN-NOT-REAL`) es falso.
+
+## embed_album.html (M20 S7)
+
+TODO ES SUPUESTO: la sonda solo midio playlists. Se supone que el embed de album usa la misma ruta de
+entidad (`props.pageProps.state.data.entity`), con `type: "album"`, `name`/`title`, los artistas en
+`subtitle` separados por comas (o en `authors[].name`, que el proveedor prefiere si esta) y `trackList`.
+Un cambio de forma (sin `__NEXT_DATA__`, sin entidad, sin `trackList`, `name` no textual, `type`
+distinto de `album`) falla con `embed_shape_changed`/`provider_changed`. Se sustituira por la
+grabacion real de F0.

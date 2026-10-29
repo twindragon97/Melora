@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import logging
 import uuid
+from collections.abc import Awaitable, Callable
 from datetime import datetime
 
 from fastapi import APIRouter, Depends, Query, Request
@@ -22,7 +23,21 @@ from melora.identity.permission_store import PermissionStore
 from melora.identity.permissions import Permission, Role
 from melora.identity.session_validation import AuthenticatedSession
 from melora.interfaces.http.authentication import require_session
+from melora.interfaces.http.artwork_serving import ArtworkServing, external_source, touch_task_of
+from melora.interfaces.http.authorization import require_permission
 from melora.interfaces.http.capability import requires_permission, requires_session_only
+from melora.interfaces.http.routes.albums import canonical_ref_of_browse_id
+from melora.interfaces.http.routes.external_library import PROVIDER_RETRY_AFTER_S
+from melora.interfaces.http.spotify_album_link import (
+    AlbumLinkError,
+    LinkFailure,
+    LinkOutcome,
+    SpotifyAlbumLinkService,
+)
+from melora.library.external_album_save import (
+    ALBUM_IMPORT_DAILY_CAP_ERROR_CODE,
+    ALBUM_IMPORT_DAILY_CAP_HTTP_STATUS,
+)
 from melora.interfaces.http.problem_json import problem_response
 from melora.interfaces.http.rate_limit import RETRY_AFTER_HEADER
 from melora.interfaces.http.refresh_session_rate_limit import RefreshSessionRateLimiter
@@ -190,12 +205,131 @@ def _not_found_response(request_id: str | None) -> JSONResponse:
     return _problem(404, "not_found", request_id, title="La importación no existe")
 
 
+_LINK_FAILURE_RESPONSES = {
+    LinkFailure.UNAVAILABLE: (503, "provider_unavailable", "No se pudo leer el álbum en el proveedor."),
+    LinkFailure.ALBUM_GONE: (404, "not_found", "El álbum no existe en el proveedor."),
+    LinkFailure.NOT_IMPORTABLE: (422, "library.album_not_importable", "Este álbum no se puede guardar en la biblioteca."),
+}
+
+
+def _album_link_failure_response(error: AlbumLinkError, request_id: str | None) -> JSONResponse:
+    """Mismos códigos que `PUT /me/library/external-albums` para que el cliente los trate igual."""
+    if error.failure is LinkFailure.RATE_LIMITED:
+        response = problem_response(
+            status_code=429, title="Demasiadas peticiones", code="external.rate_limited",
+            detail="El proveedor está limitado. Inténtalo de nuevo en un momento.",
+            request_id=request_id, retry_after_s=PROVIDER_RETRY_AFTER_S,
+        )
+        response.headers[RETRY_AFTER_HEADER] = str(PROVIDER_RETRY_AFTER_S)
+        return response
+    if error.failure is LinkFailure.DAILY_CAP:
+        return problem_response(
+            status_code=ALBUM_IMPORT_DAILY_CAP_HTTP_STATUS, title="Tope diario alcanzado",
+            code=ALBUM_IMPORT_DAILY_CAP_ERROR_CODE,
+            detail="Has alcanzado el límite diario de álbumes importados.",
+            request_id=request_id, extra={"limit": error.limit},
+        )
+    status_code, code, detail = _LINK_FAILURE_RESPONSES[error.failure]
+    return problem_response(
+        status_code=status_code, title="No se pudo guardar el álbum", code=code, detail=detail,
+        request_id=request_id,
+    )
+
+
+def _add_album_route(
+    router: APIRouter,
+    service: PlaylistImportService,
+    album_link: SpotifyAlbumLinkService,
+    artwork: ArtworkServing | None,
+    require_downloads_request: Callable[..., Awaitable[object]],
+) -> None:
+    @router.post(
+        IMPORTS_PATH + "/album",
+        include_in_schema=False,
+        **requires_permission(Permission.LIBRARY_MANAGE_OWN),
+    )
+    async def post_album(
+        request: Request,
+        body: PreviewBody,
+        session: AuthenticatedSession = Depends(require_session),
+    ) -> JSONResponse:
+        request_id = request_id_of(request)
+        try:
+            head = await service.read_album_head(body.url)
+            found = await album_link.find(session.user_id, head)
+            if found.outcome is LinkOutcome.NOT_FOUND:
+                return _problem(
+                    404, "album_not_found", request_id, title="No encontramos ese álbum en YouTube Music"
+                )
+            if found.outcome is LinkOutcome.SAVED:
+                assert found.browse_id is not None
+                await album_link.save(
+                    session.user_id,
+                    session.session_id,
+                    found.browse_id,
+                    lambda: _require(require_downloads_request, request, session),
+                )
+                return JSONResponse(
+                    status_code=200,
+                    content={"outcome": "saved", "album_ref": canonical_ref_of_browse_id(found.browse_id)},
+                )
+            request_artwork = (
+                None
+                if artwork is None
+                else await artwork.load(
+                    session,
+                    external_sources=[external_source(album.images, "cover") for album in found.candidates],
+                )
+            )
+            return JSONResponse(
+                background=touch_task_of(artwork, request_artwork),
+                status_code=200,
+                content={
+                    "outcome": "choose",
+                    "candidates": [
+                        {
+                            "browse_id": album.browse_id,
+                            "title": album.title,
+                            "artists": list(album.artists),
+                            "year": album.year,
+                            "track_count": None,
+                            "artwork": None
+                            if request_artwork is None
+                            else request_artwork.external_artwork(album.images, "cover"),
+                        }
+                        for album in found.candidates
+                    ],
+                },
+            )
+        except WrongKindError as error:
+            return _problem(
+                422, "wrong_kind", request_id, title="Ese enlace no es un álbum",
+                extra={"kind": error.kind.value},
+            )
+        except PlaylistImportError as error:
+            return _provider_error_response(error, request_id)
+        except AlbumLinkError as error:
+            return _album_link_failure_response(error, request_id)
+        except (OSError, SQLAlchemyError, DatabaseUnavailableError):
+            logger.error("spotify_imports: base de datos no disponible (request_id=%s)", request_id)
+            return database_unavailable_response(request_id)
+
+
+async def _require(
+    guard: Callable[..., Awaitable[object]], request: Request, session: AuthenticatedSession
+) -> None:
+    await guard(request, session)
+
+
 def build_spotify_imports_router(
     service: PlaylistImportService,
     permission_store: PermissionStore,
     preview_rate_limiter: RefreshSessionRateLimiter,
+    album_link: SpotifyAlbumLinkService | None = None,
+    artwork: ArtworkServing | None = None,
 ) -> APIRouter:
     router = APIRouter()
+    require_downloads_request = require_permission(Permission.DOWNLOADS_REQUEST)
 
     async def _can_download(session: AuthenticatedSession) -> bool:
         effective = await permission_store.load(session.user_id, Role(session.role))
@@ -280,6 +414,9 @@ def build_spotify_imports_router(
             content=import_body(record),
             headers={"Location": f"{IMPORTS_PATH}/{record.id}"},
         )
+
+    if album_link is not None:
+        _add_album_route(router, service, album_link, artwork, require_downloads_request)
 
     @router.get(IMPORTS_PATH, include_in_schema=False, **requires_session_only())
     async def get_imports(

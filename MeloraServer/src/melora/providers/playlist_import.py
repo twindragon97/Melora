@@ -87,6 +87,19 @@ class PlaylistHead:
 
 
 @dataclass(frozen=True, slots=True)
+class AlbumHead:
+    """Lo que el enlace de álbum necesita para buscarlo en otro catálogo: nombre y artistas.
+
+    Sin nº de pistas: la búsqueda del catálogo destino (`AlbumRef`) no lo devuelve, así que no habría
+    contra qué compararlo.
+    """
+
+    source_id: str
+    name: str
+    artists: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
 class PlaylistImportResult:
     source: str
     source_id: str
@@ -111,3 +124,5 @@ class PlaylistImportProvider(Protocol):
     async def read_playlist_head(self, source_id: str) -> PlaylistHead: ...
 
     async def read_playlist(self, source_id: str) -> PlaylistImportResult: ...
+
+    async def read_album(self, source_id: str) -> AlbumHead: ...
