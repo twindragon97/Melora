@@ -23,6 +23,8 @@ from melora.platform.config import LastFmCredentials
 
 API_URL = "https://ws.audioscrobbler.com/2.0/"
 AUTHORIZE_URL = "https://www.last.fm/api/auth/"
+# D-66: dónde revoca el usuario la aplicación en Last.fm (Settings, Applications).
+MANAGE_APPS_URL = "https://www.last.fm/settings/applications"
 REQUEST_TIMEOUT = httpx.Timeout(10.0)
 
 # Parámetros que el protocolo excluye de la firma.

@@ -1,0 +1,267 @@
+"""SQL del vínculo con Last.fm (M21 S5, spec §2.5, DM-2, DM-3, DM-9).
+
+Todo filtra por `user_id`. Los cambios de estado que se auditan escriben la entrada
+en la misma transacción. Nada de lo que pasa por aquí se registra en logs: ni la `sk`
+(siempre cifrada), ni el token, ni el nombre de usuario de Last.fm.
+
+DM-2: quien atiende un pendiente lo hace con `attend_pending`, que primero mira si hay
+uno vivo y luego lo bloquea con `FOR UPDATE SKIP LOCKED`; así hay una sola
+`auth.getSession` con éxito por token. La transacción (y el bloqueo) se mantienen
+mientras el servicio llama a Last.fm, acotada por el *timeout* del cliente.
+"""
+
+from __future__ import annotations
+
+import uuid
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from dataclasses import dataclass
+from datetime import datetime
+from enum import StrEnum
+
+from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
+
+from melora.audit import store as audit_store
+from melora.audit.actor_snapshot import load_audit_actor
+from melora.audit.lastfm_audit import link_failed_entry, linked_entry, unlinked_entry
+from melora.identity.lastfm_models import LastFmLinkStatus, LastFmPendingOutcome
+
+#: Vida del token de Last.fm (60 min, oficial): es también la del pendiente.
+PENDING_TTL_SECONDS = 3600
+#: Nombre de la restricción UNIQUE de la cuenta de Last.fm (migración 0044).
+_USERNAME_UNIQUE_CONSTRAINT = "uq_lastfm_link_username_key"
+
+_SELECT_LINK = text(
+    "SELECT lastfm_username, linked_at, status FROM lastfm_link WHERE user_id = :user_id"
+)
+_SELECT_PENDING = text(
+    "SELECT outcome, expires_at, token_ciphertext, token_key_version, "
+    "(outcome IS NULL AND expires_at > now()) AS is_live "
+    "FROM lastfm_link_pending WHERE user_id = :user_id"
+)
+# `CAST` en cada parámetro del SELECT: sin tabla de origen, el servidor no puede inferir sus tipos.
+# El `WHERE NOT EXISTS` evita iniciar un vínculo nuevo encima de uno `linked` (409); con `auth_error`
+# se permite (DM-9).
+_REPLACE_PENDING = text(
+    "INSERT INTO lastfm_link_pending (user_id, token_hash, token_ciphertext, token_key_version, "
+    "created_at, expires_at, next_poll_at, outcome, finished_at) "
+    "SELECT CAST(:user_id AS uuid), CAST(:token_hash AS bytea), CAST(:token_ciphertext AS bytea), "
+    "CAST(:key_version AS integer), now(), now() + make_interval(secs => CAST(:ttl AS double precision)), "
+    "now(), NULL, NULL "
+    "WHERE NOT EXISTS (SELECT 1 FROM lastfm_link WHERE user_id = :user_id AND status = 'linked') "
+    "ON CONFLICT (user_id) DO UPDATE SET token_hash = EXCLUDED.token_hash, "
+    "token_ciphertext = EXCLUDED.token_ciphertext, token_key_version = EXCLUDED.token_key_version, "
+    "created_at = EXCLUDED.created_at, expires_at = EXCLUDED.expires_at, "
+    "next_poll_at = EXCLUDED.next_poll_at, outcome = NULL, finished_at = NULL "
+    "RETURNING user_id"
+)
+_DELETE_PENDING = text("DELETE FROM lastfm_link_pending WHERE user_id = :user_id")
+_DELETE_LINK = text("DELETE FROM lastfm_link WHERE user_id = :user_id RETURNING user_id")
+_DELETE_AUTH_ERROR_LINK = text(
+    "DELETE FROM lastfm_link WHERE user_id = :user_id AND status = 'auth_error'"
+)
+_INSERT_LINK = text(
+    "INSERT INTO lastfm_link (user_id, lastfm_username, lastfm_username_key, "
+    "session_key_ciphertext, session_key_key_version, status) "
+    "VALUES (:user_id, :username, :username_key, :ciphertext, :key_version, 'linked')"
+)
+_LIVE_PENDING = text(
+    "SELECT 1 FROM lastfm_link_pending "
+    "WHERE user_id = :user_id AND outcome IS NULL AND expires_at > now()"
+)
+_LOCK_LIVE_PENDING = text(
+    "SELECT token_ciphertext, token_key_version FROM lastfm_link_pending "
+    "WHERE user_id = :user_id AND outcome IS NULL AND expires_at > now() "
+    "FOR UPDATE SKIP LOCKED"
+)
+_FAIL_PENDING = text(
+    "UPDATE lastfm_link_pending SET token_hash = NULL, token_ciphertext = NULL, "
+    "token_key_version = NULL, outcome = :outcome, finished_at = now() WHERE user_id = :user_id"
+)
+_POSTPONE_PENDING = text(
+    "UPDATE lastfm_link_pending SET next_poll_at = now() + make_interval(secs => :seconds) "
+    "WHERE user_id = :user_id"
+)
+
+
+@dataclass(frozen=True, slots=True)
+class LinkRow:
+    username: str
+    linked_at: datetime
+    status: LastFmLinkStatus
+
+
+@dataclass(frozen=True, slots=True)
+class PendingRow:
+    outcome: LastFmPendingOutcome | None
+    expires_at: datetime
+    is_live: bool
+    token_ciphertext: bytes | None
+    token_key_version: int | None
+
+
+@dataclass(frozen=True, slots=True)
+class LinkSnapshot:
+    link: LinkRow | None
+    pending: PendingRow | None
+
+
+class AttendStatus(StrEnum):
+    #: No hay pendiente vivo.
+    NO_PENDING = "no_pending"
+    #: Lo está atendiendo otro proceso (la fila está bloqueada).
+    BUSY = "busy"
+    #: Fila bloqueada por este turno.
+    LOCKED = "locked"
+
+
+class PendingTurn:
+    """Un pendiente bloqueado (o su ausencia) dentro de una transacción abierta."""
+
+    def __init__(
+        self,
+        connection: AsyncConnection,
+        user_id: uuid.UUID,
+        session_id: uuid.UUID | None,
+        status: AttendStatus,
+        token_ciphertext: bytes | None = None,
+        token_key_version: int | None = None,
+    ) -> None:
+        self._connection = connection
+        self._user_id = user_id
+        self._session_id = session_id
+        self.status = status
+        self.token_ciphertext = token_ciphertext
+        self.token_key_version = token_key_version
+
+    async def complete(self, username: str, ciphertext: bytes, key_version: int) -> bool:
+        """Guarda el vínculo y borra el pendiente. `False` si esa cuenta de Last.fm ya es de otro usuario.
+
+        En el conflicto no se guarda nada (la `sk` se descarta) y no se sabe a quién pertenece.
+        """
+        try:
+            async with self._connection.begin_nested():
+                # DM-9: un vínculo en `auth_error` se sustituye; si el INSERT falla, el savepoint lo devuelve.
+                await self._connection.execute(_DELETE_AUTH_ERROR_LINK, {"user_id": self._user_id})
+                await self._connection.execute(
+                    _INSERT_LINK,
+                    {
+                        "user_id": self._user_id,
+                        "username": username,
+                        "username_key": username.lower(),
+                        "ciphertext": ciphertext,
+                        "key_version": key_version,
+                    },
+                )
+        except IntegrityError as error:
+            if _USERNAME_UNIQUE_CONSTRAINT not in str(error.orig):
+                raise
+            return False
+        await self._connection.execute(_DELETE_PENDING, {"user_id": self._user_id})
+        await self._audit(linked_entry)
+        return True
+
+    async def fail(self, outcome: LastFmPendingOutcome) -> None:
+        """DM-3: el pendiente queda con el motivo y sin rastro del token."""
+        await self._connection.execute(
+            _FAIL_PENDING, {"user_id": self._user_id, "outcome": outcome.value}
+        )
+        actor = await load_audit_actor(
+            self._connection, user_id=self._user_id, session_id=self._session_id
+        )
+        await audit_store.record(self._connection, link_failed_entry(actor, outcome))
+
+    async def postpone(self, seconds: float) -> None:
+        await self._connection.execute(
+            _POSTPONE_PENDING, {"user_id": self._user_id, "seconds": seconds}
+        )
+
+    async def _audit(self, build_entry) -> None:  # noqa: ANN001 - uno de los constructores de lastfm_audit
+        actor = await load_audit_actor(
+            self._connection, user_id=self._user_id, session_id=self._session_id
+        )
+        await audit_store.record(self._connection, build_entry(actor))
+
+
+class LastFmLinkStore:
+    def __init__(self, engine: AsyncEngine) -> None:
+        self._engine = engine
+
+    async def load_snapshot(self, user_id: uuid.UUID) -> LinkSnapshot:
+        async with self._engine.connect() as connection:
+            link = (await connection.execute(_SELECT_LINK, {"user_id": user_id})).mappings().first()
+            pending = (
+                await connection.execute(_SELECT_PENDING, {"user_id": user_id})
+            ).mappings().first()
+        return LinkSnapshot(
+            link=None
+            if link is None
+            else LinkRow(link["lastfm_username"], link["linked_at"], LastFmLinkStatus(link["status"])),
+            pending=None
+            if pending is None
+            else PendingRow(
+                outcome=None
+                if pending["outcome"] is None
+                else LastFmPendingOutcome(pending["outcome"]),
+                expires_at=pending["expires_at"],
+                is_live=bool(pending["is_live"]),
+                token_ciphertext=pending["token_ciphertext"],
+                token_key_version=pending["token_key_version"],
+            ),
+        )
+
+    async def replace_pending(
+        self, user_id: uuid.UUID, token_hash: bytes, token_ciphertext: bytes, key_version: int
+    ) -> bool:
+        """Sustituye el pendiente o fallo anterior. `False` si el vínculo ya está en `linked`."""
+        async with self._engine.begin() as connection:
+            result = await connection.execute(
+                _REPLACE_PENDING,
+                {
+                    "user_id": user_id,
+                    "token_hash": token_hash,
+                    "token_ciphertext": token_ciphertext,
+                    "key_version": key_version,
+                    "ttl": PENDING_TTL_SECONDS,
+                },
+            )
+            return result.first() is not None
+
+    async def delete_pending(self, user_id: uuid.UUID) -> None:
+        async with self._engine.begin() as connection:
+            await connection.execute(_DELETE_PENDING, {"user_id": user_id})
+
+    async def unlink(self, user_id: uuid.UUID, session_id: uuid.UUID | None) -> None:
+        """Borra vínculo (con su `sk`) y pendiente. Sólo audita si había vínculo."""
+        async with self._engine.begin() as connection:
+            deleted = (await connection.execute(_DELETE_LINK, {"user_id": user_id})).first()
+            await connection.execute(_DELETE_PENDING, {"user_id": user_id})
+            if deleted is not None:
+                actor = await load_audit_actor(connection, user_id=user_id, session_id=session_id)
+                await audit_store.record(connection, unlinked_entry(actor))
+
+    @asynccontextmanager
+    async def attend_pending(
+        self, user_id: uuid.UUID, session_id: uuid.UUID | None
+    ) -> AsyncIterator[PendingTurn]:
+        """DM-2, pasos 1 y 2. La transacción dura lo que dure el cuerpo del `async with`."""
+        async with self._engine.begin() as connection:
+            if (await connection.execute(_LIVE_PENDING, {"user_id": user_id})).first() is None:
+                yield PendingTurn(connection, user_id, session_id, AttendStatus.NO_PENDING)
+                return
+            locked = (
+                await connection.execute(_LOCK_LIVE_PENDING, {"user_id": user_id})
+            ).mappings().first()
+            if locked is None:
+                yield PendingTurn(connection, user_id, session_id, AttendStatus.BUSY)
+                return
+            yield PendingTurn(
+                connection,
+                user_id,
+                session_id,
+                AttendStatus.LOCKED,
+                locked["token_ciphertext"],
+                locked["token_key_version"],
+            )

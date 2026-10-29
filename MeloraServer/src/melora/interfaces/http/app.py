@@ -184,7 +184,15 @@ from melora.media.servable_audio import DEFAULT_MEDIA_ROOT, ServableAudioReader
 from melora.media.session_liveness import MediaSessionLiveness
 from melora.media.artwork_states import ArtworkStates
 from melora.media.playable_assets import PlayableAssets
-from melora.platform.config import load_keyring_settings
+from melora.platform.config import load_keyring_settings, load_lastfm_credentials, load_public_url
+from melora.lastfm.link_service import LastFmLinkService, lastfm_server_features
+from melora.lastfm.link_store import LastFmLinkStore
+from melora.interfaces.http.routes.lastfm_link import (
+    CONFIRM_RATE_LIMIT_PER_MINUTE,
+    START_RATE_LIMIT_PER_MINUTE,
+    build_lastfm_link_router,
+)
+from melora.providers.lastfm_client import LastFmClient, build_lastfm_http_client
 from melora.platform.keyring import INITIAL_KEY_VERSION, Keyring, load_keyring
 from melora.interfaces.http.routes.sessions import build_sessions_router
 from melora.interfaces.http.session_enforcement import assert_all_routes_require_session
@@ -578,7 +586,12 @@ def create_app(
     # Resuelto una sola vez aquí, no en cada petición (revisión de código de
     # M2, A6 punto 2): ver el docstring de `routes/server.py:build_server_router`.
     handshake_settings = load_handshake_settings()
-    app.include_router(build_server_router(handshake_settings))
+    app.include_router(
+        build_server_router(
+            handshake_settings,
+            server_features=lastfm_server_features(load_lastfm_credentials(), load_public_url()),
+        )
+    )
 
     # `settings` es `None` en el único caso real (Uvicorn invoca esta
     # función con `factory=True` y sin argumentos): se resuelve leyendo el
@@ -673,6 +686,24 @@ def create_app(
     app.include_router(build_me_router(permission_store, profile_reader))
     # M27 S8b: el llavero se resuelve aquí porque las rutas de lista firman carátulas.
     keyring_provider = (lambda: keyring) if keyring is not None else _lazy_keyring()
+    # M21 S5. El cliente de Last.fm es síncrono (se llama con `to_thread`) y sin conexiones hasta la
+    # primera llamada, así que no hay nada que cerrar si la instancia no tiene credenciales.
+    lastfm_http_client = build_lastfm_http_client()
+    app.state.lastfm_link_service = LastFmLinkService(
+        LastFmLinkStore(app_engine),
+        keyring_provider,
+        load_lastfm_credentials,
+        load_public_url,
+        lambda credentials, public_url: LastFmClient(credentials, lastfm_http_client, public_url),
+    )
+    app.include_router(
+        build_lastfm_link_router(
+            app.state.lastfm_link_service,
+            permission_store,
+            RefreshSessionRateLimiter(limit_per_minute=START_RATE_LIMIT_PER_MINUTE),
+            RefreshSessionRateLimiter(limit_per_minute=CONFIRM_RATE_LIMIT_PER_MINUTE),
+        )
+    )
     artwork_backfill_queue = ArtworkBackfillQueue()
     # Del proceso: los comparten la espera acotada de §1.9, el paso 1 y el paso 2.
     app.state.image_fetcher = ImageFetcher()

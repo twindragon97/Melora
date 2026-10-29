@@ -31,8 +31,13 @@ PRODUCT_ID = "melora"
 API_VERSION = "v1"
 
 
-def build_server_router(settings: HandshakeSettings) -> APIRouter:
-    """Construye el router del handshake con la configuración ya resuelta."""
+def build_server_router(
+    settings: HandshakeSettings, server_features: tuple[str, ...] = ()
+) -> APIRouter:
+    """Construye el router del handshake con la configuración ya resuelta.
+
+    `server_features` también se resuelve una vez, al construir la aplicación (M21 §1.7).
+    """
     router = APIRouter()
 
     @router.get("/api/v1/server", include_in_schema=False)
@@ -48,10 +53,8 @@ def build_server_router(settings: HandshakeSettings) -> APIRouter:
             # ni cadena vacía.
             body["server_name"] = settings.server_name
         body["authentication_required"] = True
-        # Vacía en M2 a propósito (ADR-0011 §5, regla 3): ninguna función
-        # opcional de servidor existe todavía (ni `invitations.preview` ni
-        # `lastfm.callback`). Vacía significa "nada anunciado", no error.
-        body["server_features"] = []
+        # Vacía significa "nada anunciado", no error (ADR-0011 §5, regla 3).
+        body["server_features"] = list(server_features)
         # M27 §2.4: nombres opacos y lado mayor máximo; un cliente que no los
         # reciba (servidor antiguo) no pide imágenes.
         body["artwork_profiles"] = [

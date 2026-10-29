@@ -54,6 +54,7 @@ from enum import Enum, StrEnum
 from typing import Union
 from uuid import UUID
 
+from melora.identity.lastfm_models import LastFmPendingOutcome
 from melora.identity.permissions import Role
 
 # Mismo número que `_REASON_MAX_LENGTH` en la migración `0007`. La migración no
@@ -87,6 +88,9 @@ class AuditAction(StrEnum):
     USERS_CREATE = "users.create"
     USERS_DELETE = "users.delete"
     TOOLCHAIN_YTDLP_UPDATE = "toolchain.ytdlp.update"
+    LASTFM_LINKED = "lastfm.linked"
+    LASTFM_UNLINKED = "lastfm.unlinked"
+    LASTFM_LINK_FAILED = "lastfm.link_failed"
 
 
 class AuditOutcome(StrEnum):
@@ -263,6 +267,7 @@ _ALLOWED_ENUMS: tuple[type[Enum], ...] = (
     ProvisioningOrigin,
     ToolchainUpdateResult,
     RefreshSkipReason,
+    LastFmPendingOutcome,
 )
 
 SummaryValue = Union[bool, int, datetime, Enum, VideoId, AlbumBrowseId, YtdlpVersion]
@@ -403,6 +408,11 @@ class ChangeSummary:
         cls, browse_id: AlbumBrowseId, reason: RefreshSkipReason
     ) -> ChangeSummary:
         return cls(facts=((SummaryKey.BROWSE_ID, browse_id), (SummaryKey.REASON, reason)))
+
+    @classmethod
+    def lastfm_link_failed(cls, outcome: LastFmPendingOutcome) -> ChangeSummary:
+        """El motivo del fallo (enumeración cerrada), nunca el nombre de la cuenta de Last.fm."""
+        return cls(facts=((SummaryKey.REASON, outcome),))
 
     @classmethod
     def toolchain_update(

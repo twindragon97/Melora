@@ -1,0 +1,324 @@
+"""Servicio de vinculación con Last.fm (M21 S5, spec §1.1-§1.5, §2.5; ADR-0033).
+
+Orquesta el cliente de Last.fm (síncrono, se llama con `asyncio.to_thread`), el almacén y el
+cifrado de campos. Reglas que conviene tener a la vista:
+
+- Un único estado con todas las claves siempre (DM-1); el tipo lo da `state`.
+- La `sk` y el token sólo se guardan cifrados (`k_user_secrets`, AAD con el `user_id`).
+- DM-2: confirmar bloquea la fila pendiente; quien no la consigue no llama a Last.fm.
+- D-288.6: si la cuenta de Last.fm ya es de otro usuario del servidor, la `sk` se descarta y el
+  error no dice de quién.
+- Ni el token ni la `sk` ni el nombre de Last.fm llegan a un log.
+
+Seam para S8: `on_changed(user_id, hint)` se llama tras confirmar cada cambio (`pending`,
+`linked`, `failed`, `unlinked`). El sondeo (S7) y el *callback* (S6) deben usar `confirm_pending`.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import logging
+import uuid
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Protocol
+
+from melora.identity.lastfm_models import LastFmLinkStatus, LastFmPendingOutcome
+from melora.lastfm.link_store import AttendStatus, LastFmLinkStore, LinkSnapshot
+from melora.platform.config import (
+    LASTFM_API_KEY_ENV,
+    LASTFM_SHARED_SECRET_ENV,
+    PUBLIC_URL_ENV,
+    LastFmCredentials,
+)
+from melora.platform.field_encryption import (
+    FieldDecryptionError,
+    FieldRef,
+    decrypt_field,
+    encrypt_field,
+)
+from melora.platform.keyring import Keyring, KeyPurpose
+from melora.providers.lastfm_client import (
+    MANAGE_APPS_URL,
+    LastFmError,
+    LastFmErrorKind,
+    LastFmSession,
+)
+
+logger = logging.getLogger(__name__)
+
+#: Cuánto espera el sondeo tras un 14 (aún sin autorizar).
+POLL_INTERVAL_SECONDS = 30
+
+_PENDING_TABLE = "lastfm_link_pending"
+_LINK_TABLE = "lastfm_link"
+
+STATE_NOT_CONFIGURED = "not_configured"
+STATE_NOT_LINKED = "not_linked"
+STATE_PENDING = "pending"
+
+#: Pistas del evento `account.link_changed` (spec §1.8).
+HINT_PENDING = "pending"
+HINT_LINKED = "linked"
+HINT_FAILED = "failed"
+HINT_UNLINKED = "unlinked"
+
+
+FEATURE_LINK = "lastfm.link"
+FEATURE_CALLBACK = "lastfm.callback"
+
+
+def lastfm_server_features(
+    credentials: LastFmCredentials | None, public_url: str | None
+) -> tuple[str, ...]:
+    """Capacidades del handshake (§1.7): `link` con credenciales; `callback` si además hay URL pública."""
+    if credentials is None:
+        return ()
+    return (FEATURE_LINK, FEATURE_CALLBACK) if public_url is not None else (FEATURE_LINK,)
+
+
+class LastFmGateway(Protocol):
+    def get_token(self) -> str: ...
+    def get_session(self, token: str) -> LastFmSession: ...
+    def authorize_url(self, token: str) -> str: ...
+
+
+class LastFmNotConfiguredError(Exception):
+    """La instancia no tiene credenciales de Last.fm (409 `lastfm_not_configured`)."""
+
+
+class LastFmAlreadyLinkedError(Exception):
+    """El usuario ya tiene un vínculo en `linked` (409 `lastfm_already_linked`)."""
+
+
+class LastFmNoPendingError(Exception):
+    """No hay pendiente vivo (404 `lastfm_no_pending`)."""
+
+
+class LastFmUnavailableError(Exception):
+    """Last.fm no responde o falla de forma reintentable (502 `lastfm_unavailable`)."""
+
+
+class LastFmInstanceRejectedError(Exception):
+    """Last.fm rechaza la clave de esta instancia (502 `lastfm_instance_rejected`)."""
+
+
+@dataclass(frozen=True, slots=True)
+class PendingView:
+    authorize_url: str
+    expires_at: datetime
+    callback_available: bool
+
+
+@dataclass(frozen=True, slots=True)
+class LinkStateView:
+    """El recurso de estado de §1.1; las claves que no aplican van a `None`."""
+
+    state: str
+    username: str | None
+    linked_at: datetime | None
+    pending: PendingView | None
+    last_failure: str | None
+    instance_configured: bool
+    missing_settings: tuple[str, ...] | None
+
+
+class LastFmLinkService:
+    def __init__(
+        self,
+        store: LastFmLinkStore,
+        keyring_provider: Callable[[], Keyring],
+        credentials_loader: Callable[[], LastFmCredentials | None],
+        public_url_loader: Callable[[], str | None],
+        gateway_factory: Callable[[LastFmCredentials, str | None], LastFmGateway],
+        on_changed: Callable[[uuid.UUID, str], Awaitable[None]] | None = None,
+    ) -> None:
+        self._store = store
+        self._keyring_provider = keyring_provider
+        self._credentials_loader = credentials_loader
+        self._public_url_loader = public_url_loader
+        self._gateway_factory = gateway_factory
+        self._on_changed = on_changed
+
+    async def read_state(
+        self, user_id: uuid.UUID, *, include_missing_settings: bool
+    ) -> LinkStateView:
+        snapshot = await self._store.load_snapshot(user_id)
+        return self._view_of(user_id, snapshot, include_missing_settings)
+
+    async def start(
+        self, user_id: uuid.UUID, *, include_missing_settings: bool
+    ) -> LinkStateView:
+        gateway = self._gateway_or_raise()
+        snapshot = await self._store.load_snapshot(user_id)
+        if snapshot.link is not None and snapshot.link.status is LastFmLinkStatus.LINKED:
+            raise LastFmAlreadyLinkedError
+        token = await self._call(gateway.get_token)
+        ciphertext, key_version = encrypt_field(
+            self._keyring_provider(), KeyPurpose.USER_SECRETS, _pending_ref(user_id), token.encode()
+        )
+        token_hash = hashlib.sha256(token.encode()).digest()
+        if not await self._store.replace_pending(user_id, token_hash, ciphertext, key_version):
+            raise LastFmAlreadyLinkedError
+        await self._announce(user_id, HINT_PENDING)
+        return await self.read_state(user_id, include_missing_settings=include_missing_settings)
+
+    async def confirm(
+        self, user_id: uuid.UUID, session_id: uuid.UUID | None, *, include_missing_settings: bool
+    ) -> LinkStateView:
+        """«Ya he autorizado» (§1.3). Devuelve el estado resultante."""
+        gateway = self._gateway_or_raise()
+        hint = await self.confirm_pending(user_id, session_id, gateway)
+        if hint is not None:
+            await self._announce(user_id, hint)
+        return await self.read_state(user_id, include_missing_settings=include_missing_settings)
+
+    async def confirm_pending(
+        self, user_id: uuid.UUID, session_id: uuid.UUID | None, gateway: LastFmGateway
+    ) -> str | None:
+        """DM-2 completo para un usuario. Devuelve la pista del evento, o `None` si no cambió nada.
+
+        Lo reutilizan el botón (aquí), el *callback* (S6) y el sondeo (S7). Lanza `LastFmNoPendingError`
+        sin pendiente vivo y `LastFmUnavailableError` si Last.fm falla de forma reintentable (el pendiente
+        se conserva). Si otro proceso lo está atendiendo, no llama a Last.fm y devuelve `None`.
+        """
+        async with self._store.attend_pending(user_id, session_id) as turn:
+            if turn.status is AttendStatus.NO_PENDING:
+                raise LastFmNoPendingError
+            if turn.status is AttendStatus.BUSY:
+                return None
+            assert turn.token_ciphertext is not None and turn.token_key_version is not None
+            token = self._decrypt(
+                turn.token_ciphertext, turn.token_key_version, _pending_ref(user_id)
+            ).decode()
+            try:
+                session = await asyncio.to_thread(gateway.get_session, token)
+            except LastFmError as error:
+                return await self._settle_failure(turn, error)
+            ciphertext, key_version = encrypt_field(
+                self._keyring_provider(),
+                KeyPurpose.USER_SECRETS,
+                _link_ref(user_id),
+                session.session_key.encode(),
+            )
+            if await turn.complete(session.username, ciphertext, key_version):
+                return HINT_LINKED
+            await turn.fail(LastFmPendingOutcome.ALREADY_LINKED_ELSEWHERE)
+            return HINT_FAILED
+
+    async def cancel(self, user_id: uuid.UUID) -> None:
+        await self._store.delete_pending(user_id)
+        await self._announce(user_id, HINT_UNLINKED)
+
+    async def unlink(self, user_id: uuid.UUID, session_id: uuid.UUID | None) -> None:
+        await self._store.unlink(user_id, session_id)
+        await self._announce(user_id, HINT_UNLINKED)
+
+    async def _settle_failure(self, turn, error: LastFmError) -> str | None:  # noqa: ANN001
+        if error.kind is LastFmErrorKind.NOT_YET_AUTHORIZED:
+            await turn.postpone(POLL_INTERVAL_SECONDS)
+            return None
+        if error.kind is LastFmErrorKind.TOKEN_INVALID:
+            await turn.fail(LastFmPendingOutcome.REJECTED)
+            return HINT_FAILED
+        if error.kind is LastFmErrorKind.INSTANCE_REJECTED:
+            await turn.fail(LastFmPendingOutcome.PROVIDER_ERROR)
+            return HINT_FAILED
+        raise LastFmUnavailableError
+
+    async def _call(self, call: Callable[[], str]) -> str:
+        try:
+            return await asyncio.to_thread(call)
+        except LastFmError as error:
+            if error.kind is LastFmErrorKind.INSTANCE_REJECTED:
+                raise LastFmInstanceRejectedError from None
+            raise LastFmUnavailableError from None
+
+    def _gateway_or_raise(self) -> LastFmGateway:
+        credentials = self._credentials_loader()
+        if credentials is None:
+            raise LastFmNotConfiguredError
+        return self._gateway_factory(credentials, self._public_url_loader())
+
+    def _decrypt(self, ciphertext: bytes, key_version: int, ref: FieldRef) -> bytes:
+        try:
+            return decrypt_field(
+                self._keyring_provider(), KeyPurpose.USER_SECRETS, ref, ciphertext, key_version
+            )
+        except FieldDecryptionError as error:
+            # Fallo de integridad del servidor: el mensaje lleva tabla/columna/id/versión, nunca bytes.
+            logger.error("lastfm.link.decrypt_failed %s", error)
+            raise
+
+    async def _announce(self, user_id: uuid.UUID, hint: str) -> None:
+        if self._on_changed is not None:
+            await self._on_changed(user_id, hint)
+
+    def _view_of(
+        self, user_id: uuid.UUID, snapshot: LinkSnapshot, include_missing_settings: bool
+    ) -> LinkStateView:
+        credentials = self._credentials_loader()
+        public_url = self._public_url_loader()
+        configured = credentials is not None
+        missing = (
+            _missing_settings(configured, public_url is not None) if include_missing_settings else None
+        )
+        base = {"instance_configured": configured, "missing_settings": missing}
+        link, pending = snapshot.link, snapshot.pending
+        if link is not None:
+            return LinkStateView(
+                state=link.status.value, username=link.username, linked_at=link.linked_at,
+                pending=None, last_failure=None, **base,
+            )
+        if not configured:
+            return LinkStateView(
+                state=STATE_NOT_CONFIGURED, username=None, linked_at=None, pending=None,
+                last_failure=None, **base,
+            )
+        if pending is not None and pending.is_live:
+            assert pending.token_ciphertext is not None and pending.token_key_version is not None
+            token = self._decrypt(
+                pending.token_ciphertext, pending.token_key_version, _pending_ref(user_id)
+            ).decode()
+            gateway = self._gateway_factory(credentials, public_url)
+            view = PendingView(
+                authorize_url=gateway.authorize_url(token),
+                expires_at=pending.expires_at,
+                callback_available=public_url is not None,
+            )
+            return LinkStateView(
+                state=STATE_PENDING, username=None, linked_at=None, pending=view,
+                last_failure=None, **base,
+            )
+        return LinkStateView(
+            state=STATE_NOT_LINKED, username=None, linked_at=None, pending=None,
+            last_failure=_last_failure(pending), **base,
+        )
+
+
+def _last_failure(pending) -> str | None:  # noqa: ANN001
+    if pending is None:
+        return None
+    if pending.outcome is not None:
+        return pending.outcome.value
+    # Caducado que el worker aún no ha cerrado (§1.1).
+    return LastFmPendingOutcome.EXPIRED.value
+
+
+def _missing_settings(credentials_present: bool, public_url_present: bool) -> tuple[str, ...]:
+    missing: list[str] = []
+    if not credentials_present:
+        missing += [LASTFM_API_KEY_ENV, LASTFM_SHARED_SECRET_ENV]
+    if not public_url_present:
+        missing.append(PUBLIC_URL_ENV)
+    return tuple(missing)
+
+
+def _pending_ref(user_id: uuid.UUID) -> FieldRef:
+    return FieldRef(_PENDING_TABLE, "token_ciphertext", str(user_id))
+
+
+def _link_ref(user_id: uuid.UUID) -> FieldRef:
+    return FieldRef(_LINK_TABLE, "session_key_ciphertext", str(user_id))

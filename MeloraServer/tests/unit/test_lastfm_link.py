@@ -1,0 +1,590 @@
+"""U-S de M21: servicio y rutas de vinculación con Last.fm, con dobles del cliente y del almacén.
+
+El SQL (bloqueo `FOR UPDATE SKIP LOCKED`, el UNIQUE de la cuenta, el `INSERT ... WHERE NOT EXISTS`)
+no se ejerce aquí: lo cubre la integración T-b contra `melora_ci`. Aquí se comprueba la lógica del
+servicio, la traducción HTTP y que nada de Last.fm llegue a una respuesta ni a un log.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import logging
+import uuid
+from contextlib import asynccontextmanager
+from datetime import UTC, datetime, timedelta
+
+import httpx
+import pytest
+from fastapi import FastAPI
+
+from melora.audit.entry import AuditAction, AuditActor, ChangeSummary, SummaryKey
+from melora.audit.lastfm_audit import link_failed_entry, linked_entry, unlinked_entry
+from melora.identity.lastfm_models import LastFmLinkStatus, LastFmPendingOutcome
+from melora.identity.permission_store import EffectivePermissions
+from melora.identity.permissions import Permission, Role
+from melora.identity.session_validation import AuthenticatedSession
+from melora.interfaces.http.authentication import require_session
+from melora.interfaces.http.error_handlers import install_error_handlers
+from melora.interfaces.http.refresh_session_rate_limit import RefreshSessionRateLimiter
+from melora.interfaces.http.routes.lastfm_link import build_lastfm_link_router
+from melora.lastfm.link_service import (
+    LastFmLinkService,
+    lastfm_server_features,
+)
+from melora.lastfm.link_store import AttendStatus, LinkRow, LinkSnapshot, PendingRow
+from melora.platform.config import LastFmCredentials
+from melora.platform.field_encryption import FieldRef, decrypt_field
+from melora.platform.keyring import Keyring, KeyPurpose
+from melora.providers.lastfm_client import LastFmError, LastFmErrorKind, LastFmSession
+
+_BASE = "/api/v1/me/integrations/lastfm"
+_TOKEN = "TOKENtokenTOKEN1234567890abcdef"
+_SK = "SESSIONKEY-do-not-leak-0123456789"
+_LASTFM_NAME = "Some_LastFm_Person"
+_KEYRING = Keyring(active_version=1, keys_by_version={1: bytes([5]) * 32})
+_CREDENTIALS = LastFmCredentials(api_key="APIKEY", shared_secret="SHAREDSECRET")
+_PUBLIC_URL = "http://192.168.1.10:8000"
+_NOW = datetime(2026, 10, 29, 12, 0, tzinfo=UTC)
+_USER = uuid.uuid4()
+_OTHER = uuid.uuid4()
+
+
+class _FakeGateway:
+    def __init__(self) -> None:
+        self.token_error: LastFmError | None = None
+        self.session_error: LastFmError | None = None
+        self.session_calls = 0
+        self.username = _LASTFM_NAME
+
+    def get_token(self) -> str:
+        if self.token_error:
+            raise self.token_error
+        return _TOKEN
+
+    def get_session(self, token: str) -> LastFmSession:
+        self.session_calls += 1
+        if self.session_error:
+            raise self.session_error
+        return LastFmSession(session_key=_SK, username=self.username)
+
+    def authorize_url(self, token: str) -> str:
+        return f"https://www.last.fm/api/auth/?api_key=APIKEY&token={token}"
+
+
+class _FakeTurn:
+    def __init__(self, store: "_FakeStore", user_id, status, ct=None, ver=None) -> None:
+        self._store = store
+        self._user = user_id
+        self.status = status
+        self.token_ciphertext = ct
+        self.token_key_version = ver
+
+    async def complete(self, username, ciphertext, key_version) -> bool:
+        self._store.complete_attempts.append(ciphertext)
+        for user, link in self._store.links.items():
+            if user != self._user and link["username"].lower() == username.lower():
+                return False
+        self._store.links[self._user] = {
+            "username": username, "ciphertext": ciphertext, "version": key_version,
+            "status": LastFmLinkStatus.LINKED,
+        }
+        self._store.pending.pop(self._user, None)
+        self._store.audit.append(("lastfm.linked", self._user))
+        return True
+
+    async def fail(self, outcome) -> None:
+        self._store.pending[self._user] = {"outcome": outcome, "live": False, "ct": None, "ver": None}
+        self._store.audit.append(("lastfm.link_failed", self._user, outcome))
+
+    async def postpone(self, seconds) -> None:
+        self._store.postponed.append(seconds)
+
+
+class _FakeStore:
+    def __init__(self) -> None:
+        self.links: dict[uuid.UUID, dict] = {}
+        self.pending: dict[uuid.UUID, dict] = {}
+        self.audit: list[tuple] = []
+        self.busy: set[uuid.UUID] = set()
+        self.postponed: list[float] = []
+        self.complete_attempts: list[bytes] = []
+        self.token_hashes: dict[uuid.UUID, bytes] = {}
+
+    async def load_snapshot(self, user_id) -> LinkSnapshot:
+        link = self.links.get(user_id)
+        pending = self.pending.get(user_id)
+        return LinkSnapshot(
+            link=None if link is None else LinkRow(link["username"], _NOW, link["status"]),
+            pending=None
+            if pending is None
+            else PendingRow(
+                outcome=pending.get("outcome"),
+                expires_at=_NOW + timedelta(minutes=60),
+                is_live=pending["live"],
+                token_ciphertext=pending["ct"],
+                token_key_version=pending["ver"],
+            ),
+        )
+
+    async def replace_pending(self, user_id, token_hash, ciphertext, key_version) -> bool:
+        link = self.links.get(user_id)
+        if link and link["status"] is LastFmLinkStatus.LINKED:
+            return False
+        self.token_hashes[user_id] = token_hash
+        self.pending[user_id] = {"outcome": None, "live": True, "ct": ciphertext, "ver": key_version}
+        return True
+
+    async def delete_pending(self, user_id) -> None:
+        self.pending.pop(user_id, None)
+
+    async def unlink(self, user_id, session_id) -> None:
+        had_link = self.links.pop(user_id, None) is not None
+        self.pending.pop(user_id, None)
+        if had_link:
+            self.audit.append(("lastfm.unlinked", user_id))
+
+    @asynccontextmanager
+    async def attend_pending(self, user_id, session_id):
+        pending = self.pending.get(user_id)
+        if pending is None or not pending["live"]:
+            yield _FakeTurn(self, user_id, AttendStatus.NO_PENDING)
+        elif user_id in self.busy:
+            yield _FakeTurn(self, user_id, AttendStatus.BUSY)
+        else:
+            yield _FakeTurn(self, user_id, AttendStatus.LOCKED, pending["ct"], pending["ver"])
+
+
+class _FakePermissionStore:
+    def __init__(self, permissions: frozenset[Permission]) -> None:
+        self._permissions = permissions
+
+    async def load(self, user_id, role) -> EffectivePermissions:
+        return EffectivePermissions(permissions=self._permissions, version=1)
+
+
+class _World:
+    def __init__(self, *, configured: bool = True, public_url: str | None = _PUBLIC_URL) -> None:
+        self.store = _FakeStore()
+        self.gateway = _FakeGateway()
+        self.changes: list[tuple[uuid.UUID, str]] = []
+        self.configured = configured
+        self.public_url = public_url
+        self.limiters = (
+            RefreshSessionRateLimiter(limit_per_minute=100),
+            RefreshSessionRateLimiter(limit_per_minute=100),
+        )
+        self.permissions: frozenset[Permission] = frozenset()
+        self.user = _USER
+
+    @property
+    def service(self) -> LastFmLinkService:
+        async def on_changed(user_id, hint) -> None:
+            self.changes.append((user_id, hint))
+
+        return LastFmLinkService(
+            self.store,  # type: ignore[arg-type]
+            lambda: _KEYRING,
+            lambda: _CREDENTIALS if self.configured else None,
+            lambda: self.public_url,
+            lambda credentials, public_url: self.gateway,
+            on_changed=on_changed,
+        )
+
+    def client(self) -> httpx.AsyncClient:
+        app = FastAPI()
+        app.include_router(
+            build_lastfm_link_router(
+                self.service,
+                _FakePermissionStore(self.permissions),  # type: ignore[arg-type]
+                *self.limiters,
+            )
+        )
+        session = AuthenticatedSession(
+            user_id=self.user, session_id=uuid.uuid4(), role="listener", remember_device=False
+        )
+        app.dependency_overrides[require_session] = lambda: session
+        install_error_handlers(app)
+        return httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://testserver"
+        )
+
+
+_ALL_KEYS = {"state", "username", "linked_at", "pending", "last_failure", "instance", "manage_apps_url"}
+
+
+async def _start(world: _World) -> httpx.Response:
+    async with world.client() as client:
+        return await client.post(_BASE + "/link")
+
+
+async def _confirm(world: _World) -> httpx.Response:
+    async with world.client() as client:
+        return await client.post(_BASE + "/link/confirm")
+
+
+async def _get(world: _World) -> httpx.Response:
+    async with world.client() as client:
+        return await client.get(_BASE)
+
+
+def _store_pending_live(world: _World, user=_USER) -> None:
+    from melora.platform.field_encryption import encrypt_field
+
+    ct, ver = encrypt_field(
+        _KEYRING, KeyPurpose.USER_SECRETS,
+        FieldRef("lastfm_link_pending", "token_ciphertext", str(user)), _TOKEN.encode(),
+    )
+    world.store.pending[user] = {"outcome": None, "live": True, "ct": ct, "ver": ver}
+
+
+def _store_link(world: _World, user, name: str, status=LastFmLinkStatus.LINKED) -> None:
+    world.store.links[user] = {"username": name, "ciphertext": b"x", "version": 1, "status": status}
+
+
+# --- Estado (§1.1) -----------------------------------------------------------------------------
+
+
+async def test_estado_sin_credenciales_es_not_configured_con_todas_las_claves() -> None:
+    world = _World(configured=False)
+    response = await _get(world)
+    body = response.json()
+    assert response.status_code == 200
+    assert set(body) == _ALL_KEYS
+    assert body["state"] == "not_configured"
+    assert body["username"] is None and body["linked_at"] is None and body["pending"] is None
+    assert body["last_failure"] is None
+    assert body["instance"] == {"state": "not_configured", "missing_settings": None}
+    assert body["manage_apps_url"] == "https://www.last.fm/settings/applications"
+
+
+async def test_missing_settings_solo_para_quien_administra_y_solo_nombres() -> None:
+    world = _World(configured=False, public_url=None)
+    world.permissions = frozenset({Permission.SERVER_SETTINGS_MANAGE})
+    body = (await _get(world)).json()
+    assert body["instance"]["missing_settings"] == [
+        "MELORA_LASTFM_API_KEY", "MELORA_LASTFM_SHARED_SECRET", "MELORA_PUBLIC_URL",
+    ]
+    assert "APIKEY" not in str(body) and "SHAREDSECRET" not in str(body)
+
+
+async def test_con_credenciales_pero_sin_url_publica_solo_falta_la_url() -> None:
+    world = _World(public_url=None)
+    world.permissions = frozenset({Permission.SERVER_SETTINGS_MANAGE})
+    body = (await _get(world)).json()
+    assert body["instance"] == {"state": "configured", "missing_settings": ["MELORA_PUBLIC_URL"]}
+
+
+async def test_estado_configurado_sin_vinculo_es_not_linked() -> None:
+    body = (await _get(_World())).json()
+    assert set(body) == _ALL_KEYS and body["state"] == "not_linked"
+    assert body["last_failure"] is None and body["instance"]["state"] == "configured"
+
+
+async def test_un_vinculo_existente_se_muestra_aunque_se_quiten_las_variables() -> None:
+    world = _World(configured=False)
+    _store_link(world, _USER, _LASTFM_NAME)
+    body = (await _get(world)).json()
+    assert body["state"] == "linked" and body["username"] == _LASTFM_NAME
+    assert body["linked_at"] is not None and body["pending"] is None
+
+
+async def test_auth_error_se_muestra_con_el_nombre() -> None:
+    world = _World()
+    _store_link(world, _USER, _LASTFM_NAME, LastFmLinkStatus.AUTH_ERROR)
+    body = (await _get(world)).json()
+    assert body["state"] == "auth_error" and body["username"] == _LASTFM_NAME
+
+
+async def test_pendiente_vivo_lleva_la_url_de_autorizacion_y_callback_disponible() -> None:
+    world = _World()
+    _store_pending_live(world)
+    body = (await _get(world)).json()
+    assert body["state"] == "pending" and body["username"] is None
+    assert body["pending"]["authorize_url"].endswith("token=" + _TOKEN)
+    assert body["pending"]["callback_available"] is True
+    assert body["pending"]["expires_at"].endswith("Z")
+
+
+async def test_sin_url_publica_el_callback_no_esta_disponible() -> None:
+    world = _World(public_url=None)
+    _store_pending_live(world)
+    assert (await _get(world)).json()["pending"]["callback_available"] is False
+
+
+async def test_pendiente_caducado_se_lee_como_not_linked_expired() -> None:
+    world = _World()
+    world.store.pending[_USER] = {"outcome": None, "live": False, "ct": b"x", "ver": 1}
+    body = (await _get(world)).json()
+    assert body["state"] == "not_linked" and body["last_failure"] == "expired"
+    assert body["pending"] is None
+
+
+@pytest.mark.parametrize("outcome", list(LastFmPendingOutcome))
+async def test_un_fallo_terminal_sobrevive_a_la_relectura(outcome) -> None:
+    world = _World()
+    world.store.pending[_USER] = {"outcome": outcome, "live": False, "ct": None, "ver": None}
+    body = (await _get(world)).json()
+    assert body["state"] == "not_linked" and body["last_failure"] == outcome.value
+
+
+# --- Iniciar (§1.2) ----------------------------------------------------------------------------
+
+
+async def test_iniciar_responde_201_con_estado_pending_y_guarda_el_token_cifrado() -> None:
+    world = _World()
+    response = await _start(world)
+    body = response.json()
+    assert response.status_code == 201
+    assert set(body) == _ALL_KEYS and body["state"] == "pending"
+    assert body["pending"]["authorize_url"].endswith("token=" + _TOKEN)
+    stored = world.store.pending[_USER]
+    assert _TOKEN.encode() not in stored["ct"]
+    plain = decrypt_field(
+        _KEYRING, KeyPurpose.USER_SECRETS,
+        FieldRef("lastfm_link_pending", "token_ciphertext", str(_USER)), stored["ct"], stored["ver"],
+    )
+    assert plain == _TOKEN.encode()
+    assert world.store.token_hashes[_USER] == hashlib.sha256(_TOKEN.encode()).digest()
+    assert world.changes == [(_USER, "pending")]
+
+
+async def test_iniciar_sin_credenciales_es_409_not_configured() -> None:
+    response = await _start(_World(configured=False))
+    assert response.status_code == 409 and response.json()["code"] == "lastfm_not_configured"
+
+
+async def test_iniciar_estando_linked_es_409_already_linked() -> None:
+    world = _World()
+    _store_link(world, _USER, _LASTFM_NAME)
+    response = await _start(world)
+    assert response.status_code == 409 and response.json()["code"] == "lastfm_already_linked"
+    assert world.store.pending == {}
+
+
+async def test_dm9_desde_auth_error_se_puede_volver_a_iniciar_sin_desvincular() -> None:
+    world = _World()
+    _store_link(world, _USER, _LASTFM_NAME, LastFmLinkStatus.AUTH_ERROR)
+    response = await _start(world)
+    assert response.status_code == 201
+    assert _USER in world.store.links  # el vínculo antiguo sigue hasta que el nuevo tenga éxito
+
+
+async def test_iniciar_sustituye_un_fallo_anterior() -> None:
+    world = _World()
+    world.store.pending[_USER] = {
+        "outcome": LastFmPendingOutcome.REJECTED, "live": False, "ct": None, "ver": None,
+    }
+    assert (await _start(world)).json()["state"] == "pending"
+
+
+@pytest.mark.parametrize(
+    ("kind", "code"),
+    [
+        (LastFmErrorKind.UNAVAILABLE, "lastfm_unavailable"),
+        (LastFmErrorKind.INSTANCE_REJECTED, "lastfm_instance_rejected"),
+    ],
+)
+async def test_iniciar_con_last_fm_caido_o_clave_rechazada_es_502(kind, code) -> None:
+    world = _World()
+    world.gateway.token_error = LastFmError(kind)
+    response = await _start(world)
+    assert response.status_code == 502 and response.json()["code"] == code
+    assert world.store.pending == {}
+
+
+async def test_iniciar_respeta_el_tope_por_usuario() -> None:
+    world = _World()
+    world.limiters = (RefreshSessionRateLimiter(limit_per_minute=1), world.limiters[1])
+    assert (await _start(world)).status_code == 201
+    second = await _start(world)
+    assert second.status_code == 429 and second.json()["code"] == "rate_limited"
+    assert int(second.headers["Retry-After"]) >= 1
+
+
+# --- Confirmar (§1.3, DM-2) --------------------------------------------------------------------
+
+
+async def test_confirmar_sin_pendiente_es_404() -> None:
+    world = _World()
+    response = await _confirm(world)
+    assert response.status_code == 404 and response.json()["code"] == "lastfm_no_pending"
+    assert world.gateway.session_calls == 0
+
+
+async def test_confirmar_con_exito_vincula_y_guarda_la_sk_solo_cifrada() -> None:
+    world = _World()
+    _store_pending_live(world)
+    response = await _confirm(world)
+    body = response.json()
+    assert response.status_code == 200
+    assert body["state"] == "linked" and body["username"] == _LASTFM_NAME
+    link = world.store.links[_USER]
+    assert _SK.encode() not in link["ciphertext"]
+    plain = decrypt_field(
+        _KEYRING, KeyPurpose.USER_SECRETS,
+        FieldRef("lastfm_link", "session_key_ciphertext", str(_USER)),
+        link["ciphertext"], link["version"],
+    )
+    assert plain == _SK.encode()
+    assert _SK not in response.text and _TOKEN not in response.text
+    assert world.store.audit == [("lastfm.linked", _USER)]
+    assert world.changes == [(_USER, "linked")]
+
+
+async def test_confirmar_dm2_si_lo_atiende_otro_responde_pending_sin_llamar_a_last_fm() -> None:
+    world = _World()
+    _store_pending_live(world)
+    world.store.busy.add(_USER)
+    response = await _confirm(world)
+    assert response.status_code == 200 and response.json()["state"] == "pending"
+    assert world.gateway.session_calls == 0
+    assert world.changes == []
+
+
+async def test_confirmar_antes_de_autorizar_sigue_pending_y_aplaza_el_sondeo() -> None:
+    world = _World()
+    _store_pending_live(world)
+    world.gateway.session_error = LastFmError(LastFmErrorKind.NOT_YET_AUTHORIZED, 14)
+    response = await _confirm(world)
+    assert response.status_code == 200 and response.json()["state"] == "pending"
+    assert world.store.postponed == [30]
+    assert _USER not in world.store.links
+
+
+@pytest.mark.parametrize(
+    ("kind", "outcome"),
+    [
+        (LastFmErrorKind.TOKEN_INVALID, "rejected"),
+        (LastFmErrorKind.INSTANCE_REJECTED, "provider_error"),
+    ],
+)
+async def test_confirmar_con_fallo_terminal_deja_not_linked_con_el_motivo(kind, outcome) -> None:
+    world = _World()
+    _store_pending_live(world)
+    world.gateway.session_error = LastFmError(kind, 4)
+    body = (await _confirm(world)).json()
+    assert body["state"] == "not_linked" and body["last_failure"] == outcome
+    assert world.store.audit == [("lastfm.link_failed", _USER, LastFmPendingOutcome(outcome))]
+    assert world.changes == [(_USER, "failed")]
+
+
+async def test_confirmar_con_last_fm_caido_es_502_y_conserva_el_pendiente() -> None:
+    world = _World()
+    _store_pending_live(world)
+    world.gateway.session_error = LastFmError(LastFmErrorKind.UNAVAILABLE)
+    response = await _confirm(world)
+    assert response.status_code == 502 and response.json()["code"] == "lastfm_unavailable"
+    assert world.store.pending[_USER]["live"] is True and world.store.pending[_USER]["ct"] is not None
+    assert world.store.audit == [] and world.changes == []
+
+
+async def test_d2886_cuenta_ya_vinculada_a_otro_usuario_no_guarda_ni_revela() -> None:
+    world = _World()
+    _store_link(world, _OTHER, _LASTFM_NAME.upper())  # misma cuenta, otra capitalización
+    _store_pending_live(world)
+    response = await _confirm(world)
+    body = response.json()
+    assert response.status_code == 200
+    assert body["state"] == "not_linked" and body["last_failure"] == "already_linked_elsewhere"
+    assert _USER not in world.store.links  # la sk no se guardó
+    assert world.store.links[_OTHER]["ciphertext"] == b"x"  # y el otro vínculo no se tocó
+    assert str(_OTHER) not in response.text and _LASTFM_NAME.upper() not in response.text
+    assert body["username"] is None
+    assert world.store.audit == [
+        ("lastfm.link_failed", _USER, LastFmPendingOutcome.ALREADY_LINKED_ELSEWHERE)
+    ]
+    assert world.changes == [(_USER, "failed")]
+
+
+async def test_confirmar_sin_credenciales_es_409() -> None:
+    world = _World(configured=False)
+    _store_pending_live(world)
+    assert (await _confirm(world)).status_code == 409
+
+
+async def test_confirmar_respeta_el_tope_por_usuario() -> None:
+    world = _World()
+    world.limiters = (world.limiters[0], RefreshSessionRateLimiter(limit_per_minute=1))
+    await _confirm(world)
+    assert (await _confirm(world)).status_code == 429
+
+
+# --- Cancelar y desvincular (§1.4, §1.5) -------------------------------------------------------
+
+
+async def test_cancelar_borra_el_pendiente_y_es_idempotente() -> None:
+    world = _World()
+    _store_pending_live(world)
+    async with world.client() as client:
+        first = await client.delete(_BASE + "/link/pending")
+        second = await client.delete(_BASE + "/link/pending")
+    assert first.status_code == 204 and second.status_code == 204
+    assert world.store.pending == {}
+    assert world.changes == [(_USER, "unlinked"), (_USER, "unlinked")]
+
+
+async def test_desvincular_borra_vinculo_y_pendiente_y_audita_sin_identidad_de_last_fm() -> None:
+    world = _World()
+    _store_link(world, _USER, _LASTFM_NAME)
+    _store_pending_live(world)
+    async with world.client() as client:
+        response = await client.delete(_BASE + "/link")
+    assert response.status_code == 204
+    assert world.store.links == {} and world.store.pending == {}
+    assert world.store.audit == [("lastfm.unlinked", _USER)]
+    assert _LASTFM_NAME not in str(world.store.audit)
+
+
+async def test_desvincular_sin_vinculo_es_204_y_no_audita() -> None:
+    world = _World()
+    async with world.client() as client:
+        response = await client.delete(_BASE + "/link")
+    assert response.status_code == 204 and world.store.audit == []
+
+
+async def test_el_estado_de_un_usuario_no_ve_el_de_otro() -> None:
+    world = _World()
+    _store_link(world, _OTHER, _LASTFM_NAME)
+    body = (await _get(world)).json()
+    assert body["state"] == "not_linked" and body["username"] is None
+
+
+# --- Nada de Last.fm en logs -------------------------------------------------------------------
+
+
+async def test_ningun_registro_lleva_token_sk_secreto_ni_nombre(caplog: pytest.LogCaptureFixture) -> None:
+    caplog.set_level(logging.DEBUG)
+    world = _World()
+    await _start(world)
+    await _confirm(world)  # éxito
+    world.store.links.clear()
+    _store_pending_live(world)
+    world.gateway.session_error = LastFmError(LastFmErrorKind.UNAVAILABLE)
+    await _confirm(world)  # fallo
+    for secret in (_TOKEN, _SK, "SHAREDSECRET", "APIKEY", _LASTFM_NAME):
+        assert secret not in caplog.text
+
+
+# --- Capacidades (§1.7) y auditoría ------------------------------------------------------------
+
+
+def test_capacidades_del_handshake() -> None:
+    assert lastfm_server_features(None, _PUBLIC_URL) == ()
+    assert lastfm_server_features(_CREDENTIALS, None) == ("lastfm.link",)
+    assert lastfm_server_features(_CREDENTIALS, _PUBLIC_URL) == ("lastfm.link", "lastfm.callback")
+
+
+def test_las_entradas_de_auditoria_no_llevan_cadenas_libres() -> None:
+    actor = AuditActor.user(user_id=_USER, display_name="Ana", role=Role.LISTENER)
+    entries = [
+        linked_entry(actor),
+        unlinked_entry(actor),
+        link_failed_entry(actor, LastFmPendingOutcome.ALREADY_LINKED_ELSEWHERE),
+    ]
+    assert [e.action for e in entries] == [
+        AuditAction.LASTFM_LINKED, AuditAction.LASTFM_UNLINKED, AuditAction.LASTFM_LINK_FAILED,
+    ]
+    assert entries[2].change_summary.as_json() == {"reason": "already_linked_elsewhere"}
+    assert entries[0].change_summary == ChangeSummary.empty()
+    with pytest.raises(TypeError):
+        ChangeSummary(facts=((SummaryKey.REASON, _LASTFM_NAME),))
