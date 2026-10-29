@@ -628,24 +628,27 @@ def create_app(
     # memoización la comparte (un solo cliente, un solo pool de hilos y un solo
     # cierre, el de `resolution_service`).
     shared_provider_factory = cache(catalog_provider_factory or build_catalog_provider)
+    # M13. Mismo motor que el resto: `AcquisitionService` no abre uno propio, y no tiene hilos ni
+    # proveedor externo que cerrar al apagar (a diferencia de `resolution_service`), así que no
+    # entra en `_close_services_on_shutdown`. Se construye antes que la resolución porque M20 la
+    # usa para el lote perezoso de las importaciones.
+    acquisition_service = AcquisitionService(
+        engine=app_engine, settings=load_acquisition_settings()
+    )
+    search_result_daily_cap = load_search_result_daily_cap()
     resolution_service = ResolutionService(
         engine=app_engine,
         provider_factory=shared_provider_factory,
         target_source=MatchTargetSource(app_engine),
         settings=load_matching_settings(),
+        acquisition=acquisition_service,
+        search_result_daily_cap=search_result_daily_cap,
     )
     # `melora_app` tiene `SELECT` y `UPDATE (retention_days)` sobre
     # `audit_retention_setting` (migración 0007), y nada más sobre ella.
     audit_retention_setting = AuditRetentionSetting(app_engine)
-    # M13. Mismo motor que el resto: `AcquisitionService` no abre uno propio,
-    # y no tiene hilos ni proveedor externo que cerrar al apagar (a
-    # diferencia de `resolution_service`), así que no entra en
-    # `_close_services_on_shutdown`.
     download_rate_limiter = RefreshSessionRateLimiter(
         limit_per_minute=_DOWNLOAD_REQUEST_RATE_LIMIT_PER_MINUTE
-    )
-    acquisition_service = AcquisitionService(
-        engine=app_engine, settings=load_acquisition_settings()
     )
     refresh_session_rate_limiter = RefreshSessionRateLimiter()
     # Reutiliza el mismo limitador genérico por clave (`refresh_session_rate_limit.py`
@@ -838,7 +841,6 @@ def create_app(
     )
     # M7 S18 (1/2). Limitador propio de 10/min, no el de 30/min de
     # `POST /me/downloads` ni el de la resolución: cuenta todos los clics.
-    search_result_daily_cap = load_search_result_daily_cap()
     click_provider = LazyCatalogProvider(shared_provider_factory)
     materialization_artwork_store = ArtworkStore(app_engine)
     app.include_router(

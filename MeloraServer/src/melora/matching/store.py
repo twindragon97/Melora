@@ -672,6 +672,14 @@ _SETTLE_QUEUED_SQL = text(
     f"WHERE id = :id AND track_id IS NULL AND state IN ({_OPEN_IMPORT_STATES})"
 )
 
+# La elección manual sobre un expediente sin pista (ADR-0032 §3.1). Condicionada al estado y a que
+# siga sin pista: es la guarda frente a dos elecciones a la vez.
+_SETTLE_CHOSEN_TRACKLESS_SQL = text(
+    "UPDATE match_resolution SET state = 'resolved_manual', chosen_video_id = :chosen_video_id, "
+    "track_id = :track_id, updated_at = now() "
+    "WHERE id = :id AND track_id IS NULL AND state = 'needs_choice'"
+)
+
 _EXPIRE_SUPERSEDED_SQL = text(
     "UPDATE match_resolution SET state = 'expired', updated_at = now() "
     f"WHERE id = :id AND track_id IS NULL AND state IN ({_OPEN_IMPORT_STATES})"
@@ -733,6 +741,35 @@ async def adopt_resolved_mapping(
         },
     )
     await connection.execute(_EXPIRE_SUPERSEDED_SQL, {"id": resolution_id})
+    return filled.rowcount
+
+
+async def settle_chosen_trackless(
+    connection: AsyncConnection,
+    resolution_id: uuid.UUID,
+    *,
+    video_id: str,
+    track_id: uuid.UUID,
+) -> int:
+    """Cierra como `resolved_manual` un expediente sin pista y rellena sus filas de playlist.
+
+    Devuelve cuántas filas rellenó; -1 si el expediente ya no estaba pendiente (otra elección ganó)
+    y no se escribió nada. No sube `playlist.revision` (ADR-0032 §2).
+    """
+    updated = await connection.execute(
+        _SETTLE_CHOSEN_TRACKLESS_SQL,
+        {"id": resolution_id, "chosen_video_id": video_id, "track_id": track_id},
+    )
+    if updated.rowcount == 0:
+        return -1
+    filled = await connection.execute(
+        _FILL_ITEMS_SQL,
+        {
+            "track_id": track_id,
+            "target_resolution_id": resolution_id,
+            "resolution_id": resolution_id,
+        },
+    )
     return filled.rowcount
 
 

@@ -34,6 +34,13 @@ from fastapi import APIRouter, Depends, Path, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
+from melora.audit.search_result_audit import SearchResultDailyCapReachedError
+from melora.catalog.materialization import (
+    IncompleteVideoDetailsError,
+    MissingDurationError,
+    NotOfficialVideoError,
+    VideoNotAudioError,
+)
 from melora.identity.permissions import Permission
 from melora.identity.session_validation import AuthenticatedSession
 from melora.interfaces.http.authentication import require_session
@@ -54,6 +61,7 @@ from melora.matching.service import (
 )
 from melora.matching.target_source import UnknownTrackError
 from melora.platform.errors import DatabaseUnavailableError
+from melora.providers.errors import ProviderError
 
 logger = logging.getLogger(__name__)
 
@@ -364,6 +372,38 @@ def build_matching_router(
                 title="Candidato no válido",
                 code="candidate_not_offered",
                 detail="Ese vídeo no es uno de los candidatos de esta identificación.",
+                request_id=request_id,
+            )
+        except SearchResultDailyCapReachedError as exc:
+            # Mismo cuerpo que el clic en un resultado de búsqueda: el tope diario es uno solo.
+            return problem_response(
+                status_code=exc.http_status,
+                title="Tope diario alcanzado",
+                code=exc.code,
+                detail="Has alcanzado el límite diario de altas desde la búsqueda.",
+                request_id=request_id,
+                extra={"limit": exc.limit},
+            )
+        except (
+            NotOfficialVideoError,
+            VideoNotAudioError,
+            MissingDurationError,
+            IncompleteVideoDetailsError,
+        ) as exc:
+            return problem_response(
+                status_code=exc.http_status,
+                title="Vídeo no válido",
+                code=exc.code,
+                detail="Este resultado no se puede dar de alta.",
+                request_id=request_id,
+            )
+        except ProviderError:
+            logger.warning("matching.choice: proveedor no disponible (request_id=%s)", request_id)
+            return problem_response(
+                status_code=503,
+                title="Proveedor no disponible",
+                code="provider_unavailable",
+                detail="No se pudo consultar el proveedor de música. Inténtalo de nuevo en un momento.",
                 request_id=request_id,
             )
         except DatabaseUnavailableError:

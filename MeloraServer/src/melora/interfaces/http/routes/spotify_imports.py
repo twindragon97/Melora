@@ -106,7 +106,18 @@ def preview_body(
     }
 
 
-def import_body(record: ImportRecord) -> dict[str, object]:
+def paused_until_of(request: Request, user_id: uuid.UUID, record: ImportRecord) -> datetime | None:
+    """Hasta cuándo el runner salta a este usuario por el tope diario (§2.5), si le quedan filas.
+
+    El runner puede no existir (aplicaciones de prueba): entonces no hay pausa que contar.
+    """
+    runner = getattr(request.app.state, "playlist_import_runner", None)
+    if runner is None or record.counts.pending == 0:
+        return None
+    return runner.paused_until(user_id)
+
+
+def import_body(record: ImportRecord, paused_until: datetime | None = None) -> dict[str, object]:
     counts = record.counts
     reading = record.state == "reading"
     return {
@@ -132,7 +143,7 @@ def import_body(record: ImportRecord) -> dict[str, object]:
             "not_found": counts.not_found,
             "download_failed": counts.download_failed,
         },
-        "paused_until": None,
+        "paused_until": _timestamp(paused_until),
         "created_at": _timestamp(record.created_at),
         "finished_at": _timestamp(record.finished_at),
     }
@@ -280,7 +291,8 @@ def build_spotify_imports_router(
             records = await service.list_imports(session.user_id, active_only=active)
         except (OSError, SQLAlchemyError, DatabaseUnavailableError):
             return database_unavailable_response(request_id_of(request))
-        return JSONResponse(status_code=200, content={"items": [import_body(r) for r in records]})
+        items = [import_body(r, paused_until_of(request, session.user_id, r)) for r in records]
+        return JSONResponse(status_code=200, content={"items": items})
 
     @router.get(IMPORTS_PATH + "/{import_id}", include_in_schema=False, **requires_session_only())
     async def get_import(
@@ -295,6 +307,7 @@ def build_spotify_imports_router(
             return database_unavailable_response(request_id)
         if record is None:
             return _not_found_response(request_id)
-        return JSONResponse(status_code=200, content=import_body(record))
+        paused_until = paused_until_of(request, session.user_id, record)
+        return JSONResponse(status_code=200, content=import_body(record, paused_until))
 
     return router

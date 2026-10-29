@@ -69,9 +69,12 @@ from melora.audit.entry import (
 )
 from melora.audit.search_result_audit import SearchResultDailyCapReachedError
 from melora.audit.store import record as record_audit
+from melora.acquisition import import_batch
+from melora.acquisition.service import AcquisitionService
 from melora.acquisition.store import lock_active_request_quota
 from melora.catalog.materialization import (
     IncompleteVideoDetailsError,
+    MaterializationPlan,
     MissingDurationError,
     NotOfficialVideoError,
     VideoNotAudioError,
@@ -265,12 +268,33 @@ class ResolutionService:
         provider_factory: Callable[[], MusicCatalogProvider],
         target_source: MatchTargetSource,
         settings: MatchingSettings,
+        acquisition: AcquisitionService | None = None,
+        search_result_daily_cap: int | None = None,
     ) -> None:
         self._engine = engine
         self._provider_factory = provider_factory
         self._provider: MusicCatalogProvider | None = None
         self._target_source = target_source
         self._settings = settings
+        #: Sólo lo necesitan las rutas que resuelven un expediente de importación: el lote
+        #: perezoso (M20 [DM-8]) y el tope diario de la elección manual sin pista. Sin ellos, esas
+        #: rutas no piden descargas ni materializan.
+        self._acquisition = acquisition
+        self._search_result_daily_cap = search_result_daily_cap
+
+    async def _request_import_downloads(
+        self,
+        connection: AsyncConnection,
+        targets: list[import_batch.DownloadTarget],
+        *,
+        track_id: uuid.UUID,
+        user_id: uuid.UUID,
+    ) -> None:
+        if self._acquisition is None or not targets:
+            return
+        await import_batch.request_resolved_downloads(
+            self._acquisition, connection, targets=targets, track_id=track_id, user_id=user_id
+        )
 
     def _catalog_provider(self) -> MusicCatalogProvider:
         """El proveedor, construido la primera vez que se pide.
@@ -622,11 +646,18 @@ class ResolutionService:
             if mapped is not None:
                 mapped_resolution_id, track_id = mapped
                 async with self._engine.begin() as connection:
+                    await lock_active_request_quota(connection, user_id=opened.user_id)
+                    targets = await import_batch.list_download_targets(
+                        connection, resolution_id=resolution_id, user_id=opened.user_id
+                    )
                     await store.adopt_resolved_mapping(
                         connection,
                         resolution_id=resolution_id,
                         mapped_resolution_id=mapped_resolution_id,
                         track_id=track_id,
+                    )
+                    await self._request_import_downloads(
+                        connection, targets, track_id=track_id, user_id=opened.user_id
                     )
                 return QueuedOutcome(state=ResolutionState.RESOLVED_AUTO, reused=True)
 
@@ -666,12 +697,24 @@ class ResolutionService:
                     except SearchResultDailyCapReachedError:
                         return QueuedOutcome(state=ResolutionState.QUEUED, daily_cap=True)
                     track_id = materialized.track_id
+                targets = (
+                    await import_batch.list_download_targets(
+                        connection, resolution_id=resolution_id, user_id=opened.user_id
+                    )
+                    if track_id is not None
+                    else []
+                )
                 written = await store.settle_queued(
                     connection, resolution_id, resolution, track_id=track_id
                 )
                 if written < 0:
                     # Otro camino lo resolvió mientras se buscaba: nada de lo hecho vale.
                     raise _Superseded
+                if track_id is not None:
+                    # La clave 5 ya está tomada: `plan` sólo existe si `track_id` se materializó.
+                    await self._request_import_downloads(
+                        connection, targets, track_id=track_id, user_id=opened.user_id
+                    )
         except _Superseded:
             return QueuedOutcome(state=ResolutionState.QUEUED)
         except SQLAlchemyError as exc:
@@ -751,9 +794,23 @@ class ResolutionService:
         pool global (D-03) es una acción cuya **evidencia es el punto** (la
         invariante 4). Si el rastro no se puede escribir, la afirmación no debe
         quedar en pie.
+
+        **Un expediente sin pista** (importación de Spotify, ADR-0032 §3.1) se confirma
+        materializando la pista desde el `video_id` elegido: el plan (red) se prepara antes de
+        abrir la transacción, y ésta bloquea al usuario, materializa, cierra el expediente,
+        rellena sus filas de playlist y pide las descargas, todo junto. Lanza además
+        `SearchResultDailyCapReachedError`, `ProviderError` y los rechazos de materialización.
         """
+        plan = (
+            await self._plan_trackless_choice(resolution_id, user_id, video_id)
+            if video_id is not None
+            else None
+        )
         try:
             async with self._engine.begin() as connection:
+                if plan is not None:
+                    # Primera sentencia: el tope diario y la admisión de descargas la exigen.
+                    await lock_active_request_quota(connection, user_id=user_id)
                 dossier = await store.read_dossier(
                     connection, resolution_id, requested_by_user_id=user_id
                 )
@@ -812,11 +869,23 @@ class ResolutionService:
                         )
                     track_id = header["track_id"]
                     if track_id is None:
-                        # Un expediente sin pista -- una importación todavía sin
-                        # catalogar -- no tiene identidad a la que atribuir nada.
-                        raise CandidateNotInDossierError(
-                            "Este expediente no apunta a ninguna pista del catálogo."
+                        if plan is None or self._search_result_daily_cap is None:
+                            # El expediente cambió entre el plan y esta lectura (o el servicio
+                            # no está montado para importaciones): la hoja mira algo que ya
+                            # no es verdad.
+                            raise _LostTheRace()
+                        await self._confirm_trackless(
+                            connection,
+                            plan=plan,
+                            resolution_id=resolution_id,
+                            user_id=user_id,
+                            session_id=session_id,
+                            video_id=video_id,
                         )
+                        await self._audit_choice(
+                            connection, resolution_id, user_id, session_id, ChoiceOutcome.CONFIRMED
+                        )
+                        return ChoiceOutcome.CONFIRMED
                     chosen_row = next(
                         row for row in candidates if str(row["video_id"]) == video_id
                     )
@@ -869,25 +938,7 @@ class ResolutionService:
                     # grabaciones distintas.
                     raise _LostTheRace()
 
-                await record_audit(
-                    connection,
-                    AuditEntry(
-                        action=AuditAction.MATCHING_RESOLUTION_CHOSEN,
-                        outcome=AuditOutcome.SUCCEEDED,
-                        actor=await load_audit_actor(
-                            connection, user_id=user_id, session_id=session_id
-                        ),
-                        resource=AuditResource(
-                            type=AuditResourceType.MATCH_RESOLUTION,
-                            id=str(resolution_id),
-                        ),
-                        change_summary=ChangeSummary.match_chosen(
-                            MatchChoice.CONFIRMED
-                            if outcome is ChoiceOutcome.CONFIRMED
-                            else MatchChoice.DISMISSED
-                        ),
-                    ),
-                )
+                await self._audit_choice(connection, resolution_id, user_id, session_id, outcome)
         except _LostTheRace:
             # Se perdió la carrera y la transacción quedó deshecha. El estado
             # real se lee fuera, ya sin transacción, para contárselo al cliente:
@@ -905,6 +956,94 @@ class ResolutionService:
             raise DatabaseUnavailableError("No se pudo guardar la elección.") from exc
 
         return outcome
+
+    async def _plan_trackless_choice(
+        self, resolution_id: uuid.UUID, user_id: uuid.UUID, video_id: str
+    ) -> MaterializationPlan | None:
+        """El plan de alta de la pista, si `video_id` confirmaría un expediente sin pista.
+
+        `None` cuando no aplica (no es del usuario, ya tiene pista, ya no está pendiente o el
+        vídeo no es candidato): entonces `choose` da el error de siempre desde su transacción, que
+        es la que manda. La carátula no se registra aquí: la resolución perezosa la rellena.
+        """
+        try:
+            async with self._engine.connect() as connection:
+                dossier = await store.read_dossier(
+                    connection, resolution_id, requested_by_user_id=user_id
+                )
+        except SQLAlchemyError as exc:
+            raise DatabaseUnavailableError("No se pudo leer el expediente.") from exc
+        if dossier is None:
+            return None
+        header = dossier["resolution"]
+        candidates = dossier["candidates"]
+        assert isinstance(header, dict) and isinstance(candidates, list)
+        offered = {str(row["video_id"]) for row in candidates}
+        if (
+            header["track_id"] is not None
+            or not store.is_pending(str(header["state"]))
+            or video_id not in offered
+        ):
+            return None
+        provider = self._catalog_provider()
+        details = await provider.get_song_details(video_id)
+        plan_materialization(details)
+        return await prepare_materialization_plan(self._engine, provider, details)
+
+    async def _confirm_trackless(
+        self,
+        connection: AsyncConnection,
+        *,
+        plan: MaterializationPlan,
+        resolution_id: uuid.UUID,
+        user_id: uuid.UUID,
+        session_id: uuid.UUID,
+        video_id: str,
+    ) -> None:
+        assert self._search_result_daily_cap is not None
+        materialized = await materialize_planned_on(
+            connection,
+            plan,
+            user_id=user_id,
+            session_id=session_id,
+            cap=self._search_result_daily_cap,
+        )
+        targets = await import_batch.list_download_targets(
+            connection, resolution_id=resolution_id, user_id=user_id
+        )
+        written = await store.settle_chosen_trackless(
+            connection, resolution_id, video_id=video_id, track_id=materialized.track_id
+        )
+        if written < 0:
+            raise _LostTheRace()
+        await self._request_import_downloads(
+            connection, targets, track_id=materialized.track_id, user_id=user_id
+        )
+
+    async def _audit_choice(
+        self,
+        connection: AsyncConnection,
+        resolution_id: uuid.UUID,
+        user_id: uuid.UUID,
+        session_id: uuid.UUID,
+        outcome: ChoiceOutcome,
+    ) -> None:
+        await record_audit(
+            connection,
+            AuditEntry(
+                action=AuditAction.MATCHING_RESOLUTION_CHOSEN,
+                outcome=AuditOutcome.SUCCEEDED,
+                actor=await load_audit_actor(connection, user_id=user_id, session_id=session_id),
+                resource=AuditResource(
+                    type=AuditResourceType.MATCH_RESOLUTION, id=str(resolution_id)
+                ),
+                change_summary=ChangeSummary.match_chosen(
+                    MatchChoice.CONFIRMED
+                    if outcome is ChoiceOutcome.CONFIRMED
+                    else MatchChoice.DISMISSED
+                ),
+            ),
+        )
 
     async def _raise_real_state(
         self, resolution_id: uuid.UUID, user_id: uuid.UUID
