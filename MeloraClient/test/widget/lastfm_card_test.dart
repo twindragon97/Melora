@@ -371,6 +371,62 @@ void main() {
         expect(text(AppStrings.lastFmChecking), findsNothing);
       });
 
+      testWidgets('si la confirmación silenciosa lanza, la tarjeta vuelve a '
+          '«I\'ve authorized» y la marca se apaga', (WidgetTester tester) async {
+        h = _Harness(tester, shell);
+        h.repository.onConfirm = () async => throw StateError('boom');
+        await h.showing(lastFmPendingStatus());
+
+        final ProviderContainer container = ProviderScope.containerOf(
+          tester.element(find.byType(LastFmScreen)),
+        );
+        Object? thrown;
+        try {
+          await container
+              .read(lastFmControllerProvider.notifier)
+              .confirm(isSilent: true);
+        } catch (error) {
+          thrown = error;
+        }
+        await h.settle();
+
+        expect(thrown, isA<StateError>());
+        expect(container.read(lastFmSilentCheckProvider), isFalse);
+        expect(text(AppStrings.lastFmIAuthorized), findsOneWidget);
+        expect(text(AppStrings.lastFmChecking), findsNothing);
+      });
+
+      testWidgets('cerrar sesión con la silenciosa en vuelo deja la marca '
+          'apagada', (WidgetTester tester) async {
+        h = _Harness(tester, shell);
+        final Completer<LastFmResult<LastFmStatus>> confirming =
+            Completer<LastFmResult<LastFmStatus>>();
+        h.repository.onConfirm = () => confirming.future;
+        await h.showing(lastFmPendingStatus());
+
+        final ProviderContainer container = ProviderScope.containerOf(
+          tester.element(find.byType(LastFmScreen)),
+        );
+        unawaited(
+          container
+              .read(lastFmControllerProvider.notifier)
+              .confirm(isSilent: true),
+        );
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(container.read(lastFmSilentCheckProvider), isTrue);
+
+        (container.read(sessionControllerProvider.notifier)
+                as FakeSignedInSession)
+            .signInAs(null);
+        await h.settle();
+        expect(container.read(lastFmSilentCheckProvider), isFalse);
+
+        // La respuesta tardía de la sesión anterior no la vuelve a encender.
+        confirming.complete(LastFmSuccess<LastFmStatus>(lastFmPendingStatus()));
+        await h.settle();
+        expect(container.read(lastFmSilentCheckProvider), isFalse);
+      });
+
       testWidgets('Connect abre la autorización en el navegador', (
         WidgetTester tester,
       ) async {
