@@ -4495,3 +4495,8 @@ Pendiente sólo de criterio técnico (P11): nombre > 100 o descripción > 300 �
 El owner aprueba `docs/specifications/m20-spotify-import.md` (`0d1e5a97`) tal cual, con sus decisiones [DM-1..DM-11].
 ADR-0032 pasa a **aceptada**. Empieza la implementación por piezas (§6): servidor S1 (migración 0042) y cliente C1
 (defectos del mock de M0), solapables; F0 (grabación de respuestas de Spotify) la ejecuta el owner.
+
+### D-285 · La marca «Imported from Spotify» copia el enlace (2026-10-29, decidida)
+
+Pulsar la marca de origen de una playlist importada **copia** el enlace de Spotify al portapapeles con el aviso
+«Spotify link copied» (lo implementado en C4, `26dfd571`); no se abre Spotify, así que no entra `url_launcher`.
