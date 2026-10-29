@@ -6,6 +6,7 @@ import 'dart:async';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:melora_client/app/layout_resolver.dart';
@@ -381,6 +382,54 @@ void main() {
         expect(text(AppStrings.lastFmNotOpened), findsOneWidget);
         expect(text(AppStrings.lastFmCopyLink), findsOneWidget);
         expect(text(AppStrings.lastFmOpenAgain), findsOneWidget);
+      });
+
+      testWidgets('Copy link copia la URL que falló, no la de autorización', (
+        WidgetTester tester,
+      ) async {
+        h = _Harness(tester, shell);
+        h.launcherResult = false;
+        final List<String> copied = <String>[];
+        tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          SystemChannels.platform,
+          (MethodCall call) async {
+            if (call.method == 'Clipboard.setData') {
+              copied.add((call.arguments as Map)['text'] as String);
+            }
+            return null;
+          },
+        );
+        addTearDown(
+          () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+            SystemChannels.platform,
+            null,
+          ),
+        );
+        await h.showing(lastFmPendingStatus());
+
+        await h.tap(AppStrings.lastFmPoweredBy);
+        await h.settle();
+        await h.tap(AppStrings.lastFmCopyLink);
+        await h.settle();
+
+        expect(copied, <String>['https://www.last.fm/']);
+        expect(text(AppStrings.lastFmLinkCopied), findsOneWidget);
+      });
+
+      testWidgets('«Manage apps» de la hoja avisa si no se pudo abrir', (
+        WidgetTester tester,
+      ) async {
+        h = _Harness(tester, shell);
+        h.launcherResult = false;
+        await h.showing(_linkedWithManage);
+
+        await h.tap(AppStrings.lastFmDisconnect);
+        await h.settle();
+        await h.tap(AppStrings.lastFmManageApps);
+        await h.settle();
+
+        expect(h.opened.single.toString(), _manageAppsUrl);
+        expect(text(AppStrings.lastFmNotOpened), findsOneWidget);
       });
 
       testWidgets('un error con código dice su texto en la tarjeta', (

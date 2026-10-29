@@ -51,12 +51,16 @@ enum LastFmActionOutcome {
 }
 
 class LastFmActionResult {
-  const LastFmActionResult(this.outcome, {this.errorCode});
+  const LastFmActionResult(this.outcome, {this.errorCode, this.failedUrl});
 
   final LastFmActionOutcome outcome;
 
   /// Sólo con [LastFmActionOutcome.failed].
   final LastFmErrorCode? errorCode;
+
+  /// Sólo con [LastFmActionOutcome.notOpened]: la URL que se intentó abrir, para
+  /// que «Copy link» copie esa y no otra.
+  final String? failedUrl;
 }
 
 const LastFmActionResult _discarded = LastFmActionResult(
@@ -187,9 +191,10 @@ class LastFmController extends Notifier<LastFmStatus> {
     if (!_isCurrent(generation, userId)) {
       return _discarded;
     }
-    return LastFmActionResult(
-      isOpened ? LastFmActionOutcome.done : LastFmActionOutcome.notOpened,
-    );
+    if (isOpened) {
+      return const LastFmActionResult(LastFmActionOutcome.done);
+    }
+    return LastFmActionResult(LastFmActionOutcome.notOpened, failedUrl: url);
   }
 
   /// «I've authorized» (§1.3).
@@ -275,6 +280,11 @@ class LastFmController extends Notifier<LastFmStatus> {
       }
       if (reloaded case LastFmSuccess<LastFmStatus>(:final value)) {
         _apply(value);
+      } else {
+        // El `DELETE` salió bien: la tarjeta no puede seguir enseñando el estado
+        // anterior. Se aplica lo que el servidor acaba de confirmar (204) y la
+        // próxima lectura lo corrige si hiciera falta.
+        _apply(_withoutLink(state));
       }
       return const LastFmActionResult(LastFmActionOutcome.done);
     } finally {
@@ -298,6 +308,15 @@ class LastFmController extends Notifier<LastFmStatus> {
       _isActionRunning = false;
     }
   }
+
+  /// Tras desvincular o cancelar, el servidor queda en `not_linked` sin
+  /// pendiente ni fallo, pero con la misma instancia y atribución.
+  LastFmStatus _withoutLink(LastFmStatus previous) => LastFmStatus(
+    linkState: LastFmLinkState.notLinked,
+    readiness: previous.readiness,
+    attributionText: previous.attributionText,
+    instance: previous.instance,
+  );
 
   LastFmActionResult _failed(LastFmErrorCode code) =>
       LastFmActionResult(LastFmActionOutcome.failed, errorCode: code);

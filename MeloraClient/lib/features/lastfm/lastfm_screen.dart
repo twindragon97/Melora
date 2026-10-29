@@ -145,10 +145,7 @@ class _LinkCardState extends ConsumerState<_LinkCard> {
       case LastFmActionOutcome.urlRejected:
         return const _Notice(AppStrings.lastFmUrlRejected, isError: true);
       case LastFmActionOutcome.notOpened:
-        final String? url = ref
-            .read(lastFmControllerProvider)
-            .pending
-            ?.authorizeUrl;
+        final String? url = result.failedUrl;
         return _Notice(
           AppStrings.lastFmNotOpened,
           isError: true,
@@ -198,7 +195,10 @@ class _LinkCardState extends ConsumerState<_LinkCard> {
         if (manageAppsUrl != null)
           SheetRow(
             title: AppStrings.lastFmManageApps,
-            onTap: () => _controller.openUrl(manageAppsUrl),
+            onTap: () => _perform(
+              _Action.openLink,
+              () => _controller.openUrl(manageAppsUrl),
+            ),
           ),
         SheetRow(
           title: AppStrings.lastFmDisconnect,

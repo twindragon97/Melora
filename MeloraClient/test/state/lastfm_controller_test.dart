@@ -240,6 +240,43 @@ void main() {
       expect(status().linkState, LastFmLinkState.notLinked);
     });
 
+    test('DELETE bien y relectura mal: desvincular no deja «linked»', () async {
+      await loaded(lastFmLinkedStatus);
+      repository.onStatus = () async =>
+          const LastFmFailure<LastFmStatus>(LastFmErrorCode.network);
+
+      final LastFmActionResult result = await controller().unlink();
+
+      expect(result.outcome, LastFmActionOutcome.done);
+      expect(repository.calls, <String>['unlink', 'status']);
+      expect(status().linkState, LastFmLinkState.notLinked);
+      expect(status().username, isNull);
+    });
+
+    test('DELETE bien y relectura mal: cancelar quita el pendiente', () async {
+      await loaded(lastFmPendingStatus());
+      repository.onStatus = () async =>
+          const LastFmFailure<LastFmStatus>(LastFmErrorCode.network);
+
+      final LastFmActionResult result = await controller().cancelPending();
+
+      expect(result.outcome, LastFmActionOutcome.done);
+      expect(status().linkState, LastFmLinkState.notLinked);
+      expect(status().pending, isNull);
+    });
+
+    test('notOpened lleva la URL que no se pudo abrir', () async {
+      await loaded(lastFmPendingStatus());
+      launcherResult = false;
+
+      final LastFmActionResult result = await controller().openUrl(
+        'https://www.last.fm/',
+      );
+
+      expect(result.outcome, LastFmActionOutcome.notOpened);
+      expect(result.failedUrl, 'https://www.last.fm/');
+    });
+
     test('si el DELETE falla, el estado no cambia', () async {
       await loaded(lastFmLinkedStatus);
       repository.onUnlink = () async =>
