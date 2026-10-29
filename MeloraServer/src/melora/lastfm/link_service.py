@@ -56,9 +56,11 @@ T = TypeVar("T")
 POLL_INTERVAL_SECONDS = 30
 #: Cuánto se aplaza un pendiente cuando Last.fm no responde: sin esto el worker lo reintenta cada 5 s.
 UNAVAILABLE_BACKOFF_SECONDS = 60
-#: Plazo por llamada a Last.fm, incluida la espera de plaza: por debajo de los 30 s de
-#: `idle_in_transaction_session_timeout` del turno, o la sesión muere tras un `getSession` con éxito.
+#: Plazo de la llamada a Last.fm una vez con plaza. Junto a `SLOT_WAIT_SECONDS` debe quedar por debajo
+#: de los 30 s de `idle_in_transaction_session_timeout` del turno, o la sesión muere tras un `getSession`.
 CALL_DEADLINE_SECONDS = 15.0
+#: Tope de la espera de plaza; vencer es `UNAVAILABLE` sin haber llamado a Last.fm.
+SLOT_WAIT_SECONDS = 10.0
 #: Llamadas simultáneas a Last.fm desde este proceso: que no ocupen los hilos por defecto de `to_thread`.
 MAX_CONCURRENT_LASTFM_CALLS = 4
 
@@ -276,18 +278,37 @@ class LastFmLinkService:
         return HINT_FAILED
 
     async def _call_lastfm(self, call: Callable[..., T], *args: object) -> T:
-        """Llamada síncrona al cliente en un hilo, con plaza limitada y plazo total.
+        """Llamada síncrona al cliente en un hilo, con plaza limitada y dos plazos separados.
 
-        Vencer el plazo se traduce en `UNAVAILABLE`. El plazo cuenta la espera de plaza. El hilo no
-        se puede cancelar, pero el cliente corta la lectura por su cuenta (`TOTAL_DEADLINE_SECONDS`).
+        Esperar plaza tiene su tope (`SLOT_WAIT_SECONDS`) y vencer da `UNAVAILABLE` sin haber llamado
+        a Last.fm. Con la plaza, la llamada tiene `CALL_DEADLINE_SECONDS`; vencer también da
+        `UNAVAILABLE`. Total <= 10 + 15 = 25 s < 30 s del `idle_in_transaction_session_timeout`.
+
+        El hilo no se puede cancelar, así que la plaza se libera cuando el hilo acaba (callback del
+        futuro), no cuando vence el plazo: si no, un Last.fm colgado dejaría más de
+        `MAX_CONCURRENT_LASTFM_CALLS` hilos vivos. El cliente corta la lectura por su cuenta.
         """
-
-        async def run() -> T:
-            async with self._lastfm_slots:
-                return await asyncio.to_thread(call, *args)
+        try:
+            await asyncio.wait_for(self._lastfm_slots.acquire(), SLOT_WAIT_SECONDS)
+        except TimeoutError:
+            raise LastFmError(LastFmErrorKind.UNAVAILABLE) from None
 
         try:
-            return await asyncio.wait_for(run(), CALL_DEADLINE_SECONDS)
+            future = asyncio.get_running_loop().run_in_executor(None, lambda: call(*args))
+        except BaseException:
+            self._lastfm_slots.release()
+            raise
+
+        def release_slot(finished: asyncio.Future[T]) -> None:
+            self._lastfm_slots.release()
+            # Si ya vencimos nadie espera el resultado: recuperar la excepción evita
+            # «Future exception was never retrieved».
+            if not finished.cancelled():
+                finished.exception()
+
+        future.add_done_callback(release_slot)
+        try:
+            return await asyncio.wait_for(asyncio.shield(future), CALL_DEADLINE_SECONDS)
         except TimeoutError:
             raise LastFmError(LastFmErrorKind.UNAVAILABLE) from None
 

@@ -30,9 +30,11 @@ AUTHORIZE_URL = "https://www.last.fm/api/auth/"
 MANAGE_APPS_URL = "https://www.last.fm/settings/applications"
 # Por fase (conexión, escritura, lectura de un trozo): no acota el total, para eso está el plazo de abajo.
 REQUEST_TIMEOUT = httpx.Timeout(5.0)
-# Plazo total de una llamada, cuerpo incluido: un Last.fm que gotea bytes no puede alargarla. El
-# turno de vinculación mantiene una transacción abierta con `idle_in_transaction_session_timeout` de 30 s.
-TOTAL_DEADLINE_SECONDS = 12.0
+# Plazo de una llamada, contado desde antes de abrir la conexión y comprobado entre trozos del
+# cuerpo. No es un tope duro: un trozo bloqueado ya iniciado puede durar hasta `REQUEST_TIMEOUT`
+# de lectura, así que el peor caso es este plazo + 5 s (~13 s), por debajo de los 15 s del servicio
+# (`CALL_DEADLINE_SECONDS`) y de los 30 s de `idle_in_transaction_session_timeout` del turno.
+TOTAL_DEADLINE_SECONDS = 8.0
 _MAX_BODY_BYTES = 1_000_000
 # Ruta del *callback* público de §1.6 en este servidor; el router la usa para registrarse y el cliente
 # para componer `cb` a partir de `MELORA_PUBLIC_URL` (que es la URL base, con o sin subdirectorio).
@@ -129,10 +131,11 @@ class LastFmClient:
         params["format"] = "json"
         # POST con los parámetros en el cuerpo: httpx registra la URL de cada petición a INFO
         # y con GET llevaría la clave, el token y la firma al log.
+        deadline = time.monotonic() + TOTAL_DEADLINE_SECONDS
         try:
             with self._http.stream("POST", API_URL, data=params, timeout=REQUEST_TIMEOUT) as response:
                 status_code = response.status_code
-                raw = _read_within_deadline(response.iter_bytes())
+                raw = _read_within_deadline(response.iter_bytes(), deadline)
         except httpx.HTTPError:
             # Sin `from`: el contexto de httpx puede llevar la URL con la firma y el token.
             raise LastFmError(LastFmErrorKind.UNAVAILABLE) from None
@@ -143,8 +146,9 @@ class LastFmClient:
         return _checked_body(status_code, body)
 
 
-def _read_within_deadline(chunks_in: Iterator[bytes]) -> bytes:
-    deadline = time.monotonic() + TOTAL_DEADLINE_SECONDS
+def _read_within_deadline(chunks_in: Iterator[bytes], deadline: float) -> bytes:
+    if time.monotonic() > deadline:
+        raise LastFmError(LastFmErrorKind.UNAVAILABLE)
     chunks: list[bytes] = []
     size = 0
     for chunk in chunks_in:

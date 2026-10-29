@@ -128,6 +128,23 @@ def test_cuerpo_que_gotea_mas_alla_del_plazo_total_es_unavailable(monkeypatch: p
     assert caught.value.kind is LastFmErrorKind.UNAVAILABLE
 
 
+def test_unas_cabeceras_lentas_cuentan_para_el_plazo_total(monkeypatch: pytest.MonkeyPatch) -> None:
+    import time
+
+    from melora.providers import lastfm_client
+
+    monkeypatch.setattr(lastfm_client, "TOTAL_DEADLINE_SECONDS", 0.05)
+
+    def slow_headers(request: httpx.Request) -> httpx.Response:
+        time.sleep(0.15)
+        return httpx.Response(200, json={"token": TOKEN})
+
+    client, _ = _client(slow_headers)
+    with pytest.raises(LastFmError) as caught:
+        client.get_token()
+    assert caught.value.kind is LastFmErrorKind.UNAVAILABLE
+
+
 def test_get_session_exito() -> None:
     client, seen = _client(_json({"session": {"name": USERNAME, "key": SESSION_KEY, "subscriber": 0}}))
     session = client.get_session(TOKEN)

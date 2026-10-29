@@ -515,6 +515,61 @@ async def test_plazo_total_vencido_es_unavailable_y_no_pierde_el_pendiente(
     assert world.store.postponed == [link_service.UNAVAILABLE_BACKOFF_SECONDS]
 
 
+async def test_la_plaza_sigue_ocupada_tras_vencer_el_plazo_hasta_que_el_hilo_acaba(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(link_service, "MAX_CONCURRENT_LASTFM_CALLS", 1)
+    monkeypatch.setattr(link_service, "CALL_DEADLINE_SECONDS", 0.05)
+    monkeypatch.setattr(link_service, "SLOT_WAIT_SECONDS", 0.05)
+    service = _World().service
+    release = threading.Event()
+    calls: list[str] = []
+
+    def hung() -> str:
+        calls.append("hung")
+        release.wait(5)
+        return _TOKEN
+
+    def quick() -> str:
+        calls.append("quick")
+        return _TOKEN
+
+    try:
+        with pytest.raises(link_service.LastFmUnavailableError):
+            await service._call(hung)  # vence el plazo; el hilo sigue vivo
+        with pytest.raises(link_service.LastFmUnavailableError):
+            await service._call(quick)  # la plaza sigue ocupada
+        assert calls == ["hung"]
+    finally:
+        release.set()
+    for _ in range(100):  # el callback del futuro libera la plaza al acabar el hilo
+        await asyncio.sleep(0.01)
+        if not service._lastfm_slots.locked():
+            break
+    assert await service._call(quick) == _TOKEN
+    assert calls == ["hung", "quick"]
+
+
+async def test_espera_de_plaza_vencida_es_unavailable_sin_llamar(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(link_service, "SLOT_WAIT_SECONDS", 0.05)
+    service = _World().service
+    await service._lastfm_slots.acquire()  # todas las plazas ocupadas
+    for _ in range(link_service.MAX_CONCURRENT_LASTFM_CALLS - 1):
+        await service._lastfm_slots.acquire()
+    called = False
+
+    def never() -> str:
+        nonlocal called
+        called = True
+        return _TOKEN
+
+    with pytest.raises(link_service.LastFmUnavailableError):
+        await service._call(never)
+    assert called is False
+
+
 async def test_el_semaforo_limita_las_llamadas_simultaneas_a_last_fm(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
