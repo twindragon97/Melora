@@ -1,0 +1,6 @@
+{"data":{"playlistV2":{"__typename":"Playlist","name":"Synthetic Mix","description":"A synthetic description","ownerV2":{"data":{"name":"Synthetic Owner"}},"images":{"items":[]},"revisionId":"rev-synthetic-1","content":{"totalCount":4,"items":[
+{"uid":"i1","addedAt":{"isoString":"2024-01-01T00:00:00Z"},"itemV2":{"data":{"__typename":"Track","uri":"spotify:track:0000000000000000000001","name":"Song One","artists":{"items":[{"profile":{"name":"Artist A"}},{"profile":{"name":"Artist B"}}]},"albumOfTrack":{"name":"Album One"},"trackDuration":{"totalMilliseconds":215000},"discNumber":1,"trackNumber":1,"contentRating":{"label":"NONE"}}}},
+{"uid":"i2","itemV2":{"data":{"__typename":"LocalTrack","uri":"spotify:local:Artist::Album::Local+Song::180","name":"Local Song"}}},
+{"uid":"i3","itemV2":{"data":{"__typename":"Episode","uri":"spotify:episode:0000000000000000000009","name":"Some Episode"}}},
+{"uid":"i4","itemV2":{"data":{"__typename":"Track","uri":"spotify:track:0000000000000000000004","name":"Song Four","artists":{"items":[{"profile":{"name":"Artist D"}}]},"albumOfTrack":{"name":"Album Four"},"trackDuration":{"totalMilliseconds":99000},"contentRating":{"label":"EXPLICIT"}}}}
+]}}}}
