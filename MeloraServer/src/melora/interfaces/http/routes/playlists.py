@@ -57,11 +57,14 @@ from melora.interfaces.http.routes.search import (
 )
 from melora.library.like_store import load_user_states
 from melora.library.models import (
+    ActiveImport,
     PlaylistChanges,
     PlaylistDetail,
     PlaylistItemRecord,
+    PlaylistOrigin,
     PlaylistSummary,
     TrackUserState,
+    UnresolvedItemRecord,
     WriteOutcome,
     WriteStatus,
 )
@@ -281,6 +284,47 @@ def clean_changes(fields_set: set[str], name: str | None, description: str | Non
     )
 
 
+_SPOTIFY_PLAYLIST_URL = "https://open.spotify.com/playlist/"
+_ORIGIN_URL_PREFIXES = {"spotify": _SPOTIFY_PLAYLIST_URL}
+
+
+def _origin_body(origin: PlaylistOrigin | None) -> dict[str, object] | None:
+    """Origen de una playlist importada; la URL canónica se deriva del id (ADR-0032 §1)."""
+    if origin is None:
+        return None
+    return {
+        "provider": origin.provider,
+        "url": _ORIGIN_URL_PREFIXES[origin.provider] + origin.external_id,
+        "imported_at": format_contract_timestamp(origin.imported_at),
+    }
+
+
+def _unresolved_item_body(record: UnresolvedItemRecord) -> dict[str, object]:
+    return {
+        "item_id": str(record.item_id),
+        "added_at": format_contract_timestamp(record.added_at),
+        # 1-based, el mismo espacio que `row.position` de `items`.
+        "position": record.position + 1,
+        "resolution_id": str(record.resolution_id),
+        "status": record.status.value,
+        "title": record.title,
+        "artists": record.artists,
+        "album": record.album,
+        "duration_ms": record.duration_ms,
+    }
+
+
+def _active_import_body(active: ActiveImport | None) -> dict[str, object] | None:
+    if active is None:
+        return None
+    return {
+        "id": str(active.id),
+        "state": active.state,
+        "pending": active.pending,
+        "total": active.total,
+    }
+
+
 def playlist_summary_body(
     summary: PlaylistSummary, artwork_tiles: list[dict[str, object]]
 ) -> dict[str, object]:
@@ -290,6 +334,8 @@ def playlist_summary_body(
         "name": summary.name,
         "description": summary.description,
         "track_count": summary.track_count,
+        "unresolved_count": summary.unresolved_count,
+        "origin": _origin_body(summary.origin),
         "created_at": format_contract_timestamp(summary.created_at),
         "updated_at": format_contract_timestamp(summary.updated_at),
         "revision": summary.revision,
@@ -352,6 +398,8 @@ def playlist_detail_body(
             ),
         ),
         "items": items,
+        "unresolved_items": [_unresolved_item_body(record) for record in detail.unresolved_items],
+        "active_import": _active_import_body(detail.active_import),
     }
 
 

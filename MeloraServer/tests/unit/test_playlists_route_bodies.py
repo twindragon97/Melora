@@ -50,6 +50,8 @@ def test_summary_has_the_documented_fields() -> None:
         "name": "Gym",
         "description": None,
         "track_count": 0,
+        "unresolved_count": 0,
+        "origin": None,
         "created_at": "2026-10-01T08:00:00.000000Z",
         "updated_at": "2026-10-02T09:30:15.123000Z",
         "revision": 7,

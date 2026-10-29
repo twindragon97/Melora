@@ -57,7 +57,7 @@ MAX_BATCHES_PER_PASS: Final = 200
 # `NOT EXISTS` del desalojo.
 _REFERENCED_TRACKS = (
     "SELECT track_id FROM track_like "
-    "UNION SELECT track_id FROM playlist_item "
+    "UNION SELECT track_id FROM playlist_item WHERE track_id IS NOT NULL "
     "UNION SELECT track_id FROM listen "
     "UNION SELECT track_id FROM track_asset"
 )

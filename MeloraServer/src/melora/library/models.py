@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from enum import Enum, StrEnum
 
@@ -30,14 +30,26 @@ class WriteStatus(Enum):
 
 
 @dataclass(frozen=True)
+class PlaylistOrigin:
+    """De dónde se importó la playlist (0042); la URL se deriva, no se guarda (ADR-0032 §1)."""
+
+    provider: str
+    external_id: str
+    imported_at: datetime
+
+
+@dataclass(frozen=True)
 class PlaylistSummary:
     id: uuid.UUID
     name: str
     description: str | None
+    #: Sólo filas con pista (spec M20 [DM-2]); las otras van en `unresolved_count`.
     track_count: int
     created_at: datetime
     updated_at: datetime
     revision: int
+    unresolved_count: int = 0
+    origin: PlaylistOrigin | None = None
 
 
 @dataclass(frozen=True)
@@ -48,10 +60,43 @@ class PlaylistItemRecord:
     added_at: datetime
 
 
+class UnresolvedItemStatus(StrEnum):
+    """Estado visible de una fila sin pista (spec M20 §1.5)."""
+
+    PENDING = "pending"
+    NEEDS_PICK = "needs_pick"
+    NOT_FOUND = "not_found"
+
+
+@dataclass(frozen=True)
+class UnresolvedItemRecord:
+    """Fila de playlist sin pista: lo que pinta sale del expediente (`target_*`)."""
+
+    item_id: uuid.UUID
+    position: int
+    added_at: datetime
+    resolution_id: uuid.UUID
+    status: UnresolvedItemStatus
+    title: str
+    artists: list[str]
+    album: str | None
+    duration_ms: int | None
+
+
+@dataclass(frozen=True)
+class ActiveImport:
+    id: uuid.UUID
+    state: str
+    pending: int
+    total: int
+
+
 @dataclass(frozen=True)
 class PlaylistDetail:
     summary: PlaylistSummary
     items: list[PlaylistItemRecord]
+    unresolved_items: list[UnresolvedItemRecord] = field(default_factory=list)
+    active_import: ActiveImport | None = None
 
 
 @dataclass(frozen=True)

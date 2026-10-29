@@ -15,6 +15,7 @@ solo se comprueba que exista.
 
 from __future__ import annotations
 
+import logging
 import uuid
 import zlib
 
@@ -24,10 +25,14 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 
 from melora.data.advisory_lock import acquire_playlist_create_lock, is_lock_timeout
 from melora.library.models import (
+    ActiveImport,
     PlaylistChanges,
     PlaylistDetail,
     PlaylistItemRecord,
+    PlaylistOrigin,
     PlaylistSummary,
+    UnresolvedItemRecord,
+    UnresolvedItemStatus,
     WriteOutcome,
     WriteStatus,
 )
@@ -39,6 +44,8 @@ from melora.library.rules import (
     is_valid_move_target,
 )
 from melora.platform.errors import DatabaseUnavailableError
+
+logger = logging.getLogger(__name__)
 
 _LOCK_PLAYLIST = text(
     "SELECT revision FROM playlist "
@@ -67,9 +74,14 @@ _COUNT_LIVE_PLAYLISTS = text(
 
 _TRACK_EXISTS = text("SELECT 1 FROM track WHERE id = :id")
 
+# `track_count` y `unresolved_count` se reparten las filas por tener pista (spec M20 [DM-2]).
 _SUMMARY_COLUMNS = (
     "p.id, p.name, p.description, p.created_at, p.updated_at, p.revision, "
-    "(SELECT count(*) FROM playlist_item i WHERE i.playlist_id = p.id) AS track_count"
+    "p.origin_provider, p.origin_external_id, p.imported_at, "
+    "(SELECT count(*) FROM playlist_item i "
+    " WHERE i.playlist_id = p.id AND i.track_id IS NOT NULL) AS track_count, "
+    "(SELECT count(*) FROM playlist_item i "
+    " WHERE i.playlist_id = p.id AND i.track_id IS NULL) AS unresolved_count"
 )
 
 _LIST = text(
@@ -96,9 +108,32 @@ _GET_STABLE = text(
     "FOR SHARE OF p"
 )
 
+# Sólo filas con pista: las otras salen por `_UNRESOLVED_ITEMS`. `position` sigue siendo
+# la real (puede haber huecos entre las que salen aquí).
 _ITEMS = text(
     "SELECT id, track_id, position, added_at FROM playlist_item "
-    "WHERE playlist_id = :playlist_id ORDER BY position"
+    "WHERE playlist_id = :playlist_id AND track_id IS NOT NULL ORDER BY position"
+)
+
+_UNRESOLVED_ITEMS = text(
+    "SELECT i.id, i.position, i.added_at, i.resolution_id, r.state AS resolution_state, "
+    "r.target_title, r.target_artists, r.target_album, r.target_duration_s "
+    "FROM playlist_item i JOIN match_resolution r ON r.id = i.resolution_id "
+    "WHERE i.playlist_id = :playlist_id AND i.track_id IS NULL ORDER BY i.position"
+)
+
+# Importación en curso de la playlist, con lo que falta por resolver. `total` son todas
+# las filas de la playlist, resueltas o no.
+_ACTIVE_IMPORT = text(
+    "SELECT pi.id, pi.state, "
+    "(SELECT count(*) FROM playlist_item i JOIN match_resolution r ON r.id = i.resolution_id "
+    " WHERE i.playlist_id = pi.playlist_id AND i.track_id IS NULL "
+    " AND r.state IN ('queued', 'transient_failure')) AS pending, "
+    "(SELECT count(*) FROM playlist_item i WHERE i.playlist_id = pi.playlist_id) AS total "
+    "FROM playlist_import pi "
+    "WHERE pi.playlist_id = :playlist_id AND pi.user_id = :user_id "
+    "AND pi.state IN ('reading', 'resolving') "
+    "ORDER BY pi.created_at DESC, pi.id DESC LIMIT 1"
 )
 
 _INSERT_PLAYLIST = text(
@@ -155,7 +190,54 @@ _SOFT_DELETE = text(
 )
 
 
+_STATUS_BY_RESOLUTION_STATE = {
+    "queued": UnresolvedItemStatus.PENDING,
+    "transient_failure": UnresolvedItemStatus.PENDING,
+    "needs_choice": UnresolvedItemStatus.NEEDS_PICK,
+    "no_candidates": UnresolvedItemStatus.NOT_FOUND,
+    "insufficient_metadata": UnresolvedItemStatus.NOT_FOUND,
+    "dismissed": UnresolvedItemStatus.NOT_FOUND,
+    "expired": UnresolvedItemStatus.NOT_FOUND,
+}
+
+
+def unresolved_status_of(resolution_state: str) -> UnresolvedItemStatus:
+    """Estado visible de una fila sin pista según su expediente (spec M20 §1.5).
+
+    Un estado desconocido (p. ej. un `resolved_*` sin pista, que no debería ocurrir) es
+    `not_found` y se registra: mejor una fila inerte que un 500 en todo el detalle.
+    """
+    status = _STATUS_BY_RESOLUTION_STATE.get(resolution_state)
+    if status is None:
+        logger.warning("playlist: fila sin pista con expediente en estado %r", resolution_state)
+        return UnresolvedItemStatus.NOT_FOUND
+    return status
+
+
+def _unresolved_from_row(row) -> UnresolvedItemRecord:
+    return UnresolvedItemRecord(
+        item_id=row.id,
+        position=row.position,
+        added_at=row.added_at,
+        resolution_id=row.resolution_id,
+        status=unresolved_status_of(row.resolution_state),
+        title=row.target_title,
+        artists=[str(name) for name in row.target_artists],
+        album=row.target_album,
+        duration_ms=None if row.target_duration_s is None else row.target_duration_s * 1000,
+    )
+
+
 def _summary_from_row(row) -> PlaylistSummary:
+    origin = (
+        None
+        if row.origin_provider is None
+        else PlaylistOrigin(
+            provider=row.origin_provider,
+            external_id=row.origin_external_id,
+            imported_at=row.imported_at,
+        )
+    )
     return PlaylistSummary(
         id=row.id,
         name=row.name,
@@ -164,6 +246,8 @@ def _summary_from_row(row) -> PlaylistSummary:
         created_at=row.created_at,
         updated_at=row.updated_at,
         revision=row.revision,
+        unresolved_count=row.unresolved_count,
+        origin=origin,
     )
 
 
@@ -309,7 +393,28 @@ async def get_playlist(
         )
         for item in item_rows
     ]
-    return PlaylistDetail(_summary_from_row(row), items)
+    unresolved_rows = (
+        await connection.execute(_UNRESOLVED_ITEMS, {"playlist_id": playlist_id})
+    ).all()
+    active_row = (
+        await connection.execute(_ACTIVE_IMPORT, {"playlist_id": playlist_id, "user_id": user_id})
+    ).first()
+    active_import = (
+        None
+        if active_row is None
+        else ActiveImport(
+            id=active_row.id,
+            state=active_row.state,
+            pending=active_row.pending,
+            total=active_row.total,
+        )
+    )
+    return PlaylistDetail(
+        _summary_from_row(row),
+        items,
+        [_unresolved_from_row(unresolved) for unresolved in unresolved_rows],
+        active_import,
+    )
 
 
 async def read_owned_track_ids(
