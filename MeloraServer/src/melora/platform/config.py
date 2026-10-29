@@ -1754,6 +1754,12 @@ def load_lastfm_credentials() -> LastFmCredentials | None:
     return _lastfm_credentials_loaded
 
 
+# El servicio de Last.fm llama a `load_public_url()` en cada petición; el aviso
+# de http se emite una sola vez por proceso para no inundar el log. Solo se
+# memoriza el aviso: la validación y el valor se recalculan en cada llamada.
+_public_url_http_warned = False
+
+
 def load_public_url() -> str | None:
     """`MELORA_PUBLIC_URL` normalizada, o `None` si no está definida.
 
@@ -1791,7 +1797,9 @@ def load_public_url() -> str | None:
         raise invalid("no puede llevar parámetros, query ni fragmento")
 
     normalized = f"{parts.scheme}://{parts.netloc}{parts.path.rstrip('/')}"
-    if parts.scheme == "http":
+    global _public_url_http_warned
+    if parts.scheme == "http" and not _public_url_http_warned:
+        _public_url_http_warned = True
         _logger.warning(
             "%s usa http: el aviso de Last.fm y los enlaces de vinculación viajarán sin cifrar; "
             "es aceptable en una red local, no en internet",

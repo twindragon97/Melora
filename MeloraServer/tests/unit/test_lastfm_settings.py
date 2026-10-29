@@ -25,6 +25,7 @@ _KEY = "api-key-value-do-not-leak"
 def clean_state(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(config, "load_dotenv_into_environ", lambda: None)
     monkeypatch.setattr(config, "_lastfm_credentials_loaded", False)
+    monkeypatch.setattr(config, "_public_url_http_warned", False)
     for name in (LASTFM_API_KEY_ENV, LASTFM_SHARED_SECRET_ENV, PUBLIC_URL_ENV):
         monkeypatch.delenv(name, raising=False)
 
@@ -127,6 +128,26 @@ def test_url_https_valida_se_normaliza(
     monkeypatch.setenv(PUBLIC_URL_ENV, raw)
     with caplog.at_level(logging.WARNING, logger=config.__name__):
         assert load_public_url() == expected
+    assert not caplog.records
+
+
+def test_el_aviso_de_http_sale_una_sola_vez_por_proceso(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    monkeypatch.setenv(PUBLIC_URL_ENV, "http://192.168.1.10:8000")
+    with caplog.at_level(logging.WARNING, logger=config.__name__):
+        assert load_public_url() == "http://192.168.1.10:8000"
+        assert load_public_url() == "http://192.168.1.10:8000"
+    assert len(caplog.records) == 1
+
+
+def test_https_nunca_avisa_aunque_se_llame_dos_veces(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    monkeypatch.setenv(PUBLIC_URL_ENV, "https://melora.example.com")
+    with caplog.at_level(logging.WARNING, logger=config.__name__):
+        load_public_url()
+        load_public_url()
     assert not caplog.records
 
 
