@@ -33,6 +33,9 @@ dependencies = [
   # Decodificación de carátulas y píxeles para el BlurHash (ADR-0029 §1). Las
   # ruedas manylinux traen libjpeg/libpng/libwebp dentro.
   "pillow>=13.0.0,<14.0",
+  # Cifrado AEAD de campos (ADR-0033 §2, M21): AES-256-GCM. 50.0.2 se publico el
+  # 2026-09-30 (cuatro semanas antes de fijarla). Ruedas manylinux con OpenSSL dentro.
+  "cryptography>=50.0.2,<51.0",
 ]
 
 [project.scripts]
