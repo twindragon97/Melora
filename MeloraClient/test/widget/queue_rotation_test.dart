@@ -27,12 +27,14 @@ import 'package:melora_client/state/download_sync_store.dart';
 import 'package:melora_client/state/optimism_scheduler.dart';
 import 'package:melora_client/state/realtime_channel_controller.dart';
 import 'package:melora_client/state/server_downloads_controller.dart';
+import 'package:melora_client/state/import_sync.dart';
 import 'package:melora_client/state/session_controller.dart';
 import 'package:melora_client/state/toast_controller.dart';
 import 'package:melora_client/ui/strings/app_strings.dart';
 
 import '../support/fake_library_saves_repository.dart';
 import '../support/fake_signed_in_session.dart';
+import '../support/inert_import_sync.dart';
 import '../support/playlist_download_fakes.dart' show ManualPollScheduler;
 import '../support/realtime_fakes.dart' show StoppedRealtimeChannel;
 
@@ -187,6 +189,7 @@ void main() {
       ProviderScope(
         overrides: [
           sessionControllerProvider.overrideWith(FakeSignedInSession.new),
+          importSyncProvider.overrideWith(InertImportSync.new),
           downloadQueueRepositoryProvider.overrideWithValue(queue),
           downloadRowsRepositoryProvider.overrideWithValue(_FakeRows([])),
           librarySavesRepositoryProvider.overrideWithValue(
@@ -349,6 +352,7 @@ void main() {
           ProviderScope(
             overrides: [
               sessionControllerProvider.overrideWith(FakeSignedInSession.new),
+              importSyncProvider.overrideWith(InertImportSync.new),
               downloadQueueRepositoryProvider.overrideWithValue(queue),
               downloadRowsRepositoryProvider.overrideWithValue(_FakeRows(rows)),
               serverDownloadsPollSchedulerProvider.overrideWithValue(

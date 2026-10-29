@@ -43,7 +43,9 @@ import '../../ui/hoverable.dart';
 import '../../ui/loading_state.dart';
 import '../../ui/state_chip.dart';
 import '../../ui/strings/app_strings.dart';
+import '../../state/import_sync.dart';
 import '../common/desktop_page.dart';
+import 'active_import_cards.dart';
 import 'download_row_support.dart';
 import 'pause_all.dart';
 import 'queue_rotation.dart';
@@ -126,6 +128,10 @@ class _DesktopDownloadsScreenState extends ConsumerState<DesktopDownloadsScreen>
         (SessionState session) =>
             session.permissions.contains(Permission.serverStatusRead),
       ),
+    );
+
+    final bool hasActiveImports = ref.watch(
+      importSyncProvider.select((ImportSyncState s) => s.active.isNotEmpty),
     );
 
     final List<Widget> content = <Widget>[
@@ -240,6 +246,8 @@ class _DesktopDownloadsScreenState extends ConsumerState<DesktopDownloadsScreen>
             const PauseAllButton(shell: MeloraShell.desktop),
           ],
         ),
+        if (hasActiveImports)
+          const ActiveImportCards(shell: MeloraShell.desktop),
         ...content,
       ],
     );

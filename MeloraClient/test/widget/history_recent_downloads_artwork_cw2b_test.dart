@@ -32,6 +32,7 @@ import 'package:melora_client/state/playback_controller.dart';
 import 'package:melora_client/state/realtime_channel_controller.dart';
 import 'package:melora_client/state/recently_played_controller.dart';
 import 'package:melora_client/state/server_downloads_controller.dart';
+import 'package:melora_client/state/import_sync.dart';
 import 'package:melora_client/state/session_controller.dart';
 import 'package:melora_client/state/toast_controller.dart';
 import 'package:melora_client/ui/artwork_image.dart';
@@ -39,6 +40,7 @@ import 'package:melora_client/ui/artwork_image.dart';
 import '../support/fake_library_saves_repository.dart';
 import '../support/fake_record_store.dart';
 import '../support/fake_signed_in_session.dart';
+import '../support/inert_import_sync.dart';
 import '../support/playlist_download_fakes.dart' show ManualPollScheduler;
 import '../support/realtime_fakes.dart' show StoppedRealtimeChannel;
 import '../support/search_screen_fixtures.dart';
@@ -246,6 +248,7 @@ void main() {
         overrides: [
           platformOverrideProvider.overrideWithValue(MeloraShell.mobile),
           sessionControllerProvider.overrideWith(FakeSignedInSession.new),
+          importSyncProvider.overrideWith(InertImportSync.new),
           playbackSchedulerProvider.overrideWithValue((_, _) {}),
           toastSchedulerProvider.overrideWithValue((_, _) {}),
           historyRepositoryProvider.overrideWithValue(_FakeHistoryRepository()),
@@ -282,6 +285,7 @@ void main() {
     final ProviderContainer container = ProviderContainer(
       overrides: [
         sessionControllerProvider.overrideWith(FakeSignedInSession.new),
+        importSyncProvider.overrideWith(InertImportSync.new),
         recentlyPlayedRepositoryProvider.overrideWithValue(
           _FakeRecentlyPlayedRepository(),
         ),
@@ -354,6 +358,7 @@ void main() {
         ProviderScope(
           overrides: [
             sessionControllerProvider.overrideWith(FakeSignedInSession.new),
+            importSyncProvider.overrideWith(InertImportSync.new),
             downloadRowsRepositoryProvider.overrideWithValue(
               _FakeDownloads(<DownloadListRow>[
                 _downloadRow('Con Portada', artwork: _artwork(_downloadArt)),
@@ -406,6 +411,7 @@ void main() {
     final ProviderContainer container = ProviderContainer(
       overrides: [
         sessionControllerProvider.overrideWith(FakeSignedInSession.new),
+        importSyncProvider.overrideWith(InertImportSync.new),
         realtimeChannelControllerProvider.overrideWith(
           StoppedRealtimeChannel.new,
         ),

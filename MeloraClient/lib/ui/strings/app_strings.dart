@@ -445,7 +445,8 @@ abstract final class AppStrings {
   static String importHeaderFinding(int done, int total) =>
       'Finding songs · $done of $total';
   static const String importHeaderFindingUnknown = 'Finding songs…';
-  static const String unresolvedLookingForIt = 'Looking for it…';
+  static const String importCardFallbackName = 'Spotify playlist';
+  static const String unresolvedLookingForIt ='Looking for it…';
   static const String unresolvedNeedsPick = 'Needs your pick';
   static const String unresolvedNotFound = 'Not found';
   static const String unresolvedMenuTooltip = 'More';

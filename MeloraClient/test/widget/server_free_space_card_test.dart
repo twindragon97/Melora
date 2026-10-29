@@ -15,11 +15,13 @@ import 'package:melora_client/domain/user.dart';
 import 'package:melora_client/features/downloads/desktop_downloads_screen.dart';
 import 'package:melora_client/state/realtime_channel_controller.dart';
 import 'package:melora_client/state/server_downloads_controller.dart';
+import 'package:melora_client/state/import_sync.dart';
 import 'package:melora_client/state/session_controller.dart';
 import 'package:melora_client/state/toast_controller.dart';
 import 'package:melora_client/ui/strings/app_strings.dart';
 
 import '../support/fake_signed_in_session.dart';
+import '../support/inert_import_sync.dart';
 import '../support/playlist_download_fakes.dart' show ManualPollScheduler;
 import '../support/realtime_fakes.dart' show StoppedRealtimeChannel;
 
@@ -98,6 +100,7 @@ void main() {
             sessionControllerProvider.overrideWith(_OwnerSession.new)
           else
             sessionControllerProvider.overrideWith(FakeSignedInSession.new),
+          importSyncProvider.overrideWith(InertImportSync.new),
           downloadRowsRepositoryProvider.overrideWithValue(downloads),
           downloadsRepositoryProvider.overrideWithValue(downloads),
           downloadRetryRepositoryProvider.overrideWithValue(downloads),

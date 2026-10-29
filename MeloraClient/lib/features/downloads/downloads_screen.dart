@@ -40,7 +40,9 @@ import '../../ui/error_state.dart';
 import '../../ui/loading_state.dart';
 import '../../ui/primary_button.dart';
 import '../../ui/strings/app_strings.dart';
+import '../../state/import_sync.dart';
 import '../common/page_layout.dart';
+import 'active_import_cards.dart';
 import 'download_row_support.dart';
 import 'pause_all.dart';
 import 'queue_rotation.dart';
@@ -96,7 +98,12 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen>
     // marca `isLoaded` y no debe dejar el esqueleto sobre filas ya pintables.
     final bool isLoaded = downloads.isLoaded || sync.hasRowsSnapshot;
 
+    final bool hasActiveImports = ref.watch(
+      importSyncProvider.select((ImportSyncState s) => s.active.isNotEmpty),
+    );
+
     final List<Widget> content = <Widget>[
+      if (hasActiveImports) const ActiveImportCards(shell: MeloraShell.mobile),
       if (!isLoaded && !downloads.hasError)
         const LoadingState(lineCount: 5)
       else if (!isLoaded)
