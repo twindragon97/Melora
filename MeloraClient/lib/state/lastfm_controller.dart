@@ -72,6 +72,23 @@ const LastFmActionResult _noConnection = LastFmActionResult(
   errorCode: LastFmErrorCode.network,
 );
 
+/// `true` mientras corre la confirmación silenciosa de la vuelta a primer plano
+/// (D-290). Comparte cerrojo con las acciones del botón, así que la tarjeta se
+/// ve ocupada igual que con una de ellas en vez de tragarse la pulsación.
+final NotifierProvider<LastFmSilentCheck, bool> lastFmSilentCheckProvider =
+    NotifierProvider<LastFmSilentCheck, bool>(LastFmSilentCheck.new);
+
+class LastFmSilentCheck extends Notifier<bool> {
+  @override
+  bool build() {
+    // Al cambiar de usuario la confirmación en vuelo queda descartada.
+    ref.watch(sessionControllerProvider.select((SessionState s) => s.user?.id));
+    return false;
+  }
+
+  void set({required bool isRunning}) => state = isRunning;
+}
+
 class LastFmController extends Notifier<LastFmStatus> {
   int _generation = 0;
   bool _isActionRunning = false;
@@ -197,11 +214,15 @@ class LastFmController extends Notifier<LastFmStatus> {
     return LastFmActionResult(LastFmActionOutcome.notOpened, failedUrl: url);
   }
 
-  /// «I've authorized» (§1.3).
-  Future<LastFmActionResult> confirm() async {
+  /// «I've authorized» (§1.3). [isSilent] es la confirmación de la vuelta a
+  /// primer plano: mientras corre, [lastFmSilentCheckProvider] está activo.
+  Future<LastFmActionResult> confirm({bool isSilent = false}) async {
     final int? generation = _beginAction();
     if (generation == null) {
       return _discarded;
+    }
+    if (isSilent) {
+      ref.read(lastFmSilentCheckProvider.notifier).set(isRunning: true);
     }
     try {
       final String? userId = _userId;
@@ -232,6 +253,9 @@ class LastFmController extends Notifier<LastFmStatus> {
           );
       }
     } finally {
+      if (isSilent && ref.mounted && generation == _generation) {
+        ref.read(lastFmSilentCheckProvider.notifier).set(isRunning: false);
+      }
       _endAction(generation);
     }
   }

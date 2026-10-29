@@ -32,6 +32,13 @@ import 'session_ending.dart';
 /// Cada cuánto se relee un pendiente cuando no hay canal.
 const Duration lastFmBackupInterval = Duration(seconds: 5);
 
+/// Separación mínima entre dos confirmaciones por primer plano; coincide con el
+/// sondeo rápido del servidor, que limita `confirm` a 12 por minuto y usuario.
+const Duration lastFmForegroundConfirmGap = Duration(seconds: 5);
+
+final Provider<DateTime Function()> lastFmSyncClockProvider =
+    Provider<DateTime Function()>((Ref ref) => DateTime.now);
+
 /// Identificador de Last.fm en `account.link_changed`.
 const String lastFmProviderName = 'lastfm';
 
@@ -57,9 +64,12 @@ class LastFmSync extends Notifier<void> with WidgetsBindingObserver {
   /// usuario, así que un temporizador de la sesión anterior debe descartarse.
   int _epoch = 0;
 
+  DateTime? _lastForegroundConfirm;
+
   @override
   void build() {
     _epoch++;
+    _lastForegroundConfirm = null;
     _isBackupScheduled = false;
     _reread = CoalescedReread(
       () => ref.read(lastFmControllerProvider.notifier).refresh(),
@@ -126,11 +136,21 @@ class LastFmSync extends Notifier<void> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed && ref.mounted && _hasPending) {
+      // En Windows cada cambio de foco emite `resumed`; el servidor limita
+      // `confirm` por usuario, así que no se confirma más de una vez por tramo.
+      final DateTime now = ref.read(lastFmSyncClockProvider)();
+      final DateTime? last = _lastForegroundConfirm;
+      if (last != null && now.difference(last) < lastFmForegroundConfirmGap) {
+        return;
+      }
+      _lastForegroundConfirm = now;
       // D-290: Last.fm no devuelve el navegador a la app, así que al volver se
       // confirma sola. Se ignora el resultado: «aún no autorizado» no se avisa
       // (sólo el botón lo hace) y `confirm` ya descarta la llamada si hay otra
       // acción en curso o la sesión cambió.
-      unawaited(ref.read(lastFmControllerProvider.notifier).confirm());
+      unawaited(
+        ref.read(lastFmControllerProvider.notifier).confirm(isSilent: true),
+      );
     }
   }
 

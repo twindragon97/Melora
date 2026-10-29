@@ -17,6 +17,7 @@ import 'package:melora_client/data/api/lastfm_status_response.dart';
 import 'package:melora_client/data/system_browser.dart';
 import 'package:melora_client/domain/lastfm.dart';
 import 'package:melora_client/features/lastfm/lastfm_screen.dart';
+import 'package:melora_client/state/lastfm_controller.dart';
 import 'package:melora_client/state/session_controller.dart';
 import 'package:melora_client/ui/strings/app_strings.dart';
 
@@ -334,6 +335,40 @@ void main() {
         // Pasa sola a «Connected as».
         expect(text(AppStrings.lastFmConnectedAs('joel')), findsOneWidget);
         expect(text(AppStrings.lastFmWaitingTitle), findsNothing);
+      });
+
+      testWidgets('con la confirmación silenciosa en curso la tarjeta se ve '
+          'ocupada y Cancel no queda sin respuesta', (
+        WidgetTester tester,
+      ) async {
+        h = _Harness(tester, shell);
+        final Completer<LastFmResult<LastFmStatus>> confirming =
+            Completer<LastFmResult<LastFmStatus>>();
+        h.repository.onConfirm = () => confirming.future;
+        await h.showing(lastFmPendingStatus());
+        h.repository.calls.clear();
+
+        final ProviderContainer container = ProviderScope.containerOf(
+          tester.element(find.byType(LastFmScreen)),
+        );
+        unawaited(
+          container
+              .read(lastFmControllerProvider.notifier)
+              .confirm(isSilent: true),
+        );
+        await tester.pump(const Duration(milliseconds: 100));
+
+        // Mismo estado ocupado que con el botón.
+        expect(text(AppStrings.lastFmChecking), findsOneWidget);
+        expect(text(AppStrings.lastFmIAuthorized), findsNothing);
+        await h.tap(AppStrings.lastFmCancelLink);
+        expect(h.repository.calls, <String>['confirmLink']);
+        expect(text(AppStrings.lastFmChecking), findsOneWidget);
+
+        confirming.complete(LastFmSuccess<LastFmStatus>(lastFmPendingStatus()));
+        await h.settle();
+        expect(text(AppStrings.lastFmIAuthorized), findsOneWidget);
+        expect(text(AppStrings.lastFmChecking), findsNothing);
       });
 
       testWidgets('Connect abre la autorización en el navegador', (

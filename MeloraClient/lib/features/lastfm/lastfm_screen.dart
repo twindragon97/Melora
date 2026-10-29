@@ -84,6 +84,11 @@ class _LinkCardState extends ConsumerState<_LinkCard> {
   /// son `unknown`. La tarjeta lo sabe porque es ella quien espera la lectura.
   bool _isLoadingStatus = false;
 
+  /// La confirmación silenciosa de la vuelta a primer plano se pinta como un
+  /// «I've authorized» en curso. Sólo se llama desde `build`.
+  _Action? get _shownBusy =>
+      _busy ?? (ref.watch(lastFmSilentCheckProvider) ? _Action.confirm : null);
+
   LastFmController get _controller =>
       ref.read(lastFmControllerProvider.notifier);
 
@@ -311,16 +316,17 @@ class _LinkCardState extends ConsumerState<_LinkCard> {
           const SizedBox(height: 4),
           ..._buttons(status, isLoading),
           const SizedBox(height: 14),
-          _PoweredBy(onPressed: _busy == null ? _openLastFm : null),
+          _PoweredBy(onPressed: _shownBusy == null ? _openLastFm : null),
         ],
       ),
     );
   }
 
   List<Widget> _buttons(LastFmStatus status, bool isLoading) {
-    final bool isIdle = _busy == null;
+    final _Action? shownBusy = _shownBusy;
+    final bool isIdle = shownBusy == null;
     String busyOr(_Action action, String idle, String busy) =>
-        _busy == action ? busy : idle;
+        shownBusy == action ? busy : idle;
 
     final List<Widget> buttons = switch (status.linkState) {
       _ when isLoading => <Widget>[],

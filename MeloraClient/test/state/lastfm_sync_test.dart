@@ -42,6 +42,7 @@ void main() {
   late ProviderContainer container;
   late FakeLastFmRepository repository;
   late List<void Function()> ticks;
+  late DateTime now;
 
   Future<void> emit(RealtimeEvent event) async {
     _FakeChannelController.controller.add(event);
@@ -71,6 +72,7 @@ void main() {
           _FakeChannelController.new,
         ),
         lastFmRepositoryProvider.overrideWithValue(repository),
+        lastFmSyncClockProvider.overrideWithValue(() => now),
         lastFmBackupSchedulerProvider.overrideWithValue((
           Duration _,
           void Function() onElapsed,
@@ -90,6 +92,7 @@ void main() {
     _FakeChannelController.connection = const RealtimeOpen();
     repository = FakeLastFmRepository();
     ticks = <void Function()>[];
+    now = DateTime.utc(2026, 10, 29, 12);
   });
 
   test('account.link_changed se interpreta con proveedor y estado', () {
@@ -222,6 +225,33 @@ void main() {
     reply.complete(const LastFmSuccess<LastFmStatus>(lastFmLinkedStatus));
     await pumpEventQueue();
     expect(linkState(), LastFmLinkState.linked);
+  });
+
+  test(
+    'dos primeros planos separados menos de 5 s: una sola llamada',
+    () async {
+      await startPending();
+      repository.onConfirm = () async =>
+          LastFmSuccess<LastFmStatus>(lastFmPendingStatus());
+
+      await resume();
+      now = now.add(const Duration(seconds: 4));
+      await resume();
+
+      expect(confirmCalls(), 1);
+    },
+  );
+
+  test('dos primeros planos separados 5 s o mas: dos llamadas', () async {
+    await startPending();
+    repository.onConfirm = () async =>
+        LastFmSuccess<LastFmStatus>(lastFmPendingStatus());
+
+    await resume();
+    now = now.add(lastFmForegroundConfirmGap);
+    await resume();
+
+    expect(confirmCalls(), 2);
   });
 
   test('el respaldo sin canal se para al dejar de haber pendiente', () async {
