@@ -1,0 +1,147 @@
+"""Cliente de Last.fm para vincular una cuenta (M21 spec §2.4, ADR-0033).
+
+Único módulo con los hosts de Last.fm y único que calcula `api_sig` (prueba A-L).
+Sólo `auth.getToken` y `auth.getSession`; el scrobbling queda para otro milestone.
+
+Seguridad: ni la `api_key`, ni el secreto, ni el token, ni la `sk` salen de aquí
+por logs, excepciones o `repr`. Este módulo no registra nada: las excepciones
+llevan la categoría y, como mucho, el código numérico de Last.fm. El cliente
+`httpx` se inyecta y debe crearse con `follow_redirects=False` (ver
+`build_lastfm_http_client`).
+"""
+
+from __future__ import annotations
+
+import hashlib
+from dataclasses import dataclass, field
+from enum import StrEnum
+from urllib.parse import urlencode
+
+import httpx
+
+from melora.platform.config import LastFmCredentials
+
+API_URL = "https://ws.audioscrobbler.com/2.0/"
+AUTHORIZE_URL = "https://www.last.fm/api/auth/"
+REQUEST_TIMEOUT = httpx.Timeout(10.0)
+
+# Parámetros que el protocolo excluye de la firma.
+_UNSIGNED_PARAMS = frozenset({"format", "callback"})
+
+_NOT_YET_AUTHORIZED = frozenset({14})
+# 4 autenticación fallida, 9 sesión inválida, 15 token caducado.
+_TOKEN_INVALID = frozenset({4, 9, 15})
+# 10 clave inválida, 13 firma inválida, 26 clave suspendida: fallo de la instancia.
+_INSTANCE_REJECTED = frozenset({10, 13, 26})
+
+
+class LastFmErrorKind(StrEnum):
+    NOT_YET_AUTHORIZED = "not_yet_authorized"
+    TOKEN_INVALID = "token_invalid"
+    INSTANCE_REJECTED = "instance_rejected"
+    UNAVAILABLE = "unavailable"
+
+
+class LastFmError(Exception):
+    """Fallo de Last.fm. Sólo categoría y código: nunca URL, parámetros ni cuerpo."""
+
+    def __init__(self, kind: LastFmErrorKind, code: int | None = None) -> None:
+        self.kind = kind
+        self.code = code
+        suffix = f" (code {code})" if code is not None else ""
+        super().__init__(f"lastfm {kind.value}{suffix}")
+
+
+@dataclass(frozen=True)
+class LastFmSession:
+    session_key: str = field(repr=False)
+    username: str = field(repr=False)
+
+
+def build_lastfm_http_client() -> httpx.Client:
+    return httpx.Client(timeout=REQUEST_TIMEOUT, follow_redirects=False)
+
+
+def sign_params(params: dict[str, str], shared_secret: str) -> str:
+    """`api_sig`: MD5 de `clave+valor` ordenados por clave, más el secreto (sin `format` ni `callback`)."""
+    payload = "".join(
+        f"{key}{params[key]}" for key in sorted(params) if key not in _UNSIGNED_PARAMS
+    )
+    return hashlib.md5((payload + shared_secret).encode("utf-8")).hexdigest()  # noqa: S324 - lo exige el protocolo
+
+
+class LastFmClient:
+    def __init__(
+        self,
+        credentials: LastFmCredentials,
+        http_client: httpx.Client,
+        public_url: str | None = None,
+    ) -> None:
+        self._credentials = credentials
+        self._http = http_client
+        self._public_url = public_url
+
+    def __repr__(self) -> str:
+        return "LastFmClient()"
+
+    def get_token(self) -> str:
+        body = self._call("auth.getToken", {})
+        token = body.get("token")
+        if not isinstance(token, str) or not token:
+            raise LastFmError(LastFmErrorKind.UNAVAILABLE)
+        return token
+
+    def get_session(self, token: str) -> LastFmSession:
+        body = self._call("auth.getSession", {"token": token})
+        session = body.get("session")
+        if not isinstance(session, dict):
+            raise LastFmError(LastFmErrorKind.UNAVAILABLE)
+        session_key = session.get("key")
+        username = session.get("name")
+        if not isinstance(session_key, str) or not session_key:
+            raise LastFmError(LastFmErrorKind.UNAVAILABLE)
+        if not isinstance(username, str) or not username:
+            raise LastFmError(LastFmErrorKind.UNAVAILABLE)
+        return LastFmSession(session_key=session_key, username=username)
+
+    def authorize_url(self, token: str) -> str:
+        query: dict[str, str] = {"api_key": self._credentials.api_key, "token": token}
+        if self._public_url:
+            query["cb"] = self._public_url
+        return f"{AUTHORIZE_URL}?{urlencode(query)}"
+
+    def _call(self, method: str, extra: dict[str, str]) -> dict[str, object]:
+        params = {"method": method, "api_key": self._credentials.api_key, **extra}
+        params["api_sig"] = sign_params(params, self._credentials.shared_secret)
+        params["format"] = "json"
+        # POST con los parámetros en el cuerpo: httpx registra la URL de cada petición a INFO
+        # y con GET llevaría la clave, el token y la firma al log.
+        try:
+            response = self._http.post(API_URL, data=params, timeout=REQUEST_TIMEOUT)
+        except httpx.HTTPError:
+            # Sin `from`: el contexto de httpx puede llevar la URL con la firma y el token.
+            raise LastFmError(LastFmErrorKind.UNAVAILABLE) from None
+        try:
+            body = response.json()
+        except ValueError:
+            body = None
+        return _checked_body(response.status_code, body)
+
+
+def _checked_body(status_code: int, body: object) -> dict[str, object]:
+    if isinstance(body, dict) and "error" in body:
+        raise _error_from_code(body["error"])
+    if status_code != 200 or not isinstance(body, dict):
+        raise LastFmError(LastFmErrorKind.UNAVAILABLE)
+    return body
+
+
+def _error_from_code(raw_code: object) -> LastFmError:
+    code = raw_code if isinstance(raw_code, int) and not isinstance(raw_code, bool) else None
+    if code in _NOT_YET_AUTHORIZED:
+        return LastFmError(LastFmErrorKind.NOT_YET_AUTHORIZED, code)
+    if code in _TOKEN_INVALID:
+        return LastFmError(LastFmErrorKind.TOKEN_INVALID, code)
+    if code in _INSTANCE_REJECTED:
+        return LastFmError(LastFmErrorKind.INSTANCE_REJECTED, code)
+    return LastFmError(LastFmErrorKind.UNAVAILABLE, code)

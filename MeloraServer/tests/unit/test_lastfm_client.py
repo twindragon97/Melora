@@ -1,0 +1,199 @@
+"""U-L: cliente de Last.fm sin red (`httpx.MockTransport`), M21 §2.4."""
+
+from __future__ import annotations
+
+import logging
+from collections.abc import Callable
+from urllib.parse import parse_qs, urlsplit
+
+import httpx
+import pytest
+
+from melora.platform.config import LastFmCredentials
+from melora.providers.lastfm_client import (
+    LastFmClient,
+    LastFmError,
+    LastFmErrorKind,
+    sign_params,
+)
+
+API_KEY = "KEY-0123456789abcdef"
+SECRET = "SECRET-fedcba9876543210"
+TOKEN = "TOKEN-aaaabbbbcccc"
+SESSION_KEY = "SK-zzzzyyyyxxxx"
+USERNAME = "SomeUser"
+SENSITIVE = (API_KEY, SECRET, TOKEN, SESSION_KEY)
+CREDENTIALS = LastFmCredentials(api_key=API_KEY, shared_secret=SECRET)
+
+Handler = Callable[[httpx.Request], httpx.Response]
+
+
+def _client(handler: Handler, public_url: str | None = None) -> tuple[LastFmClient, list[httpx.Request]]:
+    seen: list[httpx.Request] = []
+
+    def record(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return handler(request)
+
+    http = httpx.Client(transport=httpx.MockTransport(record), follow_redirects=False)
+    return LastFmClient(CREDENTIALS, http, public_url), seen
+
+
+def _json(body: object, status: int = 200) -> Handler:
+    return lambda request: httpx.Response(status, json=body)
+
+
+def _query(request: httpx.Request) -> dict[str, str]:
+    return {key: value[0] for key, value in parse_qs(request.content.decode()).items()}
+
+
+def test_firma_con_vector_conocido() -> None:
+    # Cadena escrita a mano según /api/authspec (claves ordenadas, clave+valor, secreto al final):
+    #   "api_keyxxxxxxxx" + "methodauth.getSession" + "tokenyyyyyy" + "mysecret"
+    # y su MD5 calculado aparte con hashlib.
+    params = {"method": "auth.getSession", "api_key": "xxxxxxxx", "token": "yyyyyy"}
+    assert sign_params(params, "mysecret") == "f462da5c166769c6c6014860b36a02af"
+
+
+def test_la_firma_ignora_format_y_callback_y_el_orden_de_entrada() -> None:
+    base = {"method": "auth.getToken", "api_key": "k"}
+    with_extras = {"format": "json", "callback": "https://x", **base}
+    assert sign_params(with_extras, "s") == sign_params(dict(reversed(base.items())), "s")
+
+
+def test_get_token_envia_metodo_clave_firma_y_format() -> None:
+    client, seen = _client(_json({"token": TOKEN}))
+    assert client.get_token() == TOKEN
+    request = seen[0]
+    assert request.url.scheme == "https" and request.url.host == "ws.audioscrobbler.com"
+    assert request.url.path == "/2.0/"
+    query = _query(request)
+    assert query["method"] == "auth.getToken"
+    assert query["api_key"] == API_KEY
+    assert query["format"] == "json"
+    assert query["api_sig"] == sign_params({"method": "auth.getToken", "api_key": API_KEY}, SECRET)
+
+
+def test_get_token_respuesta_sin_token_es_unavailable() -> None:
+    client, _ = _client(_json({"nada": 1}))
+    with pytest.raises(LastFmError) as caught:
+        client.get_token()
+    assert caught.value.kind is LastFmErrorKind.UNAVAILABLE
+
+
+def test_authorize_url_sin_cb() -> None:
+    client, _ = _client(_json({}))
+    assert client.authorize_url(TOKEN) == f"https://www.last.fm/api/auth/?api_key={API_KEY}&token={TOKEN}"
+
+
+def test_authorize_url_con_cb_codificado() -> None:
+    callback = "https://melora.example.com:8443/lastfm/callback?a=b&c=d"
+    client, _ = _client(_json({}), public_url=callback)
+    url = client.authorize_url(TOKEN)
+    parts = urlsplit(url)
+    assert (parts.scheme, parts.netloc, parts.path) == ("https", "www.last.fm", "/api/auth/")
+    assert "cb=https%3A%2F%2Fmelora.example.com%3A8443%2Flastfm%2Fcallback%3Fa%3Db%26c%3Dd" in url
+    assert parse_qs(parts.query)["cb"] == [callback]
+    assert parse_qs(parts.query)["token"] == [TOKEN]
+
+
+def test_get_session_exito() -> None:
+    client, seen = _client(_json({"session": {"name": USERNAME, "key": SESSION_KEY, "subscriber": 0}}))
+    session = client.get_session(TOKEN)
+    assert (session.session_key, session.username) == (SESSION_KEY, USERNAME)
+    query = _query(seen[0])
+    assert query["method"] == "auth.getSession" and query["token"] == TOKEN
+    signed = {"method": "auth.getSession", "api_key": API_KEY, "token": TOKEN}
+    assert query["api_sig"] == sign_params(signed, SECRET)
+    assert SESSION_KEY not in repr(session) and USERNAME not in repr(session)
+
+
+@pytest.mark.parametrize(
+    ("code", "kind"),
+    [
+        (14, LastFmErrorKind.NOT_YET_AUTHORIZED),
+        (15, LastFmErrorKind.TOKEN_INVALID),
+        (4, LastFmErrorKind.TOKEN_INVALID),
+        (9, LastFmErrorKind.TOKEN_INVALID),
+        (10, LastFmErrorKind.INSTANCE_REJECTED),
+        (13, LastFmErrorKind.INSTANCE_REJECTED),
+        (26, LastFmErrorKind.INSTANCE_REJECTED),
+        (11, LastFmErrorKind.UNAVAILABLE),
+        (16, LastFmErrorKind.UNAVAILABLE),
+        (29, LastFmErrorKind.UNAVAILABLE),
+        (999, LastFmErrorKind.UNAVAILABLE),
+    ],
+)
+def test_get_session_mapea_codigos_de_error(code: int, kind: LastFmErrorKind) -> None:
+    client, _ = _client(_json({"error": code, "message": f"msg {TOKEN} {SECRET}"}))
+    with pytest.raises(LastFmError) as caught:
+        client.get_session(TOKEN)
+    assert caught.value.kind is kind
+    assert caught.value.code == code
+    assert not any(secret in str(caught.value) + repr(caught.value) for secret in SENSITIVE)
+
+
+def test_error_de_red_es_unavailable_sin_filtrar_la_url() -> None:
+    def boom(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("fallo", request=request)
+
+    client, _ = _client(boom)
+    with pytest.raises(LastFmError) as caught:
+        client.get_session(TOKEN)
+    error = caught.value
+    assert error.kind is LastFmErrorKind.UNAVAILABLE and error.code is None
+    assert error.__cause__ is None
+    assert not any(secret in str(error) + repr(error) for secret in SENSITIVE)
+
+
+def test_timeout_es_unavailable() -> None:
+    def slow(request: httpx.Request) -> httpx.Response:
+        raise httpx.ReadTimeout("lento", request=request)
+
+    client, _ = _client(slow)
+    with pytest.raises(LastFmError) as caught:
+        client.get_token()
+    assert caught.value.kind is LastFmErrorKind.UNAVAILABLE
+
+
+@pytest.mark.parametrize("status", [500, 503, 302])
+def test_5xx_y_redireccion_son_unavailable(status: int) -> None:
+    client, _ = _client(lambda request: httpx.Response(status, text="<html>"))
+    with pytest.raises(LastFmError) as caught:
+        client.get_token()
+    assert caught.value.kind is LastFmErrorKind.UNAVAILABLE
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"session": "no soy un objeto"},
+        {"session": {"name": USERNAME}},
+        {"session": {"key": SESSION_KEY}},
+        {"session": {"key": "", "name": USERNAME}},
+        ["lista"],
+    ],
+)
+def test_respuesta_malformada_es_unavailable(body: object) -> None:
+    client, _ = _client(_json(body))
+    with pytest.raises(LastFmError) as caught:
+        client.get_session(TOKEN)
+    assert caught.value.kind is LastFmErrorKind.UNAVAILABLE
+
+
+def test_cuerpo_que_no_es_json_es_unavailable() -> None:
+    client, _ = _client(lambda request: httpx.Response(200, text="no json"))
+    with pytest.raises(LastFmError) as caught:
+        client.get_session(TOKEN)
+    assert caught.value.kind is LastFmErrorKind.UNAVAILABLE
+
+
+def test_nada_sensible_en_logs_ni_repr(caplog: pytest.LogCaptureFixture) -> None:
+    caplog.set_level(logging.DEBUG)
+    ok, _ = _client(_json({"session": {"name": USERNAME, "key": SESSION_KEY}}))
+    ok.get_session(TOKEN)
+    failing, _ = _client(_json({"error": 14, "message": TOKEN}))
+    with pytest.raises(LastFmError):
+        failing.get_session(TOKEN)
+    for text in (caplog.text, repr(ok), repr(CREDENTIALS)):
+        assert not any(secret in text for secret in SENSITIVE)
