@@ -121,6 +121,7 @@ def _bulk_drainer_off(monkeypatch: pytest.MonkeyPatch) -> None:
     drenador construyen `BulkDrainer` directamente y accionan `run_turn`.
     """
     monkeypatch.setenv("MELORA_BULK_DRAIN_ENABLED", "false")
+    monkeypatch.setenv("MELORA_SPOTIFY_IMPORT_RUNNER_ENABLED", "false")
 
 
 @pytest.fixture(autouse=True)

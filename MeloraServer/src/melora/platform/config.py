@@ -20,6 +20,7 @@ from melora.platform.errors import ConfigurationError
 
 if TYPE_CHECKING:
     from melora.acquisition.bulk_drainer import BulkDrainSettings
+    from melora.library.playlist_import_runner import PlaylistImportRunnerSettings
     from melora.media.artwork_ingest import ArtworkStorageLimits
     from melora.playback.rules import ListenWindow
 
@@ -1270,6 +1271,7 @@ def load_bulk_drain_settings() -> "BulkDrainSettings":
     Importación perezosa, mismo motivo que `load_acquisition_settings`.
     """
     from melora.acquisition.bulk_drainer import BulkDrainSettings
+    from melora.library.playlist_import_runner import PlaylistImportRunnerSettings
 
     load_dotenv_into_environ()
     defaults = BulkDrainSettings()
@@ -1685,3 +1687,33 @@ def load_spotify_import_max_unfinished() -> int:
     """Importaciones sin terminar (`reading` + `resolving`) por usuario (defecto 5)."""
     load_dotenv_into_environ()
     return _bounded_int_env(SPOTIFY_IMPORT_MAX_UNFINISHED_ENV, 5, (1, 50))
+
+
+SPOTIFY_IMPORT_RUNNER_ENABLED_ENV = f"{_ENV_PREFIX}SPOTIFY_IMPORT_RUNNER_ENABLED"
+SPOTIFY_IMPORT_RESOLVE_MIN_INTERVAL_SECONDS_ENV = (
+    f"{_ENV_PREFIX}SPOTIFY_IMPORT_RESOLVE_MIN_INTERVAL_SECONDS"
+)
+SPOTIFY_IMPORT_RUNNER_BATCH_ENV = f"{_ENV_PREFIX}SPOTIFY_IMPORT_RUNNER_BATCH"
+
+
+def load_playlist_import_runner_settings() -> "PlaylistImportRunnerSettings":
+    """Ajustes del runner de importaciones (M20 [DM-10]); ausente = el defecto de la clase.
+
+    Importación perezosa, mismo motivo que `load_bulk_drain_settings`.
+    """
+    from dataclasses import replace
+
+    from melora.library.playlist_import_runner import PlaylistImportRunnerSettings
+
+    load_dotenv_into_environ()
+    defaults = PlaylistImportRunnerSettings()
+    return replace(
+        defaults,
+        enabled=_flag(SPOTIFY_IMPORT_RUNNER_ENABLED_ENV, default=defaults.enabled),
+        resolve_min_interval_seconds=_bounded_int_env(
+            SPOTIFY_IMPORT_RESOLVE_MIN_INTERVAL_SECONDS_ENV,
+            int(defaults.resolve_min_interval_seconds),
+            (0, 60),
+        ),
+        batch=_bounded_int_env(SPOTIFY_IMPORT_RUNNER_BATCH_ENV, defaults.batch, (1, 100)),
+    )

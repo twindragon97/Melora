@@ -398,3 +398,100 @@ async def create_imported_playlist(
         },
     )
     return playlist_id
+
+
+# --- Runner de fondo (M20 S5a, spec §2.4 y [DM-11]) -------------------------------------
+
+#: Una importación que sigue `reading` sin que nadie la lea desde antes del arranque del runner.
+INTERRUPTED_FAILURE_CLASS = "interrupted"
+
+_INTERRUPT_STALE_READINGS = text(
+    "UPDATE playlist_import SET state = 'failed', failure_class = :failure_class, "
+    "finished_at = now() WHERE state = 'reading' AND created_at < :cutoff"
+)
+
+_LIST_READING_IMPORTS = text(
+    "SELECT DISTINCT ON (user_id) id FROM playlist_import WHERE state = 'reading' "
+    "ORDER BY user_id, created_at, id"
+)
+
+# Sólo expedientes con alguna fila aún vacía de una importación en curso: el `EXISTS` deja
+# fuera huérfanos (playlist borrada) y filas ya rellenas por otro camino.
+_LIST_DUE_RESOLUTIONS = text(
+    "SELECT id, user_id FROM ("
+    " SELECT r.id, r.requested_by_user_id AS user_id, r.created_at, "
+    "  row_number() OVER (PARTITION BY r.requested_by_user_id ORDER BY r.created_at, r.id) AS n "
+    " FROM match_resolution r "
+    " WHERE r.track_id IS NULL AND r.request_kind = 'import' "
+    "  AND (r.state = 'queued' OR (r.state = 'transient_failure' AND r.updated_at < :retry_before)) "
+    "  AND EXISTS (SELECT 1 FROM playlist_item i JOIN playlist_import pi "
+    "              ON pi.playlist_id = i.playlist_id "
+    "              WHERE i.resolution_id = r.id AND i.track_id IS NULL AND pi.state = 'resolving')"
+    ") due WHERE n <= :per_user_limit ORDER BY n, created_at, id"
+)
+
+# Un fallo transitorio que lleva más de la ventana sin resolverse deja de reintentarse y pasa a
+# `expired` («Not found» en la fila): sin esto la importación no podría cerrarse nunca.
+_EXPIRE_STALE_TRANSIENT = text(
+    "UPDATE match_resolution SET state = 'expired', failure_kind = NULL, updated_at = now() "
+    "WHERE track_id IS NULL AND request_kind = 'import' AND state = 'transient_failure' "
+    "AND created_at < :give_up_before"
+)
+
+_FINISH_IDLE_IMPORTS = text(
+    "UPDATE playlist_import pi SET state = 'finished', finished_at = now() "
+    "WHERE pi.state = 'resolving' AND NOT EXISTS ("
+    " SELECT 1 FROM playlist_item i JOIN match_resolution r ON r.id = i.resolution_id "
+    " WHERE i.playlist_id = pi.playlist_id AND i.track_id IS NULL "
+    "  AND r.state IN ('queued', 'transient_failure'))"
+)
+
+_PURGE_OLD_IMPORTS = text(
+    "DELETE FROM playlist_import WHERE state IN ('finished', 'failed') AND finished_at < :cutoff"
+)
+
+
+@dataclass(frozen=True, slots=True)
+class DueResolution:
+    resolution_id: uuid.UUID
+    user_id: uuid.UUID
+
+
+async def interrupt_stale_readings(connection: AsyncConnection, cutoff: datetime) -> int:
+    """`reading` anteriores al arranque del runner => `failed/interrupted` (ADR-0032 §4 punto 4)."""
+    result = await connection.execute(
+        _INTERRUPT_STALE_READINGS,
+        {"failure_class": INTERRUPTED_FAILURE_CLASS, "cutoff": cutoff},
+    )
+    return result.rowcount
+
+
+async def list_reading_import_ids(connection: AsyncConnection) -> list[uuid.UUID]:
+    """La `reading` más antigua de cada usuario (de una en una por usuario)."""
+    rows = await connection.execute(_LIST_READING_IMPORTS)
+    return [row.id for row in rows]
+
+
+async def list_due_resolutions(
+    connection: AsyncConnection, *, retry_before: datetime, per_user_limit: int
+) -> list[DueResolution]:
+    """Expedientes a resolver: hasta `per_user_limit` por usuario, intercalados por posición."""
+    rows = await connection.execute(
+        _LIST_DUE_RESOLUTIONS, {"retry_before": retry_before, "per_user_limit": per_user_limit}
+    )
+    return [DueResolution(resolution_id=row.id, user_id=row.user_id) for row in rows]
+
+
+async def expire_stale_transient(connection: AsyncConnection, give_up_before: datetime) -> int:
+    result = await connection.execute(_EXPIRE_STALE_TRANSIENT, {"give_up_before": give_up_before})
+    return result.rowcount
+
+
+async def finish_idle_imports(connection: AsyncConnection) -> int:
+    """`resolving` sin filas pendientes (`queued`/`transient_failure`) => `finished`."""
+    return (await connection.execute(_FINISH_IDLE_IMPORTS)).rowcount
+
+
+async def purge_old_imports(connection: AsyncConnection, cutoff: datetime) -> int:
+    """[DM-11] Sólo trabajos terminados o fallidos; la playlist y sus filas no se tocan."""
+    return (await connection.execute(_PURGE_OLD_IMPORTS, {"cutoff": cutoff})).rowcount

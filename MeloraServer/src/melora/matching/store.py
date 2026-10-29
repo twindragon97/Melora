@@ -128,6 +128,18 @@ async def save(
         },
     )
 
+    await record_candidates(connection, resolution_id, resolution)
+    return resolution_id
+
+
+async def record_candidates(
+    connection: AsyncConnection, resolution_id: uuid.UUID, resolution: Resolution
+) -> None:
+    """Escribe las filas `match_candidate` de un expediente ya insertado.
+
+    Separado de `save` para el runner de importaciones (M20), cuyo expediente nace
+    `queued` con la fila y recibe sus candidatos cuando el resolvedor lo procesa.
+    """
     # El elegido va primero, pero desde M7 S3 su `rank` es su posición en
     # `ranked` y **no** es 0 si hay ocupados por encima: al elegido lo
     # identifica `match_resolution.chosen_video_id` (migración `0015`), no el
@@ -161,8 +173,6 @@ async def save(
         await connection.execute(
             _INSERT_CANDIDATE, _discarded_params(resolution_id, discarded, rank)
         )
-
-    return resolution_id
 
 
 def _scored_params(
@@ -626,3 +636,147 @@ async def find_pending_track_ids(
         },
     )
     return frozenset(row.track_id for row in rows)
+
+
+# --- Expedientes de importación (M20 S5a) ----------------------------------------------
+
+_OPEN_IMPORT_STATES = "'queued', 'transient_failure'"
+
+_READ_OPEN_IMPORT_SQL = text(
+    "SELECT target_title, target_artists, target_album, target_duration_s, target_explicit, "
+    "source_reference, requested_by_user_id FROM match_resolution "
+    f"WHERE id = :id AND track_id IS NULL AND state IN ({_OPEN_IMPORT_STATES})"
+)
+
+# Mismo orden que `playlist_import_store._RESOLVED_MAPPINGS`: la elección manual gana.
+_FIND_RESOLVED_MAPPING_SQL = text(
+    "SELECT id, track_id FROM match_resolution "
+    "WHERE source_reference = :source_reference AND track_id IS NOT NULL "
+    "ORDER BY (state = 'resolved_manual') DESC, created_at, id LIMIT 1"
+)
+
+# Rellenar la casilla de una fila ya existente NO sube `playlist.revision` (ADR-0032 §2,
+# enmienda de ADR-0023 §2): una importación grande resolviéndose en segundo plano haría
+# fallar con 409 cada edición del usuario.
+_FILL_ITEMS_SQL = text(
+    "UPDATE playlist_item SET track_id = :track_id, resolution_id = :target_resolution_id "
+    "WHERE resolution_id = :resolution_id AND track_id IS NULL"
+)
+
+# `failure_kind` sólo puede existir en `transient_failure` (CHECK de 0011) y
+# `chosen_video_id` sólo en estados resueltos (CHECK de 0015).
+_SETTLE_QUEUED_SQL = text(
+    "UPDATE match_resolution SET state = :state, resolved_by_stage = :stage, "
+    "failure_kind = :failure_kind, chosen_video_id = :chosen_video_id, track_id = :track_id, "
+    "updated_at = now() "
+    f"WHERE id = :id AND track_id IS NULL AND state IN ({_OPEN_IMPORT_STATES})"
+)
+
+_EXPIRE_SUPERSEDED_SQL = text(
+    "UPDATE match_resolution SET state = 'expired', updated_at = now() "
+    f"WHERE id = :id AND track_id IS NULL AND state IN ({_OPEN_IMPORT_STATES})"
+)
+
+
+@dataclass(frozen=True, slots=True)
+class OpenImportTarget:
+    target: MatchTarget
+    source_reference: str
+    user_id: uuid.UUID
+
+
+async def read_open_import_target(
+    connection: AsyncConnection, resolution_id: uuid.UUID
+) -> OpenImportTarget | None:
+    """Lo que el resolvedor busca para un expediente `queued`/`transient_failure` sin pista."""
+    row = (await connection.execute(_READ_OPEN_IMPORT_SQL, {"id": resolution_id})).first()
+    if row is None or row.requested_by_user_id is None or row.source_reference is None:
+        return None
+    artists = json.loads(row.target_artists) if isinstance(row.target_artists, str) else row.target_artists
+    return OpenImportTarget(
+        target=MatchTarget(
+            title=row.target_title,
+            artists=tuple(artists),
+            album=row.target_album,
+            duration_s=row.target_duration_s,
+            explicit=row.target_explicit,
+        ),
+        source_reference=row.source_reference,
+        user_id=row.requested_by_user_id,
+    )
+
+
+async def find_resolved_mapping(
+    connection: AsyncConnection, source_reference: str
+) -> tuple[uuid.UUID, uuid.UUID] | None:
+    """(expediente, pista) ya resueltos para esa referencia, de cualquier usuario."""
+    row = (
+        await connection.execute(_FIND_RESOLVED_MAPPING_SQL, {"source_reference": source_reference})
+    ).first()
+    return None if row is None else (row.id, row.track_id)
+
+
+async def adopt_resolved_mapping(
+    connection: AsyncConnection,
+    *,
+    resolution_id: uuid.UUID,
+    mapped_resolution_id: uuid.UUID,
+    track_id: uuid.UUID,
+) -> int:
+    """Apunta las filas de este expediente al mapeo ya resuelto y caduca el sobrante."""
+    filled = await connection.execute(
+        _FILL_ITEMS_SQL,
+        {
+            "track_id": track_id,
+            "target_resolution_id": mapped_resolution_id,
+            "resolution_id": resolution_id,
+        },
+    )
+    await connection.execute(_EXPIRE_SUPERSEDED_SQL, {"id": resolution_id})
+    return filled.rowcount
+
+
+async def settle_queued(
+    connection: AsyncConnection,
+    resolution_id: uuid.UUID,
+    resolution: Resolution,
+    *,
+    track_id: uuid.UUID | None = None,
+) -> int:
+    """Escribe el resultado del resolvedor sobre un expediente de importación abierto.
+
+    Con `track_id` (sólo `resolved_auto`) rellena en el sitio las filas de playlist que
+    lo referencian. Devuelve cuántas filas rellenó; -1 si el expediente ya no estaba
+    abierto (otro camino lo resolvió) y no se escribió nada.
+    """
+    updated = await connection.execute(
+        _SETTLE_QUEUED_SQL,
+        {
+            "id": resolution_id,
+            "state": resolution.state.value,
+            "stage": (
+                resolution.resolved_by_stage.value
+                if resolution.resolved_by_stage is not None
+                else None
+            ),
+            "failure_kind": resolution.failure_kind,
+            "chosen_video_id": (
+                resolution.chosen.candidate.video_id if resolution.chosen is not None else None
+            ),
+            "track_id": track_id,
+        },
+    )
+    if updated.rowcount == 0:
+        return -1
+    await record_candidates(connection, resolution_id, resolution)
+    if track_id is None:
+        return 0
+    filled = await connection.execute(
+        _FILL_ITEMS_SQL,
+        {
+            "track_id": track_id,
+            "target_resolution_id": resolution_id,
+            "resolution_id": resolution_id,
+        },
+    )
+    return filled.rowcount

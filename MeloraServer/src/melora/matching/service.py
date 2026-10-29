@@ -67,7 +67,21 @@ from melora.audit.entry import (
     ChangeSummary,
     MatchChoice,
 )
+from melora.audit.search_result_audit import SearchResultDailyCapReachedError
 from melora.audit.store import record as record_audit
+from melora.acquisition.store import lock_active_request_quota
+from melora.catalog.materialization import (
+    IncompleteVideoDetailsError,
+    MissingDurationError,
+    NotOfficialVideoError,
+    VideoNotAudioError,
+    plan_materialization,
+)
+from melora.catalog.search_result_materialization import (
+    materialize_planned_on,
+    prepare_materialization_plan,
+)
+from melora.media.artwork_store import ArtworkStore
 from melora.data.versioned_read import versioned_read
 from melora.matching import store
 from melora.catalog.artist_identity import record_youtube_music_ref_if_absent
@@ -85,7 +99,7 @@ from melora.matching.settings import MatchingSettings
 from melora.matching.target_source import MatchTargetSource
 from melora.platform.errors import DatabaseUnavailableError, MeloraError
 from melora.providers.catalog import OFFICIAL_AUDIO_VIDEO_TYPE, MusicCatalogProvider
-from melora.providers.errors import RateLimited
+from melora.providers.errors import ProviderError, RateLimited
 from melora.providers.youtube_music import is_artist_browse_id
 
 logger = logging.getLogger(__name__)
@@ -215,6 +229,32 @@ class RequestedResolution:
     #: proveedor sin contar un intento; la capa HTTP no lo lee. Sale de
     #: `Resolution.failure_kind`, que ya guarda el tipo del fallo.
     rate_limited: bool = False
+
+
+#: Vídeos que `plan_materialization` rechaza (D-153): no se pueden dar de alta, así que
+#: la fila pasa a preguntar en vez de resolverse sola.
+_MATERIALIZATION_REJECTIONS = (
+    NotOfficialVideoError,
+    VideoNotAudioError,
+    MissingDurationError,
+    IncompleteVideoDetailsError,
+)
+
+
+@dataclass(frozen=True, slots=True)
+class QueuedOutcome:
+    """En qué quedó `resolve_queued`.
+
+    `state` es el estado final del expediente (`QUEUED` si no se escribió nada: ya no
+    estaba abierto, o el tope diario lo dejó esperando). `reused` marca que no hizo falta
+    buscar porque otro expediente ya tenía el mapeo. `daily_cap` pide al llamante saltar
+    al usuario hasta que haya hueco.
+    """
+
+    state: ResolutionState
+    reused: bool = False
+    rate_limited: bool = False
+    daily_cap: bool = False
 
 
 class ResolutionService:
@@ -559,6 +599,88 @@ class ResolutionService:
         )
         return resolution_id, asserted
 
+    async def resolve_queued(
+        self,
+        resolution_id: uuid.UUID,
+        *,
+        cap: int,
+        artwork_store: ArtworkStore | None = None,
+    ) -> QueuedOutcome:
+        """Resuelve un expediente de importación sin pista (M20 §2.4).
+
+        Busca con `target_*` (la identidad sale del candidato de YouTube Music, nunca de
+        los nombres de Spotify: D-206). Confianza alta => materializa desde el `video_id`
+        y rellena las filas en la **misma transacción**; si no, deja `needs_choice` /
+        `no_candidates` / `transient_failure`. Sin red dentro de la transacción.
+        """
+        try:
+            async with self._engine.connect() as connection:
+                opened = await store.read_open_import_target(connection, resolution_id)
+                if opened is None:
+                    return QueuedOutcome(state=ResolutionState.QUEUED)
+                mapped = await store.find_resolved_mapping(connection, opened.source_reference)
+            if mapped is not None:
+                mapped_resolution_id, track_id = mapped
+                async with self._engine.begin() as connection:
+                    await store.adopt_resolved_mapping(
+                        connection,
+                        resolution_id=resolution_id,
+                        mapped_resolution_id=mapped_resolution_id,
+                        track_id=track_id,
+                    )
+                return QueuedOutcome(state=ResolutionState.RESOLVED_AUTO, reused=True)
+
+            outcome = await rank_candidates(opened.target, self._catalog_provider(), self._settings)
+            ranking = outcome if isinstance(outcome, Ranking) else None
+            # Sin `occupied`: aún no hay pista, y un `video_id` que ya tenga grabación no
+            # está «ocupado por otra», es la respuesta (la materialización lo reutiliza).
+            resolution = decide(outcome, self._settings) if ranking is not None else outcome
+
+            track_id = None
+            plan = None
+            if resolution.state is ResolutionState.RESOLVED_AUTO:
+                assert ranking is not None and resolution.chosen is not None
+                try:
+                    details = await self._catalog_provider().get_song_details(
+                        resolution.chosen.candidate.video_id
+                    )
+                    plan_materialization(details)
+                    plan = await prepare_materialization_plan(
+                        self._engine, self._catalog_provider(), details, artwork_store=artwork_store
+                    )
+                except _MATERIALIZATION_REJECTIONS:
+                    resolution = decide(ranking, self._settings, allow_auto=False)
+                except ProviderError as exc:
+                    # Igual que en `rank_candidates`: el tipo del fallo, nunca su mensaje.
+                    resolution = Resolution(
+                        state=ResolutionState.TRANSIENT_FAILURE, failure_kind=type(exc).__name__
+                    )
+
+            async with self._engine.begin() as connection:
+                if plan is not None:
+                    await lock_active_request_quota(connection, user_id=opened.user_id)
+                    try:
+                        materialized = await materialize_planned_on(
+                            connection, plan, user_id=opened.user_id, session_id=None, cap=cap
+                        )
+                    except SearchResultDailyCapReachedError:
+                        return QueuedOutcome(state=ResolutionState.QUEUED, daily_cap=True)
+                    track_id = materialized.track_id
+                written = await store.settle_queued(
+                    connection, resolution_id, resolution, track_id=track_id
+                )
+                if written < 0:
+                    # Otro camino lo resolvió mientras se buscaba: nada de lo hecho vale.
+                    raise _Superseded
+        except _Superseded:
+            return QueuedOutcome(state=ResolutionState.QUEUED)
+        except SQLAlchemyError as exc:
+            raise DatabaseUnavailableError("No se pudo resolver el expediente de importación.") from exc
+        return QueuedOutcome(
+            state=resolution.state,
+            rate_limited=resolution.failure_kind == RateLimited.__name__,
+        )
+
     async def read_download_version(self, *, user_id: uuid.UUID) -> int:
         """La versión de «mis descargas», en una transacción nueva.
 
@@ -830,6 +952,10 @@ class ResolutionService:
         raise VersionTakenByOtherTrackError(
             state or ResolutionState.EXPIRED.value
         )
+
+
+class _Superseded(Exception):
+    """Señal interna de `resolve_queued`: deshace la transacción sin escribir nada."""
 
 
 class _VersionTaken(Exception):

@@ -149,6 +149,7 @@ from melora.platform.config import (
     load_listen_window,
     load_max_request_body_bytes,
     load_search_result_daily_cap,
+    load_playlist_import_runner_settings,
     load_spotify_import_max_reading,
     load_spotify_import_max_unfinished,
     load_spotify_import_preview_rate_limit_per_minute,
@@ -156,6 +157,7 @@ from melora.platform.config import (
 from melora.interfaces.http.request_body_limit import RequestBodyLimitMiddleware
 from melora.providers.lazy import LazyCatalogProvider
 from melora.providers.spotify_import import SpotifyImportProvider
+from melora.library.playlist_import_runner import PlaylistImportRunner, run_forever as run_import_runner
 from melora.library.playlist_import_service import PlaylistImportService
 from melora.interfaces.http.routes.spotify_imports import build_spotify_imports_router
 from melora.providers.factory import build_catalog_provider
@@ -321,6 +323,18 @@ def _start_bulk_drainer(app: FastAPI) -> "asyncio.Task[None] | None":
     return asyncio.create_task(run_forever(drainer, settings), name="bulk-drainer")
 
 
+def _start_playlist_import_runner(app: FastAPI) -> "asyncio.Task[None] | None":
+    """Arranca el runner de importaciones de playlist (M20 S5a) si está activado.
+
+    Vive en el proceso `api`; la clave 12 evita que dos réplicas lo ejecuten a la vez.
+    """
+    runner = getattr(app.state, "playlist_import_runner", None)
+    settings = getattr(app.state, "playlist_import_runner_settings", None)
+    if runner is None or settings is None or not settings.enabled:
+        return None
+    return asyncio.create_task(run_import_runner(runner, settings), name="playlist-import-runner")
+
+
 async def _stop_bulk_drainer(task: "asyncio.Task[None] | None") -> None:
     await _stop_task(task)
 
@@ -386,6 +400,7 @@ async def _close_services_on_shutdown(app: FastAPI) -> AsyncIterator[None]:
     porque no pudo cerrar bien es peor que uno que muere dejando un aviso.
     """
     drain_task = _start_bulk_drainer(app)
+    import_runner_task = _start_playlist_import_runner(app)
     backfill_task = _start_artwork_backfill(app)
     janitor_task = _start_artwork_janitor(app)
     artwork_fetcher: ArtworkFetcher | None = getattr(app.state, "artwork_fetcher", None)
@@ -405,6 +420,13 @@ async def _close_services_on_shutdown(app: FastAPI) -> AsyncIterator[None]:
             shutdown_event.set()
         # Antes de cerrar el proveedor: un turno en vuelo lo está usando.
         # Que una pieza falle al parar no impide parar las demás.
+        # También antes de cerrar el proveedor de importación que usa su lectura.
+        try:
+            await _stop_task(import_runner_task)
+        except Exception as exc:
+            logging.getLogger(__name__).error(
+                "No se pudo parar el runner de importaciones al apagar (%s).", type(exc).__name__
+            )
         try:
             await _stop_bulk_drainer(drain_task)
         except Exception as exc:
@@ -885,6 +907,17 @@ def create_app(
         clock=lambda: datetime.now(UTC),
         resolution=resolution_service,
         catalog_provider=shared_provider_factory,
+        search_result_daily_cap=search_result_daily_cap,
+        artwork_store=materialization_artwork_store,
+    )
+    # M20 S5a. Se arranca en el `lifespan`, igual que el drenador.
+    app.state.playlist_import_runner_settings = load_playlist_import_runner_settings()
+    app.state.playlist_import_runner = PlaylistImportRunner(
+        engine=app_engine,
+        imports=app.state.playlist_import_service,
+        resolution=resolution_service,
+        settings=app.state.playlist_import_runner_settings,
+        clock=lambda: datetime.now(UTC),
         search_result_daily_cap=search_result_daily_cap,
         artwork_store=materialization_artwork_store,
     )

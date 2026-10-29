@@ -504,3 +504,9 @@ Cerradas por el orquestador sobre las ambigüedades que encontró C2; el servido
    filas con pista y audio disponible que no tienen ítem en el lote del trabajo; `downloaded`/`download_failed` salen
    de `bulk_download_item` (`fulfilled`/`failed`). `POST /me/spotify-imports` no lee: deja la fila en `reading` y la
    lectura la hace el runner (S5).
+8. **Decisiones de S5a aceptadas por el orquestador:** migración **0043** (`GRANT UPDATE (track_id, failure_kind) ON
+   match_resolution` a `melora_app`, nada más): resolver un expediente de importación escribe esas dos columnas, que
+   §3 no previó. `needs_choice` **no** bloquea `finished` (D-283.7: el aviso ofrece «Needs your pick»); sólo
+   bloquean `queued` y `transient_failure`. Un `transient_failure` se reintenta cada 10 min mientras el expediente tenga
+   < 6 h; después pasa a `expired` («Not found»). Primer turno con la clave 12: toda `reading` anterior ⇒
+   `failed/interrupted`.
