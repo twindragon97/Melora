@@ -251,6 +251,63 @@ void main() {
     });
   });
 
+  group('plazos de lectura', () {
+    Dio dioWithDefault(_FixedAdapter adapter) {
+      final Dio dio = _dio(adapter);
+      dio.options.receiveTimeout = const Duration(seconds: 8);
+      return dio;
+    }
+
+    test('linkTrack, linkAlbum y preview llevan su plazo largo', () async {
+      final _FixedAdapter track = _FixedAdapter(200, <String, dynamic>{
+        'outcome': 'pick',
+        'resolution_id': 'r1',
+      });
+      await DioSpotifyImportsRepository(
+        dioWithDefault(track),
+      ).linkTrack(baseUrl: _base, url: 'u');
+      expect(
+        track.lastRequest!.receiveTimeout,
+        kSpotifyTrackLinkReceiveTimeout,
+      );
+
+      final _FixedAdapter album = _FixedAdapter(200, <String, dynamic>{
+        'outcome': 'saved',
+        'album_ref': 'a1',
+      });
+      await DioSpotifyImportsRepository(
+        dioWithDefault(album),
+      ).linkAlbum(baseUrl: _base, url: 'u');
+      expect(
+        album.lastRequest!.receiveTimeout,
+        kSpotifyAlbumLinkReceiveTimeout,
+      );
+
+      final _FixedAdapter preview = _FixedAdapter(200, <String, dynamic>{});
+      await DioSpotifyImportsRepository(
+        dioWithDefault(preview),
+      ).preview(baseUrl: _base, url: 'u');
+      expect(
+        preview.lastRequest!.receiveTimeout,
+        kSpotifyPreviewReceiveTimeout,
+      );
+    });
+
+    test('create, get y listActive conservan el plazo de 8 s', () async {
+      const Duration eight = Duration(seconds: 8);
+      final _FixedAdapter adapter = _FixedAdapter(200, <String, dynamic>{});
+      final DioSpotifyImportsRepository repo = DioSpotifyImportsRepository(
+        dioWithDefault(adapter),
+      );
+      await repo.create(baseUrl: _base, url: 'u', download: false);
+      expect(adapter.lastRequest!.receiveTimeout, eight);
+      await repo.get(baseUrl: _base, importId: 'x');
+      expect(adapter.lastRequest!.receiveTimeout, eight);
+      await repo.listActive(baseUrl: _base);
+      expect(adapter.lastRequest!.receiveTimeout, eight);
+    });
+  });
+
   group('importaciones', () {
     test('preview: POST con la url y parsea el cuerpo de §1.2', () async {
       final _FixedAdapter adapter = _FixedAdapter(200, <String, dynamic>{

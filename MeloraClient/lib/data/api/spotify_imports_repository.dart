@@ -468,6 +468,22 @@ abstract class SpotifyImportsRepository {
   });
 }
 
+/// Plazos de lectura propios: el de 8 s de `kHandshakeTimeout` corta antes que
+/// el servidor y el usuario vería un error de red aunque la operación acabe
+/// bien. Cada uno queda un poco por encima del máximo del servidor.
+///
+/// Canción: `resolve_queued` (60 s) + espera acotada de ~5 s tras perder una
+/// carrera.
+const Duration kSpotifyTrackLinkReceiveTimeout = Duration(seconds: 75);
+
+/// Álbum: lectura de Spotify + búsqueda en YouTube Music + importación de la
+/// copia al guardar.
+const Duration kSpotifyAlbumLinkReceiveTimeout = Duration(seconds: 90);
+
+/// Vista previa: la lectura del embed de Spotify tiene 10 s por petición en el
+/// servidor (`REQUEST_TIMEOUT`), por encima de los 8 s del cliente.
+const Duration kSpotifyPreviewReceiveTimeout = Duration(seconds: 30);
+
 class DioSpotifyImportsRepository implements SpotifyImportsRepository {
   const DioSpotifyImportsRepository(this._dio);
 
@@ -482,6 +498,7 @@ class DioSpotifyImportsRepository implements SpotifyImportsRepository {
       () => _dio.post<dynamic>(
         '${_root(baseUrl)}/preview',
         data: <String, Object?>{'url': url},
+        options: Options(receiveTimeout: kSpotifyPreviewReceiveTimeout),
       ),
       SpotifyImportPreview.fromJson,
     );
@@ -551,6 +568,7 @@ class DioSpotifyImportsRepository implements SpotifyImportsRepository {
       () => _dio.post<dynamic>(
         '${_root(baseUrl)}/album',
         data: <String, Object?>{'url': url},
+        options: Options(receiveTimeout: kSpotifyAlbumLinkReceiveTimeout),
       ),
       (Map<String, dynamic> body) {
         switch (body['outcome']) {
@@ -576,6 +594,7 @@ class DioSpotifyImportsRepository implements SpotifyImportsRepository {
       () => _dio.post<dynamic>(
         '${_root(baseUrl)}/track',
         data: <String, Object?>{'url': url},
+        options: Options(receiveTimeout: kSpotifyTrackLinkReceiveTimeout),
       ),
       (Map<String, dynamic> body) {
         switch (body['outcome']) {
