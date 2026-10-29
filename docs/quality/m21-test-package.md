@@ -64,7 +64,7 @@ vez; el enlace a medias caduca a los 60 min.
 | **E1** | Antes del paso previo, abre Perfil → Last.fm | «Not configured», «Connect» desactivado; tú (Owner) ves qué variables faltan; un usuario normal no |
 | **E2** | Tras el paso previo, pulsa «Connect» | Se abre el navegador en Last.fm; la tarjeta espera con «I've authorized», «Open again», «Cancel» |
 | **E3** | Pulsa «I've authorized» **sin** haber autorizado | «Not authorized yet» y sigue esperando |
-| **E4** | Autoriza en Last.fm | El navegador muestra la página de Melora; la app pasa **sola** a «Connected as <tu usuario>»; Home, Perfil y Ajustes cambian sin reiniciar |
+| **E4** | Autoriza en Last.fm y **vuelve a la app** sin pulsar nada (D-290) | El navegador se queda en Last.fm (Last.fm no redirige en este flujo); al volver, la tarjeta muestra «Checking…» un instante y pasa **sola** a «Connected as <tu usuario>»; si te quedas mirando la app sin cambiar de ventana, en ≤ 10 s. Home, Perfil y Ajustes cambian sin reiniciar |
 | **E5** | Desconecta, vuelve a «Connect» y prueba «Open again» y luego «Cancel» | «Open again» abre la misma página; «Cancel» vuelve a «Connect» |
 | **E6** | (Opcional) Con otro usuario de Melora, vincula **tu misma** cuenta de Last.fm | Aviso de que ya está vinculada a otro usuario del servidor, sin decir cuál |
 | **E7** | «Disconnect» | Confirmación; después, enlace a gestionar apps en Last.fm («Manage apps» cierra la hoja y abre el navegador) |
