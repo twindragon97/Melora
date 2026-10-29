@@ -570,6 +570,25 @@ async def test_espera_de_plaza_vencida_es_unavailable_sin_llamar(
     assert called is False
 
 
+async def test_llamada_tras_shutdown_es_unavailable_y_deja_la_plaza_libre() -> None:
+    service = _World().service
+    service.shutdown()
+    called = False
+
+    def never() -> str:
+        nonlocal called
+        called = True
+        return _TOKEN
+
+    with pytest.raises(link_service.LastFmUnavailableError):
+        await service._call(never)
+    assert called is False
+    for _ in range(link_service.MAX_CONCURRENT_LASTFM_CALLS):
+        assert not service._lastfm_slots.locked()
+        await service._lastfm_slots.acquire()
+    assert service._lastfm_slots.locked()  # exactamente MAX plazas: ninguna se perdió
+
+
 async def test_el_semaforo_limita_las_llamadas_simultaneas_a_last_fm(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

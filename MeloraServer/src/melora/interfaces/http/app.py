@@ -480,7 +480,12 @@ async def _close_services_on_shutdown(app: FastAPI) -> AsyncIterator[None]:
         await _close_quietly("los derivados de carátulas", derivatives)
         lastfm_link_service = getattr(app.state, "lastfm_link_service", None)
         if lastfm_link_service is not None:
-            lastfm_link_service.shutdown()
+            try:
+                lastfm_link_service.shutdown()
+            except Exception as exc:
+                logging.getLogger(__name__).error(
+                    "No se pudo apagar el ejecutor de Last.fm al apagar (%s).", type(exc).__name__
+                )
         try:
             await stop_realtime(
                 realtime_tasks, getattr(getattr(app.state, "realtime", None), "hubs", None)

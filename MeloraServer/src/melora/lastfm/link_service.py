@@ -167,7 +167,13 @@ class LastFmLinkService:
         )
 
     def shutdown(self) -> None:
-        """Apaga el ejecutor sin esperar: un hilo colgado no debe retrasar la salida del proceso."""
+        """Apaga el ejecutor sin esperar.
+
+        `wait=False` sólo evita bloquear el lifespan o el `finally` del worker. La salida del proceso
+        sí espera a un hilo colgado, porque `concurrent.futures.thread` une los hilos de cualquier
+        `ThreadPoolExecutor` al salir el intérprete. Esa espera queda acotada por los plazos de httpx
+        (~12 s), salvo el DNS; en Docker la corta además la gracia de parada.
+        """
         self._executor.shutdown(wait=False, cancel_futures=True)
 
     async def read_state(
@@ -307,6 +313,10 @@ class LastFmLinkService:
 
         try:
             future = asyncio.get_running_loop().run_in_executor(self._executor, lambda: call(*args))
+        except RuntimeError:
+            # Tras `shutdown()` el ejecutor rechaza trabajo nuevo: es indisponibilidad, no un fallo 500.
+            self._lastfm_slots.release()
+            raise LastFmError(LastFmErrorKind.UNAVAILABLE) from None
         except BaseException:
             self._lastfm_slots.release()
             raise
