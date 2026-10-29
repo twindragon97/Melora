@@ -1144,45 +1144,105 @@ abstract final class AppStrings {
   // ---------------------------------------------------------------------
 
   static const String lastFmTitle = 'Last.fm';
-  static const String lastFmLink = 'Link Last.fm';
-  static const String lastFmDemoUsername = 'joel';
-  static const String lastFmBenefits =
-      'Linking Last.fm turns on personalised mixes, recommendations and '
-      'scrobbling. Melora does not generate recommendations without it.';
-  static const String lastFmLinking = 'Linking…';
-  static const String lastFmError = 'Something went wrong linking Last.fm';
-  static const String lastFmUnlink = 'Unlink';
-  static const String lastFmUnlinkConfirmTitle = 'Unlink Last.fm?';
-  static const String lastFmUnlinkConfirmBody =
-      'Melora will stop scrobbling and using your Last.fm history';
-  static const String lastFmRecentlyScrobbled = 'Recently scrobbled';
+
+  // Estados de la tarjeta (m21-lastfm-link.md §4.2).
   static const String lastFmConnectTitle = 'Connect your Last.fm';
   static const String lastFmConnectSub =
       'Scrobble what you play and get personalised mixes and recommendations. '
       'Melora does not generate them without it.';
+  static const String lastFmNotConfiguredTitle =
+      "Last.fm isn't set up on this server";
+  static const String lastFmNotConfiguredUserSub =
+      'Ask your server admin to add a Last.fm API key.';
+  static String lastFmNotConfiguredAdminSub(String settings) =>
+      'Set $settings on the server, then restart it.';
+  static const String lastFmWaitingTitle =
+      'Waiting for you to authorize Melora on Last.fm…';
+  static const String lastFmWaitingSub =
+      "Authorize Melora in your browser, then come back and tap I've "
+      'authorized.';
+  static String lastFmExpiresAt(String time) => 'Expires at $time';
   static String lastFmConnectedAs(String username) => 'Connected as $username';
-  static const String lastFmConnectedSub =
-      'Melora sends every play to your profile.';
-  static const String lastFmWarmingSub =
-      'Melora is still learning your taste. Mixes appear once there is enough '
-      'listening history.';
+  static const String lastFmConnectedSub = 'Your Last.fm account is linked.';
+  static const String lastFmAuthErrorTitle =
+      'Last.fm access was revoked or expired';
+  static const String lastFmAuthErrorSub =
+      'Reconnect to keep using your Last.fm account with Melora.';
+  static const String lastFmLoadingTitle = 'Loading your Last.fm status…';
+  static const String lastFmUnknownTitle = "Couldn't load your Last.fm status";
+  static const String lastFmUnknownSub =
+      'Check your connection and try again.';
+
+  // Botones, con su forma «en curso».
+  static const String lastFmConnect = 'Connect';
+  static const String lastFmConnecting = 'Connecting…';
+  static const String lastFmIAuthorized = "I've authorized";
+  static const String lastFmChecking = 'Checking…';
+  static const String lastFmOpenAgain = 'Open again';
+  static const String lastFmOpening = 'Opening…';
+  static const String lastFmCancelLink = 'Cancel';
+  static const String lastFmCancelling = 'Cancelling…';
+  static const String lastFmReconnect = 'Reconnect';
+  static const String lastFmDisconnect = 'Disconnect';
+  static const String lastFmDisconnecting = 'Disconnecting…';
+  static const String lastFmDismiss = 'OK';
+  static const String lastFmTryAgain = 'Try again';
+  static const String lastFmLoading = 'Loading…';
+
+  // Avisos persistentes en la tarjeta.
+  static const String lastFmNotAuthorizedYet =
+      'Not authorized yet on Last.fm. Finish authorizing Melora there, then '
+      "tap I've authorized again.";
+  static const String lastFmFailureExpired = 'The link expired. Try again.';
+  static const String lastFmFailureAlreadyLinked =
+      'That Last.fm account is already linked to another user on this server.';
+  static const String lastFmFailureRejected = "Last.fm didn't authorize Melora.";
+  static const String lastFmFailureProvider = "Last.fm couldn't be reached.";
+  static const String lastFmFailureUnknown =
+      "Last.fm couldn't link your account. Try again.";
+  static const String lastFmUrlRejected =
+      "Melora didn't open that link because it isn't a Last.fm address.";
+  static const String lastFmNotOpened =
+      "Couldn't open your browser. Copy the link and open it yourself.";
+  static const String lastFmCopyLink = 'Copy link';
+  static const String lastFmLinkCopied = 'Link copied';
+  static const String lastFmDisconnectedNotice =
+      'Last.fm disconnected. To revoke Melora on Last.fm too, manage your '
+      'apps there.';
+  static const String lastFmManageApps = 'Manage apps on Last.fm';
+
+  // Errores de las acciones, por código del servidor.
+  static const String lastFmErrorNotConfigured =
+      "Last.fm isn't set up on this server.";
+  static const String lastFmErrorAlreadyLinked =
+      'A Last.fm account is already linked.';
+  static const String lastFmErrorNoPending =
+      'That authorization is no longer pending. Try connecting again.';
+  static const String lastFmErrorUnavailable =
+      "Last.fm couldn't be reached. Try again in a moment.";
+  static const String lastFmErrorInstanceRejected =
+      "Last.fm rejected this server's API key.";
+  static const String lastFmErrorRateLimited =
+      'Too many attempts. Wait a moment and try again.';
+  static const String lastFmErrorNetwork =
+      "Couldn't reach the server. Check your connection.";
+  static const String lastFmErrorUnexpected =
+      'Something went wrong. Try again.';
+
+  // Desvincular (D-66).
+  static const String lastFmDisconnectConfirmTitle =
+      'Disconnect Last.fm from Melora?';
+  static const String lastFmDisconnectConfirmBody =
+      "Melora will delete its copy of your Last.fm access. To revoke Melora's "
+      'access on Last.fm too, manage your apps there.';
+
+  // Ventajas, atenuadas hasta M22 (D-288.2).
   static const String lastFmPerkScrobbling = 'Automatic scrobbling';
   static const String lastFmPerkRecommendations = 'Recommendations on Home';
-  static const String lastFmPerkMixes = 'Mixes made for you';
-  static const String lastFmConnectedToast = 'Last.fm connected';
-  static const String lastFmDisconnectedToast = 'Last.fm disconnected';
+  static const String lastFmPerkLovedTracks = 'Your loved tracks in sync';
+  static const String lastFmComingSoon = 'Coming soon';
 
-  /// "AC/DC · 18 min ago".
-  static String lastFmScrobbleSub(String artist, Duration since) {
-    final String when = since.inHours < 1
-        ? '${since.inMinutes} min ago'
-        : since.inDays < 1
-        ? '${since.inHours} h ago'
-        : '${since.inDays} d ago';
-    return '$artist · $when';
-  }
-
-  static const String lastFmAttribution = 'Music data and images from Last.fm';
+  static const String lastFmPoweredBy = 'Powered by Last.fm';
 
   // ---------------------------------------------------------------------
   // 25. Spotify import.

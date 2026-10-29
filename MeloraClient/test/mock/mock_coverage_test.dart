@@ -4,12 +4,10 @@
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:melora_client/domain/admin.dart';
-import 'package:melora_client/domain/lastfm.dart';
 import 'package:melora_client/domain/track.dart';
 import 'package:melora_client/mock/mock_admin.dart';
 import 'package:melora_client/mock/mock_catalog.dart';
 import 'package:melora_client/mock/mock_clock.dart';
-import 'package:melora_client/mock/mock_lastfm.dart';
 import 'package:melora_client/mock/mock_users.dart';
 
 void main() {
@@ -76,26 +74,6 @@ void main() {
         revokedInvitation,
         usedInvitation,
       ]),
-    );
-  });
-
-  test('existen los tres PersonalizationReadiness', () {
-    final Set<PersonalizationReadiness> covered = lastFmStatusesByScenario
-        .map((LastFmStatus status) => status.readiness)
-        .toSet();
-    expect(covered, PersonalizationReadiness.values.toSet());
-  });
-
-  test('existen los LastFmLinkState que los mocks de M0 representan', () {
-    final Set<LastFmLinkState> covered = lastFmStatusesByScenario
-        .map((LastFmStatus status) => status.linkState)
-        .toSet();
-    expect(
-      covered,
-      LastFmLinkState.values.toSet()..removeAll(<LastFmLinkState>{
-        LastFmLinkState.notConfigured,
-        LastFmLinkState.unknown,
-      }),
     );
   });
 }
