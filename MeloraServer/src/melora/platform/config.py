@@ -1728,6 +1728,7 @@ def load_lastfm_credentials() -> LastFmCredentials | None:
         return _lastfm_credentials_loaded  # type: ignore[return-value]
 
     load_dotenv_into_environ()
+    # La clave de API no se retira del entorno (a diferencia del secreto): es pública, viaja en cada URL de autorización.
     api_key = (os.environ.get(LASTFM_API_KEY_ENV) or "").strip()
     shared_secret = (os.environ.get(LASTFM_SHARED_SECRET_ENV) or "").strip()
 

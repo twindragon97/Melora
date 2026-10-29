@@ -251,12 +251,12 @@ class LastFmLinkService:
             await self._announce(user_id, hint)
 
     async def cancel(self, user_id: uuid.UUID) -> None:
-        await self._store.delete_pending(user_id)
-        await self._announce(user_id, HINT_UNLINKED)
+        if await self._store.delete_pending(user_id):
+            await self._announce(user_id, HINT_UNLINKED)
 
     async def unlink(self, user_id: uuid.UUID, session_id: uuid.UUID | None) -> None:
-        await self._store.unlink(user_id, session_id)
-        await self._announce(user_id, HINT_UNLINKED)
+        if await self._store.unlink(user_id, session_id):
+            await self._announce(user_id, HINT_UNLINKED)
 
     async def _settle_failure(self, turn, error: LastFmError) -> str | None:  # noqa: ANN001
         if error.kind is LastFmErrorKind.NOT_YET_AUTHORIZED:
@@ -336,9 +336,17 @@ class LastFmLinkService:
             )
         if pending is not None and pending.is_live:
             assert pending.token_ciphertext is not None and pending.token_key_version is not None
-            token = self._decrypt(
-                pending.token_ciphertext, pending.token_key_version, _pending_ref(user_id)
-            ).decode()
+            try:
+                token = self._decrypt(
+                    pending.token_ciphertext, pending.token_key_version, _pending_ref(user_id)
+                ).decode()
+            except FieldDecryptionError:
+                # Ya registrado por `_decrypt`. Un 500 persistente dejaría al usuario sin poder volver a
+                # vincular: se degrada a «no vinculado» y `start` sustituye la fila.
+                return LinkStateView(
+                    state=STATE_NOT_LINKED, username=None, linked_at=None, pending=None,
+                    last_failure=LastFmPendingOutcome.PROVIDER_ERROR.value, **base,
+                )
             gateway = self._gateway_factory(credentials, public_url)
             view = PendingView(
                 authorize_url=gateway.authorize_url(token),

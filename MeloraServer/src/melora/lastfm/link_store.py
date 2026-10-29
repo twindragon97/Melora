@@ -32,6 +32,25 @@ from melora.identity.lastfm_models import LastFmLinkStatus, LastFmPendingOutcome
 PENDING_TTL_SECONDS = 3600
 #: Nombre de la restricción UNIQUE de la cuenta de Last.fm (migración 0044).
 _USERNAME_UNIQUE_CONSTRAINT = "uq_lastfm_link_username_key"
+#: PK de `lastfm_link` (sin nombre explícito en 0044: el que pone PostgreSQL por defecto).
+_LINK_PRIMARY_KEY_CONSTRAINT = "lastfm_link_pkey"
+
+
+class LastFmLinkIntegrityError(Exception):
+    """Violación de integridad inesperada al guardar el vínculo.
+
+    Sustituye a la `IntegrityError` original porque el DETAIL de PostgreSQL lleva los valores de la fila
+    (el nombre de Last.fm, el `user_id`); aquí sólo viaja el nombre de la restricción.
+    """
+
+
+def _violated_constraint(error: IntegrityError) -> str | None:
+    """Nombre de la restricción violada.
+
+    SQLAlchemy traduce la excepción de asyncpg a su propia `IntegrityError` con `raise ... from`, así que
+    el original, que es quien tiene `constraint_name`, está en `error.orig.__cause__`.
+    """
+    return getattr(error.orig.__cause__, "constraint_name", None)
 
 _SELECT_LINK = text(
     "SELECT lastfm_username, linked_at, status FROM lastfm_link WHERE user_id = :user_id"
@@ -181,9 +200,15 @@ class PendingTurn:
                     },
                 )
         except IntegrityError as error:
-            if _USERNAME_UNIQUE_CONSTRAINT not in str(error.orig):
-                raise
-            return False
+            constraint = _violated_constraint(error)
+            if constraint == _USERNAME_UNIQUE_CONSTRAINT:
+                return False
+            if constraint != _LINK_PRIMARY_KEY_CONSTRAINT:
+                raise LastFmLinkIntegrityError(constraint or "unknown") from None
+            # Carrera con `start`: otro `complete` vinculó mientras este pendiente nacía. El usuario ya
+            # está vinculado; se cierra el pendiente y se descarta la `sk` nueva (DM-9 sólo sustituye `auth_error`).
+            await self._connection.execute(_DELETE_PENDING, {"user_id": self._user_id})
+            return True
         await self._connection.execute(_DELETE_PENDING, {"user_id": self._user_id})
         await self._audit(linked_entry)
         return True
@@ -287,18 +312,21 @@ class LastFmLinkStore:
             result = await connection.execute(_PURGE_FINISHED, {"cutoff": cutoff})
             return result.rowcount
 
-    async def delete_pending(self, user_id: uuid.UUID) -> None:
+    async def delete_pending(self, user_id: uuid.UUID) -> bool:
+        """Borra el pendiente. `False` si no había nada que borrar."""
         async with self._engine.begin() as connection:
-            await connection.execute(_DELETE_PENDING, {"user_id": user_id})
+            result = await connection.execute(_DELETE_PENDING, {"user_id": user_id})
+            return result.rowcount > 0
 
-    async def unlink(self, user_id: uuid.UUID, session_id: uuid.UUID | None) -> None:
-        """Borra vínculo (con su `sk`) y pendiente. Sólo audita si había vínculo."""
+    async def unlink(self, user_id: uuid.UUID, session_id: uuid.UUID | None) -> bool:
+        """Borra vínculo (con su `sk`) y pendiente. Sólo audita si había vínculo. `False` si no había nada."""
         async with self._engine.begin() as connection:
             deleted = (await connection.execute(_DELETE_LINK, {"user_id": user_id})).first()
-            await connection.execute(_DELETE_PENDING, {"user_id": user_id})
+            pending = await connection.execute(_DELETE_PENDING, {"user_id": user_id})
             if deleted is not None:
                 actor = await load_audit_actor(connection, user_id=user_id, session_id=session_id)
                 await audit_store.record(connection, unlinked_entry(actor))
+            return deleted is not None or pending.rowcount > 0
 
     @asynccontextmanager
     async def attend_pending(

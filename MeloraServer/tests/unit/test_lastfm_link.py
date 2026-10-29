@@ -139,14 +139,15 @@ class _FakeStore:
         self.pending[user_id] = {"outcome": None, "live": True, "ct": ciphertext, "ver": key_version}
         return True
 
-    async def delete_pending(self, user_id) -> None:
-        self.pending.pop(user_id, None)
+    async def delete_pending(self, user_id) -> bool:
+        return self.pending.pop(user_id, None) is not None
 
-    async def unlink(self, user_id, session_id) -> None:
+    async def unlink(self, user_id, session_id) -> bool:
         had_link = self.links.pop(user_id, None) is not None
-        self.pending.pop(user_id, None)
+        had_pending = self.pending.pop(user_id, None) is not None
         if had_link:
             self.audit.append(("lastfm.unlinked", user_id))
+        return had_link or had_pending
 
     @asynccontextmanager
     async def attend_pending(self, user_id, session_id):
@@ -580,7 +581,7 @@ async def test_cancelar_borra_el_pendiente_y_es_idempotente() -> None:
         second = await client.delete(_BASE + "/link/pending")
     assert first.status_code == 204 and second.status_code == 204
     assert world.store.pending == {}
-    assert world.changes == [(_USER, "unlinked"), (_USER, "unlinked")]
+    assert world.changes == [(_USER, "unlinked")]  # la segunda vez no había nada que borrar
 
 
 async def test_desvincular_borra_vinculo_y_pendiente_y_audita_sin_identidad_de_last_fm() -> None:
@@ -648,3 +649,23 @@ def test_las_entradas_de_auditoria_no_llevan_cadenas_libres() -> None:
     assert entries[0].change_summary == ChangeSummary.empty()
     with pytest.raises(TypeError):
         ChangeSummary(facts=((SummaryKey.REASON, _LASTFM_NAME),))
+
+
+async def test_desvincular_sin_nada_no_anuncia() -> None:
+    world = _World()
+    async with world.client() as client:
+        response = await client.delete(_BASE + "/link")
+    assert response.status_code == 204
+    assert world.changes == []
+
+
+async def test_fila_pendiente_indescifrable_se_lee_como_not_linked_con_last_failure(caplog) -> None:
+    world = _World()
+    world.store.pending[_USER] = {"outcome": None, "live": True, "ct": b"basura-no-cifrada", "ver": 1}
+    with caplog.at_level(logging.ERROR):
+        response = await _get(world)
+    assert response.status_code == 200
+    body = response.json()
+    assert body["state"] == "not_linked" and body["last_failure"] == "provider_error"
+    assert "decrypt_failed" in caplog.text and str(_USER) in caplog.text
+    assert "basura" not in caplog.text
