@@ -276,6 +276,35 @@ void main() {
     );
   });
 
+  test(
+    'el mismo usuario que sale y vuelve a entrar descarta la respuesta vieja',
+    () async {
+      final Completer<api.SpotifyImportResult<api.SpotifyImport>> reply =
+          Completer<api.SpotifyImportResult<api.SpotifyImport>>();
+      repository.onGet = (_) => reply.future;
+      await start();
+      await emit(changed('imp-1'));
+      expect(getCalls(), 1);
+
+      final FakeSignedInSession session =
+          container.read(sessionControllerProvider.notifier)
+              as FakeSignedInSession;
+      session.signInAs(null);
+      await pumpEventQueue();
+      session.signInAs('user-a');
+      await pumpEventQueue();
+
+      reply.complete(api.SpotifyImportSuccess(job('imp-1')));
+      await pumpEventQueue();
+      expect(
+        container.read(importSyncProvider).active,
+        isEmpty,
+        reason:
+            'la respuesta es de la sesión anterior aunque el usuario sea el mismo',
+      );
+    },
+  );
+
   test('el evento nuevo se interpreta y uno desconocido sigue descartado', () {
     final String envelope = jsonEncode(<String, Object?>{
       'v': 1,

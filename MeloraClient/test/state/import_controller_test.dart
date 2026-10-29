@@ -415,5 +415,28 @@ void main() {
       expect(state().phase, SpotifyImportPhase.idle);
       expect(container.read(toastControllerProvider).message, isNull);
     });
+
+    test('chooseAlbum: null en la misma sesión no es éxito ni avisa', () async {
+      repository.onLinkAlbum = (_) async =>
+          const api.SpotifyImportSuccess<api.SpotifyAlbumLinkOutcome>(
+            api.SpotifyAlbumChoose(<api.SpotifyAlbumCandidate>[
+              api.SpotifyAlbumCandidate(
+                browseId: 'MPREb_x',
+                title: 'T',
+                artists: <String>['A'],
+              ),
+            ]),
+          );
+      await controller().start(_albumUrl);
+      final Future<void> pending = controller().chooseAlbum(
+        state().albumCandidates.single,
+      );
+      await pumpEventQueue();
+      savesReply.complete(null);
+      await pending;
+      expect(state().phase, SpotifyImportPhase.chooseAlbum);
+      expect(state().savingBrowseId, isNull);
+      expect(container.read(toastControllerProvider).message, isNull);
+    });
   });
 }

@@ -52,6 +52,7 @@ class _FakeServer implements PlaylistsRepository {
     updatedAt: DateTime.utc(2026, 10, 2),
     revision: revision,
     artworkTiles: const [],
+    unresolvedCount: rows.where((String id) => id.startsWith('U')).length,
   );
 
   @override
@@ -210,6 +211,7 @@ void main() {
 
       expect(shownRows(), <String>['T1@1', 'T2@2', 'U2@3', 'T3@4']);
       expect(detail().unresolvedItems.map((u) => u.itemId), <String>['U2']);
+      expect(detail().summary.unresolvedCount, 1, reason: 'N pending baja ya');
       expect(
         detail().summary.trackCount,
         3,
@@ -233,10 +235,12 @@ void main() {
       );
       expect(shownRows(), <String>['T1@1', 'T2@2', 'U2@3', 'T3@4']);
 
+      expect(detail().summary.unresolvedCount, 1);
       // El código de error es lo que la pantalla convierte en aviso.
       expect(await removing, PlaylistsErrorCode.network);
       await Future<void>.delayed(Duration.zero);
       expect(shownRows(), <String>['T1@1', 'U1@2', 'T2@3', 'U2@4', 'T3@5']);
+      expect(detail().summary.unresolvedCount, 2, reason: 'se restaura');
     },
   );
 }
