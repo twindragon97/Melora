@@ -204,9 +204,15 @@ class LastFmLinkService:
             if turn.status is AttendStatus.BUSY:
                 return None
             assert turn.token_ciphertext is not None and turn.token_key_version is not None
-            token = self._decrypt(
-                turn.token_ciphertext, turn.token_key_version, _pending_ref(user_id)
-            ).decode()
+            try:
+                token = self._decrypt(
+                    turn.token_ciphertext, turn.token_key_version, _pending_ref(user_id)
+                ).decode()
+            except FieldDecryptionError:
+                # Ya registrado por `_decrypt`. Lanzar desharía el turno y el sondeo reintentaría cada 5 s
+                # durante una hora algo que no puede mejorar: se cierra como fallo del proveedor.
+                await turn.fail(LastFmPendingOutcome.PROVIDER_ERROR)
+                return HINT_FAILED
             try:
                 session = await self._call_lastfm(gateway.get_session, token)
             except LastFmError as error:

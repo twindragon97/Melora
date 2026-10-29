@@ -659,6 +659,19 @@ async def test_desvincular_sin_nada_no_anuncia() -> None:
     assert world.changes == []
 
 
+async def test_confirmar_con_pendiente_indescifrable_lo_cierra_como_provider_error(caplog) -> None:
+    world = _World()
+    world.store.pending[_USER] = {"outcome": None, "live": True, "ct": b"basura-no-cifrada", "ver": 1}
+    with caplog.at_level(logging.ERROR):
+        hint = await world.service.confirm_pending(_USER, None, world.gateway)
+    assert hint == "failed"
+    assert world.store.audit == [("lastfm.link_failed", _USER, LastFmPendingOutcome.PROVIDER_ERROR)]
+    assert world.store.pending[_USER]["live"] is False
+    assert world.store.rolled_back is False
+    assert world.gateway.session_calls == 0
+    assert "decrypt_failed" in caplog.text and "basura" not in caplog.text
+
+
 async def test_fila_pendiente_indescifrable_se_lee_como_not_linked_con_last_failure(caplog) -> None:
     world = _World()
     world.store.pending[_USER] = {"outcome": None, "live": True, "ct": b"basura-no-cifrada", "ver": 1}
