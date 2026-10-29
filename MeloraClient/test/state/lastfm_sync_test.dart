@@ -165,19 +165,63 @@ void main() {
     expect(statusCalls(), 1);
   });
 
-  test('primer plano con pendiente relee; sin pendiente no', () async {
-    await start(lastFmNotLinkedStatus);
-    await resume();
-    expect(statusCalls(), 0);
+  int confirmCalls() =>
+      repository.calls.where((String c) => c == 'confirmLink').length;
 
+  Future<void> startPending() async {
+    await start(lastFmNotLinkedStatus);
     repository.onStatus = () async =>
         LastFmSuccess<LastFmStatus>(lastFmPendingStatus());
     await emit(lastFmChanged);
     expect(linkState(), LastFmLinkState.pending);
     repository.calls.clear();
+  }
+
+  test('primer plano sin pendiente no confirma ni relee', () async {
+    await start(lastFmNotLinkedStatus);
+    await resume();
+    expect(confirmCalls(), 0);
+    expect(statusCalls(), 0);
+  });
+
+  test(
+    'primer plano con pendiente confirma una vez y vincula (D-290)',
+    () async {
+      await startPending();
+      repository.onConfirm = () async =>
+          const LastFmSuccess<LastFmStatus>(lastFmLinkedStatus);
+
+      await resume();
+
+      expect(confirmCalls(), 1);
+      expect(linkState(), LastFmLinkState.linked);
+    },
+  );
+
+  test('primer plano con pendiente aun no autorizado: sigue pending', () async {
+    await startPending();
+    repository.onConfirm = () async =>
+        LastFmSuccess<LastFmStatus>(lastFmPendingStatus());
 
     await resume();
-    expect(statusCalls(), 1);
+
+    expect(confirmCalls(), 1);
+    expect(linkState(), LastFmLinkState.pending);
+  });
+
+  test('dos primeros planos con la primera en curso: una llamada', () async {
+    await startPending();
+    final Completer<LastFmResult<LastFmStatus>> reply =
+        Completer<LastFmResult<LastFmStatus>>();
+    repository.onConfirm = () => reply.future;
+
+    await resume();
+    await resume();
+    expect(confirmCalls(), 1);
+
+    reply.complete(const LastFmSuccess<LastFmStatus>(lastFmLinkedStatus));
+    await pumpEventQueue();
+    expect(linkState(), LastFmLinkState.linked);
   });
 
   test('el respaldo sin canal se para al dejar de haber pendiente', () async {

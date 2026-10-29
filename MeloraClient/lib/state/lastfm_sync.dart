@@ -7,7 +7,8 @@
 ///
 /// 1. llega `account.link_changed` de `lastfm` (el aviso no lleva datos);
 /// 2. el canal se reconecta (`hello`): pudo perderse un aviso;
-/// 3. la app vuelve a primer plano con un pendiente abierto;
+/// 3. la app vuelve a primer plano con un pendiente abierto: confirma en
+///    silencio (D-290) en vez de releer;
 /// 4. hay un pendiente y el canal no está abierto: sondeo de respaldo cada
 ///    [lastFmBackupInterval] que se para solo al dejar de haber pendiente.
 ///
@@ -125,7 +126,11 @@ class LastFmSync extends Notifier<void> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed && ref.mounted && _hasPending) {
-      unawaited(_reread.request());
+      // D-290: Last.fm no devuelve el navegador a la app, así que al volver se
+      // confirma sola. Se ignora el resultado: «aún no autorizado» no se avisa
+      // (sólo el botón lo hace) y `confirm` ya descarta la llamada si hay otra
+      // acción en curso o la sesión cambió.
+      unawaited(ref.read(lastFmControllerProvider.notifier).confirm());
     }
   }
 
