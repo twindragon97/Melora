@@ -76,8 +76,9 @@ class _FakeGateway:
 
 
 class _FakeTurn:
-    def __init__(self, store: "_FakeStore", user_id, status, ct=None, ver=None) -> None:
+    def __init__(self, store: "_FakeStore", user_id, status, ct=None, ver=None, age=None) -> None:
         self._store = store
+        self.age_seconds = age
         self._user = user_id
         self.status = status
         self.token_ciphertext = ct
@@ -158,7 +159,10 @@ class _FakeStore:
             elif user_id in self.busy:
                 yield _FakeTurn(self, user_id, AttendStatus.BUSY)
             else:
-                yield _FakeTurn(self, user_id, AttendStatus.LOCKED, pending["ct"], pending["ver"])
+                yield _FakeTurn(
+                    self, user_id, AttendStatus.LOCKED, pending["ct"], pending["ver"],
+                    pending.get("age", 0.0),
+                )
         except BaseException:
             # Una excepción que sale del turno deshace la transacción real: lo aplazado se pierde.
             self.rolled_back = True
@@ -238,14 +242,16 @@ async def _get(world: _World) -> httpx.Response:
         return await client.get(_BASE)
 
 
-def _store_pending_live(world: _World, user=_USER) -> None:
+def _store_pending_live(world: _World, user=_USER, age_seconds: float = 0.0) -> None:
     from melora.platform.field_encryption import encrypt_field
 
     ct, ver = encrypt_field(
         _KEYRING, KeyPurpose.USER_SECRETS,
         FieldRef("lastfm_link_pending", "token_ciphertext", str(user)), _TOKEN.encode(),
     )
-    world.store.pending[user] = {"outcome": None, "live": True, "ct": ct, "ver": ver}
+    world.store.pending[user] = {
+        "outcome": None, "live": True, "ct": ct, "ver": ver, "age": age_seconds,
+    }
 
 
 def _store_link(world: _World, user, name: str, status=LastFmLinkStatus.LINKED) -> None:
@@ -452,14 +458,23 @@ async def test_confirmar_dm2_si_lo_atiende_otro_responde_pending_sin_llamar_a_la
     assert world.changes == []
 
 
-async def test_confirmar_antes_de_autorizar_sigue_pending_y_aplaza_el_sondeo() -> None:
+async def test_confirmar_antes_de_autorizar_con_pendiente_reciente_sondea_cada_5_s() -> None:
     world = _World()
     _store_pending_live(world)
     world.gateway.session_error = LastFmError(LastFmErrorKind.NOT_YET_AUTHORIZED, 14)
     response = await _confirm(world)
     assert response.status_code == 200 and response.json()["state"] == "pending"
-    assert world.store.postponed == [30]
+    assert world.store.postponed == [5]
     assert _USER not in world.store.links
+
+
+async def test_confirmar_antes_de_autorizar_con_pendiente_de_mas_de_5_min_sondea_cada_30_s() -> None:
+    world = _World()
+    _store_pending_live(world, age_seconds=5 * 60 + 1)
+    world.gateway.session_error = LastFmError(LastFmErrorKind.NOT_YET_AUTHORIZED, 14)
+    response = await _confirm(world)
+    assert response.status_code == 200 and response.json()["state"] == "pending"
+    assert world.store.postponed == [30]
 
 
 @pytest.mark.parametrize(

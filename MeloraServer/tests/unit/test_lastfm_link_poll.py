@@ -52,6 +52,7 @@ class _Turn:
         self.status = AttendStatus.LOCKED
         self.token_ciphertext = ciphertext
         self.token_key_version = version
+        self.age_seconds = store.pending_age_seconds
 
     async def complete(self, username, ciphertext, key_version) -> bool:
         self._store.completed.append(self._user_id)
@@ -66,6 +67,7 @@ class _Turn:
 
 class _Store:
     def __init__(self) -> None:
+        self.pending_age_seconds = 0.0
         self.due: list[uuid.UUID] = []
         self.expired: list[uuid.UUID] = []
         self.completed: list[uuid.UUID] = []
@@ -142,10 +144,24 @@ class _World:
         )
 
 
-async def test_un_14_reprograma_el_siguiente_sondeo_a_treinta_segundos_y_no_avisa() -> None:
+async def test_un_14_con_pendiente_reciente_reprograma_a_cinco_segundos_y_no_avisa() -> None:
     world = _World()
     user = uuid.uuid4()
     world.store.due = [user]
+    world.gateway.error = LastFmError(LastFmErrorKind.NOT_YET_AUTHORIZED, 14)
+
+    await world.poller.run_turn()
+
+    assert world.store.postponed == [(user, 5)]
+    assert world.store.completed == []
+    assert world.changes == []
+
+
+async def test_un_14_con_pendiente_de_mas_de_cinco_minutos_reprograma_a_treinta_segundos() -> None:
+    world = _World()
+    user = uuid.uuid4()
+    world.store.due = [user]
+    world.store.pending_age_seconds = 5 * 60 + 1
     world.gateway.error = LastFmError(LastFmErrorKind.NOT_YET_AUTHORIZED, 14)
 
     await world.poller.run_turn()

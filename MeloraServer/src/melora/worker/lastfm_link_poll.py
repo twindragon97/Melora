@@ -2,7 +2,7 @@
 
 Un turno cada 5 s: cierra los pendientes vencidos (`expired`), atiende hasta 10 con `next_poll_at`
 cumplido por el mismo camino que el botón y el *callback* (`confirm_pending`, DM-2) y purga los
-terminados hace más de 24 h. Un 14 (aún sin autorizar) lo reprograma `confirm_pending` a +30 s.
+terminados hace más de 24 h. Un 14 (aún sin autorizar) lo reprograma `confirm_pending` a +5 s (pendiente de menos de 5 min) o +30 s.
 
 Logs: sólo el hecho, el usuario de Melora y el tipo de la excepción. Nunca el mensaje de una
 excepción de SQL (arrastra los parámetros: token cifrado y nombre de Last.fm) ni su traza.

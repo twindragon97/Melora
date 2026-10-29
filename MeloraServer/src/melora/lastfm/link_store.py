@@ -96,7 +96,11 @@ _LIVE_PENDING_USER_BY_TOKEN_HASH = text(
     "WHERE token_hash = :token_hash AND outcome IS NULL AND expires_at > now()"
 )
 _LOCK_LIVE_PENDING = text(
-    "SELECT token_ciphertext, token_key_version FROM lastfm_link_pending "
+    "SELECT token_ciphertext, token_key_version, "
+    # La tabla no guarda `created_at`: la antigüedad sale de `expires_at` (= creación + TTL), con el
+    # reloj de la base, el mismo que fija `next_poll_at`.
+    "(CAST(:ttl AS integer) - EXTRACT(EPOCH FROM (expires_at - now())))::float8 AS age_seconds "
+    "FROM lastfm_link_pending "
     "WHERE user_id = :user_id AND outcome IS NULL AND expires_at > now() "
     "FOR UPDATE SKIP LOCKED"
 )
@@ -172,11 +176,14 @@ class PendingTurn:
         status: AttendStatus,
         token_ciphertext: bytes | None = None,
         token_key_version: int | None = None,
+        age_seconds: float | None = None,
     ) -> None:
         self._connection = connection
         self._user_id = user_id
         self._session_id = session_id
         self.status = status
+        #: Segundos desde que se creó el pendiente; `None` si no hay pendiente bloqueado.
+        self.age_seconds = age_seconds
         self.token_ciphertext = token_ciphertext
         self.token_key_version = token_key_version
 
@@ -341,7 +348,9 @@ class LastFmLinkStore:
                 yield PendingTurn(connection, user_id, session_id, AttendStatus.NO_PENDING)
                 return
             locked = (
-                await connection.execute(_LOCK_LIVE_PENDING, {"user_id": user_id})
+                await connection.execute(
+                    _LOCK_LIVE_PENDING, {"user_id": user_id, "ttl": PENDING_TTL_SECONDS}
+                )
             ).mappings().first()
             if locked is None:
                 yield PendingTurn(connection, user_id, session_id, AttendStatus.BUSY)
@@ -353,4 +362,5 @@ class LastFmLinkStore:
                 AttendStatus.LOCKED,
                 locked["token_ciphertext"],
                 locked["token_key_version"],
+                locked["age_seconds"],
             )

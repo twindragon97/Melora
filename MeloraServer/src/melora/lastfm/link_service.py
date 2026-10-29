@@ -53,8 +53,14 @@ logger = logging.getLogger(__name__)
 
 T = TypeVar("T")
 
-#: Cuánto espera el sondeo tras un 14 (aún sin autorizar).
+#: Cuánto espera el sondeo tras un 14 (aún sin autorizar) cuando el pendiente ya no es reciente.
 POLL_INTERVAL_SECONDS = 30
+#: Mientras el pendiente es reciente se pregunta más a menudo: en escritorio Last.fm no redirige al
+#: navegador y el sondeo es la única vía de vinculación (D-290). Una llamada cada 5 s por pendiente
+#: queda muy por debajo del límite de Last.fm (unas 5 por segundo y clave).
+FAST_POLL_INTERVAL_SECONDS = 5
+#: Cuánto dura "reciente" desde la creación del pendiente.
+FAST_POLL_WINDOW_SECONDS = 5 * 60
 #: Cuánto se aplaza un pendiente cuando Last.fm no responde: sin esto el worker lo reintenta cada 5 s.
 UNAVAILABLE_BACKOFF_SECONDS = 60
 #: Plazo de la llamada a Last.fm una vez con plaza. Junto a `SLOT_WAIT_SECONDS` debe quedar por debajo
@@ -286,7 +292,8 @@ class LastFmLinkService:
 
     async def _settle_failure(self, turn, error: LastFmError) -> str | None:  # noqa: ANN001
         if error.kind is LastFmErrorKind.NOT_YET_AUTHORIZED:
-            await turn.postpone(POLL_INTERVAL_SECONDS)
+            is_recent = turn.age_seconds is not None and turn.age_seconds < FAST_POLL_WINDOW_SECONDS
+            await turn.postpone(FAST_POLL_INTERVAL_SECONDS if is_recent else POLL_INTERVAL_SECONDS)
             return None
         if error.kind is LastFmErrorKind.TOKEN_INVALID:
             await turn.fail(LastFmPendingOutcome.REJECTED)
