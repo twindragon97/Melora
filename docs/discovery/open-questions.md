@@ -4507,3 +4507,9 @@ El owner prueba el paquete `docs/quality/m20-test-package.md` y da el **APROBADO
 playlist, álbum y canción): «perfecto le doy el aprobado». Restos en `docs/improvements.md` §35. Queda fuera del
 milestone y pendiente del owner la pieza F0 (grabar respuestas reales de Spotify para las pruebas sin red). El
 siguiente milestone lo decide el owner.
+
+### D-287 · Siguiente milestone: M21, vincular Last.fm (2026-10-29, decidida)
+
+Tras cerrar M20, el owner elige **M21** (vincular la cuenta de Last.fm), la recomendación: abre M22 (scrobbling y
+sincronizar «Me gusta») y M23 (mixes). Primer paso: inventario de lo que piden los prototipos y de lo ya decidido, y
+re-verificar el protocolo de autenticación de Last.fm (no es OAuth 2.0; CLAUDE.md) antes de aclarar con el owner.
