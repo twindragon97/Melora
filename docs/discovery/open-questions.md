@@ -4555,3 +4555,10 @@ Decisión del owner (opción recomendada): mantener el flujo de escritorio y el 
 2. **servidor:** mientras el pendiente es reciente, el sondeo pregunta cada 5 s en vez de 30 s.
 La página de *callback* se queda como respaldo (inofensiva si Last.fm no redirige). Descartados: pasar al flujo web
 (exige que el navegador alcance el servidor y cambia el ADR) y dejarlo como estaba.
+
+### D-291 · APROBADO de M21 (2026-10-29)
+
+El owner da el **APROBADO** de M21 (vincular Last.fm) tras probarlo con credenciales reales: vincular, cancelar,
+desvincular y la confirmación sin pulsar nada (D-290) correctos; vinculó en ~5 s, sin errores en los registros. Revisión
+y auditoría en siete rondas, todas en PASS (`docs/quality/m21-review-audit.md`); restos en `improvements.md` §36.
+Migración 0044 aplicada en `melora` e inmutable. Scrobbling y recomendaciones siguen en M22 y M23.
