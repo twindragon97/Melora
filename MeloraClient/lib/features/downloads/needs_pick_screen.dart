@@ -76,6 +76,7 @@ Future<void> showNeedsPickSheetForResolution(
   required String resolutionId,
   required String? trackId,
   required String? variantKey,
+  bool requestDownloadOnChoice = true,
 }) async {
   await ref
       .read(needsPickControllerProvider.notifier)
@@ -83,13 +84,19 @@ Future<void> showNeedsPickSheetForResolution(
   if (!context.mounted) {
     return;
   }
-  await _openPickSheetIfNeeded(context, ref, variantKey: variantKey);
+  await _openPickSheetIfNeeded(
+    context,
+    ref,
+    variantKey: variantKey,
+    requestDownloadOnChoice: requestDownloadOnChoice,
+  );
 }
 
 Future<void> _openPickSheetIfNeeded(
   BuildContext context,
   WidgetRef ref, {
   required String? variantKey,
+  bool requestDownloadOnChoice = true,
 }) async {
   final NeedsPickState estado = ref.read(needsPickControllerProvider);
   if (estado.status != NeedsPickStatus.needsChoice) {
@@ -131,6 +138,7 @@ Future<void> _openPickSheetIfNeeded(
             context,
             sheetRef,
             variantKey: variantKey,
+            requestDownloadOnChoice: requestDownloadOnChoice,
             onDone: () => closeMeloraSheet(context),
           ),
         ),
@@ -188,6 +196,7 @@ List<Widget> _pickBody(
   WidgetRef ref, {
   required String? variantKey,
   required VoidCallback onDone,
+  bool requestDownloadOnChoice = true,
 }) {
   final NeedsPickState estado = ref.watch(needsPickControllerProvider);
   if (estado.candidates.isEmpty) {
@@ -207,12 +216,22 @@ List<Widget> _pickBody(
         ref,
         candidate,
         variantKey: variantKey,
+        requestDownloadOnChoice: requestDownloadOnChoice,
         onDone: onDone,
       ),
     const SizedBox(height: 4),
-    _NoneOfTheseButton(variantKey: variantKey, onDone: onDone),
+    _NoneOfTheseButton(
+      variantKey: variantKey,
+      requestDownloadOnChoice: requestDownloadOnChoice,
+      onDone: onDone,
+    ),
     if (estado.discarded.isNotEmpty)
-      _DiscardedSection(estado: estado, variantKey: variantKey, onDone: onDone),
+      _DiscardedSection(
+        estado: estado,
+        variantKey: variantKey,
+        requestDownloadOnChoice: requestDownloadOnChoice,
+        onDone: onDone,
+      ),
   ];
 }
 
@@ -222,6 +241,7 @@ Widget _candidateRow(
   MatchCandidateResponse candidate, {
   required String? variantKey,
   required VoidCallback onDone,
+  required bool requestDownloadOnChoice,
 }) {
   return Column(
     crossAxisAlignment: CrossAxisAlignment.start,
@@ -244,6 +264,7 @@ Widget _candidateRow(
           ref,
           candidate.videoId,
           variantKey: variantKey,
+          requestDownloadOnChoice: requestDownloadOnChoice,
           onDone: onDone,
         ),
       ),
@@ -306,6 +327,7 @@ Future<void> _choose(
   String? videoId, {
   required String? variantKey,
   required VoidCallback onDone,
+  bool requestDownloadOnChoice = true,
 }) async {
   final bool? aceptado = await ref
       .read(needsPickControllerProvider.notifier)
@@ -342,6 +364,18 @@ Future<void> _choose(
               ? AppStrings.needsPickAlreadyDecided
               : AppStrings.needsPickDismissed,
         );
+    onDone();
+    return;
+  }
+
+  if (!requestDownloadOnChoice) {
+    // Expediente de importación o enlace de canción: el servidor materializa la
+    // pista, rellena las filas y, si la importación pedía descargar, la añade
+    // al lote (ADR-0032 §3). Pedir aquí una descarga duplicaría ese trabajo, y
+    // el enlace de canción no descarga nunca (D-282.2).
+    ref
+        .read(toastControllerProvider.notifier)
+        .show(AppStrings.needsPickChosenByServer);
     onDone();
     return;
   }
@@ -390,9 +424,14 @@ Color _bandColor(MatchBand band) => switch (band) {
 
 /// "None of these" (§13.3 punto 4), que el prototipo no tenía.
 class _NoneOfTheseButton extends ConsumerWidget {
-  const _NoneOfTheseButton({required this.variantKey, required this.onDone});
+  const _NoneOfTheseButton({
+    required this.variantKey,
+    required this.requestDownloadOnChoice,
+    required this.onDone,
+  });
 
   final String? variantKey;
+  final bool requestDownloadOnChoice;
   final VoidCallback onDone;
 
   @override
@@ -400,8 +439,14 @@ class _NoneOfTheseButton extends ConsumerWidget {
     return Align(
       alignment: Alignment.centerLeft,
       child: TextButton(
-        onPressed: () =>
-            _choose(context, ref, null, variantKey: variantKey, onDone: onDone),
+        onPressed: () => _choose(
+          context,
+          ref,
+          null,
+          variantKey: variantKey,
+          requestDownloadOnChoice: requestDownloadOnChoice,
+          onDone: onDone,
+        ),
         child: Text(
           AppStrings.needsPickNoneOfThese,
           style: AppTypography.body.copyWith(color: AppColors.textMuted),
@@ -430,11 +475,13 @@ class _DiscardedSection extends ConsumerWidget {
   const _DiscardedSection({
     required this.estado,
     required this.variantKey,
+    required this.requestDownloadOnChoice,
     required this.onDone,
   });
 
   final NeedsPickState estado;
   final String? variantKey;
+  final bool requestDownloadOnChoice;
   final VoidCallback onDone;
 
   @override
@@ -483,6 +530,7 @@ class _DiscardedSection extends ConsumerWidget {
                             ref,
                             candidate.videoId,
                             variantKey: variantKey,
+                            requestDownloadOnChoice: requestDownloadOnChoice,
                             onDone: onDone,
                           ),
                   ),

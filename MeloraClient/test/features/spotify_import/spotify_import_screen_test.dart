@@ -919,6 +919,12 @@ void main() {
         await tester.pump(const Duration(milliseconds: 500));
         await _settle(tester);
         expect(spies.matching.chosen, <String?>['vid-live']);
+        expect(
+          h.container.read(toastControllerProvider).message,
+          AppStrings.needsPickChosenByServer,
+          reason: 'el enlace de canción no descarga y no es un fallo',
+        );
+        expect(spies.downloadCalls, isEmpty);
         expect(find.text('Take On Me'), findsOneWidget);
         expect(_state(h).phase, SpotifyImportPhase.trackFound);
         expect(h.repository.calls, <String>['linkTrack', 'linkTrack']);

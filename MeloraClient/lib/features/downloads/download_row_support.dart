@@ -246,6 +246,9 @@ Future<void> openDownloadRowPick(
       resolutionId: resolutionId,
       trackId: row.trackId,
       variantKey: row.variantKey,
+      // Una fila de lote sin job (expediente de importación) no trae pista ni
+      // variante: la elección la resuelve el servidor y no hay nada que pedir.
+      requestDownloadOnChoice: row.trackId != null && row.variantKey != null,
     );
     if (!context.mounted ||
         ref.read(sessionControllerProvider).user?.id != requesterId) {

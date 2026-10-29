@@ -174,6 +174,7 @@ class _FakeDownloads
 
 class _FakeMatching implements MatchingRepository {
   final List<String> dossiersRead = <String>[];
+  bool acceptChoices = false;
 
   @override
   Future<ResolutionRequestResult> requestResolution({
@@ -217,7 +218,14 @@ class _FakeMatching implements MatchingRepository {
     required String baseUrl,
     required String resolutionId,
     required String? videoId,
-  }) => throw StateError('esta prueba no elige');
+  }) async {
+    if (!acceptChoices) {
+      throw StateError('esta prueba no elige');
+    }
+    return const ChoiceSuccess(
+      ChoiceResponse(state: 'resolved_manual', identityConfirmed: true),
+    );
+  }
 }
 
 void main() {
@@ -474,6 +482,28 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(matching.dossiersRead, <String>['res-1']);
+      });
+
+      testWidgets('M20 CF5: elegir en una fila de importación (sin pista ni '
+          'variante) avisa de éxito y no pide descarga', (tester) async {
+        matching.acceptChoices = true;
+        downloads.rows = <DownloadListRow>[
+          _row(
+            DownloadRowState.needsPick,
+            resolutionId: 'res-1',
+            snapshot: _snap('Song N'),
+          ),
+        ];
+        await pumpScreen(tester, shell);
+
+        await tester.tap(find.text(AppStrings.rowActionChoose));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Song N (live)'));
+        await tester.pumpAndSettle();
+
+        // `requestDownload` de este fake lanza: pedir descarga rompería la
+        // prueba además de cambiar el aviso.
+        expect(toastMessage(tester), AppStrings.needsPickChosenByServer);
       });
 
       testWidgets('M19 C4h: dos lecturas REST descartadas con el almacen '

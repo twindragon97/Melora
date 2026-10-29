@@ -845,6 +845,10 @@ abstract final class AppStrings {
   static const String needsPickAlreadyChosen =
       'A version has already been chosen for this track.';
 
+  /// Elección aceptada en un expediente de importación o en el enlace de una
+  /// canción: el servidor hace el resto y el cliente no pide descarga.
+  static const String needsPickChosenByServer = 'Version chosen.';
+
   /// Se identifico sola: no hay nada que elegir, y decirlo es mejor que abrir
   /// una hoja vacia.
   static const String needsPickResolvedOnItsOwn =

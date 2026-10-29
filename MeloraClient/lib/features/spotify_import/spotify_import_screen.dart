@@ -552,6 +552,7 @@ class _SpotifyImportScreenState extends ConsumerState<SpotifyImportScreen> {
         resolutionId: resolutionId,
         trackId: null,
         variantKey: null,
+        requestDownloadOnChoice: false,
       );
       if (!mounted) {
         return;

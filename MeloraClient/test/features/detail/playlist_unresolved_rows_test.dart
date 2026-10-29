@@ -13,6 +13,8 @@ import 'package:melora_client/app/theme/melora_theme.dart';
 import 'package:melora_client/data/api/auth_repository.dart';
 import 'package:melora_client/data/api/catalog_responses.dart';
 import 'package:melora_client/data/api/handshake_repository.dart';
+import 'package:melora_client/data/api/matching_repository.dart';
+import 'package:melora_client/data/api/matching_responses.dart';
 import 'package:melora_client/data/api/playlists_repository.dart';
 import 'package:melora_client/data/auth/token_store.dart';
 import 'package:melora_client/domain/track.dart';
@@ -174,6 +176,51 @@ class _RecordingPick extends NeedsPickController {
   }
 }
 
+/// Un expediente de importación: sin pista, con una candidata que se acepta.
+class _ImportDossierMatching implements MatchingRepository {
+  @override
+  Future<ResolutionRequestResult> requestResolution({
+    required String baseUrl,
+    required String trackId,
+  }) => throw StateError('un expediente de importación no pide identificar');
+
+  @override
+  Future<ResolutionReadResult> readResolution({
+    required String baseUrl,
+    required String resolutionId,
+  }) async => ResolutionReadSuccess(
+    ResolutionResponse(
+      id: resolutionId,
+      trackId: null,
+      state: 'needs_choice',
+      targetTitle: 'Cuarta por elegir',
+      candidates: const <MatchCandidateResponse>[
+        MatchCandidateResponse(
+          videoId: 'aaaaaaaaaaa',
+          title: 'Cuarta (live)',
+          artists: <String>['Gap Artist'],
+          albumTitle: null,
+          durationSeconds: 215,
+          isOfficialAudio: false,
+          band: MatchBand.medium,
+          degradations: <String>[],
+          discardReason: null,
+        ),
+      ],
+      discarded: const <MatchCandidateResponse>[],
+    ),
+  );
+
+  @override
+  Future<ChoiceResult> choose({
+    required String baseUrl,
+    required String resolutionId,
+    required String? videoId,
+  }) async => const ChoiceSuccess(
+    ChoiceResponse(state: 'resolved_manual', identityConfirmed: true),
+  );
+}
+
 final PlaylistOrigin _spotifyOrigin = PlaylistOrigin(
   provider: 'spotify',
   url: 'https://open.spotify.com/playlist/37i9dQZF1DX?si=abc',
@@ -190,6 +237,7 @@ void main() {
     required List<PlaylistEntry> entries,
     required List<UnresolvedPlaylistItem> gaps,
     PlaylistOrigin? origin,
+    bool realPick = false,
   }) async {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = shell == MeloraShell.mobile
@@ -222,7 +270,10 @@ void main() {
           FakePlaylistViewSortStore(),
         ),
         playlistsRepositoryProvider.overrideWithValue(repository),
-        needsPickControllerProvider.overrideWith(_RecordingPick.new),
+        if (realPick)
+          matchingRepositoryProvider.overrideWithValue(_ImportDossierMatching())
+        else
+          needsPickControllerProvider.overrideWith(_RecordingPick.new),
       ],
     );
     addTearDown(container.dispose);
@@ -243,7 +294,9 @@ void main() {
         // Con las animaciones apagadas «Looking for it…» no gira: un
         // indicador infinito no deja que `pumpAndSettle` termine.
         child: MediaQuery(
-          data: const MediaQueryData(disableAnimations: true),
+          data: MediaQueryData.fromView(
+            tester.view,
+          ).copyWith(disableAnimations: true),
           child: MaterialApp(
             theme: shell == MeloraShell.mobile
                 ? MeloraTheme.mobile()
@@ -324,6 +377,27 @@ void main() {
         await tester.pump();
 
         expect(_RecordingPick.resolutionIds, <String>['res-g4']);
+      });
+
+      testWidgets('M20 CF5: elegir una versión avisa de éxito y no pide '
+          'descarga', (WidgetTester tester) async {
+        await pumpScreen(
+          tester,
+          shell: shell,
+          entries: entries,
+          gaps: gaps,
+          realPick: true,
+        );
+
+        await tester.tap(find.text('Cuarta por elegir'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Cuarta (live)'));
+        await tester.pumpAndSettle();
+
+        expect(
+          container.read(toastControllerProvider).message,
+          AppStrings.needsPickChosenByServer,
+        );
       });
 
       testWidgets('«Not found» ofrece quitarla de la playlist', (

@@ -210,6 +210,7 @@ class _PlaylistScreenState extends ConsumerState<PlaylistScreen> {
       resolutionId: gap.resolutionId,
       trackId: null,
       variantKey: null,
+      requestDownloadOnChoice: false,
     );
     if (mounted) {
       _open();
