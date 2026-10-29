@@ -136,3 +136,20 @@ de claves, nunca el token. **Medido:**
    `pathfinder`.
 5. **Sin verificar:** cómo vienen las pistas locales y los episodios (`__typename` distinto de `Track`, o `uri`
    `spotify:local:` / `spotify:episode:`). La spec debe detectarlos por ambos y probarlo con datos grabados.
+
+---
+
+## 7. Grabaciones reales (F0), 2026-10-29
+
+El owner ejecutó `tools/record_spotify_fixtures.py`; las grabaciones saneadas (sin token ni datos de cuenta)
+están en `MeloraServer/tests/fixtures/spotify/` y las prueba `tests/unit/test_spotify_import_recorded.py`
+(sin red). Qué pasó de **supuesto** a **medido**:
+
+- **Álbum** (Back In Black): `entity.type = "album"`, `name`, artista en `subtitle` ("AC/DC"), **sin** `authors`, y `trackList` presente.
+- **Canción**: `entity.type = "track"`, `name`, `artists[].name`, `duration` en ms.
+- **Páginas de `pathfinder`**: confirmada la forma de §6 (`itemV2.data.__typename = "Track"`, `artists.items[].profile.name`, `albumOfTrack.name`, `trackDuration.totalMilliseconds`, `contentRating.label`). Playlist de 150 = 2 páginas (100 + 50); el embed de esa playlist se corta en 100.
+- El proveedor lee las tres playlists/entidades grabadas sin cambios de código.
+
+**Sigue SIN medir:** pistas locales y episodios. Ninguna playlist grabada los tenía, así que su forma
+(`spotify:local:`/`spotify:episode:`, `LocalTrack`/`Episode`) sigue siendo supuesto, igual que el cuerpo de un
+hash caducado.

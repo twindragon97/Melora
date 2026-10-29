@@ -1,0 +1,140 @@
+{
+  "props": {
+    "pageProps": {
+      "state": {
+        "data": {
+          "entity": {
+            "type": "track",
+            "name": "Back In Black",
+            "uri": "spotify:track:08mG3Y1vljYA6bvDt4Wqkj",
+            "id": "08mG3Y1vljYA6bvDt4Wqkj",
+            "title": "Back In Black",
+            "artists": [
+              {
+                "name": "AC/DC",
+                "uri": "spotify:artist:711MCceyCBcFnzjGY4Q7Un"
+              }
+            ],
+            "releaseDate": {
+              "isoString": "1980-07-25T00:00:00Z"
+            },
+            "duration": 256000,
+            "isPlayable": true,
+            "playabilityReason": "PLAYABLE",
+            "isExplicit": false,
+            "isNineteenPlus": false,
+            "contentRatings": {
+              "labels": []
+            },
+            "audioPreview": {
+              "url": "https://p.scdn.co/mp3-preview/41d043fd2287a7e5ba775d131ccc2b44d83c63ce"
+            },
+            "isMusicVideo": false,
+            "hasVideo": false,
+            "videoPreview": null,
+            "videoThumbnailImage": null,
+            "relatedEntityUri": "spotify:artist:711MCceyCBcFnzjGY4Q7Un",
+            "visualIdentity": {
+              "backgroundBase": {
+                "alpha": 255,
+                "blue": 83,
+                "green": 83,
+                "red": 83
+              },
+              "backgroundTintedBase": {
+                "alpha": 255,
+                "blue": 51,
+                "green": 51,
+                "red": 51
+              },
+              "textBase": {
+                "alpha": 255,
+                "blue": 255,
+                "green": 255,
+                "red": 255
+              },
+              "textBrightAccent": {
+                "alpha": 255,
+                "blue": 255,
+                "green": 255,
+                "red": 255
+              },
+              "textSubdued": {
+                "alpha": 255,
+                "blue": 205,
+                "green": 205,
+                "red": 205
+              },
+              "image": [
+                {
+                  "url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d00001e02ff191d7fbdb5a13eaf84132b",
+                  "maxHeight": 300,
+                  "maxWidth": 300
+                },
+                {
+                  "url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d00004851ff191d7fbdb5a13eaf84132b",
+                  "maxHeight": 64,
+                  "maxWidth": 64
+                },
+                {
+                  "url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b273ff191d7fbdb5a13eaf84132b",
+                  "maxHeight": 640,
+                  "maxWidth": 640
+                }
+              ]
+            }
+          },
+          "embeded_entity_uri": "spotify:track:08mG3Y1vljYA6bvDt4Wqkj",
+          "defaultAudioFileObject": {
+            "passthrough": "NONE"
+          }
+        },
+        "settings": {
+          "rtl": false,
+          "session": {
+            "isAnonymous": true
+          },
+          "entityContext": "track",
+          "clientId": "ab9ad0d96a624805a7d51e8868df1f97",
+          "isMobile": false,
+          "isSafari": false,
+          "isIOS": false,
+          "isTablet": false,
+          "isVideoEmbed": false,
+          "isDarkMode": false
+        },
+        "machineState": {
+          "initialized": false,
+          "showOverflowMenu": false,
+          "playbackMode": "unknown",
+          "currentPreviewTrackIndex": 0,
+          "platformSupportsEncryptedContent": false
+        }
+      },
+      "config": {
+        "correlationId": "df44db2aefc925251e8a04d64c4785c7",
+        "clientId": "ab9ad0d96a624805a7d51e8868df1f97",
+        "restrictionId": "",
+        "strings": {
+          "en": {
+            "translation": {}
+          }
+        },
+        "locale": "en"
+      },
+      "_sentryTraceData": "812fab70fbdd5a581ada98c007939bcd-36c232d207ae859a-0",
+      "_sentryBaggage": "sentry-environment=production,sentry-release=77c524498dbc6802171e9691c759a007b101164b,sentry-public_key=4cc707ab12ea4779b417479c0550a5cb,sentry-trace_id=812fab70fbdd5a581ada98c007939bcd,sentry-org_id=22381,sentry-sampled=false,sentry-sample_rand=0.7868410144717757,sentry-sample_rate=0"
+    },
+    "__N_SSP": true
+  },
+  "page": "/track/[id]",
+  "query": {
+    "id": "08mG3Y1vljYA6bvDt4Wqkj"
+  },
+  "buildId": "14df9c5f-b6e2-46d5-b45d-3720cbb577c6",
+  "assetPrefix": "https://embed-cdn.spotifycdn.com",
+  "isFallback": false,
+  "isExperimentalCompile": false,
+  "gssp": true,
+  "scriptLoader": []
+}

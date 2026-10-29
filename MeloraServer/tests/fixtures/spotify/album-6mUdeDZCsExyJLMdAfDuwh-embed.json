@@ -1,0 +1,315 @@
+{
+  "props": {
+    "pageProps": {
+      "state": {
+        "data": {
+          "entity": {
+            "type": "album",
+            "name": "Back In Black",
+            "uri": "spotify:album:6mUdeDZCsExyJLMdAfDuwh",
+            "id": "6mUdeDZCsExyJLMdAfDuwh",
+            "title": "Back In Black",
+            "subtitle": "AC/DC",
+            "isPreRelease": false,
+            "releaseDate": null,
+            "duration": 0,
+            "isPlayable": true,
+            "playabilityReason": "PLAYABLE",
+            "isExplicit": false,
+            "hasVideo": false,
+            "relatedEntityUri": "spotify:album:6mUdeDZCsExyJLMdAfDuwh",
+            "trackList": [
+              {
+                "uri": "spotify:track:69QHm3pustz01CJRwdo20z",
+                "uid": "0c1448fb2ca2d0ecb49a",
+                "title": "Hells Bells",
+                "subtitle": "AC/DC",
+                "isExplicit": false,
+                "isNineteenPlus": false,
+                "contentRatings": {
+                  "labels": []
+                },
+                "duration": 312815,
+                "isPlayable": true,
+                "playabilityReason": "PLAYABLE",
+                "audioPreview": {
+                  "format": "MP3_96",
+                  "url": "https://p.scdn.co/mp3-preview/a9fe5ad5af2f170e1b3d0b7c5b95b9668851540d"
+                },
+                "entityType": "track"
+              },
+              {
+                "uri": "spotify:track:0C80GCp0mMuBzLf3EAXqxv",
+                "uid": "657ba568474c669b5187",
+                "title": "Shoot to Thrill",
+                "subtitle": "AC/DC",
+                "isExplicit": false,
+                "isNineteenPlus": false,
+                "contentRatings": {
+                  "labels": []
+                },
+                "duration": 318231,
+                "isPlayable": true,
+                "playabilityReason": "PLAYABLE",
+                "audioPreview": {
+                  "format": "MP3_96",
+                  "url": "https://p.scdn.co/mp3-preview/c39d0343790bfca0d23caf3678e17b657afbdfbc"
+                },
+                "entityType": "track"
+              },
+              {
+                "uri": "spotify:track:6Th6ND8RQPywiyelecP5Lf",
+                "uid": "89d7880a6a010944e7c6",
+                "title": "What Do You Do for Money Honey",
+                "subtitle": "AC/DC",
+                "isExplicit": false,
+                "isNineteenPlus": false,
+                "contentRatings": {
+                  "labels": []
+                },
+                "duration": 215675,
+                "isPlayable": true,
+                "playabilityReason": "PLAYABLE",
+                "audioPreview": {
+                  "format": "MP3_96",
+                  "url": "https://p.scdn.co/mp3-preview/098ca989bfbc85bad37cbf968322a2b6d94f04b5"
+                },
+                "entityType": "track"
+              },
+              {
+                "uri": "spotify:track:6rAy2MsMUabbqu2VygrblP",
+                "uid": "04e51d98dcefc13ee96f",
+                "title": "Givin the Dog a Bone",
+                "subtitle": "AC/DC",
+                "isExplicit": false,
+                "isNineteenPlus": false,
+                "contentRatings": {
+                  "labels": []
+                },
+                "duration": 212400,
+                "isPlayable": true,
+                "playabilityReason": "PLAYABLE",
+                "audioPreview": {
+                  "format": "MP3_96",
+                  "url": "https://p.scdn.co/mp3-preview/203d4f758c3261675910b8db43edbb3ac8f38a07"
+                },
+                "entityType": "track"
+              },
+              {
+                "uri": "spotify:track:5XeMsYb1rWxQL1bUUaZajn",
+                "uid": "c6e8972e3ee01535279f",
+                "title": "Let Me Put My Love Into You",
+                "subtitle": "AC/DC",
+                "isExplicit": false,
+                "isNineteenPlus": false,
+                "contentRatings": {
+                  "labels": []
+                },
+                "duration": 256057,
+                "isPlayable": true,
+                "playabilityReason": "PLAYABLE",
+                "audioPreview": {
+                  "format": "MP3_96",
+                  "url": "https://p.scdn.co/mp3-preview/9f680f148dfda3620aa1863cfeb2f3bf593783e5"
+                },
+                "entityType": "track"
+              },
+              {
+                "uri": "spotify:track:08mG3Y1vljYA6bvDt4Wqkj",
+                "uid": "fd68c7d9c25c4d4b48ee",
+                "title": "Back In Black",
+                "subtitle": "AC/DC",
+                "isExplicit": false,
+                "isNineteenPlus": false,
+                "contentRatings": {
+                  "labels": []
+                },
+                "duration": 256000,
+                "isPlayable": true,
+                "playabilityReason": "PLAYABLE",
+                "audioPreview": {
+                  "format": "MP3_96",
+                  "url": "https://p.scdn.co/mp3-preview/41d043fd2287a7e5ba775d131ccc2b44d83c63ce"
+                },
+                "entityType": "track"
+              },
+              {
+                "uri": "spotify:track:2SiXAy7TuUkycRVbbWDEpo",
+                "uid": "369a4d27ec2c3e161bc5",
+                "title": "You Shook Me All Night Long",
+                "subtitle": "AC/DC",
+                "isExplicit": false,
+                "isNineteenPlus": false,
+                "contentRatings": {
+                  "labels": []
+                },
+                "duration": 210328,
+                "isPlayable": true,
+                "playabilityReason": "PLAYABLE",
+                "audioPreview": {
+                  "format": "MP3_96",
+                  "url": "https://p.scdn.co/mp3-preview/f70ff70c98a8bee61b209dabc273e60936cde548"
+                },
+                "entityType": "track"
+              },
+              {
+                "uri": "spotify:track:4dDurgTN3eGyU0ghzFJ0T1",
+                "uid": "5ef533124e2ebcbedc05",
+                "title": "Have a Drink on Me",
+                "subtitle": "AC/DC",
+                "isExplicit": false,
+                "isNineteenPlus": false,
+                "contentRatings": {
+                  "labels": []
+                },
+                "duration": 239104,
+                "isPlayable": true,
+                "playabilityReason": "PLAYABLE",
+                "audioPreview": {
+                  "format": "MP3_96",
+                  "url": "https://p.scdn.co/mp3-preview/89711b131b7881c1b268c7d93bc388b983fb3485"
+                },
+                "entityType": "track"
+              },
+              {
+                "uri": "spotify:track:2MCUmp0I98gsJBmey7DfZS",
+                "uid": "2e258dfa4513432898c2",
+                "title": "Shake a Leg",
+                "subtitle": "AC/DC",
+                "isExplicit": false,
+                "isNineteenPlus": false,
+                "contentRatings": {
+                  "labels": []
+                },
+                "duration": 246059,
+                "isPlayable": true,
+                "playabilityReason": "PLAYABLE",
+                "audioPreview": {
+                  "format": "MP3_96",
+                  "url": "https://p.scdn.co/mp3-preview/d157240807429749ad4526cad1e27de8c067b2ee"
+                },
+                "entityType": "track"
+              },
+              {
+                "uri": "spotify:track:6J17MkMmuzBiIOjRH6MOBZ",
+                "uid": "bbc3eaf93ace0077bc2a",
+                "title": "Rock and Roll Ain't Noise Pollution",
+                "subtitle": "AC/DC",
+                "isExplicit": false,
+                "isNineteenPlus": false,
+                "contentRatings": {
+                  "labels": []
+                },
+                "duration": 255648,
+                "isPlayable": true,
+                "playabilityReason": "PLAYABLE",
+                "audioPreview": {
+                  "format": "MP3_96",
+                  "url": "https://p.scdn.co/mp3-preview/b5976714f783102e2d25881370f5a7a735645a36"
+                },
+                "entityType": "track"
+              }
+            ],
+            "visualIdentity": {
+              "backgroundBase": {
+                "alpha": 255,
+                "blue": 83,
+                "green": 83,
+                "red": 83
+              },
+              "backgroundTintedBase": {
+                "alpha": 255,
+                "blue": 51,
+                "green": 51,
+                "red": 51
+              },
+              "textBase": {
+                "alpha": 255,
+                "blue": 255,
+                "green": 255,
+                "red": 255
+              },
+              "textBrightAccent": {
+                "alpha": 255,
+                "blue": 255,
+                "green": 255,
+                "red": 255
+              },
+              "textSubdued": {
+                "alpha": 255,
+                "blue": 205,
+                "green": 205,
+                "red": 205
+              },
+              "image": [
+                {
+                  "url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d00001e02ff191d7fbdb5a13eaf84132b",
+                  "maxHeight": 300,
+                  "maxWidth": 300
+                },
+                {
+                  "url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d00004851ff191d7fbdb5a13eaf84132b",
+                  "maxHeight": 64,
+                  "maxWidth": 64
+                },
+                {
+                  "url": "https://image-cdn-fa.spotifycdn.com/image/ab67616d0000b273ff191d7fbdb5a13eaf84132b",
+                  "maxHeight": 640,
+                  "maxWidth": 640
+                }
+              ]
+            }
+          },
+          "embeded_entity_uri": "spotify:album:6mUdeDZCsExyJLMdAfDuwh",
+          "defaultAudioFileObject": {
+            "passthrough": "NONE"
+          }
+        },
+        "settings": {
+          "rtl": false,
+          "session": {
+            "isAnonymous": true
+          },
+          "entityContext": "album",
+          "clientId": "ab9ad0d96a624805a7d51e8868df1f97",
+          "isMobile": false,
+          "isSafari": false,
+          "isIOS": false,
+          "isTablet": false,
+          "isDarkMode": false
+        },
+        "machineState": {
+          "initialized": false,
+          "showOverflowMenu": false,
+          "playbackMode": "unknown",
+          "currentPreviewTrackIndex": 0,
+          "platformSupportsEncryptedContent": false
+        }
+      },
+      "config": {
+        "correlationId": "df44db2aefc925251e8a04d64c4785c7",
+        "strings": {
+          "en": {
+            "translation": {}
+          }
+        },
+        "locale": "en",
+        "clientId": "ab9ad0d96a624805a7d51e8868df1f97",
+        "restrictionId": ""
+      },
+      "_sentryTraceData": "1ce0d06a85d194b9fbb226c568a9d82d-f0e06082c66c5514-0",
+      "_sentryBaggage": "sentry-environment=production,sentry-release=77c524498dbc6802171e9691c759a007b101164b,sentry-public_key=4cc707ab12ea4779b417479c0550a5cb,sentry-trace_id=1ce0d06a85d194b9fbb226c568a9d82d,sentry-org_id=22381,sentry-sampled=false,sentry-sample_rand=0.7298531726921679,sentry-sample_rate=0"
+    },
+    "__N_SSP": true
+  },
+  "page": "/album/[id]",
+  "query": {
+    "id": "6mUdeDZCsExyJLMdAfDuwh"
+  },
+  "buildId": "14df9c5f-b6e2-46d5-b45d-3720cbb577c6",
+  "assetPrefix": "https://embed-cdn.spotifycdn.com",
+  "isFallback": false,
+  "isExperimentalCompile": false,
+  "gssp": true,
+  "scriptLoader": []
+}

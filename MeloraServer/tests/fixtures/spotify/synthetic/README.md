@@ -27,3 +27,12 @@ en `artists[].name` (o en `subtitle` separados por comas), `duration` en ms e `i
 `trackList`. Un cambio de forma (sin `__NEXT_DATA__`, sin entidad, `type` distinto de `track`, `uri` que
 no es el pedido o con otro formato, `name` no textual, sin artistas ni `subtitle`) falla con
 `embed_shape_changed`/`provider_changed`. Se sustituira por la grabacion real de F0.
+
+## Actualización F0 (2026-10-29): qué pasó de supuesto a medido
+
+Las grabaciones reales están en `tests/fixtures/spotify/` (y `tests/unit/test_spotify_import_recorded.py`).
+Con ellas pasan de SUPUESTO a MEDIDO: álbum (artista en `subtitle`, sin `authors`, `trackList` presente),
+canción (`artists[].name`, `duration` en ms) y las formas de página de research §6 (`artists.items[].profile.name`,
+`albumOfTrack.name`, `trackDuration.totalMilliseconds`, `contentRating.label`). Los ficheros de este
+directorio siguen siendo sintéticos y cubren lo que las grabaciones no tienen: locales, episodios, hash
+caducado y errores. **Locales y episodios siguen sin medir** (ninguna playlist grabada los tenía).
