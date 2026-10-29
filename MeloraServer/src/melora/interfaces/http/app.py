@@ -192,6 +192,11 @@ from melora.interfaces.http.routes.lastfm_link import (
     START_RATE_LIMIT_PER_MINUTE,
     build_lastfm_link_router,
 )
+from melora.interfaces.http.routes.lastfm_callback import (
+    CALLBACK_PATH as LASTFM_CALLBACK_PATH,
+    CALLBACK_RATE_LIMIT_PER_MINUTE as LASTFM_CALLBACK_RATE_LIMIT_PER_MINUTE,
+    build_lastfm_callback_router,
+)
 from melora.providers.lastfm_client import LastFmClient, build_lastfm_http_client
 from melora.platform.keyring import INITIAL_KEY_VERSION, Keyring, load_keyring
 from melora.interfaces.http.routes.sessions import build_sessions_router
@@ -243,6 +248,10 @@ _REAUTH_PER_USER_RATE_LIMIT_PER_MINUTE = 5
 # del que fija el ADR").
 _REFRESH_RATE_LIMIT = RateLimitRule(
     method="POST", path="/api/v1/auth/refresh", limit_per_minute=60
+)
+# M21 S6 (ADR-0011 §6): el callback público de Last.fm, 20/min por IP.
+_LASTFM_CALLBACK_RATE_LIMIT = RateLimitRule(
+    method="GET", path=LASTFM_CALLBACK_PATH, limit_per_minute=LASTFM_CALLBACK_RATE_LIMIT_PER_MINUTE
 )
 # M4 §7.5: 30/min por usuario en las dos operaciones de revocación de
 # `/me/sessions`. No se expresa como `RateLimitRule` (esas emparejan método y
@@ -704,6 +713,7 @@ def create_app(
             RefreshSessionRateLimiter(limit_per_minute=CONFIRM_RATE_LIMIT_PER_MINUTE),
         )
     )
+    app.include_router(build_lastfm_callback_router(app.state.lastfm_link_service))
     artwork_backfill_queue = ArtworkBackfillQueue()
     # Del proceso: los comparten la espera acotada de §1.9, el paso 1 y el paso 2.
     app.state.image_fetcher = ImageFetcher()
@@ -1081,6 +1091,7 @@ def create_app(
             _LOGIN_RATE_LIMIT,
             _REAUTH_RATE_LIMIT,
             _REFRESH_RATE_LIMIT,
+            _LASTFM_CALLBACK_RATE_LIMIT,
         ),
     )
     # Por dentro de las cabeceras base (el 413 lleva `request_id`) y la más

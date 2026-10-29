@@ -71,6 +71,11 @@ _LIVE_PENDING = text(
     "SELECT 1 FROM lastfm_link_pending "
     "WHERE user_id = :user_id AND outcome IS NULL AND expires_at > now()"
 )
+# El callback no tiene sesión: localiza al dueño por el hash del token (único índice por token_hash).
+_LIVE_PENDING_USER_BY_TOKEN_HASH = text(
+    "SELECT user_id FROM lastfm_link_pending "
+    "WHERE token_hash = :token_hash AND outcome IS NULL AND expires_at > now()"
+)
 _LOCK_LIVE_PENDING = text(
     "SELECT token_ciphertext, token_key_version FROM lastfm_link_pending "
     "WHERE user_id = :user_id AND outcome IS NULL AND expires_at > now() "
@@ -228,6 +233,16 @@ class LastFmLinkStore:
                 },
             )
             return result.first() is not None
+
+    async def find_live_pending_user(self, token_hash: bytes) -> uuid.UUID | None:
+        """Dueño del pendiente vivo cuyo token tiene ese hash, o `None`."""
+        async with self._engine.connect() as connection:
+            row = (
+                await connection.execute(
+                    _LIVE_PENDING_USER_BY_TOKEN_HASH, {"token_hash": token_hash}
+                )
+            ).first()
+        return None if row is None else row[0]
 
     async def delete_pending(self, user_id: uuid.UUID) -> None:
         async with self._engine.begin() as connection:

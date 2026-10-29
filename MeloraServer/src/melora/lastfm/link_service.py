@@ -19,6 +19,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import logging
+import re
 import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
@@ -51,6 +52,9 @@ logger = logging.getLogger(__name__)
 
 #: Cuánto espera el sondeo tras un 14 (aún sin autorizar).
 POLL_INTERVAL_SECONDS = 30
+
+#: Forma que admite el *callback* (spec §1.6); lo demás ni se busca en la base.
+_CALLBACK_TOKEN_SHAPE = re.compile(r"[A-Za-z0-9]{1,64}")
 
 _PENDING_TABLE = "lastfm_link_pending"
 _LINK_TABLE = "lastfm_link"
@@ -207,6 +211,28 @@ class LastFmLinkService:
                 return HINT_LINKED
             await turn.fail(LastFmPendingOutcome.ALREADY_LINKED_ELSEWHERE)
             return HINT_FAILED
+
+    async def confirm_from_callback(self, token: str | None) -> None:
+        """*Callback* público (§1.6): sin sesión, el dueño sale del hash del token.
+
+        No devuelve nada ni distingue por qué no hizo nada: la página que ve el navegador es siempre la
+        misma. Un fallo reintentable de Last.fm deja el pendiente para el botón o el sondeo.
+        """
+        if token is None or _CALLBACK_TOKEN_SHAPE.fullmatch(token) is None:
+            return
+        try:
+            gateway = self._gateway_or_raise()
+        except LastFmNotConfiguredError:
+            return
+        user_id = await self._store.find_live_pending_user(hashlib.sha256(token.encode()).digest())
+        if user_id is None:
+            return
+        try:
+            hint = await self.confirm_pending(user_id, None, gateway)
+        except (LastFmNoPendingError, LastFmUnavailableError):
+            return
+        if hint is not None:
+            await self._announce(user_id, hint)
 
     async def cancel(self, user_id: uuid.UUID) -> None:
         await self._store.delete_pending(user_id)
