@@ -1588,3 +1588,13 @@ Informe: `docs/quality/m20-review-audit.md` (tres rondas).
     importar».
 12. **`_classify` decide por `uri` antes que por `__typename`** (pruebas de F0): un ítem con `__typename` raro y `uri`
     de pista se trata como pista. Inofensivo hoy; valorar exigir las dos señales.
+
+## 36. Restos de M21 (vincular Last.fm, 2026-10-29)
+
+- **Doble toque en las hojas modales.** `closeMeloraSheet` hace `Navigator.of(context, rootNavigator: true).pop()`; dos
+  toques rápidos antes de que la hoja se desmonte cierran también la ruta de debajo. Afecta a «Manage apps» y
+  «Disconnect» de la tarjeta de Last.fm (`lastfm_screen.dart`) y probablemente a otras hojas. Proteger con
+  `ModalRoute.of(sheetContext)?.isCurrent` o cerrar con el contexto del `builder` de la hoja.
+- **SQL del filtro de dueño replicado en la prueba.** `read_account_links` está anidada en `realtime/lifecycle.py` y
+  `test_lastfm_t4.py` copia su SQL; sacarla a una función importable para que la prueba use la de producción.
+- **Señal de «escuchando» en `RealtimeListener`.** Las pruebas esperan 1 s a que el `LISTEN` esté puesto.

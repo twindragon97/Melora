@@ -46,3 +46,18 @@ ya no lleva el DETAIL de PostgreSQL.
 | L2 / R2-n3 | ambos | La plaza del semáforo se libera al cancelar, no al acabar el hilo: más de 4 hilos con Last.fm colgado | **Arreglar** (SF3b): liberar al terminar el hilo |
 | R2-2 | revisión | «Manage apps» no cierra la hoja: el aviso y «Copy link» quedan tapados | **Arreglar** (CF3) |
 | R2-n6 | revisión | El respaldo compara `expiresAt` con el reloj del cliente | Aceptado: sólo con desfase de reloj y canal caído; se recupera al volver al primer plano |
+
+## Tercera ronda (arreglos `6465a857..d327923f`: CF3, SF3a, SF3b)
+
+**Revisión: PASS. Auditoría: PASS.** Sin plazas filtradas ni dobles liberaciones en `_call_lastfm` (sin `await` entre
+`acquire` y `add_done_callback`; `Semaphore.acquire` deshace la reserva al cancelarse en 3.12+); total ≤ 25 s < 30 s.
+Un `getSession` cuyas cabeceras llegan pasados los 8 s del cliente siempre falla, nunca acaba en éxito tardío.
+Integración T-c: T3 (callback, `98c78ddb`) y T4 (sondeo con el rol worker y aviso real sólo al dueño, `5fa12ef9`), sin
+defectos.
+
+| Id | Origen | Hallazgo | Decisión |
+|---|---|---|---|
+| R3-1 | auditoría | El ejecutor por defecto se comparte con las descargas del worker: la cola cuenta para los 15 s del servicio y no para los 8 s del cliente, así que aún cabe un éxito tardío con `sk` perdida | **Arreglar** (SF3c): ejecutor propio de 4 hilos |
+| R3-2 | revisión | Antes de las cabeceras rigen los 5 s por fase (TCP+TLS+escritura+lectura ≈ 20 s): el hilo y su plaza pueden sobrevivir a los 15 s; el comentario promete ≈ 13 s | **Arreglar** (SF3d): 3 s por fase y comentario fiel |
+| R3-3 | revisión | Doble toque rápido en la hoja: el segundo `pop` cierra la ruta de debajo (patrón previo, también en «Disconnect») | Anotado en `improvements.md` |
+| R3-n | T4 | La prueba del filtro de dueño replica el SQL de `read_account_links` (anidada en `lifecycle.py`, no importable) | Aceptado; anotado en `improvements.md` |
