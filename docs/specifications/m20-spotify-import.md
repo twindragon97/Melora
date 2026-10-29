@@ -513,3 +513,13 @@ Cerradas por el orquestador sobre las ambigüedades que encontró C2; el servido
    puede estar leyéndola otra réplica y se respeta. La lectura tiene plazo total: vencido ⇒ `failed/upstream_timeout`;
    cualquier otra excepción al leer ⇒ `failed/interrupted`. Un expediente que lanza una excepción inesperada al
    resolverse se aparta como `transient_failure` (reintento a 10 min, caducidad a 6 h) para no bloquear la cola.
+9. **Lo que revela el enlace de canción (auditoría H1, aceptado).** `/track` consulta el mapeo resuelto **antes** de
+   exigir `downloads.request`, así que responde `open` —sin llamar a Spotify— si alguien de este servidor ya resolvió
+   esa pista. Revela, de forma agregada y **sin decir quién**, que esa canción de Spotify ya tiene mapeo; también a un
+   usuario sin permiso de descarga. Se acepta porque el catálogo compartido ya es visible para cualquier sesión
+   (ADR-0032 §2) y porque exigir el permiso antes impediría abrir pistas ya catalogadas. Acotado por el cupo compartido
+   de Spotify (§9 SF5).
+10. **Enlace de canción sobre un expediente compartido con una importación (revisión S2-N1, aceptado).** Si el usuario
+    tiene en curso una importación de playlist con «Descargar» que espera la misma canción, el expediente es el mismo y
+    resolverlo por `/track` dispara la descarga de **esa importación** (es su intención, no la del enlace). El enlace
+    por sí solo no descarga nunca (D-282.2). El permiso se vuelve a comprobar al pedir la descarga (SF6).

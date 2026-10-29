@@ -57,3 +57,17 @@ aislamiento multiusuario correcto; 0042/0043 con mínimo privilegio; topes [DM-1
 | S2-N1 | servidor | Un enlace de canción que reutiliza un expediente abierto de una importación con descarga dispara esa descarga | Aceptado: es la intención de la importación; anotado en spec §9 |
 | S2-N2 | servidor | «open sin llamar al proveedor» revela que alguien ya resolvió esa pista | A la auditoría |
 | C2-N2/N3, S2-N5/N7 | ambos | `unknown` sondea sin fin ante un estado terminal futuro; reapertura de la hoja; interrupción por `created_at`; `/track` lee el embed antes de mirar el pick propio | A `improvements.md` |
+
+## Tercera ronda
+
+- **Cliente, re-revisión de CF6: FAIL** ⇒ C3-B1: CF6 cambió el discriminador de la hoja de Descargas a `jobId`, pero una
+  fila con `resolution_id` nunca trae `job_id` en el contrato: el pick de M12 dejó de descargar y la prueba era vacua
+  (filas con una forma que el servidor no emite). **Arreglado** en CF7 (`acbd3d77`): vuelta a pista + variante, prueba
+  con `fromJson` y las formas reales. Lección guardada: las pruebas de cliente se construyen con la forma literal del
+  contrato.
+- **Servidor, re-revisión de SF4/SF5: PASS.** Limitador antes de cualquier red en las tres rutas; el `PUT` sin cambio de
+  comportamiento; `wait_for` coherente con la transacción. Menores: el cliente corta a 8 s y el servidor puede tardar
+  hasta ~65 s en `/track` ⇒ **CF8**; una aserción que no puede fallar y dos *nits* ⇒ **SF6**.
+- **Auditoría, segunda ronda (`5c927a04..bde1b5ef`): PASS.** Sin vulnerabilidades. H1 (oráculo de existencia agregado en
+  `/track`) aceptado y documentado en spec §9.9; H2 (descarga por expediente compartido) aceptado y con re-comprobación
+  del permiso en SF6 (spec §9.10); H3 (plaza del tope diario si se cancela a mitad) a `improvements.md`.
