@@ -1248,12 +1248,26 @@ abstract final class AppStrings {
   static const String spotifyImportOpenIt = 'Open it';
   static const String spotifyImportAnotherCopy = 'Import another copy';
 
-  // Enlaces de álbum o canción: su flujo llega con C7/C8 (§4.5).
-  static const String spotifyImportAlbumLaterTitle = 'Album links';
+  // Enlace de canción: su flujo llega con C8 (§4.5).
   static const String spotifyImportTrackLaterTitle = 'Song links';
   static const String spotifyImportOtherKindMessage =
-      'Importing albums and songs from a Spotify link is coming soon. '
-      'Paste a playlist link for now.';
+      'Importing a song from a Spotify link is coming soon. '
+      'Paste a playlist or album link for now.';
+
+  // Enlace de álbum (§4.5).
+  static const String spotifyImportFindingAlbum = 'Looking for the album…';
+  static const String spotifyImportAlbumSaved = 'Saved to your library';
+  static const String spotifyImportChooseAlbumTitle = 'Which album is it?';
+  static const String spotifyImportChooseAlbumMessage =
+      'We couldn\'t tell for sure. Pick the right one to save it to your '
+      'library.';
+  static const String spotifyImportSavingAlbum = 'Saving…';
+  static const String spotifyImportAlbumNotFound =
+      'We couldn\'t find that album on YouTube Music.';
+  static const String spotifyImportProviderRateLimited =
+      'YouTube Music is busy right now. Try again in a moment.';
+  static const String spotifyImportProviderUnavailable =
+      'YouTube Music isn\'t answering. Try again in a moment.';
 
   // Resumen (D-30).
   static const String spotifyImportFound = 'Found';

@@ -87,6 +87,15 @@ enum SpotifyImportPhase {
   /// La vista previa o la importación fallaron; se ofrece «Try again».
   failed,
 
-  /// El enlace es de un álbum o una canción: flujo de C7/C8 (spec §4.5).
+  /// El enlace es de una canción: su flujo llega con C8 (spec §4.5).
   otherKind,
+
+  /// Enlace de álbum: el servidor lo busca en YouTube Music (spec §1.6).
+  findingAlbum,
+
+  /// Confianza dudosa: el usuario elige entre las candidatas.
+  chooseAlbum,
+
+  /// El álbum quedó guardado; la pantalla abre su página.
+  albumSaved,
 }

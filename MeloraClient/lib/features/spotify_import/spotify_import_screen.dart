@@ -26,6 +26,8 @@ import '../../app/routing/routes.dart';
 import '../../app/theme/app_colors.dart';
 import '../../app/theme/app_typography.dart';
 import '../../app/theme/melora_shell.dart';
+import '../../data/api/library_saves_repository.dart'
+    show LibrarySavesErrorCode;
 import '../../data/api/spotify_imports_repository.dart' as api;
 import '../../domain/spotify_import.dart';
 import '../../state/import_controller.dart';
@@ -36,6 +38,7 @@ import '../../ui/melora_sheet.dart';
 import '../../ui/playlist_cover.dart';
 import '../../ui/primary_button.dart';
 import '../../ui/progress_strip.dart';
+import '../../ui/search_entity_rows.dart';
 import '../../ui/settings_group.dart';
 import '../../ui/strings/app_strings.dart';
 import '../onboarding/onboarding_widgets.dart';
@@ -113,6 +116,17 @@ class _SpotifyImportScreenState extends ConsumerState<SpotifyImportScreen> {
     context.pushReplacement(Routes.playlist(playlistId));
   }
 
+  /// El álbum quedó guardado: se sustituye esta pantalla por su página única
+  /// (ADR-0031); el aviso «Saved to your library» ya lo puso el controlador.
+  void _openSavedAlbum() {
+    final String? albumRef = ref.read(importControllerProvider).albumRef;
+    if (albumRef == null) {
+      return;
+    }
+    _controller.reset();
+    context.pushReplacement(Routes.albumPage(albumRef));
+  }
+
   void _continueInBackground() {
     _controller.continueInBackground();
     _close();
@@ -180,6 +194,9 @@ class _SpotifyImportScreenState extends ConsumerState<SpotifyImportScreen> {
             Directionality.of(context),
           );
         }
+        if (next == SpotifyImportPhase.albumSaved) {
+          _openSavedAlbum();
+        }
       },
     );
 
@@ -210,13 +227,23 @@ class _SpotifyImportScreenState extends ConsumerState<SpotifyImportScreen> {
         SpotifyImportPhase.importing => _importing(state, shell),
         SpotifyImportPhase.done => _done(state, shell),
         SpotifyImportPhase.failed => _failed(state, shell),
-        SpotifyImportPhase.otherKind => _otherKind(state, shell),
+        SpotifyImportPhase.otherKind => _otherKind(shell),
+        SpotifyImportPhase.findingAlbum => const <Widget>[
+          _WaitingBlock(label: AppStrings.spotifyImportFindingAlbum),
+        ],
+        SpotifyImportPhase.chooseAlbum => _chooseAlbum(state, shell),
+        SpotifyImportPhase.albumSaved => const <Widget>[
+          _WaitingBlock(label: AppStrings.spotifyImportAlbumSaved),
+        ],
       },
     );
   }
 
   String? _announcementFor(SpotifyImportPhase phase) => switch (phase) {
     SpotifyImportPhase.importing => AppStrings.spotifyImportReading,
+    SpotifyImportPhase.findingAlbum => AppStrings.spotifyImportFindingAlbum,
+    SpotifyImportPhase.chooseAlbum => AppStrings.spotifyImportChooseAlbumTitle,
+    SpotifyImportPhase.albumSaved => AppStrings.spotifyImportAlbumSaved,
     SpotifyImportPhase.done => AppStrings.spotifyImportDone,
     SpotifyImportPhase.failed => AppStrings.spotifyImportErrorTitle,
     _ => null,
@@ -453,15 +480,13 @@ class _SpotifyImportScreenState extends ConsumerState<SpotifyImportScreen> {
     ];
   }
 
-  /// Álbum o canción: su flujo es el de la spec §4.5 (C7/C8). Aquí sólo se
-  /// dice con claridad, sin llamar al servidor.
-  List<Widget> _otherKind(SpotifyImportState state, MeloraShell shell) {
+  /// Canción: su flujo es el de la spec §4.5 (C8). Aquí sólo se dice con
+  /// claridad, sin llamar al servidor.
+  List<Widget> _otherKind(MeloraShell shell) {
     return <Widget>[
-      StatusBanner(
+      const StatusBanner(
         color: AppColors.blueLight,
-        title: state.otherKind == SpotifyLinkKind.track
-            ? AppStrings.spotifyImportTrackLaterTitle
-            : AppStrings.spotifyImportAlbumLaterTitle,
+        title: AppStrings.spotifyImportTrackLaterTitle,
         message: AppStrings.spotifyImportOtherKindMessage,
       ),
       GhostButton(
@@ -471,6 +496,62 @@ class _SpotifyImportScreenState extends ConsumerState<SpotifyImportScreen> {
           _controller.reset();
           _close();
         },
+      ),
+    ];
+  }
+
+  /// Candidatas como filas de álbum de búsqueda (§4.5). Mientras una se
+  /// guarda, su fila dice «Saving…» y las demás no responden (R1, R6).
+  List<Widget> _chooseAlbum(SpotifyImportState state, MeloraShell shell) {
+    final bool isSaving = state.savingBrowseId != null;
+    final LibrarySavesErrorCode? saveError = state.albumSaveError;
+    return <Widget>[
+      const StatusBanner(
+        color: AppColors.violetLight,
+        title: AppStrings.spotifyImportChooseAlbumTitle,
+        message: AppStrings.spotifyImportChooseAlbumMessage,
+      ),
+      Container(
+        decoration: BoxDecoration(
+          color: AppColors.surface,
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(color: AppColors.cardBorder),
+        ),
+        child: Column(
+          children: <Widget>[
+            for (final api.SpotifyAlbumCandidate candidate
+                in state.albumCandidates)
+              SearchAlbumRow(
+                title: candidate.title,
+                subtitle: state.savingBrowseId == candidate.browseId
+                    ? AppStrings.spotifyImportSavingAlbum
+                    : <String>[
+                        ...candidate.artists,
+                        if (candidate.year != null) '${candidate.year}',
+                        if (candidate.trackCount != null)
+                          AppStrings.playlistTrackCountLabel(
+                            candidate.trackCount!,
+                          ),
+                      ].join(' · '),
+                artworkId: candidate.artwork?.artworkId,
+                shell: shell,
+                onTap: isSaving
+                    ? null
+                    : () => _controller.chooseAlbum(candidate),
+              ),
+          ],
+        ),
+      ),
+      if (saveError != null)
+        StatusBanner(
+          color: AppColors.errorLight,
+          title: AppStrings.spotifyImportErrorTitle,
+          message: albumSaveErrorMessage(saveError),
+        ),
+      GhostButton(
+        label: AppStrings.cancel,
+        shell: shell,
+        onPressed: isSaving ? null : _controller.cancel,
       ),
     ];
   }

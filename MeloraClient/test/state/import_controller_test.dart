@@ -84,11 +84,15 @@ void main() {
     expect(repository.calls, isEmpty);
   });
 
-  test('un enlace de álbum no llama al servidor: queda en otherKind', () async {
+  test('un enlace de álbum va a linkAlbum, no a la vista previa', () async {
+    repository.onLinkAlbum = (_) async =>
+        const api.SpotifyImportSuccess<api.SpotifyAlbumLinkOutcome>(
+          api.SpotifyAlbumSaved('ytm:MPREb_x'),
+        );
     await controller().start(_albumUrl);
-    expect(state().phase, SpotifyImportPhase.otherKind);
-    expect(state().otherKind, SpotifyLinkKind.album);
-    expect(repository.calls, isEmpty);
+    expect(state().phase, SpotifyImportPhase.albumSaved);
+    expect(state().albumRef, 'ytm:MPREb_x');
+    expect(repository.calls, <String>['linkAlbum']);
   });
 
   test('wrong_kind del servidor lleva a otherKind con su tipo', () async {

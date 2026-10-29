@@ -80,11 +80,18 @@ class FakeSpotifyImportsRepository implements SpotifyImportsRepository {
     return onListActive();
   }
 
+  /// Por defecto el enlace de álbum no responde nunca.
+  Future<SpotifyImportResult<SpotifyAlbumLinkOutcome>> Function(String url)
+  onLinkAlbum = (_) => Completer<Never>().future;
+
   @override
   Future<SpotifyImportResult<SpotifyAlbumLinkOutcome>> linkAlbum({
     required String baseUrl,
     required String url,
-  }) => throw UnimplementedError('linkAlbum es de C7');
+  }) {
+    calls.add('linkAlbum');
+    return onLinkAlbum(url);
+  }
 
   @override
   Future<SpotifyImportResult<SpotifyTrackLinkOutcome>> linkTrack({

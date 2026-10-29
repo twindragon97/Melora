@@ -15,10 +15,17 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../data/api/library_saves_repository.dart' show LibrarySavesErrorCode;
+import '../data/api/response_artworks.dart';
 import '../data/api/spotify_imports_repository.dart' as api;
 import '../domain/spotify_import.dart';
+import '../ui/strings/app_strings.dart';
+import 'artwork_store.dart';
 import 'import_sync.dart';
+import 'library_saves_controller.dart';
+import 'saved_albums_controller.dart';
 import 'session_controller.dart';
+import 'toast_controller.dart';
 
 /// Planifica el siguiente sondeo. En producción es un `Timer`; en tests, un
 /// planificador manual (o uno mudo: sin sondeo).
@@ -54,6 +61,10 @@ class SpotifyImportState {
     this.alreadyImported = const <api.AlreadyImportedPlaylist>[],
     this.otherKind,
     this.isConnectionLost = false,
+    this.albumCandidates = const <api.SpotifyAlbumCandidate>[],
+    this.albumRef,
+    this.savingBrowseId,
+    this.albumSaveError,
   });
 
   const SpotifyImportState.initial() : this(phase: SpotifyImportPhase.idle);
@@ -88,6 +99,19 @@ class SpotifyImportState {
   /// El sondeo se rindió tras [importMaxPollFailures] fallos seguidos.
   final bool isConnectionLost;
 
+  /// Con [SpotifyImportPhase.chooseAlbum]: las candidatas (§1.6).
+  final List<api.SpotifyAlbumCandidate> albumCandidates;
+
+  /// Con [SpotifyImportPhase.albumSaved]: la referencia de `/albums/{ref}`.
+  final String? albumRef;
+
+  /// `browse_id` de la candidata que se está guardando; mientras tanto no se
+  /// puede tocar otra.
+  final String? savingBrowseId;
+
+  /// Fallo de guardar la candidata elegida: la lista se queda para reintentar.
+  final LibrarySavesErrorCode? albumSaveError;
+
   /// Copia que cambia los campos dados. `errorCode`, `failure` y `job` se
   /// limpian con sus `clear…`, porque `??` no puede devolverlos a `null`.
   SpotifyImportState copyWith({
@@ -114,6 +138,10 @@ class SpotifyImportState {
       alreadyImported: alreadyImported ?? this.alreadyImported,
       otherKind: otherKind,
       isConnectionLost: isConnectionLost ?? this.isConnectionLost,
+      albumCandidates: albumCandidates,
+      albumRef: albumRef,
+      savingBrowseId: savingBrowseId,
+      albumSaveError: albumSaveError,
     );
   }
 
@@ -143,8 +171,9 @@ class ImportController extends Notifier<SpotifyImportState> {
 
   String? get _baseUrl => ref.read(sessionControllerProvider).server?.url;
 
-  /// Pide la vista previa. Un enlace de álbum o canción no pasa por aquí: se
-  /// deja en [SpotifyImportPhase.otherKind] (flujo de C7/C8).
+  /// Pide la vista previa. Un enlace de álbum sigue su propio flujo
+  /// ([_linkAlbum]); uno de canción se deja en [SpotifyImportPhase.otherKind]
+  /// hasta C8.
   Future<void> start(String url) async {
     final SpotifyLink? link = parseSpotifyLink(url);
     if (link == null) {
@@ -153,6 +182,10 @@ class ImportController extends Notifier<SpotifyImportState> {
     }
     final int generation = ++_generation;
     _isScreenOpen = true;
+    if (link.kind == SpotifyLinkKind.album) {
+      await _linkAlbum(url, generation);
+      return;
+    }
     if (link.kind != SpotifyLinkKind.playlist) {
       state = SpotifyImportState(
         phase: SpotifyImportPhase.otherKind,
@@ -184,17 +217,109 @@ class ImportController extends Notifier<SpotifyImportState> {
         );
       case api.SpotifyImportFailureResult(:final code, :final wrongKind):
         if (code == api.SpotifyImportErrorCode.wrongKind) {
+          if (wrongKind != 'track') {
+            await _linkAlbum(url, generation);
+            return;
+          }
           state = SpotifyImportState(
             phase: SpotifyImportPhase.otherKind,
             url: url,
-            otherKind: wrongKind == 'track'
-                ? SpotifyLinkKind.track
-                : SpotifyLinkKind.album,
+            otherKind: SpotifyLinkKind.track,
           );
           return;
         }
         _failRequest(code);
     }
+  }
+
+  /// Enlace de álbum (§1.6): el servidor lo busca en YouTube Music y, si está
+  /// seguro, lo guarda. [generation] es el de [start].
+  Future<void> _linkAlbum(String url, int generation) async {
+    state = SpotifyImportState(
+      phase: SpotifyImportPhase.findingAlbum,
+      url: url,
+    );
+    final String? baseUrl = _baseUrl;
+    if (baseUrl == null) {
+      _failRequest(api.SpotifyImportErrorCode.network);
+      return;
+    }
+    final api.SpotifyImportResult<api.SpotifyAlbumLinkOutcome> result =
+        await _repository.linkAlbum(baseUrl: baseUrl, url: url);
+    if (!_isCurrent(generation)) {
+      return;
+    }
+    switch (result) {
+      case api.SpotifyImportSuccess(
+        value: api.SpotifyAlbumSaved(:final albumRef),
+      ):
+        _albumSaved(albumRef);
+      case api.SpotifyImportSuccess(
+        value: api.SpotifyAlbumChoose(:final candidates),
+      ):
+        if (candidates.isEmpty) {
+          _failRequest(api.SpotifyImportErrorCode.albumNotFound);
+          return;
+        }
+        ref
+            .read(artworkStoreProvider.notifier)
+            .mergeAll(artworksOfSpotifyAlbumCandidates(candidates));
+        state = SpotifyImportState(
+          phase: SpotifyImportPhase.chooseAlbum,
+          url: url,
+          albumCandidates: candidates,
+        );
+      case api.SpotifyImportFailureResult(:final code):
+        _failRequest(code);
+    }
+  }
+
+  /// El usuario eligió una candidata: se guarda por el mismo camino que el
+  /// botón de guardar de la página de álbum (`PUT` de D-257). Si falla, la
+  /// lista se queda con el error a la vista.
+  Future<void> chooseAlbum(api.SpotifyAlbumCandidate candidate) async {
+    if (state.phase != SpotifyImportPhase.chooseAlbum ||
+        state.savingBrowseId != null) {
+      return;
+    }
+    final int generation = ++_generation;
+    // Al instante (R1) y sin el error anterior.
+    state = _chooseState(savingBrowseId: candidate.browseId);
+    final LibrarySavesErrorCode? failure = await ref
+        .read(librarySavesControllerProvider.notifier)
+        .saveExternalAlbum(candidate.browseId);
+    if (!_isCurrent(generation)) {
+      return;
+    }
+    if (failure != null) {
+      state = _chooseState(albumSaveError: failure);
+      return;
+    }
+    _albumSaved('ytm:${candidate.browseId}');
+  }
+
+  SpotifyImportState _chooseState({
+    String? savingBrowseId,
+    LibrarySavesErrorCode? albumSaveError,
+  }) => SpotifyImportState(
+    phase: SpotifyImportPhase.chooseAlbum,
+    url: state.url,
+    albumCandidates: state.albumCandidates,
+    savingBrowseId: savingBrowseId,
+    albumSaveError: albumSaveError,
+  );
+
+  void _albumSaved(String albumRef) {
+    state = SpotifyImportState(
+      phase: SpotifyImportPhase.albumSaved,
+      url: state.url,
+      albumRef: albumRef,
+    );
+    ref
+        .read(toastControllerProvider.notifier)
+        .show(AppStrings.spotifyImportAlbumSaved);
+    // El álbum recién guardado aún no está en la lista de la Biblioteca.
+    unawaited(ref.read(savedAlbumsControllerProvider.notifier).reload());
   }
 
   /// Activa o desactiva «Download». Sin permiso no hace nada: el servidor lo

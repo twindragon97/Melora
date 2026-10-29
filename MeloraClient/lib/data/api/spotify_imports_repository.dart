@@ -387,6 +387,19 @@ enum SpotifyImportErrorCode {
   /// 409 `playlist.limit_reached`.
   playlistLimitReached,
 
+  /// 429 `external.rate_limited`: el cupo de YouTube Music, al guardar el
+  /// álbum de un enlace (§1.6).
+  providerRateLimited,
+
+  /// 503 `provider_unavailable`: YouTube Music no contesta (§1.6).
+  providerUnavailable,
+
+  /// 422 `library.album_not_importable`.
+  albumNotImportable,
+
+  /// 429 `catalog.album_import_daily_cap`.
+  albumImportCapReached,
+
   /// Sin respuesta del servidor.
   network,
 
@@ -658,6 +671,17 @@ class DioSpotifyImportsRepository implements SpotifyImportsRepository {
         return SpotifyImportErrorCode.alreadyImported;
       case 'playlist.limit_reached':
         return SpotifyImportErrorCode.playlistLimitReached;
+      // Códigos del guardado de álbumes externos que `linkAlbum` repite (§1.6).
+      case 'external.rate_limited':
+        return SpotifyImportErrorCode.providerRateLimited;
+      case 'provider_unavailable':
+        return SpotifyImportErrorCode.providerUnavailable;
+      case 'library.album_not_importable':
+        return SpotifyImportErrorCode.albumNotImportable;
+      case 'catalog.album_import_daily_cap':
+        return SpotifyImportErrorCode.albumImportCapReached;
+      case 'not_found':
+        return SpotifyImportErrorCode.albumNotFound;
     }
     switch (status) {
       case 422:

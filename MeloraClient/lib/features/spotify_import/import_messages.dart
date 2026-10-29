@@ -3,6 +3,7 @@
 /// `ui/strings` no importa la capa de datos.
 library;
 
+import '../../data/api/library_saves_repository.dart';
 import '../../data/api/spotify_imports_repository.dart';
 import '../../ui/strings/app_strings.dart';
 
@@ -24,14 +25,38 @@ String importRequestErrorMessage(SpotifyImportErrorCode code) {
       AppStrings.spotifyImportForbidden,
     SpotifyImportErrorCode.playlistLimitReached =>
       AppStrings.spotifyImportPlaylistLimit,
+    SpotifyImportErrorCode.albumNotFound =>
+      AppStrings.spotifyImportAlbumNotFound,
+    SpotifyImportErrorCode.providerRateLimited =>
+      AppStrings.spotifyImportProviderRateLimited,
+    SpotifyImportErrorCode.providerUnavailable =>
+      AppStrings.spotifyImportProviderUnavailable,
+    SpotifyImportErrorCode.albumNotImportable => AppStrings.albumNotImportable,
+    SpotifyImportErrorCode.albumImportCapReached =>
+      AppStrings.albumImportCapReached,
     SpotifyImportErrorCode.network => AppStrings.spotifyImportNetwork,
     SpotifyImportErrorCode.wrongKind ||
     SpotifyImportErrorCode.alreadyImported ||
-    SpotifyImportErrorCode.albumNotFound ||
     SpotifyImportErrorCode.trackNotFound ||
     SpotifyImportErrorCode.unexpected ||
     SpotifyImportErrorCode.invalidResponse =>
       AppStrings.spotifyImportUnexpected,
+  };
+}
+
+/// Texto del fallo al guardar la candidata elegida (el `PUT` de álbumes
+/// externos, que habla con otros códigos que el `POST` del enlace).
+String albumSaveErrorMessage(LibrarySavesErrorCode code) {
+  return switch (code) {
+    LibrarySavesErrorCode.providerRateLimited =>
+      AppStrings.spotifyImportProviderRateLimited,
+    LibrarySavesErrorCode.providerUnavailable =>
+      AppStrings.spotifyImportProviderUnavailable,
+    LibrarySavesErrorCode.importCapReached => AppStrings.albumImportCapReached,
+    LibrarySavesErrorCode.notImportable => AppStrings.albumNotImportable,
+    LibrarySavesErrorCode.notFound => AppStrings.spotifyImportAlbumNotFound,
+    LibrarySavesErrorCode.network => AppStrings.spotifyImportNetwork,
+    _ => AppStrings.libraryUpdateFailed,
   };
 }
 

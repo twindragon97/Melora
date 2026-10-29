@@ -12,7 +12,11 @@ import 'package:melora_client/app/layout_resolver.dart';
 import 'package:melora_client/app/routing/routes.dart';
 import 'package:melora_client/app/theme/melora_shell.dart';
 import 'package:melora_client/app/theme/melora_theme.dart';
+import 'package:melora_client/data/api/library_saves_repository.dart';
 import 'package:melora_client/data/api/spotify_imports_repository.dart' as api;
+import 'package:melora_client/domain/server_artwork.dart';
+import 'package:melora_client/state/artwork_store.dart';
+import 'package:melora_client/state/toast_controller.dart';
 import 'package:melora_client/domain/spotify_import.dart';
 import 'package:melora_client/features/common/desktop_page.dart';
 import 'package:melora_client/features/common/page_header.dart';
@@ -23,12 +27,50 @@ import 'package:melora_client/ui/primary_button.dart';
 import 'package:melora_client/ui/progress_strip.dart';
 import 'package:melora_client/ui/strings/app_strings.dart';
 
+import '../../support/fake_library_saves_repository.dart';
 import '../../support/fake_signed_in_session.dart';
 import '../../support/fake_spotify_imports_repository.dart';
 
 const String _link = 'https://open.spotify.com/playlist/37i9dQZF1DX4UtSsGT1Sbe';
 const String _albumLink =
     'https://open.spotify.com/album/37i9dQZF1DX4UtSsGT1Sbe';
+const String _trackLink =
+    'https://open.spotify.com/track/37i9dQZF1DX4UtSsGT1Sbe';
+
+api.SpotifyImportResult<api.SpotifyAlbumLinkOutcome> _chooseOutcome() =>
+    const api.SpotifyImportSuccess<api.SpotifyAlbumLinkOutcome>(
+      api.SpotifyAlbumChoose(<api.SpotifyAlbumCandidate>[
+        api.SpotifyAlbumCandidate(
+          browseId: 'MPREb_A',
+          title: 'Album A',
+          artists: <String>['Artist One'],
+          year: 2019,
+          trackCount: 10,
+          artwork: ServerArtwork(
+            artworkId: 'art-a',
+            state: ServerArtworkState.available,
+          ),
+        ),
+        api.SpotifyAlbumCandidate(
+          browseId: 'MPREb_B',
+          title: 'Album B',
+          artists: <String>['Artist Two'],
+        ),
+      ]),
+    );
+
+Future<_Harness> _openAlbum(
+  WidgetTester tester, {
+  required api.SpotifyImportResult<api.SpotifyAlbumLinkOutcome>? outcome,
+  MeloraShell shell = MeloraShell.mobile,
+}) {
+  final FakeSpotifyImportsRepository repository =
+      FakeSpotifyImportsRepository();
+  if (outcome != null) {
+    repository.onLinkAlbum = (_) async => outcome;
+  }
+  return _open(tester, shell: shell, url: _albumLink, repository: repository);
+}
 
 class _Manual {
   final List<void Function()> pending = <void Function()>[];
@@ -54,11 +96,12 @@ Future<void> _settle(WidgetTester tester) async {
 }
 
 class _Harness {
-  _Harness(this.container, this.repository, this.timer);
+  _Harness(this.container, this.repository, this.timer, this.saves);
 
   final ProviderContainer container;
   final FakeSpotifyImportsRepository repository;
   final _Manual timer;
+  final FakeLibrarySavesRepository saves;
 }
 
 Future<_Harness> _open(
@@ -68,6 +111,7 @@ Future<_Harness> _open(
   FakeSpotifyImportsRepository? repository,
   bool disableAnimations = false,
 }) async {
+  final FakeLibrarySavesRepository saves = FakeLibrarySavesRepository();
   final bool isMobile = shell == MeloraShell.mobile;
   tester.view.devicePixelRatio = 1;
   tester.view.physicalSize = isMobile
@@ -84,6 +128,8 @@ Future<_Harness> _open(
       sessionControllerProvider.overrideWith(FakeSignedInSession.new),
       api.spotifyImportsRepositoryProvider.overrideWithValue(fake),
       importSchedulerProvider.overrideWithValue(timer.schedule),
+      librarySavesRepositoryProvider.overrideWithValue(saves),
+      toastSchedulerProvider.overrideWithValue((_, _) {}),
     ],
   );
   addTearDown(container.dispose);
@@ -107,6 +153,11 @@ Future<_Harness> _open(
         builder: (_, GoRouterState state) =>
             Scaffold(body: Text('PLAYLIST ${state.pathParameters['id']}')),
       ),
+      GoRoute(
+        path: Routes.albumPagePattern,
+        builder: (_, GoRouterState state) =>
+            Scaffold(body: Text('ALBUM ${state.pathParameters['ref']}')),
+      ),
     ],
   );
   addTearDown(router.dispose);
@@ -129,7 +180,7 @@ Future<_Harness> _open(
   unawaited(router.push<void>(Routes.importSpotify));
   await tester.pump(const Duration(milliseconds: 500));
   await _settle(tester);
-  return _Harness(container, fake, timer);
+  return _Harness(container, fake, timer, saves);
 }
 
 FakeSpotifyImportsRepository _repoWith({
@@ -448,10 +499,10 @@ void main() {
       expect(find.text(AppStrings.spotifyImportReading), findsOneWidget);
     });
 
-    testWidgets('enlace de álbum: lo dice y no llama al servidor', (
+    testWidgets('enlace de canción: lo dice y no llama al servidor', (
       WidgetTester tester,
     ) async {
-      final _Harness h = await _open(tester, url: _albumLink);
+      final _Harness h = await _open(tester, url: _trackLink);
       expect(
         find.text(AppStrings.spotifyImportOtherKindMessage),
         findsOneWidget,
@@ -556,6 +607,174 @@ void main() {
         expect(find.text(AppStrings.spotifyImportOpenPlaylist), findsNothing);
       });
     }
+  });
+
+  group('enlace de álbum (§1.6, §4.5)', () {
+    testWidgets('espera rotulada y con barra, no parece una pausa', (
+      WidgetTester tester,
+    ) async {
+      final _Harness h = await _openAlbum(tester, outcome: null);
+      expect(find.text(AppStrings.spotifyImportFindingAlbum), findsOneWidget);
+      expect(find.byType(IndeterminateProgressStrip), findsOneWidget);
+      expect(h.repository.calls, <String>['linkAlbum']);
+    });
+
+    testWidgets('saved: abre la página del álbum con el aviso', (
+      WidgetTester tester,
+    ) async {
+      final _Harness h = await _openAlbum(
+        tester,
+        outcome: const api.SpotifyImportSuccess<api.SpotifyAlbumLinkOutcome>(
+          api.SpotifyAlbumSaved('ytm:MPREb_1'),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 500));
+      await _settle(tester);
+      expect(find.text('ALBUM ytm:MPREb_1'), findsOneWidget);
+      expect(
+        h.container.read(toastControllerProvider).message,
+        AppStrings.spotifyImportAlbumSaved,
+      );
+      expect(_state(h).phase, SpotifyImportPhase.idle);
+    });
+
+    testWidgets('choose: candidatas con título, artistas y año', (
+      WidgetTester tester,
+    ) async {
+      final _Harness h = await _openAlbum(tester, outcome: _chooseOutcome());
+      expect(
+        find.text(AppStrings.spotifyImportChooseAlbumTitle),
+        findsOneWidget,
+      );
+      expect(find.text('Album A'), findsOneWidget);
+      expect(find.text('Artist One · 2019 · 10 songs'), findsOneWidget);
+      expect(find.text('Album B'), findsOneWidget);
+      expect(find.text('Artist Two'), findsOneWidget);
+      expect(h.saves.calls, isEmpty, reason: 'nada se guarda sin elegir');
+    });
+
+    testWidgets('choose: las carátulas se funden en el almacén', (
+      WidgetTester tester,
+    ) async {
+      final _Harness h = await _openAlbum(tester, outcome: _chooseOutcome());
+      expect(
+        h.container.read(artworkStoreProvider.notifier).lookup('art-a'),
+        isNotNull,
+      );
+    });
+
+    testWidgets('choose: tocar una candidata la guarda y abre su página', (
+      WidgetTester tester,
+    ) async {
+      final _Harness h = await _openAlbum(tester, outcome: _chooseOutcome());
+      await _tapAndNavigate(tester, 'Album B');
+      expect(h.saves.calls, contains('saveExternalAlbum:MPREb_B'));
+      expect(h.saves.calls, isNot(contains('saveExternalAlbum:MPREb_A')));
+      expect(find.text('ALBUM ytm:MPREb_B'), findsOneWidget);
+      expect(
+        h.container.read(toastControllerProvider).message,
+        AppStrings.spotifyImportAlbumSaved,
+      );
+    });
+
+    testWidgets(
+      'choose: la fila elegida dice Saving… y las demás no responden',
+      (WidgetTester tester) async {
+        final Completer<void> gate = Completer<void>();
+        final _Harness h = await _openAlbum(tester, outcome: _chooseOutcome());
+        h.saves.writeGate = gate.future;
+        await _tap(tester, 'Album A');
+        expect(find.text(AppStrings.spotifyImportSavingAlbum), findsOneWidget);
+        await _tap(tester, 'Album B');
+        expect(
+          h.saves.calls.where((c) => c.startsWith('saveExternalAlbum')),
+          <String>['saveExternalAlbum:MPREb_A'],
+        );
+        gate.complete();
+        await tester.pump(const Duration(milliseconds: 500));
+        await _settle(tester);
+        expect(find.text('ALBUM ytm:MPREb_A'), findsOneWidget);
+      },
+    );
+
+    testWidgets('choose: si guardar falla, la lista se queda con el error', (
+      WidgetTester tester,
+    ) async {
+      final _Harness h = await _openAlbum(tester, outcome: _chooseOutcome());
+      h.saves.scriptedWriteOutcomes.add(
+        LibrarySavesErrorCode.providerUnavailable,
+      );
+      await _tap(tester, 'Album B');
+      expect(
+        find.text(AppStrings.spotifyImportProviderUnavailable),
+        findsOneWidget,
+      );
+      expect(find.text('Album A'), findsOneWidget);
+      expect(find.text(AppStrings.spotifyImportSavingAlbum), findsNothing);
+
+      // Reintentar es tocar otra vez, y esta vez sale.
+      await _tapAndNavigate(tester, 'Album B');
+      expect(find.text('ALBUM ytm:MPREb_B'), findsOneWidget);
+    });
+
+    testWidgets('sin candidatas: mensaje claro y Try again vuelve a buscar', (
+      WidgetTester tester,
+    ) async {
+      final _Harness h = await _openAlbum(
+        tester,
+        outcome:
+            const api.SpotifyImportFailureResult<api.SpotifyAlbumLinkOutcome>(
+              api.SpotifyImportErrorCode.albumNotFound,
+            ),
+      );
+      expect(find.text(AppStrings.spotifyImportAlbumNotFound), findsOneWidget);
+      await _tap(tester, AppStrings.spotifyImportTryAgain);
+      expect(h.repository.calls, <String>['linkAlbum', 'linkAlbum']);
+    });
+
+    final Map<api.SpotifyImportErrorCode, String> errors =
+        <api.SpotifyImportErrorCode, String>{
+          api.SpotifyImportErrorCode.providerRateLimited:
+              AppStrings.spotifyImportProviderRateLimited,
+          api.SpotifyImportErrorCode.providerUnavailable:
+              AppStrings.spotifyImportProviderUnavailable,
+          api.SpotifyImportErrorCode.albumNotImportable:
+              AppStrings.albumNotImportable,
+          api.SpotifyImportErrorCode.albumImportCapReached:
+              AppStrings.albumImportCapReached,
+          api.SpotifyImportErrorCode.unavailable:
+              AppStrings.spotifyImportUnavailable,
+          api.SpotifyImportErrorCode.network: AppStrings.spotifyImportNetwork,
+        };
+    for (final MapEntry<api.SpotifyImportErrorCode, String> entry
+        in errors.entries) {
+      testWidgets('${entry.key.name}: su texto y Try again', (
+        WidgetTester tester,
+      ) async {
+        await _openAlbum(
+          tester,
+          outcome: api.SpotifyImportFailureResult<api.SpotifyAlbumLinkOutcome>(
+            entry.key,
+          ),
+        );
+        expect(find.text(entry.value), findsOneWidget);
+        expect(find.text(AppStrings.spotifyImportTryAgain), findsOneWidget);
+      });
+    }
+
+    testWidgets('escritorio: choose guarda y abre', (
+      WidgetTester tester,
+    ) async {
+      final _Harness h = await _openAlbum(
+        tester,
+        shell: MeloraShell.desktop,
+        outcome: _chooseOutcome(),
+      );
+      expect(find.byType(DesktopColumnPage), findsOneWidget);
+      await _tapAndNavigate(tester, 'Album A');
+      expect(h.saves.calls, contains('saveExternalAlbum:MPREb_A'));
+      expect(find.text('ALBUM ytm:MPREb_A'), findsOneWidget);
+    });
   });
 
   group('escritorio', () {
