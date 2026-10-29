@@ -15,12 +15,8 @@ from melora.interfaces.http.authentication import require_session
 from melora.interfaces.http.error_handlers import install_error_handlers
 from melora.interfaces.http.refresh_session_rate_limit import RefreshSessionRateLimiter
 from melora.interfaces.http.routes.spotify_imports import build_spotify_imports_router
-from melora.interfaces.http.spotify_album_link import (
-    AlbumLinkError,
-    AlbumLinkResult,
-    LinkFailure,
-    LinkOutcome,
-)
+from melora.interfaces.http.external_album_saver import AlbumSaveError, AlbumSaveFailure
+from melora.interfaces.http.spotify_album_link import AlbumLinkResult, LinkOutcome
 from melora.library.playlist_import_service import WrongKindError
 from melora.providers.catalog import AlbumRef
 from melora.providers.playlist_import import AlbumHead, ImportErrorCode, PlaylistImportError
@@ -166,16 +162,16 @@ async def test_fallo_de_spotify_usa_el_mapa_de_errores() -> None:
 @pytest.mark.parametrize(
     ("failure", "status", "code"),
     [
-        (LinkFailure.RATE_LIMITED, 429, "external.rate_limited"),
-        (LinkFailure.UNAVAILABLE, 503, "provider_unavailable"),
-        (LinkFailure.ALBUM_GONE, 404, "not_found"),
-        (LinkFailure.NOT_IMPORTABLE, 422, "library.album_not_importable"),
-        (LinkFailure.DAILY_CAP, 429, "catalog.album_import_daily_cap"),
+        (AlbumSaveFailure.RATE_LIMITED, 429, "external.rate_limited"),
+        (AlbumSaveFailure.UNAVAILABLE, 503, "provider_unavailable"),
+        (AlbumSaveFailure.ALBUM_GONE, 404, "not_found"),
+        (AlbumSaveFailure.NOT_IMPORTABLE, 422, "library.album_not_importable"),
+        (AlbumSaveFailure.DAILY_CAP, 429, "catalog.album_import_daily_cap"),
     ],
 )
 async def test_fallos_del_guardado_con_los_codigos_del_put_existente(failure, status, code) -> None:
     link = _FakeLink()
-    link.save_raises = AlbumLinkError(failure, limit=20)
+    link.save_raises = AlbumSaveError(failure, limit=20)
     async with _client(_FakeService(), link) as client:
         response = await client.post(_URL, json={"url": _PASTED})
     assert (response.status_code, response.json()["code"]) == (status, code)

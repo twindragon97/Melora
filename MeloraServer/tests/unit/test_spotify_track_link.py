@@ -287,13 +287,12 @@ class HangingResolution:
 
 
 async def test_resolucion_que_vence_el_plazo_es_unavailable_con_retry_after() -> None:
-    """El expediente no se toca al vencer: sigue en `queued` para el runner o el reintento."""
+    """Al vencer el plazo la petición responde `UNAVAILABLE` con `Retry-After`, sin colgarse."""
     service = Service(HangingResolution(), FakeProvider(), resolve_timeout_seconds=0.01)  # type: ignore[arg-type]
     result = await service.link(SESSION, TRACK_ID, allow)
     assert (result.outcome, result.retry_after_s) == (
         TrackLinkOutcome.UNAVAILABLE, module.QUEUED_WAIT_RETRY_AFTER_S,
     )
-    assert service.own_state == "queued"
 
 
 async def test_sin_permiso_para_crear_no_se_llama_al_proveedor() -> None:

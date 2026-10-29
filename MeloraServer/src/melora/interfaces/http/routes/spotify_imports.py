@@ -378,7 +378,7 @@ def build_spotify_imports_router(
     service: PlaylistImportService,
     permission_store: PermissionStore,
     preview_rate_limiter: RefreshSessionRateLimiter,  # cupo único de las tres rutas que salen a Spotify
-    album_link:SpotifyAlbumLinkService | None = None,
+    album_link: SpotifyAlbumLinkService | None = None,
     album_write_rate_limiter: RefreshSessionRateLimiter | None = None,
     track_link: SpotifyTrackLinkService | None = None,
     artwork: ArtworkServing | None = None,

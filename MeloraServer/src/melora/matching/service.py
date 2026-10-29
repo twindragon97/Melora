@@ -69,7 +69,9 @@ from melora.audit.entry import (
 )
 from melora.audit.search_result_audit import SearchResultDailyCapReachedError
 from melora.audit.store import record as record_audit
-from melora.acquisition import import_batch
+from melora.acquisition import bulk_store, import_batch
+from melora.identity.permission_store import PermissionStore, UnknownUserError
+from melora.identity.permissions import Permission, Role, has_permission
 from melora.acquisition.service import AcquisitionService
 from melora.acquisition.store import lock_active_request_quota
 from melora.catalog.materialization import (
@@ -107,6 +109,8 @@ from melora.providers.errors import ProviderError, RateLimited
 from melora.providers.youtube_music import is_artist_browse_id
 
 logger = logging.getLogger(__name__)
+
+_ACTIVE_ACCOUNT_STATUS = "active"
 
 #: Confianza que se escribe en `track_recording` cuando la elección la hace una
 #: persona. `matched_auto` queda para la banda Alta sin intervención, y
@@ -296,9 +300,27 @@ class ResolutionService:
     ) -> None:
         if self._acquisition is None or not targets:
             return
+        # El permiso se pidió al importar, pero un `/track` que reutiliza el expediente llega aquí
+        # más tarde: quien lo perdió entretanto rellena las filas y no descarga (M20 SF6, H2).
+        if not await self._may_request_downloads(connection, user_id):
+            return
         await import_batch.request_resolved_downloads(
             self._acquisition, connection, targets=targets, track_id=track_id, user_id=user_id
         )
+
+    async def _may_request_downloads(self, connection: AsyncConnection, user_id: uuid.UUID) -> bool:
+        """Cuenta activa que conserva `downloads.request` (mismo criterio que el drenador de M14)."""
+        standing = await bulk_store.read_user_standing(connection, user_id=user_id)
+        if standing is None:
+            return False
+        role, status = standing
+        if status != _ACTIVE_ACCOUNT_STATUS:
+            return False
+        try:
+            effective = await PermissionStore(self._engine).load(user_id, Role(role))
+        except UnknownUserError:
+            return False
+        return has_permission(effective.permissions, Permission.DOWNLOADS_REQUEST)
 
     def _catalog_provider(self) -> MusicCatalogProvider:
         """El proveedor, construido la primera vez que se pide.

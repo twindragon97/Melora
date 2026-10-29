@@ -32,11 +32,6 @@ class LinkOutcome(StrEnum):
     NOT_FOUND = "not_found"
 
 
-#: Los fallos de guardar y de buscar son los del guardado compartido (`external_album_saver`).
-LinkFailure = AlbumSaveFailure
-AlbumLinkError = AlbumSaveError
-
-
 @dataclass(frozen=True, slots=True)
 class AlbumLinkResult:
     outcome: LinkOutcome
@@ -81,9 +76,9 @@ class SpotifyAlbumLinkService:
             user_id=user_id, query=query, search_type=SearchType.ALBUMS
         )
         if fetched.status is ExternalStatus.RATE_LIMITED:
-            raise AlbumLinkError(LinkFailure.RATE_LIMITED)
+            raise AlbumSaveError(AlbumSaveFailure.RATE_LIMITED)
         if fetched.status is not ExternalStatus.OK:
-            raise AlbumLinkError(LinkFailure.UNAVAILABLE)
+            raise AlbumSaveError(AlbumSaveFailure.UNAVAILABLE)
         return decide(head, fetched.albums)
 
     async def save(
