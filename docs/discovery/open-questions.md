@@ -4489,3 +4489,9 @@ Todas las recomendaciones:
 7. **Al terminar:** «Open playlist» y acceso a «Needs your pick» si hay pendientes; en segundo plano, un aviso con lo
    mismo (P12 a).
 Pendiente sólo de criterio técnico (P11): nombre > 100 o descripción > 300 ⇒ se recortan.
+
+### D-284 · Especificación de M20 aprobada (2026-10-29, decidida)
+
+El owner aprueba `docs/specifications/m20-spotify-import.md` (`0d1e5a97`) tal cual, con sus decisiones [DM-1..DM-11].
+ADR-0032 pasa a **aceptada**. Empieza la implementación por piezas (§6): servidor S1 (migración 0042) y cliente C1
+(defectos del mock de M0), solapables; F0 (grabación de respuestas de Spotify) la ejecuta el owner.

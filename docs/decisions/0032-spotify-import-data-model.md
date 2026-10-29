@@ -1,6 +1,6 @@
 # ADR-0032 — Modelo de datos de la importación de Spotify (M20)
 
-- Estado: **Propuesta**, 2026-10-28. Pendiente de aprobación del owner junto con la especificación de M20.
+- Estado: **Aceptada**, 2026-10-29 (D-284: el owner aprueba la especificación de M20; la enmienda a ADR-0023 §2 la acepta el orquestador).
 - Alcance: **sólo la arquitectura de datos**. Contrato HTTP, textos, algoritmo de lectura, progreso y pruebas van
   a la especificación de M20 (encargo aparte).
 - Fuentes: D-30, D-31, D-32, D-33, D-40, D-53, D-57, D-206, D-280..D-283 en `docs/discovery/open-questions.md`;
