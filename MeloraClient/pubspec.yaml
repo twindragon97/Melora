@@ -17,6 +17,7 @@ dependencies:
   just_audio_media_kit: ^2.1.0
   media_kit_libs_windows_audio: ^1.0.9
   path_provider: ^2.1.6
+  url_launcher: 6.3.3
   win32: ^6.4.0
 
 dev_dependencies:

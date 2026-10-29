@@ -13,6 +13,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:melora_client/data/api/lastfm_repository.dart';
 import 'package:melora_client/app/layout_resolver.dart';
 import 'package:melora_client/app/melora_app.dart';
 import 'package:melora_client/app/routing/routes.dart';
@@ -38,6 +39,7 @@ import '../support/quiet_downloads_sync.dart';
 import '../support/realtime_fakes.dart' show StoppedRealtimeChannel;
 import '../support/fake_auth_repository.dart';
 import '../support/fake_handshake_repository.dart';
+import '../support/fake_lastfm_repository.dart';
 import '../support/fake_playlists_repository.dart';
 import '../support/fake_record_store.dart';
 import '../support/fake_token_store.dart';
@@ -95,6 +97,7 @@ Future<(ProviderContainer, GoRouter)> _pumpApp(
       serverDownloadsPollSchedulerProvider.overrideWithValue((_, _) {}),
       downloadRowsRepositoryProvider.overrideWithValue(_NoRows()),
       importSchedulerProvider.overrideWithValue((_, _) {}),
+      lastFmRepositoryProvider.overrideWithValue(FakeLastFmRepository()),
       handshakeRepositoryProvider.overrideWithValue(
         FakeHandshakeRepository(alwaysSucceedingHandshakeHandler),
       ),

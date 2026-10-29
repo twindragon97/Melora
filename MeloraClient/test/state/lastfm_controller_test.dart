@@ -1,98 +1,355 @@
-// Pruebas de `LastFmController` (bloque B3b): sin vincular, mixes y
-// recomendaciones vacíos (D-14); al vincular/desvincular, invalidación
-// selectiva de los providers derivados (D-15) observable sin reconstruir
-// el `ProviderContainer`; con readiness insuficiente, sin mixes de relleno
-// (D-49).
+// Pruebas de `LastFmController` (M21 C2, `m21-lastfm-link.md` §1 y §4): lee el
+// estado del servidor, abre la autorización sólo en Last.fm y descarta lo que
+// llega de otra sesión. Contra un repositorio falso; no se abre ningún
+// navegador. Al final, el D-15 heredado de M0: vincular y desvincular
+// invalidan los providers derivados.
+
+import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:melora_client/data/api/lastfm_repository.dart';
+import 'package:melora_client/data/system_browser.dart';
 import 'package:melora_client/domain/lastfm.dart';
 import 'package:melora_client/state/lastfm_controller.dart';
+import 'package:melora_client/state/session_controller.dart';
+
+import '../support/fake_lastfm_repository.dart';
+import '../support/fake_signed_in_session.dart';
+
+const String _authorizeUrl = 'https://www.last.fm/api/auth/?api_key=k&token=t';
+
+Future<void> _settle() => Future<void>.delayed(Duration.zero);
 
 void main() {
   late ProviderContainer container;
+  late FakeLastFmRepository repository;
+  late List<Uri> opened;
+  late bool launcherResult;
 
   setUp(() {
-    container = ProviderContainer();
+    FakeSignedInSession.userId = 'user-a';
+    repository = FakeLastFmRepository();
+    opened = <Uri>[];
+    launcherResult = true;
+    container = ProviderContainer(
+      overrides: [
+        sessionControllerProvider.overrideWith(FakeSignedInSession.new),
+        lastFmRepositoryProvider.overrideWithValue(repository),
+        systemBrowserLauncherProvider.overrideWithValue((Uri url) async {
+          opened.add(url);
+          return launcherResult;
+        }),
+      ],
+    );
     addTearDown(container.dispose);
   });
 
   LastFmController controller() =>
       container.read(lastFmControllerProvider.notifier);
+  LastFmStatus status() => container.read(lastFmControllerProvider);
 
-  test('sin vincular, mixes y recomendaciones están vacíos', () {
-    expect(
-      container.read(lastFmControllerProvider).linkState,
-      LastFmLinkState.notLinked,
-    );
-    expect(container.read(personalizedMixesProvider), isEmpty);
-    expect(container.read(recommendationsProvider), isEmpty);
+  /// Construye el controlador y deja que termine la lectura inicial.
+  Future<void> loaded(LastFmStatus serverStatus) async {
+    repository.onStatus = () async => LastFmSuccess<LastFmStatus>(serverStatus);
+    container.read(lastFmControllerProvider);
+    await _settle();
+    repository.calls.clear();
+  }
+
+  group('estado', () {
+    test('al construirse lee el estado del servidor', () async {
+      repository.onStatus = () async =>
+          const LastFmSuccess<LastFmStatus>(lastFmLinkedStatus);
+      expect(status().linkState, LastFmLinkState.unknown);
+
+      await _settle();
+
+      expect(status().linkState, LastFmLinkState.linked);
+      expect(status().username, 'joel');
+      expect(repository.calls, <String>['status']);
+    });
+
+    test('sin sesión no pregunta al servidor', () async {
+      FakeSignedInSession.userId = null;
+      container.read(lastFmControllerProvider);
+      await _settle();
+      expect(repository.calls, isEmpty);
+      expect(status().linkState, LastFmLinkState.unknown);
+    });
+
+    test('si la lectura falla y ya había estado, lo conserva', () async {
+      await loaded(lastFmLinkedStatus);
+      repository.onStatus = () async =>
+          const LastFmFailure<LastFmStatus>(LastFmErrorCode.network);
+
+      await controller().refresh();
+
+      expect(status().linkState, LastFmLinkState.linked);
+    });
   });
 
-  test('al vincular, los providers derivados se invalidan y pasan a tener '
-      'contenido sin reconstruir el contenedor', () {
-    // Se leen antes de vincular para forzar que el `Provider` calcule y
-    // cachee su primer valor (vacío) con el mismo `container` que se usa
-    // después: si la invalidación de `LastFmController.completeLinking`
-    // no fuera real, esta lectura seguiría devolviendo la vacía cacheada.
-    expect(container.read(personalizedMixesProvider), isEmpty);
-    expect(container.read(recommendationsProvider), isEmpty);
+  group('link', () {
+    test('inicia el vínculo y abre la URL en el navegador', () async {
+      await loaded(lastFmNotLinkedStatus);
+      repository.onStartLink = () async =>
+          LastFmSuccess<LastFmStatus>(lastFmPendingStatus());
 
-    controller().completeLinking('joelrocks99');
+      final LastFmActionResult result = await controller().link();
 
-    expect(
-      container.read(lastFmControllerProvider).linkState,
-      LastFmLinkState.linked,
+      expect(result.outcome, LastFmActionOutcome.done);
+      expect(status().linkState, LastFmLinkState.pending);
+      expect(opened, <Uri>[Uri.parse(_authorizeUrl)]);
+    });
+
+    test('una URL que no es de Last.fm no se abre', () async {
+      await loaded(lastFmNotLinkedStatus);
+      repository.onStartLink = () async => LastFmSuccess<LastFmStatus>(
+        lastFmPendingStatus(url: 'https://evil.example.com/api/auth/?t=1'),
+      );
+
+      final LastFmActionResult result = await controller().link();
+
+      expect(result.outcome, LastFmActionOutcome.urlRejected);
+      expect(opened, isEmpty);
+    });
+
+    test('si el sistema no puede abrirla, lo dice', () async {
+      await loaded(lastFmNotLinkedStatus);
+      launcherResult = false;
+      repository.onStartLink = () async =>
+          LastFmSuccess<LastFmStatus>(lastFmPendingStatus());
+
+      final LastFmActionResult result = await controller().link();
+
+      expect(result.outcome, LastFmActionOutcome.notOpened);
+    });
+
+    test('un error del servidor se devuelve con su código', () async {
+      await loaded(lastFmNotLinkedStatus);
+      repository.onStartLink = () async =>
+          const LastFmFailure<LastFmStatus>(LastFmErrorCode.notConfigured);
+
+      final LastFmActionResult result = await controller().link();
+
+      expect(result.outcome, LastFmActionOutcome.failed);
+      expect(result.errorCode, LastFmErrorCode.notConfigured);
+      expect(opened, isEmpty);
+    });
+
+    test(
+      '«Reconnect» desde auth_error pide el vínculo sin desvincular',
+      () async {
+        await loaded(lastFmAuthErrorStatus);
+        repository.onStartLink = () async =>
+            LastFmSuccess<LastFmStatus>(lastFmPendingStatus());
+
+        await controller().link();
+
+        expect(repository.calls, <String>['startLink']);
+        expect(status().linkState, LastFmLinkState.pending);
+      },
     );
-    expect(container.read(personalizedMixesProvider), isNotEmpty);
-    expect(container.read(recommendationsProvider), isNotEmpty);
+
+    test('mientras una acción está en curso, otra se descarta', () async {
+      await loaded(lastFmNotLinkedStatus);
+      final Completer<LastFmResult<LastFmStatus>> reply =
+          Completer<LastFmResult<LastFmStatus>>();
+      repository.onStartLink = () => reply.future;
+
+      final Future<LastFmActionResult> first = controller().link();
+      final LastFmActionResult second = await controller().link();
+      reply.complete(LastFmSuccess<LastFmStatus>(lastFmPendingStatus()));
+      await first;
+
+      expect(second.outcome, LastFmActionOutcome.discarded);
+      expect(repository.calls, <String>['startLink']);
+    });
+
+    test('«Open again» reabre la misma URL', () async {
+      await loaded(lastFmPendingStatus());
+
+      final LastFmActionResult result = await controller().openAuthorization();
+
+      expect(result.outcome, LastFmActionOutcome.done);
+      expect(opened, <Uri>[Uri.parse(_authorizeUrl)]);
+    });
   });
 
-  test('al desvincular, los providers derivados vuelven a estar vacíos', () {
-    controller().completeLinking('joelrocks99');
-    expect(container.read(personalizedMixesProvider), isNotEmpty);
+  group('confirm', () {
+    test('vinculada: el estado pasa a linked', () async {
+      await loaded(lastFmPendingStatus());
+      repository.onConfirm = () async =>
+          const LastFmSuccess<LastFmStatus>(lastFmLinkedStatus);
 
-    controller().unlink();
+      final LastFmActionResult result = await controller().confirm();
 
-    expect(
-      container.read(lastFmControllerProvider).linkState,
-      LastFmLinkState.notLinked,
-    );
-    expect(container.read(personalizedMixesProvider), isEmpty);
-    expect(container.read(recommendationsProvider), isEmpty);
+      expect(result.outcome, LastFmActionOutcome.done);
+      expect(status().linkState, LastFmLinkState.linked);
+    });
+
+    test('Last.fm aún no autorizó: sigue pending y avisa', () async {
+      await loaded(lastFmPendingStatus());
+      repository.onConfirm = () async =>
+          LastFmSuccess<LastFmStatus>(lastFmPendingStatus());
+
+      final LastFmActionResult result = await controller().confirm();
+
+      expect(result.outcome, LastFmActionOutcome.notAuthorizedYet);
+      expect(status().linkState, LastFmLinkState.pending);
+    });
+
+    test('sin pendiente (404): falla y relee el estado', () async {
+      await loaded(lastFmPendingStatus());
+      repository.onConfirm = () async =>
+          const LastFmFailure<LastFmStatus>(LastFmErrorCode.noPending);
+      repository.onStatus = () async =>
+          const LastFmSuccess<LastFmStatus>(lastFmNotLinkedStatus);
+
+      final LastFmActionResult result = await controller().confirm();
+      await _settle();
+
+      expect(result.errorCode, LastFmErrorCode.noPending);
+      expect(repository.calls, <String>['confirmLink', 'status']);
+      expect(status().linkState, LastFmLinkState.notLinked);
+    });
   });
 
-  test('vinculado con readiness insuficiente, no se fabrican mixes', () {
-    controller().completeLinking('joelrocks99');
-    expect(container.read(personalizedMixesProvider), isNotEmpty);
+  group('cancelar y desvincular', () {
+    test('cancelar borra el pendiente y relee el estado', () async {
+      await loaded(lastFmPendingStatus());
+      repository.onStatus = () async =>
+          const LastFmSuccess<LastFmStatus>(lastFmNotLinkedStatus);
 
-    controller().setReadiness(PersonalizationReadiness.insufficient);
+      final LastFmActionResult result = await controller().cancelPending();
 
-    expect(
-      container.read(lastFmControllerProvider).linkState,
-      LastFmLinkState.linked,
-    );
-    expect(container.read(personalizedMixesProvider), isEmpty);
-    expect(container.read(recommendationsProvider), isEmpty);
+      expect(result.outcome, LastFmActionOutcome.done);
+      expect(repository.calls, <String>['cancelPending', 'status']);
+      expect(status().linkState, LastFmLinkState.notLinked);
+    });
+
+    test('desvincular borra el vínculo y relee el estado', () async {
+      await loaded(lastFmLinkedStatus);
+      repository.onStatus = () async =>
+          const LastFmSuccess<LastFmStatus>(lastFmNotLinkedStatus);
+
+      final LastFmActionResult result = await controller().unlink();
+
+      expect(result.outcome, LastFmActionOutcome.done);
+      expect(repository.calls, <String>['unlink', 'status']);
+      expect(status().linkState, LastFmLinkState.notLinked);
+    });
+
+    test('si el DELETE falla, el estado no cambia', () async {
+      await loaded(lastFmLinkedStatus);
+      repository.onUnlink = () async =>
+          const LastFmFailure<void>(LastFmErrorCode.network);
+
+      final LastFmActionResult result = await controller().unlink();
+
+      expect(result.errorCode, LastFmErrorCode.network);
+      expect(repository.calls, <String>['unlink']);
+      expect(status().linkState, LastFmLinkState.linked);
+    });
   });
 
-  test('vinculado en warming up, tampoco hay mixes todavía', () {
-    controller().completeLinking('joelrocks99');
-    controller().setReadiness(PersonalizationReadiness.warming);
+  group('sesión', () {
+    test('la respuesta de otra sesión se descarta', () async {
+      await loaded(lastFmNotLinkedStatus);
+      final Completer<LastFmResult<LastFmStatus>> reply =
+          Completer<LastFmResult<LastFmStatus>>();
+      repository.onStartLink = () => reply.future;
 
-    expect(container.read(personalizedMixesProvider), isEmpty);
-    expect(container.read(recommendationsProvider), isEmpty);
+      final Future<LastFmActionResult> pending = controller().link();
+      (container.read(sessionControllerProvider.notifier)
+              as FakeSignedInSession)
+          .signInAs('user-b');
+      reply.complete(LastFmSuccess<LastFmStatus>(lastFmPendingStatus()));
+      final LastFmActionResult result = await pending;
+
+      expect(result.outcome, LastFmActionOutcome.discarded);
+      // Leerlo reconstruye el controlador para el usuario nuevo.
+      status();
+      await _settle();
+      expect(status().linkState, LastFmLinkState.notLinked);
+      expect(opened, isEmpty);
+    });
+
+    test('la lectura de otra sesión se descarta', () async {
+      final Completer<LastFmResult<LastFmStatus>> reply =
+          Completer<LastFmResult<LastFmStatus>>();
+      repository.onStatus = () => reply.future;
+      final List<LastFmLinkState> seen = <LastFmLinkState>[];
+      container.listen(
+        lastFmControllerProvider,
+        (LastFmStatus? _, LastFmStatus next) => seen.add(next.linkState),
+      );
+      await _settle();
+
+      // Para quien entra después, el servidor dice «no vinculado».
+      repository.onStatus = () async =>
+          const LastFmSuccess<LastFmStatus>(lastFmNotLinkedStatus);
+      (container.read(sessionControllerProvider.notifier)
+              as FakeSignedInSession)
+          .signInAs('user-b');
+      reply.complete(const LastFmSuccess<LastFmStatus>(lastFmLinkedStatus));
+      await _settle();
+      await _settle();
+
+      expect(seen, isNot(contains(LastFmLinkState.linked)));
+      expect(status().linkState, LastFmLinkState.notLinked);
+    });
   });
 
-  test('un intento de vinculación fallido no deja contenido', () {
-    controller().startLinking();
-    controller().failLinking('Could not verify your Last.fm session.');
+  group('derivados (D-14, D-15, D-49)', () {
+    test('sin vincular, mixes y recomendaciones están vacíos', () async {
+      await loaded(lastFmNotLinkedStatus);
+      expect(container.read(personalizedMixesProvider), isEmpty);
+      expect(container.read(recommendationsProvider), isEmpty);
+    });
 
-    expect(
-      container.read(lastFmControllerProvider).linkState,
-      LastFmLinkState.authError,
+    test('vinculado y con señales, se invalidan y tienen contenido; al '
+        'desvincular vuelven a estar vacíos', () async {
+      await loaded(lastFmNotLinkedStatus);
+      expect(container.read(personalizedMixesProvider), isEmpty);
+
+      repository.onStatus = () async =>
+          const LastFmSuccess<LastFmStatus>(lastFmLinkedStatus);
+      await controller().refresh();
+      controller().setReadiness(PersonalizationReadiness.ready);
+      expect(container.read(personalizedMixesProvider), isNotEmpty);
+      expect(container.read(recommendationsProvider), isNotEmpty);
+
+      repository.onStatus = () async =>
+          const LastFmSuccess<LastFmStatus>(lastFmNotLinkedStatus);
+      await controller().unlink();
+      expect(container.read(personalizedMixesProvider), isEmpty);
+      expect(container.read(recommendationsProvider), isEmpty);
+    });
+
+    test(
+      'vinculado con señales insuficientes o warming, no hay mixes',
+      () async {
+        await loaded(lastFmLinkedStatus);
+        expect(container.read(personalizedMixesProvider), isEmpty);
+
+        controller().setReadiness(PersonalizationReadiness.warming);
+        expect(container.read(personalizedMixesProvider), isEmpty);
+        expect(container.read(recommendationsProvider), isEmpty);
+      },
     );
-    expect(container.read(personalizedMixesProvider), isEmpty);
-    expect(container.read(recommendationsProvider), isEmpty);
+  });
+
+  group('isLastFmUrl', () {
+    test('sólo https://www.last.fm/', () {
+      expect(isLastFmUrl('https://www.last.fm/api/auth/?token=t'), isTrue);
+      expect(isLastFmUrl('https://www.last.fm/settings/applications'), isTrue);
+      expect(isLastFmUrl('http://www.last.fm/api/auth'), isFalse);
+      expect(isLastFmUrl('https://last.fm/api/auth'), isFalse);
+      expect(isLastFmUrl('https://www.last.fm.evil.com/api/auth'), isFalse);
+      expect(isLastFmUrl('https://evil.com/https://www.last.fm/'), isFalse);
+      expect(isLastFmUrl('https://www.last.fm'), isFalse);
+      expect(isLastFmUrl('javascript:alert(1)'), isFalse);
+    });
   });
 }

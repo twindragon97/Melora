@@ -44,6 +44,7 @@ import 'package:melora_client/data/api/artwork_tickets.dart';
 import 'package:melora_client/state/artwork_tickets_provider.dart';
 import 'package:melora_client/ui/artwork_provider.dart';
 import 'package:melora_client/state/external_download_controller.dart';
+import 'package:melora_client/data/api/lastfm_repository.dart';
 import 'package:melora_client/state/lastfm_controller.dart';
 import 'package:melora_client/state/needs_pick_controller.dart';
 import 'package:melora_client/state/playback_controller.dart';
@@ -60,6 +61,7 @@ import 'package:melora_client/ui/strings/app_strings.dart';
 import '../support/fake_auth_repository.dart';
 import '../support/fake_external_download_repository.dart';
 import '../support/fake_handshake_repository.dart';
+import '../support/fake_lastfm_repository.dart';
 import '../support/realtime_fakes.dart' show StoppedRealtimeChannel;
 import '../support/fake_real_audio_playback.dart';
 import '../support/fake_token_store.dart';
@@ -237,6 +239,12 @@ ProviderContainer _containerWith(
   return ProviderContainer(
     overrides: [
       realtimeChannelControllerProvider.overrideWith(StoppedRealtimeChannel.new),
+      // Quien inicia sesión en estas pruebas tiene Last.fm vinculado.
+      lastFmRepositoryProvider.overrideWithValue(
+        FakeLastFmRepository()
+          ..onStatus = () async =>
+              const LastFmSuccess<LastFmStatus>(lastFmLinkedStatus),
+      ),
       handshakeRepositoryProvider.overrideWithValue(
         FakeHandshakeRepository(handler),
       ),
@@ -1907,9 +1915,12 @@ void main() {
       container
           .read(playbackControllerProvider.notifier)
           .playTrack('track-back-in-black');
-      container.read(lastFmControllerProvider.notifier)
-        ..completeLinking('joel')
-        ..setReadiness(PersonalizationReadiness.ready);
+      final LastFmController lastFm = container.read(
+        lastFmControllerProvider.notifier,
+      );
+      await lastFm.refresh();
+      lastFm.setReadiness(PersonalizationReadiness.ready);
+      expect(container.read(lastFmControllerProvider).username, 'joel');
       container.read(searchQueryControllerProvider.notifier).set('metallica');
       container
           .read(uiFlagsControllerProvider.notifier)

@@ -1,70 +1,319 @@
-/// Controlador de la integración con Last.fm: estado del vínculo y
-/// disponibilidad de señales de personalización (`m0-client-architecture.md`
-/// §6, bloque B3b).
+/// Controlador de la integración con Last.fm: estado del vínculo, leído del
+/// servidor (M21 C2, `m21-lastfm-link.md` §1 y §4), y disponibilidad de
+/// señales de personalización.
 ///
-/// El punto más importante de este fichero es `D-15`: vincular o
-/// desvincular invalida **selectivamente** (`ref.invalidate`) los
-/// providers derivados que dependen de Last.fm, para que la UI se refresque
-/// sin reiniciar la app. Ese patrón está pensado para reutilizarse con
-/// cualquier integración futura que aporte señales de personalización
-/// (ver el comentario de [_invalidateDerivedProviders]).
+/// El estado es siempre lo que dijo el servidor. Las acciones (`link`,
+/// `confirm`, `cancelPending`, `unlink`) devuelven un [LastFmActionResult] para
+/// que la tarjeta muestre el aviso que toque; el estado ocupado de los botones
+/// es de la tarjeta.
 ///
-/// Riverpod 3: `Notifier` + `NotifierProvider`, `Ref` no genérico.
+/// Riverpod 3 conserva la instancia del notifier al reconstruirse tras un
+/// cambio de usuario, así que **tras cada `await`** se comprueba usuario y
+/// generación ([_isCurrent]) y `build()` sube la generación. Mismo patrón que
+/// `import_controller.dart`.
+///
+/// `D-15`: cuando cambia el estado del vínculo se invalidan los providers
+/// derivados ([_invalidateDerivedProviders]).
 library;
 
+import 'dart:async';
+
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../data/api/lastfm_repository.dart';
+import '../data/system_browser.dart';
 import '../domain/lastfm.dart';
 import '../domain/mix.dart';
-import '../mock/mock_lastfm.dart' as mock_lastfm;
 import '../mock/mock_mixes.dart' as mock_mixes;
+import 'session_controller.dart';
+
+/// Qué pasó con una acción, para que la tarjeta lo cuente.
+enum LastFmActionOutcome {
+  /// Hecho. Con `confirm`, el estado puede ser `linked` o un fallo terminal:
+  /// la tarjeta lo lee del estado.
+  done,
+
+  /// «I've authorized» y Last.fm aún no lo ha autorizado (estado `pending`).
+  notAuthorizedYet,
+
+  /// El servidor dio una URL que no es de Last.fm: no se abrió.
+  urlRejected,
+
+  /// La URL es válida pero el sistema no pudo abrirla: ofrecer «Copy link».
+  notOpened,
+
+  /// El servidor rechazó la acción o no contestó: ver `errorCode`.
+  failed,
+
+  /// La sesión cambió o se empezó otra acción: la respuesta no es de ahora.
+  discarded,
+}
+
+class LastFmActionResult {
+  const LastFmActionResult(this.outcome, {this.errorCode});
+
+  final LastFmActionOutcome outcome;
+
+  /// Sólo con [LastFmActionOutcome.failed].
+  final LastFmErrorCode? errorCode;
+}
+
+const LastFmActionResult _discarded = LastFmActionResult(
+  LastFmActionOutcome.discarded,
+);
+
+const LastFmActionResult _noConnection = LastFmActionResult(
+  LastFmActionOutcome.failed,
+  errorCode: LastFmErrorCode.network,
+);
 
 class LastFmController extends Notifier<LastFmStatus> {
+  int _generation = 0;
+  bool _isActionRunning = false;
+
   @override
-  LastFmStatus build() => mock_lastfm.lastFmStatusNotLinked;
-
-  void startLinking() {
-    state = mock_lastfm.lastFmStatusLinking;
-  }
-
-  /// Completa la vinculación con [username]. En M0, una cuenta recién
-  /// vinculada empieza directamente con señales suficientes
-  /// (`PersonalizationReadiness.ready`): el estado `warming`/`insufficient`
-  /// se fuerza aparte con [setReadiness] (o desde el panel `M0 demo
-  /// states`) para poder ver esos estados sin esperar un histórico real
-  /// que en M0 no existe.
-  void completeLinking(String username) {
-    state = LastFmStatus(
-      linkState: LastFmLinkState.linked,
-      username: username,
-      readiness: PersonalizationReadiness.ready,
-      attributionText: mock_lastfm.lastFmAttributionTextProvisional,
+  LastFmStatus build() {
+    // Lo que seguía en vuelo de la sesión anterior queda descartado.
+    _generation++;
+    _isActionRunning = false;
+    // Se reconstruye al cambiar de usuario: un estado leído para uno no puede
+    // quedarse para el siguiente, ni siquiera en la ventana en que se limpia la
+    // sesión.
+    final String? userId = ref.watch(
+      sessionControllerProvider.select((SessionState s) => s.user?.id),
     );
-    _invalidateDerivedProviders();
-  }
-
-  void failLinking(String message) {
-    state = LastFmStatus(
-      linkState: LastFmLinkState.authError,
+    if (userId != null) {
+      // Fuera de `build`: asignar `state` aquí dentro no está permitido.
+      scheduleMicrotask(() => unawaited(refresh()));
+    }
+    return const LastFmStatus(
+      linkState: LastFmLinkState.unknown,
       readiness: PersonalizationReadiness.insufficient,
-      errorMessage: message,
     );
-    // Un intento fallido no debería dejar mixes o recomendaciones de una
-    // vinculación previa colgando: se invalida igual, aunque en la mayoría
-    // de los casos ya estaban vacíos.
-    _invalidateDerivedProviders();
   }
 
-  /// Desvincula la cuenta (`D-66`): vuelve al estado "Vincular Last.fm" y
-  /// limpia los datos y cachés propios de Last.fm (el propio `state` los
-  /// contenía; sustituirlo por el estado "no vinculado" ya los descarta).
-  void unlink() {
-    state = mock_lastfm.lastFmStatusNotLinked;
-    _invalidateDerivedProviders();
+  String? get _userId => ref.read(sessionControllerProvider).user?.id;
+
+  String? get _baseUrl => ref.read(sessionControllerProvider).server?.url;
+
+  LastFmRepository get _repository => ref.read(lastFmRepositoryProvider);
+
+  /// `userId` es el de la sesión al lanzar la llamada: si cambió mientras
+  /// esperaba, la respuesta es de otro usuario.
+  bool _isCurrent(int generation, String? userId) =>
+      ref.mounted && generation == _generation && userId == _userId;
+
+  /// Relee el estado del servidor (§1.1). Si falla y ya había un estado
+  /// conocido, lo conserva: un fallo de red no convierte «vinculado» en
+  /// «desconocido».
+  Future<void> refresh() async {
+    final int generation = _generation;
+    final String? userId = _userId;
+    final String? baseUrl = _baseUrl;
+    if (userId == null || baseUrl == null) {
+      return;
+    }
+    final LastFmResult<LastFmStatus> result = await _repository.status(
+      baseUrl: baseUrl,
+    );
+    if (!_isCurrent(generation, userId)) {
+      return;
+    }
+    if (result case LastFmSuccess<LastFmStatus>(:final value)) {
+      _apply(value);
+    }
   }
 
-  /// Fuerza la disponibilidad de señales (`D-49`), típicamente desde el
-  /// panel `M0 demo states`.
+  /// «Connect» y «Reconnect» (§1.2, DM-9: desde `authError` no se desvincula
+  /// antes). Pide el vínculo y abre la autorización en el navegador.
+  Future<LastFmActionResult> link() async {
+    final int? generation = _beginAction();
+    if (generation == null) {
+      return _discarded;
+    }
+    try {
+      final String? userId = _userId;
+      final String? baseUrl = _baseUrl;
+      if (baseUrl == null) {
+        return _noConnection;
+      }
+      final LastFmResult<LastFmStatus> result = await _repository.startLink(
+        baseUrl: baseUrl,
+      );
+      if (!_isCurrent(generation, userId)) {
+        return _discarded;
+      }
+      switch (result) {
+        case LastFmFailure<LastFmStatus>(:final code):
+          return _failed(code);
+        case LastFmSuccess<LastFmStatus>(:final value):
+          _apply(value);
+          final LastFmPending? pending = value.pending;
+          if (pending == null) {
+            return _failed(LastFmErrorCode.invalidResponse);
+          }
+          return await _open(pending.authorizeUrl, generation, userId);
+      }
+    } finally {
+      _endAction(generation);
+    }
+  }
+
+  /// «Open again»: reabre la misma `authorizeUrl` del pendiente.
+  Future<LastFmActionResult> openAuthorization() async {
+    final LastFmPending? pending = state.pending;
+    if (pending == null) {
+      return _discarded;
+    }
+    return _open(pending.authorizeUrl, _generation, _userId);
+  }
+
+  /// Abre otro enlace de Last.fm (`manageAppsUrl`, «Powered by Last.fm»).
+  Future<LastFmActionResult> openUrl(String url) =>
+      _open(url, _generation, _userId);
+
+  Future<LastFmActionResult> _open(
+    String url,
+    int generation,
+    String? userId,
+  ) async {
+    if (!isLastFmUrl(url)) {
+      return const LastFmActionResult(LastFmActionOutcome.urlRejected);
+    }
+    final bool isOpened = await ref.read(systemBrowserLauncherProvider)(
+      Uri.parse(url),
+    );
+    if (!_isCurrent(generation, userId)) {
+      return _discarded;
+    }
+    return LastFmActionResult(
+      isOpened ? LastFmActionOutcome.done : LastFmActionOutcome.notOpened,
+    );
+  }
+
+  /// «I've authorized» (§1.3).
+  Future<LastFmActionResult> confirm() async {
+    final int? generation = _beginAction();
+    if (generation == null) {
+      return _discarded;
+    }
+    try {
+      final String? userId = _userId;
+      final String? baseUrl = _baseUrl;
+      if (baseUrl == null) {
+        return _noConnection;
+      }
+      final LastFmResult<LastFmStatus> result = await _repository.confirmLink(
+        baseUrl: baseUrl,
+      );
+      if (!_isCurrent(generation, userId)) {
+        return _discarded;
+      }
+      switch (result) {
+        case LastFmFailure<LastFmStatus>(:final code):
+          if (code == LastFmErrorCode.noPending) {
+            // El pendiente caducó o lo cerró otro proceso: el estado de la
+            // tarjeta está viejo.
+            unawaited(refresh());
+          }
+          return _failed(code);
+        case LastFmSuccess<LastFmStatus>(:final value):
+          _apply(value);
+          return LastFmActionResult(
+            value.linkState == LastFmLinkState.pending
+                ? LastFmActionOutcome.notAuthorizedYet
+                : LastFmActionOutcome.done,
+          );
+      }
+    } finally {
+      _endAction(generation);
+    }
+  }
+
+  /// «Cancel» de la espera y «OK» de un fallo (§1.4).
+  Future<LastFmActionResult> cancelPending() {
+    return _deleteThenReload(
+      (String baseUrl) => _repository.cancelPending(baseUrl: baseUrl),
+    );
+  }
+
+  /// Desvincula la cuenta (§1.5, `D-66`).
+  Future<LastFmActionResult> unlink() {
+    return _deleteThenReload(
+      (String baseUrl) => _repository.unlink(baseUrl: baseUrl),
+    );
+  }
+
+  /// Los dos `DELETE` responden `204` sin estado: se relee para pintar lo que
+  /// el servidor dice, no lo que se supone.
+  Future<LastFmActionResult> _deleteThenReload(
+    Future<LastFmResult<void>> Function(String baseUrl) delete,
+  ) async {
+    final int? generation = _beginAction();
+    if (generation == null) {
+      return _discarded;
+    }
+    try {
+      final String? userId = _userId;
+      final String? baseUrl = _baseUrl;
+      if (baseUrl == null) {
+        return _noConnection;
+      }
+      final LastFmResult<void> deleted = await delete(baseUrl);
+      if (!_isCurrent(generation, userId)) {
+        return _discarded;
+      }
+      if (deleted case LastFmFailure<void>(:final code)) {
+        return _failed(code);
+      }
+      final LastFmResult<LastFmStatus> reloaded = await _repository.status(
+        baseUrl: baseUrl,
+      );
+      if (!_isCurrent(generation, userId)) {
+        return _discarded;
+      }
+      if (reloaded case LastFmSuccess<LastFmStatus>(:final value)) {
+        _apply(value);
+      }
+      return const LastFmActionResult(LastFmActionOutcome.done);
+    } finally {
+      _endAction(generation);
+    }
+  }
+
+  /// Una sola acción a la vez (sin doble pulsación). Sube la generación para
+  /// que una relectura anterior no pise el resultado de la acción.
+  int? _beginAction() {
+    if (_isActionRunning) {
+      return null;
+    }
+    _isActionRunning = true;
+    return ++_generation;
+  }
+
+  void _endAction(int generation) {
+    // Si `build` reinició el controlador, el indicador ya no es de esta acción.
+    if (generation == _generation) {
+      _isActionRunning = false;
+    }
+  }
+
+  LastFmActionResult _failed(LastFmErrorCode code) =>
+      LastFmActionResult(LastFmActionOutcome.failed, errorCode: code);
+
+  void _apply(LastFmStatus status) {
+    final bool hasChangedLink = status.linkState != state.linkState;
+    state = status;
+    if (hasChangedLink) {
+      _invalidateDerivedProviders();
+    }
+  }
+
+  /// Fuerza la disponibilidad de señales (`D-49`). El valor real lo aportará
+  /// el historial de escucha (M22); hasta entonces sólo lo usan pruebas y
+  /// capturas.
+  @visibleForTesting
   void setReadiness(PersonalizationReadiness readiness) {
     state = state.copyWith(readiness: readiness);
     _invalidateDerivedProviders();

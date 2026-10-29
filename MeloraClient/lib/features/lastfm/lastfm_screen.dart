@@ -138,14 +138,8 @@ class _LinkCard extends ConsumerWidget {
                   if (isLinking) {
                     return;
                   }
-                  controller.startLinking();
-                  // En M0 no se abre el navegador: la vinculación se completa
-                  // localmente para poder ver el estado resultante y el
-                  // refresco reactivo de `D-15`.
-                  controller.completeLinking(AppStrings.lastFmDemoUsername);
-                  ref
-                      .read(toastControllerProvider.notifier)
-                      .show(AppStrings.lastFmConnectedToast);
+                  // Provisional hasta C3 (la tarjeta real): inicia el vínculo.
+                  controller.link();
                 },
               ),
             ),

@@ -40,6 +40,7 @@ import 'package:melora_client/app/theme/melora_shell.dart';
 import 'package:melora_client/app/theme/melora_theme.dart';
 import 'package:melora_client/domain/lastfm.dart';
 import 'package:melora_client/state/external_download_controller.dart';
+import 'package:melora_client/data/api/lastfm_repository.dart';
 import 'package:melora_client/state/lastfm_controller.dart';
 import 'package:melora_client/state/import_controller.dart';
 import 'package:melora_client/state/playback_controller.dart';
@@ -51,6 +52,7 @@ import 'package:melora_client/state/toast_controller.dart';
 
 import '../../test/support/fake_auth_repository.dart';
 import '../../test/support/fake_handshake_repository.dart';
+import '../../test/support/fake_lastfm_repository.dart';
 
 const String _shell = String.fromEnvironment('SHELL', defaultValue: 'desktop');
 const String _out = String.fromEnvironment('OUT');
@@ -92,6 +94,11 @@ void main() {
         toastSchedulerProvider.overrideWithValue((_, _) {}),
         downloadTickSchedulerProvider.overrideWithValue((_, _) => () {}),
         importSchedulerProvider.overrideWithValue((_, _) {}),
+        lastFmRepositoryProvider.overrideWithValue(
+          FakeLastFmRepository()
+            ..onStatus = () async =>
+                const LastFmSuccess<LastFmStatus>(lastFmLinkedStatus),
+        ),
         handshakeRepositoryProvider.overrideWithValue(
           FakeHandshakeRepository(alwaysSucceedingHandshakeHandler),
         ),
@@ -191,9 +198,13 @@ void main() {
           container.read(playbackControllerProvider.notifier).playTrack(arg);
           await tester.pump(const Duration(milliseconds: 200));
         case 'lastfm':
-          container.read(lastFmControllerProvider.notifier)
-            ..completeLinking('joel')
-            ..setReadiness(PersonalizationReadiness.ready);
+          final LastFmController lastFm = container.read(
+            lastFmControllerProvider.notifier,
+          );
+          await tester.runAsync(lastFm.refresh);
+          // Herramienta de capturas: fuerza las señales como una prueba.
+          // ignore: invalid_use_of_visible_for_testing_member
+          lastFm.setReadiness(PersonalizationReadiness.ready);
           await tester.pump(const Duration(milliseconds: 200));
         case 'shot':
           // Tiempo real para que se decodifiquen las imágenes (el logo).
