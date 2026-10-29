@@ -7,6 +7,7 @@ transacción abierta durante la red. El SQL real lo ejecuta el humo de integraci
 
 from __future__ import annotations
 
+import asyncio
 import uuid
 from types import SimpleNamespace
 from contextlib import asynccontextmanager
@@ -224,3 +225,32 @@ async def test_allow_duplicate_salta_la_comprobacion_de_ya_importada(
     await _service(log).start(_USER, _URL, download=False, allow_duplicate=True,
                               can_download=False)
     assert "insert" in log
+
+
+class _BrokenProvider(_Provider):
+    def __init__(self, log: list[str], exception: BaseException | None) -> None:
+        super().__init__(log)
+        self.exception = exception
+
+    async def read_playlist(self, source_id: str) -> PlaylistImportResult:
+        if self.exception is None:
+            await asyncio.sleep(10)  # no termina solo: sólo el plazo total lo corta
+        raise self.exception
+
+
+async def test_una_excepcion_inesperada_al_leer_no_deja_la_fila_en_reading(
+    log: list[str], store_calls: dict[str, object]
+) -> None:
+    service = PlaylistImportService(_Engine(log), _BrokenProvider(log, ValueError("x")))  # type: ignore[arg-type]
+    assert await service.run_reading(_IMPORT) == "failed"
+    assert store_calls["failed"] == ["interrupted"]
+    assert "create" not in log
+
+
+async def test_la_lectura_que_vence_el_plazo_total_falla_como_upstream_timeout(
+    log: list[str], store_calls: dict[str, object]
+) -> None:
+    service = PlaylistImportService(_Engine(log), _BrokenProvider(log, None))  # type: ignore[arg-type]
+    assert await service.run_reading(_IMPORT, timeout_seconds=0.05) == "failed"
+    assert store_calls["failed"] == ["upstream_timeout"]
+    assert "create" not in log

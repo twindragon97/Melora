@@ -56,6 +56,13 @@ async def test_un_arranque_nuevo_interrumpe_las_readings_y_reanuda_las_filas_que
     assert await stack.app.state.playlist_import_service.run_reading(queued["id"]) == "resolving"
     stuck = (await stack.post_import(other_header, stuck_source)).json()
     assert stuck["state"] == "reading"
+    # Más vieja que el plazo de lectura más el margen: sólo así se da por muerta (una reciente
+    # podría estar leyéndola otra réplica).
+    async with world.engine.begin() as connection:
+        await connection.execute(
+            text("UPDATE playlist_import SET created_at = now() - interval '1 hour' WHERE id = :id"),
+            {"id": uuid.UUID(stuck["id"])},
+        )
     playlist_id = (await stack.get_import(header, queued["id"])).json()["playlist_id"]
     assert (await stack.get_import(header, queued["id"])).json()["counts"]["pending"] == 1
     del primed

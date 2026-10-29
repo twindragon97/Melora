@@ -446,6 +446,14 @@ _EXPIRE_STALE_TRANSIENT = text(
     "AND created_at < :give_up_before RETURNING id"
 )
 
+# Aparta un expediente que falla de forma inesperada: `transient_failure` ya tiene reintento
+# cada 10 min y caducidad (§9.8), y `updated_at = now()` lo saca del primer puesto de la cola.
+_PARK_RESOLUTION = text(
+    "UPDATE match_resolution SET state = 'transient_failure', failure_kind = :failure_kind, "
+    "updated_at = now() WHERE id = :id AND track_id IS NULL AND request_kind = 'import' "
+    "AND state IN ('queued', 'transient_failure')"
+)
+
 _FINISH_IDLE_IMPORTS = text(
     "UPDATE playlist_import pi SET state = 'finished', finished_at = now() "
     "WHERE pi.state = 'resolving' AND NOT EXISTS ("
@@ -498,6 +506,12 @@ async def expire_stale_transient(connection: AsyncConnection, give_up_before: da
     ).all()
     await notify_imports_of_resolutions(connection, [row.id for row in expired])
     return len(expired)
+
+
+async def park_resolution_as_transient(
+    connection: AsyncConnection, resolution_id: uuid.UUID, failure_kind: str
+) -> None:
+    await connection.execute(_PARK_RESOLUTION, {"id": resolution_id, "failure_kind": failure_kind})
 
 
 async def finish_idle_imports(connection: AsyncConnection) -> int:

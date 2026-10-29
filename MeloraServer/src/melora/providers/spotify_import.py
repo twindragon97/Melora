@@ -612,7 +612,7 @@ class SpotifyImportProvider:
         while True:
             try:
                 status, retry_after, body, oversized = await self._attempt(url, params, headers, max_bytes)
-            except httpx.TransportError:
+            except httpx.RequestError:
                 if upstream_retries >= MAX_RETRIES_PER_KIND:
                     raise PlaylistImportError(ImportErrorCode.UPSTREAM_UNAVAILABLE) from None
                 await self._sleep(BACKOFF_SECONDS[upstream_retries])
@@ -694,7 +694,7 @@ def _parse_embed(body: bytes) -> _Embed:
         raise PlaylistImportError(ImportErrorCode.EMBED_SHAPE_CHANGED)
     try:
         payload = json.loads(match.group(1))
-    except ValueError:
+    except (ValueError, RecursionError):
         raise PlaylistImportError(ImportErrorCode.EMBED_SHAPE_CHANGED) from None
     entity: dict[str, Any] | None = None
     for path in _ENTITY_PATHS:
@@ -728,7 +728,7 @@ def _playlist_from_response(response: _Response) -> dict[str, Any]:
         raise _changed()
     try:
         payload = json.loads(response.body)
-    except ValueError:
+    except (ValueError, RecursionError):
         raise _changed() from None
     if isinstance(payload, dict) and payload.get("errors"):
         errors_raw = json.dumps(payload["errors"]).encode()

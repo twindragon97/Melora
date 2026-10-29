@@ -1694,6 +1694,7 @@ SPOTIFY_IMPORT_RESOLVE_MIN_INTERVAL_SECONDS_ENV = (
     f"{_ENV_PREFIX}SPOTIFY_IMPORT_RESOLVE_MIN_INTERVAL_SECONDS"
 )
 SPOTIFY_IMPORT_RUNNER_BATCH_ENV = f"{_ENV_PREFIX}SPOTIFY_IMPORT_RUNNER_BATCH"
+SPOTIFY_IMPORT_READ_TIMEOUT_SECONDS_ENV = f"{_ENV_PREFIX}SPOTIFY_IMPORT_READ_TIMEOUT_SECONDS"
 
 
 def load_playlist_import_runner_settings() -> "PlaylistImportRunnerSettings":
@@ -1716,4 +1717,7 @@ def load_playlist_import_runner_settings() -> "PlaylistImportRunnerSettings":
             (0, 60),
         ),
         batch=_bounded_int_env(SPOTIFY_IMPORT_RUNNER_BATCH_ENV, defaults.batch, (1, 100)),
+        read_timeout_seconds=_bounded_int_env(
+            SPOTIFY_IMPORT_READ_TIMEOUT_SECONDS_ENV, int(defaults.read_timeout_seconds), (10, 3600)
+        ),
     )

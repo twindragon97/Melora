@@ -688,3 +688,23 @@ async def test_el_resultado_marca_el_mix(harness: Harness, fake: FakeSpotify) ->
     normal = await harness.provider.read_playlist(PLAYLIST_ID)
     assert mix.is_personalized_mix is True
     assert normal.is_personalized_mix is False
+
+
+async def test_un_fallo_de_decodificacion_es_upstream_unavailable(harness: Harness, fake: FakeSpotify) -> None:
+    def page(offset: int, request: httpx.Request) -> httpx.Response:
+        raise httpx.DecodingError("gzip roto", request=request)
+
+    fake.page = page
+    with pytest.raises(PlaylistImportError) as info:
+        await harness.provider.read_playlist(PLAYLIST_ID)
+    assert info.value.code is ImportErrorCode.UPSTREAM_UNAVAILABLE
+
+
+async def test_json_anidado_hasta_el_recursion_error_es_embed_shape_changed(
+    harness: Harness, fake: FakeSpotify
+) -> None:
+    deep = '<script id="__NEXT_DATA__">' + "[" * 200_000 + "</script>"
+    fake.embed = lambda: httpx.Response(200, text=deep)
+    with pytest.raises(PlaylistImportError) as info:
+        await harness.provider.read_playlist(PLAYLIST_ID)
+    assert info.value.code is ImportErrorCode.EMBED_SHAPE_CHANGED

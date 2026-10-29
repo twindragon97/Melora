@@ -10,6 +10,7 @@ El mapeo de códigos del proveedor a HTTP y a `failure_class` vive aquí y en ni
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import uuid
 from dataclasses import dataclass
@@ -65,6 +66,8 @@ ERROR_MAP: dict[ImportErrorCode, ErrorMapping] = {
 #: La copia no se pudo crear porque el usuario llenó su cupo de playlists mientras se leía;
 #: ninguna clase encaja mejor que «inténtalo de nuevo».
 PLAYLIST_LIMIT_FAILURE_CLASS = "interrupted"
+READ_DEADLINE_FAILURE_CLASS = ERROR_MAP[ImportErrorCode.UPSTREAM_UNAVAILABLE].failure_class
+UNEXPECTED_READ_FAILURE_CLASS = "interrupted"
 
 
 class WrongKindError(Exception):
@@ -181,7 +184,9 @@ class PlaylistImportService:
                 connection, user_id, active_only=active_only, days=LISTED_IMPORTS_DAYS
             )
 
-    async def run_reading(self, import_id: uuid.UUID) -> str | None:
+    async def run_reading(
+        self, import_id: uuid.UUID, *, timeout_seconds: float | None = None
+    ) -> str | None:
         """Lee la playlist entera en memoria y la crea; devuelve el estado final (o None).
 
         Lectura fallida => `failed` y NINGUNA escritura de playlist (D-283.5). La transacción
@@ -193,10 +198,20 @@ class PlaylistImportService:
             return None
         user_id, source_id = pending
         try:
-            result = await self._provider.read_playlist(source_id)
+            result = await asyncio.wait_for(
+                self._provider.read_playlist(source_id), timeout=timeout_seconds
+            )
         except PlaylistImportError as error:
             logger.warning("playlist_import: lectura fallida (code=%s)", error.code.value)
             return await self._fail(import_id, ERROR_MAP[error.code].failure_class)
+        except TimeoutError:
+            logger.warning("playlist_import: la lectura superó su plazo total (id=%s)", import_id)
+            return await self._fail(import_id, READ_DEADLINE_FAILURE_CLASS)
+        except Exception:
+            # Cualquier otra cosa (p. ej. un fallo de decodificación no previsto) no puede dejar
+            # la fila en `reading` hasta el siguiente reinicio.
+            logger.exception("playlist_import: fallo inesperado leyendo (id=%s)", import_id)
+            return await self._fail(import_id, UNEXPECTED_READ_FAILURE_CLASS)
         try:
             async with self._engine.begin() as connection:
                 await store.create_imported_playlist(

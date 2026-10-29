@@ -41,10 +41,11 @@ from melora.library.playlist_import_service import PlaylistImportService
 from melora.matching.models import ResolutionState
 from melora.matching.service import ResolutionService
 from melora.media.artwork_store import ArtworkStore
-from melora.platform.errors import MeloraError
-from melora.providers.errors import ProviderError
 
 logger = logging.getLogger(__name__)
+
+#: Holgura sobre el plazo de lectura antes de dar por muerta una `reading` ajena.
+STALE_READING_MARGIN = timedelta(seconds=60)
 
 _DATABASE_NOW_SQL = text("SELECT now()")
 
@@ -57,6 +58,8 @@ class PlaylistImportRunnerSettings:
     #: [DM-10] ~1 búsqueda/s global.
     resolve_min_interval_seconds: float = 1
     resolve_timeout_seconds: float = 60
+    #: Plazo total de la lectura de una playlist; vencido => `failed/upstream_timeout`.
+    read_timeout_seconds: float = 300
     transient_retry_after_minutes: int = 10
     #: Pasado esto un fallo transitorio deja de reintentarse y caduca.
     transient_give_up_hours: int = 6
@@ -141,8 +144,10 @@ class PlaylistImportRunner:
             database_now = await lock_connection.scalar(_DATABASE_NOW_SQL)
             await self._interrupt_stale_readings_once(database_now, result)
             await self._read_pending(lock_connection, result)
-            await self._resolve_round(lock_connection, database_now, result)
-            await self._close_and_purge(result)
+            try:
+                await self._resolve_round(lock_connection, database_now, result)
+            finally:
+                await self._close_and_purge(database_now, result)
         return result
 
     async def _interrupt_stale_readings_once(
@@ -151,14 +156,18 @@ class PlaylistImportRunner:
         # Un turno sin la clave no llega aquí, así que no gasta la marca.
         if self._has_interrupted_stale_readings:
             return
+        # Una `reading` más reciente que su plazo puede estar leyéndola otra réplica.
+        cutoff = database_now - timedelta(seconds=self._settings.read_timeout_seconds) - STALE_READING_MARGIN
         async with self._engine.begin() as connection:
-            result.interrupted = await store.interrupt_stale_readings(connection, database_now)
+            result.interrupted = await store.interrupt_stale_readings(connection, cutoff)
         self._has_interrupted_stale_readings = True
 
     async def _read_pending(self, lock_connection: AsyncConnection, result: RunnerTurnResult) -> None:
         for import_id in await store.list_reading_import_ids(lock_connection):
             try:
-                await self._imports.run_reading(import_id)
+                await self._imports.run_reading(
+                    import_id, timeout_seconds=self._settings.read_timeout_seconds
+                )
                 result.read += 1
             except Exception:
                 # `run_reading` ya traduce los fallos del proveedor; esto es la red de
@@ -169,7 +178,7 @@ class PlaylistImportRunner:
     async def _resolve_round(
         self, lock_connection: AsyncConnection, database_now: datetime, result: RunnerTurnResult
     ) -> None:
-        retry_before = self._clock() - timedelta(minutes=self._settings.transient_retry_after_minutes)
+        retry_before = database_now - timedelta(minutes=self._settings.transient_retry_after_minutes)
         due = await store.list_due_resolutions(
             lock_connection, retry_before=retry_before, per_user_limit=self._settings.batch
         )
@@ -246,11 +255,14 @@ class PlaylistImportRunner:
                 ),
                 timeout=self._settings.resolve_timeout_seconds,
             )
-        except (MeloraError, SQLAlchemyError, ProviderError, TimeoutError):
+        except Exception as error:
+            # Cualquier fallo, no sólo los previstos: si el expediente se quedara el primero de la
+            # cola volvería a fallar en cada turno y nada se resolvería nunca.
             logger.exception(
                 "Falló la resolución de un expediente de importación (id=%s).", resolution_id
             )
             result.errors += 1
+            await self._park(resolution_id, type(error).__name__)
             return True
         finally:
             self._last_resolve_at = self._clock()
@@ -266,6 +278,13 @@ class PlaylistImportRunner:
             return False
         self._count(outcome.state, outcome.reused, result)
         return True
+
+    async def _park(self, resolution_id: uuid.UUID, failure_kind: str) -> None:
+        try:
+            async with self._engine.begin() as connection:
+                await store.park_resolution_as_transient(connection, resolution_id, failure_kind)
+        except SQLAlchemyError:
+            logger.exception("No se pudo apartar el expediente fallido (id=%s).", resolution_id)
 
     async def _pace(self) -> None:
         if self._last_resolve_at is None:
@@ -288,8 +307,8 @@ class PlaylistImportRunner:
         elif state is not ResolutionState.QUEUED:
             result.not_found += 1
 
-    async def _close_and_purge(self, result: RunnerTurnResult) -> None:
-        now = self._clock()
+    async def _close_and_purge(self, database_now: datetime, result: RunnerTurnResult) -> None:
+        now = database_now
         give_up_before = now - timedelta(hours=self._settings.transient_give_up_hours)
         purge_before = now - timedelta(days=self._settings.purge_after_days)
         try:

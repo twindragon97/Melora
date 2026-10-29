@@ -508,5 +508,8 @@ Cerradas por el orquestador sobre las ambigüedades que encontró C2; el servido
    match_resolution` a `melora_app`, nada más): resolver un expediente de importación escribe esas dos columnas, que
    §3 no previó. `needs_choice` **no** bloquea `finished` (D-283.7: el aviso ofrece «Needs your pick»); sólo
    bloquean `queued` y `transient_failure`. Un `transient_failure` se reintenta cada 10 min mientras el expediente tenga
-   < 6 h; después pasa a `expired` («Not found»). Primer turno con la clave 12: toda `reading` anterior ⇒
-   `failed/interrupted`.
+   < 6 h; después pasa a `expired` («Not found»). Primer turno con la clave 12: toda `reading` con más edad que el plazo de lectura
+   (`MELORA_SPOTIFY_IMPORT_READ_TIMEOUT_SECONDS`, 300 s) más 60 s de margen ⇒ `failed/interrupted`; una más reciente
+   puede estar leyéndola otra réplica y se respeta. La lectura tiene plazo total: vencido ⇒ `failed/upstream_timeout`;
+   cualquier otra excepción al leer ⇒ `failed/interrupted`. Un expediente que lanza una excepción inesperada al
+   resolverse se aparta como `transient_failure` (reintento a 10 min, caducidad a 6 h) para no bloquear la cola.

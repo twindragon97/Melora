@@ -30,6 +30,8 @@ from melora.platform.errors import DatabaseUnavailableError
 
 NOW = datetime(2026, 10, 29, 12, 0, tzinfo=UTC)
 USER_A, USER_B = uuid.UUID(int=1), uuid.UUID(int=2)
+#: Plazo de lectura por defecto (300 s) más el margen de 60 s.
+CUTOFF = NOW - timedelta(seconds=360)
 
 
 class _Begin:
@@ -81,9 +83,11 @@ class _Resolution:
 class _Imports:
     def __init__(self) -> None:
         self.read: list[uuid.UUID] = []
+        self.timeouts: list[float | None] = []
 
-    async def run_reading(self, import_id: uuid.UUID) -> str:
+    async def run_reading(self, import_id: uuid.UUID, *, timeout_seconds: float | None = None) -> str:
         self.read.append(import_id)
+        self.timeouts.append(timeout_seconds)
         return "resolving"
 
 
@@ -93,6 +97,7 @@ class _Store:
         self.reading: list[uuid.UUID] = []
         self.due: list[DueResolution] = []
         self.calls: list[tuple[str, datetime]] = []
+        self.parked: list[tuple[uuid.UUID, str]] = []
 
     async def interrupt_stale_readings(self, connection: object, cutoff: datetime) -> int:
         self.interrupts.append(cutoff)
@@ -115,6 +120,11 @@ class _Store:
     async def purge_old_imports(self, connection: object, cutoff: datetime) -> int:
         self.calls.append(("purge", cutoff))
         return 0
+
+    async def park_resolution_as_transient(
+        self, connection: object, resolution_id: uuid.UUID, failure_kind: str
+    ) -> None:
+        self.parked.append((resolution_id, failure_kind))
 
     DueResolution = DueResolution
 
@@ -242,6 +252,51 @@ async def test_un_expediente_que_falla_no_para_el_turno(
     assert len(resolution.calls) == 2
 
 
+async def test_un_expediente_con_una_excepcion_inesperada_no_bloquea_y_queda_apartado(
+    monkeypatch: pytest.MonkeyPatch, lock_held: dict[str, bool]
+) -> None:
+    store = _Store()
+    store.due = _due((USER_A, 1), (USER_B, 2))
+    resolution = _Resolution({store.due[0].resolution_id: TypeError("target_artists")})
+    runner = _runner(store, resolution, _Clock(), monkeypatch)
+
+    result = await runner.run_turn()
+
+    assert result.errors == 1 and result.resolved == 1
+    assert store.parked == [(store.due[0].resolution_id, "TypeError")]
+    assert ("finish", NOW) in store.calls  # el cierre sigue corriendo
+
+
+async def test_el_cierre_corre_aunque_la_ronda_de_resolucion_reviente(
+    monkeypatch: pytest.MonkeyPatch, lock_held: dict[str, bool]
+) -> None:
+    store = _Store()
+    runner = _runner(store, _Resolution(), _Clock(), monkeypatch)
+
+    async def boom(*args: object) -> None:
+        raise RuntimeError("x")
+
+    monkeypatch.setattr(runner, "_resolve_round", boom)
+
+    with pytest.raises(RuntimeError):
+        await runner.run_turn()
+
+    assert ("finish", NOW) in store.calls
+
+
+async def test_la_lectura_recibe_el_plazo_total_de_los_ajustes(
+    monkeypatch: pytest.MonkeyPatch, lock_held: dict[str, bool]
+) -> None:
+    store = _Store()
+    store.reading = [uuid.UUID(int=7)]
+    imports = _Imports()
+    runner = _runner(store, _Resolution(), _Clock(), monkeypatch, imports=imports)
+
+    await runner.run_turn()
+
+    assert imports.timeouts == [PlaylistImportRunnerSettings().read_timeout_seconds]
+
+
 async def test_un_429_deja_de_llamar_al_proveedor_el_resto_del_turno(
     monkeypatch: pytest.MonkeyPatch, lock_held: dict[str, bool]
 ) -> None:
@@ -272,7 +327,7 @@ async def test_la_reading_se_lee_y_la_interrumpida_se_marca_solo_una_vez(
     first = await runner.run_turn()
     second = await runner.run_turn()
 
-    assert skipped.lock_skipped and store.interrupts == [NOW]  # el turno sin clave no gastó la marca
+    assert skipped.lock_skipped and store.interrupts == [CUTOFF]  # el turno sin clave no gastó la marca
     assert first.interrupted == 2 and second.interrupted == 0
     assert imports.read == [uuid.UUID(int=7), uuid.UUID(int=7)]
 
