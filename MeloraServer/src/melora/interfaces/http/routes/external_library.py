@@ -45,11 +45,6 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from melora.catalog.album_import import (
-    AlbumNotImportableError,
-    AlbumProviderUnavailableError,
-    plan_album_import,
-)
 from melora.catalog.artist_identity import resolve_catalog_artists
 from melora.identity.permissions import Permission
 from melora.identity.session_validation import AuthenticatedSession
@@ -59,6 +54,11 @@ from melora.media.artwork_virtual import VirtualArtworkKind
 from melora.interfaces.http.authentication import require_session
 from melora.interfaces.http.authorization import require_permission
 from melora.interfaces.http.capability import requires_permission, requires_session_only
+from melora.interfaces.http.external_album_saver import (
+    AlbumSaveError,
+    AlbumSaveFailure,
+    ExternalAlbumSaver,
+)
 from melora.interfaces.http.external_search import ExternalSearchService, ExternalStatus
 from melora.interfaces.http.follow_identity import unfollow_external_identity
 from melora.interfaces.http.problem_json import problem_response
@@ -77,12 +77,8 @@ from melora.library.external_album_save import (
     ALBUM_IMPORT_DAILY_CAP_ERROR_CODE,
     ALBUM_IMPORT_DAILY_CAP_HTTP_STATUS,
     DEFAULT_ALBUM_IMPORT_DAILY_CAP,
-    AlbumImportDailyCapReachedError,
     SaveResult,
-    count_recent_imports,
     find_imported_album,
-    import_and_save,
-    save_existing,
 )
 from melora.library.saved_album_store import delete_saved_album
 from melora.platform.errors import DatabaseUnavailableError
@@ -102,8 +98,6 @@ MAX_EXTERNAL_ARTIST_NAME_LENGTH = 500
 #: `fetch_artist` no devuelve el tiempo de espera del cupo del proveedor.
 PROVIDER_RETRY_AFTER_S = 60
 _ARTIST_UNAVAILABLE_DETAIL = "No se pudo leer el artista en el proveedor."
-#: Misma espera que el bloqueo de crear lista: pasada, la peticion falla con 503 en vez de colgarse.
-ALBUM_IMPORT_LOCK_TIMEOUT_MS = 5000
 _ALBUM_UNAVAILABLE_DETAIL = "No se pudo leer el álbum en el proveedor."
 
 BrowseIdQuery = Annotated[str, Query(alias="browse_id")]
@@ -189,6 +183,52 @@ def _throttled_response(
     return response
 
 
+def library_write_throttled_response(request_id: str | None, retry_after_s: int) -> JSONResponse:
+    return _throttled_response(
+        request_id,
+        "rate_limited",
+        "Demasiados cambios en tu biblioteca. Inténtalo de nuevo en un momento.",
+        retry_after_s,
+    )
+
+
+def album_save_failure_response(error: AlbumSaveError, request_id: str | None) -> JSONResponse:
+    """Los códigos del guardado de álbum, para el `PUT` y para el enlace de álbum de Spotify."""
+    if error.failure is AlbumSaveFailure.RATE_LIMITED:
+        return _throttled_response(
+            request_id,
+            "external.rate_limited",
+            "El proveedor está limitado. Inténtalo de nuevo en un momento.",
+            PROVIDER_RETRY_AFTER_S,
+        )
+    if error.failure is AlbumSaveFailure.DAILY_CAP:
+        return problem_response(
+            status_code=ALBUM_IMPORT_DAILY_CAP_HTTP_STATUS,
+            title="Tope diario alcanzado",
+            code=ALBUM_IMPORT_DAILY_CAP_ERROR_CODE,
+            detail="Has alcanzado el límite diario de álbumes importados.",
+            request_id=request_id,
+            extra={"limit": error.limit},
+        )
+    if error.failure is AlbumSaveFailure.ALBUM_GONE:
+        return problem_response(
+            status_code=404,
+            title="No encontrado",
+            code="not_found",
+            detail="El álbum no existe en el proveedor.",
+            request_id=request_id,
+        )
+    if error.failure is AlbumSaveFailure.NOT_IMPORTABLE:
+        return problem_response(
+            status_code=422,
+            title="Álbum no importable",
+            code="library.album_not_importable",
+            detail="Este álbum no se puede guardar en la biblioteca.",
+            request_id=request_id,
+        )
+    return _provider_unavailable_response(request_id, _ALBUM_UNAVAILABLE_DETAIL)
+
+
 def build_external_library_router(
     engine: AsyncEngine,
     write_rate_limiter: RefreshSessionRateLimiter,
@@ -205,16 +245,7 @@ def build_external_library_router(
     """
     router = APIRouter()
     require_downloads_request = require_permission(Permission.DOWNLOADS_REQUEST)
-
-    def _import_cap_response(request_id: str, limit: int) -> JSONResponse:
-        return problem_response(
-            status_code=ALBUM_IMPORT_DAILY_CAP_HTTP_STATUS,
-            title="Tope diario alcanzado",
-            code=ALBUM_IMPORT_DAILY_CAP_ERROR_CODE,
-            detail="Has alcanzado el límite diario de álbumes importados.",
-            request_id=request_id,
-            extra={"limit": limit},
-        )
+    album_saver = ExternalAlbumSaver(engine, external_search, artwork, daily_cap=album_import_daily_cap)
 
     def _saved_album_response(result: SaveResult) -> JSONResponse:
         return JSONResponse(
@@ -379,12 +410,7 @@ def build_external_library_router(
         allowed, retry_after_s = write_rate_limiter.hit(str(session.user_id))
         if allowed:
             return None
-        return _throttled_response(
-            request_id,
-            "rate_limited",
-            "Demasiados cambios en tu biblioteca. Inténtalo de nuevo en un momento.",
-            retry_after_s,
-        )
+        return library_write_throttled_response(request_id, retry_after_s)
 
     @router.put(
         EXTERNAL_ALBUMS_PATH,
@@ -401,75 +427,16 @@ def build_external_library_router(
         if rejected is not None:
             return rejected
         try:
-            async with engine.connect() as connection:
-                existing_album_id = await find_imported_album(connection, browse_id)
-            if existing_album_id is not None:
-                # Copia ya hecha: no hay proveedor ni tope, y basta `library.manage.own`.
-                result = await save_existing(
-                    engine, user_id=session.user_id, album_id=existing_album_id
-                )
-                return _saved_album_response(result)
-        except (OSError, SQLAlchemyError, DatabaseUnavailableError):
-            logger.error("library: base de datos no disponible (request_id=%s)", request_id)
-            return database_unavailable_response(request_id)
-        # Crear la copia escribe en el catalogo compartido: exige ademas `downloads.request`
-        # (ADR-0020). Si falta, `PermissionDeniedError` sale como 403 por los manejadores.
-        await require_downloads_request(request, session)
-        # Pre-comprobacion sin bloqueo: quien ya esta en el tope no gasta lectura de proveedor
-        # ni el upsert de caratula antes del 429. La cuenta con bloqueo de `import_and_save` manda.
-        try:
-            async with engine.connect() as connection:
-                recent_imports = await count_recent_imports(connection, session.user_id)
-        except (OSError, SQLAlchemyError, DatabaseUnavailableError):
-            logger.error("library: base de datos no disponible (request_id=%s)", request_id)
-            return database_unavailable_response(request_id)
-        if recent_imports >= album_import_daily_cap:
-            return _import_cap_response(request_id, album_import_daily_cap)
-        fetched = await external_search.fetch_album(user_id=session.user_id, browse_id=browse_id)
-        if fetched.status is ExternalStatus.RATE_LIMITED:
-            return _throttled_response(
-                request_id,
-                "external.rate_limited",
-                "El proveedor está limitado. Inténtalo de nuevo en un momento.",
-                PROVIDER_RETRY_AFTER_S,
+            result = await album_saver.save(
+                session.user_id,
+                session.session_id,
+                browse_id,
+                # Crear la copia escribe en el catalogo compartido: exige ademas `downloads.request`
+                # (ADR-0020). Si falta, `PermissionDeniedError` sale como 403 por los manejadores.
+                lambda: require_downloads_request(request, session),
             )
-        if fetched.status is ExternalStatus.NOT_FOUND:
-            return problem_response(
-                status_code=404,
-                title="No encontrado",
-                code="not_found",
-                detail="El álbum no existe en el proveedor.",
-                request_id=request_id,
-            )
-        if fetched.album is None:
-            return _provider_unavailable_response(request_id, _ALBUM_UNAVAILABLE_DETAIL)
-        try:
-            plan = plan_album_import(
-                fetched.album, audio_versions_resolved=fetched.audio_versions_resolved
-            )
-        except AlbumNotImportableError:
-            return problem_response(
-                status_code=422,
-                title="Álbum no importable",
-                code="library.album_not_importable",
-                detail="Este álbum no se puede guardar en la biblioteca.",
-                request_id=request_id,
-            )
-        except AlbumProviderUnavailableError:
-            return _provider_unavailable_response(request_id, _ALBUM_UNAVAILABLE_DETAIL)
-        try:
-            artwork_id = await _source_artwork_id(artwork, fetched.album.images, "cover")
-            result = await import_and_save(
-                engine,
-                user_id=session.user_id,
-                session_id=session.session_id,
-                plan=plan,
-                artwork_id=artwork_id,
-                daily_cap=album_import_daily_cap,
-                lock_timeout_ms=ALBUM_IMPORT_LOCK_TIMEOUT_MS,
-            )
-        except AlbumImportDailyCapReachedError as exc:
-            return _import_cap_response(request_id, exc.limit)
+        except AlbumSaveError as error:
+            return album_save_failure_response(error, request_id)
         except (OSError, SQLAlchemyError, DatabaseUnavailableError):
             logger.error("library: base de datos no disponible (request_id=%s)", request_id)
             return database_unavailable_response(request_id)

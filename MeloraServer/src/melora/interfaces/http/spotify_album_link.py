@@ -3,7 +3,7 @@
 Lee nombre y artistas del álbum a través del puerto (`PlaylistImportProvider.read_album`), lo busca
 en el catálogo externo con el mismo servicio que la búsqueda, decide con la regla de álbum del
 buscador de matching (`matching/resolver.py::_pick_album`: título estricto **y** artista solapado,
-D-108) y, si la confianza es alta, guarda por el camino de D-257 (`PUT /me/library/external-albums`).
+D-108) y, si la confianza es alta, guarda por el camino de D-257 (`ExternalAlbumSaver`, el mismo del `PUT`).
 
 No crea `playlist_import` ni origen (ADR-0032 §5). Este módulo no nombra a Spotify: eso vive en el
 proveedor.
@@ -11,34 +11,19 @@ proveedor.
 
 from __future__ import annotations
 
-import logging
 import uuid
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 
-from sqlalchemy.ext.asyncio import AsyncEngine
-
-from melora.catalog.album_import import AlbumNotImportableError, AlbumProviderUnavailableError, plan_album_import
-from melora.interfaces.http.artwork_serving import ArtworkServing
+from melora.interfaces.http.external_album_saver import AlbumSaveError, AlbumSaveFailure, ExternalAlbumSaver
 from melora.interfaces.http.external_search import ExternalSearchService, ExternalStatus, SearchType
-from melora.library.external_album_save import (
-    count_recent_imports,
-    find_imported_album,
-    import_and_save,
-    save_existing,
-    AlbumImportDailyCapReachedError,
-)
 from melora.matching.text import artist_set, strict
 from melora.providers.catalog import AlbumRef, is_album_browse_id
 from melora.providers.playlist_import import AlbumHead
 
-logger = logging.getLogger(__name__)
-
 #: Candidatas que se ofrecen al usuario cuando la coincidencia no es de confianza (spec §1.6).
 MAX_CANDIDATES = 5
-#: Misma espera que `PUT /external-albums` para el bloqueo de importación.
-ALBUM_IMPORT_LOCK_TIMEOUT_MS = 5000
 
 
 class LinkOutcome(StrEnum):
@@ -47,19 +32,9 @@ class LinkOutcome(StrEnum):
     NOT_FOUND = "not_found"
 
 
-class LinkFailure(StrEnum):
-    RATE_LIMITED = "rate_limited"
-    UNAVAILABLE = "unavailable"
-    ALBUM_GONE = "album_gone"
-    NOT_IMPORTABLE = "not_importable"
-    DAILY_CAP = "daily_cap"
-
-
-class AlbumLinkError(Exception):
-    def __init__(self, failure: LinkFailure, *, limit: int | None = None) -> None:
-        super().__init__(failure.value)
-        self.failure = failure
-        self.limit = limit
+#: Los fallos de guardar y de buscar son los del guardado compartido (`external_album_saver`).
+LinkFailure = AlbumSaveFailure
+AlbumLinkError = AlbumSaveError
 
 
 @dataclass(frozen=True, slots=True)
@@ -93,18 +68,9 @@ def decide(head: AlbumHead, albums: Sequence[AlbumRef]) -> AlbumLinkResult:
 
 
 class SpotifyAlbumLinkService:
-    def __init__(
-        self,
-        engine: AsyncEngine,
-        external_search: ExternalSearchService,
-        artwork: ArtworkServing | None,
-        *,
-        daily_cap: int,
-    ) -> None:
-        self._engine = engine
+    def __init__(self, external_search: ExternalSearchService, saver: ExternalAlbumSaver) -> None:
         self._external_search = external_search
-        self._artwork = artwork
-        self._daily_cap = daily_cap
+        self._saver = saver
 
     async def find(self, user_id: uuid.UUID, head: AlbumHead) -> AlbumLinkResult:
         """Busca y decide; no escribe nada."""
@@ -123,44 +89,7 @@ class SpotifyAlbumLinkService:
         user_id: uuid.UUID,
         session_id: uuid.UUID | None,
         browse_id: str,
-        ensure_can_create: Callable[[], Awaitable[None]],
+        ensure_can_create: Callable[[], Awaitable[object]],
     ) -> uuid.UUID:
-        """Camino de D-257. `ensure_can_create` lanza si falta `downloads.request` (sólo al crear)."""
-        async with self._engine.connect() as connection:
-            existing = await find_imported_album(connection, browse_id)
-        if existing is not None:
-            return (await save_existing(self._engine, user_id=user_id, album_id=existing)).album_id
-        await ensure_can_create()
-        async with self._engine.connect() as connection:
-            recent = await count_recent_imports(connection, user_id)
-        if recent >= self._daily_cap:
-            raise AlbumLinkError(LinkFailure.DAILY_CAP, limit=self._daily_cap)
-        fetched = await self._external_search.fetch_album(user_id=user_id, browse_id=browse_id)
-        if fetched.status is ExternalStatus.RATE_LIMITED:
-            raise AlbumLinkError(LinkFailure.RATE_LIMITED)
-        if fetched.status is ExternalStatus.NOT_FOUND:
-            raise AlbumLinkError(LinkFailure.ALBUM_GONE)
-        if fetched.album is None:
-            raise AlbumLinkError(LinkFailure.UNAVAILABLE)
-        try:
-            plan = plan_album_import(fetched.album, audio_versions_resolved=fetched.audio_versions_resolved)
-        except AlbumNotImportableError:
-            raise AlbumLinkError(LinkFailure.NOT_IMPORTABLE) from None
-        except AlbumProviderUnavailableError:
-            raise AlbumLinkError(LinkFailure.UNAVAILABLE) from None
-        artwork_id = (
-            None if self._artwork is None else await self._artwork.register_source(fetched.album.images, "cover")
-        )
-        try:
-            result = await import_and_save(
-                self._engine,
-                user_id=user_id,
-                session_id=session_id,
-                plan=plan,
-                artwork_id=artwork_id,
-                daily_cap=self._daily_cap,
-                lock_timeout_ms=ALBUM_IMPORT_LOCK_TIMEOUT_MS,
-            )
-        except AlbumImportDailyCapReachedError as error:
-            raise AlbumLinkError(LinkFailure.DAILY_CAP, limit=error.limit) from None
-        return result.album_id
+        """Camino de D-257, el mismo código que `PUT /me/library/external-albums`."""
+        return (await self._saver.save(user_id, session_id, browse_id, ensure_can_create)).album_id

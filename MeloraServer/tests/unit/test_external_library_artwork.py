@@ -25,6 +25,7 @@ from melora.interfaces.http.authentication import require_session
 from melora.interfaces.http.error_handlers import install_error_handlers
 from melora.interfaces.http.external_search import ExternalStatus, FetchedAlbum, FetchedArtist
 from melora.interfaces.http.refresh_session_rate_limit import RefreshSessionRateLimiter
+from melora.interfaces.http import external_album_saver as saver_module
 from melora.interfaces.http.routes import external_library as module
 from melora.library.followed_external_artist_store import FollowedExternalArtist
 from melora.library.external_album_save import SaveResult
@@ -155,13 +156,14 @@ def world(monkeypatch: pytest.MonkeyPatch) -> _World:
 
     monkeypatch.setattr(module, "followed_at_of_external_artist", none_found)
     monkeypatch.setattr(module, "find_imported_album", no_copy)
+    monkeypatch.setattr(saver_module, "find_imported_album", no_copy)
 
     async def under_cap(connection, user_id):  # type: ignore[no-untyped-def]
         return 0
 
-    monkeypatch.setattr(module, "count_recent_imports", under_cap)
-    monkeypatch.setattr(module, "plan_album_import", plan)
-    monkeypatch.setattr(module, "import_and_save", import_save)
+    monkeypatch.setattr(saver_module, "count_recent_imports", under_cap)
+    monkeypatch.setattr(saver_module, "plan_album_import", plan)
+    monkeypatch.setattr(saver_module, "import_and_save", import_save)
     monkeypatch.setattr(module, "put_external_follow", put_follow)
     monkeypatch.setattr(module, "list_followed_external_artists", list_artists)
     monkeypatch.setattr(module, "resolve_catalog_artists", no_catalog_artists)

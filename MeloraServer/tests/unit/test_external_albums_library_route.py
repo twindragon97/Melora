@@ -20,6 +20,7 @@ from melora.interfaces.http.error_handlers import install_error_handlers
 from melora.interfaces.http.external_search import ExternalStatus, FetchedAlbum
 from melora.interfaces.http.refresh_session_rate_limit import RefreshSessionRateLimiter
 from melora.interfaces.http.request_body_limit import RequestBodyLimitMiddleware
+from melora.interfaces.http import external_album_saver as saver_module
 from melora.interfaces.http.routes import external_library as module
 from melora.interfaces.http.routes import library as library_module
 from melora.library.external_album_save import AlbumImportDailyCapReachedError, SaveResult
@@ -123,10 +124,11 @@ def provider() -> _Provider:
 def store(monkeypatch: pytest.MonkeyPatch) -> _Store:
     fake = _Store()
     monkeypatch.setattr(module, "find_imported_album", fake.find)
-    monkeypatch.setattr(module, "count_recent_imports", fake.count_recent)
-    monkeypatch.setattr(module, "save_existing", fake.save_existing)
-    monkeypatch.setattr(module, "plan_album_import", fake.plan)
-    monkeypatch.setattr(module, "import_and_save", fake.import_and_save)
+    monkeypatch.setattr(saver_module, "find_imported_album", fake.find)
+    monkeypatch.setattr(saver_module, "count_recent_imports", fake.count_recent)
+    monkeypatch.setattr(saver_module, "save_existing", fake.save_existing)
+    monkeypatch.setattr(saver_module, "plan_album_import", fake.plan)
+    monkeypatch.setattr(saver_module, "import_and_save", fake.import_and_save)
     monkeypatch.setattr(module, "delete_saved_album", fake.delete_saved_album)
     return fake
 
@@ -177,7 +179,7 @@ async def test_guardar_nuevo_importa_con_tope_y_bloqueo_y_devuelve_los_dos_campo
     assert call["user_id"] == _USER_ID
     assert call["session_id"] == _SESSION.session_id
     assert call["daily_cap"] == 7
-    assert call["lock_timeout_ms"] == module.ALBUM_IMPORT_LOCK_TIMEOUT_MS == 5000
+    assert call["lock_timeout_ms"] == saver_module.ALBUM_IMPORT_LOCK_TIMEOUT_MS == 5000
     assert (_USER_ID, _ALBUM_ID) in store.saved_albums
 
 

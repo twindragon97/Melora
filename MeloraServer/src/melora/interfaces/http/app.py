@@ -160,6 +160,7 @@ from melora.providers.spotify_import import SpotifyImportProvider
 from melora.library.playlist_import_runner import PlaylistImportRunner, run_forever as run_import_runner
 from melora.library.playlist_import_service import PlaylistImportService
 from melora.interfaces.http.routes.spotify_imports import build_spotify_imports_router
+from melora.interfaces.http.external_album_saver import ExternalAlbumSaver
 from melora.interfaces.http.spotify_album_link import SpotifyAlbumLinkService
 from melora.interfaces.http.spotify_track_link import SpotifyTrackLinkService
 from melora.providers.factory import build_catalog_provider
@@ -742,6 +743,10 @@ def create_app(
         max_reading=load_spotify_import_max_reading(),
         max_unfinished=load_spotify_import_max_unfinished(),
     )
+    # M10 S5 (antes del enlace de álbum de M20, que comparte su cupo con el PUT). Limitador propio, con su ajuste: no comparte cubo con playlists.
+    library_write_rate_limiter = RefreshSessionRateLimiter(
+        limit_per_minute=load_library_write_rate_limit_per_minute()
+    )
     app.include_router(
         build_spotify_imports_router(
             app.state.playlist_import_service,
@@ -750,11 +755,15 @@ def create_app(
                 limit_per_minute=load_spotify_import_preview_rate_limit_per_minute()
             ),
             album_link=SpotifyAlbumLinkService(
-                app_engine,
                 external_search_service,
-                artwork_serving,
-                daily_cap=load_album_import_daily_cap(),
+                ExternalAlbumSaver(
+                    app_engine,
+                    external_search_service,
+                    artwork_serving,
+                    daily_cap=load_album_import_daily_cap(),
+                ),
             ),
+            album_write_rate_limiter=library_write_rate_limiter,
             track_link=SpotifyTrackLinkService(
                 app_engine,
                 permission_store,
@@ -765,10 +774,6 @@ def create_app(
             ),
             artwork=artwork_serving,
         )
-    )
-    # M10 S5. Limitador propio, con su ajuste: no comparte cubo con playlists.
-    library_write_rate_limiter = RefreshSessionRateLimiter(
-        limit_per_minute=load_library_write_rate_limit_per_minute()
     )
     app.include_router(
         build_library_router(

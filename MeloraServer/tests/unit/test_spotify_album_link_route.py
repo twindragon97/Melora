@@ -75,6 +75,7 @@ def _client(
     permissions: frozenset[Permission] = frozenset(
         {Permission.LIBRARY_MANAGE_OWN, Permission.DOWNLOADS_REQUEST}
     ),
+    write_rate_limiter: RefreshSessionRateLimiter | None = None,
 ) -> httpx.AsyncClient:
     app = FastAPI()
     store = _FakePermissionStore(permissions)
@@ -82,6 +83,7 @@ def _client(
         build_spotify_imports_router(
             service, store, RefreshSessionRateLimiter(limit_per_minute=100),  # type: ignore[arg-type]
             album_link=link,  # type: ignore[arg-type]
+            album_write_rate_limiter=write_rate_limiter or RefreshSessionRateLimiter(limit_per_minute=100),
         )
     )
     app.state.permission_store = store
@@ -177,3 +179,15 @@ async def test_fallos_del_guardado_con_los_codigos_del_put_existente(failure, st
     async with _client(_FakeService(), link) as client:
         response = await client.post(_URL, json={"url": _PASTED})
     assert (response.status_code, response.json()["code"]) == (status, code)
+
+
+async def test_guardar_comparte_el_cupo_de_escritura_y_responde_429_sin_guardar() -> None:
+    link = _FakeLink()
+    limiter = RefreshSessionRateLimiter(limit_per_minute=1)
+    assert limiter.hit(str(_SESSION.user_id))[0]  # el PUT de álbumes ya gastó el único cupo
+    async with _client(_FakeService(), link, write_rate_limiter=limiter) as client:
+        response = await client.post(_URL, json={"url": _PASTED})
+    assert response.status_code == 429
+    assert response.json()["code"] == "rate_limited"
+    assert int(response.headers["Retry-After"]) >= 1
+    assert link.saved == []
