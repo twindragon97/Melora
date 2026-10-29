@@ -567,3 +567,15 @@ async def read_import_states(
         )
         for row in rows
     ]
+
+
+async def open_track_resolution(
+    connection: AsyncConnection, user_id: uuid.UUID, track: ImportedTrack
+) -> tuple[uuid.UUID, uuid.UUID | None]:
+    """Enlace de canción (S8): el expediente abierto propio de una pista, creándolo si falta.
+
+    Mismo orden de preferencia que `_resolution_per_source`. Devuelve `(expediente, pista)`, con
+    pista sólo si ya había un mapeo resuelto.
+    """
+    found = await _resolution_per_source(connection, user_id, (track,))
+    return found[track.source_uri]

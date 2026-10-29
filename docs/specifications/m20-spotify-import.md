@@ -493,7 +493,7 @@ Cerradas por el orquestador sobre las ambigüedades que encontró C2; el servido
 4. Tope diario agotado en el enlace de canción ⇒ `429 spotify_import.daily_limit` (código propio, con
    `retry_after_s`). Un 429 o 422 sin código conocido lo trata el cliente como genérico.
 5. `outcome: "open"` de §1.7 lleva en `row` **exactamente** la forma de `TrackListItemResponse` del cliente (incluidos
-   `item_id` y `position`; en este contexto `item_id = null`, `position = 0`), para reutilizar su parser. S8 lo prueba.
+   `item_id` y `position`; en este contexto `item_id = "spotify-link"` —el parser del cliente exige una cadena— y `position = 0`), para reutilizar su parser. S8 lo prueba.
 6. **Picks de importación en `/me/downloads` (S6, tras C6):** cada uno lleva `resolution_id`; el cliente los indexa
    por `resolution|<id>` cuando no hay `track_id` ni `external_video_id` (C6). Las entradas `removed` de un pick de
    importación **llevan también `resolution_id`**, para que casen con su fila. El cliente **instalado** (anterior a C6)

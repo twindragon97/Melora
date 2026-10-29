@@ -28,6 +28,7 @@ from melora.interfaces.http.authorization import require_permission
 from melora.interfaces.http.capability import requires_permission, requires_session_only
 from melora.interfaces.http.routes.albums import canonical_ref_of_browse_id
 from melora.interfaces.http.routes.external_library import PROVIDER_RETRY_AFTER_S
+from melora.interfaces.http.spotify_track_link import SpotifyTrackLinkService, TrackLinkOutcome
 from melora.interfaces.http.spotify_album_link import (
     AlbumLinkError,
     LinkFailure,
@@ -58,7 +59,12 @@ from melora.library.playlist_import_store import AlreadyImported, ImportRecord
 from melora.platform.errors import DatabaseUnavailableError
 from melora.platform.timestamps import format_contract_timestamp
 from melora.providers.playlist_import import PlaylistHead, PlaylistImportError
-from melora.providers.spotify_import import is_personalized_mix, spotify_playlist_url
+from melora.providers.spotify_import import (
+    SpotifyKind,
+    is_personalized_mix,
+    parse_spotify_url,
+    spotify_playlist_url,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -315,6 +321,67 @@ def _add_album_route(
             return database_unavailable_response(request_id)
 
 
+def _add_track_route(
+    router: APIRouter,
+    track_link: SpotifyTrackLinkService,
+    require_downloads_request: Callable[..., Awaitable[object]],
+) -> None:
+    @router.post(IMPORTS_PATH + "/track", include_in_schema=False, **requires_session_only())
+    async def post_track(
+        request: Request,
+        body: PreviewBody,
+        session: AuthenticatedSession = Depends(require_session),
+    ) -> JSONResponse:
+        request_id = request_id_of(request)
+        try:
+            ref = parse_spotify_url(body.url)
+            if ref.kind is not SpotifyKind.TRACK:
+                raise WrongKindError(ref.kind)
+            result = await track_link.link(
+                session,
+                ref.source_id,
+                lambda: _require(require_downloads_request, request, session),
+            )
+        except WrongKindError as error:
+            return _problem(
+                422, "wrong_kind", request_id, title="Ese enlace no es una canción",
+                extra={"kind": error.kind.value},
+            )
+        except PlaylistImportError as error:
+            return _provider_error_response(error, request_id)
+        except (OSError, SQLAlchemyError, DatabaseUnavailableError):
+            logger.error("spotify_imports: base de datos no disponible (request_id=%s)", request_id)
+            return database_unavailable_response(request_id)
+        if result.outcome is TrackLinkOutcome.OPEN:
+            return JSONResponse(status_code=200, content={"outcome": "open", "row": result.row})
+        if result.outcome is TrackLinkOutcome.PICK:
+            return JSONResponse(
+                status_code=200,
+                content={"outcome": "pick", "resolution_id": str(result.resolution_id)},
+            )
+        if result.outcome is TrackLinkOutcome.NOT_FOUND:
+            return _problem(
+                404, "track_not_found", request_id, title="No encontramos esa canción en YouTube Music"
+            )
+        if result.outcome is TrackLinkOutcome.DAILY_LIMIT:
+            return _problem(
+                429, "daily_limit", request_id, title="Has alcanzado el límite diario",
+                retry_after_s=result.retry_after_s,
+            )
+        if result.outcome is TrackLinkOutcome.RATE_LIMITED:
+            response = problem_response(
+                status_code=429, title="Demasiadas peticiones", code="external.rate_limited",
+                detail="El proveedor está limitado. Inténtalo de nuevo en un momento.",
+                request_id=request_id, retry_after_s=PROVIDER_RETRY_AFTER_S,
+            )
+            response.headers[RETRY_AFTER_HEADER] = str(PROVIDER_RETRY_AFTER_S)
+            return response
+        return problem_response(
+            status_code=503, title="No se pudo identificar la canción", code="provider_unavailable",
+            detail="No se pudo identificar la canción en el proveedor.", request_id=request_id,
+        )
+
+
 async def _require(
     guard: Callable[..., Awaitable[object]], request: Request, session: AuthenticatedSession
 ) -> None:
@@ -326,6 +393,7 @@ def build_spotify_imports_router(
     permission_store: PermissionStore,
     preview_rate_limiter: RefreshSessionRateLimiter,
     album_link: SpotifyAlbumLinkService | None = None,
+    track_link: SpotifyTrackLinkService | None = None,
     artwork: ArtworkServing | None = None,
 ) -> APIRouter:
     router = APIRouter()
@@ -417,6 +485,8 @@ def build_spotify_imports_router(
 
     if album_link is not None:
         _add_album_route(router, service, album_link, artwork, require_downloads_request)
+    if track_link is not None:
+        _add_track_route(router, track_link, require_downloads_request)
 
     @router.get(IMPORTS_PATH, include_in_schema=False, **requires_session_only())
     async def get_imports(

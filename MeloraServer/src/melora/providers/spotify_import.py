@@ -143,6 +143,11 @@ def spotify_playlist_url(source_id: str) -> str:
     return PLAYLIST_PUBLIC_URL_TEMPLATE.format(source_id=source_id)
 
 
+def spotify_track_uri(source_id: str) -> str:
+    """Referencia de origen de un expediente de importación de una pista (`source_reference`)."""
+    return _TRACK_URI_PREFIX + source_id
+
+
 def is_personalized_mix(source_id: str) -> bool:
     return source_id.startswith(PERSONALIZED_MIX_ID_PREFIXES)
 
@@ -417,6 +422,25 @@ class SpotifyImportProvider:
         logger.info("spotify_import: id=%s kind=album", source_id)
         return head
 
+    async def read_track(self, source_id: str) -> ImportedTrack:
+        """Una pista, sólo del embed (enlace de canción, spec §1.7).
+
+        SUPUESTO (la sonda sólo midió playlists): la entidad del embed de pista usa la ruta de
+        siempre con `type` "track", `uri`, `name`/`title`, artistas en `artists[].name` o en `subtitle`
+        separados por comas, `duration` en ms e `isExplicit`. Si la forma no encaja, o el `uri` no es
+        el pedido, falla con `provider_changed`/`embed_shape_changed`: nunca una pista vacía o ajena.
+        """
+        if _ID_ONLY.fullmatch(source_id) is None:
+            raise PlaylistImportError(ImportErrorCode.URL_UNSUPPORTED)
+        try:
+            embed = await self._fetch_embed(SpotifyKind.TRACK, source_id)
+            track = _track_from_entity(source_id, embed.entity)
+        except PlaylistImportError as error:
+            logger.warning("spotify_import: id=%s kind=track fallo=%s", source_id, error.code.value)
+            raise
+        logger.info("spotify_import: id=%s kind=track", source_id)
+        return track
+
     async def _collect(self, source_id: str, *, first_page_only: bool) -> _Collected:
         if _ID_ONLY.fullmatch(source_id) is None:
             raise PlaylistImportError(ImportErrorCode.URL_UNSUPPORTED)
@@ -650,6 +674,34 @@ class SpotifyImportProvider:
                 if len(body) > max_bytes:
                     return response.status_code, response.headers.get("Retry-After"), b"", True
             return response.status_code, response.headers.get("Retry-After"), bytes(body), False
+
+
+def _track_from_entity(source_id: str, entity: dict[str, Any]) -> ImportedTrack:
+    if entity.get("type") != "track":
+        raise _changed()
+    uri = _text(entity.get("uri"))
+    if _track_id_from_uri(uri) != source_id:
+        raise _changed()
+    title = _text(entity.get("name", entity.get("title")))
+    artists_node = entity.get("artists")
+    subtitle = entity.get("subtitle")
+    if isinstance(artists_node, list):
+        artists = tuple(n for artist in artists_node if (n := _optional_text(_dig(artist, ("name",)))) is not None)
+    elif isinstance(subtitle, str):
+        artists = tuple(part.strip() for part in subtitle.split(",") if part.strip())
+    else:
+        raise PlaylistImportError(ImportErrorCode.EMBED_SHAPE_CHANGED)
+    duration = entity.get("duration")
+    return ImportedTrack(
+        position=0,
+        title=title,
+        artists=artists,
+        album=None,
+        duration_ms=duration if isinstance(duration, int) and not isinstance(duration, bool) else None,
+        explicit=entity.get("isExplicit") is True,
+        source_track_id=source_id,
+        source_uri=uri,
+    )
 
 
 def _album_head(source_id: str, entity: dict[str, Any]) -> AlbumHead:

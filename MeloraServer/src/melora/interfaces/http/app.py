@@ -161,6 +161,7 @@ from melora.library.playlist_import_runner import PlaylistImportRunner, run_fore
 from melora.library.playlist_import_service import PlaylistImportService
 from melora.interfaces.http.routes.spotify_imports import build_spotify_imports_router
 from melora.interfaces.http.spotify_album_link import SpotifyAlbumLinkService
+from melora.interfaces.http.spotify_track_link import SpotifyTrackLinkService
 from melora.providers.factory import build_catalog_provider
 from melora.interfaces.http.routes.matching import build_matching_router
 from melora.interfaces.http.routes.me import build_me_router
@@ -753,6 +754,14 @@ def create_app(
                 external_search_service,
                 artwork_serving,
                 daily_cap=load_album_import_daily_cap(),
+            ),
+            track_link=SpotifyTrackLinkService(
+                app_engine,
+                permission_store,
+                app.state.playlist_import_provider,
+                resolution_service,
+                artwork_serving,
+                search_result_daily_cap=search_result_daily_cap,
             ),
             artwork=artwork_serving,
         )

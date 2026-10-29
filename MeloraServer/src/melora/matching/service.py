@@ -259,6 +259,9 @@ class QueuedOutcome:
     reused: bool = False
     rate_limited: bool = False
     daily_cap: bool = False
+    #: La pista a la que quedó resuelto el expediente (`resolved_auto`, mapeo reutilizado o
+    #: materializada); `None` en cualquier otro final.
+    track_id: uuid.UUID | None = None
 
 
 class ResolutionService:
@@ -663,7 +666,7 @@ class ResolutionService:
                     await self._request_import_downloads(
                         connection, targets, track_id=track_id, user_id=opened.user_id
                     )
-                return QueuedOutcome(state=ResolutionState.RESOLVED_AUTO, reused=True)
+                return QueuedOutcome(state=ResolutionState.RESOLVED_AUTO, reused=True, track_id=track_id)
 
             outcome = await rank_candidates(opened.target, self._catalog_provider(), self._settings)
             ranking = outcome if isinstance(outcome, Ranking) else None
@@ -729,6 +732,7 @@ class ResolutionService:
         return QueuedOutcome(
             state=resolution.state,
             rate_limited=resolution.failure_kind == RateLimited.__name__,
+            track_id=track_id,
         )
 
     async def read_download_version(self, *, user_id: uuid.UUID) -> int:

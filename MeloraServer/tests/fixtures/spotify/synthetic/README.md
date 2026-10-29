@@ -18,3 +18,12 @@ entidad (`props.pageProps.state.data.entity`), con `type: "album"`, `name`/`titl
 Un cambio de forma (sin `__NEXT_DATA__`, sin entidad, sin `trackList`, `name` no textual, `type`
 distinto de `album`) falla con `embed_shape_changed`/`provider_changed`. Se sustituira por la
 grabacion real de F0.
+
+## embed_track.html (M20 S8)
+
+TODO ES SUPUESTO: la sonda solo midio playlists. Se supone que el embed de pista usa la misma ruta de
+entidad que el de album, con `type: "track"`, `uri` (`spotify:track:<id>`), `name`/`title`, los artistas
+en `artists[].name` (o en `subtitle` separados por comas), `duration` en ms e `isExplicit`; sin
+`trackList`. Un cambio de forma (sin `__NEXT_DATA__`, sin entidad, `type` distinto de `track`, `uri` que
+no es el pedido o con otro formato, `name` no textual, sin artistas ni `subtitle`) falla con
+`embed_shape_changed`/`provider_changed`. Se sustituira por la grabacion real de F0.
