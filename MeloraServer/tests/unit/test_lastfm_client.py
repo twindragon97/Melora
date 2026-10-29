@@ -9,8 +9,11 @@ from urllib.parse import parse_qs, urlsplit
 import httpx
 import pytest
 
+from melora.lastfm.link_service import CALL_DEADLINE_SECONDS
 from melora.platform.config import LastFmCredentials
 from melora.providers.lastfm_client import (
+    REQUEST_TIMEOUT,
+    TOTAL_DEADLINE_SECONDS,
     LastFmClient,
     LastFmError,
     LastFmErrorKind,
@@ -245,3 +248,13 @@ def test_nada_sensible_en_logs_ni_repr(caplog: pytest.LogCaptureFixture) -> None
         failing.get_session(TOKEN)
     for text in (caplog.text, repr(ok), repr(CREDENTIALS)):
         assert not any(secret in text for secret in SENSITIVE)
+
+
+def test_los_plazos_del_cliente_caben_en_el_tope_duro_del_servicio() -> None:
+    # R3-2: antes de las cabeceras rigen las fases (conexión + TLS + escritura + lectura);
+    # con cuerpo, el plazo total + un trozo bloqueado. Ambos deben quedar bajo el tope del servicio.
+    fases = (REQUEST_TIMEOUT.connect, REQUEST_TIMEOUT.read, REQUEST_TIMEOUT.write, REQUEST_TIMEOUT.pool)
+    assert all(fase is not None for fase in fases)
+    fase = max(fases)
+    assert 4 * fase < CALL_DEADLINE_SECONDS
+    assert TOTAL_DEADLINE_SECONDS + REQUEST_TIMEOUT.read < CALL_DEADLINE_SECONDS

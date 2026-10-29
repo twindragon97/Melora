@@ -28,12 +28,15 @@ API_URL = "https://ws.audioscrobbler.com/2.0/"
 AUTHORIZE_URL = "https://www.last.fm/api/auth/"
 # D-66: dónde revoca el usuario la aplicación en Last.fm (Settings, Applications).
 MANAGE_APPS_URL = "https://www.last.fm/settings/applications"
-# Por fase (conexión, escritura, lectura de un trozo): no acota el total, para eso está el plazo de abajo.
-REQUEST_TIMEOUT = httpx.Timeout(5.0)
-# Plazo de una llamada, contado desde antes de abrir la conexión y comprobado entre trozos del
-# cuerpo. No es un tope duro: un trozo bloqueado ya iniciado puede durar hasta `REQUEST_TIMEOUT`
-# de lectura, así que el peor caso es este plazo + 5 s (~13 s), por debajo de los 15 s del servicio
-# (`CALL_DEADLINE_SECONDS`) y de los 30 s de `idle_in_transaction_session_timeout` del turno.
+# Por fase (conexión, escritura, lectura de un trozo, pool): no acota el total por sí solo.
+# Antes de recibir las cabeceras sólo rigen las fases: conexión 3 + TLS 3 (httpcore pasa el mismo
+# plazo de conexión a `start_tls`) + escritura 3 + lectura de cabeceras 3 = 12 s. El DNS no tiene
+# tope en httpx, así que el tope duro de verdad lo pone `CALL_DEADLINE_SECONDS` del servicio.
+REQUEST_TIMEOUT = httpx.Timeout(3.0)
+# Plazo de una llamada, contado desde antes de abrir la conexión y comprobado al empezar a leer el
+# cuerpo y tras cada trozo. Con cuerpo, el peor caso es este plazo + un trozo bloqueado de 3 s
+# (11 s). Ambos peores casos (12 s y 11 s) quedan por debajo de los 15 s del servicio y de los 30 s
+# de `idle_in_transaction_session_timeout` del turno.
 TOTAL_DEADLINE_SECONDS = 8.0
 _MAX_BODY_BYTES = 1_000_000
 # Ruta del *callback* público de §1.6 en este servidor; el router la usa para registrarse y el cliente
