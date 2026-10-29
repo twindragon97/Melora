@@ -76,3 +76,14 @@ R3-2 cerrado salvo el DNS, que httpx no acota (12 s antes de cabeceras, 11 s con
 | R4-5 | revisión | Servicios de prueba sin `shutdown()`: hilos ociosos durante la batería | Anotado en `improvements.md` §36 |
 | R4-6 | revisión | Lectura de 3 s: una respuesta lenta tras conceder la sesión puede perder la `sk` | Aceptado: subir la lectura acerca la suma al tope de 15 s; se revisa si aparece en uso real |
 | H1/H2 | auditoría | DNS colgado retiene plazas; cabeceras a cuentagotas alargan el hilo (previos) | Aceptado: hace falta un Last.fm degradado o un MITM con certificado válido |
+
+## Quinta ronda (`f4530bec`, SF3e)
+
+**Revisión: PASS. Auditoría: PASS.** R4-1..R4-3 cerrados; la plaza se libera exactamente una vez en todos los caminos;
+el log del apagado sólo lleva el nombre del tipo.
+
+| Id | Origen | Hallazgo | Decisión |
+|---|---|---|---|
+| R5-1 | revisión | `except RuntimeError` acierta porque hoy no hay otro alcanzable; un `initializer` futuro podría esconder un `BrokenThreadPool` | Aceptado: sin `initializer`; quien lo añada debe revisar esa rama |
+| R5-2 | revisión | En el worker el gancho de apagado no lleva guarda (`executor.shutdown` no lanza) | Aceptado |
+| R5-3 | auditoría | Durante el apagado, una espera en curso podría recibir `CancelledError` en vez de `UNAVAILABLE` | Aceptado: no hay cola (semáforo = hilos), no falla abierto |
