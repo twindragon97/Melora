@@ -15,7 +15,11 @@ from datetime import datetime
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from melora.library.playlist_import_notify import notify_import_changed, notify_import_pairs
+from melora.library.playlist_import_notify import (
+    notify_import_changed,
+    notify_import_pairs,
+    notify_imports_of_resolutions,
+)
 from melora.library.playlist_store import count_live_playlists, lock_playlist_creation
 from melora.providers.playlist_import import ImportedTrack, PlaylistImportResult
 
@@ -439,7 +443,7 @@ _LIST_DUE_RESOLUTIONS = text(
 _EXPIRE_STALE_TRANSIENT = text(
     "UPDATE match_resolution SET state = 'expired', failure_kind = NULL, updated_at = now() "
     "WHERE track_id IS NULL AND request_kind = 'import' AND state = 'transient_failure' "
-    "AND created_at < :give_up_before"
+    "AND created_at < :give_up_before RETURNING id"
 )
 
 _FINISH_IDLE_IMPORTS = text(
@@ -489,8 +493,11 @@ async def list_due_resolutions(
 
 
 async def expire_stale_transient(connection: AsyncConnection, give_up_before: datetime) -> int:
-    result = await connection.execute(_EXPIRE_STALE_TRANSIENT, {"give_up_before": give_up_before})
-    return result.rowcount
+    expired = (
+        await connection.execute(_EXPIRE_STALE_TRANSIENT, {"give_up_before": give_up_before})
+    ).all()
+    await notify_imports_of_resolutions(connection, [row.id for row in expired])
+    return len(expired)
 
 
 async def finish_idle_imports(connection: AsyncConnection) -> int:

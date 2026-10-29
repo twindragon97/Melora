@@ -319,3 +319,28 @@ async def test_con_el_lote_terminado_la_descarga_es_individual(
     )
     assert [row.origin for row in requesters] == ["playlist_import"]
     await engine.dispose()
+
+
+async def test_elegir_avisa_a_cada_importacion_del_usuario_con_filas_del_expediente(
+    test_db_env: Settings, world: World, doubles: _Doubles
+) -> None:
+    from tests.integration.test_playlist_import_realtime_smoke import _Inbox
+
+    engine = create_app_engine(test_db_env)
+    user = await _user(test_db_env, world)
+    source = _source()
+    import_a, playlist_a = await _import(engine, user, [source], download=False)
+    import_b, _playlist_b = await _import(engine, user, [source], download=False)
+    resolution_id = await _resolution_of(world, playlist_a)
+    service = _service(engine)
+    await _open_pick(service, doubles, resolution_id, "elegido")
+    doubles.track_id = await world.track()
+    inbox = _Inbox()
+    await inbox.open(test_db_env)
+    try:
+        await service.choose(resolution_id=resolution_id, user_id=user, video_id="elegido", session_id=None)  # type: ignore[arg-type]
+        await inbox.settle()
+        assert set(inbox.pairs) == {(user, import_a), (user, import_b)}
+    finally:
+        await inbox.close()
+        await engine.dispose()

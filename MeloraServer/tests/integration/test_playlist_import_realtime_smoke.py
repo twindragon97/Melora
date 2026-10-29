@@ -172,3 +172,37 @@ async def test_los_picks_de_importacion_son_uno_por_expediente_y_solo_del_dueno(
     async with engine.connect() as connection:
         assert await matching_store.list_own_open_picks(connection, user_id=user) == []
     await engine.dispose()
+
+
+async def test_caducar_expedientes_avisa_de_cada_importacion_afectada(
+    test_db_env: Settings, world: World, patched_search: dict[str, object]
+) -> None:
+    from datetime import UTC, datetime, timedelta
+
+    source = "s5a" + uuid.uuid4().hex[:19]
+    engine, user, import_id, playlist_id = await _imported(test_db_env, world, [source])
+    resolution_id = await _first_resolution(world, playlist_id)
+    async with world.engine.begin() as connection:
+        await connection.execute(
+            text("UPDATE match_resolution SET state = 'transient_failure', created_at = :old WHERE id = :r"),
+            {"old": datetime.now(UTC) - timedelta(days=2), "r": resolution_id},
+        )
+    inbox = _Inbox()
+    await inbox.open(test_db_env)
+    try:
+        async with engine.begin() as connection:
+            assert await import_store.expire_stale_transient(
+                connection, datetime.now(UTC) - timedelta(hours=1)
+            ) == 1
+        await inbox.settle()
+        assert inbox.pairs == [(user, import_id)]
+        inbox.pairs.clear()
+        async with engine.begin() as connection:
+            assert await import_store.expire_stale_transient(
+                connection, datetime.now(UTC) - timedelta(hours=1)
+            ) == 0
+        await inbox.settle()
+        assert inbox.pairs == []
+    finally:
+        await inbox.close()
+        await engine.dispose()

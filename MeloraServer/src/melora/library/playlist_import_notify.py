@@ -9,7 +9,7 @@ así que el listener relee la importación filtrando por **ambos** ids antes de 
 from __future__ import annotations
 
 import uuid
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from typing import Final
 
 from sqlalchemy import text
@@ -23,12 +23,13 @@ _NOTIFY_ONE = text(
     f"SELECT pg_notify(:channel, {_PAYLOAD_SQL}) FROM playlist_import pi WHERE pi.id = :import_id"
 )
 
-# Las importaciones en curso que tienen una fila de este expediente; una ya terminada no
-# vuelve a avisar por un expediente que se resuelve después (el cierre ya avisó).
-_NOTIFY_OF_RESOLUTION = text(
+# Las importaciones que tienen una fila de estos expedientes. Con `only_resolving`, solo las
+# en curso: una ya terminada no vuelve a avisar por un expediente que el runner resuelve después
+# (el cierre ya avisó).
+_NOTIFY_OF_RESOLUTIONS = text(
     f"SELECT pg_notify(:channel, {_PAYLOAD_SQL}) FROM playlist_import pi "
-    "WHERE pi.state = 'resolving' AND pi.playlist_id IN ("
-    " SELECT i.playlist_id FROM playlist_item i WHERE i.resolution_id = :resolution_id)"
+    "WHERE (NOT :only_resolving OR pi.state = 'resolving') AND pi.playlist_id IN ("
+    " SELECT i.playlist_id FROM playlist_item i WHERE i.resolution_id = ANY(:resolution_ids))"
 )
 
 _NOTIFY_PAIRS = text(
@@ -41,11 +42,21 @@ async def notify_import_changed(connection: AsyncConnection, import_id: uuid.UUI
     await connection.execute(_NOTIFY_ONE, {"channel": IMPORTS_CHANNEL, "import_id": import_id})
 
 
-async def notify_imports_of_resolution(
-    connection: AsyncConnection, resolution_id: uuid.UUID
+async def notify_imports_of_resolutions(
+    connection: AsyncConnection,
+    resolution_ids: Sequence[uuid.UUID],
+    *,
+    only_resolving: bool = True,
 ) -> None:
+    if not resolution_ids:
+        return
     await connection.execute(
-        _NOTIFY_OF_RESOLUTION, {"channel": IMPORTS_CHANNEL, "resolution_id": resolution_id}
+        _NOTIFY_OF_RESOLUTIONS,
+        {
+            "channel": IMPORTS_CHANNEL,
+            "resolution_ids": list(resolution_ids),
+            "only_resolving": only_resolving,
+        },
     )
 
 

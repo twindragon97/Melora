@@ -362,3 +362,53 @@ def test_el_removed_de_las_demas_filas_conserva_su_forma() -> None:
     assert [set(entry) for entry in delta.removed] == [
         {"track_id", "external_video_id", "variant_key", "row_state"}
     ] * 2
+
+
+# --- avisos de la elección manual y de la caducidad (SQL cubierto en los smoke) ------------
+
+
+class _RecordingConnection:
+    def __init__(self, expired_ids: list[uuid.UUID]) -> None:
+        self.expired_ids = expired_ids
+        self.params: list[dict[str, object]] = []
+
+    async def execute(self, statement, params=None):
+        self.params.append(dict(params or {}))
+
+        class _Result:
+            def __init__(self, ids):
+                self._ids = ids
+
+            def all(self):
+                return [type("Row", (), {"id": i}) for i in self._ids]
+
+        return _Result(self.expired_ids)
+
+
+async def test_caducar_avisa_de_los_expedientes_caducados_y_solo_de_ellos() -> None:
+    from datetime import UTC, datetime
+
+    from melora.library.playlist_import_store import expire_stale_transient
+
+    connection = _RecordingConnection([RES_1, RES_2])
+    assert await expire_stale_transient(connection, datetime.now(UTC)) == 2  # type: ignore[arg-type]
+    assert connection.params[1]["resolution_ids"] == [RES_1, RES_2]
+    assert connection.params[1]["only_resolving"] is True
+
+
+async def test_caducar_sin_caducados_no_emite_ningun_aviso() -> None:
+    from datetime import UTC, datetime
+
+    from melora.library.playlist_import_store import expire_stale_transient
+
+    connection = _RecordingConnection([])
+    assert await expire_stale_transient(connection, datetime.now(UTC)) == 0  # type: ignore[arg-type]
+    assert len(connection.params) == 1
+
+
+async def test_la_eleccion_manual_avisa_aunque_la_importacion_ya_haya_terminado() -> None:
+    from melora.library.playlist_import_notify import notify_imports_of_resolutions
+
+    connection = _RecordingConnection([])
+    await notify_imports_of_resolutions(connection, [RES_1], only_resolving=False)  # type: ignore[arg-type]
+    assert connection.params[0]["only_resolving"] is False
