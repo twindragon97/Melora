@@ -651,12 +651,14 @@ class ResolutionService:
                     targets = await import_batch.list_download_targets(
                         connection, resolution_id=resolution_id, user_id=opened.user_id
                     )
-                    await store.adopt_resolved_mapping(
+                    adopted = await store.adopt_resolved_mapping(
                         connection,
                         resolution_id=resolution_id,
                         mapped_resolution_id=mapped_resolution_id,
                         track_id=track_id,
                     )
+                    if adopted < 0:
+                        raise _Superseded
                     await notify_imports_of_resolutions(connection, [resolution_id])
                     await self._request_import_downloads(
                         connection, targets, track_id=track_id, user_id=opened.user_id
@@ -692,12 +694,9 @@ class ResolutionService:
             async with self._engine.begin() as connection:
                 if plan is not None:
                     await lock_active_request_quota(connection, user_id=opened.user_id)
-                    try:
-                        materialized = await materialize_planned_on(
-                            connection, plan, user_id=opened.user_id, session_id=None, cap=cap
-                        )
-                    except SearchResultDailyCapReachedError:
-                        return QueuedOutcome(state=ResolutionState.QUEUED, daily_cap=True)
+                    materialized = await materialize_planned_on(
+                        connection, plan, user_id=opened.user_id, session_id=None, cap=cap
+                    )
                     track_id = materialized.track_id
                 targets = (
                     await import_batch.list_download_targets(
@@ -720,6 +719,9 @@ class ResolutionService:
                     await self._request_import_downloads(
                         connection, targets, track_id=track_id, user_id=opened.user_id
                     )
+        except SearchResultDailyCapReachedError:
+            # Fuera del `begin()`: salir con un valor desde dentro confirmaría la transacción.
+            return QueuedOutcome(state=ResolutionState.QUEUED, daily_cap=True)
         except _Superseded:
             return QueuedOutcome(state=ResolutionState.QUEUED)
         except SQLAlchemyError as exc:
@@ -943,6 +945,11 @@ class ResolutionService:
                     # grabaciones distintas.
                     raise _LostTheRace()
 
+                if video_id is None and header["track_id"] is None:
+                    # Descartar un pick de importación cambia `needs_pick`/`not_found`.
+                    await notify_imports_of_resolutions(
+                        connection, [resolution_id], only_resolving=False
+                    )
                 await self._audit_choice(connection, resolution_id, user_id, session_id, outcome)
         except _LostTheRace:
             # Se perdió la carrera y la transacción quedó deshecha. El estado

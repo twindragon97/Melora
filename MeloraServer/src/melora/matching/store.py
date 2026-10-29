@@ -703,6 +703,7 @@ _READ_OPEN_IMPORT_SQL = text(
 _FIND_RESOLVED_MAPPING_SQL = text(
     "SELECT id, track_id FROM match_resolution "
     "WHERE source_reference = :source_reference AND track_id IS NOT NULL "
+    "AND state IN ('resolved_auto', 'resolved_manual') "
     "ORDER BY (state = 'resolved_manual') DESC, created_at, id LIMIT 1"
 )
 
@@ -782,7 +783,11 @@ async def adopt_resolved_mapping(
     mapped_resolution_id: uuid.UUID,
     track_id: uuid.UUID,
 ) -> int:
-    """Apunta las filas de este expediente al mapeo ya resuelto y caduca el sobrante."""
+    """Apunta las filas de este expediente al mapeo ya resuelto y caduca el sobrante.
+
+    Devuelve cuántas filas rellenó; -1 si el expediente ya no estaba abierto (otro camino lo
+    resolvió) y el llamante debe deshacer la transacción.
+    """
     filled = await connection.execute(
         _FILL_ITEMS_SQL,
         {
@@ -791,7 +796,9 @@ async def adopt_resolved_mapping(
             "resolution_id": resolution_id,
         },
     )
-    await connection.execute(_EXPIRE_SUPERSEDED_SQL, {"id": resolution_id})
+    expired = await connection.execute(_EXPIRE_SUPERSEDED_SQL, {"id": resolution_id})
+    if expired.rowcount == 0:
+        return -1
     return filled.rowcount
 
 

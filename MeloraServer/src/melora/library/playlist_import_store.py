@@ -81,6 +81,7 @@ _RESOLVED_MAPPINGS = text(
     "SELECT DISTINCT ON (source_reference) source_reference, id, track_id "
     "FROM match_resolution "
     "WHERE source_reference = ANY(:references) AND track_id IS NOT NULL "
+    "AND state IN ('resolved_auto', 'resolved_manual') "
     "ORDER BY source_reference, (state = 'resolved_manual') DESC, created_at, id"
 )
 

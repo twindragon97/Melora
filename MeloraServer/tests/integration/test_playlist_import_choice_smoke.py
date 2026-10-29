@@ -344,3 +344,78 @@ async def test_elegir_avisa_a_cada_importacion_del_usuario_con_filas_del_expedie
     finally:
         await inbox.close()
         await engine.dispose()
+
+
+async def test_descartar_un_pick_de_importacion_avisa_y_la_fila_queda_sin_resolver(
+    test_db_env: Settings, world: World, doubles: _Doubles
+) -> None:
+    from tests.integration.test_playlist_import_realtime_smoke import _Inbox
+
+    engine = create_app_engine(test_db_env)
+    user = await _user(test_db_env, world)
+    import_id, playlist = await _import(engine, user, [_source()], download=False)
+    resolution_id = await _resolution_of(world, playlist)
+    service = _service(engine)
+    await _open_pick(service, doubles, resolution_id, "elegido")
+    inbox = _Inbox()
+    await inbox.open(test_db_env)
+    try:
+        outcome = await service.choose(resolution_id=resolution_id, user_id=user, video_id=None, session_id=None)  # type: ignore[arg-type]
+        await inbox.settle()
+        assert outcome is ChoiceOutcome.DISMISSED
+        assert (user, import_id) in inbox.pairs
+        state = (await _rows(world, "SELECT state FROM match_resolution WHERE id = :r", r=resolution_id))[0].state
+        assert state == "dismissed"
+    finally:
+        await inbox.close()
+        await engine.dispose()
+
+
+async def test_el_tope_diario_al_resolver_deja_el_expediente_en_cola(
+    test_db_env: Settings, world: World, doubles: _Doubles
+) -> None:
+    engine = create_app_engine(test_db_env)
+    user = await _user(test_db_env, world)
+    _import_id, playlist = await _import(engine, user, [_source()], download=False)
+    resolution_id = await _resolution_of(world, playlist)
+    doubles.outcome = Ranking(ranked=(_candidate("v-auto"),), filtered=())
+    doubles.daily_cap_reached = True
+
+    outcome = await _service(engine).resolve_queued(resolution_id, cap=100)
+
+    assert outcome.daily_cap is True
+    state = (await _rows(world, "SELECT state FROM match_resolution WHERE id = :r", r=resolution_id))[0].state
+    assert state == "queued"
+    await engine.dispose()
+
+
+async def test_un_expediente_caducado_no_se_adopta_y_no_es_la_respuesta_de_nadie(
+    test_db_env: Settings, world: World, doubles: _Doubles
+) -> None:
+    from melora.matching import store as matching_store
+
+    engine = create_app_engine(test_db_env)
+    user = await _user(test_db_env, world)
+    source = _source()
+    _import_id, playlist = await _import(engine, user, [source], download=False)
+    resolution_id = await _resolution_of(world, playlist)
+    track = await world.track()
+    async with world.engine.begin() as connection:
+        await connection.execute(
+            text("UPDATE match_resolution SET state = 'expired' WHERE id = :r"), {"r": resolution_id}
+        )
+    async with engine.begin() as connection:
+        adopted = await matching_store.adopt_resolved_mapping(
+            connection, resolution_id=resolution_id, mapped_resolution_id=resolution_id, track_id=track
+        )
+    assert adopted == -1, "un expediente que ya no está abierto no se adopta (S-N1)"
+
+    async with world.engine.begin() as connection:
+        await connection.execute(
+            text("UPDATE match_resolution SET state = 'dismissed', track_id = :t WHERE id = :r"),
+            {"t": track, "r": resolution_id},
+        )
+    async with engine.connect() as connection:
+        found = await matching_store.find_resolved_mapping(connection, f"spotify:track:{source}")
+    assert found is None, "un expediente descartado nunca es la respuesta de todos (S-N3)"
+    await engine.dispose()
