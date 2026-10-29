@@ -18,6 +18,8 @@ import 'package:melora_client/app/theme/melora_theme.dart';
 import 'package:melora_client/data/api/auth_repository.dart';
 import 'package:melora_client/data/api/handshake_repository.dart';
 import 'package:melora_client/data/api/playlists_repository.dart';
+import 'package:melora_client/data/api/spotify_imports_repository.dart'
+    show spotifyImportsRepositoryProvider;
 import 'package:melora_client/data/auth/token_store.dart';
 import 'package:melora_client/domain/spotify_import.dart';
 import 'package:melora_client/features/common/desktop_page.dart';
@@ -39,6 +41,7 @@ import '../support/fake_playlist_view_sort_store.dart';
 import '../support/fake_playlists_repository.dart';
 import '../support/fake_record_store.dart';
 import '../support/fake_saved_albums_view_store.dart';
+import '../support/fake_spotify_imports_repository.dart';
 import '../support/fake_token_store.dart';
 import '../support/quiet_downloads_sync.dart';
 
@@ -79,7 +82,10 @@ void main() {
         toastSchedulerProvider.overrideWithValue((_, _) {}),
         downloadTickSchedulerProvider.overrideWithValue((_, _) => () {}),
         serverDownloadsPollSchedulerProvider.overrideWithValue((_, _) {}),
-        // Planificador mudo: el flujo se queda en `fetching` y se puede medir.
+        // La vista previa nunca responde: el flujo se queda en `fetching`.
+        spotifyImportsRepositoryProvider.overrideWithValue(
+          FakeSpotifyImportsRepository(),
+        ),
         importSchedulerProvider.overrideWithValue((_, _) {}),
         handshakeRepositoryProvider.overrideWithValue(
           FakeHandshakeRepository(alwaysSucceedingHandshakeHandler),

@@ -1,9 +1,12 @@
-/// Controlador del flujo de importación de playlists de Spotify (`D-30`,
-/// `D-31`), `m0-client-architecture.md` §6, bloque B3b.
+/// Controlador del flujo de importación de una playlist de Spotify (M20 C3,
+/// `m20-spotify-import.md` §1.2-§1.4 y §4.2). Habla con el servidor a través de
+/// `SpotifyImportsRepository`; ya no hay mock.
 ///
-/// Avanza de fase con un planificador determinista inyectable, mismo
-/// patrón que `toast_controller.dart` y `playback_controller.dart`: nunca
-/// `DateTime.now()`, y en tests se sustituye por un planificador manual.
+/// Un solo sondeo activo: se relee `GET /me/spotify-imports/{id}` cada
+/// [importPollInterval] con el mismo planificador inyectable de siempre
+/// (`toast_controller.dart`, `playback_controller.dart`). El evento
+/// `playlist_import.changed` (§1.9) llega en C5; hasta entonces el sondeo es
+/// la única fuente de progreso.
 ///
 /// Riverpod 3: `Notifier` + `NotifierProvider`, `Ref` no genérico.
 library;
@@ -12,12 +15,12 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../data/api/spotify_imports_repository.dart' as api;
 import '../domain/spotify_import.dart';
-import '../mock/mock_spotify_import.dart' as mock_spotify_import;
+import 'session_controller.dart';
 
-/// Planifica el siguiente paso del flujo (fin de "fetching", cada pista
-/// resuelta durante "importing"). En producción es un `Timer`; en tests, un
-/// planificador manual.
+/// Planifica el siguiente sondeo. En producción es un `Timer`; en tests, un
+/// planificador manual (o uno mudo: sin sondeo).
 typedef ImportScheduler =
     void Function(Duration delay, void Function() onElapsed);
 
@@ -28,227 +31,327 @@ void realImportScheduler(Duration delay, void Function() onElapsed) {
 final Provider<ImportScheduler> importSchedulerProvider =
     Provider<ImportScheduler>((Ref ref) => realImportScheduler);
 
-/// Cadencia simulada del flujo. Los valores no representan nada real (no
-/// hay proveedor de verdad en M0): solo hacen visible el progreso.
-const Duration importFetchDelay = Duration(milliseconds: 500);
-const Duration importTrackResolutionDelay = Duration(milliseconds: 250);
+/// El servidor agrega los avisos de progreso como mucho cada 2 s (§1.9): leer
+/// más a menudo no enseña nada nuevo.
+const Duration importPollInterval = Duration(seconds: 2);
+
+/// Lecturas seguidas fallidas tras las que se deja de sondear y se avisa de
+/// que se perdió la conexión. El usuario puede reintentar con un botón.
+const int importMaxPollFailures = 5;
 
 /// Estado inmutable del flujo de importación.
 class SpotifyImportState {
   const SpotifyImportState({
     required this.phase,
-    required this.url,
+    this.url = '',
     this.preview,
-    required this.downloadMissingTracks,
-    this.summary,
-    this.errorMessage,
-    required this.resolvedCount,
+    this.download = true,
+    this.job,
+    this.activeImportId,
+    this.errorCode,
+    this.failure,
+    this.alreadyImported = const <api.AlreadyImportedPlaylist>[],
+    this.otherKind,
+    this.isConnectionLost = false,
   });
 
-  const SpotifyImportState.initial()
-    : phase = SpotifyImportPhase.idle,
-      url = '',
-      preview = null,
-      downloadMissingTracks = true,
-      summary = null,
-      errorMessage = null,
-      resolvedCount = 0;
+  const SpotifyImportState.initial() : this(phase: SpotifyImportPhase.idle);
 
   final SpotifyImportPhase phase;
   final String url;
-  final SpotifyImportPreview? preview;
+  final api.SpotifyImportPreview? preview;
 
-  /// Activado por defecto (`D-31`).
-  final bool downloadMissingTracks;
-  final SpotifyImportSummary? summary;
-  final String? errorMessage;
+  /// «Descargar»: activa por defecto si el usuario puede (D-31, D-282.4).
+  final bool download;
 
-  /// Pistas ya resueltas durante `importing`, para pintar el progreso.
-  final int resolvedCount;
+  /// Última lectura del trabajo en el servidor.
+  final api.SpotifyImport? job;
 
-  /// Copia con reemplazo de los campos que cambian en su sitio dentro de la
-  /// misma fase (`phase`, `downloadMissingTracks`, `resolvedCount`). Los
-  /// demás (`url`, `preview`, `summary`, `errorMessage`) solo cambian
-  /// construyendo un [SpotifyImportState] nuevo directamente en los
-  /// métodos de [ImportController], porque son nulos y `copyWith` con `??`
-  /// no podría limpiarlos (mismo convenio que `SessionState`).
+  /// Id de la importación creada. Sobrevive a «Continue in background»
+  /// (D-281.5): es lo que C5 usa para seguirla; sólo se borra al empezar de
+  /// cero.
+  final String? activeImportId;
+
+  /// Fallo de la vista previa o del `POST`.
+  final api.SpotifyImportErrorCode? errorCode;
+
+  /// Fallo de la importación ya creada (`failure_class`).
+  final api.SpotifyImportFailure? failure;
+
+  /// Copias existentes de este origen (D-282.3).
+  final List<api.AlreadyImportedPlaylist> alreadyImported;
+
+  /// Con [SpotifyImportPhase.otherKind]: álbum o canción.
+  final SpotifyLinkKind? otherKind;
+
+  /// El sondeo se rindió tras [importMaxPollFailures] fallos seguidos.
+  final bool isConnectionLost;
+
+  /// Copia que cambia los campos dados. `errorCode`, `failure` y `job` se
+  /// limpian con sus `clear…`, porque `??` no puede devolverlos a `null`.
   SpotifyImportState copyWith({
     SpotifyImportPhase? phase,
-    bool? downloadMissingTracks,
-    int? resolvedCount,
+    api.SpotifyImportPreview? preview,
+    bool? download,
+    api.SpotifyImport? job,
+    String? activeImportId,
+    api.SpotifyImportErrorCode? errorCode,
+    api.SpotifyImportFailure? failure,
+    List<api.AlreadyImportedPlaylist>? alreadyImported,
+    bool? isConnectionLost,
+    bool clearError = false,
   }) {
     return SpotifyImportState(
       phase: phase ?? this.phase,
       url: url,
-      preview: preview,
-      downloadMissingTracks:
-          downloadMissingTracks ?? this.downloadMissingTracks,
-      summary: summary,
-      errorMessage: errorMessage,
-      resolvedCount: resolvedCount ?? this.resolvedCount,
+      preview: preview ?? this.preview,
+      download: download ?? this.download,
+      job: job ?? this.job,
+      activeImportId: activeImportId ?? this.activeImportId,
+      errorCode: clearError ? null : errorCode ?? this.errorCode,
+      failure: clearError ? null : failure ?? this.failure,
+      alreadyImported: alreadyImported ?? this.alreadyImported,
+      otherKind: otherKind,
+      isConnectionLost: isConnectionLost ?? this.isConnectionLost,
     );
   }
 
   @override
-  bool operator ==(Object other) {
-    if (identical(this, other)) {
-      return true;
-    }
-    return other is SpotifyImportState &&
-        other.phase == phase &&
-        other.url == url &&
-        other.preview == preview &&
-        other.downloadMissingTracks == downloadMissingTracks &&
-        other.summary == summary &&
-        other.errorMessage == errorMessage &&
-        other.resolvedCount == resolvedCount;
-  }
-
-  @override
-  int get hashCode => Object.hash(
-    phase,
-    url,
-    preview,
-    downloadMissingTracks,
-    summary,
-    errorMessage,
-    resolvedCount,
-  );
-
-  @override
   String toString() =>
-      'SpotifyImportState(phase: $phase, resolvedCount: $resolvedCount)';
+      'SpotifyImportState(phase: $phase, activeImportId: $activeImportId)';
 }
 
 class ImportController extends Notifier<SpotifyImportState> {
-  /// Invalida cualquier paso de planificador todavía pendiente de un flujo
-  /// anterior (mismo patrón de generación que `playback_controller.dart`).
+  /// Invalida lo que sigue en vuelo (vista previa, `POST`, sondeo) cuando el
+  /// flujo cambia de rumbo. Mismo patrón que `playback_controller.dart`.
   int _generation = 0;
+  int _pollFailures = 0;
 
   @override
   SpotifyImportState build() => const SpotifyImportState.initial();
 
-  /// `submitUrl` → `fetching` → `preview`.
-  void submitUrl(String url) {
-    if (!isSpotifyLink(url)) {
-      // La pantalla ya avisa antes de llegar aquí; esto solo impide que el
-      // flujo arranque con una cadena cualquiera. Cuando exista servidor,
-      // será él quien descargue esa URL.
+  bool _isCurrent(int generation) => ref.mounted && generation == _generation;
+
+  api.SpotifyImportsRepository get _repository =>
+      ref.read(api.spotifyImportsRepositoryProvider);
+
+  String? get _baseUrl => ref.read(sessionControllerProvider).server?.url;
+
+  /// Pide la vista previa. Un enlace de álbum o canción no pasa por aquí: se
+  /// deja en [SpotifyImportPhase.otherKind] (flujo de C7/C8).
+  Future<void> start(String url) async {
+    final SpotifyLink? link = parseSpotifyLink(url);
+    if (link == null) {
+      // La pantalla ya avisa antes de llegar aquí.
       return;
     }
-    _generation++;
-    final int myGeneration = _generation;
-
-    state = SpotifyImportState(
-      phase: SpotifyImportPhase.fetching,
-      url: url,
-      downloadMissingTracks: state.downloadMissingTracks,
-      resolvedCount: 0,
-    );
-
-    final ImportScheduler schedule = ref.read(importSchedulerProvider);
-    schedule(importFetchDelay, () => _onFetched(myGeneration, url));
-  }
-
-  void _onFetched(int myGeneration, String url) {
-    if (myGeneration != _generation) {
-      return;
-    }
-    state = SpotifyImportState(
-      phase: SpotifyImportPhase.preview,
-      url: url,
-      preview: mock_spotify_import.sampleImportPreview.copyWith(sourceUrl: url),
-      downloadMissingTracks: state.downloadMissingTracks,
-      resolvedCount: 0,
-    );
-  }
-
-  /// Activa o desactiva "Download missing tracks" (`D-31`: activado por
-  /// defecto, pero desmarcable).
-  void setDownloadMissingTracks(bool value) {
-    state = state.copyWith(downloadMissingTracks: value);
-  }
-
-  /// `preview` → `importing` con progreso simulado → `done` con el resumen.
-  void confirmImport() {
-    final SpotifyImportPreview? preview = state.preview;
-    if (state.phase != SpotifyImportPhase.preview || preview == null) {
-      return;
-    }
-    _generation++;
-    final int myGeneration = _generation;
-    state = state.copyWith(
-      phase: SpotifyImportPhase.importing,
-      resolvedCount: 0,
-    );
-    _scheduleImportTick(myGeneration, preview);
-  }
-
-  void _scheduleImportTick(int myGeneration, SpotifyImportPreview preview) {
-    final ImportScheduler schedule = ref.read(importSchedulerProvider);
-    schedule(
-      importTrackResolutionDelay,
-      () => _onImportTick(myGeneration, preview),
-    );
-  }
-
-  void _onImportTick(int myGeneration, SpotifyImportPreview preview) {
-    if (myGeneration != _generation) {
-      return;
-    }
-    final int nextResolved = state.resolvedCount + 1;
-    if (nextResolved >= preview.trackCount) {
+    final int generation = ++_generation;
+    if (link.kind != SpotifyLinkKind.playlist) {
       state = SpotifyImportState(
-        phase: SpotifyImportPhase.done,
-        url: state.url,
-        preview: preview,
-        downloadMissingTracks: state.downloadMissingTracks,
-        summary: _buildSummary(),
-        resolvedCount: preview.trackCount,
+        phase: SpotifyImportPhase.otherKind,
+        url: url,
+        otherKind: link.kind,
       );
       return;
     }
-    state = state.copyWith(resolvedCount: nextResolved);
-    _scheduleImportTick(myGeneration, preview);
-  }
+    state = SpotifyImportState(phase: SpotifyImportPhase.fetching, url: url);
 
-  /// El resumen base (`mock_spotify_import.partialImportSummaryWithFailures`)
-  /// asume que las pistas que faltan se descargan. Si el usuario desmarcó
-  /// "Download missing tracks" (`D-31`), esas pistas se quedan `pending` en
-  /// vez de `downloaded`: nunca se finge una descarga que no se pidió.
-  SpotifyImportSummary _buildSummary() {
-    const SpotifyImportSummary base =
-        mock_spotify_import.partialImportSummaryWithFailures;
-    if (state.downloadMissingTracks) {
-      return base;
+    final String? baseUrl = _baseUrl;
+    if (baseUrl == null) {
+      _failRequest(api.SpotifyImportErrorCode.network);
+      return;
     }
-    return SpotifyImportSummary(
-      found: base.found,
-      downloaded: 0,
-      alreadyPresent: base.alreadyPresent,
-      pending: base.pending + base.downloaded,
-      needsPick: base.needsPick,
-      failed: base.failed,
-    );
+    final api.SpotifyImportResult<api.SpotifyImportPreview> result =
+        await _repository.preview(baseUrl: baseUrl, url: url);
+    if (!_isCurrent(generation)) {
+      return;
+    }
+    switch (result) {
+      case api.SpotifyImportSuccess(:final value):
+        state = SpotifyImportState(
+          phase: SpotifyImportPhase.preview,
+          url: url,
+          preview: value,
+          download: value.canDownload,
+          alreadyImported: value.alreadyImported,
+        );
+      case api.SpotifyImportFailureResult(:final code, :final wrongKind):
+        if (code == api.SpotifyImportErrorCode.wrongKind) {
+          state = SpotifyImportState(
+            phase: SpotifyImportPhase.otherKind,
+            url: url,
+            otherKind: wrongKind == 'track'
+                ? SpotifyLinkKind.track
+                : SpotifyLinkKind.album,
+          );
+          return;
+        }
+        _failRequest(code);
+    }
   }
 
-  /// Aborta el flujo en curso (desde `fetching`, `preview` o `importing`) y
-  /// vuelve a `idle`, invalidando cualquier paso planificado pendiente.
-  void cancel() => _resetToIdle();
+  /// Activa o desactiva «Download». Sin permiso no hace nada: el servidor lo
+  /// rechazaría con 403 (D-282.4).
+  void setDownload(bool value) {
+    final api.SpotifyImportPreview? preview = state.preview;
+    if (preview == null || !preview.canDownload) {
+      return;
+    }
+    state = state.copyWith(download: value);
+  }
 
-  /// Limpia un flujo ya terminado (`done` o `providerUnavailable`) para
-  /// poder empezar de cero. Mismo resultado que [cancel]: la diferencia es
-  /// solo desde qué punto del flujo se llama.
-  void reset() => _resetToIdle();
+  /// `preview` → `starting` (al instante) → `importing`. Si el `POST` falla,
+  /// vuelve a la vista previa con el error a la vista (R3, R4).
+  Future<void> confirm({bool allowDuplicate = false}) async {
+    final api.SpotifyImportPreview? preview = state.preview;
+    if (state.phase != SpotifyImportPhase.preview || preview == null) {
+      return;
+    }
+    final int generation = ++_generation;
+    state = state.copyWith(
+      phase: SpotifyImportPhase.starting,
+      clearError: true,
+    );
 
-  void _resetToIdle() {
+    final String? baseUrl = _baseUrl;
+    if (baseUrl == null) {
+      _backToPreview(api.SpotifyImportErrorCode.network);
+      return;
+    }
+    final api.SpotifyImportResult<api.SpotifyImport> result = await _repository
+        .create(
+          baseUrl: baseUrl,
+          url: state.url,
+          download: state.download && preview.canDownload,
+          allowDuplicate: allowDuplicate,
+        );
+    if (!_isCurrent(generation)) {
+      return;
+    }
+    switch (result) {
+      case api.SpotifyImportSuccess(:final value):
+        _pollFailures = 0;
+        _apply(value, generation);
+      case api.SpotifyImportFailureResult(:final code, :final alreadyImported):
+        _backToPreview(
+          code,
+          alreadyImported: code == api.SpotifyImportErrorCode.alreadyImported
+              ? alreadyImported
+              : null,
+        );
+    }
+  }
+
+  /// Vuelve a empezar tras un fallo, desde la vista previa.
+  Future<void> retry() => start(state.url);
+
+  /// Un sondeo inmediato tras perder la conexión.
+  void refresh() {
+    final String? importId = state.activeImportId;
+    if (importId == null || state.phase != SpotifyImportPhase.importing) {
+      return;
+    }
+    _pollFailures = 0;
+    state = state.copyWith(isConnectionLost: false);
+    unawaited(_poll(_generation));
+  }
+
+  /// «Continue in background» (D-281.5): suelta la pantalla y **deja la
+  /// importación corriendo en el servidor**. No cancela nada: conserva el id
+  /// para que C5 la siga desde la cabecera y Descargas.
+  void continueInBackground() {
     _generation++;
     state = SpotifyImportState(
       phase: SpotifyImportPhase.idle,
-      url: '',
-      downloadMissingTracks: state.downloadMissingTracks,
-      resolvedCount: 0,
+      activeImportId: state.activeImportId,
     );
+  }
+
+  /// Sale de la pantalla (atrás o cierre): sólo para el sondeo y lo que
+  /// siga en vuelo. La importación creada sigue en el servidor.
+  void stopWatching() => _generation++;
+
+  /// Abandona lo que aún no se creó (vista previa o lectura) y vuelve al
+  /// formulario.
+  void cancel() => _reset();
+
+  /// Limpia un flujo terminado para poder empezar de cero.
+  void reset() => _reset();
+
+  void _reset() {
+    _generation++;
+    state = const SpotifyImportState.initial();
+  }
+
+  void _failRequest(api.SpotifyImportErrorCode code) {
+    state = SpotifyImportState(
+      phase: SpotifyImportPhase.failed,
+      url: state.url,
+      errorCode: code,
+    );
+  }
+
+  void _backToPreview(
+    api.SpotifyImportErrorCode code, {
+    List<api.AlreadyImportedPlaylist>? alreadyImported,
+  }) {
+    state = state.copyWith(
+      phase: SpotifyImportPhase.preview,
+      errorCode: code,
+      alreadyImported: alreadyImported,
+    );
+  }
+
+  /// Vuelca una lectura del trabajo al estado y, si sigue activo, planifica
+  /// la siguiente.
+  void _apply(api.SpotifyImport job, int generation) {
+    state = state.copyWith(
+      phase: switch (job.state) {
+        api.SpotifyImportState.reading ||
+        api.SpotifyImportState.resolving => SpotifyImportPhase.importing,
+        api.SpotifyImportState.finished => SpotifyImportPhase.done,
+        api.SpotifyImportState.failed => SpotifyImportPhase.failed,
+      },
+      job: job,
+      activeImportId: job.id,
+      failure: job.failureClass,
+      clearError: job.failureClass == null,
+    );
+    if (job.state.isActive) {
+      _schedulePoll(generation);
+    }
+  }
+
+  void _schedulePoll(int generation) {
+    ref.read(importSchedulerProvider)(
+      importPollInterval,
+      () => unawaited(_poll(generation)),
+    );
+  }
+
+  Future<void> _poll(int generation) async {
+    final String? importId = state.activeImportId;
+    final String? baseUrl = _baseUrl;
+    if (!_isCurrent(generation) || importId == null || baseUrl == null) {
+      return;
+    }
+    final api.SpotifyImportResult<api.SpotifyImport> result = await _repository
+        .get(baseUrl: baseUrl, importId: importId);
+    if (!_isCurrent(generation)) {
+      return;
+    }
+    switch (result) {
+      case api.SpotifyImportSuccess(:final value):
+        _pollFailures = 0;
+        _apply(value, generation);
+      case api.SpotifyImportFailureResult():
+        _pollFailures++;
+        if (_pollFailures >= importMaxPollFailures) {
+          state = state.copyWith(isConnectionLost: true);
+          return;
+        }
+        _schedulePoll(generation);
+    }
   }
 }
 

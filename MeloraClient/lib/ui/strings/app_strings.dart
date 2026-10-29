@@ -1160,33 +1160,110 @@ abstract final class AppStrings {
   // ---------------------------------------------------------------------
 
   static const String spotifyImportTitle = 'Import from Spotify';
-  static const String spotifyImportUrlLabel = 'Playlist link';
+  static const String spotifyImportUrlLabel = 'Spotify link';
   static const String spotifyImportUrlHint = 'open.spotify.com/playlist/…';
   static const String spotifyImportUrlInvalid =
-      'That does not look like a Spotify playlist link';
+      'That does not look like a Spotify link';
   static const String spotifyImportLead =
       'Melora copies the playlist into your library and fetches any songs '
       'that are not on your server yet. It is a one-off copy, not a sync.';
-  static const String spotifyImportDownloadMissing = 'Download missing tracks';
+  static const String spotifyImportDownloadMissing = 'Download missing songs';
+  static const String spotifyImportDownloadForbidden =
+      'Your account cannot download songs. The playlist will still be '
+      'imported.';
   static const String spotifyImportFetch = 'Look up playlist';
   static const String spotifyImportConfirm = 'Import playlist';
+  static const String spotifyImportStarting = 'Starting…';
+  static const String spotifyImportTryAgain = 'Try again';
+  static const String spotifyImportReading = 'Reading from Spotify…';
+  static String spotifyImportFindingSongs(int done, int total) =>
+      'Finding songs · $done of $total';
+  static const String spotifyImportContinueInBackground =
+      'Continue in background';
+  static const String spotifyImportBackgroundHint =
+      'The import keeps running on your server if you leave.';
+  static const String spotifyImportOpenPlaylist = 'Open playlist';
+  static String spotifyImportReviewPicks(int count) =>
+      count == 1 ? 'Review 1 pick' : 'Review $count picks';
+  static const String spotifyImportDone = 'Import finished';
+  static const String spotifyImportConnectionLost =
+      'Lost contact with your server. The import keeps running there.';
+  static const String spotifyImportCheckAgain = 'Check again';
+  static const String spotifyImportByOwner = 'by';
 
-  /// `D-40`: cuando el proveedor se rompe, se dice. Nunca una playlist
-  /// incompleta presentada como si la importación hubiera ido bien.
-  static const String spotifyImportUnavailable =
-      'Importing from Spotify is temporarily unavailable';
+  // Avisos de la vista previa (§4.2).
+  static const String spotifyImportMixTitle = 'Personalized mix';
+  static const String spotifyImportMixMessage =
+      'Spotify makes this mix for each listener. You\'ll get the generic '
+      'version, not yours.';
+  static const String spotifyImportTruncatedTitle = 'Name or description cut';
+  static const String spotifyImportTruncatedMessage =
+      'Long names and descriptions are shortened when imported.';
+  static const String spotifyImportSkippedTitle = 'Some items are skipped';
+  static const String spotifyImportSkippedMessage =
+      'Local files and podcast episodes aren\'t imported.';
+  static String spotifyImportSkippedCounts(int local, int episodes) {
+    final List<String> parts = <String>[
+      if (local > 0) (local == 1 ? '1 local file' : '$local local files'),
+      if (episodes > 0) (episodes == 1 ? '1 episode' : '$episodes episodes'),
+    ];
+    return 'At least ${parts.join(' and ')} will be left out.';
+  }
 
-  static String spotifyImportResolving(int resolved, int total) =>
-      'Resolving $resolved of $total tracks against YouTube Music…';
-  static const String spotifyImportSummaryTitle = 'Import summary';
+  static const String spotifyImportAlreadyTitle = 'You already imported this';
+  static const String spotifyImportAlreadyMessage =
+      'Pick what to do when you import.';
+  static const String spotifyImportAlreadySheetTitle = 'Already imported';
+  static const String spotifyImportAlreadySheetSubtitle =
+      'This Spotify playlist is already in your library.';
+  static const String spotifyImportOpenIt = 'Open it';
+  static const String spotifyImportAnotherCopy = 'Import another copy';
+
+  // Enlaces de álbum o canción: su flujo llega con C7/C8 (§4.5).
+  static const String spotifyImportAlbumLaterTitle = 'Album links';
+  static const String spotifyImportTrackLaterTitle = 'Song links';
+  static const String spotifyImportOtherKindMessage =
+      'Importing albums and songs from a Spotify link is coming soon. '
+      'Paste a playlist link for now.';
+
+  // Resumen (D-30).
   static const String spotifyImportFound = 'Found';
   static const String spotifyImportDownloaded = 'Downloaded';
   static const String spotifyImportAlreadyPresent = 'Already on your server';
   static const String spotifyImportPending = 'Pending';
   static const String spotifyImportNeedsPick = 'Needs your pick';
+  static const String spotifyImportNotFound = 'Not found';
   static const String spotifyImportFailed = 'Failed';
-  static const String spotifyImportProviderUnavailable =
-      'The import service is unavailable right now. Try again later';
+
+  // Errores (§1.4 y §1.8).
+  static const String spotifyImportErrorTitle = 'Import failed';
+  static const String spotifyImportNotFoundMessage =
+      'We couldn\'t find that playlist, or it isn\'t public.';
+  static const String spotifyImportUnavailable =
+      'Importing from Spotify is temporarily unavailable.';
+  static const String spotifyImportIncomplete =
+      'Spotify stopped answering halfway. Nothing was imported — try again.';
+  static const String spotifyImportRateLimited =
+      'Spotify is limiting requests. Try again in a few minutes.';
+  static const String spotifyImportUpstreamTimeout =
+      'Spotify isn\'t responding. Try again.';
+  static const String spotifyImportTooLarge =
+      'This playlist has more than 10,000 songs.';
+  static const String spotifyImportInterrupted =
+      'The import was interrupted. Try again.';
+  static const String spotifyImportTooManyRequests =
+      'Too many requests. Wait a moment and try again.';
+  static const String spotifyImportTooManyActive =
+      'You already have imports running. Wait for one to finish.';
+  static const String spotifyImportForbidden =
+      'Your account cannot download songs. Turn off the download option '
+      'and try again.';
+  static const String spotifyImportPlaylistLimit =
+      'You have reached the maximum number of playlists.';
+  static const String spotifyImportNetwork =
+      'Couldn\'t reach your Melora server. Check the connection and try again.';
+  static const String spotifyImportUnexpected =
+      'Something went wrong. Try again.';
 
   // ---------------------------------------------------------------------
   // 26. Administración.

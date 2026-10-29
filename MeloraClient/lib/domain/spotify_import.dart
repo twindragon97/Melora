@@ -64,195 +64,29 @@ SpotifyLink? parseSpotifyLink(String value) {
 
 bool isSpotifyLink(String value) => parseSpotifyLink(value) != null;
 
-/// Fase del flujo de importación desde una URL de Spotify.
+/// Fase de la pantalla de importación de una playlist (spec M20 §4.2).
 enum SpotifyImportPhase {
+  /// Formulario para pegar el enlace.
   idle,
+
+  /// Leyendo la vista previa.
   fetching,
+
+  /// Vista previa lista; el usuario decide.
   preview,
+
+  /// `POST` en vuelo: el botón ya dice «Starting…».
+  starting,
+
+  /// El servidor lee de Spotify y resuelve las canciones.
   importing,
+
+  /// Importación terminada (con o sin canciones por elegir).
   done,
-  providerUnavailable,
-}
 
-/// Una pista tal y como la reporta Spotify en la vista previa, antes de
-/// cruzarla con el catálogo de Melora. No es un [Track] del dominio: eso
-/// solo existe una vez que la pista se resuelve contra el catálogo.
-class SpotifyImportTrackPreview {
-  const SpotifyImportTrackPreview({
-    required this.title,
-    required this.artistName,
-  });
+  /// La vista previa o la importación fallaron; se ofrece «Try again».
+  failed,
 
-  final String title;
-  final String artistName;
-
-  SpotifyImportTrackPreview copyWith({String? title, String? artistName}) {
-    return SpotifyImportTrackPreview(
-      title: title ?? this.title,
-      artistName: artistName ?? this.artistName,
-    );
-  }
-
-  @override
-  bool operator ==(Object other) {
-    if (identical(this, other)) {
-      return true;
-    }
-    return other is SpotifyImportTrackPreview &&
-        other.title == title &&
-        other.artistName == artistName;
-  }
-
-  @override
-  int get hashCode => Object.hash(title, artistName);
-
-  @override
-  String toString() =>
-      'SpotifyImportTrackPreview(title: $title, artistName: $artistName)';
-}
-
-/// Vista previa de una playlist de Spotify antes de importarla.
-class SpotifyImportPreview {
-  const SpotifyImportPreview({
-    required this.sourceUrl,
-    required this.playlistName,
-    this.ownerName,
-    required this.trackCount,
-    this.artworkId,
-    required this.tracks,
-  });
-
-  final String sourceUrl;
-  final String playlistName;
-
-  /// Spotify no siempre lo da (D-53).
-  final String? ownerName;
-  final int trackCount;
-  final String? artworkId;
-  final List<SpotifyImportTrackPreview> tracks;
-
-  SpotifyImportPreview copyWith({
-    String? sourceUrl,
-    String? playlistName,
-    String? ownerName,
-    int? trackCount,
-    String? artworkId,
-    List<SpotifyImportTrackPreview>? tracks,
-  }) {
-    return SpotifyImportPreview(
-      sourceUrl: sourceUrl ?? this.sourceUrl,
-      playlistName: playlistName ?? this.playlistName,
-      ownerName: ownerName ?? this.ownerName,
-      trackCount: trackCount ?? this.trackCount,
-      artworkId: artworkId ?? this.artworkId,
-      tracks: tracks ?? this.tracks,
-    );
-  }
-
-  @override
-  bool operator ==(Object other) {
-    if (identical(this, other)) {
-      return true;
-    }
-    return other is SpotifyImportPreview &&
-        other.sourceUrl == sourceUrl &&
-        other.playlistName == playlistName &&
-        other.ownerName == ownerName &&
-        other.trackCount == trackCount &&
-        other.artworkId == artworkId &&
-        _listEquals(other.tracks, tracks);
-  }
-
-  @override
-  int get hashCode => Object.hash(
-    sourceUrl,
-    playlistName,
-    ownerName,
-    trackCount,
-    artworkId,
-    Object.hashAll(tracks),
-  );
-
-  @override
-  String toString() =>
-      'SpotifyImportPreview(playlistName: $playlistName, '
-      'trackCount: $trackCount)';
-}
-
-/// Resumen final de una importación (`D-30`).
-class SpotifyImportSummary {
-  const SpotifyImportSummary({
-    required this.found,
-    required this.downloaded,
-    required this.alreadyPresent,
-    required this.pending,
-    required this.needsPick,
-    required this.failed,
-  });
-
-  final int found;
-  final int downloaded;
-  final int alreadyPresent;
-  final int pending;
-  final int needsPick;
-  final int failed;
-
-  SpotifyImportSummary copyWith({
-    int? found,
-    int? downloaded,
-    int? alreadyPresent,
-    int? pending,
-    int? needsPick,
-    int? failed,
-  }) {
-    return SpotifyImportSummary(
-      found: found ?? this.found,
-      downloaded: downloaded ?? this.downloaded,
-      alreadyPresent: alreadyPresent ?? this.alreadyPresent,
-      pending: pending ?? this.pending,
-      needsPick: needsPick ?? this.needsPick,
-      failed: failed ?? this.failed,
-    );
-  }
-
-  @override
-  bool operator ==(Object other) {
-    if (identical(this, other)) {
-      return true;
-    }
-    return other is SpotifyImportSummary &&
-        other.found == found &&
-        other.downloaded == downloaded &&
-        other.alreadyPresent == alreadyPresent &&
-        other.pending == pending &&
-        other.needsPick == needsPick &&
-        other.failed == failed;
-  }
-
-  @override
-  int get hashCode => Object.hash(
-    found,
-    downloaded,
-    alreadyPresent,
-    pending,
-    needsPick,
-    failed,
-  );
-
-  @override
-  String toString() =>
-      'SpotifyImportSummary(found: $found, '
-      'downloaded: $downloaded, failed: $failed)';
-}
-
-bool _listEquals<T>(List<T> a, List<T> b) {
-  if (a.length != b.length) {
-    return false;
-  }
-  for (int i = 0; i < a.length; i++) {
-    if (a[i] != b[i]) {
-      return false;
-    }
-  }
-  return true;
+  /// El enlace es de un álbum o una canción: flujo de C7/C8 (spec §4.5).
+  otherKind,
 }
