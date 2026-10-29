@@ -69,4 +69,8 @@ USER_SCOPED_TABLES: dict[str, str] = {
     "bulk_download_request": "user_id",
     # M19 S1a (ADR-0027 §2): el contador de versión de las descargas de un usuario.
     "user_download_version": "user_id",
+    # M21 S3 (ADR-0033 punto 4): el vínculo con Last.fm y la vinculación en curso son
+    # del usuario. Llevan su `sk` y su token cifrados: borrar al usuario los borra.
+    "lastfm_link": "user_id",
+    "lastfm_link_pending": "user_id",
 }

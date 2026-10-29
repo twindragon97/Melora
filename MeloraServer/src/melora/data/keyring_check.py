@@ -71,3 +71,30 @@ async def verify_or_record_check_value(database_url: str, keyring: Keyring) -> N
             "arranca (D-91): restaure el llavero que corresponde a esta base de "
             "datos desde la copia del operador."
         )
+
+
+#: Todo lo que depende de una versión de la clave maestra. Un backup restaurado sin
+#: llavero y sin tombstones generaría una clave nueva en silencio y dejaría
+#: indescifrables las `sk` y los tokens de Last.fm (ADR-0033 punto 3, D-91): por eso
+#: las dos tablas de M21 entran aquí. Añadir otra tabla cifrada = añadir su `SELECT`.
+_VERSIONS_IN_USE_SQL = text(
+    "SELECT digest_key_version FROM user_tombstone "
+    "UNION SELECT session_key_key_version FROM lastfm_link "
+    "UNION SELECT token_key_version FROM lastfm_link_pending WHERE token_key_version IS NOT NULL"
+)
+
+
+async def read_key_versions_in_use(database_url: str) -> frozenset[int]:
+    """Las versiones de la clave maestra de las que depende ya algún dato guardado.
+
+    Es la señal que `load_keyring` necesita para distinguir un primer arranque de un
+    llavero perdido. Un fallo de la base **propaga**: un conjunto vacío por una base
+    caída significaría «es seguro generar una clave nueva».
+    """
+    engine = create_async_engine(database_url, poolclass=NullPool, hide_parameters=True)
+    try:
+        async with engine.connect() as connection:
+            result = await connection.execute(_VERSIONS_IN_USE_SQL)
+            return frozenset(row[0] for row in result)
+    finally:
+        await engine.dispose()

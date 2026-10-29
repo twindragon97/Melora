@@ -236,8 +236,7 @@ def _delete_user(settings: Settings, args: argparse.Namespace) -> int:
     Nunca imprime el identificador de la cuenta: solo el seudónimo, que es lo
     único que queda de ella en el rastro.
     """
-    from melora.audit.tombstone import read_tombstone_key_versions
-    from melora.data.keyring_check import verify_or_record_check_value
+    from melora.data.keyring_check import read_key_versions_in_use, verify_or_record_check_value
     from melora.identity.user_deletion import UserDeletionError, delete_user
     from melora.platform.config import load_keyring_settings
     from melora.platform.keyring import load_keyring
@@ -262,7 +261,7 @@ def _delete_user(settings: Settings, args: argparse.Namespace) -> int:
         keyring = load_keyring(
             load_keyring_settings(),
             read_versions_in_use=lambda: asyncio.run(
-                read_tombstone_key_versions(settings.owner_database_url)
+                read_key_versions_in_use(settings.owner_database_url)
             ),
         )
         # Que sea la misma clave, no solo una clave (SEC-F4). Importa aqui

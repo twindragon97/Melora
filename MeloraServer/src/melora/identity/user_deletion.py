@@ -94,12 +94,13 @@ _COUNT_OTHER_OWNERS_SQL = text(
 async def _delete_private_state(connection: AsyncConnection, user_id: uuid.UUID) -> None:
     """Borra lo que hoy cuenta como estado privado del usuario.
 
-    Hoy son las sesiones y las excepciones de permisos
-    (`USER_SCOPED_TABLES`); los refresh tokens se van por la cascada
-    `session -> refresh_token`. No hay biblioteca, playlists ni Last.fm todavía,
-    así que no hay nada más que borrar. La lista completa que hereda M24a es la
-    de D-24; como este recorrido sale del registro, una tabla de usuario que se
-    declare allí se borra aquí sin tocar este código.
+    Es lo que declara `USER_SCOPED_TABLES`: sesiones, excepciones de permisos,
+    biblioteca, descargas y, desde M21, el vínculo con Last.fm y su vinculación en
+    curso (`lastfm_link`, `lastfm_link_pending`: la `sk` y el token cifrados se van
+    con el usuario). Los refresh tokens se van por la cascada
+    `session -> refresh_token`. La lista completa es la de D-24; como este recorrido
+    sale del registro, una tabla de usuario que se declare allí se borra aquí sin
+    tocar este código.
 
     Los nombres de tabla y columna salen del registro, una constante del
     código; ningún valor de fuera llega a las sentencias.

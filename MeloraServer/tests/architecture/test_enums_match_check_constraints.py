@@ -63,6 +63,7 @@ from melora.acquisition.models import (
     SchedulerOutcome,
 )
 from melora.media.artwork_models import ArtworkKind, ArtworkPersistence, ArtworkState
+from melora.identity.lastfm_models import LastFmLinkStatus, LastFmPendingOutcome
 from melora.library.models import PlaylistImportFailure, PlaylistImportState
 from melora.playback.models import ListenContextKind
 from melora.matching.models import (
@@ -117,6 +118,9 @@ _PINNED = (
     # M20 S1. Importar de Spotify (`0042`).
     (PlaylistImportState, "_PLAYLIST_IMPORT_STATES"),
     (PlaylistImportFailure, "_PLAYLIST_IMPORT_FAILURES"),
+    # M21 S3. Vincular Last.fm (`0044`).
+    (LastFmLinkStatus, "_LASTFM_LINK_STATUSES"),
+    (LastFmPendingOutcome, "_LASTFM_PENDING_OUTCOMES"),
 )
 
 

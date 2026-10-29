@@ -27,9 +27,8 @@ import uvicorn
 import uvicorn.config
 from sqlalchemy.exc import SQLAlchemyError
 
-from melora.data.keyring_check import verify_or_record_check_value
 from melora.data.migrate import apply_migrations
-from melora.audit.tombstone import read_tombstone_key_versions
+from melora.data.keyring_check import read_key_versions_in_use, verify_or_record_check_value
 from melora.identity.bootstrap import bootstrap_owner
 from melora.interfaces.http.app import create_app
 from melora.platform.config import load_keyring_settings
@@ -255,7 +254,7 @@ async def _load_keyring_or_fail(settings: Settings) -> None:
     # "seguro generar una clave nueva", y eso no puede deducirse de una base que
     # no responde.
     try:
-        versions_in_use = await read_tombstone_key_versions(settings.owner_database_url)
+        versions_in_use = await read_key_versions_in_use(settings.owner_database_url)
     except (OSError, SQLAlchemyError) as exc:
         raise DatabaseUnavailableError(str(exc)) from exc
 
