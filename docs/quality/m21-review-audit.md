@@ -31,3 +31,18 @@ correctos; `url_launcher` sólo abre `https://www.last.fm/` con host exacto.
 | C-8 | cliente | Doble lectura inicial | Aceptado (inocuo) |
 | A-3h | auditoría | Oráculo de tiempo del *callback* con keep-alive | Aceptado: tokens aleatorios de 32 caracteres |
 | S-nota | revisión | Diseño alternativo con arrendamiento (`claimed_until`) para no retener la conexión | Anotado; no se cambia en M21 |
+
+## Segunda ronda (arreglos `976f4d8e..6465a857`)
+
+**Revisión (code-reviewer): PASS.** Los 13 hallazgos de la primera ronda quedan cerrados; dos menores y cuatro notas.
+**Auditoría (security-auditor): PASS**, sin vulnerabilidades; tres de severidad baja (disponibilidad). El `cb` sólo sale
+de `MELORA_PUBLIC_URL` validada por el operador; el conflicto D-288.6 no revela al otro usuario y `LastFmLinkIntegrityError`
+ya no lleva el DETAIL de PostgreSQL.
+
+| Id | Origen | Hallazgo | Decisión |
+|---|---|---|---|
+| R2-1 / L3 | ambos | Pendiente indescifrable: el worker lo reintenta cada 5 s durante 1 h; el estado guardado no coincide con el pintado | **Arreglar** (SF3a): `confirm_pending` cierra con `provider_error` |
+| L1 / R2-n4,n5 | ambos | El tope de 12 s del cliente empieza tras las cabeceras: con Last.fm lento, `wait_for` vence, el hilo acaba bien y la `sk` se pierde; el usuario debe reiniciar | **Arreglar** (SF3b): tope total desde antes de la conexión, con margen bajo 15 s; corregir el comentario |
+| L2 / R2-n3 | ambos | La plaza del semáforo se libera al cancelar, no al acabar el hilo: más de 4 hilos con Last.fm colgado | **Arreglar** (SF3b): liberar al terminar el hilo |
+| R2-2 | revisión | «Manage apps» no cierra la hoja: el aviso y «Copy link» quedan tapados | **Arreglar** (CF3) |
+| R2-n6 | revisión | El respaldo compara `expiresAt` con el reloj del cliente | Aceptado: sólo con desfase de reloj y canal caído; se recupera al volver al primer plano |
