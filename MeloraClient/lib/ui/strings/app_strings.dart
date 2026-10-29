@@ -431,6 +431,20 @@ abstract final class AppStrings {
   static const String playlistImportedFromSpotify = 'Imported from Spotify';
   static const String playlistOriginLinkCopied = 'Spotify link copied';
   static String playlistPendingCount(int count) => '$count pending';
+
+  /// M20 C5 (m20 §4.2): avisos de una importación en segundo plano.
+  static String importFinishedToast(String name) =>
+      name.isEmpty ? 'Import finished' : 'Import finished · $name';
+  static String importFailedToast(String name) =>
+      name.isEmpty ? 'Import failed' : 'Import failed · $name';
+  static const String importOpenPlaylist = 'Open playlist';
+  static const String importTryAgain = 'Try again';
+
+  /// Cabecera de la playlist mientras se importa (m20 §4.4).
+  static const String importHeaderReading = 'Reading from Spotify…';
+  static String importHeaderFinding(int done, int total) =>
+      'Finding songs · $done of $total';
+  static const String importHeaderFindingUnknown = 'Finding songs…';
   static const String unresolvedLookingForIt = 'Looking for it…';
   static const String unresolvedNeedsPick = 'Needs your pick';
   static const String unresolvedNotFound = 'Not found';

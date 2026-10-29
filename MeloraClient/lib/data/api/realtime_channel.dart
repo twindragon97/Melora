@@ -465,6 +465,7 @@ class RealtimeChannel {
       case DownloadsChangedEvent():
       case DownloadProgressEvent():
       case ArtworkChangedEvent():
+      case PlaylistImportChangedEvent():
         _events.add(event);
     }
     return true;

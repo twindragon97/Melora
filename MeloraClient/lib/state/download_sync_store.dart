@@ -222,6 +222,7 @@ class DownloadSyncStore extends Notifier<DownloadSyncState> {
           etaS: event.etaS,
         );
       case ArtworkChangedEvent():
+      case PlaylistImportChangedEvent():
       case RealtimeHello():
       case ReauthorizeRequiredEvent():
       case StreamClosingEvent():

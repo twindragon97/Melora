@@ -126,6 +126,11 @@ class ImportController extends Notifier<SpotifyImportState> {
   /// flujo cambia de rumbo. Mismo patrón que `playback_controller.dart`.
   int _generation = 0;
   int _pollFailures = 0;
+  bool _isScreenOpen = false;
+
+  /// La pantalla de progreso está mirando esta importación: el aviso de
+  /// «terminada» sobra (m20 §4.2).
+  bool get isScreenOpen => _isScreenOpen;
 
   @override
   SpotifyImportState build() => const SpotifyImportState.initial();
@@ -146,6 +151,7 @@ class ImportController extends Notifier<SpotifyImportState> {
       return;
     }
     final int generation = ++_generation;
+    _isScreenOpen = true;
     if (link.kind != SpotifyLinkKind.playlist) {
       state = SpotifyImportState(
         phase: SpotifyImportPhase.otherKind,
@@ -208,6 +214,7 @@ class ImportController extends Notifier<SpotifyImportState> {
       return;
     }
     final int generation = ++_generation;
+    _isScreenOpen = true;
     state = state.copyWith(
       phase: SpotifyImportPhase.starting,
       clearError: true,
@@ -261,6 +268,7 @@ class ImportController extends Notifier<SpotifyImportState> {
   /// para que C5 la siga desde la cabecera y Descargas.
   void continueInBackground() {
     _generation++;
+    _isScreenOpen = false;
     state = SpotifyImportState(
       phase: SpotifyImportPhase.idle,
       activeImportId: state.activeImportId,
@@ -269,7 +277,10 @@ class ImportController extends Notifier<SpotifyImportState> {
 
   /// Sale de la pantalla (atrás o cierre): sólo para el sondeo y lo que
   /// siga en vuelo. La importación creada sigue en el servidor.
-  void stopWatching() => _generation++;
+  void stopWatching() {
+    _generation++;
+    _isScreenOpen = false;
+  }
 
   /// Abandona lo que aún no se creó (vista previa o lectura) y vuelve al
   /// formulario.
@@ -280,6 +291,7 @@ class ImportController extends Notifier<SpotifyImportState> {
 
   void _reset() {
     _generation++;
+    _isScreenOpen = false;
     state = const SpotifyImportState.initial();
   }
 

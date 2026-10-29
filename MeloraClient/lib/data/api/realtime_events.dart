@@ -115,6 +115,23 @@ class ArtworkChangedEvent extends RealtimeEvent {
   final List<ServerArtwork> items;
 }
 
+/// `playlist_import.changed` (m20 §1.9). Sólo **avisa**: no lleva datos de
+/// progreso; el cliente relee `GET /me/spotify-imports/{id}`.
+class PlaylistImportChangedEvent extends RealtimeEvent {
+  const PlaylistImportChangedEvent({
+    required this.importId,
+    required this.playlistId,
+    required this.state,
+  });
+
+  final String importId;
+  final String? playlistId;
+
+  /// Tal cual el cable: un estado que este cliente no conoce no descarta el
+  /// aviso, porque la relectura es la que manda.
+  final String? state;
+}
+
 enum ReauthorizeReason { tokenExpired, sessionInvalid }
 
 class ReauthorizeRequiredEvent extends RealtimeEvent {
@@ -195,6 +212,12 @@ RealtimeEvent? parseRealtimeEvent(String eventName, String rawData) {
             if (ServerArtwork.tryParse(item) case final ServerArtwork parsed)
               parsed,
         ]);
+      case 'playlist_import.changed':
+        return PlaylistImportChangedEvent(
+          importId: payload['import_id'] as String,
+          playlistId: payload['playlist_id'] as String?,
+          state: payload['state'] as String?,
+        );
       case 'reauthorize_required':
         return ReauthorizeRequiredEvent(switch (payload['reason']) {
           'token_expired' => ReauthorizeReason.tokenExpired,

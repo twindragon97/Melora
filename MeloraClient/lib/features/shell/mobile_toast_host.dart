@@ -16,6 +16,7 @@ import '../../app/theme/app_gradients.dart';
 import '../../app/theme/app_typography.dart';
 import '../../state/download_completion_toast.dart';
 import '../../state/toast_controller.dart';
+import '../../ui/toast_actions_row.dart';
 
 /// Distancia al borde inferior útil: encima de la barra de navegación (74) y
 /// del mini-player. Es la misma dentro y fuera del shell; fuera no hay barra,
@@ -57,13 +58,16 @@ class MobileToastHost extends ConsumerWidget {
             // una hoja, por ejemplo).
             // Región viva: el lector de pantalla anuncia cada toast nuevo. No
             // hay animación de entrada que parar con `reduceMotion`.
+            //
+            // Un toast con acciones sí recibe toques (M20 C5: «Open playlist»).
             child: IgnorePointer(
+              ignoring: toast.actions.isEmpty,
               child: Semantics(
                 liveRegion: true,
                 container: true,
                 child: Material(
                   type: MaterialType.transparency,
-                  child: _Toast(message: toast.message!),
+                  child: _Toast(message: toast.message!, actions: toast.actions),
                 ),
               ),
             ),
@@ -75,9 +79,10 @@ class MobileToastHost extends ConsumerWidget {
 
 /// Toast (M:L847-852): tarjeta con un punto de degradado y el mensaje.
 class _Toast extends StatelessWidget {
-  const _Toast({required this.message});
+  const _Toast({required this.message, required this.actions});
 
   final String message;
+  final List<ToastAction> actions;
 
   @override
   Widget build(BuildContext context) {
@@ -108,12 +113,18 @@ class _Toast extends StatelessWidget {
           ),
           const SizedBox(width: 11),
           Expanded(
-            child: Text(
-              message,
-              style: AppTypography.listTitle.copyWith(
-                fontSize: 13.5,
-                height: 1.4,
-              ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Text(
+                  message,
+                  style: AppTypography.listTitle.copyWith(
+                    fontSize: 13.5,
+                    height: 1.4,
+                  ),
+                ),
+                if (actions.isNotEmpty) ToastActionsRow(actions: actions),
+              ],
             ),
           ),
         ],

@@ -44,6 +44,7 @@ import '../../state/listen_outbox.dart';
 import '../../state/search_query_controller.dart';
 import '../../state/download_completion_toast.dart';
 import '../../state/toast_controller.dart';
+import '../../ui/toast_actions_row.dart';
 import '../downloads/live_updates_paused.dart' show DownloadsBadgeVisibility;
 import 'desktop_playback_bar.dart';
 import 'desktop_right_panel.dart';
@@ -303,7 +304,12 @@ class _DesktopShellState extends ConsumerState<DesktopShell> {
                         child: Semantics(
                           liveRegion: true,
                           container: true,
-                          child: Center(child: _Toast(message: toast.message!)),
+                          child: Center(
+                            child: _Toast(
+                              message: toast.message!,
+                              actions: toast.actions,
+                            ),
+                          ),
                         ),
                       ),
                   ],
@@ -319,9 +325,10 @@ class _DesktopShellState extends ConsumerState<DesktopShell> {
 
 /// Toast de escritorio (D:L826-831).
 class _Toast extends StatelessWidget {
-  const _Toast({required this.message});
+  const _Toast({required this.message, required this.actions});
 
   final String message;
+  final List<ToastAction> actions;
 
   @override
   Widget build(BuildContext context) {
@@ -360,6 +367,10 @@ class _Toast extends StatelessWidget {
               color: AppColors.textPrimary,
             ),
           ),
+          if (actions.isNotEmpty) ...<Widget>[
+            const SizedBox(width: 8),
+            ToastActionsRow(actions: actions),
+          ],
         ],
       ),
     );

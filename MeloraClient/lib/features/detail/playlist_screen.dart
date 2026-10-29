@@ -30,7 +30,12 @@ import '../../domain/server_artwork.dart';
 import '../../domain/track_list.dart';
 import '../../mock/mock_catalog.dart' as mock_catalog;
 import '../../mock/mock_mixes.dart' as mock_mixes;
+import '../../data/api/realtime_channel.dart' show RealtimeOpen;
 import '../../state/catalog_controller.dart';
+import '../../state/coalesced_reread.dart';
+import '../../state/import_controller.dart';
+import '../../state/import_sync.dart';
+import '../../state/realtime_channel_controller.dart';
 import '../../state/playlists_controller.dart';
 import '../../state/playlist_view_sort.dart';
 import '../../state/server_catalog_controller.dart';
@@ -45,6 +50,7 @@ import '../downloads/list_header_refresh.dart';
 import '../playlists/reorder_playlist_item.dart';
 import 'detail_meta.dart';
 import 'detail_scaffold.dart';
+import 'playlist_import_progress.dart';
 import 'unresolved_playlist_rows.dart';
 
 class PlaylistScreen extends ConsumerStatefulWidget {
@@ -61,11 +67,16 @@ class _PlaylistScreenState extends ConsumerState<PlaylistScreen> {
   // la instancia del notifier no cambia mientras el provider siga vivo.
   late final PlaylistsController _playlistsController;
   late ListHeaderRefresh _headerRefresh;
+  late final CoalescedReread _detailReread;
+  bool _isBackupScheduled = false;
 
   @override
   void initState() {
     super.initState();
     _playlistsController = ref.read(playlistsControllerProvider.notifier);
+    _detailReread = CoalescedReread(
+      () => _playlistsController.openDetail(widget.playlistId),
+    );
     _headerRefresh = _watchHeader();
     // Recarga cada vez que se abre (D-182). No se puede tocar el estado
     // durante el primer build.
@@ -118,6 +129,33 @@ class _PlaylistScreenState extends ConsumerState<PlaylistScreen> {
         .openDetail(widget.playlistId);
   }
 
+  /// Respaldo sin canal en tiempo real (m20 §4.2): mientras la pantalla está
+  /// abierta y la importación activa, relee el detalle cada pocos segundos. Con
+  /// el canal abierto no hace nada: llegan los avisos.
+  void _scheduleBackupReread() {
+    if (_isBackupScheduled) {
+      return;
+    }
+    _isBackupScheduled = true;
+    ref.read(importSchedulerProvider)(importBackupInterval, () {
+      _isBackupScheduled = false;
+      if (!mounted) {
+        return;
+      }
+      final PlaylistDetail? detail = ref
+          .read(playlistsControllerProvider)
+          .details[widget.playlistId]
+          ?.detail;
+      if (detail?.activeImport == null) {
+        return;
+      }
+      if (ref.read(realtimeChannelControllerProvider) is! RealtimeOpen) {
+        unawaited(_detailReread.request());
+      }
+      _scheduleBackupReread();
+    });
+  }
+
   /// «Needs your pick»: la hoja de elección de la resolución. Al cerrarse se
   /// relee el detalle, porque elegir cambia la fila en el servidor.
   Future<void> _pick(UnresolvedPlaylistItem gap) async {
@@ -157,6 +195,23 @@ class _PlaylistScreenState extends ConsumerState<PlaylistScreen> {
       ),
     );
     final PlaylistDetail? detail = loaded?.detail;
+
+    // M20 C5: un aviso de la importación que llena esta playlist relee el
+    // detalle (agrupado). Sin importación activa el contador no se mira.
+    final String? activeImportId = detail?.activeImport?.id;
+    ref.listen<int>(
+      importSyncProvider.select(
+        (ImportSyncState s) => s.changes[activeImportId] ?? 0,
+      ),
+      (int? previous, int next) {
+        if (activeImportId != null && next != previous) {
+          unawaited(_detailReread.request());
+        }
+      },
+    );
+    if (activeImportId != null) {
+      _scheduleBackupReread();
+    }
 
     if (isDeleted || loaded?.error == PlaylistsErrorCode.notFound) {
       return const _PlaylistMessage(
@@ -268,9 +323,17 @@ class _PlaylistScreenState extends ConsumerState<PlaylistScreen> {
                 newIndex: newIndex,
               ),
             ),
-      metaExtra: originLink == null
+      metaExtra: originLink == null && detail.activeImport == null
           ? null
-          : ImportedFromSpotifyMark(link: originLink),
+          : Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                if (originLink != null) ImportedFromSpotifyMark(link: originLink),
+                if (detail.activeImport case final ActivePlaylistImport active)
+                  PlaylistImportProgress(activeImport: active),
+              ],
+            ),
       unresolvedSlots: unresolvedSlots,
       onPickUnresolved: (UnresolvedPlaylistItem gap) => unawaited(_pick(gap)),
       onRemoveUnresolved: (UnresolvedPlaylistItem gap) =>

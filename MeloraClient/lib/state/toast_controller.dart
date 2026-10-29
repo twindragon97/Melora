@@ -31,23 +31,38 @@ void realToastScheduler(Duration delay, void Function() onElapsed) {
 final Provider<ToastScheduler> toastSchedulerProvider =
     Provider<ToastScheduler>((Ref ref) => realToastScheduler);
 
-/// Estado del toast: solo el mensaje actual, o `null` si no hay ninguno
-/// visible.
+/// Un toast con acciones se queda más: hay que dar tiempo a leerlo y pulsar.
+const Duration toastWithActionsDuration = Duration(seconds: 8);
+
+/// Botón de un toast («Open playlist»). Sólo lo llevan los avisos que ofrecen
+/// algo que hacer; el resto de toasts son informativos.
+class ToastAction {
+  const ToastAction({required this.label, required this.onPressed});
+
+  final String label;
+  final void Function() onPressed;
+}
+
+/// Estado del toast: el mensaje actual (o `null` si no hay ninguno visible) y
+/// las acciones que ofrece.
 class ToastState {
-  const ToastState({this.message});
+  const ToastState({this.message, this.actions = const <ToastAction>[]});
 
   final String? message;
+  final List<ToastAction> actions;
 
   @override
   bool operator ==(Object other) {
     if (identical(this, other)) {
       return true;
     }
-    return other is ToastState && other.message == message;
+    return other is ToastState &&
+        other.message == message &&
+        other.actions == actions;
   }
 
   @override
-  int get hashCode => message.hashCode;
+  int get hashCode => Object.hash(message, actions);
 
   @override
   String toString() => 'ToastState(message: $message)';
@@ -62,13 +77,19 @@ class ToastController extends Notifier<ToastState> {
   @override
   ToastState build() => const ToastState();
 
-  void show(String message) {
+  void show(String message) => _present(message, const <ToastAction>[]);
+
+  /// Un aviso con botones. Pulsar uno lo cierra (el efecto es del botón).
+  void showWithActions(String message, List<ToastAction> actions) =>
+      _present(message, actions);
+
+  void _present(String message, List<ToastAction> actions) {
     _generation++;
     final int showGeneration = _generation;
-    state = ToastState(message: message);
+    state = ToastState(message: message, actions: actions);
 
     final ToastScheduler schedule = ref.read(toastSchedulerProvider);
-    schedule(toastDuration, () {
+    schedule(actions.isEmpty ? toastDuration : toastWithActionsDuration, () {
       if (showGeneration == _generation) {
         dismiss();
       }

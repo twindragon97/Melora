@@ -67,11 +67,18 @@ class FakeSpotifyImportsRepository implements SpotifyImportsRepository {
     return onGet(importId);
   }
 
+  /// Por defecto no hay importaciones activas.
+  Future<SpotifyImportResult<List<SpotifyImport>>> Function() onListActive =
+      () async =>
+          const SpotifyImportSuccess<List<SpotifyImport>>(<SpotifyImport>[]);
+
   @override
   Future<SpotifyImportResult<List<SpotifyImport>>> listActive({
     required String baseUrl,
-  }) async =>
-      const SpotifyImportSuccess<List<SpotifyImport>>(<SpotifyImport>[]);
+  }) {
+    calls.add('listActive');
+    return onListActive();
+  }
 
   @override
   Future<SpotifyImportResult<SpotifyAlbumLinkOutcome>> linkAlbum({
