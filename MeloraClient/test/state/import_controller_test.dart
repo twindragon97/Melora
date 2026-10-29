@@ -2,6 +2,8 @@
 // vista previa, creación, sondeo acotado y «Continue in background», todo
 // contra un repositorio falso.
 
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:melora_client/data/api/realtime_channel.dart';
@@ -9,7 +11,10 @@ import 'package:melora_client/data/api/realtime_events.dart';
 import 'package:melora_client/data/api/spotify_imports_repository.dart' as api;
 import 'package:melora_client/domain/spotify_import.dart';
 import 'package:melora_client/state/import_controller.dart';
+import 'package:melora_client/data/api/library_saves_repository.dart';
 import 'package:melora_client/state/import_sync.dart';
+import 'package:melora_client/state/library_saves_controller.dart';
+import 'package:melora_client/state/toast_controller.dart';
 import 'package:melora_client/state/realtime_channel_controller.dart';
 import 'package:melora_client/state/session_controller.dart';
 
@@ -18,8 +23,23 @@ import '../support/fake_spotify_imports_repository.dart';
 
 const String _playlistUrl =
     'https://open.spotify.com/playlist/37i9dQZF1DX4UtSsGT1Sbe';
+const String _trackUrl =
+    'https://open.spotify.com/track/37i9dQZF1DX4UtSsGT1Sbe';
 const String _albumUrl =
     'https://open.spotify.com/album/37i9dQZF1DX4UtSsGT1Sbe';
+
+/// Guardado que contesta cuando la prueba lo decide.
+class _ManualSaves extends LibrarySavesController {
+  @override
+  LibrarySavesState build() => const LibrarySavesState();
+
+  @override
+  Future<LibrarySavesErrorCode?> saveExternalAlbum(String browseId) =>
+      savesReply.future;
+}
+
+Completer<LibrarySavesErrorCode?> savesReply =
+    Completer<LibrarySavesErrorCode?>();
 
 /// Canal sin conexión: el respaldo de `ImportSync` es lo único que sigue.
 class _StoppedChannelController extends RealtimeChannelController {
@@ -54,11 +74,14 @@ void main() {
   late _ManualScheduler scheduler;
 
   setUp(() {
+    FakeSignedInSession.userId = 'user-a';
+    savesReply = Completer<LibrarySavesErrorCode?>();
     repository = FakeSpotifyImportsRepository();
     scheduler = _ManualScheduler();
     container = ProviderContainer(
       overrides: [
         sessionControllerProvider.overrideWith(FakeSignedInSession.new),
+        librarySavesControllerProvider.overrideWith(_ManualSaves.new),
         realtimeChannelControllerProvider.overrideWith(
           _StoppedChannelController.new,
         ),
@@ -322,5 +345,75 @@ void main() {
     controller().cancel();
     await pending;
     expect(state().phase, SpotifyImportPhase.idle);
+  });
+
+  group('aislamiento entre sesiones (CF6)', () {
+    void switchToUserB() {
+      (container.read(sessionControllerProvider.notifier)
+              as FakeSignedInSession)
+          .signInAs('user-b');
+      container.invalidate(importControllerProvider);
+      // La pantalla escucha el proveedor: se reconstruye en el acto.
+      container.read(importControllerProvider);
+    }
+
+    test('linkAlbum en vuelo: otro usuario no hereda el resultado', () async {
+      final Completer<api.SpotifyImportResult<api.SpotifyAlbumLinkOutcome>>
+      reply = Completer<api.SpotifyImportResult<api.SpotifyAlbumLinkOutcome>>();
+      repository.onLinkAlbum = (_) => reply.future;
+      final Future<void> pending = controller().start(_albumUrl);
+      await pumpEventQueue();
+      switchToUserB();
+      reply.complete(
+        const api.SpotifyImportSuccess<api.SpotifyAlbumLinkOutcome>(
+          api.SpotifyAlbumSaved('ytm:MPREb_x'),
+        ),
+      );
+      await pending;
+      expect(state().phase, SpotifyImportPhase.idle);
+      expect(state().albumRef, isNull);
+      expect(container.read(toastControllerProvider).message, isNull);
+    });
+
+    test('linkTrack en vuelo: otro usuario no hereda la hoja', () async {
+      final Completer<api.SpotifyImportResult<api.SpotifyTrackLinkOutcome>>
+      reply = Completer<api.SpotifyImportResult<api.SpotifyTrackLinkOutcome>>();
+      repository.onLinkTrack = (_) => reply.future;
+      final Future<void> pending = controller().start(_trackUrl);
+      await pumpEventQueue();
+      switchToUserB();
+      reply.complete(
+        const api.SpotifyImportSuccess<api.SpotifyTrackLinkOutcome>(
+          api.SpotifyTrackPick('res-1'),
+        ),
+      );
+      await pending;
+      expect(state().phase, SpotifyImportPhase.idle);
+      expect(state().pickResolutionId, isNull);
+    });
+
+    test('chooseAlbum: un guardado descartado no es éxito', () async {
+      repository.onLinkAlbum = (_) async =>
+          const api.SpotifyImportSuccess<api.SpotifyAlbumLinkOutcome>(
+            api.SpotifyAlbumChoose(<api.SpotifyAlbumCandidate>[
+              api.SpotifyAlbumCandidate(
+                browseId: 'MPREb_x',
+                title: 'T',
+                artists: <String>['A'],
+              ),
+            ]),
+          );
+      await controller().start(_albumUrl);
+      expect(state().phase, SpotifyImportPhase.chooseAlbum);
+      final Future<void> pending = controller().chooseAlbum(
+        state().albumCandidates.single,
+      );
+      await pumpEventQueue();
+      switchToUserB();
+      savesReply.complete(null);
+      await pending;
+      expect(state().phase, SpotifyImportPhase.idle);
+      expect(container.read(toastControllerProvider).message, isNull);
+    });
   });
 }

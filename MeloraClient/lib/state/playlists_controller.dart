@@ -624,8 +624,17 @@ class PlaylistsController extends Notifier<PlaylistsState> {
     final PlaylistsState before = state;
     _applyOptimistic(playlistId, (PlaylistDetail detail) {
       final PlaylistDetail edited = _editedRows(detail, removedId: itemId);
+      // Quitar un hueco baja también «N pending»; `before` lo restaura si se
+      // revierte.
+      final int removedGaps =
+          detail.unresolvedItems.length - edited.unresolvedItems.length;
       return edited.copyWith(
-        summary: _withTrackCount(detail.summary, edited.items.length),
+        summary: _withTrackCount(detail.summary, edited.items.length).copyWith(
+          unresolvedCount: (detail.summary.unresolvedCount - removedGaps).clamp(
+            0,
+            detail.summary.unresolvedCount,
+          ),
+        ),
       );
     });
     final int generation = _generation;

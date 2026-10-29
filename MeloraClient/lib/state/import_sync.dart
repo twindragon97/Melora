@@ -102,9 +102,11 @@ class ImportSync extends Notifier<ImportSyncState> {
 
   String? get _userId => ref.read(sessionControllerProvider).user?.id;
 
-  /// `false` si, mientras esperaba al servidor, cambió el usuario: la respuesta
+  /// `false` si, mientras esperaba al servidor, cambió el usuario o la sesión
+  /// (el mismo usuario puede salir y volver a entrar): la respuesta
   /// es de otra sesión y no debe tocar el estado de ésta (C-M6).
-  bool _isSameUser(String? userId) => ref.mounted && userId == _userId;
+  bool _isSameSession(String? userId, int epoch) =>
+      ref.mounted && userId == _userId && epoch == _epoch;
 
   String? get _baseUrl => ref.read(sessionControllerProvider).server?.url;
 
@@ -134,12 +136,13 @@ class ImportSync extends Notifier<ImportSyncState> {
   Future<void> _recover() async {
     final String? baseUrl = _baseUrl;
     final String? userId = _userId;
+    final int epoch = _epoch;
     if (baseUrl == null || !ref.mounted) {
       return;
     }
     final api.SpotifyImportResult<List<api.SpotifyImport>> result =
         await _repository.listActive(baseUrl: baseUrl);
-    if (!_isSameUser(userId)) {
+    if (!_isSameSession(userId, epoch)) {
       return;
     }
     if (result case api.SpotifyImportSuccess(:final value)) {
@@ -174,13 +177,14 @@ class ImportSync extends Notifier<ImportSyncState> {
     }
     final String? baseUrl = _baseUrl;
     final String? userId = _userId;
+    final int epoch = _epoch;
     if (baseUrl == null) {
       _inFlight.remove(importId);
       return;
     }
     final api.SpotifyImportResult<api.SpotifyImport> result = await _repository
         .get(baseUrl: baseUrl, importId: importId);
-    if (!_isSameUser(userId)) {
+    if (!_isSameSession(userId, epoch)) {
       return;
     }
     _inFlight.remove(importId);

@@ -67,6 +67,7 @@ class PlaylistSummary {
 
   PlaylistSummary copyWith({
     int? trackCount,
+    int? unresolvedCount,
     int? revision,
     String? name,
     ({String? value})? description,
@@ -80,7 +81,7 @@ class PlaylistSummary {
       updatedAt: updatedAt,
       revision: revision ?? this.revision,
       artworkTiles: artworkTiles,
-      unresolvedCount: unresolvedCount,
+      unresolvedCount: unresolvedCount ?? this.unresolvedCount,
       origin: origin,
     );
   }

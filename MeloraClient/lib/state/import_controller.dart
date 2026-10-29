@@ -168,9 +168,21 @@ class ImportController extends Notifier<SpotifyImportState> {
   bool get isScreenOpen => _isScreenOpen;
 
   @override
-  SpotifyImportState build() => const SpotifyImportState.initial();
+  SpotifyImportState build() {
+    // Riverpod conserva esta instancia al reconstruir (cambio de sesión): lo
+    // que sigue en vuelo de la sesión anterior debe quedar descartado.
+    _generation++;
+    _isScreenOpen = false;
+    _pollFailures = 0;
+    return const SpotifyImportState.initial();
+  }
 
-  bool _isCurrent(int generation) => ref.mounted && generation == _generation;
+  String? get _userId => ref.read(sessionControllerProvider).user?.id;
+
+  /// `userId` es el de la sesión al lanzar la llamada: si cambió mientras
+  /// esperaba, la respuesta es de otro usuario.
+  bool _isCurrent(int generation, String? userId) =>
+      ref.mounted && generation == _generation && userId == _userId;
 
   api.SpotifyImportsRepository get _repository =>
       ref.read(api.spotifyImportsRepositoryProvider);
@@ -197,6 +209,7 @@ class ImportController extends Notifier<SpotifyImportState> {
     }
     state = SpotifyImportState(phase: SpotifyImportPhase.fetching, url: url);
 
+    final String? userId = _userId;
     final String? baseUrl = _baseUrl;
     if (baseUrl == null) {
       _failRequest(api.SpotifyImportErrorCode.network);
@@ -204,7 +217,7 @@ class ImportController extends Notifier<SpotifyImportState> {
     }
     final api.SpotifyImportResult<api.SpotifyImportPreview> result =
         await _repository.preview(baseUrl: baseUrl, url: url);
-    if (!_isCurrent(generation)) {
+    if (!_isCurrent(generation, userId)) {
       return;
     }
     switch (result) {
@@ -236,6 +249,7 @@ class ImportController extends Notifier<SpotifyImportState> {
       phase: SpotifyImportPhase.findingAlbum,
       url: url,
     );
+    final String? userId = _userId;
     final String? baseUrl = _baseUrl;
     if (baseUrl == null) {
       _failRequest(api.SpotifyImportErrorCode.network);
@@ -243,7 +257,7 @@ class ImportController extends Notifier<SpotifyImportState> {
     }
     final api.SpotifyImportResult<api.SpotifyAlbumLinkOutcome> result =
         await _repository.linkAlbum(baseUrl: baseUrl, url: url);
-    if (!_isCurrent(generation)) {
+    if (!_isCurrent(generation, userId)) {
       return;
     }
     switch (result) {
@@ -278,6 +292,7 @@ class ImportController extends Notifier<SpotifyImportState> {
       phase: SpotifyImportPhase.findingTrack,
       url: url,
     );
+    final String? userId = _userId;
     final String? baseUrl = _baseUrl;
     if (baseUrl == null) {
       _failRequest(api.SpotifyImportErrorCode.network);
@@ -285,7 +300,7 @@ class ImportController extends Notifier<SpotifyImportState> {
     }
     final api.SpotifyImportResult<api.SpotifyTrackLinkOutcome> result =
         await _repository.linkTrack(baseUrl: baseUrl, url: url);
-    if (!_isCurrent(generation)) {
+    if (!_isCurrent(generation, userId)) {
       return;
     }
     switch (result) {
@@ -329,16 +344,26 @@ class ImportController extends Notifier<SpotifyImportState> {
       return;
     }
     final int generation = ++_generation;
+    final String? userId = _userId;
     // Al instante (R1) y sin el error anterior.
     state = _chooseState(savingBrowseId: candidate.browseId);
     final LibrarySavesErrorCode? failure = await ref
         .read(librarySavesControllerProvider.notifier)
         .saveExternalAlbum(candidate.browseId);
-    if (!_isCurrent(generation)) {
+    if (!_isCurrent(generation, userId)) {
       return;
     }
     if (failure != null) {
       state = _chooseState(albumSaveError: failure);
+      return;
+    }
+    // `null` también significa «la escritura se descartó» (cambio de sesión):
+    // sólo es éxito si el guardado consta en el estado.
+    final bool isSaved = ref
+        .read(librarySavesControllerProvider)
+        .isSavedExternal(candidate.browseId, rowSaysSaved: false);
+    if (!isSaved) {
+      state = _chooseState();
       return;
     }
     _albumSaved('ytm:${candidate.browseId}');
@@ -392,6 +417,7 @@ class ImportController extends Notifier<SpotifyImportState> {
       clearError: true,
     );
 
+    final String? userId = _userId;
     final String? baseUrl = _baseUrl;
     if (baseUrl == null) {
       _backToPreview(api.SpotifyImportErrorCode.network);
@@ -404,7 +430,7 @@ class ImportController extends Notifier<SpotifyImportState> {
           download: state.download && preview.canDownload,
           allowDuplicate: allowDuplicate,
         );
-    if (!_isCurrent(generation)) {
+    if (!_isCurrent(generation, userId)) {
       return;
     }
     switch (result) {
@@ -521,7 +547,8 @@ class ImportController extends Notifier<SpotifyImportState> {
   }
 
   Future<void> _poll(int generation) async {
-    if (!_isCurrent(generation)) {
+    final String? userId = _userId;
+    if (!_isCurrent(generation, userId)) {
       return;
     }
     final String? importId = state.activeImportId;
@@ -531,7 +558,7 @@ class ImportController extends Notifier<SpotifyImportState> {
     }
     final api.SpotifyImportResult<api.SpotifyImport> result = await _repository
         .get(baseUrl: baseUrl, importId: importId);
-    if (!_isCurrent(generation)) {
+    if (!_isCurrent(generation, userId)) {
       return;
     }
     switch (result) {
