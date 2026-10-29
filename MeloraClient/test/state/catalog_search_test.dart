@@ -1,7 +1,7 @@
-// Pruebas de `CatalogController.searchTracks` y `isSpotifyPlaylistUrl`
-// (bloque B3a): reparto entre `onYourServer`/`notOnYourServerYet` sobre la
-// disponibilidad **proyectada** (D-83) y detección de URL de playlist de
-// Spotify (D-30).
+// Pruebas de `CatalogController.searchTracks` (bloque B3a): reparto entre
+// `onYourServer`/`notOnYourServerYet` sobre la disponibilidad **proyectada**
+// (D-83). La detección de enlaces de Spotify vive en
+// `test/domain/spotify_link_test.dart`.
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -139,39 +139,6 @@ void main() {
 
       expect(results.onYourServer, isEmpty);
       expect(results.notOnYourServerYet, isEmpty);
-    });
-  });
-
-  group('isSpotifyPlaylistUrl (D-30)', () {
-    test('detecta una URL web de playlist de Spotify', () {
-      expect(
-        controller().isSpotifyPlaylistUrl(
-          'https://open.spotify.com/playlist/37i9dQZF1DX82Gpe9CVsdC',
-        ),
-        isTrue,
-      );
-    });
-
-    test('detecta una URI de playlist de Spotify', () {
-      expect(
-        controller().isSpotifyPlaylistUrl(
-          'spotify:playlist:37i9dQZF1DX82Gpe9CVsdC',
-        ),
-        isTrue,
-      );
-    });
-
-    test('no detecta una URL de Spotify que no es de playlist', () {
-      expect(
-        controller().isSpotifyPlaylistUrl(
-          'https://open.spotify.com/track/37i9dQZF1DX82Gpe9CVsdC',
-        ),
-        isFalse,
-      );
-    });
-
-    test('no detecta texto normal de búsqueda', () {
-      expect(controller().isSpotifyPlaylistUrl('bohemian rhapsody'), isFalse);
     });
   });
 

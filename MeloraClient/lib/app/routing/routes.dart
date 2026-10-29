@@ -94,6 +94,12 @@ abstract final class Routes {
 
   static const String importSpotify = '/import/spotify';
 
+  /// Abre la importación ya con el enlace pegado (D-30): arranca sola.
+  static String importSpotifyFrom(String url) => Uri(
+    path: importSpotify,
+    queryParameters: <String, String>{'url': url},
+  ).toString();
+
   /// Solo visible con permisos. En escritorio es una entrada propia del
   /// sidebar (`D-19`); en móvil se llega desde Profile.
   static const String admin = '/admin';

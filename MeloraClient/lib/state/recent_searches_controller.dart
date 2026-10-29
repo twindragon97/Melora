@@ -19,7 +19,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../data/api/catalog_result.dart' show CatalogErrorCode;
 import '../data/api/recent_searches_repository.dart';
 import '../domain/session.dart';
-import '../domain/spotify_import.dart' show isSpotifyPlaylistUrl;
+import '../domain/spotify_import.dart' show isSpotifyLink;
 import '../data/api/search_responses.dart' show SearchResponse;
 import 'search_controller.dart'
     show
@@ -90,7 +90,7 @@ class RecentSearchesController extends Notifier<RecentSearchesState> {
     final String query = rawQuery.trim();
     if (query.isEmpty ||
         query.length > kSearchMaxQueryLength ||
-        isSpotifyPlaylistUrl(query)) {
+        isSpotifyLink(query)) {
       return;
     }
     final String? baseUrl = _baseUrl;

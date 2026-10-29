@@ -23,9 +23,9 @@ import '../../data/api/recent_searches_repository.dart' show RecentSearch;
 import '../../data/api/search_responses.dart';
 import '../../domain/library.dart';
 import '../../domain/playback_context.dart';
+import '../../domain/spotify_import.dart' show isSpotifyLink;
 import '../../domain/track_list.dart';
 import '../../mock/mock_catalog.dart' as mock_catalog;
-import '../../state/catalog_controller.dart';
 import '../../state/playback_controller.dart';
 import '../../state/recent_searches_controller.dart';
 import '../../state/search_controller.dart';
@@ -83,16 +83,17 @@ class _DesktopSearchScreenState extends ConsumerState<DesktopSearchScreen> {
     });
   }
 
-  /// D-30: una URL de playlist de Spotify no se busca, se ofrece importarla.
-  bool _isSpotifyUrl(String text) =>
-      text.isNotEmpty &&
-      ref.read(catalogControllerProvider.notifier).isSpotifyPlaylistUrl(text);
-
   void _forwardQuery(String text) {
     final String query = text.trim();
-    ref
-        .read(searchControllerProvider.notifier)
-        .setQuery(_isSpotifyUrl(query) ? '' : query);
+    // D-30: un enlace de Spotify no se busca, abre la importación. La caja
+    // de la barra de título se vacía para que al volver no quede el enlace.
+    if (isSpotifyLink(query)) {
+      ref.read(searchQueryControllerProvider.notifier).clear();
+      ref.read(searchControllerProvider.notifier).setQuery('');
+      context.go(Routes.importSpotifyFrom(query));
+      return;
+    }
+    ref.read(searchControllerProvider.notifier).setQuery(query);
   }
 
   @override
@@ -101,13 +102,8 @@ class _DesktopSearchScreenState extends ConsumerState<DesktopSearchScreen> {
     final SearchType type = ref.watch(
       searchControllerProvider.select((SearchState state) => state.type),
     );
-    final bool isSpotifyUrl = _isSpotifyUrl(query);
 
-    final Widget body = isSpotifyUrl
-        ? const _SpotifyUrlDetected()
-        : query.isEmpty
-        ? const _Idle()
-        : const _Results();
+    final Widget body = query.isEmpty ? const _Idle() : const _Results();
 
     return DesktopPage(
       gap: 24,
@@ -116,7 +112,7 @@ class _DesktopSearchScreenState extends ConsumerState<DesktopSearchScreen> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
             Text(
-              query.isEmpty || isSpotifyUrl
+              query.isEmpty
                   ? AppStrings.searchTitle
                   : AppStrings.searchResultsFor(query),
               style: AppTypography.desktopPageTitle.copyWith(
@@ -711,59 +707,6 @@ class _ResultHeader extends StatelessWidget {
           style: AppTypography.overline.copyWith(color: color),
         ),
       ],
-    );
-  }
-}
-
-/// `D-30`: pegar una URL de playlist de Spotify no lanza una búsqueda.
-class _SpotifyUrlDetected extends StatelessWidget {
-  const _SpotifyUrlDetected();
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(22),
-      decoration: BoxDecoration(
-        gradient: AppGradients.lastFmCard,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: const Color(0x14FFFFFF)),
-      ),
-      child: Row(
-        children: <Widget>[
-          const Expanded(
-            child: Text(
-              AppStrings.searchSpotifyUrlDetected,
-              style: AppTypography.body,
-            ),
-          ),
-          const SizedBox(width: 24),
-          Hoverable(
-            onTap: () => context.go(Routes.importSpotify),
-            builder: (bool hovered) => Container(
-              height: 44,
-              padding: const EdgeInsets.symmetric(horizontal: 20),
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                gradient: AppGradients.ctaCyan,
-                borderRadius: BorderRadius.circular(12),
-              ),
-              foregroundDecoration: hovered
-                  ? BoxDecoration(
-                      color: const Color(0x1AFFFFFF),
-                      borderRadius: BorderRadius.circular(12),
-                    )
-                  : null,
-              child: Text(
-                AppStrings.importSpotifyAction,
-                style: AppTypography.button.copyWith(
-                  fontSize: 13.5,
-                  color: Colors.white,
-                ),
-              ),
-            ),
-          ),
-        ],
-      ),
     );
   }
 }

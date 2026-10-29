@@ -28,21 +28,19 @@ import '../../data/api/recent_searches_repository.dart' show RecentSearch;
 import '../../data/api/search_responses.dart';
 import '../../domain/library.dart';
 import '../../domain/playback_context.dart';
+import '../../domain/spotify_import.dart' show isSpotifyLink;
 import '../../domain/track_list.dart';
 import '../../mock/mock_catalog.dart' as mock_catalog;
-import '../../state/catalog_controller.dart';
 import '../../state/playback_controller.dart';
 import '../../state/recent_searches_controller.dart';
 import '../../state/search_controller.dart';
 import '../../state/server_catalog_controller.dart'
     show trackListItemFromResponse;
 import '../../ui/accessible_label.dart';
-import '../../ui/button_size.dart';
 import '../../ui/empty_state.dart';
 import '../../ui/error_state.dart';
 import '../../ui/filter_chips.dart';
 import '../../ui/loading_state.dart';
-import '../../ui/primary_button.dart';
 import '../../ui/search_entity_rows.dart';
 import '../../ui/section_header.dart';
 import '../../ui/strings/app_strings.dart';
@@ -79,17 +77,18 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
     super.dispose();
   }
 
-  /// D-30: una URL de playlist de Spotify no se busca, se ofrece importarla.
-  bool get _isSpotifyUrl {
-    final String text = _query.text.trim();
-    return text.isNotEmpty &&
-        ref.read(catalogControllerProvider.notifier).isSpotifyPlaylistUrl(text);
-  }
-
   void _onQueryChanged() {
-    ref
-        .read(searchControllerProvider.notifier)
-        .setQuery(_isSpotifyUrl ? '' : _query.text);
+    final String link = _query.text.trim();
+    // D-30: un enlace de Spotify no se busca, abre la importación. La caja
+    // se vacía para que al volver no quede el enlace pegado.
+    if (isSpotifyLink(link)) {
+      _query.clear();
+      ref.read(searchControllerProvider.notifier).setQuery('');
+      setState(() {});
+      context.push(Routes.importSpotifyFrom(link));
+      return;
+    }
+    ref.read(searchControllerProvider.notifier).setQuery(_query.text);
     setState(() {});
   }
 
@@ -106,9 +105,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
     );
     final String query = _query.text.trim();
 
-    final Widget body = _isSpotifyUrl
-        ? const _SpotifyUrlDetected()
-        : query.isEmpty
+    final Widget body = query.isEmpty
         ? _Idle(onSearch: _search)
         : const _Results();
 
@@ -734,44 +731,6 @@ class _ResultHeader extends StatelessWidget {
           style: AppTypography.stateOverline.copyWith(color: color),
         ),
       ],
-    );
-  }
-}
-
-/// `D-30`: pegar una URL de playlist de Spotify **no lanza una búsqueda**:
-/// ofrece importarla, que es lo que el usuario quiere de verdad.
-class _SpotifyUrlDetected extends StatelessWidget {
-  const _SpotifyUrlDetected();
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: pageSideGap),
-      child: Container(
-        padding: const EdgeInsets.all(20),
-        decoration: BoxDecoration(
-          gradient: AppGradients.lastFmCard,
-          borderRadius: BorderRadius.circular(22),
-          border: Border.all(color: const Color(0x14FFFFFF)),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: <Widget>[
-            const Text(
-              AppStrings.searchSpotifyUrlDetected,
-              style: AppTypography.body,
-            ),
-            const SizedBox(height: 16),
-            PrimaryButton(
-              label: AppStrings.importSpotifyAction,
-              size: ButtonSize.medium,
-              cyan: true,
-              shell: MeloraShell.mobile,
-              onPressed: () => context.push(Routes.importSpotify),
-            ),
-          ],
-        ),
-      ),
     );
   }
 }

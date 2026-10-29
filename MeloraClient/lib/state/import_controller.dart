@@ -33,17 +33,6 @@ final Provider<ImportScheduler> importSchedulerProvider =
 const Duration importFetchDelay = Duration(milliseconds: 500);
 const Duration importTrackResolutionDelay = Duration(milliseconds: 250);
 
-/// URL de demostración que fuerza `SpotifyImportPhase.providerUnavailable`
-/// (`D-40`). El owner la necesita para poder probar ese estado de la UI sin
-/// depender de que el proveedor real esté caído de verdad. Detección por
-/// subcadena (case-insensitive). Es andamiaje propio de la importación de
-/// Spotify (fuera del alcance de M2) y se retira en su propio milestone.
-const String providerUnavailableDemoUrl =
-    'https://open.spotify.com/playlist/PROVIDERDOWN000000000';
-
-bool _isProviderUnavailableDemoUrl(String url) =>
-    url.trim().toLowerCase().contains('providerdown');
-
 /// Estado inmutable del flujo de importación.
 class SpotifyImportState {
   const SpotifyImportState({
@@ -139,10 +128,9 @@ class ImportController extends Notifier<SpotifyImportState> {
   @override
   SpotifyImportState build() => const SpotifyImportState.initial();
 
-  /// `submitUrl` → `fetching` → `preview` (o `providerUnavailable` para la
-  /// URL de demostración de `D-40`).
+  /// `submitUrl` → `fetching` → `preview`.
   void submitUrl(String url) {
-    if (!isSpotifyPlaylistUrl(url)) {
+    if (!isSpotifyLink(url)) {
       // La pantalla ya avisa antes de llegar aquí; esto solo impide que el
       // flujo arranque con una cadena cualquiera. Cuando exista servidor,
       // será él quien descargue esa URL.
@@ -150,19 +138,6 @@ class ImportController extends Notifier<SpotifyImportState> {
     }
     _generation++;
     final int myGeneration = _generation;
-
-    if (_isProviderUnavailableDemoUrl(url)) {
-      state = SpotifyImportState(
-        phase: SpotifyImportPhase.providerUnavailable,
-        url: url,
-        downloadMissingTracks: state.downloadMissingTracks,
-        resolvedCount: 0,
-        errorMessage:
-            'Spotify import is temporarily unavailable. '
-            'Try again later.',
-      );
-      return;
-    }
 
     state = SpotifyImportState(
       phase: SpotifyImportPhase.fetching,

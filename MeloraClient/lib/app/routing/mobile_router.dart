@@ -131,7 +131,8 @@ GoRouter buildMobileRouter() {
       // playlist llamada "new" y enseñaría "no se encuentra".
       GoRoute(
         path: Routes.importSpotify,
-        builder: (_, _) => const SpotifyImportScreen(),
+        builder: (_, GoRouterState state) =>
+            SpotifyImportScreen(initialUrl: state.uri.queryParameters['url']),
       ),
       GoRoute(
         path: Routes.playlistNew,

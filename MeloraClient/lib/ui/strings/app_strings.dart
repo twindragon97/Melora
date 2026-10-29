@@ -371,8 +371,6 @@ abstract final class AppStrings {
   static const String searchNotOnServerSub =
       'Melora found these elsewhere. Download one and it lands on your server '
       'for good.';
-  static const String searchSpotifyUrlDetected =
-      'This looks like a Spotify playlist link. Import it instead?';
   static const String importSpotifyAction = 'Import playlist';
   static const String searchFilterAll = 'All';
   static const String searchFilterSongs = 'Songs';
@@ -474,9 +472,6 @@ abstract final class AppStrings {
   static const String playlistEdit = 'Edit';
   static const String mixNotFound = 'This mix could not be found';
   static const String playlistSaveAsPlaylist = 'Save as playlist';
-  static const String playlistResync = 'Re-sync';
-  static const String playlistResyncDisabledHint =
-      'Coming soon: keep this playlist in sync with its original source';
   static const String playlistEmpty = 'This playlist has no tracks yet';
   static const String playlistNotFound = 'This playlist could not be found';
   static const String playlistsLoadFailed = "Your playlists couldn't be loaded";

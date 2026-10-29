@@ -1,7 +1,6 @@
 // Pruebas de `ImportController` (bloque B3b, `D-30`/`D-31`): flujo
 // completo hasta el resumen, `downloadMissingTracks` activado por defecto
-// y desmarcable, y la URL de demostración que lleva a
-// `providerUnavailable` sin crear ninguna playlist.
+// y desmarcable, y que una cadena que no es un enlace no arranca el flujo.
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -93,16 +92,6 @@ void main() {
     expect(state().summary!.downloaded, 0);
   });
 
-  test('la URL de proveedor caído lleva a providerUnavailable sin crear '
-      'ninguna playlist', () {
-    controller().submitUrl(providerUnavailableDemoUrl);
-
-    expect(state().phase, SpotifyImportPhase.providerUnavailable);
-    expect(state().preview, isNull);
-    expect(state().summary, isNull);
-    expect(state().errorMessage, isNotNull);
-  });
-
   test('cancel a mitad de fetching invalida el tick ya planificado', () {
     controller().submitUrl(sampleUrl);
     expect(state().phase, SpotifyImportPhase.fetching);
@@ -117,9 +106,10 @@ void main() {
     expect(state().preview, isNull);
   });
 
-  test('reset limpia un flujo terminado (providerUnavailable) a idle', () {
-    controller().submitUrl(providerUnavailableDemoUrl);
-    expect(state().phase, SpotifyImportPhase.providerUnavailable);
+  test('reset limpia una vista previa a idle', () {
+    controller().submitUrl(sampleUrl);
+    scheduler.elapse();
+    expect(state().phase, SpotifyImportPhase.preview);
 
     controller().reset();
 
@@ -144,7 +134,6 @@ void main() {
       expect(state().url, isEmpty, reason: notAPlaylist);
     }
 
-    expect(isSpotifyPlaylistUrl(sampleUrl), isTrue);
-    expect(isSpotifyPlaylistUrl('spotify:playlist:abc123'), isTrue);
+    expect(isSpotifyLink(sampleUrl), isTrue);
   });
 }

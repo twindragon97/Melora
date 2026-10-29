@@ -22,6 +22,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../app/layout_resolver.dart';
 import '../../app/theme/app_colors.dart';
 import '../../app/theme/app_gradients.dart';
 import '../../app/theme/app_typography.dart';
@@ -41,7 +42,10 @@ import '../../ui/strings/app_strings.dart';
 import '../profile/sub_page.dart';
 
 class SpotifyImportScreen extends ConsumerStatefulWidget {
-  const SpotifyImportScreen({super.key});
+  const SpotifyImportScreen({this.initialUrl, super.key});
+
+  /// Enlace pegado en Search (D-30): si viene, el flujo arranca solo.
+  final String? initialUrl;
 
   @override
   ConsumerState<SpotifyImportScreen> createState() =>
@@ -53,16 +57,32 @@ class _SpotifyImportScreenState extends ConsumerState<SpotifyImportScreen> {
   String? _urlError;
 
   @override
+  void initState() {
+    super.initState();
+    final String? initialUrl = widget.initialUrl;
+    if (initialUrl == null) {
+      return;
+    }
+    _url.text = initialUrl;
+    // Un proveedor no se modifica mientras se construye el árbol.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        _submit(ref.read(importControllerProvider.notifier));
+      }
+    });
+  }
+
+  @override
   void dispose() {
     _url.dispose();
     super.dispose();
   }
 
   /// Nada de arrancar el flujo con una cadena cualquiera: si no es un enlace
-  /// de playlist, se dice y se queda donde está.
+  /// de Spotify, se dice y se queda donde está.
   void _submit(ImportController controller) {
     final String url = _url.text.trim();
-    if (!isSpotifyPlaylistUrl(url)) {
+    if (!isSpotifyLink(url)) {
       setState(() => _urlError = AppStrings.spotifyImportUrlInvalid);
       return;
     }
@@ -76,6 +96,7 @@ class _SpotifyImportScreenState extends ConsumerState<SpotifyImportScreen> {
     final ImportController controller = ref.read(
       importControllerProvider.notifier,
     );
+    final MeloraShell shell = ref.watch(meloraShellProvider);
 
     return SubPage(
       title: AppStrings.spotifyImportTitle,
@@ -85,6 +106,7 @@ class _SpotifyImportScreenState extends ConsumerState<SpotifyImportScreen> {
       children: switch (state.phase) {
         SpotifyImportPhase.idle => <Widget>[
           _UrlForm(
+            shell: shell,
             controller: _url,
             error: _urlError,
             onErrorCleared: () {
@@ -98,16 +120,16 @@ class _SpotifyImportScreenState extends ConsumerState<SpotifyImportScreen> {
         SpotifyImportPhase.fetching => const <Widget>[
           LoadingState(lineCount: 4),
         ],
-        SpotifyImportPhase.preview => _preview(state, controller),
+        SpotifyImportPhase.preview => _preview(state, controller, shell),
         SpotifyImportPhase.importing => <Widget>[_Importing(state: state)],
-        SpotifyImportPhase.done => _summary(state),
+        SpotifyImportPhase.done => _summary(state, shell),
         // El proveedor caído se dice, no se disimula (`D-40`).
         SpotifyImportPhase.providerUnavailable => <Widget>[
           ErrorState(
             icon: Icons.cloud_off,
             title: AppStrings.spotifyImportUnavailable,
             message: state.errorMessage,
-            shell: MeloraShell.mobile,
+            shell: shell,
             onRetry: controller.reset,
           ),
         ],
@@ -115,7 +137,11 @@ class _SpotifyImportScreenState extends ConsumerState<SpotifyImportScreen> {
     );
   }
 
-  List<Widget> _preview(SpotifyImportState state, ImportController controller) {
+  List<Widget> _preview(
+    SpotifyImportState state,
+    ImportController controller,
+    MeloraShell shell,
+  ) {
     final SpotifyImportPreview? preview = state.preview;
     if (preview == null) {
       return const <Widget>[];
@@ -123,11 +149,11 @@ class _SpotifyImportScreenState extends ConsumerState<SpotifyImportScreen> {
     return <Widget>[
       _PreviewCard(preview: preview),
       SettingsGroup(
-        shell: MeloraShell.mobile,
+        shell: shell,
         rows: <SettingsRow>[
           SettingsRow.toggle(
             label: AppStrings.spotifyImportDownloadMissing,
-            subtitle: AppStrings.savedToServerNotYourDevice(MeloraShell.mobile),
+            subtitle: AppStrings.savedToServerNotYourDevice(shell),
             toggleValue: state.downloadMissingTracks,
             onToggleChanged: controller.setDownloadMissingTracks,
           ),
@@ -138,13 +164,13 @@ class _SpotifyImportScreenState extends ConsumerState<SpotifyImportScreen> {
         children: <Widget>[
           PrimaryButton(
             label: AppStrings.spotifyImportConfirm,
-            shell: MeloraShell.mobile,
+            shell: shell,
             onPressed: controller.confirmImport,
           ),
           const SizedBox(height: 10),
           GhostButton(
             label: AppStrings.cancel,
-            shell: MeloraShell.mobile,
+            shell: shell,
             onPressed: controller.cancel,
           ),
         ],
@@ -155,7 +181,7 @@ class _SpotifyImportScreenState extends ConsumerState<SpotifyImportScreen> {
   /// Resumen final (`D-30`): encontradas, descargadas, ya existentes,
   /// pendientes, las que necesitan selección y las fallidas. Cada número
   /// tiene un significado distinto y por eso se enseñan por separado.
-  List<Widget> _summary(SpotifyImportState state) {
+  List<Widget> _summary(SpotifyImportState state, MeloraShell shell) {
     final SpotifyImportSummary? summary = state.summary;
     if (summary == null) {
       return const <Widget>[];
@@ -197,7 +223,7 @@ class _SpotifyImportScreenState extends ConsumerState<SpotifyImportScreen> {
       ),
       PrimaryButton(
         label: AppStrings.close,
-        shell: MeloraShell.mobile,
+        shell: shell,
         onPressed: () {
           ref.read(importControllerProvider.notifier).reset();
           context.pop();
@@ -209,12 +235,14 @@ class _SpotifyImportScreenState extends ConsumerState<SpotifyImportScreen> {
 
 class _UrlForm extends StatelessWidget {
   const _UrlForm({
+    required this.shell,
     required this.controller,
     required this.onSubmit,
     required this.error,
     required this.onErrorCleared,
   });
 
+  final MeloraShell shell;
   final TextEditingController controller;
   final VoidCallback onSubmit;
 
@@ -249,7 +277,7 @@ class _UrlForm extends StatelessWidget {
         PrimaryButton(
           label: AppStrings.spotifyImportFetch,
           size: ButtonSize.large,
-          shell: MeloraShell.mobile,
+          shell: shell,
           onPressed: onSubmit,
         ),
       ],
@@ -294,8 +322,10 @@ class _PreviewCard extends ConsumerWidget {
                   style: AppTypography.sheetTitle.copyWith(fontSize: 17),
                 ),
                 const SizedBox(height: 4),
-                Text(preview.ownerName, style: AppTypography.rowSubtitle),
-                const SizedBox(height: 2),
+                if (preview.ownerName != null) ...<Widget>[
+                  Text(preview.ownerName!, style: AppTypography.rowSubtitle),
+                  const SizedBox(height: 2),
+                ],
                 Text(
                   AppStrings.playlistTrackCountLabel(preview.trackCount),
                   style: AppTypography.caption,

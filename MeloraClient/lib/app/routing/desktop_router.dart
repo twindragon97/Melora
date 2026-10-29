@@ -67,7 +67,9 @@ GoRouter buildDesktopRouter() {
         builder: (_, _) => const DesktopOnboardingFrame(child: LoginScreen()),
       ),
       ShellRoute(
-        observers: <NavigatorObserver>[albumRouteObservers[desktopShellObserver]],
+        observers: <NavigatorObserver>[
+          albumRouteObservers[desktopShellObserver],
+        ],
         builder: (_, GoRouterState state, Widget child) =>
             DesktopShell(location: state.uri.toString(), child: child),
         routes: <RouteBase>[
@@ -177,7 +179,9 @@ GoRouter buildDesktopRouter() {
           ),
           _instantRoute(
             Routes.importSpotify,
-            (_) => const SpotifyImportScreen(),
+            (GoRouterState state) => SpotifyImportScreen(
+              initialUrl: state.uri.queryParameters['url'],
+            ),
           ),
         ],
       ),

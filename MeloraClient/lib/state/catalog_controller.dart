@@ -12,7 +12,6 @@ import '../domain/album.dart';
 import '../domain/artist.dart';
 import '../domain/artwork.dart';
 import '../domain/download.dart';
-import '../domain/spotify_import.dart' as domain_spotify;
 import '../domain/track.dart';
 import '../domain/track_list.dart';
 import '../domain/user_state.dart';
@@ -417,12 +416,6 @@ class CatalogController extends Notifier<CatalogState> {
         if (artist.name.toLowerCase().contains(normalized)) artist,
     ]);
   }
-
-  /// Detecta una URL de playlist de Spotify (`D-30`). La regla vive en
-  /// `domain/spotify_import.dart`: aquí solo se expone a las pantallas que
-  /// ya tienen el catálogo a mano.
-  bool isSpotifyPlaylistUrl(String query) =>
-      domain_spotify.isSpotifyPlaylistUrl(query);
 
   // Lecturas del trabajo global de adquisición. Las escrituras las hacía la
   // simulación de descargas, retirada en M14 C3b: el estado real vive en
