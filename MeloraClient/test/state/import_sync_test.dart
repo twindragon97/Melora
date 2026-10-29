@@ -223,6 +223,59 @@ void main() {
     },
   );
 
+  test(
+    'hello con una activa que ya terminó: se relee, se quita y avisa una vez',
+    () async {
+      repository.onListActive = () async =>
+          api.SpotifyImportSuccess(<api.SpotifyImport>[job('imp-1')]);
+      await start();
+      expect(container.read(importSyncProvider).active, contains('imp-1'));
+
+      repository.onListActive = () async =>
+          const api.SpotifyImportSuccess<List<api.SpotifyImport>>(
+            <api.SpotifyImport>[],
+          );
+      repository.onGet = (_) async => api.SpotifyImportSuccess(
+        job('imp-1', state: api.SpotifyImportState.finished),
+      );
+      const RealtimeHello hello = RealtimeHello(
+        sessionId: 's',
+        heartbeatSeconds: 15,
+        streamTtlSeconds: 840,
+      );
+      await emit(hello);
+      expect(container.read(importSyncProvider).active, isEmpty);
+      expect(getCalls(), 1);
+      expect(toastLabels(), <String>['Open playlist']);
+
+      container.read(toastControllerProvider.notifier).dismiss();
+      await emit(hello);
+      expect(container.read(toastControllerProvider).message, isNull);
+      expect(getCalls(), 1, reason: 'ya no está en active: no se relee más');
+    },
+  );
+
+  test('una respuesta de otra sesión se descarta', () async {
+    final Completer<api.SpotifyImportResult<api.SpotifyImport>> reply =
+        Completer<api.SpotifyImportResult<api.SpotifyImport>>();
+    repository.onGet = (_) => reply.future;
+    await start();
+    await emit(changed('imp-1'));
+    expect(getCalls(), 1);
+
+    (container.read(sessionControllerProvider.notifier) as FakeSignedInSession)
+        .signInAs('user-b');
+    await pumpEventQueue();
+
+    reply.complete(api.SpotifyImportSuccess(job('imp-1')));
+    await pumpEventQueue();
+    expect(
+      container.read(importSyncProvider).active,
+      isEmpty,
+      reason: 'la importación de user-a no entra en el estado de user-b',
+    );
+  });
+
   test('el evento nuevo se interpreta y uno desconocido sigue descartado', () {
     final String envelope = jsonEncode(<String, Object?>{
       'v': 1,

@@ -17,6 +17,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../data/api/spotify_imports_repository.dart' as api;
 import '../domain/spotify_import.dart';
+import 'import_sync.dart';
 import 'session_controller.dart';
 
 /// Planifica el siguiente sondeo. En producción es un `Timer`; en tests, un
@@ -260,13 +261,19 @@ class ImportController extends Notifier<SpotifyImportState> {
     }
     _pollFailures = 0;
     state = state.copyWith(isConnectionLost: false);
-    unawaited(_poll(_generation));
+    // Una generación nueva retira la cadena anterior: sólo queda una.
+    unawaited(_poll(++_generation));
   }
 
   /// «Continue in background» (D-281.5): suelta la pantalla y **deja la
   /// importación corriendo en el servidor**. No cancela nada: conserva el id
   /// para que C5 la siga desde la cabecera y Descargas.
   void continueInBackground() {
+    final api.SpotifyImport? job = state.job;
+    if (job != null && job.state.isActive) {
+      // Sin esto, con el canal caído nadie la sigue hasta el próximo `hello`.
+      ref.read(importSyncProvider.notifier).track(job);
+    }
     _generation++;
     _isScreenOpen = false;
     state = SpotifyImportState(
@@ -343,9 +350,12 @@ class ImportController extends Notifier<SpotifyImportState> {
   }
 
   Future<void> _poll(int generation) async {
+    if (!_isCurrent(generation)) {
+      return;
+    }
     final String? importId = state.activeImportId;
     final String? baseUrl = _baseUrl;
-    if (!_isCurrent(generation) || importId == null || baseUrl == null) {
+    if (importId == null || baseUrl == null) {
       return;
     }
     final api.SpotifyImportResult<api.SpotifyImport> result = await _repository

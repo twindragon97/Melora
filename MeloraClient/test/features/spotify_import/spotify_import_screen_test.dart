@@ -13,6 +13,7 @@ import 'package:melora_client/app/routing/routes.dart';
 import 'package:melora_client/app/theme/melora_shell.dart';
 import 'package:melora_client/app/theme/melora_theme.dart';
 import 'package:melora_client/data/api/spotify_imports_repository.dart' as api;
+import 'package:melora_client/domain/spotify_import.dart';
 import 'package:melora_client/features/common/desktop_page.dart';
 import 'package:melora_client/features/common/page_header.dart';
 import 'package:melora_client/features/spotify_import/spotify_import_screen.dart';
@@ -333,8 +334,6 @@ void main() {
           repository: _repoWith(created: sampleJob()),
         );
         await _tap(tester, AppStrings.spotifyImportConfirm);
-        final int callsBefore = h.repository.calls.length;
-
         await _tapAndNavigate(
           tester,
           AppStrings.spotifyImportContinueInBackground,
@@ -347,12 +346,19 @@ void main() {
           'imp-1',
           reason: 'la importación sigue viva: su id se conserva',
         );
+        // Desde CF2 `ImportSync` la sigue (recuperación y respaldo); lo que no
+        // debe pasar es que el controlador reabra su propio sondeo.
+        await h.timer.elapse(tester);
+        final int getsBefore = h.repository.calls
+            .where((String c) => c == 'get')
+            .length;
         await h.timer.elapse(tester);
         expect(
-          h.repository.calls.length,
-          callsBefore,
-          reason: 'sin pantalla no hay más sondeo',
+          h.repository.calls.where((String c) => c == 'get').length,
+          lessThanOrEqualTo(getsBefore + 1),
+          reason: 'una cadena (la de ImportSync), no dos',
         );
+        expect(_state(h).phase, SpotifyImportPhase.idle);
       },
     );
 

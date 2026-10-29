@@ -68,8 +68,19 @@ class ImportSync extends Notifier<ImportSyncState> {
   final Set<String> _announced = <String>{};
   bool _backupScheduled = false;
 
+  /// Sube en cada `build`. Riverpod reconstruye este notifier al cambiar de
+  /// usuario **conservando la instancia** (y `ref.mounted` sigue en `true`),
+  /// así que los campos de arriba y los temporizadores de una sesión anterior
+  /// siguen vivos si no se descartan.
+  int _epoch = 0;
+
   @override
   ImportSyncState build() {
+    _epoch++;
+    _inFlight.clear();
+    _dirty.clear();
+    _announced.clear();
+    _backupScheduled = false;
     ref.onDispose(() {
       unawaited(_subscription?.cancel());
       _subscription = null;
@@ -88,6 +99,12 @@ class ImportSync extends Notifier<ImportSyncState> {
     unawaited(Future<void>.microtask(_recover));
     return const ImportSyncState();
   }
+
+  String? get _userId => ref.read(sessionControllerProvider).user?.id;
+
+  /// `false` si, mientras esperaba al servidor, cambió el usuario: la respuesta
+  /// es de otra sesión y no debe tocar el estado de ésta (C-M6).
+  bool _isSameUser(String? userId) => ref.mounted && userId == _userId;
 
   String? get _baseUrl => ref.read(sessionControllerProvider).server?.url;
 
@@ -116,15 +133,25 @@ class ImportSync extends Notifier<ImportSyncState> {
   /// `?active=true`: recupera lo que el cliente no sabía que seguía vivo.
   Future<void> _recover() async {
     final String? baseUrl = _baseUrl;
+    final String? userId = _userId;
     if (baseUrl == null || !ref.mounted) {
       return;
     }
     final api.SpotifyImportResult<List<api.SpotifyImport>> result =
         await _repository.listActive(baseUrl: baseUrl);
-    if (!ref.mounted) {
+    if (!_isSameUser(userId)) {
       return;
     }
     if (result case api.SpotifyImportSuccess(:final value)) {
+      final Set<String> listed = <String>{
+        for (final api.SpotifyImport job in value) job.id,
+      };
+      // Lo que seguía en `active` y ya no viene terminó o falló durante el
+      // corte: se relee para quitarlo y avisar (C-M1).
+      final List<String> missing = <String>[
+        for (final String id in state.active.keys)
+          if (!listed.contains(id)) id,
+      ];
       final Map<String, api.SpotifyImport> active = Map.of(state.active);
       for (final api.SpotifyImport job in value) {
         if (job.state.isActive) {
@@ -133,6 +160,9 @@ class ImportSync extends Notifier<ImportSyncState> {
       }
       state = ImportSyncState(active: active, changes: state.changes);
       _scheduleBackup();
+      for (final String id in missing) {
+        unawaited(_reread(id));
+      }
     }
   }
 
@@ -143,16 +173,17 @@ class ImportSync extends Notifier<ImportSyncState> {
       return;
     }
     final String? baseUrl = _baseUrl;
+    final String? userId = _userId;
     if (baseUrl == null) {
       _inFlight.remove(importId);
       return;
     }
     final api.SpotifyImportResult<api.SpotifyImport> result = await _repository
         .get(baseUrl: baseUrl, importId: importId);
-    _inFlight.remove(importId);
-    if (!ref.mounted) {
+    if (!_isSameUser(userId)) {
       return;
     }
+    _inFlight.remove(importId);
     if (result case api.SpotifyImportSuccess(:final value)) {
       _apply(value);
     }
@@ -160,6 +191,11 @@ class ImportSync extends Notifier<ImportSyncState> {
       await _reread(importId);
     }
   }
+
+  /// Una importación recién creada en este cliente (la pantalla de progreso la
+  /// suelta con «Continue in background»): entra en `active` aunque no haya
+  /// canal, y el respaldo la sigue (C-M2).
+  void track(api.SpotifyImport job) => _apply(job);
 
   void _apply(api.SpotifyImport job) {
     final bool wasTracked =
@@ -220,9 +256,13 @@ class ImportSync extends Notifier<ImportSyncState> {
       return;
     }
     _backupScheduled = true;
+    final int epoch = _epoch;
     ref.read(importSchedulerProvider)(importBackupInterval, () {
+      if (!ref.mounted || epoch != _epoch) {
+        return;
+      }
       _backupScheduled = false;
-      if (!ref.mounted || state.active.isEmpty) {
+      if (state.active.isEmpty) {
         return;
       }
       if (ref.read(realtimeChannelControllerProvider) is! RealtimeOpen) {

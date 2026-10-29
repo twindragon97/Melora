@@ -4,9 +4,13 @@
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:melora_client/data/api/realtime_channel.dart';
+import 'package:melora_client/data/api/realtime_events.dart';
 import 'package:melora_client/data/api/spotify_imports_repository.dart' as api;
 import 'package:melora_client/domain/spotify_import.dart';
 import 'package:melora_client/state/import_controller.dart';
+import 'package:melora_client/state/import_sync.dart';
+import 'package:melora_client/state/realtime_channel_controller.dart';
 import 'package:melora_client/state/session_controller.dart';
 
 import '../support/fake_signed_in_session.dart';
@@ -16,6 +20,15 @@ const String _playlistUrl =
     'https://open.spotify.com/playlist/37i9dQZF1DX4UtSsGT1Sbe';
 const String _albumUrl =
     'https://open.spotify.com/album/37i9dQZF1DX4UtSsGT1Sbe';
+
+/// Canal sin conexión: el respaldo de `ImportSync` es lo único que sigue.
+class _StoppedChannelController extends RealtimeChannelController {
+  @override
+  Stream<RealtimeEvent> get events => const Stream<RealtimeEvent>.empty();
+
+  @override
+  RealtimeConnectionState build() => const RealtimeStopped();
+}
 
 /// Planificador manual: guarda lo pendiente y lo ejecuta cuando se le pide.
 class _ManualScheduler {
@@ -46,6 +59,9 @@ void main() {
     container = ProviderContainer(
       overrides: [
         sessionControllerProvider.overrideWith(FakeSignedInSession.new),
+        realtimeChannelControllerProvider.overrideWith(
+          _StoppedChannelController.new,
+        ),
         api.spotifyImportsRepositoryProvider.overrideWithValue(repository),
         importSchedulerProvider.overrideWithValue(scheduler.schedule),
       ],
@@ -219,17 +235,66 @@ void main() {
     expect(scheduler.pending, hasLength(1));
   });
 
-  test('«Continue in background» conserva el id y para el sondeo', () async {
+  test(
+    '«Continue in background» conserva el id y suelta el sondeo del controlador',
+    () async {
+      await controller().start(_playlistUrl);
+      await controller().confirm();
+
+      controller().continueInBackground();
+      expect(state().phase, SpotifyImportPhase.idle);
+      expect(state().activeImportId, 'imp-1');
+      // Deja que ImportSync (que nace aquí) termine su recuperación inicial.
+      await Future<void>.delayed(Duration.zero);
+
+      final int getsBefore = repository.calls.where((c) => c == 'get').length;
+      scheduler.pending.clear();
+      await Future<void>.delayed(Duration.zero);
+      expect(
+        repository.calls.where((c) => c == 'get').length,
+        getsBefore,
+        reason: 'la cadena del controlador no vuelve a leer',
+      );
+    },
+  );
+
+  test(
+    '«Continue in background» sin canal deja la importación en active y sondea',
+    () async {
+      await controller().start(_playlistUrl);
+      await controller().confirm();
+      final ProviderSubscription<ImportSyncState> keepAlive = container.listen(
+        importSyncProvider,
+        (_, _) {},
+      );
+      addTearDown(keepAlive.close);
+      await Future<void>.delayed(Duration.zero);
+      scheduler.pending.clear();
+
+      controller().continueInBackground();
+      expect(container.read(importSyncProvider).active, contains('imp-1'));
+      expect(scheduler.pending, hasLength(1), reason: 'respaldo planificado');
+
+      final int getsBefore = repository.calls.where((c) => c == 'get').length;
+      await scheduler.elapse();
+      expect(
+        repository.calls.where((c) => c == 'get').length,
+        getsBefore + 1,
+        reason: 'sin canal el respaldo relee',
+      );
+    },
+  );
+
+  test('refresh() dos veces deja una sola cadena de sondeo', () async {
     await controller().start(_playlistUrl);
     await controller().confirm();
-    final int callsBefore = repository.calls.length;
+    repository.onGet = (_) async => api.SpotifyImportSuccess(sampleJob());
+    scheduler.pending.clear();
 
-    controller().continueInBackground();
-    expect(state().phase, SpotifyImportPhase.idle);
-    expect(state().activeImportId, 'imp-1');
-
-    await scheduler.elapse();
-    expect(repository.calls.length, callsBefore, reason: 'sin más lecturas');
+    controller().refresh();
+    controller().refresh();
+    await Future<void>.delayed(Duration.zero);
+    expect(scheduler.pending, hasLength(1));
   });
 
   test('cancelar la vista previa limpia el flujo', () async {
