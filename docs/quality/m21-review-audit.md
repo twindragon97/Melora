@@ -87,3 +87,25 @@ el log del apagado sólo lleva el nombre del tipo.
 | R5-1 | revisión | `except RuntimeError` acierta porque hoy no hay otro alcanzable; un `initializer` futuro podría esconder un `BrokenThreadPool` | Aceptado: sin `initializer`; quien lo añada debe revisar esa rama |
 | R5-2 | revisión | En el worker el gancho de apagado no lleva guarda (`executor.shutdown` no lanza) | Aceptado |
 | R5-3 | auditoría | Durante el apagado, una espera en curso podría recibir `CancelledError` en vez de `UNAVAILABLE` | Aceptado: no hay cola (semáforo = hilos), no falla abierto |
+
+## Sexta y séptima ronda (tras la prueba del owner, `6318dcce..cde504e9`)
+
+Prueba del owner con credenciales reales: vincular, cancelar, desvincular y «I've authorized» correctos, sin errores ni
+secretos en los registros. Dos hallazgos suyos: el aviso de http salía en cada petición (SF4) y **Last.fm no devuelve
+el navegador** en el flujo de escritorio aunque la *Callback URL* de la cuenta esté puesta (medido: la URL se queda en
+`/api/auth`; documentado en `/api/desktopauth` §3). Decisión D-290: confirmar al volver a la app (CF4) y sondear cada
+5 s los primeros 5 min (SF5).
+
+**Sexta ronda (SF4, CF4, SF5): revisión PASS, auditoría PASS.** El worker atiende como mucho 10 pendientes por turno
+(~2 llamadas/s a Last.fm sea cual sea el número de usuarios); la confirmación por foco usa la misma ruta limitada a
+12/min.
+
+| Id | Origen | Hallazgo | Decisión |
+|---|---|---|---|
+| R6-1 | revisión | En Windows cada foco hace un `POST /confirm`; > 12 alt-tabs/min agotan el cupo del botón | **Arreglado** (CF5): una cada 5 s |
+| R6-2 | revisión | La confirmación silenciosa ocupa el cerrojo: una pulsación del usuario no tenía respuesta visible | **Arreglado** (CF5): la tarjeta se ve ocupada («Checking…») |
+| R6-3 | ambos | Antigüedad derivada de `expires_at - TTL` con un comentario falso (la tabla sí tiene `created_at`; error del orquestador al encargarlo) | **Arreglado** (SF6) |
+
+**Séptima ronda (SF6, CF5): revisión PASS, auditoría PASS.** `LastFmSilentCheck` no puede quedarse en `true` (el
+`finally` lo apaga; al cambiar de usuario se reconstruye). Dos huecos de prueba (la de SF6 no distinguía la fórmula
+vieja; faltaban regresiones de la silenciosa que lanza o cambia de usuario) se cierran en T-e.
