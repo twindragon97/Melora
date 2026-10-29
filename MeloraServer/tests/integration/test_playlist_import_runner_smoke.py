@@ -270,7 +270,11 @@ async def test_cierra_la_importacion_sin_pendientes_interrumpe_readings_viejas_y
             {"id": old_reading, "u": user, "e": _spotify_id()},
         )
     async with engine.begin() as connection:
-        interrupted = await import_store.interrupt_stale_readings(connection, NOW + timedelta(minutes=1))
+        # El reloj de ahora, no `NOW`: en la batería completa este módulo se importa minutos antes de
+        # ejecutarse y `created_at` (el `now()` de la base) ya quedaría por delante del corte.
+        interrupted = await import_store.interrupt_stale_readings(
+            connection, datetime.now(UTC) + timedelta(minutes=1)
+        )
     assert interrupted >= 1
     failed = (await _rows(world, "SELECT state, failure_class FROM playlist_import WHERE id = :i", i=old_reading))[0]
     assert (failed.state, failed.failure_class) == ("failed", "interrupted")
