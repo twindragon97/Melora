@@ -169,6 +169,20 @@ class UnresolvedPlaylistItem {
     );
   }
 
+  UnresolvedPlaylistItem withPosition(int newPosition) {
+    return UnresolvedPlaylistItem(
+      itemId: itemId,
+      addedAt: addedAt,
+      position: newPosition,
+      resolutionId: resolutionId,
+      status: status,
+      title: title,
+      artists: artists,
+      album: album,
+      durationMs: durationMs,
+    );
+  }
+
   final String itemId;
   final DateTime addedAt;
 
@@ -267,6 +281,7 @@ class PlaylistDetail {
   PlaylistDetail copyWith({
     PlaylistSummary? summary,
     List<PlaylistEntry>? items,
+    List<UnresolvedPlaylistItem>? unresolvedItems,
   }) {
     return PlaylistDetail(
       summary: summary ?? this.summary,
@@ -275,7 +290,7 @@ class PlaylistDetail {
       activeBulk: activeBulk,
       downloadSummary: downloadSummary,
       supportsBulkDownload: supportsBulkDownload,
-      unresolvedItems: unresolvedItems,
+      unresolvedItems: unresolvedItems ?? this.unresolvedItems,
       activeImport: activeImport,
     );
   }

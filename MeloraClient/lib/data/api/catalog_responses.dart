@@ -561,6 +561,28 @@ class TrackListItemResponse {
   /// marca la pista como retirada del proveedor.
   final bool? upstreamAvailable;
 
+  /// La misma fila con otra [position]; el resto no cambia. Lo usan las
+  /// ediciones optimistas de una playlist, que renumeran como el servidor.
+  TrackListItemResponse withPosition(int newPosition) {
+    return TrackListItemResponse(
+      itemId: itemId,
+      position: newPosition,
+      track: track,
+      userState: userState,
+      availability: availability,
+      playbackState: playbackState,
+      downloadProgress: downloadProgress,
+      pickRef: pickRef,
+      failure: failure,
+      availableActions: availableActions,
+      assetId: assetId,
+      measuredDurationMs: measuredDurationMs,
+      videoId: videoId,
+      acquisitionJob: acquisitionJob,
+      upstreamAvailable: upstreamAvailable,
+    );
+  }
+
   final String itemId;
   final int position;
 
@@ -681,7 +703,6 @@ class DownloadSummaryResponse {
   final int failed;
   final int cancelled;
 }
-
 
 // --- Helpers de parseo, compartidos por todos los modelos de arriba -------
 

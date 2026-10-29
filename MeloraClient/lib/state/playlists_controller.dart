@@ -29,8 +29,7 @@ import 'artwork_store.dart';
 import '../domain/session.dart';
 import '../domain/user.dart';
 import '../ui/strings/app_strings.dart';
-import 'server_catalog_controller.dart'
-    show rowAfterDownload;
+import 'server_catalog_controller.dart' show rowAfterDownload;
 import 'library_saves_controller.dart';
 import 'session_controller.dart';
 import 'toast_controller.dart';
@@ -624,13 +623,9 @@ class PlaylistsController extends Notifier<PlaylistsState> {
     }
     final PlaylistsState before = state;
     _applyOptimistic(playlistId, (PlaylistDetail detail) {
-      final List<PlaylistEntry> items = <PlaylistEntry>[
-        for (final PlaylistEntry entry in detail.items)
-          if (entry.itemId != itemId) entry,
-      ];
-      return detail.copyWith(
-        summary: _withTrackCount(detail.summary, items.length),
-        items: items,
+      final PlaylistDetail edited = _editedRows(detail, removedId: itemId);
+      return edited.copyWith(
+        summary: _withTrackCount(detail.summary, edited.items.length),
       );
     });
     final int generation = _generation;
@@ -672,18 +667,11 @@ class PlaylistsController extends Notifier<PlaylistsState> {
       return PlaylistsErrorCode.network;
     }
     final PlaylistsState before = state;
-    _applyOptimistic(playlistId, (PlaylistDetail detail) {
-      final List<PlaylistEntry> items = List<PlaylistEntry>.of(detail.items);
-      final int from = items.indexWhere(
-        (PlaylistEntry entry) => entry.itemId == itemId,
-      );
-      if (from < 0) {
-        return detail;
-      }
-      final PlaylistEntry moved = items.removeAt(from);
-      items.insert(toIndex.clamp(0, items.length), moved);
-      return detail.copyWith(items: items);
-    });
+    _applyOptimistic(
+      playlistId,
+      (PlaylistDetail detail) =>
+          _editedRows(detail, movedId: itemId, toIndex: toIndex),
+    );
     final int generation = _generation;
     return _enqueueWrite<PlaylistsErrorCode?>(playlistId, () async {
       if (!_isCurrent(generation)) {
@@ -1069,3 +1057,56 @@ playlistsControllerProvider =
     NotifierProvider<PlaylistsController, PlaylistsState>(
       PlaylistsController.new,
     );
+
+/// Quita ([removedId]) o mueve ([movedId] a [toIndex]) una fila **en el mismo
+/// espacio que el servidor**: todas las filas, con pista y sin ella, ordenadas
+/// por `position` (m20 §1.5). Después renumera ambas listas de 1 a n, como
+/// hace el servidor; sin eso una fila sin pista caería en otro sitio al
+/// fusionarse por posición y saltaría al releer.
+PlaylistDetail _editedRows(
+  PlaylistDetail detail, {
+  String? removedId,
+  String? movedId,
+  int toIndex = 0,
+}) {
+  final List<
+    ({int position, PlaylistEntry? entry, UnresolvedPlaylistItem? gap})
+  >
+  rows = <({int position, PlaylistEntry? entry, UnresolvedPlaylistItem? gap})>[
+    for (final PlaylistEntry entry in detail.items)
+      (position: entry.row.position, entry: entry, gap: null),
+    for (final UnresolvedPlaylistItem gap in detail.unresolvedItems)
+      (position: gap.position, entry: null, gap: gap),
+  ]..sort((a, b) => a.position.compareTo(b.position));
+  String idOf(
+    ({int position, PlaylistEntry? entry, UnresolvedPlaylistItem? gap}) row,
+  ) => row.entry?.itemId ?? row.gap!.itemId;
+
+  final String? targetId = removedId ?? movedId;
+  final int from = rows.indexWhere((row) => idOf(row) == targetId);
+  if (from < 0) {
+    return detail;
+  }
+  final moved = rows.removeAt(from);
+  if (movedId != null) {
+    rows.insert(toIndex.clamp(0, rows.length), moved);
+  }
+
+  final List<PlaylistEntry> items = <PlaylistEntry>[];
+  final List<UnresolvedPlaylistItem> gaps = <UnresolvedPlaylistItem>[];
+  for (int i = 0; i < rows.length; i++) {
+    final PlaylistEntry? entry = rows[i].entry;
+    if (entry != null) {
+      items.add(
+        PlaylistEntry(
+          itemId: entry.itemId,
+          addedAt: entry.addedAt,
+          row: entry.row.withPosition(i + 1),
+        ),
+      );
+    } else {
+      gaps.add(rows[i].gap!.withPosition(i + 1));
+    }
+  }
+  return detail.copyWith(items: items, unresolvedItems: gaps);
+}
