@@ -4541,3 +4541,17 @@ El owner aprueba `docs/specifications/m21-lastfm-link.md` (`bca877b7`) tal cual,
 vinculación forzada por ingeniería social entre usuarios del mismo servidor, la retirada del panel de demo «Force
 Last.fm state» (DM-6) y el resto de decisiones [DM-n]. ADR-0033 pasa a **aceptada** con la enmienda DM-3. Empieza la
 implementación por piezas (§6): servidor S1/S2 y cliente C1, solapables.
+
+### D-290 · M21: detectar la autorización al volver a la app (2026-10-29, decidida)
+
+Medido en la prueba del owner con la *Callback URL* bien puesta en la cuenta de API: en el flujo de escritorio
+(`auth.getToken` + `token` en el enlace) Last.fm **no redirige** al navegador; la URL se queda en `/api/auth`. Coincide
+con su documentación (`/api/desktopauth` §3: el usuario cierra el navegador y vuelve a la aplicación). El `cb` sólo
+está documentado para el flujo web. La vinculación entraba sólo por el sondeo de 30 s.
+
+Decisión del owner (opción recomendada): mantener el flujo de escritorio y el diseño de ADR-0033, y
+1. **cliente:** al volver a la app (primer plano en móvil, foco de la ventana en escritorio) con un pendiente vivo, la
+   app confirma sola, sin pulsar «I've authorized» y sin aviso si Last.fm aún dice «no autorizado»;
+2. **servidor:** mientras el pendiente es reciente, el sondeo pregunta cada 5 s en vez de 30 s.
+La página de *callback* se queda como respaldo (inofensiva si Last.fm no redirige). Descartados: pasar al flujo web
+(exige que el navegador alcance el servidor y cambia el ADR) y dejarlo como estaba.
