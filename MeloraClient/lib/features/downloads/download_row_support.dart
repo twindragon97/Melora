@@ -127,7 +127,8 @@ DownloadProgress downloadProgressOfRow(DownloadListRow row) {
 /// Identidad de una fila para sus acciones en vuelo: el job, o pista+variante
 /// si todavía no tiene job.
 String downloadRowIdentity(DownloadListRow row) =>
-    row.jobId ?? '${row.trackId}|${row.variantKey}';
+    row.jobId ??
+    (row.trackId == null ? row.key : '${row.trackId}|${row.variantKey}');
 
 /// Acciones de fila en vuelo (Try again, Cancel, abrir la hoja de elección).
 /// Un segundo toque sobre la misma fila mientras la primera no ha terminado no

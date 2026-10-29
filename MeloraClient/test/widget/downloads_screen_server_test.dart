@@ -748,6 +748,49 @@ void main() {
         expect(find.text('Song N (live)'), findsOneWidget);
       });
 
+      testWidgets('M20 C6 [DM-9]: un pick de importación sin pista se pinta y '
+          'al tocarlo abre la hoja por su resolution_id', (tester) async {
+        // Como lo manda el servidor para una importación: ni `track_id` ni
+        // `external_video_id`, solo `resolution_id` y `display_snapshot`.
+        final List<DownloadListRow> parsed = <DownloadListRow>[
+          for (final (String id, String title) in <(String, String)>[
+            ('res-A', 'Song Import A'),
+            ('res-B', 'Song Import B'),
+          ])
+            DownloadListRow.fromJson(<String, dynamic>{
+              'job_id': null,
+              'track_id': null,
+              'variant_key': null,
+              'state': 'needs_pick',
+              'row_state': 'needs_pick',
+              'resolution_id': id,
+              'external_video_id': null,
+              'display_snapshot': <String, dynamic>{
+                'title': title,
+                'artists': <String>['Import Artist'],
+              },
+            }),
+        ];
+        downloads.rows = parsed;
+        await pumpScreen(tester, shell);
+
+        expect(find.text('Song Import A'), findsOneWidget);
+        expect(find.text('Song Import B'), findsOneWidget);
+        expect(find.textContaining('Import Artist'), findsNWidgets(2));
+
+        await tester.tap(find.text('Song Import B'));
+        await tester.pumpAndSettle();
+        if (shell == MeloraShell.desktop) {
+          // En escritorio el destino es la píldora «Choose», no la fila.
+          expect(matching.dossiersRead, isEmpty);
+          await tester.tap(find.text(AppStrings.rowActionChoose).last);
+          await tester.pumpAndSettle();
+        }
+
+        expect(matching.dossiersRead, <String>['res-B']);
+        expect(find.text('Song N (live)'), findsOneWidget);
+      });
+
       testWidgets('sin filas enseña el vacío y la nota del servidor', (
         tester,
       ) async {

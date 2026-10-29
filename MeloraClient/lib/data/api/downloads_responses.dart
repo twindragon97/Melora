@@ -642,6 +642,7 @@ class DownloadListRow {
     trackId: trackId,
     variantKey: variantKey,
     externalVideoId: externalVideoId,
+    resolutionId: resolutionId,
   );
 
   /// Spec §19.1: una fila sin job no ofrece Cancel propio; se cancela desde
@@ -675,13 +676,24 @@ class DownloadListRow {
 
 /// La clave con la que el servidor fusiona filas (`download_rows.py _key`):
 /// `(track, track_id, variant_key)` si hay pista, si no `(external, id)`.
+///
+/// Un pick de importación (M20 [DM-9]) no tiene pista ni vídeo externo hasta
+/// que se elige: sin [resolutionId] todos compartirían `external|` y la lista
+/// se quedaría con uno solo.
 String downloadRowKey({
   required String? trackId,
   required String? variantKey,
   required String? externalVideoId,
-}) => trackId != null
-    ? 'track|$trackId|${variantKey ?? ''}'
-    : 'external|${externalVideoId ?? ''}';
+  String? resolutionId,
+}) {
+  if (trackId != null) {
+    return 'track|$trackId|${variantKey ?? ''}';
+  }
+  if (externalVideoId == null && resolutionId != null) {
+    return 'resolution|$resolutionId';
+  }
+  return 'external|${externalVideoId ?? ''}';
+}
 
 /// Una entrada de `removed` (M19 §2): la fila ya no está, y [rowState] es el
 /// estado final que dice el servidor (p. ej. `available`), no uno calculado.
