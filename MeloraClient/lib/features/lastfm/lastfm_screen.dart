@@ -195,10 +195,13 @@ class _LinkCardState extends ConsumerState<_LinkCard> {
         if (manageAppsUrl != null)
           SheetRow(
             title: AppStrings.lastFmManageApps,
-            onTap: () => _perform(
-              _Action.openLink,
-              () => _controller.openUrl(manageAppsUrl),
-            ),
+            onTap: () {
+              closeMeloraSheet(context);
+              _perform(
+                _Action.openLink,
+                () => _controller.openUrl(manageAppsUrl),
+              );
+            },
           ),
         SheetRow(
           title: AppStrings.lastFmDisconnect,

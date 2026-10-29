@@ -13,6 +13,7 @@ import 'package:melora_client/app/layout_resolver.dart';
 import 'package:melora_client/app/theme/melora_shell.dart';
 import 'package:melora_client/app/theme/melora_theme.dart';
 import 'package:melora_client/data/api/lastfm_repository.dart';
+import 'package:melora_client/data/api/lastfm_status_response.dart';
 import 'package:melora_client/data/system_browser.dart';
 import 'package:melora_client/domain/lastfm.dart';
 import 'package:melora_client/features/lastfm/lastfm_screen.dart';
@@ -421,15 +422,33 @@ void main() {
       ) async {
         h = _Harness(tester, shell);
         h.launcherResult = false;
-        await h.showing(_linkedWithManage);
+        // Forma literal del contrato (m21-lastfm-link.md §1.1), por el parser.
+        await h.showing(
+          parseLastFmStatus(<String, dynamic>{
+            'state': 'linked',
+            'username': 'joel',
+            'linked_at': '2026-10-01T10:00:00Z',
+            'pending': null,
+            'last_failure': null,
+            'instance': <String, dynamic>{
+              'state': 'configured',
+              'missing_settings': null,
+            },
+            'manage_apps_url': _manageAppsUrl,
+          }),
+        );
 
         await h.tap(AppStrings.lastFmDisconnect);
         await h.settle();
+        expect(text(AppStrings.lastFmDisconnectConfirmTitle), findsOneWidget);
         await h.tap(AppStrings.lastFmManageApps);
         await h.settle();
 
         expect(h.opened.single.toString(), _manageAppsUrl);
+        // La hoja ya no tapa la tarjeta: el aviso se ve y ofrece «Copy link».
+        expect(text(AppStrings.lastFmDisconnectConfirmTitle), findsNothing);
         expect(text(AppStrings.lastFmNotOpened), findsOneWidget);
+        expect(text(AppStrings.lastFmCopyLink), findsOneWidget);
       });
 
       testWidgets('un error con código dice su texto en la tarjeta', (
