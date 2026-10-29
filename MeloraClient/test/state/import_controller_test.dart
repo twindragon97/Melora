@@ -95,14 +95,19 @@ void main() {
     expect(repository.calls, <String>['linkAlbum']);
   });
 
-  test('wrong_kind del servidor lleva a otherKind con su tipo', () async {
+  test('wrong_kind de una canción sigue el flujo de canción', () async {
     repository.onPreview = (_) async => const api.SpotifyImportFailureResult(
       api.SpotifyImportErrorCode.wrongKind,
       wrongKind: 'track',
     );
+    repository.onLinkTrack = (_) async =>
+        const api.SpotifyImportFailureResult<api.SpotifyTrackLinkOutcome>(
+          api.SpotifyImportErrorCode.trackNotFound,
+        );
     await controller().start(_playlistUrl);
-    expect(state().phase, SpotifyImportPhase.otherKind);
-    expect(state().otherKind, SpotifyLinkKind.track);
+    expect(state().phase, SpotifyImportPhase.failed);
+    expect(state().errorCode, api.SpotifyImportErrorCode.trackNotFound);
+    expect(repository.calls, <String>['preview', 'linkTrack']);
   });
 
   test(

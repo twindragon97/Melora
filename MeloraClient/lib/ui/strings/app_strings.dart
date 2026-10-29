@@ -1248,11 +1248,18 @@ abstract final class AppStrings {
   static const String spotifyImportOpenIt = 'Open it';
   static const String spotifyImportAnotherCopy = 'Import another copy';
 
-  // Enlace de canción: su flujo llega con C8 (§4.5).
-  static const String spotifyImportTrackLaterTitle = 'Song links';
-  static const String spotifyImportOtherKindMessage =
-      'Importing a song from a Spotify link is coming soon. '
-      'Paste a playlist or album link for now.';
+  // Enlace de canción (§4.5).
+  static const String spotifyImportFindingTrack = 'Looking for the song…';
+  static const String spotifyImportTrackFoundTitle = 'Found it';
+  static const String spotifyImportTrackFoundMessage =
+      'Nothing was downloaded. Use the song\'s actions below when you want to.';
+  static const String spotifyImportPickTrackTitle = 'Which version is it?';
+  static const String spotifyImportPickTrackMessage =
+      'We found more than one match. Choose the right version to open the '
+      'song.';
+  static const String spotifyImportChooseVersion = 'Choose a version';
+  static const String spotifyImportTrackNotFound =
+      'We couldn\'t find that song on YouTube Music.';
 
   // Enlace de álbum (§4.5).
   static const String spotifyImportFindingAlbum = 'Looking for the album…';

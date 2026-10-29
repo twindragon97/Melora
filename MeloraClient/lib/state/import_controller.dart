@@ -16,6 +16,7 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../data/api/library_saves_repository.dart' show LibrarySavesErrorCode;
+import '../data/api/catalog_responses.dart' show TrackListItemResponse;
 import '../data/api/response_artworks.dart';
 import '../data/api/spotify_imports_repository.dart' as api;
 import '../domain/spotify_import.dart';
@@ -59,7 +60,8 @@ class SpotifyImportState {
     this.errorCode,
     this.failure,
     this.alreadyImported = const <api.AlreadyImportedPlaylist>[],
-    this.otherKind,
+    this.trackRow,
+    this.pickResolutionId,
     this.isConnectionLost = false,
     this.albumCandidates = const <api.SpotifyAlbumCandidate>[],
     this.albumRef,
@@ -93,8 +95,11 @@ class SpotifyImportState {
   /// Copias existentes de este origen (D-282.3).
   final List<api.AlreadyImportedPlaylist> alreadyImported;
 
-  /// Con [SpotifyImportPhase.otherKind]: álbum o canción.
-  final SpotifyLinkKind? otherKind;
+  /// Con [SpotifyImportPhase.trackFound]: la fila que devolvió el servidor.
+  final TrackListItemResponse? trackRow;
+
+  /// Con [SpotifyImportPhase.pickTrack]: el expediente de «Needs your pick».
+  final String? pickResolutionId;
 
   /// El sondeo se rindió tras [importMaxPollFailures] fallos seguidos.
   final bool isConnectionLost;
@@ -136,7 +141,8 @@ class SpotifyImportState {
       errorCode: clearError ? null : errorCode ?? this.errorCode,
       failure: clearError ? null : failure ?? this.failure,
       alreadyImported: alreadyImported ?? this.alreadyImported,
-      otherKind: otherKind,
+      trackRow: trackRow,
+      pickResolutionId: pickResolutionId,
       isConnectionLost: isConnectionLost ?? this.isConnectionLost,
       albumCandidates: albumCandidates,
       albumRef: albumRef,
@@ -171,9 +177,8 @@ class ImportController extends Notifier<SpotifyImportState> {
 
   String? get _baseUrl => ref.read(sessionControllerProvider).server?.url;
 
-  /// Pide la vista previa. Un enlace de álbum sigue su propio flujo
-  /// ([_linkAlbum]); uno de canción se deja en [SpotifyImportPhase.otherKind]
-  /// hasta C8.
+  /// Pide la vista previa. Un enlace de álbum o de canción sigue su propio
+  /// flujo ([_linkAlbum], [_linkTrack]).
   Future<void> start(String url) async {
     final SpotifyLink? link = parseSpotifyLink(url);
     if (link == null) {
@@ -186,12 +191,8 @@ class ImportController extends Notifier<SpotifyImportState> {
       await _linkAlbum(url, generation);
       return;
     }
-    if (link.kind != SpotifyLinkKind.playlist) {
-      state = SpotifyImportState(
-        phase: SpotifyImportPhase.otherKind,
-        url: url,
-        otherKind: link.kind,
-      );
+    if (link.kind == SpotifyLinkKind.track) {
+      await _linkTrack(url, generation);
       return;
     }
     state = SpotifyImportState(phase: SpotifyImportPhase.fetching, url: url);
@@ -221,11 +222,7 @@ class ImportController extends Notifier<SpotifyImportState> {
             await _linkAlbum(url, generation);
             return;
           }
-          state = SpotifyImportState(
-            phase: SpotifyImportPhase.otherKind,
-            url: url,
-            otherKind: SpotifyLinkKind.track,
-          );
+          await _linkTrack(url, generation);
           return;
         }
         _failRequest(code);
@@ -272,6 +269,55 @@ class ImportController extends Notifier<SpotifyImportState> {
       case api.SpotifyImportFailureResult(:final code):
         _failRequest(code);
     }
+  }
+
+  /// Enlace de canción (§1.7): el servidor la busca y **no descarga** (D-282.2).
+  /// `open` deja la fila a la vista; `pick` pide la hoja de versiones.
+  Future<void> _linkTrack(String url, int generation) async {
+    state = SpotifyImportState(
+      phase: SpotifyImportPhase.findingTrack,
+      url: url,
+    );
+    final String? baseUrl = _baseUrl;
+    if (baseUrl == null) {
+      _failRequest(api.SpotifyImportErrorCode.network);
+      return;
+    }
+    final api.SpotifyImportResult<api.SpotifyTrackLinkOutcome> result =
+        await _repository.linkTrack(baseUrl: baseUrl, url: url);
+    if (!_isCurrent(generation)) {
+      return;
+    }
+    switch (result) {
+      case api.SpotifyImportSuccess(value: api.SpotifyTrackOpen(:final row)):
+        ref
+            .read(artworkStoreProvider.notifier)
+            .mergeAll(artworksOfTrackRow(row));
+        state = SpotifyImportState(
+          phase: SpotifyImportPhase.trackFound,
+          url: url,
+          trackRow: row,
+        );
+      case api.SpotifyImportSuccess(
+        value: api.SpotifyTrackPick(:final resolutionId),
+      ):
+        state = SpotifyImportState(
+          phase: SpotifyImportPhase.pickTrack,
+          url: url,
+          pickResolutionId: resolutionId,
+        );
+      case api.SpotifyImportFailureResult(:final code):
+        _failRequest(code);
+    }
+  }
+
+  /// El usuario eligió versión en la hoja: el servidor ya conoce la pista y
+  /// el mismo enlace responde `open` sin volver a llamar a Spotify.
+  Future<void> openAfterPick() {
+    if (state.phase != SpotifyImportPhase.pickTrack) {
+      return Future<void>.value();
+    }
+    return start(state.url);
   }
 
   /// El usuario eligió una candidata: se guarda por el mismo camino que el

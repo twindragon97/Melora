@@ -26,11 +26,18 @@ import '../../app/routing/routes.dart';
 import '../../app/theme/app_colors.dart';
 import '../../app/theme/app_typography.dart';
 import '../../app/theme/melora_shell.dart';
+import '../../data/api/catalog_responses.dart' show TrackListItemResponse;
 import '../../data/api/library_saves_repository.dart'
     show LibrarySavesErrorCode;
 import '../../data/api/spotify_imports_repository.dart' as api;
+import '../../domain/playback_context.dart';
 import '../../domain/spotify_import.dart';
+import '../../domain/track_list.dart';
 import '../../state/import_controller.dart';
+import '../../state/needs_pick_controller.dart';
+import '../../state/playback_controller.dart';
+import '../../state/server_catalog_controller.dart'
+    show trackListItemFromResponse;
 import '../../ui/button_size.dart';
 import '../../ui/field_box.dart';
 import '../../ui/ghost_button.dart';
@@ -41,6 +48,12 @@ import '../../ui/progress_strip.dart';
 import '../../ui/search_entity_rows.dart';
 import '../../ui/settings_group.dart';
 import '../../ui/strings/app_strings.dart';
+import '../../ui/track_row.dart';
+import '../detail/detail_scaffold.dart'
+    show handleTrackAction, showTrackActionSheet;
+import '../downloads/download_row_overlay.dart' show watchRowDownloadOverlay;
+import '../downloads/needs_pick_screen.dart'
+    show showNeedsPickSheetForResolution;
 import '../onboarding/onboarding_widgets.dart';
 import '../profile/sub_page.dart';
 import 'import_messages.dart';
@@ -197,6 +210,9 @@ class _SpotifyImportScreenState extends ConsumerState<SpotifyImportScreen> {
         if (next == SpotifyImportPhase.albumSaved) {
           _openSavedAlbum();
         }
+        if (next == SpotifyImportPhase.pickTrack) {
+          _openVersionSheet();
+        }
       },
     );
 
@@ -227,7 +243,11 @@ class _SpotifyImportScreenState extends ConsumerState<SpotifyImportScreen> {
         SpotifyImportPhase.importing => _importing(state, shell),
         SpotifyImportPhase.done => _done(state, shell),
         SpotifyImportPhase.failed => _failed(state, shell),
-        SpotifyImportPhase.otherKind => _otherKind(shell),
+        SpotifyImportPhase.findingTrack => const <Widget>[
+          _WaitingBlock(label: AppStrings.spotifyImportFindingTrack),
+        ],
+        SpotifyImportPhase.trackFound => _trackFound(state, shell),
+        SpotifyImportPhase.pickTrack => _pickTrack(shell),
         SpotifyImportPhase.findingAlbum => const <Widget>[
           _WaitingBlock(label: AppStrings.spotifyImportFindingAlbum),
         ],
@@ -242,6 +262,9 @@ class _SpotifyImportScreenState extends ConsumerState<SpotifyImportScreen> {
   String? _announcementFor(SpotifyImportPhase phase) => switch (phase) {
     SpotifyImportPhase.importing => AppStrings.spotifyImportReading,
     SpotifyImportPhase.findingAlbum => AppStrings.spotifyImportFindingAlbum,
+    SpotifyImportPhase.findingTrack => AppStrings.spotifyImportFindingTrack,
+    SpotifyImportPhase.trackFound => AppStrings.spotifyImportTrackFoundTitle,
+    SpotifyImportPhase.pickTrack => AppStrings.spotifyImportPickTrackTitle,
     SpotifyImportPhase.chooseAlbum => AppStrings.spotifyImportChooseAlbumTitle,
     SpotifyImportPhase.albumSaved => AppStrings.spotifyImportAlbumSaved,
     SpotifyImportPhase.done => AppStrings.spotifyImportDone,
@@ -480,14 +503,26 @@ class _SpotifyImportScreenState extends ConsumerState<SpotifyImportScreen> {
     ];
   }
 
-  /// Canción: su flujo es el de la spec §4.5 (C8). Aquí sólo se dice con
-  /// claridad, sin llamar al servidor.
-  List<Widget> _otherKind(MeloraShell shell) {
+  /// Canción encontrada (§4.5): la pantalla no tiene página de pista, así que
+  /// la fila se enseña aquí con sus acciones de siempre. Nada se descargó.
+  List<Widget> _trackFound(SpotifyImportState state, MeloraShell shell) {
+    final TrackListItemResponse? row = state.trackRow;
+    if (row == null) {
+      return const <Widget>[];
+    }
     return <Widget>[
       const StatusBanner(
-        color: AppColors.blueLight,
-        title: AppStrings.spotifyImportTrackLaterTitle,
-        message: AppStrings.spotifyImportOtherKindMessage,
+        color: AppColors.success,
+        title: AppStrings.spotifyImportTrackFoundTitle,
+        message: AppStrings.spotifyImportTrackFoundMessage,
+      ),
+      Container(
+        decoration: BoxDecoration(
+          color: AppColors.surface,
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(color: AppColors.cardBorder),
+        ),
+        child: _FoundTrackRow(item: trackListItemFromResponse(row)),
       ),
       GhostButton(
         label: AppStrings.close,
@@ -496,6 +531,63 @@ class _SpotifyImportScreenState extends ConsumerState<SpotifyImportScreen> {
           _controller.reset();
           _close();
         },
+      ),
+    ];
+  }
+
+  /// La hoja de versiones existente. Al cerrarse, si el usuario eligió, el
+  /// mismo enlace se abre ya resuelto; si la descartó, la pantalla se queda
+  /// con el botón para volver a abrirla.
+  void _openVersionSheet() {
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      final String? resolutionId = ref
+          .read(importControllerProvider)
+          .pickResolutionId;
+      if (!mounted || resolutionId == null) {
+        return;
+      }
+      await showNeedsPickSheetForResolution(
+        context,
+        ref,
+        resolutionId: resolutionId,
+        trackId: null,
+        variantKey: null,
+      );
+      if (!mounted) {
+        return;
+      }
+      final NeedsPickState pick = ref.read(needsPickControllerProvider);
+      if (pick.status == NeedsPickStatus.settled &&
+          (pick.serverState == null ||
+              pick.serverState == 'resolved_auto' ||
+              pick.serverState == 'resolved_manual')) {
+        await _controller.openAfterPick();
+      }
+    });
+  }
+
+  List<Widget> _pickTrack(MeloraShell shell) {
+    return <Widget>[
+      const StatusBanner(
+        color: AppColors.violetLight,
+        title: AppStrings.spotifyImportPickTrackTitle,
+        message: AppStrings.spotifyImportPickTrackMessage,
+      ),
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          PrimaryButton(
+            label: AppStrings.spotifyImportChooseVersion,
+            shell: shell,
+            onPressed: _openVersionSheet,
+          ),
+          const SizedBox(height: 10),
+          GhostButton(
+            label: AppStrings.cancel,
+            shell: shell,
+            onPressed: _controller.cancel,
+          ),
+        ],
       ),
     ];
   }
@@ -775,6 +867,47 @@ class _CountsGrid extends StatelessWidget {
             color: AppColors.errorLight,
           ),
       ],
+    );
+  }
+}
+
+/// Fila de la canción abierta desde un enlace: la misma `TrackRow` que Search,
+/// sin grabar ninguna búsqueda. Tocarla reproduce (o pide confirmar la
+/// descarga si no está, D-09); abrir no descarga nada por sí solo.
+class _FoundTrackRow extends ConsumerWidget {
+  const _FoundTrackRow({required this.item});
+
+  final TrackListItem item;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final TrackListItem overlaid = watchRowDownloadOverlay(ref, item);
+    final PlaybackSessionState playback = ref.watch(playbackControllerProvider);
+    return TrackRow(
+      item: overlaid,
+      isNowPlaying: overlaid.track.id == playback.currentTrackId,
+      isPlaying: playback.isPlayingTrackId(overlaid.track.id),
+      subtitle: overlaid.track.artistAndAlbumLabel,
+      onTap: () => handleTrackAction(
+        context,
+        ref,
+        overlaid,
+        TrackAction.play,
+        playbackContext: const PlaybackContext.search(),
+      ),
+      onAction: (TrackAction action) => handleTrackAction(
+        context,
+        ref,
+        overlaid,
+        action,
+        playbackContext: const PlaybackContext.search(),
+      ),
+      onLongPress: () => showTrackActionSheet(
+        context,
+        ref,
+        overlaid,
+        playbackContext: const PlaybackContext.search(),
+      ),
     );
   }
 }

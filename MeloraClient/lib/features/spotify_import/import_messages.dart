@@ -35,9 +35,10 @@ String importRequestErrorMessage(SpotifyImportErrorCode code) {
     SpotifyImportErrorCode.albumImportCapReached =>
       AppStrings.albumImportCapReached,
     SpotifyImportErrorCode.network => AppStrings.spotifyImportNetwork,
+    SpotifyImportErrorCode.trackNotFound =>
+      AppStrings.spotifyImportTrackNotFound,
     SpotifyImportErrorCode.wrongKind ||
     SpotifyImportErrorCode.alreadyImported ||
-    SpotifyImportErrorCode.trackNotFound ||
     SpotifyImportErrorCode.unexpected ||
     SpotifyImportErrorCode.invalidResponse =>
       AppStrings.spotifyImportUnexpected,

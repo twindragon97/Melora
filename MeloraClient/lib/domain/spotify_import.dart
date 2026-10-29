@@ -87,8 +87,14 @@ enum SpotifyImportPhase {
   /// La vista previa o la importación fallaron; se ofrece «Try again».
   failed,
 
-  /// El enlace es de una canción: su flujo llega con C8 (spec §4.5).
-  otherKind,
+  /// Enlace de canción: el servidor la busca en YouTube Music (spec §1.7).
+  findingTrack,
+
+  /// La canción se encontró: la pantalla enseña su fila con sus acciones.
+  trackFound,
+
+  /// Confianza dudosa: hay que elegir versión en la hoja de «Needs your pick».
+  pickTrack,
 
   /// Enlace de álbum: el servidor lo busca en YouTube Music (spec §1.6).
   findingAlbum,

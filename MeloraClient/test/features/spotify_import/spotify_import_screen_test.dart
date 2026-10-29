@@ -6,12 +6,21 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:melora_client/app/layout_resolver.dart';
 import 'package:melora_client/app/routing/routes.dart';
 import 'package:melora_client/app/theme/melora_shell.dart';
 import 'package:melora_client/app/theme/melora_theme.dart';
+import 'package:melora_client/data/api/catalog_responses.dart';
+import 'package:melora_client/data/api/downloads_repository.dart';
+import 'package:melora_client/data/api/external_download_repository.dart';
+import 'package:melora_client/data/api/matching_repository.dart';
+import 'package:melora_client/data/api/matching_responses.dart';
+import 'package:melora_client/domain/track.dart';
+import 'package:melora_client/domain/track_list.dart';
+import 'package:melora_client/ui/melora_sheet.dart';
 import 'package:melora_client/data/api/library_saves_repository.dart';
 import 'package:melora_client/data/api/spotify_imports_repository.dart' as api;
 import 'package:melora_client/domain/server_artwork.dart';
@@ -22,6 +31,7 @@ import 'package:melora_client/features/common/desktop_page.dart';
 import 'package:melora_client/features/common/page_header.dart';
 import 'package:melora_client/features/spotify_import/spotify_import_screen.dart';
 import 'package:melora_client/state/import_controller.dart';
+import 'package:melora_client/state/playback_controller.dart';
 import 'package:melora_client/state/session_controller.dart';
 import 'package:melora_client/ui/primary_button.dart';
 import 'package:melora_client/ui/progress_strip.dart';
@@ -30,6 +40,7 @@ import 'package:melora_client/ui/strings/app_strings.dart';
 import '../../support/fake_library_saves_repository.dart';
 import '../../support/fake_signed_in_session.dart';
 import '../../support/fake_spotify_imports_repository.dart';
+import '../../support/quiet_downloads_sync.dart';
 
 const String _link = 'https://open.spotify.com/playlist/37i9dQZF1DX4UtSsGT1Sbe';
 const String _albumLink =
@@ -110,6 +121,7 @@ Future<_Harness> _open(
   String? url = _link,
   FakeSpotifyImportsRepository? repository,
   bool disableAnimations = false,
+  List<Override> extraOverrides = const <Override>[],
 }) async {
   final FakeLibrarySavesRepository saves = FakeLibrarySavesRepository();
   final bool isMobile = shell == MeloraShell.mobile;
@@ -130,6 +142,7 @@ Future<_Harness> _open(
       importSchedulerProvider.overrideWithValue(timer.schedule),
       librarySavesRepositoryProvider.overrideWithValue(saves),
       toastSchedulerProvider.overrideWithValue((_, _) {}),
+      ...extraOverrides,
     ],
   );
   addTearDown(container.dispose);
@@ -499,15 +512,12 @@ void main() {
       expect(find.text(AppStrings.spotifyImportReading), findsOneWidget);
     });
 
-    testWidgets('enlace de canción: lo dice y no llama al servidor', (
+    testWidgets('enlace de canción: espera rotulada y pide linkTrack', (
       WidgetTester tester,
     ) async {
       final _Harness h = await _open(tester, url: _trackLink);
-      expect(
-        find.text(AppStrings.spotifyImportOtherKindMessage),
-        findsOneWidget,
-      );
-      expect(h.repository.calls, isEmpty);
+      expect(find.text(AppStrings.spotifyImportFindingTrack), findsOneWidget);
+      expect(h.repository.calls, <String>['linkTrack']);
     });
 
     testWidgets('movimiento reducido: la barra queda quieta con su texto', (
@@ -845,4 +855,297 @@ void main() {
       expect(find.text(AppStrings.spotifyImportAnotherCopy), findsOneWidget);
     });
   });
+
+  group('enlace de canción (§1.7, §4.5)', () {
+    Future<_Harness> openTrack(
+      WidgetTester tester, {
+      required _TrackSpies spies,
+      required api.SpotifyImportResult<api.SpotifyTrackLinkOutcome> Function()
+      first,
+      api.SpotifyImportResult<api.SpotifyTrackLinkOutcome> Function()? second,
+      MeloraShell shell = MeloraShell.mobile,
+    }) {
+      final FakeSpotifyImportsRepository repository =
+          FakeSpotifyImportsRepository();
+      int calls = 0;
+      repository.onLinkTrack = (_) async {
+        calls++;
+        return (calls == 1 || second == null) ? first() : second();
+      };
+      return _open(
+        tester,
+        shell: shell,
+        url: _trackLink,
+        repository: repository,
+        extraOverrides: spies.overrides,
+      );
+    }
+
+    api.SpotifyImportResult<api.SpotifyTrackLinkOutcome> open() =>
+        api.SpotifyImportSuccess<api.SpotifyTrackLinkOutcome>(
+          api.SpotifyTrackOpen(_foundRow()),
+        );
+
+    api.SpotifyImportResult<api.SpotifyTrackLinkOutcome> pick() =>
+        const api.SpotifyImportSuccess<api.SpotifyTrackLinkOutcome>(
+          api.SpotifyTrackPick('res-9'),
+        );
+
+    testWidgets('open: enseña la fila con sus acciones y no descarga nada', (
+      WidgetTester tester,
+    ) async {
+      final _TrackSpies spies = _TrackSpies();
+      final _Harness h = await openTrack(tester, spies: spies, first: open);
+      expect(find.text(AppStrings.spotifyImportTrackFoundTitle), findsWidgets);
+      expect(find.text('Take On Me'), findsOneWidget);
+      expect(_state(h).phase, SpotifyImportPhase.trackFound);
+      expect(h.repository.calls, <String>['linkTrack']);
+      expect(spies.matching.requests, 0, reason: 'abrir no identifica');
+      expect(spies.downloadCalls, isEmpty, reason: 'abrir no descarga');
+    });
+
+    testWidgets(
+      'pick: abre la hoja con su resolution_id y, al elegir, la pista',
+      (WidgetTester tester) async {
+        final _TrackSpies spies = _TrackSpies();
+        final _Harness h = await openTrack(
+          tester,
+          spies: spies,
+          first: pick,
+          second: open,
+        );
+        expect(spies.matching.readIds, <String>['res-9']);
+        await _tap(tester, 'Take On Me (Live)');
+        await tester.pump(const Duration(milliseconds: 500));
+        await _settle(tester);
+        expect(spies.matching.chosen, <String?>['vid-live']);
+        expect(find.text('Take On Me'), findsOneWidget);
+        expect(_state(h).phase, SpotifyImportPhase.trackFound);
+        expect(h.repository.calls, <String>['linkTrack', 'linkTrack']);
+      },
+    );
+
+    testWidgets('pick: si se cierra la hoja sin elegir, se puede reabrir', (
+      WidgetTester tester,
+    ) async {
+      final _TrackSpies spies = _TrackSpies();
+      final _Harness h = await openTrack(tester, spies: spies, first: pick);
+      closeMeloraSheet(tester.element(find.byType(SpotifyImportScreen)));
+      await tester.pump(const Duration(milliseconds: 500));
+      await _settle(tester);
+      expect(_state(h).phase, SpotifyImportPhase.pickTrack);
+      expect(find.text(AppStrings.spotifyImportChooseVersion), findsOneWidget);
+      await _tap(tester, AppStrings.spotifyImportChooseVersion);
+      expect(spies.matching.readIds, <String>['res-9', 'res-9']);
+    });
+
+    final Map<api.SpotifyImportErrorCode, String> errors =
+        <api.SpotifyImportErrorCode, String>{
+          api.SpotifyImportErrorCode.trackNotFound:
+              AppStrings.spotifyImportTrackNotFound,
+          api.SpotifyImportErrorCode.dailyLimit:
+              AppStrings.spotifyImportDailyLimit,
+          api.SpotifyImportErrorCode.providerRateLimited:
+              AppStrings.spotifyImportProviderRateLimited,
+          api.SpotifyImportErrorCode.providerUnavailable:
+              AppStrings.spotifyImportProviderUnavailable,
+          api.SpotifyImportErrorCode.network: AppStrings.spotifyImportNetwork,
+        };
+    for (final MapEntry<api.SpotifyImportErrorCode, String> entry
+        in errors.entries) {
+      testWidgets('${entry.key.name}: su texto y Try again', (
+        WidgetTester tester,
+      ) async {
+        final _Harness h = await openTrack(
+          tester,
+          spies: _TrackSpies(),
+          first: () =>
+              api.SpotifyImportFailureResult<api.SpotifyTrackLinkOutcome>(
+                entry.key,
+              ),
+          second: open,
+        );
+        expect(find.text(entry.value), findsOneWidget);
+        await _tap(tester, AppStrings.spotifyImportTryAgain);
+        expect(h.repository.calls, <String>['linkTrack', 'linkTrack']);
+        expect(find.text('Take On Me'), findsOneWidget);
+      });
+    }
+
+    testWidgets(
+      'wrong_kind de una canción en la vista previa: va a linkTrack',
+      (WidgetTester tester) async {
+        final FakeSpotifyImportsRepository repository =
+            FakeSpotifyImportsRepository();
+        repository.onPreview = (_) async =>
+            const api.SpotifyImportFailureResult(
+              api.SpotifyImportErrorCode.wrongKind,
+              wrongKind: 'track',
+            );
+        repository.onLinkTrack = (_) async => open();
+        await _open(
+          tester,
+          repository: repository,
+          extraOverrides: _TrackSpies().overrides,
+        );
+        expect(repository.calls, <String>['preview', 'linkTrack']);
+        expect(find.text('Take On Me'), findsOneWidget);
+      },
+    );
+
+    testWidgets('escritorio: open enseña la fila en la columna central', (
+      WidgetTester tester,
+    ) async {
+      final _TrackSpies spies = _TrackSpies();
+      await openTrack(
+        tester,
+        spies: spies,
+        first: open,
+        shell: MeloraShell.desktop,
+      );
+      expect(find.byType(DesktopColumnPage), findsOneWidget);
+      expect(find.text('Take On Me'), findsOneWidget);
+      expect(spies.downloadCalls, isEmpty);
+      expect(spies.matching.requests, 0);
+    });
+  });
+}
+
+TrackListItemResponse _foundRow() => const TrackListItemResponse(
+  itemId: 'spotify-link',
+  position: 0,
+  track: TrackResponse(
+    id: 'trk-1',
+    title: 'Take On Me',
+    artists: <TrackArtistResponse>[
+      TrackArtistResponse(
+        artistId: 'artist-1',
+        name: 'a-ha',
+        role: 'primary',
+        position: 0,
+      ),
+    ],
+    album: null,
+    durationMs: 225000,
+    isrc: null,
+    variant: TrackVariantResponse(
+      versionType: 'original',
+      explicitness: 'clean',
+      versionLabel: null,
+      remasterYear: null,
+      isOfficialAudio: true,
+    ),
+    variantKey: 'vk-trk-1',
+    availability: SharedTrackAvailability.metadataOnly,
+    artwork: null,
+  ),
+  userState: UserStateResponse(isLiked: false, inLibrary: false, addedAt: null),
+  availability: Availability.notAvailable,
+  playbackState: PlaybackState.idle,
+  downloadProgress: null,
+  pickRef: null,
+  failure: null,
+  availableActions: <TrackAction>[TrackAction.play, TrackAction.download],
+  assetId: null,
+  measuredDurationMs: null,
+);
+
+/// Cualquier llamada a descargas o a identificar queda anotada: abrir una
+/// canción de un enlace no debe pedir ninguna (D-282.2).
+class _TrackSpies {
+  final _RecordingMatching matching = _RecordingMatching();
+  final List<String> downloadCalls = <String>[];
+
+  List<Override> get overrides => <Override>[
+    ...quietDownloadRowsReader,
+    playbackSchedulerProvider.overrideWithValue((_, _) {}),
+    matchingRepositoryProvider.overrideWithValue(matching),
+    externalDownloadRepositoryProvider.overrideWithValue(
+      _RecordingExternalDownload(downloadCalls),
+    ),
+    downloadsRepositoryProvider.overrideWithValue(
+      _RecordingDownloads(downloadCalls),
+    ),
+  ];
+}
+
+class _RecordingExternalDownload implements ExternalDownloadRepository {
+  _RecordingExternalDownload(this.calls);
+
+  final List<String> calls;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) {
+    calls.add('external:${invocation.memberName}');
+    return Future<void>.value();
+  }
+}
+
+class _RecordingDownloads implements DownloadsRepository {
+  _RecordingDownloads(this.calls);
+
+  final List<String> calls;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) {
+    calls.add('downloads:${invocation.memberName}');
+    return Future<void>.value();
+  }
+}
+
+class _RecordingMatching implements MatchingRepository {
+  int requests = 0;
+  final List<String> readIds = <String>[];
+  final List<String?> chosen = <String?>[];
+
+  @override
+  Future<ResolutionRequestResult> requestResolution({
+    required String baseUrl,
+    required String trackId,
+  }) async {
+    requests++;
+    return const ResolutionRequestFailure(MatchingErrorCode.network);
+  }
+
+  @override
+  Future<ResolutionReadResult> readResolution({
+    required String baseUrl,
+    required String resolutionId,
+  }) async {
+    readIds.add(resolutionId);
+    return const ResolutionReadSuccess(
+      ResolutionResponse(
+        id: 'res-9',
+        trackId: null,
+        state: 'needs_choice',
+        targetTitle: 'Take On Me',
+        candidates: <MatchCandidateResponse>[
+          MatchCandidateResponse(
+            videoId: 'vid-live',
+            title: 'Take On Me (Live)',
+            artists: <String>['a-ha'],
+            albumTitle: null,
+            durationSeconds: 240,
+            isOfficialAudio: false,
+            band: MatchBand.medium,
+            degradations: <String>[],
+            discardReason: null,
+          ),
+        ],
+        discarded: <MatchCandidateResponse>[],
+      ),
+    );
+  }
+
+  @override
+  Future<ChoiceResult> choose({
+    required String baseUrl,
+    required String resolutionId,
+    required String? videoId,
+  }) async {
+    chosen.add(videoId);
+    return const ChoiceSuccess(
+      ChoiceResponse(state: 'resolved_manual', identityConfirmed: true),
+    );
+  }
 }
