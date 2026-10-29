@@ -1598,3 +1598,6 @@ Informe: `docs/quality/m20-review-audit.md` (tres rondas).
 - **SQL del filtro de dueño replicado en la prueba.** `read_account_links` está anidada en `realtime/lifecycle.py` y
   `test_lastfm_t4.py` copia su SQL; sacarla a una función importable para que la prueba use la de producción.
 - **Señal de «escuchando» en `RealtimeListener`.** Las pruebas esperan 1 s a que el `LISTEN` esté puesto.
+- **Apagar los `LastFmLinkService` de las pruebas.** `test_lastfm_callback.py`, `test_lastfm_link_poll.py`,
+  `test_lastfm_t4.py` y la propiedad `_World.service` de `test_lastfm_link.py` (que crea uno por acceso) no llaman a
+  `shutdown()`: quedan hilos ociosos hasta el final de la batería.

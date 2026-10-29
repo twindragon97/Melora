@@ -61,3 +61,18 @@ defectos.
 | R3-2 | revisión | Antes de las cabeceras rigen los 5 s por fase (TCP+TLS+escritura+lectura ≈ 20 s): el hilo y su plaza pueden sobrevivir a los 15 s; el comentario promete ≈ 13 s | **Arreglar** (SF3d): 3 s por fase y comentario fiel |
 | R3-3 | revisión | Doble toque rápido en la hoja: el segundo `pop` cierra la ruta de debajo (patrón previo, también en «Disconnect») | Anotado en `improvements.md` |
 | R3-n | T4 | La prueba del filtro de dueño replica el SQL de `read_account_links` (anidada en `lifecycle.py`, no importable) | Aceptado; anotado en `improvements.md` |
+
+## Cuarta ronda (arreglos `80081c24..31d39d3a`: SF3c, SF3d)
+
+**Revisión: PASS. Auditoría: PASS.** R3-1 cerrado (ejecutor propio de 4 hilos con el semáforo de 4: sin cola efectiva);
+R3-2 cerrado salvo el DNS, que httpx no acota (12 s antes de cabeceras, 11 s con cuerpo, bajo los 15 s del servicio).
+
+| Id | Origen | Hallazgo | Decisión |
+|---|---|---|---|
+| R4-1 | ambos | Una llamada tras `shutdown()` sale como `RuntimeError` (500) y no como no disponible | **Arreglar** (SF3e) |
+| R4-2 | ambos | El docstring de `shutdown` promete que un hilo colgado no retrasa la salida; el intérprete une los hilos al salir | **Arreglar** (SF3e): comentario fiel |
+| R4-3 | revisión | El apagado de Last.fm es el único cierre sin guarda en el *lifespan* | **Arreglar** (SF3e) |
+| R4-4 | revisión | Worker: si `LinkPoller(...)` lanza antes del `try`, ni gancho ni cierre del cliente HTTP (previo) | Aceptado: ruta de caída del proceso, sin hilos aún |
+| R4-5 | revisión | Servicios de prueba sin `shutdown()`: hilos ociosos durante la batería | Anotado en `improvements.md` §36 |
+| R4-6 | revisión | Lectura de 3 s: una respuesta lenta tras conceder la sesión puede perder la `sk` | Aceptado: subir la lectura acerca la suma al tope de 15 s; se revisa si aparece en uso real |
+| H1/H2 | auditoría | DNS colgado retiene plazas; cabeceras a cuentagotas alargan el hilo (previos) | Aceptado: hace falta un Last.fm degradado o un MITM con certificado válido |
