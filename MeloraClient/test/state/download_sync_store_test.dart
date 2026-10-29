@@ -458,6 +458,33 @@ void main() {
 
   group('removed', () {
     test(
+      'el removed de un pick de importación (resolution_id) quita la fila viva resolution|id (M20 CF1)',
+      () {
+        snapshot(1, <DownloadListRow>[
+          DownloadListRow.fromJson(<String, Object?>{
+            'resolution_id': 'r1',
+            'row_state': 'matching',
+          }),
+        ]);
+        expect(current().rows.keys, <String>['resolution|r1']);
+
+        changed(
+          2,
+          removed: <RemovedDownloadRow>[
+            RemovedDownloadRow.fromJson(<String, dynamic>{
+              'resolution_id': 'r1',
+              'track_id': null,
+              'external_video_id': null,
+              'row_state': 'not_available',
+            }),
+          ],
+        );
+
+        expect(current().rows, isEmpty);
+      },
+    );
+
+    test(
       'sale con el row_state final del servidor y un upsert la recupera',
       () {
         snapshot(1, <DownloadListRow>[row(rowState: 'downloading')]);

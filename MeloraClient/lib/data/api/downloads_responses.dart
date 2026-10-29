@@ -703,6 +703,7 @@ class RemovedDownloadRow {
     required this.variantKey,
     required this.externalVideoId,
     required this.rowState,
+    this.resolutionId,
   });
 
   factory RemovedDownloadRow.fromJson(Map<String, dynamic> json) {
@@ -711,6 +712,7 @@ class RemovedDownloadRow {
       variantKey: _optionalString(json['variant_key']),
       externalVideoId: _optionalString(json['external_video_id']),
       rowState: _optionalString(json['row_state']) ?? '',
+      resolutionId: _optionalString(json['resolution_id']),
     );
   }
 
@@ -719,10 +721,15 @@ class RemovedDownloadRow {
   final String? externalVideoId;
   final String rowState;
 
+  /// Sólo en el `removed` de un pick de importación (M20 §9.6): sin él la
+  /// clave saldría `external|` y la fila viva `resolution|<id>` no se quitaría.
+  final String? resolutionId;
+
   String get key => downloadRowKey(
     trackId: trackId,
     variantKey: variantKey,
     externalVideoId: externalVideoId,
+    resolutionId: resolutionId,
   );
 }
 

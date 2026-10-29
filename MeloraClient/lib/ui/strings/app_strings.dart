@@ -446,11 +446,12 @@ abstract final class AppStrings {
       'Finding songs · $done of $total';
   static const String importHeaderFindingUnknown = 'Finding songs…';
   static const String importCardFallbackName = 'Spotify playlist';
-  static const String unresolvedLookingForIt ='Looking for it…';
+  static const String unresolvedLookingForIt = 'Looking for it…';
   static const String unresolvedNeedsPick = 'Needs your pick';
   static const String unresolvedNotFound = 'Not found';
   static const String unresolvedMenuTooltip = 'More';
-  static const String unresolvedRemoveFromPlaylist = 'Remove from playlist';  static String detailMinutes(int minutes) => '$minutes min';
+  static const String unresolvedRemoveFromPlaylist = 'Remove from playlist';
+  static String detailMinutes(int minutes) => '$minutes min';
   static String artistAlbumCount(int count) =>
       count == 1 ? '1 album' : '$count albums';
   static String mixMadeFor(String name) => 'Made for $name';
@@ -1279,6 +1280,8 @@ abstract final class AppStrings {
       'Too many requests. Wait a moment and try again.';
   static const String spotifyImportTooManyActive =
       'You already have imports running. Wait for one to finish.';
+  static const String spotifyImportDailyLimit =
+      'Daily limit reached. Try again tomorrow.';
   static const String spotifyImportForbidden =
       'Your account cannot download songs. Turn off the download option '
       'and try again.';

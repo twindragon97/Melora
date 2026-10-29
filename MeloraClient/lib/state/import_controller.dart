@@ -320,7 +320,8 @@ class ImportController extends Notifier<SpotifyImportState> {
     state = state.copyWith(
       phase: switch (job.state) {
         api.SpotifyImportState.reading ||
-        api.SpotifyImportState.resolving => SpotifyImportPhase.importing,
+        api.SpotifyImportState.resolving ||
+        api.SpotifyImportState.unknown => SpotifyImportPhase.importing,
         api.SpotifyImportState.finished => SpotifyImportPhase.done,
         api.SpotifyImportState.failed => SpotifyImportPhase.failed,
       },

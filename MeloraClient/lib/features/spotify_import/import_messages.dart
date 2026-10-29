@@ -19,6 +19,7 @@ String importRequestErrorMessage(SpotifyImportErrorCode code) {
       AppStrings.spotifyImportTooManyRequests,
     SpotifyImportErrorCode.tooManyActive =>
       AppStrings.spotifyImportTooManyActive,
+    SpotifyImportErrorCode.dailyLimit => AppStrings.spotifyImportDailyLimit,
     SpotifyImportErrorCode.downloadForbidden =>
       AppStrings.spotifyImportForbidden,
     SpotifyImportErrorCode.playlistLimitReached =>

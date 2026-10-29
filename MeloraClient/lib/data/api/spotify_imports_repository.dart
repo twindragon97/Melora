@@ -122,18 +122,23 @@ enum SpotifyImportState {
   reading,
   resolving,
   finished,
-  failed;
+  failed,
+
+  /// Un estado que este cliente no conoce (el servidor añadió uno): se trata
+  /// como en curso, sin terminar ni fallar, y sigue el sondeo.
+  unknown;
 
   bool get isActive =>
       this == SpotifyImportState.reading ||
-      this == SpotifyImportState.resolving;
+      this == SpotifyImportState.resolving ||
+      this == SpotifyImportState.unknown;
 
   static SpotifyImportState parse(Object? wire) => switch (wire) {
     'reading' => SpotifyImportState.reading,
     'resolving' => SpotifyImportState.resolving,
     'finished' => SpotifyImportState.finished,
     'failed' => SpotifyImportState.failed,
-    _ => throw const FormatException('SpotifyImport: state desconocido'),
+    _ => SpotifyImportState.unknown,
   };
 }
 
@@ -364,11 +369,14 @@ enum SpotifyImportErrorCode {
   upstreamTimeout,
 
   /// 429 `spotify_import.too_many_requests` (vista previa) o cualquier otro
-  /// 429 sin código propio, p. ej. el tope diario de la canción.
+  /// 429 sin código propio.
   tooManyRequests,
 
   /// 429 `spotify_import.too_many_active`.
   tooManyActive,
+
+  /// 429 `spotify_import.daily_limit`: tope diario de la canción agotado.
+  dailyLimit,
 
   /// 403 `spotify_import.download_forbidden`.
   downloadForbidden,
@@ -640,6 +648,8 @@ class DioSpotifyImportsRepository implements SpotifyImportsRepository {
         return SpotifyImportErrorCode.upstreamTimeout;
       case 'spotify_import.too_many_requests':
         return SpotifyImportErrorCode.tooManyRequests;
+      case 'spotify_import.daily_limit':
+        return SpotifyImportErrorCode.dailyLimit;
       case 'spotify_import.too_many_active':
         return SpotifyImportErrorCode.tooManyActive;
       case 'spotify_import.download_forbidden':

@@ -375,13 +375,37 @@ void main() {
       expect(adapter.lastRequest!.uri.toString(), '$_root/a%2Fb%3Fc');
     });
 
-    test('get: un state desconocido es respuesta inválida', () async {
-      final result = await DioSpotifyImportsRepository(
-        _dio(_FixedAdapter(200, _importJson(state: 'rara'))),
-      ).get(baseUrl: _base, importId: 'x');
+    test(
+      'get: un state desconocido es unknown y cuenta como en curso',
+      () async {
+        final result = await DioSpotifyImportsRepository(
+          _dio(_FixedAdapter(200, _importJson(state: 'rara'))),
+        ).get(baseUrl: _base, importId: 'x');
 
-      expect(_codeOf(result), SpotifyImportErrorCode.invalidResponse);
-    });
+        final SpotifyImport job =
+            (result as SpotifyImportSuccess<SpotifyImport>).value;
+        expect(job.state, SpotifyImportState.unknown);
+        expect(job.state.isActive, isTrue);
+      },
+    );
+
+    test(
+      'listActive: una fila con state desconocido no tumba la lista',
+      () async {
+        final result = await DioSpotifyImportsRepository(
+          _dio(
+            _FixedAdapter(200, <String, dynamic>{
+              'items': <dynamic>[_importJson(), _importJson(state: 'rara')],
+            }),
+          ),
+        ).listActive(baseUrl: _base);
+
+        final List<SpotifyImport> items =
+            (result as SpotifyImportSuccess<List<SpotifyImport>>).value;
+        expect(items, hasLength(2));
+        expect(items.last.state, SpotifyImportState.unknown);
+      },
+    );
 
     test('listActive: GET ?active=true', () async {
       final _FixedAdapter adapter = _FixedAdapter(200, <String, dynamic>{
@@ -473,50 +497,48 @@ void main() {
             as SpotifyImportFailureResult<SpotifyImport>;
       }
 
-      const Map<String, (int, SpotifyImportErrorCode)> table =
-          <String, (int, SpotifyImportErrorCode)>{
-            'spotify_import.url_unsupported': (
-              422,
-              SpotifyImportErrorCode.urlUnsupported,
-            ),
-            'spotify_import.not_found': (404, SpotifyImportErrorCode.notFound),
-            'spotify_import.album_not_found': (
-              404,
-              SpotifyImportErrorCode.albumNotFound,
-            ),
-            'spotify_import.track_not_found': (
-              404,
-              SpotifyImportErrorCode.trackNotFound,
-            ),
-            'spotify_import.unavailable': (
-              503,
-              SpotifyImportErrorCode.unavailable,
-            ),
-            'spotify_import.rate_limited': (
-              503,
-              SpotifyImportErrorCode.rateLimited,
-            ),
-            'spotify_import.upstream_timeout': (
-              504,
-              SpotifyImportErrorCode.upstreamTimeout,
-            ),
-            'spotify_import.too_many_requests': (
-              429,
-              SpotifyImportErrorCode.tooManyRequests,
-            ),
-            'spotify_import.too_many_active': (
-              429,
-              SpotifyImportErrorCode.tooManyActive,
-            ),
-            'spotify_import.download_forbidden': (
-              403,
-              SpotifyImportErrorCode.downloadForbidden,
-            ),
-            'playlist.limit_reached': (
-              409,
-              SpotifyImportErrorCode.playlistLimitReached,
-            ),
-          };
+      const Map<String, (int, SpotifyImportErrorCode)>
+      table = <String, (int, SpotifyImportErrorCode)>{
+        'spotify_import.url_unsupported': (
+          422,
+          SpotifyImportErrorCode.urlUnsupported,
+        ),
+        'spotify_import.not_found': (404, SpotifyImportErrorCode.notFound),
+        'spotify_import.album_not_found': (
+          404,
+          SpotifyImportErrorCode.albumNotFound,
+        ),
+        'spotify_import.track_not_found': (
+          404,
+          SpotifyImportErrorCode.trackNotFound,
+        ),
+        'spotify_import.unavailable': (503, SpotifyImportErrorCode.unavailable),
+        'spotify_import.rate_limited': (
+          503,
+          SpotifyImportErrorCode.rateLimited,
+        ),
+        'spotify_import.upstream_timeout': (
+          504,
+          SpotifyImportErrorCode.upstreamTimeout,
+        ),
+        'spotify_import.too_many_requests': (
+          429,
+          SpotifyImportErrorCode.tooManyRequests,
+        ),
+        'spotify_import.too_many_active': (
+          429,
+          SpotifyImportErrorCode.tooManyActive,
+        ),
+        'spotify_import.daily_limit': (429, SpotifyImportErrorCode.dailyLimit),
+        'spotify_import.download_forbidden': (
+          403,
+          SpotifyImportErrorCode.downloadForbidden,
+        ),
+        'playlist.limit_reached': (
+          409,
+          SpotifyImportErrorCode.playlistLimitReached,
+        ),
+      };
 
       for (final MapEntry<String, (int, SpotifyImportErrorCode)> entry
           in table.entries) {
