@@ -1690,6 +1690,115 @@ def load_spotify_import_max_unfinished() -> int:
     return _bounded_int_env(SPOTIFY_IMPORT_MAX_UNFINISHED_ENV, 5, (1, 50))
 
 
+# --- Vincular Last.fm (M21 S2, spec m21 §2.2, ADR-0033 puntos 1 y 8) --------------
+LASTFM_API_KEY_ENV = f"{_ENV_PREFIX}LASTFM_API_KEY"
+LASTFM_SHARED_SECRET_ENV = f"{_ENV_PREFIX}LASTFM_SHARED_SECRET"
+PUBLIC_URL_ENV = f"{_ENV_PREFIX}PUBLIC_URL"
+
+
+@dataclass(frozen=True)
+class LastFmCredentials:
+    """Credenciales de la aplicación de esta instancia ante Last.fm.
+
+    Los dos campos fuera del `repr`: nada que imprima la configuración (un log,
+    un traceback con locals) debe poder llevarse la clave ni el secreto.
+    """
+
+    api_key: str = field(repr=False)
+    shared_secret: str = field(repr=False)
+
+
+# Resultado del primer `load_lastfm_credentials()` del proceso. Existe porque
+# el secreto se retira del entorno al leerlo: una segunda lectura ya no lo
+# encontraría y vería "solo una de las dos". `False` = aún sin leer.
+_lastfm_credentials_loaded: LastFmCredentials | None | bool = False
+
+
+def load_lastfm_credentials() -> LastFmCredentials | None:
+    """Las credenciales de Last.fm, o `None` si la instancia no las configuró.
+
+    Las dos variables o ninguna: con una sola el servidor no arranca
+    (`ConfigurationError`, que nombra la variable que falta, nunca su valor).
+    El secreto se retira del entorno tras leerlo (`discard_env_variable`) y el
+    resultado se guarda para el resto del proceso. Es el único punto que
+    cambiará M24b si las credenciales pasan a la base de datos.
+    """
+    global _lastfm_credentials_loaded
+    if _lastfm_credentials_loaded is not False:
+        return _lastfm_credentials_loaded  # type: ignore[return-value]
+
+    load_dotenv_into_environ()
+    api_key = (os.environ.get(LASTFM_API_KEY_ENV) or "").strip()
+    shared_secret = (os.environ.get(LASTFM_SHARED_SECRET_ENV) or "").strip()
+
+    if not api_key and not shared_secret:
+        discard_env_variable(LASTFM_SHARED_SECRET_ENV)
+        _lastfm_credentials_loaded = None
+        return None
+    if not api_key:
+        raise ConfigurationError(
+            f"Last.fm: {LASTFM_SHARED_SECRET_ENV} está definida pero falta {LASTFM_API_KEY_ENV}; "
+            "define las dos o ninguna"
+        )
+    if not shared_secret:
+        raise ConfigurationError(
+            f"Last.fm: {LASTFM_API_KEY_ENV} está definida pero falta {LASTFM_SHARED_SECRET_ENV}; "
+            "define las dos o ninguna"
+        )
+    # Solo con la configuración completa: si falla, el proceso no arranca y el
+    # secreto se queda donde estaba, de modo que un reintento ve lo mismo y
+    # falla igual en vez de interpretar "ninguna variable".
+    discard_env_variable(LASTFM_SHARED_SECRET_ENV)
+    _lastfm_credentials_loaded = LastFmCredentials(api_key=api_key, shared_secret=shared_secret)
+    return _lastfm_credentials_loaded
+
+
+def load_public_url() -> str | None:
+    """`MELORA_PUBLIC_URL` normalizada, o `None` si no está definida.
+
+    Nunca se deduce de la cabecera `Host` (ADR-0033 punto 8): la da el operador.
+    Acepta una IP de LAN y una ruta (instancia tras un proxy en un subdirectorio);
+    rechaza esquema que no sea http/https, falta de host, credenciales,
+    parámetros, query y fragmento. Se quita la barra final. `http` es válido pero
+    avisa en el log. El mensaje de error no repite el valor: una URL mal formada
+    puede llevar credenciales.
+    """
+    from urllib.parse import urlsplit
+
+    load_dotenv_into_environ()
+    raw = (os.environ.get(PUBLIC_URL_ENV) or "").strip()
+    if not raw:
+        return None
+
+    def invalid(reason: str) -> ConfigurationError:
+        return ConfigurationError(
+            f"{PUBLIC_URL_ENV} no es válida ({reason}); esperaba algo como http://192.168.1.10:8000"
+        )
+
+    try:
+        parts = urlsplit(raw)
+        parts.port  # noqa: B018 -- leerlo valida el puerto (lanza ValueError si no es numérico)
+    except ValueError:
+        raise invalid("no se puede interpretar") from None
+    if parts.scheme not in ("http", "https"):
+        raise invalid("el esquema debe ser http o https")
+    if not parts.hostname:
+        raise invalid("falta el host")
+    if parts.username is not None or parts.password is not None:
+        raise invalid("no puede llevar usuario ni contraseña")
+    if parts.query or parts.fragment or ";" in parts.path or "?" in raw or "#" in raw:
+        raise invalid("no puede llevar parámetros, query ni fragmento")
+
+    normalized = f"{parts.scheme}://{parts.netloc}{parts.path.rstrip('/')}"
+    if parts.scheme == "http":
+        _logger.warning(
+            "%s usa http: el aviso de Last.fm y los enlaces de vinculación viajarán sin cifrar; "
+            "es aceptable en una red local, no en internet",
+            PUBLIC_URL_ENV,
+        )
+    return normalized
+
+
 SPOTIFY_IMPORT_RUNNER_ENABLED_ENV = f"{_ENV_PREFIX}SPOTIFY_IMPORT_RUNNER_ENABLED"
 SPOTIFY_IMPORT_RESOLVE_MIN_INTERVAL_SECONDS_ENV = (
     f"{_ENV_PREFIX}SPOTIFY_IMPORT_RESOLVE_MIN_INTERVAL_SECONDS"

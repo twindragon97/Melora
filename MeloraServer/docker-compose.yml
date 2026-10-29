@@ -200,6 +200,13 @@ services:
       MELORA_SPOTIFY_IMPORT_PREVIEW_RATE_LIMIT_PER_MINUTE: ${MELORA_SPOTIFY_IMPORT_PREVIEW_RATE_LIMIT_PER_MINUTE:-}
       MELORA_SPOTIFY_IMPORT_MAX_READING: ${MELORA_SPOTIFY_IMPORT_MAX_READING:-}
       MELORA_SPOTIFY_IMPORT_MAX_UNFINISHED: ${MELORA_SPOTIFY_IMPORT_MAX_UNFINISHED:-}
+      # Vincular Last.fm (M21). Las dos credenciales o ninguna (con una sola el
+      # servidor no arranca); `api` y `worker` las leen. Vacío = no configurado.
+      # `MELORA_PUBLIC_URL`: URL con la que los clientes y Last.fm llegan a esta
+      # instancia (p. ej. http://192.168.1.10:8000). Vacío = sin retorno automático.
+      MELORA_LASTFM_API_KEY: ${MELORA_LASTFM_API_KEY:-}
+      MELORA_LASTFM_SHARED_SECRET: ${MELORA_LASTFM_SHARED_SECRET:-}
+      MELORA_PUBLIC_URL: ${MELORA_PUBLIC_URL:-}
       # Ajustes que solo lee el proceso que sirve: sesiones, credenciales y
       # handshake. El worker no emite tokens ni hashea contraseñas, así que no
       # los recibe (ADR-0010 §2.3: cada servicio sabe lo que necesita).
@@ -320,6 +327,10 @@ services:
       # Contacto del User-Agent de MusicBrainz (M10 S26, D-208). Vacio = capa
       # MBID apagada: nadie llama a MusicBrainz. Solo `worker`: es quien consulta.
       MELORA_MUSICBRAINZ_CONTACT: ${MELORA_MUSICBRAINZ_CONTACT:-}
+      # Vincular Last.fm (M21): mismas variables que `api`.
+      MELORA_LASTFM_API_KEY: ${MELORA_LASTFM_API_KEY:-}
+      MELORA_LASTFM_SHARED_SECRET: ${MELORA_LASTFM_SHARED_SECRET:-}
+      MELORA_PUBLIC_URL: ${MELORA_PUBLIC_URL:-}
     volumes:
       - media:/data/media
       - cache:/data/cache

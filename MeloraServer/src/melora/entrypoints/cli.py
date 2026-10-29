@@ -8,7 +8,14 @@ import getpass
 import sys
 
 from melora.identity.permissions import CREATABLE_ROLES, Role
-from melora.platform.config import Environment, Settings, load_declared_environment, load_settings
+from melora.platform.config import (
+    Environment,
+    Settings,
+    load_declared_environment,
+    load_lastfm_credentials,
+    load_public_url,
+    load_settings,
+)
 from melora.platform.errors import ConfigurationError
 from melora.platform.logging import configure_logging
 
@@ -116,6 +123,16 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
     configure_logging(settings.log_level)
+
+    if args.command in ("api", "worker"):
+        # Last.fm a medias (una sola variable) o una URL pública inválida impiden
+        # el arranque de los dos procesos que la leen (M21 §2.2).
+        try:
+            load_lastfm_credentials()
+            load_public_url()
+        except ConfigurationError as exc:
+            print(f"Configuración inválida: {exc}", file=sys.stderr)
+            return 2
 
     if args.command == "api":
         # Import perezoso, no por estilo: `api_entrypoint` carga Uvicorn (y
