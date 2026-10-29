@@ -478,6 +478,9 @@ async def _close_services_on_shutdown(app: FastAPI) -> AsyncIterator[None]:
         )
         await _close_quietly("el cliente de imágenes", image_fetcher)
         await _close_quietly("los derivados de carátulas", derivatives)
+        lastfm_link_service = getattr(app.state, "lastfm_link_service", None)
+        if lastfm_link_service is not None:
+            lastfm_link_service.shutdown()
         try:
             await stop_realtime(
                 realtime_tasks, getattr(getattr(app.state, "realtime", None), "hubs", None)

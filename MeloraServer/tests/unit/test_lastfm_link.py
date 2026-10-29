@@ -737,3 +737,21 @@ async def test_fila_pendiente_indescifrable_se_lee_como_not_linked_con_last_fail
     assert body["state"] == "not_linked" and body["last_failure"] == "provider_error"
     assert "decrypt_failed" in caplog.text and str(_USER) in caplog.text
     assert "basura" not in caplog.text
+
+
+async def test_la_llamada_a_last_fm_corre_en_el_ejecutor_propio_y_shutdown_lo_apaga() -> None:
+    world = _World()
+    service = world.service
+    seen: list[str] = []
+
+    def probe() -> str:
+        seen.append(threading.current_thread().name)
+        return "ok"
+
+    try:
+        assert await service._call_lastfm(probe) == "ok"
+    finally:
+        service.shutdown()
+    assert seen and seen[0].startswith("lastfm")
+    with pytest.raises(RuntimeError):
+        service._executor.submit(probe)

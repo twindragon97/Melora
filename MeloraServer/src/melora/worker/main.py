@@ -176,9 +176,15 @@ def _package_version() -> str:
 
 
 def _lastfm_poll_loops(
-    engine: AsyncEngine, stop_event: asyncio.Event, http_client: httpx.Client
+    engine: AsyncEngine,
+    stop_event: asyncio.Event,
+    http_client: httpx.Client,
+    shutdown_hooks: list[Callable[[], None]] | None = None,
 ) -> list[Awaitable[None]]:
-    """El bucle de sondeo de vinculaciones de Last.fm (M21 S7), o nada sin credenciales."""
+    """El bucle de sondeo de vinculaciones de Last.fm (M21 S7), o nada sin credenciales.
+
+    Lo que haya que apagar al salir (el ejecutor del servicio) se añade a `shutdown_hooks`.
+    """
     credentials = load_lastfm_credentials()
     if credentials is None:
         logger.info("lastfm: sondeo de vinculaciones apagado (sin MELORA_LASTFM_API_KEY/SHARED_SECRET)")
@@ -193,6 +199,8 @@ def _lastfm_poll_loops(
         load_public_url,
         lambda creds, url: LastFmClient(creds, http_client, url),
     )
+    if shutdown_hooks is not None:
+        shutdown_hooks.append(service.shutdown)
     poller = LinkPoller(
         store,
         service,
@@ -238,7 +246,10 @@ async def run(settings: Settings) -> None:
         version=_package_version() if musicbrainz_contact is not None else _FALLBACK_VERSION,
     )
     lastfm_http_client = build_lastfm_http_client()
-    lastfm_poll_loops = _lastfm_poll_loops(engine, stop_event, lastfm_http_client)
+    lastfm_shutdown_hooks: list[Callable[[], None]] = []
+    lastfm_poll_loops = _lastfm_poll_loops(
+        engine, stop_event, lastfm_http_client, lastfm_shutdown_hooks
+    )
     try:
         await asyncio.gather(
             *lastfm_poll_loops,
@@ -261,6 +272,8 @@ async def run(settings: Settings) -> None:
             ),
         )
     finally:
+        for shutdown_hook in lastfm_shutdown_hooks:
+            shutdown_hook()
         lastfm_http_client.close()
         await musicbrainz_client.aclose()
         await engine.dispose()

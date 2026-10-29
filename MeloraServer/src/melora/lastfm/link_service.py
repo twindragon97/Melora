@@ -22,6 +22,7 @@ import logging
 import re
 import uuid
 from collections.abc import Awaitable, Callable
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Protocol, TypeVar
@@ -157,6 +158,17 @@ class LastFmLinkService:
         self._gateway_factory = gateway_factory
         self._on_changed = on_changed
         self._lastfm_slots = asyncio.Semaphore(MAX_CONCURRENT_LASTFM_CALLS)
+        # Ejecutor propio: en el worker el por defecto lo comparten las descargas, y una llamada a
+        # Last.fm esperando hilo gastaría el plazo del servicio sin gastar el del cliente (que nace al
+        # arrancar el hilo), perdiendo una `sk` ya concedida. El semáforo limita a
+        # `MAX_CONCURRENT_LASTFM_CALLS` y la plaza se libera al acabar el hilo, así que aquí nunca hay cola.
+        self._executor = ThreadPoolExecutor(
+            max_workers=MAX_CONCURRENT_LASTFM_CALLS, thread_name_prefix="lastfm"
+        )
+
+    def shutdown(self) -> None:
+        """Apaga el ejecutor sin esperar: un hilo colgado no debe retrasar la salida del proceso."""
+        self._executor.shutdown(wait=False, cancel_futures=True)
 
     async def read_state(
         self, user_id: uuid.UUID, *, include_missing_settings: bool
@@ -294,7 +306,7 @@ class LastFmLinkService:
             raise LastFmError(LastFmErrorKind.UNAVAILABLE) from None
 
         try:
-            future = asyncio.get_running_loop().run_in_executor(None, lambda: call(*args))
+            future = asyncio.get_running_loop().run_in_executor(self._executor, lambda: call(*args))
         except BaseException:
             self._lastfm_slots.release()
             raise
