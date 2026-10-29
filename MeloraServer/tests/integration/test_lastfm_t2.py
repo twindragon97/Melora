@@ -225,7 +225,7 @@ async def test_iniciar_sobre_un_fallo_previo_lo_revive_y_con_linked_no_inserta(s
 # --- confirmar -------------------------------------------------------------------------------
 
 
-async def test_confirmar_con_error_14_deja_pending_y_aplaza_30_s(stack: Stack) -> None:
+async def test_confirmar_con_error_14_deja_pending_y_aplaza_5_s(stack: Stack) -> None:
     user_id, header = await stack.login()
     await stack.start(header)
     stack.gateway.error = LastFmError(LastFmErrorKind.NOT_YET_AUTHORIZED, 14)
@@ -240,8 +240,31 @@ async def test_confirmar_con_error_14_deja_pending_y_aplaza_30_s(stack: Stack) -
         u=user_id,
     )
     assert row["outcome"] is None
-    assert 20 < float(row["wait"]) <= 30
+    assert 0 < float(row["wait"]) <= 5
     assert await stack.count("SELECT count(*) FROM lastfm_link WHERE user_id = :u", u=user_id) == 0
+
+
+async def test_confirmar_con_error_14_y_pendiente_de_mas_de_5_min_aplaza_30_s(stack: Stack) -> None:
+    user_id, header = await stack.login()
+    await stack.start(header)
+    async with stack.engine.begin() as connection:
+        await connection.execute(
+            text("UPDATE lastfm_link_pending SET expires_at = now() + interval '54 minutes' WHERE user_id = :u"),
+            {"u": user_id},
+        )
+    stack.gateway.error = LastFmError(LastFmErrorKind.NOT_YET_AUTHORIZED, 14)
+
+    response = await stack.confirm(header)
+
+    assert response.status_code == 200
+    assert response.json()["state"] == "pending"
+    row = await stack.one(
+        "SELECT outcome, EXTRACT(epoch FROM next_poll_at - now()) AS wait "
+        "FROM lastfm_link_pending WHERE user_id = :u",
+        u=user_id,
+    )
+    assert row["outcome"] is None
+    assert 20 < float(row["wait"]) <= 30
 
 
 async def test_dos_confirmaciones_concurrentes_hacen_una_sola_getsession(stack: Stack) -> None:

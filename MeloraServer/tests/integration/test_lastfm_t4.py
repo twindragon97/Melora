@@ -78,7 +78,31 @@ async def _make_due(stack: Stack, user_id: uuid.UUID) -> None:
 # --- 1. error 14 ------------------------------------------------------------------------------
 
 
-async def test_error_14_reprograma_a_30_s_desde_ahora_y_conserva_el_pendiente(
+async def test_error_14_con_pendiente_de_mas_de_5_min_reprograma_a_30_s(
+    stack: Stack, harness: Harness
+) -> None:
+    user_id, _ = await stack.login()
+    await stack.seed_pending(user_id, token="tokPoll14b")
+    await _make_due(stack, user_id)
+    async with stack.engine.begin() as connection:
+        await connection.execute(
+            text("UPDATE lastfm_link_pending SET expires_at = now() + interval '54 minutes' WHERE user_id = :u"),
+            {"u": user_id},
+        )
+    stack.gateway.error = LastFmError(LastFmErrorKind.NOT_YET_AUTHORIZED, 14)
+
+    await harness.poller.run_turn()
+
+    row = await stack.one(
+        "SELECT outcome, EXTRACT(epoch FROM next_poll_at - now()) AS wait "
+        "FROM lastfm_link_pending WHERE user_id = :u",
+        u=user_id,
+    )
+    assert row is not None and row["outcome"] is None
+    assert 20 < float(row["wait"]) <= 30
+
+
+async def test_error_14_reprograma_a_5_s_desde_ahora_y_conserva_el_pendiente(
     stack: Stack, harness: Harness
 ) -> None:
     user_id, _ = await stack.login()
@@ -95,7 +119,7 @@ async def test_error_14_reprograma_a_30_s_desde_ahora_y_conserva_el_pendiente(
         u=user_id,
     )
     assert row is not None and row["outcome"] is None and row["alive"]
-    assert 20 < float(row["wait"]) <= 30
+    assert 0 < float(row["wait"]) <= 5
     assert await stack.count("SELECT count(*) FROM lastfm_link WHERE user_id = :u", u=user_id) == 0
     assert harness.changes == []
 
