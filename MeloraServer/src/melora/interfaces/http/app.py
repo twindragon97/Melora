@@ -149,9 +149,15 @@ from melora.platform.config import (
     load_listen_window,
     load_max_request_body_bytes,
     load_search_result_daily_cap,
+    load_spotify_import_max_reading,
+    load_spotify_import_max_unfinished,
+    load_spotify_import_preview_rate_limit_per_minute,
 )
 from melora.interfaces.http.request_body_limit import RequestBodyLimitMiddleware
 from melora.providers.lazy import LazyCatalogProvider
+from melora.providers.spotify_import import SpotifyImportProvider
+from melora.library.playlist_import_service import PlaylistImportService
+from melora.interfaces.http.routes.spotify_imports import build_spotify_imports_router
 from melora.providers.factory import build_catalog_provider
 from melora.interfaces.http.routes.matching import build_matching_router
 from melora.interfaces.http.routes.me import build_me_router
@@ -424,6 +430,9 @@ async def _close_services_on_shutdown(app: FastAPI) -> AsyncIterator[None]:
         # Cada cierre con su guarda: que uno falle no deja sin cerrar a los demás (R-L6).
         await _close_quietly("la ingesta de miniaturas", thumbnail_ingest)
         await _close_quietly("el fetcher de carátulas", artwork_fetcher)
+        await _close_quietly(
+            "el proveedor de importación", getattr(app.state, "playlist_import_provider", None)
+        )
         await _close_quietly("el cliente de imágenes", image_fetcher)
         await _close_quietly("los derivados de carátulas", derivatives)
         try:
@@ -695,6 +704,24 @@ def create_app(
             max_playlists=load_max_playlists_per_user(),
             max_items=load_max_items_per_playlist(),
             artwork=artwork_serving,
+        )
+    )
+    # M20 S4. Un solo proveedor y servicio por proceso; el runner (S5) usa el mismo servicio.
+    app.state.playlist_import_provider = SpotifyImportProvider()
+    app.state.playlist_import_service = PlaylistImportService(
+        app_engine,
+        app.state.playlist_import_provider,
+        max_playlists=load_max_playlists_per_user(),
+        max_reading=load_spotify_import_max_reading(),
+        max_unfinished=load_spotify_import_max_unfinished(),
+    )
+    app.include_router(
+        build_spotify_imports_router(
+            app.state.playlist_import_service,
+            permission_store,
+            RefreshSessionRateLimiter(
+                limit_per_minute=load_spotify_import_preview_rate_limit_per_minute()
+            ),
         )
     )
     # M10 S5. Limitador propio, con su ajuste: no comparte cubo con playlists.

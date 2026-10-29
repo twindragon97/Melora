@@ -87,6 +87,7 @@ from melora.library.rules import (
 )
 from melora.platform.errors import DatabaseUnavailableError
 from melora.platform.timestamps import format_contract_timestamp
+from melora.providers.spotify_import import spotify_playlist_url
 
 logger = logging.getLogger(__name__)
 
@@ -284,8 +285,7 @@ def clean_changes(fields_set: set[str], name: str | None, description: str | Non
     )
 
 
-_SPOTIFY_PLAYLIST_URL = "https://open.spotify.com/playlist/"
-_ORIGIN_URL_PREFIXES = {"spotify": _SPOTIFY_PLAYLIST_URL}
+_ORIGIN_URL_BUILDERS = {"spotify": spotify_playlist_url}
 
 
 def _origin_body(origin: PlaylistOrigin | None) -> dict[str, object] | None:
@@ -294,7 +294,7 @@ def _origin_body(origin: PlaylistOrigin | None) -> dict[str, object] | None:
         return None
     return {
         "provider": origin.provider,
-        "url": _ORIGIN_URL_PREFIXES[origin.provider] + origin.external_id,
+        "url": _ORIGIN_URL_BUILDERS[origin.provider](origin.external_id),
         "imported_at": format_contract_timestamp(origin.imported_at),
     }
 

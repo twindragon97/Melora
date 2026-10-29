@@ -1659,3 +1659,29 @@ def load_max_playlists_per_user() -> int:
     """Tope de playlists vivas por usuario (defecto 1 000); pasarlo es 409."""
     load_dotenv_into_environ()
     return _bounded_int_env(PLAYLISTS_PER_USER_MAX_ENV, 1_000, (1, 100_000))
+
+
+# --- Importar de Spotify (M20 S4, spec m20 [DM-10]) -----------------------------
+SPOTIFY_IMPORT_PREVIEW_RATE_LIMIT_PER_MINUTE_ENV = (
+    f"{_ENV_PREFIX}SPOTIFY_IMPORT_PREVIEW_RATE_LIMIT_PER_MINUTE"
+)
+SPOTIFY_IMPORT_MAX_READING_ENV = f"{_ENV_PREFIX}SPOTIFY_IMPORT_MAX_READING"
+SPOTIFY_IMPORT_MAX_UNFINISHED_ENV = f"{_ENV_PREFIX}SPOTIFY_IMPORT_MAX_UNFINISHED"
+
+
+def load_spotify_import_preview_rate_limit_per_minute() -> int:
+    """Vistas previas por minuto y usuario (defecto 20)."""
+    load_dotenv_into_environ()
+    return _bounded_int_env(SPOTIFY_IMPORT_PREVIEW_RATE_LIMIT_PER_MINUTE_ENV, 20, (1, 600))
+
+
+def load_spotify_import_max_reading() -> int:
+    """Importaciones en `reading` por usuario (defecto 1)."""
+    load_dotenv_into_environ()
+    return _bounded_int_env(SPOTIFY_IMPORT_MAX_READING_ENV, 1, (1, 20))
+
+
+def load_spotify_import_max_unfinished() -> int:
+    """Importaciones sin terminar (`reading` + `resolving`) por usuario (defecto 5)."""
+    load_dotenv_into_environ()
+    return _bounded_int_env(SPOTIFY_IMPORT_MAX_UNFINISHED_ENV, 5, (1, 50))

@@ -49,7 +49,8 @@ from melora.providers.playlist_import import (
 logger = logging.getLogger(__name__)
 
 EMBED_URL_TEMPLATE = "https://open.spotify.com/embed/{kind}/{source_id}"
-GRAPHQL_URL = "https://api-partner.spotify.com/pathfinder/v1/query"
+PLAYLIST_PUBLIC_URL_TEMPLATE = "https://open.spotify.com/playlist/{source_id}"
+GRAPHQL_URL ="https://api-partner.spotify.com/pathfinder/v1/query"
 #: Hash de la consulta persistida `fetchPlaylist`. Caduca con los despliegues del reproductor web.
 FETCH_PLAYLIST_HASH = "a65e12194ed5fc443a1cdebed5fabe33ca5b07b987185d63c72483867ad13cb4"
 PAGE_SIZE = 100
@@ -134,6 +135,11 @@ def parse_spotify_url(text: str) -> SpotifyRef:
     if match is None:
         raise PlaylistImportError(ImportErrorCode.URL_UNSUPPORTED)
     return SpotifyRef(kind=SpotifyKind(match.group(1)), source_id=match.group(2))
+
+
+def spotify_playlist_url(source_id: str) -> str:
+    """Enlace público de «Imported from Spotify» (D-283.3): una sola forma canónica, sin `?si=`."""
+    return PLAYLIST_PUBLIC_URL_TEMPLATE.format(source_id=source_id)
 
 
 def is_personalized_mix(source_id: str) -> bool:

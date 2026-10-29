@@ -1,0 +1,400 @@
+"""SQL de la importación de playlists externas (M20 S4, ADR-0032 §4).
+
+Todo filtra por `user_id` en la propia sentencia: una importación ajena es
+indistinguible de una inexistente. Nada de lo que se guarda es el token ni la URL
+pegada; de la lectura sólo entran en base los metadatos de las pistas.
+"""
+
+from __future__ import annotations
+
+import json
+import uuid
+from dataclasses import dataclass
+from datetime import datetime
+
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncConnection
+
+from melora.library.playlist_store import count_live_playlists, lock_playlist_creation
+from melora.providers.playlist_import import ImportedTrack, PlaylistImportResult
+
+#: Estados de `match_resolution` que aún pueden cambiar (el índice único parcial de 0042).
+_OPEN_RESOLUTION_STATES = "'queued', 'needs_choice', 'transient_failure'"
+DEFAULT_PLAYLIST_NAME = "Imported playlist"
+_SECONDS_PER_MILLISECOND = 1000
+
+_COUNT_ACTIVE = text(
+    "SELECT count(*) FILTER (WHERE state = 'reading') AS reading, count(*) AS unfinished "
+    "FROM playlist_import WHERE user_id = :user_id AND state IN ('reading', 'resolving')"
+)
+
+_ALREADY_IMPORTED = text(
+    "SELECT id, name, imported_at FROM playlist "
+    "WHERE user_id = :user_id AND deleted_at IS NULL "
+    "AND origin_provider = :provider AND origin_external_id = :external_id "
+    "ORDER BY imported_at DESC, id DESC"
+)
+
+_INSERT_IMPORT = text(
+    "INSERT INTO playlist_import "
+    "(id, user_id, origin_provider, origin_external_id, state, download_requested) "
+    "VALUES (:id, :user_id, :provider, :external_id, 'reading', :download_requested)"
+)
+
+_MARK_FAILED = text(
+    "UPDATE playlist_import SET state = 'failed', failure_class = :failure_class, "
+    "finished_at = now() WHERE id = :id AND state = 'reading'"
+)
+
+_FINISH_READING = text(
+    "UPDATE playlist_import SET state = :state, playlist_id = :playlist_id, "
+    "source_total = :source_total, skipped_local = :skipped_local, "
+    "skipped_episode = :skipped_episode, "
+    "finished_at = CASE WHEN :state = 'finished' THEN now() END "
+    "WHERE id = :id AND user_id = :user_id AND state = 'reading'"
+)
+
+_LOCK_READING_IMPORT = text(
+    "SELECT 1 FROM playlist_import "
+    "WHERE id = :id AND user_id = :user_id AND state = 'reading' FOR UPDATE"
+)
+
+_INSERT_IMPORTED_PLAYLIST = text(
+    "INSERT INTO playlist (id, user_id, name, description, origin_provider, "
+    "origin_external_id, origin_revision, imported_at) "
+    "VALUES (:id, :user_id, :name, :description, :provider, :external_id, :revision, now())"
+)
+
+_INSERT_IMPORTED_ITEM = text(
+    "INSERT INTO playlist_item (id, playlist_id, track_id, resolution_id, position) "
+    "VALUES (:id, :playlist_id, :track_id, :resolution_id, :position)"
+)
+
+# Un mapeo ya resuelto por cualquiera: sólo se devuelve el expediente y su pista, nunca de
+# quién fue (ADR-0032 §2). Determinista: la elección manual gana, luego el más antiguo.
+_RESOLVED_MAPPINGS = text(
+    "SELECT DISTINCT ON (source_reference) source_reference, id, track_id "
+    "FROM match_resolution "
+    "WHERE source_reference = ANY(:references) AND track_id IS NOT NULL "
+    "ORDER BY source_reference, (state = 'resolved_manual') DESC, created_at, id"
+)
+
+_OWN_OPEN_RESOLUTIONS = text(
+    "SELECT source_reference, id FROM match_resolution "
+    "WHERE requested_by_user_id = :user_id AND source_reference = ANY(:references) "
+    f"AND track_id IS NULL AND state IN ({_OPEN_RESOLUTION_STATES})"
+)
+
+_INSERT_QUEUED_RESOLUTION = text(
+    "INSERT INTO match_resolution "
+    "(id, target_title, target_artists, target_album, target_duration_s, source_reference, "
+    " request_kind, requested_by_user_id, state) "
+    "VALUES (:id, :title, CAST(:artists AS jsonb), :album, :duration_s, :source_reference, "
+    " 'import', :user_id, 'queued')"
+)
+
+# Las cifras de D-30 se derivan (ADR-0032 §4): filas de la playlist + estado de su expediente
+# + ítems del lote. `already_on_server` = con pista disponible y sin ítem en el lote del trabajo.
+_IMPORT_SELECT = (
+    "SELECT pi.id, pi.state, pi.failure_class, pi.origin_provider, pi.origin_external_id, "
+    "pi.playlist_id, p.name, pi.download_requested, pi.bulk_id, pi.source_total, "
+    "pi.skipped_local, pi.skipped_episode, pi.created_at, pi.finished_at, "
+    "COALESCE(c.matched, 0) AS matched, COALESCE(c.pending, 0) AS pending, "
+    "COALESCE(c.needs_pick, 0) AS needs_pick, COALESCE(c.not_found, 0) AS not_found, "
+    "COALESCE(c.on_server, 0) AS already_on_server, "
+    "COALESCE(b.downloaded, 0) AS downloaded, COALESCE(b.failed, 0) AS download_failed "
+    "FROM playlist_import pi LEFT JOIN playlist p ON p.id = pi.playlist_id "
+    "LEFT JOIN LATERAL ("
+    " SELECT count(*) FILTER (WHERE i.track_id IS NOT NULL) AS matched, "
+    " count(*) FILTER (WHERE i.track_id IS NULL "
+    "   AND r.state IN ('queued', 'transient_failure')) AS pending, "
+    " count(*) FILTER (WHERE i.track_id IS NULL AND r.state = 'needs_choice') AS needs_pick, "
+    " count(*) FILTER (WHERE i.track_id IS NULL "
+    "   AND r.state NOT IN ('queued', 'transient_failure', 'needs_choice')) AS not_found, "
+    " count(*) FILTER (WHERE i.track_id IS NOT NULL "
+    "   AND EXISTS (SELECT 1 FROM track_asset ta JOIN audio_asset a ON a.id = ta.asset_id "
+    "               WHERE ta.track_id = i.track_id AND a.state = 'available') "
+    "   AND NOT EXISTS (SELECT 1 FROM bulk_download_item bi "
+    "                   WHERE bi.bulk_id = pi.bulk_id AND bi.track_id = i.track_id)) AS on_server "
+    " FROM playlist_item i LEFT JOIN match_resolution r ON r.id = i.resolution_id "
+    " WHERE i.playlist_id = pi.playlist_id) c ON true "
+    "LEFT JOIN LATERAL ("
+    " SELECT count(*) FILTER (WHERE state = 'fulfilled') AS downloaded, "
+    " count(*) FILTER (WHERE state = 'failed') AS failed "
+    " FROM bulk_download_item WHERE bulk_id = pi.bulk_id) b ON true "
+)
+
+_GET_IMPORT = text(_IMPORT_SELECT + "WHERE pi.id = :id AND pi.user_id = :user_id")
+
+_LIST_IMPORTS = text(
+    _IMPORT_SELECT
+    + "WHERE pi.user_id = :user_id AND pi.created_at > now() - make_interval(days => :days) "
+    "AND (NOT :active_only OR pi.state IN ('reading', 'resolving')) "
+    "ORDER BY pi.created_at DESC, pi.id DESC"
+)
+
+
+@dataclass(frozen=True, slots=True)
+class AlreadyImported:
+    playlist_id: uuid.UUID
+    name: str
+    imported_at: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class ActiveCounts:
+    reading: int
+    unfinished: int
+
+
+@dataclass(frozen=True, slots=True)
+class ImportCounts:
+    matched: int
+    already_on_server: int
+    downloaded: int
+    pending: int
+    needs_pick: int
+    not_found: int
+    download_failed: int
+
+
+@dataclass(frozen=True, slots=True)
+class ImportRecord:
+    id: uuid.UUID
+    state: str
+    failure_class: str | None
+    origin_provider: str
+    origin_external_id: str
+    playlist_id: uuid.UUID | None
+    playlist_name: str | None
+    download_requested: bool
+    bulk_id: uuid.UUID | None
+    source_total: int | None
+    skipped_local: int
+    skipped_episode: int
+    created_at: datetime
+    finished_at: datetime | None
+    counts: ImportCounts
+
+
+class ReadingNoLongerPendingError(Exception):
+    """La importación dejó de estar en `reading` mientras se leía (borrada o ya cerrada)."""
+
+
+class PlaylistLimitReachedError(Exception):
+    """El usuario llegó al tope de playlists antes de crear la copia."""
+
+
+def _record_of(row) -> ImportRecord:
+    return ImportRecord(
+        id=row.id,
+        state=row.state,
+        failure_class=row.failure_class,
+        origin_provider=row.origin_provider,
+        origin_external_id=row.origin_external_id,
+        playlist_id=row.playlist_id,
+        playlist_name=row.name,
+        download_requested=row.download_requested,
+        bulk_id=row.bulk_id,
+        source_total=row.source_total,
+        skipped_local=row.skipped_local,
+        skipped_episode=row.skipped_episode,
+        created_at=row.created_at,
+        finished_at=row.finished_at,
+        counts=ImportCounts(
+            matched=row.matched,
+            already_on_server=row.already_on_server,
+            downloaded=row.downloaded,
+            pending=row.pending,
+            needs_pick=row.needs_pick,
+            not_found=row.not_found,
+            download_failed=row.download_failed,
+        ),
+    )
+
+
+_GET_READING_IMPORT = text(
+    "SELECT user_id, origin_external_id FROM playlist_import WHERE id = :id AND state = 'reading'"
+)
+
+
+async def get_reading_import(
+    connection: AsyncConnection, import_id: uuid.UUID
+) -> tuple[uuid.UUID, str] | None:
+    """(dueño, id de origen) de una importación pendiente de leer; para el runner, no para rutas."""
+    row = (await connection.execute(_GET_READING_IMPORT, {"id": import_id})).first()
+    return None if row is None else (row.user_id, row.origin_external_id)
+
+
+async def count_active_imports(connection: AsyncConnection, user_id: uuid.UUID) -> ActiveCounts:
+    row = (await connection.execute(_COUNT_ACTIVE, {"user_id": user_id})).one()
+    return ActiveCounts(reading=int(row.reading), unfinished=int(row.unfinished))
+
+
+async def find_already_imported(
+    connection: AsyncConnection, user_id: uuid.UUID, provider: str, external_id: str
+) -> list[AlreadyImported]:
+    """Playlists vivas del propio usuario con el mismo origen (D-282.3); nunca las de otros."""
+    result = await connection.execute(
+        _ALREADY_IMPORTED,
+        {"user_id": user_id, "provider": provider, "external_id": external_id},
+    )
+    return [AlreadyImported(row.id, row.name, row.imported_at) for row in result]
+
+
+async def insert_reading_import(
+    connection: AsyncConnection,
+    *,
+    user_id: uuid.UUID,
+    provider: str,
+    external_id: str,
+    download_requested: bool,
+) -> uuid.UUID:
+    import_id = uuid.uuid4()
+    await connection.execute(
+        _INSERT_IMPORT,
+        {
+            "id": import_id,
+            "user_id": user_id,
+            "provider": provider,
+            "external_id": external_id,
+            "download_requested": download_requested,
+        },
+    )
+    return import_id
+
+
+async def mark_import_failed(
+    connection: AsyncConnection, import_id: uuid.UUID, failure_class: str
+) -> None:
+    await connection.execute(_MARK_FAILED, {"id": import_id, "failure_class": failure_class})
+
+
+async def get_import(
+    connection: AsyncConnection, user_id: uuid.UUID, import_id: uuid.UUID
+) -> ImportRecord | None:
+    row = (
+        await connection.execute(_GET_IMPORT, {"id": import_id, "user_id": user_id})
+    ).first()
+    return None if row is None else _record_of(row)
+
+
+async def list_imports(
+    connection: AsyncConnection, user_id: uuid.UUID, *, active_only: bool, days: int
+) -> list[ImportRecord]:
+    result = await connection.execute(
+        _LIST_IMPORTS, {"user_id": user_id, "active_only": active_only, "days": days}
+    )
+    return [_record_of(row) for row in result]
+
+
+def _target_duration_s(track: ImportedTrack) -> int | None:
+    if track.duration_ms is None:
+        return None
+    return round(track.duration_ms / _SECONDS_PER_MILLISECOND)
+
+
+async def _resolution_per_source(
+    connection: AsyncConnection, user_id: uuid.UUID, tracks: tuple[ImportedTrack, ...]
+) -> dict[str, tuple[uuid.UUID, uuid.UUID | None]]:
+    """Para cada `source_uri`: (expediente, pista o None), creando los que falten.
+
+    Orden de preferencia (ADR-0032 §2): mapeo ya resuelto de cualquiera; expediente abierto
+    del propio usuario; expediente nuevo `queued`.
+    """
+    references = list(dict.fromkeys(track.source_uri for track in tracks))
+    found: dict[str, tuple[uuid.UUID, uuid.UUID | None]] = {}
+    for row in await connection.execute(_RESOLVED_MAPPINGS, {"references": references}):
+        found[row.source_reference] = (row.id, row.track_id)
+    missing = [reference for reference in references if reference not in found]
+    if missing:
+        for row in await connection.execute(
+            _OWN_OPEN_RESOLUTIONS, {"user_id": user_id, "references": missing}
+        ):
+            found[row.source_reference] = (row.id, None)
+    first_of = {track.source_uri: track for track in reversed(tracks)}
+    new_rows = []
+    for reference in references:
+        if reference in found:
+            continue
+        track = first_of[reference]
+        resolution_id = uuid.uuid4()
+        found[reference] = (resolution_id, None)
+        new_rows.append(
+            {
+                "id": resolution_id,
+                "title": track.title,
+                "artists": json.dumps(list(track.artists)),
+                "album": track.album,
+                "duration_s": _target_duration_s(track),
+                "source_reference": reference,
+                "user_id": user_id,
+            }
+        )
+    if new_rows:
+        await connection.execute(_INSERT_QUEUED_RESOLUTION, new_rows)
+    return found
+
+
+async def create_imported_playlist(
+    connection: AsyncConnection,
+    *,
+    import_id: uuid.UUID,
+    user_id: uuid.UUID,
+    result: PlaylistImportResult,
+    max_playlists: int,
+) -> uuid.UUID:
+    """Crea playlist, filas y cierra la lectura en la transacción actual (spec §2.3).
+
+    `result` ya está entera en memoria: si algo de aquí falla, la transacción del llamante
+    se deshace y no queda ni playlist ni expediente. Devuelve el id de la playlist.
+    """
+    await lock_playlist_creation(connection, user_id)
+    locked = await connection.execute(_LOCK_READING_IMPORT, {"id": import_id, "user_id": user_id})
+    if locked.first() is None:
+        raise ReadingNoLongerPendingError
+    if await count_live_playlists(connection, user_id) >= max_playlists:
+        raise PlaylistLimitReachedError
+
+    per_source = await _resolution_per_source(connection, user_id, result.tracks)
+    playlist_id = uuid.uuid4()
+    await connection.execute(
+        _INSERT_IMPORTED_PLAYLIST,
+        {
+            "id": playlist_id,
+            "user_id": user_id,
+            "name": result.name.strip() or DEFAULT_PLAYLIST_NAME,
+            "description": result.description,
+            "provider": result.source,
+            "external_id": result.source_id,
+            "revision": result.revision_id,
+        },
+    )
+    item_rows = []
+    for position, track in enumerate(result.tracks):
+        resolution_id, track_id = per_source[track.source_uri]
+        item_rows.append(
+            {
+                "id": uuid.uuid4(),
+                "playlist_id": playlist_id,
+                "track_id": track_id,
+                "resolution_id": resolution_id,
+                "position": position,
+            }
+        )
+    if item_rows:
+        await connection.execute(_INSERT_IMPORTED_ITEM, item_rows)
+    has_open_rows = any(row["track_id"] is None for row in item_rows)
+    await connection.execute(
+        _FINISH_READING,
+        {
+            "id": import_id,
+            "user_id": user_id,
+            "state": "resolving" if has_open_rows else "finished",
+            "playlist_id": playlist_id,
+            "source_total": result.declared_total,
+            "skipped_local": result.skipped_local,
+            "skipped_episode": result.skipped_episode,
+        },
+    )
+    return playlist_id

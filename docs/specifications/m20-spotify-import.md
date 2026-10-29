@@ -498,3 +498,9 @@ Cerradas por el orquestador sobre las ambigüedades que encontró C2; el servido
    por `resolution|<id>` cuando no hay `track_id` ni `external_video_id` (C6). Las entradas `removed` de un pick de
    importación **llevan también `resolution_id`**, para que casen con su fila. El cliente **instalado** (anterior a C6)
    colapsa varios picks de importación en una sola fila: el paquete del owner exige el cliente nuevo.
+7. **Decisiones de S4 aceptadas por el orquestador:** `incomplete_result` ⇒ 503 `spotify_import.unavailable`
+   (`failure_class` `incomplete`); `too_large` ⇒ 422 `spotify_import.too_large`; redirección rechazada ⇒ 503
+   `unavailable`; cupo de playlists lleno durante la lectura ⇒ `failed`/`interrupted`. `counts.already_on_server` =
+   filas con pista y audio disponible que no tienen ítem en el lote del trabajo; `downloaded`/`download_failed` salen
+   de `bulk_download_item` (`fulfilled`/`failed`). `POST /me/spotify-imports` no lee: deja la fila en `reading` y la
+   lectura la hace el runner (S5).

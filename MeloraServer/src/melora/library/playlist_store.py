@@ -273,6 +273,15 @@ async def _item_count(connection: AsyncConnection, playlist_id: uuid.UUID) -> in
     return (await connection.execute(_ITEM_COUNT, {"playlist_id": playlist_id})).scalar_one()
 
 
+async def lock_playlist_creation(connection: AsyncConnection, user_id: uuid.UUID) -> None:
+    """Toma el lock de altas de playlist del usuario (clave 7) hasta el fin de la transacción."""
+    await acquire_playlist_create_lock(
+        connection,
+        objid=_create_lock_objid(user_id),
+        lock_timeout_ms=_CREATE_LOCK_TIMEOUT_MS,
+    )
+
+
 async def count_live_playlists(connection: AsyncConnection, user_id: uuid.UUID) -> int:
     """Playlists del usuario sin las borradas en blando (`deleted_at IS NULL`)."""
     result = await connection.execute(_COUNT_LIVE_PLAYLISTS, {"user_id": user_id})
