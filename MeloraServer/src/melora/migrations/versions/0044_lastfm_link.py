@@ -19,8 +19,9 @@ ADR-0033 punto 4 (modelo de datos) con la enmienda DM-3 de
   sólo si el token está completo; y el token es todo o nada.
 
 Permisos. `melora_app` tiene todo en las dos. `melora_worker` (el sondeo, ADR-0033 punto
-9) lee y actualiza/borra los pendientes y, al confirmar, inserta el vínculo (y lee los
-existentes para detectar la unicidad); no actualiza ni borra vínculos.
+9) lee y actualiza/borra los pendientes y, al confirmar, inserta el vínculo y sustituye uno
+en `auth_error` (DELETE; lee sólo `user_id` y `status`); no actualiza vínculos. Además lee
+`id, display_name, role` de `app_user` para la instantánea de actor de la auditoría.
 
 Downgrade: descarta las dos tablas enteras, y con ellas los vínculos, que no se recuperan:
 las `sk` guardadas desaparecen y cada usuario tendrá que volver a vincular.
@@ -151,11 +152,20 @@ def upgrade() -> None:
 
     op.execute(f'GRANT SELECT, INSERT, UPDATE, DELETE ON lastfm_link TO "{app_role}"')
     op.execute(f'GRANT SELECT, INSERT, UPDATE, DELETE ON lastfm_link_pending TO "{app_role}"')
-    # Sondeo: confirma (inserta el vínculo) y actualiza/borra el pendiente.
-    op.execute(f'GRANT SELECT, INSERT ON lastfm_link TO "{worker_role}"')
+    # Sondeo (S7): al confirmar inserta el vínculo y, si el usuario tenía uno en `auth_error`, lo
+    # sustituye (DM-9: `DELETE ... WHERE status = 'auth_error'` antes del INSERT), así que necesita
+    # DELETE. Lo único que lee de `lastfm_link` son `user_id` y `status` (el filtro de ese DELETE);
+    # nunca la `sk` cifrada. Sin UPDATE: el worker no cambia vínculos.
+    op.execute(f'GRANT SELECT (user_id, status), INSERT, DELETE ON lastfm_link TO "{worker_role}"')
     op.execute(f'GRANT SELECT, UPDATE, DELETE ON lastfm_link_pending TO "{worker_role}"')
+    # La entrada de auditoría del sondeo lleva la instantánea del actor (nombre y rol, ADR-0006
+    # §13.1), que sale de `app_user`. Sólo esas tres columnas: ni hash de contraseña ni correo.
+    op.execute(f'GRANT SELECT (id, display_name, role) ON app_user TO "{worker_role}"')
 
 
 def downgrade() -> None:
+    # Las concesiones de las tablas caen con ellas; la de columnas de `app_user` no.
+    worker_role = validate_role_name(load_settings().db_worker.user)
+    op.execute(f'REVOKE SELECT (id, display_name, role) ON app_user FROM "{worker_role}"')
     op.drop_table("lastfm_link_pending")
     op.drop_table("lastfm_link")

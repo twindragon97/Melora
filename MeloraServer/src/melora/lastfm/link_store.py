@@ -85,6 +85,26 @@ _FAIL_PENDING = text(
     "UPDATE lastfm_link_pending SET token_hash = NULL, token_ciphertext = NULL, "
     "token_key_version = NULL, outcome = :outcome, finished_at = now() WHERE user_id = :user_id"
 )
+# El rol worker mata las sesiones ociosas dentro de una transacción a los 10 s, y este turno la
+# mantiene abierta durante la llamada a Last.fm (10 s de plazo): se sube sólo para esta transacción.
+_TURN_IDLE_IN_TRANSACTION_TIMEOUT_MS = "30000"
+_RAISE_IDLE_TIMEOUT = text(
+    "SELECT set_config('idle_in_transaction_session_timeout', :timeout_ms, true)"
+)
+_DUE_PENDING_USERS = text(
+    "SELECT user_id FROM lastfm_link_pending "
+    "WHERE outcome IS NULL AND expires_at > now() AND next_poll_at <= now() "
+    "ORDER BY next_poll_at LIMIT :limit"
+)
+# `SKIP LOCKED`: un pendiente que atiende el botón o el callback se cierra por ese camino, no aquí.
+_EXPIRE_OVERDUE = text(
+    "UPDATE lastfm_link_pending SET token_hash = NULL, token_ciphertext = NULL, "
+    "token_key_version = NULL, outcome = 'expired', finished_at = now() "
+    "WHERE user_id IN ("
+    "SELECT user_id FROM lastfm_link_pending WHERE outcome IS NULL AND expires_at <= now() "
+    "FOR UPDATE SKIP LOCKED) RETURNING user_id"
+)
+_PURGE_FINISHED = text("DELETE FROM lastfm_link_pending WHERE finished_at < :cutoff")
 _POSTPONE_PENDING = text(
     "UPDATE lastfm_link_pending SET next_poll_at = now() + make_interval(secs => :seconds) "
     "WHERE user_id = :user_id"
@@ -244,6 +264,29 @@ class LastFmLinkStore:
             ).first()
         return None if row is None else row[0]
 
+    async def due_pending_users(self, limit: int) -> list[uuid.UUID]:
+        """Dueños de pendientes vivos cuyo siguiente sondeo ya toca, el más atrasado primero."""
+        async with self._engine.connect() as connection:
+            rows = await connection.execute(_DUE_PENDING_USERS, {"limit": limit})
+            return [row[0] for row in rows]
+
+    async def expire_overdue(self) -> list[uuid.UUID]:
+        """Cierra con `expired` los pendientes vivos vencidos (DM-3) y audita cada uno. Devuelve sus dueños."""
+        async with self._engine.begin() as connection:
+            owners = [row[0] for row in await connection.execute(_EXPIRE_OVERDUE)]
+            for user_id in owners:
+                actor = await load_audit_actor(connection, user_id=user_id, session_id=None)
+                await audit_store.record(
+                    connection, link_failed_entry(actor, LastFmPendingOutcome.EXPIRED)
+                )
+        return owners
+
+    async def purge_finished_before(self, cutoff: datetime) -> int:
+        """Borra los pendientes terminados antes de `cutoff`. Devuelve cuántos."""
+        async with self._engine.begin() as connection:
+            result = await connection.execute(_PURGE_FINISHED, {"cutoff": cutoff})
+            return result.rowcount
+
     async def delete_pending(self, user_id: uuid.UUID) -> None:
         async with self._engine.begin() as connection:
             await connection.execute(_DELETE_PENDING, {"user_id": user_id})
@@ -263,6 +306,9 @@ class LastFmLinkStore:
     ) -> AsyncIterator[PendingTurn]:
         """DM-2, pasos 1 y 2. La transacción dura lo que dure el cuerpo del `async with`."""
         async with self._engine.begin() as connection:
+            await connection.execute(
+                _RAISE_IDLE_TIMEOUT, {"timeout_ms": _TURN_IDLE_IN_TRANSACTION_TIMEOUT_MS}
+            )
             if (await connection.execute(_LIVE_PENDING, {"user_id": user_id})).first() is None:
                 yield PendingTurn(connection, user_id, session_id, AttendStatus.NO_PENDING)
                 return

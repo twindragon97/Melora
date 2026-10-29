@@ -29,19 +29,27 @@ from collections.abc import Awaitable, Callable
 
 import httpx
 from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.ext.asyncio import AsyncEngine
 
 from melora.acquisition.worker import AcquisitionWorker
 from melora.audit.retention import PurgeResult, purge_expired_entries
 from melora.data.engine import create_worker_engine
 from melora.data.schema_version import code_head_revision, database_schema_version
+from melora.lastfm.link_service import LastFmLinkService
+from melora.lastfm.link_store import LastFmLinkStore
 from melora.platform.config import (
     Settings,
     load_acquisition_settings,
+    load_lastfm_credentials,
     load_musicbrainz_contact,
+    load_public_url,
     load_worker_settings,
 )
 from melora.platform.errors import DatabaseUnavailableError, SchemaMismatchError
+from melora.platform.keyring import lazy_keyring
+from melora.providers.lastfm_client import LastFmClient, build_lastfm_http_client
 from melora.providers.musicbrainz import MusicBrainzAdapter
+from melora.worker.lastfm_link_poll import LinkPoller, run_link_poll_loop
 from melora.providers.youtube_music_audio import YouTubeMusicAudioSource
 from melora.worker.musicbrainz_resolution import resolve_next_lookup, run_musicbrainz_loop
 from melora.worker.ytdlp_update import YTDLP_UPDATE_INTERVAL_SECONDS, make_update_pass, run_update_loop
@@ -166,6 +174,28 @@ def _package_version() -> str:
         return _FALLBACK_VERSION
 
 
+def _lastfm_poll_loops(
+    engine: AsyncEngine, stop_event: asyncio.Event, http_client: httpx.Client
+) -> list[Awaitable[None]]:
+    """El bucle de sondeo de vinculaciones de Last.fm (M21 S7), o nada sin credenciales."""
+    credentials = load_lastfm_credentials()
+    if credentials is None:
+        logger.info("lastfm: sondeo de vinculaciones apagado (sin MELORA_LASTFM_API_KEY/SHARED_SECRET)")
+        return []
+    public_url = load_public_url()
+    store = LastFmLinkStore(engine)
+    # El llavero se carga al primer uso y por el mismo camino que `api` (`lazy_keyring`).
+    service = LastFmLinkService(
+        store,
+        lazy_keyring(),
+        load_lastfm_credentials,
+        load_public_url,
+        lambda creds, url: LastFmClient(creds, http_client, url),
+    )
+    poller = LinkPoller(store, service, LastFmClient(credentials, http_client, public_url))
+    return [run_link_poll_loop(stop_event, run_turn=poller.run_turn)]
+
+
 async def run(settings: Settings) -> None:
     """Comprueba el esquema y corre los dos bucles (latido/purga y
     adquisición) hasta el apagado.
@@ -201,8 +231,11 @@ async def run(settings: Settings) -> None:
         contact=musicbrainz_contact,
         version=_package_version() if musicbrainz_contact is not None else _FALLBACK_VERSION,
     )
+    lastfm_http_client = build_lastfm_http_client()
+    lastfm_poll_loops = _lastfm_poll_loops(engine, stop_event, lastfm_http_client)
     try:
         await asyncio.gather(
+            *lastfm_poll_loops,
             run_idle_loop(
                 stop_event,
                 heartbeat_interval_seconds=settings.worker_heartbeat_interval_seconds,
@@ -222,6 +255,7 @@ async def run(settings: Settings) -> None:
             ),
         )
     finally:
+        lastfm_http_client.close()
         await musicbrainz_client.aclose()
         await engine.dispose()
         logger.info("Apagado ordenado completo")

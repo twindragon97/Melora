@@ -184,7 +184,7 @@ from melora.media.servable_audio import DEFAULT_MEDIA_ROOT, ServableAudioReader
 from melora.media.session_liveness import MediaSessionLiveness
 from melora.media.artwork_states import ArtworkStates
 from melora.media.playable_assets import PlayableAssets
-from melora.platform.config import load_keyring_settings, load_lastfm_credentials, load_public_url
+from melora.platform.config import load_lastfm_credentials, load_public_url
 from melora.lastfm.link_service import LastFmLinkService, lastfm_server_features
 from melora.lastfm.link_store import LastFmLinkStore
 from melora.interfaces.http.routes.lastfm_link import (
@@ -198,7 +198,7 @@ from melora.interfaces.http.routes.lastfm_callback import (
     build_lastfm_callback_router,
 )
 from melora.providers.lastfm_client import LastFmClient, build_lastfm_http_client
-from melora.platform.keyring import INITIAL_KEY_VERSION, Keyring, load_keyring
+from melora.platform.keyring import Keyring, lazy_keyring
 from melora.interfaces.http.routes.sessions import build_sessions_router
 from melora.interfaces.http.session_enforcement import assert_all_routes_require_session
 from melora.platform.config import (
@@ -522,27 +522,12 @@ _QUEUE_ACTION_RATE_LIMIT_PER_MINUTE = 30
 
 
 def _lazy_keyring() -> Callable[[], Keyring]:
-    """Carga el llavero al primer ticket, no al construir la app.
+    """Carga el llavero al primer ticket, no al construir la app (ver `platform.keyring.lazy_keyring`).
 
-    `create_app` es síncrona y la llama Uvicorn dentro de un bucle activo, así
-    que no puede leer `user_tombstone` para saber si es un primer arranque. No
-    hace falta: `api_entrypoint._load_keyring_or_fail` ya cargó (o generó) la
-    clave y comprobó su valor de control antes de arrancar Uvicorn. Declarar
-    aquí la versión 1 como "en uso" hace que, si la clave faltara, esto falle
-    cerrado en vez de generar una nueva en silencio.
+    `create_app` es síncrona y la llama Uvicorn dentro de un bucle activo, así que no puede leer
+    `user_tombstone`; `api_entrypoint._load_keyring_or_fail` ya cargó la clave antes de servir.
     """
-    loaded: Keyring | None = None
-
-    def get() -> Keyring:
-        nonlocal loaded
-        if loaded is None:
-            loaded = load_keyring(
-                load_keyring_settings(),
-                read_versions_in_use=lambda: frozenset({INITIAL_KEY_VERSION}),
-            )
-        return loaded
-
-    return get
+    return lazy_keyring()
 
 
 def create_app(

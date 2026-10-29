@@ -53,6 +53,7 @@ from melora.platform.config import (
     SECRET_KEY_ENV,
     SECRET_KEY_FILE_ENV,
     KeyringSettings,
+    load_keyring_settings,
 )
 from melora.platform.errors import ConfigurationError, KeyringUnavailableError
 
@@ -245,6 +246,29 @@ def check_value(keyring: Keyring, *, key_version: int | None = None) -> bytes:
         _CHECK_VALUE_LABEL,
         hashlib.sha256,
     ).digest()
+
+
+def lazy_keyring() -> Callable[[], Keyring]:
+    """Carga el llavero al primer uso, para procesos que no pueden leer la base para decidirlo.
+
+    Lo usan `api` (la app se construye síncrona dentro de un bucle activo) y `worker` (su rol no
+    puede leer `user_tombstone` ni las tablas cifradas). En los dos, `api_entrypoint` ya cargó (o
+    generó) la clave y comprobó su valor de control antes de que nadie la use. Declarar la versión 1
+    como «en uso» hace que, si la clave faltara, esto falle cerrado en vez de generar una nueva en
+    silencio -- y el `worker` monta `/keyring` en solo lectura, así que ni podría escribirla.
+    """
+    loaded: Keyring | None = None
+
+    def get() -> Keyring:
+        nonlocal loaded
+        if loaded is None:
+            loaded = load_keyring(
+                load_keyring_settings(),
+                read_versions_in_use=lambda: frozenset({INITIAL_KEY_VERSION}),
+            )
+        return loaded
+
+    return get
 
 
 def load_keyring(
