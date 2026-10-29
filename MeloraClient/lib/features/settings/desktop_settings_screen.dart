@@ -52,8 +52,15 @@ class DesktopSettingsScreen extends ConsumerWidget {
     final PreferencesController preferences = ref.read(
       preferencesControllerProvider.notifier,
     );
-    final bool isLastFmLinked =
-        ref.watch(lastFmControllerProvider).linkState == LastFmLinkState.linked;
+    final LastFmLinkState lastFmLinkState = ref.watch(
+      lastFmControllerProvider.select((LastFmStatus s) => s.linkState),
+    );
+    // `unknown` es «aún no leído», no «no vinculado»: sin texto hasta saberlo.
+    final String? lastFmValue = switch (lastFmLinkState) {
+      LastFmLinkState.unknown => null,
+      LastFmLinkState.linked => AppStrings.profileLastFmConnected,
+      _ => AppStrings.profileLastFmNotConnected,
+    };
 
     return DesktopColumnPage(
       padding: const EdgeInsets.fromLTRB(30, 26, 30, 40),
@@ -100,9 +107,7 @@ class DesktopSettingsScreen extends ConsumerWidget {
             ),
             SettingsRow.navigable(
               label: AppStrings.lastFmTitle,
-              value: isLastFmLinked
-                  ? AppStrings.profileLastFmConnected
-                  : AppStrings.profileLastFmNotConnected,
+              value: lastFmValue,
               onTap: () => context.go(Routes.settingsLinkedAccountsLastFm),
             ),
             SettingsRow.navigable(

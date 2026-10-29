@@ -121,18 +121,27 @@ class _HomeContent extends ConsumerWidget {
       children: <Widget>[
         const _Greeting(),
         const _Shortcuts(),
-        if (lastFm.linkState != LastFmLinkState.linked)
-          const _PersonalizationCard(
-            title: AppStrings.homePersonalizeTitle,
-            message: AppStrings.homeLinkLastFmPrompt,
-            showConnect: true,
-          )
-        else if (!personalized)
-          const _PersonalizationCard(
-            title: AppStrings.homeWarmingTitle,
-            message: AppStrings.homeLastFmWarmingUp,
-            showConnect: false,
-          ),
+        // `unknown` es «aún no leído»: ni «vincular» ni «calentando».
+        ...switch (lastFm.linkState) {
+          LastFmLinkState.unknown => const <Widget>[],
+          LastFmLinkState.linked =>
+            personalized
+                ? const <Widget>[]
+                : const <Widget>[
+                    _PersonalizationCard(
+                      title: AppStrings.homeWarmingTitle,
+                      message: AppStrings.homeLastFmWarmingUp,
+                      showConnect: false,
+                    ),
+                  ],
+          _ => const <Widget>[
+            _PersonalizationCard(
+              title: AppStrings.homePersonalizeTitle,
+              message: AppStrings.homeLinkLastFmPrompt,
+              showConnect: true,
+            ),
+          ],
+        },
         if (mixes.isNotEmpty)
           _MadeForYou(mixes: mixes, attribution: lastFm.attributionText),
         // Una sección por fila. El prototipo pone "Quick picks" y "Recently
@@ -271,7 +280,8 @@ class _ShortcutsState extends ConsumerState<_Shortcuts> {
             : AppStrings.playlistTrackCountLabel(likedCount),
         onTap: () => context.go(Routes.libraryLiked),
       ),
-      for (final PlaylistSummary playlist in ref.watch(playlistsControllerProvider).playlists)
+      for (final PlaylistSummary playlist
+          in ref.watch(playlistsControllerProvider).playlists)
         _ShortcutTile(
           cover: PlaylistCover(
             fallbackLabel: playlist.name,
@@ -286,9 +296,7 @@ class _ShortcutsState extends ConsumerState<_Shortcuts> {
             gloss: CoverGloss.none,
           ),
           title: playlist.name,
-          subtitle: AppStrings.playlistTrackCountLabel(
-            playlist.trackCount,
-          ),
+          subtitle: AppStrings.playlistTrackCountLabel(playlist.trackCount),
           onTap: () => context.go(Routes.playlist(playlist.id)),
         ),
       // Quitar «Saved» desde la página del álbum lo saca al momento: se lee
@@ -605,8 +613,8 @@ class _RecentlyPlayedState extends ConsumerState<_RecentlyPlayed> {
                 isArtist: item.kind == RecentContextKind.artist,
                 artworkId: item.artwork?.artworkId,
                 gradientKey: switch (item.kind) {
-                  RecentContextKind.playlist => mock_catalog
-                      .coverGradientForList(item.id),
+                  RecentContextKind.playlist =>
+                    mock_catalog.coverGradientForList(item.id),
                   RecentContextKind.likedSongs => 'gnr',
                   _ => null,
                 },

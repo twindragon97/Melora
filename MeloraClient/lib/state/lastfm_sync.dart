@@ -82,6 +82,8 @@ class LastFmSync extends Notifier<void> with WidgetsBindingObserver {
           _scheduleBackup();
         }
       },
+      // Reconstruido ya en `pending`, el cambio no volverá a saltar.
+      fireImmediately: true,
     );
     ref.read(realtimeChannelControllerProvider);
     _subscription = ref
@@ -92,6 +94,14 @@ class LastFmSync extends Notifier<void> with WidgetsBindingObserver {
 
   bool get _hasPending =>
       ref.read(lastFmControllerProvider).linkState == LastFmLinkState.pending;
+
+  /// Un pendiente pasado de `expiresAt` ya no se resuelve solo: se deja de
+  /// sondear aunque el servidor no conteste y el estado no cambie.
+  bool get _isBackupWorthwhile {
+    final LastFmPending? pending = ref.read(lastFmControllerProvider).pending;
+    return _hasPending &&
+        (pending == null || !DateTime.now().isAfter(pending.expiresAt));
+  }
 
   void _onEvent(RealtimeEvent event) {
     switch (event) {
@@ -143,7 +153,7 @@ class LastFmSync extends Notifier<void> with WidgetsBindingObserver {
     if (ref.read(realtimeChannelControllerProvider) is! RealtimeOpen) {
       await _reread.request();
     }
-    if (ref.mounted && epoch == _epoch && _hasPending) {
+    if (ref.mounted && epoch == _epoch && _isBackupWorthwhile) {
       _scheduleBackup();
     }
   }

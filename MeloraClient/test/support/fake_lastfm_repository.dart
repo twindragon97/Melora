@@ -14,12 +14,13 @@ const LastFmStatus lastFmNotLinkedStatus = LastFmStatus(
 
 LastFmStatus lastFmPendingStatus({
   String url = 'https://www.last.fm/api/auth/?api_key=k&token=t',
+  DateTime? expiresAt,
 }) => LastFmStatus(
   linkState: LastFmLinkState.pending,
   readiness: PersonalizationReadiness.insufficient,
   pending: LastFmPending(
     authorizeUrl: url,
-    expiresAt: DateTime.utc(2026, 10, 29, 12),
+    expiresAt: expiresAt ?? DateTime.now().add(const Duration(hours: 1)),
     callbackAvailable: true,
   ),
 );

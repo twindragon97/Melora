@@ -269,12 +269,15 @@ void main() {
     });
   });
 
-  test('el código anidado en error también se entiende', () async {
-    final LastFmResult<LastFmStatus> result = await _repository(
-      _FixedAdapter(409, <String, dynamic>{
-        'error': <String, dynamic>{'code': 'lastfm_already_linked'},
-      }),
-    ).startLink(baseUrl: _base);
-    expect(_code(result), LastFmErrorCode.alreadyLinked);
-  });
+  test(
+    'el código anidado en error no se lee: el servidor emite code en la raíz',
+    () async {
+      final LastFmResult<LastFmStatus> result = await _repository(
+        _FixedAdapter(409, <String, dynamic>{
+          'error': <String, dynamic>{'code': 'lastfm_already_linked'},
+        }),
+      ).startLink(baseUrl: _base);
+      expect(_code(result), LastFmErrorCode.unexpected);
+    },
+  );
 }

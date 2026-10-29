@@ -134,18 +134,27 @@ class _HomeContent extends ConsumerWidget {
 
     final List<Widget> sections = <Widget>[
       const _Greeting(),
-      if (lastFm.linkState != LastFmLinkState.linked)
-        const _PersonalizationCard(
-          title: AppStrings.homePersonalizeTitle,
-          message: AppStrings.homeLinkLastFmPrompt,
-          showConnect: true,
-        )
-      else if (!personalized)
-        const _PersonalizationCard(
-          title: AppStrings.homeWarmingTitle,
-          message: AppStrings.homeLastFmWarmingUp,
-          showConnect: false,
-        ),
+      // `unknown` es «aún no leído»: ni «vincular» ni «calentando».
+      ...switch (lastFm.linkState) {
+        LastFmLinkState.unknown => const <Widget>[],
+        LastFmLinkState.linked =>
+          personalized
+              ? const <Widget>[]
+              : const <Widget>[
+                  _PersonalizationCard(
+                    title: AppStrings.homeWarmingTitle,
+                    message: AppStrings.homeLastFmWarmingUp,
+                    showConnect: false,
+                  ),
+                ],
+        _ => const <Widget>[
+          _PersonalizationCard(
+            title: AppStrings.homePersonalizeTitle,
+            message: AppStrings.homeLinkLastFmPrompt,
+            showConnect: true,
+          ),
+        ],
+      },
       const _RecentlyPlayed(),
       if (mixes.isNotEmpty)
         _MadeForYou(mixes: mixes, attribution: lastFm.attributionText),
@@ -529,9 +538,7 @@ class _YourPlaylists extends StatelessWidget {
         for (final PlaylistSummary playlist in playlists)
           PlaylistCard(
             title: playlist.name,
-            subtitle: AppStrings.playlistTrackCountLabel(
-              playlist.trackCount,
-            ),
+            subtitle: AppStrings.playlistTrackCountLabel(playlist.trackCount),
             gradientKey: mock_catalog.coverGradientForList(playlist.id),
             tiles: <String>[
               for (final ServerArtwork tile in playlist.artworkTiles)

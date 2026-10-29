@@ -76,8 +76,15 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
         (LibrarySavesState saves) => saves.summary?.likedTracks,
       ),
     );
-    final bool isLastFmLinked =
-        ref.watch(lastFmControllerProvider).linkState == LastFmLinkState.linked;
+    final LastFmLinkState lastFmLinkState = ref.watch(
+      lastFmControllerProvider.select((LastFmStatus s) => s.linkState),
+    );
+    // `unknown` es «aún no leído», no «no vinculado»: sin texto hasta saberlo.
+    final String? lastFmValue = switch (lastFmLinkState) {
+      LastFmLinkState.unknown => null,
+      LastFmLinkState.linked => AppStrings.profileLastFmConnected,
+      _ => AppStrings.profileLastFmNotConnected,
+    };
 
     final User? user = session.user;
     final bool canAdminister = canAdministerInstance(session.permissions);
@@ -147,9 +154,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
               text: 'fm',
               color: AppColors.errorLight,
               label: AppStrings.lastFmTitle,
-              value: isLastFmLinked
-                  ? AppStrings.profileLastFmConnected
-                  : AppStrings.profileLastFmNotConnected,
+              value: lastFmValue,
               onTap: () => context.push(Routes.settingsLinkedAccountsLastFm),
             ),
             _ProfileRow(

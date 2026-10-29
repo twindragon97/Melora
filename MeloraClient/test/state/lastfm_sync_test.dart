@@ -227,4 +227,38 @@ void main() {
     expect(linkState(), LastFmLinkState.linked);
     expect(container.read(personalizedMixesProvider), isNotEmpty);
   });
+
+  test('reconstruido ya en pending, el respaldo se arma (C-6)', () async {
+    _FakeChannelController.connection = const RealtimeConnecting();
+    await start(lastFmNotLinkedStatus);
+    repository.onStatus = () async =>
+        LastFmSuccess<LastFmStatus>(lastFmPendingStatus());
+    await emit(lastFmChanged);
+    expect(linkState(), LastFmLinkState.pending);
+    ticks.clear();
+
+    container.invalidate(lastFmSyncProvider);
+    await pumpEventQueue();
+
+    expect(linkState(), LastFmLinkState.pending);
+    expect(ticks, hasLength(1), reason: 'el cambio no vuelve a saltar');
+  });
+
+  test(
+    'el respaldo se para tras expiresAt aunque siga pendiente (C-7)',
+    () async {
+      _FakeChannelController.connection = const RealtimeConnecting();
+      final LastFmStatus expired = lastFmPendingStatus(
+        expiresAt: DateTime.now().subtract(const Duration(minutes: 1)),
+      );
+      await start(expired);
+      expect(ticks, hasLength(1));
+
+      ticks.removeLast()();
+      await pumpEventQueue();
+      expect(statusCalls(), 1);
+      expect(linkState(), LastFmLinkState.pending, reason: 'el servidor calla');
+      expect(ticks, isEmpty, reason: 'caducado: no se reprograma');
+    },
+  );
 }

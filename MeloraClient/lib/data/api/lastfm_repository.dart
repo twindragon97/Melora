@@ -169,15 +169,9 @@ class DioLastFmRepository implements LastFmRepository {
         : LastFmErrorCode.unexpected;
   }
 
-  /// El `code` del cuerpo de error, en la raíz o dentro de `error`.
+  /// El `code` de la raíz del cuerpo de error (la forma que emite el servidor).
   String? _errorCode(Object? body) {
-    if (body is! Map<String, dynamic>) {
-      return null;
-    }
-    final Object? nested = body['error'];
-    final Object? value =
-        body['code'] ??
-        (nested is Map<String, dynamic> ? nested['code'] : null);
+    final Object? value = body is Map<String, dynamic> ? body['code'] : null;
     return value is String ? value : null;
   }
 }
