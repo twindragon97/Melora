@@ -139,7 +139,15 @@ class Service(SpotifyTrackLinkService):
     """El servicio con sus accesos a base de datos sustituidos."""
 
     def __init__(self, resolution: FakeResolution, provider: FakeProvider) -> None:
-        super().__init__(None, None, provider, resolution, None, search_result_daily_cap=5)  # type: ignore[arg-type]
+        self.sleeps: list[float] = []
+
+        async def fake_sleep(seconds: float) -> None:
+            self.sleeps.append(seconds)
+
+        super().__init__(  # type: ignore[arg-type]
+            None, None, provider, resolution, None, search_result_daily_cap=5, sleep=fake_sleep
+        )
+        self.state_script: list[str] = []  # lo que va viendo cada relectura tras la primera
         self.mapped: uuid.UUID | None = None
         self.mapped_after_search: uuid.UUID | None = None
         self.own_state: str | None = "queued"
@@ -156,6 +164,8 @@ class Service(SpotifyTrackLinkService):
         return self.resolution_id, None
 
     async def _state_of(self, resolution_id, user_id):
+        if self.sleeps and self.state_script:
+            return self.state_script.pop(0)
         return self.own_state
 
     async def _retry_after_s(self, user_id):
@@ -240,6 +250,30 @@ async def test_expediente_cerrado_por_otro_camino_abre_el_mapeo_que_aparecio() -
     result = await service.link(SESSION, TRACK_ID, allow)
     assert result.outcome is TrackLinkOutcome.OPEN
     assert service.opened == [service.mapped_after_search]
+
+
+async def test_perdedora_de_la_carrera_espera_y_responde_lo_que_la_ganadora() -> None:
+    """La ganadora tiene el expediente en `queued`; al relerlo lo deja en `needs_choice`."""
+    service, _, _ = build(QueuedOutcome(state=ResolutionState.QUEUED))
+    service.state_script = ["queued", ResolutionState.NEEDS_CHOICE.value]
+    result = await service.link(SESSION, TRACK_ID, allow)
+    assert (result.outcome, result.resolution_id) == (TrackLinkOutcome.PICK, service.resolution_id)
+    assert len(service.sleeps) == 2
+
+
+async def test_perdedora_cuya_ganadora_no_halla_candidatas_es_not_found() -> None:
+    service, _, _ = build(QueuedOutcome(state=ResolutionState.QUEUED))
+    service.state_script = [ResolutionState.NO_CANDIDATES.value]
+    assert (await service.link(SESSION, TRACK_ID, allow)).outcome is TrackLinkOutcome.NOT_FOUND
+
+
+async def test_si_nunca_sale_de_queued_la_espera_es_acotada_y_da_503() -> None:
+    service, _, _ = build(QueuedOutcome(state=ResolutionState.QUEUED))
+    result = await service.link(SESSION, TRACK_ID, allow)
+    assert result.outcome is TrackLinkOutcome.UNAVAILABLE
+    assert result.retry_after_s == module.QUEUED_WAIT_RETRY_AFTER_S
+    assert len(service.sleeps) == module.QUEUED_WAIT_POLLS
+    assert sum(service.sleeps) <= 5
 
 
 async def test_sin_permiso_para_crear_no_se_llama_al_proveedor() -> None:

@@ -379,6 +379,7 @@ def _add_track_route(
         return problem_response(
             status_code=503, title="No se pudo identificar la canción", code="provider_unavailable",
             detail="No se pudo identificar la canción en el proveedor.", request_id=request_id,
+            retry_after_s=result.retry_after_s,
         )
 
 

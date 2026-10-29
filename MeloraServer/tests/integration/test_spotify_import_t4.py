@@ -393,17 +393,9 @@ async def test_dos_enlaces_a_la_vez_del_mismo_usuario_dejan_un_solo_expediente(
             link_track(stack, header, song), link_track(stack, header, song)
         )
 
-        # DEFECTO DE PRODUCCION (informado): la perdedora relee el expediente de la ganadora, que
-        # sigue en `queued`; `resolve_queued` devuelve QUEUED (otro camino lo tiene) y el servicio
-        # contesta 503 `provider_unavailable` en vez de `pick`. Se tolera aqui el 503 transitorio,
-        # pero nunca un 500 ni dos expedientes.
-        by_status = sorted([first, second], key=lambda r: r.status_code)
-        assert by_status[0].status_code == 200 and by_status[0].json()["outcome"] == "pick"
-        if by_status[1].status_code == 200:
-            assert by_status[1].json() == by_status[0].json()
-        else:
-            assert by_status[1].status_code == 503
-            assert by_status[1].json()["code"] == "provider_unavailable"
+        # La perdedora espera a que la ganadora deje el expediente en `needs_choice` y responde igual.
+        assert (first.status_code, second.status_code) == (200, 200)
+        assert first.json()["outcome"] == "pick" and first.json() == second.json()
         opened = await open_resolutions(world, song)
         assert len(opened) == 1 and opened[0].requested_by_user_id == owner
 

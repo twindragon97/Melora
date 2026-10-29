@@ -14,6 +14,7 @@ Este módulo no nombra a Spotify: eso vive en el proveedor.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import math
 import uuid
@@ -45,7 +46,12 @@ logger = logging.getLogger(__name__)
 LINK_ROW_ITEM_ID = "spotify-link"
 LINK_ROW_POSITION = 0
 
-_SELECT_VIDEO_ID_SQL = text("SELECT video_id FROM track_recording WHERE track_id = :track_id LIMIT 1")
+#: Espera acotada (~5 s) a que la petición gemela deje el expediente fuera de `queued`.
+QUEUED_WAIT_POLLS = 10
+QUEUED_WAIT_POLL_INTERVAL_S = 0.5
+QUEUED_WAIT_RETRY_AFTER_S = 2
+
+_SELECT_VIDEO_ID_SQL =text("SELECT video_id FROM track_recording WHERE track_id = :track_id LIMIT 1")
 _DATABASE_NOW_SQL = text("SELECT now()")
 
 
@@ -76,7 +82,9 @@ class SpotifyTrackLinkService:
         artwork: ArtworkServing | None,
         *,
         search_result_daily_cap: int,
+        sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
     ) -> None:
+        self._sleep = sleep
         self._engine = engine
         self._permission_store = permission_store
         self._provider = provider
@@ -124,7 +132,29 @@ class SpotifyTrackLinkService:
         raced = await self._mapped_track(source_reference)
         if raced is not None:
             return await self._open(session, raced)
+        if outcome.state is ResolutionState.QUEUED:
+            return await self._await_other_path(session, resolution_id, source_reference)
         return TrackLinkResult(TrackLinkOutcome.UNAVAILABLE)
+
+    async def _await_other_path(
+        self, session: AuthenticatedSession, resolution_id: uuid.UUID, source_reference: str
+    ) -> TrackLinkResult:
+        """Otro camino (la petición gemela que ganó la carrera) tiene el expediente en `queued`:
+        se espera, con relecturas acotadas y sin conexión abierta durante la espera, a que lo deje
+        en su estado final y se responde lo mismo que ella."""
+        for _ in range(QUEUED_WAIT_POLLS):
+            await self._sleep(QUEUED_WAIT_POLL_INTERVAL_S)
+            mapped = await self._mapped_track(source_reference)
+            if mapped is not None:
+                return await self._open(session, mapped)
+            state = await self._state_of(resolution_id, session.user_id)
+            if state == ResolutionState.NEEDS_CHOICE.value:
+                return TrackLinkResult(TrackLinkOutcome.PICK, resolution_id=resolution_id)
+            if state in (ResolutionState.NO_CANDIDATES.value, ResolutionState.INSUFFICIENT_METADATA.value):
+                return TrackLinkResult(TrackLinkOutcome.NOT_FOUND)
+            if state != ResolutionState.QUEUED.value:
+                break
+        return TrackLinkResult(TrackLinkOutcome.UNAVAILABLE, retry_after_s=QUEUED_WAIT_RETRY_AFTER_S)
 
     async def _mapped_track(self, source_reference: str) -> uuid.UUID | None:
         async with self._engine.connect() as connection:
