@@ -40,7 +40,9 @@ REDACTED_USER = {
 }
 # Claves que no deben sobrevivir en ningún sitio del documento.
 SECRET_KEYS = frozenset({"accessToken", "accessTokenExpirationTimestampMs", "authorization"})
-USER_KEYS = frozenset({"ownerV2", "addedBy"})
+# `authors` es el dueño visible en el embed (el proveedor lee de ahí su nombre); `owner` y
+# `creator` por si aparecen en otra forma del payload.
+USER_KEYS = frozenset({"ownerV2", "addedBy", "authors", "owner", "creator"})
 
 _USER_URI = re.compile(r"spotify:user:[^\s\"'<>/?#]+")
 _BEARER = re.compile(r"Bearer\s+[A-Za-z0-9._~+/=-]+")
@@ -91,6 +93,8 @@ def _sanitize_node(node: Any, token: str | None, expiration: str | None) -> Any:
 def _redacted_user(original: Any) -> Any:
     if original is None:
         return None
+    if isinstance(original, list):
+        return [dict(REDACTED_USER) for _ in original]
     return dict(REDACTED_USER)
 
 

@@ -105,3 +105,14 @@ def test_write_fixtures_writes_files_and_manifest(tmp_path: Path) -> None:
     manifest = json.loads((tmp_path / "manifest.json").read_text(encoding="utf-8"))
     assert "playlist-x-embed.json" in manifest["files"]
     assert json.loads((tmp_path / "playlist-x-embed.json").read_text(encoding="utf-8")) == {"a": 1}
+
+
+def test_redacts_embed_authors_list() -> None:
+    # B4 de la auditoría de M20: el embed lleva el dueño visible en `entity.authors`.
+    embed = _embed()
+    entity = embed["props"]["pageProps"]["state"]["data"]["entity"]
+    entity["authors"] = [{"name": "Tercero Visible", "uri": "spotify:user:tercero"}]
+    clean = recorder.sanitize(embed, TOKEN, EXPIRATION)
+    authors = clean["props"]["pageProps"]["state"]["data"]["entity"]["authors"]
+    assert authors == [dict(recorder.REDACTED_USER)]
+    assert "Tercero Visible" not in json.dumps(clean)
