@@ -86,15 +86,46 @@ def test_authorize_url_sin_cb() -> None:
     assert client.authorize_url(TOKEN) == f"https://www.last.fm/api/auth/?api_key={API_KEY}&token={TOKEN}"
 
 
-def test_authorize_url_con_cb_codificado() -> None:
-    callback = "https://melora.example.com:8443/lastfm/callback?a=b&c=d"
-    client, _ = _client(_json({}), public_url=callback)
+def test_authorize_url_compone_cb_con_la_ruta_del_callback_codificado() -> None:
+    client, _ = _client(_json({}), public_url="https://melora.example.com:8443")
     url = client.authorize_url(TOKEN)
     parts = urlsplit(url)
     assert (parts.scheme, parts.netloc, parts.path) == ("https", "www.last.fm", "/api/auth/")
-    assert "cb=https%3A%2F%2Fmelora.example.com%3A8443%2Flastfm%2Fcallback%3Fa%3Db%26c%3Dd" in url
-    assert parse_qs(parts.query)["cb"] == [callback]
+    assert (
+        "cb=https%3A%2F%2Fmelora.example.com%3A8443%2Fapi%2Fv1%2Fintegrations%2Flastfm%2Fcallback" in url
+    )
+    assert parse_qs(parts.query)["cb"] == [
+        "https://melora.example.com:8443/api/v1/integrations/lastfm/callback"
+    ]
     assert parse_qs(parts.query)["token"] == [TOKEN]
+
+
+@pytest.mark.parametrize("base", ["http://192.168.1.10:8000", "https://h.example/melora", "https://h.example/melora/"])
+def test_cb_termina_en_la_ruta_del_callback_con_y_sin_subdirectorio(base: str) -> None:
+    client, _ = _client(_json({}), public_url=base)
+    cb = parse_qs(urlsplit(client.authorize_url(TOKEN)).query)["cb"][0]
+    assert cb == base.rstrip("/") + "/api/v1/integrations/lastfm/callback"
+    assert "//api" not in cb.split("://", 1)[1]
+
+
+def test_cb_desde_load_public_url_real(monkeypatch: pytest.MonkeyPatch) -> None:
+    from melora.platform import config
+
+    monkeypatch.setattr(config, "load_dotenv_into_environ", lambda: None)
+    monkeypatch.setenv(config.PUBLIC_URL_ENV, "http://192.168.1.10:8000/")
+    client, _ = _client(_json({}), public_url=config.load_public_url())
+    cb = parse_qs(urlsplit(client.authorize_url(TOKEN)).query)["cb"][0]
+    assert cb == "http://192.168.1.10:8000/api/v1/integrations/lastfm/callback"
+
+
+def test_cuerpo_que_gotea_mas_alla_del_plazo_total_es_unavailable(monkeypatch: pytest.MonkeyPatch) -> None:
+    from melora.providers import lastfm_client
+
+    monkeypatch.setattr(lastfm_client, "TOTAL_DEADLINE_SECONDS", -1.0)
+    client, _ = _client(_json({"token": TOKEN}))
+    with pytest.raises(LastFmError) as caught:
+        client.get_token()
+    assert caught.value.kind is LastFmErrorKind.UNAVAILABLE
 
 
 def test_get_session_exito() -> None:

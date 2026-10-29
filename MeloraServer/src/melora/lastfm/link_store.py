@@ -86,7 +86,7 @@ _FAIL_PENDING = text(
     "token_key_version = NULL, outcome = :outcome, finished_at = now() WHERE user_id = :user_id"
 )
 # El rol worker mata las sesiones ociosas dentro de una transacción a los 10 s, y este turno la
-# mantiene abierta durante la llamada a Last.fm (10 s de plazo): se sube sólo para esta transacción.
+# mantiene abierta durante la llamada a Last.fm (15 s de plazo total en el servicio): se sube sólo para esta transacción.
 _TURN_IDLE_IN_TRANSACTION_TIMEOUT_MS = "30000"
 _RAISE_IDLE_TIMEOUT = text(
     "SELECT set_config('idle_in_transaction_session_timeout', :timeout_ms, true)"

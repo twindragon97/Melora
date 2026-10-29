@@ -13,6 +13,9 @@ llevan la categoría y, como mucho, el código numérico de Last.fm. El cliente
 from __future__ import annotations
 
 import hashlib
+import json
+import time
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from enum import StrEnum
 from urllib.parse import urlencode
@@ -25,7 +28,15 @@ API_URL = "https://ws.audioscrobbler.com/2.0/"
 AUTHORIZE_URL = "https://www.last.fm/api/auth/"
 # D-66: dónde revoca el usuario la aplicación en Last.fm (Settings, Applications).
 MANAGE_APPS_URL = "https://www.last.fm/settings/applications"
-REQUEST_TIMEOUT = httpx.Timeout(10.0)
+# Por fase (conexión, escritura, lectura de un trozo): no acota el total, para eso está el plazo de abajo.
+REQUEST_TIMEOUT = httpx.Timeout(5.0)
+# Plazo total de una llamada, cuerpo incluido: un Last.fm que gotea bytes no puede alargarla. El
+# turno de vinculación mantiene una transacción abierta con `idle_in_transaction_session_timeout` de 30 s.
+TOTAL_DEADLINE_SECONDS = 12.0
+_MAX_BODY_BYTES = 1_000_000
+# Ruta del *callback* público de §1.6 en este servidor; el router la usa para registrarse y el cliente
+# para componer `cb` a partir de `MELORA_PUBLIC_URL` (que es la URL base, con o sin subdirectorio).
+CALLBACK_PATH = "/api/v1/integrations/lastfm/callback"
 
 # Parámetros que el protocolo excluye de la firma.
 _UNSIGNED_PARAMS = frozenset({"format", "callback"})
@@ -109,7 +120,7 @@ class LastFmClient:
     def authorize_url(self, token: str) -> str:
         query: dict[str, str] = {"api_key": self._credentials.api_key, "token": token}
         if self._public_url:
-            query["cb"] = self._public_url
+            query["cb"] = self._public_url.rstrip("/") + CALLBACK_PATH
         return f"{AUTHORIZE_URL}?{urlencode(query)}"
 
     def _call(self, method: str, extra: dict[str, str]) -> dict[str, object]:
@@ -119,15 +130,29 @@ class LastFmClient:
         # POST con los parámetros en el cuerpo: httpx registra la URL de cada petición a INFO
         # y con GET llevaría la clave, el token y la firma al log.
         try:
-            response = self._http.post(API_URL, data=params, timeout=REQUEST_TIMEOUT)
+            with self._http.stream("POST", API_URL, data=params, timeout=REQUEST_TIMEOUT) as response:
+                status_code = response.status_code
+                raw = _read_within_deadline(response.iter_bytes())
         except httpx.HTTPError:
             # Sin `from`: el contexto de httpx puede llevar la URL con la firma y el token.
             raise LastFmError(LastFmErrorKind.UNAVAILABLE) from None
         try:
-            body = response.json()
+            body = json.loads(raw)
         except ValueError:
             body = None
-        return _checked_body(response.status_code, body)
+        return _checked_body(status_code, body)
+
+
+def _read_within_deadline(chunks_in: Iterator[bytes]) -> bytes:
+    deadline = time.monotonic() + TOTAL_DEADLINE_SECONDS
+    chunks: list[bytes] = []
+    size = 0
+    for chunk in chunks_in:
+        size += len(chunk)
+        if size > _MAX_BODY_BYTES or time.monotonic() > deadline:
+            raise LastFmError(LastFmErrorKind.UNAVAILABLE)
+        chunks.append(chunk)
+    return b"".join(chunks)
 
 
 def _checked_body(status_code: int, body: object) -> dict[str, object]:

@@ -24,7 +24,7 @@ import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Protocol
+from typing import Protocol, TypeVar
 
 from melora.identity.lastfm_models import LastFmLinkStatus, LastFmPendingOutcome
 from melora.lastfm.link_store import AttendStatus, LastFmLinkStore, LinkSnapshot
@@ -50,8 +50,17 @@ from melora.providers.lastfm_client import (
 
 logger = logging.getLogger(__name__)
 
+T = TypeVar("T")
+
 #: Cuánto espera el sondeo tras un 14 (aún sin autorizar).
 POLL_INTERVAL_SECONDS = 30
+#: Cuánto se aplaza un pendiente cuando Last.fm no responde: sin esto el worker lo reintenta cada 5 s.
+UNAVAILABLE_BACKOFF_SECONDS = 60
+#: Plazo por llamada a Last.fm, incluida la espera de plaza: por debajo de los 30 s de
+#: `idle_in_transaction_session_timeout` del turno, o la sesión muere tras un `getSession` con éxito.
+CALL_DEADLINE_SECONDS = 15.0
+#: Llamadas simultáneas a Last.fm desde este proceso: que no ocupen los hilos por defecto de `to_thread`.
+MAX_CONCURRENT_LASTFM_CALLS = 4
 
 #: Forma que admite el *callback* (spec §1.6); lo demás ni se busca en la base.
 _CALLBACK_TOKEN_SHAPE = re.compile(r"[A-Za-z0-9]{1,64}")
@@ -145,6 +154,7 @@ class LastFmLinkService:
         self._public_url_loader = public_url_loader
         self._gateway_factory = gateway_factory
         self._on_changed = on_changed
+        self._lastfm_slots = asyncio.Semaphore(MAX_CONCURRENT_LASTFM_CALLS)
 
     async def read_state(
         self, user_id: uuid.UUID, *, include_missing_settings: bool
@@ -198,19 +208,25 @@ class LastFmLinkService:
                 turn.token_ciphertext, turn.token_key_version, _pending_ref(user_id)
             ).decode()
             try:
-                session = await asyncio.to_thread(gateway.get_session, token)
+                session = await self._call_lastfm(gateway.get_session, token)
             except LastFmError as error:
-                return await self._settle_failure(turn, error)
-            ciphertext, key_version = encrypt_field(
-                self._keyring_provider(),
-                KeyPurpose.USER_SECRETS,
-                _link_ref(user_id),
-                session.session_key.encode(),
-            )
-            if await turn.complete(session.username, ciphertext, key_version):
-                return HINT_LINKED
-            await turn.fail(LastFmPendingOutcome.ALREADY_LINKED_ELSEWHERE)
-            return HINT_FAILED
+                if error.kind is not LastFmErrorKind.UNAVAILABLE:
+                    return await self._settle_failure(turn, error)
+                # Se aplaza y se confirma ANTES de propagar: lanzar dentro del `async with` desharía
+                # la transacción y el worker volvería a llamar cada 5 s durante la caída.
+                await turn.postpone(UNAVAILABLE_BACKOFF_SECONDS)
+            else:
+                ciphertext, key_version = encrypt_field(
+                    self._keyring_provider(),
+                    KeyPurpose.USER_SECRETS,
+                    _link_ref(user_id),
+                    session.session_key.encode(),
+                )
+                if await turn.complete(session.username, ciphertext, key_version):
+                    return HINT_LINKED
+                await turn.fail(LastFmPendingOutcome.ALREADY_LINKED_ELSEWHERE)
+                return HINT_FAILED
+        raise LastFmUnavailableError
 
     async def confirm_from_callback(self, token: str | None) -> None:
         """*Callback* público (§1.6): sin sesión, el dueño sale del hash del token.
@@ -249,14 +265,29 @@ class LastFmLinkService:
         if error.kind is LastFmErrorKind.TOKEN_INVALID:
             await turn.fail(LastFmPendingOutcome.REJECTED)
             return HINT_FAILED
-        if error.kind is LastFmErrorKind.INSTANCE_REJECTED:
-            await turn.fail(LastFmPendingOutcome.PROVIDER_ERROR)
-            return HINT_FAILED
-        raise LastFmUnavailableError
+        # INSTANCE_REJECTED: `UNAVAILABLE` no llega aquí, lo trata el llamador.
+        await turn.fail(LastFmPendingOutcome.PROVIDER_ERROR)
+        return HINT_FAILED
+
+    async def _call_lastfm(self, call: Callable[..., T], *args: object) -> T:
+        """Llamada síncrona al cliente en un hilo, con plaza limitada y plazo total.
+
+        Vencer el plazo se traduce en `UNAVAILABLE`. El plazo cuenta la espera de plaza. El hilo no
+        se puede cancelar, pero el cliente corta la lectura por su cuenta (`TOTAL_DEADLINE_SECONDS`).
+        """
+
+        async def run() -> T:
+            async with self._lastfm_slots:
+                return await asyncio.to_thread(call, *args)
+
+        try:
+            return await asyncio.wait_for(run(), CALL_DEADLINE_SECONDS)
+        except TimeoutError:
+            raise LastFmError(LastFmErrorKind.UNAVAILABLE) from None
 
     async def _call(self, call: Callable[[], str]) -> str:
         try:
-            return await asyncio.to_thread(call)
+            return await self._call_lastfm(call)
         except LastFmError as error:
             if error.kind is LastFmErrorKind.INSTANCE_REJECTED:
                 raise LastFmInstanceRejectedError from None

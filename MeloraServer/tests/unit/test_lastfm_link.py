@@ -7,8 +7,11 @@ servicio, la traducción HTTP y que nada de Last.fm llegue a una respuesta ni a 
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import logging
+import threading
+import time
 import uuid
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
@@ -27,6 +30,7 @@ from melora.interfaces.http.authentication import require_session
 from melora.interfaces.http.error_handlers import install_error_handlers
 from melora.interfaces.http.refresh_session_rate_limit import RefreshSessionRateLimiter
 from melora.interfaces.http.routes.lastfm_link import build_lastfm_link_router
+from melora.lastfm import link_service
 from melora.lastfm.link_service import (
     LastFmLinkService,
     lastfm_server_features,
@@ -109,6 +113,7 @@ class _FakeStore:
         self.postponed: list[float] = []
         self.complete_attempts: list[bytes] = []
         self.token_hashes: dict[uuid.UUID, bytes] = {}
+        self.rolled_back = False
 
     async def load_snapshot(self, user_id) -> LinkSnapshot:
         link = self.links.get(user_id)
@@ -146,12 +151,17 @@ class _FakeStore:
     @asynccontextmanager
     async def attend_pending(self, user_id, session_id):
         pending = self.pending.get(user_id)
-        if pending is None or not pending["live"]:
-            yield _FakeTurn(self, user_id, AttendStatus.NO_PENDING)
-        elif user_id in self.busy:
-            yield _FakeTurn(self, user_id, AttendStatus.BUSY)
-        else:
-            yield _FakeTurn(self, user_id, AttendStatus.LOCKED, pending["ct"], pending["ver"])
+        try:
+            if pending is None or not pending["live"]:
+                yield _FakeTurn(self, user_id, AttendStatus.NO_PENDING)
+            elif user_id in self.busy:
+                yield _FakeTurn(self, user_id, AttendStatus.BUSY)
+            else:
+                yield _FakeTurn(self, user_id, AttendStatus.LOCKED, pending["ct"], pending["ver"])
+        except BaseException:
+            # Una excepción que sale del turno deshace la transacción real: lo aplazado se pierde.
+            self.rolled_back = True
+            raise
 
 
 class _FakePermissionStore:
@@ -476,6 +486,56 @@ async def test_confirmar_con_last_fm_caido_es_502_y_conserva_el_pendiente() -> N
     assert response.status_code == 502 and response.json()["code"] == "lastfm_unavailable"
     assert world.store.pending[_USER]["live"] is True and world.store.pending[_USER]["ct"] is not None
     assert world.store.audit == [] and world.changes == []
+
+
+async def test_caida_aplaza_el_pendiente_y_lo_confirma_antes_de_propagar() -> None:
+    world = _World()
+    _store_pending_live(world)
+    world.gateway.session_error = LastFmError(LastFmErrorKind.UNAVAILABLE)
+    response = await _confirm(world)
+    assert response.status_code == 502
+    assert world.store.postponed == [link_service.UNAVAILABLE_BACKOFF_SECONDS]
+    assert link_service.UNAVAILABLE_BACKOFF_SECONDS >= 30
+    assert world.store.rolled_back is False  # la excepción sale después de cerrar el turno
+    assert world.store.pending[_USER]["live"] is True
+
+
+async def test_plazo_total_vencido_es_unavailable_y_no_pierde_el_pendiente(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    world = _World()
+    _store_pending_live(world)
+    monkeypatch.setattr(link_service, "CALL_DEADLINE_SECONDS", 0.05)
+    world.gateway.get_session = lambda token: time.sleep(0.5)  # type: ignore[method-assign]
+    response = await _confirm(world)
+    assert response.status_code == 502 and response.json()["code"] == "lastfm_unavailable"
+    assert world.store.pending[_USER]["live"] is True and world.store.pending[_USER]["ct"] is not None
+    assert world.store.links == {} and world.store.audit == []
+    assert world.store.postponed == [link_service.UNAVAILABLE_BACKOFF_SECONDS]
+
+
+async def test_el_semaforo_limita_las_llamadas_simultaneas_a_last_fm(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(link_service, "MAX_CONCURRENT_LASTFM_CALLS", 2)
+    lock = threading.Lock()
+    running = 0
+    peak = 0
+
+    def slow_get_token() -> str:
+        nonlocal running, peak
+        with lock:
+            running += 1
+            peak = max(peak, running)
+        time.sleep(0.05)
+        with lock:
+            running -= 1
+        return _TOKEN
+
+    service = _World().service
+    results = await asyncio.gather(*(service._call(slow_get_token) for _ in range(6)))
+    assert results == [_TOKEN] * 6
+    assert peak == 2
 
 
 async def test_d2886_cuenta_ya_vinculada_a_otro_usuario_no_guarda_ni_revela() -> None:

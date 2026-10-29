@@ -20,10 +20,10 @@ from fastapi.responses import HTMLResponse
 from starlette.background import BackgroundTask
 
 from melora.lastfm.link_service import LastFmLinkService
+from melora.providers.lastfm_client import CALLBACK_PATH
 
 logger = logging.getLogger(__name__)
 
-CALLBACK_PATH = "/api/v1/integrations/lastfm/callback"
 CALLBACK_RATE_LIMIT_PER_MINUTE = 20
 
 _PAGE = (
