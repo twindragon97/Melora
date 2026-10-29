@@ -14,6 +14,7 @@ library;
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -36,6 +37,7 @@ import '../../state/coalesced_reread.dart';
 import '../../state/import_controller.dart';
 import '../../state/import_sync.dart';
 import '../../state/realtime_channel_controller.dart';
+import '../../state/rotation_highlight.dart';
 import '../../state/playlists_controller.dart';
 import '../../state/playlist_view_sort.dart';
 import '../../state/server_catalog_controller.dart';
@@ -156,6 +158,49 @@ class _PlaylistScreenState extends ConsumerState<PlaylistScreen> {
     });
   }
 
+  /// m20 §4.4: las filas sin pista de la lectura anterior que ahora tienen
+  /// pista. Se anuncian (una, o un solo aviso agrupado) y la fila nueva se
+  /// resalta en su sitio. Sin lectura previa (primera carga) no hay nada que
+  /// comparar y no se anuncia.
+  void _announceResolved(PlaylistDetail? previous, PlaylistDetail? next) {
+    if (previous == null || next == null) {
+      return;
+    }
+    final Map<String, PlaylistEntry> nowByItemId = <String, PlaylistEntry>{
+      for (final PlaylistEntry entry in next.items) entry.itemId: entry,
+    };
+    final List<UnresolvedPlaylistItem> resolved = <UnresolvedPlaylistItem>[
+      for (final UnresolvedPlaylistItem gap in previous.unresolvedItems)
+        if (nowByItemId.containsKey(gap.itemId)) gap,
+    ];
+    if (resolved.isEmpty) {
+      return;
+    }
+    final String message = resolved.length == 1
+        ? AppStrings.importRowResolved(resolved.first.title)
+        : AppStrings.importRowsResolved(resolved.length);
+    final List<String> trackIds = <String>[
+      for (final UnresolvedPlaylistItem gap in resolved)
+        trackListItemFromResponse(nowByItemId[gap.itemId]!.row).track.id,
+    ];
+    final highlight = ref.read(rotationHighlightProvider.notifier);
+    // Tras el fotograma: la fila con pista tiene que estar montada para que
+    // el resaltado se anime desde cero.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) {
+        return;
+      }
+      trackIds.forEach(highlight.mark);
+      unawaited(
+        SemanticsService.sendAnnouncement(
+          View.of(context),
+          message,
+          Directionality.of(context),
+        ),
+      );
+    });
+  }
+
   /// «Needs your pick»: la hoja de elección de la resolución. Al cerrarse se
   /// relee el detalle, porque elegir cambia la fila en el servidor.
   Future<void> _pick(UnresolvedPlaylistItem gap) async {
@@ -195,6 +240,14 @@ class _PlaylistScreenState extends ConsumerState<PlaylistScreen> {
       ),
     );
     final PlaylistDetail? detail = loaded?.detail;
+
+    ref.listen<PlaylistDetail?>(
+      playlistsControllerProvider.select(
+        (PlaylistsState s) => s.details[widget.playlistId]?.detail,
+      ),
+      (PlaylistDetail? previous, PlaylistDetail? next) =>
+          _announceResolved(previous, next),
+    );
 
     // M20 C5: un aviso de la importación que llena esta playlist relee el
     // detalle (agrupado). Sin importación activa el contador no se mira.
@@ -329,7 +382,8 @@ class _PlaylistScreenState extends ConsumerState<PlaylistScreen> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
-                if (originLink != null) ImportedFromSpotifyMark(link: originLink),
+                if (originLink != null)
+                  ImportedFromSpotifyMark(link: originLink),
                 if (detail.activeImport case final ActivePlaylistImport active)
                   PlaylistImportProgress(activeImport: active),
               ],

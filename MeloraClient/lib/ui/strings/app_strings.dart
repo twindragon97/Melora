@@ -432,6 +432,10 @@ abstract final class AppStrings {
   static const String playlistOriginLinkCopied = 'Spotify link copied';
   static String playlistPendingCount(int count) => '$count pending';
 
+  /// M20 CF4 (m20 §4.4): anuncio al resolverse filas sin pista.
+  static String importRowResolved(String title) => '$title found';
+  static String importRowsResolved(int count) => '$count songs found';
+
   /// M20 C5 (m20 §4.2): avisos de una importación en segundo plano.
   static String importFinishedToast(String name) =>
       name.isEmpty ? 'Import finished' : 'Import finished · $name';
