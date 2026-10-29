@@ -53,6 +53,10 @@ Import playlist via URL with idempotent behavior and per-user playlist ownership
 
 **Gate:** repeated import does not duplicate shared canonical media incorrectly.
 
+**Estado:** M20 **APROBADO** el 2026-10-29 (D-286): spec `docs/specifications/m20-spotify-import.md`, ADR-0032,
+informes `docs/quality/m20-*.md`, restos en `docs/improvements.md` §35. Pendiente fuera del milestone: grabaciones
+reales de Spotify (F0) para las pruebas sin red.
+
 ## Phase 6 — Last.fm linking + personalization
 
 Account linking/authentication, data synchronization, recommendation inputs, mixes/generated playlists.

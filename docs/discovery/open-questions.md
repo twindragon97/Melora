@@ -4500,3 +4500,10 @@ ADR-0032 pasa a **aceptada**. Empieza la implementación por piezas (§6): servi
 
 Pulsar la marca de origen de una playlist importada **copia** el enlace de Spotify al portapapeles con el aviso
 «Spotify link copied» (lo implementado en C4, `26dfd571`); no se abre Spotify, así que no entra `url_launcher`.
+
+### D-286 · APROBADO de M20 (2026-10-29)
+
+El owner prueba el paquete `docs/quality/m20-test-package.md` y da el **APROBADO** de M20 (importar de Spotify:
+playlist, álbum y canción): «perfecto le doy el aprobado». Restos en `docs/improvements.md` §35. Queda fuera del
+milestone y pendiente del owner la pieza F0 (grabar respuestas reales de Spotify para las pruebas sin red). El
+siguiente milestone lo decide el owner.

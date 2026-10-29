@@ -129,7 +129,7 @@ Owner approval
 | **M17** | Streaming **y reproducción mínima** (D-119) | Slice | M13 |
 | **M18** | Player: la *experiencia* (cola, seek, miniplayer) — la reproducción ya existe en M17 (D-119) | Slice | M17 |
 | **M19** | SSE y tiempo real (sustituye el *polling* de M16) | Slice | M16, M18 |
-| **M20** | Importación de Spotify | Slice | M14 |
+| **M20** | Importación de Spotify (playlist, álbum y canción; D-280..D-285) — **APROBADO** (2026-10-29) | Slice | M14 |
 | **M21** | Vinculación de Last.fm | Slice | M5b |
 | **M22** | Scrobbling y sincronización de loved | Slice | M21, M18, **M10** |
 | **M23** | Personalización y mixes | Slice | M22, M11 |
