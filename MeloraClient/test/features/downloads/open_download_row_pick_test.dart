@@ -94,24 +94,16 @@ class _SessionWithServer extends SessionController {
   );
 }
 
-DownloadListRow _row({required String? jobId}) => DownloadListRow(
-  jobId: jobId,
-  trackId: 't1',
-  variantKey: 'variant-t1',
-  state: 'needs_pick',
-  rowState: DownloadRowState.needsPick,
-  phase: null,
-  bytesDone: null,
-  bytesTotal: null,
-  percent: null,
-  speedBps: null,
-  etaS: null,
-  failureReason: null,
-  failureClass: null,
-  resolutionId: 'r1',
-  externalVideoId: null,
-  displaySnapshot: null,
-);
+/// Forma del contrato: una fila con `resolution_id` nunca trae `job_id`.
+DownloadListRow _row({required String? trackId, required String? variantKey}) =>
+    DownloadListRow.fromJson(<String, dynamic>{
+      'job_id': null,
+      'track_id': trackId,
+      'variant_key': variantKey,
+      'state': 'needs_pick',
+      'row_state': 'needs_pick',
+      'resolution_id': 'r1',
+    });
 
 void main() {
   Future<({ProviderContainer container, _RecordingDownloads downloads})> pick(
@@ -156,17 +148,24 @@ void main() {
     );
   }
 
-  testWidgets('fila con job (M12): elegir sigue pidiendo la descarga', (
+  testWidgets('pick M12 (con pista, sin job): elegir pide la descarga', (
     WidgetTester tester,
   ) async {
-    final result = await pick(tester, _row(jobId: 'job-1'));
+    final result = await pick(tester, _row(trackId: 't', variantKey: 'v'));
     expect(result.downloads.requests, 1);
   });
 
-  testWidgets('fila sin job (importación): elegir no pide descarga', (
+  testWidgets('ítem de lote M15 en needs pick: elegir pide la descarga', (
     WidgetTester tester,
   ) async {
-    final result = await pick(tester, _row(jobId: null));
+    final result = await pick(tester, _row(trackId: 't', variantKey: 'v'));
+    expect(result.downloads.requests, 1);
+  });
+
+  testWidgets('pick de importación (sin pista): elegir no pide descarga', (
+    WidgetTester tester,
+  ) async {
+    final result = await pick(tester, _row(trackId: null, variantKey: null));
     expect(result.downloads.requests, 0);
     expect(
       result.container.read(toastControllerProvider).message,

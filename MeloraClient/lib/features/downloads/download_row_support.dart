@@ -246,9 +246,12 @@ Future<void> openDownloadRowPick(
       resolutionId: resolutionId,
       trackId: row.trackId,
       variantKey: row.variantKey,
-      // Una fila de lote sin job (expediente de importación) no tiene nada que
-      // descargar: la elección la resuelve el servidor. Una fila M12 trae job.
-      requestDownloadOnChoice: row.jobId != null,
+      // Una fila con `resolution_id` nunca trae `job_id` (download_rows.py), así
+      // que `jobId` no sirve de discriminador. El pick de importación se indexa
+      // por ("resolution", id) y no tiene pista (`_LIST_OWN_IMPORT_PICKS_SQL`):
+      // nada que descargar, lo resuelve el servidor. M12 y los ítems de lote
+      // M15 traen `track_id` y `variant_key`.
+      requestDownloadOnChoice: row.trackId != null && row.variantKey != null,
     );
     if (!context.mounted ||
         ref.read(sessionControllerProvider).user?.id != requesterId) {

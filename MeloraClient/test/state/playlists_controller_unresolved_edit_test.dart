@@ -241,6 +241,15 @@ void main() {
       await Future<void>.delayed(Duration.zero);
       expect(shownRows(), <String>['T1@1', 'U1@2', 'T2@3', 'U2@4', 'T3@5']);
       expect(detail().summary.unresolvedCount, 2, reason: 'se restaura');
+      expect(
+        container
+            .read(playlistsControllerProvider)
+            .playlists
+            .firstWhere((PlaylistSummary s) => s.id == _id)
+            .unresolvedCount,
+        2,
+        reason: 'también en la lista',
+      );
     },
   );
 }
