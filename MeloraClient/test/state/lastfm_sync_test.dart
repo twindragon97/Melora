@@ -1,0 +1,230 @@
+// U-C2 (m21-lastfm-link.md §4.4, §5): el refresco del vínculo de Last.fm por
+// `account.link_changed`, `hello`, primer plano y respaldo sin canal; y D-15.
+
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter/widgets.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:melora_client/data/api/lastfm_repository.dart';
+import 'package:melora_client/data/api/realtime_channel.dart';
+import 'package:melora_client/data/api/realtime_events.dart';
+import 'package:melora_client/domain/lastfm.dart';
+import 'package:melora_client/state/lastfm_controller.dart';
+import 'package:melora_client/state/lastfm_sync.dart';
+import 'package:melora_client/state/realtime_channel_controller.dart';
+import 'package:melora_client/state/session_controller.dart';
+
+import '../support/fake_lastfm_repository.dart';
+import '../support/fake_signed_in_session.dart';
+
+class _FakeChannelController extends RealtimeChannelController {
+  static final StreamController<RealtimeEvent> controller =
+      StreamController<RealtimeEvent>.broadcast();
+  static RealtimeConnectionState connection = const RealtimeOpen();
+
+  @override
+  Stream<RealtimeEvent> get events => controller.stream;
+
+  @override
+  RealtimeConnectionState build() => connection;
+}
+
+const AccountLinkChangedEvent lastFmChanged = AccountLinkChangedEvent(
+  provider: 'lastfm',
+  state: 'linked',
+);
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  late ProviderContainer container;
+  late FakeLastFmRepository repository;
+  late List<void Function()> ticks;
+
+  Future<void> emit(RealtimeEvent event) async {
+    _FakeChannelController.controller.add(event);
+    await pumpEventQueue();
+  }
+
+  int statusCalls() =>
+      repository.calls.where((String c) => c == 'status').length;
+
+  LastFmLinkState linkState() =>
+      container.read(lastFmControllerProvider).linkState;
+
+  Future<void> resume() async {
+    WidgetsBinding.instance.handleAppLifecycleStateChanged(
+      AppLifecycleState.resumed,
+    );
+    await pumpEventQueue();
+  }
+
+  /// Arranca con el estado inicial del servidor y descarta la lectura inicial.
+  Future<void> start(LastFmStatus initial) async {
+    repository.onStatus = () async => LastFmSuccess<LastFmStatus>(initial);
+    container = ProviderContainer(
+      overrides: [
+        sessionControllerProvider.overrideWith(FakeSignedInSession.new),
+        realtimeChannelControllerProvider.overrideWith(
+          _FakeChannelController.new,
+        ),
+        lastFmRepositoryProvider.overrideWithValue(repository),
+        lastFmBackupSchedulerProvider.overrideWithValue((
+          Duration _,
+          void Function() onElapsed,
+        ) {
+          ticks.add(onElapsed);
+        }),
+      ],
+    );
+    addTearDown(container.dispose);
+    container.listen(lastFmSyncProvider, (_, _) {});
+    await pumpEventQueue();
+    repository.calls.clear();
+  }
+
+  setUp(() {
+    FakeSignedInSession.userId = 'user-a';
+    _FakeChannelController.connection = const RealtimeOpen();
+    repository = FakeLastFmRepository();
+    ticks = <void Function()>[];
+  });
+
+  test('account.link_changed se interpreta con proveedor y estado', () {
+    final RealtimeEvent? event = parseRealtimeEvent(
+      'account.link_changed',
+      jsonEncode(<String, Object?>{
+        'data': <String, Object?>{'provider': 'lastfm', 'state': 'linked'},
+      }),
+    );
+    expect(event, isA<AccountLinkChangedEvent>());
+    expect((event! as AccountLinkChangedEvent).provider, 'lastfm');
+  });
+
+  test('un evento desconocido sigue descartado', () {
+    expect(
+      parseRealtimeEvent(
+        'account.something_else',
+        jsonEncode(<String, Object?>{'data': <String, Object?>{}}),
+      ),
+      isNull,
+    );
+  });
+
+  test('un evento de Last.fm cuesta una relectura', () async {
+    await start(lastFmNotLinkedStatus);
+    await emit(lastFmChanged);
+    expect(statusCalls(), 1);
+  });
+
+  test('un evento de otro proveedor no relee', () async {
+    await start(lastFmNotLinkedStatus);
+    await emit(
+      const AccountLinkChangedEvent(provider: 'spotify', state: 'linked'),
+    );
+    expect(statusCalls(), 0);
+  });
+
+  test('una ráfaga cuesta como mucho dos relecturas', () async {
+    await start(lastFmNotLinkedStatus);
+    final List<Completer<LastFmResult<LastFmStatus>>> reads =
+        <Completer<LastFmResult<LastFmStatus>>>[];
+    repository.onStatus = () {
+      final Completer<LastFmResult<LastFmStatus>> reply =
+          Completer<LastFmResult<LastFmStatus>>();
+      reads.add(reply);
+      return reply.future;
+    };
+    for (int i = 0; i < 5; i++) {
+      await emit(lastFmChanged);
+    }
+    expect(statusCalls(), 1, reason: 'una en vuelo; las demás se agrupan');
+    reads.first.complete(
+      const LastFmSuccess<LastFmStatus>(lastFmNotLinkedStatus),
+    );
+    await pumpEventQueue();
+    expect(statusCalls(), 2, reason: 'una pendiente tras la primera');
+    reads.last.complete(
+      const LastFmSuccess<LastFmStatus>(lastFmNotLinkedStatus),
+    );
+    await pumpEventQueue();
+    expect(statusCalls(), 2);
+  });
+
+  test('hello (reconexión) relee', () async {
+    await start(lastFmNotLinkedStatus);
+    await emit(
+      const RealtimeHello(
+        sessionId: 's',
+        heartbeatSeconds: 15,
+        streamTtlSeconds: 3600,
+      ),
+    );
+    expect(statusCalls(), 1);
+  });
+
+  test('primer plano con pendiente relee; sin pendiente no', () async {
+    await start(lastFmNotLinkedStatus);
+    await resume();
+    expect(statusCalls(), 0);
+
+    repository.onStatus = () async =>
+        LastFmSuccess<LastFmStatus>(lastFmPendingStatus());
+    await emit(lastFmChanged);
+    expect(linkState(), LastFmLinkState.pending);
+    repository.calls.clear();
+
+    await resume();
+    expect(statusCalls(), 1);
+  });
+
+  test('el respaldo sin canal se para al dejar de haber pendiente', () async {
+    _FakeChannelController.connection = const RealtimeConnecting();
+    await start(lastFmPendingStatus());
+    expect(linkState(), LastFmLinkState.pending);
+    expect(ticks, hasLength(1));
+
+    ticks.removeLast()();
+    await pumpEventQueue();
+    expect(statusCalls(), 1, reason: 'sin canal el respaldo relee');
+    expect(ticks, hasLength(1), reason: 'sigue pendiente: se reprograma');
+
+    repository.onStatus = () async =>
+        const LastFmSuccess<LastFmStatus>(lastFmLinkedStatus);
+    ticks.removeLast()();
+    await pumpEventQueue();
+    expect(linkState(), LastFmLinkState.linked);
+    expect(ticks, isEmpty, reason: 'ya no hay pendiente: se para solo');
+  });
+
+  test('con el canal abierto el respaldo no relee', () async {
+    await start(lastFmPendingStatus());
+    ticks.removeLast()();
+    await pumpEventQueue();
+    expect(statusCalls(), 0);
+  });
+
+  test('al vincular se invalidan los providers dependientes (D-15)', () async {
+    await start(lastFmNotLinkedStatus);
+    final LastFmController controller = container.read(
+      lastFmControllerProvider.notifier,
+    );
+    controller.setReadiness(PersonalizationReadiness.ready);
+    expect(container.read(personalizedMixesProvider), isEmpty);
+
+    // El servidor dice «vinculado» y «listo»: el evento relee y, al cambiar el
+    // vínculo, el provider se recalcula sin reiniciar nada.
+    repository.onStatus = () async => const LastFmSuccess<LastFmStatus>(
+      LastFmStatus(
+        linkState: LastFmLinkState.linked,
+        username: 'joel',
+        readiness: PersonalizationReadiness.ready,
+      ),
+    );
+    await emit(lastFmChanged);
+    expect(linkState(), LastFmLinkState.linked);
+    expect(container.read(personalizedMixesProvider), isNotEmpty);
+  });
+}

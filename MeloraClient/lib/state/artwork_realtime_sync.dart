@@ -94,6 +94,7 @@ class ArtworkRealtimeSync extends Notifier<void> {
       case DownloadsChangedEvent():
       case DownloadProgressEvent():
       case PlaylistImportChangedEvent():
+      case AccountLinkChangedEvent():
       case ReauthorizeRequiredEvent():
       case StreamClosingEvent():
         break;

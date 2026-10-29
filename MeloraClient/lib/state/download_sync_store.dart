@@ -223,6 +223,7 @@ class DownloadSyncStore extends Notifier<DownloadSyncState> {
         );
       case ArtworkChangedEvent():
       case PlaylistImportChangedEvent():
+      case AccountLinkChangedEvent():
       case RealtimeHello():
       case ReauthorizeRequiredEvent():
       case StreamClosingEvent():

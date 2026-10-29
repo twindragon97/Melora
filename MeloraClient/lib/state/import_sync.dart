@@ -126,6 +126,7 @@ class ImportSync extends Notifier<ImportSyncState> {
       case DownloadsChangedEvent():
       case DownloadProgressEvent():
       case ArtworkChangedEvent():
+      case AccountLinkChangedEvent():
       case ReauthorizeRequiredEvent():
       case StreamClosingEvent():
         break;

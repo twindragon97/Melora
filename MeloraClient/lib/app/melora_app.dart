@@ -11,6 +11,7 @@ import 'package:go_router/go_router.dart';
 import '../features/shell/mobile_toast_host.dart';
 import '../state/artwork_realtime_sync.dart';
 import '../state/import_sync.dart';
+import '../state/lastfm_sync.dart';
 import '../state/real_audio_playback_provider.dart';
 import '../ui/artwork_shimmer.dart';
 import 'layout_resolver.dart';
@@ -76,6 +77,8 @@ class _MeloraAppState extends ConsumerState<MeloraApp> {
     ref.read(importNavigationProvider).go = router.go;
     // `select` constante: lo mantiene vivo sin reconstruir la app en cada aviso.
     ref.watch(importSyncProvider.select((ImportSyncState _) => 0));
+    // M21 C4: refresco del vínculo de Last.fm por tiempo real.
+    ref.watch(lastFmSyncProvider);
 
     return MaterialApp.router(
       debugShowCheckedModeBanner: false,

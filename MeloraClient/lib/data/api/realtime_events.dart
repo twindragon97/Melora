@@ -132,6 +132,17 @@ class PlaylistImportChangedEvent extends RealtimeEvent {
   final String? state;
 }
 
+/// `account.link_changed` (m21 §1). Sólo **avisa**: no lleva datos de la cuenta;
+/// el cliente relee el estado del vínculo.
+class AccountLinkChangedEvent extends RealtimeEvent {
+  const AccountLinkChangedEvent({required this.provider, required this.state});
+
+  final String provider;
+
+  /// Tal cual el cable: la relectura es la que manda.
+  final String? state;
+}
+
 enum ReauthorizeReason { tokenExpired, sessionInvalid }
 
 class ReauthorizeRequiredEvent extends RealtimeEvent {
@@ -216,6 +227,11 @@ RealtimeEvent? parseRealtimeEvent(String eventName, String rawData) {
         return PlaylistImportChangedEvent(
           importId: payload['import_id'] as String,
           playlistId: payload['playlist_id'] as String?,
+          state: payload['state'] as String?,
+        );
+      case 'account.link_changed':
+        return AccountLinkChangedEvent(
+          provider: payload['provider'] as String,
           state: payload['state'] as String?,
         );
       case 'reauthorize_required':

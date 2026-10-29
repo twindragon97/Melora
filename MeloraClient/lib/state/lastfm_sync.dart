@@ -1,0 +1,150 @@
+/// Refresco del estado del vínculo con Last.fm sin reiniciar la app (M21 C4,
+/// `m21-lastfm-link.md` §4.4, D-15 y D-288.3).
+///
+/// La vuelta de Last.fm se detecta por tiempo real, sin *deep link*. Relee el
+/// estado (`LastFmController.refresh`, que invalida los providers derivados al
+/// cambiar el vínculo) cuando:
+///
+/// 1. llega `account.link_changed` de `lastfm` (el aviso no lleva datos);
+/// 2. el canal se reconecta (`hello`): pudo perderse un aviso;
+/// 3. la app vuelve a primer plano con un pendiente abierto;
+/// 4. hay un pendiente y el canal no está abierto: sondeo de respaldo cada
+///    [lastFmBackupInterval] que se para solo al dejar de haber pendiente.
+///
+/// Las relecturas se agrupan: como mucho una en vuelo y una pendiente.
+library;
+
+import 'dart:async';
+
+import 'package:flutter/widgets.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../data/api/realtime_channel.dart';
+import '../data/api/realtime_events.dart';
+import '../domain/lastfm.dart';
+import 'coalesced_reread.dart';
+import 'lastfm_controller.dart';
+import 'realtime_channel_controller.dart';
+import 'session_controller.dart';
+import 'session_ending.dart';
+
+/// Cada cuánto se relee un pendiente cuando no hay canal.
+const Duration lastFmBackupInterval = Duration(seconds: 5);
+
+/// Identificador de Last.fm en `account.link_changed`.
+const String lastFmProviderName = 'lastfm';
+
+typedef LastFmBackupScheduler =
+    void Function(Duration delay, void Function() onElapsed);
+
+void realLastFmBackupScheduler(Duration delay, void Function() onElapsed) {
+  Timer(delay, onElapsed);
+}
+
+final Provider<LastFmBackupScheduler> lastFmBackupSchedulerProvider =
+    Provider<LastFmBackupScheduler>((Ref ref) => realLastFmBackupScheduler);
+
+final NotifierProvider<LastFmSync, void> lastFmSyncProvider =
+    NotifierProvider<LastFmSync, void>(LastFmSync.new);
+
+class LastFmSync extends Notifier<void> with WidgetsBindingObserver {
+  StreamSubscription<RealtimeEvent>? _subscription;
+  late CoalescedReread _reread;
+  bool _isBackupScheduled = false;
+
+  /// Sube en cada `build`: Riverpod conserva la instancia al cambiar de
+  /// usuario, así que un temporizador de la sesión anterior debe descartarse.
+  int _epoch = 0;
+
+  @override
+  void build() {
+    _epoch++;
+    _isBackupScheduled = false;
+    _reread = CoalescedReread(
+      () => ref.read(lastFmControllerProvider.notifier).refresh(),
+    );
+    WidgetsBinding.instance.addObserver(this);
+    ref.onDispose(() {
+      WidgetsBinding.instance.removeObserver(this);
+      unawaited(_subscription?.cancel());
+      _subscription = null;
+    });
+    final String? userId = ref.watch(
+      sessionControllerProvider.select((SessionState s) => s.user?.id),
+    );
+    if (userId == null || ref.watch(sessionEndingProvider)) {
+      return;
+    }
+    ref.listen<LastFmLinkState>(
+      lastFmControllerProvider.select((LastFmStatus s) => s.linkState),
+      (LastFmLinkState? _, LastFmLinkState next) {
+        if (next == LastFmLinkState.pending) {
+          _scheduleBackup();
+        }
+      },
+    );
+    ref.read(realtimeChannelControllerProvider);
+    _subscription = ref
+        .read(realtimeChannelControllerProvider.notifier)
+        .events
+        .listen(_onEvent);
+  }
+
+  bool get _hasPending =>
+      ref.read(lastFmControllerProvider).linkState == LastFmLinkState.pending;
+
+  void _onEvent(RealtimeEvent event) {
+    switch (event) {
+      case AccountLinkChangedEvent(:final provider):
+        if (provider == lastFmProviderName) {
+          unawaited(_reread.request());
+        }
+      case RealtimeHello():
+        unawaited(_reread.request());
+      case DownloadsSnapshotEvent():
+      case DownloadsChangedEvent():
+      case DownloadProgressEvent():
+      case ArtworkChangedEvent():
+      case PlaylistImportChangedEvent():
+      case ReauthorizeRequiredEvent():
+      case StreamClosingEvent():
+        break;
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && ref.mounted && _hasPending) {
+      unawaited(_reread.request());
+    }
+  }
+
+  /// Respaldo sin canal: se reprograma mientras haya pendiente y calla cuando
+  /// ya no lo hay.
+  void _scheduleBackup() {
+    if (_isBackupScheduled) {
+      return;
+    }
+    _isBackupScheduled = true;
+    final int epoch = _epoch;
+    ref.read(lastFmBackupSchedulerProvider)(lastFmBackupInterval, () {
+      unawaited(_onBackupTick(epoch));
+    });
+  }
+
+  Future<void> _onBackupTick(int epoch) async {
+    if (!ref.mounted || epoch != _epoch) {
+      return;
+    }
+    _isBackupScheduled = false;
+    if (!_hasPending) {
+      return;
+    }
+    if (ref.read(realtimeChannelControllerProvider) is! RealtimeOpen) {
+      await _reread.request();
+    }
+    if (ref.mounted && epoch == _epoch && _hasPending) {
+      _scheduleBackup();
+    }
+  }
+}
