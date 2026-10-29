@@ -23,10 +23,8 @@ import '../../app/theme/app_colors.dart';
 import '../../app/theme/app_gradients.dart';
 import '../../app/theme/app_typography.dart';
 import '../../app/theme/melora_shell.dart';
-import '../../domain/lastfm.dart';
 import '../../domain/session.dart';
 import '../../domain/user.dart';
-import '../../state/lastfm_controller.dart';
 import '../../state/preferences_controller.dart';
 import '../../state/private_session_controller.dart';
 import '../../state/session_controller.dart';
@@ -547,32 +545,6 @@ class DemoStatesScreen extends ConsumerWidget {
       title: AppStrings.settingsDemoStates,
       lead: AppStrings.settingsDemoStatesHint,
       children: <Widget>[
-        SettingsGroup(
-          shell: MeloraShell.mobile,
-          title: AppStrings.demoLastFmTitle,
-          rows: <SettingsRow>[
-            SettingsRow.navigable(
-              label: AppStrings.lastFmNotLinked,
-              onTap: () => ref.read(lastFmControllerProvider.notifier).unlink(),
-            ),
-            SettingsRow.navigable(
-              label: AppStrings.lastFmWarmingUp,
-              onTap: () {
-                ref.read(lastFmControllerProvider.notifier)
-                  ..completeLinking(AppStrings.lastFmDemoUsername)
-                  ..setReadiness(PersonalizationReadiness.warming);
-              },
-            ),
-            SettingsRow.navigable(
-              label: AppStrings.lastFmLinked,
-              onTap: () {
-                ref.read(lastFmControllerProvider.notifier)
-                  ..completeLinking(AppStrings.lastFmDemoUsername)
-                  ..setReadiness(PersonalizationReadiness.ready);
-              },
-            ),
-          ],
-        ),
         _sectionStateGroup(
           AppStrings.demoHomeTitle,
           flags.homeState,

@@ -84,7 +84,7 @@ class _LinkCard extends ConsumerWidget {
       lastFmControllerProvider.notifier,
     );
     final bool isLinked = status.linkState == LastFmLinkState.linked;
-    final bool isLinking = status.linkState == LastFmLinkState.linking;
+    final bool isLinking = status.linkState == LastFmLinkState.pending;
 
     return Container(
       padding: const EdgeInsets.all(20),
@@ -157,18 +157,22 @@ class _LinkCard extends ConsumerWidget {
   /// El estado visible combina vinculación y readiness: "vinculado pero sin
   /// datos suficientes" es un estado propio (`D-49`), no un caso de "vinculado".
   String _title() => switch (status.linkState) {
+    LastFmLinkState.notConfigured ||
+    LastFmLinkState.unknown ||
     LastFmLinkState.notLinked => AppStrings.lastFmConnectTitle,
-    LastFmLinkState.linking => AppStrings.lastFmLinking,
-    LastFmLinkState.error => AppStrings.lastFmError,
+    LastFmLinkState.pending => AppStrings.lastFmLinking,
+    LastFmLinkState.authError => AppStrings.lastFmError,
     LastFmLinkState.linked => AppStrings.lastFmConnectedAs(
       status.username ?? '',
     ),
   };
 
   String _subtitle() => switch (status.linkState) {
+    LastFmLinkState.notConfigured ||
+    LastFmLinkState.unknown ||
     LastFmLinkState.notLinked ||
-    LastFmLinkState.linking => AppStrings.lastFmConnectSub,
-    LastFmLinkState.error => status.errorMessage ?? AppStrings.lastFmConnectSub,
+    LastFmLinkState.pending => AppStrings.lastFmConnectSub,
+    LastFmLinkState.authError => status.errorMessage ?? AppStrings.lastFmConnectSub,
     LastFmLinkState.linked =>
       status.readiness == PersonalizationReadiness.ready
           ? AppStrings.lastFmConnectedSub

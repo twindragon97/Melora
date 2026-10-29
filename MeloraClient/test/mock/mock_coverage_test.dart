@@ -86,10 +86,16 @@ void main() {
     expect(covered, PersonalizationReadiness.values.toSet());
   });
 
-  test('existen los cuatro LastFmLinkState relevantes de la UI', () {
+  test('existen los LastFmLinkState que los mocks de M0 representan', () {
     final Set<LastFmLinkState> covered = lastFmStatusesByScenario
         .map((LastFmStatus status) => status.linkState)
         .toSet();
-    expect(covered, LastFmLinkState.values.toSet());
+    expect(
+      covered,
+      LastFmLinkState.values.toSet()..removeAll(<LastFmLinkState>{
+        LastFmLinkState.notConfigured,
+        LastFmLinkState.unknown,
+      }),
+    );
   });
 }

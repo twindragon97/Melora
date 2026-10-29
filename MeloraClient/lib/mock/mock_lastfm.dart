@@ -23,7 +23,7 @@ const LastFmStatus lastFmStatusNotLinked = LastFmStatus(
 );
 
 const LastFmStatus lastFmStatusLinking = LastFmStatus(
-  linkState: LastFmLinkState.linking,
+  linkState: LastFmLinkState.pending,
   readiness: PersonalizationReadiness.insufficient,
 );
 
@@ -49,7 +49,7 @@ const LastFmStatus lastFmStatusLinkedInsufficient = LastFmStatus(
 );
 
 const LastFmStatus lastFmStatusError = LastFmStatus(
-  linkState: LastFmLinkState.error,
+  linkState: LastFmLinkState.authError,
   readiness: PersonalizationReadiness.insufficient,
   errorMessage: 'Could not verify your Last.fm session. Try linking again.',
 );

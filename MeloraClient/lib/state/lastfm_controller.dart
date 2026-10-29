@@ -45,7 +45,7 @@ class LastFmController extends Notifier<LastFmStatus> {
 
   void failLinking(String message) {
     state = LastFmStatus(
-      linkState: LastFmLinkState.error,
+      linkState: LastFmLinkState.authError,
       readiness: PersonalizationReadiness.insufficient,
       errorMessage: message,
     );

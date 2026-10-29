@@ -21,14 +21,12 @@ enum SectionLoadState { normal, loading, empty, error }
 /// Estado inmutable del panel de demostración.
 class UiFlagsState {
   const UiFlagsState({
-    this.forcedLastFmState,
     this.forcedReadiness,
     this.homeState = SectionLoadState.normal,
     this.searchState = SectionLoadState.normal,
     this.libraryState = SectionLoadState.normal,
   });
 
-  final LastFmLinkState? forcedLastFmState;
   final PersonalizationReadiness? forcedReadiness;
   final SectionLoadState homeState;
   final SectionLoadState searchState;
@@ -40,7 +38,6 @@ class UiFlagsState {
       return true;
     }
     return other is UiFlagsState &&
-        other.forcedLastFmState == forcedLastFmState &&
         other.forcedReadiness == forcedReadiness &&
         other.homeState == homeState &&
         other.searchState == searchState &&
@@ -49,7 +46,6 @@ class UiFlagsState {
 
   @override
   int get hashCode => Object.hash(
-    forcedLastFmState,
     forcedReadiness,
     homeState,
     searchState,
@@ -65,11 +61,6 @@ class UiFlagsController extends Notifier<UiFlagsState> {
   UiFlagsState build() => const UiFlagsState();
 
 
-
-  void setForcedLastFmState(LastFmLinkState value) =>
-      state = _replace(forcedLastFmState: value);
-
-  void clearForcedLastFmState() => state = _replace(clearLastFmState: true);
 
   void setForcedReadiness(PersonalizationReadiness value) =>
       state = _replace(forcedReadiness: value);
@@ -90,8 +81,6 @@ class UiFlagsController extends Notifier<UiFlagsState> {
   void resetAll() => state = const UiFlagsState();
 
   UiFlagsState _replace({
-    bool clearLastFmState = false,
-    LastFmLinkState? forcedLastFmState,
     bool clearReadiness = false,
     PersonalizationReadiness? forcedReadiness,
     SectionLoadState? homeState,
@@ -99,9 +88,6 @@ class UiFlagsController extends Notifier<UiFlagsState> {
     SectionLoadState? libraryState,
   }) {
     return UiFlagsState(
-      forcedLastFmState: clearLastFmState
-          ? null
-          : (forcedLastFmState ?? state.forcedLastFmState),
       forcedReadiness: clearReadiness
           ? null
           : (forcedReadiness ?? state.forcedReadiness),

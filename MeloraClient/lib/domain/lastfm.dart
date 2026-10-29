@@ -2,8 +2,87 @@
 /// Flutter en `domain/`.
 library;
 
-/// Estado del vínculo de la cuenta con Last.fm.
-enum LastFmLinkState { notLinked, linking, linked, error }
+/// Estado del vínculo de la cuenta con Last.fm
+/// (`docs/specifications/m21-lastfm-link.md` §1.1 y §4.1).
+///
+/// [unknown] es lo que el cliente instalado hace con un `state` que no
+/// conoce (servidor más nuevo): no es un error, y la tarjeta no debe fingir
+/// ningún otro estado.
+enum LastFmLinkState {
+  notConfigured,
+  notLinked,
+  pending,
+  linked,
+  authError,
+  unknown,
+}
+
+/// Por qué terminó mal el último intento de vincular (`last_failure`).
+/// Sólo con [LastFmLinkState.notLinked].
+enum LastFmLinkFailure {
+  expired,
+  alreadyLinkedElsewhere,
+  rejected,
+  providerError,
+  unknown,
+}
+
+/// Autorización pendiente en Last.fm (`pending` de §1.1).
+class LastFmPending {
+  const LastFmPending({
+    required this.authorizeUrl,
+    required this.expiresAt,
+    required this.callbackAvailable,
+  });
+
+  final String authorizeUrl;
+  final DateTime expiresAt;
+  final bool callbackAvailable;
+
+  @override
+  bool operator ==(Object other) =>
+      other is LastFmPending &&
+      other.authorizeUrl == authorizeUrl &&
+      other.expiresAt == expiresAt &&
+      other.callbackAvailable == callbackAvailable;
+
+  @override
+  int get hashCode => Object.hash(authorizeUrl, expiresAt, callbackAvailable);
+}
+
+/// Estado de la instancia (`instance` de §1.1). [missingSettings] son
+/// nombres de variables, sólo para quien administra; `null` para el resto.
+class LastFmInstance {
+  const LastFmInstance({required this.isConfigured, this.missingSettings});
+
+  final bool isConfigured;
+  final List<String>? missingSettings;
+
+  @override
+  bool operator ==(Object other) =>
+      other is LastFmInstance &&
+      other.isConfigured == isConfigured &&
+      _sameList(other.missingSettings, missingSettings);
+
+  @override
+  int get hashCode =>
+      Object.hash(isConfigured, Object.hashAll(missingSettings ?? const []));
+}
+
+bool _sameList(List<String>? a, List<String>? b) {
+  if (a == null || b == null) {
+    return a == b;
+  }
+  if (a.length != b.length) {
+    return false;
+  }
+  for (int i = 0; i < a.length; i++) {
+    if (a[i] != b[i]) {
+      return false;
+    }
+  }
+  return true;
+}
 
 /// Si hay datos suficientes de escucha para personalizar recomendaciones
 /// (`D-49`: "warming up" cuando aún no hay historial suficiente).
@@ -17,6 +96,11 @@ class LastFmStatus {
     required this.readiness,
     this.errorMessage,
     this.attributionText,
+    this.linkedAt,
+    this.pending,
+    this.lastFailure,
+    this.instance,
+    this.manageAppsUrl,
   });
 
   final LastFmLinkState linkState;
@@ -27,6 +111,14 @@ class LastFmStatus {
   /// Texto de atribución obligatorio de Last.fm (`D-50`), mostrado junto a
   /// cualquier dato derivado de su API.
   final String? attributionText;
+
+  /// Campos del contrato de `GET /me/integrations/lastfm` (§1.1); `null`
+  /// cuando no aplican al estado.
+  final DateTime? linkedAt;
+  final LastFmPending? pending;
+  final LastFmLinkFailure? lastFailure;
+  final LastFmInstance? instance;
+  final String? manageAppsUrl;
 
   LastFmStatus copyWith({
     LastFmLinkState? linkState,
@@ -41,6 +133,11 @@ class LastFmStatus {
       readiness: readiness ?? this.readiness,
       errorMessage: errorMessage ?? this.errorMessage,
       attributionText: attributionText ?? this.attributionText,
+      linkedAt: linkedAt,
+      pending: pending,
+      lastFailure: lastFailure,
+      instance: instance,
+      manageAppsUrl: manageAppsUrl,
     );
   }
 
@@ -54,7 +151,12 @@ class LastFmStatus {
         other.username == username &&
         other.readiness == readiness &&
         other.errorMessage == errorMessage &&
-        other.attributionText == attributionText;
+        other.attributionText == attributionText &&
+        other.linkedAt == linkedAt &&
+        other.pending == pending &&
+        other.lastFailure == lastFailure &&
+        other.instance == instance &&
+        other.manageAppsUrl == manageAppsUrl;
   }
 
   @override
@@ -64,6 +166,11 @@ class LastFmStatus {
     readiness,
     errorMessage,
     attributionText,
+    linkedAt,
+    pending,
+    lastFailure,
+    instance,
+    manageAppsUrl,
   );
 
   @override

@@ -1122,7 +1122,6 @@ abstract final class AppStrings {
   // Panel de demostración de M0. Es andamiaje y se retira con el backend
   // real (`m0-client-architecture.md` §8).
   static const String demoRoleTitle = 'Force effective role';
-  static const String demoLastFmTitle = 'Force Last.fm state';
   static const String demoHomeTitle = 'Force Home state';
   static const String demoSearchTitle = 'Force Search state';
   static const String demoLibraryTitle = 'Force Library state';
@@ -1150,10 +1149,7 @@ abstract final class AppStrings {
   static const String lastFmBenefits =
       'Linking Last.fm turns on personalised mixes, recommendations and '
       'scrobbling. Melora does not generate recommendations without it.';
-  static const String lastFmNotLinked = 'Not linked';
   static const String lastFmLinking = 'Linking…';
-  static const String lastFmLinked = 'Linked';
-  static const String lastFmWarmingUp = 'Warming up';
   static const String lastFmError = 'Something went wrong linking Last.fm';
   static const String lastFmUnlink = 'Unlink';
   static const String lastFmUnlinkConfirmTitle = 'Unlink Last.fm?';

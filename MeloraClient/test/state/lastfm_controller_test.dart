@@ -90,7 +90,7 @@ void main() {
 
     expect(
       container.read(lastFmControllerProvider).linkState,
-      LastFmLinkState.error,
+      LastFmLinkState.authError,
     );
     expect(container.read(personalizedMixesProvider), isEmpty);
     expect(container.read(recommendationsProvider), isEmpty);
