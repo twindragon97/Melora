@@ -7,6 +7,7 @@ datos sustituidos; el SQL lo cubre la integración (T4).
 
 from __future__ import annotations
 
+import asyncio
 import json
 import uuid
 from contextlib import asynccontextmanager
@@ -138,14 +139,17 @@ class FakeResolution:
 class Service(SpotifyTrackLinkService):
     """El servicio con sus accesos a base de datos sustituidos."""
 
-    def __init__(self, resolution: FakeResolution, provider: FakeProvider) -> None:
+    def __init__(
+        self, resolution: FakeResolution, provider: FakeProvider, resolve_timeout_seconds: float = 60
+    ) -> None:
         self.sleeps: list[float] = []
 
         async def fake_sleep(seconds: float) -> None:
             self.sleeps.append(seconds)
 
         super().__init__(  # type: ignore[arg-type]
-            None, None, provider, resolution, None, search_result_daily_cap=5, sleep=fake_sleep
+            None, None, provider, resolution, None, search_result_daily_cap=5,
+            resolve_timeout_seconds=resolve_timeout_seconds, sleep=fake_sleep,
         )
         self.state_script: list[str] = []  # lo que va viendo cada relectura tras la primera
         self.mapped: uuid.UUID | None = None
@@ -276,6 +280,22 @@ async def test_si_nunca_sale_de_queued_la_espera_es_acotada_y_da_503() -> None:
     assert sum(service.sleeps) <= 5
 
 
+class HangingResolution:
+    async def resolve_queued(self, resolution_id, *, cap, artwork_store=None) -> QueuedOutcome:
+        await asyncio.sleep(3600)
+        raise AssertionError("inalcanzable")
+
+
+async def test_resolucion_que_vence_el_plazo_es_unavailable_con_retry_after() -> None:
+    """El expediente no se toca al vencer: sigue en `queued` para el runner o el reintento."""
+    service = Service(HangingResolution(), FakeProvider(), resolve_timeout_seconds=0.01)  # type: ignore[arg-type]
+    result = await service.link(SESSION, TRACK_ID, allow)
+    assert (result.outcome, result.retry_after_s) == (
+        TrackLinkOutcome.UNAVAILABLE, module.QUEUED_WAIT_RETRY_AFTER_S,
+    )
+    assert service.own_state == "queued"
+
+
 async def test_sin_permiso_para_crear_no_se_llama_al_proveedor() -> None:
     service, provider, _ = build()
     with pytest.raises(PermissionError):
@@ -309,7 +329,7 @@ async def test_la_fila_open_lleva_item_id_texto_y_posicion_cero(monkeypatch: pyt
     monkeypatch.setattr(module, "load_catalog_row_inputs", inputs)
     monkeypatch.setattr(module, "row_permissions", permissions)
     monkeypatch.setattr(module, "catalog_row", row)
-    service = SpotifyTrackLinkService(Engine(), None, None, None, None, search_result_daily_cap=1)  # type: ignore[arg-type]
+    service = SpotifyTrackLinkService(Engine(), None, None, None, None, search_result_daily_cap=1, resolve_timeout_seconds=1)  # type: ignore[arg-type]
     result = await service._open(SESSION, uuid.uuid4())
     assert result.outcome is TrackLinkOutcome.OPEN
     assert seen["item_id"] == LINK_ROW_ITEM_ID and isinstance(seen["item_id"], str)
@@ -339,12 +359,16 @@ class FakePermissionStore:
         return EffectivePermissions(permissions=self._permissions, version=1)
 
 
-def client(result: TrackLinkResult, permissions=frozenset({Permission.DOWNLOADS_REQUEST})) -> httpx.AsyncClient:
+def client(
+    result: TrackLinkResult,
+    permissions=frozenset({Permission.DOWNLOADS_REQUEST}),
+    limiter: RefreshSessionRateLimiter | None = None,
+) -> httpx.AsyncClient:
     app = FastAPI()
     store = FakePermissionStore(permissions)
     app.include_router(
         build_spotify_imports_router(
-            None, store, RefreshSessionRateLimiter(limit_per_minute=100),  # type: ignore[arg-type]
+            None, store, limiter or RefreshSessionRateLimiter(limit_per_minute=100),  # type: ignore[arg-type]
             track_link=FakeLink(result),  # type: ignore[arg-type]
         )
     )
@@ -374,6 +398,28 @@ async def test_ruta_open_pick_y_errores() -> None:
     assert response.headers["retry-after"] == "60"
     async with client(TrackLinkResult(TrackLinkOutcome.UNAVAILABLE)) as c:
         assert (await c.post(URL, json={"url": PASTED})).status_code == 503
+
+
+class ForbiddenLink:
+    async def link(self, session, source_id, ensure_can_resolve):
+        pytest.fail("agotado el cupo no se debe leer a Spotify ni buscar")
+
+
+async def test_ruta_agotado_el_cupo_es_429_sin_llamar_al_servicio_y_el_cupo_es_el_de_la_vista_previa() -> None:
+    limiter = RefreshSessionRateLimiter(limit_per_minute=1)
+    assert limiter.hit(str(SESSION.user_id))[0]  # la vista previa (o /album) gastó el único cupo
+    app = FastAPI()
+    store = FakePermissionStore(frozenset({Permission.DOWNLOADS_REQUEST}))
+    app.include_router(
+        build_spotify_imports_router(None, store, limiter, track_link=ForbiddenLink())  # type: ignore[arg-type]
+    )
+    app.state.permission_store = store
+    app.dependency_overrides[require_session] = lambda: SESSION
+    install_error_handlers(app)
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://testserver") as c:
+        response = await c.post(URL, json={"url": PASTED})
+    assert (response.status_code, response.json()["code"]) == (429, "spotify_import.too_many_requests")
+    assert int(response.headers["Retry-After"]) >= 1
 
 
 async def test_ruta_enlace_de_otro_tipo_es_wrong_kind_y_sin_permiso_403() -> None:

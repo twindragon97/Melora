@@ -181,6 +181,35 @@ async def test_fallos_del_guardado_con_los_codigos_del_put_existente(failure, st
     assert (response.status_code, response.json()["code"]) == (status, code)
 
 
+async def test_agotado_el_cupo_de_spotify_es_429_sin_leer_ni_buscar() -> None:
+    class ForbiddenService:
+        async def read_album_head(self, url):
+            pytest.fail("agotado el cupo no se debe leer a Spotify")
+
+    class ForbiddenLink(_FakeLink):
+        async def find(self, user_id, head):
+            pytest.fail("agotado el cupo no se debe buscar")
+
+    limiter = RefreshSessionRateLimiter(limit_per_minute=1)
+    assert limiter.hit(str(_SESSION.user_id))[0]  # la vista previa ya gastó el cupo compartido
+    app = FastAPI()
+    store = _FakePermissionStore(frozenset({Permission.LIBRARY_MANAGE_OWN}))
+    app.include_router(
+        build_spotify_imports_router(
+            ForbiddenService(), store, limiter,  # type: ignore[arg-type]
+            album_link=ForbiddenLink(),  # type: ignore[arg-type]
+            album_write_rate_limiter=RefreshSessionRateLimiter(limit_per_minute=100),
+        )
+    )
+    app.state.permission_store = store
+    app.dependency_overrides[require_session] = lambda: _SESSION
+    install_error_handlers(app)
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://testserver") as c:
+        response = await c.post(_URL, json={"url": _PASTED})
+    assert (response.status_code, response.json()["code"]) == (429, "spotify_import.too_many_requests")
+    assert int(response.headers["Retry-After"]) >= 1
+
+
 async def test_guardar_comparte_el_cupo_de_escritura_y_responde_429_sin_guardar() -> None:
     link = _FakeLink()
     limiter = RefreshSessionRateLimiter(limit_per_minute=1)

@@ -121,6 +121,17 @@ def test_origen_sin_artistas_no_puede_ser_de_confianza() -> None:
     assert not is_confident_match(AlbumHead(ALBUM_ID, "Dark Side", ()), ref("MPREb_a", "Dark Side", "Pink Floyd"))
 
 
+def test_es_mas_estricta_que_pick_album_en_dos_puntos() -> None:
+    """`_pick_album` acepta por título solo si el origen no trae artistas y toma la primera que
+    pasa; aquí lo primero no es de confianza y lo segundo exige una única candidata."""
+    no_artists = AlbumHead(ALBUM_ID, "Dark Side", ())
+    one = [ref("MPREb_a", "Dark Side", "Pink Floyd")]
+    assert decide(no_artists, one).outcome is LinkOutcome.CHOOSE
+    two = [ref("MPREb_a", "Dark Side", "Pink Floyd"), ref("MPREb_b", "Dark Side", "Pink Floyd")]
+    assert decide(HEAD, two).outcome is LinkOutcome.CHOOSE
+    assert decide(HEAD, two[:1]).outcome is LinkOutcome.SAVED
+
+
 @pytest.mark.parametrize(
     "only",
     [ref("MPREb_a", "Dark Side", "Otros"), ref("MPREb_a", "Dark Side (Deluxe)", "Pink Floyd"), ref("MPREb_a", "Dark Side")],

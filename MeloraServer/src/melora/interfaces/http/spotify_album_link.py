@@ -1,9 +1,9 @@
 """Enlace de álbum de Spotify -> álbum guardado en la Biblioteca (M20 S7, spec §1.6).
 
 Lee nombre y artistas del álbum a través del puerto (`PlaylistImportProvider.read_album`), lo busca
-en el catálogo externo con el mismo servicio que la búsqueda, decide con la regla de álbum del
-buscador de matching (`matching/resolver.py::_pick_album`: título estricto **y** artista solapado,
-D-108) y, si la confianza es alta, guarda por el camino de D-257 (`ExternalAlbumSaver`, el mismo del `PUT`).
+en el catálogo externo con el mismo servicio que la búsqueda, decide con una regla derivada de la del
+buscador de matching (`matching/resolver.py::_pick_album`, D-108), más estricta (ver
+`is_confident_match`) y, si la confianza es alta, guarda por el camino de D-257 (`ExternalAlbumSaver`, el mismo del `PUT`).
 
 No crea `playlist_import` ni origen (ADR-0032 §5). Este módulo no nombra a Spotify: eso vive en el
 proveedor.
@@ -45,10 +45,12 @@ class AlbumLinkResult:
 
 
 def is_confident_match(head: AlbumHead, album: AlbumRef) -> bool:
-    """La regla de `_pick_album`: título estricto igual y al menos un artista en común.
+    """Título estricto igual y al menos un artista en común. Parte de `_pick_album` y es **más estricta**:
 
-    Sin artistas en el origen o en la candidata no se puede verificar, así que no es de confianza
-    (el buscador de matching tampoco acepta por título solo cuando hay artistas que comparar).
+    - `_pick_album` acepta por título solo cuando el origen no trae artistas (no hay contra qué
+      comparar); aquí eso no es de confianza, porque guardar el álbum equivocado en la Biblioteca
+      del usuario es peor que preguntarle.
+    - `_pick_album` toma la primera que pasa; `decide` exige además que pase **exactamente una**.
     """
     if strict(album.title) != strict(head.name):
         return False

@@ -82,9 +82,11 @@ class SpotifyTrackLinkService:
         artwork: ArtworkServing | None,
         *,
         search_result_daily_cap: int,
+        resolve_timeout_seconds: float,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
     ) -> None:
         self._sleep = sleep
+        self._resolve_timeout_seconds = resolve_timeout_seconds
         self._engine = engine
         self._permission_store = permission_store
         self._provider = provider
@@ -112,9 +114,15 @@ class SpotifyTrackLinkService:
         if await self._state_of(resolution_id, session.user_id) == ResolutionState.NEEDS_CHOICE.value:
             return TrackLinkResult(TrackLinkOutcome.PICK, resolution_id=resolution_id)
 
-        outcome = await self._resolution.resolve_queued(
-            resolution_id, cap=self._search_result_daily_cap
-        )
+        # El mismo plazo total que el runner: sin él una búsqueda colgada retendría la petición.
+        # Al vencer el expediente queda en `queued` y lo recoge el runner o el reintento.
+        try:
+            outcome = await asyncio.wait_for(
+                self._resolution.resolve_queued(resolution_id, cap=self._search_result_daily_cap),
+                timeout=self._resolve_timeout_seconds,
+            )
+        except TimeoutError:
+            return TrackLinkResult(TrackLinkOutcome.UNAVAILABLE, retry_after_s=QUEUED_WAIT_RETRY_AFTER_S)
         if outcome.daily_cap:
             return TrackLinkResult(
                 TrackLinkOutcome.DAILY_LIMIT, retry_after_s=await self._retry_after_s(session.user_id)

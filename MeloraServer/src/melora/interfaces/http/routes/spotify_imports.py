@@ -207,10 +207,18 @@ def _not_found_response(request_id: str | None) -> JSONResponse:
     return _problem(404, "not_found", request_id, title="La importación no existe")
 
 
+def _spotify_throttled_response(request_id: str | None, retry_after_s: int) -> JSONResponse:
+    return _problem(
+        429, "too_many_requests", request_id, title="Demasiadas peticiones a Spotify",
+        retry_after_s=retry_after_s,
+    )
+
+
 def _add_album_route(
     router: APIRouter,
     service: PlaylistImportService,
     album_link: SpotifyAlbumLinkService,
+    spotify_rate_limiter: RefreshSessionRateLimiter,
     write_rate_limiter: RefreshSessionRateLimiter,
     artwork: ArtworkServing | None,
     require_downloads_request: Callable[..., Awaitable[object]],
@@ -226,6 +234,9 @@ def _add_album_route(
         session: AuthenticatedSession = Depends(require_session),
     ) -> JSONResponse:
         request_id = request_id_of(request)
+        allowed, retry_after_s = spotify_rate_limiter.hit(str(session.user_id))
+        if not allowed:
+            return _spotify_throttled_response(request_id, retry_after_s)
         try:
             head = await service.read_album_head(body.url)
             found = await album_link.find(session.user_id, head)
@@ -294,6 +305,7 @@ def _add_album_route(
 def _add_track_route(
     router: APIRouter,
     track_link: SpotifyTrackLinkService,
+    spotify_rate_limiter: RefreshSessionRateLimiter,
     require_downloads_request: Callable[..., Awaitable[object]],
 ) -> None:
     @router.post(IMPORTS_PATH + "/track", include_in_schema=False, **requires_session_only())
@@ -303,6 +315,9 @@ def _add_track_route(
         session: AuthenticatedSession = Depends(require_session),
     ) -> JSONResponse:
         request_id = request_id_of(request)
+        allowed, retry_after_s = spotify_rate_limiter.hit(str(session.user_id))
+        if not allowed:
+            return _spotify_throttled_response(request_id, retry_after_s)
         try:
             ref = parse_spotify_url(body.url)
             if ref.kind is not SpotifyKind.TRACK:
@@ -362,8 +377,8 @@ async def _require(
 def build_spotify_imports_router(
     service: PlaylistImportService,
     permission_store: PermissionStore,
-    preview_rate_limiter: RefreshSessionRateLimiter,
-    album_link: SpotifyAlbumLinkService | None = None,
+    preview_rate_limiter: RefreshSessionRateLimiter,  # cupo único de las tres rutas que salen a Spotify
+    album_link:SpotifyAlbumLinkService | None = None,
     album_write_rate_limiter: RefreshSessionRateLimiter | None = None,
     track_link: SpotifyTrackLinkService | None = None,
     artwork: ArtworkServing | None = None,
@@ -458,9 +473,12 @@ def build_spotify_imports_router(
     if album_link is not None:
         if album_write_rate_limiter is None:
             raise ValueError("el enlace de álbum necesita el limitador de escritura de la biblioteca")
-        _add_album_route(router, service, album_link, album_write_rate_limiter, artwork, require_downloads_request)
+        _add_album_route(
+            router, service, album_link, preview_rate_limiter, album_write_rate_limiter, artwork,
+            require_downloads_request,
+        )
     if track_link is not None:
-        _add_track_route(router, track_link, require_downloads_request)
+        _add_track_route(router, track_link, preview_rate_limiter, require_downloads_request)
 
     @router.get(IMPORTS_PATH, include_in_schema=False, **requires_session_only())
     async def get_imports(

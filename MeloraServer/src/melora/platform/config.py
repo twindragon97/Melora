@@ -1672,7 +1672,8 @@ SPOTIFY_IMPORT_MAX_UNFINISHED_ENV = f"{_ENV_PREFIX}SPOTIFY_IMPORT_MAX_UNFINISHED
 
 
 def load_spotify_import_preview_rate_limit_per_minute() -> int:
-    """Vistas previas por minuto y usuario (defecto 20)."""
+    """Peticiones por minuto y usuario a las rutas que salen a Spotify: vista previa, `/album` y
+    `/track` comparten este cupo (defecto 20)."""
     load_dotenv_into_environ()
     return _bounded_int_env(SPOTIFY_IMPORT_PREVIEW_RATE_LIMIT_PER_MINUTE_ENV, 20, (1, 600))
 

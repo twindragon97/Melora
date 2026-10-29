@@ -771,6 +771,7 @@ def create_app(
                 resolution_service,
                 artwork_serving,
                 search_result_daily_cap=search_result_daily_cap,
+                resolve_timeout_seconds=load_playlist_import_runner_settings().resolve_timeout_seconds,
             ),
             artwork=artwork_serving,
         )
