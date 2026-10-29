@@ -1562,3 +1562,23 @@ Informe: `docs/quality/m28-review-audit.md`.
 5. **Carátulas de playlist a `null` si falla su carga (A-N2, N2).** Hoy `GET /me/playlists` responde 503 (política de
    M27) y `PATCH` responde `[]`. Si se quiere degradar a «sin portada» en vez de error, es una decisión de toda la
    familia de rutas con carátula, no sólo de playlists.
+
+## 35. Restos de M20 (importar de Spotify, 2026-10-29)
+
+Informe: `docs/quality/m20-review-audit.md` (tres rondas).
+
+1. **Plazo total de la lectura de Spotify en `/preview`, `/album` y `/track`** (re-revisión final, menor 1): con 429
+   repetidos los reintentos del proveedor pasan los plazos del cliente (CF8); el usuario ve un error de red aunque el
+   servidor acabe bien. Reintentar es seguro.
+2. **`_may_request_downloads` duplicado** entre `matching/service.py` (SF6) y `acquisition/bulk_drainer.py`, con
+   `PermissionStore` construido por llamada y leído en otra conexión con la transacción abierta: una función común
+   que lea por la misma conexión.
+3. **Prueba de integración del permiso revocado** en `resolve_queued` (SF6 sólo tiene unitaria con *monkeypatch*).
+4. **Agrupar relecturas** de N playlists cerradas tras una ráfaga de escrituras (cliente, C-M3a de M28/M20).
+5. **Tope global de vistas previas hacia Spotify** (misma IP para todos; auditoría A-B3).
+6. **Estado `unknown` sondea sin fin** si el servidor añade un estado terminal nuevo (C2-N2).
+7. **`/track` lee el embed antes de mirar el pick propio** (gasta una lectura de Spotify; S2-N7).
+8. **Interrupción de `reading` por `created_at`**, no por el inicio real de la lectura (S2-N5).
+9. **Plaza del tope diario si se cancela `resolve_queued` a mitad** (auditoría H3).
+10. Menores de servidor de la primera ronda: nombre de constante invertido, métricas de lectura, log si
+    `insert_bulk` devuelve `None`, carátulas huérfanas (S-N6..N9).

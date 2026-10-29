@@ -470,7 +470,9 @@ abstract class SpotifyImportsRepository {
 
 /// Plazos de lectura propios: el de 8 s de `kHandshakeTimeout` corta antes que
 /// el servidor y el usuario vería un error de red aunque la operación acabe
-/// bien. Cada uno queda un poco por encima del máximo del servidor.
+/// bien. Cada uno cubre el caso normal del servidor, no su peor caso: con
+/// Spotify limitando, sus reintentos (hasta 3 con `Retry-After` de 30 s) pueden
+/// pasar de aquí; reintentar es seguro porque el servidor reutiliza lo hecho.
 ///
 /// Canción: `resolve_queued` (60 s) + espera acotada de ~5 s tras perder una
 /// carrera.
