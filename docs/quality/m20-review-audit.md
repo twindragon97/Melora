@@ -37,3 +37,23 @@ aislamiento multiusuario correcto; 0042/0043 con mínimo privilegio; topes [DM-1
 | A-B4 | auditoría | El script de grabaciones no quitaba el autor visible (`authors`) | **Arreglado** (`25bac47a`) |
 | A-B3 | auditoría | Sin tope global de vistas previas hacia Spotify (misma IP para todos) | Aceptado para uso privado (D-281.1); a `improvements.md` |
 | S-N6..N9 | servidor | Nombre de constante invertido, métricas de lectura, lote no creado sin log, carátulas huérfanas | A `improvements.md` |
+
+## Segunda ronda: arreglos, álbum y canción (`5c927a04..9fbae43f` servidor, `..8dfca363` cliente)
+
+**Cliente (code-reviewer): FAIL**, un bloqueante; los arreglos CF1-CF5 verificados uno a uno.
+**Servidor (code-reviewer): FAIL**, un bloqueante; SF1, SF2 y SF3 verificados.
+
+| Id | Origen | Hallazgo | Decisión |
+|---|---|---|---|
+| C2-B1 | cliente | `ImportController.build()` no sube `_generation`: Riverpod 3 conserva la instancia al cambiar de sesión y el usuario B heredaría el enlace de A (y un «Saved to your library» falso si `_write` descarta) | **Arreglar** (CF6) |
+| C2-M1 | cliente | Quitar una fila sin pista no baja «N pending» al instante | **Arreglar** (CF6) |
+| C2-M2 | cliente | CF5 elige «no pedir descarga» por campos ausentes, no por el origen de la fila | **Arreglar** (CF6) |
+| C2-N1 | cliente | `ImportSync._isSameUser` no compara `_epoch` (mismo usuario que sale y vuelve) | **Arreglar** (CF6) |
+| S2-B1 | servidor | `/track` y `/album` sin limitador por usuario: cada llamada va a Spotify y a YouTube Music (repite el F2 de M12) | **Arreglar** (SF5) |
+| S2-M1 | servidor | El guardado de álbum duplica el del `PUT` de D-257 y ya divergió (sin `write_rate_limiter`) | **Arreglar** (SF4) |
+| S2-M2 | servidor | `resolve_queued` dentro de la petición de `/track` sin plazo total | **Arreglar** (SF5) |
+| S2-M3 | servidor | La regla de confianza del álbum no es exactamente `_pick_album` (más estricta) | **Arreglar** (SF5: comentario y prueba que fije las dos) |
+| S2-N8 | servidor | ¿Purga los expedientes del enlace de canción, que no tienen `playlist_import`? | **Verificar** (SF5) |
+| S2-N1 | servidor | Un enlace de canción que reutiliza un expediente abierto de una importación con descarga dispara esa descarga | Aceptado: es la intención de la importación; anotado en spec §9 |
+| S2-N2 | servidor | «open sin llamar al proveedor» revela que alguien ya resolvió esa pista | A la auditoría |
+| C2-N2/N3, S2-N5/N7 | ambos | `unknown` sondea sin fin ante un estado terminal futuro; reapertura de la hoja; interrupción por `created_at`; `/track` lee el embed antes de mirar el pick propio | A `improvements.md` |
