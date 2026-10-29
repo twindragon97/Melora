@@ -1,6 +1,6 @@
 # ADR-0033 — Vincular Last.fm: credenciales, cifrado de campos, datos y *callback* (M21)
 
-- Estado: **Propuesta**, 2026-10-29.
+- Estado: **Aceptada**, 2026-10-29 (D-289), con la enmienda DM-3 de la spec de M21: `lastfm_link_pending` gana `outcome` y `finished_at`, y sus columnas `token_*` pasan a anulables con un `CHECK`.
 - Alcance: **sólo las decisiones de arquitectura** de M21. Contrato HTTP exacto, textos, pantallas, códigos de error y
   pruebas van a la especificación de M21 (encargo aparte).
 - Fuentes: D-288 (alcance), D-15, D-17, D-24, D-29, D-43, D-50, D-65, D-66, D-67, D-105 en

@@ -4534,3 +4534,10 @@ recomendaciones:
 Decisiones técnicas pendientes del arquitecto (ADR): dónde viven `api_key`/`shared_secret` en M21 (variables de entorno
 o configuración cifrada), cifrado AEAD de campos (primer uso), *callback* público (revisar ADR-0011 §6) y URL pública de
 la instancia para el `cb`.
+
+### D-289 · Especificación de M21 aprobada (2026-10-29, decidida)
+
+El owner aprueba `docs/specifications/m21-lastfm-link.md` (`bca877b7`) tal cual, incluido el riesgo aceptado de
+vinculación forzada por ingeniería social entre usuarios del mismo servidor, la retirada del panel de demo «Force
+Last.fm state» (DM-6) y el resto de decisiones [DM-n]. ADR-0033 pasa a **aceptada** con la enmienda DM-3. Empieza la
+implementación por piezas (§6): servidor S1/S2 y cliente C1, solapables.
