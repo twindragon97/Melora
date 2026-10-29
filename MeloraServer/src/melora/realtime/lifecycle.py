@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import uuid
 from dataclasses import dataclass
 from typing import Awaitable, Callable
 
@@ -25,7 +26,13 @@ from melora.platform.config import Settings
 from melora.realtime.hub import DownloadsReader, HubRegistry
 from melora.media.artwork_interest import ArtworkInterest
 from melora.media.artwork_refs import ArtworkRefs
-from melora.realtime.listener import ProgressNotice, RealtimeListener, connect_with_app_role
+from melora.library import playlist_import_store
+from melora.realtime.listener import (
+    ImportChange,
+    ProgressNotice,
+    RealtimeListener,
+    connect_with_app_role,
+)
 from melora.realtime.progress_cache import ProgressCache
 
 logger = logging.getLogger(__name__)
@@ -95,6 +102,19 @@ def build_realtime_runtime(
             result = await connection.execute(text("SELECT pg_notification_queue_usage()"))
             return float(result.scalar_one())
 
+    async def read_imports(pairs: list[tuple[uuid.UUID, uuid.UUID]]) -> list[ImportChange]:
+        async with engine.connect() as connection:
+            rows = await playlist_import_store.read_import_states(connection, pairs)
+        return [
+            ImportChange(
+                user_id=row.user_id,
+                import_id=row.import_id,
+                playlist_id=row.playlist_id,
+                state=row.state,
+            )
+            for row in rows
+        ]
+
     artwork_refs = ArtworkRefs(engine)
     listener = RealtimeListener(
         connect=lambda: connect_with_app_role(settings),
@@ -104,9 +124,11 @@ def build_realtime_runtime(
         read_artwork=artwork_refs.resolve_for_artwork_ids,
         read_artwork_aliases=artwork_refs.aliases_of,
         artwork_interest=artwork_interest,
+        read_imports=read_imports,
     )
     if hubs is not None:
         listener.set_artwork_sink(hubs.notify_artwork_changes)
+        listener.set_import_sink(hubs.notify_import_changes)
     return RealtimeRuntime(
         artwork_interest=artwork_interest,
         enabled=enabled,

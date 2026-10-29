@@ -1140,7 +1140,7 @@ _LIST_OWN_VIDEO_IDS_BY_TRACK_SQL = text(
 
 
 class _HasTrackAndVariant(Protocol):
-    track_id: uuid.UUID
+    track_id: uuid.UUID | None
     variant_key: str | None
 
 
@@ -1148,7 +1148,13 @@ def video_id_lookup_keys(
     *sources: Iterable[_HasTrackAndVariant],
 ) -> set[tuple[uuid.UUID, str | None]]:
     """`(track_id, variant_key)` de las filas que el llamante va a fusionar."""
-    return {(row.track_id, row.variant_key) for source in sources for row in source}
+    # Un pick de importación no tiene pista (M20 [DM-9]): no hay vid que buscarle por pista.
+    return {
+        (row.track_id, row.variant_key)
+        for source in sources
+        for row in source
+        if row.track_id is not None
+    }
 
 
 async def read_own_video_ids_by_track(

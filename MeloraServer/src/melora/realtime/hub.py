@@ -54,7 +54,7 @@ from melora.acquisition.models import JobPhase, JobState
 from melora.acquisition.progress_projection import project_job_progress
 from melora.realtime.downloads_delta import RowBody, RowKey, compute_delta
 from melora.media.artwork_interest import ArtworkInterest
-from melora.realtime.listener import ArtworkChange, ProgressNotice
+from melora.realtime.listener import ArtworkChange, ImportChange, ProgressNotice
 
 logger = logging.getLogger(__name__)
 
@@ -78,6 +78,9 @@ DOWNLOADS_SNAPSHOT = "downloads.snapshot"
 DOWNLOAD_PROGRESS = "download.progress"
 #: Efímero y sin repetición (ADR-0009, enmienda): quien lo pierde recurre a la renovación.
 ARTWORK_CHANGED = "artwork.changed"
+#: Aviso de que una importación de playlist cambió (spec m20 §1.9): sólo ids y estado, el
+#: cliente relee con su sesión. Efímero como `artwork.changed`; al reconectar relee `?active=true`.
+PLAYLIST_IMPORT_CHANGED = "playlist_import.changed"
 
 Clock = Callable[[], float]
 Sleep = Callable[[float], Awaitable[None]]
@@ -396,6 +399,10 @@ class UserHub:
             )
         )
 
+    def deliver_event(self, event: HubEvent) -> None:
+        """Entrega un evento que no depende de la foto de descargas a los suscriptores."""
+        self._deliver(event)
+
     def cancel(self) -> "asyncio.Task[None]":
         """Pide parar la tarea y la devuelve para que quien cierre pueda esperarla."""
         self._task.cancel()
@@ -591,6 +598,25 @@ class HubRegistry:
                 )
                 for stream in tuple(streams):
                     _deliver_to(stream, event)
+
+    def notify_import_changes(self, changes: Sequence[ImportChange]) -> None:
+        """Importaciones releídas por el listener. Cada una va **sólo** a los streams de su
+        dueño (`user_id` sale de la fila releída, no del aviso); sin streams abiertos se
+        descarta: el cliente relee las activas al reconectar."""
+        for change in changes:
+            hub = self._hubs.get(change.user_id)
+            if hub is None:
+                continue
+            hub.deliver_event(
+                HubEvent(
+                    type=PLAYLIST_IMPORT_CHANGED,
+                    data={
+                        "import_id": str(change.import_id),
+                        "playlist_id": None if change.playlist_id is None else str(change.playlist_id),
+                        "state": change.state,
+                    },
+                )
+            )
 
     def _forget_stream(self, subscriber: Subscriber) -> None:
         for session_id, streams in tuple(self._streams_by_session.items()):

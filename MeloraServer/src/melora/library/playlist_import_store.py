@@ -15,6 +15,7 @@ from datetime import datetime
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
+from melora.library.playlist_import_notify import notify_import_changed, notify_import_pairs
 from melora.library.playlist_store import count_live_playlists, lock_playlist_creation
 from melora.providers.playlist_import import ImportedTrack, PlaylistImportResult
 
@@ -261,6 +262,7 @@ async def insert_reading_import(
             "download_requested": download_requested,
         },
     )
+    await notify_import_changed(connection, import_id)
     return import_id
 
 
@@ -268,6 +270,7 @@ async def mark_import_failed(
     connection: AsyncConnection, import_id: uuid.UUID, failure_class: str
 ) -> None:
     await connection.execute(_MARK_FAILED, {"id": import_id, "failure_class": failure_class})
+    await notify_import_changed(connection, import_id)
 
 
 async def get_import(
@@ -397,6 +400,7 @@ async def create_imported_playlist(
             "skipped_episode": result.skipped_episode,
         },
     )
+    await notify_import_changed(connection, import_id)
     return playlist_id
 
 
@@ -407,7 +411,7 @@ INTERRUPTED_FAILURE_CLASS = "interrupted"
 
 _INTERRUPT_STALE_READINGS = text(
     "UPDATE playlist_import SET state = 'failed', failure_class = :failure_class, "
-    "finished_at = now() WHERE state = 'reading' AND created_at < :cutoff"
+    "finished_at = now() WHERE state = 'reading' AND created_at < :cutoff RETURNING user_id, id"
 )
 
 _LIST_READING_IMPORTS = text(
@@ -443,7 +447,7 @@ _FINISH_IDLE_IMPORTS = text(
     "WHERE pi.state = 'resolving' AND NOT EXISTS ("
     " SELECT 1 FROM playlist_item i JOIN match_resolution r ON r.id = i.resolution_id "
     " WHERE i.playlist_id = pi.playlist_id AND i.track_id IS NULL "
-    "  AND r.state IN ('queued', 'transient_failure'))"
+    "  AND r.state IN ('queued', 'transient_failure')) RETURNING pi.user_id, pi.id"
 )
 
 _PURGE_OLD_IMPORTS = text(
@@ -463,7 +467,9 @@ async def interrupt_stale_readings(connection: AsyncConnection, cutoff: datetime
         _INTERRUPT_STALE_READINGS,
         {"failure_class": INTERRUPTED_FAILURE_CLASS, "cutoff": cutoff},
     )
-    return result.rowcount
+    interrupted = result.all()
+    await notify_import_pairs(connection, [(row.user_id, row.id) for row in interrupted])
+    return len(interrupted)
 
 
 async def list_reading_import_ids(connection: AsyncConnection) -> list[uuid.UUID]:
@@ -489,9 +495,53 @@ async def expire_stale_transient(connection: AsyncConnection, give_up_before: da
 
 async def finish_idle_imports(connection: AsyncConnection) -> int:
     """`resolving` sin filas pendientes (`queued`/`transient_failure`) => `finished`."""
-    return (await connection.execute(_FINISH_IDLE_IMPORTS)).rowcount
+    finished = (await connection.execute(_FINISH_IDLE_IMPORTS)).all()
+    await notify_import_pairs(connection, [(row.user_id, row.id) for row in finished])
+    return len(finished)
 
 
 async def purge_old_imports(connection: AsyncConnection, cutoff: datetime) -> int:
     """[DM-11] Sólo trabajos terminados o fallidos; la playlist y sus filas no se tocan."""
     return (await connection.execute(_PURGE_OLD_IMPORTS, {"cutoff": cutoff})).rowcount
+
+
+# --- Relectura de los avisos de `melora_imports` (M20 S6) -------------------------------
+
+_READ_IMPORT_STATES = text(
+    "SELECT id, user_id, playlist_id, state FROM playlist_import WHERE (user_id, id) IN ("
+    " SELECT p.user_id, p.import_id FROM "
+    " unnest(CAST(:user_ids AS uuid[]), CAST(:import_ids AS uuid[])) AS p(user_id, import_id))"
+)
+
+
+@dataclass(frozen=True, slots=True)
+class ImportStateRow:
+    import_id: uuid.UUID
+    user_id: uuid.UUID
+    playlist_id: uuid.UUID | None
+    state: str
+
+
+async def read_import_states(
+    connection: AsyncConnection, pairs: list[tuple[uuid.UUID, uuid.UUID]]
+) -> list[ImportStateRow]:
+    """Estado actual de los pares `(user_id, import_id)` que existan **con ese dueño**.
+
+    El aviso de `NOTIFY` no está autenticado: un par inventado, o con el dueño cambiado, no
+    devuelve fila y por tanto no se entrega a nadie.
+    """
+    if not pairs:
+        return []
+    rows = await connection.execute(
+        _READ_IMPORT_STATES,
+        {
+            "user_ids": [str(user_id) for user_id, _ in pairs],
+            "import_ids": [str(import_id) for _, import_id in pairs],
+        },
+    )
+    return [
+        ImportStateRow(
+            import_id=row.id, user_id=row.user_id, playlist_id=row.playlist_id, state=row.state
+        )
+        for row in rows
+    ]

@@ -64,15 +64,26 @@ def compute_delta(
     removed = []
     for key in gone_keys(previous, current):
         old = previous[key]
-        removed.append(
-            {
-                "track_id": old.get("track_id"),
-                "external_video_id": old.get("external_video_id"),
-                "variant_key": old.get("variant_key"),
-                "row_state": removed_row_states.get(key, ROW_STATE_WITHOUT_TRACK),
-            }
-        )
+        entry = {
+            "track_id": old.get("track_id"),
+            "external_video_id": old.get("external_video_id"),
+            "variant_key": old.get("variant_key"),
+            "row_state": removed_row_states.get(key, ROW_STATE_WITHOUT_TRACK),
+        }
+        if _is_import_pick(old):
+            # El cliente casa estas filas por `resolution|<id>` (M20 §9.6); el resto de
+            # entradas conserva su forma de siempre.
+            entry["resolution_id"] = old["resolution_id"]
+        removed.append(entry)
     return RowsDelta(upserts=upserts, removed=removed)
+
+
+def _is_import_pick(body: RowBody) -> bool:
+    return (
+        body.get("track_id") is None
+        and body.get("external_video_id") is None
+        and body.get("resolution_id") is not None
+    )
 
 
 def _differs(previous: RowBody | None, current: RowBody) -> bool:

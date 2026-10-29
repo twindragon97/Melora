@@ -125,10 +125,16 @@ class DownloadRow:
 
 
 def _key(
-    track_id: uuid.UUID | None, variant_key: str | None, external_video_id: str | None
+    track_id: uuid.UUID | None,
+    variant_key: str | None,
+    external_video_id: str | None,
+    resolution_id: uuid.UUID | None = None,
 ) -> tuple[object, ...]:
     if track_id is not None:
         return ("track", track_id, variant_key)
+    if external_video_id is None and resolution_id is not None:
+        # Pick de importación (M20 [DM-9]): sin pista ni vid, cada expediente es su fila.
+        return ("resolution", resolution_id)
     return ("external", external_video_id)
 
 
@@ -265,7 +271,7 @@ def _row_from_open_pick(pick: OpenPick) -> tuple[RowRung, DownloadRow]:
         track_id=pick.track_id,
         variant_key=pick.variant_key,
         external_video_id=None,
-        display_snapshot=None,
+        display_snapshot=pick.display_snapshot,
         job=None,
         resolution_id=pick.resolution_id,
         failure_reason=None,
@@ -323,7 +329,7 @@ def merge_download_rows(
     merged: dict[tuple[object, ...], tuple[RowRung, DownloadRow]] = {}
     known_video_ids: dict[tuple[object, ...], str] = {}
     for rung, row in candidates:
-        key = _key(row.track_id, row.variant_key, row.external_video_id)
+        key = row_key(row)
         if row.external_video_id is not None:
             known_video_ids.setdefault(key, row.external_video_id)
         current = merged.get(key)
@@ -397,4 +403,4 @@ def _order_by_projection(rows: list[DownloadRow]) -> list[DownloadRow]:
 def row_key(row: DownloadRow) -> tuple[object, ...]:
     """La clave con la que `merge_download_rows` identifica una fila; el hub de
     tiempo real compara filas por ella (M19 S8b)."""
-    return _key(row.track_id, row.variant_key, row.external_video_id)
+    return _key(row.track_id, row.variant_key, row.external_video_id, row.resolution_id)

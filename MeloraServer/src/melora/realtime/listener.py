@@ -31,6 +31,7 @@ from melora.media.artwork_interest import ArtworkInterest
 from melora.media.artwork_notify import ARTWORK_CHANNEL
 from melora.media.artwork_refs import ArtworkRef
 from melora.media.artwork_states import WireArtworkState
+from melora.library.playlist_import_notify import IMPORTS_CHANNEL
 from melora.platform.config import Settings
 
 logger = logging.getLogger(__name__)
@@ -40,6 +41,11 @@ ARTWORK_BATCH_SECONDS = 0.25
 # Cota de ids pendientes entre dos relecturas; el resto se descarta y lo
 # recupera el cliente por la renovación (R-M4).
 MAX_PENDING_ARTWORK_IDS = 5000
+# Ventana de agrupación de avisos de importaciones (spec m20 §1.9: como mucho un evento cada
+# 2 s por importación) y cota de pares pendientes entre dos relecturas.
+IMPORT_BATCH_SECONDS = 2.0
+MAX_PENDING_IMPORTS = 1000
+MAX_IMPORT_PAYLOAD_BYTES = 200
 _CANONICAL_UUID_LENGTH = 36
 
 DOWNLOADS_CHANNEL = "melora_downloads"
@@ -63,6 +69,7 @@ CLOSE_TIMEOUT_SECONDS = 5.0
 _INVALID_LOG_INTERVAL_SECONDS = 60.0
 
 _PROGRESS_KEYS = frozenset({"j", "a", "s", "b", "t", "p", "v"})
+_IMPORT_KEYS = frozenset({"user_id", "import_id"})
 
 
 @dataclass(frozen=True)
@@ -88,6 +95,51 @@ class ArtworkChange:
     artwork_id: uuid.UUID
     state: WireArtworkState
     blurhash: str | None
+
+
+@dataclass(frozen=True)
+class ImportChange:
+    """Una importación releída de la base, ya con su dueño comprobado."""
+
+    user_id: uuid.UUID
+    import_id: uuid.UUID
+    playlist_id: uuid.UUID | None
+    state: str
+
+
+def _canonical_uuid(value: object) -> uuid.UUID | None:
+    if type(value) is not str or len(value) != _CANONICAL_UUID_LENGTH:
+        return None
+    try:
+        parsed = uuid.UUID(value)
+    except ValueError:
+        return None
+    return parsed if str(parsed) == value else None
+
+
+def parse_import_payload(payload: object) -> tuple[uuid.UUID, uuid.UUID] | None:
+    """`(user_id, import_id)` de un aviso de `melora_imports`, o `None`.
+
+    No se confía en él: sólo decide qué importaciones releer, y la relectura exige que el
+    par coincida en la base.
+    """
+    if type(payload) is not str or len(payload) > MAX_IMPORT_PAYLOAD_BYTES:
+        return None
+    try:
+        decoded = json.loads(
+            payload,
+            object_pairs_hook=_reject_duplicate_keys,
+            parse_constant=_reject_constant,
+        )
+    except (ValueError, RecursionError):
+        return None
+    if type(decoded) is not dict or decoded.keys() != _IMPORT_KEYS:
+        return None
+    user_id = _canonical_uuid(decoded["user_id"])
+    import_id = _canonical_uuid(decoded["import_id"])
+    if user_id is None or import_id is None:
+        return None
+    return user_id, import_id
 
 
 def parse_artwork_payload(payload: object) -> uuid.UUID | None:
@@ -235,6 +287,13 @@ class RealtimeListener:
         read_artwork_aliases: Callable[[list[uuid.UUID], int], Awaitable[list[uuid.UUID]]]
         | None = None,
         artwork_interest: ArtworkInterest | None = None,
+        read_imports: Callable[
+            [list[tuple[uuid.UUID, uuid.UUID]]], Awaitable[list[ImportChange]]
+        ]
+        | None = None,
+        on_import_changes: Callable[[list[ImportChange]], None] | None = None,
+        import_batch_seconds: float = IMPORT_BATCH_SECONDS,
+        import_sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
     ) -> None:
         """`read_artwork_aliases` y `artwork_interest` van juntos: sin los dos no se expande."""
         self._read_artwork = read_artwork
@@ -244,6 +303,12 @@ class RealtimeListener:
         self._artwork_batch_seconds = artwork_batch_seconds
         self._artwork_sleep = artwork_sleep
         self._pending_artwork_ids: dict[uuid.UUID, None] = {}
+        self._read_imports = read_imports
+        self._on_import_changes = on_import_changes
+        self._import_batch_seconds = import_batch_seconds
+        self._import_sleep = import_sleep
+        self._pending_imports: dict[tuple[uuid.UUID, uuid.UUID], None] = {}
+        self._import_wakeup = asyncio.Event()
         self._artwork_wakeup = asyncio.Event()
         self._ping_interval_seconds = ping_interval_seconds
         self._ping_timeout_seconds = ping_timeout_seconds
@@ -260,17 +325,62 @@ class RealtimeListener:
         """Donde S11b recibe las carátulas releídas. Sin destino no se relee nada."""
         self._on_artwork_changes = on_artwork_changes
 
+    def set_import_sink(self, on_import_changes: Callable[[list[ImportChange]], None]) -> None:
+        """Donde el hub recibe las importaciones releídas. Sin destino no se relee nada."""
+        self._on_import_changes = on_import_changes
+
     async def run(self) -> None:
         """Escucha hasta que se cancele la tarea."""
-        flusher = None
+        flushers = []
         if self._read_artwork is not None:
-            flusher = asyncio.create_task(self._flush_artwork_loop(), name="artwork-flusher")
+            flushers.append(
+                asyncio.create_task(self._flush_artwork_loop(), name="artwork-flusher")
+            )
+        if self._read_imports is not None:
+            flushers.append(asyncio.create_task(self._flush_import_loop(), name="import-flusher"))
         try:
             await self._run_connection_loop()
         finally:
-            if flusher is not None:
+            for flusher in flushers:
                 flusher.cancel()
-                await asyncio.gather(flusher, return_exceptions=True)
+            await asyncio.gather(*flushers, return_exceptions=True)
+
+    async def _flush_import_loop(self) -> None:
+        while True:
+            await self._import_wakeup.wait()
+            self._import_wakeup.clear()
+            # Como con las carátulas: la ventana se espera antes de tomar el lote.
+            await self._import_sleep(self._import_batch_seconds)
+            await self._flush_import_batch()
+
+    async def _flush_import_batch(self) -> None:
+        batch = list(self._pending_imports)
+        self._pending_imports.clear()
+        sink = self._on_import_changes
+        if not batch or sink is None or self._read_imports is None:
+            return
+        try:
+            changes = await self._read_imports(batch)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            # Se descarta el lote: el cliente relee al reconectar (`hello`).
+            logger.warning("No se pudo releer un lote de importaciones (%s)", type(exc).__name__)
+            return
+        if changes:
+            self._call(lambda: sink(changes), "on_import_changes")
+
+    def _on_import_message(
+        self, _connection: object, _pid: int, _channel: str, payload: str
+    ) -> None:
+        pair = parse_import_payload(payload)
+        if pair is None or (
+            len(self._pending_imports) >= MAX_PENDING_IMPORTS and pair not in self._pending_imports
+        ):
+            self._log_invalid(IMPORTS_CHANNEL)
+            return
+        self._pending_imports[pair] = None
+        self._import_wakeup.set()
 
     async def _flush_artwork_loop(self) -> None:
         while True:
@@ -366,6 +476,8 @@ class RealtimeListener:
                 await connection.add_listener(PROGRESS_CHANNEL, self._on_progress_message)
                 if self._read_artwork is not None:
                     await connection.add_listener(ARTWORK_CHANNEL, self._on_artwork_message)
+                if self._read_imports is not None:
+                    await connection.add_listener(IMPORTS_CHANNEL, self._on_import_message)
             except asyncio.CancelledError:
                 await self._close(connection)
                 raise

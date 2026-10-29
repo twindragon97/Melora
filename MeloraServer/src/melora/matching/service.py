@@ -86,6 +86,7 @@ from melora.catalog.search_result_materialization import (
 )
 from melora.media.artwork_store import ArtworkStore
 from melora.data.versioned_read import versioned_read
+from melora.library.playlist_import_notify import notify_imports_of_resolution
 from melora.matching import store
 from melora.catalog.artist_identity import record_youtube_music_ref_if_absent
 from melora.matching.models import (
@@ -656,6 +657,7 @@ class ResolutionService:
                         mapped_resolution_id=mapped_resolution_id,
                         track_id=track_id,
                     )
+                    await notify_imports_of_resolution(connection, resolution_id)
                     await self._request_import_downloads(
                         connection, targets, track_id=track_id, user_id=opened.user_id
                     )
@@ -710,6 +712,9 @@ class ResolutionService:
                 if written < 0:
                     # Otro camino lo resolvió mientras se buscaba: nada de lo hecho vale.
                     raise _Superseded
+                if resolution.state is not ResolutionState.TRANSIENT_FAILURE:
+                    # Un fallo transitorio no cambia nada que se vea en la importación.
+                    await notify_imports_of_resolution(connection, resolution_id)
                 if track_id is not None:
                     # La clave 5 ya está tomada: `plan` sólo existe si `track_id` se materializó.
                     await self._request_import_downloads(

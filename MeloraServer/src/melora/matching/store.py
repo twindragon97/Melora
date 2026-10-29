@@ -580,11 +580,16 @@ async def read_dossier(
 
 @dataclass(frozen=True, slots=True)
 class OpenPick:
-    """Un pick de identidad abierto que este usuario pidió sobre una pista."""
+    """Un pick abierto de este usuario: de identidad sobre una pista, o de importación sin pista.
 
-    track_id: uuid.UUID
-    variant_key: str
+    Un pick de importación (M20 [DM-9]) no tiene `track_id` ni `variant_key`; lleva el
+    `display_snapshot` de su expediente (`target_*`). Uno de identidad lo deja en `None`.
+    """
+
+    track_id: uuid.UUID | None
+    variant_key: str | None
     resolution_id: uuid.UUID
+    display_snapshot: dict[str, object] | None = None
 
 
 _LIST_OWN_OPEN_PICKS_SQL = text(
@@ -593,6 +598,38 @@ _LIST_OWN_OPEN_PICKS_SQL = text(
     "WHERE r.requested_by_user_id = :user_id AND r.state = :pending "
     "ORDER BY r.track_id, r.id"
 )
+
+# Picks de importación: expedientes sin pista que aún tienen una fila vacía en una playlist
+# viva del propio usuario. Sin `DISTINCT ON`: cada expediente es un pick (varios `NULL` no se
+# funden).
+_LIST_OWN_IMPORT_PICKS_SQL = text(
+    "SELECT r.id AS resolution_id, r.target_title, r.target_artists, r.target_duration_s "
+    "FROM match_resolution r "
+    "WHERE r.requested_by_user_id = :user_id AND r.state = :pending "
+    "AND r.track_id IS NULL AND r.request_kind = 'import' "
+    "AND EXISTS (SELECT 1 FROM playlist_item i JOIN playlist p ON p.id = i.playlist_id "
+    "            WHERE i.resolution_id = r.id AND i.track_id IS NULL "
+    "            AND p.user_id = :user_id AND p.deleted_at IS NULL) "
+    "ORDER BY r.created_at, r.id"
+)
+
+_MILLISECONDS_PER_SECOND = 1000
+
+
+def _import_display_snapshot(row) -> dict[str, object]:
+    """Misma forma que el `display_snapshot` de una fila interna (`title`, `artists` como
+    nombres, `duration` en ms, `thumbnail`); sale del expediente, no de Spotify."""
+    artists = json.loads(row.target_artists) if isinstance(row.target_artists, str) else row.target_artists
+    if not isinstance(artists, list):
+        artists = []
+    return {
+        "title": row.target_title,
+        "artists": [name for name in artists if isinstance(name, str)],
+        "duration": None
+        if row.target_duration_s is None
+        else row.target_duration_s * _MILLISECONDS_PER_SECOND,
+        "thumbnail": None,
+    }
 
 
 async def list_own_open_picks(
@@ -605,12 +642,26 @@ async def list_own_open_picks(
         _LIST_OWN_OPEN_PICKS_SQL,
         {"user_id": user_id, "pending": ResolutionState.NEEDS_CHOICE.value},
     )
-    return [
+    picks = [
         OpenPick(
             track_id=row.track_id, variant_key=row.variant_key, resolution_id=row.resolution_id
         )
         for row in rows
     ]
+    import_rows = await connection.execute(
+        _LIST_OWN_IMPORT_PICKS_SQL,
+        {"user_id": user_id, "pending": ResolutionState.NEEDS_CHOICE.value},
+    )
+    picks.extend(
+        OpenPick(
+            track_id=None,
+            variant_key=None,
+            resolution_id=row.resolution_id,
+            display_snapshot=_import_display_snapshot(row),
+        )
+        for row in import_rows
+    )
+    return picks
 
 
 _SELECT_PENDING_TRACK_IDS_SQL = text(
