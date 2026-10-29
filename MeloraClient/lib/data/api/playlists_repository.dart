@@ -26,6 +26,8 @@ class PlaylistSummary {
     required this.updatedAt,
     required this.revision,
     this.artworkTiles = const <ServerArtwork>[],
+    this.unresolvedCount = 0,
+    this.origin,
   });
 
   factory PlaylistSummary.fromJson(Map<String, dynamic> json) {
@@ -38,6 +40,8 @@ class PlaylistSummary {
       updatedAt: DateTime.parse(_string(json, 'updated_at')).toUtc(),
       revision: _int(json, 'revision'),
       artworkTiles: parsePlaylistArtworkTiles(json['artwork_tiles']),
+      unresolvedCount: _optionalCount(json, 'unresolved_count'),
+      origin: PlaylistOrigin.tryParse(json['origin']),
     );
   }
 
@@ -52,6 +56,14 @@ class PlaylistSummary {
   /// Carátulas de las teselas del mosaico: 0, 1 o 4 (m28 §1). Quien recibe el
   /// resumen las funde en el `ArtworkStore` (`artworksOfPlaylistSummaries`).
   final List<ServerArtwork> artworkTiles;
+
+  /// Filas sin pista (importación de Spotify, m20 §1.5 [DM-2]); `trackCount`
+  /// no las cuenta. 0 si el servidor no emite la clave.
+  final int unresolvedCount;
+
+  /// De dónde se copió la playlist; `null` si es propia o el servidor no lo
+  /// emite.
+  final PlaylistOrigin? origin;
 
   PlaylistSummary copyWith({
     int? trackCount,
@@ -68,8 +80,142 @@ class PlaylistSummary {
       updatedAt: updatedAt,
       revision: revision ?? this.revision,
       artworkTiles: artworkTiles,
+      unresolvedCount: unresolvedCount,
+      origin: origin,
     );
   }
+}
+
+/// `origin` de una playlist importada (m20 §1.5). Sólo se conoce `provider`
+/// como texto: un proveedor nuevo no rompe el parseo.
+class PlaylistOrigin {
+  const PlaylistOrigin({
+    required this.provider,
+    required this.url,
+    required this.importedAt,
+  });
+
+  /// `null` si no es objeto o le falta algún campo (tolerante: el origen es
+  /// decoración, no debe tirar el resumen).
+  static PlaylistOrigin? tryParse(Object? raw) {
+    if (raw is! Map<String, dynamic>) {
+      return null;
+    }
+    final Object? provider = raw['provider'];
+    final Object? url = raw['url'];
+    final Object? importedAt = raw['imported_at'];
+    final DateTime? parsedAt = importedAt is String
+        ? DateTime.tryParse(importedAt)?.toUtc()
+        : null;
+    if (provider is! String || url is! String || parsedAt == null) {
+      return null;
+    }
+    return PlaylistOrigin(provider: provider, url: url, importedAt: parsedAt);
+  }
+
+  final String provider;
+  final String url;
+  final DateTime importedAt;
+}
+
+/// Estado de una fila sin pista (m20 §1.5).
+enum UnresolvedStatus {
+  pending,
+  needsPick,
+
+  /// También lo que el cliente no reconoce: es el estado terminal inocuo.
+  notFound;
+
+  static UnresolvedStatus fromWire(Object? wire) => switch (wire) {
+    'pending' => UnresolvedStatus.pending,
+    'needs_pick' => UnresolvedStatus.needsPick,
+    _ => UnresolvedStatus.notFound,
+  };
+}
+
+/// Una fila de `unresolved_items`: posición de Spotify sin pista en el
+/// servidor. Sin carátula (m20 §1.5).
+class UnresolvedPlaylistItem {
+  const UnresolvedPlaylistItem({
+    required this.itemId,
+    required this.addedAt,
+    required this.position,
+    required this.resolutionId,
+    required this.status,
+    required this.title,
+    required this.artists,
+    this.album,
+    this.durationMs,
+  });
+
+  factory UnresolvedPlaylistItem.fromJson(Map<String, dynamic> json) {
+    final Object? rawArtists = json['artists'];
+    final Object? durationMs = json['duration_ms'];
+    return UnresolvedPlaylistItem(
+      itemId: _string(json, 'item_id'),
+      addedAt: DateTime.parse(_string(json, 'added_at')).toUtc(),
+      position: _int(json, 'position'),
+      resolutionId: _string(json, 'resolution_id'),
+      status: UnresolvedStatus.fromWire(json['status']),
+      title: _string(json, 'title'),
+      artists: rawArtists is List<dynamic>
+          ? <String>[
+              for (final Object? artist in rawArtists)
+                if (artist is String) artist,
+            ]
+          : const <String>[],
+      album: _optionalString(json, 'album'),
+      durationMs: durationMs is int ? durationMs : null,
+    );
+  }
+
+  final String itemId;
+  final DateTime addedAt;
+
+  /// 1-based, mismo espacio que `TrackListItemResponse.position`.
+  final int position;
+  final String resolutionId;
+  final UnresolvedStatus status;
+  final String title;
+  final List<String> artists;
+  final String? album;
+  final int? durationMs;
+}
+
+/// `active_import` del detalle: la importación que aún llena la playlist.
+class ActivePlaylistImport {
+  const ActivePlaylistImport({
+    required this.id,
+    required this.state,
+    required this.pending,
+    this.total,
+  });
+
+  static ActivePlaylistImport? tryParse(Object? raw) {
+    if (raw is! Map<String, dynamic>) {
+      return null;
+    }
+    final Object? id = raw['id'];
+    final Object? state = raw['state'];
+    if (id is! String || state is! String) {
+      return null;
+    }
+    final Object? pending = raw['pending'];
+    final Object? total = raw['total'];
+    return ActivePlaylistImport(
+      id: id,
+      state: state,
+      pending: pending is int ? pending : 0,
+      total: total is int ? total : null,
+    );
+  }
+
+  final String id;
+
+  /// `reading` o `resolving`, tal cual el cable.
+  final String state;
+  final int pending;
+  final int? total;
 }
 
 /// Un ítem del detalle: la envoltura `{item_id, added_at, row}`.
@@ -93,11 +239,20 @@ class PlaylistDetail {
     this.activeBulk,
     this.downloadSummary,
     this.supportsBulkDownload = false,
+    this.unresolvedItems = const <UnresolvedPlaylistItem>[],
+    this.activeImport,
   });
 
   final PlaylistSummary summary;
   final int totalDurationMs;
   final List<PlaylistEntry> items;
+
+  /// Filas sin pista, clave aparte de [items] (m20 [DM-1]); vacía si el
+  /// servidor no la emite.
+  final List<UnresolvedPlaylistItem> unresolvedItems;
+
+  /// Importación en curso que sigue llenando la playlist, si la hay.
+  final ActivePlaylistImport? activeImport;
 
   /// `active_bulk` y `download_summary` de M14 §4; `null` si el servidor no
   /// los emite.
@@ -120,6 +275,8 @@ class PlaylistDetail {
       activeBulk: activeBulk,
       downloadSummary: downloadSummary,
       supportsBulkDownload: supportsBulkDownload,
+      unresolvedItems: unresolvedItems,
+      activeImport: activeImport,
     );
   }
 }
@@ -300,6 +457,8 @@ class DioPlaylistsRepository implements PlaylistsRepository {
             body['download_summary'],
           ),
           supportsBulkDownload: _supportsBulkDownload(body),
+          unresolvedItems: _unresolvedItems(body['unresolved_items']),
+          activeImport: ActivePlaylistImport.tryParse(body['active_import']),
         );
       },
     );
@@ -571,6 +730,23 @@ int _int(Map<String, dynamic> json, String key) {
     throw FormatException('Playlists: falta $key');
   }
   return value;
+}
+
+int _optionalCount(Map<String, dynamic> json, String key) {
+  final Object? value = json[key];
+  return value is int ? value : 0;
+}
+
+/// Ausente o no lista ⇒ vacía. Una fila malformada tira el detalle como las
+/// demás (misma política que `items`): mejor un fallo visible que huecos mudos.
+List<UnresolvedPlaylistItem> _unresolvedItems(Object? raw) {
+  if (raw is! List<dynamic>) {
+    return const <UnresolvedPlaylistItem>[];
+  }
+  return <UnresolvedPlaylistItem>[
+    for (final Object? entry in raw)
+      UnresolvedPlaylistItem.fromJson(_map(entry, 'fila sin resolver')),
+  ];
 }
 
 final Provider<PlaylistsRepository> playlistsRepositoryProvider =

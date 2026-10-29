@@ -37,7 +37,7 @@ Decisiones de esta spec:
   más sin beneficio medido. Si el orquestador prefiere el `worker`, el cambio es sólo dónde se arranca `run_forever`;
   el resto de la spec no cambia.
 - **[DM-4] Progreso en tiempo real = aviso, no datos:** evento SSE nuevo `playlist_import.changed` con
-  `{import_id, playlist_id, state}`; el cliente relee `GET /me/playlist-imports/{id}`. El cliente instalado
+  `{import_id, playlist_id, state}`; el cliente relee `GET /me/spotify-imports/{id}`. El cliente instalado
   descarta eventos desconocidos (`realtime_events.dart:209-210`, `default: return null`), así que es aditivo seguro.
 - **[DM-5] Vista previa sin portada de Spotify:** la vista previa pinta el degradado con iniciales de M28 caso 0
   (lo que la playlist mostrará hasta tener carátulas). D-30 pide «portada» y D-283.4 prohíbe bajar la de Spotify;
@@ -482,3 +482,15 @@ reconstruir `api` + `worker`.
 
 Volver a sincronizar (D-283.2, residuo `open-questions.md:1029`); sync automática; API oficial de Spotify; import
 CSV/M3U; check de salud previo del proveedor (spec de integración §5) — mejora, no bloqueante.
+
+## 9. Precisiones del contrato (tras C2, 2026-10-29)
+
+Cerradas por el orquestador sobre las ambigüedades que encontró C2; el servidor (S4-S8) las cumple tal cual:
+1. **Una sola raíz de rutas:** `/me/spotify-imports…`. [DM-4] relee `GET /me/spotify-imports/{id}` (corregido en §0).
+2. `GET /me/spotify-imports?active=true` ⇒ `200 {"items": [ … ]}`, como las listas de playlists.
+3. Los campos propios de un error (`already_imported`, `kind` de `wrong_kind`) van **en la raíz** del `problem+json`
+   vía `extra` de `problem_response` (ADR-0011 §2), no anidados.
+4. Tope diario agotado en el enlace de canción ⇒ `429 spotify_import.daily_limit` (código propio, con
+   `retry_after_s`). Un 429 o 422 sin código conocido lo trata el cliente como genérico.
+5. `outcome: "open"` de §1.7 lleva en `row` **exactamente** la forma de `TrackListItemResponse` del cliente (incluidos
+   `item_id` y `position`; en este contexto `item_id = null`, `position = 0`), para reutilizar su parser. S8 lo prueba.

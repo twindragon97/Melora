@@ -12,6 +12,7 @@ import 'history_repository.dart';
 import 'library_saves_repository.dart';
 import 'playlists_repository.dart';
 import 'search_responses.dart';
+import 'spotify_imports_repository.dart';
 
 List<ServerArtwork> _present(Iterable<ServerArtwork?> candidates) =>
     <ServerArtwork>[
@@ -136,3 +137,7 @@ List<ServerArtwork> artworksOfAlbumPage(AlbumPage page) => <ServerArtwork>[
   ..._present(<ServerArtwork?>[page.album?.artwork]),
   ..._artworksOfPageTracks(page.items),
 ];
+
+List<ServerArtwork> artworksOfSpotifyAlbumCandidates(
+  Iterable<SpotifyAlbumCandidate> candidates,
+) => _present(candidates.map((SpotifyAlbumCandidate c) => c.artwork));
