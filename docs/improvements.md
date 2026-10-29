@@ -1582,3 +1582,9 @@ Informe: `docs/quality/m20-review-audit.md` (tres rondas).
 9. **Plaza del tope diario si se cancela `resolve_queued` a mitad** (auditoría H3).
 10. Menores de servidor de la primera ronda: nombre de constante invertido, métricas de lectura, log si
     `insert_bulk` devuelve `None`, carátulas huérfanas (S-N6..N9).
+11. **Mensaje para enlaces de Spotify de tipo no soportado** (prueba del owner, 2026-10-29): un enlace de episodio
+    (`open.spotify.com/episode/…`) sale como «That does not look like a Spotify link», que no es cierto: es de Spotify
+    pero no se importa. Distinguir «no es de Spotify» de «este tipo (episodio, podcast, artista) no se puede
+    importar».
+12. **`_classify` decide por `uri` antes que por `__typename`** (pruebas de F0): un ítem con `__typename` raro y `uri`
+    de pista se trata como pista. Inofensivo hoy; valorar exigir las dos señales.
