@@ -249,7 +249,7 @@ async def test_confirmar_con_error_14_y_pendiente_de_mas_de_5_min_aplaza_30_s(st
     await stack.start(header)
     async with stack.engine.begin() as connection:
         await connection.execute(
-            text("UPDATE lastfm_link_pending SET expires_at = now() + interval '54 minutes' WHERE user_id = :u"),
+            text("UPDATE lastfm_link_pending SET created_at = now() - interval '6 minutes', expires_at = now() + interval '54 minutes' WHERE user_id = :u"),
             {"u": user_id},
         )
     stack.gateway.error = LastFmError(LastFmErrorKind.NOT_YET_AUTHORIZED, 14)

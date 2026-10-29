@@ -97,9 +97,9 @@ _LIVE_PENDING_USER_BY_TOKEN_HASH = text(
 )
 _LOCK_LIVE_PENDING = text(
     "SELECT token_ciphertext, token_key_version, "
-    # La tabla no guarda `created_at`: la antigüedad sale de `expires_at` (= creación + TTL), con el
+    # La antigüedad sale de `created_at` (que `_REPLACE_PENDING` reinicia al reemplazar), con el
     # reloj de la base, el mismo que fija `next_poll_at`.
-    "(CAST(:ttl AS integer) - EXTRACT(EPOCH FROM (expires_at - now())))::float8 AS age_seconds "
+    "EXTRACT(EPOCH FROM (now() - created_at))::float8 AS age_seconds "
     "FROM lastfm_link_pending "
     "WHERE user_id = :user_id AND outcome IS NULL AND expires_at > now() "
     "FOR UPDATE SKIP LOCKED"
@@ -348,9 +348,7 @@ class LastFmLinkStore:
                 yield PendingTurn(connection, user_id, session_id, AttendStatus.NO_PENDING)
                 return
             locked = (
-                await connection.execute(
-                    _LOCK_LIVE_PENDING, {"user_id": user_id, "ttl": PENDING_TTL_SECONDS}
-                )
+                await connection.execute(_LOCK_LIVE_PENDING, {"user_id": user_id})
             ).mappings().first()
             if locked is None:
                 yield PendingTurn(connection, user_id, session_id, AttendStatus.BUSY)
