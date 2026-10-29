@@ -71,3 +71,15 @@ aislamiento multiusuario correcto; 0042/0043 con mínimo privilegio; topes [DM-1
 - **Auditoría, segunda ronda (`5c927a04..bde1b5ef`): PASS.** Sin vulnerabilidades. H1 (oráculo de existencia agregado en
   `/track`) aceptado y documentado en spec §9.9; H2 (descarga por expediente compartido) aceptado y con re-comprobación
   del permiso en SF6 (spec §9.10); H3 (plaza del tope diario si se cancela a mitad) a `improvements.md`.
+
+## Cierre: re-revisión final y auditoría de SF6
+
+- **Re-revisión final de CF7, CF8 y SF6: PASS.** CF7 contrastado con todos los constructores de fila del servidor; CF8
+  correcto en el caso normal (comentario corregido en `1a6fa1c3`: no cubre el peor caso con Spotify limitando);
+  SF6 en la transacción correcta y sin romper elección ni resolución. Menores a `improvements.md` §35.
+- **Auditoría de SF6: PASS.** El permiso mirado es el del dueño de la importación; ningún camino a
+  `request_resolved_downloads` se salta la guarda; falla cerrado; ventana TOCTOU de milisegundos, la misma que el
+  drenador (informativa).
+
+Estado: todos los hallazgos bloqueantes y menores de las tres rondas están arreglados o decididos; los restos, en
+`improvements.md` §34 y §35.
