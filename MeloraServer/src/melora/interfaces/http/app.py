@@ -90,6 +90,7 @@ from melora.interfaces.http.routes.library import (
 )
 from melora.interfaces.http.routes.listens import build_listens_router
 from melora.interfaces.http.routes.history import build_history_router
+from melora.interfaces.http.routes.lastfm_recent import build_lastfm_recent_router
 from melora.interfaces.http.routes.playlists import (
     PLAYLIST_WRITE_BODY_LIMIT_BYTES,
     PLAYLISTS_PATH,
@@ -790,6 +791,10 @@ def create_app(
         )
     )
     app.include_router(build_recent_searches_router(app_engine))
+    # M22 S12b: aquí y no junto a la ruta de vínculo porque compone filas con `artwork_serving`.
+    app.include_router(
+        build_lastfm_recent_router(app_engine, permission_store, artwork=artwork_serving)
+    )
     # M8 S4.
     app.include_router(
         build_history_router(app_engine, permission_store, artwork=artwork_serving)
