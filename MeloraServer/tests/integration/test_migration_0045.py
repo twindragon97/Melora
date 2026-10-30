@@ -17,6 +17,7 @@ from sqlalchemy.pool import NullPool
 from melora.data.migrate import apply_migrations, downgrade_to
 from melora.data.schema_version import code_head_revision
 from melora.platform.config import Settings
+from tests.integration.seed_playback import insertar_pista
 from tests.integration.test_migrations import _alembic_version, _table_exists
 
 PREVIOUS = "0044_lastfm_link"
@@ -87,6 +88,7 @@ async def test_0045_tablas_checks_cascada_y_downgrade(test_db_env: Settings) -> 
     async with engine.begin() as connection:
         user = await _new_user(connection)
         other = await _new_user(connection)
+    seeded_track = None
     try:
         # La fila única de la instancia la siembra la migración.
         async with engine.begin() as connection:
@@ -156,28 +158,28 @@ async def test_0045_tablas_checks_cascada_y_downgrade(test_db_env: Settings) -> 
                 await _insert_outbox(connection, other, duration=0)
 
         # La cola de loves: `unlove` sin nombres, `love` con ellos.
+        # Se siembra una pista propia: sin ella la comprobación se saltaba en silencio si
+        # `melora_ci` estaba vacía (T-a de M22).
         async with engine.begin() as connection:
-            track_id = (
-                await connection.execute(text("SELECT id FROM track LIMIT 1"))
-            ).scalar_one_or_none()
-        if track_id is not None:
+            track_id = await insertar_pista(connection)
+        seeded_track = track_id
+        async with engine.begin() as connection:
+            await connection.execute(
+                text(
+                    "INSERT INTO lastfm_love_queue (user_id, track_id, action) "
+                    "VALUES (:u, :t, 'unlove')"
+                ),
+                {"u": user, "t": track_id},
+            )
+        with pytest.raises(IntegrityError, match="ck_lastfm_love_queue_names_match_action"):
             async with engine.begin() as connection:
                 await connection.execute(
                     text(
                         "INSERT INTO lastfm_love_queue (user_id, track_id, action) "
-                        "VALUES (:u, :t, 'unlove')"
+                        "VALUES (:u, :t, 'love')"
                     ),
-                    {"u": user, "t": track_id},
+                    {"u": other, "t": track_id},
                 )
-            with pytest.raises(IntegrityError, match="ck_lastfm_love_queue_names_match_action"):
-                async with engine.begin() as connection:
-                    await connection.execute(
-                        text(
-                            "INSERT INTO lastfm_love_queue (user_id, track_id, action) "
-                            "VALUES (:u, :t, 'love')"
-                        ),
-                        {"u": other, "t": track_id},
-                    )
 
         # Borrar al usuario borra sus filas, y sólo las suyas.
         async with engine.begin() as connection:
@@ -197,6 +199,14 @@ async def test_0045_tablas_checks_cascada_y_downgrade(test_db_env: Settings) -> 
         async with engine.begin() as connection:
             for user_id in (user, other):
                 await connection.execute(text("DELETE FROM app_user WHERE id = :u"), {"u": user_id})
+            if seeded_track is not None:
+                artist = (
+                    await connection.execute(
+                        text("SELECT primary_artist_id FROM track WHERE id = :t"), {"t": seeded_track}
+                    )
+                ).scalar_one()
+                await connection.execute(text("DELETE FROM track WHERE id = :t"), {"t": seeded_track})
+                await connection.execute(text("DELETE FROM artist WHERE id = :a"), {"a": artist})
         await engine.dispose()
     assert await _alembic_version(test_db_env) == code_head_revision()
 

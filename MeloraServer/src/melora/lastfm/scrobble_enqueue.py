@@ -23,11 +23,11 @@ _SELECT_LINK_FOR_SHARE = text(
     "SELECT linked_at FROM lastfm_link WHERE user_id = :user_id FOR SHARE"
 )
 # Título visible, artista principal y álbum de la fila o ninguno (D-293.15). El álbum se
-# elige igual que `matching/target_source.py`, de forma determinista.
+# elige igual que `interfaces/http/local_track_metadata.py`, que es lo que pintan las filas.
 _SELECT_NAMES = text(
     "SELECT t.title, ar.name AS artist, ("
     "SELECT al.title FROM album_track at2 JOIN album al ON al.id = at2.album_id "
-    "WHERE at2.track_id = t.id ORDER BY at2.disc_no, at2.track_no, al.title LIMIT 1"
+    "WHERE at2.track_id = t.id ORDER BY al.release_date ASC NULLS LAST, al.id ASC LIMIT 1"
     ") AS album "
     "FROM track t JOIN artist ar ON ar.id = t.primary_artist_id WHERE t.id = :track_id"
 )
