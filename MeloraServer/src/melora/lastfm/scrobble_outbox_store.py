@@ -44,9 +44,12 @@ _NEXT_USER_WITH_TURN = text(
     "     ORDER BY o.timestamp_utc, o.id LIMIT 1) <= now() "
     "ORDER BY (l.user_id <= :after), l.user_id LIMIT 1"
 )
+# Excluye a otro worker durante el reclamo: con `FOR SHARE` los dos veían «sin `sending`» y el segundo
+# reclamaba las filas 51-100, dos lotes en vuelo (DM-12). `SKIP LOCKED`: quien no lo consigue pierde
+# este turno, igual que si encolar tuviera la fila en ese instante.
 _LOCK_LINK = text(
     "SELECT linked_at, session_key_ciphertext, session_key_key_version, now() AS claim "
-    "FROM lastfm_link WHERE user_id = :user_id AND status = 'linked' FOR SHARE"
+    "FROM lastfm_link WHERE user_id = :user_id AND status = 'linked' FOR NO KEY UPDATE SKIP LOCKED"
 )
 _HAS_SENDING = text("SELECT 1 FROM scrobble_outbox WHERE user_id = :user_id AND state = 'sending' LIMIT 1")
 _DROP_EXPIRED = text(
