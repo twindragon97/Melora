@@ -104,3 +104,9 @@ HTTP 200 con **cuerpo `{}`**. No es un error.
 6. **Love y unlove:** éxito es HTTP 200 sin error, con cuerpo `{}`; no hay nada que guardar. Repetirlos es inocuo en lo
    medido, así que la cola puede reintentar.
 7. **`unlove` de lo nunca amado es inocuo,** pero D-294.1 sigue vigente: el riesgo era borrar un love hecho en Last.fm.
+
+### M11 · `track.unlove` de la pista de M9
+
+HTTP 200 con cuerpo `{}`. El corazón de prueba queda retirado. Sin medir aún: M14 (sesión revocada), para el final del
+milestone porque obliga a revincular; M13 (título y artista reales), con las escuchas normales; M12 (reenvío idéntico) no
+se ejecuta porque D-293.3 no depende de él.
