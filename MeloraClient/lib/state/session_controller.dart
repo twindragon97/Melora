@@ -1246,7 +1246,10 @@ class SessionController extends Notifier<SessionState>
             ?.cancelPendingWrites();
       }
     } catch (error) {
-      debugPrint('SessionController: no se pudieron cancelar escrituras: $error');
+      debugPrint(
+        'SessionController: no se pudieron cancelar escrituras: '
+        '${error.runtimeType}',
+      );
     }
   }
 

@@ -1657,3 +1657,7 @@ También, de M22: tope de `pending` por usuario en `scrobble_outbox`.
   completar otro login durante el borrado; expulsaría a B, sin cruzar datos.
 - **`onSessionEnded` no avisa con `retained`,** y `RevokeSessionsFailure` no distingue un 401 de un fallo de red.
 - **`artwork_end_to_end_test`:** inestable sin causa conocida. Si vuelve a fallar, guardar la salida completa.
+- **Las pruebas de CF-18 no ven si se cancelan las escrituras:** comprueban que el cierre termina. Si alguien vuelve a leer con `ref` dentro del
+  `try`, el `catch` se traga el error en debug y siguen en verde. Falta una prueba con una escritura en vuelo.
+- **«Change server» con el servidor apagado:** durante unos 2 s se ve el perfil sin nombre ni filas de servidor antes de ir a la conexión.
+  Medido en el emulador. Es una espera que parece un fallo (`ui-feedback.md`, punto 4).

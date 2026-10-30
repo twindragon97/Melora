@@ -28,7 +28,7 @@ En el móvil hace falta la app nueva (`flutter run`).
 
 ## Medido por mí
 
-- **App:** 3456 pruebas y análisis limpio. Incluye pruebas de punta a punta con el controlador, el interceptor y el repositorio reales:
+- **App:** 3458 pruebas y análisis limpio. Incluye pruebas de punta a punta con el controlador, el interceptor y el repositorio reales:
   tres peticiones con el token caducado hacen un solo refresco, y en el registro completo ningún token de una cuenta llega al servidor
   de la otra.
 - **Servidor:** sin cambios.

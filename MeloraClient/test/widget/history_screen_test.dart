@@ -87,8 +87,10 @@ void main() {
         hasLoaded: true,
         entries: <HistoryEntry>[
           _entry('l-1', now),
-          _entry('l-2', now.subtract(const Duration(days: 1))),
-          _entry('l-3', now.subtract(const Duration(days: 20))),
+          // Días naturales a mediodía: restar horas cambia de fecha si hay un
+          // cambio de hora de por medio.
+          _entry('l-2', DateTime(now.year, now.month, now.day - 1, 12)),
+          _entry('l-3', DateTime(now.year, now.month, now.day - 20, 12)),
         ],
       ),
     );
