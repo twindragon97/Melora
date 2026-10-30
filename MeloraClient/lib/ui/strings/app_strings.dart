@@ -1249,6 +1249,25 @@ abstract final class AppStrings {
 
   static const String lastFmPoweredBy = 'Powered by Last.fm';
 
+  // Línea de estado de scrobbling y reintento (M22 §9.2, §9.3, §9.7).
+  static String lastFmUnconfirmed(int count) =>
+      count == 1 ? '1 scrobble unconfirmed' : '$count scrobbles unconfirmed';
+  static String lastFmDiscarded(int count) => '$count discarded';
+  static String lastFmDiscardedLabel(int count) =>
+      count == 1 ? '1 scrobble discarded' : '$count scrobbles discarded';
+  static const String lastFmRetry = 'Retry';
+  static const String lastFmRetrying = 'Retrying…';
+  static String lastFmRetryTitle(int count) =>
+      count == 1 ? 'Retry 1 scrobble?' : 'Retry $count scrobbles?';
+  static const String lastFmRetryBody =
+      'They may already be on Last.fm. Retrying could duplicate them, and '
+      "Melora can't remove duplicates.";
+  static const String lastFmRetryAnyway = 'Retry anyway';
+  static const String lastFmRetryFailed = "Couldn't retry. Try again.";
+  static String lastFmRetryQueued(int count) => count == 1
+      ? '1 scrobble queued to retry'
+      : '$count scrobbles queued to retry';
+
   // ---------------------------------------------------------------------
   // 25. Spotify import.
   // ---------------------------------------------------------------------

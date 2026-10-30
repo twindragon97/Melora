@@ -51,9 +51,18 @@ enum LastFmActionOutcome {
 }
 
 class LastFmActionResult {
-  const LastFmActionResult(this.outcome, {this.errorCode, this.failedUrl});
+  const LastFmActionResult(
+    this.outcome, {
+    this.errorCode,
+    this.failedUrl,
+    this.queuedCount,
+  });
 
   final LastFmActionOutcome outcome;
+
+  /// Sólo con `retryScrobbles` correcto: cuántos scrobbles sin confirmar había
+  /// al pedir el reintento, para anunciarlo.
+  final int? queuedCount;
 
   /// Sólo con [LastFmActionOutcome.failed].
   final LastFmErrorCode? errorCode;
@@ -272,6 +281,45 @@ class LastFmController extends Notifier<LastFmStatus> {
     return _deleteThenReload(
       (String baseUrl) => _repository.unlink(baseUrl: baseUrl),
     );
+  }
+
+  /// «Retry anyway» (M22 §2.3, §9.7). No es optimista: el recuento nuevo lo
+  /// trae la respuesta. Con `409 lastfm_auth_error` o `lastfm_not_linked` el
+  /// estado de la tarjeta está viejo y se relee.
+  Future<LastFmActionResult> retryScrobbles() async {
+    final int? generation = _beginAction();
+    if (generation == null) {
+      return _discarded;
+    }
+    try {
+      final String? userId = _userId;
+      final String? baseUrl = _baseUrl;
+      if (baseUrl == null) {
+        return _noConnection;
+      }
+      final int queuedCount = state.scrobbling?.unconfirmed ?? 0;
+      final LastFmResult<LastFmStatus> result = await _repository
+          .retryScrobbles(baseUrl: baseUrl);
+      if (!_isCurrent(generation, userId)) {
+        return _discarded;
+      }
+      switch (result) {
+        case LastFmFailure<LastFmStatus>(:final code):
+          if (code == LastFmErrorCode.authError ||
+              code == LastFmErrorCode.notLinked) {
+            await refresh();
+          }
+          return _failed(code);
+        case LastFmSuccess<LastFmStatus>(:final value):
+          _apply(value);
+          return LastFmActionResult(
+            LastFmActionOutcome.done,
+            queuedCount: queuedCount,
+          );
+      }
+    } finally {
+      _endAction(generation);
+    }
   }
 
   /// Los dos `DELETE` responden `204` sin estado: se relee para pintar lo que

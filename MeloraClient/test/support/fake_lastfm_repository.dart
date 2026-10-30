@@ -49,8 +49,11 @@ class FakeLastFmRepository implements LastFmRepository {
   Future<LastFmResult<void>> Function() onUnlink = () async =>
       const LastFmSuccess<void>(null);
 
+  Future<LastFmResult<LastFmStatus>> Function() onRetryScrobbles = () =>
+      Completer<Never>().future;
+
   /// Llamadas en orden: `status`, `startLink`, `confirmLink`, `cancelPending`,
-  /// `unlink`.
+  /// `unlink`, `retryScrobbles`.
   final List<String> calls = <String>[];
 
   @override
@@ -75,6 +78,12 @@ class FakeLastFmRepository implements LastFmRepository {
   Future<LastFmResult<void>> cancelPending({required String baseUrl}) {
     calls.add('cancelPending');
     return onCancelPending();
+  }
+
+  @override
+  Future<LastFmResult<LastFmStatus>> retryScrobbles({required String baseUrl}) {
+    calls.add('retryScrobbles');
+    return onRetryScrobbles();
   }
 
   @override

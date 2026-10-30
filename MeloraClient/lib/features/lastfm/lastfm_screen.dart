@@ -15,7 +15,11 @@
 /// movimiento reducido el indicador se queda quieto con su texto (R11).
 library;
 
+import 'dart:async';
+import 'dart:ui' show FlutterView;
+
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart' show SemanticsService;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -46,7 +50,15 @@ class LastFmScreen extends ConsumerWidget {
 }
 
 /// Qué acción de la tarjeta está en curso.
-enum _Action { connect, confirm, openAgain, cancel, disconnect, openLink }
+enum _Action {
+  connect,
+  confirm,
+  openAgain,
+  cancel,
+  disconnect,
+  openLink,
+  retryScrobbles,
+}
 
 /// Aviso persistente de la tarjeta, con su acción opcional.
 class _Notice {
@@ -137,7 +149,7 @@ class _LinkCardState extends ConsumerState<_LinkCard> {
     }
     setState(() {
       _busy = null;
-      _setNotice(_noticeFrom(result) ?? noticeFor?.call(result));
+      _setNotice(noticeFor?.call(result) ?? _noticeFrom(result));
     });
   }
 
@@ -146,6 +158,12 @@ class _LinkCardState extends ConsumerState<_LinkCard> {
   _Notice? _noticeFrom(LastFmActionResult result) {
     switch (result.outcome) {
       case LastFmActionOutcome.failed:
+        // Con estos dos el controlador ya releyó el estado y la tarjeta cambió:
+        // ese cambio es la respuesta (M22 §9.7).
+        if (result.errorCode == LastFmErrorCode.authError ||
+            result.errorCode == LastFmErrorCode.notLinked) {
+          return null;
+        }
         return _Notice(_errorText(result.errorCode), isError: true);
       case LastFmActionOutcome.urlRejected:
         return const _Notice(AppStrings.lastFmUrlRejected, isError: true);
@@ -217,6 +235,59 @@ class _LinkCardState extends ConsumerState<_LinkCard> {
           },
         ),
       ],
+    );
+  }
+
+  /// Pulsar «Retry»: la hoja abre al instante (R1). D-293.3 obliga al aviso.
+  void _confirmRetry(int count) {
+    showMeloraSheet<void>(
+      context: context,
+      title: AppStrings.lastFmRetryTitle(count),
+      subtitle: AppStrings.lastFmRetryBody,
+      cancelOnMobile: true,
+      children: <Widget>[
+        SheetRow(
+          title: AppStrings.lastFmRetryAnyway,
+          onTap: () {
+            closeMeloraSheet(context);
+            _retryScrobbles();
+          },
+        ),
+      ],
+    );
+  }
+
+  void _retryScrobbles() {
+    // Antes del `await`: el contexto puede no estar montado cuando conteste.
+    final FlutterView view = View.of(context);
+    final TextDirection textDirection = Directionality.of(context);
+    _perform(
+      _Action.retryScrobbles,
+      () async {
+        final LastFmActionResult result = await _controller.retryScrobbles();
+        final int? queued = result.queuedCount;
+        if (result.outcome == LastFmActionOutcome.done && queued != null) {
+          // R10: se anuncia sin mover el foco.
+          unawaited(
+            SemanticsService.sendAnnouncement(
+              view,
+              AppStrings.lastFmRetryQueued(queued),
+              textDirection,
+            ),
+          );
+        }
+        return result;
+      },
+      noticeFor: (LastFmActionResult result) {
+        final LastFmErrorCode? code = result.errorCode;
+        final bool isStale =
+            code == LastFmErrorCode.authError ||
+            code == LastFmErrorCode.notLinked;
+        if (result.outcome != LastFmActionOutcome.failed || isStale) {
+          return null;
+        }
+        return const _Notice(AppStrings.lastFmRetryFailed, isError: true);
+      },
     );
   }
 
@@ -303,6 +374,7 @@ class _LinkCardState extends ConsumerState<_LinkCard> {
             const SizedBox(height: 13),
             _NoticeBox(notice: notice),
           ],
+          ..._scrobbleLines(status),
           const SizedBox(height: 13),
           Padding(
             padding: const EdgeInsets.only(bottom: 9),
@@ -327,6 +399,49 @@ class _LinkCardState extends ConsumerState<_LinkCard> {
         ],
       ),
     );
+  }
+
+  /// Líneas de §9.2: sólo con `linked` o `auth_error` y con recuentos. Sin
+  /// «Retry» en `auth_error` (DM-18); nada sobre `pending` (lo normal no se
+  /// enseña).
+  List<Widget> _scrobbleLines(LastFmStatus status) {
+    final LastFmScrobbling? counts = status.scrobbling;
+    final bool hasLink =
+        status.linkState == LastFmLinkState.linked ||
+        status.linkState == LastFmLinkState.authError;
+    if (counts == null || !hasLink) {
+      return const <Widget>[];
+    }
+    final bool canRetry = status.linkState == LastFmLinkState.linked;
+    final bool isRetrying = _shownBusy == _Action.retryScrobbles;
+    return <Widget>[
+      if (counts.unconfirmed > 0) ...<Widget>[
+        const SizedBox(height: 13),
+        _ScrobbleLine(
+          icon: Icons.warning_amber_rounded,
+          color: AppColors.warningLight,
+          text: AppStrings.lastFmUnconfirmed(counts.unconfirmed),
+          isBusy: isRetrying,
+          actionLabel: !canRetry
+              ? null
+              : isRetrying
+              ? AppStrings.lastFmRetrying
+              : AppStrings.lastFmRetry,
+          onAction: _shownBusy == null
+              ? () => _confirmRetry(counts.unconfirmed)
+              : null,
+        ),
+      ],
+      if (counts.discarded > 0) ...<Widget>[
+        const SizedBox(height: 13),
+        _ScrobbleLine(
+          icon: Icons.remove_circle_outline_rounded,
+          color: AppColors.textSecondary,
+          text: AppStrings.lastFmDiscarded(counts.discarded),
+          semanticsLabel: AppStrings.lastFmDiscardedLabel(counts.discarded),
+        ),
+      ],
+    ];
   }
 
   List<Widget> _buttons(LastFmStatus status, bool isLoading) {
@@ -503,6 +618,8 @@ String _errorText(LastFmErrorCode? code) => switch (code) {
   LastFmErrorCode.unavailable => AppStrings.lastFmErrorUnavailable,
   LastFmErrorCode.instanceRejected => AppStrings.lastFmErrorInstanceRejected,
   LastFmErrorCode.rateLimited => AppStrings.lastFmErrorRateLimited,
+  LastFmErrorCode.authError ||
+  LastFmErrorCode.notLinked => AppStrings.lastFmErrorUnexpected,
   LastFmErrorCode.network => AppStrings.lastFmErrorNetwork,
   LastFmErrorCode.unexpected ||
   LastFmErrorCode.invalidResponse ||
@@ -611,6 +728,90 @@ class _NoticeBox extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// Línea de estado de scrobbling (M22 §9.2): icono y texto, no sólo color. Con
+/// [actionLabel] lleva el botón «Retry · …» al final; ocupado, el botón sigue
+/// deshabilitado con su texto y, salvo con movimiento reducido, un indicador.
+class _ScrobbleLine extends StatelessWidget {
+  const _ScrobbleLine({
+    required this.icon,
+    required this.color,
+    required this.text,
+    this.semanticsLabel,
+    this.isBusy = false,
+    this.actionLabel,
+    this.onAction,
+  });
+
+  final IconData icon;
+  final Color color;
+  final String text;
+  final String? semanticsLabel;
+  final bool isBusy;
+  final String? actionLabel;
+  final VoidCallback? onAction;
+
+  @override
+  Widget build(BuildContext context) {
+    final String? actionLabel = this.actionLabel;
+    final Widget label = Text(
+      text,
+      style: AppTypography.chip.copyWith(color: AppColors.textPrimary),
+    );
+    return Row(
+      children: <Widget>[
+        Icon(icon, size: 18, color: color),
+        const SizedBox(width: 10),
+        Expanded(
+          child: semanticsLabel == null
+              ? label
+              : Semantics(
+                  container: true,
+                  label: semanticsLabel,
+                  excludeSemantics: true,
+                  child: label,
+                ),
+        ),
+        if (actionLabel != null) ...<Widget>[
+          Text(' · ', style: AppTypography.chip.copyWith(color: color)),
+          if (isBusy && !_isReducedMotion(context)) ...<Widget>[
+            const SizedBox(
+              width: 12,
+              height: 12,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            ),
+            const SizedBox(width: 6),
+          ],
+          Semantics(
+            button: true,
+            enabled: onAction != null,
+            label: actionLabel,
+            excludeSemantics: true,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: onAction,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 44),
+                child: Center(
+                  child: Opacity(
+                    opacity: onAction == null ? 0.55 : 1,
+                    child: Text(
+                      actionLabel,
+                      style: AppTypography.chip.copyWith(
+                        color: color,
+                        decoration: TextDecoration.underline,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ],
     );
   }
 }

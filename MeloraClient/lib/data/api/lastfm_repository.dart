@@ -33,6 +33,12 @@ enum LastFmErrorCode {
   /// 429 `rate_limited`.
   rateLimited,
 
+  /// 409 `lastfm_auth_error` (M22 §2.3): el vínculo está en `auth_error`.
+  authError,
+
+  /// 409 `lastfm_not_linked` (M22 §2.3): ya no hay vínculo.
+  notLinked,
+
   /// Sin respuesta del servidor.
   network,
 
@@ -74,6 +80,9 @@ abstract class LastFmRepository {
 
   /// `DELETE /link` (§1.5), idempotente.
   Future<LastFmResult<void>> unlink({required String baseUrl});
+
+  /// `POST /scrobbles/retry` (M22 §2.3): responde con el estado de §2.1.
+  Future<LastFmResult<LastFmStatus>> retryScrobbles({required String baseUrl});
 }
 
 class DioLastFmRepository implements LastFmRepository {
@@ -108,6 +117,13 @@ class DioLastFmRepository implements LastFmRepository {
   @override
   Future<LastFmResult<void>> unlink({required String baseUrl}) {
     return _sendEmpty(() => _dio.delete<dynamic>('${_root(baseUrl)}/link'));
+  }
+
+  @override
+  Future<LastFmResult<LastFmStatus>> retryScrobbles({required String baseUrl}) {
+    return _sendStatus(
+      () => _dio.post<dynamic>('${_root(baseUrl)}/scrobbles/retry'),
+    );
   }
 
   String _root(String baseUrl) {
@@ -161,6 +177,10 @@ class DioLastFmRepository implements LastFmRepository {
         return LastFmErrorCode.unavailable;
       case 'lastfm_instance_rejected':
         return LastFmErrorCode.instanceRejected;
+      case 'lastfm_auth_error':
+        return LastFmErrorCode.authError;
+      case 'lastfm_not_linked':
+        return LastFmErrorCode.notLinked;
       case 'rate_limited':
         return LastFmErrorCode.rateLimited;
     }
