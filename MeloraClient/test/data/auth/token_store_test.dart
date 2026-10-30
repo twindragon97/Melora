@@ -223,10 +223,125 @@ void _clearResultTests() {
   });
 }
 
+/// Almacén nativo simulado que registra el orden de llegada de las
+/// operaciones. Las escrituras terminan cuando se abre [writeGate]; si
+/// [hangWrites], nunca.
+class _OrderedSecureStoragePlatform extends FlutterSecureStoragePlatform {
+  _OrderedSecureStoragePlatform({this.hangWrites = false});
+
+  final bool hangWrites;
+  final Completer<void> writeGate = Completer<void>();
+  final Map<String, String> values = <String, String>{};
+  final List<String> calls = <String>[];
+
+  @override
+  Future<void> write({
+    required String key,
+    required String value,
+    required Map<String, String> options,
+  }) {
+    calls.add('write:$key');
+    if (hangWrites) {
+      return Completer<void>().future;
+    }
+    return writeGate.future.then((_) => values[key] = value);
+  }
+
+  @override
+  Future<void> delete({
+    required String key,
+    required Map<String, String> options,
+  }) async {
+    calls.add('delete:$key');
+    values.remove(key);
+  }
+
+  @override
+  Future<String?> read({
+    required String key,
+    required Map<String, String> options,
+  }) async {
+    calls.add('read:$key');
+    return values[key];
+  }
+
+  @override
+  Future<bool> containsKey({
+    required String key,
+    required Map<String, String> options,
+  }) async => values.containsKey(key);
+
+  @override
+  Future<Map<String, String>> readAll({
+    required Map<String, String> options,
+  }) async => values;
+
+  @override
+  Future<void> deleteAll({required Map<String, String> options}) async =>
+      values.clear();
+}
+
+void _queueTests() {
+  const String refreshKey = 'melora.refresh_token';
+  const String resumeKey = 'melora.session_resume_info';
+
+  group('QU: la cola mantiene el orden de las operaciones', () {
+    test('QU-1: escritura lenta y clear() después: el borrado gana', () async {
+      final _OrderedSecureStoragePlatform platform =
+          _OrderedSecureStoragePlatform();
+      FlutterSecureStoragePlatform.instance = platform;
+      final SecureTokenStore store = SecureTokenStore(
+        const FlutterSecureStorage(),
+        const Duration(seconds: 5),
+      );
+
+      final Future<TokenStoreWriteResult> write = store.writeRefreshToken('t');
+      final Future<TokenStoreClearResult> clear = store.clear();
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+      // El borrado no llega al plugin mientras la escritura siga en vuelo.
+      expect(platform.calls, <String>['write:$refreshKey']);
+
+      platform.writeGate.complete();
+      expect(await write, TokenStoreWriteResult.saved);
+      expect(await clear, TokenStoreClearResult.cleared);
+      expect(platform.calls, <String>[
+        'write:$refreshKey',
+        'delete:$refreshKey',
+        'delete:$resumeKey',
+      ]);
+      expect(platform.values, isEmpty);
+    });
+
+    test('QU-2: una operación colgada no atasca la siguiente', () async {
+      final _OrderedSecureStoragePlatform platform =
+          _OrderedSecureStoragePlatform(hangWrites: true);
+      platform.values[refreshKey] = 'viejo';
+      FlutterSecureStoragePlatform.instance = platform;
+      final SecureTokenStore store = SecureTokenStore(
+        const FlutterSecureStorage(),
+        const Duration(milliseconds: 100),
+      );
+
+      final Future<TokenStoreWriteResult> write = store.writeRefreshToken('t');
+      final Future<String?> read = store.readRefreshToken();
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+      // La lectura espera al plazo de la escritura colgada.
+      expect(platform.calls, <String>['write:$refreshKey']);
+
+      expect(await write, TokenStoreWriteResult.unavailable);
+      expect(await read, 'viejo');
+      expect(platform.calls, <String>['write:$refreshKey', 'read:$refreshKey']);
+      expect(await store.clear(), TokenStoreClearResult.cleared);
+    });
+  });
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   _clearResultTests();
+
+  _queueTests();
 
   _listenOutboxKeyTests();
 

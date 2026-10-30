@@ -195,36 +195,29 @@ class SecureTokenStore implements TokenStore {
   final FlutterSecureStorage _storage;
   final Duration _operationTimeout;
 
-  @override
-  Future<TokenStoreWriteResult> writeRefreshToken(String refreshToken) async {
-    try {
-      await _storage
-          .write(key: _refreshTokenKey, value: refreshToken)
-          .timeout(_operationTimeout);
-      return TokenStoreWriteResult.saved;
-    } catch (_) {
-      // Sin detalle del motivo a propósito: describir el fallo del backend
-      // nativo es el primer paso hacia registrar, sin querer, algo que se
-      // acerque al secreto o a quién lo tiene. Un aviso genérico basta para
-      // operar (ADR-0017 punto 7: nada de esto viaja a los logs con más
-      // detalle que "no se pudo guardar").
-      return TokenStoreWriteResult.unavailable;
-    }
+  /// Cola de operaciones (M29 §3.5): cada una espera a que termine la
+  /// anterior, así que «escritura ya lanzada y luego borrado» llega al plugin
+  /// en ese orden en cualquier plataforma, sin depender de cómo trate la
+  /// concurrencia el almacén nativo. Cada operación conserva su plazo, así que
+  /// un fallo o un plazo agotado libera la cola y la siguiente corre igual.
+  /// Límite: una escritura que agota el plazo puede seguir viva en el plugin.
+  Future<void> _queueTail = Future<void>.value();
+
+  Future<T> _enqueue<T>(Future<T> Function() operation) {
+    final Future<T> result = _queueTail.then((_) => operation());
+    _queueTail = result.then((_) {}, onError: (Object _, StackTrace _) {});
+    return result;
   }
 
   @override
-  Future<String?> readRefreshToken() async {
-    try {
-      return await _storage
-          .read(key: _refreshTokenKey)
-          .timeout(_operationTimeout);
-    } catch (_) {
-      return null;
-    }
-  }
+  Future<TokenStoreWriteResult> writeRefreshToken(String refreshToken) =>
+      _writeKey(_refreshTokenKey, refreshToken);
 
   @override
-  Future<TokenStoreClearResult> clear() async {
+  Future<String?> readRefreshToken() => _readKey(_refreshTokenKey);
+
+  @override
+  Future<TokenStoreClearResult> clear() => _enqueue(() async {
     // Solo credenciales. El identificador del aparato y la última
     // dirección **sobreviven** a cerrar sesión: no son de la sesión, son
     // del dispositivo. Borrar el identificador al salir haría que el mismo
@@ -242,10 +235,10 @@ class SecureTokenStore implements TokenStore {
       return TokenStoreClearResult.retained;
     }
     return TokenStoreClearResult.partial;
-  }
+  });
 
   /// `true` si el borrado terminó; `false` si falló o agotó el plazo, es
-  /// decir, si la clave puede seguir ahí.
+  /// decir, si la clave puede seguir ahí. Se llama desde dentro de la cola.
   Future<bool> _deleteKey(String key) async {
     try {
       await _storage.delete(key: key).timeout(_operationTimeout);
@@ -256,16 +249,8 @@ class SecureTokenStore implements TokenStore {
   }
 
   @override
-  Future<TokenStoreWriteResult> writeResumeInfo(SessionResumeInfo info) async {
-    try {
-      await _storage
-          .write(key: _resumeInfoKey, value: jsonEncode(info.toJson()))
-          .timeout(_operationTimeout);
-      return TokenStoreWriteResult.saved;
-    } catch (_) {
-      return TokenStoreWriteResult.unavailable;
-    }
-  }
+  Future<TokenStoreWriteResult> writeResumeInfo(SessionResumeInfo info) =>
+      _writeKey(_resumeInfoKey, jsonEncode(info.toJson()));
 
   @override
   Future<String?> readDeviceId() => _readKey(_deviceIdKey);
@@ -282,40 +267,43 @@ class SecureTokenStore implements TokenStore {
       _writeKey(_lastServerUrlKey, serverUrl);
 
   @override
-  Future<void> clearLastServerUrl() async {
+  Future<void> clearLastServerUrl() => _enqueue(() async {
     try {
       await _storage.delete(key: _lastServerUrlKey).timeout(_operationTimeout);
     } catch (_) {
       // Nada que borrar si el almacén no está disponible.
     }
-  }
+  });
 
-  Future<String?> _readKey(String key) async {
+  // Sin detalle del motivo a propósito: describir el fallo del backend nativo
+  // es el primer paso hacia registrar, sin querer, algo que se acerque al
+  // secreto o a quién lo tiene (ADR-0017 punto 7).
+  Future<String?> _readKey(String key) => _enqueue(() async {
     try {
       return await _storage.read(key: key).timeout(_operationTimeout);
     } catch (_) {
       return null;
     }
-  }
+  });
 
-  Future<TokenStoreWriteResult> _writeKey(String key, String value) async {
-    try {
-      await _storage.write(key: key, value: value).timeout(_operationTimeout);
-      return TokenStoreWriteResult.saved;
-    } catch (_) {
-      return TokenStoreWriteResult.unavailable;
-    }
-  }
+  Future<TokenStoreWriteResult> _writeKey(String key, String value) => _enqueue(
+    () async {
+      try {
+        await _storage.write(key: key, value: value).timeout(_operationTimeout);
+        return TokenStoreWriteResult.saved;
+      } catch (_) {
+        return TokenStoreWriteResult.unavailable;
+      }
+    },
+  );
 
   @override
   Future<SessionResumeInfo?> readResumeInfo() async {
+    final String? raw = await _readKey(_resumeInfoKey);
+    if (raw == null) {
+      return null;
+    }
     try {
-      final String? raw = await _storage
-          .read(key: _resumeInfoKey)
-          .timeout(_operationTimeout);
-      if (raw == null) {
-        return null;
-      }
       final Object? decoded = jsonDecode(raw);
       if (decoded is! Map<String, dynamic>) {
         return null;
