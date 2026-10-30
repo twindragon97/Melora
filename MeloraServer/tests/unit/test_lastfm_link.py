@@ -224,7 +224,7 @@ class _World:
         )
 
 
-_ALL_KEYS = {"state", "username", "linked_at", "pending", "last_failure", "instance", "manage_apps_url"}
+_ALL_KEYS = {"state", "username", "linked_at", "pending", "last_failure", "instance", "manage_apps_url", "scrobbling"}
 
 
 async def _start(world: _World) -> httpx.Response:

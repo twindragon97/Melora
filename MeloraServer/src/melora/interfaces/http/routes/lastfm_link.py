@@ -23,6 +23,8 @@ from melora.interfaces.http.refresh_session_rate_limit import RefreshSessionRate
 from melora.interfaces.http.routes.search import database_unavailable_response, request_id_of
 from melora.lastfm.link_service import (
     LastFmAlreadyLinkedError,
+    LastFmAuthErrorError,
+    LastFmNotLinkedError,
     LastFmInstanceRejectedError,
     LastFmLinkService,
     LastFmNoPendingError,
@@ -40,6 +42,8 @@ LASTFM_PATH = "/api/v1/me/integrations/lastfm"
 #: DM-8, por usuario y minuto. Fijos de momento: hacerlos configurables exige ajustar el despliegue.
 START_RATE_LIMIT_PER_MINUTE = 6
 CONFIRM_RATE_LIMIT_PER_MINUTE = 12
+#: M22 §2.3, igual que `START_RATE_LIMIT_PER_MINUTE`.
+RETRY_RATE_LIMIT_PER_MINUTE = 6
 
 
 def state_body(view: LinkStateView) -> dict[str, object]:
@@ -64,6 +68,13 @@ def state_body(view: LinkStateView) -> dict[str, object]:
             else list(view.missing_settings),
         },
         "manage_apps_url": MANAGE_APPS_URL,
+        "scrobbling": None
+        if view.scrobbling is None
+        else {
+            "unconfirmed": view.scrobbling.unconfirmed,
+            "discarded": view.scrobbling.discarded,
+            "undelivered": view.scrobbling.undelivered,
+        },
     }
 
 
@@ -88,8 +99,12 @@ def build_lastfm_link_router(
     permission_store: PermissionStore,
     start_rate_limiter: RefreshSessionRateLimiter,
     confirm_rate_limiter: RefreshSessionRateLimiter,
+    retry_rate_limiter: RefreshSessionRateLimiter | None = None,
 ) -> APIRouter:
     router = APIRouter()
+    retry_limiter = retry_rate_limiter or RefreshSessionRateLimiter(
+        limit_per_minute=RETRY_RATE_LIMIT_PER_MINUTE
+    )
 
     async def _can_see_missing_settings(session: AuthenticatedSession) -> bool:
         # `missing_settings` sólo para quien administra el servidor (DM-5).
@@ -158,6 +173,32 @@ def build_lastfm_link_router(
             return _problem(404, "lastfm_no_pending", "No hay ninguna vinculación en curso", request_id)
         except LastFmUnavailableError:
             return _problem(502, "lastfm_unavailable", "Last.fm no está disponible", request_id)
+        except (OSError, SQLAlchemyError, DatabaseUnavailableError):
+            logger.error("lastfm_link: base de datos no disponible")
+            return database_unavailable_response(request_id)
+        return JSONResponse(status_code=200, content=state_body(view))
+
+    @router.post(
+        LASTFM_PATH + "/scrobbles/retry", include_in_schema=False, **requires_session_only()
+    )
+    async def post_retry_scrobbles(
+        request: Request, session: AuthenticatedSession = Depends(require_session)
+    ) -> JSONResponse:
+        request_id = request_id_of(request)
+        allowed, retry_after_s = retry_limiter.hit(str(session.user_id))
+        if not allowed:
+            return _rate_limited(request_id, retry_after_s)
+        try:
+            view = await service.retry_scrobbles(
+                session.user_id,
+                include_missing_settings=await _can_see_missing_settings(session),
+            )
+        except LastFmNotLinkedError:
+            return _problem(409, "lastfm_not_linked", "No hay ninguna cuenta vinculada", request_id)
+        except LastFmAuthErrorError:
+            return _problem(
+                409, "lastfm_auth_error", "La cuenta de Last.fm necesita volver a vincularse", request_id
+            )
         except (OSError, SQLAlchemyError, DatabaseUnavailableError):
             logger.error("lastfm_link: base de datos no disponible")
             return database_unavailable_response(request_id)

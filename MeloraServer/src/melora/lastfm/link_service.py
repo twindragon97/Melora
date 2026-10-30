@@ -29,7 +29,13 @@ from typing import Protocol, TypeVar
 
 from melora.identity.lastfm_models import LastFmLinkStatus, LastFmPendingOutcome
 from melora.lastfm.gate import LastFmGate
-from melora.lastfm.link_store import AttendStatus, LastFmLinkStore, LinkSnapshot
+from melora.lastfm.link_store import (
+    AttendStatus,
+    LastFmLinkStore,
+    LinkSnapshot,
+    RetryRefusal,
+    ScrobblingCounts,
+)
 from melora.platform.config import (
     LASTFM_API_KEY_ENV,
     LASTFM_SHARED_SECRET_ENV,
@@ -125,6 +131,14 @@ class LastFmUnavailableError(Exception):
     """Last.fm no responde o falla de forma reintentable (502 `lastfm_unavailable`)."""
 
 
+class LastFmNotLinkedError(Exception):
+    """No hay vínculo (409 `lastfm_not_linked`)."""
+
+
+class LastFmAuthErrorError(Exception):
+    """El vínculo está en `auth_error` (409 `lastfm_auth_error`)."""
+
+
 class LastFmInstanceRejectedError(Exception):
     """Last.fm rechaza la clave de esta instancia (502 `lastfm_instance_rejected`)."""
 
@@ -147,6 +161,8 @@ class LinkStateView:
     last_failure: str | None
     instance_configured: bool
     missing_settings: tuple[str, ...] | None
+    #: Recuentos de §2.1; `None` salvo con `linked` y `auth_error`.
+    scrobbling: ScrobblingCounts | None = None
 
 
 class LastFmLinkService:
@@ -159,8 +175,10 @@ class LastFmLinkService:
         gateway_factory: Callable[[LastFmCredentials, str | None], LastFmGateway],
         on_changed: Callable[[uuid.UUID, str], Awaitable[None]] | None = None,
         gate: LastFmGate | None = None,
+        on_scrobbles_changed: Callable[[uuid.UUID], Awaitable[None]] | None = None,
     ) -> None:
         self._store = store
+        self._on_scrobbles_changed = on_scrobbles_changed
         self._gate = gate
         self._keyring_provider = keyring_provider
         self._credentials_loader = credentials_loader
@@ -290,6 +308,19 @@ class LastFmLinkService:
         if await self._store.delete_pending(user_id):
             await self._announce(user_id, HINT_UNLINKED)
 
+    async def retry_scrobbles(
+        self, user_id: uuid.UUID, *, include_missing_settings: bool
+    ) -> LinkStateView:
+        """§2.3: devuelve a la cola lo no confirmado. Sólo con el vínculo en `linked` (DM-4)."""
+        refusal = await self._store.retry_unconfirmed(user_id)
+        if refusal is RetryRefusal.NOT_LINKED:
+            raise LastFmNotLinkedError
+        if refusal is RetryRefusal.AUTH_ERROR:
+            raise LastFmAuthErrorError
+        if self._on_scrobbles_changed is not None:
+            await self._on_scrobbles_changed(user_id)
+        return await self.read_state(user_id, include_missing_settings=include_missing_settings)
+
     async def unlink(self, user_id: uuid.UUID, session_id: uuid.UUID | None) -> None:
         if await self._store.unlink(user_id, session_id):
             await self._announce(user_id, HINT_UNLINKED)
@@ -404,7 +435,7 @@ class LastFmLinkService:
         if link is not None:
             return LinkStateView(
                 state=link.status.value, username=link.username, linked_at=link.linked_at,
-                pending=None, last_failure=None, **base,
+                pending=None, last_failure=None, scrobbling=snapshot.scrobbling, **base,
             )
         if not configured:
             return LinkStateView(

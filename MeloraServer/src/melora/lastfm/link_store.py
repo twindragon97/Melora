@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import logging
 import uuid
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import datetime
@@ -28,6 +28,10 @@ from melora.audit import store as audit_store
 from melora.audit.actor_snapshot import load_audit_actor
 from melora.audit.lastfm_audit import link_failed_entry, linked_entry, unlinked_entry
 from melora.identity.lastfm_models import LastFmLinkStatus, LastFmPendingOutcome
+from melora.platform.config import (
+    load_scrobble_enqueue_window_days,
+    load_scrobble_terminal_retention_days,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -107,6 +111,38 @@ _COUNT_UNDELIVERED_SCROBBLES = text(
     "WHERE user_id = :user_id AND state IN ('pending', 'sending', 'unconfirmed')"
 )
 _DELETE_ALL_SCROBBLES = text("DELETE FROM scrobble_outbox WHERE user_id = :user_id")
+# M22 §2.1, una sola consulta. `ignored` y los loves no cuentan nunca; `account_changed` queda en los
+# registros (DM-9). Un `unconfirmed` fuera de ventana se cuenta hasta que la purga lo cierre.
+_COUNT_SCROBBLING = text(
+    "SELECT "
+    "count(*) FILTER (WHERE state = 'unconfirmed') AS unconfirmed, "
+    "count(*) FILTER (WHERE state = 'dropped' AND drop_reason <> 'account_changed' "
+    "  AND resolved_at > now() - make_interval(days => :retention_days)) AS discarded, "
+    "count(*) FILTER (WHERE state IN ('pending', 'sending', 'unconfirmed')) AS undelivered "
+    "FROM scrobble_outbox WHERE user_id = :user_id"
+)
+# Reintento manual (§2.3): el vínculo se bloquea antes de leer su estado y de tocar filas.
+_LOCK_LINK_FOR_RETRY = text(
+    "SELECT status FROM lastfm_link WHERE user_id = :user_id FOR SHARE"
+)
+# DM-4/DM-5: la pausa vigente es la mayor `next_attempt_at` futura de las `pending` del usuario.
+_SELECT_PAUSE_UNTIL = text(
+    "SELECT max(next_attempt_at) FROM scrobble_outbox "
+    "WHERE user_id = :user_id AND state = 'pending' AND next_attempt_at > now()"
+)
+_RETRY_IN_WINDOW = text(
+    "UPDATE scrobble_outbox SET state = 'pending', attempts = 0, claimed_at = NULL, "
+    "next_attempt_at = COALESCE(CAST(:pause_until AS timestamptz), now()) "
+    "WHERE user_id = :user_id AND state = 'unconfirmed' "
+    "AND now() - timestamp_utc <= make_interval(days => :window_days)"
+)
+_RETRY_OUT_OF_WINDOW = text(
+    "UPDATE scrobble_outbox SET state = 'dropped', drop_reason = 'unconfirmed_expired', "
+    "artist = NULL, track = NULL, album = NULL, duration_s = NULL, "
+    "resolved_at = now(), claimed_at = NULL "
+    "WHERE user_id = :user_id AND state = 'unconfirmed' "
+    "AND now() - timestamp_utc > make_interval(days => :window_days)"
+)
 _INSERT_LINK = text(
     "INSERT INTO lastfm_link (user_id, lastfm_username, lastfm_username_key, "
     "session_key_ciphertext, session_key_key_version, status) "
@@ -177,9 +213,23 @@ class PendingRow:
 
 
 @dataclass(frozen=True, slots=True)
+class ScrobblingCounts:
+    unconfirmed: int
+    discarded: int
+    undelivered: int
+
+
+@dataclass(frozen=True, slots=True)
 class LinkSnapshot:
     link: LinkRow | None
     pending: PendingRow | None
+    #: Sólo con vínculo (`linked` o `auth_error`); sin él, `None`.
+    scrobbling: ScrobblingCounts | None = None
+
+
+class RetryRefusal(StrEnum):
+    NOT_LINKED = "not_linked"
+    AUTH_ERROR = "auth_error"
 
 
 class AttendStatus(StrEnum):
@@ -300,8 +350,30 @@ class PendingTurn:
 
 
 class LastFmLinkStore:
-    def __init__(self, engine: AsyncEngine) -> None:
+    def __init__(
+        self,
+        engine: AsyncEngine,
+        retention_days_loader: Callable[[], int] = load_scrobble_terminal_retention_days,
+        window_days_loader: Callable[[], int] = load_scrobble_enqueue_window_days,
+    ) -> None:
         self._engine = engine
+        self._retention_days_loader = retention_days_loader
+        self._window_days_loader = window_days_loader
+
+    async def retry_unconfirmed(self, user_id: uuid.UUID) -> RetryRefusal | None:
+        """Único camino `unconfirmed -> pending` (§2.3). `None` si se aplicó, también con 0 filas."""
+        params = {"user_id": user_id}
+        async with self._engine.begin() as connection:
+            status = (await connection.execute(_LOCK_LINK_FOR_RETRY, params)).scalar_one_or_none()
+            if status is None:
+                return RetryRefusal.NOT_LINKED
+            if status != LastFmLinkStatus.LINKED.value:
+                return RetryRefusal.AUTH_ERROR
+            window = {**params, "window_days": self._window_days_loader()}
+            pause_until = (await connection.execute(_SELECT_PAUSE_UNTIL, params)).scalar()
+            await connection.execute(_RETRY_IN_WINDOW, {**window, "pause_until": pause_until})
+            await connection.execute(_RETRY_OUT_OF_WINDOW, window)
+        return None
 
     async def load_snapshot(self, user_id: uuid.UUID) -> LinkSnapshot:
         async with self._engine.connect() as connection:
@@ -309,7 +381,20 @@ class LastFmLinkStore:
             pending = (
                 await connection.execute(_SELECT_PENDING, {"user_id": user_id})
             ).mappings().first()
+            counts = (
+                None
+                if link is None
+                else (
+                    await connection.execute(
+                        _COUNT_SCROBBLING,
+                        {"user_id": user_id, "retention_days": self._retention_days_loader()},
+                    )
+                ).one()
+            )
         return LinkSnapshot(
+            scrobbling=None
+            if counts is None
+            else ScrobblingCounts(counts.unconfirmed, counts.discarded, counts.undelivered),
             link=None
             if link is None
             else LinkRow(link["lastfm_username"], link["linked_at"], LastFmLinkStatus(link["status"])),
