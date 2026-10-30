@@ -50,6 +50,7 @@ from melora.platform.config import (
     load_public_url,
     load_scrobble_enqueue_window_days,
     load_scrobble_max_attempts,
+    load_scrobble_terminal_retention_days,
     load_scrobble_worker_interval_seconds,
     load_worker_settings,
 )
@@ -58,6 +59,7 @@ from melora.platform.keyring import lazy_keyring
 from melora.providers.lastfm_client import LastFmClient, build_lastfm_http_client
 from melora.providers.musicbrainz import MusicBrainzAdapter
 from melora.worker.lastfm_link_poll import LinkPoller, run_link_poll_loop
+from melora.worker.scrobble_purge import ScrobblePurger, run_scrobble_purge_loop
 from melora.worker.scrobble_sender import ScrobbleSender, run_scrobble_sender_loop
 from melora.providers.youtube_music_audio import YouTubeMusicAudioSource
 from melora.worker.musicbrainz_resolution import resolve_next_lookup, run_musicbrainz_loop
@@ -217,8 +219,15 @@ def _lastfm_poll_loops(
         LastFmClient(credentials, http_client, public_url),
         on_changed=build_link_announcer(engine),
     )
+    outbox_store = ScrobbleOutboxStore(engine)
+    purger = ScrobblePurger(
+        outbox_store,
+        window=timedelta(days=load_scrobble_enqueue_window_days()),
+        retention=timedelta(days=load_scrobble_terminal_retention_days()),
+    )
+    purge_loop = run_scrobble_purge_loop(stop_event, run_pass=purger.run_pass)
     if gate is None:
-        return [run_link_poll_loop(stop_event, run_turn=poller.run_turn)]
+        return [run_link_poll_loop(stop_event, run_turn=poller.run_turn), purge_loop]
     sender = ScrobbleSender(
         ScrobbleOutboxStore(engine),
         gate,
@@ -231,6 +240,7 @@ def _lastfm_poll_loops(
     return [
         run_link_poll_loop(stop_event, run_turn=poller.run_turn),
         run_scrobble_sender_loop(stop_event, run_turn=sender.run_turn, idle_seconds=sender.interval_seconds),
+        purge_loop,
     ]
 
 

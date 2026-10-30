@@ -92,6 +92,35 @@ _SWEEP_SENDING = text(
     "RETURNING user_id"
 )
 
+# Purga (S7). Una fila fuera de ventana pasa a lápida; `unconfirmed` nunca vuelve a `pending`.
+# `SKIP LOCKED`: una fila que otro worker está reclamando o aplicando se deja para la pasada siguiente.
+_EXPIRE_BY_WINDOW = text(
+    "UPDATE scrobble_outbox SET state = 'dropped', resolved_at = now(), claimed_at = NULL, "
+    "drop_reason = CASE state WHEN 'pending' THEN 'expired' ELSE 'unconfirmed_expired' END, "
+    "artist = NULL, track = NULL, album = NULL, duration_s = NULL "
+    "WHERE id IN ("
+    "  SELECT id FROM scrobble_outbox WHERE state IN ('pending', 'unconfirmed') "
+    "  AND now() - timestamp_utc > make_interval(secs => CAST(:window_seconds AS double precision)) "
+    "  ORDER BY timestamp_utc, id LIMIT :batch_size FOR UPDATE SKIP LOCKED"
+    ") RETURNING user_id, drop_reason"
+)
+# El rango se calcula entre todas las `accepted` del usuario, no sólo entre las vencidas: así quedan
+# siempre las 3 últimas (D-294.6). El ADR 0034 dice «entre las vencidas», que dejaría borrar las 3
+# últimas cuando todas vencen a la vez; gana «las 3 últimas no se purgan».
+_DELETE_OLD_TERMINALS = text(
+    "WITH accepted_rank AS ("
+    "  SELECT id, ROW_NUMBER() OVER (PARTITION BY user_id ORDER BY timestamp_utc DESC, id DESC) AS position "
+    "  FROM scrobble_outbox WHERE state = 'accepted'"
+    ") "
+    "DELETE FROM scrobble_outbox WHERE id IN ("
+    "  SELECT o.id FROM scrobble_outbox o LEFT JOIN accepted_rank r ON r.id = o.id "
+    "  WHERE o.state IN ('accepted', 'ignored', 'dropped') "
+    "  AND o.resolved_at < now() - make_interval(secs => CAST(:retention_seconds AS double precision)) "
+    "  AND (o.state <> 'accepted' OR r.position > :keep_accepted) "
+    "  ORDER BY o.resolved_at, o.id LIMIT :batch_size FOR UPDATE OF o SKIP LOCKED"
+    ") RETURNING state"
+)
+
 
 @dataclass(frozen=True)
 class ClaimedRow:
@@ -185,6 +214,39 @@ class ScrobbleOutboxStore:
         for user_id in dict.fromkeys(user_ids):
             await self._announce(user_id)
         return len(user_ids)
+
+    async def expire_by_window(self, *, window: timedelta, batch_size: int) -> dict[str, int]:
+        """Un lote de `pending`/`unconfirmed` fuera de ventana a `dropped`; cuenta por motivo."""
+        async with self._engine.begin() as connection:
+            result = await connection.execute(
+                _EXPIRE_BY_WINDOW, {"window_seconds": window.total_seconds(), "batch_size": batch_size}
+            )
+            rows = result.all()
+        counts: dict[str, int] = {}
+        for _, reason in rows:
+            counts[reason] = counts.get(reason, 0) + 1
+        for user_id in dict.fromkeys(user_id for user_id, _ in rows):
+            await self._announce(user_id)
+        return counts
+
+    async def delete_old_terminals(
+        self, *, retention: timedelta, keep_accepted: int, batch_size: int
+    ) -> dict[str, int]:
+        """Un lote de lápidas más viejas que la retención; cuenta por estado. No se anuncia."""
+        async with self._engine.begin() as connection:
+            result = await connection.execute(
+                _DELETE_OLD_TERMINALS,
+                {
+                    "retention_seconds": retention.total_seconds(),
+                    "keep_accepted": keep_accepted,
+                    "batch_size": batch_size,
+                },
+            )
+            states = [row[0] for row in result.all()]
+        counts: dict[str, int] = {}
+        for state in states:
+            counts[state] = counts.get(state, 0) + 1
+        return counts
 
     async def _announce(self, user_id: uuid.UUID) -> None:
         if self._on_changed is None:
