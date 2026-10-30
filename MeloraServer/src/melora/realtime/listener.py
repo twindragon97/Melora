@@ -32,6 +32,7 @@ from melora.media.artwork_notify import ARTWORK_CHANNEL
 from melora.media.artwork_refs import ArtworkRef
 from melora.media.artwork_states import WireArtworkState
 from melora.lastfm.link_notify import ACCOUNT_LINKS_CHANNEL, LINK_EVENT_STATES
+from melora.lastfm.scrobbling_notify import SCROBBLING_CHANNEL
 from melora.library.playlist_import_notify import IMPORTS_CHANNEL
 from melora.platform.config import Settings
 
@@ -52,6 +53,10 @@ _CANONICAL_UUID_LENGTH = 36
 ACCOUNT_LINK_BATCH_SECONDS = 0.5
 MAX_PENDING_ACCOUNT_LINKS = 1000
 MAX_ACCOUNT_LINK_PAYLOAD_BYTES = 120
+# Avisos de cambios en el scrobbling (M22 S13): una ráfaga de un mismo usuario se funde en un evento.
+SCROBBLING_BATCH_SECONDS = 0.5
+MAX_PENDING_SCROBBLING_USERS = 1000
+MAX_SCROBBLING_PAYLOAD_BYTES = 80
 
 DOWNLOADS_CHANNEL = "melora_downloads"
 PROGRESS_CHANNEL = "melora_progress"
@@ -76,6 +81,7 @@ _INVALID_LOG_INTERVAL_SECONDS = 60.0
 _PROGRESS_KEYS = frozenset({"j", "a", "s", "b", "t", "p", "v"})
 _IMPORT_KEYS = frozenset({"user_id", "import_id"})
 _ACCOUNT_LINK_KEYS = frozenset({"user_id", "state"})
+_SCROBBLING_KEYS = frozenset({"user_id"})
 
 
 @dataclass(frozen=True)
@@ -146,6 +152,26 @@ def parse_account_link_payload(payload: object) -> tuple[uuid.UUID, str] | None:
     if user_id is None or type(state) is not str or state not in LINK_EVENT_STATES:
         return None
     return user_id, state
+
+
+def parse_scrobbling_payload(payload: object) -> uuid.UUID | None:
+    """El `user_id` de un aviso de `melora_lastfm_scrobbling`, o `None`.
+
+    No se confía en él: sólo decide a qué usuario avisar, y la relectura exige que exista.
+    """
+    if type(payload) is not str or len(payload) > MAX_SCROBBLING_PAYLOAD_BYTES:
+        return None
+    try:
+        decoded = json.loads(
+            payload,
+            object_pairs_hook=_reject_duplicate_keys,
+            parse_constant=_reject_constant,
+        )
+    except (ValueError, RecursionError):
+        return None
+    if type(decoded) is not dict or decoded.keys() != _SCROBBLING_KEYS:
+        return None
+    return _canonical_uuid(decoded["user_id"])
 
 
 def _canonical_uuid(value: object) -> uuid.UUID | None:
@@ -342,6 +368,10 @@ class RealtimeListener:
         on_account_link_changes: Callable[[list[AccountLinkChange]], None] | None = None,
         account_link_batch_seconds: float = ACCOUNT_LINK_BATCH_SECONDS,
         account_link_sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+        read_existing_users: Callable[[list[uuid.UUID]], Awaitable[list[uuid.UUID]]] | None = None,
+        on_scrobbling_changes: Callable[[list[uuid.UUID]], None] | None = None,
+        scrobbling_batch_seconds: float = SCROBBLING_BATCH_SECONDS,
+        scrobbling_sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
     ) -> None:
         """`read_artwork_aliases` y `artwork_interest` van juntos: sin los dos no se expande."""
         self._read_artwork = read_artwork
@@ -363,6 +393,12 @@ class RealtimeListener:
         self._account_link_sleep = account_link_sleep
         self._pending_account_links: dict[uuid.UUID, str] = {}
         self._account_link_wakeup = asyncio.Event()
+        self._read_existing_users = read_existing_users
+        self._on_scrobbling_changes = on_scrobbling_changes
+        self._scrobbling_batch_seconds = scrobbling_batch_seconds
+        self._scrobbling_sleep = scrobbling_sleep
+        self._pending_scrobbling_users: dict[uuid.UUID, None] = {}
+        self._scrobbling_wakeup = asyncio.Event()
         self._artwork_wakeup = asyncio.Event()
         self._ping_interval_seconds = ping_interval_seconds
         self._ping_timeout_seconds = ping_timeout_seconds
@@ -389,9 +425,17 @@ class RealtimeListener:
         """Donde el hub recibe los cambios de vinculación releídos."""
         self._on_account_link_changes = on_account_link_changes
 
+    def set_scrobbling_sink(self, on_scrobbling_changes: Callable[[list[uuid.UUID]], None]) -> None:
+        """Donde el hub recibe los usuarios cuyo scrobbling cambió."""
+        self._on_scrobbling_changes = on_scrobbling_changes
+
     async def run(self) -> None:
         """Escucha hasta que se cancele la tarea."""
         flushers = []
+        if self._read_existing_users is not None:
+            flushers.append(
+                asyncio.create_task(self._flush_scrobbling_loop(), name="scrobbling-flusher")
+            )
         if self._read_artwork is not None:
             flushers.append(
                 asyncio.create_task(self._flush_artwork_loop(), name="artwork-flusher")
@@ -408,6 +452,43 @@ class RealtimeListener:
             for flusher in flushers:
                 flusher.cancel()
             await asyncio.gather(*flushers, return_exceptions=True)
+
+    async def _flush_scrobbling_loop(self) -> None:
+        while True:
+            await self._scrobbling_wakeup.wait()
+            self._scrobbling_wakeup.clear()
+            await self._scrobbling_sleep(self._scrobbling_batch_seconds)
+            await self._flush_scrobbling_batch()
+
+    async def _flush_scrobbling_batch(self) -> None:
+        batch = list(self._pending_scrobbling_users)
+        self._pending_scrobbling_users.clear()
+        sink = self._on_scrobbling_changes
+        if not batch or sink is None or self._read_existing_users is None:
+            return
+        try:
+            users = await self._read_existing_users(batch)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            # Se descarta el lote: el cliente relee al reconectar (`hello`).
+            logger.warning("No se pudo releer un lote de scrobbling (%s)", type(exc).__name__)
+            return
+        if users:
+            self._call(lambda: sink(users), "on_scrobbling_changes")
+
+    def _on_scrobbling_message(
+        self, _connection: object, _pid: int, _channel: str, payload: str
+    ) -> None:
+        user_id = parse_scrobbling_payload(payload)
+        if user_id is None or (
+            len(self._pending_scrobbling_users) >= MAX_PENDING_SCROBBLING_USERS
+            and user_id not in self._pending_scrobbling_users
+        ):
+            self._log_invalid(SCROBBLING_CHANNEL)
+            return
+        self._pending_scrobbling_users[user_id] = None
+        self._scrobbling_wakeup.set()
 
     async def _flush_account_link_loop(self) -> None:
         while True:
@@ -584,6 +665,8 @@ class RealtimeListener:
                     await connection.add_listener(
                         ACCOUNT_LINKS_CHANNEL, self._on_account_link_message
                     )
+                if self._read_existing_users is not None:
+                    await connection.add_listener(SCROBBLING_CHANNEL, self._on_scrobbling_message)
             except asyncio.CancelledError:
                 await self._close(connection)
                 raise

@@ -29,6 +29,7 @@ from melora.realtime.hub import (
     ARTWORK_CHANGED,
     DOWNLOAD_PROGRESS,
     DOWNLOADS_SNAPSHOT,
+    LASTFM_SCROBBLING_CHANGED,
     PLAYLIST_IMPORT_CHANGED,
     HubEvent,
 )
@@ -66,7 +67,7 @@ class StreamQueue:
             self._append(event)
         elif self._snapshot_wanted:
             return
-        elif event.type in (ARTWORK_CHANGED, PLAYLIST_IMPORT_CHANGED):
+        elif event.type in (ARTWORK_CHANGED, PLAYLIST_IMPORT_CHANGED, LASTFM_SCROBBLING_CHANGED):
             # Efímeros y sin repetición: con la cola llena se descartan, nunca piden una foto de
             # descargas (el cliente recurre a la renovación, al fetch-through o, en las
             # importaciones, a releer las activas al reconectar).

@@ -85,6 +85,7 @@ PLAYLIST_IMPORT_CHANGED = "playlist_import.changed"
 #: cuenta: `state` es una pista y el cliente relee. Efímero; al reconectar el cliente relee.
 ACCOUNT_LINK_CHANGED = "account.link_changed"
 ACCOUNT_LINK_PROVIDER_LASTFM = "lastfm"
+LASTFM_SCROBBLING_CHANGED = "lastfm.scrobbling_changed"
 
 Clock = Callable[[], float]
 Sleep = Callable[[float], Awaitable[None]]
@@ -634,6 +635,14 @@ class HubRegistry:
                     data={"provider": ACCOUNT_LINK_PROVIDER_LASTFM, "state": change.state},
                 )
             )
+
+    def notify_scrobbling_changes(self, user_ids: Sequence[uuid.UUID]) -> None:
+        """Sólo a los streams del dueño y sin datos: el cliente relee. Sin streams, se descarta."""
+        for user_id in user_ids:
+            hub = self._hubs.get(user_id)
+            if hub is None:
+                continue
+            hub.deliver_event(HubEvent(type=LASTFM_SCROBBLING_CHANGED, data={}))
 
     def _forget_stream(self, subscriber: Subscriber) -> None:
         for session_id, streams in tuple(self._streams_by_session.items()):

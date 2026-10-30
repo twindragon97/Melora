@@ -194,6 +194,7 @@ from melora.interfaces.http.routes.now_playing import NowPlayingService, build_n
 from melora.lastfm.gate_store import build_gate
 from melora.lastfm.link_service import LastFmLinkService, lastfm_server_features
 from melora.lastfm.link_notify import build_link_announcer
+from melora.lastfm.scrobbling_notify import build_scrobbling_announcer
 from melora.lastfm.link_store import LastFmLinkStore
 from melora.interfaces.http.routes.lastfm_link import (
     CONFIRM_RATE_LIMIT_PER_MINUTE,
@@ -726,6 +727,7 @@ def create_app(
         load_public_url,
         lambda credentials, public_url: LastFmClient(credentials, lastfm_http_client, public_url),
         on_changed=build_link_announcer(app_engine),
+        on_scrobbles_changed=build_scrobbling_announcer(app_engine),
         gate=app.state.lastfm_gate,
     )
     app.include_router(

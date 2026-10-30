@@ -132,6 +132,15 @@ def build_realtime_runtime(
             if user_id in existing
         ]
 
+    async def read_existing_users(user_ids: list[uuid.UUID]) -> list[uuid.UUID]:
+        # Un NOTIFY no está autenticado: sólo se entrega a usuarios que existen.
+        async with engine.connect() as connection:
+            result = await connection.execute(
+                text("SELECT id FROM app_user WHERE id = ANY(CAST(:user_ids AS uuid[]))"),
+                {"user_ids": [str(user_id) for user_id in user_ids]},
+            )
+            return [row[0] for row in result]
+
     artwork_refs = ArtworkRefs(engine)
     listener = RealtimeListener(
         connect=lambda: connect_with_app_role(settings),
@@ -143,11 +152,13 @@ def build_realtime_runtime(
         artwork_interest=artwork_interest,
         read_imports=read_imports,
         read_account_links=read_account_links,
+        read_existing_users=read_existing_users,
     )
     if hubs is not None:
         listener.set_artwork_sink(hubs.notify_artwork_changes)
         listener.set_import_sink(hubs.notify_import_changes)
         listener.set_account_link_sink(hubs.notify_account_link_changes)
+        listener.set_scrobbling_sink(hubs.notify_scrobbling_changes)
     return RealtimeRuntime(
         artwork_interest=artwork_interest,
         enabled=enabled,

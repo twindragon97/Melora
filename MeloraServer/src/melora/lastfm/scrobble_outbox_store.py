@@ -265,8 +265,9 @@ class ScrobbleOutboxStore:
             return
         try:
             await self._on_changed(user_id)
-        except Exception:  # noqa: BLE001 - el aviso es accesorio; que falle no deshace lo confirmado
-            logger.warning("scrobble outbox: fallo al avisar del cambio", exc_info=True)
+        except Exception as error:  # noqa: BLE001 - el aviso es accesorio; que falle no deshace lo confirmado
+            # Sólo el tipo: un traceback de SQL arrastra parámetros.
+            logger.warning("scrobble outbox: fallo al avisar del cambio (%s)", type(error).__name__)
 
 
 async def _has_sending(connection: AsyncConnection, user_id: uuid.UUID) -> bool:
