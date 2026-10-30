@@ -33,6 +33,12 @@ typedef RefreshHandler =
 
 typedef LogoutHandler = Future<void> Function({required String baseUrl});
 
+typedef LogoutWithTokenHandler =
+    Future<void> Function({
+      required String baseUrl,
+      required String accessToken,
+    });
+
 typedef ListSessionsHandler =
     Future<SessionListResult> Function({required String baseUrl});
 
@@ -68,6 +74,11 @@ Future<RefreshResult> _unexpectedRefresh({
 
 Future<void> _noopLogout({required String baseUrl}) async {}
 
+Future<void> _noopLogoutWithToken({
+  required String baseUrl,
+  required String accessToken,
+}) async {}
+
 Future<SessionListResult> _emptySessionList({required String baseUrl}) async {
   return const SessionListSuccess(
     SessionListResponse(items: <SessionListItemResponse>[]),
@@ -96,12 +107,14 @@ class FakeAuthRepository implements AuthRepository {
     this._loginHandler, {
     RefreshHandler? refreshHandler,
     LogoutHandler? logoutHandler,
+    LogoutWithTokenHandler? logoutWithTokenHandler,
     BootstrapHandler? bootstrapHandler,
     ListSessionsHandler? listSessionsHandler,
     RevokeSessionHandler? revokeSessionHandler,
     RevokeSessionsHandler? revokeSessionsHandler,
   }) : _refreshHandler = refreshHandler ?? _unexpectedRefresh,
        _logoutHandler = logoutHandler ?? _noopLogout,
+       _logoutWithTokenHandler = logoutWithTokenHandler ?? _noopLogoutWithToken,
        _bootstrapHandler = bootstrapHandler ?? _ownerBootstrap,
        _listSessionsHandler = listSessionsHandler ?? _emptySessionList,
        _revokeSessionHandler = revokeSessionHandler ?? _succeedingRevokeSession,
@@ -111,6 +124,7 @@ class FakeAuthRepository implements AuthRepository {
   final LoginHandler _loginHandler;
   final RefreshHandler _refreshHandler;
   final LogoutHandler _logoutHandler;
+  final LogoutWithTokenHandler _logoutWithTokenHandler;
   final BootstrapHandler _bootstrapHandler;
   final ListSessionsHandler _listSessionsHandler;
   final RevokeSessionHandler _revokeSessionHandler;
@@ -144,6 +158,12 @@ class FakeAuthRepository implements AuthRepository {
   @override
   Future<void> logout({required String baseUrl}) =>
       _logoutHandler(baseUrl: baseUrl);
+
+  @override
+  Future<void> logoutWithToken({
+    required String baseUrl,
+    required String accessToken,
+  }) => _logoutWithTokenHandler(baseUrl: baseUrl, accessToken: accessToken);
 
   @override
   Future<BootstrapResult> bootstrap({required String baseUrl}) =>

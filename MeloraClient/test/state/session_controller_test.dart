@@ -226,6 +226,7 @@ ProviderContainer _containerWith(
   TokenStore? tokenStore,
   RefreshHandler? refreshHandler,
   LogoutHandler? logoutHandler,
+  LogoutWithTokenHandler? logoutWithTokenHandler,
   BootstrapHandler? bootstrapHandler,
   ListSessionsHandler? sessionsHandler,
   RevokeSessionHandler? revokeSessionHandler,
@@ -274,6 +275,7 @@ ProviderContainer _containerWith(
               }) async => LoginSuccess(buildLoginResponse()),
           refreshHandler: refreshHandler,
           logoutHandler: logoutHandler,
+          logoutWithTokenHandler: logoutWithTokenHandler,
           bootstrapHandler: bootstrapHandler,
           listSessionsHandler: sessionsHandler ?? sessionServer.list,
           revokeSessionHandler: revokeSessionHandler ?? sessionServer.revokeOne,
@@ -2678,7 +2680,10 @@ void main() {
           _authRequiredHandler,
           bootstrapHandler: ({required String baseUrl}) async =>
               const BootstrapFailure(),
-          logoutHandler: ({required String baseUrl}) async {
+          logoutWithTokenHandler: ({
+            required String baseUrl,
+            required String accessToken,
+          }) async {
             logouts++;
           },
         );
@@ -2707,7 +2712,10 @@ void main() {
           _authRequiredHandler,
           bootstrapHandler: ({required String baseUrl}) async =>
               const BootstrapFailure(),
-          logoutHandler: ({required String baseUrl}) async {
+          logoutWithTokenHandler: ({
+            required String baseUrl,
+            required String accessToken,
+          }) async {
             throw Exception('sin red');
           },
         );

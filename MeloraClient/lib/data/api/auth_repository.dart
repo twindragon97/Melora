@@ -51,6 +51,15 @@ abstract class AuthRepository {
   /// pase aquí.
   Future<void> logout({required String baseUrl});
 
+  /// `POST /api/v1/auth/logout` con un access token **explícito**, para cerrar
+  /// una sesión recién emitida que el cliente descarta (M29 §3.6). Va por el
+  /// `Dio` de login, sin `SessionInterceptor`: [logout] adjuntaría el Bearer
+  /// de `state.tokens`, que está vacío o es de otra sesión. Nunca lanza.
+  Future<void> logoutWithToken({
+    required String baseUrl,
+    required String accessToken,
+  });
+
   /// `GET /api/v1/me/sessions` (§7.4), autenticado.
   /// Quién eres y qué puedes hacer, en una sola llamada (M5 §4).
   Future<BootstrapResult> bootstrap({required String baseUrl});
@@ -226,6 +235,24 @@ class DioAuthRepository implements AuthRepository {
       // §7.3: un `401` (sesión ya muerta) se trata como éxito, y ningún otro
       // fallo -- red, `5xx` -- debe impedir que quien llama complete el
       // cierre de sesión local, que es el objetivo real de esta llamada.
+    }
+  }
+
+  @override
+  Future<void> logoutWithToken({
+    required String baseUrl,
+    required String accessToken,
+  }) async {
+    try {
+      await _loginDio.post<dynamic>(
+        _logoutUrl(baseUrl),
+        options: Options(
+          headers: <String, dynamic>{'Authorization': 'Bearer $accessToken'},
+        ),
+      );
+    } catch (_) {
+      // Igual que [logout]; además el error de Dio puede arrastrar las
+      // cabeceras de la petición, así que no se propaga ni se registra.
     }
   }
 

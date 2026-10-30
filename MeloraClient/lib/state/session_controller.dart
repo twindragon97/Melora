@@ -673,6 +673,11 @@ class SessionController extends Notifier<SessionState>
     // lo que sigue es de esta época si `changeServer`/un cierre ocurrió
     // mientras esperaba: un fallo tardío no debe pisar `disconnected`.
     if (_sessionEpoch != entryEpoch) {
+      // Un login que salió bien y se descarta deja una sesión viva que nadie
+      // va a usar (M29 §3.6).
+      if (result case LoginSuccess(:final response)) {
+        _closeOrphanSession(server.url, response.accessToken);
+      }
       return result;
     }
     switch (result) {
@@ -729,10 +734,7 @@ class SessionController extends Notifier<SessionState>
           //
           // Es un intento, no un requisito: si lo que falló fue la red,
           // esto fallará también, y no debe impedir volver al login.
-          await _bestEffortLogout(connectedServer.url);
-          if (_sessionEpoch != installedEpoch) {
-            return result;
-          }
+          _closeOrphanSession(connectedServer.url, response.accessToken);
           _inMemoryRefreshToken = null;
           _resetToAuthRequired(errorMessage: AppStrings.loginProfileUnavailable);
           return result;
@@ -1235,16 +1237,24 @@ class SessionController extends Notifier<SessionState>
     return result == TokenStoreWriteResult.saved ? generated : null;
   }
 
-  /// Cierra en el servidor una sesión que el cliente va a descartar.
+  /// Cierra en el servidor una sesión recién emitida que el cliente descarta
+  /// (M29 §3.6), con **su** access token y hacia el servidor que lo emitió.
   ///
-  /// Nunca lanza y nunca bloquea: quien llama ya ha decidido que no se
-  /// entra, y un fallo aquí solo significa que quedará una sesión viva que
-  /// caducará sola. Mismo criterio que `signOut` (§7.3).
-  Future<void> _bestEffortLogout(String baseUrl) async {
+  /// No usa `logout`: el interceptor adjuntaría el Bearer de `state.tokens`,
+  /// que está vacío o es de otra sesión, y cerraría esa otra. Nunca lanza,
+  /// nunca se espera y un fallo no cambia nada: quedará una sesión que
+  /// caducará sola. El token no se registra ni se incluye en ningún mensaje.
+  void _closeOrphanSession(String baseUrl, String accessToken) {
     try {
-      await ref.read(authRepositoryProvider).logout(baseUrl: baseUrl);
+      unawaited(
+        ref
+            .read(authRepositoryProvider)
+            .logoutWithToken(baseUrl: baseUrl, accessToken: accessToken)
+            .timeout(_changeServerLogoutTimeout)
+            .catchError((Object _) {}),
+      );
     } catch (_) {
-      // Intencionado: ver el docstring.
+      // Contenedor ya liberado: nada que cerrar desde aquí.
     }
   }
 
@@ -1414,6 +1424,9 @@ class SessionController extends Notifier<SessionState>
     // resultado: un `RefreshSessionEnded` tardío borraría la credencial de
     // otro usuario y un `RefreshUnavailable` pisaría `disconnected`.
     if (_sessionEpoch != handshakeEpoch) {
+      if (result case RefreshSuccess(:final response)) {
+        _closeOrphanSession(resumeInfo.serverUrl, response.accessToken);
+      }
       return;
     }
     switch (result) {
@@ -1421,6 +1434,7 @@ class SessionController extends Notifier<SessionState>
         await _persistRefreshToken(response.refreshToken, remember: true);
         // CF-10: `changeServer` pudo terminar durante la escritura.
         if (_sessionEpoch != handshakeEpoch) {
+          _closeOrphanSession(resumeInfo.serverUrl, response.accessToken);
           return;
         }
         // Mismo orden que en `signIn`, y por el mismo motivo: toda petición
