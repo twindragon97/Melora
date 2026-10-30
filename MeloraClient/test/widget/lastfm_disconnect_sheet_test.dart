@@ -15,6 +15,7 @@ import 'package:melora_client/data/api/lastfm_status_response.dart';
 import 'package:melora_client/data/system_browser.dart';
 import 'package:melora_client/domain/lastfm.dart';
 import 'package:melora_client/features/lastfm/lastfm_screen.dart';
+import 'package:melora_client/state/lastfm_controller.dart';
 import 'package:melora_client/state/lastfm_recent_controller.dart';
 import 'package:melora_client/state/session_controller.dart';
 import 'package:melora_client/ui/strings/app_strings.dart';
@@ -278,6 +279,47 @@ void main() {
         expect(find.textContaining('4 scrobbles $_lost'), findsOneWidget);
         expect(find.text(AppStrings.lastFmChecking), findsNothing);
       });
+
+      testWidgets(
+        'si otra lectura supera a la de «Checking», sale con la nueva',
+        (WidgetTester tester) async {
+          final FakeLastFmRepository repository = FakeLastFmRepository()
+            ..onStatus = () async => _status(undelivered: 4);
+          await _pump(tester, shell, repository);
+          final ProviderContainer container = ProviderScope.containerOf(
+            tester.element(find.byType(LastFmScreen)),
+          );
+
+          final List<Completer<LastFmResult<LastFmStatus>>> replies =
+              <Completer<LastFmResult<LastFmStatus>>>[];
+          repository.onStatus = () {
+            final Completer<LastFmResult<LastFmStatus>> reply =
+                Completer<LastFmResult<LastFmStatus>>();
+            replies.add(reply);
+            return reply.future;
+          };
+          await _tapDisconnect(tester);
+          await tester.pump(const Duration(milliseconds: 100));
+          unawaited(
+            container.read(lastFmControllerProvider.notifier).refresh(),
+          );
+          await tester.pump();
+          expect(replies, hasLength(2));
+
+          // La del toque responde primero, superada: la hoja debe esperar a la nueva.
+          replies[0].complete(_status(undelivered: 2));
+          await tester.pump(const Duration(milliseconds: 100));
+          expect(
+            find.text(AppStrings.lastFmDisconnectConfirmTitle),
+            findsNothing,
+          );
+          replies[1].complete(_status(undelivered: 7));
+          await _settle(tester);
+
+          expect(find.text(AppStrings.lastFmDisconnectConfirmTitle), findsOne);
+          expect(find.textContaining('7 scrobbles $_lost'), findsOneWidget);
+        },
+      );
 
       testWidgets('tras desvincular, la lista de recientes queda vacía', (
         WidgetTester tester,

@@ -127,6 +127,8 @@ class LastFmController extends Notifier<LastFmStatus> {
   /// lanzada *durante* una acción comparte su generación y respondería con el
   /// recuento viejo después de que la acción confirmara el nuevo.
   int _readSequence = 0;
+  int _lastLaunchedRead = 0;
+  Future<bool>? _lastLaunchedReading;
 
   @override
   LastFmStatus build() {
@@ -174,11 +176,39 @@ class LastFmController extends Notifier<LastFmStatus> {
       return false;
     }
     final int read = ++_readSequence;
+    final Future<bool> reading = _readStatus(
+      read: read,
+      generation: generation,
+      userId: userId,
+      baseUrl: baseUrl,
+    );
+    _lastLaunchedRead = read;
+    _lastLaunchedReading = reading;
+    return reading;
+  }
+
+  Future<bool> _readStatus({
+    required int read,
+    required int generation,
+    required String userId,
+    required String baseUrl,
+  }) async {
     final LastFmResult<LastFmStatus> result = await _repository.status(
       baseUrl: baseUrl,
     );
-    // Una lectura posterior, o un estado que ya aplicó una acción, supera a ésta.
-    if (!_isCurrent(generation, userId) || read != _readSequence) {
+    if (!_isCurrent(generation, userId)) {
+      return false;
+    }
+    if (read != _readSequence) {
+      // Superada por otra lectura (nada la invalidó después): quien espera ésta
+      // espera el estado aplicado, así que se le devuelve la última. Superada
+      // por una acción, `_apply` ya dejó el estado y vale `false`.
+      final Future<bool>? latest = _lastLaunchedReading;
+      if (read < _lastLaunchedRead &&
+          _readSequence == _lastLaunchedRead &&
+          latest != null) {
+        return latest;
+      }
       return false;
     }
     final LastFmReadFailed failure = ref.read(
@@ -324,6 +354,7 @@ class LastFmController extends Notifier<LastFmStatus> {
     // verse al revincular (M22 §9.5).
     if (result.outcome == LastFmActionOutcome.done && ref.mounted) {
       ref.invalidate(lastFmRecentProvider);
+      ref.invalidate(lastFmRecentReadFailedProvider);
     }
     return result;
   }

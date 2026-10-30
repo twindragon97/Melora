@@ -922,13 +922,16 @@ class _NoticeBox extends StatelessWidget {
                   if (notice.actionLabel != null) ...<Widget>[
                     const SizedBox(height: 6),
                     Semantics(
-                      button: true,
+                      button: notice.onAction != null,
+                      enabled: notice.onAction != null,
                       child: GestureDetector(
                         onTap: notice.onAction,
                         child: Text(
                           notice.actionLabel!,
                           style: AppTypography.chip.copyWith(
-                            color: color,
+                            color: notice.onAction != null
+                                ? color
+                                : AppColors.textSecondary,
                             decoration: TextDecoration.underline,
                           ),
                         ),

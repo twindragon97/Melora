@@ -12,6 +12,7 @@ import 'package:melora_client/data/api/lastfm_repository.dart';
 import 'package:melora_client/data/system_browser.dart';
 import 'package:melora_client/domain/lastfm.dart';
 import 'package:melora_client/state/lastfm_controller.dart';
+import 'package:melora_client/state/lastfm_recent_controller.dart';
 import 'package:melora_client/state/session_controller.dart';
 
 import '../support/fake_lastfm_repository.dart';
@@ -86,6 +87,41 @@ void main() {
       await controller().refresh();
 
       expect(status().linkState, LastFmLinkState.linked);
+    });
+
+    test('una lectura superada por otra espera a la que la superó', () async {
+      await loaded(lastFmNotLinkedStatus);
+      final List<Completer<LastFmResult<LastFmStatus>>> replies =
+          <Completer<LastFmResult<LastFmStatus>>>[];
+      repository.onStatus = () {
+        final Completer<LastFmResult<LastFmStatus>> reply =
+            Completer<LastFmResult<LastFmStatus>>();
+        replies.add(reply);
+        return reply.future;
+      };
+
+      final Future<bool> first = controller().refresh();
+      final Future<bool> second = controller().refresh();
+      await _settle();
+      expect(replies, hasLength(2));
+
+      // La primera responde antes y con otro valor: no se aplica.
+      replies[0].complete(
+        const LastFmSuccess<LastFmStatus>(lastFmAuthErrorStatus),
+      );
+      await _settle();
+      var firstDone = false;
+      unawaited(first.then((_) => firstDone = true));
+      await _settle();
+      expect(firstDone, isFalse);
+
+      replies[1].complete(
+        const LastFmSuccess<LastFmStatus>(lastFmLinkedStatus),
+      );
+
+      expect(await first, isTrue);
+      expect(status().linkState, LastFmLinkState.linked);
+      expect(await second, isTrue);
     });
   });
 
@@ -239,6 +275,22 @@ void main() {
       expect(repository.calls, <String>['unlink', 'status']);
       expect(status().linkState, LastFmLinkState.notLinked);
     });
+
+    test(
+      'desvincular apaga la marca de fallo de «Recently scrobbled»',
+      () async {
+        await loaded(lastFmLinkedStatus);
+        container
+            .read(lastFmRecentReadFailedProvider.notifier)
+            .set(hasFailed: true);
+        repository.onStatus = () async =>
+            const LastFmSuccess<LastFmStatus>(lastFmNotLinkedStatus);
+
+        await controller().unlink();
+
+        expect(container.read(lastFmRecentReadFailedProvider), isFalse);
+      },
+    );
 
     test('DELETE bien y relectura mal: desvincular no deja «linked»', () async {
       await loaded(lastFmLinkedStatus);

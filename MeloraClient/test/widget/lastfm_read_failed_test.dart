@@ -7,6 +7,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:melora_client/app/layout_resolver.dart';
@@ -130,6 +131,40 @@ void main() {
           expect(find.text(AppStrings.lastFmStatusReadFailed), findsNothing);
         },
       );
+
+      testWidgets('«Try again» se anuncia como botón y «Checking…» no', (
+        WidgetTester tester,
+      ) async {
+        final SemanticsHandle semantics = tester.ensureSemantics();
+        final ProviderContainer container = await pump(tester);
+        repository.onStatus = () async => _statusDown;
+        await container.read(lastFmControllerProvider.notifier).refresh();
+        await tester.pump();
+
+        final SemanticsNode tryAgain = tester.getSemantics(
+          find.text(AppStrings.lastFmTryAgain),
+        );
+        // ignore: deprecated_member_use
+        expect(tryAgain.hasFlag(SemanticsFlag.isButton), isTrue);
+        // ignore: deprecated_member_use
+        expect(tryAgain.hasFlag(SemanticsFlag.isEnabled), isTrue);
+
+        repository.onStatus = () =>
+            Completer<LastFmResult<LastFmStatus>>().future;
+        await tester.tap(find.text(AppStrings.lastFmTryAgain));
+        await tester.pump(const Duration(milliseconds: 100));
+
+        final SemanticsNode checking = tester.getSemantics(
+          find.text(AppStrings.lastFmChecking),
+        );
+        // ignore: deprecated_member_use
+        expect(checking.hasFlag(SemanticsFlag.isButton), isFalse);
+        expect(
+          checking.getSemanticsData().hasAction(SemanticsAction.tap),
+          isFalse,
+        );
+        semantics.dispose();
+      });
 
       testWidgets('fallo sólo de §2.2: avisa y «Try again» relee las dos', (
         WidgetTester tester,
