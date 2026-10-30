@@ -483,3 +483,317 @@ async def test_error_26_requeues_without_attempt_and_stops_the_gate(
             await connection.execute(text("SELECT stopped_at FROM lastfm_instance_state WHERE id = 1"))
         ).scalar_one()
     assert stopped is not None
+
+
+# --- T-d: barrido, ventana y los errores que faltaban ------------------------------------------------
+
+
+async def _make_sending(owner_engine, user_id: uuid.UUID, track_id: uuid.UUID, *, claimed_ago_seconds: int) -> None:
+    async with owner_engine.begin() as connection:
+        await connection.execute(
+            text(
+                "UPDATE lastfm_love_queue SET state = 'sending', "
+                "claimed_at = now() - make_interval(secs => :ago) WHERE user_id = :u AND track_id = :t"
+            ),
+            {"ago": claimed_ago_seconds, "u": user_id, "t": track_id},
+        )
+
+
+async def _gate_row(owner_engine):
+    async with owner_engine.connect() as connection:
+        result = await connection.execute(
+            text("SELECT stop_reason, rate_limited_until FROM lastfm_instance_state WHERE id = 1")
+        )
+        return result.mappings().one()
+
+
+async def test_sweep_returns_a_stale_sending_row_to_pending_with_one_more_attempt(
+    test_db_env, owner_engine, worker_engine, users, keyring
+):
+    user_id = await _user(test_db_env, owner_engine, users, keyring)
+    track_id = await _track(owner_engine, users)
+    await _queue(owner_engine, user_id, track_id, "love", attempts=2)
+    await _make_sending(owner_engine, user_id, track_id, claimed_ago_seconds=300)
+
+    swept = await LoveQueueStore(worker_engine).sweep_stale_sending()
+
+    assert swept >= 1
+    row = await _queue_row(owner_engine, user_id, track_id)
+    assert row["state"] == "pending" and row["claimed_at"] is None and row["attempts"] == 3
+
+
+async def test_sweep_leaves_a_recent_sending_row_alone(test_db_env, owner_engine, worker_engine, users, keyring):
+    user_id = await _user(test_db_env, owner_engine, users, keyring)
+    track_id = await _track(owner_engine, users)
+    await _queue(owner_engine, user_id, track_id, "love", attempts=2)
+    await _make_sending(owner_engine, user_id, track_id, claimed_ago_seconds=10)
+
+    await LoveQueueStore(worker_engine).sweep_stale_sending()
+
+    row = await _queue_row(owner_engine, user_id, track_id)
+    assert row["state"] == "sending" and row["claimed_at"] is not None and row["attempts"] == 2
+
+
+async def test_sweep_keeps_the_version_so_a_late_response_still_matches(
+    test_db_env, owner_engine, worker_engine, users, keyring
+):
+    user_id = await _user(test_db_env, owner_engine, users, keyring)
+    track_id = await _track(owner_engine, users)
+    await _queue(owner_engine, user_id, track_id, "love")
+    await _make_sending(owner_engine, user_id, track_id, claimed_ago_seconds=300)
+    before = (await _queue_row(owner_engine, user_id, track_id))["version"]
+
+    await LoveQueueStore(worker_engine).sweep_stale_sending()
+
+    row = await _queue_row(owner_engine, user_id, track_id)
+    assert row["version"] == before and row["state"] == "pending"
+
+
+async def test_expire_by_window_deletes_old_pending_and_counts_by_action(
+    test_db_env, owner_engine, worker_engine, users, keyring
+):
+    user_id = await _user(test_db_env, owner_engine, users, keyring)
+    old_love = await _track(owner_engine, users)
+    old_unlove = await _track(owner_engine, users)
+    fresh = await _track(owner_engine, users)
+    await _queue(owner_engine, user_id, old_love, "love", created_ago=timedelta(days=14, minutes=1))
+    await _queue(owner_engine, user_id, old_unlove, "unlove", created_ago=timedelta(days=20))
+    await _queue(owner_engine, user_id, fresh, "love", created_ago=timedelta(days=13, hours=23))
+
+    counts = await LoveQueueStore(worker_engine).expire_by_window(window=_WINDOW, batch_size=1000)
+
+    assert counts.get("love", 0) >= 1 and counts.get("unlove", 0) >= 1
+    assert await _queue_row(owner_engine, user_id, old_love) is None
+    assert await _queue_row(owner_engine, user_id, old_unlove) is None
+    assert await _queue_row(owner_engine, user_id, fresh) is not None
+
+
+async def test_expire_by_window_does_not_touch_a_sending_row(
+    test_db_env, owner_engine, worker_engine, users, keyring
+):
+    user_id = await _user(test_db_env, owner_engine, users, keyring)
+    track_id = await _track(owner_engine, users)
+    await _queue(owner_engine, user_id, track_id, "love", created_ago=timedelta(days=30))
+    await _make_sending(owner_engine, user_id, track_id, claimed_ago_seconds=5)
+
+    await LoveQueueStore(worker_engine).expire_by_window(window=_WINDOW, batch_size=1000)
+
+    assert (await _queue_row(owner_engine, user_id, track_id))["state"] == "sending"
+
+
+async def test_window_expiry_is_logged_without_names(
+    test_db_env, owner_engine, users, keyring, make_stack, caplog
+):
+    user_id = await _user(test_db_env, owner_engine, users, keyring)
+    track_id = await _track(owner_engine, users)
+    await _queue(
+        owner_engine, user_id, track_id, "love", artist="NombreSecretoXyz", track="TituloSecretoXyz",
+        created_ago=timedelta(days=15),
+    )
+    stack = make_stack()
+
+    with caplog.at_level("INFO"):
+        await stack.sender.run_turn()
+
+    assert "love.expired" in caplog.text
+    assert "NombreSecretoXyz" not in caplog.text and "TituloSecretoXyz" not in caplog.text
+
+
+async def test_error_4_requeues_for_an_hour_without_attempt_or_auth_error(
+    test_db_env, owner_engine, users, keyring, make_stack
+):
+    user_id = await _user(test_db_env, owner_engine, users, keyring)
+    track_id = await _track(owner_engine, users)
+    await _queue(owner_engine, user_id, track_id, "love")
+    stack = make_stack(_error(4))
+
+    await stack.sender.run_turn()
+
+    row = await _queue_row(owner_engine, user_id, track_id)
+    assert row["state"] == "pending" and row["attempts"] == 0
+    assert row["next_attempt_at"] > datetime.now(UTC) + timedelta(minutes=50)
+    async with owner_engine.connect() as connection:
+        status = (
+            await connection.execute(text("SELECT status FROM lastfm_link WHERE user_id = :u"), {"u": user_id})
+        ).scalar_one()
+    assert status == "linked"
+
+
+@pytest.mark.parametrize(("action", "sent_remains"), [("love", False), ("unlove", True)])
+async def test_error_13_with_a_healthy_probe_rejects_and_with_love_clears_sent(
+    test_db_env, owner_engine, users, keyring, make_stack, action, sent_remains
+):
+    user_id = await _user(test_db_env, owner_engine, users, keyring)
+    track_id = await _track(owner_engine, users)
+    await _queue(owner_engine, user_id, track_id, action)
+    if action == "unlove":
+        await _sent(owner_engine, user_id, track_id, "A", "T")
+    stack = make_stack(_error(13))  # la sonda (auth.getToken) contesta bien
+
+    await stack.sender.run_turn()
+
+    assert [p["method"] for p in stack.requests].count("auth.getToken") == 1
+    assert await _queue_row(owner_engine, user_id, track_id) is None
+    assert (await _sent_row(owner_engine, user_id, track_id) is not None) is sent_remains
+    assert (await _gate_row(owner_engine))["stop_reason"] is None
+
+
+async def test_error_13_with_the_probe_also_failing_requeues_and_stops_the_gate(
+    test_db_env, owner_engine, users, keyring, make_stack
+):
+    user_id = await _user(test_db_env, owner_engine, users, keyring)
+    track_id = await _track(owner_engine, users)
+    await _queue(owner_engine, user_id, track_id, "love")
+    stack = make_stack(lambda params: httpx.Response(200, json={"error": 13, "message": "x"}))
+
+    await stack.sender.run_turn()
+
+    row = await _queue_row(owner_engine, user_id, track_id)
+    assert row["state"] == "pending" and row["attempts"] == 0
+    assert (await _gate_row(owner_engine))["stop_reason"] == "bad_signature"
+
+
+async def test_error_13_with_an_inconclusive_probe_requeues_without_stopping(
+    test_db_env, owner_engine, users, keyring, make_stack
+):
+    user_id = await _user(test_db_env, owner_engine, users, keyring)
+    track_id = await _track(owner_engine, users)
+    await _queue(owner_engine, user_id, track_id, "love")
+
+    def respond(params: dict[str, str]) -> httpx.Response:
+        code = 13 if params["method"] == "track.love" else 8
+        return httpx.Response(200, json={"error": code, "message": "x"})
+
+    stack = make_stack(respond)
+
+    await stack.sender.run_turn()
+
+    row = await _queue_row(owner_engine, user_id, track_id)
+    assert row["state"] == "pending" and row["attempts"] == 0
+    assert (await _gate_row(owner_engine))["stop_reason"] is None
+
+
+async def test_error_29_requeues_without_attempt_and_opens_the_breaker(
+    test_db_env, owner_engine, users, keyring, make_stack
+):
+    user_id = await _user(test_db_env, owner_engine, users, keyring)
+    track_id = await _track(owner_engine, users)
+    await _queue(owner_engine, user_id, track_id, "love")
+    stack = make_stack(_error(29))
+
+    await stack.sender.run_turn()
+
+    row = await _queue_row(owner_engine, user_id, track_id)
+    assert row["state"] == "pending" and row["attempts"] == 0
+    assert (await _gate_row(owner_engine))["rate_limited_until"] is not None
+
+
+async def test_error_10_requeues_without_attempt_and_stops_the_gate(
+    test_db_env, owner_engine, users, keyring, make_stack
+):
+    user_id = await _user(test_db_env, owner_engine, users, keyring)
+    track_id = await _track(owner_engine, users)
+    await _queue(owner_engine, user_id, track_id, "love")
+    stack = make_stack(_error(10))
+
+    await stack.sender.run_turn()
+
+    row = await _queue_row(owner_engine, user_id, track_id)
+    assert row["state"] == "pending" and row["attempts"] == 0
+    assert (await _gate_row(owner_engine))["stop_reason"] == "invalid_key"
+
+
+async def test_not_sent_requeues_without_attempt(test_db_env, owner_engine, users, keyring, make_stack):
+    user_id = await _user(test_db_env, owner_engine, users, keyring)
+    track_id = await _track(owner_engine, users)
+    await _queue(owner_engine, user_id, track_id, "love")
+
+    def refuse(params: dict[str, str]) -> httpx.Response:
+        raise httpx.ConnectError("sin ruta")
+
+    stack = make_stack(refuse)
+
+    await stack.sender.run_turn()
+
+    row = await _queue_row(owner_engine, user_id, track_id)
+    assert row["state"] == "pending" and row["attempts"] == 0
+    assert row["next_attempt_at"] > datetime.now(UTC)
+
+
+async def test_http_400_rejects_and_with_love_clears_sent(test_db_env, owner_engine, users, keyring, make_stack):
+    user_id = await _user(test_db_env, owner_engine, users, keyring)
+    track_id = await _track(owner_engine, users)
+    await _queue(owner_engine, user_id, track_id, "love")
+    stack = make_stack(lambda params: httpx.Response(400, json={}))
+
+    await stack.sender.run_turn()
+
+    assert await _queue_row(owner_engine, user_id, track_id) is None
+    assert await _sent_row(owner_engine, user_id, track_id) is None
+
+
+async def test_accepted_unlove_clears_sent(test_db_env, owner_engine, users, keyring, make_stack):
+    user_id = await _user(test_db_env, owner_engine, users, keyring)
+    track_id = await _track(owner_engine, users)
+    await _sent(owner_engine, user_id, track_id, "A", "T")
+    await _queue(owner_engine, user_id, track_id, "unlove")
+    stack = make_stack()
+
+    await stack.sender.run_turn()
+
+    assert len(stack.love_requests()) == 1
+    assert await _queue_row(owner_engine, user_id, track_id) is None
+    assert await _sent_row(owner_engine, user_id, track_id) is None
+
+
+async def test_accepted_love_keeps_sent_and_clears_the_queue(test_db_env, owner_engine, users, keyring, make_stack):
+    user_id = await _user(test_db_env, owner_engine, users, keyring)
+    track_id = await _track(owner_engine, users)
+    await _queue(owner_engine, user_id, track_id, "love")
+    stack = make_stack()
+
+    await stack.sender.run_turn()
+
+    assert await _queue_row(owner_engine, user_id, track_id) is None
+    assert await _sent_row(owner_engine, user_id, track_id) is not None
+
+
+async def test_decrypt_failure_requeues_without_attempt_and_makes_no_call(
+    test_db_env, owner_engine, users, keyring, make_stack
+):
+    user_id = await _user(test_db_env, owner_engine, users, keyring)
+    track_id = await _track(owner_engine, users)
+    await _queue(owner_engine, user_id, track_id, "love")
+    async with owner_engine.begin() as connection:
+        await connection.execute(
+            text("UPDATE lastfm_link SET session_key_ciphertext = :junk WHERE user_id = :u"),
+            {"junk": os.urandom(48), "u": user_id},
+        )
+    stack = make_stack()
+
+    await stack.sender.run_turn()
+
+    assert stack.requests == []
+    row = await _queue_row(owner_engine, user_id, track_id)
+    assert row["state"] == "pending" and row["attempts"] == 0
+    assert row["next_attempt_at"] > datetime.now(UTC)
+
+
+# --- Pregunta abierta: el barrido no aplica el tope de 10 intentos ----------------------------------
+
+
+async def test_a_row_past_the_attempt_cap_that_keeps_hanging_is_eventually_expired_by_the_window(
+    test_db_env, owner_engine, worker_engine, users, keyring
+):
+    user_id = await _user(test_db_env, owner_engine, users, keyring)
+    track_id = await _track(owner_engine, users)
+    await _queue(owner_engine, user_id, track_id, "love", attempts=10, created_ago=timedelta(days=15))
+    store = LoveQueueStore(worker_engine)
+    await _make_sending(owner_engine, user_id, track_id, claimed_ago_seconds=300)
+
+    await store.sweep_stale_sending()  # nada revienta: el contador pasa de 10 sin tope
+    row = await _queue_row(owner_engine, user_id, track_id)
+    assert row["state"] == "pending" and row["attempts"] == 11
+
+    await store.expire_by_window(window=_WINDOW, batch_size=1000)
+    assert await _queue_row(owner_engine, user_id, track_id) is None
