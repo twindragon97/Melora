@@ -14,6 +14,8 @@
 /// Ninguno de esos controles aparece tampoco deshabilitado: **no existen**.
 library;
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -33,6 +35,7 @@ import '../../state/ui_flags_controller.dart';
 import '../../ui/settings_group.dart';
 import '../../ui/strings/app_strings.dart';
 import '../common/unsent_listens_warning.dart';
+import '../onboarding/onboarding_widgets.dart';
 import '../profile/sub_page.dart';
 
 class SettingsScreen extends ConsumerWidget {
@@ -101,6 +104,11 @@ class SettingsScreen extends ConsumerWidget {
             title: AppStrings.unsentListensSignOutTitle,
             confirmLabel: AppStrings.unsentListensSignOutAnyway,
             action: () async {
+              // El cierre espera hasta 2 s al servidor; el aviso responde al
+              // instante (R1) y `signOut` lo retira al limpiar.
+              ref
+                  .read(toastControllerProvider.notifier)
+                  .show(AppStrings.settingsSigningOut);
               await ref.read(sessionControllerProvider.notifier).signOut();
               if (context.mounted) {
                 context.go(Routes.login);
@@ -291,24 +299,62 @@ class _AccountViewState extends ConsumerState<_AccountView> {
               _sessionRow(ref, controller, state.activeSessions[i], i),
           ],
         ),
-        SubPageAction(
-          label: AppStrings.accountSignOutAll,
-          style: SubPageActionStyle.destructive,
-          onPressed: () => runAfterUnsentListensWarning(
-            context: context,
-            ref: ref,
-            title: AppStrings.unsentListensSignOutEverywhereTitle,
-            confirmLabel: AppStrings.unsentListensSignOutAnyway,
-            action: () async {
-              await controller.revokeAllSessions();
-              if (context.mounted) {
-                context.go(Routes.login);
-              }
-            },
+        // R4: si el servidor no confirmó, la marca queda hasta el siguiente
+        // intento; no es un toast que se va.
+        if (_signOutAllFailed)
+          const StatusBanner(
+            color: AppColors.error,
+            icon: Icons.error_outline,
+            title: AppStrings.accountSignOutAllFailed,
+            announce: true,
           ),
+        SubPageAction(
+          label: _signingOutAll
+              ? AppStrings.accountSigningOutAll
+              : AppStrings.accountSignOutAll,
+          style: SubPageActionStyle.destructive,
+          onPressed: () {
+            if (_signingOutAll) {
+              return;
+            }
+            unawaited(
+              runAfterUnsentListensWarning(
+                context: context,
+                ref: ref,
+                title: AppStrings.unsentListensSignOutEverywhereTitle,
+                confirmLabel: AppStrings.unsentListensSignOutAnyway,
+                action: () => _signOutEverywhere(controller),
+              ),
+            );
+          },
         ),
       ],
     );
+  }
+
+  bool _signingOutAll = false;
+  bool _signOutAllFailed = false;
+
+  /// Sin tope: aquí importa el resultado. Mientras espera, el control muestra su
+  /// estado ocupado (R1, R7); sólo se sale si el servidor confirmó (o la sesión
+  /// ya estaba muerta), y si no, se queda dentro con la marca de fallo.
+  Future<void> _signOutEverywhere(SessionController controller) async {
+    setState(() {
+      _signingOutAll = true;
+      _signOutAllFailed = false;
+    });
+    final bool signedOut = await controller.revokeAllSessions();
+    if (!mounted) {
+      return;
+    }
+    if (signedOut) {
+      context.go(Routes.login);
+      return;
+    }
+    setState(() {
+      _signingOutAll = false;
+      _signOutAllFailed = true;
+    });
   }
 
   SettingsRow _sessionRow(

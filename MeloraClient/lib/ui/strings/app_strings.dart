@@ -991,6 +991,11 @@ abstract final class AppStrings {
   static const String profileChangeServer = 'Change server';
   static const String profileChangingServer =
       'Signing out and changing server…';
+  static const String settingsSigningOut = 'Signing out…';
+  static const String accountSigningOutAll = 'Signing out everywhere…';
+  static const String accountSignOutAllFailed =
+      "Couldn't sign out everywhere. Your other devices are still signed in. "
+      'Try again.';
   static const String profileChangeServerSub =
       'Signs you out of this server on this device.';
   static const String profileLastFmConnected = 'Connected';

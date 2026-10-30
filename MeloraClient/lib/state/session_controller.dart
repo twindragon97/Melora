@@ -189,9 +189,9 @@ class SessionState {
 /// actual; este controlador usa el campo que sí existe.
 const String _demoServerProductVersion = '1.6.2';
 
-/// Tope del `logout` de `changeServer` (D-297): el servidor puede no
-/// responder, y salir no debe esperarlo más que esto.
-const Duration _changeServerLogoutTimeout = Duration(seconds: 2);
+/// Tope del `logout` de `signOut` y `changeServer` (D-297): el servidor puede
+/// no responder, y salir no debe esperarlo más que esto.
+const Duration _logoutTimeout = Duration(seconds: 2);
 
 /// Controlador de conexión + autenticación.
 ///
@@ -1075,13 +1075,33 @@ class SessionController extends Notifier<SessionState>
   /// que pase con esa llamada (§7.3: un `401` es éxito, y ningún otro fallo
   /// debe bloquear salir), completa el cierre en el cliente: borra la
   /// credencial persistida y vuelve a `authRequired`.
-  Future<void> signOut() async {
+  ///
+  /// Una segunda llamada mientras el cierre sigue en curso comparte el mismo
+  /// cierre en vez de lanzar otro.
+  Future<void> signOut() {
+    final Future<void>? running = _signOutInFlight;
+    if (running != null) {
+      return running;
+    }
+    final Future<void> started = _signOut().whenComplete(() {
+      _signOutInFlight = null;
+    });
+    _signOutInFlight = started;
+    return started;
+  }
+
+  Future<void>? _signOutInFlight;
+
+  Future<void> _signOut() async {
     // Antes de limpiar el estado: después `state.user` ya es `null`.
     final String? departingUserId = state.user?.id;
     final ServerInfo? server = state.server;
     if (server != null && state.tokens != null) {
       try {
-        await ref.read(authRepositoryProvider).logout(baseUrl: server.url);
+        await ref
+            .read(authRepositoryProvider)
+            .logout(baseUrl: server.url)
+            .timeout(_logoutTimeout);
       } catch (_) {
         // `AuthRepository.logout` documenta "nunca lanza"; esta red de
         // seguridad es para dobles de prueba que no respeten el contrato --
@@ -1106,6 +1126,8 @@ class SessionController extends Notifier<SessionState>
     if (userId == null) {
       return;
     }
+    // En paralelo: cada borrado tiene su plazo, y con el almacén colgado salir
+    // tardaría la suma de los plazos justo cuando hay que avisar de `forgetFailed`.
     final Map<String, Future<void> Function()> deletions =
         <String, Future<void> Function()>{
           'listens': () =>
@@ -1118,15 +1140,18 @@ class SessionController extends Notifier<SessionState>
           'artists view': () =>
               ref.read(followedArtistsViewStoreProvider).delete(userId),
         };
-    for (final MapEntry<String, Future<void> Function()> deletion
-        in deletions.entries) {
-      try {
-        await deletion.value();
-      } catch (error) {
-        debugPrint(
-          'session: could not clear ${deletion.key} (${error.runtimeType})',
-        );
-      }
+    await Future.wait(<Future<void>>[
+      for (final MapEntry<String, Future<void> Function()> deletion
+          in deletions.entries)
+        _runDeletion(deletion.key, deletion.value),
+    ]);
+  }
+
+  Future<void> _runDeletion(String name, Future<void> Function() deletion) async {
+    try {
+      await deletion();
+    } catch (error) {
+      debugPrint('session: could not clear $name (${error.runtimeType})');
     }
   }
 
@@ -1193,7 +1218,7 @@ class SessionController extends Notifier<SessionState>
   /// Vuelve a `disconnected`, listo para escribir otra dirección.
   ///
   /// D-297: cambiar de servidor **olvida la sesión**, como `signOut`: intenta
-  /// el `logout` (con tope de [_changeServerLogoutTimeout], porque aquí el
+  /// el `logout` (con tope de [_logoutTimeout], porque aquí el
   /// servidor puede ser justo el que no responde), borra la credencial
   /// persistida y `SessionResumeInfo`, y olvida la dirección (D-97). El
   /// identificador del aparato **no** se borra.
@@ -1206,7 +1231,7 @@ class SessionController extends Notifier<SessionState>
         await ref
             .read(authRepositoryProvider)
             .logout(baseUrl: server.url)
-            .timeout(_changeServerLogoutTimeout);
+            .timeout(_logoutTimeout);
       } catch (_) {
         // Ni un fallo ni el tope bloquean salir (§7.3, igual que `signOut`).
       }
@@ -1311,7 +1336,7 @@ class SessionController extends Notifier<SessionState>
         ref
             .read(authRepositoryProvider)
             .logoutWithToken(baseUrl: baseUrl, accessToken: accessToken)
-            .timeout(_changeServerLogoutTimeout)
+            .timeout(_logoutTimeout)
             .catchError((Object _) {}),
       );
     } catch (_) {
@@ -1399,19 +1424,43 @@ class SessionController extends Notifier<SessionState>
   /// Revoca todas las sesiones, incluida la propia (`scope: "all"`, §6.2):
   /// "Sign out everywhere". Tras esto el portador queda fuera en el
   /// servidor; el cliente completa borrando la credencial local.
-  Future<void> revokeAllSessions() async {
+  ///
+  /// Devuelve `true` si el cliente salió. Si el servidor no confirmó la
+  /// revocación no se borra nada y devuelve `false`: las sesiones siguen vivas
+  /// y decir lo contrario sería mentir. Excepción: un `401` de sesión ya muerta
+  /// llega como fallo con `onSessionEnded` ya ejecutado; ahí el cliente ya salió
+  /// y no hay nada que avisar.
+  Future<bool> revokeAllSessions() {
+    final Future<bool>? running = _revokeAllInFlight;
+    if (running != null) {
+      return running;
+    }
+    final Future<bool> started = _revokeAll().whenComplete(() {
+      _revokeAllInFlight = null;
+    });
+    _revokeAllInFlight = started;
+    return started;
+  }
+
+  Future<bool>? _revokeAllInFlight;
+
+  Future<bool> _revokeAll() async {
     final String? departingUserId = state.user?.id;
     final ServerInfo? server = state.server;
     if (server != null) {
-      await ref
+      final RevokeSessionsResult result = await ref
           .read(authRepositoryProvider)
           .revokeSessions(baseUrl: server.url, scope: SessionRevokeScope.all);
+      if (result is! RevokeSessionsSuccess) {
+        return state.phase != ConnectionPhase.authenticated;
+      }
     }
     final TokenStoreClearResult cleared = await _clearStoredCredentials();
     _inMemoryRefreshToken = null;
     _resetToAuthRequired(forgetFailed: cleared == TokenStoreClearResult.retained);
     await _forgetUserDeviceData(departingUserId);
     await _sweepArtworkDisk();
+    return true;
   }
 
   /// Reanudación al arrancar (`docs/specifications/m4-sessions.md` §8.4):

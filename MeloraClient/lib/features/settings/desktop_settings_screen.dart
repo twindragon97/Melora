@@ -33,6 +33,7 @@ import '../../state/lastfm_controller.dart';
 import '../../state/library_saves_controller.dart';
 import '../../state/preferences_controller.dart';
 import '../../state/session_controller.dart';
+import '../../state/toast_controller.dart';
 import '../../ui/hoverable.dart';
 import '../../ui/settings_group.dart';
 import '../../ui/strings/app_strings.dart';
@@ -168,6 +169,9 @@ class DesktopSettingsScreen extends ConsumerWidget {
               title: AppStrings.unsentListensSignOutTitle,
               confirmLabel: AppStrings.unsentListensSignOutAnyway,
               action: () async {
+                ref
+                    .read(toastControllerProvider.notifier)
+                    .show(AppStrings.settingsSigningOut);
                 await ref.read(sessionControllerProvider.notifier).signOut();
                 if (context.mounted) {
                   context.go(Routes.login);

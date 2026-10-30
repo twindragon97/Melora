@@ -74,7 +74,10 @@ class _FakeSession extends SessionController {
   Future<void> signOut() async => signOuts++;
 
   @override
-  Future<void> revokeAllSessions() async => revokes++;
+  Future<bool> revokeAllSessions() async {
+    revokes++;
+    return true;
+  }
 
   @override
   Future<void> changeServer() async {
