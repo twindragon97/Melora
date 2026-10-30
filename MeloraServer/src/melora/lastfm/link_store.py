@@ -101,6 +101,12 @@ _DELETE_DELIVERED_SCROBBLES = text(
 )
 _DELETE_LOVE_QUEUE = text("DELETE FROM lastfm_love_queue WHERE user_id = :user_id")
 _DELETE_LOVE_SENT = text("DELETE FROM lastfm_love_sent WHERE user_id = :user_id")
+# Desvincular (DM-10): lo no confirmado se cuenta con el vínculo ya bloqueado; luego se borra todo.
+_COUNT_UNDELIVERED_SCROBBLES = text(
+    "SELECT count(*) FROM scrobble_outbox "
+    "WHERE user_id = :user_id AND state IN ('pending', 'sending', 'unconfirmed')"
+)
+_DELETE_ALL_SCROBBLES = text("DELETE FROM scrobble_outbox WHERE user_id = :user_id")
 _INSERT_LINK = text(
     "INSERT INTO lastfm_link (user_id, lastfm_username, lastfm_username_key, "
     "session_key_ciphertext, session_key_key_version, status) "
@@ -377,10 +383,29 @@ class LastFmLinkStore:
             return result.rowcount > 0
 
     async def unlink(self, user_id: uuid.UUID, session_id: uuid.UUID | None) -> bool:
-        """Borra vínculo (con su `sk`) y pendiente. Sólo audita si había vínculo. `False` si no había nada."""
+        """Borra vínculo (con su `sk`), pendiente y los datos de scrobbling del usuario (M22 S9).
+
+        Con el vínculo bloqueado `FOR UPDATE` (DM-15) para serializar con el `FOR SHARE` de encolar.
+        Sólo audita si había vínculo. `False` si no había nada.
+        """
+        params = {"user_id": user_id}
         async with self._engine.begin() as connection:
-            deleted = (await connection.execute(_DELETE_LINK, {"user_id": user_id})).first()
-            pending = await connection.execute(_DELETE_PENDING, {"user_id": user_id})
+            locked = (await connection.execute(_LOCK_LINK_FOR_RELINK, params)).first()
+            if locked is not None:
+                undelivered = (await connection.execute(_COUNT_UNDELIVERED_SCROBBLES, params)).scalar_one()
+                outbox = await connection.execute(_DELETE_ALL_SCROBBLES, params)
+                loves_queued = await connection.execute(_DELETE_LOVE_QUEUE, params)
+                loves_sent = await connection.execute(_DELETE_LOVE_SENT, params)
+                logger.info(
+                    "lastfm.unlink.data_deleted user=%s undelivered=%d outbox=%d loves_queued=%d loves_sent=%d",
+                    user_id,
+                    undelivered,
+                    outbox.rowcount,
+                    loves_queued.rowcount,
+                    loves_sent.rowcount,
+                )
+            deleted = (await connection.execute(_DELETE_LINK, params)).first()
+            pending = await connection.execute(_DELETE_PENDING, params)
             if deleted is not None:
                 actor = await load_audit_actor(connection, user_id=user_id, session_id=session_id)
                 await audit_store.record(connection, unlinked_entry(actor))
