@@ -24,9 +24,19 @@ el usuario `melora` puede ejecutar Python), así que hay que copiarlo:
     docker compose -f docker-compose.yml -f docker-compose.dev.yml exec api python /tmp/measure_lastfm.py --pasos M1,M2,M7 --acepto-perfil-publico
 
 No hagas `rm` del fichero en /tmp: dentro del contenedor ya falló con "Operation not permitted"
-y desaparece al recrear el contenedor. Orden recomendado, de menos a más visible:
-M1,M2,M7,M6,M3,M4,M5,M8,M9,M10,M11 (M12 sólo si quieres). M14 va siempre en su propia
-ejecución y la última. M13 no tiene guion; M15 se ve a ojo en la URL de autorización.
+y desaparece al recrear el contenedor. Orden recomendado, en EJECUCIONES SEPARADAS (cada una con
+su `exec ... --pasos X`; la bandera --acepto-perfil-publico sólo desde la 2):
+
+    (1) --pasos M1                      sin bandera: no escribe nada
+    (2) --pasos M2,M7,M6                puede dejar escuchas sólo si Last.fm no filtra "Unknown Artist"
+    (3) --pasos M10,M9,M11              deja un corazón entre M9 y M11
+    (4) --pasos M8                      "Scrobbling now" un rato
+    (5) --pasos M3,M4,M5                escuchas permanentes
+
+M12 sólo en esa misma ejecución si se quiere (--pasos M3,M4,M5,M12): reenvía la pista de M3, así
+que exige M3 antes en la MISMA ejecución. M6 y M7 sueltos salen como saltados (necesitan que M2
+haya filtrado en esa misma ejecución). M14 va siempre en su propia ejecución y la última. M13 no
+tiene guion; M15 se ve a ojo en la URL de autorización.
 """
 
 from __future__ import annotations
@@ -39,7 +49,7 @@ import threading
 import time
 import xml.etree.ElementTree as ET  # noqa: S405 - respuestas de Last.fm; sólo se leen etiquetas
 from collections.abc import Callable, Iterator, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import urlencode
 
@@ -62,6 +72,12 @@ LOST_WRITE_EFFECT = {
     "track.scrobble": "la escucha PUDO llegar a Last.fm; mira tu perfil",
     "track.love": "el corazón PUDO quedar puesto; quítalo con --pasos M11",
 }
+# El ejemplo oficial usa <ignoredmessage> y la documentación del método ignoredMessage; no se sabe
+# cuál llega en JSON, así que se busca sin distinguir mayúsculas y se imprime la grafía recibida.
+IGNORED_MESSAGE_KEY = "ignoredmessage"
+HEART_LEFT_LINE = "quedó un corazón en la pista de prueba; se quita con --pasos M11"
+# Fallos en los que la petición ya pudo haber salido y el servidor aplicarla.
+MAYBE_DELIVERED_ERRORS = (httpx.TimeoutException, httpx.ReadError, httpx.RemoteProtocolError)
 MAX_ITEMS_SHOWN = 12
 MAX_DEPTH = 8
 LOVED_PAGE_SIZE = 50
@@ -88,7 +104,7 @@ WRITE_STEPS: dict[str, str] = {
     "M7": "puede dejar: nada si Last.fm filtra 'Unknown Artist'; si no, una ESCUCHA PERMANENTE en tu perfil público",
     "M3": "escribe una ESCUCHA PERMANENTE en tu perfil público de Last.fm (no se puede borrar por API)",
     "M4": "escribe una ESCUCHA PERMANENTE en tu perfil público de Last.fm (no se puede borrar por API)",
-    "M5": "escribe DOS ESCUCHAS PERMANENTES en tu perfil público de Last.fm (no se pueden borrar por API)",
+    "M5": "escribe DOS ESCUCHAS PERMANENTES en tu perfil público de Last.fm, TRES si Last.fm no filtra 'Unknown Artist' (no se pueden borrar por API)",
     "M8": "muestra 'Scrobbling now' con una pista de prueba en tu perfil un rato",
     "M9": "deja un corazón en una pista de prueba hasta que M11 lo quite",
     "M12": "puede dejar una ESCUCHA DUPLICADA PERMANENTE en tu perfil público",
@@ -111,7 +127,9 @@ def _leaf_description(key: str, parent: str, value: Any, echoed: Sequence[str]) 
             return f"str={value!r}"
         if key in VALUE_KEYS and value.isdigit():
             return f"str={value}"
-        if key == "#text" and parent == "ignoredMessage" and not any(sent in value for sent in echoed):
+        # Los valores de SAFE_STRINGS (p. ej. "Unknown Artist") no cuentan como eco: ya se imprimen tal cual.
+        unsafe_echoed = [sent for sent in echoed if sent not in SAFE_STRINGS]
+        if key == "#text" and parent.lower() == IGNORED_MESSAGE_KEY and not any(sent in value for sent in unsafe_echoed):
             return f"str={value[:80]!r}"
         return f"str(len={len(value)})"
     return type(value).__name__
@@ -174,7 +192,7 @@ class Reply:
     error_code: int | None
     message_length: int | None
     message_repeats_params: bool
-    sent_values: list[str]
+    sent_values: list[str] = field(repr=False)
 
 
 def _json_error(body: Any) -> tuple[int | None, str | None]:
@@ -223,6 +241,12 @@ class ScrobbleView:
     names: list[str]
     timestamps: list[str]
     ignored_codes: list[str]
+    ignored_spellings: list[str]  # grafías de la clave/etiqueta ignoredMessage vistas, por entrada
+
+    @property
+    def code_readable(self) -> bool:
+        """Falso si ninguna entrada trajo ignoredMessage: no se puede saber el motivo."""
+        return bool(self.ignored_spellings)
 
 
 def _as_int(value: Any) -> int | None:
@@ -239,13 +263,16 @@ def _json_scrobble_view(body: Any) -> ScrobbleView | None:
     raw = scrobbles.get("scrobble")
     form = {dict: "objeto", list: "array"}.get(type(raw), "ausente")
     entries = [raw] if isinstance(raw, dict) else [e for e in raw if isinstance(e, dict)] if isinstance(raw, list) else []
-    names, timestamps, ignored_codes = [], [], []
+    names, timestamps, ignored_codes, spellings = [], [], [], []
     for entry in entries:
         track = entry.get("track")
         name = track.get("#text") if isinstance(track, dict) else track
         names.append(name if name in SAFE_STRINGS else "?")
         timestamps.append(str(entry.get("timestamp")))
-        message = entry.get("ignoredMessage")
+        spelling = next((k for k in entry if isinstance(k, str) and k.lower() == IGNORED_MESSAGE_KEY), None)
+        message = entry[spelling] if spelling is not None else None
+        if spelling is not None:
+            spellings.append(spelling)
         code = message.get("code") if isinstance(message, dict) else None
         if code is not None and str(code) != "0":
             ignored_codes.append(str(code))
@@ -262,6 +289,7 @@ def _json_scrobble_view(body: Any) -> ScrobbleView | None:
         names=names,
         timestamps=timestamps,
         ignored_codes=ignored_codes,
+        ignored_spellings=spellings,
     )
 
 
@@ -270,12 +298,14 @@ def _xml_scrobble_view(root: Any) -> ScrobbleView | None:
     if scrobbles is None:
         return None
     entries = scrobbles.findall("scrobble")
-    names, timestamps, ignored_codes = [], [], []
+    names, timestamps, ignored_codes, spellings = [], [], [], []
     for entry in entries:
         name = entry.findtext("track") or ""
         names.append(name if name in SAFE_STRINGS else "?")
         timestamps.append(entry.findtext("timestamp") or "None")
-        message = entry.find("ignoredMessage")
+        message = next((child for child in entry if child.tag.lower() == IGNORED_MESSAGE_KEY), None)
+        if message is not None:
+            spellings.append(message.tag)
         if message is not None and message.get("code", "0") != "0":
             ignored_codes.append(message.get("code", "0"))
     accepted = _as_int(scrobbles.get("accepted"))
@@ -290,6 +320,7 @@ def _xml_scrobble_view(root: Any) -> ScrobbleView | None:
         names=names,
         timestamps=timestamps,
         ignored_codes=ignored_codes,
+        ignored_spellings=spellings,
     )
 
 
@@ -366,8 +397,8 @@ class Measurer:
         except httpx.HTTPError as exc:
             # Sólo la clase: str(exc) puede llevar la URL.
             self.say(f"[{label}] {method}: fallo de red ({type(exc).__name__})")
-            if isinstance(exc, httpx.TimeoutException) and method in LOST_WRITE_EFFECT:
-                self.say(f"  ATENCIÓN: tiempo agotado; {LOST_WRITE_EFFECT[method]}")
+            if isinstance(exc, MAYBE_DELIVERED_ERRORS) and method in LOST_WRITE_EFFECT:
+                self.say(f"  ATENCIÓN: sin respuesta completa; {LOST_WRITE_EFFECT[method]}")
             return None
         body, error_code, message = _parse_body(response, xml=xml)
         echoed = [v for k, v in payload.items() if k not in ("method", "format") and len(v) >= 4]
@@ -464,6 +495,7 @@ class Measurer:
     def _describe_view(self, view: ScrobbleView, sent_timestamps: list[str]) -> None:
         attr = f"presente (accepted={view.accepted}, ignored={view.ignored})" if view.attr_present else "ausente"
         self.say(f"  resumen: @attr {attr}; scrobble en forma {view.form}; entradas={view.entry_count}")
+        self.say(f"  grafía de ignoredMessage recibida: {sorted(set(view.ignored_spellings)) or 'ninguna'}")
         self.say(f"  orden de las entradas: {view.names}")
         self.say(f"  accepted+ignored suma lo enviado ({len(sent_timestamps)}): {'sí' if view.accepted + view.ignored == len(sent_timestamps) else 'no'}")
         echoed = [("sí" if got == sent else "no") for got, sent in zip(view.timestamps, sent_timestamps)]
@@ -478,8 +510,9 @@ def _readable(reply: Reply | None) -> bool:
 
 
 def step_m1(m: Measurer) -> bool:
-    missing = m.call("M1a", "track.love", {})
-    bad_signature = m.call("M1b", "track.love", {"artist": TEST_ARTIST, "track": track_name(8)}, bad_signature=True)
+    # unlove y no love: si Last.fm aceptara la firma mala, unlove de una pista nunca amada no deja nada.
+    missing = m.call("M1a", "track.unlove", {})
+    bad_signature = m.call("M1b", "track.unlove", {"artist": TEST_ARTIST, "track": track_name(9)}, bad_signature=True)
     return m.verdict(
         "M1",
         missing is not None and missing.error_code == 6 and bad_signature is not None and bad_signature.error_code == 13,
@@ -487,8 +520,14 @@ def step_m1(m: Measurer) -> bool:
     )
 
 
+def _note_unreadable_reason(m: Measurer, step: str, view: ScrobbleView | None) -> None:
+    if view is not None and not view.code_readable:
+        m.say(f"[{step}] no se pudo leer el motivo (ignoredMessage no apareció, con ninguna grafía); no se sabe si Last.fm filtró")
+
+
 def step_m2(m: Measurer) -> bool:
     _, view = m.scrobble("M2", [(FILTER_ARTIST, track_name(0), m.next_timestamp(), {})], indexed=False)
+    _note_unreadable_reason(m, "M2", view)
     m.m2_filtered = (
         view is not None and view.accepted == 0 and view.ignored == 1 and view.ignored_codes == [ARTIST_IGNORED_CODE]
     )
@@ -528,6 +567,7 @@ def step_m6(m: Measurer) -> bool:
         for n in range(11)
     ]
     reply, view = m.scrobble("M6", items, indexed=True)
+    _note_unreadable_reason(m, "M6", view)
     if view is not None and view.accepted:
         m.say(f"[M6] AVISO: {view.accepted} aceptadas; son escuchas falsas en tu perfil")
     ok = reply is not None and reply.error_code is None and view is not None and view.ignored == 11
@@ -539,6 +579,7 @@ def step_m7(m: Measurer) -> bool:
         m.say("[M7] saltado: M2 no filtró por artista ignorado en esta ejecución y sería una escucha falsa")
         return True
     _, view = m.scrobble("M7", [(FILTER_ARTIST, track_name(0), m.next_timestamp(), {})], indexed=False, xml=True)
+    _note_unreadable_reason(m, "M7", view)
     if view is not None and view.accepted:
         m.say("[M7] AVISO: NO filtró; se creó una escucha de 'Unknown Artist' en tu perfil")
     return m.verdict("M7", view is not None and (view.accepted, view.ignored) == (0, 1), "se esperaba 1 ignorada, como M2")
@@ -683,15 +724,16 @@ def main(
     # httpx registra la URL (con parámetros) a nivel INFO.
     for noisy in ("httpx", "httpcore"):
         logging.getLogger(noisy).setLevel(logging.WARNING)
-    if arm_watchdog:
-        watchdog = threading.Timer(args.limite_total_segundos, _abort_on_deadline, args=(out,))
-        watchdog.daemon = True
-        watchdog.start()
-
     owns_client = http_client is None
     http = http_client or httpx.Client(timeout=REQUEST_TIMEOUT, follow_redirects=False)
+    measurer = Measurer(http, api_key, shared_secret, out=out, sleep=sleep, clock=clock)
+    if arm_watchdog:
+        watchdog = threading.Timer(
+            args.limite_total_segundos, _abort_on_deadline, args=(out, lambda: measurer.heart_left)
+        )
+        watchdog.daemon = True
+        watchdog.start()
     try:
-        measurer = Measurer(http, api_key, shared_secret, out=out, sleep=sleep, clock=clock)
         out("Pasos: " + ", ".join(steps) + (" (perfil público autorizado)" if args.acepto_perfil_publico else ""))
         for step in steps:
             if step in WRITE_STEPS:
@@ -704,21 +746,25 @@ def main(
             if not STEP_FUNCTIONS[step](measurer):
                 out(f"PARADO: resultado inesperado en {step}; no se ejecutan más pasos")
                 if measurer.heart_left:
-                    out("PARADO: quedó un corazón en la pista de prueba; se quita con --pasos M11")
+                    out(f"PARADO: {HEART_LEFT_LINE}")
                 return 1
         out("Terminado sin resultados inesperados")
         return 0
     except Exception as exc:  # noqa: BLE001 - un traceback podría imprimir datos de la petición
         out(f"ERROR inesperado del guion ({type(exc).__name__}); no se imprime el detalle")
+        if measurer.heart_left:
+            out(f"ERROR: {HEART_LEFT_LINE}")
         return 1
     finally:
         if owns_client:
             http.close()
 
 
-def _abort_on_deadline(out: Callable[[str], None]) -> None:
+def _abort_on_deadline(out: Callable[[str], None], heart_left: Callable[[], bool] = lambda: False) -> None:
     try:
         out("PARADO: límite total del proceso alcanzado")
+        if heart_left():
+            out(f"PARADO: {HEART_LEFT_LINE}")
         sys.stdout.flush()
     finally:
         os._exit(3)

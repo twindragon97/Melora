@@ -109,7 +109,7 @@ def run(argv: list[str], fake: Fake, sleeps: list[float] | None = None) -> tuple
 
 
 def test_never_prints_secrets() -> None:
-    fake = Fake({"track.love": lambda p: _json({"error": 6, "message": f"bad {API_KEY} {SESSION_KEY}"})})
+    fake = Fake({"track.unlove": lambda p: _json({"error": 6, "message": f"bad {API_KEY} {SESSION_KEY}"})})
     code, lines = run(["--pasos", "M1,M2,M3", "--acepto-perfil-publico"], fake)
     assert code == 1  # M1 espera el 13 y el falso responde 6: para ahí
     sigs = [r["api_sig"] for r in fake.requests if "api_sig" in r]
@@ -417,7 +417,7 @@ def test_http_error_with_url_and_secret_is_not_printed() -> None:
     def boom(_: dict[str, str]) -> httpx.Response:
         raise httpx.ConnectError(f"https://ws.audioscrobbler.com/2.0/?api_key={API_KEY} {SESSION_KEY}")
 
-    _, lines = run(["--pasos", "M1"], Fake({"track.love": boom}))
+    _, lines = run(["--pasos", "M1"], Fake({"track.unlove": boom}))
     shown = _shown(lines)
     assert "ConnectError" in shown
     for leaked in (API_KEY, SESSION_KEY, "audioscrobbler", "https://"):
@@ -432,6 +432,92 @@ def test_xml_error_with_secrets_is_not_printed() -> None:
     assert code == 1
     assert API_KEY not in shown and SESSION_KEY not in shown
     assert "código 6" in shown and "message repite parámetros enviados: sí" in shown
+
+
+def test_m1_never_calls_track_love() -> None:
+    fake = Fake()
+    code, _ = run(["--pasos", "M1"], fake)
+    assert code == 0
+    assert "track.love" not in fake.methods()
+    assert fake.methods().count("track.unlove") == 2
+
+
+def _lowercase_filtered() -> dict:
+    return {
+        "scrobbles": {
+            "scrobble": {
+                "track": {"#text": "Canción de prueba 0"},
+                "ignoredmessage": {"code": "1", "#text": "Artist name failed filter: Unknown Artist"},
+                "timestamp": "1",
+            },
+            "@attr": {"accepted": 0, "ignored": 1},
+        }
+    }
+
+
+def test_lowercase_ignoredmessage_is_read_in_json_and_spelling_is_printed() -> None:
+    fake = Fake({"track.scrobble": lambda p: _json(_lowercase_filtered())})
+    code, lines = run(["--pasos", "M2", "--acepto-perfil-publico"], fake)
+    shown = _shown(lines)
+    assert code == 0, shown
+    assert "grafía de ignoredMessage recibida: ['ignoredmessage']" in shown
+    assert "no se pudo leer" not in shown
+
+
+def test_lowercase_ignoredmessage_is_read_in_xml() -> None:
+    xml = (
+        '<lfm status="ok"><scrobbles accepted="0" ignored="1"><scrobble><track>Canción de prueba 0</track>'
+        '<ignoredmessage code="1">x</ignoredmessage></scrobble></scrobbles></lfm>'
+    )
+    fake = Fake({"track.scrobble": lambda p: _json(FILTERED) if "format" in p else httpx.Response(200, text=xml)})
+    code, lines = run(["--pasos", "M2,M7", "--acepto-perfil-publico"], fake)
+    shown = _shown(lines)
+    assert code == 0, shown
+    assert "grafía de ignoredMessage recibida: ['ignoredmessage']" in shown
+
+
+def test_missing_ignored_message_says_it_could_not_be_read() -> None:
+    body = {"scrobbles": {"scrobble": {"track": {"#text": "Canción de prueba 0"}, "timestamp": "1"}, "@attr": {"accepted": 0, "ignored": 1}}}
+    fake = Fake({"track.scrobble": lambda p: _json(body)})
+    _, lines = run(["--pasos", "M2", "--acepto-perfil-publico"], fake)
+    shown = _shown(lines)
+    assert "no se pudo leer el motivo" in shown
+    assert "grafía de ignoredMessage recibida: ninguna" in shown
+
+
+def test_official_filter_text_with_unknown_artist_is_not_masked() -> None:
+    fake = Fake({"track.scrobble": lambda p: _json(_lowercase_filtered())})
+    _, lines = run(["--pasos", "M2", "--acepto-perfil-publico"], fake)
+    assert "Artist name failed filter: Unknown Artist" in _shown(lines)
+
+
+@pytest.mark.parametrize("error", [httpx.ReadError("x"), httpx.RemoteProtocolError("x")])
+def test_read_and_protocol_errors_in_a_write_step_also_say_it_may_have_arrived(error: Exception) -> None:
+    def fail(_: dict[str, str]) -> httpx.Response:
+        raise error
+
+    _, lines = run(["--pasos", "M3", "--acepto-perfil-publico"], Fake({"track.scrobble": fail}))
+    assert "PUDO llegar" in _shown(lines)
+
+
+def test_unexpected_exception_after_a_love_says_the_heart_stays() -> None:
+    def broken(_: dict[str, str]) -> httpx.Response:
+        raise RuntimeError("x")
+
+    _, lines = run(["--pasos", "M9", "--acepto-perfil-publico"], Fake({"user.getLovedTracks": broken}))
+    assert any("ERROR" in line and "corazón" in line and "--pasos M11" in line for line in lines)
+
+
+def test_watchdog_mentions_the_heart_when_there_is_one(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(measure.os, "_exit", lambda code: None)
+    lines: list[str] = []
+    measure._abort_on_deadline(lines.append, lambda: True)
+    assert any("corazón" in line and "--pasos M11" in line for line in lines)
+
+
+def test_reply_repr_does_not_show_sent_values() -> None:
+    reply = measure.Reply(200, [], None, None, None, False, [SESSION_KEY])
+    assert SESSION_KEY not in repr(reply)
 
 
 def test_api_url_is_https() -> None:
