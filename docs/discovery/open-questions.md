@@ -4656,3 +4656,15 @@ va al milestone «Sesión: endurecimiento» (D-298, `improvements.md` §39).
 El owner elige M29 como siguiente milestone y aprueba `docs/specifications/m29-session-hardening.md`. Con la opción recomendada:
 **Q2:** la sesión sin token de acceso se deja caducar. **Q3:** si el almacén no puede borrar la credencial, se sale y se avisa.
 **Q1 abierta:** antes de decidir qué incluye «olvidar», pide investigar cómo resuelven este caso otras apps que usan Last.fm.
+
+### D-301 · M29, qué incluye «olvidar» (2026-10-30, decidida)
+
+Tras la investigación (`docs/research/m29-forget-local-data.md`), el owner decide **hacer lo que hacen las apps parecidas a Melora
+con varios usuarios**. La referencia es Substreamer, comprobada en su código: su cierre de sesión borra los scrobbles pendientes y
+las preferencias de disposición, porque «logging out is how you switch user or server». Por tanto, **cerrar sesión y cambiar de
+servidor, por acción del usuario, borran del aparato la cola de escuchas sin enviar y las preferencias de vista de ese usuario**.
+Una sesión terminada por el servidor no borra nada: no la pidió el usuario y se puede volver a entrar.
+
+**Añadido propio, no visto en Substreamer:** antes de borrar, se avisa de cuántas escuchas se perderían, como Simple Last.fm
+Scrobbler, porque es irreversible. Cambia lo que hacía cerrar sesión hasta ahora. Sólo alcanza al usuario actual: no se pueden
+enumerar los demás sin abrir claves libres, que ADR-0017 prohíbe.

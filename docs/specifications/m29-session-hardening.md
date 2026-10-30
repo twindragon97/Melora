@@ -38,7 +38,7 @@ antes de esperar; `_performRefresh` descarta su resultado si cambió; `onError` 
 | Tope `scrobble_outbox` | `pending` por usuario | **Fuera** | Servidor, no sesión; aceptado en la auditoría de M22 (la entrega va a 1 petición por segundo). Se queda en `improvements.md` | — | — |
 | `clearLastServerUrl` | Se traga errores | **Fuera, no merece** | No es un secreto (D-97): lo peor es ver la dirección ya escrita | — | — |
 | F5, B1 | `changeServer` con el estado de A durante `clearLastServerUrl` | **Ya cerrados** | CF-9 (`2b037a2b`) pone `initial` antes del `await` | — | — |
-| Datos locales tras `changeServer` | `listen_outbox`, claves de vista | **Por decidir** | Q1 | §8 | P12 |
+| Datos locales al cerrar sesión o cambiar de servidor | `listen_outbox`, claves de vista | **Dentro: se borran (D-301)** | Sólo por acción del usuario, y con aviso del número de escuchas | §8 | P12a, P12b |
 | Sesión viva sin Bearer ni token | Credencial presente, ningún access token | **Por decidir** | Q2 | §8 | P13 |
 
 Interfaz nueva: sólo el aviso de F4 (§3.3).
@@ -397,7 +397,8 @@ antes de informar y decirlo en la primera línea si no da tiempo. Cada pieza cor
 | P9 | `flutter-client-engineer` | `logoutWithToken`, doble `fake_auth_repository.dart`, OL-* | P7b, P8b |
 | P10 | `flutter-client-engineer` | Línea 1309, F8-1 | P8b |
 | P11 | `flutter-client-engineer` | Aviso: textos, login, `StatusBanner`, UI-1 | P2 |
-| P12 | `flutter-client-engineer` | **Sólo si Q1 lo pide** | P2 |
+| P12a | `flutter-client-engineer` | `signOut`, `revokeAllSessions` y `changeServer` borran la cola y las vistas del usuario actual, con `delete` en cada almacén (D-301) | P2 |
+| P12b | `flutter-client-engineer` | Aviso con el número de escuchas sin enviar antes de borrar (D-301) | P12a |
 | P13 | `flutter-client-engineer` | **Sólo si Q2 lo pide** | P9, P10 |
 | T-a | `test-verifier` | ST-1, ST-2 y la batería completa del cliente | Todo lo anterior |
 | R / A | `code-reviewer` / `security-auditor` | Diff entero, en paralelo, antes del paquete. Foco: R0, I1 a I7, tokens en mensajes o registros. Re-cierre de lo posterior | T-a |
@@ -425,6 +426,9 @@ web en este encargo**: si Q1 se quiere contrastar con el cierre de sesión de Sp
 se decida es solución propia y se dirá así.
 
 ### Q1. Tras `changeServer`, ¿«olvidar» incluye la cola de escuchas y las vistas guardadas?
+
+**Decidida en D-301: se borran, también al cerrar sesión, con aviso.** Lo de abajo es lo que se planteó. La referencia de arriba quedó
+superada por la investigación.
 
 Hoy se quedan, cifradas y por usuario: las escuchas sin enviar (máximo 30 días, `listen_outbox.dart:31`) y cuatro claves de orden y
 vista. Con otra cuenta no son legibles desde la app. Si vuelves a ese servidor con esa cuenta, las escuchas se entregan. `signOut` hace
