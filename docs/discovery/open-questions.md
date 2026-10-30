@@ -4668,3 +4668,9 @@ Una sesión terminada por el servidor no borra nada: no la pidió el usuario y s
 **Añadido propio, no visto en Substreamer:** antes de borrar, se avisa de cuántas escuchas se perderían, como Simple Last.fm
 Scrobbler, porque es irreversible. Cambia lo que hacía cerrar sesión hasta ahora. Sólo alcanza al usuario actual: no se pueden
 enumerar los demás sin abrir claves libres, que ADR-0017 prohíbe.
+
+### D-302 · M29 APROBADO (2026-10-30, decidida)
+
+El owner da su **APROBADO** a M29 tras probar E1 a E9 sobre la app real: el orquestador en el emulador y el owner en Windows
+(`docs/quality/m29-test-package.md`). La prueba halló un fallo que la batería no veía, CF-18, arreglado y revisado. Sólo cambia
+el cliente. Lo que queda, incluido el texto de «Sign out everywhere» con la sesión ya muerta, está en `improvements.md` §40.
