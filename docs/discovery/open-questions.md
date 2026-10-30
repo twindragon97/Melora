@@ -4568,3 +4568,34 @@ Migración 0044 aplicada en `melora` e inmutable. Scrobbling y recomendaciones s
 Tras cerrar M21, el owner elige **M22** (enviar a Last.fm lo que escucha cada usuario, «Now Playing» y sincronizar «Me
 gusta»), la recomendación. Primer paso: inventario de lo que piden los prototipos y de lo ya decidido, y verificar el
 protocolo de scrobbling de Last.fm antes de aclarar con el owner.
+
+### D-293 · M22, alcance decidido (2026-10-30, decidida)
+
+Del owner, con el inventario (`docs/discovery/m22-scrobbling-inventory.md`) y la investigación
+(`docs/research/lastfm-scrobbling-2026-10.md`) delante:
+
+1. **Alcance (P0):** se divide. **M22** = scrobbling, Now Playing y Melora → Last.fm (like ⇒ love, unlike ⇒ unlove);
+   **M22b** = Last.fm → Melora, importación y diff. D-44 no se abandona, se escalona. El texto «Your loved tracks in
+   sync» sigue en «Coming soon» hasta M22b.
+2. **Now Playing (P1):** aviso nuevo del cliente al primer `playing` real, una vez por reproducción, sin reintentos ni
+   cola y nunca en sesión privada. Enmienda ADR-0022. Si se activa la sesión privada con el aviso ya enviado, no se puede
+   retirar. Sin envíos al pausar.
+3. **Lote sin respuesta (P2):** no se reenvía (`unconfirmed`): puede perderse un scrobble, nunca se duplica. Reintento a
+   mano con aviso de que podría duplicar.
+4. **Me gusta anteriores a vincular (P7):** no se envían; sólo los cambios posteriores.
+5. **Estado visible (P3):** una línea en la tarjeta sólo cuando hay algo que atender («N sin confirmar · Reintentar»,
+   «N descartados»). Desviación del prototipo que se enseña.
+6. **Valores (P4):** ventana de 14 días contada desde `started_at`, lápidas 14 días, 10 intentos; configurables.
+7. **Bordes (P5):** lo empezado antes de `linked_at` no se envía; al revincular con **otra** cuenta se descarta lo
+   pendiente, con la misma se entrega; sin vínculo no se encola nada.
+8. **«Recently scrobbled» (P6):** de Melora: últimas 3 escuchas entregadas, reproducibles; oculta si no hay.
+9. **Repetir:** cada vuelta que cumple D-167 es un scrobble.
+10. **`chosenByUser`:** no se envía en M22; se revisa en M23.
+11. **Desvincular con pendientes (P9):** se descartan y la hoja dice cuántos. Enmienda ADR-0012.
+12. **Like en sesión privada (P13):** se envía; es un acto explícito.
+13. **Texto vinculado (P10):** el del prototipo.
+14. **Interruptor (P11):** no; va a `improvements.md`.
+15. **Nombres (P12):** como en Melora (título visible, artista principal, álbum de la fila o sin álbum); las correcciones
+    de Last.fm se ignoran en M22.
+16. **Scrobble ignorado por Last.fm:** **sólo en los registros**, contra la recomendación de contarlo en la tarjeta; el
+    historial de Melora lo conserva. Los descartados de la línea de la tarjeta son los que Melora deja de intentar.
