@@ -1601,3 +1601,10 @@ Informe: `docs/quality/m20-review-audit.md` (tres rondas).
 - **Apagar los `LastFmLinkService` de las pruebas.** `test_lastfm_callback.py`, `test_lastfm_link_poll.py`,
   `test_lastfm_t4.py` y la propiedad `_World.service` de `test_lastfm_link.py` (que crea uno por acceso) no llaman a
   `shutdown()`: quedan hilos ociosos hasta el final de la batería.
+
+## 37. Importar playlists de YouTube Music y YouTube (pedida por el owner, 2026-10-30)
+
+Añadir la importación de listas de **YouTube Music** y de **YouTube** por enlace, como la de Spotify de M20
+(`docs/specifications/m20-spotify-import.md`, ADR-0032). Está sin investigar ni especificar. Lo que habrá que aclarar:
+qué enlaces se aceptan (playlist, álbum, «Mix», lista de reproducción de YouTube con vídeos que no son música), cómo se
+identifica cada pista y qué parte del flujo de M20 se reutiliza.
