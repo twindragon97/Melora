@@ -185,7 +185,7 @@ Revincular sólo llega con una fila en `auth_error` o sin fila (`link_store.py:7
 - **Otra cuenta:** `pending`, `sending` y **también `unconfirmed`** pasan a `dropped(account_changed)` `[PROPIA]`: un reintento manual posterior entregaría escuchas de A en el perfil de B (error 3 de la guía §1). Las `accepted` e `ignored` de la cuenta anterior se borran `[PROPIA]`, para que «Recently scrobbled» no enseñe lo entregado a otro perfil. Ver Q2.
 - **Desvincular:** en la transacción de `unlink`, se borran las filas del usuario en cualquier estado, con el recuento para la hoja leído antes `[OWNER D-293.11]`. Sin envío final. Un lote en vuelo actualiza 0 filas y no reinserta nada (`0012:403`).
 
-## 9. Enmiendas que aplica la aceptación (no aplicadas)
+## 9. Enmiendas que aplica la aceptación (aplicadas el 2026-10-30)
 
 Líneas comprobadas por mí salvo las marcadas †, que vienen de la guía §6 sin releerlas.
 

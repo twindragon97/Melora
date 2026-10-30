@@ -20,7 +20,7 @@
 | §3, l.121-122 | Respuesta genérica de error en los tres casos de fallo | Una **misma página HTML neutra** para éxito y fallo (§4) |
 
 Lo que **no** cambia: no es OAuth 2.0; flujo híbrido desktop + `cb` + *fallback*; token de 60 min de un solo uso;
-`sk` sin caducidad ni *refresh*; error 9 ⇒ `auth_error` de ese usuario; una cuenta de API por instancia; HTTPS
+`sk` sin caducidad ni *refresh*; error 9 ⇒ `auth_error` de ese usuario, `[INFERENCIA]` hasta M14 (enmienda ADR-0034 / §6, 2026-10-30); una cuenta de API por instancia; HTTPS
 obligatorio hacia Last.fm (§1 de ADR-0012; que `auth.getMobileSession` exija HTTPS es irrelevante: no se usa).
 
 ## Contexto
@@ -127,11 +127,14 @@ usa ya el ecosistema (`httpx` puede traerla en extras). Rango de versión: el ma
 | `linked_at`, `status_changed_at` | `timestamptz` |
 
 - «No vinculado» es **ausencia de fila**. Desvincular (D-66) = `DELETE` de la fila (la `sk` desaparece con ella) más
-  lo que ADR-0012 §10 diga para datos derivados, que en M21 no existen.
+  lo que ADR-0012 §10 diga para datos derivados, que en M21 no existían. Desde M22 existen: en la transacción de `unlink`
+  se borran las filas del usuario en cualquier estado, y sin envío final (enmienda ADR-0034 / D-293.11, 2026-10-30).
 - Conflicto de D-288.6: la violación del UNIQUE se traduce a un resultado «ya vinculada a otro usuario de este
   servidor» **sin decir a cuál**; la `sk` obtenida se descarta sin guardarse. Revela a un usuario del mismo servidor
   que esa cuenta de Last.fm ya está en uso aquí: aceptado por D-288.6.
-- `auth_error` lo pondrá el error 9 en M22/M23; en M21 sólo existe el estado.
+- `auth_error` lo pone el worker en M22, con el GRANT por columnas de la 0045 y la guarda `status = 'linked' AND linked_at`
+  leído al reclamar; que sea el error 9 quien lo dispare es `[INFERENCIA]` hasta M14 (enmienda ADR-0034 / §1, §6, 2026-10-30).
+  En M21 sólo existía el estado.
 
 #### 3.2 `lastfm_link_pending` — vinculación en curso, una por usuario
 
@@ -200,7 +203,8 @@ usa ya el ecosistema (`httpx` puede traerla en extras). Rango de versión: el ma
   sin URL pública) sólo el sondeo lo consigue; el caso de foo_scrobble (research §4.1) muestra que depender sólo del
   botón deja usuarios atascados. Lo ejecuta el **worker** sobre `lastfm_link_pending.next_poll_at`: como máximo
   1 intento cada 30 s por pendiente, hasta `expires_at`, en la clase P0 (ADR-0012 l.129). El error 14 no es fallo.
-  Del API Budget Manager de D-67 **sólo** entra en M21 ese tope fijo; el gestor adaptativo es de M22/M23.
+  Del API Budget Manager de D-67 **sólo** entra en M21 ese tope fijo. En M22 entran puerta única, disyuntor del 29,
+  parada y ritmo fijo interno; reparto y gestor adaptativo, en M23 (enmienda ADR-0034 / §2, D-295.1, 2026-10-30).
 - Anuncio en el handshake (`server_features[]`): la función de vincular cuando hay credenciales; `lastfm.callback`
   sólo si además hay `MELORA_PUBLIC_URL` [nombres exactos a verificar en `routes/server.py:53`]. A Owner/Admin se le
   dice qué variables faltan (D-288.4) por la API autenticada, nunca en el handshake público.

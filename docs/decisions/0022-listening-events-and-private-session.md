@@ -49,6 +49,10 @@ Y. Servidor, por usuario, con ventana `[started_at, ends_at)` válida en todos
    El servidor reaplica D-167 y **solo guarda las que cuentan**, en la tabla
    `listen`, con la regla repetida como CHECK. `started_at` es el inicio de la
    reproducción (el `timestamp` de ADR-0012 §4).
+   Se añade un aviso de inicio, sólo para Now Playing, con `track_id`: una vez
+   por reproducción, sin reintentos ni cola, nunca en sesión privada. **No es un
+   evento crudo y no se guarda;** la fila de escucha no cambia
+   (enmienda ADR-0034 / D-293.2, 2026-10-30).
 2. **Idempotencia** por `UNIQUE (user_id, client_listen_id)` con
    `ON CONFLICT DO NOTHING`; el id lo genera el cliente por reproducción.
 3. **Sin conexión**: cola local por usuario en `flutter_secure_storage`, tope
@@ -76,7 +80,9 @@ Y. Servidor, por usuario, con ventana `[started_at, ends_at)` válida en todos
   y scrobble basta la cualificación y el inicio.
 - **3 frente a 1**: los eventos crudos exigen latidos periódicos, estado de
   sesión en el servidor y reconstrucción; nada de M8, M22 ni M23 decidido lo
-  necesita.
+  necesita. Sigue siendo cierto de los eventos crudos, pero Now Playing sí
+  necesita conocer el inicio: lo da el aviso del punto 1
+  (enmienda ADR-0034 / D-293.2, 2026-10-30).
 - **B frente a A**: los saltos no tienen consumidor decidido; no recogerlos es
   minimización. Si M23 los quiere, amplía este ADR.
 - **X frente a Y** (decisión del owner, D-173): es como lo hace Spotify (su

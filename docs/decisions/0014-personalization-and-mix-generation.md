@@ -104,7 +104,7 @@ Cuatro almacenes con ciclo de vida, clase de privacidad y contabilidad de presup
 
 **Qué se recalcula siempre, en memoria, y nunca se persiste:** el ranking, las restricciones de diversidad, la deduplicación y la selección final. Son deterministas dados el perfil y la caché, son baratos y persistirlos solo añadiría una segunda verdad que se desincronizaría. **Se persiste el resultado, no el cálculo.**
 
-**Qué no se persiste jamás** (§11.2.D.4 de `lastfm.md`): imágenes, bios, wikis, `url` redundantes y el historial crudo de `user.getRecentTracks`.
+**Qué no se persiste jamás** (§11.2.D.4 de `lastfm.md`): imágenes, bios, wikis, `url` redundantes y el historial crudo de `user.getRecentTracks`. Las imágenes de Last.fm tampoco se usan, ni por URL (ToS 5.1.8) (enmienda ADR-0034 / D-294.8, 2026-10-30).
 
 #### 3.1 Reparto concreto de los 50 MB (D-64)
 

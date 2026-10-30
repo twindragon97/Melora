@@ -1615,3 +1615,7 @@ identifica cada pista y qué parte del flujo de M20 se reutiliza.
   `lastfm_client.py::authorize_url`, `routes/lastfm_callback.py` y su límite son código inerte y un punto público de más.
   Confirmar antes con la medición M15 de `docs/research/lastfm-official/guia-implementacion-m22.md` si la URL llevaba `cb`.
 - **Interruptor para pausar el scrobbling sin desvincular** (D-293.14): sin diseño ni necesidad probada.
+- **Contradicciones que dejan las enmiendas de ADR-0034 en los documentos de Last.fm** (diseño a futuro, sin efecto en
+  M22): `lastfm.md` §11.3 (reserva del 20 %, P0/P1, equidad DRR, «el usuario espera respuesta» en love); `subscriber` como
+  persistido en §2.1 paso 8 y dos filas más; sondeo de 30 s en `0012:129` y `0033:202` frente a D-290; «ordenada por fecha
+  de amado» en `0012` §5; `dropped_total{reason}` sin `rejected` ni `account_changed` en `0012` §4. Repasar en M23.

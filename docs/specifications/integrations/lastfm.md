@@ -38,7 +38,7 @@ No hay: access token, refresh token, `scope`, `state`, PKCE, ni `Authorization: 
 
 ### 1.1 Construcción de `api_sig` **[OFICIAL]** `/api/authspec`
 
-1. Ordenar **todos** los parámetros alfabéticamente por nombre.
+1. Ordenar **todos** los parámetros alfabéticamente por nombre. En arrays manda el orden de tabla ASCII (*"artist[10] comes before artist[1]"*, `track.scrobble`); los parámetros van en UTF-8; vector oficial: `md5("api_keyxxxxxxxxxxmethodauth.getSessiontokenyyyyyyilovecher")`. Medido con arrays, mayúsculas y no-ASCII: M3, M6 (enmienda ADR-0034 / M3, M6, 2026-10-30).
 2. Concatenarlos como `<nombre><valor>` sin separadores.
 3. **Excluir `format` y `callback`** de la firma.
 4. Añadir al final el **shared secret**.
@@ -53,7 +53,7 @@ La doc oficial ilustra la cadena de entrada con la forma `api_key<key>methodauth
 - Raíz de la API documentada: `http://ws.audioscrobbler.com/2.0/` **[OFICIAL]** `/api/intro`.
 - Respuestas en XML por defecto; JSON disponible vía `format=json` **[OFICIAL]** `/api/intro`.
 - Se exige una cabecera **User-Agent identificable** en todas las peticiones **[OFICIAL]** `/api/intro`.
-- **HTTPS: `https://ws.audioscrobbler.com/2.0/` responde correctamente sobre TLS [OBSERVADO 2026-09-12], pero Last.fm NO lo documenta en ninguna página oficial [NO VERIFICADO].**
+- **HTTPS: `https://ws.audioscrobbler.com/2.0/` responde correctamente sobre TLS [OBSERVADO 2026-09-12], pero Last.fm NO lo documenta en ninguna página oficial [NO VERIFICADO].** Corrección: las páginas oficiales mencionan HTTPS sólo para móvil; POST de escritura por HTTPS medido en M1 (enmienda ADR-0034 / M1, 2026-10-30).
   Evidencia completa, metodología y consecuencias de diseño en **§11.1**. Regla operativa: **usar siempre `https://` y fallar cerrado**; nunca degradar a `http://` ni desactivar la verificación de certificado.
 
 ### 1.3 Los tres flujos que existen **[OFICIAL]**
@@ -61,16 +61,16 @@ La doc oficial ilustra la cadena de entrada con la forma `api_key<key>methodauth
 | Flujo | Mecanismo | ¿Sirve para Melora? |
 |---|---|---|
 | **Web** (`/api/webauth`) | Navegador a `http://www.last.fm/api/auth/?api_key=X` (con `cb` opcional) → Last.fm redirige al callback añadiendo `token=…` → `auth.getSession` | **Sí** |
-| **Desktop** (`/api/desktopauth`) | `auth.getToken` (firmado) → navegador a `…/api/auth/?api_key=X&token=Y` → usuario autoriza → `auth.getSession` | **Sí, y es el más robusto para Melora** |
+| **Desktop** (`/api/desktopauth`) | `auth.getToken` (firmado) → navegador a `…/api/auth/?api_key=X&token=Y` → usuario autoriza → `auth.getSession` | **Sí, y es el camino normal de Melora:** no redirige; el usuario vuelve a la app (enmienda ADR-0034 / D-290, 2026-10-30) |
 | **Mobile** (`auth.getMobileSession`) | La app envía **usuario y contraseña de Last.fm** por POST HTTPS | **Prohibido.** Obligaría al usuario a entregar su contraseña de Last.fm a MeloraServer. Incompatible con las reglas de seguridad del proyecto. |
 
 ### 1.4 Ciclos de vida **[OFICIAL]**
 
 - **Token de autorización:** válido **60 minutos**, **de un solo uso**; se consume al crear la sesión (`/api/desktopauth`, `/api/webauth`).
-- **Session key:** *"Session keys have an infinite lifetime by default"* (`/api/desktopauth`, `/api/authspec`). **No caduca y no se refresca.**
-- La `sk` **sí puede ser revocada por el usuario** desde sus ajustes de Last.fm. Cuando ocurre, las llamadas devuelven **error 9 — "Invalid session key - Please re-authenticate"** (`/api/errorcodes`).
+- **Session key:** *"Session keys have an infinite lifetime by default"* (`/api/desktopauth`, `/api/authspec`). **«Por defecto», sin otra caducidad documentada; no se refresca** (enmienda ADR-0034 / §9, 2026-10-30).
+- La `sk` **sí puede ser revocada por el usuario** desde sus ajustes de Last.fm. Que revocar invalide la `sk` y que el **error 9 — "Invalid session key - Please re-authenticate"** (`/api/errorcodes`) pida reautenticar es oficial; que lo uno produzca lo otro es `[INFERENCIA]` hasta M14 (enmienda ADR-0034 / §6, 2026-10-30).
 
-**Consecuencia para la arquitectura:** no existe maquinaria de refresh. El único evento de ciclo de vida es la revocación, que se detecta *a posteriori* por el error 9. MeloraServer debe tratar el error 9 como "cuenta desvinculada de facto" y disparar el flujo reactivo de **D-15** (invalidar estado dependiente, mostrar "Vincular Last.fm").
+**Consecuencia para la arquitectura:** no existe maquinaria de refresh. El único evento de ciclo de vida es la revocación, que se detecta *a posteriori* por el error 9. MeloraServer trata el error 9 como `auth_error`: **avisa sin borrar datos**, como ADR-0012 §3, y muestra "Vincular Last.fm"; el borrado sólo ocurre al desvincular (enmienda ADR-0034 / §6, 2026-10-30).
 
 ---
 
@@ -81,7 +81,7 @@ La doc oficial ilustra la cadena de entrada con la forma `api_key<key>methodauth
 Lo que D-42 exige y el protocolo **sí** permite:
 - Credenciales de aplicación guardadas en el servidor y **nunca enviadas al cliente**: correcto, la `api_sig` se calcula en el servidor y el shared secret nunca necesita salir de ahí. **[OFICIAL]**
 - Abrir el navegador del sistema para que el usuario autorice: es exactamente el flujo desktop/web. **[OFICIAL]**
-- Recibir un callback en MeloraServer: soportado por el flujo web mediante `cb` y/o el callback configurado en la cuenta de API. **[OFICIAL]** `/api/webauth`
+- Recibir un callback en MeloraServer: soportado por el flujo web mediante `cb` y/o el callback configurado en la cuenta de API. **[OFICIAL]** `/api/webauth`. En el flujo de escritorio que usa Melora Last.fm no redirige: el callback queda de respaldo (enmienda ADR-0034 / D-290, 2026-10-30).
 - Sesión personal cifrada por usuario en el servidor: el protocolo entrega una `sk` por usuario, apta para eso.
 
 ### 2.1 Flujo recomendado (híbrido, resuelve el punto de seguridad de §0.1)
@@ -100,6 +100,8 @@ Lo que D-42 exige y el protocolo **sí** permite:
 10. El cliente consulta/recibe el nuevo estado  ->  D-15 (invalidación reactiva)
 ```
 
+**Medido en M21:** en este flujo Last.fm no redirige, aun con la *Callback URL* puesta en la cuenta de API, así que el paso 7 no ocurre en el camino normal; la vinculación entra por el sondeo y por la confirmación al volver a la app. El callback se mantiene como respaldo (D-294.3) (enmienda ADR-0034 / D-290, 2026-10-30).
+
 **Por qué este híbrido y no el flujo web puro:** Last.fm **solo devuelve `token` al callback**; **no existe un parámetro `state` propio del protocolo [OFICIAL, por ausencia en `/api/webauth`]**. Generando el token nosotros en el paso 2, el vínculo `token → user_id` vive en la base de datos de MeloraServer y el callback no necesita transportar ningún dato de confianza. Esto satisface el requisito de `open-questions.md §0.1` ("atarse al usuario que inició el flujo… nunca aceptar una vinculación arbitraria") **sin depender de comportamiento no verificado**.
 
 Reglas de seguridad obligatorias del callback:
@@ -110,8 +112,8 @@ Reglas de seguridad obligatorias del callback:
 
 ### 2.2 Matices que exigen decisión del owner
 
-1. **El callback se configura en la cuenta de API de Last.fm** *("The callback URL must be configured in your API Account")* **[OFICIAL]** `/api/webauth`, con posibilidad de indicar otro por petición vía `cb`. **Que Last.fm acepte un `cb` arbitrario distinto del registrado, o que preserve los query params que se le pasen en `cb`, es [NO VERIFICADO].** Melora es self-hosted y cada instancia tiene una URL distinta (incluso `http://` en LAN, D-48). El diseño de §2.1 tolera esto porque no necesita datos en el `cb`, pero **la URL de callback sigue teniendo que ser registrable por el admin de cada instancia**.
-2. **Si no hay callback disponible, el protocolo sigue funcionando.** En el flujo desktop *"once the user has granted your application permission… the browser-based process is over"* y el usuario cierra el navegador **[OFICIAL]** `/api/desktopauth`. MeloraServer puede completar la vinculación llamando a `auth.getSession` **sin recibir ningún callback** (sondeo o acción explícita "Ya he autorizado"). **Esto es un fallback valioso** para instancias en LAN o sin URL pública estable, y conviene implementarlo aunque el camino principal sea el callback.
+1. **El callback se configura en la cuenta de API de Last.fm** *("The callback URL must be configured in your API Account")* **[OFICIAL]** `/api/webauth`, con posibilidad de indicar otro por petición vía `cb`. **Que Last.fm acepte un `cb` arbitrario distinto del registrado, o que preserve los query params que se le pasen en `cb`, es [NO VERIFICADO].** Melora es self-hosted y cada instancia tiene una URL distinta (incluso `http://` en LAN, D-48). El diseño de §2.1 tolera esto porque no necesita datos en el `cb`, pero **la URL de callback sigue teniendo que ser registrable por el admin de cada instancia**. **Corrección:** esa cita no se encuentra hoy en `/api/webauth`, que dice *"You will also need to set up a callback url…"*; `cb` es oficial, sólo en el flujo web; en el de escritorio no hay redirección (enmienda ADR-0034 / D-290, 2026-10-30).
+2. **Si no hay callback disponible, el protocolo sigue funcionando.** En el flujo desktop *"once the user has granted your application permission… the browser-based process is over"* y el usuario cierra el navegador **[OFICIAL]** `/api/desktopauth`. MeloraServer puede completar la vinculación llamando a `auth.getSession` **sin recibir ningún callback** (sondeo o acción explícita "Ya he autorizado"). Se escribió como *fallback* para instancias en LAN o sin URL pública estable; **superado: es el camino normal**, también con URL pública (enmienda ADR-0034 / D-290, 2026-10-30).
 
 ---
 
@@ -124,7 +126,7 @@ Reglas de seguridad obligatorias del callback:
 - **Obligatorios por pista:** `artist[i]`, `track[i]`, `timestamp[i]` (UNIX, UTC).
 - **Opcionales por pista:** `album[i]`, `albumArtist[i]`, `duration[i]`, `trackNumber[i]`, `mbid[i]`, `streamId[i]`, `context[i]`, `chosenByUser[i]`.
 - **Lote máximo: 50 scrobbles por petición** (`0<=i<=49`). Un scrobble único puede omitir la notación de array.
-- Respuesta: `<scrobbles accepted="N" ignored="M">` y, por pista, `ignoredMessage code="X"` más atributos `corrected`.
+- Respuesta: `<scrobbles accepted="N" ignored="M">` y, por pista, `ignoredMessage code="X"` más atributos `corrected`. La guía oficial escribe `ignoredmessage`; método y Now Playing, `ignoredMessage`, que es lo medido. Forma JSON medida (M2, M3, M5, M6): `scrobble` objeto con una pista y array con varias; `corrected` y `code` cadenas; `#text` ausente o vacío; `@attr.accepted` e `ignored` números; el orden de la respuesta no es el enviado (enmienda ADR-0034 / M2, M5, 2026-10-30).
 
 ### 3.2 Reglas oficiales de cuándo cuenta como scrobble **[OFICIAL]** `/api/scrobbling`
 
@@ -135,8 +137,8 @@ Cumplidas ambas, el scrobble puede enviarse en cualquier momento (normalmente al
 
 ### 3.3 Scrobbles en diferido y cola **[OFICIAL]** `/api/scrobbling`
 
-- Los scrobbles pendientes deben guardarse en una caché local que **sobreviva a reinicios**.
-- **Deben enviarse en orden**: los cacheados antes que los nuevos.
+- Se recomienda (*recommended*) guardar los scrobbles pendientes en una caché local que **sobreviva a reinicios** (*should*) (enmienda ADR-0034 / §5, 2026-10-30).
+- **Deberían enviarse en orden** (*should*, no obligación; mantenerlo es decisión de Melora, ADR-0034 §5): los cacheados antes que los nuevos (enmienda ADR-0034 / §5, 2026-10-30).
 - Un lote admite hasta 50.
 
 Esto encaja con la "cola de reintentos con backoff" de D-43, pero añade una restricción que D-43 no menciona: **el orden importa**. El outbox debe ser FIFO por usuario, no un conjunto de reintentos independientes.
@@ -145,11 +147,14 @@ Esto encaja con la "cola de reintentos con backoff" de D-43, pero añade una res
 
 | Código | Significado |
 |---|---|
+| 0 | Ninguno: aceptada (enmienda ADR-0034 / M3, 2026-10-30) |
 | 1 | Artist was ignored |
 | 2 | Track was ignored |
 | 3 | Timestamp was too old |
 | 4 | Timestamp was too new |
 | 5 | **Daily scrobble limit exceeded** |
+
+Puede haber códigos nuevos (*"We may add additional ignored codes"*): uno desconocido es ignorada, sin romper (enmienda ADR-0034 / §8, 2026-10-30).
 
 **Los umbrales de "too old"/"too new" y el valor del límite diario NO están documentados: [NO VERIFICADO].** Son un riesgo directo para cualquier importación masiva o backfill histórico.
 
@@ -157,7 +162,7 @@ Esto encaja con la "cola de reintentos con backoff" de D-43, pero añade una res
 
 **D-43 exige que el sistema sea idempotente. El protocolo de Last.fm no ofrece ningún mecanismo de idempotencia: no hay clave de idempotencia, ni identificador de scrobble devuelto, ni endpoint de consulta de un scrobble concreto. [OFICIAL, por ausencia]. Que Last.fm deduplique internamente scrobbles idénticos con el mismo `(artist, track, timestamp)` es [NO VERIFICADO].**
 
-No es un bloqueo de D-43, pero sí una obligación de implementación que debe quedar escrita en el ADR: **la idempotencia es responsabilidad exclusiva de MeloraServer**. Diseño mínimo: outbox persistente con clave única `(user_id, identidad_canónica, timestamp)`, transición de estado explícita (`pendiente → enviado → confirmado/ignorado`) y confirmación basada en los contadores `accepted`/`ignored` de la respuesta. Un reintento tras un timeout de red sin respuesta **puede** duplicar; hay que decidir si se prefiere arriesgar duplicado o pérdida (recomendación: no reenviar un scrobble cuya petición pudo llegar, salvo que se acepte el duplicado).
+No es un bloqueo de D-43, pero sí una obligación de implementación que debe quedar escrita en el ADR: **la idempotencia es responsabilidad exclusiva de MeloraServer**. Diseño mínimo: outbox persistente con clave única `(user_id, identidad_canónica, timestamp)`, transición de estado explícita (`pendiente → enviado → confirmado/ignorado`) y confirmación basada en los contadores `accepted`/`ignored` de la respuesta. Un reintento tras un timeout de red sin respuesta **puede** duplicar; hay que decidir si se prefiere arriesgar duplicado o pérdida (recomendación: no reenviar un scrobble cuya petición pudo llegar, salvo que se acepte el duplicado). **Resuelto por D-293.3:** no se reenvía; `unconfirmed`, con reintento a mano. La clave y la asignación de estados pasan a `UNIQUE (listen_id)` y correspondencia por `timestamp` (enmienda ADR-0034 / D-293.3, §3, §5, 2026-10-30).
 
 ---
 
@@ -181,7 +186,7 @@ No es un bloqueo de D-43, pero sí una obligación de implementación que debe q
 | Desamar | `track.unlove` | `sk` + `api_sig`, **POST** | Params: `track`, `artist` |
 | Leer | `user.getLovedTracks` | **No requiere autenticación**, solo `api_key` + `user` | `limit` (por defecto 50), `page`. Devuelve la fecha de "amado" (timestamp Unix + fecha formateada) |
 
-Nota importante: `track.love` / `track.unlove` se direccionan **por nombre de artista y de pista**, no por un identificador. No existe un ID de Last.fm que podamos guardar para operar de forma inequívoca. Esto acopla la sincronización a la normalización de cadenas y a `track.getCorrection`/`autocorrect`, y es una fuente estructural de desajustes.
+Nota importante: `track.love` / `track.unlove` se direccionan **por nombre de artista y de pista**, no por un identificador. No existe un ID de Last.fm que podamos guardar para operar de forma inequívoca. Esto acopla la sincronización a la normalización de cadenas, y es una fuente estructural de desajustes. `track.love` no tiene `autocorrect`, y en M22 las correcciones de Last.fm se ignoran (enmienda ADR-0034 / D-293.15, 2026-10-30).
 
 **El `limit` máximo de `user.getLovedTracks` no está documentado: [NO VERIFICADO]** (solo consta "defaults to 50"). El coste de una sincronización completa depende de ese valor.
 
@@ -193,7 +198,7 @@ Detalle, que es lo que decide la viabilidad de D-44:
 
 | Cambio en Last.fm | ¿Detectable? | Cómo | Coste |
 |---|---|---|---|
-| **Nuevo love** | Sí, de forma barata | La lista viene ordenada por fecha de amado y cada entrada trae su timestamp: leer página 1 y parar cuando `uts <= último_visto` | 1 petición en el caso normal |
+| **Nuevo love** | Sí, de forma barata | La lista viene ordenada por fecha de amado (orden **no documentado**, a comprobar en M22b) (enmienda ADR-0034 / §9, 2026-10-30) y cada entrada trae su timestamp: leer página 1 y parar cuando `uts <= último_visto` | 1 petición en el caso normal |
 | **Unlove** | **Solo por diferencia de conjuntos** | Paginar la lista **completa** y comparar con el último estado conocido | N peticiones por usuario y por pasada |
 
 **Conclusión: D-44 (sincronización bidireccional) es técnicamente viable, pero la detección de *unloves* originados en Last.fm obliga a una resincronización completa periódica por usuario.** No es un bloqueo, pero sí una corrección de expectativas: "los cambios detectados en Last.fm se reflejan en Melora" no puede ser en tiempo real ni barato para las eliminaciones.
@@ -264,7 +269,7 @@ Detalle relevante: **casi todas las lecturas de perfil no requieren `sk`**, solo
 - **Error 26 — API key suspended** ("This application is not allowed to make requests to the web services"): el riesgo último de abusar.
 - Cabecera **User-Agent identificable obligatoria**.
 
-**Requisito de arquitectura derivado:** un **rate limiter global por instancia** delante del cliente de Last.fm (no por usuario), con cola, backoff exponencial ante 29/11/16 y prioridad (scrobbles y now playing por delante de la generación de mixes). **Diseño completo del presupuesto centralizado en §11.3.**
+**Requisito de arquitectura derivado:** un **rate limiter global por instancia** delante del cliente de Last.fm (no por usuario), con cola, backoff exponencial ante 29/11/16 y prioridad (scrobbles y now playing por delante de la generación de mixes). **Diseño completo del presupuesto centralizado en §11.3.** El *backoff* ante 29 es decisión de Melora, no oficial, aunque este apartado vaya bajo [OFICIAL] (enmienda ADR-0034 / §2, 2026-10-30).
 
 ### 7.2 Términos de servicio **[OFICIAL]** `/api/tos`
 
@@ -283,15 +288,17 @@ Cláusulas que afectan directamente al diseño:
 
 ## 8. Errores relevantes **[OFICIAL]** `/api/errorcodes`
 
+Tabla parcial. La completa y la reacción vinculante por método están en ADR-0034 §6 y `docs/research/lastfm-official/guia-implementacion-m22.md` §2.3 (enmienda ADR-0034 / §6, 2026-10-30).
+
 | Código | Significado | Tratamiento en Melora |
 |---|---|---|
-| 4 | Authentication failed | No reintentar; revisar credenciales de instancia |
-| 8 | Operation failed — most likely the backend service failed | Reintento con backoff |
-| **9** | **Invalid session key — Please re-authenticate** | Marcar la vinculación del usuario como inválida, limpiar estado dependiente y pedir revinculación (D-15) |
+| 4 | Authentication failed | No reintentar. **Depende del método:** en `auth.*`, como en M21; con `sk`, pausa de ese usuario sin `auth_error` hasta M14 (enmienda ADR-0034 / §6, 2026-10-30) |
+| 8 | Operation failed — most likely the backend service failed | **Contradicción oficial** (`errorcodes` pide reintentar; `/api/scrobbling`, no). En `track.scrobble`, `unconfirmed`; en love y unlove, reintento con backoff (enmienda ADR-0034 / D-294.4, 2026-10-30) |
+| **9** | **Invalid session key — Please re-authenticate** | Marcar `auth_error`, avisar sin borrar datos y pedir revinculación; `[INFERENCIA]` que una revocación lo produzca, hasta M14 (enmienda ADR-0034 / §6, 2026-10-30) |
 | 10 | Invalid API key | Error de configuración de instancia; estado "Error de autenticación" en Administración |
 | 11 | Service offline | Reintento con backoff |
 | 13 | Invalid method signature | Bug de firma; no reintentar, alertar |
-| 14 | Unauthorized Token — this token has not been authorized | El usuario aún no ha autorizado; no es un fallo. Reintentar `auth.getSession` o esperar |
+| 14 | Unauthorized Token — this token has not been authorized | El usuario aún no ha autorizado; no es un fallo. Reintentar `auth.getSession` o esperar. No lo describe la documentación: **medido** en M21 (enmienda ADR-0034 / §9, 2026-10-30) |
 | 16 | Temporarily unavailable | Reintento con backoff |
 | **26** | **API Key Suspended** | Parada global de la integración + alerta al admin |
 | **29** | **Rate Limit Exceded** (sic, así en el original) | Backoff exponencial global de instancia + reducir concurrencia |
@@ -329,7 +336,7 @@ Nota de diseño: **separar el cliente "escritura" (necesita `sk`, es privado por
 |---|---|---|---|
 | `lastfm_username` (`name` de `auth.getSession`) | Last.fm | Personal | Mientras esté vinculado |
 | **`session_key` (`sk`)** | Last.fm | **SECRETO. Cifrado en reposo. Nunca al cliente. Nunca en logs.** | Hasta desvincular; purga inmediata al desvincular o borrar usuario (D-24, ToS 9.3) |
-| `subscriber` | Last.fm | Bajo | Con la vinculación |
+| `subscriber` | Last.fm | Bajo | **No se guarda**: sin consumidor (ADR-0033) (enmienda ADR-0034 / §9, 2026-10-30) |
 | Estado de sincronización de loved (identidad canónica, último estado, origen del cambio, timestamp) | Melora | Privado por usuario | Mientras esté vinculado (D-44 anti-bucles) |
 | Outbox de scrobbles | Melora | Privado por usuario (**revela historial de escucha**) | Hasta confirmación + ventana corta |
 | Caché de perfil de gusto (top artists/tracks/tags) | Last.fm | Privado por usuario | TTL corto; sujeto al cap de 100 MB (ToS 4.3.4) |
@@ -356,7 +363,7 @@ La UI de Administración solo muestra estados (Configurado / No configurado / Er
 | R3 | **Los *unloves* no son detectables de forma incremental** (D-44) | Media | Obliga a resincronización completa periódica |
 | R4 | **Error 29 es por IP**: el rate limit se comparte entre todos los usuarios de la instancia | Alta | Presupuesto centralizado por instancia (§11.3) |
 | R5 | **Último eslabón: cada recomendación necesita matching contra YouTube Music** (D-33) | Alta | Coste y fragilidad del pipeline de mixes |
-| R6 | `track.love`/`unlove` se direccionan **por nombre**, no por ID | Media | Desajustes estructurales; usar `autocorrect`/`track.getCorrection` |
+| R6 | `track.love`/`unlove` se direccionan **por nombre**, no por ID | Media | Desajustes estructurales. En love no existe `autocorrect` y en M22 las correcciones se ignoran; el unlove usa los nombres enviados (enmienda ADR-0034 / D-293.15, §7, 2026-10-30) |
 | R7 | **ToS: uso no comercial, cap de 100 MB, atribución obligatoria, prohibido scrapear** | Media | §11.2, §11.4, §11.6 |
 | R8 | Límite diario de scrobbles y ventana de timestamps no documentados | Media | Riesgo para backfill masivo |
 | R9 | Cada instancia necesita su propia cuenta de API de Last.fm y su callback registrado | Media | Si el admin no la crea, **toda** la instancia se queda sin recomendaciones (D-14) |
@@ -371,8 +378,8 @@ La UI de Administración solo muestra estados (Configurado / No configurado / Er
 2. ~~Atribución obligatoria de Last.fm en la UI~~ → **RESUELTA por D-50.** Ubicación aprobada. Queda el bloqueo externo de §11.4: el texto/logo exacto no está publicado y hay que confirmarlo con Last.fm.
 3. ~~Uso no comercial~~ → **RESUELTA por D-51** (v1 self-hosted, personal, no comercial). Condiciones y escenarios de cambio en §11.6.
 4. **Fallback sin callback** (§2.2.2): **RESUELTO.** Se implementa en v1 junto al callback, para instancias en LAN sin URL pública estable (ADR-0012).
-5. **Política ante timeout de scrobble sin respuesta:** ¿se prefiere posible duplicado o posible pérdida? **PENDIENTE.**
-6. **Presupuesto de API por instancia (§11.3):** ¿se acepta el default conservador recomendado (1–2 req/s sostenido, 5 req/s pico, concurrencia ≤ 4) y que sea configurable por el admin? **PENDIENTE.**
+5. ~~Política ante timeout de scrobble sin respuesta~~ → **RESUELTA por D-293.3:** posible pérdida, nunca duplicado (enmienda ADR-0034 / D-293.3, 2026-10-30).
+6. ~~Presupuesto de API por instancia (§11.3): 1–2 req/s sostenido, 5 req/s pico, concurrencia ≤ 4~~ → **Superado:** una sola cifra, en el worker una petición cada vez con intervalo mínimo configurable, por defecto 1 s. Es presupuesto interno de Melora, no un límite de Last.fm (enmienda ADR-0034 / §2, D-295.1, 2026-10-30).
 7. **Presupuesto de caché (§11.2): RESUELTO por D-64.** El owner fija un objetivo interno conservador de **50 MB por instancia**, con margen frente al techo externo de 100 MB, y acepta no persistir imágenes, bios ni historial crudo de Last.fm.
 
 ---
@@ -395,7 +402,7 @@ Son dos cosas distintas y ambas importan. Detalle:
 | `https://www.last.fm/api/scrobbling` | URL de envío indicada como `http://ws.audioscrobbler.com/2.0/` | `http://` |
 | `https://www.last.fm/api/show/album.getInfo` | Ejemplo: `http://ws.audioscrobbler.com/2.0/?method=album.getinfo&api_key=YOUR_API_KEY&artist=Cher&album=Believe&format=json` | `http://` |
 
-**Ninguna página oficial de Last.fm consultada menciona HTTPS, SSL o TLS para la API.** No existe changelog público de la API donde buscar un anuncio. No se encontró ninguna comunicación oficial de Last.fm (docs, blog, soporte) que declare HTTPS soportado, recomendado o comprometido. → **[NO VERIFICADO]**
+**Ninguna página oficial de Last.fm consultada menciona HTTPS, SSL o TLS para la API.** No existe changelog público de la API donde buscar un anuncio. No se encontró ninguna comunicación oficial de Last.fm (docs, blog, soporte) que declare HTTPS soportado, recomendado o comprometido. → **[NO VERIFICADO]** **Corrección:** las páginas oficiales sí mencionan HTTPS, sólo para móvil; POST de escritura por HTTPS medido en M1 (enmienda ADR-0034 / M1, 2026-10-30).
 
 Repositorios oficiales: `github.com/lastfm/liblastfm` se autodescribe como *"officially supported software developed by Last.fm staff"* **[VERIFICADO-DOC]**, pero su README no menciona el esquema ni el host, y no se pudo leer el fichero que construye la URL (las rutas raw probadas devolvieron 404). **No aporta confirmación ni desmentido.** → **[NO VERIFICADO]**
 
@@ -470,7 +477,7 @@ El ToS dice *"the licence granted to **You** … not to exceed the Reasonable Us
 1. **Contador de bytes real, no estimado.** Toda escritura de datos derivados de Last.fm pasa por una capa que contabiliza el tamaño serializado persistido, etiquetado por categoría y por `user_id`.
 2. **Umbrales (D-64, sustituyen a los 80/100 MB que proponía la versión anterior):** aviso al llegar a **40 MB**, objetivo interno **50 MB** (purga LRU agresiva) y **100 MB** como techo externo del ToS que nunca debe alcanzarse. El margen deliberado absorbe la imprecisión de medida y deja holgura frente al límite contractual.
 3. **No persistir respuestas crudas.** Normalizar a un modelo mínimo y guardar solo los campos que alguna estrategia de mix usa realmente. Descartar en el parser todo lo demás.
-4. **No persistir imágenes ni textos largos** (bios, wikis). Son lo que más pesa y lo que menos aporta al motor de recomendaciones. Si se necesitan visualmente, referenciarlas por URL en tiempo de render, sin almacenarlas.
+4. **No persistir imágenes ni textos largos** (bios, wikis). Son lo que más pesa y lo que menos aporta al motor de recomendaciones. Las imágenes de Last.fm **no se usan en absoluto, ni por URL** (ToS 5.1.8) (enmienda ADR-0034 / D-294.8, 2026-10-30).
 5. **Respetar las cabeceras HTTP de caché** de Last.fm (obligación literal de 4.3.4) además del TTL propio; usar el más restrictivo de los dos.
 6. **Cuota derivada por usuario** para la parte personal: `presupuesto_perfil / n_usuarios_vinculados`, recalculada al alta/baja, para que un usuario con un historial enorme no consuma el cap de toda la instancia.
 7. **Purga LRU por categoría** con prioridades de conservación: loved tracks (alta) > perfil de gusto agregado > similares > charts globales (baja).
@@ -485,7 +492,7 @@ El ToS dice *"the licence granted to **You** … not to exceed the Reasonable Us
 | **Loved tracks** | Sí hay que persistirlos: sin el conjunto completo no se detectan *unloves* (§5.2). Guardar **solo** `(artista, pista, uts)` normalizados. Nada más. Es el dato de Last.fm con mayor justificación de persistencia. |
 | **Similares y tags por artista** (caché compartida de instancia) | **El que más crece.** Top-N por artista (p. ej. 20 similares, 10 tags), solo `(nombre, match)`. TTL + LRU estricto. Es el primer candidato a purga. |
 | **Charts globales / `tag.getTopTracks`** | TTL corto, no persistencia a largo plazo. Regenerables baratos. |
-| **Imágenes, bios, wikis, urls redundantes** | **No persistir nunca.** |
+| **Imágenes, bios, wikis, urls redundantes** | **No persistir nunca.** Las imágenes tampoco se usan, ni por URL (enmienda ADR-0034 / D-294.8, 2026-10-30). |
 | **`name` / `subscriber`** de la vinculación | Se persisten (son mínimos y necesarios), pero cuentan para el cap y se borran al desvincular (§11.5). |
 
 **Elevar al owner (R11):** con muchos usuarios y muchos artistas semilla, la caché de similares puede alcanzar 100 MB antes que el rate limit se convierta en problema. **El cap de 100 MB es probablemente el techo real de escalado de los mixes en una instancia**, y obliga a recalcular más (más llamadas) o a cachear menos. Es una tensión directa con D-13/D-14 que el ADR debe reconocer.
@@ -529,7 +536,7 @@ Escalada: error **26** — *"API Key Suspended - This application is not allowed
 |---|---|---|---|
 | **P0** | Vinculación | `auth.getToken`, `auth.getSession` | Interactivo, poco frecuente. **Nunca debe quedar detrás de un lote** |
 | **P1** | Escritura interactiva | `track.love`, `track.unlove`, `track.updateNowPlaying` | El usuario espera respuesta. `updateNowPlaying` **no se reintenta** (regla oficial) |
-| **P2** | Scrobbles | `track.scrobble` | Lotes de 50, FIFO por usuario. Tolera retraso, **no tolera pérdida ni desorden** |
+| **P2** | Scrobbles | `track.scrobble` | Lotes de 50, FIFO por usuario. Tolera retraso. Evita pérdida y desorden, pero hay `unconfirmed` y ventana de 14 días (enmienda ADR-0034 / D-293.3, D-293.6, 2026-10-30) |
 | **P3** | Sync incremental de loved | `user.getLovedTracks` página 1 | Barato, frecuente |
 | **P4** | Perfil de gusto y mixes | `user.getTop*`, `artist.getSimilar`, `track.getSimilar`, `tag.*` | Batch, planificable, cacheable |
 | **P5** | Resync completo / backfill | `user.getLovedTracks` paginación completa, `user.getRecentTracks` histórico | Masivo, diferible, el primero en sacrificarse |
@@ -540,12 +547,12 @@ Al no existir número publicado, se deriva del único límite verbatim ("several
 
 | Parámetro | Valor recomendado por defecto | Justificación |
 |---|---|---|
-| Tasa sostenida global | **1 req/s** | Queda claramente por debajo de "several calls per second" |
-| Pico (token bucket) | **5 req** de burst, recarga a 1 req/s | Absorbe la interactividad sin ráfagas continuadas |
-| Concurrencia máxima | **2** conexiones simultáneas al host | Evita paralelismo que multiplique la tasa efectiva |
+| Tasa sostenida global | **1 req/s** en el worker, intervalo mínimo configurable; presupuesto interno, no límite de Last.fm (enmienda ADR-0034 / §2, 2026-10-30) | Queda claramente por debajo de "several calls per second" |
+| Pico (token bucket) | ~~5 req de burst~~ Sin pico en M22; se revisa en M23 (enmienda ADR-0034 / §2, D-295.1, 2026-10-30) | Absorbe la interactividad sin ráfagas continuadas |
+| Concurrencia máxima | **1** petición cada vez en el worker (enmienda ADR-0034 / §2, 2026-10-30) | Evita paralelismo que multiplique la tasa efectiva |
 | Reserva para interactivo (P0+P1) | **20 %** del presupuesto | Garantiza que un backfill no bloquee "Vincular" ni "Me gusta" |
 | Techo diario de P4/P5 por usuario | **~1/N del presupuesto diario de esa clase** | Equidad (ver E) |
-| Timeout por petición | 10 s conexión / 30 s total | Evita que una petición colgada consuma un slot indefinidamente |
+| Timeout por petición | Auth y Now Playing: 3 s por fase y 8 s total. Escrituras del worker: lectura 15 s y total 30 s (enmienda ADR-0034 / §6, 2026-10-30) | Evita que una petición colgada consuma un slot indefinidamente |
 
 Todos configurables por el admin, **con defaults conservadores**: el coste de ir lento es latencia; el coste de pasarse es el error 26 para toda la instancia.
 
@@ -562,14 +569,14 @@ Todos configurables por el admin, **con defaults conservadores**: el coste de ir
 | Clase | Comportamiento |
 |---|---|
 | **P0 / P1** | Se sirven contra la reserva del 20 %. Si también está agotada: error inmediato y claro al usuario ("Last.fm está ocupado, inténtalo en unos minutos"). **No encolar indefinidamente** una acción interactiva. |
-| **P2 (scrobbles)** | **Cola, nunca descarte.** Van al outbox persistente FIFO, que ya existe por §3.3. Es exactamente el escenario que la doc oficial de scrobbling contempla. Vigilar la edad del más antiguo (ver §3.4 "Timestamp was too old"). |
+| **P2 (scrobbles)** | **Cola; el presupuesto no descarta**, pero hay `unconfirmed` y ventana de 14 días (enmienda ADR-0034 / D-293.3, D-293.6, 2026-10-30). Van al outbox persistente FIFO, que ya existe por §3.3. Es exactamente el escenario que la doc oficial de scrobbling contempla. Vigilar la edad del más antiguo (ver §3.4 "Timestamp was too old"). |
 | **P3 / P4 / P5** | **Degradación.** Se aplaza el trabajo y **se sirve la caché aunque esté vencida**. La UI muestra "Recomendaciones actualizándose" / la fecha del último cálculo, nunca un vacío ni un error. |
 | **Aviso** | Solo se avisa al **admin** (estado de la integración + métricas). Al usuario final se le informa de forma no técnica y solo cuando afecta a una acción que ha pedido explícitamente. |
 
 #### G. Reacción a los errores
 
-- **29 (rate limit):** *circuit breaker* **global de instancia**. Parar todo el tráfico que no sea P0/P1, bajar la concurrencia a 1, backoff exponencial con jitter (5 s → 10 s → 30 s → … → tope 15 min). Recuperar la tasa nominal solo tras N peticiones consecutivas correctas. Contabilizar cada 29 y exponerlo al admin.
-- **11 / 16 / 8 (indisponibilidad):** reintento con backoff exponencial + jitter, con límite de intentos; no confundir con 29 (no requiere bajar la tasa nominal).
+- **29 (rate limit):** *circuit breaker* **global de instancia**. Parar todo el tráfico que no sea P0/P1, bajar la concurrencia a 1, backoff exponencial con jitter (5 s → 10 s → 30 s → … → tope 15 min). Recuperar la tasa nominal solo tras N peticiones consecutivas correctas. Contabilizar cada 29 y exponerlo al admin. **Decisión de Melora, no oficial;** en M22 las cifras y el trato por clase son los de ADR-0034 §2: 60 s, doble en cada 29, tope 1 h (enmienda ADR-0034 / §2, 2026-10-30).
+- **11 / 16 (indisponibilidad):** reintento con backoff exponencial + jitter, con límite de intentos; no confundir con 29 (no requiere bajar la tasa nominal). **8:** contradicción oficial; en `track.scrobble`, `unconfirmed`; en love, reintento (enmienda ADR-0034 / D-294.4, 2026-10-30).
 - **26 (API key suspended):** **parada total** de la integración, estado "Suspendida" en Administración y alerta al admin. No se reintenta automáticamente: requiere intervención humana con Last.fm.
 - **9 (session key inválida):** afecta a **un usuario**, no a la instancia. No dispara backoff global (§1.4, D-15).
 - **`track.updateNowPlaying` nunca se reintenta automáticamente** (regla oficial de `/api/scrobbling`).
@@ -652,7 +659,7 @@ Esas obligaciones vienen de **D-15**, **D-24**, la cláusula **2.8** (estándare
 - **Borrado inmediato e irreversible de la `session_key`**: borrar el valor, no "marcar inactivo". Purgar también cualquier copia en caché en memoria y rotar el material derivado.
 - Borrado de `lastfm_username`, `subscriber` y de cualquier `token` de vinculación pendiente del usuario.
 - Borrado de **todos** los datos derivados de Last.fm de ese usuario: caché de perfil de gusto, loved tracks importados, estado de sincronización, señales de recomendación alimentadas por Last.fm.
-- **Purga de la cola de escritura del usuario**: los scrobbles pendientes ya no son entregables. Decisión de producto: **informar al usuario de cuántos se descartarán antes de confirmar** el desvinculado, u ofrecer un envío final si aún hay sesión válida.
+- **Purga de la cola de escritura del usuario**: los scrobbles pendientes ya no son entregables. Decisión de producto: **informar al usuario de cuántos se descartarán antes de confirmar** el desvinculado, sólo escuchas. Se descartan, sin envío final (enmienda ADR-0034 / D-293.11, D-295.3, 2026-10-30).
 - **Invalidación reactiva (D-15)**: invalidar mixes y recomendaciones dependientes. **Corregido 2026-09-12:** no se recalcula con señales locales, porque **D-14** lo prohíbe; al desvincular, la personalización pasa a **no disponible** (D-66).
 - **La caché compartida no personal** (similares/tags por artista) **no** contiene datos del usuario y puede permanecer mientras la instancia siga siendo licenciataria. Debe estar separada físicamente de la caché personal precisamente para permitir esto.
 - **[VERIFICADO-DOC, por ausencia] Desvincular en Melora NO revoca la sesión en Last.fm.** No existe ningún método de revocación en la API. La UI **no debe afirmar "acceso revocado"**: debe explicar que Melora ha borrado la sesión y enlazar a los ajustes de aplicaciones de Last.fm para que el usuario revoque el permiso allí (R13).
