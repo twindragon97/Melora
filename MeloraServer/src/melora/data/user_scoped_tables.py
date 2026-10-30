@@ -73,4 +73,9 @@ USER_SCOPED_TABLES: dict[str, str] = {
     # del usuario. Llevan su `sk` y su token cifrados: borrar al usuario los borra.
     "lastfm_link": "user_id",
     "lastfm_link_pending": "user_id",
+    # M22 S3 (ADR-0034 puntos 3 y 7): lo que se entrega a Last.fm es del usuario.
+    # `lastfm_instance_state` no entra: es de la instancia.
+    "scrobble_outbox": "user_id",
+    "lastfm_love_queue": "user_id",
+    "lastfm_love_sent": "user_id",
 }

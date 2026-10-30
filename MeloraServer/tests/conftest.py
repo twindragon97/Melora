@@ -42,6 +42,19 @@ def _isolate_process_wide_configuration_state() -> None:
     os.environ.update(environ_before)
 
 
+@pytest.fixture(autouse=True)
+def _no_real_lastfm_credentials(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Ninguna prueba arranca con las credenciales de Last.fm del `.env` real.
+
+    `load_lastfm_credentials` las guarda para todo el proceso, así que con el
+    `.env` de una instancia configurada `create_app()` anunciaba
+    `lastfm.link` en el handshake y una ruta mal aislada podría hablar con
+    Last.fm de verdad. Quien prueba esa carga repone el `False` por su cuenta
+    (`tests/unit/test_lastfm_settings.py`).
+    """
+    monkeypatch.setattr(platform_config, "_lastfm_credentials_loaded", None)
+
+
 def isolate_from_real_dotenv(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     """Corta el acceso de `load_dotenv_into_environ()` a cualquier `.env` real.
 

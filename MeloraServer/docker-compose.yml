@@ -200,6 +200,10 @@ services:
       MELORA_SPOTIFY_IMPORT_PREVIEW_RATE_LIMIT_PER_MINUTE: ${MELORA_SPOTIFY_IMPORT_PREVIEW_RATE_LIMIT_PER_MINUTE:-}
       MELORA_SPOTIFY_IMPORT_MAX_READING: ${MELORA_SPOTIFY_IMPORT_MAX_READING:-}
       MELORA_SPOTIFY_IMPORT_MAX_UNFINISHED: ${MELORA_SPOTIFY_IMPORT_MAX_UNFINISHED:-}
+      # Scrobbling a Last.fm (M22). Vacío = el defecto (14 días, 14 días, 10 intentos).
+      MELORA_SCROBBLE_ENQUEUE_WINDOW_DAYS: ${MELORA_SCROBBLE_ENQUEUE_WINDOW_DAYS:-}
+      MELORA_SCROBBLE_TERMINAL_RETENTION_DAYS: ${MELORA_SCROBBLE_TERMINAL_RETENTION_DAYS:-}
+      MELORA_SCROBBLE_MAX_ATTEMPTS: ${MELORA_SCROBBLE_MAX_ATTEMPTS:-}
       # Vincular Last.fm (M21). Las dos credenciales o ninguna (con una sola el
       # servidor no arranca); `api` y `worker` las leen. Vacío = no configurado.
       # `MELORA_PUBLIC_URL`: URL con la que los clientes y Last.fm llegan a esta

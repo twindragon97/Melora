@@ -42,7 +42,7 @@ from melora.providers.audio_source import AudioSourceError
 pytestmark = [pytest.mark.asyncio, pytest.mark.usefixtures("unpaced_scheduler")]
 
 _TRUNCATE = (
-    "TRUNCATE playlist_item, playlist_import, lastfm_link_pending, lastfm_link, playlist, track_like, saved_album, followed_artist, "
+    "TRUNCATE playlist_item, playlist_import, lastfm_love_sent, lastfm_love_queue, scrobble_outbox, lastfm_link_pending, lastfm_link, playlist, track_like, saved_album, followed_artist, "
     "followed_external_artist, bulk_download_item, "
     "bulk_download_request, listen, job_event, job_attempt, job_requester, "
     "acquisition_job, match_candidate, match_resolution, demo_catalog_row, "

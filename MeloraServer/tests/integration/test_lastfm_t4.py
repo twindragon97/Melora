@@ -148,13 +148,17 @@ async def test_exito_vincula_cifrado_borra_el_pendiente_y_avisa_linked(stack: St
     assert await stack.count("SELECT count(*) FROM lastfm_link_pending WHERE user_id = :u", u=user_id) == 0
     assert harness.changes == [(user_id, "linked")]
 
-    # El rol del worker no puede leer la clave de sesión cifrada (GRANT de columnas de 0044).
+    # Desde la 0045 (ADR-0034 §1) el worker lee la clave de sesión cifrada para poder enviar,
+    # pero sigue sin poder leer el nombre visible: el GRANT de columnas no se ha ensanchado más.
     async with harness.engine.connect() as connection:
-        visible = await connection.execute(text("SELECT user_id, status FROM lastfm_link WHERE user_id = :u"), {"u": user_id})
+        visible = await connection.execute(
+            text("SELECT user_id, status, session_key_ciphertext FROM lastfm_link WHERE user_id = :u"),
+            {"u": user_id},
+        )
         assert visible.first() is not None
     with pytest.raises(DBAPIError, match="permission denied"):
         async with harness.engine.connect() as connection:
-            await connection.execute(text("SELECT session_key_ciphertext FROM lastfm_link"))
+            await connection.execute(text("SELECT lastfm_username FROM lastfm_link"))
 
 
 # --- 3. caducado ------------------------------------------------------------------------------

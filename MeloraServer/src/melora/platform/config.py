@@ -1690,6 +1690,32 @@ def load_spotify_import_max_unfinished() -> int:
     return _bounded_int_env(SPOTIFY_IMPORT_MAX_UNFINISHED_ENV, 5, (1, 50))
 
 
+# --- Scrobbling a Last.fm (M22 S3, spec m22 §7, ADR-0034 punto 3) --------------------
+# Presupuesto interno de Melora, no límites de Last.fm. Sin la validación
+# «retención >= ventana» (ADR-0034 punto 3).
+SCROBBLE_ENQUEUE_WINDOW_DAYS_ENV = f"{_ENV_PREFIX}SCROBBLE_ENQUEUE_WINDOW_DAYS"
+SCROBBLE_TERMINAL_RETENTION_DAYS_ENV = f"{_ENV_PREFIX}SCROBBLE_TERMINAL_RETENTION_DAYS"
+SCROBBLE_MAX_ATTEMPTS_ENV = f"{_ENV_PREFIX}SCROBBLE_MAX_ATTEMPTS"
+
+
+def load_scrobble_enqueue_window_days() -> int:
+    """Antigüedad máxima de una escucha para enviarse a Last.fm (defecto 14, D-293.6)."""
+    load_dotenv_into_environ()
+    return _bounded_int_env(SCROBBLE_ENQUEUE_WINDOW_DAYS_ENV, 14, (1, 365))
+
+
+def load_scrobble_terminal_retention_days() -> int:
+    """Días que se conserva una lápida del outbox antes de purgarla (defecto 14, D-294.7)."""
+    load_dotenv_into_environ()
+    return _bounded_int_env(SCROBBLE_TERMINAL_RETENTION_DAYS_ENV, 14, (1, 365))
+
+
+def load_scrobble_max_attempts() -> int:
+    """Intentos de envío de un scrobble antes de `retries_exhausted` (defecto 10, D-293.6)."""
+    load_dotenv_into_environ()
+    return _bounded_int_env(SCROBBLE_MAX_ATTEMPTS_ENV, 10, (1, 100))
+
+
 # --- Vincular Last.fm (M21 S2, spec m21 §2.2, ADR-0033 puntos 1 y 8) --------------
 LASTFM_API_KEY_ENV = f"{_ENV_PREFIX}LASTFM_API_KEY"
 LASTFM_SHARED_SECRET_ENV = f"{_ENV_PREFIX}LASTFM_SHARED_SECRET"
