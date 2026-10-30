@@ -797,6 +797,13 @@ void main() {
     () {
       test('LoginSuccess: autentica, carga las sesiones activas y guarda el '
           'token en el estado', () async {
+        // `rememberDevice` refleja lo guardado (M29 P7b): hace falta un
+        // almacén que guarde, no el real, que en pruebas no existe.
+        container = _containerWith(
+          _authRequiredHandler,
+          tokenStore: FakeTokenStore(),
+        );
+        addTearDown(container.dispose);
         await notifier().connect(_serverUrl);
         await notifier().signIn(
           username: _username,

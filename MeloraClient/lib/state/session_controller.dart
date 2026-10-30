@@ -674,8 +674,14 @@ class SessionController extends Notifier<SessionState>
         // sesión: el de este login se guarda más abajo, tras el bootstrap.
         _sessionEpoch++;
         final int installedEpoch = _sessionEpoch;
-        _inMemoryRefreshToken = null;
-        state = state.copyWith(server: connectedServer, tokens: tokens);
+        // En memoria desde ya: si el access token caduca durante el bootstrap,
+        // el interceptor refresca con él en vez de dar la sesión por muerta.
+        _inMemoryRefreshToken = response.refreshToken;
+        state = state.copyWith(
+          server: connectedServer,
+          tokens: tokens,
+          rememberDevice: false,
+        );
 
         final User? identified = await _loadBootstrap(connectedServer.url);
         if (_sessionEpoch != installedEpoch) {
@@ -700,6 +706,7 @@ class SessionController extends Notifier<SessionState>
           if (_sessionEpoch != installedEpoch) {
             return result;
           }
+          _inMemoryRefreshToken = null;
           _resetToAuthRequired(errorMessage: AppStrings.loginProfileUnavailable);
           return result;
         }
@@ -715,7 +722,11 @@ class SessionController extends Notifier<SessionState>
         if (_sessionEpoch != installedEpoch) {
           return result;
         }
+        // El vigente, no `response.refreshToken`: si el bootstrap rotó, el de
+        // la respuesta está gastado y guardarlo cerraría la sesión al reabrir.
+        final String currentRefreshToken = _inMemoryRefreshToken!;
         TokenStoreWriteResult persistResult = TokenStoreWriteResult.saved;
+        bool remembered = false;
         if (rememberDevice && cleared == TokenStoreClearResult.cleared) {
           // Información antes que token: el único estado a medias posible es
           // «información sin token», que `resume` trata como nada. Lo inverso
@@ -733,26 +744,26 @@ class SessionController extends Notifier<SessionState>
           }
           if (persistResult == TokenStoreWriteResult.saved) {
             persistResult = await _persistRefreshToken(
-              response.refreshToken,
+              currentRefreshToken,
               remember: true,
             );
             if (_sessionEpoch != installedEpoch) {
               return result;
             }
-            if (persistResult != TokenStoreWriteResult.saved) {
+            if (persistResult == TokenStoreWriteResult.saved) {
+              remembered = true;
+            } else {
               // No dejar información de este usuario sin su token.
               await tokenStore.clear();
               if (_sessionEpoch != installedEpoch) {
                 return result;
               }
             }
-          } else {
-            await _persistRefreshToken(response.refreshToken, remember: false);
           }
-        } else {
-          // Sin «Remember», o sin almacén vaciado (I3): nada se escribe y el
-          // token vive solo en memoria.
-          await _persistRefreshToken(response.refreshToken, remember: false);
+        } else if (rememberDevice) {
+          // Sin almacén vaciado (I3): nada se escribe y el token sigue solo en
+          // memoria, que es donde ya está desde la instalación.
+          persistResult = TokenStoreWriteResult.unavailable;
         }
 
         _startFreshArtworkStore();
@@ -762,10 +773,11 @@ class SessionController extends Notifier<SessionState>
           user: identified,
           permissions: identified.permissions,
           security: state.security,
-          rememberDevice: rememberDevice,
+          rememberDevice: remembered,
           errorMessage: null,
           activeSessions: const <Session>[],
-          tokens: tokens,
+          // El vigente: si el bootstrap refrescó, `tokens` está gastado.
+          tokens: state.tokens,
         );
         final List<Session> sessions = await _fetchActiveSessions(
           baseUrl: connectedServer.url,
@@ -783,6 +795,12 @@ class SessionController extends Notifier<SessionState>
           ref
               .read(toastControllerProvider.notifier)
               .show(AppStrings.accountRememberDeviceUnavailable);
+        } else if (!rememberDevice && cleared == TokenStoreClearResult.retained) {
+          // F4 (§3.3): la credencial de otro usuario sigue en el aparato y A
+          // puede volver a entrar al reabrir. `partial` no avisa.
+          ref
+              .read(toastControllerProvider.notifier)
+              .show(AppStrings.accountSavedSignInNotRemoved);
         }
       case LoginInvalidCredentials():
         state = state.copyWith(

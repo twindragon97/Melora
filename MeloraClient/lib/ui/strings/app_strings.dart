@@ -989,7 +989,8 @@ abstract final class AppStrings {
   static const String profileStatDevices = 'signed-in devices';
   static const String profileServer = 'Server';
   static const String profileChangeServer = 'Change server';
-  static const String profileChangingServer = 'Signing out and changing server…';
+  static const String profileChangingServer =
+      'Signing out and changing server…';
   static const String profileChangeServerSub =
       'Signs you out of this server on this device.';
   static const String profileLastFmConnected = 'Connected';
@@ -1037,6 +1038,10 @@ abstract final class AppStrings {
   /// sistema no estaba disponible al guardar el refresh token. Se muestra
   /// en el toast global -- el mismo hueco que `accountSessionRevoked` --,
   /// nunca una pantalla nueva.
+  static const String accountSavedSignInNotRemoved =
+      "Couldn't remove your saved sign-in from this device. Melora may sign "
+      'you back in the next time it opens.';
+
   static const String accountRememberDeviceUnavailable =
       "This device couldn't be remembered: secure storage isn't available "
       "here. You'll need to sign in again next time.";
