@@ -280,6 +280,46 @@ void main() {
     );
   });
 
+  test(
+    'CF-15: un 401 de otra petición antes del 200 no impide borrar lo prometido',
+    () async {
+      final List<String> deletedKeys = <String>[];
+      const MethodChannel channel = MethodChannel(
+        'plugins.it_nomads.com/flutter_secure_storage',
+      );
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, (MethodCall call) async {
+            if (call.method == 'delete') {
+              deletedKeys.add('${(call.arguments as Map)['key']}');
+            }
+            return null;
+          });
+      addTearDown(
+        () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(channel, null),
+      );
+      final SessionHarness harness = SessionHarness();
+      addTearDown(harness.dispose);
+      await harness.signIn('ana');
+
+      final HeldRequest revoke = harness.holdPath('/revoke');
+      final Future<bool> revoking = harness.controller.revokeAllSessions();
+      await revoke.entered;
+      // Otra petición de ana recibe auth.session_revoked: sube la época.
+      await harness.controller.onSessionEnded();
+      revoke.release();
+
+      expect(await revoking, isTrue);
+      await _settle();
+      expect(harness.state.phase, isNot(ConnectionPhase.authenticated));
+      expect(
+        deletedKeys.where((String key) => key.endsWith('user-ana')),
+        isNotEmpty,
+        reason: '$deletedKeys',
+      );
+    },
+  );
+
   group('5: rotación en la ventana de cierre (CF-14)', () {
     RefreshResponse rotated() => const RefreshResponse(
       accessToken: 'access-rotated',
@@ -309,6 +349,33 @@ void main() {
         hasLength(writesBefore),
       );
     });
+
+    test(
+      'CF-15: con el cierre en curso la memoria recibe el token nuevo',
+      () async {
+        final FakeTokenStore store = FakeTokenStore();
+        final SessionHarness harness = SessionHarness(tokenStore: store);
+        addTearDown(harness.dispose);
+        await harness.signIn('ana', rememberDevice: true);
+        final int writesBefore = store.operations
+            .where((String op) => op == 'writeRefreshToken')
+            .length;
+
+        harness.container
+            .read(sessionEndingProvider.notifier)
+            .set(isEnding: true);
+        await harness.controller.onTokensRefreshed(rotated());
+
+        expect(
+          await harness.controller.currentRefreshToken(),
+          'refresh-rotated',
+        );
+        expect(
+          store.operations.where((String op) => op == 'writeRefreshToken'),
+          hasLength(writesBefore),
+        );
+      },
+    );
 
     test('R0: sin cierre en curso, la rotación se guarda', () async {
       final FakeTokenStore store = FakeTokenStore();

@@ -319,6 +319,11 @@ class SessionController extends Notifier<SessionState>
         sessionId: tokens.sessionId,
       ),
     );
+    // CF-15: la memoria se actualiza siempre. Si la bandera quedara puesta con
+    // otra sesion dentro, la rotacion se perderia y el siguiente refresco
+    // enviaria un token gastado; con la bandera puesta y sesion saliente, la
+    // memoria se vacia igualmente en el cierre.
+    _inMemoryRefreshToken = tokens.refreshToken;
     // CF-14: con el cierre en curso el almacen ya esta borrandose o borrado; un
     // refresco que vuelve ahora lo reescribiria con la credencial que sale.
     if (ref.read(sessionEndingProvider)) {
@@ -734,6 +739,8 @@ class SessionController extends Notifier<SessionState>
         // sesión: el de este login se guarda más abajo, tras el bootstrap.
         _sessionEpoch++;
         final int installedEpoch = _sessionEpoch;
+        // CF-15: una sesion nueva nunca hereda la bandera de un cierre previo.
+        ref.read(sessionEndingProvider.notifier).set(isEnding: false);
         // En memoria desde ya: si el access token caduca durante el bootstrap,
         // el interceptor refresca con él en vez de dar la sesión por muerta.
         _inMemoryRefreshToken = response.refreshToken;
@@ -1497,6 +1504,14 @@ class SessionController extends Notifier<SessionState>
       // atras, salio, entro otro usuario), esta respuesta es de otra sesion y
       // no puede borrar el almacen ni los datos del que esta dentro ahora.
       if (_sessionEpoch != entryEpoch) {
+        // CF-15: si lo que subio la epoca fue la muerte de esta misma sesion
+        // (otra peticion recibio 401), no hay nadie dentro y la hoja prometio
+        // borrar los datos del aparato; solo con otro usuario ya dentro no se
+        // toca nada.
+        if (state.phase != ConnectionPhase.authenticated) {
+          await _forgetUserDeviceData(departingUserId);
+          return true;
+        }
         return false;
       }
     }
@@ -1603,6 +1618,8 @@ class SessionController extends Notifier<SessionState>
         // el estado. Y aquí empieza la época de esta sesión (CF-6).
         _sessionEpoch++;
         final int installedEpoch = _sessionEpoch;
+        // CF-15: igual que en `signIn`, la sesion nueva baja la bandera.
+        ref.read(sessionEndingProvider.notifier).set(isEnding: false);
         state = state.copyWith(
           tokens: AuthTokens(
             accessToken: response.accessToken,
