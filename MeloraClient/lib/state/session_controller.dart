@@ -1269,14 +1269,20 @@ class SessionController extends Notifier<SessionState>
     final RefreshResult result = await ref
         .read(authRepositoryProvider)
         .refresh(baseUrl: resumeInfo.serverUrl, refreshToken: refreshToken);
+    // CF-9 M-2 / CF-10: si `changeServer` ocurrió durante el refresco, ni el
+    // almacén ni el estado reciben nada de esta sesión, sea cual sea el
+    // resultado: un `RefreshSessionEnded` tardío borraría la credencial de
+    // otro usuario y un `RefreshUnavailable` pisaría `disconnected`.
+    if (_sessionEpoch != handshakeEpoch) {
+      return;
+    }
     switch (result) {
       case RefreshSuccess(:final response):
-        // CF-9 M-2: si `changeServer` ocurrió durante el refresco, ni el
-        // almacén ni el estado reciben nada de esta sesión.
+        await _persistRefreshToken(response.refreshToken, remember: true);
+        // CF-10: `changeServer` pudo terminar durante la escritura.
         if (_sessionEpoch != handshakeEpoch) {
           return;
         }
-        await _persistRefreshToken(response.refreshToken, remember: true);
         // Mismo orden que en `signIn`, y por el mismo motivo: toda petición
         // autenticada necesita que el interceptor encuentre la credencial en
         // el estado. Y aquí empieza la época de esta sesión (CF-6).
