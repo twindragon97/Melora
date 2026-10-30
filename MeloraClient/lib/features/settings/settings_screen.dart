@@ -401,6 +401,10 @@ class _AccountViewState extends ConsumerState<_AccountView> {
           ? null
           : () async {
               final bool revoked = await controller.revokeSession(session.id);
+              // CF-17: con 401 la raiz ya desmonto esta pantalla.
+              if (!mounted) {
+                return;
+              }
               ref
                   .read(toastControllerProvider.notifier)
                   .show(

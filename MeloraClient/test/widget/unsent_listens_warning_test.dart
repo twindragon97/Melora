@@ -41,6 +41,11 @@ class _FakeSession extends SessionController {
   int revokes = 0;
   int serverChanges = 0;
 
+  /// CF-17: lo que hace la raiz cuando el `logout` de `changeServer` recibe
+  /// 401 (CF-16): llevar al login y desmontar la pantalla que lo pidio.
+  bool endsSessionDuringChangeServer = false;
+  late GoRouter router;
+
   @override
   SessionState build() => SessionState(
     phase: ConnectionPhase.authenticated,
@@ -82,6 +87,11 @@ class _FakeSession extends SessionController {
   @override
   Future<void> changeServer() async {
     serverChanges++;
+    if (endsSessionDuringChangeServer) {
+      router.go(Routes.login);
+      // La transicion de pagina tarda: Perfil ya esta desmontado al volver.
+      await Future<void>.delayed(const Duration(seconds: 2));
+    }
     // Como el real: retira el aviso «Signing out and changing server».
     ref.read(toastControllerProvider.notifier).dismiss();
   }
@@ -139,6 +149,7 @@ Future<_FakeSession> _pump(
     ],
   );
   addTearDown(router.dispose);
+  session.router = router;
   // Avisos y animaciones dejan temporizadores cortos: se vacían antes de que
   // el marco de pruebas compruebe que no queda ninguno.
   addTearDown(() async {
@@ -247,6 +258,33 @@ List<_Scene> _scenes() => <_Scene>[
 ];
 
 void main() {
+  testWidgets(
+    'CF-17: Change server con la sesion ya muerta acaba en conexion',
+    (WidgetTester tester) async {
+      final _FakeSession session = await _pump(
+        tester,
+        const ProfileScreen(),
+        shell: MeloraShell.mobile,
+        pending: 0,
+      );
+      session.endsSessionDuringChangeServer = true;
+      await _tapText(tester, AppStrings.profileServer);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(AppStrings.profileChangeServer));
+      await tester.pump();
+      // Fotogramas sueltos: la transicion al login termina (y Perfil se
+      // desmonta) antes de que `changeServer` vuelva.
+      for (int i = 0; i < 40; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      await tester.pumpAndSettle();
+
+      expect(session.serverChanges, 1);
+      expect(find.text(_connectMarker), findsOneWidget);
+      expect(find.text(_loginMarker), findsNothing);
+    },
+  );
+
   for (final _Scene scene in _scenes()) {
     group(scene.name, () {
       testWidgets('0 pendientes: ni hoja ni paso extra, actúa', (

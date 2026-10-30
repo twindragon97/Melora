@@ -203,6 +203,11 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
           destructive: true,
           onTap: () {
             closeMeloraSheet(context);
+            // CF-17: con la sesion ya muerta, el 401 del `logout` hace que la
+            // raiz lleve al login y desmonte Perfil; el router se captura antes
+            // para ir a la conexion igualmente, o el usuario se queda en el
+            // login sin servidor.
+            final GoRouter router = GoRouter.of(context);
             unawaited(
               runAfterUnsentListensWarning(
                 context: context,
@@ -221,9 +226,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                   await ref
                       .read(sessionControllerProvider.notifier)
                       .changeServer();
-                  if (context.mounted) {
-                    context.go(Routes.connect);
-                  }
+                  router.go(Routes.connect);
                 },
               ),
             );

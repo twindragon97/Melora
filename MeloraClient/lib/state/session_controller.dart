@@ -1508,7 +1508,10 @@ class SessionController extends Notifier<SessionState>
         // (otra peticion recibio 401), no hay nadie dentro y la hoja prometio
         // borrar los datos del aparato; solo con otro usuario ya dentro no se
         // toca nada.
-        if (state.phase != ConnectionPhase.authenticated) {
+        // Mientras `onSessionEnded` aun borra la fase sigue `authenticated`,
+        // pero la bandera esta alta; con otro usuario dentro esta baja.
+        if (state.phase != ConnectionPhase.authenticated ||
+            ref.read(sessionEndingProvider)) {
           await _forgetUserDeviceData(departingUserId);
           return true;
         }

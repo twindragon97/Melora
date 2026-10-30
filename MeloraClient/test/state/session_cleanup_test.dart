@@ -320,6 +320,56 @@ void main() {
     },
   );
 
+  test('CF-17: el 200 llega mientras onSessionEnded aún borra: se borra lo '
+      'prometido', () async {
+    final List<String> deletedKeys = <String>[];
+    const MethodChannel channel = MethodChannel(
+      'plugins.it_nomads.com/flutter_secure_storage',
+    );
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (MethodCall call) async {
+          if (call.method == 'delete') {
+            deletedKeys.add('${(call.arguments as Map)['key']}');
+          }
+          return null;
+        });
+    addTearDown(
+      () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, null),
+    );
+    final FakeTokenStore store = FakeTokenStore();
+    final SessionHarness harness = SessionHarness(tokenStore: store);
+    addTearDown(harness.dispose);
+    await harness.signIn('ana');
+
+    final HeldRequest revoke = harness.holdPath('/revoke');
+    final Future<bool> revoking = harness.controller.revokeAllSessions();
+    await revoke.entered;
+    // `clear()` retenido: la fase sigue `authenticated` y la bandera alta.
+    final Completer<void> clearGate = Completer<void>();
+    store.duringOperation = (String operation) async {
+      if (operation == 'clear') {
+        await clearGate.future;
+      }
+    };
+    final Future<void> ending = harness.controller.onSessionEnded();
+    await _settle();
+    expect(harness.state.phase, ConnectionPhase.authenticated);
+    expect(harness.container.read(sessionEndingProvider), isTrue);
+
+    revoke.release();
+    expect(await revoking, isTrue);
+    clearGate.complete();
+    await ending;
+    await _settle();
+
+    expect(
+      deletedKeys.where((String key) => key.endsWith('user-ana')),
+      isNotEmpty,
+      reason: '$deletedKeys',
+    );
+  });
+
   group('5: rotación en la ventana de cierre (CF-14)', () {
     RefreshResponse rotated() => const RefreshResponse(
       accessToken: 'access-rotated',
