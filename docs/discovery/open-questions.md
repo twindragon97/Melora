@@ -4650,3 +4650,9 @@ resto va a un milestone nuevo, «Sesión: endurecimiento», justo después de M2
 El owner prueba el paquete `docs/quality/m22-test-package.md` y da su **APROBADO** a M22: «ya está probado y está todo
 correcto». Migración 0045 aplicada e inmutable. M14 medido: revocar da error 9 (`mediciones-m22.md`). Lo que queda de sesión
 va al milestone «Sesión: endurecimiento» (D-298, `improvements.md` §39).
+
+### D-300 · M29, «Sesión: endurecimiento» (2026-10-30, decidida salvo Q1)
+
+El owner elige M29 como siguiente milestone y aprueba `docs/specifications/m29-session-hardening.md`. Con la opción recomendada:
+**Q2:** la sesión sin token de acceso se deja caducar. **Q3:** si el almacén no puede borrar la credencial, se sale y se avisa.
+**Q1 abierta:** antes de decidir qué incluye «olvidar», pide investigar cómo resuelven este caso otras apps que usan Last.fm.
