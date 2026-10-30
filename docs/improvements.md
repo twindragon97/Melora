@@ -1661,3 +1661,8 @@ También, de M22: tope de `pending` por usuario en `scrobble_outbox`.
   `try`, el `catch` se traga el error en debug y siguen en verde. Falta una prueba con una escritura en vuelo.
 - **«Change server» con el servidor apagado:** durante unos 2 s se ve el perfil sin nombre ni filas de servidor antes de ir a la conexión.
   Medido en el emulador. Es una espera que parece un fallo (`ui-feedback.md`, punto 4).
+- **Escritorio sin «Change server» con la sesión abierta:** sólo está en el login. En móvil está en Profile → Server.
+- **Cerrar otra sesión no pide confirmación:** un toque en su fila la cierra al instante, medido en móvil. Sin mirar aún cómo lo hace Spotify.
+- **«Users and access» dice `3 accounts · 1 invite pending`, y «Storage» y «Server download queue» también muestran cifras:** en la base hay 2
+  cuentas, así que al menos la primera no es real. Las otras sin comprobar.
+- **Sesiones abiertas en la base del owner:** 36 sin revocar de 184, ninguna con más de 30 días. Casi todas son de pruebas y caducarán solas.

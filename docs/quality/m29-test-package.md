@@ -55,6 +55,25 @@ En móvil y escritorio, salvo donde se diga.
 | **E8** | Cambia el orden de una vista, cierra sesión y vuelve a entrar | La vista vuelve a su orden por defecto (D-301) |
 | **E9** | Escucha sin conexión, cierra la sesión desde otro aparato, recupera la conexión y vuelve a entrar con esa cuenta | Las escuchas se entregan, y salen en Last.fm |
 
+## Resultado sobre la app real (2026-10-30, modo debug)
+
+Pruebas hechas por el orquestador en el emulador y por el owner en Windows, contra el servidor real.
+
+| # | Android | Windows |
+|---|---|---|
+| E1 | Bien | Bien |
+| E2 | Falló (CF-18); tras el arreglo, bien, a los 15 s | Bien |
+| E3 | Bien | Bien |
+| E4 | Bien | Bien, por `Change` del login |
+| E5 | Bien: Sign out sale a 2,2-2,6 s y Change server hacia 2,0-2,3 s, con la latencia de `adb` incluida | Bien: `Signing out…` y una pausa, sin cronometrar. Change del login, casi al momento |
+| E6 | Bien, por Change server | Hoja y `Cancel`, bien. `Sign out anyway` sin probar aquí |
+| E7 | Bien | No aplica |
+| E8 | Bien, por Change server | Bien, por Sign out |
+| E9 | Bien, aceptada por Last.fm | Bien, aceptada por Last.fm |
+
+**En escritorio «Change server» sólo está en el login,** no con la sesión abierta; E4 y E5 se adaptaron. E3: al reabrir sale primero la pantalla de
+conexión con la dirección escrita, y después la contraseña.
+
 ## Lo que necesito que decidas o sepas
 
 - **Texto pendiente:** si «Sign out everywhere» encuentra tu sesión ya muerta, vas al login y no se te dice que **otros aparatos pueden
