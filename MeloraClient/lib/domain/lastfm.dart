@@ -84,6 +84,31 @@ bool _sameList(List<String>? a, List<String>? b) {
   return true;
 }
 
+/// Recuentos de entrega de scrobbles (`scrobbling` de
+/// `docs/specifications/m22-scrobbling.md` §2.1). El servidor sólo los envía
+/// con `linked` y `auth_error`.
+class LastFmScrobbling {
+  const LastFmScrobbling({
+    required this.unconfirmed,
+    required this.discarded,
+    required this.undelivered,
+  });
+
+  final int unconfirmed;
+  final int discarded;
+  final int undelivered;
+
+  @override
+  bool operator ==(Object other) =>
+      other is LastFmScrobbling &&
+      other.unconfirmed == unconfirmed &&
+      other.discarded == discarded &&
+      other.undelivered == undelivered;
+
+  @override
+  int get hashCode => Object.hash(unconfirmed, discarded, undelivered);
+}
+
 /// Si hay datos suficientes de escucha para personalizar recomendaciones
 /// (`D-49`: "warming up" cuando aún no hay historial suficiente).
 enum PersonalizationReadiness { insufficient, warming, ready }
@@ -101,6 +126,7 @@ class LastFmStatus {
     this.lastFailure,
     this.instance,
     this.manageAppsUrl,
+    this.scrobbling,
   });
 
   final LastFmLinkState linkState;
@@ -120,6 +146,9 @@ class LastFmStatus {
   final LastFmInstance? instance;
   final String? manageAppsUrl;
 
+  /// `null` si el servidor no lo envía (versión anterior) o no aplica.
+  final LastFmScrobbling? scrobbling;
+
   LastFmStatus copyWith({
     LastFmLinkState? linkState,
     String? username,
@@ -138,6 +167,7 @@ class LastFmStatus {
       lastFailure: lastFailure,
       instance: instance,
       manageAppsUrl: manageAppsUrl,
+      scrobbling: scrobbling,
     );
   }
 
@@ -156,7 +186,8 @@ class LastFmStatus {
         other.pending == pending &&
         other.lastFailure == lastFailure &&
         other.instance == instance &&
-        other.manageAppsUrl == manageAppsUrl;
+        other.manageAppsUrl == manageAppsUrl &&
+        other.scrobbling == scrobbling;
   }
 
   @override
@@ -171,6 +202,7 @@ class LastFmStatus {
     lastFailure,
     instance,
     manageAppsUrl,
+    scrobbling,
   );
 
   @override

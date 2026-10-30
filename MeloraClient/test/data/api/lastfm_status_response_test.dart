@@ -26,6 +26,87 @@ Map<String, dynamic> _body({
 };
 
 void main() {
+  group('scrobbling (M22 §2.1)', () {
+    Map<String, dynamic> linked(Object? scrobbling, {bool withKey = true}) =>
+        <String, dynamic>{
+          ..._body(state: 'linked', username: 'joel_rocks'),
+          if (withKey) 'scrobbling': scrobbling,
+        };
+
+    test('forma literal de §2.1', () {
+      final LastFmStatus status = parseLastFmStatus(
+        linked(<String, dynamic>{
+          'unconfirmed': 3,
+          'discarded': 1,
+          'undelivered': 5,
+        }),
+      );
+      expect(status.linkState, LastFmLinkState.linked);
+      expect(
+        status.scrobbling,
+        const LastFmScrobbling(unconfirmed: 3, discarded: 1, undelivered: 5),
+      );
+    });
+
+    test('not_linked con scrobbling null (forma literal de §2.1)', () {
+      final LastFmStatus status = parseLastFmStatus(<String, dynamic>{
+        ..._body(state: 'not_linked'),
+        'scrobbling': null,
+      });
+      expect(status.linkState, LastFmLinkState.notLinked);
+      expect(status.scrobbling, isNull);
+    });
+
+    test('un servidor sin la clave no rompe y el estado sigue mandando', () {
+      final LastFmStatus status = parseLastFmStatus(
+        linked(null, withKey: false),
+      );
+      expect(status.linkState, LastFmLinkState.linked);
+      expect(status.username, 'joel_rocks');
+      expect(status.scrobbling, isNull);
+    });
+
+    test('un state sin scrobbling y uno con él se distinguen por state', () {
+      // Con la clave presente pero state not_linked, sigue siendo not_linked.
+      final LastFmStatus status = parseLastFmStatus(<String, dynamic>{
+        ..._body(state: 'not_linked'),
+        'scrobbling': <String, dynamic>{
+          'unconfirmed': 1,
+          'discarded': 0,
+          'undelivered': 1,
+        },
+      });
+      expect(status.linkState, LastFmLinkState.notLinked);
+    });
+
+    for (final (String, Object?) odd in <(String, Object?)>[
+      ('cadena', 'x'),
+      ('lista', <int>[1, 2, 3]),
+      (
+        'recuento como cadena',
+        <String, dynamic>{'unconfirmed': '3', 'discarded': 1, 'undelivered': 5},
+      ),
+      (
+        'recuento negativo',
+        <String, dynamic>{'unconfirmed': -1, 'discarded': 1, 'undelivered': 5},
+      ),
+      (
+        'recuento decimal',
+        <String, dynamic>{'unconfirmed': 1.5, 'discarded': 1, 'undelivered': 5},
+      ),
+      (
+        'falta un recuento',
+        <String, dynamic>{'unconfirmed': 3, 'discarded': 1},
+      ),
+    ]) {
+      test('tipos raros (${odd.$1}) dan null sin lanzar', () {
+        final LastFmStatus status = parseLastFmStatus(linked(odd.$2));
+        expect(status.linkState, LastFmLinkState.linked);
+        expect(status.scrobbling, isNull);
+      });
+    }
+  });
+
   test('not_configured, con missing_settings para quien administra', () {
     final LastFmStatus status = parseLastFmStatus(
       _body(

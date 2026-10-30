@@ -1163,15 +1163,15 @@ abstract final class AppStrings {
       'authorized.';
   static String lastFmExpiresAt(String time) => 'Expires at $time';
   static String lastFmConnectedAs(String username) => 'Connected as $username';
-  static const String lastFmConnectedSub = 'Your Last.fm account is linked.';
+  static const String lastFmConnectedSub =
+      'Melora sends every play to your profile.';
   static const String lastFmAuthErrorTitle =
       'Last.fm access was revoked or expired';
   static const String lastFmAuthErrorSub =
       'Reconnect to keep using your Last.fm account with Melora.';
   static const String lastFmLoadingTitle = 'Loading your Last.fm status…';
   static const String lastFmUnknownTitle = "Couldn't load your Last.fm status";
-  static const String lastFmUnknownSub =
-      'Check your connection and try again.';
+  static const String lastFmUnknownSub = 'Check your connection and try again.';
 
   // Botones, con su forma «en curso».
   static const String lastFmConnect = 'Connect';
@@ -1196,7 +1196,8 @@ abstract final class AppStrings {
   static const String lastFmFailureExpired = 'The link expired. Try again.';
   static const String lastFmFailureAlreadyLinked =
       'That Last.fm account is already linked to another user on this server.';
-  static const String lastFmFailureRejected = "Last.fm didn't authorize Melora.";
+  static const String lastFmFailureRejected =
+      "Last.fm didn't authorize Melora.";
   static const String lastFmFailureProvider = "Last.fm couldn't be reached.";
   static const String lastFmFailureUnknown =
       "Last.fm couldn't link your account. Try again.";
@@ -1241,6 +1242,10 @@ abstract final class AppStrings {
   static const String lastFmPerkRecommendations = 'Recommendations on Home';
   static const String lastFmPerkLovedTracks = 'Your loved tracks in sync';
   static const String lastFmComingSoon = 'Coming soon';
+  // Sólo para lectores de pantalla: el estado de una ventaja no se dice con el
+  // color únicamente.
+  static const String lastFmPerkOn = 'on';
+  static const String lastFmPerkOff = 'off';
 
   static const String lastFmPoweredBy = 'Powered by Last.fm';
 

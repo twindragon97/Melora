@@ -28,8 +28,30 @@ LastFmStatus parseLastFmStatus(Map<String, dynamic> json) {
     lastFailure: _failure(json['last_failure']),
     instance: _instance(json['instance']),
     manageAppsUrl: _string(json['manage_apps_url']),
+    scrobbling: _scrobbling(json['scrobbling']),
   );
 }
+
+/// Ausente, `null`, no-mapa o con algún recuento que no sea entero >= 0 da
+/// `null`: un servidor anterior no envía la clave y no debe romper al cliente.
+LastFmScrobbling? _scrobbling(Object? value) {
+  if (value is! Map<String, dynamic>) {
+    return null;
+  }
+  final int? unconfirmed = _count(value['unconfirmed']);
+  final int? discarded = _count(value['discarded']);
+  final int? undelivered = _count(value['undelivered']);
+  if (unconfirmed == null || discarded == null || undelivered == null) {
+    return null;
+  }
+  return LastFmScrobbling(
+    unconfirmed: unconfirmed,
+    discarded: discarded,
+    undelivered: undelivered,
+  );
+}
+
+int? _count(Object? value) => value is int && value >= 0 ? value : null;
 
 LastFmPending? _pending(Object? value) {
   if (value is! Map<String, dynamic>) {

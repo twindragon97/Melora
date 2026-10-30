@@ -304,14 +304,21 @@ class _LinkCardState extends ConsumerState<_LinkCard> {
             _NoticeBox(notice: notice),
           ],
           const SizedBox(height: 13),
+          Padding(
+            padding: const EdgeInsets.only(bottom: 9),
+            child: _Perk(
+              label: AppStrings.lastFmPerkScrobbling,
+              isAvailable: true,
+              isActive: status.linkState == LastFmLinkState.linked,
+            ),
+          ),
           for (final String perk in const <String>[
-            AppStrings.lastFmPerkScrobbling,
             AppStrings.lastFmPerkRecommendations,
             AppStrings.lastFmPerkLovedTracks,
           ])
             Padding(
               padding: const EdgeInsets.only(bottom: 9),
-              child: _Perk(label: perk),
+              child: _Perk(label: perk, isAvailable: false, isActive: false),
             ),
           const SizedBox(height: 4),
           ..._buttons(status, isLoading),
@@ -608,47 +615,72 @@ class _NoticeBox extends StatelessWidget {
   }
 }
 
-/// Ventaja futura: atenuada y con «Coming soon» (D-288.2). Nunca aparece
-/// activada, porque ninguna funciona todavía.
+/// Ventaja de la tarjeta (M22 §9.1). [isAvailable] es si la función existe ya;
+/// las que no, llevan «Coming soon» (D-288.2). [isActive] la pinta en verde
+/// (`#35D6A4`, punto `rgba(53,214,164,.9)` del prototipo); el estado se dice
+/// también por semántica, para no depender sólo del color.
 class _Perk extends StatelessWidget {
-  const _Perk({required this.label});
+  const _Perk({
+    required this.label,
+    required this.isAvailable,
+    required this.isActive,
+  });
 
   final String label;
+  final bool isAvailable;
+  final bool isActive;
+
+  static const Color _activeColor = AppColors.success;
 
   @override
   Widget build(BuildContext context) {
-    return Opacity(
-      opacity: 0.55,
-      child: Row(
-        children: <Widget>[
-          Container(
-            width: 17,
-            height: 17,
-            decoration: const BoxDecoration(
-              shape: BoxShape.circle,
-              color: Color(0x24FFFFFF),
-            ),
-            child: const Icon(
-              Icons.check_rounded,
-              size: 11,
-              color: Colors.white,
-            ),
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text(
-              label,
-              style: AppTypography.chip.copyWith(
-                fontSize: 13,
-                color: AppColors.textMuted,
+    final String stateLabel = !isAvailable
+        ? AppStrings.lastFmComingSoon
+        : isActive
+        ? AppStrings.lastFmPerkOn
+        : AppStrings.lastFmPerkOff;
+    return Semantics(
+      container: true,
+      label: '$label, $stateLabel',
+      excludeSemantics: true,
+      child: Opacity(
+        opacity: isActive ? 1 : 0.55,
+        child: Row(
+          children: <Widget>[
+            Container(
+              width: 17,
+              height: 17,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: isActive
+                    ? _activeColor.withValues(alpha: 0.9)
+                    : const Color(0x24FFFFFF),
+              ),
+              child: const Icon(
+                Icons.check_rounded,
+                size: 11,
+                color: Colors.white,
               ),
             ),
-          ),
-          Text(
-            AppStrings.lastFmComingSoon,
-            style: AppTypography.caption.copyWith(color: AppColors.textFaint),
-          ),
-        ],
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                label,
+                style: AppTypography.chip.copyWith(
+                  fontSize: 13,
+                  color: isActive ? _activeColor : AppColors.textMuted,
+                ),
+              ),
+            ),
+            if (!isAvailable)
+              Text(
+                AppStrings.lastFmComingSoon,
+                style: AppTypography.caption.copyWith(
+                  color: AppColors.textFaint,
+                ),
+              ),
+          ],
+        ),
       ),
     );
   }

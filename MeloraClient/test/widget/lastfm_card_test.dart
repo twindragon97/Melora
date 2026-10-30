@@ -10,6 +10,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:melora_client/app/layout_resolver.dart';
+import 'package:melora_client/app/theme/app_colors.dart';
 import 'package:melora_client/app/theme/melora_shell.dart';
 import 'package:melora_client/app/theme/melora_theme.dart';
 import 'package:melora_client/data/api/lastfm_repository.dart';
@@ -163,7 +164,7 @@ void main() {
         expect(text(AppStrings.lastFmPerkScrobbling), findsOneWidget);
         expect(text(AppStrings.lastFmPerkRecommendations), findsOneWidget);
         expect(text(AppStrings.lastFmPerkLovedTracks), findsOneWidget);
-        expect(text(AppStrings.lastFmComingSoon), findsNWidgets(3));
+        expect(text(AppStrings.lastFmComingSoon), findsNWidgets(2));
         expect(find.textContaining('Recently scrobbled'), findsNothing);
         expect(
           find.textContaining('scrobbled', findRichText: true),
@@ -218,10 +219,61 @@ void main() {
         expect(text(AppStrings.lastFmConnectedAs('joel')), findsOneWidget);
         expect(text(AppStrings.lastFmConnectedSub), findsOneWidget);
         expect(text(AppStrings.lastFmDisconnect), findsOneWidget);
-        // Atenuadas aunque haya vínculo: ninguna funciona hasta M22.
-        expect(text(AppStrings.lastFmComingSoon), findsNWidgets(3));
+        // Sólo el scrobbling funciona; las otras dos siguen «Coming soon».
+        expect(text(AppStrings.lastFmComingSoon), findsNWidgets(2));
         expect(find.textContaining('scrobbled'), findsNothing);
       });
+
+      testWidgets('ventajas: scrobbling verde sólo con linked', (
+        WidgetTester tester,
+      ) async {
+        h = _Harness(tester, shell);
+        const Color green = AppColors.success;
+        Color? colorOf(String label) =>
+            tester.widget<Text>(find.text(label)).style?.color;
+
+        await h.showing(lastFmLinkedStatus);
+        expect(colorOf(AppStrings.lastFmPerkScrobbling), green);
+        expect(colorOf(AppStrings.lastFmPerkRecommendations), isNot(green));
+        expect(colorOf(AppStrings.lastFmPerkLovedTracks), isNot(green));
+        // El estado también llega al lector de pantalla, no sólo por color.
+        expect(
+          find.bySemanticsLabel('${AppStrings.lastFmPerkScrobbling}, on'),
+          findsOneWidget,
+        );
+        expect(
+          find.bySemanticsLabel(
+            '${AppStrings.lastFmPerkRecommendations}, Coming soon',
+          ),
+          findsOneWidget,
+        );
+      });
+
+      for (final (String, LastFmStatus) other in <(String, LastFmStatus)>[
+        ('notLinked', lastFmNotLinkedStatus),
+        ('authError', lastFmAuthErrorStatus),
+        ('pending', lastFmPendingStatus()),
+      ]) {
+        testWidgets('ventajas: scrobbling atenuado con ${other.$1}', (
+          WidgetTester tester,
+        ) async {
+          h = _Harness(tester, shell);
+          await h.showing(other.$2);
+
+          expect(
+            tester
+                .widget<Text>(find.text(AppStrings.lastFmPerkScrobbling))
+                .style
+                ?.color,
+            isNot(AppColors.success),
+          );
+          expect(
+            find.bySemanticsLabel('${AppStrings.lastFmPerkScrobbling}, off'),
+            findsOneWidget,
+          );
+          expect(text(AppStrings.lastFmComingSoon), findsNWidgets(2));
+        });
+      }
 
       testWidgets('authError: Reconnect y Disconnect', (
         WidgetTester tester,
@@ -372,7 +424,9 @@ void main() {
       });
 
       testWidgets('si la confirmación silenciosa lanza, la tarjeta vuelve a '
-          '«I\'ve authorized» y la marca se apaga', (WidgetTester tester) async {
+          '«I\'ve authorized» y la marca se apaga', (
+        WidgetTester tester,
+      ) async {
         h = _Harness(tester, shell);
         h.repository.onConfirm = () async => throw StateError('boom');
         await h.showing(lastFmPendingStatus());
