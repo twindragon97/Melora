@@ -1642,3 +1642,18 @@ Hallazgos abiertos de la auditoría de M22 (`docs/quality/m22-review-audit.md`),
   queda viva en el servidor si no había Bearer con el que cerrar.
 
 También, de M22: tope de `pending` por usuario en `scrobble_outbox`.
+
+## 40. Lo que queda de sesión tras M29
+
+§39 se resolvió en M29 (`docs/quality/m29-review-audit.md`). Queda, con su motivo:
+
+- **Texto, del owner:** «Sign out everywhere» con la sesión ya muerta no avisa de que otros aparatos pueden seguir dentro.
+- **Cola sin servidor en la clave:** `melora.listen_outbox.<userId>`. Un servidor distinto con el mismo `id` recibiría esas escuchas. Exige
+  un clon o un servidor hostil que conozca el UUID, y migrar la clave.
+- **Sesión terminada y luego salir:** ya no se sabe de quién es la cola, así que no se borra. Queda bajo la clave de ese usuario hasta que vuelva.
+- **Aviso de escuchas con la cola sin cargar:** cuenta 0 y borra sin aviso. Ventana corta.
+- **Borrado durante un cierre en curso:** en `_revokeAll`, una escucha que se complete en esa ventana puede recrear la cola de ese usuario.
+- **Sin comprobar la época tras esperar:** `_signOut`, `changeServer`, `revokeSession` y `_revokeAll` reinician tras su `await`. Exige
+  completar otro login durante el borrado; expulsaría a B, sin cruzar datos.
+- **`onSessionEnded` no avisa con `retained`,** y `RevokeSessionsFailure` no distingue un 401 de un fallo de red.
+- **`artwork_end_to_end_test`:** inestable sin causa conocida. Si vuelve a fallar, guardar la salida completa.
