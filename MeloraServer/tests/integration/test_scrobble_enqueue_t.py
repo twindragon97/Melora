@@ -573,3 +573,69 @@ async def test_for_share_serializa_el_delete_del_vinculo_hasta_el_commit(
         await engine.dispose()
     assert (await _owner_rows(test_db_env, "SELECT 1 FROM lastfm_link WHERE user_id = :u", u=user_id)) == []
     assert len(await _outbox(test_db_env, user_id)) == 1
+
+
+async def test_for_share_que_despierta_tras_un_revincular_ve_el_vinculo_nuevo(
+    test_db_env, track_id, created_users
+) -> None:
+    # `complete` borra el vínculo viejo e inserta el nuevo con el `FOR UPDATE` puesto. Un `FOR SHARE`
+    # bloqueado despierta sin ver la fila nueva (READ COMMITTED): el encolador reintenta una vez.
+    async with _client() as client:
+        user_id, _ = await _login(test_db_env, client, created_users)
+    await _link(test_db_env, user_id, status="auth_error")
+    now = datetime.now(timezone.utc)
+    listen = IncomingListen(
+        client_listen_id=uuid.uuid4(),
+        track_id=track_id,
+        started_at=now - timedelta(minutes=10),
+        played_ms=200000,
+        duration_ms=200000,
+        context_kind="other",
+    )
+    outcome = ListenOutcome(listen.client_listen_id, ListenStatus.RECORDED, listen_id=uuid.uuid4())
+
+    owner = motor_propietario(test_db_env)
+    engine = create_app_engine(test_db_env)
+    holder = await owner.connect()
+    transaction = await holder.begin()
+    enqueuer_task: asyncio.Task | None = None
+    try:
+        await holder.execute(
+            text("SELECT 1 FROM lastfm_link WHERE user_id = :u FOR UPDATE"), {"u": user_id}
+        )
+        await holder.execute(text("DELETE FROM lastfm_link WHERE user_id = :u"), {"u": user_id})
+        await holder.execute(
+            text(
+                "INSERT INTO lastfm_link (user_id, lastfm_username, lastfm_username_key, "
+                "session_key_ciphertext, session_key_key_version, status, linked_at) "
+                "VALUES (:u, :n, :n, :sk, 1, 'linked', :linked_at)"
+            ),
+            {
+                "u": user_id,
+                "n": f"lfm{uuid.uuid4().hex[:8]}",
+                "sk": b"cifrado-de-prueba",
+                "linked_at": now - timedelta(days=3),
+            },
+        )
+
+        async def enqueue() -> bool:
+            async with engine.begin() as connection:
+                return await ScrobbleEnqueuer(connection, user_id, now, _WINDOW_DAYS).enqueue(
+                    listen, outcome
+                )
+
+        enqueuer_task = asyncio.create_task(enqueue())
+        done, _ = await asyncio.wait({enqueuer_task}, timeout=1.5)
+        assert not done, "el FOR SHARE no esperó al revincular"
+        await transaction.commit()
+        assert await asyncio.wait_for(enqueuer_task, timeout=10) is True
+    finally:
+        if transaction.is_active:
+            await transaction.rollback()
+        await holder.close()
+        if enqueuer_task is not None and not enqueuer_task.done():
+            enqueuer_task.cancel()
+            await asyncio.gather(enqueuer_task, return_exceptions=True)
+        await engine.dispose()
+        await owner.dispose()
+    assert len(await _outbox(test_db_env, user_id)) == 1

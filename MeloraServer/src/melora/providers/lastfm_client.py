@@ -79,6 +79,7 @@ _NOT_SENT_ERRORS = (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout)
 _MAX_LOGGED_MESSAGE_CHARS = 200
 _OMITTED_MESSAGE = "<omitido>"
 _DAILY_LIMIT_IGNORED_CODE = 5
+_MAX_IGNORED_CODE = 2**31 - 1
 
 logger = logging.getLogger(__name__)
 
@@ -463,7 +464,12 @@ def _entry_timestamp(entry: dict[str, object]) -> str | None:
 
 def _entry_ignored_code(entry: dict[str, object]) -> int | None:
     message = entry.get("ignoredMessage")
-    return _decimal_integer(message.get("code")) if isinstance(message, dict) else None
+    code = _decimal_integer(message.get("code")) if isinstance(message, dict) else None
+    # El CHECK de `scrobble_outbox.ignored_code` es `>= 1` sobre int4: un código fuera de ese
+    # rango rompería la transacción de `apply_plan` entera, así que cuenta como «sin confirmar».
+    if code is not None and not 0 <= code <= _MAX_IGNORED_CODE:
+        return None
+    return code
 
 
 def _decimal_integer(value: object) -> int | None:

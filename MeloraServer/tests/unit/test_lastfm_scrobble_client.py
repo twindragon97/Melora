@@ -369,6 +369,20 @@ def test_un_ignored_code_desconocido_es_ignorada_sin_romper() -> None:
     assert result.status is ScrobbleStatus.IGNORED and result.ignored_code == 99
 
 
+@pytest.mark.parametrize("code", [-1, 2**31, 99999999999, "99999999999"])
+def test_un_ignored_code_fuera_de_rango_no_confirma_el_lote(code: object) -> None:
+    # Fuera del rango del CHECK de 0045 (int4, >= 1): sin respuesta fiable, nunca un `IGNORED`.
+    entry = _ok_entry("10", "0")
+    entry["ignoredMessage"] = {"code": code, "#text": ""}
+    [result] = parse_scrobble_response(_body(entry, 0, 1), ["10"])
+    assert result.status is ScrobbleStatus.UNCONFIRMED and result.ignored_code is None
+
+
+def test_un_ignored_code_en_el_limite_del_rango_es_ignorada() -> None:
+    [result] = parse_scrobble_response(_body(_ok_entry("10", str(2**31 - 1)), 0, 1), ["10"])
+    assert result.status is ScrobbleStatus.IGNORED and result.ignored_code == 2**31 - 1
+
+
 # ---------------------------------------------------------------- parser (P-1..P-4)
 
 

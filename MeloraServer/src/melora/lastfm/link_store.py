@@ -366,6 +366,12 @@ class LastFmLinkStore:
         async with self._engine.begin() as connection:
             status = (await connection.execute(_LOCK_LINK_FOR_RETRY, params)).scalar_one_or_none()
             if status is None:
+                # READ COMMITTED: ver `scrobble_enqueue._linked_at_of_user`; un revincular en curso
+                # no debe dar un `NOT_LINKED` falso.
+                status = (
+                    await connection.execute(_LOCK_LINK_FOR_RETRY, params)
+                ).scalar_one_or_none()
+            if status is None:
                 return RetryRefusal.NOT_LINKED
             if status != LastFmLinkStatus.LINKED.value:
                 return RetryRefusal.AUTH_ERROR

@@ -104,6 +104,14 @@ class ScrobbleEnqueuer:
                     _SELECT_LINK_FOR_SHARE, {"user_id": self._user_id}
                 )
             ).first()
+            if row is None:
+                # READ COMMITTED: un `FOR SHARE` que esperaba al `FOR UPDATE` de `complete` despierta,
+                # encuentra borrada la fila vieja y no ve la nueva. Una sentencia nueva sí la ve.
+                row = (
+                    await self._connection.execute(
+                        _SELECT_LINK_FOR_SHARE, {"user_id": self._user_id}
+                    )
+                ).first()
             self._linked_at = row.linked_at if row is not None else None
             self._link_read = True
         return self._linked_at

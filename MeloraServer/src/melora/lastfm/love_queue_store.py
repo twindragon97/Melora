@@ -58,14 +58,22 @@ _MARK_SENDING = text(
     "UPDATE lastfm_love_queue SET state = 'sending', claimed_at = :claim "
     "WHERE user_id = :user_id AND track_id = :track_id AND version = :version"
 )
-_DELETE_QUEUE_ROW = text(
+_DELETE_PENDING_ROW = text(
     "DELETE FROM lastfm_love_queue "
     "WHERE user_id = :user_id AND track_id = :track_id AND version = :version"
+)
+# `version` no basta: una fila nueva tras desvincular y revincular también nace en la 1, y una
+# respuesta tardía la borraría. `claimed_at` identifica el reclamo, como en el outbox.
+_DELETE_SENDING_ROW = text(
+    "DELETE FROM lastfm_love_queue "
+    "WHERE user_id = :user_id AND track_id = :track_id AND version = :version "
+    "AND state = 'sending' AND claimed_at = :claim"
 )
 _REQUEUE = text(
     "UPDATE lastfm_love_queue SET state = 'pending', claimed_at = NULL, attempts = :attempts, "
     "next_attempt_at = :next_attempt_at "
-    "WHERE user_id = :user_id AND track_id = :track_id AND version = :version AND state = 'sending'"
+    "WHERE user_id = :user_id AND track_id = :track_id AND version = :version AND state = 'sending' "
+    "AND claimed_at = :claim"
 )
 _DELETE_SENT = text("DELETE FROM lastfm_love_sent WHERE user_id = :user_id AND track_id = :track_id")
 _SWEEP_SENDING = text(
@@ -91,6 +99,7 @@ class ClaimedLove:
     track: str
     attempts: int
     version: int
+    claim: datetime
     linked_at: datetime
     session_key_ciphertext: bytes
     session_key_key_version: int
@@ -132,7 +141,7 @@ class LoveQueueStore:
                 else:
                     sent = (await connection.execute(_SELECT_SENT, key)).first()
                     if sent is None:
-                        await connection.execute(_DELETE_QUEUE_ROW, {**key, "version": row["version"]})
+                        await connection.execute(_DELETE_PENDING_ROW, {**key, "version": row["version"]})
                         continue
                     artist, track = sent.artist, sent.track
                 await connection.execute(
@@ -146,6 +155,7 @@ class LoveQueueStore:
                     track=track,
                     attempts=row["attempts"],
                     version=row["version"],
+                    claim=link["claim"],
                     linked_at=link["linked_at"],
                     session_key_ciphertext=bytes(link["session_key_ciphertext"]),
                     session_key_key_version=link["session_key_key_version"],
@@ -159,10 +169,18 @@ class LoveQueueStore:
             if plan.fate is LoveFate.REQUEUE:
                 result = await connection.execute(
                     _REQUEUE,
-                    {**key, "version": love.version, "attempts": plan.attempts, "next_attempt_at": plan.next_attempt_at},
+                    {
+                        **key,
+                        "version": love.version,
+                        "claim": love.claim,
+                        "attempts": plan.attempts,
+                        "next_attempt_at": plan.next_attempt_at,
+                    },
                 )
                 return result.rowcount > 0
-            result = await connection.execute(_DELETE_QUEUE_ROW, {**key, "version": love.version})
+            result = await connection.execute(
+                _DELETE_SENDING_ROW, {**key, "version": love.version, "claim": love.claim}
+            )
             if result.rowcount == 0:
                 return False
             if _clears_sent(love.action, plan.fate):

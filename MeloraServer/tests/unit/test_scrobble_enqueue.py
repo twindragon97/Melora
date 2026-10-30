@@ -169,7 +169,9 @@ async def test_e1_missing_link_result_is_remembered_for_the_batch() -> None:
     for _ in range(2):
         listen = _listen()
         await enqueuer.enqueue(listen, _recorded(listen))
-    assert connection.link_reads() == 1
+    # Dos lecturas, no cuatro: la primera y su único reintento (READ COMMITTED tras un revincular);
+    # la segunda escucha del lote reutiliza el resultado.
+    assert connection.link_reads() == 2
 
 
 @pytest.mark.asyncio

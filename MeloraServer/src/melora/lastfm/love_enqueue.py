@@ -65,6 +65,10 @@ async def enqueue_unlove(
 
 async def _is_linked(connection: AsyncConnection, user_id: uuid.UUID) -> bool:
     row = (await connection.execute(_SELECT_LINK_FOR_SHARE, {"user_id": user_id})).first()
+    if row is None:
+        # READ COMMITTED: si esperaba al `FOR UPDATE` de `complete` (revincular), despierta sin ver
+        # la fila nueva; una sentencia nueva sí la ve.
+        row = (await connection.execute(_SELECT_LINK_FOR_SHARE, {"user_id": user_id})).first()
     return row is not None
 
 

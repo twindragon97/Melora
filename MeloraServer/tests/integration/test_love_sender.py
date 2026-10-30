@@ -23,6 +23,7 @@ from melora.identity.permissions import Role
 from melora.identity.user_provisioning import NewUser, create_user
 from melora.lastfm.gate import LastFmGate
 from melora.lastfm.gate_store import PostgresGateStore
+from melora.lastfm.love_outcome import LoveFate, LovePlan
 from melora.lastfm.love_queue_store import LoveQueueStore
 from melora.lastfm.scrobble_outbox_store import ScrobbleOutboxStore
 from melora.platform.config import LastFmCredentials, Settings
@@ -797,3 +798,36 @@ async def test_a_row_past_the_attempt_cap_that_keeps_hanging_is_eventually_expir
 
     await store.expire_by_window(window=_WINDOW, batch_size=1000)
     assert await _queue_row(owner_engine, user_id, track_id) is None
+
+
+async def test_late_response_does_not_delete_a_row_replaced_with_the_same_version(
+    test_db_env, owner_engine, worker_engine, users, keyring
+):
+    # ABA: desvincular y revincular vacía la cola y la fila nueva nace también en la versión 1.
+    # La respuesta tardía del reclamo anterior no debe borrarla (se distingue por `claimed_at`).
+    user_id = await _user(test_db_env, owner_engine, users, keyring)
+    track_id = await _track(owner_engine, users)
+    await _queue(owner_engine, user_id, track_id, "love")
+    store = LoveQueueStore(worker_engine)
+    claimed = await store.claim_next(user_id, window=timedelta(hours=1))
+    assert claimed is not None and claimed.version == 1
+
+    async with owner_engine.begin() as connection:
+        await connection.execute(
+            text("DELETE FROM lastfm_love_queue WHERE user_id = :u AND track_id = :t"),
+            {"u": user_id, "t": track_id},
+        )
+        await connection.execute(
+            text(
+                "INSERT INTO lastfm_love_queue (user_id, track_id, action, artist, track, state, claimed_at) "
+                "VALUES (:u, :t, 'love', 'Otra', 'Otra', 'sending', now() - interval '10 seconds')"
+            ),
+            {"u": user_id, "t": track_id},
+        )
+
+    for fate in (LoveFate.DELIVERED, LoveFate.REQUEUE):
+        plan = LovePlan(fate, attempts=1, next_attempt_at=datetime.now(UTC) + timedelta(minutes=1))
+        assert await store.apply_plan(claimed, plan) is False
+
+    row = await _queue_row(owner_engine, user_id, track_id)
+    assert row is not None and row["artist"] == "Otra" and row["state"] == "sending"
