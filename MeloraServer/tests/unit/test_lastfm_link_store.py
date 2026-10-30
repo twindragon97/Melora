@@ -36,6 +36,16 @@ def _integrity_error(constraint: str, *, mention_in_text: bool = True) -> Integr
     return IntegrityError("INSERT ...", {}, adapter_error)
 
 
+class _NoRows:
+    """Resultado del `SELECT ... FOR UPDATE` del vínculo cuando no hay fila previa."""
+
+    def mappings(self) -> _NoRows:
+        return self
+
+    def first(self) -> None:
+        return None
+
+
 class _Connection:
     def __init__(self, error: IntegrityError | None) -> None:
         self._error = error
@@ -50,6 +60,7 @@ class _Connection:
         self.executed.append(sql)
         if sql.startswith("INSERT INTO lastfm_link ") and self._error is not None:
             raise self._error
+        return _NoRows()
 
 
 @pytest.fixture(autouse=True)

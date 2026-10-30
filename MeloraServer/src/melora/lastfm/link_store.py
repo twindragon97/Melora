@@ -1,7 +1,7 @@
 """SQL del vínculo con Last.fm (M21 S5, spec §2.5, DM-2, DM-3, DM-9).
 
 Todo filtra por `user_id`. Los cambios de estado que se auditan escriben la entrada
-en la misma transacción. Nada de lo que pasa por aquí se registra en logs: ni la `sk`
+en la misma transacción. De lo que pasa por aquí sólo se registran recuentos: nunca la `sk`
 (siempre cifrada), ni el token, ni el nombre de usuario de Last.fm.
 
 DM-2: quien atiende un pendiente lo hace con `attend_pending`, que primero mira si hay
@@ -12,6 +12,7 @@ mientras el servicio llama a Last.fm, acotada por el *timeout* del cliente.
 
 from __future__ import annotations
 
+import logging
 import uuid
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -27,6 +28,8 @@ from melora.audit import store as audit_store
 from melora.audit.actor_snapshot import load_audit_actor
 from melora.audit.lastfm_audit import link_failed_entry, linked_entry, unlinked_entry
 from melora.identity.lastfm_models import LastFmLinkStatus, LastFmPendingOutcome
+
+logger = logging.getLogger(__name__)
 
 #: Vida del token de Last.fm (60 min, oficial): es también la del pendiente.
 PENDING_TTL_SECONDS = 3600
@@ -81,6 +84,23 @@ _DELETE_LINK = text("DELETE FROM lastfm_link WHERE user_id = :user_id RETURNING 
 _DELETE_AUTH_ERROR_LINK = text(
     "DELETE FROM lastfm_link WHERE user_id = :user_id AND status = 'auth_error'"
 )
+# DM-15: el vínculo se bloquea antes de comparar y de borrar, para serializar con `FOR SHARE` de encolar.
+_LOCK_LINK_FOR_RELINK = text(
+    "SELECT lastfm_username_key, status FROM lastfm_link WHERE user_id = :user_id FOR UPDATE"
+)
+# Otra cuenta (ADR-0034 «Revincular»): lo vivo y lo no confirmado se descarta sin conservar nombres
+# (el CHECK de la tabla exige lápida sin ellos); lo ya entregado de la cuenta anterior se borra.
+_DROP_UNDELIVERED_SCROBBLES = text(
+    "UPDATE scrobble_outbox SET state = 'dropped', drop_reason = 'account_changed', "
+    "artist = NULL, track = NULL, album = NULL, duration_s = NULL, "
+    "resolved_at = now(), claimed_at = NULL "
+    "WHERE user_id = :user_id AND state IN ('pending', 'sending', 'unconfirmed')"
+)
+_DELETE_DELIVERED_SCROBBLES = text(
+    "DELETE FROM scrobble_outbox WHERE user_id = :user_id AND state IN ('accepted', 'ignored')"
+)
+_DELETE_LOVE_QUEUE = text("DELETE FROM lastfm_love_queue WHERE user_id = :user_id")
+_DELETE_LOVE_SENT = text("DELETE FROM lastfm_love_sent WHERE user_id = :user_id")
 _INSERT_LINK = text(
     "INSERT INTO lastfm_link (user_id, lastfm_username, lastfm_username_key, "
     "session_key_ciphertext, session_key_key_version, status) "
@@ -194,7 +214,9 @@ class PendingTurn:
         """
         try:
             async with self._connection.begin_nested():
-                # DM-9: un vínculo en `auth_error` se sustituye; si el INSERT falla, el savepoint lo devuelve.
+                # DM-9: un vínculo en `auth_error` se sustituye; si el INSERT falla, el savepoint lo devuelve
+                # (también lo descartado por cambio de cuenta).
+                discarded = await self._discard_data_of_previous_account(username.lower())
                 await self._connection.execute(_DELETE_AUTH_ERROR_LINK, {"user_id": self._user_id})
                 await self._connection.execute(
                     _INSERT_LINK,
@@ -216,9 +238,38 @@ class PendingTurn:
             # está vinculado; se cierra el pendiente y se descarta la `sk` nueva (DM-9 sólo sustituye `auth_error`).
             await self._connection.execute(_DELETE_PENDING, {"user_id": self._user_id})
             return True
+        if discarded is not None:
+            # Después del savepoint: si el INSERT falla, no se ha descartado nada que contar.
+            logger.info(
+                "lastfm.relink.account_changed user=%s dropped=%d deleted=%d loves_queued=%d loves_sent=%d",
+                self._user_id,
+                *discarded,
+            )
         await self._connection.execute(_DELETE_PENDING, {"user_id": self._user_id})
         await self._audit(linked_entry)
         return True
+
+    async def _discard_data_of_previous_account(
+        self, new_username_key: str
+    ) -> tuple[int, int, int, int] | None:
+        """Con el vínculo bloqueado, si era de otra cuenta, descarta lo suyo; con la misma, no toca nada.
+
+        Sólo un vínculo en `auth_error` se sustituye (DM-9); sin fila no hay nada que comparar.
+        Devuelve los recuentos de lo descartado, o `None` si no se tocó nada.
+        """
+        previous = (
+            await self._connection.execute(_LOCK_LINK_FOR_RELINK, {"user_id": self._user_id})
+        ).mappings().first()
+        if previous is None or previous["status"] != LastFmLinkStatus.AUTH_ERROR.value:
+            return None
+        if previous["lastfm_username_key"] == new_username_key:
+            return None
+        params = {"user_id": self._user_id}
+        dropped = await self._connection.execute(_DROP_UNDELIVERED_SCROBBLES, params)
+        deleted = await self._connection.execute(_DELETE_DELIVERED_SCROBBLES, params)
+        loves_queued = await self._connection.execute(_DELETE_LOVE_QUEUE, params)
+        loves_sent = await self._connection.execute(_DELETE_LOVE_SENT, params)
+        return dropped.rowcount, deleted.rowcount, loves_queued.rowcount, loves_sent.rowcount
 
     async def fail(self, outcome: LastFmPendingOutcome) -> None:
         """DM-3: el pendiente queda con el motivo y sin rastro del token."""
