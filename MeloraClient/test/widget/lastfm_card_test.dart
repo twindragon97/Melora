@@ -623,7 +623,12 @@ void main() {
 
         expect(h.repository.calls, isNot(contains('unlink')));
         expect(text(AppStrings.lastFmDisconnectConfirmTitle), findsOneWidget);
-        expect(text(AppStrings.lastFmDisconnectConfirmBody), findsOneWidget);
+        // Sin recuento conocido sigue la frase genérica (M22 §9.4): el texto de
+        // D-66 es el principio, sin tocar.
+        expect(
+          find.textContaining(AppStrings.lastFmDisconnectConfirmBody),
+          findsOneWidget,
+        );
         expect(find.textContaining('Access revoked'), findsNothing);
         expect(text(AppStrings.lastFmManageApps), findsOneWidget);
 

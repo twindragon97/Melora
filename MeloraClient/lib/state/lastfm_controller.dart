@@ -26,6 +26,7 @@ import '../data/system_browser.dart';
 import '../domain/lastfm.dart';
 import '../domain/mix.dart';
 import '../mock/mock_mixes.dart' as mock_mixes;
+import 'lastfm_recent_controller.dart';
 import 'session_controller.dart';
 
 /// Qué pasó con una acción, para que la tarjeta lo cuente.
@@ -277,10 +278,16 @@ class LastFmController extends Notifier<LastFmStatus> {
   }
 
   /// Desvincula la cuenta (§1.5, `D-66`).
-  Future<LastFmActionResult> unlink() {
-    return _deleteThenReload(
+  Future<LastFmActionResult> unlink() async {
+    final LastFmActionResult result = await _deleteThenReload(
       (String baseUrl) => _repository.unlink(baseUrl: baseUrl),
     );
+    // El servidor borró las escuchas con el vínculo: la lista vieja no puede
+    // verse al revincular (M22 §9.5).
+    if (result.outcome == LastFmActionOutcome.done && ref.mounted) {
+      ref.invalidate(lastFmRecentProvider);
+    }
+    return result;
   }
 
   /// «Retry anyway» (M22 §2.3, §9.7). No es optimista: el recuento nuevo lo

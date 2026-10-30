@@ -1237,6 +1237,23 @@ abstract final class AppStrings {
       "Melora will delete its copy of your Last.fm access. To revoke Melora's "
       'access on Last.fm too, manage your apps there.';
 
+  /// M22 §9.4: el texto de D-66 y, sólo con escuchas sin confirmar, una frase
+  /// más. `null` es «no sé cuántas» (lectura caída y sin valor previo): se
+  /// avisa en genérico, porque callar sería prometer que no se pierde nada.
+  /// Habla sólo de escuchas (D-295.3), nunca de loves.
+  static String lastFmDisconnectConfirmBodyFor(int? undelivered) {
+    if (undelivered == 0) {
+      return lastFmDisconnectConfirmBody;
+    }
+    final String lost = switch (undelivered) {
+      null => 'Any scrobbles',
+      1 => '1 scrobble',
+      _ => '$undelivered scrobbles',
+    };
+    return '$lastFmDisconnectConfirmBody $lost not yet confirmed by Last.fm '
+        'will be discarded.';
+  }
+
   // Ventajas, atenuadas hasta M22 (D-288.2).
   static const String lastFmPerkScrobbling = 'Automatic scrobbling';
   static const String lastFmPerkRecommendations = 'Recommendations on Home';
@@ -1264,7 +1281,7 @@ abstract final class AppStrings {
       "Melora can't remove duplicates.";
   static const String lastFmRetryAnyway = 'Retry anyway';
   static const String lastFmRecentTitle = 'Recently scrobbled';
-  static const String lastFmRetryFailed ="Couldn't retry. Try again.";
+  static const String lastFmRetryFailed = "Couldn't retry. Try again.";
   static String lastFmRetryQueued(int count) => count == 1
       ? '1 scrobble queued to retry'
       : '$count scrobbles queued to retry';

@@ -32,6 +32,7 @@ import '../../domain/track_list.dart' show TrackAction;
 import '../../state/lastfm_controller.dart';
 import '../../state/lastfm_recent_controller.dart';
 import '../../state/playback_controller.dart';
+import '../../state/session_controller.dart';
 import '../../ui/melora_sheet.dart';
 import '../../ui/strings/app_strings.dart';
 import '../../ui/track_row.dart';
@@ -39,6 +40,9 @@ import '../detail/detail_scaffold.dart';
 import '../profile/sub_page.dart';
 
 const String _lastFmHomeUrl = 'https://www.last.fm/';
+
+/// Tope de la relectura previa a la hoja de desvincular (M22 §9.4).
+const Duration _disconnectReadLimit = Duration(seconds: 2);
 
 class LastFmScreen extends ConsumerStatefulWidget {
   const LastFmScreen({super.key});
@@ -153,6 +157,7 @@ enum _Action {
   openAgain,
   cancel,
   disconnect,
+  checkDisconnect,
   openLink,
   retryScrobbles,
 }
@@ -304,12 +309,41 @@ class _LinkCardState extends ConsumerState<_LinkCard> {
   void _openLastFm() =>
       _perform(_Action.openLink, () => _controller.openUrl(_lastFmHomeUrl));
 
-  void _confirmDisconnect() {
-    final String? manageAppsUrl = widget.status.manageAppsUrl;
+  /// Pulsar «Disconnect» (M22 §9.4): el botón pasa a «Checking…» al instante
+  /// (R1), se relee el estado con un tope y se abre la hoja. Si la lectura cae
+  /// o agota el tope, la hoja usa el último valor conocido: el tope existe para
+  /// que una red lenta no deje la pulsación sin respuesta (R7).
+  Future<void> _confirmDisconnect() async {
+    if (_busy != null) {
+      return;
+    }
+    final String? userId = ref.read(sessionControllerProvider).user?.id;
+    setState(() {
+      _busy = _Action.checkDisconnect;
+      _notice = null;
+    });
+    await _controller.refresh().timeout(_disconnectReadLimit, onTimeout: () {});
+    // Tras el `await`: la tarjeta, el usuario y el vínculo pueden haber cambiado.
+    if (!mounted) {
+      return;
+    }
+    setState(() => _busy = null);
+    final LastFmStatus current = ref.read(lastFmControllerProvider);
+    if (userId != ref.read(sessionControllerProvider).user?.id ||
+        !_hasLink(current.linkState)) {
+      return;
+    }
+    _showDisconnectSheet(
+      current.manageAppsUrl,
+      current.scrobbling?.undelivered,
+    );
+  }
+
+  void _showDisconnectSheet(String? manageAppsUrl, int? undelivered) {
     showMeloraSheet<void>(
       context: context,
       title: AppStrings.lastFmDisconnectConfirmTitle,
-      subtitle: AppStrings.lastFmDisconnectConfirmBody,
+      subtitle: AppStrings.lastFmDisconnectConfirmBodyFor(undelivered),
       cancelOnMobile: true,
       children: <Widget>[
         if (manageAppsUrl != null)
@@ -629,9 +663,11 @@ class _LinkCardState extends ConsumerState<_LinkCard> {
     _ButtonStyle style = _ButtonStyle.destructive,
   }) {
     return _CardButton(
-      label: _busy == _Action.disconnect
-          ? AppStrings.lastFmDisconnecting
-          : AppStrings.lastFmDisconnect,
+      label: switch (_busy) {
+        _Action.disconnect => AppStrings.lastFmDisconnecting,
+        _Action.checkDisconnect => AppStrings.lastFmChecking,
+        _ => AppStrings.lastFmDisconnect,
+      },
       style: style,
       onPressed: isIdle ? _confirmDisconnect : null,
     );
