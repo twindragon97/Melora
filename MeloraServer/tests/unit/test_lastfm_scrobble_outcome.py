@@ -18,7 +18,7 @@ from melora.lastfm.scrobble_outcome import (
     next_utc_midnight,
     plan_scrobble_outcome,
 )
-from melora.providers.lastfm_client import Delivery, LastFmError, LastFmErrorKind
+from melora.providers.lastfm_client import Delivery, LastFmError, LastFmErrorKind, parse_scrobble_response
 
 NOW = datetime(2026, 10, 30, 13, 45, 12, tzinfo=UTC)
 MIDNIGHT = datetime(2026, 10, 31, 0, 0, 0, tzinfo=UTC)
@@ -29,6 +29,9 @@ ROWS = (BatchRow(1, "1761800003", 0), BatchRow(2, "1761800004", 0), BatchRow(3, 
 def _plan(response: object, rows: tuple[BatchRow, ...] = ROWS, **kwargs: object):  # noqa: ANN202
     options: dict[str, object] = {"now": NOW, "scrobble_max_attempts": MAX_ATTEMPTS, "jitter_fraction": 0.0}
     options.update(kwargs)
+    if not isinstance(response, LastFmError):
+        # El cliente parsea una vez; el plan recibe esos resultados, no el cuerpo.
+        response = parse_scrobble_response(response, [row.timestamp for row in rows])
     return plan_scrobble_outcome(rows, response, **options)  # type: ignore[arg-type]
 
 

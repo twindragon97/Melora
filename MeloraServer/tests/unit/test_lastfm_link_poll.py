@@ -347,6 +347,11 @@ async def test_con_credenciales_el_worker_arranca_un_bucle(monkeypatch: pytest.M
     stop.set()
 
     loops = worker_main._lastfm_poll_loops(object(), stop, object())  # type: ignore[arg-type]
-
     assert len(loops) == 1
     await loops[0]
+
+    # Con la puerta, junto al sondeo arranca el bucle que envía scrobbles (M22 S6c).
+    loops = worker_main._lastfm_poll_loops(object(), stop, object(), None, object())  # type: ignore[arg-type]
+    assert len(loops) == 2
+    for loop in loops:
+        await loop

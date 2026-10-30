@@ -1,0 +1,258 @@
+"""Bucle del worker que envía los scrobbles del outbox a Last.fm (M22 S6c, spec m22 §4-5).
+
+Junta la puerta (S4), el plan puro (S6a) y el SQL (S6b). Una petición cada vez, con un intervalo
+mínimo entre peticiones, y un lote por turno y usuario. La `sk` se descifra fuera de toda
+transacción y nunca se registra.
+
+Fallo de descifrado: el lote ya está `sending`, así que no basta con registrar y seguir (quedaría
+colgado hasta el barrido de 120 s, que lo pasaría a `unconfirmed` sin haberse enviado nunca). Se
+devuelve a `pending` sin intento y con la espera de un `NOT_SENT`, y se registra con el usuario y
+el tipo de la excepción. Nada se envía sin una `sk` válida. Si aun eso falla, el barrido lo deja
+`unconfirmed`: la salida segura, porque nunca se reenvía sola.
+
+Logs: sólo códigos, recuentos y el usuario de Melora. Nunca la `sk`, la firma ni nombres.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import logging
+import random
+import time
+import uuid
+from collections.abc import Awaitable, Callable
+from datetime import UTC, datetime, timedelta
+from typing import Protocol
+
+from melora.lastfm.gate import MAX_JITTER_FRACTION, LastFmGate
+from melora.lastfm.scrobble_outbox_store import ClaimedBatch, ScrobbleOutboxStore
+from melora.lastfm.scrobble_outcome import BatchPlan, ProbeResult, plan_scrobble_outcome
+from melora.platform.field_encryption import FieldRef, decrypt_field
+from melora.platform.keyring import Keyring, KeyPurpose
+from melora.providers.lastfm_client import (
+    Delivery,
+    LastFmError,
+    LastFmErrorKind,
+    ScrobbleEntry,
+    ScrobbleResult,
+)
+
+logger = logging.getLogger(__name__)
+
+_LINK_TABLE = "lastfm_link"
+_SIGNATURE_INVALID = 13
+
+
+class ScrobbleGateway(Protocol):
+    """Lo que el worker usa del cliente de Last.fm (síncrono: se llama con `to_thread`)."""
+
+    def scrobble(self, session_key: str, entries: list[ScrobbleEntry]) -> list[ScrobbleResult]: ...
+
+    def get_token(self) -> str: ...
+
+
+class ScrobbleSender:
+    def __init__(
+        self,
+        store: ScrobbleOutboxStore,
+        gate: LastFmGate,
+        client: ScrobbleGateway,
+        keyring_provider: Callable[[], Keyring],
+        *,
+        window: timedelta,
+        max_attempts: int,
+        interval_seconds: float,
+        clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+        monotonic: Callable[[], float] = time.monotonic,
+        sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+        jitter: Callable[[], float] = lambda: random.uniform(0.0, MAX_JITTER_FRACTION),
+    ) -> None:
+        self._store = store
+        self._gate = gate
+        self._client = client
+        self._keyring_provider = keyring_provider
+        self._window = window
+        self._max_attempts = max_attempts
+        self._interval_seconds = interval_seconds
+        self._clock = clock
+        self._monotonic = monotonic
+        self._sleep = sleep
+        self._jitter = jitter
+        self._cursor: uuid.UUID | None = None
+        self._last_request_at: float | None = None
+
+    @property
+    def interval_seconds(self) -> float:
+        return self._interval_seconds
+
+    async def run_turn(self) -> bool:
+        """Un turno. Devuelve `True` si hizo alguna petición a Last.fm."""
+        await self._store.sweep_stale_sending()
+        state = await self._gate.state()
+        if state.is_stopped:
+            return False
+        if state.breaker_open:
+            # Con el disyuntor cerrado sólo se sondea (si toca); nunca se reclama.
+            return await self._probe_breaker()
+        user_id = await self._store.next_user_with_turn(self._cursor)
+        if user_id is None:
+            return False
+        self._cursor = user_id
+        batch = await self._store.claim_batch(user_id, window=self._window)
+        if batch is None:
+            return False
+        return await self._send(batch)
+
+    async def _probe_breaker(self) -> bool:
+        called = False
+
+        async def call() -> object:
+            nonlocal called
+            called = True
+            await self._throttle()
+            return await asyncio.to_thread(self._client.get_token)
+
+        result = await self._gate.probe(call)
+        logger.info("scrobble.breaker.probe result=%s", result.value)
+        return called
+
+    async def _send(self, batch: ClaimedBatch) -> bool:
+        session_key = self._decrypt_session_key(batch)
+        if session_key is None:
+            await self._store.apply_plan(batch.user_id, batch.claim, self._plan(batch, _not_sent()))
+            return False
+        entries = [
+            ScrobbleEntry(
+                artist=row.artist,
+                track=row.track,
+                timestamp=int(row.timestamp),
+                album=row.album,
+                duration_seconds=row.duration_s,
+            )
+            for row in batch.rows
+        ]
+        await self._throttle()
+        response = await self._call_scrobble(session_key, entries)
+        plan = self._plan(batch, response)
+        if plan.needs_signature_probe:
+            probe = await self._probe_signature()
+            plan = self._plan(batch, response, probe=probe)
+        changed = await self._store.apply_plan(batch.user_id, batch.claim, plan)
+        await self._signal(plan)
+        logger.info(
+            "scrobble.batch user=%s rows=%d applied=%d error_code=%s ignored_codes=%s",
+            batch.user_id,
+            len(batch.rows),
+            changed,
+            plan.logged_error_code,
+            plan.logged_ignored_codes,
+        )
+        return True
+
+    def _plan(
+        self,
+        batch: ClaimedBatch,
+        response: list[ScrobbleResult] | LastFmError,
+        *,
+        probe: ProbeResult | None = None,
+    ) -> BatchPlan:
+        return plan_scrobble_outcome(
+            batch.batch_rows,
+            response,
+            now=self._clock(),
+            scrobble_max_attempts=self._max_attempts,
+            jitter_fraction=self._jitter(),
+            probe=probe,
+        )
+
+    def _decrypt_session_key(self, batch: ClaimedBatch) -> str | None:
+        ref = FieldRef(_LINK_TABLE, "session_key_ciphertext", str(batch.user_id))
+        try:
+            plaintext = decrypt_field(
+                self._keyring_provider(),
+                KeyPurpose.USER_SECRETS,
+                ref,
+                batch.session_key_ciphertext,
+                batch.session_key_key_version,
+            )
+            session_key = plaintext.decode("utf-8")
+        except Exception as error:  # noqa: BLE001 - cualquier fallo aquí es "sin sk válida": no se envía
+            logger.error("scrobble.decrypt_failed user=%s (%s)", batch.user_id, type(error).__name__)
+            return None
+        if not session_key:
+            logger.error("scrobble.decrypt_failed user=%s (empty)", batch.user_id)
+            return None
+        return session_key
+
+    async def _call_scrobble(
+        self, session_key: str, entries: list[ScrobbleEntry]
+    ) -> list[ScrobbleResult] | LastFmError:
+        try:
+            return await asyncio.to_thread(self._client.scrobble, session_key, entries)
+        except LastFmError as error:
+            return error
+        except Exception as error:  # noqa: BLE001 - la petición pudo salir: ante la duda, `unconfirmed`
+            logger.error("scrobble.call_failed (%s)", type(error).__name__)
+            return LastFmError(LastFmErrorKind.UNAVAILABLE, None, Delivery.MAYBE_DELIVERED)
+
+    async def _probe_signature(self) -> ProbeResult:
+        """`auth.getToken` tras un 13: ¿falla también la firma de una llamada sin sesión? (DM-13)."""
+        await self._throttle()
+        try:
+            await asyncio.to_thread(self._client.get_token)
+        except LastFmError as error:
+            return ProbeResult.SIGNATURE_INVALID if error.error_code == _SIGNATURE_INVALID else ProbeResult.INCONCLUSIVE
+        except Exception as error:  # noqa: BLE001
+            logger.error("scrobble.signature_probe_failed (%s)", type(error).__name__)
+            return ProbeResult.INCONCLUSIVE
+        return ProbeResult.OK
+
+    async def _signal(self, plan: BatchPlan) -> None:
+        if plan.gate_error_code is not None:
+            try:
+                await self._gate.record_auth_failure(
+                    LastFmError(LastFmErrorKind.UNAVAILABLE, plan.gate_error_code, Delivery.REJECTED)
+                )
+            except Exception as error:  # noqa: BLE001 - las filas ya están aplicadas
+                logger.error("scrobble.gate_signal_failed code=%s (%s)", plan.gate_error_code, type(error).__name__)
+        if plan.mark_auth_error:
+            # El paso a `auth_error` del vínculo es S8; aquí sólo queda dicho.
+            logger.warning("scrobble.session_revoked code=9")
+
+    async def _throttle(self) -> None:
+        if self._last_request_at is not None:
+            wait = self._interval_seconds - (self._monotonic() - self._last_request_at)
+            if wait > 0:
+                await self._sleep(wait)
+        self._last_request_at = self._monotonic()
+
+
+def _not_sent() -> LastFmError:
+    return LastFmError(LastFmErrorKind.UNAVAILABLE, None, Delivery.NOT_SENT)
+
+
+async def _wait_or_stop(stop_event: asyncio.Event, seconds: float) -> None:
+    with contextlib.suppress(TimeoutError):
+        await asyncio.wait_for(stop_event.wait(), timeout=seconds)
+
+
+async def run_scrobble_sender_loop(
+    stop_event: asyncio.Event,
+    *,
+    run_turn: Callable[[], Awaitable[bool]],
+    idle_seconds: float,
+    pause: Callable[[asyncio.Event, float], Awaitable[None]] = _wait_or_stop,
+) -> None:
+    """Turnos seguidos mientras haya peticiones; espera `idle_seconds` cuando no hubo ninguna.
+
+    Entre peticiones manda el intervalo del `ScrobbleSender`, no esta espera.
+    """
+    while not stop_event.is_set():
+        did_request = False
+        try:
+            did_request = await run_turn()
+        except Exception as error:  # noqa: BLE001 - un turno roto no tumba el bucle
+            logger.error("scrobble.turn_failed (%s)", type(error).__name__)
+        if not did_request:
+            await pause(stop_event, idle_seconds)

@@ -1733,6 +1733,16 @@ def load_scrobble_breaker_max_seconds() -> int:
     return _bounded_int_env(SCROBBLE_BREAKER_MAX_SECONDS_ENV, 3600, (1, 86400))
 
 
+# Ritmo del worker de scrobbling (M22 S6c, spec m22 §4): una petición cada vez.
+SCROBBLE_WORKER_INTERVAL_SECONDS_ENV = f"{_ENV_PREFIX}SCROBBLE_WORKER_INTERVAL_SECONDS"
+
+
+def load_scrobble_worker_interval_seconds() -> int:
+    """Intervalo mínimo entre peticiones del worker a Last.fm (defecto 1 s)."""
+    load_dotenv_into_environ()
+    return _bounded_int_env(SCROBBLE_WORKER_INTERVAL_SECONDS_ENV, 1, (1, 60))
+
+
 # --- Vincular Last.fm (M21 S2, spec m21 §2.2, ADR-0033 puntos 1 y 8) --------------
 LASTFM_API_KEY_ENV = f"{_ENV_PREFIX}LASTFM_API_KEY"
 LASTFM_SHARED_SECRET_ENV = f"{_ENV_PREFIX}LASTFM_SHARED_SECRET"

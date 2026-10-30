@@ -17,7 +17,6 @@ from melora.providers.lastfm_client import (
     LastFmError,
     ScrobbleResult,
     ScrobbleStatus,
-    parse_scrobble_response,
 )
 
 NOT_SENT_DELAY = timedelta(seconds=60)
@@ -109,25 +108,25 @@ def backoff_delay(attempts: int, jitter_fraction: float) -> timedelta:
 
 def plan_scrobble_outcome(
     rows: tuple[BatchRow, ...],
-    response: object,
+    response: list[ScrobbleResult] | LastFmError,
     *,
     now: datetime,
     scrobble_max_attempts: int,
     jitter_fraction: float,
     probe: ProbeResult | None = None,
 ) -> BatchPlan:
-    """`response` es el cuerpo ya decodificado de un `ok`, o la `LastFmError` de la llamada."""
+    """`response` son los resultados que ya devolvió `LastFmClient.scrobble` (un solo parseo, con
+    `parse_scrobble_response`), o la `LastFmError` de la llamada."""
     if now.tzinfo is None:
         raise ValueError("now debe llevar zona horaria")
     if not rows:
         return BatchPlan(rows=())
     if isinstance(response, LastFmError):
         return _plan_for_error(rows, response, now, scrobble_max_attempts, jitter_fraction, probe)
-    return _plan_for_body(rows, response, now)
+    return _plan_for_results(rows, response, now)
 
 
-def _plan_for_body(rows: tuple[BatchRow, ...], body: object, now: datetime) -> BatchPlan:
-    results = parse_scrobble_response(body, [row.timestamp for row in rows])
+def _plan_for_results(rows: tuple[BatchRow, ...], results: list[ScrobbleResult], now: datetime) -> BatchPlan:
     by_timestamp: dict[str, list[ScrobbleResult]] = {}
     for result in results:
         by_timestamp.setdefault(result.timestamp, []).append(result)

@@ -26,6 +26,7 @@ from importlib.metadata import version as installed_version
 import signal
 import time
 from collections.abc import Awaitable, Callable
+from datetime import timedelta
 
 import httpx
 from sqlalchemy.exc import SQLAlchemyError
@@ -40,12 +41,16 @@ from melora.lastfm.gate_store import build_gate
 from melora.lastfm.link_service import LastFmLinkService
 from melora.lastfm.link_notify import build_link_announcer
 from melora.lastfm.link_store import LastFmLinkStore
+from melora.lastfm.scrobble_outbox_store import ScrobbleOutboxStore
 from melora.platform.config import (
     Settings,
     load_acquisition_settings,
     load_lastfm_credentials,
     load_musicbrainz_contact,
     load_public_url,
+    load_scrobble_enqueue_window_days,
+    load_scrobble_max_attempts,
+    load_scrobble_worker_interval_seconds,
     load_worker_settings,
 )
 from melora.platform.errors import DatabaseUnavailableError, SchemaMismatchError
@@ -53,6 +58,7 @@ from melora.platform.keyring import lazy_keyring
 from melora.providers.lastfm_client import LastFmClient, build_lastfm_http_client
 from melora.providers.musicbrainz import MusicBrainzAdapter
 from melora.worker.lastfm_link_poll import LinkPoller, run_link_poll_loop
+from melora.worker.scrobble_sender import ScrobbleSender, run_scrobble_sender_loop
 from melora.providers.youtube_music_audio import YouTubeMusicAudioSource
 from melora.worker.musicbrainz_resolution import resolve_next_lookup, run_musicbrainz_loop
 from melora.worker.ytdlp_update import YTDLP_UPDATE_INTERVAL_SECONDS, make_update_pass, run_update_loop
@@ -211,7 +217,21 @@ def _lastfm_poll_loops(
         LastFmClient(credentials, http_client, public_url),
         on_changed=build_link_announcer(engine),
     )
-    return [run_link_poll_loop(stop_event, run_turn=poller.run_turn)]
+    if gate is None:
+        return [run_link_poll_loop(stop_event, run_turn=poller.run_turn)]
+    sender = ScrobbleSender(
+        ScrobbleOutboxStore(engine),
+        gate,
+        LastFmClient(credentials, http_client, public_url),
+        lazy_keyring(),
+        window=timedelta(days=load_scrobble_enqueue_window_days()),
+        max_attempts=load_scrobble_max_attempts(),
+        interval_seconds=load_scrobble_worker_interval_seconds(),
+    )
+    return [
+        run_link_poll_loop(stop_event, run_turn=poller.run_turn),
+        run_scrobble_sender_loop(stop_event, run_turn=sender.run_turn, idle_seconds=sender.interval_seconds),
+    ]
 
 
 async def run(settings: Settings) -> None:
