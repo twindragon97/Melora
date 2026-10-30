@@ -28,6 +28,7 @@ from datetime import datetime
 from typing import Protocol, TypeVar
 
 from melora.identity.lastfm_models import LastFmLinkStatus, LastFmPendingOutcome
+from melora.lastfm.gate import LastFmGate
 from melora.lastfm.link_store import AttendStatus, LastFmLinkStore, LinkSnapshot
 from melora.platform.config import (
     LASTFM_API_KEY_ENV,
@@ -44,6 +45,7 @@ from melora.platform.field_encryption import (
 from melora.platform.keyring import Keyring, KeyPurpose
 from melora.providers.lastfm_client import (
     MANAGE_APPS_URL,
+    Delivery,
     LastFmError,
     LastFmErrorKind,
     LastFmSession,
@@ -156,8 +158,10 @@ class LastFmLinkService:
         public_url_loader: Callable[[], str | None],
         gateway_factory: Callable[[LastFmCredentials, str | None], LastFmGateway],
         on_changed: Callable[[uuid.UUID, str], Awaitable[None]] | None = None,
+        gate: LastFmGate | None = None,
     ) -> None:
         self._store = store
+        self._gate = gate
         self._keyring_provider = keyring_provider
         self._credentials_loader = credentials_loader
         self._public_url_loader = public_url_loader
@@ -315,6 +319,9 @@ class LastFmLinkService:
         futuro), no cuando vence el plazo: si no, un Last.fm colgado dejaría más de
         `MAX_CONCURRENT_LASTFM_CALLS` hilos vivos. El cliente corta la lectura por su cuenta.
         """
+        # Spec m22 §4: con parada la auth falla como hoy; con disyuntor pasa.
+        if self._gate is not None and not (await self._gate.state()).auth_allowed:
+            raise LastFmError(LastFmErrorKind.INSTANCE_REJECTED, None, Delivery.NOT_SENT)
         try:
             await asyncio.wait_for(self._lastfm_slots.acquire(), SLOT_WAIT_SECONDS)
         except TimeoutError:
@@ -342,6 +349,18 @@ class LastFmLinkService:
             return await asyncio.wait_for(asyncio.shield(future), CALL_DEADLINE_SECONDS)
         except TimeoutError:
             raise LastFmError(LastFmErrorKind.UNAVAILABLE) from None
+        except LastFmError as error:
+            await self._record_in_gate(error)
+            raise
+
+    async def _record_in_gate(self, error: LastFmError) -> None:
+        if self._gate is None:
+            return
+        try:
+            await self._gate.record_auth_failure(error)
+        except Exception:
+            # Un fallo al anotar la puerta no debe tapar el error de Last.fm que lo originó.
+            logger.exception("lastfm.gate.record_failed code=%s", error.error_code)
 
     async def _call(self, call: Callable[[], str]) -> str:
         try:

@@ -1,0 +1,193 @@
+"""Puerta y disyuntor de Last.fm (M22 S4, spec m22 §4, ADR-0034 punto 2).
+
+Un solo estado por instancia (`lastfm_instance_state`) que `api` y worker leen antes de llamar y
+escriben sólo ante 26, 29, 10 y 13. Los predicados no miran el reloj: un `rate_limited_until` ya
+vencido sigue siendo un disyuntor cerrado, y sólo la sonda lo pone a `NULL` (DM-6). Vencer sólo da
+derecho a sondear.
+"""
+
+from __future__ import annotations
+
+import logging
+import random
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
+from datetime import datetime
+from enum import StrEnum
+from typing import Protocol
+
+from melora.providers.lastfm_client import LastFmError
+
+logger = logging.getLogger(__name__)
+
+#: Códigos de Last.fm que escriben el estado.
+CODE_INVALID_KEY = 10
+CODE_BAD_SIGNATURE = 13
+CODE_SUSPENDED = 26
+CODE_RATE_LIMIT = 29
+
+#: Jitter máximo sobre la espera del disyuntor (+20 %, ADR §2).
+MAX_JITTER_FRACTION = 0.2
+#: Evita desbordar `2 ** n` con contadores absurdos; con base >= 1 s el tope de 24 h se alcanza mucho antes.
+_MAX_DOUBLINGS = 30
+
+
+class StopReason(StrEnum):
+    #: 26. Sólo se levanta con `melora lastfm clear-stop` (DM-16).
+    SUSPENDED = "suspended"
+    #: 10. El arranque la limpia: el arreglo es cambiar el entorno y reiniciar.
+    INVALID_KEY = "invalid_key"
+    #: 13 en la sonda. Igual que `INVALID_KEY`.
+    BAD_SIGNATURE = "bad_signature"
+
+
+#: Lo que el arranque limpia. Nunca `SUSPENDED`.
+STARTUP_CLEARED_REASONS = (StopReason.INVALID_KEY, StopReason.BAD_SIGNATURE)
+
+
+@dataclass(frozen=True, slots=True)
+class GateState:
+    stop_reason: StopReason | None
+    rate_limited_until: datetime | None
+    consecutive_rate_limits: int
+
+    @property
+    def is_stopped(self) -> bool:
+        return self.stop_reason is not None
+
+    @property
+    def breaker_open(self) -> bool:
+        """`rate_limited_until IS NOT NULL`, sin comparar con el reloj (DM-6)."""
+        return self.rate_limited_until is not None
+
+    @property
+    def auth_allowed(self) -> bool:
+        """Auth falla con parada; con disyuntor pasa (ADR §2)."""
+        return not self.is_stopped
+
+    @property
+    def now_playing_allowed(self) -> bool:
+        return not self.is_stopped and not self.breaker_open
+
+    @property
+    def worker_sends_allowed(self) -> bool:
+        return not self.is_stopped and not self.breaker_open
+
+
+class ProbeResult(StrEnum):
+    #: Otra sonda tiene la reserva, el plazo no ha vencido, o hay parada: no se llamó.
+    NOT_DUE = "not_due"
+    #: `ok`: disyuntor cerrado del todo.
+    REOPENED = "reopened"
+    #: 29: espera doble.
+    RATE_LIMITED = "rate_limited"
+    #: 26, 10 o 13: parada. El disyuntor queda como estaba.
+    STOPPED = "stopped"
+    #: Cualquier otro (`NOT_SENT`, 5xx, 8, 11...): sigue cerrado sin doblar la espera.
+    STILL_CLOSED = "still_closed"
+
+
+def rate_limit_wait_seconds(
+    consecutive_rate_limits: int, *, base_seconds: float, max_seconds: float, jitter_fraction: float
+) -> float:
+    """`min(tope, base * 2^(n-1))` con jitter de hasta +20 %; `n` es el contador ya incrementado."""
+    doublings = min(max(consecutive_rate_limits - 1, 0), _MAX_DOUBLINGS)
+    capped = min(max_seconds, base_seconds * 2**doublings)
+    return capped * (1 + min(max(jitter_fraction, 0.0), MAX_JITTER_FRACTION))
+
+
+def stop_reason_for(error: LastFmError) -> StopReason | None:
+    """Parada que provoca un error de Last.fm, o `None` si no provoca ninguna."""
+    if error.error_code == CODE_SUSPENDED:
+        return StopReason.SUSPENDED
+    if error.error_code == CODE_INVALID_KEY:
+        return StopReason.INVALID_KEY
+    if error.error_code == CODE_BAD_SIGNATURE:
+        return StopReason.BAD_SIGNATURE
+    return None
+
+
+class GateStore(Protocol):
+    async def read_state(self) -> GateState: ...
+
+    async def record_stop(self, reason: StopReason) -> None:
+        """Escribe la parada; no degrada `suspended` a otra razón."""
+
+    async def record_rate_limit(self, wait_for: Callable[[int], float]) -> None:
+        """Contador + 1 y `rate_limited_until = GREATEST(existente, now() + wait_for(contador nuevo))`."""
+
+    async def reserve_probe(self, wait_for: Callable[[int], float]) -> bool:
+        """Mueve el plazo sólo si `rate_limited_until <= now()`; `True` si esta llamada lo movió."""
+
+    async def close_breaker(self) -> None:
+        """`rate_limited_until = NULL` y contador a 0."""
+
+    async def clear_stops(self, reasons: tuple[StopReason, ...]) -> bool:
+        """Levanta la parada si su razón es una de `reasons`. `True` si levantó algo."""
+
+
+class LastFmGate:
+    def __init__(
+        self,
+        store: GateStore,
+        *,
+        base_seconds: float,
+        max_seconds: float,
+        jitter: Callable[[], float] = lambda: random.uniform(0.0, MAX_JITTER_FRACTION),
+    ) -> None:
+        self._store = store
+        self._base_seconds = base_seconds
+        self._max_seconds = max_seconds
+        self._jitter = jitter
+
+    async def state(self) -> GateState:
+        return await self._store.read_state()
+
+    async def record_auth_failure(self, error: LastFmError) -> None:
+        """Registra un fallo de una llamada de auth fuera de la sonda: 29 abre, 26/10/13 paran."""
+        if error.error_code == CODE_RATE_LIMIT:
+            await self._store.record_rate_limit(self._wait_for)
+            return
+        reason = stop_reason_for(error)
+        if reason is not None:
+            await self._store.record_stop(reason)
+
+    async def probe(self, call: Callable[[], Awaitable[object]]) -> ProbeResult:
+        """Sonda del worker (`auth.getToken` en S6). Sólo llama quien consigue la reserva."""
+        state = await self._store.read_state()
+        if state.is_stopped or not state.breaker_open:
+            return ProbeResult.NOT_DUE
+        if not await self._store.reserve_probe(self._wait_for):
+            return ProbeResult.NOT_DUE
+        try:
+            await call()
+        except LastFmError as error:
+            return await self._settle_probe_failure(error)
+        await self._store.close_breaker()
+        return ProbeResult.REOPENED
+
+    async def clear_startup_stops(self) -> bool:
+        """Arranque de `api` y worker: limpia `invalid_key` y `bad_signature`, nunca `suspended`."""
+        return await self._store.clear_stops(STARTUP_CLEARED_REASONS)
+
+    async def clear_suspended(self) -> bool:
+        """`melora lastfm clear-stop`: sólo actúa con `suspended`."""
+        return await self._store.clear_stops((StopReason.SUSPENDED,))
+
+    async def _settle_probe_failure(self, error: LastFmError) -> ProbeResult:
+        if error.error_code == CODE_RATE_LIMIT:
+            await self._store.record_rate_limit(self._wait_for)
+            return ProbeResult.RATE_LIMITED
+        reason = stop_reason_for(error)
+        if reason is not None:
+            await self._store.record_stop(reason)
+            return ProbeResult.STOPPED
+        return ProbeResult.STILL_CLOSED
+
+    def _wait_for(self, consecutive_rate_limits: int) -> float:
+        return rate_limit_wait_seconds(
+            consecutive_rate_limits,
+            base_seconds=self._base_seconds,
+            max_seconds=self._max_seconds,
+            jitter_fraction=self._jitter(),
+        )

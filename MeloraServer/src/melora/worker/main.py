@@ -35,6 +35,8 @@ from melora.acquisition.worker import AcquisitionWorker
 from melora.audit.retention import PurgeResult, purge_expired_entries
 from melora.data.engine import create_worker_engine
 from melora.data.schema_version import code_head_revision, database_schema_version
+from melora.lastfm.gate import LastFmGate
+from melora.lastfm.gate_store import build_gate
 from melora.lastfm.link_service import LastFmLinkService
 from melora.lastfm.link_notify import build_link_announcer
 from melora.lastfm.link_store import LastFmLinkStore
@@ -180,6 +182,7 @@ def _lastfm_poll_loops(
     stop_event: asyncio.Event,
     http_client: httpx.Client,
     shutdown_hooks: list[Callable[[], None]] | None = None,
+    gate: LastFmGate | None = None,
 ) -> list[Awaitable[None]]:
     """El bucle de sondeo de vinculaciones de Last.fm (M21 S7), o nada sin credenciales.
 
@@ -198,6 +201,7 @@ def _lastfm_poll_loops(
         load_lastfm_credentials,
         load_public_url,
         lambda creds, url: LastFmClient(creds, http_client, url),
+        gate=gate,
     )
     if shutdown_hooks is not None:
         shutdown_hooks.append(service.shutdown)
@@ -247,8 +251,13 @@ async def run(settings: Settings) -> None:
     )
     lastfm_http_client = build_lastfm_http_client()
     lastfm_shutdown_hooks: list[Callable[[], None]] = []
+    lastfm_gate = build_gate(engine)
+    try:
+        await lastfm_gate.clear_startup_stops()
+    except Exception:
+        logger.exception("lastfm.gate.startup_clear_failed")
     lastfm_poll_loops = _lastfm_poll_loops(
-        engine, stop_event, lastfm_http_client, lastfm_shutdown_hooks
+        engine, stop_event, lastfm_http_client, lastfm_shutdown_hooks, lastfm_gate
     )
     try:
         await asyncio.gather(

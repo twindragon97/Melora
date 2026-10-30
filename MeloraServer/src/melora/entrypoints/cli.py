@@ -84,6 +84,13 @@ def _build_parser(environment: Environment) -> argparse.ArgumentParser:
         help="Consulta al proveedor pero no escribe nada",
     )
 
+    lastfm = subparsers.add_parser("lastfm", help="Operaciones sobre la integración con Last.fm")
+    lastfm_commands = lastfm.add_subparsers(dest="lastfm_command", required=True)
+    lastfm_commands.add_parser(
+        "clear-stop",
+        help="Levanta la parada `suspended` (error 26) de Last.fm tras resolverla con Last.fm (M22)",
+    )
+
     if environment is Environment.DEVELOPMENT:
         # Guarda de registro (M6 §5.1 guarda 4): en cualquier entorno que no
         # sea development, este bloque no se ejecuta y `seed` no existe como
@@ -157,6 +164,8 @@ def main(argv: list[str] | None = None) -> int:
         return _seed(settings, args)
     if args.command == "artists":
         return _artists_backfill(settings, args)
+    if args.command == "lastfm":
+        return _lastfm_clear_stop(settings)
 
     raise AssertionError(f"Subcomando no manejado: {args.command}")
 
@@ -189,6 +198,35 @@ def _artists_backfill(settings: Settings, args: argparse.Namespace) -> int:
             f"carreras perdidas {summary.lost_race}, errores del proveedor {summary.provider_errors}, "
             f"artistas sin grabación {summary.without_recording}."
         )
+        return 0
+
+    return asyncio.run(run())
+
+
+def _lastfm_clear_stop(settings: Settings) -> int:
+    """`melora lastfm clear-stop` (M22 §4, DM-16): sólo levanta `suspended`; escribe lo que levanta."""
+    from sqlalchemy.ext.asyncio import create_async_engine
+    from sqlalchemy.pool import NullPool
+
+    from melora.lastfm.gate_store import build_gate
+
+    async def run() -> int:
+        engine = create_async_engine(settings.app_database_url, poolclass=NullPool)
+        try:
+            gate = build_gate(engine)
+            if await gate.clear_suspended():
+                print("Parada `suspended` levantada. Last.fm vuelve a recibir llamadas.")
+                return 0
+            reason = (await gate.state()).stop_reason
+        finally:
+            await engine.dispose()
+        if reason is None:
+            print("No hay ninguna parada de Last.fm: no se ha cambiado nada.")
+        else:
+            print(
+                f"La parada actual es `{reason.value}`, que se limpia sola al reiniciar `api` y "
+                "`worker`: no se ha cambiado nada."
+            )
         return 0
 
     return asyncio.run(run())

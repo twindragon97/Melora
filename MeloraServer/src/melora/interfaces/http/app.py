@@ -185,6 +185,7 @@ from melora.media.session_liveness import MediaSessionLiveness
 from melora.media.artwork_states import ArtworkStates
 from melora.media.playable_assets import PlayableAssets
 from melora.platform.config import load_lastfm_credentials, load_public_url
+from melora.lastfm.gate_store import build_gate
 from melora.lastfm.link_service import LastFmLinkService, lastfm_server_features
 from melora.lastfm.link_notify import build_link_announcer
 from melora.lastfm.link_store import LastFmLinkStore
@@ -402,6 +403,20 @@ class _AsyncClosable(Protocol):
     async def aclose(self) -> None: ...
 
 
+async def _clear_lastfm_startup_stops(app: FastAPI) -> None:
+    """Spec m22 §4: el arranque limpia `invalid_key` y `bad_signature`, nunca `suspended`.
+
+    Un fallo aquí no impide servir: las paradas siguen puestas y la primera llamada las repone o no.
+    """
+    gate = getattr(app.state, "lastfm_gate", None)
+    if gate is None:
+        return
+    try:
+        await gate.clear_startup_stops()
+    except Exception:
+        logging.getLogger(__name__).exception("lastfm.gate.startup_clear_failed")
+
+
 @asynccontextmanager
 async def _close_services_on_shutdown(app: FastAPI) -> AsyncIterator[None]:
     """Cierra al apagar lo que tiene hilos propios que haya que parar.
@@ -420,6 +435,7 @@ async def _close_services_on_shutdown(app: FastAPI) -> AsyncIterator[None]:
     Un fallo al cerrar **no** tumba el apagado: un proceso que no puede morir
     porque no pudo cerrar bien es peor que uno que muere dejando un aviso.
     """
+    await _clear_lastfm_startup_stops(app)
     drain_task = _start_bulk_drainer(app)
     import_runner_task = _start_playlist_import_runner(app)
     backfill_task = _start_artwork_backfill(app)
@@ -692,6 +708,7 @@ def create_app(
     # M21 S5. El cliente de Last.fm es síncrono (se llama con `to_thread`) y sin conexiones hasta la
     # primera llamada, así que no hay nada que cerrar si la instancia no tiene credenciales.
     lastfm_http_client = build_lastfm_http_client()
+    app.state.lastfm_gate = build_gate(app_engine)
     app.state.lastfm_link_service = LastFmLinkService(
         LastFmLinkStore(app_engine),
         keyring_provider,
@@ -699,6 +716,7 @@ def create_app(
         load_public_url,
         lambda credentials, public_url: LastFmClient(credentials, lastfm_http_client, public_url),
         on_changed=build_link_announcer(app_engine),
+        gate=app.state.lastfm_gate,
     )
     app.include_router(
         build_lastfm_link_router(

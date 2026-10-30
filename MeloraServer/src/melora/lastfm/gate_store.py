@@ -1,0 +1,102 @@
+"""SQL de la puerta de Last.fm (M22 S4, spec m22 §4). Fila única `lastfm_instance_state` (`id = 1`).
+
+La lógica (qué se escribe y cuándo) está en `gate.py`; aquí sólo las sentencias. Nada de esto registra
+en logs: no hay secretos, pero tampoco hace falta.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncEngine
+
+from melora.lastfm.gate import GateState, LastFmGate, StopReason
+from melora.platform.config import (
+    load_scrobble_breaker_base_seconds,
+    load_scrobble_breaker_max_seconds,
+)
+
+_SELECT_STATE = text(
+    "SELECT stop_reason, rate_limited_until, consecutive_rate_limits "
+    "FROM lastfm_instance_state WHERE id = 1"
+)
+_SELECT_STATE_FOR_UPDATE = text(_SELECT_STATE.text + " FOR UPDATE")
+# `suspended` no se degrada: sólo `clear-stop` la levanta. Cualquier otra razón sí se sustituye.
+_RECORD_STOP = text(
+    "UPDATE lastfm_instance_state SET stopped_at = now(), stop_reason = :reason "
+    "WHERE id = 1 AND stop_reason IS DISTINCT FROM 'suspended' AND stop_reason IS DISTINCT FROM :reason"
+)
+_RECORD_RATE_LIMIT = text(
+    "UPDATE lastfm_instance_state SET consecutive_rate_limits = :count, "
+    "rate_limited_until = GREATEST(rate_limited_until, now() + make_interval(secs => :wait)) "
+    "WHERE id = 1"
+)
+# `RETURNING` de la sonda: sólo una de las llamadas simultáneas recibe fila.
+_RESERVE_PROBE = text(
+    "UPDATE lastfm_instance_state SET rate_limited_until = now() + make_interval(secs => :wait) "
+    "WHERE id = 1 AND rate_limited_until <= now() RETURNING consecutive_rate_limits"
+)
+_CLOSE_BREAKER = text(
+    "UPDATE lastfm_instance_state SET rate_limited_until = NULL, consecutive_rate_limits = 0 WHERE id = 1"
+)
+_CLEAR_STOP = text(
+    "UPDATE lastfm_instance_state SET stopped_at = NULL, stop_reason = NULL "
+    "WHERE id = 1 AND stop_reason = ANY(:reasons) RETURNING stop_reason"
+)
+
+
+class PostgresGateStore:
+    def __init__(self, engine: AsyncEngine) -> None:
+        self._engine = engine
+
+    async def read_state(self) -> GateState:
+        async with self._engine.connect() as connection:
+            row = (await connection.execute(_SELECT_STATE)).mappings().one()
+        return _state_of(row)
+
+    async def record_stop(self, reason: StopReason) -> None:
+        async with self._engine.begin() as connection:
+            await connection.execute(_RECORD_STOP, {"reason": reason.value})
+
+    async def record_rate_limit(self, wait_for: Callable[[int], float]) -> None:
+        # La fila bloqueada serializa a quienes cuentan 29 a la vez: ninguno pierde un incremento.
+        async with self._engine.begin() as connection:
+            row = (await connection.execute(_SELECT_STATE_FOR_UPDATE)).mappings().one()
+            count = row["consecutive_rate_limits"] + 1
+            await connection.execute(_RECORD_RATE_LIMIT, {"count": count, "wait": wait_for(count)})
+
+    async def reserve_probe(self, wait_for: Callable[[int], float]) -> bool:
+        # La espera de la reserva sale del contador leído justo antes; si cambia entre medias sólo
+        # se mueve algo el plazo, y la exclusión la da el `WHERE`, no esa lectura.
+        count = (await self.read_state()).consecutive_rate_limits
+        async with self._engine.begin() as connection:
+            result = await connection.execute(_RESERVE_PROBE, {"wait": wait_for(max(count, 1))})
+            return result.first() is not None
+
+    async def close_breaker(self) -> None:
+        async with self._engine.begin() as connection:
+            await connection.execute(_CLOSE_BREAKER)
+
+    async def clear_stops(self, reasons: tuple[StopReason, ...]) -> bool:
+        async with self._engine.begin() as connection:
+            result = await connection.execute(_CLEAR_STOP, {"reasons": [r.value for r in reasons]})
+            return result.first() is not None
+
+
+def build_gate(engine: AsyncEngine) -> LastFmGate:
+    """La puerta de este proceso, con la base y el tope del disyuntor de la configuración."""
+    return LastFmGate(
+        PostgresGateStore(engine),
+        base_seconds=load_scrobble_breaker_base_seconds(),
+        max_seconds=load_scrobble_breaker_max_seconds(),
+    )
+
+
+def _state_of(row) -> GateState:  # noqa: ANN001 - fila de SQLAlchemy
+    reason = row["stop_reason"]
+    return GateState(
+        stop_reason=None if reason is None else StopReason(reason),
+        rate_limited_until=row["rate_limited_until"],
+        consecutive_rate_limits=row["consecutive_rate_limits"],
+    )

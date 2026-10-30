@@ -1716,6 +1716,23 @@ def load_scrobble_max_attempts() -> int:
     return _bounded_int_env(SCROBBLE_MAX_ATTEMPTS_ENV, 10, (1, 100))
 
 
+# Disyuntor de Last.fm (M22 S4, spec m22 §4): espera = min(tope, base * 2^(n-1)) más jitter.
+SCROBBLE_BREAKER_BASE_SECONDS_ENV = f"{_ENV_PREFIX}SCROBBLE_BREAKER_BASE_SECONDS"
+SCROBBLE_BREAKER_MAX_SECONDS_ENV = f"{_ENV_PREFIX}SCROBBLE_BREAKER_MAX_SECONDS"
+
+
+def load_scrobble_breaker_base_seconds() -> int:
+    """Primera espera del disyuntor tras un 29 (defecto 60 s)."""
+    load_dotenv_into_environ()
+    return _bounded_int_env(SCROBBLE_BREAKER_BASE_SECONDS_ENV, 60, (1, 3600))
+
+
+def load_scrobble_breaker_max_seconds() -> int:
+    """Tope de la espera del disyuntor (defecto 3600 s)."""
+    load_dotenv_into_environ()
+    return _bounded_int_env(SCROBBLE_BREAKER_MAX_SECONDS_ENV, 3600, (1, 86400))
+
+
 # --- Vincular Last.fm (M21 S2, spec m21 §2.2, ADR-0033 puntos 1 y 8) --------------
 LASTFM_API_KEY_ENV = f"{_ENV_PREFIX}LASTFM_API_KEY"
 LASTFM_SHARED_SECRET_ENV = f"{_ENV_PREFIX}LASTFM_SHARED_SECRET"
