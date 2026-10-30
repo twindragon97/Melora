@@ -150,7 +150,7 @@ Hoy `lastfm_client.py:142-144` y `:154,:159-160` lo aplastan todo en `UNAVAILABL
 - **Registro:** código y `message` truncado a 200 caracteres, y sustituido si contiene cualquier valor enviado `[PROPIA]`: M1 midió que no repite parámetros en **dos** casos, y no basta. Nunca `sk`, `api_sig`, cuerpo ni nombres.
 - `0012:136` se mantiene: 9 no borra el vínculo. La alerta al admin es hoy un registro de error; el estado en Administración llega con M24b.
 
-**M14 pendiente, se mide en el cierre.** **«Error 9 ⇒ `auth_error`» es `[INFERENCIA]`:** que revocar invalide la `sk` y que 9 pida reautenticar son oficiales; que lo uno produzca lo otro, no. Salidas:
+**M14 medido el 2026-10-30: da 9 (`mediciones-m22.md`), así que «Error 9 ⇒ `auth_error`» es `[MEDIDO]` y nada cambia.** Lo que se razonaba antes de medir: **«Error 9 ⇒ `auth_error`» era `[INFERENCIA]`:** que revocar invalide la `sk` y que 9 pida reautenticar son oficiales; que lo uno produzca lo otro, no. Salidas:
 
 | M14 da | Qué cambia |
 |---|---|

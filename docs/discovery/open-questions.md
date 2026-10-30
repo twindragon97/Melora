@@ -4644,3 +4644,9 @@ Revisión y auditoría de sesión en FAIL por defectos anteriores a M22. El owne
 más (CF-8) con lo que rompe la garantía entre cuentas (F1, F2, M1, M2)**, su revisión y auditoría, y el paquete de M22. El
 resto va a un milestone nuevo, «Sesión: endurecimiento», justo después de M22 (`improvements.md` §39,
 `docs/quality/m22-review-audit.md`).
+
+### D-299 · M22 APROBADO (2026-10-30, decidida)
+
+El owner prueba el paquete `docs/quality/m22-test-package.md` y da su **APROBADO** a M22: «ya está probado y está todo
+correcto». Migración 0045 aplicada e inmutable. M14 medido: revocar da error 9 (`mediciones-m22.md`). Lo que queda de sesión
+va al milestone «Sesión: endurecimiento» (D-298, `improvements.md` §39).

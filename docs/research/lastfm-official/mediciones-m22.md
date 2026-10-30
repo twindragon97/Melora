@@ -110,3 +110,16 @@ HTTP 200 con **cuerpo `{}`**. No es un error.
 HTTP 200 con cuerpo `{}`. El corazón de prueba queda retirado. Sin medir aún: M14 (sesión revocada), para el final del
 milestone porque obliga a revincular; M13 (título y artista reales), con las escuchas normales; M12 (reenvío idéntico) no
 se ejecuta porque D-293.3 no depende de él.
+
+## 2026-10-30: M14, sesión revocada
+
+Con la aplicación real, tras revocar el owner Melora en Last.fm, leído en los registros del servidor:
+
+- `track.updateNowPlaying`: `error_code=9`, a las 16:19:36.
+- `track.scrobble`: `error_code=9` con `delivery=rejected`, a las 16:23:36; el worker marca `auth_error` y la fila vuelve a `pending`
+  sin intento.
+
+**«9 ⇒ `auth_error`» pasa de inferencia a medido;** ADR-0034 §6 no cambia. **Sin medir de extremo a extremo:** entregar lo
+pendiente al revincular con la misma cuenta. En esta prueba hubo un `DELETE …/link` a las 16:24:27 antes de volver a vincular,
+que descartó la escucha pendiente (`undelivered=1`), como corresponde a desvincular. Ese camino lo cubre
+`tests/integration/test_lastfm_relink.py`. M13, nombres reales: bien según el owner.

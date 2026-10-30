@@ -62,3 +62,8 @@ que CF-7 dijo de «termina a los 2 s» es a medias: `.timeout` deja de esperar, 
 | Desvincular desde otro dispositivo deja los recientes hasta la lectura nueva | Son datos del mismo usuario |
 | Cap de `pending` por usuario en el outbox | `improvements.md`: el envío ya va a 1 petición por segundo |
 | `Try again` activo durante una confirmación silenciosa | Inocuo |
+
+## Cierre
+
+**APROBADO por el owner el 2026-10-30 (D-299)** sobre `84010285`. Ningún código cambió entre la última ronda de revisión y
+auditoría y el APROBADO. M14 medido: error 9.
