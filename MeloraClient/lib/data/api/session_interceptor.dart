@@ -102,7 +102,9 @@ class SessionInterceptor extends Interceptor {
   final AuthRepository _authRepository;
   final String Function() _refreshBaseUrl;
 
-  /// Época de sesión: sube al cerrar sesión o cambiar de usuario. Se estampa
+  /// Época de sesión: sube al terminar una sesión y al abrir otra (así una
+  /// petición lanzada entre las dos tampoco es de la que entra). No sube al
+  /// rotar los tokens del mismo usuario. Se estampa
   /// en cada petición al salir; si al volver el `401` ya no es la actual, la
   /// petición era de otro usuario y su respuesta no puede refrescar, reintentar
   /// con el Bearer del usuario nuevo ni cerrar su sesión. Es una época y no una

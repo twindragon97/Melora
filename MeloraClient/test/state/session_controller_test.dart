@@ -17,6 +17,7 @@ import 'package:flutter/painting.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:melora_client/data/api/api_client.dart';
 import 'package:melora_client/data/api/api_error.dart';
 import 'package:melora_client/data/api/artwork_bytes_client.dart';
 import 'package:melora_client/data/api/auth_repository.dart';
@@ -355,6 +356,104 @@ ServerArtwork _artworkWithTicket(String id, {required DateTime expiresAt}) =>
 
 Future<HandshakeResult> _authRequiredHandler(String baseUrl) async {
   return HandshakeResult.success(buildHandshakeResponse());
+}
+
+// ---- CF-6: controlador e interceptor reales juntos ------------------------
+
+const String _otherServerUrl = 'https://other.example';
+const String _probePath = '/api/v1/me/probe';
+
+ResponseBody _tokenExpired401() => ResponseBody.fromString(
+  jsonEncode(<String, dynamic>{
+    'type': 'about:blank',
+    'title': 'unauthorized',
+    'status': 401,
+    'detail': 'irrelevant',
+    'code': 'auth.token_expired',
+    'request_id': 'req-test',
+  }),
+  401,
+  headers: <String, List<String>>{
+    Headers.contentTypeHeader: <String>['application/problem+json'],
+  },
+);
+
+ResponseBody _ok200() => ResponseBody.fromString(
+  jsonEncode(<String, dynamic>{'ok': true}),
+  200,
+  headers: <String, List<String>>{
+    Headers.contentTypeHeader: <String>[Headers.jsonContentType],
+  },
+);
+
+RefreshResponse _refreshResponseFor(String access, String refresh) =>
+    RefreshResponse(
+      accessToken: access,
+      tokenType: 'Bearer',
+      expiresInSeconds: 900,
+      refreshToken: refresh,
+      refreshExpiresInSeconds: 7776000,
+      sessionId: 'session-test',
+    );
+
+/// Login que entra como el usuario que devuelva [who] en ese momento, con
+/// tokens reconocibles (`access-<who>`, `refresh-<who>`).
+LoginHandler _loginAs(String Function() who) =>
+    ({
+      required String baseUrl,
+      required String username,
+      required String password,
+      required bool rememberDevice,
+      String? deviceName,
+      String? platform,
+      String? deviceId,
+    }) async {
+      final String user = who();
+      return LoginSuccess(
+        buildLoginResponse(
+          userId: 'user-$user',
+          username: user,
+          accessToken: 'access-$user',
+          refreshToken: 'refresh-$user',
+        ),
+      );
+    };
+
+/// Contenedor con el `SessionInterceptor` **real** sobre un `Dio` real cuyo
+/// transporte es [transport]: la costura que ni las pruebas del interceptor
+/// (contador de época falso) ni las del controlador (doble de `Dio`) cubren.
+ProviderContainer _containerWithRealInterceptor({
+  required FutureOr<ResponseBody> Function(RequestOptions options) transport,
+  required RefreshHandler refreshHandler,
+  required LoginHandler loginHandler,
+  TokenStore? tokenStore,
+  Future<BootstrapResult> Function(ProviderContainer container, String baseUrl)?
+  bootstrap,
+}) {
+  late final ProviderContainer container;
+  final Dio dio = createMeloraDio(platformName: 'windows')
+    ..httpClientAdapter = _ArtworkAdapter(transport);
+  container = _containerWith(
+    _authRequiredHandler,
+    tokenStore: tokenStore,
+    loginHandler: loginHandler,
+    refreshHandler: refreshHandler,
+    bootstrapHandler: bootstrap == null
+        ? null
+        : ({required String baseUrl}) => bootstrap(container, baseUrl),
+    extraOverrides: <Override>[sessionDioProvider.overrideWithValue(dio)],
+  );
+  return container;
+}
+
+/// Petición protegida por el `Dio` de sesión. Devuelve el error, si lo hay.
+Future<DioException?> _probe(ProviderContainer c, String baseUrl) async {
+  try {
+    await c.read(sessionDioProvider).get<dynamic>('$baseUrl$_probePath');
+    return null;
+  } on DioException catch (error) {
+    return error;
+  }
 }
 
 void main() {
@@ -2737,6 +2836,305 @@ void main() {
 
       await c.read(sessionControllerProvider.notifier).changeServer();
       expect(store.lastServerUrl, isNull);
+    });
+  });
+
+  group('CF-6: sesiones de usuarios distintos, con interceptor real', () {
+    late List<String> refreshSent;
+
+    RefreshHandler recordingRefresh({
+      Future<RefreshResult> Function(String refreshToken)? answer,
+    }) =>
+        ({required String baseUrl, required String refreshToken}) {
+          refreshSent.add('$baseUrl|$refreshToken');
+          return answer == null
+              ? Future<RefreshResult>.value(const RefreshSessionEnded())
+              : answer(refreshToken);
+        };
+
+    setUp(() => refreshSent = <String>[]);
+
+    Future<void> signInAs(
+      ProviderContainer c, {
+      required bool rememberDevice,
+    }) => c
+        .read(sessionControllerProvider.notifier)
+        .signIn(
+          username: _username,
+          password: _password,
+          rememberDevice: rememberDevice,
+        );
+
+    test('H5: el refresh token en memoria de A no viaja al servidor 2', () async {
+      String who = 'a';
+      final ProviderContainer c = _containerWithRealInterceptor(
+        transport: (RequestOptions options) => _tokenExpired401(),
+        refreshHandler: recordingRefresh(),
+        loginHandler: _loginAs(() => who),
+        // El servidor 2 responde 401 `auth.token_expired` al bootstrap.
+        bootstrap: (ProviderContainer container, String baseUrl) async {
+          if (baseUrl == _otherServerUrl) {
+            await _probe(container, baseUrl);
+          }
+          return BootstrapSuccess(buildBootstrapResponse());
+        },
+      );
+      addTearDown(c.dispose);
+      final SessionController session = c.read(
+        sessionControllerProvider.notifier,
+      );
+
+      await session.connect(_serverUrl);
+      await signInAs(c, rememberDevice: false);
+      await session.changeServer();
+      await session.connect(_otherServerUrl);
+      who = 'b';
+      await signInAs(c, rememberDevice: false);
+
+      expect(
+        refreshSent.where((String sent) => sent.contains('refresh-a')),
+        isEmpty,
+        reason: 'el refresh token de A no puede salir hacia el servidor 2',
+      );
+    });
+
+    test('H5: tras cambiar de servidor, un 401 no refresca con el token de A', () async {
+      final ProviderContainer c = _containerWithRealInterceptor(
+        transport: (RequestOptions options) => _tokenExpired401(),
+        refreshHandler: recordingRefresh(),
+        loginHandler: _loginAs(() => 'a'),
+      );
+      addTearDown(c.dispose);
+      final SessionController session = c.read(
+        sessionControllerProvider.notifier,
+      );
+      await session.connect(_serverUrl);
+      await signInAs(c, rememberDevice: false);
+      await session.changeServer();
+      await session.connect(_otherServerUrl);
+
+      await _probe(c, _otherServerUrl);
+
+      expect(refreshSent, isEmpty);
+    });
+
+    test(
+      'M2: el refresco de A que termina tras cerrar sesión no deja tokens',
+      () async {
+        final Completer<void> refreshEntered = Completer<void>();
+        final Completer<void> refreshGate = Completer<void>();
+        final ProviderContainer c = _containerWithRealInterceptor(
+          transport: (RequestOptions options) =>
+              options.headers['Authorization'] == 'Bearer late-access'
+              ? _ok200()
+              : _tokenExpired401(),
+          refreshHandler:
+              ({required String baseUrl, required String refreshToken}) async {
+                refreshSent.add('$baseUrl|$refreshToken');
+                refreshEntered.complete();
+                await refreshGate.future;
+                return RefreshSuccess(
+                  _refreshResponseFor('late-access', 'late-refresh'),
+                );
+              },
+          loginHandler: _loginAs(() => 'a'),
+        );
+        addTearDown(c.dispose);
+        final SessionController session = c.read(
+          sessionControllerProvider.notifier,
+        );
+        await session.connect(_serverUrl);
+        await signInAs(c, rememberDevice: false);
+
+        final Future<DioException?> late = _probe(c, _serverUrl);
+        await refreshEntered.future;
+        await session.signOut();
+        refreshGate.complete();
+        await late;
+
+        final SessionState state = c.read(sessionControllerProvider);
+        expect(state.phase, ConnectionPhase.authRequired);
+        expect(state.tokens, isNull);
+      },
+    );
+
+    test(
+      'M1/M2: el 401 tardío de una petición lanzada tras el cierre no toca a B',
+      () async {
+        final Completer<void> gate = Completer<void>();
+        String who = 'a';
+        final ProviderContainer c = _containerWithRealInterceptor(
+          transport: (RequestOptions options) async {
+            await gate.future;
+            return _tokenExpired401();
+          },
+          refreshHandler: recordingRefresh(
+            answer: (String refreshToken) async => RefreshSuccess(
+              _refreshResponseFor('rotated-access', 'rotated-refresh'),
+            ),
+          ),
+          loginHandler: _loginAs(() => who),
+        );
+        addTearDown(c.dispose);
+        final SessionController session = c.read(
+          sessionControllerProvider.notifier,
+        );
+        await session.connect(_serverUrl);
+        await signInAs(c, rememberDevice: false);
+        await session.signOut();
+
+        // Petición sin sesión, con la época con la que entrará B.
+        final Future<DioException?> anonymous = _probe(c, _serverUrl);
+        who = 'b';
+        await signInAs(c, rememberDevice: false);
+        gate.complete();
+        await anonymous;
+
+        expect(refreshSent, isEmpty);
+        expect(c.read(sessionControllerProvider).tokens?.accessToken, 'access-b');
+      },
+    );
+
+    test('el mismo usuario sí refresca y reintenta tras rotar sus tokens', () async {
+      final ProviderContainer c = _containerWithRealInterceptor(
+        transport: (RequestOptions options) =>
+            options.headers['Authorization'] == 'Bearer rotated-access'
+            ? _ok200()
+            : _tokenExpired401(),
+        refreshHandler: recordingRefresh(
+          answer: (String refreshToken) async => RefreshSuccess(
+            _refreshResponseFor('rotated-access', 'rotated-refresh'),
+          ),
+        ),
+        loginHandler: _loginAs(() => 'a'),
+      );
+      addTearDown(c.dispose);
+      await c.read(sessionControllerProvider.notifier).connect(_serverUrl);
+      await signInAs(c, rememberDevice: false);
+
+      expect(await _probe(c, _serverUrl), isNull);
+      expect(refreshSent, <String>['$_serverUrl|refresh-a']);
+      expect(c.read(sessionControllerProvider).tokens?.accessToken, 'rotated-access');
+    });
+  });
+
+  // Medición, no regla: documenta lo que hoy hace `changeServer` con la
+  // credencial recordada. Si el owner decide otra cosa, estas pruebas cambian.
+  group('CF-6 punto 4 (medición): changeServer y la credencial recordada', () {
+    Future<RefreshResult> Function({
+      required String baseUrl,
+      required String refreshToken,
+    })
+    refreshOnlyFor(List<String> sent, String valid) =>
+        ({required String baseUrl, required String refreshToken}) async {
+          sent.add('$baseUrl|$refreshToken');
+          return refreshToken == valid
+              ? RefreshSuccess(_refreshResponseFor('resumed', 'rotated'))
+              : const RefreshSessionEnded();
+        };
+
+    String who = 'a';
+    setUp(() => who = 'a');
+
+    Future<BootstrapResult> bootstrapAsWho({required String baseUrl}) async =>
+        BootstrapSuccess(
+          buildBootstrapResponse(userId: 'user-$who', username: who),
+        );
+
+    Future<ProviderContainer> rememberedA(FakeTokenStore store) async {
+      final ProviderContainer c = _containerWith(
+        _authRequiredHandler,
+        tokenStore: store,
+        loginHandler: _loginAs(() => who),
+        bootstrapHandler: bootstrapAsWho,
+      );
+      addTearDown(c.dispose);
+      await c.read(sessionControllerProvider.notifier).connect(_serverUrl);
+      await c
+          .read(sessionControllerProvider.notifier)
+          .signIn(username: 'a', password: _password, rememberDevice: true);
+      return c;
+    }
+
+    test('solo cambiar de servidor: el almacén conserva a A y resume() entra', () async {
+      final FakeTokenStore store = FakeTokenStore();
+      final ProviderContainer c = await rememberedA(store);
+      await c.read(sessionControllerProvider.notifier).changeServer();
+
+      expect(store.hasRefreshToken, isTrue);
+      expect(store.resumeInfo?.username, 'a');
+      expect(store.resumeInfo?.serverUrl, _serverUrl);
+      expect(store.lastServerUrl, isNull);
+
+      final List<String> sent = <String>[];
+      final ProviderContainer restarted = _containerWith(
+        _authRequiredHandler,
+        tokenStore: store,
+        refreshHandler: refreshOnlyFor(sent, 'refresh-a'),
+      );
+      addTearDown(restarted.dispose);
+      await restarted.read(sessionControllerProvider.notifier).resume();
+
+      expect(sent, <String>['$_serverUrl|refresh-a']);
+      expect(restarted.read(sessionControllerProvider).phase, ConnectionPhase.authenticated);
+    });
+
+    test('B entra en el mismo servidor SIN recordar: el almacén sigue con A', () async {
+      final FakeTokenStore store = FakeTokenStore();
+      final ProviderContainer c = await rememberedA(store);
+      final SessionController session = c.read(sessionControllerProvider.notifier);
+      await session.changeServer();
+      await session.connect(_serverUrl);
+      who = 'b';
+      await session.signIn(username: 'b', password: _password, rememberDevice: false);
+      expect(c.read(sessionControllerProvider).user?.username, 'b');
+
+      expect(store.hasRefreshToken, isTrue);
+      expect(store.resumeInfo?.username, 'a');
+
+      final List<String> sent = <String>[];
+      final ProviderContainer restarted = _containerWith(
+        _authRequiredHandler,
+        tokenStore: store,
+        refreshHandler: refreshOnlyFor(sent, 'refresh-a'),
+      );
+      addTearDown(restarted.dispose);
+      await restarted.read(sessionControllerProvider.notifier).resume();
+
+      expect(sent, <String>['$_serverUrl|refresh-a']);
+      expect(restarted.read(sessionControllerProvider).phase, ConnectionPhase.authenticated);
+    });
+
+    test('B entra en el mismo servidor recordando: el almacén pasa a B', () async {
+      final FakeTokenStore store = FakeTokenStore();
+      final ProviderContainer c = _containerWith(
+        _authRequiredHandler,
+        tokenStore: store,
+        loginHandler: _loginAs(() => who),
+        bootstrapHandler: bootstrapAsWho,
+      );
+      addTearDown(c.dispose);
+      final SessionController session = c.read(sessionControllerProvider.notifier);
+      await session.connect(_serverUrl);
+      await session.signIn(username: 'a', password: _password, rememberDevice: true);
+      await session.changeServer();
+      await session.connect(_serverUrl);
+      who = 'b';
+      await session.signIn(username: 'b', password: _password, rememberDevice: true);
+
+      expect(store.resumeInfo?.username, 'b');
+
+      final List<String> sent = <String>[];
+      final ProviderContainer restarted = _containerWith(
+        _authRequiredHandler,
+        tokenStore: store,
+        refreshHandler: refreshOnlyFor(sent, 'refresh-b'),
+      );
+      addTearDown(restarted.dispose);
+      await restarted.read(sessionControllerProvider.notifier).resume();
+
+      expect(sent, <String>['$_serverUrl|refresh-b']);
+      expect(restarted.read(sessionControllerProvider).phase, ConnectionPhase.authenticated);
     });
   });
 }

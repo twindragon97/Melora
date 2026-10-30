@@ -203,9 +203,12 @@ class SessionController extends Notifier<SessionState>
   String? _inMemoryRefreshToken;
 
   /// Sube cada vez que se borra el estado de quien estaba dentro (cierre de
-  /// sesión, muerte de sesión, cambio de servidor). El interceptor la estampa
-  /// en cada petición para que un `401` tardío de un usuario no actúe sobre la
-  /// sesión del siguiente.
+  /// sesión, muerte de sesión, cambio de servidor, `connect`) **y** cada vez
+  /// que se instalan los tokens de una sesión nueva (`signIn`, `resume`). El
+  /// interceptor la estampa en cada petición para que un `401` tardío de un
+  /// usuario no actúe sobre la sesión del siguiente, ni una petición lanzada
+  /// sin sesión sobre la que entra después. La rotación de tokens del mismo
+  /// usuario (`onTokensRefreshed`) no la toca.
   int _sessionEpoch = 0;
 
   @override
@@ -366,6 +369,8 @@ class SessionController extends Notifier<SessionState>
           errorMessage:
               'HTTP is not allowed for a remote server address. Use HTTPS.',
         );
+        _sessionEpoch++;
+        _inMemoryRefreshToken = null;
         return;
       }
 
@@ -381,6 +386,10 @@ class SessionController extends Notifier<SessionState>
         // que no responde sería recordar un error.
         await ref.read(tokenStoreProvider).writeLastServerUrl(url);
       }
+      // `connect` tira los tokens de quien estuviera dentro: otra época, y su
+      // refresh token en memoria no puede salir hacia este servidor (CF-6).
+      _sessionEpoch++;
+      _inMemoryRefreshToken = null;
       state = SessionState(
         phase: outcome.phase,
         server: outcome.server,
@@ -399,6 +408,8 @@ class SessionController extends Notifier<SessionState>
       // dejar la fase colgada en `checking` para siempre. Mismo cubo y
       // mismo texto que cualquier otro fallo de handshake sin código
       // reconocible (§3.2): el botón de conectar vuelve a estar disponible.
+      _sessionEpoch++;
+      _inMemoryRefreshToken = null;
       state = SessionState(
         phase: ConnectionPhase.serverError,
         security: state.security,
@@ -609,6 +620,13 @@ class SessionController extends Notifier<SessionState>
         //
         // La fase **todavía no** es `authenticated`: primero hay que saber
         // quién es el usuario. Ver abajo.
+        //
+        // Abrir sesión es el instante en que empieza otra época (CF-6): las
+        // peticiones lanzadas antes, incluso sin sesión, no son de este
+        // usuario. Y el refresh token en memoria que quedara es de otra
+        // sesión: el de este login se guarda más abajo, tras el bootstrap.
+        _sessionEpoch++;
+        _inMemoryRefreshToken = null;
         state = state.copyWith(server: connectedServer, tokens: tokens);
 
         final User? identified = await _loadBootstrap(connectedServer.url);
@@ -967,6 +985,10 @@ class SessionController extends Notifier<SessionState>
   /// Vuelve a `disconnected`, listo para escribir otra dirección.
   Future<void> changeServer() async {
     _clearUserScopedState();
+    // El refresh token de quien salía, en memoria si no recordó el aparato, no
+    // es una credencial del servidor al que se vaya a conectar: sin esto el
+    // interceptor se lo enviaba a ese servidor al primer `401`.
+    _inMemoryRefreshToken = null;
     // D-97: cambiar de servidor es decir explícitamente "ya no es ese", así
     // que la dirección recordada se olvida. El identificador del aparato
     // **no**: sigue siendo el mismo aparato.
@@ -1178,7 +1200,8 @@ class SessionController extends Notifier<SessionState>
         await _persistRefreshToken(response.refreshToken, remember: true);
         // Mismo orden que en `signIn`, y por el mismo motivo: toda petición
         // autenticada necesita que el interceptor encuentre la credencial en
-        // el estado.
+        // el estado. Y aquí empieza la época de esta sesión (CF-6).
+        _sessionEpoch++;
         state = state.copyWith(
           tokens: AuthTokens(
             accessToken: response.accessToken,
