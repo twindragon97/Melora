@@ -13,18 +13,20 @@ Base del diff: `ff31d482`. Sólo lectura de código salvo donde se dice medido. 
 | 4 | CF-4 | **FAIL** | **FAIL** | CF-5 `43ac72c3`, CF-6 `34980df1`, CF-7 `5a23e42a` (D-297) |
 | 5 | Sesión: CF-4 a CF-7 | **FAIL** | **FAIL** | D-298: CF-8 `40eb756b` |
 | 6 | CF-8 | PASS con hallazgos | **FAIL** parcial | CF-9 `2b037a2b` |
-| 7 | CF-9 | PASS | **FAIL** en `resume` | Sin arreglo, decisión de abajo |
+| 7 | CF-9 | PASS | **FAIL** en `resume` | CF-10 `db0c9097` |
+| 8 | CF-10 | PASS | PASS | Observaciones a §39 |
 
-Batería medida: integración 1801 pasadas y 1 omitida sobre `4e018cab`; el servidor no ha cambiado después. Cliente 3297
-sobre `5a23e42a`.
+Batería medida: integración 1801 pasadas y 1 omitida sobre `4e018cab`; el servidor no ha cambiado después. Cliente 3312
+sobre `db0c9097`.
 
-## Decisión sobre la ronda 7
+## Cierre de D-298
 
-La auditoría da FAIL por dos huecos en `resume`: las ramas de fallo del refresco y la captura de la época tras `connect`. La
-revisión los da por no bloqueantes. **Se dejan abiertos, en `improvements.md` §39:** `resume` sólo se llama desde el
-splash, que no tiene controles, y `changeServer` sólo desde login y Perfil, así que hoy no se alcanzan. D-298 acotó el alcance,
-y la captura correcta exige diseño propio. Si se añade otro camino a `resume`, pasan a ser bloqueantes. **Cerrados:** F1, F2,
-M1 y M2 en `signIn`, `refreshActiveSessions`, `changeServer` y `onSessionEnded`.
+**Cerrados:** F1, F2, M1 y M2, en `signIn`, `refreshActiveSessions`, `resume`, `changeServer` y `onSessionEnded`. La última
+ronda de revisión y de auditoría da PASS.
+
+**Fuera de D-298, en `improvements.md` §39:** la captura de la época en `resume` va tras `connect`, que además no comprueba la
+suya. Exige diseño propio. Hoy no se alcanza: `resume` sólo se llama desde el splash, sin controles, y `changeServer` sólo
+desde login y Perfil. Un camino nuevo a `resume` lo vuelve bloqueante.
 
 ## Sesión del cliente: hallazgos
 
