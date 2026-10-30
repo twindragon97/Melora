@@ -76,3 +76,5 @@ class ListenOutcome:
     client_listen_id: uuid.UUID
     status: ListenStatus
     reason: RejectionReason | None = None
+    #: Sólo con `recorded` (DM-20): el outbox de Last.fm se indexa por él.
+    listen_id: uuid.UUID | None = None

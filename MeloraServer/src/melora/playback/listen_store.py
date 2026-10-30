@@ -103,5 +103,7 @@ async def record_listen(
             "external_album_title": context.external_album_title,
         },
     )
-    status = ListenStatus.RECORDED if result.first() is not None else ListenStatus.DUPLICATE
-    return ListenOutcome(listen.client_listen_id, status)
+    inserted = result.first()
+    if inserted is None:
+        return ListenOutcome(listen.client_listen_id, ListenStatus.DUPLICATE)
+    return ListenOutcome(listen.client_listen_id, ListenStatus.RECORDED, listen_id=inserted.id)

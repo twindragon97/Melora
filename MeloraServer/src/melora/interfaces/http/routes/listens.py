@@ -34,6 +34,8 @@ from melora.interfaces.http.problem_json import problem_response
 from melora.interfaces.http.rate_limit import RETRY_AFTER_HEADER
 from melora.interfaces.http.refresh_session_rate_limit import RefreshSessionRateLimiter
 from melora.interfaces.http.routes.search import database_unavailable_response, request_id_of
+from melora.lastfm.scrobble_enqueue import ScrobbleEnqueuer
+from melora.platform.config import load_scrobble_enqueue_window_days
 from melora.platform.errors import DatabaseUnavailableError
 from melora.playback.listen_store import record_listen
 from melora.playback.models import (
@@ -123,6 +125,7 @@ def build_listens_router(
     engine: AsyncEngine, rate_limiter: RefreshSessionRateLimiter, window: ListenWindow
 ) -> APIRouter:
     router = APIRouter()
+    enqueue_window_days = load_scrobble_enqueue_window_days()
 
     @router.post(_PATH, include_in_schema=False, **requires_session_only())
     async def post_listens(
@@ -148,6 +151,7 @@ def build_listens_router(
         results: list[dict[str, str]] = []
         try:
             async with engine.begin() as connection:
+                enqueuer = ScrobbleEnqueuer(connection, session.user_id, now, enqueue_window_days)
                 for item in body.items:
                     listen = _incoming(item)
                     verdict = validate_listen(listen, now, window)
@@ -160,6 +164,8 @@ def build_listens_router(
                         outcome = await _record_if_visible(
                             connection, session.user_id, listen, verdict.context
                         )
+                        # Misma transacción: si falla, cae también la escucha (M22 S5).
+                        await enqueuer.enqueue(listen, outcome)
                     results.append(_result_of(outcome))
         except (OSError, SQLAlchemyError, DatabaseUnavailableError):
             # `str(SQLAlchemyError)` incluye los parámetros, o sea las escuchas.
