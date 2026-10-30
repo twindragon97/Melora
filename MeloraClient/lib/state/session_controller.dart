@@ -202,6 +202,12 @@ class SessionController extends Notifier<SessionState>
   /// se pierde al cerrar la app, como pide la especificación.
   String? _inMemoryRefreshToken;
 
+  /// Sube cada vez que se borra el estado de quien estaba dentro (cierre de
+  /// sesión, muerte de sesión, cambio de servidor). El interceptor la estampa
+  /// en cada petición para que un `401` tardío de un usuario no actúe sobre la
+  /// sesión del siguiente.
+  int _sessionEpoch = 0;
+
   @override
   SessionState build() {
     _installSessionInterceptor();
@@ -234,6 +240,7 @@ class SessionController extends Notifier<SessionState>
       authenticator: this,
       authRepository: ref.read(authRepositoryProvider),
       refreshBaseUrl: () => state.server?.url ?? '',
+      sessionEpoch: () => _sessionEpoch,
     );
     _interceptor = interceptor;
     dio.interceptors.add(interceptor);
@@ -764,6 +771,7 @@ class SessionController extends Notifier<SessionState>
   /// privados que prohíben `D-03` y `D-83`. El catálogo no entra aquí porque
   /// es de la instancia, no de nadie.
   void _clearUserScopedState() {
+    _sessionEpoch++;
     // El motor de audio real (`realAudioPlaybackProvider`) vive en el
     // contenedor raíz (`melora_app.dart`), no en `playbackControllerProvider`
     // -- invalidar éste no lo toca, así que sin esto el motor seguía con el

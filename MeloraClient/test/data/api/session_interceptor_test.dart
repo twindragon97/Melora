@@ -149,6 +149,7 @@ class _Harness {
   factory _Harness(
     FutureOr<ResponseBody> Function(RequestOptions options) handler, {
     _FakeAuthenticator? authenticator,
+    int Function()? sessionEpoch,
   }) {
     final _FakeAdapter adapter = _FakeAdapter(handler);
     final Dio dio = createMeloraDio(platformName: 'windows');
@@ -161,6 +162,7 @@ class _Harness {
         authenticator: auth,
         authRepository: authRepository,
         refreshBaseUrl: () => _baseUrl,
+        sessionEpoch: sessionEpoch,
       ),
     );
     return _Harness._(dio, adapter, auth);
@@ -724,4 +726,106 @@ void main() {
       },
     );
   });
+
+  group(
+    'CF-4: una petición de otro usuario no actúa sobre la sesión actual',
+    () {
+      // La petición sale con la sesión de A (época 0), A cierra sesión, entra B
+      // (época 1, otro token) y sólo entonces llega el `401` de la de A.
+      Future<({_Harness harness, Object? error, Response<dynamic>? response})>
+      run({required String code, required bool switchUser}) async {
+        int epoch = 0;
+        final Completer<void> gate = Completer<void>();
+        late final _Harness harness;
+        harness = _Harness(
+          (RequestOptions options) async {
+            if (_isRefreshRequest(options)) {
+              return _jsonResponse(200, _validRefreshBody());
+            }
+            final String? auth = options.headers['Authorization'] as String?;
+            if (auth == 'Bearer user-a-token') {
+              await gate.future;
+              return _jsonResponse(401, _sessionErrorBody(code));
+            }
+            return _jsonResponse(200, <String, dynamic>{'ok': true});
+          },
+          authenticator: _FakeAuthenticator(accessToken: 'user-a-token'),
+          sessionEpoch: () => epoch,
+        );
+
+        final Future<Response<dynamic>> pending = harness.getProtected();
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+        if (switchUser) {
+          epoch++;
+          harness.authenticator._accessToken = 'user-b-token';
+          harness.authenticator._refreshToken = 'user-b-refresh';
+        }
+        gate.complete();
+        try {
+          final Response<dynamic> response = await pending;
+          return (harness: harness, error: null, response: response);
+        } on Object catch (error) {
+          return (harness: harness, error: error, response: null);
+        }
+      }
+
+      for (final String code in <String>[
+        'auth.token_invalid',
+        'auth.token_expired',
+      ]) {
+        test('$code tras cambiar de usuario: ni refresca ni reintenta con el '
+            'Bearer de B', () async {
+          final result = await run(code: code, switchUser: true);
+
+          expect(result.error, isA<DioException>());
+          expect(result.harness.adapter.callsTo(_refreshPath), 0);
+          expect(
+            result.harness.adapter.callsCarrying('Bearer user-b-token'),
+            0,
+          );
+          expect(result.harness.adapter.callsTo(_protectedPath), 1);
+          expect(result.harness.authenticator.onSessionEndedCalls, 0);
+        });
+      }
+
+      test(
+        'session_revoked tras cambiar de usuario no cierra la sesión de B',
+        () async {
+          final result = await run(
+            code: 'auth.session_revoked',
+            switchUser: true,
+          );
+
+          expect(result.error, isA<DioException>());
+          expect(result.harness.authenticator.onSessionEndedCalls, 0);
+          expect(result.harness.authenticator._accessToken, 'user-b-token');
+        },
+      );
+
+      test('el mismo usuario con el token rotado sigue reintentando', () async {
+        final result = await run(code: 'auth.token_invalid', switchUser: false);
+
+        expect(result.error, isNull);
+        expect(result.response?.statusCode, 200);
+        expect(result.harness.adapter.callsTo(_refreshPath), 1);
+        expect(
+          result.harness.adapter.callsCarrying('Bearer new-access-token'),
+          1,
+        );
+      });
+
+      test(
+        'el mismo usuario con session_revoked sigue cerrando la sesión',
+        () async {
+          final result = await run(
+            code: 'auth.session_revoked',
+            switchUser: false,
+          );
+
+          expect(result.error, isA<DioException>());
+          expect(result.harness.authenticator.onSessionEndedCalls, 1);
+        },
+      );
+    },
+  );
 }

@@ -61,6 +61,10 @@ const String _refreshPathMarker = '/api/v1/auth/refresh';
 /// cada reintento, sin fin.
 const String _retriedFlagKey = 'melora.session_interceptor.retried';
 
+/// Marca en `RequestOptions.extra` con la época de sesión en que salió la
+/// petición.
+const String _sessionEpochKey = 'melora.session_interceptor.session_epoch';
+
 /// Marca en `RequestOptions.extra` de una petición que puede recibir un `401`
 /// sin cuerpo legible (cuerpo que no es JSON, o cancelación mientras se lee) y
 /// donde eso es un fallo transitorio, no una sesión muerta: el canal de
@@ -86,15 +90,25 @@ class SessionInterceptor extends Interceptor {
     required SessionAuthenticator authenticator,
     required AuthRepository authRepository,
     required String Function() refreshBaseUrl,
+    int Function()? sessionEpoch,
   }) : _dio = dio,
        _authenticator = authenticator,
        _authRepository = authRepository,
-       _refreshBaseUrl = refreshBaseUrl;
+       _refreshBaseUrl = refreshBaseUrl,
+       _sessionEpoch = sessionEpoch;
 
   final Dio _dio;
   final SessionAuthenticator _authenticator;
   final AuthRepository _authRepository;
   final String Function() _refreshBaseUrl;
+
+  /// Época de sesión: sube al cerrar sesión o cambiar de usuario. Se estampa
+  /// en cada petición al salir; si al volver el `401` ya no es la actual, la
+  /// petición era de otro usuario y su respuesta no puede refrescar, reintentar
+  /// con el Bearer del usuario nuevo ni cerrar su sesión. Es una época y no una
+  /// comparación de tokens porque un token rotado por el mismo usuario sí debe
+  /// seguir reintentándose. `null` desactiva la comprobación.
+  final int Function()? _sessionEpoch;
 
   /// El refresco compartido (R-C1, R-C2). Mientras no sea `null`, cualquier
   /// petición nueva y cualquier `401` por `auth.token_expired` se unen al
@@ -160,6 +174,12 @@ class SessionInterceptor extends Interceptor {
       }
     }
 
+    // Se estampa sólo si no la lleva ya: el reintento reutiliza las mismas
+    // opciones y debe conservar la época de la petición original.
+    final int Function()? epoch = _sessionEpoch;
+    if (epoch != null) {
+      options.extra.putIfAbsent(_sessionEpochKey, epoch);
+    }
     final String? token = _authenticator.accessToken;
     if (token != null) {
       options.headers['Authorization'] = 'Bearer $token';
@@ -182,6 +202,17 @@ class SessionInterceptor extends Interceptor {
     if (errorResponse == null || errorResponse.statusCode != 401) {
       // Fallo de transporte -- sin respuesta -- o un error que no es de
       // sesión: no le corresponde a este interceptor decidir nada (R-C6).
+      handler.next(err);
+      return;
+    }
+
+    final Object? sentInEpoch = options.extra[_sessionEpochKey];
+    final int Function()? currentEpoch = _sessionEpoch;
+    if (currentEpoch != null &&
+        sentInEpoch is int &&
+        sentInEpoch != currentEpoch()) {
+      // La petición salió con la sesión de otro usuario: su 401 no habla de la
+      // sesión actual (ni refresca, ni reintenta, ni la cierra).
       handler.next(err);
       return;
     }
@@ -209,9 +240,7 @@ class SessionInterceptor extends Interceptor {
         options.extra[_retriedFlagKey] = true;
         options.headers['Authorization'] = 'Bearer ${response.accessToken}';
         try {
-          final Response<dynamic> retried = await _dio.fetch<dynamic>(
-            options,
-          );
+          final Response<dynamic> retried = await _dio.fetch<dynamic>(options);
           handler.resolve(retried);
         } on DioException catch (retryError) {
           handler.next(retryError);
