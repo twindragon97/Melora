@@ -4599,3 +4599,18 @@ Del owner, con el inventario (`docs/discovery/m22-scrobbling-inventory.md`) y la
     de Last.fm se ignoran en M22.
 16. **Scrobble ignorado por Last.fm:** **sólo en los registros**, contra la recomendación de contarlo en la tarjeta; el
     historial de Melora lo conserva. Los descartados de la línea de la tarjeta son los que Melora deja de intentar.
+
+### D-294 · M22, decisiones tras la documentación oficial (2026-10-30, decidida)
+
+Del owner, sobre `docs/research/lastfm-official/guia-implementacion-m22.md` §5.1, todas con la opción recomendada:
+
+1. **O1:** un unlike de un Me gusta anterior a vincular **no** envía `unlove`: lo que no se llevó, no se retira.
+2. **O2:** `albumArtist` no se envía en M22; se revisa con las escuchas reales.
+3. **O3:** `cb` y la página de *callback* se mantienen en M22; retirarlos queda en `improvements.md`.
+4. **O4:** el error 8 en `track.scrobble` es `unconfirmed`, sin reenvío (mismo criterio que D-293.3). En love sí se reintenta.
+5. **O5:** un scrobble ignorado por el código 5 vuelve a `pending` y pausa hasta el día UTC siguiente, si la medición M5
+   confirma la correspondencia por fila; sin ella, terminal y sólo en registros (D-293.16).
+6. **O6:** la purga a 14 días conserva las 3 últimas `accepted` de cada usuario, para «Recently scrobbled».
+7. **O7:** «N descartados» se muestra hasta que caducan las lápidas (14 días), sin botón de cerrar.
+8. **O8:** nunca se usan imágenes de Last.fm (ToS 5.1.8); se corrigen los documentos que contemplaban pintarlas por URL.
+   Sólo se ha leído la cláusula recortada: el owner queda avisado de leerla entera.

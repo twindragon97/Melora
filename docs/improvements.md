@@ -1608,3 +1608,10 @@ Añadir la importación de listas de **YouTube Music** y de **YouTube** por enla
 (`docs/specifications/m20-spotify-import.md`, ADR-0032). Está sin investigar ni especificar. Lo que habrá que aclarar:
 qué enlaces se aceptan (playlist, álbum, «Mix», lista de reproducción de YouTube con vídeos que no son música), cómo se
 identifica cada pista y qué parte del flujo de M20 se reutiliza.
+
+## 38. Restos de D-290 y D-294 (Last.fm, 2026-10-30)
+
+- **Retirar `cb` y la página de *callback*.** Last.fm no redirige en el flujo de escritorio (D-290), así que
+  `lastfm_client.py::authorize_url`, `routes/lastfm_callback.py` y su límite son código inerte y un punto público de más.
+  Confirmar antes con la medición M15 de `docs/research/lastfm-official/guia-implementacion-m22.md` si la URL llevaba `cb`.
+- **Interruptor para pausar el scrobbling sin desvincular** (D-293.14): sin diseño ni necesidad probada.
