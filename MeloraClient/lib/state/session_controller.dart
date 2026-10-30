@@ -1216,9 +1216,7 @@ class SessionController extends Notifier<SessionState>
       ..invalidate(artworkStoreProvider)
       ..invalidate(artworkTicketRenewerProvider)
       ..invalidate(artworkLoaderProvider);
-    if (ref.exists(artworkDiskCacheProvider)) {
-      ref.read(artworkDiskCacheProvider).value?.cancelPendingWrites();
-    }
+    _cancelArtworkWrites();
     TokenStoreClearResult result;
     try {
       // `tokenStore.clear()` va antes de que la fase pase a `authRequired`: si
@@ -1232,14 +1230,32 @@ class SessionController extends Notifier<SessionState>
     return result;
   }
 
+  /// Cancela las escrituras pendientes de la caché de carátulas en disco.
+  ///
+  /// `ref.container` y no `ref`: `artworkDiskCacheProvider` es descendiente de
+  /// este controlador (vía `artworkProfilesProvider`), y en modo debug
+  /// `Ref.exists`/`Ref.read` lanzan `CircularDependencyError` (ver el
+  /// comentario de `ref.container.invalidate` más arriba). Con `try/catch`
+  /// porque un fallo limpiando carátulas nunca debe impedir cerrar la sesión.
+  void _cancelArtworkWrites() {
+    try {
+      if (ref.container.exists(artworkDiskCacheProvider)) {
+        ref.container
+            .read(artworkDiskCacheProvider)
+            .value
+            ?.cancelPendingWrites();
+      }
+    } catch (error) {
+      debugPrint('SessionController: no se pudieron cancelar escrituras: $error');
+    }
+  }
+
   /// Borra la caché de carátulas en disco. No bloquea la salida si falla.
   /// Se llama también al final del cierre (barrido final, RA4-1). Sube antes la
   /// generación de la caché: defensa en profundidad para toda escritura que ya
   /// estuviera en vuelo (CF14), porque el borrado del directorio no la sube.
   Future<void> _sweepArtworkDisk() async {
-    if (ref.exists(artworkDiskCacheProvider)) {
-      ref.read(artworkDiskCacheProvider).value?.cancelPendingWrites();
-    }
+    _cancelArtworkWrites();
     try {
       await ref.read(artworkCacheClearerProvider)();
     } catch (_) {

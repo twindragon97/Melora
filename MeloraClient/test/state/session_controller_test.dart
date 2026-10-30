@@ -1611,6 +1611,7 @@ void main() {
       TokenStore? tokenStore,
       RefreshHandler? refreshHandler,
       List<Override> extraOverrides = const <Override>[],
+      bool cacheDependsOnSession = false,
     }) async {
       final ProviderContainer c = _containerWith(
         _authRequiredHandler,
@@ -1619,15 +1620,19 @@ void main() {
         refreshHandler: refreshHandler,
         extraOverrides: <Override>[
           ...extraOverrides,
-          artworkProfilesProvider.overrideWithValue(const <ArtworkProfile>[
-            ArtworkProfile(name: 'p1', maxPx: 192),
-          ]),
-          artworkDiskCacheProvider.overrideWith(
-            (Ref ref) => ArtworkDiskCache(
+          // Con `cacheDependsOnSession` la cadena real queda intacta: la caché
+          // observa `artworkProfilesProvider`, que observa la sesión.
+          if (!cacheDependsOnSession)
+            artworkProfilesProvider.overrideWithValue(const <ArtworkProfile>[
+              ArtworkProfile(name: 'p1', maxPx: 192),
+            ]),
+          artworkDiskCacheProvider.overrideWith((Ref ref) {
+            if (cacheDependsOnSession) ref.watch(artworkProfilesProvider);
+            return ArtworkDiskCache(
               directory: cacheDirectory,
               profiles: <String>{'p1'},
-            ),
-          ),
+            );
+          }),
           artworkBytesClientProvider.overrideWithValue(
             ArtworkBytesClient(Dio()..httpClientAdapter = bytesAdapter),
           ),
@@ -1989,6 +1994,31 @@ void main() {
           .merge(_artworkWithTicket(idB, expiresAt: DateTime.utc(2030)));
       expect(c.read(artworkStoreProvider), isNotEmpty);
       expect(c.read(artworkLoaderProvider), isNotNull);
+    });
+
+    test('CF18: con la caché de carátulas descendiente de la sesión, que el '
+        'servidor termine la sesión llega a authRequired', () async {
+      final ProviderContainer c = await signedIn(cacheDependsOnSession: true);
+
+      await c.read(sessionControllerProvider.notifier).onSessionEnded();
+
+      final SessionState after = c.read(sessionControllerProvider);
+      expect(after.phase, ConnectionPhase.authRequired);
+      expect(after.errorMessage, AppStrings.loginSessionEnded);
+      expect(c.read(sessionEndingProvider), isFalse);
+    });
+
+    test('CF18: con la caché de carátulas descendiente de la sesión, Sign out '
+        'llega a authRequired', () async {
+      final ProviderContainer c = await signedIn(cacheDependsOnSession: true);
+
+      await c.read(sessionControllerProvider.notifier).signOut();
+
+      expect(
+        c.read(sessionControllerProvider).phase,
+        ConnectionPhase.authRequired,
+      );
+      expect(c.read(sessionEndingProvider), isFalse);
     });
 
     test('CF15 (R6-2, D-300 Q3): si tokenStore.clear() lanza, signOut no lanza, '
