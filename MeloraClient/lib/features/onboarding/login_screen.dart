@@ -191,6 +191,15 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                             ),
                           ),
                         ],
+                        if (state.forgetFailed) ...<Widget>[
+                          const SizedBox(height: 12),
+                          const StatusBanner(
+                            color: AppColors.warning,
+                            icon: Icons.info_outline_rounded,
+                            title: AppStrings.accountSavedSignInNotRemoved,
+                            announce: true,
+                          ),
+                        ],
                         const SizedBox(height: 14),
                         _RememberCheckbox(
                           value: _rememberDevice,

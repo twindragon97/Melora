@@ -47,6 +47,8 @@ class StatusBanner extends StatelessWidget {
     required this.color,
     required this.title,
     this.message,
+    this.icon,
+    this.announce = false,
     super.key,
   });
 
@@ -54,9 +56,17 @@ class StatusBanner extends StatelessWidget {
   final String title;
   final String? message;
 
+  /// Sustituye al punto de color: para avisos que no deben depender sólo del
+  /// color (ui-feedback R10).
+  final IconData? icon;
+
+  /// Lo anuncia el lector de pantalla al aparecer (región viva). Por defecto
+  /// no, para no cambiar los banners de estado de la conexión.
+  final bool announce;
+
   @override
   Widget build(BuildContext context) {
-    return Container(
+    final Widget banner = Container(
       width: double.infinity,
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
       decoration: BoxDecoration(
@@ -66,12 +76,18 @@ class StatusBanner extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
-          Container(
-            width: 7,
-            height: 7,
-            margin: const EdgeInsets.only(top: 6),
-            decoration: BoxDecoration(color: color, shape: BoxShape.circle),
-          ),
+          if (icon != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 1),
+              child: Icon(icon, size: 16, color: color),
+            )
+          else
+            Container(
+              width: 7,
+              height: 7,
+              margin: const EdgeInsets.only(top: 6),
+              decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+            ),
           const SizedBox(width: 9),
           Expanded(
             child: Column(
@@ -98,5 +114,9 @@ class StatusBanner extends StatelessWidget {
         ],
       ),
     );
+    if (!announce) {
+      return banner;
+    }
+    return Semantics(container: true, liveRegion: true, child: banner);
   }
 }

@@ -217,6 +217,15 @@ class _ConnectScreenState extends ConsumerState<ConnectScreen> {
                     message: AppStrings.connectInsecureLocalNetworkWarningSub,
                   ),
                 ],
+                if (state.forgetFailed) ...<Widget>[
+                  const SizedBox(height: 9),
+                  const StatusBanner(
+                    color: AppColors.warning,
+                    icon: Icons.info_outline_rounded,
+                    title: AppStrings.accountSavedSignInNotRemoved,
+                    announce: true,
+                  ),
+                ],
                 const SizedBox(height: 26),
                 PrimaryButton(
                   label: _buttonLabel(phase),
