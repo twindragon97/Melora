@@ -117,6 +117,19 @@ class SessionInterceptor extends Interceptor {
   /// (`docs/specifications/m4-sessions.md` §8.2).
   Future<RefreshResult>? _refreshInFlight;
 
+  /// Época en que arrancó [_refreshInFlight]: sólo se unen a él las peticiones
+  /// de esa misma época.
+  int _refreshInFlightEpoch = 0;
+
+  int _currentEpoch() => _sessionEpoch?.call() ?? 0;
+
+  /// `false` si la petición salió en otra época que la actual. Una petición sin
+  /// estampa (época desactivada) cuenta como actual.
+  bool _isCurrentEpoch(RequestOptions options) {
+    final Object? sentInEpoch = options.extra[_sessionEpochKey];
+    return sentInEpoch is! int || sentInEpoch == _currentEpoch();
+  }
+
   /// Los dos códigos que significan "este access token no sirve, pide otro".
   ///
   /// `auth.token_expired` es el obvio. `auth.token_invalid` costó una tarde
@@ -153,9 +166,30 @@ class SessionInterceptor extends Interceptor {
     // R-C2: una petición que empieza mientras hay un refresco en vuelo
     // espera a que termine, para no salir con un token que ya se sabe
     // caducado.
+    //
+    // La época se estampa **antes** de esperar: la petición es de quien la
+    // lanzó, no de quien sea el usuario cuando el refresco termine. Se estampa
+    // sólo si no la lleva ya: el reintento reutiliza las mismas opciones y debe
+    // conservar la época de la petición original.
+    final int Function()? epoch = _sessionEpoch;
+    if (epoch != null) {
+      options.extra.putIfAbsent(_sessionEpochKey, epoch);
+    }
+    final Object? stamped = options.extra[_sessionEpochKey];
+    final int requestEpoch = stamped is int ? stamped : _currentEpoch();
     final Future<RefreshResult>? inFlight = _refreshInFlight;
-    if (inFlight != null) {
+    if (inFlight != null && _refreshInFlightEpoch == requestEpoch) {
       final RefreshResult outcome = await inFlight;
+      if (!_isCurrentEpoch(options)) {
+        handler.reject(
+          DioException(
+            requestOptions: options,
+            type: DioExceptionType.cancel,
+            message: 'La sesión cambió mientras esta petición esperaba.',
+          ),
+        );
+        return;
+      }
       if (outcome is RefreshSessionEnded) {
         // R-C5, segunda mitad: "las peticiones en cola fallan con un error de
         // dominio y **no** se reintentan". Antes seguían adelante: sin token
@@ -174,12 +208,6 @@ class SessionInterceptor extends Interceptor {
       }
     }
 
-    // Se estampa sólo si no la lleva ya: el reintento reutiliza las mismas
-    // opciones y debe conservar la época de la petición original.
-    final int Function()? epoch = _sessionEpoch;
-    if (epoch != null) {
-      options.extra.putIfAbsent(_sessionEpochKey, epoch);
-    }
     final String? token = _authenticator.accessToken;
     if (token != null) {
       options.headers['Authorization'] = 'Bearer $token';
@@ -206,11 +234,7 @@ class SessionInterceptor extends Interceptor {
       return;
     }
 
-    final Object? sentInEpoch = options.extra[_sessionEpochKey];
-    final int Function()? currentEpoch = _sessionEpoch;
-    if (currentEpoch != null &&
-        sentInEpoch is int &&
-        sentInEpoch != currentEpoch()) {
+    if (!_isCurrentEpoch(options)) {
       // La petición salió con la sesión de otro usuario: su 401 no habla de la
       // sesión actual (ni refresca, ni reintenta, ni la cierra).
       handler.next(err);
@@ -219,6 +243,11 @@ class SessionInterceptor extends Interceptor {
 
     final bool alreadyRetried = options.extra[_retriedFlagKey] == true;
     final String? code = await _errorCode(errorResponse);
+    if (!_isCurrentEpoch(options)) {
+      // Leer el cuerpo puede ir a la red: la sesión pudo cambiar entretanto.
+      handler.next(err);
+      return;
+    }
     if (code == null && options.extra[unreadable401IsTransientKey] == true) {
       options.extra[unreadable401ObservedKey] = true;
       handler.next(err);
@@ -235,6 +264,10 @@ class SessionInterceptor extends Interceptor {
     }
 
     final RefreshResult outcome = await _refreshOnce();
+    if (!_isCurrentEpoch(options)) {
+      handler.next(err);
+      return;
+    }
     switch (outcome) {
       case RefreshSuccess(:final response):
         options.extra[_retriedFlagKey] = true;
@@ -270,12 +303,29 @@ class SessionInterceptor extends Interceptor {
   Future<RefreshResult> refreshNow() => _refreshOnce();
 
   Future<RefreshResult> _refreshOnce() {
-    return _refreshInFlight ??= _performRefresh().whenComplete(() {
-      _refreshInFlight = null;
+    final int epoch = _currentEpoch();
+    final Future<RefreshResult>? existing = _refreshInFlight;
+    if (existing != null && _refreshInFlightEpoch == epoch) {
+      return existing;
+    }
+    // Un refresco de otra época sigue su curso pero ya no es de nadie: no se
+    // une a él y, al terminar, no borra el que lo sustituyó.
+    late final Future<RefreshResult> started;
+    started = _performRefresh(epoch).whenComplete(() {
+      if (identical(_refreshInFlight, started)) {
+        _refreshInFlight = null;
+      }
     });
+    _refreshInFlight = started;
+    _refreshInFlightEpoch = epoch;
+    return started;
   }
 
-  Future<RefreshResult> _performRefresh() async {
+  /// Si la época cambia mientras se espera, el refresco era de otro usuario:
+  /// no escribe sus tokens ni cierra la sesión actual. Devuelve
+  /// [RefreshUnavailable] -- ni éxito ni cierre -- para no ampliar el conjunto
+  /// cerrado que consume `SessionController`.
+  Future<RefreshResult> _performRefresh(int epoch) async {
     final String baseUrl = _refreshBaseUrl();
     if (baseUrl.isEmpty) {
       // Sin servidor conectado no hay a dónde refrescar. Antes se lanzaba la
@@ -286,6 +336,9 @@ class SessionInterceptor extends Interceptor {
     }
 
     final String? refreshToken = await _authenticator.currentRefreshToken();
+    if (epoch != _currentEpoch()) {
+      return const RefreshUnavailable();
+    }
     if (refreshToken == null) {
       // Sin refresh token no hay nada que intentar: la sesión ya está
       // muerta en la práctica.
@@ -297,6 +350,9 @@ class SessionInterceptor extends Interceptor {
       baseUrl: baseUrl,
       refreshToken: refreshToken,
     );
+    if (epoch != _currentEpoch()) {
+      return const RefreshUnavailable();
+    }
     switch (result) {
       case RefreshSuccess(:final response):
         await _authenticator.onTokensRefreshed(response);

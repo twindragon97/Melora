@@ -118,6 +118,10 @@ class _FakeAuthenticator implements SessionAuthenticator {
 
   int onSessionEndedCalls = 0;
   int onTokensRefreshedCalls = 0;
+
+  /// Se ejecuta al recibir un refresco correcto (CF-5): permite cambiar de
+  /// época justo después de la comprobación de `_performRefresh`.
+  void Function()? onRefreshedHook;
   final List<String> accessTokenHistory = <String>[];
 
   @override
@@ -132,6 +136,7 @@ class _FakeAuthenticator implements SessionAuthenticator {
     _accessToken = tokens.accessToken;
     _refreshToken = tokens.refreshToken;
     accessTokenHistory.add(tokens.accessToken);
+    onRefreshedHook?.call();
   }
 
   @override
@@ -828,4 +833,150 @@ void main() {
       );
     },
   );
+
+  group('CF-5: un refresco o una cola de A no actúan sobre la sesión de B', () {
+    late int epoch;
+    late Completer<void> refreshStarted;
+    late Completer<void> releaseRefresh;
+    late _Harness harness;
+
+    /// El refresco queda parado hasta `releaseRefresh` y responde
+    /// `refreshStatus`. Una petición con el Bearer de A recibe `401`; con
+    /// cualquier otro, `200`.
+    void build({required int refreshStatus}) {
+      epoch = 0;
+      refreshStarted = Completer<void>();
+      releaseRefresh = Completer<void>();
+      harness = _Harness(
+        (RequestOptions options) async {
+          if (_isRefreshRequest(options)) {
+            if (!refreshStarted.isCompleted) refreshStarted.complete();
+            await releaseRefresh.future;
+            return refreshStatus == 200
+                ? _jsonResponse(200, _validRefreshBody())
+                : _jsonResponse(
+                    refreshStatus,
+                    _sessionErrorBody(
+                      refreshStatus == 401
+                          ? 'auth.session_revoked'
+                          : 'server.unavailable',
+                    ),
+                  );
+          }
+          final String? auth = options.headers['Authorization'] as String?;
+          if (auth == 'Bearer user-a-token') {
+            return _jsonResponse(401, _sessionErrorBody('auth.token_expired'));
+          }
+          return _jsonResponse(200, <String, dynamic>{'ok': true});
+        },
+        authenticator: _FakeAuthenticator(accessToken: 'user-a-token'),
+        sessionEpoch: () => epoch,
+      );
+    }
+
+    void switchToB() {
+      epoch++;
+      harness.authenticator._accessToken = 'user-b-token';
+      harness.authenticator._refreshToken = 'user-b-refresh';
+    }
+
+    Future<Object?> errorOf(Future<Response<dynamic>> request) async {
+      try {
+        await request;
+        return null;
+      } on Object catch (error) {
+        return error;
+      }
+    }
+
+    test('refresco de A en vuelo que termina en 200 tras el cambio: no escribe '
+        'los tokens de A en la sesión de B', () async {
+      build(refreshStatus: 200);
+      final Future<Object?> a = errorOf(harness.getProtected());
+      await refreshStarted.future;
+      switchToB();
+      releaseRefresh.complete();
+      await a;
+
+      expect(harness.authenticator.onTokensRefreshedCalls, 0);
+      expect(harness.authenticator._accessToken, 'user-b-token');
+      expect(harness.adapter.callsCarrying('Bearer new-access-token'), 0);
+    });
+
+    test('refresco de A en vuelo que termina en 401 tras el cambio: no cierra '
+        'la sesión de B', () async {
+      build(refreshStatus: 401);
+      final Future<Object?> a = errorOf(harness.getProtected());
+      await refreshStarted.future;
+      switchToB();
+      releaseRefresh.complete();
+      await a;
+
+      expect(harness.authenticator.onSessionEndedCalls, 0);
+      expect(harness.authenticator._accessToken, 'user-b-token');
+    });
+
+    test('petición de A en cola cuando entra B: no sale con el Bearer de B', () async {
+      build(refreshStatus: 503);
+      final Future<Object?> first = errorOf(harness.getProtected());
+      await refreshStarted.future;
+      final Future<Object?> queued = errorOf(harness.getProtected());
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      switchToB();
+      releaseRefresh.complete();
+
+      expect(await queued, isA<DioException>());
+      await first;
+      expect(harness.adapter.callsCarrying('Bearer user-b-token'), 0);
+    });
+
+    test('cambio de época durante el refresco de la propia petición: no hay '
+        'reintento', () async {
+      build(refreshStatus: 200);
+      harness.authenticator.onRefreshedHook = switchToB;
+      releaseRefresh.complete();
+
+      final Object? error = await errorOf(harness.getProtected());
+
+      expect(error, isA<DioException>());
+      expect(harness.adapter.callsTo(_protectedPath), 1);
+      expect(harness.adapter.callsCarrying('Bearer new-access-token'), 0);
+    });
+
+    test('una petición de B durante un refresco de A no espera a ése', () async {
+      build(refreshStatus: 200);
+      final Future<Object?> a = errorOf(harness.getProtected());
+      await refreshStarted.future;
+      switchToB();
+
+      final Response<dynamic> b = await harness.getProtected().timeout(
+        const Duration(seconds: 5),
+      );
+
+      expect(b.statusCode, 200);
+      expect(harness.adapter.callsCarrying('Bearer user-b-token'), 1);
+      releaseRefresh.complete();
+      await a;
+    });
+
+    test('el mismo usuario: el refresco se comparte y la cola reintenta', () async {
+      build(refreshStatus: 200);
+      final Future<Response<dynamic>> first = harness.getProtected();
+      await refreshStarted.future;
+      final Future<Response<dynamic>> queued = harness.getProtected();
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      releaseRefresh.complete();
+
+      final List<Response<dynamic>> results = await Future.wait(
+        <Future<Response<dynamic>>>[first, queued],
+      );
+
+      expect(results.map((Response<dynamic> r) => r.statusCode), <int?>[
+        200,
+        200,
+      ]);
+      expect(harness.adapter.callsTo(_refreshPath), 1);
+      expect(harness.authenticator.onTokensRefreshedCalls, 1);
+    });
+  });
 }
