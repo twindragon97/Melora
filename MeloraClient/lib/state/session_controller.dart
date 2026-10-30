@@ -75,6 +75,7 @@ class SessionState {
     this.errorMessage,
     required this.activeSessions,
     this.tokens,
+    this.forgetFailed = false,
   });
 
   /// Estado inicial: sin servidor, sin usuario, sin sesiones activas.
@@ -87,7 +88,8 @@ class SessionState {
       rememberDevice = false,
       errorMessage = null,
       activeSessions = const <Session>[],
-      tokens = null;
+      tokens = null,
+      forgetFailed = false;
 
   final ConnectionPhase phase;
   final ServerInfo? server;
@@ -102,6 +104,12 @@ class SessionState {
   /// m3-login.md` §6.3): nadie fuera de este estado lo persiste. `null`
   /// mientras no haya sesión iniciada contra el servidor real.
   final AuthTokens? tokens;
+
+  /// El almacén no pudo borrar la credencial guardada al salir (M29 F4,
+  /// ADR-0017). Solo `signOut`, `revokeAllSessions` y `changeServer` lo ponen.
+  /// `copyWith` no lo conserva a propósito: desaparece en el siguiente estado
+  /// que no lo pida expresamente (connect o login).
+  final bool forgetFailed;
 
   /// Copia con reemplazo parcial. Como `phase`, `permissions`,
   /// `rememberDevice` y `activeSessions` no son nulos, `??` basta. Para
@@ -146,7 +154,8 @@ class SessionState {
         other.rememberDevice == rememberDevice &&
         other.errorMessage == errorMessage &&
         _listEquals(other.activeSessions, activeSessions) &&
-        other.tokens == tokens;
+        other.tokens == tokens &&
+        other.forgetFailed == forgetFailed;
   }
 
   @override
@@ -160,6 +169,7 @@ class SessionState {
     errorMessage,
     Object.hashAll(activeSessions),
     tokens,
+    forgetFailed,
   );
 
   @override
@@ -924,7 +934,7 @@ class SessionController extends Notifier<SessionState>
   /// Vuelve a `authRequired` y limpia usuario y permisos y credenciales.
   /// [errorMessage] es el hueco de mensaje del login (`null` en el cierre de
   /// sesión normal, con texto en la muerte de sesión de [onSessionEnded]).
-  void _resetToAuthRequired({String? errorMessage}) {
+  void _resetToAuthRequired({String? errorMessage, bool forgetFailed = false}) {
     try {
       _clearUserScopedState();
       state = SessionState(
@@ -936,6 +946,7 @@ class SessionController extends Notifier<SessionState>
         rememberDevice: false,
         errorMessage: errorMessage,
         activeSessions: const <Session>[],
+        forgetFailed: forgetFailed,
       );
     } finally {
       // CF14: ya no hay usuario viejo; el siguiente inicio de sesión funciona.
@@ -963,9 +974,9 @@ class SessionController extends Notifier<SessionState>
         // servidor (§7.3).
       }
     }
-    await _clearStoredCredentials();
+    final TokenStoreClearResult cleared = await _clearStoredCredentials();
     _inMemoryRefreshToken = null;
-    _resetToAuthRequired();
+    _resetToAuthRequired(forgetFailed: cleared == TokenStoreClearResult.retained);
     await _sweepArtworkDisk();
   }
 
@@ -973,7 +984,11 @@ class SessionController extends Notifier<SessionState>
   /// Todo camino que termina la sesión pasa por aquí. La caché no es un
   /// secreto de la sesión y su fallo no debe impedir salir: lo peor que pasa
   /// es que quedan archivos hasta el tope de la caché.
-  Future<void> _clearStoredCredentials() async {
+  ///
+  /// Devuelve lo que quedó en el almacén y no relanza (D-300 Q3): si no puede
+  /// borrar, se sale igualmente y quien llama decide si avisar. Un `clear()`
+  /// que lanza cuenta como `retained`.
+  Future<TokenStoreClearResult> _clearStoredCredentials() async {
     // CF-8 M1: la época sube síncronamente, antes de la primera espera. Un
     // refresco que vuelva mientras se borra ya es de otra época y no puede
     // reescribir la credencial.
@@ -997,16 +1012,17 @@ class SessionController extends Notifier<SessionState>
     if (ref.exists(artworkDiskCacheProvider)) {
       ref.read(artworkDiskCacheProvider).value?.cancelPendingWrites();
     }
+    TokenStoreClearResult result;
     try {
       // `tokenStore.clear()` va antes de que la fase pase a `authRequired`: si
       // la app muere a mitad, el próximo arranque no debe entrar como el viejo.
-      await ref.read(tokenStoreProvider).clear();
+      result = await ref.read(tokenStoreProvider).clear();
     } catch (_) {
-      // Sin reinicio posterior la sesión sigue viva: no debe quedar la bandera.
-      ref.read(sessionEndingProvider.notifier).set(isEnding: false);
-      rethrow;
+      // Siempre sigue un reinicio que baja la bandera, así que no se baja aquí.
+      result = TokenStoreClearResult.retained;
     }
     await _sweepArtworkDisk();
+    return result;
   }
 
   /// Borra la caché de carátulas en disco. No bloquea la salida si falla.
@@ -1044,9 +1060,9 @@ class SessionController extends Notifier<SessionState>
         // Ni un fallo ni el tope bloquean salir (§7.3, igual que `signOut`).
       }
     }
-    // Primero el almacén, como `signOut`: si el borrado falla, `rethrow` deja
-    // la sesión puesta y sin la bandera de cierre, y la dirección no se toca.
-    await _clearStoredCredentials();
+    // Primero el almacén, como `signOut`. Si no puede borrar, se sale igual y
+    // el estado final lleva `forgetFailed` (D-300 Q3).
+    final TokenStoreClearResult cleared = await _clearStoredCredentials();
     try {
       _clearUserScopedState();
       // El refresh token de quien salía, en memoria si no recordó el aparato,
@@ -1054,7 +1070,13 @@ class SessionController extends Notifier<SessionState>
       _inMemoryRefreshToken = null;
       // CF-9 B-1: el estado se vacía antes de esperar, para que un `signIn`
       // que entre durante el borrado caiga en `server == null`.
-      state = const SessionState.initial();
+      state = SessionState(
+        phase: ConnectionPhase.disconnected,
+        permissions: const <Permission>{},
+        rememberDevice: false,
+        activeSessions: const <Session>[],
+        forgetFailed: cleared == TokenStoreClearResult.retained,
+      );
       await ref.read(tokenStoreProvider).clearLastServerUrl();
     } finally {
       ref.read(sessionEndingProvider.notifier).set(isEnding: false);
@@ -1224,9 +1246,9 @@ class SessionController extends Notifier<SessionState>
           .read(authRepositoryProvider)
           .revokeSessions(baseUrl: server.url, scope: SessionRevokeScope.all);
     }
-    await _clearStoredCredentials();
+    final TokenStoreClearResult cleared = await _clearStoredCredentials();
     _inMemoryRefreshToken = null;
-    _resetToAuthRequired();
+    _resetToAuthRequired(forgetFailed: cleared == TokenStoreClearResult.retained);
     await _sweepArtworkDisk();
   }
 

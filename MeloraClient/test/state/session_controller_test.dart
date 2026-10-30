@@ -304,11 +304,15 @@ class _HeldClearTokenStore extends FakeTokenStore {
 /// `TokenStore` cuyo `clear()` lanza una vez armado con [failOnClear].
 class _FailingClearTokenStore extends FakeTokenStore {
   bool failOnClear = false;
+  bool retainOnClear = false;
 
   @override
   Future<TokenStoreClearResult> clear() async {
     if (failOnClear) {
       throw StateError('clear fallido');
+    }
+    if (retainOnClear) {
+      return TokenStoreClearResult.retained;
     }
     return super.clear();
   }
@@ -1930,23 +1934,71 @@ void main() {
       expect(c.read(artworkLoaderProvider), isNotNull);
     });
 
-    test('CF15 (R6-2): si tokenStore.clear() lanza, la excepción se propaga y '
-        'la bandera queda baja', () async {
+    test('CF15 (R6-2, D-300 Q3): si tokenStore.clear() lanza, signOut no lanza, '
+        'sale, baja la bandera y deja forgetFailed', () async {
       final _FailingClearTokenStore tokenStore = _FailingClearTokenStore();
       final ProviderContainer c = await signedIn(tokenStore: tokenStore);
       tokenStore.failOnClear = true;
 
-      await expectLater(
-        c.read(sessionControllerProvider.notifier).signOut(),
-        throwsA(isA<StateError>()),
-      );
+      await c.read(sessionControllerProvider.notifier).signOut();
 
       expect(c.read(sessionEndingProvider), isFalse);
-      // La sesión sigue viva: nadie ha pasado a authRequired.
+      final SessionState after = c.read(sessionControllerProvider);
+      expect(after.phase, ConnectionPhase.authRequired);
+      expect(after.forgetFailed, isTrue);
+    });
+
+    test('CL-2: signOut con clear() en retained sale y deja forgetFailed; '
+        'con cleared no', () async {
+      final _FailingClearTokenStore tokenStore = _FailingClearTokenStore();
+      final ProviderContainer c = await signedIn(tokenStore: tokenStore);
+      tokenStore.retainOnClear = true;
+
+      await c.read(sessionControllerProvider.notifier).signOut();
+
+      expect(c.read(sessionEndingProvider), isFalse);
       expect(
         c.read(sessionControllerProvider).phase,
-        ConnectionPhase.authenticated,
+        ConnectionPhase.authRequired,
       );
+      expect(c.read(sessionControllerProvider).forgetFailed, isTrue);
+
+      final ProviderContainer normal = await signedIn(
+        tokenStore: FakeTokenStore(),
+      );
+      await normal.read(sessionControllerProvider.notifier).signOut();
+      expect(normal.read(sessionControllerProvider).forgetFailed, isFalse);
+    });
+
+    test('CL-2: changeServer con clear() que lanza o retained termina en '
+        'disconnected con forgetFailed', () async {
+      for (final bool throwing in <bool>[true, false]) {
+        final _FailingClearTokenStore tokenStore = _FailingClearTokenStore();
+        final ProviderContainer c = await signedIn(tokenStore: tokenStore);
+        tokenStore
+          ..failOnClear = throwing
+          ..retainOnClear = !throwing;
+
+        await c.read(sessionControllerProvider.notifier).changeServer();
+
+        expect(c.read(sessionEndingProvider), isFalse);
+        final SessionState after = c.read(sessionControllerProvider);
+        expect(after.phase, ConnectionPhase.disconnected);
+        expect(after.server, isNull);
+        expect(after.forgetFailed, isTrue);
+      }
+    });
+
+    test('CL-3: onSessionEnded con retained no marca forgetFailed', () async {
+      final _FailingClearTokenStore tokenStore = _FailingClearTokenStore();
+      final ProviderContainer c = await signedIn(tokenStore: tokenStore);
+      tokenStore.retainOnClear = true;
+
+      await c.read(sessionControllerProvider.notifier).onSessionEnded();
+
+      final SessionState after = c.read(sessionControllerProvider);
+      expect(after.phase, ConnectionPhase.authRequired);
+      expect(after.forgetFailed, isFalse);
     });
 
     test('CF15 (H2): si el reinicio lanza, la bandera de cierre baja igual', () async {
