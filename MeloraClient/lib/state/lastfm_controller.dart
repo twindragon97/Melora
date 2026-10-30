@@ -436,6 +436,8 @@ class LastFmController extends Notifier<LastFmStatus> {
 
   void _apply(LastFmStatus status) {
     final bool hasChangedLink = status.linkState != state.linkState;
+    // Un estado fresco de §2.1 no puede quedar bajo el aviso de fallo de lectura.
+    ref.read(lastFmReadFailedProvider.notifier).set(hasFailed: false);
     state = status;
     if (hasChangedLink) {
       _invalidateDerivedProviders();

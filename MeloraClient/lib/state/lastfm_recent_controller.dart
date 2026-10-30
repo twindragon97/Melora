@@ -16,6 +16,7 @@ import '../data/api/response_artworks.dart';
 import '../domain/server_artwork.dart';
 import '../domain/track_list.dart';
 import 'artwork_store.dart';
+import 'lastfm_controller.dart' show LastFmReadFailed;
 import 'server_catalog_controller.dart' show trackListItemFromResponse;
 import 'session_controller.dart';
 
@@ -55,6 +56,10 @@ class LastFmRecentController extends Notifier<List<RecentScrobble>> {
         userId != ref.read(sessionControllerProvider).user?.id) {
       return;
     }
+    // Marca propia de §2.2: no la pisa ni pisa la de §2.1.
+    ref
+        .read(lastFmRecentReadFailedProvider.notifier)
+        .set(hasFailed: result is! LastFmSuccess<List<RecentScrobbleResponse>>);
     if (result case LastFmSuccess<List<RecentScrobbleResponse>>(:final value)) {
       ref.read(artworkStoreProvider.notifier).mergeAll(<ServerArtwork>[
         for (final RecentScrobbleResponse entry in value)
@@ -70,6 +75,11 @@ class LastFmRecentController extends Notifier<List<RecentScrobble>> {
     }
   }
 }
+
+/// `true` si la última lectura de §2.2 falló (M22 §9.7). Un `404` no es fallo:
+/// el repositorio lo entrega como lista vacía.
+final NotifierProvider<LastFmReadFailed, bool> lastFmRecentReadFailedProvider =
+    NotifierProvider<LastFmReadFailed, bool>(LastFmReadFailed.new);
 
 final NotifierProvider<LastFmRecentController, List<RecentScrobble>>
 lastFmRecentProvider =

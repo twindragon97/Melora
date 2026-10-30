@@ -160,6 +160,7 @@ enum _Action {
   checkDisconnect,
   openLink,
   retryScrobbles,
+  rereadFailed,
 }
 
 /// Aviso persistente de la tarjeta, con su acción opcional.
@@ -231,6 +232,22 @@ class _LinkCardState extends ConsumerState<_LinkCard> {
       _notice = null;
     });
     _loadStatus();
+  }
+
+  /// «Try again» del aviso de lectura (§9.7): relee §2.1 y §2.2 con el aviso en
+  /// «Checking…» y deshabilitado (R1, R7). Las marcas las limpian las lecturas.
+  Future<void> _rereadFailed() async {
+    if (_busy != null) {
+      return;
+    }
+    setState(() => _busy = _Action.rereadFailed);
+    await Future.wait(<Future<void>>[
+      _controller.refresh(),
+      ref.read(lastFmRecentProvider.notifier).load(),
+    ]);
+    if (mounted) {
+      setState(() => _busy = null);
+    }
   }
 
   Future<void> _perform(
@@ -468,14 +485,19 @@ class _LinkCardState extends ConsumerState<_LinkCard> {
         }
       },
     );
-    final bool hasReadFailed = ref.watch(lastFmReadFailedProvider);
+    final bool hasReadFailed =
+        ref.watch(lastFmReadFailedProvider) ||
+        ref.watch(lastFmRecentReadFailedProvider);
+    final bool isRereading = _busy == _Action.rereadFailed;
     final _Notice? readFailedNotice =
         hasReadFailed && _hasLink(status.linkState)
         ? _Notice(
             AppStrings.lastFmStatusReadFailed,
             isError: true,
-            actionLabel: AppStrings.lastFmTryAgain,
-            onAction: () => unawaited(_controller.refresh()),
+            actionLabel: isRereading
+                ? AppStrings.lastFmChecking
+                : AppStrings.lastFmTryAgain,
+            onAction: _busy == null ? _rereadFailed : null,
           )
         : null;
     final _Notice? notice = _noticeLinkState == status.linkState
