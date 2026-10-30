@@ -11,6 +11,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../domain/lastfm.dart';
 import 'auth_repository.dart' show sessionDioProvider;
+import 'catalog_responses.dart' show TrackListItemResponse;
 import 'lastfm_status_response.dart';
 
 /// Códigos de error de §1.2-§1.3 más los de red.
@@ -65,6 +66,50 @@ class LastFmFailure<T> extends LastFmResult<T> {
   final LastFmErrorCode code;
 }
 
+/// Una entrada de `GET …/scrobbles/recent` (M22 §2.2), sin traducir al dominio.
+class RecentScrobbleResponse {
+  const RecentScrobbleResponse({
+    required this.listenId,
+    required this.playedAt,
+    required this.row,
+  });
+
+  final String listenId;
+  final DateTime playedAt;
+  final TrackListItemResponse row;
+}
+
+/// Parsea `{"items": [...]}`. Lanza [FormatException] si no encaja: una fila
+/// rota no se descarta en silencio.
+List<RecentScrobbleResponse> parseRecentScrobbles(Map<String, dynamic> body) {
+  final Object? rawItems = body['items'];
+  if (rawItems is! List<dynamic>) {
+    throw const FormatException('Recent scrobbles: falta items o no es lista');
+  }
+  final List<RecentScrobbleResponse> items = <RecentScrobbleResponse>[];
+  for (final Object? raw in rawItems) {
+    if (raw is! Map<String, dynamic>) {
+      throw const FormatException('Recent scrobbles: entrada que no es objeto');
+    }
+    final Object? listenId = raw['listen_id'];
+    final Object? playedAt = raw['played_at'];
+    final Object? row = raw['row'];
+    if (listenId is! String ||
+        playedAt is! String ||
+        row is! Map<String, dynamic>) {
+      throw const FormatException('Recent scrobbles: entrada incompleta');
+    }
+    items.add(
+      RecentScrobbleResponse(
+        listenId: listenId,
+        playedAt: DateTime.parse(playedAt).toUtc(),
+        row: TrackListItemResponse.fromJson(row),
+      ),
+    );
+  }
+  return items;
+}
+
 abstract class LastFmRepository {
   /// `GET` (§1.1).
   Future<LastFmResult<LastFmStatus>> status({required String baseUrl});
@@ -83,6 +128,12 @@ abstract class LastFmRepository {
 
   /// `POST /scrobbles/retry` (M22 §2.3): responde con el estado de §2.1.
   Future<LastFmResult<LastFmStatus>> retryScrobbles({required String baseUrl});
+
+  /// `GET /scrobbles/recent` (M22 §2.2). Un `404` (servidor anterior a M22) es
+  /// una lista vacía, no un fallo (§2.7).
+  Future<LastFmResult<List<RecentScrobbleResponse>>> recentScrobbles({
+    required String baseUrl,
+  });
 }
 
 class DioLastFmRepository implements LastFmRepository {
@@ -124,6 +175,37 @@ class DioLastFmRepository implements LastFmRepository {
     return _sendStatus(
       () => _dio.post<dynamic>('${_root(baseUrl)}/scrobbles/retry'),
     );
+  }
+
+  @override
+  Future<LastFmResult<List<RecentScrobbleResponse>>> recentScrobbles({
+    required String baseUrl,
+  }) async {
+    try {
+      final Response<dynamic> response = await _dio.get<dynamic>(
+        '${_root(baseUrl)}/scrobbles/recent',
+      );
+      final Object? body = response.data;
+      if (body is! Map<String, dynamic>) {
+        return const LastFmFailure<List<RecentScrobbleResponse>>(
+          LastFmErrorCode.invalidResponse,
+        );
+      }
+      return LastFmSuccess<List<RecentScrobbleResponse>>(
+        parseRecentScrobbles(body),
+      );
+    } on DioException catch (exception) {
+      if (exception.response?.statusCode == 404) {
+        return const LastFmSuccess<List<RecentScrobbleResponse>>(
+          <RecentScrobbleResponse>[],
+        );
+      }
+      return LastFmFailure<List<RecentScrobbleResponse>>(_translate(exception));
+    } on FormatException {
+      return const LastFmFailure<List<RecentScrobbleResponse>>(
+        LastFmErrorCode.invalidResponse,
+      );
+    }
   }
 
   String _root(String baseUrl) {

@@ -1263,7 +1263,8 @@ abstract final class AppStrings {
       'They may already be on Last.fm. Retrying could duplicate them, and '
       "Melora can't remove duplicates.";
   static const String lastFmRetryAnyway = 'Retry anyway';
-  static const String lastFmRetryFailed = "Couldn't retry. Try again.";
+  static const String lastFmRecentTitle = 'Recently scrobbled';
+  static const String lastFmRetryFailed ="Couldn't retry. Try again.";
   static String lastFmRetryQueued(int count) => count == 1
       ? '1 scrobble queued to retry'
       : '$count scrobbles queued to retry';

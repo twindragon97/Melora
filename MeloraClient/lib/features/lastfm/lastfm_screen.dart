@@ -5,8 +5,8 @@
 /// inicia el flujo y refleja el estado que dice el servidor.
 ///
 /// `D-288`: la espera de la autorización vive **en la misma tarjeta**; las
-/// ventajas salen atenuadas con «Coming soon» y «Recently scrobbled» no se
-/// pinta hasta M22.
+/// ventajas salen atenuadas con «Coming soon». «Recently scrobbled» (M22 §9.5)
+/// cuelga de la tarjeta y sólo se pinta con elementos.
 ///
 /// `ui-feedback-guide.md`: cada botón cambia de texto y se deshabilita al
 /// instante (R1, sin doble pulsación); los errores y avisos quedan en la
@@ -28,23 +28,120 @@ import '../../app/theme/app_gradients.dart';
 import '../../app/theme/app_typography.dart';
 import '../../data/api/lastfm_repository.dart';
 import '../../domain/lastfm.dart';
+import '../../domain/track_list.dart' show TrackAction;
 import '../../state/lastfm_controller.dart';
+import '../../state/lastfm_recent_controller.dart';
+import '../../state/playback_controller.dart';
 import '../../ui/melora_sheet.dart';
 import '../../ui/strings/app_strings.dart';
+import '../../ui/track_row.dart';
+import '../detail/detail_scaffold.dart';
 import '../profile/sub_page.dart';
 
 const String _lastFmHomeUrl = 'https://www.last.fm/';
 
-class LastFmScreen extends ConsumerWidget {
+class LastFmScreen extends ConsumerStatefulWidget {
   const LastFmScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<LastFmScreen> createState() => _LastFmScreenState();
+}
+
+class _LastFmScreenState extends ConsumerState<LastFmScreen> {
+  @override
+  void initState() {
+    super.initState();
+    if (_hasLink(ref.read(lastFmControllerProvider).linkState)) {
+      _loadRecent();
+    }
+  }
+
+  /// Fuera de `initState`/`build`: el notifier no se toca durante el montaje.
+  void _loadRecent() {
+    unawaited(
+      Future<void>.microtask(
+        () => ref.read(lastFmRecentProvider.notifier).load(),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final LastFmStatus status = ref.watch(lastFmControllerProvider);
+    // El estado puede llegar después de abrir la pantalla (lectura inicial,
+    // vinculación en vivo): al pasar a tener vínculo se leen las escuchas.
+    ref.listen<LastFmLinkState>(
+      lastFmControllerProvider.select((LastFmStatus s) => s.linkState),
+      (LastFmLinkState? previous, LastFmLinkState next) {
+        if (_hasLink(next) && !_hasLink(previous)) {
+          _loadRecent();
+        }
+      },
+    );
+    final List<RecentScrobble> recent = ref.watch(lastFmRecentProvider);
     return SubPage(
       title: AppStrings.lastFmTitle,
       largeTitle: true,
-      children: <Widget>[_LinkCard(status: status)],
+      children: <Widget>[
+        _LinkCard(status: status),
+        // Oculta sin elementos y mientras carga: ni esqueleto ni vacío (§9.7).
+        if (_hasLink(status.linkState) && recent.isNotEmpty)
+          _RecentlyScrobbled(items: recent),
+      ],
+    );
+  }
+}
+
+/// Las escuchas recientes se ven con `linked` y con `auth_error` (§9.1).
+bool _hasLink(LastFmLinkState? state) =>
+    state == LastFmLinkState.linked || state == LastFmLinkState.authError;
+
+/// «Recently scrobbled» (M:L675, M:L930): rótulo en mayúsculas pequeñas y las
+/// filas de `TrackRow` con "artista · álbum", reproducibles como en History.
+class _RecentlyScrobbled extends ConsumerWidget {
+  const _RecentlyScrobbled({required this.items});
+
+  final List<RecentScrobble> items;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final PlaybackSessionState playback = ref.watch(playbackControllerProvider);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        Semantics(
+          header: true,
+          label: AppStrings.lastFmRecentTitle,
+          excludeSemantics: true,
+          child: Text(
+            AppStrings.lastFmRecentTitle.toUpperCase(),
+            style: AppTypography.fieldLabel.copyWith(
+              fontSize: 12.5,
+              letterSpacing: 1.1,
+              color: AppColors.textMuted,
+            ),
+          ),
+        ),
+        const SizedBox(height: 10),
+        for (final RecentScrobble scrobble in items)
+          TrackRow(
+            key: ValueKey<String>(scrobble.listenId),
+            item: scrobble.item,
+            isNowPlaying: playback.currentTrackId == scrobble.item.track.id,
+            isPlaying: playback.isPlayingTrackId(scrobble.item.track.id),
+            subtitle: scrobble.item.track.artistAndAlbumLabel,
+            onTap: () => handleTrackAction(
+              context,
+              ref,
+              scrobble.item,
+              TrackAction.play,
+            ),
+            onAction: (TrackAction action) =>
+                handleTrackAction(context, ref, scrobble.item, action),
+            onLongPress: () =>
+                showTrackActionSheet(context, ref, scrobble.item),
+          ),
+      ],
     );
   }
 }
