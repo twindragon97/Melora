@@ -616,13 +616,14 @@ class SessionController extends Notifier<SessionState>
           deviceId: await _deviceIdentifier(),
         );
 
+    // CF-8 F2 / CF-9 B-3: ni la respuesta del login, éxito o fallo, ni nada de
+    // lo que sigue es de esta época si `changeServer`/un cierre ocurrió
+    // mientras esperaba: un fallo tardío no debe pisar `disconnected`.
+    if (_sessionEpoch != entryEpoch) {
+      return result;
+    }
     switch (result) {
       case LoginSuccess(:final response):
-        // CF-8 F2: ni la respuesta del login ni nada de lo que sigue es de
-        // esta época si `changeServer`/un cierre ocurrió mientras esperaba.
-        if (_sessionEpoch != entryEpoch) {
-          return result;
-        }
         final ServerInfo connectedServer = server.copyWith(
           serverVersion: _demoServerProductVersion,
         );
@@ -670,6 +671,9 @@ class SessionController extends Notifier<SessionState>
           // Es un intento, no un requisito: si lo que falló fue la red,
           // esto fallará también, y no debe impedir volver al login.
           await _bestEffortLogout(connectedServer.url);
+          if (_sessionEpoch != installedEpoch) {
+            return result;
+          }
           _resetToAuthRequired(errorMessage: AppStrings.loginProfileUnavailable);
           return result;
         }
@@ -678,6 +682,11 @@ class SessionController extends Notifier<SessionState>
           response.refreshToken,
           remember: rememberDevice,
         );
+        // CF-9 M-1: `changeServer` pudo terminar durante la escritura; seguir
+        // escribiría datos de A tras el borrado.
+        if (_sessionEpoch != installedEpoch) {
+          return result;
+        }
         if (rememberDevice && persistResult == TokenStoreWriteResult.saved) {
           await ref.read(tokenStoreProvider).writeResumeInfo(
             SessionResumeInfo(
@@ -687,6 +696,9 @@ class SessionController extends Notifier<SessionState>
               displayName: identified.displayName,
             ),
           );
+          if (_sessionEpoch != installedEpoch) {
+            return result;
+          }
         }
 
         _startFreshArtworkStore();
@@ -1040,8 +1052,10 @@ class SessionController extends Notifier<SessionState>
       // El refresh token de quien salía, en memoria si no recordó el aparato,
       // no es una credencial del servidor al que se vaya a conectar.
       _inMemoryRefreshToken = null;
-      await ref.read(tokenStoreProvider).clearLastServerUrl();
+      // CF-9 B-1: el estado se vacía antes de esperar, para que un `signIn`
+      // que entre durante el borrado caiga en `server == null`.
       state = const SessionState.initial();
+      await ref.read(tokenStoreProvider).clearLastServerUrl();
     } finally {
       ref.read(sessionEndingProvider.notifier).set(isEnding: false);
     }
@@ -1243,6 +1257,7 @@ class SessionController extends Notifier<SessionState>
     }
 
     await connect(resumeInfo.serverUrl);
+    final int handshakeEpoch = _sessionEpoch;
     final ConnectionPhase afterHandshake = state.phase;
     if (afterHandshake != ConnectionPhase.authRequired &&
         afterHandshake != ConnectionPhase.serverOk) {
@@ -1256,11 +1271,17 @@ class SessionController extends Notifier<SessionState>
         .refresh(baseUrl: resumeInfo.serverUrl, refreshToken: refreshToken);
     switch (result) {
       case RefreshSuccess(:final response):
+        // CF-9 M-2: si `changeServer` ocurrió durante el refresco, ni el
+        // almacén ni el estado reciben nada de esta sesión.
+        if (_sessionEpoch != handshakeEpoch) {
+          return;
+        }
         await _persistRefreshToken(response.refreshToken, remember: true);
         // Mismo orden que en `signIn`, y por el mismo motivo: toda petición
         // autenticada necesita que el interceptor encuentre la credencial en
         // el estado. Y aquí empieza la época de esta sesión (CF-6).
         _sessionEpoch++;
+        final int installedEpoch = _sessionEpoch;
         state = state.copyWith(
           tokens: AuthTokens(
             accessToken: response.accessToken,
@@ -1270,6 +1291,9 @@ class SessionController extends Notifier<SessionState>
         );
 
         final User? identified = await _loadBootstrap(resumeInfo.serverUrl);
+        if (_sessionEpoch != installedEpoch) {
+          return;
+        }
         if (identified == null) {
           // §11 P3. La credencial **se conserva**: el refresco funcionó, así
           // que la sesión está viva y lo que ha fallado es otra cosa. Borrarla

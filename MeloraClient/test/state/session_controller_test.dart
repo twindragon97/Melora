@@ -3252,6 +3252,151 @@ void main() {
       expectInitial(c);
     });
 
+    // CF-9 (M-1, M-2, B-1, B-3): los tramos que CF-8 dejó sin comprobar.
+    Future<void> storeResumable(FakeTokenStore store) async {
+      await store.writeRefreshToken('stored-refresh-token');
+      await store.writeResumeInfo(
+        const SessionResumeInfo(
+          serverUrl: _serverUrl,
+          userId: 'user-joel',
+          username: _username,
+          displayName: 'Joel',
+        ),
+      );
+    }
+
+    test('CF-9 M-1: changeServer durante la escritura del refresh token => sin resumeInfo', () async {
+      final _GatedTokenStore store = _GatedTokenStore();
+      final ProviderContainer c = _containerWith(
+        _authRequiredHandler,
+        tokenStore: store,
+      );
+      addTearDown(c.dispose);
+      final SessionController session = c.read(sessionControllerProvider.notifier);
+      await session.connect(_serverUrl);
+      store.holdRefreshWrite = true;
+
+      final Future<void> signingIn = signInWith(c, remember: true);
+      await store.refreshWriteEntered.future;
+      await session.changeServer();
+      store.refreshWriteGate.complete();
+      await signingIn;
+
+      expect(store.resumeInfo, isNull);
+      expectInitial(c);
+    });
+
+    test('CF-9 M-2: resume con refresco pendiente + changeServer => almacen vacio y sin tokens', () async {
+      final Completer<void> entered = Completer<void>();
+      final Completer<void> gate = Completer<void>();
+      final FakeTokenStore store = FakeTokenStore();
+      await storeResumable(store);
+      final ProviderContainer c = _containerWith(
+        _authRequiredHandler,
+        tokenStore: store,
+        refreshHandler: ({required String baseUrl, required String refreshToken}) async {
+          entered.complete();
+          await gate.future;
+          return RefreshSuccess(_refreshResponseFor('late-access', 'late-refresh'));
+        },
+      );
+      addTearDown(c.dispose);
+      final SessionController session = c.read(sessionControllerProvider.notifier);
+
+      final Future<void> resuming = session.resume();
+      await entered.future;
+      await session.changeServer();
+      gate.complete();
+      await resuming;
+
+      expect(store.hasRefreshToken, isFalse);
+      expect(store.resumeInfo, isNull);
+      expect(c.read(sessionControllerProvider).tokens, isNull);
+    });
+
+    test('CF-9 M-2: resume con bootstrap pendiente + changeServer => no queda authenticated', () async {
+      final Completer<void> entered = Completer<void>();
+      final Completer<void> gate = Completer<void>();
+      final FakeTokenStore store = FakeTokenStore();
+      await storeResumable(store);
+      final ProviderContainer c = _containerWith(
+        _authRequiredHandler,
+        tokenStore: store,
+        refreshHandler: ({required String baseUrl, required String refreshToken}) async =>
+            RefreshSuccess(_refreshResponseFor('resumed-access', 'rotated-refresh')),
+        bootstrapHandler: ({required String baseUrl}) async {
+          entered.complete();
+          await gate.future;
+          return BootstrapSuccess(buildBootstrapResponse());
+        },
+      );
+      addTearDown(c.dispose);
+      final SessionController session = c.read(sessionControllerProvider.notifier);
+
+      final Future<void> resuming = session.resume();
+      await entered.future;
+      await session.changeServer();
+      gate.complete();
+      await resuming;
+
+      expectInitial(c);
+    });
+
+    test('CF-9 B-1: signIn que entra durante clearLastServerUrl => no instala nada', () async {
+      final _GatedTokenStore store = _GatedTokenStore();
+      final ProviderContainer c = _containerWith(
+        _authRequiredHandler,
+        tokenStore: store,
+      );
+      addTearDown(c.dispose);
+      final SessionController session = c.read(sessionControllerProvider.notifier);
+      await session.connect(_serverUrl);
+      store.holdClearLastServerUrl = true;
+
+      final Future<void> changing = session.changeServer();
+      await store.clearLastServerUrlEntered.future;
+      await signInWith(c, remember: true);
+
+      expect(store.hasRefreshToken, isFalse);
+      expect(c.read(sessionControllerProvider).phase, isNot(ConnectionPhase.authenticated));
+      expect(c.read(sessionControllerProvider).tokens, isNull);
+
+      store.clearLastServerUrlGate.complete();
+      await changing;
+      expectInitial(c);
+    });
+
+    test('CF-9 B-3: un fallo tardio de signIn no pisa disconnected', () async {
+      final Completer<void> gate = Completer<void>();
+      final ProviderContainer c = _containerWith(
+        _authRequiredHandler,
+        loginHandler: ({
+          required String baseUrl,
+          required String username,
+          required String password,
+          required bool rememberDevice,
+          String? deviceName,
+          String? platform,
+          String? deviceId,
+        }) async {
+          await gate.future;
+          return const LoginInvalidCredentials();
+        },
+      );
+      addTearDown(c.dispose);
+      final SessionController session = c.read(sessionControllerProvider.notifier);
+      await session.connect(_serverUrl);
+
+      final Future<void> signingIn = signInWith(c, remember: false);
+      await settle();
+      await session.changeServer();
+      gate.complete();
+      await signingIn;
+
+      expectInitial(c);
+      expect(c.read(sessionControllerProvider).errorMessage, isNull);
+    });
+
     test('mismo usuario: signIn, resume y refreshActiveSessions siguen igual', () async {
       final FakeTokenStore store = FakeTokenStore();
       final ProviderContainer c = _containerWith(
@@ -3482,4 +3627,34 @@ void main() {
       expect(restarted.read(sessionControllerProvider).phase, ConnectionPhase.authenticated);
     });
   });
+}
+
+/// `FakeTokenStore` con dos esperas retenibles (CF-9): la escritura del refresh
+/// token y el borrado de la dirección. Cada una avisa al entrar.
+class _GatedTokenStore extends FakeTokenStore {
+  bool holdRefreshWrite = false;
+  final Completer<void> refreshWriteEntered = Completer<void>();
+  final Completer<void> refreshWriteGate = Completer<void>();
+
+  bool holdClearLastServerUrl = false;
+  final Completer<void> clearLastServerUrlEntered = Completer<void>();
+  final Completer<void> clearLastServerUrlGate = Completer<void>();
+
+  @override
+  Future<TokenStoreWriteResult> writeRefreshToken(String refreshToken) async {
+    if (holdRefreshWrite) {
+      refreshWriteEntered.complete();
+      await refreshWriteGate.future;
+    }
+    return super.writeRefreshToken(refreshToken);
+  }
+
+  @override
+  Future<void> clearLastServerUrl() async {
+    if (holdClearLastServerUrl) {
+      clearLastServerUrlEntered.complete();
+      await clearLastServerUrlGate.future;
+    }
+    return super.clearLastServerUrl();
+  }
 }
