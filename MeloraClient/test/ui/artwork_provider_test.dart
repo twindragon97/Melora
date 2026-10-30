@@ -451,7 +451,10 @@ void main() {
       ];
       await Future<void>.delayed(const Duration(milliseconds: 200));
       expect(gates, hasLength(2));
-      while (gates.any((Completer<void> g) => !g.isCompleted)) {
+      // Hasta las 4: con la máquina cargada, la siguiente petición puede tardar
+      // más que esta espera, y su puerta se quedaría sin abrir para siempre.
+      while (gates.length < 4 ||
+          gates.any((Completer<void> g) => !g.isCompleted)) {
         for (final Completer<void> g in List<Completer<void>>.of(gates)) {
           if (!g.isCompleted) g.complete();
         }
