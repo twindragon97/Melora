@@ -228,5 +228,26 @@ void main() {
       expect(find.text(AppStrings.accountSignOutAllFailed), findsOneWidget);
       expect(find.text(AppStrings.accountSignOutAll), findsOneWidget);
     });
+
+    testWidgets('CF-14: si algo lanza, el control no se queda ocupado', (
+      WidgetTester tester,
+    ) async {
+      final (_HangingSession session, _) = await _pump(
+        tester,
+        const SettingsSectionScreen(section: 'account'),
+        MeloraShell.mobile,
+      );
+
+      await _tapText(tester, AppStrings.accountSignOutAll);
+      await tester.pump();
+      expect(find.text(AppStrings.accountSigningOutAll), findsOneWidget);
+      session.revokeGate.completeError(StateError('boom'));
+      await tester.pumpAndSettle();
+
+      expect(find.text(_loginMarker), findsNothing);
+      expect(find.text(AppStrings.accountSigningOutAll), findsNothing);
+      expect(find.text(AppStrings.accountSignOutAllFailed), findsOneWidget);
+      expect(find.text(AppStrings.accountSignOutAll), findsOneWidget);
+    });
   });
 }

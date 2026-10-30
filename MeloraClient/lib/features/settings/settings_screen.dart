@@ -109,9 +109,12 @@ class SettingsScreen extends ConsumerWidget {
               ref
                   .read(toastControllerProvider.notifier)
                   .show(AppStrings.settingsSigningOut);
-              await ref.read(sessionControllerProvider.notifier).signOut();
-              if (context.mounted) {
-                context.go(Routes.login);
+              try {
+                await ref.read(sessionControllerProvider.notifier).signOut();
+              } finally {
+                if (context.mounted) {
+                  context.go(Routes.login);
+                }
               }
             },
           ),
@@ -343,7 +346,19 @@ class _AccountViewState extends ConsumerState<_AccountView> {
       _signingOutAll = true;
       _signOutAllFailed = false;
     });
-    final bool signedOut = await controller.revokeAllSessions();
+    final bool signedOut;
+    try {
+      signedOut = await controller.revokeAllSessions();
+    } catch (_) {
+      // Un fallo inesperado no puede dejar el control ocupado para siempre.
+      if (mounted) {
+        setState(() {
+          _signingOutAll = false;
+          _signOutAllFailed = true;
+        });
+      }
+      return;
+    }
     if (!mounted) {
       return;
     }

@@ -172,9 +172,12 @@ class DesktopSettingsScreen extends ConsumerWidget {
                 ref
                     .read(toastControllerProvider.notifier)
                     .show(AppStrings.settingsSigningOut);
-                await ref.read(sessionControllerProvider.notifier).signOut();
-                if (context.mounted) {
-                  context.go(Routes.login);
+                try {
+                  await ref.read(sessionControllerProvider.notifier).signOut();
+                } finally {
+                  if (context.mounted) {
+                    context.go(Routes.login);
+                  }
                 }
               },
             ),

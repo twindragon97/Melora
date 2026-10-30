@@ -212,10 +212,12 @@ const Duration _logoutTimeout = Duration(seconds: 2);
 /// opción de ignorar certificados ni de continuar de todos modos.
 class SessionController extends Notifier<SessionState>
     implements SessionAuthenticator {
-  /// El refresh token cuando "Remember this device" **no** está marcado
-  /// (`docs/specifications/m4-sessions.md` §8.3): vive solo aquí, nunca en
-  /// `SessionState` -- para que ni `toString()` ni `==` puedan volcarlo -- y
-  /// se pierde al cerrar la app, como pide la especificación.
+  /// El refresh token de la sesión viva, con o sin "Remember this device"
+  /// (`docs/specifications/m4-sessions.md` §8.3): sin "recordar" vive solo aquí
+  /// y se pierde al cerrar la app; con "recordar" también está en el almacén,
+  /// pero la memoria manda (el almacén puede estar caído o con la escritura en
+  /// vuelo). Nunca en `SessionState` -- para que ni `toString()` ni `==`
+  /// puedan volcarlo.
   String? _inMemoryRefreshToken;
 
   /// Sube cada vez que se borra el estado de quien estaba dentro (cierre de
@@ -300,6 +302,8 @@ class SessionController extends Notifier<SessionState>
     if (inMemory != null) {
       return inMemory;
     }
+    // Defensa: con tokens puestos la memoria ya suele tener el token; esta
+    // rama solo se alcanza si se vació y el almacén conserva la credencial.
     if (state.rememberDevice) {
       return ref.read(tokenStoreProvider).readRefreshToken();
     }
@@ -315,6 +319,11 @@ class SessionController extends Notifier<SessionState>
         sessionId: tokens.sessionId,
       ),
     );
+    // CF-14: con el cierre en curso el almacen ya esta borrandose o borrado; un
+    // refresco que vuelve ahora lo reescribiria con la credencial que sale.
+    if (ref.read(sessionEndingProvider)) {
+      return;
+    }
     await _persistRefreshToken(tokens.refreshToken, remember: state.rememberDevice);
   }
 
@@ -1448,27 +1457,47 @@ class SessionController extends Notifier<SessionState>
   /// y no hay nada que avisar.
   Future<bool> revokeAllSessions() {
     final Future<bool>? running = _revokeAllInFlight;
-    if (running != null) {
+    // CF-14: otra época es otra sesión; B no se une a la petición de A.
+    if (running != null && _revokeAllInFlightEpoch == _sessionEpoch) {
       return running;
     }
-    final Future<bool> started = _revokeAll().whenComplete(() {
-      _revokeAllInFlight = null;
+    late final Future<bool> started;
+    started = _revokeAll().whenComplete(() {
+      if (identical(_revokeAllInFlight, started)) {
+        _revokeAllInFlight = null;
+      }
     });
     _revokeAllInFlight = started;
+    _revokeAllInFlightEpoch = _sessionEpoch;
     return started;
   }
 
   Future<bool>? _revokeAllInFlight;
+  int _revokeAllInFlightEpoch = 0;
 
   Future<bool> _revokeAll() async {
     final String? departingUserId = state.user?.id;
     final ServerInfo? server = state.server;
+    final int entryEpoch = _sessionEpoch;
     if (server != null) {
       final RevokeSessionsResult result = await ref
           .read(authRepositoryProvider)
           .revokeSessions(baseUrl: server.url, scope: SessionRevokeScope.all);
       if (result is! RevokeSessionsSuccess) {
-        return state.phase != ConnectionPhase.authenticated;
+        if (state.phase != ConnectionPhase.authenticated) {
+          // 401 de sesion muerta: `onSessionEnded` ya borro la credencial (y
+          // subio la epoca, por eso este caso se resuelve antes de mirarla),
+          // pero la hoja prometio borrar tambien los datos del aparato.
+          await _forgetUserDeviceData(departingUserId);
+          return true;
+        }
+        return false;
+      }
+      // CF-14: si la sesion cambio mientras el servidor contestaba (volvio
+      // atras, salio, entro otro usuario), esta respuesta es de otra sesion y
+      // no puede borrar el almacen ni los datos del que esta dentro ahora.
+      if (_sessionEpoch != entryEpoch) {
+        return false;
       }
     }
     final TokenStoreClearResult cleared = await _clearStoredCredentials();
@@ -1564,7 +1593,8 @@ class SessionController extends Notifier<SessionState>
       case RefreshSuccess(:final response):
         await _persistRefreshToken(response.refreshToken, remember: true);
         // CF-10: `changeServer` pudo terminar durante la escritura.
-        if (_sessionEpoch != handshakeEpoch) {
+        if (_sessionEpoch != handshakeEpoch ||
+            _connectAttempt != attemptAfterHandshake) {
           _closeOrphanSession(resumeInfo.serverUrl, response.accessToken);
           return;
         }
@@ -1579,9 +1609,9 @@ class SessionController extends Notifier<SessionState>
             expiresIn: Duration(seconds: response.expiresInSeconds),
             sessionId: response.sessionId,
           ),
-          // B6: el token nuevo ya está guardado; una rotación durante el
-          // bootstrap debe leerse del almacén, no de un estado que dice
-          // "no recordar".
+          // B6: el token nuevo ya está guardado y `rememberDevice` dice que
+          // se recuerda; la memoria sigue mandando en `currentRefreshToken`
+          // y el almacén es la reserva si ésta se vacía.
           rememberDevice: true,
         );
 
@@ -1595,6 +1625,8 @@ class SessionController extends Notifier<SessionState>
           // aquí convertiría un tropiezo del servidor en tener que escribir
           // la contraseña otra vez.
           // `copyWith(tokens: null)` no borra (`??`): estado completo.
+          // Sin tokens ni "recordar", el token en memoria ya no sirve a nadie.
+          _inMemoryRefreshToken = null;
           state = SessionState(
             phase: state.phase,
             server: state.server,
