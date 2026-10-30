@@ -184,7 +184,12 @@ from melora.media.servable_audio import DEFAULT_MEDIA_ROOT, ServableAudioReader
 from melora.media.session_liveness import MediaSessionLiveness
 from melora.media.artwork_states import ArtworkStates
 from melora.media.playable_assets import PlayableAssets
-from melora.platform.config import load_lastfm_credentials, load_public_url
+from melora.platform.config import (
+    load_lastfm_credentials,
+    load_now_playing_max_threads,
+    load_public_url,
+)
+from melora.interfaces.http.routes.now_playing import NowPlayingService, build_now_playing_router
 from melora.lastfm.gate_store import build_gate
 from melora.lastfm.link_service import LastFmLinkService, lastfm_server_features
 from melora.lastfm.link_notify import build_link_announcer
@@ -494,10 +499,14 @@ async def _close_services_on_shutdown(app: FastAPI) -> AsyncIterator[None]:
         )
         await _close_quietly("el cliente de imágenes", image_fetcher)
         await _close_quietly("los derivados de carátulas", derivatives)
-        lastfm_link_service = getattr(app.state, "lastfm_link_service", None)
-        if lastfm_link_service is not None:
+        for lastfm_service in (
+            getattr(app.state, "now_playing_service", None),
+            getattr(app.state, "lastfm_link_service", None),
+        ):
+            if lastfm_service is None:
+                continue
             try:
-                lastfm_link_service.shutdown()
+                lastfm_service.shutdown()
             except Exception as exc:
                 logging.getLogger(__name__).error(
                     "No se pudo apagar el ejecutor de Last.fm al apagar (%s).", type(exc).__name__
@@ -727,6 +736,16 @@ def create_app(
         )
     )
     app.include_router(build_lastfm_callback_router(app.state.lastfm_link_service))
+    # M22 S10: "ahora suena" sale de `api` con hilos propios y acotados (D-293.2).
+    app.state.now_playing_service = NowPlayingService(
+        app_engine,
+        keyring_provider,
+        load_lastfm_credentials,
+        lambda credentials: LastFmClient(credentials, lastfm_http_client, load_public_url()),
+        app.state.lastfm_gate,
+        load_now_playing_max_threads(),
+    )
+    app.include_router(build_now_playing_router(app.state.now_playing_service))
     artwork_backfill_queue = ArtworkBackfillQueue()
     # Del proceso: los comparten la espera acotada de §1.9, el paso 1 y el paso 2.
     app.state.image_fetcher = ImageFetcher()

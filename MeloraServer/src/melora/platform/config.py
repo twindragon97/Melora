@@ -1710,6 +1710,15 @@ def load_scrobble_terminal_retention_days() -> int:
     return _bounded_int_env(SCROBBLE_TERMINAL_RETENTION_DAYS_ENV, 14, (1, 365))
 
 
+NOW_PLAYING_MAX_THREADS_ENV = f"{_ENV_PREFIX}NOW_PLAYING_MAX_THREADS"
+
+
+def load_now_playing_max_threads() -> int:
+    """Hilos de `api` para "ahora suena" a Last.fm; con todos ocupados se descarta (defecto 4, M22 S10)."""
+    load_dotenv_into_environ()
+    return _bounded_int_env(NOW_PLAYING_MAX_THREADS_ENV, 4, (1, 32))
+
+
 def load_scrobble_max_attempts() -> int:
     """Intentos de envío de un scrobble antes de `retries_exhausted` (defecto 10, D-293.6)."""
     load_dotenv_into_environ()
