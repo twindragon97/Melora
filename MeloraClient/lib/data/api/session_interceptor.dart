@@ -181,6 +181,19 @@ class SessionInterceptor extends Interceptor {
     if (epoch != null) {
       options.extra.putIfAbsent(_sessionEpochKey, epoch);
     }
+    // Sólo puede fallar en el reintento de `onError`: entre su comprobación y
+    // este paso la sesión pudo cambiar, y una petición nueva siempre estampa la
+    // época actual. Sin la URL en el mensaje: la de una carátula lleva ticket.
+    if (!_isCurrentEpoch(options)) {
+      handler.reject(
+        DioException(
+          requestOptions: options,
+          type: DioExceptionType.cancel,
+          message: 'La sesión cambió antes de reintentar esta petición.',
+        ),
+      );
+      return;
+    }
     final Object? stamped = options.extra[_sessionEpochKey];
     final int requestEpoch = stamped is int ? stamped : _currentEpoch();
     final Future<RefreshResult>? inFlight = _refreshInFlight;
