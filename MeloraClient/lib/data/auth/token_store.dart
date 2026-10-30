@@ -404,6 +404,10 @@ class PlaylistViewSortStore {
   Future<void> write(String userId, String json) => _storage
       .write(key: playlistViewSortStoreKey(userId), value: json)
       .timeout(_operationTimeout);
+
+  Future<void> delete(String userId) => _storage
+      .delete(key: playlistViewSortStoreKey(userId))
+      .timeout(_operationTimeout);
 }
 
 final Provider<PlaylistViewSortStore> playlistViewSortStoreProvider =
@@ -439,6 +443,10 @@ class LikedViewSortStore {
   Future<void> write(String userId, String json) => _storage
       .write(key: likedViewSortStoreKey(userId), value: json)
       .timeout(_operationTimeout);
+
+  Future<void> delete(String userId) => _storage
+      .delete(key: likedViewSortStoreKey(userId))
+      .timeout(_operationTimeout);
 }
 
 final Provider<LikedViewSortStore> likedViewSortStoreProvider =
@@ -472,6 +480,10 @@ class SavedAlbumsViewStore {
 
   Future<void> write(String userId, String json) => _storage
       .write(key: savedAlbumsViewStoreKey(userId), value: json)
+      .timeout(_operationTimeout);
+
+  Future<void> delete(String userId) => _storage
+      .delete(key: savedAlbumsViewStoreKey(userId))
       .timeout(_operationTimeout);
 }
 
@@ -507,6 +519,10 @@ class FollowedArtistsViewStore {
 
   Future<void> write(String userId, String json) => _storage
       .write(key: followedArtistsViewStoreKey(userId), value: json)
+      .timeout(_operationTimeout);
+
+  Future<void> delete(String userId) => _storage
+      .delete(key: followedArtistsViewStoreKey(userId))
       .timeout(_operationTimeout);
 }
 

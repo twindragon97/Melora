@@ -409,17 +409,31 @@ void main() {
     expect(await stored('user-a'), isEmpty);
   });
 
-  test('cierra sesión: la cola se vacía en memoria y en disco', () async {
+  test(
+    'quedarse sin sesión vacía la memoria pero conserva el disco (D-301)',
+    () async {
+      repo.script.add(_retry);
+      outbox().enqueue(listen(1));
+      await settle();
+      expect(await stored('user-a'), isNotEmpty);
+
+      (container.read(sessionControllerProvider.notifier) as _FakeSession)
+          .signInAs(null);
+      await settle();
+
+      expect(outbox().pendingCount, 0);
+      expect(await stored('user-a'), <String>['listen-1']);
+    },
+  );
+
+  test('forgetStored borra la cola de ese usuario en disco', () async {
     repo.script.add(_retry);
     outbox().enqueue(listen(1));
     await settle();
     expect(await stored('user-a'), isNotEmpty);
 
-    (container.read(sessionControllerProvider.notifier) as _FakeSession)
-        .signInAs(null);
-    await settle();
+    await outbox().forgetStored('user-a');
 
-    expect(outbox().pendingCount, 0);
     expect(await stored('user-a'), isEmpty);
   });
 

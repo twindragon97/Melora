@@ -7,6 +7,7 @@ library;
 
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter/painting.dart' show PaintingBinding;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -31,6 +32,7 @@ import '../domain/semver.dart';
 import '../domain/session.dart';
 import '../domain/user.dart';
 import '../mock/mock_users.dart' as mock_users;
+import 'listen_outbox.dart' show listenOutboxProvider;
 import '../ui/strings/app_strings.dart';
 import 'artwork_providers.dart';
 import 'artwork_realtime_sync.dart';
@@ -1054,6 +1056,8 @@ class SessionController extends Notifier<SessionState>
   /// debe bloquear salir), completa el cierre en el cliente: borra la
   /// credencial persistida y vuelve a `authRequired`.
   Future<void> signOut() async {
+    // Antes de limpiar el estado: después `state.user` ya es `null`.
+    final String? departingUserId = state.user?.id;
     final ServerInfo? server = state.server;
     if (server != null && state.tokens != null) {
       try {
@@ -1068,7 +1072,42 @@ class SessionController extends Notifier<SessionState>
     final TokenStoreClearResult cleared = await _clearStoredCredentials();
     _inMemoryRefreshToken = null;
     _resetToAuthRequired(forgetFailed: cleared == TokenStoreClearResult.retained);
+    await _forgetUserDeviceData(departingUserId);
     await _sweepArtworkDisk();
+  }
+
+  /// D-301: al cerrar sesión o cambiar de servidor por acción del usuario se
+  /// borran del aparato las escuchas sin enviar y las preferencias de vista de
+  /// [userId], el usuario que sale. Se llama **después** de bajar el estado, para
+  /// que la cola ya haya dejado de ser de ese usuario y una escritura en vuelo
+  /// no la reescriba. Un fallo no impide salir ni activa `forgetFailed`, que es
+  /// de la credencial; se registra sólo el tipo.
+  Future<void> _forgetUserDeviceData(String? userId) async {
+    if (userId == null) {
+      return;
+    }
+    final Map<String, Future<void> Function()> deletions =
+        <String, Future<void> Function()>{
+          'listens': () =>
+              ref.container.read(listenOutboxProvider.notifier).forgetStored(userId),
+          'playlist view': () =>
+              ref.read(playlistViewSortStoreProvider).delete(userId),
+          'liked view': () => ref.read(likedViewSortStoreProvider).delete(userId),
+          'albums view': () =>
+              ref.read(savedAlbumsViewStoreProvider).delete(userId),
+          'artists view': () =>
+              ref.read(followedArtistsViewStoreProvider).delete(userId),
+        };
+    for (final MapEntry<String, Future<void> Function()> deletion
+        in deletions.entries) {
+      try {
+        await deletion.value();
+      } catch (error) {
+        debugPrint(
+          'session: could not clear ${deletion.key} (${error.runtimeType})',
+        );
+      }
+    }
   }
 
   /// Borra la credencial persistida y la caché de carátulas en disco (D-249).
@@ -1139,6 +1178,7 @@ class SessionController extends Notifier<SessionState>
   /// persistida y `SessionResumeInfo`, y olvida la dirección (D-97). El
   /// identificador del aparato **no** se borra.
   Future<void> changeServer() async {
+    final String? departingUserId = state.user?.id;
     final ServerInfo? server = state.server;
     if (server != null && state.tokens != null) {
       // Antes de limpiar nada: el `Bearer` que sale es el de la sesión que acaba.
@@ -1172,6 +1212,7 @@ class SessionController extends Notifier<SessionState>
     } finally {
       ref.read(sessionEndingProvider.notifier).set(isEnding: false);
     }
+    await _forgetUserDeviceData(departingUserId);
     await _sweepArtworkDisk();
   }
 
@@ -1339,6 +1380,7 @@ class SessionController extends Notifier<SessionState>
   /// "Sign out everywhere". Tras esto el portador queda fuera en el
   /// servidor; el cliente completa borrando la credencial local.
   Future<void> revokeAllSessions() async {
+    final String? departingUserId = state.user?.id;
     final ServerInfo? server = state.server;
     if (server != null) {
       await ref
@@ -1348,6 +1390,7 @@ class SessionController extends Notifier<SessionState>
     final TokenStoreClearResult cleared = await _clearStoredCredentials();
     _inMemoryRefreshToken = null;
     _resetToAuthRequired(forgetFailed: cleared == TokenStoreClearResult.retained);
+    await _forgetUserDeviceData(departingUserId);
     await _sweepArtworkDisk();
   }
 

@@ -284,9 +284,49 @@ ProviderContainer _containerWith(
         ),
       ),
       if (tokenStore != null) tokenStoreProvider.overrideWithValue(tokenStore),
+      // D-301: salir borra estas claves. Sin plugin, la llamada al canal no se
+      // resuelve dentro de `testWidgets` (reloj falso) y el cierre no termina.
+      listenOutboxStoreProvider.overrideWithValue(_InertListenOutboxStore()),
+      playlistViewSortStoreProvider.overrideWithValue(_InertPlaylistViewStore()),
+      likedViewSortStoreProvider.overrideWithValue(_InertLikedViewStore()),
+      savedAlbumsViewStoreProvider.overrideWithValue(_InertAlbumsViewStore()),
+      followedArtistsViewStoreProvider.overrideWithValue(
+        _InertArtistsViewStore(),
+      ),
       ...extraOverrides,
     ],
   );
+}
+
+class _InertListenOutboxStore extends ListenOutboxStore {
+  @override
+  Future<String?> readListenOutbox(String userId) async => null;
+
+  @override
+  Future<void> writeListenOutbox(String userId, String json) async {}
+
+  @override
+  Future<void> deleteListenOutbox(String userId) async {}
+}
+
+class _InertPlaylistViewStore extends PlaylistViewSortStore {
+  @override
+  Future<void> delete(String userId) async {}
+}
+
+class _InertLikedViewStore extends LikedViewSortStore {
+  @override
+  Future<void> delete(String userId) async {}
+}
+
+class _InertAlbumsViewStore extends SavedAlbumsViewStore {
+  @override
+  Future<void> delete(String userId) async {}
+}
+
+class _InertArtistsViewStore extends FollowedArtistsViewStore {
+  @override
+  Future<void> delete(String userId) async {}
 }
 
 /// `TokenStore` cuyo `clear()` espera a [release]: congela el cierre de sesión

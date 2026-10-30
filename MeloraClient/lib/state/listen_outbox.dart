@@ -151,12 +151,11 @@ class ListenOutbox extends Notifier<void> {
         final String? nextOwner = next.$1;
         if (previousOwner != nextOwner) {
           _resetMemory();
-          // Quien estaba dentro salió (cierre de sesión o sesión muerta) o lo
-          // sustituyó otro: su cola no puede sobrevivir en el dispositivo
-          // (§2.3.3, mismo motivo que `_clearUserScopedState`). Se detecta aquí
-          // y no con una llamada desde `SessionController`, porque esta cola ya
-          // depende de la sesión y la sesión no puede leerla.
-          if (previousOwner != null) {
+          // Sólo si lo sustituye otro usuario sin pasar por «sin sesión». Quedarse
+          // sin usuario NO borra (D-301): una sesión terminada por el servidor no
+          // la pidió el usuario y puede volver a entrar. El cierre pedido por el
+          // usuario borra con [forgetStored], llamado desde `SessionController`.
+          if (previousOwner != null && nextOwner != null) {
             unawaited(_deleteStored(previousOwner));
           }
         }
@@ -180,6 +179,14 @@ class ListenOutbox extends Notifier<void> {
       ),
     );
   }
+
+  /// Borra del aparato la cola de [userId] (D-301: cerrar sesión o cambiar de
+  /// servidor por acción del usuario). Se llama con el usuario ya fuera de la
+  /// sesión, así que [_resetMemory] dejó obsoleta cualquier operación en vuelo y
+  /// ninguna reescribe la cola tras el borrado. **No** va en la cadena
+  /// [_serial]: un envío colgado esperando a un servidor caído retrasaría el
+  /// cierre de sesión hasta que acabara. Nunca lanza.
+  Future<void> forgetStored(String userId) => _deleteStored(userId);
 
   /// Intenta enviar todo lo pendiente del usuario de la sesión actual.
   Future<void> flush() => _serial(_flushOperation);
