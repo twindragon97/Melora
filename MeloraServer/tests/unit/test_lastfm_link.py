@@ -494,6 +494,20 @@ async def test_confirmar_con_fallo_terminal_deja_not_linked_con_el_motivo(kind, 
     assert world.changes == [(_USER, "failed")]
 
 
+@pytest.mark.parametrize("code", [2, 3, 5, 6, 7, 27])
+async def test_error_permanente_cierra_el_pendiente_sin_aplazar_y_registra_el_codigo(
+    code, caplog
+) -> None:
+    world = _World()
+    _store_pending_live(world)
+    world.gateway.session_error = LastFmError(LastFmErrorKind.PERMANENT, code)
+    with caplog.at_level("WARNING"):
+        body = (await _confirm(world)).json()
+    assert body["state"] == "not_linked" and body["last_failure"] == "provider_error"
+    assert world.store.postponed == []
+    assert f"code={code}" in caplog.text
+
+
 async def test_confirmar_con_last_fm_caido_es_502_y_conserva_el_pendiente() -> None:
     world = _World()
     _store_pending_live(world)

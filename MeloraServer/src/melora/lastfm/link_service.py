@@ -298,7 +298,9 @@ class LastFmLinkService:
         if error.kind is LastFmErrorKind.TOKEN_INVALID:
             await turn.fail(LastFmPendingOutcome.REJECTED)
             return HINT_FAILED
-        # INSTANCE_REJECTED: `UNAVAILABLE` no llega aquí, lo trata el llamador.
+        if error.kind is LastFmErrorKind.PERMANENT:
+            logger.warning("lastfm.link.permanent_error code=%s", error.code)
+        # INSTANCE_REJECTED y PERMANENT: `UNAVAILABLE` no llega aquí, lo trata el llamador.
         await turn.fail(LastFmPendingOutcome.PROVIDER_ERROR)
         return HINT_FAILED
 

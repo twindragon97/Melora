@@ -47,16 +47,25 @@ CALLBACK_PATH = "/api/v1/integrations/lastfm/callback"
 _UNSIGNED_PARAMS = frozenset({"format", "callback"})
 
 _NOT_YET_AUTHORIZED = frozenset({14})
-# 4 autenticación fallida, 9 sesión inválida, 15 token caducado.
+# 4 autenticación fallida, 9 sesión inválida, 15 token caducado. El 15 es contradictorio en la
+# documentación oficial: «not available for streaming» en /api/errorcodes, «token has expired» en
+# auth.getSession; aquí se sigue la de auth.getSession.
 _TOKEN_INVALID = frozenset({4, 9, 15})
+# Con auth.getToken no hay token que invalidar: un 4 ahí es la clave de la instancia.
+_INSTANCE_REJECTED_BY_METHOD = {"auth.getToken": frozenset({4})}
 # 10 clave inválida, 13 firma inválida, 26 clave suspendida: fallo de la instancia.
 _INSTANCE_REJECTED = frozenset({10, 13, 26})
+# 2 servicio inválido, 3 método inválido, 5 formato inválido, 6 parámetros inválidos, 7 recurso
+# inválido, 27 API retirada: reintentar no los arregla, así que no se aplazan.
+_PERMANENT = frozenset({2, 3, 5, 6, 7, 27})
+USER_AGENT = "Melora-Server (self-hosted music server)"
 
 
 class LastFmErrorKind(StrEnum):
     NOT_YET_AUTHORIZED = "not_yet_authorized"
     TOKEN_INVALID = "token_invalid"
     INSTANCE_REJECTED = "instance_rejected"
+    PERMANENT = "permanent"
     UNAVAILABLE = "unavailable"
 
 
@@ -77,7 +86,10 @@ class LastFmSession:
 
 
 def build_lastfm_http_client() -> httpx.Client:
-    return httpx.Client(timeout=REQUEST_TIMEOUT, follow_redirects=False)
+    # Last.fm pide un User-Agent identificable en todas las peticiones.
+    return httpx.Client(
+        timeout=REQUEST_TIMEOUT, follow_redirects=False, headers={"User-Agent": USER_AGENT}
+    )
 
 
 def sign_params(params: dict[str, str], shared_secret: str) -> str:
@@ -146,7 +158,7 @@ class LastFmClient:
             body = json.loads(raw)
         except ValueError:
             body = None
-        return _checked_body(status_code, body)
+        return _checked_body(method, status_code, body)
 
 
 def _read_within_deadline(chunks_in: Iterator[bytes], deadline: float) -> bytes:
@@ -162,18 +174,24 @@ def _read_within_deadline(chunks_in: Iterator[bytes], deadline: float) -> bytes:
     return b"".join(chunks)
 
 
-def _checked_body(status_code: int, body: object) -> dict[str, object]:
+def _checked_body(method: str, status_code: int, body: object) -> dict[str, object]:
+    # Last.fm contesta los errores con HTTP 400 y cuerpo JSON: se decide por el código, no por el
+    # estado. Un no 200 sin código legible puede ser una caída y sigue siendo UNAVAILABLE.
     if isinstance(body, dict) and "error" in body:
-        raise _error_from_code(body["error"])
+        raise _error_from_code(method, body["error"])
     if status_code != 200 or not isinstance(body, dict):
         raise LastFmError(LastFmErrorKind.UNAVAILABLE)
     return body
 
 
-def _error_from_code(raw_code: object) -> LastFmError:
+def _error_from_code(method: str, raw_code: object) -> LastFmError:
     code = raw_code if isinstance(raw_code, int) and not isinstance(raw_code, bool) else None
     if code in _NOT_YET_AUTHORIZED:
         return LastFmError(LastFmErrorKind.NOT_YET_AUTHORIZED, code)
+    if code in _INSTANCE_REJECTED_BY_METHOD.get(method, frozenset()):
+        return LastFmError(LastFmErrorKind.INSTANCE_REJECTED, code)
+    if code in _PERMANENT:
+        return LastFmError(LastFmErrorKind.PERMANENT, code)
     if code in _TOKEN_INVALID:
         return LastFmError(LastFmErrorKind.TOKEN_INVALID, code)
     if code in _INSTANCE_REJECTED:

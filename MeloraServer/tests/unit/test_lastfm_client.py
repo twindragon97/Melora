@@ -14,9 +14,11 @@ from melora.platform.config import LastFmCredentials
 from melora.providers.lastfm_client import (
     REQUEST_TIMEOUT,
     TOTAL_DEADLINE_SECONDS,
+    USER_AGENT,
     LastFmClient,
     LastFmError,
     LastFmErrorKind,
+    build_lastfm_http_client,
     sign_params,
 )
 
@@ -182,6 +184,73 @@ def test_get_session_mapea_codigos_de_error(code: int, kind: LastFmErrorKind) ->
     assert caught.value.kind is kind
     assert caught.value.code == code
     assert not any(secret in str(caught.value) + repr(caught.value) for secret in SENSITIVE)
+
+
+def _call_method(client: LastFmClient, method: str) -> None:
+    if method == "auth.getToken":
+        client.get_token()
+    else:
+        client.get_session(TOKEN)
+
+
+@pytest.mark.parametrize(
+    ("method", "code", "kind"),
+    [
+        ("auth.getToken", 4, LastFmErrorKind.INSTANCE_REJECTED),
+        ("auth.getSession", 4, LastFmErrorKind.TOKEN_INVALID),
+        ("auth.getSession", 15, LastFmErrorKind.TOKEN_INVALID),
+        ("auth.getToken", 9, LastFmErrorKind.TOKEN_INVALID),
+        ("auth.getSession", 9, LastFmErrorKind.TOKEN_INVALID),
+        *[
+            (method, code, LastFmErrorKind.PERMANENT)
+            for method in ("auth.getToken", "auth.getSession")
+            for code in (2, 3, 5, 6, 7, 27)
+        ],
+        *[
+            (method, code, kind)
+            for method in ("auth.getToken", "auth.getSession")
+            for code, kind in (
+                (14, LastFmErrorKind.NOT_YET_AUTHORIZED),
+                (11, LastFmErrorKind.UNAVAILABLE),
+                (16, LastFmErrorKind.UNAVAILABLE),
+                (8, LastFmErrorKind.UNAVAILABLE),
+                (29, LastFmErrorKind.UNAVAILABLE),
+            )
+        ],
+    ],
+)
+def test_errores_medidos_http_400_se_clasifican_por_metodo_y_codigo(
+    method: str, code: int, kind: LastFmErrorKind
+) -> None:
+    client, _ = _client(_json({"message": "texto", "error": code}, status=400))
+    with pytest.raises(LastFmError) as caught:
+        _call_method(client, method)
+    assert caught.value.kind is kind
+    assert caught.value.code == code
+
+
+def test_http_400_sin_cuerpo_legible_sigue_siendo_unavailable() -> None:
+    client, _ = _client(lambda request: httpx.Response(400, text="<html>"))
+    with pytest.raises(LastFmError) as caught:
+        client.get_session(TOKEN)
+    assert caught.value.kind is LastFmErrorKind.UNAVAILABLE and caught.value.code is None
+
+
+def test_la_peticion_lleva_user_agent_identificable_y_no_el_de_httpx() -> None:
+    seen: list[httpx.Request] = []
+
+    def record(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(200, json={"token": TOKEN})
+
+    # Se construye con el constructor real y se cambia sólo el transporte.
+    real = build_lastfm_http_client()
+    http = httpx.Client(
+        transport=httpx.MockTransport(record), follow_redirects=False, headers=real.headers
+    )
+    LastFmClient(CREDENTIALS, http).get_token()
+    agent = seen[0].headers["user-agent"]
+    assert agent == USER_AGENT and not agent.startswith("python-httpx")
 
 
 def test_error_de_red_es_unavailable_sin_filtrar_la_url() -> None:
