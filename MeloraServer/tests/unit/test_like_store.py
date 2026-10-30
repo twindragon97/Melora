@@ -52,7 +52,7 @@ class _Connection:
 async def test_put_nuevo_devuelve_la_fecha_insertada_sin_leer() -> None:
     connection = _Connection(_Result(scalar=_DATE))
 
-    assert await like_store.put_like(connection, _USER, _TRACK) == _DATE  # type: ignore[arg-type]
+    assert await like_store.put_like(connection, _USER, _TRACK) == (_DATE, True)  # type: ignore[arg-type]
     assert len(connection.executed) == 1
 
 
@@ -60,7 +60,7 @@ async def test_put_repetido_devuelve_la_fecha_original_leida() -> None:
     # El INSERT ... DO NOTHING no devuelve fila; la fecha sale de la lectura.
     connection = _Connection(_Result(scalar=None), _Result(scalar=_DATE))
 
-    assert await like_store.put_like(connection, _USER, _TRACK) == _DATE  # type: ignore[arg-type]
+    assert await like_store.put_like(connection, _USER, _TRACK) == (_DATE, False)  # type: ignore[arg-type]
     assert "INSERT" in connection.executed[0][0]
     assert "SELECT liked_at" in connection.executed[1][0]
     assert connection.executed[1][1] == {"user_id": _USER, "track_id": _TRACK}
@@ -69,7 +69,7 @@ async def test_put_repetido_devuelve_la_fecha_original_leida() -> None:
 async def test_put_con_borrado_concurrente_entre_conflicto_y_lectura_reintenta() -> None:
     connection = _Connection(_Result(scalar=None), _Result(scalar=None), _Result(scalar=_OTHER_DATE))
 
-    assert await like_store.put_like(connection, _USER, _TRACK) == _OTHER_DATE  # type: ignore[arg-type]
+    assert await like_store.put_like(connection, _USER, _TRACK) == (_OTHER_DATE, True)  # type: ignore[arg-type]
     assert len(connection.executed) == 3
 
 
@@ -80,7 +80,7 @@ async def test_put_con_carrera_triple_relee_la_fecha_en_vez_de_fallar() -> None:
         _Result(scalar=None), _Result(scalar=None), _Result(scalar=None), _Result(scalar=_DATE)
     )
 
-    assert await like_store.put_like(connection, _USER, _TRACK) == _DATE  # type: ignore[arg-type]
+    assert await like_store.put_like(connection, _USER, _TRACK) == (_DATE, False)  # type: ignore[arg-type]
     assert "SELECT liked_at" in connection.executed[3][0]
 
 

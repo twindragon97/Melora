@@ -67,7 +67,8 @@ async def test_put_repetido_devuelve_la_fecha_original(test_db_env: Settings) ->
     first = await _app(test_db_env, lambda c: store.put_like(c, user, track))
     second = await _app(test_db_env, lambda c: store.put_like(c, user, track))
 
-    assert second == first
+    assert first[1] is True
+    assert second == (first[0], False)
     assert await _app(test_db_env, lambda c: store.count_liked_tracks(c, user)) == 1
 
 
@@ -77,8 +78,8 @@ async def test_delete_es_idempotente_y_solo_toca_al_propio_usuario(test_db_env: 
     await _app(test_db_env, lambda c: store.put_like(c, user, track))
     await _app(test_db_env, lambda c: store.put_like(c, other, track))
 
-    await _app(test_db_env, lambda c: store.delete_like(c, user, track))
-    await _app(test_db_env, lambda c: store.delete_like(c, user, track))
+    assert await _app(test_db_env, lambda c: store.delete_like(c, user, track)) is True
+    assert await _app(test_db_env, lambda c: store.delete_like(c, user, track)) is False
 
     assert await _app(test_db_env, lambda c: store.liked_among(c, user, [track])) == frozenset()
     assert await _app(test_db_env, lambda c: store.liked_among(c, other, [track])) == {track}
@@ -136,7 +137,7 @@ async def test_user_state_in_library_por_playlist_viva_y_no_por_borrada(
 ) -> None:
     user, other = await _user(test_db_env), await _user(test_db_env)
     liked, in_live, in_deleted, bare, in_other_user = await _tracks(test_db_env, 5)
-    liked_at = await _app(test_db_env, lambda c: store.put_like(c, user, liked))
+    liked_at, _ = await _app(test_db_env, lambda c: store.put_like(c, user, liked))
 
     live = await _app(
         test_db_env, lambda c: playlist_store.create_playlist(c, user, "Viva", None, in_live)

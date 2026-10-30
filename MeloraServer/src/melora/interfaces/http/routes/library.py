@@ -81,6 +81,7 @@ from melora.interfaces.http.routes.search import (
     local_track_row,
     request_id_of,
 )
+from melora.lastfm.love_enqueue import enqueue_love, enqueue_unlove
 from melora.library.followed_artist_store import (
     DEFAULT_FOLLOWED_ARTISTS_LIMIT,
     MAX_FOLLOWED_ARTISTS_LIMIT,
@@ -491,7 +492,9 @@ def build_library_router(
                     connection, session.user_id, track_id
                 ):
                     return _track_not_found_response(request_id)
-                liked_at = await put_like(connection, session.user_id, track_id)
+                liked_at, changed = await put_like(connection, session.user_id, track_id)
+                if changed:
+                    await enqueue_love(connection, session.user_id, track_id)
         except (OSError, SQLAlchemyError, DatabaseUnavailableError):
             logger.error("library: base de datos no disponible (request_id=%s)", request_id)
             return database_unavailable_response(request_id)
@@ -514,7 +517,8 @@ def build_library_router(
             return throttled
         try:
             async with engine.begin() as connection:
-                await delete_like(connection, session.user_id, track_id)
+                if await delete_like(connection, session.user_id, track_id):
+                    await enqueue_unlove(connection, session.user_id, track_id)
         except (OSError, SQLAlchemyError, DatabaseUnavailableError):
             logger.error("library: base de datos no disponible (request_id=%s)", request_id)
             return database_unavailable_response(request_id)

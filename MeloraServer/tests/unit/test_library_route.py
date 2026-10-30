@@ -55,16 +55,27 @@ class _Likes:
         self.addable: set[uuid.UUID] = {_TRACK_ID}
         self.addable_checks: list[tuple[uuid.UUID, uuid.UUID]] = []
         self.clock = _LIKED_AT
+        self.loves: list[tuple[uuid.UUID, uuid.UUID]] = []
+        self.unloves: list[tuple[uuid.UUID, uuid.UUID]] = []
+
+    async def enqueue_love(self, connection, user_id, track_id):  # type: ignore[no-untyped-def]
+        self.loves.append((user_id, track_id))
+        return True
+
+    async def enqueue_unlove(self, connection, user_id, track_id):  # type: ignore[no-untyped-def]
+        self.unloves.append((user_id, track_id))
+        return True
 
     async def is_addable(self, connection, user_id, track_id):  # type: ignore[no-untyped-def]
         self.addable_checks.append((user_id, track_id))
         return track_id in self.addable or (user_id, track_id) in self.liked
 
     async def put(self, connection, user_id, track_id):  # type: ignore[no-untyped-def]
-        return self.liked.setdefault((user_id, track_id), self.clock)
+        changed = (user_id, track_id) not in self.liked
+        return self.liked.setdefault((user_id, track_id), self.clock), changed
 
     async def delete(self, connection, user_id, track_id):  # type: ignore[no-untyped-def]
-        self.liked.pop((user_id, track_id), None)
+        return self.liked.pop((user_id, track_id), None) is not None
 
 
 @pytest.fixture
@@ -73,6 +84,8 @@ def likes(monkeypatch: pytest.MonkeyPatch) -> _Likes:
     monkeypatch.setattr(module, "is_track_addable_by_user", fake.is_addable)
     monkeypatch.setattr(module, "put_like", fake.put)
     monkeypatch.setattr(module, "delete_like", fake.delete)
+    monkeypatch.setattr(module, "enqueue_love", fake.enqueue_love)
+    monkeypatch.setattr(module, "enqueue_unlove", fake.enqueue_unlove)
     return fake
 
 
@@ -121,6 +134,16 @@ async def test_put_repetido_devuelve_la_misma_fecha_original(likes: _Likes) -> N
         second = await client.put(_PATH, params={"id": str(_TRACK_ID)})
     assert second.status_code == 200
     assert second.json() == first.json() == {"liked_at": _LIKED_AT_TEXT}
+
+
+async def test_solo_encola_si_el_like_o_el_unlike_cambio(likes: _Likes) -> None:
+    async with _client() as client:
+        await client.put(_PATH, params={"id": str(_TRACK_ID)})
+        await client.put(_PATH, params={"id": str(_TRACK_ID)})
+        await client.delete(_PATH, params={"id": str(_TRACK_ID)})
+        await client.delete(_PATH, params={"id": str(_TRACK_ID)})
+    assert likes.loves == [(_USER_ID, _TRACK_ID)]
+    assert likes.unloves == [(_USER_ID, _TRACK_ID)]
 
 
 async def test_el_id_y_el_usuario_salen_de_la_query_y_la_sesion(likes: _Likes) -> None:

@@ -79,35 +79,37 @@ async def count_liked_tracks(connection: AsyncConnection, user_id: uuid.UUID) ->
 
 async def put_like(
     connection: AsyncConnection, user_id: uuid.UUID, track_id: uuid.UUID
-) -> datetime:
-    """Da like y devuelve `liked_at`; si ya existía, la fecha **original** sin escribir.
+) -> tuple[datetime, bool]:
+    """Da like y devuelve `(liked_at, changed)`; si ya existía, la fecha **original** sin escribir.
 
+    `changed` es `True` solo si esta llamada insertó la fila (M22 §6: lo que decide encolar).
     `melora_app` no tiene `UPDATE` sobre `track_like`, así que volver a dar like
     no puede mover la pista en Liked.
     """
     params = {"user_id": user_id, "track_id": track_id}
     inserted = (await connection.execute(_INSERT_LIKE, params)).scalar_one_or_none()
     if inserted is not None:
-        return inserted
+        return inserted, True
     existing = (await connection.execute(_SELECT_LIKE_DATE, params)).scalar_one_or_none()
     if existing is not None:
-        return existing
+        return existing, False
     # El like existía al insertar y otra petición lo borró antes de leerlo:
     # el `DO NOTHING` no devolvió fila y ya no hay fecha que leer. Un segundo
     # intento inserta limpio; que vuelva a fallar sería otro borrado concurrente.
     retried = (await connection.execute(_INSERT_LIKE, params)).scalar_one_or_none()
     if retried is not None:
-        return retried
+        return retried, True
     # Otra petición volvió a darlo entre medias (DELETE y PUT concurrentes): el
     # reintento hizo `DO NOTHING`, pero la fila existe y se lee.
-    return (await connection.execute(_SELECT_LIKE_DATE, params)).scalar_one()
+    return (await connection.execute(_SELECT_LIKE_DATE, params)).scalar_one(), False
 
 
 async def delete_like(
     connection: AsyncConnection, user_id: uuid.UUID, track_id: uuid.UUID
-) -> None:
-    """Quita el like; si no estaba, no hace nada (204 igualmente, §2.2)."""
-    await connection.execute(_DELETE_LIKE, {"user_id": user_id, "track_id": track_id})
+) -> bool:
+    """Quita el like y dice si había algo que quitar; si no, 204 igualmente (§2.2)."""
+    result = await connection.execute(_DELETE_LIKE, {"user_id": user_id, "track_id": track_id})
+    return result.rowcount > 0
 
 
 async def list_liked_tracks(
