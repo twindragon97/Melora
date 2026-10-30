@@ -1463,8 +1463,17 @@ class SessionController extends Notifier<SessionState>
           // que la sesión está viva y lo que ha fallado es otra cosa. Borrarla
           // aquí convertiría un tropiezo del servidor en tener que escribir
           // la contraseña otra vez.
-          state = state.copyWith(
+          // `copyWith(tokens: null)` no borra (`??`): estado completo.
+          state = SessionState(
+            phase: state.phase,
+            server: state.server,
+            user: state.user,
+            permissions: state.permissions,
+            security: state.security,
+            activeSessions: state.activeSessions,
+            forgetFailed: state.forgetFailed,
             tokens: null,
+            rememberDevice: false,
             errorMessage: AppStrings.loginProfileUnavailable,
           );
           return;

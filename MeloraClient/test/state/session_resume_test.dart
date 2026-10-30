@@ -11,6 +11,7 @@ import 'package:melora_client/data/auth/token_store.dart';
 import 'package:melora_client/domain/session.dart';
 import 'package:melora_client/state/session_controller.dart';
 import 'package:melora_client/state/session_ending.dart';
+import 'package:melora_client/ui/strings/app_strings.dart';
 
 import '../support/fake_handshake_repository.dart';
 import '../support/fake_token_store.dart';
@@ -190,6 +191,30 @@ void main() {
 
     expect(harness.requestsTo('/auth/refresh'), hasLength(1));
     expect(harness.state.phase, ConnectionPhase.authenticated);
+  });
+
+  test('F8-1: bootstrap fallido en resume borra tokens, conserva la '
+      'credencial y changeServer no envia logout', () async {
+    final _ReadingStore store = await _storeWithRememberedSession();
+    final SessionHarness harness = SessionHarness(tokenStore: store);
+    addTearDown(harness.dispose);
+    harness.onRequest = (RequestOptions options) =>
+        options.uri.path.endsWith('/me/bootstrap')
+        ? jsonBody(<String, dynamic>{}, status: 500)
+        : null;
+
+    await harness.controller.resume();
+
+    expect(harness.state.tokens, isNull);
+    expect(harness.state.rememberDevice, isFalse);
+    expect(harness.state.errorMessage, AppStrings.loginProfileUnavailable);
+    expect(store.hasRefreshToken, isTrue);
+
+    await harness.probe().catchError((Object _) => null);
+    expect(harness.requestsTo('/me/probe').last.hasBearer, isFalse);
+
+    await harness.controller.changeServer();
+    expect(harness.requestsTo('/auth/logout'), isEmpty);
   });
 
   test(
