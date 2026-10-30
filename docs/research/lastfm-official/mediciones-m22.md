@@ -59,3 +59,48 @@ HTTP 200: **la firma con arrays de más de 10 elementos y con mayúsculas funcio
    (`b-scrobbling.md`). Código desconocido: ignorada, sin romper.
 4. **Sin `Retry-After`:** el disyuntor del 29 no puede fiarse de esa cabecera; en estos casos no apareció.
 5. **Un error real va con HTTP 400 y cuerpo JSON:** hay que leer el cuerpo también en los no 200.
+
+## 2026-10-30: M10, M9, M8, M3, M4 y M5
+
+Dejó en el perfil de la cuenta autorizada **4 escuchas permanentes** de `Melora Prueba Ñandú` (M3, M4 y dos de M5). M5 envió
+tres; `Unknown Artist` fue filtrado. M9 dejó un corazón en una pista de prueba, pendiente de `--pasos M11`.
+
+### M5 · Lote mixto: **la respuesta NO viene en el orden enviado**
+
+Enviadas `Canción de prueba 3`, `4` (`Unknown Artist`) y `5`. Devueltas: `3`, `5`, `4`. Con `@attr` `accepted` 2, `ignored`
+1, que suma lo enviado. **Las aceptadas van antes que las ignoradas.** El guion marca `timestamp` iguales `['sí', 'no',
+'no']` porque compara por posición: es la prueba del desorden, no de un `timestamp` alterado.
+
+**Consecuencia, la más importante de esta medición:** los estados por fila **no** se pueden asignar por posición. Es lo que
+suponían `0012:152,155`; `b-scrobbling.md` §10 lo marcaba como no documentado. Propuesta para el ADR: cada lote lleva
+`timestamp` únicos, porque los fija Melora, y las filas se casan por `timestamp`, que no cambia con `corrected`; lo que no
+case pasa a `unconfirmed`, sin reenvío (D-293.3). Esto también da la correspondencia que pide D-294.5.
+
+### M3 y M4 · Una pista aceptada, con y sin `[0]`
+
+Las dos válidas, con la misma forma. **La firma funciona con no-ASCII y espacios** (`Ñandú`, `Canción`). `code` `"0"`,
+`#text` vacío, `accepted` 1, `scrobble` objeto.
+
+### M8 · `track.updateNowPlaying`
+
+HTTP 200. `nowplaying` con `artist`, `track`, `album`, `albumArtist` e `ignoredMessage` (`code` `"0"`). A diferencia de
+`track.scrobble`, `album` llega con `#text` vacío. Cuánto dura en el perfil: a ojo del owner.
+
+### M10 · `track.unlove` de una pista nunca amada
+
+HTTP 200 con **cuerpo `{}`**. No es un error.
+
+### M9 · `track.love` dos veces
+
+- Los dos: HTTP 200 con **cuerpo `{}`**. Amar lo ya amado no da error.
+- **`user.getLovedTracks` justo después del primer love NO mostraba la pista**; tras el segundo, sí. Es decir, la lectura
+  **no refleja la escritura al instante** `[INFERENCIA: retraso de propagación, un solo caso]`. Importa a M22b: no comprobar
+  un love leyendo la lista justo después, ni interpretar su ausencia como unlove.
+- El «INESPERADO» y «fecha cambió» del guion son un artefacto de esa ausencia: compara con una primera lectura vacía. **Si
+  un love repetido cambia la fecha sigue sin medir.**
+
+### Consecuencias añadidas
+
+6. **Love y unlove:** éxito es HTTP 200 sin error, con cuerpo `{}`; no hay nada que guardar. Repetirlos es inocuo en lo
+   medido, así que la cola puede reintentar.
+7. **`unlove` de lo nunca amado es inocuo,** pero D-294.1 sigue vigente: el riesgo era borrar un love hecho en Last.fm.
