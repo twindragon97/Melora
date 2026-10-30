@@ -4623,3 +4623,9 @@ Del owner, con la opción recomendada, sobre `docs/decisions/0034-lastfm-scrobbl
 2. **Q2:** al revincular con **otra** cuenta se descartan también los `unconfirmed` y se vacía «Recently scrobbled»; el
    historial de Melora no se toca. Completa D-293.7.
 3. **Q3:** «N descartados» y la hoja de desvincular hablan sólo de escuchas; un love abandonado queda en los registros.
+
+### D-296 · Especificación de M22 aprobada (2026-10-30, decidida)
+
+El owner aprueba `docs/specifications/m22-scrobbling.md` y `docs/decisions/0034-lastfm-scrobbling.md` (**aceptada**), con
+las asunciones [DM-n], y corrige una: las escuchas descartadas al revincular con otra cuenta **no** cuentan en «N discarded»
+de la tarjeta de la cuenta nueva; quedan en los registros. Empieza la implementación por piezas (spec §11; S1 ya hecha).

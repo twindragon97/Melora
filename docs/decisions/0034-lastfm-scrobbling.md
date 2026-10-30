@@ -1,6 +1,6 @@
 # ADR-0034 — Scrobbling, Now Playing y Me gusta hacia Last.fm (M22)
 
-- Estado: **Propuesta**, 2026-10-30. Las enmiendas de §9 **no están aplicadas**: las aplica la aceptación.
+- Estado: **Aceptada**, 2026-10-30 (D-295, D-296). Enmiendas de §9 aplicadas en los documentos afectados.
 - Alcance: sólo arquitectura de M22 (A1-A7 de la guía §5.2). Contrato HTTP, textos, pantallas y pruebas van a la especificación.
 - Fuentes vinculantes: D-293, D-294, D-167, D-67, D-290 en `docs/discovery/open-questions.md`; `docs/research/lastfm-official/mediciones-m22.md`, que manda sobre cualquier suposición. Detalle y citas: `docs/research/lastfm-official/guia-implementacion-m22.md`.
 - Migración que implica: **0045** (0044 está aplicada e inmutable, D-291). Dependencias nuevas: ninguna.

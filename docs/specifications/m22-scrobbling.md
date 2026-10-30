@@ -23,7 +23,7 @@ Lo del owner y lo del ADR no se reabre. Esto es lo que añade la spec:
 | **DM-6** | Puerta: predicado, sonda con reserva y resultados no previstos de la sonda, §4 | Cierra el hueco (a) |
 | **DM-7** | Esperas: `NOT_SENT` 60 s fijos; 11/16, 8 y `MAYBE_DELIVERED` en love, `min(1 h, 60 s·2^(attempts-1))` con *jitter* de hasta +20 %; 4, 1 h fija | El ADR pide *backoff* sin valores. `NOT_SENT` no suma intentos, luego no tiene exponente |
 | **DM-8** | `ignored_code` se guarda (`integer`, `CHECK` sin 5); `error_code` **sólo se registra**, sin columna | Cierra el hueco (b). Sin consumidor para el error en la fila y D-293.16 lo manda a registros |
-| **DM-9** | «N discarded» cuenta todos los `dropped` dentro de retención, **`account_changed` incluido** | D-293.16: son «los que Melora deja de intentar»; la guía §3.9.2 ya los contaba así |
+| **DM-9** | «N discarded» cuenta los `dropped` dentro de retención **salvo `account_changed`**, que queda en los registros | **D-296, del owner**, corrige la versión inicial: la tarjeta de la cuenta nueva no habla de escuchas de la anterior (D-295.2, «empezar de cero») |
 | **DM-10** | Hoja de desvincular: `undelivered = pending + sending + unconfirmed` | Es lo que el `DELETE` de `unlink` hace perder sin haberse confirmado. `accepted`, `ignored` y `dropped` no son pérdida nueva |
 | **DM-11** | Evento nuevo `lastfm.scrobbling_changed`, con `data: {}` | `notify_link_changed` rechaza estados fuera de su lista (`link_notify.py:35-36`), y el recuento no es un cambio de vínculo |
 | **DM-12** | Turno por usuario sólo sin filas `sending`; el lote se cierra también en la primera fila con `next_attempt_at` futuro | Un lote en vuelo por usuario conserva el orden, que `SKIP LOCKED` por sí solo no garantiza |
@@ -79,7 +79,7 @@ Discriminador sin cambios: `state` (M21 DM-1). **El cliente nunca elige variante
 | Campo | Filas contadas |
 |---|---|
 | `unconfirmed` | `state = 'unconfirmed'`, también si ya venció la ventana y la purga no ha pasado |
-| `discarded` | `state = 'dropped' AND resolved_at > now() - retención` `[OWNER D-294.7, DM-9]` |
+| `discarded` | `state = 'dropped' AND drop_reason <> 'account_changed' AND resolved_at > now() - retención` `[OWNER D-294.7, D-296]` |
 | `undelivered` | `state IN ('pending','sending','unconfirmed')` `[DM-10]` |
 
 `ignored` no se cuenta nunca `[OWNER D-293.16]`; los loves abandonados, tampoco `[OWNER D-295.3]`. Las respuestas de `POST /link`, `/link/confirm` y `/scrobbles/retry` llevan la misma forma, porque salen de `state_body` (`lastfm_link.py:45`).
@@ -563,5 +563,5 @@ Red real sólo aquí. En **móvil y escritorio**, salvo donde se diga. Como cada
 2. `[ADR §4]` no dice que `ListenOutcome` no lleva el id de la escucha (`models.py:75-78`). Cerrado con DM-20; toca `playback` de forma aditiva.
 3. `[ADR §2]` no dice que `lastfm_instance_state` debe sembrarse ni su trato en el `TRUNCATE`. Cerrado en §3.
 4. `[ADR §6]` sólo da dos resultados de la sonda del 13. Cerrado con DM-13.
-5. `[ADR]` no dice si `account_changed` cuenta en «N descartados». Cerrado con DM-9.
+5. `[ADR]` no dice si `account_changed` cuenta en «N descartados». Cerrado con D-296: no cuenta.
 6. `[ADR §4]` da el `FOR SHARE`, pero `unlink` hoy no bloquea (`link_store.py:328-336`). Cerrado con DM-15.
