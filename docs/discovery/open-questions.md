@@ -4614,3 +4614,12 @@ Del owner, sobre `docs/research/lastfm-official/guia-implementacion-m22.md` §5.
 7. **O7:** «N descartados» se muestra hasta que caducan las lápidas (14 días), sin botón de cerrar.
 8. **O8:** nunca se usan imágenes de Last.fm (ToS 5.1.8); se corrigen los documentos que contemplaban pintarlas por URL.
    Sólo se ha leído la cláusula recortada: el owner queda avisado de leerla entera.
+
+### D-295 · M22, preguntas del ADR-0034 (2026-10-30, decidida)
+
+Del owner, con la opción recomendada, sobre `docs/decisions/0034-lastfm-scrobbling.md`:
+
+1. **Q1:** el reparto 20/80 de D-67 se aplaza a M23, cuando haya tráfico de fondo que compita. M22 usa un freno común.
+2. **Q2:** al revincular con **otra** cuenta se descartan también los `unconfirmed` y se vacía «Recently scrobbled»; el
+   historial de Melora no se toca. Completa D-293.7.
+3. **Q3:** «N descartados» y la hoja de desvincular hablan sólo de escuchas; un love abandonado queda en los registros.
