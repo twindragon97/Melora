@@ -286,10 +286,17 @@ class SessionController extends Notifier<SessionState>
 
   @override
   Future<String?> currentRefreshToken() async {
+    // La memoria manda: contiene el token más reciente aunque el almacén esté
+    // caído o la escritura siga en vuelo, así que un refresco concurrente nunca
+    // lee uno gastado.
+    final String? inMemory = _inMemoryRefreshToken;
+    if (inMemory != null) {
+      return inMemory;
+    }
     if (state.rememberDevice) {
       return ref.read(tokenStoreProvider).readRefreshToken();
     }
-    return _inMemoryRefreshToken;
+    return null;
   }
 
   @override
@@ -343,12 +350,21 @@ class SessionController extends Notifier<SessionState>
     String refreshToken, {
     required bool remember,
   }) async {
+    // Síncrono y antes de esperar: si la escritura falla, el token sigue
+    // disponible en esta ejecución.
+    _inMemoryRefreshToken = refreshToken;
     if (!remember) {
-      _inMemoryRefreshToken = refreshToken;
       return TokenStoreWriteResult.saved;
     }
-    _inMemoryRefreshToken = null;
-    return ref.read(tokenStoreProvider).writeRefreshToken(refreshToken);
+    final int epoch = _sessionEpoch;
+    final TokenStoreWriteResult result =
+        await ref.read(tokenStoreProvider).writeRefreshToken(refreshToken);
+    // Sin comprobar la época, un guardado tardío borraría de memoria el token
+    // del usuario siguiente.
+    if (result == TokenStoreWriteResult.saved && _sessionEpoch == epoch) {
+      _inMemoryRefreshToken = null;
+    }
+    return result;
   }
 
   /// Intenta conectar con [rawUrl]. Pasa por `checking` y resuelve según la
@@ -1316,6 +1332,10 @@ class SessionController extends Notifier<SessionState>
             expiresIn: Duration(seconds: response.expiresInSeconds),
             sessionId: response.sessionId,
           ),
+          // B6: el token nuevo ya está guardado; una rotación durante el
+          // bootstrap debe leerse del almacén, no de un estado que dice
+          // "no recordar".
+          rememberDevice: true,
         );
 
         final User? identified = await _loadBootstrap(resumeInfo.serverUrl);
