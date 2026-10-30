@@ -166,8 +166,9 @@ class LastFmController extends Notifier<LastFmStatus> {
   /// conocido, lo conserva: un fallo de red no convierte «vinculado» en
   /// «desconocido».
   ///
-  /// Devuelve `true` sólo si esta lectura trajo un estado nuevo: con `false` lo
-  /// que se ve puede ser viejo (fallo, descarte o sin sesión).
+  /// Devuelve `true` si esta lectura, o la posterior a la que espera, trajo un
+  /// estado nuevo. Con `false` lo que se ve puede ser viejo (fallo, descarte o
+  /// sin sesión), aunque también sale si otra lectura posterior ya aplicó el suyo.
   Future<bool> refresh() async {
     final int generation = _generation;
     final String? userId = _userId;
