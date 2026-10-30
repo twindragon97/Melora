@@ -25,12 +25,16 @@
 /// de `PlaybackSessionState.duration` (la del catálogo, `Track.duration`).
 library;
 
+import 'dart:async';
 import 'dart:math';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../data/api/now_playing_repository.dart';
+import '../domain/lastfm.dart';
 import '../domain/playback_context.dart';
 import '../domain/track.dart';
+import 'lastfm_controller.dart';
 import 'listen_outbox.dart';
 import 'playback_controller.dart';
 import 'private_session_controller.dart';
@@ -69,6 +73,25 @@ typedef ListenSink = void Function(CompletedListen listen);
 final Provider<ListenSink> listenSinkProvider = Provider<ListenSink>(
   (Ref ref) => ref.read(listenOutboxProvider.notifier).enqueue,
 );
+
+typedef NowPlayingSink = void Function(String trackId);
+
+/// Sumidero del aviso «Now Playing» (M22 C1): dispara y olvida. Lee la URL del
+/// servidor en el momento de llamar; sin servidor no hace nada.
+final Provider<NowPlayingSink> nowPlayingSinkProvider =
+    Provider<NowPlayingSink>((Ref ref) {
+      return (String trackId) {
+        final String? baseUrl = ref.read(sessionControllerProvider).server?.url;
+        if (baseUrl == null) {
+          return;
+        }
+        unawaited(
+          ref
+              .read(nowPlayingRepositoryProvider)
+              .send(baseUrl: baseUrl, trackId: trackId),
+        );
+      };
+    });
 
 final Provider<DateTime Function()> listenClockProvider =
     Provider<DateTime Function()>(
@@ -199,7 +222,21 @@ class ListenAccumulator extends Notifier<void> {
     if (current.startedAt == null &&
         state.playbackState == PlaybackState.playing) {
       current.startedAt = ref.read(listenClockProvider)();
+      _announceNowPlaying(current);
     }
+  }
+
+  /// Una vez por reproducción: `startedAt` solo pasa de nulo a no nulo una vez.
+  /// Síncrono, sin `await`: no hay ventana para que cambie el usuario.
+  void _announceNowPlaying(_ListenInProgress current) {
+    if (current.isPrivate ||
+        current.userId == null ||
+        current.userId != ref.read(sessionControllerProvider).user?.id ||
+        ref.read(lastFmControllerProvider).linkState !=
+            LastFmLinkState.linked) {
+      return;
+    }
+    ref.read(nowPlayingSinkProvider)(current.trackId);
   }
 
   void _closeIfQualified(_ListenInProgress current, PlaybackSessionState next) {
