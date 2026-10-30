@@ -306,7 +306,17 @@ class SessionController extends Notifier<SessionState>
       // de la sesión ya no repiten el borrado.
       return;
     }
-    await _clearStoredCredentials();
+    // El incremento de la época es síncrono dentro de la llamada, así que
+    // leerla antes de esperar da la época de este cierre.
+    final Future<void> clearing = _clearStoredCredentials();
+    final int epochAfterClear = _sessionEpoch;
+    await clearing;
+    // CF-8 M2: el incremento de `_clearStoredCredentials` ya ocurrió. Si la
+    // época avanzó más (changeServer terminó, entró otro usuario), este cierre
+    // ya no es de la sesión actual y no debe pisarla.
+    if (_sessionEpoch != epochAfterClear) {
+      return;
+    }
     _inMemoryRefreshToken = null;
     // P3 (`docs/specifications/m4-sessions.md` §11, decidida el
     // 2026-09-25): vuelve al login con una explicación en el hueco de
@@ -589,6 +599,7 @@ class SessionController extends Notifier<SessionState>
       return result;
     }
 
+    final int entryEpoch = _sessionEpoch;
     final String platformName = LayoutResolver.platformName();
     final LoginResult result = await ref
         .read(authRepositoryProvider)
@@ -607,7 +618,12 @@ class SessionController extends Notifier<SessionState>
 
     switch (result) {
       case LoginSuccess(:final response):
-        final ServerInfo connectedServer = (state.server ?? server).copyWith(
+        // CF-8 F2: ni la respuesta del login ni nada de lo que sigue es de
+        // esta época si `changeServer`/un cierre ocurrió mientras esperaba.
+        if (_sessionEpoch != entryEpoch) {
+          return result;
+        }
+        final ServerInfo connectedServer = server.copyWith(
           serverVersion: _demoServerProductVersion,
         );
         final AuthTokens tokens = AuthTokens(
@@ -630,10 +646,14 @@ class SessionController extends Notifier<SessionState>
         // usuario. Y el refresh token en memoria que quedara es de otra
         // sesión: el de este login se guarda más abajo, tras el bootstrap.
         _sessionEpoch++;
+        final int installedEpoch = _sessionEpoch;
         _inMemoryRefreshToken = null;
         state = state.copyWith(server: connectedServer, tokens: tokens);
 
         final User? identified = await _loadBootstrap(connectedServer.url);
+        if (_sessionEpoch != installedEpoch) {
+          return result;
+        }
         if (identified == null) {
           // §11 P3, decidido por el owner: si el servidor no puede decir
           // quién eres, **no se entra**. La alternativa era adivinar, y
@@ -681,12 +701,14 @@ class SessionController extends Notifier<SessionState>
           activeSessions: const <Session>[],
           tokens: tokens,
         );
-        state = state.copyWith(
-          activeSessions: await _fetchActiveSessions(
-            baseUrl: connectedServer.url,
-            user: identified,
-          ),
+        final List<Session> sessions = await _fetchActiveSessions(
+          baseUrl: connectedServer.url,
+          user: identified,
         );
+        if (_sessionEpoch != installedEpoch) {
+          return result;
+        }
+        state = state.copyWith(activeSessions: sessions);
         // ADR-0017 punto 4 (decisión del owner, P4): el usuario marcó
         // "Remember this device" pero el almacén seguro no estaba
         // disponible -- tiene que saberlo, aunque la sesión funcione igual
@@ -940,6 +962,10 @@ class SessionController extends Notifier<SessionState>
   /// secreto de la sesión y su fallo no debe impedir salir: lo peor que pasa
   /// es que quedan archivos hasta el tope de la caché.
   Future<void> _clearStoredCredentials() async {
+    // CF-8 M1: la época sube síncronamente, antes de la primera espera. Un
+    // refresco que vuelva mientras se borra ya es de otra época y no puede
+    // reescribir la credencial.
+    _sessionEpoch++;
     // CF14 (RA5-1): la bandera se pone síncronamente, antes de la primera
     // espera, y la baja `_resetToAuthRequired`, el fallo del borrado (`catch`
     // de abajo) o `resume` en `RefreshSessionEnded`, que no reinicia. Hasta
@@ -1145,9 +1171,16 @@ class SessionController extends Notifier<SessionState>
     if (server == null || user == null || state.tokens == null) {
       return;
     }
-    state = state.copyWith(
-      activeSessions: await _fetchActiveSessions(baseUrl: server.url, user: user),
+    // CF-8 F1: la época antes del `await`, y `state` leído después.
+    final int fetchEpoch = _sessionEpoch;
+    final List<Session> sessions = await _fetchActiveSessions(
+      baseUrl: server.url,
+      user: user,
     );
+    if (_sessionEpoch != fetchEpoch) {
+      return;
+    }
+    state = state.copyWith(activeSessions: sessions);
   }
 
   /// Revoca todas las sesiones salvo la actual (`scope: "others"`, §7.5).
@@ -1261,12 +1294,17 @@ class SessionController extends Notifier<SessionState>
           activeSessions: const <Session>[],
           tokens: state.tokens,
         );
-        state = state.copyWith(
-          activeSessions: await _fetchActiveSessions(
-            baseUrl: resumeInfo.serverUrl,
-            user: identified,
-          ),
+        // CF-8 F1: se lee `state` después del `await`, no antes (una foto
+        // antigua restauraría la sesión que se cerró entretanto).
+        final int fetchEpoch = _sessionEpoch;
+        final List<Session> sessions = await _fetchActiveSessions(
+          baseUrl: resumeInfo.serverUrl,
+          user: identified,
         );
+        if (_sessionEpoch != fetchEpoch) {
+          return;
+        }
+        state = state.copyWith(activeSessions: sessions);
       case RefreshSessionEnded():
         // 401 de cualquier clase: "es lo normal tras 90 días", sin aviso.
         await _clearStoredCredentials();

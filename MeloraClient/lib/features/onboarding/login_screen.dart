@@ -220,6 +220,11 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                           alignment: Alignment.centerLeft,
                           child: GestureDetector(
                             onTap: () async {
+                              // CF-8 F2: con un envío en curso no se cambia de
+                              // servidor; el login pendiente sería de otro.
+                              if (_isSubmitting) {
+                                return;
+                              }
                               // Se espera antes de navegar: `changeServer`
                               // pasó a ser asíncrono al olvidar también la
                               // dirección recordada (D-97), y navegar antes

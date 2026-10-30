@@ -3018,6 +3018,276 @@ void main() {
     });
   });
 
+  group('CF-8: una respuesta tardía no actúa sobre la sesión siguiente', () {
+    Future<void> signInWith(ProviderContainer c, {required bool remember}) => c
+        .read(sessionControllerProvider.notifier)
+        .signIn(
+          username: _username,
+          password: _password,
+          rememberDevice: remember,
+        );
+
+    void expectInitial(ProviderContainer c) {
+      final SessionState state = c.read(sessionControllerProvider);
+      expect(state.phase, ConnectionPhase.disconnected);
+      expect(state.tokens, isNull);
+      expect(state.user, isNull);
+      expect(state.server, isNull);
+    }
+
+    Future<void> settle() => Future<void>.delayed(Duration.zero);
+
+    test('F1: refreshActiveSessions pendiente + changeServer => initial', () async {
+      bool hold = false;
+      final Completer<void> gate = Completer<void>();
+      final ProviderContainer c = _containerWith(
+        _authRequiredHandler,
+        sessionsHandler: ({required String baseUrl}) async {
+          if (hold) {
+            await gate.future;
+          }
+          return const SessionListSuccess(
+            SessionListResponse(items: <SessionListItemResponse>[]),
+          );
+        },
+      );
+      addTearDown(c.dispose);
+      final SessionController session = c.read(sessionControllerProvider.notifier);
+      await session.connect(_serverUrl);
+      await signInWith(c, remember: false);
+      hold = true;
+
+      final Future<void> refreshing = session.refreshActiveSessions();
+      await settle();
+      await session.changeServer();
+      gate.complete();
+      await refreshing;
+
+      expectInitial(c);
+    });
+
+    test('F2: login pendiente + changeServer + 200 => almacen vacio y disconnected', () async {
+      final Completer<void> gate = Completer<void>();
+      final FakeTokenStore store = FakeTokenStore();
+      final ProviderContainer c = _containerWith(
+        _authRequiredHandler,
+        tokenStore: store,
+        loginHandler: ({
+          required String baseUrl,
+          required String username,
+          required String password,
+          required bool rememberDevice,
+          String? deviceName,
+          String? platform,
+          String? deviceId,
+        }) async {
+          await gate.future;
+          return LoginSuccess(buildLoginResponse());
+        },
+      );
+      addTearDown(c.dispose);
+      final SessionController session = c.read(sessionControllerProvider.notifier);
+      await session.connect(_serverUrl);
+
+      final Future<void> signingIn = signInWith(c, remember: true);
+      await settle();
+      await session.changeServer();
+      gate.complete();
+      await signingIn;
+
+      expect(store.hasRefreshToken, isFalse);
+      expectInitial(c);
+    });
+
+    test('F2: bootstrap pendiente + changeServer + respuesta => no escribe la credencial', () async {
+      final Completer<void> entered = Completer<void>();
+      final Completer<void> gate = Completer<void>();
+      final FakeTokenStore store = FakeTokenStore();
+      final ProviderContainer c = _containerWith(
+        _authRequiredHandler,
+        tokenStore: store,
+        bootstrapHandler: ({required String baseUrl}) async {
+          entered.complete();
+          await gate.future;
+          return BootstrapSuccess(buildBootstrapResponse());
+        },
+      );
+      addTearDown(c.dispose);
+      final SessionController session = c.read(sessionControllerProvider.notifier);
+      await session.connect(_serverUrl);
+
+      final Future<void> signingIn = signInWith(c, remember: true);
+      await entered.future;
+      await session.changeServer();
+      gate.complete();
+      await signingIn;
+
+      expect(store.hasRefreshToken, isFalse);
+      expect(store.resumeInfo, isNull);
+      expectInitial(c);
+    });
+
+    test('F2: login pendiente y otro servidor entretanto => el Bearer no sale hacia el', () async {
+      final Completer<void> gate = Completer<void>();
+      final List<String> bearerSentTo = <String>[];
+      final ProviderContainer c = _containerWithRealInterceptor(
+        transport: (RequestOptions options) {
+          if (options.headers['Authorization'] != null) {
+            bearerSentTo.add(options.uri.toString());
+          }
+          return _ok200();
+        },
+        refreshHandler: ({required String baseUrl, required String refreshToken}) async =>
+            const RefreshSessionEnded(),
+        loginHandler: ({
+          required String baseUrl,
+          required String username,
+          required String password,
+          required bool rememberDevice,
+          String? deviceName,
+          String? platform,
+          String? deviceId,
+        }) async {
+          await gate.future;
+          return LoginSuccess(buildLoginResponse());
+        },
+        bootstrap: (ProviderContainer container, String baseUrl) async {
+          await _probe(container, baseUrl);
+          return BootstrapSuccess(buildBootstrapResponse());
+        },
+      );
+      addTearDown(c.dispose);
+      final SessionController session = c.read(sessionControllerProvider.notifier);
+      await session.connect(_serverUrl);
+
+      final Future<void> signingIn = signInWith(c, remember: false);
+      await settle();
+      await session.changeServer();
+      await session.connect(_otherServerUrl);
+      gate.complete();
+      await signingIn;
+
+      expect(
+        bearerSentTo.where((String url) => url.startsWith(_otherServerUrl)),
+        isEmpty,
+      );
+      expect(c.read(sessionControllerProvider).tokens, isNull);
+    });
+
+    test('M1: un refresco que vuelve durante el borrado no reescribe la credencial', () async {
+      final Completer<void> refreshEntered = Completer<void>();
+      final Completer<void> refreshGate = Completer<void>();
+      final Completer<void> sweepEntered = Completer<void>();
+      final Completer<void> sweepGate = Completer<void>();
+      bool firstSweep = true;
+      final FakeTokenStore store = FakeTokenStore();
+      final Dio dio = createMeloraDio(platformName: 'windows')
+        ..httpClientAdapter = _ArtworkAdapter(
+          (RequestOptions options) =>
+              options.headers['Authorization'] == 'Bearer late-access'
+              ? _ok200()
+              : _tokenExpired401(),
+        );
+      final ProviderContainer c = _containerWith(
+        _authRequiredHandler,
+        tokenStore: store,
+        artworkCacheClearer: () async {
+          if (firstSweep) {
+            firstSweep = false;
+            sweepEntered.complete();
+            await sweepGate.future;
+          }
+        },
+        refreshHandler:
+            ({required String baseUrl, required String refreshToken}) async {
+              refreshEntered.complete();
+              await refreshGate.future;
+              return RefreshSuccess(_refreshResponseFor('late-access', 'late-refresh'));
+            },
+        extraOverrides: <Override>[sessionDioProvider.overrideWithValue(dio)],
+      );
+      addTearDown(c.dispose);
+      final SessionController session = c.read(sessionControllerProvider.notifier);
+      await session.connect(_serverUrl);
+      await signInWith(c, remember: true);
+
+      final Future<DioException?> late = _probe(c, _serverUrl);
+      await refreshEntered.future;
+      final Future<void> closing = session.signOut();
+      await sweepEntered.future;
+      expect(store.hasRefreshToken, isFalse, reason: 'clear() ya terminó');
+      refreshGate.complete();
+      await late;
+      sweepGate.complete();
+      await closing;
+
+      expect(store.hasRefreshToken, isFalse);
+    });
+
+    test('M2: onSessionEnded en espera + changeServer terminado => sigue initial', () async {
+      final Completer<void> sweepEntered = Completer<void>();
+      final Completer<void> sweepGate = Completer<void>();
+      bool firstSweep = true;
+      final ProviderContainer c = _containerWith(
+        _authRequiredHandler,
+        artworkCacheClearer: () async {
+          if (firstSweep) {
+            firstSweep = false;
+            sweepEntered.complete();
+            await sweepGate.future;
+          }
+        },
+      );
+      addTearDown(c.dispose);
+      final SessionController session = c.read(sessionControllerProvider.notifier);
+      await session.connect(_serverUrl);
+      await signInWith(c, remember: false);
+
+      final Future<void> ending = session.onSessionEnded();
+      await sweepEntered.future;
+      await session.changeServer();
+      sweepGate.complete();
+      await ending;
+
+      expectInitial(c);
+    });
+
+    test('mismo usuario: signIn, resume y refreshActiveSessions siguen igual', () async {
+      final FakeTokenStore store = FakeTokenStore();
+      final ProviderContainer c = _containerWith(
+        _authRequiredHandler,
+        tokenStore: store,
+        refreshHandler: ({required String baseUrl, required String refreshToken}) async =>
+            RefreshSuccess(_refreshResponseFor('resumed-access', 'rotated-refresh')),
+      );
+      addTearDown(c.dispose);
+      final SessionController session = c.read(sessionControllerProvider.notifier);
+      await session.connect(_serverUrl);
+      await signInWith(c, remember: true);
+      expect(c.read(sessionControllerProvider).phase, ConnectionPhase.authenticated);
+      expect(c.read(sessionControllerProvider).activeSessions, hasLength(3));
+
+      await session.refreshActiveSessions();
+      expect(c.read(sessionControllerProvider).activeSessions, hasLength(3));
+
+      await session.onSessionEnded();
+      await store.writeRefreshToken('stored-refresh-token');
+      await store.writeResumeInfo(
+        const SessionResumeInfo(
+          serverUrl: _serverUrl,
+          userId: 'user-joel',
+          username: _username,
+          displayName: 'Joel',
+        ),
+      );
+      await session.resume();
+      final SessionState state = c.read(sessionControllerProvider);
+      expect(state.phase, ConnectionPhase.authenticated);
+      expect(state.tokens?.accessToken, 'resumed-access');
+      expect(state.activeSessions, hasLength(3));
+    });
+  });
+
   // D-297: cambiar de servidor olvida la sesión (antes se medía lo contrario).
   group('CF-6 punto 4 (medición): changeServer y la credencial recordada', () {
     Future<RefreshResult> Function({
