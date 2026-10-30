@@ -704,17 +704,23 @@ class SessionController extends Notifier<SessionState>
           return result;
         }
 
-        final TokenStoreWriteResult persistResult = await _persistRefreshToken(
-          response.refreshToken,
-          remember: rememberDevice,
-        );
-        // CF-9 M-1: `changeServer` pudo terminar durante la escritura; seguir
+        // M29 P7a (§3.2, F3/M3): este login completó, así que la credencial
+        // que hubiera de otro usuario sale del almacén, se recuerde o no a
+        // este. Tras el bootstrap y no antes: si falló, la anterior sigue.
+        // Directo contra el almacén: `_clearStoredCredentials` sube la época.
+        final TokenStore tokenStore = ref.read(tokenStoreProvider);
+        final TokenStoreClearResult cleared = await tokenStore.clear();
+        // CF-9 M-1: `changeServer` pudo terminar durante cada espera; seguir
         // escribiría datos de A tras el borrado.
         if (_sessionEpoch != installedEpoch) {
           return result;
         }
-        if (rememberDevice && persistResult == TokenStoreWriteResult.saved) {
-          await ref.read(tokenStoreProvider).writeResumeInfo(
+        TokenStoreWriteResult persistResult = TokenStoreWriteResult.saved;
+        if (rememberDevice && cleared == TokenStoreClearResult.cleared) {
+          // Información antes que token: el único estado a medias posible es
+          // «información sin token», que `resume` trata como nada. Lo inverso
+          // mandaría el token de este usuario al servidor del anterior.
+          persistResult = await tokenStore.writeResumeInfo(
             SessionResumeInfo(
               serverUrl: connectedServer.url,
               userId: identified.id,
@@ -725,6 +731,28 @@ class SessionController extends Notifier<SessionState>
           if (_sessionEpoch != installedEpoch) {
             return result;
           }
+          if (persistResult == TokenStoreWriteResult.saved) {
+            persistResult = await _persistRefreshToken(
+              response.refreshToken,
+              remember: true,
+            );
+            if (_sessionEpoch != installedEpoch) {
+              return result;
+            }
+            if (persistResult != TokenStoreWriteResult.saved) {
+              // No dejar información de este usuario sin su token.
+              await tokenStore.clear();
+              if (_sessionEpoch != installedEpoch) {
+                return result;
+              }
+            }
+          } else {
+            await _persistRefreshToken(response.refreshToken, remember: false);
+          }
+        } else {
+          // Sin «Remember», o sin almacén vaciado (I3): nada se escribe y el
+          // token vive solo en memoria.
+          await _persistRefreshToken(response.refreshToken, remember: false);
         }
 
         _startFreshArtworkStore();

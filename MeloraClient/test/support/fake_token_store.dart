@@ -21,13 +21,32 @@ class FakeTokenStore implements TokenStore {
   bool get hasRefreshToken => _refreshToken != null;
   SessionResumeInfo? get resumeInfo => _resumeInfo;
 
+  /// Fallos selectivos (M29 P7a): a diferencia de [storageUnavailable], solo
+  /// afectan a una de las dos escrituras.
+  bool failRefreshTokenWrites = false;
+  bool failResumeInfoWrites = false;
+
+  /// Si no es `null`, `clear()` no borra nada y devuelve esto.
+  TokenStoreClearResult? forcedClearResult;
+
+  /// Orden en que llegaron las operaciones de escritura y borrado.
+  final List<String> operations = <String>[];
+
+  /// Se espera al final de cada operación, ya aplicada y antes de devolver:
+  /// permite que `changeServer` ocurra mientras quien llama sigue esperando.
+  Future<void> Function(String operation)? duringOperation;
+
   @override
   Future<TokenStoreWriteResult> writeRefreshToken(String refreshToken) async {
-    if (storageUnavailable) {
-      return TokenStoreWriteResult.unavailable;
+    operations.add('writeRefreshToken');
+    final bool fails = storageUnavailable || failRefreshTokenWrites;
+    if (!fails) {
+      _refreshToken = refreshToken;
     }
-    _refreshToken = refreshToken;
-    return TokenStoreWriteResult.saved;
+    await duringOperation?.call('writeRefreshToken');
+    return fails
+        ? TokenStoreWriteResult.unavailable
+        : TokenStoreWriteResult.saved;
   }
 
   @override
@@ -36,18 +55,28 @@ class FakeTokenStore implements TokenStore {
   @override
   Future<TokenStoreClearResult> clear() async {
     clearCalls++;
-    _refreshToken = null;
-    _resumeInfo = null;
-    return TokenStoreClearResult.cleared;
+    operations.add('clear');
+    final TokenStoreClearResult result =
+        forcedClearResult ?? TokenStoreClearResult.cleared;
+    if (forcedClearResult == null) {
+      _refreshToken = null;
+      _resumeInfo = null;
+    }
+    await duringOperation?.call('clear');
+    return result;
   }
 
   @override
   Future<TokenStoreWriteResult> writeResumeInfo(SessionResumeInfo info) async {
-    if (storageUnavailable) {
-      return TokenStoreWriteResult.unavailable;
+    operations.add('writeResumeInfo');
+    final bool fails = storageUnavailable || failResumeInfoWrites;
+    if (!fails) {
+      _resumeInfo = info;
     }
-    _resumeInfo = info;
-    return TokenStoreWriteResult.saved;
+    await duringOperation?.call('writeResumeInfo');
+    return fails
+        ? TokenStoreWriteResult.unavailable
+        : TokenStoreWriteResult.saved;
   }
 
   @override

@@ -291,12 +291,18 @@ ProviderContainer _containerWith(
 /// en su primera espera.
 class _HeldClearTokenStore extends FakeTokenStore {
   final Completer<void> _gate = Completer<void>();
+  bool _isHolding = false;
+
+  /// Hasta aquí `clear()` pasa: `signIn` ya vacía el almacén (M29 P7a).
+  void hold() => _isHolding = true;
 
   void release() => _gate.complete();
 
   @override
   Future<TokenStoreClearResult> clear() async {
-    await _gate.future;
+    if (_isHolding) {
+      await _gate.future;
+    }
     return super.clear();
   }
 }
@@ -1264,7 +1270,7 @@ void main() {
           expect(state.tokens, isNull);
           expect(state.user, isNull);
           expect(tokenStore.hasRefreshToken, isFalse);
-          expect(tokenStore.clearCalls, 1);
+          expect(tokenStore.clearCalls, 2);
           // P3/§8.5 (decisión del owner, 2026-09-25): vuelve al login con
           // una explicación en el hueco de mensaje que ya existe bajo los
           // campos -- no una pantalla nueva.
@@ -1780,6 +1786,7 @@ void main() {
         'a tokenStore.clear() no descarga ni escribe', () async {
       final _HeldClearTokenStore tokenStore = _HeldClearTokenStore();
       final ProviderContainer c = await signedIn(tokenStore: tokenStore);
+      tokenStore.hold();
       c
           .read(artworkStoreProvider.notifier)
           .merge(_artworkWithTicket(idA, expiresAt: DateTime.utc(2030)));
@@ -1824,6 +1831,7 @@ void main() {
         'del cierre no rellena el almacén ni habilita el cargador', () async {
       final _HeldClearTokenStore tokenStore = _HeldClearTokenStore();
       final ProviderContainer c = await signedIn(tokenStore: tokenStore);
+      tokenStore.hold();
       final Future<void> ending = c
           .read(sessionControllerProvider.notifier)
           .onSessionEnded();
@@ -2029,6 +2037,7 @@ void main() {
       });
       final _HeldClearTokenStore tokenStore = _HeldClearTokenStore();
       final ProviderContainer c = await signedIn(tokenStore: tokenStore);
+      tokenStore.hold();
       final Future<void> ending = c
           .read(sessionControllerProvider.notifier)
           .onSessionEnded();
