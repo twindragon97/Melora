@@ -4,7 +4,7 @@ Las pruebas nunca tocan la red (ver tests/unit/test_measure_lastfm.py). Especifi
 docs/research/lastfm-official/guia-implementacion-m22.md §4.1 y §4.2.
 
 AVISO: M3, M4, M5 y M12 escriben ESCUCHAS PERMANENTES en el perfil público de Last.fm: no hay
-método de API para borrarlas. M8 deja un "Scrobbling now" un rato y M9 un corazón en la pista
+método de API para borrarlas. M2, M6 y M7 también, SI Last.fm no filtra "Unknown Artist". M8 deja un "Scrobbling now" un rato y M9 un corazón en la pista
 de prueba hasta M11. Por eso esos pasos exigen --acepto-perfil-publico. Los datos de prueba
 usan nombres inconfundibles ("Melora Prueba Ñandú", "Canción de prueba N").
 
@@ -21,7 +21,7 @@ copia pyproject.toml y README.md; el paquete `melora` va en /app/.venv, que est�
 el usuario `melora` puede ejecutar Python), así que hay que copiarlo:
 
     docker compose -f docker-compose.yml -f docker-compose.dev.yml cp tools/measure_lastfm.py api:/tmp/measure_lastfm.py
-    docker compose -f docker-compose.yml -f docker-compose.dev.yml exec api python /tmp/measure_lastfm.py --pasos M1,M2,M7
+    docker compose -f docker-compose.yml -f docker-compose.dev.yml exec api python /tmp/measure_lastfm.py --pasos M1,M2,M7 --acepto-perfil-publico
 
 No hagas `rm` del fichero en /tmp: dentro del contenedor ya falló con "Operation not permitted"
 y desaparece al recrear el contenedor. Orden recomendado, de menos a más visible:
@@ -38,7 +38,7 @@ import sys
 import threading
 import time
 import xml.etree.ElementTree as ET  # noqa: S405 - respuestas de Last.fm; sólo se leen etiquetas
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 from urllib.parse import urlencode
@@ -50,11 +50,18 @@ from melora.providers.lastfm_client import API_URL, AUTHORIZE_URL, sign_params
 USER_AGENT = "Melora-M22-measure/1.0 (self-hosted; owner-run measurement)"
 REQUEST_TIMEOUT = httpx.Timeout(10.0)
 DEFAULT_TOTAL_LIMIT_SECONDS = 1500
+MAX_TOTAL_LIMIT_SECONDS = 3600
 DEFAULT_WAIT_SECONDS = 120
 MAX_WAIT_SECONDS = 600
 SESSION_POLL_SECONDS = 5
 SESSION_POLL_ATTEMPTS = 60  # 5 minutos
 BAD_SIGNATURE = "0" * 32
+ARTIST_IGNORED_CODE = "1"  # docs/research/lastfm-official/b-scrobbling.md: 1 = artista ignorado/filtrado
+# Método -> qué puede quedar si la petición se pierde por tiempo agotado.
+LOST_WRITE_EFFECT = {
+    "track.scrobble": "la escucha PUDO llegar a Last.fm; mira tu perfil",
+    "track.love": "el corazón PUDO quedar puesto; quítalo con --pasos M11",
+}
 MAX_ITEMS_SHOWN = 12
 MAX_DEPTH = 8
 LOVED_PAGE_SIZE = 50
@@ -76,6 +83,9 @@ SAFE_STRINGS = frozenset(
 VALUE_KEYS = frozenset({"accepted", "ignored", "code", "error", "corrected", "status_code"})
 
 WRITE_STEPS: dict[str, str] = {
+    "M2": "puede dejar: nada si Last.fm filtra 'Unknown Artist'; si no, una ESCUCHA PERMANENTE en tu perfil público",
+    "M6": "puede dejar: nada si Last.fm filtra 'Unknown Artist'; si no, hasta 11 ESCUCHAS PERMANENTES en tu perfil público",
+    "M7": "puede dejar: nada si Last.fm filtra 'Unknown Artist'; si no, una ESCUCHA PERMANENTE en tu perfil público",
     "M3": "escribe una ESCUCHA PERMANENTE en tu perfil público de Last.fm (no se puede borrar por API)",
     "M4": "escribe una ESCUCHA PERMANENTE en tu perfil público de Last.fm (no se puede borrar por API)",
     "M5": "escribe DOS ESCUCHAS PERMANENTES en tu perfil público de Last.fm (no se pueden borrar por API)",
@@ -89,7 +99,7 @@ SCRIPTED_STEPS = ("M1", "M2", "M3", "M4", "M5", "M6", "M7", "M8", "M9", "M10", "
 # --------------------------------------------------------------------------- formas
 
 
-def _leaf_description(key: str, parent: str, value: Any) -> str:
+def _leaf_description(key: str, parent: str, value: Any, echoed: Sequence[str]) -> str:
     if value is None:
         return "null"
     if isinstance(value, bool):
@@ -101,28 +111,28 @@ def _leaf_description(key: str, parent: str, value: Any) -> str:
             return f"str={value!r}"
         if key in VALUE_KEYS and value.isdigit():
             return f"str={value}"
-        if key == "#text" and parent == "ignoredMessage":
+        if key == "#text" and parent == "ignoredMessage" and not any(sent in value for sent in echoed):
             return f"str={value[:80]!r}"
         return f"str(len={len(value)})"
     return type(value).__name__
 
 
-def shape_lines(value: Any, key: str = "raiz", parent: str = "", depth: int = 0) -> Iterator[str]:
+def shape_lines(value: Any, key: str = "raiz", parent: str = "", depth: int = 0, echoed: Sequence[str] = ()) -> Iterator[str]:
     pad = "    " + "  " * depth
     if isinstance(value, dict):
         yield f"{pad}{key}: objeto({len(value)} claves)"
         if depth < MAX_DEPTH:
             for child_key, child in value.items():
-                yield from shape_lines(child, child_key, key, depth + 1)
+                yield from shape_lines(child, child_key, key, depth + 1, echoed)
     elif isinstance(value, list):
         yield f"{pad}{key}: array(len={len(value)})"
         if depth < MAX_DEPTH:
             for index, item in enumerate(value[:MAX_ITEMS_SHOWN]):
-                yield from shape_lines(item, f"[{index}]", key, depth + 1)
+                yield from shape_lines(item, f"[{index}]", key, depth + 1, echoed)
         if len(value) > MAX_ITEMS_SHOWN:
             yield f"{pad}  ... ({len(value) - MAX_ITEMS_SHOWN} más)"
     else:
-        yield f"{pad}{key}: {_leaf_description(key, parent, value)}"
+        yield f"{pad}{key}: {_leaf_description(key, parent, value, echoed)}"
 
 
 def _xml_value(name: str, value: str) -> str:
@@ -164,6 +174,7 @@ class Reply:
     error_code: int | None
     message_length: int | None
     message_repeats_params: bool
+    sent_values: list[str]
 
 
 def _json_error(body: Any) -> tuple[int | None, str | None]:
@@ -211,6 +222,7 @@ class ScrobbleView:
     entry_count: int
     names: list[str]
     timestamps: list[str]
+    ignored_codes: list[str]
 
 
 def _as_int(value: Any) -> int | None:
@@ -227,7 +239,7 @@ def _json_scrobble_view(body: Any) -> ScrobbleView | None:
     raw = scrobbles.get("scrobble")
     form = {dict: "objeto", list: "array"}.get(type(raw), "ausente")
     entries = [raw] if isinstance(raw, dict) else [e for e in raw if isinstance(e, dict)] if isinstance(raw, list) else []
-    names, timestamps, ignored_entries = [], [], 0
+    names, timestamps, ignored_codes = [], [], []
     for entry in entries:
         track = entry.get("track")
         name = track.get("#text") if isinstance(track, dict) else track
@@ -235,19 +247,21 @@ def _json_scrobble_view(body: Any) -> ScrobbleView | None:
         timestamps.append(str(entry.get("timestamp")))
         message = entry.get("ignoredMessage")
         code = message.get("code") if isinstance(message, dict) else None
-        ignored_entries += code is not None and str(code) != "0"
+        if code is not None and str(code) != "0":
+            ignored_codes.append(str(code))
     attr = scrobbles.get("@attr")
     attr_accepted = _as_int(attr.get("accepted")) if isinstance(attr, dict) else None
     attr_ignored = _as_int(attr.get("ignored")) if isinstance(attr, dict) else None
     attr_present = attr_accepted is not None and attr_ignored is not None
     return ScrobbleView(
         attr_present=attr_present,
-        accepted=attr_accepted if attr_present else len(entries) - ignored_entries,
-        ignored=attr_ignored if attr_present else ignored_entries,
+        accepted=attr_accepted if attr_present else len(entries) - len(ignored_codes),
+        ignored=attr_ignored if attr_present else len(ignored_codes),
         form=form,
         entry_count=len(entries),
         names=names,
         timestamps=timestamps,
+        ignored_codes=ignored_codes,
     )
 
 
@@ -256,24 +270,26 @@ def _xml_scrobble_view(root: Any) -> ScrobbleView | None:
     if scrobbles is None:
         return None
     entries = scrobbles.findall("scrobble")
-    names, timestamps, ignored_entries = [], [], 0
+    names, timestamps, ignored_codes = [], [], []
     for entry in entries:
         name = entry.findtext("track") or ""
         names.append(name if name in SAFE_STRINGS else "?")
         timestamps.append(entry.findtext("timestamp") or "None")
         message = entry.find("ignoredMessage")
-        ignored_entries += message is not None and message.get("code", "0") != "0"
+        if message is not None and message.get("code", "0") != "0":
+            ignored_codes.append(message.get("code", "0"))
     accepted = _as_int(scrobbles.get("accepted"))
     ignored = _as_int(scrobbles.get("ignored"))
     attr_present = accepted is not None and ignored is not None
     return ScrobbleView(
         attr_present=attr_present,
-        accepted=accepted if attr_present else len(entries) - ignored_entries,
-        ignored=ignored if attr_present else ignored_entries,
+        accepted=accepted if attr_present else len(entries) - len(ignored_codes),
+        ignored=ignored if attr_present else len(ignored_codes),
         form=f"etiquetas repetidas({len(entries)})",
         entry_count=len(entries),
         names=names,
         timestamps=timestamps,
+        ignored_codes=ignored_codes,
     )
 
 
@@ -309,6 +325,7 @@ class Measurer:
         self._timestamp_cursor = int(clock()) - 15
         self.m2_filtered = False
         self.m3_sent: tuple[str, str, int] | None = None
+        self.heart_left = False
 
     def say(self, line: str) -> None:
         self._out(line)
@@ -349,6 +366,8 @@ class Measurer:
         except httpx.HTTPError as exc:
             # Sólo la clase: str(exc) puede llevar la URL.
             self.say(f"[{label}] {method}: fallo de red ({type(exc).__name__})")
+            if isinstance(exc, httpx.TimeoutException) and method in LOST_WRITE_EFFECT:
+                self.say(f"  ATENCIÓN: tiempo agotado; {LOST_WRITE_EFFECT[method]}")
             return None
         body, error_code, message = _parse_body(response, xml=xml)
         echoed = [v for k, v in payload.items() if k not in ("method", "format") and len(v) >= 4]
@@ -359,6 +378,7 @@ class Measurer:
             error_code=error_code,
             message_length=len(message) if message is not None else None,
             message_repeats_params=message is not None and any(value in message for value in echoed),
+            sent_values=echoed,
         )
         if not quiet:
             self._describe(label, method, reply, show_body=show_body)
@@ -377,7 +397,7 @@ class Measurer:
             else:
                 kind = "objeto" if isinstance(reply.body, dict) else "array" if isinstance(reply.body, list) else "otro"
                 self.say(f"  cuerpo JSON: {kind}")
-                for line in shape_lines(reply.body):
+                for line in shape_lines(reply.body, echoed=reply.sent_values):
                     self.say(line)
         if reply.error_code is not None:
             self.say(
@@ -398,7 +418,7 @@ class Measurer:
             self.say(self._failure_line("sesión: no se obtuvo token", token_reply))
             return False
         self.say("ATENCIÓN: la línea siguiente es la ÚNICA salida con la clave de API y un token de un solo uso.")
-        self.say("Ábrela en el navegador y autoriza; no la pegues en ningún sitio.")
+        self.say("Ábrela en el navegador y autoriza. NO pegues esta línea al compartir la salida: pega sólo desde \u201csesión obtenida\u201d.")
         self.say("URL de autorización: " + AUTHORIZE_URL + "?" + urlencode({"api_key": self._api_key, "token": token}))
         self.say(f"Esperando autorización (cada {SESSION_POLL_SECONDS} s, hasta {SESSION_POLL_ATTEMPTS * SESSION_POLL_SECONDS // 60} min)...")
         for attempt in range(SESSION_POLL_ATTEMPTS):
@@ -469,7 +489,9 @@ def step_m1(m: Measurer) -> bool:
 
 def step_m2(m: Measurer) -> bool:
     _, view = m.scrobble("M2", [(FILTER_ARTIST, track_name(0), m.next_timestamp(), {})], indexed=False)
-    m.m2_filtered = view is not None and view.accepted == 0 and view.ignored == 1
+    m.m2_filtered = (
+        view is not None and view.accepted == 0 and view.ignored == 1 and view.ignored_codes == [ARTIST_IGNORED_CODE]
+    )
     if view is not None and view.accepted:
         m.say("[M2] AVISO: NO filtró; se creó una escucha de 'Unknown Artist' en tu perfil")
     return m.verdict("M2", m.m2_filtered, "se esperaba 1 ignorada y 0 aceptadas")
@@ -499,7 +521,7 @@ def step_m5(m: Measurer) -> bool:
 
 def step_m6(m: Measurer) -> bool:
     if not m.m2_filtered:
-        m.say("[M6] saltado: M2 no filtró en esta ejecución y serían 11 escuchas falsas")
+        m.say("[M6] saltado: M2 no filtró por artista ignorado en esta ejecución y serían 11 escuchas falsas")
         return True
     items = [
         (FILTER_ARTIST, track_name(10 + n), m.next_timestamp(), {"album": TEST_ALBUM, "albumArtist": TEST_ARTIST} if n == 0 else {})
@@ -513,6 +535,9 @@ def step_m6(m: Measurer) -> bool:
 
 
 def step_m7(m: Measurer) -> bool:
+    if not m.m2_filtered:
+        m.say("[M7] saltado: M2 no filtró por artista ignorado en esta ejecución y sería una escucha falsa")
+        return True
     _, view = m.scrobble("M7", [(FILTER_ARTIST, track_name(0), m.next_timestamp(), {})], indexed=False, xml=True)
     if view is not None and view.accepted:
         m.say("[M7] AVISO: NO filtró; se creó una escucha de 'Unknown Artist' en tu perfil")
@@ -550,6 +575,7 @@ def step_m9(m: Measurer) -> bool:
     first = m.call("M9 love 1", "track.love", params)
     if not m.verdict("M9", first is not None and first.error_code is None, "el primer love debía dar ok"):
         return False
+    m.heart_left = True
     _, present_1, uts_1 = _loved_date(m, "M9 lista 1", track)
     m.say(f"  pista de prueba en los últimos {LOVED_PAGE_SIZE} amados: {'sí' if present_1 else 'no'}")
     second = m.call("M9 love 2", "track.love", params)
@@ -567,6 +593,7 @@ def step_m10(m: Measurer) -> bool:
 
 def step_m11(m: Measurer) -> bool:
     reply = m.call("M11", "track.unlove", {"artist": TEST_ARTIST, "track": track_name(8)})
+    m.heart_left = m.heart_left and not (reply is not None and reply.error_code is None)
     return m.verdict("M11", reply is not None and reply.error_code is None, "se esperaba ok")
 
 
@@ -609,8 +636,10 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
-def _validate_steps(steps: list[str], accepted: bool, wait_seconds: int) -> list[str]:
+def _validate_steps(steps: list[str], accepted: bool, wait_seconds: int, total_limit: int) -> list[str]:
     problems: list[str] = []
+    if len(set(steps)) != len(steps):
+        problems.append("--pasos tiene pasos repetidos")
     for step in steps:
         if step not in SCRIPTED_STEPS:
             problems.append(f"{step}: sin guion (M13 se hace con tus pistas reales; M15 se ve a ojo en la URL de autorización)")
@@ -622,6 +651,8 @@ def _validate_steps(steps: list[str], accepted: bool, wait_seconds: int) -> list
         problems.extend(f"{step} {WRITE_STEPS[step]}; añade --acepto-perfil-publico" for step in steps if step in WRITE_STEPS)
     if not 1 <= wait_seconds <= MAX_WAIT_SECONDS:
         problems.append(f"--espera-segundos debe estar entre 1 y {MAX_WAIT_SECONDS}")
+    if not 1 <= total_limit <= MAX_TOTAL_LIMIT_SECONDS:
+        problems.append(f"--limite-total-segundos debe estar entre 1 y {MAX_TOTAL_LIMIT_SECONDS}")
     return problems
 
 
@@ -637,7 +668,7 @@ def main(
 ) -> int:
     args = _parse_args(argv)
     steps = [step.strip().upper() for step in args.pasos.split(",") if step.strip()]
-    problems = _validate_steps(steps, args.acepto_perfil_publico, args.espera_segundos)
+    problems = _validate_steps(steps, args.acepto_perfil_publico, args.espera_segundos, args.limite_total_segundos)
     if not steps or problems:
         for problem in problems or ["--pasos vacío"]:
             out(f"RECHAZADO: {problem}")
@@ -662,6 +693,9 @@ def main(
     try:
         measurer = Measurer(http, api_key, shared_secret, out=out, sleep=sleep, clock=clock)
         out("Pasos: " + ", ".join(steps) + (" (perfil público autorizado)" if args.acepto_perfil_publico else ""))
+        for step in steps:
+            if step in WRITE_STEPS:
+                out(f"AVISO DE PERMANENCIA: {step} {WRITE_STEPS[step]}")
         if not measurer.open_session():
             return 1
         if steps == ["M14"]:
@@ -669,18 +703,25 @@ def main(
         for step in steps:
             if not STEP_FUNCTIONS[step](measurer):
                 out(f"PARADO: resultado inesperado en {step}; no se ejecutan más pasos")
+                if measurer.heart_left:
+                    out("PARADO: quedó un corazón en la pista de prueba; se quita con --pasos M11")
                 return 1
         out("Terminado sin resultados inesperados")
         return 0
+    except Exception as exc:  # noqa: BLE001 - un traceback podría imprimir datos de la petición
+        out(f"ERROR inesperado del guion ({type(exc).__name__}); no se imprime el detalle")
+        return 1
     finally:
         if owns_client:
             http.close()
 
 
 def _abort_on_deadline(out: Callable[[str], None]) -> None:
-    out("PARADO: límite total del proceso alcanzado")
-    sys.stdout.flush()
-    os._exit(3)
+    try:
+        out("PARADO: límite total del proceso alcanzado")
+        sys.stdout.flush()
+    finally:
+        os._exit(3)
 
 
 if __name__ == "__main__":

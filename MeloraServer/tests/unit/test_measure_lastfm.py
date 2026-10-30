@@ -189,8 +189,8 @@ def test_xml_step_sends_no_format_and_prints_tags() -> None:
         "<track corrected=\"0\">Canción de prueba 0</track><timestamp>1</timestamp>"
         '<ignoredMessage code="1">Artist ignored</ignoredMessage></scrobble></scrobbles></lfm>'
     )
-    fake = Fake({"track.scrobble": lambda p: httpx.Response(200, text=xml)})
-    code, lines = run(["--pasos", "M7"], fake)
+    fake = Fake({"track.scrobble": lambda p: _json(FILTERED) if "format" in p else httpx.Response(200, text=xml)})
+    code, lines = run(["--pasos", "M2,M7", "--acepto-perfil-publico"], fake)
     text = "\n".join(lines)
     assert code == 0
     assert "format" not in fake.requests[-1]
@@ -209,15 +209,17 @@ def test_stops_on_first_unexpected_result() -> None:
 
 def test_refuses_profile_writes_without_flag_and_makes_no_request() -> None:
     fake = Fake()
-    code, lines = run(["--pasos", "M2,M3,M5"], fake)
+    code, lines = run(["--pasos", "M2,M3,M5,M6,M7"], fake)
     text = "\n".join(lines)
     assert code == 2
     assert fake.requests == []
     assert "ESCUCHA PERMANENTE" in text and "DOS ESCUCHAS PERMANENTES" in text
-    assert "M2" not in text.replace("M2,", "")  # M2 no escribe: sólo se rechazan M3 y M5
+    for step in ("M2", "M6", "M7"):
+        assert any(line.startswith(f"RECHAZADO: {step} ") for line in lines)
+    assert "nada si Last.fm filtra" in text and "hasta 11" in text
 
 
-@pytest.mark.parametrize("step", ["M8", "M9", "M12"])
+@pytest.mark.parametrize("step", ["M2", "M6", "M7", "M8", "M9", "M12"])
 def test_other_profile_writers_also_require_flag(step: str) -> None:
     fake = Fake()
     code, _ = run(["--pasos", f"M3,{step}"], fake)
@@ -233,15 +235,44 @@ def test_m12_needs_m3_before_it() -> None:
 
 def test_m6_is_skipped_when_m2_did_not_run() -> None:
     fake = Fake()
-    code, lines = run(["--pasos", "M6"], fake)
+    code, lines = run(["--pasos", "M6", "--acepto-perfil-publico"], fake)
     assert code == 0
     assert "track.scrobble" not in fake.methods()
     assert any("[M6] saltado" in line for line in lines)
 
 
+def _ignored_with_code(code: str) -> dict:
+    body = {"scrobbles": {"scrobble": dict(FILTERED["scrobbles"]["scrobble"]), "@attr": {"accepted": 0, "ignored": 1}}}
+    body["scrobbles"]["scrobble"]["ignoredMessage"] = {"code": code, "#text": ""}
+    return body
+
+
+def test_m6_and_m7_are_skipped_when_m2_was_ignored_for_another_reason() -> None:
+    fake = Fake({"track.scrobble": lambda p: _json(_ignored_with_code("3"))})
+    code, lines = run(["--pasos", "M2,M6,M7", "--acepto-perfil-publico"], fake)
+    assert code == 1  # M2 espera código 1 y para ahí
+    fake = Fake({"track.scrobble": lambda p: _json(_ignored_with_code("3"))})
+    measurer_lines: list[str] = []
+    with httpx.Client(transport=httpx.MockTransport(fake)) as client:
+        m = measure.Measurer(client, API_KEY, SECRET, out=measurer_lines.append, sleep=lambda s: None, clock=lambda: 1_800_000_000.0)
+        assert m.open_session()
+        measure.step_m2(m)
+        assert m.m2_filtered is False
+        assert measure.step_m6(m) and measure.step_m7(m)
+    assert fake.methods().count("track.scrobble") == 1
+    assert any("[M6] saltado" in l for l in measurer_lines) and any("[M7] saltado" in l for l in measurer_lines)
+
+
+def test_m7_is_skipped_without_m2() -> None:
+    fake = Fake()
+    code, lines = run(["--pasos", "M7", "--acepto-perfil-publico"], fake)
+    assert code == 0 and "track.scrobble" not in fake.methods()
+    assert any("[M7] saltado" in line for line in lines)
+
+
 def test_m6_runs_after_m2_filtered_and_sends_eleven() -> None:
     fake = Fake({"track.scrobble": lambda p: _json(_scrobble_for(p))})
-    code, _ = run(["--pasos", "M2,M6"], fake)
+    code, _ = run(["--pasos", "M2,M6", "--acepto-perfil-publico"], fake)
     batch = fake.requests[-1]
     assert code == 0
     assert "artist[10]" in batch and "albumArtist[0]" in batch and "album[0]" in batch
@@ -301,3 +332,107 @@ def test_missing_credentials_are_rejected_without_requests() -> None:
     with httpx.Client(transport=httpx.MockTransport(fake)) as client:
         code = measure.main(["--pasos", "M1"], http_client=client, env={}, out=lines.append, arm_watchdog=False)
     assert code == 2 and fake.requests == []
+
+
+def _shown(lines: list[str]) -> str:
+    return "\n".join(line for line in lines if not line.startswith(AUTH_LINE))
+
+
+def test_ignored_message_text_is_masked_when_it_echoes_a_sent_value() -> None:
+    body = _ignored_with_code("1")
+    body["scrobbles"]["scrobble"]["ignoredMessage"]["#text"] = f"Artist ignored {ARTIST} {SESSION_KEY}"
+    fake = Fake({"track.scrobble": lambda p: _json(body)})
+    _, lines = run(["--pasos", "M2", "--acepto-perfil-publico"], fake)
+    shown = _shown(lines)
+    assert SESSION_KEY not in shown and "Artist ignored" not in shown
+    ok_fake = Fake({"track.scrobble": lambda p: _json(FILTERED)})
+    _, ok_lines = run(["--pasos", "M2", "--acepto-perfil-publico"], ok_fake)
+    assert "Artist ignored" in _shown(ok_lines)  # sin eco se sigue viendo el texto
+
+
+def test_unexpected_exception_prints_only_its_type_and_returns_1() -> None:
+    body = {"scrobbles": {"scrobble": {"track": [f"{SESSION_KEY}"], "timestamp": "1"}}}
+    fake = Fake({"track.scrobble": lambda p: _json(body)})
+    code, lines = run(["--pasos", "M3", "--acepto-perfil-publico"], fake)
+    assert code == 1
+    assert any("TypeError" in line for line in lines)
+    assert SESSION_KEY not in _shown(lines)
+
+
+def test_watchdog_exits_even_if_printing_fails(monkeypatch: pytest.MonkeyPatch) -> None:
+    exits: list[int] = []
+    monkeypatch.setattr(measure.os, "_exit", exits.append)
+
+    def broken(_: str) -> None:
+        raise OSError("stdout cerrado")
+
+    with pytest.raises(OSError):
+        measure._abort_on_deadline(broken)
+    assert exits == [3]
+
+
+@pytest.mark.parametrize("limit", ["0", "-5", "100000"])
+def test_total_limit_is_range_checked(limit: str) -> None:
+    fake = Fake()
+    code, lines = run(["--pasos", "M1", "--limite-total-segundos", limit], fake)
+    assert code == 2 and fake.requests == []
+    assert any("--limite-total-segundos" in line for line in lines)
+
+
+def test_duplicate_steps_are_rejected() -> None:
+    fake = Fake()
+    code, lines = run(["--pasos", "M1,M1"], fake)
+    assert code == 2 and fake.requests == []
+    assert any("repetidos" in line for line in lines)
+
+
+def test_stop_after_first_love_says_the_heart_stays() -> None:
+    fake = Fake({"user.getLovedTracks": lambda p: _json({"lovedtracks": {"track": []}})})
+    code, lines = run(["--pasos", "M9", "--acepto-perfil-publico"], fake)
+    assert code == 1
+    assert any("PARADO" in line and "corazón" in line and "--pasos M11" in line for line in lines)
+
+
+def test_timeout_in_a_write_step_says_it_may_have_arrived() -> None:
+    def timeout(_: dict[str, str]) -> httpx.Response:
+        raise httpx.ReadTimeout(f"timeout {SESSION_KEY}")
+
+    code, lines = run(["--pasos", "M3", "--acepto-perfil-publico"], Fake({"track.scrobble": timeout}))
+    shown = _shown(lines)
+    assert code == 1
+    assert "PUDO llegar" in shown and SESSION_KEY not in shown
+
+
+def test_flag_prints_permanence_warning_at_start() -> None:
+    _, lines = run(["--pasos", "M3", "--acepto-perfil-publico"], Fake({"track.scrobble": lambda p: _json(ACCEPTED_ONE)}))
+    assert any(line.startswith("AVISO DE PERMANENCIA: M3") for line in lines)
+
+
+def test_authorization_line_warns_not_to_paste_it() -> None:
+    _, lines = run(["--pasos", "M10"], Fake())
+    assert any("NO pegues esta línea" in line and "sesión obtenida" in line for line in lines)
+
+
+def test_http_error_with_url_and_secret_is_not_printed() -> None:
+    def boom(_: dict[str, str]) -> httpx.Response:
+        raise httpx.ConnectError(f"https://ws.audioscrobbler.com/2.0/?api_key={API_KEY} {SESSION_KEY}")
+
+    _, lines = run(["--pasos", "M1"], Fake({"track.love": boom}))
+    shown = _shown(lines)
+    assert "ConnectError" in shown
+    for leaked in (API_KEY, SESSION_KEY, "audioscrobbler", "https://"):
+        assert leaked not in shown
+
+
+def test_xml_error_with_secrets_is_not_printed() -> None:
+    xml = f'<lfm status="failed"><error code="6">bad {API_KEY} {SESSION_KEY}</error></lfm>'
+    fake = Fake({"track.scrobble": lambda p: _json(FILTERED) if "format" in p else httpx.Response(200, text=xml)})
+    code, lines = run(["--pasos", "M2,M7", "--acepto-perfil-publico"], fake)
+    shown = _shown(lines)
+    assert code == 1
+    assert API_KEY not in shown and SESSION_KEY not in shown
+    assert "código 6" in shown and "message repite parámetros enviados: sí" in shown
+
+
+def test_api_url_is_https() -> None:
+    assert measure.API_URL.startswith("https://")
