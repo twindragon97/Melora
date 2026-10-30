@@ -1145,6 +1145,17 @@ abstract final class AppStrings {
       'Removed once real data is available';
   static const String settingsSignOut = 'Sign out';
 
+  // Aviso previo a borrar las escuchas sin enviar (M29 P12b, D-301).
+  static const String unsentListensSignOutTitle = 'Sign out?';
+  static const String unsentListensSignOutEverywhereTitle =
+      'Sign out everywhere?';
+  static const String unsentListensChangeServerTitle = 'Change server?';
+  static const String unsentListensSignOutAnyway = 'Sign out anyway';
+  static const String unsentListensChangeServerAnyway = 'Change server anyway';
+  static String unsentListensBody(int count) => count == 1
+      ? '1 listen not sent yet will be deleted.'
+      : '$count listens not sent yet will be deleted.';
+
   // ---------------------------------------------------------------------
   // 24. Linked accounts → Last.fm.
   // ---------------------------------------------------------------------

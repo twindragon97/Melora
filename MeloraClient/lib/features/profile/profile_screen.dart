@@ -43,6 +43,7 @@ import '../../state/toast_controller.dart';
 import '../../ui/melora_sheet.dart';
 import '../../ui/strings/app_strings.dart';
 import '../common/page_layout.dart';
+import '../common/unsent_listens_warning.dart';
 import 'sub_page.dart';
 
 class ProfileScreen extends ConsumerStatefulWidget {
@@ -200,19 +201,32 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
           title: AppStrings.profileChangeServer,
           subtitle: AppStrings.profileChangeServerSub,
           destructive: true,
-          onTap: () async {
+          onTap: () {
             closeMeloraSheet(context);
-            // D-297: el cierre puede esperar hasta 2 s al servidor; el aviso
-            // responde al instante (R1). `changeServer` lo retira al limpiar.
-            ref
-                .read(toastControllerProvider.notifier)
-                .show(AppStrings.profileChangingServer);
-            // Esperar antes de navegar: ver el comentario equivalente en
-            // `login_screen.dart`.
-            await ref.read(sessionControllerProvider.notifier).changeServer();
-            if (context.mounted) {
-              context.go(Routes.connect);
-            }
+            unawaited(
+              runAfterUnsentListensWarning(
+                context: context,
+                ref: ref,
+                title: AppStrings.unsentListensChangeServerTitle,
+                confirmLabel: AppStrings.unsentListensChangeServerAnyway,
+                action: () async {
+                  // D-297: el cierre puede esperar hasta 2 s al servidor; el
+                  // aviso responde al instante (R1). `changeServer` lo retira
+                  // al limpiar.
+                  ref
+                      .read(toastControllerProvider.notifier)
+                      .show(AppStrings.profileChangingServer);
+                  // Esperar antes de navegar: ver el comentario equivalente en
+                  // `login_screen.dart`.
+                  await ref
+                      .read(sessionControllerProvider.notifier)
+                      .changeServer();
+                  if (context.mounted) {
+                    context.go(Routes.connect);
+                  }
+                },
+              ),
+            );
           },
         ),
       ],

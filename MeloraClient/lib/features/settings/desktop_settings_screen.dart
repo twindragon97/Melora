@@ -37,6 +37,7 @@ import '../../ui/hoverable.dart';
 import '../../ui/settings_group.dart';
 import '../../ui/strings/app_strings.dart';
 import '../common/desktop_page.dart';
+import '../common/unsent_listens_warning.dart';
 import '../profile/profile_screen.dart'
     show canAdministerInstance, countLiveJobs, serverHost, serverStats;
 
@@ -161,12 +162,18 @@ class DesktopSettingsScreen extends ConsumerWidget {
         Align(
           alignment: Alignment.centerLeft,
           child: _SignOutButton(
-            onTap: () async {
-              await ref.read(sessionControllerProvider.notifier).signOut();
-              if (context.mounted) {
-                context.go(Routes.login);
-              }
-            },
+            onTap: () => runAfterUnsentListensWarning(
+              context: context,
+              ref: ref,
+              title: AppStrings.unsentListensSignOutTitle,
+              confirmLabel: AppStrings.unsentListensSignOutAnyway,
+              action: () async {
+                await ref.read(sessionControllerProvider.notifier).signOut();
+                if (context.mounted) {
+                  context.go(Routes.login);
+                }
+              },
+            ),
           ),
         ),
       ],

@@ -32,6 +32,7 @@ import '../../state/toast_controller.dart';
 import '../../state/ui_flags_controller.dart';
 import '../../ui/settings_group.dart';
 import '../../ui/strings/app_strings.dart';
+import '../common/unsent_listens_warning.dart';
 import '../profile/sub_page.dart';
 
 class SettingsScreen extends ConsumerWidget {
@@ -94,12 +95,18 @@ class SettingsScreen extends ConsumerWidget {
         SubPageAction(
           label: AppStrings.settingsSignOut,
           style: SubPageActionStyle.destructiveSoft,
-          onPressed: () async {
-            await ref.read(sessionControllerProvider.notifier).signOut();
-            if (context.mounted) {
-              context.go(Routes.login);
-            }
-          },
+          onPressed: () => runAfterUnsentListensWarning(
+            context: context,
+            ref: ref,
+            title: AppStrings.unsentListensSignOutTitle,
+            confirmLabel: AppStrings.unsentListensSignOutAnyway,
+            action: () async {
+              await ref.read(sessionControllerProvider.notifier).signOut();
+              if (context.mounted) {
+                context.go(Routes.login);
+              }
+            },
+          ),
         ),
       ],
     );
@@ -287,12 +294,18 @@ class _AccountViewState extends ConsumerState<_AccountView> {
         SubPageAction(
           label: AppStrings.accountSignOutAll,
           style: SubPageActionStyle.destructive,
-          onPressed: () async {
-            await controller.revokeAllSessions();
-            if (context.mounted) {
-              context.go(Routes.login);
-            }
-          },
+          onPressed: () => runAfterUnsentListensWarning(
+            context: context,
+            ref: ref,
+            title: AppStrings.unsentListensSignOutEverywhereTitle,
+            confirmLabel: AppStrings.unsentListensSignOutAnyway,
+            action: () async {
+              await controller.revokeAllSessions();
+              if (context.mounted) {
+                context.go(Routes.login);
+              }
+            },
+          ),
         ),
       ],
     );
