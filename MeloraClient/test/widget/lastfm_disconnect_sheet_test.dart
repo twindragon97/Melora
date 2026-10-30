@@ -213,6 +213,21 @@ void main() {
         expect(find.textContaining('there. Any scrobbles $_lost'), findsOne);
       });
 
+      testWidgets(
+        'lectura correcta sin scrobbling (servidor antiguo): sin frase',
+        (WidgetTester tester) async {
+          final FakeLastFmRepository repository = FakeLastFmRepository()
+            ..onStatus = () async => _status();
+          await _pump(tester, shell, repository);
+
+          await _tapDisconnect(tester);
+          await _settle(tester);
+
+          expect(find.text(AppStrings.lastFmDisconnectConfirmBody), findsOne);
+          expect(find.textContaining('Any scrobbles'), findsNothing);
+        },
+      );
+
       testWidgets('el control está ocupado en 100 ms y la hoja espera', (
         WidgetTester tester,
       ) async {

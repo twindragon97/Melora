@@ -121,6 +121,13 @@ class LastFmController extends Notifier<LastFmStatus> {
   int _generation = 0;
   bool _isActionRunning = false;
 
+  /// Numera las lecturas de §2.1 (como `LastFmRecentController.load`): sólo la
+  /// última lanzada, y ninguna anterior a un estado aplicado, puede escribir.
+  /// Aparte de `_generation`, que las acciones suben al empezar: una lectura
+  /// lanzada *durante* una acción comparte su generación y respondería con el
+  /// recuento viejo después de que la acción confirmara el nuevo.
+  int _readSequence = 0;
+
   @override
   LastFmStatus build() {
     // Lo que seguía en vuelo de la sesión anterior queda descartado.
@@ -156,18 +163,23 @@ class LastFmController extends Notifier<LastFmStatus> {
   /// Relee el estado del servidor (§1.1). Si falla y ya había un estado
   /// conocido, lo conserva: un fallo de red no convierte «vinculado» en
   /// «desconocido».
-  Future<void> refresh() async {
+  ///
+  /// Devuelve `true` sólo si esta lectura trajo un estado nuevo: con `false` lo
+  /// que se ve puede ser viejo (fallo, descarte o sin sesión).
+  Future<bool> refresh() async {
     final int generation = _generation;
     final String? userId = _userId;
     final String? baseUrl = _baseUrl;
     if (userId == null || baseUrl == null) {
-      return;
+      return false;
     }
+    final int read = ++_readSequence;
     final LastFmResult<LastFmStatus> result = await _repository.status(
       baseUrl: baseUrl,
     );
-    if (!_isCurrent(generation, userId)) {
-      return;
+    // Una lectura posterior, o un estado que ya aplicó una acción, supera a ésta.
+    if (!_isCurrent(generation, userId) || read != _readSequence) {
+      return false;
     }
     final LastFmReadFailed failure = ref.read(
       lastFmReadFailedProvider.notifier,
@@ -175,10 +187,11 @@ class LastFmController extends Notifier<LastFmStatus> {
     if (result case LastFmSuccess<LastFmStatus>(:final value)) {
       failure.set(hasFailed: false);
       _apply(value);
-    } else {
-      // Sin estado previo la tarjeta ya ofrece «Try again» por sí sola.
-      failure.set(hasFailed: state.linkState != LastFmLinkState.unknown);
+      return true;
     }
+    // Sin estado previo la tarjeta ya ofrece «Try again» por sí sola.
+    failure.set(hasFailed: state.linkState != LastFmLinkState.unknown);
+    return false;
   }
 
   /// «Connect» y «Reconnect» (§1.2, DM-9: desde `authError` no se desvincula
@@ -438,6 +451,8 @@ class LastFmController extends Notifier<LastFmStatus> {
     final bool hasChangedLink = status.linkState != state.linkState;
     // Un estado fresco de §2.1 no puede quedar bajo el aviso de fallo de lectura.
     ref.read(lastFmReadFailedProvider.notifier).set(hasFailed: false);
+    // Cualquier lectura en vuelo es anterior a este estado.
+    _readSequence++;
     state = status;
     if (hasChangedLink) {
       _invalidateDerivedProviders();

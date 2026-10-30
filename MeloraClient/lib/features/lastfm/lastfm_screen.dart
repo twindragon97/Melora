@@ -122,7 +122,7 @@ class _RecentlyScrobbled extends ConsumerWidget {
             style: AppTypography.fieldLabel.copyWith(
               fontSize: 12.5,
               letterSpacing: 1.1,
-              color: AppColors.textMuted,
+              color: AppColors.textFaint,
             ),
           ),
         ),
@@ -339,7 +339,10 @@ class _LinkCardState extends ConsumerState<_LinkCard> {
       _busy = _Action.checkDisconnect;
       _notice = null;
     });
-    await _controller.refresh().timeout(_disconnectReadLimit, onTimeout: () {});
+    final bool isFresh = await _controller.refresh().timeout(
+      _disconnectReadLimit,
+      onTimeout: () => false,
+    );
     // Tras el `await`: la tarjeta, el usuario y el vínculo pueden haber cambiado.
     if (!mounted) {
       return;
@@ -350,9 +353,13 @@ class _LinkCardState extends ConsumerState<_LinkCard> {
         !_hasLink(current.linkState)) {
       return;
     }
+    // Lectura correcta sin `scrobbling` (servidor antiguo, §2.7): no hay nada
+    // que perder y no se inventa la frase. La genérica es sólo para cuando no
+    // se pudo leer y no hay valor previo.
+    final int? undelivered = current.scrobbling?.undelivered;
     _showDisconnectSheet(
       current.manageAppsUrl,
-      current.scrobbling?.undelivered,
+      isFresh ? (undelivered ?? 0) : undelivered,
     );
   }
 
@@ -576,7 +583,9 @@ class _LinkCardState extends ConsumerState<_LinkCard> {
               padding: const EdgeInsets.only(bottom: 9),
               child: _Perk(label: perk, isAvailable: false, isActive: false),
             ),
-          const SizedBox(height: 4),
+          // Prototipo: hueco de 13 más `margin-top: 4` = 17 hasta el botón; 9 ya
+          // los pone el padding de la última ventaja.
+          const SizedBox(height: 8),
           ..._buttons(status, isLoading),
           const SizedBox(height: 14),
           _PoweredBy(onPressed: _shownBusy == null ? _openLastFm : null),
@@ -605,7 +614,6 @@ class _LinkCardState extends ConsumerState<_LinkCard> {
           icon: Icons.warning_amber_rounded,
           color: AppColors.warningLight,
           text: AppStrings.lastFmUnconfirmed(counts.unconfirmed),
-          isBusy: isRetrying,
           actionLabel: !canRetry
               ? null
               : isRetrying
@@ -938,15 +946,14 @@ class _NoticeBox extends StatelessWidget {
 }
 
 /// Línea de estado de scrobbling (M22 §9.2): icono y texto, no sólo color. Con
-/// [actionLabel] lleva el botón «Retry · …» al final; ocupado, el botón sigue
-/// deshabilitado con su texto y, salvo con movimiento reducido, un indicador.
+/// [actionLabel] lleva el botón «Retry · …» al final, pegado al texto; ocupado,
+/// el botón sigue deshabilitado y sólo cambia su texto (R6: sin indicador).
 class _ScrobbleLine extends StatelessWidget {
   const _ScrobbleLine({
     required this.icon,
     required this.color,
     required this.text,
     this.semanticsLabel,
-    this.isBusy = false,
     this.actionLabel,
     this.onAction,
   });
@@ -955,7 +962,6 @@ class _ScrobbleLine extends StatelessWidget {
   final Color color;
   final String text;
   final String? semanticsLabel;
-  final bool isBusy;
   final String? actionLabel;
   final VoidCallback? onAction;
 
@@ -970,7 +976,7 @@ class _ScrobbleLine extends StatelessWidget {
       children: <Widget>[
         Icon(icon, size: 18, color: color),
         const SizedBox(width: 10),
-        Expanded(
+        Flexible(
           child: semanticsLabel == null
               ? label
               : Semantics(
@@ -982,18 +988,11 @@ class _ScrobbleLine extends StatelessWidget {
         ),
         if (actionLabel != null) ...<Widget>[
           Text(' · ', style: AppTypography.chip.copyWith(color: color)),
-          if (isBusy && !_isReducedMotion(context)) ...<Widget>[
-            const SizedBox(
-              width: 12,
-              height: 12,
-              child: CircularProgressIndicator(strokeWidth: 2),
-            ),
-            const SizedBox(width: 6),
-          ],
           Semantics(
             button: true,
             enabled: onAction != null,
             label: actionLabel,
+            onTap: onAction,
             excludeSemantics: true,
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,
@@ -1152,6 +1151,7 @@ class _CardButton extends StatelessWidget {
       button: true,
       enabled: onPressed != null,
       label: label,
+      onTap: onPressed,
       excludeSemantics: true,
       child: GestureDetector(
         onTap: onPressed,
@@ -1164,7 +1164,7 @@ class _CardButton extends StatelessWidget {
             child: Text(
               label,
               style: AppTypography.button.copyWith(
-                fontSize: 14,
+                fontSize: 14.5,
                 color: Colors.white,
               ),
             ),

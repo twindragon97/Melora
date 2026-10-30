@@ -209,6 +209,21 @@ void main() {
         expect(find.text('Retry 3 scrobbles?'), findsNothing);
       });
 
+      testWidgets('Retry se activa por semántica (lector de pantalla)', (
+        WidgetTester tester,
+      ) async {
+        final SemanticsHandle handle = tester.ensureSemantics();
+        final _Harness h = _Harness(tester, shell);
+        await h.pump(_body());
+
+        tester.semantics.tap(find.semantics.byLabel(AppStrings.lastFmRetry));
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 1));
+
+        expect(find.text('Retry 3 scrobbles?'), findsOneWidget);
+        handle.dispose();
+      });
+
       testWidgets('aviso en singular', (WidgetTester tester) async {
         final _Harness h = _Harness(tester, shell);
         await h.pump(_body(unconfirmed: 1));
@@ -403,7 +418,7 @@ void main() {
         expect(find.byType(CircularProgressIndicator), findsNothing);
       });
 
-      testWidgets('con movimiento normal, ocupado muestra el indicador', (
+      testWidgets('con movimiento normal tampoco hay indicador (R6)', (
         WidgetTester tester,
       ) async {
         final _Harness h = _Harness(tester, shell);
@@ -412,7 +427,37 @@ void main() {
         await h.startRetry();
 
         expect(find.text(AppStrings.lastFmRetrying), findsOneWidget);
-        expect(find.byType(CircularProgressIndicator), findsOneWidget);
+        expect(find.byType(CircularProgressIndicator), findsNothing);
+      });
+
+      testWidgets('una relectura lanzada durante el reintento no pisa su '
+          'resultado', (WidgetTester tester) async {
+        final _Harness h = _Harness(tester, shell);
+        final Completer<LastFmResult<LastFmStatus>> retryReply =
+            Completer<LastFmResult<LastFmStatus>>();
+        h.repository.onRetryScrobbles = () => retryReply.future;
+        await h.pump(_body());
+        await h.startRetry();
+
+        // La relectura sale con el recuento viejo y responde la última.
+        final Completer<LastFmResult<LastFmStatus>> staleRead =
+            Completer<LastFmResult<LastFmStatus>>();
+        h.repository.onStatus = () => staleRead.future;
+        final Future<bool> read = ProviderScope.containerOf(
+          tester.element(find.byType(LastFmScreen)),
+        ).read(lastFmControllerProvider.notifier).refresh();
+
+        retryReply.complete(_ok(_body(unconfirmed: 0, undelivered: 0)));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(find.textContaining('unconfirmed'), findsNothing);
+
+        staleRead.complete(_ok(_body()));
+        expect(await read, isFalse);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+
+        expect(find.textContaining('unconfirmed'), findsNothing);
       });
     });
   }

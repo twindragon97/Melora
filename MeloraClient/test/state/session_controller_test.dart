@@ -1919,6 +1919,9 @@ void main() {
         lastFmControllerProvider.notifier,
       );
       await lastFm.refresh();
+      // `build` lanza su propia lectura y la última lanzada gana: la llamada de
+      // arriba puede volver antes de que ésta aplique el estado.
+      await pumpEventQueue();
       lastFm.setReadiness(PersonalizationReadiness.ready);
       expect(container.read(lastFmControllerProvider).username, 'joel');
       container.read(searchQueryControllerProvider.notifier).set('metallica');
