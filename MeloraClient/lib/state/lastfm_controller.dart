@@ -99,6 +99,24 @@ class LastFmSilentCheck extends Notifier<bool> {
   void set({required bool isRunning}) => state = isRunning;
 }
 
+/// `true` si la última relectura de §2.1 falló con un estado ya cargado (M22
+/// §9.7). El estado mostrado se conserva; esto sólo permite a la tarjeta decir
+/// que puede estar viejo. Una lectura correcta lo apaga, aunque no traiga
+/// `scrobbling` (servidor antiguo, §2.7).
+final NotifierProvider<LastFmReadFailed, bool> lastFmReadFailedProvider =
+    NotifierProvider<LastFmReadFailed, bool>(LastFmReadFailed.new);
+
+class LastFmReadFailed extends Notifier<bool> {
+  @override
+  bool build() {
+    // Un fallo de la sesión anterior no se queda para la siguiente.
+    ref.watch(sessionControllerProvider.select((SessionState s) => s.user?.id));
+    return false;
+  }
+
+  void set({required bool hasFailed}) => state = hasFailed;
+}
+
 class LastFmController extends Notifier<LastFmStatus> {
   int _generation = 0;
   bool _isActionRunning = false;
@@ -151,8 +169,15 @@ class LastFmController extends Notifier<LastFmStatus> {
     if (!_isCurrent(generation, userId)) {
       return;
     }
+    final LastFmReadFailed failure = ref.read(
+      lastFmReadFailedProvider.notifier,
+    );
     if (result case LastFmSuccess<LastFmStatus>(:final value)) {
+      failure.set(hasFailed: false);
       _apply(value);
+    } else {
+      // Sin estado previo la tarjeta ya ofrece «Try again» por sí sola.
+      failure.set(hasFailed: state.linkState != LastFmLinkState.unknown);
     }
   }
 
@@ -304,7 +329,8 @@ class LastFmController extends Notifier<LastFmStatus> {
       if (baseUrl == null) {
         return _noConnection;
       }
-      final int queuedCount = state.scrobbling?.unconfirmed ?? 0;
+      final int unconfirmedBefore = state.scrobbling?.unconfirmed ?? 0;
+      final int discardedBefore = state.scrobbling?.discarded ?? 0;
       final LastFmResult<LastFmStatus> result = await _repository
           .retryScrobbles(baseUrl: baseUrl);
       if (!_isCurrent(generation, userId)) {
@@ -319,9 +345,17 @@ class LastFmController extends Notifier<LastFmStatus> {
           return _failed(code);
         case LastFmSuccess<LastFmStatus>(:final value):
           _apply(value);
+          // Una fila fuera de ventana pasa a `dropped(unconfirmed_expired)` y no
+          // se reintenta: aparece como aumento de `discarded` (§2.3).
+          final int newlyDiscarded =
+              (value.scrobbling?.discarded ?? discardedBefore) -
+              discardedBefore;
           return LastFmActionResult(
             LastFmActionOutcome.done,
-            queuedCount: queuedCount,
+            queuedCount: (unconfirmedBefore - newlyDiscarded).clamp(
+              0,
+              unconfirmedBefore,
+            ),
           );
       }
     } finally {

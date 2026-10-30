@@ -16,6 +16,7 @@ import 'package:melora_client/data/api/lastfm_status_response.dart';
 import 'package:melora_client/data/system_browser.dart';
 import 'package:melora_client/domain/lastfm.dart';
 import 'package:melora_client/features/lastfm/lastfm_screen.dart';
+import 'package:melora_client/state/lastfm_controller.dart';
 import 'package:melora_client/state/session_controller.dart';
 import 'package:melora_client/ui/strings/app_strings.dart';
 
@@ -299,6 +300,95 @@ void main() {
         expect(find.text(AppStrings.lastFmAuthErrorTitle), findsOneWidget);
         expect(find.text(AppStrings.lastFmRetry), findsNothing);
         expect(find.text(AppStrings.lastFmRetryFailed), findsNothing);
+      });
+
+      Future<void> reread(_Harness h, WidgetTester tester) async {
+        await ProviderScope.containerOf(
+          tester.element(find.byType(LastFmScreen)),
+        ).read(lastFmControllerProvider.notifier).refresh();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+      }
+
+      testWidgets('SSE: se anuncia al subir unconfirmed y no al bajar', (
+        WidgetTester tester,
+      ) async {
+        final _Harness h = _Harness(tester, shell);
+        await h.pump(_body());
+        expect(h.announcements, isEmpty, reason: 'la primera lectura no avisa');
+
+        h.repository.onStatus = () async => _ok(_body(unconfirmed: 4));
+        await reread(h, tester);
+        expect(h.announcements, <String>['4 scrobbles unconfirmed']);
+
+        h.repository.onStatus = () async => _ok(_body(unconfirmed: 2));
+        await reread(h, tester);
+        expect(find.text('2 scrobbles unconfirmed'), findsOneWidget);
+        expect(h.announcements, hasLength(1), reason: 'bajar no se anuncia');
+      });
+
+      testWidgets('fallo de relectura: aviso persistente y lo último queda', (
+        WidgetTester tester,
+      ) async {
+        final _Harness h = _Harness(tester, shell);
+        await h.pump(_body());
+        h.repository.onStatus = () async =>
+            const LastFmFailure<LastFmStatus>(LastFmErrorCode.network);
+        await reread(h, tester);
+
+        expect(find.text(AppStrings.lastFmStatusReadFailed), findsOneWidget);
+        expect(find.text(AppStrings.lastFmTryAgain), findsOneWidget);
+        expect(find.text('3 scrobbles unconfirmed'), findsOneWidget);
+
+        h.repository.onStatus = () async => _ok(_body(unconfirmed: 2));
+        await tester.tap(find.text(AppStrings.lastFmTryAgain));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(find.text(AppStrings.lastFmStatusReadFailed), findsNothing);
+        expect(find.text('2 scrobbles unconfirmed'), findsOneWidget);
+      });
+
+      testWidgets('scrobbling nulo tras lectura correcta: sin aviso', (
+        WidgetTester tester,
+      ) async {
+        final _Harness h = _Harness(tester, shell);
+        await h.pump(_body());
+        h.repository.onStatus = () async => _ok(_body()..['scrobbling'] = null);
+        await reread(h, tester);
+
+        expect(find.text(AppStrings.lastFmStatusReadFailed), findsNothing);
+        expect(find.textContaining('unconfirmed'), findsNothing);
+      });
+
+      testWidgets('reintento con filas caducadas anuncia sólo las que quedan', (
+        WidgetTester tester,
+      ) async {
+        final _Harness h = _Harness(tester, shell);
+        h.repository.onRetryScrobbles = () async =>
+            _ok(_body(unconfirmed: 0, discarded: 2));
+        await h.pump(_body());
+
+        await h.startRetry();
+        await tester.pump(const Duration(milliseconds: 400));
+
+        expect(h.announcements, contains('2 scrobbles queued to retry'));
+      });
+
+      testWidgets('reintento con todas caducadas: sin anuncio de reintento', (
+        WidgetTester tester,
+      ) async {
+        final _Harness h = _Harness(tester, shell);
+        h.repository.onRetryScrobbles = () async =>
+            _ok(_body(unconfirmed: 0, discarded: 4));
+        await h.pump(_body());
+
+        await h.startRetry();
+        await tester.pump(const Duration(milliseconds: 400));
+
+        expect(
+          h.announcements.where((String a) => a.contains('queued to retry')),
+          isEmpty,
+        );
       });
 
       testWidgets('movimiento reducido: sin indicador, con su texto', (

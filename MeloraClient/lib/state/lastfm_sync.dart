@@ -25,6 +25,7 @@ import '../data/api/realtime_events.dart';
 import '../domain/lastfm.dart';
 import 'coalesced_reread.dart';
 import 'lastfm_controller.dart';
+import 'lastfm_recent_controller.dart';
 import 'realtime_channel_controller.dart';
 import 'session_controller.dart';
 import 'session_ending.dart';
@@ -65,15 +66,15 @@ class LastFmSync extends Notifier<void> with WidgetsBindingObserver {
   int _epoch = 0;
 
   DateTime? _lastForegroundConfirm;
+  DateTime? _lastForegroundRead;
 
   @override
   void build() {
     _epoch++;
+    _lastForegroundRead = null;
     _lastForegroundConfirm = null;
     _isBackupScheduled = false;
-    _reread = CoalescedReread(
-      () => ref.read(lastFmControllerProvider.notifier).refresh(),
-    );
+    _reread = CoalescedReread(_readStatusAndRecent);
     WidgetsBinding.instance.addObserver(this);
     ref.onDispose(() {
       WidgetsBinding.instance.removeObserver(this);
@@ -103,6 +104,31 @@ class LastFmSync extends Notifier<void> with WidgetsBindingObserver {
         .listen(_onEvent);
   }
 
+  /// §2.1 y, si hay vínculo, §2.2 (M22 §2.6): los recuentos y las escuchas
+  /// recientes cambian juntos. Dentro del agrupador: una ráfaga no solapa lecturas.
+  Future<void> _readStatusAndRecent() async {
+    final int epoch = _epoch;
+    await ref.read(lastFmControllerProvider.notifier).refresh();
+    if (!ref.mounted || epoch != _epoch) {
+      return;
+    }
+    final LastFmLinkState linkState = ref
+        .read(lastFmControllerProvider)
+        .linkState;
+    if (linkState == LastFmLinkState.linked ||
+        linkState == LastFmLinkState.authError) {
+      await ref.read(lastFmRecentProvider.notifier).load();
+    }
+  }
+
+  bool get _hasLink {
+    final LastFmLinkState linkState = ref
+        .read(lastFmControllerProvider)
+        .linkState;
+    return linkState == LastFmLinkState.linked ||
+        linkState == LastFmLinkState.authError;
+  }
+
   bool get _hasPending =>
       ref.read(lastFmControllerProvider).linkState == LastFmLinkState.pending;
 
@@ -121,6 +147,7 @@ class LastFmSync extends Notifier<void> with WidgetsBindingObserver {
           unawaited(_reread.request());
         }
       case RealtimeHello():
+      case LastFmScrobblingChangedEvent():
         unawaited(_reread.request());
       case DownloadsSnapshotEvent():
       case DownloadsChangedEvent():
@@ -135,6 +162,17 @@ class LastFmSync extends Notifier<void> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && ref.mounted && _hasLink) {
+      // En Windows cada cambio de foco emite `resumed`: mismo tope que la
+      // confirmación.
+      final DateTime now = ref.read(lastFmSyncClockProvider)();
+      final DateTime? last = _lastForegroundRead;
+      if (last == null || now.difference(last) >= lastFmForegroundConfirmGap) {
+        _lastForegroundRead = now;
+        unawaited(_reread.request());
+      }
+      return;
+    }
     if (state == AppLifecycleState.resumed && ref.mounted && _hasPending) {
       // En Windows cada cambio de foco emite `resumed`; el servidor limita
       // `confirm` por usuario, así que no se confirma más de una vez por tramo.

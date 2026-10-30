@@ -1282,6 +1282,8 @@ abstract final class AppStrings {
   static const String lastFmRetryAnyway = 'Retry anyway';
   static const String lastFmRecentTitle = 'Recently scrobbled';
   static const String lastFmRetryFailed = "Couldn't retry. Try again.";
+  static const String lastFmStatusReadFailed =
+      "Couldn't load scrobbling status";
   static String lastFmRetryQueued(int count) => count == 1
       ? '1 scrobble queued to retry'
       : '$count scrobbles queued to retry';

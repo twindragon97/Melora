@@ -143,6 +143,12 @@ class AccountLinkChangedEvent extends RealtimeEvent {
   final String? state;
 }
 
+/// `lastfm.scrobbling_changed` (M22 §2.6): `data: {}`. Sólo **avisa**; el
+/// cliente relee los recuentos y las escuchas recientes.
+class LastFmScrobblingChangedEvent extends RealtimeEvent {
+  const LastFmScrobblingChangedEvent();
+}
+
 enum ReauthorizeReason { tokenExpired, sessionInvalid }
 
 class ReauthorizeRequiredEvent extends RealtimeEvent {
@@ -234,6 +240,8 @@ RealtimeEvent? parseRealtimeEvent(String eventName, String rawData) {
           provider: payload['provider'] as String,
           state: payload['state'] as String?,
         );
+      case 'lastfm.scrobbling_changed':
+        return const LastFmScrobblingChangedEvent();
       case 'reauthorize_required':
         return ReauthorizeRequiredEvent(switch (payload['reason']) {
           'token_expired' => ReauthorizeReason.tokenExpired,

@@ -397,7 +397,9 @@ class _LinkCardState extends ConsumerState<_LinkCard> {
       () async {
         final LastFmActionResult result = await _controller.retryScrobbles();
         final int? queued = result.queuedCount;
-        if (result.outcome == LastFmActionOutcome.done && queued != null) {
+        if (result.outcome == LastFmActionOutcome.done &&
+            queued != null &&
+            queued > 0) {
           // R10: se anuncia sin mover el foco.
           unawaited(
             SemanticsService.sendAnnouncement(
@@ -451,6 +453,31 @@ class _LinkCardState extends ConsumerState<_LinkCard> {
         _isLoadingStatus && status.linkState == LastFmLinkState.unknown;
     final bool isWaiting = status.linkState == LastFmLinkState.pending;
     final _Notice? failureNotice = _failureNotice(status);
+    // Cambio de recuentos por tiempo real: la línea cambia sin animación y sólo
+    // se anuncia si suben (§9.7, R10). `previous == null` es la primera lectura.
+    final FlutterView view = View.of(context);
+    final TextDirection textDirection = Directionality.of(context);
+    ref.listen<LastFmScrobbling?>(
+      lastFmControllerProvider.select((LastFmStatus s) => s.scrobbling),
+      (LastFmScrobbling? previous, LastFmScrobbling? next) {
+        final String? text = lastFmIncreaseAnnouncement(previous, next);
+        if (text != null) {
+          unawaited(
+            SemanticsService.sendAnnouncement(view, text, textDirection),
+          );
+        }
+      },
+    );
+    final bool hasReadFailed = ref.watch(lastFmReadFailedProvider);
+    final _Notice? readFailedNotice =
+        hasReadFailed && _hasLink(status.linkState)
+        ? _Notice(
+            AppStrings.lastFmStatusReadFailed,
+            isError: true,
+            actionLabel: AppStrings.lastFmTryAgain,
+            onAction: () => unawaited(_controller.refresh()),
+          )
+        : null;
     final _Notice? notice = _noticeLinkState == status.linkState
         ? _notice
         : null;
@@ -504,6 +531,10 @@ class _LinkCardState extends ConsumerState<_LinkCard> {
           if (notice != null) ...<Widget>[
             const SizedBox(height: 13),
             _NoticeBox(notice: notice),
+          ],
+          if (readFailedNotice != null) ...<Widget>[
+            const SizedBox(height: 13),
+            _NoticeBox(notice: readFailedNotice),
           ],
           ..._scrobbleLines(status),
           const SizedBox(height: 13),
@@ -742,6 +773,25 @@ class _LinkCardState extends ConsumerState<_LinkCard> {
       LastFmLinkFailure.unknown => AppStrings.lastFmFailureUnknown,
     }, isError: true);
   }
+}
+
+/// Qué se anuncia cuando cambian los recuentos: sólo una subida de
+/// `unconfirmed` o de `discarded`, nunca la primera lectura ni una bajada.
+@visibleForTesting
+String? lastFmIncreaseAnnouncement(
+  LastFmScrobbling? previous,
+  LastFmScrobbling? next,
+) {
+  if (previous == null || next == null) {
+    return null;
+  }
+  final List<String> parts = <String>[
+    if (next.unconfirmed > previous.unconfirmed)
+      AppStrings.lastFmUnconfirmed(next.unconfirmed),
+    if (next.discarded > previous.discarded)
+      AppStrings.lastFmDiscardedLabel(next.discarded),
+  ];
+  return parts.isEmpty ? null : parts.join('. ');
 }
 
 String _errorText(LastFmErrorCode? code) => switch (code) {
