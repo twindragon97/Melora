@@ -319,6 +319,26 @@ def test_nada_sensible_en_logs_ni_repr(caplog: pytest.LogCaptureFixture) -> None
         assert not any(secret in text for secret in SENSITIVE)
 
 
+def test_now_playing_fallido_registra_solo_metodo_y_codigo(caplog: pytest.LogCaptureFixture) -> None:
+    caplog.set_level(logging.DEBUG)
+    client, _ = _client(_json({"error": 7, "message": "texto de Last.fm sobre otra cosa"}))
+    with pytest.raises(LastFmError):
+        client.update_now_playing(SESSION_KEY, "Artista", "Pista")
+    failures = [r.getMessage() for r in caplog.records if "write_failed" in r.getMessage()]
+    assert failures == ["lastfm.write_failed method=track.updateNowPlaying error_code=7"]
+
+
+def test_escritura_fallida_registra_el_mensaje_sin_caracteres_de_control(caplog: pytest.LogCaptureFixture) -> None:
+    caplog.set_level(logging.DEBUG)
+    client, _ = _client(_json({"error": 7, "message": "uno\nFALSO INFO linea\r\x1b[31mdos"}))
+    with pytest.raises(LastFmError):
+        client.love(SESSION_KEY, "Artista", "Pista")
+    failures = [r.getMessage() for r in caplog.records if "write_failed" in r.getMessage()]
+    assert len(failures) == 1
+    assert "\n" not in failures[0] and "\r" not in failures[0] and "\x1b" not in failures[0]
+    assert "uno" in failures[0]
+
+
 def test_los_plazos_del_cliente_caben_en_el_tope_duro_del_servicio() -> None:
     # R3-2: antes de las cabeceras rigen las fases (conexión + TLS + escritura + lectura);
     # con cuerpo, el plazo total + un trozo bloqueado. Ambos deben quedar bajo el tope del servicio.

@@ -37,7 +37,7 @@ from melora.lastfm.gate import CODE_RATE_LIMIT, CODE_SUSPENDED, LastFmGate
 from melora.lastfm.scrobble_enqueue import _SELECT_NAMES
 from melora.platform.config import LastFmCredentials
 from melora.platform.errors import DatabaseUnavailableError
-from melora.platform.field_encryption import FieldDecryptionError, FieldRef, decrypt_field
+from melora.platform.field_encryption import FieldRef, decrypt_field
 from melora.platform.keyring import Keyring, KeyPurpose
 from melora.providers.lastfm_client import LastFmError
 
@@ -178,10 +178,14 @@ class NowPlayingService:
                 prepared.session_key_ciphertext,
                 prepared.key_version,
             ).decode()
-        except FieldDecryptionError:
-            logger.error("lastfm.now_playing.decrypt_failed")
+        except Exception as error:  # noqa: BLE001 - llavero roto incluido: "ahora suena" no tumba nada
+            logger.error("lastfm.now_playing.decrypt_failed (%s)", type(error).__name__)
             return
-        client = self._client_factory(credentials)
+        try:
+            client = self._client_factory(credentials)
+        except Exception as error:  # noqa: BLE001
+            logger.error("lastfm.now_playing.client_failed (%s)", type(error).__name__)
+            return
         try:
             await asyncio.get_running_loop().run_in_executor(
                 self._executor,

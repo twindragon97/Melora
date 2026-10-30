@@ -72,6 +72,7 @@ class FakeGate:
         self._state = state
         self.calls: list[str] = []
         self.failures: list[LastFmError] = []
+        self.signature_stops = 0
         self.probe_result = GateProbeResult.NOT_DUE
         self.probe_calls_client = False
 
@@ -87,6 +88,9 @@ class FakeGate:
 
     async def record_auth_failure(self, error: LastFmError) -> None:
         self.failures.append(error)
+
+    async def record_signature_stop(self) -> None:
+        self.signature_stops += 1
 
 
 class FakeClient:
@@ -206,7 +210,22 @@ async def test_error_13_sondea_con_get_token_y_vuelve_a_planificar(
     await _sender(store, gate, client).run_turn()
     assert client.calls == ["scrobble", "get_token"]
     assert [row.state for row in store.plans[0].rows] == [expected_state] * 2  # type: ignore[attr-defined]
-    assert [f.error_code for f in gate.failures] == ([] if expected_gate_code is None else [expected_gate_code])
+    # El 13 confirmado por la sonda para por su camino propio, no por `record_auth_failure`.
+    assert gate.failures == []
+    assert gate.signature_stops == (0 if expected_gate_code is None else 1)
+
+
+@pytest.mark.parametrize("probe_code", [26, 29, 10])
+async def test_codigo_de_la_puerta_en_la_sonda_se_anota_y_el_plan_sigue_inconcluso(probe_code: int) -> None:
+    store, gate = FakeStore(_batch()), FakeGate()
+    client = FakeClient(
+        LastFmError(LastFmErrorKind.PERMANENT, 13, Delivery.REJECTED),
+        LastFmError(LastFmErrorKind.UNAVAILABLE, probe_code, Delivery.REJECTED),
+    )
+    await _sender(store, gate, client).run_turn()
+    assert [f.error_code for f in gate.failures] == [probe_code]
+    assert gate.signature_stops == 0
+    assert [row.state for row in store.plans[0].rows] == [OutboxState.PENDING] * 2  # type: ignore[attr-defined]
 
 
 async def test_error_29_senala_a_la_puerta_y_deja_pending() -> None:

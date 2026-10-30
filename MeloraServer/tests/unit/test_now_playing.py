@@ -249,6 +249,40 @@ async def test_no_registra_ids_ni_nombres_ni_sk(
     rig.service.shutdown()
 
 
+async def test_fallo_del_llavero_o_de_la_fabrica_se_registra_sin_traceback_y_libera_la_plaza(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    rig = _rig(monkeypatch)
+
+    def broken_keyring(*_args: object) -> bytes:
+        raise RuntimeError("llavero host=db user=secreto")
+
+    monkeypatch.setattr(module, "decrypt_field", broken_keyring)
+    with caplog.at_level(logging.DEBUG):
+        assert (await _post(rig)).status_code == 204
+    assert rig.service._in_flight == 0
+    assert all(record.exc_info is None for record in caplog.records)
+    assert "secreto" not in "\n".join(record.getMessage() for record in caplog.records)
+    assert rig.client.calls == []
+    rig.service.shutdown()
+
+
+async def test_fallo_de_la_fabrica_de_cliente_libera_la_plaza(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    rig = _rig(monkeypatch)
+
+    def broken_factory(_credentials: object) -> object:
+        raise RuntimeError("fabrica rota")
+
+    rig.service._client_factory = broken_factory  # type: ignore[assignment]
+    with caplog.at_level(logging.DEBUG):
+        assert (await _post(rig)).status_code == 204
+    assert rig.service._in_flight == 0
+    assert "client_failed (RuntimeError)" in caplog.text
+    rig.service.shutdown()
+
+
 async def test_base_caida_es_503(monkeypatch: pytest.MonkeyPatch) -> None:
     rig = _rig(monkeypatch)
     rig.engine.database_down = True

@@ -37,7 +37,7 @@ class StopReason(StrEnum):
     SUSPENDED = "suspended"
     #: 10. El arranque la limpia: el arreglo es cambiar el entorno y reiniciar.
     INVALID_KEY = "invalid_key"
-    #: 13 en la sonda. Igual que `INVALID_KEY`.
+    #: 13 confirmado por la sonda del worker (`record_signature_stop`); un 13 de auth no basta. Igual que `INVALID_KEY`.
     BAD_SIGNATURE = "bad_signature"
 
 
@@ -144,13 +144,19 @@ class LastFmGate:
         return await self._store.read_state()
 
     async def record_auth_failure(self, error: LastFmError) -> None:
-        """Registra un fallo de una llamada de auth fuera de la sonda: 29 abre, 26/10/13 paran."""
+        """Registra un fallo de auth fuera de la sonda: 29 abre, 26/10 paran. Un 13 solo no para (ADR-0034)."""
         if error.error_code == CODE_RATE_LIMIT:
             await self._store.record_rate_limit(self._wait_for)
+            return
+        if error.error_code == CODE_BAD_SIGNATURE:
             return
         reason = stop_reason_for(error)
         if reason is not None:
             await self._store.record_stop(reason)
+
+    async def record_signature_stop(self) -> None:
+        """Parada `bad_signature`: solo tras una sonda del worker que confirma el 13 (ADR-0034 §2)."""
+        await self._store.record_stop(StopReason.BAD_SIGNATURE)
 
     async def probe(self, call: Callable[[], Awaitable[object]]) -> ProbeResult:
         """Sonda del worker (`auth.getToken` en S6). Sólo llama quien consigue la reserva."""

@@ -290,8 +290,8 @@ async def run(settings: Settings) -> None:
     lastfm_gate = build_gate(engine)
     try:
         await lastfm_gate.clear_startup_stops()
-    except Exception:
-        logger.exception("lastfm.gate.startup_clear_failed")
+    except Exception as error:
+        logger.error("lastfm.gate.startup_clear_failed (%s)", type(error).__name__)
     lastfm_poll_loops = _lastfm_poll_loops(
         engine, stop_event, lastfm_http_client, lastfm_shutdown_hooks, lastfm_gate
     )

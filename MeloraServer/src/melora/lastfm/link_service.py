@@ -389,9 +389,10 @@ class LastFmLinkService:
             return
         try:
             await self._gate.record_auth_failure(error)
-        except Exception:
+        except Exception as gate_error:
             # Un fallo al anotar la puerta no debe tapar el error de Last.fm que lo originó.
-            logger.exception("lastfm.gate.record_failed code=%s", error.error_code)
+            # Sin traceback: puede llevar host y usuario de la base.
+            logger.error("lastfm.gate.record_failed code=%s (%s)", error.error_code, type(gate_error).__name__)
 
     async def _call(self, call: Callable[[], str]) -> str:
         try:

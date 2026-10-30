@@ -66,7 +66,8 @@ USER_AGENT = "Melora-Server (self-hosted music server)"
 WRITE_TIMEOUT = httpx.Timeout(3.0, read=15.0)
 WRITE_TOTAL_DEADLINE_SECONDS = 30.0
 
-_WRITE_METHODS = frozenset({"track.scrobble", "track.love", "track.unlove", "track.updateNowPlaying"})
+_NOW_PLAYING_METHOD = "track.updateNowPlaying"
+_WRITE_METHODS = frozenset({"track.scrobble", "track.love", "track.unlove", _NOW_PLAYING_METHOD})
 # Con `sk`: 4 y 9 piden reautenticar; el 15 de auth.getSession aquí es un rechazo más.
 _WRITE_SESSION_INVALID = frozenset({4, 9})
 # 8 (fallo del backend) puede haber llegado a procesar el envío; 11 y 16 son «inténtalo luego»;
@@ -245,7 +246,7 @@ class LastFmClient:
             extra["album"] = album
         if duration_seconds is not None:
             extra["duration"] = str(duration_seconds)
-        self._call("track.updateNowPlaying", extra, sk=session_key)
+        self._call(_NOW_PLAYING_METHOD, extra, sk=session_key)
 
     def love(self, session_key: str, artist: str, track: str) -> None:
         self._write_love("track.love", session_key, artist, track)
@@ -309,6 +310,10 @@ class LastFmClient:
 
 def _log_write_failure(method: str, error: LastFmError, body: object, sent: dict[str, str]) -> None:
     # Nunca la petición, la `sk` ni `api_sig`; el `message` sólo si no repite nada de lo enviado.
+    if method == _NOW_PLAYING_METHOD:
+        # Now Playing dice qué suena: ni el texto de Last.fm (puede repetir artista o pista).
+        logger.warning("lastfm.write_failed method=%s error_code=%s", method, error.error_code)
+        return
     message = body.get("message") if isinstance(body, dict) else None
     logger.warning(
         "lastfm.write_failed method=%s error_code=%s delivery=%s message=%s",
@@ -322,10 +327,10 @@ def _log_write_failure(method: str, error: LastFmError, body: object, sent: dict
 def _loggable_message(message: object, sent: dict[str, str]) -> str | None:
     if not isinstance(message, str):
         return None
-    truncated = message[:_MAX_LOGGED_MESSAGE_CHARS]
     if any(value and value in message for value in sent.values()):
         return _OMITTED_MESSAGE
-    return truncated
+    # Sin caracteres de control: un tercero no debe poder inyectar líneas en el registro.
+    return "".join(char for char in message[:_MAX_LOGGED_MESSAGE_CHARS] if char.isprintable())
 
 
 def _read_within_deadline(chunks_in: Iterator[bytes], deadline: float) -> bytes:

@@ -44,6 +44,8 @@ logger = logging.getLogger(__name__)
 
 _LINK_TABLE = "lastfm_link"
 _SIGNATURE_INVALID = 13
+#: 26, 29 y 10: los códigos que mueven la puerta cuando salen en la sonda.
+_GATE_CODES_IN_PROBE = frozenset({26, 29, 10})
 
 
 class ScrobbleGateway(Protocol):
@@ -287,7 +289,12 @@ class ScrobbleSender:
         try:
             await asyncio.to_thread(self._client.get_token)
         except LastFmError as error:
-            return ProbeResult.SIGNATURE_INVALID if error.error_code == _SIGNATURE_INVALID else ProbeResult.INCONCLUSIVE
+            if error.error_code == _SIGNATURE_INVALID:
+                return ProbeResult.SIGNATURE_INVALID
+            # 26, 29 o 10 en la sonda también son de la puerta; para el plan sigue siendo inconcluso.
+            if error.error_code in _GATE_CODES_IN_PROBE:
+                await self._signal_gate_code(error.error_code)
+            return ProbeResult.INCONCLUSIVE
         except Exception as error:  # noqa: BLE001
             logger.error("scrobble.signature_probe_failed (%s)", type(error).__name__)
             return ProbeResult.INCONCLUSIVE
@@ -299,9 +306,13 @@ class ScrobbleSender:
     async def _signal_gate_code(self, gate_error_code: int | None) -> None:
         if gate_error_code is not None:
             try:
-                await self._gate.record_auth_failure(
-                    LastFmError(LastFmErrorKind.UNAVAILABLE, gate_error_code, Delivery.REJECTED)
-                )
+                if gate_error_code == _SIGNATURE_INVALID:
+                    # Solo llega aquí con la sonda confirmando el 13 (ADR-0034).
+                    await self._gate.record_signature_stop()
+                else:
+                    await self._gate.record_auth_failure(
+                        LastFmError(LastFmErrorKind.UNAVAILABLE, gate_error_code, Delivery.REJECTED)
+                    )
             except Exception as error:  # noqa: BLE001 - las filas ya están aplicadas
                 logger.error("scrobble.gate_signal_failed code=%s (%s)", gate_error_code, type(error).__name__)
 

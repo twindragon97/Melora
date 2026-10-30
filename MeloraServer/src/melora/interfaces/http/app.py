@@ -420,8 +420,8 @@ async def _clear_lastfm_startup_stops(app: FastAPI) -> None:
         return
     try:
         await gate.clear_startup_stops()
-    except Exception:
-        logging.getLogger(__name__).exception("lastfm.gate.startup_clear_failed")
+    except Exception as error:
+        logging.getLogger(__name__).error("lastfm.gate.startup_clear_failed (%s)", type(error).__name__)
 
 
 @asynccontextmanager
