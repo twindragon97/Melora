@@ -60,7 +60,7 @@ class _Rig {
         dio: dio,
         authenticator: auth,
         authRepository: DioAuthRepository(dio),
-        refreshBaseUrl: () => _baseUrl,
+        currentServerUrl: () => _baseUrl,
       ),
     );
     channel = RealtimeChannel(

@@ -5,6 +5,7 @@ library;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../data/api/artwork_bytes_client.dart';
+import '../data/api/server_origin.dart';
 import '../domain/server_artwork.dart';
 import '../ui/artwork_provider.dart';
 import '../data/api/realtime_channel.dart';
@@ -89,11 +90,7 @@ String? resolveArtworkUrl(
   if (template == null) return null;
   final Uri base = Uri.parse(baseUrl);
   final Uri resolved = base.resolve(template.replaceAll('{profile}', profile));
-  final bool isSameServer =
-      resolved.scheme == base.scheme &&
-      resolved.host == base.host &&
-      resolved.port == base.port;
-  return isSameServer ? resolved.toString() : null;
+  return isSameServerOrigin(resolved, base) ? resolved.toString() : null;
 }
 
 /// Vacía la caché de carátulas al cerrar sesión (D-249). Es un proveedor para

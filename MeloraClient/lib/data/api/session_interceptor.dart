@@ -21,6 +21,7 @@ import 'package:dio/dio.dart';
 import 'auth_repository.dart';
 import 'refresh_response.dart';
 import 'refresh_result.dart';
+import 'server_origin.dart';
 
 /// Lo que el interceptor necesita de quien posee la sesión, sin conocer su
 /// implementación real. `SessionController` es quien la implementa; este
@@ -89,18 +90,21 @@ class SessionInterceptor extends Interceptor {
     required Dio dio,
     required SessionAuthenticator authenticator,
     required AuthRepository authRepository,
-    required String Function() refreshBaseUrl,
+    required String Function() currentServerUrl,
     int Function()? sessionEpoch,
   }) : _dio = dio,
        _authenticator = authenticator,
        _authRepository = authRepository,
-       _refreshBaseUrl = refreshBaseUrl,
+       _currentServerUrl = currentServerUrl,
        _sessionEpoch = sessionEpoch;
 
   final Dio _dio;
   final SessionAuthenticator _authenticator;
   final AuthRepository _authRepository;
-  final String Function() _refreshBaseUrl;
+
+  /// El servidor de la sesión actual: a dónde refrescar y el único origen al
+  /// que puede salir el Bearer.
+  final String Function() _currentServerUrl;
 
   /// Época de sesión: sube al terminar una sesión y al abrir otra (así una
   /// petición lanzada entre las dos tampoco es de la que entra). No sube al
@@ -211,10 +215,39 @@ class SessionInterceptor extends Interceptor {
     }
 
     final String? token = _authenticator.accessToken;
-    if (token != null) {
-      options.headers['Authorization'] = 'Bearer $token';
+    if (token == null) {
+      // Un reintento trae ya la cabecera puesta: sin sesión no debe salir.
+      options.headers.remove('Authorization');
+      handler.next(options);
+      return;
     }
+    if (!_targetsCurrentServer(options)) {
+      // Sin la URL en el mensaje: la de una carátula lleva un ticket. No se
+      // envía anónima: otro servidor contestaría `401` y arrancaría el ciclo
+      // de sesión por una petición que no era de esta sesión.
+      handler.reject(
+        DioException(
+          requestOptions: options,
+          type: DioExceptionType.cancel,
+          message: 'Petición con sesión hacia un servidor distinto del actual.',
+        ),
+      );
+      return;
+    }
+    options.headers['Authorization'] = 'Bearer $token';
     handler.next(options);
+  }
+
+  /// `options.uri` puede lanzar con una URL malformada y una excepción en un
+  /// método asíncrono dejaría la petición colgada: cuenta como distinto.
+  bool _targetsCurrentServer(RequestOptions options) {
+    try {
+      final Uri? server = Uri.tryParse(_currentServerUrl());
+      if (server == null || server.host.isEmpty) return false;
+      return isSameServerOrigin(options.uri, server);
+    } on Object {
+      return false;
+    }
   }
 
   @override
@@ -328,7 +361,7 @@ class SessionInterceptor extends Interceptor {
   /// [RefreshUnavailable] -- ni éxito ni cierre -- para no ampliar el conjunto
   /// cerrado que consume `SessionController`.
   Future<RefreshResult> _performRefresh(int epoch) async {
-    final String baseUrl = _refreshBaseUrl();
+    final String baseUrl = _currentServerUrl();
     if (baseUrl.isEmpty) {
       // Sin servidor conectado no hay a dónde refrescar. Antes se lanzaba la
       // petición contra una ruta relativa sin `baseUrl`, que falla igual pero

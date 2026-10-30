@@ -166,7 +166,7 @@ class _Harness {
         dio: dio,
         authenticator: auth,
         authRepository: authRepository,
-        refreshBaseUrl: () => _baseUrl,
+        currentServerUrl: () => _baseUrl,
         sessionEpoch: sessionEpoch,
       ),
     );

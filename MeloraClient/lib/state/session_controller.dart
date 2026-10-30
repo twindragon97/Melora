@@ -256,7 +256,7 @@ class SessionController extends Notifier<SessionState>
       dio: dio,
       authenticator: this,
       authRepository: ref.read(authRepositoryProvider),
-      refreshBaseUrl: () => state.server?.url ?? '',
+      currentServerUrl: () => state.server?.url ?? '',
       sessionEpoch: () => _sessionEpoch,
     );
     _interceptor = interceptor;
