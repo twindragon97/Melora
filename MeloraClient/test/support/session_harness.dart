@@ -28,6 +28,7 @@ import 'package:melora_client/data/api/api_client.dart';
 import 'package:melora_client/data/api/auth_repository.dart';
 import 'package:melora_client/data/api/handshake_repository.dart';
 import 'package:melora_client/data/api/lastfm_repository.dart';
+import 'package:melora_client/data/api/handshake_result.dart';
 import 'package:melora_client/data/api/login_result.dart';
 import 'package:melora_client/data/auth/token_store.dart';
 import 'package:melora_client/domain/lastfm.dart';
@@ -84,8 +85,11 @@ class HeldRequest {
 }
 
 class SessionHarness {
-  SessionHarness({TokenStore? tokenStore, this.serverUrl = kHarnessServerUrl})
-    : tokenStore = tokenStore ?? FakeTokenStore() {
+  SessionHarness({
+    TokenStore? tokenStore,
+    this.serverUrl = kHarnessServerUrl,
+    Future<HandshakeResult> Function(String baseUrl)? handshakeHandler,
+  }) : tokenStore = tokenStore ?? FakeTokenStore() {
     final Dio sessionDio = createMeloraDio(platformName: 'windows')
       ..httpClientAdapter = _RecordingAdapter(this);
     final Dio loginDio = createMeloraDio(platformName: 'windows')
@@ -101,7 +105,9 @@ class SessionHarness {
                 const LastFmSuccess<LastFmStatus>(lastFmLinkedStatus),
         ),
         handshakeRepositoryProvider.overrideWithValue(
-          FakeHandshakeRepository(alwaysSucceedingHandshakeHandler),
+          FakeHandshakeRepository(
+            handshakeHandler ?? alwaysSucceedingHandshakeHandler,
+          ),
         ),
         artworkCacheClearerProvider.overrideWithValue(() async {}),
         sessionDioProvider.overrideWithValue(sessionDio),

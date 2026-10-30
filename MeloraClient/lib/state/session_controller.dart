@@ -370,6 +370,22 @@ class SessionController extends Notifier<SessionState>
   /// Intenta conectar con [rawUrl]. Pasa por `checking` y resuelve según la
   /// tabla documentada en la cabecera de esta clase.
   Future<void> connect(String rawUrl) async {
+    await _runConnect(rawUrl);
+  }
+
+  /// Cuenta los `connect` pedidos. Con la época solo, en dos `connect` seguidos
+  /// ganaría el que termine primero y no el último pedido.
+  int _connectAttempt = 0;
+
+  /// Cuerpo de [connect]. Devuelve la época que este intento instaló, o `null`
+  /// si otro `connect` o un `changeServer`/cierre lo superó, o si no instaló
+  /// nada (HTTP remoto rechazado). Un intento superado no toca ni el estado ni
+  /// la dirección recordada: quien lo superó ya escribió lo suyo (H2).
+  Future<int?> _runConnect(String rawUrl) async {
+    final int attempt = ++_connectAttempt;
+    final int entryEpoch = _sessionEpoch;
+    bool superseded() =>
+        attempt != _connectAttempt || _sessionEpoch != entryEpoch;
     // Salir de `authenticated` por aquí no pasa por `_clearUserScopedState`: un
     // aviso con datos del usuario que sale no debe verse en la pantalla de
     // conexión ni en la sesión del siguiente. `ToastController` no puede
@@ -411,12 +427,15 @@ class SessionController extends Notifier<SessionState>
         );
         _sessionEpoch++;
         _inMemoryRefreshToken = null;
-        return;
+        return null;
       }
 
       final HandshakeResult result = await ref
           .read(handshakeRepositoryProvider)
           .fetchHandshake(url);
+      if (superseded()) {
+        return null;
+      }
       final _HandshakeOutcome outcome = _resolveOutcome(result, url);
       if (outcome.server != null) {
         // D-97: la dirección se recuerda **siempre**, al margen de "Remember
@@ -425,6 +444,9 @@ class SessionController extends Notifier<SessionState>
         // handshake llegó a un servidor utilizable: recordar una dirección
         // que no responde sería recordar un error.
         await ref.read(tokenStoreProvider).writeLastServerUrl(url);
+        if (superseded()) {
+          return null;
+        }
       }
       // `connect` tira los tokens de quien estuviera dentro: otra época, y su
       // refresh token en memoria no puede salir hacia este servidor (CF-6).
@@ -441,6 +463,7 @@ class SessionController extends Notifier<SessionState>
             ? 'Could not reach the server at $url'
             : null,
       );
+      return _sessionEpoch;
     } catch (_) {
       // Red de seguridad final (B1, revisión M2, capa 3): pase lo que pase
       // en las dos capas de abajo (parseo tolerante en `HandshakeResponse`,
@@ -448,6 +471,9 @@ class SessionController extends Notifier<SessionState>
       // dejar la fase colgada en `checking` para siempre. Mismo cubo y
       // mismo texto que cualquier otro fallo de handshake sin código
       // reconocible (§3.2): el botón de conectar vuelve a estar disponible.
+      if (superseded()) {
+        return null;
+      }
       _sessionEpoch++;
       _inMemoryRefreshToken = null;
       state = SessionState(
@@ -458,6 +484,7 @@ class SessionController extends Notifier<SessionState>
         activeSessions: const <Session>[],
         errorMessage: 'Could not reach the server at $rawUrl',
       );
+      return _sessionEpoch;
     }
   }
 
@@ -1340,8 +1367,12 @@ class SessionController extends Notifier<SessionState>
       return;
     }
 
-    await connect(resumeInfo.serverUrl);
-    final int handshakeEpoch = _sessionEpoch;
+    final int? handshakeEpoch = await _runConnect(resumeInfo.serverUrl);
+    if (handshakeEpoch == null) {
+      // Otro `connect` o `changeServer` superó este intento, o el servidor se
+      // rechazó: ya dejaron el estado que correspondía.
+      return;
+    }
     final ConnectionPhase afterHandshake = state.phase;
     if (afterHandshake != ConnectionPhase.authRequired &&
         afterHandshake != ConnectionPhase.serverOk) {
