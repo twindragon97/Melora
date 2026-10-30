@@ -5,7 +5,7 @@ Qué hacer con cada fila lo decide `scrobble_outcome.py`; aquí sólo se escribe
 Se usa con el motor del worker, que no ve `listen`, `track_like` ni el catálogo.
 
 Ninguna sentencia de este módulo lleva una fila a `pending` desde `unconfirmed`: eso es sólo
-`POST …/scrobbles/retry`. El estado del vínculo (`auth_error`) tampoco se toca: es S8.
+`POST …/scrobbles/retry`. El vínculo sólo pasa a `auth_error` por `mark_link_auth_error` (S8a).
 Nada de lo que se registra incluye nombres ni la `sk`.
 """
 
@@ -84,6 +84,12 @@ _APPLY_ROW = text(
 _PAUSE_PENDING = text(
     "UPDATE scrobble_outbox SET next_attempt_at = GREATEST(next_attempt_at, :until) "
     "WHERE user_id = :user_id AND state = 'pending'"
+)
+# La guarda es `linked_at`, no el `claim`: si el usuario revinculó mientras el lote volaba, el 9 era de
+# la `sk` vieja y el vínculo nuevo no se toca (ADR-0034, R-1).
+_MARK_AUTH_ERROR = text(
+    "UPDATE lastfm_link SET status = 'auth_error', status_changed_at = now() "
+    "WHERE user_id = :user_id AND status = 'linked' AND linked_at = :linked_at"
 )
 _SWEEP_SENDING = text(
     "UPDATE scrobble_outbox SET state = 'unconfirmed', claimed_at = NULL "
@@ -205,6 +211,12 @@ class ScrobbleOutboxStore:
         if any(row_plan.state in _ANNOUNCED_STATES for row_plan in changed):
             await self._announce(user_id)
         return len(changed)
+
+    async def mark_link_auth_error(self, user_id: uuid.UUID, linked_at: datetime) -> bool:
+        """Pasa el vínculo a `auth_error` si sigue siendo el que se reclamó; `True` si cambió."""
+        async with self._engine.begin() as connection:
+            result = await connection.execute(_MARK_AUTH_ERROR, {"user_id": user_id, "linked_at": linked_at})
+            return result.rowcount > 0
 
     async def sweep_stale_sending(self, *, recovery_seconds: int = SENDING_RECOVERY_SECONDS) -> int:
         """`sending` caducadas a `unconfirmed` (pudieron llegar: nunca vuelven solas a `pending`)."""

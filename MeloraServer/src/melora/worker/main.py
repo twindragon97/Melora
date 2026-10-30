@@ -236,6 +236,7 @@ def _lastfm_poll_loops(
         window=timedelta(days=load_scrobble_enqueue_window_days()),
         max_attempts=load_scrobble_max_attempts(),
         interval_seconds=load_scrobble_worker_interval_seconds(),
+        on_link_changed=build_link_announcer(engine),
     )
     return [
         run_link_poll_loop(stop_event, run_turn=poller.run_turn),

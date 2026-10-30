@@ -62,6 +62,10 @@ class FakeStore:
         self.plans.append(plan)
         return len(plan.rows)  # type: ignore[attr-defined]
 
+    async def mark_link_auth_error(self, user_id: uuid.UUID, linked_at: datetime) -> bool:
+        self.calls.append("mark_auth_error")
+        return True
+
 
 class FakeGate:
     def __init__(self, state: GateState = OPEN) -> None:
@@ -221,6 +225,7 @@ async def test_error_9_no_senala_a_la_puerta_y_deja_pending(caplog: pytest.LogCa
     assert gate.failures == []
     assert [row.state for row in store.plans[0].rows] == [OutboxState.PENDING] * 2  # type: ignore[attr-defined]
     assert "code=9" in caplog.text
+    assert store.calls[-1] == "mark_auth_error"
 
 
 async def test_fallo_de_descifrado_no_envia_y_devuelve_el_lote_a_pending(

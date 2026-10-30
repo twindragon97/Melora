@@ -67,7 +67,9 @@ class ScrobbleSender:
         monotonic: Callable[[], float] = time.monotonic,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
         jitter: Callable[[], float] = lambda: random.uniform(0.0, MAX_JITTER_FRACTION),
+        on_link_changed: Callable[[uuid.UUID, str], Awaitable[None]] | None = None,
     ) -> None:
+        self._on_link_changed = on_link_changed
         self._store = store
         self._gate = gate
         self._client = client
@@ -140,6 +142,8 @@ class ScrobbleSender:
             plan = self._plan(batch, response, probe=probe)
         changed = await self._store.apply_plan(batch.user_id, batch.claim, plan)
         await self._signal(plan)
+        if plan.mark_auth_error:
+            await self._mark_auth_error(batch)
         logger.info(
             "scrobble.batch user=%s rows=%d applied=%d error_code=%s ignored_codes=%s",
             batch.user_id,
@@ -216,9 +220,23 @@ class ScrobbleSender:
                 )
             except Exception as error:  # noqa: BLE001 - las filas ya están aplicadas
                 logger.error("scrobble.gate_signal_failed code=%s (%s)", plan.gate_error_code, type(error).__name__)
-        if plan.mark_auth_error:
-            # El paso a `auth_error` del vínculo es S8; aquí sólo queda dicho.
-            logger.warning("scrobble.session_revoked code=9")
+
+    async def _mark_auth_error(self, batch: ClaimedBatch) -> None:
+        try:
+            changed = await self._store.mark_link_auth_error(batch.user_id, batch.linked_at)
+        except Exception as error:  # noqa: BLE001 - las filas ya están aplicadas; el turno sigue
+            logger.error("scrobble.auth_error_mark_failed user=%s (%s)", batch.user_id, type(error).__name__)
+            return
+        if not changed:
+            return
+        # La alerta al admin es hoy este registro.
+        logger.error("scrobble.session_revoked user=%s code=9", batch.user_id)
+        if self._on_link_changed is None:
+            return
+        try:
+            await self._on_link_changed(batch.user_id, "auth_error")
+        except Exception as error:  # noqa: BLE001 - el aviso es accesorio
+            logger.warning("scrobble.auth_error_announce_failed user=%s (%s)", batch.user_id, type(error).__name__)
 
     async def _throttle(self) -> None:
         if self._last_request_at is not None:
