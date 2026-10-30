@@ -32,6 +32,18 @@ enum TokenStoreWriteResult {
   unavailable,
 }
 
+/// Lo que quedó tras [TokenStore.clear].
+enum TokenStoreClearResult {
+  /// No queda ninguno de los dos.
+  cleared,
+
+  /// Queda uno: `resume` necesita los dos, así que no puede entrar con él.
+  partial,
+
+  /// Quedan los dos: `resume` puede entrar con ellos.
+  retained,
+}
+
 const String _refreshTokenKey = 'melora.refresh_token';
 const String _resumeInfoKey = 'melora.session_resume_info';
 const String _deviceIdKey = 'melora.device_id';
@@ -97,10 +109,10 @@ abstract class TokenStore {
   /// no está disponible. Nunca lanza.
   Future<String?> readRefreshToken();
 
-  /// Borra el refresh token guardado, si lo hay. Nunca lanza: si no hay
-  /// nada que borrar, o el almacén no está disponible, no hay nada que
-  /// hacer.
-  Future<void> clear();
+  /// Borra el refresh token y la información de reanudación, cada uno por
+  /// separado: el fallo de uno no impide el otro. Nunca lanza; dice cuánto
+  /// quedó (ver [TokenStoreClearResult]).
+  Future<TokenStoreClearResult> clear();
 
   /// Persiste [info] junto al refresh token (§8.4). Mismo criterio de
   /// nunca lanzar que [writeRefreshToken].
@@ -203,24 +215,43 @@ class SecureTokenStore implements TokenStore {
   @override
   Future<String?> readRefreshToken() async {
     try {
-      return await _storage.read(key: _refreshTokenKey).timeout(_operationTimeout);
+      return await _storage
+          .read(key: _refreshTokenKey)
+          .timeout(_operationTimeout);
     } catch (_) {
       return null;
     }
   }
 
   @override
-  Future<void> clear() async {
+  Future<TokenStoreClearResult> clear() async {
+    // Solo credenciales. El identificador del aparato y la última
+    // dirección **sobreviven** a cerrar sesión: no son de la sesión, son
+    // del dispositivo. Borrar el identificador al salir haría que el mismo
+    // aparato se contara como uno nuevo cada vez, que es justo el problema
+    // que D-96 resuelve.
+    //
+    // Dos borrados independientes: que falle el primero no debe impedir el
+    // segundo, o «olvidar» dejaría una credencial viva sin que nadie lo sepa.
+    final bool refreshTokenDeleted = await _deleteKey(_refreshTokenKey);
+    final bool resumeInfoDeleted = await _deleteKey(_resumeInfoKey);
+    if (refreshTokenDeleted && resumeInfoDeleted) {
+      return TokenStoreClearResult.cleared;
+    }
+    if (!refreshTokenDeleted && !resumeInfoDeleted) {
+      return TokenStoreClearResult.retained;
+    }
+    return TokenStoreClearResult.partial;
+  }
+
+  /// `true` si el borrado terminó; `false` si falló o agotó el plazo, es
+  /// decir, si la clave puede seguir ahí.
+  Future<bool> _deleteKey(String key) async {
     try {
-      // Solo credenciales. El identificador del aparato y la última
-      // dirección **sobreviven** a cerrar sesión: no son de la sesión, son
-      // del dispositivo. Borrar el identificador al salir haría que el mismo
-      // aparato se contara como uno nuevo cada vez, que es justo el problema
-      // que D-96 resuelve.
-      await _storage.delete(key: _refreshTokenKey).timeout(_operationTimeout);
-      await _storage.delete(key: _resumeInfoKey).timeout(_operationTimeout);
+      await _storage.delete(key: key).timeout(_operationTimeout);
+      return true;
     } catch (_) {
-      // Nada que borrar si el almacén no está disponible.
+      return false;
     }
   }
 
@@ -253,9 +284,7 @@ class SecureTokenStore implements TokenStore {
   @override
   Future<void> clearLastServerUrl() async {
     try {
-      await _storage
-          .delete(key: _lastServerUrlKey)
-          .timeout(_operationTimeout);
+      await _storage.delete(key: _lastServerUrlKey).timeout(_operationTimeout);
     } catch (_) {
       // Nada que borrar si el almacén no está disponible.
     }
@@ -271,9 +300,7 @@ class SecureTokenStore implements TokenStore {
 
   Future<TokenStoreWriteResult> _writeKey(String key, String value) async {
     try {
-      await _storage
-          .write(key: key, value: value)
-          .timeout(_operationTimeout);
+      await _storage.write(key: key, value: value).timeout(_operationTimeout);
       return TokenStoreWriteResult.saved;
     } catch (_) {
       return TokenStoreWriteResult.unavailable;
@@ -302,9 +329,7 @@ class SecureTokenStore implements TokenStore {
 }
 
 /// Una única instancia para toda la app, igual que `authRepositoryProvider`.
-final Provider<TokenStore> tokenStoreProvider = Provider<TokenStore>((
-  Ref ref,
-) {
+final Provider<TokenStore> tokenStoreProvider = Provider<TokenStore>((Ref ref) {
   return SecureTokenStore();
 });
 
@@ -337,12 +362,10 @@ final RegExp _safeUserIdPattern = RegExp(r'^[A-Za-z0-9_-]{1,128}$');
 /// que un almacén que no contesta la bloquearía para siempre. Agotarlo lanza un
 /// `TimeoutException`, que la cola trata como fallo de almacenamiento.
 class ListenOutboxStore {
-  ListenOutboxStore([
-    FlutterSecureStorage? storage,
-    Duration? operationTimeout,
-  ]) : _storage = storage ?? const FlutterSecureStorage(),
-       _operationTimeout =
-           operationTimeout ?? SecureTokenStore._defaultOperationTimeout;
+  ListenOutboxStore([FlutterSecureStorage? storage, Duration? operationTimeout])
+    : _storage = storage ?? const FlutterSecureStorage(),
+      _operationTimeout =
+          operationTimeout ?? SecureTokenStore._defaultOperationTimeout;
 
   final FlutterSecureStorage _storage;
   final Duration _operationTimeout;

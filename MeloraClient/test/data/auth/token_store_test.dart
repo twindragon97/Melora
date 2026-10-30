@@ -48,9 +48,8 @@ class _UnavailableSecureStoragePlatform extends FlutterSecureStoragePlatform {
   }) => throw PlatformException(code: 'unavailable');
 
   @override
-  Future<Map<String, String>> readAll({
-    required Map<String, String> options,
-  }) => throw PlatformException(code: 'unavailable');
+  Future<Map<String, String>> readAll({required Map<String, String> options}) =>
+      throw PlatformException(code: 'unavailable');
 
   @override
   Future<void> deleteAll({required Map<String, String> options}) =>
@@ -91,17 +90,143 @@ class _HangingSecureStoragePlatform extends FlutterSecureStoragePlatform {
   }) => _never<void>();
 
   @override
-  Future<Map<String, String>> readAll({
-    required Map<String, String> options,
-  }) => _never<Map<String, String>>();
+  Future<Map<String, String>> readAll({required Map<String, String> options}) =>
+      _never<Map<String, String>>();
 
   @override
   Future<void> deleteAll({required Map<String, String> options}) =>
       _never<void>();
 }
 
+/// Almacén nativo simulado cuyo `delete` falla (lanza o se cuelga) para las
+/// claves indicadas; el resto se borra de verdad. Registra cada intento.
+class _FailingDeleteSecureStoragePlatform extends FlutterSecureStoragePlatform {
+  _FailingDeleteSecureStoragePlatform(
+    this.values,
+    this.failingKeys, {
+    this.hang = false,
+  });
+
+  final Map<String, String> values;
+  final Set<String> failingKeys;
+  final bool hang;
+  final List<String> deleteAttempts = <String>[];
+
+  @override
+  Future<void> delete({
+    required String key,
+    required Map<String, String> options,
+  }) {
+    deleteAttempts.add(key);
+    if (failingKeys.contains(key)) {
+      if (hang) {
+        return Completer<void>().future;
+      }
+      throw PlatformException(code: 'delete_failed');
+    }
+    values.remove(key);
+    return Future<void>.value();
+  }
+
+  @override
+  Future<void> write({
+    required String key,
+    required String value,
+    required Map<String, String> options,
+  }) async => values[key] = value;
+
+  @override
+  Future<String?> read({
+    required String key,
+    required Map<String, String> options,
+  }) async => values[key];
+
+  @override
+  Future<bool> containsKey({
+    required String key,
+    required Map<String, String> options,
+  }) async => values.containsKey(key);
+
+  @override
+  Future<Map<String, String>> readAll({
+    required Map<String, String> options,
+  }) async => values;
+
+  @override
+  Future<void> deleteAll({required Map<String, String> options}) async =>
+      values.clear();
+}
+
+void _clearResultTests() {
+  const String refreshKey = 'melora.refresh_token';
+  const String resumeKey = 'melora.session_resume_info';
+
+  Future<(TokenStoreClearResult, _FailingDeleteSecureStoragePlatform)> run(
+    Set<String> failingKeys, {
+    bool hang = false,
+  }) async {
+    final _FailingDeleteSecureStoragePlatform platform =
+        _FailingDeleteSecureStoragePlatform(
+          <String, String>{refreshKey: 'token', resumeKey: '{}'},
+          failingKeys,
+          hang: hang,
+        );
+    FlutterSecureStoragePlatform.instance = platform;
+    final SecureTokenStore store = SecureTokenStore(
+      const FlutterSecureStorage(),
+      const Duration(milliseconds: 50),
+    );
+    return (await store.clear(), platform);
+  }
+
+  group('CL-1: clear() devuelve cuánto quedó', () {
+    test('ningún borrado falla: cleared', () async {
+      final (result, platform) = await run(<String>{});
+      expect(result, TokenStoreClearResult.cleared);
+      expect(platform.values, isEmpty);
+    });
+
+    test('falla el primer borrado: el segundo corre y sale partial', () async {
+      final (result, platform) = await run(<String>{refreshKey});
+      expect(platform.deleteAttempts, <String>[refreshKey, resumeKey]);
+      expect(platform.values.keys, <String>[refreshKey]);
+      expect(result, TokenStoreClearResult.partial);
+    });
+
+    test('falla el segundo borrado: sale partial', () async {
+      final (result, platform) = await run(<String>{resumeKey});
+      expect(platform.deleteAttempts, <String>[refreshKey, resumeKey]);
+      expect(platform.values.keys, <String>[resumeKey]);
+      expect(result, TokenStoreClearResult.partial);
+    });
+
+    test('fallan los dos: retained, sin lanzar', () async {
+      final (result, platform) = await run(<String>{refreshKey, resumeKey});
+      expect(platform.deleteAttempts, <String>[refreshKey, resumeKey]);
+      expect(result, TokenStoreClearResult.retained);
+    });
+
+    test('plazo agotado en los dos: retained, sin lanzar', () async {
+      final (result, platform) = await run(<String>{
+        refreshKey,
+        resumeKey,
+      }, hang: true);
+      expect(platform.deleteAttempts, <String>[refreshKey, resumeKey]);
+      expect(result, TokenStoreClearResult.retained);
+    });
+
+    test('plazo agotado en el primero: el segundo corre, partial', () async {
+      final (result, platform) = await run(<String>{refreshKey}, hang: true);
+      expect(platform.deleteAttempts, <String>[refreshKey, resumeKey]);
+      expect(result, TokenStoreClearResult.partial);
+    });
+  });
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  _clearResultTests();
 
   _listenOutboxKeyTests();
 
@@ -110,16 +235,19 @@ void main() {
       FlutterSecureStorage.setMockInitialValues(<String, String>{});
     });
 
-    test('escribir y leer el refresh token hace un viaje de ida y vuelta', () async {
-      final SecureTokenStore store = SecureTokenStore();
+    test(
+      'escribir y leer el refresh token hace un viaje de ida y vuelta',
+      () async {
+        final SecureTokenStore store = SecureTokenStore();
 
-      final TokenStoreWriteResult result = await store.writeRefreshToken(
-        'a-refresh-token',
-      );
+        final TokenStoreWriteResult result = await store.writeRefreshToken(
+          'a-refresh-token',
+        );
 
-      expect(result, TokenStoreWriteResult.saved);
-      expect(await store.readRefreshToken(), 'a-refresh-token');
-    });
+        expect(result, TokenStoreWriteResult.saved);
+        expect(await store.readRefreshToken(), 'a-refresh-token');
+      },
+    );
 
     test('leer sin haber escrito nada devuelve null, no lanza', () async {
       final SecureTokenStore store = SecureTokenStore();
@@ -154,45 +282,42 @@ void main() {
     });
   });
 
-  group(
-    'ADR-0017 punto 4: el almacén no está disponible -- no se persiste '
-    'nada, y se avisa con el resultado, nunca con una excepción',
-    () {
-      setUp(() {
-        FlutterSecureStoragePlatform.instance =
-            _UnavailableSecureStoragePlatform();
-      });
+  group('ADR-0017 punto 4: el almacén no está disponible -- no se persiste '
+      'nada, y se avisa con el resultado, nunca con una excepción', () {
+    setUp(() {
+      FlutterSecureStoragePlatform.instance =
+          _UnavailableSecureStoragePlatform();
+    });
 
-      tearDown(() {
-        // Deja el doble oficial puesto para el resto de la batería: nada
-        // fuera de este grupo debería depender de este orden, pero es
-        // barato dejarlo limpio.
-        FlutterSecureStorage.setMockInitialValues(<String, String>{});
-      });
+    tearDown(() {
+      // Deja el doble oficial puesto para el resto de la batería: nada
+      // fuera de este grupo debería depender de este orden, pero es
+      // barato dejarlo limpio.
+      FlutterSecureStorage.setMockInitialValues(<String, String>{});
+    });
 
-      test('escribir no lanza: devuelve unavailable', () async {
-        final SecureTokenStore store = SecureTokenStore();
+    test('escribir no lanza: devuelve unavailable', () async {
+      final SecureTokenStore store = SecureTokenStore();
 
-        final TokenStoreWriteResult result = await store.writeRefreshToken(
-          'a-refresh-token',
-        );
+      final TokenStoreWriteResult result = await store.writeRefreshToken(
+        'a-refresh-token',
+      );
 
-        expect(result, TokenStoreWriteResult.unavailable);
-      });
+      expect(result, TokenStoreWriteResult.unavailable);
+    });
 
-      test('leer no lanza: devuelve null', () async {
-        final SecureTokenStore store = SecureTokenStore();
+    test('leer no lanza: devuelve null', () async {
+      final SecureTokenStore store = SecureTokenStore();
 
-        expect(await store.readRefreshToken(), isNull);
-      });
+      expect(await store.readRefreshToken(), isNull);
+    });
 
-      test('borrar no lanza', () async {
-        final SecureTokenStore store = SecureTokenStore();
+    test('borrar no lanza', () async {
+      final SecureTokenStore store = SecureTokenStore();
 
-        await store.clear();
-      });
-    },
-  );
+      await store.clear();
+    });
+  });
 
   group(
     'el almacén no contesta: un plazo máximo lo convierte en "no disponible"',
@@ -261,107 +386,107 @@ void main() {
         );
       });
 
-      test('el identificador del aparato y la última dirección se rinden', () async {
-        final SecureTokenStore store = SecureTokenStore(
-          const FlutterSecureStorage(),
-          plazo,
-        );
+      test(
+        'el identificador del aparato y la última dirección se rinden',
+        () async {
+          final SecureTokenStore store = SecureTokenStore(
+            const FlutterSecureStorage(),
+            plazo,
+          );
 
-        // Sin plazo, `connect()` espera `writeLastServerUrl` y el arranque
-        // espera estas lecturas: la app se congela por un dato del aparato.
-        expect(await store.readDeviceId(), isNull);
-        expect(await store.readLastServerUrl(), isNull);
-        expect(
-          await store.writeDeviceId('device-1'),
-          TokenStoreWriteResult.unavailable,
-        );
-        expect(
-          await store.writeLastServerUrl('http://localhost:8000'),
-          TokenStoreWriteResult.unavailable,
-        );
-      });
-
-      test('leer la información de reanudación se rinde y devuelve null', () async {
-        final SecureTokenStore store = SecureTokenStore(
-          const FlutterSecureStorage(),
-          plazo,
-        );
-
-        expect(await store.readResumeInfo(), isNull);
-      });
-    },
-  );
-
-  group(
-    'información de reanudación (§8.4): sin ella, un refresco correcto no '
-    'sabe a quién pintar',
-    () {
-      const SessionResumeInfo info = SessionResumeInfo(
-        serverUrl: 'http://localhost:8000',
-        userId: 'user-joel',
-        username: 'joel',
-        displayName: 'Joel',
+          // Sin plazo, `connect()` espera `writeLastServerUrl` y el arranque
+          // espera estas lecturas: la app se congela por un dato del aparato.
+          expect(await store.readDeviceId(), isNull);
+          expect(await store.readLastServerUrl(), isNull);
+          expect(
+            await store.writeDeviceId('device-1'),
+            TokenStoreWriteResult.unavailable,
+          );
+          expect(
+            await store.writeLastServerUrl('http://localhost:8000'),
+            TokenStoreWriteResult.unavailable,
+          );
+        },
       );
 
-      setUp(() {
-        FlutterSecureStorage.setMockInitialValues(<String, String>{});
-      });
+      test(
+        'leer la información de reanudación se rinde y devuelve null',
+        () async {
+          final SecureTokenStore store = SecureTokenStore(
+            const FlutterSecureStorage(),
+            plazo,
+          );
 
-      test('escribirla y leerla hace un viaje de ida y vuelta', () async {
-        final SecureTokenStore store = SecureTokenStore();
-
-        expect(
-          await store.writeResumeInfo(info),
-          TokenStoreWriteResult.saved,
-        );
-        final SessionResumeInfo? leida = await store.readResumeInfo();
-        expect(leida?.serverUrl, info.serverUrl);
-        expect(leida?.userId, info.userId);
-        expect(leida?.username, info.username);
-        expect(leida?.displayName, info.displayName);
-      });
-
-      test('leer sin haber escrito nada devuelve null', () async {
-        expect(await SecureTokenStore().readResumeInfo(), isNull);
-      });
-
-      test('un JSON corrupto devuelve null en vez de lanzar', () async {
-        // Lo que hay en el almacén puede no ser lo que escribimos: una
-        // versión anterior de la app, una escritura a medias, un disco con un
-        // mal día. Reventar en el arranque por eso dejaría la app inservible
-        // sin forma de salir.
-        FlutterSecureStorage.setMockInitialValues(<String, String>{
-          'melora.session_resume_info': 'esto no es json',
-        });
-
-        expect(await SecureTokenStore().readResumeInfo(), isNull);
-      });
-
-      test('un JSON válido pero incompleto se descarta', () async {
-        // `isWellFormed`: sin servidor o sin usuario no hay nada que
-        // reanudar, y pintar la app con huecos es peor que pedir la
-        // contraseña.
-        FlutterSecureStorage.setMockInitialValues(<String, String>{
-          'melora.session_resume_info': '{"username": "joel"}',
-        });
-
-        expect(await SecureTokenStore().readResumeInfo(), isNull);
-      });
-
-      test('clear borra también la información de reanudación', () async {
-        // ADR-0017 punto 6. Si sobreviviera al cierre de sesión, el arranque
-        // siguiente intentaría reanudar una sesión que ya no existe.
-        final SecureTokenStore store = SecureTokenStore();
-        await store.writeRefreshToken('a-refresh-token');
-        await store.writeResumeInfo(info);
-
-        await store.clear();
-
-        expect(await store.readRefreshToken(), isNull);
-        expect(await store.readResumeInfo(), isNull);
-      });
+          expect(await store.readResumeInfo(), isNull);
+        },
+      );
     },
   );
+
+  group('información de reanudación (§8.4): sin ella, un refresco correcto no '
+      'sabe a quién pintar', () {
+    const SessionResumeInfo info = SessionResumeInfo(
+      serverUrl: 'http://localhost:8000',
+      userId: 'user-joel',
+      username: 'joel',
+      displayName: 'Joel',
+    );
+
+    setUp(() {
+      FlutterSecureStorage.setMockInitialValues(<String, String>{});
+    });
+
+    test('escribirla y leerla hace un viaje de ida y vuelta', () async {
+      final SecureTokenStore store = SecureTokenStore();
+
+      expect(await store.writeResumeInfo(info), TokenStoreWriteResult.saved);
+      final SessionResumeInfo? leida = await store.readResumeInfo();
+      expect(leida?.serverUrl, info.serverUrl);
+      expect(leida?.userId, info.userId);
+      expect(leida?.username, info.username);
+      expect(leida?.displayName, info.displayName);
+    });
+
+    test('leer sin haber escrito nada devuelve null', () async {
+      expect(await SecureTokenStore().readResumeInfo(), isNull);
+    });
+
+    test('un JSON corrupto devuelve null en vez de lanzar', () async {
+      // Lo que hay en el almacén puede no ser lo que escribimos: una
+      // versión anterior de la app, una escritura a medias, un disco con un
+      // mal día. Reventar en el arranque por eso dejaría la app inservible
+      // sin forma de salir.
+      FlutterSecureStorage.setMockInitialValues(<String, String>{
+        'melora.session_resume_info': 'esto no es json',
+      });
+
+      expect(await SecureTokenStore().readResumeInfo(), isNull);
+    });
+
+    test('un JSON válido pero incompleto se descarta', () async {
+      // `isWellFormed`: sin servidor o sin usuario no hay nada que
+      // reanudar, y pintar la app con huecos es peor que pedir la
+      // contraseña.
+      FlutterSecureStorage.setMockInitialValues(<String, String>{
+        'melora.session_resume_info': '{"username": "joel"}',
+      });
+
+      expect(await SecureTokenStore().readResumeInfo(), isNull);
+    });
+
+    test('clear borra también la información de reanudación', () async {
+      // ADR-0017 punto 6. Si sobreviviera al cierre de sesión, el arranque
+      // siguiente intentaría reanudar una sesión que ya no existe.
+      final SecureTokenStore store = SecureTokenStore();
+      await store.writeRefreshToken('a-refresh-token');
+      await store.writeResumeInfo(info);
+
+      await store.clear();
+
+      expect(await store.readRefreshToken(), isNull);
+      expect(await store.readResumeInfo(), isNull);
+    });
+  });
 }
 
 void _listenOutboxKeyTests() {

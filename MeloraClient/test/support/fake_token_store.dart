@@ -34,10 +34,11 @@ class FakeTokenStore implements TokenStore {
   Future<String?> readRefreshToken() async => _refreshToken;
 
   @override
-  Future<void> clear() async {
+  Future<TokenStoreClearResult> clear() async {
     clearCalls++;
     _refreshToken = null;
     _resumeInfo = null;
+    return TokenStoreClearResult.cleared;
   }
 
   @override

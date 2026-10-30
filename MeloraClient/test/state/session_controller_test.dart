@@ -295,9 +295,9 @@ class _HeldClearTokenStore extends FakeTokenStore {
   void release() => _gate.complete();
 
   @override
-  Future<void> clear() async {
+  Future<TokenStoreClearResult> clear() async {
     await _gate.future;
-    await super.clear();
+    return super.clear();
   }
 }
 
@@ -306,11 +306,11 @@ class _FailingClearTokenStore extends FakeTokenStore {
   bool failOnClear = false;
 
   @override
-  Future<void> clear() async {
+  Future<TokenStoreClearResult> clear() async {
     if (failOnClear) {
       throw StateError('clear fallido');
     }
-    await super.clear();
+    return super.clear();
   }
 }
 
