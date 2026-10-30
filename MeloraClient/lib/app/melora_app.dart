@@ -12,11 +12,14 @@ import '../features/shell/mobile_toast_host.dart';
 import '../state/artwork_realtime_sync.dart';
 import '../state/import_sync.dart';
 import '../state/lastfm_sync.dart';
+import '../domain/session.dart';
 import '../state/real_audio_playback_provider.dart';
+import '../state/session_controller.dart';
 import '../ui/artwork_shimmer.dart';
 import 'layout_resolver.dart';
 import 'routing/desktop_router.dart';
 import 'routing/mobile_router.dart';
+import 'routing/routes.dart';
 import 'theme/melora_shell.dart';
 import 'theme/melora_theme.dart';
 
@@ -66,6 +69,15 @@ class _MeloraAppState extends ConsumerState<MeloraApp> {
     super.dispose();
   }
 
+  /// `go` reemplaza las páginas, pero las hojas y diálogos (rutas sin página)
+  /// seguirían encima del login: se cierran antes.
+  void _goToLogin(GoRouter router) {
+    router.routerDelegate.navigatorKey.currentState?.popUntil(
+      (Route<dynamic> route) => route.settings is Page<dynamic>,
+    );
+    router.go(Routes.login);
+  }
+
   @override
   Widget build(BuildContext context) {
     final MeloraShell shell = ref.watch(meloraShellProvider);
@@ -75,6 +87,21 @@ class _MeloraAppState extends ConsumerState<MeloraApp> {
     ref.watch(artworkRealtimeSyncProvider);
     // M20 C5: importaciones en segundo plano (avisos, recuperación al arrancar).
     ref.read(importNavigationProvider).go = router.go;
+    // M29 CF-16 (m4-sessions R-C5): si la sesión muere con la app abierta (otro
+    // aparato la cerró, el refresh falló) hay que ir al login desde donde
+    // esté el usuario. Solo `authenticated -> authRequired`: `signOut` y
+    // `revokeAllSessions` ya navegan al mismo sitio (ir dos veces no duplica
+    // pantalla), `changeServer` va a `disconnected`, y ni el arranque ni un
+    // `signIn` fallido sobre `authRequired` cuentan como pérdida de sesión.
+    ref.listen<ConnectionPhase>(
+      sessionControllerProvider.select((SessionState s) => s.phase),
+      (ConnectionPhase? previous, ConnectionPhase next) {
+        if (previous == ConnectionPhase.authenticated &&
+            next == ConnectionPhase.authRequired) {
+          _goToLogin(router);
+        }
+      },
+    );
     // `select` constante: lo mantiene vivo sin reconstruir la app en cada aviso.
     ref.watch(importSyncProvider.select((ImportSyncState _) => 0));
     // M21 C4: refresco del vínculo de Last.fm por tiempo real.
