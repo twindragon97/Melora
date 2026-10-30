@@ -32,7 +32,7 @@ void main() {
   );
 
   test('SI-3: sin vaciar de verdad, rememberDevice es falso, token en memoria '
-      'y aviso', () async {
+      'y aviso de la credencial retenida', () async {
     final FakeTokenStore store = FakeTokenStore()
       ..forcedClearResult = TokenStoreClearResult.retained;
     final SessionHarness harness = SessionHarness(tokenStore: store);
@@ -44,7 +44,7 @@ void main() {
     expect(harness.state.phase, ConnectionPhase.authenticated);
     expect(harness.state.rememberDevice, isFalse);
     expect(await harness.controller.currentRefreshToken(), 'refresh-ana');
-    expect(_toast(harness), AppStrings.accountRememberDeviceUnavailable);
+    expect(_toast(harness), AppStrings.accountSavedSignInNotRemoved);
   });
 
   test(

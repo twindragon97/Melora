@@ -194,6 +194,28 @@ class _FlakyStore extends ListenOutboxStore {
   }
 }
 
+/// Su escritura no termina hasta abrir [gate]: una escritura ya lanzada.
+class _GatedWriteStore extends ListenOutboxStore {
+  final Map<String, String> records = <String, String>{};
+  final Completer<void> gate = Completer<void>();
+  bool writeStarted = false;
+
+  @override
+  Future<String?> readListenOutbox(String userId) async => records[userId];
+
+  @override
+  Future<void> writeListenOutbox(String userId, String json) async {
+    writeStarted = true;
+    await gate.future;
+    records[userId] = json;
+  }
+
+  @override
+  Future<void> deleteListenOutbox(String userId) async {
+    records.remove(userId);
+  }
+}
+
 void main() {
   final DateTime now = DateTime.utc(2026, 10, 16, 12);
   late _FakeListensRepository repo;
@@ -436,6 +458,40 @@ void main() {
 
     expect(await stored('user-a'), isEmpty);
   });
+
+  test(
+    'forgetStored espera a una escritura ya lanzada y la cola no reaparece',
+    () async {
+      final _GatedWriteStore store = _GatedWriteStore();
+      final ProviderContainer gated = ProviderContainer(
+        overrides: [
+          sessionControllerProvider.overrideWith(_FakeSession.new),
+          listensRepositoryProvider.overrideWithValue(repo),
+          historyRepositoryProvider.overrideWithValue(historyRepo),
+          recentlyPlayedRepositoryProvider.overrideWithValue(recentRepo),
+          listenOutboxStoreProvider.overrideWithValue(store),
+          listenClockProvider.overrideWithValue(() => now),
+          listenRetryDelayProvider.overrideWithValue(
+            (_) => const Duration(days: 1),
+          ),
+        ],
+      );
+      addTearDown(gated.dispose);
+      final ListenOutbox queue = gated.read(listenOutboxProvider.notifier);
+      repo.script.add(_retry);
+      queue.enqueue(listen(1));
+      await settle();
+      expect(store.writeStarted, isTrue);
+
+      // La escritura salió pero no ha terminado cuando llega el borrado.
+      final Future<void> forgotten = queue.forgetStored('user-a');
+      await settle();
+      store.gate.complete();
+      await forgotten;
+
+      expect(store.records, isEmpty);
+    },
+  );
 
   test('tope de 500: descarta las más antiguas', () async {
     final String key = listenOutboxKey('user-a');

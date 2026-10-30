@@ -309,12 +309,10 @@ void main() {
   });
 
   group('Riesgo de P7b: rotación mientras signIn escribe la credencial', () {
-    // DEFECTO REAL EN lib, MEDIDO (no arreglado en T-a): la rotación ocurre con
-    // `state.rememberDevice == false` (signIn lo fija hasta el final), así que
-    // `onTokensRefreshed` deja `refresh-joel-r1` sólo en memoria; después el
-    // guardado de signIn (misma época) pone `_inMemoryRefreshToken = null` y el
-    // almacén conserva el gastado `refresh-joel`. El siguiente refresco envía
-    // `refresh-joel` (gastado). Quitar el skip al arreglarlo.
+    // Regresión de P7c: la rotación ocurre con `state.rememberDevice == false`
+    // (signIn lo fija hasta el final), así que antes `onTokensRefreshed` dejaba
+    // `refresh-joel-r1` sólo en memoria y el guardado de signIn conservaba el
+    // gastado `refresh-joel`. Ahora el rotado llega también al almacén.
     test(
       'el refresh token más nuevo no se pierde',
       () async {

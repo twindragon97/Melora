@@ -734,8 +734,21 @@ class SessionController extends Notifier<SessionState>
           rememberDevice: false,
         );
 
+        // M29 §3.6: cada retorno por época cierra la sesión que este login
+        // abrió. El token es el último **propio**: con otra época instalada,
+        // `state.tokens` es de otro usuario y nunca se usa.
+        String ownAccessToken = response.accessToken;
+        bool abandonIfSuperseded() {
+          if (_sessionEpoch == installedEpoch) {
+            ownAccessToken = state.tokens?.accessToken ?? ownAccessToken;
+            return false;
+          }
+          _closeOrphanSession(connectedServer.url, ownAccessToken);
+          return true;
+        }
+
         final User? identified = await _loadBootstrap(connectedServer.url);
-        if (_sessionEpoch != installedEpoch) {
+        if (abandonIfSuperseded()) {
           return result;
         }
         if (identified == null) {
@@ -771,7 +784,7 @@ class SessionController extends Notifier<SessionState>
         final TokenStoreClearResult cleared = await tokenStore.clear();
         // CF-9 M-1: `changeServer` pudo terminar durante cada espera; seguir
         // escribiría datos de A tras el borrado.
-        if (_sessionEpoch != installedEpoch) {
+        if (abandonIfSuperseded()) {
           return result;
         }
         TokenStoreWriteResult persistResult = TokenStoreWriteResult.saved;
@@ -788,7 +801,7 @@ class SessionController extends Notifier<SessionState>
               displayName: identified.displayName,
             ),
           );
-          if (_sessionEpoch != installedEpoch) {
+          if (abandonIfSuperseded()) {
             return result;
           }
           if (persistResult == TokenStoreWriteResult.saved) {
@@ -798,7 +811,7 @@ class SessionController extends Notifier<SessionState>
               _inMemoryRefreshToken!,
               remember: true,
             );
-            if (_sessionEpoch != installedEpoch) {
+            if (abandonIfSuperseded()) {
               return result;
             }
             if (persistResult == TokenStoreWriteResult.saved) {
@@ -806,7 +819,7 @@ class SessionController extends Notifier<SessionState>
             } else {
               // No dejar información de este usuario sin su token.
               await tokenStore.clear();
-              if (_sessionEpoch != installedEpoch) {
+              if (abandonIfSuperseded()) {
                 return result;
               }
             }
@@ -834,7 +847,7 @@ class SessionController extends Notifier<SessionState>
           baseUrl: connectedServer.url,
           user: identified,
         );
-        if (_sessionEpoch != installedEpoch) {
+        if (abandonIfSuperseded()) {
           return result;
         }
         state = state.copyWith(activeSessions: sessions);
@@ -842,16 +855,19 @@ class SessionController extends Notifier<SessionState>
         // "Remember this device" pero el almacén seguro no estaba
         // disponible -- tiene que saberlo, aunque la sesión funcione igual
         // mientras la app siga abierta.
-        if (rememberDevice && persistResult == TokenStoreWriteResult.unavailable) {
-          ref
-              .read(toastControllerProvider.notifier)
-              .show(AppStrings.accountRememberDeviceUnavailable);
-        } else if (!rememberDevice && cleared == TokenStoreClearResult.retained) {
+        if (cleared == TokenStoreClearResult.retained) {
           // F4 (§3.3): la credencial de otro usuario sigue en el aparato y A
-          // puede volver a entrar al reabrir. `partial` no avisa.
+          // puede volver a entrar al reabrir. Va antes que el aviso de «no
+          // disponible»: con «recordar» marcado, ese aviso dejaba creer que
+          // simplemente no se guardó nada. `partial` no avisa.
           ref
               .read(toastControllerProvider.notifier)
               .show(AppStrings.accountSavedSignInNotRemoved);
+        } else if (rememberDevice &&
+            persistResult == TokenStoreWriteResult.unavailable) {
+          ref
+              .read(toastControllerProvider.notifier)
+              .show(AppStrings.accountRememberDeviceUnavailable);
         }
       case LoginInvalidCredentials():
         state = state.copyWith(
@@ -1527,6 +1543,8 @@ class SessionController extends Notifier<SessionState>
       // estado y su mensaje, "como hoy" (§8.4 paso 1).
       return;
     }
+    // Un `connect` pedido durante el refresco supera a este `resume`.
+    final int attemptAfterHandshake = _connectAttempt;
 
     final RefreshResult result = await ref
         .read(authRepositoryProvider)
@@ -1535,7 +1553,8 @@ class SessionController extends Notifier<SessionState>
     // almacén ni el estado reciben nada de esta sesión, sea cual sea el
     // resultado: un `RefreshSessionEnded` tardío borraría la credencial de
     // otro usuario y un `RefreshUnavailable` pisaría `disconnected`.
-    if (_sessionEpoch != handshakeEpoch) {
+    if (_sessionEpoch != handshakeEpoch ||
+        _connectAttempt != attemptAfterHandshake) {
       if (result case RefreshSuccess(:final response)) {
         _closeOrphanSession(resumeInfo.serverUrl, response.accessToken);
       }

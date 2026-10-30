@@ -1038,15 +1038,17 @@ abstract final class AppStrings {
   static const String accountSessionRevokeFailed =
       "Couldn't sign out that device. Check your connection and try again.";
 
+  /// M29 F4 (§3.3): al entrar no se pudo borrar de este aparato la credencial
+  /// de otro usuario, que puede volver a entrar al reabrir la app.
+  static const String accountSavedSignInNotRemoved =
+      "Couldn't remove your saved sign-in from this device. Melora may sign "
+      'you back in the next time it opens.';
+
   /// ADR-0017 punto 4 (decisión del owner, `m4-sessions.md` §11 P4): el
   /// usuario marcó "Remember this device" pero el almacén seguro del
   /// sistema no estaba disponible al guardar el refresh token. Se muestra
   /// en el toast global -- el mismo hueco que `accountSessionRevoked` --,
   /// nunca una pantalla nueva.
-  static const String accountSavedSignInNotRemoved =
-      "Couldn't remove your saved sign-in from this device. Melora may sign "
-      'you back in the next time it opens.';
-
   static const String accountRememberDeviceUnavailable =
       "This device couldn't be remembered: secure storage isn't available "
       "here. You'll need to sign in again next time.";

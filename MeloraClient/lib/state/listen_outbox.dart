@@ -45,6 +45,9 @@ final Provider<Duration Function(int attempt)> listenRetryDelayProvider =
       (Ref ref) => defaultListenRetryDelay,
     );
 
+/// Cuánto espera [ListenOutbox.forgetStored] a una escritura ya lanzada.
+const Duration forgetStoredWriteWait = Duration(seconds: 2);
+
 /// Estado con el que el servidor confirma que contó la escucha.
 const String recordedListenStatus = 'recorded';
 
@@ -127,6 +130,9 @@ class ListenOutbox extends Notifier<void> {
   bool _isDisposed = false;
   Future<void> _tail = Future<void>.value();
 
+  /// La última escritura al almacén ya lanzada; nunca lanza (ver [_writeStore]).
+  Future<void>? _writeInFlight;
+
   /// Cuántas escuchas hay pendientes de quien está cargado (para pruebas).
   int get pendingCount => _items.length;
 
@@ -186,7 +192,19 @@ class ListenOutbox extends Notifier<void> {
   /// ninguna reescribe la cola tras el borrado. **No** va en la cadena
   /// [_serial]: un envío colgado esperando a un servidor caído retrasaría el
   /// cierre de sesión hasta que acabara. Nunca lanza.
-  Future<void> forgetStored(String userId) => _deleteStored(userId);
+  ///
+  /// Sí espera, con tope, a una escritura que ya salió hacia el almacén: sin
+  /// eso, el borrado podía llegar antes y la escritura recrear la cola.
+  Future<void> forgetStored(String userId) async {
+    final Future<void>? writeInFlight = _writeInFlight;
+    if (writeInFlight != null) {
+      await writeInFlight.timeout(
+        forgetStoredWriteWait,
+        onTimeout: () => debugPrint('listen outbox: write still pending'),
+      );
+    }
+    await _deleteStored(userId);
+  }
 
   /// Intenta enviar todo lo pendiente del usuario de la sesión actual.
   Future<void> flush() => _serial(_flushOperation);
@@ -381,6 +399,15 @@ class ListenOutbox extends Notifier<void> {
     if (_isStale(generation) || _loadedUserId != userId) {
       return;
     }
+    final Future<void> write = _writeStore(userId);
+    _writeInFlight = write;
+    await write;
+    if (identical(_writeInFlight, write)) {
+      _writeInFlight = null;
+    }
+  }
+
+  Future<void> _writeStore(String userId) async {
     try {
       final ListenOutboxStore store = ref.read(listenOutboxStoreProvider);
       if (_items.isEmpty) {
