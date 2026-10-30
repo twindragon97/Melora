@@ -12,6 +12,7 @@ import contextlib
 import logging
 from datetime import timedelta
 
+from melora.lastfm.love_queue_store import LoveQueueStore
 from melora.lastfm.scrobble_outbox_store import ScrobbleOutboxStore
 
 logger = logging.getLogger(__name__)
@@ -22,14 +23,32 @@ KEEP_ACCEPTED_PER_USER = 3
 
 
 class ScrobblePurger:
-    def __init__(self, store: ScrobbleOutboxStore, *, window: timedelta, retention: timedelta) -> None:
+    def __init__(
+        self,
+        store: ScrobbleOutboxStore,
+        *,
+        window: timedelta,
+        retention: timedelta,
+        love_store: LoveQueueStore | None = None,
+    ) -> None:
         self._store = store
         self._window = window
         self._retention = retention
+        self._love_store = love_store
 
     async def run_pass(self) -> bool:
         """Una pasada completa. Devuelve `True` si cambió alguna fila."""
         changed = False
+        if self._love_store is not None:
+            while True:
+                expired_loves = await self._love_store.expire_by_window(
+                    window=self._window, batch_size=PURGE_BATCH_SIZE
+                )
+                changed |= bool(expired_loves)
+                if expired_loves:
+                    logger.info("love.purge.expired %s", sorted(expired_loves.items()))
+                if sum(expired_loves.values()) < PURGE_BATCH_SIZE:
+                    break
         while True:
             expired = await self._store.expire_by_window(window=self._window, batch_size=PURGE_BATCH_SIZE)
             changed |= bool(expired)

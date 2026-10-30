@@ -26,6 +26,8 @@ from datetime import UTC, datetime, timedelta
 from typing import Protocol
 
 from melora.lastfm.gate import MAX_JITTER_FRACTION, LastFmGate
+from melora.lastfm.love_outcome import LovePlan, plan_love_outcome
+from melora.lastfm.love_queue_store import ClaimedLove, LoveQueueStore
 from melora.lastfm.scrobble_outbox_store import ClaimedBatch, ScrobbleOutboxStore
 from melora.lastfm.scrobble_outcome import BatchPlan, ProbeResult, plan_scrobble_outcome
 from melora.platform.field_encryption import FieldRef, decrypt_field
@@ -49,6 +51,10 @@ class ScrobbleGateway(Protocol):
 
     def scrobble(self, session_key: str, entries: list[ScrobbleEntry]) -> list[ScrobbleResult]: ...
 
+    def love(self, session_key: str, artist: str, track: str) -> None: ...
+
+    def unlove(self, session_key: str, artist: str, track: str) -> None: ...
+
     def get_token(self) -> str: ...
 
 
@@ -68,7 +74,9 @@ class ScrobbleSender:
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
         jitter: Callable[[], float] = lambda: random.uniform(0.0, MAX_JITTER_FRACTION),
         on_link_changed: Callable[[uuid.UUID, str], Awaitable[None]] | None = None,
+        love_store: LoveQueueStore | None = None,
     ) -> None:
+        self._love_store = love_store
         self._on_link_changed = on_link_changed
         self._store = store
         self._gate = gate
@@ -91,20 +99,94 @@ class ScrobbleSender:
     async def run_turn(self) -> bool:
         """Un turno. Devuelve `True` si hizo alguna petición a Last.fm."""
         await self._store.sweep_stale_sending()
+        if self._love_store is not None:
+            await self._love_store.sweep_stale_sending()
         state = await self._gate.state()
         if state.is_stopped:
             return False
         if state.breaker_open:
             # Con el disyuntor cerrado sólo se sondea (si toca); nunca se reclama.
             return await self._probe_breaker()
-        user_id = await self._store.next_user_with_turn(self._cursor)
+        user_id = await self._next_user_with_turn()
         if user_id is None:
             return False
         self._cursor = user_id
+        did_request = False
         batch = await self._store.claim_batch(user_id, window=self._window)
-        if batch is None:
+        if batch is not None:
+            did_request = await self._send(batch)
+        if self._love_store is not None and await self._gate_allows_requests():
+            did_request |= await self._send_one_love(self._love_store, user_id)
+        return did_request
+
+    async def _next_user_with_turn(self) -> uuid.UUID | None:
+        """El primero, en orden de cursor, entre quien tiene scrobbles y quien tiene loves."""
+        candidates = [await self._store.next_user_with_turn(self._cursor)]
+        if self._love_store is not None:
+            candidates.append(await self._love_store.next_user_with_turn(self._cursor))
+        found = [candidate for candidate in candidates if candidate is not None]
+        after = self._cursor
+        return min(found, key=lambda user: (after is not None and user <= after, user), default=None)
+
+    async def _gate_allows_requests(self) -> bool:
+        state = await self._gate.state()
+        return not state.is_stopped and not state.breaker_open
+
+    async def _send_one_love(self, love_store: LoveQueueStore, user_id: uuid.UUID) -> bool:
+        love = await love_store.claim_next(user_id, window=self._window)
+        if love is None:
             return False
-        return await self._send(batch)
+        session_key = self._decrypt_link_key(
+            love.user_id, love.session_key_ciphertext, love.session_key_key_version
+        )
+        if session_key is None:
+            await love_store.apply_plan(love, self._love_plan(love, _not_sent()))
+            return False
+        await self._throttle()
+        error = await self._call_love(love, session_key)
+        plan = self._love_plan(love, error)
+        if plan.needs_signature_probe:
+            plan = self._love_plan(love, error, probe=await self._probe_signature())
+        changed = await love_store.apply_plan(love, plan)
+        await self._signal_gate_code(plan.gate_error_code)
+        if plan.mark_auth_error:
+            await self._mark_auth_error(love.user_id, love.linked_at)
+        logger.info(
+            "love.sent user=%s action=%s fate=%s applied=%s error_code=%s",
+            love.user_id,
+            love.action,
+            plan.fate.value,
+            changed,
+            plan.logged_error_code,
+        )
+        return True
+
+    def _love_plan(
+        self,
+        love: ClaimedLove,
+        error: LastFmError | None,
+        *,
+        probe: ProbeResult | None = None,
+    ) -> LovePlan:
+        return plan_love_outcome(
+            error,
+            attempts=love.attempts,
+            now=self._clock(),
+            max_attempts=self._max_attempts,
+            jitter_fraction=self._jitter(),
+            probe=probe,
+        )
+
+    async def _call_love(self, love: ClaimedLove, session_key: str) -> LastFmError | None:
+        call = self._client.love if love.action == "love" else self._client.unlove
+        try:
+            await asyncio.to_thread(call, session_key, love.artist, love.track)
+        except LastFmError as error:
+            return error
+        except Exception as error:  # noqa: BLE001 - la petición pudo salir; repetir un love es inocuo
+            logger.error("love.call_failed (%s)", type(error).__name__)
+            return LastFmError(LastFmErrorKind.UNAVAILABLE, None, Delivery.MAYBE_DELIVERED)
+        return None
 
     async def _probe_breaker(self) -> bool:
         called = False
@@ -143,7 +225,7 @@ class ScrobbleSender:
         changed = await self._store.apply_plan(batch.user_id, batch.claim, plan)
         await self._signal(plan)
         if plan.mark_auth_error:
-            await self._mark_auth_error(batch)
+            await self._mark_auth_error(batch.user_id, batch.linked_at)
         logger.info(
             "scrobble.batch user=%s rows=%d applied=%d error_code=%s ignored_codes=%s",
             batch.user_id,
@@ -171,21 +253,20 @@ class ScrobbleSender:
         )
 
     def _decrypt_session_key(self, batch: ClaimedBatch) -> str | None:
-        ref = FieldRef(_LINK_TABLE, "session_key_ciphertext", str(batch.user_id))
+        return self._decrypt_link_key(batch.user_id, batch.session_key_ciphertext, batch.session_key_key_version)
+
+    def _decrypt_link_key(self, user_id: uuid.UUID, ciphertext: bytes, key_version: int) -> str | None:
+        ref = FieldRef(_LINK_TABLE, "session_key_ciphertext", str(user_id))
         try:
             plaintext = decrypt_field(
-                self._keyring_provider(),
-                KeyPurpose.USER_SECRETS,
-                ref,
-                batch.session_key_ciphertext,
-                batch.session_key_key_version,
+                self._keyring_provider(), KeyPurpose.USER_SECRETS, ref, ciphertext, key_version
             )
             session_key = plaintext.decode("utf-8")
         except Exception as error:  # noqa: BLE001 - cualquier fallo aquí es "sin sk válida": no se envía
-            logger.error("scrobble.decrypt_failed user=%s (%s)", batch.user_id, type(error).__name__)
+            logger.error("scrobble.decrypt_failed user=%s (%s)", user_id, type(error).__name__)
             return None
         if not session_key:
-            logger.error("scrobble.decrypt_failed user=%s (empty)", batch.user_id)
+            logger.error("scrobble.decrypt_failed user=%s (empty)", user_id)
             return None
         return session_key
 
@@ -213,30 +294,33 @@ class ScrobbleSender:
         return ProbeResult.OK
 
     async def _signal(self, plan: BatchPlan) -> None:
-        if plan.gate_error_code is not None:
+        await self._signal_gate_code(plan.gate_error_code)
+
+    async def _signal_gate_code(self, gate_error_code: int | None) -> None:
+        if gate_error_code is not None:
             try:
                 await self._gate.record_auth_failure(
-                    LastFmError(LastFmErrorKind.UNAVAILABLE, plan.gate_error_code, Delivery.REJECTED)
+                    LastFmError(LastFmErrorKind.UNAVAILABLE, gate_error_code, Delivery.REJECTED)
                 )
             except Exception as error:  # noqa: BLE001 - las filas ya están aplicadas
-                logger.error("scrobble.gate_signal_failed code=%s (%s)", plan.gate_error_code, type(error).__name__)
+                logger.error("scrobble.gate_signal_failed code=%s (%s)", gate_error_code, type(error).__name__)
 
-    async def _mark_auth_error(self, batch: ClaimedBatch) -> None:
+    async def _mark_auth_error(self, user_id: uuid.UUID, linked_at: datetime) -> None:
         try:
-            changed = await self._store.mark_link_auth_error(batch.user_id, batch.linked_at)
+            changed = await self._store.mark_link_auth_error(user_id, linked_at)
         except Exception as error:  # noqa: BLE001 - las filas ya están aplicadas; el turno sigue
-            logger.error("scrobble.auth_error_mark_failed user=%s (%s)", batch.user_id, type(error).__name__)
+            logger.error("scrobble.auth_error_mark_failed user=%s (%s)", user_id, type(error).__name__)
             return
         if not changed:
             return
         # La alerta al admin es hoy este registro.
-        logger.error("scrobble.session_revoked user=%s code=9", batch.user_id)
+        logger.error("scrobble.session_revoked user=%s code=9", user_id)
         if self._on_link_changed is None:
             return
         try:
-            await self._on_link_changed(batch.user_id, "auth_error")
+            await self._on_link_changed(user_id, "auth_error")
         except Exception as error:  # noqa: BLE001 - el aviso es accesorio
-            logger.warning("scrobble.auth_error_announce_failed user=%s (%s)", batch.user_id, type(error).__name__)
+            logger.warning("scrobble.auth_error_announce_failed user=%s (%s)", user_id, type(error).__name__)
 
     async def _throttle(self) -> None:
         if self._last_request_at is not None:

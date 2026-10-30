@@ -41,6 +41,7 @@ from melora.lastfm.gate_store import build_gate
 from melora.lastfm.link_service import LastFmLinkService
 from melora.lastfm.link_notify import build_link_announcer
 from melora.lastfm.link_store import LastFmLinkStore
+from melora.lastfm.love_queue_store import LoveQueueStore
 from melora.lastfm.scrobble_outbox_store import ScrobbleOutboxStore
 from melora.platform.config import (
     Settings,
@@ -224,6 +225,7 @@ def _lastfm_poll_loops(
         outbox_store,
         window=timedelta(days=load_scrobble_enqueue_window_days()),
         retention=timedelta(days=load_scrobble_terminal_retention_days()),
+        love_store=LoveQueueStore(engine),
     )
     purge_loop = run_scrobble_purge_loop(stop_event, run_pass=purger.run_pass)
     if gate is None:
@@ -237,6 +239,7 @@ def _lastfm_poll_loops(
         max_attempts=load_scrobble_max_attempts(),
         interval_seconds=load_scrobble_worker_interval_seconds(),
         on_link_changed=build_link_announcer(engine),
+        love_store=LoveQueueStore(engine),
     )
     return [
         run_link_poll_loop(stop_event, run_turn=poller.run_turn),
