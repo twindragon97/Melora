@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import time
 from collections.abc import Iterator
 from dataclasses import dataclass, field
@@ -60,6 +61,27 @@ _INSTANCE_REJECTED = frozenset({10, 13, 26})
 _PERMANENT = frozenset({2, 3, 5, 6, 7, 27})
 USER_AGENT = "Melora-Server (self-hosted music server)"
 
+# Escrituras del worker (ADR-0034 §6): un plazo corto convertiría una respuesta lenta en
+# `unconfirmed`, así que lectura 15 s y total 30 s. Now Playing se queda en los de auth.
+WRITE_TIMEOUT = httpx.Timeout(3.0, read=15.0)
+WRITE_TOTAL_DEADLINE_SECONDS = 30.0
+
+_WRITE_METHODS = frozenset({"track.scrobble", "track.love", "track.unlove", "track.updateNowPlaying"})
+# Con `sk`: 4 y 9 piden reautenticar; el 15 de auth.getSession aquí es un rechazo más.
+_WRITE_SESSION_INVALID = frozenset({4, 9})
+# 8 (fallo del backend) puede haber llegado a procesar el envío; 11 y 16 son «inténtalo luego»;
+# 29 es el límite de peticiones. Ninguno es definitivo.
+_WRITE_MAYBE_DELIVERED = frozenset({8})
+_WRITE_TRANSIENT = frozenset({8, 11, 16, 29})
+# Fallos de conexión: no salió ni un byte de la petición. `ConnectError` incluye DNS y TLS.
+_NOT_SENT_ERRORS = (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout)
+
+_MAX_LOGGED_MESSAGE_CHARS = 200
+_OMITTED_MESSAGE = "<omitido>"
+_DAILY_LIMIT_IGNORED_CODE = 5
+
+logger = logging.getLogger(__name__)
+
 
 class LastFmErrorKind(StrEnum):
     NOT_YET_AUTHORIZED = "not_yet_authorized"
@@ -69,20 +91,65 @@ class LastFmErrorKind(StrEnum):
     UNAVAILABLE = "unavailable"
 
 
-class LastFmError(Exception):
-    """Fallo de Last.fm. Sólo categoría y código: nunca URL, parámetros ni cuerpo."""
+class Delivery(StrEnum):
+    """Si la petición pudo llegar a Last.fm (ADR-0034 §6). Ante la duda, `MAYBE_DELIVERED`:
+    un error aquí pierde un scrobble, no lo duplica."""
 
-    def __init__(self, kind: LastFmErrorKind, code: int | None = None) -> None:
+    NOT_SENT = "not_sent"
+    REJECTED = "rejected"
+    MAYBE_DELIVERED = "maybe_delivered"
+
+
+class LastFmError(Exception):
+    """Fallo de Last.fm. Sólo categoría, entrega y `error_code`: nunca URL, parámetros ni cuerpo."""
+
+    def __init__(
+        self,
+        kind: LastFmErrorKind,
+        error_code: int | None = None,
+        delivery: Delivery = Delivery.MAYBE_DELIVERED,
+    ) -> None:
         self.kind = kind
-        self.code = code
-        suffix = f" (code {code})" if code is not None else ""
+        self.error_code = error_code
+        self.delivery = delivery
+        suffix = f" (code {error_code})" if error_code is not None else ""
         super().__init__(f"lastfm {kind.value}{suffix}")
+
+    @property
+    def code(self) -> int | None:
+        # Nombre de M21 (link_service lo lee); el nombre de M22 es `error_code`.
+        return self.error_code
 
 
 @dataclass(frozen=True)
 class LastFmSession:
     session_key: str = field(repr=False)
     username: str = field(repr=False)
+
+
+@dataclass(frozen=True)
+class ScrobbleEntry:
+    """Una escucha a enviar. `timestamp` es el instante de inicio, en segundos UTC."""
+
+    artist: str = field(repr=False)
+    track: str = field(repr=False)
+    timestamp: int
+    album: str | None = field(default=None, repr=False)
+    duration_seconds: int | None = None
+
+
+class ScrobbleStatus(StrEnum):
+    ACCEPTED = "accepted"
+    IGNORED = "ignored"
+    DAILY_LIMIT = "daily_limit"  # `ignored_code` 5 (D-294.5)
+    UNCONFIRMED = "unconfirmed"
+
+
+@dataclass(frozen=True)
+class ScrobbleResult:
+    timestamp: str
+    status: ScrobbleStatus
+    ignored_code: int | None = None
 
 
 def build_lastfm_http_client() -> httpx.Client:
@@ -140,25 +207,124 @@ class LastFmClient:
             query["cb"] = self._public_url.rstrip("/") + CALLBACK_PATH
         return f"{AUTHORIZE_URL}?{urlencode(query)}"
 
-    def _call(self, method: str, extra: dict[str, str]) -> dict[str, object]:
+    def scrobble(self, session_key: str, entries: list[ScrobbleEntry]) -> list[ScrobbleResult]:
+        """Envía un lote. Devuelve un resultado por entrada, en el orden de `entries`.
+
+        Lanza `LastFmError` si Last.fm contesta con un error o la llamada falla. `chosenByUser` y
+        `albumArtist` no se envían (D-293.10, D-294.2).
+        """
+        extra: dict[str, str] = {}
+        for index, entry in enumerate(entries):
+            extra[f"artist[{index}]"] = entry.artist
+            extra[f"track[{index}]"] = entry.track
+            extra[f"timestamp[{index}]"] = str(entry.timestamp)
+            if entry.album:
+                extra[f"album[{index}]"] = entry.album
+            if entry.duration_seconds is not None:
+                extra[f"duration[{index}]"] = str(entry.duration_seconds)
+        body = self._call(
+            "track.scrobble",
+            extra,
+            sk=session_key,
+            timeout=WRITE_TIMEOUT,
+            total_deadline_seconds=WRITE_TOTAL_DEADLINE_SECONDS,
+        )
+        return parse_scrobble_response(body, [str(entry.timestamp) for entry in entries])
+
+    def update_now_playing(
+        self,
+        session_key: str,
+        artist: str,
+        track: str,
+        album: str | None = None,
+        duration_seconds: int | None = None,
+    ) -> None:
+        extra = {"artist": artist, "track": track}
+        if album:
+            extra["album"] = album
+        if duration_seconds is not None:
+            extra["duration"] = str(duration_seconds)
+        self._call("track.updateNowPlaying", extra, sk=session_key)
+
+    def love(self, session_key: str, artist: str, track: str) -> None:
+        self._write_love("track.love", session_key, artist, track)
+
+    def unlove(self, session_key: str, artist: str, track: str) -> None:
+        self._write_love("track.unlove", session_key, artist, track)
+
+    def _write_love(self, method: str, session_key: str, artist: str, track: str) -> None:
+        self._call(
+            method,
+            {"artist": artist, "track": track},
+            sk=session_key,
+            timeout=WRITE_TIMEOUT,
+            total_deadline_seconds=WRITE_TOTAL_DEADLINE_SECONDS,
+        )
+
+    def _call(
+        self,
+        method: str,
+        extra: dict[str, str],
+        *,
+        sk: str | None = None,
+        timeout: httpx.Timeout | None = None,
+        total_deadline_seconds: float | None = None,
+    ) -> dict[str, object]:
+        # Los plazos por defecto se leen aquí, no al definir la función, para que sigan siendo
+        # configurables (las pruebas de M21 los sustituyen).
+        timeout = REQUEST_TIMEOUT if timeout is None else timeout
+        if total_deadline_seconds is None:
+            total_deadline_seconds = TOTAL_DEADLINE_SECONDS
         params = {"method": method, "api_key": self._credentials.api_key, **extra}
+        if sk is not None:
+            params["sk"] = sk
         params["api_sig"] = sign_params(params, self._credentials.shared_secret)
         params["format"] = "json"
         # POST con los parámetros en el cuerpo: httpx registra la URL de cada petición a INFO
         # y con GET llevaría la clave, el token y la firma al log.
-        deadline = time.monotonic() + TOTAL_DEADLINE_SECONDS
+        deadline = time.monotonic() + total_deadline_seconds
         try:
-            with self._http.stream("POST", API_URL, data=params, timeout=REQUEST_TIMEOUT) as response:
+            with self._http.stream("POST", API_URL, data=params, timeout=timeout) as response:
                 status_code = response.status_code
                 raw = _read_within_deadline(response.iter_bytes(), deadline)
-        except httpx.HTTPError:
+        except LastFmError:
+            raise
+        except _NOT_SENT_ERRORS:
             # Sin `from`: el contexto de httpx puede llevar la URL con la firma y el token.
-            raise LastFmError(LastFmErrorKind.UNAVAILABLE) from None
+            raise LastFmError(LastFmErrorKind.UNAVAILABLE, None, Delivery.NOT_SENT) from None
+        except Exception:  # noqa: BLE001 - clase no prevista: pudo haber llegado (ADR-0034 §6)
+            raise LastFmError(LastFmErrorKind.UNAVAILABLE, None, Delivery.MAYBE_DELIVERED) from None
         try:
             body = json.loads(raw)
         except ValueError:
             body = None
-        return _checked_body(method, status_code, body)
+        try:
+            return _checked_body(method, status_code, body)
+        except LastFmError as error:
+            if method in _WRITE_METHODS:
+                _log_write_failure(method, error, body, params)
+            raise
+
+
+def _log_write_failure(method: str, error: LastFmError, body: object, sent: dict[str, str]) -> None:
+    # Nunca la petición, la `sk` ni `api_sig`; el `message` sólo si no repite nada de lo enviado.
+    message = body.get("message") if isinstance(body, dict) else None
+    logger.warning(
+        "lastfm.write_failed method=%s error_code=%s delivery=%s message=%s",
+        method,
+        error.error_code,
+        error.delivery.value,
+        _loggable_message(message, sent),
+    )
+
+
+def _loggable_message(message: object, sent: dict[str, str]) -> str | None:
+    if not isinstance(message, str):
+        return None
+    truncated = message[:_MAX_LOGGED_MESSAGE_CHARS]
+    if any(value and value in message for value in sent.values()):
+        return _OMITTED_MESSAGE
+    return truncated
 
 
 def _read_within_deadline(chunks_in: Iterator[bytes], deadline: float) -> bytes:
@@ -179,13 +345,44 @@ def _checked_body(method: str, status_code: int, body: object) -> dict[str, obje
     # estado. Un no 200 sin código legible puede ser una caída y sigue siendo UNAVAILABLE.
     if isinstance(body, dict) and "error" in body:
         raise _error_from_code(method, body["error"])
+    if status_code == 400 and method in _WRITE_METHODS:
+        # HTTP 400 sin código legible: Last.fm lo rechazó (ADR-0034 §6).
+        raise LastFmError(LastFmErrorKind.PERMANENT, None, Delivery.REJECTED)
     if status_code != 200 or not isinstance(body, dict):
         raise LastFmError(LastFmErrorKind.UNAVAILABLE)
     return body
 
 
-def _error_from_code(method: str, raw_code: object) -> LastFmError:
-    code = raw_code if isinstance(raw_code, int) and not isinstance(raw_code, bool) else None
+def _error_from_code(method: str, raw_error_code: object) -> LastFmError:
+    error_code = (
+        raw_error_code
+        if isinstance(raw_error_code, int) and not isinstance(raw_error_code, bool)
+        else None
+    )
+    if method in _WRITE_METHODS:
+        return _write_error_from_code(error_code)
+    error = _auth_error_from_code(method, error_code)
+    if error_code is not None:
+        error.delivery = Delivery.REJECTED
+    return error
+
+
+def _write_error_from_code(error_code: int | None) -> LastFmError:
+    # `error` no entero: no se sabe qué pasó, así que pudo llegar.
+    if error_code is None:
+        return LastFmError(LastFmErrorKind.UNAVAILABLE, None, Delivery.MAYBE_DELIVERED)
+    delivery = Delivery.MAYBE_DELIVERED if error_code in _WRITE_MAYBE_DELIVERED else Delivery.REJECTED
+    if error_code in _WRITE_SESSION_INVALID:
+        return LastFmError(LastFmErrorKind.TOKEN_INVALID, error_code, delivery)
+    if error_code in _INSTANCE_REJECTED:
+        return LastFmError(LastFmErrorKind.INSTANCE_REJECTED, error_code, delivery)
+    if error_code in _WRITE_TRANSIENT:
+        return LastFmError(LastFmErrorKind.UNAVAILABLE, error_code, delivery)
+    # 2, 3, 5, 6, 7, 15, 27 y cualquier otro entero: `dropped(rejected)`.
+    return LastFmError(LastFmErrorKind.PERMANENT, error_code, delivery)
+
+
+def _auth_error_from_code(method: str, code: int | None) -> LastFmError:
     if code in _NOT_YET_AUTHORIZED:
         return LastFmError(LastFmErrorKind.NOT_YET_AUTHORIZED, code)
     if code in _INSTANCE_REJECTED_BY_METHOD.get(method, frozenset()):
@@ -197,3 +394,83 @@ def _error_from_code(method: str, raw_code: object) -> LastFmError:
     if code in _INSTANCE_REJECTED:
         return LastFmError(LastFmErrorKind.INSTANCE_REJECTED, code)
     return LastFmError(LastFmErrorKind.UNAVAILABLE, code)
+
+
+def parse_scrobble_response(body: object, sent_timestamps: list[str]) -> list[ScrobbleResult]:
+    """Casa la respuesta de `track.scrobble` con lo enviado, por `timestamp` y nunca por posición.
+
+    No lanza: lo que no se entiende deja todo el lote `unconfirmed` (spec M22 §7.2), que nunca se
+    reenvía solo. La respuesta no viene en el orden enviado (M5).
+    """
+    try:
+        results = _match_scrobble_entries(body, sent_timestamps)
+    except Exception:  # noqa: BLE001 - cualquier excepción del parser es `unconfirmed`, nunca reintento
+        results = None
+    if results is None:
+        return [ScrobbleResult(timestamp, ScrobbleStatus.UNCONFIRMED) for timestamp in sent_timestamps]
+    return results
+
+
+def _match_scrobble_entries(body: object, sent_timestamps: list[str]) -> list[ScrobbleResult] | None:
+    if not isinstance(body, dict) or "error" in body:
+        return None
+    scrobbles = body.get("scrobbles")
+    if not isinstance(scrobbles, dict):
+        return None
+    attributes = scrobbles.get("@attr")
+    raw_entries = scrobbles.get("scrobble")
+    if not isinstance(attributes, dict) or raw_entries is None:
+        return None
+    if isinstance(raw_entries, dict):
+        raw_entries = [raw_entries]
+    if not isinstance(raw_entries, list) or not all(isinstance(item, dict) for item in raw_entries):
+        return None
+
+    accepted = _decimal_integer(attributes.get("accepted"))
+    ignored = _decimal_integer(attributes.get("ignored"))
+    if accepted is None or ignored is None or accepted + ignored != len(sent_timestamps):
+        return None
+    entries = [(_entry_timestamp(item), _entry_ignored_code(item)) for item in raw_entries]
+    accepted_entries = sum(1 for _, ignored_code in entries if ignored_code == 0)
+    ignored_entries = sum(1 for _, ignored_code in entries if ignored_code not in (None, 0))
+    if accepted_entries != accepted or ignored_entries != ignored:
+        return None
+
+    results: list[ScrobbleResult] = []
+    for timestamp in sent_timestamps:
+        matches = [ignored_code for entry_timestamp, ignored_code in entries if entry_timestamp == timestamp]
+        results.append(
+            _result_for(timestamp, matches[0])
+            if len(matches) == 1 and matches[0] is not None
+            else ScrobbleResult(timestamp, ScrobbleStatus.UNCONFIRMED)
+        )
+    return results
+
+
+def _result_for(timestamp: str, ignored_code: int) -> ScrobbleResult:
+    if ignored_code == 0:
+        return ScrobbleResult(timestamp, ScrobbleStatus.ACCEPTED, 0)
+    if ignored_code == _DAILY_LIMIT_IGNORED_CODE:
+        return ScrobbleResult(timestamp, ScrobbleStatus.DAILY_LIMIT, ignored_code)
+    # Un código desconocido es una escucha ignorada, sin romper (D-293.16).
+    return ScrobbleResult(timestamp, ScrobbleStatus.IGNORED, ignored_code)
+
+
+def _entry_timestamp(entry: dict[str, object]) -> str | None:
+    timestamp = entry.get("timestamp")
+    return timestamp if isinstance(timestamp, str) else None
+
+
+def _entry_ignored_code(entry: dict[str, object]) -> int | None:
+    message = entry.get("ignoredMessage")
+    return _decimal_integer(message.get("code")) if isinstance(message, dict) else None
+
+
+def _decimal_integer(value: object) -> int | None:
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value
+    if isinstance(value, str) and value.isascii() and value.isdecimal():
+        return int(value)
+    return None
