@@ -39,6 +39,7 @@ import '../../state/catalog_controller.dart';
 import '../../state/lastfm_controller.dart';
 import '../../state/library_saves_controller.dart';
 import '../../state/session_controller.dart';
+import '../../state/toast_controller.dart';
 import '../../ui/melora_sheet.dart';
 import '../../ui/strings/app_strings.dart';
 import '../common/page_layout.dart';
@@ -201,6 +202,11 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
           destructive: true,
           onTap: () async {
             closeMeloraSheet(context);
+            // D-297: el cierre puede esperar hasta 2 s al servidor; el aviso
+            // responde al instante (R1). `changeServer` lo retira al limpiar.
+            ref
+                .read(toastControllerProvider.notifier)
+                .show(AppStrings.profileChangingServer);
             // Esperar antes de navegar: ver el comentario equivalente en
             // `login_screen.dart`.
             await ref.read(sessionControllerProvider.notifier).changeServer();

@@ -989,6 +989,7 @@ abstract final class AppStrings {
   static const String profileStatDevices = 'signed-in devices';
   static const String profileServer = 'Server';
   static const String profileChangeServer = 'Change server';
+  static const String profileChangingServer = 'Signing out and changing server…';
   static const String profileChangeServerSub =
       'Signs you out of this server on this device.';
   static const String profileLastFmConnected = 'Connected';

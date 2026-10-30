@@ -3018,8 +3018,7 @@ void main() {
     });
   });
 
-  // Medición, no regla: documenta lo que hoy hace `changeServer` con la
-  // credencial recordada. Si el owner decide otra cosa, estas pruebas cambian.
+  // D-297: cambiar de servidor olvida la sesión (antes se medía lo contrario).
   group('CF-6 punto 4 (medición): changeServer y la credencial recordada', () {
     Future<RefreshResult> Function({
       required String baseUrl,
@@ -3041,10 +3040,14 @@ void main() {
           buildBootstrapResponse(userId: 'user-$who', username: who),
         );
 
-    Future<ProviderContainer> rememberedA(FakeTokenStore store) async {
+    Future<ProviderContainer> rememberedA(
+      FakeTokenStore store, {
+      LogoutHandler? logoutHandler,
+    }) async {
       final ProviderContainer c = _containerWith(
         _authRequiredHandler,
         tokenStore: store,
+        logoutHandler: logoutHandler,
         loginHandler: _loginAs(() => who),
         bootstrapHandler: bootstrapAsWho,
       );
@@ -3056,14 +3059,13 @@ void main() {
       return c;
     }
 
-    test('solo cambiar de servidor: el almacén conserva a A y resume() entra', () async {
+    test('solo cambiar de servidor (D-297): el almacén queda vacío y resume() no entra', () async {
       final FakeTokenStore store = FakeTokenStore();
       final ProviderContainer c = await rememberedA(store);
       await c.read(sessionControllerProvider.notifier).changeServer();
 
-      expect(store.hasRefreshToken, isTrue);
-      expect(store.resumeInfo?.username, 'a');
-      expect(store.resumeInfo?.serverUrl, _serverUrl);
+      expect(store.hasRefreshToken, isFalse);
+      expect(store.resumeInfo, isNull);
       expect(store.lastServerUrl, isNull);
 
       final List<String> sent = <String>[];
@@ -3075,11 +3077,84 @@ void main() {
       addTearDown(restarted.dispose);
       await restarted.read(sessionControllerProvider.notifier).resume();
 
-      expect(sent, <String>['$_serverUrl|refresh-a']);
-      expect(restarted.read(sessionControllerProvider).phase, ConnectionPhase.authenticated);
+      expect(sent, isEmpty);
+      expect(restarted.read(sessionControllerProvider).phase, isNot(ConnectionPhase.authenticated));
     });
 
-    test('B entra en el mismo servidor SIN recordar: el almacén sigue con A', () async {
+    test('logout sale con la sesión de A todavía puesta (su Bearer) y antes de limpiar', () async {
+      final FakeTokenStore store = FakeTokenStore();
+      String? tokenAtLogout;
+      bool storeClearedAtLogout = true;
+      late ProviderContainer c;
+      c = await rememberedA(
+        store,
+        logoutHandler: ({required String baseUrl}) async {
+          tokenAtLogout = c.read(sessionControllerProvider).tokens?.accessToken;
+          storeClearedAtLogout = !store.hasRefreshToken;
+        },
+      );
+      final String? tokenOfA = c.read(sessionControllerProvider).tokens?.accessToken;
+      expect(tokenOfA, isNotNull);
+
+      await c.read(sessionControllerProvider.notifier).changeServer();
+
+      expect(tokenAtLogout, tokenOfA);
+      expect(storeClearedAtLogout, isFalse);
+    });
+
+    testWidgets('con el servidor colgado, changeServer termina a los 2 s y olvida', (
+      WidgetTester tester,
+    ) async {
+      final FakeTokenStore store = FakeTokenStore();
+      final Completer<void> never = Completer<void>();
+      final ProviderContainer c = await rememberedA(
+        store,
+        logoutHandler: ({required String baseUrl}) => never.future,
+      );
+      bool done = false;
+      final Future<void> pending = c
+          .read(sessionControllerProvider.notifier)
+          .changeServer()
+          .then((_) => done = true);
+
+      await tester.pump(const Duration(milliseconds: 1900));
+      expect(done, isFalse);
+      await tester.pump(const Duration(milliseconds: 200));
+      await pending;
+
+      expect(done, isTrue);
+      expect(store.hasRefreshToken, isFalse);
+      expect(store.resumeInfo, isNull);
+      expect(c.read(sessionControllerProvider).phase, ConnectionPhase.disconnected);
+    });
+
+    test('con logout fallando, changeServer olvida igualmente', () async {
+      final FakeTokenStore store = FakeTokenStore();
+      final ProviderContainer c = await rememberedA(
+        store,
+        logoutHandler: ({required String baseUrl}) async =>
+            throw StateError('503'),
+      );
+      await c.read(sessionControllerProvider.notifier).changeServer();
+
+      expect(store.hasRefreshToken, isFalse);
+      expect(store.resumeInfo, isNull);
+      expect(c.read(sessionControllerProvider).phase, ConnectionPhase.disconnected);
+    });
+
+    test('el identificador del aparato sobrevive y no queda refresh token', () async {
+      final FakeTokenStore store = FakeTokenStore();
+      final ProviderContainer c = await rememberedA(store);
+      await store.writeDeviceId('device-1');
+      await c.read(sessionControllerProvider.notifier).changeServer();
+
+      expect(store.deviceId, 'device-1');
+      expect(store.hasRefreshToken, isFalse);
+      expect(c.read(sessionControllerProvider).tokens, isNull);
+      expect(await store.readRefreshToken(), isNull);
+    });
+
+    test('B entra en el mismo servidor SIN recordar: el almacén no conserva a A', () async {
       final FakeTokenStore store = FakeTokenStore();
       final ProviderContainer c = await rememberedA(store);
       final SessionController session = c.read(sessionControllerProvider.notifier);
@@ -3089,8 +3164,8 @@ void main() {
       await session.signIn(username: 'b', password: _password, rememberDevice: false);
       expect(c.read(sessionControllerProvider).user?.username, 'b');
 
-      expect(store.hasRefreshToken, isTrue);
-      expect(store.resumeInfo?.username, 'a');
+      expect(store.hasRefreshToken, isFalse);
+      expect(store.resumeInfo, isNull);
 
       final List<String> sent = <String>[];
       final ProviderContainer restarted = _containerWith(
@@ -3101,8 +3176,8 @@ void main() {
       addTearDown(restarted.dispose);
       await restarted.read(sessionControllerProvider.notifier).resume();
 
-      expect(sent, <String>['$_serverUrl|refresh-a']);
-      expect(restarted.read(sessionControllerProvider).phase, ConnectionPhase.authenticated);
+      expect(sent, isEmpty);
+      expect(restarted.read(sessionControllerProvider).phase, isNot(ConnectionPhase.authenticated));
     });
 
     test('B entra en el mismo servidor recordando: el almacén pasa a B', () async {

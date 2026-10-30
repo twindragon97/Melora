@@ -177,6 +177,10 @@ class SessionState {
 /// actual; este controlador usa el campo que sí existe.
 const String _demoServerProductVersion = '1.6.2';
 
+/// Tope del `logout` de `changeServer` (D-297): el servidor puede no
+/// responder, y salir no debe esperarlo más que esto.
+const Duration _changeServerLogoutTimeout = Duration(seconds: 2);
+
 /// Controlador de conexión + autenticación.
 ///
 /// [connect] habla de verdad con el servidor por el handshake público
@@ -983,17 +987,39 @@ class SessionController extends Notifier<SessionState>
   }
 
   /// Vuelve a `disconnected`, listo para escribir otra dirección.
+  ///
+  /// D-297: cambiar de servidor **olvida la sesión**, como `signOut`: intenta
+  /// el `logout` (con tope de [_changeServerLogoutTimeout], porque aquí el
+  /// servidor puede ser justo el que no responde), borra la credencial
+  /// persistida y `SessionResumeInfo`, y olvida la dirección (D-97). El
+  /// identificador del aparato **no** se borra.
   Future<void> changeServer() async {
-    _clearUserScopedState();
-    // El refresh token de quien salía, en memoria si no recordó el aparato, no
-    // es una credencial del servidor al que se vaya a conectar: sin esto el
-    // interceptor se lo enviaba a ese servidor al primer `401`.
-    _inMemoryRefreshToken = null;
-    // D-97: cambiar de servidor es decir explícitamente "ya no es ese", así
-    // que la dirección recordada se olvida. El identificador del aparato
-    // **no**: sigue siendo el mismo aparato.
-    await ref.read(tokenStoreProvider).clearLastServerUrl();
-    state = const SessionState.initial();
+    final ServerInfo? server = state.server;
+    if (server != null && state.tokens != null) {
+      // Antes de limpiar nada: el `Bearer` que sale es el de la sesión que acaba.
+      try {
+        await ref
+            .read(authRepositoryProvider)
+            .logout(baseUrl: server.url)
+            .timeout(_changeServerLogoutTimeout);
+      } catch (_) {
+        // Ni un fallo ni el tope bloquean salir (§7.3, igual que `signOut`).
+      }
+    }
+    // Primero el almacén, como `signOut`: si el borrado falla, `rethrow` deja
+    // la sesión puesta y sin la bandera de cierre, y la dirección no se toca.
+    await _clearStoredCredentials();
+    try {
+      _clearUserScopedState();
+      // El refresh token de quien salía, en memoria si no recordó el aparato,
+      // no es una credencial del servidor al que se vaya a conectar.
+      _inMemoryRefreshToken = null;
+      await ref.read(tokenStoreProvider).clearLastServerUrl();
+      state = const SessionState.initial();
+    } finally {
+      ref.read(sessionEndingProvider.notifier).set(isEnding: false);
+    }
+    await _sweepArtworkDisk();
   }
 
   /// Revoca una sesión de dispositivo por su [Session.id]
