@@ -4562,3 +4562,9 @@ El owner da el **APROBADO** de M21 (vincular Last.fm) tras probarlo con credenci
 desvincular y la confirmación sin pulsar nada (D-290) correctos; vinculó en ~5 s, sin errores en los registros. Revisión
 y auditoría en siete rondas, todas en PASS (`docs/quality/m21-review-audit.md`); restos en `improvements.md` §36.
 Migración 0044 aplicada en `melora` e inmutable. Scrobbling y recomendaciones siguen en M22 y M23.
+
+### D-292 · Siguiente milestone: M22, scrobbling (2026-10-30, decidida)
+
+Tras cerrar M21, el owner elige **M22** (enviar a Last.fm lo que escucha cada usuario, «Now Playing» y sincronizar «Me
+gusta»), la recomendación. Primer paso: inventario de lo que piden los prototipos y de lo ya decidido, y verificar el
+protocolo de scrobbling de Last.fm antes de aclarar con el owner.
