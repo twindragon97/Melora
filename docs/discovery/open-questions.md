@@ -4629,3 +4629,11 @@ Del owner, con la opción recomendada, sobre `docs/decisions/0034-lastfm-scrobbl
 El owner aprueba `docs/specifications/m22-scrobbling.md` y `docs/decisions/0034-lastfm-scrobbling.md` (**aceptada**), con
 las asunciones [DM-n], y corrige una: las escuchas descartadas al revincular con otra cuenta **no** cuentan en «N discarded»
 de la tarjeta de la cuenta nueva; quedan en los registros. Empieza la implementación por piezas (spec §11; S1 ya hecha).
+
+### D-297 · Cambiar de servidor olvida la sesión (2026-10-30, decidida)
+
+Medido en la auditoría de M22: `changeServer` no borraba el acceso guardado, y al reabrir la app volvía a entrar quien
+había marcado «Remember this device», aunque otro usuario hubiera sido el último en usar el aparato. El owner decide, con
+la opción recomendada: **cambiar de servidor olvida la sesión**. Borra del aparato el acceso guardado y sus datos e intenta
+cerrar la sesión en el servidor sin bloquear la salida; volver a ese servidor pide contraseña. Completa D-97. Solución
+propia: Spotify no tiene equivalente.
