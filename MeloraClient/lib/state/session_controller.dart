@@ -359,14 +359,25 @@ class SessionController extends Notifier<SessionState>
       return TokenStoreWriteResult.saved;
     }
     final int epoch = _sessionEpoch;
-    final TokenStoreWriteResult result =
-        await ref.read(tokenStoreProvider).writeRefreshToken(refreshToken);
-    // Sin comprobar la época, un guardado tardío borraría de memoria el token
-    // del usuario siguiente.
-    if (result == TokenStoreWriteResult.saved && _sessionEpoch == epoch) {
-      _inMemoryRefreshToken = null;
+    String written = refreshToken;
+    while (true) {
+      final TokenStoreWriteResult result =
+          await ref.read(tokenStoreProvider).writeRefreshToken(written);
+      // Sin comprobar la época, un guardado tardío borraría de memoria el token
+      // del usuario siguiente.
+      if (result != TokenStoreWriteResult.saved || _sessionEpoch != epoch) {
+        return result;
+      }
+      final String? inMemory = _inMemoryRefreshToken;
+      if (inMemory == null || inMemory == written) {
+        _inMemoryRefreshToken = null;
+        return result;
+      }
+      // Una rotación ocurrió mientras se escribía (con rememberDevice aún en
+      // false quedó solo en memoria): el almacén tiene un token ya gastado y
+      // hay que escribir el nuevo. Acaba cuando no rota más durante la escritura.
+      written = inMemory;
     }
-    return result;
   }
 
   /// Intenta conectar con [rawUrl]. Pasa por `checking` y resuelve según la

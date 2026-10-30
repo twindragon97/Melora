@@ -317,10 +317,6 @@ void main() {
     // `refresh-joel` (gastado). Quitar el skip al arreglarlo.
     test(
       'el refresh token más nuevo no se pierde',
-      skip:
-          'defecto real en '
-          'SessionController: signIn pisa con el almacén (gastado) el refresh '
-          'token rotado durante su escritura',
       () async {
         final FakeTokenStore store = FakeTokenStore();
         final SessionHarness harness = SessionHarness(tokenStore: store);
@@ -343,6 +339,8 @@ void main() {
         await _settle();
         expect(fired, isTrue);
         expect(sent, <String>['refresh-joel']);
+        // Al cerrar la app solo queda el almacén: debe tener el rotado.
+        expect(await store.readRefreshToken(), 'refresh-joel-r1');
 
         // El siguiente refresco debe usar el rotado, no el gastado.
         harness.expiredAccessTokens.add(harness.state.tokens!.accessToken);
