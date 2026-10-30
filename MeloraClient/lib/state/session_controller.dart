@@ -291,6 +291,11 @@ class SessionController extends Notifier<SessionState>
     // La memoria manda: contiene el token más reciente aunque el almacén esté
     // caído o la escritura siga en vuelo, así que un refresco concurrente nunca
     // lee uno gastado.
+    // Sin tokens no hay sesión que renovar: tras `connect` a otro servidor el
+    // token del anterior no puede salir en un cuerpo hacia éste.
+    if (state.tokens == null) {
+      return null;
+    }
     final String? inMemory = _inMemoryRefreshToken;
     if (inMemory != null) {
       return inMemory;
@@ -369,8 +374,9 @@ class SessionController extends Notifier<SessionState>
         return result;
       }
       final String? inMemory = _inMemoryRefreshToken;
+      // La memoria se queda con el token: el almacén sólo se lee al arrancar, y
+      // un fallo transitorio de lectura no puede parecer una sesión muerta.
       if (inMemory == null || inMemory == written) {
-        _inMemoryRefreshToken = null;
         return result;
       }
       // Una rotación ocurrió mientras se escribía (con rememberDevice aún en
@@ -432,7 +438,7 @@ class SessionController extends Notifier<SessionState>
         state = SessionState(
           phase: ConnectionPhase.disconnected,
           security: security,
-          rememberDevice: state.rememberDevice,
+          rememberDevice: false,
           permissions: const <Permission>{},
           activeSessions: const <Session>[],
           errorMessage:
@@ -469,7 +475,7 @@ class SessionController extends Notifier<SessionState>
         phase: outcome.phase,
         server: outcome.server,
         security: security,
-        rememberDevice: state.rememberDevice,
+        rememberDevice: false,
         permissions: const <Permission>{},
         activeSessions: const <Session>[],
         errorMessage: outcome.phase == ConnectionPhase.serverError
@@ -492,7 +498,7 @@ class SessionController extends Notifier<SessionState>
       state = SessionState(
         phase: ConnectionPhase.serverError,
         security: state.security,
-        rememberDevice: state.rememberDevice,
+        rememberDevice: false,
         permissions: const <Permission>{},
         activeSessions: const <Session>[],
         errorMessage: 'Could not reach the server at $rawUrl',
@@ -747,7 +753,11 @@ class SessionController extends Notifier<SessionState>
           //
           // Es un intento, no un requisito: si lo que falló fue la red,
           // esto fallará también, y no debe impedir volver al login.
-          _closeOrphanSession(connectedServer.url, response.accessToken);
+          // Si el bootstrap rotó, el de la respuesta ya está sustituido.
+          _closeOrphanSession(
+            connectedServer.url,
+            state.tokens?.accessToken ?? response.accessToken,
+          );
           _inMemoryRefreshToken = null;
           _resetToAuthRequired(errorMessage: AppStrings.loginProfileUnavailable);
           return result;
@@ -764,9 +774,6 @@ class SessionController extends Notifier<SessionState>
         if (_sessionEpoch != installedEpoch) {
           return result;
         }
-        // El vigente, no `response.refreshToken`: si el bootstrap rotó, el de
-        // la respuesta está gastado y guardarlo cerraría la sesión al reabrir.
-        final String currentRefreshToken = _inMemoryRefreshToken!;
         TokenStoreWriteResult persistResult = TokenStoreWriteResult.saved;
         bool remembered = false;
         if (rememberDevice && cleared == TokenStoreClearResult.cleared) {
@@ -785,8 +792,10 @@ class SessionController extends Notifier<SessionState>
             return result;
           }
           if (persistResult == TokenStoreWriteResult.saved) {
+            // El vigente, leído ahora: una rotación durante `writeResumeInfo`
+            // dejaría gastado cualquier valor capturado antes.
             persistResult = await _persistRefreshToken(
-              currentRefreshToken,
+              _inMemoryRefreshToken!,
               remember: true,
             );
             if (_sessionEpoch != installedEpoch) {
