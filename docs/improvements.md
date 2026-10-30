@@ -1628,7 +1628,11 @@ Hallazgos abiertos de la auditoría de M22 (`docs/quality/m22-review-audit.md`),
   información de reanudación.
 - **F4:** `SecureTokenStore.clear()` se traga los errores: «olvidar» puede fallar sin saberse.
 - **F7:** atar el Bearer al origen del servidor actual, en `onRequest`. Candidata: `listen_outbox.dart:250-253`.
-- **F5, B1:** `changeServer` debería poner `initial` de forma síncrona tras limpiar.
+- **`resume` (auditoría de CF-9):** las ramas de fallo del refresco no comprueban la época y la captura va tras `connect`, que
+  además no comprueba la suya; sin guarda tras `_persistRefreshToken`. Hoy no se alcanza desde la interfaz: exige cambiar de
+  servidor durante la pantalla de arranque. Un camino nuevo a `resume` lo vuelve real, con la credencial de otro usuario en juego.
+- **Sesión huérfana:** un `LoginSuccess` descartado por `signIn` deja la sesión viva en el servidor. `_bestEffortLogout` no
+  sirve: usaría el Bearer de `state.tokens`.
 - **F8, B4:** `copyWith(tokens: null)` no borra: la misma familia que el `errorMessage` de `session_controller.dart:330`.
 - **B2, B3, B5, B6:** `RefreshSessionEnded` casi muerta en cola; época tras estampar; aviso si `changeServer` lanza;
   `rememberDevice` durante el bootstrap de `resume`.

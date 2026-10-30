@@ -11,12 +11,22 @@ Base del diff: `ff31d482`. Sólo lectura de código salvo donde se dice medido. 
 | 2 | SF-A, SF-B, CF-1, CF-2 | PASS con bajos | PASS | CF-3 `e7e0de1f` |
 | 3 | CF-3 | PASS con bajos | Junto con la ronda 4 | Comentario `555d3d8f` |
 | 4 | CF-4 | **FAIL** | **FAIL** | CF-5 `43ac72c3`, CF-6 `34980df1`, CF-7 `5a23e42a` (D-297) |
-| 5 | Sesión: CF-4 a CF-7 | **FAIL** | **FAIL** | Pendiente de decisión del owner |
+| 5 | Sesión: CF-4 a CF-7 | **FAIL** | **FAIL** | D-298: CF-8 `40eb756b` |
+| 6 | CF-8 | PASS con hallazgos | **FAIL** parcial | CF-9 `2b037a2b` |
+| 7 | CF-9 | PASS | **FAIL** en `resume` | Sin arreglo, decisión de abajo |
 
 Batería medida: integración 1801 pasadas y 1 omitida sobre `4e018cab`; el servidor no ha cambiado después. Cliente 3297
 sobre `5a23e42a`.
 
-## Sesión del cliente: abierto
+## Decisión sobre la ronda 7
+
+La auditoría da FAIL por dos huecos en `resume`: las ramas de fallo del refresco y la captura de la época tras `connect`. La
+revisión los da por no bloqueantes. **Se dejan abiertos, en `improvements.md` §39:** `resume` sólo se llama desde el
+splash, que no tiene controles, y `changeServer` sólo desde login y Perfil, así que hoy no se alcanzan. D-298 acotó el alcance,
+y la captura correcta exige diseño propio. Si se añade otro camino a `resume`, pasan a ser bloqueantes. **Cerrados:** F1, F2,
+M1 y M2 en `signIn`, `refreshActiveSessions`, `changeServer` y `onSessionEnded`.
+
+## Sesión del cliente: hallazgos
 
 Defectos anteriores a M22. M22 hizo más alcanzable uno de ellos: `POST /me/now-playing` sale en cada pista. Dos informes
 independientes coinciden en el núcleo. El orden de evaluación de F1 está medido; lo demás sale de leer el código.
