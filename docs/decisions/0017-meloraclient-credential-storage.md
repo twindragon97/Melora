@@ -156,3 +156,8 @@ límites que vigila la misma prueba:
    violación.
 
 El invariante del punto 3 no cambia. La caché se borra al cerrar sesión (D-249).
+
+## Enmienda al punto 4 (2026-10-30, M29, D-300)
+
+Un fallo al borrar la credencial no impide salir, y se avisa al usuario. Decidido por el owner: un «Sign out» que no saca a nadie
+es peor, justo cuando alguien puede querer irse de un aparato prestado.

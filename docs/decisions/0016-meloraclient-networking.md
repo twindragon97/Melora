@@ -146,3 +146,8 @@ Se reconsidera esta decisión si:
   reimplementar la parte usada;
 - la prueba de arquitectura que confina el paquete empieza a necesitar excepciones: sería la señal
   de que la frontera del punto 2 está mal puesta, no de que haya que relajar la prueba.
+
+## Enmienda (2026-10-30, M29, D-300)
+
+El `Dio` de sesión nunca envía `Authorization` a un origen distinto del servidor actual. Una petición así se rechaza, no se envía
+anónima. Cambiarlo requiere un ADR nuevo. Detalle en `docs/specifications/m29-session-hardening.md` §3.1.

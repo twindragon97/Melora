@@ -759,6 +759,9 @@ concurrencia.
 un viaje de ida y vuelta de más (`401` + refresh + reintento). A cambio, no hay
 relojes que desincronizar ni refrescos en segundo plano con la app dormida.
 
+**Enmienda M29 (D-300, ADR-0016):** el interceptor nunca adjunta `Authorization` a un origen distinto del servidor
+actual: rechaza la petición en vez de enviarla anónima.
+
 ### 8.3 Dónde vive el refresh token — y la dependencia que implica
 
 M3 dejó **todo en memoria** y dijo que esa decisión, con su ADR si hacía falta,
