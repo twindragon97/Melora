@@ -1619,3 +1619,20 @@ identifica cada pista y qué parte del flujo de M20 se reutiliza.
   M22): `lastfm.md` §11.3 (reserva del 20 %, P0/P1, equidad DRR, «el usuario espera respuesta» en love); `subscriber` como
   persistido en §2.1 paso 8 y dos filas más; sondeo de 30 s en `0012:129` y `0033:202` frente a D-290; «ordenada por fecha
   de amado» en `0012` §5; `dropped_total{reason}` sin `rejected` ni `account_changed` en `0012` §4. Repasar en M23.
+
+## 39. Milestone siguiente: «Sesión: endurecimiento» (D-298)
+
+Hallazgos abiertos de la auditoría de M22 (`docs/quality/m22-review-audit.md`), que no entran en M22:
+
+- **F3 / M3:** B sin recordar deja la credencial de A; entrar por `connect` no aplica D-297; escritura a medias de token e
+  información de reanudación.
+- **F4:** `SecureTokenStore.clear()` se traga los errores: «olvidar» puede fallar sin saberse.
+- **F7:** atar el Bearer al origen del servidor actual, en `onRequest`. Candidata: `listen_outbox.dart:250-253`.
+- **F5, B1:** `changeServer` debería poner `initial` de forma síncrona tras limpiar.
+- **F8, B4:** `copyWith(tokens: null)` no borra: la misma familia que el `errorMessage` de `session_controller.dart:330`.
+- **B2, B3, B5, B6:** `RefreshSessionEnded` casi muerta en cola; época tras estampar; aviso si `changeServer` lanza;
+  `rememberDevice` durante el bootstrap de `resume`.
+- **Por decidir:** tras `changeServer`, el `listen_outbox` y las claves de vista por usuario siguen en el aparato; y la sesión
+  queda viva en el servidor si no había Bearer con el que cerrar.
+
+También, de M22: tope de `pending` por usuario en `scrobble_outbox`.

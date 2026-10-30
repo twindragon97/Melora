@@ -4637,3 +4637,10 @@ había marcado «Remember this device», aunque otro usuario hubiera sido el úl
 la opción recomendada: **cambiar de servidor olvida la sesión**. Borra del aparato el acceso guardado y sus datos e intenta
 cerrar la sesión en el servidor sin bloquear la salida; volver a ese servidor pide contraseña. Completa D-97. Solución
 propia: Spotify no tiene equivalente.
+
+### D-298 · M22, alcance del arreglo de sesión (2026-10-30, decidida)
+
+Revisión y auditoría de sesión en FAIL por defectos anteriores a M22. El owner decide, con la opción recomendada: **una pieza
+más (CF-8) con lo que rompe la garantía entre cuentas (F1, F2, M1, M2)**, su revisión y auditoría, y el paquete de M22. El
+resto va a un milestone nuevo, «Sesión: endurecimiento», justo después de M22 (`improvements.md` §39,
+`docs/quality/m22-review-audit.md`).
