@@ -1360,9 +1360,34 @@ class SessionController extends Notifier<SessionState>
       // gastar un refresco que nadie pidió.
       return;
     }
+    // Dos `resume` a la vez harían dos refrescos con el mismo token, que el
+    // servidor toma por robo: la segunda llamada se une a la primera.
+    final Future<void>? running = _resumeInFlight;
+    if (running != null) {
+      return running;
+    }
+    final Future<void> started = _resume();
+    _resumeInFlight = started;
+    try {
+      await started;
+    } finally {
+      _resumeInFlight = null;
+    }
+  }
+
+  Future<void>? _resumeInFlight;
+
+  Future<void> _resume() async {
+    // Se captura al entrar: un `changeServer` o un `connect` durante la
+    // lectura del almacén no lo vería una captura posterior.
+    final int entryEpoch = _sessionEpoch;
+    final int entryAttempt = _connectAttempt;
     final TokenStore tokenStore = ref.read(tokenStoreProvider);
     final String? refreshToken = await tokenStore.readRefreshToken();
     final SessionResumeInfo? resumeInfo = await tokenStore.readResumeInfo();
+    if (_sessionEpoch != entryEpoch || _connectAttempt != entryAttempt) {
+      return;
+    }
     if (refreshToken == null || resumeInfo == null) {
       return;
     }
@@ -1456,7 +1481,15 @@ class SessionController extends Notifier<SessionState>
         state = state.copyWith(activeSessions: sessions);
       case RefreshSessionEnded():
         // 401 de cualquier clase: "es lo normal tras 90 días", sin aviso.
-        await _clearStoredCredentials();
+        final Future<TokenStoreClearResult> clearing =
+            _clearStoredCredentials();
+        final int epochAfterClear = _sessionEpoch;
+        await clearing;
+        // Si la época avanzó durante el borrado, quien la subió reinicia y baja
+        // la bandera: escribir aquí pisaría su estado.
+        if (_sessionEpoch != epochAfterClear) {
+          return;
+        }
         // Al arrancar no hay usuario ni carátulas, y aquí no hay reinicio que
         // baje la bandera de cierre (CF14).
         ref.read(sessionEndingProvider.notifier).set(isEnding: false);
