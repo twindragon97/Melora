@@ -326,6 +326,7 @@ async def test_el_evento_llega_al_dueno_y_no_al_ajeno_con_notify_real(
     realtime_on: None, test_db_env: Settings
 ) -> None:
     owner, owner_id = await _account(test_db_env, "pz-a")
+    await _seed_link(test_db_env, owner_id)
     stranger, stranger_id = await _account(test_db_env, "pz-b")
     await _seed_readiness(test_db_env, owner_id, published="warming", reason="warming")
     await _seed_readiness(test_db_env, stranger_id)
@@ -347,6 +348,7 @@ async def test_una_carga_con_state_falsificado_no_cambia_lo_entregado(
     realtime_on: None, test_db_env: Settings
 ) -> None:
     owner, owner_id = await _account(test_db_env, "pz-forged")
+    await _seed_link(test_db_env, owner_id)
     await _seed_readiness(test_db_env, owner_id, published="insufficient", reason="insufficient_signals")
     app = create_app(settings=test_db_env)
     async with _running(app, test_db_env), _client(app) as client:
@@ -397,6 +399,7 @@ async def test_una_rafaga_del_mismo_usuario_llega_como_un_solo_evento(
 
 async def test_una_carga_malformada_no_tira_el_puente(realtime_on: None, test_db_env: Settings) -> None:
     owner, owner_id = await _account(test_db_env, "pz-bad")
+    await _seed_link(test_db_env, owner_id)
     await _seed_readiness(test_db_env, owner_id, published="warming", reason="warming")
     app = create_app(settings=test_db_env)
     async with _running(app, test_db_env), _client(app) as client:
@@ -568,5 +571,20 @@ async def test_revincular_otra_cuenta_entrega_insufficient_signals(
             event = await call.next_block()
             assert event == (EVENT, {"state": "insufficient", "reason_code": "insufficient_signals"})
             assert event[1] == await _get_pair(client, header)
+        finally:
+            await call.disconnect()
+
+
+async def test_cf12_el_evento_con_fila_ready_se_traduce_como_get(realtime_on: None, test_db_env: Settings) -> None:
+    """Con fila y vínculo el evento entrega lo mismo que `GET`: `ready` interno sale como warming."""
+    owner, owner_id = await _account(test_db_env, "pz-ready")
+    await _seed_link(test_db_env, owner_id)
+    await _seed_readiness(test_db_env, owner_id, published="ready", reason="ready", engine="ready")
+    app = create_app(settings=test_db_env)
+    async with _running(app, test_db_env), _client(app) as client:
+        call = await _open(app, client, owner)
+        try:
+            await _emit(test_db_env, owner_id, "ready", "ready")
+            assert await call.next_block() == (EVENT, {"state": "warming", "reason_code": "generation_not_available"})
         finally:
             await call.disconnect()

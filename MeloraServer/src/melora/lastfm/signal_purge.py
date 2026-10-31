@@ -54,7 +54,7 @@ _EXPIRED_AUTH_ERROR_USERS = text(
 _UNKNOWN_USER_EXPIRED_WITHOUT_SUCCESS = (
     "s.last_outcome = 'unknown_user' AND s.failing_since <= :cutoff AND NOT EXISTS ("
     "SELECT 1 FROM lastfm_signal_sync ok WHERE ok.user_id = s.user_id AND ok.last_success_at > ("
-    "SELECT MIN(f.failing_since) FROM lastfm_signal_sync f "
+    "SELECT MAX(f.failing_since) FROM lastfm_signal_sync f "
     "WHERE f.user_id = s.user_id AND f.last_outcome = 'unknown_user' AND f.failing_since <= :cutoff))"
 )
 _UNKNOWN_USER_FOR_TOO_LONG = text(

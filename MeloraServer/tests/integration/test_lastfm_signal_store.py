@@ -564,3 +564,30 @@ async def test_cf2_tope_de_paginas_cierra_sin_borrar(h: Harness) -> None:
     assert len(await h.rows(guard)) == 6
     sync = await h.sync(guard, "loved_full")
     assert sync["last_outcome"] == "malformed" and sync["page_cursor"] is None
+
+
+# 8. CF12: contradicciones del barrido ----------------------------------------------------------------
+
+
+async def test_cf12_cierre_con_cero_filas_y_total_positivo_no_borra(h: Harness) -> None:
+    guard = await h.user()
+    await h.seed_rows(guard, [loved("a", "t"), loved("b", "t")])
+    for _ in range(2):  # dos respuestas así seguidas no deben vaciar lo amado
+        sweep_pass = await h.store.start_loved_sweep(guard, next_due_at=DUE)
+        done = await loved_page(h, guard, sweep_pass, 1, total_pages=1, total=2, rows=[])
+        assert done.sweep_finished and done.replaced is False and done.was_complete is False
+    assert await h.rows(guard) == loved_keys(["a", "b"])
+    assert (await h.sync(guard, "loved_full"))["last_outcome"] == "malformed"
+
+
+async def test_cf12_las_descartadas_cuentan_como_leidas_para_el_total(h: Harness) -> None:
+    """10 amados, 4 con título hostil descartado: se leen 6 + 4 descartadas, y el `unlove` se borra."""
+    guard = await h.user()
+    await h.seed_rows(guard, [loved("viejo", "t"), loved("a", "t")])
+    sweep_pass = await h.store.start_loved_sweep(guard, next_due_at=DUE)
+    first = await loved_page(h, guard, sweep_pass, 1, total_pages=2, total=10, rows=many("p", 3), dropped=2)
+    assert first.sweep_finished is False
+    done = await loved_page(h, guard, sweep_pass, 2, total_pages=2, total=10, rows=many("q", 3), dropped=2)
+    assert done.sweep_finished and done.replaced is True
+    assert (await h.sync(guard, "loved_full"))["last_outcome"] == "ok"
+    assert "viejo" not in {key[2] for key in await h.rows(guard)}

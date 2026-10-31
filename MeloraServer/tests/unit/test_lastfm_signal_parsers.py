@@ -400,3 +400,11 @@ def test_sonda_ningun_cuerpo_hostil_lanza_algo_que_no_sea_lastfm_read_error(pars
         parse(body)
     except LastFmReadError:
         pass
+
+
+def test_cf12_total_positivo_con_cero_paginas_es_malformado() -> None:
+    """`total=5, totalPages=0, page=1` sin filas se contradice: no es una página vacía válida."""
+    body = {"lovedtracks": {"@attr": {"total": "5", "totalPages": "0", "page": "1"}}}
+    with pytest.raises(LastFmReadError) as caught:
+        parse_loved_tracks(body)
+    assert caught.value.kind is LastFmReadErrorKind.MALFORMED

@@ -27,6 +27,7 @@ from melora.realtime.hub import DownloadsReader, HubRegistry
 from melora.media.artwork_interest import ArtworkInterest
 from melora.media.artwork_refs import ArtworkRefs
 from melora.lastfm.link_service import personalization_of
+from melora.lastfm.link_store import PublishedReadiness
 from melora.library import playlist_import_store
 from melora.realtime.listener import (
     AccountLinkChange,
@@ -153,11 +154,13 @@ def build_realtime_runtime(
             )
             changes: list[PersonalizationChange] = []
             for row in result:
-                if row.published_state is None:
-                    view = personalization_of(row.is_linked, None)
-                    changes.append(PersonalizationChange(row.id, view.state, view.reason_code))
-                else:
-                    changes.append(PersonalizationChange(row.id, row.published_state, row.reason_code))
+                readiness = (
+                    None
+                    if row.published_state is None
+                    else PublishedReadiness(row.published_state, row.reason_code, row.evaluated_at)
+                )
+                view = personalization_of(row.is_linked, readiness)
+                changes.append(PersonalizationChange(row.id, view.state, view.reason_code))
             return changes
 
     async def read_existing_users(user_ids: list[uuid.UUID]) -> list[uuid.UUID]:

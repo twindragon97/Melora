@@ -445,3 +445,15 @@ def test_si_record_failure_encuentra_la_base_caida_sigue_subiendo() -> None:
     signals.record_failure = down  # type: ignore[method-assign]
     with pytest.raises(OperationalError):
         _run(reader)
+
+
+def test_cf12_statement_error_de_bind_ausente_no_es_dato_de_last_fm() -> None:
+    """Un defecto de programación (bind ausente) sube; sólo un fallo de codificación culpa a los datos."""
+    from sqlalchemy.exc import InvalidRequestError, StatementError
+
+    from melora.worker.signal_reader import _is_data_error
+
+    missing_bind = StatementError("A value is required for bind parameter", "SELECT 1", {}, InvalidRequestError("x"))
+    encoding = StatementError("no codifica", "SELECT 1", {}, UnicodeEncodeError("utf-8", "\ud800", 0, 1, "surrogate"))
+    assert _is_data_error(missing_bind) is False
+    assert _is_data_error(encoding) is True

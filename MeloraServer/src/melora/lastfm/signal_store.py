@@ -224,6 +224,7 @@ class PostgresSignalStore:
         page: int,
         total_pages: int,
         total: int,
+        dropped: int = 0,
         rows: Sequence[SignalRow],
         now: datetime,
         next_due_at: datetime,
@@ -250,16 +251,28 @@ class PostgresSignalStore:
             is_capped = not is_last and page >= MAX_LOVED_SWEEP_PAGES
             if not is_last and not is_capped:
                 await connection.execute(
-                    _ADVANCE_SWEEP, {"user_id": guard.user_id, "next_page": page + 1, "rows_read": len(rows)}
+                    _ADVANCE_SWEEP, {"user_id": guard.user_id, "next_page": page + 1, "rows_read": len(rows) + dropped}
                 )
                 return LovedPageWrite(True)
             # Se cuenta lo que leyó el barrido, no lo marcado: un alta incremental también lleva la marca.
-            rows_read = (sync["observed_total"] or 0) + len(rows)
-            is_complete = is_last and loved_sweep_may_delete(rows_read, total)
+            # Las filas descartadas por hostiles cuentan: el `total` de Last.fm las incluye.
+            rows_read = (sync["observed_total"] or 0) + len(rows) + dropped
+            # CF12: cero leídas con `total` positivo se contradice; cierra sin borrar.
+            is_contradiction = rows_read == 0 and total > 0
+            is_complete = is_last and not is_contradiction and loved_sweep_may_delete(rows_read, total)
             replaced = await _finish_sweep(
-                connection, guard, sweep_pass, rows_read, is_complete, sync["consecutive_empty"], now, next_due_at
+                connection,
+                guard,
+                sweep_pass,
+                rows_read,
+                is_complete,
+                is_contradiction,
+                sync["consecutive_empty"],
+                now,
+                next_due_at,
             )
-            return LovedPageWrite(True, sweep_finished=True, replaced=replaced, was_complete=is_complete or rows_read == 0)
+            was_complete = is_complete or (rows_read == 0 and not is_contradiction)
+            return LovedPageWrite(True, sweep_finished=True, replaced=replaced, was_complete=was_complete)
 
     async def record_failure(
         self,
@@ -367,6 +380,7 @@ async def _finish_sweep(
     sweep_pass: int,
     rows_read: int,
     is_complete: bool,
+    is_contradiction: bool,
     consecutive_empty: int,
     now: datetime,
     next_due_at: datetime,
@@ -376,7 +390,7 @@ async def _finish_sweep(
     Con filas leídas pero `is_complete` falso (CF2) cierra sin borrar y vuelve pronto.
     """
     params = {"user_id": guard.user_id, "pass_number": sweep_pass}
-    if rows_read > 0 and not is_complete:
+    if is_contradiction or (rows_read > 0 and not is_complete):
         await _record_read(
             connection, guard, _LOVED_FULL, "malformed", consecutive_empty, now, now + INCOMPLETE_SWEEP_RETRY, rows_read
         )

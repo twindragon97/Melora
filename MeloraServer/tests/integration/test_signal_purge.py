@@ -463,3 +463,19 @@ async def test_unknown_user_cuenta_los_siete_dias_desde_su_primer_unknown_user_n
 
     assert await p.count("personalization_signal", guard) == 3, "se purgó en el primer unknown_user"
     assert measured == NOW, f"failing_since medido: {measured}"
+
+
+async def test_cf12_una_vencida_y_otra_que_leyo_bien_despues_de_su_fallo_no_impide_la_purga(p: P) -> None:
+    """X da 6 desde T0; Y lee bien hasta T0+10 d y luego da 6 también: la cuenta no existe y debe purgarse."""
+    guard = await p.user()
+    t0 = NOW - timedelta(days=20)
+    await p.fill(guard, recent_outcome="unknown_user", failing_since=t0)
+    await p.x(
+        "UPDATE lastfm_signal_sync SET last_outcome = 'unknown_user', failing_since = :f, last_success_at = :s "
+        "WHERE user_id = :u AND signal = 'top_artists_overall'",
+        u=guard.user_id,
+        f=NOW - timedelta(days=9),
+        s=t0 + timedelta(days=10),
+    )
+    await asyncio.wait_for(p.purger.purge_expired(NOW), STEP_TIMEOUT)
+    assert await p.shape(guard) == (0, 0, 0, 1)

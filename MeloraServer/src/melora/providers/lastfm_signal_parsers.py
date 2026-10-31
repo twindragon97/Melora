@@ -275,6 +275,8 @@ def _user_page[Row](
     total_pages = _count(attr.get("totalPages"))
     if ("total" in attr and total is None) or ("totalPages" in attr and total_pages is None):
         raise _malformed(method)
+    if total and total_pages == 0:  # se contradice: hay elementos pero ninguna página
+        raise _malformed(method)
     page = _count(attr.get("page"))
     is_past_end = page is not None and total_pages is not None and page > total_pages
     if not rows and not ignored and total and not is_past_end:

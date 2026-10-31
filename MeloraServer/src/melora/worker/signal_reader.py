@@ -409,6 +409,7 @@ class SignalReader:
                 page=page,
                 total_pages=loved.total_pages,
                 total=loved.total,
+                dropped=loved.dropped,
                 rows=loved_rows(loved.rows),
                 now=now,
                 next_due_at=next_due_at,
@@ -478,7 +479,9 @@ def _is_data_error(error: StatementError) -> bool:
     if isinstance(error, (DataError, IntegrityError)):
         return not error.connection_invalidated
     if not isinstance(error, DBAPIError):
-        return True  # `StatementError` a secas: fallo al codificar un parámetro
+        # `StatementError` a secas: sólo un fallo al codificar un parámetro culpa a los datos; una bind
+        # ausente (`InvalidRequestError`) es un defecto de programación y sube.
+        return isinstance(error.orig, (UnicodeError, ValueError, OverflowError, TypeError))
     # asyncpg rechaza en el cliente un valor fuera de rango (p. ej. int4) con su `DataError` (sqlstate 22xxx),
     # que SQLAlchemy no traduce a su `DataError`: llega como `DBAPIError` genérico y ese error de causa.
     return isinstance(error.orig.__cause__, asyncpg.exceptions.DataError) and not error.connection_invalidated
