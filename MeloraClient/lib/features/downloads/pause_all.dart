@@ -100,8 +100,11 @@ Future<void> togglePauseAll(
         notify(AppStrings.downloadRequestFailed);
     }
   } finally {
-    if (!succeeded) {
-      // Fallo, cambio de usuario o excepción: la capa no se queda sin asentar.
+    final bool isSameUser =
+        container.read(sessionControllerProvider).user?.id == requesterId;
+    // Con otro usuario la capa ya no es de A (el cambio la vació) y puede ser
+    // la que B acaba de abrir: limpiarla la borraría y B no tendría plazo.
+    if (!succeeded && isSameUser) {
       optimism.clear();
     }
     inFlight.end(_pauseAllKey, generation);

@@ -582,6 +582,32 @@ void main() {
         );
       });
 
+      testWidgets('(p) la respuesta de A llegando en la sesion de B no borra '
+          'la capa optimista de B', (tester) async {
+        queue.gate = Completer<void>();
+        await pumpDownloads(tester, false);
+        final ProviderContainer container = containerOf(tester);
+
+        await tester.tap(find.text(AppStrings.pauseAll));
+        await tester.pump();
+        expect(queue.calls, <String>['pause']);
+
+        (container.read(sessionControllerProvider.notifier)
+                as FakeSignedInSession)
+            .signInAs('user-b');
+        await tester.pump();
+        container
+            .read(pauseAllOptimismProvider.notifier)
+            .begin(pausedByYou: true);
+        expect(container.read(pauseAllOptimismProvider), isNotNull);
+
+        queue.gate!.complete();
+        await tester.pump();
+        await tester.pump();
+
+        expect(container.read(pauseAllOptimismProvider), isNotNull);
+      });
+
       testWidgets('(o) una excepcion que no es de Dio limpia la capa', (
         tester,
       ) async {
