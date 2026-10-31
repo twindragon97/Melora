@@ -42,16 +42,28 @@ _DELETE_READINESS = text(
 )
 _DELETE_SIGNALS = text("DELETE FROM personalization_signal WHERE user_id = :user_id")
 _DELETE_SYNC = text("DELETE FROM lastfm_signal_sync WHERE user_id = :user_id")
+# Sólo los que aún tienen algo que borrar: si no, cada hora se repetiría la purga (y su aviso) en vano.
 _EXPIRED_AUTH_ERROR_USERS = text(
-    "SELECT user_id FROM lastfm_link WHERE status = 'auth_error' AND status_changed_at <= :cutoff"
+    "SELECT l.user_id FROM lastfm_link l WHERE l.status = 'auth_error' AND l.status_changed_at <= :cutoff AND ("
+    "EXISTS (SELECT 1 FROM personalization_signal WHERE user_id = l.user_id) "
+    "OR EXISTS (SELECT 1 FROM lastfm_signal_sync WHERE user_id = l.user_id) "
+    "OR EXISTS (SELECT 1 FROM personalization_readiness WHERE user_id = l.user_id))"
+)
+# `unknown_user` vencido y ninguna señal del usuario con éxito desde el `failing_since` más antiguo vencido:
+# el error 6 puede ser «parámetros inválidos» de un solo método (DM-18) y no una cuenta que ya no existe.
+_UNKNOWN_USER_EXPIRED_WITHOUT_SUCCESS = (
+    "s.last_outcome = 'unknown_user' AND s.failing_since <= :cutoff AND NOT EXISTS ("
+    "SELECT 1 FROM lastfm_signal_sync ok WHERE ok.user_id = s.user_id AND ok.last_success_at > ("
+    "SELECT MIN(f.failing_since) FROM lastfm_signal_sync f "
+    "WHERE f.user_id = s.user_id AND f.last_outcome = 'unknown_user' AND f.failing_since <= :cutoff))"
 )
 _UNKNOWN_USER_FOR_TOO_LONG = text(
-    "SELECT DISTINCT user_id FROM lastfm_signal_sync WHERE last_outcome = 'unknown_user' AND failing_since <= :cutoff"
+    f"SELECT DISTINCT s.user_id FROM lastfm_signal_sync s WHERE {_UNKNOWN_USER_EXPIRED_WITHOUT_SUCCESS}"
 )
 _LOCK_LINK = text("SELECT status, status_changed_at FROM lastfm_link WHERE user_id = :user_id FOR SHARE")
 _STILL_UNKNOWN_USER = text(
-    "SELECT EXISTS (SELECT 1 FROM lastfm_signal_sync WHERE user_id = :user_id "
-    "AND last_outcome = 'unknown_user' AND failing_since <= :cutoff)"
+    f"SELECT EXISTS (SELECT 1 FROM lastfm_signal_sync s WHERE s.user_id = :user_id "
+    f"AND {_UNKNOWN_USER_EXPIRED_WITHOUT_SUCCESS})"
 )
 
 
@@ -79,7 +91,8 @@ async def purge_and_publish(
 ) -> PurgeCounts:
     """Purga y avisa por `NOTIFY` (que sólo sale al confirmar) si lo publicado cambia."""
     counts = await purge_user_signals(connection, user_id)
-    if always_notify or counts.previous_published != published_after:
+    # Sin fila de readiness lo publicado ya equivale a `published_after` (§2.1), así que no hay cambio.
+    if always_notify or (counts.previous_published or published_after) != published_after:
         await notify_status_changed(connection, user_id, *published_after)
     return counts
 

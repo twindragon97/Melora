@@ -303,6 +303,53 @@ async def test_unknown_user_antiguo_pero_con_la_ultima_lectura_ok_no_se_purga(p:
     assert await p.shape(guard) == (3, 2, 1, 1)
 
 
+async def test_unknown_user_solo_en_recent_con_las_demas_leyendo_bien_no_purga(p: P) -> None:
+    """CF7 M6: el error 6 puede significar «parámetros inválidos» de un solo método."""
+    guard = await p.user()
+    await p.fill(guard, recent_outcome="unknown_user", failing_since=NOW - timedelta(days=8))
+    await p.x(
+        "UPDATE lastfm_signal_sync SET last_success_at = :t WHERE user_id = :u AND signal = 'top_artists_overall'",
+        u=guard.user_id,
+        t=NOW - timedelta(hours=2),
+    )
+
+    await asyncio.wait_for(p.purger.purge_expired(NOW), STEP_TIMEOUT)
+
+    assert await p.shape(guard) == (3, 2, 1, 1)
+
+
+async def test_unknown_user_en_todas_las_senales_purga(p: P) -> None:
+    guard = await p.user()
+    await p.fill(guard, recent_outcome="unknown_user", failing_since=NOW - timedelta(days=8))
+    await p.x(
+        "UPDATE lastfm_signal_sync SET last_outcome = 'unknown_user', failing_since = :f "
+        "WHERE user_id = :u AND signal = 'top_artists_overall'",
+        u=guard.user_id,
+        f=NOW - timedelta(days=8),
+    )
+
+    await asyncio.wait_for(p.purger.purge_expired(NOW), STEP_TIMEOUT)
+
+    assert await p.shape(guard) == (0, 0, 0, 1)
+
+
+async def test_auth_error_vencido_avisa_en_la_primera_pasada_y_no_en_la_segunda(p: P) -> None:
+    """CF7 M8: sin nada que borrar no hay `status_changed`; `None` equivale a `insufficient_signals`."""
+    guard = await p.user(status="auth_error")
+    await p.fill(guard)
+    await p.x("UPDATE lastfm_link SET status_changed_at = :t WHERE user_id = :u", u=guard.user_id, t=NOW - GRACE)
+
+    async with p.listening() as received:
+        assert await asyncio.wait_for(p.purger.purge_expired(NOW), STEP_TIMEOUT) == 1
+        first = await p.notes(received, guard)
+    async with p.listening() as received:
+        assert await asyncio.wait_for(p.purger.purge_expired(NOW), STEP_TIMEOUT) == 0
+        second = await p.notes(received, guard)
+
+    assert [{k: v for k, v in n.items() if k != "user_id"} for n in first] == [PURGE_NOTE]
+    assert second == []
+
+
 # 4. Concurrencia -------------------------------------------------------------------------------------
 
 
@@ -357,7 +404,9 @@ async def test_purga_por_gracia_a_la_vez_que_evaluador_y_replace_signal_no_deja_
     if signal_rows:
         sync = await p.sync(guard, "top_artists_overall")
         assert sync is not None and sync["last_outcome"] == "ok"
-        assert {r["kind"] for r in signal_rows} == {"top_artist"}, "sólo lo de la lectura que ganó la carrera"
+        # Si la lectura gana antes de la recomprobación, ya hay un éxito posterior y no se purga (CF7 M6).
+        kinds = {r["kind"] for r in signal_rows}
+        assert kinds in ({"top_artist"}, {"top_artist", "recent_artist", "loved"}), f"residuo: {kinds}"
     assert (await p.link_row(guard)) is not None
 
 

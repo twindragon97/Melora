@@ -102,8 +102,8 @@ class _Engine:
 def _candidates(auth_error: list[uuid.UUID], unknown: list[uuid.UUID]) -> _Connection:
     return _Connection(
         {
-            "WHERE status = 'auth_error' AND status_changed_at <=": _Result([(user,) for user in auth_error]),
-            "SELECT DISTINCT user_id FROM lastfm_signal_sync": _Result([(user,) for user in unknown]),
+            "l.status = 'auth_error' AND l.status_changed_at <=": _Result([(user,) for user in auth_error]),
+            "SELECT DISTINCT s.user_id FROM lastfm_signal_sync": _Result([(user,) for user in unknown]),
         }
     )
 
