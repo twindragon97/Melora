@@ -492,3 +492,44 @@ async def test_dos_usuarios_con_cola_alternan_sin_rachas() -> None:
     await _drive(sender, clock, 300.0)
     assert len(store.claimed) > 100
     assert all(a != b for a, b in zip(store.claimed, store.claimed[1:], strict=False))
+
+
+class StoppingPacer(FakePacer):
+    """Doble de un permiso que esperó el cerrojo: mientras esperaba, otra petición recibió un 26."""
+
+    def __init__(self, gate: FakeGate) -> None:
+        super().__init__()
+        self._gate = gate
+
+    @asynccontextmanager
+    async def permit(self, priority: Priority):  # noqa: ANN201
+        self._gate._state = GateState(StopReason.SUSPENDED, None, 0)
+        async with super().permit(priority) as grant:
+            yield grant
+
+
+async def test_la_puerta_se_vuelve_a_mirar_tras_esperar_el_permiso() -> None:
+    store, client, gate = FakeStore(_batch()), FakeClient(), FakeGate()
+    pacer = StoppingPacer(gate)
+    sender = _sender(store, gate, client, pacer)
+    assert await asyncio.wait_for(sender.run_turn(), timeout=5) is False
+    assert "claim" not in store.calls and client.calls == []
+
+
+async def test_la_ficha_se_devuelve_si_la_puerta_se_cerro_durante_la_espera() -> None:
+    store, gate = FakeStore(_batch()), FakeGate()
+    pacer = StoppingPacer(gate)
+    before = pacer.refunds.tokens
+    await asyncio.wait_for(_sender(store, gate, FakeClient(), pacer).run_turn(), timeout=5)
+    assert pacer.refunds.tokens == before + 1
+
+
+async def test_el_cursor_avanza_aunque_el_turno_lance_una_excepcion() -> None:
+    class FailingStore(FakeStore):
+        async def claim_batch(self, user_id: uuid.UUID, *, window: timedelta) -> ClaimedBatch | None:
+            raise RuntimeError("fallo persistente")
+
+    sender = _sender(FailingStore(_batch()), FakeGate(), FakeClient())
+    with pytest.raises(RuntimeError):
+        await sender.run_turn()
+    assert sender._cursor == USER

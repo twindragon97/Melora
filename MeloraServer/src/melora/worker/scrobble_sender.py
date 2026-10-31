@@ -113,26 +113,34 @@ class ScrobbleSender:
             return False
         did_request = False
         had_turn = False
-        # R0: el lote se reclama dentro del permiso. Sin permiso las filas ni se tocan.
-        async with self._pacer.permit(Priority.P2) as grant:
-            if grant:
-                had_turn = True
-                sent = await self._claim_and_send(user_id)
-                did_request = sent
-                if not sent:
+        try:
+            # R0: el lote se reclama dentro del permiso. Sin permiso las filas ni se tocan.
+            async with self._pacer.permit(Priority.P2) as grant:
+                if grant and not await self._gate_allows_requests():
+                    # Esperar el cerrojo pudo durar segundos y una lectura anterior pudo cerrar la puerta.
                     grant.release_unused()
-        if self._love_store is not None and await self._gate_allows_requests():
-            async with self._pacer.permit(Priority.P1) as grant:
-                if grant:
-                    sent = await self._send_one_love(self._love_store, user_id)
-                    did_request |= sent
-                    had_turn |= sent
+                elif grant:
+                    had_turn = True
+                    sent = await self._claim_and_send(user_id)
+                    did_request = sent
                     if not sent:
                         grant.release_unused()
-        if had_turn:
-            # El turno del usuario cuenta si tuvo permiso de scrobbles o se le envió un love. Sin eso el
-            # cursor se queda: avanzarlo con permisos denegados o vacíos enganchaba la fase a un usuario.
-            self._cursor = user_id
+            if self._love_store is not None and await self._gate_allows_requests():
+                async with self._pacer.permit(Priority.P1) as grant:
+                    if grant and not await self._gate_allows_requests():
+                        grant.release_unused()
+                    elif grant:
+                        sent = await self._send_one_love(self._love_store, user_id)
+                        did_request |= sent
+                        had_turn |= sent
+                        if not sent:
+                            grant.release_unused()
+        finally:
+            if had_turn:
+                # El turno del usuario cuenta si tuvo permiso de scrobbles o se le envió un love. Sin eso el
+                # cursor se queda: avanzarlo con permisos denegados o vacíos enganchaba la fase a un usuario.
+                # En `finally`: si su turno falla siempre, el cursor pasa al siguiente y no lo bloquea.
+                self._cursor = user_id
         return did_request
 
     async def _claim_and_send(self, user_id: uuid.UUID) -> bool:
