@@ -63,7 +63,20 @@ _ARTIST_CACHE_STATUSES = ("ok", "empty", "unknown")
 _CACHE_CATEGORIES = ("loved", "profile", "graph", "charts")
 
 _LINK_WORKER_READ_COLUMNS = "lastfm_username, status_changed_at"
-_WORKER_READ_TABLES = "listen, track_like, followed_artist, followed_external_artist, artist"
+# Lectura del worker por columna (CF9): sólo lo que lee el evaluador, no el resto de escuchas, likes ni artistas.
+_WORKER_READ_COLUMNS = (
+    ("listen", "user_id, track_id, started_at"),
+    ("track_like", "user_id, track_id"),
+    ("followed_artist", "user_id, artist_id"),
+    ("followed_external_artist", "user_id, name"),
+    ("artist", "id, name_normalized"),
+)
+# La API (CF9): lo que leen el avisador de cambios y `link_store`, más el `RETURNING` y el `WHERE`
+# de la purga. `melora personalization` no cuenta: corre como propietario. Escribe sólo
+# `next_eval_at` (PUT settings); el resto de `UPDATE` es del worker.
+_API_SIGNAL_COLUMNS = "user_id"
+_API_SYNC_COLUMNS = "user_id"
+_API_READINESS_COLUMNS = "user_id, published_state, reason_code, evaluated_at"
 _USER_TABLES = (
     "personalization_signal",
     "lastfm_signal_sync",
@@ -272,8 +285,14 @@ def upgrade() -> None:
         "rate_per_second > 0",
     )
 
-    op.execute(f'GRANT SELECT, DELETE ON personalization_signal, lastfm_signal_sync TO "{app_role}"')
-    op.execute(f'GRANT SELECT, UPDATE, DELETE ON personalization_readiness TO "{app_role}"')
+    op.execute(f'GRANT DELETE ON personalization_signal, lastfm_signal_sync TO "{app_role}"')
+    op.execute(f'GRANT SELECT ({_API_SIGNAL_COLUMNS}) ON personalization_signal TO "{app_role}"')
+    op.execute(f'GRANT SELECT ({_API_SYNC_COLUMNS}) ON lastfm_signal_sync TO "{app_role}"')
+    op.execute(f'GRANT DELETE ON personalization_readiness TO "{app_role}"')
+    op.execute(
+        f'GRANT SELECT ({_API_READINESS_COLUMNS}), UPDATE (next_eval_at) '
+        f'ON personalization_readiness TO "{app_role}"'
+    )
     op.execute(f'GRANT SELECT, INSERT, UPDATE ON personalization_settings TO "{app_role}"')
     op.execute(
         "GRANT SELECT, INSERT, UPDATE, DELETE ON "
@@ -282,14 +301,16 @@ def upgrade() -> None:
     )
     op.execute(f'GRANT SELECT ON personalization_settings TO "{worker_role}"')
     op.execute(f'GRANT SELECT ({_LINK_WORKER_READ_COLUMNS}) ON lastfm_link TO "{worker_role}"')
-    op.execute(f'GRANT SELECT ON {_WORKER_READ_TABLES} TO "{worker_role}"')
+    for table, columns in _WORKER_READ_COLUMNS:
+        op.execute(f'GRANT SELECT ({columns}) ON {table} TO "{worker_role}"')
 
 
 def downgrade() -> None:
     # Las concesiones de tabla propias caen con ellas; las de columna y las de lectura
     # sobre tablas anteriores, no.
     worker_role = validate_role_name(load_settings().db_worker.user)
-    op.execute(f'REVOKE SELECT ON {_WORKER_READ_TABLES} FROM "{worker_role}"')
+    for table, columns in _WORKER_READ_COLUMNS:
+        op.execute(f'REVOKE SELECT ({columns}) ON {table} FROM "{worker_role}"')
     op.execute(f'REVOKE SELECT ({_LINK_WORKER_READ_COLUMNS}) ON lastfm_link FROM "{worker_role}"')
     op.drop_constraint(
         "ck_lastfm_instance_state_rate_per_second", "lastfm_instance_state", type_="check"

@@ -609,7 +609,9 @@ async def test_solo_sube_last_used_at_de_las_diez_semillas_de_ese_usuario(e: E) 
 
     await e.ev.evaluate(a.user_id, NOW)
 
-    assert [await e.last_used(k) for k in a_keys[:10]] == [NOW] * 10
+    # CF9: truncado al día, para que ninguna igualdad con `evaluated_at` agrupe las semillas de un usuario.
+    today = NOW.replace(hour=0, minute=0, second=0, microsecond=0)
+    assert [await e.last_used(k) for k in a_keys[:10]] == [today] * 10
     assert [await e.last_used(k) for k in (*a_keys[10:], b_key)] == [OLD] * 3
 
 

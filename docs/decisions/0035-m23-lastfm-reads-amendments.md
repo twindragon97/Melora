@@ -37,7 +37,7 @@ Los ADR se escribieron con la documentación de Last.fm, sin medir. La medición
 
 10. **`Use my history` en servidor** `[OWNER D-303.5]`. Apagado, el motor no lee `listen`; Last.fm sigue. La preferencia sobrevive a desvincular. Alcance sobre likes y seguidos, pendiente de M23a P2.
 
-11. **Lecturas por GET, sin firma ni `sk`,** tal como se midió, con la `api_key` fuera de los registros por prueba. Error en el cuerpo antes que el código HTTP `[MEDIDO R5]`. El error 6 se decide por método; los parámetros vacíos no salen. **Lectura `user.*` con perfil privado: `[A MEDIR]`,** y el comportamiento por defecto es conservar los datos, no reintentar con `sk` y no tocar el vínculo.
+11. **Lecturas por POST, sin firma ni `sk`,** medido en R8, con la `api_key` en el cuerpo y fuera de la URL y de los registros, por prueba. Error en el cuerpo antes que el código HTTP `[MEDIDO R5]`. El error 6 se decide por método; los parámetros vacíos no salen. **Lectura `user.*` con perfil privado: `[A MEDIR]`,** y el comportamiento por defecto es conservar los datos, no reintentar con `sk` y no tocar el vínculo.
 
 12. **`autocorrect=1` sólo en `artist.*`;** la semilla no se reescribe (cierra A14 abierto 8). Efecto `[A MEDIR]`.
 

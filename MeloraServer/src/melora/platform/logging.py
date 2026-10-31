@@ -13,6 +13,7 @@ import re
 import sys
 
 _LOG_FORMAT = "%(asctime)s %(levelname)s %(name)s: %(message)s"
+_QUIET_LIBRARIES = ("httpx", "httpcore")
 
 
 def configure_logging(level: str = "INFO") -> None:
@@ -28,6 +29,9 @@ def configure_logging(level: str = "INFO") -> None:
     handler = logging.StreamHandler(stream=sys.stdout)
     handler.setFormatter(logging.Formatter(_LOG_FORMAT))
     root.addHandler(handler)
+    # En DEBUG estas librerías registran la URL de cada petición, y la de Last.fm lleva `api_key` y `sk`.
+    for noisy_library in _QUIET_LIBRARIES:
+        logging.getLogger(noisy_library).setLevel(logging.WARNING)
 
 
 _REDACTED = "<redactado>"

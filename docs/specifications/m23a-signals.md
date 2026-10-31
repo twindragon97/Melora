@@ -105,7 +105,7 @@ Todo sin sesión [A12 §6], con el `user` de `lastfm_link.lastfm_username`. `nex
 - **No se usan** `user.getTopTags` `[MEDIDO R6]`, `track.getSimilar` `[MEDIDO R1]`, ni el `mbid` de ningún método `[MEDIDO R1, R3, R6]`. La identidad es `(normalize_name(artista), normalize_title(título))` de `catalog/normalization.py`, con `NORMALIZER_VERSION`.
 - **`top_tracks_*`** no entra en `readiness`: es material que M23b usará para saber qué se conoce. Se lee ya porque es señal de A14 §2; si hay que recortar M23a, es lo primero que cae, sin tocar la aceptación salvo el recuento de `show`.
 - **`limit=200` aunque se midieran más** `[MEDIDO R6]`: el `_MAX_BODY_BYTES` de 1 MB (`lastfm_client.py:42`) y la documentación piden paginar. `from` no se midió; si S0 lo desmiente, se filtra en cliente.
-- **Lista de semillas:** las 10 de mayor peso (§7.2). En `insufficient` sólo se sondean ésas; en `warming` o `ready` hasta `seed_set_size` = 25 [A14 §4.3, §6.1]. Se piden sólo si faltan o vencieron en la caché.
+- **Lista de semillas:** las 10 de mayor `playcount` en `top_artist`; el peso completo de §7.2 llega con el perfil de M23b (decisión en `docs/quality/m23a-review-audit.md`). En `insufficient` sólo se sondean ésas; en `warming` o `ready` hasta `seed_set_size` = 25 [A14 §4.3, §6.1]. Se piden sólo si faltan o vencieron en la caché.
 - **Sin cabeceras de caché** `[MEDIDO R7]`: los plazos los decide Melora, dentro del tope de D-64.
 
 **Coste** `[SUPOSICIÓN]`: 7 lecturas de usuario + 50 de semillas, unas 60 llamadas por usuario en frío, ~75 s a 0,8 req/s. Caliente: unas pocas al día más lo que venza del grafo.
@@ -295,7 +295,7 @@ seeds:       10 selected, 8 with >=5 similar, 7 with >=3 tags
 
 ## 11. Configuración (`platform/config.py`)
 
-Todo presupuesto interno, **no límites de Last.fm**: `lastfm_rate_start` 1,0, `lastfm_rate_max` 2,0, `lastfm_rate_floor` 0,2, `lastfm_rate_increase` 0,05, `lastfm_rate_increase_after` 300, `lastfm_rate_decrease_factor` 0,5, `lastfm_interactive_share` 0,2, capacidades 2 y 4, `signal_calls_per_turn` 5, `signal_idle_seconds` 5, plazos de §3, `seed_probe_count` 10, `seed_set_size` 25, y los de readiness y `relink_grace_period` de A14 §12.
+Todo presupuesto interno, **no límites de Last.fm**: arranque 1,0, fijado en la migración; `lastfm_rate_max` 2,0, `lastfm_rate_floor` 0,2, `lastfm_rate_increase` 0,05, `lastfm_rate_increase_after` 300, `lastfm_rate_decrease_factor` 0,5, `lastfm_interactive_share` 0,2, capacidades 2 y 4, `signal_calls_per_turn` 5, `signal_idle_seconds` 5, plazos de §3, `seed_probe_count` 10, `seed_set_size` 25, y los de readiness y `relink_grace_period` de A14 §12.
 
 ## 12. Piezas
 
@@ -360,7 +360,7 @@ Una por encargo. `server-engineer` implementa con pruebas unitarias; `test-verif
 | # | Qué hace | Qué debe ver |
 |---|---|---|
 | A1 | Con su cuenta vinculada, sin tocar nada, espera 10 min y ejecuta `show` | `signals` cuadra a ojo con su perfil: unos 21 artistas en `overall` y 61 loved, más lo que haya escuchado después de la medición. `sync` en `ok`. `dimensions` con números. `engine` en `insufficient`, `warming` o `ready`; **`published` nunca `ready`** |
-| A2 | Abre Home | **Ningún mix**, ni maqueta ni real. La tarjeta «Personalization warming up» sigue como hoy, con el mismo texto en todos los estados vinculados `[OWNER D-303.10]`. Scrobbling y Me gusta siguen funcionando |
+| A2 | Abre Home | **Ningún mix**, ni maqueta ni real. La tarjeta «Personalization warming up» sigue como hoy, con el mismo texto en `insufficient` y `warming` `[OWNER D-303.10]`. Con `auth_error` sale «Personalise your Home», anterior a M23a. Scrobbling y Me gusta siguen funcionando |
 | A3 | Ajustes → Privacy: apaga `Use my history for recommendations`. Cierra y vuelve a abrir la app, o reinstálala, o entra en otro dispositivo | Sigue apagado. `show` dice `false` |
 | A4 | Con la red cortada, pulsa el interruptor | El control vuelve atrás de forma visible, con aviso |
 | A5 | Desvincula Last.fm | Home pasa a «Personalise your Home» sin reiniciar. `show`: `not_linked`, señales a 0 |

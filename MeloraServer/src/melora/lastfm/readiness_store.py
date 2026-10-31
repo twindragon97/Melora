@@ -95,7 +95,12 @@ _SELECT_SEEDS = text(
     "GROUP BY artist_key ORDER BY max(COALESCE(playcount, 0)) DESC, artist_key LIMIT :seed_count) seed "
     "LEFT JOIN lastfm_artist_cache cache ON cache.artist_key = seed.artist_key"
 )
-_TOUCH_SEEDS = text("UPDATE lastfm_artist_cache SET last_used_at = :now WHERE artist_key = ANY(:keys)")
+# CF9: truncado al día. Basta para el LRU de la purga y evita que un JOIN por igualdad con `evaluated_at`
+# agrupe las semillas de un usuario; además sólo escribe cuando cambia el día.
+_TOUCH_SEEDS = text(
+    "UPDATE lastfm_artist_cache SET last_used_at = date_trunc('day', CAST(:now AS timestamptz)) "
+    "WHERE artist_key = ANY(:keys) AND last_used_at < date_trunc('day', CAST(:now AS timestamptz))"
+)
 _WRITE_READINESS = text(
     "UPDATE personalization_readiness SET engine_state = :engine_state, published_state = :published_state, "
     "reason_code = :reason_code, coverage = :coverage, dimensions = CAST(:dimensions AS jsonb), "
