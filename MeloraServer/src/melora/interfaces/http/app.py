@@ -191,6 +191,7 @@ from melora.platform.config import (
     load_public_url,
 )
 from melora.interfaces.http.routes.now_playing import NowPlayingService, build_now_playing_router
+from melora.interfaces.http.routes.personalization_settings import build_personalization_settings_router
 from melora.lastfm.gate_store import build_gate
 from melora.lastfm.link_service import LastFmLinkService, lastfm_server_features
 from melora.lastfm.link_notify import build_link_announcer
@@ -749,6 +750,7 @@ def create_app(
         load_now_playing_max_threads(),
     )
     app.include_router(build_now_playing_router(app.state.now_playing_service))
+    app.include_router(build_personalization_settings_router(app_engine))
     artwork_backfill_queue = ArtworkBackfillQueue()
     # Del proceso: los comparten la espera acotada de §1.9, el paso 1 y el paso 2.
     app.state.image_fetcher = ImageFetcher()
