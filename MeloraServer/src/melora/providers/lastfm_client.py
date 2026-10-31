@@ -77,6 +77,24 @@ _WRITE_TRANSIENT = frozenset({8, 11, 16, 29})
 # Fallos de conexión: no salió ni un byte de la petición. `ConnectError` incluye DNS y TLS.
 _NOT_SENT_ERRORS = (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout)
 
+# Lecturas de M23a (DM-5, DM-6): lista cerrada, y la misma holgura de plazos que las escrituras.
+READ_METHODS = frozenset(
+    {
+        "user.getTopArtists",
+        "user.getTopTracks",
+        "user.getRecentTracks",
+        "user.getLovedTracks",
+        "artist.getSimilar",
+        "artist.getTopTags",
+    }
+)
+READ_TIMEOUT = httpx.Timeout(3.0, read=15.0)
+READ_TOTAL_DEADLINE_SECONDS = 30.0
+_READ_UNKNOWN_ENTITY_CODE = 6
+_READ_RATE_LIMITED = frozenset({29})
+_READ_INSTANCE_REJECTED = frozenset({10, 26})
+_READ_TRANSIENT = frozenset({8, 11, 16})
+
 _MAX_LOGGED_MESSAGE_CHARS = 200
 _OMITTED_MESSAGE = "<omitido>"
 _DAILY_LIMIT_IGNORED_CODE = 5
@@ -121,6 +139,29 @@ class LastFmError(Exception):
     def code(self) -> int | None:
         # Nombre de M21 (link_service lo lee); el nombre de M22 es `error_code`.
         return self.error_code
+
+
+class LastFmReadErrorKind(StrEnum):
+    UNKNOWN_USER = "unknown_user"  # `user.*` con error 6
+    UNKNOWN_ENTITY = "unknown_entity"  # `artist.*` con error 6
+    RATE_LIMITED = "rate_limited"  # 29: el pacer reduce su tasa
+    TRANSIENT = "transient"  # 8, 11, 16, red, plazo, 5xx
+    INSTANCE_REJECTED = "instance_rejected"  # 10, 26: clave de la instancia
+    UNREADABLE = "unreadable"  # 4, 9, 13, 17 y cualquier otro entero
+    MALFORMED = "malformed"  # cuerpo no JSON o `error` que no es entero
+
+
+class LastFmReadError(Exception):
+    """Fallo de una lectura. Sólo categoría, método y código: nunca URL, parámetros ni cuerpo."""
+
+    def __init__(
+        self, kind: LastFmReadErrorKind, method: str, error_code: int | None = None
+    ) -> None:
+        self.kind = kind
+        self.method = method
+        self.error_code = error_code
+        suffix = f" (code {error_code})" if error_code is not None else ""
+        super().__init__(f"lastfm read {method} {kind.value}{suffix}")
 
 
 @dataclass(frozen=True)
@@ -263,6 +304,39 @@ class LastFmClient:
             total_deadline_seconds=WRITE_TOTAL_DEADLINE_SECONDS,
         )
 
+    def read(self, method: str, params: dict[str, str]) -> dict[str, object]:
+        """Lectura pública (M23a §5.2): POST sin `api_sig` ni `sk`, `api_key` y parámetros en el cuerpo.
+
+        POST y no GET para que la clave no llegue a la URL que httpx registra. Devuelve el JSON o
+        lanza `LastFmReadError`; un 200 con `error` en el cuerpo es un error, nunca un vacío (DM-7).
+        """
+        if method not in READ_METHODS:
+            raise ValueError("método de lectura no permitido")
+        # Un parámetro vacío no sale (DM-18): Last.fm lo contesta con un 6 que no distingue nada.
+        sent = {key: value for key, value in params.items() if value}
+        sent = {"method": method, "api_key": self._credentials.api_key, **sent, "format": "json"}
+        deadline = time.monotonic() + READ_TOTAL_DEADLINE_SECONDS
+        try:
+            with self._http.stream("POST", API_URL, data=sent, timeout=READ_TIMEOUT) as response:
+                status_code = response.status_code
+                raw = _read_within_deadline(response.iter_bytes(), deadline)
+        except LastFmError:
+            raise LastFmReadError(LastFmReadErrorKind.TRANSIENT, method) from None
+        except Exception:  # noqa: BLE001 - sin `from`: el contexto de httpx puede llevar la URL
+            raise LastFmReadError(LastFmReadErrorKind.TRANSIENT, method) from None
+        try:
+            body = json.loads(raw)
+        except ValueError:
+            body = None
+        # El `error` del cuerpo manda sobre el HTTP: un usuario inexistente es 404 y un artista, 200.
+        if isinstance(body, dict) and "error" in body:
+            raise _read_error_from_code(method, body["error"])
+        if status_code >= 500:
+            raise LastFmReadError(LastFmReadErrorKind.TRANSIENT, method)
+        if status_code != 200 or not isinstance(body, dict):
+            raise LastFmReadError(LastFmReadErrorKind.MALFORMED, method)
+        return body
+
     def _call(
         self,
         method: str,
@@ -371,6 +445,25 @@ def _error_from_code(method: str, raw_error_code: object) -> LastFmError:
     if error_code is not None:
         error.delivery = Delivery.REJECTED
     return error
+
+
+def _read_error_from_code(method: str, raw_error_code: object) -> LastFmReadError:
+    # Tabla propia de lectura (DM-6): ninguna lectura prueba nada sobre el vínculo del usuario.
+    if not isinstance(raw_error_code, int) or isinstance(raw_error_code, bool):
+        return LastFmReadError(LastFmReadErrorKind.MALFORMED, method)
+    if raw_error_code == _READ_UNKNOWN_ENTITY_CODE:
+        # Por código y método, no por el texto (DM-18).
+        if method.startswith("user."):
+            return LastFmReadError(LastFmReadErrorKind.UNKNOWN_USER, method, raw_error_code)
+        if method.startswith("artist."):
+            return LastFmReadError(LastFmReadErrorKind.UNKNOWN_ENTITY, method, raw_error_code)
+    if raw_error_code in _READ_RATE_LIMITED:
+        return LastFmReadError(LastFmReadErrorKind.RATE_LIMITED, method, raw_error_code)
+    if raw_error_code in _READ_INSTANCE_REJECTED:
+        return LastFmReadError(LastFmReadErrorKind.INSTANCE_REJECTED, method, raw_error_code)
+    if raw_error_code in _READ_TRANSIENT:
+        return LastFmReadError(LastFmReadErrorKind.TRANSIENT, method, raw_error_code)
+    return LastFmReadError(LastFmReadErrorKind.UNREADABLE, method, raw_error_code)
 
 
 def _write_error_from_code(error_code: int | None) -> LastFmError:
