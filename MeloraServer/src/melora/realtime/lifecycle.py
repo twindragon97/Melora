@@ -26,6 +26,7 @@ from melora.platform.config import Settings
 from melora.realtime.hub import DownloadsReader, HubRegistry
 from melora.media.artwork_interest import ArtworkInterest
 from melora.media.artwork_refs import ArtworkRefs
+from melora.lastfm.link_service import personalization_of
 from melora.library import playlist_import_store
 from melora.realtime.listener import (
     AccountLinkChange,
@@ -134,16 +135,30 @@ def build_realtime_runtime(
         ]
 
     async def read_personalization(user_ids: list[uuid.UUID]) -> list[PersonalizationChange]:
-        # Un NOTIFY no está autenticado: se entrega lo publicado en la base, no lo que dice el aviso.
+        # Un NOTIFY no está autenticado: se entrega lo publicado en la base, no lo que dice el aviso,
+        # y sólo a usuarios que existen. Desvincular y la purga borran la fila de readiness antes del
+        # aviso, así que sin fila el par se deriva con la misma función que `GET` (`personalization_of`).
+        # Un solo SELECT: vínculo y readiness salen de la misma instantánea.
         async with engine.connect() as connection:
             result = await connection.execute(
                 text(
-                    "SELECT user_id, published_state, reason_code FROM personalization_readiness "
-                    "WHERE user_id = ANY(CAST(:user_ids AS uuid[]))"
+                    "SELECT u.id, (l.user_id IS NOT NULL) AS is_linked, "
+                    "r.published_state, r.reason_code, r.evaluated_at "
+                    "FROM app_user u "
+                    "LEFT JOIN lastfm_link l ON l.user_id = u.id "
+                    "LEFT JOIN personalization_readiness r ON r.user_id = u.id "
+                    "WHERE u.id = ANY(CAST(:user_ids AS uuid[]))"
                 ),
                 {"user_ids": [str(user_id) for user_id in user_ids]},
             )
-            return [PersonalizationChange(row[0], row[1], row[2]) for row in result]
+            changes: list[PersonalizationChange] = []
+            for row in result:
+                if row.published_state is None:
+                    view = personalization_of(row.is_linked, None)
+                    changes.append(PersonalizationChange(row.id, view.state, view.reason_code))
+                else:
+                    changes.append(PersonalizationChange(row.id, row.published_state, row.reason_code))
+            return changes
 
     async def read_existing_users(user_ids: list[uuid.UUID]) -> list[uuid.UUID]:
         # Un NOTIFY no está autenticado: sólo se entrega a usuarios que existen.

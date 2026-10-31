@@ -22,6 +22,7 @@ from sqlalchemy.pool import NullPool
 from melora.data.migrate import apply_migrations
 from melora.interfaces.http.app import create_app
 from melora.lastfm.personalization_notify import PERSONALIZATION_CHANNEL, notify_status_changed
+from melora.lastfm.signal_purge import PostgresSignalPurger, purge_and_publish
 from melora.platform.config import Settings
 from tests.integration.test_catalog_own_download_state import _client, _owner_execute
 from tests.integration.test_lastfm_t2 import BASE, FakeGateway, Stack, stack  # noqa: F401
@@ -468,5 +469,104 @@ async def test_medicion_un_cambio_perdido_con_la_escucha_caida_no_se_reavisa_al_
                 test_db_env, "SELECT published_state FROM personalization_readiness WHERE user_id = :u", u=owner_id
             )
             assert rows[0]["published_state"] == "warming"  # el cambio existe y el cliente no fue avisado
+        finally:
+            await call.disconnect()
+
+
+# 5. Evento sin fila de readiness (M23a CF8) -------------------------------------------------------
+
+LASTFM_URL = "/api/v1/me/integrations/lastfm"
+
+
+async def _seed_link(settings: Settings, user_id: uuid.UUID, *, status: str = "linked", username: str = "Orig") -> None:
+    await _owner_execute(
+        settings,
+        "INSERT INTO lastfm_link (user_id, lastfm_username, lastfm_username_key, session_key_ciphertext, "
+        "session_key_key_version, status) VALUES (:u, :n, :k, :c, 1, :s)",
+        {"u": user_id, "n": username, "k": username.lower(), "c": b"\x01sk-semilla", "s": status},
+    )
+
+
+async def _owner_purge(settings: Settings, user_id: uuid.UUID, published_after: tuple[str, str], *, unlink: bool) -> None:
+    """El camino de producción (`purge_and_publish`) en una transacción del propietario."""
+    engine = create_async_engine(settings.owner_database_url, poolclass=NullPool)
+    try:
+        async with engine.begin() as connection:
+            if unlink:
+                await connection.execute(text("DELETE FROM lastfm_link WHERE user_id = :u"), {"u": user_id})
+            await purge_and_publish(connection, user_id, published_after, always_notify=unlink)
+    finally:
+        await engine.dispose()
+
+
+async def _get_pair(client: Any, header: dict[str, str]) -> dict[str, str]:
+    response = await client.get(LASTFM_URL, headers=header)
+    assert response.status_code == 200, response.text
+    key = response.json()["personalization"]
+    return {"state": key["state"], "reason_code": key["reason_code"]}
+
+
+async def test_desvincular_entrega_not_linked_aunque_se_borre_la_fila(
+    realtime_on: None, test_db_env: Settings
+) -> None:
+    owner, owner_id = await _account(test_db_env, "pz-unlink")
+    stranger, stranger_id = await _account(test_db_env, "pz-unlink-b")
+    await _seed_link(test_db_env, owner_id)
+    await _seed_readiness(test_db_env, owner_id, published="warming", reason="warming")
+    await _seed_readiness(test_db_env, stranger_id, published="warming", reason="warming")
+    app = create_app(settings=test_db_env)
+    async with _running(app, test_db_env), _client(app) as client:
+        call = await _open(app, client, owner)
+        foreign = await _open(app, client, stranger)
+        header = await _login(client, owner)
+        try:
+            await _owner_purge(test_db_env, owner_id, ("insufficient", "not_linked"), unlink=True)
+            event = await call.next_block()
+            assert event == (EVENT, {"state": "insufficient", "reason_code": "not_linked"})
+            assert event[1] == await _get_pair(client, header)
+            assert await _drain(foreign, 1.5) == []
+        finally:
+            await call.disconnect()
+            await foreign.disconnect()
+
+
+async def test_purga_por_gracia_con_vinculo_entrega_insufficient_signals(
+    realtime_on: None, test_db_env: Settings
+) -> None:
+    owner, owner_id = await _account(test_db_env, "pz-grace")
+    await _seed_link(test_db_env, owner_id, status="auth_error")
+    await _seed_readiness(test_db_env, owner_id, published="warming", reason="warming")
+    app = create_app(settings=test_db_env)
+    async with _running(app, test_db_env), _client(app) as client:
+        call = await _open(app, client, owner)
+        header = await _login(client, owner)
+        engine = create_async_engine(test_db_env.owner_database_url, poolclass=NullPool)
+        try:
+            purger = PostgresSignalPurger(engine)
+            future = dt.datetime.now(dt.timezone.utc) + dt.timedelta(days=8)
+            assert await purger.purge_expired(future) == 1
+            event = await call.next_block()
+            assert event == (EVENT, {"state": "insufficient", "reason_code": "insufficient_signals"})
+            assert event[1] == await _get_pair(client, header)
+        finally:
+            await engine.dispose()
+            await call.disconnect()
+
+
+async def test_revincular_otra_cuenta_entrega_insufficient_signals(
+    realtime_on: None, test_db_env: Settings
+) -> None:
+    owner, owner_id = await _account(test_db_env, "pz-relink")
+    await _seed_link(test_db_env, owner_id, status="auth_error")
+    await _seed_readiness(test_db_env, owner_id, published="warming", reason="warming")
+    app = create_app(settings=test_db_env)
+    async with _running(app, test_db_env), _client(app) as client:
+        call = await _open(app, client, owner)
+        header = await _login(client, owner)
+        try:
+            await _owner_purge(test_db_env, owner_id, ("insufficient", "insufficient_signals"), unlink=False)
+            event = await call.next_block()
+            assert event == (EVENT, {"state": "insufficient", "reason_code": "insufficient_signals"})
+            assert event[1] == await _get_pair(client, header)
         finally:
             await call.disconnect()
