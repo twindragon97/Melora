@@ -1,7 +1,9 @@
-"""Mediciones de LECTURA de Last.fm (M23, R1-R7). Lo ejecuta el owner a mano.
+"""Mediciones de LECTURA de Last.fm (M23, R1-R8). Lo ejecuta el owner a mano.
 
 Las pruebas nunca tocan la red (ver tests/unit/test_measure_lastfm_reads.py). Sólo GET, sin sesión
 ni firma: ningún método usado necesita `sk` ni `api_sig`, y no se escribe nada en ningún perfil.
+Única excepción: R8 hace un POST de artist.getSimilar, también sin firma ni `sk` (DM-5). R8 imprime
+árboles de claves y tipos de `user.*` y de `artist.*`, nunca valores (salvo números de paginación).
 
 Qué imprime: sólo formas (código HTTP, código de error de Last.fm, recuentos, mín/máx de `match`,
 porcentajes de `mbid`, nombres de claves y de cabeceras) y los nombres de las pistas/artistas FIJOS
@@ -36,7 +38,12 @@ BASE_URL = "https://ws.audioscrobbler.com/2.0/"
 REQUEST_TIMEOUT = 15.0
 MIN_INTERVAL_SECONDS = 1.0
 DEFAULT_TOTAL_LIMIT_SECONDS = 240
-ALL_STEPS = ("R1", "R2", "R3", "R4", "R5", "R6", "R7")
+ALL_STEPS = ("R1", "R2", "R3", "R4", "R5", "R6", "R7", "R8")
+POST_ALLOWED_METHODS = frozenset({"artist.getSimilar"})
+# Únicas claves de @attr cuyo valor numérico se imprime en los árboles de forma (paginación).
+PAGINATION_KEYS = frozenset({"page", "perPage", "totalPages", "total"})
+THIRTY_DAYS_SECONDS = 30 * 24 * 3600
+MISSPELLED_ARTIST = "led zepelin"
 INTERESTING_HEADERS = ("cache-control", "expires", "age", "etag", "last-modified", "retry-after")
 
 # (grupo, artista, pista): 4 por grupo.
@@ -162,6 +169,15 @@ class Reader:
 
     def get(self, method: str, **params: Any) -> Reply | None:
         """Una petición GET. Devuelve None si falló (ya impreso, sin detalle) para que el paso siga."""
+        return self._send(method, params, post=False)
+
+    def post_unsigned(self, method: str, **params: Any) -> Reply | None:
+        """El único POST del guion (R8, DM-5): lectura sin firma ni sesión, con los parámetros en el cuerpo."""
+        if method not in POST_ALLOWED_METHODS or "sk" in params or "api_sig" in params:
+            raise ValueError("POST no permitido")
+        return self._send(method, params, post=True)
+
+    def _send(self, method: str, params: dict[str, Any], *, post: bool) -> Reply | None:
         if self._clock() - self._started >= self._total_limit:
             raise DeadlineReached
         if self._last_request is not None:
@@ -171,7 +187,10 @@ class Reader:
         self._last_request = self._clock()
         query = {"method": method, "api_key": self._api_key, "format": "json", **params}
         try:
-            response = self._http.get(BASE_URL, params=query, timeout=REQUEST_TIMEOUT)
+            if post:
+                response = self._http.post(BASE_URL, data=query, timeout=REQUEST_TIMEOUT)
+            else:
+                response = self._http.get(BASE_URL, params=query, timeout=REQUEST_TIMEOUT)
         except httpx.HTTPError as exc:
             self._out(f"  {method}: FALLO de red ({type(exc).__name__})")
             return None
@@ -316,6 +335,119 @@ def run_r7(reader: Reader, out: Callable[[str], None], user: str | None) -> None
         out(f"    valores: {values or '-'}")
 
 
+def _scalar_type(value: Any) -> str:
+    if value is None:
+        return "null"
+    if isinstance(value, bool):
+        return "bool"
+    if isinstance(value, int):
+        return "int"
+    if isinstance(value, float):
+        return "float"
+    if isinstance(value, str):
+        return "str(numérica)" if value.strip().lstrip("-").replace(".", "", 1).isdigit() else "str"
+    return type(value).__name__
+
+
+def shape_lines(value: Any, label: str, depth: int = 0, *, in_attr: bool = False) -> list[str]:
+    """Árbol de claves y tipos del primer elemento de cada lista. Nunca imprime valores, salvo los
+    números de paginación de @attr (page, perPage, totalPages, total)."""
+    pad = "  " * depth
+    if isinstance(value, dict):
+        lines = [f"{pad}{label}: dict"]
+        for key, inner in value.items():
+            lines += shape_lines(inner, str(key), depth + 1, in_attr=(label == "@attr"))
+        return lines
+    if isinstance(value, list):
+        lines = [f"{pad}{label}: list[{len(value)}]"]
+        if value:
+            lines += shape_lines(value[0], "[0]", depth + 1)
+        return lines
+    kind = _scalar_type(value)
+    if in_attr and label in PAGINATION_KEYS and kind in ("int", "str(numérica)"):
+        kind = f"{kind} = {value}"
+    return [f"{pad}{label}: {kind}"]
+
+
+def _attr_of(payload: Any) -> dict:
+    """@attr del primer contenedor de la respuesta."""
+    if isinstance(payload, dict):
+        for key, container in payload.items():
+            if key != "error" and isinstance(container, dict) and isinstance(container.get("@attr"), dict):
+                return container["@attr"]
+    return {}
+
+
+def _inner_value(payload: Any) -> Any:
+    """Lo que hay bajo la clave de la lista (objeto o lista), sin normalizar."""
+    if isinstance(payload, dict):
+        for key, container in payload.items():
+            if key == "error" or not isinstance(container, dict):
+                continue
+            for inner_key, inner in container.items():
+                if inner_key != "@attr":
+                    return inner
+    return None
+
+
+def run_r8(reader: Reader, out: Callable[[str], None], user: str) -> None:
+    out("R8 formas sin valores, from, autocorrect, objeto suelto, POST sin firma")
+    out(" 1) formas")
+    shape_calls: tuple[tuple[str, dict[str, Any]], ...] = (
+        ("user.getTopArtists", {"user": user, "period": "overall"}),
+        ("user.getTopTracks", {"user": user, "period": "1month"}),
+        ("user.getRecentTracks", {"user": user, "limit": 5}),
+        ("user.getLovedTracks", {"user": user, "limit": 5}),
+        ("artist.getSimilar", {"artist": TOP_TRACKS_ARTIST, "limit": 5}),
+        ("artist.getTopTags", {"artist": TOP_TRACKS_ARTIST, "limit": 5}),
+    )
+    for method, params in shape_calls:
+        reply = reader.get(method, **params)
+        if reply is None:
+            continue
+        out(f"  {method}: {_status(reply)}")
+        for line in shape_lines(reply.payload, "respuesta", 2):
+            out(line)
+
+    out(" 2) user.getRecentTracks con from=hace 30 días, limit=200")
+    reply = reader.get("user.getRecentTracks", user=user, limit=200, **{"from": int(time.time()) - THIRTY_DAYS_SECONDS})
+    if reply is not None:
+        items, total = extract_items(reply.payload)
+        attr = items[0].get("@attr") if items else None
+        nowplaying = isinstance(attr, dict) and "nowplaying" in attr
+        out(f"  {_status(reply)} n={len(items)} total={total} nowplaying_en_primero={nowplaying}")
+
+    out(f" 3) autocorrect con nombre mal escrito ({MISSPELLED_ARTIST})")
+    for method in ("artist.getSimilar", "artist.getTopTags"):
+        for autocorrect in (1, 0):
+            reply = reader.get(method, artist=MISSPELLED_ARTIST, autocorrect=autocorrect, limit=5)
+            if reply is None:
+                continue
+            items, _ = extract_items(reply.payload)
+            corrected = _attr_of(reply.payload).get("artist")
+            differs = isinstance(corrected, str) and corrected != MISSPELLED_ARTIST
+            shown = corrected if isinstance(corrected, str) else "-"
+            out(f"  {method} autocorrect={autocorrect}: {_status(reply)} n={len(items)} attr.artist_difiere={differs} attr.artist={shown}")
+
+    out(" 4) limit=1: ¿objeto suelto o lista?")
+    for method, params in (
+        ("artist.getTopTags", {"artist": TOP_TRACKS_ARTIST, "limit": 1}),
+        ("user.getLovedTracks", {"user": user, "limit": 1}),
+    ):
+        reply = reader.get(method, **params)
+        if reply is None:
+            continue
+        inner = _inner_value(reply.payload)
+        kind = "dict" if isinstance(inner, dict) else "list" if isinstance(inner, list) else "null"
+        out(f"  {method}: {_status(reply)} elemento={kind}")
+
+    out(" 5) POST sin firma ni sk (artist.getSimilar)")
+    reply = reader.post_unsigned("artist.getSimilar", artist=TOP_TRACKS_ARTIST, limit=5)
+    if reply is not None:
+        items, _ = extract_items(reply.payload)
+        out(f"  POST {_status(reply)} n={len(items)}")
+
+
 def _parse_args(argv: list[str] | None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Mide lecturas de Last.fm (M23)")
     parser.add_argument("--usuario", default="", help="usuario de Last.fm (necesario para R6)")
@@ -366,12 +498,13 @@ def main(
         "R5": lambda: run_r5(reader, out),
         "R6": lambda: run_r6(reader, out, args.usuario),
         "R7": lambda: run_r7(reader, out, args.usuario or None),
+        "R8": lambda: run_r8(reader, out, args.usuario),
     }
     try:
         out("Pasos: " + ", ".join(steps))
         for step in steps:
-            if step == "R6" and not args.usuario:
-                out("R6 saltado: falta --usuario")
+            if step in ("R6", "R8") and not args.usuario:
+                out(f"{step} saltado: falta --usuario")
                 continue
             runners[step]()
         out("Terminado")

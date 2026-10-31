@@ -68,7 +68,7 @@ def test_network_failure_prints_only_the_exception_type() -> None:
 
 
 def test_only_get_to_expected_host_without_session_or_signature() -> None:
-    run = Run(lambda r: _ok({}), ["--usuario", USER])
+    run = Run(lambda r: _ok({}), ["--usuario", USER, "--pasos", "R1,R2,R3,R4,R5,R6,R7"])
     assert len(run.requests) > 30
     for request in run.requests:
         assert request.method == "GET"
@@ -192,3 +192,91 @@ def test_headers_names_and_selected_values_only() -> None:
     run = Run(handler, ["--pasos", "R7"])
     assert "x-other" in run.text and "secreto-valor" not in run.text
     assert "'max-age=60'" in run.text
+
+
+# ---- R8 ----
+
+LEAK = "VALOR-SECRETO-XYZ"
+
+
+def _r8_body(request: httpx.Request) -> dict:
+    method = request.url.params.get("method") or ""
+    if method == "user.getRecentTracks":
+        track = {
+            "name": LEAK, "mbid": LEAK, "streamable": "0", "url": LEAK,
+            "artist": {"#text": LEAK, "mbid": LEAK},
+            "album": {"#text": LEAK, "mbid": ""},
+            "date": {"uts": "1700000000", "#text": LEAK},
+            "image": [{"#text": LEAK, "size": "small"}, {"#text": LEAK, "size": "large"}, {"#text": "", "size": "x"}],
+            "@attr": {"nowplaying": "true"},
+        }
+        return {"recenttracks": {"track": [track], "@attr": {"user": LEAK, "page": "1", "perPage": "5", "totalPages": "9", "total": "42"}}}
+    if method == "artist.getSimilar":
+        attr_artist = "Led Zeppelin" if request.url.params.get("autocorrect") == "1" else "led zepelin"
+        return {"similarartists": {"artist": [{"name": LEAK, "match": "0.5", "playcount": 7}], "@attr": {"artist": attr_artist}}}
+    if method == "artist.getTopTags":
+        return {"toptags": {"tag": {"name": LEAK, "count": 100}, "@attr": {"artist": "Led Zeppelin"}}}
+    return {"lovedtracks": {"track": [{"name": LEAK}], "@attr": {"user": LEAK, "total": "3"}}}
+
+
+def _r8(handler=None) -> Run:
+    return Run(handler or (lambda r: _ok(_r8_body(r))), ["--pasos", "R8", "--usuario", USER])
+
+
+def test_r8_shape_tree_never_prints_values() -> None:
+    run = _r8()
+    for forbidden in (LEAK, USER, API_KEY, "1700000000", "audioscrobbler", "api_key", "0.5"):
+        assert forbidden not in run.text
+    assert "track: list[1]" in run.text
+    assert "date: dict" in run.text and "uts: str(numérica)" in run.text
+    assert "#text: str" in run.text and "nowplaying: str" in run.text
+    assert "playcount: int" in run.text
+    assert "total: str(numérica) = 42" in run.text and "page: str(numérica) = 1" in run.text
+    assert "user: str" in run.text  # la clave sí, el valor no
+
+
+def test_r8_from_autocorrect_loose_object_and_post() -> None:
+    run = _r8()
+    assert "n=1 total=42 nowplaying_en_primero=True" in run.text
+    assert "artist.getSimilar autocorrect=1: HTTP 200 error=- n=1 attr.artist_difiere=True attr.artist=Led Zeppelin" in run.text
+    assert "artist.getSimilar autocorrect=0: HTTP 200 error=- n=1 attr.artist_difiere=False attr.artist=led zepelin" in run.text
+    assert "artist.getTopTags: HTTP 200 error=- elemento=dict" in run.text
+    assert "user.getLovedTracks: HTTP 200 error=- elemento=list" in run.text
+    assert "POST HTTP 200 error=- n=1" in run.text
+    recent_from = [r for r in run.requests if "from" in r.url.params]
+    assert len(recent_from) == 1 and recent_from[0].url.params["limit"] == "200"
+    assert run.sleeps
+
+
+def test_r8_allows_exactly_one_unsigned_post_in_the_body() -> None:
+    run = _r8()
+    posts = [r for r in run.requests if r.method == "POST"]
+    assert len(posts) == 1
+    body = posts[0].content.decode()
+    assert "method=artist.getSimilar" in body and "limit=5" in body and "format=json" in body
+    assert "api_sig" not in body and "sk=" not in body
+    assert posts[0].url.query == b""  # nada en la URL
+    for request in run.requests:
+        assert request.method in ("GET", "POST")
+        assert "sk" not in request.url.params and "api_sig" not in request.url.params
+
+
+def test_r8_requires_user_and_post_guard() -> None:
+    run = Run(lambda r: _ok({}), ["--pasos", "R8"])
+    assert "R8 saltado" in run.text and run.requests == []
+    reader = reads.Reader(
+        httpx.Client(transport=httpx.MockTransport(lambda r: _ok({}))), API_KEY,
+        out=lambda s: None, sleep=lambda s: None, clock=lambda: 0.0, total_limit=10,
+    )
+    for method, params in (("user.getInfo", {}), ("artist.getSimilar", {"sk": "x"}), ("artist.getSimilar", {"api_sig": "x"})):
+        try:
+            reader.post_unsigned(method, **params)
+        except ValueError:
+            continue
+        raise AssertionError("POST permitido indebidamente")
+
+
+def test_r8_error_message_not_printed() -> None:
+    run = _r8(lambda r: httpx.Response(500, json={"error": 6, "message": f"{ERROR_MESSAGE} {USER}"}))
+    assert ERROR_MESSAGE not in run.text and USER not in run.text
+    assert "HTTP 500 error=6" in run.text
