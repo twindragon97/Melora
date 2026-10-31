@@ -75,6 +75,13 @@ def state_body(view: LinkStateView) -> dict[str, object]:
             "discarded": view.scrobbling.discarded,
             "undelivered": view.scrobbling.undelivered,
         },
+        "personalization": {
+            "state": view.personalization.state,
+            "reason_code": view.personalization.reason_code,
+            "evaluated_at": None
+            if view.personalization.evaluated_at is None
+            else format_contract_timestamp(view.personalization.evaluated_at),
+        },
     }
 
 

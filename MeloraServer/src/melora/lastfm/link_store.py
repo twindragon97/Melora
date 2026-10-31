@@ -62,6 +62,9 @@ def _violated_constraint(error: IntegrityError) -> str | None:
 _SELECT_LINK = text(
     "SELECT lastfm_username, linked_at, status FROM lastfm_link WHERE user_id = :user_id"
 )
+_SELECT_PUBLISHED_READINESS = text(
+    "SELECT published_state, reason_code, evaluated_at FROM personalization_readiness WHERE user_id = :user_id"
+)
 _SELECT_PENDING = text(
     "SELECT outcome, expires_at, token_ciphertext, token_key_version, "
     "(outcome IS NULL AND expires_at > now()) AS is_live "
@@ -220,11 +223,22 @@ class ScrobblingCounts:
 
 
 @dataclass(frozen=True, slots=True)
+class PublishedReadiness:
+    """Sólo lo publicado (M23a DM-1). El estado interno del motor no sale de la base hacia aquí."""
+
+    state: str
+    reason_code: str
+    evaluated_at: datetime | None
+
+
+@dataclass(frozen=True, slots=True)
 class LinkSnapshot:
     link: LinkRow | None
     pending: PendingRow | None
     #: Sólo con vínculo (`linked` o `auth_error`); sin él, `None`.
     scrobbling: ScrobblingCounts | None = None
+    #: Fila de readiness del usuario; `None` si aún no hay.
+    readiness: PublishedReadiness | None = None
 
 
 class RetryRefusal(StrEnum):
@@ -397,7 +411,15 @@ class LastFmLinkStore:
                     )
                 ).one()
             )
+            readiness = (
+                await connection.execute(_SELECT_PUBLISHED_READINESS, {"user_id": user_id})
+            ).mappings().first()
         return LinkSnapshot(
+            readiness=None
+            if readiness is None
+            else PublishedReadiness(
+                readiness["published_state"], readiness["reason_code"], readiness["evaluated_at"]
+            ),
             scrobbling=None
             if counts is None
             else ScrobblingCounts(counts.unconfirmed, counts.discarded, counts.undelivered),

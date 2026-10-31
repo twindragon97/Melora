@@ -33,6 +33,7 @@ from melora.lastfm.link_store import (
     AttendStatus,
     LastFmLinkStore,
     LinkSnapshot,
+    PublishedReadiness,
     RetryRefusal,
     ScrobblingCounts,
 )
@@ -88,6 +89,14 @@ _LINK_TABLE = "lastfm_link"
 STATE_NOT_CONFIGURED = "not_configured"
 STATE_NOT_LINKED = "not_linked"
 STATE_PENDING = "pending"
+
+#: M23a §2.1. `ready` no existe en M23a (DM-3): lo publicado como tal se degrada a `warming`.
+PERSONALIZATION_INSUFFICIENT = "insufficient"
+PERSONALIZATION_WARMING = "warming"
+PERSONALIZATION_READY = "ready"
+REASON_NOT_LINKED = "not_linked"
+REASON_INSUFFICIENT_SIGNALS = "insufficient_signals"
+REASON_GENERATION_NOT_AVAILABLE = "generation_not_available"
 
 #: Pistas del evento `account.link_changed` (spec §1.8).
 HINT_PENDING = "pending"
@@ -151,6 +160,26 @@ class PendingView:
 
 
 @dataclass(frozen=True, slots=True)
+class PersonalizationView:
+    state: str
+    reason_code: str
+    evaluated_at: datetime | None
+
+
+def personalization_of(link_present: bool, readiness: PublishedReadiness | None) -> PersonalizationView:
+    """§2.1: sin vínculo `not_linked`; con vínculo y sin fila `insufficient_signals`; si no, lo publicado."""
+    if not link_present:
+        return PersonalizationView(PERSONALIZATION_INSUFFICIENT, REASON_NOT_LINKED, None)
+    if readiness is None:
+        return PersonalizationView(PERSONALIZATION_INSUFFICIENT, REASON_INSUFFICIENT_SIGNALS, None)
+    if readiness.state == PERSONALIZATION_READY:
+        return PersonalizationView(
+            PERSONALIZATION_WARMING, REASON_GENERATION_NOT_AVAILABLE, readiness.evaluated_at
+        )
+    return PersonalizationView(readiness.state, readiness.reason_code, readiness.evaluated_at)
+
+
+@dataclass(frozen=True, slots=True)
 class LinkStateView:
     """El recurso de estado de §1.1; las claves que no aplican van a `None`."""
 
@@ -163,6 +192,10 @@ class LinkStateView:
     missing_settings: tuple[str, ...] | None
     #: Recuentos de §2.1; `None` salvo con `linked` y `auth_error`.
     scrobbling: ScrobblingCounts | None = None
+    #: Siempre presente (M23a DM-1).
+    personalization: PersonalizationView = PersonalizationView(
+        PERSONALIZATION_INSUFFICIENT, REASON_NOT_LINKED, None
+    )
 
 
 class LastFmLinkService:
@@ -431,8 +464,12 @@ class LastFmLinkService:
         missing = (
             _missing_settings(configured, public_url is not None) if include_missing_settings else None
         )
-        base = {"instance_configured": configured, "missing_settings": missing}
         link, pending = snapshot.link, snapshot.pending
+        base = {
+            "instance_configured": configured,
+            "missing_settings": missing,
+            "personalization": personalization_of(link is not None, snapshot.readiness),
+        }
         if link is not None:
             return LinkStateView(
                 state=link.status.value, username=link.username, linked_at=link.linked_at,

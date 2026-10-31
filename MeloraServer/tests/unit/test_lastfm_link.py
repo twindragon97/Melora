@@ -35,7 +35,7 @@ from melora.lastfm.link_service import (
     LastFmLinkService,
     lastfm_server_features,
 )
-from melora.lastfm.link_store import AttendStatus, LinkRow, LinkSnapshot, PendingRow
+from melora.lastfm.link_store import AttendStatus, LinkRow, LinkSnapshot, PendingRow, PublishedReadiness
 from melora.platform.config import LastFmCredentials
 from melora.platform.field_encryption import FieldRef, decrypt_field
 from melora.platform.keyring import Keyring, KeyPurpose
@@ -115,11 +115,13 @@ class _FakeStore:
         self.complete_attempts: list[bytes] = []
         self.token_hashes: dict[uuid.UUID, bytes] = {}
         self.rolled_back = False
+        self.readiness: dict[uuid.UUID, PublishedReadiness] = {}
 
     async def load_snapshot(self, user_id) -> LinkSnapshot:
         link = self.links.get(user_id)
         pending = self.pending.get(user_id)
         return LinkSnapshot(
+            readiness=self.readiness.get(user_id),
             link=None if link is None else LinkRow(link["username"], _NOW, link["status"]),
             pending=None
             if pending is None
@@ -131,6 +133,9 @@ class _FakeStore:
                 token_key_version=pending["ver"],
             ),
         )
+
+    async def retry_unconfirmed(self, user_id) -> None:
+        return None
 
     async def replace_pending(self, user_id, token_hash, ciphertext, key_version) -> bool:
         link = self.links.get(user_id)
@@ -224,7 +229,7 @@ class _World:
         )
 
 
-_ALL_KEYS = {"state", "username", "linked_at", "pending", "last_failure", "instance", "manage_apps_url", "scrobbling"}
+_ALL_KEYS = {"state", "username", "linked_at", "pending", "last_failure", "instance", "manage_apps_url", "scrobbling", "personalization"}
 
 
 async def _start(world: _World) -> httpx.Response:
@@ -272,6 +277,65 @@ async def test_estado_sin_credenciales_es_not_configured_con_todas_las_claves() 
     assert body["last_failure"] is None
     assert body["instance"] == {"state": "not_configured", "missing_settings": None}
     assert body["manage_apps_url"] == "https://www.last.fm/settings/applications"
+
+
+_NOT_LINKED_PERSONALIZATION = {"state": "insufficient", "reason_code": "not_linked", "evaluated_at": None}
+
+
+async def test_personalization_sin_vinculo_es_insufficient_not_linked_aunque_haya_fila() -> None:
+    world = _World()
+    world.store.readiness[_USER] = PublishedReadiness("warming", "warming", _NOW)
+    assert (await _get(world)).json()["personalization"] == _NOT_LINKED_PERSONALIZATION
+    assert (await _get(_World(configured=False))).json()["personalization"] == _NOT_LINKED_PERSONALIZATION
+
+
+async def test_personalization_con_vinculo_y_sin_fila_es_insufficient_signals() -> None:
+    world = _World()
+    _store_link(world, _USER, _LASTFM_NAME)
+    body = (await _get(world)).json()
+    assert body["personalization"] == {
+        "state": "insufficient", "reason_code": "insufficient_signals", "evaluated_at": None,
+    }
+    _store_link(world, _USER, _LASTFM_NAME, LastFmLinkStatus.AUTH_ERROR)
+    assert (await _get(world)).json()["personalization"]["reason_code"] == "insufficient_signals"
+
+
+async def test_personalization_con_fila_publica_exactamente_tres_claves_y_nada_mas() -> None:
+    world = _World()
+    _store_link(world, _USER, _LASTFM_NAME)
+    world.store.readiness[_USER] = PublishedReadiness("warming", "warming", _NOW)
+    personalization = (await _get(world)).json()["personalization"]
+    assert personalization == {
+        "state": "warming", "reason_code": "warming", "evaluated_at": "2026-10-29T12:00:00.000000Z",
+    }
+
+
+async def test_personalization_nunca_publica_ready() -> None:
+    world = _World()
+    _store_link(world, _USER, _LASTFM_NAME)
+    world.store.readiness[_USER] = PublishedReadiness("ready", "ready", _NOW)
+    personalization = (await _get(world)).json()["personalization"]
+    assert personalization["state"] == "warming"
+    assert personalization["reason_code"] == "generation_not_available"
+
+
+async def test_personalization_es_del_usuario_de_la_sesion() -> None:
+    world = _World()
+    _store_link(world, _USER, _LASTFM_NAME)
+    world.store.readiness[_OTHER] = PublishedReadiness("warming", "warming", _NOW)
+    assert (await _get(world)).json()["personalization"]["state"] == "insufficient"
+
+
+async def test_las_cuatro_rutas_que_devuelven_estado_llevan_personalization() -> None:
+    world = _World()
+    started = await _start(world)
+    assert started.json()["personalization"] == _NOT_LINKED_PERSONALIZATION
+    confirmed = await _confirm(world)
+    assert confirmed.json()["personalization"]["reason_code"] == "insufficient_signals"
+    async with world.client() as client:
+        retried = await client.post(_BASE + "/scrobbles/retry")
+    assert retried.status_code == 200
+    assert set(retried.json()) == _ALL_KEYS
 
 
 async def test_missing_settings_solo_para_quien_administra_y_solo_nombres() -> None:
