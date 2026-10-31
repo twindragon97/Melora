@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-09-12
+- **Revisión 2026-10-31 (ADR-0035, D-303, mediciones-m23):** Radio por artista, género por etiquetas de artista, `mbid` fuera, `match` 0..1, sin suelo de reproducibles, 1-6 Daily, evaluación en el barrido inicial, prerrequisito de una señal de Last.fm y `max` en lugar de suma. Cierra los abiertos 2, 3, 5 y 8; el 4 queda con M23a P1.
 - **Revisión 2026-09-16 (D-88, D-94):** invalidación de mixes y perfil al reaplicar una desvinculación, readiness a `insufficient` y prohibición de regenerar durante la reconciliación.
 - **Revisión 2026-09-15 (umbrales, D-64 y D-84.13):** corregido el etiquetado de los umbrales de caché de Last.fm, que figuraban como "objetivo 40 MB / techo duro 50 MB". Los valores vinculantes son **40 MB de aviso**, **50 MB de objetivo interno** y **100 MB de techo externo** del ToS, que nunca se alcanza; coinciden con ADR-0012 §8.
 - **Revisión 2026-09-15 (Architecture Gate, punto 6 · D-84 — limitar el fan-out antes de resolver contra YouTube Music).** §3.3 se amplía con un **tope global por instancia** de resoluciones de fondo contra YouTube Music, su reparto por clases y por usuario (el mismo esquema de D-67), la regeneración de varios mixes por usuario, el escalonado al cruzar a `ready`, el consumo de la importación de loved tracks, la contrapresión y la confirmación de las invariantes D-13 y D-83 (§3.3.1–§3.3.7). En consecuencia se ajustan §4.3, §4.4, §8.1, §10, §12, *Consequences* y *Validation*. Además se alinea el vocabulario de estados con la revisión vigente de ADR-0009 §8 (`insufficient`·`warming`·`ready`, con `not_linked` como `reason_code`) y se actualizan los conflictos 2, 4 y 5, que habían quedado desfasados.
@@ -73,10 +74,9 @@ El motor puede invocar el puerto con `allow_network = false` y obtener una respu
 |---|---|---|---|
 | Artistas top | `user.getTopArtists`, `period ∈ {1month, overall}` (**solo 2 de los 6**) | `(artist_key, playcount, rank, period)`, top 200 | imágenes, url, bio, mbid si no se usa |
 | Pistas top | `user.getTopTracks`, mismos periodos | `(track_key, playcount)`, top 200 | resto |
-| Tags del usuario | `user.getTopTags` | `(tag_key, count)`, top 50 | url |
 | Loved tracks | `user.getLovedTracks` | `(artist_key, title_key, uts)` — **conjunto completo**, exigido por D-44 para detectar *unloves* | todo lo demás |
 | Historial | `user.getRecentTracks` | **NO se persiste.** Se consume en streaming y se reduce a agregados (frecuencia y recencia por artista y por pista) | el crudo, íntegro |
-| Similares y tags por artista | `artist.getSimilar`, `artist.getTopTags` | `(artist_key, similar_key, match)` top 20 y `(artist_key, tag_key, weight)` top 10 — **caché compartida de instancia** | imágenes, url, listeners |
+| Similares y tags por artista | `artist.getSimilar`, `artist.getTopTags` | `(artist_key, similar_key, match)` top 20 y `(artist_key, tag_key, weight)` top 10, con `weight` = `count` medido — **caché compartida de instancia** | imágenes, url, listeners |
 | Top del artista | `artist.getTopTracks` | `(artist_key, title_key, rank)` top 20 | playcount global, listeners |
 | Exploración por tag | `tag.getTopTracks` | `(tag_key, artist_key, title_key)` top 50, **TTL corto** | resto |
 
@@ -270,7 +270,7 @@ Para el usuario vinculado, `insufficient` y `warming` reciben el trato honesto d
 
 #### 4.4 Cuándo y cómo se evalúa
 
-- Evaluación **planificada**, nunca en la carga de pantalla: como máximo cada `readiness_eval_interval` = **6 h** por usuario, dentro del cursor de P4.
+- Evaluación **planificada**, nunca en la carga de pantalla: como máximo cada `readiness_eval_interval` = **6 h** por usuario, salvo en el barrido inicial (ADR-0035 punto 7), dentro del cursor de P4.
 - `expandability` y `tag_coverage` se calculan **primero contra el grafo cacheado**. Solo si hay menos de 10 semillas cacheadas se gastan hasta `readiness_probe_calls` = **5** llamadas por evaluación. Mientras el sondeo esté incompleto, la dimensión contribuye **su fracción cacheada real, nunca una estimación optimista**. Esto rompe el círculo "no sé si puedo expandir sin gastar presupuesto en averiguarlo" sin inventar datos.
 - Evaluación **inmediata y fuera de turno** en dos casos: al completarse una vinculación y al completarse la primera sincronización de loved tracks, entendida como la **paginación completa** de Last.fm y no como la resolución de todas sus pistas (§3.3.5). Son los dos momentos en que el perfil cambia de forma discontinua. Que la evaluación sea inmediata no hace inmediata la generación.
 - Se persiste el **desglose por dimensión**, no solo el estado. Sin desglose, ni el admin ni una futura calibración pueden explicar por qué un usuario no arranca.
@@ -286,8 +286,8 @@ Seis tipos, con **identificador interno estable** y precondiciones propias. Los 
 | `discovery` | `artist.getSimilar` de las semillas, **excluyendo** todo artista presente en top artists, historial y biblioteca | `expandability` (**dura**), `artist_breadth` |
 | `deep_cuts` | cola de `artist.getTopTracks` de artistas muy escuchados, excluyendo lo que el usuario ya reproduce mucho | `affinity_depth` |
 | `artist` | un artista semilla concreto + sus similares de primer salto | `expandability` + ≥1 semilla por encima del umbral |
-| `genre` | `user.getTopTags` ∩ `artist.getTopTags` → `tag.getTopTracks` | `tag_coverage` (**dura**) |
-| `radio` | mezcla de las anteriores con `track.getSimilar` desde las pistas semilla | `expandability`, `explicit_preference` |
+| `genre` | `artist.getTopTags` de los artistas top, por `count` → `tag.getTopTracks` | `tag_coverage` (**dura**) |
+| `radio` | `artist.getSimilar` + `artist.getTopTracks` desde el artista de la semilla, **por artista** | `expandability`, `explicit_preference` |
 
 **Una estrategia cuyas precondiciones no se cumplen simplemente no produce mix.** Así la prohibición de relleno de D-49 es un mecanismo, no una advertencia en la documentación.
 
@@ -298,7 +298,7 @@ Los mixes son **privados por usuario**, **de solo lectura mientras sean del sist
 #### 6.1 Expansión
 
 1. **Semillas**: artistas y pistas del perfil, ponderados por `playcount`, recencia, follows y likes. Tope `seed_set_size` = **25**.
-2. **Expansión de un salto** por `artist.getSimilar` / `track.getSimilar`, con el `match ∈ [0,1]` de Last.fm como peso. **Máximo dos saltos**, con decaimiento `hop_decay` = **0,5** por salto. Motivo: a partir del tercer salto el grafo de Last.fm degenera en popularidad global y el resultado deja de ser personal — pagando presupuesto por ello.
+2. **Expansión de un salto** por `artist.getSimilar`, con el `match ∈ [0,1]` de Last.fm como peso. **Máximo dos saltos**, con decaimiento `hop_decay` = **0,5** por salto. Motivo: a partir del tercer salto el grafo de Last.fm degenera en popularidad global y el resultado deja de ser personal — pagando presupuesto por ello.
 3. **Material**: `artist.getTopTracks` de los artistas seleccionados, `tag.getTopTracks` para `genre`.
 4. **Aporte local** (D-14, solo enriquece): likes, historial y follows suben el peso de semillas ya existentes y añaden semillas nuevas, pero **no generan expansión por sí mismos**.
 

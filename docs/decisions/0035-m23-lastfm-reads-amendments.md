@@ -63,7 +63,7 @@ Los ADR se escribieron con la documentación de Last.fm, sin medir. La medición
 
 ## Anexo: textos a sustituir en otros documentos
 
-Pendiente de aplicar, en un solo commit de documentación.
+Aplicado el 2026-10-31.
 
 **`docs/specifications/integrations/lastfm.md`**
 
@@ -98,4 +98,4 @@ Pendiente de aplicar, en un solo commit de documentación.
 | §5, `genre` | `` `user.getTopTags` ∩ `artist.getTopTags` → `tag.getTopTracks` `` | `` `artist.getTopTags` de los artistas top, por `count` → `tag.getTopTracks` `` |
 | §5, `radio` | `` mezcla de las anteriores con `track.getSimilar` desde las pistas semilla `` | `` `artist.getSimilar` + `artist.getTopTracks` desde el artista de la semilla, **por artista** `` |
 | §6.1, paso 2 | `` `artist.getSimilar` / `track.getSimilar` `` | `` `artist.getSimilar` `` |
-| Abiertos 2-5, 8 | | Cerrados por ADR-0035 puntos 5 y 12 |
+| Abiertos 2, 3, 5, 8 | | Cerrados por ADR-0035 puntos 5 y 12. El 4 depende de M23a P1 |

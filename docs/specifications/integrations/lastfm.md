@@ -232,16 +232,18 @@ El índice completo de métodos `user.*` verificado el 2026-09-12 es: `getFriend
 | Loved tracks | `user.getLovedTracks` | `limit`, `page`, fecha de amado | No |
 | Historial / scrobbles | `user.getRecentTracks` | **`from` y `to` (timestamps UNIX)**, `page`, `limit` **máx. 200**, `extended=1` (añade datos de artista y el flag *loved*) | No |
 | Evolución temporal | `user.getWeeklyArtistChart` / `…TrackChart` / `…AlbumChart` + `getWeeklyChartList` | Charts por semana; permite detectar tendencias y novedades del gusto | No |
-| Tags / géneros del usuario | `user.getTopTags` | `limit`; devuelve `name`, `count`, `url` | No |
+| Tags / géneros del usuario | `user.getTopTags` | Ídem; mide lo que el usuario etiqueta, 1 elemento en la cuenta real [MEDIDO R6]: **no es perfil de género**, no se usa (ADR-0035) | No |
 | Tags propios por entidad | `user.getPersonalTags` | — | No |
 | **Artistas similares** | `artist.getSimilar` | `artist` o `mbid`, `limit`, `autocorrect`. Devuelve **`match` entre 0 y 1** | No |
-| **Pistas similares** | `track.getSimilar` | `track`+`artist` o `mbid`, `limit`, `autocorrect`. Devuelve `match` | No |
-| Tags de un artista | `artist.getTopTags` | Devuelve tags con su peso | No |
+| **Pistas similares** | `track.getSimilar` | `track`+`artist` o `mbid`, `limit`, `autocorrect`. Devuelve `match` 0..1 [MEDIDO R1]; **vacío con HTTP 200 y sin error en pistas recientes**, no se usa (ADR-0035) | No |
+| Tags de un artista | `artist.getTopTags` | Devuelve tags con `count` [MEDIDO R4]; el ejemplo oficial no lo muestra | No |
 | Top del artista | `artist.getTopTracks` | `limit`, `page`; devuelve playcount y **listeners** | No |
 | Exploración por género | `tag.getTopTracks`, `tag.getTopArtists`, `tag.getSimilar` | `limit` (def. 50), `page`. **Global, no personalizado** | No |
 | Contexto global/geográfico | `chart.*`, `geo.*` | Global | No |
 
 Detalle relevante: **casi todas las lecturas de perfil no requieren `sk`**, solo `api_key` + el `user` (que obtenemos del campo `name` que devuelve `auth.getSession` **[OFICIAL]**). La `sk` solo es imprescindible para **escrituras**: `track.scrobble`, `track.updateNowPlaying`, `track.love`, `track.unlove`.
+
+**Medido [R1, R3, R6]:** `mbid` poco fiable, no es identidad. Error 6 con HTTP 200 en pista o artista desconocido; `user.*` de usuario inexistente da 404 y 6, salvo `user.getTopTags`, que da 200 vacío. `error` del cuerpo antes que el código HTTP.
 
 ### 6.3 ¿Dan para generar mixes decentes? — respuesta a la pregunta explícita de D-14
 
@@ -249,9 +251,9 @@ Detalle relevante: **casi todas las lecturas de perfil no requieren `sk`**, solo
 
 - **Daily Mix / Artist Mix:** semillas de `user.getTopArtists` (periodo corto) → expansión con `artist.getSimilar` (`match`) → material con `artist.getTopTracks`.
 - **Discovery Mix:** `artist.getSimilar` de artistas top filtrando los que ya aparecen en `user.getTopArtists`/`getRecentTracks` (es decir, descubrimiento = similares **no** escuchados).
-- **Deep Cuts:** `artist.getTopTracks` invertido/por la cola, cruzado con `user.getRecentTracks` para excluir lo ya muy escuchado.
-- **Genre Mix:** `user.getTopTags` + `artist.getTopTags` → `tag.getTopTracks`.
-- **Melora Radio:** mezcla de las anteriores con `track.getSimilar`.
+- **Deep Cuts:** `artist.getTopTracks` invertido/por la cola, cruzado con `user.getRecentTracks` para excluir lo ya muy escuchado. Profundidad: `mbid` y calidad caen con la página [MEDIDO R3].
+- **Genre Mix:** `artist.getTopTags` de los artistas top del usuario, por `count` → `tag.getTopTracks`. `user.getTopTags` no sirve (ADR-0035).
+- **Melora Radio:** `artist.getSimilar` + `artist.getTopTracks` desde el artista de la semilla: similitud **por artista**. `track.getSimilar` vacío en pistas recientes [MEDIDO R1] (ADR-0035).
 
 **Pero hay dos límites reales que el owner debe conocer:**
 
@@ -323,7 +325,7 @@ Todos los errores deben distinguir claramente **fallo de instancia** (api key) d
 | `love(userId, artist, track)` / `unlove(...)` | `track.love` / `track.unlove` | Sí |
 | `listLovedTracks(user, page)` | `user.getLovedTracks` | No |
 | `getTasteProfile(user)` | `user.getTopArtists`, `getTopTracks`, `getTopTags`, `getRecentTracks` | No |
-| `getSimilarArtists(artist)` / `getSimilarTracks(...)` | `artist.getSimilar` / `track.getSimilar` | No |
+| `getSimilarArtists(artist)` | `artist.getSimilar` | No |
 | `getTagTracks(tag)` | `tag.getTopTracks` | No |
 | `purgeUserData(userId)` | — (local) | — |
 | `purgeInstanceData()` | — (local, ToS 9.3) | — |
@@ -538,7 +540,7 @@ Escalada: error **26** — *"API Key Suspended - This application is not allowed
 | **P1** | Escritura interactiva | `track.love`, `track.unlove`, `track.updateNowPlaying` | El usuario espera respuesta. `updateNowPlaying` **no se reintenta** (regla oficial) |
 | **P2** | Scrobbles | `track.scrobble` | Lotes de 50, FIFO por usuario. Tolera retraso. Evita pérdida y desorden, pero hay `unconfirmed` y ventana de 14 días (enmienda ADR-0034 / D-293.3, D-293.6, 2026-10-30) |
 | **P3** | Sync incremental de loved | `user.getLovedTracks` página 1 | Barato, frecuente |
-| **P4** | Perfil de gusto y mixes | `user.getTop*`, `artist.getSimilar`, `track.getSimilar`, `tag.*` | Batch, planificable, cacheable |
+| **P4** | Perfil de gusto y mixes | `user.getTop*`, `user.getRecentTracks` página 1 con ventana, `user.getWeeklyTrackChart`, `artist.*`, `tag.*`, `chart.*`, `geo.*` (ADR-0035) | Batch, planificable, cacheable |
 | **P5** | Resync completo / backfill | `user.getLovedTracks` paginación completa, `user.getRecentTracks` histórico | Masivo, diferible, el primero en sacrificarse |
 
 #### D. Límites concretos recomendados — **[SUPOSICIÓN prudente, NO cifra oficial]**

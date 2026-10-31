@@ -85,7 +85,7 @@ Reglas de contención (D-40 y §0.1):
 
 #### 2.4 `RecommendationProvider`: señales, no decisiones
 
-Contrato orientado a **señales**, no a "dame un mix": `getTopArtists`, `getLovedTracks`, `getSimilarArtists`, `getSimilarTracks`, `getTags`, `getRecentScrobbles`. El Recommendation Engine (ADR-0003) combina esas señales con las locales (likes, historial, follows) y aplica la estrategia de mix. Así el motor es de Melora y Last.fm es sustituible (D-13).
+Contrato orientado a **señales**, no a "dame un mix": `getTopArtists`, `getLovedTracks`, `getSimilarArtists`, `getSimilarTracks`, `getTags`, `getRecentScrobbles` (enmienda ADR-0035, 2026-10-31: sin `getSimilarTracks` ni etiquetas por usuario). El Recommendation Engine (ADR-0003) combina esas señales con las locales (likes, historial, follows) y aplica la estrategia de mix. Así el motor es de Melora y Last.fm es sustituible (D-13).
 
 Si el usuario no tiene proveedor vinculado, el puerto devuelve `NotLinked` y la capacidad se declara **no disponible** para ese usuario (D-14). No hay fallback a "recomendaciones solo locales".
 

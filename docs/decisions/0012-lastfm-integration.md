@@ -268,12 +268,12 @@ Justificación de las frecuencias: son compatibles con D-64 (el conjunto complet
 
 Por tanto, y de forma explícita:
 
-- `LastFmRecommendationProvider` implementa el contrato de **señales** de ADR-0002 §2.4: `getTopArtists`, `getLovedTracks`, `getSimilarArtists`, `getSimilarTracks`, `getTags`, `getRecentScrobbles`. **Nunca** una operación del tipo "dame un mix".
+- `LastFmRecommendationProvider` implementa el contrato de **señales** de ADR-0002 §2.4: `getTopArtists`, `getTopTracks`, `getLovedTracks`, `getSimilarArtists`, `getArtistTags`, `getRecentScrobbles` (enmienda ADR-0035, 2026-10-31: sin `getSimilarTracks` ni etiquetas por usuario). **Nunca** una operación del tipo "dame un mix".
 - **Toda la generación de mixes y recomendaciones es de Melora y se decide en ADR-0014.** Este ADR no fija estrategias, ni tamaños de mix, ni umbrales de cobertura: solo garantiza que las señales llegan, con qué granularidad, con qué frescura y con qué coste.
 - **Vincular Last.fm no "trae recomendaciones"**: habilita la materia prima. La UI no debe prometer otra cosa (D-14).
 - **Casi todas las lecturas de señales no requieren `sk`** [VERIFICADO-DOC]: bastan `api_key` y el `user` obtenido de `auth.getSession`. La `sk` solo es imprescindible para escrituras. Esto permite que el cliente de lectura sea más simple y que un fallo de sesión de un usuario no corte las señales de otro.
 - **Último eslabón caro (R5):** Last.fm devuelve **nombres**, no identificadores reproducibles, y **nunca** un ID de YouTube Music. Cada candidato debe pasar por el matching de ADR-0001 y D-33, con su coste, su latencia y su "Needs your pick". **ADR-0014 debe dimensionar ese coste**; aquí solo queda registrado como la mayor fragilidad del pipeline.
-- **Usuario vinculado sin señales suficientes**: estado `warming_up` de **D-49**, con `personalization.status_changed` (ADR-0009). **Prohibido fabricar mixes de relleno.**
+- **Usuario vinculado sin señales suficientes**: estado `warming` de **D-49** (vocabulario de ADR-0009 §8), con `personalization.status_changed` (ADR-0009). **Prohibido fabricar mixes de relleno.**
 
 ### 7. API Budget Manager centralizado por instancia (D-67)
 
@@ -281,7 +281,7 @@ Por tanto, y de forma explícita:
 
 **Qué consume presupuesto:** toda petición a `ws.audioscrobbler.com`, **incluidas las lecturas sin `sk`**, que son la mayoría del volumen. **No consume**: lo servido desde caché local, ni la navegación del usuario a `last.fm/api/auth/…` (la hace su navegador desde su IP).
 
-**Reparto obligatorio (D-67): 20 % reservado a acciones interactivas y 80 % al trabajo de fondo.** Aplazado a M23, cuando haya tráfico de fondo que compita; en M22, freno común (enmienda ADR-0034 / D-295.1, 2026-10-30).
+**Reparto obligatorio (D-67): 20 % reservado a acciones interactivas y 80 % al trabajo de fondo.** Aplicación en M23: ADR-0035 punto 6. Aplazado a M23, cuando haya tráfico de fondo que compita; en M22, freno común (enmienda ADR-0034 / D-295.1, 2026-10-30).
 
 | Clase | Tráfico | Bolsa |
 |---|---|---|
@@ -289,7 +289,7 @@ Por tanto, y de forma explícita:
 | **P1** | `track.love`, `track.unlove`, `track.updateNowPlaying` | Interactiva (20 %) |
 | **P2** | `track.scrobble` (lotes de 50, FIFO por usuario) | Fondo (80 %), máxima prioridad dentro de él |
 | **P3** | `user.getLovedTracks` página 1 (incremental) | Fondo |
-| **P4** | `user.getTop*`, `artist.getSimilar`, `track.getSimilar`, `tag.*` | Fondo |
+| **P4** | `user.getTop*`, `user.getRecentTracks` página 1 con ventana, `user.getWeeklyTrackChart`, `artist.*`, `tag.*`, `chart.*`, `geo.*` (ADR-0035) | Fondo |
 | **P5** | Paginación completa de loved, lecturas históricas | Fondo, primera en sacrificarse |
 
 **Equidad entre usuarios dentro del fondo (D-67).** En M22, un lote por turno y usuario con cursor sobre `user_id`, sin tabla; lo que sigue queda aplazado a M23 (enmienda ADR-0034 / D-295.1, 2026-10-30). El 80 % se reparte con equidad: cola jerárquica por clase y, **dentro de cada clase, round-robin ponderado por `user_id`**, con cuota por usuario y ventana en las clases batch. **Nunca FIFO global puro**: un usuario con 20 000 loved tracks monopolizaría la instancia. Se reutiliza el mismo concepto de equidad ya aprobado en ADR-0005 §5 para la cola de descargas (D-56), con su reloj virtual por usuario; **nadie puede consumir el fondo indefinidamente**. La regeneración recorre usuarios **con cursor y jitter**; **prohibido** un cron que dispare a todos los usuarios a la misma hora.
