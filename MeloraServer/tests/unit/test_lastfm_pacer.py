@@ -133,8 +133,8 @@ async def test_el_pacer_no_espera_y_una_peticion_cada_vez() -> None:
     clock.now += 5.0
     async with pacer.permit(Priority.P0) as first:
         assert first
-        async with pacer.permit(Priority.P0) as second:
-            assert not second  # cerrojo ocupado: cede el turno sin esperar
+        async with pacer.permit(Priority.P4) as second:
+            assert not second  # cerrojo ocupado: una de fondo baja cede el turno sin esperar
     async with pacer.permit(Priority.P0) as third:
         assert third  # el cerrojo se soltó
 
@@ -221,7 +221,7 @@ async def test_un_permiso_denegado_no_devuelve_nada() -> None:
     clock.now += 5.0
     async with pacer.permit(Priority.P2) as granted:
         assert granted
-        async with pacer.permit(Priority.P2) as denied:
+        async with pacer.permit(Priority.P4) as denied:
             assert not denied
             denied.release_unused()
         granted.release_unused()

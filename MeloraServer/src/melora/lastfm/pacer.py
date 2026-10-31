@@ -3,7 +3,8 @@
 El núcleo (`TokenBucket`, `PacerCore`, `rate_after_*`) es puro: sin base de datos y con reloj inyectable.
 `LastFmPacer` lo une a la tasa `r` guardada en `lastfm_instance_state` y a un `asyncio.Lock`.
 
-Sin espera: si no hay ficha, el que llama cede el turno. Las cubetas arrancan vacías.
+Sin espera por ficha: si no hay, el que llama cede el turno. Por el cerrojo sí esperan P0-P2, con tope.
+Las cubetas arrancan vacías.
 Todos los números son hipótesis de presupuesto interno (config, §11), no límites de Last.fm.
 """
 
@@ -41,6 +42,9 @@ class PacerSettings:
     interactive_capacity: float = 2.0
     background_capacity: float = 4.0
 
+
+# Tope de espera por el cerrojo de P0-P2: por encima del plazo total de una lectura (30 s, §5.2).
+LOCK_WAIT_SECONDS = 45.0
 
 # Fichas que debe haber para que cada clase de fondo pueda gastar una (DM-15).
 _BACKGROUND_THRESHOLD = {Priority.P2: 1.0, Priority.P3: 2.0, Priority.P4: 3.0, Priority.P5: 4.0}
@@ -147,24 +151,47 @@ class LastFmPacer:
         store: PacerStore,
         settings: PacerSettings,
         clock: Callable[[], float] = time.monotonic,
+        lock_wait_seconds: float = LOCK_WAIT_SECONDS,
     ) -> None:
         self._store = store
         self._settings = settings
         self._core = PacerCore(settings, clock)
         self._lock = asyncio.Lock()
+        self._lock_wait_seconds = lock_wait_seconds
+        self._high_waiting = 0
 
     @asynccontextmanager
     async def permit(self, priority: Priority) -> AsyncIterator[Grant]:
         """Cede un `Grant` verdadero si la petición puede salir (y retiene el cerrojo en el cuerpo).
 
-        La ficha se gasta al conceder. Si el cuerpo acaba sin hacer ninguna petición (no había trabajo),
-        debe llamar a `grant.release_unused()`; si no, se pierde presupuesto sin haberlo usado.
+        P0-P2 esperan el cerrojo hasta `lock_wait_seconds` (entre ellas, por orden de llegada); P3-P5
+        ceden al instante si está ocupado o si alguna de P0-P2 espera. La ficha se mira ya con el cerrojo
+        en la mano, así que esperar nunca gasta ficha. Si el cuerpo acaba sin hacer ninguna petición (no
+        había trabajo), debe llamar a `grant.release_unused()`; si no, se pierde presupuesto sin usarlo.
         """
-        if self._lock.locked():
+        if not await self._take_lock(priority):
             yield Grant(None)
             return
-        async with self._lock:
+        try:
             yield Grant(self._core.acquire(priority, await self._store.read_rate()))
+        finally:
+            self._lock.release()
+
+    async def _take_lock(self, priority: Priority) -> bool:
+        if priority > Priority.P2:
+            if self._lock.locked() or self._high_waiting:
+                return False
+            await self._lock.acquire()  # libre y sin esperas: no llega a suspenderse
+            return True
+        self._high_waiting += 1
+        try:
+            async with asyncio.timeout(self._lock_wait_seconds):
+                await self._lock.acquire()
+            return True
+        except TimeoutError:
+            return False
+        finally:
+            self._high_waiting -= 1
 
     async def record_successes(self, count: int) -> None:
         await self._store.record_successes(count, self._settings)
