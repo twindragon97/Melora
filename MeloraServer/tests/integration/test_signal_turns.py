@@ -22,6 +22,7 @@ from sqlalchemy.pool import NullPool
 from melora.data.migrate import apply_migrations
 from melora.lastfm.gate import LastFmGate
 from melora.lastfm.gate_store import PostgresGateStore
+from melora.lastfm.signal_policy import SignalRow
 from melora.lastfm.signal_store import LinkGuard, PostgresSignalStore
 from melora.lastfm.signal_turn_store import SignalTurnStore
 from melora.lastfm.signal_turns import SIGNALS
@@ -597,3 +598,29 @@ async def test_dos_barridos_loved_full_que_se_cruzan_descartan_la_pagina_del_per
     lost = await h.signals.record_loved_page(guard, sweep_pass=one, page=1, **page)
     kept = await h.signals.record_loved_page(guard, sweep_pass=two, page=1, **page)
     assert (lost.applied, kept.applied) == (False, True)
+
+
+# 8. CF3: un valor que la base rechaza no repite la llamada a Last.fm ------------------------------
+
+
+async def test_cf3_un_valor_que_la_base_rechaza_avanza_next_due_at_y_no_repite_la_llamada(
+    h: Harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    guard = await h.user()
+    await only_due(h, guard, "top_artists_1month")
+
+    def overflowing_rows(rows, period):  # noqa: ANN001, ANN202
+        # Se salta el parser (CF1 ya filtra int4): `playcount` no cabe en integer y la base lo rechaza de verdad.
+        return [SignalRow("top_artist", period, "artista", "", "Artista", None, 2**40, 1, None)]
+
+    monkeypatch.setattr("melora.worker.signal_reader.top_artist_rows", overflowing_rows)
+    reader = h.reader()
+
+    assert await reader.run_turn() is True
+    assert await reader.run_turn() is False  # nada vencido: no vuelve a llamar
+
+    sync = await h.sync(guard, "top_artists_1month")
+    assert sync["last_outcome"] == "malformed" and sync["consecutive_failures"] == 1
+    assert sync["next_due_at"] > NOW
+    assert len(h.requests) == 1
+    assert await h.signal_rows(guard, "top_artist") == set()

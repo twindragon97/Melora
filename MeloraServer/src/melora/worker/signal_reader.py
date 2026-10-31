@@ -22,6 +22,9 @@ from enum import Enum
 from typing import Any, Protocol
 from uuid import UUID
 
+import asyncpg
+from sqlalchemy.exc import DataError, DBAPIError, IntegrityError, StatementError
+
 from melora.lastfm.artist_graph import (
     GRAPH_PRIORITY,
     SIMILAR,
@@ -231,7 +234,23 @@ class SignalReader:
             applied = await self._store_read(guard, due, body, sweep_pass, page)
         except LastFmReadError as error:  # los parsers lanzan `MALFORMED`
             return await self._record_error(guard, due, error)
+        except StatementError as error:
+            if not _is_data_error(error):
+                raise
+            # CF3: un valor que la base rechaza se trata como `malformed`; si no, el turno nunca
+            # avanzaría `next_due_at` y repetiría la llamada a Last.fm en cada ciclo.
+            logger.error("signals.store_rejected_data signal=%s (%s)", due.signal, type(error).__name__)
+            return await self._record_rejected_data(guard, due, request.method)
         return _Outcome.CONTINUE if applied else _Outcome.STOP_TURN
+
+    async def _record_rejected_data(self, guard: LinkGuard, due: DueSignal, method: str) -> _Outcome:
+        try:
+            return await self._record_error(guard, due, LastFmReadError(LastFmReadErrorKind.MALFORMED, method))
+        except StatementError as error:
+            if not _is_data_error(error):
+                raise  # con la base caída no se puede anotar nada
+            logger.error("signals.record_failure_rejected signal=%s (%s)", due.signal, type(error).__name__)
+            return _Outcome.STOP_TURN
 
     async def _call(
         self, priority: Priority, method: str, params: dict[str, str]
@@ -275,14 +294,20 @@ class SignalReader:
         _log_dropped(work.kind, page.dropped)
         status = status_for(len(page.rows))
         now = self._clock()
-        applied = await self._graph.record(
-            turn.guard,
-            work,
-            status,
-            page.rows,
-            queried_name=page.queried_artist,
-            next_due_at=next_due_for(status, now, self._jitter(), MAX_DUE_JITTER_FRACTION),
-        )
+        try:
+            applied = await self._graph.record(
+                turn.guard,
+                work,
+                status,
+                page.rows,
+                queried_name=page.queried_artist,
+                next_due_at=next_due_for(status, now, self._jitter(), MAX_DUE_JITTER_FRACTION),
+            )
+        except StatementError as error:
+            if not _is_data_error(error):
+                raise
+            logger.error("signals.graph_store_rejected_data kind=%s (%s)", work.kind, type(error).__name__)
+            return await self._defer_graph(turn.guard, work, LastFmReadError(LastFmReadErrorKind.MALFORMED, method))
         return _Outcome.CONTINUE if applied else _Outcome.STOP_TURN
 
     async def _record_graph_error(self, guard: LinkGuard, work: GraphWork, error: LastFmReadError) -> _Outcome:
@@ -302,6 +327,10 @@ class SignalReader:
                 next_due_at=next_due_for(STATUS_UNKNOWN, now, self._jitter(), MAX_DUE_JITTER_FRACTION),
             )
             return _Outcome.CONTINUE if applied else _Outcome.STOP_TURN
+        return await self._defer_graph(guard, work, error)
+
+    async def _defer_graph(self, guard: LinkGuard, work: GraphWork, error: LastFmReadError) -> _Outcome:
+        now = self._clock()
         plan = plan_read_error(error, now=now, consecutive_failures=0, jitter_fraction=self._jitter())
         # La caché no guarda fallos: sin este aplazamiento el siguiente turno repetiría la misma petición.
         self._graph_deferred[(work.seed.artist_key, work.kind)] = plan.next_due_at
@@ -425,6 +454,17 @@ class SignalReader:
             await self._pacer.record_successes(count)
         except Exception as error:  # noqa: BLE001 - la llamada ya salió; es contabilidad
             logger.error("signals.pacer_successes_failed (%s)", type(error).__name__)
+
+
+def _is_data_error(error: StatementError) -> bool:
+    """Datos que la base rechaza (CF3). Caída de base, SQL mal hecho y demás defectos siguen subiendo."""
+    if isinstance(error, (DataError, IntegrityError)):
+        return not error.connection_invalidated
+    if not isinstance(error, DBAPIError):
+        return True  # `StatementError` a secas: fallo al codificar un parámetro
+    # asyncpg rechaza en el cliente un valor fuera de rango (p. ej. int4) con su `DataError` (sqlstate 22xxx),
+    # que SQLAlchemy no traduce a su `DataError`: llega como `DBAPIError` genérico y ese error de causa.
+    return isinstance(error.orig.__cause__, asyncpg.exceptions.DataError) and not error.connection_invalidated
 
 
 class _Outcome(Enum):

@@ -9,6 +9,7 @@ from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from sqlalchemy.exc import DataError, OperationalError, ProgrammingError
 
 from melora.lastfm.gate import GateState, StopReason
 from melora.lastfm.pacer import Priority
@@ -374,3 +375,75 @@ def test_cf2_loved_full_pasa_el_total_informado_al_almacen() -> None:
     reader, _, signals, _, _, _ = _reader([_due("loved_full", cursor=2, current_pass=7)], calls_per_turn=1)
     _run(reader)
     assert signals.calls[0][2]["total"] == 450
+
+
+# --- CF3: la red de seguridad ante un valor que la base rechaza ---------------------------------
+
+
+class _Cause(Exception):
+    """Causa DBAPI con un mensaje que lleva un nombre: no debe llegar al log."""
+
+
+def _data_error() -> DataError:
+    return DataError("INSERT ... VALUES (:name)", {"name": USERNAME}, _Cause(f"valor {USERNAME}"))
+
+
+def _reject_on_store(signals: FakeSignals, error: Exception) -> None:
+    async def rejected(guard, signal, rows, **kwargs):  # noqa: ANN001, ANN003, ANN202
+        raise error
+
+    signals.replace_signal = rejected  # type: ignore[method-assign]
+
+
+def test_un_dataerror_al_guardar_va_por_record_failure_malformed_y_acaba_el_turno(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    reader, turns, signals, _, _, client = _reader([_due("top_artists_1month", failures=2)])
+    _reject_on_store(signals, _data_error())
+    with caplog.at_level(logging.INFO):
+        assert _run(reader) is True
+    name, args, kwargs = signals.calls[0]
+    assert (name, args) == ("record_failure", ("top_artists_1month", "malformed"))
+    assert kwargs["counts_as_failure"] is True
+    assert kwargs["next_due_at"] > NOW
+    assert len(client.calls) == 1 and turns.due == []
+    assert "DataError" in caplog.text
+    assert USERNAME not in caplog.text and "INSERT" not in caplog.text
+
+
+def test_la_caida_de_la_base_al_guardar_sigue_subiendo() -> None:
+    reader, _, signals, _, _, _ = _reader([_due("top_artists_1month")])
+    _reject_on_store(signals, OperationalError("SELECT 1", {}, _Cause("caida")))
+    with pytest.raises(OperationalError):
+        _run(reader)
+    assert signals.names() == []
+
+
+def test_un_defecto_de_programacion_no_se_traga() -> None:
+    reader, _, signals, _, _, _ = _reader([_due("top_artists_1month")])
+    _reject_on_store(signals, ProgrammingError("SELECT x", {}, _Cause("no existe")))
+    with pytest.raises(ProgrammingError):
+        _run(reader)
+
+
+def test_si_record_failure_rechaza_los_datos_el_turno_acaba_sin_tumbarse() -> None:
+    reader, _, signals, _, _, _ = _reader([_due("top_artists_1month")])
+    _reject_on_store(signals, _data_error())
+
+    async def also_rejected(guard, signal, outcome, **kwargs):  # noqa: ANN001, ANN003, ANN202
+        raise _data_error()
+
+    signals.record_failure = also_rejected  # type: ignore[method-assign]
+    assert _run(reader) is True
+
+
+def test_si_record_failure_encuentra_la_base_caida_sigue_subiendo() -> None:
+    reader, _, signals, _, _, _ = _reader([_due("top_artists_1month")])
+    _reject_on_store(signals, _data_error())
+
+    async def down(guard, signal, outcome, **kwargs):  # noqa: ANN001, ANN003, ANN202
+        raise OperationalError("UPDATE", {}, _Cause("caida"))
+
+    signals.record_failure = down  # type: ignore[method-assign]
+    with pytest.raises(OperationalError):
+        _run(reader)

@@ -7,6 +7,7 @@ import logging
 from datetime import timedelta
 
 import pytest
+from sqlalchemy.exc import DataError, OperationalError
 
 from melora.lastfm.artist_graph import SIMILAR, STATUS_EMPTY, STATUS_OK, STATUS_UNKNOWN, TAGS, CachedArtist, GraphSeed
 from melora.lastfm.pacer import Priority
@@ -200,3 +201,33 @@ def test_50_errores_6_seguidos_avisan_una_vez_y_sin_nombres(caplog: pytest.LogCa
     assert len(alerts) == 1
     assert "NombreSecreto" not in caplog.text
     assert len(graph.records) == 60
+
+
+def test_cf3_un_dataerror_al_guardar_el_grafo_aplaza_en_memoria_y_no_repite_la_peticion(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    graph = FakeGraph()
+
+    async def rejected(guard, work, status, rows, *, queried_name, next_due_at):  # noqa: ANN001, ANN202
+        raise DataError("INSERT", {"name": "Led Zeppelin"}, Exception("valor Led Zeppelin"))
+
+    graph.record = rejected  # type: ignore[method-assign]
+    reader, _, client, _, _ = _graph_reader(graph=graph, calls_per_turn=1)
+    with caplog.at_level(logging.INFO):
+        _run(reader)
+        _run(reader)
+    assert len({(method, params["artist"]) for method, params in client.calls}) == 2  # no repite
+    assert "DataError" in caplog.text
+    assert "Led Zeppelin" not in caplog.text and "INSERT" not in caplog.text
+
+
+def test_cf3_la_caida_de_la_base_al_guardar_el_grafo_sigue_subiendo() -> None:
+    graph = FakeGraph()
+
+    async def down(guard, work, status, rows, *, queried_name, next_due_at):  # noqa: ANN001, ANN202
+        raise OperationalError("INSERT", {}, Exception("caida"))
+
+    graph.record = down  # type: ignore[method-assign]
+    reader, _, _, _, _ = _graph_reader(graph=graph)
+    with pytest.raises(OperationalError):
+        _run(reader)
