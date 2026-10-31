@@ -527,13 +527,16 @@ async def test_plazos_cada_turno_hasta_el_barrido_inicial_y_luego_seis_horas(e: 
 
     await e.ev.evaluate(g.user_id, NOW)
     row = await e.row(g)
-    assert row["initial_sweep_done_at"] is None and row["next_eval_at"] == NOW, "sin top_artists leídos"
+    assert row["initial_sweep_done_at"] is None, "sin top_artists leídos"
 
     await e.sync_row(g, "top_artists_1month")
     await e.sync_row(g, "top_artists_overall")
     await e.ev.evaluate(g.user_id, NOW)
     row = await e.row(g)
-    assert row["initial_sweep_done_at"] is None and row["next_eval_at"] == NOW, "la semilla aún no está sondeada"
+    assert row["initial_sweep_done_at"] is None, "la semilla aún no está sondeada"
+    # CF5: sin barrido hecho, sólo un turno con llamadas evalúa antes de `next_eval_at`.
+    assert await e.ev.evaluate_if_due(g.user_id, NOW) is None
+    assert await e.ev.evaluate_if_due(g.user_id, NOW, reads_made=True) is not None
 
     await e.graph(key)
     await e.ev.evaluate(g.user_id, NOW)

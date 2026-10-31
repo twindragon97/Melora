@@ -117,23 +117,40 @@ class PostgresReadinessEvaluator:
         self._engine = engine
         self._config = config
 
-    async def evaluate_if_due(self, user_id: UUID, now: datetime) -> ReadinessResult | None:
-        return await self.evaluate(user_id, now, force=False)
+    async def evaluate_if_due(
+        self, user_id: UUID, now: datetime, *, reads_made: bool = False, stalled_seeds: frozenset[str] = frozenset()
+    ) -> ReadinessResult | None:
+        """Evalúa si `next_eval_at` venció o, hasta el barrido inicial, si el turno hizo llamadas (DM-12, CF5).
 
-    async def evaluate(self, user_id: UUID, now: datetime, *, force: bool = True) -> ReadinessResult | None:
+        `stalled_seeds`: semillas con fallos repetidos; ya no se esperan para dar el barrido por hecho.
+        """
+        return await self.evaluate(user_id, now, force=False, reads_made=reads_made, stalled_seeds=stalled_seeds)
+
+    async def evaluate(
+        self,
+        user_id: UUID,
+        now: datetime,
+        *,
+        force: bool = True,
+        reads_made: bool = False,
+        stalled_seeds: frozenset[str] = frozenset(),
+    ) -> ReadinessResult | None:
         """Evalúa y guarda. `None`: sin vínculo `linked`, sin fila, o no vencida (y sin `force`)."""
         async with self._engine.begin() as connection:
             link_status = (await connection.execute(_LOCK_LINK, {"user_id": user_id})).scalar_one_or_none()
             if link_status != "linked":
                 return None  # auth_error conserva lo publicado (§6); sin vínculo no hay fila que recrear
             row = (await connection.execute(_LOCK_READINESS, {"user_id": user_id})).mappings().first()
-            if row is None or (not force and row["next_eval_at"] > now):
+            if row is None:
+                return None
+            sweep_pending = row["initial_sweep_done_at"] is None
+            if not force and row["next_eval_at"] > now and not (reads_made and sweep_pending):
                 return None
             seeds = await self._read_seeds(connection, user_id)
             inputs = await self._read_inputs(connection, user_id, now, seeds, row)
             result = evaluate_readiness(inputs, self._config)
-            sweep_done = row["initial_sweep_done_at"] is not None or initial_sweep_done(
-                await self._sweep_facts(connection, user_id, seeds)
+            sweep_done = not sweep_pending or initial_sweep_done(
+                await self._sweep_facts(connection, user_id, seeds, stalled_seeds)
             )
             await self._write(connection, user_id, now, result, seeds, sweep_done)
             published = (result.published_state, result.reason_code)
@@ -175,9 +192,14 @@ class PostgresReadinessEvaluator:
             sum(1 for row in rows if row["has_enough_tags"]),
         )
 
-    async def _sweep_facts(self, connection: AsyncConnection, user_id: UUID, seeds: _Seeds) -> SweepFacts:
+    async def _sweep_facts(
+        self, connection: AsyncConnection, user_id: UUID, seeds: _Seeds, stalled_seeds: frozenset[str]
+    ) -> SweepFacts:
         top_artist_signals_read = (await connection.execute(_SELECT_TOP_ARTISTS_READ, {"user_id": user_id})).scalar_one()
-        return SweepFacts(top_artist_signals_read >= 2, len(seeds.keys), seeds.probed)
+        # Una semilla estancada cuenta como sondeada. Puede contar de más si ya estaba sondeada (fallo sólo en
+        # uno de sus dos tipos); entonces el barrido se da por hecho algo antes, nunca se queda sin cerrar.
+        probed = min(len(seeds.keys), seeds.probed + len(stalled_seeds.intersection(seeds.keys)))
+        return SweepFacts(top_artist_signals_read >= 2, len(seeds.keys), probed)
 
     async def _read_inputs(
         self, connection: AsyncConnection, user_id: UUID, now: datetime, seeds: _Seeds, readiness_row: Mapping[str, Any]
@@ -261,7 +283,7 @@ class PostgresReadinessEvaluator:
                 "below_evals": result.below_threshold_evals,
                 "sweep_done": sweep_done,
                 "now": now,
-                "next_eval_at": next_eval_at(now, initial_sweep_done=sweep_done),
+                "next_eval_at": next_eval_at(now),
             },
         )
         if seeds.keys:

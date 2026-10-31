@@ -76,6 +76,10 @@ from melora.providers.lastfm_signal_parsers import (
 
 logger = logging.getLogger(__name__)
 
+#: Fallos seguidos tras los que una semilla deja de esperarse para dar por hecho el barrido inicial (CF5).
+#: Con el retroceso de §6 son ~3,5 min de intentos: bastan para no confundir un fallo pasajero con uno persistente.
+GRAPH_STALLED_AFTER_FAILURES = 3
+
 
 def _log_dropped(signal: str, dropped: int) -> None:
     """Filas que el parser descartó (CF1, §5.3): sólo el recuento, nunca nombres."""
@@ -112,7 +116,9 @@ class ArtistGraphPort(Protocol):
 class ReadinessPort(Protocol):
     """Lo que el turno usa del evaluador (`PostgresReadinessEvaluator`): sin llamadas a Last.fm."""
 
-    async def evaluate_if_due(self, user_id: UUID, now: datetime) -> object: ...
+    async def evaluate_if_due(
+        self, user_id: UUID, now: datetime, *, reads_made: bool, stalled_seeds: frozenset[str]
+    ) -> object: ...
 
 
 class GracePurgePort(Protocol):
@@ -143,6 +149,8 @@ class SignalReader:
         self._graph = graph
         self._readiness = readiness
         self._graph_deferred: dict[tuple[str, str], datetime] = {}
+        # Fallos seguidos por (artista, kind); como el aplazamiento, se pierde al reiniciar (CF5).
+        self._graph_failures: dict[tuple[str, str], int] = {}
         self._unknown_streak = 0
         self._turns = turns
         self._signals = signals
@@ -183,7 +191,7 @@ class SignalReader:
             calls += 1
             if outcome is _Outcome.STOP_TURN:
                 break
-        await self._evaluate_readiness(turn)
+        await self._evaluate_readiness(turn, reads_made=calls > 0)
         return calls > 0
 
     async def _purge_expired_if_due(self) -> None:
@@ -199,12 +207,18 @@ class SignalReader:
         except Exception as error:  # noqa: BLE001 - no impide leer; se reintenta en el intervalo siguiente
             logger.error("signals.grace_purge_failed (%s)", type(error).__name__)
 
-    async def _evaluate_readiness(self, turn: SignalTurn) -> None:
-        """Al final del turno, con lo ya leído (DM-12: en cada turno hasta el barrido inicial, después cada 6 h)."""
+    async def _evaluate_readiness(self, turn: SignalTurn, *, reads_made: bool) -> None:
+        """Al final del turno, con lo ya leído. DM-12: en cada turno con llamadas hasta el barrido inicial.
+
+        Un turno sin llamadas sólo evalúa si `next_eval_at` venció (el plazo de 6 h o el adelanto de
+        `PUT settings`); no cuenta como lectura, o una semilla aplazada haría evaluar en cada ciclo (CF5).
+        """
         if self._readiness is None:
             return
         try:
-            await self._readiness.evaluate_if_due(turn.guard.user_id, self._clock())
+            await self._readiness.evaluate_if_due(
+                turn.guard.user_id, self._clock(), reads_made=reads_made, stalled_seeds=self._stalled_seeds()
+            )
         except Exception as error:  # noqa: BLE001 - la lectura ya está guardada; se reintenta en el turno siguiente
             logger.error("signals.readiness_failed user=%s (%s)", turn.guard.user_id, type(error).__name__)
 
@@ -274,6 +288,10 @@ class SignalReader:
         cached = await self._graph.cached([seed.artist_key for seed in seeds])
         return pick_graph_work(seeds, cached, self._graph_deferred, now)
 
+    def _stalled_seeds(self) -> frozenset[str]:
+        """Semillas con `GRAPH_STALLED_AFTER_FAILURES` fallos seguidos en algún tipo: el barrido ya no las espera."""
+        return frozenset(key for (key, _kind), count in self._graph_failures.items() if count >= GRAPH_STALLED_AFTER_FAILURES)
+
     async def _read_graph(self, turn: SignalTurn, work: GraphWork) -> _Outcome:
         assert self._graph is not None
         method, params = graph_request(work)
@@ -290,47 +308,53 @@ class SignalReader:
         self._unknown_streak = 0
         _log_dropped(work.kind, page.dropped)
         status = status_for(len(page.rows))
-        now = self._clock()
+        next_due_at = next_due_for(status, self._clock(), self._jitter(), MAX_DUE_JITTER_FRACTION)
+        return await self._store_graph(turn.guard, work, status, page.rows, page.queried_artist, next_due_at)
+
+    async def _store_graph(
+        self,
+        guard: LinkGuard,
+        work: GraphWork,
+        status: str,
+        rows: Sequence[Any],
+        queried_name: str | None,
+        next_due_at: datetime,
+    ) -> _Outcome:
+        """Guarda la lectura del grafo. Un valor que la base rechaza se aplaza en memoria (CF3)."""
+        assert self._graph is not None
         try:
             applied = await self._graph.record(
-                turn.guard,
-                work,
-                status,
-                page.rows,
-                queried_name=page.queried_artist,
-                next_due_at=next_due_for(status, now, self._jitter(), MAX_DUE_JITTER_FRACTION),
+                guard, work, status, rows, queried_name=queried_name, next_due_at=next_due_at
             )
         except StatementError as error:
             if not _is_data_error(error):
                 raise
             logger.error("signals.graph_store_rejected_data kind=%s (%s)", work.kind, type(error).__name__)
-            return await self._defer_graph(turn.guard, work, LastFmReadError(LastFmReadErrorKind.MALFORMED, method))
+            method = graph_request(work)[0]
+            return await self._defer_graph(guard, work, LastFmReadError(LastFmReadErrorKind.MALFORMED, method))
+        self._graph_failures.pop((work.seed.artist_key, work.kind), None)
         return _Outcome.CONTINUE if applied else _Outcome.STOP_TURN
 
     async def _record_graph_error(self, guard: LinkGuard, work: GraphWork, error: LastFmReadError) -> _Outcome:
         """Error 6 se guarda como desconocido (7 d). El resto usa el plan de `user.*`, aplazado en memoria."""
-        assert self._graph is not None
-        now = self._clock()
         if is_unknown_artist(error):
             self._unknown_streak += 1
             if self._unknown_streak == UNKNOWN_STREAK_ALERT:
                 logger.error("signals.artist_unknown_streak count=%d", self._unknown_streak)
-            applied = await self._graph.record(
-                guard,
-                work,
-                STATUS_UNKNOWN,
-                (),
-                queried_name=None,
-                next_due_at=next_due_for(STATUS_UNKNOWN, now, self._jitter(), MAX_DUE_JITTER_FRACTION),
-            )
-            return _Outcome.CONTINUE if applied else _Outcome.STOP_TURN
+            next_due_at = next_due_for(STATUS_UNKNOWN, self._clock(), self._jitter(), MAX_DUE_JITTER_FRACTION)
+            return await self._store_graph(guard, work, STATUS_UNKNOWN, (), None, next_due_at)
         return await self._defer_graph(guard, work, error)
 
     async def _defer_graph(self, guard: LinkGuard, work: GraphWork, error: LastFmReadError) -> _Outcome:
         now = self._clock()
-        plan = plan_read_error(error, now=now, consecutive_failures=0, jitter_fraction=self._jitter())
+        key = (work.seed.artist_key, work.kind)
+        failures = self._graph_failures.get(key, 0)
+        # §6: `min(6 h, 60 s · 2^(n-1))` por (artista, kind). Los 29 y los rechazos de instancia no suman.
+        plan = plan_read_error(error, now=now, consecutive_failures=failures, jitter_fraction=self._jitter())
+        if plan.counts_as_failure:
+            self._graph_failures[key] = failures + 1
         # La caché no guarda fallos: sin este aplazamiento el siguiente turno repetiría la misma petición.
-        self._graph_deferred[(work.seed.artist_key, work.kind)] = plan.next_due_at
+        self._graph_deferred[key] = plan.next_due_at
         await self._signal_gate(plan)
         logger.info(
             "signals.graph_read_failed user=%s kind=%s error_kind=%s error_code=%s",

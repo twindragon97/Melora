@@ -22,6 +22,8 @@ from sqlalchemy.pool import NullPool
 from melora.data.migrate import apply_migrations
 from melora.lastfm.gate import LastFmGate
 from melora.lastfm.gate_store import PostgresGateStore
+from melora.lastfm.artist_graph_store import PostgresArtistGraphStore
+from melora.lastfm.readiness_store import PostgresReadinessEvaluator
 from melora.lastfm.signal_policy import SignalRow
 from melora.lastfm.signal_store import LinkGuard, PostgresSignalStore
 from melora.lastfm.signal_turn_store import SignalTurnStore
@@ -117,7 +119,7 @@ class Harness:
         self.turns = SignalTurnStore(worker)
         self.signals = PostgresSignalStore(worker)
 
-    def reader(self, *, calls_per_turn: int = 1) -> SignalReader:
+    def reader(self, *, calls_per_turn: int = 1, with_graph: bool = False, clock=None) -> SignalReader:  # noqa: ANN001
         def handler(request: httpx.Request) -> httpx.Response:
             params = {key: values[0] for key, values in parse_qs(request.content.decode()).items()}
             self.requests.append(params)
@@ -132,8 +134,10 @@ class Harness:
             client,
             calls_per_turn=calls_per_turn,
             idle_seconds=0.0,
-            clock=lambda: NOW,
+            clock=clock or (lambda: NOW),
             jitter=lambda: 0.0,
+            graph=PostgresArtistGraphStore(self.worker) if with_graph else None,
+            readiness=PostgresReadinessEvaluator(self.worker) if with_graph else None,
         )
 
     async def user(self, *, status: str = "linked", key: str | None = None) -> LinkGuard:
@@ -312,6 +316,10 @@ async def test_no_se_elige_sin_trabajo_vencido_ni_auth_error_ni_desvinculado(h: 
     await h.turns.claim_turn(NOW)
     await h.x(
         "UPDATE lastfm_signal_sync SET next_due_at = :d WHERE user_id = :u", u=idle.user_id, d=NOW + timedelta(days=1)
+    )
+    # CF5: una evaluación vencida también reclama turno; `idle` no tiene ninguna.
+    await h.x(
+        "UPDATE personalization_readiness SET next_eval_at = :d WHERE user_id = :u", u=idle.user_id, d=NOW + timedelta(days=1)
     )
     # `bad` ya tiene filas y trabajo vencido; sólo el estado del vínculo lo excluye.
     await h.x("UPDATE lastfm_link SET status = 'auth_error' WHERE user_id = :u", u=bad.user_id)
@@ -624,3 +632,85 @@ async def test_cf3_un_valor_que_la_base_rechaza_avanza_next_due_at_y_no_repite_l
     assert sync["next_due_at"] > NOW
     assert len(h.requests) == 1
     assert await h.signal_rows(guard, "top_artist") == set()
+
+
+# 9. CF5: turnos sin llamadas, adelanto explícito y retroceso del grafo ------------------------------
+
+
+async def quiet_user(h: Harness) -> LinkGuard:
+    """Usuario con las filas de arranque creadas y ninguna señal vencida."""
+    guard = await h.user()
+    await h.turns.claim_turn(NOW)
+    await h.x(
+        "UPDATE lastfm_signal_sync SET next_due_at = :later, last_success_at = :now WHERE user_id = :u",
+        u=guard.user_id,
+        later=NOW + timedelta(days=30),
+        now=NOW,
+    )
+    return guard
+
+
+async def evaluated_at(h: Harness, guard: LinkGuard):
+    rows = await h.q("SELECT evaluated_at FROM personalization_readiness WHERE user_id = :u", u=guard.user_id)
+    return rows[0]["evaluated_at"]
+
+
+async def test_cf5_un_put_de_ajustes_se_evalua_en_el_siguiente_ciclo_sin_llamar_a_lastfm(h: Harness) -> None:
+    guard = await quiet_user(h)
+    await h.x(
+        "UPDATE personalization_readiness SET next_eval_at = :later, evaluated_at = NULL WHERE user_id = :u",
+        u=guard.user_id,
+        later=NOW + timedelta(hours=6),
+    )
+    reader = h.reader(with_graph=True)
+
+    assert await reader.run_turn() is False
+    assert await evaluated_at(h, guard) is None, "nada vencido: no se evalúa"
+
+    # Lo que hace `PUT settings`: adelantar `next_eval_at` (`personalization_settings._BRING_FORWARD`).
+    await h.x("UPDATE personalization_readiness SET next_eval_at = :now WHERE user_id = :u", u=guard.user_id, now=NOW)
+
+    assert await reader.run_turn() is False  # sin llamadas
+    assert await evaluated_at(h, guard) == NOW
+    assert h.requests == []
+
+
+async def test_cf5_una_semilla_con_error_persistente_no_evalua_en_cada_ciclo(h: Harness) -> None:
+    guard = await quiet_user(h)
+    async with h.owner.begin() as connection:
+        await connection.execute(
+            text(
+                "INSERT INTO personalization_signal (user_id, kind, period, artist_key, title_key, artist_name, "
+                "playcount, seen_pass, normalizer_version) VALUES (:u, 'top_artist', 'overall', 'alpha', '', 'Alpha', "
+                "10, 0, 1)"
+            ),
+            {"u": guard.user_id},
+        )
+    def similar_fails(params: dict[str, str]) -> httpx.Response:
+        if params["method"] == "artist.getSimilar":
+            return httpx.Response(200, json={"error": 16, "message": "x"})
+        return httpx.Response(
+            200, json={"toptags": {"tag": [{"name": "rock", "count": "100"}], "@attr": {"artist": "Alpha"}}}
+        )
+
+    h.responder = similar_fails
+    clock = [NOW]
+    reader = h.reader(with_graph=True, clock=lambda: clock[0])
+
+    evaluations: list[datetime] = []
+    for _ in range(40):  # 400 s con ciclos de 10 s
+        await reader.run_turn()
+        stamp = await evaluated_at(h, guard)
+        if stamp is not None and (not evaluations or stamp != evaluations[-1]):
+            evaluations.append(stamp)
+        clock[0] += timedelta(seconds=10)
+
+    # Sólo evalúan los turnos con llamadas: `similar` en 0, 60 y 180 s, y `tags` una vez. Antes eran 40.
+    assert len(evaluations) <= 4, evaluations
+    assert evaluations[-1] <= NOW + timedelta(seconds=180), "estancada la semilla, ya no hay más evaluaciones"
+    similar_attempts = [stamp for stamp in evaluations if stamp != NOW + timedelta(seconds=10)]
+    gaps = [later - earlier for earlier, later in zip(similar_attempts, similar_attempts[1:])]
+    assert all(gap >= timedelta(seconds=60) for gap in gaps), gaps  # el retroceso espacia los intentos
+    # A los fallos repetidos la semilla deja de esperarse: el barrido inicial se da por hecho.
+    rows = await h.q("SELECT initial_sweep_done_at FROM personalization_readiness WHERE user_id = :u", u=guard.user_id)
+    assert rows[0]["initial_sweep_done_at"] is not None

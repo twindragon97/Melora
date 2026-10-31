@@ -79,9 +79,8 @@ def test_seguido_pesa_tres_y_se_suma_a_los_explicitos() -> None:
     assert artist_weight(counts, use_listening_history=True) == 2 + 1 + 3
 
 
-def test_el_plazo_es_inmediato_hasta_el_barrido_y_de_seis_horas_despues() -> None:
-    assert next_eval_at(NOW, initial_sweep_done=False) == NOW
-    assert next_eval_at(NOW, initial_sweep_done=True) == NOW + EVALUATION_INTERVAL == NOW + timedelta(hours=6)
+def test_el_plazo_es_siempre_de_seis_horas() -> None:
+    assert next_eval_at(NOW) == NOW + EVALUATION_INTERVAL == NOW + timedelta(hours=6)
 
 
 def test_el_barrido_inicial_termina_con_las_semillas_sondeadas() -> None:
@@ -110,8 +109,10 @@ class FakeReadiness:
         self.calls: list[tuple[uuid.UUID, datetime]] = []
         self.error = error
 
-    async def evaluate_if_due(self, user_id: uuid.UUID, now: datetime) -> None:
+    async def evaluate_if_due(self, user_id: uuid.UUID, now: datetime, *, reads_made: bool, stalled_seeds) -> None:  # noqa: ANN001
         self.calls.append((user_id, now))
+        self.reads_made = reads_made
+        self.stalled_seeds = stalled_seeds
         if self.error is not None:
             raise self.error
 

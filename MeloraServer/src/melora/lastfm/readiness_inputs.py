@@ -55,9 +55,11 @@ def merge_artist_counts(
     ]
 
 
-def next_eval_at(now: datetime, *, initial_sweep_done: bool) -> datetime:
-    """DM-12: hasta completar el barrido inicial se evalúa en cada turno; después, cada 6 h."""
-    return now if not initial_sweep_done else now + EVALUATION_INTERVAL
+def next_eval_at(now: datetime) -> datetime:
+    """Siguiente plazo: 6 h. DM-12 (evaluar en cada turno hasta el barrido inicial) lo cumple `evaluate_if_due`
+    con `reads_made`; un `next_eval_at` ya vencido durante el barrido haría que un turno sin llamadas (CF5)
+    evaluara en cada ciclo, y es además lo que distingue el adelanto explícito (`PUT settings`) de lo habitual."""
+    return now + EVALUATION_INTERVAL
 
 
 def published_pair_changed(previous: tuple[str, str], current: tuple[str, str]) -> bool:

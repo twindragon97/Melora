@@ -231,3 +231,72 @@ def test_cf3_la_caida_de_la_base_al_guardar_el_grafo_sigue_subiendo() -> None:
     reader, _, _, _, _ = _graph_reader(graph=graph)
     with pytest.raises(OperationalError):
         _run(reader)
+
+
+# CF5: retroceso por (artista, kind) y semilla estancada --------------------------------------------
+
+
+def _backoff_reader(similar):  # noqa: ANN001, ANN202
+    reader, graph, client, _, _ = _graph_reader(
+        graph=FakeGraph([GraphSeed("a", "Artista A")]), client_kwargs={"similar": similar}, calls_per_turn=1
+    )
+    clock = [NOW]
+    reader._clock = lambda: clock[0]  # noqa: SLF001
+    return reader, graph, client, clock
+
+
+def _similar_call_times(reader, client, clock, *, seconds: int) -> list[int]:  # noqa: ANN001
+    times: list[int] = []
+    for elapsed in range(0, seconds, 30):
+        before = len(client.calls)
+        _run(reader)
+        if any(method == "artist.getSimilar" for method, _ in client.calls[before:]):
+            times.append(elapsed)
+        clock[0] += timedelta(seconds=30)
+    return times
+
+
+def test_cf5_el_aplazamiento_del_grafo_se_duplica_con_cada_fallo_seguido() -> None:
+    boom = LastFmReadError(LastFmReadErrorKind.TRANSIENT, "artist.getSimilar")
+    reader, _, client, clock = _backoff_reader(boom)
+    times = _similar_call_times(reader, client, clock, seconds=1000)
+    assert times == [0, 60, 180, 420, 900]  # huecos de 60, 120, 240 y 480 s
+
+
+def test_cf5_el_aplazamiento_del_grafo_tiene_techo_de_seis_horas() -> None:
+    boom = LastFmReadError(LastFmReadErrorKind.TRANSIENT, "artist.getSimilar")
+    reader, _, _, clock = _backoff_reader(boom)
+    reader._graph_failures[("a", SIMILAR)] = 40  # noqa: SLF001
+    _run(reader)
+    assert reader._graph_deferred[("a", SIMILAR)] == clock[0] + timedelta(hours=6)  # noqa: SLF001
+
+
+def test_cf5_un_exito_limpia_el_retroceso_y_un_29_no_suma() -> None:
+    reader, _, _, _ = _backoff_reader(SIMILAR_BODY)
+    reader._graph_failures[("a", SIMILAR)] = 2  # noqa: SLF001
+    _run(reader)
+    assert ("a", SIMILAR) not in reader._graph_failures  # noqa: SLF001
+    limited = LastFmReadError(LastFmReadErrorKind.RATE_LIMITED, "artist.getSimilar", 29)
+    reader, _, _, _ = _backoff_reader(limited)
+    _run(reader)
+    assert reader._graph_failures == {}  # noqa: SLF001
+
+
+def test_cf5_la_semilla_con_tres_fallos_seguidos_se_declara_estancada() -> None:
+    boom = LastFmReadError(LastFmReadErrorKind.TRANSIENT, "artist.getSimilar")
+    reader, _, client, clock = _backoff_reader(boom)
+    assert reader._stalled_seeds() == frozenset()  # noqa: SLF001
+    _similar_call_times(reader, client, clock, seconds=190)  # fallos en 0, 60 y 180 s
+    assert reader._stalled_seeds() == frozenset({"a"})  # noqa: SLF001
+
+
+def test_cf5_un_dataerror_al_guardar_un_artista_desconocido_aplaza_en_memoria_y_no_sube() -> None:
+    unknown = LastFmReadError(LastFmReadErrorKind.UNKNOWN_ENTITY, "artist.getSimilar", 6)
+    reader, graph, _, _ = _backoff_reader(unknown)
+
+    async def rejected(guard, work, status, rows, *, queried_name, next_due_at):  # noqa: ANN001, ANN202
+        raise DataError("INSERT", {}, Exception("x"))
+
+    graph.record = rejected  # type: ignore[method-assign]
+    assert _run(reader) is True  # no lanza
+    assert ("a", SIMILAR) in reader._graph_deferred  # noqa: SLF001

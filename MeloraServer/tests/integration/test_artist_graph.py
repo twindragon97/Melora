@@ -121,7 +121,10 @@ class GraphHarness(Harness):
             )
         await self.x("UPDATE lastfm_signal_sync SET next_due_at = :d WHERE user_id = :u", u=guard.user_id, d=FAR)
         await self.x(
-            "UPDATE personalization_readiness SET engine_state = :s WHERE user_id = :u", u=guard.user_id, s=state
+            "UPDATE personalization_readiness SET engine_state = :s, next_eval_at = :d WHERE user_id = :u",
+            u=guard.user_id,
+            s=state,
+            d=FAR,  # CF5: una evaluación vencida también reclama turno; aquí sólo se mide el trabajo del grafo
         )
         return guard
 

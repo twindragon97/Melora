@@ -36,7 +36,9 @@ _CLAIM_TURN = text(
     "SELECT link.user_id, link.lastfm_username, link.lastfm_username_key FROM lastfm_link link "
     "JOIN personalization_readiness readiness ON readiness.user_id = link.user_id "
     "WHERE link.status = 'linked' AND (EXISTS (SELECT 1 FROM lastfm_signal_sync sync "
-    "WHERE sync.user_id = link.user_id AND sync.next_due_at <= :now) OR " + GRAPH_WORK_PENDING_SQL + ") "
+    "WHERE sync.user_id = link.user_id AND sync.next_due_at <= :now) OR readiness.next_eval_at <= :now OR "
+    + GRAPH_WORK_PENDING_SQL
+    + ") "
     "ORDER BY readiness.last_turn_at ASC NULLS FIRST, link.user_id "
     "LIMIT 1 FOR UPDATE OF readiness SKIP LOCKED"
 )
