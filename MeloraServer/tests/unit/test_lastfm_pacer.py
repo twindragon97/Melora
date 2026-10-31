@@ -164,3 +164,65 @@ def test_un_29_abre_el_disyuntor_y_baja_la_tasa_en_una_sola_sentencia() -> None:
 
     sql = _RECORD_RATE_LIMIT.text
     assert "rate_limited_until" in sql and "rate_per_second" in sql and "success_streak = 0" in sql
+
+
+async def test_un_permiso_sin_peticion_deja_la_cubeta_igual() -> None:
+    clock = Clock()
+    pacer = LastFmPacer(FakeStore(), SETTINGS, clock)
+    clock.now += 5.0  # interactiva 1,0; fondo 4,0
+    async with pacer.permit(Priority.P1) as grant:
+        assert grant
+        grant.release_unused()
+    async with pacer.permit(Priority.P1) as again:
+        assert again  # la interactiva sigue con su ficha
+    async with pacer.permit(Priority.P1) as fallback:
+        assert fallback  # y ahora cae a la de fondo, que estaba entera
+    # Sin devolver: P1 -> interactiva, P1 -> fondo, quedan 3; con devolución también 3 (la segunda gastó una).
+    tokens = [pacer._core._interactive.tokens, pacer._core._background.tokens]  # noqa: SLF001
+    assert tokens == [pytest.approx(0.0), pytest.approx(3.0)]
+
+
+async def test_la_ficha_vuelve_a_la_cubeta_de_fondo_si_salio_de_alli() -> None:
+    clock = Clock()
+    pacer = LastFmPacer(FakeStore(), SETTINGS, clock)
+    clock.now += 5.0
+    async with pacer.permit(Priority.P2) as grant:  # fondo 4 -> 3
+        assert grant
+        grant.release_unused()
+    assert pacer._core._background.tokens == pytest.approx(4.0)  # noqa: SLF001
+    assert pacer._core._interactive.tokens == pytest.approx(1.0)  # noqa: SLF001
+
+
+async def test_p1_caido_al_fondo_devuelve_a_la_de_fondo() -> None:
+    clock = Clock()
+    pacer = LastFmPacer(FakeStore(), SETTINGS, clock)
+    clock.now += 5.0
+    async with pacer.permit(Priority.P1):
+        pass  # gasta la interactiva (1 -> 0) y no devuelve
+    async with pacer.permit(Priority.P1) as grant:  # cae al fondo: 4 -> 3
+        grant.release_unused()
+    assert pacer._core._background.tokens == pytest.approx(4.0)  # noqa: SLF001
+    assert pacer._core._interactive.tokens == pytest.approx(0.0)  # noqa: SLF001
+
+
+async def test_devolver_no_supera_la_capacidad_ni_se_hace_dos_veces() -> None:
+    clock = Clock()
+    pacer = LastFmPacer(FakeStore(), SETTINGS, clock)
+    clock.now += 10_000.0  # cubetas llenas: 2 y 4
+    async with pacer.permit(Priority.P1) as grant:
+        grant.release_unused()
+        grant.release_unused()
+    assert pacer._core._interactive.tokens == pytest.approx(SETTINGS.interactive_capacity)  # noqa: SLF001
+
+
+async def test_un_permiso_denegado_no_devuelve_nada() -> None:
+    clock = Clock()
+    pacer = LastFmPacer(FakeStore(), SETTINGS, clock)
+    clock.now += 5.0
+    async with pacer.permit(Priority.P2) as granted:
+        assert granted
+        async with pacer.permit(Priority.P2) as denied:
+            assert not denied
+            denied.release_unused()
+        granted.release_unused()
+    assert pacer._core._background.tokens == pytest.approx(4.0)  # noqa: SLF001

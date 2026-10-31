@@ -83,13 +83,14 @@ class LinkPoller:
 
     async def _confirm_with_permit(self, user_id: uuid.UUID) -> str | None:
         """Sin permiso (P0) no se llama a Last.fm y el pendiente sigue vencido para el turno siguiente."""
-        async with self._pacer.permit(Priority.P0) as granted:
-            if not granted:
+        async with self._pacer.permit(Priority.P0) as grant:
+            if not grant:
                 return None
             try:
                 return await self._service.confirm_pending(user_id, None, self._gateway)
             except LastFmNoPendingError:
-                return None  # lo cerró otro camino entre el SELECT y el turno
+                grant.release_unused()  # lo cerró otro camino entre el SELECT y el turno: no hubo petición
+                return None
             except LastFmUnavailableError:
                 logger.warning("lastfm.poll.unavailable user=%s; se reintenta en el siguiente turno", user_id)
                 return None

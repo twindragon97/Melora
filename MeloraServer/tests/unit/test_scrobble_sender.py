@@ -11,7 +11,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from melora.lastfm.gate import GateState, ProbeResult as GateProbeResult, StopReason
-from melora.lastfm.pacer import Priority
+from melora.lastfm.pacer import Grant, LastFmPacer, PacerSettings, Priority, TokenBucket
 from melora.lastfm.scrobble_outbox_store import ClaimedBatch, ClaimedRow
 from melora.lastfm.scrobble_outcome import OutboxState
 from melora.providers.lastfm_client import (
@@ -38,11 +38,12 @@ class FakePacer:
         self.granted = granted
         self.priorities: list[Priority] = []
         self.successes: list[int] = []
+        self.refunds = TokenBucket(100.0, lambda: 0.0)  # sube 1 por cada `release_unused`
 
     @asynccontextmanager
     async def permit(self, priority: Priority):  # noqa: ANN201
         self.priorities.append(priority)
-        yield self.granted
+        yield Grant(self.refunds if self.granted else None)
 
     async def record_successes(self, count: int) -> None:
         self.successes.append(count)
@@ -354,3 +355,111 @@ async def test_bucle_sobrevive_a_una_excepcion_y_para_con_stop() -> None:
 
     await run_scrobble_sender_loop(stop, run_turn=run_turn, idle_seconds=1.0, pause=pause)
     assert turns == 3 and pauses == 3
+
+
+# --- CF4a: no se gastan fichas sin petición, y el cursor sólo avanza con permiso -------------------
+
+
+class SimClock:
+    def __init__(self) -> None:
+        self.now = 1000.0
+
+    def __call__(self) -> float:
+        return self.now
+
+
+class RateStore:
+    async def read_rate(self) -> float:
+        return 1.0
+
+    async def record_successes(self, count: int, settings: PacerSettings) -> None:
+        return None
+
+
+class EmptyLoveStore:
+    """Sin loves en cola: `claim_next` devuelve `None` siempre."""
+
+    async def sweep_stale_sending(self) -> int:
+        return 0
+
+    async def next_user_with_turn(self, after: uuid.UUID | None = None) -> uuid.UUID | None:
+        return None
+
+    async def claim_next(self, user_id: uuid.UUID, *, window: timedelta) -> None:
+        return None
+
+
+class RoundRobinStore(FakeStore):
+    """Todos los usuarios tienen siempre cola; el orden lo da el cursor, como en SQL."""
+
+    def __init__(self, users: list[uuid.UUID]) -> None:
+        super().__init__(_batch())
+        self.users = sorted(users)
+        self.claimed: list[uuid.UUID] = []
+
+    async def next_user_with_turn(self, after: uuid.UUID | None = None) -> uuid.UUID | None:
+        self.next_user_args.append(after)
+        return next((user for user in self.users if after is None or user > after), self.users[0])
+
+    async def claim_batch(self, user_id: uuid.UUID, *, window: timedelta) -> ClaimedBatch | None:
+        self.claimed.append(user_id)
+        return self.batch
+
+
+def _real_pacer_sender(store: FakeStore, client: FakeClient, clock: SimClock) -> tuple[ScrobbleSender, LastFmPacer]:
+    pacer = LastFmPacer(RateStore(), PacerSettings(), clock)
+    sender = _sender(store, FakeGate(), client, pacer, love_store=EmptyLoveStore())  # type: ignore[arg-type]
+    return sender, pacer
+
+
+async def _drive(sender: ScrobbleSender, clock: SimClock, seconds: float) -> None:
+    """Como el bucle real: si el turno no hizo petición, duerme `idle_seconds`."""
+    end = clock.now + seconds
+    while clock.now < end:
+        if not await sender.run_turn():
+            clock.now += sender.idle_seconds
+
+
+async def test_sin_permiso_el_cursor_no_avanza() -> None:
+    store = RoundRobinStore([uuid.UUID(int=1), uuid.UUID(int=2)])
+    sender = _sender(store, FakeGate(), FakeClient(), FakePacer(granted=False))
+    for _ in range(3):
+        await sender.run_turn()
+    assert store.next_user_args == [None, None, None]
+
+
+async def test_con_permiso_pero_sin_trabajo_se_devuelve_la_ficha() -> None:
+    store, client = FakeStore(None), FakeClient()
+    store.next_user_with_turn = lambda after=None: _user_coro()  # type: ignore[method-assign]
+    pacer = FakePacer()
+    sender = _sender(store, FakeGate(), client, pacer)
+    assert await sender.run_turn() is False
+    assert pacer.refunds.tokens == 1.0  # el lote era `None`: ninguna petición
+
+
+async def _user_coro() -> uuid.UUID:
+    return USER
+
+
+async def test_con_scrobbles_y_sin_loves_la_tasa_sostenida_es_la_aprobada() -> None:
+    clock, client = SimClock(), FakeClient()
+    sender, _ = _real_pacer_sender(FakeStore(_batch()), client, clock)
+    await _drive(sender, clock, 1000.0)
+    assert 0.78 <= len(client.calls) / 1000.0 <= 0.81  # D-304: 0,80 de fondo
+
+
+async def test_la_interactiva_no_se_gasta_si_no_hay_loves() -> None:
+    clock = SimClock()
+    sender, pacer = _real_pacer_sender(FakeStore(_batch()), FakeClient(), clock)
+    await _drive(sender, clock, 1000.0)
+    # Sin loves, la interactiva se llena hasta su tope: el permiso de love no la drena en vacío.
+    assert pacer._core._interactive.tokens == pytest.approx(PacerSettings().interactive_capacity)  # noqa: SLF001
+
+
+async def test_dos_usuarios_con_cola_alternan_sin_rachas() -> None:
+    first, second = uuid.UUID(int=1), uuid.UUID(int=2)
+    store, clock = RoundRobinStore([first, second]), SimClock()
+    sender, _ = _real_pacer_sender(store, FakeClient(), clock)
+    await _drive(sender, clock, 300.0)
+    assert len(store.claimed) > 100
+    assert all(a != b for a, b in zip(store.claimed, store.claimed[1:], strict=False))

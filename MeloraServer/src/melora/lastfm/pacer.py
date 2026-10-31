@@ -68,6 +68,10 @@ class TokenBucket:
     def spend(self) -> None:
         self._tokens -= 1.0
 
+    def refund(self) -> None:
+        """Devuelve una ficha sin pasar de la capacidad."""
+        self._tokens = min(self._capacity, self._tokens + 1.0)
+
 
 class PacerCore:
     """Decide, sin esperar, si una petición de cierta clase puede salir ya."""
@@ -77,23 +81,47 @@ class PacerCore:
         self._interactive = TokenBucket(settings.interactive_capacity, clock)
         self._background = TokenBucket(settings.background_capacity, clock)
 
-    def try_acquire(self, priority: Priority, rate: float) -> bool:
+    def acquire(self, priority: Priority, rate: float) -> TokenBucket | None:
+        """Gasta una ficha y dice de qué cubeta salió (para devolverla); `None` si no hay."""
         share = self._settings.interactive_share
         self._interactive.refill(rate * share)
         self._background.refill(rate * (1.0 - share))
         if priority <= Priority.P1:
             # La interactiva primero; si se vacía, cae a la de fondo con el umbral de una ficha.
             if self._interactive.tokens >= 1.0:
-                self._interactive.spend()
-                return True
-            return self._try_background(1.0)
-        return self._try_background(_BACKGROUND_THRESHOLD[priority])
+                return self._spend(self._interactive)
+            return self._spend_background(1.0)
+        return self._spend_background(_BACKGROUND_THRESHOLD[priority])
 
-    def _try_background(self, threshold: float) -> bool:
+    def try_acquire(self, priority: Priority, rate: float) -> bool:
+        return self.acquire(priority, rate) is not None
+
+    @staticmethod
+    def _spend(bucket: TokenBucket) -> TokenBucket:
+        bucket.spend()
+        return bucket
+
+    def _spend_background(self, threshold: float) -> TokenBucket | None:
         if self._background.tokens < threshold:
-            return False
-        self._background.spend()
-        return True
+            return None
+        return self._spend(self._background)
+
+
+class Grant:
+    """Resultado de pedir permiso. Verdadero si se concedió; la ficha se da por gastada salvo `release_unused`."""
+
+    def __init__(self, bucket: TokenBucket | None) -> None:
+        self._bucket = bucket
+        self._granted = bucket is not None
+
+    def __bool__(self) -> bool:
+        return self._granted
+
+    def release_unused(self) -> None:
+        """El cuerpo no hizo ninguna petición: la ficha vuelve a la cubeta de la que salió (una sola vez)."""
+        if self._bucket is not None:
+            self._bucket.refund()
+            self._bucket = None
 
 
 def rate_after_successes(
@@ -126,14 +154,17 @@ class LastFmPacer:
         self._lock = asyncio.Lock()
 
     @asynccontextmanager
-    async def permit(self, priority: Priority) -> AsyncIterator[bool]:
-        """Cede `True` si la petición puede salir (y retiene el cerrojo en el cuerpo); `False` si no."""
+    async def permit(self, priority: Priority) -> AsyncIterator[Grant]:
+        """Cede un `Grant` verdadero si la petición puede salir (y retiene el cerrojo en el cuerpo).
+
+        La ficha se gasta al conceder. Si el cuerpo acaba sin hacer ninguna petición (no había trabajo),
+        debe llamar a `grant.release_unused()`; si no, se pierde presupuesto sin haberlo usado.
+        """
         if self._lock.locked():
-            yield False
+            yield Grant(None)
             return
         async with self._lock:
-            granted = self._core.try_acquire(priority, await self._store.read_rate())
-            yield granted
+            yield Grant(self._core.acquire(priority, await self._store.read_rate()))
 
     async def record_successes(self, count: int) -> None:
         await self._store.record_successes(count, self._settings)
