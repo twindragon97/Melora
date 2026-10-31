@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:melora_client/data/api/lastfm_repository.dart';
+import 'package:melora_client/data/api/personalization_settings_repository.dart';
 import 'package:melora_client/app/layout_resolver.dart';
 import 'package:melora_client/app/theme/melora_shell.dart';
 import 'package:melora_client/app/theme/melora_theme.dart';
@@ -34,6 +35,7 @@ import 'package:melora_client/ui/strings/app_strings.dart';
 import '../support/fake_auth_repository.dart';
 import '../support/fake_handshake_repository.dart';
 import '../support/fake_lastfm_repository.dart';
+import '../support/fake_personalization_settings_repository.dart';
 import '../support/fake_library_saves_repository.dart';
 import '../support/fake_token_store.dart';
 
@@ -51,6 +53,9 @@ Future<ProviderContainer> _signedIn({Role role = Role.owner}) async {
       ),
       downloadTickSchedulerProvider.overrideWithValue((_, _) => () {}),
       lastFmRepositoryProvider.overrideWithValue(FakeLastFmRepository()),
+      personalizationSettingsRepositoryProvider.overrideWithValue(
+        FakePersonalizationSettingsRepository(),
+      ),
       handshakeRepositoryProvider.overrideWithValue(
         FakeHandshakeRepository(alwaysSucceedingHandshakeHandler),
       ),

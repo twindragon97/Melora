@@ -1110,6 +1110,10 @@ abstract final class AppStrings {
       'Hide what you play on this device for 6 hours';
   static String privacyPrivateSessionOnSub(String time) => 'Ends at $time';
   static const String privacyUseHistory = 'Use my history for recommendations';
+  static const String privacyUseHistorySaveFailed =
+      "Couldn't save that setting. It was put back.";
+  static String privacyUseHistoryAnnouncement({required bool isOn}) =>
+      '$privacyUseHistory, ${isOn ? 'on' : 'off'}';
   static const String privacyAdminNotice =
       'Server administrators can see who requested each download.';
   static const String helpLead = 'Version, guides and diagnostics.';

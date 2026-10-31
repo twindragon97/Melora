@@ -17,7 +17,6 @@ enum Preference {
   reducedMotion,
   notifyDownloadFinished,
   notifyServerProblems,
-  useHistoryForRecommendations,
 }
 
 /// Valores iniciales: los del prototipo para las preferencias que conserva.
@@ -26,7 +25,6 @@ const Map<Preference, bool> defaultPreferences = <Preference, bool>{
   Preference.reducedMotion: false,
   Preference.notifyDownloadFinished: true,
   Preference.notifyServerProblems: true,
-  Preference.useHistoryForRecommendations: true,
 };
 
 class PreferencesController extends Notifier<Map<Preference, bool>> {

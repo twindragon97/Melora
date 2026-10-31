@@ -17,6 +17,7 @@ library;
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart' show SemanticsService;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -27,6 +28,7 @@ import '../../app/theme/app_typography.dart';
 import '../../app/theme/melora_shell.dart';
 import '../../domain/session.dart';
 import '../../domain/user.dart';
+import '../../state/personalization_settings_controller.dart';
 import '../../state/preferences_controller.dart';
 import '../../state/private_session_controller.dart';
 import '../../state/session_controller.dart';
@@ -514,11 +516,8 @@ class _PrivacyView extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final Map<Preference, bool> prefs = ref.watch(
-      preferencesControllerProvider,
-    );
-    final PreferencesController preferences = ref.read(
-      preferencesControllerProvider.notifier,
+    final PersonalizationSettingsState personalization = ref.watch(
+      personalizationSettingsControllerProvider,
     );
     // Se observa el estado para repintar; `isActive` compara con el reloj.
     final DateTime? endsAt = ref.watch(privateSessionControllerProvider).endsAt;
@@ -546,9 +545,22 @@ class _PrivacyView extends ConsumerWidget {
             ),
             SettingsRow.toggle(
               label: AppStrings.privacyUseHistory,
-              toggleValue: prefs[Preference.useHistoryForRecommendations]!,
-              onToggleChanged: (_) =>
-                  preferences.toggle(Preference.useHistoryForRecommendations),
+              toggleValue: personalization.useListeningHistory,
+              onToggleChanged: (bool enabled) {
+                // R10: se anuncia sin mover el foco, antes del `await`.
+                unawaited(
+                  SemanticsService.sendAnnouncement(
+                    View.of(context),
+                    AppStrings.privacyUseHistoryAnnouncement(isOn: enabled),
+                    Directionality.of(context),
+                  ),
+                );
+                unawaited(
+                  ref
+                      .read(personalizationSettingsControllerProvider.notifier)
+                      .set(useListeningHistory: enabled),
+                );
+              },
             ),
             const SettingsRow.label(
               label: AppStrings.privacyAdminNotice,
@@ -556,6 +568,14 @@ class _PrivacyView extends ConsumerWidget {
             ),
           ],
         ),
+        // R4: la marca queda hasta la siguiente pulsación; no es sólo un toast.
+        if (personalization.hasWriteFailed)
+          const StatusBanner(
+            color: AppColors.error,
+            icon: Icons.error_outline,
+            title: AppStrings.privacyUseHistorySaveFailed,
+            announce: true,
+          ),
       ],
     );
   }
