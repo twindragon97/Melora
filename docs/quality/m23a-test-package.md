@@ -87,3 +87,14 @@ docker compose -f docker-compose.yml -f docker-compose.dev.yml exec api melora p
 ## Si algo falla
 
 Dime el número del paso y qué ves. Con eso miro el registro y la base yo.
+
+## Ejecutado por el orquestador en el emulador (2026-10-31)
+
+A petición del owner, contra su servidor real, con la app de `c67db549`. Los 8 pasos dieron lo esperado, con estas diferencias:
+
+- **Paso 4:** el «otro aparato» fue borrar los datos de la app y volver a entrar, la alternativa que admite A3.
+- **Paso 6:** el desvincular lo hizo una llamada a la API desde otra sesión, con Home abierto en el emulador. La app de Windows no se usó.
+- **Paso 7:** la autorización en Last.fm la dio el owner en su navegador. Las señales volvieron en unos 2 minutos, y Home cambió sin reiniciar.
+- **Paso 2:** el Me gusta se deshizo después. Tras releer Last.fm siguen 61 amados y *Thunder Power* no está entre ellos.
+
+**Sin ejecutar:** la app de Windows contra este servidor.
