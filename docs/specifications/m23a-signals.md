@@ -298,6 +298,8 @@ Todo presupuesto interno, **no límites de Last.fm**: `lastfm_rate_start` 1,0, `
 
 ## 12. Piezas
 
+**D-304:** S16 y S16i pasan a M23b. P1 y P2 del §15 se deciden con la opción A.
+
 Una por encargo. `server-engineer` implementa con pruebas unitarias; `test-verifier` escribe la integración después. Unitarias = `tests/unit tests/architecture`. Toda mutación se revierte antes de informar, y la prueba se entrega con su rojo pegado.
 
 | Id | Pieza | Quién | Depende de |

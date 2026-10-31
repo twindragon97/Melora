@@ -4696,4 +4696,17 @@ Tras M29 el owner elige **M23**. Inventario y preguntas en `docs/discovery/m23-m
 10. **Espera (P9):** sólo el estado, mismo texto para `insufficient` y `warming`, y «Updated <fecha>» discreto en el mix.
 11. **Canción que no gusta:** sin acción en M23; va a mejoras.
 12. **«Save as playlist» (P5):** en la fila de acciones de la cabecera del mix.
-13. **Medir Last.fm antes de diseñar:** sí, con un script que ejecuta el owner, como en M22. Todavía sin hacer.
+13. **Medir Last.fm antes de diseñar:** sí, con un script que ejecuta el owner, como en M22. Hecho:
+    `docs/research/lastfm-official/mediciones-m23.md`.
+
+### D-304 · M23a: diseño aprobado (2026-10-31, decidida)
+
+El owner aprueba `docs/specifications/m23a-signals.md` y ADR-0035, que pasa a Accepted, con los añadidos del arquitecto: `state = ready` no se publica
+hasta que existan mixes, un vacío sobre datos previos sólo reemplaza a la segunda vez, `max` en vez de suma, y al menos una señal de Last.fm como
+prerrequisito. Acepta también que los scrobbles bajen de 1 a 0,8 req/s por el reparto 20/80. Decide, con la opción recomendada:
+
+1. **Comprobación (P1):** orden de servidor e informe, sin pantallas nuevas. El orquestador ejecuta la orden y el owner compara con su perfil.
+2. **`Use my history` (P2):** apagado sólo deja de contar `listen`. Likes y artistas seguidos siguen contando.
+3. **Recorte:** S16 y S16i, contabilidad D-64 y `purge-data`, pasan a M23b, y deben estar antes de cerrar M23.
+
+Sigue abierto: si la prueba de perfil privado del 2026-10-31 se hizo con la opción activa; su salida fue idéntica a la del perfil normal.

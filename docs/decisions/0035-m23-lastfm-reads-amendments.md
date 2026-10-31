@@ -1,6 +1,6 @@
 # ADR-0035: Lecturas de Last.fm para M23, enmiendas por lo medido
 
-- Status: Proposed
+- Status: Accepted (D-304)
 - Date: 2026-10-31
 - Enmienda: ADR-0014 (§2, §4.1, §4.4, §5, §6.1, §7.4 y abiertos 2-5 y 8), ADR-0012 (§6, §7) y `docs/specifications/integrations/lastfm.md` (§6.2, §6.3, §11.3.C).
 - Origen: `docs/research/lastfm-official/mediciones-m23.md` (R1-R7, medido por el owner el 2026-10-31), `docs/discovery/m23-lastfm-reads.md` §5, y D-303. Lo que no se menciona aquí sigue vigente.
