@@ -7,7 +7,8 @@ antes de empezar. Ningún error cambia `lastfm_link` (§6).
 
 Logs: sólo el usuario de Melora, la señal y los códigos. Nunca el nombre de Last.fm ni lo leído.
 El grafo compartido por artista (S8) se lee con lo que sobra del presupuesto del turno, tras las señales del
-usuario, y por el mismo camino de permiso y errores. El evaluador (S10) no está aquí.
+usuario, y por el mismo camino de permiso y errores. Al acabar el turno se llama al evaluador de readiness (S10), que
+sólo lee la base y decide por su propio `next_eval_at`.
 """
 
 from __future__ import annotations
@@ -100,6 +101,12 @@ class ArtistGraphPort(Protocol):
     ) -> bool: ...
 
 
+class ReadinessPort(Protocol):
+    """Lo que el turno usa del evaluador (`PostgresReadinessEvaluator`): sin llamadas a Last.fm."""
+
+    async def evaluate_if_due(self, user_id: UUID, now: datetime) -> object: ...
+
+
 class SignalReader:
     def __init__(
         self,
@@ -114,8 +121,10 @@ class SignalReader:
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
         jitter: Callable[[], float] = lambda: random.uniform(0.0, MAX_DUE_JITTER_FRACTION),
         graph: ArtistGraphPort | None = None,
+        readiness: ReadinessPort | None = None,
     ) -> None:
         self._graph = graph
+        self._readiness = readiness
         self._graph_deferred: dict[tuple[str, str], datetime] = {}
         self._unknown_streak = 0
         self._turns = turns
@@ -157,7 +166,17 @@ class SignalReader:
             calls += 1
             if outcome is _Outcome.STOP_TURN:
                 break
+        await self._evaluate_readiness(turn)
         return calls > 0
+
+    async def _evaluate_readiness(self, turn: SignalTurn) -> None:
+        """Al final del turno, con lo ya leído (DM-12: en cada turno hasta el barrido inicial, después cada 6 h)."""
+        if self._readiness is None:
+            return
+        try:
+            await self._readiness.evaluate_if_due(turn.guard.user_id, self._clock())
+        except Exception as error:  # noqa: BLE001 - la lectura ya está guardada; se reintenta en el turno siguiente
+            logger.error("signals.readiness_failed user=%s (%s)", turn.guard.user_id, type(error).__name__)
 
     async def _gate_allows_requests(self) -> bool:
         state = await self._gate.state()

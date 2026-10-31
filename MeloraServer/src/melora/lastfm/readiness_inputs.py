@@ -1,0 +1,83 @@
+"""Parte pura del evaluador de readiness (M23a S10, spec m23a-signals §7.2, §7.3, DM-8, DM-12).
+
+Aquí no hay SQL: el almacén (`readiness_store.py`) lee filas y este módulo las une por clave de artista,
+sin doble cuenta, y decide el plazo de la siguiente evaluación. Sólo hay claves normalizadas y recuentos.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+
+from melora.lastfm.readiness_policy import ArtistCounts
+
+#: A14 §4.4: cadencia de evaluación una vez hecho el barrido inicial.
+EVALUATION_INTERVAL = timedelta(hours=6)
+
+
+def union_explicit(
+    loved: Iterable[tuple[str, str]], likes: Iterable[tuple[str, str]]
+) -> set[tuple[str, str]]:
+    """`loved ∪ likes` por `(artist_key, title_key)`: la misma pista en los dos lados cuenta una vez."""
+    return {*loved, *likes}
+
+
+def merge_artist_counts(
+    *,
+    overall: Mapping[str, int],
+    month: Mapping[str, int],
+    recent_30d: Mapping[str, int],
+    local_listens: Mapping[str, int],
+    explicit: Iterable[tuple[str, str]],
+    followed: Iterable[str],
+) -> list[ArtistCounts]:
+    """Un `ArtistCounts` por clave de artista, a partir de cualquiera de las fuentes.
+
+    Last.fm y las escuchas locales van en campos distintos: `artist_weight` toma el `max` (DM-8) y por eso
+    aquí nunca se suman. Los loved y likes ya unidos se cuentan por artista.
+    """
+    explicit_per_artist: dict[str, int] = {}
+    for artist_key, _title_key in explicit:
+        explicit_per_artist[artist_key] = explicit_per_artist.get(artist_key, 0) + 1
+    followed_keys = set(followed)
+    keys = {*overall, *month, *recent_30d, *local_listens, *explicit_per_artist, *followed_keys}
+    return [
+        ArtistCounts(
+            lastfm_overall_playcount=overall.get(key, 0),
+            lastfm_month_playcount=month.get(key, 0),
+            lastfm_recent_plays_30d=recent_30d.get(key, 0),
+            local_listens=local_listens.get(key, 0),
+            explicit_count=explicit_per_artist.get(key, 0),
+            is_followed=key in followed_keys,
+        )
+        for key in sorted(keys)
+    ]
+
+
+def next_eval_at(now: datetime, *, initial_sweep_done: bool) -> datetime:
+    """DM-12: hasta completar el barrido inicial se evalúa en cada turno; después, cada 6 h."""
+    return now if not initial_sweep_done else now + EVALUATION_INTERVAL
+
+
+def published_pair_changed(previous: tuple[str, str], current: tuple[str, str]) -> bool:
+    """`NOTIFY` sólo si cambia lo publicado `(estado, reason_code)`, no el estado del motor (DM-2)."""
+    return previous != current
+
+
+@dataclass(frozen=True, slots=True)
+class SweepFacts:
+    """Lo que hace falta para decidir si el barrido inicial terminó."""
+
+    top_artists_read: bool
+    seeds_total: int
+    seeds_probed: int
+
+
+def initial_sweep_done(facts: SweepFacts) -> bool:
+    """Las semillas disponibles (hasta 10) están sondeadas, o ya no queda ninguna por sondear.
+
+    Con cero semillas sólo vale si los `top_artists` ya se leyeron: antes de eso no hay semillas porque
+    aún no se ha leído nada, no porque no queden.
+    """
+    return facts.top_artists_read and facts.seeds_probed >= facts.seeds_total

@@ -1,0 +1,262 @@
+"""Evaluador de readiness de personalización (M23a S10, spec m23a-signals §7, §8, DM-8, DM-11, DM-12, DM-17).
+
+Una evaluación es una sola transacción: toma `lastfm_link FOR SHARE` y después `personalization_readiness
+FOR UPDATE` (el mismo orden que el borrado, §9, para no cruzarse), lee las entradas del usuario, llama a la
+función pura `evaluate_readiness`, escribe y, si cambió lo **publicado**, emite `NOTIFY`. Todas las
+consultas filtran por `user_id`; las tablas compartidas sólo se leen por clave de artista. No hay llamadas
+a Last.fm. Los registros llevan el usuario de Melora y recuentos, nunca un nombre.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+from collections.abc import Mapping
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from typing import Any
+from uuid import UUID
+
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
+
+from melora.catalog.normalization import normalize_name
+from melora.lastfm.personalization_notify import notify_status_changed
+from melora.lastfm.readiness_inputs import (
+    SweepFacts,
+    initial_sweep_done,
+    merge_artist_counts,
+    next_eval_at,
+    published_pair_changed,
+    union_explicit,
+)
+from melora.lastfm.readiness_policy import ReadinessConfig, ReadinessInputs, ReadinessResult, evaluate_readiness
+
+logger = logging.getLogger(__name__)
+
+#: §7.2: «≥ 5 similares» y «≥ 3 etiquetas» para que una semilla cuente.
+MIN_SIMILAR_ARTISTS = 5
+MIN_ARTIST_TAGS = 3
+LOCAL_WINDOW = timedelta(days=30)
+
+_LOCK_LINK = text("SELECT status FROM lastfm_link WHERE user_id = :user_id FOR SHARE")
+_LOCK_READINESS = text(
+    "SELECT engine_state, published_state, reason_code, below_threshold_evals, initial_sweep_done_at, "
+    "evaluated_at, next_eval_at FROM personalization_readiness WHERE user_id = :user_id FOR UPDATE"
+)
+_SELECT_SETTING = text("SELECT use_listening_history FROM personalization_settings WHERE user_id = :user_id")
+_SELECT_TOP_ARTISTS = text(
+    "SELECT artist_key, period, COALESCE(playcount, 0) AS playcount FROM personalization_signal "
+    "WHERE user_id = :user_id AND kind = 'top_artist'"
+)
+_SELECT_RECENT_ARTISTS = text(
+    "SELECT artist_key, COALESCE(playcount, 0) AS playcount FROM personalization_signal "
+    "WHERE user_id = :user_id AND kind = 'recent_artist'"
+)
+_SELECT_LOVED = text(
+    "SELECT artist_key, title_key FROM personalization_signal WHERE user_id = :user_id AND kind = 'loved'"
+)
+_SELECT_HAS_SIGNAL = text("SELECT EXISTS (SELECT 1 FROM personalization_signal WHERE user_id = :user_id)")
+_SELECT_RECENT_TOTAL = text(
+    "SELECT observed_total FROM lastfm_signal_sync WHERE user_id = :user_id AND signal = 'recent'"
+)
+_SELECT_TOP_ARTISTS_READ = text(
+    "SELECT count(*) FROM lastfm_signal_sync WHERE user_id = :user_id AND signal LIKE 'top_artists_%' "
+    "AND (last_success_at IS NOT NULL OR last_outcome = 'empty')"
+)
+_SELECT_LIKES = text(
+    "SELECT artist.name_normalized AS artist_key, track.title_normalized AS title_key FROM track_like "
+    "JOIN track ON track.id = track_like.track_id JOIN artist ON artist.id = track.primary_artist_id "
+    "WHERE track_like.user_id = :user_id"
+)
+_SELECT_FOLLOWED = text(
+    "SELECT artist.name_normalized AS artist_key FROM followed_artist "
+    "JOIN artist ON artist.id = followed_artist.artist_id WHERE followed_artist.user_id = :user_id"
+)
+_SELECT_FOLLOWED_EXTERNAL = text("SELECT name FROM followed_external_artist WHERE user_id = :user_id")
+_SELECT_LOCAL_LISTENS = text(
+    "SELECT artist.name_normalized AS artist_key, count(*) AS listens FROM listen "
+    "JOIN track ON track.id = listen.track_id JOIN artist ON artist.id = track.primary_artist_id "
+    "WHERE listen.user_id = :user_id GROUP BY artist.name_normalized"
+)
+_SELECT_LOCAL_30D = text(
+    "SELECT count(*) FROM listen WHERE user_id = :user_id AND started_at >= :since"
+)
+# Las mismas semillas que lee el grafo (S8: top por `playcount` máximo, desempate por clave), pero siempre
+# las 10 de las fracciones de §7.2, no las 25 de `warming`.
+_SELECT_SEEDS = text(
+    "SELECT seed.artist_key, (cache.similar_status IS NOT NULL AND cache.tags_status IS NOT NULL) AS is_probed, "
+    "COALESCE(cache.similar_status = 'ok' AND (SELECT count(*) FROM lastfm_similar_artist sim "
+    "WHERE sim.artist_key = seed.artist_key) >= :min_similar, false) AS has_enough_similar, "
+    "COALESCE(cache.tags_status = 'ok' AND (SELECT count(*) FROM lastfm_artist_tag tag "
+    "WHERE tag.artist_key = seed.artist_key) >= :min_tags, false) AS has_enough_tags "
+    "FROM (SELECT artist_key FROM personalization_signal WHERE user_id = :user_id AND kind = 'top_artist' "
+    "GROUP BY artist_key ORDER BY max(COALESCE(playcount, 0)) DESC, artist_key LIMIT :seed_count) seed "
+    "LEFT JOIN lastfm_artist_cache cache ON cache.artist_key = seed.artist_key"
+)
+_TOUCH_SEEDS = text("UPDATE lastfm_artist_cache SET last_used_at = :now WHERE artist_key = ANY(:keys)")
+_WRITE_READINESS = text(
+    "UPDATE personalization_readiness SET engine_state = :engine_state, published_state = :published_state, "
+    "reason_code = :reason_code, coverage = :coverage, dimensions = CAST(:dimensions AS jsonb), "
+    "below_threshold_evals = :below_evals, "
+    "initial_sweep_done_at = COALESCE(initial_sweep_done_at, CASE WHEN :sweep_done THEN CAST(:now AS timestamptz) END), "
+    "evaluated_at = :now, next_eval_at = :next_eval_at WHERE user_id = :user_id"
+)
+
+
+@dataclass(frozen=True, slots=True)
+class _Seeds:
+    keys: list[str]
+    probed: int
+    with_similars: int
+    with_tags: int
+
+
+class PostgresReadinessEvaluator:
+    def __init__(self, engine: AsyncEngine, config: ReadinessConfig = ReadinessConfig()) -> None:
+        self._engine = engine
+        self._config = config
+
+    async def evaluate_if_due(self, user_id: UUID, now: datetime) -> ReadinessResult | None:
+        return await self.evaluate(user_id, now, force=False)
+
+    async def evaluate(self, user_id: UUID, now: datetime, *, force: bool = True) -> ReadinessResult | None:
+        """Evalúa y guarda. `None`: sin vínculo `linked`, sin fila, o no vencida (y sin `force`)."""
+        async with self._engine.begin() as connection:
+            link_status = (await connection.execute(_LOCK_LINK, {"user_id": user_id})).scalar_one_or_none()
+            if link_status != "linked":
+                return None  # auth_error conserva lo publicado (§6); sin vínculo no hay fila que recrear
+            row = (await connection.execute(_LOCK_READINESS, {"user_id": user_id})).mappings().first()
+            if row is None or (not force and row["next_eval_at"] > now):
+                return None
+            seeds = await self._read_seeds(connection, user_id)
+            inputs = await self._read_inputs(connection, user_id, now, seeds, row)
+            result = evaluate_readiness(inputs, self._config)
+            sweep_done = row["initial_sweep_done_at"] is not None or initial_sweep_done(
+                await self._sweep_facts(connection, user_id, seeds)
+            )
+            await self._write(connection, user_id, now, result, seeds, sweep_done)
+            published = (result.published_state, result.reason_code)
+            if published_pair_changed((row["published_state"], row["reason_code"]), published):
+                await notify_status_changed(connection, user_id, *published)
+        logger.info(
+            "readiness.evaluated user=%s engine=%s published=%s reason=%s artists=%d seeds=%d",
+            user_id,
+            result.engine_state,
+            result.published_state,
+            result.reason_code,
+            len(inputs.artists),
+            len(seeds.keys),
+        )
+        return result
+
+    async def _read_seeds(self, connection: AsyncConnection, user_id: UUID) -> _Seeds:
+        rows = (
+            await connection.execute(
+                _SELECT_SEEDS,
+                {
+                    "user_id": user_id,
+                    "min_similar": MIN_SIMILAR_ARTISTS,
+                    "min_tags": MIN_ARTIST_TAGS,
+                    "seed_count": self._config.seed_probe_count,
+                },
+            )
+        ).mappings().all()
+        return _Seeds(
+            [row["artist_key"] for row in rows],
+            sum(1 for row in rows if row["is_probed"]),
+            sum(1 for row in rows if row["has_enough_similar"]),
+            sum(1 for row in rows if row["has_enough_tags"]),
+        )
+
+    async def _sweep_facts(self, connection: AsyncConnection, user_id: UUID, seeds: _Seeds) -> SweepFacts:
+        top_artist_signals_read = (await connection.execute(_SELECT_TOP_ARTISTS_READ, {"user_id": user_id})).scalar_one()
+        return SweepFacts(top_artist_signals_read >= 2, len(seeds.keys), seeds.probed)
+
+    async def _read_inputs(
+        self, connection: AsyncConnection, user_id: UUID, now: datetime, seeds: _Seeds, readiness_row: Mapping[str, Any]
+    ) -> ReadinessInputs:
+        params = {"user_id": user_id}
+        use_history = (await connection.execute(_SELECT_SETTING, params)).scalar_one_or_none()
+        use_history = True if use_history is None else use_history
+        overall: dict[str, int] = {}
+        month: dict[str, int] = {}
+        for row in (await connection.execute(_SELECT_TOP_ARTISTS, params)).mappings():
+            target = month if row["period"] == "1month" else overall
+            target[row["artist_key"]] = max(target.get(row["artist_key"], 0), row["playcount"])
+        recent = {
+            row["artist_key"]: row["playcount"]
+            for row in (await connection.execute(_SELECT_RECENT_ARTISTS, params)).mappings()
+        }
+        loved = [(row["artist_key"], row["title_key"]) for row in (await connection.execute(_SELECT_LOVED, params)).mappings()]
+        likes = [(row["artist_key"], row["title_key"]) for row in (await connection.execute(_SELECT_LIKES, params)).mappings()]
+        explicit = union_explicit(loved, likes)
+        followed = {row["artist_key"] for row in (await connection.execute(_SELECT_FOLLOWED, params)).mappings()}
+        followed.update(
+            normalize_name(row["name"]) for row in (await connection.execute(_SELECT_FOLLOWED_EXTERNAL, params)).mappings()
+        )
+        local_listens: dict[str, int] = {}
+        local_30d = 0
+        if use_history:  # apagado: `listen` ni se lee (D-304.2); la función también lo ignora
+            local_listens = {
+                row["artist_key"]: row["listens"]
+                for row in (await connection.execute(_SELECT_LOCAL_LISTENS, params)).mappings()
+            }
+            local_30d = (await connection.execute(_SELECT_LOCAL_30D, {**params, "since": now - LOCAL_WINDOW})).scalar_one()
+        recent_total = (await connection.execute(_SELECT_RECENT_TOTAL, params)).scalar_one_or_none()
+        has_signal = (await connection.execute(_SELECT_HAS_SIGNAL, params)).scalar_one()
+        return ReadinessInputs(
+            is_linked=True,
+            has_lastfm_signal=has_signal,
+            use_listening_history=use_history,
+            artists=merge_artist_counts(
+                overall=overall,
+                month=month,
+                recent_30d=recent,
+                local_listens=local_listens,
+                explicit=explicit,
+                followed=followed,
+            ),
+            explicit_items=len(explicit),
+            lastfm_recent_total=recent_total if recent_total is not None else sum(recent.values()),
+            local_listens_30d=local_30d,
+            seeds_with_enough_similars=seeds.with_similars,
+            seeds_with_enough_tags=seeds.with_tags,
+            distinct_seed_artists=len(seeds.keys),
+            previous_engine_state=None if readiness_row["evaluated_at"] is None else readiness_row["engine_state"],
+            previous_below_threshold_evals=readiness_row["below_threshold_evals"],
+        )
+
+    async def _write(
+        self,
+        connection: AsyncConnection,
+        user_id: UUID,
+        now: datetime,
+        result: ReadinessResult,
+        seeds: _Seeds,
+        sweep_done: bool,
+    ) -> None:
+        dimensions = {
+            "dimensions": {
+                item.name: {"observed": item.observed, "target": item.target, "score": item.score, "weight": item.weight}
+                for item in result.dimensions
+            },
+            "failed_prerequisites": list(result.failed_prerequisites),
+        }
+        await connection.execute(
+            _WRITE_READINESS,
+            {
+                "user_id": user_id,
+                "engine_state": result.engine_state,
+                "published_state": result.published_state,
+                "reason_code": result.reason_code,
+                "coverage": result.coverage,
+                "dimensions": json.dumps(dimensions),
+                "below_evals": result.below_threshold_evals,
+                "sweep_done": sweep_done,
+                "now": now,
+                "next_eval_at": next_eval_at(now, initial_sweep_done=sweep_done),
+            },
+        )
+        if seeds.keys:
+            await connection.execute(_TOUCH_SEEDS, {"now": now, "keys": seeds.keys})
