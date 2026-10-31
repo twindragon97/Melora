@@ -4699,6 +4699,12 @@ Tras M29 el owner elige **M23**. Inventario y preguntas en `docs/discovery/m23-m
 13. **Medir Last.fm antes de diseñar:** sí, con un script que ejecuta el owner, como en M22. Hecho:
     `docs/research/lastfm-official/mediciones-m23.md`.
 
+### D-305 · M23a APROBADO (2026-11-01, decidida)
+
+El owner da su **APROBADO** a M23a tras la prueba de los 8 pasos sobre su servidor real, ejecutada por el orquestador en el emulador a
+petición suya (`docs/quality/m23a-test-package.md`). La autorización de Last.fm la dio el owner. La app de Windows no se probó contra
+este servidor. Sigue M23b, con S16 y las decisiones de `docs/improvements.md` §43.
+
 ### D-304 · M23a: diseño aprobado (2026-10-31, decidida)
 
 El owner aprueba `docs/specifications/m23a-signals.md` y ADR-0035, que pasa a Accepted, con los añadidos del arquitecto: `state = ready` no se publica
