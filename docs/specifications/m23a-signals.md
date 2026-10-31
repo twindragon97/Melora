@@ -300,6 +300,12 @@ Todo presupuesto interno, **no límites de Last.fm**: `lastfm_rate_start` 1,0, `
 
 **D-304:** S16 y S16i pasan a M23b. P1 y P2 del §15 se deciden con la opción A.
 
+**S0 hecho, medido en `mediciones-m23.md` R8. Manda sobre el resto de esta spec:**
+- **DM-5 se resuelve con POST:** POST sin firma ni `sk` funciona, así que las lecturas van por POST y **desaparece el cambio de registros del §5.2**.
+- **DM-19 confirmado:** `autocorrect=1` en `artist.*` corrige; con 0, un nombre mal escrito da vacío sin error.
+- **Parsers:** el artista anidado es `{url,name,mbid}` o `{mbid,#text}` según el método, `streamable` es cadena u objeto, los números llegan como cadena y `count` como entero. `artist.getTopTags` ignora `limit`. Sin objeto suelto en lo medido, pero el parser acepta los dos.
+- **Perfil privado:** sigue `[A MEDIR]`, con el comportamiento seguro de DM-7.
+
 Una por encargo. `server-engineer` implementa con pruebas unitarias; `test-verifier` escribe la integración después. Unitarias = `tests/unit tests/architecture`. Toda mutación se revierte antes de informar, y la prueba se entrega con su rojo pegado.
 
 | Id | Pieza | Quién | Depende de |

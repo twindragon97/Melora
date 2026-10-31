@@ -84,6 +84,40 @@ El código HTTP no basta: hay que leer `error` en el cuerpo, y `user.getTopTags`
 
 Sin `cache-control`, `expires`, `age`, `etag`, `last-modified` ni `retry-after` en ningún método. La caché la decide Melora, dentro de los términos.
 
+## R8 · Formas, `from`, `autocorrect`, objeto suelto y POST sin firma
+
+**Formas (claves y tipos, sin valores).** Casi todo número llega como cadena numérica; `artist.getTopTags.count` es el único entero visto.
+
+```text
+user.getTopArtists   topartists.artist[]: streamable, image[]{size,#text}, mbid, url, playcount, @attr{rank}, name
+                     topartists.@attr: user, totalPages, page, total, perPage
+user.getTopTracks    toptracks.track[]: streamable{fulltrack,#text}, mbid, name, image[], artist{url,name,mbid}, url, duration, @attr{rank}, playcount
+                     toptracks.@attr: user, totalPages, page, perPage, total
+user.getRecentTracks recenttracks.track[]: artist{mbid,#text}, streamable, image[], mbid, album{mbid,#text}, name, url, date{uts,#text}
+                     recenttracks.@attr: user, totalPages, page, total, perPage
+user.getLovedTracks  lovedtracks.track[]: artist{url,name,mbid}, date{uts,#text}, mbid, url, name, image[], streamable{fulltrack,#text}
+                     lovedtracks.@attr: user, totalPages, page, total, perPage
+artist.getSimilar    similarartists.artist[]: name, mbid, match, url, image[], streamable
+                     similarartists.@attr: artist
+artist.getTopTags    toptags.tag[]: count(int), name, url
+                     toptags.@attr: artist
+```
+
+- **El artista cambia de forma según el método:** `{url,name,mbid}` en `getTopTracks` y `getLovedTracks`, `{mbid,#text}` en `getRecentTracks`.
+- **`streamable` también:** cadena en artistas y `getRecentTracks`, objeto en `getTopTracks` y `getLovedTracks`.
+- **`artist.getTopTags` ignoró `limit=5`:** devolvió 10.
+- `user.getRecentTracks` con `from` de hace 30 días y `limit=200`: 21 de 21, y el primero no era `nowplaying`. Con una pista sonando no está medido.
+- **`autocorrect`, con `led zepelin`:**
+
+| Método | `autocorrect=1` | `autocorrect=0` |
+|---|---|---|
+| `artist.getSimilar` | n=5, `@attr.artist` = `Led Zeppelin` | n=0, `Led Zepelin` |
+| `artist.getTopTags` | n=10, `Led Zeppelin` | n=0, `Led Zepelin` |
+
+  HTTP 200 sin error en los cuatro. Con `autocorrect=0`, un nombre mal escrito da un vacío que no se distingue de un artista sin datos.
+- **Objeto suelto:** con `limit=1`, `artist.getTopTags` y `user.getLovedTracks` devuelven **lista**. Lo que documentan otros proyectos no se vio aquí; el parser debe seguir aceptando los dos.
+- **POST sin firma ni `sk`:** `artist.getSimilar` da HTTP 200, n=5. **Decide DM-5:** las lecturas pueden ir por POST, con la clave fuera de la URL.
+
 ## Sin medir
 
 - Qué devuelve una lectura `user.*` con el perfil privado.
