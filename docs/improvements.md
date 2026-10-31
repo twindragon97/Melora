@@ -1671,3 +1671,8 @@ También, de M22: tope de `pending` por usuario en `scrobble_outbox`.
 
 Fuera de M23: el mix sólo se reproduce, se descarga o se guarda. Spotify separa ocultar en esa lista, apartar 30 días y excluir la lista del
 perfil de gustos (`docs/discovery/m23-spotify-mixes.md`). Exige guardar la señal por usuario y que el motor la respete.
+
+## 42. Bug: una canción recién descargada no suena hasta volver a entrar en el disco (owner, 2026-10-30)
+
+**Hacer después de M23.** Visto por el owner, sin investigar ni reproducir, y sin plataforma anotada. Al dar a play a una canción justo después
+de descargarla, no suena. Si sale del disco al menú del artista, vuelve a entrar y le da a esa canción, ya suena.
