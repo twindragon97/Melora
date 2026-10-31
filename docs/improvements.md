@@ -1675,6 +1675,8 @@ perfil de gustos (`docs/discovery/m23-spotify-mixes.md`). Exige guardar la seña
 ## 43. Restos de M23a (señales, 2026-10-31)
 
 - **Decidir antes de que M23b consuma el grafo:** una variante de un nombre que normaliza a la misma clave, con lectura `ok`, fija nombre y filas para todos mientras la clave no tenga otro `ok`; y `autocorrect` puede llevarla a otro artista. Sin exposición de datos, y hoy readiness sólo cuenta filas. Sin medir que Last.fm conteste `ok` a esas variantes. Para el `autocorrect`, adoptar `@attr.artist` sólo si normaliza a la clave de la semilla (toca DM-19).
+- **Una mentira autoconsistente de Last.fm aún puede borrar loved:** un `total` pequeño que cuadre con lo devuelto es indistinguible de un `unlove` masivo real. Se recupera en el barrido siguiente, a 7 días. Cerrarlo pediría acotar el borrado frente a lo ya guardado, decisión de producto.
+- **Barrido de loved que no cierra:** si la última página sólo trae filas descartadas, da `MALFORMED` y se reintenta esa página. 4 o más descartadas en una página cierran ahí en cada pasada. Sin pérdida de datos, y exigen filas realmente hostiles. Hasta 3 descartadas por página se aceptan, con daño acotado.
 - **`_is_data_error` admite `TypeError` y `ValueError`:** un defecto al codificar un parámetro se registra como dato rechazado en vez de subir. Queda visible en `logger.error`.
 - **PUT tardío del interruptor:** si el servidor aplica el PUT después de la relectura de conciliación, la app enseña el valor anterior con aviso hasta la siguiente apertura. Sin medir, y requiere agotar el plazo del cliente.
 

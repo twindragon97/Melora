@@ -6,7 +6,10 @@ Base del diff: `6a0f777f`. Regla: `.claude/rules/milestone-gates.md`. Hallazgos 
 
 | # | Alcance | Revisión | Auditoría | Arreglos |
 |---|---|---|---|---|
-| 1 | S0 a S15, C1, C2 (`f0af4702`) | **FAIL** en las tres partes | PASS con un medio | Ver abajo |
+| 1 | S0 a S15, C1, C2 (`f0af4702`) | **FAIL** en las tres partes | PASS con un medio | CF1 a CF9, C3, C4 |
+| 2 | Esos arreglos (`f1ee7c97`, `37dbdc7e`) | Servidor PASS con un medio; cliente **FAIL** | **FAIL** por un medio, regresión de CF6 | CF10, CF11, CF12, C5 |
+| 3 | Esos arreglos (`378859df`, `a9bdc663`) | **FAIL**, dos medios; uno, regresión de CF12 | PASS | CF13, C6 |
+| 4 | Esos arreglos (`c5fa4327`, `d0ce046b`) | PASS | PASS | Restos en `improvements.md` §43 |
 
 ## Arreglos decididos, en este orden
 
