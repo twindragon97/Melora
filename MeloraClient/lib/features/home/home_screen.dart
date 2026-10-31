@@ -10,10 +10,11 @@
 ///   played". Una tarjeta explica qué se habilita y ofrece conectar Last.fm.
 /// - **Calentando** (`D-49`): vinculado pero sin datos suficientes. Se dice, y
 ///   **no se fabrica ningún mix de relleno**.
-/// - **Listo**: la Home completa del diseño.
+/// - **Listo**: la Home del diseño, pero hoy sin mixes ni recomendaciones: el
+///   servidor aún no los genera.
 ///
 /// Mixes y recomendaciones salen de `personalizedMixesProvider` y
-/// `recommendationsProvider`, que ya vienen vacíos en los dos primeros casos.
+/// `recommendationsProvider`, que por ahora vienen vacíos en los tres casos.
 /// Esta pantalla no vuelve a decidir si hay personalización.
 library;
 

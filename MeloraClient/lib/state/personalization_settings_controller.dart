@@ -49,6 +49,11 @@ class PersonalizationSettingsController
   int _readSequence = 0;
 
   bool _isReading = false;
+  bool _isWriting = false;
+
+  /// Último valor pulsado que aún no ha salido; `null` si no hay ninguno.
+  bool? _pendingValue;
+  int _writeFlights = 0;
 
   /// Último valor que el servidor dijo; a él se vuelve si una escritura falla.
   /// `null` mientras no haya dicho ninguno: nunca se inventa.
@@ -60,6 +65,9 @@ class PersonalizationSettingsController
     _writeSequence = 0;
     _readSequence = 0;
     _isReading = false;
+    _isWriting = false;
+    _pendingValue = null;
+    _writeFlights = 0;
     _confirmed = null;
     final String? userId = ref.watch(
       sessionControllerProvider.select((SessionState s) => s.user?.id),
@@ -92,6 +100,8 @@ class PersonalizationSettingsController
     }
     final int generation = _generation;
     final int writeAtLaunch = _writeSequence;
+    final int flightsAtLaunch = _writeFlights;
+    final bool wasWritingAtLaunch = _isWriting;
     final int read = ++_readSequence;
     _isReading = true;
     if (state.hasReadFailed) {
@@ -107,6 +117,11 @@ class PersonalizationSettingsController
       return;
     }
     _isReading = false;
+    // Una lectura cruzada con una escritura puede traer el valor de antes de
+    // ella: no es más nueva que lo confirmado, se descarta entera.
+    if (wasWritingAtLaunch || flightsAtLaunch != _writeFlights) {
+      return;
+    }
     if (result is! PersonalizationSettingsSuccess) {
       if (_confirmed == null) {
         state = const PersonalizationSettingsState(hasReadFailed: true);
@@ -124,6 +139,10 @@ class PersonalizationSettingsController
   }
 
   /// Pone el valor al instante y lo guarda; si falla, lo deshace con aviso.
+  ///
+  /// Un PUT en vuelo y, como mucho, un valor pendiente (el último pulsado).
+  /// Así el servidor acaba con la última pulsación aunque las respuestas
+  /// lleguen en otro orden: nunca hay dos escrituras que puedan cruzarse.
   Future<void> set({required bool useListeningHistory}) async {
     final String? baseUrl = _baseUrl;
     final String? userId = _userId;
@@ -131,37 +150,63 @@ class PersonalizationSettingsController
     if (baseUrl == null || userId == null || _confirmed == null) {
       return;
     }
+    _writeSequence++;
+    state = PersonalizationSettingsState(
+      useListeningHistory: useListeningHistory,
+    );
+    _pendingValue = useListeningHistory;
+    if (_isWriting) {
+      return;
+    }
+    await _flushPending(baseUrl: baseUrl, userId: userId);
+  }
+
+  Future<void> _flushPending({
+    required String baseUrl,
+    required String userId,
+  }) async {
     final int generation = _generation;
-    final int write = ++_writeSequence;
-    state = PersonalizationSettingsState(
-      useListeningHistory: useListeningHistory,
-    );
-    final PersonalizationSettingsResult result = await _repository.write(
-      baseUrl: baseUrl,
-      useListeningHistory: useListeningHistory,
-    );
-    if (!_isCurrent(generation, userId)) {
-      return;
-    }
-    if (result is PersonalizationSettingsSuccess) {
-      _confirmed = result.useListeningHistory;
-      if (write == _writeSequence) {
-        state = PersonalizationSettingsState(
-          useListeningHistory: result.useListeningHistory,
-        );
+    _isWriting = true;
+    while (_pendingValue != null) {
+      final bool value = _pendingValue!;
+      _pendingValue = null;
+      if (value == _confirmed) {
+        continue;
       }
-      return;
+      // Cuenta el comienzo y el final de cada vuelo: una lectura que se cruzó
+      // con él pudo salir antes de que el servidor guardara el valor.
+      _writeFlights++;
+      final PersonalizationSettingsResult result = await _repository.write(
+        baseUrl: baseUrl,
+        useListeningHistory: value,
+      );
+      // No se toca `_isWriting`: `build()` ya lo reinició para la nueva sesión.
+      if (!_isCurrent(generation, userId)) {
+        return;
+      }
+      _writeFlights++;
+      if (result is PersonalizationSettingsSuccess) {
+        _confirmed = result.useListeningHistory;
+        if (_pendingValue == null) {
+          state = PersonalizationSettingsState(
+            useListeningHistory: result.useListeningHistory,
+          );
+        }
+        continue;
+      }
+      // Con otra pulsación pendiente, ésta ya la sustituye: no hay nada que
+      // deshacer. Si no, se vuelve al último valor que el servidor confirmó.
+      if (_pendingValue == null) {
+        state = PersonalizationSettingsState(
+          useListeningHistory: _confirmed,
+          hasWriteFailed: true,
+        );
+        ref
+            .read(toastControllerProvider.notifier)
+            .show(AppStrings.privacyUseHistorySaveFailed);
+      }
     }
-    if (write != _writeSequence) {
-      return;
-    }
-    state = PersonalizationSettingsState(
-      useListeningHistory: _confirmed,
-      hasWriteFailed: true,
-    );
-    ref
-        .read(toastControllerProvider.notifier)
-        .show(AppStrings.privacyUseHistorySaveFailed);
+    _isWriting = false;
   }
 }
 

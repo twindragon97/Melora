@@ -490,9 +490,9 @@ class LastFmController extends Notifier<LastFmStatus> {
     }
   }
 
-  /// Fuerza la disponibilidad de señales (`D-49`). El valor real lo aportará
-  /// el historial de escucha (M22); hasta entonces sólo lo usan pruebas y
-  /// capturas.
+  /// Fuerza la disponibilidad de señales (`D-49`). El valor real lo trae el
+  /// servidor al leer el estado de personalización; esto sólo lo usan pruebas
+  /// y capturas.
   @visibleForTesting
   void setReadiness(PersonalizationReadiness readiness) {
     state = state.copyWith(readiness: readiness);
@@ -529,12 +529,10 @@ lastFmControllerProvider = NotifierProvider<LastFmController, LastFmStatus>(
 /// del usuario; un `ready` de un servidor futuro no debe pintar maqueta como si
 /// fuera real. Cuando existan mixes reales vendrán de otra fuente.
 ///
-/// Usa `ref.read`, no `ref.watch`, a propósito: como un cálculo real de
-/// mixes sería costoso y no reactivo a cada frame, este provider solo se
-/// recalcula cuando algo lo invalida explícitamente con `ref.invalidate`
-/// (`D-15`), nunca porque `lastFmControllerProvider` haya cambiado de
-/// valor por sí solo. Esa es la pieza que hace observable la invalidación
-/// selectiva en los tests.
+/// Hoy no lee ningún otro provider, así que sólo se recalcula cuando algo lo
+/// invalida explícitamente con `ref.invalidate` (`D-15`). Cuando haya mixes
+/// reales, esa invalidación selectiva seguirá siendo la forma de refrescarlo,
+/// no un `ref.watch` sobre `lastFmControllerProvider`.
 final Provider<List<Mix>> personalizedMixesProvider = Provider<List<Mix>>(
   (Ref ref) => const <Mix>[],
 );

@@ -26,6 +26,8 @@ class _PendingRequest {
 
   bool get isPut => options.method == 'PUT';
 
+  bool get isAnswered => reply.isCompleted;
+
   Object? get sentBody => options.data;
 
   void ok({required bool value}) =>
@@ -282,32 +284,112 @@ void main() {
     });
   });
 
-  group('dos pulsaciones rápidas', () {
-    test('gana la última aunque la primera conteste después', () async {
-      await loaded(serverValue: true);
-
-      unawaited(controller().set(useListeningHistory: false));
-      unawaited(controller().set(useListeningHistory: true));
-      await _settle();
-      expect(adapter.requests, hasLength(2));
-
-      adapter.requests[1].ok(value: true);
-      await _settle();
-      adapter.requests[0].ok(value: false);
-      await _settle();
-
-      expect(state().useListeningHistory, isTrue);
-    });
+  group('escrituras en serie (M23a C3)', () {
+    /// Servidor simulado: guarda lo que se le confirma, en el orden en que
+    /// se le contesta. Contesta cada ronda al revés (la más nueva primero) y,
+    /// si [failFirstAnswered], la primera que contesta falla. Sigue hasta que
+    /// no queda nada sin contestar.
+    Future<bool> answerInReverse({
+      required bool initialServer,
+      bool failFirstAnswered = false,
+    }) async {
+      bool server = initialServer;
+      bool failNext = failFirstAnswered;
+      for (int round = 0; round < 10; round++) {
+        final List<_PendingRequest> open = adapter.requests
+            .where((_PendingRequest r) => r.isPut && !r.isAnswered)
+            .toList()
+            .reversed
+            .toList();
+        if (open.isEmpty) {
+          break;
+        }
+        for (final _PendingRequest request in open) {
+          if (failNext) {
+            failNext = false;
+            request.unprocessable();
+          } else {
+            final bool sent =
+                (request.sentBody!
+                        as Map<String, dynamic>)['use_listening_history']
+                    as bool;
+            server = sent;
+            request.ok(value: sent);
+          }
+        }
+        await _settle();
+      }
+      return server;
+    }
 
     test(
-      'la primera falla tarde: no deshace lo que pidió la segunda',
+      'respuestas cruzadas: la interfaz y el servidor acaban iguales',
       () async {
         await loaded(serverValue: true);
 
         unawaited(controller().set(useListeningHistory: false));
         unawaited(controller().set(useListeningHistory: true));
         await _settle();
+        final bool server = await answerInReverse(
+          initialServer: true,
+          failFirstAnswered: true,
+        );
+
+        expect(state().useListeningHistory, server);
+      },
+    );
+
+    test(
+      'llegada desordenada: el servidor guarda la última pulsación',
+      () async {
+        await loaded(serverValue: true);
+
+        unawaited(controller().set(useListeningHistory: false));
+        unawaited(controller().set(useListeningHistory: true));
+        await _settle();
+        final bool server = await answerInReverse(initialServer: true);
+
+        expect(server, isTrue);
+        expect(state().useListeningHistory, isTrue);
+      },
+    );
+
+    test(
+      'la segunda pulsación espera a la primera y sale con su valor',
+      () async {
+        await loaded(serverValue: true);
+
+        unawaited(controller().set(useListeningHistory: false));
+        unawaited(controller().set(useListeningHistory: true));
+        await _settle();
+        expect(adapter.requests, hasLength(1), reason: 'un solo vuelo');
+        expect(
+          state().useListeningHistory,
+          isTrue,
+          reason: 'responde al instante',
+        );
+
+        adapter.requests[0].ok(value: false);
+        await _settle();
+        expect(adapter.requests, hasLength(2));
+        expect(adapter.requests[1].sentBody, <String, dynamic>{
+          'use_listening_history': true,
+        });
         adapter.requests[1].ok(value: true);
+        await _settle();
+
+        expect(state().useListeningHistory, isTrue);
+        expect(state().hasWriteFailed, isFalse);
+      },
+    );
+
+    test(
+      'la primera falla con otra pendiente: ésta sale y no hay aviso',
+      () async {
+        await loaded(serverValue: true);
+
+        unawaited(controller().set(useListeningHistory: false));
+        unawaited(controller().set(useListeningHistory: true));
         await _settle();
         adapter.requests[0].unprocessable();
         await _settle();
@@ -317,6 +399,109 @@ void main() {
         expect(container.read(toastControllerProvider).message, isNull);
       },
     );
+
+    test('una rafaga de pulsaciones cuesta como mucho dos PUT', () async {
+      await loaded(serverValue: true);
+
+      for (final bool value in <bool>[false, true, false, true]) {
+        unawaited(controller().set(useListeningHistory: value));
+      }
+      await _settle();
+      adapter.requests[0].ok(value: false);
+      await _settle();
+      if (adapter.requests.length > 1) {
+        adapter.requests[1].ok(value: true);
+      }
+      await _settle();
+
+      expect(
+        adapter.requests.where((_PendingRequest r) => r.isPut),
+        hasLength(2),
+      );
+      expect(adapter.requests.last.sentBody, <String, dynamic>{
+        'use_listening_history': true,
+      });
+      expect(state().useListeningHistory, isTrue);
+    });
+
+    test('un pendiente igual al guardado no sale', () async {
+      await loaded(serverValue: true);
+
+      unawaited(controller().set(useListeningHistory: false));
+      unawaited(controller().set(useListeningHistory: true));
+      unawaited(controller().set(useListeningHistory: false));
+      await _settle();
+      adapter.requests[0].ok(value: false);
+      await _settle();
+
+      expect(adapter.requests, hasLength(1));
+      expect(state().useListeningHistory, isFalse);
+    });
+
+    test('una lectura vieja no pisa lo confirmado ni el retroceso', () async {
+      await loaded(serverValue: true);
+      unawaited(controller().refresh());
+      await _settle();
+      final _PendingRequest oldRead = adapter.requests.single;
+
+      unawaited(controller().set(useListeningHistory: false));
+      await _settle();
+      adapter.requests[1].ok(value: false);
+      await _settle();
+      oldRead.ok(value: true);
+      await _settle();
+
+      unawaited(controller().set(useListeningHistory: true));
+      await _settle();
+      adapter.requests[2].unprocessable();
+      await _settle();
+
+      expect(state().useListeningHistory, isFalse);
+      expect(state().hasWriteFailed, isTrue);
+    });
+
+    test(
+      'una lectura lanzada durante el vuelo tampoco pisa lo confirmado',
+      () async {
+        await loaded(serverValue: true);
+        unawaited(controller().set(useListeningHistory: false));
+        await _settle();
+        unawaited(controller().refresh());
+        await _settle();
+
+        adapter.requests[0].ok(value: false);
+        await _settle();
+        adapter.requests[1].ok(value: true);
+        await _settle();
+        unawaited(controller().set(useListeningHistory: true));
+        await _settle();
+        adapter.requests[2].unprocessable();
+        await _settle();
+
+        expect(state().useListeningHistory, isFalse);
+      },
+    );
+
+    test('una pendiente de A no sale en la sesión de B', () async {
+      await loaded(serverValue: true);
+      unawaited(controller().set(useListeningHistory: false));
+      unawaited(controller().set(useListeningHistory: true));
+      await _settle();
+      final _PendingRequest writeOfA = adapter.requests.single;
+
+      (container.read(sessionControllerProvider.notifier)
+              as FakeSignedInSession)
+          .signInAs('user-b');
+      await _settle();
+      writeOfA.ok(value: false);
+      await _settle();
+      await _settle();
+
+      expect(
+        adapter.requests.where((_PendingRequest r) => r.isPut),
+        hasLength(1),
+      );
+    });
 
     test('si falla la última vuelve al último valor confirmado', () async {
       await loaded(serverValue: true);
