@@ -1430,6 +1430,76 @@ void main() {
       );
     });
 
+    test(
+      'un 200 tardío de revocar la sesión actual no cierra la de otro usuario',
+      () async {
+        final Completer<RevokeSessionResult> held =
+            Completer<RevokeSessionResult>();
+        String loggedInAs = 'user-a';
+        final FakeTokenStore tokenStore = FakeTokenStore();
+        final ProviderContainer c = _containerWith(
+          _authRequiredHandler,
+          tokenStore: tokenStore,
+          loginHandler: ({
+            required String baseUrl,
+            required String username,
+            required String password,
+            required bool rememberDevice,
+            String? deviceName,
+            String? platform,
+            String? deviceId,
+          }) async => LoginSuccess(
+            buildLoginResponse(
+              userId: loggedInAs,
+              username: loggedInAs,
+              refreshToken: 'refresh-$loggedInAs',
+            ),
+          ),
+          bootstrapHandler: ({required String baseUrl}) async =>
+              BootstrapSuccess(
+                buildBootstrapResponse(
+                  userId: loggedInAs,
+                  username: loggedInAs,
+                ),
+              ),
+          revokeSessionHandler: ({
+            required String baseUrl,
+            required String sessionId,
+          }) => held.future,
+        );
+        addTearDown(c.dispose);
+        final SessionController controller = c.read(
+          sessionControllerProvider.notifier,
+        );
+        await controller.connect(_serverUrl);
+        await controller.signIn(
+          username: 'a',
+          password: _password,
+          rememberDevice: true,
+        );
+        final String currentId = _threeSessions()
+            .firstWhere((SessionListItemResponse item) => item.isCurrent)
+            .id;
+
+        final Future<bool> pending = controller.revokeSession(currentId);
+        await controller.signOut();
+        loggedInAs = 'user-b';
+        await controller.signIn(
+          username: 'b',
+          password: _password,
+          rememberDevice: true,
+        );
+        held.complete(const RevokeSessionSuccess());
+        final bool result = await pending;
+
+        final SessionState state = c.read(sessionControllerProvider);
+        expect(result, isFalse);
+        expect(state.phase, ConnectionPhase.authenticated);
+        expect(state.user?.id, 'user-b');
+        expect(await tokenStore.readRefreshToken(), 'refresh-user-b');
+      },
+    );
+
     test('revocar todas las demás deja solo la actual', () async {
       await signIn();
       await notifier().revokeAllOtherSessions();

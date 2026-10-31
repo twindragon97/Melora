@@ -7,6 +7,7 @@ import 'dart:async';
 import 'package:dio/dio.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:melora_client/app/routing/desktop_history.dart';
 import 'package:melora_client/data/api/refresh_response.dart';
 import 'package:melora_client/data/auth/token_store.dart';
 import 'package:melora_client/domain/session.dart';
@@ -66,6 +67,26 @@ void main() {
         expect(bearers, isNot(contains('Bearer access-berta')));
       },
     );
+  });
+
+  test('cerrar sesión vacía el historial de escritorio: el siguiente usuario '
+      'no puede volver a las páginas del anterior', () async {
+    final SessionHarness harness = SessionHarness();
+    addTearDown(harness.dispose);
+    await harness.signIn('ana');
+    harness.container.read(desktopHistoryProvider.notifier)
+      ..recordLocation('/a')
+      ..recordLocation('/b');
+    expect(harness.container.read(desktopHistoryProvider).canGoBack, isTrue);
+
+    await harness.controller.signOut();
+    await _settle();
+
+    final DesktopHistoryState history = harness.container.read(
+      desktopHistoryProvider,
+    );
+    expect(history.entries, isEmpty);
+    expect(history.canGoBack, isFalse);
   });
 
   group('2: «recordar» con la credencial de otro retenida', () {

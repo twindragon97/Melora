@@ -12,6 +12,7 @@ import 'package:flutter/painting.dart' show PaintingBinding;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../app/layout_resolver.dart';
+import '../app/routing/desktop_history.dart';
 import '../data/api/auth_repository.dart';
 import '../data/api/bootstrap_response.dart';
 import '../data/api/bootstrap_result.dart';
@@ -1011,6 +1012,9 @@ class SessionController extends Notifier<SessionState>
     // reconstruirse. Con `ref.invalidate`, cerrar sesión con uno de ellos vivo
     // abortaba a medias en debug.
     ref.container
+      // Las páginas que visitó quien sale no deben quedar a un Atrás de quien
+      // entra después (escritorio).
+      ..invalidate(desktopHistoryProvider)
       ..invalidate(playlistsControllerProvider)
       ..invalidate(playlistViewSortProvider)
       // Likes, álbumes guardados y artistas seguidos (M10): cada uno ya se
@@ -1316,7 +1320,8 @@ class SessionController extends Notifier<SessionState>
   /// (`DELETE /me/sessions/{id}`, §7.5). Si es la propia sesión actual,
   /// equivale a cerrarla (el servidor ya la dio por revocada, así que no
   /// hace falta además `/auth/logout`).
-  /// Devuelve `true` si el servidor confirmó la revocación. Antes devolvía
+  /// Devuelve `true` si el servidor confirmó la revocación y la respuesta sigue
+  /// siendo de la sesión que la pidió. Antes devolvía
   /// `void` y quitaba la fila de la lista pasara lo que pasara: sin red, la
   /// sesión desaparecía de la pantalla, se anunciaba "Session signed out" y
   /// seguía viva en el servidor, reapareciendo al reabrir la app. Decirle al
@@ -1330,10 +1335,17 @@ class SessionController extends Notifier<SessionState>
     if (server == null) {
       return false;
     }
+    final int entryEpoch = _sessionEpoch;
     final RevokeSessionResult result = await ref
         .read(authRepositoryProvider)
         .revokeSession(baseUrl: server.url, sessionId: id);
     if (result is! RevokeSessionSuccess) {
+      return false;
+    }
+    // La sesión cambió mientras el servidor contestaba: la respuesta es de
+    // otra sesión y no puede cerrar ni borrar la credencial de quien está
+    // dentro ahora.
+    if (_sessionEpoch != entryEpoch) {
       return false;
     }
     if (targetIsCurrent) {

@@ -81,6 +81,9 @@ class PauseAllOptimismController extends Notifier<PauseOptimism?> {
 
   @override
   PauseOptimism? build() {
+    // Al invalidar, no al reconstruir: Riverpod reconstruye en perezoso y un
+    // plazo en vuelo no pasaría por `build`.
+    ref.onDispose(() => _generation++);
     // La capa es del usuario que pulsó.
     ref.watch(sessionControllerProvider.select((SessionState s) => s.user?.id));
     ref.listen(
@@ -111,7 +114,6 @@ class PauseAllOptimismController extends Notifier<PauseOptimism?> {
         );
       },
     );
-    _generation++;
     return null;
   }
 
@@ -172,8 +174,8 @@ class PauseAllOptimismController extends Notifier<PauseOptimism?> {
     if (!ref.mounted) {
       return;
     }
-    // Leer `state` primero: tras un cambio de usuario Riverpod reconstruye aquí
-    // y `build` sube la generación.
+    // Leer `state` fuerza la reconstrucción tras un cambio de usuario y da el
+    // `null`; la generación ya la subió `onDispose`.
     final PauseOptimism? current = state;
     if (current == null || generation != _generation) {
       return;
