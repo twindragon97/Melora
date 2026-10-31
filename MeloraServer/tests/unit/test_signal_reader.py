@@ -126,8 +126,8 @@ class FakePacer:
         finally:
             self.inside = False
 
-    async def record_successes(self, count: int) -> None:
-        self.successes.append(count)
+    async def note_success(self) -> None:
+        self.successes.append(1)
 
 
 class FakeClient:
@@ -230,14 +230,12 @@ def test_cuando_se_acaba_el_permiso_a_mitad_de_turno_lo_hecho_cuenta() -> None:
     assert [item.signal for item in turns.due] == ["recent"]
 
 
-def test_un_exito_guarda_y_se_cuenta_en_lotes_de_20() -> None:
+def test_un_exito_guarda_y_se_cuenta() -> None:
     due = [_due("top_artists_1month")]
-    reader, turns, signals, _, pacer, _ = _reader(due, calls_per_turn=1)
-    for _ in range(20):
-        turns.due = [_due("top_artists_1month")]
-        assert _run(reader) is True
-    assert signals.names() == ["replace_signal"] * 20
-    assert pacer.successes == [20]
+    reader, _, signals, _, pacer, _ = _reader(due, calls_per_turn=1)
+    assert _run(reader) is True
+    assert signals.names() == ["replace_signal"]
+    assert pacer.successes == [1]
 
 
 def test_top_artists_guarda_las_filas_del_periodo() -> None:

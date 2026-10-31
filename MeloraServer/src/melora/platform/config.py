@@ -1754,7 +1754,6 @@ def load_pacer_settings() -> PacerSettings:
         return parse_float_env(name, _optional(name, str(default)), minimum=minimum)
 
     settings = PacerSettings(
-        rate_start=number("RATE_START", 1.0, 0.01),
         rate_max=number("RATE_MAX", 2.0, 0.01),
         rate_floor=number("RATE_FLOOR", 0.2, 0.01),
         rate_increase=number("RATE_INCREASE", 0.05, 0.0),
@@ -1764,8 +1763,8 @@ def load_pacer_settings() -> PacerSettings:
         interactive_capacity=number("INTERACTIVE_CAPACITY", 2.0, 1.0),
         background_capacity=number("BACKGROUND_CAPACITY", 4.0, 4.0),
     )
-    if not settings.rate_floor <= settings.rate_start <= settings.rate_max:
-        raise ConfigurationError("MELORA_LASTFM_RATE_*: se exige suelo <= arranque <= techo.")
+    if not settings.rate_floor <= settings.rate_max:
+        raise ConfigurationError("MELORA_LASTFM_RATE_*: se exige suelo <= techo.")
     if settings.interactive_share >= 1.0 or settings.rate_decrease_factor >= 1.0:
         raise ConfigurationError("MELORA_LASTFM_INTERACTIVE_SHARE y RATE_DECREASE_FACTOR deben ser < 1.")
     return settings

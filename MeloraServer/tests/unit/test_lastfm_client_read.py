@@ -68,6 +68,28 @@ def test_parametros_vacios_no_salen() -> None:
     assert "mbid" not in _form(seen[0])
 
 
+def test_un_parametro_no_puede_sobrescribir_method_ni_api_key() -> None:
+    client, seen = _client(_json({}))
+    client.read("artist.getSimilar", {"artist": "Cher", "method": "auth.getMobileSession", "api_key": "OTRA"})
+    form = _form(seen[0])
+    assert form["method"] == "artist.getSimilar"
+    assert form["api_key"] == API_KEY
+
+
+def test_un_defecto_de_programacion_en_la_lectura_es_transitorio_pero_se_registra(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    def broken(request: httpx.Request) -> httpx.Response:
+        raise KeyError("secreto-que-no-sale")
+
+    client, _ = _client(broken)
+    with caplog.at_level(logging.WARNING), pytest.raises(LastFmReadError) as raised:
+        client.read("artist.getSimilar", {"artist": "Cher"})
+    assert raised.value.kind is Kind.TRANSIENT
+    assert "KeyError" in caplog.text
+    assert "secreto-que-no-sale" not in caplog.text and API_KEY not in caplog.text
+
+
 def test_metodo_fuera_de_la_lista_cerrada_no_sale() -> None:
     client, seen = _client(_json({}))
     with pytest.raises(ValueError):

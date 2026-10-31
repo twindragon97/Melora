@@ -126,10 +126,13 @@ class _Pacer:
     def __init__(self) -> None:
         self.granted = True
         self.priorities: list[Priority] = []
+        self.failures: list[Exception] = []  # una por llamada a `permit`, en orden
 
     @asynccontextmanager
     async def permit(self, priority: Priority):  # noqa: ANN201
         self.priorities.append(priority)
+        if self.failures:
+            raise self.failures.pop(0)
         yield self.granted
 
 
@@ -210,6 +213,17 @@ async def test_sin_permiso_p0_no_se_llama_a_last_fm_y_el_pendiente_sigue_vencido
     assert world.pacer.priorities == [Priority.P0]
     assert world.gateway.calls == 0
     assert world.store.completed == [] and world.store.postponed == [] and world.changes == []
+
+
+async def test_un_fallo_del_permiso_no_deja_sin_turno_a_los_demas() -> None:
+    world = _World()
+    first, second = uuid.uuid4(), uuid.uuid4()
+    world.store.due = [first, second]
+    world.pacer.failures = [RuntimeError("read_rate roto")]
+
+    await world.poller.run_turn()
+
+    assert world.store.completed == [second]
 
 
 async def test_el_turno_pide_como_mucho_diez_pendientes() -> None:

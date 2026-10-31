@@ -39,14 +39,21 @@ class FakePacer:
         self.priorities: list[Priority] = []
         self.successes: list[int] = []
         self.refunds = TokenBucket(100.0, lambda: 0.0)  # sube 1 por cada `release_unused`
+        self.events: list[str] | None = None
 
     @asynccontextmanager
     async def permit(self, priority: Priority):  # noqa: ANN201
         self.priorities.append(priority)
         yield Grant(self.refunds if self.granted else None)
 
-    async def record_successes(self, count: int) -> None:
-        self.successes.append(count)
+    async def note_success(self) -> None:
+        self.successes.append(1)
+        if self.events is not None:
+            self.events.append("successes")
+
+    @asynccontextmanager
+    async def exclusive(self):  # noqa: ANN201
+        yield True
 
 
 def _batch(count: int = 2) -> ClaimedBatch:
@@ -315,14 +322,21 @@ async def test_scrobbles_piden_permiso_de_fondo_p2() -> None:
     assert pacer.priorities == [Priority.P2]
 
 
-async def test_un_exito_se_anota_en_lotes_de_veinte() -> None:
+async def test_cada_lote_aceptado_anota_un_exito() -> None:
     store, gate, client, pacer = FakeStore(_batch()), FakeGate(), FakeClient(), FakePacer()
     sender = _sender(store, gate, client, pacer)
-    for _ in range(19):
-        await sender.run_turn()
-    assert pacer.successes == []
     await sender.run_turn()
-    assert pacer.successes == [20]
+    assert pacer.successes == [1]
+
+
+async def test_el_exito_se_anota_despues_de_aplicar_el_plan() -> None:
+    store, gate, client, pacer = FakeStore(_batch()), FakeGate(), FakeClient(), FakePacer()
+    pacer.events = store.calls
+    sender = _sender(store, gate, client, pacer)
+    for _ in range(20):
+        await sender.run_turn()
+    assert store.calls[-1] == "successes"
+    assert store.calls[-2] == "apply"
 
 
 @pytest.mark.parametrize("code", [29, 9, 16])
@@ -410,6 +424,21 @@ def _real_pacer_sender(store: FakeStore, client: FakeClient, clock: SimClock) ->
     pacer = LastFmPacer(RateStore(), PacerSettings(), clock)
     sender = _sender(store, FakeGate(), client, pacer, love_store=EmptyLoveStore())  # type: ignore[arg-type]
     return sender, pacer
+
+
+async def test_la_sonda_del_disyuntor_espera_al_cerrojo_del_pacer() -> None:
+    client = FakeClient()
+    gate = FakeGate(GateState(None, NOW - timedelta(seconds=5), 1))
+    gate.probe_calls_client = True
+    clock = SimClock()
+    pacer = LastFmPacer(RateStore(), PacerSettings(), clock)
+    sender = _sender(FakeStore(), gate, client, pacer)  # type: ignore[arg-type]
+    async with pacer.permit(Priority.P0):  # otra petición en vuelo
+        turn = asyncio.create_task(sender.run_turn())
+        await asyncio.sleep(0.05)
+        assert client.calls == []
+    assert await turn is True
+    assert client.calls == ["get_token"]
 
 
 async def _drive(sender: ScrobbleSender, clock: SimClock, seconds: float) -> None:

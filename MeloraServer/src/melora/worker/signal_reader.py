@@ -82,8 +82,6 @@ def _log_dropped(signal: str, dropped: int) -> None:
     if dropped:
         logger.info("signals.rows_dropped signal=%s dropped=%d", signal, dropped)
 
-#: Los éxitos se anotan en lote para no escribir `lastfm_instance_state` en cada llamada (spec §5.1).
-_SUCCESS_FLUSH_EVERY = 20
 
 
 class SignalGateway(Protocol):
@@ -155,7 +153,6 @@ class SignalReader:
         self._idle_seconds = idle_seconds
         self._clock = clock
         self._jitter = jitter
-        self._unflushed_successes = 0
 
     @property
     def idle_seconds(self) -> float:
@@ -229,7 +226,6 @@ class SignalReader:
             return _Outcome.NO_PERMIT
         if isinstance(body, LastFmReadError):
             return await self._record_error(guard, due, body)
-        await self._note_success()
         try:
             applied = await self._store_read(guard, due, body, sweep_pass, page)
         except LastFmReadError as error:  # los parsers lanzan `MALFORMED`
@@ -241,6 +237,7 @@ class SignalReader:
             # avanzaría `next_due_at` y repetiría la llamada a Last.fm en cada ciclo.
             logger.error("signals.store_rejected_data signal=%s (%s)", due.signal, type(error).__name__)
             return await self._record_rejected_data(guard, due, request.method)
+        await self._pacer.note_success()
         return _Outcome.CONTINUE if applied else _Outcome.STOP_TURN
 
     async def _record_rejected_data(self, guard: LinkGuard, due: DueSignal, method: str) -> _Outcome:
@@ -285,7 +282,7 @@ class SignalReader:
             return _Outcome.NO_PERMIT
         if isinstance(body, LastFmReadError):
             return await self._record_graph_error(turn.guard, work, body)
-        await self._note_success()
+        await self._pacer.note_success()
         try:
             page = parse_similar_artists(body) if work.kind == SIMILAR else parse_top_tags(body)
         except LastFmReadError as error:  # los parsers lanzan `MALFORMED`
@@ -443,18 +440,6 @@ class SignalReader:
             )
         except Exception as error:  # noqa: BLE001 - el fallo de la señal ya está anotado
             logger.error("signals.gate_signal_failed code=%s (%s)", plan.gate_error_code, type(error).__name__)
-
-    async def _note_success(self) -> None:
-        """Suma un éxito real de Last.fm; cada `_SUCCESS_FLUSH_EVERY` los escribe de una vez."""
-        self._unflushed_successes += 1
-        if self._unflushed_successes < _SUCCESS_FLUSH_EVERY:
-            return
-        count, self._unflushed_successes = self._unflushed_successes, 0
-        try:
-            await self._pacer.record_successes(count)
-        except Exception as error:  # noqa: BLE001 - la llamada ya salió; es contabilidad
-            logger.error("signals.pacer_successes_failed (%s)", type(error).__name__)
-
 
 def _is_data_error(error: StatementError) -> bool:
     """Datos que la base rechaza (CF3). Caída de base, SQL mal hecho y demás defectos siguen subiendo."""

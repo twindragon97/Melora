@@ -83,20 +83,21 @@ class LinkPoller:
 
     async def _confirm_with_permit(self, user_id: uuid.UUID) -> str | None:
         """Sin permiso (P0) no se llama a Last.fm y el pendiente sigue vencido para el turno siguiente."""
-        async with self._pacer.permit(Priority.P0) as grant:
-            if not grant:
-                return None
-            try:
-                return await self._service.confirm_pending(user_id, None, self._gateway)
-            except LastFmNoPendingError:
-                grant.release_unused()  # lo cerró otro camino entre el SELECT y el turno: no hubo petición
-                return None
-            except LastFmUnavailableError:
-                logger.warning("lastfm.poll.unavailable user=%s; se reintenta en el siguiente turno", user_id)
-                return None
-            except Exception as error:  # noqa: BLE001 - un usuario roto no deja sin turno a los demás
-                _log_step_failed("poll", error, user_id)
-                return None
+        try:
+            async with self._pacer.permit(Priority.P0) as grant:
+                if not grant:
+                    return None
+                try:
+                    return await self._service.confirm_pending(user_id, None, self._gateway)
+                except LastFmNoPendingError:
+                    grant.release_unused()  # lo cerró otro camino entre el SELECT y el turno: no hubo petición
+                    return None
+                except LastFmUnavailableError:
+                    logger.warning("lastfm.poll.unavailable user=%s; se reintenta en el siguiente turno", user_id)
+                    return None
+        except Exception as error:  # noqa: BLE001 - un usuario roto (o `read_rate` caído) no deja sin turno a los demás
+            _log_step_failed("poll", error, user_id)
+            return None
 
     async def _purge_finished(self) -> None:
         try:

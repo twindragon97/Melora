@@ -47,8 +47,6 @@ _LINK_TABLE = "lastfm_link"
 _SIGNATURE_INVALID = 13
 #: 26, 29 y 10: los códigos que mueven la puerta cuando salen en la sonda.
 _GATE_CODES_IN_PROBE = frozenset({26, 29, 10})
-#: Los éxitos se anotan en lote para no escribir `lastfm_instance_state` en cada llamada (spec §5.1).
-_SUCCESS_FLUSH_EVERY = 20
 
 
 class ScrobbleGateway(Protocol):
@@ -93,7 +91,6 @@ class ScrobbleSender:
         self._clock = clock
         self._jitter = jitter
         self._cursor: uuid.UUID | None = None
-        self._unflushed_successes = 0
 
     @property
     def idle_seconds(self) -> float:
@@ -166,12 +163,12 @@ class ScrobbleSender:
             await love_store.apply_plan(love, self._love_plan(love, _not_sent()))
             return False
         error = await self._call_love(love, session_key)
-        if error is None:
-            await self._note_success()
         plan = self._love_plan(love, error)
         if plan.needs_signature_probe:
             plan = self._love_plan(love, error, probe=await self._probe_signature())
         changed = await love_store.apply_plan(love, plan)
+        if error is None:
+            await self._pacer.note_success()
         await self._signal_gate_code(plan.gate_error_code)
         if plan.mark_auth_error:
             await self._mark_auth_error(love.user_id, love.linked_at)
@@ -220,7 +217,11 @@ class ScrobbleSender:
             called = True
             return await asyncio.to_thread(self._client.get_token)
 
-        result = await self._gate.probe(call)
+        # Dentro del cerrojo (sin ficha): la sonda también es una petición y no debe solaparse con otra.
+        async with self._pacer.exclusive() as locked:
+            if not locked:
+                return False
+            result = await self._gate.probe(call)
         logger.info("scrobble.breaker.probe result=%s", result.value)
         return called
 
@@ -240,13 +241,13 @@ class ScrobbleSender:
             for row in batch.rows
         ]
         response = await self._call_scrobble(session_key, entries)
-        if not isinstance(response, LastFmError):
-            await self._note_success()
         plan = self._plan(batch, response)
         if plan.needs_signature_probe:
             probe = await self._probe_signature()
             plan = self._plan(batch, response, probe=probe)
         changed = await self._store.apply_plan(batch.user_id, batch.claim, plan)
+        if not isinstance(response, LastFmError):
+            await self._pacer.note_success()
         await self._signal(plan)
         if plan.mark_auth_error:
             await self._mark_auth_error(batch.user_id, batch.linked_at)
@@ -353,18 +354,6 @@ class ScrobbleSender:
             await self._on_link_changed(user_id, "auth_error")
         except Exception as error:  # noqa: BLE001 - el aviso es accesorio
             logger.warning("scrobble.auth_error_announce_failed user=%s (%s)", user_id, type(error).__name__)
-
-    async def _note_success(self) -> None:
-        """Suma un éxito real de Last.fm; cada `_SUCCESS_FLUSH_EVERY` los escribe de una vez."""
-        self._unflushed_successes += 1
-        if self._unflushed_successes < _SUCCESS_FLUSH_EVERY:
-            return
-        count, self._unflushed_successes = self._unflushed_successes, 0
-        try:
-            await self._pacer.record_successes(count)
-        except Exception as error:  # noqa: BLE001 - la llamada ya salió y está aplicada; es contabilidad
-            logger.error("scrobble.pacer_successes_failed (%s)", type(error).__name__)
-
 
 def _not_sent() -> LastFmError:
     return LastFmError(LastFmErrorKind.UNAVAILABLE, None, Delivery.NOT_SENT)

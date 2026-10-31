@@ -314,15 +314,16 @@ class LastFmClient:
             raise ValueError("método de lectura no permitido")
         # Un parámetro vacío no sale (DM-18): Last.fm lo contesta con un 6 que no distingue nada.
         sent = {key: value for key, value in params.items() if value}
-        sent = {"method": method, "api_key": self._credentials.api_key, **sent, "format": "json"}
+        # Al final, para que un parámetro de quien llama no pueda pisar `method` (saltándose `READ_METHODS`) ni `api_key`.
+        sent = {**sent, "method": method, "api_key": self._credentials.api_key, "format": "json"}
         deadline = time.monotonic() + READ_TOTAL_DEADLINE_SECONDS
         try:
             with self._http.stream("POST", API_URL, data=sent, timeout=READ_TIMEOUT) as response:
                 status_code = response.status_code
                 raw = _read_within_deadline(response.iter_bytes(), deadline)
-        except LastFmError:
-            raise LastFmReadError(LastFmReadErrorKind.TRANSIENT, method) from None
-        except Exception:  # noqa: BLE001 - sin `from`: el contexto de httpx puede llevar la URL
+        except Exception as error:  # noqa: BLE001 - sin `from`: el contexto de httpx puede llevar la URL
+            # El tipo se registra (nunca el mensaje); un defecto de programación no pasa en silencio.
+            logger.warning("lastfm.read_failed method=%s (%s)", method, type(error).__name__)
             raise LastFmReadError(LastFmReadErrorKind.TRANSIENT, method) from None
         try:
             body = json.loads(raw)

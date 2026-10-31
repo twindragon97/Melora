@@ -1,6 +1,6 @@
 """Reparto 20/80 y AIMD de las peticiones a Last.fm (M23a S4, spec m23a-signals §5.1, DM-14 y DM-15).
 
-El núcleo (`TokenBucket`, `PacerCore`, `rate_after_*`) es puro: sin base de datos y con reloj inyectable.
+El núcleo (`TokenBucket`, `PacerCore`) es puro: sin base de datos y con reloj inyectable.
 `LastFmPacer` lo une a la tasa `r` guardada en `lastfm_instance_state` y a un `asyncio.Lock`.
 
 Sin espera por ficha: si no hay, el que llama cede el turno. Por el cerrojo sí esperan P0-P2, con tope.
@@ -11,12 +11,16 @@ Todos los números son hipótesis de presupuesto interno (config, §11), no lím
 from __future__ import annotations
 
 import asyncio
+import logging
 import time
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from enum import IntEnum
 from typing import Protocol
+
+
+logger = logging.getLogger(__name__)
 
 
 class Priority(IntEnum):
@@ -32,7 +36,6 @@ class Priority(IntEnum):
 
 @dataclass(frozen=True)
 class PacerSettings:
-    rate_start: float = 1.0
     rate_max: float = 2.0
     rate_floor: float = 0.2
     rate_increase: float = 0.05
@@ -45,6 +48,9 @@ class PacerSettings:
 
 # Tope de espera por el cerrojo de P0-P2: por encima del plazo total de una lectura (30 s, §5.2).
 LOCK_WAIT_SECONDS = 45.0
+
+# Los éxitos se anotan en lote para no escribir `lastfm_instance_state` en cada llamada (spec §5.1).
+SUCCESS_FLUSH_EVERY = 20
 
 # Fichas que debe haber para que cada clase de fondo pueda gastar una (DM-15).
 _BACKGROUND_THRESHOLD = {Priority.P2: 1.0, Priority.P3: 2.0, Priority.P4: 3.0, Priority.P5: 4.0}
@@ -128,15 +134,6 @@ class Grant:
             self._bucket = None
 
 
-def rate_after_successes(
-    rate: float, streak: int, successes: int, settings: PacerSettings
-) -> tuple[float, int]:
-    """Cada `rate_increase_after` éxitos consecutivos suma `rate_increase`, hasta `rate_max`."""
-    total = streak + successes
-    steps, remainder = divmod(total, settings.rate_increase_after)
-    return min(settings.rate_max, rate + steps * settings.rate_increase), remainder
-
-
 class PacerStore(Protocol):
     async def read_rate(self) -> float: ...
 
@@ -159,6 +156,7 @@ class LastFmPacer:
         self._lock = asyncio.Lock()
         self._lock_wait_seconds = lock_wait_seconds
         self._high_waiting = 0
+        self._unflushed_successes = 0
 
     @asynccontextmanager
     async def permit(self, priority: Priority) -> AsyncIterator[Grant]:
@@ -193,5 +191,28 @@ class LastFmPacer:
         finally:
             self._high_waiting -= 1
 
-    async def record_successes(self, count: int) -> None:
-        await self._store.record_successes(count, self._settings)
+    @asynccontextmanager
+    async def exclusive(self) -> AsyncIterator[bool]:
+        """El cerrojo sin gastar ficha (la sonda del disyuntor). Cede `False` si no se obtuvo a tiempo."""
+        if not await self._take_lock(Priority.P2):
+            yield False
+            return
+        try:
+            yield True
+        finally:
+            self._lock.release()
+
+    async def note_success(self) -> None:
+        """Suma un éxito real de Last.fm; cada `SUCCESS_FLUSH_EVERY` los escribe de una vez.
+
+        Es contabilidad: un fallo del almacén se registra y no tumba el turno de quien llama.
+        Llamarlo después de aplicar el resultado, para no meter una transacción entre enviar y aplicar.
+        """
+        self._unflushed_successes += 1
+        if self._unflushed_successes < SUCCESS_FLUSH_EVERY:
+            return
+        count, self._unflushed_successes = self._unflushed_successes, 0
+        try:
+            await self._store.record_successes(count, self._settings)
+        except Exception as error:  # noqa: BLE001 - la llamada ya salió y está aplicada
+            logger.error("lastfm.pacer_successes_failed (%s)", type(error).__name__)

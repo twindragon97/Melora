@@ -12,7 +12,6 @@ from melora.lastfm.pacer import (
     PacerCore,
     PacerSettings,
     Priority,
-    rate_after_successes,
 )
 
 SETTINGS = PacerSettings()
@@ -106,15 +105,6 @@ def test_una_tasa_mayor_llena_mas_deprisa() -> None:
     assert core.try_acquire(Priority.P3, 2.0)  # 0,8 + 1,6 = 2,4
 
 
-def test_aimd_suma_cada_300_exitos_con_techo() -> None:
-    assert rate_after_successes(1.0, 0, 299, SETTINGS) == (1.0, 299)
-    rate, streak = rate_after_successes(1.0, 299, 1, SETTINGS)
-    assert (rate, streak) == (pytest.approx(1.05), 0)
-    assert rate_after_successes(1.0, 0, 600, SETTINGS)[0] == pytest.approx(1.1)
-    assert rate_after_successes(1.98, 0, 900, SETTINGS) == (2.0, 0)
-    assert rate_after_successes(2.0, 0, 300, SETTINGS)[0] == 2.0
-
-
 class FakeStore:
     def __init__(self, rate: float = 1.0) -> None:
         self.rate = rate
@@ -152,11 +142,24 @@ async def test_el_pacer_lee_la_tasa_del_store_en_cada_permiso() -> None:
         assert granted  # 0,8 + 1,6
 
 
-async def test_el_pacer_delega_la_contabilidad_en_el_store() -> None:
+async def test_el_pacer_anota_los_exitos_en_lotes_de_veinte() -> None:
     store = FakeStore()
     pacer = LastFmPacer(store, SETTINGS)
-    await pacer.record_successes(20)
+    for _ in range(19):
+        await pacer.note_success()
+    assert store.successes == []
+    await pacer.note_success()
     assert store.successes == [20]
+
+
+async def test_un_fallo_del_store_al_anotar_no_tumba_a_quien_llama() -> None:
+    class BrokenStore(FakeStore):
+        async def record_successes(self, count: int, settings: PacerSettings) -> None:
+            raise RuntimeError("base caida")
+
+    pacer = LastFmPacer(BrokenStore(), SETTINGS)
+    for _ in range(20):
+        await pacer.note_success()
 
 
 def test_un_29_abre_el_disyuntor_y_baja_la_tasa_en_una_sola_sentencia() -> None:
