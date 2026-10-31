@@ -11,15 +11,16 @@
 ///
 /// La pulsación es optimista (ui-feedback R1-R3). Hay un PUT en vuelo y, como
 /// mucho, un valor pendiente (el último pulsado), así que dos escrituras nunca
-/// se cruzan. Un fallo **con respuesta** (4xx/5xx) significa «no se guardó» y
-/// se vuelve al último valor confirmado. Un fallo **sin respuesta** (red,
-/// plazo) no dice nada: el PUT pudo aplicarse con la respuesta perdida, así que
+/// se cruzan. Un rechazo **4xx** significa «no se guardó» y se vuelve al último
+/// valor confirmado. Un fallo **sin respuesta útil** (red, plazo, 5xx) no dice
+/// nada: el PUT pudo aplicarse con la respuesta perdida, así que
 /// se relee el servidor para conciliar y, mientras no se sepa, lo confirmado
 /// no es fiable ([_isConfirmedDoubtful]) y no se omite ningún envío.
 library;
 
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../data/api/personalization_settings_repository.dart';
@@ -71,6 +72,10 @@ class PersonalizationSettingsController
   /// respuesta o una lectura lo aclare, `_confirmed` puede ser mentira.
   bool _isConfirmedDoubtful = false;
 
+  /// Valor del PUT cuya suerte se ignora (`isWriteOutcomeUnknown`); permite
+  /// decidir, cuando una lectura aclara la duda, si hubo fallo o no.
+  bool? _unknownAttempt;
+
   @override
   PersonalizationSettingsState build() {
     _generation++;
@@ -80,6 +85,7 @@ class PersonalizationSettingsController
     _writeFlights = 0;
     _confirmed = null;
     _isConfirmedDoubtful = false;
+    _unknownAttempt = null;
     final String? userId = ref.watch(
       sessionControllerProvider.select((SessionState s) => s.user?.id),
     );
@@ -107,7 +113,10 @@ class PersonalizationSettingsController
   ) async {
     try {
       return await call();
-    } catch (_) {
+    } on Exception catch (exception) {
+      // Un `Error` (fallo de programación) no se disfraza: sube, y los
+      // `finally` de quien llama dejan las banderas en su sitio.
+      debugPrint('PersonalizationSettingsController: ${exception.runtimeType}');
       return const PersonalizationSettingsFailure(
         PersonalizationSettingsErrorCode.invalidResponse,
       );
@@ -155,11 +164,18 @@ class PersonalizationSettingsController
       _confirmed = result.useListeningHistory;
       _isConfirmedDoubtful = false;
       // La marca de fallo sobrevive a la relectura (R4): el usuario puede no
-      // haber visto el aviso. Se apaga con la siguiente pulsación.
+      // haber visto el aviso. Se apaga con la siguiente pulsación. Salvo la
+      // duda: esta lectura la resuelve. Si el servidor tiene lo intentado no
+      // hubo fallo; si no, queda la marca con el texto de «deshecho».
+      final bool wasUnknown = state.isWriteOutcomeUnknown;
+      final bool hadWriteApplied =
+          wasUnknown && result.useListeningHistory == _unknownAttempt;
+      if (wasUnknown) {
+        _unknownAttempt = null;
+      }
       state = PersonalizationSettingsState(
         useListeningHistory: result.useListeningHistory,
-        hasWriteFailed: state.hasWriteFailed,
-        isWriteOutcomeUnknown: state.isWriteOutcomeUnknown,
+        hasWriteFailed: state.hasWriteFailed && !hadWriteApplied,
       );
     } finally {
       // Sin esto, una sesión nueva ya reinició `_isReading` y no se pisa.
@@ -291,6 +307,7 @@ class PersonalizationSettingsController
     if (wasSuperseded) {
       return;
     }
+    _unknownAttempt = attemptedValue;
     state = PersonalizationSettingsState(
       useListeningHistory: _confirmed,
       hasWriteFailed: true,

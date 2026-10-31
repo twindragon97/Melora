@@ -12,10 +12,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'auth_repository.dart' show sessionDioProvider;
 
 enum PersonalizationSettingsErrorCode {
-  /// Sin respuesta del servidor.
+  /// Sin respuesta útil: red, plazo o un 5xx. No dice si el servidor guardó.
   network,
 
-  /// Respuesta con código de error (422, 5xx, 429...).
+  /// Respuesta 4xx (422, 429...): el servidor descartó la petición.
   rejected,
 
   /// Cuerpo que no es `{"use_listening_history": bool}`.
@@ -94,10 +94,15 @@ class DioPersonalizationSettingsRepository
       }
       return PersonalizationSettingsSuccess(useListeningHistory: value);
     } on DioException catch (exception) {
+      // Sólo un 4xx dice que el servidor miró la petición y la descartó. Un
+      // 502/504 de un proxy puede venir con el PUT ya aplicado.
+      final int? status = exception.response?.statusCode;
+      final bool isClientError =
+          status != null && status >= 400 && status < 500;
       return PersonalizationSettingsFailure(
-        exception.response == null
-            ? PersonalizationSettingsErrorCode.network
-            : PersonalizationSettingsErrorCode.rejected,
+        isClientError
+            ? PersonalizationSettingsErrorCode.rejected
+            : PersonalizationSettingsErrorCode.network,
       );
     }
   }

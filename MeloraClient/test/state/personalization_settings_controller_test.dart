@@ -72,8 +72,11 @@ class _ScriptedAdapter implements HttpClientAdapter {
   }
 }
 
-/// Lee bien (servidor en ON); el primer PUT lanza algo que no es de red.
+/// Lee bien (servidor en ON); el primer PUT lanza [thrown], que no es de red.
 class _ThrowingRepository implements PersonalizationSettingsRepository {
+  _ThrowingRepository(this.thrown);
+
+  final Object thrown;
   int writes = 0;
 
   @override
@@ -87,7 +90,7 @@ class _ThrowingRepository implements PersonalizationSettingsRepository {
   }) async {
     writes++;
     if (writes == 1) {
-      throw StateError('inesperado');
+      throw thrown;
     }
     return PersonalizationSettingsSuccess(
       useListeningHistory: useListeningHistory,
@@ -688,12 +691,53 @@ void main() {
       expect(next.sentBody, <String, dynamic>{'use_listening_history': false});
     });
 
-    test('un 500 con respuesta sí deshace, con el texto de deshecho', () async {
+    test('un 503 (proxy) no dice que no se guardó: concilia y, si el servidor '
+        'ya lo tenía, no hay fallo', () async {
+      await loaded(serverValue: false);
+
+      unawaited(controller().set(useListeningHistory: true));
+      await _settle();
+      adapter.requests.single._answer(503, <String, dynamic>{});
+      await _settle();
+
+      expect(adapter.requests, hasLength(2), reason: 'relectura');
+      expect(adapter.requests.last.options.method, 'GET');
+      adapter.requests.last.ok(value: true);
+      await _settle();
+
+      expect(state().useListeningHistory, isTrue);
+      expect(state().hasWriteFailed, isFalse);
+      expect(container.read(toastControllerProvider).message, isNull);
+    });
+
+    test(
+      'un 503 con el servidor sin cambiar: la relectura lo deshace',
+      () async {
+        await loaded(serverValue: false);
+
+        unawaited(controller().set(useListeningHistory: true));
+        await _settle();
+        adapter.requests.single._answer(503, <String, dynamic>{});
+        await _settle();
+        adapter.requests.last.ok(value: false);
+        await _settle();
+
+        expect(state().useListeningHistory, isFalse);
+        expect(state().hasWriteFailed, isTrue);
+        expect(state().isWriteOutcomeUnknown, isFalse);
+        expect(
+          container.read(toastControllerProvider).message,
+          AppStrings.privacyUseHistorySaveFailed,
+        );
+      },
+    );
+
+    test('un 422 con respuesta sí deshace sin relectura', () async {
       await loaded(serverValue: true);
 
       unawaited(controller().set(useListeningHistory: false));
       await _settle();
-      adapter.requests.single._answer(500, <String, dynamic>{});
+      adapter.requests.single.unprocessable();
       await _settle();
 
       expect(adapter.requests, hasLength(1), reason: 'sin relectura');
@@ -704,6 +748,50 @@ void main() {
         container.read(toastControllerProvider).message,
         AppStrings.privacyUseHistorySaveFailed,
       );
+    });
+
+    /// Deja la duda sin resolver: el PUT de [attempted] y la relectura de
+    /// conciliación se quedan sin respuesta.
+    Future<void> leaveOutcomeUnknown({required bool attempted}) async {
+      await loaded(serverValue: !attempted);
+      unawaited(controller().set(useListeningHistory: attempted));
+      await _settle();
+      adapter.requests.single.networkDown();
+      await _settle();
+      adapter.requests.last.networkDown();
+      await _settle();
+      expect(state().isWriteOutcomeUnknown, isTrue);
+      adapter.requests.clear();
+    }
+
+    test(
+      'C6: reabrir y leer el valor intentado apaga la duda y el fallo',
+      () async {
+        await leaveOutcomeUnknown(attempted: true);
+
+        unawaited(controller().refresh());
+        await _settle();
+        adapter.requests.single.ok(value: true);
+        await _settle();
+
+        expect(state().useListeningHistory, isTrue);
+        expect(state().isWriteOutcomeUnknown, isFalse);
+        expect(state().hasWriteFailed, isFalse);
+      },
+    );
+
+    test('C6: reabrir y leer otro valor apaga la duda y deja la marca de '
+        '"put back"', () async {
+      await leaveOutcomeUnknown(attempted: true);
+
+      unawaited(controller().refresh());
+      await _settle();
+      adapter.requests.single.ok(value: false);
+      await _settle();
+
+      expect(state().useListeningHistory, isFalse);
+      expect(state().isWriteOutcomeUnknown, isFalse);
+      expect(state().hasWriteFailed, isTrue);
     });
   });
 
@@ -726,9 +814,44 @@ void main() {
     });
 
     test(
+      'B1: una Error no deja las banderas atascadas gracias a los finally',
+      () async {
+        final _ThrowingRepository repository = _ThrowingRepository(
+          StateError('inesperado'),
+        );
+        final ProviderContainer other = ProviderContainer(
+          overrides: [
+            sessionControllerProvider.overrideWith(FakeSignedInSession.new),
+            personalizationSettingsRepositoryProvider.overrideWithValue(
+              repository,
+            ),
+          ],
+        );
+        addTearDown(other.dispose);
+        other.read(personalizationSettingsControllerProvider);
+        await _settle();
+        final PersonalizationSettingsController notifier = other.read(
+          personalizationSettingsControllerProvider.notifier,
+        );
+
+        await expectLater(
+          notifier.set(useListeningHistory: false),
+          throwsStateError,
+          reason: 'un Error no se disfraza de respuesta inválida',
+        );
+        await notifier.set(useListeningHistory: false);
+        await _settle();
+
+        expect(repository.writes, 2, reason: 'la segunda pulsación sí sale');
+      },
+    );
+
+    test(
       'B1: una excepción inesperada no deja el interruptor atascado',
       () async {
-        final _ThrowingRepository repository = _ThrowingRepository();
+        final _ThrowingRepository repository = _ThrowingRepository(
+          Exception('inesperado'),
+        );
         final ProviderContainer other = ProviderContainer(
           overrides: [
             sessionControllerProvider.overrideWith(FakeSignedInSession.new),
