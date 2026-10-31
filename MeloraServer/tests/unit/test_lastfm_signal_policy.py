@@ -83,3 +83,14 @@ def test_recent_rows_aggregate_per_artist_and_per_track_with_the_last_date() -> 
 def test_dedupe_keeps_the_first_occurrence() -> None:
     [first] = loved_rows([TrackRow("A", "a", "T", "t", None, None, None)])
     assert dedupe_rows([first, first]) == [first]
+
+
+def test_cf2_loved_sweep_may_delete_respeta_la_tolerancia() -> None:
+    from melora.lastfm.signal_policy import loved_sweep_may_delete
+
+    assert loved_sweep_may_delete(500, 500) is True
+    assert loved_sweep_may_delete(497, 500) is True  # mínimo de 3 filas
+    assert loved_sweep_may_delete(1000, 1100) is False  # 1 % de 1100 son 11
+    assert loved_sweep_may_delete(1090, 1100) is True
+    assert loved_sweep_may_delete(300, 500) is False
+    assert loved_sweep_may_delete(3, 61) is False

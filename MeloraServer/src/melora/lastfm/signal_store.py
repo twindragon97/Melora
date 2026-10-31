@@ -18,7 +18,14 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from melora.catalog.normalization import NORMALIZER_VERSION
-from melora.lastfm.signal_policy import REPLACEABLE_SIGNALS, SignalRow, decide_replacement
+from melora.lastfm.signal_policy import (
+    INCOMPLETE_SWEEP_RETRY,
+    MAX_LOVED_SWEEP_PAGES,
+    REPLACEABLE_SIGNALS,
+    SignalRow,
+    decide_replacement,
+    loved_sweep_may_delete,
+)
 
 _LOVED_FULL = "loved_full"
 _LOVED_INCREMENTAL = "loved_incremental"
@@ -125,6 +132,8 @@ class LovedPageWrite:
     #: `True` si era la última página del barrido, que se cerró en la misma transacción.
     sweep_finished: bool = False
     replaced: bool = False
+    #: `False`: se cerró sin borrar porque lo leído no cuadró con el total o se llegó al tope (CF2).
+    was_complete: bool = True
 
 
 DISCARDED = SignalWrite(applied=False)
@@ -204,12 +213,20 @@ class PostgresSignalStore:
         *,
         sweep_pass: int,
         page: int,
-        total_pages: int | None,
+        total_pages: int,
+        total: int,
         rows: Sequence[SignalRow],
         now: datetime,
         next_due_at: datetime,
     ) -> LovedPageWrite:
-        """Marca las filas de la página con la pasada. En la última, cierra: borra las no vistas."""
+        """Marca las filas de la página con la pasada. En la última, cierra: borra las no vistas.
+
+        CF2: `total` y `total_pages` son los de *esta* respuesta (el lector rechaza una sin `@attr`).
+        Borra sólo si lo leído cuadra con `total` (`loved_sweep_may_delete`); con el tope de páginas
+        o una lectura que no cuadra, cierra sin borrar. No se guarda el `total` de la primera página
+        (`observed_total` ya acumula las filas leídas): se usa el de la última, y un cambio a mitad
+        de barrido cae dentro de la tolerancia o impide borrar.
+        """
         async with self._engine.begin() as connection:
             if not await _link_unchanged(connection, guard):
                 return LovedPageWrite(False)
@@ -220,18 +237,20 @@ class PostgresSignalStore:
             if sync is None or sync["current_pass"] != sweep_pass or sync["page_cursor"] != page:
                 return LovedPageWrite(False)
             await _upsert_loved(connection, guard, rows, sweep_pass)
-            is_last = total_pages is None or page >= total_pages
-            if not is_last:
+            is_last = page >= total_pages
+            is_capped = not is_last and page >= MAX_LOVED_SWEEP_PAGES
+            if not is_last and not is_capped:
                 await connection.execute(
                     _ADVANCE_SWEEP, {"user_id": guard.user_id, "next_page": page + 1, "rows_read": len(rows)}
                 )
                 return LovedPageWrite(True)
             # Se cuenta lo que leyó el barrido, no lo marcado: un alta incremental también lleva la marca.
             rows_read = (sync["observed_total"] or 0) + len(rows)
+            is_complete = is_last and loved_sweep_may_delete(rows_read, total)
             replaced = await _finish_sweep(
-                connection, guard, sweep_pass, rows_read, sync["consecutive_empty"], now, next_due_at
+                connection, guard, sweep_pass, rows_read, is_complete, sync["consecutive_empty"], now, next_due_at
             )
-            return LovedPageWrite(True, sweep_finished=True, replaced=replaced)
+            return LovedPageWrite(True, sweep_finished=True, replaced=replaced, was_complete=is_complete or rows_read == 0)
 
     async def record_failure(
         self,
@@ -338,12 +357,21 @@ async def _finish_sweep(
     guard: LinkGuard,
     sweep_pass: int,
     rows_read: int,
+    is_complete: bool,
     consecutive_empty: int,
     now: datetime,
     next_due_at: datetime,
 ) -> bool:
-    """Cierra el barrido. Un barrido que no leyó ninguna fila, sobre amados previos, sigue la regla DM-7."""
+    """Cierra el barrido. Un barrido que no leyó ninguna fila, sobre amados previos, sigue la regla DM-7.
+
+    Con filas leídas pero `is_complete` falso (CF2) cierra sin borrar y vuelve pronto.
+    """
     params = {"user_id": guard.user_id, "pass_number": sweep_pass}
+    if rows_read > 0 and not is_complete:
+        await _record_read(
+            connection, guard, _LOVED_FULL, "malformed", consecutive_empty, now, now + INCOMPLETE_SWEEP_RETRY, rows_read
+        )
+        return False
     has_unseen = (await connection.execute(_HAS_UNSEEN, params)).scalar_one()
     decision = decide_replacement(rows_read, has_unseen, consecutive_empty)
     if decision.replace:

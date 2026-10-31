@@ -353,3 +353,24 @@ def test_el_nombre_de_last_fm_no_llega_a_los_registros(caplog: pytest.LogCapture
     _run(_reader([_due("recent")], outcome=RuntimeError(USERNAME))[0])
     assert caplog.records
     assert USERNAME not in caplog.text and USERNAME.lower() not in caplog.text
+
+
+def test_cf2_loved_full_sin_attr_es_malformado_y_no_cierra_el_barrido() -> None:
+    body = {"lovedtracks": {"track": [{"name": "Pista", "artist": {"name": "Artista"}, "date": {"uts": "1761800000"}}]}}
+    reader, _, signals, _, _, _ = _reader([_due("loved_full", cursor=2, current_pass=7)], outcome=body, calls_per_turn=1)
+    _run(reader)
+    assert "record_loved_page" not in signals.names()
+    assert signals.calls[0][0] == "record_failure" and signals.calls[0][1] == ("loved_full", "malformed")
+
+
+def test_cf2_loved_incremental_sin_attr_sigue_valiendo() -> None:
+    body = {"lovedtracks": {"track": [{"name": "Pista", "artist": {"name": "Artista"}, "date": {"uts": "1761800000"}}]}}
+    reader, _, signals, _, _, _ = _reader([_due("loved_incremental")], outcome=body, calls_per_turn=1)
+    _run(reader)
+    assert signals.names() == ["merge_loved_incremental"]
+
+
+def test_cf2_loved_full_pasa_el_total_informado_al_almacen() -> None:
+    reader, _, signals, _, _, _ = _reader([_due("loved_full", cursor=2, current_pass=7)], calls_per_turn=1)
+    _run(reader)
+    assert signals.calls[0][2]["total"] == 450

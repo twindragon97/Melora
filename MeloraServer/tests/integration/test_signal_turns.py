@@ -593,7 +593,7 @@ async def test_dos_barridos_loved_full_que_se_cruzan_descartan_la_pagina_del_per
     one = await h.signals.start_loved_sweep(guard, next_due_at=NOW + timedelta(days=7))
     two = await h.signals.start_loved_sweep(guard, next_due_at=NOW + timedelta(days=7))
     assert (one, two) == (1, 2)
-    page = dict(now=NOW, next_due_at=NOW + timedelta(days=7), total_pages=2, rows=[])
+    page = dict(now=NOW, next_due_at=NOW + timedelta(days=7), total_pages=2, total=0, rows=[])
     lost = await h.signals.record_loved_page(guard, sweep_pass=one, page=1, **page)
     kept = await h.signals.record_loved_page(guard, sweep_pass=two, page=1, **page)
     assert (lost.applied, kept.applied) == (False, True)

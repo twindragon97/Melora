@@ -6,6 +6,7 @@ en filas de `personalization_signal`. El SQL está en `signal_store.py`.
 
 from __future__ import annotations
 
+import math
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -16,6 +17,16 @@ from melora.providers.lastfm_signal_parsers import RecentTrackRow, TopArtistRow,
 EMPTY_RETRY = timedelta(hours=24)
 
 LOVED_KIND = "loved"
+
+#: CF2. Un barrido de `loved_full` sólo borra lo no visto si lo leído cuadra con el `total` que informa
+#: Last.fm. Un *unlove* (o un amado nuevo) a mitad de barrido cambia el recuento, así que se tolera
+#: el 1 % del total con un mínimo de 3 filas; fuera de eso, se cierra sin borrar.
+LOVED_TOTAL_TOLERANCE_FRACTION = 0.01
+LOVED_TOTAL_TOLERANCE_MIN_ROWS = 3
+#: Tope de páginas por barrido (200 páginas de 200 son 40 000 amados). Si se alcanza, cierra sin borrar.
+MAX_LOVED_SWEEP_PAGES = 200
+#: Tras un cierre sin borrar el barrido se repite pronto, no a los 7 días.
+INCOMPLETE_SWEEP_RETRY = timedelta(hours=24)
 
 #: `signal` de `lastfm_signal_sync` -> pares `(kind, period)` de `personalization_signal` que reemplaza.
 REPLACEABLE_SIGNALS: dict[str, tuple[tuple[str, str], ...]] = {
@@ -61,6 +72,12 @@ def decide_replacement(
     if consecutive_empty >= 1:
         return ReplaceDecision(True, "empty", empty_count, None)
     return ReplaceDecision(False, "empty", empty_count, EMPTY_RETRY)
+
+
+def loved_sweep_may_delete(rows_read: int, reported_total: int) -> bool:
+    """CF2: ¿lo leído en el barrido cuadra con el `total` informado, dentro de la tolerancia?"""
+    allowed = max(LOVED_TOTAL_TOLERANCE_MIN_ROWS, math.ceil(reported_total * LOVED_TOTAL_TOLERANCE_FRACTION))
+    return abs(reported_total - rows_read) <= allowed
 
 
 def dedupe_rows(rows: Iterable[SignalRow]) -> list[SignalRow]:

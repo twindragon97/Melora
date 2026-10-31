@@ -342,15 +342,23 @@ class SignalReader:
             assert sweep_pass is not None
             loved = parse_loved_tracks(body)
             _log_dropped(signal, loved.dropped)
+            # CF2: sin `@attr` no se sabe si es la última página, y cerrar borraría lo no visto.
+            if loved.total is None or loved.total_pages is None:
+                raise LastFmReadError(LastFmReadErrorKind.MALFORMED, "user.getLovedTracks")
             sweep = await self._signals.record_loved_page(
                 guard,
                 sweep_pass=sweep_pass,
                 page=page,
                 total_pages=loved.total_pages,
+                total=loved.total,
                 rows=loved_rows(loved.rows),
                 now=now,
                 next_due_at=next_due_at,
             )
+            if sweep.sweep_finished and not sweep.was_complete:
+                logger.warning(
+                    "signals.loved_sweep_not_deleted user=%s page=%d total=%d", guard.user_id, page, loved.total
+                )
             return sweep.applied
         if signal == RECENT:
             recent = parse_recent_tracks(body)

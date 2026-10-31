@@ -18,7 +18,7 @@ from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.pool import NullPool
 
 from melora.data.migrate import apply_migrations
-from melora.lastfm.signal_policy import EMPTY_RETRY, SignalRow
+from melora.lastfm.signal_policy import EMPTY_RETRY, INCOMPLETE_SWEEP_RETRY, MAX_LOVED_SWEEP_PAGES, SignalRow
 from melora.lastfm.signal_store import LinkGuard, PostgresSignalStore
 from melora.platform.config import Settings
 
@@ -352,13 +352,14 @@ async def test_unknown_user_marca_failing_since_aunque_no_cuente(h: Harness) -> 
 
 
 async def sweep(h: Harness, guard: LinkGuard, pages: list[list[SignalRow]]) -> list:
+    total = sum(len(rows) for rows in pages)
     sweep_pass = await h.store.start_loved_sweep(guard, next_due_at=DUE)
     assert sweep_pass is not None
     results = []
     for number, page_rows in enumerate(pages, start=1):
         results.append(
             await h.store.record_loved_page(
-                guard, sweep_pass=sweep_pass, page=number, total_pages=len(pages),
+                guard, sweep_pass=sweep_pass, page=number, total_pages=len(pages), total=total,
                 rows=page_rows, now=NOW, next_due_at=DUE,
             )
         )
@@ -387,7 +388,7 @@ async def test_pagina_repetida_y_pasada_vieja_se_descartan(h: Harness) -> None:
 
     async def page(number: int, rows, pass_number: int = sweep_pass):
         return await h.store.record_loved_page(
-            guard, sweep_pass=pass_number, page=number, total_pages=3, rows=rows, now=NOW, next_due_at=DUE
+            guard, sweep_pass=pass_number, page=number, total_pages=3, total=3, rows=rows, now=NOW, next_due_at=DUE
         )
 
     assert (await page(1, [loved("a", "t")])).applied is True
@@ -404,11 +405,11 @@ async def test_amado_incremental_durante_el_barrido_sobrevive(h: Harness) -> Non
     await h.seed_rows(guard, [loved("viejo", "t")])
     sweep_pass = await h.store.start_loved_sweep(guard, next_due_at=DUE)
     await h.store.record_loved_page(
-        guard, sweep_pass=sweep_pass, page=1, total_pages=2, rows=[loved("a", "t")], now=NOW, next_due_at=DUE
+        guard, sweep_pass=sweep_pass, page=1, total_pages=2, total=2, rows=[loved("a", "t")], now=NOW, next_due_at=DUE
     )
     await h.store.merge_loved_incremental(guard, [loved("nuevo", "t")], now=NOW, next_due_at=DUE)
     done = await h.store.record_loved_page(
-        guard, sweep_pass=sweep_pass, page=2, total_pages=2, rows=[loved("b", "t")], now=NOW, next_due_at=DUE
+        guard, sweep_pass=sweep_pass, page=2, total_pages=2, total=2, rows=[loved("b", "t")], now=NOW, next_due_at=DUE
     )
     assert done.sweep_finished
     assert await h.rows(guard) == loved_keys(["a", "b", "nuevo"])
@@ -428,13 +429,13 @@ async def test_reanudar_desde_page_cursor(h: Harness) -> None:
     guard = await h.user()
     sweep_pass = await h.store.start_loved_sweep(guard, next_due_at=DUE)
     await h.store.record_loved_page(
-        guard, sweep_pass=sweep_pass, page=1, total_pages=3, rows=[loved("a", "t")], now=NOW, next_due_at=DUE
+        guard, sweep_pass=sweep_pass, page=1, total_pages=3, total=3, rows=[loved("a", "t")], now=NOW, next_due_at=DUE
     )
     sync = await h.sync(guard, "loved_full")
     assert sync["page_cursor"] == 2 and sync["current_pass"] == sweep_pass
     # "Reanudar": otra instancia del store lee el cursor y sigue por la 2.
     resumed = await h.store.record_loved_page(
-        guard, sweep_pass=sync["current_pass"], page=sync["page_cursor"], total_pages=3,
+        guard, sweep_pass=sync["current_pass"], page=sync["page_cursor"], total_pages=3, total=3,
         rows=[loved("b", "t")], now=NOW, next_due_at=DUE,
     )
     assert resumed.applied and (await h.sync(guard, "loved_full"))["page_cursor"] == 3
@@ -473,7 +474,7 @@ async def test_alta_incremental_durante_barrido_vacio_no_borra_previos_en_un_bar
     sweep_pass = await h.store.start_loved_sweep(guard, next_due_at=DUE)
     await h.store.merge_loved_incremental(guard, [loved("alta", "t")], now=NOW, next_due_at=DUE)
     done = await h.store.record_loved_page(
-        guard, sweep_pass=sweep_pass, page=1, total_pages=1, rows=[], now=NOW, next_due_at=DUE
+        guard, sweep_pass=sweep_pass, page=1, total_pages=1, total=0, rows=[], now=NOW, next_due_at=DUE
     )
     assert done.sweep_finished
     assert await h.rows(guard) == loved_keys(["previo1", "previo2", "alta"])
@@ -488,3 +489,69 @@ async def test_barrido_de_dos_paginas_con_la_segunda_vacia_no_es_vacio(h: Harnes
     assert await h.rows(guard) == loved_keys(["a"])
     sync = await h.sync(guard, "loved_full")
     assert sync["consecutive_empty"] == 0 and sync["observed_total"] == 1
+
+
+# 7. CF2: el barrido no borra con una lectura parcial -------------------------------------------------
+
+
+def many(prefix: str, count: int) -> list[SignalRow]:
+    return [loved(f"{prefix}{n:03d}", "t") for n in range(count)]
+
+
+async def loved_page(h: Harness, guard: LinkGuard, sweep_pass: int, page: int, **kwargs):
+    return await h.store.record_loved_page(guard, sweep_pass=sweep_pass, page=page, now=NOW, next_due_at=DUE, **kwargs)
+
+
+async def test_cf2_b_pagina_intermedia_que_dice_una_sola_pagina_no_borra_la_tercera(h: Harness) -> None:
+    guard = await h.user()
+    previous = many("k", 100)
+    await h.seed_rows(guard, previous)
+    sweep_pass = await h.store.start_loved_sweep(guard, next_due_at=DUE)
+    first = await loved_page(h, guard, sweep_pass, 1, total_pages=3, total=100, rows=previous[:40])
+    second = await loved_page(h, guard, sweep_pass, 2, total_pages=1, total=100, rows=previous[40:80])
+    assert first.sweep_finished is False and second.sweep_finished is True and second.replaced is False
+    assert len(await h.rows(guard)) == 100
+    sync = await h.sync(guard, "loved_full")
+    assert sync["last_outcome"] == "malformed" and sync["page_cursor"] is None
+    assert sync["next_due_at"] == NOW + INCOMPLETE_SWEEP_RETRY
+
+
+async def test_cf2_c_tres_filas_con_total_pages_uno_no_borran_las_demas(h: Harness) -> None:
+    guard = await h.user()
+    previous = many("k", 61)
+    await h.seed_rows(guard, previous)
+    sweep_pass = await h.store.start_loved_sweep(guard, next_due_at=DUE)
+    done = await loved_page(h, guard, sweep_pass, 1, total_pages=1, total=61, rows=previous[:3])
+    assert done.sweep_finished is True and done.replaced is False
+    assert len(await h.rows(guard)) == 61
+
+
+async def test_cf2_un_unlove_dentro_de_la_tolerancia_si_borra(h: Harness) -> None:
+    guard = await h.user()
+    previous = many("k", 100)
+    await h.seed_rows(guard, previous)
+    sweep_pass = await h.store.start_loved_sweep(guard, next_due_at=DUE)
+    # Last.fm informó 100 al abrir; entre medias se quitó un amado y la última página trae 99 filas en total.
+    done = await loved_page(h, guard, sweep_pass, 1, total_pages=1, total=100, rows=previous[:99])
+    assert done.replaced is True
+    assert await h.rows(guard) == loved_keys([f"k{n:03d}" for n in range(99)])
+    assert (await h.sync(guard, "loved_full"))["last_outcome"] == "ok"
+
+
+async def test_cf2_tope_de_paginas_cierra_sin_borrar(h: Harness) -> None:
+    guard = await h.user()
+    await h.seed_rows(guard, many("k", 5))
+    sweep_pass = await h.store.start_loved_sweep(guard, next_due_at=DUE)
+    async with h.owner.begin() as connection:
+        await connection.execute(
+            text("UPDATE lastfm_signal_sync SET page_cursor = :p WHERE user_id = :u AND signal = 'loved_full'"),
+            {"p": MAX_LOVED_SWEEP_PAGES, "u": guard.user_id},
+        )
+    done = await loved_page(
+        h, guard, sweep_pass, MAX_LOVED_SWEEP_PAGES, total_pages=MAX_LOVED_SWEEP_PAGES + 50, total=45000,
+        rows=[loved("z", "t")],
+    )
+    assert done.sweep_finished is True and done.replaced is False
+    assert len(await h.rows(guard)) == 6
+    sync = await h.sync(guard, "loved_full")
+    assert sync["last_outcome"] == "malformed" and sync["page_cursor"] is None
