@@ -172,8 +172,17 @@ class PostgresSignalStore:
                 if rows:
                     await connection.execute(_INSERT_ROW, [_row_params(guard, row) for row in rows])
             due = now + decision.retry_after if decision.retry_after is not None else next_due_at
+            # CF6: un vacío que conserva las filas conserva también su total; sólo el que reemplaza lo pone a 0.
+            kept_rows = has_previous and not decision.replace
             await _record_read(
-                connection, guard, signal, decision.outcome, decision.consecutive_empty, now, due, observed_total
+                connection,
+                guard,
+                signal,
+                decision.outcome,
+                decision.consecutive_empty,
+                now,
+                due,
+                None if kept_rows else observed_total,
             )
             return SignalWrite(True, decision.outcome, decision.replace)
 

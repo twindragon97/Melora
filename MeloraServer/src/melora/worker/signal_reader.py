@@ -26,6 +26,7 @@ import asyncpg
 from sqlalchemy.exc import DataError, DBAPIError, IntegrityError, StatementError
 
 from melora.lastfm.artist_graph import (
+    CONSERVED_RETRY,
     GRAPH_PRIORITY,
     SIMILAR,
     STATUS_UNKNOWN,
@@ -110,6 +111,7 @@ class ArtistGraphPort(Protocol):
         *,
         queried_name: str | None,
         next_due_at: datetime,
+        retry_due_at: datetime,
     ) -> bool: ...
 
 
@@ -324,7 +326,13 @@ class SignalReader:
         assert self._graph is not None
         try:
             applied = await self._graph.record(
-                guard, work, status, rows, queried_name=queried_name, next_due_at=next_due_at
+                guard,
+                work,
+                status,
+                rows,
+                queried_name=queried_name,
+                next_due_at=next_due_at,
+                retry_due_at=self._clock() + CONSERVED_RETRY,
             )
         except StatementError as error:
             if not _is_data_error(error):

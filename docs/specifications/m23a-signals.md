@@ -196,7 +196,8 @@ Por respuesta, sobre `lastfm_signal_sync` o la caché. **Ninguno cambia `lastfm_
 | Vacía, otra vez | `empty` | Reemplaza | Normal |
 | `user.*` con error 6 (HTTP 404 o 200) `[MEDIDO R5]` | `unknown_user` | Conserva; `failing_since` si no estaba | 24 h. Tras `relink_grace_period` = 7 d seguidos, se purgan señales y queda `insufficient_signals`. El vínculo sigue |
 | `artist.*` con error 6 (HTTP 200) | caché `unknown` | Sin filas | 7 d |
-| `artist.*` vacío, 200 | caché `empty` | Sin filas | 7 d. Cuenta como 0 en dimensiones |
+| `artist.*` vacío, 200 | caché `empty` | Sin filas | 7 d. Sin filas, no cuenta en dimensiones |
+| `artist.*` vacío o desconocido, con filas `ok` previas, primera vez (CF6) | caché `empty`/`unknown` | **Conserva** | 24 h; el segundo borra y deja 7 d. Readiness cuenta por filas (≥ 5 similares, ≥ 3 etiquetas), sin mirar el estado. Se pide con el nombre canónico de la caché |
 | 17 `[A MEDIR]`, otros enteros, 4, 9, 13 | `unreadable` | Conserva | 24 h, registro con el código. Sin parada: una lectura sin firma no prueba nada de la firma |
 | 29 | `transient` | Conserva | Disyuntor y AIMD (§5.1). No suma fallo a este usuario |
 | 26, 10 | `transient` | Conserva | Parada de instancia, como M22 |

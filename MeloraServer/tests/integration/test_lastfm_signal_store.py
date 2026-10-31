@@ -189,6 +189,15 @@ async def test_primer_vacio_conserva_segundo_borra(h: Harness) -> None:
     assert (await h.sync(guard, "top_artists_1month"))["consecutive_empty"] == 2
 
 
+async def test_el_primer_vacio_no_pisa_observed_total_y_el_que_reemplaza_pone_cero(h: Harness) -> None:
+    guard = await h.user()
+    await h.replace(guard, "top_artists_1month", [artist("a")], observed_total=7)
+    await h.replace(guard, "top_artists_1month", [], observed_total=0)
+    assert (await h.sync(guard, "top_artists_1month"))["observed_total"] == 7, "CF6: el vacío que conserva no pisa"
+    await h.replace(guard, "top_artists_1month", [], observed_total=0)
+    assert (await h.sync(guard, "top_artists_1month"))["observed_total"] == 0
+
+
 async def test_ok_en_medio_reinicia_el_vacio(h: Harness) -> None:
     guard = await h.user()
     await h.replace(guard, "top_artists_1month", [artist("a")])

@@ -253,6 +253,7 @@ async def record(
         rows,
         queried_name=queried_name,
         next_due_at=NOW + timedelta(days=due_days),
+        retry_due_at=NOW + timedelta(hours=24),
     )
 
 
@@ -271,10 +272,11 @@ async def test_un_vacio_sobre_ok_conserva_el_segundo_borra_y_un_ok_reemplaza(
     assert await record(g, guard, key, kind, vacio, [])
     row = await g.cache(key)
     assert await g.children(kind, key) == before, "el primer vacío no puede borrar el grafo de todos"
-    assert row[f"{kind}_status"] == vacio and row[f"{kind}_next_due_at"] == NOW + timedelta(days=7)
+    assert row[f"{kind}_status"] == vacio and row[f"{kind}_next_due_at"] == NOW + timedelta(hours=24)
 
     assert await record(g, guard, key, kind, vacio, [])
     assert await g.children(kind, key) == {}, "el segundo vacío consecutivo sí las borra"
+    assert (await g.cache(key))[f"{kind}_next_due_at"] == NOW + timedelta(days=7)
     assert (await g.cache(key))[f"{kind}_status"] == vacio
 
     assert await record(g, guard, key, kind, "ok", rows_for(kind, key, ("tres", 0.7)))
@@ -338,7 +340,10 @@ async def test_autocorrect_guarda_el_nombre_corregido_y_la_clave_de_la_semilla(g
 
     assert await g.reader().run_turn() is True
 
-    assert all(p["autocorrect"] == "1" and p["artist"] == seed for p in g.artist_calls())
+    calls = g.artist_calls()
+    assert all(p["autocorrect"] == "1" for p in calls)
+    # CF6: la primera petición va con el nombre del perfil; las siguientes, con el canónico ya guardado.
+    assert [p["artist"] for p in calls] == [seed, "Nombre Corregido"]
     row = await g.cache(seed)
     assert row["artist_key"] == seed and row["artist_name"] == "Nombre Corregido"
     assert await g.cache(normalize_name("Nombre Corregido")) is None, "la clave no sigue al nombre corregido"
@@ -429,6 +434,45 @@ async def test_no_se_repite_antes_de_su_plazo_y_si_despues(g: GraphHarness, esta
     g.now = NOW + timedelta(days=dias)
     assert await reader.run_turn() is True
     assert len(g.artist_calls()) == 4
+
+
+async def test_un_vacio_espurio_conserva_reintenta_a_24_horas_y_el_segundo_borra_a_7_dias(g: GraphHarness) -> None:
+    seed = g.key("espurio")
+    await g.seed_user([seed])
+    reader = g.reader()
+    assert await reader.run_turn() is True
+    assert set(await g.similar(seed)) and set(await g.tags(seed))
+
+    g.similar_rows, g.tag_rows = [], []
+    g.now = NOW + timedelta(days=30)
+    assert await reader.run_turn() is True
+    row = await g.cache(seed)
+    assert set(await g.similar(seed)) and set(await g.tags(seed)), "el primer vacío conserva"
+    assert row["similar_next_due_at"] == g.now + timedelta(hours=24), "CF6: reintento a 24 h, no a 7 d"
+    assert row["tags_next_due_at"] == g.now + timedelta(hours=24)
+
+    g.now += timedelta(hours=24)
+    assert await reader.run_turn() is True
+    row = await g.cache(seed)
+    assert await g.similar(seed) == {} and await g.tags(seed) == {}, "el segundo vacío borra"
+    assert row["similar_next_due_at"] == g.now + timedelta(days=7)
+
+
+async def test_una_variante_del_nombre_no_degrada_una_clave_con_filas_ok(g: GraphHarness) -> None:
+    seed = g.key("variante")
+    await g.seed_user([seed])
+    g.corrected = "Nombre Canonico"
+    reader = g.reader()
+    assert await reader.run_turn() is True
+    assert (await g.cache(seed))["artist_name"] == "Nombre Canonico"
+
+    g.override = error_responder_for_artists(6)
+    g.now = NOW + timedelta(days=30)
+    assert await reader.run_turn() is True
+    assert {p["artist"] for p in g.artist_calls()[2:]} == {"Nombre Canonico"}, "se pide con el nombre de la caché"
+    row = await g.cache(seed)
+    assert row["artist_name"] == "Nombre Canonico"
+    assert set(await g.similar(seed)), "un desconocido de otra variante no borra el grafo"
 
 
 def error_responder_for_artists(code: int) -> Callable[[dict[str, str]], httpx.Response | None]:

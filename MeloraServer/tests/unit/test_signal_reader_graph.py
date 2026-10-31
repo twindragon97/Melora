@@ -51,7 +51,7 @@ class FakeGraph:
             key: CachedArtist(row.get(SIMILAR), row.get(TAGS)) for key, row in self.cache.items() if key in artist_keys
         }
 
-    async def record(self, guard, work, status, rows, *, queried_name, next_due_at):  # noqa: ANN001, ANN201
+    async def record(self, guard, work, status, rows, *, queried_name, next_due_at, retry_due_at):  # noqa: ANN001, ANN201
         self.records.append((work.seed.artist_key, work.kind, status, len(rows), queried_name, next_due_at))
         if self.apply:
             self.cache.setdefault(work.seed.artist_key, {})[work.kind] = next_due_at
@@ -208,7 +208,7 @@ def test_cf3_un_dataerror_al_guardar_el_grafo_aplaza_en_memoria_y_no_repite_la_p
 ) -> None:
     graph = FakeGraph()
 
-    async def rejected(guard, work, status, rows, *, queried_name, next_due_at):  # noqa: ANN001, ANN202
+    async def rejected(guard, work, status, rows, *, queried_name, next_due_at, retry_due_at):  # noqa: ANN001, ANN202
         raise DataError("INSERT", {"name": "Led Zeppelin"}, Exception("valor Led Zeppelin"))
 
     graph.record = rejected  # type: ignore[method-assign]
@@ -224,7 +224,7 @@ def test_cf3_un_dataerror_al_guardar_el_grafo_aplaza_en_memoria_y_no_repite_la_p
 def test_cf3_la_caida_de_la_base_al_guardar_el_grafo_sigue_subiendo() -> None:
     graph = FakeGraph()
 
-    async def down(guard, work, status, rows, *, queried_name, next_due_at):  # noqa: ANN001, ANN202
+    async def down(guard, work, status, rows, *, queried_name, next_due_at, retry_due_at):  # noqa: ANN001, ANN202
         raise OperationalError("INSERT", {}, Exception("caida"))
 
     graph.record = down  # type: ignore[method-assign]
@@ -294,7 +294,7 @@ def test_cf5_un_dataerror_al_guardar_un_artista_desconocido_aplaza_en_memoria_y_
     unknown = LastFmReadError(LastFmReadErrorKind.UNKNOWN_ENTITY, "artist.getSimilar", 6)
     reader, graph, _, _ = _backoff_reader(unknown)
 
-    async def rejected(guard, work, status, rows, *, queried_name, next_due_at):  # noqa: ANN001, ANN202
+    async def rejected(guard, work, status, rows, *, queried_name, next_due_at, retry_due_at):  # noqa: ANN001, ANN202
         raise DataError("INSERT", {}, Exception("x"))
 
     graph.record = rejected  # type: ignore[method-assign]

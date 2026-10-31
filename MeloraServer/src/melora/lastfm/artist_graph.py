@@ -31,6 +31,8 @@ SIMILAR_LIMIT = "20"
 #: Refresco con datos; vacío o desconocido se reintenta antes (§3).
 FILLED_REFRESH = timedelta(days=30)
 EMPTY_REFRESH = timedelta(days=7)
+#: Tras un vacío que conservó las filas previas se reintenta pronto (CF6, como `user.*`): el segundo vacío ya borra.
+CONSERVED_RETRY = timedelta(hours=24)
 
 #: Semillas por usuario: 10 mientras `insufficient`, 25 después (§3, A14 §4.3).
 INITIAL_SEED_COUNT = 10
@@ -49,6 +51,8 @@ class CachedArtist:
 
     similar_next_due_at: datetime | None
     tags_next_due_at: datetime | None
+    #: Nombre canónico guardado (DM-19). Se pide con él y no con el del perfil de quien lleva la semilla (CF6).
+    artist_name: str | None = None
 
     def next_due_at(self, kind: str) -> datetime | None:
         return self.similar_next_due_at if kind == SIMILAR else self.tags_next_due_at
@@ -79,6 +83,9 @@ def pick_graph_work(
             retry_at = deferred.get((seed.artist_key, kind))
             if retry_at is not None and retry_at > now:
                 continue
+            # Una variante del nombre que normaliza igual no debe degradar una clave ya resuelta (CF6).
+            if known is not None and known.artist_name:
+                seed = GraphSeed(seed.artist_key, known.artist_name)
             return GraphWork(seed, kind)
     return None
 

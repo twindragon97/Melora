@@ -62,7 +62,7 @@ GRAPH_WORK_PENDING_SQL = (
 
 _SELECT_SEEDS = text(f"SELECT artist_key, artist_name FROM ({_seeds_sql(':user_id')}) seed ORDER BY position")
 _SELECT_CACHED = text(
-    "SELECT artist_key, similar_next_due_at, tags_next_due_at FROM lastfm_artist_cache "
+    "SELECT artist_key, similar_next_due_at, tags_next_due_at, artist_name FROM lastfm_artist_cache "
     "WHERE artist_key = ANY(:keys)"
 )
 _LOCK_LINK = text(
@@ -117,7 +117,8 @@ class PostgresArtistGraphStore:
         async with self._engine.connect() as connection:
             rows = (await connection.execute(_SELECT_CACHED, {"keys": list(artist_keys)})).mappings().all()
         return {
-            row["artist_key"]: CachedArtist(row["similar_next_due_at"], row["tags_next_due_at"]) for row in rows
+            row["artist_key"]: CachedArtist(row["similar_next_due_at"], row["tags_next_due_at"], row["artist_name"])
+            for row in rows
         }
 
     async def record(
@@ -129,11 +130,13 @@ class PostgresArtistGraphStore:
         *,
         queried_name: str | None,
         next_due_at: datetime,
+        retry_due_at: datetime,
     ) -> bool:
         """Guarda el resultado de un artista en una transacción. `False`: el vínculo cambió y se descartó.
 
         Un `empty`/`unknown` sobre filas con estado previo `ok` las conserva y sólo mueve estado y plazo (DM-7,
-        `replaces_rows`); con el estado previo ya `empty`/`unknown` las borra. El estado previo se lee con la fila
+        `replaces_rows`); el plazo es entonces `retry_due_at` (24 h, CF6) y no `next_due_at`. Con el estado previo
+        ya `empty`/`unknown` las borra. El estado previo se lee con la fila
         bloqueada (`FOR UPDATE`) en esta misma transacción; sin fila de caché no hay nada que conservar.
         El nombre corregido de Last.fm sustituye al del perfil (DM-19); la clave sigue siendo la de la semilla.
         """
@@ -147,6 +150,7 @@ class PostgresArtistGraphStore:
             previous_status = (
                 await connection.execute(_SELECT_PREVIOUS_STATUS[work.kind], {"artist_key": seed.artist_key})
             ).scalar_one_or_none()
+            replaces = replaces_rows(status, previous_status)
             await connection.execute(
                 _UPSERT_CACHE[work.kind],
                 {
@@ -154,10 +158,10 @@ class PostgresArtistGraphStore:
                     "artist_name": queried_name or seed.artist_name,
                     "version": NORMALIZER_VERSION,
                     "status": status,
-                    "next_due_at": next_due_at,
+                    "next_due_at": next_due_at if replaces else retry_due_at,
                 },
             )
-            if not replaces_rows(status, previous_status):
+            if not replaces:
                 return True
             if work.kind == SIMILAR:
                 await connection.execute(_DELETE_SIMILAR, {"artist_key": seed.artist_key})

@@ -306,7 +306,8 @@ async def test_todas_las_consultas_ejecutan_y_las_semillas_cuentan_similares_y_e
     assert result is not None
     row = await e.row(g)
     assert row["evaluated_at"] == NOW and row["engine_state"] == result.engine_state
-    assert await e.observed(g, "expandability") == pytest.approx(0.2)  # s0 y s1
+    # s0, s1 y s4: CF6 cuenta por filas, sin mirar el estado (s4 conserva sus filas tras un vacío espurio).
+    assert await e.observed(g, "expandability") == pytest.approx(0.3)
     assert await e.observed(g, "tag_coverage") == pytest.approx(0.3)  # s0, s2 y s4
     assert await e.observed(g, "explicit_preference") == 2  # loved Uno == like Uno, más Dos
     assert await e.observed(g, "temporal_recency") == 3

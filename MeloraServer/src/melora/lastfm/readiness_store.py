@@ -86,10 +86,11 @@ _SELECT_LOCAL_30D = text(
 # las 10 de las fracciones de §7.2, no las 25 de `warming`.
 _SELECT_SEEDS = text(
     "SELECT seed.artist_key, (cache.similar_status IS NOT NULL AND cache.tags_status IS NOT NULL) AS is_probed, "
-    "COALESCE(cache.similar_status = 'ok' AND (SELECT count(*) FROM lastfm_similar_artist sim "
-    "WHERE sim.artist_key = seed.artist_key) >= :min_similar, false) AS has_enough_similar, "
-    "COALESCE(cache.tags_status = 'ok' AND (SELECT count(*) FROM lastfm_artist_tag tag "
-    "WHERE tag.artist_key = seed.artist_key) >= :min_tags, false) AS has_enough_tags "
+    # CF6: se cuenta por filas, sin mirar el estado; un vacío espurio que conservó filas no baja la dimensión.
+    "(SELECT count(*) FROM lastfm_similar_artist sim "
+    "WHERE sim.artist_key = seed.artist_key) >= :min_similar AS has_enough_similar, "
+    "(SELECT count(*) FROM lastfm_artist_tag tag "
+    "WHERE tag.artist_key = seed.artist_key) >= :min_tags AS has_enough_tags "
     "FROM (SELECT artist_key FROM personalization_signal WHERE user_id = :user_id AND kind = 'top_artist' "
     "GROUP BY artist_key ORDER BY max(COALESCE(playcount, 0)) DESC, artist_key LIMIT :seed_count) seed "
     "LEFT JOIN lastfm_artist_cache cache ON cache.artist_key = seed.artist_key"
