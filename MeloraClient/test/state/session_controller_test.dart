@@ -2169,10 +2169,6 @@ void main() {
         container.read(privateSessionControllerProvider.notifier).isActive,
         isTrue,
       );
-      // Leerlos aquí es parte de la huella: estos dos providers se quedan con
-      // lo calculado hasta que alguien los invalide a mano.
-      expect(container.read(personalizedMixesProvider), isNotEmpty);
-      expect(container.read(recommendationsProvider), isNotEmpty);
     }
 
     void expectNothingPrivateLeft() {

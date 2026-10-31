@@ -21,8 +21,7 @@ LastFmStatus parseLastFmStatus(Map<String, dynamic> json) {
       _ => LastFmLinkState.unknown,
     },
     username: _string(json['username']),
-    // Sin historial de escucha aún (lo aporta otra pieza): el valor neutro.
-    readiness: PersonalizationReadiness.insufficient,
+    readiness: _readiness(json['personalization']),
     linkedAt: _dateTime(json['linked_at']),
     pending: _pending(json['pending']),
     lastFailure: _failure(json['last_failure']),
@@ -30,6 +29,19 @@ LastFmStatus parseLastFmStatus(Map<String, dynamic> json) {
     manageAppsUrl: _string(json['manage_apps_url']),
     scrobbling: _scrobbling(json['scrobbling']),
   );
+}
+
+/// `personalization.state` (M23a). Clave ausente (servidor antiguo), tipo
+/// inesperado o valor desconocido caen a `insufficient`, sin lanzar.
+PersonalizationReadiness _readiness(Object? value) {
+  if (value is! Map<String, dynamic>) {
+    return PersonalizationReadiness.insufficient;
+  }
+  return switch (value['state']) {
+    'warming' => PersonalizationReadiness.warming,
+    'ready' => PersonalizationReadiness.ready,
+    _ => PersonalizationReadiness.insufficient,
+  };
 }
 
 /// Ausente, `null`, no-mapa o con algún recuento que no sea entero >= 0 da

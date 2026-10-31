@@ -149,6 +149,13 @@ class LastFmScrobblingChangedEvent extends RealtimeEvent {
   const LastFmScrobblingChangedEvent();
 }
 
+/// `personalization.status_changed` (M23a): `data: {state, reason_code}`. Sólo
+/// **avisa**: el estado que se pinta sale de releer `GET .../lastfm`, no del
+/// aviso (es efímero y no tiene historial).
+class PersonalizationStatusChangedEvent extends RealtimeEvent {
+  const PersonalizationStatusChangedEvent();
+}
+
 enum ReauthorizeReason { tokenExpired, sessionInvalid }
 
 class ReauthorizeRequiredEvent extends RealtimeEvent {
@@ -242,6 +249,8 @@ RealtimeEvent? parseRealtimeEvent(String eventName, String rawData) {
         );
       case 'lastfm.scrobbling_changed':
         return const LastFmScrobblingChangedEvent();
+      case 'personalization.status_changed':
+        return const PersonalizationStatusChangedEvent();
       case 'reauthorize_required':
         return ReauthorizeRequiredEvent(switch (payload['reason']) {
           'token_expired' => ReauthorizeReason.tokenExpired,

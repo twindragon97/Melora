@@ -468,6 +468,7 @@ class RealtimeChannel {
       case PlaylistImportChangedEvent():
       case AccountLinkChangedEvent():
       case LastFmScrobblingChangedEvent():
+      case PersonalizationStatusChangedEvent():
         _events.add(event);
     }
     return true;

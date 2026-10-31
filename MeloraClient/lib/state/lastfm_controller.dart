@@ -25,7 +25,6 @@ import '../data/api/lastfm_repository.dart';
 import '../data/system_browser.dart';
 import '../domain/lastfm.dart';
 import '../domain/mix.dart';
-import '../mock/mock_mixes.dart' as mock_mixes;
 import 'lastfm_recent_controller.dart';
 import 'session_controller.dart';
 
@@ -471,7 +470,7 @@ class LastFmController extends Notifier<LastFmStatus> {
   /// pendiente ni fallo, pero con la misma instancia y atribución.
   LastFmStatus _withoutLink(LastFmStatus previous) => LastFmStatus(
     linkState: LastFmLinkState.notLinked,
-    readiness: previous.readiness,
+    readiness: PersonalizationReadiness.insufficient,
     attributionText: previous.attributionText,
     instance: previous.instance,
   );
@@ -525,38 +524,24 @@ lastFmControllerProvider = NotifierProvider<LastFmController, LastFmStatus>(
 /// señales insuficientes (`warming`/`insufficient`), tampoco hay mixes
 /// todavía.
 ///
+/// M23a: **siempre vacío**, también con `ready`. El servidor aún no genera
+/// mixes y lo único que había para enseñar eran los de `mock_mixes`, que no son
+/// del usuario; un `ready` de un servidor futuro no debe pintar maqueta como si
+/// fuera real. Cuando existan mixes reales vendrán de otra fuente.
+///
 /// Usa `ref.read`, no `ref.watch`, a propósito: como un cálculo real de
 /// mixes sería costoso y no reactivo a cada frame, este provider solo se
 /// recalcula cuando algo lo invalida explícitamente con `ref.invalidate`
 /// (`D-15`), nunca porque `lastFmControllerProvider` haya cambiado de
 /// valor por sí solo. Esa es la pieza que hace observable la invalidación
 /// selectiva en los tests.
-final Provider<List<Mix>> personalizedMixesProvider = Provider<List<Mix>>((
-  Ref ref,
-) {
-  final LastFmStatus status = ref.read(lastFmControllerProvider);
-  if (status.linkState != LastFmLinkState.linked ||
-      status.readiness != PersonalizationReadiness.ready) {
-    return const <Mix>[];
-  }
-  return List<Mix>.unmodifiable(mock_mixes.systemMixes);
-});
+final Provider<List<Mix>> personalizedMixesProvider = Provider<List<Mix>>(
+  (Ref ref) => const <Mix>[],
+);
 
 /// Ids de pistas recomendadas a partir de las señales de Last.fm.
 ///
-/// Hueco de dominio: no existe un modelo `Recommendation` propio en
-/// `domain/`, así que este provider reutiliza el `Mix` de estrategia
-/// `discovery` de `mock_mixes.dart` (semánticamente es justo eso: "picks
-/// nuevos para ti basados en lo que ya escuchas") en vez de inventar un
-/// tipo nuevo para este bloque. Igual que `personalizedMixesProvider`, usa
-/// `ref.read` para que solo cambie cuando se invalide explícitamente.
-final Provider<List<String>> recommendationsProvider = Provider<List<String>>((
-  Ref ref,
-) {
-  final LastFmStatus status = ref.read(lastFmControllerProvider);
-  if (status.linkState != LastFmLinkState.linked ||
-      status.readiness != PersonalizationReadiness.ready) {
-    return const <String>[];
-  }
-  return List<String>.unmodifiable(mock_mixes.discoveryMix.trackIds);
-});
+/// M23a: **siempre vacío**, por la misma razón que `personalizedMixesProvider`.
+final Provider<List<String>> recommendationsProvider = Provider<List<String>>(
+  (Ref ref) => const <String>[],
+);

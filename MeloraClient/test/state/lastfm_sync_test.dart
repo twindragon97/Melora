@@ -8,6 +8,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:melora_client/data/api/lastfm_repository.dart';
+import 'package:melora_client/data/api/lastfm_status_response.dart';
 import 'package:melora_client/data/api/realtime_channel.dart';
 import 'package:melora_client/data/api/realtime_events.dart';
 import 'package:melora_client/domain/lastfm.dart';
@@ -282,14 +283,10 @@ void main() {
 
   test('al vincular se invalidan los providers dependientes (D-15)', () async {
     await start(lastFmNotLinkedStatus);
-    final LastFmController controller = container.read(
-      lastFmControllerProvider.notifier,
-    );
-    controller.setReadiness(PersonalizationReadiness.ready);
     expect(container.read(personalizedMixesProvider), isEmpty);
 
-    // El servidor dice «vinculado» y «listo»: el evento relee y, al cambiar el
-    // vínculo, el provider se recalcula sin reiniciar nada.
+    // El servidor dice «vinculado» y «listo»: el evento relee y el estado
+    // cambia sin reiniciar nada, pero M23a no enseña mixes (ni maqueta).
     repository.onStatus = () async => const LastFmSuccess<LastFmStatus>(
       LastFmStatus(
         linkState: LastFmLinkState.linked,
@@ -299,7 +296,89 @@ void main() {
     );
     await emit(lastFmChanged);
     expect(linkState(), LastFmLinkState.linked);
-    expect(container.read(personalizedMixesProvider), isNotEmpty);
+    expect(
+      container.read(lastFmControllerProvider).readiness,
+      PersonalizationReadiness.ready,
+    );
+    expect(container.read(personalizedMixesProvider), isEmpty);
+    expect(container.read(recommendationsProvider), isEmpty);
+  });
+
+  test('personalization.status_changed se interpreta y cuesta una '
+      'relectura que cambia el estado', () async {
+    final RealtimeEvent? event = parseRealtimeEvent(
+      'personalization.status_changed',
+      jsonEncode(<String, Object?>{
+        'data': <String, Object?>{
+          'state': 'warming',
+          'reason_code': 'generation_not_available',
+        },
+      }),
+    );
+    expect(event, isA<PersonalizationStatusChangedEvent>());
+
+    await start(lastFmLinkedStatus);
+    expect(
+      container.read(lastFmControllerProvider).readiness,
+      PersonalizationReadiness.insufficient,
+    );
+    repository.onStatus = () async => LastFmSuccess<LastFmStatus>(
+      parseLastFmStatus(<String, dynamic>{
+        'state': 'linked',
+        'username': 'joel',
+        'personalization': <String, dynamic>{
+          'state': 'warming',
+          'reason_code': 'generation_not_available',
+          'evaluated_at': '2026-10-29T12:00:00.000000Z',
+        },
+      }),
+    );
+    await emit(event!);
+    expect(statusCalls(), 1);
+    expect(
+      container.read(lastFmControllerProvider).readiness,
+      PersonalizationReadiness.warming,
+    );
+  });
+
+  test('el evento de la sesión anterior no pisa al usuario nuevo', () async {
+    await start(lastFmLinkedStatus);
+    final Completer<LastFmResult<LastFmStatus>> reply =
+        Completer<LastFmResult<LastFmStatus>>();
+    repository.onStatus = () => reply.future;
+    await emit(const PersonalizationStatusChangedEvent());
+    repository.onStatus = () async =>
+        const LastFmSuccess<LastFmStatus>(lastFmNotLinkedStatus);
+    (container.read(sessionControllerProvider.notifier) as FakeSignedInSession)
+        .signInAs('user-b');
+    reply.complete(
+      LastFmSuccess<LastFmStatus>(
+        parseLastFmStatus(<String, dynamic>{
+          'state': 'linked',
+          'personalization': <String, dynamic>{'state': 'warming'},
+        }),
+      ),
+    );
+    await pumpEventQueue();
+    await pumpEventQueue();
+    expect(linkState(), LastFmLinkState.notLinked);
+    expect(
+      container.read(lastFmControllerProvider).readiness,
+      PersonalizationReadiness.insufficient,
+    );
+  });
+
+  test('al reconectar el canal (hello) se relee, por si se perdió el '
+      'aviso de personalización', () async {
+    await start(lastFmLinkedStatus);
+    await emit(
+      const RealtimeHello(
+        sessionId: 's',
+        heartbeatSeconds: 20,
+        streamTtlSeconds: 600,
+      ),
+    );
+    expect(statusCalls(), 1);
   });
 
   test('reconstruido ya en pending, el respaldo se arma (C-6)', () async {

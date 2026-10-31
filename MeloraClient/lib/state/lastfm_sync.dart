@@ -148,6 +148,7 @@ class LastFmSync extends Notifier<void> with WidgetsBindingObserver {
         }
       case RealtimeHello():
       case LastFmScrobblingChangedEvent():
+      case PersonalizationStatusChangedEvent():
         unawaited(_reread.request());
       case DownloadsSnapshotEvent():
       case DownloadsChangedEvent():

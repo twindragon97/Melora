@@ -397,23 +397,33 @@ void main() {
       expect(container.read(recommendationsProvider), isEmpty);
     });
 
-    test('vinculado y con señales, se invalidan y tienen contenido; al '
-        'desvincular vuelven a estar vacíos', () async {
-      await loaded(lastFmNotLinkedStatus);
-      expect(container.read(personalizedMixesProvider), isEmpty);
-
-      repository.onStatus = () async =>
-          const LastFmSuccess<LastFmStatus>(lastFmLinkedStatus);
-      await controller().refresh();
+    test('con ready no se enseña ninguna maqueta (M23a)', () async {
+      await loaded(lastFmLinkedStatus);
       controller().setReadiness(PersonalizationReadiness.ready);
-      expect(container.read(personalizedMixesProvider), isNotEmpty);
-      expect(container.read(recommendationsProvider), isNotEmpty);
+      expect(container.read(personalizedMixesProvider), isEmpty);
+      expect(container.read(recommendationsProvider), isEmpty);
+    });
 
+    test('al desvincular, la preparación vuelve a insufficient sin '
+        'reiniciar (A5)', () async {
+      await loaded(lastFmLinkedStatus);
+      controller().setReadiness(PersonalizationReadiness.warming);
       repository.onStatus = () async =>
           const LastFmSuccess<LastFmStatus>(lastFmNotLinkedStatus);
       await controller().unlink();
-      expect(container.read(personalizedMixesProvider), isEmpty);
-      expect(container.read(recommendationsProvider), isEmpty);
+      expect(status().linkState, LastFmLinkState.notLinked);
+      expect(status().readiness, PersonalizationReadiness.insufficient);
+    });
+
+    test('si tras desvincular la relectura falla, no queda el warming '
+        'anterior', () async {
+      await loaded(lastFmLinkedStatus);
+      controller().setReadiness(PersonalizationReadiness.warming);
+      repository.onStatus = () async =>
+          const LastFmFailure<LastFmStatus>(LastFmErrorCode.network);
+      await controller().unlink();
+      expect(status().linkState, LastFmLinkState.notLinked);
+      expect(status().readiness, PersonalizationReadiness.insufficient);
     });
 
     test(

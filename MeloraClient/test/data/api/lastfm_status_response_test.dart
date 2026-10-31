@@ -26,6 +26,65 @@ Map<String, dynamic> _body({
 };
 
 void main() {
+  group('personalization (M23a)', () {
+    PersonalizationReadiness readinessOf(Object? personalization) =>
+        parseLastFmStatus(<String, dynamic>{
+          'state': 'linked',
+          'username': 'joel',
+          'personalization': ?personalization,
+        }).readiness;
+
+    Map<String, dynamic> personalization(String state, String reason) =>
+        <String, dynamic>{
+          'state': state,
+          'reason_code': reason,
+          'evaluated_at': '2026-10-29T12:00:00.000000Z',
+        };
+
+    test('cada estado del contrato', () {
+      expect(
+        readinessOf(personalization('insufficient', 'insufficient_signals')),
+        PersonalizationReadiness.insufficient,
+      );
+      expect(
+        readinessOf(personalization('warming', 'generation_not_available')),
+        PersonalizationReadiness.warming,
+      );
+      expect(
+        readinessOf(personalization('ready', 'ready')),
+        PersonalizationReadiness.ready,
+      );
+    });
+
+    test('sin vínculo y evaluated_at nulo', () {
+      final LastFmStatus status = parseLastFmStatus(<String, dynamic>{
+        'state': 'not_linked',
+        'personalization': <String, dynamic>{
+          'state': 'insufficient',
+          'reason_code': 'not_linked',
+          'evaluated_at': null,
+        },
+      });
+      expect(status.readiness, PersonalizationReadiness.insufficient);
+    });
+
+    test('clave ausente o de tipo inesperado cae a insufficient', () {
+      expect(readinessOf(null), PersonalizationReadiness.insufficient);
+      expect(readinessOf('warming'), PersonalizationReadiness.insufficient);
+      expect(
+        readinessOf(<String, dynamic>{}),
+        PersonalizationReadiness.insufficient,
+      );
+    });
+
+    test('valor de state desconocido cae a insufficient', () {
+      expect(
+        readinessOf(personalization('brand_new', 'whatever')),
+        PersonalizationReadiness.insufficient,
+      );
+    });
+  });
+
   group('scrobbling (M22 §2.1)', () {
     Map<String, dynamic> linked(Object? scrobbling, {bool withKey = true}) =>
         <String, dynamic>{
