@@ -567,6 +567,10 @@ class _PrivacyViewState extends ConsumerState<_PrivacyView> {
             ),
             SettingsRow.toggle(
               label: AppStrings.privacyUseHistory,
+              // Mientras espera no afirma valor (R6/R7), pero dice que espera.
+              subtitle: useHistory == null && !personalization.hasReadFailed
+                  ? AppStrings.privacyUseHistoryLoading
+                  : null,
               // Sin valor confirmado: atenuado y sin pulsar, no afirma nada.
               toggleValue: useHistory ?? false,
               onToggleChanged: useHistory == null ? null : _onToggle,
@@ -584,10 +588,12 @@ class _PrivacyViewState extends ConsumerState<_PrivacyView> {
         ),
         // R4: la marca queda hasta la siguiente pulsación; no es sólo un toast.
         if (personalization.hasWriteFailed)
-          const StatusBanner(
+          StatusBanner(
             color: AppColors.error,
             icon: Icons.error_outline,
-            title: AppStrings.privacyUseHistorySaveFailed,
+            title: personalization.isWriteOutcomeUnknown
+                ? AppStrings.privacyUseHistoryOutcomeUnknown
+                : AppStrings.privacyUseHistorySaveFailed,
             announce: true,
           ),
         if (personalization.hasReadFailed)

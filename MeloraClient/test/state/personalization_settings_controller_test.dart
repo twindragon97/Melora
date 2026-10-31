@@ -14,6 +14,7 @@ import 'package:melora_client/data/api/personalization_settings_repository.dart'
 import 'package:melora_client/state/personalization_settings_controller.dart';
 import 'package:melora_client/state/session_controller.dart';
 import 'package:melora_client/state/toast_controller.dart';
+import 'package:melora_client/ui/strings/app_strings.dart';
 
 import '../support/fake_signed_in_session.dart';
 
@@ -68,6 +69,29 @@ class _ScriptedAdapter implements HttpClientAdapter {
     final _PendingRequest request = _PendingRequest(options);
     requests.add(request);
     return request.reply.future;
+  }
+}
+
+/// Lee bien (servidor en ON); el primer PUT lanza algo que no es de red.
+class _ThrowingRepository implements PersonalizationSettingsRepository {
+  int writes = 0;
+
+  @override
+  Future<PersonalizationSettingsResult> read({required String baseUrl}) async =>
+      const PersonalizationSettingsSuccess(useListeningHistory: true);
+
+  @override
+  Future<PersonalizationSettingsResult> write({
+    required String baseUrl,
+    required bool useListeningHistory,
+  }) async {
+    writes++;
+    if (writes == 1) {
+      throw StateError('inesperado');
+    }
+    return PersonalizationSettingsSuccess(
+      useListeningHistory: useListeningHistory,
+    );
   }
 }
 
@@ -263,6 +287,9 @@ void main() {
       unawaited(controller().set(useListeningHistory: true));
       await _settle();
       adapter.requests.single.networkDown();
+      await _settle();
+      // Sin respuesta no se sabe si se guardó: la relectura lo aclara.
+      adapter.requests.last.ok(value: false);
       await _settle();
 
       expect(state().useListeningHistory, isFalse);
@@ -517,6 +544,218 @@ void main() {
       expect(state().useListeningHistory, isFalse);
       expect(state().hasWriteFailed, isTrue);
     });
+  });
+
+  group('respuesta perdida (M23a C5, M1)', () {
+    /// Servidor simulado que guarda cada PUT que le llega. La respuesta del
+    /// primer PUT se pierde si [loseFirstPutResponse]: se aplicó, pero el
+    /// cliente sólo ve un fallo de red. Devuelve el valor final del servidor.
+    Future<bool> serve({
+      required bool initialServer,
+      bool loseFirstPutResponse = false,
+    }) async {
+      bool server = initialServer;
+      bool loseNext = loseFirstPutResponse;
+      for (int round = 0; round < 10; round++) {
+        final List<_PendingRequest> open = adapter.requests
+            .where((_PendingRequest r) => !r.isAnswered)
+            .toList();
+        if (open.isEmpty) {
+          break;
+        }
+        for (final _PendingRequest request in open) {
+          if (!request.isPut) {
+            request.ok(value: server);
+            continue;
+          }
+          server =
+              (request.sentBody!
+                      as Map<String, dynamic>)['use_listening_history']
+                  as bool;
+          if (loseNext) {
+            loseNext = false;
+            request.networkDown();
+          } else {
+            request.ok(value: server);
+          }
+        }
+        await _settle();
+      }
+      return server;
+    }
+
+    test('A: aplicado y respuesta perdida con una pulsación pendiente '
+        'no deja al servidor distinto del control', () async {
+      await loaded(serverValue: false);
+
+      unawaited(controller().set(useListeningHistory: true));
+      await _settle();
+      unawaited(controller().set(useListeningHistory: false));
+      await _settle();
+      final bool server = await serve(
+        initialServer: false,
+        loseFirstPutResponse: true,
+      );
+
+      expect(server, isFalse, reason: 'el último valor pulsado llegó');
+      expect(state().useListeningHistory, server);
+      expect(state().hasWriteFailed, isFalse);
+    });
+
+    test('B: aplicado y respuesta perdida sin pendiente: manda la relectura, '
+        'sin decir que se deshizo', () async {
+      await loaded(serverValue: false);
+
+      unawaited(controller().set(useListeningHistory: true));
+      await _settle();
+      final bool server = await serve(
+        initialServer: false,
+        loseFirstPutResponse: true,
+      );
+
+      expect(server, isTrue);
+      expect(state().useListeningHistory, isTrue);
+      expect(state().hasWriteFailed, isFalse);
+      expect(container.read(toastControllerProvider).message, isNull);
+    });
+
+    test('no aplicado y respuesta perdida: la relectura lo deshace y es '
+        'verdad', () async {
+      await loaded(serverValue: false);
+
+      unawaited(controller().set(useListeningHistory: true));
+      await _settle();
+      adapter.requests.single.networkDown();
+      await _settle();
+      // La relectura de conciliación: el servidor sigue en OFF.
+      final _PendingRequest reconcile = adapter.requests.last;
+      expect(reconcile.options.method, 'GET');
+      reconcile.ok(value: false);
+      await _settle();
+
+      expect(state().useListeningHistory, isFalse);
+      expect(state().hasWriteFailed, isTrue);
+      expect(
+        container.read(toastControllerProvider).message,
+        AppStrings.privacyUseHistorySaveFailed,
+      );
+    });
+
+    test('si la relectura también falla: último confirmado, marca y un texto '
+        'que no afirma que se deshizo', () async {
+      await loaded(serverValue: false);
+
+      unawaited(controller().set(useListeningHistory: true));
+      await _settle();
+      adapter.requests.single.networkDown();
+      await _settle();
+      adapter.requests.last.networkDown();
+      await _settle();
+
+      expect(state().useListeningHistory, isFalse);
+      expect(state().hasWriteFailed, isTrue);
+      expect(state().isWriteOutcomeUnknown, isTrue);
+      expect(
+        container.read(toastControllerProvider).message,
+        AppStrings.privacyUseHistoryOutcomeUnknown,
+      );
+
+      // Lo confirmado ya no es fiable: pulsar OFF no se salta el envío.
+      unawaited(controller().set(useListeningHistory: false));
+      await _settle();
+      final _PendingRequest retry = adapter.requests.last;
+      expect(retry.isPut, isTrue);
+      expect(retry.sentBody, <String, dynamic>{'use_listening_history': false});
+    });
+
+    test('la relectura de conciliación no repinta sobre una pulsación más '
+        'nueva', () async {
+      await loaded(serverValue: false);
+
+      unawaited(controller().set(useListeningHistory: true));
+      await _settle();
+      adapter.requests.single.networkDown();
+      await _settle();
+      final _PendingRequest reconcile = adapter.requests.last;
+      unawaited(controller().set(useListeningHistory: false));
+      reconcile.ok(value: true);
+      await _settle();
+
+      expect(state().useListeningHistory, isFalse);
+      expect(state().hasWriteFailed, isFalse);
+      final _PendingRequest next = adapter.requests.last;
+      expect(next.isPut, isTrue);
+      expect(next.sentBody, <String, dynamic>{'use_listening_history': false});
+    });
+
+    test('un 500 con respuesta sí deshace, con el texto de deshecho', () async {
+      await loaded(serverValue: true);
+
+      unawaited(controller().set(useListeningHistory: false));
+      await _settle();
+      adapter.requests.single._answer(500, <String, dynamic>{});
+      await _settle();
+
+      expect(adapter.requests, hasLength(1), reason: 'sin relectura');
+      expect(state().useListeningHistory, isTrue);
+      expect(state().hasWriteFailed, isTrue);
+      expect(state().isWriteOutcomeUnknown, isFalse);
+      expect(
+        container.read(toastControllerProvider).message,
+        AppStrings.privacyUseHistorySaveFailed,
+      );
+    });
+  });
+
+  group('marca de fallo y excepciones (M23a C5, M2 y B1)', () {
+    test('M2: la relectura al reabrir no borra la marca de fallo', () async {
+      await loaded(serverValue: true);
+      unawaited(controller().set(useListeningHistory: false));
+      await _settle();
+      adapter.requests.single.unprocessable();
+      await _settle();
+      expect(state().hasWriteFailed, isTrue);
+
+      unawaited(controller().refresh());
+      await _settle();
+      adapter.requests.last.ok(value: true);
+      await _settle();
+
+      expect(state().useListeningHistory, isTrue);
+      expect(state().hasWriteFailed, isTrue);
+    });
+
+    test(
+      'B1: una excepción inesperada no deja el interruptor atascado',
+      () async {
+        final _ThrowingRepository repository = _ThrowingRepository();
+        final ProviderContainer other = ProviderContainer(
+          overrides: [
+            sessionControllerProvider.overrideWith(FakeSignedInSession.new),
+            personalizationSettingsRepositoryProvider.overrideWithValue(
+              repository,
+            ),
+          ],
+        );
+        addTearDown(other.dispose);
+        other.read(personalizationSettingsControllerProvider);
+        await _settle();
+        final PersonalizationSettingsController notifier = other.read(
+          personalizationSettingsControllerProvider.notifier,
+        );
+
+        await notifier.set(useListeningHistory: false);
+        await _settle();
+        await notifier.set(useListeningHistory: false);
+        await _settle();
+
+        expect(repository.writes, 2, reason: 'la segunda pulsación sí sale');
+        expect(
+          other.read(personalizationSettingsControllerProvider).hasWriteFailed,
+          isFalse,
+        );
+      },
+    );
   });
 
   group('cambio de usuario', () {

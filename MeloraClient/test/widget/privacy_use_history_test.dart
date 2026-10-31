@@ -114,6 +114,8 @@ void main() {
       final _ScriptedRepository repository = await openPrivacy(tester);
 
       expect(toggle(tester).onChanged, isNull);
+      // B2: la espera se dice, sin afirmar ningún valor.
+      expect(find.text(AppStrings.privacyUseHistoryLoading), findsOneWidget);
       await tester.tap(find.text(AppStrings.privacyUseHistory));
       await tester.pump();
       await tester.pump();
@@ -124,6 +126,7 @@ void main() {
       );
       await tester.pump();
       await tester.pump();
+      expect(find.text(AppStrings.privacyUseHistoryLoading), findsNothing);
 
       expect(toggle(tester).onChanged, isNotNull);
       expect(toggle(tester).value, isFalse);
@@ -147,6 +150,11 @@ void main() {
       await tester.pump();
       await tester.pump();
       expect(repository.reads, hasLength(2));
+      expect(
+        find.text(AppStrings.privacyUseHistoryLoading),
+        findsOneWidget,
+        reason: 'reintentando se dice, no desaparece todo',
+      );
       repository.reads.last.complete(
         const PersonalizationSettingsSuccess(useListeningHistory: false),
       );

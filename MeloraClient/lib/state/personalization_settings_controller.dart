@@ -9,9 +9,13 @@
 /// cambio de usuario, así que **tras cada `await`** se comprueba usuario y
 /// generación ([_isCurrent]) y `build()` sube la generación.
 ///
-/// La pulsación es optimista (ui-feedback R1-R3). Gana la última: la respuesta
-/// de una escritura vieja no toca el estado, salvo para recordar el último
-/// valor que el servidor confirmó, que es al que se vuelve si la última falla.
+/// La pulsación es optimista (ui-feedback R1-R3). Hay un PUT en vuelo y, como
+/// mucho, un valor pendiente (el último pulsado), así que dos escrituras nunca
+/// se cruzan. Un fallo **con respuesta** (4xx/5xx) significa «no se guardó» y
+/// se vuelve al último valor confirmado. Un fallo **sin respuesta** (red,
+/// plazo) no dice nada: el PUT pudo aplicarse con la respuesta perdida, así que
+/// se relee el servidor para conciliar y, mientras no se sepa, lo confirmado
+/// no es fiable ([_isConfirmedDoubtful]) y no se omite ningún envío.
 library;
 
 import 'dart:async';
@@ -27,6 +31,7 @@ class PersonalizationSettingsState {
   const PersonalizationSettingsState({
     this.useListeningHistory,
     this.hasWriteFailed = false,
+    this.isWriteOutcomeUnknown = false,
     this.hasReadFailed = false,
   });
 
@@ -37,16 +42,19 @@ class PersonalizationSettingsState {
   /// valor confirmado, una relectura fallida se ignora sin alarma.
   final bool hasReadFailed;
 
-  /// Marca persistente (R4): la última escritura falló y se deshizo. Se apaga
-  /// con la siguiente pulsación.
+  /// Marca persistente (R4): la última escritura falló. Se apaga con la
+  /// siguiente pulsación; una relectura no la borra.
   final bool hasWriteFailed;
+
+  /// Con [hasWriteFailed]: no hubo respuesta ni se pudo conciliar, así que no
+  /// se sabe si el servidor guardó el valor. El texto no puede decir que se
+  /// deshizo.
+  final bool isWriteOutcomeUnknown;
 }
 
 class PersonalizationSettingsController
     extends Notifier<PersonalizationSettingsState> {
   int _generation = 0;
-  int _writeSequence = 0;
-  int _readSequence = 0;
 
   bool _isReading = false;
   bool _isWriting = false;
@@ -59,16 +67,19 @@ class PersonalizationSettingsController
   /// `null` mientras no haya dicho ninguno: nunca se inventa.
   bool? _confirmed;
 
+  /// Un PUT acabó sin respuesta: el servidor pudo guardarlo. Hasta que una
+  /// respuesta o una lectura lo aclare, `_confirmed` puede ser mentira.
+  bool _isConfirmedDoubtful = false;
+
   @override
   PersonalizationSettingsState build() {
     _generation++;
-    _writeSequence = 0;
-    _readSequence = 0;
     _isReading = false;
     _isWriting = false;
     _pendingValue = null;
     _writeFlights = 0;
     _confirmed = null;
+    _isConfirmedDoubtful = false;
     final String? userId = ref.watch(
       sessionControllerProvider.select((SessionState s) => s.user?.id),
     );
@@ -89,6 +100,20 @@ class PersonalizationSettingsController
   bool _isCurrent(int generation, String? userId) =>
       ref.mounted && generation == _generation && userId == _userId;
 
+  /// El repositorio no lanza, pero una excepción imprevista no puede dejar un
+  /// indicador de «en curso» encendido: se cuenta como respuesta inválida.
+  Future<PersonalizationSettingsResult> _guarded(
+    Future<PersonalizationSettingsResult> Function() call,
+  ) async {
+    try {
+      return await call();
+    } catch (_) {
+      return const PersonalizationSettingsFailure(
+        PersonalizationSettingsErrorCode.invalidResponse,
+      );
+    }
+  }
+
   /// Lee el valor del servidor. Si ya hay uno confirmado y la lectura falla,
   /// lo conserva sin avisar; si no lo hay, marca el fallo para ofrecer
   /// reintento. Con una lectura en curso no lanza otra.
@@ -99,50 +124,52 @@ class PersonalizationSettingsController
       return;
     }
     final int generation = _generation;
-    final int writeAtLaunch = _writeSequence;
     final int flightsAtLaunch = _writeFlights;
     final bool wasWritingAtLaunch = _isWriting;
-    final int read = ++_readSequence;
     _isReading = true;
     if (state.hasReadFailed) {
       state = PersonalizationSettingsState(
         useListeningHistory: state.useListeningHistory,
         hasWriteFailed: state.hasWriteFailed,
+        isWriteOutcomeUnknown: state.isWriteOutcomeUnknown,
       );
     }
-    final PersonalizationSettingsResult result = await _repository.read(
-      baseUrl: baseUrl,
-    );
-    if (!_isCurrent(generation, userId) || read != _readSequence) {
-      return;
-    }
-    _isReading = false;
-    // Una lectura cruzada con una escritura puede traer el valor de antes de
-    // ella: no es más nueva que lo confirmado, se descarta entera.
-    if (wasWritingAtLaunch || flightsAtLaunch != _writeFlights) {
-      return;
-    }
-    if (result is! PersonalizationSettingsSuccess) {
-      if (_confirmed == null) {
-        state = const PersonalizationSettingsState(hasReadFailed: true);
+    try {
+      final PersonalizationSettingsResult result = await _guarded(
+        () => _repository.read(baseUrl: baseUrl),
+      );
+      if (!_isCurrent(generation, userId)) {
+        return;
       }
-      return;
+      // Una lectura cruzada con una escritura puede traer el valor de antes de
+      // ella: no es más nueva que lo confirmado, se descarta entera.
+      if (wasWritingAtLaunch || flightsAtLaunch != _writeFlights) {
+        return;
+      }
+      if (result is! PersonalizationSettingsSuccess) {
+        if (_confirmed == null) {
+          state = const PersonalizationSettingsState(hasReadFailed: true);
+        }
+        return;
+      }
+      _confirmed = result.useListeningHistory;
+      _isConfirmedDoubtful = false;
+      // La marca de fallo sobrevive a la relectura (R4): el usuario puede no
+      // haber visto el aviso. Se apaga con la siguiente pulsación.
+      state = PersonalizationSettingsState(
+        useListeningHistory: result.useListeningHistory,
+        hasWriteFailed: state.hasWriteFailed,
+        isWriteOutcomeUnknown: state.isWriteOutcomeUnknown,
+      );
+    } finally {
+      // Sin esto, una sesión nueva ya reinició `_isReading` y no se pisa.
+      if (generation == _generation) {
+        _isReading = false;
+      }
     }
-    _confirmed = result.useListeningHistory;
-    // Una pulsación posterior a esta lectura es más nueva que ella.
-    if (writeAtLaunch != _writeSequence) {
-      return;
-    }
-    state = PersonalizationSettingsState(
-      useListeningHistory: result.useListeningHistory,
-    );
   }
 
   /// Pone el valor al instante y lo guarda; si falla, lo deshace con aviso.
-  ///
-  /// Un PUT en vuelo y, como mucho, un valor pendiente (el último pulsado).
-  /// Así el servidor acaba con la última pulsación aunque las respuestas
-  /// lleguen en otro orden: nunca hay dos escrituras que puedan cruzarse.
   Future<void> set({required bool useListeningHistory}) async {
     final String? baseUrl = _baseUrl;
     final String? userId = _userId;
@@ -150,7 +177,6 @@ class PersonalizationSettingsController
     if (baseUrl == null || userId == null || _confirmed == null) {
       return;
     }
-    _writeSequence++;
     state = PersonalizationSettingsState(
       useListeningHistory: useListeningHistory,
     );
@@ -167,46 +193,122 @@ class PersonalizationSettingsController
   }) async {
     final int generation = _generation;
     _isWriting = true;
-    while (_pendingValue != null) {
-      final bool value = _pendingValue!;
-      _pendingValue = null;
-      if (value == _confirmed) {
-        continue;
-      }
-      // Cuenta el comienzo y el final de cada vuelo: una lectura que se cruzó
-      // con él pudo salir antes de que el servidor guardara el valor.
-      _writeFlights++;
-      final PersonalizationSettingsResult result = await _repository.write(
-        baseUrl: baseUrl,
-        useListeningHistory: value,
-      );
-      // No se toca `_isWriting`: `build()` ya lo reinició para la nueva sesión.
-      if (!_isCurrent(generation, userId)) {
-        return;
-      }
-      _writeFlights++;
-      if (result is PersonalizationSettingsSuccess) {
-        _confirmed = result.useListeningHistory;
-        if (_pendingValue == null) {
-          state = PersonalizationSettingsState(
-            useListeningHistory: result.useListeningHistory,
-          );
+    try {
+      while (_pendingValue != null) {
+        final bool value = _pendingValue!;
+        _pendingValue = null;
+        if (value == _confirmed && !_isConfirmedDoubtful) {
+          continue;
         }
-        continue;
-      }
-      // Con otra pulsación pendiente, ésta ya la sustituye: no hay nada que
-      // deshacer. Si no, se vuelve al último valor que el servidor confirmó.
-      if (_pendingValue == null) {
-        state = PersonalizationSettingsState(
-          useListeningHistory: _confirmed,
-          hasWriteFailed: true,
+        // Cuenta el comienzo y el final de cada vuelo: una lectura que se
+        // cruzó con él pudo salir antes de que el servidor guardara el valor.
+        _writeFlights++;
+        final PersonalizationSettingsResult result = await _guarded(
+          () => _repository.write(baseUrl: baseUrl, useListeningHistory: value),
         );
-        ref
-            .read(toastControllerProvider.notifier)
-            .show(AppStrings.privacyUseHistorySaveFailed);
+        if (!_isCurrent(generation, userId)) {
+          return;
+        }
+        _writeFlights++;
+        if (result is PersonalizationSettingsSuccess) {
+          _confirmed = result.useListeningHistory;
+          _isConfirmedDoubtful = false;
+          if (_pendingValue == null) {
+            state = PersonalizationSettingsState(
+              useListeningHistory: result.useListeningHistory,
+            );
+          }
+          continue;
+        }
+        final bool hasNoResponse =
+            result is! PersonalizationSettingsFailure ||
+            result.code != PersonalizationSettingsErrorCode.rejected;
+        if (hasNoResponse) {
+          _isConfirmedDoubtful = true;
+        }
+        // Con otra pulsación pendiente, ésa ya sustituye a ésta y saldrá aunque
+        // coincida con lo confirmado (sigue en duda si no hubo respuesta).
+        if (_pendingValue != null) {
+          continue;
+        }
+        if (_isConfirmedDoubtful) {
+          await _reconcile(
+            baseUrl: baseUrl,
+            userId: userId,
+            generation: generation,
+            attemptedValue: value,
+          );
+          if (!_isCurrent(generation, userId)) {
+            return;
+          }
+        } else {
+          _putBack(_confirmed);
+        }
+      }
+    } finally {
+      // `build()` ya reinició `_isWriting` para la nueva sesión: no se pisa.
+      if (generation == _generation) {
+        _isWriting = false;
       }
     }
-    _isWriting = false;
+  }
+
+  /// Tras un fallo sin respuesta, el servidor decide el valor. Si ya guardaba
+  /// el intentado, no hubo fallo; si no, se deshace de verdad. Si tampoco se
+  /// le puede leer, se queda el último confirmado con la marca y un aviso que
+  /// no afirma que se deshizo.
+  Future<void> _reconcile({
+    required String baseUrl,
+    required String userId,
+    required int generation,
+    required bool attemptedValue,
+  }) async {
+    _writeFlights++;
+    final PersonalizationSettingsResult result = await _guarded(
+      () => _repository.read(baseUrl: baseUrl),
+    );
+    if (!_isCurrent(generation, userId)) {
+      return;
+    }
+    _writeFlights++;
+    final bool wasSuperseded = _pendingValue != null;
+    if (result is PersonalizationSettingsSuccess) {
+      _confirmed = result.useListeningHistory;
+      _isConfirmedDoubtful = false;
+      if (wasSuperseded) {
+        // La pulsación más nueva ya está pintada y saldrá en la vuelta.
+        return;
+      }
+      if (result.useListeningHistory == attemptedValue) {
+        state = PersonalizationSettingsState(
+          useListeningHistory: attemptedValue,
+        );
+        return;
+      }
+      _putBack(result.useListeningHistory);
+      return;
+    }
+    if (wasSuperseded) {
+      return;
+    }
+    state = PersonalizationSettingsState(
+      useListeningHistory: _confirmed,
+      hasWriteFailed: true,
+      isWriteOutcomeUnknown: true,
+    );
+    ref
+        .read(toastControllerProvider.notifier)
+        .show(AppStrings.privacyUseHistoryOutcomeUnknown);
+  }
+
+  void _putBack(bool? value) {
+    state = PersonalizationSettingsState(
+      useListeningHistory: value,
+      hasWriteFailed: true,
+    );
+    ref
+        .read(toastControllerProvider.notifier)
+        .show(AppStrings.privacyUseHistorySaveFailed);
   }
 }
 
