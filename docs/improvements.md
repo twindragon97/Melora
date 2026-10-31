@@ -1672,6 +1672,12 @@ También, de M22: tope de `pending` por usuario en `scrobble_outbox`.
 Fuera de M23: el mix sólo se reproduce, se descarga o se guarda. Spotify separa ocultar en esa lista, apartar 30 días y excluir la lista del
 perfil de gustos (`docs/discovery/m23-spotify-mixes.md`). Exige guardar la señal por usuario y que el motor la respete.
 
+## 43. Restos de M23a (señales, 2026-10-31)
+
+- **Turnos vacíos con un error temporal del grafo:** el aplazamiento vive en memoria, y `_CLAIM_TURN` sigue viendo trabajo. Medido con 3 usuarios aplazados: el sano recibe 1 de cada 4 turnos, con 5 s de espera por cada turno vacío, hasta que vence el aplazamiento (60 s el primero). No hay inanición. Importa con muchos usuarios, y se resuelve persistiendo el aplazamiento (migración) o excluyéndolo del reclamo.
+- **Un solo worker:** dos turnos solapados del mismo usuario no corrompen datos, medido, pero gastan cuota y cuentan un fallo dos veces, y un barrido de loved se descarta. Antes de un segundo worker, retener el bloqueo o añadir una concesión. Lo mismo para las cubetas de ADR-0035.
+- **Sin permiso, un turno sella `last_turn_at` sin haber leído:** el usuario pasa al final de la cola. Sin efecto con un usuario.
+
 ## 42. Bug: una canción recién descargada no suena hasta volver a entrar en el disco (owner, 2026-10-30)
 
 **Hacer después de M23.** Visto por el owner en Windows, sin investigar ni reproducir. Al dar a play a una canción justo después

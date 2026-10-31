@@ -11,7 +11,7 @@ from pathlib import Path
 from tests.architecture._source_tree import SRC_ROOT, iter_python_files
 
 PROVIDER = SRC_ROOT / "providers" / "lastfm_client.py"
-#: Módulos de señales autorizados a llamar a `LastFmClient.read` (S8 añadirá el del grafo aquí).
+#: Módulos de señales autorizados a llamar a `LastFmClient.read`. El grafo (S8) lee desde `signal_reader.py`.
 SIGNAL_MODULES = (SRC_ROOT / "worker" / "signal_reader.py",)
 
 

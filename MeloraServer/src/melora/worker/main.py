@@ -45,6 +45,7 @@ from melora.lastfm.scrobbling_notify import build_scrobbling_announcer
 from melora.lastfm.link_store import LastFmLinkStore
 from melora.lastfm.love_queue_store import LoveQueueStore
 from melora.lastfm.scrobble_outbox_store import ScrobbleOutboxStore
+from melora.lastfm.artist_graph_store import PostgresArtistGraphStore
 from melora.lastfm.signal_store import PostgresSignalStore
 from melora.lastfm.signal_turn_store import SignalTurnStore
 from melora.platform.config import (
@@ -262,6 +263,7 @@ def _lastfm_poll_loops(
         LastFmClient(credentials, http_client, public_url),
         calls_per_turn=load_signal_calls_per_turn(),
         idle_seconds=load_signal_idle_seconds(),
+        graph=PostgresArtistGraphStore(engine),
     )
     return [
         run_link_poll_loop(stop_event, run_turn=poller.run_turn),

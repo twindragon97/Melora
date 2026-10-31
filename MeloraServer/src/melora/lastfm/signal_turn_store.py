@@ -14,6 +14,7 @@ from uuid import UUID
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from melora.lastfm.artist_graph_store import GRAPH_WORK_PENDING_SQL
 from melora.lastfm.signal_store import LinkGuard
 from melora.lastfm.signal_turns import SIGNALS, DueSignal
 
@@ -34,8 +35,8 @@ _ENSURE_READINESS_ROWS = text(
 _CLAIM_TURN = text(
     "SELECT link.user_id, link.lastfm_username, link.lastfm_username_key FROM lastfm_link link "
     "JOIN personalization_readiness readiness ON readiness.user_id = link.user_id "
-    "WHERE link.status = 'linked' AND EXISTS (SELECT 1 FROM lastfm_signal_sync sync "
-    "WHERE sync.user_id = link.user_id AND sync.next_due_at <= :now) "
+    "WHERE link.status = 'linked' AND (EXISTS (SELECT 1 FROM lastfm_signal_sync sync "
+    "WHERE sync.user_id = link.user_id AND sync.next_due_at <= :now) OR " + GRAPH_WORK_PENDING_SQL + ") "
     "ORDER BY readiness.last_turn_at ASC NULLS FIRST, link.user_id "
     "LIMIT 1 FOR UPDATE OF readiness SKIP LOCKED"
 )

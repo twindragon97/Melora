@@ -6,7 +6,8 @@ deniega, el turno acaba sin esperar. El disyuntor abierto o la parada de instanc
 antes de empezar. Ningún error cambia `lastfm_link` (§6).
 
 Logs: sólo el usuario de Melora, la señal y los códigos. Nunca el nombre de Last.fm ni lo leído.
-El grafo compartido (S8) y el evaluador (S10) no están aquí.
+El grafo compartido por artista (S8) se lee con lo que sobra del presupuesto del turno, tras las señales del
+usuario, y por el mismo camino de permiso y errores. El evaluador (S10) no está aquí.
 """
 
 from __future__ import annotations
@@ -14,13 +15,28 @@ from __future__ import annotations
 import asyncio
 import logging
 import random
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
 from enum import Enum
 from typing import Any, Protocol
+from uuid import UUID
 
+from melora.lastfm.artist_graph import (
+    GRAPH_PRIORITY,
+    SIMILAR,
+    STATUS_UNKNOWN,
+    UNKNOWN_STREAK_ALERT,
+    CachedArtist,
+    GraphSeed,
+    GraphWork,
+    graph_request,
+    is_unknown_artist,
+    next_due_for,
+    pick_graph_work,
+    status_for,
+)
 from melora.lastfm.gate import LastFmGate
-from melora.lastfm.pacer import LastFmPacer
+from melora.lastfm.pacer import LastFmPacer, Priority
 from melora.lastfm.signal_policy import loved_rows, recent_rows, top_artist_rows, top_track_rows
 from melora.lastfm.signal_store import LinkGuard, PostgresSignalStore
 from melora.lastfm.signal_turn_store import SignalTurn, SignalTurnStore
@@ -47,7 +63,9 @@ from melora.providers.lastfm_client import (
 from melora.providers.lastfm_signal_parsers import (
     parse_loved_tracks,
     parse_recent_tracks,
+    parse_similar_artists,
     parse_top_artists,
+    parse_top_tags,
     parse_top_tracks,
 )
 
@@ -63,6 +81,25 @@ class SignalGateway(Protocol):
     def read(self, method: str, params: dict[str, str]) -> dict[str, object]: ...
 
 
+class ArtistGraphPort(Protocol):
+    """Lo que el turno usa del almacén del grafo (`PostgresArtistGraphStore`)."""
+
+    async def seeds(self, user_id: UUID) -> list[GraphSeed]: ...
+
+    async def cached(self, artist_keys: Sequence[str]) -> dict[str, CachedArtist]: ...
+
+    async def record(
+        self,
+        guard: LinkGuard,
+        work: GraphWork,
+        status: str,
+        rows: Sequence[Any],
+        *,
+        queried_name: str | None,
+        next_due_at: datetime,
+    ) -> bool: ...
+
+
 class SignalReader:
     def __init__(
         self,
@@ -76,7 +113,11 @@ class SignalReader:
         idle_seconds: float,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
         jitter: Callable[[], float] = lambda: random.uniform(0.0, MAX_DUE_JITTER_FRACTION),
+        graph: ArtistGraphPort | None = None,
     ) -> None:
+        self._graph = graph
+        self._graph_deferred: dict[tuple[str, str], datetime] = {}
+        self._unknown_streak = 0
         self._turns = turns
         self._signals = signals
         self._gate = gate
@@ -103,9 +144,14 @@ class SignalReader:
         calls = 0
         while calls < self._calls_per_turn:
             due = pick_next(await self._turns.due_signals(turn.guard.user_id, self._clock()))
-            if due is None:
-                break
-            outcome = await self._read_one(turn, due)
+            if due is not None:
+                outcome = await self._read_one(turn, due)
+            else:
+                # Las señales del usuario van primero; el grafo se lleva lo que sobre del presupuesto (§3).
+                work = await self._next_graph_work(turn)
+                if work is None:
+                    break
+                outcome = await self._read_graph(turn, work)
             if outcome is _Outcome.NO_PERMIT:
                 break
             calls += 1
@@ -126,17 +172,9 @@ class SignalReader:
                 return _Outcome.STOP_TURN
         page = due.page_cursor or 1
         request = request_for(due.signal, turn.username, self._clock(), page)
-        async with self._pacer.permit(priority_for(due.signal)) as granted:
-            if not granted:
-                return _Outcome.NO_PERMIT
-            # La única lectura del módulo, dentro del permiso (prueba de arquitectura A-L2).
-            try:
-                body = await asyncio.to_thread(self._client.read, request.method, request.params)
-            except LastFmReadError as error:
-                body = error
-            except Exception as error:  # noqa: BLE001 - lo inesperado se trata como una caída pasajera
-                logger.error("signals.call_failed (%s)", type(error).__name__)
-                body = LastFmReadError(LastFmReadErrorKind.TRANSIENT, request.method)
+        body = await self._call(priority_for(due.signal), request.method, request.params)
+        if body is None:
+            return _Outcome.NO_PERMIT
         if isinstance(body, LastFmReadError):
             return await self._record_error(guard, due, body)
         await self._note_success()
@@ -145,6 +183,87 @@ class SignalReader:
         except LastFmReadError as error:  # los parsers lanzan `MALFORMED`
             return await self._record_error(guard, due, error)
         return _Outcome.CONTINUE if applied else _Outcome.STOP_TURN
+
+    async def _call(
+        self, priority: Priority, method: str, params: dict[str, str]
+    ) -> dict[str, object] | LastFmReadError | None:
+        """Una lectura con permiso. `None`: el pacer lo denegó y no se llamó."""
+        async with self._pacer.permit(priority) as granted:
+            if not granted:
+                return None
+            # La única lectura del módulo, dentro del permiso (prueba de arquitectura A-L2).
+            try:
+                return await asyncio.to_thread(self._client.read, method, params)
+            except LastFmReadError as error:
+                return error
+            except Exception as error:  # noqa: BLE001 - lo inesperado se trata como una caída pasajera
+                logger.error("signals.call_failed (%s)", type(error).__name__)
+                return LastFmReadError(LastFmReadErrorKind.TRANSIENT, method)
+
+    async def _next_graph_work(self, turn: SignalTurn) -> GraphWork | None:
+        if self._graph is None:
+            return None
+        now = self._clock()
+        self._graph_deferred = {key: at for key, at in self._graph_deferred.items() if at > now}
+        seeds = await self._graph.seeds(turn.guard.user_id)
+        cached = await self._graph.cached([seed.artist_key for seed in seeds])
+        return pick_graph_work(seeds, cached, self._graph_deferred, now)
+
+    async def _read_graph(self, turn: SignalTurn, work: GraphWork) -> _Outcome:
+        assert self._graph is not None
+        method, params = graph_request(work)
+        body = await self._call(GRAPH_PRIORITY, method, params)
+        if body is None:
+            return _Outcome.NO_PERMIT
+        if isinstance(body, LastFmReadError):
+            return await self._record_graph_error(turn.guard, work, body)
+        await self._note_success()
+        try:
+            page = parse_similar_artists(body) if work.kind == SIMILAR else parse_top_tags(body)
+        except LastFmReadError as error:  # los parsers lanzan `MALFORMED`
+            return await self._record_graph_error(turn.guard, work, error)
+        self._unknown_streak = 0
+        status = status_for(len(page.rows))
+        now = self._clock()
+        applied = await self._graph.record(
+            turn.guard,
+            work,
+            status,
+            page.rows,
+            queried_name=page.queried_artist,
+            next_due_at=next_due_for(status, now, self._jitter(), MAX_DUE_JITTER_FRACTION),
+        )
+        return _Outcome.CONTINUE if applied else _Outcome.STOP_TURN
+
+    async def _record_graph_error(self, guard: LinkGuard, work: GraphWork, error: LastFmReadError) -> _Outcome:
+        """Error 6 se guarda como desconocido (7 d). El resto usa el plan de `user.*`, aplazado en memoria."""
+        assert self._graph is not None
+        now = self._clock()
+        if is_unknown_artist(error):
+            self._unknown_streak += 1
+            if self._unknown_streak == UNKNOWN_STREAK_ALERT:
+                logger.error("signals.artist_unknown_streak count=%d", self._unknown_streak)
+            applied = await self._graph.record(
+                guard,
+                work,
+                STATUS_UNKNOWN,
+                (),
+                queried_name=None,
+                next_due_at=next_due_for(STATUS_UNKNOWN, now, self._jitter(), MAX_DUE_JITTER_FRACTION),
+            )
+            return _Outcome.CONTINUE if applied else _Outcome.STOP_TURN
+        plan = plan_read_error(error, now=now, consecutive_failures=0, jitter_fraction=self._jitter())
+        # La caché no guarda fallos: sin este aplazamiento el siguiente turno repetiría la misma petición.
+        self._graph_deferred[(work.seed.artist_key, work.kind)] = plan.next_due_at
+        await self._signal_gate(plan)
+        logger.info(
+            "signals.graph_read_failed user=%s kind=%s error_kind=%s error_code=%s",
+            guard.user_id,
+            work.kind,
+            error.kind.value,
+            error.error_code,
+        )
+        return _Outcome.STOP_TURN if plan.ends_turn else _Outcome.CONTINUE
 
     async def _loved_sweep_pass(self, guard: LinkGuard, due: DueSignal) -> int | None:
         """Sigue el barrido en curso o abre uno nuevo (`page_cursor` vacío)."""
