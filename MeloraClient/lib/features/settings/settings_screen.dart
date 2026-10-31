@@ -511,14 +511,36 @@ class _NotificationsView extends ConsumerWidget {
 /// Privacy (M:L1247-1254) sin "Share what I play" (`D-46`), y con el aviso
 /// de `D-45`: en una instancia self-hosted, los administradores ven quién
 /// pidió cada descarga, y eso se dice claramente.
-class _PrivacyView extends ConsumerWidget {
+class _PrivacyView extends ConsumerStatefulWidget {
   const _PrivacyView();
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_PrivacyView> createState() => _PrivacyViewState();
+}
+
+class _PrivacyViewState extends ConsumerState<_PrivacyView> {
+  @override
+  void initState() {
+    super.initState();
+    // Cada apertura relee: otra sesión pudo cambiar el ajuste. Fuera del
+    // montaje, porque el controlador asigna `state`.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        unawaited(
+          ref
+              .read(personalizationSettingsControllerProvider.notifier)
+              .refresh(),
+        );
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final PersonalizationSettingsState personalization = ref.watch(
       personalizationSettingsControllerProvider,
     );
+    final bool? useHistory = personalization.useListeningHistory;
     // Se observa el estado para repintar; `isActive` compara con el reloj.
     final DateTime? endsAt = ref.watch(privateSessionControllerProvider).endsAt;
     final PrivateSessionController privateSession = ref.read(
@@ -545,23 +567,15 @@ class _PrivacyView extends ConsumerWidget {
             ),
             SettingsRow.toggle(
               label: AppStrings.privacyUseHistory,
-              toggleValue: personalization.useListeningHistory,
-              onToggleChanged: (bool enabled) {
-                // R10: se anuncia sin mover el foco, antes del `await`.
-                unawaited(
-                  SemanticsService.sendAnnouncement(
-                    View.of(context),
-                    AppStrings.privacyUseHistoryAnnouncement(isOn: enabled),
-                    Directionality.of(context),
-                  ),
-                );
-                unawaited(
-                  ref
-                      .read(personalizationSettingsControllerProvider.notifier)
-                      .set(useListeningHistory: enabled),
-                );
-              },
+              // Sin valor confirmado: atenuado y sin pulsar, no afirma nada.
+              toggleValue: useHistory ?? false,
+              onToggleChanged: useHistory == null ? null : _onToggle,
             ),
+            if (personalization.hasReadFailed)
+              SettingsRow.navigable(
+                label: AppStrings.privacyUseHistoryRetry,
+                onTap: _retry,
+              ),
             const SettingsRow.label(
               label: AppStrings.privacyAdminNotice,
               subtitle: AppStrings.profilePrivacyAttributionNotice,
@@ -576,7 +590,36 @@ class _PrivacyView extends ConsumerWidget {
             title: AppStrings.privacyUseHistorySaveFailed,
             announce: true,
           ),
+        if (personalization.hasReadFailed)
+          const StatusBanner(
+            color: AppColors.error,
+            icon: Icons.error_outline,
+            title: AppStrings.privacyUseHistoryLoadFailed,
+            announce: true,
+          ),
       ],
+    );
+  }
+
+  void _retry() {
+    unawaited(
+      ref.read(personalizationSettingsControllerProvider.notifier).refresh(),
+    );
+  }
+
+  void _onToggle(bool enabled) {
+    // R10: se anuncia sin mover el foco, antes del `await`.
+    unawaited(
+      SemanticsService.sendAnnouncement(
+        View.of(context),
+        AppStrings.privacyUseHistoryAnnouncement(isOn: enabled),
+        Directionality.of(context),
+      ),
+    );
+    unawaited(
+      ref
+          .read(personalizationSettingsControllerProvider.notifier)
+          .set(useListeningHistory: enabled),
     );
   }
 

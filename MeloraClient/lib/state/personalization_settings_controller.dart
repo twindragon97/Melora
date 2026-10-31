@@ -25,11 +25,17 @@ import 'toast_controller.dart';
 
 class PersonalizationSettingsState {
   const PersonalizationSettingsState({
-    this.useListeningHistory = true,
+    this.useListeningHistory,
     this.hasWriteFailed = false,
+    this.hasReadFailed = false,
   });
 
-  final bool useListeningHistory;
+  /// `null` hasta que el servidor responde: no se afirma nada (ui-feedback R7).
+  final bool? useListeningHistory;
+
+  /// La lectura falló y no hay ningún valor confirmado en esta sesión. Con
+  /// valor confirmado, una relectura fallida se ignora sin alarma.
+  final bool hasReadFailed;
 
   /// Marca persistente (R4): la última escritura falló y se deshizo. Se apaga
   /// con la siguiente pulsación.
@@ -42,15 +48,19 @@ class PersonalizationSettingsController
   int _writeSequence = 0;
   int _readSequence = 0;
 
+  bool _isReading = false;
+
   /// Último valor que el servidor dijo; a él se vuelve si una escritura falla.
-  bool _confirmed = true;
+  /// `null` mientras no haya dicho ninguno: nunca se inventa.
+  bool? _confirmed;
 
   @override
   PersonalizationSettingsState build() {
     _generation++;
     _writeSequence = 0;
     _readSequence = 0;
-    _confirmed = true;
+    _isReading = false;
+    _confirmed = null;
     final String? userId = ref.watch(
       sessionControllerProvider.select((SessionState s) => s.user?.id),
     );
@@ -71,23 +81,36 @@ class PersonalizationSettingsController
   bool _isCurrent(int generation, String? userId) =>
       ref.mounted && generation == _generation && userId == _userId;
 
-  /// Lee el valor del servidor. Sin red conserva el que hay, sin avisar.
+  /// Lee el valor del servidor. Si ya hay uno confirmado y la lectura falla,
+  /// lo conserva sin avisar; si no lo hay, marca el fallo para ofrecer
+  /// reintento. Con una lectura en curso no lanza otra.
   Future<void> refresh() async {
     final String? baseUrl = _baseUrl;
     final String? userId = _userId;
-    if (baseUrl == null || userId == null) {
+    if (baseUrl == null || userId == null || _isReading) {
       return;
     }
     final int generation = _generation;
     final int writeAtLaunch = _writeSequence;
     final int read = ++_readSequence;
+    _isReading = true;
+    if (state.hasReadFailed) {
+      state = PersonalizationSettingsState(
+        useListeningHistory: state.useListeningHistory,
+        hasWriteFailed: state.hasWriteFailed,
+      );
+    }
     final PersonalizationSettingsResult result = await _repository.read(
       baseUrl: baseUrl,
     );
     if (!_isCurrent(generation, userId) || read != _readSequence) {
       return;
     }
+    _isReading = false;
     if (result is! PersonalizationSettingsSuccess) {
+      if (_confirmed == null) {
+        state = const PersonalizationSettingsState(hasReadFailed: true);
+      }
       return;
     }
     _confirmed = result.useListeningHistory;
@@ -104,7 +127,8 @@ class PersonalizationSettingsController
   Future<void> set({required bool useListeningHistory}) async {
     final String? baseUrl = _baseUrl;
     final String? userId = _userId;
-    if (baseUrl == null || userId == null) {
+    // Sin valor confirmado el control no se puede pulsar; esto lo asegura.
+    if (baseUrl == null || userId == null || _confirmed == null) {
       return;
     }
     final int generation = _generation;

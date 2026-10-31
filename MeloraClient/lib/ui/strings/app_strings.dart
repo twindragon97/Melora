@@ -1112,6 +1112,9 @@ abstract final class AppStrings {
   static const String privacyUseHistory = 'Use my history for recommendations';
   static const String privacyUseHistorySaveFailed =
       "Couldn't save that setting. It was put back.";
+  static const String privacyUseHistoryLoadFailed =
+      "Couldn't load this setting from the server.";
+  static const String privacyUseHistoryRetry = 'Try again';
   static String privacyUseHistoryAnnouncement({required bool isOn}) =>
       '$privacyUseHistory, ${isOn ? 'on' : 'off'}';
   static const String privacyAdminNotice =

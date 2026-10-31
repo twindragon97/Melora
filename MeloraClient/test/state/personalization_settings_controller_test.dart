@@ -114,7 +114,7 @@ void main() {
     test(
       'al construirse lee el valor del servidor, sin esperar a la UI',
       () async {
-        expect(state().useListeningHistory, isTrue);
+        expect(state().useListeningHistory, isNull);
         container.read(personalizationSettingsControllerProvider);
         await _settle();
 
@@ -131,16 +131,69 @@ void main() {
       },
     );
 
-    test('sin red al abrir conserva el valor, sin marca de error', () async {
+    test('sin red al abrir no afirma valor, marca el fallo y un reintento '
+        'lo arregla', () async {
       container.read(personalizationSettingsControllerProvider);
       await _settle();
       adapter.requests.single.networkDown();
       await _settle();
 
-      expect(state().useListeningHistory, isTrue);
+      expect(state().useListeningHistory, isNull);
+      expect(state().hasReadFailed, isTrue);
       expect(state().hasWriteFailed, isFalse);
       expect(container.read(toastControllerProvider).message, isNull);
+
+      adapter.requests.clear();
+      unawaited(controller().refresh());
+      await _settle();
+      expect(state().hasReadFailed, isFalse, reason: 'reintentando, no falla');
+      adapter.requests.single.ok(value: false);
+      await _settle();
+
+      expect(state().useListeningHistory, isFalse);
+      expect(state().hasReadFailed, isFalse);
     });
+
+    test('sin valor confirmado no se puede escribir', () async {
+      container.read(personalizationSettingsControllerProvider);
+      await _settle();
+      adapter.requests.single.networkDown();
+      await _settle();
+      adapter.requests.clear();
+
+      await controller().set(useListeningHistory: false);
+
+      expect(adapter.requests, isEmpty);
+      expect(state().useListeningHistory, isNull);
+      expect(state().hasWriteFailed, isFalse);
+    });
+
+    test('reabrir relee y ve el cambio hecho en otro aparato', () async {
+      await loaded(serverValue: true);
+
+      unawaited(controller().refresh());
+      await _settle();
+      adapter.requests.single.ok(value: false);
+      await _settle();
+
+      expect(state().useListeningHistory, isFalse);
+    });
+
+    test(
+      'una relectura fallida conserva el valor previo, sin alarma',
+      () async {
+        await loaded(serverValue: false);
+
+        unawaited(controller().refresh());
+        await _settle();
+        adapter.requests.single.networkDown();
+        await _settle();
+
+        expect(state().useListeningHistory, isFalse);
+        expect(state().hasReadFailed, isFalse);
+        expect(container.read(toastControllerProvider).message, isNull);
+      },
+    );
 
     test('sin sesión no pregunta al servidor', () async {
       FakeSignedInSession.userId = null;
@@ -150,7 +203,8 @@ void main() {
     });
 
     test('una lectura anterior a una pulsación no la pisa', () async {
-      container.read(personalizationSettingsControllerProvider);
+      await loaded(serverValue: true);
+      unawaited(controller().refresh());
       await _settle();
       final _PendingRequest read = adapter.requests.single;
 
@@ -293,14 +347,14 @@ void main() {
           .signInAs('user-b');
       await _settle();
       // B arranca con el valor por defecto y su propia lectura.
-      expect(state().useListeningHistory, isTrue);
+      expect(state().useListeningHistory, isNull);
       // El notifier se reconstruye al leerlo; su lectura sale después.
       await _settle();
       final _PendingRequest readOfB = adapter.requests.single;
 
       writeOfA.ok(value: false);
       await _settle();
-      expect(state().useListeningHistory, isTrue);
+      expect(state().useListeningHistory, isNull);
 
       readOfB.ok(value: true);
       await _settle();
@@ -332,7 +386,7 @@ void main() {
           .signInAs(null);
       await _settle();
 
-      expect(state().useListeningHistory, isTrue);
+      expect(state().useListeningHistory, isNull);
     });
   });
 }

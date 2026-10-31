@@ -1,8 +1,9 @@
 // M23a C2: el interruptor «Use my history for recommendations» en Privacy.
 // La señal aparece al instante, se revierte con marca persistente y aviso si
 // el servidor falla, y es la misma pantalla en móvil y en escritorio (una sola
-// ruta `/settings/privacy` en los dos routers). Repositorio falso: nada de Dio
-// real dentro de `testWidgets`.
+// ruta `/settings/privacy` en los dos routers). Mientras el servidor no ha
+// dicho su valor, el control va atenuado y no se puede pulsar. Repositorio
+// falso: nada de Dio real dentro de `testWidgets`.
 
 import 'dart:async';
 
@@ -18,12 +19,19 @@ import 'package:melora_client/ui/strings/app_strings.dart';
 
 import '../support/fake_signed_in_session.dart';
 
+/// Cada lectura espera a que la prueba la conteste.
 class _ScriptedRepository implements PersonalizationSettingsRepository {
+  final List<Completer<PersonalizationSettingsResult>> reads =
+      <Completer<PersonalizationSettingsResult>>[];
   Completer<PersonalizationSettingsResult>? pendingWrite;
 
   @override
-  Future<PersonalizationSettingsResult> read({required String baseUrl}) async =>
-      const PersonalizationSettingsSuccess(useListeningHistory: true);
+  Future<PersonalizationSettingsResult> read({required String baseUrl}) {
+    final Completer<PersonalizationSettingsResult> read =
+        Completer<PersonalizationSettingsResult>();
+    reads.add(read);
+    return read.future;
+  }
 
   @override
   Future<PersonalizationSettingsResult> write({
@@ -37,8 +45,9 @@ class _ScriptedRepository implements PersonalizationSettingsRepository {
 
 void main() {
   for (final Size size in <Size>[const Size(390, 844), const Size(1440, 900)]) {
-    testWidgets('el interruptor cambia al instante y se revierte con marca '
-        'si falla (${size.width.toInt()} px)', (WidgetTester tester) async {
+    final String px = '${size.width.toInt()} px';
+
+    Future<_ScriptedRepository> openPrivacy(WidgetTester tester) async {
       tester.view.physicalSize = size;
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
@@ -59,12 +68,29 @@ void main() {
         ),
       );
       await tester.pump();
+      await tester.pump();
+      await tester.pump();
+      await tester.pump();
+      return repository;
+    }
 
-      bool isOn() =>
-          tester.widget<MeloraToggle>(find.byType(MeloraToggle).at(1)).value;
+    MeloraToggle toggle(WidgetTester tester) =>
+        tester.widget<MeloraToggle>(find.byType(MeloraToggle).at(1));
+
+    testWidgets('el interruptor cambia al instante y se revierte con marca '
+        'si falla ($px)', (WidgetTester tester) async {
+      final _ScriptedRepository repository = await openPrivacy(tester);
+      repository.reads.first.complete(
+        const PersonalizationSettingsSuccess(useListeningHistory: true),
+      );
+      await tester.pump();
+      await tester.pump();
+
+      bool isOn() => toggle(tester).value;
       expect(isOn(), isTrue);
 
       await tester.tap(find.text(AppStrings.privacyUseHistory));
+      await tester.pump();
       await tester.pump();
       // Antes de que conteste el servidor.
       expect(isOn(), isFalse);
@@ -76,9 +102,60 @@ void main() {
         ),
       );
       await tester.pump();
+      await tester.pump();
 
       expect(isOn(), isTrue);
       expect(find.text(AppStrings.privacyUseHistorySaveFailed), findsOneWidget);
+    });
+
+    testWidgets('mientras carga va atenuado y no se puede pulsar ($px)', (
+      WidgetTester tester,
+    ) async {
+      final _ScriptedRepository repository = await openPrivacy(tester);
+
+      expect(toggle(tester).onChanged, isNull);
+      await tester.tap(find.text(AppStrings.privacyUseHistory));
+      await tester.pump();
+      await tester.pump();
+      expect(repository.pendingWrite, isNull, reason: 'no se escribe nada');
+
+      repository.reads.first.complete(
+        const PersonalizationSettingsSuccess(useListeningHistory: false),
+      );
+      await tester.pump();
+      await tester.pump();
+
+      expect(toggle(tester).onChanged, isNotNull);
+      expect(toggle(tester).value, isFalse);
+    });
+
+    testWidgets('si la lectura falla sigue atenuado, con texto y reintento '
+        '($px)', (WidgetTester tester) async {
+      final _ScriptedRepository repository = await openPrivacy(tester);
+      repository.reads.first.complete(
+        const PersonalizationSettingsFailure(
+          PersonalizationSettingsErrorCode.network,
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+
+      expect(toggle(tester).onChanged, isNull);
+      expect(find.text(AppStrings.privacyUseHistoryLoadFailed), findsOneWidget);
+
+      await tester.tap(find.text(AppStrings.privacyUseHistoryRetry));
+      await tester.pump();
+      await tester.pump();
+      expect(repository.reads, hasLength(2));
+      repository.reads.last.complete(
+        const PersonalizationSettingsSuccess(useListeningHistory: false),
+      );
+      await tester.pump();
+      await tester.pump();
+
+      expect(toggle(tester).onChanged, isNotNull);
+      expect(toggle(tester).value, isFalse);
+      expect(find.text(AppStrings.privacyUseHistoryLoadFailed), findsNothing);
     });
   }
 }
