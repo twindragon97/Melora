@@ -32,6 +32,7 @@ from melora.media.artwork_notify import ARTWORK_CHANNEL
 from melora.media.artwork_refs import ArtworkRef
 from melora.media.artwork_states import WireArtworkState
 from melora.lastfm.link_notify import ACCOUNT_LINKS_CHANNEL, LINK_EVENT_STATES
+from melora.lastfm.personalization_notify import PERSONALIZATION_CHANNEL
 from melora.lastfm.scrobbling_notify import SCROBBLING_CHANNEL
 from melora.library.playlist_import_notify import IMPORTS_CHANNEL
 from melora.platform.config import Settings
@@ -57,6 +58,11 @@ MAX_ACCOUNT_LINK_PAYLOAD_BYTES = 120
 SCROBBLING_BATCH_SECONDS = 0.5
 MAX_PENDING_SCROBBLING_USERS = 1000
 MAX_SCROBBLING_PAYLOAD_BYTES = 80
+# Avisos de estado de personalización (M23a S13): el último par de un usuario gana en una ráfaga.
+PERSONALIZATION_BATCH_SECONDS = 0.5
+MAX_PENDING_PERSONALIZATION = 1000
+MAX_PERSONALIZATION_PAYLOAD_BYTES = 200
+MAX_PERSONALIZATION_FIELD_LENGTH = 64
 
 DOWNLOADS_CHANNEL = "melora_downloads"
 PROGRESS_CHANNEL = "melora_progress"
@@ -82,6 +88,7 @@ _PROGRESS_KEYS = frozenset({"j", "a", "s", "b", "t", "p", "v"})
 _IMPORT_KEYS = frozenset({"user_id", "import_id"})
 _ACCOUNT_LINK_KEYS = frozenset({"user_id", "state"})
 _SCROBBLING_KEYS = frozenset({"user_id"})
+_PERSONALIZATION_KEYS = frozenset({"user_id", "state", "reason_code"})
 
 
 @dataclass(frozen=True)
@@ -152,6 +159,43 @@ def parse_account_link_payload(payload: object) -> tuple[uuid.UUID, str] | None:
     if user_id is None or type(state) is not str or state not in LINK_EVENT_STATES:
         return None
     return user_id, state
+
+
+@dataclass(frozen=True)
+class PersonalizationChange:
+    """El estado publicado de personalización de un usuario, releído de la base."""
+
+    user_id: uuid.UUID
+    state: str
+    reason_code: str
+
+
+def parse_personalization_payload(payload: object) -> tuple[uuid.UUID, str, str] | None:
+    """`(user_id, state, reason_code)` de un aviso de `melora_personalization`, o `None`.
+
+    No se confía en él: sólo decide a qué usuario releer; lo que se entrega sale de la relectura.
+    """
+    if type(payload) is not str or len(payload) > MAX_PERSONALIZATION_PAYLOAD_BYTES:
+        return None
+    try:
+        decoded = json.loads(
+            payload,
+            object_pairs_hook=_reject_duplicate_keys,
+            parse_constant=_reject_constant,
+        )
+    except (ValueError, RecursionError):
+        return None
+    if type(decoded) is not dict or decoded.keys() != _PERSONALIZATION_KEYS:
+        return None
+    user_id = _canonical_uuid(decoded["user_id"])
+    state = decoded["state"]
+    reason_code = decoded["reason_code"]
+    for text_field in (state, reason_code):
+        if type(text_field) is not str or not 0 < len(text_field) <= MAX_PERSONALIZATION_FIELD_LENGTH:
+            return None
+    if user_id is None:
+        return None
+    return user_id, state, reason_code
 
 
 def parse_scrobbling_payload(payload: object) -> uuid.UUID | None:
@@ -368,6 +412,13 @@ class RealtimeListener:
         on_account_link_changes: Callable[[list[AccountLinkChange]], None] | None = None,
         account_link_batch_seconds: float = ACCOUNT_LINK_BATCH_SECONDS,
         account_link_sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+        read_personalization: Callable[
+            [list[uuid.UUID]], Awaitable[list[PersonalizationChange]]
+        ]
+        | None = None,
+        on_personalization_changes: Callable[[list[PersonalizationChange]], None] | None = None,
+        personalization_batch_seconds: float = PERSONALIZATION_BATCH_SECONDS,
+        personalization_sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
         read_existing_users: Callable[[list[uuid.UUID]], Awaitable[list[uuid.UUID]]] | None = None,
         on_scrobbling_changes: Callable[[list[uuid.UUID]], None] | None = None,
         scrobbling_batch_seconds: float = SCROBBLING_BATCH_SECONDS,
@@ -393,6 +444,12 @@ class RealtimeListener:
         self._account_link_sleep = account_link_sleep
         self._pending_account_links: dict[uuid.UUID, str] = {}
         self._account_link_wakeup = asyncio.Event()
+        self._read_personalization = read_personalization
+        self._on_personalization_changes = on_personalization_changes
+        self._personalization_batch_seconds = personalization_batch_seconds
+        self._personalization_sleep = personalization_sleep
+        self._pending_personalization: dict[uuid.UUID, None] = {}
+        self._personalization_wakeup = asyncio.Event()
         self._read_existing_users = read_existing_users
         self._on_scrobbling_changes = on_scrobbling_changes
         self._scrobbling_batch_seconds = scrobbling_batch_seconds
@@ -425,6 +482,12 @@ class RealtimeListener:
         """Donde el hub recibe los cambios de vinculación releídos."""
         self._on_account_link_changes = on_account_link_changes
 
+    def set_personalization_sink(
+        self, on_personalization_changes: Callable[[list[PersonalizationChange]], None]
+    ) -> None:
+        """Donde el hub recibe los estados de personalización releídos."""
+        self._on_personalization_changes = on_personalization_changes
+
     def set_scrobbling_sink(self, on_scrobbling_changes: Callable[[list[uuid.UUID]], None]) -> None:
         """Donde el hub recibe los usuarios cuyo scrobbling cambió."""
         self._on_scrobbling_changes = on_scrobbling_changes
@@ -445,6 +508,12 @@ class RealtimeListener:
         if self._read_account_links is not None:
             flushers.append(
                 asyncio.create_task(self._flush_account_link_loop(), name="account-link-flusher")
+            )
+        if self._read_personalization is not None:
+            flushers.append(
+                asyncio.create_task(
+                    self._flush_personalization_loop(), name="personalization-flusher"
+                )
             )
         try:
             await self._run_connection_loop()
@@ -527,6 +596,43 @@ class RealtimeListener:
         # El último estado del usuario gana: una ráfaga se entrega como un solo evento.
         self._pending_account_links[notice[0]] = notice[1]
         self._account_link_wakeup.set()
+
+    async def _flush_personalization_loop(self) -> None:
+        while True:
+            await self._personalization_wakeup.wait()
+            self._personalization_wakeup.clear()
+            await self._personalization_sleep(self._personalization_batch_seconds)
+            await self._flush_personalization_batch()
+
+    async def _flush_personalization_batch(self) -> None:
+        batch = list(self._pending_personalization)
+        self._pending_personalization.clear()
+        sink = self._on_personalization_changes
+        if not batch or sink is None or self._read_personalization is None:
+            return
+        try:
+            changes = await self._read_personalization(batch)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            # Se descarta el lote: el cliente relee `GET .../lastfm` al reconectar.
+            logger.warning("No se pudo releer un lote de personalización (%s)", type(exc).__name__)
+            return
+        if changes:
+            self._call(lambda: sink(changes), "on_personalization_changes")
+
+    def _on_personalization_message(
+        self, _connection: object, _pid: int, _channel: str, payload: str
+    ) -> None:
+        notice = parse_personalization_payload(payload)
+        if notice is None or (
+            len(self._pending_personalization) >= MAX_PENDING_PERSONALIZATION
+            and notice[0] not in self._pending_personalization
+        ):
+            self._log_invalid(PERSONALIZATION_CHANNEL)
+            return
+        self._pending_personalization[notice[0]] = None
+        self._personalization_wakeup.set()
 
     async def _flush_import_loop(self) -> None:
         while True:
@@ -664,6 +770,10 @@ class RealtimeListener:
                 if self._read_account_links is not None:
                     await connection.add_listener(
                         ACCOUNT_LINKS_CHANNEL, self._on_account_link_message
+                    )
+                if self._read_personalization is not None:
+                    await connection.add_listener(
+                        PERSONALIZATION_CHANNEL, self._on_personalization_message
                     )
                 if self._read_existing_users is not None:
                     await connection.add_listener(SCROBBLING_CHANNEL, self._on_scrobbling_message)

@@ -54,7 +54,13 @@ from melora.acquisition.models import JobPhase, JobState
 from melora.acquisition.progress_projection import project_job_progress
 from melora.realtime.downloads_delta import RowBody, RowKey, compute_delta
 from melora.media.artwork_interest import ArtworkInterest
-from melora.realtime.listener import AccountLinkChange, ArtworkChange, ImportChange, ProgressNotice
+from melora.realtime.listener import (
+    AccountLinkChange,
+    ArtworkChange,
+    ImportChange,
+    PersonalizationChange,
+    ProgressNotice,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -86,6 +92,9 @@ PLAYLIST_IMPORT_CHANGED = "playlist_import.changed"
 ACCOUNT_LINK_CHANGED = "account.link_changed"
 ACCOUNT_LINK_PROVIDER_LASTFM = "lastfm"
 LASTFM_SCROBBLING_CHANGED = "lastfm.scrobbling_changed"
+#: Cambio del estado publicado de personalización (M23a S13): `{state, reason_code}` releído de la
+#: base, sin `user_id`. Efímero; el cliente relee `GET .../lastfm` al reconectar.
+PERSONALIZATION_STATUS_CHANGED = "personalization.status_changed"
 
 Clock = Callable[[], float]
 Sleep = Callable[[float], Awaitable[None]]
@@ -633,6 +642,19 @@ class HubRegistry:
                 HubEvent(
                     type=ACCOUNT_LINK_CHANGED,
                     data={"provider": ACCOUNT_LINK_PROVIDER_LASTFM, "state": change.state},
+                )
+            )
+
+    def notify_personalization_changes(self, changes: Sequence[PersonalizationChange]) -> None:
+        """Sólo a los streams del dueño; sin streams abiertos se descarta (el cliente relee)."""
+        for change in changes:
+            hub = self._hubs.get(change.user_id)
+            if hub is None:
+                continue
+            hub.deliver_event(
+                HubEvent(
+                    type=PERSONALIZATION_STATUS_CHANGED,
+                    data={"state": change.state, "reason_code": change.reason_code},
                 )
             )
 
