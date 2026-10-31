@@ -15,7 +15,6 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 from sqlalchemy import text
-from sqlalchemy.exc import DBAPIError
 
 from melora.data.engine import create_app_engine, create_worker_engine
 from melora.lastfm.link_notify import ACCOUNT_LINKS_CHANNEL, build_link_announcer
@@ -148,17 +147,14 @@ async def test_exito_vincula_cifrado_borra_el_pendiente_y_avisa_linked(stack: St
     assert await stack.count("SELECT count(*) FROM lastfm_link_pending WHERE user_id = :u", u=user_id) == 0
     assert harness.changes == [(user_id, "linked")]
 
-    # Desde la 0045 (ADR-0034 §1) el worker lee la clave de sesión cifrada para poder enviar,
-    # pero sigue sin poder leer el nombre visible: el GRANT de columnas no se ha ensanchado más.
+    # Desde la 0045 (ADR-0034 §1) el worker lee la clave de sesión cifrada para poder enviar, y
+    # desde la 0046 también el nombre visible, porque las lecturas `user.*` de M23a lo necesitan.
     async with harness.engine.connect() as connection:
         visible = await connection.execute(
-            text("SELECT user_id, status, session_key_ciphertext FROM lastfm_link WHERE user_id = :u"),
+            text("SELECT user_id, status, session_key_ciphertext, lastfm_username FROM lastfm_link WHERE user_id = :u"),
             {"u": user_id},
         )
         assert visible.first() is not None
-    with pytest.raises(DBAPIError, match="permission denied"):
-        async with harness.engine.connect() as connection:
-            await connection.execute(text("SELECT lastfm_username FROM lastfm_link"))
 
 
 # --- 3. caducado ------------------------------------------------------------------------------

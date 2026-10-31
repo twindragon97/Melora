@@ -55,12 +55,14 @@ _APP_READABLE_TABLES = tuple(
 #:
 #: `track_recording` también, por el `video_id`, pero no está en esta tupla
 #: porque es de matching y no de catálogo.
-_WORKER_READABLE_TABLES = ("track", "audio_asset", "track_asset")
+#: `artist` desde la 0046: el evaluador de M23a pesa los artistas seguidos, y por
+#: eso necesita su nombre.
+_WORKER_READABLE_TABLES = ("track", "audio_asset", "track_asset", "artist")
 
 #: Las que le siguen estando cerradas, y es la mitad que importa de la prueba:
-#: el worker no tiene nada que hacer en artistas, álbumes, sus relaciones ni en
-#: la marca de desarrollo, y seguir comprobándolo es lo que evita que el
-#: `GRANT` de M13 se convierta en un `GRANT` a todo.
+#: el worker no tiene nada que hacer en álbumes, relaciones ni en la marca de
+#: desarrollo, y seguir comprobándolo es lo que evita que los `GRANT` de M13 y
+#: de la 0046 se conviertan en un `GRANT` a todo.
 _WORKER_FORBIDDEN_TABLES = tuple(
     table for table in _CATALOG_TABLES if table not in _WORKER_READABLE_TABLES
 )

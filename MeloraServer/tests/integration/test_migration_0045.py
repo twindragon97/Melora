@@ -247,8 +247,7 @@ async def test_0045_grants_por_columna_y_por_tabla(test_db_env: Settings) -> Non
                 "status",
             ):
                 assert await column(worker, name, "SELECT"), name
-            # ...pero no el nombre visible, y sólo actualiza el estado.
-            assert not await column(worker, "lastfm_username", "SELECT")
+            # ...y sólo actualiza el estado. (El nombre visible lo lee desde 0046.)
             assert await column(worker, "status", "UPDATE")
             assert await column(worker, "status_changed_at", "UPDATE")
             assert not await column(worker, "lastfm_username", "UPDATE")
@@ -276,9 +275,9 @@ async def test_0045_grants_por_columna_y_por_tabla(test_db_env: Settings) -> Non
                 assert not await table(role, "lastfm_instance_state", "INSERT")
                 assert not await table(role, "lastfm_instance_state", "DELETE")
 
-            # El worker sigue sin leer escuchas ni likes (el catálogo ya lo leía antes de M22).
+            # Escuchas y likes los lee el worker desde 0046 (M23a); aquí sólo que no escribe.
             for name in ("listen", "track_like"):
-                assert not await table(worker, name, "SELECT"), name
+                assert not await table(worker, name, "INSERT"), name
     finally:
         await engine.dispose()
 
