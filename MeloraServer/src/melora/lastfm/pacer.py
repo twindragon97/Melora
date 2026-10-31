@@ -105,17 +105,10 @@ def rate_after_successes(
     return min(settings.rate_max, rate + steps * settings.rate_increase), remainder
 
 
-def rate_after_rate_limit(rate: float, settings: PacerSettings) -> tuple[float, int]:
-    """Un 29 de cualquier proceso divide la tasa (con suelo) y reinicia la racha."""
-    return max(settings.rate_floor, rate * settings.rate_decrease_factor), 0
-
-
 class PacerStore(Protocol):
     async def read_rate(self) -> float: ...
 
     async def record_successes(self, count: int, settings: PacerSettings) -> None: ...
-
-    async def record_rate_limit(self, settings: PacerSettings) -> None: ...
 
 
 class LastFmPacer:
@@ -144,6 +137,3 @@ class LastFmPacer:
 
     async def record_successes(self, count: int) -> None:
         await self._store.record_successes(count, self._settings)
-
-    async def record_rate_limit(self) -> None:
-        await self._store.record_rate_limit(self._settings)

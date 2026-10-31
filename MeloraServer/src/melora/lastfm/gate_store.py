@@ -59,10 +59,6 @@ _RECORD_SUCCESSES = text(
     "+ ((success_streak + :count) / :after) * CAST(:increase AS double precision)), "
     "success_streak = (success_streak + :count) % :after WHERE id = 1"
 )
-_RECORD_RATE_LIMIT_RATE = text(
-    "UPDATE lastfm_instance_state SET "
-    "rate_per_second = GREATEST(:rate_floor, rate_per_second * :factor), success_streak = 0 WHERE id = 1"
-)
 
 
 class PostgresPacerStore:
@@ -83,13 +79,6 @@ class PostgresPacerStore:
                     "increase": settings.rate_increase,
                     "rate_max": settings.rate_max,
                 },
-            )
-
-    async def record_rate_limit(self, settings: PacerSettings) -> None:
-        async with self._engine.begin() as connection:
-            await connection.execute(
-                _RECORD_RATE_LIMIT_RATE,
-                {"rate_floor": settings.rate_floor, "factor": settings.rate_decrease_factor},
             )
 
 

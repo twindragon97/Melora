@@ -12,7 +12,6 @@ from melora.lastfm.pacer import (
     PacerCore,
     PacerSettings,
     Priority,
-    rate_after_rate_limit,
     rate_after_successes,
 )
 
@@ -116,33 +115,16 @@ def test_aimd_suma_cada_300_exitos_con_techo() -> None:
     assert rate_after_successes(2.0, 0, 300, SETTINGS)[0] == 2.0
 
 
-def test_aimd_un_29_divide_con_suelo_y_reinicia_la_racha() -> None:
-    assert rate_after_rate_limit(1.0, SETTINGS) == (0.5, 0)
-    assert rate_after_rate_limit(0.3, SETTINGS) == (0.2, 0)
-    assert rate_after_rate_limit(0.2, SETTINGS) == (0.2, 0)
-
-
-def test_la_racha_se_reinicia_tras_un_29_y_hay_que_volver_a_sumar_300() -> None:
-    rate, streak = rate_after_successes(1.0, 0, 250, SETTINGS)
-    rate, streak = rate_after_rate_limit(rate, SETTINGS)
-    rate, streak = rate_after_successes(rate, streak, 100, SETTINGS)
-    assert (rate, streak) == (0.5, 100)
-
-
 class FakeStore:
     def __init__(self, rate: float = 1.0) -> None:
         self.rate = rate
         self.successes: list[int] = []
-        self.rate_limits = 0
 
     async def read_rate(self) -> float:
         return self.rate
 
     async def record_successes(self, count: int, settings: PacerSettings) -> None:
         self.successes.append(count)
-
-    async def record_rate_limit(self, settings: PacerSettings) -> None:
-        self.rate_limits += 1
 
 
 async def test_el_pacer_no_espera_y_una_peticion_cada_vez() -> None:
@@ -174,9 +156,7 @@ async def test_el_pacer_delega_la_contabilidad_en_el_store() -> None:
     store = FakeStore()
     pacer = LastFmPacer(store, SETTINGS)
     await pacer.record_successes(20)
-    await pacer.record_rate_limit()
     assert store.successes == [20]
-    assert store.rate_limits == 1
 
 
 def test_un_29_abre_el_disyuntor_y_baja_la_tasa_en_una_sola_sentencia() -> None:

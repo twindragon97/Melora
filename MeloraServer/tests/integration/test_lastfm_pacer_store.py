@@ -96,17 +96,3 @@ async def test_techo_y_suelo(stores) -> None:
     assert (await state())[0] == 2.0
     await store.record_successes(3000, SETTINGS)
     assert (await state())[0] == 2.0
-
-    await put(0.3, 0)
-    await store.record_rate_limit(SETTINGS)
-    assert (await state())[0] == pytest.approx(0.2)
-    await store.record_rate_limit(SETTINGS)
-    assert (await state())[0] == pytest.approx(0.2)
-
-
-async def test_un_29_reduce_a_la_mitad_y_pone_la_racha_a_cero(stores) -> None:
-    store, put, state = stores
-    await put(1.0, 120)
-    await store.record_rate_limit(SETTINGS)
-    rate, streak = await state()
-    assert rate == pytest.approx(0.5) and streak == 0
