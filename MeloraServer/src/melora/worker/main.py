@@ -45,6 +45,8 @@ from melora.lastfm.scrobbling_notify import build_scrobbling_announcer
 from melora.lastfm.link_store import LastFmLinkStore
 from melora.lastfm.love_queue_store import LoveQueueStore
 from melora.lastfm.scrobble_outbox_store import ScrobbleOutboxStore
+from melora.lastfm.signal_store import PostgresSignalStore
+from melora.lastfm.signal_turn_store import SignalTurnStore
 from melora.platform.config import (
     Settings,
     load_acquisition_settings,
@@ -56,6 +58,8 @@ from melora.platform.config import (
     load_scrobble_terminal_retention_days,
     load_pacer_settings,
     load_scrobble_worker_interval_seconds,
+    load_signal_calls_per_turn,
+    load_signal_idle_seconds,
     load_worker_settings,
 )
 from melora.platform.errors import DatabaseUnavailableError, SchemaMismatchError
@@ -65,6 +69,7 @@ from melora.providers.musicbrainz import MusicBrainzAdapter
 from melora.worker.lastfm_link_poll import LinkPoller, run_link_poll_loop
 from melora.worker.scrobble_purge import ScrobblePurger, run_scrobble_purge_loop
 from melora.worker.scrobble_sender import ScrobbleSender, run_scrobble_sender_loop
+from melora.worker.signal_reader import SignalReader
 from melora.providers.youtube_music_audio import YouTubeMusicAudioSource
 from melora.worker.musicbrainz_resolution import resolve_next_lookup, run_musicbrainz_loop
 from melora.worker.ytdlp_update import YTDLP_UPDATE_INTERVAL_SECONDS, make_update_pass, run_update_loop
@@ -249,9 +254,20 @@ def _lastfm_poll_loops(
         on_link_changed=build_link_announcer(engine),
         love_store=LoveQueueStore(engine),
     )
+    signal_reader = SignalReader(
+        SignalTurnStore(engine),
+        PostgresSignalStore(engine),
+        gate,
+        pacer,
+        LastFmClient(credentials, http_client, public_url),
+        calls_per_turn=load_signal_calls_per_turn(),
+        idle_seconds=load_signal_idle_seconds(),
+    )
     return [
         run_link_poll_loop(stop_event, run_turn=poller.run_turn),
         run_scrobble_sender_loop(stop_event, run_turn=sender.run_turn, idle_seconds=sender.idle_seconds),
+        # Mismo bucle genérico: turnos seguidos mientras haya peticiones y pausa cuando no (M23a S7).
+        run_scrobble_sender_loop(stop_event, run_turn=signal_reader.run_turn, idle_seconds=signal_reader.idle_seconds),
         purge_loop,
     ]
 

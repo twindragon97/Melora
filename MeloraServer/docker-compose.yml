@@ -211,6 +211,9 @@ services:
       MELORA_SCROBBLE_BREAKER_MAX_SECONDS: ${MELORA_SCROBBLE_BREAKER_MAX_SECONDS:-}
       # Intervalo mínimo entre peticiones del worker a Last.fm, en segundos (1).
       MELORA_SCROBBLE_WORKER_INTERVAL_SECONDS: ${MELORA_SCROBBLE_WORKER_INTERVAL_SECONDS:-}
+      # Lectura de señales de Last.fm (M23a): llamadas por turno de usuario (5) y pausa sin trabajo, en segundos (5).
+      MELORA_SIGNAL_CALLS_PER_TURN: ${MELORA_SIGNAL_CALLS_PER_TURN:-}
+      MELORA_SIGNAL_IDLE_SECONDS: ${MELORA_SIGNAL_IDLE_SECONDS:-}
       # Vincular Last.fm (M21). Las dos credenciales o ninguna (con una sola el
       # servidor no arranca); `api` y `worker` las leen. Vacío = no configurado.
       # `MELORA_PUBLIC_URL`: URL con la que los clientes y Last.fm llegan a esta

@@ -1781,6 +1781,23 @@ def load_scrobble_worker_interval_seconds() -> int:
     return _bounded_int_env(SCROBBLE_WORKER_INTERVAL_SECONDS_ENV, 1, (1, 60))
 
 
+# Turnos de lectura de señales de Last.fm (M23a S7, spec m23a §5.1 y §11). Presupuesto interno.
+SIGNAL_CALLS_PER_TURN_ENV = f"{_ENV_PREFIX}SIGNAL_CALLS_PER_TURN"
+SIGNAL_IDLE_SECONDS_ENV = f"{_ENV_PREFIX}SIGNAL_IDLE_SECONDS"
+
+
+def load_signal_calls_per_turn() -> int:
+    """Llamadas a Last.fm que recibe un usuario en su turno de señales (defecto 5, DM-13)."""
+    load_dotenv_into_environ()
+    return _bounded_int_env(SIGNAL_CALLS_PER_TURN_ENV, 5, (1, 50))
+
+
+def load_signal_idle_seconds() -> int:
+    """Pausa del bucle de señales cuando un turno no hizo ninguna petición (defecto 5 s)."""
+    load_dotenv_into_environ()
+    return _bounded_int_env(SIGNAL_IDLE_SECONDS_ENV, 5, (1, 600))
+
+
 # --- Vincular Last.fm (M21 S2, spec m21 §2.2, ADR-0033 puntos 1 y 8) --------------
 LASTFM_API_KEY_ENV = f"{_ENV_PREFIX}LASTFM_API_KEY"
 LASTFM_SHARED_SECRET_ENV = f"{_ENV_PREFIX}LASTFM_SHARED_SECRET"

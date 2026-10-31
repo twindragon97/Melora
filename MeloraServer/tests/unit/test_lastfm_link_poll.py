@@ -381,8 +381,8 @@ async def test_con_credenciales_el_worker_arranca_un_bucle(monkeypatch: pytest.M
     for loop in loops:
         await loop
 
-    # Con la puerta, además, el bucle que envía scrobbles (M22 S6c).
+    # Con la puerta, además, el que envía scrobbles (M22 S6c) y el que lee señales (M23a S7).
     loops = worker_main._lastfm_poll_loops(object(), stop, object(), None, object())  # type: ignore[arg-type]
-    assert len(loops) == 3
+    assert len(loops) == 4
     for loop in loops:
         await loop
