@@ -1674,5 +1674,5 @@ perfil de gustos (`docs/discovery/m23-spotify-mixes.md`). Exige guardar la seña
 
 ## 42. Bug: una canción recién descargada no suena hasta volver a entrar en el disco (owner, 2026-10-30)
 
-**Hacer después de M23.** Visto por el owner, sin investigar ni reproducir, y sin plataforma anotada. Al dar a play a una canción justo después
+**Hacer después de M23.** Visto por el owner en Windows, sin investigar ni reproducir. Al dar a play a una canción justo después
 de descargarla, no suena. Si sale del disco al menú del artista, vuelve a entrar y le da a esa canción, ya suena.
