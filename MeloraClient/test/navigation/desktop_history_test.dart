@@ -131,6 +131,19 @@ void main() {
     expect(state().entries, isEmpty);
   });
 
+  test('invalidar el historial (cierre de sesión) tampoco arrastra la '
+      'supresión pendiente de un Atrás', () {
+    history()
+      ..recordLocation('/a')
+      ..recordLocation('/b');
+    history().back(); // deja pendiente la supresión del siguiente registro
+
+    container.invalidate(desktopHistoryProvider);
+    history().recordLocation('/c');
+
+    expect(state().entries, <String>['/c']);
+  });
+
   test('registrar la misma ubicación dos veces no duplica entradas', () {
     history()
       ..recordLocation('/home')

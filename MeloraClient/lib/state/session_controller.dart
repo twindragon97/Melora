@@ -12,6 +12,7 @@ import 'package:flutter/painting.dart' show PaintingBinding;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../app/layout_resolver.dart';
+import '../app/routing/desktop_history.dart';
 import '../data/api/auth_repository.dart';
 import '../data/api/bootstrap_response.dart';
 import '../data/api/bootstrap_result.dart';
@@ -1011,6 +1012,9 @@ class SessionController extends Notifier<SessionState>
     // reconstruirse. Con `ref.invalidate`, cerrar sesión con uno de ellos vivo
     // abortaba a medias en debug.
     ref.container
+      // Las páginas que visitó quien sale no deben quedar a un Atrás de quien
+      // entra después (escritorio).
+      ..invalidate(desktopHistoryProvider)
       ..invalidate(playlistsControllerProvider)
       ..invalidate(playlistViewSortProvider)
       // Likes, álbumes guardados y artistas seguidos (M10): cada uno ya se

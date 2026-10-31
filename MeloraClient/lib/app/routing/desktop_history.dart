@@ -23,8 +23,13 @@ class DesktopHistoryController extends Notifier<DesktopHistoryState> {
   bool _suppressNextRecord = false;
 
   @override
-  DesktopHistoryState build() =>
-      const DesktopHistoryState(entries: <String>[], index: -1);
+  DesktopHistoryState build() {
+    // `invalidate` reutiliza esta misma instancia: sin esto, un Atrás pulsado
+    // justo antes de cerrar sesión se tragaría la primera ubicación del
+    // siguiente usuario.
+    _suppressNextRecord = false;
+    return const DesktopHistoryState(entries: <String>[], index: -1);
+  }
 
   void recordLocation(String location) {
     if (_suppressNextRecord) {

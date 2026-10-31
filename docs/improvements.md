@@ -1689,3 +1689,9 @@ perfil de gustos (`docs/discovery/m23-spotify-mixes.md`). Exige guardar la seña
 
 **Hacer después de M23.** Visto por el owner en Windows, sin investigar ni reproducir. Al dar a play a una canción justo después
 de descargarla, no suena. Si sale del disco al menú del artista, vuelve a entrar y le da a esa canción, ya suena.
+
+## 44. Fragilidades de aislamiento entre usuarios (auditoría, 2026-11-01)
+
+Lo arreglado y la tabla de veredictos están en `docs/quality/cross-user-notifier-audit.md`. Quedan sin tocar, porque hoy no se
+alcanzan, y hay que revisarlas **si se añade «cambiar de cuenta» sin cerrar sesión**: `signIn` no rechaza la fase `authenticated`,
+varios controladores sólo reaccionan al salir de esa fase, y `desktop_history` depende de `_clearUserScopedState`.
