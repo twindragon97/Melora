@@ -349,6 +349,49 @@ async def test_autocorrect_guarda_el_nombre_corregido_y_la_clave_de_la_semilla(g
     assert await g.cache(normalize_name("Nombre Corregido")) is None, "la clave no sigue al nombre corregido"
 
 
+@pytest.mark.parametrize("vacio", ["empty", "unknown"])
+async def test_cf10_una_variante_unknown_no_envenena_y_la_victima_pide_con_su_nombre_y_cura(
+    g: GraphHarness, vacio: str
+) -> None:
+    key = g.key("beyonce")
+    variant = key.replace("beyonce", "ｂｅｙｏｎｃｅ")  # ancho completo: normaliza a la misma clave
+    guard = await g.user()
+    for kind in ("similar", "tags"):
+        work = GraphWork(GraphSeed(key, variant), kind)
+        assert await g.graph.record(
+            guard, work, vacio, [], queried_name=None, next_due_at=NOW + timedelta(days=7),
+            retry_due_at=NOW + timedelta(hours=24),
+        )
+    assert (await g.cache(key))["artist_name"] == variant
+    # Sin vínculo no compite por el turno: si no, `run_turn` podía elegirlo a él y no a la víctima.
+    await g.x("DELETE FROM lastfm_link WHERE user_id = :u", u=guard.user_id)
+
+    await g.seed_user([key], link_key="victima")
+    g.now = NOW + timedelta(days=8)  # vencida la fila vacía
+    assert await g.reader().run_turn() is True
+
+    assert g.artist_calls(), "la víctima debía pedir"
+    assert [p["artist"] for p in g.artist_calls()] == [key] * len(g.artist_calls())  # con su nombre, no la variante
+    row = await g.cache(key)
+    assert row["similar_status"] == "ok" and row["tags_status"] == "ok" and row["artist_name"] == key
+
+
+async def test_cf10_un_vacio_no_consolida_el_nombre_de_una_fila_ok(g: GraphHarness) -> None:
+    guard = await g.user()
+    key = g.key("conserva")
+    await record(g, guard, key, "similar", "ok", rows_for("similar", key, ("uno", 0.9)), queried_name="Bueno")
+    work = GraphWork(GraphSeed(key, "Variante"), "tags")
+    assert await g.graph.record(
+        guard, work, "unknown", [], queried_name=None, next_due_at=NOW + timedelta(days=7),
+        retry_due_at=NOW + timedelta(hours=24),
+    )
+    assert (await g.cache(key))["artist_name"] == "Bueno"
+    # Sin fila ok se guarda el de la semilla.
+    other = g.key("sinok")
+    await record(g, guard, other, "similar", "unknown", [])
+    assert (await g.cache(other))["artist_name"] == other
+
+
 @pytest.mark.parametrize("cambio", ["otra_clave", "desvinculado", "auth_error"])
 async def test_vinculo_cambiado_devuelve_false_y_no_escribe(g: GraphHarness, cambio: str) -> None:
     guard = await g.user(key="original")

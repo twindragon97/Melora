@@ -74,7 +74,9 @@ def test_un_aplazamiento_en_memoria_salta_esa_peticion_hasta_su_plazo() -> None:
 def test_la_caja_de_una_peticion_no_depende_de_quien_la_pide() -> None:
     """Nada de `GraphWork` ni `CachedArtist` lleva usuario: la caché es compartida."""
     assert set(GraphWork.__slots__) == {"seed", "kind"}
-    assert set(CachedArtist.__slots__) == {"similar_next_due_at", "tags_next_due_at", "artist_name"}
+    assert set(CachedArtist.__slots__) == {
+        "similar_next_due_at", "tags_next_due_at", "artist_name", "similar_status", "tags_status",
+    }
     assert set(GraphSeed.__slots__) == {"artist_key", "artist_name"}
 
 
@@ -132,8 +134,26 @@ def test_el_primer_vacio_sobre_datos_ok_los_conserva(new_status: str, previous_s
 
 def test_pick_pide_con_el_nombre_canonico_de_la_cache_y_sin_cache_con_el_de_la_semilla() -> None:
     seeds = [GraphSeed("foo", "FOO!"), GraphSeed("bar", "Bar")]
-    cached = {"foo": CachedArtist(None, None, "Foo")}
+    cached = {"foo": CachedArtist(None, None, "Foo", STATUS_OK, None)}
     work = pick_graph_work(seeds, cached, {}, NOW)
     assert work is not None and work.seed == GraphSeed("foo", "Foo")
     work = pick_graph_work(seeds[1:], {}, {}, NOW)
     assert work is not None and work.seed == GraphSeed("bar", "Bar")
+
+
+@pytest.mark.parametrize(
+    ("similar_status", "tags_status", "expected_name"),
+    [
+        (STATUS_OK, None, "Guardado"),
+        (None, STATUS_OK, "Guardado"),
+        (STATUS_UNKNOWN, STATUS_EMPTY, "Del usuario"),  # CF10: el nombre de una lectura vacía no vale
+        (STATUS_UNKNOWN, None, "Del usuario"),
+        (None, None, "Del usuario"),
+    ],
+)
+def test_pick_solo_usa_el_nombre_guardado_si_viene_de_una_lectura_ok(
+    similar_status: str | None, tags_status: str | None, expected_name: str
+) -> None:
+    cached = {"k": CachedArtist(None, None, "Guardado", similar_status, tags_status)}
+    work = pick_graph_work([GraphSeed("k", "Del usuario")], cached, {}, NOW)
+    assert work is not None and work.seed.artist_name == expected_name

@@ -62,26 +62,34 @@ GRAPH_WORK_PENDING_SQL = (
 
 _SELECT_SEEDS = text(f"SELECT artist_key, artist_name FROM ({_seeds_sql(':user_id')}) seed ORDER BY position")
 _SELECT_CACHED = text(
-    "SELECT artist_key, similar_next_due_at, tags_next_due_at, artist_name FROM lastfm_artist_cache "
+    "SELECT artist_key, similar_next_due_at, tags_next_due_at, artist_name, similar_status, tags_status "
+    "FROM lastfm_artist_cache "
     "WHERE artist_key = ANY(:keys)"
 )
 _LOCK_LINK = text(
     "SELECT 1 FROM lastfm_link WHERE user_id = :user_id AND status = 'linked' "
     "AND lastfm_username_key = :username_key FOR SHARE"
 )
+# CF10: una lectura sin filas no consolida el nombre. Con una lectura `ok` previa (de cualquiera de las dos
+# dimensiones) se conserva el guardado; sin ella manda el de la semilla actual. Una lectura `ok` lo fija siempre.
+_NAME_ON_CONFLICT = (
+    "CASE WHEN EXCLUDED.{kind}_status = 'ok' THEN EXCLUDED.artist_name "
+    "WHEN lastfm_artist_cache.similar_status = 'ok' OR lastfm_artist_cache.tags_status = 'ok' "
+    "THEN lastfm_artist_cache.artist_name ELSE EXCLUDED.artist_name END"
+)
 # `last_used_at` no se toca al actualizar: lo fija el evaluador (S10) y alimenta la purga LRU (S16).
 _UPSERT_CACHE = {
     SIMILAR: text(
         "INSERT INTO lastfm_artist_cache (artist_key, artist_name, normalizer_version, similar_status, "
         "similar_next_due_at) VALUES (:artist_key, :artist_name, :version, :status, :next_due_at) "
-        "ON CONFLICT (artist_key) DO UPDATE SET artist_name = EXCLUDED.artist_name, "
+        "ON CONFLICT (artist_key) DO UPDATE SET artist_name = " + _NAME_ON_CONFLICT.format(kind="similar") + ", "
         "normalizer_version = EXCLUDED.normalizer_version, similar_status = EXCLUDED.similar_status, "
         "similar_next_due_at = EXCLUDED.similar_next_due_at"
     ),
     TAGS: text(
         "INSERT INTO lastfm_artist_cache (artist_key, artist_name, normalizer_version, tags_status, "
         "tags_next_due_at) VALUES (:artist_key, :artist_name, :version, :status, :next_due_at) "
-        "ON CONFLICT (artist_key) DO UPDATE SET artist_name = EXCLUDED.artist_name, "
+        "ON CONFLICT (artist_key) DO UPDATE SET artist_name = " + _NAME_ON_CONFLICT.format(kind="tags") + ", "
         "normalizer_version = EXCLUDED.normalizer_version, tags_status = EXCLUDED.tags_status, "
         "tags_next_due_at = EXCLUDED.tags_next_due_at"
     ),
@@ -117,7 +125,13 @@ class PostgresArtistGraphStore:
         async with self._engine.connect() as connection:
             rows = (await connection.execute(_SELECT_CACHED, {"keys": list(artist_keys)})).mappings().all()
         return {
-            row["artist_key"]: CachedArtist(row["similar_next_due_at"], row["tags_next_due_at"], row["artist_name"])
+            row["artist_key"]: CachedArtist(
+                row["similar_next_due_at"],
+                row["tags_next_due_at"],
+                row["artist_name"],
+                row["similar_status"],
+                row["tags_status"],
+            )
             for row in rows
         }
 

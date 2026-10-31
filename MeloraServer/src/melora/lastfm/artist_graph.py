@@ -53,6 +53,12 @@ class CachedArtist:
     tags_next_due_at: datetime | None
     #: Nombre canónico guardado (DM-19). Se pide con él y no con el del perfil de quien lleva la semilla (CF6).
     artist_name: str | None = None
+    similar_status: str | None = None
+    tags_status: str | None = None
+
+    def has_valid_name(self) -> bool:
+        """El nombre guardado sólo vale si alguna lectura `ok` lo respalda (CF10): un vacío guarda el de la semilla."""
+        return bool(self.artist_name) and STATUS_OK in (self.similar_status, self.tags_status)
 
     def next_due_at(self, kind: str) -> datetime | None:
         return self.similar_next_due_at if kind == SIMILAR else self.tags_next_due_at
@@ -84,7 +90,7 @@ def pick_graph_work(
             if retry_at is not None and retry_at > now:
                 continue
             # Una variante del nombre que normaliza igual no debe degradar una clave ya resuelta (CF6).
-            if known is not None and known.artist_name:
+            if known is not None and known.artist_name and known.has_valid_name():
                 seed = GraphSeed(seed.artist_key, known.artist_name)
             return GraphWork(seed, kind)
     return None
