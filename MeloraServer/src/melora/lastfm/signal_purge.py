@@ -1,0 +1,129 @@
+"""Borrado de las señales de Last.fm de un usuario (M23a S14, spec m23a-signals §6 y §9).
+
+Una sola función, `purge_user_signals`, borra `personalization_readiness`, `personalization_signal` y
+`lastfm_signal_sync` del usuario. La llama quien ya tiene `lastfm_link` bloqueado (`unlink` y el cambio de
+cuenta lo tienen `FOR UPDATE`; la purga por gracia, `FOR SHARE`): el orden es siempre vínculo y después
+`personalization_readiness`, el mismo que el evaluador, para no cruzarse. **No** toca
+`personalization_settings` (DM-16) ni la caché compartida por artista.
+
+La gracia (`relink_grace_period`, 7 d) tiene dos casos y ninguno desvincula:
+- `auth_error`: a los 7 d de `status_changed_at` se purga todo; revincular antes la misma cuenta conserva lo suyo.
+- `unknown_user` (error 6 de `user.*`): a los 7 d de `failing_since` se purga y el vínculo sigue; el siguiente
+  turno recrea las filas vacías y vuelve a intentarlo.
+
+Registros: sólo el usuario de Melora y recuentos, nunca nombres.
+"""
+
+from __future__ import annotations
+
+import logging
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from uuid import UUID
+
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
+
+from melora.lastfm.personalization_notify import notify_status_changed
+
+logger = logging.getLogger(__name__)
+
+#: A14 §12: cuánto se conservan las señales de una cuenta que ya no se lee antes de borrarlas.
+RELINK_GRACE_PERIOD = timedelta(days=7)
+#: Con qué frecuencia el worker busca gracias vencidas; el plazo es de días, no hace falta más.
+PURGE_INTERVAL = timedelta(hours=1)
+
+#: Lo publicado cuando no queda fila de readiness y sigue habiendo vínculo (§2.1).
+PUBLISHED_AFTER_PURGE_LINKED = ("insufficient", "insufficient_signals")
+PUBLISHED_AFTER_UNLINK = ("insufficient", "not_linked")
+
+_DELETE_READINESS = text(
+    "DELETE FROM personalization_readiness WHERE user_id = :user_id RETURNING published_state, reason_code"
+)
+_DELETE_SIGNALS = text("DELETE FROM personalization_signal WHERE user_id = :user_id")
+_DELETE_SYNC = text("DELETE FROM lastfm_signal_sync WHERE user_id = :user_id")
+_EXPIRED_AUTH_ERROR_USERS = text(
+    "SELECT user_id FROM lastfm_link WHERE status = 'auth_error' AND status_changed_at <= :cutoff"
+)
+_UNKNOWN_USER_FOR_TOO_LONG = text(
+    "SELECT DISTINCT user_id FROM lastfm_signal_sync WHERE last_outcome = 'unknown_user' AND failing_since <= :cutoff"
+)
+_LOCK_LINK = text("SELECT status, status_changed_at FROM lastfm_link WHERE user_id = :user_id FOR SHARE")
+_STILL_UNKNOWN_USER = text(
+    "SELECT EXISTS (SELECT 1 FROM lastfm_signal_sync WHERE user_id = :user_id "
+    "AND last_outcome = 'unknown_user' AND failing_since <= :cutoff)"
+)
+
+
+@dataclass(frozen=True, slots=True)
+class PurgeCounts:
+    signals: int
+    syncs: int
+    #: `(estado, reason_code)` que estaba publicado, o `None` si no había fila de readiness.
+    previous_published: tuple[str, str] | None
+
+
+async def purge_user_signals(connection: AsyncConnection, user_id: UUID) -> PurgeCounts:
+    """Borra lo personal de las señales. Con `lastfm_link` ya bloqueado por quien llama."""
+    params = {"user_id": user_id}
+    readiness = (await connection.execute(_DELETE_READINESS, params)).first()
+    # Primero sync, como `replace_signal`: el `FOR SHARE` del vínculo no las serializa entre sí.
+    syncs = await connection.execute(_DELETE_SYNC, params)
+    signals = await connection.execute(_DELETE_SIGNALS, params)
+    previous = None if readiness is None else (readiness.published_state, readiness.reason_code)
+    return PurgeCounts(signals.rowcount, syncs.rowcount, previous)
+
+
+async def purge_and_publish(
+    connection: AsyncConnection, user_id: UUID, published_after: tuple[str, str], *, always_notify: bool
+) -> PurgeCounts:
+    """Purga y avisa por `NOTIFY` (que sólo sale al confirmar) si lo publicado cambia."""
+    counts = await purge_user_signals(connection, user_id)
+    if always_notify or counts.previous_published != published_after:
+        await notify_status_changed(connection, user_id, *published_after)
+    return counts
+
+
+class PostgresSignalPurger:
+    """Purga por gracia vencida. La usa el worker, que tiene `DELETE` sobre las tres tablas."""
+
+    def __init__(self, engine: AsyncEngine, grace: timedelta = RELINK_GRACE_PERIOD) -> None:
+        self._engine = engine
+        self._grace = grace
+
+    async def purge_expired(self, now: datetime) -> int:
+        """Devuelve cuántos usuarios se purgaron. Cada uno en su transacción."""
+        cutoff = now - self._grace
+        async with self._engine.connect() as connection:
+            auth_error_users = [row[0] for row in await connection.execute(_EXPIRED_AUTH_ERROR_USERS, {"cutoff": cutoff})]
+            unknown_users = [row[0] for row in await connection.execute(_UNKNOWN_USER_FOR_TOO_LONG, {"cutoff": cutoff})]
+        purged = 0
+        for user_id in auth_error_users:
+            purged += await self._purge_if_still_expired(user_id, cutoff, status="auth_error")
+        for user_id in unknown_users:
+            if user_id not in auth_error_users:
+                purged += await self._purge_if_still_expired(user_id, cutoff, status="linked")
+        return purged
+
+    async def _purge_if_still_expired(self, user_id: UUID, cutoff: datetime, *, status: str) -> int:
+        """Vuelve a comprobar con el vínculo bloqueado: entre la búsqueda y aquí pudo revincularse o leerse bien."""
+        async with self._engine.begin() as connection:
+            link = (await connection.execute(_LOCK_LINK, {"user_id": user_id})).first()
+            if link is None or link.status != status:
+                return 0
+            if status == "auth_error":
+                if link.status_changed_at > cutoff:
+                    return 0
+            elif not (await connection.execute(_STILL_UNKNOWN_USER, {"user_id": user_id, "cutoff": cutoff})).scalar_one():
+                return 0
+            counts = await purge_and_publish(
+                connection, user_id, PUBLISHED_AFTER_PURGE_LINKED, always_notify=False
+            )
+        logger.info(
+            "signals.grace_purged user=%s reason=%s signals=%d syncs=%d",
+            user_id,
+            "auth_error" if status == "auth_error" else "unknown_user",
+            counts.signals,
+            counts.syncs,
+        )
+        return 1

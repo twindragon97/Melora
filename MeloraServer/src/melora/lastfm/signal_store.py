@@ -95,7 +95,10 @@ _RECORD_FAILURE = text(
     "ON CONFLICT (user_id, signal) DO UPDATE SET next_due_at = EXCLUDED.next_due_at, "
     "last_outcome = EXCLUDED.last_outcome, "
     "consecutive_failures = lastfm_signal_sync.consecutive_failures + :failure_increment, "
-    "failing_since = COALESCE(lastfm_signal_sync.failing_since, EXCLUDED.failing_since)"
+    # La gracia de `unknown_user` cuenta desde su primer `unknown_user`, no desde un fallo de red anterior.
+    "failing_since = CASE WHEN EXCLUDED.last_outcome = 'unknown_user' "
+    "AND lastfm_signal_sync.last_outcome IS DISTINCT FROM 'unknown_user' THEN EXCLUDED.failing_since "
+    "ELSE COALESCE(lastfm_signal_sync.failing_since, EXCLUDED.failing_since) END"
 )
 
 

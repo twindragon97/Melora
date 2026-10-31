@@ -1,0 +1,348 @@
+"""S14: borrado de señales al desvincular, al cambiar de cuenta y al vencer la gracia.
+
+El SQL real (los `DELETE`, los permisos, el `NOTIFY`) lo ejerce la integración (S14i) contra `melora_ci`.
+Aquí, con una conexión de doble, se fija lo que no es SQL: qué se ejecuta, en qué orden de bloqueos, qué
+no se toca nunca y cuándo se respeta la gracia.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import uuid
+from contextlib import asynccontextmanager
+from datetime import UTC, datetime, timedelta
+
+import pytest
+
+from melora.lastfm import link_store
+from melora.lastfm.link_store import AttendStatus, LastFmLinkStore, PendingTurn
+from melora.lastfm.signal_purge import (
+    PURGE_INTERVAL,
+    RELINK_GRACE_PERIOD,
+    PostgresSignalPurger,
+)
+
+NOW = datetime(2026, 10, 31, 12, 0, 0, tzinfo=UTC)
+CUTOFF = NOW - RELINK_GRACE_PERIOD
+USER = uuid.UUID(int=7)
+
+
+class _Row(dict):
+    def __getattr__(self, name: str):  # noqa: ANN204
+        return self[name]
+
+
+class _Result:
+    def __init__(self, rows: list | None = None, scalar: object = None, rowcount: int = 0) -> None:
+        self._rows = rows or []
+        self._scalar = scalar
+        self.rowcount = rowcount
+
+    def __iter__(self):  # noqa: ANN204
+        return iter(self._rows)
+
+    def first(self):  # noqa: ANN201
+        return self._rows[0] if self._rows else None
+
+    def mappings(self):  # noqa: ANN201
+        return self
+
+    def scalar_one(self):  # noqa: ANN201
+        return self._scalar
+
+
+class _Connection:
+    """Responde por fragmento de SQL; lo que no se programa devuelve un resultado vacío."""
+
+    def __init__(self, answers: dict[str, _Result]) -> None:
+        self.answers = answers
+        self.executed: list[tuple[str, dict | None]] = []
+
+    @asynccontextmanager
+    async def begin_nested(self):  # noqa: ANN201
+        yield
+
+    async def execute(self, statement, params=None):  # noqa: ANN001, ANN201
+        sql = str(statement)
+        self.executed.append((sql, params))
+        for fragment, result in self.answers.items():
+            if fragment in sql:
+                return result
+        return _Result()
+
+    def statements(self) -> list[str]:
+        return [sql for sql, _ in self.executed]
+
+    def index_of(self, fragment: str) -> int:
+        return next(i for i, sql in enumerate(self.statements()) if fragment in sql)
+
+    def notifications(self) -> list[dict]:
+        return [params for sql, params in self.executed if "pg_notify" in sql]
+
+
+class _Engine:
+    def __init__(self, *connections: _Connection) -> None:
+        self._pending = list(connections)
+        self.used: list[_Connection] = []
+
+    def _next(self) -> _Connection:
+        connection = self._pending.pop(0)
+        self.used.append(connection)
+        return connection
+
+    @asynccontextmanager
+    async def begin(self):  # noqa: ANN201
+        yield self._next()
+
+    @asynccontextmanager
+    async def connect(self):  # noqa: ANN201
+        yield self._next()
+
+
+def _candidates(auth_error: list[uuid.UUID], unknown: list[uuid.UUID]) -> _Connection:
+    return _Connection(
+        {
+            "WHERE status = 'auth_error' AND status_changed_at <=": _Result([(user,) for user in auth_error]),
+            "SELECT DISTINCT user_id FROM lastfm_signal_sync": _Result([(user,) for user in unknown]),
+        }
+    )
+
+
+def _per_user(
+    status: str,
+    *,
+    changed_at: datetime = CUTOFF,
+    still_unknown: bool = True,
+    published: tuple[str, str] | None = ("ready", "ok"),
+) -> _Connection:
+    readiness = [] if published is None else [_Row(published_state=published[0], reason_code=published[1])]
+    return _Connection(
+        {
+            "FOR SHARE": _Result([_Row(status=status, status_changed_at=changed_at)]),
+            "SELECT EXISTS": _Result(scalar=still_unknown),
+            "DELETE FROM personalization_readiness": _Result(readiness),
+            "DELETE FROM personalization_signal": _Result(rowcount=12),
+            "DELETE FROM lastfm_signal_sync": _Result(rowcount=8),
+        }
+    )
+
+
+def _purge(*connections: _Connection) -> tuple[int, _Engine]:
+    engine = _Engine(*connections)
+    return asyncio.run(PostgresSignalPurger(engine).purge_expired(NOW)), engine  # type: ignore[arg-type]
+
+
+def test_la_gracia_es_de_siete_dias() -> None:
+    assert RELINK_GRACE_PERIOD == timedelta(days=7)
+
+
+def test_auth_error_vencido_se_purga_con_el_vinculo_bloqueado_antes_que_readiness() -> None:
+    per_user = _per_user("auth_error")
+    purged, _ = _purge(_candidates([USER], []), per_user)
+    assert purged == 1
+    assert per_user.index_of("FOR SHARE") < per_user.index_of("DELETE FROM personalization_readiness")
+    assert per_user.notifications() == [
+        {"channel": "melora_personalization", "user_id": str(USER), "state": "insufficient", "reason_code": "insufficient_signals"}
+    ]
+
+
+def test_auth_error_dentro_de_la_gracia_no_se_toca_aunque_la_busqueda_lo_viera_vencido() -> None:
+    """Entre la búsqueda y el bloqueo pudo cambiar `status_changed_at` (revincular y volver a fallar)."""
+    per_user = _per_user("auth_error", changed_at=CUTOFF + timedelta(seconds=1))
+    purged, _ = _purge(_candidates([USER], []), per_user)
+    assert purged == 0
+    assert not any(sql.startswith("DELETE") for sql in per_user.statements())
+
+
+def test_revinculado_entre_la_busqueda_y_el_bloqueo_no_se_purga() -> None:
+    per_user = _per_user("linked")
+    purged, _ = _purge(_candidates([USER], []), per_user)
+    assert purged == 0
+    assert not any(sql.startswith("DELETE") for sql in per_user.statements())
+
+
+def test_unknown_user_vencido_purga_sin_tocar_el_vinculo() -> None:
+    per_user = _per_user("linked")
+    purged, _ = _purge(_candidates([], [USER]), per_user)
+    assert purged == 1
+    touched_link = [sql for sql in per_user.statements() if "lastfm_link" in sql and not sql.startswith("SELECT")]
+    assert touched_link == []
+
+
+def test_unknown_user_que_ya_leyo_bien_no_se_purga() -> None:
+    per_user = _per_user("linked", still_unknown=False)
+    purged, _ = _purge(_candidates([], [USER]), per_user)
+    assert purged == 0
+    assert not any(sql.startswith("DELETE") for sql in per_user.statements())
+
+
+def test_unknown_user_sobre_un_vinculo_en_auth_error_se_cuenta_una_sola_vez() -> None:
+    first = _per_user("auth_error")
+    purged, engine = _purge(_candidates([USER], [USER]), first)
+    assert purged == 1
+    assert len(engine.used) == 2  # la búsqueda y un único borrado
+
+
+def test_no_se_avisa_si_lo_publicado_ya_era_insufficient_signals() -> None:
+    per_user = _per_user("auth_error", published=("insufficient", "insufficient_signals"))
+    _purge(_candidates([USER], []), per_user)
+    assert per_user.notifications() == []
+
+
+def test_nunca_se_toca_settings_ni_la_cache_compartida() -> None:
+    per_user = _per_user("auth_error")
+    _purge(_candidates([USER], []), per_user)
+    everything = " ".join(per_user.statements())
+    assert "personalization_settings" not in everything
+    assert "lastfm_artist_cache" not in everything and "lastfm_similar_artist" not in everything
+
+
+# --- unlink -----------------------------------------------------------------------------------------------
+
+
+@pytest.fixture
+def _no_audit(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def actor(*args, **kwargs):  # noqa: ANN002, ANN003, ANN202
+        return None
+
+    monkeypatch.setattr(link_store, "load_audit_actor", actor)
+    monkeypatch.setattr(link_store.audit_store, "record", actor)
+    monkeypatch.setattr(link_store, "unlinked_entry", lambda actor: None)
+
+
+def _unlink_connection(*, has_link: bool) -> _Connection:
+    return _Connection(
+        {
+            "FOR UPDATE": _Result([_Row(lastfm_username_key="x", status="linked")] if has_link else []),
+            "DELETE FROM lastfm_link ": _Result([(USER,)] if has_link else []),
+            "FOR SHARE": _Result([]),
+            "DELETE FROM personalization_readiness": _Result([_Row(published_state="warming", reason_code="warming")]),
+        }
+    )
+
+
+def _unlink(connection: _Connection) -> bool:
+    store = LastFmLinkStore(_Engine(connection))  # type: ignore[arg-type]
+    return asyncio.run(store.unlink(USER, None))
+
+
+def test_unlink_borra_las_senales_con_el_vinculo_bloqueado_y_antes_de_borrarlo(_no_audit: None) -> None:
+    connection = _unlink_connection(has_link=True)
+    assert _unlink(connection) is True
+    lock = connection.index_of("FOR UPDATE")
+    assert lock < connection.index_of("DELETE FROM personalization_readiness")
+    assert lock < connection.index_of("DELETE FROM personalization_signal")
+    assert lock < connection.index_of("DELETE FROM lastfm_signal_sync")
+    assert connection.index_of("DELETE FROM personalization_signal") < connection.index_of("DELETE FROM lastfm_link ")
+    assert connection.notifications()[0]["state"] == "insufficient"
+    assert connection.notifications()[0]["reason_code"] == "not_linked"
+
+
+def test_unlink_no_toca_settings(_no_audit: None) -> None:
+    connection = _unlink_connection(has_link=True)
+    _unlink(connection)
+    assert "personalization_settings" not in " ".join(connection.statements())
+
+
+def test_unlink_sin_vinculo_no_borra_senales_ni_avisa(_no_audit: None) -> None:
+    connection = _unlink_connection(has_link=False)
+    _unlink(connection)
+    assert not any("personalization" in sql or "lastfm_signal_sync" in sql for sql in connection.statements())
+
+
+# --- revincular otra cuenta -------------------------------------------------------------------------------
+
+
+def _relink(previous: _Row | None) -> _Connection:
+    connection = _Connection(
+        {
+            "FOR UPDATE": _Result([previous] if previous is not None else []),
+            "DELETE FROM personalization_readiness": _Result([_Row(published_state="warming", reason_code="warming")]),
+        }
+    )
+
+    async def actor(*args, **kwargs):  # noqa: ANN002, ANN003, ANN202
+        return None
+
+    link_store.load_audit_actor, saved = actor, link_store.load_audit_actor
+    link_store.audit_store.record, saved_record = actor, link_store.audit_store.record
+    link_store.linked_entry, saved_entry = (lambda actor: None), link_store.linked_entry
+    try:
+        turn = PendingTurn(connection, USER, None, AttendStatus.LOCKED, b"ct", 1)  # type: ignore[arg-type]
+        asyncio.run(turn.complete("Otra", b"sk", 1))
+    finally:
+        link_store.load_audit_actor = saved
+        link_store.audit_store.record = saved_record
+        link_store.linked_entry = saved_entry
+    return connection
+
+
+def test_otra_cuenta_tras_auth_error_borra_las_senales_antes_de_insertar_el_vinculo() -> None:
+    connection = _relink(_Row(lastfm_username_key="anterior", status="auth_error"))
+    assert connection.index_of("DELETE FROM personalization_readiness") < connection.index_of("INSERT INTO lastfm_link ")
+    assert connection.index_of("DELETE FROM personalization_signal") < connection.index_of("INSERT INTO lastfm_link ")
+    assert connection.index_of("DELETE FROM lastfm_signal_sync") < connection.index_of("INSERT INTO lastfm_link ")
+    assert "personalization_settings" not in " ".join(connection.statements())
+    assert connection.notifications()[0]["reason_code"] == "insufficient_signals"
+
+
+def test_la_misma_cuenta_tras_auth_error_conserva_todo() -> None:
+    connection = _relink(_Row(lastfm_username_key="otra", status="auth_error"))
+    assert not any("personalization" in sql or "lastfm_signal_sync" in sql for sql in connection.statements())
+    assert connection.notifications() == []
+
+
+# --- el bucle del worker ----------------------------------------------------------------------------------
+
+
+class _Purger:
+    def __init__(self, error: Exception | None = None) -> None:
+        self.calls: list[datetime] = []
+        self._error = error
+
+    async def purge_expired(self, now: datetime) -> int:
+        self.calls.append(now)
+        if self._error is not None:
+            raise self._error
+        return 0
+
+
+def _reader(purger: _Purger, clock: list[datetime]):  # noqa: ANN202
+    from melora.worker.signal_reader import SignalReader
+
+    class _ClosedGate:
+        async def state(self):  # noqa: ANN202
+            from melora.lastfm.gate import GateState, StopReason
+
+            return GateState(StopReason.SUSPENDED, None, 0)
+
+    return SignalReader(
+        None,  # type: ignore[arg-type]
+        None,  # type: ignore[arg-type]
+        _ClosedGate(),  # type: ignore[arg-type]
+        None,  # type: ignore[arg-type]
+        None,  # type: ignore[arg-type]
+        calls_per_turn=1,
+        idle_seconds=1,
+        clock=lambda: clock[0],
+        purger=purger,
+    )
+
+
+def test_el_bucle_purga_aunque_la_puerta_este_cerrada_y_una_vez_por_intervalo() -> None:
+    purger = _Purger()
+    clock = [NOW]
+    reader = _reader(purger, clock)
+    asyncio.run(reader.run_turn())
+    asyncio.run(reader.run_turn())
+    assert purger.calls == [NOW]
+    clock[0] = NOW + PURGE_INTERVAL
+    asyncio.run(reader.run_turn())
+    assert purger.calls == [NOW, NOW + PURGE_INTERVAL]
+
+
+def test_un_fallo_de_la_purga_no_detiene_el_turno(caplog: pytest.LogCaptureFixture) -> None:
+    purger = _Purger(RuntimeError("secretaccount"))
+    reader = _reader(purger, [NOW])
+    assert asyncio.run(reader.run_turn()) is False
+    assert "secretaccount" not in caplog.text

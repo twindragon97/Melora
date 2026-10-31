@@ -28,6 +28,11 @@ from melora.audit import store as audit_store
 from melora.audit.actor_snapshot import load_audit_actor
 from melora.audit.lastfm_audit import link_failed_entry, linked_entry, unlinked_entry
 from melora.identity.lastfm_models import LastFmLinkStatus, LastFmPendingOutcome
+from melora.lastfm.signal_purge import (
+    PUBLISHED_AFTER_PURGE_LINKED,
+    PUBLISHED_AFTER_UNLINK,
+    purge_and_publish,
+)
 from melora.platform.config import (
     load_scrobble_enqueue_window_days,
     load_scrobble_terminal_retention_days,
@@ -339,6 +344,16 @@ class PendingTurn:
         deleted = await self._connection.execute(_DELETE_DELIVERED_SCROBBLES, params)
         loves_queued = await self._connection.execute(_DELETE_LOVE_QUEUE, params)
         loves_sent = await self._connection.execute(_DELETE_LOVE_SENT, params)
+        # Quedará vinculado sin fila de readiness: lo publicado pasa a `insufficient_signals`.
+        purged = await purge_and_publish(
+            self._connection, self._user_id, PUBLISHED_AFTER_PURGE_LINKED, always_notify=False
+        )
+        logger.info(
+            "lastfm.relink.signals_deleted user=%s signals=%d syncs=%d",
+            self._user_id,
+            purged.signals,
+            purged.syncs,
+        )
         return dropped.rowcount, deleted.rowcount, loves_queued.rowcount, loves_sent.rowcount
 
     async def fail(self, outcome: LastFmPendingOutcome) -> None:
@@ -516,6 +531,16 @@ class LastFmLinkStore:
                     outbox.rowcount,
                     loves_queued.rowcount,
                     loves_sent.rowcount,
+                )
+                # §9: con el vínculo ya bloqueado, y sin pasar por `settings` ni la caché compartida.
+                purged = await purge_and_publish(
+                    connection, user_id, PUBLISHED_AFTER_UNLINK, always_notify=True
+                )
+                logger.info(
+                    "lastfm.unlink.signals_deleted user=%s signals=%d syncs=%d",
+                    user_id,
+                    purged.signals,
+                    purged.syncs,
                 )
             deleted = (await connection.execute(_DELETE_LINK, params)).first()
             pending = await connection.execute(_DELETE_PENDING, params)

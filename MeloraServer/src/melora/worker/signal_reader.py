@@ -39,6 +39,7 @@ from melora.lastfm.artist_graph import (
 from melora.lastfm.gate import LastFmGate
 from melora.lastfm.pacer import LastFmPacer, Priority
 from melora.lastfm.signal_policy import loved_rows, recent_rows, top_artist_rows, top_track_rows
+from melora.lastfm.signal_purge import PURGE_INTERVAL
 from melora.lastfm.signal_store import LinkGuard, PostgresSignalStore
 from melora.lastfm.signal_turn_store import SignalTurn, SignalTurnStore
 from melora.lastfm.signal_turns import (
@@ -107,6 +108,12 @@ class ReadinessPort(Protocol):
     async def evaluate_if_due(self, user_id: UUID, now: datetime) -> object: ...
 
 
+class GracePurgePort(Protocol):
+    """Lo que el bucle usa de `PostgresSignalPurger`: borra señales de cuentas fuera de gracia (S14)."""
+
+    async def purge_expired(self, now: datetime) -> int: ...
+
+
 class SignalReader:
     def __init__(
         self,
@@ -122,7 +129,10 @@ class SignalReader:
         jitter: Callable[[], float] = lambda: random.uniform(0.0, MAX_DUE_JITTER_FRACTION),
         graph: ArtistGraphPort | None = None,
         readiness: ReadinessPort | None = None,
+        purger: GracePurgePort | None = None,
     ) -> None:
+        self._purger = purger
+        self._next_purge_at: datetime | None = None
         self._graph = graph
         self._readiness = readiness
         self._graph_deferred: dict[tuple[str, str], datetime] = {}
@@ -145,6 +155,7 @@ class SignalReader:
 
     async def run_turn(self) -> bool:
         """Un turno. Devuelve `True` si hizo alguna petición a Last.fm."""
+        await self._purge_expired_if_due()  # es local: corre aunque la puerta de Last.fm esté cerrada
         if not await self._gate_allows_requests():
             return False
         turn = await self._turns.claim_turn(self._clock())
@@ -168,6 +179,19 @@ class SignalReader:
                 break
         await self._evaluate_readiness(turn)
         return calls > 0
+
+    async def _purge_expired_if_due(self) -> None:
+        """S14: `auth_error` y `unknown_user` pasada la gracia de 7 d. Una vez por `PURGE_INTERVAL`."""
+        if self._purger is None:
+            return
+        now = self._clock()
+        if self._next_purge_at is not None and now < self._next_purge_at:
+            return
+        self._next_purge_at = now + PURGE_INTERVAL
+        try:
+            await self._purger.purge_expired(now)
+        except Exception as error:  # noqa: BLE001 - no impide leer; se reintenta en el intervalo siguiente
+            logger.error("signals.grace_purge_failed (%s)", type(error).__name__)
 
     async def _evaluate_readiness(self, turn: SignalTurn) -> None:
         """Al final del turno, con lo ya leído (DM-12: en cada turno hasta el barrido inicial, después cada 6 h)."""
