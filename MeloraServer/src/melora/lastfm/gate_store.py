@@ -12,6 +12,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from melora.lastfm.gate import GateState, LastFmGate, StopReason
+from melora.lastfm.pacer import PacerSettings
 from melora.platform.config import (
     load_scrobble_breaker_base_seconds,
     load_scrobble_breaker_max_seconds,
@@ -44,6 +45,46 @@ _CLEAR_STOP = text(
     "UPDATE lastfm_instance_state SET stopped_at = NULL, stop_reason = NULL "
     "WHERE id = 1 AND stop_reason = ANY(:reasons) RETURNING stop_reason"
 )
+_SELECT_RATE = text("SELECT rate_per_second FROM lastfm_instance_state WHERE id = 1")
+# Una sola sentencia: las expresiones leen la fila previa, así que dos escritores no pierden incrementos.
+_RECORD_SUCCESSES = text(
+    "UPDATE lastfm_instance_state SET "
+    "rate_per_second = LEAST(:rate_max, rate_per_second "
+    "+ ((success_streak + :count) / :after) * :increase), "
+    "success_streak = (success_streak + :count) % :after WHERE id = 1"
+)
+_RECORD_RATE_LIMIT_RATE = text(
+    "UPDATE lastfm_instance_state SET "
+    "rate_per_second = GREATEST(:rate_floor, rate_per_second * :factor), success_streak = 0 WHERE id = 1"
+)
+
+
+class PostgresPacerStore:
+    def __init__(self, engine: AsyncEngine) -> None:
+        self._engine = engine
+
+    async def read_rate(self) -> float:
+        async with self._engine.connect() as connection:
+            return (await connection.execute(_SELECT_RATE)).scalar_one()
+
+    async def record_successes(self, count: int, settings: PacerSettings) -> None:
+        async with self._engine.begin() as connection:
+            await connection.execute(
+                _RECORD_SUCCESSES,
+                {
+                    "count": count,
+                    "after": settings.rate_increase_after,
+                    "increase": settings.rate_increase,
+                    "rate_max": settings.rate_max,
+                },
+            )
+
+    async def record_rate_limit(self, settings: PacerSettings) -> None:
+        async with self._engine.begin() as connection:
+            await connection.execute(
+                _RECORD_RATE_LIMIT_RATE,
+                {"rate_floor": settings.rate_floor, "factor": settings.rate_decrease_factor},
+            )
 
 
 class PostgresGateStore:

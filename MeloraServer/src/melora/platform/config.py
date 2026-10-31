@@ -20,6 +20,7 @@ from melora.platform.errors import ConfigurationError
 
 if TYPE_CHECKING:
     from melora.acquisition.bulk_drainer import BulkDrainSettings
+    from melora.lastfm.pacer import PacerSettings
     from melora.library.playlist_import_runner import PlaylistImportRunnerSettings
     from melora.media.artwork_ingest import ArtworkStorageLimits
     from melora.playback.rules import ListenWindow
@@ -1740,6 +1741,34 @@ def load_scrobble_breaker_max_seconds() -> int:
     """Tope de la espera del disyuntor (defecto 3600 s)."""
     load_dotenv_into_environ()
     return _bounded_int_env(SCROBBLE_BREAKER_MAX_SECONDS_ENV, 3600, (1, 86400))
+
+
+def load_pacer_settings() -> PacerSettings:
+    """Presupuesto de peticiones a Last.fm (M23a §11). Hipótesis internas, no límites de Last.fm."""
+    from melora.lastfm.pacer import PacerSettings
+
+    load_dotenv_into_environ()
+
+    def number(suffix: str, default: float, minimum: float) -> float:
+        name = f"{_ENV_PREFIX}LASTFM_{suffix}"
+        return parse_float_env(name, _optional(name, str(default)), minimum=minimum)
+
+    settings = PacerSettings(
+        rate_start=number("RATE_START", 1.0, 0.01),
+        rate_max=number("RATE_MAX", 2.0, 0.01),
+        rate_floor=number("RATE_FLOOR", 0.2, 0.01),
+        rate_increase=number("RATE_INCREASE", 0.05, 0.0),
+        rate_increase_after=int(number("RATE_INCREASE_AFTER", 300, 1)),
+        rate_decrease_factor=number("RATE_DECREASE_FACTOR", 0.5, 0.01),
+        interactive_share=number("INTERACTIVE_SHARE", 0.2, 0.01),
+        interactive_capacity=number("INTERACTIVE_CAPACITY", 2.0, 1.0),
+        background_capacity=number("BACKGROUND_CAPACITY", 4.0, 4.0),
+    )
+    if not settings.rate_floor <= settings.rate_start <= settings.rate_max:
+        raise ConfigurationError("MELORA_LASTFM_RATE_*: se exige suelo <= arranque <= techo.")
+    if settings.interactive_share >= 1.0 or settings.rate_decrease_factor >= 1.0:
+        raise ConfigurationError("MELORA_LASTFM_INTERACTIVE_SHARE y RATE_DECREASE_FACTOR deben ser < 1.")
+    return settings
 
 
 # Ritmo del worker de scrobbling (M22 S6c, spec m22 §4): una petición cada vez.
