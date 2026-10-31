@@ -1695,3 +1695,13 @@ de descargarla, no suena. Si sale del disco al menú del artista, vuelve a entra
 Lo arreglado y la tabla de veredictos están en `docs/quality/cross-user-notifier-audit.md`. Quedan sin tocar, porque hoy no se
 alcanzan, y hay que revisarlas **si se añade «cambiar de cuenta» sin cerrar sesión**: `signIn` no rechaza la fase `authenticated`,
 varios controladores sólo reaccionan al salir de esa fase, y `desktop_history` depende de `_clearUserScopedState`.
+
+**Hallado por la auditoría de seguridad de esos arreglos, anterior a ellos y sin arreglar:** `_signOut` y `changeServer`
+(`session_controller.dart`) no comparan `_sessionEpoch` tras esperar el `logout`, a diferencia de `_revokeAll`. Si durante esos 2 s
+un 401 echa a A y B entra, el `_signOut` de A borra la credencial de B y la saca en el cliente, con su sesión viva en el servidor.
+Gravedad baja: exige que B complete el login en esa ventana, y no expone datos. Sin reproducir. Arreglo: capturar la época antes
+del `logout`, como `_revokeAll`, y añadir la prueba que falta. La tabla de `cross-user-notifier-audit.md` no incluye estos dos
+métodos, así que «las cuatro arregladas» no cierra la cuestión en `SessionController`.
+
+Tampoco es defecto hoy, pero tiene la misma forma que la trampa: `DownloadRowActionsInFlight` sube la generación en `build`
+(`download_row_support.dart:146`), y un `end()` se alcanza tras una espera. Es seguro porque `begin()` fuerza antes la reconstrucción.
