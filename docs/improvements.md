@@ -1666,3 +1666,8 @@ También, de M22: tope de `pending` por usuario en `scrobble_outbox`.
 - **«Users and access» dice `3 accounts · 1 invite pending`, y «Storage» y «Server download queue» también muestran cifras:** en la base hay 2
   cuentas, así que al menos la primera no es real. Las otras sin comprobar.
 - **Sesiones abiertas en la base del owner:** 36 sin revocar de 184, ninguna con más de 30 días. Casi todas son de pruebas y caducarán solas.
+
+## 41. Canción que no gusta dentro de un mix (D-303, 2026-10-30)
+
+Fuera de M23: el mix sólo se reproduce, se descarga o se guarda. Spotify separa ocultar en esa lista, apartar 30 días y excluir la lista del
+perfil de gustos (`docs/discovery/m23-spotify-mixes.md`). Exige guardar la señal por usuario y que el motor la respete.

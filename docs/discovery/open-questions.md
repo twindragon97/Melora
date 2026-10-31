@@ -4674,3 +4674,26 @@ enumerar los demás sin abrir claves libres, que ADR-0017 prohíbe.
 El owner da su **APROBADO** a M29 tras probar E1 a E9 sobre la app real: el orquestador en el emulador y el owner en Windows
 (`docs/quality/m29-test-package.md`). La prueba halló un fallo que la batería no veía, CF-18, arreglado y revisado. Sólo cambia
 el cliente. Lo que queda, incluido el texto de «Sign out everywhere» con la sesión ya muerta, está en `improvements.md` §40.
+
+### D-303 · M23, mixes: milestone elegido y preguntas de producto (2026-10-30, decidida)
+
+Tras M29 el owner elige **M23**. Inventario y preguntas en `docs/discovery/m23-mixes-inventory.md`; investigación en
+`m23-spotify-mixes.md` y `m23-lastfm-reads.md`. Decide, con la opción recomendada salvo donde se indica:
+
+1. **Alcance (P3):** tres entregas. M23a, señales, readiness, 20/80 y loved sólo como señal, sin M22b. M23b, generación con
+   Daily, Discovery y Deep Cuts, y Home y página de mix reales. M23c, Guardar como playlist, Artist, Genre y Radio. Las
+   notificaciones de lanzamientos pasan a `future`.
+2. **Mínimo de reproducibles (P10):** **sin mínimo**, se publica con 12 pistas aunque ninguna tenga audio, como ADR-0014. Elige
+   esto en contra de la recomendación (un 30 % ajustable).
+3. **Home (P1):** Quick picks con un servicio aparte, y «Because you played X» en ambas shells sólo con una semilla real.
+4. **Just Landed (P2):** se retira; ya está «Recently added» (D-191).
+5. **«Use my history for recommendations» (P11):** pasa al servidor. Apagado, se ignora el historial de Melora y sigue Last.fm.
+6. **Nombres (P7):** **varios Daily numerados, como Spotify**, en contra de la recomendación (uno solo). **Hasta 6,** según los
+   grupos de gustos claros, con tope configurable.
+7. **Refresco manual (P8):** no, se renuevan solos.
+8. **Tarjetas (P4):** todas las publicadas, sólo en Home.
+9. **Portada (P6):** mosaico de D-41/D-277 con el título encima y el degradado como reserva.
+10. **Espera (P9):** sólo el estado, mismo texto para `insufficient` y `warming`, y «Updated <fecha>» discreto en el mix.
+11. **Canción que no gusta:** sin acción en M23; va a mejoras.
+12. **«Save as playlist» (P5):** en la fila de acciones de la cabecera del mix.
+13. **Medir Last.fm antes de diseñar:** sí, con un script que ejecuta el owner, como en M22. Todavía sin hacer.
