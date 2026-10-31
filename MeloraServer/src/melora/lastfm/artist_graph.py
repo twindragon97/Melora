@@ -90,7 +90,7 @@ def pick_graph_work(
             if retry_at is not None and retry_at > now:
                 continue
             # Una variante del nombre que normaliza igual no debe degradar una clave ya resuelta (CF6).
-            if known is not None and known.artist_name and known.has_valid_name():
+            if known is not None and known.has_valid_name():
                 seed = GraphSeed(seed.artist_key, known.artist_name)
             return GraphWork(seed, kind)
     return None

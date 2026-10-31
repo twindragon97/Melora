@@ -49,7 +49,7 @@ _EXPIRED_AUTH_ERROR_USERS = text(
     "OR EXISTS (SELECT 1 FROM lastfm_signal_sync WHERE user_id = l.user_id) "
     "OR EXISTS (SELECT 1 FROM personalization_readiness WHERE user_id = l.user_id))"
 )
-# `unknown_user` vencido y ninguna señal del usuario con éxito desde el `failing_since` más antiguo vencido:
+# `unknown_user` vencido y ninguna señal del usuario con éxito desde el `failing_since` más reciente (MAX) de los vencidos:
 # el error 6 puede ser «parámetros inválidos» de un solo método (DM-18) y no una cuenta que ya no existe.
 _UNKNOWN_USER_EXPIRED_WITHOUT_SUCCESS = (
     "s.last_outcome = 'unknown_user' AND s.failing_since <= :cutoff AND NOT EXISTS ("

@@ -24,6 +24,7 @@ from melora.lastfm.signal_policy import (
     REPLACEABLE_SIGNALS,
     SignalRow,
     decide_replacement,
+    loved_drops_exceed_tolerance,
     loved_sweep_may_delete,
 )
 
@@ -249,7 +250,12 @@ class PostgresSignalStore:
             await _upsert_loved(connection, guard, rows, sweep_pass)
             is_last = page >= total_pages
             is_capped = not is_last and page >= MAX_LOVED_SWEEP_PAGES
-            if not is_last and not is_capped:
+            # CF13: sin columna para acumular lo descartado, se juzga por página y el exceso cierra el
+            # barrido ya (sin borrar): así no hace falta recordarlo hasta la última página. Sobre lo que
+            # trae la página, no sobre `total`: en una cuenta grande el 1 % del total admitiría media
+            # página descartada en cada una.
+            has_excess_drops = loved_drops_exceed_tolerance(dropped, len(rows) + dropped)
+            if not is_last and not is_capped and not has_excess_drops:
                 await connection.execute(
                     _ADVANCE_SWEEP, {"user_id": guard.user_id, "next_page": page + 1, "rows_read": len(rows) + dropped}
                 )
@@ -259,7 +265,14 @@ class PostgresSignalStore:
             rows_read = (sync["observed_total"] or 0) + len(rows) + dropped
             # CF12: cero leídas con `total` positivo se contradice; cierra sin borrar.
             is_contradiction = rows_read == 0 and total > 0
-            is_complete = is_last and not is_contradiction and loved_sweep_may_delete(rows_read, total)
+            is_complete = (
+                is_last
+                and not is_contradiction
+                and not has_excess_drops
+                and loved_sweep_may_delete(rows_read, total)
+            )
+            # Repetir no arregla un exceso de descartadas: plazo normal en vez de 24 h.
+            incomplete_due = next_due_at if has_excess_drops else now + INCOMPLETE_SWEEP_RETRY
             replaced = await _finish_sweep(
                 connection,
                 guard,
@@ -270,6 +283,7 @@ class PostgresSignalStore:
                 sync["consecutive_empty"],
                 now,
                 next_due_at,
+                incomplete_due,
             )
             was_complete = is_complete or (rows_read == 0 and not is_contradiction)
             return LovedPageWrite(True, sweep_finished=True, replaced=replaced, was_complete=was_complete)
@@ -384,6 +398,7 @@ async def _finish_sweep(
     consecutive_empty: int,
     now: datetime,
     next_due_at: datetime,
+    incomplete_due: datetime,
 ) -> bool:
     """Cierra el barrido. Un barrido que no leyó ninguna fila, sobre amados previos, sigue la regla DM-7.
 
@@ -392,7 +407,7 @@ async def _finish_sweep(
     params = {"user_id": guard.user_id, "pass_number": sweep_pass}
     if is_contradiction or (rows_read > 0 and not is_complete):
         await _record_read(
-            connection, guard, _LOVED_FULL, "malformed", consecutive_empty, now, now + INCOMPLETE_SWEEP_RETRY, rows_read
+            connection, guard, _LOVED_FULL, "malformed", consecutive_empty, now, incomplete_due, rows_read
         )
         return False
     has_unseen = (await connection.execute(_HAS_UNSEEN, params)).scalar_one()

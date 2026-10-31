@@ -74,10 +74,22 @@ def decide_replacement(
     return ReplaceDecision(False, "empty", empty_count, EMPTY_RETRY)
 
 
+def _loved_tolerance(reported_total: int) -> int:
+    return max(LOVED_TOTAL_TOLERANCE_MIN_ROWS, math.ceil(reported_total * LOVED_TOTAL_TOLERANCE_FRACTION))
+
+
 def loved_sweep_may_delete(rows_read: int, reported_total: int) -> bool:
     """CF2: ¿lo leído en el barrido cuadra con el `total` informado, dentro de la tolerancia?"""
-    allowed = max(LOVED_TOTAL_TOLERANCE_MIN_ROWS, math.ceil(reported_total * LOVED_TOTAL_TOLERANCE_FRACTION))
-    return abs(reported_total - rows_read) <= allowed
+    return abs(reported_total - rows_read) <= _loved_tolerance(reported_total)
+
+
+def loved_drops_exceed_tolerance(dropped: int, page_rows: int) -> bool:
+    """CF13: demasiadas filas descartadas en una página son un cambio de formato, no títulos hostiles.
+
+    Las descartadas cuentan como leídas sólo dentro de la tolerancia; fuera de ella el barrido cierra
+    sin borrar, porque borrar con casi todo descartado vaciaría los amados del usuario.
+    """
+    return dropped > _loved_tolerance(page_rows)
 
 
 def dedupe_rows(rows: Iterable[SignalRow]) -> list[SignalRow]:

@@ -94,3 +94,14 @@ def test_cf2_loved_sweep_may_delete_respeta_la_tolerancia() -> None:
     assert loved_sweep_may_delete(1090, 1100) is True
     assert loved_sweep_may_delete(300, 500) is False
     assert loved_sweep_may_delete(3, 61) is False
+
+
+def test_cf13_descartadas_fuera_de_la_tolerancia() -> None:
+    from melora.lastfm.signal_policy import loved_drops_exceed_tolerance
+
+    assert loved_drops_exceed_tolerance(49, 50) is True
+    assert loved_drops_exceed_tolerance(4, 10) is True
+    assert loved_drops_exceed_tolerance(3, 10) is False
+    assert loved_drops_exceed_tolerance(1, 61) is False
+    assert loved_drops_exceed_tolerance(7, 600) is True
+    assert loved_drops_exceed_tolerance(6, 600) is False

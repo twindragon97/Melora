@@ -130,7 +130,12 @@ class ScrobbleSender:
                     if grant and not await self._gate_allows_requests():
                         grant.release_unused()
                     elif grant:
-                        sent = await self._send_one_love(self._love_store, user_id)
+                        try:
+                            sent = await self._send_one_love(self._love_store, user_id)
+                        except BaseException:
+                            # Con permiso y fallo, el turno cuenta: si no, el cursor se queda en él para siempre.
+                            had_turn = True
+                            raise
                         did_request |= sent
                         had_turn |= sent
                         if not sent:

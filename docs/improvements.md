@@ -1674,6 +1674,10 @@ perfil de gustos (`docs/discovery/m23-spotify-mixes.md`). Exige guardar la seña
 
 ## 43. Restos de M23a (señales, 2026-10-31)
 
+- **Decidir antes de que M23b consuma el grafo:** una variante de un nombre que normaliza a la misma clave, con lectura `ok`, fija nombre y filas para todos mientras la clave no tenga otro `ok`; y `autocorrect` puede llevarla a otro artista. Sin exposición de datos, y hoy readiness sólo cuenta filas. Sin medir que Last.fm conteste `ok` a esas variantes. Para el `autocorrect`, adoptar `@attr.artist` sólo si normaliza a la clave de la semilla (toca DM-19).
+- **`_is_data_error` admite `TypeError` y `ValueError`:** un defecto al codificar un parámetro se registra como dato rechazado en vez de subir. Queda visible en `logger.error`.
+- **PUT tardío del interruptor:** si el servidor aplica el PUT después de la relectura de conciliación, la app enseña el valor anterior con aviso hasta la siguiente apertura. Sin medir, y requiere agotar el plazo del cliente.
+
 - **Turnos vacíos con un error temporal del grafo:** el aplazamiento vive en memoria, y `_CLAIM_TURN` sigue viendo trabajo. Medido con 3 usuarios aplazados: el sano recibe 1 de cada 4 turnos, con 5 s de espera por cada turno vacío, hasta que vence el aplazamiento (60 s el primero). No hay inanición. Importa con muchos usuarios, y se resuelve persistiendo el aplazamiento (migración) o excluyéndolo del reclamo.
 - **Un solo worker:** dos turnos solapados del mismo usuario no corrompen datos, medido, pero gastan cuota y cuentan un fallo dos veces, y un barrido de loved se descarta. Antes de un segundo worker, retener el bloqueo o añadir una concesión. Lo mismo para las cubetas de ADR-0035.
 - **Sin permiso, un turno sella `last_turn_at` sin haber leído:** el usuario pasa al final de la cola. Sin efecto con un usuario.

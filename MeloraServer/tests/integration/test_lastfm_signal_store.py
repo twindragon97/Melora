@@ -591,3 +591,45 @@ async def test_cf12_las_descartadas_cuentan_como_leidas_para_el_total(h: Harness
     assert done.sweep_finished and done.replaced is True
     assert (await h.sync(guard, "loved_full"))["last_outcome"] == "ok"
     assert "viejo" not in {key[2] for key in await h.rows(guard)}
+
+
+# 9. CF13: el descarte masivo no borra ----------------------------------------------------------------
+
+
+async def test_cf13_una_valida_y_49_descartadas_de_50_no_borra(h: Harness) -> None:
+    guard = await h.user()
+    await h.seed_rows(guard, many("k", 50))
+    sweep_pass = await h.store.start_loved_sweep(guard, next_due_at=DUE)
+    done = await loved_page(h, guard, sweep_pass, 1, total_pages=1, total=50, rows=many("k", 1), dropped=49)
+    assert done.sweep_finished and done.replaced is False and done.was_complete is False
+    assert len(await h.rows(guard)) == 50
+    sync = await h.sync(guard, "loved_full")
+    assert sync["last_outcome"] == "malformed" and sync["next_due_at"] == DUE
+
+
+async def test_cf13_en_una_cuenta_grande_media_pagina_descartada_tampoco_borra(h: Harness) -> None:
+    # Con la tolerancia sobre el total (1 % de 20000 = 200), 100 descartadas por página pasarían.
+    guard = await h.user()
+    await h.seed_rows(guard, many("k", 200))
+    sweep_pass = await h.store.start_loved_sweep(guard, next_due_at=DUE)
+    done = await loved_page(h, guard, sweep_pass, 1, total_pages=100, total=20000, rows=many("k", 100), dropped=100)
+    assert done.sweep_finished and done.replaced is False and done.was_complete is False
+    assert len(await h.rows(guard)) == 200
+
+
+async def test_cf13_una_descartada_de_61_si_borra(h: Harness) -> None:
+    guard = await h.user()
+    await h.seed_rows(guard, [*many("k", 60), loved("viejo", "t")])
+    sweep_pass = await h.store.start_loved_sweep(guard, next_due_at=DUE)
+    done = await loved_page(h, guard, sweep_pass, 1, total_pages=1, total=61, rows=many("k", 60), dropped=1)
+    assert done.replaced is True
+    assert "viejo" not in {key[2] for key in await h.rows(guard)}
+
+
+async def test_cf13_total_distinto_al_leido_sigue_sin_borrar(h: Harness) -> None:
+    guard = await h.user()
+    await h.seed_rows(guard, many("k", 100))
+    sweep_pass = await h.store.start_loved_sweep(guard, next_due_at=DUE)
+    done = await loved_page(h, guard, sweep_pass, 1, total_pages=1, total=100, rows=many("k", 90), dropped=2)
+    assert done.sweep_finished and done.replaced is False
+    assert len(await h.rows(guard)) == 100
