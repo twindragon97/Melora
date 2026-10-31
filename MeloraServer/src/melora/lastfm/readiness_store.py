@@ -150,6 +150,12 @@ class PostgresReadinessEvaluator:
         )
         return result
 
+    async def seed_counts(self, user_id: UUID) -> tuple[int, int, int]:
+        """Semillas seleccionadas, con suficientes similares y con suficientes etiquetas. Sólo lectura."""
+        async with self._engine.connect() as connection:
+            seeds = await self._read_seeds(connection, user_id)
+        return len(seeds.keys), seeds.with_similars, seeds.with_tags
+
     async def _read_seeds(self, connection: AsyncConnection, user_id: UUID) -> _Seeds:
         rows = (
             await connection.execute(

@@ -91,6 +91,18 @@ def _build_parser(environment: Environment) -> argparse.ArgumentParser:
         help="Levanta la parada `suspended` (error 26) de Last.fm tras resolverla con Last.fm (M22)",
     )
 
+    personalization = subparsers.add_parser(
+        "personalization", help="Comprobación de la personalización con Last.fm (M23a)"
+    )
+    personalization_commands = personalization.add_subparsers(dest="personalization_command", required=True)
+    for name, help_text in (
+        ("show", "Muestra recuentos y estado de un usuario, sin nombres. Sólo lectura"),
+        ("evaluate", "Reevalúa la readiness de un usuario ahora, sin llamadas a Last.fm"),
+    ):
+        personalization_commands.add_parser(name, help=help_text).add_argument(
+            "--user", required=True, help="Usuario de Melora"
+        )
+
     if environment is Environment.DEVELOPMENT:
         # Guarda de registro (M6 §5.1 guarda 4): en cualquier entorno que no
         # sea development, este bloque no se ejecuta y `seed` no existe como
@@ -167,7 +179,47 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "lastfm":
         return _lastfm_clear_stop(settings)
 
+    if args.command == "personalization":
+        return _personalization(settings, args)
+
     raise AssertionError(f"Subcomando no manejado: {args.command}")
+
+
+def _personalization(settings: Settings, args: argparse.Namespace) -> int:
+    """`melora personalization show|evaluate` (M23a S15). Rol propietario; ver `personalization_commands`."""
+    from datetime import datetime, timezone
+
+    from sqlalchemy.ext.asyncio import create_async_engine
+    from sqlalchemy.pool import NullPool
+
+    from melora.lastfm import personalization_commands as commands
+    from melora.lastfm.readiness_store import PostgresReadinessEvaluator
+
+    login = args.user.strip()
+
+    async def run() -> int:
+        engine = create_async_engine(settings.owner_database_url, poolclass=NullPool, hide_parameters=True)
+        try:
+            user_id = await commands.find_user_id(engine, login)
+            if user_id is None:
+                print(f"No existe el usuario `{login}`.", file=sys.stderr)
+                return 2
+            evaluator = PostgresReadinessEvaluator(engine)
+            now = datetime.now(timezone.utc)
+            if args.personalization_command == "show":
+                print(commands.render_report(await commands.load_report(engine, evaluator, user_id, login, now)))
+                return 0
+            result = await evaluator.evaluate(user_id, now, force=True)
+            print(commands.render_evaluation(login, result))
+            return 0 if result is not None else 1
+        finally:
+            await engine.dispose()
+
+    try:
+        return asyncio.run(run())
+    except ConfigurationError as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
 
 
 def _artists_backfill(settings: Settings, args: argparse.Namespace) -> int:
