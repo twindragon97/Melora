@@ -47,10 +47,12 @@ _CLEAR_STOP = text(
 )
 _SELECT_RATE = text("SELECT rate_per_second FROM lastfm_instance_state WHERE id = 1")
 # Una sola sentencia: las expresiones leen la fila previa, así que dos escritores no pierden incrementos.
+#: El `CAST` es necesario: PostgreSQL infiere `:increase` como entero por el lado de la
+#: multiplicación, y 0,05 se truncaba a 0, así que la tasa no subía nunca.
 _RECORD_SUCCESSES = text(
     "UPDATE lastfm_instance_state SET "
     "rate_per_second = LEAST(:rate_max, rate_per_second "
-    "+ ((success_streak + :count) / :after) * :increase), "
+    "+ ((success_streak + :count) / :after) * CAST(:increase AS double precision)), "
     "success_streak = (success_streak + :count) % :after WHERE id = 1"
 )
 _RECORD_RATE_LIMIT_RATE = text(
