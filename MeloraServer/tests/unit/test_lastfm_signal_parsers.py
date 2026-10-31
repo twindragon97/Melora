@@ -1,0 +1,270 @@
+"""M23a S3: parsers puros de Last.fm con las formas literales de R8 (sin red ni base)."""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime
+
+import pytest
+
+from melora.providers.lastfm_client import LastFmReadError, LastFmReadErrorKind
+from melora.providers.lastfm_signal_parsers import (
+    TOP_TAGS_KEPT,
+    parse_loved_tracks,
+    parse_recent_tracks,
+    parse_similar_artists,
+    parse_top_artists,
+    parse_top_tags,
+    parse_top_tracks,
+)
+
+_IMAGES = [{"size": "small", "#text": ""}]
+
+
+def _top_artist(name: str = "Avantasia", **over: object) -> dict:
+    row = {
+        "streamable": "0",
+        "image": _IMAGES,
+        "mbid": "abc",
+        "url": "https://x",
+        "playcount": "42",
+        "@attr": {"rank": "1"},
+        "name": name,
+    }
+    row.update(over)
+    return row
+
+
+def _top_artists_body(artists: object) -> dict:
+    return {
+        "topartists": {
+            "artist": artists,
+            "@attr": {"user": "u", "totalPages": "3", "page": "1", "total": "21", "perPage": "10"},
+        }
+    }
+
+
+def _top_track(**over: object) -> dict:
+    row = {
+        "streamable": {"fulltrack": "0", "#text": "0"},
+        "mbid": "m",
+        "name": "Dr. Feelgood",
+        "image": _IMAGES,
+        "artist": {"url": "u", "name": "Motley Crue", "mbid": "m"},
+        "url": "u",
+        "duration": "300",
+        "@attr": {"rank": "2"},
+        "playcount": "7",
+    }
+    row.update(over)
+    return row
+
+
+def _recent(**over: object) -> dict:
+    row = {
+        "artist": {"mbid": "m", "#text": "AC/DC"},
+        "streamable": "0",
+        "image": _IMAGES,
+        "mbid": "m",
+        "album": {"mbid": "", "#text": "Back in Black"},
+        "name": "Hells Bells",
+        "url": "u",
+        "date": {"uts": "1700000000", "#text": "14 Nov 2023"},
+    }
+    row.update(over)
+    return row
+
+
+def _loved(**over: object) -> dict:
+    row = {
+        "artist": {"url": "u", "name": "Led Zeppelin", "mbid": "m"},
+        "date": {"uts": "1700000000", "#text": "x"},
+        "mbid": "m",
+        "url": "u",
+        "name": "Kashmir",
+        "image": _IMAGES,
+        "streamable": {"fulltrack": "0", "#text": "0"},
+    }
+    row.update(over)
+    return row
+
+
+def _similar(**over: object) -> dict:
+    row = {"name": "Sonata Arctica", "mbid": "m", "match": "0.85", "url": "u", "image": _IMAGES, "streamable": "0"}
+    row.update(over)
+    return row
+
+
+def _malformed(call, body: object) -> None:
+    with pytest.raises(LastFmReadError) as caught:
+        call(body)
+    assert caught.value.kind is LastFmReadErrorKind.MALFORMED
+
+
+def test_top_artists_forma_real_con_totales_y_claves() -> None:
+    page = parse_top_artists(_top_artists_body([_top_artist(), _top_artist("AC/DC", playcount="5")]))
+    assert page.total == 21
+    assert page.total_pages == 3
+    assert page.dropped == 0
+    first, second = page.rows
+    assert (first.artist_name, first.artist_key, first.playcount, first.rank) == (
+        "Avantasia",
+        "avantasia",
+        42,
+        1,
+    )
+    assert second.artist_key == "ac/dc"
+
+
+def test_top_artists_objeto_suelto_da_una_fila() -> None:
+    page = parse_top_artists(_top_artists_body(_top_artist()))
+    assert [row.artist_name for row in page.rows] == ["Avantasia"]
+
+
+def test_top_artists_playcount_no_numerico_descarta_esa_fila() -> None:
+    page = parse_top_artists(_top_artists_body([_top_artist(playcount="mucho"), _top_artist("AC/DC")]))
+    assert [row.artist_name for row in page.rows] == ["AC/DC"]
+    assert page.dropped == 1
+
+
+def test_top_artists_fila_sin_nombre_se_descarta() -> None:
+    page = parse_top_artists(_top_artists_body([_top_artist(name="  "), _top_artist()]))
+    assert len(page.rows) == 1
+    assert page.dropped == 1
+
+
+def test_top_artists_contenedor_sin_elementos_es_vacio() -> None:
+    for empty in ({"@attr": {"total": "0"}}, {"artist": [], "@attr": {"total": "0", "totalPages": "0"}}):
+        page = parse_top_artists({"topartists": empty})
+        assert page.rows == ()
+        assert page.total == 0
+
+
+def test_top_tracks_artista_con_name_y_numeros_como_cadena() -> None:
+    page = parse_top_tracks({"toptracks": {"track": [_top_track()], "@attr": {"total": "1", "totalPages": "1"}}})
+    (row,) = page.rows
+    assert (row.artist_key, row.title_key, row.playcount, row.rank) == ("motley crue", "dr. feelgood", 7, 2)
+    assert row.event_at is None
+    assert page.total == 1
+
+
+def test_top_tracks_objeto_suelto_y_playcount_malo() -> None:
+    assert len(parse_top_tracks({"toptracks": {"track": _top_track()}}).rows) == 1
+    page = parse_top_tracks({"toptracks": {"track": [_top_track(playcount="x")]}})
+    assert page.rows == ()
+    assert page.dropped == 1
+
+
+def test_recent_artista_con_texto_y_fecha_utc() -> None:
+    page = parse_recent_tracks({"recenttracks": {"track": [_recent()], "@attr": {"total": "250", "totalPages": "2"}}})
+    (row,) = page.rows
+    assert (row.artist_name, row.artist_key, row.title_key) == ("AC/DC", "ac/dc", "hells bells")
+    assert row.event_at == datetime(2023, 11, 14, 22, 13, 20, tzinfo=UTC)
+    assert page.total == 250
+
+
+def test_recent_ignora_nowplaying_y_filas_sin_fecha() -> None:
+    playing = _recent(**{"@attr": {"nowplaying": "true"}})
+    del playing["date"]
+    undated = _recent()
+    del undated["date"]
+    page = parse_recent_tracks({"recenttracks": {"track": [playing, undated, _recent()]}})
+    assert len(page.rows) == 1
+    assert page.dropped == 2
+
+
+def test_recent_objeto_suelto() -> None:
+    assert len(parse_recent_tracks({"recenttracks": {"track": _recent()}}).rows) == 1
+
+
+def test_loved_forma_real_y_fecha() -> None:
+    page = parse_loved_tracks({"lovedtracks": {"track": [_loved()], "@attr": {"total": "1", "totalPages": "1"}}})
+    (row,) = page.rows
+    assert (row.artist_key, row.title_key) == ("led zeppelin", "kashmir")
+    assert row.event_at == datetime.fromtimestamp(1700000000, UTC)
+    assert row.playcount is None
+
+
+def test_loved_objeto_suelto_y_vacio() -> None:
+    assert len(parse_loved_tracks({"lovedtracks": {"track": _loved()}}).rows) == 1
+    assert parse_loved_tracks({"lovedtracks": {"@attr": {"total": "0"}}}).rows == ()
+
+
+def test_similar_lee_match_y_artista_consultado() -> None:
+    body = {"similarartists": {"artist": [_similar()], "@attr": {"artist": "Avantasia"}}}
+    page = parse_similar_artists(body)
+    (row,) = page.rows
+    assert (row.similar_key, row.match) == ("sonata arctica", 0.85)
+    assert page.queried_artist == "Avantasia"
+
+
+def test_similar_match_fuera_de_rango_descarta_solo_esa_fila() -> None:
+    body = {"similarartists": {"artist": [_similar(match="1.5"), _similar(match="-0.1"), _similar(match="x"), _similar()]}}
+    page = parse_similar_artists(body)
+    assert len(page.rows) == 1
+    assert page.dropped == 3
+    assert page.queried_artist is None
+
+
+def test_similar_limites_incluidos_y_objeto_suelto() -> None:
+    body = {"similarartists": {"artist": [_similar(match="0"), _similar(match="1")]}}
+    assert [row.match for row in parse_similar_artists(body).rows] == [0.0, 1.0]
+    assert len(parse_similar_artists({"similarartists": {"artist": _similar()}}).rows) == 1
+
+
+def test_top_tags_cuenta_entera_y_recorta_a_diez() -> None:
+    tags = [{"count": 100 - i, "name": f"Tag {i}", "url": "u"} for i in range(15)]
+    page = parse_top_tags({"toptags": {"tag": tags, "@attr": {"artist": "Avantasia"}}})
+    assert len(page.rows) == TOP_TAGS_KEPT
+    assert page.rows[0].weight == 100
+    assert page.rows[0].tag_key == "tag 0"
+    assert page.queried_artist == "Avantasia"
+
+
+def test_top_tags_count_no_numerico_descarta_fila_y_objeto_suelto() -> None:
+    page = parse_top_tags({"toptags": {"tag": [{"count": "x", "name": "a", "url": "u"}]}})
+    assert page.rows == ()
+    assert page.dropped == 1
+    assert len(parse_top_tags({"toptags": {"tag": {"count": 3, "name": "rock", "url": "u"}}}).rows) == 1
+
+
+PARSERS = [
+    (parse_top_artists, "topartists"),
+    (parse_top_tracks, "toptracks"),
+    (parse_recent_tracks, "recenttracks"),
+    (parse_loved_tracks, "lovedtracks"),
+    (parse_similar_artists, "similarartists"),
+    (parse_top_tags, "toptags"),
+]
+
+
+@pytest.mark.parametrize(("parse", "container"), PARSERS)
+def test_sin_clave_contenedora_o_tipo_inesperado_es_malformado(parse, container) -> None:
+    for body in ({}, {"otra": {}}, [], None, "x", {container: None}, {container: []}, {container: "x"}):
+        _malformed(parse, body)
+
+
+@pytest.mark.parametrize(("parse", "container"), PARSERS)
+def test_contenedor_presente_sin_elementos_es_vacio_no_malformado(parse, container) -> None:
+    assert parse({container: {}}).rows == ()
+
+
+@pytest.mark.parametrize(
+    ("parse", "container", "item_key"),
+    [
+        (parse_top_artists, "topartists", "artist"),
+        (parse_top_tracks, "toptracks", "track"),
+        (parse_recent_tracks, "recenttracks", "track"),
+        (parse_loved_tracks, "lovedtracks", "track"),
+        (parse_similar_artists, "similarartists", "artist"),
+        (parse_top_tags, "toptags", "tag"),
+    ],
+)
+def test_elementos_de_tipo_inesperado_son_malformados(parse, container, item_key) -> None:
+    _malformed(parse, {container: {item_key: "texto"}})
+    _malformed(parse, {container: {item_key: ["texto"]}})
+    _malformed(parse, {container: {item_key: 5}})
+
+
+def test_attr_con_total_no_numerico_es_malformado() -> None:
+    _malformed(parse_top_artists, {"topartists": {"artist": [], "@attr": {"total": "muchos"}}})
+    _malformed(parse_top_artists, {"topartists": {"artist": [], "@attr": "x"}})
