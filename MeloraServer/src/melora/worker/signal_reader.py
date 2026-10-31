@@ -73,6 +73,12 @@ from melora.providers.lastfm_signal_parsers import (
 
 logger = logging.getLogger(__name__)
 
+
+def _log_dropped(signal: str, dropped: int) -> None:
+    """Filas que el parser descartó (CF1, §5.3): sólo el recuento, nunca nombres."""
+    if dropped:
+        logger.info("signals.rows_dropped signal=%s dropped=%d", signal, dropped)
+
 #: Los éxitos se anotan en lote para no escribir `lastfm_instance_state` en cada llamada (spec §5.1).
 _SUCCESS_FLUSH_EVERY = 20
 
@@ -266,6 +272,7 @@ class SignalReader:
         except LastFmReadError as error:  # los parsers lanzan `MALFORMED`
             return await self._record_graph_error(turn.guard, work, error)
         self._unknown_streak = 0
+        _log_dropped(work.kind, page.dropped)
         status = status_for(len(page.rows))
         now = self._clock()
         applied = await self._graph.record(
@@ -325,13 +332,16 @@ class SignalReader:
         next_due_at = next_due_after_success(due.signal, now, self._jitter())
         signal = due.signal
         if signal == LOVED_INCREMENTAL:
+            loved = parse_loved_tracks(body)
+            _log_dropped(signal, loved.dropped)
             write = await self._signals.merge_loved_incremental(
-                guard, loved_rows(parse_loved_tracks(body).rows), now=now, next_due_at=next_due_at
+                guard, loved_rows(loved.rows), now=now, next_due_at=next_due_at
             )
             return write.applied
         if signal == LOVED_FULL:
             assert sweep_pass is not None
             loved = parse_loved_tracks(body)
+            _log_dropped(signal, loved.dropped)
             sweep = await self._signals.record_loved_page(
                 guard,
                 sweep_pass=sweep_pass,
@@ -344,6 +354,7 @@ class SignalReader:
             return sweep.applied
         if signal == RECENT:
             recent = parse_recent_tracks(body)
+            _log_dropped(signal, recent.dropped)
             write = await self._signals.replace_signal(
                 guard, signal, recent_rows(recent.rows), now=now, next_due_at=next_due_at, observed_total=recent.total
             )
@@ -354,6 +365,7 @@ class SignalReader:
         else:
             page_read = parse_top_tracks(body)
             rows = top_track_rows(page_read.rows, "1month" if signal.endswith("1month") else "overall")
+        _log_dropped(signal, page_read.dropped)
         write = await self._signals.replace_signal(guard, signal, rows, now=now, next_due_at=next_due_at)
         return write.applied
 

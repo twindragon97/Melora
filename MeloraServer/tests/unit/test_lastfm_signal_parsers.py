@@ -149,8 +149,8 @@ def test_top_tracks_artista_con_name_y_numeros_como_cadena() -> None:
 
 def test_top_tracks_objeto_suelto_y_playcount_malo() -> None:
     assert len(parse_top_tracks({"toptracks": {"track": _top_track()}}).rows) == 1
-    page = parse_top_tracks({"toptracks": {"track": [_top_track(playcount="x")]}})
-    assert page.rows == ()
+    page = parse_top_tracks({"toptracks": {"track": [_top_track(playcount="x"), _top_track()]}})
+    assert len(page.rows) == 1
     assert page.dropped == 1
 
 
@@ -169,7 +169,7 @@ def test_recent_ignora_nowplaying_y_filas_sin_fecha() -> None:
     del undated["date"]
     page = parse_recent_tracks({"recenttracks": {"track": [playing, undated, _recent()]}})
     assert len(page.rows) == 1
-    assert page.dropped == 2
+    assert page.dropped == 1  # la pista que suena se omite sin contarla
 
 
 def test_recent_objeto_suelto() -> None:
@@ -221,8 +221,8 @@ def test_top_tags_cuenta_entera_y_recorta_a_diez() -> None:
 
 
 def test_top_tags_count_no_numerico_descarta_fila_y_objeto_suelto() -> None:
-    page = parse_top_tags({"toptags": {"tag": [{"count": "x", "name": "a", "url": "u"}]}})
-    assert page.rows == ()
+    page = parse_top_tags({"toptags": {"tag": [{"count": "x", "name": "a", "url": "u"}, {"count": 1, "name": "b"}]}})
+    assert [row.tag_name for row in page.rows] == ["b"]
     assert page.dropped == 1
     assert len(parse_top_tags({"toptags": {"tag": {"count": 3, "name": "rock", "url": "u"}}}).rows) == 1
 
@@ -268,3 +268,135 @@ def test_elementos_de_tipo_inesperado_son_malformados(parse, container, item_key
 def test_attr_con_total_no_numerico_es_malformado() -> None:
     _malformed(parse_top_artists, {"topartists": {"artist": [], "@attr": {"total": "muchos"}}})
     _malformed(parse_top_artists, {"topartists": {"artist": [], "@attr": "x"}})
+
+
+# --- M23a CF1: filas hostiles y respuestas sin datos útiles ---------------------------------------------------
+
+INT4_MAX = 2**31 - 1
+_HOSTILE_NAMES = ["Av\x00antasia", "Av\ud800antasia", "A" * 900_000, "A" * 513]
+
+
+@pytest.mark.parametrize("name", _HOSTILE_NAMES, ids=["nul", "surrogate", "900k", "513"])
+def test_nombre_hostil_descarta_la_fila_y_no_rompe(name) -> None:
+    page = parse_top_artists(_top_artists_body([_top_artist(name), _top_artist("AC/DC")]))
+    assert [row.artist_name for row in page.rows] == ["AC/DC"]
+    assert page.dropped == 1
+
+
+def test_nombre_hostil_en_el_artista_o_titulo_de_pistas_descarta() -> None:
+    bad_artist = _top_track(artist={"name": "x\x00y"})
+    bad_title = _top_track(name="t" * 900_000)
+    page = parse_top_tracks({"toptracks": {"track": [bad_artist, bad_title, _top_track()]}})
+    assert len(page.rows) == 1
+    assert page.dropped == 2
+
+
+def test_clave_normalizada_demasiado_larga_descarta() -> None:
+    # 100 caracteres caben en el nombre, pero NFKC ensancha cada U+FDFA a 18 y la clave pesa 3300 bytes.
+    page = parse_top_artists(_top_artists_body([_top_artist("ﷺ" * 100), _top_artist()]))
+    assert [row.artist_name for row in page.rows] == ["Avantasia"]
+
+
+@pytest.mark.parametrize("count", [INT4_MAX + 1, 2**40, "9" * 5000, str(2**40)], ids=["int", "int40", "digits", "str40"])
+def test_numero_fuera_de_int4_descarta_la_fila(count) -> None:
+    page = parse_top_artists(_top_artists_body([_top_artist(playcount=count), _top_artist("AC/DC")]))
+    assert [row.artist_name for row in page.rows] == ["AC/DC"]
+    assert page.dropped == 1
+    tags = parse_top_tags({"toptags": {"tag": [{"name": "a", "count": count}, {"name": "b", "count": 3}]}})
+    assert [row.tag_name for row in tags.rows] == ["b"]
+
+
+def test_numero_maximo_de_int4_se_acepta() -> None:
+    assert parse_top_artists(_top_artists_body(_top_artist(playcount=INT4_MAX))).rows[0].playcount == INT4_MAX
+
+
+@pytest.mark.parametrize("match", [10**400, "1" * 5000, "1e999"], ids=["int400", "digits", "exp"])
+def test_match_enorme_descarta_sin_overflow(match) -> None:
+    page = parse_similar_artists({"similarartists": {"artist": [_similar(match=match), _similar()]}})
+    assert len(page.rows) == 1
+    assert page.dropped == 1
+
+
+def test_loved_sin_fecha_se_acepta_con_event_at_nulo() -> None:
+    row = _loved()
+    del row["date"]
+    page = parse_loved_tracks({"lovedtracks": {"track": [row]}})
+    assert page.dropped == 0
+    assert page.rows[0].event_at is None
+    assert page.rows[0].title == "Kashmir"
+
+
+def test_recent_sin_fecha_sigue_descartandose() -> None:
+    row = _recent()
+    del row["date"]
+    page = parse_recent_tracks({"recenttracks": {"track": [row, _recent()]}})
+    assert len(page.rows) == 1
+    assert page.dropped == 1
+
+
+@pytest.mark.parametrize(
+    ("parse", "body"),
+    [
+        (parse_top_artists, _top_artists_body([_top_artist(name=" ")])),
+        (parse_top_tracks, {"toptracks": {"track": [_top_track(playcount="x")]}}),
+        (parse_recent_tracks, {"recenttracks": {"track": [_recent(date=None)]}}),
+        (parse_loved_tracks, {"lovedtracks": {"track": [_loved(name="")]}}),
+        (parse_similar_artists, {"similarartists": {"artist": [_similar(match="85")]}}),
+        (parse_top_tags, {"toptags": {"tag": [{"name": "a", "count": "x"}]}}),
+    ],
+)
+def test_todas_las_filas_descartadas_es_malformado_no_vacio(parse, body) -> None:
+    _malformed(parse, body)
+
+
+def test_solo_nowplaying_no_cuenta_como_descartado() -> None:
+    playing = _recent(**{"@attr": {"nowplaying": "true"}})
+    del playing["date"]
+    page = parse_recent_tracks({"recenttracks": {"track": [playing]}})
+    assert page.rows == ()
+    assert page.dropped == 0
+    mixed = parse_recent_tracks({"recenttracks": {"track": [playing, _recent()]}})
+    assert len(mixed.rows) == 1
+    assert mixed.dropped == 0
+
+
+def test_total_positivo_sin_filas_es_malformado() -> None:
+    _malformed(parse_loved_tracks, {"lovedtracks": {"track": [], "@attr": {"total": "61", "totalPages": "2", "page": "1"}}})
+    _malformed(parse_loved_tracks, {"lovedtracks": {"@attr": {"total": "61"}}})
+
+
+def test_pagina_pedida_mas_alla_del_final_es_vacio() -> None:
+    attr = {"total": "61", "totalPages": "2", "page": "3"}
+    page = parse_loved_tracks({"lovedtracks": {"track": [], "@attr": attr}})
+    assert page.rows == ()
+    assert page.total == 61
+
+
+def test_total_cero_sin_filas_es_vacio() -> None:
+    attr = {"total": "0", "totalPages": "0", "page": "1"}
+    assert parse_loved_tracks({"lovedtracks": {"track": [], "@attr": attr}}).rows == ()
+
+
+@pytest.mark.parametrize("attr", [{"total": str(INT4_MAX + 1)}, {"total": "9" * 5000}, {"totalPages": "2147483648"}])
+def test_total_o_total_pages_fuera_de_rango_es_malformado(attr) -> None:
+    _malformed(parse_top_artists, {"topartists": {"artist": [_top_artist()], "@attr": attr}})
+
+
+_HOSTILE_BODIES = [
+    (parse_top_artists, _top_artists_body([_top_artist(name) for name in _HOSTILE_NAMES])),
+    (parse_top_artists, _top_artists_body([_top_artist(playcount=2**40), _top_artist(playcount="9" * 5000)])),
+    (parse_top_tracks, {"toptracks": {"track": [_top_track(playcount="9" * 5000)]}}),
+    (parse_recent_tracks, {"recenttracks": {"track": [_recent(name="\x00"), _recent(date={"uts": "9" * 5000})]}}),
+    (parse_loved_tracks, {"lovedtracks": {"track": [_loved(name="a\ud800")], "@attr": {"total": "9" * 5000}}}),
+    (parse_similar_artists, {"similarartists": {"artist": [_similar(match=10**400)]}}),
+    (parse_top_tags, {"toptags": {"tag": [{"name": "x", "count": 2**40}]}}),
+    (parse_top_tags, {"toptags": {"tag": [{"name": "A" * 900_000, "count": 1}], "@attr": {"artist": "z\x00"}}}),
+]
+
+
+@pytest.mark.parametrize(("parse", "body"), _HOSTILE_BODIES)
+def test_sonda_ningun_cuerpo_hostil_lanza_algo_que_no_sea_lastfm_read_error(parse, body) -> None:
+    try:
+        parse(body)
+    except LastFmReadError:
+        pass

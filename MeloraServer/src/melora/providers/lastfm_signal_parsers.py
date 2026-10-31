@@ -2,13 +2,17 @@
 
 Reciben el `dict` que devuelve `LastFmClient.read`; no llaman a la red ni a la base.
 
-Dos reglas mandan sobre el resto:
+Tres reglas mandan sobre el resto:
 
 - **Vacío no es malformado (DM-7).** Sólo una clave contenedora presente, sin elementos, es «vacío». Una
   respuesta sin la clave contenedora, o de tipo inesperado, lanza `LastFmReadError(MALFORMED)`, para que
   una respuesta rara nunca borre datos del usuario.
-- **Se descarta la fila, no la respuesta.** Una fila sin nombre, con `match` fuera de 0..1 o con un número
-  no numérico se cuenta en `dropped` y se omite.
+- **Se descarta la fila, no la respuesta.** Una fila sin nombre, con `match` fuera de 0..1, con un número no
+  numérico o fuera de `int4`, o con un nombre hostil (NUL, surrogate suelto, demasiado largo) se cuenta en
+  `dropped` y se omite. Ninguna fila rompe el parser: sólo `LastFmReadError` sale de aquí.
+- **Sin datos útiles no es vacío (CF1).** Si todas las filas se descartaron, o `total > 0` y no hay filas
+  (salvo una página pedida más allá del final), la respuesta es `MALFORMED`. Las filas `nowplaying` no
+  cuentan como descartadas. El parser es puro: `dropped` lo registra el lector.
 
 `mbid`, imágenes y URL no se leen (DM-10). La identidad es `normalize_name` / `normalize_title`.
 """
@@ -27,6 +31,16 @@ from melora.providers.lastfm_client import LastFmReadError, LastFmReadErrorKind
 #: Etiquetas que se guardan por artista `[MEDIDO R4]`; `artist.getTopTags` ignora `limit`.
 TOP_TAGS_KEPT = 10
 
+#: Tope de un nombre o título; un valor mayor es basura u hostil.
+MAX_NAME_CHARS = 512
+#: Tope en bytes de una clave normalizada: dos claves más el resto de la clave primaria deben caber en un
+#: índice btree (~2,7 KB). La normalización puede ensanchar el texto, así que limitar el nombre no basta.
+MAX_KEY_BYTES = 1200
+#: Las columnas `playcount`, `weight` y `observed_total` son int4.
+INT4_MAX = 2**31 - 1
+#: Más cifras que esto no caben en int4; se rechaza antes de convertir (`int()` tiene un límite de 4300).
+_MAX_DIGITS = 10
+
 _TEXT = "#text"
 
 
@@ -40,7 +54,7 @@ class TopArtistRow:
 
 @dataclass(frozen=True, slots=True)
 class TrackRow:
-    """Fila de `getTopTracks` (con `playcount` y `rank`) o de `getLovedTracks` (con `event_at`)."""
+    """Fila de `getTopTracks` (con `playcount` y `rank`) o de `getLovedTracks` (con `event_at`, opcional)."""
 
     artist_name: str
     artist_key: str
@@ -100,9 +114,10 @@ def parse_top_artists(body: Any) -> UserPage[TopArtistRow]:
     def build(item: dict[str, Any]) -> TopArtistRow | None:
         name = _text(item.get("name"))
         playcount = _count(item.get("playcount"))
-        if name is None or playcount is None:
+        key = _key(name, normalize_name)
+        if name is None or key is None or playcount is None:
             return None
-        return TopArtistRow(name, normalize_name(name), playcount, _rank(item))
+        return TopArtistRow(name, key, playcount, _rank(item))
 
     return _user_page(container, "artist", method, build)
 
@@ -115,45 +130,46 @@ def parse_top_tracks(body: Any) -> UserPage[TrackRow]:
         artist = _artist_name(item.get("artist"))
         title = _text(item.get("name"))
         playcount = _count(item.get("playcount"))
-        if artist is None or title is None or playcount is None:
+        artist_key = _key(artist, normalize_name)
+        title_key = _key(title, normalize_title)
+        if artist is None or title is None or artist_key is None or title_key is None or playcount is None:
             return None
-        return TrackRow(
-            artist, normalize_name(artist), title, normalize_title(title), playcount, _rank(item), None
-        )
+        return TrackRow(artist, artist_key, title, title_key, playcount, _rank(item), None)
 
     return _user_page(container, "track", method, build)
 
 
 def parse_recent_tracks(body: Any) -> UserPage[RecentTrackRow]:
-    """Ignora la pista que suena (`@attr.nowplaying`) y las filas sin fecha `[NO MEDIDO]`, y las cuenta."""
+    """Omite la pista que suena (`@attr.nowplaying`, sin contarla) y descarta las filas sin fecha `[NO MEDIDO]`."""
     method = "user.getRecentTracks"
     container = _container(body, "recenttracks", method)
 
     def build(item: dict[str, Any]) -> RecentTrackRow | None:
-        attr = item.get("@attr")
-        if isinstance(attr, dict) and attr.get("nowplaying") not in (None, "", "false", False):
-            return None
         artist = _artist_name(item.get("artist"))
         title = _text(item.get("name"))
         event_at = _event_at(item.get("date"))
-        if artist is None or title is None or event_at is None:
+        artist_key = _key(artist, normalize_name)
+        title_key = _key(title, normalize_title)
+        if artist is None or title is None or artist_key is None or title_key is None or event_at is None:
             return None
-        return RecentTrackRow(artist, normalize_name(artist), title, normalize_title(title), event_at)
+        return RecentTrackRow(artist, artist_key, title, title_key, event_at)
 
-    return _user_page(container, "track", method, build)
+    return _user_page(container, "track", method, build, ignore=_is_now_playing)
 
 
 def parse_loved_tracks(body: Any) -> UserPage[TrackRow]:
+    """La fecha no es obligatoria (§5.3 sólo la pide en `recent`): sin ella `event_at` es `None`."""
     method = "user.getLovedTracks"
     container = _container(body, "lovedtracks", method)
 
     def build(item: dict[str, Any]) -> TrackRow | None:
         artist = _artist_name(item.get("artist"))
         title = _text(item.get("name"))
-        event_at = _event_at(item.get("date"))
-        if artist is None or title is None or event_at is None:
+        artist_key = _key(artist, normalize_name)
+        title_key = _key(title, normalize_title)
+        if artist is None or title is None or artist_key is None or title_key is None:
             return None
-        return TrackRow(artist, normalize_name(artist), title, normalize_title(title), None, None, event_at)
+        return TrackRow(artist, artist_key, title, title_key, None, None, _event_at(item.get("date")))
 
     return _user_page(container, "track", method, build)
 
@@ -165,11 +181,12 @@ def parse_similar_artists(body: Any) -> ArtistPage[SimilarArtistRow]:
     def build(item: dict[str, Any]) -> SimilarArtistRow | None:
         name = _text(item.get("name"))
         match = _unit_interval(item.get("match"))
-        if name is None or match is None:
+        key = _key(name, normalize_name)
+        if name is None or key is None or match is None:
             return None
-        return SimilarArtistRow(name, normalize_name(name), match)
+        return SimilarArtistRow(name, key, match)
 
-    rows, dropped = _rows(container, "artist", method, build)
+    rows, dropped, _ = _rows(container, "artist", method, build)
     return ArtistPage(rows, _queried_artist(container), dropped)
 
 
@@ -180,11 +197,12 @@ def parse_top_tags(body: Any) -> ArtistPage[TagRow]:
     def build(item: dict[str, Any]) -> TagRow | None:
         name = _text(item.get("name"))
         weight = _count(item.get("count"))
-        if name is None or weight is None:
+        key = _key(name, normalize_name)
+        if name is None or key is None or weight is None:
             return None
-        return TagRow(name, normalize_name(name), weight)
+        return TagRow(name, key, weight)
 
-    rows, dropped = _rows(container, "tag", method, build)
+    rows, dropped, _ = _rows(container, "tag", method, build)
     return ArtistPage(rows[:TOP_TAGS_KEPT], _queried_artist(container), dropped)
 
 
@@ -206,23 +224,38 @@ def _rows[Row](
     item_key: str,
     method: str,
     build: Callable[[dict[str, Any]], Row | None],
-) -> tuple[tuple[Row, ...], int]:
-    """Lista, objeto suelto o ausencia (vacío). Cualquier otro tipo es malformado."""
+    ignore: Callable[[dict[str, Any]], bool] | None = None,
+) -> tuple[tuple[Row, ...], int, int]:
+    """Devuelve `(filas, descartadas, ignoradas)`.
+
+    Lista, objeto suelto o ausencia (vacío). Cualquier otro tipo es malformado, y también lo es que todo lo
+    que había se descartara: una respuesta sin datos útiles no es «vacía». Las ignoradas no cuentan como
+    descartadas, pero sí como prueba de que la respuesta tenía contenido.
+    """
     if item_key not in container:
-        return (), 0
+        return (), 0, 0
     raw = container[item_key]
     items = [raw] if isinstance(raw, dict) else raw
     if not isinstance(items, list) or not all(isinstance(item, dict) for item in items):
         raise _malformed(method)
     rows: list[Row] = []
     dropped = 0
+    ignored = 0
     for item in items:
-        row = build(item)
+        if ignore is not None and ignore(item):
+            ignored += 1
+            continue
+        try:
+            row = build(item)
+        except (ValueError, OverflowError):  # una fila hostil se descarta, nunca rompe
+            row = None
         if row is None:
             dropped += 1
         else:
             rows.append(row)
-    return tuple(rows), dropped
+    if not rows and dropped:
+        raise _malformed(method)
+    return tuple(rows), dropped, ignored
 
 
 def _user_page[Row](
@@ -230,8 +263,9 @@ def _user_page[Row](
     item_key: str,
     method: str,
     build: Callable[[dict[str, Any]], Row | None],
+    ignore: Callable[[dict[str, Any]], bool] | None = None,
 ) -> UserPage[Row]:
-    rows, dropped = _rows(container, item_key, method, build)
+    rows, dropped, ignored = _rows(container, item_key, method, build, ignore)
     attr = container.get("@attr")
     if attr is None:
         return UserPage(rows, None, None, dropped)
@@ -241,6 +275,10 @@ def _user_page[Row](
     total_pages = _count(attr.get("totalPages"))
     if ("total" in attr and total is None) or ("totalPages" in attr and total_pages is None):
         raise _malformed(method)
+    page = _count(attr.get("page"))
+    is_past_end = page is not None and total_pages is not None and page > total_pages
+    if not rows and not ignored and total and not is_past_end:
+        raise _malformed(method)
     return UserPage(rows, total, total_pages, dropped)
 
 
@@ -249,11 +287,31 @@ def _queried_artist(container: dict[str, Any]) -> str | None:
     return _text(attr.get("artist")) if isinstance(attr, dict) else None
 
 
+def _is_now_playing(item: dict[str, Any]) -> bool:
+    attr = item.get("@attr")
+    return isinstance(attr, dict) and attr.get("nowplaying") not in (None, "", "false", False)
+
+
 def _text(value: Any) -> str | None:
-    if not isinstance(value, str):
+    """Texto no vacío y sano: sin NUL (Postgres no lo guarda), sin surrogates sueltos y de a lo sumo `MAX_NAME_CHARS`."""
+    if not isinstance(value, str) or len(value) > MAX_NAME_CHARS:
         return None
     stripped = value.strip()
-    return stripped or None
+    if not stripped or "\x00" in stripped:
+        return None
+    try:
+        stripped.encode("utf-8")
+    except UnicodeEncodeError:
+        return None
+    return stripped
+
+
+def _key(text: str | None, normalize: Callable[[str], str]) -> str | None:
+    """Clave normalizada que cabe en el índice; `None` si no hay texto o la clave es demasiado larga."""
+    if text is None:
+        return None
+    key = normalize(text)
+    return key if len(key.encode("utf-8")) <= MAX_KEY_BYTES else None
 
 
 def _artist_name(value: Any) -> str | None:
@@ -264,16 +322,19 @@ def _artist_name(value: Any) -> str | None:
 
 
 def _count(value: Any) -> int | None:
-    """Entero no negativo, como `int` o como cadena decimal."""
+    """Entero de 0 a `INT4_MAX`, como `int` o como cadena decimal."""
     if isinstance(value, bool):
         return None
     if isinstance(value, int):
         number = value
     elif isinstance(value, str) and value.strip().isascii() and value.strip().isdigit():
-        number = int(value.strip())
+        digits = value.strip()
+        if len(digits) > _MAX_DIGITS:
+            return None
+        number = int(digits)
     else:
         return None
-    return number if number >= 0 else None
+    return number if 0 <= number <= INT4_MAX else None
 
 
 def _rank(item: dict[str, Any]) -> int | None:
@@ -286,7 +347,7 @@ def _unit_interval(value: Any) -> float | None:
         return None
     try:
         number = float(value) if isinstance(value, int | float | str) else None
-    except ValueError:
+    except (ValueError, OverflowError):
         return None
     if number is None or not math.isfinite(number) or not 0.0 <= number <= 1.0:
         return None
