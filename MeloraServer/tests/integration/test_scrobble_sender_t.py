@@ -33,6 +33,7 @@ from melora.platform.field_encryption import FieldRef, encrypt_field
 from melora.platform.keyring import Keyring, KeyPurpose
 from melora.providers.lastfm_client import LastFmClient
 from melora.worker.scrobble_sender import ScrobbleSender
+from tests.integration.pacer_support import make_pacer
 from tests.integration.seed_playback import motor_propietario
 
 _WINDOW = timedelta(days=14)
@@ -224,11 +225,12 @@ class Stack:
         self.sender = ScrobbleSender(
             self.store,
             LastFmGate(PostgresGateStore(worker_engine), base_seconds=1.0, max_seconds=10.0, jitter=lambda: 0.0),
+            make_pacer(worker_engine),
             LastFmClient(_CREDENTIALS, http),
             lambda: keyring,
             window=_WINDOW,
             max_attempts=10,
-            interval_seconds=0.0,
+            idle_seconds=0.0,
             jitter=lambda: 0.0,
         )
 

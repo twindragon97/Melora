@@ -25,6 +25,7 @@ from melora.providers.lastfm_client import LastFmError, LastFmErrorKind
 from melora.realtime.hub import ACCOUNT_LINK_CHANGED, HubEvent, HubRegistry, UserHub
 from melora.realtime.listener import AccountLinkChange, RealtimeListener, connect_with_app_role
 from melora.worker.lastfm_link_poll import LinkPoller
+from tests.integration.pacer_support import make_pacer
 from tests.integration.test_lastfm_t2 import Stack, _migrated, stack  # noqa: F401
 
 TIMEOUT = 10.0
@@ -51,7 +52,7 @@ class Harness:
 
         kwargs = {} if clock is None else {"clock": clock}
         self.poller = LinkPoller(
-            store, service, stack.gateway, on_changed=announcer or capture, **kwargs
+            store, service, stack.gateway, make_pacer(self.engine), on_changed=announcer or capture, **kwargs
         )
 
     async def dispose(self) -> None:

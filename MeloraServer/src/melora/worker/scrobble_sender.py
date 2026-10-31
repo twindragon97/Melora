@@ -1,7 +1,8 @@
 """Bucle del worker que envía los scrobbles del outbox a Last.fm (M22 S6c, spec m22 §4-5).
 
-Junta la puerta (S4), el plan puro (S6a) y el SQL (S6b). Una petición cada vez, con un intervalo
-mínimo entre peticiones, y un lote por turno y usuario. La `sk` se descifra fuera de toda
+Junta la puerta (S4), el plan puro (S6a) y el SQL (S6b). Una petición cada vez, y un lote por turno y
+usuario. El ritmo lo da el `LastFmPacer` (M23a S5): sin permiso no se reclama nada, y el que lo obtiene
+retiene el cerrojo hasta acabar la llamada. La `sk` se descifra fuera de toda
 transacción y nunca se registra.
 
 Fallo de descifrado: el lote ya está `sending`, así que no basta con registrar y seguir (quedaría
@@ -19,7 +20,6 @@ import asyncio
 import contextlib
 import logging
 import random
-import time
 import uuid
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
@@ -28,6 +28,7 @@ from typing import Protocol
 from melora.lastfm.gate import MAX_JITTER_FRACTION, LastFmGate
 from melora.lastfm.love_outcome import LovePlan, plan_love_outcome
 from melora.lastfm.love_queue_store import ClaimedLove, LoveQueueStore
+from melora.lastfm.pacer import LastFmPacer, Priority
 from melora.lastfm.scrobble_outbox_store import ClaimedBatch, ScrobbleOutboxStore
 from melora.lastfm.scrobble_outcome import BatchPlan, ProbeResult, plan_scrobble_outcome
 from melora.platform.field_encryption import FieldRef, decrypt_field
@@ -46,6 +47,8 @@ _LINK_TABLE = "lastfm_link"
 _SIGNATURE_INVALID = 13
 #: 26, 29 y 10: los códigos que mueven la puerta cuando salen en la sonda.
 _GATE_CODES_IN_PROBE = frozenset({26, 29, 10})
+#: Los éxitos se anotan en lote para no escribir `lastfm_instance_state` en cada llamada (spec §5.1).
+_SUCCESS_FLUSH_EVERY = 20
 
 
 class ScrobbleGateway(Protocol):
@@ -65,15 +68,14 @@ class ScrobbleSender:
         self,
         store: ScrobbleOutboxStore,
         gate: LastFmGate,
+        pacer: LastFmPacer,
         client: ScrobbleGateway,
         keyring_provider: Callable[[], Keyring],
         *,
         window: timedelta,
         max_attempts: int,
-        interval_seconds: float,
+        idle_seconds: float,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
-        monotonic: Callable[[], float] = time.monotonic,
-        sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
         jitter: Callable[[], float] = lambda: random.uniform(0.0, MAX_JITTER_FRACTION),
         on_link_changed: Callable[[uuid.UUID, str], Awaitable[None]] | None = None,
         love_store: LoveQueueStore | None = None,
@@ -82,21 +84,21 @@ class ScrobbleSender:
         self._on_link_changed = on_link_changed
         self._store = store
         self._gate = gate
+        self._pacer = pacer
         self._client = client
         self._keyring_provider = keyring_provider
         self._window = window
         self._max_attempts = max_attempts
-        self._interval_seconds = interval_seconds
+        self._idle_seconds = idle_seconds
         self._clock = clock
-        self._monotonic = monotonic
-        self._sleep = sleep
         self._jitter = jitter
         self._cursor: uuid.UUID | None = None
-        self._last_request_at: float | None = None
+        self._unflushed_successes = 0
 
     @property
-    def interval_seconds(self) -> float:
-        return self._interval_seconds
+    def idle_seconds(self) -> float:
+        """Pausa del bucle cuando un turno no hizo ninguna petición (sin trabajo o sin permiso)."""
+        return self._idle_seconds
 
     async def run_turn(self) -> bool:
         """Un turno. Devuelve `True` si hizo alguna petición a Last.fm."""
@@ -114,11 +116,16 @@ class ScrobbleSender:
             return False
         self._cursor = user_id
         did_request = False
-        batch = await self._store.claim_batch(user_id, window=self._window)
-        if batch is not None:
-            did_request = await self._send(batch)
+        # R0: el lote se reclama dentro del permiso. Sin permiso las filas ni se tocan.
+        async with self._pacer.permit(Priority.P2) as granted:
+            if granted:
+                batch = await self._store.claim_batch(user_id, window=self._window)
+                if batch is not None:
+                    did_request = await self._send(batch)
         if self._love_store is not None and await self._gate_allows_requests():
-            did_request |= await self._send_one_love(self._love_store, user_id)
+            async with self._pacer.permit(Priority.P1) as granted:
+                if granted:
+                    did_request |= await self._send_one_love(self._love_store, user_id)
         return did_request
 
     async def _next_user_with_turn(self) -> uuid.UUID | None:
@@ -144,8 +151,9 @@ class ScrobbleSender:
         if session_key is None:
             await love_store.apply_plan(love, self._love_plan(love, _not_sent()))
             return False
-        await self._throttle()
         error = await self._call_love(love, session_key)
+        if error is None:
+            await self._note_success()
         plan = self._love_plan(love, error)
         if plan.needs_signature_probe:
             plan = self._love_plan(love, error, probe=await self._probe_signature())
@@ -196,7 +204,6 @@ class ScrobbleSender:
         async def call() -> object:
             nonlocal called
             called = True
-            await self._throttle()
             return await asyncio.to_thread(self._client.get_token)
 
         result = await self._gate.probe(call)
@@ -218,8 +225,9 @@ class ScrobbleSender:
             )
             for row in batch.rows
         ]
-        await self._throttle()
         response = await self._call_scrobble(session_key, entries)
+        if not isinstance(response, LastFmError):
+            await self._note_success()
         plan = self._plan(batch, response)
         if plan.needs_signature_probe:
             probe = await self._probe_signature()
@@ -285,7 +293,6 @@ class ScrobbleSender:
 
     async def _probe_signature(self) -> ProbeResult:
         """`auth.getToken` tras un 13: ¿falla también la firma de una llamada sin sesión? (DM-13)."""
-        await self._throttle()
         try:
             await asyncio.to_thread(self._client.get_token)
         except LastFmError as error:
@@ -333,12 +340,16 @@ class ScrobbleSender:
         except Exception as error:  # noqa: BLE001 - el aviso es accesorio
             logger.warning("scrobble.auth_error_announce_failed user=%s (%s)", user_id, type(error).__name__)
 
-    async def _throttle(self) -> None:
-        if self._last_request_at is not None:
-            wait = self._interval_seconds - (self._monotonic() - self._last_request_at)
-            if wait > 0:
-                await self._sleep(wait)
-        self._last_request_at = self._monotonic()
+    async def _note_success(self) -> None:
+        """Suma un éxito real de Last.fm; cada `_SUCCESS_FLUSH_EVERY` los escribe de una vez."""
+        self._unflushed_successes += 1
+        if self._unflushed_successes < _SUCCESS_FLUSH_EVERY:
+            return
+        count, self._unflushed_successes = self._unflushed_successes, 0
+        try:
+            await self._pacer.record_successes(count)
+        except Exception as error:  # noqa: BLE001 - la llamada ya salió y está aplicada; es contabilidad
+            logger.error("scrobble.pacer_successes_failed (%s)", type(error).__name__)
 
 
 def _not_sent() -> LastFmError:
@@ -359,7 +370,7 @@ async def run_scrobble_sender_loop(
 ) -> None:
     """Turnos seguidos mientras haya peticiones; espera `idle_seconds` cuando no hubo ninguna.
 
-    Entre peticiones manda el intervalo del `ScrobbleSender`, no esta espera.
+    Entre peticiones manda el pacer; esta espera sólo cubre turnos sin petición.
     """
     while not stop_event.is_set():
         did_request = False

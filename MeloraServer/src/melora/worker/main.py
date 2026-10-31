@@ -37,7 +37,8 @@ from melora.audit.retention import PurgeResult, purge_expired_entries
 from melora.data.engine import create_worker_engine
 from melora.data.schema_version import code_head_revision, database_schema_version
 from melora.lastfm.gate import LastFmGate
-from melora.lastfm.gate_store import build_gate
+from melora.lastfm.gate_store import PostgresPacerStore, build_gate
+from melora.lastfm.pacer import LastFmPacer
 from melora.lastfm.link_service import LastFmLinkService
 from melora.lastfm.link_notify import build_link_announcer
 from melora.lastfm.scrobbling_notify import build_scrobbling_announcer
@@ -53,6 +54,7 @@ from melora.platform.config import (
     load_scrobble_enqueue_window_days,
     load_scrobble_max_attempts,
     load_scrobble_terminal_retention_days,
+    load_pacer_settings,
     load_scrobble_worker_interval_seconds,
     load_worker_settings,
 )
@@ -215,10 +217,13 @@ def _lastfm_poll_loops(
     )
     if shutdown_hooks is not None:
         shutdown_hooks.append(service.shutdown)
+    # Único por worker: sondeo, scrobbles y love comparten el cerrojo y las cubetas (M23a §5.1).
+    pacer = LastFmPacer(PostgresPacerStore(engine), load_pacer_settings())
     poller = LinkPoller(
         store,
         service,
         LastFmClient(credentials, http_client, public_url),
+        pacer,
         on_changed=build_link_announcer(engine),
     )
     scrobbling_announcer = build_scrobbling_announcer(engine)
@@ -235,17 +240,18 @@ def _lastfm_poll_loops(
     sender = ScrobbleSender(
         ScrobbleOutboxStore(engine, on_changed=scrobbling_announcer),
         gate,
+        pacer,
         LastFmClient(credentials, http_client, public_url),
         lazy_keyring(),
         window=timedelta(days=load_scrobble_enqueue_window_days()),
         max_attempts=load_scrobble_max_attempts(),
-        interval_seconds=load_scrobble_worker_interval_seconds(),
+        idle_seconds=load_scrobble_worker_interval_seconds(),
         on_link_changed=build_link_announcer(engine),
         love_store=LoveQueueStore(engine),
     )
     return [
         run_link_poll_loop(stop_event, run_turn=poller.run_turn),
-        run_scrobble_sender_loop(stop_event, run_turn=sender.run_turn, idle_seconds=sender.interval_seconds),
+        run_scrobble_sender_loop(stop_event, run_turn=sender.run_turn, idle_seconds=sender.idle_seconds),
         purge_loop,
     ]
 

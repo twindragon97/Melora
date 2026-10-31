@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from melora.lastfm.gate import GateState, LastFmGate, StopReason
 from melora.lastfm.pacer import PacerSettings
 from melora.platform.config import (
+    load_pacer_settings,
     load_scrobble_breaker_base_seconds,
     load_scrobble_breaker_max_seconds,
 )
@@ -28,9 +29,12 @@ _RECORD_STOP = text(
     "UPDATE lastfm_instance_state SET stopped_at = now(), stop_reason = :reason "
     "WHERE id = 1 AND stop_reason IS DISTINCT FROM 'suspended' AND stop_reason IS DISTINCT FROM :reason"
 )
+# Un 29 es una sola escritura: abre o avanza el disyuntor y divide `r` a la vez (spec m23a §5.1), así que
+# ninguna de las dos cosas puede ocurrir sin la otra.
 _RECORD_RATE_LIMIT = text(
     "UPDATE lastfm_instance_state SET consecutive_rate_limits = :count, "
-    "rate_limited_until = GREATEST(rate_limited_until, now() + make_interval(secs => :wait)) "
+    "rate_limited_until = GREATEST(rate_limited_until, now() + make_interval(secs => :wait)), "
+    "rate_per_second = GREATEST(:rate_floor, rate_per_second * :factor), success_streak = 0 "
     "WHERE id = 1"
 )
 # `RETURNING` de la sonda: sólo una de las llamadas simultáneas recibe fila.
@@ -90,8 +94,9 @@ class PostgresPacerStore:
 
 
 class PostgresGateStore:
-    def __init__(self, engine: AsyncEngine) -> None:
+    def __init__(self, engine: AsyncEngine, pacer_settings: PacerSettings | None = None) -> None:
         self._engine = engine
+        self._pacer_settings = pacer_settings or PacerSettings()
 
     async def read_state(self) -> GateState:
         async with self._engine.connect() as connection:
@@ -107,7 +112,15 @@ class PostgresGateStore:
         async with self._engine.begin() as connection:
             row = (await connection.execute(_SELECT_STATE_FOR_UPDATE)).mappings().one()
             count = row["consecutive_rate_limits"] + 1
-            await connection.execute(_RECORD_RATE_LIMIT, {"count": count, "wait": wait_for(count)})
+            await connection.execute(
+                _RECORD_RATE_LIMIT,
+                {
+                    "count": count,
+                    "wait": wait_for(count),
+                    "rate_floor": self._pacer_settings.rate_floor,
+                    "factor": self._pacer_settings.rate_decrease_factor,
+                },
+            )
 
     async def reserve_probe(self, wait_for: Callable[[int], float]) -> bool:
         # La espera de la reserva sale del contador leído justo antes; si cambia entre medias sólo
@@ -130,7 +143,7 @@ class PostgresGateStore:
 def build_gate(engine: AsyncEngine) -> LastFmGate:
     """La puerta de este proceso, con la base y el tope del disyuntor de la configuración."""
     return LastFmGate(
-        PostgresGateStore(engine),
+        PostgresGateStore(engine, load_pacer_settings()),
         base_seconds=load_scrobble_breaker_base_seconds(),
         max_seconds=load_scrobble_breaker_max_seconds(),
     )

@@ -20,6 +20,7 @@ from melora.lastfm.link_service import (
     LastFmLinkService,
 )
 from melora.lastfm.link_store import AttendStatus
+from melora.lastfm.pacer import Priority
 from melora.platform.config import LastFmCredentials
 from melora.platform.field_encryption import FieldRef, encrypt_field
 from melora.platform.keyring import Keyring, KeyPurpose
@@ -119,10 +120,24 @@ class _Gateway:
         return "https://example.invalid/"
 
 
+class _Pacer:
+    """Doble de `LastFmPacer`: concede o niega según `granted` y anota la clase pedida."""
+
+    def __init__(self) -> None:
+        self.granted = True
+        self.priorities: list[Priority] = []
+
+    @asynccontextmanager
+    async def permit(self, priority: Priority):  # noqa: ANN201
+        self.priorities.append(priority)
+        yield self.granted
+
+
 class _World:
     def __init__(self) -> None:
         self.store = _Store()
         self.gateway = _Gateway()
+        self.pacer = _Pacer()
         self.changes: list[tuple[uuid.UUID, str]] = []
 
         async def on_changed(user_id, hint) -> None:
@@ -139,6 +154,7 @@ class _World:
             self.store,  # type: ignore[arg-type]
             service,
             self.gateway,
+            self.pacer,
             on_changed=on_changed,
             clock=lambda: _NOW,
         )
@@ -181,6 +197,19 @@ async def test_exito_vincula_y_avisa_linked() -> None:
 
     assert world.store.completed == [user]
     assert world.changes == [(user, "linked")]
+
+
+async def test_sin_permiso_p0_no_se_llama_a_last_fm_y_el_pendiente_sigue_vencido() -> None:
+    world = _World()
+    user = uuid.uuid4()
+    world.store.due = [user]
+    world.pacer.granted = False
+
+    await world.poller.run_turn()
+
+    assert world.pacer.priorities == [Priority.P0]
+    assert world.gateway.calls == 0
+    assert world.store.completed == [] and world.store.postponed == [] and world.changes == []
 
 
 async def test_el_turno_pide_como_mucho_diez_pendientes() -> None:

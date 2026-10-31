@@ -25,6 +25,7 @@ from melora.lastfm.link_service import (
     LastFmUnavailableError,
 )
 from melora.lastfm.link_store import LastFmLinkStore
+from melora.lastfm.pacer import LastFmPacer, Priority
 
 logger = logging.getLogger(__name__)
 
@@ -41,6 +42,7 @@ class LinkPoller:
         store: LastFmLinkStore,
         service: LastFmLinkService,
         gateway: LastFmGateway,
+        pacer: LastFmPacer,
         *,
         on_changed: OnChanged | None = None,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
@@ -48,6 +50,7 @@ class LinkPoller:
         self._store = store
         self._service = service
         self._gateway = gateway
+        self._pacer = pacer
         self._on_changed = on_changed
         self._clock = clock
 
@@ -73,18 +76,26 @@ class LinkPoller:
             _log_step_failed("select_due", error)
             return
         for user_id in due:
+            hint = await self._confirm_with_permit(user_id)
+            if hint is None:
+                continue
+            await self._announce(user_id, hint)
+
+    async def _confirm_with_permit(self, user_id: uuid.UUID) -> str | None:
+        """Sin permiso (P0) no se llama a Last.fm y el pendiente sigue vencido para el turno siguiente."""
+        async with self._pacer.permit(Priority.P0) as granted:
+            if not granted:
+                return None
             try:
-                hint = await self._service.confirm_pending(user_id, None, self._gateway)
+                return await self._service.confirm_pending(user_id, None, self._gateway)
             except LastFmNoPendingError:
-                continue  # lo cerró otro camino entre el SELECT y el turno
+                return None  # lo cerró otro camino entre el SELECT y el turno
             except LastFmUnavailableError:
                 logger.warning("lastfm.poll.unavailable user=%s; se reintenta en el siguiente turno", user_id)
-                continue
+                return None
             except Exception as error:  # noqa: BLE001 - un usuario roto no deja sin turno a los demás
                 _log_step_failed("poll", error, user_id)
-                continue
-            if hint is not None:
-                await self._announce(user_id, hint)
+                return None
 
     async def _purge_finished(self) -> None:
         try:

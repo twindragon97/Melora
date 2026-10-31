@@ -177,3 +177,10 @@ async def test_el_pacer_delega_la_contabilidad_en_el_store() -> None:
     await pacer.record_rate_limit()
     assert store.successes == [20]
     assert store.rate_limits == 1
+
+
+def test_un_29_abre_el_disyuntor_y_baja_la_tasa_en_una_sola_sentencia() -> None:
+    from melora.lastfm.gate_store import _RECORD_RATE_LIMIT
+
+    sql = _RECORD_RATE_LIMIT.text
+    assert "rate_limited_until" in sql and "rate_per_second" in sql and "success_streak = 0" in sql

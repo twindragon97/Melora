@@ -5,11 +5,13 @@ from __future__ import annotations
 import asyncio
 import logging
 import uuid
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 
 import pytest
 
 from melora.lastfm.gate import GateState, ProbeResult as GateProbeResult, StopReason
+from melora.lastfm.pacer import Priority
 from melora.lastfm.scrobble_outbox_store import ClaimedBatch, ClaimedRow
 from melora.lastfm.scrobble_outcome import OutboxState
 from melora.providers.lastfm_client import (
@@ -27,6 +29,23 @@ USER = uuid.UUID(int=7)
 SECRET_SK = "SK-que-no-debe-salir"
 ARTIST = "Artista Secreto"
 OPEN = GateState(None, None, 0)
+
+
+class FakePacer:
+    """Doble de `LastFmPacer`: concede o niega según `granted` y anota clase, éxitos y si hubo cuerpo."""
+
+    def __init__(self, granted: bool = True) -> None:
+        self.granted = granted
+        self.priorities: list[Priority] = []
+        self.successes: list[int] = []
+
+    @asynccontextmanager
+    async def permit(self, priority: Priority):  # noqa: ANN201
+        self.priorities.append(priority)
+        yield self.granted
+
+    async def record_successes(self, count: int) -> None:
+        self.successes.append(count)
 
 
 def _batch(count: int = 2) -> ClaimedBatch:
@@ -121,20 +140,20 @@ def _decrypt(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(scrobble_sender, "decrypt_field", lambda *args: SECRET_SK.encode())
 
 
-def _sender(store: FakeStore, gate: FakeGate, client: FakeClient, **overrides: object) -> ScrobbleSender:
-    async def no_sleep(_seconds: float) -> None:
-        return None
-
+def _sender(
+    store: FakeStore, gate: FakeGate, client: FakeClient, pacer: FakePacer | None = None, **overrides: object
+) -> ScrobbleSender:
     options: dict[str, object] = {
         "window": timedelta(days=14),
         "max_attempts": 10,
-        "interval_seconds": 1.0,
+        "idle_seconds": 1.0,
         "clock": lambda: NOW,
-        "sleep": no_sleep,
         "jitter": lambda: 0.0,
     }
     options.update(overrides)
-    return ScrobbleSender(store, gate, client, lambda: object(), **options)  # type: ignore[arg-type]
+    return ScrobbleSender(  # type: ignore[arg-type]
+        store, gate, pacer or FakePacer(), client, lambda: object(), **options
+    )
 
 
 async def test_parada_no_reclama_ni_llama() -> None:
@@ -281,19 +300,38 @@ async def test_el_registro_no_lleva_sk_ni_nombres(caplog: pytest.LogCaptureFixtu
     assert SECRET_SK not in caplog.text and ARTIST not in caplog.text and "Pista" not in caplog.text
 
 
-async def test_intervalo_minimo_entre_peticiones() -> None:
-    slept: list[float] = []
-    clock = [100.0]
+async def test_sin_permiso_no_se_reclama_ni_se_llama_y_la_fila_sigue_pendiente() -> None:
+    store, gate, client, pacer = FakeStore(_batch()), FakeGate(), FakeClient(), FakePacer(granted=False)
+    assert await _sender(store, gate, client, pacer).run_turn() is False
+    assert pacer.priorities == [Priority.P2]
+    assert client.calls == []
+    assert "claim" not in store.calls and "apply" not in store.calls
 
-    async def fake_sleep(seconds: float) -> None:
-        slept.append(seconds)
-        clock[0] += seconds
 
-    store, gate = FakeStore(_batch()), FakeGate()
-    client = FakeClient(LastFmError(LastFmErrorKind.PERMANENT, 13, Delivery.REJECTED))
-    sender = _sender(store, gate, client, sleep=fake_sleep, monotonic=lambda: clock[0])
-    await sender.run_turn()  # scrobble + sonda: la sonda espera el intervalo
-    assert slept == [1.0]
+async def test_scrobbles_piden_permiso_de_fondo_p2() -> None:
+    store, gate, client, pacer = FakeStore(_batch()), FakeGate(), FakeClient(), FakePacer()
+    await _sender(store, gate, client, pacer).run_turn()
+    assert pacer.priorities == [Priority.P2]
+
+
+async def test_un_exito_se_anota_en_lotes_de_veinte() -> None:
+    store, gate, client, pacer = FakeStore(_batch()), FakeGate(), FakeClient(), FakePacer()
+    sender = _sender(store, gate, client, pacer)
+    for _ in range(19):
+        await sender.run_turn()
+    assert pacer.successes == []
+    await sender.run_turn()
+    assert pacer.successes == [20]
+
+
+@pytest.mark.parametrize("code", [29, 9, 16])
+async def test_un_error_de_last_fm_no_suma_exitos(code: int) -> None:
+    store, gate, pacer = FakeStore(_batch()), FakeGate(), FakePacer()
+    client = FakeClient(LastFmError(LastFmErrorKind.UNAVAILABLE, code, Delivery.REJECTED))
+    sender = _sender(store, gate, client, pacer)
+    for _ in range(20):
+        await sender.run_turn()
+    assert pacer.successes == []
 
 
 async def test_bucle_sobrevive_a_una_excepcion_y_para_con_stop() -> None:
