@@ -4699,6 +4699,17 @@ Tras M29 el owner elige **M23**. Inventario y preguntas en `docs/discovery/m23-m
 13. **Medir Last.fm antes de diseñar:** sí, con un script que ejecuta el owner, como en M22. Hecho:
     `docs/research/lastfm-official/mediciones-m23.md`.
 
+### D-307 · M23b: Last.fm decide, sin motor propio (2026-11-02, decidida)
+
+El owner objeta al diseño de M23b: usa Last.fm porque no quiere un motor de recomendaciones propio, y lo que busca es conocer artistas y
+canciones nuevos del estilo de lo que escucha. Investigación en `docs/research/m23-lastfm-recommendation-projects.md`. Decide:
+
+1. **Se simplifica la puntuación** a similitud de Last.fm × peso de escucha, con un suelo de similitud. Sale la puntuación de 6 componentes.
+   Daily, Discovery y Deep Cuts se mantienen.
+2. **`track.getSimilar` se mide** sobre sus canciones reales en el guion de S0, y se añade sólo si devuelve datos, con caída a artista.
+3. **`tag.getTopTracks`** entra como relleno en cuentas pequeñas.
+4. **No se usan las estaciones de `www.last.fm/player/station`:** las condiciones de Last.fm las excluyen.
+
 ### D-306 · M23b: preguntas de producto (2026-11-02, decidida)
 
 El owner responde a `docs/specifications/m23b-generation.md` §16, las cuatro con la opción recomendada:
