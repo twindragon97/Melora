@@ -1,6 +1,6 @@
 # ADR-0036: Generación de M23b, enmiendas a ADR-0014
 
-- Status: Proposed
+- Status: Accepted (D-308, 2026-11-02)
 - Date: 2026-11-01. **Revisión 2026-11-02 (D-306, D-307):** puntos 1 y 6 revisados; añadidos 10 a 13.
 - Enmienda: ADR-0014 (§2, §3.1, §3.3, §3.3.1, §3.3.3, §3.3.6, §5, §6.2, §6.4, §7.1, §7.2, §7.3) y ADR-0009 §8. Lo que no se menciona sigue vigente.
 - Origen: `docs/specifications/m23b-generation.md`, `docs/research/lastfm-official/mediciones-m23.md`, `docs/research/m23-lastfm-recommendation-projects.md`, D-303, D-304, D-306, D-307.

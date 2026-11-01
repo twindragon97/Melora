@@ -4699,6 +4699,12 @@ Tras M29 el owner elige **M23**. Inventario y preguntas en `docs/discovery/m23-m
 13. **Medir Last.fm antes de diseñar:** sí, con un script que ejecuta el owner, como en M22. Hecho:
     `docs/research/lastfm-official/mediciones-m23.md`.
 
+### D-308 · M23b: diseño aprobado (2026-11-02, decidida)
+
+El owner aprueba `docs/specifications/m23b-generation.md` y ADR-0036, que pasa a Accepted. Acepta expresamente que, sin recencia, un artista
+muy oído hace años pese más que uno de este mes, y que el relleno por etiquetas sea la única excepción a D-49, sólo hasta 12 pistas en
+Daily y Discovery. Siguiente: el guion S0 de §15, que ejecuta él. S9 no empieza sin ese dato.
+
 ### D-307 · M23b: Last.fm decide, sin motor propio (2026-11-02, decidida)
 
 El owner objeta al diseño de M23b: usa Last.fm porque no quiere un motor de recomendaciones propio, y lo que busca es conocer artistas y
