@@ -4699,6 +4699,16 @@ Tras M29 el owner elige **M23**. Inventario y preguntas en `docs/discovery/m23-m
 13. **Medir Last.fm antes de diseñar:** sí, con un script que ejecuta el owner, como en M22. Hecho:
     `docs/research/lastfm-official/mediciones-m23.md`.
 
+### D-306 · M23b: preguntas de producto (2026-11-02, decidida)
+
+El owner responde a `docs/specifications/m23b-generation.md` §16, las cuatro con la opción recomendada:
+
+1. **Quick picks:** primero las canciones que suenan y, si faltan, con Download hasta 4 en móvil o 5 en escritorio.
+2. **«Because you played X»:** álbumes de X y de sus similares, sólo del catálogo y sin gastar búsquedas. Con menos de 3, no sale.
+3. **Atribución:** «Powered by Last.fm» con enlace general en la cabecera de «Made for you» y en la página de mix. **Acepta
+   expresamente que se queda corto de la letra de D-65,** que habla de las URL de la API.
+4. **Discovery:** se renueva a los 7 días de la anterior, no un día fijo. Se aparta de Spotify, que lo hace cada lunes.
+
 ### D-305 · M23a APROBADO (2026-11-01, decidida)
 
 El owner da su **APROBADO** a M23a tras la prueba de los 8 pasos sobre su servidor real, ejecutada por el orquestador en el emulador a
