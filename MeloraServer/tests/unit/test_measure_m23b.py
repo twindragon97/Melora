@@ -58,13 +58,15 @@ class FakeLastFm:
                 return m.Reply(404, {"error": 6, "message": "no debe salir"})
             rows = [{"name": FOREIGN_NAMES[n], "artist": {"name": FOREIGN_NAMES[n + 1]}, "match": "0.5"} for n in range(12)]
             return m.Reply(200, {"similartracks": {"track": rows}})
-        return m.Reply(200, {"tracks": {"track": [{"name": FOREIGN_NAMES[0], "artist": {"name": FOREIGN_NAMES[1]}}]}})
+        if method == "track.getInfo":
+            return m.Reply(200, {"track": {"name": "x", "duration": "215000"}})
+        return m.Reply(200, {"tracks": {"track": [{"name": FOREIGN_NAMES[0], "artist": {"name": FOREIGN_NAMES[1]}, "duration": "200"}]}})
 
     def calls_of(self, method):
         return [1 for call in self.calls if call == method]
 
 
-async def _resolve(case, artist, title):
+async def _resolve(case, artist, title, duration_s=None):
     return m.ResolveSample(case, "resolved_auto" if len(title) % 2 else "needs_choice", "high", 3)
 
 
@@ -160,9 +162,107 @@ def test_tally_resolutions_h_ignores_transient_failures() -> None:
         m.ResolveSample("c", "resolved_auto", "high", 2), m.ResolveSample("c", "needs_choice", "medium", 4),
         m.ResolveSample("c", "transient_failure", "ninguna", 1), m.ResolveSample("c", "resolved_auto", "high", 3),
     ]
-    text = "\n".join(m.tally_resolutions(samples, "c"))
+    text = "\n".join(m.tally_resolutions(samples, "c", exact_s=3, tolerated_s=15))
     assert "fallos_transitorios=1 (H se calcula sobre 3)" in text
-    assert "H(resuelta en automático)=67%" in text and "media=2.5 máx=4" in text
+    assert "H_A(resuelta en automático)=67%" in text and "media=2.5 máx=4" in text
+
+
+def _scored(*, title=30, artists=25, video=5, degradations=("duration_unknown",), video_id="v", duration_s=None):
+    from melora.matching.models import ScoreBreakdown, ScoredCandidate, Stage, Band
+    from melora.providers.catalog import CandidateTrack
+
+    return ScoredCandidate(
+        CandidateTrack(video_id=video_id, title="t", duration_s=duration_s),
+        ScoreBreakdown(title_core=title, artists=artists, video_type=video),
+        Band.MEDIUM, Stage.SEARCH, tuple(degradations),
+    )
+
+
+def _weights():
+    from melora.matching.settings import MatchingSettings
+
+    return MatchingSettings().weights
+
+
+def test_rule_b_accepts_only_exact_title_full_artists_official_audio_and_only_unknown_duration() -> None:
+    weights = _weights()
+    assert m.rule_b_verdict([_scored()], weights) == "aceptado"
+    assert m.rule_b_verdict([], weights) == "no"
+    assert m.rule_b_verdict([_scored(title=20)], weights) == "no"
+    assert m.rule_b_verdict([_scored(artists=10)], weights) == "no"
+    assert m.rule_b_verdict([_scored(video=0)], weights) == "no"
+    assert m.rule_b_verdict([_scored(degradations=("duration_unknown", "not_official_audio"))], weights) == "no"
+    assert m.rule_b_verdict([_scored(degradations=())], weights) == "no"
+
+
+def test_rule_b_tie_with_second_candidate_is_counted_apart() -> None:
+    weights = _weights()
+    assert m.rule_b_verdict([_scored(video_id="a"), _scored(video_id="b")], weights) == "empate"
+    assert m.rule_b_verdict([_scored(video_id="a"), _scored(video_id="b", artists=10)], weights) == "aceptado"
+    # un empate sólo se cuenta si el mejor pasaba la regla
+    assert m.rule_b_verdict([_scored(title=20), _scored(title=20)], weights) == "no"
+
+
+def test_lastfm_duration_classifies_ms_to_rounded_seconds_empty_and_error() -> None:
+    def info(duration):
+        return m.Reply(200, {"track": {"name": "x", "duration": duration}})
+
+    assert m.lastfm_duration(info("215600")) == ("con", 216)
+    assert m.lastfm_duration(info("0")) == ("vacia", None)
+    assert m.lastfm_duration(info("")) == ("vacia", None)
+    assert m.lastfm_duration(m.Reply(200, {"track": {"name": "x"}})) == ("vacia", None)
+    assert m.lastfm_duration(m.Reply(200, {"error": 6, "message": "no"})) == ("error", None)
+    assert m.lastfm_duration(m.Reply(404, {})) == ("error", None)
+    assert m.lastfm_duration(None) == ("error", None)
+
+
+def test_tally_reports_h_a_h_b_tie_duration_and_b_error_without_transients() -> None:
+    def sample(state, kind, verdict="no", diff=None, degradations=(), calls=2):
+        return m.ResolveSample("c", state, "high", calls, kind, degradations, verdict, diff)
+
+    samples = [
+        sample("resolved_auto", "con", "aceptado", 1),
+        sample("resolved_auto", "con", "aceptado", 10),
+        sample("needs_choice", "con", "aceptado", 40, ("duration_not_exact",)),
+        sample("needs_choice", "vacia", "aceptado", None, ("duration_unknown",)),
+        sample("needs_choice", "error", "empate"),
+        sample("transient_failure", "con", "aceptado", 99),
+    ]
+    text = "\n".join(m.tally_resolutions(samples, "c", exact_s=3, tolerated_s=15))
+    assert "duración de Last.fm (track.getInfo): con=4 vacía=1 error=1" in text
+    assert "H_A(resuelta en automático)=40%" in text  # 2 de 5 válidos
+    assert "H_A sólo con duración de Last.fm=67% (válidos con duración=3)" in text
+    assert "duration_not_exact=1" in text and "duration_unknown=1" in text
+    assert "H_B=80% aceptados=4 empate=1 (sobre 5 válidos)" in text
+    assert "n=3): difieren más de 3 s=2 más de 15 s=1" in text
+
+
+def test_rows_with_duration_counts_only_positive_numbers() -> None:
+    rows = [{"duration": "200"}, {"duration": "0"}, {"duration": ""}, {}, {"duration": "x"}, {"duration": 5}]
+    assert m.rows_with_duration(rows) == 2
+
+
+async def test_provider_memory_serves_identical_calls_without_waiting_or_counting() -> None:
+    class Inner:
+        def __init__(self):
+            self.real = 0
+
+        async def search_tracks(self, query, limit=5):
+            self.real += 1
+            return [query, limit]
+
+    now, sleeps = [0.0], []
+
+    async def sleep(seconds):
+        sleeps.append(seconds)
+        now[0] += seconds
+
+    inner = Inner()
+    provider = m.CountingThrottledProvider(inner, interval=5.0, sleep=sleep, clock=lambda: now[0])
+    assert await provider.search_tracks("a", limit=3) == ["a", 3]
+    assert await provider.search_tracks("a", limit=3) == ["a", 3]
+    await provider.search_tracks("b", limit=3)
+    assert inner.real == 2 and provider.calls == 2 and sleeps == [5.0]
 
 
 def test_build_snapshot_aggregates_signals() -> None:
@@ -186,7 +286,7 @@ def test_build_snapshot_aggregates_signals() -> None:
 
 async def test_throttled_provider_spaces_and_counts_calls() -> None:
     class Inner:
-        async def search_tracks(self):
+        async def search_tracks(self, query):
             return 1
 
         value = 7
@@ -198,8 +298,8 @@ async def test_throttled_provider_spaces_and_counts_calls() -> None:
         now[0] += seconds
 
     provider = m.CountingThrottledProvider(Inner(), interval=5.0, sleep=sleep, clock=lambda: now[0])
-    await provider.search_tracks()
-    await provider.search_tracks()
+    await provider.search_tracks("a")
+    await provider.search_tracks("b")
     assert provider.calls == 2 and provider.value == 7 and sleeps == [5.0]
 
 
@@ -257,7 +357,7 @@ async def test_full_run_prints_no_artist_or_track_names_nor_key() -> None:
 async def test_a_failing_measurement_does_not_stop_the_rest() -> None:
     lines: list[str] = []
 
-    async def broken(case, artist, title):
+    async def broken(case, artist, title, duration_s):
         raise RuntimeError("detalle-con-nombre " + artist)
 
     code = await m.run_all(_deps(lines, resolve=broken), None)

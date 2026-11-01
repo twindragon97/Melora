@@ -35,7 +35,7 @@ import sys
 import time
 from collections import Counter
 from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 BASE_URL = "https://ws.audioscrobbler.com/2.0/"
@@ -290,6 +290,17 @@ def mbid_percent(items: list[dict]) -> str:
     return pct(filled, len(items))
 
 
+def rows_with_duration(items: list[dict]) -> int:
+    """Filas cuyo `duration` es un número > 0 (Last.fm lo manda como texto)."""
+    count = 0
+    for row in items:
+        try:
+            count += int(row.get("duration") or 0) > 0
+        except (TypeError, ValueError):
+            continue
+    return count
+
+
 def has_rank(items: list[dict]) -> bool:
     return any(isinstance(item.get("@attr"), dict) and "rank" in item["@attr"] for item in items)
 
@@ -329,26 +340,96 @@ class Reply:
 @dataclass(frozen=True, slots=True)
 class ResolveSample:
     case: str
-    state: str
+    state: str  # caso A: resolución con la duración de Last.fm si la hay
     top_band: str
     provider_calls: int
+    duration_kind: str = ""  # con | vacia | error
+    a_degradations: tuple[str, ...] = ()
+    b_verdict: str = ""  # aceptado | empate | no (caso B: sin duración); "" si no hubo ranking
+    b_duration_diff_s: int | None = None  # |duración de Last.fm - duración del mejor candidato de B|
 
 
-def tally_resolutions(samples: Sequence[ResolveSample], case: str) -> list[str]:
+LASTFM_DURATION_WITH = "con"
+LASTFM_DURATION_EMPTY = "vacia"
+LASTFM_DURATION_ERROR = "error"
+B_ACCEPTED = "aceptado"
+B_TIE = "empate"
+B_REJECTED = "no"
+
+
+def lastfm_duration(reply: Reply | None) -> tuple[str, int | None]:
+    """Clasifica la respuesta de track.getInfo: (con|vacia|error, segundos). `track.duration` viene en ms."""
+    if reply is None or reply.is_error:
+        return LASTFM_DURATION_ERROR, None
+    track = reply.payload.get("track") if isinstance(reply.payload, dict) else None
+    if not isinstance(track, dict):
+        return LASTFM_DURATION_ERROR, None
+    try:
+        milliseconds = int(track.get("duration") or 0)
+    except (TypeError, ValueError):
+        return LASTFM_DURATION_EMPTY, None
+    if milliseconds <= 0:
+        return LASTFM_DURATION_EMPTY, None
+    return LASTFM_DURATION_WITH, round(milliseconds / 1000)
+
+
+def rule_b_verdict(ranked: Sequence[Any], weights: Any) -> str:
+    """Regla estricta del caso B (sin duración) sobre el mejor candidato de `ranked`. Pura.
+
+    Acepta si: título exacto, artistas completos, audio oficial y como única degradación DURATION_UNKNOWN.
+    Si además el segundo empata en puntuación con el mejor, es `empate` y no cuenta como aceptado."""
+    from melora.matching.models import Degradation
+
+    if not ranked:
+        return B_REJECTED
+    best = ranked[0]
+    passes = (
+        best.breakdown.title_core == weights.title_core_exact
+        and best.breakdown.artists == weights.artists_full
+        and best.breakdown.video_type == weights.official_audio
+        and tuple(best.degradations) == (Degradation.DURATION_UNKNOWN.value,)
+    )
+    if not passes:
+        return B_REJECTED
+    if len(ranked) > 1 and ranked[1].score == best.score:
+        return B_TIE
+    return B_ACCEPTED
+
+
+def tally_resolutions(samples: Sequence[ResolveSample], case: str, *, exact_s: int, tolerated_s: int) -> list[str]:
     own = [sample for sample in samples if sample.case == case]
     states = Counter(sample.state for sample in own)
     bands = Counter(sample.top_band for sample in own)
     transient = states.get("transient_failure", 0)
-    valid = len(own) - transient
+    valid_samples = [sample for sample in own if sample.state != "transient_failure"]
+    valid = len(valid_samples)
     auto = states.get("resolved_auto", 0)
     high = bands.get("high", 0)
     calls = [sample.provider_calls for sample in own]
+    durations = Counter(sample.duration_kind for sample in own)
+    with_duration = [sample for sample in valid_samples if sample.duration_kind == LASTFM_DURATION_WITH]
+    auto_with_duration = sum(1 for sample in with_duration if sample.state == "resolved_auto")
+    degradations = Counter(code for sample in valid_samples for code in sample.a_degradations)
+    verdicts = Counter(sample.b_verdict for sample in valid_samples)
+    accepted = [sample for sample in valid_samples if sample.b_verdict == B_ACCEPTED]
+    comparable = [sample for sample in accepted if sample.duration_kind == LASTFM_DURATION_WITH and sample.b_duration_diff_s is not None]
+    over_exact = sum(1 for sample in comparable if sample.b_duration_diff_s > exact_s)
+    over_tolerated = sum(1 for sample in comparable if sample.b_duration_diff_s > tolerated_s)
     lines = [
         f"  [{case}] resoluciones={len(own)} fallos_transitorios={transient} (H se calcula sobre {valid})",
         "    salida: " + (", ".join(f"{state}={n}" for state, n in sorted(states.items())) or "-"),
         "    banda del mejor candidato: " + (", ".join(f"{band}={n}" for band, n in sorted(bands.items())) or "-"),
-        f"    H(resuelta en automático)={pct(auto, valid)} H(mejor en banda Alta)={pct(high, valid)}",
-        f"    llamadas a YouTube Music por resolución: media={mean(calls)} máx={max(calls) if calls else 'n/a'}",
+        f"    duración de Last.fm (track.getInfo): con={durations.get(LASTFM_DURATION_WITH, 0)} "
+        f"vacía={durations.get(LASTFM_DURATION_EMPTY, 0)} error={durations.get(LASTFM_DURATION_ERROR, 0)}",
+        f"    A: H_A(resuelta en automático)={pct(auto, valid)} H(mejor en banda Alta)={pct(high, valid)}",
+        f"    A: H_A sólo con duración de Last.fm={pct(auto_with_duration, len(with_duration))} (válidos con duración={len(with_duration)})",
+        "    A: degradaciones del mejor candidato: "
+        + (", ".join(f"{code}={n}" for code, n in sorted(degradations.items())) or "ninguna"),
+        f"    B (sin duración, regla estricta): H_B={pct(len(accepted), valid)} aceptados={len(accepted)} "
+        f"empate={verdicts.get(B_TIE, 0)} (sobre {valid} válidos)",
+        f"    B error aproximado (aceptados con duración de Last.fm, n={len(comparable)}): "
+        f"difieren más de {exact_s} s={over_exact} más de {tolerated_s} s={over_tolerated}",
+        f"    llamadas reales a YouTube Music por resolución: media={mean(calls)} máx={max(calls) if calls else 'n/a'}",
     ]
     return lines
 
@@ -535,7 +616,7 @@ class LastFmClient(LastFmSource):
 class Deps:
     snapshot: Snapshot
     lastfm: LastFmSource
-    resolve: Callable[[str, str, str], Awaitable[ResolveSample]]
+    resolve: Callable[[str, str, str, int | None], Awaitable[ResolveSample]]
     years: Callable[[Sequence[tuple[str, str]]], Awaitable[dict[tuple[str, str], int | None]]]
     out: Callable[[str], None]
     current_database: str = "?"
@@ -645,6 +726,9 @@ async def pick_adjacent_unheard(deps: Deps, wanted: int) -> list[tuple[str, str]
 
 
 async def measure_3_and_4(deps: Deps, pairs_per_case: int = PAIRS_PER_CASE) -> list[str]:
+    from melora.matching.settings import MatchingSettings
+
+    duration_limits = MatchingSettings().duration
     snapshot = deps.snapshot
     own = pick_evenly(_target_names(snapshot.top_tracks), pairs_per_case)
     cases = [("top_track", own)]
@@ -655,15 +739,17 @@ async def measure_3_and_4(deps: Deps, pairs_per_case: int = PAIRS_PER_CASE) -> l
     for case, pairs in cases:
         consecutive_transient = 0
         for done, (artist, title) in enumerate(pairs, start=1):
-            sample = await deps.resolve(case, artist, title)
-            samples.append(sample)
+            info = await deps.lastfm.get("track.getInfo", artist=artist, track=title)
+            duration_kind, duration_s = lastfm_duration(info)
+            sample = await deps.resolve(case, artist, title, duration_s)
+            samples.append(replace(sample, duration_kind=duration_kind))
             consecutive_transient = consecutive_transient + 1 if sample.state == "transient_failure" else 0
             if done % 10 == 0:
                 deps.out(f"  ... {case}: {done}/{len(pairs)}")
             if consecutive_transient >= ABORT_AFTER_CONSECUTIVE_TRANSIENT:
                 lines.append(f"  [{case}] PARADO tras {consecutive_transient} fallos transitorios seguidos")
                 break
-        lines += tally_resolutions(samples, case)
+        lines += tally_resolutions(samples, case, exact_s=duration_limits.exact_s, tolerated_s=duration_limits.tolerated_s)
     calls = [sample.provider_calls for sample in samples]
     lines.append(f"M4 llamadas por resolución, todas: media={mean(calls)} máx={max(calls) if calls else 'n/a'}")
     return lines
@@ -706,7 +792,7 @@ async def measure_6(deps: Deps) -> list[str]:
                 rows = rows_of(reply.payload if reply else None, "tracks", "track")
                 queried[name] = (
                     f"{_status(reply)} filas={len(rows)} claves={key_names(rows)} "
-                    f"mbid={mbid_percent(rows)} rank_en_@attr={has_rank(rows)}"
+                    f"mbid={mbid_percent(rows)} rank_en_@attr={has_rank(rows)} con_duration={rows_with_duration(rows)}"
                 )
             lines.append(f"    tag.getTopTracks[{name}]: {queried[name]}")
     return lines
@@ -899,6 +985,9 @@ class CountingThrottledProvider:
         self._clock = clock
         self._last: float | None = None
         self.calls = 0
+        # Memoria por argumentos: la misma llamada con la misma consulta no se repite ni se cuenta (A y B
+        # buscan lo mismo). Sólo guarda respuestas; un error no se memoriza.
+        self._memory: dict[tuple[str, str, str], Any] = {}
 
     def __getattr__(self, name: str) -> Any:
         attribute = getattr(self._inner, name)
@@ -906,20 +995,28 @@ class CountingThrottledProvider:
             return attribute
 
         async def wrapped(*args: Any, **kwargs: Any) -> Any:
-            if self._last is not None:
-                wait = self._interval - (self._clock() - self._last)
-                if wait > 0:
-                    await self._sleep(wait)
-            self._last = self._clock()
-            self.calls += 1
-            return await attribute(*args, **kwargs)
+            key = (name, repr(args), repr(sorted(kwargs.items())))
+            if key in self._memory:
+                return self._memory[key]
+            result = await self._throttled_call(attribute, args, kwargs)
+            self._memory[key] = result
+            return result
 
         return wrapped
+
+    async def _throttled_call(self, attribute: Callable[..., Awaitable[Any]], args: tuple, kwargs: dict) -> Any:
+        if self._last is not None:
+            wait = self._interval - (self._clock() - self._last)
+            if wait > 0:
+                await self._sleep(wait)
+        self._last = self._clock()
+        self.calls += 1
+        return await attribute(*args, **kwargs)
 
 
 def build_resolver(
     provider: Any, *, interval: float, sleep: Callable[[float], Awaitable[None]], clock: Callable[[], float]
-) -> Callable[[str, str, str], Awaitable[ResolveSample]]:
+) -> Callable[[str, str, str, int | None], Awaitable[ResolveSample]]:
     from melora.matching.models import MatchTarget
     from melora.matching.resolver import Ranking, decide, rank_candidates
     from melora.matching.settings import MatchingSettings
@@ -927,14 +1024,33 @@ def build_resolver(
     settings = MatchingSettings()
     counting = CountingThrottledProvider(provider, interval=interval, sleep=sleep, clock=clock)
 
-    async def resolve(case: str, artist: str, title: str) -> ResolveSample:
+    async def resolve(case: str, artist: str, title: str, duration_s: int | None) -> ResolveSample:
         before = counting.calls
-        outcome = await rank_candidates(MatchTarget(title=title, artists=(artist,)), counting, settings)
-        if isinstance(outcome, Ranking):
-            resolution = decide(outcome, settings)
-            band = outcome.ranked[0].band.value if outcome.ranked else "ninguna"
-            return ResolveSample(case, resolution.state.value, band, counting.calls - before)
-        return ResolveSample(case, outcome.state.value, "ninguna", counting.calls - before)
+        # Caso A: con la duración de Last.fm si la hay.
+        with_duration = await rank_candidates(MatchTarget(title=title, artists=(artist,), duration_s=duration_s), counting, settings)
+        if not isinstance(with_duration, Ranking):
+            return ResolveSample(case, with_duration.state.value, "ninguna", counting.calls - before)
+        resolution = decide(with_duration, settings)
+        best = with_duration.ranked[0] if with_duration.ranked else None
+        # Caso B: sin duración. Si A ya la llevaba vacía es la misma búsqueda y sale de la memoria.
+        without_duration = await rank_candidates(MatchTarget(title=title, artists=(artist,)), counting, settings)
+        if not isinstance(without_duration, Ranking):
+            return ResolveSample(case, without_duration.state.value, "ninguna", counting.calls - before)
+        best_b = without_duration.ranked[0] if without_duration.ranked else None
+        diff = (
+            abs(duration_s - best_b.candidate.duration_s)
+            if duration_s is not None and best_b is not None and best_b.candidate.duration_s is not None
+            else None
+        )
+        return ResolveSample(
+            case,
+            resolution.state.value,
+            best.band.value if best else "ninguna",
+            counting.calls - before,
+            a_degradations=tuple(best.degradations) if best else (),
+            b_verdict=rule_b_verdict(without_duration.ranked, settings.weights),
+            b_duration_diff_s=diff,
+        )
 
     return resolve
 
@@ -999,7 +1115,7 @@ async def main_async(args: argparse.Namespace, out: Callable[[str], None]) -> in
         await engine.dispose()
 
 
-async def _no_resolver(case: str, artist: str, title: str) -> ResolveSample:  # pragma: no cover - no se usa
+async def _no_resolver(case: str, artist: str, title: str, duration_s: int | None) -> ResolveSample:  # pragma: no cover - no se usa
     raise RuntimeError("esta ejecución no resuelve contra YouTube Music")
 
 
