@@ -149,7 +149,7 @@ afinidad(a,b) = max(match(a→b), match(b→a), jaccard(similares(a)+a, similare
 para cada semilla con >= 5 similares, de mayor a menor peso(a):
     unir al grupo de mayor afinidad media si esa media >= daily_group_affinity (0,25)
     si no, abrir un grupo nuevo
-un grupo es claro si tiene >= daily_group_min_seeds (3) y >= daily_group_min_share (10 %) del peso total
+un grupo es claro si tiene >= daily_group_min_seeds (2, D-309) y >= daily_group_min_share (10 %) del peso total
 los no claros, y las semillas sin similares, se reparten por mayor afinidad o van al grupo 1
 ordenar por peso sumado; quedan los daily_mix_max (6) primeros; los demás se reparten igual
 ```
@@ -165,7 +165,7 @@ Siempre hay al menos un grupo si hay semillas: es el mínimo de D-303.6. El `slo
 
 Si una parte no llega, la otra ocupa su sitio. Las dos se intercalan, 3 a 2.
 
-**Una cuenta de 21 artistas** `[MEDIDO R6]`: 21 en `overall`, 9 en `3month`, 4 en `7day`, 9 semillas de 10 con grafo. **Previsión `[A MEDIR]`: 1 a 3 Daily; no llegará a 6, y es lo correcto.** Lo mide `show` (§10). Si salen 3 Daily y uno no alcanza 12 pistas ni con relleno, no se publica y los siguientes suben de número. Si `show` da un solo grupo con 21 artistas de rock muy afines, también es correcto, y `daily_group_affinity` es lo que se recalibra, sin ADR.
+**Una cuenta de 21 artistas** `[MEDIDO R6]`: 21 en `overall`, 9 en `3month`, 4 en `7day`, 9 semillas de 10 con grafo. **Medido en S0 (D-309): 2 Daily, de 19 y 2 semillas, con cualquier afinidad entre 0,15 y 0,35; no llegará a 6, y es lo correcto.** Lo que limita es la concentración del peso, no la afinidad. Lo mide `show` (§10). Si un Daily no alcanza 12 pistas ni con relleno, no se publica y los siguientes suben de número.
 
 ### 3.4 Discovery
 
@@ -471,7 +471,7 @@ home:    quick_picks 10  because_you_played 3
 
 ## 11. Configuración
 
-Todo en `platform/config.py`, hipótesis de arranque: `match_floor` 0,25, `daily_mix_max` 6, `daily_group_affinity` 0,25, `daily_group_min_seeds` 3, `daily_group_min_share` 0,10, `daily_known_share` 0,6, `discovery_artist_pool` 40, `deep_cuts_rank_from` 11, `deep_cuts_rank_to` 50, `deep_cuts_known_plays` 3, `artist_top_tracks_limit` 50, `tag_top_tracks_limit` 50, `tag_fill_tags` 3, `tag_fill_denylist` `["seen live"]`, `tag_cache_ttl` 7 d, `mix_target_items` 25, `mix_min_items` 12, `max_tracks_per_artist` de §3.2, `mix_new_resolutions_per_run` 10, `mix_turn_interval` 300 s, `regen_fill_max_turns` 6, `mix_retry_after` 24 h, `regeneration_coalesce_window` 6 h, `initial_generation_jitter` 30 min, `ytm_background_resolutions_per_hour` 120, capacidad 20, `ytm_background_min_interval_seconds` 5, `quick_picks_size` 10.
+Todo en `platform/config.py`, hipótesis de arranque: `match_floor` 0,25, `daily_mix_max` 6, `daily_group_affinity` 0,25, `daily_group_min_seeds` 2 (D-309), `daily_group_min_share` 0,10, `daily_known_share` 0,6, `discovery_artist_pool` 40, `deep_cuts_rank_from` 11, `deep_cuts_rank_to` 50, `deep_cuts_known_plays` 3, `artist_top_tracks_limit` 50, `tag_top_tracks_limit` 50, `tag_fill_tags` 3, `tag_fill_denylist` `["seen live"]`, `tag_cache_ttl` 7 d, `mix_target_items` 25, `mix_min_items` 12, `max_tracks_per_artist` de §3.2, `mix_new_resolutions_per_run` 10, `mix_turn_interval` 300 s, `regen_fill_max_turns` 6, `mix_retry_after` 24 h, `regeneration_coalesce_window` 6 h, `initial_generation_jitter` 30 min, `ytm_background_resolutions_per_hour` 120, capacidad 20, `ytm_background_min_interval_seconds` 5, `quick_picks_size` 10.
 
 ## 12. Piezas
 
@@ -527,6 +527,7 @@ Una por encargo. `server-engineer` implementa con pruebas unitarias; `test-verif
 
 ## 13. Riesgos
 
+- **Sin fuente de duración (D-309):** `artist.getTopTracks` no la trae, y sin ella no hay banda Alta. **S9 está bloqueado** hasta que el owner decida con la segunda medición de M3 (`mediciones-m23b.md`).
 - **`H` sin medir:** es lo que manda sobre el tiempo hasta el primer mix (§7.2). Por eso S0 va primero. Un `H` muy bajo dejaría mixes sin llenar, y [A14] prevé revisar a partir de un 30 % de descartes.
 - **Sin mirar lo reciente:** sin `recencia`, un artista muy oído hace años pesa más que uno de este mes. Un Daily puede no sonar a «lo de esta semana». Es efecto directo de `peso`; si A6 lo enseña, el arreglo es cambiar el peso, no volver a los componentes.
 - **Un artista dominante:** sin amortiguar, sus similares llenan Discovery antes que los de otras semillas, y un grupo pequeño puede no alcanzar el 10 %. S0 lo enseña por tamaños.

@@ -4699,6 +4699,17 @@ Tras M29 el owner elige **M23**. Inventario y preguntas en `docs/discovery/m23-m
 13. **Medir Last.fm antes de diseñar:** sí, con un script que ejecuta el owner, como en M22. Hecho:
     `docs/research/lastfm-official/mediciones-m23.md`.
 
+### D-309 · M23b: resultados de S0; duración sin decidir y dos Daily (2026-11-01, decidida)
+
+Mediciones en `docs/research/lastfm-official/mediciones-m23b.md`. El `H` = 0 % de S0 no es medida: sin duración el comparador nunca da banda
+Alta, y `artist.getTopTracks` no la trae, así que S9 tal como está escrito no publicaría ninguna pista nueva.
+
+1. **Duración:** se decide con dato. El owner vuelve a ejecutar M3, con el guion corregido, para comparar `track.getInfo` frente a aceptar
+   sin duración con título y artista exactos y audio oficial. S9 sigue bloqueado hasta entonces.
+2. **`daily_group_min_seeds` pasa de 3 a 2:** en su cuenta da dos Daily, de 19 y 2 semillas, en vez de uno de 21. Acepta que el segundo se
+   apoye en 2 artistas. Ningún ajuste de umbrales da más de 2 hoy, porque tres artistas concentran el 77 % del peso.
+3. **`track.getSimilar` sigue fuera** (D-307.2): 66 %, por debajo del 70 % de §15.1. Sin un cumplimiento del criterio 1, repetirlo a 7 días no cambia la decisión, así que no se repite.
+
 ### D-308 · M23b: diseño aprobado (2026-11-02, decidida)
 
 El owner aprueba `docs/specifications/m23b-generation.md` y ADR-0036, que pasa a Accepted. Acepta expresamente que, sin recencia, un artista
