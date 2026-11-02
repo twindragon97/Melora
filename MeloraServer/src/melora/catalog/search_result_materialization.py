@@ -27,6 +27,8 @@ from melora.acquisition import store
 from melora.acquisition.store import resolve_live_track_id
 from melora.audit.search_result_audit import (
     ensure_under_search_result_cap,
+    record_mix_candidate_created,
+    record_mix_candidate_reused,
     record_search_result_confirmed,
     record_search_result_reused,
 )
@@ -186,27 +188,99 @@ async def materialize_planned_on(
     transacción. `session_id` puede ser `None` (`audit_event.actor_session_id`
     es nullable).
     """
-    await _ensure_under_cap(connection, user_id, cap)
+    async def enforce_cap() -> None:
+        await _ensure_under_cap(connection, user_id, cap)
+
+    async def audit_created(track_id: uuid.UUID) -> None:
+        await record_search_result_confirmed(
+            connection,
+            user_id=user_id,
+            session_id=session_id,
+            track_id=track_id,
+            video_id=plan.video_id,
+        )
+
+    async def audit_reused(track_id: uuid.UUID) -> None:
+        await record_search_result_reused(
+            connection,
+            user_id=user_id,
+            session_id=session_id,
+            track_id=track_id,
+            video_id=plan.video_id,
+        )
+
+    return await _materialize(
+        connection,
+        plan,
+        enforce_cap=enforce_cap,
+        audit_created=audit_created,
+        audit_reused=audit_reused,
+    )
+
+
+async def materialize_planned_in_background(
+    connection: AsyncConnection, plan: MaterializationPlan
+) -> MaterializationResult:
+    """Da de alta (o reutiliza) la pista de un candidato de mix, sin usuario (M23b S9c).
+
+    ADR-0036 punto 15: el alta la firma un actor de sistema, no el usuario, y no
+    pasa por el tope diario de búsquedas (ese tope es de clics de usuario; con
+    `actor_user_id` NULL estas filas tampoco cuentan para el de nadie). Mismas
+    precondiciones que `materialize_planned_on`: transacción del llamante, sin
+    red y sin `COMMIT`. Corre con el engine del worker.
+    """
+
+    async def audit_created(track_id: uuid.UUID) -> None:
+        await record_mix_candidate_created(
+            connection, track_id=track_id, video_id=plan.video_id
+        )
+
+    async def audit_reused(track_id: uuid.UUID) -> None:
+        await record_mix_candidate_reused(
+            connection, track_id=track_id, video_id=plan.video_id
+        )
+
+    return await _materialize(
+        connection,
+        plan,
+        enforce_cap=None,
+        audit_created=audit_created,
+        audit_reused=audit_reused,
+    )
+
+
+async def _materialize(
+    connection: AsyncConnection,
+    plan: MaterializationPlan,
+    *,
+    enforce_cap: Callable[[], Awaitable[None]] | None,
+    audit_created: Callable[[uuid.UUID], Awaitable[None]],
+    audit_reused: Callable[[uuid.UUID], Awaitable[None]],
+) -> MaterializationResult:
+    """El cuerpo común: tope (si lo hay), R0, alta con SAVEPOINT y auditoría.
+
+    Lo único que varía entre el clic de usuario y el generador es el tope y quién
+    firma la auditoría; por eso entran como funciones.
+    """
+    if enforce_cap is not None:
+        await enforce_cap()
 
     existing = await find_recording_track_id(connection, plan.video_id)
     if existing is not None:
-        return await _record_reuse(
-            connection, existing, plan, user_id=user_id, session_id=session_id
-        )
+        return await _record_reuse(connection, existing, plan, audit_reused=audit_reused)
 
     try:
         async with connection.begin_nested():
             track_id = await _create_track_and_recording(connection, plan)
     except _LostTheRace:
-        return await _reuse_winner(connection, plan, user_id=user_id, session_id=session_id, cap=cap)
+        return await _reuse_winner(
+            connection,
+            plan,
+            enforce_cap=enforce_cap,
+            audit_reused=audit_reused,
+        )
 
-    await record_search_result_confirmed(
-        connection,
-        user_id=user_id,
-        session_id=session_id,
-        track_id=track_id,
-        video_id=plan.video_id,
-    )
+    await audit_created(track_id)
     return MaterializationResult(track_id=track_id, kind="created")
 
 
@@ -352,19 +426,19 @@ async def _reuse_winner(
     connection: AsyncConnection,
     plan: MaterializationPlan,
     *,
-    user_id: uuid.UUID,
-    session_id: uuid.UUID | None,
-    cap: int,
+    enforce_cap: Callable[[], Awaitable[None]] | None,
+    audit_reused: Callable[[uuid.UUID], Awaitable[None]],
 ) -> MaterializationResult:
     """El clic que perdió la carrera, ya como R0: tope repetido y auditoría de reutilización."""
-    await _ensure_under_cap(connection, user_id, cap)
+    if enforce_cap is not None:
+        await enforce_cap()
     winner = await find_recording_track_id(connection, plan.video_id)
     if winner is None:
         # `track_recording` no tiene DELETE para la aplicación: no debería ocurrir.
         raise DatabaseUnavailableError(
             "La grabación que ganó la carrera no se encuentra al releerla."
         )
-    return await _record_reuse(connection, winner, plan, user_id=user_id, session_id=session_id)
+    return await _record_reuse(connection, winner, plan, audit_reused=audit_reused)
 
 
 async def _record_reuse(
@@ -372,21 +446,14 @@ async def _record_reuse(
     recorded_track_id: uuid.UUID,
     plan: MaterializationPlan,
     *,
-    user_id: uuid.UUID,
-    session_id: uuid.UUID | None,
+    audit_reused: Callable[[uuid.UUID], Awaitable[None]],
 ) -> MaterializationResult:
     track_id = await resolve_live_track_id(connection, recorded_track_id)
     if plan.track_artwork_id is not None:
         await fill_track_artwork(
             connection, track_id=track_id, artwork_id=plan.track_artwork_id
         )
-    await record_search_result_reused(
-        connection,
-        user_id=user_id,
-        session_id=session_id,
-        track_id=track_id,
-        video_id=plan.video_id,
-    )
+    await audit_reused(track_id)
     return MaterializationResult(track_id=track_id, kind="reused")
 
 

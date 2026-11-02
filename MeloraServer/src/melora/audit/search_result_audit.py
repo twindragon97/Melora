@@ -22,6 +22,7 @@ from melora.audit import store
 from melora.audit.actor_snapshot import load_audit_actor
 from melora.audit.entry import (
     AuditAction,
+    AuditActor,
     AuditEntry,
     AuditOutcome,
     AuditResource,
@@ -173,6 +174,42 @@ async def _record(
             action=action,
             outcome=AuditOutcome.SUCCEEDED,
             actor=actor,
+            resource=AuditResource(AuditResourceType.TRACK, track_id),
+            change_summary=ChangeSummary.search_result(VideoId(video_id)),
+        ),
+    )
+
+
+async def record_mix_candidate_created(
+    connection: AsyncConnection, *, track_id: UUID, video_id: str
+) -> None:
+    """Alta desde el generador de mixes, con actor de sistema (ADR-0036 punto 15)."""
+    await _record_mix_candidate(
+        connection, AuditAction.CATALOG_MIX_CANDIDATE_CREATED, track_id, video_id
+    )
+
+
+async def record_mix_candidate_reused(
+    connection: AsyncConnection, *, track_id: UUID, video_id: str
+) -> None:
+    """El `video_id` del candidato ya tenía pista: se reutiliza, también como sistema."""
+    await _record_mix_candidate(
+        connection, AuditAction.CATALOG_MIX_CANDIDATE_REUSED, track_id, video_id
+    )
+
+
+async def _record_mix_candidate(
+    connection: AsyncConnection, action: AuditAction, track_id: UUID, video_id: str
+) -> None:
+    # Acciones propias y no las de búsqueda: esas cuentan para el tope diario de
+    # un usuario y esto no es un clic suyo. Con actor de sistema `actor_user_id`
+    # es NULL, así que además no cuenta para el tope de nadie.
+    await store.record(
+        connection,
+        AuditEntry(
+            action=action,
+            outcome=AuditOutcome.SUCCEEDED,
+            actor=AuditActor.system(),
             resource=AuditResource(AuditResourceType.TRACK, track_id),
             change_summary=ChangeSummary.search_result(VideoId(video_id)),
         ),
