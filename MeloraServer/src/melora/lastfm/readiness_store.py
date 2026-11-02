@@ -21,16 +21,15 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from melora.catalog.normalization import normalize_name
-from melora.lastfm.personalization_notify import notify_status_changed
 from melora.lastfm.readiness_inputs import (
     SweepFacts,
     initial_sweep_done,
     merge_artist_counts,
     next_eval_at,
-    published_pair_changed,
     union_explicit,
 )
 from melora.lastfm.readiness_policy import ReadinessConfig, ReadinessInputs, ReadinessResult, evaluate_readiness
+from melora.lastfm.readiness_publish import has_published_mix, publish_state
 
 logger = logging.getLogger(__name__)
 
@@ -102,8 +101,8 @@ _TOUCH_SEEDS = text(
     "WHERE artist_key = ANY(:keys) AND last_used_at < date_trunc('day', CAST(:now AS timestamptz))"
 )
 _WRITE_READINESS = text(
-    "UPDATE personalization_readiness SET engine_state = :engine_state, published_state = :published_state, "
-    "reason_code = :reason_code, coverage = :coverage, dimensions = CAST(:dimensions AS jsonb), "
+    "UPDATE personalization_readiness SET engine_state = :engine_state, "
+    "coverage = :coverage, dimensions = CAST(:dimensions AS jsonb), "
     "below_threshold_evals = :below_evals, "
     "initial_sweep_done_at = COALESCE(initial_sweep_done_at, CASE WHEN :sweep_done THEN CAST(:now AS timestamptz) END), "
     "evaluated_at = :now, next_eval_at = :next_eval_at WHERE user_id = :user_id"
@@ -159,9 +158,7 @@ class PostgresReadinessEvaluator:
                 await self._sweep_facts(connection, user_id, seeds, stalled_seeds)
             )
             await self._write(connection, user_id, now, result, seeds, sweep_done)
-            published = (result.published_state, result.reason_code)
-            if published_pair_changed((row["published_state"], row["reason_code"]), published):
-                await notify_status_changed(connection, user_id, *published)
+            await publish_state(connection, user_id)  # DM-22: el único camino que escribe y avisa
         logger.info(
             "readiness.evaluated user=%s engine=%s published=%s reason=%s artists=%d seeds=%d",
             user_id,
@@ -259,6 +256,7 @@ class PostgresReadinessEvaluator:
             distinct_seed_artists=len(seeds.keys),
             previous_engine_state=None if readiness_row["evaluated_at"] is None else readiness_row["engine_state"],
             previous_below_threshold_evals=readiness_row["below_threshold_evals"],
+            has_published_mix=await has_published_mix(connection, user_id),
         )
 
     async def _write(
@@ -282,8 +280,6 @@ class PostgresReadinessEvaluator:
             {
                 "user_id": user_id,
                 "engine_state": result.engine_state,
-                "published_state": result.published_state,
-                "reason_code": result.reason_code,
                 "coverage": result.coverage,
                 "dimensions": json.dumps(dimensions),
                 "below_evals": result.below_threshold_evals,

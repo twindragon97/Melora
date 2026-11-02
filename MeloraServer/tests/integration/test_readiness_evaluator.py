@@ -19,9 +19,10 @@ from sqlalchemy.pool import NullPool
 
 from melora.catalog.normalization import normalize_name, normalize_title
 from melora.data.migrate import apply_migrations
-from melora.lastfm import readiness_store
+from melora.lastfm import readiness_publish
 from melora.lastfm.personalization_notify import PERSONALIZATION_CHANNEL
 from melora.lastfm.readiness_policy import ReadinessConfig
+from melora.lastfm.readiness_publish import publish_state
 from melora.lastfm.readiness_store import PostgresReadinessEvaluator
 from melora.lastfm.signal_store import LinkGuard
 from melora.platform.config import Settings
@@ -432,10 +433,71 @@ async def test_sin_senales_de_lastfm_es_insufficient_aunque_haya_muchos_likes_y_
     assert "lastfm_signal" not in (await e.dims(g))["failed_prerequisites"]
 
 
-# 6. `ready` nunca se publica ----------------------------------------------------------------------------
+# 6. `ready` sólo con un mix publicado (DM-22) -------------------------------------------------------------
 
 
-async def test_motor_ready_publica_warming_initial_generation_pending_y_nunca_ready(e: E) -> None:
+async def _seed_mix(e: E, guard: LinkGuard, *, generation: int = 1, with_item: bool = True) -> uuid.UUID:
+    mix_id = uuid.uuid4()
+    await e.x(
+        "INSERT INTO mix (id, user_id, kind, slot, current_generation, generated_at, is_filling, next_due_at) "
+        "VALUES (:id, :u, 'discovery', 0, :g, now(), false, now())",
+        id=mix_id,
+        u=guard.user_id,
+        g=generation,
+    )
+    if with_item:
+        track_id = await e.track(await e.artist(e.name("MixArtist")), e.name("MixTrack"))
+        await e.x(
+            "INSERT INTO mix_item (mix_id, generation, position, track_id) VALUES (:m, :g, 0, :t)",
+            m=mix_id,
+            g=generation,
+            t=track_id,
+        )
+    return mix_id
+
+
+async def test_motor_ready_con_mix_publica_ready_avisa_y_al_borrar_el_mix_vuelve_a_warming(e: E) -> None:
+    g = await e.rdy()
+    await e.full_account(g)
+    await e.ev.evaluate(g.user_id, NOW)
+    row = await e.row(g)
+    assert (row["published_state"], row["reason_code"]) == ("warming", "initial_generation_pending")
+
+    await _seed_mix(e, g)
+    async with e.listening() as received:
+        await e.ev.evaluate(g.user_id, NOW)
+        assert await e.notes(received, g) == [{"user_id": str(g.user_id), "state": "ready", "reason_code": "ready"}]
+    row = await e.row(g)
+    assert (row["engine_state"], row["published_state"], row["reason_code"]) == ("ready", "ready", "ready")
+
+    await e.x("DELETE FROM mix WHERE user_id = :u", u=g.user_id)
+    await e.ev.evaluate(g.user_id, NOW)
+    row = await e.row(g)
+    assert (row["published_state"], row["reason_code"]) == ("warming", "initial_generation_pending")
+
+
+async def test_un_mix_sin_items_en_su_generacion_actual_no_cuenta_como_publicado(e: E) -> None:
+    g = await e.rdy()
+    await e.full_account(g)
+    await _seed_mix(e, g, generation=0, with_item=False)
+    await e.ev.evaluate(g.user_id, NOW)
+    row = await e.row(g)
+    assert (row["published_state"], row["reason_code"]) == ("warming", "initial_generation_pending")
+
+
+async def test_publish_state_directo_solo_escribe_y_avisa_si_cambia(e: E) -> None:
+    g = await e.rdy(engine="ready")
+    await _seed_mix(e, g)
+    async with e.listening() as received:
+        async with e.worker.begin() as connection:
+            assert await publish_state(connection, g.user_id) == ("ready", "ready")
+        async with e.worker.begin() as connection:
+            assert await publish_state(connection, g.user_id) is None
+        assert await e.notes(received, g) == [{"user_id": str(g.user_id), "state": "ready", "reason_code": "ready"}]
+    assert (await e.row(g))["published_state"] == "ready"
+
+
+async def test_motor_ready_sin_mix_publica_warming_initial_generation_pending_y_nunca_ready(e: E) -> None:
     g = await e.rdy()
     await e.full_account(g)
 
@@ -448,7 +510,7 @@ async def test_motor_ready_publica_warming_initial_generation_pending_y_nunca_re
         "warming",
         "initial_generation_pending",
     )
-    assert await e.q("SELECT 1 FROM personalization_readiness WHERE published_state = 'ready'") == []
+    assert row["published_state"] != "ready", "sin mix publicado nunca es ready"
     check = await e.q(
         "SELECT pg_get_constraintdef(oid) AS definition FROM pg_constraint "
         "WHERE conname = 'ck_personalization_readiness_reason_code'"
@@ -503,13 +565,13 @@ async def test_dos_evaluaciones_simultaneas_se_serializan_y_solo_una_avisa(e: E)
 async def test_el_notify_no_sale_si_la_transaccion_se_revierte(e: E, monkeypatch: pytest.MonkeyPatch) -> None:
     g = await e.rdy()
     await e.full_account(g)
-    real = readiness_store.notify_status_changed
+    real = readiness_publish.notify_status_changed
 
     async def notify_then_fail(*args, **kwargs) -> None:
         await real(*args, **kwargs)
         raise RuntimeError("boom")
 
-    monkeypatch.setattr(readiness_store, "notify_status_changed", notify_then_fail)
+    monkeypatch.setattr(readiness_publish, "notify_status_changed", notify_then_fail)
     before = await e.row(g)
     async with e.listening() as received:
         with pytest.raises(RuntimeError):

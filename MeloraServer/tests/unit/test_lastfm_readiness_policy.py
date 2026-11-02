@@ -45,7 +45,7 @@ def _dimension(result, name):
     return next(d for d in result.dimensions if d.name == name)
 
 
-# --- publicación: DM-2, DM-3 -------------------------------------------------------------------
+# --- publicación: DM-22 (retira DM-2 y DM-3) -------------------------------------------------------------------
 
 
 def test_ready_engine_is_published_as_warming_initial_generation_pending():
@@ -58,13 +58,34 @@ def test_ready_engine_is_published_as_warming_initial_generation_pending():
     assert result.coverage == 100
 
 
-def test_ready_is_never_published_for_any_engine_state_or_input_grid():
-    assert {publish(state)[0] for state in (INSUFFICIENT, WARMING, READY)} == {INSUFFICIENT, WARMING}
+@pytest.mark.parametrize(
+    ("engine_state", "has_mix", "expected"),
+    [
+        (INSUFFICIENT, False, (INSUFFICIENT, "insufficient_signals")),
+        (INSUFFICIENT, True, (INSUFFICIENT, "insufficient_signals")),
+        (WARMING, False, (WARMING, "warming")),
+        (WARMING, True, (WARMING, "warming")),
+        (READY, False, (WARMING, "initial_generation_pending")),
+        (READY, True, (READY, "ready")),
+    ],
+)
+def test_publish_table_dm22(engine_state, has_mix, expected):
+    assert publish(engine_state, has_mix) == expected
+
+
+def test_ready_is_never_published_without_a_published_mix_for_any_input_grid():
     for linked, signal, history, previous in product((True, False), (True, False), (True, False), (None, INSUFFICIENT, WARMING, READY)):
         result = evaluate_readiness(
             _strong(is_linked=linked, has_lastfm_signal=signal, use_listening_history=history, previous_engine_state=previous)
         )
         assert result.published_state != READY
+
+
+def test_ready_is_published_only_when_linked_engine_ready_and_mix_published():
+    result = evaluate_readiness(_strong(has_published_mix=True))
+    assert (result.engine_state, result.published_state, result.reason_code) == (READY, READY, "ready")
+    unlinked = evaluate_readiness(_strong(is_linked=False, has_published_mix=True))
+    assert (unlinked.published_state, unlinked.reason_code) == (INSUFFICIENT, "not_linked")
 
 
 def test_not_linked_is_insufficient_not_linked():
@@ -82,7 +103,8 @@ def test_published_reason_codes_exist_in_migration_tuple():
     for node in tree.body:
         if isinstance(node, ast.Assign) and getattr(node.targets[0], "id", "") == "_PERSONALIZATION_REASONS":
             reasons = ast.literal_eval(node.value)
-    produced = {publish(state)[1] for state in (INSUFFICIENT, WARMING, READY)} | {"not_linked"}
+    produced = {publish(state, has_mix)[1] for state in (INSUFFICIENT, WARMING, READY) for has_mix in (False, True)}
+    produced |= {"not_linked"}
     assert produced <= set(reasons)
 
 

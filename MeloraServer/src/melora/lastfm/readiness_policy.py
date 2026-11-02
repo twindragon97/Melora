@@ -90,6 +90,8 @@ class ReadinessInputs:
     #: Estado previo del motor y evaluaciones seguidas por debajo. `None` = primera evaluación.
     previous_engine_state: str | None = None
     previous_below_threshold_evals: int = 0
+    #: DM-22: sólo con un mix publicado el motor `ready` se publica como `ready`.
+    has_published_mix: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -130,13 +132,15 @@ def evaluate_readiness(inputs: ReadinessInputs, config: ReadinessConfig = Readin
     engine_state, below_evals = _apply_hysteresis(
         raw_state, held_state, inputs.previous_engine_state, inputs.previous_below_threshold_evals, config
     )
-    published_state, reason_code = publish(engine_state)
+    published_state, reason_code = publish(engine_state, inputs.has_published_mix)
     return ReadinessResult(engine_state, published_state, reason_code, coverage, dimensions, below_evals, failed)
 
 
-def publish(engine_state: str) -> tuple[str, str]:
-    """DM-2 y DM-3: `ready` nunca sale. M23b cambia sólo la rama `READY` (a `initial_generation_pending`)."""
+def publish(engine_state: str, has_published_mix: bool) -> tuple[str, str]:
+    """DM-22 (retira DM-2 y DM-3): `ready` sale sólo con un mix publicado; sin él, `warming` pendiente."""
     if engine_state == READY:
+        if has_published_mix:
+            return READY, "ready"
         return WARMING, "initial_generation_pending"
     if engine_state == WARMING:
         return WARMING, "warming"
