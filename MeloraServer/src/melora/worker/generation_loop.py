@@ -24,6 +24,7 @@ from melora.personalization.generation_snapshot_store import PostgresGenerationS
 from melora.personalization.generation_state_store import PostgresGenerationStateStore
 from melora.personalization.generation_turn import GenerationTurnRunner
 from melora.personalization.mix_publisher_store import PostgresMixPublisherStore
+from melora.personalization.recommendation_store import PostgresRecommendationStore
 from melora.personalization.profile_store import PostgresProfileStore
 from melora.personalization.ytm_budget_store import PostgresYtmBudgetStore
 from melora.platform.config import load_matching_settings
@@ -65,6 +66,7 @@ def build_generation_loop_parts(
         resolve=resolve,
         jitter=random.random,
         tag_store=PostgresTagCacheStore(engine),
+        recommendation_store=PostgresRecommendationStore(engine),
     )
     return runner, state_store
 

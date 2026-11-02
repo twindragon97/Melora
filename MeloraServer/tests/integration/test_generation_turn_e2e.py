@@ -29,6 +29,7 @@ from melora.personalization.generation_state_store import PostgresGenerationStat
 from melora.personalization.generation_turn import GenerationTurnRunner
 from melora.personalization.mix_publisher_store import PostgresMixPublisherStore
 from melora.personalization.profile_store import PostgresProfileStore
+from melora.personalization.recommendation_store import PostgresRecommendationStore
 from melora.personalization.ytm_budget_store import PostgresYtmBudgetStore
 from melora.providers.catalog import SongDetails
 from melora.providers.lastfm_signal_parsers import TagTopTrackRow
@@ -93,7 +94,9 @@ async def _clean(e: E, monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[None]: 
     await e.x(_RESTORE_BUDGET)
 
 
-def _runner(e: E, provider: _Provider, *, resolve_wrapper: Any = None) -> GenerationTurnRunner:  # noqa: F811
+def _runner(  # noqa: F811
+    e: E, provider: _Provider, *, resolve_wrapper: Any = None, with_recommendations: bool = False
+) -> GenerationTurnRunner:
     engine = e.worker
     memory_store = PostgresCandidateMemoryStore(engine)
     resolve: Any = functools.partial(
@@ -116,6 +119,7 @@ def _runner(e: E, provider: _Provider, *, resolve_wrapper: Any = None) -> Genera
         resolve=resolve,
         jitter=lambda: 0.0,
         tag_store=PostgresTagCacheStore(engine),
+        recommendation_store=PostgresRecommendationStore(engine) if with_recommendations else None,
     )
 
 
@@ -312,6 +316,26 @@ async def test_cuenta_corta_publica_a_doce_con_el_relleno_y_no_pasa_de_doce(e: E
     # Daily y Discovery se rellenan (Deep Cuts no, y con 4 pistas no llega a publicarse); ninguno pasa de 12.
     assert sizes and set(sizes) == {12}, sizes
     assert {mix["kind"] for mix in await _mixes(e, guard)} <= {"daily", "discovery"}
+
+
+async def test_tras_publicar_un_daily_hay_quick_picks_guardadas_de_pistas_del_catalogo(e: E) -> None:  # noqa: F811
+    guard = await _seed_user(e)
+    runner = _runner(e, _Provider(), with_recommendations=True)
+
+    await _until_mix(e, runner, guard)
+
+    assert any(mix["kind"] == "daily" for mix in await _mixes(e, guard))
+    picks = [
+        row["track_id"]
+        for row in await e.q(
+            "SELECT track_id FROM recommendation_item WHERE user_id = :u AND surface = 'quick_picks' ORDER BY position",
+            u=guard.user_id,
+        )
+    ]
+    assert 4 <= len(picks) <= 10
+    assert len(set(picks)) == len(picks)
+    in_catalog = await e.q("SELECT id FROM track WHERE id = ANY(:ids)", ids=picks)
+    assert {r["id"] for r in in_catalog} == set(picks)
 
 
 async def test_sin_demanda_no_se_reclama_a_nadie(e: E) -> None:  # noqa: F811

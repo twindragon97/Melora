@@ -30,12 +30,13 @@ from datetime import UTC, datetime
 from typing import Protocol
 
 from melora.lastfm.signal_store import LinkGuard
-from melora.personalization.batch_plan import MixRef, PlannedMix, plan_batch
+from melora.personalization.batch_plan import DAILY, MixRef, PlannedMix, plan_batch
 from melora.personalization.candidate_memory import DurationState, MemoryHit, NoDuration
 from melora.personalization.candidate_resolver import CandidateOutcome, CandidateOutcomeKind, MixCandidate
 from melora.personalization.generation_snapshot_store import GenerationSnapshot
 from melora.personalization.generation_state_store import DEMAND_NONE, MIX_TURN_INTERVAL, GenerationState
 from melora.personalization.profile import Profile, TrackKey
+from melora.personalization.quick_picks import select_quick_picks
 from melora.personalization.tag_fill_plan import add_tag_fill
 from melora.personalization.turn_logic import (
     OP_INITIAL,
@@ -50,6 +51,7 @@ from melora.personalization.turn_logic import (
     next_to_resolve,
     publish_actions,
     should_stop,
+    track_id_of,
 )
 from melora.personalization.turn_queue import candidate_queue
 
@@ -167,9 +169,11 @@ class GenerationTurnRunner:
         resolve: Resolver,
         jitter: Callable[[], float],
         tag_store=None,
+        recommendation_store=None,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
     ) -> None:
         self._tag_store = tag_store
+        self._recommendation_store = recommendation_store
         self._state_store = state_store
         self._profile_store = profile_store
         self._snapshot_store = snapshot_store
@@ -234,9 +238,12 @@ class GenerationTurnRunner:
 
         tracks_by_mix = assemble_mix_tracks(planned, memory, catalog, resolved)
         actions = publish_actions(planned, tracks_by_mix, snapshot.progress, state.demand)
-        if not await self._publish(guard, actions):
+        link_held, published_daily = await self._publish(guard, actions)
+        if not link_held:
             logger.warning("generation turn aborted: link changed user=%s", user_id)
             return TurnEnd(OUTCOME_NO_CANDIDATES, False, state.demand, state.needs_tag_fill, None, ())
+        if published_daily:
+            await self._renew_quick_picks(guard, inputs, resolved, actions)
         end = decide_turn_end(
             planned,
             tracks_by_mix,
@@ -288,8 +295,44 @@ class GenerationTurnRunner:
             if stop is not None:
                 return resolved, stop
 
-    async def _publish(self, guard: LinkGuard, actions: tuple[PublishAction, ...]) -> bool:
-        """Publica en orden; `False` en cuanto una operación no deja rastro (guarda cambiada), sin seguir."""
+    async def _renew_quick_picks(
+        self,
+        guard: LinkGuard,
+        inputs: TurnInputs,
+        resolved: Mapping[TrackKey, uuid.UUID],
+        actions: tuple[PublishAction, ...],
+    ) -> None:
+        """Recalcula las Quick picks al terminar un turno que publicó algún Daily (§3.8). Sin resoluciones nuevas."""
+        if self._recommendation_store is None:
+            return
+        planned_daily = [
+            (*mix.candidates, *mix.fill_candidates) for mix in inputs.planned if mix.ref[0] == DAILY
+        ]
+        track_ids: dict[TrackKey, uuid.UUID] = {}
+        for key in dict.fromkeys(key for queue in planned_daily for key in queue):
+            track_id = track_id_of(key, inputs.memory, inputs.catalog, resolved)
+            if track_id is not None:
+                track_ids[key] = track_id
+        published = {track_id for action in actions for track_id in action.track_ids}
+        published.update(
+            track_ids[key] for keys in inputs.snapshot.published_tracks.values() for key in keys if key in track_ids
+        )
+        store = self._recommendation_store
+        picks = select_quick_picks(
+            planned_daily,
+            track_ids,
+            await store.tracks_with_audio(set(track_ids.values())),
+            published,
+            await store.previous_quick_picks(guard.user_id),
+        )
+        await store.save_quick_picks(guard, picks)
+
+    async def _publish(self, guard: LinkGuard, actions: tuple[PublishAction, ...]) -> tuple[bool, bool]:
+        """Publica en orden. Devuelve `(guarda_vigente, publicó_algún_daily)`.
+
+        La primera es `False` en cuanto una operación no deja rastro (guarda cambiada), y entonces no se sigue.
+        """
+        published_daily = False
         for action in actions:
             if action.op == OP_INITIAL:
                 result = await self._publisher.publish_initial(
@@ -302,5 +345,6 @@ class GenerationTurnRunner:
             else:
                 result = await self._publisher.append(guard, action.ref, action.track_ids)
             if not result.published and result.mix_id is None:
-                return False
-        return True
+                return False, published_daily
+            published_daily = published_daily or (result.published and action.ref[0] == DAILY)
+        return True, published_daily

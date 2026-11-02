@@ -96,21 +96,21 @@ def assemble_mix_tracks(
         for key in mix.candidates:
             if len(track_ids) >= MIX_TARGET_ITEMS:
                 break
-            track_id = _track_id_of(key, memory, catalog_hits, resolved_this_turn)
+            track_id = track_id_of(key, memory, catalog_hits, resolved_this_turn)
             if track_id is not None and track_id not in track_ids:
                 track_ids.append(track_id)
         # DM-57: el relleno va después y sólo mientras el mix no llegue a `TAG_FILL_UP_TO` en total.
         for key in mix.fill_candidates:
             if len(track_ids) >= TAG_FILL_UP_TO:
                 break
-            track_id = _track_id_of(key, memory, catalog_hits, resolved_this_turn)
+            track_id = track_id_of(key, memory, catalog_hits, resolved_this_turn)
             if track_id is not None and track_id not in track_ids:
                 track_ids.append(track_id)
         result[mix.ref] = tuple(track_ids)
     return result
 
 
-def _track_id_of(
+def track_id_of(
     key: TrackKey,
     memory: Mapping[TrackKey, MemoryHit],
     catalog_hits: Mapping[TrackKey, uuid.UUID],
