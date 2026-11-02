@@ -26,7 +26,7 @@ from melora.lastfm.artist_graph_store import PostgresArtistGraphStore
 from melora.lastfm.signal_store import LinkGuard
 from melora.platform.config import Settings
 from melora.providers.lastfm_client import LastFmClient
-from melora.providers.lastfm_signal_parsers import SimilarArtistRow, TagRow
+from melora.providers.lastfm_signal_parsers import ArtistTopTrackRow, SimilarArtistRow, TagRow
 from melora.worker.signal_reader import SignalReader
 from tests.integration.pacer_support import PacerClock, make_pacer
 from tests.integration.test_signal_turns import (
@@ -689,3 +689,99 @@ async def test_el_turno_respeta_el_presupuesto_total_y_las_senales_del_usuario_v
     assert all(m.startswith("user.") for m in methods[:2])
     assert methods[2] == "artist.getSimilar"
     assert g.requests[2]["artist"] == keys[0]
+
+
+# 6. Canciones más escuchadas por artista (M23b S3) y la guarda DM-31 --------------------------------
+
+
+def top_rows(*pairs: tuple[str, str, int]) -> list[ArtistTopTrackRow]:
+    return [ArtistTopTrackRow(title, title_key, rank) for title, title_key, rank in pairs]
+
+
+async def top_tracks_of(g: GraphHarness, key: str) -> dict[str, tuple[str, int]]:
+    rows = await g.q("SELECT title_key, title, rank FROM lastfm_artist_top_track WHERE artist_key = :k", k=key)
+    return {r["title_key"]: (r["title"], r["rank"]) for r in rows}
+
+
+async def test_dm31_movido_a_otra_clave_guarda_unknown_sin_filas_ni_nombre_ajeno(g: GraphHarness) -> None:
+    seed = normalize_name(g.key("led zepelin"))
+    await g.seed_user([seed])
+    g.corrected = "Led Zeppelin Otro"
+    assert normalize_name(g.corrected) != seed
+
+    assert await g.reader().run_turn() is True
+
+    assert len(g.artist_calls()) == len(GRAPH_KINDS), "se piden los tres tipos"
+    row = await g.cache(seed)
+    for kind in GRAPH_KINDS:
+        assert row[f"{kind}_status"] == "unknown", kind
+        assert row[f"{kind}_next_due_at"] == NOW + timedelta(days=7), kind
+    assert row["artist_name"] != g.corrected and row["artist_name"] == seed
+    assert await g.similar(seed) == {} and await g.tags(seed) == {} and await top_tracks_of(g, seed) == {}
+
+
+async def test_top_tracks_ok_escribe_filas_y_deduplica_por_title_key_con_el_menor_rank(g: GraphHarness) -> None:
+    guard = await g.user()
+    key = g.key("tt-ok")
+    rows = top_rows(("Song", "song", 5), ("SONG", "song", 2), ("Other", "other", 3), ("Song!", "song", 9))
+    assert await record(g, guard, key, "top_tracks", "ok", rows, queried_name="Bueno")
+
+    assert await top_tracks_of(g, key) == {"song": ("SONG", 2), "other": ("Other", 3)}
+    row = await g.cache(key)
+    assert row["top_tracks_status"] == "ok" and row["top_tracks_next_due_at"] == NOW + timedelta(days=30)
+    assert row["similar_status"] is None and row["tags_status"] is None
+
+
+@pytest.mark.parametrize("vacio", ["empty", "unknown"])
+async def test_top_tracks_un_vacio_sobre_ok_conserva_a_24h_y_el_segundo_borra(g: GraphHarness, vacio: str) -> None:
+    guard = await g.user()
+    key = g.key("tt-vacio")
+    await record(g, guard, key, "top_tracks", "ok", top_rows(("A", "a", 1), ("B", "b", 2)))
+
+    await record(g, guard, key, "top_tracks", vacio, [])
+    assert set(await top_tracks_of(g, key)) == {"a", "b"}, "el primer vacío conserva"
+    row = await g.cache(key)
+    assert row["top_tracks_next_due_at"] == NOW + timedelta(hours=24)
+
+    await record(g, guard, key, "top_tracks", vacio, [])
+    assert await top_tracks_of(g, key) == {}, "el segundo vacío borra"
+    assert (await g.cache(key))["top_tracks_next_due_at"] == NOW + timedelta(days=7)
+
+
+async def test_cf10_con_solo_top_tracks_ok_un_vacio_de_otro_tipo_no_pisa_el_nombre(g: GraphHarness) -> None:
+    guard = await g.user()
+    key = g.key("tt-cf10")
+    await record(g, guard, key, "top_tracks", "ok", top_rows(("A", "a", 1)), queried_name="Bueno")
+    work = GraphWork(GraphSeed(key, "Variante"), "similar")
+    assert await g.graph.record(
+        guard, work, "unknown", [], queried_name=None, next_due_at=NOW + timedelta(days=7),
+        retry_due_at=NOW + timedelta(hours=24),
+    )
+    row = await g.cache(key)
+    assert row["artist_name"] == "Bueno"
+    assert row["similar_status"] == "unknown" and row["top_tracks_status"] == "ok"
+
+
+@pytest.mark.parametrize("top_tracks_due", [None, NOW - timedelta(seconds=1)])
+async def test_con_similar_y_tags_vigentes_top_tracks_pendiente_reclama_turno_y_pide_solo_eso(
+    g: GraphHarness, top_tracks_due: datetime | None
+) -> None:
+    seed = g.key("tt-turno")
+    guard = await g.seed_user([seed])
+    await g.put_cache(seed, top_tracks_due=FAR)
+    assert await claim_agrees(g, guard) is False
+
+    await g.put_cache(seed, top_tracks_due=top_tracks_due)
+    assert await g.reader().run_turn() is True
+    assert [p["method"] for p in g.artist_calls()] == ["artist.getTopTracks"]
+    assert set(await top_tracks_of(g, seed)) == {"song one", "song two"}
+
+
+async def test_borrar_la_fila_de_cache_borra_sus_top_tracks_en_cascada(g: GraphHarness) -> None:
+    guard = await g.user()
+    key = g.key("tt-cascada")
+    await record(g, guard, key, "top_tracks", "ok", top_rows(("A", "a", 1), ("B", "b", 2)))
+    assert len(await top_tracks_of(g, key)) == 2
+
+    await g.x("DELETE FROM lastfm_artist_cache WHERE artist_key = :k", k=key)
+    assert await top_tracks_of(g, key) == {}
