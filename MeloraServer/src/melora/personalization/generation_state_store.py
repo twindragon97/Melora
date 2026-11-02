@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 from sqlalchemy import text
-from sqlalchemy.ext.asyncio import AsyncEngine
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 #: DM-27: separación entre turnos de un mismo usuario; también el arrendamiento que deja `claim_next`.
 MIX_TURN_INTERVAL = timedelta(minutes=5)
@@ -53,6 +53,16 @@ _REQUEST_INITIAL = text(
     "ON CONFLICT (user_id) DO UPDATE SET demand = 'initial', not_before = EXCLUDED.not_before "
     "WHERE mix_generation_state.demand = 'none'"
 )
+# Barrido de arranque: quien ya era `ready` antes de que existiera esta tabla (o cuyo cruce no dejó fila) no tiene
+# demanda. Mismo reparto al azar que `_REQUEST_INITIAL`; `random()` se evalúa por fila.
+_BOOTSTRAP_MISSING = text(
+    "INSERT INTO mix_generation_state (user_id, demand, not_before) "
+    "SELECT r.user_id, 'initial', now() + random() * make_interval(secs => CAST(:jitter_seconds AS double precision)) "
+    "FROM personalization_readiness r "
+    "JOIN lastfm_link l ON l.user_id = r.user_id AND l.status = 'linked' "
+    "WHERE r.engine_state = 'ready' "
+    "ON CONFLICT (user_id) DO NOTHING"
+)
 _RECORD_TURN = text(
     "UPDATE mix_generation_state SET last_turn_at = now(), last_outcome = :outcome, "
     "cycle_turns = CASE WHEN :demand_after = 'none' THEN 0 "
@@ -85,6 +95,13 @@ class GenerationState:
     needs_tag_fill: bool
 
 
+async def request_initial_on(
+    connection: AsyncConnection, user_id: uuid.UUID, jitter: timedelta = INITIAL_GENERATION_JITTER
+) -> None:
+    """`request_initial` dentro de la transacción de quien llama (el evaluador, al cruzar a `ready`)."""
+    await connection.execute(_REQUEST_INITIAL, {"user_id": user_id, "jitter_seconds": jitter.total_seconds()})
+
+
 class PostgresGenerationStateStore:
     def __init__(self, engine: AsyncEngine) -> None:
         self._engine = engine
@@ -112,7 +129,13 @@ class PostgresGenerationStateStore:
     async def request_initial(self, user_id: uuid.UUID, jitter: timedelta = INITIAL_GENERATION_JITTER) -> None:
         """Cruce a `ready` (DM-42): pide la generación inicial si no había demanda; no pisa una demanda en curso."""
         async with self._engine.begin() as connection:
-            await connection.execute(_REQUEST_INITIAL, {"user_id": user_id, "jitter_seconds": jitter.total_seconds()})
+            await request_initial_on(connection, user_id, jitter)
+
+    async def bootstrap_missing_states(self, jitter: timedelta = INITIAL_GENERATION_JITTER) -> int:
+        """Pide la generación inicial de quien está `ready` y vinculado y aún no tiene fila; devuelve cuántos."""
+        async with self._engine.begin() as connection:
+            result = await connection.execute(_BOOTSTRAP_MISSING, {"jitter_seconds": jitter.total_seconds()})
+        return result.rowcount
 
     async def record_turn(
         self,

@@ -21,6 +21,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from melora.catalog.normalization import normalize_name
+from melora.personalization.generation_state_store import request_initial_on
 from melora.lastfm.readiness_inputs import (
     SweepFacts,
     initial_sweep_done,
@@ -158,6 +159,8 @@ class PostgresReadinessEvaluator:
                 await self._sweep_facts(connection, user_id, seeds, stalled_seeds)
             )
             await self._write(connection, user_id, now, result, seeds, sweep_done)
+            if result.engine_state == "ready" and row["engine_state"] != "ready":
+                await request_initial_on(connection, user_id)  # DM-42: cruzar a `ready` deja la demanda inicial
             await publish_state(connection, user_id)  # DM-22: el único camino que escribe y avisa
         logger.info(
             "readiness.evaluated user=%s engine=%s published=%s reason=%s artists=%d seeds=%d",

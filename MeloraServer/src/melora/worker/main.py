@@ -75,6 +75,7 @@ from melora.platform.errors import DatabaseUnavailableError, SchemaMismatchError
 from melora.platform.keyring import lazy_keyring
 from melora.providers.lastfm_client import LastFmClient, build_lastfm_http_client
 from melora.providers.musicbrainz import MusicBrainzAdapter
+from melora.worker.generation_loop import build_generation_loop_parts, run_generation_loop
 from melora.worker.lastfm_link_poll import LinkPoller, run_link_poll_loop
 from melora.worker.scrobble_purge import ScrobblePurger, run_scrobble_purge_loop
 from melora.worker.scrobble_sender import ScrobbleSender, run_scrobble_sender_loop
@@ -337,9 +338,16 @@ async def run(settings: Settings) -> None:
     lastfm_poll_loops = _lastfm_poll_loops(
         engine, stop_event, lastfm_http_client, lastfm_shutdown_hooks, lastfm_gate
     )
+    generation_runner, generation_state_store = build_generation_loop_parts(engine)
     try:
         await asyncio.gather(
             *lastfm_poll_loops,
+            run_generation_loop(
+                stop_event,
+                run_turn=generation_runner.run_once,
+                bootstrap=generation_state_store.bootstrap_missing_states,
+                promote=generation_state_store.promote_due_regenerations,
+            ),
             run_idle_loop(
                 stop_event,
                 heartbeat_interval_seconds=settings.worker_heartbeat_interval_seconds,

@@ -213,3 +213,24 @@ async def test_request_initial_crea_con_jitter_acotado_y_no_pisa_una_demanda_en_
     idle = await candidate(e, demand="none", not_before=None)
     await store.request_initial(idle, timedelta(0))
     assert (await state(e, idle))["demand"] == "initial"
+
+
+async def test_bootstrap_crea_fila_solo_para_ready_vinculado_sin_fila(e: E) -> None:
+    await only_mine(e)
+    store = PostgresGenerationStateStore(e.worker)
+    ready = (await e.rdy(engine="ready")).user_id
+    already = (await e.rdy(engine="ready")).user_id
+    await e.x("INSERT INTO mix_generation_state (user_id, demand) VALUES (:u, 'filling')", u=already)
+    not_ready = (await e.rdy(engine="insufficient")).user_id
+    unlinked = (await e.rdy(engine="ready", status="auth_error")).user_id
+
+    created = await store.bootstrap_missing_states(timedelta(minutes=30))
+
+    assert created == 1
+    row = await state(e, ready)
+    now = datetime.now(timezone.utc)
+    assert row["demand"] == "initial" and now - timedelta(minutes=1) <= row["not_before"] <= now + timedelta(minutes=30)
+    assert (await state(e, already))["demand"] == "filling"
+    assert await e.q("SELECT 1 FROM mix_generation_state WHERE user_id = :u", u=not_ready) == []
+    assert await e.q("SELECT 1 FROM mix_generation_state WHERE user_id = :u", u=unlinked) == []
+    assert await store.bootstrap_missing_states() == 0

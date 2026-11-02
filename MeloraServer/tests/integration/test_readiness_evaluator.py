@@ -744,3 +744,20 @@ async def test_cuenta_tipo_owner_sin_forzar(e: E) -> None:
         ),
     )
     assert result is not None
+
+
+async def test_cruzar_a_ready_deja_demanda_initial_una_sola_vez(e: E) -> None:
+    g = await e.rdy()
+    await e.full_account(g)
+    await e.x("DELETE FROM mix_generation_state WHERE user_id = :u", u=g.user_id)
+
+    await e.ev.evaluate(g.user_id, NOW)
+
+    assert (await e.row(g))["engine_state"] == "ready"
+    rows = await e.q("SELECT demand FROM mix_generation_state WHERE user_id = :u", u=g.user_id)
+    assert [r["demand"] for r in rows] == ["initial"]
+
+    await e.x("UPDATE mix_generation_state SET demand = 'none' WHERE user_id = :u", u=g.user_id)
+    await e.ev.evaluate(g.user_id, NOW)  # ya era `ready`: no es un cruce
+    rows = await e.q("SELECT demand FROM mix_generation_state WHERE user_id = :u", u=g.user_id)
+    assert [r["demand"] for r in rows] == ["none"]
