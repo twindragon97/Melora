@@ -3,13 +3,23 @@
 from __future__ import annotations
 
 import asyncio
+import copy
 import logging
 from datetime import timedelta
 
 import pytest
 from sqlalchemy.exc import DataError, OperationalError
 
-from melora.lastfm.artist_graph import SIMILAR, STATUS_EMPTY, STATUS_OK, STATUS_UNKNOWN, TAGS, CachedArtist, GraphSeed
+from melora.lastfm.artist_graph import (
+    SIMILAR,
+    STATUS_EMPTY,
+    STATUS_OK,
+    STATUS_UNKNOWN,
+    TAGS,
+    TOP_TRACKS,
+    CachedArtist,
+    GraphSeed,
+)
 from melora.lastfm.pacer import Priority
 from melora.providers.lastfm_client import LastFmReadError, LastFmReadErrorKind
 from melora.worker.signal_reader import SignalReader
@@ -30,8 +40,16 @@ SIMILAR_BODY = {
     }
 }
 TAGS_BODY = {"toptags": {"tag": [{"name": "rock", "count": "100"}], "@attr": {"artist": "Led Zeppelin"}}}
+TOP_TRACKS_BODY = {
+    "toptracks": {
+        "track": [{"name": "Cancion", "@attr": {"rank": "1"}}, {"name": "Otra", "@attr": {"rank": "2"}}],
+        "@attr": {"artist": "Led Zeppelin"},
+    }
+}
 EMPTY_SIMILAR_BODY = {"similarartists": {"artist": [], "@attr": {"artist": "Led Zeppelin"}}}
-SEEDS = [GraphSeed("a", "Artista A"), GraphSeed("b", "Artista B")]
+#: Las claves son las de `normalize_name` del nombre: si no, la guarda DM-31 vería un artista movido.
+SEEDS = [GraphSeed("a", "a"), GraphSeed("b", "b")]
+ZEPPELIN = GraphSeed("led zeppelin", "led zepelin")
 
 
 class FakeGraph:
@@ -48,7 +66,9 @@ class FakeGraph:
 
     async def cached(self, artist_keys):  # noqa: ANN001, ANN201
         return {
-            key: CachedArtist(row.get(SIMILAR), row.get(TAGS)) for key, row in self.cache.items() if key in artist_keys
+            key: CachedArtist(row.get(SIMILAR), row.get(TAGS), top_tracks_next_due_at=row.get(TOP_TRACKS))
+            for key, row in self.cache.items()
+            if key in artist_keys
         }
 
     async def record(self, guard, work, status, rows, *, queried_name, next_due_at, retry_due_at):  # noqa: ANN001, ANN201
@@ -59,17 +79,28 @@ class FakeGraph:
 
 
 class GraphClient(FakeClient):
-    def __init__(self, pacer, similar=SIMILAR_BODY, tags=TAGS_BODY) -> None:  # noqa: ANN001
+    def __init__(self, pacer, similar=SIMILAR_BODY, tags=TAGS_BODY, top_tracks=TOP_TRACKS_BODY) -> None:  # noqa: ANN001
         super().__init__(pacer)
-        self.similar, self.tags = similar, tags
+        self.similar, self.tags, self.top_tracks = similar, tags, top_tracks
+        #: Si es `None`, `@attr.artist` repite el pedido en mayúsculas (misma clave, otra grafía).
+        self.corrected_artist: str | None = None
 
     def read(self, method, params):  # noqa: ANN001, ANN201
         self.had_permit.append(self._pacer.inside)
         self.calls.append((method, params))
-        body = self.similar if method == "artist.getSimilar" else self.tags
+        bodies = {"artist.getSimilar": self.similar, "artist.getTopTracks": self.top_tracks}
+        body = bodies.get(method, self.tags)
         if isinstance(body, Exception):
             raise body
-        return body
+        return self._with_attr_artist(body, self.corrected_artist or params["artist"].upper())
+
+    @staticmethod
+    def _with_attr_artist(body, artist):  # noqa: ANN001, ANN205
+        """Copia del cuerpo con el `@attr.artist` que Last.fm habría devuelto para esta petición."""
+        copied = copy.deepcopy(body)
+        for container in copied.values():
+            container["@attr"]["artist"] = artist
+        return copied
 
 
 def _graph_reader(due=(), *, graph=None, calls_per_turn=5, pacer=None, client_kwargs=None, jitter=0.0):  # noqa: ANN001, ANN202
@@ -91,16 +122,16 @@ def _run(reader) -> bool:  # noqa: ANN001
 
 
 def test_sin_senales_vencidas_el_turno_lee_el_grafo_de_las_semillas() -> None:
-    reader, graph, client, pacer, _ = _graph_reader()
+    reader, graph, client, pacer, _ = _graph_reader(calls_per_turn=6)
     assert _run(reader) is True
-    assert [m for m, _ in client.calls] == ["artist.getSimilar", "artist.getTopTags"] * 2
-    assert client.calls[0][1] == {"artist": "Artista A", "autocorrect": "1", "limit": "20"}
-    assert pacer.priorities == [Priority.P4] * 4
-    assert client.had_permit == [True] * 4
+    assert [m for m, _ in client.calls] == ["artist.getSimilar", "artist.getTopTags", "artist.getTopTracks"] * 2
+    assert client.calls[0][1] == {"artist": "a", "autocorrect": "1", "limit": "20"}
+    assert pacer.priorities == [Priority.P4] * 6
+    assert client.had_permit == [True] * 6
     assert [(r[0], r[1], r[2]) for r in graph.records] == [
-        ("a", SIMILAR, STATUS_OK), ("a", TAGS, STATUS_OK), ("b", SIMILAR, STATUS_OK), ("b", TAGS, STATUS_OK),
+        (key, kind, STATUS_OK) for key in ("a", "b") for kind in (SIMILAR, TAGS, TOP_TRACKS)
     ]
-    assert graph.records[0][4] == "Led Zeppelin"  # el nombre corregido
+    assert graph.records[0][4] == "A"  # el nombre corregido
     assert graph.records[0][5] == NOW + timedelta(days=30)
 
 
@@ -121,7 +152,8 @@ def test_el_presupuesto_se_agota_sin_leer_el_grafo_si_las_senales_lo_llenan() ->
 
 def test_un_artista_vigente_no_se_vuelve_a_pedir() -> None:
     graph = FakeGraph()
-    graph.cache = {key: {SIMILAR: NOW + timedelta(days=1), TAGS: NOW + timedelta(days=1)} for key in ("a", "b")}
+    due = NOW + timedelta(days=1)
+    graph.cache = {key: {SIMILAR: due, TAGS: due, TOP_TRACKS: due} for key in ("a", "b")}
     reader, _, client, _, _ = _graph_reader(graph=graph)
     assert _run(reader) is False
     assert client.calls == []
@@ -130,7 +162,50 @@ def test_un_artista_vigente_no_se_vuelve_a_pedir() -> None:
 def test_vacio_se_guarda_como_empty_a_7_dias() -> None:
     reader, graph, _, _, _ = _graph_reader(client_kwargs={"similar": EMPTY_SIMILAR_BODY}, calls_per_turn=1)
     _run(reader)
-    assert graph.records == [("a", SIMILAR, STATUS_EMPTY, 0, "Led Zeppelin", NOW + timedelta(days=7))]
+    assert graph.records == [("a", SIMILAR, STATUS_EMPTY, 0, "A", NOW + timedelta(days=7))]
+
+
+def test_top_tracks_se_pide_con_get_top_tracks_y_sus_filas_llegan_al_almacen() -> None:
+    graph = FakeGraph([GraphSeed("a", "a")])
+    graph.cache = {"a": {SIMILAR: NOW + timedelta(days=1), TAGS: NOW + timedelta(days=1)}}
+    reader, _, client, _, _ = _graph_reader(graph=graph, calls_per_turn=1)
+    _run(reader)
+    assert client.calls == [("artist.getTopTracks", {"artist": "a", "autocorrect": "1", "limit": "50"})]
+    assert graph.records == [("a", TOP_TRACKS, STATUS_OK, 2, "A", NOW + timedelta(days=30))]
+
+
+@pytest.mark.parametrize("kind", [SIMILAR, TOP_TRACKS])
+def test_dm31_un_artista_que_autocorrect_mueve_a_otra_clave_se_guarda_unknown_sin_filas_ni_nombre(kind: str) -> None:
+    graph = FakeGraph([ZEPPELIN])
+    other = {SIMILAR, TAGS, TOP_TRACKS} - {kind}
+    graph.cache = {ZEPPELIN.artist_key: {other_kind: NOW + timedelta(days=1) for other_kind in other}}
+    reader, _, client, _, _ = _graph_reader(graph=graph, calls_per_turn=1)
+    client.corrected_artist = "Led Zeppelin Tribute"
+    _run(reader)
+    assert graph.records == [(ZEPPELIN.artist_key, kind, STATUS_UNKNOWN, 0, None, NOW + timedelta(days=7))]
+
+
+def test_dm31_la_misma_clave_con_otra_grafia_guarda_filas_y_el_nombre_corregido() -> None:
+    graph = FakeGraph([ZEPPELIN])
+    graph.cache = {ZEPPELIN.artist_key: {SIMILAR: NOW + timedelta(days=1), TAGS: NOW + timedelta(days=1)}}
+    reader, _, client, _, _ = _graph_reader(graph=graph, calls_per_turn=1)
+    client.corrected_artist = "Led Zeppelin"
+    _run(reader)
+    assert graph.records == [(ZEPPELIN.artist_key, TOP_TRACKS, STATUS_OK, 2, "Led Zeppelin", NOW + timedelta(days=30))]
+
+
+def test_dm31_el_log_de_un_artista_movido_lleva_tipo_y_cuenta_sin_nombres(caplog: pytest.LogCaptureFixture) -> None:
+    reader, _, client, _, _ = _graph_reader(graph=FakeGraph([ZEPPELIN]), calls_per_turn=3)
+    client.corrected_artist = "Otro Artista"
+    with caplog.at_level(logging.INFO):
+        _run(reader)
+    messages = [r.getMessage() for r in caplog.records if "autocorrect_moved" in r.getMessage()]
+    assert messages == [
+        "signals.autocorrect_moved kind=similar count=1",
+        "signals.autocorrect_moved kind=tags count=2",
+        "signals.autocorrect_moved kind=top_tracks count=3",
+    ]
+    assert "Otro Artista" not in caplog.text and "zepelin" not in caplog.text
 
 
 def test_artista_desconocido_se_guarda_a_7_dias_y_no_se_repite_en_el_siguiente_turno() -> None:
@@ -193,7 +268,7 @@ def test_50_errores_6_seguidos_avisan_una_vez_y_sin_nombres(caplog: pytest.LogCa
     unknown = LastFmReadError(LastFmReadErrorKind.UNKNOWN_ENTITY, "artist.getSimilar", 6)
     seeds = [GraphSeed(f"k{i}", f"NombreSecreto{i}") for i in range(60)]
     reader, graph, _, _, _ = _graph_reader(
-        graph=FakeGraph(seeds), client_kwargs={"similar": unknown, "tags": unknown}, calls_per_turn=60
+        graph=FakeGraph(seeds), client_kwargs={"similar": unknown, "tags": unknown, "top_tracks": unknown}, calls_per_turn=60
     )
     with caplog.at_level(logging.INFO):
         _run(reader)

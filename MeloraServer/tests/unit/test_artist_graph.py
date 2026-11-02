@@ -9,14 +9,17 @@ import pytest
 from melora.lastfm.artist_graph import (
     EMPTY_REFRESH,
     FILLED_REFRESH,
+    GRAPH_KINDS,
     SIMILAR,
     STATUS_EMPTY,
     STATUS_OK,
     STATUS_UNKNOWN,
     TAGS,
+    TOP_TRACKS,
     CachedArtist,
     GraphSeed,
     GraphWork,
+    autocorrect_moved,
     graph_request,
     is_unknown_artist,
     next_due_for,
@@ -33,6 +36,9 @@ A = GraphSeed("a", "Artista A")
 B = GraphSeed("b", "Artista B")
 
 
+_ALL_FUTURE = CachedArtist(FUTURE, FUTURE, top_tracks_next_due_at=FUTURE)
+
+
 def _pick(seeds, cached=None, deferred=None):  # noqa: ANN001, ANN202
     return pick_graph_work(seeds, cached or {}, deferred or {}, NOW)
 
@@ -44,13 +50,15 @@ def _pick(seeds, cached=None, deferred=None):  # noqa: ANN001, ANN202
         ({"a": CachedArtist(None, None)}, GraphWork(A, SIMILAR)),
         ({"a": CachedArtist(PAST, FUTURE)}, GraphWork(A, SIMILAR)),
         ({"a": CachedArtist(NOW, FUTURE)}, GraphWork(A, SIMILAR)),  # vence justo ahora
-        ({"a": CachedArtist(FUTURE, None)}, GraphWork(A, TAGS)),
-        ({"a": CachedArtist(FUTURE, PAST)}, GraphWork(A, TAGS)),
-        ({"a": CachedArtist(FUTURE, FUTURE)}, GraphWork(B, SIMILAR)),
-        ({"a": CachedArtist(FUTURE, FUTURE), "b": CachedArtist(FUTURE, FUTURE)}, None),
+        ({"a": CachedArtist(FUTURE, None, top_tracks_next_due_at=FUTURE)}, GraphWork(A, TAGS)),
+        ({"a": CachedArtist(FUTURE, PAST, top_tracks_next_due_at=FUTURE)}, GraphWork(A, TAGS)),
+        ({"a": CachedArtist(FUTURE, FUTURE)}, GraphWork(A, TOP_TRACKS)),  # nunca pedido
+        ({"a": CachedArtist(FUTURE, FUTURE, top_tracks_next_due_at=PAST)}, GraphWork(A, TOP_TRACKS)),
+        ({"a": _ALL_FUTURE}, GraphWork(B, SIMILAR)),
+        ({"a": _ALL_FUTURE, "b": _ALL_FUTURE}, None),
     ],
     ids=["sin_fila", "fila_sin_plazos", "similar_vencido", "vence_ahora", "solo_tags", "tags_vencidas",
-         "pasa_a_la_siguiente", "todo_vigente"],
+         "top_tracks_nunca_pedido", "top_tracks_vencido", "pasa_a_la_siguiente", "todo_vigente"],
 )
 def test_que_semilla_y_que_peticion_tocan(cached, expected) -> None:  # noqa: ANN001
     assert _pick([A, B], cached) == expected
@@ -66,8 +74,9 @@ def test_sin_semillas_no_hay_trabajo() -> None:
 
 def test_un_aplazamiento_en_memoria_salta_esa_peticion_hasta_su_plazo() -> None:
     assert _pick([A], deferred={("a", SIMILAR): FUTURE}) == GraphWork(A, TAGS)
+    assert _pick([A], {"a": CachedArtist(FUTURE, FUTURE)}, {("a", TOP_TRACKS): FUTURE}) is None
     assert _pick([A], deferred={("a", SIMILAR): PAST}) == GraphWork(A, SIMILAR)
-    both = {("a", SIMILAR): FUTURE, ("a", TAGS): FUTURE}
+    both = {("a", SIMILAR): FUTURE, ("a", TAGS): FUTURE, ("a", TOP_TRACKS): FUTURE}
     assert _pick([A], deferred=both) is None
 
 
@@ -76,6 +85,7 @@ def test_la_caja_de_una_peticion_no_depende_de_quien_la_pide() -> None:
     assert set(GraphWork.__slots__) == {"seed", "kind"}
     assert set(CachedArtist.__slots__) == {
         "similar_next_due_at", "tags_next_due_at", "artist_name", "similar_status", "tags_status",
+        "top_tracks_next_due_at", "top_tracks_status",
     }
     assert set(GraphSeed.__slots__) == {"artist_key", "artist_name"}
 
@@ -87,6 +97,41 @@ def test_las_peticiones_llevan_autocorrect_y_el_limite_de_similares() -> None:
     assert graph_request(GraphWork(A, TAGS)) == (
         "artist.getTopTags", {"artist": "Artista A", "autocorrect": "1"},
     )
+    assert graph_request(GraphWork(A, TOP_TRACKS)) == (
+        "artist.getTopTracks", {"artist": "Artista A", "autocorrect": "1", "limit": "50"},
+    )
+
+
+def test_el_orden_de_los_tres_tipos_es_similar_tags_top_tracks() -> None:
+    assert GRAPH_KINDS == (SIMILAR, TAGS, TOP_TRACKS)
+    todo_vencido = {"a": CachedArtist(PAST, PAST, top_tracks_next_due_at=PAST)}
+    assert _pick([A], todo_vencido) == GraphWork(A, SIMILAR)
+    sin_similar = {"a": CachedArtist(FUTURE, PAST, top_tracks_next_due_at=PAST)}
+    assert _pick([A], sin_similar) == GraphWork(A, TAGS)
+
+
+def test_un_nombre_respaldado_solo_por_top_tracks_ok_vale() -> None:
+    cached = {"k": CachedArtist(None, None, "Guardado", top_tracks_status=STATUS_OK)}
+    work = pick_graph_work([GraphSeed("k", "Del usuario")], cached, {}, NOW)
+    assert work is not None and work.seed.artist_name == "Guardado"
+    cached = {"k": CachedArtist(None, None, "Guardado", top_tracks_status=STATUS_EMPTY)}
+    work = pick_graph_work([GraphSeed("k", "Del usuario")], cached, {}, NOW)
+    assert work is not None and work.seed.artist_name == "Del usuario"
+
+
+@pytest.mark.parametrize(
+    ("requested_key", "queried_name", "moved"),
+    [
+        ("led zeppelin", "Led Zeppelin", False),  # otra grafía, misma clave
+        ("led zeppelin", "LED ZEPPELIN", False),
+        ("led zepelin", "Led Zeppelin", True),  # la corrección llevó a otro artista
+        ("led zeppelin", None, False),  # sin @attr.artist vale el nombre de la semilla (DM-19)
+    ],
+)
+def test_la_guarda_de_autocorrect_solo_salta_si_cambia_la_clave(
+    requested_key: str, queried_name: str | None, moved: bool
+) -> None:
+    assert autocorrect_moved(requested_key, queried_name) is moved
 
 
 @pytest.mark.parametrize(

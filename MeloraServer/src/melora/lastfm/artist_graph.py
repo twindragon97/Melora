@@ -11,12 +11,14 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
+from melora.catalog.normalization import normalize_name
 from melora.lastfm.pacer import Priority
 from melora.providers.lastfm_client import LastFmReadError, LastFmReadErrorKind
 
 SIMILAR = "similar"
 TAGS = "tags"
-GRAPH_KINDS = (SIMILAR, TAGS)
+TOP_TRACKS = "top_tracks"
+GRAPH_KINDS = (SIMILAR, TAGS, TOP_TRACKS)
 
 STATUS_OK = "ok"
 STATUS_EMPTY = "empty"
@@ -28,6 +30,7 @@ GRAPH_PRIORITY = Priority.P4
 UNKNOWN_STREAK_ALERT = 50
 
 SIMILAR_LIMIT = "20"
+TOP_TRACKS_LIMIT = "50"
 #: Refresco con datos; vacío o desconocido se reintenta antes (§3).
 FILLED_REFRESH = timedelta(days=30)
 EMPTY_REFRESH = timedelta(days=7)
@@ -55,13 +58,20 @@ class CachedArtist:
     artist_name: str | None = None
     similar_status: str | None = None
     tags_status: str | None = None
+    top_tracks_next_due_at: datetime | None = None
+    top_tracks_status: str | None = None
 
     def has_valid_name(self) -> bool:
         """El nombre guardado sólo vale si alguna lectura `ok` lo respalda (CF10): un vacío guarda el de la semilla."""
-        return bool(self.artist_name) and STATUS_OK in (self.similar_status, self.tags_status)
+        statuses = (self.similar_status, self.tags_status, self.top_tracks_status)
+        return bool(self.artist_name) and STATUS_OK in statuses
 
     def next_due_at(self, kind: str) -> datetime | None:
-        return self.similar_next_due_at if kind == SIMILAR else self.tags_next_due_at
+        if kind == SIMILAR:
+            return self.similar_next_due_at
+        if kind == TAGS:
+            return self.tags_next_due_at
+        return self.top_tracks_next_due_at
 
 
 @dataclass(frozen=True, slots=True)
@@ -101,7 +111,20 @@ def graph_request(work: GraphWork) -> tuple[str, dict[str, str]]:
     params = {"artist": work.seed.artist_name, "autocorrect": "1"}
     if work.kind == SIMILAR:
         return "artist.getSimilar", {**params, "limit": SIMILAR_LIMIT}
+    if work.kind == TOP_TRACKS:
+        return "artist.getTopTracks", {**params, "limit": TOP_TRACKS_LIMIT}
     return "artist.getTopTags", params
+
+
+def autocorrect_moved(requested_key: str, queried_name: str | None) -> bool:
+    """¿`autocorrect` ha llevado la petición a otro artista? (DM-31).
+
+    Con `autocorrect=1` Last.fm devuelve en `@attr.artist` el nombre que resolvió. Si normaliza a otra clave
+    (`led zepelin` -> `Led Zeppelin`), los datos son de otro artista y guardarlos bajo la clave pedida los
+    mezclaría con los de ése. Una grafía distinta que normaliza igual no cuenta. Sin nombre no hay nada que
+    comparar y vale el de la semilla (DM-19).
+    """
+    return queried_name is not None and normalize_name(queried_name) != requested_key
 
 
 def status_for(row_count: int) -> str:

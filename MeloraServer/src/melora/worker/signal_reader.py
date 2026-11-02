@@ -30,10 +30,13 @@ from melora.lastfm.artist_graph import (
     GRAPH_PRIORITY,
     SIMILAR,
     STATUS_UNKNOWN,
+    TAGS,
+    TOP_TRACKS,
     UNKNOWN_STREAK_ALERT,
     CachedArtist,
     GraphSeed,
     GraphWork,
+    autocorrect_moved,
     graph_request,
     is_unknown_artist,
     next_due_for,
@@ -67,6 +70,8 @@ from melora.providers.lastfm_client import (
     LastFmReadErrorKind,
 )
 from melora.providers.lastfm_signal_parsers import (
+    ArtistPage,
+    parse_artist_top_tracks,
     parse_loved_tracks,
     parse_recent_tracks,
     parse_similar_artists,
@@ -87,6 +92,15 @@ def _log_dropped(signal: str, dropped: int) -> None:
     if dropped:
         logger.info("signals.rows_dropped signal=%s dropped=%d", signal, dropped)
 
+def _parse_graph_page(kind: str, body: Any) -> ArtistPage[Any]:
+    """Un parser por tipo de grafo; un tipo nuevo sin parser falla en vez de leerse con el de otro."""
+    if kind == SIMILAR:
+        return parse_similar_artists(body)
+    if kind == TAGS:
+        return parse_top_tags(body)
+    if kind == TOP_TRACKS:
+        return parse_artist_top_tracks(body)
+    raise ValueError(f"tipo de grafo sin parser: {kind}")
 
 
 class SignalGateway(Protocol):
@@ -154,6 +168,7 @@ class SignalReader:
         # Fallos seguidos por (artista, kind); como el aplazamiento, se pierde al reiniciar (CF5).
         self._graph_failures: dict[tuple[str, str], int] = {}
         self._unknown_streak = 0
+        self._autocorrect_moved_count = 0
         self._turns = turns
         self._signals = signals
         self._gate = gate
@@ -304,11 +319,17 @@ class SignalReader:
             return await self._record_graph_error(turn.guard, work, body)
         await self._pacer.note_success()
         try:
-            page = parse_similar_artists(body) if work.kind == SIMILAR else parse_top_tags(body)
+            page = _parse_graph_page(work.kind, body)
         except LastFmReadError as error:  # los parsers lanzan `MALFORMED`
             return await self._record_graph_error(turn.guard, work, error)
         self._unknown_streak = 0
         _log_dropped(work.kind, page.dropped)
+        if autocorrect_moved(work.seed.artist_key, page.queried_artist):
+            # DM-31: son datos de otro artista. Ni filas ni su nombre: se anota como desconocido (7 d).
+            self._autocorrect_moved_count += 1
+            logger.info("signals.autocorrect_moved kind=%s count=%d", work.kind, self._autocorrect_moved_count)
+            next_due_at = next_due_for(STATUS_UNKNOWN, self._clock(), self._jitter(), MAX_DUE_JITTER_FRACTION)
+            return await self._store_graph(turn.guard, work, STATUS_UNKNOWN, (), None, next_due_at)
         status = status_for(len(page.rows))
         next_due_at = next_due_for(status, self._clock(), self._jitter(), MAX_DUE_JITTER_FRACTION)
         return await self._store_graph(turn.guard, work, status, page.rows, page.queried_artist, next_due_at)
