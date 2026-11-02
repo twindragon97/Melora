@@ -22,6 +22,7 @@ from sqlalchemy.pool import NullPool
 from melora.data.migrate import apply_migrations
 from melora.lastfm.gate import LastFmGate
 from melora.lastfm.gate_store import PostgresGateStore
+from melora.lastfm.artist_graph import GRAPH_KINDS
 from melora.lastfm.artist_graph_store import PostgresArtistGraphStore
 from melora.lastfm.readiness_store import PostgresReadinessEvaluator
 from melora.lastfm.signal_policy import SignalRow
@@ -710,8 +711,10 @@ async def test_cf5_una_semilla_con_error_persistente_no_evalua_en_cada_ciclo(h: 
             evaluations.append(stamp)
         clock[0] += timedelta(seconds=10)
 
-    # Sólo evalúan los turnos con llamadas: `similar` en 0, 60 y 180 s, y `tags` y `top_tracks` una vez. Antes eran 40.
-    assert len(evaluations) <= 4, evaluations
+    # Sólo evalúan los turnos con llamadas: `similar` en 0, 60 y 180 s, y cada uno de los otros tipos una vez.
+    # Antes eran 40. Los otros tipos pueden caer en el mismo turno o en dos según cuántas llamadas conceda el
+    # pacer; en la batería completa cayeron en dos (12:00 y 12:00:10), así que la cota cuenta uno por tipo.
+    assert len(evaluations) <= 3 + (len(GRAPH_KINDS) - 1), evaluations
     assert evaluations[-1] <= NOW + timedelta(seconds=180), "estancada la semilla, ya no hay más evaluaciones"
     similar_attempts = [stamp for stamp in evaluations if stamp != NOW + timedelta(seconds=10)]
     gaps = [later - earlier for earlier, later in zip(similar_attempts, similar_attempts[1:])]
