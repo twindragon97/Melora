@@ -134,7 +134,7 @@ def status_for(row_count: int) -> str:
 def replaces_rows(new_status: str, previous_status: str | None) -> bool:
     """¿Esta lectura sustituye las filas hijas? Un vacío o desconocido sobre datos `ok` las conserva (DM-7).
 
-    La caché es compartida y `track.getSimilar`/`artist.getSimilar` se vacían sin error (R1): el primer vacío
+    La caché es compartida y `artist.getSimilar`, como el de pistas, se vacía sin error (R1): el primer vacío
     no puede borrar el grafo de todos. El segundo consecutivo, con el estado previo ya `empty`/`unknown`, sí.
     """
     if new_status == STATUS_OK:
