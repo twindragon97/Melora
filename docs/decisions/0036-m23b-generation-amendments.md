@@ -1,15 +1,17 @@
 # ADR-0036: Generación de M23b, enmiendas a ADR-0014
 
 - Status: Accepted (D-308, 2026-11-02)
-- Date: 2026-11-01. **Revisión 2026-11-02 (D-306, D-307):** puntos 1 y 6 revisados; añadidos 10 a 13.
+- Date: 2026-11-01. **Revisión 2026-11-02 (D-306, D-307):** puntos 1 y 6 revisados; añadidos 10 a 13. **Revisión 2026-11-02 (D-310):** añadido el punto 14.
 - Enmienda: ADR-0014 (§2, §3.1, §3.3, §3.3.1, §3.3.3, §3.3.6, §5, §6.2, §6.4, §7.1, §7.2, §7.3) y ADR-0009 §8. Lo que no se menciona sigue vigente.
-- Origen: `docs/specifications/m23b-generation.md`, `docs/research/lastfm-official/mediciones-m23.md`, `docs/research/m23-lastfm-recommendation-projects.md`, D-303, D-304, D-306, D-307.
+- Origen: `docs/specifications/m23b-generation.md`, `docs/research/lastfm-official/mediciones-m23.md`, `docs/research/lastfm-official/mediciones-m23b.md`, `docs/research/m23-lastfm-recommendation-projects.md`, D-303, D-304, D-306, D-307, D-309, D-310.
 
 ## Context
 
 ADR-0014 se escribió sin catálogo real ni medición. En la cuenta real casi todo candidato hay que resolverlo contra YouTube Music, y un mix tiene mínimo de 12 pistas sin suelo de audio (D-303.2). Algunas partes de A14 hacen que el primer mix no llegue, o añaden maquinaria que una alternativa más simple evita.
 
 El owner objeta además a la puntuación (D-307): usa Last.fm porque no quiere un motor de recomendaciones propio, y lo que busca es conocer artistas y canciones nuevos de su estilo. Ningún proyecto leído mide que una fórmula compuesta mejore un orden `match × peso` (investigación §6.2).
+
+S0 destapó un hueco (D-309): `artist.getTopTracks` no trae duración, y sin duración el comparador nunca da banda Alta (`scoring.py:203-204`, `:269`). Como sólo la banda Alta entra en un mix, ni Discovery, ni Deep Cuts, ni ningún artista nuevo publicarían nada. Repetida la medición con `track.getInfo`, el owner eligió esa fuente (D-310).
 
 ## Decision
 
@@ -39,6 +41,13 @@ El owner objeta además a la puntuación (D-307): usa Last.fm porque no quiere u
 
 13. **`track.getSimilar` no cambia aquí.** ADR-0035 punto 1 sigue vigente: no entra en M23b. S0 lo mide sobre las canciones del owner con un criterio escrito (spec §15.1). Si se cumple, decide el owner, y su incorporación es **otra enmienda**, no este ADR.
 
+14. **La duración de un candidato sale de `track.getInfo`, se guarda y el comparador no cambia** `[OWNER D-310]` (A14 §6.2, §3.1, §3.2.1). Revisión 2026-11-02. Cómo se aplica (spec §0.5, DM-59 a DM-65):
+    - **La pide el bucle de señales, no el generador,** con una lista de deseados pura: los 20 primeros pendientes sin decidir tras R0 y R2 de cada usuario con demanda. El generador sigue sin llamar a Last.fm (spec DM-36), y no hay tabla de peticiones por usuario: la selección determinista del punto 1 las recalcula.
+    - **Se guarda en una caché compartida,** `lastfm_track_duration`, sin `user_id`, con la clave de `mix_candidate_resolution`, en la categoría `graph` de A14 §3.1. La duración es un hecho de la grabación, no del usuario. 30 d con valor, 7 d con nula `[SUPOSICIÓN]`.
+    - **Sin duración no se gasta YouTube Music.** Un candidato sin consultar se salta y espera; uno que Last.fm no tiene (~10 % medido) cuenta como decidido, sin reserva, porque nunca podría ser Alta. Un turno que sólo espera duración no consume turnos de ciclo.
+    - **`tag.getTopTracks` aporta la suya** cuando viene rellena, y ahorra la llamada.
+    - `autocorrect=0`, como en la medición.
+
 ## Options considered
 
 - **Mantener candidatos diferidos por usuario.** Rechazada: es una copia de Last.fm Data por usuario, con purga y tope propios, de algo derivable.
@@ -50,33 +59,44 @@ El owner objeta además a la puntuación (D-307): usa Last.fm porque no quiere u
 - **Estaciones de `www.last.fm/player/station`.** Rechazada por el owner (D-307.4): API ToS 2.6 y Site ToS 6.3 y 6.7 las excluyen, y 9.2 pondría en riesgo la clave y el scrobbling.
 - **Rotación que excluye la generación anterior.** Rechazada: exige un caso de reserva para cuentas pequeñas que mandar al final de la cola no necesita, y acortaría el ciclo a 2 listas.
 - **Relleno también en Deep Cuts.** Rechazada: lo popular de una etiqueta no es la cola de sus artistas.
+- **Aceptar sin duración, con título y artista exactos y audio oficial.** Rechazada por el owner (D-310): `H` parecido (70-74 %), pero rebaja la comprobación de identidad sobre el catálogo compartido para un solo llamador.
+- **Combinar las dos.** Rechazada por el owner (D-310): sin medir.
+- **Que el generador llame a `track.getInfo`.** Rechazada: abriría una segunda puerta a Last.fm, fuera de los turnos de señales y de su equidad.
+- **Tabla de peticiones de duración por usuario, o una bandera como la del relleno.** Rechazada: la duración hace falta siempre, la bandera haría perder un turno cada vez, y la tabla sería Last.fm Data privada derivable de la selección.
+- **Guardar la duración en las tablas de señales de la 0046** o como columna de `lastfm_artist_top_track`. Rechazada: la 0046 es inmutable y por usuario, y la lista de artista se reescribe a los 30 d y no cubre conocidas ni etiquetas.
+- **Usar la `duration` de `user.getTopTracks`.** Aplazada: cambia el parser y la tabla de M23a por un ahorro pequeño.
 
 ## Consequences
 
 - El tope por usuario deja de limitar el gasto de un usuario solo, que puede usar las 120/h. Lo acepta una instancia doméstica; el tope de instancia sigue protegiendo al proveedor.
 - Sin diferidos, una señal nueva cambia el orden de los pendientes entre ciclos; no se pierde ninguno.
-- La memoria compartida revela a quien lea la base qué candidatos se probaron. Es el mismo residuo que A14 §9.3 ya acepta, y no se alcanza por API.
+- La memoria compartida revela a quien lea la base qué candidatos se probaron. Es el mismo residuo que A14 §9.3 ya acepta, y no se alcanza por API. La caché de duraciones añade el mismo residuo, no otro.
 - La cubeta admite un exceso acotado, y 120/h sigue siendo hipótesis sin datos.
 - Sin `recency_fit`, un artista muy oído hace años pesa más que uno de este mes. Sin amortiguar, un artista dominante reparte primero sus similares.
 - En un catálogo grande ya no se ahorran resoluciones, ni suben las pistas con audio.
 - Con señales quietas, las listas giran en un ciclo de unas 3 generaciones.
 - Sin puntuación persistida ni compuesta, «por qué salió esta pista» se responde con `match`, `peso` y `rank`.
+- Una llamada a Last.fm más por candidato a resolver, una sola vez: ~143 en frío para la cuenta del owner (spec §7.1).
+- ~10 % de los candidatos nunca entran en un mix porque Last.fm no da su duración.
+- Si el bucle de señales va lento, el generador encadena turnos vacíos y el mix tarda, sin gastar YouTube Music.
+- El bucle de señales depende de la selección pura de `personalization/` para saber qué pedir.
 
 ## Validation / revisit trigger
 
-- `[A MEDIR]` S0: parte en banda Alta y llamadas por resolución. Por debajo del 30 %, se reabren el presupuesto y P10 de D-303.
+- `[MEDIDO]` S0, M3 repetida con duración (D-310): `H_A` 64 % en conocidas y 80 % en adyacentes, por encima del 30 %; el presupuesto y P10 de D-303 no se reabren. Se vuelve a mirar con el `H` real de `show`: por debajo del 30 %, se reabren.
 - `RateLimited` recurrente: bajar el tope y revisar la cubeta.
 - Más de un worker: revisar el bucle de turnos y las cubetas de ADR-0035.
 - `artist.getTopTracks` medido con colas sucias: bajar el límite y revisar el punto 2.
 - El owner rechaza Discovery en A6 por estar fuera de su estilo: revisar `match_floor` antes que la regla.
 - Una cuenta real usa el relleno y el resultado se percibe como ajeno: revisar el punto 12.
 - `track.getSimilar` cumple el criterio de la spec §15.1 y el owner lo decide: enmienda aparte, que corrige también ADR-0035 punto 1.
+- Duraciones nulas por encima del ~20 % en `show`, o turnos `awaiting_duration` que retrasan el primer mix más allá de una hora: revisar el punto 14, empezando por `duration_prefetch` y la fuente de `user.getTopTracks`.
 
 ## Anexo: textos a sustituir si se acepta
 
 | Documento | Línea | Nuevo |
 |---|---|---|
-| ADR-0014, cabecera | (añadir) | ``**Revisión 2026-11-02 (ADR-0036, D-307):** sin candidatos diferidos, top 50 de artista, cubeta de instancia, R2 exacta, resoluciones por turno con llenado, puntuación `match × peso` con suelo, rotación como regla de selección, relleno por etiquetas y superficies de Home.`` |
+| ADR-0014, cabecera | (añadir) | ``**Revisión 2026-11-02 (ADR-0036, D-307, D-310):** sin candidatos diferidos, top 50 de artista, cubeta de instancia, R2 exacta, resoluciones por turno con llenado, puntuación `match × peso` con suelo, rotación como regla de selección, relleno por etiquetas, superficies de Home y duración de candidatos por `track.getInfo`.`` |
 | ADR-0014, §2, top del artista | `top 20` | `top 50 (ADR-0036)` |
 | ADR-0014, §3.3, regla 1 | La regla | `Retirada por ADR-0036 punto 10: sin sesgo hacia lo resuelto; lo contienen el tope y la memoria.` |
 | ADR-0014, §3.3, regla 2 | `por usuario **y por tanda**` | `por usuario y por turno (ADR-0036)` |
