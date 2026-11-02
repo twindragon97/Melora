@@ -74,10 +74,12 @@ from melora.providers.lastfm_client import (
 )
 from melora.providers.lastfm_signal_parsers import (
     ArtistPage,
+    TagTopTrackRow,
     parse_artist_top_tracks,
     parse_loved_tracks,
     parse_recent_tracks,
     parse_similar_artists,
+    parse_tag_top_tracks,
     parse_top_artists,
     parse_top_tags,
     parse_top_tracks,
@@ -91,6 +93,9 @@ logger = logging.getLogger(__name__)
 GRAPH_STALLED_AFTER_FAILURES = 3
 
 TRACK_GET_INFO = "track.getInfo"
+TAG_GET_TOP_TRACKS = "tag.getTopTracks"
+#: Filas que se piden por etiqueta (spec m23b-generation §3.6).
+TAG_TOP_TRACKS_LIMIT = "50"
 #: Reposo de un usuario con demanda de mixes cuando no hay duración que pedir; acota los turnos vacíos del claim.
 DURATION_IDLE = timedelta(minutes=10)
 
@@ -151,6 +156,20 @@ class DurationStorePort(Protocol):
     async def record_from_track_info(self, key: tuple[str, str], duration_s: int | None) -> None: ...
 
 
+class TagStorePort(Protocol):
+    """Lo que el turno usa de `PostgresTagCacheStore`."""
+
+    async def record(
+        self,
+        tag_key: str,
+        tag_name: str,
+        status: str,
+        rows: Sequence[TagTopTrackRow],
+        *,
+        next_due_at: datetime,
+    ) -> None: ...
+
+
 class GracePurgePort(Protocol):
     """Lo que el bucle usa de `PostgresSignalPurger`: borra señales de cuentas fuera de gracia (S14)."""
 
@@ -176,9 +195,17 @@ class SignalReader:
         duration_demand: Callable[[UUID], Awaitable[Sequence[DurationRequest]]] | None = None,
         duration_store: DurationStorePort | None = None,
         pool_demand: Callable[[UUID], Awaitable[Sequence[tuple[str, str]]]] | None = None,
+        tag_demand: Callable[[UUID], Awaitable[Sequence[tuple[str, str]]]] | None = None,
+        tag_store: TagStorePort | None = None,
     ) -> None:
         if (duration_demand is None) != (duration_store is None):
             raise ValueError("duration_demand y duration_store van juntos")
+        if (tag_demand is None) != (tag_store is None):
+            raise ValueError("tag_demand y tag_store van juntos")
+        self._tag_demand = tag_demand
+        self._tag_store = tag_store
+        self._tag_deferred: dict[str, datetime] = {}
+        self._tag_failures: dict[str, int] = {}
         self._pool_demand = pool_demand
         self._duration_demand = duration_demand
         self._duration_store = duration_store
@@ -222,14 +249,17 @@ class SignalReader:
         calls = 0
         pending_durations: list[DurationRequest] | None = None  # una vez por turno, no por llamada
         pending_pool: list[GraphWork] | None = None
-        pool_had_work = False  # con `top_tracks` recién pedidos puede haber ya duraciones que pedir: sin reposo
+        pending_tags: list[tuple[str, str]] | None = None
+        # Con `top_tracks` o etiquetas recién pedidos puede haber ya duraciones que pedir: sin reposo.
+        pool_had_work = False
         while calls < self._calls_per_turn:
             due = pick_next(await self._turns.due_signals(turn.guard.user_id, self._clock()))
             if due is not None:
                 outcome = await self._read_one(turn, due)
             else:
                 # Las señales del usuario van primero, luego el grafo de las semillas, los `top_tracks` del pool de
-                # Discovery y al final las duraciones de los mixes (§3, §7.1): las de Discovery necesitan esas pistas.
+                # Discovery, las etiquetas del relleno y al final las duraciones de los mixes (§3, §7.1): las de
+                # Discovery necesitan esas pistas y las filas de las etiquetas aportan duraciones (DM-64).
                 work = await self._next_graph_work(turn)
                 if work is None:
                     if pending_pool is None:
@@ -239,11 +269,17 @@ class SignalReader:
                 if work is not None:
                     outcome = await self._read_graph(turn, work)
                 else:
-                    if pending_durations is None:
-                        pending_durations = await self._pending_durations(turn, may_idle=not pool_had_work)
-                    if not pending_durations:
-                        break
-                    outcome = await self._read_duration(turn, pending_durations.pop(0))
+                    if pending_tags is None:
+                        pending_tags = await self._pending_tags(turn)
+                        pool_had_work = pool_had_work or bool(pending_tags)
+                    if pending_tags:
+                        outcome = await self._read_tag(turn, pending_tags.pop(0))
+                    else:
+                        if pending_durations is None:
+                            pending_durations = await self._pending_durations(turn, may_idle=not pool_had_work)
+                        if not pending_durations:
+                            break
+                        outcome = await self._read_duration(turn, pending_durations.pop(0))
             if outcome is _Outcome.NO_PERMIT:
                 break
             calls += 1
@@ -358,6 +394,71 @@ class SignalReader:
         if work:
             self._duration_idle.pop(user_id, None)
         return work
+
+    async def _pending_tags(self, turn: SignalTurn) -> list[tuple[str, str]]:
+        """Etiquetas del relleno que faltan o vencieron; sin la bandera `needs_tag_fill`, ninguna."""
+        if self._tag_demand is None:
+            return []
+        user_id = turn.guard.user_id
+        now = self._clock()
+        self._tag_deferred = {key: at for key, at in self._tag_deferred.items() if at > now}
+        wanted = await self._tag_demand(user_id)
+        pending = [(key, name) for key, name in wanted if key not in self._tag_deferred]
+        if pending:
+            self._duration_idle.pop(user_id, None)
+        return pending
+
+    async def _read_tag(self, turn: SignalTurn, tag: tuple[str, str]) -> _Outcome:
+        """`tag.getTopTracks`. Error 6 y respuesta vacía se guardan (7 d); el resto se aplaza en memoria."""
+        tag_key, tag_name = tag
+        body = await self._call(GRAPH_PRIORITY, TAG_GET_TOP_TRACKS, {"tag": tag_name, "limit": TAG_TOP_TRACKS_LIMIT})
+        if body is None:
+            return _Outcome.NO_PERMIT
+        if isinstance(body, LastFmReadError):
+            if body.kind is LastFmReadErrorKind.UNKNOWN_ENTITY:
+                return await self._store_tag(turn, tag, STATUS_UNKNOWN, ())
+            return await self._defer_tag(turn, tag_key, body)
+        await self._pacer.note_success()
+        try:
+            page = parse_tag_top_tracks(body)
+        except LastFmReadError as error:  # el parser lanza `MALFORMED`
+            return await self._defer_tag(turn, tag_key, error)
+        _log_dropped(TAG_GET_TOP_TRACKS, page.dropped)
+        return await self._store_tag(turn, tag, status_for(len(page.rows)), page.rows)
+
+    async def _store_tag(
+        self, turn: SignalTurn, tag: tuple[str, str], status: str, rows: Sequence[TagTopTrackRow]
+    ) -> _Outcome:
+        assert self._tag_store is not None
+        tag_key, tag_name = tag
+        next_due_at = next_due_for(status, self._clock(), self._jitter(), MAX_DUE_JITTER_FRACTION)
+        try:
+            await self._tag_store.record(tag_key, tag_name, status, rows, next_due_at=next_due_at)
+        except StatementError as error:
+            if not _is_data_error(error):
+                raise
+            logger.error("signals.tag_store_rejected_data (%s)", type(error).__name__)
+            return await self._defer_tag(
+                turn, tag_key, LastFmReadError(LastFmReadErrorKind.MALFORMED, TAG_GET_TOP_TRACKS)
+            )
+        self._tag_failures.pop(tag_key, None)
+        return _Outcome.CONTINUE
+
+    async def _defer_tag(self, turn: SignalTurn, tag_key: str, error: LastFmReadError) -> _Outcome:
+        """Como `_defer_graph`: la caché no guarda fallos, así que se aplaza en memoria con el plan de §6."""
+        failures = self._tag_failures.get(tag_key, 0)
+        plan = plan_read_error(error, now=self._clock(), consecutive_failures=failures, jitter_fraction=self._jitter())
+        if plan.counts_as_failure:
+            self._tag_failures[tag_key] = failures + 1
+        self._tag_deferred[tag_key] = plan.next_due_at
+        await self._signal_gate(plan)
+        logger.info(
+            "signals.tag_read_failed user=%s error_kind=%s error_code=%s",
+            turn.guard.user_id,
+            error.kind.value,
+            error.error_code,
+        )
+        return _Outcome.STOP_TURN if plan.ends_turn else _Outcome.CONTINUE
 
     async def _pending_durations(self, turn: SignalTurn, *, may_idle: bool = True) -> list[DurationRequest]:
         """Duraciones que pedir en este turno (ADR-0036 punto 14). Vacío: el usuario queda en reposo `DURATION_IDLE`.

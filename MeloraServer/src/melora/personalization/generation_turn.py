@@ -101,10 +101,9 @@ async def load_snapshot(user_id: uuid.UUID, *, profile_store, snapshot_store) ->
     return profile, await snapshot_store.load(user_id, profile, use_listening_history=use_history)
 
 
-async def prepare_turn(user_id: uuid.UUID, *, profile_store, snapshot_store, memory_store) -> TurnInputs:
-    """Perfil, fotografía, plan, R0/R2, duraciones, decididos y cola de un usuario (sólo lectura)."""
-    profile, snapshot = await load_snapshot(user_id, profile_store=profile_store, snapshot_store=snapshot_store)
-    planned = plan_batch(
+def plan_for(profile: Profile, snapshot: GenerationSnapshot) -> tuple[PlannedMix, ...]:
+    """El plan de la tanda: lo comparten el turno y la demanda de etiquetas."""
+    return plan_batch(
         profile,
         snapshot.similar,
         snapshot.top_tracks,
@@ -113,6 +112,12 @@ async def prepare_turn(user_id: uuid.UUID, *, profile_store, snapshot_store, mem
         recent_artists=snapshot.recent_artists,
         published_tracks=snapshot.published_tracks,
     )
+
+
+async def prepare_turn(user_id: uuid.UUID, *, profile_store, snapshot_store, memory_store) -> TurnInputs:
+    """Perfil, fotografía, plan, R0/R2, duraciones, decididos y cola de un usuario (sólo lectura)."""
+    profile, snapshot = await load_snapshot(user_id, profile_store=profile_store, snapshot_store=snapshot_store)
+    planned = plan_for(profile, snapshot)
 
     keys = list(dict.fromkeys(key for mix in planned for key in mix.candidates))
     memory = await memory_store.decided(keys)

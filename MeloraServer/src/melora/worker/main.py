@@ -50,9 +50,11 @@ from melora.lastfm.readiness_store import PostgresReadinessEvaluator
 from melora.lastfm.signal_purge import PostgresSignalPurger
 from melora.lastfm.signal_store import PostgresSignalStore
 from melora.lastfm.signal_turn_store import SignalTurnStore
+from melora.lastfm.tag_cache_store import PostgresTagCacheStore
 from melora.lastfm.track_duration_store import PostgresTrackDurationStore
 from melora.personalization.candidate_memory_store import PostgresCandidateMemoryStore
 from melora.personalization.duration_demand import discovery_pool_for, wanted_durations_for
+from melora.personalization.tag_demand import wanted_tags_for
 from melora.personalization.generation_snapshot_store import PostgresGenerationSnapshotStore
 from melora.personalization.generation_state_store import PostgresGenerationStateStore
 from melora.personalization.profile_store import PostgresProfileStore
@@ -264,6 +266,7 @@ def _lastfm_poll_loops(
         on_link_changed=build_link_announcer(engine),
         love_store=LoveQueueStore(engine),
     )
+    tag_store = PostgresTagCacheStore(engine)
     signal_reader = SignalReader(
         SignalTurnStore(engine, duration_demand=True),
         PostgresSignalStore(engine),
@@ -289,6 +292,14 @@ def _lastfm_poll_loops(
             profile_store=PostgresProfileStore(engine),
             snapshot_store=PostgresGenerationSnapshotStore(engine),
         ),
+        tag_demand=functools.partial(
+            wanted_tags_for,
+            state_store=PostgresGenerationStateStore(engine),
+            profile_store=PostgresProfileStore(engine),
+            snapshot_store=PostgresGenerationSnapshotStore(engine),
+            tag_store=tag_store,
+        ),
+        tag_store=tag_store,
     )
     return [
         run_link_poll_loop(stop_event, run_turn=poller.run_turn),

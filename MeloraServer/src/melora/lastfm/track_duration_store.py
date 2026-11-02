@@ -11,7 +11,7 @@ from collections.abc import Sequence
 from datetime import timedelta
 
 from sqlalchemy import text
-from sqlalchemy.ext.asyncio import AsyncEngine
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from melora.catalog.normalization import NORMALIZER_VERSION
 
@@ -64,19 +64,23 @@ class PostgresTrackDurationStore:
 
     async def record_from_tag_top_tracks(self, rows: Sequence[tuple[tuple[str, str], int | None]]) -> None:
         """Duraciones que trae `tag.getTopTracks`. Sólo las de valor positivo, y sin pisar ninguna fila existente."""
-        params = [
-            {
-                "artist_key": key[0],
-                "title_key": key[1],
-                "version": NORMALIZER_VERSION,
-                "duration_s": duration_s,
-                "source": SOURCE_TAG_TOP_TRACKS,
-                "ttl_seconds": DURATION_TTL_WITH_VALUE.total_seconds(),
-            }
-            for key, duration_s in rows
-            if duration_s is not None and duration_s > 0
-        ]
-        if not params:
-            return
         async with self._engine.begin() as connection:
-            await connection.execute(_INSERT_TAG_TOP_TRACK, params)
+            await insert_tag_durations(connection, rows)
+
+
+async def insert_tag_durations(connection: AsyncConnection, rows: Sequence[tuple[tuple[str, str], int | None]]) -> None:
+    """DM-64 dentro de la transacción de quien llama: `tag_cache_store` la usa junto a las filas de la etiqueta."""
+    params = [
+        {
+            "artist_key": key[0],
+            "title_key": key[1],
+            "version": NORMALIZER_VERSION,
+            "duration_s": duration_s,
+            "source": SOURCE_TAG_TOP_TRACKS,
+            "ttl_seconds": DURATION_TTL_WITH_VALUE.total_seconds(),
+        }
+        for key, duration_s in rows
+        if duration_s is not None and duration_s > 0
+    ]
+    if params:
+        await connection.execute(_INSERT_TAG_TOP_TRACK, params)
