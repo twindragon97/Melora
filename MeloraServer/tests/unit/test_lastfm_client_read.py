@@ -15,6 +15,7 @@ from melora.providers.lastfm_client import (
     LastFmClient,
     LastFmReadError,
     LastFmReadErrorKind,
+    _read_error_from_code,
 )
 
 API_KEY = "KEY-0123456789abcdef"
@@ -104,6 +105,26 @@ def test_200_con_error_6_lanza_y_no_devuelve_vacio() -> None:
         client.read("artist.getSimilar", {"artist": "Nadie"})
     assert raised.value.kind is Kind.UNKNOWN_ENTITY
     assert raised.value.error_code == 6
+
+
+def test_track_get_info_se_acepta_y_su_error_6_es_entidad_desconocida() -> None:
+    assert "track.getInfo" in READ_METHODS
+    client, seen = _client(_json({"track": {"duration": "180000"}}))
+    assert client.read("track.getInfo", {"artist": "Cher", "track": "Believe", "autocorrect": "0"}) == {
+        "track": {"duration": "180000"}
+    }
+    assert len(seen) == 1
+    client, _ = _client(_json({"message": "Track not found", "error": 6}))
+    with pytest.raises(LastFmReadError) as raised:
+        client.read("track.getInfo", {"artist": "Cher", "track": "Nada"})
+    assert raised.value.kind is Kind.UNKNOWN_ENTITY
+    assert raised.value.error_code == 6
+
+
+def test_error_6_en_tag_es_entidad_desconocida() -> None:
+    # `tag.getTopTracks` aún no está en la lista cerrada: se prueba la tabla de errores directamente.
+    assert _read_error_from_code("tag.getTopTracks", 6).kind is Kind.UNKNOWN_ENTITY
+    assert _read_error_from_code("track.getInfo", 6).kind is Kind.UNKNOWN_ENTITY
 
 
 def test_404_con_error_6_en_user_es_usuario_desconocido() -> None:

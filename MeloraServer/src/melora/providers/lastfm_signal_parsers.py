@@ -206,6 +206,37 @@ def parse_top_tags(body: Any) -> ArtistPage[TagRow]:
     return ArtistPage(rows[:TOP_TAGS_KEPT], _queried_artist(container), dropped)
 
 
+#: Una pista de más de 24 h es basura de Last.fm, no una duración: cuenta como desconocida.
+MAX_TRACK_DURATION_SECONDS = 24 * 60 * 60
+
+
+def parse_track_duration(body: Any) -> int | None:
+    """Duración en segundos de `track.getInfo` (DM-62), o `None` si Last.fm no la sabe.
+
+    `duration` llega en milisegundos y como texto. Falta, vacía, `"0"`, no numérica, negativa o absurda
+    (más de 24 h, o fuera de `int4`) es `None`: «Last.fm no sabe la duración» no es un fallo. Sólo una
+    respuesta sin la clave `track`, o de tipo inesperado, es `MALFORMED`.
+
+    El error 6 (pista desconocida) no llega aquí: `LastFmClient.read` lo lanza como `UNKNOWN_ENTITY` y lo
+    trata quien llama, con el mismo significado que `None`.
+    """
+    track = _container(body, "track", "track.getInfo")
+    raw = track.get("duration")
+    if isinstance(raw, bool) or not isinstance(raw, str | int):
+        return None
+    if isinstance(raw, str):
+        raw = raw.strip()
+        if not raw.isascii() or not raw.isdigit() or len(raw) > _MAX_DIGITS:
+            return None
+    milliseconds = int(raw)
+    if milliseconds <= 0:
+        return None
+    seconds = round(milliseconds / 1000)
+    if seconds <= 0 or seconds > MAX_TRACK_DURATION_SECONDS or seconds > INT4_MAX:
+        return None
+    return seconds
+
+
 def _malformed(method: str) -> LastFmReadError:
     return LastFmReadError(LastFmReadErrorKind.MALFORMED, method)
 

@@ -15,7 +15,44 @@ from melora.providers.lastfm_signal_parsers import (
     parse_top_artists,
     parse_top_tags,
     parse_top_tracks,
+    parse_track_duration,
 )
+
+
+@pytest.mark.parametrize(
+    ("duration", "expected"),
+    [
+        ("215000", 215),
+        ("215499", 215),
+        ("215500", 216),
+        (215000, 215),
+        ("499", None),  # redondea a 0 s: desconocida
+        ("0", None),
+        ("", None),
+        (None, None),
+        ("abc", None),
+        ("-5000", None),
+        ("21.5", None),
+        ("86400000", 86400),
+        ("86401000", None),  # más de 24 h
+        ("99999999999999999999", None),
+        (True, None),
+        ({"x": 1}, None),
+    ],
+)
+def test_parse_track_duration_milisegundos_a_segundos(duration: object, expected: int | None) -> None:
+    assert parse_track_duration({"track": {"name": "x", "duration": duration}}) == expected
+
+
+def test_parse_track_duration_ausente_es_none() -> None:
+    assert parse_track_duration({"track": {"name": "x"}}) is None
+
+
+@pytest.mark.parametrize("body", [{}, [], None, "x", {"track": None}, {"track": []}, {"track": "x"}])
+def test_parse_track_duration_sin_track_es_malformed(body: object) -> None:
+    with pytest.raises(LastFmReadError) as raised:
+        parse_track_duration(body)
+    assert raised.value.kind is LastFmReadErrorKind.MALFORMED
 
 _IMAGES = [{"size": "small", "#text": ""}]
 

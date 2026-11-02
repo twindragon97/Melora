@@ -86,6 +86,7 @@ READ_METHODS = frozenset(
         "user.getLovedTracks",
         "artist.getSimilar",
         "artist.getTopTags",
+        "track.getInfo",
     }
 )
 READ_TIMEOUT = httpx.Timeout(3.0, read=15.0)
@@ -143,7 +144,7 @@ class LastFmError(Exception):
 
 class LastFmReadErrorKind(StrEnum):
     UNKNOWN_USER = "unknown_user"  # `user.*` con error 6
-    UNKNOWN_ENTITY = "unknown_entity"  # `artist.*` con error 6
+    UNKNOWN_ENTITY = "unknown_entity"  # `artist.*`, `track.*` o `tag.*` con error 6
     RATE_LIMITED = "rate_limited"  # 29: el pacer reduce su tasa
     TRANSIENT = "transient"  # 8, 11, 16, red, plazo, 5xx
     INSTANCE_REJECTED = "instance_rejected"  # 10, 26: clave de la instancia
@@ -456,7 +457,7 @@ def _read_error_from_code(method: str, raw_error_code: object) -> LastFmReadErro
         # Por código y método, no por el texto (DM-18).
         if method.startswith("user."):
             return LastFmReadError(LastFmReadErrorKind.UNKNOWN_USER, method, raw_error_code)
-        if method.startswith("artist."):
+        if method.startswith(("artist.", "track.", "tag.")):
             return LastFmReadError(LastFmReadErrorKind.UNKNOWN_ENTITY, method, raw_error_code)
     if raw_error_code in _READ_RATE_LIMITED:
         return LastFmReadError(LastFmReadErrorKind.RATE_LIMITED, method, raw_error_code)
