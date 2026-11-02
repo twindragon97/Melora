@@ -412,6 +412,83 @@ async def test_melora_worker_alcanza_lo_que_necesita_para_publicar(
         await engine.dispose()
 
 
+#: Lo que el worker escribe desde la 0047 (ADR-0036 punto 15): el generador de mixes corre en el
+#: worker y materializa pistas desde allí, con actor de sistema. Todas son tablas compartidas
+#: del catálogo; ninguna es privada (ADR-0004 §7.1).
+_WORKER_NEW_WRITES = (
+    ("artist", "INSERT"),
+    ("track", "INSERT"),
+    ("track_artist", "INSERT"),
+    ("musicbrainz_lookup", "INSERT"),
+    ("track_recording", "INSERT"),
+    ("track_recording", "UPDATE"),
+    ("artwork", "SELECT"),
+    ("artwork", "INSERT"),
+    ("artwork", "UPDATE"),
+    ("artwork_source", "SELECT"),
+    ("artwork_source", "INSERT"),
+    ("artwork_source", "UPDATE"),
+)
+
+
+@pytest.mark.parametrize(("table", "privilege"), _WORKER_NEW_WRITES)
+async def test_melora_worker_puede_escribir_lo_que_materializar_necesita(
+    test_db_env: Settings, table: str, privilege: str
+) -> None:
+    """Positiva: sin estos permisos el generador no podría materializar una pista.
+
+    Se pregunta al servidor con la conexión del propio worker, que es lo que de verdad
+    decide el privilegio efectivo.
+    """
+    engine = create_async_engine(test_db_env.worker_database_url, poolclass=NullPool)
+    try:
+        async with engine.connect() as connection:
+            async with connection.begin():
+                granted = await connection.scalar(
+                    text("SELECT has_table_privilege(current_user, :t, :p)"),
+                    {"t": f"public.{table}", "p": privilege},
+                )
+                assert granted is True
+    finally:
+        await engine.dispose()
+
+
+async def test_melora_worker_actualiza_solo_artwork_id_de_track(
+    test_db_env: Settings,
+) -> None:
+    engine = create_async_engine(test_db_env.worker_database_url, poolclass=NullPool)
+    try:
+        async with engine.connect() as connection:
+            async with connection.begin():
+                column = await connection.scalar(
+                    text(
+                        "SELECT has_column_privilege(current_user, 'public.track', 'artwork_id', 'UPDATE')"
+                    )
+                )
+                other = await connection.scalar(
+                    text(
+                        "SELECT has_column_privilege(current_user, 'public.track', 'title', 'UPDATE')"
+                    )
+                )
+                assert column is True
+                assert other is False
+    finally:
+        await engine.dispose()
+
+
+async def test_melora_worker_no_puede_leer_track_artist(test_db_env: Settings) -> None:
+    """Escribe la relación pista-artista pero no la lee: ninguna sentencia de materializar lo pide."""
+    engine = create_async_engine(test_db_env.worker_database_url, poolclass=NullPool)
+    try:
+        async with engine.connect() as connection:
+            async with connection.begin():
+                with pytest.raises(DBAPIError) as excinfo:
+                    await connection.execute(text("SELECT 1 FROM track_artist"))
+        assert excinfo.value.orig.sqlstate == _INSUFFICIENT_PRIVILEGE
+    finally:
+        await engine.dispose()
+
+
 async def test_melora_worker_no_puede_borrar_un_asset(
     test_db_env: Settings,
 ) -> None:

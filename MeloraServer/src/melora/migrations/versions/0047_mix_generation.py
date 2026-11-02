@@ -345,9 +345,24 @@ def upgrade() -> None:
         + ", ".join(_NEW_TABLES)
         + f' TO "{worker_role}"'
     )
+    # ADR-0036 punto 15: el generador corre en el worker y materializa pistas desde allí, con
+    # actor de sistema. Gana escritura sobre tablas COMPARTIDAS del catálogo, nunca sobre las
+    # privadas (ADR-0004 §7.1). Mínimo privilegio: sin SELECT sobre `track_artist` ni columnas
+    # nuevas de `artist` (el SELECT de `artist (id, name_normalized)` de 0046 cubre sus RETURNING).
+    op.execute(f'GRANT INSERT ON artist, track, track_artist, musicbrainz_lookup TO "{worker_role}"')
+    op.execute(f'GRANT INSERT, UPDATE ON track_recording TO "{worker_role}"')
+    op.execute(f'GRANT UPDATE (artwork_id) ON track TO "{worker_role}"')
+    op.execute(f'GRANT SELECT, INSERT, UPDATE ON artwork, artwork_source TO "{worker_role}"')
 
 
 def downgrade() -> None:
+    worker_role = validate_role_name(load_settings().db_worker.user)
+    op.execute(f'REVOKE SELECT, INSERT, UPDATE ON artwork, artwork_source FROM "{worker_role}"')
+    op.execute(f'REVOKE UPDATE (artwork_id) ON track FROM "{worker_role}"')
+    op.execute(f'REVOKE INSERT, UPDATE ON track_recording FROM "{worker_role}"')
+    op.execute(
+        f'REVOKE INSERT ON artist, track, track_artist, musicbrainz_lookup FROM "{worker_role}"'
+    )
     op.drop_constraint(_READINESS_REASON_CHECK, "personalization_readiness", type_="check")
     # 0046 nunca produjo `initial_generation_pending`: todas esas filas son de la 0047.
     op.execute(

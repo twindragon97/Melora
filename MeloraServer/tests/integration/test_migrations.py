@@ -1410,9 +1410,9 @@ async def test_0030_identidad_de_artista_pk_checks_unico_parcial_grants_y_downgr
                 "checked_at = now() WHERE channel_id = 'UCq'",
                 {"m": uuid.uuid4()},
             )
-            await _assert_worker_permission_denied(
-                test_db_env, enqueue, {"c": "UCw", "s": "pending"}
-            )
+            # Esta prueba mide head: desde la 0047 (ADR-0036 punto 15) el worker encola también,
+            # porque materializar desde el generador crea la fila `pending`. Borrar sigue vedado.
+            await _as_worker(test_db_env, enqueue, {"c": "UCw", "s": "pending"})
             await _assert_worker_permission_denied(test_db_env, "DELETE FROM musicbrainz_lookup")
 
             # Borrar el artista arrastra sus referencias (CASCADE).
@@ -2216,7 +2216,9 @@ async def test_0039_artwork_checks_unicos_fk_diferida_grants_y_downgrade(
                     text(source), {"s": uuid.uuid4(), "a": artwork_id, "u": "https://yt3/x"}
                 )
 
-        # Permisos: la app lee, inserta y actualiza pero no borra; el worker, nada.
+        # Permisos en head: la app lee, inserta y actualiza pero no borra. El worker también, desde
+        # la 0047 (ADR-0036 punto 15: el generador materializa pistas, y con ellas carátulas, desde
+        # el worker), pero tampoco borra. Esta prueba mide head, no la revisión 0039.
         app, worker = test_db_env.db_app.user, test_db_env.db_worker.user
         for table in ("artwork", "artwork_source"):
             for privilege, expected in (
@@ -2231,9 +2233,19 @@ async def test_0039_artwork_checks_unicos_fk_diferida_grants_y_downgrade(
                     )
                     is expected
                 )
-            assert not await _owner_scalar(
-                test_db_env, f"SELECT has_table_privilege('{worker}', 'public.{table}', 'SELECT')"
-            )
+            for privilege, expected in (
+                ("SELECT", True),
+                ("INSERT", True),
+                ("UPDATE", True),
+                ("DELETE", False),
+            ):
+                assert (
+                    await _owner_scalar(
+                        test_db_env,
+                        f"SELECT has_table_privilege('{worker}', 'public.{table}', '{privilege}')",
+                    )
+                    is expected
+                )
 
         # Las referencias existen y son ON DELETE RESTRICT. La quinta,
         # `saved_external_album`, desaparece en la 0041 (cubierta en test_0041_*).
