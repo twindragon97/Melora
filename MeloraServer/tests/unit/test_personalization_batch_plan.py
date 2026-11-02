@@ -1,0 +1,94 @@
+"""Planificador puro de la tanda (M23b S7e, spec m23b-generation §3.2 a §3.5)."""
+
+from __future__ import annotations
+
+from melora.personalization.batch_plan import DAILY, DEEP_CUTS, DISCOVERY, plan_batch
+from melora.personalization.deep_cuts import TopTrack
+from melora.personalization.profile import Profile, Seed
+
+
+def _seed(key: str, weight: int) -> Seed:
+    return Seed(artist_key=key, name=key, weight=weight, can_expand=True)
+
+
+def _tracks(count: int = 30) -> list[TopTrack]:
+    return [TopTrack(title=f"T{rank}", title_key=f"t{rank}", rank=rank) for rank in range(1, count + 1)]
+
+
+def _world() -> tuple[Profile, dict, dict]:
+    """Dos estilos (rock: r1 r2; jazz: j1 j2) que comparten un similar fuerte `x` con material propio."""
+    graph: dict[str, dict[str, float]] = {}
+    for prefix, members in (("rock", ["r1", "r2"]), ("jazz", ["j1", "j2"])):
+        similars = {f"{prefix}-s{i}": 0.5 for i in range(6)} | {"x": 0.9}
+        for member in members:
+            graph[member] = dict(similars)
+    seeds = (_seed("r1", 50), _seed("r2", 40), _seed("j1", 30), _seed("j2", 20))
+    profile = Profile(seeds=seeds, known_tracks=frozenset(), track_familiarity={})
+    top = {key: _tracks() for key in ("r1", "r2", "j1", "j2", "x")}
+    top.update({f"{p}-s{i}": _tracks() for p in ("rock", "jazz") for i in range(6)})
+    return profile, graph, top
+
+
+def _plan(profile, graph, top, **kwargs):
+    return plan_batch(
+        profile,
+        graph,
+        top,
+        kwargs.pop("excluded", {"r1", "r2", "j1", "j2"}),
+        recent_tracks=kwargs.pop("recent_tracks", {}),
+        recent_artists=kwargs.pop("recent_artists", frozenset()),
+        published_tracks=kwargs.pop("published_tracks", {}),
+    )
+
+
+def test_assignment_order_is_daily_by_slot_then_discovery_then_deep_cuts():
+    plan = _plan(*_world())
+    assert [mix.ref for mix in plan] == [(DAILY, 1), (DAILY, 2), (DISCOVERY, 1), (DEEP_CUTS, 1)]
+    assert all(mix.candidates for mix in plan)
+
+
+def test_daily_carry_their_group_seed_keys_and_others_do_not():
+    plan = _plan(*_world())
+    assert plan[0].group_seed_keys == ("r1", "r2")
+    assert plan[1].group_seed_keys == ("j1", "j2")
+    assert plan[2].group_seed_keys == () and plan[3].group_seed_keys == ()
+
+
+def test_at_most_one_track_in_common_between_any_two_mixes():
+    plan = _plan(*_world())
+    for index, left in enumerate(plan):
+        for right in plan[index + 1 :]:
+            assert len(set(left.candidates) & set(right.candidates)) <= 1, (left.ref, right.ref)
+    # El caso que cuenta: los dos Daily querían las pistas de `x`.
+    assert len(set(plan[0].candidates) & set(plan[1].candidates)) <= 1
+
+
+def test_at_most_one_track_in_common_with_published_mixes():
+    profile, graph, top = _world()
+    published_deep = {(DEEP_CUTS, 1): {("r1", f"t{rank}") for rank in range(1, 11)}}
+    plan = _plan(profile, graph, top, published_tracks=published_deep)
+    for mix in plan:
+        if mix.ref != (DEEP_CUTS, 1):
+            assert len(set(mix.candidates) & published_deep[(DEEP_CUTS, 1)]) <= 1, mix.ref
+
+
+def test_published_of_the_same_mix_does_not_block_its_replacement():
+    profile, graph, top = _world()
+    free = _plan(profile, graph, top)
+    own = {(DAILY, 1): set(free[0].candidates)}
+    again = _plan(profile, graph, top, published_tracks=own)
+    assert again[0].candidates == free[0].candidates
+
+
+def test_no_seeds_gives_no_mixes():
+    empty = Profile(seeds=(), known_tracks=frozenset(), track_familiarity={})
+    assert _plan(empty, {}, {}) == ()
+
+
+def test_recent_tracks_go_only_to_their_own_mix():
+    profile, graph, top = _world()
+    base = _plan(profile, graph, top)
+    recent = {(DEEP_CUTS, 1): frozenset(base[3].candidates[:5])}
+    plan = _plan(profile, graph, top, recent_tracks=recent)
+    assert plan[:3] == base[:3]
+    assert plan[3].candidates != base[3].candidates
