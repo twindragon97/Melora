@@ -149,3 +149,35 @@ async def test_two_users_do_not_mix(e: E) -> None:
 
     assert snapshot.published_tracks == {} and snapshot.recent_tracks == {} and snapshot.progress == {}
     assert snapshot.discovery_excluded == frozenset()
+
+
+async def test_names_for_known_tracks_and_for_cached_artists(e: E) -> None:
+    g = await e.user()
+    other = await e.user()
+    seed = e.key("Seed")
+    await e.put_signals(g, [("top_artist", "overall", seed, "", 100)])
+    await e.graph(seed, similars=0, tags=0)
+    await top_track(e, seed, "Seed Song", 1)
+    rows = [
+        (g, "top_track", "overall", e.key("Known"), "top song", "Known Artist", "Top Song"),
+        (g, "loved", "", e.key("Known"), "loved song", "Known Artist", "Loved Song"),
+        (g, "recent_track", "", e.key("Known"), "recent song", "Known Artist", "Recent Song"),
+        (g, "top_track", "overall", e.key("Known"), "no title", "Known Artist", None),  # sin título: fuera
+        (other, "loved", "", e.key("Known"), "theirs", "Their Artist", "Their Song"),  # de otro usuario
+    ]
+    for owner, kind, period, artist_key, title_key, artist_name, title in rows:
+        await e.x(
+            "INSERT INTO personalization_signal (user_id, kind, period, artist_key, title_key, artist_name, title, "
+            "seen_pass, normalizer_version) VALUES (:u, :kind, :period, :a, :t, :an, :title, 0, 1)",
+            u=owner.user_id, kind=kind, period=period, a=artist_key, t=title_key, an=artist_name, title=title,
+        )
+
+    snapshot = await load(e, g)
+
+    known = e.key("Known")
+    assert snapshot.signal_names == {
+        (known, "top song"): ("Known Artist", "Top Song"),
+        (known, "loved song"): ("Known Artist", "Loved Song"),
+        (known, "recent song"): ("Known Artist", "Recent Song"),
+    }
+    assert snapshot.artist_names == {seed: seed}

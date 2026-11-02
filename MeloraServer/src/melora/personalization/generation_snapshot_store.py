@@ -20,7 +20,7 @@ Generaciones (DM-54, §3.7: «las 2 generaciones anteriores» a la que se va a c
 from __future__ import annotations
 
 from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from uuid import UUID
 
 from sqlalchemy import text
@@ -41,6 +41,15 @@ _SELECT_SIMILAR = text(
 _SELECT_TOP_TRACKS = text(
     "SELECT artist_key, title_key, title, rank FROM lastfm_artist_top_track "
     "WHERE artist_key = ANY(CAST(:keys AS text[])) ORDER BY artist_key, rank, title_key"
+)
+_SELECT_ARTIST_NAMES = text(
+    "SELECT artist_key, artist_name FROM lastfm_artist_cache WHERE artist_key = ANY(CAST(:keys AS text[]))"
+)
+_SELECT_SIGNAL_NAMES = text(
+    "SELECT DISTINCT ON (artist_key, title_key) artist_key, title_key, artist_name, title "
+    "FROM personalization_signal WHERE user_id = :user_id "
+    "AND kind IN ('top_track', 'loved', 'recent_track') AND title IS NOT NULL "
+    "ORDER BY artist_key, title_key, kind, period"
 )
 _SELECT_MIXES = text(
     "SELECT id, kind, slot, current_generation, is_filling, next_due_at FROM mix WHERE user_id = :user_id"
@@ -70,6 +79,11 @@ class GenerationSnapshot:
     recent_artists: frozenset[str]
     published_tracks: dict[MixRef, frozenset[TrackKey]]
     progress: dict[MixRef, MixProgress]
+    #: `artist_key -> nombre canónico de Last.fm` de los artistas con pistas en `top_tracks`: lo que el proveedor busca.
+    artist_names: dict[str, str] = field(default_factory=dict)
+    #: Nombre y título de las pistas conocidas del usuario (`top_track`, `loved`, `recent_track`), para las que no
+    #: están en `top_tracks`. Los likes no figuran: son pistas del catálogo y llegan con `track_id` por R2.
+    signal_names: dict[TrackKey, tuple[str, str]] = field(default_factory=dict)
 
 
 class PostgresGenerationSnapshotStore:
@@ -94,6 +108,8 @@ class PostgresGenerationSnapshotStore:
             pool = discovery_pool(profile, similar, excluded)
             top_tracks = await _read_top_tracks(connection, sorted({*seed_keys, *(a.artist_key for a in pool)}))
 
+            artist_names = await _read_artist_names(connection, sorted(top_tracks))
+            signal_names = await _read_signal_names(connection, user_id)
             published, recent = await _read_mix_tracks(connection, user_id)
             progress = await _read_progress(connection, user_id)
         return GenerationSnapshot(
@@ -104,7 +120,21 @@ class PostgresGenerationSnapshotStore:
             recent_artists=frozenset(artist for artist, _ in recent.get((DISCOVERY, 0), ())),
             published_tracks=published,
             progress=progress,
+            artist_names=artist_names,
+            signal_names=signal_names,
         )
+
+
+async def _read_artist_names(connection: AsyncConnection, artist_keys: list[str]) -> dict[str, str]:
+    if not artist_keys:
+        return {}
+    rows = await connection.execute(_SELECT_ARTIST_NAMES, {"keys": artist_keys})
+    return {row["artist_key"]: row["artist_name"] for row in rows.mappings()}
+
+
+async def _read_signal_names(connection: AsyncConnection, user_id: UUID) -> dict[TrackKey, tuple[str, str]]:
+    rows = await connection.execute(_SELECT_SIGNAL_NAMES, {"user_id": user_id})
+    return {(row["artist_key"], row["title_key"]): (row["artist_name"], row["title"]) for row in rows.mappings()}
 
 
 async def _read_similar(connection: AsyncConnection, artist_keys: list[str]) -> dict[str, dict[str, float]]:

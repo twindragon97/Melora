@@ -43,7 +43,10 @@ _CLAIM_NEXT = text(
     "UPDATE mix_generation_state s SET not_before = now() + make_interval(secs => CAST(:lease_seconds AS double precision)) "
     "FROM candidate c WHERE s.user_id = c.user_id RETURNING c.user_id, c.lastfm_username_key"
 )
-_ENSURE_STATE = text("INSERT INTO mix_generation_state (user_id) VALUES (:user_id) ON CONFLICT (user_id) DO NOTHING")
+_READ_STATE = text(
+    "SELECT demand, cycle_turns, needs_tag_fill FROM mix_generation_state WHERE user_id = :user_id"
+)
+_ENSURE_STATE =text("INSERT INTO mix_generation_state (user_id) VALUES (:user_id) ON CONFLICT (user_id) DO NOTHING")
 _REQUEST_INITIAL = text(
     "INSERT INTO mix_generation_state (user_id, demand, not_before) VALUES (:user_id, 'initial', "
     "now() + random() * make_interval(secs => CAST(:jitter_seconds AS double precision))) "
@@ -73,6 +76,15 @@ class ClaimedTurn:
     username_key: str
 
 
+@dataclass(frozen=True, slots=True)
+class GenerationState:
+    """Lo que `claim_next` no devuelve y el turno necesita: la demanda y el ciclo en curso."""
+
+    demand: str
+    cycle_turns: int
+    needs_tag_fill: bool
+
+
 class PostgresGenerationStateStore:
     def __init__(self, engine: AsyncEngine) -> None:
         self._engine = engine
@@ -84,6 +96,14 @@ class PostgresGenerationStateStore:
                 await connection.execute(_CLAIM_NEXT, {"lease_seconds": MIX_TURN_INTERVAL.total_seconds()})
             ).first()
         return None if row is None else ClaimedTurn(user_id=row.user_id, username_key=row.lastfm_username_key)
+
+    async def read_state(self, user_id: uuid.UUID) -> GenerationState:
+        """Demanda, turnos del ciclo y relleno pedido; sin fila, el estado vacío (`none`)."""
+        async with self._engine.connect() as connection:
+            row = (await connection.execute(_READ_STATE, {"user_id": user_id})).first()
+        if row is None:
+            return GenerationState(DEMAND_NONE, 0, False)
+        return GenerationState(row.demand, row.cycle_turns, row.needs_tag_fill)
 
     async def ensure_state(self, user_id: uuid.UUID) -> None:
         async with self._engine.begin() as connection:

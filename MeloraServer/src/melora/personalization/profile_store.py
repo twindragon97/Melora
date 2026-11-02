@@ -99,6 +99,10 @@ class PostgresProfileStore:
     def __init__(self, engine: AsyncEngine) -> None:
         self._engine = engine
 
+    async def read_use_listening_history(self, user_id: UUID) -> bool:
+        async with self._engine.connect() as connection:
+            return await read_use_listening_history(connection, user_id)
+
     async def load_profile(self, user_id: UUID, *, seed_count: int = DEFAULT_SEED_COUNT) -> Profile:
         params = {"user_id": user_id}
         async with self._engine.connect() as connection:

@@ -1,0 +1,235 @@
+"""Ejecutor asíncrono de un turno de generación (M23b S12e, spec m23b-generation §4).
+
+Orquesta piezas ya hechas: reclama a un usuario, carga perfil y fotografía, planifica, consulta memoria por lotes,
+resuelve hasta `MIX_NEW_RESOLUTIONS_PER_TURN` candidatos, publica y anota el resultado. Las decisiones están en
+`turn_logic`; aquí sólo se hace la E/S. Quedan fuera el relleno por etiquetas (sólo se propaga la bandera), las
+duraciones y el cableado del worker.
+
+Nombres. `MatchTarget` busca por el nombre real, no por la clave normalizada. Los candidatos vienen de dos sitios:
+las pistas de `top_tracks` (título `TopTrack.title`, artista `artist_names`, o sea `lastfm_artist_cache`) y las
+conocidas del perfil (`signal_names`, de `personalization_signal`: `top_track`, `loved` y `recent_track`). Los likes
+son pistas del catálogo y casi siempre llegan ya con `track_id` por R2, así que no necesitan nombre. Un candidato
+sin nombre no se resuelve: cuenta como decidido en el turno.
+
+Guarda cambiada (decisión propia): el publicador devuelve `published=False` con `mix_id=None` cuando el vínculo de
+Last.fm ya no casa (o el mix ya no existe). Ante eso el turno deja de publicar, no llama a `remove_surplus_daily` y
+registra `no_candidates` sin contar para el ciclo y con la demanda intacta, nunca `published`.
+
+Fallo a mitad de turno (decisión propia): `record_turn` va en un `finally`; si el turno lanzó, anota
+`provider_down` sin contar para el ciclo, conserva la demanda y aplaza `MIX_TURN_INTERVAL`, y la excepción se
+relanza para que el bucle del worker la registre. Sin nombres de usuario de Last.fm ni de pistas en los logs.
+"""
+
+from __future__ import annotations
+
+import logging
+import uuid
+from collections.abc import Awaitable, Callable, Mapping
+from datetime import UTC, datetime
+from typing import Protocol
+
+from melora.lastfm.signal_store import LinkGuard
+from melora.personalization.batch_plan import MixRef, plan_batch
+from melora.personalization.candidate_memory import DurationState, NoDuration
+from melora.personalization.candidate_resolver import CandidateOutcome, CandidateOutcomeKind, MixCandidate
+from melora.personalization.generation_snapshot_store import GenerationSnapshot
+from melora.personalization.generation_state_store import DEMAND_NONE, MIX_TURN_INTERVAL, GenerationState
+from melora.personalization.profile import TrackKey
+from melora.personalization.turn_logic import (
+    OP_INITIAL,
+    OP_REGENERATION,
+    OUTCOME_NO_CANDIDATES,
+    OUTCOME_PROVIDER_DOWN,
+    PublishAction,
+    TurnEnd,
+    TurnStop,
+    assemble_mix_tracks,
+    decide_turn_end,
+    next_to_resolve,
+    publish_actions,
+    should_stop,
+)
+from melora.personalization.turn_queue import candidate_queue
+
+logger = logging.getLogger(__name__)
+
+
+class Resolver(Protocol):
+    def __call__(self, candidate: MixCandidate, *, jitter_fraction: float) -> Awaitable[CandidateOutcome]: ...
+
+
+def names_by_key(snapshot: GenerationSnapshot) -> dict[TrackKey, tuple[str, str]]:
+    """`TrackKey -> (artista, título)` de lo que se puede buscar.
+
+    Primero los nombres de las señales del usuario (las conocidas) y encima los de la caché de Last.fm, que mandan
+    cuando existen. Sin nombre de artista no hay entrada.
+    """
+    names: dict[TrackKey, tuple[str, str]] = dict(snapshot.signal_names)
+    for artist_key, tracks in snapshot.top_tracks.items():
+        artist_name = snapshot.artist_names.get(artist_key)
+        if not artist_name:
+            continue
+        for track in tracks:
+            names[(artist_key, track.title_key)] = (artist_name, track.title)
+    return names
+
+
+class GenerationTurnRunner:
+    def __init__(
+        self,
+        *,
+        state_store,
+        profile_store,
+        snapshot_store,
+        memory_store,
+        publisher,
+        resolve: Resolver,
+        jitter: Callable[[], float],
+        clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+    ) -> None:
+        self._state_store = state_store
+        self._profile_store = profile_store
+        self._snapshot_store = snapshot_store
+        self._memory_store = memory_store
+        self._publisher = publisher
+        self._resolve = resolve
+        self._jitter = jitter
+        self._clock = clock
+
+    async def run_once(self) -> bool:
+        """Un turno del siguiente usuario con demanda. `False` si no había nadie."""
+        claimed = await self._state_store.claim_next()
+        if claimed is None:
+            return False
+        state = await self._state_store.read_state(claimed.user_id)
+        guard = LinkGuard(claimed.user_id, claimed.username_key)
+        end: TurnEnd | None = None
+        try:
+            end = await self._play_turn(guard, state)
+        finally:
+            await self._record(claimed.user_id, state, end)
+        return True
+
+    async def _record(self, user_id: uuid.UUID, state: GenerationState, end: TurnEnd | None) -> None:
+        if end is None:
+            logger.error("generation turn failed user=%s", user_id)
+            await self._state_store.record_turn(
+                user_id,
+                OUTCOME_PROVIDER_DOWN,
+                counts_toward_cycle=False,
+                next_not_before=self._clock() + MIX_TURN_INTERVAL,
+                demand_after=state.demand,
+                needs_tag_fill=state.needs_tag_fill,
+            )
+            return
+        # Con demanda `none` el plazo no se usa: `promote_due_regenerations` pone `not_before = now()` al reactivar.
+        next_not_before = self._clock() + (end.retry_after or MIX_TURN_INTERVAL)
+        await self._state_store.record_turn(
+            user_id,
+            end.outcome,
+            counts_toward_cycle=end.counts_toward_cycle,
+            next_not_before=next_not_before,
+            demand_after=end.demand_after,
+            needs_tag_fill=end.needs_tag_fill,
+        )
+
+    async def _play_turn(self, guard: LinkGuard, state: GenerationState) -> TurnEnd:
+        user_id = guard.user_id
+        use_history = await self._profile_store.read_use_listening_history(user_id)
+        profile = await self._profile_store.load_profile(user_id)
+        snapshot = await self._snapshot_store.load(user_id, profile, use_listening_history=use_history)
+        planned = plan_batch(
+            profile,
+            snapshot.similar,
+            snapshot.top_tracks,
+            snapshot.discovery_excluded,
+            recent_tracks=snapshot.recent_tracks,
+            recent_artists=snapshot.recent_artists,
+            published_tracks=snapshot.published_tracks,
+        )
+
+        keys = list(dict.fromkeys(key for mix in planned for key in mix.candidates))
+        memory = await self._memory_store.decided(keys)
+        catalog = await self._memory_store.exact_catalog_matches(keys)
+        durations: Mapping[TrackKey, DurationState] = await self._memory_store.durations(keys)
+
+        names = names_by_key(snapshot)
+        unnamed = {key for key in keys if key not in names}
+        decided: set[TrackKey] = {*memory, *catalog, *unnamed}
+        decided.update(key for key, duration in durations.items() if isinstance(duration, NoDuration))
+        queue = candidate_queue(planned, snapshot.progress, decided)
+
+        resolved, stop = await self._resolve_queue(queue, durations, decided, names)
+
+        tracks_by_mix = assemble_mix_tracks(planned, memory, catalog, resolved)
+        actions = publish_actions(planned, tracks_by_mix, snapshot.progress, state.demand)
+        if not await self._publish(guard, actions):
+            logger.warning("generation turn aborted: link changed user=%s", user_id)
+            return TurnEnd(OUTCOME_NO_CANDIDATES, False, state.demand, state.needs_tag_fill, None, ())
+        end = decide_turn_end(
+            planned,
+            tracks_by_mix,
+            snapshot.progress,
+            durations,
+            decided,
+            state.demand,
+            resolved_this_turn=len(resolved),
+            stop=stop,
+            cycle_turns_before=state.cycle_turns,
+            tag_fill_requested=state.needs_tag_fill,
+        )
+        if end.demand_after == DEMAND_NONE and end.keep_daily_slots:
+            await self._publisher.remove_surplus_daily(guard, end.keep_daily_slots)
+        logger.info(
+            "generation turn user=%s mixes=%d candidates=%d unnamed=%d resolved=%d outcome=%s",
+            user_id, len(planned), len(keys), len(unnamed), len(resolved), end.outcome,
+        )
+        return end
+
+    async def _resolve_queue(
+        self,
+        queue: tuple[tuple[MixRef, TrackKey], ...],
+        durations: Mapping[TrackKey, DurationState],
+        decided: set[TrackKey],
+        names: Mapping[TrackKey, tuple[str, str]],
+    ) -> tuple[dict[TrackKey, uuid.UUID], TurnStop | None]:
+        """Resuelve de la cola hasta que `should_stop` pare; `decided` se amplía con lo decidido en el turno."""
+        resolved: dict[TrackKey, uuid.UUID] = {}
+        attempted: set[TrackKey] = set()
+        last_kind: CandidateOutcomeKind | None = None
+        while True:
+            target = next_to_resolve(queue, durations, decided, attempted)
+            if target is None:
+                return resolved, should_stop(last_kind, len(attempted), queue_exhausted=True)
+            attempted.add(target.key)
+            artist_name, title = names[target.key]
+            outcome = await self._resolve(
+                MixCandidate(target.key, artist_name, title, target.duration_s),
+                jitter_fraction=self._jitter(),
+            )
+            last_kind = outcome.kind
+            if outcome.kind is CandidateOutcomeKind.RESOLVED and outcome.track_id is not None:
+                resolved[target.key] = outcome.track_id
+                decided.add(target.key)
+            elif outcome.kind in (CandidateOutcomeKind.REJECTED, CandidateOutcomeKind.NO_MATCH):
+                decided.add(target.key)
+            stop = should_stop(last_kind, len(attempted))
+            if stop is not None:
+                return resolved, stop
+
+    async def _publish(self, guard: LinkGuard, actions: tuple[PublishAction, ...]) -> bool:
+        """Publica en orden; `False` en cuanto una operación no deja rastro (guarda cambiada), sin seguir."""
+        for action in actions:
+            if action.op == OP_INITIAL:
+                result = await self._publisher.publish_initial(
+                    guard, action.ref, action.track_ids, jitter_fraction=self._jitter()
+                )
+            elif action.op == OP_REGENERATION:
+                result = await self._publisher.publish_regeneration(
+                    guard, action.ref, action.track_ids, jitter_fraction=self._jitter()
+                )
+            else:
+                result = await self._publisher.append(guard, action.ref, action.track_ids)
+            if not result.published and result.mix_id is None:
+                return False
+        return True
