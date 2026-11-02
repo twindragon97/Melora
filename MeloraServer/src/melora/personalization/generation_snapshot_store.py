@@ -1,0 +1,153 @@
+"""Lectura de lo que `plan_batch` y la cola de candidatos necesitan, salvo el perfil (M23b S12b, spec m23b-generation §3).
+
+Una sola conexión de lectura con el rol del worker; el perfil llega ya cargado (`PostgresProfileStore`). El
+orden importa: primero los similares de las semillas, con ellos las exclusiones y el pool de Discovery, y sólo
+entonces las mejores pistas de las semillas y del pool. Las exclusiones reutilizan las lecturas de
+`profile_store` (`read_artist_signals`), sin SQL duplicado. Todas las consultas de usuario filtran por
+`user_id`; las cachés de Last.fm son compartidas y se piden por clave de artista.
+
+Generaciones (DM-54, §3.7: «las 2 generaciones anteriores» a la que se va a construir):
+- `published_tracks[ref]`: pistas de `current_generation` del mix.
+- `recent_tracks[ref]`: pistas de `current_generation` y `current_generation - 1`. La nueva tanda se construye
+  aparte, así que las dos últimas ya publicadas son esas.
+- `recent_artists`: artistas de `recent_tracks` del mix Discovery.
+
+`progress` sólo tiene entradas de mixes que existen; el resto cae en «nunca publicado» (`candidate_queue`).
+`filled` es el número de `mix_item` de la generación vigente si el mix está en llenado inicial
+(`is_filling`); en una regeneración la tanda nueva es aparte y vale 0.
+"""
+
+from __future__ import annotations
+
+from collections import defaultdict
+from dataclasses import dataclass
+from uuid import UUID
+
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
+
+from melora.personalization.batch_plan import DISCOVERY, MixRef
+from melora.personalization.deep_cuts import TopTrack
+from melora.personalization.discovery import discovery_excluded_artists, discovery_pool
+from melora.personalization.profile import Profile, TrackKey
+from melora.personalization.profile_store import read_artist_signals
+from melora.personalization.scoring import SimilarGraph
+from melora.personalization.turn_queue import MixProgress
+
+_SELECT_SIMILAR = text(
+    "SELECT artist_key, similar_key, match FROM lastfm_similar_artist "
+    "WHERE artist_key = ANY(CAST(:keys AS text[]))"
+)
+_SELECT_TOP_TRACKS = text(
+    "SELECT artist_key, title_key, title, rank FROM lastfm_artist_top_track "
+    "WHERE artist_key = ANY(CAST(:keys AS text[])) ORDER BY artist_key, rank, title_key"
+)
+_SELECT_MIXES = text(
+    "SELECT id, kind, slot, current_generation, is_filling, next_due_at FROM mix WHERE user_id = :user_id"
+)
+# Las dos últimas generaciones de cada mix del usuario, ya como clave de pista (convención de R2).
+_SELECT_MIX_TRACKS = text(
+    "SELECT mix.kind, mix.slot, mix_item.generation = mix.current_generation AS is_current, "
+    "artist.name_normalized AS artist_key, track.title_normalized AS title_key "
+    "FROM mix JOIN mix_item ON mix_item.mix_id = mix.id "
+    "JOIN track ON track.id = mix_item.track_id JOIN artist ON artist.id = track.primary_artist_id "
+    "WHERE mix.user_id = :user_id "
+    "AND mix_item.generation BETWEEN mix.current_generation - 1 AND mix.current_generation"
+)
+_SELECT_FILLED = text(
+    "SELECT mix.id, count(*) AS filled FROM mix JOIN mix_item "
+    "ON mix_item.mix_id = mix.id AND mix_item.generation = mix.current_generation "
+    "WHERE mix.user_id = :user_id AND mix.is_filling GROUP BY mix.id"
+)
+
+
+@dataclass(frozen=True, slots=True)
+class GenerationSnapshot:
+    similar: SimilarGraph
+    top_tracks: dict[str, tuple[TopTrack, ...]]
+    discovery_excluded: frozenset[str]
+    recent_tracks: dict[MixRef, frozenset[TrackKey]]
+    recent_artists: frozenset[str]
+    published_tracks: dict[MixRef, frozenset[TrackKey]]
+    progress: dict[MixRef, MixProgress]
+
+
+class PostgresGenerationSnapshotStore:
+    def __init__(self, engine: AsyncEngine) -> None:
+        self._engine = engine
+
+    async def load(self, user_id: UUID, profile: Profile, *, use_listening_history: bool) -> GenerationSnapshot:
+        async with self._engine.connect() as connection:
+            seed_keys = [seed.artist_key for seed in profile.seeds]
+            similar = await _read_similar(connection, seed_keys)
+
+            signals = await read_artist_signals(connection, user_id, use_listening_history=use_listening_history)
+            excluded = discovery_excluded_artists(
+                top_artist=signals.overall.keys() | signals.month.keys(),
+                recent_artist=signals.recent,
+                loved=[artist for artist, _ in signals.loved],
+                likes=[artist for artist, _ in signals.likes],
+                followed=signals.followed,
+                listen=signals.local_listens,
+                use_listening_history=use_listening_history,
+            )
+            pool = discovery_pool(profile, similar, excluded)
+            top_tracks = await _read_top_tracks(connection, sorted({*seed_keys, *(a.artist_key for a in pool)}))
+
+            published, recent = await _read_mix_tracks(connection, user_id)
+            progress = await _read_progress(connection, user_id)
+        return GenerationSnapshot(
+            similar=similar,
+            top_tracks=top_tracks,
+            discovery_excluded=excluded,
+            recent_tracks=recent,
+            recent_artists=frozenset(artist for artist, _ in recent.get((DISCOVERY, 0), ())),
+            published_tracks=published,
+            progress=progress,
+        )
+
+
+async def _read_similar(connection: AsyncConnection, artist_keys: list[str]) -> dict[str, dict[str, float]]:
+    similar: dict[str, dict[str, float]] = defaultdict(dict)
+    if not artist_keys:
+        return similar
+    for row in (await connection.execute(_SELECT_SIMILAR, {"keys": artist_keys})).mappings():
+        similar[row["artist_key"]][row["similar_key"]] = float(row["match"])
+    return dict(similar)
+
+
+async def _read_top_tracks(connection: AsyncConnection, artist_keys: list[str]) -> dict[str, tuple[TopTrack, ...]]:
+    if not artist_keys:
+        return {}
+    grouped: dict[str, list[TopTrack]] = defaultdict(list)
+    for row in (await connection.execute(_SELECT_TOP_TRACKS, {"keys": artist_keys})).mappings():
+        grouped[row["artist_key"]].append(TopTrack(row["title"], row["title_key"], row["rank"]))
+    return {artist: tuple(tracks) for artist, tracks in grouped.items()}
+
+
+async def _read_mix_tracks(
+    connection: AsyncConnection, user_id: UUID
+) -> tuple[dict[MixRef, frozenset[TrackKey]], dict[MixRef, frozenset[TrackKey]]]:
+    published: dict[MixRef, set[TrackKey]] = defaultdict(set)
+    recent: dict[MixRef, set[TrackKey]] = defaultdict(set)
+    for row in (await connection.execute(_SELECT_MIX_TRACKS, {"user_id": user_id})).mappings():
+        ref = (row["kind"], row["slot"])
+        key = (row["artist_key"], row["title_key"])
+        recent[ref].add(key)
+        if row["is_current"]:
+            published[ref].add(key)
+    return (
+        {ref: frozenset(keys) for ref, keys in published.items()},
+        {ref: frozenset(keys) for ref, keys in recent.items()},
+    )
+
+
+async def _read_progress(connection: AsyncConnection, user_id: UUID) -> dict[MixRef, MixProgress]:
+    params = {"user_id": user_id}
+    filled = {row["id"]: row["filled"] for row in (await connection.execute(_SELECT_FILLED, params)).mappings()}
+    return {
+        (row["kind"], row["slot"]): MixProgress(
+            published=True, filled=filled.get(row["id"], 0), due_at=row["next_due_at"]
+        )
+        for row in (await connection.execute(_SELECT_MIXES, params)).mappings()
+    }

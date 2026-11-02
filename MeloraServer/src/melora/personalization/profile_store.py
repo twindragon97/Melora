@@ -8,10 +8,11 @@ filtran por `user_id`; sin registros.
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from uuid import UUID
 
 from sqlalchemy import text
-from sqlalchemy.ext.asyncio import AsyncEngine
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from melora.catalog.normalization import normalize_name
 from melora.lastfm.readiness_store import (
@@ -47,6 +48,53 @@ _SELECT_ARTIST_NAMES = text(
 )
 
 
+@dataclass(frozen=True, slots=True)
+class ArtistSignals:
+    """Las fuentes por artista que alimentan a la vez el perfil y las exclusiones de Discovery."""
+
+    overall: dict[str, int]
+    month: dict[str, int]
+    recent: dict[str, int]
+    loved: list[TrackKey]
+    likes: list[TrackKey]
+    followed: set[str]
+    local_listens: dict[str, int]  # vacío con `use_listening_history` apagado: `listen` no se consulta
+
+
+async def read_use_listening_history(connection: AsyncConnection, user_id: UUID) -> bool:
+    value = (await connection.execute(_SELECT_SETTING, {"user_id": user_id})).scalar_one_or_none()
+    return True if value is None else value
+
+
+async def read_artist_signals(
+    connection: AsyncConnection, user_id: UUID, *, use_listening_history: bool
+) -> ArtistSignals:
+    params = {"user_id": user_id}
+    overall: dict[str, int] = {}
+    month: dict[str, int] = {}
+    for row in (await connection.execute(_SELECT_TOP_ARTISTS, params)).mappings():
+        target = month if row["period"] == "1month" else overall
+        target[row["artist_key"]] = max(target.get(row["artist_key"], 0), row["playcount"])
+    recent = {
+        row["artist_key"]: row["playcount"]
+        for row in (await connection.execute(_SELECT_RECENT_ARTISTS, params)).mappings()
+    }
+    loved = [(r["artist_key"], r["title_key"]) for r in (await connection.execute(_SELECT_LOVED, params)).mappings()]
+    likes = [(r["artist_key"], r["title_key"]) for r in (await connection.execute(_SELECT_LIKES, params)).mappings()]
+    followed = {row["artist_key"] for row in (await connection.execute(_SELECT_FOLLOWED, params)).mappings()}
+    followed.update(
+        normalize_name(row["name"])
+        for row in (await connection.execute(_SELECT_FOLLOWED_EXTERNAL, params)).mappings()
+    )
+    local_listens: dict[str, int] = {}
+    if use_listening_history:  # apagado: `listen` ni se lee (D-304.2)
+        local_listens = {
+            r["artist_key"]: r["listens"]
+            for r in (await connection.execute(_SELECT_LOCAL_LISTENS, params)).mappings()
+        }
+    return ArtistSignals(overall, month, recent, loved, likes, followed, local_listens)
+
+
 class PostgresProfileStore:
     def __init__(self, engine: AsyncEngine) -> None:
         self._engine = engine
@@ -54,25 +102,8 @@ class PostgresProfileStore:
     async def load_profile(self, user_id: UUID, *, seed_count: int = DEFAULT_SEED_COUNT) -> Profile:
         params = {"user_id": user_id}
         async with self._engine.connect() as connection:
-            use_history = (await connection.execute(_SELECT_SETTING, params)).scalar_one_or_none()
-            use_history = True if use_history is None else use_history
-
-            overall: dict[str, int] = {}
-            month: dict[str, int] = {}
-            for row in (await connection.execute(_SELECT_TOP_ARTISTS, params)).mappings():
-                target = month if row["period"] == "1month" else overall
-                target[row["artist_key"]] = max(target.get(row["artist_key"], 0), row["playcount"])
-            recent = {
-                row["artist_key"]: row["playcount"]
-                for row in (await connection.execute(_SELECT_RECENT_ARTISTS, params)).mappings()
-            }
-            loved = [(r["artist_key"], r["title_key"]) for r in (await connection.execute(_SELECT_LOVED, params)).mappings()]
-            likes = [(r["artist_key"], r["title_key"]) for r in (await connection.execute(_SELECT_LIKES, params)).mappings()]
-            followed = {row["artist_key"] for row in (await connection.execute(_SELECT_FOLLOWED, params)).mappings()}
-            followed.update(
-                normalize_name(row["name"])
-                for row in (await connection.execute(_SELECT_FOLLOWED_EXTERNAL, params)).mappings()
-            )
+            use_history = await read_use_listening_history(connection, user_id)
+            signals = await read_artist_signals(connection, user_id, use_listening_history=use_history)
             top_tracks: dict[TrackKey, int] = {
                 (r["artist_key"], r["title_key"]): r["playcount"]
                 for r in (await connection.execute(_SELECT_TOP_TRACKS, params)).mappings()
@@ -81,13 +112,8 @@ class PostgresProfileStore:
                 (r["artist_key"], r["title_key"]): r["plays"]
                 for r in (await connection.execute(_SELECT_RECENT_TRACKS, params)).mappings()
             }
-            local_listens: dict[str, int] = {}
             listen_tracks: dict[TrackKey, int] = {}
-            if use_history:  # apagado: `listen` ni se lee (D-304.2)
-                local_listens = {
-                    r["artist_key"]: r["listens"]
-                    for r in (await connection.execute(_SELECT_LOCAL_LISTENS, params)).mappings()
-                }
+            if use_history:
                 listen_tracks = {
                     (r["artist_key"], r["title_key"]): r["listens"]
                     for r in (await connection.execute(_SELECT_LISTEN_TRACKS, params)).mappings()
@@ -99,13 +125,13 @@ class PostgresProfileStore:
         return build_profile(
             use_listening_history=use_history,
             artist_names=names,
-            lastfm_overall=overall,
-            lastfm_month=month,
-            lastfm_recent_30d=recent,
-            local_listens=local_listens,
-            loved=loved,
-            likes=likes,
-            followed=followed,
+            lastfm_overall=signals.overall,
+            lastfm_month=signals.month,
+            lastfm_recent_30d=signals.recent,
+            local_listens=signals.local_listens,
+            loved=signals.loved,
+            likes=signals.likes,
+            followed=signals.followed,
             top_track_playcounts=top_tracks,
             recent_track_plays=recent_tracks,
             listen_playcounts=listen_tracks,
