@@ -91,7 +91,7 @@ _SELECT_CHAINS_SQL = text(
 # Teselas del mosaico de playlists (M28 §2.1): las primeras `scan_limit` posiciones de
 # cada lista, de **este** usuario y no borrada. Misma cadena que las pistas.
 _SELECT_PLAYLIST_TILES_SQL = text(
-    f"SELECT pi.playlist_id AS playlist_id, {_LINK_SELECTS} "
+    f"SELECT pi.playlist_id AS group_id, {_LINK_SELECTS} "
     "FROM playlist_item pi "
     "JOIN playlist p ON p.id = pi.playlist_id "
     "AND p.user_id = :user_id AND p.deleted_at IS NULL "
@@ -103,6 +103,22 @@ _SELECT_PLAYLIST_TILES_SQL = text(
     "WHERE pi.playlist_id IN :playlist_ids AND pi.position < :scan_limit "
     "ORDER BY pi.playlist_id, pi.position"
 ).bindparams(bindparam("playlist_ids", expanding=True))
+
+# Teselas del mosaico de los mixes (M23b S14): las primeras `scan_limit` posiciones de la
+# generación **vigente** de cada mix de **este** usuario. Misma cadena que las pistas.
+_SELECT_MIX_TILES_SQL = text(
+    f"SELECT mi.mix_id AS group_id, {_LINK_SELECTS} "
+    "FROM mix_item mi "
+    "JOIN mix m ON m.id = mi.mix_id AND m.user_id = :user_id "
+    "AND mi.generation = m.current_generation "
+    "JOIN track t ON t.id = mi.track_id "
+    f"{_OLDEST_ALBUM_LATERAL}"
+    "LEFT JOIN artist art ON art.id = t.primary_artist_id "
+    "LEFT JOIN artist alart ON alart.id = alb.primary_artist_id "
+    f"{_LINK_JOINS} "
+    "WHERE mi.mix_id IN :mix_ids AND mi.position < :scan_limit "
+    "ORDER BY mi.mix_id, mi.position"
+).bindparams(bindparam("mix_ids", expanding=True))
 
 # Variante con el álbum fijado: la página de un álbum nombra **ese** álbum en
 # `track.album`, y una pista de compilación puede estar en varios. Sin fijarlo, la
@@ -291,6 +307,28 @@ def pick_tiles(pairs: Sequence[tuple[ArtworkRef, str | None] | None]) -> list[Ar
     return list(distinct.values())[:1]
 
 
+def _tiles_by_group(
+    rows: Sequence[dict[str, object]], group_ids: Sequence[UUID]
+) -> dict[UUID, list[ArtworkRef]]:
+    """Las teselas por grupo (playlist o mix) a partir de filas `group_id` + cadena, ya ordenadas."""
+    pairs: dict[UUID, list[tuple[ArtworkRef, str | None]]] = {gid: [] for gid in group_ids}
+    for row in rows:
+        ref = chains_from_row(row).track
+        if ref is None:
+            continue
+        # El hash es el del eslabón del que salió `ref`, no el de la pista sin más.
+        content_hash = next(
+            (
+                row[f"{prefix}_content_hash"]
+                for prefix, _ in _LINKS
+                if row[f"{prefix}_id"] == ref.artwork_id
+            ),
+            None,
+        )
+        pairs[row["group_id"]].append((ref, content_hash))  # type: ignore[index,arg-type]
+    return {gid: pick_tiles(items) for gid, items in pairs.items()}
+
+
 class ArtworkRefs:
     """Consulta con el motor de `melora_app`; `touch` es la única escritura."""
 
@@ -379,22 +417,20 @@ class ArtworkRefs:
             _SELECT_PLAYLIST_TILES_SQL,
             {"user_id": user_id, "playlist_ids": unique_ids, "scan_limit": scan_limit},
         )
-        pairs: dict[UUID, list[tuple[ArtworkRef, str | None]]] = {pid: [] for pid in unique_ids}
-        for row in rows:
-            ref = chains_from_row(row).track
-            if ref is None:
-                continue
-            # El hash es el del eslabón del que salió `ref`, no el de la pista sin más.
-            content_hash = next(
-                (
-                    row[f"{prefix}_content_hash"]
-                    for prefix, _ in _LINKS
-                    if row[f"{prefix}_id"] == ref.artwork_id
-                ),
-                None,
-            )
-            pairs[row["playlist_id"]].append((ref, content_hash))  # type: ignore[index,arg-type]
-        return {pid: pick_tiles(items) for pid, items in pairs.items()}
+        return _tiles_by_group(rows, unique_ids)
+
+    async def resolve_mix_tiles(
+        self, user_id: UUID, mix_ids: Sequence[UUID], scan_limit: int
+    ) -> dict[UUID, list[ArtworkRef]]:
+        """Como `resolve_playlist_tiles`, para mixes: sólo la generación vigente, sólo de `user_id`."""
+        unique_ids = list(dict.fromkeys(mix_ids))
+        if not unique_ids:
+            return {}
+        rows = await self._select_rows(
+            _SELECT_MIX_TILES_SQL,
+            {"user_id": user_id, "mix_ids": unique_ids, "scan_limit": scan_limit},
+        )
+        return _tiles_by_group(rows, unique_ids)
 
     async def resolve_for_albums(
         self, album_ids: Sequence[UUID]

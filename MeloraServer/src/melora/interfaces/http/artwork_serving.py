@@ -55,12 +55,21 @@ class RequestArtwork:
     virtual_rows: dict[UUID, ArtworkRef] = field(default_factory=dict)
     #: Teselas del mosaico de cada playlist pedida, por id de playlist (M28). Nunca se esperan.
     playlist_tiles: dict[UUID, list[ArtworkRef]] = field(default_factory=dict)
+    #: Teselas del mosaico de cada mix pedido, por id de mix (M23b S14). Nunca se esperan.
+    mix_tiles: dict[UUID, list[ArtworkRef]] = field(default_factory=dict)
 
     def playlist_tiles_of(self, playlist_id: UUID) -> list[dict[str, object]]:
         """Los objetos de carátula de las teselas de una playlist; desconocida ⇒ `[]`."""
+        return self._tile_objects(self.playlist_tiles.get(playlist_id, ()))
+
+    def mix_tiles_of(self, mix_id: UUID) -> list[dict[str, object]]:
+        """Los objetos de carátula de las teselas de un mix; desconocido ⇒ `[]`."""
+        return self._tile_objects(self.mix_tiles.get(mix_id, ()))
+
+    def _tile_objects(self, refs: Sequence[ArtworkRef]) -> list[dict[str, object]]:
         # El filtro de `None` descartaría teselas en silencio y dejaría 2-3 («0, 1 o 4»); hoy no
         # puede pasar porque las candidatas siempre llevan id y estado válidos.
-        tiles = (artwork_object(ref, self.signer) for ref in self.playlist_tiles.get(playlist_id, ()))
+        tiles = (artwork_object(ref, self.signer) for ref in refs)
         return [tile for tile in tiles if tile is not None]
 
     def artwork_of_id(
@@ -102,6 +111,7 @@ class RequestArtwork:
             *self.by_id.values(),
             *self.virtual_rows.values(),
             *(ref for tiles in self.playlist_tiles.values() for ref in tiles),
+            *(ref for tiles in self.mix_tiles.values() for ref in tiles),
         ]
         for track_refs in self.tracks.values():
             refs.extend((track_refs.track, track_refs.album))
@@ -176,6 +186,7 @@ class ArtworkServing:
         artwork_ids: Sequence[UUID] = (),
         virtual_rows: Sequence[tuple[VirtualArtworkKind, UUID]] = (),
         playlist_ids: Sequence[UUID] = (),
+        mix_ids: Sequence[UUID] = (),
         wait_for_thumbnails: bool = True,
     ) -> RequestArtwork:
         """Resuelve lo pedido (una consulta por tipo no vacío) y arma el firmante.
@@ -211,8 +222,14 @@ class ArtworkServing:
             if playlist_ids
             else {}
         )
+        mix_tiles = (
+            await self._refs.resolve_mix_tiles(session.user_id, mix_ids, MOSAIC_SCAN_LIMIT)
+            if mix_ids
+            else {}
+        )
         artwork = RequestArtwork(
             playlist_tiles=playlist_tiles,
+            mix_tiles=mix_tiles,
             signer=signer,
             tracks=tracks,
             albums=albums,
@@ -262,6 +279,7 @@ class ArtworkServing:
             # [DM-4] Las teselas no entraron en la espera; se conservan tal cual, sin BlurHash
             # llegado, y siguen contando como `pending` para el interés.
             playlist_tiles=artwork.playlist_tiles,
+            mix_tiles=artwork.mix_tiles,
         )
 
     async def register_source(
