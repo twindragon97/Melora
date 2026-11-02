@@ -10,7 +10,7 @@ from __future__ import annotations
 import uuid
 
 from sqlalchemy import text
-from sqlalchemy.ext.asyncio import AsyncEngine
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from melora.catalog.normalization import NORMALIZER_VERSION
 from melora.personalization.candidate_memory import (
@@ -119,7 +119,14 @@ class PostgresCandidateMemoryStore:
 
     async def remember_resolved(self, key: TrackKey, track_id: uuid.UUID) -> None:
         """Sin caducidad: una pista del catálogo no caduca."""
-        await self._remember(key, "resolved", track_id, None)
+        async with self._engine.begin() as connection:
+            await self.remember_resolved_on(connection, key, track_id)
+
+    async def remember_resolved_on(
+        self, connection: AsyncConnection, key: TrackKey, track_id: uuid.UUID
+    ) -> None:
+        """Como `remember_resolved`, en la transacción del llamante (la de la materialización)."""
+        await self._remember_on(connection, key, "resolved", track_id, None)
 
     async def remember_no_match(self, key: TrackKey) -> None:
         await self._remember(key, "no_match", None, UNRESOLVED_MEMORY_TTL.total_seconds())
@@ -131,14 +138,24 @@ class PostgresCandidateMemoryStore:
         self, key: TrackKey, outcome: str, track_id: uuid.UUID | None, ttl_seconds: float | None
     ) -> None:
         async with self._engine.begin() as connection:
-            await connection.execute(
-                _UPSERT_MEMORY,
-                {
-                    "artist_key": key[0],
-                    "title_key": key[1],
-                    "version": NORMALIZER_VERSION,
-                    "outcome": outcome,
-                    "track_id": track_id,
-                    "ttl_seconds": ttl_seconds,
-                },
-            )
+            await self._remember_on(connection, key, outcome, track_id, ttl_seconds)
+
+    @staticmethod
+    async def _remember_on(
+        connection: AsyncConnection,
+        key: TrackKey,
+        outcome: str,
+        track_id: uuid.UUID | None,
+        ttl_seconds: float | None,
+    ) -> None:
+        await connection.execute(
+            _UPSERT_MEMORY,
+            {
+                "artist_key": key[0],
+                "title_key": key[1],
+                "version": NORMALIZER_VERSION,
+                "outcome": outcome,
+                "track_id": track_id,
+                "ttl_seconds": ttl_seconds,
+            },
+        )
