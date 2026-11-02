@@ -22,13 +22,14 @@ from melora.lastfm.artist_graph import (
     INITIAL_SEED_COUNT,
     SIMILAR,
     TAGS,
+    TOP_TRACKS,
     CachedArtist,
     GraphSeed,
     GraphWork,
     replaces_rows,
 )
 from melora.lastfm.signal_store import LinkGuard
-from melora.providers.lastfm_signal_parsers import SimilarArtistRow, TagRow
+from melora.providers.lastfm_signal_parsers import ArtistTopTrackRow, SimilarArtistRow, TagRow
 
 
 def _seeds_sql(user_ref: str) -> str:
@@ -57,12 +58,14 @@ GRAPH_WORK_PENDING_SQL = (
     "LEFT JOIN lastfm_artist_cache graph_cache ON graph_cache.artist_key = seed.artist_key "
     "WHERE graph_cache.artist_key IS NULL "
     "OR graph_cache.similar_next_due_at IS NULL OR graph_cache.similar_next_due_at <= :now "
-    "OR graph_cache.tags_next_due_at IS NULL OR graph_cache.tags_next_due_at <= :now)"
+    "OR graph_cache.tags_next_due_at IS NULL OR graph_cache.tags_next_due_at <= :now "
+    "OR graph_cache.top_tracks_next_due_at IS NULL OR graph_cache.top_tracks_next_due_at <= :now)"
 )
 
 _SELECT_SEEDS = text(f"SELECT artist_key, artist_name FROM ({_seeds_sql(':user_id')}) seed ORDER BY position")
 _SELECT_CACHED = text(
-    "SELECT artist_key, similar_next_due_at, tags_next_due_at, artist_name, similar_status, tags_status "
+    "SELECT artist_key, similar_next_due_at, tags_next_due_at, artist_name, similar_status, tags_status, "
+    "top_tracks_next_due_at, top_tracks_status "
     "FROM lastfm_artist_cache "
     "WHERE artist_key = ANY(:keys)"
 )
@@ -70,11 +73,12 @@ _LOCK_LINK = text(
     "SELECT 1 FROM lastfm_link WHERE user_id = :user_id AND status = 'linked' "
     "AND lastfm_username_key = :username_key FOR SHARE"
 )
-# CF10: una lectura sin filas no consolida el nombre. Con una lectura `ok` previa (de cualquiera de las dos
+# CF10: una lectura sin filas no consolida el nombre. Con una lectura `ok` previa (de cualquiera de las tres
 # dimensiones) se conserva el guardado; sin ella manda el de la semilla actual. Una lectura `ok` lo fija siempre.
 _NAME_ON_CONFLICT = (
     "CASE WHEN EXCLUDED.{kind}_status = 'ok' THEN EXCLUDED.artist_name "
     "WHEN lastfm_artist_cache.similar_status = 'ok' OR lastfm_artist_cache.tags_status = 'ok' "
+    "OR lastfm_artist_cache.top_tracks_status = 'ok' "
     "THEN lastfm_artist_cache.artist_name ELSE EXCLUDED.artist_name END"
 )
 # `last_used_at` no se toca al actualizar: lo fija el evaluador (S10) y alimenta la purga LRU (S16).
@@ -93,10 +97,20 @@ _UPSERT_CACHE = {
         "normalizer_version = EXCLUDED.normalizer_version, tags_status = EXCLUDED.tags_status, "
         "tags_next_due_at = EXCLUDED.tags_next_due_at"
     ),
+    TOP_TRACKS: text(
+        "INSERT INTO lastfm_artist_cache (artist_key, artist_name, normalizer_version, top_tracks_status, "
+        "top_tracks_next_due_at) VALUES (:artist_key, :artist_name, :version, :status, :next_due_at) "
+        "ON CONFLICT (artist_key) DO UPDATE SET artist_name = " + _NAME_ON_CONFLICT.format(kind="top_tracks") + ", "
+        "normalizer_version = EXCLUDED.normalizer_version, top_tracks_status = EXCLUDED.top_tracks_status, "
+        "top_tracks_next_due_at = EXCLUDED.top_tracks_next_due_at"
+    ),
 }
 _SELECT_PREVIOUS_STATUS = {
     SIMILAR: text("SELECT similar_status FROM lastfm_artist_cache WHERE artist_key = :artist_key FOR UPDATE"),
     TAGS: text("SELECT tags_status FROM lastfm_artist_cache WHERE artist_key = :artist_key FOR UPDATE"),
+    TOP_TRACKS: text(
+        "SELECT top_tracks_status FROM lastfm_artist_cache WHERE artist_key = :artist_key FOR UPDATE"
+    ),
 }
 _DELETE_SIMILAR = text("DELETE FROM lastfm_similar_artist WHERE artist_key = :artist_key")
 _INSERT_SIMILAR = text(
@@ -107,6 +121,11 @@ _DELETE_TAGS = text("DELETE FROM lastfm_artist_tag WHERE artist_key = :artist_ke
 _INSERT_TAG = text(
     "INSERT INTO lastfm_artist_tag (artist_key, tag_key, tag_name, weight) "
     "VALUES (:artist_key, :tag_key, :tag_name, :weight)"
+)
+_DELETE_TOP_TRACKS = text("DELETE FROM lastfm_artist_top_track WHERE artist_key = :artist_key")
+_INSERT_TOP_TRACK = text(
+    "INSERT INTO lastfm_artist_top_track (artist_key, title_key, title, rank) "
+    "VALUES (:artist_key, :title_key, :title, :rank)"
 )
 
 
@@ -131,6 +150,8 @@ class PostgresArtistGraphStore:
                 row["artist_name"],
                 row["similar_status"],
                 row["tags_status"],
+                row["top_tracks_next_due_at"],
+                row["top_tracks_status"],
             )
             for row in rows
         }
@@ -140,7 +161,7 @@ class PostgresArtistGraphStore:
         guard: LinkGuard,
         work: GraphWork,
         status: str,
-        rows: Sequence[SimilarArtistRow] | Sequence[TagRow],
+        rows: Sequence[SimilarArtistRow] | Sequence[TagRow] | Sequence[ArtistTopTrackRow],
         *,
         queried_name: str | None,
         next_due_at: datetime,
@@ -182,11 +203,18 @@ class PostgresArtistGraphStore:
                 similar = _distinct_similar(seed.artist_key, rows)  # type: ignore[arg-type]
                 if similar:
                     await connection.execute(_INSERT_SIMILAR, similar)
-            else:
+            elif work.kind == TAGS:
                 await connection.execute(_DELETE_TAGS, {"artist_key": seed.artist_key})
                 tags = _distinct_tags(seed.artist_key, rows)  # type: ignore[arg-type]
                 if tags:
                     await connection.execute(_INSERT_TAG, tags)
+            elif work.kind == TOP_TRACKS:
+                await connection.execute(_DELETE_TOP_TRACKS, {"artist_key": seed.artist_key})
+                top_tracks = _distinct_top_tracks(seed.artist_key, rows)  # type: ignore[arg-type]
+                if top_tracks:
+                    await connection.execute(_INSERT_TOP_TRACK, top_tracks)
+            else:
+                raise ValueError(f"tipo de trabajo de grafo desconocido: {work.kind!r}")
         return True
 
 
@@ -209,5 +237,17 @@ def _distinct_tags(artist_key: str, rows: Sequence[TagRow]) -> list[dict[str, ob
             best[row.tag_key] = row
     return [
         {"artist_key": artist_key, "tag_key": key, "tag_name": row.tag_name, "weight": row.weight}
+        for key, row in best.items()
+    ]
+
+
+def _distinct_top_tracks(artist_key: str, rows: Sequence[ArtistTopTrackRow]) -> list[dict[str, object]]:
+    """Dos títulos pueden normalizar a la misma clave: se queda el de menor `rank` (el mejor puesto)."""
+    best: dict[str, ArtistTopTrackRow] = {}
+    for row in rows:
+        if row.title_key not in best or row.rank < best[row.title_key].rank:
+            best[row.title_key] = row
+    return [
+        {"artist_key": artist_key, "title_key": key, "title": row.title, "rank": row.rank}
         for key, row in best.items()
     ]

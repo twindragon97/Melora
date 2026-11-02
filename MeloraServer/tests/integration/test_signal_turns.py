@@ -689,6 +689,11 @@ async def test_cf5_una_semilla_con_error_persistente_no_evalua_en_cada_ciclo(h: 
     def similar_fails(params: dict[str, str]) -> httpx.Response:
         if params["method"] == "artist.getSimilar":
             return httpx.Response(200, json={"error": 16, "message": "x"})
+        if params["method"] == "artist.getTopTracks":
+            return httpx.Response(
+                200,
+                json={"toptracks": {"track": [{"name": "Uno", "@attr": {"rank": "1"}}], "@attr": {"artist": "Alpha"}}},
+            )
         return httpx.Response(
             200, json={"toptags": {"tag": [{"name": "rock", "count": "100"}], "@attr": {"artist": "Alpha"}}}
         )
@@ -705,7 +710,7 @@ async def test_cf5_una_semilla_con_error_persistente_no_evalua_en_cada_ciclo(h: 
             evaluations.append(stamp)
         clock[0] += timedelta(seconds=10)
 
-    # Sólo evalúan los turnos con llamadas: `similar` en 0, 60 y 180 s, y `tags` una vez. Antes eran 40.
+    # Sólo evalúan los turnos con llamadas: `similar` en 0, 60 y 180 s, y `tags` y `top_tracks` una vez. Antes eran 40.
     assert len(evaluations) <= 4, evaluations
     assert evaluations[-1] <= NOW + timedelta(seconds=180), "estancada la semilla, ya no hay más evaluaciones"
     similar_attempts = [stamp for stamp in evaluations if stamp != NOW + timedelta(seconds=10)]

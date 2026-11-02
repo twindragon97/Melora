@@ -21,7 +21,7 @@ from sqlalchemy.pool import NullPool
 
 from melora.catalog.normalization import normalize_name
 from melora.data.migrate import apply_migrations
-from melora.lastfm.artist_graph import GraphSeed, GraphWork, pick_graph_work
+from melora.lastfm.artist_graph import GRAPH_KINDS, GraphSeed, GraphWork, pick_graph_work
 from melora.lastfm.artist_graph_store import PostgresArtistGraphStore
 from melora.lastfm.signal_store import LinkGuard
 from melora.platform.config import Settings
@@ -57,6 +57,16 @@ def tags_body(rows: list[tuple[str, int]], artist: str | None = None) -> dict:
     return {"toptags": {"tag": [{"name": name, "count": count, "url": "u"} for name, count in rows], "@attr": attr}}
 
 
+def top_tracks_body(rows: list[tuple[str, int]], artist: str | None = None) -> dict:
+    attr = {"artist": artist} if artist else {}
+    return {
+        "toptracks": {
+            "track": [{"name": title, "@attr": {"rank": str(rank)}} for title, rank in rows],
+            "@attr": attr,
+        }
+    }
+
+
 class GraphHarness(Harness):
     def __init__(self, owner, worker, settings: Settings) -> None:
         super().__init__(owner, worker)
@@ -66,6 +76,7 @@ class GraphHarness(Harness):
         self.graph = PostgresArtistGraphStore(worker)
         self.similar_rows: list[tuple[str, str]] = [("Near One", "0.9"), ("Near Two", "0.5")]
         self.tag_rows: list[tuple[str, int]] = [("rock", 100), ("metal", 40)]
+        self.top_track_rows: list[tuple[str, int]] = [("Song One", 1), ("Song Two", 2)]
         self.corrected: str | None = None
         self.override: Callable[[dict[str, str]], httpx.Response | None] = lambda params: None
         self.responder = self.graph_responder
@@ -81,6 +92,8 @@ class GraphHarness(Harness):
             return httpx.Response(200, json=similar_body(self.similar_rows, self.corrected))
         if params["method"] == "artist.getTopTags":
             return httpx.Response(200, json=tags_body(self.tag_rows, self.corrected))
+        if params["method"] == "artist.getTopTracks":
+            return httpx.Response(200, json=top_tracks_body(self.top_track_rows, self.corrected))
         return default_responder(params)
 
     def reader(self, *, calls_per_turn: int = 10) -> SignalReader:  # type: ignore[override]
@@ -129,17 +142,22 @@ class GraphHarness(Harness):
         return guard
 
     async def put_cache(
-        self, key: str, *, similar_due: datetime | None = FAR, tags_due: datetime | None = FAR
+        self, key: str, *, similar_due: datetime | None = FAR, tags_due: datetime | None = FAR,
+        top_tracks_due: datetime | None = FAR,
     ) -> None:
         await self.x(
             "INSERT INTO lastfm_artist_cache (artist_key, artist_name, normalizer_version, similar_status, "
-            "tags_status, similar_next_due_at, tags_next_due_at) VALUES (:k, :k, 1, "
+            "tags_status, similar_next_due_at, tags_next_due_at, top_tracks_status, top_tracks_next_due_at) "
+            "VALUES (:k, :k, 1, "
             "CASE WHEN CAST(:s AS timestamptz) IS NULL THEN NULL ELSE 'ok' END, "
-            "CASE WHEN CAST(:t AS timestamptz) IS NULL THEN NULL ELSE 'ok' END, :s, :t) "
+            "CASE WHEN CAST(:t AS timestamptz) IS NULL THEN NULL ELSE 'ok' END, :s, :t, "
+            "CASE WHEN CAST(:tt AS timestamptz) IS NULL THEN NULL ELSE 'ok' END, :tt) "
             "ON CONFLICT (artist_key) DO UPDATE SET similar_status = EXCLUDED.similar_status, "
             "tags_status = EXCLUDED.tags_status, similar_next_due_at = EXCLUDED.similar_next_due_at, "
-            "tags_next_due_at = EXCLUDED.tags_next_due_at",
+            "tags_next_due_at = EXCLUDED.tags_next_due_at, top_tracks_status = EXCLUDED.top_tracks_status, "
+            "top_tracks_next_due_at = EXCLUDED.top_tracks_next_due_at",
             k=key,
+            tt=top_tracks_due,
             s=similar_due,
             t=tags_due,
         )
@@ -192,8 +210,10 @@ async def test_dos_usuarios_con_la_misma_semilla_dejan_una_fila_una_peticion_y_n
     assert await reader.run_turn() is True
     assert await reader.run_turn() is False, "el segundo usuario no tiene nada pendiente: la fila ya es de todos"
 
-    assert [p["method"] for p in g.artist_calls()] == ["artist.getSimilar", "artist.getTopTags"]
-    assert len(g.requests) == 2
+    assert [p["method"] for p in g.artist_calls()] == [
+        "artist.getSimilar", "artist.getTopTags", "artist.getTopTracks",
+    ]
+    assert len(g.requests) == len(GRAPH_KINDS)
     assert all("user" not in p and "sk" not in p for p in g.requests), "las peticiones del grafo no llevan usuario"
     assert len(await g.q("SELECT 1 FROM lastfm_artist_cache WHERE artist_key = :k", k=shared)) == 1
     assert await g.similar(shared) and await g.tags(shared)
@@ -334,19 +354,20 @@ async def test_similar_y_tags_son_dimensiones_independientes(g: GraphHarness) ->
 
 
 async def test_autocorrect_guarda_el_nombre_corregido_y_la_clave_de_la_semilla(g: GraphHarness) -> None:
-    seed = g.key("sinCorregir")
+    # DM-31: el nombre corregido sólo se adopta si normaliza a la clave pedida (otra grafía del mismo artista).
+    seed = normalize_name(g.key("sincorregir"))
     await g.seed_user([seed])
-    g.corrected = "Nombre Corregido"
+    g.corrected = seed.upper()
+    assert g.corrected != seed and normalize_name(g.corrected) == seed
 
     assert await g.reader().run_turn() is True
 
     calls = g.artist_calls()
     assert all(p["autocorrect"] == "1" for p in calls)
     # CF6: la primera petición va con el nombre del perfil; las siguientes, con el canónico ya guardado.
-    assert [p["artist"] for p in calls] == [seed, "Nombre Corregido"]
+    assert [p["artist"] for p in calls] == [seed] + [g.corrected] * (len(GRAPH_KINDS) - 1)
     row = await g.cache(seed)
-    assert row["artist_key"] == seed and row["artist_name"] == "Nombre Corregido"
-    assert await g.cache(normalize_name("Nombre Corregido")) is None, "la clave no sigue al nombre corregido"
+    assert row["artist_key"] == seed and row["artist_name"] == g.corrected
 
 
 @pytest.mark.parametrize("vacio", ["empty", "unknown"])
@@ -458,13 +479,13 @@ async def test_no_se_repite_antes_de_su_plazo_y_si_despues(g: GraphHarness, esta
     seed = g.key("plazo")
     await g.seed_user([seed])
     if estado == "empty":
-        g.similar_rows, g.tag_rows = [], []
+        g.similar_rows, g.tag_rows, g.top_track_rows = [], [], []
     elif estado == "unknown":
         g.override = error_responder_for_artists(6)
     reader = g.reader()
 
     assert await reader.run_turn() is True
-    assert len(g.artist_calls()) == 2
+    assert len(g.artist_calls()) == len(GRAPH_KINDS)
     row = await g.cache(seed)
     assert (row["similar_status"], row["tags_status"]) == (estado, estado)
     assert row["similar_next_due_at"] == NOW + timedelta(days=dias)
@@ -472,11 +493,11 @@ async def test_no_se_repite_antes_de_su_plazo_y_si_despues(g: GraphHarness, esta
     assert await reader.run_turn() is False, "dos turnos seguidos no repiten la llamada"
     g.now = NOW + timedelta(days=dias) - timedelta(seconds=1)
     assert await reader.run_turn() is False
-    assert len(g.artist_calls()) == 2
+    assert len(g.artist_calls()) == len(GRAPH_KINDS)
 
     g.now = NOW + timedelta(days=dias)
     assert await reader.run_turn() is True
-    assert len(g.artist_calls()) == 4
+    assert len(g.artist_calls()) == 2 * len(GRAPH_KINDS)
 
 
 async def test_un_vacio_espurio_conserva_reintenta_a_24_horas_y_el_segundo_borra_a_7_dias(g: GraphHarness) -> None:
@@ -502,19 +523,19 @@ async def test_un_vacio_espurio_conserva_reintenta_a_24_horas_y_el_segundo_borra
 
 
 async def test_una_variante_del_nombre_no_degrada_una_clave_con_filas_ok(g: GraphHarness) -> None:
-    seed = g.key("variante")
+    seed = normalize_name(g.key("variante"))
     await g.seed_user([seed])
-    g.corrected = "Nombre Canonico"
+    g.corrected = seed.upper()
     reader = g.reader()
     assert await reader.run_turn() is True
-    assert (await g.cache(seed))["artist_name"] == "Nombre Canonico"
+    assert (await g.cache(seed))["artist_name"] == g.corrected
 
     g.override = error_responder_for_artists(6)
     g.now = NOW + timedelta(days=30)
     assert await reader.run_turn() is True
-    assert {p["artist"] for p in g.artist_calls()[2:]} == {"Nombre Canonico"}, "se pide con el nombre de la caché"
+    assert {p["artist"] for p in g.artist_calls()[len(GRAPH_KINDS):]} == {g.corrected}, "se pide con el nombre de la caché"
     row = await g.cache(seed)
-    assert row["artist_name"] == "Nombre Canonico"
+    assert row["artist_name"] == g.corrected
     assert set(await g.similar(seed)), "un desconocido de otra variante no borra el grafo"
 
 
@@ -644,9 +665,9 @@ async def test_un_usuario_con_peticiones_aplazadas_no_deja_sin_turnos_a_otro(
     )
     assert healthy_turns >= window // (aplazados + 1), "el usuario sano recibe al menos su parte justa"
     assert len(healthy_requests) == 2 * healthy_turns
-    # Cada usuario roto gasta sólo su primer turno en llamar (2 peticiones, ambas aplazadas) y de ahí en adelante
+    # Cada usuario roto gasta sólo su primer turno en llamar (una petición por tipo, todas aplazadas) y de ahí en adelante
     # se reclama sin llamar: es el coste medido, no un fallo de reparto.
-    assert len(g.artist_calls()) - len(healthy_requests) == 2 * aplazados
+    assert len(g.artist_calls()) - len(healthy_requests) == len(GRAPH_KINDS) * aplazados
 
 
 # 7. Presupuesto del turno y orden -----------------------------------------------------------------
