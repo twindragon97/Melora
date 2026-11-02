@@ -56,3 +56,25 @@ Comprobado en el código a 2026-11-01:
 - `user.getTopTracks` y `tag.getTopTracks` traen `duration` en la respuesta (`mediciones-m23.md`, M6). **Sin medir** si viene rellena.
 
 Bloquea S9 hasta que el owner decida.
+
+## M3 repetida con duración (2026-11-02)
+
+Ejecutada por el owner con el guion corregido (`--solo 3`, commit `a03aa855`): mismos 100 pares, 0 fallos transitorios y 0 errores de Last.fm, 2,1 llamadas a YouTube Music por resolución (máximo 3).
+
+| | `top_track` (conocidas) | adyacentes no escuchadas (lo de Discovery) |
+|---|---|---|
+| `track.getInfo` con duración | 45/50 | 46/50 |
+| **A**: duración de Last.fm y comparador sin cambios, `H_A` | **64 %** (32/50) | **80 %** (40/50) |
+| A sólo con duración | 71 % | 87 % |
+| A, sin candidato (el filtro de duración descarta) | 10 | 3 |
+| A, degradaciones del mejor no Alta | `duration_not_exact` 5, `duration_unknown` 3 | `duration_not_exact` 3, `duration_unknown` 4, `not_official_audio` 1 |
+| **B**: sin duración, título y artista exactos y audio oficial, `H_B` | **74 %** (37/50), 3 empates | **70 %** (35/50), 11 empates |
+| B, aceptados que difieren de Last.fm > 3 s | 5/34 | 2/31 |
+| B, aceptados que difieren > 15 s | 0/34 | 0/31 |
+
+Lectura:
+
+- **Las dos opciones superan con holgura el 30 % de ADR-0036**, así que no se reabren el presupuesto ni P10 de D-303.
+- Con 50 pares por caso, una diferencia de 10 puntos está dentro del ruido (±13 puntos aproximadamente). **Las cifras no separan A de B con claridad.**
+- B no aceptó ningún candidato con más de 15 s de diferencia. Entre 3 y 15 s puede ser otra edición de la misma grabación o una grabación distinta: **no medido**.
+- A cuesta una llamada a Last.fm más por candidato. B no cuesta nada, pero rebaja la comprobación de identidad sobre el catálogo compartido para un solo llamador.
