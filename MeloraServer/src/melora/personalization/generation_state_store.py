@@ -1,0 +1,125 @@
+"""SQL del estado de generación por usuario (M23b S12c, spec m23b DM-27, DM-42, DM-63).
+
+`mix_generation_state` guarda, por usuario, la demanda pendiente, el plazo del siguiente turno y el resultado del
+último. Este almacén sólo elige a quién le toca y anota cómo terminó el turno; qué se hace en el turno es del
+generador. Sin registros: nada de aquí debe salir a un log.
+
+Orden de turno (DM-27): primero quien aún no tiene ningún mix, y a igualdad quien lleva más tiempo sin turno (`NULL`
+antes que cualquier fecha). El criterio intermedio de la spec, «sesión usada en los últimos 30 días», queda fuera:
+el worker no tiene permiso sobre `session` y leer `listen` contradiría el interruptor de historial. La spec prevé
+ese caso («si no existe el dato, queda sólo el primero»).
+"""
+
+from __future__ import annotations
+
+import uuid
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncEngine
+
+#: DM-27: separación entre turnos de un mismo usuario; también el arrendamiento que deja `claim_next`.
+MIX_TURN_INTERVAL = timedelta(minutes=5)
+#: DM-42: el primer turno de quien cruza a `ready` se reparte al azar en esta ventana para no hacer una ráfaga.
+INITIAL_GENERATION_JITTER = timedelta(minutes=30)
+#: Tanda máxima de `promote_due_regenerations`.
+REGENERATION_PROMOTION_BATCH = 50
+
+DEMAND_NONE = "none"
+DEMAND_INITIAL = "initial"
+DEMAND_FILLING = "filling"
+DEMAND_REGENERATION = "regeneration"
+
+# `FOR UPDATE ... SKIP LOCKED` evita que dos workers elijan a la vez al mismo usuario. Al soltarse el cerrojo en el
+# commit, el `UPDATE not_before` es lo que impide que otro lo reclame de inmediato.
+_CLAIM_NEXT = text(
+    "WITH candidate AS ("
+    " SELECT s.user_id, l.lastfm_username_key FROM mix_generation_state s"
+    " JOIN lastfm_link l ON l.user_id = s.user_id AND l.status = 'linked'"
+    " WHERE s.demand <> 'none' AND s.not_before <= now()"
+    " ORDER BY EXISTS (SELECT 1 FROM mix m WHERE m.user_id = s.user_id), s.last_turn_at ASC NULLS FIRST"
+    " LIMIT 1 FOR UPDATE OF s SKIP LOCKED) "
+    "UPDATE mix_generation_state s SET not_before = now() + make_interval(secs => CAST(:lease_seconds AS double precision)) "
+    "FROM candidate c WHERE s.user_id = c.user_id RETURNING c.user_id, c.lastfm_username_key"
+)
+_ENSURE_STATE = text("INSERT INTO mix_generation_state (user_id) VALUES (:user_id) ON CONFLICT (user_id) DO NOTHING")
+_REQUEST_INITIAL = text(
+    "INSERT INTO mix_generation_state (user_id, demand, not_before) VALUES (:user_id, 'initial', "
+    "now() + random() * make_interval(secs => CAST(:jitter_seconds AS double precision))) "
+    "ON CONFLICT (user_id) DO UPDATE SET demand = 'initial', not_before = EXCLUDED.not_before "
+    "WHERE mix_generation_state.demand = 'none'"
+)
+_RECORD_TURN = text(
+    "UPDATE mix_generation_state SET last_turn_at = now(), last_outcome = :outcome, "
+    "cycle_turns = CASE WHEN :demand_after = 'none' THEN 0 "
+    "WHEN :counts_toward_cycle THEN cycle_turns + 1 ELSE cycle_turns END, "
+    "not_before = :next_not_before, demand = :demand_after, needs_tag_fill = :needs_tag_fill "
+    "WHERE user_id = :user_id"
+)
+_PROMOTE_DUE = text(
+    "UPDATE mix_generation_state SET demand = 'regeneration', not_before = now() WHERE user_id IN ("
+    " SELECT s.user_id FROM mix_generation_state s WHERE s.demand = 'none'"
+    " AND EXISTS (SELECT 1 FROM mix m WHERE m.user_id = s.user_id AND m.next_due_at <= now())"
+    " ORDER BY s.user_id LIMIT :batch FOR UPDATE OF s SKIP LOCKED)"
+)
+
+
+@dataclass(frozen=True, slots=True)
+class ClaimedTurn:
+    """A quién le toca: lo justo para construir el `LinkGuard` del turno."""
+
+    user_id: uuid.UUID
+    username_key: str
+
+
+class PostgresGenerationStateStore:
+    def __init__(self, engine: AsyncEngine) -> None:
+        self._engine = engine
+
+    async def claim_next(self) -> ClaimedTurn | None:
+        """Elige al siguiente usuario y lo aparta `MIX_TURN_INTERVAL`; `None` si nadie está listo."""
+        async with self._engine.begin() as connection:
+            row = (
+                await connection.execute(_CLAIM_NEXT, {"lease_seconds": MIX_TURN_INTERVAL.total_seconds()})
+            ).first()
+        return None if row is None else ClaimedTurn(user_id=row.user_id, username_key=row.lastfm_username_key)
+
+    async def ensure_state(self, user_id: uuid.UUID) -> None:
+        async with self._engine.begin() as connection:
+            await connection.execute(_ENSURE_STATE, {"user_id": user_id})
+
+    async def request_initial(self, user_id: uuid.UUID, jitter: timedelta = INITIAL_GENERATION_JITTER) -> None:
+        """Cruce a `ready` (DM-42): pide la generación inicial si no había demanda; no pisa una demanda en curso."""
+        async with self._engine.begin() as connection:
+            await connection.execute(_REQUEST_INITIAL, {"user_id": user_id, "jitter_seconds": jitter.total_seconds()})
+
+    async def record_turn(
+        self,
+        user_id: uuid.UUID,
+        outcome: str,
+        *,
+        counts_toward_cycle: bool,
+        next_not_before: datetime | None,
+        demand_after: str,
+        needs_tag_fill: bool,
+    ) -> None:
+        """Anota el fin de un turno (DM-63: `awaiting_duration` no cuenta para el ciclo). Demanda `none` reinicia el ciclo."""
+        async with self._engine.begin() as connection:
+            await connection.execute(
+                _RECORD_TURN,
+                {
+                    "user_id": user_id,
+                    "outcome": outcome,
+                    "counts_toward_cycle": counts_toward_cycle,
+                    "next_not_before": next_not_before,
+                    "demand_after": demand_after,
+                    "needs_tag_fill": needs_tag_fill,
+                },
+            )
+
+    async def promote_due_regenerations(self) -> int:
+        """Pasa a `regeneration` a quien no tiene demanda y tiene un mix vencido; devuelve cuántos."""
+        async with self._engine.begin() as connection:
+            result = await connection.execute(_PROMOTE_DUE, {"batch": REGENERATION_PROMOTION_BATCH})
+        return result.rowcount
