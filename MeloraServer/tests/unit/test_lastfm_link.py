@@ -310,13 +310,14 @@ async def test_personalization_con_fila_publica_exactamente_tres_claves_y_nada_m
     }
 
 
-async def test_personalization_nunca_publica_ready() -> None:
+async def test_personalization_sirve_ready_tal_cual() -> None:
+    """DM-22: `ready` sólo lo publica `publish_state` con un mix; la lectura no lo rehace."""
     world = _World()
     _store_link(world, _USER, _LASTFM_NAME)
     world.store.readiness[_USER] = PublishedReadiness("ready", "ready", _NOW)
     personalization = (await _get(world)).json()["personalization"]
-    assert personalization["state"] == "warming"
-    assert personalization["reason_code"] == "initial_generation_pending"
+    assert personalization["state"] == "ready"
+    assert personalization["reason_code"] == "ready"
 
 
 async def test_personalization_es_del_usuario_de_la_sesion() -> None:

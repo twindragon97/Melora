@@ -256,14 +256,13 @@ async def test_con_fila_warming_y_fecha_con_la_forma_de_las_demas(stack: Stack, 
     assert key["evaluated_at"].startswith("2026-01-02T03:04:05")
 
 
-async def test_motor_en_ready_se_publica_como_warming_initial_generation_pending(
-    stack: Stack, test_db_env: Settings
-) -> None:
+async def test_lo_publicado_como_ready_se_sirve_tal_cual(stack: Stack, test_db_env: Settings) -> None:
+    """DM-22: el par lo decide `publish_state`, que sólo publica `ready` con un mix; la lectura no lo rehace."""
     user_id, header = await stack.login()
     await stack.seed_link(user_id)
     await _seed_readiness(test_db_env, user_id, published="ready", reason="ready", engine="ready")
     key = _assert_clean_key(await stack.client.get(BASE, headers=header), 200)
-    assert (key["state"], key["reason_code"]) == ("warming", "initial_generation_pending")
+    assert (key["state"], key["reason_code"]) == ("ready", "ready")
 
 
 async def test_al_desvincular_pasa_a_not_linked_aunque_quede_la_fila(stack: Stack, test_db_env: Settings) -> None:
@@ -576,7 +575,7 @@ async def test_revincular_otra_cuenta_entrega_insufficient_signals(
 
 
 async def test_cf12_el_evento_con_fila_ready_se_traduce_como_get(realtime_on: None, test_db_env: Settings) -> None:
-    """Con fila y vínculo el evento entrega lo mismo que `GET`: `ready` interno sale como warming."""
+    """Con fila y vínculo el evento entrega lo mismo que `GET`: lo publicado como `ready`, tal cual (DM-22)."""
     owner, owner_id = await _account(test_db_env, "pz-ready")
     await _seed_link(test_db_env, owner_id)
     await _seed_readiness(test_db_env, owner_id, published="ready", reason="ready", engine="ready")
@@ -585,6 +584,6 @@ async def test_cf12_el_evento_con_fila_ready_se_traduce_como_get(realtime_on: No
         call = await _open(app, client, owner)
         try:
             await _emit(test_db_env, owner_id, "ready", "ready")
-            assert await call.next_block() == (EVENT, {"state": "warming", "reason_code": "initial_generation_pending"})
+            assert await call.next_block() == (EVENT, {"state": "ready", "reason_code": "ready"})
         finally:
             await call.disconnect()

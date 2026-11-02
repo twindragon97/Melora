@@ -90,13 +90,10 @@ STATE_NOT_CONFIGURED = "not_configured"
 STATE_NOT_LINKED = "not_linked"
 STATE_PENDING = "pending"
 
-#: M23a §2.1. `ready` no existe en M23a (DM-3): lo publicado como tal se degrada a `warming`.
+#: M23a §2.1 y M23b §2 (DM-22): lo publicado se sirve tal cual; `ready` sólo se publica con un mix.
 PERSONALIZATION_INSUFFICIENT = "insufficient"
-PERSONALIZATION_WARMING = "warming"
-PERSONALIZATION_READY = "ready"
 REASON_NOT_LINKED = "not_linked"
 REASON_INSUFFICIENT_SIGNALS = "insufficient_signals"
-REASON_INITIAL_GENERATION_PENDING = "initial_generation_pending"
 
 #: Pistas del evento `account.link_changed` (spec §1.8).
 HINT_PENDING = "pending"
@@ -172,10 +169,6 @@ def personalization_of(link_present: bool, readiness: PublishedReadiness | None)
         return PersonalizationView(PERSONALIZATION_INSUFFICIENT, REASON_NOT_LINKED, None)
     if readiness is None:
         return PersonalizationView(PERSONALIZATION_INSUFFICIENT, REASON_INSUFFICIENT_SIGNALS, None)
-    if readiness.state == PERSONALIZATION_READY:
-        return PersonalizationView(
-            PERSONALIZATION_WARMING, REASON_INITIAL_GENERATION_PENDING, readiness.evaluated_at
-        )
     return PersonalizationView(readiness.state, readiness.reason_code, readiness.evaluated_at)
 
 
