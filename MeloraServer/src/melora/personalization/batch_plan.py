@@ -36,6 +36,9 @@ SINGLE_SLOT = 0
 
 #: Como mucho una pista común entre dos mixes del usuario.
 BATCH_MAX_SHARED = 1
+#: Candidatos por mix: más que los 25 huecos, porque no todos resolverán (H medido 64-87 %, mediciones-m23b)
+#: y un turno resuelve sólo 10 (DM-42). Propio, revisable con el `H` real de `show`.
+DEFAULT_CANDIDATE_TARGET = 40
 
 MixRef = tuple[str, int]
 
@@ -57,6 +60,7 @@ def plan_batch(
     recent_tracks: Mapping[MixRef, Collection[TrackKey]],
     recent_artists: Collection[str],
     published_tracks: Mapping[MixRef, Collection[TrackKey]],
+    candidate_target: int = DEFAULT_CANDIDATE_TARGET,
 ) -> tuple[PlannedMix, ...]:
     groups = group_seeds(profile.seeds, similar)
     refs: list[MixRef] = [(DAILY, group.slot) for group in groups]
@@ -83,17 +87,19 @@ def plan_batch(
             candidates = select_daily(
                 profile, group, similar, daily_top_tracks,
                 recent_tracks=recent, shared_with_other_mixes=shared, max_shared=BATCH_MAX_SHARED,
+                target=candidate_target,
             )
         elif kind == DISCOVERY:
             candidates = select_discovery(
                 profile, similar, daily_top_tracks, discovery_excluded,
                 recent_tracks=recent, recent_artists=recent_artists,
-                shared_with_other_mixes=shared, max_shared=BATCH_MAX_SHARED,
+                shared_with_other_mixes=shared, max_shared=BATCH_MAX_SHARED, target=candidate_target,
             )
         else:
             candidates = select_deep_cuts(
                 profile, top_tracks,
                 recent_tracks=recent, shared_with_other_mixes=shared, max_shared=BATCH_MAX_SHARED,
+                target=candidate_target,
             )
         assigned.update(candidates)
         planned.append(PlannedMix(ref, candidates, group_seed_keys))

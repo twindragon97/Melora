@@ -47,6 +47,18 @@ def test_assignment_order_is_daily_by_slot_then_discovery_then_deep_cuts():
     assert all(mix.candidates for mix in plan)
 
 
+def test_candidate_target_lengthens_each_queue_beyond_the_25_slots():
+    profile, graph, top = _world()
+    short = plan_batch(profile, graph, top, set(), recent_tracks={}, recent_artists=frozenset(),
+                       published_tracks={}, candidate_target=25)
+    long = plan_batch(profile, graph, top, set(), recent_tracks={}, recent_artists=frozenset(),
+                      published_tracks={}, candidate_target=40)
+    assert all(len(mix.candidates) <= 25 for mix in short)
+    # Deep Cuts se queda corto por material (puestos 11-50 de 30 pistas); los demás pasan de 25.
+    assert all(len(mix.candidates) > 25 for mix in long if mix.ref[0] != DEEP_CUTS)
+    assert all(len(mix.candidates) <= 40 for mix in long)
+
+
 def test_daily_carry_their_group_seed_keys_and_others_do_not():
     plan = _plan(*_world())
     assert plan[0].group_seed_keys == ("r1", "r2")
