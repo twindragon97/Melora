@@ -25,12 +25,13 @@ from __future__ import annotations
 import logging
 import uuid
 from collections.abc import Awaitable, Callable, Mapping
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Protocol
 
 from melora.lastfm.signal_store import LinkGuard
-from melora.personalization.batch_plan import MixRef, plan_batch
-from melora.personalization.candidate_memory import DurationState, NoDuration
+from melora.personalization.batch_plan import MixRef, PlannedMix, plan_batch
+from melora.personalization.candidate_memory import DurationState, MemoryHit, NoDuration
 from melora.personalization.candidate_resolver import CandidateOutcome, CandidateOutcomeKind, MixCandidate
 from melora.personalization.generation_snapshot_store import GenerationSnapshot
 from melora.personalization.generation_state_store import DEMAND_NONE, MIX_TURN_INTERVAL, GenerationState
@@ -72,6 +73,53 @@ def names_by_key(snapshot: GenerationSnapshot) -> dict[TrackKey, tuple[str, str]
         for track in tracks:
             names[(artist_key, track.title_key)] = (artist_name, track.title)
     return names
+
+
+@dataclass(frozen=True, slots=True)
+class TurnInputs:
+    """Todo lo que se sabe de un usuario antes de resolver: lo comparten el turno y la demanda de duraciones.
+
+    `decided` es mutable a propósito: el turno lo amplía con lo que decide, y quien sólo lee lo ignora.
+    """
+
+    snapshot: GenerationSnapshot
+    planned: tuple[PlannedMix, ...]
+    keys: list[TrackKey]
+    memory: Mapping[TrackKey, MemoryHit]
+    catalog: Mapping[TrackKey, uuid.UUID]
+    durations: Mapping[TrackKey, DurationState]
+    names: Mapping[TrackKey, tuple[str, str]]
+    unnamed: set[TrackKey]
+    decided: set[TrackKey]
+    queue: tuple[tuple[MixRef, TrackKey], ...]
+
+
+async def prepare_turn(user_id: uuid.UUID, *, profile_store, snapshot_store, memory_store) -> TurnInputs:
+    """Perfil, fotografía, plan, R0/R2, duraciones, decididos y cola de un usuario (sólo lectura)."""
+    use_history = await profile_store.read_use_listening_history(user_id)
+    profile = await profile_store.load_profile(user_id)
+    snapshot = await snapshot_store.load(user_id, profile, use_listening_history=use_history)
+    planned = plan_batch(
+        profile,
+        snapshot.similar,
+        snapshot.top_tracks,
+        snapshot.discovery_excluded,
+        recent_tracks=snapshot.recent_tracks,
+        recent_artists=snapshot.recent_artists,
+        published_tracks=snapshot.published_tracks,
+    )
+
+    keys = list(dict.fromkeys(key for mix in planned for key in mix.candidates))
+    memory = await memory_store.decided(keys)
+    catalog = await memory_store.exact_catalog_matches(keys)
+    durations: Mapping[TrackKey, DurationState] = await memory_store.durations(keys)
+
+    names = names_by_key(snapshot)
+    unnamed = {key for key in keys if key not in names}
+    decided: set[TrackKey] = {*memory, *catalog, *unnamed}
+    decided.update(key for key, duration in durations.items() if isinstance(duration, NoDuration))
+    queue = candidate_queue(planned, snapshot.progress, decided)
+    return TurnInputs(snapshot, planned, keys, memory, catalog, durations, names, unnamed, decided, queue)
 
 
 class GenerationTurnRunner:
@@ -135,31 +183,17 @@ class GenerationTurnRunner:
 
     async def _play_turn(self, guard: LinkGuard, state: GenerationState) -> TurnEnd:
         user_id = guard.user_id
-        use_history = await self._profile_store.read_use_listening_history(user_id)
-        profile = await self._profile_store.load_profile(user_id)
-        snapshot = await self._snapshot_store.load(user_id, profile, use_listening_history=use_history)
-        planned = plan_batch(
-            profile,
-            snapshot.similar,
-            snapshot.top_tracks,
-            snapshot.discovery_excluded,
-            recent_tracks=snapshot.recent_tracks,
-            recent_artists=snapshot.recent_artists,
-            published_tracks=snapshot.published_tracks,
+        inputs = await prepare_turn(
+            user_id,
+            profile_store=self._profile_store,
+            snapshot_store=self._snapshot_store,
+            memory_store=self._memory_store,
         )
+        snapshot, planned, keys = inputs.snapshot, inputs.planned, inputs.keys
+        memory, catalog, durations = inputs.memory, inputs.catalog, inputs.durations
+        decided, unnamed = inputs.decided, inputs.unnamed
 
-        keys = list(dict.fromkeys(key for mix in planned for key in mix.candidates))
-        memory = await self._memory_store.decided(keys)
-        catalog = await self._memory_store.exact_catalog_matches(keys)
-        durations: Mapping[TrackKey, DurationState] = await self._memory_store.durations(keys)
-
-        names = names_by_key(snapshot)
-        unnamed = {key for key in keys if key not in names}
-        decided: set[TrackKey] = {*memory, *catalog, *unnamed}
-        decided.update(key for key, duration in durations.items() if isinstance(duration, NoDuration))
-        queue = candidate_queue(planned, snapshot.progress, decided)
-
-        resolved, stop = await self._resolve_queue(queue, durations, decided, names)
+        resolved, stop = await self._resolve_queue(inputs.queue, durations, decided, inputs.names)
 
         tracks_by_mix = assemble_mix_tracks(planned, memory, catalog, resolved)
         actions = publish_actions(planned, tracks_by_mix, snapshot.progress, state.demand)
