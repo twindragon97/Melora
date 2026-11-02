@@ -47,6 +47,11 @@ S0 destapó un hueco (D-309): `artist.getTopTracks` no trae duración, y sin dur
     - **Sin duración no se gasta YouTube Music.** Un candidato sin consultar se salta y espera; uno que Last.fm no tiene (~10 % medido) cuenta como decidido, sin reserva, porque nunca podría ser Alta. Un turno que sólo espera duración no consume turnos de ciclo.
     - **`tag.getTopTracks` aporta la suya** cuando viene rellena, y ahorra la llamada.
     - `autocorrect=0`, como en la medición.
+15. **El generador materializa desde el worker, y el worker gana escritura en el catálogo compartido** (orquestador, 2026-11-02; spec §6 «GRANT»). Revisión 2026-11-02. La spec lo justificaba con que «el corredor de M20 ya materializa»: **es falso** `[MEDIDO]`. El corredor de M20 (`PlaylistImportRunner`) y el drenador masivo (`BulkDrainer`) corren en el *lifespan* de la API con `app_engine` (`interfaces/http/app.py:1009-1029`). Hoy nada materializa desde el worker, que sólo tiene la fuente de audio de YouTube Music y no el proveedor de catálogo (`worker/main.py:296-340`). La decisión se mantiene por otro motivo:
+    - **La API no puede leer las señales:** M23a le concede sólo `SELECT (user_id)` sobre `personalization_signal` y `lastfm_signal_sync` (0046, `_API_SIGNAL_COLUMNS`), a propósito. Un generador en la API rompería ese invariante, además del «api: ninguno sobre caché, duraciones, memoria ni presupuesto» de la spec §6.
+    - **Lo que el worker gana es catálogo compartido, no datos privados:** ADR-0004 §7.1 le prohíbe las tablas privadas, y `artist`, `track`, `track_artist`, `track_recording`, `artwork` y `artwork_source` son compartidas (D-03). Es el mismo criterio con el que M13 y la 0046 movieron el límite, y `test_catalog_schema.py` lo documenta tabla por tabla.
+    - **El proveedor de catálogo se construye sin estado** (`providers/factory.py:27`, sin credenciales), así que el worker puede tener el suyo.
+    - **El alta la firma `AuditActor.system()`** (`audit/entry.py:493`; precedente en `catalog/album_refresh_apply.py:318`), con una acción de auditoría propia. Usa una entrada nueva junto a `materialize_planned_on`, sin `user_id` ni `_ensure_under_cap` (DM-40).
 
 ## Options considered
 
@@ -64,6 +69,8 @@ S0 destapó un hueco (D-309): `artist.getTopTracks` no trae duración, y sin dur
 - **Que el generador llame a `track.getInfo`.** Rechazada: abriría una segunda puerta a Last.fm, fuera de los turnos de señales y de su equidad.
 - **Tabla de peticiones de duración por usuario, o una bandera como la del relleno.** Rechazada: la duración hace falta siempre, la bandera haría perder un turno cada vez, y la tabla sería Last.fm Data privada derivable de la selección.
 - **Guardar la duración en las tablas de señales de la 0046** o como columna de `lastfm_artist_top_track`. Rechazada: la 0046 es inmutable y por usuario, y la lista de artista se reescribe a los 30 d y no cubre conocidas ni etiquetas.
+- **Generador en el *lifespan* de la API, como el corredor de M20.** Rechazada (punto 15): la API tendría que leer el contenido de las señales de Last.fm y las cachés, que M23a le cierra a propósito.
+- **Generador en el worker y sólo la materialización en la API.** Rechazada: partiría un turno entre dos procesos, con un traspaso por tabla que [A36 1] ya descartó.
 - **Usar la `duration` de `user.getTopTracks`.** Aplazada: cambia el parser y la tabla de M23a por un ahorro pequeño.
 
 ## Consequences

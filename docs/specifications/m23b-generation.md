@@ -333,7 +333,7 @@ Con `lastfm_link` `FOR SHARE` y `lastfm_username_key` igual al capturado al empe
 
 **GRANT.**
 - `api`: `SELECT, DELETE` en `mix`, `mix_generation_state`, `recommendation_set`; `SELECT` en `mix_item`, `recommendation_item`. **Ninguno** sobre caché, duraciones, memoria ni presupuesto.
-- worker: todo lo anterior más escritura; `SELECT, INSERT, UPDATE, DELETE` en las compartidas, `lastfm_track_duration` incluida; lo que necesite la materialización `[a verificar en S1; el corredor de M20 ya materializa]`.
+- worker: todo lo anterior más escritura; `SELECT, INSERT, UPDATE, DELETE` en las compartidas, `lastfm_track_duration` incluida; lo que necesite la materialización, que va en S9a: `INSERT` en `artist`, `track` y `track_artist`, `INSERT, UPDATE` en `track_recording`, `artwork` y `artwork_source`, y lo que lean esas sentencias (ADR-0036 punto 15). **Corregido:** el corredor de M20 **no** materializa desde el worker, corre en la API `[MEDIDO]`.
 
 **Por qué no hay cubeta, tabla de candidatos ni de peticiones de duración por usuario:** [A36 1, 3, 14].
 
