@@ -37,6 +37,9 @@ TAG_FILL_DENYLIST: tuple[str, ...] = ("seen live",)
 class ArtistTag:
     tag_key: str
     count: int
+    #: Nombre tal como lo devuelve Last.fm; `tag.getTopTracks` pide el nombre, no la clave. Vacío = no
+    #: conocido (los llamadores anteriores no lo pasaban).
+    tag_name: str = ""
 
 
 @dataclass(frozen=True, slots=True)
