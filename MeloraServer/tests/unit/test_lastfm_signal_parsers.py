@@ -9,11 +9,13 @@ import pytest
 from melora.providers.lastfm_client import LastFmReadError, LastFmReadErrorKind
 from melora.providers.lastfm_signal_parsers import (
     TOP_TAGS_KEPT,
+    parse_artist_top_tracks,
     parse_loved_tracks,
     parse_recent_tracks,
     parse_similar_artists,
     parse_top_artists,
     parse_top_tags,
+    parse_tag_top_tracks,
     parse_top_tracks,
     parse_track_duration,
 )
@@ -445,3 +447,102 @@ def test_cf12_total_positivo_con_cero_paginas_es_malformado() -> None:
     with pytest.raises(LastFmReadError) as caught:
         parse_loved_tracks(body)
     assert caught.value.kind is LastFmReadErrorKind.MALFORMED
+
+
+def _artist_top(name: str = "Believe", rank: object = "1", **over: object) -> dict:
+    row: dict = {"name": name, "artist": {"name": "Cher"}, "@attr": {"rank": rank}}
+    row.update(over)
+    return row
+
+
+def _tag_top(name: str = "Believe", rank: object = "1", duration: object = "215", **over: object) -> dict:
+    row: dict = {"name": name, "duration": duration, "artist": {"name": "Cher"}, "@attr": {"rank": rank}}
+    row.update(over)
+    return row
+
+
+def _artist_top_body(tracks: object) -> dict:
+    return {"toptracks": {"track": tracks, "@attr": {"artist": "Cher"}}}
+
+
+def _tag_top_body(tracks: object) -> dict:
+    return {"tracks": {"track": tracks, "@attr": {"tag": "pop"}}}
+
+
+def test_artist_top_tracks_forma_normal() -> None:
+    page = parse_artist_top_tracks(_artist_top_body([_artist_top("Believe", "1"), _artist_top("Strong Enough", "2")]))
+    assert [(row.title, row.rank) for row in page.rows] == [("Believe", 1), ("Strong Enough", 2)]
+    assert page.rows[0].title_key
+    assert page.queried_artist == "Cher"
+    assert page.dropped == 0
+
+
+def test_artist_top_tracks_la_fila_de_otro_artista_se_queda() -> None:
+    page = parse_artist_top_tracks(_artist_top_body([_artist_top(artist={"name": "Otro"})]))
+    assert len(page.rows) == 1
+
+
+def test_artist_top_tracks_vacio_sin_contenedor_y_objeto_suelto() -> None:
+    assert parse_artist_top_tracks({"toptracks": {"@attr": {"artist": "Cher"}}}).rows == ()
+    assert parse_artist_top_tracks(_artist_top_body([])).rows == ()
+    assert len(parse_artist_top_tracks(_artist_top_body(_artist_top())).rows) == 1
+    _malformed(parse_artist_top_tracks, {})
+    _malformed(parse_artist_top_tracks, [])
+
+
+@pytest.mark.parametrize("rank", ["0", "", "x", None, "-1"])
+def test_artist_top_tracks_sin_rank_valido_mayor_que_cero_se_descarta(rank: object) -> None:
+    page = parse_artist_top_tracks(_artist_top_body([_artist_top("Believe", "1"), _artist_top("Mala", rank)]))
+    assert [row.title for row in page.rows] == ["Believe"]
+    assert page.dropped == 1
+
+
+def test_artist_top_tracks_sin_nombre_se_descarta_y_todas_descartadas_es_malformado() -> None:
+    page = parse_artist_top_tracks(_artist_top_body([_artist_top(), _artist_top(name="")]))
+    assert len(page.rows) == 1
+    assert page.dropped == 1
+    _malformed(parse_artist_top_tracks, _artist_top_body([_artist_top(name=""), _artist_top(rank="0")]))
+
+
+def test_tag_top_tracks_forma_normal() -> None:
+    page = parse_tag_top_tracks(_tag_top_body([_tag_top("Believe", "1", "215")]))
+    row = page.rows[0]
+    assert (row.artist_name, row.title, row.rank, row.duration_s) == ("Cher", "Believe", 1, 215)
+    assert row.artist_key
+    assert row.title_key
+    assert page.queried_tag == "pop"
+    assert page.dropped == 0
+
+
+def test_tag_top_tracks_vacio_sin_contenedor_y_objeto_suelto() -> None:
+    assert parse_tag_top_tracks({"tracks": {"@attr": {"tag": "pop"}}}).rows == ()
+    assert parse_tag_top_tracks(_tag_top_body([])).rows == ()
+    assert len(parse_tag_top_tracks(_tag_top_body(_tag_top())).rows) == 1
+    _malformed(parse_tag_top_tracks, {})
+    _malformed(parse_tag_top_tracks, {"toptracks": {}})
+
+
+def test_tag_top_tracks_filas_sin_rank_sin_nombre_o_sin_artista_se_descartan() -> None:
+    bad = [_tag_top(rank="0"), _tag_top(name=""), _tag_top(artist={})]
+    page = parse_tag_top_tracks(_tag_top_body([_tag_top(), *bad]))
+    assert len(page.rows) == 1
+    assert page.dropped == 3
+    _malformed(parse_tag_top_tracks, _tag_top_body(bad))
+
+
+@pytest.mark.parametrize(
+    ("duration", "expected"),
+    [
+        ("215", 215),
+        ("3600", 3600),
+        ("3601", None),
+        ("0", None),
+        ("", None),
+        ("abc", None),
+        (None, None),
+        ("215000", None),
+    ],
+)
+def test_tag_top_tracks_duracion_en_segundos_o_none(duration: object, expected: int | None) -> None:
+    page = parse_tag_top_tracks(_tag_top_body([_tag_top(duration=duration)]))
+    assert page.rows[0].duration_s == expected

@@ -121,8 +121,28 @@ def test_track_get_info_se_acepta_y_su_error_6_es_entidad_desconocida() -> None:
     assert raised.value.error_code == 6
 
 
-def test_error_6_en_tag_es_entidad_desconocida() -> None:
-    # `tag.getTopTracks` aún no está en la lista cerrada: se prueba la tabla de errores directamente.
+def test_artist_get_top_tracks_se_acepta() -> None:
+    assert "artist.getTopTracks" in READ_METHODS
+    body = {"toptracks": {"track": [], "@attr": {"artist": "Cher"}}}
+    client, seen = _client(_json(body))
+    assert client.read("artist.getTopTracks", {"artist": "Cher", "limit": "50", "autocorrect": "1"}) == body
+    assert _form(seen[0])["method"] == "artist.getTopTracks"
+
+
+def test_tag_get_top_tracks_se_acepta_y_su_error_6_es_entidad_desconocida() -> None:
+    assert "tag.getTopTracks" in READ_METHODS
+    body = {"tracks": {"track": [], "@attr": {"tag": "pop"}}}
+    client, seen = _client(_json(body))
+    assert client.read("tag.getTopTracks", {"tag": "pop", "limit": "50"}) == body
+    assert _form(seen[0])["method"] == "tag.getTopTracks"
+    client, _ = _client(_json({"message": "Tag not found", "error": 6}))
+    with pytest.raises(LastFmReadError) as raised:
+        client.read("tag.getTopTracks", {"tag": "nada"})
+    assert raised.value.kind is Kind.UNKNOWN_ENTITY
+    assert raised.value.error_code == 6
+
+
+def test_error_6_en_tag_y_track_es_entidad_desconocida_en_la_tabla() -> None:
     assert _read_error_from_code("tag.getTopTracks", 6).kind is Kind.UNKNOWN_ENTITY
     assert _read_error_from_code("track.getInfo", 6).kind is Kind.UNKNOWN_ENTITY
 

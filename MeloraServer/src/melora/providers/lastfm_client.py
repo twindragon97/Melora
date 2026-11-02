@@ -87,6 +87,8 @@ READ_METHODS = frozenset(
         "artist.getSimilar",
         "artist.getTopTags",
         "track.getInfo",
+        "artist.getTopTracks",
+        "tag.getTopTracks",
     }
 )
 READ_TIMEOUT = httpx.Timeout(3.0, read=15.0)

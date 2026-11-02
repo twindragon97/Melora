@@ -237,6 +237,89 @@ def parse_track_duration(body: Any) -> int | None:
     return seconds
 
 
+@dataclass(frozen=True, slots=True)
+class ArtistTopTrackRow:
+    title: str
+    title_key: str
+    rank: int
+
+
+@dataclass(frozen=True, slots=True)
+class TagTopTrackRow:
+    artist_name: str
+    artist_key: str
+    title: str
+    title_key: str
+    rank: int
+    duration_s: int | None
+
+
+@dataclass(frozen=True, slots=True)
+class TagPage[Row]:
+    """`queried_tag` es `@attr.tag` de la respuesta."""
+
+    rows: tuple[Row, ...]
+    queried_tag: str | None
+    dropped: int
+
+
+#: Tope de la duración de una fila de `tag.getTopTracks`.
+MAX_TAG_TRACK_DURATION_SECONDS = 3600
+
+
+def parse_artist_top_tracks(body: Any) -> ArtistPage[ArtistTopTrackRow]:
+    """`artist.getTopTracks` (DM-34): título y `rank` > 0; sin `rank` válido la fila se descarta.
+
+    El `artist.name` de cada fila no se contrasta con el artista consultado.
+    """
+    method = "artist.getTopTracks"
+    container = _container(body, "toptracks", method)
+
+    def build(item: dict[str, Any]) -> ArtistTopTrackRow | None:
+        title = _text(item.get("name"))
+        title_key = _key(title, normalize_title)
+        rank = _rank(item)
+        if title is None or title_key is None or not rank:
+            return None
+        return ArtistTopTrackRow(title, title_key, rank)
+
+    rows, dropped, _ = _rows(container, "track", method, build)
+    return ArtistPage(rows, _queried_artist(container), dropped)
+
+
+def parse_tag_top_tracks(body: Any) -> TagPage[TagTopTrackRow]:
+    """`tag.getTopTracks` (DM-64): artista, título, `rank` > 0 y duración opcional."""
+    method = "tag.getTopTracks"
+    container = _container(body, "tracks", method)
+
+    def build(item: dict[str, Any]) -> TagTopTrackRow | None:
+        artist = _artist_name(item.get("artist"))
+        title = _text(item.get("name"))
+        artist_key = _key(artist, normalize_name)
+        title_key = _key(title, normalize_title)
+        rank = _rank(item)
+        if artist is None or title is None or artist_key is None or title_key is None or not rank:
+            return None
+        return TagTopTrackRow(artist, artist_key, title, title_key, rank, _tag_duration_seconds(item.get("duration")))
+
+    rows, dropped, _ = _rows(container, "track", method, build)
+    attr = container.get("@attr")
+    queried_tag = _text(attr.get("tag")) if isinstance(attr, dict) else None
+    return TagPage(rows, queried_tag, dropped)
+
+
+def _tag_duration_seconds(raw: Any) -> int | None:
+    """La unidad de `duration` en `tag.getTopTracks` no está medida; se trata como segundos.
+
+    Si en realidad fueran milisegundos, toda duración real (más de 60 000) supera el tope y cae a `None`,
+    y la pista se pide por `track.getInfo`: un fallo seguro. Cero, vacía o no numérica también es `None`.
+    """
+    seconds = _count(raw)
+    if not seconds or seconds > MAX_TAG_TRACK_DURATION_SECONDS:
+        return None
+    return seconds
+
+
 def _malformed(method: str) -> LastFmReadError:
     return LastFmReadError(LastFmReadErrorKind.MALFORMED, method)
 
