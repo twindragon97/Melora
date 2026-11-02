@@ -1,0 +1,269 @@
+"""Decisiones puras de un turno de generación (M23b S12d)."""
+
+from __future__ import annotations
+
+import uuid
+
+import pytest
+
+from melora.personalization.batch_plan import DAILY, DEEP_CUTS, DISCOVERY, PlannedMix
+from melora.personalization.candidate_memory import MemoryHit, NoDuration, Seconds, Unqueried
+from melora.personalization.candidate_resolver import CandidateOutcomeKind as Kind
+from melora.personalization.turn_logic import (
+    MIX_RETRY_AFTER,
+    OP_APPEND,
+    OP_INITIAL,
+    OP_REGENERATION,
+    TurnStop,
+    assemble_mix_tracks,
+    decide_turn_end,
+    next_to_resolve,
+    publish_actions,
+    should_stop,
+)
+from melora.personalization.turn_queue import MixProgress
+
+
+def key(n: int) -> tuple[str, str]:
+    return ("artist", f"t{n}")
+
+
+def ids(n: int) -> tuple[uuid.UUID, ...]:
+    return tuple(uuid.UUID(int=i + 1) for i in range(n))
+
+
+def mix(kind: str, slot: int, n: int) -> PlannedMix:
+    offset = {DAILY: 0, DISCOVERY: 1000, DEEP_CUTS: 2000}[kind] + slot * 100
+    return PlannedMix((kind, slot), tuple(key(offset + i) for i in range(n)))
+
+
+DAILY1 = (DAILY, 1)
+DISC = (DISCOVERY, 0)
+DEEP = (DEEP_CUTS, 0)
+NEVER = MixProgress(published=False, filled=0)
+HAS_ROW = MixProgress(published=True, filled=5)
+
+
+# --- ensamblado -----------------------------------------------------------------------------------------------
+
+
+def test_assemble_respects_order_dedups_by_track_id_and_cuts_at_25():
+    planned = [PlannedMix(DAILY1, tuple(key(i) for i in range(40)))]
+    same = uuid.UUID(int=999)
+    memory = {key(0): MemoryHit("resolved", same), key(1): MemoryHit("no_match", None)}
+    catalog = {key(2): same, key(3): uuid.UUID(int=3)}
+    now = {key(1): uuid.UUID(int=1), **{key(i): uuid.UUID(int=100 + i) for i in range(4, 40)}}
+    result = assemble_mix_tracks(planned, memory, catalog, now)[DAILY1]
+    assert result[0] == same  # R0 en su sitio
+    assert result[1] == uuid.UUID(int=1)  # resuelto en el turno, aunque la memoria diga no_match
+    assert result[2] == uuid.UUID(int=3)  # key(2) duplica `same` y no entra
+    assert len(result) == 25
+    assert len(set(result)) == 25
+
+
+def test_assemble_skips_candidates_without_track_id():
+    planned = [PlannedMix(DAILY1, (key(0), key(1)))]
+    memory = {key(0): MemoryHit("rejected", None)}
+    assert assemble_mix_tracks(planned, memory, {}, {}) == {DAILY1: ()}
+
+
+# --- operación del publicador ---------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("progress", "demand", "n_tracks", "op"),
+    [
+        (NEVER, "initial", 12, OP_INITIAL),
+        (NEVER, "initial", 11, None),
+        (HAS_ROW, "filling", 3, OP_APPEND),
+        (HAS_ROW, "initial", 3, OP_APPEND),
+        (HAS_ROW, "regeneration", 12, OP_REGENERATION),
+        (HAS_ROW, "regeneration", 11, None),  # se conserva lo anterior
+        (NEVER, "regeneration", 12, OP_INITIAL),  # Daily con slot nuevo en una regeneración
+        (HAS_ROW, "none", 25, None),
+    ],
+)
+def test_publish_operation_table(progress, demand, n_tracks, op):
+    planned = [PlannedMix(DAILY1, ())]
+    actions = publish_actions(planned, {DAILY1: ids(n_tracks)}, {DAILY1: progress}, demand)
+    assert [a.op for a in actions] == ([op] if op else [])
+    if op:
+        assert actions[0].track_ids == ids(n_tracks)
+
+
+def test_publish_missing_progress_row_is_initial():
+    actions = publish_actions([PlannedMix(DAILY1, ())], {DAILY1: ids(12)}, {}, "initial")
+    assert actions[0].op == OP_INITIAL
+
+
+# --- bucle de resolución --------------------------------------------------------------------------------------
+
+
+def test_next_to_resolve_skips_unqueried_and_no_duration():
+    queue = [(DAILY1, key(0)), (DAILY1, key(1)), (DAILY1, key(2)), (DAILY1, key(3))]
+    durations = {key(0): Unqueried(), key(1): NoDuration(), key(3): Seconds(200)}
+    target = next_to_resolve(queue, durations, decided=set(), attempted_this_turn=set())
+    assert (target.key, target.duration_s) == (key(3), 200)  # key(2) ausente = Unqueried
+
+
+def test_next_to_resolve_skips_decided_and_attempted_and_ends_with_none():
+    queue = [(DAILY1, key(0)), (DAILY1, key(1))]
+    durations = {key(0): Seconds(100), key(1): Seconds(100)}
+    assert next_to_resolve(queue, durations, {key(0)}, {key(1)}) is None
+
+
+@pytest.mark.parametrize(
+    ("last", "attempts", "exhausted", "expected"),
+    [
+        (Kind.NO_BUDGET, 1, False, TurnStop.BUDGET_EXHAUSTED),
+        (Kind.RATE_LIMITED, 1, False, TurnStop.PROVIDER_DOWN),
+        (Kind.RESOLVED, 10, False, TurnStop.ATTEMPT_LIMIT),
+        (Kind.NO_MATCH, 9, True, TurnStop.QUEUE_EXHAUSTED),
+        (Kind.TRANSIENT, 3, False, None),
+        (Kind.TRANSIENT, 9, False, None),
+        (Kind.TRANSIENT, 10, False, TurnStop.ATTEMPT_LIMIT),  # cuenta para los 10
+        (None, 0, False, None),
+    ],
+)
+def test_should_stop_table(last, attempts, exhausted, expected):
+    assert should_stop(last, attempts, queue_exhausted=exhausted) is expected
+
+
+# --- fin de turno ---------------------------------------------------------------------------------------------
+
+
+def end(planned, tracks, progress, durations, decided, demand="initial", **kwargs):
+    options = {
+        "resolved_this_turn": 0,
+        "stop": None,
+        "cycle_turns_before": 0,
+        "tag_fill_requested": False,
+    }
+    options.update(kwargs)
+    return decide_turn_end(planned, tracks, progress, durations, decided, demand, **options)
+
+
+def test_dm63_awaiting_duration_when_nothing_resolved_and_all_pending_unqueried():
+    planned = [mix(DAILY, 1, 5)]
+    result = end(planned, {DAILY1: ()}, {}, {}, decided=set())
+    assert result.outcome == "awaiting_duration"
+    assert result.counts_toward_cycle is False
+
+
+def test_dm63_not_awaiting_when_something_was_resolved():
+    planned = [mix(DAILY, 1, 5)]
+    result = end(planned, {DAILY1: ()}, {}, {}, decided=set(), resolved_this_turn=1)
+    assert result.outcome == "no_candidates"
+    assert result.counts_toward_cycle is True
+
+
+def test_dm63_not_awaiting_when_a_pending_candidate_has_duration():
+    planned = [mix(DAILY, 1, 2)]
+    durations = {planned[0].candidates[0]: Seconds(100)}
+    result = end(planned, {DAILY1: ()}, {}, durations, decided=set())
+    assert result.outcome == "no_candidates"
+    assert result.counts_toward_cycle is True
+
+
+def test_stop_reasons_become_outcomes_when_nothing_is_published():
+    planned = [mix(DAILY, 1, 5)]
+    durations = {key(i): Seconds(100) for i in range(5)}
+    budget = end(planned, {DAILY1: ()}, {}, durations, set(), stop=TurnStop.BUDGET_EXHAUSTED)
+    down = end(planned, {DAILY1: ()}, {}, durations, set(), stop=TurnStop.PROVIDER_DOWN)
+    assert (budget.outcome, down.outcome) == ("budget_exhausted", "provider_down")
+
+
+def test_published_wins_over_stop_reason():
+    planned = [mix(DAILY, 1, 40)]
+    result = end(planned, {DAILY1: ids(12)}, {}, {}, set(), stop=TurnStop.PROVIDER_DOWN)
+    assert result.outcome == "published"
+    assert result.demand_after == "initial"  # hay candidatos pendientes: el ciclo sigue
+
+
+def test_cycle_ends_with_demand_none_and_keeps_publishable_dailies():
+    planned = [mix(DAILY, 1, 40), mix(DAILY, 2, 40), mix(DISCOVERY, 0, 40)]
+    tracks = {(DAILY, 1): ids(25), (DAILY, 2): ids(12), (DISCOVERY, 0): ids(25)}
+    decided = set(planned[1].candidates)
+    result = end(planned, tracks, {}, {}, decided)
+    assert result.demand_after == "none"
+    assert result.keep_daily_slots == (1, 2)
+    assert result.needs_tag_fill is False
+
+
+def test_cycle_ends_when_all_fully_decided_with_one_published():
+    planned = [mix(DAILY, 1, 3), mix(DISCOVERY, 0, 3)]
+    tracks = {DAILY1: ids(2), DISC: ids(2)}
+    decided = {k for m in planned for k in m.candidates}
+    result = end(planned, tracks, {DAILY1: HAS_ROW}, {}, decided, demand="filling")
+    assert result.demand_after == "none"
+    assert result.keep_daily_slots == (1,)
+
+
+def test_unqueried_candidates_keep_the_cycle_open():
+    planned = [mix(DAILY, 1, 3)]
+    result = end(planned, {DAILY1: ids(1)}, {DAILY1: HAS_ROW}, {}, {planned[0].candidates[0]}, demand="filling")
+    assert result.demand_after == "filling"
+
+
+def test_regeneration_ends_after_six_turns():
+    planned = [mix(DAILY, 1, 40)]
+    progress = {DAILY1: HAS_ROW}
+    open_ = end(planned, {DAILY1: ids(12)}, progress, {}, set(), "regeneration", cycle_turns_before=4, resolved_this_turn=1)
+    closed = end(planned, {DAILY1: ids(12)}, progress, {}, set(), "regeneration", cycle_turns_before=5, resolved_this_turn=1)
+    assert (open_.demand_after, closed.demand_after) == ("regeneration", "none")
+
+
+def test_tag_fill_is_requested_for_short_fully_decided_daily():
+    planned = [mix(DAILY, 1, 3)]
+    result = end(planned, {DAILY1: ids(2)}, {}, {}, set(planned[0].candidates))
+    assert result.needs_tag_fill is True
+    assert result.demand_after == "initial"
+    assert result.retry_after is None
+
+
+def test_tag_fill_is_requested_for_short_discovery_while_others_pending():
+    planned = [mix(DAILY, 1, 40), mix(DISCOVERY, 0, 2)]
+    result = end(planned, {DAILY1: ids(12), DISC: ids(1)}, {}, {}, set(planned[1].candidates))
+    assert result.needs_tag_fill is True
+
+
+def test_exhaustion_at_six_turns_without_twelve_and_nothing_published_retries_in_24h():
+    planned = [mix(DAILY, 1, 3)]
+    decided = set(planned[0].candidates)
+    result = end(
+        planned, {DAILY1: ids(2)}, {}, {}, decided, cycle_turns_before=5, tag_fill_requested=True
+    )
+    assert result.retry_after == MIX_RETRY_AFTER
+    assert result.demand_after == "initial"
+    assert result.needs_tag_fill is False
+    assert result.keep_daily_slots == ()
+
+
+def test_exhaustion_with_something_already_published_keeps_it_and_finishes():
+    planned = [mix(DAILY, 1, 3)]
+    decided = set(planned[0].candidates)
+    result = end(
+        planned,
+        {DAILY1: ids(2)},
+        {DAILY1: HAS_ROW},
+        {},
+        decided,
+        "regeneration",
+        cycle_turns_before=5,
+        tag_fill_requested=True,
+    )
+    assert result.demand_after == "none"
+    assert result.retry_after is None
+    assert result.keep_daily_slots == (1,)
+
+
+def test_short_deep_cuts_does_not_ask_for_fill_nor_block_the_cycle():
+    planned = [mix(DAILY, 1, 40), mix(DEEP_CUTS, 0, 2)]
+    tracks = {DAILY1: ids(25), DEEP: ids(1)}
+    decided = set(planned[1].candidates)
+    result = end(planned, tracks, {}, {}, decided)
+    assert result.needs_tag_fill is False
+    assert result.demand_after == "none"
+    short_alone = end([planned[1]], {DEEP: ids(1)}, {}, {}, decided)
+    assert short_alone.needs_tag_fill is False
+    assert short_alone.demand_after == "none"
