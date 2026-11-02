@@ -4699,6 +4699,13 @@ Tras M29 el owner elige **M23**. Inventario y preguntas en `docs/discovery/m23-m
 13. **Medir Last.fm antes de diseñar:** sí, con un script que ejecuta el owner, como en M22. Hecho:
     `docs/research/lastfm-official/mediciones-m23.md`.
 
+### D-310 · M23b: la duración de un candidato sale de `track.getInfo` (2026-11-02, decidida)
+
+Con la segunda medición de M3 (`mediciones-m23b.md`), el owner elige la opción A: pedir la duración a Last.fm con `track.getInfo`,
+guardarla para no repetir la llamada y pasarla al comparador **sin cambiarlo**. Medido: entra el 64 % de sus canciones conocidas y el 80 % de
+las adyacentes no escuchadas (71 % y 87 % cuando Last.fm da duración). Se descartan aceptar sin duración (70-74 %, rebaja la comprobación
+sobre el catálogo compartido) y combinar las dos (sin medir). Desbloquea S9 cuando la spec y ADR-0036 recojan de dónde sale la duración.
+
 ### D-309 · M23b: resultados de S0; duración sin decidir y dos Daily (2026-11-01, decidida)
 
 Mediciones en `docs/research/lastfm-official/mediciones-m23b.md`. El `H` = 0 % de S0 no es medida: sin duración el comparador nunca da banda
