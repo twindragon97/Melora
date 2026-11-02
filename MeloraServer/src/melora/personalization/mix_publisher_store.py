@@ -46,7 +46,10 @@ _LOCK_MIX = text(
 _INSERT_MIX = text(
     "INSERT INTO mix (id, user_id, kind, slot, current_generation, generated_at, is_filling, next_due_at) "
     "VALUES (:id, :user_id, :kind, :slot, :generation, now(), :is_filling, "
-    "now() + make_interval(secs => CAST(:due_seconds AS double precision)))"
+    "now() + make_interval(secs => CAST(:due_seconds AS double precision))) "
+    # `FOR UPDATE` no bloquea una fila que aún no existe: dos primeras publicaciones a la vez llegan aquí las dos.
+    # La segunda espera a la primera y no inserta nada (S10i).
+    "ON CONFLICT (user_id, kind, slot) DO NOTHING RETURNING id"
 )
 _COUNT_ITEMS = text("SELECT count(*) FROM mix_item WHERE mix_id = :mix_id AND generation = :generation")
 _EXISTING_TRACKS = text("SELECT track_id FROM mix_item WHERE mix_id = :mix_id AND generation = :generation")
@@ -105,11 +108,10 @@ class PostgresMixPublisherStore:
             existing = await self._lock_mix(connection, guard, ref)
             if existing is not None:
                 return PublishResult(False, existing[0], await self._count(connection, *existing))
-            mix_id = uuid.uuid4()
-            await connection.execute(
+            inserted = await connection.execute(
                 _INSERT_MIX,
                 {
-                    "id": mix_id,
+                    "id": uuid.uuid4(),
                     "user_id": guard.user_id,
                     "kind": ref[0],
                     "slot": ref[1],
@@ -118,6 +120,11 @@ class PostgresMixPublisherStore:
                     "due_seconds": _due_seconds(ref[0], jitter_fraction),
                 },
             )
+            mix_id = inserted.scalar_one_or_none()
+            if mix_id is None:
+                existing = await self._lock_mix(connection, guard, ref)
+                assert existing is not None  # el conflicto prueba que la fila existe
+                return PublishResult(False, existing[0], await self._count(connection, *existing))
             await self._insert_items(connection, mix_id, FIRST_GENERATION, 0, tracks)
             return PublishResult(True, mix_id, len(tracks))
 

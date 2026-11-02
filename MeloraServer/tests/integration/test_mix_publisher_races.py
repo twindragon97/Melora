@@ -9,7 +9,6 @@ from __future__ import annotations
 import asyncio
 import uuid
 
-import pytest
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
@@ -79,12 +78,6 @@ async def test_dos_append_simultaneos_dejan_posiciones_consecutivas_y_como_mucho
     assert (await mix_row(e, first.mix_id))["is_filling"] is False
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="el segundo publish_initial lanza IntegrityError (uq_mix_user_kind_slot): `_lock_mix` hace FOR UPDATE "
-    "sobre una fila que aún no existe, así que no serializa las dos inserciones",
-)
 async def test_dos_publish_initial_simultaneos_crean_un_solo_mix(e: E) -> None:
     g = await e.user()
     store = PostgresMixPublisherStore(e.worker)
