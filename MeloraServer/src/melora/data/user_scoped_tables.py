@@ -86,4 +86,12 @@ USER_SCOPED_TABLES: dict[str, str] = {
     "lastfm_signal_sync": "user_id",
     "personalization_readiness": "user_id",
     "personalization_settings": "user_id",
+    # M23b S1 (m23b-generation §6): los mixes, su estado de generación y lo que se
+    # recomienda en Inicio son del usuario. `mix_item` no tiene `user_id` (cuelga de
+    # `mix`); `recommendation_item` sí. La caché compartida, las duraciones, la memoria
+    # de candidatos y el presupuesto de YouTube Music no entran.
+    "mix": "user_id",
+    "mix_generation_state": "user_id",
+    "recommendation_set": "user_id",
+    "recommendation_item": "user_id",
 }

@@ -95,10 +95,10 @@ def test_sin_haber_leido_los_top_artists_cero_semillas_no_es_barrido_hecho() -> 
 
 
 def test_el_aviso_depende_de_lo_publicado_no_del_motor() -> None:
-    # `ready` del motor se publica como `warming/generation_not_available` (DM-2): de `warming` a `ready`
+    # `ready` del motor se publica como `warming/initial_generation_pending` (DM-2): de `warming` a `ready`
     # cambia el motor pero no el par publicado, y no debe saltar `status_changed`.
     assert publish("warming") == ("warming", "warming")
-    assert publish("ready") == ("warming", "generation_not_available")
+    assert publish("ready") == ("warming", "initial_generation_pending")
     assert published_pair_changed(("insufficient", "insufficient_signals"), publish("warming"))
     assert not published_pair_changed(publish("ready"), publish("ready"))
     assert published_pair_changed(publish("warming"), publish("ready"))  # mismo estado, otro reason_code

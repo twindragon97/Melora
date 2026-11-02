@@ -41,7 +41,7 @@ pytestmark = pytest.mark.asyncio
 
 #: Mismas tablas que el resto de `test_acquisition_*`.
 _TRUNCATE = (
-    "TRUNCATE playlist_item, playlist_import, lastfm_love_sent, lastfm_love_queue, scrobble_outbox, lastfm_link_pending, lastfm_link, playlist, track_like, saved_album, followed_artist, followed_external_artist, bulk_download_item, bulk_download_request, listen, job_event, job_attempt, job_requester, acquisition_job, "
+    "TRUNCATE mix_item, mix_candidate_resolution, recommendation_item, playlist_item, playlist_import, lastfm_love_sent, lastfm_love_queue, scrobble_outbox, lastfm_link_pending, lastfm_link, playlist, track_like, saved_album, followed_artist, followed_external_artist, bulk_download_item, bulk_download_request, listen, job_event, job_attempt, job_requester, acquisition_job, "
     "match_candidate, match_resolution, demo_catalog_row, "
     "track_recording, track_asset, audio_asset, "
     "track_artist, artist_provider_ref, album_provider_ref, album_track, track, album, artist"

@@ -435,7 +435,7 @@ async def test_sin_senales_de_lastfm_es_insufficient_aunque_haya_muchos_likes_y_
 # 6. `ready` nunca se publica ----------------------------------------------------------------------------
 
 
-async def test_motor_ready_publica_warming_generation_not_available_y_nunca_ready(e: E) -> None:
+async def test_motor_ready_publica_warming_initial_generation_pending_y_nunca_ready(e: E) -> None:
     g = await e.rdy()
     await e.full_account(g)
 
@@ -446,14 +446,14 @@ async def test_motor_ready_publica_warming_generation_not_available_y_nunca_read
     assert (row["engine_state"], row["published_state"], row["reason_code"]) == (
         "ready",
         "warming",
-        "generation_not_available",
+        "initial_generation_pending",
     )
     assert await e.q("SELECT 1 FROM personalization_readiness WHERE published_state = 'ready'") == []
     check = await e.q(
         "SELECT pg_get_constraintdef(oid) AS definition FROM pg_constraint "
         "WHERE conname = 'ck_personalization_readiness_reason_code'"
     )
-    assert "generation_not_available" in check[0]["definition"]
+    assert "initial_generation_pending" in check[0]["definition"]
 
 
 # 7. NOTIFY ------------------------------------------------------------------------------------------------
@@ -471,9 +471,9 @@ async def test_notify_llega_al_cambiar_lo_publicado_incluida_la_primera_evaluaci
         await warm.evaluate(g.user_id, NOW)
         assert await e.notes(received, g) == first, "reevaluación igual: no avisa"
 
-        await e.ev.evaluate(g.user_id, NOW)  # motor ready: se publica warming/generation_not_available
+        await e.ev.evaluate(g.user_id, NOW)  # motor ready: se publica warming/initial_generation_pending
         after_ready = await e.notes(received, g)
-        assert after_ready[1:] == [{"user_id": str(g.user_id), "state": "warming", "reason_code": "generation_not_available"}]
+        assert after_ready[1:] == [{"user_id": str(g.user_id), "state": "warming", "reason_code": "initial_generation_pending"}]
 
         await e.ev.evaluate(g.user_id, NOW)
         assert await e.notes(received, g) == after_ready

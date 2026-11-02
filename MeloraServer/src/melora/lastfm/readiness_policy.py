@@ -137,7 +137,7 @@ def evaluate_readiness(inputs: ReadinessInputs, config: ReadinessConfig = Readin
 def publish(engine_state: str) -> tuple[str, str]:
     """DM-2 y DM-3: `ready` nunca sale. M23b cambia sólo la rama `READY` (a `initial_generation_pending`)."""
     if engine_state == READY:
-        return WARMING, "generation_not_available"
+        return WARMING, "initial_generation_pending"
     if engine_state == WARMING:
         return WARMING, "warming"
     return INSUFFICIENT, "insufficient_signals"

@@ -21,7 +21,7 @@ from melora.lastfm.readiness_policy import (
     publish,
 )
 
-MIGRATION = Path(__file__).parents[2] / "src/melora/migrations/versions/0046_lastfm_signals.py"
+MIGRATION = Path(__file__).parents[2] / "src/melora/migrations/versions/0047_mix_generation.py"
 
 
 def _strong(**overrides) -> ReadinessInputs:
@@ -48,12 +48,12 @@ def _dimension(result, name):
 # --- publicación: DM-2, DM-3 -------------------------------------------------------------------
 
 
-def test_ready_engine_is_published_as_warming_generation_not_available():
+def test_ready_engine_is_published_as_warming_initial_generation_pending():
     result = evaluate_readiness(_strong())
     assert (result.engine_state, result.published_state, result.reason_code) == (
         READY,
         WARMING,
-        "generation_not_available",
+        "initial_generation_pending",
     )
     assert result.coverage == 100
 

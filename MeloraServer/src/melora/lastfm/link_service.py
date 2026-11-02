@@ -96,7 +96,7 @@ PERSONALIZATION_WARMING = "warming"
 PERSONALIZATION_READY = "ready"
 REASON_NOT_LINKED = "not_linked"
 REASON_INSUFFICIENT_SIGNALS = "insufficient_signals"
-REASON_GENERATION_NOT_AVAILABLE = "generation_not_available"
+REASON_INITIAL_GENERATION_PENDING = "initial_generation_pending"
 
 #: Pistas del evento `account.link_changed` (spec §1.8).
 HINT_PENDING = "pending"
@@ -174,7 +174,7 @@ def personalization_of(link_present: bool, readiness: PublishedReadiness | None)
         return PersonalizationView(PERSONALIZATION_INSUFFICIENT, REASON_INSUFFICIENT_SIGNALS, None)
     if readiness.state == PERSONALIZATION_READY:
         return PersonalizationView(
-            PERSONALIZATION_WARMING, REASON_GENERATION_NOT_AVAILABLE, readiness.evaluated_at
+            PERSONALIZATION_WARMING, REASON_INITIAL_GENERATION_PENDING, readiness.evaluated_at
         )
     return PersonalizationView(readiness.state, readiness.reason_code, readiness.evaluated_at)
 

@@ -316,7 +316,7 @@ async def test_personalization_nunca_publica_ready() -> None:
     world.store.readiness[_USER] = PublishedReadiness("ready", "ready", _NOW)
     personalization = (await _get(world)).json()["personalization"]
     assert personalization["state"] == "warming"
-    assert personalization["reason_code"] == "generation_not_available"
+    assert personalization["reason_code"] == "initial_generation_pending"
 
 
 async def test_personalization_es_del_usuario_de_la_sesion() -> None:
