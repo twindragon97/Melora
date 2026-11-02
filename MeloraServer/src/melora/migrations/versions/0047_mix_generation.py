@@ -316,6 +316,12 @@ def upgrade() -> None:
             "rate_limited_streak >= 0", name="ck_ytm_background_budget_streak"
         ),
     )
+    # La reserva es un `UPDATE ... WHERE id = 1`: sin la fila, ninguna reserva entraría nunca. Empieza
+    # llena con la capacidad por defecto (20); la reserva recorta a la capacidad configurada.
+    op.execute(
+        "INSERT INTO ytm_background_budget (id, tokens, refilled_at, rate_limited_streak) "
+        "VALUES (1, 20, now(), 0)"
+    )
 
     # Datos: el valor que 0046 publicaba cuando el motor decía `ready` pasa a su nombre
     # definitivo, y el CHECK deja de admitir el antiguo.
