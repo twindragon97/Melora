@@ -43,7 +43,7 @@ def _plan(profile, graph, top, **kwargs):
 
 def test_assignment_order_is_daily_by_slot_then_discovery_then_deep_cuts():
     plan = _plan(*_world())
-    assert [mix.ref for mix in plan] == [(DAILY, 1), (DAILY, 2), (DISCOVERY, 1), (DEEP_CUTS, 1)]
+    assert [mix.ref for mix in plan] == [(DAILY, 1), (DAILY, 2), (DISCOVERY, 0), (DEEP_CUTS, 0)]
     assert all(mix.candidates for mix in plan)
 
 
@@ -65,11 +65,11 @@ def test_at_most_one_track_in_common_between_any_two_mixes():
 
 def test_at_most_one_track_in_common_with_published_mixes():
     profile, graph, top = _world()
-    published_deep = {(DEEP_CUTS, 1): {("r1", f"t{rank}") for rank in range(1, 11)}}
+    published_deep = {(DEEP_CUTS, 0): {("r1", f"t{rank}") for rank in range(1, 11)}}
     plan = _plan(profile, graph, top, published_tracks=published_deep)
     for mix in plan:
-        if mix.ref != (DEEP_CUTS, 1):
-            assert len(set(mix.candidates) & published_deep[(DEEP_CUTS, 1)]) <= 1, mix.ref
+        if mix.ref != (DEEP_CUTS, 0):
+            assert len(set(mix.candidates) & published_deep[(DEEP_CUTS, 0)]) <= 1, mix.ref
 
 
 def test_published_of_the_same_mix_does_not_block_its_replacement():
@@ -88,7 +88,7 @@ def test_no_seeds_gives_no_mixes():
 def test_recent_tracks_go_only_to_their_own_mix():
     profile, graph, top = _world()
     base = _plan(profile, graph, top)
-    recent = {(DEEP_CUTS, 1): frozenset(base[3].candidates[:5])}
+    recent = {(DEEP_CUTS, 0): frozenset(base[3].candidates[:5])}
     plan = _plan(profile, graph, top, recent_tracks=recent)
     assert plan[:3] == base[:3]
     assert plan[3].candidates != base[3].candidates

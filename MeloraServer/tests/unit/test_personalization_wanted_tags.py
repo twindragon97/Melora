@@ -17,7 +17,7 @@ SEEDS = (
 )
 PROFILE = Profile(seeds=SEEDS, known_tracks=frozenset(), track_familiarity={})
 D1, D2 = (DAILY, 1), (DAILY, 2)
-DISC, DEEP = (DISCOVERY, 1), (DEEP_CUTS, 1)
+DISC, DEEP = (DISCOVERY, 0), (DEEP_CUTS, 0)
 PLANNED = (
     PlannedMix(D1, (), ("a",)),
     PlannedMix(D2, (), ("b",)),

@@ -31,6 +31,8 @@ from melora.personalization.profile import Profile, TrackKey
 DAILY = "daily"
 DISCOVERY = "discovery"
 DEEP_CUTS = "deep_cuts"
+#: `mix.slot` de los mixes que no son Daily: la 0047 exige 0 (spec §6); Daily va de 1 a 6.
+SINGLE_SLOT = 0
 
 #: Como mucho una pista común entre dos mixes del usuario.
 BATCH_MAX_SHARED = 1
@@ -59,7 +61,7 @@ def plan_batch(
     groups = group_seeds(profile.seeds, similar)
     refs: list[MixRef] = [(DAILY, group.slot) for group in groups]
     if groups:
-        refs += [(DISCOVERY, 1), (DEEP_CUTS, 1)]
+        refs += [(DISCOVERY, SINGLE_SLOT), (DEEP_CUTS, SINGLE_SLOT)]
     groups_by_slot = {group.slot: group for group in groups}
     daily_top_tracks = {
         artist: [(track.title_key, track.rank) for track in tracks]
