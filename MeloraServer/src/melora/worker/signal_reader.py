@@ -41,6 +41,7 @@ from melora.lastfm.artist_graph import (
     is_unknown_artist,
     next_due_for,
     pick_graph_work,
+    pool_top_tracks_work,
     status_for,
 )
 from melora.lastfm.gate import LastFmGate
@@ -174,9 +175,11 @@ class SignalReader:
         purger: GracePurgePort | None = None,
         duration_demand: Callable[[UUID], Awaitable[Sequence[DurationRequest]]] | None = None,
         duration_store: DurationStorePort | None = None,
+        pool_demand: Callable[[UUID], Awaitable[Sequence[tuple[str, str]]]] | None = None,
     ) -> None:
         if (duration_demand is None) != (duration_store is None):
             raise ValueError("duration_demand y duration_store van juntos")
+        self._pool_demand = pool_demand
         self._duration_demand = duration_demand
         self._duration_store = duration_store
         self._duration_idle: dict[UUID, datetime] = {}
@@ -218,18 +221,26 @@ class SignalReader:
             return False
         calls = 0
         pending_durations: list[DurationRequest] | None = None  # una vez por turno, no por llamada
+        pending_pool: list[GraphWork] | None = None
+        pool_had_work = False  # con `top_tracks` recién pedidos puede haber ya duraciones que pedir: sin reposo
         while calls < self._calls_per_turn:
             due = pick_next(await self._turns.due_signals(turn.guard.user_id, self._clock()))
             if due is not None:
                 outcome = await self._read_one(turn, due)
             else:
-                # Las señales del usuario van primero, luego el grafo y al final las duraciones de los mixes (§3).
+                # Las señales del usuario van primero, luego el grafo de las semillas, los `top_tracks` del pool de
+                # Discovery y al final las duraciones de los mixes (§3, §7.1): las de Discovery necesitan esas pistas.
                 work = await self._next_graph_work(turn)
+                if work is None:
+                    if pending_pool is None:
+                        pending_pool = await self._pending_pool_work(turn)
+                        pool_had_work = bool(pending_pool)
+                    work = pending_pool.pop(0) if pending_pool else None
                 if work is not None:
                     outcome = await self._read_graph(turn, work)
                 else:
                     if pending_durations is None:
-                        pending_durations = await self._pending_durations(turn)
+                        pending_durations = await self._pending_durations(turn, may_idle=not pool_had_work)
                     if not pending_durations:
                         break
                     outcome = await self._read_duration(turn, pending_durations.pop(0))
@@ -335,8 +346,24 @@ class SignalReader:
         cached = await self._graph.cached([seed.artist_key for seed in seeds])
         return pick_graph_work(seeds, cached, self._graph_deferred, now)
 
-    async def _pending_durations(self, turn: SignalTurn) -> list[DurationRequest]:
-        """Duraciones que pedir en este turno (ADR-0036 punto 14). Vacío: el usuario queda en reposo `DURATION_IDLE`."""
+    async def _pending_pool_work(self, turn: SignalTurn) -> list[GraphWork]:
+        """`top_tracks` del pool de Discovery que faltan o vencieron; sin demanda de mixes, ninguno."""
+        if self._graph is None or self._pool_demand is None:
+            return []
+        user_id = turn.guard.user_id
+        pool = [GraphSeed(key, name) for key, name in await self._pool_demand(user_id)]
+        now = self._clock()
+        cached = await self._graph.cached([seed.artist_key for seed in pool])
+        work = pool_top_tracks_work(pool, cached, self._graph_deferred, now)
+        if work:
+            self._duration_idle.pop(user_id, None)
+        return work
+
+    async def _pending_durations(self, turn: SignalTurn, *, may_idle: bool = True) -> list[DurationRequest]:
+        """Duraciones que pedir en este turno (ADR-0036 punto 14). Vacío: el usuario queda en reposo `DURATION_IDLE`.
+
+        `may_idle` es falso si este turno pidió `top_tracks` del pool: sus duraciones aún no se habían podido calcular.
+        """
         if self._duration_demand is None or self._duration_store is None:
             return []
         user_id = turn.guard.user_id
@@ -346,7 +373,7 @@ class SignalReader:
         pending = [request for request in wanted if request.key not in self._duration_deferred]
         if pending:
             self._duration_idle.pop(user_id, None)
-        else:
+        elif may_idle:
             # Sin esto el claim devolvería al usuario con demanda en cada ciclo para no pedir nada.
             self._duration_idle[user_id] = now + DURATION_IDLE
         return pending

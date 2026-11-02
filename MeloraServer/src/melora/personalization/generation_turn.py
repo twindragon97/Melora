@@ -35,7 +35,7 @@ from melora.personalization.candidate_memory import DurationState, MemoryHit, No
 from melora.personalization.candidate_resolver import CandidateOutcome, CandidateOutcomeKind, MixCandidate
 from melora.personalization.generation_snapshot_store import GenerationSnapshot
 from melora.personalization.generation_state_store import DEMAND_NONE, MIX_TURN_INTERVAL, GenerationState
-from melora.personalization.profile import TrackKey
+from melora.personalization.profile import Profile, TrackKey
 from melora.personalization.turn_logic import (
     OP_INITIAL,
     OP_REGENERATION,
@@ -94,11 +94,16 @@ class TurnInputs:
     queue: tuple[tuple[MixRef, TrackKey], ...]
 
 
-async def prepare_turn(user_id: uuid.UUID, *, profile_store, snapshot_store, memory_store) -> TurnInputs:
-    """Perfil, fotografía, plan, R0/R2, duraciones, decididos y cola de un usuario (sólo lectura)."""
+async def load_snapshot(user_id: uuid.UUID, *, profile_store, snapshot_store) -> tuple[Profile, GenerationSnapshot]:
+    """Perfil y fotografía de un usuario: la parte de `prepare_turn` que también necesita la demanda del pool."""
     use_history = await profile_store.read_use_listening_history(user_id)
     profile = await profile_store.load_profile(user_id)
-    snapshot = await snapshot_store.load(user_id, profile, use_listening_history=use_history)
+    return profile, await snapshot_store.load(user_id, profile, use_listening_history=use_history)
+
+
+async def prepare_turn(user_id: uuid.UUID, *, profile_store, snapshot_store, memory_store) -> TurnInputs:
+    """Perfil, fotografía, plan, R0/R2, duraciones, decididos y cola de un usuario (sólo lectura)."""
+    profile, snapshot = await load_snapshot(user_id, profile_store=profile_store, snapshot_store=snapshot_store)
     planned = plan_batch(
         profile,
         snapshot.similar,

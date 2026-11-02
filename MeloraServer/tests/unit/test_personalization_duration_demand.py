@@ -66,3 +66,32 @@ async def test_unnamed_candidate_is_not_requested(monkeypatch) -> None:
     keys, _ = install(monkeypatch, count=3, durations={}, unnamed={("a", "t1")})
     result = await ask(DEMAND_INITIAL)
     assert [request.key for request in result] == [keys[0], keys[2]]
+
+
+async def test_pool_without_demand_returns_nothing_and_loads_nothing() -> None:
+    class Boom:
+        async def read_use_listening_history(self, user_id):
+            raise AssertionError("no debía leerse")
+
+    result = await duration_demand.discovery_pool_for(
+        USER, state_store=FakeState(DEMAND_NONE), profile_store=Boom(), snapshot_store=None
+    )
+    assert result == ()
+
+
+async def test_pool_with_demand_returns_snapshot_pool() -> None:
+    class Profiles:
+        async def read_use_listening_history(self, user_id):
+            return True
+
+        async def load_profile(self, user_id):
+            return "profile"
+
+    class Snapshots:
+        async def load(self, user_id, profile, *, use_listening_history):
+            return SimpleNamespace(discovery_pool=(("p1", "P1"),))
+
+    result = await duration_demand.discovery_pool_for(
+        USER, state_store=FakeState(DEMAND_INITIAL), profile_store=Profiles(), snapshot_store=Snapshots()
+    )
+    assert result == (("p1", "P1"),)

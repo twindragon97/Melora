@@ -24,6 +24,7 @@ from melora.data.migrate import apply_migrations
 from melora.lastfm.artist_graph import GRAPH_KINDS, GraphSeed, GraphWork, pick_graph_work
 from melora.lastfm.artist_graph_store import PostgresArtistGraphStore
 from melora.lastfm.signal_store import LinkGuard
+from melora.lastfm.signal_turn_store import SignalTurnStore
 from melora.platform.config import Settings
 from melora.providers.lastfm_client import LastFmClient
 from melora.providers.lastfm_signal_parsers import ArtistTopTrackRow, SimilarArtistRow, TagRow
@@ -785,3 +786,43 @@ async def test_borrar_la_fila_de_cache_borra_sus_top_tracks_en_cascada(g: GraphH
 
     await g.x("DELETE FROM lastfm_artist_cache WHERE artist_key = :k", k=key)
     assert await top_tracks_of(g, key) == {}
+
+
+# M23b S3d: top_tracks del pool de Discovery -----------------------------------------------------------
+
+
+async def test_s3d_los_top_tracks_del_pool_quedan_guardados_y_los_vigentes_no_se_piden(g: GraphHarness) -> None:
+    seed, fresh, missing = g.key("semilla"), g.key("vigente"), g.key("pool")
+    guard = await g.seed_user([seed])
+    for key in (seed, fresh):
+        await g.put_cache(key)  # todo vigente: el único trabajo es el del pool
+    await g.x(
+        "INSERT INTO mix_generation_state (user_id, demand, not_before) VALUES (:u, 'initial', :n)",
+        u=guard.user_id,
+        n=NOW,
+    )
+
+    async def pool_demand(user_id):  # noqa: ANN001, ANN202
+        return ((fresh, fresh), (missing, missing))
+
+    turns = SignalTurnStore(g.worker, duration_demand=True)
+    client = LastFmClient(
+        _CREDENTIALS,
+        httpx.Client(
+            transport=httpx.MockTransport(
+                lambda request: (
+                    g.requests.append({k: v[0] for k, v in parse_qs(request.content.decode()).items()}),
+                    g.responder(g.requests[-1]),
+                )[1]
+            )
+        ),
+    )
+    reader = SignalReader(
+        turns, g.signals, g.gate, make_pacer(g.worker, g.pacer_clock), client,
+        calls_per_turn=5, idle_seconds=0.0, clock=lambda: g.now, jitter=lambda: 0.0,
+        graph=g.graph, pool_demand=pool_demand,
+    )
+    assert await reader.run_turn() is True
+    assert [(p["method"], p["artist"]) for p in g.artist_calls()] == [("artist.getTopTracks", missing)]
+    assert set(await top_tracks_of(g, missing)) == {"song one", "song two"}
+    assert await top_tracks_of(g, fresh) == {}

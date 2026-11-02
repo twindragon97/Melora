@@ -12,7 +12,7 @@ from dataclasses import dataclass
 
 from melora.personalization.candidate_memory import Unqueried
 from melora.personalization.generation_state_store import DEMAND_NONE
-from melora.personalization.generation_turn import prepare_turn
+from melora.personalization.generation_turn import load_snapshot, prepare_turn
 from melora.personalization.profile import TrackKey
 from melora.personalization.turn_queue import wanted_track_durations
 
@@ -22,6 +22,19 @@ class DurationRequest:
     key: TrackKey
     artist_name: str
     title: str
+
+
+async def discovery_pool_for(user_id: uuid.UUID, *, state_store, profile_store, snapshot_store) -> tuple[tuple[str, str], ...]:
+    """`(artist_key, nombre)` del pool de Discovery de un usuario con demanda; sin demanda, nada y sin leer más.
+
+    Comparte con `prepare_turn` la carga de perfil y fotografía (`load_snapshot`) pero no el plan ni la memoria: el
+    pool sólo necesita la fotografía, y las duraciones se calculan después, cuando ya existen estos `top_tracks`.
+    """
+    state = await state_store.read_state(user_id)
+    if state.demand == DEMAND_NONE:
+        return ()
+    _, snapshot = await load_snapshot(user_id, profile_store=profile_store, snapshot_store=snapshot_store)
+    return snapshot.discovery_pool
 
 
 async def wanted_durations_for(

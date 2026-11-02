@@ -38,6 +38,11 @@ _SELECT_SIMILAR = text(
     "SELECT artist_key, similar_key, match FROM lastfm_similar_artist "
     "WHERE artist_key = ANY(CAST(:keys AS text[]))"
 )
+# El nombre con el que Last.fm listó al artista del pool; el de mayor `match` si varias semillas lo listan.
+_SELECT_POOL_NAMES = text(
+    "SELECT DISTINCT ON (similar_key) similar_key, similar_name FROM lastfm_similar_artist "
+    "WHERE similar_key = ANY(CAST(:keys AS text[])) ORDER BY similar_key, match DESC, artist_key"
+)
 _SELECT_TOP_TRACKS = text(
     "SELECT artist_key, title_key, title, rank FROM lastfm_artist_top_track "
     "WHERE artist_key = ANY(CAST(:keys AS text[])) ORDER BY artist_key, rank, title_key"
@@ -84,6 +89,9 @@ class GenerationSnapshot:
     #: Nombre y título de las pistas conocidas del usuario (`top_track`, `loved`, `recent_track`), para las que no
     #: están en `top_tracks`. Los likes no figuran: son pistas del catálogo y llegan con `track_id` por R2.
     signal_names: dict[TrackKey, tuple[str, str]] = field(default_factory=dict)
+    #: `(artist_key, nombre)` del pool de Discovery, en el orden de `discovery_pool`: lo que el bucle de señales
+    #: necesita para pedir sus `top_tracks`. Un artista sin nombre en `lastfm_similar_artist` no figura.
+    discovery_pool: tuple[tuple[str, str], ...] = ()
 
 
 class PostgresGenerationSnapshotStore:
@@ -106,7 +114,9 @@ class PostgresGenerationSnapshotStore:
                 use_listening_history=use_listening_history,
             )
             pool = discovery_pool(profile, similar, excluded)
-            top_tracks = await _read_top_tracks(connection, sorted({*seed_keys, *(a.artist_key for a in pool)}))
+            pool_keys = [artist.artist_key for artist in pool]
+            top_tracks = await _read_top_tracks(connection, sorted({*seed_keys, *pool_keys}))
+            pool_names = await _read_pool_names(connection, pool_keys)
 
             artist_names = await _read_artist_names(connection, sorted(top_tracks))
             signal_names = await _read_signal_names(connection, user_id)
@@ -122,7 +132,15 @@ class PostgresGenerationSnapshotStore:
             progress=progress,
             artist_names=artist_names,
             signal_names=signal_names,
+            discovery_pool=tuple((key, pool_names[key]) for key in pool_keys if key in pool_names),
         )
+
+
+async def _read_pool_names(connection: AsyncConnection, artist_keys: list[str]) -> dict[str, str]:
+    if not artist_keys:
+        return {}
+    rows = await connection.execute(_SELECT_POOL_NAMES, {"keys": artist_keys})
+    return {row["similar_key"]: row["similar_name"] for row in rows.mappings()}
 
 
 async def _read_artist_names(connection: AsyncConnection, artist_keys: list[str]) -> dict[str, str]:

@@ -52,7 +52,7 @@ from melora.lastfm.signal_store import PostgresSignalStore
 from melora.lastfm.signal_turn_store import SignalTurnStore
 from melora.lastfm.track_duration_store import PostgresTrackDurationStore
 from melora.personalization.candidate_memory_store import PostgresCandidateMemoryStore
-from melora.personalization.duration_demand import wanted_durations_for
+from melora.personalization.duration_demand import discovery_pool_for, wanted_durations_for
 from melora.personalization.generation_snapshot_store import PostgresGenerationSnapshotStore
 from melora.personalization.generation_state_store import PostgresGenerationStateStore
 from melora.personalization.profile_store import PostgresProfileStore
@@ -283,6 +283,12 @@ def _lastfm_poll_loops(
             memory_store=PostgresCandidateMemoryStore(engine),
         ),
         duration_store=PostgresTrackDurationStore(engine),
+        pool_demand=functools.partial(
+            discovery_pool_for,
+            state_store=PostgresGenerationStateStore(engine),
+            profile_store=PostgresProfileStore(engine),
+            snapshot_store=PostgresGenerationSnapshotStore(engine),
+        ),
     )
     return [
         run_link_poll_loop(stop_event, run_turn=poller.run_turn),
