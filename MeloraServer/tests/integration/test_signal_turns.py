@@ -29,6 +29,8 @@ from melora.lastfm.signal_policy import SignalRow
 from melora.lastfm.signal_store import LinkGuard, PostgresSignalStore
 from melora.lastfm.signal_turn_store import SignalTurnStore
 from melora.lastfm.signal_turns import SIGNALS
+from melora.lastfm.track_duration_store import PostgresTrackDurationStore
+from melora.personalization.duration_demand import DurationRequest
 from melora.platform.config import Settings
 from melora.providers.lastfm_client import LastFmClient, LastFmCredentials
 from melora.worker.signal_reader import SignalReader
@@ -722,3 +724,85 @@ async def test_cf5_una_semilla_con_error_persistente_no_evalua_en_cada_ciclo(h: 
     # A los fallos repetidos la semilla deja de esperarse: el barrido inicial se da por hecho.
     rows = await h.q("SELECT initial_sweep_done_at FROM personalization_readiness WHERE user_id = :u", u=guard.user_id)
     assert rows[0]["initial_sweep_done_at"] is not None
+
+
+# 9. Duraciones de los mixes (M23b S3c-2) ----------------------------------------------------------
+
+
+async def quiet_user_with_demand(h: Harness, demand: str) -> LinkGuard:
+    """Vinculado, sin señales ni grafo ni evaluación vencidos; sólo con (o sin) demanda de mixes."""
+    guard = await h.user()
+    await only_due(h, guard, "recent")
+    await h.x(
+        "UPDATE lastfm_signal_sync SET next_due_at = CAST(:later AS timestamptz) WHERE user_id = :u",
+        u=guard.user_id,
+        later=NOW + timedelta(days=30),
+    )
+    await h.x(
+        "UPDATE personalization_readiness SET next_eval_at = CAST(:later AS timestamptz) WHERE user_id = :u",
+        u=guard.user_id,
+        later=NOW + timedelta(days=30),
+    )
+    await h.x(
+        "INSERT INTO mix_generation_state (user_id, demand, not_before) VALUES (:u, :d, :n)",
+        u=guard.user_id,
+        d=demand,
+        n=NOW,
+    )
+    return guard
+
+
+def duration_reader(h: Harness, turns: SignalTurnStore, key: tuple[str, str]) -> SignalReader:
+    requests = (DurationRequest(key, "Alpha", "Uno"),)
+
+    async def demand(user_id):  # noqa: ANN001, ANN202
+        return requests
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        params = {name: values[0] for name, values in parse_qs(request.content.decode()).items()}
+        h.requests.append(params)
+        return httpx.Response(200, json={"track": {"name": "Uno", "duration": "215000"}})
+
+    return SignalReader(
+        turns,
+        h.signals,
+        h.gate,
+        make_pacer(h.worker, h.pacer_clock),
+        LastFmClient(_CREDENTIALS, httpx.Client(transport=httpx.MockTransport(handler))),
+        calls_per_turn=3,
+        idle_seconds=0.0,
+        clock=lambda: NOW,
+        jitter=lambda: 0.0,
+        duration_demand=demand,
+        duration_store=PostgresTrackDurationStore(h.worker),
+    )
+
+
+async def test_un_usuario_con_demanda_y_sin_otro_trabajo_recibe_turno_y_guarda_la_duracion(h: Harness) -> None:
+    key = (f"alpha-{uuid.uuid4().hex[:8]}", "uno")
+    guard = await quiet_user_with_demand(h, "initial")
+    turns = SignalTurnStore(h.worker, duration_demand=True)
+    try:
+        assert await h.turns.claim_turn(NOW + timedelta(seconds=1)) is None  # sin la condición no hay turno
+        assert await duration_reader(h, turns, key).run_turn() is True
+        assert h.methods() == ["track.getInfo"]
+        assert h.requests[0]["autocorrect"] == "0" and h.requests[0]["artist"] == "Alpha"
+        rows = await h.q(
+            "SELECT duration_s, source FROM lastfm_track_duration WHERE artist_key = :a AND title_key = :t",
+            a=key[0],
+            t=key[1],
+        )
+        assert [(r["duration_s"], r["source"]) for r in rows] == [(215, "track_get_info")]
+        assert guard.user_id in h.user_ids
+    finally:
+        await h.x("DELETE FROM lastfm_track_duration WHERE artist_key = :a", a=key[0])
+
+
+async def test_sin_demanda_o_en_reposo_el_claim_no_da_turno(h: Harness) -> None:
+    guard = await quiet_user_with_demand(h, "none")
+    turns = SignalTurnStore(h.worker, duration_demand=True)
+    assert await turns.claim_turn(NOW + timedelta(seconds=1)) is None
+    await h.x("UPDATE mix_generation_state SET demand = 'initial' WHERE user_id = :u", u=guard.user_id)
+    assert await turns.claim_turn(NOW + timedelta(seconds=2), idle_users={guard.user_id}) is None
+    claimed = await turns.claim_turn(NOW + timedelta(seconds=3))
+    assert claimed is not None and claimed.guard == guard

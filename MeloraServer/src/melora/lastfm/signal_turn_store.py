@@ -7,11 +7,13 @@ usuario. Nada se mantiene abierto durante las llamadas a Last.fm.
 
 from __future__ import annotations
 
+from collections.abc import Collection
 from dataclasses import dataclass
 from datetime import datetime
 from uuid import UUID
 
 from sqlalchemy import text
+from sqlalchemy.sql.elements import TextClause
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from melora.lastfm.artist_graph_store import GRAPH_WORK_PENDING_SQL
@@ -32,16 +34,30 @@ _ENSURE_READINESS_ROWS = text(
     "CAST('{}' AS jsonb), :now FROM lastfm_link link WHERE link.status = 'linked' "
     "ON CONFLICT (user_id) DO NOTHING"
 )
-_CLAIM_TURN = text(
-    "SELECT link.user_id, link.lastfm_username, link.lastfm_username_key FROM lastfm_link link "
-    "JOIN personalization_readiness readiness ON readiness.user_id = link.user_id "
-    "WHERE link.status = 'linked' AND (EXISTS (SELECT 1 FROM lastfm_signal_sync sync "
-    "WHERE sync.user_id = link.user_id AND sync.next_due_at <= :now) OR readiness.next_eval_at <= :now OR "
-    + GRAPH_WORK_PENDING_SQL
-    + ") "
-    "ORDER BY readiness.last_turn_at ASC NULLS FIRST, link.user_id "
-    "LIMIT 1 FOR UPDATE OF readiness SKIP LOCKED"
+# M23b S3c-2 (ADR-0036 punto 14): un usuario con demanda de mixes puede necesitar duraciones aunque no tenga
+# señales ni grafo pendientes. `:idle_users` son los que el lector ya sabe sin nada que pedir (aplazados en
+# memoria); sin esa exclusión reclamarían turno vacío en cada ciclo.
+_DURATION_DEMAND_SQL = (
+    " OR EXISTS (SELECT 1 FROM mix_generation_state mix WHERE mix.user_id = link.user_id "
+    "AND mix.demand <> 'none' AND NOT (link.user_id = ANY(CAST(:idle_users AS uuid[]))))"
 )
+
+
+def _claim_turn_sql(*, duration_demand: bool) -> TextClause:
+    return text(
+        "SELECT link.user_id, link.lastfm_username, link.lastfm_username_key FROM lastfm_link link "
+        "JOIN personalization_readiness readiness ON readiness.user_id = link.user_id "
+        "WHERE link.status = 'linked' AND (EXISTS (SELECT 1 FROM lastfm_signal_sync sync "
+        "WHERE sync.user_id = link.user_id AND sync.next_due_at <= :now) OR readiness.next_eval_at <= :now OR "
+        + GRAPH_WORK_PENDING_SQL
+        + (_DURATION_DEMAND_SQL if duration_demand else "")
+        + ") "
+        "ORDER BY readiness.last_turn_at ASC NULLS FIRST, link.user_id "
+        "LIMIT 1 FOR UPDATE OF readiness SKIP LOCKED"
+    )
+
+
+
 _STAMP_TURN = text("UPDATE personalization_readiness SET last_turn_at = :now WHERE user_id = :user_id")
 _DUE_SIGNALS = text(
     "SELECT signal, next_due_at, consecutive_failures, page_cursor, current_pass FROM lastfm_signal_sync "
@@ -57,15 +73,23 @@ class SignalTurn:
 
 
 class SignalTurnStore:
-    def __init__(self, engine: AsyncEngine) -> None:
+    def __init__(self, engine: AsyncEngine, *, duration_demand: bool = False) -> None:
         self._engine = engine
+        self._claim_turn_sql = _claim_turn_sql(duration_demand=duration_demand)
+        self._duration_demand = duration_demand
 
-    async def claim_turn(self, now: datetime) -> SignalTurn | None:
-        """Crea las filas que falten y reclama al `linked` con trabajo vencido servido hace más tiempo."""
+    async def claim_turn(self, now: datetime, *, idle_users: Collection[UUID] = ()) -> SignalTurn | None:
+        """Crea las filas que falten y reclama al `linked` con trabajo vencido servido hace más tiempo.
+
+        Con `duration_demand`, tener demanda de mixes también cuenta como trabajo, salvo para `idle_users`.
+        """
+        params: dict[str, object] = {"now": now}
+        if self._duration_demand:
+            params["idle_users"] = list(idle_users)
         async with self._engine.begin() as connection:
             await connection.execute(_ENSURE_SYNC_ROWS, {"now": now, "signals": list(SIGNALS)})
             await connection.execute(_ENSURE_READINESS_ROWS, {"now": now})
-            row = (await connection.execute(_CLAIM_TURN, {"now": now})).mappings().first()
+            row = (await connection.execute(self._claim_turn_sql, params)).mappings().first()
             if row is None:
                 return None
             await connection.execute(_STAMP_TURN, {"now": now, "user_id": row["user_id"]})

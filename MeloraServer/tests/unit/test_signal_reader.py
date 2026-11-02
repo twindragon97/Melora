@@ -43,8 +43,9 @@ class FakeTurns:
         self.has_turn = has_turn
         self.claims = 0
 
-    async def claim_turn(self, now: datetime) -> SignalTurn | None:
+    async def claim_turn(self, now: datetime, *, idle_users=()) -> SignalTurn | None:  # noqa: ANN001
         self.claims += 1
+        self.idle_users = frozenset(idle_users)
         return SignalTurn(LinkGuard(USER, USERNAME.lower()), USERNAME) if self.has_turn else None
 
     async def due_signals(self, user_id: uuid.UUID, now: datetime) -> list[DueSignal]:

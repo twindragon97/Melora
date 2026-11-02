@@ -641,8 +641,8 @@ async def test_un_usuario_con_peticiones_aplazadas_no_deja_sin_turnos_a_otro(
     claims: list[uuid.UUID] = []
     original_claim = g.turns.claim_turn
 
-    async def spy(now: datetime):
-        turn = await original_claim(now)
+    async def spy(now: datetime, **kwargs):  # noqa: ANN003
+        turn = await original_claim(now, **kwargs)
         claims.append(turn.guard.user_id if turn else None)  # type: ignore[arg-type]
         return turn
 

@@ -16,8 +16,8 @@ from __future__ import annotations
 import asyncio
 import logging
 import random
-from collections.abc import Callable, Sequence
-from datetime import UTC, datetime
+from collections.abc import Awaitable, Callable, Sequence
+from datetime import UTC, datetime, timedelta
 from enum import Enum
 from typing import Any, Protocol
 from uuid import UUID
@@ -62,6 +62,8 @@ from melora.lastfm.signal_turns import (
     priority_for,
     request_for,
 )
+from melora.personalization.duration_demand import DurationRequest
+from melora.personalization.profile import TrackKey
 from melora.providers.lastfm_client import (
     Delivery,
     LastFmError,
@@ -78,6 +80,7 @@ from melora.providers.lastfm_signal_parsers import (
     parse_top_artists,
     parse_top_tags,
     parse_top_tracks,
+    parse_track_duration,
 )
 
 logger = logging.getLogger(__name__)
@@ -85,6 +88,10 @@ logger = logging.getLogger(__name__)
 #: Fallos seguidos tras los que una semilla deja de esperarse para dar por hecho el barrido inicial (CF5).
 #: Con el retroceso de §6 son ~3,5 min de intentos: bastan para no confundir un fallo pasajero con uno persistente.
 GRAPH_STALLED_AFTER_FAILURES = 3
+
+TRACK_GET_INFO = "track.getInfo"
+#: Reposo de un usuario con demanda de mixes cuando no hay duración que pedir; acota los turnos vacíos del claim.
+DURATION_IDLE = timedelta(minutes=10)
 
 
 def _log_dropped(signal: str, dropped: int) -> None:
@@ -137,6 +144,12 @@ class ReadinessPort(Protocol):
     ) -> object: ...
 
 
+class DurationStorePort(Protocol):
+    """Lo que el turno usa de `PostgresTrackDurationStore`."""
+
+    async def record_from_track_info(self, key: tuple[str, str], duration_s: int | None) -> None: ...
+
+
 class GracePurgePort(Protocol):
     """Lo que el bucle usa de `PostgresSignalPurger`: borra señales de cuentas fuera de gracia (S14)."""
 
@@ -159,7 +172,16 @@ class SignalReader:
         graph: ArtistGraphPort | None = None,
         readiness: ReadinessPort | None = None,
         purger: GracePurgePort | None = None,
+        duration_demand: Callable[[UUID], Awaitable[Sequence[DurationRequest]]] | None = None,
+        duration_store: DurationStorePort | None = None,
     ) -> None:
+        if (duration_demand is None) != (duration_store is None):
+            raise ValueError("duration_demand y duration_store van juntos")
+        self._duration_demand = duration_demand
+        self._duration_store = duration_store
+        self._duration_idle: dict[UUID, datetime] = {}
+        self._duration_deferred: dict[TrackKey, datetime] = {}
+        self._duration_failures: dict[TrackKey, int] = {}
         self._purger = purger
         self._next_purge_at: datetime | None = None
         self._graph = graph
@@ -189,20 +211,28 @@ class SignalReader:
         await self._purge_expired_if_due()  # es local: corre aunque la puerta de Last.fm esté cerrada
         if not await self._gate_allows_requests():
             return False
-        turn = await self._turns.claim_turn(self._clock())
+        now = self._clock()
+        self._duration_idle = {user: until for user, until in self._duration_idle.items() if until > now}
+        turn = await self._turns.claim_turn(now, idle_users=frozenset(self._duration_idle))
         if turn is None:
             return False
         calls = 0
+        pending_durations: list[DurationRequest] | None = None  # una vez por turno, no por llamada
         while calls < self._calls_per_turn:
             due = pick_next(await self._turns.due_signals(turn.guard.user_id, self._clock()))
             if due is not None:
                 outcome = await self._read_one(turn, due)
             else:
-                # Las señales del usuario van primero; el grafo se lleva lo que sobre del presupuesto (§3).
+                # Las señales del usuario van primero, luego el grafo y al final las duraciones de los mixes (§3).
                 work = await self._next_graph_work(turn)
-                if work is None:
-                    break
-                outcome = await self._read_graph(turn, work)
+                if work is not None:
+                    outcome = await self._read_graph(turn, work)
+                else:
+                    if pending_durations is None:
+                        pending_durations = await self._pending_durations(turn)
+                    if not pending_durations:
+                        break
+                    outcome = await self._read_duration(turn, pending_durations.pop(0))
             if outcome is _Outcome.NO_PERMIT:
                 break
             calls += 1
@@ -304,6 +334,69 @@ class SignalReader:
         seeds = await self._graph.seeds(turn.guard.user_id)
         cached = await self._graph.cached([seed.artist_key for seed in seeds])
         return pick_graph_work(seeds, cached, self._graph_deferred, now)
+
+    async def _pending_durations(self, turn: SignalTurn) -> list[DurationRequest]:
+        """Duraciones que pedir en este turno (ADR-0036 punto 14). Vacío: el usuario queda en reposo `DURATION_IDLE`."""
+        if self._duration_demand is None or self._duration_store is None:
+            return []
+        user_id = turn.guard.user_id
+        now = self._clock()
+        self._duration_deferred = {key: at for key, at in self._duration_deferred.items() if at > now}
+        wanted = await self._duration_demand(user_id)
+        pending = [request for request in wanted if request.key not in self._duration_deferred]
+        if pending:
+            self._duration_idle.pop(user_id, None)
+        else:
+            # Sin esto el claim devolvería al usuario con demanda en cada ciclo para no pedir nada.
+            self._duration_idle[user_id] = now + DURATION_IDLE
+        return pending
+
+    async def _read_duration(self, turn: SignalTurn, request: DurationRequest) -> _Outcome:
+        """`track.getInfo` sin autocorrect (otra pista no es la pedida). Error 6 o sin duración: NULL guardado."""
+        params = {"artist": request.artist_name, "track": request.title, "autocorrect": "0"}
+        body = await self._call(GRAPH_PRIORITY, TRACK_GET_INFO, params)
+        if body is None:
+            return _Outcome.NO_PERMIT
+        if isinstance(body, LastFmReadError):
+            if body.kind is LastFmReadErrorKind.UNKNOWN_ENTITY:
+                return await self._store_duration(turn, request, None)
+            return await self._defer_duration(turn, request, body)
+        await self._pacer.note_success()
+        try:
+            duration_s = parse_track_duration(body)
+        except LastFmReadError as error:  # el parser lanza `MALFORMED`: sin fila, se aplaza
+            return await self._defer_duration(turn, request, error)
+        return await self._store_duration(turn, request, duration_s)
+
+    async def _store_duration(self, turn: SignalTurn, request: DurationRequest, duration_s: int | None) -> _Outcome:
+        assert self._duration_store is not None
+        try:
+            await self._duration_store.record_from_track_info(request.key, duration_s)
+        except StatementError as error:
+            if not _is_data_error(error):
+                raise
+            logger.error("signals.duration_store_rejected_data (%s)", type(error).__name__)
+            return await self._defer_duration(
+                turn, request, LastFmReadError(LastFmReadErrorKind.MALFORMED, TRACK_GET_INFO)
+            )
+        self._duration_failures.pop(request.key, None)
+        return _Outcome.CONTINUE
+
+    async def _defer_duration(self, turn: SignalTurn, request: DurationRequest, error: LastFmReadError) -> _Outcome:
+        """Como `_defer_graph`: la caché no guarda fallos, así que se aplaza en memoria con el plan de §6."""
+        failures = self._duration_failures.get(request.key, 0)
+        plan = plan_read_error(error, now=self._clock(), consecutive_failures=failures, jitter_fraction=self._jitter())
+        if plan.counts_as_failure:
+            self._duration_failures[request.key] = failures + 1
+        self._duration_deferred[request.key] = plan.next_due_at
+        await self._signal_gate(plan)
+        logger.info(
+            "signals.duration_read_failed user=%s error_kind=%s error_code=%s",
+            turn.guard.user_id,
+            error.kind.value,
+            error.error_code,
+        )
+        return _Outcome.STOP_TURN if plan.ends_turn else _Outcome.CONTINUE
 
     def _stalled_seeds(self) -> frozenset[str]:
         """Semillas con `GRAPH_STALLED_AFTER_FAILURES` fallos seguidos en algún tipo: el barrido ya no las espera."""

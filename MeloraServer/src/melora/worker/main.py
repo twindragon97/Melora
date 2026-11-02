@@ -50,6 +50,12 @@ from melora.lastfm.readiness_store import PostgresReadinessEvaluator
 from melora.lastfm.signal_purge import PostgresSignalPurger
 from melora.lastfm.signal_store import PostgresSignalStore
 from melora.lastfm.signal_turn_store import SignalTurnStore
+from melora.lastfm.track_duration_store import PostgresTrackDurationStore
+from melora.personalization.candidate_memory_store import PostgresCandidateMemoryStore
+from melora.personalization.duration_demand import wanted_durations_for
+from melora.personalization.generation_snapshot_store import PostgresGenerationSnapshotStore
+from melora.personalization.generation_state_store import PostgresGenerationStateStore
+from melora.personalization.profile_store import PostgresProfileStore
 from melora.platform.config import (
     Settings,
     load_acquisition_settings,
@@ -258,7 +264,7 @@ def _lastfm_poll_loops(
         love_store=LoveQueueStore(engine),
     )
     signal_reader = SignalReader(
-        SignalTurnStore(engine),
+        SignalTurnStore(engine, duration_demand=True),
         PostgresSignalStore(engine),
         gate,
         pacer,
@@ -268,6 +274,14 @@ def _lastfm_poll_loops(
         graph=PostgresArtistGraphStore(engine),
         readiness=PostgresReadinessEvaluator(engine),
         purger=PostgresSignalPurger(engine),
+        duration_demand=functools.partial(
+            wanted_durations_for,
+            state_store=PostgresGenerationStateStore(engine),
+            profile_store=PostgresProfileStore(engine),
+            snapshot_store=PostgresGenerationSnapshotStore(engine),
+            memory_store=PostgresCandidateMemoryStore(engine),
+        ),
+        duration_store=PostgresTrackDurationStore(engine),
     )
     return [
         run_link_poll_loop(stop_event, run_turn=poller.run_turn),
