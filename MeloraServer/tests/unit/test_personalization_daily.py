@@ -1,0 +1,114 @@
+from __future__ import annotations
+
+from melora.personalization.daily import select_daily
+from melora.personalization.daily_groups import DailyGroup
+from melora.personalization.profile import Profile, Seed
+
+
+def _seed(key: str, weight: int) -> Seed:
+    return Seed(artist_key=key, name=key, weight=weight, can_expand=True)
+
+
+def _profile(seeds: list[Seed], familiarity: dict[tuple[str, str], int]) -> Profile:
+    return Profile(
+        seeds=tuple(seeds), known_tracks=frozenset(familiarity), track_familiarity=familiarity
+    )
+
+
+def _group(*keys: str) -> DailyGroup:
+    return DailyGroup(slot=1, seed_keys=keys, weight=100)
+
+
+def _tops(artist: str, count: int, prefix: str = "t") -> list[tuple[str, int]]:
+    return [(f"{prefix}{rank}", rank) for rank in range(1, count + 1)]
+
+
+def _known(artist: str, count: int) -> dict[tuple[str, str], int]:
+    return {(artist, f"k{n}"): 100 - n for n in range(count)}
+
+
+def _kinds(result):
+    return ["k" if title.startswith("k") else "a" for _, title in result]
+
+
+def test_interleaves_three_known_to_two_adjacent():
+    seeds = [_seed(f"a{n}", 10 - n) for n in range(6)]
+    familiarity = {}
+    for s in seeds:
+        familiarity.update(_known(s.artist_key, 3))
+    tops = {s.artist_key: _tops(s.artist_key, 3) for s in seeds}
+    result = select_daily(_profile(seeds, familiarity), _group(*[s.artist_key for s in seeds]), {}, tops, target=10)
+    assert _kinds(result) == ["k", "k", "k", "a", "a"] * 2
+
+
+def test_adjacent_fills_when_known_runs_short():
+    seeds = [_seed("a", 10), _seed("b", 9), _seed("c", 8), _seed("d", 7)]
+    familiarity = _known("a", 1)
+    tops = {s.artist_key: _tops(s.artist_key, 3) for s in seeds}
+    result = select_daily(_profile(seeds, familiarity), _group("a", "b", "c", "d"), {}, tops, target=10)
+    assert len(result) == 10
+    assert _kinds(result).count("k") == 1
+
+
+def test_known_fills_when_adjacent_runs_short():
+    seeds = [_seed(f"a{n}", 10 - n) for n in range(5)]
+    familiarity = {}
+    for s in seeds:
+        familiarity.update(_known(s.artist_key, 3))
+    result = select_daily(_profile(seeds, familiarity), _group(*[s.artist_key for s in seeds]), {}, {}, target=12)
+    assert len(result) == 12
+    assert set(_kinds(result)) == {"k"}
+
+
+def test_cap_of_three_per_artist_sums_both_parts():
+    seeds = [_seed("a", 10)]
+    familiarity = _known("a", 3)
+    tops = {"a": _tops("a", 10)}
+    result = select_daily(_profile(seeds, familiarity), _group("a"), {}, tops, target=25)
+    assert len(result) == 3
+    assert _kinds(result).count("k") == 3
+
+
+def test_adjacent_excludes_known_and_ranks_beyond_ten():
+    seeds = [_seed("a", 10)]
+    familiarity = {("a", "t1"): 5}
+    tops = {"a": [("t1", 1), ("t2", 2), ("t11", 11), ("t3", 3)]}
+    result = select_daily(_profile(seeds, familiarity), _group("a"), {}, tops, target=25)
+    assert ("a", "t11") not in result
+    assert result.count(("a", "t1")) == 1
+    assert set(result) == {("a", "t1"), ("a", "t2"), ("a", "t3")}
+
+
+def test_similar_artists_score_only_over_group_seeds():
+    seeds = [_seed("g1", 10), _seed("other", 1000)]
+    similar = {"g1": {"x": 0.5, "y": 0.4}, "other": {"y": 0.9}}
+    tops = {"x": _tops("x", 3), "y": _tops("y", 3)}
+    result = select_daily(_profile(seeds, {}), _group("g1"), similar, tops, target=2, max_shared=0)
+    # x (0.5*10) va antes que y (0.4*10); con todas las semillas y ganaría por 'other'.
+    assert [artist for artist, _ in result] == ["x", "y"]
+
+
+def test_known_tracks_ordered_by_familiarity():
+    seeds = [_seed("a", 10)]
+    familiarity = {("a", "k_low"): 1, ("a", "k_high"): 50, ("a", "k_mid"): 10}
+    result = select_daily(_profile(seeds, familiarity), _group("a"), {}, {}, target=3)
+    assert result == (("a", "k_high"), ("a", "k_mid"), ("a", "k_low"))
+
+
+def test_recent_tracks_go_last_in_their_queue():
+    seeds = [_seed("a", 10)]
+    familiarity = {("a", "k_high"): 50, ("a", "k_mid"): 10, ("a", "k_low"): 1}
+    result = select_daily(
+        _profile(seeds, familiarity), _group("a"), {}, {}, recent_tracks={("a", "k_high")}, target=3
+    )
+    assert result[-1] == ("a", "k_high")
+
+
+def test_adjacent_queue_itself_excludes_known_and_far_ranks():
+    # El intercalado deduplica y taparía este fallo en el resultado final, así que se mide la cola.
+    from melora.personalization.daily import _adjacent_queues
+
+    profile = _profile([_seed("a", 10)], {("a", "t1"): 5})
+    tops = {"a": [("t3", 3), ("t1", 1), ("t11", 11), ("t2", 2)]}
+    queues = _adjacent_queues(profile, ["a"], tops, 10)
+    assert queues == {"a": [("a", "t2"), ("a", "t3")]}
