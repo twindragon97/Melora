@@ -49,6 +49,9 @@ class PlannedMix:
     candidates: tuple[TrackKey, ...]
     #: Sólo en Daily: las semillas del grupo, para que el relleno sepa de cuáles tirar.
     group_seed_keys: tuple[str, ...] = ()
+    #: Relleno por etiquetas (DM-57), aparte de `candidates`: sólo lo añade el turno cuando la bandera
+    #: `needs_tag_fill` está puesta. Entra al final del mix y sólo hasta `TAG_FILL_UP_TO` pistas en total.
+    fill_candidates: tuple[TrackKey, ...] = ()
 
 
 def plan_batch(

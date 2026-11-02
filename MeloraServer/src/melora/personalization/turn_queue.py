@@ -62,8 +62,10 @@ def candidate_queue(
     def fill(mixes: Sequence[PlannedMix], goal: int) -> None:
         for mix in mixes:
             count = state(mix).filled + queued_per_mix.get(mix.ref, 0)
-            for key in mix.candidates:
-                if count >= goal:
+            for key in (*mix.candidates, *mix.fill_candidates):
+                # El relleno nunca pasa de `MIX_MIN_ITEMS` (DM-57), aunque la pasada pida 25.
+                limit = min(goal, MIX_MIN_ITEMS) if key in mix.fill_candidates else goal
+                if count >= limit:
                     break
                 if key in taken:
                     continue

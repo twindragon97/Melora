@@ -2,8 +2,8 @@
 
 Orquesta piezas ya hechas: reclama a un usuario, carga perfil y fotografía, planifica, consulta memoria por lotes,
 resuelve hasta `MIX_NEW_RESOLUTIONS_PER_TURN` candidatos, publica y anota el resultado. Las decisiones están en
-`turn_logic`; aquí sólo se hace la E/S. Quedan fuera el relleno por etiquetas (sólo se propaga la bandera), las
-duraciones y el cableado del worker.
+`turn_logic`; aquí sólo se hace la E/S. El relleno por etiquetas (`tag_fill_plan`) entra sólo con la bandera
+`needs_tag_fill` puesta y un `tag_store`.
 
 Nombres. `MatchTarget` busca por el nombre real, no por la clave normalizada. Los candidatos vienen de dos sitios:
 las pistas de `top_tracks` (título `TopTrack.title`, artista `artist_names`, o sea `lastfm_artist_cache`) y las
@@ -36,6 +36,7 @@ from melora.personalization.candidate_resolver import CandidateOutcome, Candidat
 from melora.personalization.generation_snapshot_store import GenerationSnapshot
 from melora.personalization.generation_state_store import DEMAND_NONE, MIX_TURN_INTERVAL, GenerationState
 from melora.personalization.profile import Profile, TrackKey
+from melora.personalization.tag_fill_plan import add_tag_fill
 from melora.personalization.turn_logic import (
     OP_INITIAL,
     OP_REGENERATION,
@@ -114,8 +115,13 @@ def plan_for(profile: Profile, snapshot: GenerationSnapshot) -> tuple[PlannedMix
     )
 
 
-async def prepare_turn(user_id: uuid.UUID, *, profile_store, snapshot_store, memory_store) -> TurnInputs:
-    """Perfil, fotografía, plan, R0/R2, duraciones, decididos y cola de un usuario (sólo lectura)."""
+async def prepare_turn(
+    user_id: uuid.UUID, *, profile_store, snapshot_store, memory_store, tag_store=None, tag_fill: bool = False
+) -> TurnInputs:
+    """Perfil, fotografía, plan, R0/R2, duraciones, decididos y cola de un usuario (sólo lectura).
+
+    Con `tag_fill` y un `tag_store` se añade el relleno por etiquetas (DM-57); sin ellos no se lee nada de etiquetas.
+    """
     profile, snapshot = await load_snapshot(user_id, profile_store=profile_store, snapshot_store=snapshot_store)
     planned = plan_for(profile, snapshot)
 
@@ -125,6 +131,23 @@ async def prepare_turn(user_id: uuid.UUID, *, profile_store, snapshot_store, mem
     durations: Mapping[TrackKey, DurationState] = await memory_store.durations(keys)
 
     names = names_by_key(snapshot)
+    if tag_fill and tag_store is not None:
+        decided_normal = {*memory, *catalog, *(key for key in keys if key not in names)}
+        decided_normal.update(key for key, state in durations.items() if isinstance(state, NoDuration))
+        fill = await add_tag_fill(
+            planned,
+            profile=profile,
+            snapshot=snapshot,
+            tag_store=tag_store,
+            memory_store=memory_store,
+            memory=memory,
+            catalog=catalog,
+            durations=durations,
+            decided=decided_normal,
+        )
+        planned, memory, catalog, durations = fill.planned, fill.memory, fill.catalog, fill.durations
+        names = {**fill.names, **names}
+        keys = list(dict.fromkeys(key for mix in planned for key in (*mix.candidates, *mix.fill_candidates)))
     unnamed = {key for key in keys if key not in names}
     decided: set[TrackKey] = {*memory, *catalog, *unnamed}
     decided.update(key for key, duration in durations.items() if isinstance(duration, NoDuration))
@@ -143,8 +166,10 @@ class GenerationTurnRunner:
         publisher,
         resolve: Resolver,
         jitter: Callable[[], float],
+        tag_store=None,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
     ) -> None:
+        self._tag_store = tag_store
         self._state_store = state_store
         self._profile_store = profile_store
         self._snapshot_store = snapshot_store
@@ -198,6 +223,8 @@ class GenerationTurnRunner:
             profile_store=self._profile_store,
             snapshot_store=self._snapshot_store,
             memory_store=self._memory_store,
+            tag_store=self._tag_store,
+            tag_fill=state.needs_tag_fill,
         )
         snapshot, planned, keys = inputs.snapshot, inputs.planned, inputs.keys
         memory, catalog, durations = inputs.memory, inputs.catalog, inputs.durations

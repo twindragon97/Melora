@@ -16,6 +16,7 @@ from functools import cache
 
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from melora.lastfm.tag_cache_store import PostgresTagCacheStore
 from melora.media.artwork_store import ArtworkStore
 from melora.personalization.candidate_memory_store import PostgresCandidateMemoryStore
 from melora.personalization.candidate_resolver import resolve_candidate
@@ -63,6 +64,7 @@ def build_generation_loop_parts(
         publisher=PostgresMixPublisherStore(engine),
         resolve=resolve,
         jitter=random.random,
+        tag_store=PostgresTagCacheStore(engine),
     )
     return runner, state_store
 

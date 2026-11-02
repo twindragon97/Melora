@@ -23,6 +23,7 @@ from melora.personalization.generation_state_store import (
     DEMAND_REGENERATION,
 )
 from melora.personalization.profile import TrackKey
+from melora.personalization.tag_fill import TAG_FILL_UP_TO
 from melora.personalization.turn_queue import MIX_MIN_ITEMS, MIX_TARGET_ITEMS, MixProgress
 
 #: DM-42: intentos de resolución (llamadas a YouTube Music) por turno.
@@ -94,6 +95,13 @@ def assemble_mix_tracks(
         track_ids: list[uuid.UUID] = []
         for key in mix.candidates:
             if len(track_ids) >= MIX_TARGET_ITEMS:
+                break
+            track_id = _track_id_of(key, memory, catalog_hits, resolved_this_turn)
+            if track_id is not None and track_id not in track_ids:
+                track_ids.append(track_id)
+        # DM-57: el relleno va después y sólo mientras el mix no llegue a `TAG_FILL_UP_TO` en total.
+        for key in mix.fill_candidates:
+            if len(track_ids) >= TAG_FILL_UP_TO:
                 break
             track_id = _track_id_of(key, memory, catalog_hits, resolved_this_turn)
             if track_id is not None and track_id not in track_ids:
@@ -231,8 +239,13 @@ def decide_turn_end(
     def fully_decided(mix: PlannedMix) -> bool:
         return all(key in decided for key in mix.candidates)
 
+    def fill_decided(mix: PlannedMix) -> bool:
+        # Con relleno por decidir el mix aún no está hecho, pero `wants_tag_fill` sigue mirando sólo lo normal.
+        return fully_decided(mix) and all(key in decided for key in mix.fill_candidates)
+
     def is_done(mix: PlannedMix) -> bool:
-        return count(mix) >= MIX_TARGET_ITEMS or fully_decided(mix) or regenerating_expired
+        filled_up = bool(mix.fill_candidates) and count(mix) >= TAG_FILL_UP_TO
+        return count(mix) >= MIX_TARGET_ITEMS or fill_decided(mix) or filled_up or regenerating_expired
 
     def is_publishable(mix: PlannedMix) -> bool:
         return is_published(mix) or count(mix) >= MIX_MIN_ITEMS
@@ -281,7 +294,7 @@ def _is_awaiting_duration(
         key
         for mix in planned
         if len(tracks_by_mix.get(mix.ref, ())) < MIX_TARGET_ITEMS
-        for key in mix.candidates
+        for key in (*mix.candidates, *mix.fill_candidates)
         if key not in decided
     ]
     if not pending:

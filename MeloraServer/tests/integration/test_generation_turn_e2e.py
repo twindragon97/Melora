@@ -9,12 +9,15 @@ from __future__ import annotations
 
 import functools
 from collections.abc import AsyncIterator
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
 from melora.catalog.normalization import normalize_title
+from melora.lastfm.artist_graph import STATUS_OK
+from melora.lastfm.tag_cache_store import PostgresTagCacheStore
 from melora.matching.models import Band, ResolutionState
 from melora.matching.resolver import Ranking
 from melora.matching.settings import MatchingSettings
@@ -28,6 +31,7 @@ from melora.personalization.mix_publisher_store import PostgresMixPublisherStore
 from melora.personalization.profile_store import PostgresProfileStore
 from melora.personalization.ytm_budget_store import PostgresYtmBudgetStore
 from melora.providers.catalog import SongDetails
+from melora.providers.lastfm_signal_parsers import TagTopTrackRow
 from tests.integration.seed_playback import TABLAS_DE_CATALOGO
 from tests.integration.test_generation_snapshot_store import similar, top_track
 from tests.integration.test_readiness_evaluator import E, e  # noqa: F401  (fixture `e`)
@@ -84,6 +88,7 @@ async def _clean(e: E, monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[None]: 
     monkeypatch.setattr(resolver_module, "decide", decide)
     yield
     await e.x("DELETE FROM lastfm_track_duration WHERE artist_key LIKE :p", p=f"%{e.tag}%")
+    await e.x("DELETE FROM lastfm_tag_cache WHERE tag_key LIKE :p", p=f"%{e.tag}%")  # las filas caen en cascada
     await e.x(f"TRUNCATE mix_candidate_resolution, {TABLAS_DE_CATALOGO}")
     await e.x(_RESTORE_BUDGET)
 
@@ -110,24 +115,34 @@ def _runner(e: E, provider: _Provider, *, resolve_wrapper: Any = None) -> Genera
         publisher=PostgresMixPublisherStore(engine),
         resolve=resolve,
         jitter=lambda: 0.0,
+        tag_store=PostgresTagCacheStore(engine),
     )
 
 
-async def _seed_user(e: E, *, durations: bool = True, demand: str = "initial"):  # noqa: F811
+async def _seed_user(  # noqa: PLR0913
+    e: E,  # noqa: F811
+    *,
+    durations: bool = True,
+    demand: str = "initial",
+    seeds_count: int = _SEEDS,
+    similars_per_seed: int = _SIMILARS_PER_SEED,
+    tracks_per_artist: int = _TRACKS_PER_ARTIST,
+    seed_tags: int = 0,
+):
     guard = await e.rdy(engine="ready")
-    seeds = [e.key(f"Seed{n}") for n in range(_SEEDS)]
+    seeds = [e.key(f"Seed{n}") for n in range(seeds_count)]
     await e.put_signals(guard, [("top_artist", "overall", key, "", 1000 - n) for n, key in enumerate(seeds)])
     artists: list[str] = []
     for seed in seeds:
-        await e.graph(seed, similars=0, tags=0)
+        await e.graph(seed, similars=0, tags=seed_tags)
         artists.append(seed)
-        for index in range(_SIMILARS_PER_SEED):
+        for index in range(similars_per_seed):
             other = f"{seed} sim{index}"
             await e.graph(other, similars=0, tags=0)
             await similar(e, seed, other, 0.9 - index * 0.1)
             artists.append(other)
     for artist in artists:
-        for rank in range(_TRACKS_PER_ARTIST):
+        for rank in range(tracks_per_artist):
             title = f"{artist} hit {rank}"
             await top_track(e, artist, title, rank + 1)
             if durations:
@@ -272,6 +287,31 @@ async def test_si_el_vinculo_cambia_antes_de_publicar_no_queda_mix_ni_published(
     assert state["last_outcome"] == "no_candidates"
     assert state["cycle_turns"] == 1  # el turno abortado no cuenta
     assert state["demand"] == "initial"
+
+
+async def test_cuenta_corta_publica_a_doce_con_el_relleno_y_no_pasa_de_doce(e: E) -> None:  # noqa: F811
+    # Un solo artista con 5 pistas: el Daily se queda en 5 con lo normal y sólo el relleno por etiquetas lo sube.
+    guard = await _seed_user(e, seeds_count=1, similars_per_seed=0, tracks_per_artist=5, seed_tags=1)
+    seed = e.key("Seed0")
+    rows = [
+        TagTopTrackRow(f"Filler {n}", f"filler-{e.tag}-{n}", f"Hit {n}", f"hit-{n}", n + 1, 200) for n in range(60)
+    ]
+    await PostgresTagCacheStore(e.worker).record(
+        f"{seed}-t0", "rock", STATUS_OK, rows, next_due_at=datetime.now(UTC) + timedelta(days=7)
+    )
+    runner = _runner(e, _Provider())
+
+    for _ in range(10):
+        if (await _state(e, guard))["demand"] == "none":
+            break
+        await e.x(_DUE_NOW, u=guard.user_id)
+        assert await runner.run_once() is True
+
+    assert (await _state(e, guard))["demand"] == "none"
+    sizes = [len(await _items(e, mix)) for mix in await _mixes(e, guard)]
+    # Daily y Discovery se rellenan (Deep Cuts no, y con 4 pistas no llega a publicarse); ninguno pasa de 12.
+    assert sizes and set(sizes) == {12}, sizes
+    assert {mix["kind"] for mix in await _mixes(e, guard)} <= {"daily", "discovery"}
 
 
 async def test_sin_demanda_no_se_reclama_a_nadie(e: E) -> None:  # noqa: F811
