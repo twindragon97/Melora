@@ -1,0 +1,281 @@
+"""Un turno de generación de punta a punta (M23b S12i) contra PostgreSQL real y con el rol del worker.
+
+Reales: el estado, el perfil, la fotografía, la memoria, la materialización, el presupuesto y el publicador, montados
+como en `build_generation_loop_parts`. Falsos: el proveedor de YouTube Music (sin red) y el comparador
+(`rank_candidates`/`decide`), que da siempre un Alta con un `video_id` distinto por candidato. El propietario siembra.
+"""
+
+from __future__ import annotations
+
+import functools
+from collections.abc import AsyncIterator
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+
+from melora.catalog.normalization import normalize_title
+from melora.matching.models import Band, ResolutionState
+from melora.matching.resolver import Ranking
+from melora.matching.settings import MatchingSettings
+from melora.personalization import candidate_resolver as resolver_module
+from melora.personalization.candidate_memory_store import PostgresCandidateMemoryStore
+from melora.personalization.candidate_resolver import resolve_candidate
+from melora.personalization.generation_snapshot_store import PostgresGenerationSnapshotStore
+from melora.personalization.generation_state_store import PostgresGenerationStateStore
+from melora.personalization.generation_turn import GenerationTurnRunner
+from melora.personalization.mix_publisher_store import PostgresMixPublisherStore
+from melora.personalization.profile_store import PostgresProfileStore
+from melora.personalization.ytm_budget_store import PostgresYtmBudgetStore
+from melora.providers.catalog import SongDetails
+from tests.integration.seed_playback import TABLAS_DE_CATALOGO
+from tests.integration.test_generation_snapshot_store import similar, top_track
+from tests.integration.test_readiness_evaluator import E, e  # noqa: F401  (fixture `e`)
+
+_SEEDS = 2
+_SIMILARS_PER_SEED = 3
+_TRACKS_PER_ARTIST = 8
+_BUDGET_TOKENS = 500
+_RESTORE_BUDGET = (
+    "UPDATE ytm_background_budget SET tokens = 20, breaker_open_until = NULL, rate_limited_streak = 0, "
+    "refilled_at = now() - interval '1 minute' WHERE id = 1"
+)
+_DUE_NOW = "UPDATE mix_generation_state SET not_before = now() - interval '1 minute' WHERE user_id = :u"
+
+
+class _Provider:
+    """Proveedor sin red: un vídeo oficial de audio por `video_id`, distinto en cada uno."""
+
+    def __init__(self) -> None:
+        self.calls = 0
+
+    async def get_song_details(self, video_id: str) -> SongDetails:
+        self.calls += 1
+        return SongDetails(
+            video_id=video_id,
+            title=f"Song {video_id}",
+            author="Test Band",
+            duration_s=200,
+            video_type="MUSIC_VIDEO_TYPE_ATV",
+            playability_status="OK",
+            channel_id=None,
+        )
+
+
+@pytest.fixture(autouse=True)
+async def _clean(e: E, monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[None]:  # noqa: F811
+    await e.x(f"TRUNCATE mix_candidate_resolution, {TABLAS_DE_CATALOGO}")
+    await e.x(
+        "INSERT INTO ytm_background_budget (id, tokens, refilled_at) VALUES (1, 20, now() - interval '1 minute') "
+        "ON CONFLICT (id) DO NOTHING"
+    )
+    await e.x("UPDATE ytm_background_budget SET tokens = :t WHERE id = 1", t=_BUDGET_TOKENS)
+
+    counter = iter(range(1, 100_000))
+
+    async def rank(*args: object) -> Any:
+        return Ranking(ranked=(), filtered=())
+
+    def decide(ranking: object, settings: object) -> Any:
+        chosen = SimpleNamespace(candidate=SimpleNamespace(video_id=f"vid{next(counter):08d}"), band=Band.HIGH)
+        return SimpleNamespace(state=ResolutionState.RESOLVED_AUTO, chosen=chosen)
+
+    monkeypatch.setattr(resolver_module, "rank_candidates", rank)
+    monkeypatch.setattr(resolver_module, "decide", decide)
+    yield
+    await e.x("DELETE FROM lastfm_track_duration WHERE artist_key LIKE :p", p=f"%{e.tag}%")
+    await e.x(f"TRUNCATE mix_candidate_resolution, {TABLAS_DE_CATALOGO}")
+    await e.x(_RESTORE_BUDGET)
+
+
+def _runner(e: E, provider: _Provider, *, resolve_wrapper: Any = None) -> GenerationTurnRunner:  # noqa: F811
+    engine = e.worker
+    memory_store = PostgresCandidateMemoryStore(engine)
+    resolve: Any = functools.partial(
+        resolve_candidate,
+        engine=engine,
+        provider=provider,
+        settings=MatchingSettings(),
+        budget_store=PostgresYtmBudgetStore(engine, resolutions_per_hour=1, capacity=_BUDGET_TOKENS, min_interval_seconds=0),
+        memory_store=memory_store,
+        artwork_store=None,
+    )
+    if resolve_wrapper is not None:
+        resolve = resolve_wrapper(resolve)
+    return GenerationTurnRunner(
+        state_store=PostgresGenerationStateStore(engine),
+        profile_store=PostgresProfileStore(engine),
+        snapshot_store=PostgresGenerationSnapshotStore(engine),
+        memory_store=memory_store,
+        publisher=PostgresMixPublisherStore(engine),
+        resolve=resolve,
+        jitter=lambda: 0.0,
+    )
+
+
+async def _seed_user(e: E, *, durations: bool = True, demand: str = "initial"):  # noqa: F811
+    guard = await e.rdy(engine="ready")
+    seeds = [e.key(f"Seed{n}") for n in range(_SEEDS)]
+    await e.put_signals(guard, [("top_artist", "overall", key, "", 1000 - n) for n, key in enumerate(seeds)])
+    artists: list[str] = []
+    for seed in seeds:
+        await e.graph(seed, similars=0, tags=0)
+        artists.append(seed)
+        for index in range(_SIMILARS_PER_SEED):
+            other = f"{seed} sim{index}"
+            await e.graph(other, similars=0, tags=0)
+            await similar(e, seed, other, 0.9 - index * 0.1)
+            artists.append(other)
+    for artist in artists:
+        for rank in range(_TRACKS_PER_ARTIST):
+            title = f"{artist} hit {rank}"
+            await top_track(e, artist, title, rank + 1)
+            if durations:
+                await e.x(
+                    "INSERT INTO lastfm_track_duration (artist_key, title_key, normalizer_version, duration_s, "
+                    "source, checked_at, expires_at) VALUES (:a, :t, 1, 200, 'track_get_info', now(), "
+                    "now() + interval '30 days')",
+                    a=artist,
+                    t=normalize_title(title),
+                )
+    await e.x(
+        "INSERT INTO mix_generation_state (user_id, demand, not_before) VALUES (:u, :d, now() - interval '1 minute') "
+        "ON CONFLICT (user_id) DO UPDATE SET demand = :d, not_before = now() - interval '1 minute'",
+        u=guard.user_id,
+        d=demand,
+    )
+    return guard
+
+
+async def _mixes(e: E, guard) -> list[dict]:  # noqa: F811
+    return [dict(r) for r in await e.q("SELECT * FROM mix WHERE user_id = :u ORDER BY kind, slot", u=guard.user_id)]
+
+
+async def _items(e: E, mix: dict) -> list[Any]:  # noqa: F811
+    rows = await e.q(
+        "SELECT track_id FROM mix_item WHERE mix_id = :m AND generation = :g ORDER BY position",
+        m=mix["id"],
+        g=mix["current_generation"],
+    )
+    return [r["track_id"] for r in rows]
+
+
+async def _state(e: E, guard) -> dict:  # noqa: F811
+    return dict((await e.q("SELECT * FROM mix_generation_state WHERE user_id = :u", u=guard.user_id))[0])
+
+
+async def _budget_tokens(e: E) -> float:  # noqa: F811
+    return float((await e.q("SELECT tokens FROM ytm_background_budget WHERE id = 1"))[0]["tokens"])
+
+
+async def _until_mix(e: E, runner: GenerationTurnRunner, guard, *, max_turns: int = 6) -> int:  # noqa: F811
+    """Turnos hasta que existe algún mix; devuelve cuántos hicieron falta."""
+    for turn in range(1, max_turns + 1):
+        await e.x(_DUE_NOW, u=guard.user_id)
+        assert await runner.run_once() is True
+        if await _mixes(e, guard):
+            return turn
+    raise AssertionError(f"ningún mix tras {max_turns} turnos; estado={await _state(e, guard)}")
+
+
+async def test_primer_mix_publica_en_el_catalogo_y_deja_ready(e: E) -> None:  # noqa: F811
+    guard = await _seed_user(e)
+    runner = _runner(e, _Provider())
+
+    await _until_mix(e, runner, guard)
+
+    mixes = await _mixes(e, guard)
+    assert mixes
+    sizes = [len(await _items(e, mix)) for mix in mixes]
+    assert max(sizes) >= 12
+    state = await _state(e, guard)
+    assert state["last_outcome"] == "published"
+    readiness = await e.row(guard)
+    assert (readiness["engine_state"], readiness["published_state"]) == ("ready", "ready")
+    track_ids = [t for mix in mixes for t in await _items(e, mix)]
+    in_catalog = await e.q("SELECT id FROM track WHERE id = ANY(:ids)", ids=track_ids)
+    assert {r["id"] for r in in_catalog} == set(track_ids)
+    memory = await e.q("SELECT outcome FROM mix_candidate_resolution")
+    assert memory and {r["outcome"] for r in memory} == {"resolved"}
+
+
+async def test_los_turnos_posteriores_llenan_al_final_sin_tocar_generated_at(e: E) -> None:  # noqa: F811
+    guard = await _seed_user(e)
+    runner = _runner(e, _Provider())
+    await _until_mix(e, runner, guard)
+    before = {m["id"]: (m["generated_at"], await _items(e, m)) for m in await _mixes(e, guard)}
+    assert (await _state(e, guard))["demand"] != "none", "sembrado demasiado pequeño: no queda nada que llenar"
+
+    # Cada turno resuelve 10 candidatos de la cola, que no tienen por qué ser del mix ya publicado: se sigue hasta
+    # que la demanda se agota.
+    for _ in range(6):
+        if (await _state(e, guard))["demand"] == "none":
+            break
+        await e.x(_DUE_NOW, u=guard.user_id)
+        assert await runner.run_once() is True
+
+    assert (await _state(e, guard))["demand"] == "none"
+    after = {m["id"]: (m["generated_at"], await _items(e, m)) for m in await _mixes(e, guard)}
+    assert set(before) <= set(after)
+    assert any(len(after[mix_id][1]) > len(before[mix_id][1]) for mix_id in before), "ningún mix publicado ganó pistas"
+    for mix_id in before:
+        assert after[mix_id][0] == before[mix_id][0]
+        assert after[mix_id][1][: len(before[mix_id][1])] == before[mix_id][1]
+
+
+async def test_todo_sin_duracion_registra_awaiting_y_no_cuenta_ni_gasta(e: E) -> None:  # noqa: F811
+    guard = await _seed_user(e, durations=False)
+    provider = _Provider()
+    runner = _runner(e, provider)
+    tokens_before = await _budget_tokens(e)
+
+    assert await runner.run_once() is True
+
+    state = await _state(e, guard)
+    assert state["last_outcome"] == "awaiting_duration"
+    assert state["cycle_turns"] == 0
+    assert state["demand"] == "initial"
+    assert provider.calls == 0
+    assert await _budget_tokens(e) >= tokens_before
+    assert await _mixes(e, guard) == []
+
+
+async def test_si_el_vinculo_cambia_antes_de_publicar_no_queda_mix_ni_published(e: E) -> None:  # noqa: F811
+    guard = await _seed_user(e)
+    armed = False
+
+    def drop_link_when_armed(resolve: Any) -> Any:
+        dropped = False
+
+        async def wrapper(candidate: Any, *, jitter_fraction: float) -> Any:
+            nonlocal dropped
+            if armed and not dropped:
+                dropped = True
+                await e.x("DELETE FROM lastfm_link WHERE user_id = :u", u=guard.user_id)
+            return await resolve(candidate, jitter_fraction=jitter_fraction)
+
+        return wrapper
+
+    runner = _runner(e, _Provider(), resolve_wrapper=drop_link_when_armed)
+    # El primer turno resuelve 10 y no alcanza las 12 pistas: no publica. El segundo sí llegaría a publicar.
+    await e.x(_DUE_NOW, u=guard.user_id)
+    assert await runner.run_once() is True
+    assert await _mixes(e, guard) == []
+    assert (await _state(e, guard))["cycle_turns"] == 1
+    armed = True
+    await e.x(_DUE_NOW, u=guard.user_id)
+
+    assert await runner.run_once() is True
+
+    assert await _mixes(e, guard) == []
+    state = await _state(e, guard)
+    assert state["last_outcome"] == "no_candidates"
+    assert state["cycle_turns"] == 1  # el turno abortado no cuenta
+    assert state["demand"] == "initial"
+
+
+async def test_sin_demanda_no_se_reclama_a_nadie(e: E) -> None:  # noqa: F811
+    await _seed_user(e, demand="none")
+    runner = _runner(e, _Provider())
+
+    assert await runner.run_once() is False
