@@ -1,6 +1,6 @@
 """SQL del publicador de mixes (M23b S10, spec m23b §5, DM-43, DM-44, DM-45).
 
-Sólo escribe en `mix` y `mix_item`; el aviso a los clientes es de S11. Toda publicación abre su transacción
+Escribe en `mix` y `mix_item`, y tras cada escritura publica el estado y avisa a los clientes (S11b). Toda publicación abre su transacción
 tomando `lastfm_link FOR SHARE` con la `username_key` con la que empezó el turno (el mismo patrón que
 `signal_store`): si el vínculo cambió o ya no está `linked`, se descarta todo y se devuelve «no publicado».
 Las pistas llegan ya seleccionadas y con el tope por artista aplicado; aquí sólo se comprueban el mínimo y el
@@ -17,6 +17,8 @@ from datetime import timedelta
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
+from melora.lastfm.personalization_notify import SCOPE_MIXES, notify_mixes_invalidated
+from melora.lastfm.readiness_publish import publish_state
 from melora.lastfm.signal_store import LinkGuard
 from melora.personalization.batch_plan import DAILY, DEEP_CUTS, DISCOVERY, MixRef
 from melora.personalization.turn_queue import MIX_MIN_ITEMS, MIX_TARGET_ITEMS
@@ -126,6 +128,7 @@ class PostgresMixPublisherStore:
                 assert existing is not None  # el conflicto prueba que la fila existe
                 return PublishResult(False, existing[0], await self._count(connection, *existing))
             await self._insert_items(connection, mix_id, FIRST_GENERATION, 0, tracks)
+            await self._announce(connection, guard)
             return PublishResult(True, mix_id, len(tracks))
 
     async def append(self, guard: LinkGuard, ref: MixRef, track_ids: Sequence[uuid.UUID]) -> PublishResult:
@@ -151,6 +154,7 @@ class PostgresMixPublisherStore:
             await connection.execute(
                 _SET_FILLING, {"mix_id": mix_id, "is_filling": total < MIX_TARGET_ITEMS}
             )
+            await self._announce(connection, guard)
             return PublishResult(True, mix_id, total)
 
     async def publish_regeneration(
@@ -182,6 +186,7 @@ class PostgresMixPublisherStore:
                 _DELETE_OLD_GENERATIONS,
                 {"mix_id": mix_id, "oldest_kept": new_generation - GENERATIONS_KEPT_BEHIND},
             )
+            await self._announce(connection, guard)
             return PublishResult(True, mix_id, len(tracks))
 
     async def remove_surplus_daily(self, guard: LinkGuard, keep_slots: Iterable[int]) -> tuple[uuid.UUID, ...]:
@@ -192,7 +197,19 @@ class PostgresMixPublisherStore:
             rows = await connection.execute(
                 _DELETE_SURPLUS_DAILY, {"user_id": guard.user_id, "keep": sorted(set(keep_slots))}
             )
-            return tuple(rows.scalars().all())
+            removed = tuple(rows.scalars().all())
+            if removed:
+                await self._announce(connection, guard)
+            return removed
+
+    @staticmethod
+    async def _announce(connection: AsyncConnection, guard: LinkGuard) -> None:
+        """Con la escritura ya hecha y en su misma transacción: el estado publicado y el aviso a los clientes.
+
+        Ambos se entregan al confirmar, y si la transacción se deshace no sale ninguno (DM-23, §5).
+        """
+        await publish_state(connection, guard.user_id)
+        await notify_mixes_invalidated(connection, guard.user_id, SCOPE_MIXES)
 
     @staticmethod
     async def _link_holds(connection: AsyncConnection, guard: LinkGuard) -> bool:

@@ -32,7 +32,12 @@ from melora.media.artwork_notify import ARTWORK_CHANNEL
 from melora.media.artwork_refs import ArtworkRef
 from melora.media.artwork_states import WireArtworkState
 from melora.lastfm.link_notify import ACCOUNT_LINKS_CHANNEL, LINK_EVENT_STATES
-from melora.lastfm.personalization_notify import PERSONALIZATION_CHANNEL
+from melora.lastfm.personalization_notify import (
+    INVALIDATION_SCOPES,
+    PERSONALIZATION_CHANNEL,
+    PERSONALIZATION_MIXES_CHANNEL,
+    SCOPE_ALL,
+)
 from melora.lastfm.scrobbling_notify import SCROBBLING_CHANNEL
 from melora.library.playlist_import_notify import IMPORTS_CHANNEL
 from melora.platform.config import Settings
@@ -63,6 +68,10 @@ PERSONALIZATION_BATCH_SECONDS = 0.5
 MAX_PENDING_PERSONALIZATION = 1000
 MAX_PERSONALIZATION_PAYLOAD_BYTES = 200
 MAX_PERSONALIZATION_FIELD_LENGTH = 64
+# Avisos de mixes invalidados (M23b S11b): una ráfaga de un usuario se funde y `all` gana a `mixes`.
+MIX_INVALIDATION_BATCH_SECONDS = 0.5
+MAX_PENDING_MIX_INVALIDATIONS = 1000
+MAX_MIX_INVALIDATION_PAYLOAD_BYTES = 100
 
 DOWNLOADS_CHANNEL = "melora_downloads"
 PROGRESS_CHANNEL = "melora_progress"
@@ -89,6 +98,7 @@ _IMPORT_KEYS = frozenset({"user_id", "import_id"})
 _ACCOUNT_LINK_KEYS = frozenset({"user_id", "state"})
 _SCROBBLING_KEYS = frozenset({"user_id"})
 _PERSONALIZATION_KEYS = frozenset({"user_id", "state", "reason_code"})
+_MIX_INVALIDATION_KEYS = frozenset({"user_id", "scope"})
 
 
 @dataclass(frozen=True)
@@ -196,6 +206,39 @@ def parse_personalization_payload(payload: object) -> tuple[uuid.UUID, str, str]
     if user_id is None:
         return None
     return user_id, state, reason_code
+
+
+@dataclass(frozen=True)
+class MixInvalidation:
+    """Los mixes de un usuario cambiaron. `mix_ids` sale de la base, no del aviso; vacío con `all`."""
+
+    user_id: uuid.UUID
+    scope: str
+    mix_ids: tuple[uuid.UUID, ...] = ()
+
+
+def parse_mix_invalidation_payload(payload: object) -> tuple[uuid.UUID, str] | None:
+    """`(user_id, scope)` de un aviso de `melora_personalization_mixes`, o `None`.
+
+    No se confía en él: sólo decide a qué usuario releer los ids de sus mixes.
+    """
+    if type(payload) is not str or len(payload) > MAX_MIX_INVALIDATION_PAYLOAD_BYTES:
+        return None
+    try:
+        decoded = json.loads(
+            payload,
+            object_pairs_hook=_reject_duplicate_keys,
+            parse_constant=_reject_constant,
+        )
+    except (ValueError, RecursionError):
+        return None
+    if type(decoded) is not dict or decoded.keys() != _MIX_INVALIDATION_KEYS:
+        return None
+    user_id = _canonical_uuid(decoded["user_id"])
+    scope = decoded["scope"]
+    if user_id is None or type(scope) is not str or scope not in INVALIDATION_SCOPES:
+        return None
+    return user_id, scope
 
 
 def parse_scrobbling_payload(payload: object) -> uuid.UUID | None:
@@ -419,6 +462,13 @@ class RealtimeListener:
         on_personalization_changes: Callable[[list[PersonalizationChange]], None] | None = None,
         personalization_batch_seconds: float = PERSONALIZATION_BATCH_SECONDS,
         personalization_sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+        read_mix_invalidations: Callable[
+            [list[tuple[uuid.UUID, str]]], Awaitable[list[MixInvalidation]]
+        ]
+        | None = None,
+        on_mix_invalidations: Callable[[list[MixInvalidation]], None] | None = None,
+        mix_invalidation_batch_seconds: float = MIX_INVALIDATION_BATCH_SECONDS,
+        mix_invalidation_sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
         read_existing_users: Callable[[list[uuid.UUID]], Awaitable[list[uuid.UUID]]] | None = None,
         on_scrobbling_changes: Callable[[list[uuid.UUID]], None] | None = None,
         scrobbling_batch_seconds: float = SCROBBLING_BATCH_SECONDS,
@@ -450,6 +500,12 @@ class RealtimeListener:
         self._personalization_sleep = personalization_sleep
         self._pending_personalization: dict[uuid.UUID, None] = {}
         self._personalization_wakeup = asyncio.Event()
+        self._read_mix_invalidations = read_mix_invalidations
+        self._on_mix_invalidations = on_mix_invalidations
+        self._mix_invalidation_batch_seconds = mix_invalidation_batch_seconds
+        self._mix_invalidation_sleep = mix_invalidation_sleep
+        self._pending_mix_invalidations: dict[uuid.UUID, str] = {}
+        self._mix_invalidation_wakeup = asyncio.Event()
         self._read_existing_users = read_existing_users
         self._on_scrobbling_changes = on_scrobbling_changes
         self._scrobbling_batch_seconds = scrobbling_batch_seconds
@@ -488,6 +544,12 @@ class RealtimeListener:
         """Donde el hub recibe los estados de personalización releídos."""
         self._on_personalization_changes = on_personalization_changes
 
+    def set_mix_invalidation_sink(
+        self, on_mix_invalidations: Callable[[list[MixInvalidation]], None]
+    ) -> None:
+        """Donde el hub recibe los mixes invalidados ya releídos."""
+        self._on_mix_invalidations = on_mix_invalidations
+
     def set_scrobbling_sink(self, on_scrobbling_changes: Callable[[list[uuid.UUID]], None]) -> None:
         """Donde el hub recibe los usuarios cuyo scrobbling cambió."""
         self._on_scrobbling_changes = on_scrobbling_changes
@@ -513,6 +575,12 @@ class RealtimeListener:
             flushers.append(
                 asyncio.create_task(
                     self._flush_personalization_loop(), name="personalization-flusher"
+                )
+            )
+        if self._read_mix_invalidations is not None:
+            flushers.append(
+                asyncio.create_task(
+                    self._flush_mix_invalidation_loop(), name="mix-invalidation-flusher"
                 )
             )
         try:
@@ -633,6 +701,46 @@ class RealtimeListener:
             return
         self._pending_personalization[notice[0]] = None
         self._personalization_wakeup.set()
+
+    async def _flush_mix_invalidation_loop(self) -> None:
+        while True:
+            await self._mix_invalidation_wakeup.wait()
+            self._mix_invalidation_wakeup.clear()
+            await self._mix_invalidation_sleep(self._mix_invalidation_batch_seconds)
+            await self._flush_mix_invalidation_batch()
+
+    async def _flush_mix_invalidation_batch(self) -> None:
+        batch = list(self._pending_mix_invalidations.items())
+        self._pending_mix_invalidations.clear()
+        sink = self._on_mix_invalidations
+        if not batch or sink is None or self._read_mix_invalidations is None:
+            return
+        try:
+            changes = await self._read_mix_invalidations(batch)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            # Se descarta el lote: el cliente relee los mixes al reconectar (`scope: all`).
+            logger.warning("No se pudo releer un lote de mixes (%s)", type(exc).__name__)
+            return
+        if changes:
+            self._call(lambda: sink(changes), "on_mix_invalidations")
+
+    def _on_mix_invalidation_message(
+        self, _connection: object, _pid: int, _channel: str, payload: str
+    ) -> None:
+        notice = parse_mix_invalidation_payload(payload)
+        if notice is None or (
+            len(self._pending_mix_invalidations) >= MAX_PENDING_MIX_INVALIDATIONS
+            and notice[0] not in self._pending_mix_invalidations
+        ):
+            self._log_invalid(PERSONALIZATION_MIXES_CHANNEL)
+            return
+        user_id, scope = notice
+        # `all` gana a `mixes` dentro de la misma ventana: el cliente lo relee todo de todas formas.
+        if self._pending_mix_invalidations.get(user_id) != SCOPE_ALL:
+            self._pending_mix_invalidations[user_id] = scope
+        self._mix_invalidation_wakeup.set()
 
     async def _flush_import_loop(self) -> None:
         while True:
@@ -774,6 +882,10 @@ class RealtimeListener:
                 if self._read_personalization is not None:
                     await connection.add_listener(
                         PERSONALIZATION_CHANNEL, self._on_personalization_message
+                    )
+                if self._read_mix_invalidations is not None:
+                    await connection.add_listener(
+                        PERSONALIZATION_MIXES_CHANNEL, self._on_mix_invalidation_message
                     )
                 if self._read_existing_users is not None:
                     await connection.add_listener(SCROBBLING_CHANNEL, self._on_scrobbling_message)

@@ -54,10 +54,12 @@ from melora.acquisition.models import JobPhase, JobState
 from melora.acquisition.progress_projection import project_job_progress
 from melora.realtime.downloads_delta import RowBody, RowKey, compute_delta
 from melora.media.artwork_interest import ArtworkInterest
+from melora.lastfm.personalization_notify import SCOPE_ALL
 from melora.realtime.listener import (
     AccountLinkChange,
     ArtworkChange,
     ImportChange,
+    MixInvalidation,
     PersonalizationChange,
     ProgressNotice,
 )
@@ -95,6 +97,7 @@ LASTFM_SCROBBLING_CHANGED = "lastfm.scrobbling_changed"
 #: Cambio del estado publicado de personalización (M23a S13): `{state, reason_code}` releído de la
 #: base, sin `user_id`. Efímero; el cliente relee `GET .../lastfm` al reconectar.
 PERSONALIZATION_STATUS_CHANGED = "personalization.status_changed"
+PERSONALIZATION_INVALIDATED = "personalization.invalidated"
 
 Clock = Callable[[], float]
 Sleep = Callable[[float], Awaitable[None]]
@@ -656,6 +659,26 @@ class HubRegistry:
                     type=PERSONALIZATION_STATUS_CHANGED,
                     data={"state": change.state, "reason_code": change.reason_code},
                 )
+            )
+
+    def notify_mix_invalidations(self, changes: Sequence[MixInvalidation]) -> None:
+        """Sólo a los streams del dueño y sólo ids: el cliente relee. Sin streams, se descarta."""
+        for change in changes:
+            hub = self._hubs.get(change.user_id)
+            if hub is None:
+                continue
+            hub.deliver_event(
+                HubEvent(
+                    type=PERSONALIZATION_INVALIDATED,
+                    data={"scope": change.scope, "mix_ids": [str(mix_id) for mix_id in change.mix_ids]},
+                )
+            )
+
+    def notify_all_personalization_invalidated(self) -> None:
+        """Tras una caída de la escucha pudieron perderse avisos de mixes: todos los conectados releen."""
+        for hub in tuple(self._hubs.values()):
+            hub.deliver_event(
+                HubEvent(type=PERSONALIZATION_INVALIDATED, data={"scope": SCOPE_ALL, "mix_ids": []})
             )
 
     def notify_scrobbling_changes(self, user_ids: Sequence[uuid.UUID]) -> None:

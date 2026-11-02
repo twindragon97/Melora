@@ -28,10 +28,12 @@ from melora.media.artwork_interest import ArtworkInterest
 from melora.media.artwork_refs import ArtworkRefs
 from melora.lastfm.link_service import personalization_of
 from melora.lastfm.link_store import PublishedReadiness
+from melora.lastfm.personalization_notify import SCOPE_ALL
 from melora.library import playlist_import_store
 from melora.realtime.listener import (
     AccountLinkChange,
     ImportChange,
+    MixInvalidation,
     PersonalizationChange,
     ProgressNotice,
     RealtimeListener,
@@ -100,6 +102,8 @@ def build_realtime_runtime(
         logger.debug("Escucha restablecida")
         if hubs is not None:
             hubs.notify_downloads_changed()
+            # Los avisos de mixes no tienen versión que comparar: se pide releerlo todo (DM-24).
+            hubs.notify_all_personalization_invalidated()
 
     async def read_queue_usage() -> float:
         async with engine.connect() as connection:
@@ -163,6 +167,29 @@ def build_realtime_runtime(
                 changes.append(PersonalizationChange(row.id, view.state, view.reason_code))
             return changes
 
+    async def read_mix_invalidations(
+        notices: list[tuple[uuid.UUID, str]],
+    ) -> list[MixInvalidation]:
+        # Un NOTIFY no está autenticado: los ids salen de la base y sólo de usuarios que existen.
+        scopes = dict(notices)
+        async with engine.connect() as connection:
+            result = await connection.execute(
+                text(
+                    "SELECT u.id, COALESCE(array_agg(m.id ORDER BY m.id) FILTER (WHERE m.id IS NOT NULL), '{}') "
+                    "AS mix_ids FROM app_user u LEFT JOIN mix m ON m.user_id = u.id "
+                    "WHERE u.id = ANY(CAST(:user_ids AS uuid[])) GROUP BY u.id"
+                ),
+                {"user_ids": [str(user_id) for user_id in scopes]},
+            )
+            return [
+                MixInvalidation(
+                    user_id=row.id,
+                    scope=scopes[row.id],
+                    mix_ids=() if scopes[row.id] == SCOPE_ALL else tuple(row.mix_ids),
+                )
+                for row in result
+            ]
+
     async def read_existing_users(user_ids: list[uuid.UUID]) -> list[uuid.UUID]:
         # Un NOTIFY no está autenticado: sólo se entrega a usuarios que existen.
         async with engine.connect() as connection:
@@ -184,6 +211,7 @@ def build_realtime_runtime(
         read_imports=read_imports,
         read_account_links=read_account_links,
         read_personalization=read_personalization,
+        read_mix_invalidations=read_mix_invalidations,
         read_existing_users=read_existing_users,
     )
     if hubs is not None:
@@ -191,6 +219,7 @@ def build_realtime_runtime(
         listener.set_import_sink(hubs.notify_import_changes)
         listener.set_account_link_sink(hubs.notify_account_link_changes)
         listener.set_personalization_sink(hubs.notify_personalization_changes)
+        listener.set_mix_invalidation_sink(hubs.notify_mix_invalidations)
         listener.set_scrobbling_sink(hubs.notify_scrobbling_changes)
     return RealtimeRuntime(
         artwork_interest=artwork_interest,

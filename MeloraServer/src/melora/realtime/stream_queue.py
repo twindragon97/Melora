@@ -30,6 +30,7 @@ from melora.realtime.hub import (
     DOWNLOAD_PROGRESS,
     DOWNLOADS_SNAPSHOT,
     LASTFM_SCROBBLING_CHANGED,
+    PERSONALIZATION_INVALIDATED,
     PERSONALIZATION_STATUS_CHANGED,
     PLAYLIST_IMPORT_CHANGED,
     HubEvent,
@@ -73,6 +74,7 @@ class StreamQueue:
             PLAYLIST_IMPORT_CHANGED,
             LASTFM_SCROBBLING_CHANGED,
             PERSONALIZATION_STATUS_CHANGED,
+            PERSONALIZATION_INVALIDATED,
         ):
             # Efímeros y sin repetición: con la cola llena se descartan, nunca piden una foto de
             # descargas (el cliente recurre a la renovación, al fetch-through o, en las
