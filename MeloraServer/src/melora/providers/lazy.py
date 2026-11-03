@@ -70,3 +70,6 @@ class LazyCatalogProvider:
 
     async def get_genre_tracks(self, genre: GenreKey) -> tuple[CandidateTrack, ...]:
         return await self._factory().get_genre_tracks(genre)
+
+    async def duration_of(self, video_id: str) -> int | None:
+        return await self._factory().duration_of(video_id)
