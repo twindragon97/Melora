@@ -1736,3 +1736,6 @@ Hallados en la revisión de M23b (`docs/quality/m23b-review-audit.md`) y dejados
 - **`tag_demand` pide etiquetas para mixes llenos** (anterior a `d46a5138`): `tag_demand.py:34-39` usa `filled < TAG_FILL_UP_TO`, y
   en un mix lleno `filled` vale 0. Puede usar `MixProgress.full`. El comentario de `turn_logic.py` que cita `wants_tag_fill` está
   desfasado.
+- **Un solo `now` por turno (L5):** `generation_turn` construye la cola con un `_clock()` y decide el final con otro, tras resolver
+  hasta 4 min. Si el plazo de un mix lleno cae entre los dos en una regeneración, cola y DM-63 difieren en ese turno. Tomar `now`
+  una vez y reutilizarlo.

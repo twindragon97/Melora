@@ -126,3 +126,10 @@ Cada turno replanifica y `append` añadía lo que faltaba sin contar los artista
 contando lo publicado. Revisión PASS; auditoría PASS. Anotado en improvements §45: el plan no conoce el tope de lo publicado (M1,
 un mix puede quedarse corto hasta la regeneración; M2, alguna resolución gastada en balde) y la selección cuenta por clave de
 Last.fm, que en casos raros puede no coincidir con el artista del catálogo.
+
+**7.ª vuelta, `d46a5138`, `74020b8d`, `c12b815d` (hallado midiendo):** con los cuatro mixes del owner a 25, la demanda inicial
+siguió abierta de 14:12 a 16:07 (unos 20 turnos agotando su tiempo, ~80-90 resoluciones/h) porque `decide_turn_end` medía el plan
+del turno y no lo publicado; se cerró sola al quedar decididos todos los candidatos. Arreglo: `MixProgress.full` y
+`is_settled`. La revisión bloqueó por B1 (DM-63 contaba los mixes asentados) y B2 (la precarga de duraciones y `show` no omitían
+los asentados); arreglados. Re-revisión PASS; auditorías PASS (sólo bajan las llamadas a Last.fm y YouTube Music). Anotado L5:
+el turno toma `now` dos veces (cola y final); la ventana es estrecha y cae del lado conservador.
