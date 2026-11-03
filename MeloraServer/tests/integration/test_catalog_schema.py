@@ -456,13 +456,19 @@ _WORKER_NEW_WRITES = (
     ("track_artist", "INSERT"),
     ("musicbrainz_lookup", "INSERT"),
     ("track_recording", "INSERT"),
-    ("track_recording", "UPDATE"),
-    ("artwork", "SELECT"),
     ("artwork", "INSERT"),
-    ("artwork", "UPDATE"),
-    ("artwork_source", "SELECT"),
     ("artwork_source", "INSERT"),
+    ("ytm_background_budget", "SELECT"),
+    ("ytm_background_budget", "UPDATE"),
+)
+
+#: Lo que el worker NO recibe aunque el generador toque esas tablas: A-2 de la auditoría de M23b.
+_WORKER_NEW_DENIED = (
+    ("track_recording", "UPDATE"),
+    ("artwork", "UPDATE"),
     ("artwork_source", "UPDATE"),
+    ("ytm_background_budget", "INSERT"),
+    ("ytm_background_budget", "DELETE"),
 )
 
 
@@ -538,5 +544,76 @@ async def test_melora_worker_no_puede_borrar_un_asset(
                 with pytest.raises(DBAPIError) as excinfo:
                     await connection.execute(text("DELETE FROM audio_asset"))
         assert excinfo.value.orig.sqlstate == _INSUFFICIENT_PRIVILEGE
+    finally:
+        await engine.dispose()
+
+
+@pytest.mark.parametrize(("table", "privilege"), _WORKER_NEW_DENIED)
+async def test_melora_worker_no_recibe_permisos_de_mas_en_la_0047(
+    test_db_env: Settings, table: str, privilege: str
+) -> None:
+    engine = create_async_engine(test_db_env.worker_database_url, poolclass=NullPool)
+    try:
+        async with engine.connect() as connection:
+            async with connection.begin():
+                granted = await connection.scalar(
+                    text("SELECT has_table_privilege(current_user, :t, :p)"),
+                    {"t": f"public.{table}", "p": privilege},
+                )
+                assert granted is False
+    finally:
+        await engine.dispose()
+
+
+@pytest.mark.parametrize(
+    ("table", "column", "expected"),
+    [
+        ("artwork", "id", True),
+        ("artwork", "kind", False),
+        ("artwork", "blurhash", False),
+        ("artwork_source", "artwork_id", True),
+        ("artwork_source", "provider", True),
+        ("artwork_source", "source_url_canonical", True),
+        ("artwork_source", "state", False),
+        ("artwork_source", "id", False),
+    ],
+)
+async def test_melora_worker_lee_de_artwork_solo_las_columnas_concedidas(
+    test_db_env: Settings, table: str, column: str, expected: bool
+) -> None:
+    engine = create_async_engine(test_db_env.worker_database_url, poolclass=NullPool)
+    try:
+        async with engine.connect() as connection:
+            async with connection.begin():
+                if expected:
+                    await connection.execute(text(f"SELECT {column} FROM {table}"))
+                else:
+                    with pytest.raises(DBAPIError) as excinfo:
+                        await connection.execute(text(f"SELECT {column} FROM {table}"))
+                    assert excinfo.value.orig.sqlstate == _INSUFFICIENT_PRIVILEGE
+    finally:
+        await engine.dispose()
+
+
+async def test_melora_app_solo_lee_user_id_de_mix_generation_state_y_puede_borrar(
+    test_db_env: Settings,
+) -> None:
+    engine = create_async_engine(test_db_env.app_database_url, poolclass=NullPool)
+    try:
+        async with engine.connect() as connection:
+            async with connection.begin():
+                await connection.execute(text("SELECT user_id FROM mix_generation_state"))
+            async with connection.begin():
+                with pytest.raises(DBAPIError) as excinfo:
+                    await connection.execute(text("SELECT demand FROM mix_generation_state"))
+                assert excinfo.value.orig.sqlstate == _INSUFFICIENT_PRIVILEGE
+            async with connection.begin():
+                granted = await connection.scalar(
+                    text(
+                        "SELECT has_table_privilege(current_user, 'public.mix_generation_state', "
+                        "'DELETE')"
+                    )
+                )
+                assert granted is True
     finally:
         await engine.dispose()

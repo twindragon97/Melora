@@ -70,7 +70,7 @@ _PREVIOUS_PERSONALIZATION_REASONS = (
 )
 
 _READINESS_REASON_CHECK = "ck_personalization_readiness_reason_code"
-_USER_TABLES = ("mix", "mix_generation_state", "recommendation_set")
+_USER_TABLES = ("mix", "recommendation_set")
 _API_READ_TABLES = ("mix_item", "recommendation_item")
 # Orden de creación; el de borrado es el inverso.
 _NEW_TABLES = (
@@ -86,6 +86,9 @@ _NEW_TABLES = (
     "mix_candidate_resolution",
     "ytm_background_budget",
 )
+# Tabla de una sola fila (id = 1, sembrada aquí): el worker la lee y la actualiza, nunca la borra.
+_WORKER_BUDGET_TABLE = "ytm_background_budget"
+_WORKER_FULL_TABLES = tuple(t for t in _NEW_TABLES if t != _WORKER_BUDGET_TABLE)
 
 
 def _in_list(column: str, values: tuple[str, ...]) -> str:
@@ -340,20 +343,31 @@ def upgrade() -> None:
     op.execute(
         f'GRANT SELECT, DELETE ON {", ".join(_USER_TABLES)} TO "{app_role}"'
     )
+    # La API sólo borra `mix_generation_state` (por `user_id`, al borrar lo generado); no la lee.
+    op.execute(f'GRANT SELECT (user_id), DELETE ON mix_generation_state TO "{app_role}"')
     op.execute(f'GRANT SELECT ON {", ".join(_API_READ_TABLES)} TO "{app_role}"')
     op.execute(
         "GRANT SELECT, INSERT, UPDATE, DELETE ON "
-        + ", ".join(_NEW_TABLES)
+        + ", ".join(_WORKER_FULL_TABLES)
         + f' TO "{worker_role}"'
     )
+    op.execute(f'GRANT SELECT, UPDATE ON {_WORKER_BUDGET_TABLE} TO "{worker_role}"')
     # ADR-0036 punto 15: el generador corre en el worker y materializa pistas desde allí, con
-    # actor de sistema. Gana escritura sobre tablas COMPARTIDAS del catálogo, nunca sobre las
-    # privadas (ADR-0004 §7.1). Mínimo privilegio: sin SELECT sobre `track_artist` ni columnas
+    # actor de sistema. Gana escritura sobre tablas COMPARTIDAS del catálogo y sobre lo personal
+    # GENERADO por él (mix, recommendation_set y sus ítems, estado de generación), nunca sobre las
+    # preferencias del usuario (ADR-0004 §7.1). Mínimo privilegio: sin SELECT sobre `track_artist` ni columnas
     # nuevas de `artist` (el SELECT de `artist (id, name_normalized)` de 0046 cubre sus RETURNING).
     op.execute(f'GRANT INSERT ON artist, track, track_artist, musicbrainz_lookup TO "{worker_role}"')
-    op.execute(f'GRANT INSERT, UPDATE ON track_recording TO "{worker_role}"')
+    # Sólo `INSERT ... ON CONFLICT (video_id) DO NOTHING RETURNING id`; el SELECT viene de la 0016.
+    op.execute(f'GRANT INSERT ON track_recording TO "{worker_role}"')
     op.execute(f'GRANT UPDATE (artwork_id) ON track TO "{worker_role}"')
-    op.execute(f'GRANT SELECT, INSERT, UPDATE ON artwork, artwork_source TO "{worker_role}"')
+    # `ArtworkStore.upsert_sources`: INSERT, y sólo lee `artwork.id` (RETURNING) y
+    # `artwork_source (artwork_id, provider, source_url_canonical)` (RETURNING y SELECT de existentes).
+    op.execute(f'GRANT INSERT ON artwork, artwork_source TO "{worker_role}"')
+    op.execute(f'GRANT SELECT (id) ON artwork TO "{worker_role}"')
+    op.execute(
+        f'GRANT SELECT (artwork_id, provider, source_url_canonical) ON artwork_source TO "{worker_role}"'
+    )
     # ADR-0036 punto 15, «Because you played» (M23b S13b): elegir los álbumes del catálogo de un artista y sus
     # similares. Es catálogo compartido, no datos privados. SELECT por columnas y sólo las que lee la consulta:
     # ni título ni fechas, y `album_track` sigue cerrada.
@@ -363,9 +377,13 @@ def upgrade() -> None:
 def downgrade() -> None:
     worker_role = validate_role_name(load_settings().db_worker.user)
     op.execute(f'REVOKE SELECT (id, primary_artist_id, release_type) ON album FROM "{worker_role}"')
-    op.execute(f'REVOKE SELECT, INSERT, UPDATE ON artwork, artwork_source FROM "{worker_role}"')
+    op.execute(
+        f'REVOKE SELECT (artwork_id, provider, source_url_canonical) ON artwork_source FROM "{worker_role}"'
+    )
+    op.execute(f'REVOKE SELECT (id) ON artwork FROM "{worker_role}"')
+    op.execute(f'REVOKE INSERT ON artwork, artwork_source FROM "{worker_role}"')
     op.execute(f'REVOKE UPDATE (artwork_id) ON track FROM "{worker_role}"')
-    op.execute(f'REVOKE INSERT, UPDATE ON track_recording FROM "{worker_role}"')
+    op.execute(f'REVOKE INSERT ON track_recording FROM "{worker_role}"')
     op.execute(
         f'REVOKE INSERT ON artist, track, track_artist, musicbrainz_lookup FROM "{worker_role}"'
     )

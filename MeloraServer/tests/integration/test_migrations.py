@@ -2216,7 +2216,7 @@ async def test_0039_artwork_checks_unicos_fk_diferida_grants_y_downgrade(
                     text(source), {"s": uuid.uuid4(), "a": artwork_id, "u": "https://yt3/x"}
                 )
 
-        # Permisos en head: la app lee, inserta y actualiza pero no borra. El worker también, desde
+        # Permisos en head: la app lee, inserta y actualiza pero no borra. El worker inserta, desde
         # la 0047 (ADR-0036 punto 15: el generador materializa pistas, y con ellas carátulas, desde
         # el worker), pero tampoco borra. Esta prueba mide head, no la revisión 0039.
         app, worker = test_db_env.db_app.user, test_db_env.db_worker.user
@@ -2234,9 +2234,9 @@ async def test_0039_artwork_checks_unicos_fk_diferida_grants_y_downgrade(
                     is expected
                 )
             for privilege, expected in (
-                ("SELECT", True),
+                ("SELECT", False),  # sólo por columnas (auditoría F4)
                 ("INSERT", True),
-                ("UPDATE", True),
+                ("UPDATE", False),
                 ("DELETE", False),
             ):
                 assert (

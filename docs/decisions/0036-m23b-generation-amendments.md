@@ -52,6 +52,7 @@ S0 destapó un hueco (D-309): `artist.getTopTracks` no trae duración, y sin dur
     - **Lo que el worker gana es catálogo compartido, no datos privados:** ADR-0004 §7.1 le prohíbe las tablas privadas, y `artist`, `track`, `track_artist`, `track_recording`, `artwork` y `artwork_source` son compartidas (D-03). Es el mismo criterio con el que M13 y la 0046 movieron el límite, y `test_catalog_schema.py` lo documenta tabla por tabla.
     - **El proveedor de catálogo se construye sin estado** (`providers/factory.py:27`, sin credenciales), así que el worker puede tener el suyo.
     - **El alta la firma `AuditActor.system()`** (`audit/entry.py:493`; precedente en `catalog/album_refresh_apply.py:318`), con una acción de auditoría propia. Usa una entrada nueva junto a `materialize_planned_on`, sin `user_id` ni `_ensure_under_cap` (DM-40).
+    - **Alcance real de la escritura (auditoría F4, 2026-11-03):** el worker escribe en el catálogo compartido y en lo personal **generado** por él (`mix`, `mix_item`, `mix_generation_state`, `recommendation_set`, `recommendation_item`), nunca en las preferencias del usuario. Y con el mínimo: `track_recording` sólo `INSERT`; `artwork`/`artwork_source` `INSERT` y `SELECT` por columnas; `ytm_background_budget` `SELECT, UPDATE`. La API sólo `SELECT (user_id), DELETE` sobre `mix_generation_state`.
 
 ## Options considered
 
