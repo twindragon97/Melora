@@ -44,6 +44,7 @@ from melora.lastfm.artist_graph import (
     pool_top_tracks_work,
     status_for,
 )
+from melora.lastfm.cache_budget import CATEGORY_CHARTS, CATEGORY_GRAPH
 from melora.lastfm.gate import LastFmGate
 from melora.lastfm.pacer import LastFmPacer, Priority
 from melora.lastfm.signal_policy import loved_rows, recent_rows, top_artist_rows, top_track_rows
@@ -170,6 +171,10 @@ class TagStorePort(Protocol):
     ) -> None: ...
 
 
+class QuotaPort(Protocol):
+    async def over_quota(self, category: str) -> bool: ...
+
+
 class GracePurgePort(Protocol):
     """Lo que el bucle usa de `PostgresSignalPurger`: borra señales de cuentas fuera de gracia (S14)."""
 
@@ -197,11 +202,16 @@ class SignalReader:
         pool_demand: Callable[[UUID], Awaitable[Sequence[tuple[str, str]]]] | None = None,
         tag_demand: Callable[[UUID], Awaitable[Sequence[tuple[str, str]]]] | None = None,
         tag_store: TagStorePort | None = None,
+        quota: QuotaPort | None = None,
     ) -> None:
         if (duration_demand is None) != (duration_store is None):
             raise ValueError("duration_demand y duration_store van juntos")
         if (tag_demand is None) != (tag_store is None):
             raise ValueError("tag_demand y tag_store van juntos")
+        self._quota = quota
+        # D-64: se consulta una vez por turno; con la cuota agotada ese turno no pide ni guarda de la categoría.
+        self._graph_frozen = False
+        self._charts_frozen = False
         self._tag_demand = tag_demand
         self._tag_store = tag_store
         self._tag_deferred: dict[str, datetime] = {}
@@ -246,6 +256,7 @@ class SignalReader:
         turn = await self._turns.claim_turn(now, idle_users=frozenset(self._duration_idle))
         if turn is None:
             return False
+        await self._refresh_quota()
         calls = 0
         pending_durations: list[DurationRequest] | None = None  # una vez por turno, no por llamada
         pending_pool: list[GraphWork] | None = None
@@ -287,6 +298,12 @@ class SignalReader:
                 break
         await self._evaluate_readiness(turn, reads_made=calls > 0)
         return calls > 0
+
+    async def _refresh_quota(self) -> None:
+        if self._quota is None:
+            return
+        self._graph_frozen = await self._quota.over_quota(CATEGORY_GRAPH)
+        self._charts_frozen = await self._quota.over_quota(CATEGORY_CHARTS)
 
     async def _purge_expired_if_due(self) -> None:
         """S14: `auth_error` y `unknown_user` pasada la gracia de 7 d. Una vez por `PURGE_INTERVAL`."""
@@ -374,7 +391,7 @@ class SignalReader:
                 return LastFmReadError(LastFmReadErrorKind.TRANSIENT, method)
 
     async def _next_graph_work(self, turn: SignalTurn) -> GraphWork | None:
-        if self._graph is None:
+        if self._graph is None or self._graph_frozen:
             return None
         now = self._clock()
         self._graph_deferred = {key: at for key, at in self._graph_deferred.items() if at > now}
@@ -384,7 +401,7 @@ class SignalReader:
 
     async def _pending_pool_work(self, turn: SignalTurn) -> list[GraphWork]:
         """`top_tracks` del pool de Discovery que faltan o vencieron; sin demanda de mixes, ninguno."""
-        if self._graph is None or self._pool_demand is None:
+        if self._graph is None or self._pool_demand is None or self._graph_frozen:
             return []
         user_id = turn.guard.user_id
         pool = [GraphSeed(key, name) for key, name in await self._pool_demand(user_id)]
@@ -397,7 +414,7 @@ class SignalReader:
 
     async def _pending_tags(self, turn: SignalTurn) -> list[tuple[str, str]]:
         """Etiquetas del relleno que faltan o vencieron; sin la bandera `needs_tag_fill`, ninguna."""
-        if self._tag_demand is None:
+        if self._tag_demand is None or self._charts_frozen:
             return []
         user_id = turn.guard.user_id
         now = self._clock()
@@ -470,7 +487,7 @@ class SignalReader:
         user_id = turn.guard.user_id
         now = self._clock()
         self._duration_deferred = {key: at for key, at in self._duration_deferred.items() if at > now}
-        wanted = await self._duration_demand(user_id)
+        wanted = [] if self._graph_frozen else await self._duration_demand(user_id)
         pending = [request for request in wanted if request.key not in self._duration_deferred]
         if pending:
             self._duration_idle.pop(user_id, None)

@@ -1,0 +1,190 @@
+"""Contabilidad y desalojo de cachés de Last.fm contra PostgreSQL real (M23b S16, D-64). Rol del worker."""
+
+from __future__ import annotations
+
+import uuid
+from datetime import datetime, timedelta, timezone
+from urllib.parse import parse_qs
+
+import httpx
+
+from melora.lastfm.cache_budget import category_totals
+from melora.lastfm.cache_usage_store import PostgresCacheUsageStore
+from melora.lastfm.signal_turn_store import SignalTurnStore
+from melora.lastfm.track_duration_store import PostgresTrackDurationStore
+from melora.personalization.duration_demand import DurationRequest
+from melora.providers.lastfm_client import LastFmClient
+from melora.worker.signal_reader import SignalReader
+from tests.integration.pacer_support import make_pacer
+from tests.integration.test_signal_turns import (  # noqa: F401  (fixture `h`)
+    _CREDENTIALS,
+    NOW,
+    Harness,
+    h,
+    quiet_user_with_demand,
+)
+
+OLD = datetime(1900, 1, 1, tzinfo=timezone.utc)
+CATEGORIES = {"loved", "profile", "graph", "charts"}
+
+
+async def add_tag(h: Harness, tag_key: str, age_days: int, tracks: int = 3) -> None:
+    await h.x(
+        "INSERT INTO lastfm_tag_cache (tag_key, tag_name, normalizer_version, last_used_at) "
+        "VALUES (:k, 'Rock', 1, :at)",
+        k=tag_key,
+        at=OLD + timedelta(days=age_days),
+    )
+    for rank in range(1, tracks + 1):
+        await h.x(
+            "INSERT INTO lastfm_tag_top_track (tag_key, artist_key, title_key, artist_name, title, rank) "
+            "VALUES (:k, :a, :t, 'Artista', 'Titulo', :r)",
+            k=tag_key,
+            a=f"a{rank}",
+            t=f"t{rank}",
+            r=rank,
+        )
+
+
+async def tag_keys(h: Harness, prefix: str) -> list[str]:
+    rows = await h.q("SELECT tag_key FROM lastfm_tag_cache WHERE tag_key LIKE :p ORDER BY tag_key", p=f"{prefix}%")
+    return [row["tag_key"] for row in rows]
+
+
+async def add_private_rows(h: Harness) -> None:
+    guard = await h.user()
+    await h.x(
+        "INSERT INTO personalization_signal (user_id, kind, period, artist_key, title_key, artist_name, "
+        "seen_pass, normalizer_version) VALUES (:u, 'loved', '', 'a', 'b', 'A', 0, 1), "
+        "(:u, 'recent_track', '', 'c', 'd', 'C', 0, 1)",
+        u=guard.user_id,
+    )
+    await h.x(
+        "INSERT INTO recommendation_set (user_id, surface, generated_at) VALUES (:u, 'quick_picks', now())",
+        u=guard.user_id,
+    )
+
+
+async def test_measure_writes_the_four_categories(h: Harness) -> None:
+    store = PostgresCacheUsageStore(h.worker)
+    await add_private_rows(h)
+    by_category = await store.measure()
+    rows = await h.q("SELECT category, bytes FROM lastfm_cache_usage")
+    assert {row["category"] for row in rows} == CATEGORIES
+    assert {row["category"]: row["bytes"] for row in rows} == by_category
+    assert by_category["loved"] > 0 and by_category["profile"] > 0
+
+
+async def test_eviction_removes_the_oldest_charts_first_and_stops(h: Harness) -> None:
+    prefix = f"s16-{uuid.uuid4().hex[:6]}-"
+    for index, key in enumerate(("a", "b", "c")):
+        await add_tag(h, prefix + key, age_days=index)
+    try:
+        before = sum((await PostgresCacheUsageStore(h.worker).measure()).values())
+        # Umbral un byte por debajo: basta con la fila más antigua de todas las etiquetas.
+        evicted = await PostgresCacheUsageStore(h.worker, eviction_threshold_bytes=before - 1).evict()
+        assert evicted == {"tag_cache": 1}
+        assert await tag_keys(h, prefix) == [prefix + "b", prefix + "c"]
+        assert await h.q("SELECT 1 FROM lastfm_tag_top_track WHERE tag_key = :k", k=prefix + "a") == []
+    finally:
+        await h.x("DELETE FROM lastfm_tag_cache WHERE tag_key LIKE :p", p=f"{prefix}%")
+
+
+async def test_graph_is_only_touched_after_charts_are_exhausted(h: Harness) -> None:
+    artist = f"s16-{uuid.uuid4().hex[:6]}"
+    prefix = f"s16-{uuid.uuid4().hex[:6]}-"
+    await add_tag(h, prefix + "a", age_days=0)
+    await h.x(
+        "INSERT INTO lastfm_artist_cache (artist_key, artist_name, normalizer_version, last_used_at) "
+        "VALUES (:k, 'X', 1, :at)",
+        k=artist,
+        at=OLD,
+    )
+    try:
+        by_category = await PostgresCacheUsageStore(h.worker).measure()
+        # Un byte más de lo que hay en `charts`: las etiquetas caen enteras y sólo entonces el grafo.
+        threshold = sum(by_category.values()) - by_category["charts"] - 1
+        evicted = await PostgresCacheUsageStore(h.worker, eviction_threshold_bytes=threshold).evict()
+        assert evicted["tag_cache"] >= 1 and evicted.get("artist_cache", 0) >= 1
+        assert await tag_keys(h, prefix) == []
+        assert await h.q("SELECT 1 FROM lastfm_artist_cache WHERE artist_key = :k", k=artist) == []
+    finally:
+        await h.x("DELETE FROM lastfm_tag_cache WHERE tag_key LIKE :p", p=f"{prefix}%")
+        await h.x("DELETE FROM lastfm_artist_cache WHERE artist_key = :k", k=artist)
+
+
+async def test_eviction_never_touches_private_signals(h: Harness) -> None:
+    await add_private_rows(h)
+    tag_key = f"s16-{uuid.uuid4().hex[:6]}-x"
+    await add_tag(h, tag_key, age_days=0)
+    store = PostgresCacheUsageStore(h.worker, eviction_threshold_bytes=0)
+    # Umbral 0: se vacía todo lo desalojable de la base. Dentro de una transacción que se deshace, para no
+    # llevarse las cachés que otras pruebas dejan (`test_signal_turns` depende de ellas).
+    async with h.worker.connect() as connection:
+        before = category_totals(await store.measure_sources(connection))
+        await store.evict_in(connection)
+        after = category_totals(await store.measure_sources(connection))
+        await connection.rollback()
+    await h.x("DELETE FROM lastfm_tag_cache WHERE tag_key = :k", k=tag_key)
+    assert after["loved"] == before["loved"] > 0
+    assert after["profile"] == before["profile"] > 0
+    assert after["charts"] == 0 and after["graph"] == 0 and before["charts"] > 0
+
+
+async def test_over_quota_reads_the_last_measurement(h: Harness) -> None:
+    await h.x("DELETE FROM lastfm_cache_usage")
+    store = PostgresCacheUsageStore(h.worker, quota_bytes=1)
+    try:
+        assert await store.over_quota("graph") is False  # sin medición todavía
+        await add_private_rows(h)
+        await store.measure()
+        assert await store.over_quota("graph") and await store.over_quota("charts")
+        assert not await store.over_quota("loved") and not await store.over_quota("profile")
+    finally:
+        await h.x("DELETE FROM lastfm_cache_usage")
+
+
+class FakeQuota:
+    def __init__(self, graph: bool) -> None:
+        self.graph = graph
+
+    async def over_quota(self, category: str) -> bool:
+        return self.graph and category == "graph"
+
+
+def reader_with_duration_demand(h: Harness, key: tuple[str, str], quota: FakeQuota) -> SignalReader:
+    async def demand(user_id):  # noqa: ANN001, ANN202
+        return (DurationRequest(key, "Alpha", "Uno"),)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        h.requests.append({name: values[0] for name, values in parse_qs(request.content.decode()).items()})
+        return httpx.Response(200, json={"track": {"name": "Uno", "duration": "215000"}})
+
+    return SignalReader(
+        SignalTurnStore(h.worker, duration_demand=True),
+        h.signals,
+        h.gate,
+        make_pacer(h.worker, h.pacer_clock),
+        LastFmClient(_CREDENTIALS, httpx.Client(transport=httpx.MockTransport(handler))),
+        calls_per_turn=3,
+        idle_seconds=0.0,
+        clock=lambda: NOW,
+        jitter=lambda: 0.0,
+        duration_demand=demand,
+        duration_store=PostgresTrackDurationStore(h.worker),
+        quota=quota,
+    )
+
+
+async def test_over_quota_the_reader_does_not_ask_for_graph_data(h: Harness) -> None:
+    key = (f"alpha-{uuid.uuid4().hex[:8]}", "uno")
+    await quiet_user_with_demand(h, "initial")
+    try:
+        assert await reader_with_duration_demand(h, key, FakeQuota(graph=True)).run_turn() is False
+        assert h.requests == []
+        assert await h.q("SELECT 1 FROM lastfm_track_duration WHERE artist_key = :a", a=key[0]) == []
+        # Control: con la cuota libre, el mismo usuario sí pide la duración.
+        assert await reader_with_duration_demand(h, key, FakeQuota(graph=False)).run_turn() is True
+        assert h.methods() == ["track.getInfo"]
+    finally:
+        await h.x("DELETE FROM lastfm_track_duration WHERE artist_key = :a", a=key[0])

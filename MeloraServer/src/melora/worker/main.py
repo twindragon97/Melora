@@ -36,6 +36,7 @@ from melora.acquisition.worker import AcquisitionWorker
 from melora.audit.retention import PurgeResult, purge_expired_entries
 from melora.data.engine import create_worker_engine
 from melora.data.schema_version import code_head_revision, database_schema_version
+from melora.lastfm.cache_usage_store import PostgresCacheUsageStore
 from melora.lastfm.gate import LastFmGate
 from melora.lastfm.gate_store import PostgresPacerStore, build_gate
 from melora.lastfm.pacer import LastFmPacer
@@ -78,6 +79,7 @@ from melora.platform.keyring import lazy_keyring
 from melora.providers.lastfm_client import LastFmClient, build_lastfm_http_client
 from melora.providers.musicbrainz import MusicBrainzAdapter
 from melora.worker.generation_loop import build_generation_loop_parts, run_generation_loop
+from melora.worker.cache_usage import run_cache_usage_loop
 from melora.worker.lastfm_link_poll import LinkPoller, run_link_poll_loop
 from melora.worker.scrobble_purge import ScrobblePurger, run_scrobble_purge_loop
 from melora.worker.scrobble_sender import ScrobbleSender, run_scrobble_sender_loop
@@ -267,6 +269,7 @@ def _lastfm_poll_loops(
         love_store=LoveQueueStore(engine),
     )
     tag_store = PostgresTagCacheStore(engine)
+    cache_usage = PostgresCacheUsageStore(engine)
     signal_reader = SignalReader(
         SignalTurnStore(engine, duration_demand=True),
         PostgresSignalStore(engine),
@@ -300,6 +303,7 @@ def _lastfm_poll_loops(
             tag_store=tag_store,
         ),
         tag_store=tag_store,
+        quota=cache_usage,
     )
     return [
         run_link_poll_loop(stop_event, run_turn=poller.run_turn),
@@ -307,6 +311,7 @@ def _lastfm_poll_loops(
         # Mismo bucle genérico: turnos seguidos mientras haya peticiones y pausa cuando no (M23a S7).
         run_scrobble_sender_loop(stop_event, run_turn=signal_reader.run_turn, idle_seconds=signal_reader.idle_seconds),
         purge_loop,
+        run_cache_usage_loop(stop_event, run_pass=cache_usage.run_pass),
     ]
 
 
