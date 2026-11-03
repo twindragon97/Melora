@@ -440,13 +440,63 @@ class _PlaylistMessage extends ConsumerWidget {
 /// Mix generado para el usuario (M23b C4): misma anatomía que una playlist,
 /// pero de solo lectura y leído de `GET /me/mixes/{id}`. «Save as playlist»
 /// sigue oculto hasta M23c.
-class MixScreen extends ConsumerWidget {
+class MixScreen extends ConsumerStatefulWidget {
   const MixScreen({required this.mixId, super.key});
 
   final String mixId;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<MixScreen> createState() => _MixScreenState();
+}
+
+class _MixScreenState extends ConsumerState<MixScreen> {
+  late ListHeaderRefresh _headerRefresh;
+
+  @override
+  void initState() {
+    super.initState();
+    _headerRefresh = _watchHeader();
+  }
+
+  @override
+  void didUpdateWidget(MixScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.mixId != widget.mixId) {
+      _headerRefresh.dispose();
+      _headerRefresh = _watchHeader();
+    }
+  }
+
+  /// Cuando una fila del mix cambia en el almacén de descargas (la pista se
+  /// encola y luego se publica), el detalle se vuelve a pedir: la fila que trajo
+  /// `GET /me/mixes/{id}` al abrir dice «no está» y, al desaparecer la
+  /// superposición de «Queued», volvería a mostrarlo. `invalidate` sobre el
+  /// provider observado deja el valor anterior hasta que llega el nuevo, así
+  /// que la página no parpadea ni muestra la rueda.
+  ListHeaderRefresh _watchHeader() {
+    final String mixId = widget.mixId;
+    return ListHeaderRefresh(
+      ref: ref,
+      source: BulkSource(kind: BulkSourceKind.mix, id: mixId),
+      items: () => <TrackListItem>[
+        for (final TrackListItemResponse row
+            in ref.read(mixDetailProvider(mixId)).value?.items ??
+                <TrackListItemResponse>[])
+          trackListItemFromResponse(row),
+      ],
+      onRefresh: () => ref.invalidate(mixDetailProvider(mixId)),
+    );
+  }
+
+  @override
+  void dispose() {
+    _headerRefresh.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final String mixId = widget.mixId;
     final AsyncValue<MixDetail> loaded = ref.watch(mixDetailProvider(mixId));
     final MixDetail? detail = loaded.value;
     if (detail == null) {

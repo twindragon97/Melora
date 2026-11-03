@@ -16,9 +16,14 @@ import 'package:melora_client/app/theme/melora_theme.dart';
 import 'package:melora_client/data/api/bulk_downloads_repository.dart';
 import 'package:melora_client/data/api/library_saves_repository.dart';
 import 'package:melora_client/data/api/mixes_repository.dart';
+import 'package:melora_client/data/api/downloads_responses.dart';
 import 'package:melora_client/data/auth/token_store.dart';
+import 'package:melora_client/features/downloads/list_header_refresh.dart'
+    show kListHeaderRefreshDelay;
+import 'package:melora_client/state/download_sync_store.dart';
 import 'package:melora_client/data/system_browser.dart';
 import 'package:melora_client/domain/session.dart';
+import 'package:melora_client/domain/track.dart' show Availability;
 import 'package:melora_client/domain/user.dart';
 import 'package:melora_client/features/detail/playlist_screen.dart';
 import 'package:melora_client/state/external_download_controller.dart'
@@ -34,6 +39,25 @@ import '../../support/fake_playlist_view_sort_store.dart';
 import '../../support/fake_record_store.dart';
 import '../../support/quiet_downloads_sync.dart';
 import '../../support/search_screen_fixtures.dart';
+
+const DownloadListRow _queuedRow = DownloadListRow(
+  jobId: 'job-1',
+  trackId: 'track-1',
+  variantKey: 'vk-1',
+  state: 'queued',
+  rowState: DownloadRowState.queued,
+  phase: null,
+  bytesDone: null,
+  bytesTotal: null,
+  percent: null,
+  speedBps: null,
+  etaS: null,
+  failureReason: null,
+  failureClass: null,
+  resolutionId: null,
+  externalVideoId: null,
+  displaySnapshot: null,
+);
 
 const String _mixId = '9b1d2f64-3c0e-4f0a-9a57-8d3e5c1a6b22';
 
@@ -74,7 +98,8 @@ class _JsonAdapter implements HttpClientAdapter {
   _JsonAdapter(this.status, this.body);
 
   final int status;
-  final Object? body;
+  Object? body;
+  int calls = 0;
 
   @override
   void close({bool force = false}) {}
@@ -84,13 +109,16 @@ class _JsonAdapter implements HttpClientAdapter {
     RequestOptions options,
     Stream<Uint8List>? requestStream,
     Future<void>? cancelFuture,
-  ) async => ResponseBody.fromString(
-    jsonEncode(body),
-    status,
-    headers: <String, List<String>>{
-      Headers.contentTypeHeader: <String>[Headers.jsonContentType],
-    },
-  );
+  ) async {
+    calls++;
+    return ResponseBody.fromString(
+      jsonEncode(body),
+      status,
+      headers: <String, List<String>>{
+        Headers.contentTypeHeader: <String>[Headers.jsonContentType],
+      },
+    );
+  }
 }
 
 class _RecordingBulk implements BulkDownloadsRepository {
@@ -161,6 +189,7 @@ Future<({ProviderContainer container, _RecordingBulk bulk})> _pump(
   MeloraShell shell, {
   int status = 200,
   Object? body,
+  _JsonAdapter? adapter,
 }) async {
   tester.view.devicePixelRatio = 1;
   tester.view.physicalSize = shell == MeloraShell.desktop
@@ -169,7 +198,7 @@ Future<({ProviderContainer container, _RecordingBulk bulk})> _pump(
   addTearDown(tester.view.reset);
   final Dio dio = Dio(
     BaseOptions(validateStatus: (int? s) => s != null && s < 300),
-  )..httpClientAdapter = _JsonAdapter(status, body);
+  )..httpClientAdapter = adapter ?? _JsonAdapter(status, body);
   final _RecordingBulk bulk = _RecordingBulk();
   final ProviderContainer container = ProviderContainer(
     overrides: [
@@ -315,6 +344,70 @@ void main() {
         expect(find.text(AppStrings.playlistEmpty), findsNothing);
       });
 
+      testWidgets('una fila que termina de descargarse se queda reproducible, '
+          'sin rueda ni parpadeo', (WidgetTester tester) async {
+        final _JsonAdapter adapter = _JsonAdapter(
+          200,
+          _mixJson(<Map<String, dynamic>>[_row(1)]),
+        );
+        final harness = await _pump(tester, shell, adapter: adapter);
+        final String notOnServerLabel = AppStrings.availabilityLabel(
+          Availability.notAvailable,
+          shell,
+        );
+        final String queuedLabel = AppStrings.availabilityLabel(
+          Availability.queued,
+          shell,
+        );
+        expect(adapter.calls, 1);
+        expect(find.text(notOnServerLabel), findsWidgets);
+        final DownloadSyncStore store = harness.container.read(
+          downloadSyncStoreProvider.notifier,
+        );
+
+        store.applyChanged(
+          version: 1,
+          upserts: const <DownloadListRow>[_queuedRow],
+          removed: const <RemovedDownloadRow>[],
+          bulks: const <Map<String, Object?>>[],
+          summary: null,
+        );
+        await tester.pump();
+        expect(find.text(queuedLabel), findsWidgets);
+
+        // El worker publica la pista: el servidor ya la da por disponible.
+        adapter.body = _mixJson(<Map<String, dynamic>>[
+          _row(1, availability: 'available', actions: <String>['play']),
+        ]);
+        store.applyChanged(
+          version: 2,
+          upserts: const <DownloadListRow>[],
+          removed: const <RemovedDownloadRow>[
+            RemovedDownloadRow(
+              trackId: 'track-1',
+              variantKey: 'vk-1',
+              externalVideoId: null,
+              rowState: 'available',
+            ),
+          ],
+          bulks: const <Map<String, Object?>>[],
+          summary: null,
+        );
+        await tester.pump(kListHeaderRefreshDelay);
+        // Mientras el detalle se relee no hay rueda y la fila sigue ahí.
+        await tester.pump();
+        expect(find.byType(CircularProgressIndicator), findsNothing);
+        expect(find.text('Canción 1'), findsOneWidget);
+        await tester.pump(const Duration(milliseconds: 100));
+        await tester.pump(const Duration(milliseconds: 100));
+
+        expect(adapter.calls, 2);
+        expect(find.byType(CircularProgressIndicator), findsNothing);
+        expect(find.text('Canción 1'), findsOneWidget);
+        expect(find.text(notOnServerLabel), findsNothing);
+        expect(find.text(queuedLabel), findsNothing);
+      });
+
       testWidgets('mientras carga enseña una espera', (
         WidgetTester tester,
       ) async {
@@ -323,6 +416,8 @@ void main() {
         await tester.pumpWidget(
           ProviderScope(
             overrides: [
+              ...quietDownloadRowsReader,
+              downloadTickSchedulerProvider.overrideWithValue((_, _) => () {}),
               platformOverrideProvider.overrideWithValue(shell),
               sessionControllerProvider.overrideWith(_Session.new),
               mixDetailProvider(_mixId).overrideWith((Ref ref) async {
@@ -339,6 +434,7 @@ void main() {
           ),
         );
         await tester.pump();
+        await tester.pump(const Duration(milliseconds: 100));
 
         expect(find.byType(CircularProgressIndicator), findsOneWidget);
         expect(find.text(AppStrings.mixNotFound), findsNothing);
