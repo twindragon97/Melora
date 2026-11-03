@@ -36,12 +36,18 @@ from melora.personalization.batch_plan import DAILY, MixRef, PlannedMix, plan_ba
 from melora.personalization.candidate_memory import DurationState, MemoryHit, NoDuration
 from melora.personalization.candidate_resolver import CandidateOutcome, CandidateOutcomeKind, MixCandidate
 from melora.personalization.generation_snapshot_store import GenerationSnapshot
-from melora.personalization.generation_state_store import DEMAND_NONE, MIX_TURN_INTERVAL, GenerationState
+from melora.personalization.generation_state_store import (
+    DEMAND_NONE,
+    DEMAND_REGENERATION,
+    MIX_TURN_INTERVAL,
+    GenerationState,
+)
 from melora.personalization.profile import Profile, Seed, TrackKey
 from melora.personalization.quick_picks import select_quick_picks
 from melora.personalization.tag_fill_plan import add_tag_fill
 from melora.personalization.turn_logic import (
     OP_INITIAL,
+    MIX_RETRY_AFTER,
     OP_REGENERATION,
     OUTCOME_NO_CANDIDATES,
     OUTCOME_PROVIDER_DOWN,
@@ -62,6 +68,9 @@ logger = logging.getLogger(__name__)
 
 #: Esperas por candidato al espaciado antes de dar el presupuesto por agotado (otro worker puede ganar la reserva).
 MAX_SPACING_WAITS = 5
+#: Tope de tiempo de un turno. El peor caso sin tope son 10 intentos x 25 s de espera, y `claim_next` solo aparta
+#: al usuario `MIX_TURN_INTERVAL` (5 min): pasado ese arriendo otro worker podria reclamarlo a mitad de turno.
+TURN_TIME_BUDGET = timedelta(minutes=4)
 
 
 class Resolver(Protocol):
@@ -227,6 +236,7 @@ class GenerationTurnRunner:
             next_not_before=next_not_before,
             demand_after=end.demand_after,
             needs_tag_fill=end.needs_tag_fill,
+            reset_cycle=end.retry_after is not None,
         )
 
     async def _play_turn(self, guard: LinkGuard, state: GenerationState) -> TurnEnd:
@@ -243,7 +253,8 @@ class GenerationTurnRunner:
         memory, catalog, durations = inputs.memory, inputs.catalog, inputs.durations
         decided, unnamed = inputs.decided, inputs.unnamed
 
-        resolved, stop = await self._resolve_queue(inputs.queue, durations, decided, inputs.names)
+        deadline = self._clock() + TURN_TIME_BUDGET
+        resolved, stop = await self._resolve_queue(inputs.queue, durations, decided, inputs.names, deadline)
 
         tracks_by_mix = assemble_mix_tracks(planned, memory, catalog, resolved)
         now = self._clock()
@@ -270,6 +281,10 @@ class GenerationTurnRunner:
         )
         if end.demand_after == DEMAND_NONE and end.keep_daily_slots:
             await self._publisher.remove_surplus_daily(guard, end.keep_daily_slots)
+        if state.demand == DEMAND_REGENERATION and end.demand_after == DEMAND_NONE:
+            # La regeneracion se agoto: lo que sigue vencido no llego a `MIX_MIN_ITEMS`. Sin aplazarlo se promueve
+            # de nuevo al instante. Va en el publicador (ya tiene la guarda del vinculo y el acceso a `mix`).
+            await self._publisher.defer_overdue_regenerations(guard, MIX_RETRY_AFTER)
         logger.info(
             "generation turn user=%s mixes=%d candidates=%d unnamed=%d resolved=%d outcome=%s",
             user_id, len(planned), len(keys), len(unnamed), len(resolved), end.outcome,
@@ -282,8 +297,12 @@ class GenerationTurnRunner:
         durations: Mapping[TrackKey, DurationState],
         decided: set[TrackKey],
         names: Mapping[TrackKey, tuple[str, str]],
+        deadline: datetime,
     ) -> tuple[dict[TrackKey, uuid.UUID], TurnStop | None]:
-        """Resuelve de la cola hasta que `should_stop` pare; `decided` se amplía con lo decidido en el turno."""
+        """Resuelve de la cola hasta que `should_stop` pare; `decided` se amplía con lo decidido en el turno.
+
+        Pasado `deadline` el turno termina con lo que lleve (como `ATTEMPT_LIMIT`: es un tope de trabajo del turno).
+        """
         resolved: dict[TrackKey, uuid.UUID] = {}
         attempted: set[TrackKey] = set()
         last_kind: CandidateOutcomeKind | None = None
@@ -291,10 +310,12 @@ class GenerationTurnRunner:
             target = next_to_resolve(queue, durations, decided, attempted)
             if target is None:
                 return resolved, should_stop(last_kind, len(attempted), queue_exhausted=True)
+            if self._clock() >= deadline:
+                return resolved, TurnStop.ATTEMPT_LIMIT
             attempted.add(target.key)
             artist_name, title = names[target.key]
             outcome = await self._resolve_waiting_for_spacing(
-                MixCandidate(target.key, artist_name, title, target.duration_s)
+                MixCandidate(target.key, artist_name, title, target.duration_s), deadline
             )
             last_kind = outcome.kind
             if outcome.kind is CandidateOutcomeKind.RESOLVED and outcome.track_id is not None:
@@ -306,7 +327,7 @@ class GenerationTurnRunner:
             if stop is not None:
                 return resolved, stop
 
-    async def _resolve_waiting_for_spacing(self, candidate: MixCandidate) -> CandidateOutcome:
+    async def _resolve_waiting_for_spacing(self, candidate: MixCandidate, deadline: datetime) -> CandidateOutcome:
         """Resuelve un candidato esperando dentro del turno el espaciado mínimo entre reservas (H1).
 
         La espera es lo que el servidor dice que falta, con tope en el propio intervalo. Si tras varias esperas
@@ -315,6 +336,9 @@ class GenerationTurnRunner:
         for attempt in range(MAX_SPACING_WAITS + 1):
             outcome = await self._resolve(candidate, jitter_fraction=self._jitter())
             if outcome.kind is not CandidateOutcomeKind.SPACING:
+                return outcome
+            if self._clock() >= deadline:
+                # Sin tiempo para esperar: se devuelve `SPACING` tal cual (ni decidido ni resuelto) y el bucle acaba.
                 return outcome
             if attempt < MAX_SPACING_WAITS:
                 await self._sleep(min(outcome.wait_seconds, YTM_BACKGROUND_MIN_INTERVAL_SECONDS))

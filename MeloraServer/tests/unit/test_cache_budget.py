@@ -83,3 +83,23 @@ def test_graph_under_its_quota_is_not_frozen_even_if_charts_are() -> None:
     assert b.is_over_quota("charts", usage)
     assert not b.is_over_quota("graph", usage)
     assert b.is_over_quota("graph", totals(graph=b.GRAPH_QUOTA_BYTES))
+
+
+QUOTAS = {"graph": 100, "charts": 50}
+
+
+def test_quota_eviction_ignores_categories_under_their_quota() -> None:
+    assert b.plan_quota_eviction(sizes(artist_cache=99, tag_cache=49), QUOTAS) == ()
+
+
+def test_quota_eviction_brings_the_category_down_to_the_target_in_graph_order() -> None:
+    plan = b.plan_quota_eviction(sizes(artist_cache=60, track_duration=30, candidate_memory=20), QUOTAS)
+    # 110 -> 90 (el 90 % de 100): 20 bytes, del artista primero.
+    assert plan == (b.EvictionStep("artist_cache", 20),)
+    plan = b.plan_quota_eviction(sizes(artist_cache=10, track_duration=30, candidate_memory=70), QUOTAS)
+    assert plan == (b.EvictionStep("artist_cache", 10), b.EvictionStep("track_duration", 10))
+
+
+def test_quota_eviction_never_touches_private_sources_or_the_other_category() -> None:
+    plan = b.plan_quota_eviction(sizes(loved_signals=999, other_signals=999, artist_cache=100, tag_cache=10), QUOTAS)
+    assert [step.source for step in plan] == ["artist_cache"]

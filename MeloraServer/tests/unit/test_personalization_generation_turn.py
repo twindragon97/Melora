@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -18,6 +18,7 @@ from melora.personalization.generation_snapshot_store import GenerationSnapshot
 from melora.personalization.generation_state_store import (
     DEMAND_INITIAL,
     DEMAND_NONE,
+    DEMAND_REGENERATION,
     MIX_TURN_INTERVAL,
     ClaimedTurn,
     GenerationState,
@@ -98,6 +99,10 @@ class FakePublisher:
     async def remove_surplus_daily(self, guard, keep_slots):
         self.calls.append(("remove_surplus_daily", tuple(keep_slots)))
         return ()
+
+    async def defer_overdue_regenerations(self, guard, delay):
+        self.calls.append(("defer_overdue", delay))
+        return 0
 
 
 def keys_of(artist: str, count: int) -> list[tuple[str, str]]:
@@ -416,3 +421,47 @@ async def test_no_budget_stops_without_waiting(monkeypatch: pytest.MonkeyPatch) 
 
     assert len(seen) == 1 and slept == []
     assert state.recorded[0][1] == "budget_exhausted"
+
+
+async def test_exhausted_regeneration_defers_overdue_mixes_by_the_retry_interval(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """F7-2: sin aplazar `next_due_at`, `promote_due_regenerations` la vuelve a promover al instante."""
+    runner, state, publisher, _ = build(monkeypatch, keys=keys_of("a", 12), in_catalog=12)
+    state.state = GenerationState(DEMAND_REGENERATION, 0, False)
+
+    await runner.run_once()
+
+    assert state.recorded[0][2]["demand_after"] == DEMAND_NONE
+    assert ("defer_overdue", generation_turn.MIX_RETRY_AFTER) in publisher.calls
+
+
+async def test_initial_demand_ending_does_not_defer_anything(monkeypatch: pytest.MonkeyPatch) -> None:
+    runner, _, publisher, _ = build(monkeypatch, keys=keys_of("a", 12), in_catalog=12)
+
+    await runner.run_once()
+
+    assert not [call for call in publisher.calls if call[0] == "defer_overdue"]
+
+
+async def test_turn_stops_at_the_time_budget_and_records_what_it_has(monkeypatch: pytest.MonkeyPatch) -> None:
+    """F7-4: 10 x 25 s de espera pasaria del arriendo de 5 min; el tope corta el turno."""
+    runner, state, _, seen = build(
+        monkeypatch, keys=keys_of("a", 16), resolve=spacing_then_resolved([999.0], spacing_times=1)
+    )
+    monkeypatch.setattr(generation_turn, "TURN_TIME_BUDGET", timedelta(seconds=20))
+    now = {"value": NOW}
+    runner._clock = lambda: now["value"]
+
+    async def fake_sleep(seconds: float) -> None:
+        now["value"] += timedelta(seconds=seconds)
+
+    runner._sleep = fake_sleep
+
+    await runner.run_once()
+
+    elapsed = now["value"] - NOW
+    step = timedelta(seconds=generation_turn.YTM_BACKGROUND_MIN_INTERVAL_SECONDS)
+    assert generation_turn.TURN_TIME_BUDGET <= elapsed < generation_turn.TURN_TIME_BUDGET + step
+    assert len(seen) < 20
+    assert state.recorded[0][1] == "attempt_limit"

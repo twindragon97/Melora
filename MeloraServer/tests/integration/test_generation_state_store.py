@@ -8,7 +8,10 @@ from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import text
 
+from melora.lastfm.signal_store import LinkGuard
 from melora.personalization.generation_state_store import PostgresGenerationStateStore
+from melora.personalization.mix_publisher_store import PostgresMixPublisherStore
+from melora.personalization.turn_logic import MIX_RETRY_AFTER
 from tests.integration.test_readiness_evaluator import E, e  # noqa: F401  (fixture `e`)
 
 LONG_AGO = datetime(2020, 1, 1, tzinfo=timezone.utc)
@@ -221,3 +224,53 @@ async def test_bootstrap_crea_fila_solo_para_ready_vinculado_sin_fila(e: E) -> N
     assert await e.q("SELECT 1 FROM mix_generation_state WHERE user_id = :u", u=not_ready) == []
     assert await e.q("SELECT 1 FROM mix_generation_state WHERE user_id = :u", u=unlinked) == []
     assert await store.bootstrap_missing_states() == 0
+
+
+async def test_reset_cycle_reinicia_el_contador_con_la_demanda_viva(e: E) -> None:
+    """F7-3: el reintento tras `MIX_RETRY_AFTER` empieza un ciclo nuevo, no con un solo turno de relleno."""
+    await only_mine(e)
+    store = PostgresGenerationStateStore(e.worker)
+    user_id = await candidate(e, demand="regeneration")
+    for _ in range(6):
+        await store.record_turn(
+            user_id, "no_candidates", counts_toward_cycle=True, next_not_before=None,
+            demand_after="regeneration", needs_tag_fill=True,
+        )
+    assert (await state(e, user_id))["cycle_turns"] == 6
+
+    await store.record_turn(
+        user_id, "no_candidates", counts_toward_cycle=True, next_not_before=None,
+        demand_after="regeneration", needs_tag_fill=False, reset_cycle=True,
+    )
+
+    row = await state(e, user_id)
+    assert (row["cycle_turns"], row["demand"]) == (0, "regeneration")
+
+
+async def test_regeneracion_agotada_aplazada_no_se_vuelve_a_promover(e: E) -> None:
+    """F7-2: un mix vencido que no llegó a 12 se aplaza `MIX_RETRY_AFTER`; sin ello se promueve en bucle."""
+    await only_mine(e)
+    store = PostgresGenerationStateStore(e.worker)
+    publisher = PostgresMixPublisherStore(e.worker)
+    guard = await e.user()
+    await e.x(
+        "INSERT INTO mix_generation_state (user_id, demand, not_before) VALUES (:u, 'none', :n)",
+        u=guard.user_id, n=LONG_AGO,
+    )
+    for slot, hours in ((1, -1), (2, 5)):
+        await e.x(
+            "INSERT INTO mix (id, user_id, kind, slot, current_generation, generated_at, is_filling, next_due_at) "
+            "VALUES (:i, :u, 'daily', :s, 1, now(), false, now() + make_interval(hours => :h))",
+            i=uuid.uuid4(), u=guard.user_id, s=slot, h=hours,
+        )
+    assert await store.promote_due_regenerations() == 1
+    await e.x("UPDATE mix_generation_state SET demand = 'none' WHERE user_id = :u", u=guard.user_id)
+
+    assert await publisher.defer_overdue_regenerations(guard, MIX_RETRY_AFTER) == 1
+
+    assert await store.promote_due_regenerations() == 0
+    due = await e.q("SELECT slot, next_due_at - now() AS left FROM mix WHERE user_id = :u ORDER BY slot", u=guard.user_id)
+    assert timedelta(hours=23) < due[0]["left"] <= MIX_RETRY_AFTER  # el vencido
+    assert timedelta(hours=4) < due[1]["left"] < timedelta(hours=6)  # el que no lo estaba, intacto
+    stale = LinkGuard(guard.user_id, "otra-cuenta")
+    assert await publisher.defer_overdue_regenerations(stale, timedelta(days=9)) == 0

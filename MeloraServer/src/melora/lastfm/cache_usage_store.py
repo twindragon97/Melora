@@ -15,6 +15,7 @@ Logs: sólo recuentos y bytes.
 from __future__ import annotations
 
 import logging
+from collections.abc import Mapping
 from dataclasses import dataclass
 
 from sqlalchemy import text
@@ -22,12 +23,14 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from melora.lastfm.cache_budget import (
     CATEGORY_CHARTS,
+    CATEGORY_QUOTA_BYTES,
     CATEGORY_GRAPH,
     CATEGORY_LOVED,
     CATEGORY_OF_SOURCE,
     CATEGORY_PROFILE,
     EVICTION_ORDER,
     EVICTION_THRESHOLD_BYTES,
+    EvictionStep,
     QUOTA_BYTES,
     SOURCE_ARTIST_CACHE,
     SOURCE_CANDIDATE_MEMORY,
@@ -39,6 +42,7 @@ from melora.lastfm.cache_budget import (
     category_totals,
     is_over_quota,
     plan_eviction,
+    plan_quota_eviction,
 )
 
 logger = logging.getLogger(__name__)
@@ -120,10 +124,12 @@ class PostgresCacheUsageStore:
         *,
         eviction_threshold_bytes: int = EVICTION_THRESHOLD_BYTES,
         quota_bytes: int = QUOTA_BYTES,
+        category_quotas: Mapping[str, int] = CATEGORY_QUOTA_BYTES,
     ) -> None:
         self._engine = engine
         self._threshold = eviction_threshold_bytes
         self._quota = quota_bytes
+        self._category_quotas = category_quotas
 
     async def measure(self) -> dict[str, int]:
         """Mide, escribe `lastfm_cache_usage` (las cuatro categorías) y devuelve los bytes por categoría."""
@@ -138,7 +144,9 @@ class PostgresCacheUsageStore:
         """Barata: lee lo último medido. Sin medición todavía, no hay freno."""
         async with self._engine.connect() as connection:
             rows = (await connection.execute(_LAST_USAGE)).all()
-        return is_over_quota(category, {row[0]: int(row[1]) for row in rows}, self._quota)
+        return is_over_quota(
+            category, {row[0]: int(row[1]) for row in rows}, self._quota, self._category_quotas
+        )
 
     async def evict(self) -> dict[str, int]:
         """Mide y desaloja lo necesario para bajar del umbral. Devuelve las filas borradas por fuente."""
@@ -148,13 +156,22 @@ class PostgresCacheUsageStore:
     async def evict_in(self, connection: AsyncConnection) -> dict[str, int]:
         """Como `evict`, en la transacción de quien llama (las pruebas la deshacen)."""
         evicted: dict[str, int] = {}
-        for step in plan_eviction(await self.measure_sources(connection), self._threshold):
+        # Primero las cuotas por categoría; se vuelve a medir y luego la red de seguridad global.
+        quota_plan = plan_quota_eviction(await self.measure_sources(connection), self._category_quotas)
+        await self._apply(connection, quota_plan, evicted)
+        global_plan = plan_eviction(await self.measure_sources(connection), self._threshold)
+        await self._apply(connection, global_plan, evicted)
+        return evicted
+
+    async def _apply(
+        self, connection: AsyncConnection, plan: tuple[EvictionStep, ...], evicted: dict[str, int]
+    ) -> None:
+        for step in plan:
             rows, freed = (
                 await connection.execute(text(_evict_sql(_SOURCES[step.source])), {"needed": step.bytes_to_free})
             ).one()
-            evicted[step.source] = int(rows)
+            evicted[step.source] = evicted.get(step.source, 0) + int(rows)
             logger.info("lastfm.cache_evicted source=%s rows=%d bytes=%d", step.source, rows, freed)
-        return evicted
 
     async def run_pass(self) -> CachePassResult:
         """La tarea horaria: mide, desaloja si hace falta y vuelve a medir para que la cuota vea lo nuevo."""
@@ -164,7 +181,8 @@ class PostgresCacheUsageStore:
         if private >= self._quota:
             # Nada de esto se desaloja y congela las cachés compartidas: que el operador lo vea. Sin nombres.
             logger.warning("lastfm.cache_private_over_quota private_bytes=%d quota_bytes=%d", private, self._quota)
-        if by_category[CATEGORY_GRAPH] + by_category[CATEGORY_CHARTS] > self._threshold:
+        over_category_quota = any(by_category[c] >= quota for c, quota in self._category_quotas.items())
+        if over_category_quota or by_category[CATEGORY_GRAPH] + by_category[CATEGORY_CHARTS] > self._threshold:
             evicted = await self.evict()
             by_category = await self.measure()
         logger.info("lastfm.cache_usage %s", sorted(by_category.items()))

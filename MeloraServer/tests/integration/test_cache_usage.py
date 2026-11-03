@@ -8,12 +8,14 @@ from datetime import datetime, timedelta, timezone
 from urllib.parse import parse_qs
 
 import httpx
+from sqlalchemy import text
 import pytest
 
 from melora.lastfm.cache_budget import (
     CHARTS_QUOTA_BYTES,
     GRAPH_QUOTA_BYTES,
     QUOTA_BYTES,
+    QUOTA_EVICTION_TARGET,
     category_totals,
 )
 from melora.lastfm.cache_usage_store import PostgresCacheUsageStore
@@ -244,3 +246,55 @@ async def test_over_quota_the_reader_does_not_ask_for_graph_data(h: Harness) -> 
         assert h.methods() == ["track.getInfo"]
     finally:
         await h.x("DELETE FROM lastfm_track_duration WHERE artist_key = :a", a=key[0])
+
+
+async def test_graph_over_its_quota_is_evicted_by_category_and_unfreezes(h: Harness) -> None:
+    """F7-1: con el umbral global lejos, una categoria sobre su cuota baja sola y `over_quota` deja de congelarla."""
+    prefix = f"s16q-{uuid.uuid4().hex[:6]}-"
+    await h.x(
+        "INSERT INTO lastfm_artist_cache (artist_key, artist_name, normalizer_version, last_used_at) "
+        "SELECT CAST(:p AS text) || g, 'X', 1, CAST(:old AS timestamptz) + make_interval(secs => g) FROM generate_series(1, 20) g",
+        p=prefix,
+        old=OLD,
+    )
+    await h.x(
+        "INSERT INTO lastfm_similar_artist (artist_key, similar_key, similar_name, match) "
+        "SELECT CAST(:p AS text) || a, 's' || s, 'Similar', 0.5 FROM generate_series(1, 20) a, generate_series(1, 40) s",
+        p=prefix,
+    )
+    try:
+        measured = (await PostgresCacheUsageStore(h.worker).measure())["graph"]
+        mine = measured - (await graph_bytes_without(h, prefix))
+        # La cuota queda bajo lo medido: congelada. Bajar al 90 % libera menos de lo que sembre, asi que solo caen
+        # mis filas (las mas antiguas) y no las cachés que otras pruebas dejan.
+        quota = measured - mine // 2
+        assert mine > 0 and measured - int(quota * QUOTA_EVICTION_TARGET) < mine
+        store = PostgresCacheUsageStore(
+            h.worker,
+            eviction_threshold_bytes=10**12,
+            quota_bytes=10**12,
+            category_quotas={"graph": quota, "charts": 10**12},
+        )
+        await store.measure()
+        assert await store.over_quota("graph")
+
+        result = await store.run_pass()
+
+        assert result.evicted_rows.get("artist_cache", 0) >= 1
+        assert result.by_category["graph"] <= int(quota * QUOTA_EVICTION_TARGET)
+        assert not await store.over_quota("graph")
+    finally:
+        await h.x("DELETE FROM lastfm_artist_cache WHERE artist_key LIKE :p", p=f"{prefix}%")
+        await h.x("DELETE FROM lastfm_cache_usage")
+
+
+async def graph_bytes_without(h: Harness, prefix: str) -> int:
+    """Lo medido en `graph` sin las filas sembradas: se mide dentro de una transaccion que se deshace."""
+    store = PostgresCacheUsageStore(h.worker)
+    async with h.worker.connect() as connection:
+        await connection.execute(
+            text("DELETE FROM lastfm_artist_cache WHERE artist_key LIKE :p"), {"p": f"{prefix}%"}
+        )
+        sizes = category_totals(await store.measure_sources(connection))
+        await connection.rollback()
+    return sizes["graph"]

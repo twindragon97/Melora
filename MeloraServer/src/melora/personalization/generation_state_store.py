@@ -64,7 +64,7 @@ _BOOTSTRAP_MISSING = text(
 )
 _RECORD_TURN = text(
     "UPDATE mix_generation_state SET last_turn_at = now(), last_outcome = :outcome, "
-    "cycle_turns = CASE WHEN :demand_after = 'none' THEN 0 "
+    "cycle_turns = CASE WHEN :demand_after = 'none' OR :reset_cycle THEN 0 "
     "WHEN :counts_toward_cycle THEN cycle_turns + 1 ELSE cycle_turns END, "
     "not_before = :next_not_before, demand = :demand_after, needs_tag_fill = :needs_tag_fill "
     "WHERE user_id = :user_id"
@@ -141,8 +141,13 @@ class PostgresGenerationStateStore:
         next_not_before: datetime | None,
         demand_after: str,
         needs_tag_fill: bool,
+        reset_cycle: bool = False,
     ) -> None:
-        """Anota el fin de un turno (DM-63: `awaiting_duration` no cuenta para el ciclo). Demanda `none` reinicia el ciclo."""
+        """Anota el fin de un turno (DM-63: `awaiting_duration` no cuenta para el ciclo).
+
+        Demanda `none` reinicia el ciclo; `reset_cycle` lo reinicia con la demanda viva (el reintento tras
+        `MIX_RETRY_AFTER` empieza un ciclo nuevo, con sus seis turnos de relleno).
+        """
         async with self._engine.begin() as connection:
             await connection.execute(
                 _RECORD_TURN,
@@ -153,6 +158,7 @@ class PostgresGenerationStateStore:
                     "next_not_before": next_not_before,
                     "demand_after": demand_after,
                     "needs_tag_fill": needs_tag_fill,
+                    "reset_cycle": reset_cycle,
                 },
             )
 

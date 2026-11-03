@@ -21,6 +21,8 @@ QUOTA_BYTES = 50 * MEGABYTE
 #: ADR-0014 §3.1: cuota de cada categoría compartida; el perfil (15 MB entre n usuarios) no se congela.
 GRAPH_QUOTA_BYTES = 20 * MEGABYTE
 CHARTS_QUOTA_BYTES = 5 * MEGABYTE
+#: Histéresis: una categoría sobre su cuota se desaloja hasta esta fracción, para no rebotar en el borde.
+QUOTA_EVICTION_TARGET = 0.9
 
 # Fuentes privadas (nunca se desalojan).
 SOURCE_LOVED_SIGNALS = "loved_signals"
@@ -120,4 +122,30 @@ def plan_eviction(
         if take > 0:
             steps.append(EvictionStep(source, take))
             remaining -= take
+    return tuple(steps)
+
+
+def plan_quota_eviction(
+    source_bytes: Mapping[str, int],
+    category_quotas: Mapping[str, int] = CATEGORY_QUOTA_BYTES,
+) -> tuple[EvictionStep, ...]:
+    """Desalojo por categoría: la que pasa de su cuota baja hasta `QUOTA_EVICTION_TARGET` de ella.
+
+    Sin esto una categoría congelada por su cuota nunca se vacía: el umbral global (40 MB) no se alcanza con
+    20 + 5 MB, nadie más borra esas tablas y la generación se queda esperando datos que no se piden. Dentro de
+    cada categoría se respeta `EVICTION_ORDER`. Lo privado no está en ninguna categoría con cuota.
+    """
+    steps: list[EvictionStep] = []
+    for category, quota in category_quotas.items():
+        members = [s for s in EVICTION_ORDER if CATEGORY_OF_SOURCE[s] == category]
+        remaining = sum(source_bytes.get(s, 0) for s in members) - int(quota * QUOTA_EVICTION_TARGET)
+        if sum(source_bytes.get(s, 0) for s in members) < quota:
+            continue
+        for source in members:
+            if remaining <= 0:
+                break
+            take = min(remaining, source_bytes.get(source, 0))
+            if take > 0:
+                steps.append(EvictionStep(source, take))
+                remaining -= take
     return tuple(steps)
