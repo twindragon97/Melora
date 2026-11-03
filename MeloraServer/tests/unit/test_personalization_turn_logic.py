@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import uuid
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -37,6 +38,7 @@ def mix(kind: str, slot: int, n: int) -> PlannedMix:
     return PlannedMix((kind, slot), tuple(key(offset + i) for i in range(n)))
 
 
+NOW = datetime(2026, 11, 2, 12, 0, tzinfo=UTC)
 DAILY1 = (DAILY, 1)
 DISC = (DISCOVERY, 0)
 DEEP = (DEEP_CUTS, 0)
@@ -85,15 +87,28 @@ def test_assemble_skips_candidates_without_track_id():
 )
 def test_publish_operation_table(progress, demand, n_tracks, op):
     planned = [PlannedMix(DAILY1, ())]
-    actions = publish_actions(planned, {DAILY1: ids(n_tracks)}, {DAILY1: progress}, demand)
+    actions = publish_actions(planned, {DAILY1: ids(n_tracks)}, {DAILY1: progress}, demand, NOW)
     assert [a.op for a in actions] == ([op] if op else [])
     if op:
         assert actions[0].track_ids == ids(n_tracks)
 
 
 def test_publish_missing_progress_row_is_initial():
-    actions = publish_actions([PlannedMix(DAILY1, ())], {DAILY1: ids(12)}, {}, "initial")
+    actions = publish_actions([PlannedMix(DAILY1, ())], {DAILY1: ids(12)}, {}, "initial", NOW)
     assert actions[0].op == OP_INITIAL
+
+
+def test_regeneration_only_for_due_mixes_and_the_rest_fill_at_the_end():
+    """H2: con tres mixes vencidos, el ya regenerado (plazo en el futuro) crece por el final y los otros dos se regeneran."""
+    planned = [PlannedMix((DAILY, slot), ()) for slot in (1, 2, 3)]
+    tracks = {mix.ref: ids(12) for mix in planned}
+    progress = {
+        (DAILY, 1): MixProgress(True, 12, NOW + timedelta(hours=24)),  # regenerado en un turno anterior
+        (DAILY, 2): MixProgress(True, 25, NOW - timedelta(minutes=1)),
+        (DAILY, 3): MixProgress(True, 25, NOW),
+    }
+    actions = publish_actions(planned, tracks, progress, "regeneration", NOW)
+    assert [(a.ref[1], a.op) for a in actions] == [(1, OP_APPEND), (2, OP_REGENERATION), (3, OP_REGENERATION)]
 
 
 # --- bucle de resolución --------------------------------------------------------------------------------------
@@ -140,7 +155,7 @@ def end(planned, tracks, progress, durations, decided, demand="initial", **kwarg
         "tag_fill_requested": False,
     }
     options.update(kwargs)
-    return decide_turn_end(planned, tracks, progress, durations, decided, demand, **options)
+    return decide_turn_end(planned, tracks, progress, durations, decided, demand, NOW, **options)
 
 
 def test_dm63_awaiting_duration_when_nothing_resolved_and_all_pending_unqueried():

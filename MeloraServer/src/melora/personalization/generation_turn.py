@@ -11,8 +11,8 @@ conocidas del perfil (`signal_names`, de `personalization_signal`: `top_track`, 
 son pistas del catálogo y casi siempre llegan ya con `track_id` por R2, así que no necesitan nombre. Un candidato
 sin nombre no se resuelve: cuenta como decidido en el turno.
 
-Guarda cambiada (decisión propia): el publicador devuelve `published=False` con `mix_id=None` cuando el vínculo de
-Last.fm ya no casa (o el mix ya no existe). Ante eso el turno deja de publicar, no llama a `remove_surplus_daily` y
+Guarda cambiada (decisión propia): el publicador devuelve `link_lost=True` cuando el vínculo de
+Last.fm ya no casa (un mix borrado no lo activa, H6). Ante eso el turno deja de publicar, no llama a `remove_surplus_daily` y
 registra `no_candidates` sin contar para el ciclo y con la demanda intacta, nunca `published`.
 
 Fallo a mitad de turno (decisión propia): `record_turn` va en un `finally`; si el turno lanzó, anota
@@ -22,6 +22,7 @@ relanza para que el bucle del worker la registre. Sin nombres de usuario de Last
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import uuid
 from collections.abc import Awaitable, Callable, Mapping
@@ -55,8 +56,12 @@ from melora.personalization.turn_logic import (
     track_id_of,
 )
 from melora.personalization.turn_queue import candidate_queue
+from melora.personalization.ytm_budget_store import YTM_BACKGROUND_MIN_INTERVAL_SECONDS
 
 logger = logging.getLogger(__name__)
+
+#: Esperas por candidato al espaciado antes de dar el presupuesto por agotado (otro worker puede ganar la reserva).
+MAX_SPACING_WAITS = 5
 
 
 class Resolver(Protocol):
@@ -173,7 +178,9 @@ class GenerationTurnRunner:
         tag_store=None,
         recommendation_store=None,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+        sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
     ) -> None:
+        self._sleep = sleep
         self._tag_store = tag_store
         self._recommendation_store = recommendation_store
         self._state_store = state_store
@@ -239,14 +246,14 @@ class GenerationTurnRunner:
         resolved, stop = await self._resolve_queue(inputs.queue, durations, decided, inputs.names)
 
         tracks_by_mix = assemble_mix_tracks(planned, memory, catalog, resolved)
-        actions = publish_actions(planned, tracks_by_mix, snapshot.progress, state.demand)
+        now = self._clock()
+        actions = publish_actions(planned, tracks_by_mix, snapshot.progress, state.demand, now)
         link_held, published_daily = await self._publish(guard, actions)
         if not link_held:
             logger.warning("generation turn aborted: link changed user=%s", user_id)
             return TurnEnd(OUTCOME_NO_CANDIDATES, False, state.demand, state.needs_tag_fill, None, ())
         if published_daily:
-            await self._renew_quick_picks(guard, inputs, resolved, actions)
-            await self._renew_because(guard, inputs)
+            await self._renew_recommendations(guard, inputs, resolved, actions)
         end = decide_turn_end(
             planned,
             tracks_by_mix,
@@ -254,6 +261,7 @@ class GenerationTurnRunner:
             durations,
             decided,
             state.demand,
+            now,
             resolved_this_turn=len(resolved),
             stop=stop,
             cycle_turns_before=state.cycle_turns,
@@ -284,9 +292,8 @@ class GenerationTurnRunner:
                 return resolved, should_stop(last_kind, len(attempted), queue_exhausted=True)
             attempted.add(target.key)
             artist_name, title = names[target.key]
-            outcome = await self._resolve(
-                MixCandidate(target.key, artist_name, title, target.duration_s),
-                jitter_fraction=self._jitter(),
+            outcome = await self._resolve_waiting_for_spacing(
+                MixCandidate(target.key, artist_name, title, target.duration_s)
             )
             last_kind = outcome.kind
             if outcome.kind is CandidateOutcomeKind.RESOLVED and outcome.track_id is not None:
@@ -297,6 +304,35 @@ class GenerationTurnRunner:
             stop = should_stop(last_kind, len(attempted))
             if stop is not None:
                 return resolved, stop
+
+    async def _resolve_waiting_for_spacing(self, candidate: MixCandidate) -> CandidateOutcome:
+        """Resuelve un candidato esperando dentro del turno el espaciado mínimo entre reservas (H1).
+
+        La espera es lo que el servidor dice que falta, con tope en el propio intervalo. Si tras varias esperas
+        otro worker sigue ganando la reserva, se trata como presupuesto agotado para no quedar atado al turno.
+        """
+        for attempt in range(MAX_SPACING_WAITS + 1):
+            outcome = await self._resolve(candidate, jitter_fraction=self._jitter())
+            if outcome.kind is not CandidateOutcomeKind.SPACING:
+                return outcome
+            if attempt < MAX_SPACING_WAITS:
+                await self._sleep(min(outcome.wait_seconds, YTM_BACKGROUND_MIN_INTERVAL_SECONDS))
+        return CandidateOutcome(CandidateOutcomeKind.NO_BUDGET)
+
+    async def _renew_recommendations(
+        self,
+        guard: LinkGuard,
+        inputs: TurnInputs,
+        resolved: Mapping[TrackKey, uuid.UUID],
+        actions: tuple[PublishAction, ...],
+    ) -> None:
+        """Quick picks y Because tras publicar un Daily. La publicación ya está confirmada: si esto falla, el turno
+        sigue y registra lo publicado (H7); la excepción queda en el log con su tipo, nunca con su mensaje."""
+        try:
+            await self._renew_quick_picks(guard, inputs, resolved, actions)
+            await self._renew_because(guard, inputs)
+        except Exception as error:  # noqa: BLE001 - no se deshace lo publicado
+            logger.error("generation turn: recommendations renewal failed (%s)", type(error).__name__)
 
     async def _renew_quick_picks(
         self,
@@ -350,7 +386,8 @@ class GenerationTurnRunner:
     async def _publish(self, guard: LinkGuard, actions: tuple[PublishAction, ...]) -> tuple[bool, bool]:
         """Publica en orden. Devuelve `(guarda_vigente, publicó_algún_daily)`.
 
-        La primera es `False` en cuanto una operación no deja rastro (guarda cambiada), y entonces no se sigue.
+        La primera es `False` en cuanto el vínculo ya no casa (guarda cambiada), y entonces no se sigue. Un mix que
+        ya no existe (borrado entre la lectura y la publicación) no es eso: se salta y se sigue con los demás.
         """
         published_daily = False
         for action in actions:
@@ -364,7 +401,7 @@ class GenerationTurnRunner:
                 )
             else:
                 result = await self._publisher.append(guard, action.ref, action.track_ids)
-            if not result.published and result.mix_id is None:
+            if result.link_lost:
                 return False, published_daily
             published_daily = published_daily or (result.published and action.ref[0] == DAILY)
         return True, published_daily

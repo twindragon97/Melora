@@ -16,6 +16,7 @@ from melora.personalization.candidate_resolver import (
     MixCandidate,
     resolve_candidate,
 )
+from melora.personalization.ytm_budget_store import ReserveResult, ReserveStatus
 from melora.providers.errors import ProviderError, RateLimited
 
 KEY = ("artista", "titulo")
@@ -26,11 +27,11 @@ CHOSEN = SimpleNamespace(candidate=SimpleNamespace(video_id="vid"), band=Band.HI
 
 
 class _Budget:
-    def __init__(self, reserve: bool = True) -> None:
+    def __init__(self, reserve: ReserveResult = ReserveResult(ReserveStatus.GRANTED)) -> None:
         self.reserve = reserve
         self.calls: list[str] = []
 
-    async def try_reserve(self) -> bool:
+    async def try_reserve(self) -> ReserveResult:
         self.calls.append("reserve")
         return self.reserve
 
@@ -97,6 +98,7 @@ class _Scenario:
         self.plan_error: Exception | None = None
         self.prepare_error: Exception | None = None
         self.rank_calls = 0
+        self.candidate = CANDIDATE
         self.materialized_on: list[object] = []
 
     async def run(self, monkeypatch: pytest.MonkeyPatch):
@@ -123,7 +125,7 @@ class _Scenario:
         monkeypatch.setattr(module, "prepare_materialization_plan", prepare)
         monkeypatch.setattr(module, "materialize_planned_in_background", materialize)
         return await resolve_candidate(
-            CANDIDATE,
+            self.candidate,
             engine=self.engine,  # type: ignore[arg-type]
             provider=self.provider,  # type: ignore[arg-type]
             settings=object(),  # type: ignore[arg-type]
@@ -136,12 +138,34 @@ class _Scenario:
 
 async def test_sin_reserva_no_hay_red_ni_memoria(monkeypatch: pytest.MonkeyPatch) -> None:
     scenario = _Scenario()
-    scenario.budget = _Budget(reserve=False)
+    scenario.budget = _Budget(reserve=ReserveResult(ReserveStatus.DENIED))
     result = await scenario.run(monkeypatch)
     assert result.kind is CandidateOutcomeKind.NO_BUDGET
     assert scenario.rank_calls == 0 and scenario.provider.calls == 0
     assert scenario.memory_log == []
     assert scenario.budget.calls == ["reserve"]
+
+
+async def test_espaciado_devuelve_los_segundos_que_faltan_sin_red_ni_memoria(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    scenario = _Scenario()
+    scenario.budget = _Budget(reserve=ReserveResult(ReserveStatus.SPACING, 3.5))
+    result = await scenario.run(monkeypatch)
+    assert result.kind is CandidateOutcomeKind.SPACING and result.wait_seconds == 3.5
+    assert scenario.rank_calls == 0 and scenario.memory_log == []
+
+
+async def test_metadatos_insuficientes_se_comprueban_antes_de_reservar(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    scenario = _Scenario()
+    scenario.candidate = MixCandidate(key=KEY, artist_name="Artista", title="  ", duration_s=200)
+    result = await scenario.run(monkeypatch)
+    assert result.kind is CandidateOutcomeKind.REJECTED
+    assert scenario.budget.calls == []  # ni reserva ni racha
+    assert scenario.memory_log == [("rejected", KEY)]
+    assert scenario.rank_calls == 0
 
 
 async def test_alta_materializa_y_escribe_resolved_en_la_misma_conexion(

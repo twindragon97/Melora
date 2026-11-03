@@ -80,9 +80,13 @@ class PublishResult:
     mix_id: uuid.UUID | None = None
     #: Pistas de la generación vigente tras la operación.
     item_count: int = 0
+    #: `True`: el vínculo de Last.fm ya no casa con el del turno. Es lo único que obliga al turno a abortar;
+    #: un mix que ya no existe (`mix_id is None` sin esto) se salta.
+    link_lost: bool = False
 
 
 _NOT_PUBLISHED = PublishResult(False)
+_LINK_LOST = PublishResult(False, link_lost=True)
 
 
 def _distinct_in_order(track_ids: Iterable[uuid.UUID]) -> list[uuid.UUID]:
@@ -106,7 +110,7 @@ class PostgresMixPublisherStore:
             return _NOT_PUBLISHED
         async with self._engine.begin() as connection:
             if not await self._link_holds(connection, guard):
-                return _NOT_PUBLISHED
+                return _LINK_LOST
             existing = await self._lock_mix(connection, guard, ref)
             if existing is not None:
                 return PublishResult(False, existing[0], await self._count(connection, *existing))
@@ -135,7 +139,7 @@ class PostgresMixPublisherStore:
         """Llenado: añade al final de la vigente lo que falte hasta 25. No toca `generated_at` (DM-45)."""
         async with self._engine.begin() as connection:
             if not await self._link_holds(connection, guard):
-                return _NOT_PUBLISHED
+                return _LINK_LOST
             existing = await self._lock_mix(connection, guard, ref)
             if existing is None:
                 return _NOT_PUBLISHED
@@ -164,7 +168,7 @@ class PostgresMixPublisherStore:
         tracks = _distinct_in_order(track_ids)[:MIX_TARGET_ITEMS]
         async with self._engine.begin() as connection:
             if not await self._link_holds(connection, guard):
-                return _NOT_PUBLISHED
+                return _LINK_LOST
             existing = await self._lock_mix(connection, guard, ref)
             if existing is None:
                 return _NOT_PUBLISHED

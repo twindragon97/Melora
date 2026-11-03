@@ -10,7 +10,7 @@ from __future__ import annotations
 import uuid
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import datetime, timedelta
 from enum import StrEnum
 
 from melora.personalization.batch_plan import DAILY, DISCOVERY, MixRef, PlannedMix
@@ -129,6 +129,7 @@ def publish_actions(
     tracks_by_mix: Mapping[MixRef, tuple[uuid.UUID, ...]],
     progress: Mapping[MixRef, MixProgress],
     demand: str,
+    now: datetime,
 ) -> tuple[PublishAction, ...]:
     """La operación del publicador que toca a cada mix; los que no escriben no aparecen.
 
@@ -136,8 +137,10 @@ def publish_actions(
     - sin fila (`published=False`) -> `initial`, que exige `MIX_MIN_ITEMS` o más. Eso incluye un Daily con
       `slot` nuevo en mitad de una regeneración;
     - con fila y demanda `initial` o `filling` -> `append` (propio: con al menos una pista que llevar);
-    - con fila y demanda `regeneration` -> `regeneration`, que exige `MIX_MIN_ITEMS` o más; si no las tiene
-      se conserva lo anterior;
+    - con fila y demanda `regeneration` -> `regeneration` si el mix está vencido (`due_at <= now`, o sin plazo
+      conocido), que exige `MIX_MIN_ITEMS` o más; si no las tiene se conserva lo anterior. Un mix que ya no está
+      vencido es uno que este ciclo ya regeneró (la regeneración le pone un plazo nuevo): se llena por el final
+      (`append`, H2) en vez de publicar otra generación en cada turno;
     - demanda `none` no escribe nada (propio).
     """
     if demand == DEMAND_NONE:
@@ -149,10 +152,10 @@ def publish_actions(
         if state is None or not state.published:
             if len(track_ids) >= MIX_MIN_ITEMS:
                 actions.append(PublishAction(mix.ref, OP_INITIAL, track_ids))
-        elif demand == DEMAND_REGENERATION:
+        elif demand == DEMAND_REGENERATION and (state.due_at is None or state.due_at <= now):
             if len(track_ids) >= MIX_MIN_ITEMS:
                 actions.append(PublishAction(mix.ref, OP_REGENERATION, track_ids))
-        elif demand in (DEMAND_INITIAL, DEMAND_FILLING) and track_ids:
+        elif demand in (DEMAND_INITIAL, DEMAND_FILLING, DEMAND_REGENERATION) and track_ids:
             actions.append(PublishAction(mix.ref, OP_APPEND, track_ids))
     return tuple(actions)
 
@@ -205,6 +208,7 @@ def decide_turn_end(
     durations: Mapping[TrackKey, DurationState],
     decided: Collection[TrackKey],
     demand: str,
+    now: datetime,
     *,
     resolved_this_turn: int,
     stop: TurnStop | None,
@@ -224,7 +228,7 @@ def decide_turn_end(
     `awaiting_duration` > `no_candidates`. Con DM-63 exacto, `counts_toward_cycle` es falso si y sólo si en el
     turno no se resolvió nada y todo lo que queda sin decidir es `Unqueried`, aunque otra vía haya publicado.
     """
-    actions = publish_actions(planned, tracks_by_mix, progress, demand)
+    actions = publish_actions(planned, tracks_by_mix, progress, demand, now)
     awaiting = _is_awaiting_duration(planned, tracks_by_mix, durations, decided, resolved_this_turn)
     cycle_after = cycle_turns_before + (0 if awaiting else 1)
     regenerating_expired = demand == DEMAND_REGENERATION and cycle_after >= REGEN_FILL_MAX_TURNS

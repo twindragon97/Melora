@@ -255,7 +255,7 @@ async def test_known_track_named_only_by_user_signals_is_resolved(monkeypatch: p
 
 async def test_changed_guard_does_not_record_published_nor_keep_publishing(monkeypatch: pytest.MonkeyPatch) -> None:
     runner, state, publisher, _ = build(
-        monkeypatch, keys=keys_of("a", 12), in_catalog=12, publish_result=PublishResult(False)
+        monkeypatch, keys=keys_of("a", 12), in_catalog=12, publish_result=PublishResult(False, link_lost=True)
     )
 
     await runner.run_once()
@@ -264,3 +264,128 @@ async def test_changed_guard_does_not_record_published_nor_keep_publishing(monke
     assert outcome != "published" and kwargs["counts_toward_cycle"] is False
     assert kwargs["demand_after"] == DEMAND_INITIAL
     assert [call[0] for call in publisher.calls] == ["initial"]  # ni `remove_surplus_daily`
+
+
+async def test_deleted_mix_is_not_taken_for_a_changed_link(monkeypatch: pytest.MonkeyPatch) -> None:
+    """H6: `published=False` sin `mix_id` y sin `link_lost` es un mix borrado; el turno sigue."""
+    runner, state, publisher, _ = build(
+        monkeypatch, keys=keys_of("a", 12), in_catalog=12, publish_result=PublishResult(False)
+    )
+
+    await runner.run_once()
+
+    assert state.recorded[0][2]["demand_after"] == DEMAND_NONE  # llegó al final del turno, no abortó
+    assert ("remove_surplus_daily", (1,)) in publisher.calls
+
+
+class FakeRecommendations:
+    async def tracks_with_audio(self, track_ids):
+        raise RuntimeError("quick picks exploded")
+
+
+async def test_failure_renewing_recommendations_after_publishing_does_not_become_provider_down(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """H7: la publicación ya está confirmada; el fallo posterior se registra y el turno cuenta lo publicado."""
+    runner, state, publisher, _ = build(monkeypatch, keys=keys_of("a", 12), in_catalog=12)
+    runner._recommendation_store = FakeRecommendations()
+
+    with caplog.at_level("ERROR"):
+        assert await runner.run_once() is True
+
+    assert [call[0] for call in publisher.calls][0] == "initial"
+    (_, outcome, kwargs), = state.recorded
+    assert outcome == "published"
+    assert kwargs["demand_after"] == DEMAND_NONE
+    assert any("RuntimeError" in record.getMessage() for record in caplog.records)
+    assert not any("quick picks exploded" in record.getMessage() for record in caplog.records)
+
+
+def spacing_then_resolved(waits: list[float], spacing_times: int):
+    """Un resolvedor que pide esperar `spacing_times` veces seguidas antes de cada resolución."""
+    pending = {"left": spacing_times}
+
+    async def resolve(candidate, *, jitter_fraction):
+        if pending["left"] > 0:
+            pending["left"] -= 1
+            return CandidateOutcome(Kind.SPACING, wait_seconds=waits[0])
+        pending["left"] = spacing_times
+        return CandidateOutcome(Kind.RESOLVED, uuid.uuid4())
+
+    return resolve
+
+
+async def test_spacing_waits_inside_the_turn_and_resolves_every_candidate(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """H1: dos resoluciones seguidas con espaciado esperan y resuelven las dos; no es `budget_exhausted`."""
+    runner, state, _, seen = build(
+        monkeypatch, keys=keys_of("a", 16), in_catalog=4, resolve=spacing_then_resolved([2.5], spacing_times=1)
+    )
+    slept: list[float] = []
+
+    async def fake_sleep(seconds: float) -> None:
+        slept.append(seconds)
+
+    runner._sleep = fake_sleep
+
+    await runner.run_once()
+
+    resolved_calls = [candidate for candidate in seen]
+    assert len(resolved_calls) == 20  # 10 candidatos, cada uno pedido dos veces
+    assert slept == [2.5] * 10
+    assert state.recorded[0][1] == "published"
+
+
+async def test_spacing_wait_is_capped_at_the_minimum_interval(monkeypatch: pytest.MonkeyPatch) -> None:
+    runner, _, _, _ = build(
+        monkeypatch, keys=keys_of("a", 16), resolve=spacing_then_resolved([999.0], spacing_times=1)
+    )
+    slept: list[float] = []
+
+    async def fake_sleep(seconds: float) -> None:
+        slept.append(seconds)
+
+    runner._sleep = fake_sleep
+
+    await runner.run_once()
+
+    assert slept and set(slept) == {float(generation_turn.YTM_BACKGROUND_MIN_INTERVAL_SECONDS)}
+
+
+async def test_spacing_that_never_clears_ends_as_budget_exhausted(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def always_spacing(candidate, *, jitter_fraction):
+        return CandidateOutcome(Kind.SPACING, wait_seconds=1.0)
+
+    runner, state, _, seen = build(monkeypatch, keys=keys_of("a", 16), resolve=always_spacing)
+    slept: list[float] = []
+
+    async def fake_sleep(seconds: float) -> None:
+        slept.append(seconds)
+
+    runner._sleep = fake_sleep
+
+    await runner.run_once()
+
+    assert len(seen) == generation_turn.MAX_SPACING_WAITS + 1
+    assert len(slept) == generation_turn.MAX_SPACING_WAITS
+    assert state.recorded[0][1] == "budget_exhausted"
+
+
+async def test_no_budget_stops_without_waiting(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Sin ficha o con disyuntor (`NO_BUDGET`) el turno para y no duerme."""
+    async def no_budget(candidate, *, jitter_fraction):
+        return CandidateOutcome(Kind.NO_BUDGET)
+
+    runner, state, _, seen = build(monkeypatch, keys=keys_of("a", 16), resolve=no_budget)
+    slept: list[float] = []
+
+    async def fake_sleep(seconds: float) -> None:
+        slept.append(seconds)
+
+    runner._sleep = fake_sleep
+
+    await runner.run_once()
+
+    assert len(seen) == 1 and slept == []
+    assert state.recorded[0][1] == "budget_exhausted"

@@ -32,7 +32,7 @@ from melora.matching.settings import MatchingSettings
 from melora.media.artwork_store import ArtworkStore
 from melora.personalization.candidate_memory_store import PostgresCandidateMemoryStore
 from melora.personalization.profile import TrackKey
-from melora.personalization.ytm_budget_store import PostgresYtmBudgetStore
+from melora.personalization.ytm_budget_store import PostgresYtmBudgetStore, ReserveStatus
 from melora.providers.catalog import MusicCatalogProvider
 from melora.providers.errors import ProviderError, RateLimited
 
@@ -54,6 +54,8 @@ class CandidateOutcomeKind(StrEnum):
     TRANSIENT = "transient"
     RATE_LIMITED = "rate_limited"
     NO_BUDGET = "no_budget"
+    #: No se llamó al proveedor: falta el espaciado mínimo entre reservas. Quien llama espera y reintenta.
+    SPACING = "spacing"
 
 
 @dataclass(frozen=True, slots=True)
@@ -70,6 +72,8 @@ class MixCandidate:
 class CandidateOutcome:
     kind: CandidateOutcomeKind
     track_id: uuid.UUID | None = None
+    #: Sólo con `SPACING`.
+    wait_seconds: float = 0.0
 
 
 async def resolve_candidate(
@@ -85,7 +89,9 @@ async def resolve_candidate(
 ) -> CandidateOutcome:
     """Resuelve un candidato. Tabla del paso 6:
 
-    - sin reserva (`try_reserve` False): `NO_BUDGET`, sin red ni memoria;
+    - metadatos insuficientes: memoria `rejected` antes de reservar (H9);
+    - reserva denegada (sin ficha, disyuntor): `NO_BUDGET`, sin red ni memoria;
+    - reserva retenida sólo por el espaciado: `SPACING` con los segundos que faltan, sin red ni memoria;
     - confianza alta: materializa (actor de sistema) y escribe `resolved` en **la misma
       transacción: `RESOLVED` con `track_id`;
     - media o baja (cualquier otro estado con ranking, o metadatos insuficientes): sin catálogo,
@@ -103,12 +109,20 @@ async def resolve_candidate(
 
     Sin nombres en los logs.
     """
-    if not await budget_store.try_reserve():
-        return CandidateOutcome(CandidateOutcomeKind.NO_BUDGET)
-
     target = MatchTarget(
         title=candidate.title, artists=(candidate.artist_name,), duration_s=candidate.duration_s
     )
+    if not target.has_enough_metadata:
+        # Sin llamada al proveedor no hay nada que cobrar ni racha que tocar.
+        await memory_store.remember_rejected(candidate.key)
+        return CandidateOutcome(CandidateOutcomeKind.REJECTED)
+
+    reservation = await budget_store.try_reserve()
+    if reservation.status is ReserveStatus.SPACING:
+        return CandidateOutcome(CandidateOutcomeKind.SPACING, wait_seconds=reservation.wait_seconds)
+    if not reservation.granted:
+        return CandidateOutcome(CandidateOutcomeKind.NO_BUDGET)
+
     outcome = await rank_candidates(target, provider, settings)
 
     if not isinstance(outcome, Ranking):

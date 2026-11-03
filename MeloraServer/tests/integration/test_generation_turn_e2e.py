@@ -242,6 +242,51 @@ async def test_los_turnos_posteriores_llenan_al_final_sin_tocar_generated_at(e: 
         assert after[mix_id][1][: len(before[mix_id][1])] == before[mix_id][1]
 
 
+async def test_regeneracion_publica_una_vez_y_despues_llena_por_el_final(e: E) -> None:  # noqa: F811
+    """H2: un mix vencido se regenera en un turno con 12 o más y en los siguientes crece por el final, con la misma
+    generación y el mismo `generated_at`, sin publicar `N+2`."""
+    guard = await _seed_user(e)
+    runner = _runner(e, _Provider())
+    await _until_mix(e, runner, guard)
+    for _ in range(6):
+        if (await _state(e, guard))["demand"] == "none":
+            break
+        await e.x(_DUE_NOW, u=guard.user_id)
+        assert await runner.run_once() is True
+    assert (await _state(e, guard))["demand"] == "none"
+    first_generation = {m["id"]: m["current_generation"] for m in await _mixes(e, guard)}
+
+    await e.x("UPDATE mix SET next_due_at = now() - interval '1 minute' WHERE user_id = :u", u=guard.user_id)
+    await e.x(
+        "UPDATE mix_generation_state SET demand = 'regeneration', cycle_turns = 0, "
+        "not_before = now() - interval '1 minute' WHERE user_id = :u",
+        u=guard.user_id,
+    )
+    assert await runner.run_once() is True
+    regenerated = {
+        m["id"]: (m["generated_at"], await _items(e, m))
+        for m in await _mixes(e, guard)
+        if m["current_generation"] == first_generation[m["id"]] + 1
+    }
+    assert regenerated, "ningún mix vencido se regeneró en el primer turno"
+    # Con este sembrado la regeneración se completa en un turno y la demanda se agota. Un ciclo que sigue pendiente
+    # (mixes sin llenar del todo) deja la demanda en `regeneration`; se reproduce poniéndola así.
+    for _ in range(2):
+        await e.x(
+            "UPDATE mix_generation_state SET demand = 'regeneration', "
+            "not_before = now() - interval '1 minute' WHERE user_id = :u",
+            u=guard.user_id,
+        )
+        assert await runner.run_once() is True
+
+    for mix in await _mixes(e, guard):
+        if mix["id"] in regenerated:
+            generated_at, items = regenerated[mix["id"]]
+            assert mix["current_generation"] == first_generation[mix["id"]] + 1, "se publicó N+2"
+            assert mix["generated_at"] == generated_at
+            assert (await _items(e, mix))[: len(items)] == items
+
+
 async def test_todo_sin_duracion_registra_awaiting_y_no_cuenta_ni_gasta(e: E) -> None:  # noqa: F811
     guard = await _seed_user(e, durations=False)
     provider = _Provider()

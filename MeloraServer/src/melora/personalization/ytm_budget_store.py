@@ -7,6 +7,9 @@ Sin registros: nada aquí debe salir a un log.
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+from enum import StrEnum
+
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
@@ -15,6 +18,25 @@ from melora.personalization.ytm_budget import breaker_delay
 YTM_BACKGROUND_RESOLUTIONS_PER_HOUR = 120
 YTM_BACKGROUND_CAPACITY = 20
 YTM_BACKGROUND_MIN_INTERVAL_SECONDS = 5
+
+
+class ReserveStatus(StrEnum):
+    GRANTED = "granted"
+    #: Sin unidad, disyuntor abierto o fila ausente: esperar unos segundos no lo arregla.
+    DENIED = "denied"
+    #: Sólo falta que pase el espaciado mínimo: esperar `wait_seconds` y reintentar sí lo arregla.
+    SPACING = "spacing"
+
+
+@dataclass(frozen=True, slots=True)
+class ReserveResult:
+    status: ReserveStatus
+    #: Segundos que faltan según el `now()` del servidor; sólo con `SPACING`.
+    wait_seconds: float = 0.0
+
+    @property
+    def granted(self) -> bool:
+        return self.status is ReserveStatus.GRANTED
 
 # Espaciado: `refilled_at` se reescribe en cada reserva concedida, así que es la «última reserva» y la guarda
 # `refilled_at <= now() - intervalo` va en la misma sentencia (atómica, sin columna nueva). Una reserva
@@ -28,6 +50,14 @@ _RESERVE = text(
     "AND (breaker_open_until IS NULL OR breaker_open_until <= now()) "
     "AND refilled_at <= now() - make_interval(secs => :min_interval_seconds) "
     "RETURNING id"
+)
+# Sólo diagnóstico de una reserva no concedida; no escribe.
+_EXPLAIN_DENIAL = text(
+    "SELECT LEAST(:capacity, tokens + :rate_per_second * EXTRACT(EPOCH FROM (now() - refilled_at))) >= 1 AS has_token, "
+    "(breaker_open_until IS NULL OR breaker_open_until <= now()) AS breaker_closed, "
+    "GREATEST(0, CAST(:min_interval_seconds AS double precision) - EXTRACT(EPOCH FROM (now() - refilled_at))) "
+    "AS wait_seconds "
+    "FROM ytm_background_budget WHERE id = 1"
 )
 # Devuelve la racha anterior; el bloqueo de fila de este UPDATE sigue vivo hasta el final de la transacción.
 _BUMP_STREAK = text(
@@ -57,22 +87,27 @@ class PostgresYtmBudgetStore:
         self._capacity = capacity
         self._min_interval_seconds = min_interval_seconds
 
-    async def try_reserve(self) -> bool:
+    async def try_reserve(self) -> ReserveResult:
         """Cobra una unidad antes de llamar al proveedor (una llamada que falla también la consume).
 
-        `False` si no hay unidad, si el disyuntor está abierto, si no ha pasado el espaciado mínimo desde
-        la última reserva, o si la fila `id = 1` no existe (no lanza).
+        La reserva es una sola sentencia atómica. Si no se concede, una lectura posterior sólo **explica** por qué:
+        `DENIED` si no hay unidad, el disyuntor está abierto o la fila `id = 1` no existe (no lanza), y `SPACING`
+        con los segundos que faltan si lo único que impide la reserva es el espaciado mínimo.
         """
+        params = {
+            "capacity": self._capacity,
+            "rate_per_second": self._rate_per_second,
+            "min_interval_seconds": self._min_interval_seconds,
+        }
         async with self._engine.begin() as connection:
-            result = await connection.execute(
-                _RESERVE,
-                {
-                    "capacity": self._capacity,
-                    "rate_per_second": self._rate_per_second,
-                    "min_interval_seconds": self._min_interval_seconds,
-                },
-            )
-            return result.first() is not None
+            if (await connection.execute(_RESERVE, params)).first() is not None:
+                return ReserveResult(ReserveStatus.GRANTED)
+            row = (await connection.execute(_EXPLAIN_DENIAL, params)).first()
+            if row is None or not row.has_token or not row.breaker_closed:
+                return ReserveResult(ReserveStatus.DENIED)
+            # Si el espaciado ya había pasado al leer, otro worker reservó entre las dos sentencias: otro intervalo.
+            wait_seconds = float(row.wait_seconds) or float(self._min_interval_seconds)
+            return ReserveResult(ReserveStatus.SPACING, wait_seconds)
 
     async def record_rate_limited(self, jitter_fraction: float) -> None:
         """Abre el disyuntor `breaker_delay(racha, jitter)` y sube la racha. Afecta a todo el fondo."""

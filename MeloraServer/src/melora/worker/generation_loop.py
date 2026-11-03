@@ -86,6 +86,8 @@ async def run_generation_loop(
         while not stop_event.is_set():
             try:
                 did_turn = await run_turn()
+            # Sólo el tipo, sin traza (H10): el turno maneja nombres de artista y pista, y los mensajes de la base y
+            # del proveedor pueden incluirlos (parámetros de SQL, texto de búsqueda), así que no se puede garantizar.
             except Exception as error:  # noqa: BLE001 - un turno roto no tumba el bucle
                 logger.error("generation.turn_failed (%s)", type(error).__name__)
                 break
