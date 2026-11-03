@@ -68,8 +68,7 @@ _SWITCH_GENERATION = text(
 _DELETE_OLD_GENERATIONS = text("DELETE FROM mix_item WHERE mix_id = :mix_id AND generation < :oldest_kept")
 _DEFER_OVERDUE = text(
     "UPDATE mix SET next_due_at = now() + make_interval(secs => CAST(:delay_seconds AS double precision)) "
-    "WHERE user_id = :user_id AND next_due_at <= now() AND (kind, slot) IN "
-    "(SELECT * FROM unnest(CAST(:kinds AS text[]), CAST(:slots AS integer[])))"
+    "WHERE user_id = :user_id AND next_due_at <= now()"
 )
 _DELETE_SURPLUS_DAILY = text(
     "DELETE FROM mix WHERE user_id = :user_id AND kind = 'daily' AND NOT (slot = ANY(CAST(:keep AS integer[]))) "
@@ -211,27 +210,17 @@ class PostgresMixPublisherStore:
                 await self._announce(connection, guard)
             return removed
 
-    async def defer_overdue_regenerations(self, guard: LinkGuard, refs: Iterable[MixRef], delay: timedelta) -> int:
-        """Aplaza `delay` los mixes de `refs` (los que planificó el turno) que siguen vencidos sin publicarse.
+    async def defer_overdue_regenerations(self, guard: LinkGuard, delay: timedelta) -> int:
+        """Aplaza `delay` los mixes que siguen vencidos tras agotar una regeneración sin publicarlos.
 
         Sin esto `promote_due_regenerations` los vuelve a promover enseguida y el presupuesto se gasta sin fin.
-        Un mix que sí se regeneró ya tiene un plazo futuro y no se toca; uno vencido que el turno no planificó
-        tampoco: lo recogerá `promote_due_regenerations`. No cambia nada visible: sin aviso.
+        Un mix que sí se regeneró ya tiene un plazo futuro y no se toca. No cambia nada visible: sin aviso.
         """
-        refs = tuple(refs)
-        if not refs:
-            return 0
         async with self._engine.begin() as connection:
             if not await self._link_holds(connection, guard):
                 return 0
             result = await connection.execute(
-                _DEFER_OVERDUE,
-                {
-                    "user_id": guard.user_id,
-                    "delay_seconds": delay.total_seconds(),
-                    "kinds": [kind for kind, _ in refs],
-                    "slots": [slot for _, slot in refs],
-                },
+                _DEFER_OVERDUE, {"user_id": guard.user_id, "delay_seconds": delay.total_seconds()}
             )
             return result.rowcount
 

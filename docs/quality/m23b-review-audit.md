@@ -97,9 +97,15 @@ Diff: `e30504f1..b6fae2f8` (F1a-F7, N-1).
 
 | Id | Hallazgo | Decisión |
 |---|---|---|
-| O1 baja | Al agotarse una regeneración se aplazan todos los mixes vencidos, también los que no se planificaron | Arreglar: sólo los planificados en el turno |
+| O1 baja | Al agotarse una regeneración se aplazan todos los mixes vencidos, también los que no se planificaron | **Se mantiene** tras probarlo: aplazar sólo lo planificado (`937449fa`) lo bloqueó la 3.ª revisión (M-1). `planned` sale de los grupos y no de las filas de `mix`, así que un mix que el plan ya no contiene (un slot de Daily que desaparece, o un usuario sin grupos) no se aplazaba nunca y se promovía en cada vuelta del worker. Revertido; el coste del original es que un mix que vence durante una regeneración agotada espera hasta 24 h más |
 | O2 / INFO-1 | El texto de `PurgeLockTimeout` no orienta al operador | Arreglar: texto neutro |
 | O3 | El tope de tiempo del turno reutiliza `attempt_limit` | **Se mantiene**: el operador ve lo mismo («no se terminó»), anotado |
 | LOW-1 baja | Tres `INSERT ... SELECT` leen `lastfm_link` sin bloqueo y pueden dejar filas vacías de estado tras una purga | Arreglar: `FOR SHARE` del vínculo |
 
 Batería de integración completa sobre `b6fae2f8`: 2213 passed, 1 skipped, los 8 trozos con salida 0.
+
+**3.ª vuelta, sobre `937449fa`:** auditoría PASS (LOW-1 cerrado; el worker tiene el `UPDATE` de columna sobre `lastfm_link`
+que exige `FOR SHARE`, 0045). Revisión BLOQUEA por M-1, la regresión de O1 descrita arriba: O1 se revierte y quedan LOW-1 y O2.
+Observaciones aceptadas: `_ENSURE_SYNC_ROWS` bloquea en `FOR SHARE` todas las filas `linked` en cada reclamo (barato con 2-3
+usuarios; con más, crear sólo las que falten antes de bloquear); `PostgresGenerationStateStore.request_initial` sólo lo usan las
+pruebas, y el evaluador llama a la función del módulo dentro de su transacción con el vínculo bloqueado.

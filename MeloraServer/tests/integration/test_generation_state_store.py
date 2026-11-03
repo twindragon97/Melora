@@ -266,34 +266,14 @@ async def test_regeneracion_agotada_aplazada_no_se_vuelve_a_promover(e: E) -> No
     assert await store.promote_due_regenerations() == 1
     await e.x("UPDATE mix_generation_state SET demand = 'none' WHERE user_id = :u", u=guard.user_id)
 
-    assert await publisher.defer_overdue_regenerations(guard, [("daily", 1)], MIX_RETRY_AFTER) == 1
+    assert await publisher.defer_overdue_regenerations(guard, MIX_RETRY_AFTER) == 1
 
     assert await store.promote_due_regenerations() == 0
     due = await e.q("SELECT slot, next_due_at - now() AS left FROM mix WHERE user_id = :u ORDER BY slot", u=guard.user_id)
     assert timedelta(hours=23) < due[0]["left"] <= MIX_RETRY_AFTER  # el vencido
     assert timedelta(hours=4) < due[1]["left"] < timedelta(hours=6)  # el que no lo estaba, intacto
     stale = LinkGuard(guard.user_id, "otra-cuenta")
-    assert await publisher.defer_overdue_regenerations(stale, [("daily", 1)], timedelta(days=9)) == 0
-
-
-async def test_aplazar_solo_toca_los_vencidos_que_el_turno_planifico(e: E) -> None:
-    """O1: un mix vencido que el turno no planificó lo recoge `promote_due_regenerations`, no se aplaza."""
-    await only_mine(e)
-    publisher = PostgresMixPublisherStore(e.worker)
-    guard = await e.user()
-    for slot in (1, 2):
-        await e.x(
-            "INSERT INTO mix (id, user_id, kind, slot, current_generation, generated_at, is_filling, next_due_at) "
-            "VALUES (:i, :u, 'daily', :s, 1, now(), false, now() - interval '1 hour')",
-            i=uuid.uuid4(), u=guard.user_id, s=slot,
-        )
-
-    assert await publisher.defer_overdue_regenerations(guard, [("daily", 2)], MIX_RETRY_AFTER) == 1
-
-    rows = await e.q("SELECT slot, next_due_at - now() AS left FROM mix WHERE user_id = :u ORDER BY slot", u=guard.user_id)
-    assert rows[0]["left"] < timedelta(0)  # planificado no: sigue vencido
-    assert timedelta(hours=23) < rows[1]["left"] <= MIX_RETRY_AFTER
-    assert await publisher.defer_overdue_regenerations(guard, [], MIX_RETRY_AFTER) == 0
+    assert await publisher.defer_overdue_regenerations(stale, timedelta(days=9)) == 0
 
 
 async def test_bootstrap_espera_a_la_purga_y_no_crea_fila_huerfana(e: E) -> None:

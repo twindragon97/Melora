@@ -283,9 +283,8 @@ class GenerationTurnRunner:
             await self._publisher.remove_surplus_daily(guard, end.keep_daily_slots)
         if state.demand == DEMAND_REGENERATION and end.demand_after == DEMAND_NONE:
             # La regeneracion se agoto: lo que sigue vencido no llego a `MIX_MIN_ITEMS`. Sin aplazarlo se promueve
-            # de nuevo al instante. Va en el publicador (ya tiene la guarda del vinculo y el acceso a `mix`). Solo los
-            # planificados en este turno: otro vencido ajeno lo recoge `promote_due_regenerations`.
-            await self._publisher.defer_overdue_regenerations(guard, [mix.ref for mix in planned], MIX_RETRY_AFTER)
+            # de nuevo al instante. Va en el publicador (ya tiene la guarda del vinculo y el acceso a `mix`).
+            await self._publisher.defer_overdue_regenerations(guard, MIX_RETRY_AFTER)
         logger.info(
             "generation turn user=%s mixes=%d candidates=%d unnamed=%d resolved=%d outcome=%s",
             user_id, len(planned), len(keys), len(unnamed), len(resolved), end.outcome,

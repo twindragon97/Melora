@@ -1719,3 +1719,10 @@ Hallados en la revisión de M23b (`docs/quality/m23b-review-audit.md`) y dejados
   en el resto queda el tipo de la excepción. Es una decisión de privacidad del log, no un olvido: revisarla si cuesta depurar.
 - **O3:** el tope de tiempo del turno se registra como `attempt_limit`, igual que agotar los diez intentos. Si el operador
   necesita distinguirlos, hace falta un resultado nuevo y, por tanto, una migración.
+- **Slot de Daily huérfano:** si bajan los grupos y en ese turno ningún Daily es publicable, `remove_surplus_daily` no corre y el
+  slot sobrante queda, vencido, aplazándose cada 24 h. No se ve como fallo (sigue siendo un Daily válido de la generación anterior),
+  pero no se retira. Arreglo: retirar los slots que el plan ya no contiene aunque no haya nada publicable.
+- **`_ENSURE_SYNC_ROWS` bloquea todas las filas `linked`** en cada reclamo de turno; con muchos usuarios, crear sólo las que falten.
+- **Prueba inestable:** `test_events_stream.py::test_el_stream_nuevo_de_la_misma_sesion_desplaza_al_viejo_sin_503` falló una vez
+  por `TimeoutError` de asyncio en la batería completa del 2026-11-03 (trozo 2, con carga) y pasó sola tres veces seguidas y en la
+  batería anterior. Su plazo es ajustado para la máquina cargada; ampliarlo si se repite.

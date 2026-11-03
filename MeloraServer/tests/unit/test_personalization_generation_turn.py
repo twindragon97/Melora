@@ -100,9 +100,8 @@ class FakePublisher:
         self.calls.append(("remove_surplus_daily", tuple(keep_slots)))
         return ()
 
-    async def defer_overdue_regenerations(self, guard, refs, delay):
+    async def defer_overdue_regenerations(self, guard, delay):
         self.calls.append(("defer_overdue", delay))
-        self.deferred_refs = tuple(refs)
         return 0
 
 
@@ -435,10 +434,6 @@ async def test_exhausted_regeneration_defers_overdue_mixes_by_the_retry_interval
 
     assert state.recorded[0][2]["demand_after"] == DEMAND_NONE
     assert ("defer_overdue", generation_turn.MIX_RETRY_AFTER) in publisher.calls
-    # solo lo planificado por el turno, como pares (kind, slot)
-    assert publisher.deferred_refs and all(
-        isinstance(kind, str) and isinstance(slot, int) for kind, slot in publisher.deferred_refs
-    )
 
 
 async def test_initial_demand_ending_does_not_defer_anything(monkeypatch: pytest.MonkeyPatch) -> None:
