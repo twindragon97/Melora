@@ -75,6 +75,7 @@ def _merge_interleaved(
     max_tracks_per_artist: int,
     shared_with_other_mixes: Collection[TrackKey],
     max_shared: int,
+    excluded: Collection[TrackKey],
 ) -> tuple[TrackKey, ...]:
     pending = {"known": list(known), "adjacent": list(adjacent)}
     cycle = ["known"] * known_per_cycle + ["adjacent"] * adjacent_per_cycle
@@ -87,6 +88,8 @@ def _merge_interleaved(
         nonlocal shared_used
         while queue:
             track = queue.pop(0)
+            if track in excluded:
+                continue
             if track in chosen_set or per_artist.get(track[0], 0) >= max_tracks_per_artist:
                 continue
             if track in shared_with_other_mixes:
@@ -122,6 +125,7 @@ def select_daily(
     recent_tracks: Collection[TrackKey] = frozenset(),
     shared_with_other_mixes: Collection[TrackKey] = frozenset(),
     max_shared: int = DEFAULT_MAX_SHARED,
+    excluded: Collection[TrackKey] = frozenset(),
     target: int = DAILY_TARGET,
     known_share: float = DAILY_KNOWN_SHARE,
     adjacent_top_rank: int = DAILY_ADJACENT_TOP_RANK,
@@ -150,6 +154,7 @@ def select_daily(
         max_tracks_per_artist=DAILY_MAX_TRACKS_PER_ARTIST,
         shared_with_other_mixes=shared_with_other_mixes,
         max_shared=max_shared,
+        excluded=excluded,
     )
     adjacent = assemble(
         adjacent_artists,
@@ -161,6 +166,7 @@ def select_daily(
         max_tracks_per_artist=DAILY_MAX_TRACKS_PER_ARTIST,
         shared_with_other_mixes=shared_with_other_mixes,
         max_shared=max_shared,
+        excluded=excluded,
     )
 
     known_per_cycle = round(known_share * 5)
@@ -173,4 +179,5 @@ def select_daily(
         max_tracks_per_artist=DAILY_MAX_TRACKS_PER_ARTIST,
         shared_with_other_mixes=shared_with_other_mixes,
         max_shared=max_shared,
+        excluded=excluded,
     )

@@ -300,6 +300,7 @@ def _lastfm_poll_loops(
             state_store=PostgresGenerationStateStore(engine),
             profile_store=PostgresProfileStore(engine),
             snapshot_store=PostgresGenerationSnapshotStore(engine),
+            memory_store=PostgresCandidateMemoryStore(engine),
             tag_store=tag_store,
         ),
         tag_store=tag_store,

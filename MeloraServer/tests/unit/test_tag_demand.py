@@ -35,7 +35,8 @@ class State:
 def test_sin_bandera_o_sin_demanda_no_se_lee_nada_mas(state: GenerationState) -> None:
     result = asyncio.run(
         wanted_tags_for(
-            USER, state_store=State(state), profile_store=Boom(), snapshot_store=Boom(), tag_store=Boom()
+            USER, state_store=State(state), profile_store=Boom(), snapshot_store=Boom(),
+            memory_store=Boom(), tag_store=Boom()
         )
     )
     assert result == ()

@@ -25,7 +25,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import uuid
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Collection, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Protocol
@@ -120,8 +120,14 @@ async def load_snapshot(user_id: uuid.UUID, *, profile_store, snapshot_store) ->
     return profile, await snapshot_store.load(user_id, profile, use_listening_history=use_history)
 
 
-def plan_for(profile: Profile, snapshot: GenerationSnapshot) -> tuple[PlannedMix, ...]:
-    """El plan de la tanda: lo comparten el turno y la demanda de etiquetas."""
+#: Rondas como mucho al planificar descontando las claves muertas.
+MAX_PLAN_ROUNDS = 3
+
+
+def plan_for(
+    profile: Profile, snapshot: GenerationSnapshot, *, excluded: Collection[TrackKey] = frozenset()
+) -> tuple[PlannedMix, ...]:
+    """El plan de la tanda con `excluded` ya descontado (ver `settle_plan`)."""
     return plan_batch(
         profile,
         snapshot.similar,
@@ -130,7 +136,57 @@ def plan_for(profile: Profile, snapshot: GenerationSnapshot) -> tuple[PlannedMix
         recent_tracks=snapshot.recent_tracks,
         recent_artists=snapshot.recent_artists,
         published_tracks=snapshot.published_tracks,
+        excluded=excluded,
     )
+
+
+@dataclass(frozen=True, slots=True)
+class SettledPlan:
+    """El plan de la última ronda y las lecturas sobre sus claves (todas de esa misma ronda)."""
+
+    planned: tuple[PlannedMix, ...]
+    keys: list[TrackKey]
+    memory: Mapping[TrackKey, MemoryHit]
+    catalog: Mapping[TrackKey, uuid.UUID]
+    durations: Mapping[TrackKey, DurationState]
+
+
+async def settle_plan(profile: Profile, snapshot: GenerationSnapshot, memory_store) -> SettledPlan:
+    """Planifica por punto fijo descontando las claves muertas (DM-54).
+
+    La rotación de DM-54 pone delante las pistas frescas, que en una regeneración son sobre todo las que fallaron en
+    el ciclo anterior; si las muertas ocupan huecos y topes por artista, la tanda publica mixes cortos. Muerta es una
+    clave `rejected` o `no_match` en memoria, con `NoDuration`, o sin nombre buscable (y sin resolver ni estar en
+    catálogo, que entonces no necesita nombre). Lo `resolved` y lo que está en catálogo no está muerto. Como mucho
+    `MAX_PLAN_ROUNDS` rondas, o hasta que no aparezcan muertas nuevas; sólo lecturas.
+    """
+    names = names_by_key(snapshot)
+    excluded: set[TrackKey] = set()
+    for _ in range(MAX_PLAN_ROUNDS):
+        planned = plan_for(profile, snapshot, excluded=excluded)
+        keys = list(dict.fromkeys(key for mix in planned for key in mix.candidates))
+        memory = await memory_store.decided(keys)
+        catalog = await memory_store.exact_catalog_matches(keys)
+        durations: Mapping[TrackKey, DurationState] = await memory_store.durations(keys)
+        dead = {
+            key
+            for key in keys
+            if _is_dead(key, memory.get(key), key in catalog, durations.get(key), key in names)
+        }
+        if dead <= excluded:
+            break
+        excluded |= dead
+    return SettledPlan(planned, keys, memory, catalog, durations)
+
+
+def _is_dead(
+    key: TrackKey, hit: MemoryHit | None, in_catalog: bool, duration: DurationState | None, has_name: bool
+) -> bool:
+    if isinstance(duration, NoDuration):
+        return True
+    if in_catalog or (hit is not None and hit.outcome == "resolved"):
+        return False
+    return hit is not None or not has_name
 
 
 async def prepare_turn(
@@ -151,12 +207,10 @@ async def prepare_turn(
     Con `tag_fill` y un `tag_store` se añade el relleno por etiquetas (DM-57); sin ellos no se lee nada de etiquetas.
     """
     profile, snapshot = await load_snapshot(user_id, profile_store=profile_store, snapshot_store=snapshot_store)
-    planned = plan_for(profile, snapshot)
-
-    keys = list(dict.fromkeys(key for mix in planned for key in mix.candidates))
-    memory = await memory_store.decided(keys)
-    catalog = await memory_store.exact_catalog_matches(keys)
-    durations: Mapping[TrackKey, DurationState] = await memory_store.durations(keys)
+    settled = await settle_plan(profile, snapshot, memory_store)
+    planned, keys, memory, catalog, durations = (
+        settled.planned, settled.keys, settled.memory, settled.catalog, settled.durations
+    )
 
     names = names_by_key(snapshot)
     if tag_fill and tag_store is not None:

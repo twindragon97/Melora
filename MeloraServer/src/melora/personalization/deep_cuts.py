@@ -92,6 +92,7 @@ def select_deep_cuts(
     recent_tracks: Collection[TrackKey] = frozenset(),
     shared_with_other_mixes: Collection[TrackKey] = frozenset(),
     max_shared: int = DEFAULT_MAX_SHARED,
+    excluded: Collection[TrackKey] = frozenset(),
     target: int = DEFAULT_TARGET,
     rank_from: int = DEEP_CUTS_RANK_FROM,
     rank_to: int = DEEP_CUTS_RANK_TO,
@@ -110,4 +111,5 @@ def select_deep_cuts(
         max_tracks_per_artist=DEEP_CUTS_MAX_TRACKS_PER_ARTIST,
         shared_with_other_mixes=shared_with_other_mixes,
         max_shared=max_shared,
+        excluded=excluded,
     )

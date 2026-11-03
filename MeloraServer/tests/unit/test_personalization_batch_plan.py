@@ -104,3 +104,11 @@ def test_recent_tracks_go_only_to_their_own_mix():
     plan = _plan(profile, graph, top, recent_tracks=recent)
     assert plan[:3] == base[:3]
     assert plan[3].candidates != base[3].candidates
+
+
+def test_plan_batch_default_excluded_changes_nothing() -> None:
+    import inspect
+
+    from melora.personalization.batch_plan import plan_batch
+
+    assert inspect.signature(plan_batch).parameters["excluded"].default == frozenset()

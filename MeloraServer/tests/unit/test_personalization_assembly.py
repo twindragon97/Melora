@@ -110,3 +110,55 @@ def test_artist_without_queue_is_skipped() -> None:
 
 def test_everything_empty_gives_empty_list() -> None:
     assert assemble([], {}, max_tracks_per_artist=2) == ()
+
+
+def test_excluded_key_does_not_consume_artist_cap() -> None:
+    # La muerta va delante: sin saltarla gastaría uno de los 2 cupos de "a".
+    result = assemble(
+        _artists("a"),
+        {"a": _queue("a", "dead", "1", "2", "3")},
+        excluded={("a", "dead")},
+        max_tracks_per_artist=2,
+    )
+    assert result == (("a", "1"), ("a", "2"))
+
+
+def test_excluded_key_does_not_consume_target() -> None:
+    result = assemble(
+        _artists("a", "b"),
+        {"a": _queue("a", "dead", "1"), "b": _queue("b", "1", "2")},
+        excluded={("a", "dead")},
+        target=3,
+        max_tracks_per_artist=3,
+    )
+    assert result == (("a", "1"), ("b", "1"), ("b", "2"))
+
+
+def test_excluded_key_does_not_consume_max_shared() -> None:
+    result = assemble(
+        _artists("a"),
+        {"a": _queue("a", "dead", "shared", "1")},
+        excluded={("a", "dead")},
+        shared_with_other_mixes={("a", "dead"), ("a", "shared")},
+        max_shared=1,
+        max_tracks_per_artist=3,
+    )
+    assert result == (("a", "shared"), ("a", "1"))
+
+
+def test_regeneration_with_dead_fresh_tracks_reaches_target_only_with_excluded() -> None:
+    # Regeneración (DM-54): las recientes van detrás, así que las frescas muertas abren la cola de cada artista.
+    artists = _artists("a", "b")
+    dead = {("a", f"d{i}") for i in range(3)} | {("b", f"d{i}") for i in range(3)}
+    queues = {
+        artist: _queue(artist, "d0", "d1", "d2", "r1", "r2", "r3") for artist in ("a", "b")
+    }
+    recent = {(artist, title) for artist in ("a", "b") for title in ("r1", "r2", "r3")}
+    common = {"recent_tracks": recent, "target": 6, "max_tracks_per_artist": 3}
+
+    short = assemble(artists, queues, **common)
+    full = assemble(artists, queues, excluded=dead, **common)
+
+    assert len(full) == 6
+    assert not dead & set(full)
+    assert set(short) & dead

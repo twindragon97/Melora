@@ -16,7 +16,7 @@ from datetime import UTC, datetime
 from melora.catalog.normalization import NORMALIZER_VERSION
 from melora.personalization.batch_plan import DAILY, DISCOVERY
 from melora.personalization.generation_state_store import DEMAND_NONE
-from melora.personalization.generation_turn import load_snapshot, plan_for
+from melora.personalization.generation_turn import load_snapshot, settle_plan
 from melora.personalization.tag_fill import TAG_FILL_UP_TO
 from melora.personalization.turn_queue import MixProgress
 from melora.personalization.wanted_tags import wanted_tags
@@ -25,14 +25,22 @@ _NEVER_PUBLISHED = MixProgress(published=False, filled=0)
 
 
 async def wanted_tags_for(
-    user_id: uuid.UUID, *, state_store, profile_store, snapshot_store, tag_store, clock=lambda: datetime.now(UTC)
+    user_id: uuid.UUID,
+    *,
+    state_store,
+    profile_store,
+    snapshot_store,
+    memory_store,
+    tag_store,
+    clock=lambda: datetime.now(UTC),
 ) -> tuple[tuple[str, str], ...]:
     """`(tag_key, tag_name)` que faltan o vencieron en la caché compartida, en el orden de `wanted_tags`."""
     state = await state_store.read_state(user_id)
     if state.demand == DEMAND_NONE or not state.needs_tag_fill:
         return ()
     profile, snapshot = await load_snapshot(user_id, profile_store=profile_store, snapshot_store=snapshot_store)
-    planned = plan_for(profile, snapshot)
+    # Mismo plan que el turno, descontando las muertas: así la demanda ve los mismos mixes que se van a rellenar.
+    planned = (await settle_plan(profile, snapshot, memory_store)).planned
     needs_fill = {
         mix.ref
         for mix in planned

@@ -64,6 +64,7 @@ def plan_batch(
     recent_artists: Collection[str],
     published_tracks: Mapping[MixRef, Collection[TrackKey]],
     candidate_target: int = DEFAULT_CANDIDATE_TARGET,
+    excluded: Collection[TrackKey] = frozenset(),
 ) -> tuple[PlannedMix, ...]:
     groups = group_seeds(profile.seeds, similar)
     refs: list[MixRef] = [(DAILY, group.slot) for group in groups]
@@ -90,19 +91,20 @@ def plan_batch(
             candidates = select_daily(
                 profile, group, similar, daily_top_tracks,
                 recent_tracks=recent, shared_with_other_mixes=shared, max_shared=BATCH_MAX_SHARED,
-                target=candidate_target,
+                target=candidate_target, excluded=excluded,
             )
         elif kind == DISCOVERY:
             candidates = select_discovery(
                 profile, similar, daily_top_tracks, discovery_excluded,
                 recent_tracks=recent, recent_artists=recent_artists,
                 shared_with_other_mixes=shared, max_shared=BATCH_MAX_SHARED, target=candidate_target,
+                excluded_tracks=excluded,
             )
         else:
             candidates = select_deep_cuts(
                 profile, top_tracks,
                 recent_tracks=recent, shared_with_other_mixes=shared, max_shared=BATCH_MAX_SHARED,
-                target=candidate_target,
+                target=candidate_target, excluded=excluded,
             )
         assigned.update(candidates)
         planned.append(PlannedMix(ref, candidates, group_seed_keys))

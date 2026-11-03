@@ -465,3 +465,79 @@ async def test_turn_stops_at_the_time_budget_and_records_what_it_has(monkeypatch
     assert generation_turn.TURN_TIME_BUDGET <= elapsed < generation_turn.TURN_TIME_BUDGET + step
     assert len(seen) < 20
     assert state.recorded[0][1] == "attempt_limit"
+
+
+class _RoundsMemory:
+    """Memoria falsa: lo marcado como rechazado en la ronda 1 y como sin duración en la ronda 2."""
+
+    def __init__(self, rejected, no_duration) -> None:
+        self.rejected, self.no_duration, self.reads = rejected, no_duration, 0
+
+    async def decided(self, keys):
+        from melora.personalization.candidate_memory_store import MemoryHit
+
+        self.reads += 1
+        return {key: MemoryHit("rejected", None) for key in keys if key in self.rejected}
+
+    async def exact_catalog_matches(self, keys):
+        return {}
+
+    async def durations(self, keys):
+        from melora.personalization.candidate_memory import NoDuration
+
+        return {key: NoDuration() for key in keys if key in self.no_duration}
+
+
+async def test_settle_plan_repeats_until_no_new_dead_keys(monkeypatch) -> None:
+    pool = [("a", str(i)) for i in range(6)]
+    names = {key: ("A", key[1]) for key in pool}
+    seen: list[set] = []
+
+    def fake_plan(profile, snapshot, *, excluded=frozenset()):
+        seen.append(set(excluded))
+        return (PlannedMix(REF, tuple(key for key in pool if key not in excluded)[:3]),)
+
+    monkeypatch.setattr(generation_turn, "plan_for", fake_plan)
+    monkeypatch.setattr(generation_turn, "names_by_key", lambda snapshot: names)
+    # Ronda 1 planifica 0,1,2: la 0 está rechazada. Ronda 2 planifica 1,2,3: la 3 no tiene duración.
+    memory = _RoundsMemory(rejected={pool[0]}, no_duration={pool[3]})
+
+    settled = await generation_turn.settle_plan(None, None, memory)
+
+    assert seen == [set(), {pool[0]}, {pool[0], pool[3]}]
+    assert settled.keys == [pool[1], pool[2], pool[4]]
+    assert settled.planned[0].candidates == (pool[1], pool[2], pool[4])
+    assert set(settled.memory) <= set(settled.keys)
+
+
+async def test_settle_plan_stops_after_max_rounds(monkeypatch) -> None:
+    pool = [("a", str(i)) for i in range(10)]
+    calls = []
+
+    def fake_plan(profile, snapshot, *, excluded=frozenset()):
+        calls.append(len(excluded))
+        return (PlannedMix(REF, tuple(key for key in pool if key not in excluded)[:1]),)
+
+    monkeypatch.setattr(generation_turn, "plan_for", fake_plan)
+    monkeypatch.setattr(generation_turn, "names_by_key", lambda snapshot: {})
+    # Sin nombres todo candidato está muerto: cada ronda descubre uno nuevo y nunca converge.
+    await generation_turn.settle_plan(None, None, _RoundsMemory(set(), set()))
+
+    assert len(calls) == generation_turn.MAX_PLAN_ROUNDS
+
+
+async def test_settle_plan_keeps_resolved_and_catalog_keys(monkeypatch) -> None:
+    key = ("a", "1")
+
+    class Memory(_RoundsMemory):
+        async def decided(self, keys):
+            from melora.personalization.candidate_memory_store import MemoryHit
+
+            return {key: MemoryHit("resolved", uuid.uuid4())}
+
+    monkeypatch.setattr(generation_turn, "plan_for", lambda *a, excluded=frozenset(): (PlannedMix(REF, (key,)),))
+    monkeypatch.setattr(generation_turn, "names_by_key", lambda snapshot: {})
+
+    settled = await generation_turn.settle_plan(None, None, Memory(set(), set()))
+
+    assert settled.keys == [key]

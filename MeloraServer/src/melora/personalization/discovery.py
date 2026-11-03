@@ -91,6 +91,7 @@ def select_discovery(
     recent_artists: Collection[str] = frozenset(),
     shared_with_other_mixes: Collection[TrackKey] = frozenset(),
     max_shared: int = DEFAULT_MAX_SHARED,
+    excluded_tracks: Collection[TrackKey] = frozenset(),
     target: int = DISCOVERY_TARGET,
     pool_size: int = DISCOVERY_ARTIST_POOL,
     top_rank: int = DISCOVERY_TOP_RANK,
@@ -107,4 +108,5 @@ def select_discovery(
         max_tracks_per_artist=DISCOVERY_MAX_TRACKS_PER_ARTIST,
         shared_with_other_mixes=shared_with_other_mixes,
         max_shared=max_shared,
+        excluded=excluded_tracks,
     )

@@ -63,7 +63,11 @@ def assemble(
     max_tracks_per_artist: int,
     shared_with_other_mixes: Collection[TrackKey] = frozenset(),
     max_shared: int = DEFAULT_MAX_SHARED,
+    excluded: Collection[TrackKey] = frozenset(),
 ) -> tuple[TrackKey, ...]:
+    """`excluded`: claves ya muertas (rechazadas, sin coincidencia o sin duración). Se saltan sin contar contra el
+    tope por artista, `target` ni `max_shared`; si no, en una regeneración la rotación [DM-54] pone delante las
+    frescas, que son justo las que fallaron, y las muertas se comen los huecos."""
     order = _artist_order(artists, recent_artists, rotate_artists)
     pending = {key: _rotated_queue(queues.get(key, ()), recent_tracks) for key in order}
     taken_per_artist = dict.fromkeys(order, 0)
@@ -80,7 +84,7 @@ def assemble(
             queue = pending[key]
             while queue and taken_per_artist[key] < max_tracks_per_artist:
                 track = queue.pop(0)
-                if track in chosen_set:
+                if track in excluded or track in chosen_set:
                     continue
                 if track in shared_with_other_mixes:
                     if shared_used >= max_shared:
