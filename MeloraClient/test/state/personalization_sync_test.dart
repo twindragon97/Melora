@@ -98,6 +98,10 @@ void main() {
   Future<void> loadEverything() async {
     await container.read(mixesProvider.future);
     await container.read(homeRecommendationsProvider.future);
+    // Los detalles son `autoDispose`: la pantalla de un mix abierto los
+    // mantiene vivos, y aquí lo hacen estas suscripciones.
+    container.listen(mixDetailProvider('a'), (_, _) {});
+    container.listen(mixDetailProvider('b'), (_, _) {});
     await container.read(mixDetailProvider('a').future);
     await container.read(mixDetailProvider('b').future);
     repository.listCalls = 0;
@@ -177,6 +181,16 @@ void main() {
                   'scope': 'galaxy',
                   'mix_ids': <String>[],
                 }),
+              )!
+              as PersonalizationInvalidatedEvent;
+      expect(parsed.scope, PersonalizationScope.all);
+    });
+
+    test('sin scope se trata como all y no pierde el aviso', () {
+      final PersonalizationInvalidatedEvent parsed =
+          parseRealtimeEvent(
+                'personalization.invalidated',
+                _envelope(<String, Object?>{'mix_ids': <String>[]}),
               )!
               as PersonalizationInvalidatedEvent;
       expect(parsed.scope, PersonalizationScope.all);

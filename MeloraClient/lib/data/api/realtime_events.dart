@@ -272,9 +272,11 @@ RealtimeEvent? parseRealtimeEvent(String eventName, String rawData) {
         return PersonalizationInvalidatedEvent(
           // Un alcance que este cliente no conoce se trata como `all`: releer
           // de más es inocuo, perder un aviso deja el mix viejo.
-          scope: switch (payload['scope'] as String) {
+          // Ausente es lo mismo; un tipo que no es texto sí es una carga rota.
+          scope: switch (payload['scope']) {
             'mixes' => PersonalizationScope.mixes,
-            _ => PersonalizationScope.all,
+            null || String() => PersonalizationScope.all,
+            _ => throw const FormatException('scope no es texto'),
           },
           mixIds: <String>[
             if (rawIds is List)

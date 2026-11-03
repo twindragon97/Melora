@@ -10,8 +10,8 @@
 ///   played". Una tarjeta explica qué se habilita y ofrece conectar Last.fm.
 /// - **Calentando** (`D-49`): vinculado pero sin datos suficientes. Se dice, y
 ///   **no se fabrica ningún mix de relleno**.
-/// - **Listo**: la Home del diseño, pero hoy sin mixes ni recomendaciones: el
-///   servidor aún no los genera.
+/// - **Listo**: la Home del diseño, con los mixes y las recomendaciones del
+///   servidor.
 ///
 /// Los mixes salen de `mixesProvider` (M23b C2), en el orden del servidor; los
 /// Quick picks de `homeRecommendationsProvider` (C5). «Calentando» es no tener
@@ -120,8 +120,11 @@ class _HomeContent extends ConsumerWidget {
     final LastFmStatus lastFm = ref.watch(lastFmControllerProvider);
     // Orden del servidor. Un fallo sin datos previos es «sin mixes»: Home
     // sigue con lo demás y `_MadeForYou` lo reintenta al reabrir.
-    final List<MixSummary> mixes =
-        ref.watch(mixesProvider).value ?? const <MixSummary>[];
+    final AsyncValue<List<MixSummary>> mixesState = ref.watch(mixesProvider);
+    final List<MixSummary> mixes = mixesState.value ?? const <MixSummary>[];
+    // Mientras la primera carga no ha vuelto no se sabe si hay mixes: decir
+    // «calentando» sería afirmar algo que aún no se ha medido.
+    final bool isLoadingMixes = mixesState.isLoading && !mixesState.hasValue;
 
     final List<Widget> sections = <Widget>[
       const _Greeting(),
@@ -130,7 +133,7 @@ class _HomeContent extends ConsumerWidget {
         LastFmLinkState.unknown => const <Widget>[],
         LastFmLinkState.linked =>
           // «Calentando» es no tener todavía ningún mix publicado (D-49).
-          mixes.isNotEmpty
+          (mixes.isNotEmpty || isLoadingMixes)
               ? const <Widget>[]
               : const <Widget>[
                   _PersonalizationCard(
@@ -472,8 +475,8 @@ class _MadeForYou extends StatelessWidget {
             children: <Widget>[
               for (final MixSummary mix in mixes)
                 MixCard(
-                  badge: AppStrings.mixBadge(mix.kind.name),
-                  title: AppStrings.mixCardTitle(mix.kind.name, mix.slot),
+                  badge: AppStrings.mixBadge(mix.kind),
+                  title: AppStrings.mixCardTitle(mix.kind, mix.slot),
                   subtitle: mix.artistNames.join(', '),
                   gradientKey: mixCoverGradientKey(mix.kind),
                   tiles: <String>[

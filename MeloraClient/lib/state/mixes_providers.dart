@@ -18,6 +18,19 @@ T _unwrap<T>(MixesResult<T> result) => switch (result) {
   MixesFailure<T>(:final MixesErrorCode code) => throw MixesLoadException(code),
 };
 
+/// Url del servidor, observando sólo (url, usuario): `SessionState` cambia con
+/// cada rotación de token y cada carga de sesiones activas, y eso no debe
+/// relanzar las peticiones. El usuario sí cuenta: si otro entra en el mismo
+/// servidor, los datos del anterior no pueden quedarse.
+String? _watchSessionServerUrl(Ref ref) {
+  final (String?, String?) scope = ref.watch(
+    sessionControllerProvider.select(
+      (SessionState state) => (state.server?.url, state.user?.id),
+    ),
+  );
+  return scope.$1;
+}
+
 /// Sin sesión no hay servidor: vacío, sin error.
 ///
 /// Sin reintento automático de Riverpod: Home reintenta una carga fallida al
@@ -25,7 +38,7 @@ T _unwrap<T>(MixesResult<T> result) => switch (result) {
 /// segundo plano.
 final FutureProvider<List<MixSummary>> mixesProvider =
     FutureProvider<List<MixSummary>>((Ref ref) async {
-      final String? baseUrl = ref.watch(sessionControllerProvider).server?.url;
+      final String? baseUrl = _watchSessionServerUrl(ref);
       if (baseUrl == null) {
         return const <MixSummary>[];
       }
@@ -35,12 +48,13 @@ final FutureProvider<List<MixSummary>> mixesProvider =
     }, retry: (_, _) => null);
 
 /// Sin reintento automático: un `404` no se arregla reintentando y el error tiene
-/// que verse, no quedar tapado por una nueva espera.
-final mixDetailProvider = FutureProvider.family<MixDetail, String>((
+/// que verse, no quedar tapado por una nueva espera. `autoDispose` para que un
+/// fallo no se quede guardado: al volver a abrir el mix se pide de nuevo.
+final mixDetailProvider = FutureProvider.autoDispose.family<MixDetail, String>((
   Ref ref,
   String mixId,
 ) async {
-  final String? baseUrl = ref.watch(sessionControllerProvider).server?.url;
+  final String? baseUrl = _watchSessionServerUrl(ref);
   if (baseUrl == null) {
     throw const MixesLoadException(MixesErrorCode.network);
   }
@@ -55,7 +69,7 @@ final mixDetailProvider = FutureProvider.family<MixDetail, String>((
 /// reintenta una carga fallida al volver a ver Home.
 final FutureProvider<HomeRecommendations> homeRecommendationsProvider =
     FutureProvider<HomeRecommendations>((Ref ref) async {
-      final String? baseUrl = ref.watch(sessionControllerProvider).server?.url;
+      final String? baseUrl = _watchSessionServerUrl(ref);
       if (baseUrl == null) {
         return HomeRecommendations.empty;
       }

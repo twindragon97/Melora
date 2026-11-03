@@ -1,5 +1,6 @@
 import '../../app/theme/melora_shell.dart';
 import '../../data/api/downloads_responses.dart';
+import '../../data/api/mixes_repository.dart' show MixKind;
 import '../../domain/admin.dart';
 import '../../domain/track.dart';
 import '../../domain/user.dart';
@@ -332,23 +333,18 @@ abstract final class AppStrings {
   static const String homeWarmingTitle = 'Personalization warming up';
 
   /// Insignia de una tarjeta de mix según su estrategia (M:L1393-1394).
-  static String mixBadge(String strategyName) => switch (strategyName) {
-    'daily' => 'Daily mix',
-    'discovery' => 'Discovery',
-    'deepCuts' => 'Deep cuts',
-    'artist' => 'Artist mix',
-    'genre' => 'Genre mix',
-    'radio' => 'Melora radio',
-    _ => 'Mix',
+  static String mixBadge(MixKind kind) => switch (kind) {
+    MixKind.daily => 'Daily mix',
+    MixKind.discovery => 'Discovery',
+    MixKind.deepCuts => 'Deep cuts',
   };
 
   /// Título de una tarjeta de mix (DM-47): el servidor sólo manda `kind` y
   /// `slot`; el texto lo pone el cliente.
-  static String mixCardTitle(String kindName, int slot) => switch (kindName) {
-    'daily' => 'Daily Mix $slot',
-    'discovery' => 'Discovery Mix',
-    'deepCuts' => 'Deep Cuts',
-    _ => 'Mix',
+  static String mixCardTitle(MixKind kind, int slot) => switch (kind) {
+    MixKind.daily => 'Daily Mix $slot',
+    MixKind.discovery => 'Discovery Mix',
+    MixKind.deepCuts => 'Deep Cuts',
   };
 
   /// Aviso cuando el enlace de la atribución de Last.fm no se pudo abrir.
@@ -472,6 +468,9 @@ abstract final class AppStrings {
   static String artistAlbumCount(int count) =>
       count == 1 ? '1 album' : '$count albums';
   static String mixMadeFor(String name) => 'Made for $name';
+
+  /// Un mix vacío no es una playlist vacía: lo rehace el servidor, no el usuario.
+  static const String mixEmpty = 'This mix has no tracks right now';
   static String mixUpdated(DateTime generatedAt) =>
       'Updated ${historyDateLabel(generatedAt.toLocal())}';
   static const String albumEmpty = 'This album has no tracks';

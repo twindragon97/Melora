@@ -55,7 +55,7 @@ final Provider<BulkListNameResolver> bulkListNameResolverProvider =
                 .firstOrNull;
             return mix == null
                 ? null
-                : AppStrings.mixCardTitle(mix.kind.name, mix.slot);
+                : AppStrings.mixCardTitle(mix.kind, mix.slot);
           case BulkSourceKind.unknown:
             return null;
         }

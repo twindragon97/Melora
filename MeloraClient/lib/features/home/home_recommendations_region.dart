@@ -75,10 +75,13 @@ class _HomeRecommendationsRegionState<T extends Object>
     Future<void>.microtask(() {
       // Las regiones de Home comparten proveedor: la segunda en llegar ve la
       // recarga que acaba de lanzar la primera y no debe repetirla.
+      if (!mounted) {
+        return;
+      }
       final AsyncValue<HomeRecommendations> state = ref.read(
         homeRecommendationsProvider,
       );
-      if (mounted && state.hasError && !state.isLoading) {
+      if (state.hasError && !state.isLoading) {
         ref.invalidate(homeRecommendationsProvider);
       }
     });

@@ -474,7 +474,7 @@ class MixScreen extends ConsumerWidget {
       for (final TrackListItemResponse row in detail.items)
         trackListItemFromResponse(row),
     ]);
-    final String title = AppStrings.mixCardTitle(mix.kind.name, mix.slot);
+    final String title = AppStrings.mixCardTitle(mix.kind, mix.slot);
     final TrackList list = TrackList(
       id: mix.id,
       kind: TrackListKind.mix,
@@ -486,9 +486,9 @@ class MixScreen extends ConsumerWidget {
 
     return DetailScaffold(
       list: list,
-      kicker: AppStrings.mixBadge(mix.kind.name),
+      kicker: AppStrings.mixBadge(mix.kind),
       meta: <String>[
-        AppStrings.mixMadeFor(name),
+        if (name.isNotEmpty) AppStrings.mixMadeFor(name),
         AppStrings.playlistTrackCountLabel(items.length),
         AppStrings.mixUpdated(mix.generatedAt),
       ].join(' · '),
@@ -504,7 +504,7 @@ class MixScreen extends ConsumerWidget {
       metaExtra: LastFmAttributionLink(
         onTap: () => unawaited(openLastFmSite(context, ref)),
       ),
-      emptyMessage: AppStrings.playlistEmpty,
+      emptyMessage: AppStrings.mixEmpty,
     );
   }
 }

@@ -306,6 +306,15 @@ void main() {
         },
       );
 
+      testWidgets('un mix vacío dice que es un mix, no una playlist', (
+        WidgetTester tester,
+      ) async {
+        await _pump(tester, shell, body: _mixJson(<Map<String, dynamic>>[]));
+
+        expect(find.text(AppStrings.mixEmpty), findsOneWidget);
+        expect(find.text(AppStrings.playlistEmpty), findsNothing);
+      });
+
       testWidgets('mientras carga enseña una espera', (
         WidgetTester tester,
       ) async {

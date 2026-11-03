@@ -120,7 +120,6 @@ class LastFmStatus {
     this.username,
     required this.readiness,
     this.errorMessage,
-    this.attributionText,
     this.linkedAt,
     this.pending,
     this.lastFailure,
@@ -133,10 +132,6 @@ class LastFmStatus {
   final String? username;
   final PersonalizationReadiness readiness;
   final String? errorMessage;
-
-  /// Texto de atribución obligatorio de Last.fm (`D-50`), mostrado junto a
-  /// cualquier dato derivado de su API.
-  final String? attributionText;
 
   /// Campos del contrato de `GET /me/integrations/lastfm` (§1.1); `null`
   /// cuando no aplican al estado.
@@ -154,14 +149,12 @@ class LastFmStatus {
     String? username,
     PersonalizationReadiness? readiness,
     String? errorMessage,
-    String? attributionText,
   }) {
     return LastFmStatus(
       linkState: linkState ?? this.linkState,
       username: username ?? this.username,
       readiness: readiness ?? this.readiness,
       errorMessage: errorMessage ?? this.errorMessage,
-      attributionText: attributionText ?? this.attributionText,
       linkedAt: linkedAt,
       pending: pending,
       lastFailure: lastFailure,
@@ -181,7 +174,6 @@ class LastFmStatus {
         other.username == username &&
         other.readiness == readiness &&
         other.errorMessage == errorMessage &&
-        other.attributionText == attributionText &&
         other.linkedAt == linkedAt &&
         other.pending == pending &&
         other.lastFailure == lastFailure &&
@@ -196,7 +188,6 @@ class LastFmStatus {
     username,
     readiness,
     errorMessage,
-    attributionText,
     linkedAt,
     pending,
     lastFailure,

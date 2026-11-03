@@ -109,8 +109,11 @@ class _HomeContent extends ConsumerWidget {
     final LastFmStatus lastFm = ref.watch(lastFmControllerProvider);
     // Orden del servidor. Un fallo sin datos previos es «sin mixes»: Home
     // sigue con lo demás y `MadeForYouRegion` lo reintenta al reabrir.
-    final List<MixSummary> mixes =
-        ref.watch(mixesProvider).value ?? const <MixSummary>[];
+    final AsyncValue<List<MixSummary>> mixesState = ref.watch(mixesProvider);
+    final List<MixSummary> mixes = mixesState.value ?? const <MixSummary>[];
+    // Mientras la primera carga no ha vuelto no se sabe si hay mixes: decir
+    // «calentando» sería afirmar algo que aún no se ha medido.
+    final bool isLoadingMixes = mixesState.isLoading && !mixesState.hasValue;
 
     return DesktopPage(
       children: <Widget>[
@@ -121,7 +124,7 @@ class _HomeContent extends ConsumerWidget {
           LastFmLinkState.unknown => const <Widget>[],
           LastFmLinkState.linked =>
             // «Calentando» es no tener todavía ningún mix publicado (D-49).
-            mixes.isNotEmpty
+            (mixes.isNotEmpty || isLoadingMixes)
                 ? const <Widget>[]
                 : const <Widget>[
                     _PersonalizationCard(
@@ -508,9 +511,9 @@ class _MadeForYou extends StatelessWidget {
                       builder:
                           (BuildContext context, BoxConstraints constraints) =>
                               MixCard(
-                                badge: AppStrings.mixBadge(mix.kind.name),
+                                badge: AppStrings.mixBadge(mix.kind),
                                 title: AppStrings.mixCardTitle(
-                                  mix.kind.name,
+                                  mix.kind,
                                   mix.slot,
                                 ),
                                 subtitle: mix.artistNames.join(', '),

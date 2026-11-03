@@ -1,3 +1,5 @@
+import 'dart:async';
+
 // M23b C3: "Made for you" de la Home de escritorio con mixes reales. Los datos se
 // construyen con `MixSummary.tryParse` y la forma JSON que emite el servidor.
 
@@ -307,6 +309,35 @@ void main() {
     expect(find.text(AppStrings.homeWarmingTitle), findsOneWidget);
     expect(find.byType(MixCard), findsNothing);
     expect(find.text(AppStrings.lastFmPoweredBy), findsNothing);
+  });
+
+  testWidgets('mientras los mixes cargan no sale «calentando» (M23b F6, B2)', (
+    WidgetTester tester,
+  ) async {
+    final Completer<List<MixSummary>> pending = Completer<List<MixSummary>>();
+    addTearDown(() => pending.complete(const <MixSummary>[]));
+    tester.view.physicalSize = const Size(1400, 4000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      ProviderScope(
+        retry: (_, _) => null,
+        overrides: [
+          platformOverrideProvider.overrideWithValue(MeloraShell.desktop),
+          playbackSchedulerProvider.overrideWithValue((_, _) {}),
+          lastFmControllerProvider.overrideWith(_LinkedLastFm.new),
+          mixesProvider.overrideWith((Ref ref) => pending.future),
+        ],
+        child: MaterialApp(
+          theme: MeloraTheme.desktop(),
+          home: const DesktopHomeScreen(),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+
+    expect(find.text(AppStrings.homeWarmingTitle), findsNothing);
   });
 }
 

@@ -471,7 +471,6 @@ class LastFmController extends Notifier<LastFmStatus> {
   LastFmStatus _withoutLink(LastFmStatus previous) => LastFmStatus(
     linkState: LastFmLinkState.notLinked,
     readiness: PersonalizationReadiness.insufficient,
-    attributionText: previous.attributionText,
     instance: previous.instance,
   );
 
