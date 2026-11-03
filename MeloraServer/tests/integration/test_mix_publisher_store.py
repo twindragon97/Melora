@@ -11,8 +11,13 @@ from tests.integration.test_readiness_evaluator import E, e  # noqa: F401  (fixt
 
 
 async def tracks(e: E, count: int) -> list[uuid.UUID]:
-    artist = await e.artist(e.name("Band"))
-    return [await e.track(artist, f"Song {n}") for n in range(count)]
+    # Un artista por pista: `append` aplica el tope por artista y con uno solo recortaría estas listas.
+    return [await e.track(await e.artist(e.name(f"Band {n}")), f"Song {n}") for n in range(count)]
+
+
+async def tracks_of_one_artist(e: E, label: str, count: int) -> list[uuid.UUID]:
+    artist = await e.artist(e.name(label))
+    return [await e.track(artist, f"{label} song {n}") for n in range(count)]
 
 
 async def mix_row(e: E, mix_id: uuid.UUID) -> dict:
@@ -86,6 +91,34 @@ async def test_el_llenado_anade_al_final_sin_tocar_generated_at_deduplica_y_cier
 
     nothing = await store.append(g, (DISCOVERY, 0), pool[25:])
     assert nothing.published is False and nothing.item_count == 25
+
+
+async def test_append_no_pasa_el_tope_del_artista_contando_lo_ya_publicado_en_un_daily(e: E) -> None:
+    g = await e.user()
+    store = PostgresMixPublisherStore(e.worker)
+    others = await tracks(e, 9)
+    band_a = await tracks_of_one_artist(e, "A", 5)
+    band_b = await tracks_of_one_artist(e, "B", 1)
+    first = await store.publish_initial(g, (DAILY, 1), band_a[:3] + others, jitter_fraction=0.0)  # 12 pistas
+
+    result = await store.append(g, (DAILY, 1), band_a[3:] + band_b)
+
+    assert result.published is True and result.item_count == 13
+    assert await items(e, first.mix_id, 1) == band_a[:3] + others + band_b
+
+
+async def test_append_no_pasa_el_tope_del_artista_en_discovery(e: E) -> None:
+    g = await e.user()
+    store = PostgresMixPublisherStore(e.worker)
+    others = await tracks(e, 10)
+    band_a = await tracks_of_one_artist(e, "A", 4)
+    band_b = await tracks_of_one_artist(e, "B", 1)
+    first = await store.publish_initial(g, (DISCOVERY, 0), band_a[:2] + others, jitter_fraction=0.0)  # 12 pistas
+
+    result = await store.append(g, (DISCOVERY, 0), band_a[2:] + band_b)
+
+    assert result.item_count == 13
+    assert await items(e, first.mix_id, 1) == band_a[:2] + others + band_b
 
 
 async def test_una_regeneracion_con_menos_de_12_conserva_la_anterior(e: E) -> None:

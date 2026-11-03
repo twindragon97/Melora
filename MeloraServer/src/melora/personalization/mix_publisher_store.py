@@ -10,7 +10,8 @@ máximo. Sin registros: nada de aquí debe salir a un log.
 from __future__ import annotations
 
 import uuid
-from collections.abc import Iterable, Sequence
+from collections import Counter
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import timedelta
 
@@ -20,6 +21,11 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 from melora.lastfm.personalization_notify import SCOPE_MIXES, notify_mixes_invalidated
 from melora.lastfm.readiness_publish import publish_state
 from melora.lastfm.signal_store import LinkGuard
+from melora.personalization.assembly import (
+    DAILY_MAX_TRACKS_PER_ARTIST,
+    DEEP_CUTS_MAX_TRACKS_PER_ARTIST,
+    DISCOVERY_MAX_TRACKS_PER_ARTIST,
+)
 from melora.personalization.batch_plan import DAILY, DEEP_CUTS, DISCOVERY, MixRef
 from melora.personalization.turn_queue import MIX_MIN_ITEMS, MIX_TARGET_ITEMS
 
@@ -31,6 +37,12 @@ _REGENERATION_INTERVALS = {
     DAILY: DAILY_REGENERATION_INTERVAL,
     DISCOVERY: DISCOVERY_REGENERATION_INTERVAL,
     DEEP_CUTS: DEEP_CUTS_REGENERATION_INTERVAL,
+}
+
+_MAX_TRACKS_PER_ARTIST = {
+    DAILY: DAILY_MAX_TRACKS_PER_ARTIST,
+    DISCOVERY: DISCOVERY_MAX_TRACKS_PER_ARTIST,
+    DEEP_CUTS: DEEP_CUTS_MAX_TRACKS_PER_ARTIST,
 }
 
 #: Se conservan la generación vigente y las dos anteriores; las más antiguas se borran.
@@ -60,6 +72,7 @@ _INSERT_ITEMS = text(
     "SELECT :mix_id, :generation, CAST(:offset AS integer) + u.n - 1, u.track_id "
     "FROM unnest(CAST(:track_ids AS uuid[])) WITH ORDINALITY AS u(track_id, n)"
 )
+_TRACK_ARTISTS = text("SELECT id, primary_artist_id FROM track WHERE id = ANY(CAST(:track_ids AS uuid[]))")
 _SET_FILLING = text("UPDATE mix SET is_filling = :is_filling WHERE id = :mix_id")
 _SWITCH_GENERATION = text(
     "UPDATE mix SET current_generation = :generation, generated_at = now(), is_filling = :is_filling, "
@@ -91,6 +104,28 @@ class PublishResult:
 
 _NOT_PUBLISHED = PublishResult(False)
 _LINK_LOST = PublishResult(False, link_lost=True)
+
+
+def apply_artist_cap(
+    candidates: Sequence[uuid.UUID],
+    present: Iterable[uuid.UUID],
+    artist_of: Mapping[uuid.UUID, uuid.UUID | None],
+    cap: int,
+) -> list[uuid.UUID]:
+    """Las candidatas, en orden, que no pasan del tope de su artista contando `present` y lo ya aceptado.
+
+    Una pista sin artista no cuenta para ningún tope.
+    """
+    taken = Counter(artist_of.get(track) for track in present)
+    accepted: list[uuid.UUID] = []
+    for track in candidates:
+        artist = artist_of.get(track)
+        if artist is not None and taken[artist] >= cap:
+            continue
+        accepted.append(track)
+        if artist is not None:
+            taken[artist] += 1
+    return accepted
 
 
 def _distinct_in_order(track_ids: Iterable[uuid.UUID]) -> list[uuid.UUID]:
@@ -153,7 +188,11 @@ class PostgresMixPublisherStore:
                 .scalars()
                 .all()
             )
-            fresh = [track for track in _distinct_in_order(track_ids) if track not in present]
+            candidates = [track for track in _distinct_in_order(track_ids) if track not in present]
+            artist_of = await self._artists_of(connection, [*present, *candidates])
+            # Cada turno replanifica y reenvía la lista entera: sin contar lo ya publicado, las pistas de un
+            # artista que entran en turnos distintos se suman por encima de su tope.
+            fresh = apply_artist_cap(candidates, present, artist_of, _MAX_TRACKS_PER_ARTIST[ref[0]])
             fresh = fresh[: max(MIX_TARGET_ITEMS - len(present), 0)]
             if not fresh:
                 return PublishResult(False, mix_id, len(present))
@@ -248,6 +287,13 @@ class PostgresMixPublisherStore:
             await connection.execute(_LOCK_MIX, {"user_id": guard.user_id, "kind": ref[0], "slot": ref[1]})
         ).first()
         return None if row is None else (row.id, row.current_generation)
+
+    @staticmethod
+    async def _artists_of(
+        connection: AsyncConnection, track_ids: list[uuid.UUID]
+    ) -> dict[uuid.UUID, uuid.UUID | None]:
+        rows = await connection.execute(_TRACK_ARTISTS, {"track_ids": track_ids})
+        return {row.id: row.primary_artist_id for row in rows}
 
     @staticmethod
     async def _count(connection: AsyncConnection, mix_id: uuid.UUID, generation: int) -> int:
