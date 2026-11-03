@@ -499,15 +499,19 @@ class _MixScreenState extends ConsumerState<MixScreen> {
     final String mixId = widget.mixId;
     final AsyncValue<MixDetail> loaded = ref.watch(mixDetailProvider(mixId));
     final MixDetail? detail = loaded.value;
+    final Object? failure = loaded.error;
+    // Un 404 al releer (p. ej. tras desvincular Last.fm) manda sobre el valor
+    // previo que Riverpod conserva en el AsyncError: el mix ya no existe.
+    final bool isGone =
+        failure is MixesLoadException &&
+        failure.code == MixesErrorCode.notFound;
+    if (isGone) {
+      return const _PlaylistMessage(
+        icon: Icons.auto_awesome_outlined,
+        message: AppStrings.mixNotFound,
+      );
+    }
     if (detail == null) {
-      final Object? failure = loaded.error;
-      if (failure is MixesLoadException &&
-          failure.code == MixesErrorCode.notFound) {
-        return const _PlaylistMessage(
-          icon: Icons.auto_awesome_outlined,
-          message: AppStrings.mixNotFound,
-        );
-      }
       if (failure != null) {
         return const _PlaylistMessage(
           icon: Icons.cloud_off_outlined,

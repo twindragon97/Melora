@@ -97,7 +97,7 @@ class _Session extends SessionController {
 class _JsonAdapter implements HttpClientAdapter {
   _JsonAdapter(this.status, this.body);
 
-  final int status;
+  int status;
   Object? body;
   int calls = 0;
 
@@ -323,6 +323,28 @@ void main() {
         );
 
         expect(find.text(AppStrings.mixNotFound), findsOneWidget);
+      });
+
+      testWidgets('un 404 al releer sustituye al mix que ya estaba pintado', (
+        WidgetTester tester,
+      ) async {
+        final _JsonAdapter adapter = _JsonAdapter(
+          200,
+          _mixJson(<Map<String, dynamic>>[_row(1), _row(2)]),
+        );
+        final harness = await _pump(tester, shell, adapter: adapter);
+        expect(find.text('Canción 1'), findsOneWidget);
+
+        adapter.status = 404;
+        adapter.body = <String, dynamic>{'code': 'mix.not_found'};
+        harness.container.invalidate(mixDetailProvider(_mixId));
+        for (int i = 0; i < 10; i++) {
+          await tester.pump(const Duration(milliseconds: 100));
+        }
+
+        expect(find.text(AppStrings.mixNotFound), findsOneWidget);
+        expect(find.text('Canción 1'), findsNothing);
+        expect(find.text('Canción 2'), findsNothing);
       });
 
       testWidgets(
