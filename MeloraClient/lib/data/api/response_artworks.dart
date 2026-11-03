@@ -10,6 +10,7 @@ import 'catalog_responses.dart';
 import 'downloads_responses.dart';
 import 'history_repository.dart';
 import 'library_saves_repository.dart';
+import 'mixes_repository.dart';
 import 'playlists_repository.dart';
 import 'search_responses.dart';
 import 'spotify_imports_repository.dart';
@@ -141,3 +142,23 @@ List<ServerArtwork> artworksOfAlbumPage(AlbumPage page) => <ServerArtwork>[
 List<ServerArtwork> artworksOfSpotifyAlbumCandidates(
   Iterable<SpotifyAlbumCandidate> candidates,
 ) => _present(candidates.map((SpotifyAlbumCandidate c) => c.artwork));
+
+List<ServerArtwork> artworksOfMixSummaries(Iterable<MixSummary> summaries) =>
+    <ServerArtwork>[
+      for (final MixSummary summary in summaries) ...summary.artwork,
+    ];
+
+List<ServerArtwork> artworksOfMixDetail(MixDetail detail) => <ServerArtwork>[
+  ...artworksOfMixSummaries(<MixSummary>[detail.summary]),
+  ..._artworksOfTrackRows(detail.items),
+];
+
+List<ServerArtwork> artworksOfHomeRecommendations(
+  HomeRecommendations recommendations,
+) => <ServerArtwork>[
+  ..._artworksOfTrackRows(recommendations.quickPicks),
+  ..._present(
+    (recommendations.becauseYouPlayed?.albums ?? const <AlbumSummaryResponse>[])
+        .map((AlbumSummaryResponse a) => a.artwork),
+  ),
+];

@@ -6,6 +6,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../data/api/auth_repository.dart' show sessionDioProvider;
 import '../data/api/mixes_repository.dart';
+import '../data/api/response_artworks.dart';
+import 'artwork_store.dart';
 import 'session_controller.dart';
 
 final Provider<MixesRepository> mixesRepositoryProvider =
@@ -42,9 +44,13 @@ final FutureProvider<List<MixSummary>> mixesProvider =
       if (baseUrl == null) {
         return const <MixSummary>[];
       }
-      return _unwrap(
+      final List<MixSummary> mixes = _unwrap(
         await ref.watch(mixesRepositoryProvider).listMixes(baseUrl: baseUrl),
       );
+      ref
+          .read(artworkStoreProvider.notifier)
+          .mergeAll(artworksOfMixSummaries(mixes));
+      return mixes;
     }, retry: (_, _) => null);
 
 /// Sin reintento automático: un `404` no se arregla reintentando y el error tiene
@@ -58,11 +64,13 @@ final mixDetailProvider = FutureProvider.autoDispose.family<MixDetail, String>((
   if (baseUrl == null) {
     throw const MixesLoadException(MixesErrorCode.network);
   }
-  return _unwrap(
+  final MixDetail detail = _unwrap(
     await ref
         .watch(mixesRepositoryProvider)
         .getMix(baseUrl: baseUrl, mixId: mixId),
   );
+  ref.read(artworkStoreProvider.notifier).mergeAll(artworksOfMixDetail(detail));
+  return detail;
 }, retry: (_, _) => null);
 
 /// Sin reintento automático, por lo mismo que [mixesProvider]: Quick picks
@@ -73,9 +81,13 @@ final FutureProvider<HomeRecommendations> homeRecommendationsProvider =
       if (baseUrl == null) {
         return HomeRecommendations.empty;
       }
-      return _unwrap(
+      final HomeRecommendations recommendations = _unwrap(
         await ref
             .watch(mixesRepositoryProvider)
             .homeRecommendations(baseUrl: baseUrl),
       );
+      ref
+          .read(artworkStoreProvider.notifier)
+          .mergeAll(artworksOfHomeRecommendations(recommendations));
+      return recommendations;
     }, retry: (_, _) => null);
