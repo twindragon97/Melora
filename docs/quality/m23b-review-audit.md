@@ -1,0 +1,87 @@
+# M23b — revisión y auditoría (2026-11-03)
+
+Diff revisado: `7d735499..e30504f1` (servidor `MeloraServer/src`, cliente `MeloraClient/lib`). Cinco
+revisiones de código por área y dos auditorías de seguridad, todas de sólo lectura. Resultado: tres áreas
+bloquean (selección, turno, cachés) y dos piden arreglos medios. **Todo lo que se arregle vuelve a revisión y
+auditoría antes del paquete** (`.claude/rules/milestone-gates.md`).
+
+## Decisiones y bloques de arreglo
+
+### F1 — Lógica del turno (puro: `turn_logic`, `turn_queue`, `daily`, `tag_fill_plan`, `daily_groups`)
+
+| Id | Hallazgo | Decisión |
+|---|---|---|
+| R1-1 **alta** | Un mix corto no pide relleno si otro de la tanda es publicable: `fill_decided` = `fully_decided` con relleno vacío, y la rama `all_done and any_publishable` va antes que `wants_tag_fill` | Arreglar: Daily/Discovery decidido y bajo 12 no está «hecho» hasta intentar el relleno |
+| R1-2 media | `reached_twelve` mira la tanda, no el mix que pide relleno | Arreglar: por mix |
+| R1-3 media | Los `Unqueried` ocupan hueco en la cola y DM-63 se mide sobre otro conjunto | Arreglar: no consumen hueco |
+| R2-H3 media | `published` se registra por acciones planificadas, no por `PublishResult` | Arreglar: resultado de lo publicado de verdad |
+| R2-H4 media-baja | Agotar 10 intentos registra `no_candidates` | Arreglar con un resultado propio `attempt_limit` en `_MIX_OUTCOMES` (la 0047 sigue siendo mutable) |
+| R1-4 media-baja | Lo que el intercalado del Daily descarta por el tope no se repone | Arreglar |
+| R1-5 baja | El relleno cuenta el tope sobre los 40 candidatos y no sobre lo resuelto | Arreglar |
+| R1-8 baja | `affinity` no filtra `match` no finito | Arreglar |
+| R1-6 baja | Quick picks: tope por artista por parte | **Se mantiene**: la spec dice «dentro de cada parte» |
+| R1-7 baja | `can_expand` sólo con señal de Last.fm | **Se mantiene**: las semillas del grafo salen de `top_artist` |
+
+### F2 — Ejecutor del turno y presupuesto de YouTube Music
+
+| Id | Hallazgo | Decisión |
+|---|---|---|
+| R2-H1 **alta** | El espaciado de 5 s convierte la 2.ª reserva del turno en `NO_BUDGET`: ~12 resoluciones/h en vez de 120 | Arreglar: distinguir «espaciado» de «sin ficha» y esperar dentro del turno |
+| R2-H2 **alta** | Una regeneración que no llega a 25 publica una generación nueva en cada turno | Arreglar: tras publicar la regeneración, la demanda pasa a `filling` y se crece por el final (DM-43, DM-45) |
+| R2-H6 baja | Un mix borrado durante el turno se toma por «vínculo cambiado» | Arreglar: distinguir |
+| R2-H7 baja | Un fallo de Quick picks/Because tras publicar deja la demanda | Arreglar: registrar el resultado de lo publicado |
+| R2-H9 baja | Se reserva antes de comprobar metadatos | Arreglar |
+| R2-H10 baja | El bucle registra sólo el tipo de la excepción | Arreglar con `exc_info` donde el mensaje no lleve nombres |
+| R2-H5 media-baja | `RateLimited` tragado en `matching/resolver.py` (M20) reinicia la racha | **Anotado** en `improvements.md`: es código compartido con la ruta interactiva |
+| R2-H8 baja | R0 `resolved` no sigue fusiones | **Anotado**; DM-50 ya acepta que la regeneración lo corrija |
+
+### F3 — Bucle de señales y cachés
+
+| Id | Hallazgo | Decisión |
+|---|---|---|
+| R3-M1 media | Sin cuota por categoría (ADR-0014: `graph` 20 MB, `charts` 5 MB) | Arreglar: cuotas por categoría además del tope global |
+| R3-M2 media | Lo privado cuenta para los 40 MB y nunca se desaloja | Arreglar: el umbral de desalojo cuenta sólo lo desalojable; aviso en el log si lo privado pasa del tope |
+| A-B1 baja | `parse_track_duration` puede lanzar `OverflowError` con un entero enorme | Arreglar |
+| A-B2 baja | La prueba de métodos prohibidos se elude concatenando | Arreglar: comprobar `READ_METHODS` |
+| R3-B1 baja | Las duraciones de etiqueta no sustituyen filas vencidas | Arreglar |
+| R3-B4 baja | Sin `@attr.artist` no hay guarda DM-31 en top tracks | Arreglar: contrastar `artist.name` de las filas |
+
+### F4 — Permisos (0047)
+
+| Id | Hallazgo | Decisión |
+|---|---|---|
+| A-2 baja-media | Worker con `UPDATE` sobre `track_recording`, `artwork`, `artwork_source` sin usarlo; `SELECT` de tabla entera en `artwork*`; `INSERT, DELETE` sobre `ytm_background_budget` | Arreglar: sólo `INSERT` (+ `SELECT` por columnas), `SELECT, UPDATE` en el presupuesto; la prueba de esquema fija el techo |
+| A-3 baja | API con `SELECT` entero sobre `mix_generation_state` sin leerla | Arreglar: `SELECT (user_id), DELETE` |
+| A-4 doc | El comentario de la 0047 dice «nunca sobre las privadas» y el worker escribe mixes | Corregir el comentario y ADR-0036 p15 |
+
+### F5 — API y órdenes
+
+| Id | Hallazgo | Decisión |
+|---|---|---|
+| R4-M1 / A-1 media | `purge-data` dice que conserva los vínculos y los borra; faltan recuentos | Arreglar |
+| R4-M2 media | `generate` se salta la readiness | Arreglar: exige motor `ready` y vínculo `linked` |
+| R4-B1 baja | `generate` con demanda `none` dice que hay turno | Arreglar: avisar |
+| R4-B2 baja | `show`: `no_duration` y `null` miden lo mismo | Arreglar |
+| R4-B4 baja | Un vínculo creado durante la purga sobrevive | Arreglar: bloquear la tabla en la purga |
+| `ensure_state` | Sin llamadas | Quitar |
+
+### F6 — Cliente
+
+| Id | Hallazgo | Decisión |
+|---|---|---|
+| C-M1 media | Un fallo al abrir un mix queda fijo | Arreglar: reintento al reabrir / botón |
+| C-M2 media | Mixes y recomendaciones se piden en cada cambio de `SessionState` | Arreglar: `select` de (url, `user.id`) |
+| C-B1 | `ref` antes de `mounted` | Arreglar |
+| C-B2 | La tarjeta de espera parpadea al cargar | Arreglar |
+| C-B3 | Sin `scope` se pierde el aviso | Arreglar |
+| C-B5 | Mix vacío dice «playlist»; «Made for » sin nombre | Arreglar |
+| C-B6 | Textos dependen del nombre del enum | Arreglar |
+| C-dead | Ramas `artist/genre/radio`, `attributionText`, comentario desfasado | Quitar |
+| C-B4 | «New» no sale en escritorio | **Al owner** en el paquete (no hay diseño) |
+| HTML | Tarjeta de escritorio con medidas de móvil; cabecera de mix sin duración | **Al owner** en el paquete |
+
+## Para el owner (no son arreglos)
+
+- **Privacidad por inferencia (A-H2):** las pistas que los mixes dan de alta aparecen en el catálogo compartido. En una instancia de 2-3 usuarios, otro puede deducir gustos. D-03 lo acepta para los clics; aquí es automático y en volumen.
+- **Contabilidad de YouTube Music (A-H1):** una ficha cubre una resolución (2-3 llamadas). Es lo que dice §7.2.
+- La cabecera del mix sin duración total y «New» en escritorio.
