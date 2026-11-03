@@ -469,6 +469,7 @@ class RealtimeChannel {
       case AccountLinkChangedEvent():
       case LastFmScrobblingChangedEvent():
       case PersonalizationStatusChangedEvent():
+      case PersonalizationInvalidatedEvent():
         _events.add(event);
     }
     return true;

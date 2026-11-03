@@ -156,6 +156,22 @@ class PersonalizationStatusChangedEvent extends RealtimeEvent {
   const PersonalizationStatusChangedEvent();
 }
 
+enum PersonalizationScope { mixes, all }
+
+/// `personalization.invalidated` (M23b §9): `data: {scope, mix_ids}`. Sólo
+/// **avisa**: el cliente relee mixes y recomendaciones.
+class PersonalizationInvalidatedEvent extends RealtimeEvent {
+  const PersonalizationInvalidatedEvent({
+    required this.scope,
+    required this.mixIds,
+  });
+
+  final PersonalizationScope scope;
+
+  /// Vacío con [PersonalizationScope.all].
+  final List<String> mixIds;
+}
+
 enum ReauthorizeReason { tokenExpired, sessionInvalid }
 
 class ReauthorizeRequiredEvent extends RealtimeEvent {
@@ -251,6 +267,21 @@ RealtimeEvent? parseRealtimeEvent(String eventName, String rawData) {
         return const LastFmScrobblingChangedEvent();
       case 'personalization.status_changed':
         return const PersonalizationStatusChangedEvent();
+      case 'personalization.invalidated':
+        final Object? rawIds = payload['mix_ids'];
+        return PersonalizationInvalidatedEvent(
+          // Un alcance que este cliente no conoce se trata como `all`: releer
+          // de más es inocuo, perder un aviso deja el mix viejo.
+          scope: switch (payload['scope'] as String) {
+            'mixes' => PersonalizationScope.mixes,
+            _ => PersonalizationScope.all,
+          },
+          mixIds: <String>[
+            if (rawIds is List)
+              for (final Object? id in rawIds)
+                if (id is String) id,
+          ],
+        );
       case 'reauthorize_required':
         return ReauthorizeRequiredEvent(switch (payload['reason']) {
           'token_expired' => ReauthorizeReason.tokenExpired,

@@ -155,6 +155,7 @@ class LastFmSync extends Notifier<void> with WidgetsBindingObserver {
       case DownloadProgressEvent():
       case ArtworkChangedEvent():
       case PlaylistImportChangedEvent():
+      case PersonalizationInvalidatedEvent():
       case ReauthorizeRequiredEvent():
       case StreamClosingEvent():
         break;
