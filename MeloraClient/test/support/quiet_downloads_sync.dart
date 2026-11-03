@@ -16,6 +16,10 @@ final List<Override> quietDownloadsSync = <Override>[
   realtimeSchedulerProvider.overrideWithValue((_, _) => () {}),
   // Home pide los mixes: sin esto llamaría al Dio real (M23b C2).
   mixesProvider.overrideWith((ref) async => const <MixSummary>[]),
+  // Y los Quick picks (M23b C5).
+  homeRecommendationsProvider.overrideWith(
+    (ref) async => HomeRecommendations.empty,
+  ),
 ];
 
 /// Lista vacía para las pruebas de páginas de lista: la superposición del

@@ -508,19 +508,10 @@ class LastFmController extends Notifier<LastFmStatus> {
   void _invalidateDerivedProviders() {
     ref.invalidate(mixesProvider);
     ref.invalidate(homeRecommendationsProvider);
-    ref.invalidate(recommendationsProvider);
   }
 }
 
 final NotifierProvider<LastFmController, LastFmStatus>
 lastFmControllerProvider = NotifierProvider<LastFmController, LastFmStatus>(
   LastFmController.new,
-);
-
-/// Ids de pistas recomendadas a partir de las señales de Last.fm.
-///
-/// M23a: **siempre vacío**, porque las recomendaciones reales viven en `homeRecommendationsProvider`
-/// y la Home aún lee ésta para Quick picks (pieza aparte de M23b).
-final Provider<List<String>> recommendationsProvider = Provider<List<String>>(
-  (Ref ref) => const <String>[],
 );

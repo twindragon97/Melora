@@ -1041,7 +1041,6 @@ class SessionController extends Notifier<SessionState>
       // recomendaciones del anterior.
       ..invalidate(mixesProvider)
       ..invalidate(homeRecommendationsProvider)
-      ..invalidate(recommendationsProvider)
       ..invalidate(preferencesControllerProvider)
       ..invalidate(searchQueryControllerProvider)
       ..invalidate(importControllerProvider)

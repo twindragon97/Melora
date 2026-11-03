@@ -13,9 +13,9 @@
 /// - **Listo**: la Home del diseño, pero hoy sin mixes ni recomendaciones: el
 ///   servidor aún no los genera.
 ///
-/// Los mixes salen de `mixesProvider` (M23b C2), en el orden del servidor; las
-/// recomendaciones de `recommendationsProvider`, que aún viene vacío.
-/// Esta pantalla no vuelve a decidir si hay personalización.
+/// Los mixes salen de `mixesProvider` (M23b C2), en el orden del servidor; los
+/// Quick picks de `homeRecommendationsProvider` (C5). «Calentando» es no tener
+/// ningún mix publicado. Esta pantalla no vuelve a decidir si hay personalización.
 library;
 
 import 'package:flutter/foundation.dart' show ValueListenable;
@@ -32,6 +32,7 @@ import '../../domain/lastfm.dart';
 import '../../data/api/mixes_repository.dart' show MixSummary;
 import '../../data/api/playlists_repository.dart' show PlaylistSummary;
 import 'made_for_you_region.dart';
+import 'quick_picks_region.dart';
 import '../../state/mixes_providers.dart';
 import '../../state/playlists_controller.dart';
 import '../../domain/recent_context.dart';
@@ -40,7 +41,6 @@ import '../../domain/user.dart';
 import '../../mock/mock_catalog.dart' as mock_catalog;
 import 'recent_context_route.dart';
 import '../../mock/mock_clock.dart';
-import '../../state/catalog_controller.dart';
 import '../../state/lastfm_controller.dart';
 import '../../state/playback_controller.dart';
 import '../../state/recently_played_controller.dart';
@@ -119,8 +119,6 @@ class _HomeContent extends ConsumerWidget {
     // sigue con lo demás y `_MadeForYou` lo reintenta al reabrir.
     final List<MixSummary> mixes =
         ref.watch(mixesProvider).value ?? const <MixSummary>[];
-    final List<String> recommendations = ref.watch(recommendationsProvider);
-    final bool personalized = mixes.isNotEmpty || recommendations.isNotEmpty;
 
     final List<Widget> sections = <Widget>[
       const _Greeting(),
@@ -128,7 +126,8 @@ class _HomeContent extends ConsumerWidget {
       ...switch (lastFm.linkState) {
         LastFmLinkState.unknown => const <Widget>[],
         LastFmLinkState.linked =>
-          personalized
+          // «Calentando» es no tener todavía ningún mix publicado (D-49).
+          mixes.isNotEmpty
               ? const <Widget>[]
               : const <Widget>[
                   _PersonalizationCard(
@@ -147,8 +146,7 @@ class _HomeContent extends ConsumerWidget {
       },
       const _RecentlyPlayed(),
       _MadeForYou(mixes: mixes),
-      if (recommendations.isNotEmpty)
-        _QuickPicks(trackIds: recommendations.take(4).toList()),
+      const _QuickPicks(),
       _YourPlaylists(
         playlists: ref
             .watch(playlistsControllerProvider)
@@ -486,43 +484,42 @@ class _MadeForYou extends StatelessWidget {
   }
 }
 
-/// "Quick picks" (M:L174-179): una lista vertical de filas de pista, no un
-/// carrusel.
+/// "Quick picks" (M:L174-179), desde `GET /me/recommendations/home`: una lista
+/// vertical de cuatro filas de pista, no un carrusel. Son las mismas filas que
+/// pintan la búsqueda y las playlists. El comportamiento común está en
+/// [QuickPicksRegion].
 class _QuickPicks extends ConsumerWidget {
-  const _QuickPicks({required this.trackIds});
-
-  final List<String> trackIds;
+  const _QuickPicks();
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final List<TrackListItem> items = _buildItems(ref, trackIds);
-    if (items.isEmpty) {
-      return const SizedBox.shrink();
-    }
     final PlaybackSessionState playback = ref.watch(playbackControllerProvider);
 
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: pageSideGap),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          const SectionHeader(
-            title: AppStrings.homeQuickPicks,
-            isPrivateToUser: true,
-          ),
-          const SizedBox(height: 10),
-          for (final TrackListItem item in items)
-            TrackRow(
-              item: item,
-              isNowPlaying: item.track.id == playback.currentTrackId,
-              isPlaying: playback.isPlayingTrackId(item.track.id),
-              onTap: () =>
-                  handleTrackAction(context, ref, item, TrackAction.play),
-              onAction: (TrackAction action) =>
-                  handleTrackAction(context, ref, item, action),
-              onLongPress: () => showTrackActionSheet(context, ref, item),
+    return QuickPicksRegion(
+      count: 4,
+      builder: (BuildContext context, List<TrackListItem> items) => Padding(
+        padding: const EdgeInsets.symmetric(horizontal: pageSideGap),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            const SectionHeader(
+              title: AppStrings.homeQuickPicks,
+              isPrivateToUser: true,
             ),
-        ],
+            const SizedBox(height: 10),
+            for (final TrackListItem item in items)
+              TrackRow(
+                item: item,
+                isNowPlaying: item.track.id == playback.currentTrackId,
+                isPlaying: playback.isPlayingTrackId(item.track.id),
+                onTap: () =>
+                    handleTrackAction(context, ref, item, TrackAction.play),
+                onAction: (TrackAction action) =>
+                    handleTrackAction(context, ref, item, action),
+                onLongPress: () => showTrackActionSheet(context, ref, item),
+              ),
+          ],
+        ),
       ),
     );
   }
@@ -556,20 +553,4 @@ class _YourPlaylists extends StatelessWidget {
       ],
     );
   }
-}
-
-/// Filas de pista con el contexto del usuario ya aplicado.
-List<TrackListItem> _buildItems(WidgetRef ref, List<String> trackIds) {
-  final SessionState session = ref.watch(sessionControllerProvider);
-  final PlaybackSessionState playback = ref.watch(playbackControllerProvider);
-  ref.watch(catalogControllerProvider);
-  return ref
-      .read(catalogControllerProvider.notifier)
-      .buildTrackListItems(
-        trackIds: trackIds,
-        viewerUserId: session.user?.id ?? '',
-        viewerPermissions: session.permissions,
-        nowPlayingTrackId: playback.currentTrackId,
-        nowPlayingState: playback.playbackState,
-      );
 }

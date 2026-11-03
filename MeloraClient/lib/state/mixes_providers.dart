@@ -51,6 +51,8 @@ final mixDetailProvider = FutureProvider.family<MixDetail, String>((
   );
 }, retry: (_, _) => null);
 
+/// Sin reintento automático, por lo mismo que [mixesProvider]: Quick picks
+/// reintenta una carga fallida al volver a ver Home.
 final FutureProvider<HomeRecommendations> homeRecommendationsProvider =
     FutureProvider<HomeRecommendations>((Ref ref) async {
       final String? baseUrl = ref.watch(sessionControllerProvider).server?.url;
@@ -62,4 +64,4 @@ final FutureProvider<HomeRecommendations> homeRecommendationsProvider =
             .watch(mixesRepositoryProvider)
             .homeRecommendations(baseUrl: baseUrl),
       );
-    });
+    }, retry: (_, _) => null);

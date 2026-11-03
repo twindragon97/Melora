@@ -407,7 +407,10 @@ void main() {
   group('derivados (D-14, D-15, D-49)', () {
     test('sin vincular, mixes y recomendaciones están vacíos', () async {
       await loaded(lastFmNotLinkedStatus);
-      expect(container.read(recommendationsProvider), isEmpty);
+      expect(
+        (await container.read(homeRecommendationsProvider.future)).quickPicks,
+        isEmpty,
+      );
     });
 
     test('un cambio de preparación invalida los mixes y las recomendaciones '
@@ -429,7 +432,10 @@ void main() {
     test('con ready no se enseña ninguna maqueta (M23a)', () async {
       await loaded(lastFmLinkedStatus);
       controller().setReadiness(PersonalizationReadiness.ready);
-      expect(container.read(recommendationsProvider), isEmpty);
+      expect(
+        (await container.read(homeRecommendationsProvider.future)).quickPicks,
+        isEmpty,
+      );
     });
 
     test('al desvincular, la preparación vuelve a insufficient sin '
@@ -459,7 +465,10 @@ void main() {
       () async {
         await loaded(lastFmLinkedStatus);
         controller().setReadiness(PersonalizationReadiness.warming);
-        expect(container.read(recommendationsProvider), isEmpty);
+        expect(
+          (await container.read(homeRecommendationsProvider.future)).quickPicks,
+          isEmpty,
+        );
       },
     );
   });

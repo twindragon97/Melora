@@ -299,7 +299,6 @@ void main() {
       container.read(lastFmControllerProvider).readiness,
       PersonalizationReadiness.ready,
     );
-    expect(container.read(recommendationsProvider), isEmpty);
   });
 
   test('personalization.status_changed se interpreta y cuesta una '

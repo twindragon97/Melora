@@ -27,6 +27,7 @@ import '../../data/api/mixes_repository.dart' show MixSummary;
 import '../../domain/server_artwork.dart';
 import '../../state/mixes_providers.dart';
 import 'made_for_you_region.dart';
+import 'quick_picks_region.dart';
 import '../../data/api/library_saves_repository.dart' show SavedAlbumEntry;
 import '../library/library_index_screens.dart' show savedAlbumRoute;
 import '../../data/api/playlists_repository.dart' show PlaylistSummary;
@@ -54,7 +55,6 @@ import '../../ui/playlist_cover.dart';
 import '../../ui/strings/app_strings.dart';
 import '../../ui/track_table_row.dart';
 import '../common/desktop_page.dart';
-import '../common/track_items.dart';
 import '../detail/desktop_track_menu.dart';
 import '../detail/detail_scaffold.dart' show handleTrackAction;
 
@@ -106,8 +106,6 @@ class _HomeContent extends ConsumerWidget {
     // sigue con lo demás y `MadeForYouRegion` lo reintenta al reabrir.
     final List<MixSummary> mixes =
         ref.watch(mixesProvider).value ?? const <MixSummary>[];
-    final List<String> recommendations = ref.watch(recommendationsProvider);
-    final bool personalized = mixes.isNotEmpty || recommendations.isNotEmpty;
 
     return DesktopPage(
       children: <Widget>[
@@ -117,7 +115,8 @@ class _HomeContent extends ConsumerWidget {
         ...switch (lastFm.linkState) {
           LastFmLinkState.unknown => const <Widget>[],
           LastFmLinkState.linked =>
-            personalized
+            // «Calentando» es no tener todavía ningún mix publicado (D-49).
+            mixes.isNotEmpty
                 ? const <Widget>[]
                 : const <Widget>[
                     _PersonalizationCard(
@@ -140,8 +139,7 @@ class _HomeContent extends ConsumerWidget {
         // ventana real se leen como si la pantalla estuviera partida en dos
         // (petición del owner, 2026-09-23). Apiladas, además, Home se lee
         // igual en móvil y en escritorio.
-        if (recommendations.isNotEmpty)
-          _QuickPicks(trackIds: recommendations.take(5).toList()),
+        const _QuickPicks(),
         const _RecentlyPlayed(columns: 6),
       ],
     );
@@ -529,40 +527,42 @@ class _MadeForYou extends StatelessWidget {
   }
 }
 
-/// "Quick picks" (D:L152-203): filas compactas de la tabla de escritorio.
+/// "Quick picks" (D:L152-203), desde `GET /me/recommendations/home`: cinco filas
+/// compactas de la tabla de escritorio, las mismas que pintan la búsqueda y las
+/// playlists. El comportamiento común está en [QuickPicksRegion].
 class _QuickPicks extends ConsumerWidget {
-  const _QuickPicks({required this.trackIds});
-
-  final List<String> trackIds;
+  const _QuickPicks();
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final List<TrackListItem> items = watchTrackItems(ref, trackIds);
     final PlaybackSessionState playback = ref.watch(playbackControllerProvider);
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: <Widget>[
-        const DesktopSectionTitle(title: AppStrings.homeQuickPicks),
-        const SizedBox(height: 12),
-        for (int i = 0; i < items.length; i++)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 2),
-            child: TrackTableRow(
-              index: i + 1,
-              item: items[i],
-              layout: TrackTableLayout.compact,
-              isNowPlaying: items[i].track.id == playback.currentTrackId,
-              isPlaying: playback.isPlayingTrackId(items[i].track.id),
-              onTap: () =>
-                  handleTrackAction(context, ref, items[i], TrackAction.play),
-              onAction: (TrackAction action) =>
-                  handleTrackAction(context, ref, items[i], action),
-              onContextMenu: (Offset position) =>
-                  showDesktopTrackMenu(context, ref, items[i], position),
+    return QuickPicksRegion(
+      count: 5,
+      builder: (BuildContext context, List<TrackListItem> items) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          const DesktopSectionTitle(title: AppStrings.homeQuickPicks),
+          const SizedBox(height: 12),
+          for (int i = 0; i < items.length; i++)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 2),
+              child: TrackTableRow(
+                index: i + 1,
+                item: items[i],
+                layout: TrackTableLayout.compact,
+                isNowPlaying: items[i].track.id == playback.currentTrackId,
+                isPlaying: playback.isPlayingTrackId(items[i].track.id),
+                onTap: () =>
+                    handleTrackAction(context, ref, items[i], TrackAction.play),
+                onAction: (TrackAction action) =>
+                    handleTrackAction(context, ref, items[i], action),
+                onContextMenu: (Offset position) =>
+                    showDesktopTrackMenu(context, ref, items[i], position),
+              ),
             ),
-          ),
-      ],
+        ],
+      ),
     );
   }
 }

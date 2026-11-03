@@ -141,6 +141,13 @@ class _OneMixThenNone implements MixesRepository {
   }
 
   @override
+  Future<MixesResult<HomeRecommendations>> homeRecommendations({
+    required String baseUrl,
+  }) async => const MixesSuccess<HomeRecommendations>(
+    HomeRecommendations.empty,
+  );
+
+  @override
   dynamic noSuchMethod(Invocation invocation) =>
       throw UnimplementedError('${invocation.memberName}');
 }
@@ -2286,7 +2293,10 @@ void main() {
       // Los mixes y las recomendaciones solo se recalculan cuando se
       // invalidan a mano: si no se hace, la Home del siguiente usuario
       // enseñaría los del anterior.
-      expect(container.read(recommendationsProvider), isEmpty);
+      expect(
+        (await container.read(homeRecommendationsProvider.future)).quickPicks,
+        isEmpty,
+      );
       expect(await container.read(mixesProvider.future), isEmpty);
       expect(container.read(searchQueryControllerProvider), isEmpty);
       expect(
