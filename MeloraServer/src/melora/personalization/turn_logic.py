@@ -231,7 +231,7 @@ def decide_turn_end(
     `awaiting_duration` > `no_candidates`. Con DM-63 exacto, `counts_toward_cycle` es falso si y sólo si en el
     turno no se resolvió nada y todo lo que queda sin decidir es `Unqueried`, aunque otra vía haya publicado.
     """
-    awaiting = _is_awaiting_duration(planned, tracks_by_mix, durations, decided, resolved_this_turn)
+    awaiting = _is_awaiting_duration(planned, tracks_by_mix, durations, decided, resolved_this_turn, progress, demand, now)
     cycle_after = cycle_turns_before + (0 if awaiting else 1)
     regenerating_expired = demand == DEMAND_REGENERATION and cycle_after >= REGEN_FILL_MAX_TURNS
 
@@ -308,14 +308,22 @@ def _is_awaiting_duration(
     durations: Mapping[TrackKey, DurationState],
     decided: Collection[TrackKey],
     resolved_this_turn: int,
+    progress: Mapping[MixRef, MixProgress],
+    demand: str,
+    now: datetime,
 ) -> bool:
-    """DM-63: nada resuelto y todo lo pendiente (de los mixes sin 25) es `Unqueried`, con algo pendiente."""
+    """DM-63: nada resuelto y todo lo pendiente (de los mixes sin 25 y no asentados) es `Unqueried`.
+
+    Los mixes asentados no entran en la cola (`candidate_queue`), así que tampoco cuentan aquí: cola y DM-63
+    tienen que medir lo mismo.
+    """
     if resolved_this_turn > 0:
         return False
     pending = [
         key
         for mix in planned
         if len(tracks_by_mix.get(mix.ref, ())) < MIX_TARGET_ITEMS
+        and not (mix.ref in progress and is_settled(progress[mix.ref], demand, now))
         for key in (*mix.candidates, *mix.fill_candidates)
         if key not in decided
     ]

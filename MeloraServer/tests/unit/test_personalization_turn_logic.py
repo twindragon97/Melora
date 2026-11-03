@@ -355,6 +355,18 @@ def test_published_full_mixes_are_done_even_if_this_turn_plan_is_short_and_undec
     assert result.demand_after == "none"
 
 
+def test_dm63_ignores_settled_mixes_that_the_queue_leaves_out():
+    # Un Daily vencido con todo `Unqueried` y un Discovery asentado con una clave con duración: la cola sólo
+    # ofrece el primero, así que el turno vacío es DM-63 y no cuenta para el ciclo.
+    planned = [mix(DAILY, 1, 5), mix(DISCOVERY, 0, 5)]
+    tracks = {DAILY1: (), DISC: ids(10)}
+    progress = {DISC: _full_progress(NOW + timedelta(days=1))}
+    durations = {planned[1].candidates[0]: Seconds(100)}
+    result = end(planned, tracks, progress, durations, decided=set(), demand="regeneration", published=False)
+    assert result.outcome == "awaiting_duration"
+    assert result.counts_toward_cycle is False
+
+
 def test_regeneration_with_a_due_full_mix_is_not_done():
     planned = [mix(DAILY, 1, 150), mix(DISCOVERY, 0, 150)]
     tracks = {DAILY1: ids(10), DISC: ids(10)}
