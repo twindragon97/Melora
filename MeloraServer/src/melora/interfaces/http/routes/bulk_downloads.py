@@ -56,7 +56,7 @@ _EXTERNAL_RATE_LIMITED_RETRY_AFTER_SECONDS = 60
 
 #: Las fuentes que el contrato admite en el cuerpo (el resto de `BulkSourceKind`
 #: no se crea por HTTP en M14).
-_SourceKindName = Literal["playlist", "album", "liked", "external_album"]
+_SourceKindName = Literal["playlist", "album", "liked", "external_album", "mix"]
 
 
 class BulkSourceBody(BaseModel):
@@ -120,6 +120,19 @@ def _not_found_response(request_id: str | None, detail: str) -> JSONResponse:
         detail=detail,
         request_id=request_id,
     )
+
+
+def _list_not_found_response(kind: BulkSourceKind, request_id: str | None) -> JSONResponse:
+    """Un mix ajeno o inexistente da el mismo `404` que `GET /me/mixes/{id}`."""
+    if kind is BulkSourceKind.MIX:
+        return problem_response(
+            status_code=404,
+            title="No encontrado",
+            code="mix.not_found",
+            detail="El mix no existe.",
+            request_id=request_id,
+        )
+    return _not_found_response(request_id, "No hay ninguna lista tuya con ese identificador.")
 
 
 def _unsupported_source_response(request_id: str | None) -> JSONResponse:
@@ -310,9 +323,7 @@ def build_bulk_downloads_router(
         except BulkDeferralNotAcknowledgedError as exc:
             return _deferral_not_acknowledged_response(exc, request_id)
         except BulkListNotFoundError:
-            return _not_found_response(
-                request_id, "No hay ninguna lista tuya con ese identificador."
-            )
+            return _list_not_found_response(arguments.kind, request_id)
         except UnsupportedBulkSourceError:
             return _unsupported_source_response(request_id)
 
@@ -359,9 +370,7 @@ def build_bulk_downloads_router(
             )
             return _database_unavailable_response(request_id)
         except BulkListNotFoundError:
-            return _not_found_response(
-                request_id, "No hay ninguna lista tuya con ese identificador."
-            )
+            return _list_not_found_response(arguments.kind, request_id)
         except UnsupportedBulkSourceError:
             return _unsupported_source_response(request_id)
 

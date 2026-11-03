@@ -657,3 +657,72 @@ async def test_sin_downloads_request_el_post_da_403_y_con_solo_manage_own_se_can
         assert cancelled.json()["bulk"]["state"] == "cancelled"
     finally:
         await services.dispose()
+
+
+# --- Download all de un mix (M23b S15) -----------------------------------------
+
+
+async def _insert_mix(
+    settings: Settings, user_id: uuid.UUID, track_ids: list[uuid.UUID]
+) -> uuid.UUID:
+    mix_id = uuid.uuid4()
+    await _owner_execute(
+        settings,
+        "INSERT INTO mix (id, user_id, kind, slot, current_generation, generated_at, "
+        "is_filling, next_due_at) VALUES (:id, :u, 'discovery', 0, 1, now(), false, now())",
+        {"id": mix_id, "u": user_id},
+    )
+    for position, track_id in enumerate(track_ids):
+        await _owner_execute(
+            settings,
+            "INSERT INTO mix_item (mix_id, generation, position, track_id) "
+            "VALUES (:m, 1, :p, :t)",
+            {"m": mix_id, "p": position, "t": track_id},
+        )
+    return mix_id
+
+
+async def _bulk_count(settings: Settings) -> int:
+    rows = await _owner_rows(settings, "SELECT count(*) AS n FROM bulk_download_request")
+    return rows[0]["n"]
+
+
+async def test_download_all_de_tu_mix_crea_un_lote_con_sus_pistas(test_db_env: Settings) -> None:
+    app = create_app()
+    user, headers = await _user(test_db_env, app)
+    tracks = await _insert_tracks(test_db_env, 3)
+    mix = await _insert_mix(test_db_env, user, tracks)
+
+    created = await _post(app, headers, _BULKS, _bulk_body("mix", str(mix)))
+
+    assert created.status_code == 201, created.text
+    bulk = created.json()["bulk"]
+    assert bulk["source"] == {"kind": "mix", "id": str(mix)}
+    assert bulk["item_count"] == 3
+    items = await _owner_rows(
+        test_db_env,
+        "SELECT track_id FROM bulk_download_item WHERE bulk_id = :b ORDER BY position",
+        {"b": uuid.UUID(bulk["id"])},
+    )
+    assert [row["track_id"] for row in items] == tracks
+
+
+async def test_download_all_de_un_mix_ajeno_o_inexistente_es_404_y_no_crea_lote(
+    test_db_env: Settings,
+) -> None:
+    app = create_app()
+    owner, _ = await _user(test_db_env, app)
+    _, headers_other = await _user(test_db_env, app)
+    tracks = await _insert_tracks(test_db_env, 2)
+    mix = await _insert_mix(test_db_env, owner, tracks)
+
+    foreign = await _post(app, headers_other, _BULKS, _bulk_body("mix", str(mix)))
+    missing = await _post(app, headers_other, _BULKS, _bulk_body("mix", str(uuid.uuid4())))
+    foreign_preview = await _post(
+        app, headers_other, f"{_BULKS}/preview", _bulk_body("mix", str(mix))
+    )
+
+    for response in (foreign, missing, foreign_preview):
+        assert response.status_code == 404, response.text
+        assert response.json()["code"] == "mix.not_found"
+    assert await _bulk_count(test_db_env) == 0

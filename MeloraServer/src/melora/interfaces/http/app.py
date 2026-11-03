@@ -92,6 +92,7 @@ from melora.interfaces.http.routes.listens import build_listens_router
 from melora.interfaces.http.routes.history import build_history_router
 from melora.interfaces.http.routes.lastfm_recent import build_lastfm_recent_router
 from melora.interfaces.http.routes.mixes import build_mixes_router
+from melora.interfaces.http.routes.recommendations import build_recommendations_router
 from melora.interfaces.http.routes.playlists import (
     PLAYLIST_WRITE_BODY_LIMIT_BYTES,
     PLAYLISTS_PATH,
@@ -819,6 +820,10 @@ def create_app(
     )
     # M23b S14.
     app.include_router(build_mixes_router(app_engine, permission_store, artwork=artwork_serving))
+    # M23b S15.
+    app.include_router(
+        build_recommendations_router(app_engine, permission_store, artwork=artwork_serving)
+    )
     # M20 S4. Un solo proveedor y servicio por proceso; el runner (S5) usa el mismo servicio.
     app.state.playlist_import_provider = SpotifyImportProvider()
     app.state.playlist_import_service = PlaylistImportService(

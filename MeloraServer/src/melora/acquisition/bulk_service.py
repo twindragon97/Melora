@@ -62,6 +62,7 @@ from melora.data.advisory_lock import is_deadlock_detected
 from melora.library import like_store, playlist_store
 from melora.library.rules import MAX_ITEMS_PER_PLAYLIST
 from melora.matching import store as matching_store
+from melora.personalization.mix_reading import get_mix
 from melora.platform.errors import DatabaseUnavailableError, MeloraError
 
 #: Tope de pistas de una foto, para cualquier fuente: el de una playlist. Liked
@@ -183,6 +184,7 @@ _SUPPORTED_KINDS = frozenset(
         BulkSourceKind.ALBUM,
         BulkSourceKind.LIKED,
         BulkSourceKind.EXTERNAL_ALBUM,
+        BulkSourceKind.MIX,
     }
 )
 EXTERNAL_ALBUM_REF_PREFIX = "ytmusic:"
@@ -577,6 +579,8 @@ class BulkDownloadService:
             return await self._load_album(uuid.UUID(source_ref))
         if source_kind is BulkSourceKind.PLAYLIST:
             return await self._load_playlist(user_id, uuid.UUID(source_ref))
+        if source_kind is BulkSourceKind.MIX:
+            return await self._load_mix(user_id, uuid.UUID(source_ref))
         return None
 
     async def _collect_entries(
@@ -659,6 +663,20 @@ class BulkDownloadService:
             raise DatabaseUnavailableError("No se pudo leer la playlist.") from exc
         if track_ids is None:
             raise BulkListNotFoundError(f"No existe la playlist {playlist_id}.")
+        return _dedupe(_SnapshotEntry(track_id, None) for track_id in track_ids)
+
+    async def _load_mix(self, user_id: uuid.UUID, mix_id: uuid.UUID) -> list[_BulkEntry]:
+        """Pistas de la generación vigente del mix, en su orden. La propiedad la impone la
+        lectura (`mix.user_id`): uno ajeno y uno inexistente son el mismo `BulkListNotFoundError`.
+        """
+        try:
+            async with self._engine.connect() as connection:
+                found = await get_mix(connection, user_id, mix_id)
+        except SQLAlchemyError as exc:
+            raise DatabaseUnavailableError("No se pudo leer el mix.") from exc
+        if found is None:
+            raise BulkListNotFoundError(f"No existe el mix {mix_id}.")
+        _, track_ids = found
         return _dedupe(_SnapshotEntry(track_id, None) for track_id in track_ids)
 
 
