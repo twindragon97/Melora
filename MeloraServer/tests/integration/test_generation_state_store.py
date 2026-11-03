@@ -266,11 +266,49 @@ async def test_regeneracion_agotada_aplazada_no_se_vuelve_a_promover(e: E) -> No
     assert await store.promote_due_regenerations() == 1
     await e.x("UPDATE mix_generation_state SET demand = 'none' WHERE user_id = :u", u=guard.user_id)
 
-    assert await publisher.defer_overdue_regenerations(guard, MIX_RETRY_AFTER) == 1
+    assert await publisher.defer_overdue_regenerations(guard, [("daily", 1)], MIX_RETRY_AFTER) == 1
 
     assert await store.promote_due_regenerations() == 0
     due = await e.q("SELECT slot, next_due_at - now() AS left FROM mix WHERE user_id = :u ORDER BY slot", u=guard.user_id)
     assert timedelta(hours=23) < due[0]["left"] <= MIX_RETRY_AFTER  # el vencido
     assert timedelta(hours=4) < due[1]["left"] < timedelta(hours=6)  # el que no lo estaba, intacto
     stale = LinkGuard(guard.user_id, "otra-cuenta")
-    assert await publisher.defer_overdue_regenerations(stale, timedelta(days=9)) == 0
+    assert await publisher.defer_overdue_regenerations(stale, [("daily", 1)], timedelta(days=9)) == 0
+
+
+async def test_aplazar_solo_toca_los_vencidos_que_el_turno_planifico(e: E) -> None:
+    """O1: un mix vencido que el turno no planificó lo recoge `promote_due_regenerations`, no se aplaza."""
+    await only_mine(e)
+    publisher = PostgresMixPublisherStore(e.worker)
+    guard = await e.user()
+    for slot in (1, 2):
+        await e.x(
+            "INSERT INTO mix (id, user_id, kind, slot, current_generation, generated_at, is_filling, next_due_at) "
+            "VALUES (:i, :u, 'daily', :s, 1, now(), false, now() - interval '1 hour')",
+            i=uuid.uuid4(), u=guard.user_id, s=slot,
+        )
+
+    assert await publisher.defer_overdue_regenerations(guard, [("daily", 2)], MIX_RETRY_AFTER) == 1
+
+    rows = await e.q("SELECT slot, next_due_at - now() AS left FROM mix WHERE user_id = :u ORDER BY slot", u=guard.user_id)
+    assert rows[0]["left"] < timedelta(0)  # planificado no: sigue vencido
+    assert timedelta(hours=23) < rows[1]["left"] <= MIX_RETRY_AFTER
+    assert await publisher.defer_overdue_regenerations(guard, [], MIX_RETRY_AFTER) == 0
+
+
+async def test_bootstrap_espera_a_la_purga_y_no_crea_fila_huerfana(e: E) -> None:
+    """LOW-1: la purga toma `lastfm_link` en EXCLUSIVE; el barrido no puede ver el vínculo con una foto anterior."""
+    await only_mine(e)
+    store = PostgresGenerationStateStore(e.worker)
+    ready = (await e.rdy(engine="ready")).user_id
+
+    async with e.owner.connect() as purge:
+        await purge.execute(text("LOCK TABLE lastfm_link IN EXCLUSIVE MODE"))
+        await purge.execute(text("DELETE FROM lastfm_link WHERE user_id = :u"), {"u": ready})
+        sweeping = asyncio.create_task(store.bootstrap_missing_states(timedelta(minutes=30)))
+        await asyncio.sleep(1)
+        assert not sweeping.done()  # espera al bloqueo en vez de leer el vínculo viejo
+        await purge.commit()
+
+    assert await asyncio.wait_for(sweeping, 10) == 0
+    assert await e.q("SELECT 1 FROM mix_generation_state WHERE user_id = :u", u=ready) == []

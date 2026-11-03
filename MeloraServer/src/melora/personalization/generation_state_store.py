@@ -54,12 +54,14 @@ _REQUEST_INITIAL = text(
 )
 # Barrido de arranque: quien ya era `ready` antes de que existiera esta tabla (o cuyo cruce no dejó fila) no tiene
 # demanda. Mismo reparto al azar que `_REQUEST_INITIAL`; `random()` se evalúa por fila.
+# `FOR SHARE OF l`: la purga de instancia toma `lastfm_link` en EXCLUSIVE; sin él se podría ver un vínculo anterior
+# a su commit y dejar una fila huérfana.
 _BOOTSTRAP_MISSING = text(
     "INSERT INTO mix_generation_state (user_id, demand, not_before) "
     "SELECT r.user_id, 'initial', now() + random() * make_interval(secs => CAST(:jitter_seconds AS double precision)) "
     "FROM personalization_readiness r "
     "JOIN lastfm_link l ON l.user_id = r.user_id AND l.status = 'linked' "
-    "WHERE r.engine_state = 'ready' "
+    "WHERE r.engine_state = 'ready' FOR SHARE OF l "
     "ON CONFLICT (user_id) DO NOTHING"
 )
 _RECORD_TURN = text(

@@ -21,10 +21,13 @@ from melora.lastfm.signal_store import LinkGuard
 from melora.lastfm.signal_turns import SIGNALS, DueSignal
 
 # Un usuario ya vinculado (el owner) no necesita migración de datos: sus filas se crean aquí.
+# `FOR SHARE OF link` (aquí y en la siguiente): la purga de instancia toma `lastfm_link` en EXCLUSIVE; sin este
+# bloqueo la lectura podría ver un vínculo anterior a su commit y dejar filas huérfanas después.
 _ENSURE_SYNC_ROWS = text(
     "INSERT INTO lastfm_signal_sync (user_id, signal, next_due_at) "
     "SELECT link.user_id, wanted.signal, :now FROM lastfm_link link "
     "CROSS JOIN unnest(CAST(:signals AS text[])) AS wanted(signal) WHERE link.status = 'linked' "
+    "FOR SHARE OF link "
     "ON CONFLICT (user_id, signal) DO NOTHING"
 )
 # `insufficient_signals`: vinculado pero sin lecturas todavía; el evaluador (S10) lo sustituye.
@@ -32,7 +35,7 @@ _ENSURE_READINESS_ROWS = text(
     "INSERT INTO personalization_readiness (user_id, engine_state, published_state, reason_code, dimensions, "
     "next_eval_at) SELECT link.user_id, 'insufficient', 'insufficient', 'insufficient_signals', "
     "CAST('{}' AS jsonb), :now FROM lastfm_link link WHERE link.status = 'linked' "
-    "ON CONFLICT (user_id) DO NOTHING"
+    "FOR SHARE OF link ON CONFLICT (user_id) DO NOTHING"
 )
 # M23b S3c-2 (ADR-0036 punto 14): un usuario con demanda de mixes puede necesitar duraciones aunque no tenga
 # señales ni grafo pendientes. `:idle_users` son los que el lector ya sabe sin nada que pedir (aplazados en

@@ -1705,3 +1705,17 @@ métodos, así que «las cuatro arregladas» no cierra la cuestión en `SessionC
 
 Tampoco es defecto hoy, pero tiene la misma forma que la trampa: `DownloadRowActionsInFlight` sube la generación en `build`
 (`download_row_support.dart:146`), y un `end()` se alcanza tras una espera. Es seguro porque `begin()` fuerza antes la reconstrucción.
+
+## 45. Restos de M23b (generación de mixes, 2026-11-03)
+
+Hallados en la revisión de M23b (`docs/quality/m23b-review-audit.md`) y dejados fuera a propósito:
+
+- **R2-H5:** `matching/resolver.py` (M20) se traga `RateLimited` de YouTube Music. Para el turno de generación significa que
+  la racha de fallos se reinicia y el turno sigue gastando fichas contra un proveedor que ya ha dicho que pare. No se tocó porque
+  es código compartido con la ruta interactiva de importar; hay que arreglarlo allí con su propia prueba.
+- **R2-H8:** una resolución recordada como `resolved` (R0) no sigue las fusiones de pistas del catálogo. DM-50 ya acepta que la
+  siguiente regeneración lo corrija; si las fusiones se vuelven frecuentes, conviene seguir el alias al leer la memoria.
+- **R2-H10:** el bucle de generación registra con `exc_info` sólo donde el mensaje no puede llevar nombres de pistas o usuarios;
+  en el resto queda el tipo de la excepción. Es una decisión de privacidad del log, no un olvido: revisarla si cuesta depurar.
+- **O3:** el tope de tiempo del turno se registra como `attempt_limit`, igual que agotar los diez intentos. Si el operador
+  necesita distinguirlos, hace falta un resultado nuevo y, por tanto, una migración.

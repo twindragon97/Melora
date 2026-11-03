@@ -111,7 +111,9 @@ async def purge_instance_lastfm_data(engine: AsyncEngine, *, lock_timeout: str =
     except DBAPIError as error:
         if getattr(error.orig, "sqlstate", None) != _LOCK_NOT_AVAILABLE_SQLSTATE:
             raise
-        raise PurgeLockTimeout("no se obtuvieron los bloqueos de lastfm_link a tiempo") from None
+        raise PurgeLockTimeout(
+            "otro proceso mantiene bloqueos sobre los vínculos de Last.fm; no se ha borrado nada, vuelve a intentarlo"
+        ) from None
 
 
 async def _purge(engine: AsyncEngine, lock_timeout: str) -> InstancePurgeCounts:

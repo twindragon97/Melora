@@ -85,3 +85,21 @@ auditoría antes del paquete** (`.claude/rules/milestone-gates.md`).
 - **Privacidad por inferencia (A-H2):** las pistas que los mixes dan de alta aparecen en el catálogo compartido. En una instancia de 2-3 usuarios, otro puede deducir gustos. D-03 lo acepta para los clics; aquí es automático y en volumen.
 - **Contabilidad de YouTube Music (A-H1):** una ficha cubre una resolución (2-3 llamadas). Es lo que dice §7.2.
 - La cabecera del mix sin duración total y «New» en escritorio.
+
+## Re-revisión y re-auditoría de los arreglos (2026-11-03)
+
+Diff: `e30504f1..b6fae2f8` (F1a-F7, N-1).
+
+| Vuelta | Revisión | Auditoría |
+|---|---|---|
+| 1.ª | **Bloquea**: las cuotas congelaban la lectura sin desalojar (→ F7) | **Bloquea**: N-1, la purga con `SHARE ROW EXCLUSIVE` no frenaba los `FOR SHARE` y se interbloqueaba con `unlink` (→ `EXCLUSIVE`, `b6f1927e`); N-2 recuentos |
+| 2.ª | **PASS** con O1-O3 | **PASS** (N-1, N-2 cerrados) con LOW-1 e INFO-1 |
+
+| Id | Hallazgo | Decisión |
+|---|---|---|
+| O1 baja | Al agotarse una regeneración se aplazan todos los mixes vencidos, también los que no se planificaron | Arreglar: sólo los planificados en el turno |
+| O2 / INFO-1 | El texto de `PurgeLockTimeout` no orienta al operador | Arreglar: texto neutro |
+| O3 | El tope de tiempo del turno reutiliza `attempt_limit` | **Se mantiene**: el operador ve lo mismo («no se terminó»), anotado |
+| LOW-1 baja | Tres `INSERT ... SELECT` leen `lastfm_link` sin bloqueo y pueden dejar filas vacías de estado tras una purga | Arreglar: `FOR SHARE` del vínculo |
+
+Batería de integración completa sobre `b6fae2f8`: 2213 passed, 1 skipped, los 8 trozos con salida 0.
