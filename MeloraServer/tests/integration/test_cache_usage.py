@@ -2,13 +2,20 @@
 
 from __future__ import annotations
 
+import logging
 import uuid
 from datetime import datetime, timedelta, timezone
 from urllib.parse import parse_qs
 
 import httpx
+import pytest
 
-from melora.lastfm.cache_budget import category_totals
+from melora.lastfm.cache_budget import (
+    CHARTS_QUOTA_BYTES,
+    GRAPH_QUOTA_BYTES,
+    QUOTA_BYTES,
+    category_totals,
+)
 from melora.lastfm.cache_usage_store import PostgresCacheUsageStore
 from melora.lastfm.signal_turn_store import SignalTurnStore
 from melora.lastfm.track_duration_store import PostgresTrackDurationStore
@@ -80,7 +87,8 @@ async def test_eviction_removes_the_oldest_charts_first_and_stops(h: Harness) ->
     for index, key in enumerate(("a", "b", "c")):
         await add_tag(h, prefix + key, age_days=index)
     try:
-        before = sum((await PostgresCacheUsageStore(h.worker).measure()).values())
+        measured = await PostgresCacheUsageStore(h.worker).measure()
+        before = measured["graph"] + measured["charts"]
         # Umbral un byte por debajo: basta con la fila más antigua de todas las etiquetas.
         evicted = await PostgresCacheUsageStore(h.worker, eviction_threshold_bytes=before - 1).evict()
         assert evicted == {"tag_cache": 1}
@@ -103,7 +111,7 @@ async def test_graph_is_only_touched_after_charts_are_exhausted(h: Harness) -> N
     try:
         by_category = await PostgresCacheUsageStore(h.worker).measure()
         # Un byte más de lo que hay en `charts`: las etiquetas caen enteras y sólo entonces el grafo.
-        threshold = sum(by_category.values()) - by_category["charts"] - 1
+        threshold = by_category["graph"] - 1
         evicted = await PostgresCacheUsageStore(h.worker, eviction_threshold_bytes=threshold).evict()
         assert evicted["tag_cache"] >= 1 and evicted.get("artist_cache", 0) >= 1
         assert await tag_keys(h, prefix) == []
@@ -141,6 +149,54 @@ async def test_over_quota_reads_the_last_measurement(h: Harness) -> None:
         assert await store.over_quota("graph") and await store.over_quota("charts")
         assert not await store.over_quota("loved") and not await store.over_quota("profile")
     finally:
+        await h.x("DELETE FROM lastfm_cache_usage")
+
+
+async def set_usage(h: Harness, **bytes_by_category: int) -> None:
+    await h.x("DELETE FROM lastfm_cache_usage")
+    for category, size in bytes_by_category.items():
+        await h.x(
+            "INSERT INTO lastfm_cache_usage (category, bytes, measured_at) VALUES (:c, :b, now())",
+            c=category,
+            b=size,
+        )
+
+
+async def test_over_quota_freezes_each_category_by_its_own_quota(h: Harness) -> None:
+    store = PostgresCacheUsageStore(h.worker)
+    try:
+        await set_usage(h, charts=CHARTS_QUOTA_BYTES, graph=1)
+        assert await store.over_quota("charts") and not await store.over_quota("graph")
+        await set_usage(h, charts=1, graph=GRAPH_QUOTA_BYTES)
+        assert await store.over_quota("graph") and not await store.over_quota("charts")
+        await set_usage(h, loved=QUOTA_BYTES)  # el total global congela las dos desalojables
+        assert await store.over_quota("graph") and await store.over_quota("charts")
+        assert not await store.over_quota("loved") and not await store.over_quota("profile")
+    finally:
+        await h.x("DELETE FROM lastfm_cache_usage")
+
+
+async def test_private_over_the_cap_does_not_empty_the_shared_caches_and_warns(
+    h: Harness, caplog: pytest.LogCaptureFixture
+) -> None:
+    await add_private_rows(h)
+    prefix = f"s16-{uuid.uuid4().hex[:6]}-"
+    await add_tag(h, prefix + "a", age_days=0)
+    try:
+        measured = await PostgresCacheUsageStore(h.worker).measure()
+        private = measured["loved"] + measured["profile"]
+        # Tope global bajo lo privado; el umbral de desalojo sobre lo desalojable (sólo cuenta eso).
+        store = PostgresCacheUsageStore(
+            h.worker, eviction_threshold_bytes=measured["graph"] + measured["charts"], quota_bytes=private
+        )
+        with caplog.at_level(logging.WARNING, logger="melora.lastfm.cache_usage_store"):
+            result = await store.run_pass()
+        assert result.evicted_rows == {}
+        assert await tag_keys(h, prefix) == [prefix + "a"]
+        warnings = [r.getMessage() for r in caplog.records if "cache_private_over_quota" in r.getMessage()]
+        assert warnings and f"private_bytes={private}" in warnings[0]
+    finally:
+        await h.x("DELETE FROM lastfm_tag_cache WHERE tag_key LIKE :p", p=f"{prefix}%")
         await h.x("DELETE FROM lastfm_cache_usage")
 
 

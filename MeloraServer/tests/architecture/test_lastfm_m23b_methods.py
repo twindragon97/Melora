@@ -53,6 +53,22 @@ def test_track_get_info_solo_en_la_lista_blanca() -> None:
     )
 
 
+def test_read_methods_es_exactamente_el_conjunto_esperado() -> None:
+    """Concatenar el nombre eludiría la búsqueda de texto; el conjunto cerrado no."""
+    from melora.providers.lastfm_client import READ_METHODS
+
+    m23a = {
+        "user.getTopArtists",
+        "user.getTopTracks",
+        "user.getRecentTracks",
+        "user.getLovedTracks",
+        "artist.getSimilar",
+        "artist.getTopTags",
+    }
+    assert READ_METHODS == frozenset(m23a | {"track.getInfo", "artist.getTopTracks", "tag.getTopTracks"})
+    assert "track.getSimilar" not in READ_METHODS
+
+
 def test_la_comprobacion_ve_de_verdad_el_cliente() -> None:
     """Sin esto, la lista blanca aprueba igual si el recorrido no ve nada."""
     assert "providers/lastfm_client.py" in _files_containing(_GET_INFO)

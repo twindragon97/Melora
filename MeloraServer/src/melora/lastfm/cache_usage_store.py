@@ -21,7 +21,11 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from melora.lastfm.cache_budget import (
+    CATEGORY_CHARTS,
+    CATEGORY_GRAPH,
+    CATEGORY_LOVED,
     CATEGORY_OF_SOURCE,
+    CATEGORY_PROFILE,
     EVICTION_ORDER,
     EVICTION_THRESHOLD_BYTES,
     QUOTA_BYTES,
@@ -100,7 +104,7 @@ _UPSERT_USAGE = text(
     "INSERT INTO lastfm_cache_usage (category, bytes, measured_at) VALUES (:category, :bytes, now()) "
     "ON CONFLICT (category) DO UPDATE SET bytes = EXCLUDED.bytes, measured_at = EXCLUDED.measured_at"
 )
-_TOTAL_USAGE = text("SELECT COALESCE(SUM(bytes), 0) FROM lastfm_cache_usage")
+_LAST_USAGE = text("SELECT category, bytes FROM lastfm_cache_usage")
 
 
 @dataclass(frozen=True, slots=True)
@@ -133,8 +137,8 @@ class PostgresCacheUsageStore:
     async def over_quota(self, category: str) -> bool:
         """Barata: lee lo último medido. Sin medición todavía, no hay freno."""
         async with self._engine.connect() as connection:
-            total = (await connection.execute(_TOTAL_USAGE)).scalar_one()
-        return is_over_quota(category, int(total), self._quota)
+            rows = (await connection.execute(_LAST_USAGE)).all()
+        return is_over_quota(category, {row[0]: int(row[1]) for row in rows}, self._quota)
 
     async def evict(self) -> dict[str, int]:
         """Mide y desaloja lo necesario para bajar del umbral. Devuelve las filas borradas por fuente."""
@@ -156,7 +160,11 @@ class PostgresCacheUsageStore:
         """La tarea horaria: mide, desaloja si hace falta y vuelve a medir para que la cuota vea lo nuevo."""
         by_category = await self.measure()
         evicted: dict[str, int] = {}
-        if sum(by_category.values()) > self._threshold:
+        private = by_category[CATEGORY_LOVED] + by_category[CATEGORY_PROFILE]
+        if private >= self._quota:
+            # Nada de esto se desaloja y congela las cachés compartidas: que el operador lo vea. Sin nombres.
+            logger.warning("lastfm.cache_private_over_quota private_bytes=%d quota_bytes=%d", private, self._quota)
+        if by_category[CATEGORY_GRAPH] + by_category[CATEGORY_CHARTS] > self._threshold:
             evicted = await self.evict()
             by_category = await self.measure()
         logger.info("lastfm.cache_usage %s", sorted(by_category.items()))

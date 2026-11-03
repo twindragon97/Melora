@@ -105,6 +105,8 @@ class ArtistPage[Row]:
     rows: tuple[Row, ...]
     queried_artist: str | None
     dropped: int
+    #: Sólo `artist.getTopTracks` sin `@attr.artist`: el artista de cada fila, para la guarda DM-31.
+    row_artist_names: tuple[str, ...] = ()
 
 
 def parse_top_artists(body: Any) -> UserPage[TopArtistRow]:
@@ -208,6 +210,8 @@ def parse_top_tags(body: Any) -> ArtistPage[TagRow]:
 
 #: Una pista de más de 24 h es basura de Last.fm, no una duración: cuenta como desconocida.
 MAX_TRACK_DURATION_SECONDS = 24 * 60 * 60
+#: Lo que, tras redondear a segundos, aún cabe en el tope (medio segundo de margen).
+_MAX_TRACK_DURATION_MILLISECONDS = MAX_TRACK_DURATION_SECONDS * 1000 + 500
 
 
 def parse_track_duration(body: Any) -> int | None:
@@ -229,7 +233,8 @@ def parse_track_duration(body: Any) -> int | None:
         if not raw.isascii() or not raw.isdigit() or len(raw) > _MAX_DIGITS:
             return None
     milliseconds = int(raw)
-    if milliseconds <= 0:
+    # Se compara antes de dividir: `int / 1000` lanza `OverflowError` con un entero JSON de 309+ dígitos.
+    if milliseconds <= 0 or milliseconds > _MAX_TRACK_DURATION_MILLISECONDS:
         return None
     seconds = round(milliseconds / 1000)
     if seconds <= 0 or seconds > MAX_TRACK_DURATION_SECONDS or seconds > INT4_MAX:
@@ -270,12 +275,20 @@ MAX_TAG_TRACK_DURATION_SECONDS = 3600
 def parse_artist_top_tracks(body: Any) -> ArtistPage[ArtistTopTrackRow]:
     """`artist.getTopTracks` (DM-34): título y `rank` > 0; sin `rank` válido la fila se descarta.
 
-    El `artist.name` de cada fila no se contrasta con el artista consultado.
+    Si la respuesta no trae `@attr.artist`, los `artist.name` de las filas se devuelven en `row_artist_names`
+    para que quien llama los contraste con el artista pedido (DM-31). Con `@attr.artist` no hacen falta.
     """
     method = "artist.getTopTracks"
     container = _container(body, "toptracks", method)
+    queried = _queried_artist(container)
+    row_artist_names: list[str] = []
 
     def build(item: dict[str, Any]) -> ArtistTopTrackRow | None:
+        if queried is None:
+            artist = item.get("artist")
+            name = _text(artist.get("name") if isinstance(artist, dict) else artist)
+            if name is not None:
+                row_artist_names.append(name)
         title = _text(item.get("name"))
         title_key = _key(title, normalize_title)
         rank = _rank(item)
@@ -284,7 +297,7 @@ def parse_artist_top_tracks(body: Any) -> ArtistPage[ArtistTopTrackRow]:
         return ArtistTopTrackRow(title, title_key, rank)
 
     rows, dropped, _ = _rows(container, "track", method, build)
-    return ArtistPage(rows, _queried_artist(container), dropped)
+    return ArtistPage(rows, queried, dropped, tuple(row_artist_names))
 
 
 def parse_tag_top_tracks(body: Any) -> TagPage[TagTopTrackRow]:

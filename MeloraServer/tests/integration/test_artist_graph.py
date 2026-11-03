@@ -58,11 +58,12 @@ def tags_body(rows: list[tuple[str, int]], artist: str | None = None) -> dict:
     return {"toptags": {"tag": [{"name": name, "count": count, "url": "u"} for name, count in rows], "@attr": attr}}
 
 
-def top_tracks_body(rows: list[tuple[str, int]], artist: str | None = None) -> dict:
+def top_tracks_body(rows: list[tuple[str, int]], artist: str | None = None, row_artist: str | None = None) -> dict:
     attr = {"artist": artist} if artist else {}
+    extra = {"artist": {"name": row_artist}} if row_artist else {}
     return {
         "toptracks": {
-            "track": [{"name": title, "@attr": {"rank": str(rank)}} for title, rank in rows],
+            "track": [{"name": title, "@attr": {"rank": str(rank)}, **extra} for title, rank in rows],
             "@attr": attr,
         }
     }
@@ -79,6 +80,7 @@ class GraphHarness(Harness):
         self.tag_rows: list[tuple[str, int]] = [("rock", 100), ("metal", 40)]
         self.top_track_rows: list[tuple[str, int]] = [("Song One", 1), ("Song Two", 2)]
         self.corrected: str | None = None
+        self.row_artist: str | None = None
         self.override: Callable[[dict[str, str]], httpx.Response | None] = lambda params: None
         self.responder = self.graph_responder
 
@@ -94,7 +96,7 @@ class GraphHarness(Harness):
         if params["method"] == "artist.getTopTags":
             return httpx.Response(200, json=tags_body(self.tag_rows, self.corrected))
         if params["method"] == "artist.getTopTracks":
-            return httpx.Response(200, json=top_tracks_body(self.top_track_rows, self.corrected))
+            return httpx.Response(200, json=top_tracks_body(self.top_track_rows, self.corrected, self.row_artist))
         return default_responder(params)
 
     def reader(self, *, calls_per_turn: int = 10) -> SignalReader:  # type: ignore[override]
@@ -719,6 +721,21 @@ async def test_dm31_movido_a_otra_clave_guarda_unknown_sin_filas_ni_nombre_ajeno
         assert row[f"{kind}_next_due_at"] == NOW + timedelta(days=7), kind
     assert row["artist_name"] != g.corrected and row["artist_name"] == seed
     assert await g.similar(seed) == {} and await g.tags(seed) == {} and await top_tracks_of(g, seed) == {}
+
+
+async def test_dm31_sin_attr_artist_las_filas_de_otro_artista_guardan_unknown(g: GraphHarness) -> None:
+    seed = normalize_name(g.key("led zepelin"))
+    await g.seed_user([seed])
+    g.row_artist = "Led Zeppelin Otro"  # sin `@attr.artist`: sólo las filas dicen de quién son
+    assert g.corrected is None and normalize_name(g.row_artist) != seed
+    g.top_track_rows = [("Titulo ajeno", 1)]
+
+    assert await g.reader().run_turn() is True
+
+    row = await g.cache(seed)
+    assert row["top_tracks_status"] == "unknown"
+    assert row["top_tracks_next_due_at"] == NOW + timedelta(days=7)
+    assert await top_tracks_of(g, seed) == {}
 
 
 async def test_top_tracks_ok_escribe_filas_y_deduplica_por_title_key_con_el_menor_rank(g: GraphHarness) -> None:

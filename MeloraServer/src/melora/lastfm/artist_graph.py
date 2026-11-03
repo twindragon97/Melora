@@ -138,15 +138,20 @@ def graph_request(work: GraphWork) -> tuple[str, dict[str, str]]:
     return "artist.getTopTags", params
 
 
-def autocorrect_moved(requested_key: str, queried_name: str | None) -> bool:
+def autocorrect_moved(
+    requested_key: str, queried_name: str | None, row_artist_names: Sequence[str] = ()
+) -> bool:
     """¿`autocorrect` ha llevado la petición a otro artista? (DM-31).
 
     Con `autocorrect=1` Last.fm devuelve en `@attr.artist` el nombre que resolvió. Si normaliza a otra clave
     (`led zepelin` -> `Led Zeppelin`), los datos son de otro artista y guardarlos bajo la clave pedida los
     mezclaría con los de ése. Una grafía distinta que normaliza igual no cuenta. Sin nombre no hay nada que
-    comparar y vale el de la semilla (DM-19).
+    comparar y vale el de la semilla (DM-19), salvo que las filas traigan su propio artista: si alguna
+    normaliza a otra clave, también es «movido» (`artist.getTopTracks` a veces llega sin `@attr.artist`).
     """
-    return queried_name is not None and normalize_name(queried_name) != requested_key
+    if queried_name is not None:
+        return normalize_name(queried_name) != requested_key
+    return any(normalize_name(name) != requested_key for name in row_artist_names)
 
 
 def status_for(row_count: int) -> str:

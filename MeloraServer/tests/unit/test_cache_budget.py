@@ -41,9 +41,14 @@ def test_private_signals_count_towards_the_total_but_are_never_evicted() -> None
     assert private.isdisjoint(b.EVICTION_ORDER)
 
 
-def test_private_weight_makes_the_shared_caches_pay() -> None:
-    plan = b.plan_eviction(sizes(loved_signals=90, tag_cache=20), threshold_bytes=100)
-    assert plan == (b.EvictionStep(b.SOURCE_TAG_CACHE, 10),)
+def test_private_weight_does_not_count_for_the_eviction_threshold() -> None:
+    # R3-M2: lo privado no se puede desalojar; contarlo vaciaría la caché compartida en cada pasada.
+    assert b.plan_eviction(sizes(loved_signals=90, tag_cache=20), threshold_bytes=100) == ()
+    assert b.plan_eviction(sizes(loved_signals=900, other_signals=900, tag_cache=30), threshold_bytes=25) == (
+        b.EvictionStep(b.SOURCE_TAG_CACHE, 5),
+    )
+    assert b.private_bytes(sizes(loved_signals=1, other_signals=2, recommendation_sets=4, tag_cache=8)) == 7
+    assert b.evictable_bytes(sizes(loved_signals=1, tag_cache=8, track_duration=16)) == 24
 
 
 def test_category_totals_always_have_the_four_categories() -> None:
@@ -51,7 +56,30 @@ def test_category_totals_always_have_the_four_categories() -> None:
     assert totals == {"loved": 0, "profile": 7, "graph": 5, "charts": 6}
 
 
-def test_quota_freezes_only_graph_and_charts() -> None:
-    assert b.is_over_quota("graph", 100, 100) and b.is_over_quota("charts", 101, 100)
-    assert not b.is_over_quota("graph", 99, 100)
-    assert not b.is_over_quota("loved", 10**9, 100) and not b.is_over_quota("profile", 10**9, 100)
+def totals(**overrides: int) -> dict[str, int]:
+    return {"loved": 0, "profile": 0, "graph": 0, "charts": 0, **overrides}
+
+
+def test_the_category_quotas_are_the_adr_ones() -> None:
+    assert b.GRAPH_QUOTA_BYTES == 20 * b.MEGABYTE and b.CHARTS_QUOTA_BYTES == 5 * b.MEGABYTE
+
+
+def test_global_quota_freezes_only_graph_and_charts() -> None:
+    usage = totals(loved=100)
+    assert b.is_over_quota("graph", usage, 100) and b.is_over_quota("charts", usage, 100)
+    assert not b.is_over_quota("graph", totals(loved=99), 100)
+    huge = totals(loved=10**9, profile=10**9)
+    assert not b.is_over_quota("loved", huge, 100) and not b.is_over_quota("profile", huge, 100)
+
+
+def test_charts_over_its_quota_freeze_with_the_total_under_the_cap() -> None:
+    usage = totals(charts=b.CHARTS_QUOTA_BYTES)
+    assert sum(usage.values()) < b.QUOTA_BYTES
+    assert b.is_over_quota("charts", usage)
+
+
+def test_graph_under_its_quota_is_not_frozen_even_if_charts_are() -> None:
+    usage = totals(graph=b.GRAPH_QUOTA_BYTES - 1, charts=b.CHARTS_QUOTA_BYTES + 1)
+    assert b.is_over_quota("charts", usage)
+    assert not b.is_over_quota("graph", usage)
+    assert b.is_over_quota("graph", totals(graph=b.GRAPH_QUOTA_BYTES))

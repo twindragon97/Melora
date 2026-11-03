@@ -76,6 +76,27 @@ async def test_tag_top_tracks_never_overwrites_a_current_row(e: E) -> None:
         await clean(e, key, fresh)
 
 
+async def test_tag_top_tracks_replaces_an_expired_row_and_keeps_the_current_one(e: E) -> None:
+    expired, current = (f"art-{e.tag}", "vencida"), (f"art-{e.tag}", "vigente2")
+    store = PostgresTrackDurationStore(e.worker)
+    try:
+        await store.record_from_track_info(expired, None)
+        await store.record_from_track_info(current, 200)
+        await e.x(
+            "UPDATE lastfm_track_duration SET expires_at = now() - interval '1 day' "
+            "WHERE artist_key = :a AND title_key = :t",
+            a=expired[0],
+            t=expired[1],
+        )
+        await store.record_from_tag_top_tracks([(expired, 321), (current, 999), (expired, 111)])
+        replaced, kept = await row(e, expired), await row(e, current)
+        assert replaced["duration_s"] == 321 and replaced["source"] == SOURCE_TAG_TOP_TRACKS
+        assert replaced["expires_at"] - replaced["checked_at"] == DURATION_TTL_WITH_VALUE
+        assert kept["duration_s"] == 200 and kept["source"] == SOURCE_TRACK_GET_INFO
+    finally:
+        await clean(e, expired, current)
+
+
 async def test_tag_top_tracks_skips_missing_and_non_positive(e: E) -> None:
     zero, none_, ok = (f"art-{e.tag}", "cero"), (f"art-{e.tag}", "nada"), (f"art-{e.tag}", "ok")
     store = PostgresTrackDurationStore(e.worker)

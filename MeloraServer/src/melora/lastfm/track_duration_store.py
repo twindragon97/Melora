@@ -32,13 +32,18 @@ _UPSERT_TRACK_INFO = text(
     "source = EXCLUDED.source, checked_at = EXCLUDED.checked_at, expires_at = EXCLUDED.expires_at"
 )
 
-# DM-64: la lista de una etiqueta nunca pisa lo que ya hay, vigente o no.
+# DM-64: la lista de una etiqueta nunca pisa una fila vigente; una vencida (o de otra versión del normalizador)
+# sí se sustituye, para que no quede una duración muerta que sólo `track.getInfo` podría renovar.
 _INSERT_TAG_TOP_TRACK = text(
     "INSERT INTO lastfm_track_duration "
     "(artist_key, title_key, normalizer_version, duration_s, source, checked_at, expires_at) "
     "VALUES (:artist_key, :title_key, :version, :duration_s, :source, now(), "
     "now() + make_interval(secs => CAST(:ttl_seconds AS double precision))) "
-    "ON CONFLICT (artist_key, title_key) DO NOTHING"
+    "ON CONFLICT (artist_key, title_key) DO UPDATE SET "
+    "normalizer_version = EXCLUDED.normalizer_version, duration_s = EXCLUDED.duration_s, "
+    "source = EXCLUDED.source, checked_at = EXCLUDED.checked_at, expires_at = EXCLUDED.expires_at "
+    "WHERE lastfm_track_duration.expires_at <= now() "
+    "OR lastfm_track_duration.normalizer_version <> EXCLUDED.normalizer_version"
 )
 
 
@@ -63,13 +68,15 @@ class PostgresTrackDurationStore:
             )
 
     async def record_from_tag_top_tracks(self, rows: Sequence[tuple[tuple[str, str], int | None]]) -> None:
-        """Duraciones que trae `tag.getTopTracks`. Sólo las de valor positivo, y sin pisar ninguna fila existente."""
+        """Duraciones que trae `tag.getTopTracks`. Sólo las de valor positivo, y sin pisar ninguna fila vigente."""
         async with self._engine.begin() as connection:
             await insert_tag_durations(connection, rows)
 
 
 async def insert_tag_durations(connection: AsyncConnection, rows: Sequence[tuple[tuple[str, str], int | None]]) -> None:
     """DM-64 dentro de la transacción de quien llama: `tag_cache_store` la usa junto a las filas de la etiqueta."""
+    # Una clave repetida en el lote haría fallar `DO UPDATE` ("a second time"); manda la primera, la mejor ordenada.
+    first_by_key = {key: duration_s for key, duration_s in reversed(rows) if duration_s is not None and duration_s > 0}
     params = [
         {
             "artist_key": key[0],
@@ -79,8 +86,7 @@ async def insert_tag_durations(connection: AsyncConnection, rows: Sequence[tuple
             "source": SOURCE_TAG_TOP_TRACKS,
             "ttl_seconds": DURATION_TTL_WITH_VALUE.total_seconds(),
         }
-        for key, duration_s in rows
-        if duration_s is not None and duration_s > 0
+        for key, duration_s in first_by_key.items()
     ]
     if params:
         await connection.execute(_INSERT_TAG_TOP_TRACK, params)

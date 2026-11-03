@@ -46,6 +46,12 @@ def test_parse_track_duration_milisegundos_a_segundos(duration: object, expected
     assert parse_track_duration({"track": {"name": "x", "duration": duration}}) == expected
 
 
+def test_parse_track_duration_entero_de_400_digitos_es_none_sin_lanzar() -> None:
+    # A-B1: `int / 1000` lanza OverflowError a partir de 309 dígitos.
+    assert parse_track_duration({"track": {"name": "x", "duration": 10**399}}) is None
+    assert parse_track_duration({"track": {"name": "x", "duration": "9" * 400}}) is None
+
+
 def test_parse_track_duration_ausente_es_none() -> None:
     assert parse_track_duration({"track": {"name": "x"}}) is None
 

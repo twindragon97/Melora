@@ -1,7 +1,8 @@
 """Presupuesto de las cachés de Last.fm (M23b S16, D-64, ADR-0014 §3.1). Parte pura: sin base de datos.
 
-El objetivo interno es 50 MB por instancia (D-64). A 40 MB se desaloja; a 50 MB no se guarda nada
-nuevo de las categorías desalojables y se deja de pedir a Last.fm.
+El objetivo interno es 50 MB por instancia (D-64). Cuando lo desalojable pasa de 40 MB se desaloja; una
+categoría compartida sobre su cuota, o el total a 50 MB, congela esa categoría: no se guarda nada nuevo de
+ella y se deja de pedir a Last.fm.
 
 Una *fuente* es lo que se mide y se desaloja como una unidad (una tabla con sus hijas en cascada); una
 *categoría* es lo que se publica en `lastfm_cache_usage`. Las fuentes privadas (señales y recomendaciones
@@ -17,6 +18,9 @@ from dataclasses import dataclass
 MEGABYTE = 1024 * 1024
 EVICTION_THRESHOLD_BYTES = 40 * MEGABYTE
 QUOTA_BYTES = 50 * MEGABYTE
+#: ADR-0014 §3.1: cuota de cada categoría compartida; el perfil (15 MB entre n usuarios) no se congela.
+GRAPH_QUOTA_BYTES = 20 * MEGABYTE
+CHARTS_QUOTA_BYTES = 5 * MEGABYTE
 
 # Fuentes privadas (nunca se desalojan).
 SOURCE_LOVED_SIGNALS = "loved_signals"
@@ -53,6 +57,10 @@ EVICTION_ORDER = (
 )
 #: Categorías a las que la cuota frena. Las privadas nunca se congelan: son lo que el usuario ya tiene.
 QUOTA_FROZEN_CATEGORIES = frozenset({CATEGORY_GRAPH, CATEGORY_CHARTS})
+CATEGORY_QUOTA_BYTES: Mapping[str, int] = {
+    CATEGORY_GRAPH: GRAPH_QUOTA_BYTES,
+    CATEGORY_CHARTS: CHARTS_QUOTA_BYTES,
+}
 
 
 @dataclass(frozen=True, slots=True)
@@ -70,18 +78,40 @@ def category_totals(source_bytes: Mapping[str, int]) -> dict[str, int]:
     return totals
 
 
-def is_over_quota(category: str, total_bytes: int, quota_bytes: int = QUOTA_BYTES) -> bool:
-    return category in QUOTA_FROZEN_CATEGORIES and total_bytes >= quota_bytes
+def is_over_quota(
+    category: str,
+    category_bytes: Mapping[str, int],
+    quota_bytes: int = QUOTA_BYTES,
+    category_quotas: Mapping[str, int] = CATEGORY_QUOTA_BYTES,
+) -> bool:
+    """¿Se congela `category`? Sólo `graph` y `charts`, por su cuota o por el tope global (D-64).
+
+    `category_bytes` es lo último medido por categoría; una categoría sin medir cuenta como 0.
+    """
+    if category not in QUOTA_FROZEN_CATEGORIES:
+        return False
+    if sum(category_bytes.values()) >= quota_bytes:
+        return True
+    return category_bytes.get(category, 0) >= category_quotas[category]
+
+
+def evictable_bytes(source_bytes: Mapping[str, int]) -> int:
+    return sum(source_bytes.get(source, 0) for source in EVICTION_ORDER)
+
+
+def private_bytes(source_bytes: Mapping[str, int]) -> int:
+    return sum(size for source, size in source_bytes.items() if source not in EVICTION_ORDER)
 
 
 def plan_eviction(
     source_bytes: Mapping[str, int], threshold_bytes: int = EVICTION_THRESHOLD_BYTES
 ) -> tuple[EvictionStep, ...]:
-    """Qué desalojar, en qué orden y cuánto, para que el total baje de `threshold_bytes`.
+    """Qué desalojar, en qué orden y cuánto, para que lo desalojable baje de `threshold_bytes`.
 
-    Se detiene en cuanto lo previsto basta; si lo desalojable no alcanza, devuelve todo lo desalojable.
+    Lo privado no cuenta: no se puede desalojar, y contarlo vaciaría la caché compartida en cada pasada sin
+    bajar nunca del umbral. Se detiene en cuanto lo previsto basta.
     """
-    remaining = sum(source_bytes.values()) - threshold_bytes
+    remaining = evictable_bytes(source_bytes) - threshold_bytes
     steps: list[EvictionStep] = []
     for source in EVICTION_ORDER:
         if remaining <= 0:

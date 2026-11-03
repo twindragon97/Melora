@@ -562,7 +562,7 @@ class SignalReader:
             return await self._record_graph_error(turn.guard, work, error)
         self._unknown_streak = 0
         _log_dropped(work.kind, page.dropped)
-        if autocorrect_moved(work.seed.artist_key, page.queried_artist):
+        if autocorrect_moved(work.seed.artist_key, page.queried_artist, page.row_artist_names):
             # DM-31: son datos de otro artista. Ni filas ni su nombre: se anota como desconocido (7 d).
             self._autocorrect_moved_count += 1
             logger.info("signals.autocorrect_moved kind=%s count=%d", work.kind, self._autocorrect_moved_count)
