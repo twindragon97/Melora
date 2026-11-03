@@ -22,6 +22,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
 from melora.personalization.profile import Seed
+from melora.personalization.scoring import is_valid_match
 
 DAILY_GROUP_AFFINITY = 0.25
 DAILY_GROUP_MIN_SEEDS = 2
@@ -45,7 +46,14 @@ def affinity(a: str, b: str, similar: SimilarGraph) -> float:
     left = set(similar_a) | {a}
     right = set(similar_b) | {b}
     jaccard = len(left & right) / len(left | right)
-    return max(similar_a.get(b, 0.0), similar_b.get(a, 0.0), jaccard)
+    # R1-8: un `match` no finito o fuera de 0..1 no cuenta, igual que en `scoring` y `because`.
+    match_ab = similar_a.get(b, 0.0)
+    match_ba = similar_b.get(a, 0.0)
+    return max(
+        match_ab if is_valid_match(match_ab) else 0.0,
+        match_ba if is_valid_match(match_ba) else 0.0,
+        jaccard,
+    )
 
 
 def _mean_affinity(key: str, members: Sequence[str], similar: SimilarGraph) -> float:

@@ -124,6 +124,16 @@ def test_affinity_uses_jaccard_when_there_is_no_direct_match() -> None:
     assert affinity("a", "b", graph) == pytest.approx(3 / 5)
 
 
+@pytest.mark.parametrize("bad", [float("nan"), float("inf"), -0.5, 1.5])
+def test_affinity_ignores_a_match_that_is_not_finite_or_outside_zero_to_one(bad: float) -> None:
+    """R1-8: con un `match` NaN `max` dependía del orden de los argumentos."""
+    graph = {"a": {"b": bad}, "b": {"a": bad}}
+    # Sin match válido queda Jaccard: {a,b} frente a {b,a}.
+    assert affinity("a", "b", graph) == affinity("b", "a", graph) == 1.0
+    graph = {"a": {"b": bad, "s0": 0.1}, "b": {"s0": 0.1}}
+    assert affinity("a", "b", graph) == affinity("b", "a", graph) == pytest.approx(2 / 3)
+
+
 def test_affinity_takes_the_direct_match_in_either_direction_when_it_is_higher() -> None:
     graph = {"a": {"s0": 0.1}, "b": {"a": 0.9}}
     assert affinity("a", "b", graph) == 0.9

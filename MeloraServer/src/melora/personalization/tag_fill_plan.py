@@ -24,7 +24,7 @@ from melora.personalization.candidate_memory import DurationState, MemoryHit, No
 from melora.personalization.generation_snapshot_store import GenerationSnapshot
 from melora.personalization.profile import Profile, Seed, TrackKey
 from melora.personalization.tag_fill import TAG_FILL_UP_TO, choose_fill_tags, select_tag_fill
-from melora.personalization.turn_logic import assemble_mix_tracks
+from melora.personalization.turn_logic import assemble_mix_tracks, track_id_of
 
 #: Se piden más candidatos que huecos porque no todos resolverán; el ensamblado corta en 12 de todos modos.
 FILL_OVERASK = 3
@@ -109,7 +109,10 @@ async def add_tag_fill(
                 tag_tracks,
                 known_tracks=known,
                 excluded_artists=snapshot.discovery_excluded if is_discovery else frozenset(),
-                already_in_mix=mix.candidates,
+                # R1-5: lo ya resuelto del mix, no los 40 candidatos (los rechazados no ocupan cupo de artista).
+                already_in_mix=[
+                    key for key in mix.candidates if track_id_of(key, memory, catalog, {}) is not None
+                ],
                 shared_with_other_mixes=shared,
                 max_shared=BATCH_MAX_SHARED,
                 max_tracks_per_artist=(

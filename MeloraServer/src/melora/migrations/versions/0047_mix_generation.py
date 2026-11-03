@@ -47,6 +47,7 @@ _MIX_OUTCOMES = (
     "budget_exhausted",
     "provider_down",
     "awaiting_duration",
+    "attempt_limit",
 )
 _RECOMMENDATION_SURFACES = ("quick_picks", "because_you_played")
 _ARTIST_CACHE_STATUSES = ("ok", "empty", "unknown")

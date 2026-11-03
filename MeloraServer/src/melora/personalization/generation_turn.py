@@ -248,7 +248,7 @@ class GenerationTurnRunner:
         tracks_by_mix = assemble_mix_tracks(planned, memory, catalog, resolved)
         now = self._clock()
         actions = publish_actions(planned, tracks_by_mix, snapshot.progress, state.demand, now)
-        link_held, published_daily = await self._publish(guard, actions)
+        link_held, published_daily, published_any = await self._publish(guard, actions)
         if not link_held:
             logger.warning("generation turn aborted: link changed user=%s", user_id)
             return TurnEnd(OUTCOME_NO_CANDIDATES, False, state.demand, state.needs_tag_fill, None, ())
@@ -266,6 +266,7 @@ class GenerationTurnRunner:
             stop=stop,
             cycle_turns_before=state.cycle_turns,
             tag_fill_requested=state.needs_tag_fill,
+            published=published_any,
         )
         if end.demand_after == DEMAND_NONE and end.keep_daily_slots:
             await self._publisher.remove_surplus_daily(guard, end.keep_daily_slots)
@@ -383,13 +384,16 @@ class GenerationTurnRunner:
         albums = await store.albums_of_artists(candidate_artist_keys(seed.artist_key, similar))
         await store.save_because(guard, seed.artist_key, seed.name, select_albums(seed.artist_key, similar, albums))
 
-    async def _publish(self, guard: LinkGuard, actions: tuple[PublishAction, ...]) -> tuple[bool, bool]:
-        """Publica en orden. Devuelve `(guarda_vigente, publicó_algún_daily)`.
+    async def _publish(
+        self, guard: LinkGuard, actions: tuple[PublishAction, ...]
+    ) -> tuple[bool, bool, bool]:
+        """Publica en orden. Devuelve `(guarda_vigente, publicó_algún_daily, publicó_algo)`.
 
         La primera es `False` en cuanto el vínculo ya no casa (guarda cambiada), y entonces no se sigue. Un mix que
         ya no existe (borrado entre la lectura y la publicación) no es eso: se salta y se sigue con los demás.
         """
         published_daily = False
+        published_any = False
         for action in actions:
             if action.op == OP_INITIAL:
                 result = await self._publisher.publish_initial(
@@ -402,6 +406,7 @@ class GenerationTurnRunner:
             else:
                 result = await self._publisher.append(guard, action.ref, action.track_ids)
             if result.link_lost:
-                return False, published_daily
+                return False, published_daily, published_any
+            published_any = published_any or result.published
             published_daily = published_daily or (result.published and action.ref[0] == DAILY)
-        return True, published_daily
+        return True, published_daily, published_any

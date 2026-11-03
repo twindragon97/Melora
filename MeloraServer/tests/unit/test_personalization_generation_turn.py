@@ -278,6 +278,33 @@ async def test_deleted_mix_is_not_taken_for_a_changed_link(monkeypatch: pytest.M
     assert ("remove_surplus_daily", (1,)) in publisher.calls
 
 
+async def test_publish_that_added_nothing_is_not_recorded_as_published(monkeypatch: pytest.MonkeyPatch) -> None:
+    """R2-H3: había acciones planificadas pero el publicador no escribió nada nuevo."""
+    runner, state, publisher, _ = build(
+        monkeypatch, keys=keys_of("a", 12), in_catalog=12, publish_result=PublishResult(False)
+    )
+
+    await runner.run_once()
+
+    assert publisher.calls[0][0] == "initial"
+    assert state.recorded[0][1] != "published"
+
+
+async def test_ten_attempts_without_publishing_record_attempt_limit(monkeypatch: pytest.MonkeyPatch) -> None:
+    """R2-H4: agotar los 10 intentos (aquí todos `TRANSIENT`) no es `no_candidates`."""
+
+    async def transient(candidate, *, jitter_fraction):
+        return CandidateOutcome(Kind.TRANSIENT)
+
+    runner, state, publisher, seen = build(monkeypatch, keys=keys_of("a", 16), resolve=transient)
+
+    await runner.run_once()
+
+    assert len(seen) == 10 and publisher.calls == []
+    assert state.recorded[0][1] == "attempt_limit"
+    assert state.recorded[0][2]["counts_toward_cycle"] is True
+
+
 class FakeRecommendations:
     async def tracks_with_audio(self, track_ids):
         raise RuntimeError("quick picks exploded")

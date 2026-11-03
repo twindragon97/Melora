@@ -114,6 +114,26 @@ async def test_deep_cuts_never_gets_fill() -> None:
     assert store.calls == []
 
 
+async def test_fill_may_add_an_artist_whose_normal_candidates_were_rejected() -> None:
+    """R1-5: el tope por artista cuenta lo resuelto del mix, no los 40 candidatos."""
+    rejected = tuple(("fa0", f"rejected{n}") for n in range(4))  # sin catalogo ni memoria: no resueltos
+    resolved_keys = normal_keys(3)
+    mix = PlannedMix((DAILY, 1), (*resolved_keys, *rejected), ("seed",))
+    result = await add_tag_fill(
+        (mix,),
+        profile=Profile((SEED,), frozenset(), {}),
+        snapshot=snapshot(),
+        tag_store=FakeTagStore(artists=3),
+        memory_store=FakeMemory(),
+        memory={},
+        catalog={key: uuid.uuid4() for key in resolved_keys},
+        durations={},
+        decided={*resolved_keys, *rejected},
+    )
+
+    assert ("fa0", "ft0") in result.planned[0].fill_candidates
+
+
 async def test_assembly_caps_total_at_twelve_even_with_oversized_fill() -> None:
     mix = PlannedMix((DAILY, 1), normal_keys(5), (), fill_candidates=tuple((f"x{n}", "t") for n in range(40)))
     resolved = {key: uuid.uuid4() for key in (*mix.candidates, *mix.fill_candidates)}

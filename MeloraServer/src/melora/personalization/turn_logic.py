@@ -42,6 +42,7 @@ OUTCOME_NO_CANDIDATES = "no_candidates"
 OUTCOME_BUDGET_EXHAUSTED = "budget_exhausted"
 OUTCOME_PROVIDER_DOWN = "provider_down"
 OUTCOME_AWAITING_DURATION = "awaiting_duration"
+OUTCOME_ATTEMPT_LIMIT = "attempt_limit"
 
 
 @dataclass(frozen=True, slots=True)
@@ -214,21 +215,22 @@ def decide_turn_end(
     stop: TurnStop | None,
     cycle_turns_before: int,
     tag_fill_requested: bool,
+    published: bool,
 ) -> TurnEnd:
     """Resultado del turno, si cuenta para el ciclo y qué demanda queda.
 
     `decided` es todo lo decidido (R0, R2, resuelto o rechazado en el turno, duración nula). `cycle_turns_before`
     son los turnos del ciclo sin éste; el turno suma uno salvo DM-63 (propio: se compara `>= 6` ya con él).
-    `tag_fill_requested` es el `needs_tag_fill` que dejó un turno anterior.
+    `tag_fill_requested` es el `needs_tag_fill` que dejó un turno anterior. `published` es lo que el publicador
+    confirmó (R2-H3): una acción planificada cuyo `append` no añadió nada nuevo no cuenta.
 
     Un mix está hecho con 25 pistas, totalmente decidido (los `Unqueried` cuentan como no decididos) o, en una
     regeneración, con `cycle_turns >= REGEN_FILL_MAX_TURNS`.
 
-    Prioridad del resultado (propia): `published` > `budget_exhausted` / `provider_down` (según `stop`) >
+    Prioridad del resultado (propia): `published` > `budget_exhausted` / `provider_down` / `attempt_limit` (según `stop`) >
     `awaiting_duration` > `no_candidates`. Con DM-63 exacto, `counts_toward_cycle` es falso si y sólo si en el
     turno no se resolvió nada y todo lo que queda sin decidir es `Unqueried`, aunque otra vía haya publicado.
     """
-    actions = publish_actions(planned, tracks_by_mix, progress, demand, now)
     awaiting = _is_awaiting_duration(planned, tracks_by_mix, durations, decided, resolved_this_turn)
     cycle_after = cycle_turns_before + (0 if awaiting else 1)
     regenerating_expired = demand == DEMAND_REGENERATION and cycle_after >= REGEN_FILL_MAX_TURNS
@@ -266,7 +268,7 @@ def decide_turn_end(
     def is_publishable(mix: PlannedMix) -> bool:
         return is_published(mix) or count(mix) >= MIX_MIN_ITEMS
 
-    outcome = _outcome(bool(actions), stop, awaiting)
+    outcome = _outcome(published, stop, awaiting)
     all_done = all(is_done(mix) for mix in planned)
     any_publishable = any(is_publishable(mix) for mix in planned)
     any_published = any(is_published(mix) for mix in planned)
@@ -321,13 +323,15 @@ def _is_unqueried(state: DurationState | None) -> bool:
     return state is None or not isinstance(state, (Seconds, NoDuration))
 
 
-def _outcome(publishes: bool, stop: TurnStop | None, awaiting: bool) -> str:
-    if publishes:
+def _outcome(published: bool, stop: TurnStop | None, awaiting: bool) -> str:
+    if published:
         return OUTCOME_PUBLISHED
     if stop is TurnStop.BUDGET_EXHAUSTED:
         return OUTCOME_BUDGET_EXHAUSTED
     if stop is TurnStop.PROVIDER_DOWN:
         return OUTCOME_PROVIDER_DOWN
+    if stop is TurnStop.ATTEMPT_LIMIT:
+        return OUTCOME_ATTEMPT_LIMIT
     if awaiting:
         return OUTCOME_AWAITING_DURATION
     return OUTCOME_NO_CANDIDATES

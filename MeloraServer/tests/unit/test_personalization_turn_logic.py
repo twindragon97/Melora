@@ -155,6 +155,8 @@ def end(planned, tracks, progress, durations, decided, demand="initial", **kwarg
         "tag_fill_requested": False,
     }
     options.update(kwargs)
+    # Por defecto, lo planificado se da por publicado; las pruebas de R2-H3 lo fijan a mano.
+    options.setdefault("published", bool(publish_actions(planned, tracks, progress, demand, NOW)))
     return decide_turn_end(planned, tracks, progress, durations, decided, demand, NOW, **options)
 
 

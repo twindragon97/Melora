@@ -37,7 +37,7 @@ def _ordered(scores: Mapping[str, float]) -> tuple[ScoredArtist, ...]:
     return tuple(ScoredArtist(artist_key=key, score=score) for key, score in ranked)
 
 
-def _is_valid_match(match: float) -> bool:
+def is_valid_match(match: float) -> bool:
     return math.isfinite(match) and 0.0 <= match <= 1.0
 
 
@@ -53,7 +53,7 @@ def score_similar_artists(
         if not seed.can_expand:
             continue
         for candidate, match in similar.get(seed.artist_key, {}).items():
-            if candidate in excluded or not _is_valid_match(match) or match < match_floor:
+            if candidate in excluded or not is_valid_match(match) or match < match_floor:
                 continue
             scores[candidate] = scores.get(candidate, 0.0) + match * seed.weight
     return _ordered(scores)

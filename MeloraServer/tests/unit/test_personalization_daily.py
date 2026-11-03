@@ -69,6 +69,34 @@ def test_cap_of_three_per_artist_sums_both_parts():
     assert _kinds(result).count("k") == 3
 
 
+def test_discards_when_merging_are_replaced_so_the_target_is_reached():
+    """R1-4: el tope de compartidas vale sobre el Daily entero; lo que descarta se repone con el siguiente."""
+    seeds = [_seed("a0", 10), _seed("a1", 9), _seed("a2", 8)]
+    familiarity = {
+        ("a0", "k0"): 100, ("a0", "k1"): 99, ("a0", "k2"): 98,
+        ("a1", "k0"): 100, ("a1", "k1"): 99,
+        ("a2", "k0"): 100,
+    }
+    tops = {
+        "a0": _tops("a0", 5),
+        "a1": _tops("a1", 6),
+        "a2": _tops("a2", 5),
+    }
+    shared = {
+        ("a0", "k0"), ("a0", "k2"), ("a0", "t3"), ("a0", "t5"), ("a1", "k1"), ("a1", "t3"),
+        ("a1", "t6"), ("a2", "t1"), ("a2", "t2"), ("a2", "t5"),
+    }
+
+    result = select_daily(
+        _profile(seeds, familiarity), _group("a0", "a1", "a2"), {}, tops,
+        target=8, shared_with_other_mixes=shared, max_shared=2,
+    )
+
+    assert len(result) == 8
+    assert len(set(result)) == 8
+    assert sum(1 for track in result if track in shared) <= 2
+
+
 def test_adjacent_excludes_known_and_ranks_beyond_ten():
     seeds = [_seed("a", 10)]
     familiarity = {("a", "t1"): 5}

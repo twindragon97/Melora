@@ -83,23 +83,33 @@ def _merge_interleaved(
     per_artist: dict[str, int] = {}
     shared_used = 0
 
+    def take_from(queue: list[TrackKey]) -> TrackKey | None:
+        nonlocal shared_used
+        while queue:
+            track = queue.pop(0)
+            if track in chosen_set or per_artist.get(track[0], 0) >= max_tracks_per_artist:
+                continue
+            if track in shared_with_other_mixes:
+                if shared_used >= max_shared:
+                    continue
+                shared_used += 1
+            return track
+        return None
+
     while len(chosen) < target and (pending["known"] or pending["adjacent"]):
         for part in cycle:
             if len(chosen) >= target:
                 break
-            queue = pending[part] or pending["adjacent" if part == "known" else "known"]
-            while queue:
-                track = queue.pop(0)
-                if track in chosen_set or per_artist.get(track[0], 0) >= max_tracks_per_artist:
-                    continue
-                if track in shared_with_other_mixes:
-                    if shared_used >= max_shared:
-                        continue
-                    shared_used += 1
-                chosen.append(track)
-                chosen_set.add(track)
-                per_artist[track[0]] = per_artist.get(track[0], 0) + 1
-                break
+            # R1-4: si lo que queda de la parte choca con el tope, el hueco pasa a la otra.
+            other = "adjacent" if part == "known" else "known"
+            track = take_from(pending[part])
+            if track is None:
+                track = take_from(pending[other])
+            if track is None:
+                continue
+            chosen.append(track)
+            chosen_set.add(track)
+            per_artist[track[0]] = per_artist.get(track[0], 0) + 1
     return tuple(chosen)
 
 
@@ -128,12 +138,15 @@ def select_daily(
         sorted(own + similar_artists, key=lambda artist: (-artist.score, artist.artist_key))
     )
 
+    # R1-4: cada parte lleva reserva sobre el objetivo. El tope por artista y las pistas compartidas se aplican
+    # otra vez al juntarlas, y lo que descarten se repone con el siguiente candidato válido de cualquiera.
+    part_target = target * 2
     known_keys = [artist.artist_key for artist in own]
     known = assemble(
         own,
         _known_queues(profile, known_keys),
         recent_tracks=recent_tracks,
-        target=target,
+        target=part_target,
         max_tracks_per_artist=DAILY_MAX_TRACKS_PER_ARTIST,
         shared_with_other_mixes=shared_with_other_mixes,
         max_shared=max_shared,
@@ -144,7 +157,7 @@ def select_daily(
             profile, [artist.artist_key for artist in adjacent_artists], top_tracks, adjacent_top_rank
         ),
         recent_tracks=recent_tracks,
-        target=target,
+        target=part_target,
         max_tracks_per_artist=DAILY_MAX_TRACKS_PER_ARTIST,
         shared_with_other_mixes=shared_with_other_mixes,
         max_shared=max_shared,
