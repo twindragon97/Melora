@@ -23,7 +23,10 @@ import '../../app/theme/app_gradients.dart';
 import '../../app/theme/app_typography.dart';
 import '../../app/theme/melora_shell.dart';
 import '../../domain/lastfm.dart';
-import '../../domain/mix.dart';
+import '../../data/api/mixes_repository.dart' show MixSummary;
+import '../../domain/server_artwork.dart';
+import '../../state/mixes_providers.dart';
+import 'made_for_you_region.dart';
 import '../../data/api/library_saves_repository.dart' show SavedAlbumEntry;
 import '../library/library_index_screens.dart' show savedAlbumRoute;
 import '../../data/api/playlists_repository.dart' show PlaylistSummary;
@@ -96,24 +99,13 @@ class DesktopHomeScreen extends ConsumerWidget {
 class _HomeContent extends ConsumerWidget {
   const _HomeContent();
 
-  static const List<MixStrategy> _mixOrder = <MixStrategy>[
-    MixStrategy.daily,
-    MixStrategy.radio,
-    MixStrategy.discovery,
-    MixStrategy.deepCuts,
-    MixStrategy.artist,
-    MixStrategy.genre,
-  ];
-
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final LastFmStatus lastFm = ref.watch(lastFmControllerProvider);
-    final List<Mix> mixes = List<Mix>.of(ref.watch(personalizedMixesProvider))
-      ..sort(
-        (Mix a, Mix b) => _mixOrder
-            .indexOf(a.strategy)
-            .compareTo(_mixOrder.indexOf(b.strategy)),
-      );
+    // Orden del servidor. Un fallo sin datos previos es «sin mixes»: Home
+    // sigue con lo demás y `MadeForYouRegion` lo reintenta al reabrir.
+    final List<MixSummary> mixes =
+        ref.watch(mixesProvider).value ?? const <MixSummary>[];
     final List<String> recommendations = ref.watch(recommendationsProvider);
     final bool personalized = mixes.isNotEmpty || recommendations.isNotEmpty;
 
@@ -142,8 +134,7 @@ class _HomeContent extends ConsumerWidget {
             ),
           ],
         },
-        if (mixes.isNotEmpty)
-          _MadeForYou(mixes: mixes, attribution: lastFm.attributionText),
+        _MadeForYou(mixes: mixes),
         // Una sección por fila. El prototipo pone "Quick picks" y "Recently
         // played" en dos columnas de la misma fila (D:L152-215), pero en una
         // ventana real se leen como si la pantalla estuviera partida en dos
@@ -479,44 +470,61 @@ class _PersonalizationCard extends StatelessWidget {
   }
 }
 
-/// "Made for you" (D:L134-150): mixes en rejilla de 230 px, 216 de alto.
+/// "Made for you" (D:L134-150): mixes en rejilla de 230 px, 216 de alto, en el
+/// orden del servidor. La atribución de Last.fm va una vez en la cabecera, no
+/// en cada tarjeta.
 class _MadeForYou extends StatelessWidget {
-  const _MadeForYou({required this.mixes, required this.attribution});
+  const _MadeForYou({required this.mixes});
 
-  final List<Mix> mixes;
-  final String? attribution;
+  final List<MixSummary> mixes;
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: <Widget>[
-        const DesktopSectionTitle(
-          title: AppStrings.homeMadeForYou,
-          trailingText: AppStrings.sectionOnlyYours,
-        ),
-        const SizedBox(height: 14),
-        DesktopGrid(
-          minTileWidth: 230,
-          gap: 16,
-          children: <Widget>[
-            for (final Mix mix in mixes)
-              LayoutBuilder(
-                builder: (BuildContext context, BoxConstraints constraints) =>
-                    MixCard(
-                      badge: AppStrings.mixBadge(mix.strategy.name),
-                      title: mix.name,
-                      subtitle: mix.description,
-                      gradientKey: mock_catalog.coverGradientForList(mix.id),
-                      attribution: attribution,
-                      width: constraints.maxWidth,
-                      height: 216,
-                      onTap: () => context.go(Routes.mix(mix.id)),
-                    ),
+    return MadeForYouRegion(
+      mixes: mixes,
+      builder: (BuildContext context, List<MixSummary> mixes, openLastFm) =>
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              DesktopSectionTitle(
+                title: AppStrings.homeMadeForYou,
+                trailingText: AppStrings.sectionOnlyYours,
+                trailing: Padding(
+                  padding: const EdgeInsets.only(left: 16),
+                  child: LastFmAttributionLink(onTap: openLastFm),
+                ),
               ),
-          ],
-        ),
-      ],
+              const SizedBox(height: 14),
+              DesktopGrid(
+                minTileWidth: 230,
+                gap: 16,
+                children: <Widget>[
+                  for (final MixSummary mix in mixes)
+                    LayoutBuilder(
+                      builder:
+                          (BuildContext context, BoxConstraints constraints) =>
+                              MixCard(
+                                badge: AppStrings.mixBadge(mix.kind.name),
+                                title: AppStrings.mixCardTitle(
+                                  mix.kind.name,
+                                  mix.slot,
+                                ),
+                                subtitle: mix.artistNames.join(', '),
+                                gradientKey: mixCoverGradientKey(mix.kind),
+                                tiles: <String>[
+                                  for (final ServerArtwork tile in mix.artwork)
+                                    tile.artworkId,
+                                ],
+                                radius: 16,
+                                width: constraints.maxWidth,
+                                height: 216,
+                                onTap: () => context.go(Routes.mix(mix.id)),
+                              ),
+                    ),
+                ],
+              ),
+            ],
+          ),
     );
   }
 }

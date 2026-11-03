@@ -31,7 +31,7 @@ import '../../app/theme/melora_shell.dart';
 import '../../domain/lastfm.dart';
 import '../../data/api/mixes_repository.dart' show MixSummary;
 import '../../data/api/playlists_repository.dart' show PlaylistSummary;
-import '../../data/system_browser.dart';
+import 'made_for_you_region.dart';
 import '../../state/mixes_providers.dart';
 import '../../state/playlists_controller.dart';
 import '../../domain/recent_context.dart';
@@ -438,133 +438,53 @@ class _RecentlyPlayedState extends ConsumerState<_RecentlyPlayed> {
   }
 }
 
-/// "Made for you" (M:L157-172), desde `GET /me/mixes`. Sin mixes no se pinta
-/// (la tarjeta de espera es la de personalización de Home).
-///
-/// Si la primera carga falló, la reintenta cada vez que Home vuelve a ser
-/// visible; el estado `error` de un `FutureProvider` no se rehace solo.
-class _MadeForYou extends ConsumerStatefulWidget {
+/// "Made for you" (M:L157-172), desde `GET /me/mixes`. El comportamiento común
+/// (región, reintento, enlace) está en [MadeForYouRegion].
+class _MadeForYou extends StatelessWidget {
   const _MadeForYou({required this.mixes});
 
   final List<MixSummary> mixes;
 
   @override
-  ConsumerState<_MadeForYou> createState() => _MadeForYouState();
-}
-
-class _MadeForYouState extends ConsumerState<_MadeForYou> {
-  ValueListenable<TickerModeData>? _isVisible;
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    final ValueListenable<TickerModeData> next = TickerMode.getValuesNotifier(
-      context,
-    );
-    if (next != _isVisible) {
-      _isVisible?.removeListener(_retryWhenVisible);
-      _isVisible = next..addListener(_retryWhenVisible);
-    }
-  }
-
-  @override
-  void dispose() {
-    _isVisible?.removeListener(_retryWhenVisible);
-    super.dispose();
-  }
-
-  void _retryWhenVisible() {
-    if (!_isVisible!.value.enabled) {
-      return;
-    }
-    // El aviso llega durante la construcción del navegador: invalidar ahí
-    // marcaría para reconstruir al `ProviderScope` en plena fase de build.
-    Future<void>.microtask(() {
-      if (mounted && ref.read(mixesProvider).hasError) {
-        ref.invalidate(mixesProvider);
-      }
-    });
-  }
-
-  Future<void> _openLastFm() async {
-    final ScaffoldMessengerState messenger = ScaffoldMessenger.of(context);
-    final bool isOpened = await ref.read(systemBrowserLauncherProvider)(
-      Uri.parse(lastFmUrlPrefix),
-    );
-    if (!isOpened) {
-      messenger
-        ..hideCurrentSnackBar()
-        ..showSnackBar(
-          const SnackBar(content: Text(AppStrings.homeLastFmLinkNotOpened)),
-        );
-    }
-  }
-
-  @override
   Widget build(BuildContext context) {
-    final bool reduceMotion =
-        MediaQuery.disableAnimationsOf(context) ||
-        View.of(context).platformDispatcher.accessibilityFeatures.reduceMotion;
-    final List<MixSummary> mixes = widget.mixes;
-
-    // La aparición se anuncia como cambio de región (D-303) y se desvanece,
-    // salvo con «reducir movimiento».
-    return Semantics(
-      key: const ValueKey<String>('madeForYouRegion'),
-      container: true,
-      liveRegion: true,
-      child: AnimatedSwitcher(
-        duration: reduceMotion ? Duration.zero : _mixesAppearDuration,
-        child: mixes.isEmpty
-            ? const SizedBox.shrink(key: ValueKey<String>('noMixes'))
-            : KeyedSubtree(
-                key: const ValueKey<String>('mixes'),
-                child: _RailSection(
-                  header: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: <Widget>[
-                      const SectionHeader(
-                        title: AppStrings.homeMadeForYou,
-                        isPrivateToUser: true,
-                      ),
-                      const SizedBox(height: 4),
-                      Semantics(
-                        link: true,
-                        child: GestureDetector(
-                          onTap: _openLastFm,
-                          child: Text(
-                            AppStrings.lastFmPoweredBy,
-                            style: AppTypography.caption.copyWith(
-                              decoration: TextDecoration.underline,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  gap: 13,
-                  children: <Widget>[
-                    for (final MixSummary mix in mixes)
-                      MixCard(
-                        badge: AppStrings.mixBadge(mix.kind.name),
-                        title: AppStrings.mixCardTitle(mix.kind.name, mix.slot),
-                        subtitle: mix.artistNames.join(', '),
-                        gradientKey: mixCoverGradientKey(mix.kind),
-                        tiles: <String>[
-                          for (final ServerArtwork tile in mix.artwork)
-                            tile.artworkId,
-                        ],
-                        onTap: () => context.go(Routes.mix(mix.id)),
-                      ),
-                  ],
+    return MadeForYouRegion(
+      mixes: mixes,
+      builder:
+          (
+            BuildContext context,
+            List<MixSummary> mixes,
+            VoidCallback openLastFm,
+          ) => _RailSection(
+            header: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                const SectionHeader(
+                  title: AppStrings.homeMadeForYou,
+                  isPrivateToUser: true,
                 ),
-              ),
-      ),
+                const SizedBox(height: 4),
+                LastFmAttributionLink(onTap: openLastFm),
+              ],
+            ),
+            gap: 13,
+            children: <Widget>[
+              for (final MixSummary mix in mixes)
+                MixCard(
+                  badge: AppStrings.mixBadge(mix.kind.name),
+                  title: AppStrings.mixCardTitle(mix.kind.name, mix.slot),
+                  subtitle: mix.artistNames.join(', '),
+                  gradientKey: mixCoverGradientKey(mix.kind),
+                  tiles: <String>[
+                    for (final ServerArtwork tile in mix.artwork)
+                      tile.artworkId,
+                  ],
+                  onTap: () => context.go(Routes.mix(mix.id)),
+                ),
+            ],
+          ),
     );
   }
 }
-
-const Duration _mixesAppearDuration = Duration(milliseconds: 250);
 
 /// "Quick picks" (M:L174-179): una lista vertical de filas de pista, no un
 /// carrusel.

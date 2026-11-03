@@ -2,7 +2,6 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
-import '../app/theme/app_colors.dart';
 import '../app/theme/app_gradients.dart';
 import '../app/theme/app_typography.dart';
 import '../data/api/mixes_repository.dart' show MixKind;
@@ -17,16 +16,13 @@ String mixCoverGradientKey(MixKind kind) => switch (kind) {
   MixKind.deepCuts => 'night',
 };
 
-/// Tarjeta de mix de "Made for you" (M:L164-169): 212×238, radio 22, entera
+/// Tarjeta de mix de "Made for you" (M:L164-169): 212×238, radio 22 (16 en escritorio, D:L141), entera
 /// de un degradado, con la insignia arriba a la izquierda y el título y la
 /// descripción abajo.
 ///
 /// Con [tiles] (0, 1 o 4 ids de carátula, D-303.9) el mosaico va debajo de la
 /// capa de sombreado del diseño y el texto encima; sin ellas sólo se ve el
 /// degradado.
-///
-/// [attribution] sólo lo usa la Home de escritorio, que aún no migró a la
-/// atribución de cabecera (D-306.3); el móvil no lo pasa.
 class MixCard extends StatelessWidget {
   const MixCard({
     required this.badge,
@@ -34,7 +30,7 @@ class MixCard extends StatelessWidget {
     required this.subtitle,
     required this.gradientKey,
     this.tiles = const <String>[],
-    this.attribution,
+    this.radius = 22,
     this.width = 212,
     this.height = 238,
     this.onTap,
@@ -46,7 +42,7 @@ class MixCard extends StatelessWidget {
   final String subtitle;
   final String gradientKey;
   final List<String> tiles;
-  final String? attribution;
+  final double radius;
   final double width;
   final double height;
   final VoidCallback? onTap;
@@ -61,7 +57,7 @@ class MixCard extends StatelessWidget {
         clipBehavior: Clip.antiAlias,
         decoration: BoxDecoration(
           gradient: AppGradients.cover(gradientKey),
-          borderRadius: BorderRadius.circular(22),
+          borderRadius: BorderRadius.circular(radius),
           boxShadow: const <BoxShadow>[
             BoxShadow(
               color: Color(0xF2000000),
@@ -137,15 +133,6 @@ class MixCard extends StatelessWidget {
                       color: const Color(0xC7FFFFFF),
                     ),
                   ),
-                  if (attribution != null) ...<Widget>[
-                    const SizedBox(height: 7),
-                    Text(
-                      attribution!,
-                      style: AppTypography.downloadMeta.copyWith(
-                        color: AppColors.textSecondary,
-                      ),
-                    ),
-                  ],
                 ],
               ),
             ),

@@ -1,6 +1,5 @@
 // Pruebas de las tarjetas: todas se construyen sin error y pintan lo que el
-// prototipo pinta, y `MixCard` pinta la atribución de Last.fm solo cuando
-// viene (`D-50`: nunca se inventa).
+// prototipo pinta.
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -94,42 +93,6 @@ void main() {
         _wrap(const QuickShortcutCard(title: 'Liked songs')),
       );
       expect(find.byType(QuickShortcutCard), findsOneWidget);
-    });
-  });
-
-  group('atribución de Last.fm en MixCard', () {
-    testWidgets('se pinta cuando viene', (WidgetTester tester) async {
-      await tester.pumpWidget(
-        _wrap(
-          const MixCard(
-            badge: 'Daily mix',
-            title: 'Riff Engine',
-            subtitle: 'Built from your week',
-            gradientKey: 'mix',
-            attribution: 'Attribution text',
-          ),
-        ),
-      );
-      expect(find.text('Attribution text'), findsOneWidget);
-    });
-
-    testWidgets('no pinta nada cuando no viene', (WidgetTester tester) async {
-      await tester.pumpWidget(
-        _wrap(
-          const MixCard(
-            badge: 'Daily mix',
-            title: 'Riff Engine',
-            subtitle: 'Built from your week',
-            gradientKey: 'mix',
-          ),
-        ),
-      );
-      // Solo la insignia, el título y el subtítulo: ninguna línea vacía de
-      // atribución.
-      expect(
-        find.descendant(of: find.byType(MixCard), matching: find.byType(Text)),
-        findsNWidgets(3),
-      );
     });
   });
 }
