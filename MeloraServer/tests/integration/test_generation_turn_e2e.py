@@ -423,3 +423,55 @@ async def test_todo_publicado_y_lleno_cierra_la_demanda_sin_gastar_fichas(e: E) 
     assert provider.calls == 0
     assert await e.q("SELECT 1 FROM mix_candidate_resolution") == []
     assert await _budget_tokens(e) >= tokens_before
+
+
+
+async def test_las_muertas_frescas_no_acortan_la_regeneracion(e: E) -> None:  # noqa: F811
+    """DM-54: en una regeneración la rotación pone delante las frescas (las de fuera de las dos últimas generaciones),
+    que son sobre todo las que fallaron. Sembrado, por cada uno de los 8 artistas del plan: ranks 0-2 en el Daily
+    publicado (generación 1), ranks 3-5 `rejected` en la memoria (muertas, sin `track_id`, justo las frescas que van
+    delante) y ranks 6-8 en el catálogo sin publicar (válidas, `R2`). El tope por artista del Daily es 3, así que sin
+    descontar las muertas los 3 huecos de cada artista los ocupan ellas y la generación nueva sale vacía; con el
+    descuento entran las 24 válidas de detrás (8 artistas x 3)."""
+    guard = await _seed_user(e, demand="regeneration", tracks_per_artist=9)
+    artist_keys = sorted(
+        r["artist_key"]
+        for r in await e.q("SELECT DISTINCT artist_key FROM lastfm_track_duration WHERE artist_key LIKE :p", p=f"%{e.tag}%")
+    )
+    assert len(artist_keys) == 8
+    mix_id = uuid.uuid4()
+    await e.x(
+        "INSERT INTO mix (id, user_id, kind, slot, current_generation, generated_at, is_filling, next_due_at) "
+        "VALUES (:id, :u, 'daily', 1, 1, now() - interval '2 days', false, now() - interval '1 minute')",
+        id=mix_id,
+        u=guard.user_id,
+    )
+    store = PostgresCandidateMemoryStore(e.worker)
+    published: list[Any] = []
+    valid_fresh: set[Any] = set()
+    for key in artist_keys:
+        artist_id = await e.artist(key)
+        for rank in range(9):
+            title = f"{key} hit {rank}"
+            if 3 <= rank <= 5:
+                await store.remember_rejected((key, normalize_title(title)))
+                continue
+            track_id = await e.track(artist_id, title)
+            if rank < 3:
+                published.append(track_id)
+            else:
+                valid_fresh.add(track_id)
+    for position, track_id in enumerate(published):
+        await e.x(
+            "INSERT INTO mix_item (mix_id, generation, position, track_id) VALUES (:m, 1, :p, :t)",
+            m=mix_id,
+            p=position,
+            t=track_id,
+        )
+    runner = _runner(e, _Provider())
+
+    assert await runner.run_once() is True
+
+    daily = next(m for m in await _mixes(e, guard) if m["kind"] == "daily")
+    assert daily["current_generation"] == 2, "la regeneración no publicó"
+    assert set(await _items(e, daily)) == valid_fresh

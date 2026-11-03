@@ -387,7 +387,7 @@ Antes de tocar nada, `docs/architecture/ui-feedback-guide.md`. **Una misma panta
 | Título | `Connected as <user>` (ya está) | Ya está | Ya está |
 | Subtítulo | **`Melora sends every play to your profile.`** `[OWNER D-293.13, M:1495]`, sustituye a `lastFmConnectedSub` | Ya está | Ya está |
 | `Automatic scrobbling` | Verde `#35D6A4` y punto `rgba(53,214,164,.9)`, sin etiqueta `[DM-22]` | Atenuada, sin etiqueta | Atenuada, sin etiqueta |
-| `Recommendations on Home` | Atenuada, `Coming soon`. **Desde M23b (2026-11-03):** como `Automatic scrobbling`, verde con el vínculo `linked` | Igual | Igual |
+| `Recommendations on Home` | Atenuada, `Coming soon`. **Desde M23b (2026-11-03):** como `Automatic scrobbling`, verde con el vínculo `linked` | Atenuada, sin etiqueta (desde M23b) | Atenuada, sin etiqueta (desde M23b) |
 | `Your loved tracks in sync` | Atenuada, `Coming soon` `[OWNER D-293.1]` | Igual | Igual |
 | Línea sin confirmar | Con `unconfirmed > 0` | Sin `Retry` `[DM-18]` | No |
 | Línea descartados | Con `discarded > 0`, sin cerrar `[OWNER D-294.7]` | Igual | No |

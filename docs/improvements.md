@@ -1747,3 +1747,12 @@ Hallados en la revisión de M23b (`docs/quality/m23b-review-audit.md`) y dejados
 - **Deep Cuts con pocas semillas se repite mucho de semana en semana:** con 16 semillas y tope 2 por artista hay 32 pistas
   posibles en total, así que tras la primera generación la rotación (DM-54) sólo puede traer de vuelta las mismas. No es un
   defecto, es el tamaño del pozo; decisión de producto si se quiere ampliar (más pistas por artista en Deep Cuts, o más rango).
+- **R2 sin índice y repetido** (auditoría de `a5785821`, 2026-11-03): `exact_catalog_matches` cruza `track` por
+  `(primary_artist_id, title_normalized)` y `track` sólo tiene índice en `id` y un trigrama de título (medido en `melora`). Desde
+  `settle_plan` la consulta corre hasta 3 rondas, y `settle_plan` se llama hasta tres veces por usuario y turno (duraciones,
+  etiquetas, turno). Con cientos de pistas no se nota; con decenas de miles, añadir el índice (migración) o reutilizar en el
+  turno el `SettledPlan` ya calculado para la demanda.
+- **`settle_plan` se para a las 3 rondas** (revisión M3, 2026-11-03): si las cadenas de reemplazos muertos pasan de tres capas,
+  la última ronda deja muertas nuevas en el plan, que ocupan huecos y topes por artista. No cuelga nada (están en `decided`), pero
+  el mix puede salir algo corto. En la simulación con la cuenta del owner convergía en 2-3 rondas. Si se ve, iterar hasta
+  converger leyendo sólo las claves nuevas de cada ronda (el universo es finito y `excluded` sólo crece).
