@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../data/api/auth_repository.dart' show sessionDioProvider;
 import '../data/api/mixes_repository.dart';
 import '../data/api/response_artworks.dart';
+import '../domain/server_artwork.dart';
 import 'artwork_store.dart';
 import 'session_controller.dart';
 
@@ -19,6 +20,17 @@ T _unwrap<T>(MixesResult<T> result) => switch (result) {
   MixesSuccess<T>(:final T value) => value,
   MixesFailure<T>(:final MixesErrorCode code) => throw MixesLoadException(code),
 };
+
+/// Funde las carátulas de una respuesta sólo si sigue siendo de la sesión que la
+/// pidió (CF16): `ref.mounted` no basta entre una invalidación y la
+/// reconstrucción, y [epoch] (leída antes del `await`) detecta el cierre de
+/// sesión. Un Ref sustituido devuelve el valor sin tocar el almacén.
+void _mergeIfCurrent(Ref ref, int epoch, Iterable<ServerArtwork> artworks) {
+  if (!ref.mounted) {
+    return;
+  }
+  ref.read(artworkStoreProvider.notifier).mergeAllIfEpoch(epoch, artworks);
+}
 
 /// Url del servidor, observando sólo (url, usuario): `SessionState` cambia con
 /// cada rotación de token y cada carga de sesiones activas, y eso no debe
@@ -44,12 +56,11 @@ final FutureProvider<List<MixSummary>> mixesProvider =
       if (baseUrl == null) {
         return const <MixSummary>[];
       }
+      final int epoch = ref.read(artworkStoreProvider.notifier).epoch;
       final List<MixSummary> mixes = _unwrap(
         await ref.watch(mixesRepositoryProvider).listMixes(baseUrl: baseUrl),
       );
-      ref
-          .read(artworkStoreProvider.notifier)
-          .mergeAll(artworksOfMixSummaries(mixes));
+      _mergeIfCurrent(ref, epoch, artworksOfMixSummaries(mixes));
       return mixes;
     }, retry: (_, _) => null);
 
@@ -64,12 +75,13 @@ final mixDetailProvider = FutureProvider.autoDispose.family<MixDetail, String>((
   if (baseUrl == null) {
     throw const MixesLoadException(MixesErrorCode.network);
   }
+  final int epoch = ref.read(artworkStoreProvider.notifier).epoch;
   final MixDetail detail = _unwrap(
     await ref
         .watch(mixesRepositoryProvider)
         .getMix(baseUrl: baseUrl, mixId: mixId),
   );
-  ref.read(artworkStoreProvider.notifier).mergeAll(artworksOfMixDetail(detail));
+  _mergeIfCurrent(ref, epoch, artworksOfMixDetail(detail));
   return detail;
 }, retry: (_, _) => null);
 
@@ -81,13 +93,16 @@ final FutureProvider<HomeRecommendations> homeRecommendationsProvider =
       if (baseUrl == null) {
         return HomeRecommendations.empty;
       }
+      final int epoch = ref.read(artworkStoreProvider.notifier).epoch;
       final HomeRecommendations recommendations = _unwrap(
         await ref
             .watch(mixesRepositoryProvider)
             .homeRecommendations(baseUrl: baseUrl),
       );
-      ref
-          .read(artworkStoreProvider.notifier)
-          .mergeAll(artworksOfHomeRecommendations(recommendations));
+      _mergeIfCurrent(
+        ref,
+        epoch,
+        artworksOfHomeRecommendations(recommendations),
+      );
       return recommendations;
     }, retry: (_, _) => null);

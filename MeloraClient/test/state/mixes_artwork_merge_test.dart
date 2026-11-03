@@ -2,6 +2,8 @@
 // `ArtworkStore`; sin eso el cargador no tiene plantilla de url y las tarjetas
 // de Home, la cabecera y las filas del mix salen sin carátula.
 
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:melora_client/data/api/catalog_responses.dart';
@@ -54,49 +56,63 @@ AlbumSummaryResponse _album(String artworkId) =>
     });
 
 class _Repository implements MixesRepository {
+  /// Si no es null, las respuestas esperan a que se complete.
+  Completer<void>? hold;
+
   @override
   Future<MixesResult<List<MixSummary>>> listMixes({
     required String baseUrl,
-  }) async => MixesSuccess<List<MixSummary>>(<MixSummary>[
-    _summary(<String>['tile-1', 'tile-2', 'tile-3', 'tile-4']),
-  ]);
+  }) async {
+    await hold?.future;
+    return MixesSuccess<List<MixSummary>>(<MixSummary>[
+      _summary(<String>['tile-1', 'tile-2', 'tile-3', 'tile-4']),
+    ]);
+  }
 
   @override
   Future<MixesResult<MixDetail>> getMix({
     required String baseUrl,
     required String mixId,
-  }) async => MixesSuccess<MixDetail>(
-    MixDetail(
-      summary: _summary(<String>['head-1']),
-      version: 1,
-      items: <TrackListItemResponse>[_row('row-1')],
-    ),
-  );
+  }) async {
+    await hold?.future;
+    return MixesSuccess<MixDetail>(
+      MixDetail(
+        summary: _summary(<String>['head-1']),
+        version: 1,
+        items: <TrackListItemResponse>[_row('row-1')],
+      ),
+    );
+  }
 
   @override
   Future<MixesResult<HomeRecommendations>> homeRecommendations({
     required String baseUrl,
-  }) async => MixesSuccess<HomeRecommendations>(
-    HomeRecommendations(
-      quickPicks: <TrackListItemResponse>[_row('quick-1')],
-      becauseYouPlayed: BecauseYouPlayed(
-        seedArtistName: 'AC/DC',
-        isNew: false,
-        albums: <AlbumSummaryResponse>[_album('because-1')],
+  }) async {
+    await hold?.future;
+    return MixesSuccess<HomeRecommendations>(
+      HomeRecommendations(
+        quickPicks: <TrackListItemResponse>[_row('quick-1')],
+        becauseYouPlayed: BecauseYouPlayed(
+          seedArtistName: 'AC/DC',
+          isNew: false,
+          albums: <AlbumSummaryResponse>[_album('because-1')],
+        ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 void main() {
   late ProviderContainer container;
+  late _Repository repository;
 
   setUp(() {
     FakeSignedInSession.userId = 'user-a';
+    repository = _Repository();
     container = ProviderContainer(
       overrides: [
         sessionControllerProvider.overrideWith(FakeSignedInSession.new),
-        mixesRepositoryProvider.overrideWithValue(_Repository()),
+        mixesRepositoryProvider.overrideWithValue(repository),
       ],
     );
     addTearDown(container.dispose);
@@ -142,5 +158,48 @@ void main() {
 
     expect(lookup('quick-1'), isNotNull);
     expect(lookup('because-1'), isNotNull);
+  });
+
+  // CF16: la respuesta retenida es de quien pidió; si el almacén se reconstruye
+  // (cierre de sesión) antes de que llegue, no puede fundirse en el siguiente.
+  Future<void> expectDiscardedAfterStoreRebuild(
+    ProviderSubscription<Object?> Function() listen,
+    Future<Object?> Function() future,
+    String artworkId,
+  ) async {
+    repository.hold = Completer<void>();
+    final ProviderSubscription<Object?> keep = listen();
+    addTearDown(keep.close);
+    await Future<void>.delayed(Duration.zero);
+
+    container.invalidate(artworkStoreProvider);
+    repository.hold!.complete();
+    await future();
+
+    expect(lookup(artworkId), isNull);
+  }
+
+  test('mixesProvider descarta la respuesta si el almacén se reconstruyó', () {
+    return expectDiscardedAfterStoreRebuild(
+      () => container.listen(mixesProvider, (_, _) {}),
+      () => container.read(mixesProvider.future),
+      'tile-1',
+    );
+  });
+
+  test('homeRecommendationsProvider descarta la respuesta tardía', () {
+    return expectDiscardedAfterStoreRebuild(
+      () => container.listen(homeRecommendationsProvider, (_, _) {}),
+      () => container.read(homeRecommendationsProvider.future),
+      'quick-1',
+    );
+  });
+
+  test('mixDetailProvider descarta la respuesta tardía', () {
+    return expectDiscardedAfterStoreRebuild(
+      () => container.listen(mixDetailProvider('mix-1'), (_, _) {}),
+      () => container.read(mixDetailProvider('mix-1').future),
+      'row-1',
+    );
   });
 }
