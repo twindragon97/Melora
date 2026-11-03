@@ -114,3 +114,9 @@ pruebas, y el evaluador llama a la función del módulo dentro de su transacció
 nuevo. La auditoría cubre este diff sin repetirse: `b6fae2f8..8a58e7f3` es `b6fae2f8..937449fa` (auditado PASS) menos O1, y los
 ficheros de O1 vuelven byte a byte a `b6fae2f8` (auditado PASS en la 2.ª vuelta). La 0047 que queda inmutable es la de `a7104749`
 (F4, auditada).
+
+**5.ª vuelta, `66c7833c` (fallo hallado al reconstruir el servidor del owner):** el turno real caía con `AttributeError`:
+`LazyCatalogProvider` no delegaba `duration_of`, que el comparador pide cuando un resultado llega sin duración. Las pruebas no lo
+veían porque usan proveedores falsos. Arreglo con prueba que exige todo el protocolo. Revisión PASS; auditoría PASS. Notas de la
+auditoría: una ficha cubre hasta `keep_candidates` (5) llamadas `duration_of` además de la búsqueda y los detalles; y
+`_fill_missing_durations` traga `RateLimited` (misma familia que R2-H5, improvements §45).
