@@ -29,8 +29,11 @@ import '../../app/theme/app_gradients.dart';
 import '../../app/theme/app_typography.dart';
 import '../../app/theme/melora_shell.dart';
 import '../../domain/lastfm.dart';
-import '../../data/api/mixes_repository.dart' show MixSummary;
+import '../../data/api/catalog_responses.dart' show AlbumSummaryResponse;
+import '../../data/api/mixes_repository.dart'
+    show BecauseYouPlayed, MixSummary;
 import '../../data/api/playlists_repository.dart' show PlaylistSummary;
+import 'because_you_played_region.dart';
 import 'made_for_you_region.dart';
 import 'quick_picks_region.dart';
 import '../../state/mixes_providers.dart';
@@ -147,6 +150,7 @@ class _HomeContent extends ConsumerWidget {
       const _RecentlyPlayed(),
       _MadeForYou(mixes: mixes),
       const _QuickPicks(),
+      const _BecauseYouPlayed(),
       _YourPlaylists(
         playlists: ref
             .watch(playlistsControllerProvider)
@@ -517,6 +521,50 @@ class _QuickPicks extends ConsumerWidget {
                 onAction: (TrackAction action) =>
                     handleTrackAction(context, ref, item, action),
                 onLongPress: () => showTrackActionSheet(context, ref, item),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// "Because you played X" (M:L181-201), desde `GET /me/recommendations/home`:
+/// tarjetas de 126 px con aro rosa y la animación `rise`. La insignia "New"
+/// sólo sale con `is_new` (el prototipo la deja siempre). El comportamiento
+/// común está en [BecauseYouPlayedRegion].
+class _BecauseYouPlayed extends StatelessWidget {
+  const _BecauseYouPlayed();
+
+  @override
+  Widget build(BuildContext context) {
+    return BecauseYouPlayedRegion(
+      builder: (BuildContext context, BecauseYouPlayed section) => RiseIn(
+        child: _RailSection(
+          header: Row(
+            children: <Widget>[
+              Flexible(
+                child: Text(
+                  AppStrings.homeBecauseYouPlayed(section.seedArtistName),
+                  style: AppTypography.sectionTitle,
+                ),
+              ),
+              if (section.isNew) ...<Widget>[
+                const SizedBox(width: 9),
+                const NewBadge(key: ValueKey<String>('newBadge')),
+              ],
+            ],
+          ),
+          children: <Widget>[
+            for (final AlbumSummaryResponse album in section.albums)
+              AlbumCard(
+                title: album.title,
+                subtitle: albumYearSubtitle(album.releaseDate),
+                artworkId: album.artwork?.artworkId,
+                size: 126,
+                initialsFontSize: 28,
+                ring: true,
+                onTap: () => context.push(Routes.albumPage(album.id)),
               ),
           ],
         ),

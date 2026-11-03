@@ -23,9 +23,14 @@ import '../../app/theme/app_gradients.dart';
 import '../../app/theme/app_typography.dart';
 import '../../app/theme/melora_shell.dart';
 import '../../domain/lastfm.dart';
-import '../../data/api/mixes_repository.dart' show MixSummary;
+import '../../data/api/catalog_responses.dart' show AlbumSummaryResponse;
+import '../../data/api/mixes_repository.dart'
+    show BecauseYouPlayed, MixSummary;
 import '../../domain/server_artwork.dart';
 import '../../state/mixes_providers.dart';
+import '../../state/server_catalog_controller.dart' show albumFromSummary;
+import '../common/desktop_tiles.dart' show DesktopAlbumTile;
+import 'because_you_played_region.dart';
 import 'made_for_you_region.dart';
 import 'quick_picks_region.dart';
 import '../../data/api/library_saves_repository.dart' show SavedAlbumEntry;
@@ -140,6 +145,7 @@ class _HomeContent extends ConsumerWidget {
         // (petición del owner, 2026-09-23). Apiladas, además, Home se lee
         // igual en móvil y en escritorio.
         const _QuickPicks(),
+        const _BecauseYouPlayed(),
         const _RecentlyPlayed(columns: 6),
       ],
     );
@@ -561,6 +567,40 @@ class _QuickPicks extends ConsumerWidget {
                     showDesktopTrackMenu(context, ref, items[i], position),
               ),
             ),
+        ],
+      ),
+    );
+  }
+}
+
+/// "Because you played X": el escritorio no tiene diseño para esta sección
+/// (D-303.3), así que usa el estante de álbumes de la página de artista, con el
+/// título de 19 px. El comportamiento común está en [BecauseYouPlayedRegion].
+class _BecauseYouPlayed extends StatelessWidget {
+  const _BecauseYouPlayed();
+
+  @override
+  Widget build(BuildContext context) {
+    return BecauseYouPlayedRegion(
+      builder: (BuildContext context, BecauseYouPlayed section) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          DesktopSectionTitle(
+            title: AppStrings.homeBecauseYouPlayed(section.seedArtistName),
+          ),
+          const SizedBox(height: 14),
+          DesktopGrid(
+            minTileWidth: 160,
+            gap: 16,
+            children: <Widget>[
+              for (final AlbumSummaryResponse album in section.albums)
+                DesktopAlbumTile(
+                  album: albumFromSummary(album, artistId: '', artistName: ''),
+                  subtitle: albumYearSubtitle(album.releaseDate),
+                  onTap: () => context.go(Routes.albumPage(album.id)),
+                ),
+            ],
+          ),
         ],
       ),
     );
