@@ -22,6 +22,7 @@ from dataclasses import dataclass
 from uuid import UUID
 
 from sqlalchemy import text
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from melora.audit.entry import AuditAction, AuditActor, AuditEntry, AuditOutcome, ChangeSummary
@@ -49,8 +50,15 @@ _DELETE_CACHE_TABLES = tuple(text(f"DELETE FROM {table}") for table in _SHARED_C
 _DELETE_CACHE_USAGE = text("DELETE FROM lastfm_cache_usage")
 
 # Mismo orden que `unlink`: primero los vínculos, después readiness. Sin esto el worker podría escribir señales a medias.
-# `FOR UPDATE` no impide que entre un vínculo nuevo durante la purga; este modo bloquea los `INSERT` (y se autoexcluye).
-_LOCK_LINKS = text("LOCK TABLE lastfm_link IN SHARE ROW EXCLUSIVE MODE")
+# `EXCLUSIVE` choca con `ROW SHARE` (el `FOR SHARE`/`FOR UPDATE` con que cada escritor del worker y `unlink` abren su
+# transacción): la purga espera a que terminen y, desde que lo obtiene, nadie puede tomarlos ni insertar un vínculo
+# nuevo; los `SELECT` normales siguen pasando. `SHARE ROW EXCLUSIVE` no valía: no choca con `ROW SHARE`, y añadirle un
+# `FOR UPDATE` de filas abría un interbloqueo con `unlink` (que tiene la fila y espera a la purga para su `DELETE`).
+_LOCK_LINKS = text("LOCK TABLE lastfm_link IN EXCLUSIVE MODE")
+# Si un bloqueo no se suelta, la purga falla a la vista en vez de esperar sin fin. `SET LOCAL` no admite parámetros.
+_SET_LOCK_TIMEOUT = text("SELECT set_config('lock_timeout', :timeout, true)")
+LOCK_TIMEOUT = "10s"
+_LOCK_NOT_AVAILABLE_SQLSTATE = "55P03"
 _DELETE_READINESS = text("DELETE FROM personalization_readiness RETURNING user_id")
 _DELETE_SYNC = text("DELETE FROM lastfm_signal_sync RETURNING user_id")
 _DELETE_SIGNALS = text("DELETE FROM personalization_signal RETURNING user_id")
@@ -73,6 +81,10 @@ PURGE_EXPLANATION = (
 )
 
 
+class PurgeLockTimeout(Exception):
+    """Un bloqueo no se obtuvo a tiempo: la transacción se revirtió entera y no se borró nada."""
+
+
 @dataclass(frozen=True, slots=True)
 class InstancePurgeCounts:
     signals: int
@@ -90,9 +102,21 @@ class InstancePurgeCounts:
     affected_users: int
 
 
-async def purge_instance_lastfm_data(engine: AsyncEngine) -> InstancePurgeCounts:
-    """Una transacción: borra, audita y avisa. Los `NOTIFY` salen al confirmar. Idempotente."""
+async def purge_instance_lastfm_data(engine: AsyncEngine, *, lock_timeout: str = LOCK_TIMEOUT) -> InstancePurgeCounts:
+    """Una transacción: borra, audita y avisa. Los `NOTIFY` salen al confirmar. Idempotente.
+
+    Si no consigue los bloqueos en `lock_timeout`, lanza `PurgeLockTimeout` sin haber borrado nada."""
+    try:
+        return await _purge(engine, lock_timeout)
+    except DBAPIError as error:
+        if getattr(error.orig, "sqlstate", None) != _LOCK_NOT_AVAILABLE_SQLSTATE:
+            raise
+        raise PurgeLockTimeout("no se obtuvieron los bloqueos de lastfm_link a tiempo") from None
+
+
+async def _purge(engine: AsyncEngine, lock_timeout: str) -> InstancePurgeCounts:
     async with engine.begin() as connection:
+        await connection.execute(_SET_LOCK_TIMEOUT, {"timeout": lock_timeout})
         await connection.execute(_LOCK_LINKS)
         affected: set[UUID] = set()
         link_holders: set[UUID] = set()

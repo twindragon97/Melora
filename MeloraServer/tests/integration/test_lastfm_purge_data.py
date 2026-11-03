@@ -11,14 +11,16 @@ import json
 import uuid
 
 import pytest
+from sqlalchemy import text
 
 from melora.entrypoints.cli import main
 from melora.lastfm.link_notify import ACCOUNT_LINKS_CHANNEL
-from melora.lastfm.instance_purge import InstancePurgeCounts, purge_instance_lastfm_data
+from melora.lastfm.instance_purge import InstancePurgeCounts, PurgeLockTimeout, purge_instance_lastfm_data
 from melora.lastfm.signal_store import LinkGuard
 from tests.integration.test_signal_purge import P, p  # noqa: F401  (`p` es una fixture)
 
 STEP_TIMEOUT = 30
+WAIT_BLOCKED_SECONDS = 10.0
 #: `graph` (artista 1 + 6 similares + 4 etiquetas), una etiqueta con 2 pistas, una duración y una resolución.
 CACHE_ROWS = 11 + 3 + 1 + 1
 PRIVATE_TABLES = (
@@ -251,3 +253,109 @@ async def test_es_idempotente_la_segunda_vez_da_cero(p: P) -> None:
     assert counts == InstancePurgeCounts(*([0] * 13))
     assert received == []
     assert (await _last_audit(p))["change_summary"]["signal_count"] == 0
+
+
+async def _hold_link_share(p: P, guard: LinkGuard):
+    """Conexión del worker con la transacción abierta y `lastfm_link FOR SHARE`, como todos sus escritores."""
+    connection = await p.worker.connect()
+    await connection.execute(text("SELECT 1 FROM lastfm_link WHERE user_id = :u FOR SHARE"), {"u": guard.user_id})
+    return connection
+
+
+async def _wait_until_blocked(p: P) -> None:
+    deadline = asyncio.get_running_loop().time() + WAIT_BLOCKED_SECONDS
+    while True:
+        # `pg_locks` es visible para cualquier rol; `pg_stat_activity` oculta las sesiones de otros roles.
+        if (await p.q("SELECT count(*) AS n FROM pg_locks WHERE NOT granted"))[0]["n"] >= 1:
+            return
+        assert asyncio.get_running_loop().time() < deadline, "la purga no llegó a esperar"
+        await asyncio.sleep(0.02)
+
+
+async def test_la_purga_espera_al_escritor_del_worker_y_borra_lo_que_este_escribio(p: P) -> None:
+    await purge_instance_lastfm_data(p.owner)
+    guard = await p.user()
+    await p.fill(guard)
+    writer = await _hold_link_share(p, guard)
+    try:
+        purging = asyncio.create_task(purge_instance_lastfm_data(p.owner))
+        await _wait_until_blocked(p)
+        assert not purging.done()
+
+        await writer.execute(
+            text(
+                "INSERT INTO personalization_signal (user_id, kind, period, artist_key, title_key, artist_name, "
+                "playcount, seen_pass, normalizer_version) VALUES (:u, 'top_artist', 'overall', 'tardia', '', "
+                "'tardia', 1, 0, 1)"
+            ),
+            {"u": guard.user_id},
+        )
+        await writer.commit()
+    finally:
+        await writer.close()
+
+    await asyncio.wait_for(purging, WAIT_BLOCKED_SECONDS)
+
+    assert await p.signal_rows(guard) == set()
+    assert await p.shape(guard) == (0, 0, 0, 1)  # los ajustes se conservan
+
+
+async def test_si_el_bloqueo_no_se_suelta_la_purga_falla_y_no_deja_nada_a_medias(p: P) -> None:
+    await purge_instance_lastfm_data(p.owner)
+    guard, _, key = await _seed_instance(p)
+    writer = await _hold_link_share(p, guard)
+    try:
+        with pytest.raises(PurgeLockTimeout):
+            await asyncio.wait_for(purge_instance_lastfm_data(p.owner, lock_timeout="300ms"), STEP_TIMEOUT)
+    finally:
+        await writer.rollback()
+        await writer.close()
+
+    assert await p.shape(guard) == (3, 2, 1, 1)
+    assert await p.cache_intact(key)
+    assert await p.generated_shape(guard) == (1, 1, 1, 1, 1)
+    assert await p.link_row(guard) is not None
+
+
+async def test_la_orden_informa_del_fallo_de_bloqueo_y_sale_con_error(
+    p: P, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await purge_instance_lastfm_data(p.owner)
+    guard, _, _ = await _seed_instance(p)
+
+    async def short_timeout(engine):  # type: ignore[no-untyped-def]
+        return await purge_instance_lastfm_data(engine, lock_timeout="300ms")
+
+    monkeypatch.setattr("melora.lastfm.instance_purge.purge_instance_lastfm_data", short_timeout)
+    writer = await _hold_link_share(p, guard)
+    try:
+        code = await asyncio.wait_for(asyncio.to_thread(main, ["lastfm", "purge-data", "--yes"]), STEP_TIMEOUT)
+    finally:
+        await writer.rollback()
+        await writer.close()
+
+    captured = capsys.readouterr()
+    assert code == 1
+    assert "No se ha borrado nada" in captured.err
+    assert "PurgeLockTimeout" not in captured.err and str(guard.user_id) not in captured.err + captured.out
+    assert await p.shape(guard) == (3, 2, 1, 1)
+
+
+async def test_un_unlink_concurrente_no_se_interbloquea_con_la_purga(p: P) -> None:
+    await purge_instance_lastfm_data(p.owner)
+    guard = await p.user()
+    await p.fill(guard)
+    async with p.owner.connect() as unlinker:
+        # Como el unlink real: bloquea su fila y después la borra, todo en la misma transacción.
+        await unlinker.execute(text("SELECT 1 FROM lastfm_link WHERE user_id = :u FOR UPDATE"), {"u": guard.user_id})
+        purging = asyncio.create_task(purge_instance_lastfm_data(p.owner))
+        await _wait_until_blocked(p)
+        assert not purging.done()
+
+        await unlinker.execute(text("DELETE FROM lastfm_link WHERE user_id = :u"), {"u": guard.user_id})
+        await unlinker.commit()
+
+    await asyncio.wait_for(purging, WAIT_BLOCKED_SECONDS)  # un `DeadlockDetectedError` saldría aquí
+
+    assert await p.shape(guard) == (0, 0, 0, 1)
+    assert await p.link_row(guard) is None

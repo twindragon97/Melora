@@ -285,7 +285,7 @@ def _lastfm_purge_data(settings: Settings, args: argparse.Namespace) -> int:
     from sqlalchemy.ext.asyncio import create_async_engine
     from sqlalchemy.pool import NullPool
 
-    from melora.lastfm.instance_purge import PURGE_EXPLANATION, purge_instance_lastfm_data
+    from melora.lastfm.instance_purge import PURGE_EXPLANATION, PurgeLockTimeout, purge_instance_lastfm_data
 
     if not args.yes:
         print(PURGE_EXPLANATION)
@@ -295,6 +295,13 @@ def _lastfm_purge_data(settings: Settings, args: argparse.Namespace) -> int:
         engine = create_async_engine(settings.owner_database_url, poolclass=NullPool, hide_parameters=True)
         try:
             counts = await purge_instance_lastfm_data(engine)
+        except PurgeLockTimeout:
+            print(
+                "No se ha borrado nada: otro proceso mantiene bloqueados los vínculos de Last.fm. "
+                "Vuelve a intentarlo en unos segundos.",
+                file=sys.stderr,
+            )
+            return 1
         finally:
             await engine.dispose()
         print(
