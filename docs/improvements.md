@@ -1739,3 +1739,11 @@ Hallados en la revisión de M23b (`docs/quality/m23b-review-audit.md`) y dejados
 - **Un solo `now` por turno (L5):** `generation_turn` construye la cola con un `_clock()` y decide el final con otro, tras resolver
   hasta 4 min. Si el plazo de un mix lleno cae entre los dos en una regeneración, cola y DM-63 difieren en ese turno. Tomar `now`
   una vez y reutilizarlo.
+- **Artistas con nombre de canal de YouTube («Iron Maiden - Topic»)** (hallado probando M23b en el emulador, 2026-11-03): la
+  materialización compartida del catálogo (`catalog/search_result_materialization.py`, la misma que usa la búsqueda) da de alta
+  el crédito tal como lo trae YouTube Music. Una resolución de Discovery creó el artista «Iron Maiden - Topic» con una pista, y
+  sale así en el subtítulo de la tarjeta. No es de M23b: los mixes sólo lo destapan por volumen. Arreglo probable: quitar el
+  sufijo « - Topic» al normalizar el crédito antes de casar o crear el artista, y fusionar el que ya existe.
+- **Deep Cuts con pocas semillas se repite mucho de semana en semana:** con 16 semillas y tope 2 por artista hay 32 pistas
+  posibles en total, así que tras la primera generación la rotación (DM-54) sólo puede traer de vuelta las mismas. No es un
+  defecto, es el tamaño del pozo; decisión de producto si se quiere ampliar (más pistas por artista en Deep Cuts, o más rango).

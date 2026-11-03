@@ -164,7 +164,7 @@ void main() {
         expect(text(AppStrings.lastFmPerkScrobbling), findsOneWidget);
         expect(text(AppStrings.lastFmPerkRecommendations), findsOneWidget);
         expect(text(AppStrings.lastFmPerkLovedTracks), findsOneWidget);
-        expect(text(AppStrings.lastFmComingSoon), findsNWidgets(2));
+        expect(text(AppStrings.lastFmComingSoon), findsOneWidget);
         expect(find.textContaining('Recently scrobbled'), findsNothing);
         expect(
           find.textContaining('scrobbled', findRichText: true),
@@ -219,8 +219,9 @@ void main() {
         expect(text(AppStrings.lastFmConnectedAs('joel')), findsOneWidget);
         expect(text(AppStrings.lastFmConnectedSub), findsOneWidget);
         expect(text(AppStrings.lastFmDisconnect), findsOneWidget);
-        // Sólo el scrobbling funciona; las otras dos siguen «Coming soon».
-        expect(text(AppStrings.lastFmComingSoon), findsNWidgets(2));
+        // Scrobbling y recomendaciones funcionan; sólo «Loved tracks» sigue
+        // en «Coming soon».
+        expect(text(AppStrings.lastFmComingSoon), findsOneWidget);
         expect(find.textContaining('scrobbled'), findsNothing);
       });
 
@@ -234,7 +235,7 @@ void main() {
 
         await h.showing(lastFmLinkedStatus);
         expect(colorOf(AppStrings.lastFmPerkScrobbling), green);
-        expect(colorOf(AppStrings.lastFmPerkRecommendations), isNot(green));
+        expect(colorOf(AppStrings.lastFmPerkRecommendations), green);
         expect(colorOf(AppStrings.lastFmPerkLovedTracks), isNot(green));
         // El estado también llega al lector de pantalla, no sólo por color.
         expect(
@@ -242,8 +243,12 @@ void main() {
           findsOneWidget,
         );
         expect(
+          find.bySemanticsLabel('${AppStrings.lastFmPerkRecommendations}, on'),
+          findsOneWidget,
+        );
+        expect(
           find.bySemanticsLabel(
-            '${AppStrings.lastFmPerkRecommendations}, Coming soon',
+            '${AppStrings.lastFmPerkLovedTracks}, Coming soon',
           ),
           findsOneWidget,
         );
@@ -271,7 +276,20 @@ void main() {
             find.bySemanticsLabel('${AppStrings.lastFmPerkScrobbling}, off'),
             findsOneWidget,
           );
-          expect(text(AppStrings.lastFmComingSoon), findsNWidgets(2));
+          expect(text(AppStrings.lastFmComingSoon), findsOneWidget);
+          expect(
+            tester
+                .widget<Text>(find.text(AppStrings.lastFmPerkRecommendations))
+                .style
+                ?.color,
+            isNot(AppColors.success),
+          );
+          expect(
+            find.bySemanticsLabel(
+              '${AppStrings.lastFmPerkRecommendations}, off',
+            ),
+            findsOneWidget,
+          );
         });
       }
 

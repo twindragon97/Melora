@@ -575,14 +575,22 @@ class _LinkCardState extends ConsumerState<_LinkCard> {
               isActive: status.linkState == LastFmLinkState.linked,
             ),
           ),
-          for (final String perk in const <String>[
-            AppStrings.lastFmPerkRecommendations,
-            AppStrings.lastFmPerkLovedTracks,
-          ])
-            Padding(
-              padding: const EdgeInsets.only(bottom: 9),
-              child: _Perk(label: perk, isAvailable: false, isActive: false),
+          Padding(
+            padding: const EdgeInsets.only(bottom: 9),
+            child: _Perk(
+              label: AppStrings.lastFmPerkRecommendations,
+              isAvailable: true,
+              isActive: status.linkState == LastFmLinkState.linked,
             ),
+          ),
+          const Padding(
+            padding: EdgeInsets.only(bottom: 9),
+            child: _Perk(
+              label: AppStrings.lastFmPerkLovedTracks,
+              isAvailable: false,
+              isActive: false,
+            ),
+          ),
           // Prototipo: hueco de 13 más `margin-top: 4` = 17 hasta el botón; 9 ya
           // los pone el padding de la última ventaja.
           const SizedBox(height: 8),
