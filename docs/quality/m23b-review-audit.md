@@ -109,3 +109,8 @@ que exige `FOR SHARE`, 0045). Revisión BLOQUEA por M-1, la regresión de O1 des
 Observaciones aceptadas: `_ENSURE_SYNC_ROWS` bloquea en `FOR SHARE` todas las filas `linked` en cada reclamo (barato con 2-3
 usuarios; con más, crear sólo las que falten antes de bloquear); `PostgresGenerationStateStore.request_initial` sólo lo usan las
 pruebas, y el evaluador llama a la función del módulo dentro de su transacción con el vínculo bloqueado.
+
+**4.ª vuelta, sobre `8a58e7f3` (lo que se entrega):** revisión de confirmación PASS: el revert de O1 es completo y no entra nada
+nuevo. La auditoría cubre este diff sin repetirse: `b6fae2f8..8a58e7f3` es `b6fae2f8..937449fa` (auditado PASS) menos O1, y los
+ficheros de O1 vuelven byte a byte a `b6fae2f8` (auditado PASS en la 2.ª vuelta). La 0047 que queda inmutable es la de `a7104749`
+(F4, auditada).
