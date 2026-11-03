@@ -134,9 +134,19 @@ def plan_for(profile: Profile, snapshot: GenerationSnapshot) -> tuple[PlannedMix
 
 
 async def prepare_turn(
-    user_id: uuid.UUID, *, profile_store, snapshot_store, memory_store, tag_store=None, tag_fill: bool = False
+    user_id: uuid.UUID,
+    *,
+    profile_store,
+    snapshot_store,
+    memory_store,
+    tag_store=None,
+    tag_fill: bool = False,
+    demand: str | None = None,
+    now: datetime | None = None,
 ) -> TurnInputs:
     """Perfil, fotografía, plan, R0/R2, duraciones, decididos y cola de un usuario (sólo lectura).
+
+    `demand` y `now` (los del turno) hacen que la cola omita los mixes publicados y llenos; sin ellos no omite.
 
     Con `tag_fill` y un `tag_store` se añade el relleno por etiquetas (DM-57); sin ellos no se lee nada de etiquetas.
     """
@@ -169,7 +179,7 @@ async def prepare_turn(
     unnamed = {key for key in keys if key not in names}
     decided: set[TrackKey] = {*memory, *catalog, *unnamed}
     decided.update(key for key, duration in durations.items() if isinstance(duration, NoDuration))
-    queue = candidate_queue(planned, snapshot.progress, decided, durations)
+    queue = candidate_queue(planned, snapshot.progress, decided, durations, demand=demand, now=now)
     return TurnInputs(snapshot, planned, keys, memory, catalog, durations, names, unnamed, decided, queue, profile.seeds)
 
 
@@ -248,6 +258,8 @@ class GenerationTurnRunner:
             memory_store=self._memory_store,
             tag_store=self._tag_store,
             tag_fill=state.needs_tag_fill,
+            demand=state.demand,
+            now=self._clock(),
         )
         snapshot, planned, keys = inputs.snapshot, inputs.planned, inputs.keys
         memory, catalog, durations = inputs.memory, inputs.catalog, inputs.durations

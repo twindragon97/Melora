@@ -8,6 +8,7 @@ como en `build_generation_loop_parts`. Falsos: el proveedor de YouTube Music (si
 from __future__ import annotations
 
 import functools
+import uuid
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
@@ -388,3 +389,37 @@ async def test_sin_demanda_no_se_reclama_a_nadie(e: E) -> None:  # noqa: F811
     runner = _runner(e, _Provider())
 
     assert await runner.run_once() is False
+
+
+async def test_todo_publicado_y_lleno_cierra_la_demanda_sin_gastar_fichas(e: E) -> None:  # noqa: F811
+    guard = await _seed_user(e, demand="initial")
+    artist = await e.artist(e.name("Full Band"))
+    tracks = [await e.track(artist, f"Full {n}") for n in range(25)]
+    # Se siembran todos los huecos posibles del plan (Daily 1-6, Discovery, Deep Cuts), publicados y llenos.
+    for kind, slot in [("daily", n) for n in range(1, 7)] + [("discovery", 0), ("deep_cuts", 0)]:
+        mix_id = uuid.uuid4()
+        await e.x(
+            "INSERT INTO mix (id, user_id, kind, slot, current_generation, generated_at, is_filling, next_due_at) "
+            "VALUES (:id, :u, :k, :s, 1, now(), false, now() + interval '1 day')",
+            id=mix_id,
+            u=guard.user_id,
+            k=kind,
+            s=slot,
+        )
+        for position, track_id in enumerate(tracks):
+            await e.x(
+                "INSERT INTO mix_item (mix_id, generation, position, track_id) VALUES (:m, 1, :p, :t)",
+                m=mix_id,
+                p=position,
+                t=track_id,
+            )
+    provider = _Provider()
+    runner = _runner(e, provider)
+    tokens_before = await _budget_tokens(e)
+
+    assert await runner.run_once() is True
+
+    assert (await _state(e, guard))["demand"] == "none"
+    assert provider.calls == 0
+    assert await e.q("SELECT 1 FROM mix_candidate_resolution") == []
+    assert await _budget_tokens(e) >= tokens_before

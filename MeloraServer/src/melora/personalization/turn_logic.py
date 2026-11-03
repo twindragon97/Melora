@@ -24,7 +24,7 @@ from melora.personalization.generation_state_store import (
 )
 from melora.personalization.profile import TrackKey
 from melora.personalization.tag_fill import TAG_FILL_UP_TO
-from melora.personalization.turn_queue import MIX_MIN_ITEMS, MIX_TARGET_ITEMS, MixProgress
+from melora.personalization.turn_queue import MIX_MIN_ITEMS, MIX_TARGET_ITEMS, MixProgress, is_settled
 
 #: DM-42: intentos de resolución (llamadas a YouTube Music) por turno.
 MIX_NEW_RESOLUTIONS_PER_TURN = 10
@@ -253,8 +253,13 @@ def decide_turn_end(
         # DM-57: Deep Cuts corto no pide relleno ni bloquea; sólo Daily y Discovery.
         return mix.ref[0] in (DAILY, DISCOVERY) and fully_decided(mix) and count(mix) < MIX_MIN_ITEMS
 
+    def is_settled_published(mix: PlannedMix) -> bool:
+        # El plan de este turno puede ser más corto que lo publicado (rotación, candidatos que salen).
+        state = progress.get(mix.ref)
+        return state is not None and is_settled(state, demand, now)
+
     def is_done(mix: PlannedMix) -> bool:
-        if count(mix) >= MIX_TARGET_ITEMS or regenerating_expired:
+        if count(mix) >= MIX_TARGET_ITEMS or regenerating_expired or is_settled_published(mix):
             return True
         if needs_fill(mix):
             # Con `fill_candidates` vacío `fill_decided` es cierto de salida (R1-1). Y el relleno es asíncrono:

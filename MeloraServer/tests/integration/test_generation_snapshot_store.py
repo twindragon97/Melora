@@ -182,3 +182,14 @@ async def test_names_for_known_tracks_and_for_cached_artists(e: E) -> None:
         (known, "recent song"): ("Known Artist", "Recent Song"),
     }
     assert snapshot.artist_names == {seed: seed}
+
+
+async def test_progress_full_is_read_from_is_filling(e: E) -> None:
+    g = await e.user()
+    await mix(e, g.user_id, DAILY, 1, 1, filling=False)
+    await mix(e, g.user_id, DAILY, 2, 1, filling=True)
+
+    snapshot = await load(e, g)
+
+    assert snapshot.progress[(DAILY, 1)].full is True
+    assert snapshot.progress[(DAILY, 2)].full is False

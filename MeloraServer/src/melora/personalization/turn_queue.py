@@ -36,9 +36,23 @@ class MixProgress:
     #: Pistas ya resueltas o asignadas a ese mix.
     filled: int
     due_at: datetime | None = None
+    #: El mix está publicado y ya no se llena (`is_filling` falso). `filled` no sirve para saberlo: sólo cuenta
+    #: los mixes que se están llenando.
+    full: bool = False
 
 
 _NEVER_PUBLISHED = MixProgress(published=False, filled=0)
+
+
+def is_settled(state: MixProgress, demand: str | None, now: datetime | None) -> bool:
+    """Publicado y lleno, y no es el mix vencido de una regeneración (que sí hay que reconstruir).
+
+    Sin `demand` o sin `now` nada se da por asentado. El criterio de «vencido» es el de `publish_actions`.
+    """
+    if not state.full or demand is None or now is None:
+        return False
+    due = state.due_at is None or state.due_at <= now
+    return not (demand == "regeneration" and due)
 
 
 def candidate_queue(
@@ -46,8 +60,14 @@ def candidate_queue(
     progress: Mapping[MixRef, MixProgress],
     decided: Collection[TrackKey],
     durations: Mapping[TrackKey, DurationState] | None = None,
+    *,
+    demand: str | None = None,
+    now: datetime | None = None,
 ) -> tuple[tuple[MixRef, TrackKey], ...]:
     """`durations` es lo conocido de cada candidato; `None` equivale a que todos tienen duración.
+
+    Con `demand` y `now`, un mix publicado y lleno fuera de regeneración vencida no aporta candidatos: no se
+    gastan resoluciones en lo que el turno ya no publicará.
 
     Un `Unqueried` (o ausente) sale en la cola, para que se le pida la duración, pero no consume hueco:
     no se puede resolver todavía, así que no debe impedir que entre el siguiente con duración (spec §4,
@@ -60,7 +80,7 @@ def candidate_queue(
     never_published = [mix for mix in planned if not state(mix).published]
     # `sorted` es estable: a igual vencimiento manda el orden de prioridad. Sin fecha, el más vencido.
     published = sorted(
-        (mix for mix in planned if state(mix).published),
+        (mix for mix in planned if state(mix).published and not is_settled(state(mix), demand, now)),
         key=lambda mix: (state(mix).due_at is not None, state(mix).due_at or datetime.min),
     )
 

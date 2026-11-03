@@ -338,3 +338,26 @@ def test_short_deep_cuts_does_not_ask_for_fill_nor_block_the_cycle():
     short_alone = end([planned[1]], {DEEP: ids(1)}, {}, {}, decided)
     assert short_alone.needs_tag_fill is False
     assert short_alone.demand_after == "none"
+
+
+# --- mix publicado y lleno -------------------------------------------------------------------------------------
+
+
+def _full_progress(due_at):
+    return MixProgress(published=True, filled=0, due_at=due_at, full=True)
+
+
+def test_published_full_mixes_are_done_even_if_this_turn_plan_is_short_and_undecided():
+    planned = [mix(DAILY, 1, 150), mix(DISCOVERY, 0, 150)]
+    tracks = {DAILY1: ids(10), DISC: ids(10)}
+    progress = {DAILY1: _full_progress(NOW + timedelta(days=1)), DISC: _full_progress(NOW + timedelta(days=1))}
+    result = end(planned, tracks, progress, {}, decided=set(), demand="initial")
+    assert result.demand_after == "none"
+
+
+def test_regeneration_with_a_due_full_mix_is_not_done():
+    planned = [mix(DAILY, 1, 150), mix(DISCOVERY, 0, 150)]
+    tracks = {DAILY1: ids(10), DISC: ids(10)}
+    progress = {DAILY1: _full_progress(NOW - timedelta(minutes=1)), DISC: _full_progress(NOW + timedelta(days=1))}
+    result = end(planned, tracks, progress, {}, decided=set(), demand="regeneration")
+    assert result.demand_after == "regeneration"

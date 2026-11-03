@@ -195,7 +195,10 @@ async def _read_progress(connection: AsyncConnection, user_id: UUID) -> dict[Mix
     filled = {row["id"]: row["filled"] for row in (await connection.execute(_SELECT_FILLED, params)).mappings()}
     return {
         (row["kind"], row["slot"]): MixProgress(
-            published=True, filled=filled.get(row["id"], 0), due_at=row["next_due_at"]
+            published=True,
+            filled=filled.get(row["id"], 0),
+            due_at=row["next_due_at"],
+            full=not row["is_filling"],
         )
         for row in (await connection.execute(_SELECT_MIXES, params)).mappings()
     }

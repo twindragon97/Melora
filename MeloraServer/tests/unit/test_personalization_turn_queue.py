@@ -100,3 +100,13 @@ def test_wanted_durations_first_twenty_without_current_duration_in_queue_order()
 def test_tracks_with_duration_are_not_requested():
     queue = tuple((("daily", 1), key) for key in keys("a", 3))
     assert wanted_track_durations(queue, set(keys("a", 3))) == ()
+
+
+def test_queue_skips_published_full_mix_except_when_regeneration_is_due():
+    full = mix("daily", 1, keys("a", 30))
+    state = MixProgress(True, 0, NOW + timedelta(days=1), full=True)
+    assert candidate_queue([full], {full.ref: state}, set(), demand="initial", now=NOW) == ()
+    assert candidate_queue([full], {full.ref: state}, set(), demand="regeneration", now=NOW) == ()
+    due = MixProgress(True, 0, NOW - timedelta(days=1), full=True)
+    assert len(candidate_queue([full], {full.ref: due}, set(), demand="regeneration", now=NOW)) == MIX_TARGET_ITEMS
+    assert len(candidate_queue([full], {full.ref: due}, set(), demand="initial", now=NOW)) == 0
