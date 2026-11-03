@@ -541,3 +541,28 @@ async def test_settle_plan_keeps_resolved_and_catalog_keys(monkeypatch) -> None:
     settled = await generation_turn.settle_plan(None, None, Memory(set(), set()))
 
     assert settled.keys == [key]
+
+
+async def test_settle_plan_keeps_publishable_keys_without_duration(monkeypatch) -> None:
+    # `assemble_mix_tracks` publica toda candidata con `track_id` sin mirar la duración: una pista del catálogo o ya
+    # resuelta cuya duración en Last.fm es nula no está muerta.
+    in_catalog, resolved = ("a", "1"), ("a", "2")
+
+    class Memory(_RoundsMemory):
+        async def decided(self, keys):
+            from melora.personalization.candidate_memory_store import MemoryHit
+
+            return {resolved: MemoryHit("resolved", uuid.uuid4())}
+
+        async def exact_catalog_matches(self, keys):
+            return {in_catalog: uuid.uuid4()}
+
+    def fake_plan(profile, snapshot, *, excluded=frozenset()):
+        return (PlannedMix(REF, tuple(key for key in (in_catalog, resolved) if key not in excluded)),)
+
+    monkeypatch.setattr(generation_turn, "plan_for", fake_plan)
+    monkeypatch.setattr(generation_turn, "names_by_key", lambda snapshot: {})
+
+    settled = await generation_turn.settle_plan(None, None, Memory(set(), {in_catalog, resolved}))
+
+    assert settled.keys == [in_catalog, resolved]

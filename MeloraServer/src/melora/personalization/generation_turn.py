@@ -156,8 +156,8 @@ async def settle_plan(profile: Profile, snapshot: GenerationSnapshot, memory_sto
 
     La rotación de DM-54 pone delante las pistas frescas, que en una regeneración son sobre todo las que fallaron en
     el ciclo anterior; si las muertas ocupan huecos y topes por artista, la tanda publica mixes cortos. Muerta es una
-    clave `rejected` o `no_match` en memoria, con `NoDuration`, o sin nombre buscable (y sin resolver ni estar en
-    catálogo, que entonces no necesita nombre). Lo `resolved` y lo que está en catálogo no está muerto. Como mucho
+    clave sin `track_id` (ni `resolved` ni en catálogo) que además está `rejected` o `no_match` en memoria, tiene
+    `NoDuration` o no tiene nombre buscable. Lo `resolved` y lo que está en catálogo nunca está muerto. Como mucho
     `MAX_PLAN_ROUNDS` rondas, o hasta que no aparezcan muertas nuevas; sólo lecturas.
     """
     names = names_by_key(snapshot)
@@ -182,10 +182,11 @@ async def settle_plan(profile: Profile, snapshot: GenerationSnapshot, memory_sto
 def _is_dead(
     key: TrackKey, hit: MemoryHit | None, in_catalog: bool, duration: DurationState | None, has_name: bool
 ) -> bool:
-    if isinstance(duration, NoDuration):
-        return True
+    # Lo que ya tiene `track_id` se publica sin mirar la duración (`assemble_mix_tracks`): no está muerto.
     if in_catalog or (hit is not None and hit.outcome == "resolved"):
         return False
+    if isinstance(duration, NoDuration):
+        return True
     return hit is not None or not has_name
 
 
