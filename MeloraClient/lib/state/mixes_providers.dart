@@ -19,6 +19,10 @@ T _unwrap<T>(MixesResult<T> result) => switch (result) {
 };
 
 /// Sin sesión no hay servidor: vacío, sin error.
+///
+/// Sin reintento automático de Riverpod: Home reintenta una carga fallida al
+/// volver a ser visible, y un temporizador propio sólo dejaría trabajo en
+/// segundo plano.
 final FutureProvider<List<MixSummary>> mixesProvider =
     FutureProvider<List<MixSummary>>((Ref ref) async {
       final String? baseUrl = ref.watch(sessionControllerProvider).server?.url;
@@ -28,7 +32,7 @@ final FutureProvider<List<MixSummary>> mixesProvider =
       return _unwrap(
         await ref.watch(mixesRepositoryProvider).listMixes(baseUrl: baseUrl),
       );
-    });
+    }, retry: (_, _) => null);
 
 final mixDetailProvider = FutureProvider.family<MixDetail, String>((
   Ref ref,

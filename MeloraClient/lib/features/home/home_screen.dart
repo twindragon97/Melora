@@ -13,8 +13,8 @@
 /// - **Listo**: la Home del diseño, pero hoy sin mixes ni recomendaciones: el
 ///   servidor aún no los genera.
 ///
-/// Mixes y recomendaciones salen de `personalizedMixesProvider` y
-/// `recommendationsProvider`, que por ahora vienen vacíos en los tres casos.
+/// Los mixes salen de `mixesProvider` (M23b C2), en el orden del servidor; las
+/// recomendaciones de `recommendationsProvider`, que aún viene vacío.
 /// Esta pantalla no vuelve a decidir si hay personalización.
 library;
 
@@ -29,8 +29,10 @@ import '../../app/theme/app_gradients.dart';
 import '../../app/theme/app_typography.dart';
 import '../../app/theme/melora_shell.dart';
 import '../../domain/lastfm.dart';
-import '../../domain/mix.dart';
+import '../../data/api/mixes_repository.dart' show MixSummary;
 import '../../data/api/playlists_repository.dart' show PlaylistSummary;
+import '../../data/system_browser.dart';
+import '../../state/mixes_providers.dart';
 import '../../state/playlists_controller.dart';
 import '../../domain/recent_context.dart';
 import '../../domain/track_list.dart';
@@ -110,26 +112,13 @@ class HomeScreen extends ConsumerWidget {
 class _HomeContent extends ConsumerWidget {
   const _HomeContent();
 
-  /// Orden de los mixes: el prototipo pone primero el Daily Mix y después la
-  /// radio de Melora.
-  static const List<MixStrategy> _mixOrder = <MixStrategy>[
-    MixStrategy.daily,
-    MixStrategy.radio,
-    MixStrategy.discovery,
-    MixStrategy.deepCuts,
-    MixStrategy.artist,
-    MixStrategy.genre,
-  ];
-
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final LastFmStatus lastFm = ref.watch(lastFmControllerProvider);
-    final List<Mix> mixes = List<Mix>.of(ref.watch(personalizedMixesProvider))
-      ..sort(
-        (Mix a, Mix b) => _mixOrder
-            .indexOf(a.strategy)
-            .compareTo(_mixOrder.indexOf(b.strategy)),
-      );
+    // Orden del servidor. Un fallo sin datos previos es «sin mixes»: Home
+    // sigue con lo demás y `_MadeForYou` lo reintenta al reabrir.
+    final List<MixSummary> mixes =
+        ref.watch(mixesProvider).value ?? const <MixSummary>[];
     final List<String> recommendations = ref.watch(recommendationsProvider);
     final bool personalized = mixes.isNotEmpty || recommendations.isNotEmpty;
 
@@ -157,8 +146,7 @@ class _HomeContent extends ConsumerWidget {
         ],
       },
       const _RecentlyPlayed(),
-      if (mixes.isNotEmpty)
-        _MadeForYou(mixes: mixes, attribution: lastFm.attributionText),
+      _MadeForYou(mixes: mixes),
       if (recommendations.isNotEmpty)
         _QuickPicks(trackIds: recommendations.take(4).toList()),
       _YourPlaylists(
@@ -450,35 +438,133 @@ class _RecentlyPlayedState extends ConsumerState<_RecentlyPlayed> {
   }
 }
 
-/// "Made for you" (M:L157-172).
-class _MadeForYou extends StatelessWidget {
-  const _MadeForYou({required this.mixes, required this.attribution});
+/// "Made for you" (M:L157-172), desde `GET /me/mixes`. Sin mixes no se pinta
+/// (la tarjeta de espera es la de personalización de Home).
+///
+/// Si la primera carga falló, la reintenta cada vez que Home vuelve a ser
+/// visible; el estado `error` de un `FutureProvider` no se rehace solo.
+class _MadeForYou extends ConsumerStatefulWidget {
+  const _MadeForYou({required this.mixes});
 
-  final List<Mix> mixes;
-  final String? attribution;
+  final List<MixSummary> mixes;
+
+  @override
+  ConsumerState<_MadeForYou> createState() => _MadeForYouState();
+}
+
+class _MadeForYouState extends ConsumerState<_MadeForYou> {
+  ValueListenable<TickerModeData>? _isVisible;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final ValueListenable<TickerModeData> next = TickerMode.getValuesNotifier(
+      context,
+    );
+    if (next != _isVisible) {
+      _isVisible?.removeListener(_retryWhenVisible);
+      _isVisible = next..addListener(_retryWhenVisible);
+    }
+  }
+
+  @override
+  void dispose() {
+    _isVisible?.removeListener(_retryWhenVisible);
+    super.dispose();
+  }
+
+  void _retryWhenVisible() {
+    if (!_isVisible!.value.enabled) {
+      return;
+    }
+    // El aviso llega durante la construcción del navegador: invalidar ahí
+    // marcaría para reconstruir al `ProviderScope` en plena fase de build.
+    Future<void>.microtask(() {
+      if (mounted && ref.read(mixesProvider).hasError) {
+        ref.invalidate(mixesProvider);
+      }
+    });
+  }
+
+  Future<void> _openLastFm() async {
+    final ScaffoldMessengerState messenger = ScaffoldMessenger.of(context);
+    final bool isOpened = await ref.read(systemBrowserLauncherProvider)(
+      Uri.parse(lastFmUrlPrefix),
+    );
+    if (!isOpened) {
+      messenger
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(content: Text(AppStrings.homeLastFmLinkNotOpened)),
+        );
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
-    return _RailSection(
-      header: const SectionHeader(
-        title: AppStrings.homeMadeForYou,
-        isPrivateToUser: true,
+    final bool reduceMotion =
+        MediaQuery.disableAnimationsOf(context) ||
+        View.of(context).platformDispatcher.accessibilityFeatures.reduceMotion;
+    final List<MixSummary> mixes = widget.mixes;
+
+    // La aparición se anuncia como cambio de región (D-303) y se desvanece,
+    // salvo con «reducir movimiento».
+    return Semantics(
+      key: const ValueKey<String>('madeForYouRegion'),
+      container: true,
+      liveRegion: true,
+      child: AnimatedSwitcher(
+        duration: reduceMotion ? Duration.zero : _mixesAppearDuration,
+        child: mixes.isEmpty
+            ? const SizedBox.shrink(key: ValueKey<String>('noMixes'))
+            : KeyedSubtree(
+                key: const ValueKey<String>('mixes'),
+                child: _RailSection(
+                  header: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      const SectionHeader(
+                        title: AppStrings.homeMadeForYou,
+                        isPrivateToUser: true,
+                      ),
+                      const SizedBox(height: 4),
+                      Semantics(
+                        link: true,
+                        child: GestureDetector(
+                          onTap: _openLastFm,
+                          child: Text(
+                            AppStrings.lastFmPoweredBy,
+                            style: AppTypography.caption.copyWith(
+                              decoration: TextDecoration.underline,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  gap: 13,
+                  children: <Widget>[
+                    for (final MixSummary mix in mixes)
+                      MixCard(
+                        badge: AppStrings.mixBadge(mix.kind.name),
+                        title: AppStrings.mixCardTitle(mix.kind.name, mix.slot),
+                        subtitle: mix.artistNames.join(', '),
+                        gradientKey: mixCoverGradientKey(mix.kind),
+                        tiles: <String>[
+                          for (final ServerArtwork tile in mix.artwork)
+                            tile.artworkId,
+                        ],
+                        onTap: () => context.go(Routes.mix(mix.id)),
+                      ),
+                  ],
+                ),
+              ),
       ),
-      gap: 13,
-      children: <Widget>[
-        for (final Mix mix in mixes)
-          MixCard(
-            badge: AppStrings.mixBadge(mix.strategy.name),
-            title: mix.name,
-            subtitle: mix.description,
-            gradientKey: mock_catalog.coverGradientForList(mix.id),
-            attribution: attribution,
-            onTap: () => context.go(Routes.mix(mix.id)),
-          ),
-      ],
     );
   }
 }
+
+const Duration _mixesAppearDuration = Duration(milliseconds: 250);
 
 /// "Quick picks" (M:L174-179): una lista vertical de filas de pista, no un
 /// carrusel.

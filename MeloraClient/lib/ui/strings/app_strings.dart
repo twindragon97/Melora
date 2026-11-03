@@ -342,6 +342,19 @@ abstract final class AppStrings {
     _ => 'Mix',
   };
 
+  /// Título de una tarjeta de mix (DM-47): el servidor sólo manda `kind` y
+  /// `slot`; el texto lo pone el cliente.
+  static String mixCardTitle(String kindName, int slot) => switch (kindName) {
+    'daily' => 'Daily Mix $slot',
+    'discovery' => 'Discovery Mix',
+    'deepCuts' => 'Deep Cuts',
+    _ => 'Mix',
+  };
+
+  /// Aviso cuando el enlace de la atribución de Last.fm no se pudo abrir.
+  static const String homeLastFmLinkNotOpened =
+      "Couldn't open Last.fm. Try again in a moment.";
+
   /// Subtítulo de una tarjeta de playlist con su número de pistas
   /// (bloque B6b, sección `Your playlists` de Home).
   static String playlistTrackCountLabel(int count) {

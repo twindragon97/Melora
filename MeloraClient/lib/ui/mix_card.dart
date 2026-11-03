@@ -1,22 +1,39 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import '../app/theme/app_colors.dart';
 import '../app/theme/app_gradients.dart';
 import '../app/theme/app_typography.dart';
+import '../data/api/mixes_repository.dart' show MixKind;
+import 'artwork_image.dart' show CoverGloss;
+import 'playlist_cover.dart';
+
+/// Degradado de reserva de cada tipo de mix: es lo que se ve con 0 carátulas
+/// y lo que asoma bajo el mosaico mientras carga.
+String mixCoverGradientKey(MixKind kind) => switch (kind) {
+  MixKind.daily => PlaylistCover.coverMixKey,
+  MixKind.discovery => 'zep',
+  MixKind.deepCuts => 'night',
+};
 
 /// Tarjeta de mix de "Made for you" (M:L164-169): 212×238, radio 22, entera
 /// de un degradado, con la insignia arriba a la izquierda y el título y la
 /// descripción abajo.
 ///
-/// `D-50`: donde se enseñan mixes hace falta la atribución de Last.fm. La
-/// tarjeta la pinta si llega [attribution]; mientras el texto oficial no esté
-/// verificado no llega nada y no se dibuja nada.
+/// Con [tiles] (0, 1 o 4 ids de carátula, D-303.9) el mosaico va debajo de la
+/// capa de sombreado del diseño y el texto encima; sin ellas sólo se ve el
+/// degradado.
+///
+/// [attribution] sólo lo usa la Home de escritorio, que aún no migró a la
+/// atribución de cabecera (D-306.3); el móvil no lo pasa.
 class MixCard extends StatelessWidget {
   const MixCard({
     required this.badge,
     required this.title,
     required this.subtitle,
     required this.gradientKey,
+    this.tiles = const <String>[],
     this.attribution,
     this.width = 212,
     this.height = 238,
@@ -28,6 +45,7 @@ class MixCard extends StatelessWidget {
   final String title;
   final String subtitle;
   final String gradientKey;
+  final List<String> tiles;
   final String? attribution;
   final double width;
   final double height;
@@ -56,6 +74,22 @@ class MixCard extends StatelessWidget {
         child: Stack(
           fit: StackFit.expand,
           children: <Widget>[
+            if (tiles.isNotEmpty)
+              // El mosaico es cuadrado y la tarjeta no: se centra y el
+              // recorte del `Container` se lleva lo que sobra.
+              OverflowBox(
+                maxWidth: math.max(width, height),
+                maxHeight: math.max(width, height),
+                child: PlaylistCover(
+                  tiles: tiles,
+                  gradientKey: gradientKey,
+                  fallbackLabel: title,
+                  size: math.max(width, height),
+                  radius: BorderRadius.zero,
+                  gloss: CoverGloss.none,
+                  decorative: true,
+                ),
+              ),
             const DecoratedBox(
               decoration: BoxDecoration(gradient: AppGradients.mixCardShade),
             ),
