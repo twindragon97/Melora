@@ -27,6 +27,7 @@ import 'package:melora_client/data/api/handshake_result.dart';
 import 'package:melora_client/data/api/bootstrap_result.dart';
 import 'package:melora_client/data/api/login_result.dart';
 import 'package:melora_client/data/api/matching_repository.dart';
+import 'package:melora_client/data/api/mixes_repository.dart';
 import 'package:melora_client/data/api/matching_responses.dart';
 import 'package:melora_client/data/api/refresh_response.dart';
 import 'package:melora_client/data/api/refresh_result.dart';
@@ -47,6 +48,7 @@ import 'package:melora_client/ui/artwork_provider.dart';
 import 'package:melora_client/state/external_download_controller.dart';
 import 'package:melora_client/data/api/lastfm_repository.dart';
 import 'package:melora_client/state/lastfm_controller.dart';
+import 'package:melora_client/state/mixes_providers.dart';
 import 'package:melora_client/state/needs_pick_controller.dart';
 import 'package:melora_client/state/playback_controller.dart';
 import 'package:melora_client/state/real_audio_playback_provider.dart';
@@ -112,6 +114,37 @@ List<SessionListItemResponse> _threeSessions() {
 /// releer del servidor -- que es lo que pide §8.5 -- quedó claro que el doble
 /// no modelaba nada. Un doble que no cambia de estado convierte "lo revoqué"
 /// en una afirmación que nadie comprueba.
+/// Sólo la primera lectura trae un mix: lo que quede en la caché tras salir es
+/// del usuario anterior.
+class _OneMixThenNone implements MixesRepository {
+  int listCalls = 0;
+
+  @override
+  Future<MixesResult<List<MixSummary>>> listMixes({
+    required String baseUrl,
+  }) async {
+    listCalls++;
+    return MixesSuccess<List<MixSummary>>(
+      listCalls == 1
+          ? <MixSummary>[
+              MixSummary(
+                id: 'mix-1',
+                kind: MixKind.daily,
+                slot: 1,
+                generatedAt: DateTime.utc(2026, 11, 3),
+                itemCount: 25,
+                artistNames: const <String>[],
+              ),
+            ]
+          : <MixSummary>[],
+    );
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) =>
+      throw UnimplementedError('${invocation.memberName}');
+}
+
 class _FakeSessionServer {
   _FakeSessionServer(this._items);
 
@@ -514,7 +547,12 @@ void main() {
   late ProviderContainer container;
 
   setUp(() {
-    container = _containerWith(_authRequiredHandler);
+    container = _containerWith(
+      _authRequiredHandler,
+      extraOverrides: <Override>[
+        mixesRepositoryProvider.overrideWithValue(_OneMixThenNone()),
+      ],
+    );
     addTearDown(container.dispose);
   });
 
@@ -2229,6 +2267,7 @@ void main() {
       );
       await lastFm.refresh();
       lastFm.setReadiness(PersonalizationReadiness.ready);
+      expect(await container.read(mixesProvider.future), hasLength(1));
       expect(container.read(lastFmControllerProvider).username, 'joel');
       container.read(searchQueryControllerProvider.notifier).set('metallica');
       container
@@ -2241,14 +2280,14 @@ void main() {
       );
     }
 
-    void expectNothingPrivateLeft() {
+    Future<void> expectNothingPrivateLeft() async {
       expect(container.read(playbackControllerProvider).currentTrackId, isNull);
       expect(container.read(lastFmControllerProvider).username, isNull);
       // Los mixes y las recomendaciones solo se recalculan cuando se
       // invalidan a mano: si no se hace, la Home del siguiente usuario
       // enseñaría los del anterior.
-      expect(container.read(personalizedMixesProvider), isEmpty);
       expect(container.read(recommendationsProvider), isEmpty);
+      expect(await container.read(mixesProvider.future), isEmpty);
       expect(container.read(searchQueryControllerProvider), isEmpty);
       expect(
         container.read(uiFlagsControllerProvider).homeState,
@@ -2268,7 +2307,7 @@ void main() {
 
         await notifier().signOut();
 
-        expectNothingPrivateLeft();
+        await expectNothingPrivateLeft();
       },
     );
 
@@ -2277,7 +2316,7 @@ void main() {
 
       await notifier().changeServer();
 
-      expectNothingPrivateLeft();
+      await expectNothingPrivateLeft();
       expect(
         container.read(sessionControllerProvider).phase,
         ConnectionPhase.disconnected,

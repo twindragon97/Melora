@@ -57,6 +57,7 @@ import 'playlist_view_sort.dart';
 import 'playback_controller.dart';
 import 'preferences_controller.dart';
 import 'private_session_controller.dart';
+import 'mixes_providers.dart';
 import 'queue_controller.dart';
 import 'real_audio_playback_provider.dart';
 import 'saved_albums_controller.dart';
@@ -1038,7 +1039,8 @@ class SessionController extends Notifier<SessionState>
       // ver `lastfm_controller.dart`), así que invalidar su fuente no basta:
       // sin esto, la Home del siguiente usuario enseñaría los mixes y las
       // recomendaciones del anterior.
-      ..invalidate(personalizedMixesProvider)
+      ..invalidate(mixesProvider)
+      ..invalidate(homeRecommendationsProvider)
       ..invalidate(recommendationsProvider)
       ..invalidate(preferencesControllerProvider)
       ..invalidate(searchQueryControllerProvider)

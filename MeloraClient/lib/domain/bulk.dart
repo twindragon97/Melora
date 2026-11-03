@@ -65,6 +65,9 @@ enum BulkSourceKind {
   /// Álbum del proveedor; el id es el `browseId` de YouTube Music.
   externalAlbum('external_album'),
 
+  /// Un mix generado para el usuario (M23b); el id es el del mix.
+  mix('mix'),
+
   /// Un `kind` que este cliente no conoce. Solo se lee, nunca se envía.
   unknown('');
 

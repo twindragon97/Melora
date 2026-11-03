@@ -7,8 +7,8 @@
 /// - **Importada de Spotify**: es una **copia**, no una sincronización
 ///   (`D-31`). Conserva su origen para un "Re-sync" manual que en M0 está
 ///   **visible pero deshabilitado**, con su motivo (§9.3).
-/// - **Mix del sistema**: de **solo lectura** (`D-13`). No se edita; se puede
-///   guardar como una playlist normal.
+/// - **Mix** (`MixScreen`): de **solo lectura** (`D-13`), leído de
+///   `GET /me/mixes/{id}`. «Save as playlist» sigue oculto hasta M23c.
 library;
 
 import 'dart:async';
@@ -22,20 +22,20 @@ import '../../app/layout_resolver.dart';
 import '../../app/routing/routes.dart';
 import '../../app/theme/app_colors.dart';
 import '../../app/theme/melora_shell.dart';
-import '../../domain/mix.dart';
 import '../../data/api/bulk_downloads_repository.dart'
     show BulkSource, BulkSourceKind;
+import '../../data/api/catalog_responses.dart' show TrackListItemResponse;
+import '../../data/api/mixes_repository.dart';
 import '../../data/api/playlists_repository.dart';
 import '../../domain/playback_context.dart';
 import '../../domain/server_artwork.dart';
 import '../../domain/track_list.dart';
 import '../../mock/mock_catalog.dart' as mock_catalog;
-import '../../mock/mock_mixes.dart' as mock_mixes;
 import '../../data/api/realtime_channel.dart' show RealtimeOpen;
-import '../../state/catalog_controller.dart';
 import '../../state/coalesced_reread.dart';
 import '../../state/import_controller.dart';
 import '../../state/import_sync.dart';
+import '../../state/mixes_providers.dart';
 import '../../state/realtime_channel_controller.dart';
 import '../../state/rotation_highlight.dart';
 import '../../state/playlists_controller.dart';
@@ -44,11 +44,14 @@ import '../../state/server_catalog_controller.dart';
 import '../../state/session_controller.dart';
 import '../../state/toast_controller.dart';
 import '../../ui/empty_state.dart';
+import '../../ui/mix_card.dart' show mixCoverGradientKey;
 import '../../ui/strings/app_strings.dart';
 import '../downloads/download_row_overlay.dart';
 import '../downloads/needs_pick_screen.dart'
     show showNeedsPickSheetForResolution;
 import '../downloads/list_header_refresh.dart';
+import '../home/made_for_you_region.dart'
+    show LastFmAttributionLink, openLastFmSite;
 import '../playlists/reorder_playlist_item.dart';
 import 'detail_meta.dart';
 import 'detail_scaffold.dart';
@@ -434,7 +437,9 @@ class _PlaylistMessage extends ConsumerWidget {
   }
 }
 
-/// Mix del sistema: misma anatomía que una playlist, pero de solo lectura.
+/// Mix generado para el usuario (M23b C4): misma anatomía que una playlist,
+/// pero de solo lectura y leído de `GET /me/mixes/{id}`. «Save as playlist»
+/// sigue oculto hasta M23c.
 class MixScreen extends ConsumerWidget {
   const MixScreen({required this.mixId, super.key});
 
@@ -442,62 +447,64 @@ class MixScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final Mix? mix = mock_mixes.systemMixes
-        .where((Mix m) => m.id == mixId)
-        .firstOrNull;
-
-    if (mix == null) {
-      return const _NotFound(
-        icon: Icons.auto_awesome_outlined,
-        message: AppStrings.mixNotFound,
-      );
+    final AsyncValue<MixDetail> loaded = ref.watch(mixDetailProvider(mixId));
+    final MixDetail? detail = loaded.value;
+    if (detail == null) {
+      final Object? failure = loaded.error;
+      if (failure is MixesLoadException &&
+          failure.code == MixesErrorCode.notFound) {
+        return const _PlaylistMessage(
+          icon: Icons.auto_awesome_outlined,
+          message: AppStrings.mixNotFound,
+        );
+      }
+      if (failure != null) {
+        return const _PlaylistMessage(
+          icon: Icons.cloud_off_outlined,
+          message: AppStrings.mixLoadFailed,
+        );
+      }
+      return const _PlaylistMessage(loading: true);
     }
 
-    final CatalogController catalog = ref.read(
-      catalogControllerProvider.notifier,
-    );
+    final MixSummary mix = detail.summary;
     final String name =
         ref.watch(sessionControllerProvider).user?.displayName ?? '';
-
-    final TrackList list = buildDetailTrackList(
-      ref,
+    final List<TrackListItem> items = watchDownloadOverlay(ref, <TrackListItem>[
+      for (final TrackListItemResponse row in detail.items)
+        trackListItemFromResponse(row),
+    ]);
+    final String title = AppStrings.mixCardTitle(mix.kind.name, mix.slot);
+    final TrackList list = TrackList(
       id: mix.id,
       kind: TrackListKind.mix,
-      title: mix.name,
-      trackIds: mix.trackIds,
+      title: title,
+      items: items,
+      summary: TrackListDownloadSummary.from(items),
+      bulkSource: BulkSource(kind: BulkSourceKind.mix, id: mix.id),
     );
 
     return DetailScaffold(
       list: list,
-      kicker: AppStrings.mixBadge(mix.strategy.name),
+      kicker: AppStrings.mixBadge(mix.kind.name),
       meta: <String>[
         AppStrings.mixMadeFor(name),
-        ...songsAndMinutes(catalog, mix.trackIds),
+        AppStrings.playlistTrackCountLabel(items.length),
+        AppStrings.mixUpdated(mix.generatedAt),
       ].join(' · '),
-      coverGradientKey: mock_catalog.coverGradientForList(mix.id),
-      // «Save as playlist» oculto hasta M23 (guardar mix): no hay forma de
-      // crear una playlist real con los ids de atrezo del mix.
-    );
-  }
-}
-
-class _NotFound extends StatelessWidget {
-  const _NotFound({required this.icon, required this.message});
-
-  final IconData icon;
-  final String message;
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: AppColors.app,
-      body: Center(
-        child: EmptyState(
-          icon: icon,
-          title: message,
-          shell: MeloraShell.mobile,
-        ),
+      coverTiles: <String>[
+        for (final ServerArtwork tile in mix.artwork) tile.artworkId,
+      ],
+      coverGradientKey: mixCoverGradientKey(mix.kind),
+      showPriorityNote: false,
+      rowKeys: <Key>[
+        for (final TrackListItemResponse row in detail.items)
+          ValueKey<String>(row.itemId),
+      ],
+      metaExtra: LastFmAttributionLink(
+        onTap: () => unawaited(openLastFmSite(context, ref)),
       ),
+      emptyMessage: AppStrings.playlistEmpty,
     );
   }
 }

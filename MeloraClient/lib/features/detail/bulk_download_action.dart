@@ -16,6 +16,7 @@ import '../../domain/user.dart';
 import '../../state/external_album_bulk.dart';
 import '../../state/download_sync_store.dart';
 import '../../state/liked_songs_controller.dart';
+import '../../state/mixes_providers.dart' show mixDetailProvider;
 import '../../state/playlists_controller.dart';
 import '../../state/external_page_providers.dart' show albumPageProvider;
 import '../../state/session_controller.dart';
@@ -339,6 +340,9 @@ Future<void> _refreshList(ProviderContainer container, BulkSource source) {
       // La pantalla se indexa por la referencia canónica (`ytm:<browse_id>`),
       // no por el `browse_id` pelado que lleva la fuente.
       container.invalidate(albumPageProvider('ytm:${source.id}'));
+      return Future<void>.value();
+    case BulkSourceKind.mix:
+      container.invalidate(mixDetailProvider(source.id));
       return Future<void>.value();
     case BulkSourceKind.unknown:
       return Future<void>.value();

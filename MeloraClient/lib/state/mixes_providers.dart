@@ -34,6 +34,8 @@ final FutureProvider<List<MixSummary>> mixesProvider =
       );
     }, retry: (_, _) => null);
 
+/// Sin reintento automático: un `404` no se arregla reintentando y el error tiene
+/// que verse, no quedar tapado por una nueva espera.
 final mixDetailProvider = FutureProvider.family<MixDetail, String>((
   Ref ref,
   String mixId,
@@ -47,7 +49,7 @@ final mixDetailProvider = FutureProvider.family<MixDetail, String>((
         .watch(mixesRepositoryProvider)
         .getMix(baseUrl: baseUrl, mixId: mixId),
   );
-});
+}, retry: (_, _) => null);
 
 final FutureProvider<HomeRecommendations> homeRecommendationsProvider =
     FutureProvider<HomeRecommendations>((Ref ref) async {

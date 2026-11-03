@@ -76,20 +76,6 @@ class _MadeForYouRegionState extends ConsumerState<MadeForYouRegion> {
     });
   }
 
-  Future<void> _openLastFm() async {
-    final ScaffoldMessengerState messenger = ScaffoldMessenger.of(context);
-    final bool isOpened = await ref.read(systemBrowserLauncherProvider)(
-      Uri.parse(lastFmUrlPrefix),
-    );
-    if (!isOpened) {
-      messenger
-        ..hideCurrentSnackBar()
-        ..showSnackBar(
-          const SnackBar(content: Text(AppStrings.homeLastFmLinkNotOpened)),
-        );
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     final bool reduceMotion =
@@ -111,7 +97,7 @@ class _MadeForYouRegionState extends ConsumerState<MadeForYouRegion> {
                 child: widget.builder(
                   context,
                   widget.mixes,
-                  () => _openLastFm(),
+                  () => openLastFmSite(context, ref),
                 ),
               ),
       ),
@@ -139,5 +125,21 @@ class LastFmAttributionLink extends StatelessWidget {
         ),
       ),
     );
+  }
+}
+
+/// Abre Last.fm en el navegador del sistema; si no se puede, lo dice. Lo usan
+/// la atribución de Home y la de la página de mix.
+Future<void> openLastFmSite(BuildContext context, WidgetRef ref) async {
+  final ScaffoldMessengerState messenger = ScaffoldMessenger.of(context);
+  final bool isOpened = await ref.read(systemBrowserLauncherProvider)(
+    Uri.parse(lastFmUrlPrefix),
+  );
+  if (!isOpened) {
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        const SnackBar(content: Text(AppStrings.homeLastFmLinkNotOpened)),
+      );
   }
 }

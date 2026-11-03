@@ -24,8 +24,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../data/api/lastfm_repository.dart';
 import '../data/system_browser.dart';
 import '../domain/lastfm.dart';
-import '../domain/mix.dart';
 import 'lastfm_recent_controller.dart';
+import 'mixes_providers.dart';
 import 'session_controller.dart';
 
 /// Qué pasó con una acción, para que la tarjeta lo cuente.
@@ -506,7 +506,8 @@ class LastFmController extends Notifier<LastFmStatus> {
   /// propio método de invalidación análogo a este, y los providers
   /// derivados seguirán sin conocer de dónde vienen sus señales.
   void _invalidateDerivedProviders() {
-    ref.invalidate(personalizedMixesProvider);
+    ref.invalidate(mixesProvider);
+    ref.invalidate(homeRecommendationsProvider);
     ref.invalidate(recommendationsProvider);
   }
 }
@@ -516,30 +517,10 @@ lastFmControllerProvider = NotifierProvider<LastFmController, LastFmStatus>(
   LastFmController.new,
 );
 
-/// Mixes personalizados derivados de las señales de Last.fm.
-///
-/// `D-14`: sin Last.fm vinculado no se generan recomendaciones ni mixes con
-/// señales locales, así que este provider devuelve una lista vacía en vez
-/// de fabricar contenido de relleno. `D-49`: con la cuenta vinculada pero
-/// señales insuficientes (`warming`/`insufficient`), tampoco hay mixes
-/// todavía.
-///
-/// M23a: **siempre vacío**, también con `ready`. El servidor aún no genera
-/// mixes y lo único que había para enseñar eran los de `mock_mixes`, que no son
-/// del usuario; un `ready` de un servidor futuro no debe pintar maqueta como si
-/// fuera real. Cuando existan mixes reales vendrán de otra fuente.
-///
-/// Hoy no lee ningún otro provider, así que sólo se recalcula cuando algo lo
-/// invalida explícitamente con `ref.invalidate` (`D-15`). Cuando haya mixes
-/// reales, esa invalidación selectiva seguirá siendo la forma de refrescarlo,
-/// no un `ref.watch` sobre `lastFmControllerProvider`.
-final Provider<List<Mix>> personalizedMixesProvider = Provider<List<Mix>>(
-  (Ref ref) => const <Mix>[],
-);
-
 /// Ids de pistas recomendadas a partir de las señales de Last.fm.
 ///
-/// M23a: **siempre vacío**, por la misma razón que `personalizedMixesProvider`.
+/// M23a: **siempre vacío**, porque las recomendaciones reales viven en `homeRecommendationsProvider`
+/// y la Home aún lee ésta para Quick picks (pieza aparte de M23b).
 final Provider<List<String>> recommendationsProvider = Provider<List<String>>(
   (Ref ref) => const <String>[],
 );

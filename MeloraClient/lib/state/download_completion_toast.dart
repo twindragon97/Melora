@@ -10,9 +10,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../data/api/downloads_responses.dart';
 import '../data/api/catalog_responses.dart' show DownloadSummaryResponse;
+import '../data/api/mixes_repository.dart' show MixSummary;
 import '../domain/bulk.dart';
 import '../ui/strings/app_strings.dart';
 import 'download_sync_store.dart';
+import 'mixes_providers.dart' show mixesProvider;
 import 'playlists_controller.dart';
 import 'saved_albums_controller.dart';
 import 'session_controller.dart';
@@ -45,6 +47,15 @@ final Provider<BulkListNameResolver> bulkListNameResolverProvider =
               }
             }
             return null;
+          case BulkSourceKind.mix:
+            final MixSummary? mix = ref
+                .read(mixesProvider)
+                .value
+                ?.where((MixSummary m) => m.id == source.id)
+                .firstOrNull;
+            return mix == null
+                ? null
+                : AppStrings.mixCardTitle(mix.kind.name, mix.slot);
           case BulkSourceKind.unknown:
             return null;
         }

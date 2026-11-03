@@ -472,6 +472,8 @@ abstract final class AppStrings {
   static String artistAlbumCount(int count) =>
       count == 1 ? '1 album' : '$count albums';
   static String mixMadeFor(String name) => 'Made for $name';
+  static String mixUpdated(DateTime generatedAt) =>
+      'Updated ${historyDateLabel(generatedAt.toLocal())}';
   static const String albumEmpty = 'This album has no tracks';
   static const String albumKindAlbum = 'Album';
   static const String albumKindSingle = 'Single';
@@ -513,6 +515,7 @@ abstract final class AppStrings {
 
   static const String playlistEdit = 'Edit';
   static const String mixNotFound = 'This mix could not be found';
+  static const String mixLoadFailed = "Couldn't load this mix";
   static const String playlistSaveAsPlaylist = 'Save as playlist';
   static const String playlistEmpty = 'This playlist has no tracks yet';
   static const String playlistNotFound = 'This playlist could not be found';

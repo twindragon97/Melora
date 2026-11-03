@@ -5,7 +5,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:melora_client/mock/mock_admin.dart';
 import 'package:melora_client/mock/mock_catalog.dart';
-import 'package:melora_client/mock/mock_mixes.dart';
 
 void main() {
   final Set<String> trackIds = <String>{
@@ -79,17 +78,6 @@ void main() {
       }
       for (final String id in matchCandidatesByTrackId.keys) {
         expect(trackIds.contains(id), isTrue);
-      }
-    });
-  });
-
-  group('Mixes', () {
-    test('todo Mix.trackIds existe en el catálogo', () {
-      for (final mix in systemMixes) {
-        expect(mix.trackIds, isNotEmpty);
-        for (final String id in mix.trackIds) {
-          expect(trackIds.contains(id), isTrue);
-        }
       }
     });
   });

@@ -9,10 +9,12 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:melora_client/data/api/lastfm_repository.dart';
+import 'package:melora_client/data/api/mixes_repository.dart';
 import 'package:melora_client/data/system_browser.dart';
 import 'package:melora_client/domain/lastfm.dart';
 import 'package:melora_client/state/lastfm_controller.dart';
 import 'package:melora_client/state/lastfm_recent_controller.dart';
+import 'package:melora_client/state/mixes_providers.dart';
 import 'package:melora_client/state/session_controller.dart';
 
 import '../support/fake_lastfm_repository.dart';
@@ -27,14 +29,26 @@ void main() {
   late FakeLastFmRepository repository;
   late List<Uri> opened;
   late bool launcherResult;
+  late int mixesBuilds;
+  late int recommendationsBuilds;
 
   setUp(() {
     FakeSignedInSession.userId = 'user-a';
     repository = FakeLastFmRepository();
     opened = <Uri>[];
+    mixesBuilds = 0;
+    recommendationsBuilds = 0;
     launcherResult = true;
     container = ProviderContainer(
       overrides: [
+        mixesProvider.overrideWith((Ref ref) async {
+          mixesBuilds++;
+          return const <MixSummary>[];
+        }),
+        homeRecommendationsProvider.overrideWith((Ref ref) async {
+          recommendationsBuilds++;
+          return HomeRecommendations.empty;
+        }),
         sessionControllerProvider.overrideWith(FakeSignedInSession.new),
         lastFmRepositoryProvider.overrideWithValue(repository),
         systemBrowserLauncherProvider.overrideWithValue((Uri url) async {
@@ -393,14 +407,28 @@ void main() {
   group('derivados (D-14, D-15, D-49)', () {
     test('sin vincular, mixes y recomendaciones están vacíos', () async {
       await loaded(lastFmNotLinkedStatus);
-      expect(container.read(personalizedMixesProvider), isEmpty);
       expect(container.read(recommendationsProvider), isEmpty);
+    });
+
+    test('un cambio de preparación invalida los mixes y las recomendaciones '
+        'del servidor (D-15)', () async {
+      await loaded(lastFmLinkedStatus);
+      await container.read(mixesProvider.future);
+      await container.read(homeRecommendationsProvider.future);
+      expect(mixesBuilds, 1);
+      expect(recommendationsBuilds, 1);
+
+      controller().setReadiness(PersonalizationReadiness.ready);
+      await container.read(mixesProvider.future);
+      await container.read(homeRecommendationsProvider.future);
+
+      expect(mixesBuilds, 2);
+      expect(recommendationsBuilds, 2);
     });
 
     test('con ready no se enseña ninguna maqueta (M23a)', () async {
       await loaded(lastFmLinkedStatus);
       controller().setReadiness(PersonalizationReadiness.ready);
-      expect(container.read(personalizedMixesProvider), isEmpty);
       expect(container.read(recommendationsProvider), isEmpty);
     });
 
@@ -430,10 +458,7 @@ void main() {
       'vinculado con señales insuficientes o warming, no hay mixes',
       () async {
         await loaded(lastFmLinkedStatus);
-        expect(container.read(personalizedMixesProvider), isEmpty);
-
         controller().setReadiness(PersonalizationReadiness.warming);
-        expect(container.read(personalizedMixesProvider), isEmpty);
         expect(container.read(recommendationsProvider), isEmpty);
       },
     );

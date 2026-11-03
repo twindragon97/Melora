@@ -283,7 +283,6 @@ void main() {
 
   test('al vincular se invalidan los providers dependientes (D-15)', () async {
     await start(lastFmNotLinkedStatus);
-    expect(container.read(personalizedMixesProvider), isEmpty);
 
     // El servidor dice «vinculado» y «listo»: el evento relee y el estado
     // cambia sin reiniciar nada, pero M23a no enseña mixes (ni maqueta).
@@ -300,7 +299,6 @@ void main() {
       container.read(lastFmControllerProvider).readiness,
       PersonalizationReadiness.ready,
     );
-    expect(container.read(personalizedMixesProvider), isEmpty);
     expect(container.read(recommendationsProvider), isEmpty);
   });
 

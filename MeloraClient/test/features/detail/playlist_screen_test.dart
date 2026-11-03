@@ -285,20 +285,6 @@ void main() {
         expect(find.text('GM'), findsOneWidget);
       });
 
-      testWidgets('un mix sigue sin PlaylistCover', (
-        WidgetTester tester,
-      ) async {
-        await pumpScreen(
-          tester,
-          shell: shell,
-          entries: const <PlaylistEntry>[],
-          screen: const MixScreen(mixId: 'mix-daily-1'),
-        );
-
-        expect(find.text('Riff Engine'), findsWidgets);
-        expect(find.byType(PlaylistCover), findsNothing);
-      });
-
       testWidgets('Play reproduce con el contexto playlist', (
         WidgetTester tester,
       ) async {
