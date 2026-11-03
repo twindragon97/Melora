@@ -1733,3 +1733,6 @@ Hallados en la revisión de M23b (`docs/quality/m23b-review-audit.md`) y dejados
   (`snapshot.published_tracks` ya trae la clave). Además, `publish_initial`/`publish_regeneration` confían en el tope de la
   selección, que cuenta por clave de Last.fm; si una resolución acaba en un `primary_artist_id` distinto («feat.», dos filas de
   `artist` con el mismo nombre normalizado), una publicación puede llevar 1-2 pistas de más de un artista. Sin medir.
+- **`tag_demand` pide etiquetas para mixes llenos** (anterior a `d46a5138`): `tag_demand.py:34-39` usa `filled < TAG_FILL_UP_TO`, y
+  en un mix lleno `filled` vale 0. Puede usar `MixProgress.full`. El comentario de `turn_logic.py` que cita `wants_tag_fill` está
+  desfasado.
