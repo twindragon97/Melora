@@ -14,8 +14,11 @@ facturar. Aproximaciones, a propósito:
   recortado a 40.
 - `tag_tracks_used`: candidatos de relleno ya decididos como `resolved` (por memoria o por catálogo), no los que
   acabaron en un mix publicado.
+- Todo se cuenta sobre la tanda ya asentada por `settle_plan`, que saca las claves muertas sin `track_id`: lo
+  rechazado, sin coincidencia o sin duración que queda es lo que tiene `track_id` (catálogo o `resolved`).
 - `resolve.no_duration`: candidatos planificados que sólo quedan decididos por no tener duración (sin memoria ni
-  catálogo); `durations.null`: todas las filas nulas vigentes sobre las claves del usuario, tengan o no otra decisión.
+  catálogo); tras `settle_plan` sólo es distinto de 0 si se agotan sus rondas. `durations.null`: las filas nulas
+  vigentes sobre las claves de la tanda, tengan o no otra decisión.
 - `wanted` no mira la demanda: es lo que se pediría si la hubiera.
 """
 

@@ -225,6 +225,60 @@ async def test_show_cuenta_duraciones_y_memoria_sobre_datos_sembrados_y_no_impri
         assert forbidden not in lowered
 
 
+async def test_show_cuenta_las_claves_del_catalogo_con_memoria_o_duracion_nula_que_siguen_en_la_tanda(
+    e: E, test_db_env: Settings, capsys: pytest.CaptureFixture[str]  # noqa: F811
+) -> None:
+    """`_is_dead` nunca da por muerta una clave con `track_id` (R2): una pista rechazada que luego entró al catálogo
+    por otro usuario sigue en la tanda y `show` la cuenta como rejected/no_match y como duración nula."""
+    guard = await _seed_user(e)
+    login = await _login(e, guard)
+
+    async def planned_keys() -> list[tuple[str, str]]:
+        return (
+            await prepare_turn(
+                guard.user_id,
+                profile_store=PostgresProfileStore(e.owner),
+                snapshot_store=PostgresGenerationSnapshotStore(e.owner),
+                memory_store=PostgresCandidateMemoryStore(e.owner),
+            )
+        ).keys
+
+    planned = await planned_keys()
+    assert len(planned) >= 3
+    in_catalog = planned[:3]
+    baseline = _numbers(_generation_lines((await _run_cli(test_db_env, capsys, "show", login))[1])["durations"])
+    artist_ids: dict[str, Any] = {}
+    for artist_key, title_key in in_catalog:
+        if artist_key not in artist_ids:
+            artist_ids[artist_key] = await e.artist(artist_key)
+        await e.track(artist_ids[artist_key], title_key)
+        await e.x(
+            "UPDATE lastfm_track_duration SET duration_s = NULL WHERE artist_key = :a AND title_key = :t",
+            a=artist_key, t=title_key,
+        )
+    for (artist_key, title_key), outcome in zip(in_catalog, ("rejected", "no_match", "rejected")):
+        await e.x(
+            "INSERT INTO mix_candidate_resolution (artist_key, title_key, normalizer_version, outcome, checked_at) "
+            "VALUES (:a, :t, :v, :o, now())",
+            a=artist_key, t=title_key, v=NORMALIZER_VERSION, o=outcome,
+        )
+
+    replanned = await planned_keys()
+    assert set(in_catalog) <= set(replanned)  # con `track_id` no están muertas: siguen en la tanda
+
+    code, out, _ = await _run_cli(test_db_env, capsys, "show", login)
+
+    assert code == 0
+    lines = _generation_lines(out)
+    resolve = _numbers(lines["resolve"])
+    assert (resolve["rejected"], resolve["no_match"]) == (2, 1)
+    assert resolve["no_duration"] == 0  # están en el catálogo: no cuentan como sin duración
+    assert _numbers(lines["durations"])["null"] == baseline["null"] + 3
+    lowered = out.lower()
+    for forbidden in (e.tag, "seed0", "seed1", " hit ", guard.username_key):
+        assert forbidden not in lowered
+
+
 async def test_show_tras_generar_cuenta_mixes_resueltas_y_portada_como_la_base(
     e: E, test_db_env: Settings, capsys: pytest.CaptureFixture[str]  # noqa: F811
 ) -> None:

@@ -1753,6 +1753,7 @@ Hallados en la revisión de M23b (`docs/quality/m23b-review-audit.md`) y dejados
   etiquetas, turno). Con cientos de pistas no se nota; con decenas de miles, añadir el índice (migración) o reutilizar en el
   turno el `SettledPlan` ya calculado para la demanda.
 - **`settle_plan` se para a las 3 rondas** (revisión M3, 2026-11-03): si las cadenas de reemplazos muertos pasan de tres capas,
-  la última ronda deja muertas nuevas en el plan, que ocupan huecos y topes por artista. No cuelga nada (están en `decided`), pero
+  la última ronda deja muertas nuevas en el plan, que ocupan huecos y topes por artista. No cuelga nada (las de memoria y duración
+  nula están en `decided`; las sin nombre, en `unnamed`, que también lo está), pero
   el mix puede salir algo corto. En la simulación con la cuenta del owner convergía en 2-3 rondas. Si se ve, iterar hasta
   converger leyendo sólo las claves nuevas de cada ronda (el universo es finito y `excluded` sólo crece).
