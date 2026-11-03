@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import dataclass
+from datetime import UTC, datetime
 
 from melora.personalization.candidate_memory import Unqueried
 from melora.personalization.generation_state_store import DEMAND_NONE
@@ -38,13 +39,26 @@ async def discovery_pool_for(user_id: uuid.UUID, *, state_store, profile_store, 
 
 
 async def wanted_durations_for(
-    user_id: uuid.UUID, *, state_store, profile_store, snapshot_store, memory_store
+    user_id: uuid.UUID,
+    *,
+    state_store,
+    profile_store,
+    snapshot_store,
+    memory_store,
+    clock=lambda: datetime.now(UTC),
 ) -> tuple[DurationRequest, ...]:
     state = await state_store.read_state(user_id)
     if state.demand == DEMAND_NONE:
         return ()
+    # Con demanda y reloj la cola omite los mixes asentados, como la del turno: si no, la precarga gastaría sus
+    # peticiones de duración en pistas que el turno nunca resolverá.
     inputs = await prepare_turn(
-        user_id, profile_store=profile_store, snapshot_store=snapshot_store, memory_store=memory_store
+        user_id,
+        profile_store=profile_store,
+        snapshot_store=snapshot_store,
+        memory_store=memory_store,
+        demand=state.demand,
+        now=clock(),
     )
     has_current = {key for key, duration in inputs.durations.items() if not isinstance(duration, Unqueried)}
     wanted = wanted_track_durations(inputs.queue, has_current)

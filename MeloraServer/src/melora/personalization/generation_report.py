@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import dataclass
+from datetime import UTC, datetime
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
@@ -109,7 +110,9 @@ async def request_generation(engine: AsyncEngine, user_id: uuid.UUID) -> str | N
         return (await connection.execute(_REQUEST_GENERATION, {"user_id": user_id})).scalar_one_or_none()
 
 
-async def load_generation_report(engine: AsyncEngine, user_id: uuid.UUID) -> GenerationReport:
+async def load_generation_report(
+    engine: AsyncEngine, user_id: uuid.UUID, clock=lambda: datetime.now(UTC)
+) -> GenerationReport:
     async with engine.connect() as connection:
         state = (await connection.execute(_SELECT_STATE, {"user_id": user_id})).mappings().first()
         mixes = (await connection.execute(_SELECT_MIXES, {"user_id": user_id})).mappings().all()
@@ -125,6 +128,9 @@ async def load_generation_report(engine: AsyncEngine, user_id: uuid.UUID) -> Gen
         memory_store=PostgresCandidateMemoryStore(engine),
         tag_store=PostgresTagCacheStore(engine),
         tag_fill=needs_tag_fill,
+        # Sin fila de demanda no hay turno que lo asiente: `None` hace que la cola no omita ningún mix.
+        demand=state["demand"] if state else None,
+        now=clock(),
     )
     async with engine.connect() as connection:
         by_source = {

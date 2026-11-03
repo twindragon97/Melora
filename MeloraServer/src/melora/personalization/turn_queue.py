@@ -52,6 +52,7 @@ def is_settled(state: MixProgress, demand: str | None, now: datetime | None) -> 
     if not state.full or demand is None or now is None:
         return False
     due = state.due_at is None or state.due_at <= now
+    # Literal y no la constante de `generation_state_store`: importarla metería SQLAlchemy en este módulo puro.
     return not (demand == "regeneration" and due)
 
 

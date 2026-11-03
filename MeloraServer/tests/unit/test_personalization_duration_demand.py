@@ -3,16 +3,17 @@
 from __future__ import annotations
 
 import uuid
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
 import pytest
 
 from melora.personalization import duration_demand
-from melora.personalization.batch_plan import DAILY
+from melora.personalization.batch_plan import DAILY, PlannedMix
 from melora.personalization.candidate_memory import Seconds, Unqueried
 from melora.personalization.duration_demand import DurationRequest, wanted_durations_for
 from melora.personalization.generation_state_store import DEMAND_INITIAL, DEMAND_NONE, GenerationState
-from melora.personalization.turn_queue import DURATION_PREFETCH
+from melora.personalization.turn_queue import DURATION_PREFETCH, MixProgress, candidate_queue
 
 USER = uuid.uuid4()
 REF = (DAILY, 1)
@@ -66,6 +67,33 @@ async def test_unnamed_candidate_is_not_requested(monkeypatch) -> None:
     keys, _ = install(monkeypatch, count=3, durations={}, unnamed={("a", "t1")})
     result = await ask(DEMAND_INITIAL)
     assert [request.key for request in result] == [keys[0], keys[2]]
+
+
+async def test_prefetch_skips_keys_of_settled_mix(monkeypatch) -> None:
+    """Un mix publicado, lleno y con plazo futuro (demanda `initial`) no aporta claves a la precarga."""
+    now = datetime(2026, 11, 3, tzinfo=UTC)
+    settled_ref, open_ref = (DAILY, 1), (DAILY, 2)
+    settled_key, open_key = ("a", "settled"), ("a", "open")
+    planned = [PlannedMix(settled_ref, (settled_key,)), PlannedMix(open_ref, (open_key,))]
+    progress = {
+        settled_ref: MixProgress(published=True, filled=0, due_at=now + timedelta(days=1), full=True),
+        open_ref: MixProgress(published=True, filled=0, due_at=now + timedelta(days=2)),
+    }
+
+    async def real_queue_prepare(user_id, *, demand=None, now=None, **kwargs):
+        queue = candidate_queue(planned, progress, set(), demand=demand, now=now)
+        return SimpleNamespace(
+            queue=queue,
+            durations={settled_key: Unqueried(), open_key: Unqueried()},
+            names={settled_key: ("A", "S"), open_key: ("A", "O")},
+        )
+
+    monkeypatch.setattr(duration_demand, "prepare_turn", real_queue_prepare)
+    result = await wanted_durations_for(
+        USER, state_store=FakeState(DEMAND_INITIAL), profile_store=None, snapshot_store=None, memory_store=None,
+        clock=lambda: now,
+    )
+    assert [request.key for request in result] == [open_key]
 
 
 async def test_pool_without_demand_returns_nothing_and_loads_nothing() -> None:
