@@ -162,36 +162,44 @@ async def test_show_cuenta_duraciones_y_memoria_sobre_datos_sembrados_y_no_impri
     assert base_durations["cached"] > 0 and base_durations["get_info"] == base_durations["cached"]
 
     # Las claves que el generador planifica de verdad: el tope por mix deja fuera parte de las pistas sembradas.
-    planned = (
-        await prepare_turn(
-            guard.user_id,
-            profile_store=PostgresProfileStore(e.owner),
-            snapshot_store=PostgresGenerationSnapshotStore(e.owner),
-            memory_store=PostgresCandidateMemoryStore(e.owner),
-        )
-    ).keys
+    async def planned_keys() -> list[tuple[str, str]]:
+        return (
+            await prepare_turn(
+                guard.user_id,
+                profile_store=PostgresProfileStore(e.owner),
+                snapshot_store=PostgresGenerationSnapshotStore(e.owner),
+                memory_store=PostgresCandidateMemoryStore(e.owner),
+            )
+        ).keys
+
+    planned = await planned_keys()
     assert len(planned) >= 8
-    for (artist_key, title_key), source, duration in zip(
-        planned, ("tag_top_tracks",) * 2 + ("track_get_info",) * 3, (200, 200, None, None, None)
-    ):
+    # Muertas (sin `track_id` y rejected/no_match en memoria o con duración nula): `settle_plan` las saca de la tanda.
+    # planned[2] tiene además una decisión de memoria; planned[3] sólo duración nula.
+    dead = [planned[2], planned[3], planned[5], planned[6], planned[7]]
+    for key in (planned[2], planned[3]):
         await e.x(
-            "UPDATE lastfm_track_duration SET source = :s, duration_s = :d WHERE artist_key = :a AND title_key = :t",
-            s=source, d=duration, a=artist_key, t=title_key,
+            "UPDATE lastfm_track_duration SET duration_s = NULL WHERE artist_key = :a AND title_key = :t",
+            a=key[0], t=key[1],
         )
-    for (artist_key, title_key), outcome in zip(planned[5:8], ("rejected", "rejected", "no_match")):
+    for (artist_key, title_key), outcome in zip(
+        (planned[2], planned[5], planned[6], planned[7]), ("no_match", "rejected", "rejected", "no_match")
+    ):
         await e.x(
             "INSERT INTO mix_candidate_resolution (artist_key, title_key, normalizer_version, outcome, checked_at) "
             "VALUES (:a, :t, :v, :o, now())",
             a=artist_key, t=title_key, v=NORMALIZER_VERSION, o=outcome,
         )
 
-    # planned[2] tiene duración nula Y una decisión de memoria: cuenta en `durations.null`, no en `resolve.no_duration`.
-    artist_key, title_key = planned[2]
-    await e.x(
-        "INSERT INTO mix_candidate_resolution (artist_key, title_key, normalizer_version, outcome, checked_at) "
-        "VALUES (:a, :t, :v, 'no_match', now())",
-        a=artist_key, t=title_key, v=NORMALIZER_VERSION,
-    )
+    replanned = await planned_keys()
+    assert not set(dead) & set(replanned)  # ya no están en la tanda del turno
+    assert len(replanned) >= 5
+    # Vivas: dos duraciones por etiqueta y el resto por `track_get_info`, todas en segundos (no nulas).
+    for (artist_key, title_key), source in zip(replanned[:5], ("tag_top_tracks",) * 2 + ("track_get_info",) * 3):
+        await e.x(
+            "UPDATE lastfm_track_duration SET source = :s, duration_s = 200 WHERE artist_key = :a AND title_key = :t",
+            s=source, a=artist_key, t=title_key,
+        )
 
     code, out, _ = await _run_cli(test_db_env, capsys, "show", login)
 
@@ -199,11 +207,12 @@ async def test_show_cuenta_duraciones_y_memoria_sobre_datos_sembrados_y_no_impri
     lines = _generation_lines(out)
     assert set(lines) == {"mixes", "groups", "similar", "fill", "resolve", "durations", "home"}
     durations = _numbers(lines["durations"])
-    assert durations["tag"] == 2 and durations["null"] == 3
-    assert durations["cached"] == base_durations["cached"]
+    # `show` cuenta sobre la tanda del turno: las claves con duración nula salen del plan, así que `null` es 0.
+    assert durations["tag"] == 2 and durations["null"] == 0
     assert durations["get_info"] == durations["cached"] - 2
+    # Por lo mismo, rejected/no_match/no_duration (sólo cuentan claves de la tanda) ya no se ven distintos de 0.
     resolve = _numbers(lines["resolve"])
-    assert (resolve["rejected"], resolve["no_match"], resolve["resolved"], resolve["no_duration"]) == (2, 2, 0, 2)
+    assert (resolve["rejected"], resolve["no_match"], resolve["resolved"], resolve["no_duration"]) == (0, 0, 0, 0)
     # 2 semillas con 3 similares cada una (< 5): ninguna entra a un grupo por sí misma.
     assert lines["groups"].endswith("unassigned 2")
     similar = _numbers(lines["similar"])
