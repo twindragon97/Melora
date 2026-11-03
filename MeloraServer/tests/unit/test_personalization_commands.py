@@ -185,7 +185,7 @@ def test_evaluate_sin_resultado_dice_que_no_evaluo() -> None:
     assert "nothing evaluated" in commands.render_evaluation("joel", None)
 
 
-@pytest.mark.parametrize("subcommand", ["show", "evaluate"])
+@pytest.mark.parametrize("subcommand", ["show", "evaluate", "generate"])
 def test_los_subcomandos_existen_y_exigen_user(subcommand: str) -> None:
     parser = cli._build_parser(Environment.PRODUCTION)
 

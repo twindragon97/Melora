@@ -103,6 +103,7 @@ def _build_parser(environment: Environment) -> argparse.ArgumentParser:
     for name, help_text in (
         ("show", "Muestra recuentos y estado de un usuario, sin nombres. Sólo lectura"),
         ("evaluate", "Reevalúa la readiness de un usuario ahora, sin llamadas a Last.fm"),
+        ("generate", "Adelanta el turno de generación de mixes de un usuario (sólo `not_before`; M23b S19)"),
     ):
         personalization_commands.add_parser(name, help=help_text).add_argument(
             "--user", required=True, help="Usuario de Melora"
@@ -201,6 +202,7 @@ def _personalization(settings: Settings, args: argparse.Namespace) -> int:
 
     from melora.lastfm import personalization_commands as commands
     from melora.lastfm.readiness_store import PostgresReadinessEvaluator
+    from melora.personalization import generation_report
 
     login = args.user.strip()
 
@@ -211,10 +213,17 @@ def _personalization(settings: Settings, args: argparse.Namespace) -> int:
             if user_id is None:
                 print(f"No existe el usuario `{login}`.", file=sys.stderr)
                 return 2
+            if args.personalization_command == "generate":
+                demand = await generation_report.request_generation(engine, user_id)
+                print(f"user: {login}  generation turn due now  demand: {demand}")
+                return 0
             evaluator = PostgresReadinessEvaluator(engine)
             now = datetime.now(timezone.utc)
             if args.personalization_command == "show":
                 print(commands.render_report(await commands.load_report(engine, evaluator, user_id, login, now)))
+                print(generation_report.render_generation_report(
+                    await generation_report.load_generation_report(engine, user_id)
+                ))
                 return 0
             result = await evaluator.evaluate(user_id, now, force=True)
             print(commands.render_evaluation(login, result))
