@@ -1,0 +1,59 @@
+/// Proveedores de mixes y recomendaciones (M23b C1). Se refrescan con
+/// `ref.invalidate`; el evento en tiempo real es C7.
+library;
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../data/api/auth_repository.dart' show sessionDioProvider;
+import '../data/api/mixes_repository.dart';
+import 'session_controller.dart';
+
+final Provider<MixesRepository> mixesRepositoryProvider =
+    Provider<MixesRepository>((Ref ref) {
+      return DioMixesRepository(ref.watch(sessionDioProvider));
+    });
+
+T _unwrap<T>(MixesResult<T> result) => switch (result) {
+  MixesSuccess<T>(:final T value) => value,
+  MixesFailure<T>(:final MixesErrorCode code) => throw MixesLoadException(code),
+};
+
+/// Sin sesión no hay servidor: vacío, sin error.
+final FutureProvider<List<MixSummary>> mixesProvider =
+    FutureProvider<List<MixSummary>>((Ref ref) async {
+      final String? baseUrl = ref.watch(sessionControllerProvider).server?.url;
+      if (baseUrl == null) {
+        return const <MixSummary>[];
+      }
+      return _unwrap(
+        await ref.watch(mixesRepositoryProvider).listMixes(baseUrl: baseUrl),
+      );
+    });
+
+final mixDetailProvider = FutureProvider.family<MixDetail, String>((
+  Ref ref,
+  String mixId,
+) async {
+  final String? baseUrl = ref.watch(sessionControllerProvider).server?.url;
+  if (baseUrl == null) {
+    throw const MixesLoadException(MixesErrorCode.network);
+  }
+  return _unwrap(
+    await ref
+        .watch(mixesRepositoryProvider)
+        .getMix(baseUrl: baseUrl, mixId: mixId),
+  );
+});
+
+final FutureProvider<HomeRecommendations> homeRecommendationsProvider =
+    FutureProvider<HomeRecommendations>((Ref ref) async {
+      final String? baseUrl = ref.watch(sessionControllerProvider).server?.url;
+      if (baseUrl == null) {
+        return HomeRecommendations.empty;
+      }
+      return _unwrap(
+        await ref
+            .watch(mixesRepositoryProvider)
+            .homeRecommendations(baseUrl: baseUrl),
+      );
+    });
