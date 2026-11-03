@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import pytest
+
 from melora.personalization.batch_plan import DAILY, DEEP_CUTS, DISCOVERY, plan_batch
 from melora.personalization.deep_cuts import TopTrack
 from melora.personalization.profile import Profile, Seed
@@ -112,3 +114,20 @@ def test_plan_batch_default_excluded_changes_nothing() -> None:
     from melora.personalization.batch_plan import plan_batch
 
     assert inspect.signature(plan_batch).parameters["excluded"].default == frozenset()
+
+
+def _plan_with_excluded(excluded):
+    profile, graph, top = _world()
+    return plan_batch(profile, graph, top, {"r1", "r2", "j1", "j2"}, recent_tracks={},
+                      recent_artists=frozenset(), published_tracks={}, excluded=excluded)
+
+
+@pytest.mark.parametrize("index", [0, 2, 3], ids=["daily", "discovery", "deep_cuts"])
+def test_plan_batch_excluded_head_key_leaves_the_mix_and_the_next_takes_its_place(index) -> None:
+    base = _plan_with_excluded(frozenset())
+    head = base[index].candidates[0]
+
+    plan = _plan_with_excluded({head})
+
+    assert head not in plan[index].candidates
+    assert len(plan[index].candidates) == len(base[index].candidates)

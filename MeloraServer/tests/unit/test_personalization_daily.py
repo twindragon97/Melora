@@ -140,3 +140,17 @@ def test_adjacent_queue_itself_excludes_known_and_far_ranks():
     tops = {"a": [("t3", 3), ("t1", 1), ("t11", 11), ("t2", 2)]}
     queues = _adjacent_queues(profile, ["a"], tops, 10)
     assert queues == {"a": [("a", "t2"), ("a", "t3")]}
+
+
+def test_merge_interleaved_skips_excluded_keys() -> None:
+    from melora.personalization.daily import _merge_interleaved
+
+    known = [("a", "1"), ("a", "2")]
+    adjacent = [("b", "1"), ("b", "2")]
+
+    merged = _merge_interleaved(
+        known, adjacent, known_per_cycle=1, adjacent_per_cycle=1, target=4, max_tracks_per_artist=5,
+        shared_with_other_mixes=frozenset(), max_shared=1, excluded={("a", "1")},
+    )
+
+    assert merged == (("a", "2"), ("b", "1"), ("b", "2"))

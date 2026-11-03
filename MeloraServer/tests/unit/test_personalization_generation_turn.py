@@ -566,3 +566,19 @@ async def test_settle_plan_keeps_publishable_keys_without_duration(monkeypatch) 
     settled = await generation_turn.settle_plan(None, None, Memory(set(), {in_catalog, resolved}))
 
     assert settled.keys == [in_catalog, resolved]
+
+
+async def test_settle_plan_plans_once_when_there_are_no_dead_keys(monkeypatch) -> None:
+    key = ("a", "1")
+    calls = []
+
+    def fake_plan(profile, snapshot, *, excluded=frozenset()):
+        calls.append(set(excluded))
+        return (PlannedMix(REF, (key,)),)
+
+    monkeypatch.setattr(generation_turn, "plan_for", fake_plan)
+    monkeypatch.setattr(generation_turn, "names_by_key", lambda snapshot: {key: ("A", "1")})
+
+    await generation_turn.settle_plan(None, None, _RoundsMemory(set(), set()))
+
+    assert calls == [set()]
