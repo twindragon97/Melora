@@ -231,3 +231,18 @@ async def test_tras_una_caida_todos_los_conectados_reciben_all_sin_ids() -> None
     expected = [HubEvent(PERSONALIZATION_INVALIDATED, {"scope": "all", "mix_ids": []})]
     assert subscribers[ALICE].events == expected
     assert subscribers[BOB].events == expected
+
+
+async def test_tras_una_caida_todos_los_conectados_releen_vinculo_y_scrobbling_sin_datos() -> None:
+    registry, subscribers = _registry_with(ALICE, BOB)
+    try:
+        registry.notify_all_lastfm_reread()
+    finally:
+        await registry.shutdown()
+
+    expected = [
+        HubEvent("account.link_changed", {"provider": "lastfm", "state": None}),
+        HubEvent("lastfm.scrobbling_changed", {}),
+    ]
+    assert subscribers[ALICE].events == expected
+    assert subscribers[BOB].events == expected

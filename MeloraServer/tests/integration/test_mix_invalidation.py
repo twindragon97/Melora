@@ -42,6 +42,7 @@ from tests.integration.test_realtime_end_to_end import _notify, _running
 pytestmark = pytest.mark.asyncio
 
 EVENT = "personalization.invalidated"
+RESYNC_EVENTS = ("account.link_changed", "lastfm.scrobbling_changed", EVENT)
 
 
 # 1. Publicador ---------------------------------------------------------------------------------------
@@ -252,8 +253,12 @@ async def test_tras_caer_la_escucha_todos_los_conectados_reciben_scope_all(
             opened[0].terminate()
             await until(lambda: listening(1))
             for call in calls:
-                seen = [item for item in await _drain(call, 3.0) if item[0] == EVENT]
-                assert seen == [(EVENT, {"scope": "all", "mix_ids": []})]
+                seen = [item for item in await _drain(call, 3.0) if item[0] in RESYNC_EVENTS]
+                assert sorted(seen, key=lambda item: item[0]) == [
+                    ("account.link_changed", {"provider": "lastfm", "state": None}),
+                    ("lastfm.scrobbling_changed", {}),
+                    (EVENT, {"scope": "all", "mix_ids": []}),
+                ]
         finally:
             for call in calls:
                 await call.disconnect()

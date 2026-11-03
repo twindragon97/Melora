@@ -681,6 +681,18 @@ class HubRegistry:
                 HubEvent(type=PERSONALIZATION_INVALIDATED, data={"scope": SCOPE_ALL, "mix_ids": []})
             )
 
+    def notify_all_lastfm_reread(self) -> None:
+        """Tras una caída de la escucha pudieron perderse avisos de vínculo y de scrobbling:
+        todos los conectados releen. `state: null` es «relee» (DM-24); sin datos de usuario."""
+        for hub in tuple(self._hubs.values()):
+            hub.deliver_event(
+                HubEvent(
+                    type=ACCOUNT_LINK_CHANGED,
+                    data={"provider": ACCOUNT_LINK_PROVIDER_LASTFM, "state": None},
+                )
+            )
+            hub.deliver_event(HubEvent(type=LASTFM_SCROBBLING_CHANGED, data={}))
+
     def notify_scrobbling_changes(self, user_ids: Sequence[uuid.UUID]) -> None:
         """Sólo a los streams del dueño y sin datos: el cliente relee. Sin streams, se descarta."""
         for user_id in user_ids:

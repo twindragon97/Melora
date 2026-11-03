@@ -547,7 +547,11 @@ async def test_purga_por_gracia_con_vinculo_entrega_insufficient_signals(
             purger = PostgresSignalPurger(engine)
             future = dt.datetime.now(dt.timezone.utc) + dt.timedelta(days=8)
             assert await purger.purge_expired(future) == 1
-            event = await call.next_block()
+            # Desde M23b (S18) la purga avisa además `personalization.invalidated {all}`, y los dos
+            # avisos van por canales distintos: el orden entre ellos no está garantizado.
+            blocks = [await call.next_block(), await call.next_block()]
+            assert ("personalization.invalidated", {"scope": "all", "mix_ids": []}) in blocks
+            event = next(block for block in blocks if block[0] == EVENT)
             assert event == (EVENT, {"state": "insufficient", "reason_code": "insufficient_signals"})
             assert event[1] == await _get_pair(client, header)
         finally:

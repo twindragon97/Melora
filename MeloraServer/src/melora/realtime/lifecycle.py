@@ -104,6 +104,7 @@ def build_realtime_runtime(
             hubs.notify_downloads_changed()
             # Los avisos de mixes no tienen versión que comparar: se pide releerlo todo (DM-24).
             hubs.notify_all_personalization_invalidated()
+            hubs.notify_all_lastfm_reread()
 
     async def read_queue_usage() -> float:
         async with engine.connect() as connection:
