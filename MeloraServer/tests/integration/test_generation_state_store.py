@@ -182,19 +182,6 @@ async def test_promote_due_regenerations_solo_promueve_con_mix_vencido_y_demanda
     assert await store.promote_due_regenerations() == 0
 
 
-async def test_ensure_state_es_idempotente_y_no_pisa_lo_existente(e: E) -> None:
-    store = PostgresGenerationStateStore(e.worker)
-    fresh = await new_user(e)
-    await store.ensure_state(fresh)
-    await store.ensure_state(fresh)
-    row = await state(e, fresh)
-    assert (row["demand"], row["cycle_turns"], row["needs_tag_fill"]) == ("none", 0, False)
-
-    existing = await candidate(e, demand="filling")
-    await store.ensure_state(existing)
-    assert (await state(e, existing))["demand"] == "filling"
-
-
 async def test_request_initial_crea_con_jitter_acotado_y_no_pisa_una_demanda_en_curso(e: E) -> None:
     store = PostgresGenerationStateStore(e.worker)
     fresh = await new_user(e)

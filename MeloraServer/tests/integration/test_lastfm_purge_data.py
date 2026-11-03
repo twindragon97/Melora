@@ -138,12 +138,20 @@ async def test_sin_yes_no_borra_nada_y_explica(p: P, capsys: pytest.CaptureFixtu
 
 
 async def test_con_yes_desde_la_orden_borra_e_informa(p: P, capsys: pytest.CaptureFixture[str]) -> None:
+    await purge_instance_lastfm_data(p.owner)
     guard, _, _ = await _seed_instance(p)
 
     code = await asyncio.wait_for(asyncio.to_thread(main, ["lastfm", "purge-data", "--yes"]), STEP_TIMEOUT)
 
     assert code == 0
-    assert "Borrado:" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "Borrado:" in out
+    for expected in (
+        "vínculos 2", "vínculos pendientes 2", "outbox de scrobbles 2", "cola de loved 2", "loved enviados 2",
+        "Se han borrado los vínculos con Last.fm y su sesión", "volver a vincular",
+    ):
+        assert expected in out
+    assert "Se conservan los ajustes, los vínculos" not in out
     assert (await p.shape(guard))[:3] == (0, 0, 0)
 
 

@@ -46,7 +46,6 @@ _CLAIM_NEXT = text(
 _READ_STATE = text(
     "SELECT demand, cycle_turns, needs_tag_fill FROM mix_generation_state WHERE user_id = :user_id"
 )
-_ENSURE_STATE =text("INSERT INTO mix_generation_state (user_id) VALUES (:user_id) ON CONFLICT (user_id) DO NOTHING")
 _REQUEST_INITIAL = text(
     "INSERT INTO mix_generation_state (user_id, demand, not_before) VALUES (:user_id, 'initial', "
     "now() + random() * make_interval(secs => CAST(:jitter_seconds AS double precision))) "
@@ -121,10 +120,6 @@ class PostgresGenerationStateStore:
         if row is None:
             return GenerationState(DEMAND_NONE, 0, False)
         return GenerationState(row.demand, row.cycle_turns, row.needs_tag_fill)
-
-    async def ensure_state(self, user_id: uuid.UUID) -> None:
-        async with self._engine.begin() as connection:
-            await connection.execute(_ENSURE_STATE, {"user_id": user_id})
 
     async def request_initial(self, user_id: uuid.UUID, jitter: timedelta = INITIAL_GENERATION_JITTER) -> None:
         """Cruce a `ready` (DM-42): pide la generación inicial si no había demanda; no pisa una demanda en curso."""

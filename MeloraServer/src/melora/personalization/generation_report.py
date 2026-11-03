@@ -14,6 +14,8 @@ facturar. Aproximaciones, a propósito:
   recortado a 40.
 - `tag_tracks_used`: candidatos de relleno ya decididos como `resolved` (por memoria o por catálogo), no los que
   acabaron en un mix publicado.
+- `resolve.no_duration`: candidatos planificados que sólo quedan decididos por no tener duración (sin memoria ni
+  catálogo); `durations.null`: todas las filas nulas vigentes sobre las claves del usuario, tengan o no otra decisión.
 - `wanted` no mira la demanda: es lo que se pediría si la hubiera.
 """
 
@@ -40,8 +42,13 @@ from melora.personalization.turn_queue import wanted_track_durations
 _NO_DEMAND = "none"
 _NO_OUTCOME = "none"
 
+# Mismo criterio que `_BOOTSTRAP_MISSING` (generation_state_store): sólo quien está `ready` y vinculado. Sin esto la
+# orden crearía una fila de demanda para alguien a quien el worker no debe generarle nada.
 _REQUEST_GENERATION = text(
-    "INSERT INTO mix_generation_state (user_id, demand, not_before) VALUES (:user_id, 'initial', now()) "
+    "INSERT INTO mix_generation_state (user_id, demand, not_before) "
+    "SELECT r.user_id, 'initial', now() FROM personalization_readiness r "
+    "JOIN lastfm_link l ON l.user_id = r.user_id AND l.status = 'linked' "
+    "WHERE r.user_id = :user_id AND r.engine_state = 'ready' "
     "ON CONFLICT (user_id) DO UPDATE SET not_before = now() RETURNING demand"
 )
 _SELECT_STATE = text(
@@ -90,14 +97,15 @@ class GenerationReport:
     because_you_played: int
 
 
-async def request_generation(engine: AsyncEngine, user_id: uuid.UUID) -> str:
+async def request_generation(engine: AsyncEngine, user_id: uuid.UUID) -> str | None:
     """Adelanta el turno del usuario poniendo `not_before = now()` y devuelve su demanda.
 
     No genera: el bucle del worker recoge el turno, así que respeta presupuesto y disyuntor. Una fila que ya existe
-    sólo cambia `not_before`; sin fila, nace con demanda `initial`.
+    sólo cambia `not_before` (con demanda `none` no habrá turno); sin fila, nace con demanda `initial`.
+    Devuelve `None`, sin escribir nada, si el motor del usuario no está `ready` o no está vinculado.
     """
     async with engine.begin() as connection:
-        return (await connection.execute(_REQUEST_GENERATION, {"user_id": user_id})).scalar_one()
+        return (await connection.execute(_REQUEST_GENERATION, {"user_id": user_id})).scalar_one_or_none()
 
 
 async def load_generation_report(engine: AsyncEngine, user_id: uuid.UUID) -> GenerationReport:
@@ -172,7 +180,11 @@ async def load_generation_report(engine: AsyncEngine, user_id: uuid.UUID) -> Gen
         resolved=outcomes.count("resolved"),
         rejected=outcomes.count("rejected"),
         no_match=outcomes.count("no_match"),
-        no_duration=sum(1 for duration in inputs.durations.values() if isinstance(duration, NoDuration)),
+        no_duration=sum(
+            1
+            for key in inputs.keys
+            if isinstance(inputs.durations.get(key), NoDuration) and key not in inputs.memory and key not in inputs.catalog
+        ),
         wanted=len(wanted),
         cached=len(has_current),
         cached_get_info=by_source.get("track_get_info", 0),

@@ -66,7 +66,7 @@ async def _state_row(e: E, guard: Any) -> dict[str, Any] | None:  # noqa: F811
 async def test_generate_sin_fila_la_crea_con_demanda_initial_y_turno_ya(
     e: E, test_db_env: Settings, capsys: pytest.CaptureFixture[str]  # noqa: F811
 ) -> None:
-    guard = await e.rdy()
+    guard = await e.rdy(engine="ready")
     assert await _state_row(e, guard) is None
 
     code, out, _ = await _run_cli(test_db_env, capsys, "generate", await _login(e, guard))
@@ -83,7 +83,7 @@ async def test_generate_sin_fila_la_crea_con_demanda_initial_y_turno_ya(
 async def test_generate_con_fila_solo_toca_not_before(
     e: E, test_db_env: Settings, capsys: pytest.CaptureFixture[str]  # noqa: F811
 ) -> None:
-    guard = await e.rdy()
+    guard = await e.rdy(engine="ready")
     await e.x(
         "INSERT INTO mix_generation_state (user_id, demand, needs_tag_fill, cycle_turns, not_before, last_turn_at, "
         "last_outcome) VALUES (:u, 'filling', true, 3, now() + interval '2 days', now() - interval '1 hour', "
@@ -103,6 +103,37 @@ async def test_generate_con_fila_solo_toca_not_before(
     }
     due = await e.q("SELECT not_before <= now() AS due FROM mix_generation_state WHERE user_id = :u", u=guard.user_id)
     assert due[0]["due"] is True
+
+
+@pytest.mark.parametrize(
+    ("engine", "status"), [("warming", "linked"), ("insufficient", "linked"), ("ready", "auth_error")]
+)
+async def test_generate_sin_motor_ready_o_sin_vinculo_sale_con_1_y_no_crea_fila(
+    e: E, test_db_env: Settings, capsys: pytest.CaptureFixture[str], engine: str, status: str  # noqa: F811
+) -> None:
+    guard = await e.rdy(engine=engine, status=status)
+
+    code, out, err = await _run_cli(test_db_env, capsys, "generate", await _login(e, guard))
+
+    assert code == 1
+    assert "due now" not in out and "no se pide turno" in err
+    assert await _state_row(e, guard) is None
+
+
+async def test_generate_con_demanda_none_avisa_de_que_no_hay_turno(
+    e: E, test_db_env: Settings, capsys: pytest.CaptureFixture[str]  # noqa: F811
+) -> None:
+    guard = await e.rdy(engine="ready")
+    await e.x(
+        "INSERT INTO mix_generation_state (user_id, demand, not_before) VALUES (:u, 'none', now() + interval '1 day')",
+        u=guard.user_id,
+    )
+
+    code, out, _ = await _run_cli(test_db_env, capsys, "generate", await _login(e, guard))
+
+    assert code == 0
+    assert "no hay turno" in out and "due now" not in out
+    assert (await _state_row(e, guard))["demand"] == "none"
 
 
 async def test_generate_con_login_inexistente_sale_con_2_y_no_crea_nada(
@@ -154,6 +185,14 @@ async def test_show_cuenta_duraciones_y_memoria_sobre_datos_sembrados_y_no_impri
             a=artist_key, t=title_key, v=NORMALIZER_VERSION, o=outcome,
         )
 
+    # planned[2] tiene duración nula Y una decisión de memoria: cuenta en `durations.null`, no en `resolve.no_duration`.
+    artist_key, title_key = planned[2]
+    await e.x(
+        "INSERT INTO mix_candidate_resolution (artist_key, title_key, normalizer_version, outcome, checked_at) "
+        "VALUES (:a, :t, :v, 'no_match', now())",
+        a=artist_key, t=title_key, v=NORMALIZER_VERSION,
+    )
+
     code, out, _ = await _run_cli(test_db_env, capsys, "show", login)
 
     assert code == 0
@@ -164,7 +203,7 @@ async def test_show_cuenta_duraciones_y_memoria_sobre_datos_sembrados_y_no_impri
     assert durations["cached"] == base_durations["cached"]
     assert durations["get_info"] == durations["cached"] - 2
     resolve = _numbers(lines["resolve"])
-    assert (resolve["rejected"], resolve["no_match"], resolve["resolved"], resolve["no_duration"]) == (2, 1, 0, 3)
+    assert (resolve["rejected"], resolve["no_match"], resolve["resolved"], resolve["no_duration"]) == (2, 2, 0, 2)
     # 2 semillas con 3 similares cada una (< 5): ninguna entra a un grupo por sí misma.
     assert lines["groups"].endswith("unassigned 2")
     similar = _numbers(lines["similar"])

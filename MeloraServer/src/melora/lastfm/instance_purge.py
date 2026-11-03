@@ -49,7 +49,8 @@ _DELETE_CACHE_TABLES = tuple(text(f"DELETE FROM {table}") for table in _SHARED_C
 _DELETE_CACHE_USAGE = text("DELETE FROM lastfm_cache_usage")
 
 # Mismo orden que `unlink`: primero los vínculos, después readiness. Sin esto el worker podría escribir señales a medias.
-_LOCK_LINKS = text("SELECT user_id FROM lastfm_link FOR UPDATE")
+# `FOR UPDATE` no impide que entre un vínculo nuevo durante la purga; este modo bloquea los `INSERT` (y se autoexcluye).
+_LOCK_LINKS = text("LOCK TABLE lastfm_link IN SHARE ROW EXCLUSIVE MODE")
 _DELETE_READINESS = text("DELETE FROM personalization_readiness RETURNING user_id")
 _DELETE_SYNC = text("DELETE FROM lastfm_signal_sync RETURNING user_id")
 _DELETE_SIGNALS = text("DELETE FROM personalization_signal RETURNING user_id")
@@ -154,15 +155,20 @@ async def purge_instance_lastfm_data(engine: AsyncEngine) -> InstancePurgeCounts
         )
         await _notify_affected(connection, affected, link_holders)
     logger.info(
-        "lastfm.instance_purged signals=%d syncs=%d readiness=%d cache_rows=%d mixes=%d recommendation_sets=%d links=%d outbox=%d users=%d",
+        "lastfm.instance_purged signals=%d syncs=%d readiness=%d cache_rows=%d mixes=%d generation_states=%d "
+        "recommendation_sets=%d links=%d link_pendings=%d outbox=%d love_queue=%d love_sent=%d users=%d",
         counts.signals,
         counts.signal_syncs,
         counts.readiness,
         counts.cache_rows,
         counts.mixes,
+        counts.generation_states,
         counts.recommendation_sets,
         counts.links,
+        counts.link_pendings,
         counts.scrobble_outbox,
+        counts.love_queue,
+        counts.love_sent,
         counts.affected_users,
     )
     return counts
