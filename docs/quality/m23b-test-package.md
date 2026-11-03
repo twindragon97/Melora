@@ -1,19 +1,30 @@
 # M23b · Paquete de prueba: mixes Daily, Discovery y Deep Cuts, y Home real
 
-Especificación `docs/specifications/m23b-generation.md` §14 (D-303 a D-310, ADR-0036). **Tu servidor ya está reconstruido y en
-la 0047**, que desde hoy es inmutable. Tus cuatro mixes ya existen: los generó el servidor mientras yo medía, de 14:12 a 16:07.
+Especificación `docs/specifications/m23b-generation.md` §14 (D-303 a D-310, ADR-0036). Tu servidor está en la 0047 (inmutable)
+y reconstruido con el código final. **Lo he probado yo entero en el emulador y en escritorio**, como pediste; abajo está lo que
+salió, los siete defectos que encontré y arreglé, y lo que queda para ti.
 
-## Antes de empezar: dos cosas que debes saber
+## Lo primero: vuelve a vincular Last.fm (A12)
 
-1. **Los mixes que tienes ahora se generaron con dos defectos que encontré midiendo y ya están arreglados.** Al crecer turno a
-   turno no respetaban el tope por artista: el Daily 1 tiene 6 pistas de un mismo artista, el Daily 2 tiene 5 y Deep Cuts 7, cuando
-   los topes son 3, 3 y 2. **Por eso el primer paso es forzar la regeneración**, para que veas mixes hechos con el código final.
-2. **Pregunta de producto, al principio porque cambia lo que vas a juzgar en A6.** Tu Daily 2 sale de un grupo con sólo 3
-   artistas semilla. Con el tope de 3 pistas por artista, **como mucho 9 de sus 25 pistas pueden ser de artistas que ya
-   escuchas**; el resto son adyacentes. Hoy tiene 9 de 25. La spec dice «Daily: mayoría conocidas». No es un fallo de código, es
-   una consecuencia del diseño con grupos pequeños. Te lo pregunto cuando lo hayas visto (ver «Lo que necesito que decidas»).
+Para probar A11 desvinculé tu Last.fm, con tu permiso. Eso borra tus señales y tus mixes (no lo descargado). Volver a vincular
+necesita que tú autorices en la página de Last.fm, que yo no puedo hacer: Profile → Last.fm → Connect. Después el servidor
+rehace el ciclo inicial (la vez anterior tardó unas dos horas hasta tener los cuatro mixes llenos); `show` te dice cómo va:
 
-## Paso 0: forzar la regeneración
+```bash
+docker compose -f docker-compose.yml -f docker-compose.dev.yml exec api melora personalization show --user joel
+```
+
+Cuando la línea `mixes:` diga `demand none`, el ciclo ha terminado.
+
+Y la app nueva: cierra la de escritorio si la tienes abierta y, desde `MeloraClient`:
+
+```bash
+$env:VCToolsVersion = '14.44.35207'; flutter run -d windows
+```
+
+En el móvil también hace falta la app nueva (`flutter run`).
+
+## Forzar una regeneración (para cuando quieras volver a ver A7/A9)
 
 Desde `MeloraServer`, una orden y luego la otra. Marcan tus mixes como vencidos; no borran nada y lo que suene no se corta:
 
@@ -25,113 +36,80 @@ docker compose -f docker-compose.yml -f docker-compose.dev.yml cp tools/m23b_for
 docker compose -f docker-compose.yml -f docker-compose.dev.yml exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d melora -v usuario=joel -f /tmp/m23b.sql'
 ```
 
-En medio minuto el worker empieza una regeneración. Cada mix necesita 12 pistas para publicar su generación nueva, y luego
-crece por el final cada 5 minutos. Calcula **entre 30 y 60 minutos** hasta tenerlos llenos. Para ver cómo va:
+En menos de un minuto el worker publica la generación nueva de cada mix con lo que ya tiene resuelto, y luego crece un turno cada
+5 minutos con lo que le falta resolver. Medido hoy: **los cuatro a 25 en unos 16 minutos**.
 
-```bash
-docker compose -f docker-compose.yml -f docker-compose.dev.yml exec api melora personalization show --user joel
-```
+## Lo que he probado yo y cómo salió
 
-La línea `mixes:` dice cuántas pistas tiene cada uno. Cuando diga `demand none`, el ciclo ha terminado; que al lado ponga
-`last_outcome no_candidates` es lo normal en un ciclo cerrado, no un error.
+En el emulador (móvil) y en Windows (escritorio), contra tu servidor:
 
-Después, la app nueva. Cierra la de escritorio si la tienes abierta y, desde `MeloraClient`:
+| # | Resultado |
+|---|---|
+| A1 | Bien en las dos shells: «Made for you» con 2 Daily, Discovery y Deep Cuts, «Powered by Last.fm», sin «Riff Engine» ni «Just Landed». Las carátulas **no salían**: arreglado (defecto 1) |
+| A2 | Bien: tarjetas y página de mix se actualizan solas al regenerar |
+| A3 | Bien en las dos shells: sólo lectura, «Updated Tue, Nov 3», «Powered by Last.fm», sin «Save as playlist» |
+| A4 | Bien: generar no pidió audio (186 trabajos antes y después de cuatro regeneraciones) |
+| A5 | Descarga suelta y «Download all» (12 pistas de Deep Cuts) descargan, suenan y la página pasa sola a reproducible, tras arreglar el defecto 2 |
+| A6 | **Esto es tuyo.** Medido con historial: Discovery 0 de 25 de artistas que ya escuchas; Deep Cuts 25 de 25 de tus artistas; Daily 1 16 de 25; **Daily 2 5 de 25** (ver la pregunta de abajo) |
+| A7 | Bien: reproduciendo desde un mix y regenerando, no se cortó |
+| A8 | Bien: 4 filas en móvil y 5 en escritorio, primero las que suenan; «Because you played» no sale (ver abajo) |
+| A9 | Bien tras arreglar el defecto 5: cuatro regeneraciones, pistas nuevas en cada una y **ningún artista por encima de su tope** (3, 3, 2, 1) |
+| A10 | Bien: con el historial apagado siguió habiendo mixes, los cuatro a 25. Lo volví a encender y regeneré otra vez |
+| A11 | Home pasa a «Personalise your Home» sin reiniciar, mixes borrados en el servidor, lo descargado sigue (200 trabajos). **Una página de mix abierta seguía enseñando el mix**: arreglado (defecto 7) |
+| A12 | **Tuyo**: volver a vincular (arriba) |
+| A13 | Bien, medido por la API con un usuario de prueba sin Last.fm (`prueba_a13`, lo dejo creado): 0 mixes, Home vacío y **404 en tus cuatro mixes**. No lo he mirado en la interfaz |
 
-```bash
-$env:VCToolsVersion = '14.44.35207'; flutter run -d windows
-```
+## Defectos que encontré probando, todos arreglados, revisados y auditados
 
-En el móvil también hace falta la app nueva (`flutter run`).
+1. **Ninguna carátula en los mixes** (tarjetas, cabecera, filas): los mixes no daban sus carátulas al almacén de la app.
+2. **Tras descargar desde un mix, la fila volvía a «Download»** hasta salir y entrar: la página no releía al acabar la descarga.
+3. **Carátulas de un usuario podían colarse en la sesión del siguiente** si una respuesta llegaba tarde (lo encontró la revisión
+   del arreglo 1).
+4. **«Recommendations on Home» decía «Coming soon»** en la tarjeta de Last.fm aunque ya existe.
+5. **Al regenerar, Daily 2 bajó de 25 a 19 y Deep Cuts a 12** y no volvían a crecer: las candidatas ya descartadas en el ciclo
+   anterior ocupaban todos los huecos. Ahora se descuentan antes de planificar; medido después del arreglo, los cuatro a 25.
+6. Una prueba del servidor y una corrección mía al arreglo 5 (una pista del catálogo sin duración en Last.fm se habría perdido).
+7. **Una página de mix abierta seguía mostrando el mix tras desvincular**, en vez de «could not be found».
 
-## Qué cambia para ti
-
-- **Home tiene «Made for you» real:** hasta 6 Daily (tú tienes 2), Discovery y Deep Cuts, con «Powered by Last.fm».
-- **Cada mix abre una página de sólo lectura** con fecha de actualización, sin «Save as playlist» y sin edición.
-- **La mayoría de las filas de Discovery y Deep Cuts son Download:** el servidor encuentra la canción en YouTube Music y la da de
-  alta en el catálogo, pero **no descarga audio** hasta que tú lo pides.
-- **Quick picks** con canciones de tu catálogo, y **«Because you played X»** cuando hay material (hoy no lo hay, ver abajo).
-- **Se regeneran solos:** los Daily cada día y Discovery y Deep Cuts cada semana, con pistas distintas mientras queden.
+Y antes de hoy, midiendo en tu servidor: el primer turno real caía (faltaba la consulta de duración), el tope por artista no se
+respetaba al crecer y el ciclo inicial no se cerraba con los mixes llenos.
 
 ## Medido por mí
 
-**Pruebas.** Servidor: 5613 unitarias y de arquitectura; integración completa sobre el commit final, **2218 pasadas y 1 omitida**, los 8 trozos con salida 0.
-`melora lastfm purge-data --yes` ejecutado de verdad contra la base de pruebas: sale con 0 y escribe la auditoría. Como la base estaba casi vacía tras la batería, los recuentos con datos (duraciones incluidas) los fija la prueba de integración de la purga.
-App: 3597 pruebas y análisis limpio (la app no cambia desde entonces).
+**Pruebas.** Servidor: 5627 unitarias y de arquitectura, e integración completa **2220 pasadas y 1 omitida** sobre el código
+final. App: **3607** pruebas y análisis limpio. `melora lastfm purge-data --yes` sale bien contra la base de pruebas.
 
-**Tu cuenta, hoy, con el código final desplegado** (sólo lecturas en tu base):
+**Revisión y auditoría:** `docs/quality/m23b-review-audit.md`. Todo lo escrito hoy, después de la séptima vuelta, ha pasado su
+propia revisión y auditoría, también las correcciones de esas revisiones.
+
+**Tu cuenta antes de desvincular** (código final, historial encendido):
 
 | Qué | Resultado |
 |---|---|
-| Mixes | Daily 1 y 2, Discovery y Deep Cuts, **25 pistas cada uno**; ciclo cerrado (`demand none`) |
-| **Discovery** | **0 de 25** de artistas que ya escuchas. Tope por artista (2) respetado |
-| **Deep Cuts** | 25 de 25 de tus artistas; 3 son canciones que ya conocías, que la spec permite (sólo excluye las que has oído 3 veces o más) |
-| Daily 1 | 18 de 25 de tus artistas, 16 canciones que ya conoces |
-| Daily 2 | 9 de 25 de tus artistas (ver la pregunta de arriba) |
-| **Generar no descarga nada** (A4) | Trabajos de descarga: **186 antes y 186 después** |
-| Catálogo compartido | De 221 a 367 pistas: 146 que dieron de alta los mixes |
-| Resoluciones en YouTube Music | 193 entre 14:11 y 16:02: 147 encontradas, 26 descartadas por poca confianza, 20 sin resultado. Unas 90 por hora, por debajo de las 120/h del presupuesto |
-| Duraciones de Last.fm (`track.getInfo`) | 181 pedidas, 16 sin duración (**9 %**, frente al ~10 % que midió S0). Otras 282 vinieron gratis con las etiquetas |
-| Errores en el worker | **0** en las últimas 4 horas con el código final |
-| Ninguna llamada a Last.fm desde el generador | Lo fija una prueba de arquitectura |
+| Mixes | Los cuatro a 25, ciclo cerrado |
+| Topes por artista | Respetados en las cuatro regeneraciones |
+| Discovery | 0 de 25 de artistas que ya escuchas, 25 artistas distintos |
+| Deep Cuts | 25 de 25 de tus artistas |
+| Generar no descarga | 186 trabajos antes y después |
+| Errores en el worker | 0 |
 
-**Llamadas a YouTube Music por resolución:** no las cuento una a una (no hay registro de cada llamada). Por el código, una
-resolución hace la búsqueda, hasta 5 consultas de duración si los resultados vienen sin ella, los detalles y, a veces, el crédito
-del artista. S0 midió la media real (`mediciones-m23b.md`).
-
-**Rutas que pintan las pantallas,** con tu usuario: lista de mixes, cada mix (25 filas, todas con carátula), un mix que no existe
-(404), Home (Quick picks 10) y escuchadas recientemente, todas en 200.
-
-**Sin medir en tu cuenta, y por qué:**
-
-- **La regeneración real.** Tu cuenta no salió hoy del ciclo inicial; la regeneración está probada sólo en la base de pruebas. El
-  Paso 0 es la primera vez que corre de verdad, y por eso **A7 y A9 son lo más importante de este paquete**.
-- **El relleno por etiquetas.** Tu cuenta no lo necesita (tiene material de sobra). Lo ejercita una prueba con una cuenta corta.
-- **«Because you played X».** Sale vacío **por regla, no por fallo**: pide 3 álbumes del catálogo de 2 artistas distintos entre el
-  artista elegido y sus similares, y las pistas que dan de alta los mixes no traen álbum. Aparecerá cuando descargues discos de
-  esos artistas.
-
-## Defectos encontrados al medir en tu servidor
-
-Las pruebas no los veían porque usan un YouTube Music simulado o porque el fallo sólo aparece entre turnos. Los tres están
-arreglados, revisados y auditados:
-
-1. **El primer turno real caía** con un error: al envoltorio de YouTube Music del worker le faltaba la consulta de duración. Hay
-   una prueba nueva que obliga a cubrir todas.
-2. **El tope por artista no se respetaba al crecer un mix.** Es lo que deja los mixes de ahora con 5, 6 y 7 pistas de un artista.
-3. **El ciclo inicial no se daba por cerrado con los mixes llenos** y siguió resolviendo durante unas dos horas (de 14:12 a 16:07)
-   hasta que se cerró solo. Gastó presupuesto de YouTube Music, pero no rompió nada.
-
-## Revisión y auditoría
-
-Informe en `docs/quality/m23b-review-audit.md`, siete vueltas. La última revisión y la última auditoría dan PASS sobre el código
-que tienes desplegado. Lo que queda abierto, con su motivo, está en `docs/improvements.md` §45.
-
-## Lo que tienes que probar
-
-En móvil y escritorio, salvo donde se diga.
-
-| # | Haz esto | Debe pasar |
-|---|---|---|
-| A1 | Tras el Paso 0, abre Home | «Made for you» con 2 Daily, Discovery y Deep Cuts. «Powered by Last.fm». Sin «Riff Engine» ni «Just Landed». Sin tarjeta de espera. Compara las tarjetas con el prototipo |
-| A2 | Mira Home varias veces mientras se regenera | Las tarjetas se actualizan solas, sin reiniciar la app |
-| A3 | Abre un Daily | Página de sólo lectura, «Updated <fecha>», «Powered by Last.fm», sin «Save as playlist». No se puede editar |
-| A4 | Abre la pantalla de descargas | Igual que antes: generar no ha pedido audio |
-| A5 | Pulsa Download en una fila, y luego «Download all» en otro mix | Se descarga, suena y la fila queda en su estado correcto |
-| **A6** | **Lo que buscas: artistas y canciones nuevos de tu estilo.** Escucha o mira Discovery, luego Deep Cuts y los Daily | **Discovery:** ningún artista que ya escuches, y de tu estilo. **Anota cuántos de los 25 te encajan**: es el dato con el que se calibra. **Deep Cuts:** canciones de tus artistas que no conocías. **Daily:** de un mismo estilo. Si Discovery te parece ajeno a tu estilo, **es un fallo de aceptación** aunque todo lo demás esté bien |
-| **A7** | Reproduce desde un mix y, mientras suena, ejecuta el Paso 0 | No se corta lo que suena |
-| A8 | Mira Quick picks en las dos shells | 4 filas en móvil y 5 en escritorio, primero las que suenan. «Because you played» no sale (ver arriba) |
-| **A9** | Tras el Paso 0, compara cada mix con lo que tenía antes | Pistas distintas, **y ningún artista por encima de su tope**: 3 en un Daily, 2 en Discovery y Deep Cuts |
-| A10 | Apaga `Use my history for recommendations` y vuelve a ejecutar el Paso 0 | Sigue habiendo mixes, hechos con lo de Last.fm |
-| A11 | Desvincula Last.fm | Mixes y secciones fuera, sin reiniciar; «Personalise your Home». Un enlace viejo de mix: «could not be found». Lo descargado sigue en tu biblioteca |
-| A12 | Vuelve a vincular | Vuelve la tarjeta de espera y, después, los mixes |
-| A13 | Entra con otro usuario sin Last.fm | Ni mixes ni secciones, y nada tuyo |
+**Sin medir, y por qué:** «Because you played X» sale vacío **por regla**: pide 3 álbumes de 2 artistas distintos, y las pistas
+que dan de alta los mixes no traen álbum. Aparecerá cuando descargues discos de esos artistas. El relleno por etiquetas: tu
+cuenta no lo necesita; lo ejercita una prueba.
 
 ## Lo que necesito que decidas o sepas
 
-- **Daily de grupos pequeños (A6).** ¿Te vale que un Daily de un grupo con pocos artistas sea sobre todo de adyacentes, o prefieres
-  otra cosa? Por ejemplo, subir el tope por artista sólo en esos Daily, o no publicar un Daily de un grupo con menos de N artistas.
+- **Daily de grupos pequeños (A6).** Tu Daily 2 sale de un grupo con sólo 3 artistas semilla; con el tope de 3 por artista, como
+  mucho 9 de 25 pueden ser de artistas que escuchas, y hoy salieron 5. La spec dice «Daily: mayoría conocidas». Me dijiste que lo
+  decidirías al oírlo.
+- **Discovery puede salir algo más corto al principio de una regeneración** (21 en vez de 25 en la simulación): los Daily se
+  quedan antes con pistas que Discovery también quería. Llega a 25 resolviendo en los turnos siguientes. Lo acepté yo; si
+  prefieres que Discovery tenga prioridad, es un cambio del orden de reparto.
 - **Privacidad por inferencia.** Las pistas que dan de alta tus mixes entran en el catálogo compartido. En una instancia de 2-3
   usuarios, otro puede deducir algo de tus gustos. D-03 ya lo acepta para tus clics; aquí es automático y en volumen.
+- **Un artista salió como «Iron Maiden - Topic»** (nombre de canal de YouTube) en el subtítulo de Discovery. Viene del camino
+  común del catálogo, no de M23b; anotado en `improvements.md` §45.
+- **Deep Cuts se va a repetir bastante de semana en semana:** con 16 semillas y tope 2 hay 32 pistas posibles en total.
 - **Diferencias con el prototipo, sin diseño que seguir:** la insignia «New» no sale en escritorio; la cabecera del mix no muestra
   la duración total; la tarjeta de mix de escritorio usa las medidas de la de móvil.
 
@@ -139,6 +117,7 @@ En móvil y escritorio, salvo donde se diga.
 
 - Unidad de la duración por etiqueta; Daily con 15 conocidas y 10 adyacentes; exclusiones de Deep Cuts; sin distinguir variantes
   de una canción.
-- Sin criterio de sesión para DM-27; la cola se recorre en dos pasadas; 40 candidatos por tanda.
+- Sin criterio de sesión para DM-27; la cola se recorre en dos pasadas; 40 candidatos por tanda, ahora sin contar las ya
+  descartadas, y como mucho 3 rondas para descontarlas.
 - Deep Cuts por debajo de 12 pistas no se publica; «New» dura 7 días; en «Because» manda el máximo entre Last.fm y lo escuchado.
 - La regeneración va por mix vencido.

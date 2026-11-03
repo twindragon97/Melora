@@ -1757,3 +1757,6 @@ Hallados en la revisión de M23b (`docs/quality/m23b-review-audit.md`) y dejados
   nula están en `decided`; las sin nombre, en `unnamed`, que también lo está), pero
   el mix puede salir algo corto. En la simulación con la cuenta del owner convergía en 2-3 rondas. Si se ve, iterar hasta
   converger leyendo sólo las claves nuevas de cada ronda (el universo es finito y `excluded` sólo crece).
+- **Cualquier 404 de `/me/mixes/{id}` cuenta como «mix no existe»** (revisión de `f71aaf9f`): `mixes_repository.dart:281-284`
+  no mira el `code` del cuerpo, y desde `f71aaf9f` un 404 al releer sustituye a un mix ya pintado. Un 404 que no venga de la API
+  (proxy, despliegue a medias) borraría de la vista un mix que existe. Remedio: `notFound` sólo con `code == 'mix.not_found'`.
