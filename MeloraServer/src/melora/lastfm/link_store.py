@@ -31,6 +31,7 @@ from melora.identity.lastfm_models import LastFmLinkStatus, LastFmPendingOutcome
 from melora.lastfm.signal_purge import (
     PUBLISHED_AFTER_PURGE_LINKED,
     PUBLISHED_AFTER_UNLINK,
+    delete_generated_data,
     purge_and_publish,
 )
 from melora.platform.config import (
@@ -348,6 +349,7 @@ class PendingTurn:
         purged = await purge_and_publish(
             self._connection, self._user_id, PUBLISHED_AFTER_PURGE_LINKED, always_notify=False
         )
+        await delete_generated_data(self._connection, self._user_id)
         logger.info(
             "lastfm.relink.signals_deleted user=%s signals=%d syncs=%d",
             self._user_id,
@@ -536,6 +538,7 @@ class LastFmLinkStore:
                 purged = await purge_and_publish(
                     connection, user_id, PUBLISHED_AFTER_UNLINK, always_notify=True
                 )
+                await delete_generated_data(connection, user_id)
                 logger.info(
                     "lastfm.unlink.signals_deleted user=%s signals=%d syncs=%d",
                     user_id,

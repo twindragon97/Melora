@@ -77,7 +77,14 @@ class _Connection:
         return next(i for i, sql in enumerate(self.statements()) if fragment in sql)
 
     def notifications(self) -> list[dict]:
-        return [params for sql, params in self.executed if "pg_notify" in sql]
+        return [params for sql, params in self.executed if "pg_notify" in sql and params["channel"] == "melora_personalization"]
+
+    def invalidations(self) -> list[dict]:
+        return [
+            params
+            for sql, params in self.executed
+            if "pg_notify" in sql and params["channel"] == "melora_personalization_mixes"
+        ]
 
 
 class _Engine:
@@ -144,6 +151,10 @@ def test_auth_error_vencido_se_purga_con_el_vinculo_bloqueado_antes_que_readines
     assert per_user.notifications() == [
         {"channel": "melora_personalization", "user_id": str(USER), "state": "insufficient", "reason_code": "insufficient_signals"}
     ]
+    assert per_user.invalidations() == [
+        {"channel": "melora_personalization_mixes", "user_id": str(USER), "scope": "all"}
+    ]
+    assert "DELETE FROM mix " in " ".join(per_user.statements())
 
 
 def test_auth_error_dentro_de_la_gracia_no_se_toca_aunque_la_busqueda_lo_viera_vencido() -> None:
@@ -167,6 +178,7 @@ def test_unknown_user_vencido_purga_sin_tocar_el_vinculo() -> None:
     assert purged == 1
     touched_link = [sql for sql in per_user.statements() if "lastfm_link" in sql and not sql.startswith("SELECT")]
     assert touched_link == []
+    assert per_user.invalidations() == [] and "DELETE FROM mix " not in " ".join(per_user.statements())
 
 
 def test_unknown_user_que_ya_leyo_bien_no_se_purga() -> None:

@@ -24,7 +24,7 @@ from uuid import UUID
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
-from melora.lastfm.personalization_notify import notify_status_changed
+from melora.lastfm.personalization_notify import SCOPE_ALL, notify_mixes_invalidated, notify_status_changed
 
 logger = logging.getLogger(__name__)
 
@@ -42,12 +42,17 @@ _DELETE_READINESS = text(
 )
 _DELETE_SIGNALS = text("DELETE FROM personalization_signal WHERE user_id = :user_id")
 _DELETE_SYNC = text("DELETE FROM lastfm_signal_sync WHERE user_id = :user_id")
+_DELETE_MIXES = text("DELETE FROM mix WHERE user_id = :user_id")
+_DELETE_GENERATION_STATE = text("DELETE FROM mix_generation_state WHERE user_id = :user_id")
+_DELETE_RECOMMENDATION_SETS = text("DELETE FROM recommendation_set WHERE user_id = :user_id")
 # Sólo los que aún tienen algo que borrar: si no, cada hora se repetiría la purga (y su aviso) en vano.
 _EXPIRED_AUTH_ERROR_USERS = text(
     "SELECT l.user_id FROM lastfm_link l WHERE l.status = 'auth_error' AND l.status_changed_at <= :cutoff AND ("
     "EXISTS (SELECT 1 FROM personalization_signal WHERE user_id = l.user_id) "
     "OR EXISTS (SELECT 1 FROM lastfm_signal_sync WHERE user_id = l.user_id) "
-    "OR EXISTS (SELECT 1 FROM personalization_readiness WHERE user_id = l.user_id))"
+    "OR EXISTS (SELECT 1 FROM personalization_readiness WHERE user_id = l.user_id) "
+    "OR EXISTS (SELECT 1 FROM mix WHERE user_id = l.user_id) "
+    "OR EXISTS (SELECT 1 FROM recommendation_set WHERE user_id = l.user_id))"
 )
 # `unknown_user` vencido y ninguna señal del usuario con éxito desde el `failing_since` más reciente (MAX) de los vencidos:
 # el error 6 puede ser «parámetros inválidos» de un solo método (DM-18) y no una cuenta que ya no existe.
@@ -97,6 +102,19 @@ async def purge_and_publish(
     return counts
 
 
+async def delete_generated_data(connection: AsyncConnection, user_id: UUID) -> None:
+    """Borra los mixes y recomendaciones del usuario, que dependían de la cuenta que ya no es (M23b S16a, spec §10).
+
+    En la misma transacción que la purga de señales; `mix_item` y `recommendation_item` caen por `CASCADE`.
+    Se conserva lo compartido (catálogo, `mix_candidate_resolution`, cachés). El aviso sale al confirmar.
+    """
+    params = {"user_id": user_id}
+    await connection.execute(_DELETE_MIXES, params)
+    await connection.execute(_DELETE_GENERATION_STATE, params)
+    await connection.execute(_DELETE_RECOMMENDATION_SETS, params)
+    await notify_mixes_invalidated(connection, user_id, SCOPE_ALL)
+
+
 class PostgresSignalPurger:
     """Purga por gracia vencida. La usa el worker, que tiene `DELETE` sobre las tres tablas."""
 
@@ -132,6 +150,9 @@ class PostgresSignalPurger:
             counts = await purge_and_publish(
                 connection, user_id, PUBLISHED_AFTER_PURGE_LINKED, always_notify=False
             )
+            if status == "auth_error":
+                # Los mixes dependían de la cuenta caducada; con `unknown_user` el vínculo sigue y se conservan.
+                await delete_generated_data(connection, user_id)
         logger.info(
             "signals.grace_purged user=%s reason=%s signals=%d syncs=%d",
             user_id,

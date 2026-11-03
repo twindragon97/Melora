@@ -9,8 +9,10 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import json
 import os
 import uuid
+from contextlib import asynccontextmanager
 from datetime import timedelta
 
 import pytest
@@ -23,6 +25,7 @@ from melora.data.engine import create_app_engine
 from melora.data.migrate import apply_migrations
 from melora.identity.user_deletion import _delete_private_state
 from melora.lastfm.link_store import AttendStatus, LastFmLinkStore
+from melora.lastfm.personalization_notify import PERSONALIZATION_MIXES_CHANNEL
 from melora.lastfm.readiness_store import PostgresReadinessEvaluator
 from melora.lastfm.signal_policy import SignalRow
 from melora.lastfm.signal_purge import RELINK_GRACE_PERIOD, PostgresSignalPurger
@@ -39,6 +42,9 @@ SIGNAL_ROWS = [
     ("recent_artist", "", "k-top", "", 3),
     ("loved", "", "k-top", "titulo", None),
 ]
+#: Tablas con `user_id` que se borran; `mix_item` y `recommendation_item` caen por `CASCADE`.
+GENERATED_ROOT_TABLES = ("mix", "mix_generation_state", "recommendation_set")
+INVALIDATED_ALL = {"scope": "all"}
 UNLINK_NOTE = {"state": "insufficient", "reason_code": "not_linked"}
 PURGE_NOTE = {"state": "insufficient", "reason_code": "insufficient_signals"}
 STEP_TIMEOUT = 30
@@ -100,6 +106,72 @@ class P(E):
             "settings": [dict(r) for r in settings],
         }
 
+    async def seed_generated(self, guard: LinkGuard) -> None:
+        """Un mix con pista, el estado de generación y un conjunto de recomendaciones con pista."""
+        mix_id = uuid.uuid4()
+        track_id = await self.track(await self.artist(self.name("GenArtist")), self.name("GenTrack"))
+        await self.x(
+            "INSERT INTO mix (id, user_id, kind, slot, current_generation, generated_at, is_filling, next_due_at) "
+            "VALUES (:m, :u, 'discovery', 0, 1, now(), false, now())",
+            m=mix_id,
+            u=guard.user_id,
+        )
+        await self.x(
+            "INSERT INTO mix_item (mix_id, generation, position, track_id) VALUES (:m, 1, 0, :t)",
+            m=mix_id,
+            t=track_id,
+        )
+        await self.x("INSERT INTO mix_generation_state (user_id, demand) VALUES (:u, 'none')", u=guard.user_id)
+        await self.x(
+            "INSERT INTO recommendation_set (user_id, surface, generated_at) VALUES (:u, 'quick_picks', now())",
+            u=guard.user_id,
+        )
+        await self.x(
+            "INSERT INTO recommendation_item (user_id, surface, position, track_id) VALUES (:u, 'quick_picks', 0, :t)",
+            u=guard.user_id,
+            t=track_id,
+        )
+
+    async def generated_shape(self, guard: LinkGuard) -> tuple[int, int, int, int, int]:
+        """mix, mix_item, mix_generation_state, recommendation_set, recommendation_item."""
+        mix_items = await self.q(
+            "SELECT count(*) AS n FROM mix_item i JOIN mix m ON m.id = i.mix_id WHERE m.user_id = :u", u=guard.user_id
+        )
+        return (
+            await self.count("mix", guard),
+            mix_items[0]["n"],
+            await self.count("mix_generation_state", guard),
+            await self.count("recommendation_set", guard),
+            await self.count("recommendation_item", guard),
+        )
+
+    async def seed_shared(self, key: str) -> None:
+        await self.x(
+            "INSERT INTO lastfm_track_duration (artist_key, title_key, normalizer_version, duration_s, source, "
+            "checked_at, expires_at) VALUES (:k, 'titulo', 1, 200, 'track_get_info', now(), now() + interval '30 days')",
+            k=key,
+        )
+
+    async def shared_intact(self, key: str) -> bool:
+        durations = await self.q("SELECT 1 FROM lastfm_track_duration WHERE artist_key = :k", k=key)
+        tracks = await self.q("SELECT 1 FROM track WHERE title LIKE :t", t=f"%GenTrack%{self.tag}%")
+        return len(durations) == 1 and len(tracks) >= 1
+
+    @asynccontextmanager
+    async def mixes_listening(self):
+        received: list[dict] = []
+        async with self.owner.connect() as connection:
+            driver = (await connection.get_raw_connection()).driver_connection
+
+            def callback(_connection, _pid, _channel, payload) -> None:
+                received.append(json.loads(payload))
+
+            await driver.add_listener(PERSONALIZATION_MIXES_CHANNEL, callback)
+            try:
+                yield received
+            finally:
+                await driver.remove_listener(PERSONALIZATION_MIXES_CHANNEL, callback)
+
     async def cache_intact(self, key: str) -> bool:
         artist = await self.q("SELECT 1 FROM lastfm_artist_cache WHERE artist_key = :k", k=key)
         similar = await self.q("SELECT 1 FROM lastfm_similar_artist WHERE artist_key = :k", k=key)
@@ -142,6 +214,9 @@ async def p(test_db_env: Settings):
         yield harness
     finally:
         await _remove_users(harness)
+        await harness.x("DELETE FROM track WHERE id = ANY(:ids)", ids=harness.track_ids)
+        await harness.x("DELETE FROM artist WHERE id = ANY(:ids)", ids=harness.artist_ids)
+        await harness.x("DELETE FROM lastfm_track_duration WHERE artist_key LIKE :p", p=f"%{harness.tag}%")
         await harness.x("DELETE FROM lastfm_artist_cache WHERE artist_key = ANY(:ks)", ks=harness.cache_keys)
         await _reset_instance_state(harness)
         await owner.dispose()
@@ -156,7 +231,7 @@ async def _remove_users(harness: P) -> None:
     recoger (vínculo y filas personales) para que no contaminen a otras pruebas, y el usuario se queda inerte.
     """
     ids = harness.user_ids
-    for table in ("lastfm_link_pending", "lastfm_link", *PERSONAL_TABLES):
+    for table in ("lastfm_link_pending", "lastfm_link", *PERSONAL_TABLES, *GENERATED_ROOT_TABLES):
         await harness.x(f"DELETE FROM {table} WHERE user_id = ANY(:ids)", ids=ids)
     for user_id in ids:
         try:
@@ -348,6 +423,110 @@ async def test_auth_error_vencido_avisa_en_la_primera_pasada_y_no_en_la_segunda(
 
     assert [{k: v for k, v in n.items() if k != "user_id"} for n in first] == [PURGE_NOTE]
     assert second == []
+
+
+# 3b. Mixes y recomendaciones (M23b S16a) --------------------------------------------------------------
+
+GENERATED_FULL = (1, 1, 1, 1, 1)
+GENERATED_NONE = (0, 0, 0, 0, 0)
+
+
+async def _scopes(p: P, received: list[dict], guard: LinkGuard) -> list[dict]:
+    await asyncio.sleep(0.4)
+    return [{k: v for k, v in n.items() if k != "user_id"} for n in received if n["user_id"] == str(guard.user_id)]
+
+
+async def test_unlink_borra_mixes_y_recomendaciones_conserva_lo_compartido_y_avisa(p: P) -> None:
+    guard = await p.user()
+    other = await p.user()
+    await p.seed_generated(guard)
+    await p.seed_generated(other)
+    key = p.key("Dur")
+    await p.seed_shared(key)
+    assert await p.generated_shape(guard) == GENERATED_FULL
+
+    async with p.mixes_listening() as received:
+        assert await asyncio.wait_for(p.links.unlink(guard.user_id, None), STEP_TIMEOUT) is True
+        scopes = await _scopes(p, received, guard)
+        other_scopes = await _scopes(p, received, other)
+
+    assert await p.generated_shape(guard) == GENERATED_NONE
+    assert await p.generated_shape(other) == GENERATED_FULL
+    assert await p.shared_intact(key)
+    assert scopes == [INVALIDATED_ALL]
+    assert other_scopes == []
+
+
+async def test_revincular_otra_cuenta_borra_mixes_y_recomendaciones_y_avisa(p: P) -> None:
+    guard = await p.user(status="auth_error", key=f"orig{p.tag}")
+    other = await p.user()
+    await p.seed_generated(guard)
+    await p.seed_generated(other)
+
+    async with p.mixes_listening() as received:
+        assert await p.relink(p.links, guard, f"Otra{p.tag}") is True
+        scopes = await _scopes(p, received, guard)
+
+    assert await p.generated_shape(guard) == GENERATED_NONE
+    assert await p.generated_shape(other) == GENERATED_FULL
+    assert scopes == [INVALIDATED_ALL]
+
+
+async def test_revincular_la_misma_cuenta_conserva_mixes_y_no_avisa(p: P) -> None:
+    guard = await p.user(status="auth_error", key=f"orig{p.tag}")
+    await p.seed_generated(guard)
+
+    async with p.mixes_listening() as received:
+        assert await p.relink(p.links, guard, f"Orig{p.tag}") is True
+        scopes = await _scopes(p, received, guard)
+
+    assert await p.generated_shape(guard) == GENERATED_FULL
+    assert scopes == []
+
+
+@pytest.mark.parametrize(
+    ("age", "purged"),
+    [(GRACE - timedelta(seconds=1), False), (GRACE, True)],
+)
+async def test_auth_error_borra_mixes_solo_a_los_siete_dias(p: P, age: timedelta, purged: bool) -> None:
+    guard = await p.user(status="auth_error")
+    other = await p.user(status="auth_error")
+    await p.seed_generated(guard)
+    await p.seed_generated(other)
+    await p.x("UPDATE lastfm_link SET status_changed_at = :t WHERE user_id = :u", u=guard.user_id, t=NOW - age)
+    await p.x("UPDATE lastfm_link SET status_changed_at = :t WHERE user_id = :u", u=other.user_id, t=NOW)
+
+    async with p.mixes_listening() as received:
+        await asyncio.wait_for(p.purger.purge_expired(NOW), STEP_TIMEOUT)
+        scopes = await _scopes(p, received, guard)
+
+    assert await p.generated_shape(guard) == (GENERATED_NONE if purged else GENERATED_FULL)
+    assert await p.generated_shape(other) == GENERATED_FULL
+    assert scopes == ([INVALIDATED_ALL] if purged else [])
+    assert (await p.link_row(guard)) is not None
+
+
+async def test_unknown_user_vencido_no_borra_mixes(p: P) -> None:
+    guard = await p.user()
+    await p.fill(guard, recent_outcome="unknown_user", failing_since=NOW - GRACE)
+    await p.seed_generated(guard)
+
+    async with p.mixes_listening() as received:
+        await asyncio.wait_for(p.purger.purge_expired(NOW), STEP_TIMEOUT)
+        scopes = await _scopes(p, received, guard)
+
+    assert await p.shape(guard) == (0, 0, 0, 1)
+    assert await p.generated_shape(guard) == GENERATED_FULL
+    assert scopes == []
+
+
+async def test_auth_error_vencido_solo_con_mixes_tambien_se_borra(p: P) -> None:
+    guard = await p.user(status="auth_error")
+    await p.seed_generated(guard)
+    await p.x("UPDATE lastfm_link SET status_changed_at = :t WHERE user_id = :u", u=guard.user_id, t=NOW - GRACE)
+
+    assert await asyncio.wait_for(p.purger.purge_expired(NOW), STEP_TIMEOUT) == 1
+    assert await p.generated_shape(guard) == GENERATED_NONE
 
 
 # 4. Concurrencia -------------------------------------------------------------------------------------
