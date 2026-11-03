@@ -194,9 +194,63 @@ def test_cycle_ends_when_all_fully_decided_with_one_published():
     planned = [mix(DAILY, 1, 3), mix(DISCOVERY, 0, 3)]
     tracks = {DAILY1: ids(2), DISC: ids(2)}
     decided = {k for m in planned for k in m.candidates}
-    result = end(planned, tracks, {DAILY1: HAS_ROW}, {}, decided, demand="filling")
+    # Con el relleno agotado (turno 6): antes, dos mixes cortos no cierran el ciclo.
+    result = end(
+        planned, tracks, {DAILY1: HAS_ROW}, {}, decided, demand="filling",
+        tag_fill_requested=True, cycle_turns_before=5,
+    )
     assert result.demand_after == "none"
     assert result.keep_daily_slots == (1,)
+
+
+def test_requested_fill_without_candidates_waits_until_turn_six_and_counts_the_turns():
+    planned = [mix(DAILY, 1, 40), mix(DISCOVERY, 0, 5)]
+    tracks = {DAILY1: ids(25), DISC: ids(4)}
+    decided = set(planned[1].candidates) | set(planned[0].candidates)
+    waiting = end(planned, tracks, {}, {}, decided, tag_fill_requested=True, cycle_turns_before=1)
+    exhausted = end(planned, tracks, {}, {}, decided, tag_fill_requested=True, cycle_turns_before=5)
+    assert (waiting.demand_after, waiting.needs_tag_fill) == ("initial", True)
+    assert waiting.outcome != "awaiting_duration"
+    assert waiting.counts_toward_cycle is True  # si no contara, el tope de 6 no llegaría nunca
+    assert exhausted.demand_after == "none"
+
+
+def test_short_discovery_asks_for_fill_even_if_a_daily_is_full():
+    planned = [mix(DAILY, 1, 40), mix(DISCOVERY, 0, 5)]
+    tracks = {DAILY1: ids(25), DISC: ids(4)}
+    decided = set(planned[1].candidates) | set(planned[0].candidates)
+    result = end(planned, tracks, {}, {}, decided)
+    assert result.demand_after != "none"
+    assert result.needs_tag_fill is True
+
+
+def test_short_mix_exhausts_at_six_turns_even_if_another_mix_has_twelve():
+    discovery = mix(DISCOVERY, 0, 5)
+    discovery = PlannedMix(discovery.ref, discovery.candidates, fill_candidates=(key(9001),))
+    daily = mix(DAILY, 1, 12)
+    planned = [daily, discovery]
+    tracks = {DAILY1: ids(12), DISC: ids(4)}
+    decided = set(discovery.candidates) | set(daily.candidates)
+    durations = {key(9001): Seconds(100)}  # con el relleno por duración el turno no sería «awaiting» (DM-63)
+    early = end(planned, tracks, {}, durations, decided, cycle_turns_before=3, tag_fill_requested=True)
+    late = end(planned, tracks, {}, durations, decided, cycle_turns_before=5, tag_fill_requested=True)
+    assert (early.demand_after, early.needs_tag_fill) == ("initial", True)
+    # El Daily ya tiene 12 y eso no debe librar al Discovery del tope de 6 turnos.
+    assert (late.demand_after, late.needs_tag_fill) == ("none", False)
+    assert late.keep_daily_slots == (1,)
+
+
+def test_unqueried_after_duration_skip_does_not_count_as_awaiting_when_queue_reaches_a_later_one():
+    from melora.personalization.turn_queue import candidate_queue
+
+    candidates = tuple(key(i) for i in range(14))
+    planned = [PlannedMix(DAILY1, candidates)]
+    durations = {key(13): Seconds(200)}
+    queue = candidate_queue(planned, {}, set(), durations)
+    target = next_to_resolve(queue, durations, set(), set())
+    assert target is not None and target.key == key(13)
+    result = end(planned, {DAILY1: ()}, {}, durations, set(), resolved_this_turn=0)
+    assert result.outcome != "awaiting_duration"
 
 
 def test_unqueried_candidates_keep_the_cycle_open():

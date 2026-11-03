@@ -243,9 +243,21 @@ def decide_turn_end(
         # Con relleno por decidir el mix aún no está hecho, pero `wants_tag_fill` sigue mirando sólo lo normal.
         return fully_decided(mix) and all(key in decided for key in mix.fill_candidates)
 
+    def needs_fill(mix: PlannedMix) -> bool:
+        # DM-57: Deep Cuts corto no pide relleno ni bloquea; sólo Daily y Discovery.
+        return mix.ref[0] in (DAILY, DISCOVERY) and fully_decided(mix) and count(mix) < MIX_MIN_ITEMS
+
     def is_done(mix: PlannedMix) -> bool:
+        if count(mix) >= MIX_TARGET_ITEMS or regenerating_expired:
+            return True
+        if needs_fill(mix):
+            # Con `fill_candidates` vacío `fill_decided` es cierto de salida (R1-1). Y el relleno es asíncrono:
+            # las etiquetas llegan por el bucle de señales en turnos posteriores, así que sin candidatos de
+            # relleno se espera al tope de turnos en vez de darlo por intentado. Se agota por mix (R1-2).
+            fill_tried = bool(mix.fill_candidates) and fill_decided(mix)
+            return tag_fill_requested and (fill_tried or cycle_after >= REGEN_FILL_MAX_TURNS)
         filled_up = bool(mix.fill_candidates) and count(mix) >= TAG_FILL_UP_TO
-        return count(mix) >= MIX_TARGET_ITEMS or fill_decided(mix) or filled_up or regenerating_expired
+        return fill_decided(mix) or filled_up
 
     def is_publishable(mix: PlannedMix) -> bool:
         return is_published(mix) or count(mix) >= MIX_MIN_ITEMS
@@ -261,23 +273,22 @@ def decide_turn_end(
     if all_done and any_publishable:
         return TurnEnd(outcome, not awaiting, DEMAND_NONE, False, None, keep_daily)
 
-    # DM-57: Deep Cuts corto no pide relleno ni bloquea; sólo Daily y Discovery.
-    wants_tag_fill = any(
-        mix.ref[0] in (DAILY, DISCOVERY) and fully_decided(mix) and count(mix) < MIX_MIN_ITEMS
-        for mix in planned
-    )
-    if wants_tag_fill:
-        reached_twelve = any(count(mix) >= MIX_MIN_ITEMS for mix in planned)
-        if tag_fill_requested and cycle_after >= REGEN_FILL_MAX_TURNS and not reached_twelve:
+    filling = [mix for mix in planned if needs_fill(mix)]
+    if any(not is_done(mix) for mix in filling):
+        return TurnEnd(outcome, not awaiting, demand, True, None, ())
+
+    if all_done:
+        if not filling:
+            # Nada publicable y nada que rellenar (p. ej. sólo Deep Cuts corto o tanda vacía): no hay más que hacer.
+            return TurnEnd(outcome, not awaiting, DEMAND_NONE, False, None, keep_daily)
+        # Nada publicable y el relleno intentado: se reintenta al agotar los turnos, no antes.
+        if tag_fill_requested and cycle_after >= REGEN_FILL_MAX_TURNS:
             if any_published:
                 return TurnEnd(outcome, not awaiting, DEMAND_NONE, False, None, keep_daily)
             return TurnEnd(outcome, not awaiting, demand, False, MIX_RETRY_AFTER, ())
         return TurnEnd(outcome, not awaiting, demand, True, None, ())
-
-    if all_done:
-        # Nada publicable y nada que rellenar (p. ej. sólo Deep Cuts corto o tanda vacía): no hay más que hacer.
-        return TurnEnd(outcome, not awaiting, DEMAND_NONE, False, None, keep_daily)
-    return TurnEnd(outcome, not awaiting, demand, False, None, ())
+    # El relleno ya intentado se conserva puesto: si no, el turno siguiente lo pediría de nuevo.
+    return TurnEnd(outcome, not awaiting, demand, bool(filling) and tag_fill_requested, None, ())
 
 
 def _is_awaiting_duration(

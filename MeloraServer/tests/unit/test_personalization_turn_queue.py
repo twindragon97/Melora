@@ -1,6 +1,8 @@
 from datetime import datetime, timedelta
 
 from melora.personalization.batch_plan import PlannedMix
+from melora.personalization.candidate_memory import Seconds
+from melora.personalization.turn_logic import next_to_resolve
 from melora.personalization.turn_queue import (
     MIX_MIN_ITEMS,
     MIX_TARGET_ITEMS,
@@ -60,6 +62,24 @@ def test_decided_do_not_come_out():
     first = mix("daily", 1, keys("a", 3))
     queue = candidate_queue([first], {}, {("a", "t1")})
     assert [key for _, key in queue] == [("a", "t0"), ("a", "t2")]
+
+
+def test_unqueried_candidates_do_not_consume_slots_so_a_later_one_with_duration_enters():
+    # Los 29 primeros, ausentes = Unqueried: con hueco por cada uno, el último no entraría ni a 25.
+    first = mix("daily", 1, keys("a", 30))
+    last = ("a", "t29")
+    durations = {last: Seconds(200)}
+    queue = candidate_queue([first], {}, set(), durations)
+    assert last in [key for _, key in queue]
+    target = next_to_resolve(queue, durations, set(), set())
+    assert target is not None and target.key == last
+    # La petición de duraciones sigue el orden de la lista: primero los Unqueried.
+    assert wanted_track_durations(queue, {last}) == keys("a", 20)
+
+
+def test_without_durations_map_every_candidate_takes_a_slot():
+    first = mix("daily", 1, keys("a", 30))
+    assert len(candidate_queue([first], {}, set())) == MIX_TARGET_ITEMS
 
 
 def test_full_mix_contributes_nothing():

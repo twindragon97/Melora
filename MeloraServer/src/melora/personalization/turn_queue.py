@@ -22,6 +22,7 @@ from dataclasses import dataclass
 from datetime import datetime
 
 from melora.personalization.batch_plan import MixRef, PlannedMix
+from melora.personalization.candidate_memory import DurationState, NoDuration, Seconds
 from melora.personalization.profile import TrackKey
 
 MIX_MIN_ITEMS = 12
@@ -44,7 +45,15 @@ def candidate_queue(
     planned: Sequence[PlannedMix],
     progress: Mapping[MixRef, MixProgress],
     decided: Collection[TrackKey],
+    durations: Mapping[TrackKey, DurationState] | None = None,
 ) -> tuple[tuple[MixRef, TrackKey], ...]:
+    """`durations` es lo conocido de cada candidato; `None` equivale a que todos tienen duración.
+
+    Un `Unqueried` (o ausente) sale en la cola, para que se le pida la duración, pero no consume hueco:
+    no se puede resolver todavía, así que no debe impedir que entre el siguiente con duración (spec §4,
+    «Turno vacío por duración»; así la cola y DM-63 miden lo mismo).
+    """
+
     def state(mix: PlannedMix) -> MixProgress:
         return progress.get(mix.ref, _NEVER_PUBLISHED)
 
@@ -71,7 +80,8 @@ def candidate_queue(
                     continue
                 taken.add(key)
                 queue.append((mix.ref, key))
-                count += 1
+                if durations is None or isinstance(durations.get(key), (Seconds, NoDuration)):
+                    count += 1
             queued_per_mix[mix.ref] = count - state(mix).filled
 
     fill(never_published, MIX_MIN_ITEMS)

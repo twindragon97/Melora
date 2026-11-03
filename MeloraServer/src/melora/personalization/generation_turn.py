@@ -155,7 +155,7 @@ async def prepare_turn(
     unnamed = {key for key in keys if key not in names}
     decided: set[TrackKey] = {*memory, *catalog, *unnamed}
     decided.update(key for key, duration in durations.items() if isinstance(duration, NoDuration))
-    queue = candidate_queue(planned, snapshot.progress, decided)
+    queue = candidate_queue(planned, snapshot.progress, decided, durations)
     return TurnInputs(snapshot, planned, keys, memory, catalog, durations, names, unnamed, decided, queue, profile.seeds)
 
 
