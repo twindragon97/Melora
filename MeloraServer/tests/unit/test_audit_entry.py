@@ -170,6 +170,7 @@ def test_audit_action_identifiers_are_stable() -> None:
         "catalog.mix_candidate.reused",
         "catalog.search_result.confirmed",
         "catalog.search_result.reused",
+        "lastfm.data_purged",
         "lastfm.link_failed",
         "lastfm.linked",
         "lastfm.unlinked",

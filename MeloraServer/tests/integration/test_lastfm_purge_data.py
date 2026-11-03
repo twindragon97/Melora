@@ -1,0 +1,245 @@
+"""`melora lastfm purge-data` contra PostgreSQL real (M23b S16c, D-64, spec m23b-generation §10).
+
+Es una purga de instancia: borra de todos los usuarios y de las cachés compartidas. Cada prueba empieza
+purgando para que los recuentos exactos no dependan de lo que dejaran otras pruebas en `melora_ci`.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import uuid
+
+import pytest
+
+from melora.entrypoints.cli import main
+from melora.lastfm.link_notify import ACCOUNT_LINKS_CHANNEL
+from melora.lastfm.instance_purge import InstancePurgeCounts, purge_instance_lastfm_data
+from melora.lastfm.signal_store import LinkGuard
+from tests.integration.test_signal_purge import P, p  # noqa: F401  (`p` es una fixture)
+
+STEP_TIMEOUT = 30
+#: `graph` (artista 1 + 6 similares + 4 etiquetas), una etiqueta con 2 pistas, una duración y una resolución.
+CACHE_ROWS = 11 + 3 + 1 + 1
+PRIVATE_TABLES = (
+    "personalization_signal",
+    "lastfm_signal_sync",
+    "personalization_readiness",
+    "mix",
+    "mix_item",
+    "mix_generation_state",
+    "recommendation_set",
+    "recommendation_item",
+    "lastfm_link",
+    "lastfm_link_pending",
+    "scrobble_outbox",
+    "lastfm_love_queue",
+    "lastfm_love_sent",
+)
+SHARED_TABLES = (
+    "lastfm_artist_cache",
+    "lastfm_similar_artist",
+    "lastfm_artist_tag",
+    "lastfm_tag_cache",
+    "lastfm_tag_top_track",
+    "lastfm_track_duration",
+    "mix_candidate_resolution",
+    "lastfm_cache_usage",
+)
+
+
+async def _seed_shared(p: P, key: str) -> None:
+    await p.graph(key)
+    await p.seed_shared(key)
+    tag_key = f"tag-{key}"
+    await p.x(
+        "INSERT INTO lastfm_tag_cache (tag_key, tag_name, normalizer_version) VALUES (:k, 'Rock', 1)", k=tag_key
+    )
+    for rank in (1, 2):
+        await p.x(
+            "INSERT INTO lastfm_tag_top_track (tag_key, artist_key, title_key, artist_name, title, rank) "
+            "VALUES (:k, :a, :t, 'Artista', 'Titulo', :r)",
+            k=tag_key,
+            a=f"{key}-a{rank}",
+            t=f"t{rank}",
+            r=rank,
+        )
+    await p.x(
+        "INSERT INTO mix_candidate_resolution (artist_key, title_key, normalizer_version, outcome, checked_at) "
+        "VALUES (:k, 'titulo', 1, 'no_match', now())",
+        k=key,
+    )
+    await p.x(
+        "INSERT INTO lastfm_cache_usage (category, bytes) VALUES ('graph', 10) "
+        "ON CONFLICT (category) DO UPDATE SET bytes = 10"
+    )
+
+
+async def _seed_link_side(p: P, guard: LinkGuard) -> None:
+    """Vínculo pendiente, un scrobble sin enviar y la cola de loved (pendiente y enviado)."""
+    await p.pending(guard)
+    await p.x(
+        "INSERT INTO scrobble_outbox (id, user_id, listen_id, artist, track, timestamp_utc) "
+        "VALUES (:i, :u, :l, 'A', 'T', now())",
+        i=uuid.uuid4(),
+        u=guard.user_id,
+        l=uuid.uuid4(),
+    )
+    queued = await p.track(await p.artist(p.name("QArtist")), p.name("QTrack"))
+    sent = await p.track(await p.artist(p.name("SArtist")), p.name("STrack"))
+    await p.x(
+        "INSERT INTO lastfm_love_queue (user_id, track_id, action, artist, track) VALUES (:u, :t, 'love', 'A', 'T')",
+        u=guard.user_id,
+        t=queued,
+    )
+    await p.x(
+        "INSERT INTO lastfm_love_sent (user_id, track_id, artist, track, sent_at) VALUES (:u, :t, 'A', 'T', now())",
+        u=guard.user_id,
+        t=sent,
+    )
+
+
+async def _seed_instance(p: P) -> tuple[LinkGuard, LinkGuard, str]:
+    """Dos usuarios vinculados con todo lo personal y generado, y las cachés compartidas."""
+    first = await p.user()
+    second = await p.user()
+    for guard in (first, second):
+        await p.fill(guard)
+        await p.seed_generated(guard)
+        await _seed_link_side(p, guard)
+    key = p.key("Purge")
+    await _seed_shared(p, key)
+    return first, second, key
+
+
+async def _total(p: P, tables: tuple[str, ...]) -> int:
+    return sum([(await p.q(f"SELECT count(*) AS n FROM {table}"))[0]["n"] for table in tables])
+
+
+async def _last_audit(p: P) -> dict:
+    rows = await p.q(
+        "SELECT actor_kind, outcome, change_summary FROM audit_event WHERE action = 'lastfm.data_purged' "
+        "ORDER BY occurred_at DESC LIMIT 1"
+    )
+    return dict(rows[0])
+
+
+async def test_sin_yes_no_borra_nada_y_explica(p: P, capsys: pytest.CaptureFixture[str]) -> None:
+    guard, _, key = await _seed_instance(p)
+
+    code = await asyncio.wait_for(asyncio.to_thread(main, ["lastfm", "purge-data"]), STEP_TIMEOUT)
+
+    assert code == 0
+    assert "--yes" in capsys.readouterr().out
+    assert await p.shape(guard) == (3, 2, 1, 1)
+    assert await p.cache_intact(key)
+    assert await p.generated_shape(guard) == (1, 1, 1, 1, 1)
+    assert await p.link_row(guard) is not None
+
+
+async def test_con_yes_desde_la_orden_borra_e_informa(p: P, capsys: pytest.CaptureFixture[str]) -> None:
+    guard, _, _ = await _seed_instance(p)
+
+    code = await asyncio.wait_for(asyncio.to_thread(main, ["lastfm", "purge-data", "--yes"]), STEP_TIMEOUT)
+
+    assert code == 0
+    assert "Borrado:" in capsys.readouterr().out
+    assert (await p.shape(guard))[:3] == (0, 0, 0)
+
+
+async def test_con_yes_borra_todo_de_todos_vinculos_incluidos_y_conserva_ajustes_y_catalogo(p: P) -> None:
+    await purge_instance_lastfm_data(p.owner)
+    first, second, _ = await _seed_instance(p)
+    track_title = f"%GenTrack%{p.tag}%"
+    assert await p.shape(first) == (3, 2, 1, 1)
+
+    link_events: list[dict] = []
+    async with p.listening() as received:
+        async with p.owner.connect() as listener:
+            driver = (await listener.get_raw_connection()).driver_connection
+            await driver.add_listener(ACCOUNT_LINKS_CHANNEL, lambda _c, _pid, _ch, body: link_events.append(json.loads(body)))
+            counts = await asyncio.wait_for(purge_instance_lastfm_data(p.owner), STEP_TIMEOUT)
+            first_notes = await p.notes(received, first)
+            second_notes = await p.notes(received, second)
+
+    assert counts == InstancePurgeCounts(
+        signals=6,
+        signal_syncs=4,
+        readiness=2,
+        cache_rows=CACHE_ROWS,
+        mixes=2,
+        generation_states=2,
+        recommendation_sets=2,
+        links=2,
+        link_pendings=2,
+        scrobble_outbox=2,
+        love_queue=2,
+        love_sent=2,
+        affected_users=2,
+    )
+    assert await _total(p, PRIVATE_TABLES) == 0
+    assert await _total(p, SHARED_TABLES) == 0
+    for guard in (first, second):
+        assert (await p.snapshot(guard))["settings"] == [{"use_listening_history": False}]
+        assert await p.link_row(guard) is None
+    assert len(await p.q("SELECT 1 FROM track WHERE title LIKE :t", t=track_title)) >= 2
+    for notes in (first_notes, second_notes):
+        assert [{k: v for k, v in n.items() if k != "user_id"} for n in notes] == [
+            {"state": "insufficient", "reason_code": "not_linked"}
+        ]
+    mine = {str(first.user_id), str(second.user_id)}
+    assert sorted(e["user_id"] for e in link_events if e["user_id"] in mine) == sorted(mine)
+    assert {e["state"] for e in link_events} == {"unlinked"}
+
+
+async def test_el_usuario_sin_vinculo_queda_not_linked(p: P) -> None:
+    await purge_instance_lastfm_data(p.owner)
+    guard = await p.user()
+    await p.fill(guard)
+    await p.x("DELETE FROM lastfm_link WHERE user_id = :u", u=guard.user_id)
+
+    async with p.listening() as received:
+        await asyncio.wait_for(purge_instance_lastfm_data(p.owner), STEP_TIMEOUT)
+        notes = await p.notes(received, guard)
+
+    assert [{k: v for k, v in n.items() if k != "user_id"} for n in notes] == [
+        {"state": "insufficient", "reason_code": "not_linked"}
+    ]
+
+
+async def test_escribe_la_auditoria_con_los_recuentos_y_sin_usuarios(p: P) -> None:
+    await purge_instance_lastfm_data(p.owner)
+    await _seed_instance(p)
+
+    await purge_instance_lastfm_data(p.owner)
+
+    entry = await _last_audit(p)
+    assert entry["actor_kind"] == "system" and entry["outcome"] == "succeeded"
+    assert entry["change_summary"] == {
+        "signal_count": 6,
+        "signal_sync_count": 4,
+        "readiness_count": 2,
+        "cache_row_count": CACHE_ROWS,
+        "mix_count": 2,
+        "mix_generation_state_count": 2,
+        "recommendation_set_count": 2,
+        "link_count": 2,
+        "link_pending_count": 2,
+        "scrobble_outbox_count": 2,
+        "love_queue_count": 2,
+        "love_sent_count": 2,
+        "affected_user_count": 2,
+    }
+
+
+async def test_es_idempotente_la_segunda_vez_da_cero(p: P) -> None:
+    await _seed_instance(p)
+    await purge_instance_lastfm_data(p.owner)
+
+    async with p.listening() as received:
+        counts = await asyncio.wait_for(purge_instance_lastfm_data(p.owner), STEP_TIMEOUT)
+        await asyncio.sleep(0.4)
+
+    assert counts == InstancePurgeCounts(*([0] * 13))
+    assert received == []
+    assert (await _last_audit(p))["change_summary"]["signal_count"] == 0

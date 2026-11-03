@@ -1,0 +1,184 @@
+"""`melora lastfm purge-data`: borra de toda la instancia lo que Melora guardó leído de Last.fm (M23b S16c, D-64).
+
+Es la copia de datos de la que habla la ToS 9.3 (spec m23a §9), así que alcanza a **todos** los usuarios. Rol propietario.
+
+Borra: señales, sincronías y readiness; las cachés `graph` y `charts` (artista con sus hijas, duraciones, memoria
+de candidatos, etiquetas con sus hijas); `lastfm_cache_usage`; y lo que se generó con ellas (mixes y
+recomendaciones, con sus items por `CASCADE`).
+
+También borra, como `unlink` y como manda m23a §9: `lastfm_link` (con su `sk`), `lastfm_link_pending`, la cola de
+loved (`lastfm_love_queue`, `lastfm_love_sent`) y `scrobble_outbox`. Todos los usuarios quedan `not_linked`.
+
+**No** borra `personalization_settings`, ni el catálogo ni lo descargado. Las credenciales de la aplicación están
+en el entorno y no se tocan.
+
+Registros y auditoría: sólo recuentos.
+"""
+
+from __future__ import annotations
+
+import logging
+from dataclasses import dataclass
+from uuid import UUID
+
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
+
+from melora.audit.entry import AuditAction, AuditActor, AuditEntry, AuditOutcome, ChangeSummary
+from melora.audit.store import record
+from melora.lastfm.link_notify import notify_link_changed
+from melora.lastfm.link_service import HINT_UNLINKED
+from melora.lastfm.personalization_notify import SCOPE_ALL, notify_mixes_invalidated, notify_status_changed
+from melora.lastfm.signal_purge import PUBLISHED_AFTER_UNLINK
+
+logger = logging.getLogger(__name__)
+
+# Hijas antes que padres: no se depende de que la FK sea `CASCADE` (la de top tracks ni existe).
+_SHARED_CACHE_TABLES = (
+    "lastfm_similar_artist",
+    "lastfm_artist_tag",
+    "lastfm_artist_top_track",
+    "lastfm_artist_cache",
+    "lastfm_tag_top_track",
+    "lastfm_tag_cache",
+    "lastfm_track_duration",
+    "mix_candidate_resolution",
+)
+# Constantes de este módulo: nada viene de fuera.
+_DELETE_CACHE_TABLES = tuple(text(f"DELETE FROM {table}") for table in _SHARED_CACHE_TABLES)
+_DELETE_CACHE_USAGE = text("DELETE FROM lastfm_cache_usage")
+
+# Mismo orden que `unlink`: primero los vínculos, después readiness. Sin esto el worker podría escribir señales a medias.
+_LOCK_LINKS = text("SELECT user_id FROM lastfm_link FOR UPDATE")
+_DELETE_READINESS = text("DELETE FROM personalization_readiness RETURNING user_id")
+_DELETE_SYNC = text("DELETE FROM lastfm_signal_sync RETURNING user_id")
+_DELETE_SIGNALS = text("DELETE FROM personalization_signal RETURNING user_id")
+_DELETE_MIXES = text("DELETE FROM mix RETURNING user_id")
+_DELETE_GENERATION_STATE = text("DELETE FROM mix_generation_state RETURNING user_id")
+_DELETE_RECOMMENDATION_SETS = text("DELETE FROM recommendation_set RETURNING user_id")
+_DELETE_OUTBOX = text("DELETE FROM scrobble_outbox RETURNING user_id")
+_DELETE_LOVE_QUEUE = text("DELETE FROM lastfm_love_queue RETURNING user_id")
+_DELETE_LOVE_SENT = text("DELETE FROM lastfm_love_sent RETURNING user_id")
+_DELETE_PENDING = text("DELETE FROM lastfm_link_pending RETURNING user_id")
+_DELETE_LINK = text("DELETE FROM lastfm_link RETURNING user_id")
+
+PURGE_EXPLANATION = (
+    "Borraría de TODA la instancia, para todos los usuarios: las señales de Last.fm, su sincronía y la readiness; "
+    "los vínculos con Last.fm (con su sesión), los pendientes, la cola de loved y el outbox de scrobbles; las cachés compartidas (artistas y sus similares/etiquetas/canciones, etiquetas, duraciones, memoria de "
+    "candidatos) y su contabilidad; y los mixes y recomendaciones.\n"
+    "No toca: ajustes de personalización, catálogo, descargas ni las credenciales del "
+    "entorno (`.env`).\n"
+    "No se ha cambiado nada. Para ejecutarlo: melora lastfm purge-data --yes"
+)
+
+
+@dataclass(frozen=True, slots=True)
+class InstancePurgeCounts:
+    signals: int
+    signal_syncs: int
+    readiness: int
+    cache_rows: int
+    mixes: int
+    generation_states: int
+    recommendation_sets: int
+    links: int
+    link_pendings: int
+    scrobble_outbox: int
+    love_queue: int
+    love_sent: int
+    affected_users: int
+
+
+async def purge_instance_lastfm_data(engine: AsyncEngine) -> InstancePurgeCounts:
+    """Una transacción: borra, audita y avisa. Los `NOTIFY` salen al confirmar. Idempotente."""
+    async with engine.begin() as connection:
+        await connection.execute(_LOCK_LINKS)
+        affected: set[UUID] = set()
+        link_holders: set[UUID] = set()
+        readiness = await _delete_returning_users(connection, _DELETE_READINESS, affected)
+        signal_syncs = await _delete_returning_users(connection, _DELETE_SYNC, affected)
+        signals = await _delete_returning_users(connection, _DELETE_SIGNALS, affected)
+        mixes = await _delete_returning_users(connection, _DELETE_MIXES, affected)
+        generation_states = await _delete_returning_users(connection, _DELETE_GENERATION_STATE, affected)
+        recommendation_sets = await _delete_returning_users(connection, _DELETE_RECOMMENDATION_SETS, affected)
+
+        scrobble_outbox = await _delete_returning_users(connection, _DELETE_OUTBOX, affected)
+        love_queue = await _delete_returning_users(connection, _DELETE_LOVE_QUEUE, affected)
+        love_sent = await _delete_returning_users(connection, _DELETE_LOVE_SENT, affected)
+        link_pendings = await _delete_returning_users(connection, _DELETE_PENDING, link_holders)
+        links = await _delete_returning_users(connection, _DELETE_LINK, link_holders)
+        affected |= link_holders
+
+        cache_rows = 0
+        for statement in _DELETE_CACHE_TABLES:
+            cache_rows += (await connection.execute(statement)).rowcount
+        await connection.execute(_DELETE_CACHE_USAGE)
+
+        counts = InstancePurgeCounts(
+            signals,
+            signal_syncs,
+            readiness,
+            cache_rows,
+            mixes,
+            generation_states,
+            recommendation_sets,
+            links,
+            link_pendings,
+            scrobble_outbox,
+            love_queue,
+            love_sent,
+            len(affected),
+        )
+        await record(
+            connection,
+            AuditEntry(
+                action=AuditAction.LASTFM_DATA_PURGED,
+                outcome=AuditOutcome.SUCCEEDED,
+                actor=AuditActor.system(),
+                change_summary=ChangeSummary.lastfm_data_purged(
+                    signals=counts.signals,
+                    signal_syncs=counts.signal_syncs,
+                    readiness=counts.readiness,
+                    cache_rows=counts.cache_rows,
+                    mixes=counts.mixes,
+                    generation_states=counts.generation_states,
+                    recommendation_sets=counts.recommendation_sets,
+                    links=counts.links,
+                    link_pendings=counts.link_pendings,
+                    scrobble_outbox=counts.scrobble_outbox,
+                    love_queue=counts.love_queue,
+                    love_sent=counts.love_sent,
+                    affected_users=counts.affected_users,
+                ),
+            ),
+        )
+        await _notify_affected(connection, affected, link_holders)
+    logger.info(
+        "lastfm.instance_purged signals=%d syncs=%d readiness=%d cache_rows=%d mixes=%d recommendation_sets=%d links=%d outbox=%d users=%d",
+        counts.signals,
+        counts.signal_syncs,
+        counts.readiness,
+        counts.cache_rows,
+        counts.mixes,
+        counts.recommendation_sets,
+        counts.links,
+        counts.scrobble_outbox,
+        counts.affected_users,
+    )
+    return counts
+
+
+async def _delete_returning_users(connection: AsyncConnection, statement, affected: set[UUID]) -> int:  # noqa: ANN001
+    rows = (await connection.execute(statement)).all()
+    affected.update(row.user_id for row in rows)
+    return len(rows)
+
+
+async def _notify_affected(connection: AsyncConnection, affected: set[UUID], link_holders: set[UUID]) -> None:
+    """Un aviso por usuario afectado, en la misma transacción (`pg_notify` es barato): estado `not_linked`,
+    invalidación de mixes y, a quien tenía vínculo o pendiente, `account.link_changed` como `unlink`."""
+    for user_id in affected:
+        await notify_status_changed(connection, user_id, *PUBLISHED_AFTER_UNLINK)
+        await notify_mixes_invalidated(connection, user_id, SCOPE_ALL)
+    for user_id in link_holders:
+        await notify_link_changed(connection, user_id, HINT_UNLINKED)

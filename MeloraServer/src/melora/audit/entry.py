@@ -93,6 +93,7 @@ class AuditAction(StrEnum):
     LASTFM_LINKED = "lastfm.linked"
     LASTFM_UNLINKED = "lastfm.unlinked"
     LASTFM_LINK_FAILED = "lastfm.link_failed"
+    LASTFM_DATA_PURGED = "lastfm.data_purged"
 
 
 class AuditOutcome(StrEnum):
@@ -204,6 +205,18 @@ class SummaryKey(StrEnum):
     KEPT_COUNT = "kept_count"
     DUPLICATES_SKIPPED_COUNT = "duplicates_skipped_count"
     REASON = "reason"
+    SIGNAL_COUNT = "signal_count"
+    SIGNAL_SYNC_COUNT = "signal_sync_count"
+    READINESS_COUNT = "readiness_count"
+    CACHE_ROW_COUNT = "cache_row_count"
+    MIX_COUNT = "mix_count"
+    MIX_GENERATION_STATE_COUNT = "mix_generation_state_count"
+    RECOMMENDATION_SET_COUNT = "recommendation_set_count"
+    LINK_COUNT = "link_count"
+    LINK_PENDING_COUNT = "link_pending_count"
+    SCROBBLE_OUTBOX_COUNT = "scrobble_outbox_count"
+    LOVE_QUEUE_COUNT = "love_queue_count"
+    LOVE_SENT_COUNT = "love_sent_count"
 
 
 _YTDLP_VERSION_PATTERN = re.compile(r"\d{4}\.\d{1,2}\.\d{1,2}")
@@ -415,6 +428,43 @@ class ChangeSummary:
     def lastfm_link_failed(cls, outcome: LastFmPendingOutcome) -> ChangeSummary:
         """El motivo del fallo (enumeración cerrada), nunca el nombre de la cuenta de Last.fm."""
         return cls(facts=((SummaryKey.REASON, outcome),))
+
+    @classmethod
+    def lastfm_data_purged(
+        cls,
+        *,
+        signals: int,
+        signal_syncs: int,
+        readiness: int,
+        cache_rows: int,
+        mixes: int,
+        generation_states: int,
+        recommendation_sets: int,
+        links: int,
+        link_pendings: int,
+        scrobble_outbox: int,
+        love_queue: int,
+        love_sent: int,
+        affected_users: int,
+    ) -> ChangeSummary:
+        """Recuentos de `melora lastfm purge-data`: cuántas filas, nunca de quién."""
+        return cls(
+            facts=(
+                (SummaryKey.SIGNAL_COUNT, signals),
+                (SummaryKey.SIGNAL_SYNC_COUNT, signal_syncs),
+                (SummaryKey.READINESS_COUNT, readiness),
+                (SummaryKey.CACHE_ROW_COUNT, cache_rows),
+                (SummaryKey.MIX_COUNT, mixes),
+                (SummaryKey.MIX_GENERATION_STATE_COUNT, generation_states),
+                (SummaryKey.RECOMMENDATION_SET_COUNT, recommendation_sets),
+                (SummaryKey.LINK_COUNT, links),
+                (SummaryKey.LINK_PENDING_COUNT, link_pendings),
+                (SummaryKey.SCROBBLE_OUTBOX_COUNT, scrobble_outbox),
+                (SummaryKey.LOVE_QUEUE_COUNT, love_queue),
+                (SummaryKey.LOVE_SENT_COUNT, love_sent),
+                (SummaryKey.AFFECTED_USER_COUNT, affected_users),
+            )
+        )
 
     @classmethod
     def toolchain_update(

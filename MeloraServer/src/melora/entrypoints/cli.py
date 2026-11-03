@@ -91,6 +91,11 @@ def _build_parser(environment: Environment) -> argparse.ArgumentParser:
         help="Levanta la parada `suspended` (error 26) de Last.fm tras resolverla con Last.fm (M22)",
     )
 
+    lastfm_commands.add_parser(
+        "purge-data",
+        help="Borra de toda la instancia lo leído de Last.fm, mixes y recomendaciones incluidos (M23b S16c)",
+    ).add_argument("--yes", action="store_true", help="Confirma el borrado; sin él no se hace nada")
+
     personalization = subparsers.add_parser(
         "personalization", help="Comprobación de la personalización con Last.fm (M23a)"
     )
@@ -177,6 +182,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "artists":
         return _artists_backfill(settings, args)
     if args.command == "lastfm":
+        if args.lastfm_command == "purge-data":
+            return _lastfm_purge_data(settings, args)
         return _lastfm_clear_stop(settings)
 
     if args.command == "personalization":
@@ -249,6 +256,35 @@ def _artists_backfill(settings: Settings, args: argparse.Namespace) -> int:
             f"conflictos {summary.conflicts}, nombre distinto {summary.name_mismatch}, "
             f"carreras perdidas {summary.lost_race}, errores del proveedor {summary.provider_errors}, "
             f"artistas sin grabación {summary.without_recording}."
+        )
+        return 0
+
+    return asyncio.run(run())
+
+
+def _lastfm_purge_data(settings: Settings, args: argparse.Namespace) -> int:
+    """`melora lastfm purge-data --yes` (M23b S16c, D-64). Rol propietario; sin `--yes` sólo explica."""
+    from sqlalchemy.ext.asyncio import create_async_engine
+    from sqlalchemy.pool import NullPool
+
+    from melora.lastfm.instance_purge import PURGE_EXPLANATION, purge_instance_lastfm_data
+
+    if not args.yes:
+        print(PURGE_EXPLANATION)
+        return 0
+
+    async def run() -> int:
+        engine = create_async_engine(settings.owner_database_url, poolclass=NullPool, hide_parameters=True)
+        try:
+            counts = await purge_instance_lastfm_data(engine)
+        finally:
+            await engine.dispose()
+        print(
+            f"Borrado: señales {counts.signals}, sincronías {counts.signal_syncs}, readiness {counts.readiness}, "
+            f"filas de caché {counts.cache_rows}, mixes {counts.mixes}, estados de generación "
+            f"{counts.generation_states}, conjuntos de recomendaciones {counts.recommendation_sets}; "
+            f"usuarios afectados {counts.affected_users}.\n"
+            "Se conservan los ajustes, los vínculos con Last.fm y las credenciales del entorno (no se tocan)."
         )
         return 0
 
