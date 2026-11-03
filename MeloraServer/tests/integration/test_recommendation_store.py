@@ -7,13 +7,14 @@ import json
 import uuid
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
+from melora.catalog.normalization import normalize_name
 from melora.lastfm.personalization_notify import PERSONALIZATION_MIXES_CHANNEL
 from melora.lastfm.signal_store import LinkGuard
 from melora.personalization.recommendation_store import PostgresRecommendationStore
 from tests.integration.seed_playback import enlazar, insertar_asset
-from tests.integration.test_readiness_evaluator import E, e  # noqa: F401  (fixture `e`)
+from tests.integration.test_readiness_evaluator import NOW, E, e  # noqa: F401  (fixture `e`)
 
 
 async def _tracks(e: E, count: int) -> list[uuid.UUID]:  # noqa: F811
@@ -105,3 +106,123 @@ async def test_tracks_with_audio_solo_devuelve_las_que_tienen_asset(e: E) -> Non
     finally:
         await e.x("DELETE FROM track_asset WHERE track_id = :t", t=tracks[0])
         await e.x("DELETE FROM audio_asset WHERE id = :a", a=asset)
+
+
+# --- «Because you played X» (M23b S13b) ---------------------------------------------------------------
+
+
+async def _albums(e: E, artist_id: uuid.UUID, count: int) -> list[uuid.UUID]:  # noqa: F811
+    ids = []
+    for n in range(count):
+        album_id = uuid.uuid4()
+        await e.x(
+            "INSERT INTO album (id, title, title_normalized, primary_artist_id, release_date, release_type, edition, "
+            "total_tracks, normalizer_version, created_at) VALUES (:id, :t, :t, :a, NULL, 'album', 'standard', NULL, 1, now())",
+            id=album_id, t=f"Album {n} {uuid.uuid4().hex[:6]}", a=artist_id,
+        )
+        ids.append(album_id)
+    return ids
+
+
+@asynccontextmanager
+async def _catalog_albums(e: E, *counts: int) -> AsyncIterator[list[list[uuid.UUID]]]:  # noqa: F811
+    """Un artista por cuenta, con sus álbumes; los álbumes se borran antes que los artistas (RESTRICT)."""
+    groups = [await _albums(e, await e.artist(e.name(f"Art{n}")), count) for n, count in enumerate(counts)]
+    try:
+        yield groups
+    finally:
+        await e.x("DELETE FROM album WHERE id = ANY(:ids)", ids=[album for group in groups for album in group])
+
+
+async def _because(e: E, guard: LinkGuard) -> dict | None:  # noqa: F811
+    rows = await e.q(
+        "SELECT seed_artist_key, seed_artist_name, seed_changed_at FROM recommendation_set "
+        "WHERE user_id = :u AND surface = 'because_you_played'",
+        u=guard.user_id,
+    )
+    return dict(rows[0]) if rows else None
+
+
+async def _because_albums(e: E, guard: LinkGuard) -> list[uuid.UUID]:  # noqa: F811
+    rows = await e.q(
+        "SELECT album_id FROM recommendation_item WHERE user_id = :u AND surface = 'because_you_played' "
+        "ORDER BY position",
+        u=guard.user_id,
+    )
+    return [row["album_id"] for row in rows]
+
+
+async def test_because_guarda_y_conserva_seed_changed_at_solo_si_x_no_cambia(e: E) -> None:  # noqa: F811
+    guard = await e.rdy()
+    store = PostgresRecommendationStore(e.worker)
+    async with _catalog_albums(e, 4) as ((albums,)):
+        assert await store.save_because(guard, "x", "X", albums[:3]) is True
+        first = await _because(e, guard)
+        assert await _because_albums(e, guard) == albums[:3]
+        assert await store.previous_because_seed(guard.user_id) == "x"
+
+        await e.x("UPDATE recommendation_set SET seed_changed_at = seed_changed_at - interval '3 days' WHERE user_id = :u", u=guard.user_id)
+        old = (await _because(e, guard))["seed_changed_at"]
+        assert old < first["seed_changed_at"]
+
+        assert await store.save_because(guard, "x", "X", albums[1:4]) is True
+        assert (await _because(e, guard))["seed_changed_at"] == old, "misma X: no cambia"
+        assert await _because_albums(e, guard) == albums[1:4]
+
+        assert await store.save_because(guard, "otra", "Otra", albums[:3]) is True
+        assert (await _because(e, guard))["seed_changed_at"] > old, "otra X: cambia"
+
+
+async def test_because_con_menos_de_tres_albumes_borra_el_conjunto(e: E) -> None:  # noqa: F811
+    guard = await e.rdy()
+    store = PostgresRecommendationStore(e.worker)
+    async with _catalog_albums(e, 3) as ((albums,)):
+        await store.save_because(guard, "x", "X", albums)
+
+        assert await store.save_because(guard, "x", "X", albums[:2]) is True
+
+        assert await _because(e, guard) is None
+        assert await _because_albums(e, guard) == []
+
+
+async def test_because_con_la_guarda_cambiada_no_escribe(e: E) -> None:  # noqa: F811
+    guard = await e.rdy()
+    store = PostgresRecommendationStore(e.worker)
+    async with _catalog_albums(e, 3) as ((albums,)):
+        stale = LinkGuard(guard.user_id, "otro-" + guard.username_key)
+
+        assert await store.save_because(stale, "x", "X", albums) is False
+
+        assert await _because(e, guard) is None
+
+
+async def test_albums_of_artists_lee_con_el_rol_del_worker_y_solo_los_pedidos(e: E) -> None:  # noqa: F811
+    store = PostgresRecommendationStore(e.worker)
+    async with _catalog_albums(e, 2, 1) as (first, other):
+        key = (await e.q("SELECT name_normalized FROM artist WHERE id = (SELECT primary_artist_id FROM album WHERE id = :a)", a=first[0]))[0]["name_normalized"]
+
+        found = await store.albums_of_artists([key])
+
+        assert {album.album_id for album in found} == set(first)
+        assert other[0] not in {album.album_id for album in found}
+        assert {album.release_type for album in found} == {"album"}
+        assert await store.albums_of_artists([]) == ()
+
+
+async def test_artist_plays_30d_usa_listen_solo_con_el_interruptor_y_lastfm_siempre(e: E) -> None:  # noqa: F811
+    guard = await e.rdy()
+    store = PostgresRecommendationStore(e.worker)
+    local_name = e.name("Local")
+    local_track = await e.track(await e.artist(local_name), "Uno")
+    await e.listens(guard, local_track, 4, days_ago=2)
+    await e.listens(guard, await e.track(await e.artist(e.name("Vieja")), "Dos"), 9, days_ago=60)
+    lastfm_key = e.key("Remoto")
+    await e.put_signals(guard, [("recent_artist", "", lastfm_key, "", 7)])
+    since = NOW - timedelta(days=30)
+
+    on = await store.artist_plays_30d(guard.user_id, since, use_listening_history=True)
+    off = await store.artist_plays_30d(guard.user_id, since, use_listening_history=False)
+
+    local_key = normalize_name(local_name)
+    assert on == {lastfm_key: 7, local_key: 4}, "las de hace 60 días no cuentan"
+    assert off == {lastfm_key: 7}, "con el interruptor apagado `listen` no cuenta"

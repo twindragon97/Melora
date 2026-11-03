@@ -64,8 +64,15 @@ _WORKER_READABLE_TABLES = ("track", "audio_asset", "track_asset", "artist")
 #: desarrollo, y seguir comprobándolo es lo que evita que los `GRANT` de M13 y
 #: de la 0046 se conviertan en un `GRANT` a todo.
 _WORKER_FORBIDDEN_TABLES = tuple(
-    table for table in _CATALOG_TABLES if table not in _WORKER_READABLE_TABLES
+    table for table in _CATALOG_TABLES if table not in (*_WORKER_READABLE_TABLES, "album")
 )
+
+#: `album` desde la 0047 (M23b S13b, ADR-0036 punto 15), pero **sólo por columnas**: el generador de
+#: «Because you played» elige álbumes del catálogo de un artista y sus similares. Es catálogo compartido,
+#: no datos privados. Lee `id`, `primary_artist_id` y `release_type`; el resto (título, fechas, edición)
+#: no lo necesita y sigue cerrado, igual que `album_track`.
+_WORKER_ALBUM_COLUMNS = ("id", "primary_artist_id", "release_type")
+_WORKER_ALBUM_CLOSED_COLUMNS = ("title", "title_normalized", "release_date", "edition", "total_tracks", "created_at")
 
 
 async def _truncate_catalog_tables(settings: Settings) -> None:
@@ -408,6 +415,34 @@ async def test_melora_worker_alcanza_lo_que_necesita_para_publicar(
         async with engine.connect() as connection:
             async with connection.begin():
                 await connection.execute(text(f"SELECT 1 FROM {table}"))
+    finally:
+        await engine.dispose()
+
+
+@pytest.mark.parametrize("column", _WORKER_ALBUM_COLUMNS)
+async def test_melora_worker_lee_de_album_solo_las_columnas_concedidas(
+    test_db_env: Settings, column: str
+) -> None:
+    engine = create_async_engine(test_db_env.worker_database_url, poolclass=NullPool)
+    try:
+        async with engine.connect() as connection:
+            async with connection.begin():
+                await connection.execute(text(f"SELECT {column} FROM album"))
+    finally:
+        await engine.dispose()
+
+
+@pytest.mark.parametrize("column", _WORKER_ALBUM_CLOSED_COLUMNS)
+async def test_melora_worker_no_lee_el_resto_de_columnas_de_album(
+    test_db_env: Settings, column: str
+) -> None:
+    engine = create_async_engine(test_db_env.worker_database_url, poolclass=NullPool)
+    try:
+        async with engine.connect() as connection:
+            async with connection.begin():
+                with pytest.raises(DBAPIError) as excinfo:
+                    await connection.execute(text(f"SELECT {column} FROM album"))
+        assert excinfo.value.orig.sqlstate == _INSUFFICIENT_PRIVILEGE
     finally:
         await engine.dispose()
 

@@ -10,6 +10,7 @@ import pytest
 from melora.personalization import generation_turn
 from melora.personalization.batch_plan import DAILY, PlannedMix
 from melora.personalization.candidate_memory import Seconds
+from melora.personalization.profile import Profile
 from melora.personalization.candidate_resolver import CandidateOutcome
 from melora.personalization.candidate_resolver import CandidateOutcomeKind as Kind
 from melora.personalization.deep_cuts import TopTrack
@@ -49,7 +50,7 @@ class FakeProfile:
         return True
 
     async def load_profile(self, user_id):
-        return object()
+        return Profile(seeds=(), known_tracks=frozenset(), track_familiarity={})
 
 
 class FakeSnapshot:

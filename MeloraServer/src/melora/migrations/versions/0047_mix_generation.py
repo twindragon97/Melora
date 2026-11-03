@@ -353,10 +353,15 @@ def upgrade() -> None:
     op.execute(f'GRANT INSERT, UPDATE ON track_recording TO "{worker_role}"')
     op.execute(f'GRANT UPDATE (artwork_id) ON track TO "{worker_role}"')
     op.execute(f'GRANT SELECT, INSERT, UPDATE ON artwork, artwork_source TO "{worker_role}"')
+    # ADR-0036 punto 15, «Because you played» (M23b S13b): elegir los álbumes del catálogo de un artista y sus
+    # similares. Es catálogo compartido, no datos privados. SELECT por columnas y sólo las que lee la consulta:
+    # ni título ni fechas, y `album_track` sigue cerrada.
+    op.execute(f'GRANT SELECT (id, primary_artist_id, release_type) ON album TO "{worker_role}"')
 
 
 def downgrade() -> None:
     worker_role = validate_role_name(load_settings().db_worker.user)
+    op.execute(f'REVOKE SELECT (id, primary_artist_id, release_type) ON album FROM "{worker_role}"')
     op.execute(f'REVOKE SELECT, INSERT, UPDATE ON artwork, artwork_source FROM "{worker_role}"')
     op.execute(f'REVOKE UPDATE (artwork_id) ON track FROM "{worker_role}"')
     op.execute(f'REVOKE INSERT, UPDATE ON track_recording FROM "{worker_role}"')

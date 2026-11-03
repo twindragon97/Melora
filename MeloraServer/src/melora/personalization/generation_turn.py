@@ -26,16 +26,17 @@ import logging
 import uuid
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Protocol
 
 from melora.lastfm.signal_store import LinkGuard
+from melora.personalization.because import BECAUSE_WINDOW_DAYS, candidate_artist_keys, choose_seed, select_albums
 from melora.personalization.batch_plan import DAILY, MixRef, PlannedMix, plan_batch
 from melora.personalization.candidate_memory import DurationState, MemoryHit, NoDuration
 from melora.personalization.candidate_resolver import CandidateOutcome, CandidateOutcomeKind, MixCandidate
 from melora.personalization.generation_snapshot_store import GenerationSnapshot
 from melora.personalization.generation_state_store import DEMAND_NONE, MIX_TURN_INTERVAL, GenerationState
-from melora.personalization.profile import Profile, TrackKey
+from melora.personalization.profile import Profile, Seed, TrackKey
 from melora.personalization.quick_picks import select_quick_picks
 from melora.personalization.tag_fill_plan import add_tag_fill
 from melora.personalization.turn_logic import (
@@ -95,6 +96,7 @@ class TurnInputs:
     unnamed: set[TrackKey]
     decided: set[TrackKey]
     queue: tuple[tuple[MixRef, TrackKey], ...]
+    seeds: tuple[Seed, ...] = ()
 
 
 async def load_snapshot(user_id: uuid.UUID, *, profile_store, snapshot_store) -> tuple[Profile, GenerationSnapshot]:
@@ -154,7 +156,7 @@ async def prepare_turn(
     decided: set[TrackKey] = {*memory, *catalog, *unnamed}
     decided.update(key for key, duration in durations.items() if isinstance(duration, NoDuration))
     queue = candidate_queue(planned, snapshot.progress, decided)
-    return TurnInputs(snapshot, planned, keys, memory, catalog, durations, names, unnamed, decided, queue)
+    return TurnInputs(snapshot, planned, keys, memory, catalog, durations, names, unnamed, decided, queue, profile.seeds)
 
 
 class GenerationTurnRunner:
@@ -244,6 +246,7 @@ class GenerationTurnRunner:
             return TurnEnd(OUTCOME_NO_CANDIDATES, False, state.demand, state.needs_tag_fill, None, ())
         if published_daily:
             await self._renew_quick_picks(guard, inputs, resolved, actions)
+            await self._renew_because(guard, inputs)
         end = decide_turn_end(
             planned,
             tracks_by_mix,
@@ -326,6 +329,23 @@ class GenerationTurnRunner:
             await store.previous_quick_picks(guard.user_id),
         )
         await store.save_quick_picks(guard, picks)
+
+    async def _renew_because(self, guard: LinkGuard, inputs: TurnInputs) -> None:
+        """Recalcula «Because you played X» junto a las Quick picks (§3.9). Sin búsquedas: sólo álbumes del catálogo."""
+        if self._recommendation_store is None:
+            return
+        store = self._recommendation_store
+        user_id = guard.user_id
+        since = self._clock() - timedelta(days=BECAUSE_WINDOW_DAYS)
+        use_history = await self._profile_store.read_use_listening_history(user_id)
+        plays = await store.artist_plays_30d(user_id, since, use_listening_history=use_history)
+        similar = inputs.snapshot.similar
+        seed = choose_seed(inputs.seeds, similar, plays, await store.previous_because_seed(user_id))
+        if seed is None:
+            await store.save_because(guard, "", "", ())
+            return
+        albums = await store.albums_of_artists(candidate_artist_keys(seed.artist_key, similar))
+        await store.save_because(guard, seed.artist_key, seed.name, select_albums(seed.artist_key, similar, albums))
 
     async def _publish(self, guard: LinkGuard, actions: tuple[PublishAction, ...]) -> tuple[bool, bool]:
         """Publica en orden. Devuelve `(guarda_vigente, publicó_algún_daily)`.
