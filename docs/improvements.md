@@ -1726,3 +1726,10 @@ Hallados en la revisión de M23b (`docs/quality/m23b-review-audit.md`) y dejados
 - **Prueba inestable:** `test_events_stream.py::test_el_stream_nuevo_de_la_misma_sesion_desplaza_al_viejo_sin_503` falló una vez
   por `TimeoutError` de asyncio en la batería completa del 2026-11-03 (trozo 2, con carga) y pasó sola tres veces seguidas y en la
   batería anterior. Su plazo es ajustado para la máquina cargada; ampliarlo si se repite.
+- **Tope por artista sólo en `append`:** desde `11434667` el publicador respeta el tope al crecer, pero el plan
+  (`turn_logic.assemble_mix_tracks`) no sabe qué artistas ya están publicados. Lo que `append` rechaza ocupa sitio de las 25
+  planificadas, y el mix puede quedarse por debajo de 25 hasta la regeneración aunque haya candidatas válidas detrás (M1). Y la
+  cola puede resolver candidatas que luego no entran (M2). Remedio: aplicar el tope en la planificación contando lo publicado
+  (`snapshot.published_tracks` ya trae la clave). Además, `publish_initial`/`publish_regeneration` confían en el tope de la
+  selección, que cuenta por clave de Last.fm; si una resolución acaba en un `primary_artist_id` distinto («feat.», dos filas de
+  `artist` con el mismo nombre normalizado), una publicación puede llevar 1-2 pistas de más de un artista. Sin medir.

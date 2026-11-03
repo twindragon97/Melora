@@ -120,3 +120,9 @@ ficheros de O1 vuelven byte a byte a `b6fae2f8` (auditado PASS en la 2.ª vuelta
 veían porque usan proveedores falsos. Arreglo con prueba que exige todo el protocolo. Revisión PASS; auditoría PASS. Notas de la
 auditoría: una ficha cubre hasta `keep_candidates` (5) llamadas `duration_of` además de la búsqueda y los detalles; y
 `_fill_missing_durations` traga `RateLimited` (misma familia que R2-H5, improvements §45).
+
+**6.ª vuelta, `11434667` (hallado midiendo el servidor del owner):** un Daily publicado llegó a 6 pistas de un artista con tope 3.
+Cada turno replanifica y `append` añadía lo que faltaba sin contar los artistas ya publicados. Arreglo: `append` aplica el tope
+contando lo publicado. Revisión PASS; auditoría PASS. Anotado en improvements §45: el plan no conoce el tope de lo publicado (M1,
+un mix puede quedarse corto hasta la regeneración; M2, alguna resolución gastada en balde) y la selección cuenta por clave de
+Last.fm, que en casos raros puede no coincidir con el artista del catálogo.
