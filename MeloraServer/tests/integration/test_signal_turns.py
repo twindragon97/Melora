@@ -705,20 +705,33 @@ async def test_cf5_una_semilla_con_error_persistente_no_evalua_en_cada_ciclo(h: 
     clock = [NOW]
     reader = h.reader(with_graph=True, clock=lambda: clock[0])
 
+    # Qué turnos llamaron a Last.fm y cuáles pidieron `similar`: el reparto de las llamadas de los otros tipos
+    # entre turnos depende de lo que ya hubiera en `lastfm_artist_cache` (con la tabla vacía caen en turnos
+    # distintos, 0/10/20/... s), así que la prueba no puede suponer en qué turnos caen; mide contra los turnos
+    # con llamadas, que es lo que de verdad se afirma.
     evaluations: list[datetime] = []
+    call_turns: list[datetime] = []
+    similar_attempts: list[datetime] = []
     for _ in range(40):  # 400 s con ciclos de 10 s
+        before = len(h.requests)
         await reader.run_turn()
+        made = h.requests[before:]
+        if made:
+            call_turns.append(clock[0])
+        if any(params["method"] == "artist.getSimilar" for params in made):
+            similar_attempts.append(clock[0])
         stamp = await evaluated_at(h, guard)
         if stamp is not None and (not evaluations or stamp != evaluations[-1]):
             evaluations.append(stamp)
         clock[0] += timedelta(seconds=10)
 
-    # Sólo evalúan los turnos con llamadas: `similar` en 0, 60 y 180 s, y cada uno de los otros tipos una vez.
-    # Antes eran 40. Los otros tipos pueden caer en el mismo turno o en dos según cuántas llamadas conceda el
-    # pacer; en la batería completa cayeron en dos (12:00 y 12:00:10), así que la cota cuenta uno por tipo.
-    assert len(evaluations) <= 3 + (len(GRAPH_KINDS) - 1), evaluations
+    # Sólo evalúan los turnos con llamadas (antes eran 40): ningún sello cae fuera de ellos, y `similar`
+    # se reintenta en 0, 60 y 180 s como mucho.
+    assert evaluations, "la semilla debió evaluarse al menos una vez"
+    assert set(evaluations) <= set(call_turns), (evaluations, call_turns)
+    assert len(call_turns) <= 3 + len(GRAPH_KINDS) * 2, call_turns  # no una por ciclo; cota holgada, no exacta
+    assert len(similar_attempts) <= 3, similar_attempts
     assert evaluations[-1] <= NOW + timedelta(seconds=180), "estancada la semilla, ya no hay más evaluaciones"
-    similar_attempts = [stamp for stamp in evaluations if stamp != NOW + timedelta(seconds=10)]
     gaps = [later - earlier for earlier, later in zip(similar_attempts, similar_attempts[1:])]
     assert all(gap >= timedelta(seconds=60) for gap in gaps), gaps  # el retroceso espacia los intentos
     # A los fallos repetidos la semilla deja de esperarse: el barrido inicial se da por hecho.
