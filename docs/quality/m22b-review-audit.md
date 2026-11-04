@@ -196,3 +196,27 @@ Auditoría: doble filtro por usuario (bloqueo y UPDATE); la prueba de «otro usu
 |---|---|---|---|
 | R35 | baja | `loved_resolver.py:76` no mira el booleano de `expire_with_mapping`/`expire_own_case`: si una elección manual gana la carrera, el resolvedor asienta RESOLVED con la pista del mapeo y no con la elegida | **S7**, con R13/R16: si el cierre devuelve False, releer en vez de asentar |
 | — | nit | Rama `needs_choice` con `rowcount` 0 devuelve False con commit, no rollback; no escribe nada | Nada |
+
+## S5 · Escritor del like (`35f2afe6`) y limpieza S5b (`927d1795`)
+
+Hechos medidos para D-318: ni la ruta de likes ni un disparador avisan de cambios en `track_like`; Liked se relee al
+abrirse y con `lastfm.loved_sync.changed`. El escritor no emite nada propio.
+
+### Auditoría de seguridad: PASS (2026-11-04)
+
+| # | Sev. | Hallazgo | Decisión |
+|---|---|---|---|
+| A18 | info | El `DO UPDATE` sobrescribe con los nombres de Last.fm los de un love que mandó Melora; con una resolución equivocada, un unlike haría `unlove` del nombre de Last.fm | Lo pide DM-5; **S0-2** |
+| A19 | hipótesis | Un `love` de Melora en cola para el mismo `(user, track)`, al entregarse, borra y reinserta `lastfm_love_sent` con los nombres de Melora | **Integración de S5**: cubrir el orden «love en cola, después import» |
+
+### Revisión de código: FAIL por R36 (2026-11-04)
+
+| # | Sev. | Hallazgo | Decisión |
+|---|---|---|---|
+| R36 | **media-alta** | `_LINK_IS_LINKED` lee el vínculo sin bloquearlo. Desvincular y cambiar de cuenta lo bloquean `FOR UPDATE` y borran `lastfm_love_sent`; en la carrera, el escritor deja un `love_sent` vivo tras desvincular y, tras un cambio de cuenta, un unlike enviaría `unlove` a la cuenta nueva. `love_enqueue` ya lo resuelve con `FOR SHARE` | **Corregir**: vínculo `FOR SHARE` primero (orden vínculo → ítem, como `signal_purge`), que cubre también la comprobación (a). Unitaria del bloqueo; la carrera, en integración con dos conexiones |
+| R37 | baja | El `DO UPDATE` también pisa `sent_at`; DM-5 dice sólo `artist, track` | **Corregir**: quitar `sent_at` del `SET`, alineado con la spec (`sent_at` es cuándo se mandó el love) |
+| R38 | baja | Unlike concurrente con un like previo: entre el `INSERT … DO NOTHING` y el upsert, `delete_like` no ve rastro y no encola `unlove`; queda `love_sent` sin like | Residuo aceptado, se anota en DM-7 (cerrarlo pide UPDATE sobre `track_like`) |
+| R39 | baja | Dos ítems que resuelven a la misma pista viva: el segundo queda `already_liked` y reescribe los nombres de `love_sent` | Aceptado (índice no único, CHECKs se cumplen) |
+| R40 | baja | `_SET_OUTCOME` mueve `track_id` a la viva y deja `resolution_id` en el expediente que la resolvió | Aceptado: el expediente es la procedencia |
+| R41 | baja | Unitarias sólo de parámetros; falta `loved_at=None` | **Corregir** la de `loved_at=None` y la de `FOR SHARE`; lo semántico va a integración |
+| — | condición | Con el rol worker el upsert falla (sin UPDATE en `lastfm_love_sent`) | **S7** (R33): el runner corre con `api` |
