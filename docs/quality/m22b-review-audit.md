@@ -64,3 +64,14 @@ READ COMMITTED el WHERE se reevalúa sobre la fila nueva. `_EXPLAIN_DENIAL` nunc
   en rojo al quitar los `GREATEST` (`CheckViolationError`) y la mutación se revirtió con `cmp` idéntico.
 - Menores cerrados: el doble de prueba usa ahora `*, klass`, y ADR-0037 §4 aclara que «capacidad 20» en ADR-0036 y m23b
   significa la ráfaga de la instancia (15 + 5).
+
+### R1 cerrado: batería de integración entera sobre S1 + S2 (`8518b1c0`, 2026-11-04)
+
+2243 pasadas, 1 omitida, 2 fallos, en 1 h 11 min. Los dos pasan solos (2 pasadas, código de salida 0), y ninguno
+toca código de M22b:
+
+- `test_playlist_import_runner_smoke::test_fallo_transitorio_se_reintenta…`: el que ya se había visto fallar en batería
+  y pasar solo. Depende de los tiempos.
+- `test_scrobble_purge::test_batches_of_500…`: borró 700 filas en un lote de 500. Es un defecto real de M22, no de
+  M22b: `DELETE … WHERE id IN (SELECT … LIMIT … SKIP LOCKED)` no garantiza el `LIMIT` en PostgreSQL, porque según el
+  plan la subconsulta se reevalúa. Queda como tarea aparte, fuera de M22b.
