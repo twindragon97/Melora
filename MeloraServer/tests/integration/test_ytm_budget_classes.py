@@ -1,6 +1,6 @@
 """Clases de resolución del presupuesto de YouTube Music (M22b I3, ADR-0037 §4) contra PostgreSQL real.
 
-Prueba la SQL de `try_reserve(klass)` y `renew_loved_demand`: qué cubo gasta cada clase, el bloqueo de `mix`
+Prueba la SQL de `try_reserve(klass=klass)` y `renew_loved_demand`: qué cubo gasta cada clase, el bloqueo de `mix`
 mientras `loved_incremental` tiene demanda, y que disyuntor y espaciado valen para las tres clases. Se usa el rol
 worker; la fila `id = 1` se restaura después de cada prueba.
 """
@@ -121,7 +121,7 @@ def _store(engine: AsyncEngine, *, min_interval_seconds: int = _SPACING_DISABLED
 async def test_loved_spends_the_sub_bucket_first(worker_engine: AsyncEngine, klass: ResolutionClass) -> None:
     await _set_state(worker_engine, tokens=10, loved_tokens=3)
 
-    assert (await _store(worker_engine).try_reserve(klass)).granted
+    assert (await _store(worker_engine).try_reserve(klass=klass)).granted
 
     row = await _read_row(worker_engine)
     assert float(row.loved_tokens) == pytest.approx(2, abs=_TOLERANCE)
@@ -134,7 +134,7 @@ async def test_loved_with_an_empty_sub_bucket_spends_the_common_bucket(
 ) -> None:
     await _set_state(worker_engine, tokens=10, loved_tokens=0)
 
-    assert (await _store(worker_engine).try_reserve(klass)).granted
+    assert (await _store(worker_engine).try_reserve(klass=klass)).granted
 
     row = await _read_row(worker_engine)
     assert float(row.tokens) == pytest.approx(9, abs=_TOLERANCE)
@@ -146,7 +146,7 @@ async def test_mix_with_an_empty_common_bucket_and_no_stamps_spends_the_sub_buck
 ) -> None:
     await _set_state(worker_engine, tokens=0, loved_tokens=3)
 
-    assert (await _store(worker_engine).try_reserve(ResolutionClass.MIX)).granted
+    assert (await _store(worker_engine).try_reserve(klass=ResolutionClass.MIX)).granted
 
     row = await _read_row(worker_engine)
     assert float(row.loved_tokens) == pytest.approx(2, abs=_TOLERANCE)
@@ -157,7 +157,7 @@ async def test_mix_with_an_empty_common_bucket_is_denied_while_bulk_demand_is_li
 ) -> None:
     await _set_state(worker_engine, tokens=0, loved_tokens=3, bulk=60)
 
-    result = await _store(worker_engine).try_reserve(ResolutionClass.MIX)
+    result = await _store(worker_engine).try_reserve(klass=ResolutionClass.MIX)
 
     assert result.status is ReserveStatus.DENIED
     assert float((await _read_row(worker_engine)).loved_tokens) == pytest.approx(3, abs=_TOLERANCE)
@@ -166,18 +166,18 @@ async def test_mix_with_an_empty_common_bucket_is_denied_while_bulk_demand_is_li
 async def test_mix_spends_the_sub_bucket_once_the_bulk_stamp_has_expired(worker_engine: AsyncEngine) -> None:
     await _set_state(worker_engine, tokens=0, loved_tokens=3, bulk=-1)
 
-    assert (await _store(worker_engine).try_reserve(ResolutionClass.MIX)).granted
+    assert (await _store(worker_engine).try_reserve(klass=ResolutionClass.MIX)).granted
 
 
 async def test_mix_with_common_tokens_ignores_a_bulk_stamp_and_spends_the_common_bucket(
     worker_engine: AsyncEngine,
 ) -> None:
-    await _set_state(worker_engine, tokens=20, loved_tokens=3, bulk=60)
+    await _set_state(worker_engine, tokens=15, loved_tokens=3, bulk=60)
 
-    assert (await _store(worker_engine).try_reserve(ResolutionClass.MIX)).granted
+    assert (await _store(worker_engine).try_reserve(klass=ResolutionClass.MIX)).granted
 
     row = await _read_row(worker_engine)
-    assert float(row.tokens) == pytest.approx(19, abs=_TOLERANCE)
+    assert float(row.tokens) == pytest.approx(14, abs=_TOLERANCE)
     assert float(row.loved_tokens) == pytest.approx(3, abs=_TOLERANCE)
 
 
@@ -187,7 +187,7 @@ async def test_mix_is_denied_not_spaced_while_incremental_demand_is_live_even_wi
     # Espaciado activo y antigüedad de 60 s: lo único que impide la reserva es el sello.
     await _set_state(worker_engine, tokens=20, loved_tokens=5, incremental=60)
 
-    result = await _store(worker_engine, min_interval_seconds=5).try_reserve(ResolutionClass.MIX)
+    result = await _store(worker_engine, min_interval_seconds=5).try_reserve(klass=ResolutionClass.MIX)
 
     assert result.status is ReserveStatus.DENIED
 
@@ -198,13 +198,13 @@ async def test_loved_is_granted_in_the_same_state_where_mix_is_denied(
 ) -> None:
     await _set_state(worker_engine, tokens=20, loved_tokens=5, incremental=60)
 
-    assert (await _store(worker_engine).try_reserve(klass)).granted
+    assert (await _store(worker_engine).try_reserve(klass=klass)).granted
 
 
 async def test_mix_is_granted_once_the_incremental_stamp_has_expired(worker_engine: AsyncEngine) -> None:
     await _set_state(worker_engine, tokens=20, loved_tokens=5, incremental=-1)
 
-    assert (await _store(worker_engine).try_reserve(ResolutionClass.MIX)).granted
+    assert (await _store(worker_engine).try_reserve(klass=ResolutionClass.MIX)).granted
 
 
 @pytest.mark.parametrize("klass", _LOVED_CLASSES)
@@ -243,8 +243,8 @@ async def test_spacing_applies_across_classes(
     await _set_state(worker_engine, tokens=20, loved_tokens=5)
     store = _store(worker_engine, min_interval_seconds=5)
 
-    assert (await store.try_reserve(first)).granted
-    spaced = await store.try_reserve(second)
+    assert (await store.try_reserve(klass=first)).granted
+    spaced = await store.try_reserve(klass=second)
 
     assert spaced.status is ReserveStatus.SPACING
     assert 0 < spaced.wait_seconds <= 5
@@ -254,7 +254,7 @@ async def test_spacing_applies_across_classes(
 async def test_open_breaker_denies_every_class(worker_engine: AsyncEngine, klass: ResolutionClass) -> None:
     await _set_state(worker_engine, tokens=20, loved_tokens=5, breaker=600)
 
-    assert (await _store(worker_engine).try_reserve(klass)).status is ReserveStatus.DENIED
+    assert (await _store(worker_engine).try_reserve(klass=klass)).status is ReserveStatus.DENIED
 
 
 async def test_mixed_burst_never_grants_more_than_the_tokens_in_both_buckets(worker_engine: AsyncEngine) -> None:
@@ -262,7 +262,7 @@ async def test_mixed_burst_never_grants_more_than_the_tokens_in_both_buckets(wor
     store = _store(worker_engine)
     classes = [_ALL_CLASSES[index % 3] for index in range(24)]
 
-    results = await asyncio.gather(*(store.try_reserve(klass) for klass in classes))
+    results = await asyncio.gather(*(store.try_reserve(klass=klass) for klass in classes))
 
     assert sum(result.granted for result in results) == 5
     row = await _read_row(worker_engine)

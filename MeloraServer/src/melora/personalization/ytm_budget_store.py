@@ -16,7 +16,8 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from melora.personalization.ytm_budget import breaker_delay
 
 YTM_BACKGROUND_RESOLUTIONS_PER_HOUR = 120
-YTM_BACKGROUND_CAPACITY = 20
+#: Capacidad del cubo común. Con el subcubo de loved (5) la ráfaga de la instancia suma 20, el tope de ADR-0014.
+YTM_BACKGROUND_CAPACITY = 15
 #: Capacidad del subcubo de loved: su valor por defecto en la migración 0048.
 YTM_BACKGROUND_LOVED_CAPACITY = 5
 YTM_BACKGROUND_MIN_INTERVAL_SECONDS = 5
@@ -60,9 +61,14 @@ class ReserveResult:
 
 
 # Fichas de cada cubo rellenadas hasta `now()` (con los valores antiguos de la fila).
-_COMMON_NOW = "LEAST(:capacity, tokens + :rate_per_second * EXTRACT(EPOCH FROM (now() - refilled_at)))"
+# `GREATEST(0, ...)`: bajo READ COMMITTED una transacción con `now()` anterior puede ganar el bloqueo después de otra
+# y ver `refilled_at` en su futuro; un tiempo negativo restaría fichas y saltaría el CHECK de `loved_tokens`.
+_COMMON_NOW = (
+    "LEAST(:capacity, tokens + :rate_per_second * GREATEST(0, EXTRACT(EPOCH FROM (now() - refilled_at))))"
+)
 _LOVED_NOW = (
-    "LEAST(:loved_capacity, loved_tokens + :loved_rate_per_second * EXTRACT(EPOCH FROM (now() - loved_refilled_at)))"
+    "LEAST(:loved_capacity, loved_tokens + :loved_rate_per_second "
+    "* GREATEST(0, EXTRACT(EPOCH FROM (now() - loved_refilled_at))))"
 )
 _INCREMENTAL_DEMAND = "COALESCE(loved_incremental_demand_until > now(), false)"
 _ANY_LOVED_DEMAND = (
@@ -143,7 +149,7 @@ class PostgresYtmBudgetStore:
         self._loved_capacity = loved_capacity
         self._min_interval_seconds = min_interval_seconds
 
-    async def try_reserve(self, klass: ResolutionClass = ResolutionClass.MIX) -> ReserveResult:
+    async def try_reserve(self, *, klass: ResolutionClass) -> ReserveResult:
         """Cobra una unidad antes de llamar al proveedor (una llamada que falla también la consume).
 
         `loved_*` gasta primero del subcubo y luego del común; `mix` gasta del común y sólo del subcubo si no hay

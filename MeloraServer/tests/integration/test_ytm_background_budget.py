@@ -15,7 +15,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 from sqlalchemy.pool import NullPool
 
-from melora.personalization.ytm_budget_store import PostgresYtmBudgetStore, ReserveStatus
+from melora.personalization.ytm_budget_store import PostgresYtmBudgetStore, ResolutionClass, ReserveStatus
 from melora.platform.config import Settings
 
 _CONCURRENT_CALLS = 20
@@ -91,7 +91,7 @@ async def _read_row(engine: AsyncEngine):
 
 
 async def _burst(store: PostgresYtmBudgetStore) -> list[bool]:
-    results = await asyncio.gather(*(store.try_reserve() for _ in range(_CONCURRENT_CALLS)))
+    results = await asyncio.gather(*(store.try_reserve(klass=ResolutionClass.MIX) for _ in range(_CONCURRENT_CALLS)))
     return [result.granted for result in results]
 
 
@@ -121,21 +121,21 @@ async def test_spacing_refusal_says_how_long_to_wait_and_a_missing_token_does_no
     await _set_row(worker_engine, tokens=20)
     store = PostgresYtmBudgetStore(worker_engine, min_interval_seconds=5)
 
-    assert (await store.try_reserve()).granted
-    spaced = await store.try_reserve()
+    assert (await store.try_reserve(klass=ResolutionClass.MIX)).granted
+    spaced = await store.try_reserve(klass=ResolutionClass.MIX)
 
     assert spaced.status is ReserveStatus.SPACING
     assert 0 < spaced.wait_seconds <= 5
 
     await _set_row(worker_engine, tokens=0, age_seconds=0)
-    assert (await store.try_reserve()).status is ReserveStatus.DENIED
+    assert (await store.try_reserve(klass=ResolutionClass.MIX)).status is ReserveStatus.DENIED
 
 
 async def test_open_breaker_is_denied_not_spacing(worker_engine: AsyncEngine) -> None:
     await _set_row(worker_engine, tokens=20, age_seconds=0, breaker_seconds=600)
     store = PostgresYtmBudgetStore(worker_engine, min_interval_seconds=5)
 
-    assert (await store.try_reserve()).status is ReserveStatus.DENIED
+    assert (await store.try_reserve(klass=ResolutionClass.MIX)).status is ReserveStatus.DENIED
 
 
 async def test_open_breaker_grants_none(worker_engine: AsyncEngine) -> None:
@@ -168,7 +168,7 @@ async def test_missing_row_returns_false_without_raising(
             await connection.execute(text("DELETE FROM ytm_background_budget WHERE id = 1"))
         store = PostgresYtmBudgetStore(worker_engine)
 
-        assert (await store.try_reserve()).status is ReserveStatus.DENIED
+        assert (await store.try_reserve(klass=ResolutionClass.MIX)).status is ReserveStatus.DENIED
     finally:
         await owner_engine.dispose()
 
@@ -177,9 +177,9 @@ async def test_refill_grants_and_caps_tokens_at_capacity(worker_engine: AsyncEng
     await _set_row(worker_engine, tokens=0, age_seconds=3600)
     store = PostgresYtmBudgetStore(worker_engine, min_interval_seconds=5)
 
-    granted = (await store.try_reserve()).granted
+    granted = (await store.try_reserve(klass=ResolutionClass.MIX)).granted
 
     assert granted is True
     row = await _read_row(worker_engine)
-    # 120/h durante una hora rellenaría 120, pero la capacidad topa en 20; la reserva cobra 1.
-    assert float(row.tokens) == pytest.approx(19, abs=0.01)
+    # 120/h durante una hora rellenaría 120, pero la capacidad topa en 15; la reserva cobra 1.
+    assert float(row.tokens) == pytest.approx(14, abs=0.01)
