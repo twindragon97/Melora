@@ -87,6 +87,8 @@ class LovedResolver:
                 LovedOutcomeKind.WAIT, until=now + LOVED_DURATION_WAIT, awaiting_duration=True
             )
 
+        # Renovar antes sellaría demanda sin reservar y bloquearía los mixes 2 min (A6).
+        await self._budget_store.renew_loved_demand(item.resolution_class)
         reservation = await self._budget_store.try_reserve(klass=item.resolution_class)
         if reservation.status is ReserveStatus.SPACING:
             return LovedOutcome(LovedOutcomeKind.SPACING, wait_seconds=reservation.wait_seconds)

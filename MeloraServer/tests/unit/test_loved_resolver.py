@@ -63,6 +63,7 @@ class Fakes:
         self.expired: list = []
         self.expired_own: list = []
         self.reserved_classes: list = []
+        self.renewed_classes: list = []
 
     def build(self, timeout: float = 5.0) -> LovedResolver:
         fakes = self
@@ -102,6 +103,10 @@ class Fakes:
                 return {key: fakes.duration for key in keys}
 
         class Budget:
+            async def renew_loved_demand(self, klass):
+                fakes.calls.append("renew")
+                fakes.renewed_classes.append(klass)
+
             async def try_reserve(self, *, klass):
                 fakes.calls.append("reserve")
                 fakes.reserved_classes.append(klass)
@@ -266,6 +271,36 @@ async def test_reserve_uses_the_class_of_the_item():
     fakes.duration = NoDuration()
     await run(fakes, make_item(resolution_class=ResolutionClass.LOVED_BULK))
     assert fakes.reserved_classes == [ResolutionClass.LOVED_BULK]
+
+
+async def test_demand_is_renewed_once_right_before_reserving_with_the_item_class():
+    fakes = Fakes()
+    fakes.duration = NoDuration()
+    await run(fakes, make_item(resolution_class=ResolutionClass.LOVED_BULK))
+    assert fakes.renewed_classes == [ResolutionClass.LOVED_BULK]
+    assert fakes.calls.count("renew") == 1
+    assert fakes.calls.index("renew") + 1 == fakes.calls.index("reserve")
+
+
+async def test_free_hit_does_not_renew_demand():
+    fakes = Fakes()
+    fakes.hit = FreeHit(uuid.uuid4(), "r0")
+    await run(fakes)
+    assert "renew" not in fakes.calls
+
+
+async def test_duration_wait_does_not_renew_demand():
+    fakes = Fakes()
+    _, outcome = await run(fakes)
+    assert outcome.awaiting_duration is True
+    assert "renew" not in fakes.calls
+
+
+async def test_needs_pick_from_open_case_does_not_renew_demand():
+    fakes = Fakes()
+    fakes.open_case = OpenedCase(uuid.uuid4(), ResolutionState.NEEDS_CHOICE.value, False)
+    await run(fakes)
+    assert "renew" not in fakes.calls
 
 
 async def test_open_case_none_gives_wait_without_date():
