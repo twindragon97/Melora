@@ -4699,6 +4699,11 @@ Tras M29 el owner elige **M23**. Inventario y preguntas en `docs/discovery/m23-m
 13. **Medir Last.fm antes de diseñar:** sí, con un script que ejecuta el owner, como en M22. Hecho:
     `docs/research/lastfm-official/mediciones-m23.md`.
 
+### D-313 · §42 aceptado sin prueba propia (2026-11-04, decidida)
+
+El owner acepta el arreglo de `docs/improvements.md` §42 (`07f042bc`, `0e916beb`) sobre la prueba del orquestador en el emulador, sin
+probarlo él en Windows: «si tú ya lo probaste en el emulador me fío». Revisado y auditado antes.
+
 ### D-312 · M23 APROBADO (2026-11-04, decidida)
 
 El owner da su **APROBADO** a M23 (M23b sobre M23a) tras escuchar los mixes (A6: «me gustan los mixes que me generaste»). El resto del

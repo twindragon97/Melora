@@ -1690,7 +1690,7 @@ perfil de gustos (`docs/discovery/m23-spotify-mixes.md`). Exige guardar la seña
 **Hacer después de M23.** Visto por el owner en Windows, sin investigar ni reproducir. Al dar a play a una canción justo después
 de descargarla, no suena. Si sale del disco al menú del artista, vuelve a entrar y le da a esa canción, ya suena.
 
-**Arreglado 2026-11-04 (`07f042bc`, `0e916beb`), pendiente del APROBADO del owner.** Reproducido en el emulador: tras la descarga la
+**Arreglado 2026-11-04 (`07f042bc`, `0e916beb`), aceptado por el owner (D-313).** Reproducido en el emulador: tras la descarga la
 página del álbum no volvía a consultar sus filas, la fila se pintaba disponible por el almacén de descargas pero sin `assetId`, y tocarla
 ponía la interfaz en reproducción sin pedir ticket de audio. Dos causas:
 1. Nada escuchaba el fin de una descarga de search-result en `ExternalAlbumLiveRows`: ahora relee con `externalDownloadCompletionsProvider`.
