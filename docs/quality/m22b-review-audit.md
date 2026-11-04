@@ -75,3 +75,34 @@ toca código de M22b:
 - `test_scrobble_purge::test_batches_of_500…`: borró 700 filas en un lote de 500. Es un defecto real de M22, no de
   M22b: `DELETE … WHERE id IN (SELECT … LIMIT … SKIP LOCKED)` no garantiza el `LIMIT` en PostgreSQL, porque según el
   plan la subconsulta se reevalúa. Queda como tarea aparte, fuera de M22b.
+
+## S3 · `LovedItemStore` (`0009c4df`, `2ff96239`, `274ac3d6`; integración `e0c53072`)
+
+Integración: 16 pruebas con el rol del `api` contra `melora_ci`, incluido el aislamiento entre dos usuarios (A2), con
+tres mutaciones vistas en rojo. Sin defecto de producción.
+
+### Auditoría de seguridad: PASS (2026-11-04)
+
+Inyección limpia (las f-strings sólo meten `_ELIGIBLE`), columnas dentro de lo concedido en 0046/0048, sin logs, los
+borrados no alcanzan a otro usuario ni a un `resolved`.
+
+| # | Sev. | Hallazgo | Decisión |
+|---|---|---|---|
+| F1 | media si S7 la incumple | Un ítem que el runner deje en `pending_resolution` con `not_before` nulo (excepción, caída) mantiene `has_reservable` en true y el sello vivo para siempre: bloquea los mixes (A6) | **S7**: cada intento escribe `not_before` o un estado final, sin salidas que no toquen la fila. Prueba: un resolvedor que lanza deja `has_reservable` en false |
+| F2 | info | El reintento tras `loved_full` pone el contador a 0; ocurre una vez por lectura completa, no en bucle | Tenerlo en cuenta en el tope de S7 |
+| F3 | baja | Faltaba la prueba de aislamiento entre dos usuarios contra la base (A2) | Cerrado en `e0c53072` |
+| F4 | info | `users_with_loved_snapshot` es otra consulta entre usuarios y el docstring decía lo contrario | Corregido con R10 |
+| F5 | info | Las escrituras de S4/S7 tienen que usar el `user_id` del ítem y recomprobar `pending_resolution`; la limpieza, bajo el mismo lock | **S4/S7**, se audita allí |
+| F6 | info | `LovedItem` lleva nombres en su `repr` | **S7** no loguea el objeto, sólo contadores |
+
+### Revisión de código: FAIL → corrección en curso (2026-11-04)
+
+| # | Sev. | Hallazgo | Decisión |
+|---|---|---|---|
+| R10 | a corregir | Un usuario que quita todos sus loved se queda sin filas en la instantánea, sale de la lista de usuarios y la limpieza no vuelve a pasar por él: sus pendientes siguen elegibles y el resolvedor le pondría like a lo que acaba de quitar | La lista pasa a ser la unión de la instantánea y `lastfm_loved_sync` (`users_to_sync`) |
+| R11 | menor | Un `loved_full` incompleto se registra `malformed` pero fija `last_success_at`, así que el reintento de `failed` se dispararía a diario | El reintento exige `last_outcome IN ('ok', 'empty')` |
+| R12 | info | Relojes del worker y de la base distintos en la comparación del reintento | Anotado, efecto de segundos |
+| R13 | info | `next_batch` no bloquea filas: depende del advisory lock del runner | **S7** lo verifica |
+| R14 | info | La marca `initial_completed_at` puede adelantarse a una página que llega entre la siembra y la evaluación | **S5**: evaluarla sin claves de la instantánea sin ítem |
+| R15 | info | Una siembra masiva comparte `first_seen_at`; dentro de un usuario el orden es alfabético | Anotado; la spec no fija orden |
+| R16 | info | Sin reserva, los mismos 20 se eligen cada turno y los resolubles por R0/R2 que van detrás esperan | **S4/S7** deciden si un ítem sin reserva cede su turno |

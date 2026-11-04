@@ -1,7 +1,8 @@
 """SQL de `lastfm_loved_item`: siembra desde la instantánea de loved (M22b S3a, spec m22b-loved-sync DM-2/DM-6/DM-8).
 
 La instantánea son las filas `personalization_signal` con `kind = 'loved'`. El rol `api` solo puede leer de ahí
-las columnas de `_SNAPSHOT_COLUMNS` (nunca `SELECT *`) y no puede escribirla. Toda consulta filtra por `user_id`.
+las columnas de `_SNAPSHOT_COLUMNS` (nunca `SELECT *`) y no puede escribirla. Toda consulta por usuario filtra por `user_id`. `next_batch`, `has_reservable` y
+`users_to_sync` son las consultas del planificador, entre usuarios: solo llevan o devuelven `user_id`.
 """
 
 from __future__ import annotations
@@ -49,9 +50,17 @@ _RETRY_FAILED_AFTER_FULL_READ = text(
     "not_before = NULL, updated_at = now() "
     "WHERE item.user_id = :user_id AND item.resolution_state = 'failed' "
     "AND EXISTS (SELECT 1 FROM lastfm_signal_sync full_read WHERE full_read.user_id = :user_id "
-    "AND full_read.signal = 'loved_full' AND full_read.last_success_at > item.updated_at)"
+    "AND full_read.signal = 'loved_full' AND full_read.last_success_at > item.updated_at "
+    "AND full_read.last_outcome IN (:ok_outcome, :empty_outcome))"
 )
-_USERS_WITH_SNAPSHOT = text("SELECT DISTINCT user_id FROM personalization_signal WHERE kind = 'loved'")
+# `signal_store` fija `last_success_at` también en un barrido `malformed`; solo `ok` y `empty` son lectura completa buena.
+_FULL_READ_OK_OUTCOME = "ok"
+_FULL_READ_EMPTY_OUTCOME = "empty"
+# Quien vació todos sus loved no tiene filas de señal (M23a las borra), pero sí fila de sync hasta la purga: sin
+# la unión, el runner no limpiaría sus ítems y el resolvedor daría like a algo que acaba de desmarcar (hallazgo R10).
+_USERS_TO_SYNC = text(
+    "SELECT user_id FROM personalization_signal WHERE kind = 'loved' UNION SELECT user_id FROM lastfm_loved_sync"
+)
 
 # Elegible: pendiente y sin espera vigente. Lo comparten la selección y `has_reservable` para no divergir.
 _ELIGIBLE = "item.resolution_state = 'pending_resolution' AND (item.not_before IS NULL OR item.not_before <= now())"
@@ -124,12 +133,20 @@ class LovedItemStore:
     async def retry_failed_after_full_read(self, user_id: UUID) -> int:
         """Devuelve a `pending_resolution` los `failed` anteriores a la última lectura completa."""
         async with self._engine.begin() as connection:
-            result = await connection.execute(_RETRY_FAILED_AFTER_FULL_READ, {"user_id": user_id})
+            result = await connection.execute(
+                _RETRY_FAILED_AFTER_FULL_READ,
+                {
+                    "user_id": user_id,
+                    "ok_outcome": _FULL_READ_OK_OUTCOME,
+                    "empty_outcome": _FULL_READ_EMPTY_OUTCOME,
+                },
+            )
             return result.rowcount
 
-    async def users_with_loved_snapshot(self) -> list[UUID]:
+    async def users_to_sync(self) -> list[UUID]:
+        """Usuarios con instantánea de loved o con fila de sync (incluye a quien ya desmarcó todo)."""
         async with self._engine.connect() as connection:
-            rows = (await connection.execute(_USERS_WITH_SNAPSHOT)).all()
+            rows = (await connection.execute(_USERS_TO_SYNC)).all()
         return [row[0] for row in rows]
 
     async def next_batch(self, limit: int) -> list[LovedItem]:

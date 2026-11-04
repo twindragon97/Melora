@@ -119,14 +119,14 @@ class Harness:
             )
             return {row["title_key"]: dict(row) for row in result.mappings()}
 
-    async def full_read(self, user_id: uuid.UUID, at: datetime) -> None:
+    async def full_read(self, user_id: uuid.UUID, at: datetime, outcome: str = "ok") -> None:
         async with self.owner.begin() as connection:
             await connection.execute(
                 text(
-                    "INSERT INTO lastfm_signal_sync (user_id, signal, next_due_at, last_success_at) "
-                    "VALUES (:u, 'loved_full', :at, :at)"
+                    "INSERT INTO lastfm_signal_sync (user_id, signal, next_due_at, last_success_at, last_outcome) "
+                    "VALUES (:u, 'loved_full', :at, :at, :o)"
                 ),
-                {"u": user_id, "at": at},
+                {"u": user_id, "at": at, "o": outcome},
             )
 
 
@@ -328,3 +328,39 @@ async def test_retry_no_usa_la_lectura_de_otro_usuario(h: Harness) -> None:
     await h.item(user_a, "old", state="failed", updated_at=NOW - timedelta(hours=2))
     await h.full_read(user_b, NOW)
     assert await h.store.retry_failed_after_full_read(user_a) == 0
+
+
+@pytest.mark.parametrize(("outcome", "reopened"), [("malformed", 0), ("empty", 1), ("ok", 1)])
+async def test_retry_solo_tras_una_lectura_completa_buena(h: Harness, outcome: str, reopened: int) -> None:
+    # R11: un barrido `malformed` tambien fija last_success_at, pero esta incompleto y no reabre nada.
+    user = await h.user()
+    await h.item(user, "old", state="failed", updated_at=NOW - timedelta(hours=2))
+    await h.full_read(user, NOW, outcome=outcome)
+    assert await h.store.retry_failed_after_full_read(user) == reopened
+    expected = "pending_resolution" if reopened else "failed"
+    assert (await h.item_rows(user))["old"]["resolution_state"] == expected
+
+
+# 5. users_to_sync ---------------------------------------------------------------------------------
+
+
+async def test_users_to_sync_incluye_a_quien_desmarco_todo(h: Harness) -> None:
+    # R10: sin filas de señal pero con fila de sync e items pendientes, el runner debe poder limpiarlos.
+    user = await h.user()
+    await h.sync_row(user, initial_completed_at=NOW)
+    await h.item(user, "pend")
+    await h.item(user, "fail", state="failed")
+    assert user in await h.store.users_to_sync()
+    assert await h.store.remove_unloved_without_like(user) == 2
+    assert await h.item_rows(user) == {}
+
+
+async def test_users_to_sync_incluye_a_quien_solo_tiene_señales(h: Harness) -> None:
+    user = await h.user()
+    await h.loved_signals(user, "one")
+    assert user in await h.store.users_to_sync()
+
+
+async def test_users_to_sync_excluye_a_quien_no_tiene_ni_señales_ni_sync(h: Harness) -> None:
+    user = await h.user()
+    assert user not in await h.store.users_to_sync()

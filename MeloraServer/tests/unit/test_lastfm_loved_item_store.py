@@ -90,12 +90,13 @@ def test_only_granted_columns_are_read_from_the_snapshot() -> None:
     assert "personalization_signal" not in executed[0][0]
 
 
-def test_users_with_loved_snapshot_reads_only_loved_kind() -> None:
+def test_users_to_sync_unions_loved_signals_and_sync_rows() -> None:
     engine = _Engine()
-    users = asyncio.run(LovedItemStore(engine).users_with_loved_snapshot())  # type: ignore[arg-type]
+    users = asyncio.run(LovedItemStore(engine).users_to_sync())  # type: ignore[arg-type]
     assert users == [_USER]
     sql = engine.executed[0][0]
-    assert "SELECT DISTINCT user_id FROM personalization_signal WHERE kind = 'loved'" in sql
+    assert "SELECT user_id FROM personalization_signal WHERE kind = 'loved'" in sql
+    assert "UNION SELECT user_id FROM lastfm_loved_sync" in sql
     assert "*" not in sql
 
 
@@ -144,7 +145,13 @@ def test_retry_compares_against_loved_full_last_success() -> None:
     assert "item.resolution_state = 'failed'" in sql
     assert "SET resolution_state = 'pending_resolution', transient_failures = 0, not_before = NULL" in sql
     assert "updated_at = now()" in sql
-    assert set(params) == {"user_id"}
+    assert set(params) == {"user_id", "ok_outcome", "empty_outcome"}
+
+
+def test_retry_requires_a_successful_full_read_outcome() -> None:
+    _, sql, params = _run("retry_failed_after_full_read")
+    assert "full_read.last_outcome IN (:ok_outcome, :empty_outcome)" in sql
+    assert (params["ok_outcome"], params["empty_outcome"]) == ("ok", "empty")
 
 
 class _BatchResult:
