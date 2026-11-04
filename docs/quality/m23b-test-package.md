@@ -4,17 +4,14 @@ Especificación `docs/specifications/m23b-generation.md` §14 (D-303 a D-310, AD
 y reconstruido con el código final. **Lo he probado yo entero en el emulador y en escritorio**, como pediste; abajo está lo que
 salió, los siete defectos que encontré y arreglé, y lo que queda para ti.
 
-## Lo primero: vuelve a vincular Last.fm (A12)
+## Tu cuenta ahora
 
-Para probar A11 desvinculé tu Last.fm, con tu permiso. Eso borra tus señales y tus mixes (no lo descargado). Volver a vincular
-necesita que tú autorices en la página de Last.fm, que yo no puedo hacer: Profile → Last.fm → Connect. Después el servidor
-rehace el ciclo inicial (la vez anterior tardó unas dos horas hasta tener los cuatro mixes llenos); `show` te dice cómo va:
+Volviste a vincular Last.fm el 2026-11-04 y el ciclo inicial publicó los cuatro mixes a 25 a las 08:45, en un solo turno (la
+memoria de resoluciones ya estaba llena). Para ver el estado cuando quieras:
 
 ```bash
 docker compose -f docker-compose.yml -f docker-compose.dev.yml exec api melora personalization show --user joel
 ```
-
-Cuando la línea `mixes:` diga `demand none`, el ciclo ha terminado.
 
 Y la app nueva: cierra la de escritorio si la tienes abierta y, desde `MeloraClient`:
 
@@ -56,8 +53,8 @@ En el emulador (móvil) y en Windows (escritorio), contra tu servidor:
 | A9 | Bien tras arreglar el defecto 5: cuatro regeneraciones, pistas nuevas en cada una y **ningún artista por encima de su tope** (3, 3, 2, 1) |
 | A10 | Bien: con el historial apagado siguió habiendo mixes, los cuatro a 25. Lo volví a encender y regeneré otra vez |
 | A11 | Home pasa a «Personalise your Home» sin reiniciar, mixes borrados en el servidor, lo descargado sigue (200 trabajos). **Una página de mix abierta seguía enseñando el mix**: arreglado (defecto 7) |
-| A12 | **Tuyo**: volver a vincular (arriba) |
-| A13 | Bien, medido por la API con un usuario de prueba sin Last.fm (`prueba_a13`, lo dejo creado): 0 mixes, Home vacío y **404 en tus cuatro mixes**. No lo he mirado en la interfaz |
+| A12 | Bien: tras vincular tú, Home enseñó «Personalization warming up» y, al publicarse, los mixes aparecieron solos sin reiniciar. Los cuatro a 25, topes respetados, Discovery 0 de 25 conocidos, Deep Cuts 25 de 25 de tus artistas, Daily 2 5 de 25 |
+| A13 | Bien, por la API y en el emulador, con un usuario de prueba sin Last.fm (`prueba_a13`, lo dejo creado): sólo «Personalise your Home», 0 mixes, nada tuyo, y **404 en tus cuatro mixes** |
 
 ## Defectos que encontré probando, todos arreglados, revisados y auditados
 
@@ -82,7 +79,7 @@ final. App: **3607** pruebas y análisis limpio. `melora lastfm purge-data --yes
 **Revisión y auditoría:** `docs/quality/m23b-review-audit.md`. Todo lo escrito hoy, después de la séptima vuelta, ha pasado su
 propia revisión y auditoría, también las correcciones de esas revisiones.
 
-**Tu cuenta antes de desvincular** (código final, historial encendido):
+**Tu cuenta antes de desvincular** (código final, historial encendido; tras revincular salió igual):
 
 | Qué | Resultado |
 |---|---|
