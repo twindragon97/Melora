@@ -1,6 +1,6 @@
 # ADR-0037: Sincronización de loved Last.fm → Melora (M22b)
 
-- Status: Proposed
+- Status: Accepted (2026-11-04, D-315)
 - Date: 2026-11-04
 - Enmienda: ADR-0012 §5 (proceso, eventos, estado anti-bucles, conflicto), ADR-0014 §3.3.1-§3.3.2 (reparto del tope de
   YouTube Music por clases), ADR-0034 (escritores de `lastfm_love_sent`) y ADR-0035 (lectores de `personalization_signal`

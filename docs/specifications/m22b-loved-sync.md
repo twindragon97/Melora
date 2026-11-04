@@ -339,10 +339,10 @@ aplicador del unlove; tarjeta con «N removed»; integración de la regla de reg
 
 ## 10. Preguntas abiertas para el owner
 
-- **Q1 (tras S0-5).** Si un re-love en Last.fm trae fecha nueva, ¿se vuelve a importar una pista que quitaste en Melora
+- **Q1 (tras S0-5), decidida en D-315: sí, si es posterior.** Si un re-love en Last.fm trae fecha nueva, ¿se vuelve a importar una pista que quitaste en Melora
   y luego volviste a amar en Last.fm? Recomendada: **sí**, sólo si la fecha del love es posterior a la de quitarla (sería
   una acción tuya, más reciente). Si S0-5 dice que la fecha no cambia, se queda como D-314.3: nunca.
-- **Q2.** Límite de «Sync now» de 5 min: propio. ¿Vale?
+- **Q2.** Límite de «Sync now» de 5 min: propio, aceptado con el diseño (D-315).
 - **Q3.** Textos de la tarjeta de §5: propios, revisables en el paquete de prueba.
 
 Ninguna bloquea S1-S3; Q1 sólo afecta a S6.

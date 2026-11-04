@@ -4699,6 +4699,15 @@ Tras M29 el owner elige **M23**. Inventario y preguntas en `docs/discovery/m23-m
 13. **Medir Last.fm antes de diseñar:** sí, con un script que ejecuta el owner, como en M22. Hecho:
     `docs/research/lastfm-official/mediciones-m23.md`.
 
+### D-315 · M22b: diseño aprobado (2026-11-04, decidida)
+
+El owner aprueba `docs/specifications/m22b-loved-sync.md` y ADR-0037, que pasa a Accepted. Se le dijo antes de aprobar: mientras haya loved
+por identificar, los mixes buscan como mucho 90/h en vez de 120/h (sin loved pendientes, igual que M23b); los loved incrementales pasan
+delante de los mixes (orden de ADR-0014:165). Acepta como decisiones del orquestador: «Sync now» una vez cada 5 min, «Syncing…» que caduca
+a los 10 min y los textos de la tarjeta (revisables en el paquete). **Q1:** un re-love en Last.fm posterior a quitar el like en Melora sí
+reimporta; si S0-5 mide que la fecha no cambia, nunca. S0-1 parcial medido hoy: de 61 loved, 13 ya resueltos en la memoria de M23b, 4 con
+otro resultado, 0 con audio; `lastfm_love_sent` vacío y 6 filas en `track_like` en toda la instancia.
+
 ### D-314 · M22b: preguntas de producto (2026-11-04, decidida)
 
 El owner elige M22b (loved de Last.fm → Liked Songs de Melora) como siguiente milestone y responde a `docs/specifications/m22b-discovery.md`
