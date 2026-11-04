@@ -83,6 +83,7 @@ from melora.catalog.materialization import (
     plan_materialization,
 )
 from melora.catalog.search_result_materialization import (
+    materialize_planned_for_loved,
     materialize_planned_on,
     prepare_materialization_plan,
 )
@@ -655,8 +656,12 @@ class ResolutionService:
         *,
         cap: int,
         artwork_store: ArtworkStore | None = None,
+        system_actor: bool = False,
     ) -> QueuedOutcome:
         """Resuelve un expediente de importación sin pista (M20 §2.4).
+
+        Con `system_actor` el alta la firma el sistema y no pasa por el tope diario
+        (loved de Last.fm, D-316 Q2); `cap` no se usa en ese modo.
 
         Busca con `target_*` (la identidad sale del candidato de YouTube Music, nunca de
         los nombres de Spotify: D-206). Confianza alta => materializa desde el `video_id`
@@ -719,9 +724,12 @@ class ResolutionService:
             async with self._engine.begin() as connection:
                 if plan is not None:
                     await lock_active_request_quota(connection, user_id=opened.user_id)
-                    materialized = await materialize_planned_on(
-                        connection, plan, user_id=opened.user_id, session_id=None, cap=cap
-                    )
+                    if system_actor:
+                        materialized = await materialize_planned_for_loved(connection, plan)
+                    else:
+                        materialized = await materialize_planned_on(
+                            connection, plan, user_id=opened.user_id, session_id=None, cap=cap
+                        )
                     track_id = materialized.track_id
                 targets = (
                     await import_batch.list_download_targets(

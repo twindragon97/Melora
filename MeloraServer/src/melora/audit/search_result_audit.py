@@ -198,6 +198,24 @@ async def record_mix_candidate_reused(
     )
 
 
+async def record_loved_sync_created(
+    connection: AsyncConnection, *, track_id: UUID, video_id: str
+) -> None:
+    """Alta desde la sincronización de loved de Last.fm, con actor de sistema (D-316 Q2)."""
+    await _record_mix_candidate(
+        connection, AuditAction.CATALOG_LOVED_SYNC_CREATED, track_id, video_id
+    )
+
+
+async def record_loved_sync_reused(
+    connection: AsyncConnection, *, track_id: UUID, video_id: str
+) -> None:
+    """El `video_id` del loved ya tenía pista: se reutiliza, también como sistema."""
+    await _record_mix_candidate(
+        connection, AuditAction.CATALOG_LOVED_SYNC_REUSED, track_id, video_id
+    )
+
+
 async def _record_mix_candidate(
     connection: AsyncConnection, action: AuditAction, track_id: UUID, video_id: str
 ) -> None:

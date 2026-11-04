@@ -82,6 +82,8 @@ class AuditAction(StrEnum):
     CATALOG_SEARCH_RESULT_REUSED = "catalog.search_result.reused"
     CATALOG_MIX_CANDIDATE_CREATED = "catalog.mix_candidate.created"
     CATALOG_MIX_CANDIDATE_REUSED = "catalog.mix_candidate.reused"
+    CATALOG_LOVED_SYNC_CREATED = "catalog.loved_sync.created"
+    CATALOG_LOVED_SYNC_REUSED = "catalog.loved_sync.reused"
     CATALOG_ALBUM_IMPORT_CREATED = "catalog.album_import.created"
     CATALOG_ALBUM_IMPORT_REFRESHED = "catalog.album_import.refreshed"
     CATALOG_ALBUM_IMPORT_REFRESH_SKIPPED = "catalog.album_import.refresh_skipped"

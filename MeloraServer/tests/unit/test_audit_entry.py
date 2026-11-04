@@ -166,6 +166,8 @@ def test_audit_action_identifiers_are_stable() -> None:
         "catalog.album_import.created",
         "catalog.album_import.refresh_skipped",
         "catalog.album_import.refreshed",
+        "catalog.loved_sync.created",
+        "catalog.loved_sync.reused",
         "catalog.mix_candidate.created",
         "catalog.mix_candidate.reused",
         "catalog.search_result.confirmed",

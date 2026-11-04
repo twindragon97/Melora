@@ -28,6 +28,8 @@ from melora.acquisition.store import resolve_live_track_id
 from melora.audit.search_result_audit import (
     ensure_under_search_result_cap,
     record_mix_candidate_created,
+    record_loved_sync_created,
+    record_loved_sync_reused,
     record_mix_candidate_reused,
     record_search_result_confirmed,
     record_search_result_reused,
@@ -239,6 +241,26 @@ async def materialize_planned_in_background(
         await record_mix_candidate_reused(
             connection, track_id=track_id, video_id=plan.video_id
         )
+
+    return await _materialize(
+        connection,
+        plan,
+        enforce_cap=None,
+        audit_created=audit_created,
+        audit_reused=audit_reused,
+    )
+
+
+async def materialize_planned_for_loved(
+    connection: AsyncConnection, plan: MaterializationPlan
+) -> MaterializationResult:
+    """Alta (o reutiliza) la pista de un loved de Last.fm: actor de sistema y sin tope (D-316 Q2)."""
+
+    async def audit_created(track_id: uuid.UUID) -> None:
+        await record_loved_sync_created(connection, track_id=track_id, video_id=plan.video_id)
+
+    async def audit_reused(track_id: uuid.UUID) -> None:
+        await record_loved_sync_reused(connection, track_id=track_id, video_id=plan.video_id)
 
     return await _materialize(
         connection,
