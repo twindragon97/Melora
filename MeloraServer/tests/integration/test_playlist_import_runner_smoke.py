@@ -193,17 +193,20 @@ async def test_fallo_transitorio_se_reintenta_pasado_el_plazo_y_caduca_pasada_la
     outcome = await _resolver(engine).resolve_queued(resolution_id, cap=100)
 
     assert outcome.state is ResolutionState.TRANSIENT_FAILURE and outcome.rate_limited
+    # El reloj de ahora, no `NOW`: en la batería completa este módulo se importa mucho más de 10 min antes de
+    # ejecutarse y la ventana `NOW + 10 min` ya quedaría por detrás del fallo recién escrito (falló así dos baterías).
+    now = datetime.now(UTC)
     async with engine.connect() as connection:
         recent = await import_store.list_due_resolutions(
-            connection, retry_before=NOW - timedelta(minutes=10), per_user_limit=10
+            connection, retry_before=now - timedelta(minutes=10), per_user_limit=10
         )
         later = await import_store.list_due_resolutions(
-            connection, retry_before=NOW + timedelta(minutes=10), per_user_limit=10
+            connection, retry_before=now + timedelta(minutes=10), per_user_limit=10
         )
     assert resolution_id not in [due.resolution_id for due in recent]
     assert resolution_id in [due.resolution_id for due in later]
     async with engine.begin() as connection:
-        assert await import_store.expire_stale_transient(connection, NOW + timedelta(hours=1)) >= 1
+        assert await import_store.expire_stale_transient(connection, now + timedelta(hours=1)) >= 1
     state = (await _rows(world, "SELECT state, failure_kind FROM match_resolution WHERE id = :r", r=resolution_id))[0]
     assert (state.state, state.failure_kind) == ("expired", None)
     await engine.dispose()
