@@ -445,3 +445,16 @@ Para la prueba del owner: `api` **y** `worker` reconstruidos juntos (la imagen n
 trata como `NoDuration` (va a YouTube Music y acaba en «Needs your pick»), no se queda esperando. Es la opción sin
 esquema nuevo y no deja ningún ítem atascado; hoy sólo hay una versión, así que no cambia nada medible. S4f-Q1 se le
 pregunta al owner.
+
+**S4f-Q1 decidida (D-317, 2026-11-04): límite de 24 h.** Cambios sobre §9 (decisión del orquestador para cumplirla):
+
+- 0049 añade `lastfm_loved_item.awaiting_duration_since timestamptz null`, además de los permisos. `melora_worker` lo
+  lee (se suma a su `SELECT` de columnas). Se cuenta desde que el ítem empieza a esperar, no desde `first_seen_at`: en
+  una importación grande un ítem puede esperar cupo más de un día antes de llegar a pedir duración.
+- **Esperando duración** = `pending_resolution AND awaiting_duration_since IS NOT NULL`, en vez de la heurística de
+  `not_before` de §9: es explícita y no se confunde con el backoff de un transitorio. `LOVED_AWAITING_DURATION_SQL` la usa.
+- S4d, con `Unqueried`: si `awaiting_duration_since` es nulo o tiene menos de 24 h (`LOVED_DURATION_WAIT_LIMIT`),
+  `WAIT(until = now + 5 min)` y el asiento pone `awaiting_duration_since = COALESCE(awaiting_duration_since, now())`;
+  si pasa de 24 h, se trata como `NoDuration` (reserva y busca con duración nula).
+- Al salir de `pending_resolution` se pone a NULL junto con `transient_failures` y `not_before`. Es un cambio pequeño en
+  `settle` (S4b2): pieza propia antes de S4d.

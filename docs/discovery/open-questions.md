@@ -4699,6 +4699,15 @@ Tras M29 el owner elige **M23**. Inventario y preguntas en `docs/discovery/m23-m
 13. **Medir Last.fm antes de diseñar:** sí, con un script que ejecuta el owner, como en M22. Hecho:
     `docs/research/lastfm-official/mediciones-m23.md`.
 
+### D-317 · M22b S4f: duración que no llega (2026-11-04, decidida)
+
+Diseño de S4f (`m22b-s4-resolution.md` §9.6, S4f-Q1): si la duración de Last.fm no llega nunca (respuesta rota
+persistente, Last.fm caído), el loved esperaría para siempre sin salir en «Needs your pick». El owner elige la
+recomendada: **límite de 24 h**. Pasado ese tiempo esperando duración, el ítem se trata como sin duración: se busca en
+YouTube Music y acaba en «Needs your pick» (como D-316 Q1-bis). Se le dijo el contra: un día entero de Last.fm caído
+puede traer varias elecciones que con duración habrían entrado solas. Las 24 h cuentan desde que el ítem empieza a
+esperar duración, no desde que se sembró (columna nueva en 0049; decisión del orquestador).
+
 ### D-316 · M22b S4: duración, tope diario y picks descartados (2026-11-04, decidida)
 
 Hallazgo del diseño de S4 (`docs/specifications/m22b-s4-resolution.md` §0): sin duración, el comparador nunca da Alta
