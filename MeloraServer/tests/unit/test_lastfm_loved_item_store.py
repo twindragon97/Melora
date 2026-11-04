@@ -138,7 +138,17 @@ def test_cleanup_lists_exactly_the_deletable_states_and_never_resolved() -> None
 
 def test_cleanup_treats_null_resolution_id_as_closed_case() -> None:
     _, sql, _ = _run("remove_unloved_without_like")
-    assert "item.resolution_state = 'needs_pick' AND (item.resolution_id IS NULL OR EXISTS" in sql
+    assert "item.resolution_state = 'needs_pick' AND (item.resolution_id IS NULL OR NOT EXISTS" in sql
+
+
+def test_cleanup_treats_foreign_resolution_as_closed_case() -> None:
+    # A24: un expediente que no es del usuario cuenta como cerrado, y el criterio dismissed/expired solo mira los suyos.
+    _, sql, _ = _run("remove_unloved_without_like")
+    assert sql.count("resolution.requested_by_user_id = :user_id") == 2
+    assert (
+        "AND resolution.requested_by_user_id = :user_id "
+        "AND resolution.state IN (:dismissed_state, :expired_state)"
+    ) in sql
 
 
 def test_settle_resolved_picks_takes_track_from_closed_case_for_the_user_only() -> None:

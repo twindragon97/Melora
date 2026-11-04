@@ -36,15 +36,19 @@ _SEED_ITEMS = text(
 # DM-8 paso 4: borra lo que ya no está en la instantánea y nunca aplicó un like. Un ítem con `like_outcome`
 # puesto no se toca jamás (es biblioteca del usuario). Un `resolved` sin `like_outcome` es un estado intermedio: si la
 # clave desaparece antes de que actúe el escritor del like (S5 aborta con ABORTED_SIGNAL_GONE), se limpia aquí.
-# `match_resolution` no tiene `user_id`: se une por el `resolution_id` del propio ítem, que ya es del usuario.
-# Un caso borrado (`resolution_id IS NULL`, por ON DELETE SET NULL) cuenta como cerrado (hallazgo R3).
+# `match_resolution` no tiene `user_id`: se une por el `resolution_id` del propio ítem y se defiende igualmente con
+# `requested_by_user_id` (A22/A24): un expediente que no es del usuario cuenta como cerrado, igual que en
+# `_CLOSE_ABANDONED_PICKS`. Un caso borrado (`resolution_id IS NULL`, por ON DELETE SET NULL) también (hallazgo R3).
 _REMOVE_UNLOVED_WITHOUT_LIKE = text(
     "DELETE FROM lastfm_loved_item item WHERE item.user_id = :user_id "
     "AND NOT EXISTS (SELECT 1 FROM personalization_signal signal WHERE signal.user_id = :user_id "
     "AND signal.kind = 'loved' AND signal.artist_key = item.artist_key AND signal.title_key = item.title_key) "
     "AND (item.resolution_state IN ('pending_resolution', 'no_match', 'failed') "
     "OR (item.resolution_state = 'needs_pick' AND (item.resolution_id IS NULL "
+    "OR NOT EXISTS (SELECT 1 FROM match_resolution resolution WHERE resolution.id = item.resolution_id "
+    "AND resolution.requested_by_user_id = :user_id) "
     "OR EXISTS (SELECT 1 FROM match_resolution resolution WHERE resolution.id = item.resolution_id "
+    "AND resolution.requested_by_user_id = :user_id "
     "AND resolution.state IN (:dismissed_state, :expired_state)))) "
     "OR (item.resolution_state = 'resolved' AND item.like_outcome IS NULL))"
 )
