@@ -324,6 +324,16 @@ async def test_open_case_none_gives_wait_without_date():
     assert "resolve_queued" not in fakes.calls
 
 
+async def test_queued_race_after_reserving_waits_sixty_seconds():
+    fakes = Fakes()
+    fakes.duration = NoDuration()
+    fakes.queued = QueuedOutcome(ResolutionState.QUEUED)
+    _, outcome = await run(fakes)
+    assert outcome.kind is LovedOutcomeKind.WAIT
+    assert outcome.until == NOW + timedelta(seconds=60)
+    assert fakes.settled[0][1].until == NOW + timedelta(seconds=60)
+
+
 async def test_exception_gives_transient_and_leaves_breaker_alone():
     fakes = Fakes()
     fakes.duration = NoDuration()

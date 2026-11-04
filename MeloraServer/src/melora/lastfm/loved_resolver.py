@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 
 from melora.catalog.normalization import NORMALIZER_VERSION
@@ -31,6 +31,8 @@ logger = logging.getLogger(__name__)
 LOVED_DURATION_WAIT = timedelta(minutes=5)
 #: Pasado este tiempo esperando, se resuelve sin duración.
 LOVED_DURATION_WAIT_LIMIT = timedelta(hours=24)
+#: Reintento tras un `QUEUED` por carrera: el primer escalón del backoff de DM-8.
+LOVED_QUEUED_RETRY = timedelta(seconds=60)
 
 _SUCCESS_STATES = (
     ResolutionState.RESOLVED_AUTO,
@@ -109,7 +111,7 @@ class LovedResolver:
         if opened is None:
             return LovedOutcome(LovedOutcomeKind.WAIT)
 
-        return await self._resolve_case(opened, jitter)
+        return await self._resolve_case(opened, now, jitter)
 
     async def _duration(self, item: LovedItem, now: datetime) -> tuple[int | None, bool]:
         """(duración, esperar). Una versión vieja del normalizador no tiene memoria fiable."""
@@ -126,7 +128,7 @@ class LovedResolver:
             return None, True
         return None, False
 
-    async def _resolve_case(self, opened: OpenedCase, jitter: float) -> LovedOutcome:
+    async def _resolve_case(self, opened: OpenedCase, now: datetime, jitter: float) -> LovedOutcome:
         try:
             queued = await asyncio.wait_for(
                 self._resolution_service.resolve_queued(
@@ -144,7 +146,11 @@ class LovedResolver:
             return LovedOutcome(LovedOutcomeKind.TRANSIENT)
 
         await self._update_breaker(queued, jitter)
-        return translate_queued(queued, opened.case_id)
+        outcome = translate_queued(queued, opened.case_id)
+        if outcome.kind is LovedOutcomeKind.WAIT and outcome.until is None:
+            # Un WAIT sin fecha no se asienta: el ítem quedaría sin `not_before` y gastaría una ficha por turno (F1/A11).
+            return replace(outcome, until=now + LOVED_QUEUED_RETRY)
+        return outcome
 
     async def _update_breaker(self, queued: QueuedOutcome, jitter: float) -> None:
         if queued.rate_limited:
