@@ -152,3 +152,18 @@ Sin bloqueantes. La integración de S4 (I-S4a-c) se escribe en paralelo; lo que 
 | A13 | info | El mapeo entre usuarios da prioridad a `resolved_manual`: la elección de A resuelve automáticamente a B con la misma clave normalizada | Igual que M20, acotado a candidatos ofrecidos y detrás de R0/R2. Aceptado; se le comenta al owner |
 | A14 | info | Actor de sistema: ningún endpoint lo expone; ritmo por `try_reserve` y reparto por usuario | **S7**: ningún endpoint invoca el resolvedor; prueba de que `cap=0` sin `system_actor` no materializa |
 | A15 | info | La auditoría loved firma el sistema, sin `user_id` | Nada |
+
+### Re-revisión de las correcciones (`fe6ee4b2..73a17d84`): FAIL por R29 (2026-11-04)
+
+| # | Sev. | Hallazgo | Decisión |
+|---|---|---|---|
+| R29 | **alta** | `_EXPIRE_OWN_CASE` (la corrección de R20) pasa a `expired` desde `transient_failure` sin poner `failure_kind = NULL`; el CHECK de 0011 lo rechaza. El ítem quedaría atascado para siempre (la excepción se repite en cada turno, sin asentar) | **Corregir**: `failure_kind = NULL`. Primero la integración en rojo, después el arreglo |
+| R30 | media | El mismo defecto en `_EXPIRE_SUPERSEDED_SQL` (`matching/store.py`), que usa `adopt_resolved_mapping`: lo alcanzan loved (mapeo con caso en `transient_failure`) y M20 | **Corregir junto con R29**: es el mismo cambio y la misma prueba. Defecto heredado de M20 |
+| R31 | baja | Ninguna integración cubre `expire_own_case` ni `expire_with_mapping` con el caso de otro usuario (lo central de A12) | **Corregir**: la integración del primer paso |
+| R32 | baja | Si `melora_ci` conservara el `not_before` de la 0049 vieja, `test_migration_0049` saldría en rojo por el entorno | Medido después de la corrección: el worker no tiene `not_before` en `melora_ci`; la batería lo confirma |
+| R33 | info | `_NEXT_BATCH` y `_HAS_RESERVABLE` leen `not_before`: si el runner de S7 corriera con `melora_worker`, A10 lo dejaría sin permiso | **S7**: decir con qué rol corre el runner (el diseño dice `api`) |
+
+Re-auditoría de las mismas correcciones: **PASS**. A16 (permiso suelto de `not_before` en `melora_ci`) ya estaba
+medido: `has_column_privilege` da falso tras la corrección. A17 (el ítem seguiría apuntando a un expediente caducado)
+no ocurre: `settle` con RESOLVED y `own_case=False` deja `resolution_id = NULL`. Sin otras imágenes, CI ni worktrees
+con la 0049 vieja: editarla en su sitio es seguro.
