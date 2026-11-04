@@ -269,3 +269,17 @@ las tres funciones.
 | A22 | info | El `EXISTS` de `close` no filtra por `requested_by_user_id`: el estado de un expediente ajeno decidiría el ítem propio | **Corregir**: un expediente que no es del usuario cuenta como abandonado (si sólo se filtra dentro del `EXISTS`, el ítem se atascaría) |
 | R49 | info | Residuo: `needs_pick` con expediente en un estado que no sea `resolved_*`, `dismissed`, `expired` ni NULL | Ninguna ruta lo produce hoy; anotado |
 | R50 / A23 | info | Sin llamador en `src/`. El runner debe usar el engine app, decidir si el escritor actúa en el mismo paso que `settle`, y emitir `lastfm.loved_sync.changed` cuando cambien recuentos | **S7** |
+
+### Correcciones R46/R48/A22/R47 (`eef8d361`): re-revisión y re-auditoría PASS (2026-11-04)
+
+Integración: 4 pruebas vistas en rojo antes del arreglo; el fichero da 18/18. En los caminos reales no queda ningún
+`needs_pick` sin transición: `needs_choice` sólo pasa a `resolved_manual`, `dismissed` o `expired`, y un expediente
+ajeno lo cierra el `NOT EXISTS`. `close` no puede cerrar una elección en curso (lee `needs_choice` o `resolved_manual`
+confirmados). Ni el `rowcount` ni el estado final dependen de datos de otro usuario.
+
+| # | Sev. | Hallazgo | Decisión |
+|---|---|---|---|
+| R51 | info | Un `needs_pick` con expediente propio en `queued`/`transient_failure`/`no_candidates`/`insufficient_metadata` no lo recoge nadie | Hoy inalcanzable (ninguna escritura devuelve un `needs_choice` a esos estados); aceptado |
+| R52 | info | Un `resolved_*` sin pista tampoco; no hay CHECK que lo impida (medido: los CHECK de 0011 no lo cubren) | Aceptado: todas las escrituras a `resolved_*` ponen pista en el mismo `UPDATE` |
+| R53 | menor | Falta la variante de A22 con expediente ajeno `resolved_manual` con pista | Opcional; **I2** (runner contra base) puede cubrirla |
+| A24 | info | `_REMOVE_UNLOVED_WITHOUT_LIKE` mantiene el `EXISTS` sin `requested_by_user_id` | **S7**, por coherencia con A22; hoy inalcanzable |
