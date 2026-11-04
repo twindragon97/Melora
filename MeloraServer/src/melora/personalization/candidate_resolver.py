@@ -32,7 +32,7 @@ from melora.matching.settings import MatchingSettings
 from melora.media.artwork_store import ArtworkStore
 from melora.personalization.candidate_memory_store import PostgresCandidateMemoryStore
 from melora.personalization.profile import TrackKey
-from melora.personalization.ytm_budget_store import PostgresYtmBudgetStore, ReserveStatus
+from melora.personalization.ytm_budget_store import PostgresYtmBudgetStore, ReserveStatus, ResolutionClass
 from melora.providers.catalog import MusicCatalogProvider
 from melora.providers.errors import ProviderError, RateLimited
 
@@ -117,7 +117,7 @@ async def resolve_candidate(
         await memory_store.remember_rejected(candidate.key)
         return CandidateOutcome(CandidateOutcomeKind.REJECTED)
 
-    reservation = await budget_store.try_reserve()
+    reservation = await budget_store.try_reserve(klass=ResolutionClass.MIX)
     if reservation.status is ReserveStatus.SPACING:
         return CandidateOutcome(CandidateOutcomeKind.SPACING, wait_seconds=reservation.wait_seconds)
     if not reservation.granted:

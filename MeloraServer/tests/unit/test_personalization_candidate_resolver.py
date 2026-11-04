@@ -16,7 +16,7 @@ from melora.personalization.candidate_resolver import (
     MixCandidate,
     resolve_candidate,
 )
-from melora.personalization.ytm_budget_store import ReserveResult, ReserveStatus
+from melora.personalization.ytm_budget_store import ReserveResult, ReserveStatus, ResolutionClass
 from melora.providers.errors import ProviderError, RateLimited
 
 KEY = ("artista", "titulo")
@@ -31,8 +31,9 @@ class _Budget:
         self.reserve = reserve
         self.calls: list[str] = []
 
-    async def try_reserve(self) -> ReserveResult:
+    async def try_reserve(self, klass: ResolutionClass) -> ReserveResult:
         self.calls.append("reserve")
+        self.klass = klass
         return self.reserve
 
     async def record_rate_limited(self, jitter_fraction: float) -> None:

@@ -29,10 +29,13 @@ _SPACING_DISABLED = -60
 
 _RESTORE = (
     "UPDATE ytm_background_budget SET tokens = 20, breaker_open_until = NULL, rate_limited_streak = 0, "
-    "refilled_at = now() - interval '1 minute' WHERE id = 1"
+    "refilled_at = now() - interval '1 minute', loved_tokens = 5, loved_refilled_at = now(), "
+    "loved_incremental_demand_until = NULL, loved_bulk_demand_until = NULL WHERE id = 1"
 )
+# Estas pruebas miden el cubo común: el subcubo de loved (M22b) se vacía y sin sellos para que `mix` no lo toque.
 _SET_ROW = (
-    "UPDATE ytm_background_budget SET tokens = :tokens, "
+    "UPDATE ytm_background_budget SET tokens = :tokens, loved_tokens = 0, loved_refilled_at = now(), "
+    "loved_incremental_demand_until = NULL, loved_bulk_demand_until = NULL, "
     "refilled_at = now() - make_interval(secs => CAST(:age_seconds AS double precision)), "
     "breaker_open_until = CASE WHEN CAST(:breaker_seconds AS double precision) IS NULL THEN NULL "
     "ELSE now() + make_interval(secs => CAST(:breaker_seconds AS double precision)) END WHERE id = 1"
