@@ -5,6 +5,7 @@ import pytest
 
 from melora.lastfm.loved_outcome import (
     LOVED_MAX_TRANSIENT_FAILURES,
+    LovedOutcome,
     LovedOutcomeKind,
     next_after_transient,
     translate_queued,
@@ -24,6 +25,11 @@ def test_resolved_auto_own_case_keeps_resolution_id():
     assert out.track_id == TRACK
     assert out.own_case is True
     assert out.resolution_id == CASE
+
+
+def test_awaiting_duration_defaults_to_false_in_translated_outcomes():
+    assert translate_queued(QueuedOutcome(ResolutionState.RESOLVED_AUTO, track_id=TRACK), CASE).awaiting_duration is False
+    assert LovedOutcome(LovedOutcomeKind.WAIT).awaiting_duration is False
 
 
 def test_resolved_auto_reused_is_not_own_case():

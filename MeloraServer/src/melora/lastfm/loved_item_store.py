@@ -94,7 +94,7 @@ _OWN_PENDING_ITEM = (
     "AND resolution_state = 'pending_resolution'"
 )
 # Al salir de `pending_resolution` se limpian el contador y la espera (spec §3.1).
-_LEAVE_PENDING = "transient_failures = 0, not_before = NULL, updated_at = now()"
+_LEAVE_PENDING = "transient_failures = 0, not_before = NULL, updated_at = now(), awaiting_duration_since = NULL"
 _SETTLE_RESOLVED = text(
     "UPDATE lastfm_loved_item SET resolution_state = 'resolved', track_id = :track_id, "
     f"resolution_id = :resolution_id, {_LEAVE_PENDING} {_OWN_PENDING_ITEM}"
@@ -121,6 +121,11 @@ _SETTLE_TRANSIENT_RETRY = text(
 _NO_WRITE_KINDS = frozenset({LovedOutcomeKind.RATE_LIMITED, LovedOutcomeKind.NO_BUDGET, LovedOutcomeKind.SPACING})
 _SETTLE_WAIT_UNTIL = text(
     f"UPDATE lastfm_loved_item SET not_before = :not_before, updated_at = now() {_OWN_PENDING_ITEM}"
+)
+# Espera de duración (D-317): el inicio se fija una vez; COALESCE conserva el de la primera espera.
+_SETTLE_WAIT_FOR_DURATION = text(
+    "UPDATE lastfm_loved_item SET not_before = :not_before, "
+    f"awaiting_duration_since = COALESCE(awaiting_duration_since, now()), updated_at = now() {_OWN_PENDING_ITEM}"
 )
 _MARK_RESOLUTION_ATTEMPT = text(
     "UPDATE lastfm_loved_sync SET last_resolution_at = now(), updated_at = now() WHERE user_id = :user_id"
@@ -195,7 +200,8 @@ class LovedItemStore:
         key = {"user_id": item.user_id, "artist_key": item.artist_key, "title_key": item.title_key}
         async with self._engine.begin() as connection:
             if kind is LovedOutcomeKind.WAIT:
-                result = await connection.execute(_SETTLE_WAIT_UNTIL, {**key, "not_before": outcome.until})
+                statement = _SETTLE_WAIT_FOR_DURATION if outcome.awaiting_duration else _SETTLE_WAIT_UNTIL
+                result = await connection.execute(statement, {**key, "not_before": outcome.until})
                 return result.rowcount > 0
             if kind is LovedOutcomeKind.RESOLVED:
                 resolution_id = outcome.resolution_id if outcome.own_case else None

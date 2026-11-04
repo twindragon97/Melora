@@ -41,6 +41,8 @@ class LovedOutcome:
     #: En RESOLVED: True si lo resolvió el expediente propio del ítem (R3 sin `reused`) y el
     #: ítem conserva `resolution_id`; False si vino de R0/R2/mapeo/mapeo adoptado (queda NULL).
     own_case: bool = False
+    #: Sólo en WAIT: lo pone S4d cuando espera la duración de Last.fm (marca `awaiting_duration_since`).
+    awaiting_duration: bool = False
 
 
 def translate_queued(

@@ -389,6 +389,37 @@ def test_settle_wait_with_date_only_sets_not_before() -> None:
     assert len(executed) == 1
 
 
+def test_settle_every_exit_from_pending_clears_awaiting_duration() -> None:
+    for outcome, failures in (
+        (_kind(LovedOutcomeKind.RESOLVED, track_id=_TRACK), 0),
+        (_kind(LovedOutcomeKind.NEEDS_PICK, resolution_id=_CASE), 0),
+        (_kind(LovedOutcomeKind.NO_MATCH), 0),
+        (_kind(LovedOutcomeKind.TRANSIENT), 4),
+    ):
+        _, executed = _settle(outcome, failures=failures)
+        update_sql = next(sql for sql, _ in executed if sql.startswith("UPDATE lastfm_loved_item "))
+        assert "awaiting_duration_since = NULL" in update_sql
+
+
+def test_settle_wait_for_duration_marks_the_start_without_overwriting_it() -> None:
+    until = datetime(2026, 11, 5, tzinfo=timezone.utc)
+    done, executed = _settle(_kind(LovedOutcomeKind.WAIT, until=until, awaiting_duration=True))
+    assert done is True
+    sql, params = executed[0]
+    assert "awaiting_duration_since = COALESCE(awaiting_duration_since, now())" in sql
+    assert "not_before = :not_before" in sql
+    assert params["not_before"] == until
+    assert len(executed) == 1
+
+
+def test_settle_plain_wait_and_transient_retry_do_not_touch_awaiting_duration() -> None:
+    until = datetime(2026, 11, 5, tzinfo=timezone.utc)
+    _, executed = _settle(_kind(LovedOutcomeKind.WAIT, until=until))
+    assert "awaiting_duration_since" not in executed[0][0]
+    _, executed = _settle(_kind(LovedOutcomeKind.TRANSIENT), failures=1)
+    assert all("awaiting_duration_since" not in sql for sql, _ in executed)
+
+
 def test_settle_outcomes_that_do_not_count_write_nothing() -> None:
     for outcome in (
         _kind(LovedOutcomeKind.RATE_LIMITED),
