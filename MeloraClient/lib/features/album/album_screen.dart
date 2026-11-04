@@ -39,8 +39,6 @@ import '../../state/external_page_providers.dart';
 import '../../state/library_saves_controller.dart';
 import '../../state/polling_lifecycle.dart';
 import '../../state/saved_albums_controller.dart';
-import '../../state/server_catalog_controller.dart'
-    show trackListItemFromResponse;
 import '../../state/session_controller.dart';
 import '../../ui/empty_state.dart';
 import '../../ui/error_state.dart';
@@ -52,7 +50,6 @@ import '../downloads/download_row_overlay.dart' show watchDownloadOverlay;
 import '../downloads/list_header_refresh.dart';
 import '../search/external_page_state_view.dart';
 import 'album_row_items.dart';
-import '../search/external_track_item.dart';
 
 const String _youtubeMusicRefPrefix = 'ytm:';
 
@@ -291,17 +288,18 @@ class _LoadedState extends ConsumerState<_Loaded> with WidgetsBindingObserver {
     _headerRefresh = ListHeaderRefresh(
       ref: ref,
       source: _bulkSource,
-      items: () => <TrackListItem>[
-        for (final ExternalPageTrack track in page.items)
-          switch (track) {
-            ExternalPageTrackOnServer(:final row) => trackListItemFromResponse(
-              row,
-            ),
-            ExternalPageTrackFromProvider(:final row) => externalTrackListItem(
-              row,
-            ),
-          },
-      ],
+      // Mismas filas que pinta `build`: la clave de almacén de una fila
+      // sustituida por la del catálogo es `track|id|variante`, no `external|vid`.
+      items: () {
+        final String? browseId = _browseId;
+        final Map<String, TrackListItemResponse> found = browseId == null
+            ? const <String, TrackListItemResponse>{}
+            : ref.read(externalAlbumLiveRowsProvider(browseId));
+        return <TrackListItem>[
+          for (final ExternalPageTrack track in page.items)
+            _pageItem(track, found),
+        ];
+      },
       // Con canal propio, lote y filas por `lookup`; sin él, se relee la página.
       onRefresh: () {
         final ExternalAlbumBulk? bulk = _bulkNotifier;
@@ -430,6 +428,14 @@ class _LoadedState extends ConsumerState<_Loaded> with WidgetsBindingObserver {
         )
       : PlaybackContext.album(header.albumId!);
 
+  TrackListItem _pageItem(
+    ExternalPageTrack track,
+    Map<String, TrackListItemResponse> found,
+  ) => switch (track) {
+    ExternalPageTrackOnServer(:final row) => albumOnServerItem(row, found),
+    ExternalPageTrackFromProvider(:final row) => albumProviderItem(row, found),
+  };
+
   @override
   Widget build(BuildContext context) {
     final String? browseId = _browseId;
@@ -461,16 +467,7 @@ class _LoadedState extends ConsumerState<_Loaded> with WidgetsBindingObserver {
     final List<TrackListItem> items = _shownItems =
         watchDownloadOverlay(ref, <TrackListItem>[
           for (final ExternalPageTrack track in page.items)
-            _withAppliedResult(switch (track) {
-              ExternalPageTrackOnServer(:final row) => albumOnServerItem(
-                row,
-                found,
-              ),
-              ExternalPageTrackFromProvider(:final row) => albumProviderItem(
-                row,
-                found,
-              ),
-            }),
+            _withAppliedResult(_pageItem(track, found)),
         ]);
     final Set<String> inertIds = <String>{
       for (final ExternalPageTrack track in page.items)

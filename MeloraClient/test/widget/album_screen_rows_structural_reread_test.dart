@@ -179,4 +179,145 @@ void main() {
       contains(_videoNine),
     );
   });
+
+  testWidgets(
+    'una fila del proveedor ya sustituida por la del catálogo: el cambio '
+    'de su fila `track|id|variante` (sin external_video_id) relee las filas',
+    (tester) async {
+      tester.view.physicalSize = const Size(412, 4000);
+      tester.view.devicePixelRatio = 1;
+      FakeSignedInSession.userId = 'user-a';
+      addTearDown(tester.view.reset);
+
+      final FakeExternalPageRepository pages = FakeExternalPageRepository();
+      final FakeAlbumRepository albums = fakeYtmAlbum(
+        browseId: _browseId,
+        items: <Map<String, dynamic>>[
+          <String, dynamic>{
+            'video_id': _videoNine,
+            'title': 'Nine',
+            'artists': <dynamic>['AC/DC'],
+            'album_title': 'Live Album',
+            'duration_ms': 200000,
+            'explicit': false,
+          },
+        ],
+      );
+      // La primera consulta aún no la halla; la segunda (al salir la fila
+      // externa como available) sí: a partir de ahí la fila es la del catálogo.
+      pages.lookupResults =
+          <ExternalPageResult<Map<String, TrackListItemResponse?>>>[
+            const ExternalPageSuccess<Map<String, TrackListItemResponse?>>(
+              <String, TrackListItemResponse?>{_videoNine: null},
+            ),
+            ExternalPageSuccess<Map<String, TrackListItemResponse?>>(
+              <String, TrackListItemResponse?>{_videoNine: _catalogNine()},
+            ),
+          ];
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            ...storeHasAuthority,
+            ...quietDownloadRowsReader,
+            platformOverrideProvider.overrideWithValue(MeloraShell.mobile),
+            toastSchedulerProvider.overrideWithValue((_, _) {}),
+            playbackSchedulerProvider.overrideWithValue((_, _) {}),
+            downloadTickSchedulerProvider.overrideWithValue((_, _) => () {}),
+            librarySavesRepositoryProvider.overrideWithValue(
+              FakeLibrarySavesRepository(),
+            ),
+            sessionControllerProvider.overrideWith(FakeSignedInSession.new),
+            externalPageRepositoryProvider.overrideWithValue(pages),
+            albumRepositoryProvider.overrideWithValue(albums),
+          ],
+          child: MaterialApp(
+            theme: MeloraTheme.mobile(),
+            home: const Scaffold(body: AlbumScreen(albumRef: 'ytm:$_browseId')),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+      final DownloadSyncStore store = ProviderScope.containerOf(
+        tester.element(find.byType(Scaffold).first),
+      ).read(downloadSyncStoreProvider.notifier);
+
+      store.applyChanged(
+        version: 10,
+        upserts: const <DownloadListRow>[_downloadingNine],
+        removed: const <RemovedDownloadRow>[],
+        bulks: const <Map<String, Object?>>[],
+        summary: null,
+      );
+      await tester.pump(kListHeaderRefreshDelay);
+      await tester.pump(const Duration(milliseconds: 50));
+      store.applyChanged(
+        version: 11,
+        upserts: const <DownloadListRow>[],
+        removed: const <RemovedDownloadRow>[
+          RemovedDownloadRow(
+            trackId: null,
+            variantKey: null,
+            externalVideoId: _videoNine,
+            rowState: 'available',
+          ),
+        ],
+        bulks: const <Map<String, Object?>>[],
+        summary: null,
+      );
+      await tester.pump(kListHeaderRefreshDelay);
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(
+        ProviderScope.containerOf(
+          tester.element(find.byType(Scaffold).first),
+        ).read(externalAlbumLiveRowsProvider(_browseId)),
+        contains(_videoNine),
+        reason: 'precondición: la fila ya es la del catálogo',
+      );
+      final int callsBefore = pages.lookupCalls.length;
+
+      // Forma del servidor para un job materializado: clave de catálogo y
+      // `external_video_id` nulo.
+      store.applyChanged(
+        version: 20,
+        upserts: <DownloadListRow>[
+          DownloadListRow.fromJson(<String, dynamic>{
+            'job_id': 'job-9',
+            'track_id': 't-9',
+            'variant_key': 'vk-1',
+            'state': 'downloading',
+            'row_state': 'downloading',
+            'external_video_id': null,
+          }),
+        ],
+        removed: const <RemovedDownloadRow>[],
+        bulks: const <Map<String, Object?>>[],
+        summary: null,
+      );
+      await tester.pump(kListHeaderRefreshDelay);
+      await tester.pump(const Duration(milliseconds: 50));
+      store.applyChanged(
+        version: 21,
+        upserts: const <DownloadListRow>[],
+        removed: <RemovedDownloadRow>[
+          RemovedDownloadRow.fromJson(<String, dynamic>{
+            'track_id': 't-9',
+            'variant_key': 'vk-1',
+            'external_video_id': null,
+            'row_state': 'available',
+          }),
+        ],
+        bulks: const <Map<String, Object?>>[],
+        summary: null,
+      );
+      await tester.pump(kListHeaderRefreshDelay);
+      await tester.pump(const Duration(milliseconds: 50));
+
+      expect(
+        pages.lookupCalls.length,
+        greaterThan(callsBefore),
+        reason: 'la cabecera debe releer las filas',
+      );
+    },
+  );
 }
