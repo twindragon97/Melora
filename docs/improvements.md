@@ -1690,6 +1690,20 @@ perfil de gustos (`docs/discovery/m23-spotify-mixes.md`). Exige guardar la seña
 **Hacer después de M23.** Visto por el owner en Windows, sin investigar ni reproducir. Al dar a play a una canción justo después
 de descargarla, no suena. Si sale del disco al menú del artista, vuelve a entrar y le da a esa canción, ya suena.
 
+**Arreglado 2026-11-04 (`07f042bc`, `0e916beb`), pendiente del APROBADO del owner.** Reproducido en el emulador: tras la descarga la
+página del álbum no volvía a consultar sus filas, la fila se pintaba disponible por el almacén de descargas pero sin `assetId`, y tocarla
+ponía la interfaz en reproducción sin pedir ticket de audio. Dos causas:
+1. Nada escuchaba el fin de una descarga de search-result en `ExternalAlbumLiveRows`: ahora relee con `externalDownloadCompletionsProvider`.
+2. La cabecera (`ListHeaderRefresh`) vigilaba la fila por `external|vid`, pero el servidor manda la fila de una pista materializada como
+   `track|id|variante` con `external_video_id` nulo: ahora vigila con la misma sustitución que pinta. La prueba antigua lo tapaba porque
+   simulaba la fila con `external|vid`, que no es la forma real.
+
+Medido después en el emulador: tres descargas en «Back in Black» y «Who Made Who», relectura al terminar, ticket y audio al tocar.
+Revisado y auditado (PASS). Restos, bajos y sin medir: si el servidor emite `track|id|v` antes de resolver la pista por `video_id`, el
+lookup vuelve vacío y la cabecera queda como antes; el contador de completadas es global y relee álbumes ajenos a la descarga (una
+consulta de base de datos de más, con antirrebote); el servidor podría mandar `external_video_id` en las filas de jobs de search-result,
+que haría innecesaria la sustitución del cliente. El artista externo sólo relee con la foto del canal (decidido antes).
+
 ## 44. Fragilidades de aislamiento entre usuarios (auditoría, 2026-11-01)
 
 Lo arreglado y la tabla de veredictos están en `docs/quality/cross-user-notifier-audit.md`. Quedan sin tocar, porque hoy no se
