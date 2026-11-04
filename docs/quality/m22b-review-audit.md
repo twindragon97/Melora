@@ -106,3 +106,17 @@ borrados no alcanzan a otro usuario ni a un `resolved`.
 | R14 | info | La marca `initial_completed_at` puede adelantarse a una página que llega entre la siembra y la evaluación | **S5**: evaluarla sin claves de la instantánea sin ítem |
 | R15 | info | Una siembra masiva comparte `first_seen_at`; dentro de un usuario el orden es alfabético | Anotado; la spec no fija orden |
 | R16 | info | Sin reserva, los mismos 20 se eligen cada turno y los resolubles por R0/R2 que van detrás esperan | **S4/S7** deciden si un ítem sin reserva cede su turno |
+
+### Correcciones R10-R11 (`4a126007`): re-revisión y re-auditoría PASS (2026-11-04)
+
+R10 y R11 cerrados, con regresiones de integración vistas en rojo (22 pruebas). Verificado que un `loved_full` completo
+escribe sólo `ok` (con filas) o `empty` (sin filas). `melora_app` tiene `SELECT` de `last_outcome` (0048) y de
+`lastfm_loved_sync`. Nada nuevo expuesto entre usuarios.
+
+| # | Sev. | Hallazgo | Decisión |
+|---|---|---|---|
+| R17 | menor | El primer `empty` aún sin confirmar (DM-7) ya reabre los `failed`; si el vacío es real, un reabierto podría resolverse antes del segundo `empty` | Aceptado: es el mismo riesgo que ya tienen los pendientes y el ciclo de retraso que DM-7 acepta |
+| R18 | menor | El reintento mira el último resultado: un `ok` seguido de un fallo de red retrasa el reintento hasta el siguiente `ok`/`empty` | Aceptado: se equivoca hacia el lado seguro |
+| R19 = A-info | info | Un usuario desvinculado sigue en `users_to_sync()` hasta S8 (sus señales se borran, la fila de sync no). Antes de S8 es útil: la limpieza le borra todo lo que no tiene like | **S7**: para un usuario sin vínculo, sólo limpieza local, nada que use Last.fm. **S8**: borrar `lastfm_loved_sync` y decidir cómo se siembra al revincular, porque `initial_completed_at` sobrevive |
+
+**S3 cerrada.**
