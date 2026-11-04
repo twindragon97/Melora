@@ -142,6 +142,15 @@ class ExternalAlbumLiveRows
         unawaited(_lookup());
       }
     });
+    // Una descarga terminada: la fila externa pasa a ser la del catálogo, con
+    // su audio. Sin esta consulta la fila se pintaba reproducible por el
+    // estado de descarga pero sin `assetId`, y tocarla no pedía audio (§42).
+    ref.listen<int>(externalDownloadCompletionsProvider, (
+      int? previous,
+      int next,
+    ) {
+      unawaited(_lookup());
+    });
     ref.listen<CatalogDownloadRequest?>(catalogDownloadRequestedProvider, (
       CatalogDownloadRequest? previous,
       CatalogDownloadRequest? next,

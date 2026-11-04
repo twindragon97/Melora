@@ -9,6 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:melora_client/data/api/catalog_responses.dart';
 import 'package:melora_client/data/api/external_page_repository.dart';
 import 'package:melora_client/state/external_album_live_rows.dart';
+import 'package:melora_client/state/external_download_controller.dart';
 import 'package:melora_client/state/session_controller.dart';
 
 import '../support/fake_external_page_repository.dart';
@@ -136,6 +137,64 @@ void main() {
       <String>['v2'],
     );
   });
+
+  // §42: la fila externa descargada debe pasar a ser la del catálogo (con
+  // audio); sin esta consulta la fila seguía sin assetId y no sonaba.
+  test(
+    'una descarga terminada vuelve a consultar y trae la fila del catálogo',
+    () async {
+      final FakeExternalPageRepository pages = FakeExternalPageRepository();
+      FakeSignedInSession.userId = 'user-a';
+      final ProviderContainer container = ProviderContainer(
+        overrides: [
+          sessionControllerProvider.overrideWith(FakeSignedInSession.new),
+          externalPageRepositoryProvider.overrideWithValue(pages),
+          externalRefreshDelaySchedulerProvider.overrideWithValue((
+            Duration delay,
+            void Function() onElapsed,
+          ) {
+            onElapsed();
+            return () {};
+          }),
+        ],
+      );
+      addTearDown(container.dispose);
+      const String browseId = 'MPREb_x';
+      container.listen(externalAlbumLiveRowsProvider(browseId), (_, _) {});
+      container.listen(externalDownloadCompletionsProvider, (_, _) {});
+      final ExternalAlbumLiveRows notifier = container.read(
+        externalAlbumLiveRowsProvider(browseId).notifier,
+      );
+      notifier.watch(<String>['vid-1']);
+      pages.lookupResults = [
+        const ExternalPageSuccess<Map<String, TrackListItemResponse?>>(
+          <String, TrackListItemResponse?>{'vid-1': null},
+        ),
+        ExternalPageSuccess<Map<String, TrackListItemResponse?>>(
+          <String, TrackListItemResponse?>{
+            'vid-1': TrackListItemResponse.fromJson(<String, dynamic>{
+              ...localTrackRowFixture(),
+              'audio': <String, dynamic>{'asset_id': 'asset-1'},
+            }),
+          },
+        ),
+      ];
+      notifier.reread(); // la consulta de la petición de descarga
+      await pumpEventQueue();
+      expect(pages.lookupCalls, hasLength(1));
+      expect(container.read(externalAlbumLiveRowsProvider(browseId)), isEmpty);
+
+      container.read(externalDownloadCompletionsProvider.notifier).increment();
+      await pumpEventQueue();
+
+      expect(pages.lookupCalls, hasLength(2));
+      final TrackListItemResponse? row = container.read(
+        externalAlbumLiveRowsProvider(browseId),
+      )['vid-1'];
+      expect(row, isNotNull);
+      expect(row!.assetId, isNotNull);
+    },
+  );
 
   // M19 C9c-b (R14-B2): una excepción también drena la cola.
   test('tras una excepción se ejecuta la consulta encolada', () async {
