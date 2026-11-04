@@ -10,6 +10,7 @@ from melora.lastfm.loved_case_store import (
     _EXPIRE_OWN_CASE,
     _INSERT_LOVED_CASE,
     _LOCK_OWN_OPEN_CASE,
+    _OWN_CLOSED_CASE_PICK,
     _OWN_OPEN_CASE,
     _POINT_ITEM_AT_CASE,
     LovedCaseStore,
@@ -180,6 +181,56 @@ async def test_find_open_case_returns_own_open_case_filtered_by_user_and_referen
 
 async def test_find_open_case_returns_none_when_there_is_none():
     assert await LovedCaseStore(FakeEngine(selects=[None])).find_open_case(make_item()) is None
+
+
+class ClosedPickConnection(FakeConnection):
+    """Devuelve `pick` sólo para `_OWN_CLOSED_CASE_PICK`."""
+
+    def __init__(self, pick):
+        super().__init__(selects=(), inserted=True, update_rowcount=1, owned=None)
+        self.pick = pick
+
+    async def execute(self, statement, params):
+        self.executed.append((statement, params))
+        return FakeResult(self.pick if statement is _OWN_CLOSED_CASE_PICK else None)
+
+
+def closed_pick_engine(pick) -> FakeEngine:
+    engine = FakeEngine()
+    engine.connection = ClosedPickConnection(pick)
+    return engine
+
+
+async def test_closed_case_pick_returns_track_of_own_resolved_case():
+    track_id = uuid.uuid4()
+    case_id = uuid.uuid4()
+    item = make_item()
+    engine = closed_pick_engine(SimpleNamespace(track_id=track_id))
+
+    picked = await LovedCaseStore(engine).closed_case_pick(item, case_id)
+
+    assert picked == track_id
+    assert engine.statements() == [_OWN_CLOSED_CASE_PICK]
+    assert params_of(engine, _OWN_CLOSED_CASE_PICK) == {
+        "id": case_id,
+        "user_id": item.user_id,
+        "resolved_manual": "resolved_manual",
+        "resolved_auto": "resolved_auto",
+    }
+
+
+async def test_closed_case_pick_returns_none_when_no_row_matches():
+    engine = closed_pick_engine(None)
+
+    assert await LovedCaseStore(engine).closed_case_pick(make_item(), uuid.uuid4()) is None
+
+
+def test_closed_case_pick_sql_filters_id_owner_both_states_and_track():
+    sql = _OWN_CLOSED_CASE_PICK.text
+    assert "id = :id" in sql
+    assert "requested_by_user_id = :user_id" in sql
+    assert "state IN (:resolved_manual, :resolved_auto)" in sql
+    assert "track_id IS NOT NULL" in sql
 
 
 def _mapping_hit() -> FreeHit:

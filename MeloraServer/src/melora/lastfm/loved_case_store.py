@@ -15,7 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from melora.lastfm.loved_free_stages import FreeHit, loved_source_reference
 from melora.lastfm.loved_item_store import LovedItem
-from melora.matching.models import RequestKind
+from melora.matching.models import RequestKind, ResolutionState
 from melora.matching.store import adopt_resolved_mapping
 
 # Lo que devuelve `adopt_resolved_mapping` cuando el expediente ya no estaba abierto.
@@ -30,6 +30,12 @@ _OWN_OPEN_CASE = text(
     "SELECT id, state FROM match_resolution "
     "WHERE requested_by_user_id = :user_id AND source_reference = :source_reference "
     f"AND track_id IS NULL AND state IN ({_OPEN_RESOLUTION_STATES})"
+)
+
+_OWN_CLOSED_CASE_PICK = text(
+    "SELECT track_id FROM match_resolution "
+    "WHERE id = :id AND requested_by_user_id = :user_id "
+    "AND state IN (:resolved_manual, :resolved_auto) AND track_id IS NOT NULL"
 )
 
 _LOCK_OWN_OPEN_CASE = text(
@@ -89,6 +95,18 @@ class LovedCaseStore:
         if existing is None:
             return None
         return OpenedCase(existing.id, existing.state, created=False)
+
+    async def closed_case_pick(self, item: LovedItem, case_id: uuid.UUID) -> uuid.UUID | None:
+        """La pista elegida del expediente `case_id` si es de `item.user_id` y está resuelto; si no, `None`."""
+        lookup = {
+            "id": case_id,
+            "user_id": item.user_id,
+            "resolved_manual": ResolutionState.RESOLVED_MANUAL.value,
+            "resolved_auto": ResolutionState.RESOLVED_AUTO.value,
+        }
+        async with self._engine.connect() as connection:
+            closed = (await connection.execute(_OWN_CLOSED_CASE_PICK, lookup)).first()
+        return None if closed is None else closed.track_id
 
     async def expire_own_case(self, item: LovedItem, case_id: uuid.UUID) -> bool:
         """Caduca el expediente abierto de `item.user_id` cuando una etapa gratuita ya resuelve el ítem."""
