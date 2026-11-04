@@ -84,6 +84,9 @@ ADR-0012:243).
   **Residuo aceptado:** si el usuario quita en Melora un like de una pista **antes** de que el runner haya procesado la
   clave que resuelve a esa pista, el runner la importará. La ventana es la de un turno; el `unlove` de la ruta (si había
   `love_sent`) hará que la clave desaparezca de Last.fm. Propio.
+  **Segundo residuo (R38):** si el like ya existía y el usuario lo quita justo mientras el escritor actúa, la ruta no ve
+  aún `love_sent` y no encola `unlove`; queda `already_liked` con `love_sent` y sin like, y el turno lo marca
+  `removed_locally_at`. Last.fm sigue amado. Cerrarlo pediría `UPDATE` sobre `track_like`; no compensa.
 - **[DM-8] Turnos:** cada `run_turn` (intervalo 30 s, configurable) hace, por este orden: (1) siembra ítems nuevos desde
   la instantánea; (2) reconcilia DM-7; (3) aplica likes de picks resueltos (ítems `needs_pick` cuyo expediente ya tiene
   `track_id`, con las comprobaciones de DM-5); (4) limpia ítems sin like aplicado cuya clave ya no está en la instantánea
