@@ -184,3 +184,15 @@ está en `queued`, no en `transient_failure`.
 | # | Sev. | Hallazgo | Decisión |
 |---|---|---|---|
 | R34 | media | Lo señalan las dos: `_LOCK_OWN_OPEN_CASE` admite `needs_choice` pero `_EXPIRE_SUPERSEDED_SQL` no. El resolvedor llama a `expire_with_mapping` (línea 76) **antes** de mirar `needs_choice` y no mira su resultado: un acierto por mapeo con el caso propio en «elige tú» da RESOLVED y deja ese caso abierto, huérfano (el patrón de R20 por otro camino) | **Corregir**: con el caso en `needs_choice`, `expire_with_mapping` lo caduca con `_EXPIRE_OWN_CASE` en la misma transacción (los expedientes loved no tienen filas de importación que rellenar; M20 caduca `needs_choice` sólo con el estado, `expire_pending`). Integración en rojo primero |
+
+### Corrección R34 (`1edaf133`): re-revisión y re-auditoría PASS (2026-11-04)
+
+El bloqueo lee el estado y un `needs_choice` propio se caduca con `_EXPIRE_OWN_CASE` en la misma transacción. El
+expediente caducado sale de `_LIST_OWN_LOVED_PICKS_SQL`; los candidatos quedan en la tabla, igual que con
+`expire_pending` de M20. Saltarse `_FILL_ITEMS_SQL` es correcto: no hay filas de playlist con referencia `lastfm:loved:`.
+Auditoría: doble filtro por usuario (bloqueo y UPDATE); la prueba de «otro usuario» sólo sale roja si se quitan los dos.
+
+| # | Sev. | Hallazgo | Decisión |
+|---|---|---|---|
+| R35 | baja | `loved_resolver.py:76` no mira el booleano de `expire_with_mapping`/`expire_own_case`: si una elección manual gana la carrera, el resolvedor asienta RESOLVED con la pista del mapeo y no con la elegida | **S7**, con R13/R16: si el cierre devuelve False, releer en vez de asentar |
+| — | nit | Rama `needs_choice` con `rowcount` 0 devuelve False con commit, no rollback; no escribe nada | Nada |
