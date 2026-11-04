@@ -65,15 +65,21 @@ _SETTLE_RESOLVED_PICKS = text(
     "updated_at = now() FROM match_resolution resolution "
     "WHERE item.user_id = :user_id AND item.resolution_state = 'needs_pick' "
     "AND resolution.id = item.resolution_id AND resolution.track_id IS NOT NULL "
+    "AND resolution.state IN (:resolved_manual_state, :resolved_auto_state) "
     "AND resolution.requested_by_user_id = :user_id"
 )
-# D-316 Q4: un pick sin expediente, o con expediente descartado/caducado y sin pista, pasa a «Couldn't be added».
+# D-316 Q4: un pick pasa a «Couldn't be added» si no tiene expediente, si su expediente no es del usuario (A22: nunca
+# se enlazará ni se liquidará) o si el suyo está descartado/caducado, lleve pista o no (R48: un descartado con pista
+# no es una elección y `settle` ya no lo recoge). Un expediente abierto (`needs_choice`) no entra.
 _CLOSE_ABANDONED_PICKS = text(
     "UPDATE lastfm_loved_item item SET resolution_state = 'no_match', updated_at = now() "
     "WHERE item.user_id = :user_id AND item.resolution_state = 'needs_pick' "
     "AND (item.resolution_id IS NULL "
+    "OR NOT EXISTS (SELECT 1 FROM match_resolution resolution WHERE resolution.id = item.resolution_id "
+    "AND resolution.requested_by_user_id = :user_id) "
     "OR EXISTS (SELECT 1 FROM match_resolution resolution WHERE resolution.id = item.resolution_id "
-    "AND resolution.state IN (:dismissed_state, :expired_state) AND resolution.track_id IS NULL))"
+    "AND resolution.requested_by_user_id = :user_id "
+    "AND resolution.state IN (:dismissed_state, :expired_state)))"
 )
 # DM-7: la biblioteca manda sobre Last.fm. Un ítem con like aplicado cuya fila de `track_like` ya no existe se marca
 # `removed_locally_at` (el usuario quitó el like aquí), y se desmarca si la fila vuelve. No mira señales: un re-love en
@@ -216,7 +222,14 @@ class LovedItemStore:
     async def settle_resolved_picks(self, user_id: UUID) -> int:
         """Pasa a `resolved` los `needs_pick` cuyo expediente ya se cerró con pista; devuelve cuántos."""
         async with self._engine.begin() as connection:
-            result = await connection.execute(_SETTLE_RESOLVED_PICKS, {"user_id": user_id})
+            result = await connection.execute(
+                _SETTLE_RESOLVED_PICKS,
+                {
+                    "user_id": user_id,
+                    "resolved_manual_state": ResolutionState.RESOLVED_MANUAL.value,
+                    "resolved_auto_state": ResolutionState.RESOLVED_AUTO.value,
+                },
+            )
             return result.rowcount
 
     async def close_abandoned_picks(self, user_id: UUID) -> int:

@@ -328,3 +328,62 @@ async def test_ciclo_pick_resuelto_like_quitado_y_vuelto_no_viola_los_checks(h: 
     row = await h.row(item)
     assert row["resolution_state"] == "resolved"
     assert row["removed_locally_at"] is not None
+
+
+# 4. Orden settle -> close como lo ejecuta el runner (R46, R48, A22) ----------------------------------
+
+
+async def _settle_then_close(h: Harness, user: uuid.UUID) -> None:
+    await h.items.settle_resolved_picks(user)
+    await h.items.close_abandoned_picks(user)
+
+
+async def test_r46_expediente_propio_descartado_con_pista_acaba_en_no_match(h: Harness) -> None:
+    user = await h.user()
+    track_id = await h.track()
+    case_id = await h.case(user, "dismissed", track_id)
+    item = await h.pick_item(user, "uno", case_id)
+    await _settle_then_close(h, user)
+    row = await h.row(item)
+    assert row["resolution_state"] == "no_match"
+    assert row["track_id"] is None
+
+
+async def test_r46_expediente_propio_abierto_con_pista_sigue_en_needs_pick(h: Harness) -> None:
+    user = await h.user()
+    track_id = await h.track()
+    case_id = await h.case(user, "needs_choice", track_id)
+    item = await h.pick_item(user, "uno", case_id)
+    await _settle_then_close(h, user)
+    row = await h.row(item)
+    assert row["resolution_state"] == "needs_pick"
+    assert row["track_id"] is None
+
+
+async def test_r48_expediente_propio_caducado_con_pista_acaba_en_no_match(h: Harness) -> None:
+    user = await h.user()
+    track_id = await h.track()
+    case_id = await h.case(user, "expired", track_id)
+    item = await h.pick_item(user, "uno", case_id)
+    await _settle_then_close(h, user)
+    assert (await h.row(item))["resolution_state"] == "no_match"
+
+
+async def test_a22_expediente_ajeno_abierto_cuenta_como_abandonado(h: Harness) -> None:
+    user = await h.user()
+    other = await h.user()
+    foreign_case = await h.case(other, "needs_choice", None)
+    item = await h.pick_item(user, "uno", foreign_case)
+    assert await h.items.close_abandoned_picks(user) == 1
+    assert (await h.row(item))["resolution_state"] == "no_match"
+
+
+async def test_control_expediente_propio_resuelto_con_pista_sigue_resolviendose(h: Harness) -> None:
+    user = await h.user()
+    track_id = await h.track()
+    case_id = await h.case(user, "resolved_manual", track_id)
+    item = await h.pick_item(user, "uno", case_id)
+    await _settle_then_close(h, user)
+    row = await h.row(item)
+    assert row["resolution_state"] == "resolved"
+    assert row["track_id"] == track_id

@@ -144,7 +144,7 @@ def test_cleanup_treats_null_resolution_id_as_closed_case() -> None:
 def test_settle_resolved_picks_takes_track_from_closed_case_for_the_user_only() -> None:
     count, sql, params = _run("settle_resolved_picks")
     assert count == 3
-    assert params == {"user_id": _USER}
+    assert params == {"user_id": _USER, "resolved_manual_state": "resolved_manual", "resolved_auto_state": "resolved_auto"}
     assert "item.user_id = :user_id" in sql
     assert "item.resolution_state = 'needs_pick'" in sql
     assert "resolution.id = item.resolution_id" in sql
@@ -165,16 +165,25 @@ def test_close_abandoned_picks_moves_only_orphan_or_dead_cases_to_no_match() -> 
     assert "item.resolution_state = 'needs_pick'" in sql
     assert "item.resolution_id IS NULL" in sql
     assert "resolution.state IN (:dismissed_state, :expired_state)" in sql
-    assert "resolution.track_id IS NULL" in sql
+    # R48: lleve pista o no. A22: un expediente que no es del usuario también cierra.
+    assert "track_id" not in sql
+    assert "NOT EXISTS (SELECT 1 FROM match_resolution resolution WHERE resolution.id = item.resolution_id" in sql
+    assert "resolution.requested_by_user_id = :user_id" in sql
 
 
 def test_open_cases_match_neither_pick_transition() -> None:
-    _, settle_sql, _ = _run("settle_resolved_picks")
+    _, settle_sql, settle_params = _run("settle_resolved_picks")
     _, close_sql, close_params = _run("close_abandoned_picks")
-    # Un expediente abierto (`needs_choice`) no tiene pista ni está en los estados muertos que se pasan.
+    # R46: settle solo liquida expedientes en estado resolved_*; un abierto (`needs_choice`) no entra en ninguno.
+    assert "resolution.state IN (:resolved_manual_state, :resolved_auto_state)" in settle_sql
+    assert (settle_params["resolved_manual_state"], settle_params["resolved_auto_state"]) == (
+        "resolved_manual",
+        "resolved_auto",
+    )
     assert "needs_choice" not in settle_sql + close_sql
+    assert "needs_choice" not in settle_params.values()
     assert "needs_choice" not in close_params.values()
-    assert "resolution.track_id IS NOT NULL" in settle_sql
+    assert set(close_params.values()) == {_USER, "dismissed", "expired"}
 
 
 def test_retry_compares_against_loved_full_last_success() -> None:
