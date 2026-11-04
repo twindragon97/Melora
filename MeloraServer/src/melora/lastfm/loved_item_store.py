@@ -6,6 +6,8 @@ las columnas de `_SNAPSHOT_COLUMNS` (nunca `SELECT *`) y no puede escribirla. To
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+from datetime import datetime
 from uuid import UUID
 
 from sqlalchemy import text
@@ -51,6 +53,42 @@ _RETRY_FAILED_AFTER_FULL_READ = text(
 )
 _USERS_WITH_SNAPSHOT = text("SELECT DISTINCT user_id FROM personalization_signal WHERE kind = 'loved'")
 
+# Elegible: pendiente y sin espera vigente. Lo comparten la selección y `has_reservable` para no divergir.
+_ELIGIBLE = "item.resolution_state = 'pending_resolution' AND (item.not_before IS NULL OR item.not_before <= now())"
+# DM-8 paso 6 (selección). Es la única consulta entre usuarios por diseño (es el planificador): cada fila lleva
+# su `user_id` para que las escrituras posteriores filtren por él. No bloquea filas: el runner tiene el advisory lock.
+# Primero todas las incrementales, luego las bulk; dentro de una clase, una por usuario y ronda (ROW_NUMBER), y en
+# cada ronda va antes quien lleva más tiempo sin resolver (`last_resolution_at` NULLS FIRST).
+_NEXT_BATCH = text(
+    "SELECT ranked.user_id, ranked.artist_key, ranked.title_key, ranked.artist_name, ranked.title, "
+    "ranked.loved_at, ranked.normalizer_version, ranked.resolution_class "
+    "FROM (SELECT item.user_id, item.artist_key, item.title_key, item.artist_name, item.title, item.loved_at, "
+    "item.normalizer_version, item.resolution_class, "
+    "ROW_NUMBER() OVER (PARTITION BY item.user_id, item.resolution_class "
+    "ORDER BY item.first_seen_at, item.artist_key, item.title_key) AS round_number "
+    f"FROM lastfm_loved_item item WHERE {_ELIGIBLE}) ranked "
+    "LEFT JOIN lastfm_loved_sync sync ON sync.user_id = ranked.user_id "
+    "ORDER BY CASE WHEN ranked.resolution_class = :incremental_class THEN 0 ELSE 1 END, ranked.round_number, "
+    "sync.last_resolution_at NULLS FIRST, ranked.user_id, ranked.artist_key, ranked.title_key "
+    "LIMIT :limit"
+)
+_HAS_RESERVABLE = text(
+    f"SELECT EXISTS (SELECT 1 FROM lastfm_loved_item item WHERE item.resolution_class = :resolution_class "
+    f"AND {_ELIGIBLE})"
+)
+
+
+@dataclass(frozen=True)
+class LovedItem:
+    user_id: UUID
+    artist_key: str
+    title_key: str
+    artist_name: str
+    title: str
+    loved_at: datetime | None
+    normalizer_version: int
+    resolution_class: ResolutionClass
+
 
 class LovedItemStore:
     def __init__(self, engine: AsyncEngine) -> None:
@@ -93,3 +131,31 @@ class LovedItemStore:
         async with self._engine.connect() as connection:
             rows = (await connection.execute(_USERS_WITH_SNAPSHOT)).all()
         return [row[0] for row in rows]
+
+    async def next_batch(self, limit: int) -> list[LovedItem]:
+        """Hasta `limit` ítems elegibles: incrementales antes que bulk, y un ítem por usuario y ronda."""
+        async with self._engine.connect() as connection:
+            rows = (
+                await connection.execute(
+                    _NEXT_BATCH, {"limit": limit, "incremental_class": ResolutionClass.LOVED_INCREMENTAL.value}
+                )
+            ).all()
+        return [
+            LovedItem(
+                user_id=row[0],
+                artist_key=row[1],
+                title_key=row[2],
+                artist_name=row[3],
+                title=row[4],
+                loved_at=row[5],
+                normalizer_version=row[6],
+                resolution_class=ResolutionClass(row[7]),
+            )
+            for row in rows
+        ]
+
+    async def has_reservable(self, klass: ResolutionClass) -> bool:
+        """Si hay algún ítem elegible de esa clase (solo entonces el runner renueva la demanda)."""
+        async with self._engine.connect() as connection:
+            result = await connection.execute(_HAS_RESERVABLE, {"resolution_class": klass.value})
+            return bool(result.scalar())

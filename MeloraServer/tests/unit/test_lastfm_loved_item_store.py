@@ -9,8 +9,9 @@ import asyncio
 import re
 import uuid
 from contextlib import asynccontextmanager
+from datetime import datetime, timezone
 
-from melora.lastfm.loved_item_store import LovedItemStore
+from melora.lastfm.loved_item_store import LovedItem, LovedItemStore
 from melora.personalization.ytm_budget_store import ResolutionClass
 
 _USER = uuid.UUID("22222222-2222-2222-2222-222222222222")
@@ -144,3 +145,96 @@ def test_retry_compares_against_loved_full_last_success() -> None:
     assert "SET resolution_state = 'pending_resolution', transient_failures = 0, not_before = NULL" in sql
     assert "updated_at = now()" in sql
     assert set(params) == {"user_id"}
+
+
+class _BatchResult:
+    def __init__(self, rows: list[tuple]) -> None:
+        self._rows = rows
+
+    def all(self):
+        return self._rows
+
+    def scalar(self):
+        return True
+
+
+class _BatchConnection(_Connection):
+    def __init__(self, executed: list[tuple[str, dict]], rows: list[tuple]) -> None:
+        super().__init__(executed)
+        self._rows = rows
+
+    async def execute(self, statement, params=None):
+        await super().execute(statement, params)
+        return _BatchResult(self._rows)
+
+
+class _BatchEngine(_Engine):
+    def __init__(self, rows: list[tuple]) -> None:
+        super().__init__()
+        self._rows = rows
+
+    @asynccontextmanager
+    async def connect(self):
+        yield _BatchConnection(self.executed, self._rows)
+
+
+_LOVED_AT = datetime(2026, 11, 1, tzinfo=timezone.utc)
+
+
+def _next_batch(rows: list[tuple] | None = None, limit: int = 20) -> tuple[list[LovedItem], str, dict]:
+    engine = _BatchEngine(rows or [])
+    items = asyncio.run(LovedItemStore(engine).next_batch(limit))  # type: ignore[arg-type]
+    assert len(engine.executed) == 1
+    sql, params = engine.executed[0]
+    return items, sql, params
+
+
+def test_next_batch_maps_rows_to_items_with_class_as_enum() -> None:
+    row = (_USER, "ak", "tk", "Artist", "Title", _LOVED_AT, 2, "loved_bulk")
+    items, _, _ = _next_batch([row])
+    assert items == [LovedItem(_USER, "ak", "tk", "Artist", "Title", _LOVED_AT, 2, ResolutionClass.LOVED_BULK)]
+    assert items[0].resolution_class is ResolutionClass.LOVED_BULK
+
+
+def test_next_batch_binds_limit_and_puts_incremental_before_bulk() -> None:
+    _, sql, params = _next_batch(limit=7)
+    assert params["limit"] == 7
+    assert params["incremental_class"] == "loved_incremental"
+    assert sql.rstrip().endswith("LIMIT :limit")
+    order = sql.split("ORDER BY CASE")[1]
+    assert order.startswith(" WHEN ranked.resolution_class = :incremental_class THEN 0 ELSE 1 END, ranked.round_number")
+
+
+def test_next_batch_round_robins_one_item_per_user_per_round() -> None:
+    _, sql, _ = _next_batch()
+    assert (
+        "ROW_NUMBER() OVER (PARTITION BY item.user_id, item.resolution_class "
+        "ORDER BY item.first_seen_at, item.artist_key, item.title_key) AS round_number"
+    ) in sql
+    assert "LEFT JOIN lastfm_loved_sync sync ON sync.user_id = ranked.user_id" in sql
+    assert "ranked.round_number, sync.last_resolution_at NULLS FIRST, ranked.user_id" in sql
+    # Cada fila lleva su user_id para que las escrituras posteriores filtren por él.
+    assert "SELECT ranked.user_id," in sql
+
+
+def test_next_batch_eligibility_checks_state_and_not_before() -> None:
+    _, sql, _ = _next_batch()
+    assert (
+        "item.resolution_state = 'pending_resolution' "
+        "AND (item.not_before IS NULL OR item.not_before <= now())"
+    ) in sql
+
+
+def test_has_reservable_binds_class_and_uses_the_same_eligibility() -> None:
+    engine = _BatchEngine([])
+    result = asyncio.run(LovedItemStore(engine).has_reservable(ResolutionClass.LOVED_BULK))  # type: ignore[arg-type]
+    assert result is True
+    sql, params = engine.executed[0]
+    assert params == {"resolution_class": "loved_bulk"}
+    assert "item.resolution_class = :resolution_class" in sql
+    _, batch_sql, _ = _next_batch()
+    eligibility = (
+        "item.resolution_state = 'pending_resolution' "
+        "AND (item.not_before IS NULL OR item.not_before <= now())"
+    )
+    assert eligibility in sql and eligibility in batch_sql
