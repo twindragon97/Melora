@@ -10,7 +10,7 @@ import pytest
 
 from melora.lastfm.loved_like_writer import (
     _INSERT_LIKE,
-    _LINK_IS_LINKED,
+    _LINK_STATUS,
     _LOCK_ITEM,
     _SET_OUTCOME,
     _SIGNAL_EXISTS,
@@ -45,8 +45,8 @@ class FakeConnection:
             return FakeResult(self.item)
         if statement is _SIGNAL_EXISTS:
             return FakeResult((1,) if self.signal else None)
-        if statement is _LINK_IS_LINKED:
-            return FakeResult((1,) if self.linked else None)
+        if statement is _LINK_STATUS:
+            return FakeResult(("linked",) if self.linked else None)
         if statement is _INSERT_LIKE:
             return FakeResult((params["track_id"],) if self.like_inserted else None)
         return FakeResult(None)
@@ -137,7 +137,60 @@ async def test_not_applicable_when_item_is_not_lockable_writes_nothing():
     connection = FakeConnection(None)
 
     assert await apply(connection) is LikeWriteResult.NOT_APPLICABLE
-    assert [s for s, _ in connection.executed] == [_LOCK_ITEM]
+    assert [s for s, _ in connection.executed] == [_LINK_STATUS, _LOCK_ITEM]
+
+
+@pytest.mark.asyncio
+async def test_link_is_locked_for_share_before_the_item():
+    connection = FakeConnection(make_item())
+
+    await apply(connection)
+
+    statements = [s for s, _ in connection.executed]
+    assert "FOR SHARE" in _LINK_STATUS.text
+    assert statements.index(_LINK_STATUS) < statements.index(_LOCK_ITEM)
+
+
+@pytest.mark.asyncio
+async def test_unlinked_user_aborts_before_touching_the_item():
+    connection = FakeConnection(None, linked=False)
+
+    assert await apply(connection) is LikeWriteResult.ABORTED_UNLINKED
+    assert [s for s, _ in connection.executed] == [_LINK_STATUS]
+
+
+@pytest.mark.asyncio
+async def test_link_not_in_linked_status_aborts():
+    class OtherStatus(FakeConnection):
+        async def execute(self, statement, params):
+            if statement is _LINK_STATUS:
+                self.executed.append((statement, params))
+                return FakeResult(("unlinked",))
+            return await super().execute(statement, params)
+
+    connection = OtherStatus(make_item())
+
+    assert await apply(connection) is LikeWriteResult.ABORTED_UNLINKED
+    assert connection.written() == []
+
+
+@pytest.mark.asyncio
+async def test_missing_loved_at_is_passed_as_none_and_defaults_to_now_in_sql():
+    item = make_item()
+    item.loved_at = None
+    connection = FakeConnection(item)
+
+    await apply(connection)
+
+    by_statement = {s: p for s, p in connection.written()}
+    assert by_statement[_INSERT_LIKE]["loved_at"] is None
+    assert "COALESCE(:loved_at, now())" in _INSERT_LIKE.text
+
+
+def test_love_sent_conflict_does_not_touch_sent_at():
+    update_clause = _UPSERT_LOVE_SENT.text.split("DO UPDATE SET")[1]
+    assert "sent_at" not in update_clause
+    assert "sent_at" in _UPSERT_LOVE_SENT.text.split("DO UPDATE SET")[0]  # el INSERT sí lo fija
 
 
 @pytest.mark.asyncio
