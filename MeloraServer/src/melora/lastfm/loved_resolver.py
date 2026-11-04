@@ -71,8 +71,11 @@ class LovedResolver:
 
         hit = await self._free_stages.find(item)
         if hit is not None:
-            if hit.via == "mapping" and open_case is not None:
-                await self._case_store.expire_with_mapping(open_case.case_id, hit)
+            if open_case is not None:
+                if hit.via == "mapping":
+                    await self._case_store.expire_with_mapping(item, open_case.case_id, hit)
+                else:
+                    await self._case_store.expire_own_case(item, open_case.case_id)
             return LovedOutcome(LovedOutcomeKind.RESOLVED, track_id=hit.track_id, own_case=False)
 
         if open_case is not None and open_case.state == ResolutionState.NEEDS_CHOICE.value:
@@ -134,5 +137,6 @@ class LovedResolver:
     async def _update_breaker(self, queued: QueuedOutcome, jitter: float) -> None:
         if queued.rate_limited:
             await self._budget_store.record_rate_limited(jitter)
-        elif queued.state in _SUCCESS_STATES:
+        elif queued.state in _SUCCESS_STATES and not queued.reused:
+            # Un expediente reutilizado no llamó a YouTube Music: no dice nada de su salud.
             await self._budget_store.record_success()

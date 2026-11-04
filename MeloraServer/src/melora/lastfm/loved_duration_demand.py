@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from melora.catalog.normalization import NORMALIZER_VERSION
 from melora.personalization.duration_demand import DurationRequest
+from melora.personalization.profile import TrackKey
 
 LOVED_DURATION_BATCH = 50
 
@@ -40,7 +41,7 @@ def merge_duration_requests(
     mixes: Sequence[DurationRequest], loved: Sequence[DurationRequest]
 ) -> tuple[DurationRequest, ...]:
     """Primero las de mixes, después las loved, cada una en su orden; gana la primera aparición de una clave."""
-    merged: dict = {}
+    merged: dict[TrackKey, DurationRequest] = {}
     for request in (*mixes, *loved):
         merged.setdefault(request.key, request)
     return tuple(merged.values())

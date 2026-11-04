@@ -61,6 +61,7 @@ class Fakes:
         self.resolve_kwargs: dict = {}
         self.open_duration: object = "unset"
         self.expired: list = []
+        self.expired_own: list = []
         self.reserved_classes: list = []
 
     def build(self, timeout: float = 5.0) -> LovedResolver:
@@ -82,8 +83,12 @@ class Fakes:
                 fakes.calls.append("find_open_case")
                 return fakes.open_case
 
-            async def expire_with_mapping(self, case_id, hit):
-                fakes.expired.append((case_id, hit))
+            async def expire_with_mapping(self, item, case_id, hit):
+                fakes.expired.append((item, case_id, hit))
+                return True
+
+            async def expire_own_case(self, item, case_id):
+                fakes.expired_own.append((item, case_id))
                 return True
 
             async def open_case(self, item, *, duration_s=None):
@@ -154,18 +159,30 @@ async def test_mapping_hit_expires_the_open_case():
     fakes = Fakes()
     fakes.open_case = OpenedCase(uuid.uuid4(), "queued", False)
     fakes.hit = FreeHit(uuid.uuid4(), "mapping", uuid.uuid4())
-    _, outcome = await run(fakes)
+    item, outcome = await run(fakes)
     assert outcome.kind is LovedOutcomeKind.RESOLVED
-    assert fakes.expired == [(fakes.open_case.case_id, fakes.hit)]
+    assert fakes.expired == [(item, fakes.open_case.case_id, fakes.hit)]
+    assert fakes.expired_own == []
     assert "reserve" not in fakes.calls
 
 
-async def test_r0_hit_does_not_expire_the_open_case():
+@pytest.mark.parametrize("via", ["r0", "r2"])
+async def test_r0_and_r2_hits_expire_the_own_open_case(via):
     fakes = Fakes()
     fakes.open_case = OpenedCase(uuid.uuid4(), "queued", False)
-    fakes.hit = FreeHit(uuid.uuid4(), "r0")
-    await run(fakes)
+    fakes.hit = FreeHit(uuid.uuid4(), via)
+    item, outcome = await run(fakes)
+    assert outcome.kind is LovedOutcomeKind.RESOLVED
+    assert fakes.expired_own == [(item, fakes.open_case.case_id)]
     assert fakes.expired == []
+
+
+@pytest.mark.parametrize("via", ["r0", "r2", "mapping"])
+async def test_free_hit_without_open_case_expires_nothing(via):
+    fakes = Fakes()
+    fakes.hit = FreeHit(uuid.uuid4(), via, uuid.uuid4() if via == "mapping" else None)
+    await run(fakes)
+    assert fakes.expired == [] and fakes.expired_own == []
 
 
 async def test_own_needs_choice_case_gives_needs_pick_without_reserving():
@@ -298,6 +315,15 @@ async def test_resolved_case_calls_record_success():
     assert outcome.own_case is True
     assert outcome.resolution_id == fakes.opened.case_id
     assert "success" in fakes.calls
+    assert not any(call.startswith("rate_limited") for call in fakes.calls)
+
+
+async def test_reused_case_does_not_touch_the_breaker():
+    fakes = Fakes()
+    fakes.duration = NoDuration()
+    fakes.queued = QueuedOutcome(ResolutionState.RESOLVED_AUTO, reused=True, track_id=uuid.uuid4())
+    await run(fakes)
+    assert "success" not in fakes.calls
     assert not any(call.startswith("rate_limited") for call in fakes.calls)
 
 

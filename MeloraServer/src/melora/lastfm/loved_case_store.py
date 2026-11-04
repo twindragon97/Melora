@@ -30,6 +30,18 @@ _OWN_OPEN_CASE = text(
     f"AND track_id IS NULL AND state IN ({_OPEN_RESOLUTION_STATES})"
 )
 
+_LOCK_OWN_OPEN_CASE = text(
+    "SELECT 1 FROM match_resolution "
+    "WHERE id = :id AND requested_by_user_id = :user_id "
+    f"AND track_id IS NULL AND state IN ({_OPEN_RESOLUTION_STATES}) FOR UPDATE"
+)
+
+_EXPIRE_OWN_CASE = text(
+    "UPDATE match_resolution SET state = 'expired', updated_at = now() "
+    "WHERE id = :id AND requested_by_user_id = :user_id "
+    f"AND track_id IS NULL AND state IN ({_OPEN_RESOLUTION_STATES})"
+)
+
 # `ON CONFLICT DO NOTHING` sin objetivo: el conflicto posible es el del índice único parcial
 # `uq_match_resolution_open_per_source`, que no se puede nombrar como objetivo de un índice parcial sin repetir su predicado.
 _INSERT_LOVED_CASE = text(
@@ -76,15 +88,27 @@ class LovedCaseStore:
             return None
         return OpenedCase(existing.id, existing.state, created=False)
 
-    async def expire_with_mapping(self, case_id: uuid.UUID, hit: FreeHit) -> bool:
+    async def expire_own_case(self, item: LovedItem, case_id: uuid.UUID) -> bool:
+        """Caduca el expediente abierto de `item.user_id` cuando una etapa gratuita ya resuelve el ítem."""
+        async with self._engine.begin() as connection:
+            result = await connection.execute(_EXPIRE_OWN_CASE, {"id": case_id, "user_id": item.user_id})
+            return result.rowcount > 0
+
+    async def expire_with_mapping(self, item: LovedItem, case_id: uuid.UUID, hit: FreeHit) -> bool:
         """Caduca el expediente propio `case_id` porque el mapeo de otro expediente ya resuelve el ítem.
 
-        `False` si el expediente ya no estaba abierto (no hay nada que deshacer: para loved no se rellenan filas).
+        `False` si el expediente no es de `item.user_id` o ya no estaba abierto: `adopt_resolved_mapping` no filtra
+        por usuario, así que la propiedad se comprueba aquí, en la misma transacción.
         """
         if hit.via != "mapping" or hit.mapped_resolution_id is None:
             raise ValueError("expire_with_mapping exige un FreeHit por mapeo con mapped_resolution_id")
         try:
             async with self._engine.begin() as connection:
+                owned = (
+                    await connection.execute(_LOCK_OWN_OPEN_CASE, {"id": case_id, "user_id": item.user_id})
+                ).first()
+                if owned is None:
+                    raise _CaseNoLongerOpenError
                 adopted = await adopt_resolved_mapping(
                     connection,
                     resolution_id=case_id,

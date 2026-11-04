@@ -340,9 +340,9 @@ async def test_expire_with_mapping_caduca_el_propio_y_la_segunda_vez_devuelve_fa
     own = await h.cases.open_case(item)
     assert own is not None
     hit = FreeHit(track_id, "mapping", mapped_resolution_id=mapped_id)
-    assert await h.cases.expire_with_mapping(own.case_id, hit) is True
+    assert await h.cases.expire_with_mapping(item, own.case_id, hit) is True
     states = {row["id"]: row["state"] for row in await h.case_rows(source_reference)}
     assert states[own.case_id] == "expired"
     assert states[mapped_id] == "resolved_auto"
     assert await h.cases.find_open_case(item) is None
-    assert await h.cases.expire_with_mapping(own.case_id, hit) is False
+    assert await h.cases.expire_with_mapping(item, own.case_id, hit) is False

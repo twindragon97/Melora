@@ -7,7 +7,9 @@ import uuid
 from types import SimpleNamespace
 
 from melora.lastfm.loved_case_store import (
+    _EXPIRE_OWN_CASE,
     _INSERT_LOVED_CASE,
+    _LOCK_OWN_OPEN_CASE,
     _OWN_OPEN_CASE,
     _POINT_ITEM_AT_CASE,
     LovedCaseStore,
@@ -45,14 +47,17 @@ class FakeResult:
 class FakeConnection:
     """Responde por sentencia: `selects` es una cola de filas para `_OWN_OPEN_CASE`."""
 
-    def __init__(self, selects, inserted, update_rowcount):
+    def __init__(self, selects, inserted, update_rowcount, owned):
         self.selects = list(selects)
         self.inserted = inserted
         self.update_rowcount = update_rowcount
+        self.owned = owned
         self.executed: list = []
 
     async def execute(self, statement, params):
         self.executed.append((statement, params))
+        if statement is _LOCK_OWN_OPEN_CASE:
+            return FakeResult(self.owned)
         if statement is _OWN_OPEN_CASE:
             return FakeResult(self.selects.pop(0))
         if statement is _INSERT_LOVED_CASE:
@@ -73,8 +78,8 @@ class FakeBegin:
 
 
 class FakeEngine:
-    def __init__(self, selects=(None,), inserted=True, update_rowcount=1):
-        self.connection = FakeConnection(selects, inserted, update_rowcount)
+    def __init__(self, selects=(None,), inserted=True, update_rowcount=1, owned=None):
+        self.connection = FakeConnection(selects, inserted, update_rowcount, owned)
         self.committed: bool | None = None
 
     def begin(self):
@@ -194,9 +199,9 @@ def _patch_adopt(monkeypatch, returns: int) -> list[dict]:
 
 async def test_expire_with_mapping_passes_own_case_and_mapped_case_and_commits(monkeypatch):
     calls = _patch_adopt(monkeypatch, 0)
-    case_id, hit, engine = uuid.uuid4(), _mapping_hit(), FakeEngine()
+    case_id, hit, engine = uuid.uuid4(), _mapping_hit(), FakeEngine(owned=SimpleNamespace())
 
-    assert await LovedCaseStore(engine).expire_with_mapping(case_id, hit) is True
+    assert await LovedCaseStore(engine).expire_with_mapping(make_item(), case_id, hit) is True
 
     assert calls == [
         {"resolution_id": case_id, "mapped_resolution_id": hit.mapped_resolution_id, "track_id": hit.track_id}
@@ -204,11 +209,33 @@ async def test_expire_with_mapping_passes_own_case_and_mapped_case_and_commits(m
     assert engine.committed is True
 
 
+async def test_expire_with_mapping_checks_ownership_by_user_before_adopting(monkeypatch):
+    calls = _patch_adopt(monkeypatch, 0)
+    item, case_id = make_item(), uuid.uuid4()
+    engine = FakeEngine(owned=SimpleNamespace())
+
+    await LovedCaseStore(engine).expire_with_mapping(item, case_id, _mapping_hit())
+
+    assert params_of(engine, _LOCK_OWN_OPEN_CASE) == {"id": case_id, "user_id": item.user_id}
+    sql = _LOCK_OWN_OPEN_CASE.text
+    assert "requested_by_user_id = :user_id" in sql and "FOR UPDATE" in sql and "track_id IS NULL" in sql
+    assert len(calls) == 1
+
+
+async def test_expire_with_mapping_of_foreign_or_closed_case_is_false_and_never_adopts(monkeypatch):
+    calls = _patch_adopt(monkeypatch, 0)
+    engine = FakeEngine(owned=None)
+
+    assert await LovedCaseStore(engine).expire_with_mapping(make_item(), uuid.uuid4(), _mapping_hit()) is False
+    assert calls == []
+    assert engine.committed is False
+
+
 async def test_expire_with_mapping_returns_false_and_rolls_back_when_case_was_not_open(monkeypatch):
     _patch_adopt(monkeypatch, -1)
-    engine = FakeEngine()
+    engine = FakeEngine(owned=SimpleNamespace())
 
-    assert await LovedCaseStore(engine).expire_with_mapping(uuid.uuid4(), _mapping_hit()) is False
+    assert await LovedCaseStore(engine).expire_with_mapping(make_item(), uuid.uuid4(), _mapping_hit()) is False
     assert engine.committed is False
 
 
@@ -217,7 +244,26 @@ async def test_expire_with_mapping_rejects_hits_that_are_not_from_a_mapping(monk
     store = LovedCaseStore(FakeEngine())
 
     with pytest.raises(ValueError):
-        await store.expire_with_mapping(uuid.uuid4(), FreeHit(track_id=uuid.uuid4(), via="r0"))
+        await store.expire_with_mapping(make_item(), uuid.uuid4(), FreeHit(track_id=uuid.uuid4(), via="r0"))
     with pytest.raises(ValueError):
-        await store.expire_with_mapping(uuid.uuid4(), FreeHit(track_id=uuid.uuid4(), via="mapping"))
+        await store.expire_with_mapping(make_item(), uuid.uuid4(), FreeHit(track_id=uuid.uuid4(), via="mapping"))
     assert calls == []
+
+
+async def test_expire_own_case_filters_by_user_and_open_state():
+    item, case_id = make_item(), uuid.uuid4()
+    engine = FakeEngine(update_rowcount=1)
+
+    assert await LovedCaseStore(engine).expire_own_case(item, case_id) is True
+
+    assert params_of(engine, _EXPIRE_OWN_CASE) == {"id": case_id, "user_id": item.user_id}
+    sql = _EXPIRE_OWN_CASE.text
+    assert "requested_by_user_id = :user_id" in sql
+    assert "track_id IS NULL" in sql and "'queued'" in sql
+    assert engine.committed is True
+
+
+async def test_expire_own_case_is_false_when_nothing_matched():
+    engine = FakeEngine(update_rowcount=0)
+
+    assert await LovedCaseStore(engine).expire_own_case(make_item(), uuid.uuid4()) is False
