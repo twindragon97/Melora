@@ -260,3 +260,188 @@ S4a, S4b, S4c y S4e no dependen de ninguna respuesta y pueden empezar ya.
   usuario y el ritmo ya lo pone el cupo de YouTube Music (30/h de loved).
 - **Q3 (tarjeta).** Un pick descartado en «Needs your pick», ¿cuenta como «couldn't be added» (`no_match`)?
   Recomendación: sí.
+
+## 9. S4f: duración para loved
+
+Estado: **propuesta** (diseño de S4f, sin código). Base: D-316, ADR-0037 §8. Árbol medido en `bb34bf19`.
+
+**Sustituye**, sólo para el caso «sin duración»: el paso 5 de §4 («sin fila ⇒ `WAIT` sin reservar»), la fila
+«`WAIT` sin fecha ⇒ ninguna escritura» de §5 en lo que toca a la espera de duración, y la viñeta «Si Q1 = A» de §6. Lo
+demás de §4-§6 sigue igual.
+
+### 9.1 De dónde saca el `worker` las claves (pregunta 1)
+
+**Decisión: de `lastfm_loved_item`, sólo ítems que el `api` ya intentó y dejó esperando duración.** Requiere un
+`SELECT` por columnas nuevo para `melora_worker` (§9.4).
+
+Descartado: `personalization_signal kind='loved'` anti-unido a `lastfm_track_duration`. Sin permiso nuevo, pero:
+
+- **No termina nunca.** Cada loved, resuelto o no, vuelve a la lista cada vez que su fila de duración caduca (30 días
+  con valor, 7 sin él, `track_duration_store.py:21-22`). La consulta sobre el ítem deja de pedir en cuanto el ítem sale
+  de `pending_resolution`.
+- **Pide antes de las etapas gratuitas.** R0, R2 y el mapeo (S4a) no necesitan duración; la vía de señales le
+  preguntaría a Last.fm también por esas. Con el owner: 61 loved, 13 ya resueltos por S4a ⇒ 13 peticiones inútiles
+  ahora y ~61 cada 30 días para siempre. En un usuario con miles de loved, miles.
+- Volumen de la opción elegida para el owner: como mucho una petición por cada uno de los 48 que llegan a R3, una vez
+  (más la renovación de los que sigan pendientes al caducar). El ritmo ya lo acotan los permisos del pacer y el tope de
+  llamadas por turno (`signal_reader.py:286-296`, `calls_per_turn`); esto no añade un ritmo propio.
+
+**Contrato del marcador (implícito, decisión propia):** un ítem «espera duración» si y sólo si
+
+```
+resolution_state = 'pending_resolution' AND not_before IS NOT NULL
+AND normalizer_version = :normalizer_version
+AND NOT EXISTS (fila vigente de lastfm_track_duration con esas claves y esa versión)
+```
+
+- `not_before IS NOT NULL` sólo lo escriben `WAIT(until)` y `TRANSIENT` (§5). Un `TRANSIENT` ya llegó a R3 y por tanto
+  ya tenía duración vigente, así que el `NOT EXISTS` lo excluye; si su duración caducó entretanto, volver a pedirla es
+  correcto. Q2 = actor de sistema elimina el `WAIT(until=slot)` del tope diario, así que hoy `WAIT(until)` sólo nace de
+  la espera de duración.
+- Por tanto un ítem recién sembrado (`not_before` NULL) **no** se pide: primero pasa por S4a. Esto evita la carrera
+  «el `worker` pregunta por algo que R2 resuelve un segundo después».
+- «Vigente» = lo mismo que `classify_duration` (`candidate_memory.py:56-74`): `d.normalizer_version = :normalizer_version
+  AND d.expires_at > now()`. Una fila de otra versión cuenta como ausente y `record_from_track_info` la reescribe
+  (`ON CONFLICT (artist_key, title_key)`, `track_duration_store.py:30`).
+- **Regla para el futuro:** quien añada otra escritura de `not_before` sobre un ítem pendiente sin duración debe saber
+  que con ello lo apunta a la lista del `worker`. Alternativa explícita descartada: una columna `awaiting_duration_at`
+  en 0049; más clara, pero añade esquema, una transición más en S4b y otro `UPDATE` que mantener coherente con
+  `not_before`, para distinguir un caso que hoy no existe.
+
+El fragmento vive **una vez** como constante SQL (`LOVED_AWAITING_DURATION_SQL`, alias `item`, parámetro
+`:normalizer_version`) en un módulo nuevo `lastfm/loved_duration_demand.py`, y lo importan la lista y el claim, igual
+que `GRAPH_WORK_PENDING_SQL` (`signal_turn_store.py:19,55`), para que no diverjan.
+
+### 9.2 Dónde se engancha en el `worker` (pregunta 2)
+
+Dos cambios en código aprobado de M23b, ninguno en `signal_reader.py`:
+
+1. **Claim** (`signal_turn_store.py:43-46`). `_DURATION_DEMAND_SQL` pasa a
+
+   ```
+   OR ((EXISTS (... mix.demand <> 'none' ...)
+        OR EXISTS (SELECT 1 FROM lastfm_loved_item item
+                   WHERE item.user_id = link.user_id AND <LOVED_AWAITING_DURATION_SQL>))
+       AND NOT (link.user_id = ANY(CAST(:idle_users AS uuid[]))))
+   ```
+
+   La exclusión de `idle_users` cubre **las dos** ramas: sin ella un usuario cuyas claves loved están todas aplazadas en
+   memoria (`_duration_deferred`, `signal_reader.py:489-491`) reclamaría turno vacío en cada ciclo. `claim_turn`
+   añade `normalizer_version = NORMALIZER_VERSION` a `params` sólo cuando `duration_demand` (como ya hace con
+   `idle_users`, `:89-91`). Sin ítems loved esperando, el `EXISTS` nuevo es falso y el claim se comporta como hoy.
+2. **Lista de deseados** (composición en `worker/main.py:284-290`). El `duration_demand` que recibe `SignalReader` pasa
+   de `partial(wanted_durations_for, ...)` a una función que concatena **primero** las de mixes y **después** las
+   loved, sin repetir clave:
+
+   ```sql
+   SELECT item.artist_key, item.title_key, item.artist_name, item.title
+   FROM lastfm_loved_item item
+   WHERE item.user_id = :user_id AND <LOVED_AWAITING_DURATION_SQL>
+   ORDER BY CASE WHEN item.resolution_class = 'loved_incremental' THEN 0 ELSE 1 END,
+            item.first_seen_at, item.artist_key, item.title_key
+   LIMIT :limit            -- LOVED_DURATION_BATCH = 50
+   ```
+
+   Cada fila ⇒ `DurationRequest((artist_key, title_key), artist_name, title)` (`duration_demand.py:21-25`): se pregunta
+   a Last.fm con los nombres tal como los lista él. El orden replica `_NEXT_BATCH` (`loved_item_store.py:71-83`). El
+   `LIMIT` sólo acota memoria y la consulta; el ritmo real lo pone `calls_per_turn`. `wanted_durations_for` ya devuelve
+   `()` sin fila de `mix_generation_state` (`generation_state_store.py:118-123`), así que un usuario sólo-loved funciona.
+   Mixes primero: con cero ítems loved el resultado es idéntico al de hoy (la prueba de ADR-0037 «sin loved da lo
+   mismo»).
+
+Todo lo demás lo reutiliza tal cual: `_pending_durations` (aplazados, reposo `DURATION_IDLE`, `_graph_frozen`),
+`_read_duration` (`autocorrect=0`, error 6 ⇒ fila nula), `_store_duration` y `record_from_track_info`.
+
+### 9.3 Cómo lo lee el `api` y qué hace S4d (pregunta 3)
+
+**Reutilizar `PostgresCandidateMemoryStore.durations([key])` + `classify_duration` sin cambios.** `_SELECT_DURATIONS`
+(`candidate_memory_store.py:47-51`) lee exactamente `artist_key, title_key, normalizer_version, duration_s, expires_at`
+(y `now()`, que no necesita permiso) ⇒ eso es lo que concede 0049, nada más (no `source` ni `checked_at`).
+
+Paso 5 de §4, sustituido:
+
+| `DurationState` | S4d |
+|---|---|
+| `Seconds(v)` | sigue a la reserva; el expediente lleva `target_duration_s = v` (§1.2 paso 2) |
+| `NoDuration` | sigue a la reserva con `target_duration_s = NULL` ⇒ R3 sin Alta posible ⇒ «Needs your pick» (D-316 Q1-bis) |
+| `Unqueried` (sin fila, caducada u otra versión) | `WAIT(until = now + LOVED_DURATION_WAIT)`, `LOVED_DURATION_WAIT = 5 min`; **sin reserva**, sin contar intento, sin `last_resolution_at` |
+
+`WAIT(until)` ya existe en §5 («sólo `not_before = until`»), así que S4b no necesita transición nueva.
+
+**Por qué escribir `not_before` y no «ninguna escritura»:** con `not_before` NULL el ítem sigue en `_ELIGIBLE`
+(`loved_item_store.py:66`), `has_reservable` da verdadero, el runner renueva el sello de demanda loved y
+`_ANY_LOVED_DEMAND` (`ytm_budget_store.py:74-78`) deja a los mixes sin el cubo común mientras se espera a Last.fm, que
+puede tardar. Con `not_before` futuro el ítem sale de `_ELIGIBLE`, el sello caduca y los mixes siguen. Además
+`not_before` es el marcador de §9.1.
+
+Contrapartidas, aceptadas:
+
+- **Latencia**: peor caso ≈ `DURATION_IDLE` (10 min, `signal_reader.py:101`, si el usuario estaba en reposo cuando el
+  `api` escribió la espera) + `LOVED_DURATION_WAIT` (5 min, hasta que el `api` vuelve a mirar) + el ritmo del pacer.
+  Menor que el ritmo del cubo loved (30/h) en una carga inicial, así que no se nota en la tarjeta.
+- **Relecturas**: el `api` repite S4a (lecturas baratas) cada 5 min por ítem en espera.
+- Mientras todos esperan, los mixes pueden gastar el cubo común; el subcubo loved es propio (0048) y no se pierde.
+
+5 min y no 10: el primer término (reposo del `worker`) no depende de esto; el segundo sí, y acortarlo no cuesta más
+que relecturas. Por debajo de ~1 min no aporta nada frente al pacer. Decisión propia.
+
+### 9.4 Migración 0049 (pregunta 4)
+
+`0049_loved_duration_grants`, `down_revision = "0048_lastfm_loved_sync"`. **Sólo permisos**, sin esquema ni índices:
+el `user_id` de la lista y del claim es prefijo de `pk_lastfm_loved_item`.
+
+```python
+_DURATION_API_COLUMNS = "artist_key, title_key, normalizer_version, duration_s, expires_at"
+_LOVED_WORKER_COLUMNS = (
+    "user_id, artist_key, title_key, artist_name, title, normalizer_version, "
+    "resolution_class, resolution_state, not_before, first_seen_at"
+)
+# upgrade
+GRANT SELECT (<_DURATION_API_COLUMNS>) ON lastfm_track_duration TO "<app_role>"
+GRANT SELECT (<_LOVED_WORKER_COLUMNS>) ON lastfm_loved_item TO "<worker_role>"
+# downgrade, en orden inverso
+REVOKE SELECT (<_LOVED_WORKER_COLUMNS>) ON lastfm_loved_item FROM "<worker_role>"
+REVOKE SELECT (<_DURATION_API_COLUMNS>) ON lastfm_track_duration FROM "<app_role>"
+```
+
+Roles con `validate_role_name(load_settings().db_app.user)` y `...db_worker.user`, como 0047:101 y 0048:70.
+
+- El `worker` **no** necesita nada sobre `lastfm_track_duration`: es tabla suya de 0047 (`_NEW_TABLES`, `:85`;
+  `_WORKER_FULL_TABLES`, `:91`).
+- Privacidad: nombres y claves son los que el propio `worker` escribió en `personalization_signal`; lo nuevo que ve es
+  `resolution_state`, `resolution_class`, `not_before` y `first_seen_at`. Ni `track_id`, ni `resolution_id`, ni
+  `like_outcome`, ni escritura.
+- `melora_app` lee duraciones compartidas sin usuario (la duración de una pista no es dato privado,
+  `track_duration_store.py:3-4`).
+- La pieza de la migración corre la batería de integración **completa** (`.claude/rules/server.md`). No crea tablas, así
+  que no toca el `TRUNCATE` de `test_owner_bootstrap.py`. M22b-2 pasa a 0050 (ADR-0037 §8).
+
+### 9.5 Piezas, en orden
+
+| Pieza | Contenido | Pruebas | Depende de |
+|---|---|---|---|
+| S4f-1 | Migración 0049 (§9.4) | upgrade/downgrade en `melora_ci` + batería completa | — |
+| S4f-2 | `lastfm/loved_duration_demand.py`: `LOVED_AWAITING_DURATION_SQL`, store `wanted(user_id)` (§9.2.2) y función pura de fusión (mixes primero, sin repetir clave). Inerte: nadie la llama aún | unitarias de la fusión (vacía ⇒ idéntica a mixes; repetida ⇒ una; orden) | — |
+| S4f-3 | Claim (§9.2.1) + composición en `worker/main.py` | unitarias: SQL del claim con y sin `duration_demand`, `params` con `normalizer_version` sólo con demanda | S4f-2 |
+| S4b | (ya planificada) `WAIT(until)` ⇒ `not_before = until` cubre la espera | — | — |
+| S4d | Paso 5 según §9.3 con `durations()` + `classify_duration`; `LOVED_DURATION_WAIT` | unitarias con dobles de los tres estados | S4a-c, S4f-1 |
+| I-S4f | Integración (aparte, `test-verifier`): `melora_app` real lee `durations()`; `melora_worker` real lee la lista; ítem recién sembrado **no** aparece, ítem con `WAIT` sí, con fila vigente no; claim elige a un usuario sólo-loved esperando y no a uno con todo resuelto; sin loved el claim y la lista de mixes no cambian; `idle_users` lo excluye | — | S4f-1..3 |
+
+Para la prueba del owner: `api` **y** `worker` reconstruidos juntos (la imagen no recoge commits).
+
+### 9.6 Preguntas abiertas
+
+- **S4f-Q1 (visible para el usuario).** Una duración que nunca llega: el `worker` aplaza en memoria con backoff y no se
+  rinde salvo con error 6 (fila nula), así que un `MALFORMED` persistente, o Last.fm caído mucho tiempo, deja el ítem en
+  espera indefinida, sin reservar ni aparecer en la tarjeta como pick. Un techo (p. ej. tratar como `NoDuration` tras N
+  horas esperando) lo convertiría en «Needs your pick». Medible desde `first_seen_at`/`updated_at`. Recomendación: sin
+  techo por ahora (igual que mixes, D-310) y registrar el recuento de ítems en espera; pero es decisión del owner.
+- **S4f-Q2 (diseño).** Un ítem con `normalizer_version` distinta de la actual: el `worker` no lo pide (filtro de §9.1) y
+  el `api` vería `Unqueried` para siempre ⇒ espera indefinida. Hoy no ocurre (una sola versión; el ítem copia la de la
+  señal, `loved_item_store.py:24-33`). Propuesta: S4d trata un ítem de versión vieja como `NoDuration` (va a R3 ⇒ pick),
+  o el cambio de normalizador re-siembra los ítems. Dejarlo decidido antes de un futuro cambio de versión.
+
+**Decisión del orquestador sobre S4f-Q2 (2026-11-04):** un ítem con una `normalizer_version` distinta de la actual se
+trata como `NoDuration` (va a YouTube Music y acaba en «Needs your pick»), no se queda esperando. Es la opción sin
+esquema nuevo y no deja ningún ítem atascado; hoy sólo hay una versión, así que no cambia nada medible. S4f-Q1 se le
+pregunta al owner.

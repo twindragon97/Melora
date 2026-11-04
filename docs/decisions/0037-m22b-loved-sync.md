@@ -125,8 +125,13 @@ espera a tener duración en la caché compartida `lastfm_track_duration` antes d
 ítem va igual a YouTube Music y acaba en «Needs your pick». Diseño: `docs/specifications/m22b-s4-resolution.md`.
 
 - **Enmienda de §3.** El `worker` deja de ser «nada nuevo»: gana la demanda de duraciones de claves loved (hoy sólo
-  las pide con demanda de mixes, `signal_turn_store.py:43-46`); con qué permisos exactos lo fija el diseño de S4f. El
-  `api` gana `SELECT` de las columnas que lea de `lastfm_track_duration`.
+  las pide con demanda de mixes, `signal_turn_store.py:43-46`). La lista sale de los ítems pendientes que esperan
+  duración, no de toda la instantánea: así sólo se pregunta a Last.fm por lo que de verdad llega a YouTube Music
+  (diseño en `m22b-s4-resolution.md` §9). Permisos de la migración 0049:
+  - `melora_worker`: `SELECT (user_id, artist_key, title_key, artist_name, title, normalizer_version,
+    resolution_class, resolution_state, not_before, first_seen_at) ON lastfm_loved_item`;
+  - `melora_app`: `SELECT (artist_key, title_key, normalizer_version, duration_s, expires_at) ON
+    lastfm_track_duration`, las columnas que lee `candidate_memory_store.durations`.
 - **Migración nueva**, no 0048: 0048 ya está revisada y auditada (S1). La nueva toma 0049 y la de M22b-2 pasa a 0050.
 - La materialización de loved va como actor de sistema, sin el tope diario de resultados de búsqueda del usuario
   (D-316 Q2), con acciones de auditoría propias.
