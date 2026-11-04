@@ -75,6 +75,21 @@ _CLOSE_ABANDONED_PICKS = text(
     "OR EXISTS (SELECT 1 FROM match_resolution resolution WHERE resolution.id = item.resolution_id "
     "AND resolution.state IN (:dismissed_state, :expired_state) AND resolution.track_id IS NULL))"
 )
+# DM-7: la biblioteca manda sobre Last.fm. Un ítem con like aplicado cuya fila de `track_like` ya no existe se marca
+# `removed_locally_at` (el usuario quitó el like aquí), y se desmarca si la fila vuelve. No mira señales: un re-love en
+# Last.fm no lo limpia. No toca `updated_at`: solo lo compara el reintento de `failed`, y un ítem con `like_outcome`
+# nunca está `failed`. Se compara con `item.track_id` (la pista sobre la que se dio el like): no hay código que mueva
+# likes al fusionar pistas.
+_MARK_REMOVED_LOCALLY = text(
+    "UPDATE lastfm_loved_item item SET removed_locally_at = now() "
+    "WHERE item.user_id = :user_id AND item.like_outcome IS NOT NULL AND item.removed_locally_at IS NULL "
+    "AND NOT EXISTS (SELECT 1 FROM track_like liked WHERE liked.user_id = :user_id AND liked.track_id = item.track_id)"
+)
+_UNMARK_REMOVED_LOCALLY = text(
+    "UPDATE lastfm_loved_item item SET removed_locally_at = NULL "
+    "WHERE item.user_id = :user_id AND item.removed_locally_at IS NOT NULL "
+    "AND EXISTS (SELECT 1 FROM track_like liked WHERE liked.user_id = :user_id AND liked.track_id = item.track_id)"
+)
 # `signal_store` fija `last_success_at` también en un barrido `malformed`; solo `ok` y `empty` son lectura completa buena.
 _FULL_READ_OK_OUTCOME = "ok"
 _FULL_READ_EMPTY_OUTCOME = "empty"
@@ -229,6 +244,13 @@ class LovedItemStore:
                 },
             )
             return result.rowcount
+
+    async def reconcile_removed_locally(self, user_id: UUID) -> tuple[int, int]:
+        """DM-7: devuelve (marcados, desmarcados) `removed_locally_at`, en una transacción."""
+        async with self._engine.begin() as connection:
+            marked = await connection.execute(_MARK_REMOVED_LOCALLY, {"user_id": user_id})
+            unmarked = await connection.execute(_UNMARK_REMOVED_LOCALLY, {"user_id": user_id})
+            return marked.rowcount, unmarked.rowcount
 
     async def settle(self, item: LovedItem, outcome: LovedOutcome, *, now: datetime, jitter: float) -> bool:
         """Aplica la salida del resolvedor al ítem en una transacción; devuelve si la fila se actualizó.

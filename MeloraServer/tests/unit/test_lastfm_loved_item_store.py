@@ -507,3 +507,49 @@ def test_settle_does_not_stamp_sync_when_the_item_row_did_not_match() -> None:
     done, executed = _settle(_kind(LovedOutcomeKind.TRANSIENT), failures=None)
     assert done is False
     assert len(executed) == 1  # solo el SELECT ... FOR UPDATE: el ítem ya no está pendiente
+
+
+def _reconcile() -> tuple[tuple[int, int], list[tuple[str, dict]]]:
+    engine = _Engine()
+    counts = asyncio.run(LovedItemStore(engine).reconcile_removed_locally(_USER))  # type: ignore[arg-type]
+    return counts, engine.executed
+
+
+def test_reconcile_runs_mark_then_unmark_in_one_transaction() -> None:
+    counts, executed = _reconcile()
+    assert counts == (3, 3)
+    assert len(executed) == 2
+    assert "SET removed_locally_at = now()" in executed[0][0]
+    assert "SET removed_locally_at = NULL" in executed[1][0]
+    assert all(params == {"user_id": _USER} for _, params in executed)
+
+
+def test_reconcile_scopes_item_and_track_like_to_the_user_in_both_statements() -> None:
+    _, executed = _reconcile()
+    for sql, _ in executed:
+        assert "item.user_id = :user_id" in sql
+        assert "liked.user_id = :user_id" in sql
+        assert "liked.track_id = item.track_id" in sql
+
+
+def test_reconcile_mark_only_touches_applied_unmarked_items_without_a_like() -> None:
+    _, executed = _reconcile()
+    sql = executed[0][0]
+    assert "item.like_outcome IS NOT NULL" in sql
+    assert "item.removed_locally_at IS NULL" in sql
+    assert "AND NOT EXISTS (SELECT 1 FROM track_like liked" in sql
+
+
+def test_reconcile_unmark_only_touches_marked_items_with_a_like() -> None:
+    _, executed = _reconcile()
+    sql = executed[1][0]
+    assert "item.removed_locally_at IS NOT NULL" in sql
+    assert "AND EXISTS (SELECT 1 FROM track_like liked" in sql
+    assert "NOT EXISTS" not in sql
+
+
+def test_reconcile_ignores_signals_and_leaves_updated_at_alone() -> None:
+    _, executed = _reconcile()
+    for sql, _ in executed:
+        assert "personalization_signal" not in sql
+        assert "updated_at" not in sql
