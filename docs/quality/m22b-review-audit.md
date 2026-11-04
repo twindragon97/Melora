@@ -29,3 +29,28 @@ Columnas, CHECK, FK, `ON DELETE`, índices y downgrade coinciden con §3.1-3.4. 
 | R3 | menor | Si se borra su `match_resolution`, un ítem queda en `needs_pick` con `resolution_id` nulo | **S3** trata ese caso como expediente cerrado |
 | R4 | menor | Borrar la pista borra también la marca de DM-7, y el ítem puede reimportar un like que el usuario había quitado | Residuo aceptado: sólo `demo_seed` borra pistas |
 | R5 | menor | No existe `test_migration_0048.py`, y 0045/0046 ahora prueban la cabeza | **I1** añade `test_migration_0048.py`: CHECK, índices y un downgrade que conserva `SELECT (user_id)` y `DELETE` |
+
+## S2 · cupo por clases (`9bdf2a85`)
+
+### Auditoría de seguridad: PASS (2026-11-04)
+
+Inyección limpia: los f-strings sólo meten constantes del módulo y todo lo variable va enlazado. El tope, el disyuntor y el
+espaciado de 5 s siguen siendo de instancia: cambiar de clase no los esquiva. Sin logs.
+
+| # | Sev. | Hallazgo | Decisión |
+|---|---|---|---|
+| A5 | info | La ráfaga máxima de la instancia sube de 20 a 25 fichas (20 del común y 5 del subcubo) | Pendiente de decidir junto con la revisión |
+| A6 | media si S7 la incumple | Un sello `loved_incremental` vigente bloquea todos los mixes. Sólo la caducidad de 2 min y la regla «renovar sólo con ítems reservables» lo acotan | **S7** sólo renueva justo antes de reservar un ítem elegible. «Sync now» lleva su propio límite (S10). El reparto por usuario de DM-8 tiene que existir. Se audita en S7 |
+| A7 | baja | El constructor no valida `loved_share` ni las capacidades. Ritmo y capacidad viven en cada proceso, así que el más generoso marca el tope | **S7**: el `api` construye el store con los mismos valores por defecto que el worker, sin sobrescribirlos |
+
+### Revisión de código: PASS (2026-11-04)
+
+Las reglas de §4 se cumplen en todos los estados. SET y WHERE coinciden. No se pierden ni se regalan fichas. Bajo
+READ COMMITTED el WHERE se reevalúa sobre la fila nueva. `_EXPLAIN_DENIAL` nunca da SPACING a un mix bloqueado por demanda.
+
+| # | Sev. | Hallazgo | Decisión |
+|---|---|---|---|
+| R6 | a corregir | Si `now()` queda por detrás de la última reserva, el tiempo transcurrido es negativo. Con espaciado ≤ 0 (sólo en pruebas), eso puede escribir `loved_tokens < 0` y lanzar `IntegrityError` | `GREATEST(0, …)` en las dos expresiones. Regresión en I3 |
+| R7 | menor | `try_reserve` con `klass=MIX` por defecto: una llamada loved que olvide la clase reservaría como mix | `klass` pasa a ser obligatorio |
+| R8 = A5 | menor | La ráfaga sube de 20 a 25 | Decisión mía: el común baja a 15 y la suma sigue en 20, como fija ADR-0014 |
+| R9 | menor | Las unitarias nuevas no prueban la semántica de §4 | La cubre I3 (`84cb3579`, 23 pruebas, vistas en rojo con dos mutaciones) |
