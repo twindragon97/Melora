@@ -203,6 +203,64 @@ def test_retry_requires_a_successful_full_read_outcome() -> None:
     assert (params["ok_outcome"], params["empty_outcome"]) == ("ok", "empty")
 
 
+_SEEDED_BEFORE = datetime(2026, 11, 4, 12, 0, tzinfo=timezone.utc)
+
+
+def _mark_initial() -> tuple[bool, str, dict]:
+    engine = _Engine()
+    marked = asyncio.run(LovedItemStore(engine).mark_initial_completed(_USER, _SEEDED_BEFORE))  # type: ignore[arg-type]
+    assert len(engine.executed) == 1
+    sql, params = engine.executed[0]
+    return marked, sql, params
+
+
+def test_mark_initial_completed_is_one_update_that_returns_whether_one_row_changed() -> None:
+    marked, sql, _ = _mark_initial()
+    assert sql.startswith("UPDATE lastfm_loved_sync SET initial_completed_at = now()")
+    assert marked is False  # el doble devuelve rowcount 3, no 1
+
+
+def test_mark_initial_completed_is_true_only_when_exactly_one_row_changed(monkeypatch) -> None:
+    for rowcount, expected in ((1, True), (0, False)):
+        monkeypatch.setattr(_Result, "rowcount", rowcount)
+        assert _mark_initial()[0] is expected
+
+
+def test_mark_initial_completed_requires_the_four_conditions() -> None:
+    _, sql, _ = _mark_initial()
+    assert "initial_completed_at IS NULL" in sql
+    assert "full_read.signal = 'loved_full'" in sql
+    assert "full_read.last_success_at <= :seeded_before" in sql
+    assert "full_read.last_outcome IN (:ok_outcome, :empty_outcome)" in sql
+    assert "pending.resolution_state = 'pending_resolution'" in sql
+    assert "signal.kind = 'loved' AND NOT EXISTS (SELECT 1 FROM lastfm_loved_item seeded" in sql
+    assert "seeded.artist_key = signal.artist_key AND seeded.title_key = signal.title_key" in sql
+
+
+def test_mark_initial_completed_scopes_every_subselect_to_the_user() -> None:
+    _, sql, params = _mark_initial()
+    assert sql.count(":user_id") == 5
+    for clause in (
+        "WHERE user_id = :user_id",
+        "full_read.user_id = :user_id",
+        "pending.user_id = :user_id",
+        "signal.user_id = :user_id",
+        "seeded.user_id = :user_id",
+    ):
+        assert clause in sql
+    assert params["user_id"] == _USER
+
+
+def test_mark_initial_completed_binds_seeded_before_and_outcomes() -> None:
+    _, _, params = _mark_initial()
+    assert params == {
+        "user_id": _USER,
+        "seeded_before": _SEEDED_BEFORE,
+        "ok_outcome": "ok",
+        "empty_outcome": "empty",
+    }
+
+
 class _BatchResult:
     def __init__(self, rows: list[tuple]) -> None:
         self._rows = rows
