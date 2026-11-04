@@ -167,3 +167,8 @@ Re-auditoría de las mismas correcciones: **PASS**. A16 (permiso suelto de `not_
 medido: `has_column_privilege` da falso tras la corrección. A17 (el ítem seguiría apuntando a un expediente caducado)
 no ocurre: `settle` con RESOLVED y `own_case=False` deja `resolution_id = NULL`. Sin otras imágenes, CI ni worktrees
 con la 0049 vieja: editarla en su sitio es seguro.
+
+### Batería de integración entera sobre las correcciones (`73a17d84`, 2026-11-04)
+
+2280 ok, 1 omitida, 1 fallo en 70 min: `test_playlist_import_runner_smoke::test_fallo_transitorio_se_reintenta_pasado_el_plazo_y_caduca_pasada_la_ventana`,
+el inestable ya conocido (ver S1+S2). Repetido solo: 5/5 ok. R32 queda cerrado: `test_migration_0049` pasa en la batería.
