@@ -12,7 +12,10 @@ from melora.lastfm.loved_case_store import (
     _POINT_ITEM_AT_CASE,
     LovedCaseStore,
 )
-from melora.lastfm.loved_free_stages import loved_source_reference
+import pytest
+
+from melora.lastfm import loved_case_store
+from melora.lastfm.loved_free_stages import FreeHit, loved_source_reference
 from melora.lastfm.loved_item_store import LovedItem
 from melora.personalization.ytm_budget_store import ResolutionClass
 
@@ -75,6 +78,9 @@ class FakeEngine:
         self.committed: bool | None = None
 
     def begin(self):
+        return FakeBegin(self)
+
+    def connect(self):
         return FakeBegin(self)
 
     def statements(self):
@@ -151,3 +157,67 @@ async def test_item_no_longer_pending_rolls_back_and_returns_none():
 
     assert opened is None
     assert engine.committed is False
+
+
+async def test_find_open_case_returns_own_open_case_filtered_by_user_and_reference():
+    case_id = uuid.uuid4()
+    item = make_item()
+    engine = FakeEngine(selects=[SimpleNamespace(id=case_id, state="needs_choice")])
+
+    found = await LovedCaseStore(engine).find_open_case(item)
+
+    assert found is not None
+    assert (found.case_id, found.state, found.created) == (case_id, "needs_choice", False)
+    params = params_of(engine, _OWN_OPEN_CASE)
+    assert params == {"user_id": item.user_id, "source_reference": loved_source_reference(item)}
+    assert engine.statements() == [_OWN_OPEN_CASE]
+
+
+async def test_find_open_case_returns_none_when_there_is_none():
+    assert await LovedCaseStore(FakeEngine(selects=[None])).find_open_case(make_item()) is None
+
+
+def _mapping_hit() -> FreeHit:
+    return FreeHit(track_id=uuid.uuid4(), via="mapping", mapped_resolution_id=uuid.uuid4())
+
+
+def _patch_adopt(monkeypatch, returns: int) -> list[dict]:
+    calls: list[dict] = []
+
+    async def fake_adopt(connection, **kwargs):
+        calls.append(kwargs)
+        return returns
+
+    monkeypatch.setattr(loved_case_store, "adopt_resolved_mapping", fake_adopt)
+    return calls
+
+
+async def test_expire_with_mapping_passes_own_case_and_mapped_case_and_commits(monkeypatch):
+    calls = _patch_adopt(monkeypatch, 0)
+    case_id, hit, engine = uuid.uuid4(), _mapping_hit(), FakeEngine()
+
+    assert await LovedCaseStore(engine).expire_with_mapping(case_id, hit) is True
+
+    assert calls == [
+        {"resolution_id": case_id, "mapped_resolution_id": hit.mapped_resolution_id, "track_id": hit.track_id}
+    ]
+    assert engine.committed is True
+
+
+async def test_expire_with_mapping_returns_false_and_rolls_back_when_case_was_not_open(monkeypatch):
+    _patch_adopt(monkeypatch, -1)
+    engine = FakeEngine()
+
+    assert await LovedCaseStore(engine).expire_with_mapping(uuid.uuid4(), _mapping_hit()) is False
+    assert engine.committed is False
+
+
+async def test_expire_with_mapping_rejects_hits_that_are_not_from_a_mapping(monkeypatch):
+    calls = _patch_adopt(monkeypatch, 0)
+    store = LovedCaseStore(FakeEngine())
+
+    with pytest.raises(ValueError):
+        await store.expire_with_mapping(uuid.uuid4(), FreeHit(track_id=uuid.uuid4(), via="r0"))
+    with pytest.raises(ValueError):
+        await store.expire_with_mapping(uuid.uuid4(), FreeHit(track_id=uuid.uuid4(), via="mapping"))
+    assert calls == []

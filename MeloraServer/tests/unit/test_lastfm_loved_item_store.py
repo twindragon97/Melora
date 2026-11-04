@@ -198,10 +198,19 @@ def _next_batch(rows: list[tuple] | None = None, limit: int = 20) -> tuple[list[
 
 
 def test_next_batch_maps_rows_to_items_with_class_as_enum() -> None:
-    row = (_USER, "ak", "tk", "Artist", "Title", _LOVED_AT, 2, "loved_bulk")
+    row = (_USER, "ak", "tk", "Artist", "Title", _LOVED_AT, 2, "loved_bulk", None)
     items, _, _ = _next_batch([row])
     assert items == [LovedItem(_USER, "ak", "tk", "Artist", "Title", _LOVED_AT, 2, ResolutionClass.LOVED_BULK)]
     assert items[0].resolution_class is ResolutionClass.LOVED_BULK
+
+
+def test_next_batch_returns_awaiting_duration_since_and_selects_it_at_both_levels() -> None:
+    since = datetime(2026, 11, 2, tzinfo=timezone.utc)
+    row = (_USER, "ak", "tk", "Artist", "Title", _LOVED_AT, 2, "loved_bulk", since)
+    items, sql, _ = _next_batch([row])
+    assert items[0].awaiting_duration_since == since
+    assert sql.count("awaiting_duration_since") == 2
+    assert "item.awaiting_duration_since" in sql and "ranked.awaiting_duration_since" in sql
 
 
 def test_next_batch_binds_limit_and_puts_incremental_before_bulk() -> None:

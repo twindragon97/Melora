@@ -71,9 +71,9 @@ _ELIGIBLE = "item.resolution_state = 'pending_resolution' AND (item.not_before I
 # cada ronda va antes quien lleva más tiempo sin resolver (`last_resolution_at` NULLS FIRST).
 _NEXT_BATCH = text(
     "SELECT ranked.user_id, ranked.artist_key, ranked.title_key, ranked.artist_name, ranked.title, "
-    "ranked.loved_at, ranked.normalizer_version, ranked.resolution_class "
+    "ranked.loved_at, ranked.normalizer_version, ranked.resolution_class, ranked.awaiting_duration_since "
     "FROM (SELECT item.user_id, item.artist_key, item.title_key, item.artist_name, item.title, item.loved_at, "
-    "item.normalizer_version, item.resolution_class, "
+    "item.normalizer_version, item.resolution_class, item.awaiting_duration_since, "
     "ROW_NUMBER() OVER (PARTITION BY item.user_id, item.resolution_class "
     "ORDER BY item.first_seen_at, item.artist_key, item.title_key) AS round_number "
     f"FROM lastfm_loved_item item WHERE {_ELIGIBLE}) ranked "
@@ -142,6 +142,8 @@ class LovedItem:
     loved_at: datetime | None
     normalizer_version: int
     resolution_class: ResolutionClass
+    # Desde cuándo espera a que se conozca su duración (D-317); el orquestador aplica el límite de 24 h.
+    awaiting_duration_since: datetime | None = None
 
 
 class LovedItemStore:
@@ -254,6 +256,7 @@ class LovedItemStore:
                 loved_at=row[5],
                 normalizer_version=row[6],
                 resolution_class=ResolutionClass(row[7]),
+                awaiting_duration_since=row[8],
             )
             for row in rows
         ]

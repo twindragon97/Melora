@@ -13,9 +13,13 @@ from dataclasses import dataclass
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
-from melora.lastfm.loved_free_stages import loved_source_reference
+from melora.lastfm.loved_free_stages import FreeHit, loved_source_reference
 from melora.lastfm.loved_item_store import LovedItem
 from melora.matching.models import RequestKind
+from melora.matching.store import adopt_resolved_mapping
+
+# Lo que devuelve `adopt_resolved_mapping` cuando el expediente ya no estaba abierto.
+_CASE_NOT_OPEN = -1
 
 # Estados de `match_resolution` que aún pueden cambiar (el índice único parcial de 0042).
 _OPEN_RESOLUTION_STATES = "'queued', 'needs_choice', 'transient_failure'"
@@ -55,9 +59,43 @@ class _ItemNoLongerPendingError(Exception):
     """El ítem salió de `pending_resolution` mientras tanto: la transacción se deshace entera."""
 
 
+class _CaseNoLongerOpenError(Exception):
+    """El expediente ya no estaba abierto: se deshace la transacción por coherencia con M20."""
+
+
 class LovedCaseStore:
     def __init__(self, engine: AsyncEngine) -> None:
         self._engine = engine
+
+    async def find_open_case(self, item: LovedItem) -> OpenedCase | None:
+        """El expediente abierto propio del ítem, sin crear nada."""
+        lookup = {"user_id": item.user_id, "source_reference": loved_source_reference(item)}
+        async with self._engine.connect() as connection:
+            existing = (await connection.execute(_OWN_OPEN_CASE, lookup)).first()
+        if existing is None:
+            return None
+        return OpenedCase(existing.id, existing.state, created=False)
+
+    async def expire_with_mapping(self, case_id: uuid.UUID, hit: FreeHit) -> bool:
+        """Caduca el expediente propio `case_id` porque el mapeo de otro expediente ya resuelve el ítem.
+
+        `False` si el expediente ya no estaba abierto (no hay nada que deshacer: para loved no se rellenan filas).
+        """
+        if hit.via != "mapping" or hit.mapped_resolution_id is None:
+            raise ValueError("expire_with_mapping exige un FreeHit por mapeo con mapped_resolution_id")
+        try:
+            async with self._engine.begin() as connection:
+                adopted = await adopt_resolved_mapping(
+                    connection,
+                    resolution_id=case_id,
+                    mapped_resolution_id=hit.mapped_resolution_id,
+                    track_id=hit.track_id,
+                )
+                if adopted == _CASE_NOT_OPEN:
+                    raise _CaseNoLongerOpenError
+                return True
+        except _CaseNoLongerOpenError:
+            return False
 
     async def open_case(self, item: LovedItem, *, duration_s: int | None = None) -> OpenedCase | None:
         """Devuelve el expediente abierto del ítem, o `None` si el ítem ya no está pendiente (nada se crea)."""
