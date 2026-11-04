@@ -267,7 +267,8 @@ async def test_0045_grants_por_columna_y_por_tabla(test_db_env: Settings) -> Non
             assert not await table(worker, "lastfm_love_sent", "UPDATE")
             assert await table(app, "lastfm_love_sent", "SELECT")
             assert await table(app, "lastfm_love_sent", "DELETE")
-            assert not await table(app, "lastfm_love_sent", "INSERT")
+            # Desde la 0048 (M22b) la API inserta `lastfm_love_sent` (columna a columna para UPDATE).
+            assert await table(app, "lastfm_love_sent", "INSERT")
             assert not await table(app, "lastfm_love_sent", "UPDATE")
             for role in (app, worker):
                 assert await table(role, "lastfm_instance_state", "SELECT")

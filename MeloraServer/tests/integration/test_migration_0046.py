@@ -24,8 +24,16 @@ _WORKER_COLUMNS = {
     ("artist", "SELECT"): {"id", "name_normalized"},
 }
 _API_COLUMNS = {
-    ("personalization_signal", "SELECT"): {"user_id"},
-    ("lastfm_signal_sync", "SELECT"): {"user_id"},
+    # Ampliadas por la 0048 (M22b, m22b-loved-sync §3.4).
+    ("personalization_signal", "SELECT"): {
+        "user_id", "kind", "artist_key", "title_key", "artist_name", "title", "event_at",
+        "normalizer_version",
+    },
+    ("lastfm_signal_sync", "SELECT"): {
+        "user_id", "signal", "next_due_at", "last_success_at", "last_outcome",
+        "consecutive_failures", "failing_since",
+    },
+    ("lastfm_signal_sync", "UPDATE"): {"next_due_at"},
     ("personalization_readiness", "SELECT"): {"user_id", "published_state", "reason_code", "evaluated_at"},
     ("personalization_readiness", "UPDATE"): {"next_eval_at"},
 }

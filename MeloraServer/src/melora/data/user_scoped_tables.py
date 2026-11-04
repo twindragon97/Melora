@@ -94,4 +94,8 @@ USER_SCOPED_TABLES: dict[str, str] = {
     "mix_generation_state": "user_id",
     "recommendation_set": "user_id",
     "recommendation_item": "user_id",
+    # M22b S1 (m22b-loved-sync §3): lo que un usuario tiene como «loved» en Last.fm y el estado
+    # de su sincronización son suyos.
+    "lastfm_loved_item": "user_id",
+    "lastfm_loved_sync": "user_id",
 }
