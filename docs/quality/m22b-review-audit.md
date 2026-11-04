@@ -131,3 +131,24 @@ batería. Ejecutada sola pasa (1,6 s). Es un fallo de tiempos ya conocido y no t
 `test_scrobble_purge` no ha fallado esta vez.
 
 Revisión y auditoría del diff de S4 (`9ffe36c6..`, con la 0049 incluida) pendientes: van al cerrar S4.
+
+### Revisión y auditoría del diff de S4 (`9ffe36c6..fe6ee4b2`): PASS las dos (2026-11-04)
+
+Sin bloqueantes. La integración de S4 (I-S4a-c) se escribe en paralelo; lo que sólo ella puede probar queda a su cargo.
+
+| # | Sev. | Hallazgo | Decisión |
+|---|---|---|---|
+| R20 | a corregir | Un acierto R0/R2 con expediente propio abierto lo deja abierto y huérfano (el ítem pasa a `resolution_id = NULL`; nadie lo caduca) | **Corregir**: caducar también el expediente propio en R0/R2, filtrando por usuario |
+| R21 | a corregir | Un `resolve_queued` que adopta un mapeo (`reused`) no llama a YouTube Music pero pone a cero el disyuntor | **Corregir**: sin `record_success` cuando `reused` |
+| R22 | menor | `open_case` → None tras reservar, o `QUEUED` por carrera: reserva gastada con `WAIT` sin fecha | Aceptado: carreras raras que convergen por los pasos 3-4. Junto con A11 va a **S7** |
+| R23 | menor | Un timeout que cae tras el commit de `resolve_queued` cuenta un TRANSIENT y el siguiente turno lo asienta por mapeo sin `resolution_id` propio | Aceptado: no se pierde nada |
+| R24 | menor | Un expediente reutilizado conserva el `target_duration_s` con que se abrió | Aceptado: con D-317 sólo se abre sin duración tras 24 h o con normalizador viejo |
+| R25 | menor | `find_resolved_mapping` no sigue pistas fusionadas (M20 igual) | **S5**: resolver la pista viva antes del like |
+| R26 | info | `loved_item_store` importa `matching.service` vía `loved_outcome` | Anotado |
+| R27 = A10 | Low | 0049 concede al `worker` `not_before`, que nadie lee desde D-317 | **Corregir en 0049**: la base del owner está en 0047, así que sólo `melora_ci` la tiene aplicada |
+| R28 | info | `merged: dict` sin tipos | Se corrige con R20/R21 |
+| A11 | Low | Reserva antes de `open_case`: un `None` gasta reserva sin `not_before` ni estado final (patrón F1) | **S7**, con F1 |
+| A12 | Low | `expire_with_mapping` cierra por `id` sin comprobar que el expediente es del usuario | **Corregir**: filtro por `requested_by_user_id` |
+| A13 | info | El mapeo entre usuarios da prioridad a `resolved_manual`: la elección de A resuelve automáticamente a B con la misma clave normalizada | Igual que M20, acotado a candidatos ofrecidos y detrás de R0/R2. Aceptado; se le comenta al owner |
+| A14 | info | Actor de sistema: ningún endpoint lo expone; ritmo por `try_reserve` y reparto por usuario | **S7**: ningún endpoint invoca el resolvedor; prueba de que `cap=0` sin `system_actor` no materializa |
+| A15 | info | La auditoría loved firma el sistema, sin `user_id` | Nada |
