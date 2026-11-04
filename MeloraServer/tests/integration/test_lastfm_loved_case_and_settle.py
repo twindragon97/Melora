@@ -422,3 +422,51 @@ async def test_caducar_con_el_case_id_de_otro_usuario_devuelve_false_y_no_lo_toc
     assert await h.cases.expire_own_case(item, other_case.case_id) is False
     assert await h.cases.expire_with_mapping(item, other_case.case_id, hit) is False
     assert (await _fila_del_caso(h, source_reference, other_case.case_id))["state"] == "queued"
+
+
+# 5. R34: caso propio en needs_choice ----------------------------------------------------------------
+
+
+async def _poner_en_needs_choice(h: Harness, case_id: uuid.UUID) -> None:
+    async with h.owner.begin() as connection:
+        await connection.execute(
+            text("UPDATE match_resolution SET state = 'needs_choice', failure_kind = NULL WHERE id = :id"),
+            {"id": case_id},
+        )
+
+
+async def test_expire_with_mapping_caduca_un_propio_en_needs_choice_y_deja_intacto_el_mapeado(h: Harness) -> None:
+    user = await h.user()
+    other = await h.user()
+    item = await h.item(user)
+    source_reference = loved_source_reference(item)
+    track_id = await h.track()
+    mapped_id = await h.resolved_case(other, source_reference, track_id)
+    own = await h.cases.open_case(item)
+    assert own is not None
+    await _poner_en_needs_choice(h, own.case_id)
+    hit = FreeHit(track_id, "mapping", mapped_resolution_id=mapped_id)
+    assert await h.cases.expire_with_mapping(item, own.case_id, hit) is True
+    own_row = await _fila_del_caso(h, source_reference, own.case_id)
+    assert own_row["state"] == "expired"
+    assert own_row["failure_kind"] is None
+    mapped_row = await _fila_del_caso(h, source_reference, mapped_id)
+    assert mapped_row["state"] == "resolved_auto"
+    assert mapped_row["track_id"] == track_id
+    assert await h.cases.find_open_case(item) is None
+
+
+async def test_expire_with_mapping_no_toca_un_needs_choice_de_otro_usuario(h: Harness) -> None:
+    user = await h.user()
+    other = await h.user()
+    item = await h.item(user)
+    other_item = await h.item(other)
+    source_reference = loved_source_reference(item)
+    other_case = await h.cases.open_case(other_item)
+    assert other_case is not None
+    await _poner_en_needs_choice(h, other_case.case_id)
+    track_id = await h.track()
+    mapped_id = await h.resolved_case(other, "lastfm:loved:v1:artist:otro", track_id)
+    hit = FreeHit(track_id, "mapping", mapped_resolution_id=mapped_id)
+    assert await h.cases.expire_with_mapping(item, other_case.case_id, hit) is False
+    assert (await _fila_del_caso(h, source_reference, other_case.case_id))["state"] == "needs_choice"

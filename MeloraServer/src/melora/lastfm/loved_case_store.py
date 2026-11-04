@@ -24,6 +24,8 @@ _CASE_NOT_OPEN = -1
 # Estados de `match_resolution` que aún pueden cambiar (el índice único parcial de 0042).
 _OPEN_RESOLUTION_STATES = "'queued', 'needs_choice', 'transient_failure'"
 
+_NEEDS_CHOICE_STATE = "needs_choice"
+
 _OWN_OPEN_CASE = text(
     "SELECT id, state FROM match_resolution "
     "WHERE requested_by_user_id = :user_id AND source_reference = :source_reference "
@@ -31,7 +33,7 @@ _OWN_OPEN_CASE = text(
 )
 
 _LOCK_OWN_OPEN_CASE = text(
-    "SELECT 1 FROM match_resolution "
+    "SELECT state FROM match_resolution "
     "WHERE id = :id AND requested_by_user_id = :user_id "
     f"AND track_id IS NULL AND state IN ({_OPEN_RESOLUTION_STATES}) FOR UPDATE"
 )
@@ -98,7 +100,8 @@ class LovedCaseStore:
         """Caduca el expediente propio `case_id` porque el mapeo de otro expediente ya resuelve el ítem.
 
         `False` si el expediente no es de `item.user_id` o ya no estaba abierto: `adopt_resolved_mapping` no filtra
-        por usuario, así que la propiedad se comprueba aquí, en la misma transacción.
+        por usuario, así que la propiedad se comprueba aquí, en la misma transacción. Un `needs_choice` se caduca
+        directamente porque `adopt_resolved_mapping` sólo caduca `queued`/`transient_failure` y lo dejaría abierto.
         """
         if hit.via != "mapping" or hit.mapped_resolution_id is None:
             raise ValueError("expire_with_mapping exige un FreeHit por mapeo con mapped_resolution_id")
@@ -109,6 +112,9 @@ class LovedCaseStore:
                 ).first()
                 if owned is None:
                     raise _CaseNoLongerOpenError
+                if owned.state == _NEEDS_CHOICE_STATE:
+                    expired = await connection.execute(_EXPIRE_OWN_CASE, {"id": case_id, "user_id": item.user_id})
+                    return expired.rowcount == 1
                 adopted = await adopt_resolved_mapping(
                     connection,
                     resolution_id=case_id,

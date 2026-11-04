@@ -199,7 +199,7 @@ def _patch_adopt(monkeypatch, returns: int) -> list[dict]:
 
 async def test_expire_with_mapping_passes_own_case_and_mapped_case_and_commits(monkeypatch):
     calls = _patch_adopt(monkeypatch, 0)
-    case_id, hit, engine = uuid.uuid4(), _mapping_hit(), FakeEngine(owned=SimpleNamespace())
+    case_id, hit, engine = uuid.uuid4(), _mapping_hit(), FakeEngine(owned=SimpleNamespace(state="queued"))
 
     assert await LovedCaseStore(engine).expire_with_mapping(make_item(), case_id, hit) is True
 
@@ -212,7 +212,7 @@ async def test_expire_with_mapping_passes_own_case_and_mapped_case_and_commits(m
 async def test_expire_with_mapping_checks_ownership_by_user_before_adopting(monkeypatch):
     calls = _patch_adopt(monkeypatch, 0)
     item, case_id = make_item(), uuid.uuid4()
-    engine = FakeEngine(owned=SimpleNamespace())
+    engine = FakeEngine(owned=SimpleNamespace(state="queued"))
 
     await LovedCaseStore(engine).expire_with_mapping(item, case_id, _mapping_hit())
 
@@ -233,10 +233,22 @@ async def test_expire_with_mapping_of_foreign_or_closed_case_is_false_and_never_
 
 async def test_expire_with_mapping_returns_false_and_rolls_back_when_case_was_not_open(monkeypatch):
     _patch_adopt(monkeypatch, -1)
-    engine = FakeEngine(owned=SimpleNamespace())
+    engine = FakeEngine(owned=SimpleNamespace(state="queued"))
 
     assert await LovedCaseStore(engine).expire_with_mapping(make_item(), uuid.uuid4(), _mapping_hit()) is False
     assert engine.committed is False
+
+
+async def test_expire_with_mapping_expires_needs_choice_directly_without_adopting(monkeypatch):
+    calls = _patch_adopt(monkeypatch, 0)
+    item, case_id = make_item(), uuid.uuid4()
+    engine = FakeEngine(owned=SimpleNamespace(state="needs_choice"), update_rowcount=1)
+
+    assert await LovedCaseStore(engine).expire_with_mapping(item, case_id, _mapping_hit()) is True
+
+    assert calls == []
+    assert params_of(engine, _EXPIRE_OWN_CASE) == {"id": case_id, "user_id": item.user_id}
+    assert engine.committed is True
 
 
 async def test_expire_with_mapping_rejects_hits_that_are_not_from_a_mapping(monkeypatch):
