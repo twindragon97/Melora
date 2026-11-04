@@ -762,7 +762,7 @@ _SETTLE_CHOSEN_TRACKLESS_SQL = text(
 )
 
 _EXPIRE_SUPERSEDED_SQL = text(
-    "UPDATE match_resolution SET state = 'expired', updated_at = now() "
+    "UPDATE match_resolution SET state = 'expired', failure_kind = NULL, updated_at = now() "
     f"WHERE id = :id AND track_id IS NULL AND state IN ({_OPEN_IMPORT_STATES})"
 )
 

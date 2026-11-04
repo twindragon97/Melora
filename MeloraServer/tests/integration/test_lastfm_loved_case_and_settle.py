@@ -346,3 +346,79 @@ async def test_expire_with_mapping_caduca_el_propio_y_la_segunda_vez_devuelve_fa
     assert states[mapped_id] == "resolved_auto"
     assert await h.cases.find_open_case(item) is None
     assert await h.cases.expire_with_mapping(item, own.case_id, hit) is False
+
+
+# 4. expire_own_case y caducidad con fallo transitorio (R29/R30/R31) --------------------------------
+
+
+async def _poner_en_fallo_transitorio(h: Harness, case_id: uuid.UUID) -> None:
+    async with h.owner.begin() as connection:
+        await connection.execute(
+            text("UPDATE match_resolution SET state = 'transient_failure', failure_kind = 'TimeoutError' WHERE id = :id"),
+            {"id": case_id},
+        )
+
+
+async def _fila_del_caso(h: Harness, source_reference: str, case_id: uuid.UUID) -> dict:
+    return {row["id"]: row for row in await h.case_rows(source_reference)}[case_id]
+
+
+async def test_expire_own_case_caduca_un_caso_en_fallo_transitorio_y_limpia_failure_kind(h: Harness) -> None:
+    user = await h.user()
+    item = await h.item(user)
+    opened = await h.cases.open_case(item)
+    assert opened is not None
+    await _poner_en_fallo_transitorio(h, opened.case_id)
+    assert await h.cases.expire_own_case(item, opened.case_id) is True
+    row = await _fila_del_caso(h, loved_source_reference(item), opened.case_id)
+    assert row["state"] == "expired"
+    assert row["failure_kind"] is None
+
+
+async def test_expire_with_mapping_caduca_un_propio_en_fallo_transitorio_y_deja_intacto_el_mapeado(h: Harness) -> None:
+    user = await h.user()
+    other = await h.user()
+    item = await h.item(user)
+    source_reference = loved_source_reference(item)
+    track_id = await h.track()
+    mapped_id = await h.resolved_case(other, source_reference, track_id)
+    own = await h.cases.open_case(item)
+    assert own is not None
+    await _poner_en_fallo_transitorio(h, own.case_id)
+    hit = FreeHit(track_id, "mapping", mapped_resolution_id=mapped_id)
+    assert await h.cases.expire_with_mapping(item, own.case_id, hit) is True
+    own_row = await _fila_del_caso(h, source_reference, own.case_id)
+    assert own_row["state"] == "expired"
+    assert own_row["failure_kind"] is None
+    mapped_row = await _fila_del_caso(h, source_reference, mapped_id)
+    assert mapped_row["state"] == "resolved_auto"
+    assert mapped_row["track_id"] == track_id
+
+
+async def test_expire_own_case_caduca_un_caso_en_cola(h: Harness) -> None:
+    user = await h.user()
+    item = await h.item(user)
+    opened = await h.cases.open_case(item)
+    assert opened is not None
+    row = await _fila_del_caso(h, loved_source_reference(item), opened.case_id)
+    assert row["state"] == "queued"
+    assert await h.cases.expire_own_case(item, opened.case_id) is True
+    assert (await _fila_del_caso(h, loved_source_reference(item), opened.case_id))["state"] == "expired"
+    assert await h.cases.expire_own_case(item, opened.case_id) is False
+
+
+async def test_caducar_con_el_case_id_de_otro_usuario_devuelve_false_y_no_lo_toca(h: Harness) -> None:
+    user = await h.user()
+    other = await h.user()
+    item = await h.item(user)
+    other_item = await h.item(other)
+    source_reference = loved_source_reference(item)
+    assert source_reference == loved_source_reference(other_item)
+    other_case = await h.cases.open_case(other_item)
+    assert other_case is not None
+    track_id = await h.track()
+    mapped_id = await h.resolved_case(other, "lastfm:loved:v1:artist:otro", track_id)
+    hit = FreeHit(track_id, "mapping", mapped_resolution_id=mapped_id)
+    assert await h.cases.expire_own_case(item, other_case.case_id) is False
+    assert await h.cases.expire_with_mapping(item, other_case.case_id, hit) is False
+    assert (await _fila_del_caso(h, source_reference, other_case.case_id))["state"] == "queued"

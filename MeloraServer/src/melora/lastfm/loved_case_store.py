@@ -37,7 +37,7 @@ _LOCK_OWN_OPEN_CASE = text(
 )
 
 _EXPIRE_OWN_CASE = text(
-    "UPDATE match_resolution SET state = 'expired', updated_at = now() "
+    "UPDATE match_resolution SET state = 'expired', failure_kind = NULL, updated_at = now() "
     "WHERE id = :id AND requested_by_user_id = :user_id "
     f"AND track_id IS NULL AND state IN ({_OPEN_RESOLUTION_STATES})"
 )
