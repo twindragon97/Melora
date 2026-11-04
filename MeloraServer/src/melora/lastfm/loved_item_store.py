@@ -57,6 +57,24 @@ _RETRY_FAILED_AFTER_FULL_READ = text(
     "AND full_read.signal = 'loved_full' AND full_read.last_success_at > item.updated_at "
     "AND full_read.last_outcome IN (:ok_outcome, :empty_outcome))"
 )
+# Elegir en «Needs your pick» cierra el expediente con `track_id`; aquí el ítem lo recoge y queda `resolved` para que el
+# escritor del like actúe en el siguiente turno. `resolution_id` se conserva como procedencia. El filtro por
+# `requested_by_user_id` es defensa de aislamiento: `match_resolution` no tiene otro dueño.
+_SETTLE_RESOLVED_PICKS = text(
+    "UPDATE lastfm_loved_item item SET resolution_state = 'resolved', track_id = resolution.track_id, "
+    "updated_at = now() FROM match_resolution resolution "
+    "WHERE item.user_id = :user_id AND item.resolution_state = 'needs_pick' "
+    "AND resolution.id = item.resolution_id AND resolution.track_id IS NOT NULL "
+    "AND resolution.requested_by_user_id = :user_id"
+)
+# D-316 Q4: un pick sin expediente, o con expediente descartado/caducado y sin pista, pasa a «Couldn't be added».
+_CLOSE_ABANDONED_PICKS = text(
+    "UPDATE lastfm_loved_item item SET resolution_state = 'no_match', updated_at = now() "
+    "WHERE item.user_id = :user_id AND item.resolution_state = 'needs_pick' "
+    "AND (item.resolution_id IS NULL "
+    "OR EXISTS (SELECT 1 FROM match_resolution resolution WHERE resolution.id = item.resolution_id "
+    "AND resolution.state IN (:dismissed_state, :expired_state) AND resolution.track_id IS NULL))"
+)
 # `signal_store` fija `last_success_at` también en un barrido `malformed`; solo `ok` y `empty` son lectura completa buena.
 _FULL_READ_OK_OUTCOME = "ok"
 _FULL_READ_EMPTY_OUTCOME = "empty"
@@ -172,6 +190,25 @@ class LovedItemStore:
         async with self._engine.begin() as connection:
             result = await connection.execute(
                 _REMOVE_UNLOVED_WITHOUT_LIKE,
+                {
+                    "user_id": user_id,
+                    "dismissed_state": ResolutionState.DISMISSED.value,
+                    "expired_state": ResolutionState.EXPIRED.value,
+                },
+            )
+            return result.rowcount
+
+    async def settle_resolved_picks(self, user_id: UUID) -> int:
+        """Pasa a `resolved` los `needs_pick` cuyo expediente ya se cerró con pista; devuelve cuántos."""
+        async with self._engine.begin() as connection:
+            result = await connection.execute(_SETTLE_RESOLVED_PICKS, {"user_id": user_id})
+            return result.rowcount
+
+    async def close_abandoned_picks(self, user_id: UUID) -> int:
+        """Pasa a `no_match` los `needs_pick` sin expediente o con uno descartado/caducado; devuelve cuántos."""
+        async with self._engine.begin() as connection:
+            result = await connection.execute(
+                _CLOSE_ABANDONED_PICKS,
                 {
                     "user_id": user_id,
                     "dismissed_state": ResolutionState.DISMISSED.value,

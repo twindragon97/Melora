@@ -141,6 +141,42 @@ def test_cleanup_treats_null_resolution_id_as_closed_case() -> None:
     assert "item.resolution_state = 'needs_pick' AND (item.resolution_id IS NULL OR EXISTS" in sql
 
 
+def test_settle_resolved_picks_takes_track_from_closed_case_for_the_user_only() -> None:
+    count, sql, params = _run("settle_resolved_picks")
+    assert count == 3
+    assert params == {"user_id": _USER}
+    assert "item.user_id = :user_id" in sql
+    assert "item.resolution_state = 'needs_pick'" in sql
+    assert "resolution.id = item.resolution_id" in sql
+    assert "resolution.track_id IS NOT NULL" in sql
+    assert "resolution.requested_by_user_id = :user_id" in sql
+    assert "SET resolution_state = 'resolved', track_id = resolution.track_id" in sql
+    # La procedencia y el resultado del like no se tocan.
+    assert "SET resolution_id" not in sql and ", resolution_id" not in sql
+    assert "like_outcome" not in sql
+
+
+def test_close_abandoned_picks_moves_only_orphan_or_dead_cases_to_no_match() -> None:
+    count, sql, params = _run("close_abandoned_picks")
+    assert count == 3
+    assert params == {"user_id": _USER, "dismissed_state": "dismissed", "expired_state": "expired"}
+    assert "SET resolution_state = 'no_match'" in sql
+    assert "item.user_id = :user_id" in sql
+    assert "item.resolution_state = 'needs_pick'" in sql
+    assert "item.resolution_id IS NULL" in sql
+    assert "resolution.state IN (:dismissed_state, :expired_state)" in sql
+    assert "resolution.track_id IS NULL" in sql
+
+
+def test_open_cases_match_neither_pick_transition() -> None:
+    _, settle_sql, _ = _run("settle_resolved_picks")
+    _, close_sql, close_params = _run("close_abandoned_picks")
+    # Un expediente abierto (`needs_choice`) no tiene pista ni está en los estados muertos que se pasan.
+    assert "needs_choice" not in settle_sql + close_sql
+    assert "needs_choice" not in close_params.values()
+    assert "resolution.track_id IS NOT NULL" in settle_sql
+
+
 def test_retry_compares_against_loved_full_last_success() -> None:
     count, sql, params = _run("retry_failed_after_full_read")
     assert count == 3
