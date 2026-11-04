@@ -172,6 +172,12 @@ _SETTLE_WAIT_FOR_DURATION = text(
 _MARK_RESOLUTION_ATTEMPT = text(
     "UPDATE lastfm_loved_sync SET last_resolution_at = now(), updated_at = now() WHERE user_id = :user_id"
 )
+# S7-a: ítems que el escritor del like aún no ha tratado. Orden estable: más antiguos primero, los sin fecha al final.
+_RESOLVED_WITHOUT_LIKE = text(
+    "SELECT item.artist_key, item.title_key FROM lastfm_loved_item item "
+    "WHERE item.user_id = :user_id AND item.resolution_state = 'resolved' AND item.like_outcome IS NULL "
+    "ORDER BY item.loved_at NULLS LAST, item.artist_key, item.title_key"
+)
 
 
 @dataclass(frozen=True)
@@ -306,6 +312,12 @@ class LovedItemStore:
                 return False
             await connection.execute(_MARK_RESOLUTION_ATTEMPT, {"user_id": item.user_id})
             return True
+
+    async def resolved_without_like(self, user_id: UUID) -> list[tuple[str, str]]:
+        """Claves `(artist_key, title_key)` de los ítems del usuario resueltos a los que aún no se aplicó like."""
+        async with self._engine.connect() as connection:
+            rows = (await connection.execute(_RESOLVED_WITHOUT_LIKE, {"user_id": user_id})).all()
+        return [(row[0], row[1]) for row in rows]
 
     async def users_to_sync(self) -> list[UUID]:
         """Usuarios con instantánea de loved o con fila de sync (incluye a quien ya desmarcó todo)."""
