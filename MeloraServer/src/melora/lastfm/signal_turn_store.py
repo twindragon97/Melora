@@ -16,7 +16,9 @@ from sqlalchemy import text
 from sqlalchemy.sql.elements import TextClause
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from melora.catalog.normalization import NORMALIZER_VERSION
 from melora.lastfm.artist_graph_store import GRAPH_WORK_PENDING_SQL
+from melora.lastfm.loved_duration_demand import LOVED_AWAITING_DURATION_SQL
 from melora.lastfm.signal_store import LinkGuard
 from melora.lastfm.signal_turns import SIGNALS, DueSignal
 
@@ -38,11 +40,15 @@ _ENSURE_READINESS_ROWS = text(
     "FOR SHARE OF link ON CONFLICT (user_id) DO NOTHING"
 )
 # M23b S3c-2 (ADR-0036 punto 14): un usuario con demanda de mixes puede necesitar duraciones aunque no tenga
-# señales ni grafo pendientes. `:idle_users` son los que el lector ya sabe sin nada que pedir (aplazados en
-# memoria); sin esa exclusión reclamarían turno vacío en cada ciclo.
+# señales ni grafo pendientes. M22b S4f-3: lo mismo con un loved que espera duración. `:idle_users` son los que
+# el lector ya sabe sin nada que pedir (aplazados en memoria); la exclusión cubre las dos ramas, porque sin ella
+# reclamarían turno vacío en cada ciclo.
 _DURATION_DEMAND_SQL = (
-    " OR EXISTS (SELECT 1 FROM mix_generation_state mix WHERE mix.user_id = link.user_id "
-    "AND mix.demand <> 'none' AND NOT (link.user_id = ANY(CAST(:idle_users AS uuid[]))))"
+    " OR ((EXISTS (SELECT 1 FROM mix_generation_state mix WHERE mix.user_id = link.user_id "
+    "AND mix.demand <> 'none') "
+    "OR EXISTS (SELECT 1 FROM lastfm_loved_item item WHERE item.user_id = link.user_id AND "
+    + LOVED_AWAITING_DURATION_SQL
+    + ")) AND NOT (link.user_id = ANY(CAST(:idle_users AS uuid[]))))"
 )
 
 
@@ -89,6 +95,7 @@ class SignalTurnStore:
         params: dict[str, object] = {"now": now}
         if self._duration_demand:
             params["idle_users"] = list(idle_users)
+            params["normalizer_version"] = NORMALIZER_VERSION
         async with self._engine.begin() as connection:
             await connection.execute(_ENSURE_SYNC_ROWS, {"now": now, "signals": list(SIGNALS)})
             await connection.execute(_ENSURE_READINESS_ROWS, {"now": now})

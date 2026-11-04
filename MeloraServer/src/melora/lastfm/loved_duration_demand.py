@@ -7,7 +7,7 @@ Una fila de duración vigente, incluso con duración nula (Last.fm no la tiene),
 from __future__ import annotations
 
 import uuid
-from collections.abc import Sequence
+from collections.abc import Awaitable, Callable, Sequence
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
@@ -44,6 +44,13 @@ def merge_duration_requests(
     for request in (*mixes, *loved):
         merged.setdefault(request.key, request)
     return tuple(merged.values())
+
+
+async def wanted_durations_with_loved(
+    user_id: uuid.UUID, *, mixes: Callable[[uuid.UUID], Awaitable[Sequence[DurationRequest]]], loved_store: LovedDurationDemandStore
+) -> tuple[DurationRequest, ...]:
+    """Demanda de duraciones de mixes y de loved para el mismo usuario; las de mixes van primero."""
+    return merge_duration_requests(await mixes(user_id), await loved_store.wanted(user_id))
 
 
 class LovedDurationDemandStore:

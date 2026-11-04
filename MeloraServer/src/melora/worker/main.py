@@ -45,6 +45,7 @@ from melora.lastfm.link_notify import build_link_announcer
 from melora.lastfm.scrobbling_notify import build_scrobbling_announcer
 from melora.lastfm.link_store import LastFmLinkStore
 from melora.lastfm.love_queue_store import LoveQueueStore
+from melora.lastfm.loved_duration_demand import LovedDurationDemandStore, wanted_durations_with_loved
 from melora.lastfm.scrobble_outbox_store import ScrobbleOutboxStore
 from melora.lastfm.artist_graph_store import PostgresArtistGraphStore
 from melora.lastfm.readiness_store import PostgresReadinessEvaluator
@@ -282,11 +283,15 @@ def _lastfm_poll_loops(
         readiness=PostgresReadinessEvaluator(engine),
         purger=PostgresSignalPurger(engine),
         duration_demand=functools.partial(
-            wanted_durations_for,
-            state_store=PostgresGenerationStateStore(engine),
-            profile_store=PostgresProfileStore(engine),
-            snapshot_store=PostgresGenerationSnapshotStore(engine),
-            memory_store=PostgresCandidateMemoryStore(engine),
+            wanted_durations_with_loved,
+            mixes=functools.partial(
+                wanted_durations_for,
+                state_store=PostgresGenerationStateStore(engine),
+                profile_store=PostgresProfileStore(engine),
+                snapshot_store=PostgresGenerationSnapshotStore(engine),
+                memory_store=PostgresCandidateMemoryStore(engine),
+            ),
+            loved_store=LovedDurationDemandStore(engine),
         ),
         duration_store=PostgresTrackDurationStore(engine),
         pool_demand=functools.partial(

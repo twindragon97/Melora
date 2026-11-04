@@ -12,6 +12,7 @@ from melora.lastfm.loved_duration_demand import (
     LOVED_DURATION_BATCH,
     LovedDurationDemandStore,
     merge_duration_requests,
+    wanted_durations_with_loved,
 )
 from melora.personalization.duration_demand import DurationRequest
 
@@ -39,6 +40,41 @@ def test_merge_keeps_repeated_key_once_at_mixes_position() -> None:
     merged = merge_duration_requests(mixes, loved)
     assert [request.key for request in merged] == [("a", "x"), ("b", "y"), ("c", "z")]
     assert merged[0] is mixes[0]
+
+
+class _Mixes:
+    def __init__(self, requests: tuple[DurationRequest, ...]) -> None:
+        self.requests = requests
+        self.users: list[uuid.UUID] = []
+
+    async def __call__(self, user_id: uuid.UUID):
+        self.users.append(user_id)
+        return self.requests
+
+
+class _LovedStore:
+    def __init__(self, requests: tuple[DurationRequest, ...]) -> None:
+        self.requests = requests
+        self.users: list[uuid.UUID] = []
+
+    async def wanted(self, user_id: uuid.UUID):
+        self.users.append(user_id)
+        return self.requests
+
+
+def test_composition_with_empty_loved_returns_mixes() -> None:
+    mixes = _Mixes((_request("a", "x"), _request("b", "y")))
+    result = asyncio.run(wanted_durations_with_loved(_USER, mixes=mixes, loved_store=_LovedStore(())))
+    assert result == mixes.requests
+
+
+def test_composition_puts_mixes_first_and_uses_same_user() -> None:
+    mixes = _Mixes((_request("a", "x"),))
+    loved = _LovedStore((_request("b", "y"),))
+    result = asyncio.run(wanted_durations_with_loved(_USER, mixes=mixes, loved_store=loved))
+    assert result == (*mixes.requests, *loved.requests)
+    assert mixes.users == [_USER]
+    assert loved.users == [_USER]
 
 
 class _Result:
