@@ -57,8 +57,9 @@ ADR-0012:243).
     Last.fm** y `sent_at = now()`; en conflicto, `DO UPDATE SET artist, track` (son los nombres que Last.fm tiene
     amados). Así un unlike posterior en Melora envía `unlove` por la ruta de siempre (D-294.1, D-314.3). Revisable con
     S0-2.
-  - El aviso de tiempo real que ya emite la ruta de likes, para que Liked Songs se refresque en los otros dispositivos
-    (**a verificar en S5** el nombre del evento y desde dónde se emite).
+  - **Sin aviso propio** (D-318, verificado en S5): la ruta de likes no emite ninguno y no hay canal de biblioteca.
+    Liked Songs se relee al abrirse (D-195) y, si está abierta, al llegar `lastfm.loved_sync.changed` (DM-11),
+    agrupando avisos seguidos. Lo hace el cliente (C1-C3).
 - **[DM-6] Cupo de YouTube Music: clases y suelo dentro del tope común de 120/h** (D-314.8, ADR-0014 §3.3.2). La fila
   única `ytm_background_budget` gana un subcubo de loved (ADR-0037 §4):
   - el cubo común se rellena a **90/h** (75 %) y el de loved a **30/h** (25 %, `loved_bulk_resolution_min_share`); la

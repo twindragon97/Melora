@@ -4699,6 +4699,16 @@ Tras M29 el owner elige **M23**. Inventario y preguntas en `docs/discovery/m23-m
 13. **Medir Last.fm antes de diseñar:** sí, con un script que ejecuta el owner, como en M22. Hecho:
     `docs/research/lastfm-official/mediciones-m23.md`.
 
+### D-318 · M22b S5: Liked Songs en vivo durante la importación de loved (2026-11-04, decidida)
+
+DM-5 decía «el aviso de tiempo real que ya emite la ruta de likes (a verificar en S5)». Verificado: **no existe**. Ni
+la ruta (`routes/library.py:480-502`) ni un disparador avisan de cambios en `track_like`; el canal de M19 sólo lleva
+importaciones y reproducción. El cliente relee Liked entera al abrir la pantalla (D-195, `liked_songs_view.dart:72`) y
+al resincronizar el canal. El owner elige la recomendada: **aprovechar el evento `lastfm.loved_sync.changed` de DM-11**.
+Si Liked está abierta y llega ese evento, el cliente la relee, agrupando avisos seguidos. Spotify actualiza Liked en
+vivo; esto lo consigue para las importadas sin canal nuevo. El escritor del like (S5) no emite nada propio; un canal de
+biblioteca para cualquier like (también entre dispositivos) queda como mejora aparte.
+
 ### D-317 · M22b S4f: duración que no llega (2026-11-04, decidida)
 
 Diseño de S4f (`m22b-s4-resolution.md` §9.6, S4f-Q1): si la duración de Last.fm no llega nunca (respuesta rota

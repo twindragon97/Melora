@@ -105,6 +105,9 @@ lista Last.fm. Columnas exactas en la spec §3.1. Más `lastfm_loved_sync` por u
 `playlist_import.changed` de M20. Se mantiene la regla: con pendientes, nunca se comunica «al día»; tampoco con la
 lectura parada.
 
+El mismo evento refresca Liked Songs si está abierta (D-318): no hay aviso de tiempo real de likes en Melora y el
+escritor del like no emite ninguno propio.
+
 ### 7. Relación con otros ADR
 
 - **ADR-0012 §5:** vigente salvo lo enmendado en §1, §5 y §6. La regla de seguridad del diff (sólo una pasada completa
