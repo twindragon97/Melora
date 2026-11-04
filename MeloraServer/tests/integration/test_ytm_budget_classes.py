@@ -268,3 +268,53 @@ async def test_mixed_burst_never_grants_more_than_the_tokens_in_both_buckets(wor
     row = await _read_row(worker_engine)
     assert float(row.tokens) >= 0
     assert float(row.loved_tokens) >= 0
+
+
+# Marca de relleno muy en el futuro: sin acotar el tiempo transcurrido, el relleno saldría negativo y bajaría
+# cualquiera de los cubos por debajo de cero (CHECK de la tabla) aunque la reserva cobre del otro.
+_FUTURE_REFILL = "interval '1000 hours'"
+# Con la marca en el futuro, el espaciado desactivado de `_SPACING_DISABLED` no basta: hay que cubrir esas 1000 h.
+_SPACING_DISABLED_FAR_FUTURE = -4_000_000
+
+
+async def _set_future_refill(engine: AsyncEngine, *, tokens: float, loved_tokens: float, column: str) -> None:
+    """Como la carrera de READ COMMITTED: `column` (`refilled_at` o `loved_refilled_at`) queda en el futuro."""
+    other = "loved_refilled_at" if column == "refilled_at" else "refilled_at"
+    async with engine.begin() as connection:
+        await connection.execute(
+            text(
+                f"UPDATE ytm_background_budget SET tokens = :tokens, loved_tokens = :loved_tokens, "
+                f"{column} = now() + {_FUTURE_REFILL}, {other} = now() - interval '1 minute', "
+                "loved_incremental_demand_until = NULL, loved_bulk_demand_until = NULL, "
+                "breaker_open_until = NULL WHERE id = 1"
+            ),
+            {"tokens": tokens, "loved_tokens": loved_tokens},
+        )
+
+
+async def test_mix_spending_common_with_loved_refill_mark_in_the_future_does_not_drive_loved_negative(
+    worker_engine: AsyncEngine,
+) -> None:
+    await _set_future_refill(worker_engine, tokens=10, loved_tokens=0.5, column="loved_refilled_at")
+    store = _store(worker_engine, min_interval_seconds=_SPACING_DISABLED_FAR_FUTURE)
+
+    result = await store.try_reserve(klass=ResolutionClass.MIX)
+
+    assert result.granted
+    row = await _read_row(worker_engine)
+    assert float(row.loved_tokens) == pytest.approx(0.5, abs=_TOLERANCE)
+    assert float(row.tokens) == pytest.approx(9, abs=_TOLERANCE)
+
+
+async def test_loved_spending_sub_bucket_with_common_refill_mark_in_the_future_does_not_drive_common_negative(
+    worker_engine: AsyncEngine,
+) -> None:
+    await _set_future_refill(worker_engine, tokens=0.5, loved_tokens=3, column="refilled_at")
+    store = _store(worker_engine, min_interval_seconds=_SPACING_DISABLED_FAR_FUTURE)
+
+    result = await store.try_reserve(klass=ResolutionClass.LOVED_BULK)
+
+    assert result.granted
+    row = await _read_row(worker_engine)
+    assert float(row.tokens) >= 0
+    assert float(row.loved_tokens) == pytest.approx(2, abs=_TOLERANCE)

@@ -73,6 +73,9 @@ La fila única `ytm_background_budget` gana un subcubo y dos sellos de demanda:
   después. No depende de cuándo leyó M23a: en el despliegue, los loved ya leídos entran como `loved_bulk`.
 - Espaciado mínimo y disyuntor siguen siendo de instancia, para todas las clases. Todo en una sentencia atómica por
   reserva, como hoy.
+- **Capacidades (2026-11-04, revisión de S2):** común **15** y subcubo **5**. La ráfaga de la instancia sigue en 20, y el
+  peor caso por hora en 140, como en ADR-0036:22 y en `m23b-generation.md`. Donde esos dos documentos dicen «capacidad
+  20» se refieren, desde M22b, a la ráfaga de la instancia y no a un cubo. ADR-0036 no se edita, porque está aceptado.
 
 **Lo que se cambia de propiedad:** se garantiza el suelo (≥ 30/h para loved con demanda) y el reparto es
 *work-conserving* en los dos sentidos. Se descarta un umbral sobre un único cubo (`mix` reserva sólo si quedan más de

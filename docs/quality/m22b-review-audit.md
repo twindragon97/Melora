@@ -54,3 +54,13 @@ READ COMMITTED el WHERE se reevalúa sobre la fila nueva. `_EXPLAIN_DENIAL` nunc
 | R7 | menor | `try_reserve` con `klass=MIX` por defecto: una llamada loved que olvide la clase reservaría como mix | `klass` pasa a ser obligatorio |
 | R8 = A5 | menor | La ráfaga sube de 20 a 25 | Decisión mía: el común baja a 15 y la suma sigue en 20, como fija ADR-0014 |
 | R9 | menor | Las unitarias nuevas no prueban la semántica de §4 | La cubre I3 (`84cb3579`, 23 pruebas, vistas en rojo con dos mutaciones) |
+
+### Correcciones R6-R8 (`b848abe6`): re-revisión y re-auditoría PASS (2026-11-04)
+
+- El `GREATEST(0, …)` no cambia nada cuando el tiempo transcurrido es ≥ 0. No queda ninguna llamada sin `klass=`. Con
+  capacidad 15 las pruebas no se vuelven vacuas, y el peor caso por hora vuelve a 140, como en ADR-0036.
+- La re-auditoría no encuentra interpolación nueva, ni forma de pasar de 120/h, ni logs.
+- Regresión de R6: dos pruebas en `test_ytm_budget_classes.py` con la marca de relleno en el futuro. Las dos se vieron
+  en rojo al quitar los `GREATEST` (`CheckViolationError`) y la mutación se revirtió con `cmp` idéntico.
+- Menores cerrados: el doble de prueba usa ahora `*, klass`, y ADR-0037 §4 aclara que «capacidad 20» en ADR-0036 y m23b
+  significa la ráfaga de la instancia (15 + 5).

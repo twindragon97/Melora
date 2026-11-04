@@ -31,7 +31,7 @@ class _Budget:
         self.reserve = reserve
         self.calls: list[str] = []
 
-    async def try_reserve(self, klass: ResolutionClass) -> ReserveResult:
+    async def try_reserve(self, *, klass: ResolutionClass) -> ReserveResult:
         self.calls.append("reserve")
         self.klass = klass
         return self.reserve
