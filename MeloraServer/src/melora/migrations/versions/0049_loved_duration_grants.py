@@ -31,7 +31,7 @@ depends_on: Union[str, Sequence[str], None] = None
 
 _LOVED_ITEM_WORKER_COLUMNS = (
     "user_id, artist_key, title_key, artist_name, title, normalizer_version, resolution_class, "
-    "resolution_state, not_before, first_seen_at, awaiting_duration_since"
+    "resolution_state, first_seen_at, awaiting_duration_since"
 )
 _DURATION_API_COLUMNS = "artist_key, title_key, normalizer_version, duration_s, expires_at"
 

@@ -20,8 +20,7 @@ PREVIOUS = "0048_lastfm_loved_sync"
 
 _LOVED_ITEM_WORKER_SELECT = {
     "user_id", "artist_key", "title_key", "artist_name", "title", "normalizer_version",
-    "resolution_class", "resolution_state", "not_before", "first_seen_at",
-    "awaiting_duration_since",
+    "resolution_class", "resolution_state", "first_seen_at", "awaiting_duration_since",
 }
 _DURATION_API_SELECT = {"artist_key", "title_key", "normalizer_version", "duration_s", "expires_at"}
 
@@ -62,6 +61,10 @@ async def test_0049_columna_y_permisos_del_worker_sobre_loved_item(test_db_env: 
             assert (
                 await _usable_columns(connection, worker, "lastfm_loved_item", "SELECT")
                 == _LOVED_ITEM_WORKER_SELECT
+            )
+            # Ninguna consulta del worker lee `not_before` (D-317): no se le concede.
+            assert "not_before" not in await _usable_columns(
+                connection, worker, "lastfm_loved_item", "SELECT"
             )
             for privilege in ("INSERT", "UPDATE"):
                 assert (

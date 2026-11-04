@@ -458,3 +458,7 @@ pregunta al owner.
   si pasa de 24 h, se trata como `NoDuration` (reserva y busca con duración nula).
 - Al salir de `pending_resolution` se pone a NULL junto con `transient_failures` y `not_before`. Es un cambio pequeño en
   `settle` (S4b2): pieza propia antes de S4d.
+
+**A10 (auditoría de S4, 2026-11-04):** la lista de columnas del `worker` de §9.4 queda sin `not_before`. Con D-317 el
+marcador de espera es `awaiting_duration_since` y ninguna consulta del `worker` lee `not_before`. La 0049 se corrigió en
+su sitio porque sólo estaba aplicada en `melora_ci`.
