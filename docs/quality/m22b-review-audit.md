@@ -120,3 +120,14 @@ escribe sólo `ok` (con filas) o `empty` (sin filas). `melora_app` tiene `SELECT
 | R19 = A-info | info | Un usuario desvinculado sigue en `users_to_sync()` hasta S8 (sus señales se borran, la fila de sync no). Antes de S8 es útil: la limpieza le borra todo lo que no tiene like | **S7**: para un usuario sin vínculo, sólo limpieza local, nada que use Last.fm. **S8**: borrar `lastfm_loved_sync` y decidir cómo se siembra al revincular, porque `initial_completed_at` sobrevive |
 
 **S3 cerrada.**
+
+## S4
+
+### Batería de integración entera con la 0049 (`adf4b29a`, 2026-11-04)
+
+2269 pasadas, 1 saltada, 1 fallo en 1 h 10 min. El fallo es
+`test_playlist_import_runner_smoke::test_fallo_transitorio_se_reintenta…`, la tercera vez que se ve fallar en
+batería. Ejecutada sola pasa (1,6 s). Es un fallo de tiempos ya conocido y no tiene que ver con M22b.
+`test_scrobble_purge` no ha fallado esta vez.
+
+Revisión y auditoría del diff de S4 (`9ffe36c6..`, con la 0049 incluida) pendientes: van al cerrar S4.
