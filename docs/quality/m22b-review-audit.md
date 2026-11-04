@@ -251,3 +251,21 @@ espera al bloqueo del vínculo (R36); con `sent_at` en el `DO UPDATE`, se pisa l
 catálogo, y después borra e inserta `love_sent` con esos nombres. Su bloqueo `FOR NO KEY UPDATE` del vínculo choca con el
 `FOR SHARE` del escritor, así que van en serie. `love_sent` acaba con los nombres del último love enviado de verdad: es
 el caso de nombres de A18, para **S0-2**.
+
+## S6 · Picks y reconciliación DM-7 (`3ee129ec`, `9ccf7189`)
+
+### Revisión PASS y auditoría PASS (2026-11-04)
+
+Sin carreras dañinas con la elección (`_SETTLE_CHOSEN_TRACKLESS_SQL` cambia estado y pista a la vez), con el
+resolvedor (sólo `pending_resolution`) ni con la limpieza. `match_resolution.track_id` es FK `RESTRICT` (0014), así que
+la pista de un expediente resuelto no se borra. `already_liked` quitado también se marca (R38). Aislamiento correcto en
+las tres funciones.
+
+| # | Sev. | Hallazgo | Decisión |
+|---|---|---|---|
+| R46 | baja | `_SETTLE_RESOLVED_PICKS` no mira `resolution.state`: un expediente `dismissed`/`needs_choice` con pista daría un like no elegido | **Corregir**: `state IN ('resolved_manual','resolved_auto')` |
+| R47 | baja | `test_open_cases_match_neither_pick_transition` es vacua (comprueba la ausencia del filtro que falta) | **Corregir** con R46 |
+| R48 | info | Con R46, un `dismissed`/`expired` con pista no lo cubriría ninguna transición | **Corregir con R46**: `close` sin `track_id IS NULL` (D-316 Q4: descartado es «Couldn't be added») |
+| A22 | info | El `EXISTS` de `close` no filtra por `requested_by_user_id`: el estado de un expediente ajeno decidiría el ítem propio | **Corregir**: un expediente que no es del usuario cuenta como abandonado (si sólo se filtra dentro del `EXISTS`, el ítem se atascaría) |
+| R49 | info | Residuo: `needs_pick` con expediente en un estado que no sea `resolved_*`, `dismissed`, `expired` ni NULL | Ninguna ruta lo produce hoy; anotado |
+| R50 / A23 | info | Sin llamador en `src/`. El runner debe usar el engine app, decidir si el escritor actúa en el mismo paso que `settle`, y emitir `lastfm.loved_sync.changed` cuando cambien recuentos | **S7** |
