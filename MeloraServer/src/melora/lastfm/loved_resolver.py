@@ -85,9 +85,19 @@ class LovedResolver:
         if hit is not None:
             if open_case is not None:
                 if hit.via == "mapping":
-                    await self._case_store.expire_with_mapping(item, open_case.case_id, hit)
+                    expired = await self._case_store.expire_with_mapping(item, open_case.case_id, hit)
                 else:
-                    await self._case_store.expire_own_case(item, open_case.case_id)
+                    expired = await self._case_store.expire_own_case(item, open_case.case_id)
+                if not expired:
+                    # El usuario eligió entre la lectura y el cierre (R35): manda su elección, no el acierto.
+                    picked = await self._case_store.closed_case_pick(item, open_case.case_id)
+                    if picked is not None:
+                        return LovedOutcome(
+                            LovedOutcomeKind.RESOLVED,
+                            track_id=picked,
+                            resolution_id=open_case.case_id,
+                            own_case=True,
+                        )
             return LovedOutcome(LovedOutcomeKind.RESOLVED, track_id=hit.track_id, own_case=False)
 
         if open_case is not None and open_case.state == ResolutionState.NEEDS_CHOICE.value:

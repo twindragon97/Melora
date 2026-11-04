@@ -63,6 +63,9 @@ class Fakes:
         self.open_duration: object = "unset"
         self.expired: list = []
         self.expired_own: list = []
+        self.expire_result = True
+        self.closed_pick: uuid.UUID | None = None
+        self.pick_reads: list = []
         self.reserved_classes: list = []
         self.renewed_classes: list = []
 
@@ -87,11 +90,15 @@ class Fakes:
 
             async def expire_with_mapping(self, item, case_id, hit):
                 fakes.expired.append((item, case_id, hit))
-                return True
+                return fakes.expire_result
 
             async def expire_own_case(self, item, case_id):
                 fakes.expired_own.append((item, case_id))
-                return True
+                return fakes.expire_result
+
+            async def closed_case_pick(self, item, case_id):
+                fakes.pick_reads.append((item, case_id))
+                return fakes.closed_pick
 
             async def open_case(self, item, *, duration_s=None):
                 fakes.calls.append("open_case")
@@ -190,6 +197,44 @@ async def test_r0_and_r2_hits_expire_the_own_open_case(via):
     assert outcome.kind is LovedOutcomeKind.RESOLVED
     assert fakes.expired_own == [(item, fakes.open_case.case_id)]
     assert fakes.expired == []
+
+
+async def test_r35_mapping_hit_loses_the_race_to_a_manual_pick_and_keeps_the_pick():
+    fakes = Fakes()
+    chosen, mapped = uuid.uuid4(), uuid.uuid4()
+    fakes.open_case = OpenedCase(uuid.uuid4(), ResolutionState.NEEDS_CHOICE.value, False)
+    fakes.hit = FreeHit(mapped, "mapping", uuid.uuid4())
+    fakes.expire_result = False
+    fakes.closed_pick = chosen
+    item, outcome = await run(fakes)
+    assert fakes.pick_reads == [(item, fakes.open_case.case_id)]
+    assert outcome.kind is LovedOutcomeKind.RESOLVED
+    assert outcome.track_id == chosen
+    assert outcome.resolution_id == fakes.open_case.case_id
+    assert outcome.own_case is True
+
+
+async def test_r35_own_case_close_false_without_pick_keeps_the_hit():
+    fakes = Fakes()
+    mapped = uuid.uuid4()
+    fakes.open_case = OpenedCase(uuid.uuid4(), "queued", False)
+    fakes.hit = FreeHit(mapped, "r0")
+    fakes.expire_result = False
+    fakes.closed_pick = None
+    item, outcome = await run(fakes)
+    assert fakes.pick_reads == [(item, fakes.open_case.case_id)]
+    assert outcome.kind is LovedOutcomeKind.RESOLVED
+    assert outcome.track_id == mapped
+    assert outcome.resolution_id is None
+    assert outcome.own_case is False
+
+
+async def test_successful_close_does_not_read_the_pick():
+    fakes = Fakes()
+    fakes.open_case = OpenedCase(uuid.uuid4(), "queued", False)
+    fakes.hit = FreeHit(uuid.uuid4(), "r0")
+    await run(fakes)
+    assert fakes.pick_reads == []
 
 
 @pytest.mark.parametrize("via", ["r0", "r2", "mapping"])
