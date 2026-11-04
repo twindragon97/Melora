@@ -234,3 +234,11 @@ R36 cerrado: el vínculo `FOR SHARE` va antes que el ítem y se serializa con `u
 | R44 | info | Sin vínculo y sin ítem ahora da `ABORTED_UNLINKED` y no `NOT_APPLICABLE` | **S7**: no tratar distinto los dos resultados |
 | R45 / A21 | info | La purga por gracia toma el vínculo `FOR SHARE`, compatible con el del escritor: puede aplicar un like con una señal que se borra a la vez. Borrar la cuenta durante el escritor puede dar deadlock, que Postgres resuelve abortando una | Aceptado: sólo afecta al propio usuario, sin cruce de cuentas; mismo patrón que los demás escritores `FOR SHARE` |
 | A20 | info | `LovedLikeWriter` aún no se construye en `src/`; con el rol worker el upsert fallaría | **S7** (R33): engine app, con integración de permisos reales |
+
+### Batería de integración entera sobre `448ea8fa` (2026-11-04)
+
+2302 ok, 1 omitida, 1 fallo: otra vez `test_playlist_import_runner_smoke::test_fallo_transitorio_…`. No era inestable:
+usaba `NOW` del módulo y en la batería el módulo se importa más de 10 min antes de ejecutarse, así que la ventana
+`NOW + 10 min` quedaba por detrás del fallo recién escrito. Corregido en `3241059f` (reloj de ahora, como la prueba de
+`interrupt_stale_readings` del mismo fichero); el fichero pasa 5/5. Incluye el arreglo de R29/R30 sobre el camino de M20
+sin fallos nuevos.
