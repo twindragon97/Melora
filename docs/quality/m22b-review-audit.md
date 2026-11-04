@@ -242,3 +242,12 @@ usaba `NOW` del módulo y en la batería el módulo se importa más de 10 min an
 `NOW + 10 min` quedaba por detrás del fallo recién escrito. Corregido en `3241059f` (reloj de ahora, como la prueba de
 `interrupt_stale_readings` del mismo fichero); el fichero pasa 5/5. Incluye el arreglo de R29/R30 sobre el camino de M20
 sin fallos nuevos.
+
+### Integración de S5 (`29d05593`, 2026-11-04)
+
+9 pruebas con `melora_app`, todas las de la lista salvo A19. Mutaciones vistas en rojo: sin `FOR SHARE` el escritor no
+espera al bloqueo del vínculo (R36); con `sent_at` en el `DO UPDATE`, se pisa la fecha (R37).
+**A19, cerrado sin prueba:** medido en `love_queue_store.py`. El worker entrega el love de Melora con los nombres del
+catálogo, y después borra e inserta `love_sent` con esos nombres. Su bloqueo `FOR NO KEY UPDATE` del vínculo choca con el
+`FOR SHARE` del escritor, así que van en serie. `love_sent` acaba con los nombres del último love enviado de verdad: es
+el caso de nombres de A18, para **S0-2**.
