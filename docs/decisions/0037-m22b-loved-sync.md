@@ -118,6 +118,19 @@ lectura parada.
 - **ADR-0036:** la reserva de mixes pasa a ser de clase `mix`; sin demanda de loved su comportamiento no cambia.
 - **ADR-0024:** destino `track_like` sin columna de origen; el origen va en `lastfm_loved_item.like_outcome`.
 
+### 8. Enmienda D-316 (2026-11-04): duración antes de YouTube Music
+
+Sin duración el comparador nunca da Alta (`scoring.py:202-203,268-272`), así que, como en los mixes (D-310), un loved
+espera a tener duración en la caché compartida `lastfm_track_duration` antes de reservar. Si Last.fm no la tiene, el
+ítem va igual a YouTube Music y acaba en «Needs your pick». Diseño: `docs/specifications/m22b-s4-resolution.md`.
+
+- **Enmienda de §3.** El `worker` deja de ser «nada nuevo»: gana la demanda de duraciones de claves loved (hoy sólo
+  las pide con demanda de mixes, `signal_turn_store.py:43-46`); con qué permisos exactos lo fija el diseño de S4f. El
+  `api` gana `SELECT` de las columnas que lea de `lastfm_track_duration`.
+- **Migración nueva**, no 0048: 0048 ya está revisada y auditada (S1). La nueva toma 0049 y la de M22b-2 pasa a 0050.
+- La materialización de loved va como actor de sistema, sin el tope diario de resultados de búsqueda del usuario
+  (D-316 Q2), con acciones de auditoría propias.
+
 ## Consequences
 
 - El `api` lee datos de Last.fm del usuario y escribe en el tope de YouTube Music: más superficie que hoy, acotada por

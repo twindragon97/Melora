@@ -4699,6 +4699,22 @@ Tras M29 el owner elige **M23**. Inventario y preguntas en `docs/discovery/m23-m
 13. **Medir Last.fm antes de diseñar:** sí, con un script que ejecuta el owner, como en M22. Hecho:
     `docs/research/lastfm-official/mediciones-m23.md`.
 
+### D-316 · M22b S4: duración, tope diario y picks descartados (2026-11-04, decidida)
+
+Hallazgo del diseño de S4 (`docs/specifications/m22b-s4-resolution.md` §0): sin duración, el comparador nunca da Alta
+(`scoring.py:202-203,268-272`), así que todo loved que llegue a YouTube Music acabaría en «Needs your pick». El owner
+responde §8 con las cuatro opciones recomendadas:
+
+1. **Q1, duración:** como los mixes (D-310). El `worker` pide la duración a Last.fm (`track.getInfo`, caché compartida
+   `lastfm_track_duration`) y el ítem espera a tenerla antes de reservar. Se le dijo el coste: pieza nueva en el `worker`
+   (hoy sólo pide duraciones con demanda de mixes, `signal_turn_store.py:43-46`), un permiso más y enmienda de ADR-0037 §3.
+2. **Q1-bis:** si Last.fm no tiene la duración, el ítem va igual a YouTube Music y acaba en «Needs your pick»; no se
+   descarta como en los mixes, porque es una canción que el usuario marcó.
+3. **Q2, tope diario:** la materialización de loved no cuenta contra los 100 resultados de búsqueda diarios del usuario;
+   va como actor de sistema, como los mixes. Cambio mínimo a M20: parámetro keyword-only en `resolve_queued` con el
+   comportamiento actual por defecto, y acciones de auditoría propias.
+4. **Q3:** un pick de loved descartado cuenta como «couldn't be added» (`no_match`). Lo hace S6.
+
 ### D-315 · M22b: diseño aprobado (2026-11-04, decidida)
 
 El owner aprueba `docs/specifications/m22b-loved-sync.md` y ADR-0037, que pasa a Accepted. Se le dijo antes de aprobar: mientras haya loved

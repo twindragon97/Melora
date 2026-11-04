@@ -1,6 +1,6 @@
 # M22b S4 — Resolución de un ítem loved (diseño)
 
-Estado: **propuesta**, pendiente de las preguntas de §8. Sin código de producción. Base: `m22b-loved-sync.md`
+Estado: **aprobado** (D-316: Q1 = A, Q1-bis = a R3 ⇒ pick, Q2 = actor de sistema, Q3 = `no_match`). Sin código de producción. Base: `m22b-loved-sync.md`
 DM-4/5/6/8 y §6, ADR-0037 §1. Árbol medido en `06b7335a`.
 
 ## 0. Hallazgo bloqueante: sin duración, R3 nunca da Alta
