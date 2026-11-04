@@ -47,7 +47,7 @@ En el emulador (móvil) y en Windows (escritorio), contra tu servidor:
 | A3 | Bien en las dos shells: sólo lectura, «Updated Tue, Nov 3», «Powered by Last.fm», sin «Save as playlist» |
 | A4 | Bien: generar no pidió audio (186 trabajos antes y después de cuatro regeneraciones) |
 | A5 | Descarga suelta y «Download all» (12 pistas de Deep Cuts) descargan, suenan y la página pasa sola a reproducible, tras arreglar el defecto 2 |
-| A6 | **Esto es tuyo.** Medido con historial: Discovery 0 de 25 de artistas que ya escuchas; Deep Cuts 25 de 25 de tus artistas; Daily 1 16 de 25; **Daily 2 5 de 25** (ver la pregunta de abajo) |
+| A6 | **Tuyo: te gustan los mixes (2026-11-04).** Medido con historial: Discovery 0 de 25 de artistas que ya escuchas; Deep Cuts 25 de 25 de tus artistas; Daily 1 16 de 25; **Daily 2 5 de 25** (ver la pregunta de abajo) |
 | A7 | Bien: reproduciendo desde un mix y regenerando, no se cortó |
 | A8 | Bien: 4 filas en móvil y 5 en escritorio, primero las que suenan; «Because you played» no sale (ver abajo) |
 | A9 | Bien tras arreglar el defecto 5: cuatro regeneraciones, pistas nuevas en cada una y **ningún artista por encima de su tope** (3, 3, 2, 1) |
@@ -98,7 +98,7 @@ cuenta no lo necesita; lo ejercita una prueba.
 
 - **Daily de grupos pequeños (A6).** Tu Daily 2 sale de un grupo con sólo 3 artistas semilla; con el tope de 3 por artista, como
   mucho 9 de 25 pueden ser de artistas que escuchas, y hoy salieron 5. La spec dice «Daily: mayoría conocidas». Me dijiste que lo
-  decidirías al oírlo.
+  decidirías al oírlo. **Decidido (D-311): se deja así.** **M23 APROBADO el 2026-11-04 (D-312).**
 - **Discovery puede salir algo más corto al principio de una regeneración** (21 en vez de 25 en la simulación): los Daily se
   quedan antes con pistas que Discovery también quería. Llega a 25 resolviendo en los turnos siguientes. Lo acepté yo; si
   prefieres que Discovery tenga prioridad, es un cambio del orden de reparto.

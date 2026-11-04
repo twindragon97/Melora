@@ -4699,6 +4699,18 @@ Tras M29 el owner elige **M23**. Inventario y preguntas en `docs/discovery/m23-m
 13. **Medir Last.fm antes de diseñar:** sí, con un script que ejecuta el owner, como en M22. Hecho:
     `docs/research/lastfm-official/mediciones-m23.md`.
 
+### D-312 · M23 APROBADO (2026-11-04, decidida)
+
+El owner da su **APROBADO** a M23 (M23b sobre M23a) tras escuchar los mixes (A6: «me gustan los mixes que me generaste»). El resto del
+paquete `docs/quality/m23b-test-package.md` lo probó el orquestador en el emulador y en Windows contra su servidor, a petición suya, con
+siete defectos encontrados y arreglados, revisados y auditados. Sigue el fallo de `docs/improvements.md` §42.
+
+### D-311 · M23b: un Daily de grupo pequeño puede no tener mayoría conocida (2026-11-04, decidida)
+
+Su Daily 2 sale de un grupo de 3 artistas semilla; con el tope de 3 por artista caben como mucho 9 de 25 conocidas, y salieron 5. El owner
+lo oye, le gusta y decide **dejarlo así**: «Daily: mayoría conocidas» vale para los grupos que lo permiten, y un grupo pequeño se completa con
+adyacentes. Sin cambio de código.
+
 ### D-310 · M23b: la duración de un candidato sale de `track.getInfo` (2026-11-02, decidida)
 
 Con la segunda medición de M3 (`mediciones-m23b.md`), el owner elige la opción A: pedir la duración a Last.fm con `track.getInfo`,
