@@ -172,3 +172,15 @@ con la 0049 vieja: editarla en su sitio es seguro.
 
 2280 ok, 1 omitida, 1 fallo en 70 min: `test_playlist_import_runner_smoke::test_fallo_transitorio_se_reintenta_pasado_el_plazo_y_caduca_pasada_la_ventana`,
 el inestable ya conocido (ver S1+S2). Repetido solo: 5/5 ok. R32 queda cerrado: `test_migration_0049` pasa en la batería.
+
+### Corrección R29/R30 (`09f05da1`): re-revisión y re-auditoría PASS (2026-11-04)
+
+`failure_kind = NULL` en `_EXPIRE_OWN_CASE` y `_EXPIRE_SUPERSEDED_SQL`; R31 cubierto con 4 integraciones (2 vistas en
+rojo por `ck_match_resolution_failure_only_when_transient`). La revisión repasó todos los `UPDATE match_resolution`:
+ningún otro saca un expediente de `transient_failure` sin limpiar `failure_kind`. La prueba de «otro usuario» sale roja
+quitando cualquiera de los dos filtros de propiedad. Nota de la auditoría (informativa): el caso ajeno de esa prueba
+está en `queued`, no en `transient_failure`.
+
+| # | Sev. | Hallazgo | Decisión |
+|---|---|---|---|
+| R34 | media | Lo señalan las dos: `_LOCK_OWN_OPEN_CASE` admite `needs_choice` pero `_EXPIRE_SUPERSEDED_SQL` no. El resolvedor llama a `expire_with_mapping` (línea 76) **antes** de mirar `needs_choice` y no mira su resultado: un acierto por mapeo con el caso propio en «elige tú» da RESOLVED y deja ese caso abierto, huérfano (el patrón de R20 por otro camino) | **Corregir**: con el caso en `needs_choice`, `expire_with_mapping` lo caduca con `_EXPIRE_OWN_CASE` en la misma transacción (los expedientes loved no tienen filas de importación que rellenar; M20 caduca `needs_choice` sólo con el estado, `expire_pending`). Integración en rojo primero |
