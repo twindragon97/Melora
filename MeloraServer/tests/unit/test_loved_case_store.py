@@ -1,0 +1,153 @@
+"""Abrir el expediente de una loved (M22b S4c): parámetros del SQL, reutilización, carrera y recheck del ítem."""
+
+from __future__ import annotations
+
+import json
+import uuid
+from types import SimpleNamespace
+
+from melora.lastfm.loved_case_store import (
+    _INSERT_LOVED_CASE,
+    _OWN_OPEN_CASE,
+    _POINT_ITEM_AT_CASE,
+    LovedCaseStore,
+)
+from melora.lastfm.loved_free_stages import loved_source_reference
+from melora.lastfm.loved_item_store import LovedItem
+from melora.personalization.ytm_budget_store import ResolutionClass
+
+
+def make_item() -> LovedItem:
+    return LovedItem(
+        user_id=uuid.uuid4(),
+        artist_key="ac/dc",
+        title_key="back: in black",
+        artist_name="AC/DC",
+        title="Back In Black",
+        loved_at=None,
+        normalizer_version=1,
+        resolution_class=ResolutionClass.LOVED_INCREMENTAL,
+    )
+
+
+class FakeResult:
+    def __init__(self, row=None, rowcount=1):
+        self._row = row
+        self.rowcount = rowcount
+
+    def first(self):
+        return self._row
+
+
+class FakeConnection:
+    """Responde por sentencia: `selects` es una cola de filas para `_OWN_OPEN_CASE`."""
+
+    def __init__(self, selects, inserted, update_rowcount):
+        self.selects = list(selects)
+        self.inserted = inserted
+        self.update_rowcount = update_rowcount
+        self.executed: list = []
+
+    async def execute(self, statement, params):
+        self.executed.append((statement, params))
+        if statement is _OWN_OPEN_CASE:
+            return FakeResult(self.selects.pop(0))
+        if statement is _INSERT_LOVED_CASE:
+            return FakeResult(SimpleNamespace(id=params["id"]) if self.inserted else None)
+        return FakeResult(rowcount=self.update_rowcount)
+
+
+class FakeBegin:
+    def __init__(self, engine):
+        self._engine = engine
+
+    async def __aenter__(self):
+        return self._engine.connection
+
+    async def __aexit__(self, exc_type, exc, tb):
+        self._engine.committed = exc_type is None
+        return False
+
+
+class FakeEngine:
+    def __init__(self, selects=(None,), inserted=True, update_rowcount=1):
+        self.connection = FakeConnection(selects, inserted, update_rowcount)
+        self.committed: bool | None = None
+
+    def begin(self):
+        return FakeBegin(self)
+
+    def statements(self):
+        return [statement for statement, _ in self.connection.executed]
+
+
+def params_of(engine, statement):
+    return next(params for stmt, params in engine.connection.executed if stmt is statement)
+
+
+async def test_inserts_loved_sync_case_owned_by_the_item_user():
+    item = make_item()
+    engine = FakeEngine()
+
+    opened = await LovedCaseStore(engine).open_case(item, duration_s=240)
+
+    params = params_of(engine, _INSERT_LOVED_CASE)
+    assert params["request_kind"] == "loved_sync"
+    assert params["user_id"] == item.user_id
+    assert params["source_reference"] == loved_source_reference(item)
+    assert params["title"] == "Back In Black"
+    assert json.loads(params["artists"]) == ["AC/DC"]
+    assert params["duration_s"] == 240
+    assert "track_id" in _INSERT_LOVED_CASE.text and "NULL)" in _INSERT_LOVED_CASE.text
+    assert "ON CONFLICT DO NOTHING" in _INSERT_LOVED_CASE.text
+    assert opened is not None and opened.created and opened.state == "queued"
+    assert opened.case_id == params["id"]
+    assert engine.committed is True
+
+
+async def test_reuses_own_open_case_without_inserting():
+    case_id = uuid.uuid4()
+    engine = FakeEngine(selects=[SimpleNamespace(id=case_id, state="needs_choice")])
+
+    opened = await LovedCaseStore(engine).open_case(make_item())
+
+    assert _INSERT_LOVED_CASE not in engine.statements()
+    assert opened is not None
+    assert (opened.case_id, opened.state, opened.created) == (case_id, "needs_choice", False)
+    update = params_of(engine, _POINT_ITEM_AT_CASE)
+    assert update["resolution_id"] == case_id
+
+
+async def test_race_rereads_the_case_the_other_writer_opened():
+    case_id = uuid.uuid4()
+    engine = FakeEngine(selects=[None, SimpleNamespace(id=case_id, state="queued")], inserted=False)
+
+    opened = await LovedCaseStore(engine).open_case(make_item())
+
+    assert engine.statements().count(_OWN_OPEN_CASE) == 2
+    assert opened is not None
+    assert (opened.case_id, opened.created) == (case_id, False)
+    assert params_of(engine, _POINT_ITEM_AT_CASE)["resolution_id"] == case_id
+
+
+async def test_item_update_filters_user_keys_and_pending_state():
+    item = make_item()
+    engine = FakeEngine()
+
+    await LovedCaseStore(engine).open_case(item)
+
+    params = params_of(engine, _POINT_ITEM_AT_CASE)
+    assert params["user_id"] == item.user_id
+    assert (params["artist_key"], params["title_key"]) == (item.artist_key, item.title_key)
+    sql = _POINT_ITEM_AT_CASE.text
+    assert "user_id = :user_id" in sql
+    assert "resolution_state = 'pending_resolution'" in sql
+
+
+async def test_item_no_longer_pending_rolls_back_and_returns_none():
+    engine = FakeEngine(update_rowcount=0)
+
+    opened = await LovedCaseStore(engine).open_case(make_item())
+
+    assert opened is None
+    assert engine.committed is False
