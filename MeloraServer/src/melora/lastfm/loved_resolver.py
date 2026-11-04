@@ -1,0 +1,138 @@
+"""Orquestador que resuelve un loved de Last.fm (M22b S4d-2, spec m22b-s4-resolution §4-§5, D-317).
+
+Inerte hasta S7: el runner de turnos es quien lo llama. Aquí no hay advisory lock ni cesión de
+turno por ítem sin reserva. El ítem sólo se escribe con `LovedItemStore.settle`, en un único punto.
+Sin datos del usuario en los logs: sólo `case_id` y nombres de tipo.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from datetime import datetime, timedelta
+
+from melora.catalog.normalization import NORMALIZER_VERSION
+from melora.lastfm.loved_case_store import LovedCaseStore, OpenedCase
+from melora.lastfm.loved_free_stages import LovedFreeStages
+from melora.lastfm.loved_item_store import LovedItem, LovedItemStore
+from melora.lastfm.loved_outcome import LovedOutcome, LovedOutcomeKind, translate_queued
+from melora.matching.models import ResolutionState
+from melora.matching.service import QueuedOutcome
+from melora.media.artwork_store import ArtworkStore
+from melora.personalization.candidate_memory import Seconds, Unqueried
+from melora.personalization.candidate_memory_store import PostgresCandidateMemoryStore
+from melora.personalization.ytm_budget_store import PostgresYtmBudgetStore, ReserveStatus
+from melora.platform.errors import DatabaseUnavailableError
+
+logger = logging.getLogger(__name__)
+
+#: Cuánto se espera a que el calentador de duraciones pregunte a Last.fm antes de volver a mirar.
+LOVED_DURATION_WAIT = timedelta(minutes=5)
+#: Pasado este tiempo esperando, se resuelve sin duración.
+LOVED_DURATION_WAIT_LIMIT = timedelta(hours=24)
+
+_SUCCESS_STATES = (
+    ResolutionState.RESOLVED_AUTO,
+    ResolutionState.NEEDS_CHOICE,
+    ResolutionState.NO_CANDIDATES,
+)
+
+
+class LovedResolver:
+    def __init__(
+        self,
+        *,
+        item_store: LovedItemStore,
+        free_stages: LovedFreeStages,
+        case_store: LovedCaseStore,
+        memory_store: PostgresCandidateMemoryStore,
+        budget_store: PostgresYtmBudgetStore,
+        resolution_service,
+        artwork_store: ArtworkStore | None,
+        resolve_timeout_seconds: float,
+    ) -> None:
+        self._item_store = item_store
+        self._free_stages = free_stages
+        self._case_store = case_store
+        self._memory_store = memory_store
+        self._budget_store = budget_store
+        self._resolution_service = resolution_service
+        self._artwork_store = artwork_store
+        self._resolve_timeout_seconds = resolve_timeout_seconds
+
+    async def resolve(self, item: LovedItem, *, now: datetime, jitter: float) -> LovedOutcome:
+        """Resuelve un loved y asienta el resultado. `DatabaseUnavailableError` se propaga sin asentar."""
+        outcome = await self._decide(item, now=now, jitter=jitter)
+        await self._item_store.settle(item, outcome, now=now, jitter=jitter)
+        return outcome
+
+    async def _decide(self, item: LovedItem, *, now: datetime, jitter: float) -> LovedOutcome:
+        open_case = await self._case_store.find_open_case(item)
+
+        hit = await self._free_stages.find(item)
+        if hit is not None:
+            if hit.via == "mapping" and open_case is not None:
+                await self._case_store.expire_with_mapping(open_case.case_id, hit)
+            return LovedOutcome(LovedOutcomeKind.RESOLVED, track_id=hit.track_id, own_case=False)
+
+        if open_case is not None and open_case.state == ResolutionState.NEEDS_CHOICE.value:
+            return LovedOutcome(LovedOutcomeKind.NEEDS_PICK, resolution_id=open_case.case_id)
+
+        duration_s, waiting = await self._duration(item, now)
+        if waiting:
+            return LovedOutcome(
+                LovedOutcomeKind.WAIT, until=now + LOVED_DURATION_WAIT, awaiting_duration=True
+            )
+
+        reservation = await self._budget_store.try_reserve(klass=item.resolution_class)
+        if reservation.status is ReserveStatus.SPACING:
+            return LovedOutcome(LovedOutcomeKind.SPACING, wait_seconds=reservation.wait_seconds)
+        if not reservation.granted:
+            return LovedOutcome(LovedOutcomeKind.NO_BUDGET)
+
+        opened = await self._case_store.open_case(item, duration_s=duration_s)
+        if opened is None:
+            return LovedOutcome(LovedOutcomeKind.WAIT)
+
+        return await self._resolve_case(opened, jitter)
+
+    async def _duration(self, item: LovedItem, now: datetime) -> tuple[int | None, bool]:
+        """(duración, esperar). Una versión vieja del normalizador no tiene memoria fiable."""
+        if item.normalizer_version != NORMALIZER_VERSION:
+            return None, False
+        key = (item.artist_key, item.title_key)
+        state = (await self._memory_store.durations([key]))[key]
+        if isinstance(state, Seconds):
+            return state.value, False
+        if isinstance(state, Unqueried) and (
+            item.awaiting_duration_since is None
+            or now - item.awaiting_duration_since < LOVED_DURATION_WAIT_LIMIT
+        ):
+            return None, True
+        return None, False
+
+    async def _resolve_case(self, opened: OpenedCase, jitter: float) -> LovedOutcome:
+        try:
+            queued = await asyncio.wait_for(
+                self._resolution_service.resolve_queued(
+                    opened.case_id,
+                    cap=0,
+                    artwork_store=self._artwork_store,
+                    system_actor=True,
+                ),
+                timeout=self._resolve_timeout_seconds,
+            )
+        except DatabaseUnavailableError:
+            raise
+        except Exception as error:  # noqa: BLE001 - cualquier fallo del proveedor es transitorio
+            logger.info("loved: fallo al resolver (%s) caso %s", type(error).__name__, opened.case_id)
+            return LovedOutcome(LovedOutcomeKind.TRANSIENT)
+
+        await self._update_breaker(queued, jitter)
+        return translate_queued(queued, opened.case_id)
+
+    async def _update_breaker(self, queued: QueuedOutcome, jitter: float) -> None:
+        if queued.rate_limited:
+            await self._budget_store.record_rate_limited(jitter)
+        elif queued.state in _SUCCESS_STATES:
+            await self._budget_store.record_success()
