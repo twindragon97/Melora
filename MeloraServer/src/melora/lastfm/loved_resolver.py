@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 from melora.catalog.normalization import NORMALIZER_VERSION
@@ -38,6 +39,12 @@ _SUCCESS_STATES = (
 )
 
 
+@dataclass(frozen=True, slots=True)
+class ResolveResult:
+    outcome: LovedOutcome
+    settled: bool
+
+
 class LovedResolver:
     def __init__(
         self,
@@ -60,11 +67,14 @@ class LovedResolver:
         self._artwork_store = artwork_store
         self._resolve_timeout_seconds = resolve_timeout_seconds
 
-    async def resolve(self, item: LovedItem, *, now: datetime, jitter: float) -> LovedOutcome:
-        """Resuelve un loved y asienta el resultado. `DatabaseUnavailableError` se propaga sin asentar."""
+    async def resolve(self, item: LovedItem, *, now: datetime, jitter: float) -> ResolveResult:
+        """Resuelve un loved y asienta el resultado. `DatabaseUnavailableError` se propaga sin asentar.
+
+        `settled` es lo que devolvió `LovedItemStore.settle`: False si el ítem ya no estaba como se leyó.
+        """
         outcome = await self._decide(item, now=now, jitter=jitter)
-        await self._item_store.settle(item, outcome, now=now, jitter=jitter)
-        return outcome
+        settled = await self._item_store.settle(item, outcome, now=now, jitter=jitter)
+        return ResolveResult(outcome=outcome, settled=settled)
 
     async def _decide(self, item: LovedItem, *, now: datetime, jitter: float) -> LovedOutcome:
         open_case = await self._case_store.find_open_case(item)

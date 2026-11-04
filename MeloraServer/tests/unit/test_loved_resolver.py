@@ -50,6 +50,7 @@ class Fakes:
     def __init__(self) -> None:
         self.calls: list[str] = []
         self.settled: list = []
+        self.settle_result = True
         self.hit: FreeHit | None = None
         self.open_case: OpenedCase | None = None
         self.opened: OpenedCase | None = OpenedCase(uuid.uuid4(), "queued", True)
@@ -72,7 +73,7 @@ class Fakes:
             async def settle(self, item, outcome, *, now, jitter):
                 fakes.calls.append("settle")
                 fakes.settled.append((item, outcome, now, jitter))
-                return True
+                return fakes.settle_result
 
         class FreeStages:
             async def find(self, item):
@@ -143,8 +144,17 @@ class Fakes:
 
 async def run(fakes: Fakes, item: LovedItem | None = None, *, timeout: float = 5.0):
     item = item or make_item()
-    outcome = await fakes.build(timeout).resolve(item, now=NOW, jitter=0.25)
-    return item, outcome
+    result = await fakes.build(timeout).resolve(item, now=NOW, jitter=0.25)
+    return item, result.outcome
+
+
+@pytest.mark.parametrize("settle_result", [True, False])
+async def test_result_settled_reflects_what_settle_returned(settle_result):
+    fakes = Fakes()
+    fakes.settle_result = settle_result
+    result = await fakes.build().resolve(make_item(), now=NOW, jitter=0.25)
+    assert result.settled is settle_result
+    assert result.outcome == fakes.settled[0][1]
 
 
 @pytest.mark.parametrize("via", ["r0", "r2"])
