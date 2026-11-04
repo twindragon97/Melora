@@ -127,7 +127,10 @@ def test_cleanup_lists_exactly_the_deletable_states_and_never_resolved() -> None
     assert count == 3
     assert "item.resolution_state IN ('pending_resolution', 'no_match', 'failed')" in sql
     assert "item.resolution_state = 'needs_pick'" in sql
-    assert "resolved'" not in sql.replace("pending_resolution'", "").replace("'pending_resolution", "")
+    # `resolved` solo se borra sin like aplicado; con `like_outcome` puesto no hay rama que lo alcance.
+    assert sql.count("'resolved'") == 1
+    assert "OR (item.resolution_state = 'resolved' AND item.like_outcome IS NULL))" in sql
+    assert "like_outcome IS NOT NULL" not in sql
     assert params["dismissed_state"] == "dismissed"
     assert params["expired_state"] == "expired"
     assert "resolution.state IN (:dismissed_state, :expired_state)" in sql
