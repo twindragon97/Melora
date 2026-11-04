@@ -613,6 +613,18 @@ _LIST_OWN_IMPORT_PICKS_SQL = text(
     "ORDER BY r.created_at, r.id"
 )
 
+# Picks de un `loved` de Last.fm (M22b S4e): expedientes sin pista que aún tienen su ítem en
+# `lastfm_loved_item` del propio usuario; el `EXISTS` deja fuera los huérfanos tras desvincular.
+_LIST_OWN_LOVED_PICKS_SQL = text(
+    "SELECT r.id AS resolution_id, r.target_title, r.target_artists, r.target_duration_s "
+    "FROM match_resolution r "
+    "WHERE r.requested_by_user_id = :user_id AND r.state = :pending "
+    "AND r.track_id IS NULL AND r.request_kind = :loved_kind "
+    "AND EXISTS (SELECT 1 FROM lastfm_loved_item li "
+    "            WHERE li.user_id = :user_id AND li.resolution_id = r.id) "
+    "ORDER BY r.created_at, r.id"
+)
+
 _MILLISECONDS_PER_SECOND = 1000
 
 
@@ -660,6 +672,23 @@ async def list_own_open_picks(
             display_snapshot=_import_display_snapshot(row),
         )
         for row in import_rows
+    )
+    loved_rows = await connection.execute(
+        _LIST_OWN_LOVED_PICKS_SQL,
+        {
+            "user_id": user_id,
+            "pending": ResolutionState.NEEDS_CHOICE.value,
+            "loved_kind": RequestKind.LOVED_SYNC.value,
+        },
+    )
+    picks.extend(
+        OpenPick(
+            track_id=None,
+            variant_key=None,
+            resolution_id=row.resolution_id,
+            display_snapshot=_import_display_snapshot(row),
+        )
+        for row in loved_rows
     )
     return picks
 
