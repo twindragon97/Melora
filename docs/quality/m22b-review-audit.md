@@ -220,3 +220,17 @@ abrirse y con `lastfm.loved_sync.changed`. El escritor no emite nada propio.
 | R40 | baja | `_SET_OUTCOME` mueve `track_id` a la viva y deja `resolution_id` en el expediente que la resolvió | Aceptado: el expediente es la procedencia |
 | R41 | baja | Unitarias sólo de parámetros; falta `loved_at=None` | **Corregir** la de `loved_at=None` y la de `FOR SHARE`; lo semántico va a integración |
 | — | condición | Con el rol worker el upsert falla (sin UPDATE en `lastfm_love_sent`) | **S7** (R33): el runner corre con `api` |
+
+### Correcciones R36/R37/R41 (`7880fae2`) y S5b (`927d1795`): re-revisión y re-auditoría PASS (2026-11-04)
+
+R36 cerrado: el vínculo `FOR SHARE` va antes que el ítem y se serializa con `unlink` y con el cambio de cuenta (los dos
+`FOR UPDATE`). No hay ningún camino que bloquee ítem → vínculo (grep en `src/`). S5b: la limpieza no alcanza ítems con
+`like_outcome`; con el escritor en curso, la recomprobación de Postgres conserva el like aplicado.
+
+| # | Sev. | Hallazgo | Decisión |
+|---|---|---|---|
+| R42 | baja | La rama nueva de S5b no tiene integración | **Integración de S5**: `resolved`+NULL sin señal se borra; con `imported` o con señal, se conserva |
+| R43 | baja | La unitaria del estado no `linked` usaba `"unlinked"`, que no existe | **Corregido**: `auth_error` (0044) |
+| R44 | info | Sin vínculo y sin ítem ahora da `ABORTED_UNLINKED` y no `NOT_APPLICABLE` | **S7**: no tratar distinto los dos resultados |
+| R45 / A21 | info | La purga por gracia toma el vínculo `FOR SHARE`, compatible con el del escritor: puede aplicar un like con una señal que se borra a la vez. Borrar la cuenta durante el escritor puede dar deadlock, que Postgres resuelve abortando una | Aceptado: sólo afecta al propio usuario, sin cruce de cuentas; mismo patrón que los demás escritores `FOR SHARE` |
+| A20 | info | `LovedLikeWriter` aún no se construye en `src/`; con el rol worker el upsert fallaría | **S7** (R33): engine app, con integración de permisos reales |

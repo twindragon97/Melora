@@ -165,7 +165,7 @@ async def test_link_not_in_linked_status_aborts():
         async def execute(self, statement, params):
             if statement is _LINK_STATUS:
                 self.executed.append((statement, params))
-                return FakeResult(("unlinked",))
+                return FakeResult(("auth_error",))  # el único estado real distinto de `linked` (0044)
             return await super().execute(statement, params)
 
     connection = OtherStatus(make_item())
