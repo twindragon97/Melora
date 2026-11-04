@@ -4699,6 +4699,21 @@ Tras M29 el owner elige **M23**. Inventario y preguntas en `docs/discovery/m23-m
 13. **Medir Last.fm antes de diseñar:** sí, con un script que ejecuta el owner, como en M22. Hecho:
     `docs/research/lastfm-official/mediciones-m23.md`.
 
+### D-314 · M22b: preguntas de producto (2026-11-04, decidida)
+
+El owner elige M22b (loved de Last.fm → Liked Songs de Melora) como siguiente milestone y responde a `docs/specifications/m22b-discovery.md`
+P1-P8, las ocho con la opción recomendada:
+
+1. **Loved que el servidor no tiene:** se identifica y entra en Liked Songs sin audio; si la coincidencia es dudosa, «Needs your pick». Confirma D-44.
+2. **Unlove en Last.fm:** sí quita el like en Melora, pero sólo los likes que vinieron de Last.fm y sólo tras dos pasadas completas seguidas
+   sin la canción o confirmación con `track.getInfo`. Acepta hasta ~14 días de retraso. Va en una segunda entrega.
+3. **Conflicto:** manda Melora. Un like quitado en Melora no se reimporta aunque siga loved, y se intenta el `unlove` en Last.fm.
+4. **Importación inicial:** todos los loved actuales, en segundo plano con progreso.
+5. **Fecha del like importado:** la del love en Last.fm.
+6. **Frecuencia:** los ritmos actuales de M23a (página 1 cada 6 h, completa cada 7 días) y un «Sync now» con límite en la tarjeta.
+7. **Qué se ve:** estado en la tarjeta de Last.fm; Liked Songs sin marca de origen.
+8. **Cupo de YouTube Music:** el tope común de 120/h con un suelo del 25 % para loved.
+
 ### D-313 · §42 aceptado sin prueba propia (2026-11-04, decidida)
 
 El owner acepta el arreglo de `docs/improvements.md` §42 (`07f042bc`, `0e916beb`) sobre la prueba del orquestador en el emulador, sin
