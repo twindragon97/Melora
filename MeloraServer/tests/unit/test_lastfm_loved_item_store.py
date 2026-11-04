@@ -12,6 +12,7 @@ from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 
 from melora.lastfm.loved_item_store import LovedItem, LovedItemStore
+from melora.lastfm.loved_outcome import LovedOutcome, LovedOutcomeKind
 from melora.personalization.ytm_budget_store import ResolutionClass
 
 _USER = uuid.UUID("22222222-2222-2222-2222-222222222222")
@@ -245,3 +246,185 @@ def test_has_reservable_binds_class_and_uses_the_same_eligibility() -> None:
         "AND (item.not_before IS NULL OR item.not_before <= now())"
     )
     assert eligibility in sql and eligibility in batch_sql
+
+
+# --- settle (S4b2) ---------------------------------------------------------------------------------------------
+
+_TRACK = uuid.UUID("33333333-3333-3333-3333-333333333333")
+_CASE = uuid.UUID("44444444-4444-4444-4444-444444444444")
+_NOW = datetime(2026, 11, 4, 12, 0, tzinfo=timezone.utc)
+_ITEM = LovedItem(_USER, "ak", "tk", "Artist", "Title", _LOVED_AT, 2, ResolutionClass.LOVED_BULK)
+_OWN_WHERE = (
+    "WHERE user_id = :user_id AND artist_key = :artist_key AND title_key = :title_key "
+    "AND resolution_state = 'pending_resolution'"
+)
+
+
+class _SettleResult:
+    def __init__(self, rowcount: int, scalar: object) -> None:
+        self.rowcount = rowcount
+        self._scalar = scalar
+
+    def scalar(self):
+        return self._scalar
+
+
+class _SettleConnection:
+    def __init__(self, executed: list[tuple[str, dict]], rowcount: int, failures: int | None) -> None:
+        self._executed = executed
+        self._rowcount = rowcount
+        self._failures = failures
+
+    async def execute(self, statement, params=None):
+        self._executed.append((str(statement), dict(params or {})))
+        return _SettleResult(self._rowcount, self._failures)
+
+
+class _SettleEngine(_Engine):
+    def __init__(self, rowcount: int = 1, failures: int | None = 0) -> None:
+        super().__init__()
+        self._rowcount = rowcount
+        self._failures = failures
+
+    @asynccontextmanager
+    async def begin(self):
+        yield _SettleConnection(self.executed, self._rowcount, self._failures)
+
+
+def _settle(outcome, *, rowcount: int = 1, failures: int | None = 0):
+    engine = _SettleEngine(rowcount, failures)
+    done = asyncio.run(
+        LovedItemStore(engine).settle(_ITEM, outcome, now=_NOW, jitter=0.0)  # type: ignore[arg-type]
+    )
+    return done, engine.executed
+
+
+def _kind(kind, **fields):
+    return LovedOutcome(kind, **fields)
+
+
+def test_settle_resolved_own_case_keeps_the_resolution_id() -> None:
+    outcome = _kind(LovedOutcomeKind.RESOLVED, track_id=_TRACK, resolution_id=_CASE, own_case=True)
+    done, executed = _settle(outcome)
+    assert done is True
+    sql, params = executed[0]
+    assert "SET resolution_state = 'resolved', track_id = :track_id, resolution_id = :resolution_id" in sql
+    assert params == {
+        "user_id": _USER, "artist_key": "ak", "title_key": "tk", "track_id": _TRACK, "resolution_id": _CASE
+    }
+
+
+def test_settle_resolved_not_own_case_writes_null_resolution_id() -> None:
+    outcome = _kind(LovedOutcomeKind.RESOLVED, track_id=_TRACK, resolution_id=_CASE, own_case=False)
+    _, executed = _settle(outcome)
+    assert executed[0][1]["resolution_id"] is None
+    assert executed[0][1]["track_id"] == _TRACK
+
+
+def test_settle_needs_pick_and_no_match_sql() -> None:
+    _, executed = _settle(_kind(LovedOutcomeKind.NEEDS_PICK, resolution_id=_CASE))
+    assert "SET resolution_state = 'needs_pick', resolution_id = :resolution_id" in executed[0][0]
+    assert executed[0][1]["resolution_id"] == _CASE
+    _, executed = _settle(_kind(LovedOutcomeKind.NO_MATCH))
+    assert "SET resolution_state = 'no_match'," in executed[0][0]
+    assert "resolution_id" not in executed[0][1]
+
+
+def test_settle_leaving_pending_clears_counter_and_wait_and_stamps_updated_at() -> None:
+    for outcome in (
+        _kind(LovedOutcomeKind.RESOLVED, track_id=_TRACK),
+        _kind(LovedOutcomeKind.NEEDS_PICK, resolution_id=_CASE),
+        _kind(LovedOutcomeKind.NO_MATCH),
+    ):
+        _, executed = _settle(outcome)
+        assert "transient_failures = 0, not_before = NULL, updated_at = now()" in executed[0][0]
+
+
+def test_settle_every_update_is_scoped_to_user_keys_and_pending_state() -> None:
+    outcomes = [
+        (_kind(LovedOutcomeKind.RESOLVED, track_id=_TRACK), 0),
+        (_kind(LovedOutcomeKind.NEEDS_PICK, resolution_id=_CASE), 0),
+        (_kind(LovedOutcomeKind.NO_MATCH), 0),
+        (_kind(LovedOutcomeKind.TRANSIENT), 0),
+        (_kind(LovedOutcomeKind.TRANSIENT), 4),
+        (_kind(LovedOutcomeKind.WAIT, until=_NOW), 0),
+    ]
+    for outcome, failures in outcomes:
+        _, executed = _settle(outcome, failures=failures)
+        item_statements = [(s, p) for s, p in executed if "lastfm_loved_item" in s]
+        assert item_statements
+        for sql, params in item_statements:
+            assert _OWN_WHERE in sql
+            assert (params["user_id"], params["artist_key"], params["title_key"]) == (_USER, "ak", "tk")
+
+
+def test_settle_transient_below_limit_counts_attempt_and_sets_backoff() -> None:
+    done, executed = _settle(_kind(LovedOutcomeKind.TRANSIENT), failures=1)
+    assert done is True
+    lock_sql, _ = executed[0]
+    assert lock_sql.endswith("FOR UPDATE") and "SELECT transient_failures" in lock_sql
+    sql, params = executed[1]
+    assert "SET transient_failures = :transient_failures, not_before = :not_before, updated_at = now()" in sql
+    assert "resolution_state =" not in sql.split(" WHERE ")[0]
+    assert params["transient_failures"] == 2
+    assert params["not_before"] > _NOW
+
+
+def test_settle_transient_at_limit_fails_the_item_and_stamps_updated_at() -> None:
+    done, executed = _settle(_kind(LovedOutcomeKind.TRANSIENT), failures=4)
+    assert done is True
+    sql, params = executed[1]
+    assert "SET resolution_state = 'failed', transient_failures = 0, not_before = NULL, updated_at = now()" in sql
+    assert "not_before" not in params and "transient_failures" not in params
+
+
+def test_settle_wait_with_date_only_sets_not_before() -> None:
+    until = datetime(2026, 11, 5, tzinfo=timezone.utc)
+    done, executed = _settle(_kind(LovedOutcomeKind.WAIT, until=until))
+    assert done is True
+    sql, params = executed[0]
+    assert "SET not_before = :not_before, updated_at = now() WHERE" in sql
+    assert params["not_before"] == until
+    # Sigue pendiente y no gastó nada: sin sello en la fila de sync.
+    assert len(executed) == 1
+
+
+def test_settle_outcomes_that_do_not_count_write_nothing() -> None:
+    for outcome in (
+        _kind(LovedOutcomeKind.RATE_LIMITED),
+        _kind(LovedOutcomeKind.NO_BUDGET),
+        _kind(LovedOutcomeKind.SPACING, wait_seconds=3.0),
+        _kind(LovedOutcomeKind.WAIT),
+    ):
+        done, executed = _settle(outcome)
+        assert done is False
+        assert executed == []
+
+
+def test_settle_stamps_last_resolution_only_for_the_four_deciding_kinds() -> None:
+    stamped = (
+        _kind(LovedOutcomeKind.RESOLVED, track_id=_TRACK),
+        _kind(LovedOutcomeKind.NEEDS_PICK, resolution_id=_CASE),
+        _kind(LovedOutcomeKind.NO_MATCH),
+        _kind(LovedOutcomeKind.TRANSIENT),
+    )
+    for outcome in stamped:
+        _, executed = _settle(outcome)
+        sql, params = executed[-1]
+        assert sql == (
+            "UPDATE lastfm_loved_sync SET last_resolution_at = now(), updated_at = now() WHERE user_id = :user_id"
+        )
+        assert params == {"user_id": _USER}
+    for outcome in (_kind(LovedOutcomeKind.WAIT, until=_NOW), _kind(LovedOutcomeKind.RATE_LIMITED)):
+        _, executed = _settle(outcome)
+        assert all("lastfm_loved_sync" not in sql for sql, _ in executed)
+
+
+def test_settle_does_not_stamp_sync_when_the_item_row_did_not_match() -> None:
+    for outcome in (_kind(LovedOutcomeKind.NO_MATCH), _kind(LovedOutcomeKind.NEEDS_PICK, resolution_id=_CASE)):
+        done, executed = _settle(outcome, rowcount=0)
+        assert done is False
+        assert len(executed) == 1
+    done, executed = _settle(_kind(LovedOutcomeKind.TRANSIENT), failures=None)
+    assert done is False
+    assert len(executed) == 1  # solo el SELECT ... FOR UPDATE: el ítem ya no está pendiente

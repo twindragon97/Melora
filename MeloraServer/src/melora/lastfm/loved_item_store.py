@@ -14,6 +14,7 @@ from uuid import UUID
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from melora.lastfm.loved_outcome import LovedOutcome, LovedOutcomeKind, next_after_transient
 from melora.matching.models import ResolutionState
 from melora.personalization.ytm_budget_store import ResolutionClass
 
@@ -86,6 +87,45 @@ _HAS_RESERVABLE = text(
     f"AND {_ELIGIBLE})"
 )
 
+# S4b2: transiciones del ítem (spec m22b-s4-resolution §5). Toda escritura recomprueba el estado y filtra por el
+# `user_id` del propio ítem: si otro turno ya lo sacó de `pending_resolution`, no se pisa.
+_OWN_PENDING_ITEM = (
+    "WHERE user_id = :user_id AND artist_key = :artist_key AND title_key = :title_key "
+    "AND resolution_state = 'pending_resolution'"
+)
+# Al salir de `pending_resolution` se limpian el contador y la espera (spec §3.1).
+_LEAVE_PENDING = "transient_failures = 0, not_before = NULL, updated_at = now()"
+_SETTLE_RESOLVED = text(
+    "UPDATE lastfm_loved_item SET resolution_state = 'resolved', track_id = :track_id, "
+    f"resolution_id = :resolution_id, {_LEAVE_PENDING} {_OWN_PENDING_ITEM}"
+)
+_SETTLE_NEEDS_PICK = text(
+    "UPDATE lastfm_loved_item SET resolution_state = 'needs_pick', resolution_id = :resolution_id, "
+    f"{_LEAVE_PENDING} {_OWN_PENDING_ITEM}"
+)
+_SETTLE_NO_MATCH = text(
+    f"UPDATE lastfm_loved_item SET resolution_state = 'no_match', {_LEAVE_PENDING} {_OWN_PENDING_ITEM}"
+)
+# Bloquea la fila para leer el contador: dos `settle` del mismo ítem no pueden contar el mismo fallo dos veces.
+_LOCK_TRANSIENT_FAILURES = text(
+    f"SELECT transient_failures FROM lastfm_loved_item {_OWN_PENDING_ITEM} FOR UPDATE"
+)
+# `failed` fija `updated_at`: el reintento semanal compara `last_success_at > item.updated_at`.
+_SETTLE_FAILED = text(
+    f"UPDATE lastfm_loved_item SET resolution_state = 'failed', {_LEAVE_PENDING} {_OWN_PENDING_ITEM}"
+)
+_SETTLE_TRANSIENT_RETRY = text(
+    "UPDATE lastfm_loved_item SET transient_failures = :transient_failures, not_before = :not_before, "
+    f"updated_at = now() {_OWN_PENDING_ITEM}"
+)
+_NO_WRITE_KINDS = frozenset({LovedOutcomeKind.RATE_LIMITED, LovedOutcomeKind.NO_BUDGET, LovedOutcomeKind.SPACING})
+_SETTLE_WAIT_UNTIL = text(
+    f"UPDATE lastfm_loved_item SET not_before = :not_before, updated_at = now() {_OWN_PENDING_ITEM}"
+)
+_MARK_RESOLUTION_ATTEMPT = text(
+    "UPDATE lastfm_loved_sync SET last_resolution_at = now(), updated_at = now() WHERE user_id = :user_id"
+)
+
 
 @dataclass(frozen=True)
 class LovedItem:
@@ -142,6 +182,47 @@ class LovedItemStore:
                 },
             )
             return result.rowcount
+
+    async def settle(self, item: LovedItem, outcome: LovedOutcome, *, now: datetime, jitter: float) -> bool:
+        """Aplica la salida del resolvedor al ítem en una transacción; devuelve si la fila se actualizó.
+
+        Las salidas que no cuentan intento (RATE_LIMITED, NO_BUDGET, SPACING, WAIT sin fecha) no escriben nada.
+        `now` y `jitter` solo sirven al cálculo del backoff; los sellos `updated_at` son `now()` de la base.
+        """
+        kind = outcome.kind
+        if kind in _NO_WRITE_KINDS or (kind is LovedOutcomeKind.WAIT and outcome.until is None):
+            return False
+        key = {"user_id": item.user_id, "artist_key": item.artist_key, "title_key": item.title_key}
+        async with self._engine.begin() as connection:
+            if kind is LovedOutcomeKind.WAIT:
+                result = await connection.execute(_SETTLE_WAIT_UNTIL, {**key, "not_before": outcome.until})
+                return result.rowcount > 0
+            if kind is LovedOutcomeKind.RESOLVED:
+                resolution_id = outcome.resolution_id if outcome.own_case else None
+                statement, params = _SETTLE_RESOLVED, {
+                    **key,
+                    "track_id": outcome.track_id,
+                    "resolution_id": resolution_id,
+                }
+            elif kind is LovedOutcomeKind.NEEDS_PICK:
+                statement, params = _SETTLE_NEEDS_PICK, {**key, "resolution_id": outcome.resolution_id}
+            elif kind is LovedOutcomeKind.NO_MATCH:
+                statement, params = _SETTLE_NO_MATCH, key
+            else:
+                current = (await connection.execute(_LOCK_TRANSIENT_FAILURES, key)).scalar()
+                if current is None:
+                    return False
+                step = next_after_transient(current, now=now, jitter=jitter)
+                if step.failed:
+                    statement, params = _SETTLE_FAILED, key
+                else:
+                    statement = _SETTLE_TRANSIENT_RETRY
+                    params = {**key, "transient_failures": step.transient_failures, "not_before": step.not_before}
+            result = await connection.execute(statement, params)
+            if result.rowcount == 0:
+                return False
+            await connection.execute(_MARK_RESOLUTION_ATTEMPT, {"user_id": item.user_id})
+            return True
 
     async def users_to_sync(self) -> list[UUID]:
         """Usuarios con instantánea de loved o con fila de sync (incluye a quien ya desmarcó todo)."""
