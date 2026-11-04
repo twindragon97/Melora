@@ -287,12 +287,15 @@ asume el listener (`realtime/listener.py:764-765`).
 
 ---
 
-## 7. (e) Preguntas abiertas para el owner (sólo visibles)
+## 7. (e) Preguntas al owner: respondidas (2026-11-04)
 
-1. **Latencia del pick.** Al elegir en «Needs your pick», la pista entra en Liked Songs en el **siguiente turno**
-   del runner (pasos 3a + 3c): ≤ 30 s más lo que dure el turno en curso (hasta ~2 min si está resolviendo una
-   importación). En Spotify una acción así se ve al instante. ¿Vale esa espera, o la ruta de elegir debe dar el like
-   en el momento (sería una pieza más, fuera de S7)?
-2. **Latencia de una Alta.** Un loved que se resuelve en el paso 6 recibe su like en el turno siguiente (≤ 30 s +
-   turno), porque el escritor actúa en el paso 3 (decisión ya tomada). Sólo se pregunta si al owner le importa durante
-   la importación inicial; si no, no hay nada que decidir.
+1. **Latencia del pick → D-319: al instante.** Elegir en «Needs your pick» un expediente `loved_sync` da el like en
+   la misma petición, como Spotify. Pieza nueva **S7-c**, fuera del runner: tras confirmar la elección (la ruta de
+   elegir de M20, `matching/service.py` `choose`), si el expediente es `request_kind='loved_sync'`, se llama a
+   `LovedItemStore.settle_resolved_picks(user_id)` y a `LovedLikeWriter.apply_like` para los ítems de ese expediente,
+   **después** del commit de la elección y con el engine app. Sigue sin `enqueue_love` (DM-5: el escritor es el del
+   store, no el `put_like` de la ruta de likes). Si falla, el runner lo recoge en su paso 3 (red de seguridad). Emite
+   el aviso de §6.
+2. **Latencia de una Alta: decisión del orquestador.** En la fase B, tras `settle` con `RESOLVED`, el runner llama al
+   escritor para ese ítem en el acto (no espera al turno siguiente). El paso 3 sigue barriendo lo que quede. Se añade
+   a S7-2.

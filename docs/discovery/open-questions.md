@@ -4699,6 +4699,14 @@ Tras M29 el owner elige **M23**. Inventario y preguntas en `docs/discovery/m23-m
 13. **Medir Last.fm antes de diseñar:** sí, con un script que ejecuta el owner, como en M22. Hecho:
     `docs/research/lastfm-official/mediciones-m23.md`.
 
+### D-319 · M22b S7: elegir un pick de loved lo pone en Liked al instante (2026-11-04, decidida)
+
+Diseño de S7 (`m22b-s7-runner.md` §7): con el runner, una canción elegida en «Needs your pick» entraba en Liked en la
+siguiente vuelta (30 s, hasta ~2 min con una importación en curso). El owner elige la recomendada: **al instante**,
+como en Spotify. La acción de elegir aplica el like en la misma petición, con el escritor del store (sin `track.love` a
+Last.fm), y el runner queda como red de seguridad. Pieza S7-c. Decisión del orquestador, sin preguntar: un Alta resuelta
+por el runner recibe el like en la misma vuelta.
+
 ### D-318 · M22b S5: Liked Songs en vivo durante la importación de loved (2026-11-04, decidida)
 
 DM-5 decía «el aviso de tiempo real que ya emite la ruta de likes (a verificar en S5)». Verificado: **no existe**. Ni
