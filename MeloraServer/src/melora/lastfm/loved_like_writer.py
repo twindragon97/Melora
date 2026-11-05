@@ -25,6 +25,12 @@ class LikeWriteResult(enum.Enum):
     ABORTED_UNLINKED = "aborted_unlinked"
 
 
+#: Resultados que cambian la tarjeta de loved del usuario (R44); NOT_APPLICABLE y ABORTED_UNLINKED no.
+RESULTS_THAT_CHANGE_CARD = frozenset(
+    {LikeWriteResult.IMPORTED, LikeWriteResult.ALREADY_LIKED, LikeWriteResult.ABORTED_SIGNAL_GONE}
+)
+
+
 _LOCK_ITEM = text(
     "SELECT track_id, artist_name, title, loved_at FROM lastfm_loved_item "
     "WHERE user_id = :user_id AND artist_key = :artist_key AND title_key = :title_key "

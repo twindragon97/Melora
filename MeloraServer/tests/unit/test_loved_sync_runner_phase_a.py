@@ -7,6 +7,7 @@ import uuid
 from datetime import UTC, datetime
 
 import pytest
+from sqlalchemy.exc import OperationalError
 
 from melora.lastfm.loved_like_writer import LikeWriteResult
 from melora.lastfm.loved_sync_runner import LovedSyncRunner, LovedSyncRunnerSettings, LovedTurnResult
@@ -256,6 +257,28 @@ async def test_database_unavailable_cuts_and_skips_phase_b():
     assert [user for _, user in store.calls] == [first]
     assert notified == []
     assert result.errors == 1
+
+
+async def test_raw_operational_error_in_a_step_cuts_and_skips_phase_b():
+    first, second = uuid.uuid4(), uuid.uuid4()
+    store = FakeStore([first, second], fail={("seed_user", first): OperationalError("s", {}, Exception())})
+    runner, notified = build(store)
+
+    proceed, result = await run(runner)
+
+    assert proceed is False
+    assert [user for _, user in store.calls] == [first]
+    assert notified == []
+    assert result.errors == 1
+
+
+async def test_raw_operational_error_listing_users_skips_phase_b():
+    store = FakeStore([], fail={"users_to_sync": OperationalError("s", {}, Exception())})
+    runner, _ = build(store)
+
+    proceed, _ = await run(runner)
+
+    assert proceed is False
 
 
 async def test_database_unavailable_listing_users_skips_phase_b():

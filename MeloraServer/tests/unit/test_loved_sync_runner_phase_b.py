@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from sqlalchemy.exc import InterfaceError, OperationalError
 
 from melora.lastfm.loved_like_writer import LikeWriteResult
 from melora.lastfm.loved_outcome import LovedOutcome, LovedOutcomeKind
@@ -358,7 +359,7 @@ async def test_like_writer_failure_counts_error_and_does_not_halt(caplog):
     assert "Artista Secreto" not in caplog.text
 
 
-async def test_notifies_once_per_user_at_the_end_never_for_wait_or_unsettled():
+async def test_notifies_per_changed_item_never_for_wait_or_unsettled():
     a1, a2, w, ns = Item("a1"), Item("a2"), Item("w", user_id="u2"), Item("ns", user_id="u3")
     notified = []
 
@@ -373,15 +374,29 @@ async def test_notifies_once_per_user_at_the_end_never_for_wait_or_unsettled():
     )
     result = LovedTurnResult()
     await run_phase_b(runner, result)
-    assert notified == ["u1"]
-    assert result.notified_users == 1
+    assert notified == ["u1", "u1"]
+    assert result.notified_users == 2
 
     runner, _, _, _ = build([ns], {ns: [K.NO_MATCH]}, settled=False, notify=notify)
     await run_phase_b(runner, LovedTurnResult())
-    assert notified == ["u1"]
+    assert notified == ["u1", "u1"]
 
 
-async def test_notify_is_not_called_inside_the_loop():
+async def test_one_item_that_settles_and_likes_notifies_its_user_once():
+    a = Item("a", user_id="u7")
+    notified = []
+
+    async def notify(user_id):
+        notified.append(user_id)
+
+    runner, _, _, _ = build(
+        [a], {a: [K.RESOLVED]}, settled=True, like_writer=FakeLikeWriter([LikeWriteResult.IMPORTED]), notify=notify
+    )
+    await run_phase_b(runner, LovedTurnResult())
+    assert notified == ["u7"]
+
+
+async def test_notify_of_a_settled_item_goes_out_before_resolving_the_next_one():
     a, b = Item("a"), Item("b")
     order = []
 
@@ -397,7 +412,50 @@ async def test_notify_is_not_called_inside_the_loop():
 
     resolver.resolve = spy
     await run_phase_b(runner, LovedTurnResult())
-    assert order == ["resolve", "resolve", "notify"]
+    assert order == ["resolve", "notify", "resolve", "notify"]
+
+
+async def test_safety_net_that_settles_counts_transient():
+    a, b = Item("a"), Item("b", user_id="u2")
+    runner, _, _, _ = build([a, b], {a: [RuntimeError()], b: [RuntimeError()]}, notify=_noop_notify)
+    result = LovedTurnResult()
+    await run_phase_b(runner, result)
+    assert result.transient == 2
+
+    runner, _, _, _ = build([a], {a: [RuntimeError()]}, settle_result=False, notify=_noop_notify)
+    result = LovedTurnResult()
+    await run_phase_b(runner, result)
+    assert result.transient == 0
+
+
+@pytest.mark.parametrize("error", [OperationalError("s", {}, Exception()), InterfaceError("s", {}, Exception()), OSError("x")])
+async def test_raw_database_errors_in_resolve_count_error_and_halt(error):
+    runner, store, resolver, _ = build(["a", "b"], {"a": [error], "b": [K.RESOLVED]})
+    result = LovedTurnResult()
+    await run_phase_b(runner, result)
+    assert result.errors == 1
+    assert len(resolver.calls) == 1
+    assert store.settled == []
+
+
+async def test_raw_database_error_in_next_batch_counts_error():
+    runner, _, resolver, _ = build(["a"], {}, store_error=OperationalError("s", {}, Exception()))
+    result = LovedTurnResult()
+    await run_phase_b(runner, result)
+    assert result.errors == 1
+    assert resolver.calls == []
+
+
+async def test_raw_database_error_in_immediate_like_halts_the_phase():
+    a, b = Item("a"), Item("b")
+    writer = FakeLikeWriter(error=OperationalError("s", {}, Exception()))
+    runner, _, resolver, _ = build(
+        [a, b], {a: [K.RESOLVED], b: [K.RESOLVED]}, settled=True, like_writer=writer, notify=_noop_notify
+    )
+    result = LovedTurnResult()
+    await run_phase_b(runner, result)
+    assert result.errors == 1
+    assert len(resolver.calls) == 1
 
 
 async def test_notify_failure_is_logged_and_does_not_count(caplog):

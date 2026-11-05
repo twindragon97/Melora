@@ -213,3 +213,13 @@ async def test_every_write_carries_the_item_user_id():
     assert all(p["user_id"] == USER for _, p in connection.executed)
     for statement in _WRITES:
         assert ":user_id" in statement.text
+
+
+def test_only_imported_already_liked_and_signal_gone_change_the_card():
+    from melora.lastfm.loved_like_writer import RESULTS_THAT_CHANGE_CARD, LikeWriteResult
+
+    assert RESULTS_THAT_CHANGE_CARD == {
+        LikeWriteResult.IMPORTED,
+        LikeWriteResult.ALREADY_LIKED,
+        LikeWriteResult.ABORTED_SIGNAL_GONE,
+    }

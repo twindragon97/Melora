@@ -19,11 +19,12 @@ from dataclasses import dataclass
 from datetime import datetime
 
 from sqlalchemy import text
+from sqlalchemy.exc import InterfaceError, OperationalError
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from melora.data.advisory_lock import try_hold_loved_sync_runner_lock
-from melora.lastfm.loved_item_store import LovedItemStore
-from melora.lastfm.loved_like_writer import LikeWriteResult, LovedLikeWriter
+from melora.lastfm.loved_item_store import LovedItem, LovedItemStore
+from melora.lastfm.loved_like_writer import RESULTS_THAT_CHANGE_CARD, LikeWriteResult, LovedLikeWriter
 from melora.lastfm.loved_outcome import LovedOutcome, LovedOutcomeKind
 from melora.lastfm.loved_resolver import LovedResolver
 from melora.platform.errors import DatabaseUnavailableError
@@ -34,6 +35,10 @@ logger = logging.getLogger(__name__)
 MAX_SPACING_SLEEP_SECONDS = 5
 
 _DATABASE_NOW_SQL = text("SELECT now()")
+
+#: «Base caída». Los stores y el escritor no traducen los errores del driver a `DatabaseUnavailableError`,
+#: así que se tratan también las excepciones crudas de conexión (mismo criterio que la ruta de likes).
+_DATABASE_DOWN = (DatabaseUnavailableError, OperationalError, InterfaceError, OSError)
 
 
 @dataclass(frozen=True, slots=True)
@@ -161,7 +166,7 @@ class LovedSyncRunner:
         """Pasos 1-5 para todos los usuarios; devuelve False si hay que saltarse la fase B."""
         try:
             user_ids = await self._item_store.users_to_sync()
-        except DatabaseUnavailableError:
+        except _DATABASE_DOWN:
             logger.warning("Sin base de datos al listar usuarios de loved; se salta el turno.")
             return False
         for user_id in user_ids:
@@ -169,7 +174,7 @@ class LovedSyncRunner:
             progress = _UserProgress()
             try:
                 await self._sync_user(user_id, seeded_before, result, progress)
-            except DatabaseUnavailableError:
+            except _DATABASE_DOWN:
                 result.errors += 1
                 logger.warning("Sin base de datos en la fase A de loved; se salta la fase B.")
                 return False
@@ -224,15 +229,13 @@ class LovedSyncRunner:
         """Cuenta el resultado del escritor; devuelve si cambia la tarjeta (R44)."""
         if outcome is LikeWriteResult.IMPORTED:
             result.likes_imported += 1
-            return True
-        if outcome is LikeWriteResult.ALREADY_LIKED:
+        elif outcome is LikeWriteResult.ALREADY_LIKED:
             result.likes_already += 1
-            return True
-        if outcome is LikeWriteResult.ABORTED_SIGNAL_GONE:
+        elif outcome is LikeWriteResult.ABORTED_SIGNAL_GONE:
             result.likes_signal_gone += 1
-            return True
-        result.likes_not_applicable += 1
-        return False
+        else:
+            result.likes_not_applicable += 1
+        return outcome in RESULTS_THAT_CHANGE_CARD
 
     async def _notify_if_changed(self, user_id: uuid.UUID, changed: bool, result: LovedTurnResult) -> None:
         if not changed:
@@ -255,7 +258,7 @@ class LovedSyncRunner:
         started = self._monotonic()
         try:
             batch = await self._item_store.next_batch(settings.resolutions_per_turn)
-        except DatabaseUnavailableError:
+        except _DATABASE_DOWN:
             result.errors += 1
             logger.warning("Sin base de datos al elegir el lote de loved; se corta la fase B.")
             return
@@ -263,13 +266,19 @@ class LovedSyncRunner:
         try:
             await self._resolve_batch(batch, started, result, changed_users, db_now)
         finally:
-            # Lo ya escrito está confirmado aunque la fase se corte: se avisa una vez por usuario.
-            for user_id in changed_users:
-                await self._notify_if_changed(user_id, True, result)
+            # Barrido de lo que quede sin avisar (p. ej. al cortar a mitad de un ítem): ya está confirmado.
+            await self._notify_pending(changed_users, result)
+
+    async def _notify_pending(self, changed_users: set[uuid.UUID], result: LovedTurnResult) -> None:
+        """Avisa a los usuarios pendientes y los vacía, para que un ítem no se avise dos veces (R73)."""
+        pending = list(changed_users)
+        changed_users.clear()
+        for user_id in pending:
+            await self._notify_if_changed(user_id, True, result)
 
     async def _resolve_batch(
         self,
-        batch,
+        batch: list[LovedItem],
         started: float,
         result: LovedTurnResult,
         changed_users: set[uuid.UUID],
@@ -281,21 +290,27 @@ class LovedSyncRunner:
                 return
             try:
                 keep_going = await self._resolve_item(item, result, changed_users, db_now)
-            except DatabaseUnavailableError:
+            except _DATABASE_DOWN:
                 result.errors += 1
                 logger.warning("Sin base de datos en la fase B de loved; se corta.")
                 return
             except Exception as error:
                 result.errors += 1
                 logger.warning("Falló la resolución de un loved: %s", type(error).__name__)
-                if not await self._settle_transient_safety_net(item, changed_users, db_now):
+                if not await self._settle_transient_safety_net(item, result, changed_users, db_now):
                     return
-                continue
+                keep_going = True
+            # El aviso sale en cuanto el ítem cambia la tarjeta, no al final de la fase (R73).
+            await self._notify_pending(changed_users, result)
             if not keep_going:
                 return
 
     async def _settle_transient_safety_net(
-        self, item, changed_users: set[uuid.UUID], db_now: Callable[[], Awaitable[datetime]]
+        self,
+        item: LovedItem,
+        result: LovedTurnResult,
+        changed_users: set[uuid.UUID],
+        db_now: Callable[[], Awaitable[datetime]],
     ) -> bool:
         """Red F1: anota TRANSIENT para que el ítem no se repita sin fin; False si ni eso se pudo."""
         try:
@@ -307,12 +322,13 @@ class LovedSyncRunner:
             logger.warning("Falló la red de seguridad de loved; se corta la fase B: %s", type(error).__name__)
             return False
         if settled:
+            result.transient += 1
             changed_users.add(item.user_id)
         return True
 
     async def _resolve_item(
         self,
-        item,
+        item: LovedItem,
         result: LovedTurnResult,
         changed_users: set[uuid.UUID],
         db_now: Callable[[], Awaitable[datetime]],
@@ -343,10 +359,13 @@ class LovedSyncRunner:
             return True
         return True
 
-    async def _apply_immediate_like(self, item, result: LovedTurnResult, changed_users: set[uuid.UUID]) -> None:
+    async def _apply_immediate_like(
+        self, item: LovedItem, result: LovedTurnResult, changed_users: set[uuid.UUID]
+    ) -> None:
         try:
             outcome = await self._like_writer.apply_like(item.user_id, item.artist_key, item.title_key)
-        except DatabaseUnavailableError:
+        except _DATABASE_DOWN:
+            # Sin esto la captura genérica de abajo lo tomaría por un fallo del like y no cortaría la fase B.
             raise
         except Exception as error:
             # El paso 3c del turno siguiente reintenta el like de un ítem resuelto sin like.
