@@ -83,7 +83,7 @@ def names_by_key(snapshot: GenerationSnapshot) -> dict[TrackKey, tuple[str, str]
     Primero los nombres de las señales del usuario (las conocidas) y encima los de la caché de Last.fm, que mandan
     cuando existen. Sin nombre de artista no hay entrada.
     """
-    names: dict[TrackKey, tuple[str, str]] = dict(snapshot.signal_names)
+    names: dict[TrackKey, tuple[str, str]] = {**snapshot.tag_track_names, **snapshot.signal_names}
     for artist_key, tracks in snapshot.top_tracks.items():
         artist_name = snapshot.artist_names.get(artist_key)
         if not artist_name:
@@ -137,6 +137,8 @@ def plan_for(
         recent_artists=snapshot.recent_artists,
         published_tracks=snapshot.published_tracks,
         excluded=excluded,
+        artist_tags=snapshot.artist_tags,
+        tag_tracks=snapshot.tag_tracks,
     )
 
 

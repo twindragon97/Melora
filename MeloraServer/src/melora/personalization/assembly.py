@@ -35,6 +35,8 @@ DEEP_CUTS_MAX_TRACKS_PER_ARTIST = 2
 #: Artist mix (m23c §4.2): 10 la semilla (40 % de 25) y 2 cada similar.
 ARTIST_SEED_MAX_TRACKS = 10
 ARTIST_SIMILAR_MAX_TRACKS = 2
+#: Genre mix (m23c §4.3): 2 por artista.
+GENRE_MAX_TRACKS_PER_ARTIST = 2
 DEFAULT_MAX_SHARED = 1
 
 

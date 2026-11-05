@@ -29,8 +29,18 @@ from melora.personalization.daily import select_daily
 from melora.personalization.daily_groups import SimilarGraph, group_seeds
 from melora.personalization.deep_cuts import TopTrack, select_deep_cuts
 from melora.personalization.discovery import select_discovery
+from melora.personalization.genre_mix import (
+    GENRE_MAX_TRACK_OVERLAP,
+    GENRE_MIX_MAX,
+    GENRE_MIX_MAX_LIMIT,
+    GenreCandidate,
+    select_genre_mix,
+    select_genre_tags,
+    track_overlap,
+)
 from melora.personalization.mix_models import MixKind, MixOrigin, MixPresentation, MixSeedKind
 from melora.personalization.profile import Profile, Seed, TrackKey
+from melora.personalization.tag_fill import ArtistTag, TagTrack
 
 DAILY = "daily"
 DISCOVERY = "discovery"
@@ -128,6 +138,16 @@ class PlannedMix:
     fill_candidates: tuple[TrackKey, ...] = ()
     #: Título, orden y semilla que escribe el publicador. Obligatoria en los mixes con semilla; `None` en los antiguos.
     presentation: MixPresentation | None = None
+    #: Sólo en Genre: las etiquetas de Last.fm del género, de las que `wanted_tags` pide `tag.getTopTracks`.
+    tag_keys: tuple[str, ...] = ()
+
+
+def genre_presentation(candidate: GenreCandidate, display_order: int) -> MixPresentation:
+    """«<Género> Mix»; la semilla es la clave canónica del género (va en el ref) y su nombre, el visible."""
+    return MixPresentation(
+        title=f"{candidate.name} Mix", display_order=display_order, seed_kind=MixSeedKind.TAG.value,
+        seed_name=candidate.name,
+    )
 
 
 def artist_presentation(seed: Seed, display_order: int) -> MixPresentation:
@@ -151,6 +171,9 @@ def plan_batch(
     excluded: Collection[TrackKey] = frozenset(),
     cross_family_max_shared: int = CROSS_FAMILY_MAX_SHARED,
     artist_mix_max: int = ARTIST_MIX_MAX,
+    artist_tags: Mapping[str, Sequence[ArtistTag]] | None = None,
+    tag_tracks: Mapping[str, Sequence[TagTrack]] | None = None,
+    genre_mix_max: int = GENRE_MIX_MAX,
 ) -> tuple[PlannedMix, ...]:
     groups = group_seeds(profile.seeds, similar)
     refs: list[MixRef] = [(DAILY, group.slot) for group in groups]
@@ -162,6 +185,16 @@ def plan_batch(
         for order, seed in enumerate(select_artist_seeds(profile, similar, artist_mix_max=artist_mix_max))
     }
     refs += list(artist_seeds)
+    # Genre va detrás de Artist y no consume semillas de artista (§4.1). Entran en el plan todas las etiquetas que
+    # pasan el filtro por semillas, en orden de puntuación; el tope y el solape de pistas se aplican al montar.
+    genre_candidates = {
+        seeded_ref(MixKind.GENRE.value, MixOrigin.SYSTEM.value, candidate.genre_key): candidate
+        for candidate in select_genre_tags(profile, artist_tags or {})
+    }
+    tag_tracks = tag_tracks or {}
+    genre_limit = min(max(genre_mix_max, 0), GENRE_MIX_MAX_LIMIT)
+    genre_raw: list[tuple[TrackKey, ...]] = []
+    refs += list(genre_candidates)
     groups_by_slot = {group.slot: group for group in groups}
     daily_top_tracks = {
         artist: [(track.title_key, track.rank) for track in tracks]
@@ -176,6 +209,7 @@ def plan_batch(
         kind, slot = ref[0], ref[1]
         group_seed_keys: tuple[str, ...] = ()
         presentation: MixPresentation | None = None
+        tag_keys: tuple[str, ...] = ()
         if kind == DAILY:
             group = groups_by_slot[slot]
             group_seed_keys = group.seed_keys
@@ -205,9 +239,24 @@ def plan_batch(
                 recent_tracks=recent, shared_with_other_mixes=shared, max_shared=BATCH_MAX_SHARED,
                 target=candidate_target, excluded=excluded,
             )
+        elif kind == MixKind.GENRE.value:
+            if len(genre_raw) >= genre_limit:
+                continue
+            genre = genre_candidates[ref]
+            raw = select_genre_mix(
+                profile, genre, tag_tracks, recent_tracks=recent, target=candidate_target, excluded=excluded
+            )
+            # Solape de pistas (§4.3): el de menos puntuación cede su sitio a la siguiente etiqueta. Se compara el
+            # material entero, antes del tope de 1 pista común de la familia, que si no lo dejaría siempre en cero.
+            if not raw or any(track_overlap(raw, earlier) >= GENRE_MAX_TRACK_OVERLAP for earlier in genre_raw):
+                continue
+            genre_raw.append(raw)
+            presentation = genre_presentation(genre, len(genre_raw) - 1)
+            tag_keys = genre.tag_keys
+            candidates = limit_cross_family_overlap(raw, shared, BATCH_MAX_SHARED)
         else:
             raise ValueError(f"plan_batch no sabe planificar un mix de tipo {kind!r}")
         candidates = limit_cross_family_overlap(candidates, other_family, cross_family_max_shared)
         assigned[ref] = candidates
-        planned.append(PlannedMix(ref, candidates, group_seed_keys, presentation=presentation))
+        planned.append(PlannedMix(ref, candidates, group_seed_keys, presentation=presentation, tag_keys=tag_keys))
     return tuple(planned)

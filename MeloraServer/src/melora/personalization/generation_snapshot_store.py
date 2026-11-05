@@ -31,9 +31,11 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 from melora.personalization.batch_plan import DISCOVERY, MixRef, seeded_ref
 from melora.personalization.deep_cuts import TopTrack
 from melora.personalization.discovery import discovery_excluded_artists, discovery_pool
+from melora.personalization.genre_mix import select_genre_tags
 from melora.personalization.profile import Profile, TrackKey
 from melora.personalization.profile_store import read_artist_signals
 from melora.personalization.scoring import SimilarGraph
+from melora.personalization.tag_fill import ArtistTag, TagTrack
 from melora.personalization.turn_queue import MixProgress
 
 _SELECT_SIMILAR = text(
@@ -57,6 +59,14 @@ _SELECT_SIGNAL_NAMES = text(
     "FROM personalization_signal WHERE user_id = :user_id "
     "AND kind IN ('top_track', 'loved', 'recent_track') AND title IS NOT NULL "
     "ORDER BY artist_key, title_key, kind, period"
+)
+_SELECT_ARTIST_TAGS = text(
+    "SELECT artist_key, tag_key, tag_name, weight FROM lastfm_artist_tag "
+    "WHERE artist_key = ANY(CAST(:keys AS text[])) ORDER BY artist_key, weight DESC, tag_key"
+)
+_SELECT_TAG_TRACKS = text(
+    "SELECT tag_key, artist_key, title_key, artist_name, title, rank FROM lastfm_tag_top_track "
+    "WHERE tag_key = ANY(CAST(:keys AS text[])) ORDER BY tag_key, rank"
 )
 _SELECT_MIXES = text(
     "SELECT id, kind, slot, origin, seed_key, current_generation, is_filling, next_due_at "
@@ -95,6 +105,11 @@ class GenerationSnapshot:
     #: `(artist_key, nombre)` del pool de Discovery, en el orden de `discovery_pool`: lo que el bucle de señales
     #: necesita para pedir sus `top_tracks`. Un artista sin nombre en `lastfm_similar_artist` no figura.
     discovery_pool: tuple[tuple[str, str], ...] = ()
+    #: Etiquetas de las semillas (`artist.getTopTags`), para el Genre mix (m23c §4.3).
+    artist_tags: dict[str, tuple[ArtistTag, ...]] = field(default_factory=dict)
+    #: `tag.getTopTracks` en caché de las etiquetas de los géneros candidatos, y los nombres para buscarlas.
+    tag_tracks: dict[str, tuple[TagTrack, ...]] = field(default_factory=dict)
+    tag_track_names: dict[TrackKey, tuple[str, str]] = field(default_factory=dict)
 
 
 class PostgresGenerationSnapshotStore:
@@ -125,6 +140,9 @@ class PostgresGenerationSnapshotStore:
             signal_names = await _read_signal_names(connection, user_id)
             published, recent = await _read_mix_tracks(connection, user_id)
             progress = await _read_progress(connection, user_id)
+            artist_tags = await _read_artist_tags(connection, seed_keys)
+            genre_tag_keys = sorted({key for genre in select_genre_tags(profile, artist_tags) for key in genre.tag_keys})
+            tag_tracks, tag_track_names = await _read_tag_tracks(connection, genre_tag_keys)
         return GenerationSnapshot(
             similar=similar,
             top_tracks=top_tracks,
@@ -136,7 +154,32 @@ class PostgresGenerationSnapshotStore:
             artist_names=artist_names,
             signal_names=signal_names,
             discovery_pool=tuple((key, pool_names[key]) for key in pool_keys if key in pool_names),
+            artist_tags=artist_tags,
+            tag_tracks=tag_tracks,
+            tag_track_names=tag_track_names,
         )
+
+
+async def _read_artist_tags(connection: AsyncConnection, artist_keys: list[str]) -> dict[str, tuple[ArtistTag, ...]]:
+    if not artist_keys:
+        return {}
+    grouped: dict[str, list[ArtistTag]] = defaultdict(list)
+    for row in (await connection.execute(_SELECT_ARTIST_TAGS, {"keys": artist_keys})).mappings():
+        grouped[row["artist_key"]].append(ArtistTag(row["tag_key"], row["weight"], row["tag_name"]))
+    return {artist: tuple(tags) for artist, tags in grouped.items()}
+
+
+async def _read_tag_tracks(
+    connection: AsyncConnection, tag_keys: list[str]
+) -> tuple[dict[str, tuple[TagTrack, ...]], dict[TrackKey, tuple[str, str]]]:
+    if not tag_keys:
+        return {}, {}
+    grouped: dict[str, list[TagTrack]] = defaultdict(list)
+    names: dict[TrackKey, tuple[str, str]] = {}
+    for row in (await connection.execute(_SELECT_TAG_TRACKS, {"keys": tag_keys})).mappings():
+        grouped[row["tag_key"]].append(TagTrack(row["artist_key"], row["title_key"], row["rank"]))
+        names[(row["artist_key"], row["title_key"])] = (row["artist_name"], row["title"])
+    return {tag: tuple(tracks) for tag, tracks in grouped.items()}, names
 
 
 async def _read_pool_names(connection: AsyncConnection, artist_keys: list[str]) -> dict[str, str]:

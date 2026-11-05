@@ -36,7 +36,8 @@ async def wanted_tags_for(
 ) -> tuple[tuple[str, str], ...]:
     """`(tag_key, tag_name)` que faltan o vencieron en la caché compartida, en el orden de `wanted_tags`."""
     state = await state_store.read_state(user_id)
-    if state.demand == DEMAND_NONE or not state.needs_tag_fill:
+    # La bandera `needs_tag_fill` sólo gobierna el relleno; las etiquetas del Genre mix se piden con cualquier demanda.
+    if state.demand == DEMAND_NONE:
         return ()
     profile, snapshot = await load_snapshot(user_id, profile_store=profile_store, snapshot_store=snapshot_store)
     # Mismo plan que el turno, descontando las muertas: así la demanda ve los mismos mixes que se van a rellenar.
@@ -44,10 +45,11 @@ async def wanted_tags_for(
     needs_fill = {
         mix.ref
         for mix in planned
-        if mix.ref[0] in (DAILY, DISCOVERY)
+        if state.needs_tag_fill
+        and mix.ref[0] in (DAILY, DISCOVERY)
         and snapshot.progress.get(mix.ref, _NEVER_PUBLISHED).filled < TAG_FILL_UP_TO
     }
-    if not needs_fill:
+    if not needs_fill and not any(mix.tag_keys for mix in planned):
         return ()
     artist_tags = await tag_store.artist_tags([seed.artist_key for seed in profile.seeds])
     tag_keys = sorted({tag.tag_key for tags in artist_tags.values() for tag in tags})

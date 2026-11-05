@@ -7,6 +7,9 @@ necesita relleno. Quien llama pasa en `needs_fill` los `MixRef` que sí lo neces
 planificados por debajo de `TAG_FILL_UP_TO`); esta función no adivina. Deep Cuts no tiene relleno y se
 ignora aunque venga en `needs_fill`.
 
+Genre (m23c §4.3, ADR-0038 §2) es la excepción: sus etiquetas son material normal y se piden siempre, por las
+`tag_keys` del propio mix planificado, sin pasar por `needs_fill`.
+
 Semillas: las del grupo en Daily (`group_seed_keys`) y todas en Discovery. Las etiquetas de cada mix son
 las de `choose_fill_tags`. De ellas sólo se piden las que faltan en la caché (sin fila o con otra
 `normalizer_version`) o han vencido (`next_due_at <= now`).
@@ -22,6 +25,7 @@ from dataclasses import dataclass
 from datetime import datetime
 
 from melora.personalization.batch_plan import DAILY, DISCOVERY, MixRef, PlannedMix
+from melora.personalization.mix_models import MixKind
 from melora.personalization.profile import Profile, Seed
 from melora.personalization.tag_fill import ArtistTag, choose_fill_tags
 
@@ -68,9 +72,14 @@ def wanted_tags(
 ) -> tuple[tuple[str, str], ...]:
     wanted: dict[str, str] = {}
     for mix in planned:
-        if mix.ref not in needs_fill or mix.ref[0] not in (DAILY, DISCOVERY):
+        if mix.ref[0] == MixKind.GENRE.value:
+            # Genre usa la etiqueta como material normal (m23c §4.3): se pide siempre, con o sin `needs_fill`.
+            tag_keys: Sequence[str] = mix.tag_keys
+        elif mix.ref in needs_fill and mix.ref[0] in (DAILY, DISCOVERY):
+            tag_keys = choose_fill_tags(_seeds_for(profile, mix), artist_tags)
+        else:
             continue
-        for tag_key in choose_fill_tags(_seeds_for(profile, mix), artist_tags):
+        for tag_key in tag_keys:
             if tag_key not in wanted and _is_missing_or_due(tag_key, tag_cache, now, current_version):
                 wanted[tag_key] = _tag_name(tag_key, artist_tags)
     return tuple(wanted.items())

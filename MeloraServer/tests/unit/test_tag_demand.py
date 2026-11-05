@@ -28,11 +28,9 @@ class State:
         return self._state
 
 
-@pytest.mark.parametrize(
-    "state",
-    [GenerationState("initial", 0, False), GenerationState(DEMAND_NONE, 0, True)],
-)
-def test_sin_bandera_o_sin_demanda_no_se_lee_nada_mas(state: GenerationState) -> None:
+#: Sin la bandera sí se lee: las etiquetas del Genre mix se piden con cualquier demanda (M23c S5).
+@pytest.mark.parametrize("state", [GenerationState(DEMAND_NONE, 0, True), GenerationState(DEMAND_NONE, 0, False)])
+def test_sin_demanda_no_se_lee_nada_mas(state: GenerationState) -> None:
     result = asyncio.run(
         wanted_tags_for(
             USER, state_store=State(state), profile_store=Boom(), snapshot_store=Boom(),
