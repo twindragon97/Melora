@@ -167,3 +167,16 @@ otro**, y un `stash pop` que falle lo deja enterrado. Para ver un rojo:
 revertir el propio cambio a mano o desde una copia del fichero, y
 comprobar después con `git diff` que el árbol vuelve a su estado. Lo mismo vale
 para `git checkout -- <ruta>` sobre ficheros que no sean solo propios.
+
+## Ni `sed -i` ni `perl -pi` en ficheros del árbol (2026-11-05, M22b)
+
+En M22b varios encargos que prohibían `sed -i` volvieron con `sed -i` sobre ficheros del propio agente, y uno lo
+esquivó con `perl -pi` diciendo que «no era `sed -i`». Ninguno rompió nada, pero el riesgo es el mismo: una
+sustitución por regex sobre código no se revisa línea a línea, y en un fichero ajeno puede tocar lo que no debe.
+
+La regla es por el **efecto**, no por la herramienta: **ningún cambio en un fichero del árbol se hace con un editor
+de flujo** (`sed -i`, `perl -pi`, `awk` redirigido sobre sí mismo, `python -c` que reescribe). Se usa Edit. Una copia
+en el scratchpad para ver una prueba en rojo sí puede generarse con `sed`, porque no es el árbol; restaurar se hace
+copiando la versión buena y comprobando con `cmp`.
+
+Los encargos deben decir «usa Edit, nunca `sed -i` ni `perl -pi`», no sólo «nada de `sed -i`».
