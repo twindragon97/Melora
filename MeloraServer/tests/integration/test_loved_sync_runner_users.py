@@ -8,6 +8,8 @@ entre dos usuarios en un mismo turno, la clave 13 con dos runners a la vez (R13)
 from __future__ import annotations
 
 import asyncio
+import functools
+import json
 import uuid
 from datetime import datetime, timedelta, timezone
 
@@ -20,7 +22,9 @@ from melora.data.migrate import apply_migrations
 from melora.lastfm.loved_item_store import LovedItem, LovedItemStore
 from melora.lastfm.loved_like_writer import LovedLikeWriter
 from melora.lastfm.loved_sync_runner import LovedSyncRunner, LovedSyncRunnerSettings, LovedTurnResult
+from melora.lastfm.loved_sync_notify import LOVED_SYNC_CHANNEL, notify_loved_sync_changed
 from melora.platform.config import Settings
+from melora.realtime.listener import connect_with_app_role
 
 LOVED_AT = datetime(2024, 3, 1, 12, 0, tzinfo=timezone.utc)
 ARTIST_KEY = "artist"
@@ -228,6 +232,46 @@ async def test_un_turno_atiende_a_dos_usuarios_y_cada_uno_solo_ve_lo_suyo(h: Har
     assert [row["track_id"] for row in await h.likes(user_b)] == [track_b]
     assert h.notified.count(user_a) == 1
     assert h.notified.count(user_b) == 1
+
+
+# 1b. Runner -> NOTIFY real (R118) ---------------------------------------------------------------------
+
+
+async def test_el_runner_avisa_por_notify_real_solo_cuando_algo_cambia(
+    h: Harness, test_db_env: Settings
+) -> None:
+    user = await h.user()
+    await h.signal(user, "nueva")
+    payloads: list[str] = []
+    raw_listener = await connect_with_app_role(test_db_env)
+    try:
+        await raw_listener.add_listener(LOVED_SYNC_CHANNEL, lambda _c, _pid, _ch, payload: payloads.append(payload))
+        await asyncio.sleep(1.0)  # el LISTEN ya está puesto (no hay señal pública de «escuchando»)
+        runner = h.runner(notify=functools.partial(notify_loved_sync_changed, h.app))
+
+        def mine() -> list[str]:
+            return [p for p in payloads if json.loads(p).get("user_id") == str(user)]
+
+        first = await runner.run_turn()
+        assert first.errors == 0
+        assert first.seeded == 1
+        await asyncio.wait_for(_until(lambda: mine()), WAIT_SECONDS)
+        assert [json.loads(p) for p in mine()] == [{"user_id": str(user)}]
+
+        # Con per_turn=0 nada se resuelve: la siembra del primer turno lo asienta todo y el segundo no tiene
+        # nada que sembrar, importar ni marcar.
+        second = await runner.run_turn()
+        assert second.errors == 0
+        assert second.seeded == 0
+        await asyncio.sleep(0.5)  # margen para que llegara un aviso de más
+        assert len(mine()) == 1
+    finally:
+        await raw_listener.close()
+
+
+async def _until(predicate) -> None:
+    while not predicate():
+        await asyncio.sleep(0.02)
 
 
 # 2. R13: la clave 13 ----------------------------------------------------------------------------------
