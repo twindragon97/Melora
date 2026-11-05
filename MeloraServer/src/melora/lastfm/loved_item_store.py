@@ -18,7 +18,8 @@ from melora.lastfm.loved_outcome import LovedOutcome, LovedOutcomeKind, next_aft
 from melora.matching.models import ResolutionState
 from melora.personalization.ytm_budget_store import ResolutionClass
 
-_ENSURE_SYNC_ROW = text("INSERT INTO lastfm_loved_sync (user_id) VALUES (:user_id) ON CONFLICT DO NOTHING")
+_LINK_STATUS = text("SELECT status FROM lastfm_link WHERE user_id = :user_id FOR SHARE")
+_ENSURE_SYNC_ROW =text("INSERT INTO lastfm_loved_sync (user_id) VALUES (:user_id) ON CONFLICT DO NOTHING")
 
 # Mientras el usuario no haya completado la carga inicial, todo lo que siembra es `loved_bulk`; después,
 # lo nuevo es `loved_incremental` (DM-6). La clase se calcula de la fila de sync, en la misma transacción.
@@ -233,8 +234,15 @@ class LovedItemStore:
         self._engine = engine
 
     async def seed_user(self, user_id: UUID) -> int:
-        """Crea las filas que falten para las loved del usuario; devuelve cuántas insertó."""
+        """Crea las filas que falten para las loved del usuario; devuelve cuántas insertó.
+
+        Bloquea el vínculo antes de escribir (orden vínculo -> resto, como `signal_purge`): sin él, una
+        siembra concurrente a la desvinculación recrearía `lastfm_loved_sync` y la dejaría huérfana.
+        """
         async with self._engine.begin() as connection:
+            link = (await connection.execute(_LINK_STATUS, {"user_id": user_id})).first()
+            if link is None or link[0] != "linked":
+                return 0
             await connection.execute(_ENSURE_SYNC_ROW, {"user_id": user_id})
             result = await connection.execute(
                 _SEED_ITEMS,

@@ -27,28 +27,40 @@ class _Result:
         return [(_USER,)]
 
 
+class _LinkRow:
+    def __init__(self, link_status: str | None) -> None:
+        self._link_status = link_status
+
+    def first(self):
+        return None if self._link_status is None else (self._link_status,)
+
+
 class _Connection:
-    def __init__(self, executed: list[tuple[str, dict]]) -> None:
+    def __init__(self, executed: list[tuple[str, dict]], link_status: str | None = "linked") -> None:
         self._executed = executed
+        self._link_status = link_status
 
     async def execute(self, statement, params=None):
         self._executed.append((str(statement), dict(params or {})))
+        if "FROM lastfm_link" in str(statement):
+            return _LinkRow(self._link_status)
         return _Result()
 
 
 class _Engine:
-    def __init__(self) -> None:
+    def __init__(self, link_status: str | None = "linked") -> None:
         self.executed: list[tuple[str, dict]] = []
+        self.link_status = link_status
 
     @asynccontextmanager
     async def begin(self):
-        yield _Connection(self.executed)
+        yield _Connection(self.executed, self.link_status)
 
     connect = begin
 
 
-def _seed() -> tuple[int, list[tuple[str, dict]]]:
-    engine = _Engine()
+def _seed(link_status: str | None = "linked") -> tuple[int, list[tuple[str, dict]]]:
+    engine = _Engine(link_status)
     inserted = asyncio.run(LovedItemStore(engine).seed_user(_USER))  # type: ignore[arg-type]
     return inserted, engine.executed
 
@@ -57,16 +69,36 @@ def test_seed_returns_inserted_count_in_one_transaction() -> None:
     inserted, executed = _seed()
     assert inserted == 3
     assert [sql.split(" (")[0] for sql, _ in executed] == [
+        "SELECT status FROM lastfm_link WHERE user_id = :user_id FOR SHARE",
         "INSERT INTO lastfm_loved_sync",
         "INSERT INTO lastfm_loved_item",
     ]
 
 
-def test_every_seed_statement_is_scoped_to_the_user() -> None:
+def test_seed_locks_the_link_before_anything_else() -> None:
     _, executed = _seed()
+    assert executed[0][0].endswith("FROM lastfm_link WHERE user_id = :user_id FOR SHARE")
+    assert executed[0][1] == {"user_id": _USER}
+
+
+def test_seed_writes_nothing_without_a_linked_link() -> None:
+    for link_status in (None, "auth_error"):
+        inserted, executed = _seed(link_status)
+        assert inserted == 0
+        assert [sql for sql, _ in executed] == [executed[0][0]]
+        assert "FROM lastfm_link" in executed[0][0]
+
+
+def _seed_writes() -> list[tuple[str, dict]]:
+    """Las sentencias de siembra, sin el bloqueo del vínculo que las precede."""
+    return _seed()[1][1:]
+
+
+def test_every_seed_statement_is_scoped_to_the_user() -> None:
+    executed = _seed()[1]
     for _, params in executed:
         assert params["user_id"] == _USER
-    sync_sql, item_sql = executed[0][0], executed[1][0]
+    sync_sql, item_sql = executed[1][0], executed[2][0]
     assert "VALUES (:user_id)" in sync_sql
     # Lectura de la instantánea y consulta de la fila de sync: ambas filtran por usuario.
     assert "signal.user_id = :user_id AND signal.kind = 'loved'" in item_sql
@@ -75,15 +107,14 @@ def test_every_seed_statement_is_scoped_to_the_user() -> None:
 
 
 def test_class_is_bulk_until_initial_load_completed() -> None:
-    _, executed = _seed()
-    item_sql, params = executed[1]
+    item_sql, params = _seed_writes()[1]
     assert "sync.initial_completed_at IS NULL) THEN :bulk_class ELSE :incremental_class" in item_sql
     assert params["bulk_class"] == ResolutionClass.LOVED_BULK.value
     assert params["incremental_class"] == ResolutionClass.LOVED_INCREMENTAL.value
 
 
 def test_only_granted_columns_are_read_from_the_snapshot() -> None:
-    _, executed = _seed()
+    executed = _seed_writes()
     item_sql = executed[1][0]
     assert "SELECT *" not in item_sql
     read = set(re.findall(r"signal\.(\w+)", item_sql))
