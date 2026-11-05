@@ -514,3 +514,18 @@ siguiente reintento, que ahora sí avisa.
 | A53 | baja | La batería de concurrencia no usa la guarda A51 (sólo `!= "melora"` a mano) | A mejoras (`improvements.md`) |
 | A54 | baja | Los helpers que truncan (`seed_playback.vaciar_catalogo`) no llevan guarda propia | A mejoras |
 | A56 | info | La unitaria de la guarda no se aísla del `.env` (no abre conexión) | Nada |
+
+### Re-revisión de `05724ddd..173a548e` (R127, A52, R128): PASS (2026-11-05)
+
+R127 mata las dos mutaciones (cada una con un par distinto de casos, mutando en memoria). A52 coincide con el código.
+R128 falla cerrada (`pytest.fail`, no `skip`) y el camino feliz `melora_ci` sigue. Diff sin código de producción.
+
+| # | Sev. | Hallazgo | Decisión |
+|---|---|---|---|
+| R133 | baja | El docstring de `_refuse_production_database` no menciona el sufijo `_ci`/`_test` | **Arreglar** (una línea, tras la batería) |
+| A57 | baja | La batería de concurrencia no tiene la guarda de R128 | Ya en mejoras §46 (A53) |
+
+### E1 verificado en el emulador con el servidor reconstruido (2026-11-05)
+
+`POST …/loved-sync` 14:10:36 → relectura automática 14:10:41 → «Up to date · 61» y «Available in 5 min», sin salir de
+la pantalla.
