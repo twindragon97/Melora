@@ -45,6 +45,7 @@ from melora.lastfm.link_notify import build_link_announcer
 from melora.lastfm.scrobbling_notify import build_scrobbling_announcer
 from melora.lastfm.link_store import LastFmLinkStore
 from melora.lastfm.love_queue_store import LoveQueueStore
+from melora.lastfm.loved_sync_notify import notify_loved_sync_changed
 from melora.lastfm.loved_duration_demand import LovedDurationDemandStore, wanted_durations_with_loved
 from melora.lastfm.scrobble_outbox_store import ScrobbleOutboxStore
 from melora.lastfm.artist_graph_store import PostgresArtistGraphStore
@@ -282,6 +283,7 @@ def _lastfm_poll_loops(
         graph=PostgresArtistGraphStore(engine),
         readiness=PostgresReadinessEvaluator(engine),
         purger=PostgresSignalPurger(engine),
+        on_loved_read=functools.partial(notify_loved_sync_changed, engine),
         duration_demand=functools.partial(
             wanted_durations_with_loved,
             mixes=functools.partial(

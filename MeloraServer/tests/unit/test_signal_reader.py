@@ -330,6 +330,65 @@ def test_un_error_no_cuenta_como_exito_para_el_pacer() -> None:
     assert pacer.successes == []
 
 
+def _with_notifier(reader: SignalReader, sent: list[uuid.UUID], *, fail: bool = False) -> None:
+    async def notify(user_id: uuid.UUID) -> None:
+        sent.append(user_id)
+        if fail:
+            raise RuntimeError("sin base")
+
+    reader._on_loved_read = notify  # noqa: SLF001 - el doble se inyecta tras construir con el ayudante
+
+
+def test_e1_loved_incremental_con_exito_avisa_al_dueno() -> None:
+    reader, _, _, _, _, _ = _reader([_due("loved_incremental")], calls_per_turn=1)
+    sent: list[uuid.UUID] = []
+    _with_notifier(reader, sent)
+    _run(reader)
+    assert sent == [USER]
+
+
+def test_e1_loved_incremental_con_error_anotado_avisa_al_dueno() -> None:
+    error = LastFmReadError(LastFmReadErrorKind.TRANSIENT, "user.getLovedTracks")
+    reader, _, signals, _, _, _ = _reader([_due("loved_incremental")], outcome=error, calls_per_turn=1)
+    sent: list[uuid.UUID] = []
+    _with_notifier(reader, sent)
+    _run(reader)
+    assert signals.names() == ["record_failure"]
+    assert sent == [USER]
+
+
+def test_e1_loved_full_avisa_al_dueno() -> None:
+    reader, _, _, _, _, _ = _reader([_due("loved_full")], calls_per_turn=1)
+    sent: list[uuid.UUID] = []
+    _with_notifier(reader, sent)
+    _run(reader)
+    assert sent == [USER]
+
+
+def test_e1_otras_senales_no_avisan_ni_con_exito_ni_con_error() -> None:
+    sent: list[uuid.UUID] = []
+    reader, _, _, _, _, _ = _reader([_due("recent"), _due("top_artists_1month")])
+    _with_notifier(reader, sent)
+    _run(reader)
+    error = LastFmReadError(LastFmReadErrorKind.TRANSIENT, "user.getRecentTracks")
+    failing, _, _, _, _, _ = _reader([_due("recent")], outcome=error)
+    _with_notifier(failing, sent)
+    _run(failing)
+    assert sent == []
+
+
+def test_e1_un_fallo_del_aviso_no_tumba_el_turno(caplog: pytest.LogCaptureFixture) -> None:
+    reader, _, _, _, pacer, _ = _reader([_due("loved_incremental")])
+    sent: list[uuid.UUID] = []
+    _with_notifier(reader, sent, fail=True)
+    with caplog.at_level(logging.WARNING):
+        assert _run(reader) is True
+    assert sent == [USER]
+    assert pacer.successes == [1]  # el éxito se contó tras el aviso fallido
+    assert "loved_notify_failed" in caplog.text
+    assert USERNAME not in caplog.text
+
+
 def test_si_el_vinculo_cambio_se_descarta_y_el_turno_acaba() -> None:
     reader, turns, signals, _, _, client = _reader([_due("top_artists_1month"), _due("recent")])
     signals.apply = False

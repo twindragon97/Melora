@@ -203,12 +203,14 @@ class SignalReader:
         tag_demand: Callable[[UUID], Awaitable[Sequence[tuple[str, str]]]] | None = None,
         tag_store: TagStorePort | None = None,
         quota: QuotaPort | None = None,
+        on_loved_read: Callable[[UUID], Awaitable[None]] | None = None,
     ) -> None:
         if (duration_demand is None) != (duration_store is None):
             raise ValueError("duration_demand y duration_store van juntos")
         if (tag_demand is None) != (tag_store is None):
             raise ValueError("tag_demand y tag_store van juntos")
         self._quota = quota
+        self._on_loved_read = on_loved_read
         # D-64: se consulta una vez por turno; con la cuota agotada ese turno no pide ni guarda de la categoría.
         self._graph_frozen = False
         self._charts_frozen = False
@@ -362,8 +364,23 @@ class SignalReader:
             # avanzaría `next_due_at` y repetiría la llamada a Last.fm en cada ciclo.
             logger.error("signals.store_rejected_data signal=%s (%s)", due.signal, type(error).__name__)
             return await self._record_rejected_data(guard, due, request.method)
+        if applied:
+            await self._announce_loved_read(guard, due.signal)
         await self._pacer.note_success()
         return _Outcome.CONTINUE if applied else _Outcome.STOP_TURN
+
+    async def _announce_loved_read(self, guard: LinkGuard, signal: str) -> None:
+        """Avisa a la tarjeta de Last.fm de que una lectura de loved cambió su estado aunque no cambien recuentos.
+
+        Como el runner de loved, un fallo del aviso se registra (sólo el tipo) y no tumba el turno: la lectura
+        ya está confirmada y, si se pierde el aviso, el cliente relee al reconectar.
+        """
+        if self._on_loved_read is None or signal not in (LOVED_INCREMENTAL, LOVED_FULL):
+            return
+        try:
+            await self._on_loved_read(guard.user_id)
+        except Exception as error:  # noqa: BLE001 - el aviso es best-effort
+            logger.warning("signals.loved_notify_failed signal=%s (%s)", signal, type(error).__name__)
 
     async def _record_rejected_data(self, guard: LinkGuard, due: DueSignal, method: str) -> _Outcome:
         try:
@@ -713,6 +730,7 @@ class SignalReader:
         await self._signal_gate(plan)
         if not write.applied:
             return _Outcome.STOP_TURN
+        await self._announce_loved_read(guard, due.signal)
         logger.info(
             "signals.read_failed user=%s signal=%s kind=%s error_code=%s",
             guard.user_id,
