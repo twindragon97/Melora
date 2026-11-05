@@ -324,3 +324,16 @@ Medido aparte por el orquestador: A28 (GRANT del rol app para `resolve_queued(sy
 
 2330 ok, 1 omitida, 0 fallos (71 min). Primera batería limpia de M22b; el runner de loved arranca en las cinco pruebas
 que ejecutan el lifespan sin interferir.
+
+## S8 · Purga de loved (`1fb26da0..d32e3bc0`) y retoques finales de S7 (`0548d54d`)
+
+### Revisión PASS; auditoría FAIL por A32 (2026-11-05)
+
+| # | Sev. | Hallazgo | Decisión |
+|---|---|---|---|
+| A32 | **media** | La función `SECURITY DEFINER` de 0050 lleva `SET search_path = pg_catalog, public` y tablas sin calificar: sin `pg_temp` explícito, Postgres busca antes en `pg_temp`, y un rol app/worker comprometido podría crear `pg_temp.lastfm_loved_item` con un disparador y ejecutar como el dueño. Contradice la convención de 0008:69-71 (`pg_catalog, pg_temp` y `public.` calificado), que el orquestador no vio al leer la migración | **Corregir 0050 en su sitio** (sólo vive en `melora_ci`; `melora` en 0047, sin imágenes con ella, mismo razonamiento que A10/0049): `pg_catalog, pg_temp` y `public.` en las tres tablas; vigilar que el disparador de descargas de `match_resolution` funcione con ese `search_path` (el defecto que cuenta 0008); reaplicar en `melora_ci` y repetir I8a-d |
+| H1 | baja | El expediente caducado conserva `requested_by_user_id` y los términos | Aceptado: es la evidencia de M20 (`melora_app` sin `DELETE`, spec S4 §1.2) |
+| H2 | baja | ¿Like tras una purga concurrente? | No: `settle` sobre un ítem borrado no escribe y el escritor da `NOT_APPLICABLE` al no poder bloquearlo |
+| R81 | baja | DM-13 dice que los expedientes se caducan también al borrar el usuario; no es así (`SET NULL`, residuo §4 del diseño) | **Corregir** DM-13 y §3 del diseño |
+| R82 | trivial | `_ENSURE_SYNC_ROW =text(` | **Corregir** |
+| R83 | baja | `PURGE_EXPLANATION` dice «tus loved» en un aviso de instancia | **Corregir**: «los loved de Last.fm de cada usuario» |
