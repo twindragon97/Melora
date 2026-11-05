@@ -64,6 +64,14 @@ class LovedSyncStatus:
     sync_now_available_at: datetime | None
 
 
+#: Vinculado pero el runner aún no ha sembrado `lastfm_loved_sync`: la importación no ha empezado, y con vínculo
+#: el bloque nunca es `null` (§4.1).
+LOVED_SYNC_NOT_STARTED = LovedSyncStatus(
+    state=STATE_IMPORTING, paused_reason=None, total=0, added=0, pending=0, needs_pick=0, not_found=0, failed=0,
+    last_synced_at=None, sync_now_available_at=None,
+)
+
+
 def derive_loved_sync_status(inputs: LovedSyncInputs) -> LovedSyncStatus:
     paused_reason = _paused_reason(inputs)
     if paused_reason is not None:

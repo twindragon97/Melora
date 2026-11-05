@@ -29,6 +29,7 @@ from typing import Protocol, TypeVar
 
 from melora.identity.lastfm_models import LastFmLinkStatus, LastFmPendingOutcome
 from melora.lastfm.gate import LastFmGate
+from melora.lastfm.loved_sync_status import LovedSyncStatus
 from melora.lastfm.link_store import (
     AttendStatus,
     LastFmLinkStore,
@@ -189,6 +190,8 @@ class LinkStateView:
     personalization: PersonalizationView = PersonalizationView(
         PERSONALIZATION_INSUFFICIENT, REASON_NOT_LINKED, None
     )
+    #: M22b §4.1: `None` sin vínculo.
+    loved_sync: LovedSyncStatus | None = None
 
 
 class LastFmLinkService:
@@ -466,7 +469,8 @@ class LastFmLinkService:
         if link is not None:
             return LinkStateView(
                 state=link.status.value, username=link.username, linked_at=link.linked_at,
-                pending=None, last_failure=None, scrobbling=snapshot.scrobbling, **base,
+                pending=None, last_failure=None, scrobbling=snapshot.scrobbling,
+                loved_sync=snapshot.loved_sync, **base,
             )
         if not configured:
             return LinkStateView(

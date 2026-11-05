@@ -36,6 +36,7 @@ from melora.lastfm.link_service import (
     lastfm_server_features,
 )
 from melora.lastfm.link_store import AttendStatus, LinkRow, LinkSnapshot, PendingRow, PublishedReadiness
+from melora.lastfm.loved_sync_status import LOVED_SYNC_NOT_STARTED, LovedSyncStatus
 from melora.platform.config import LastFmCredentials
 from melora.platform.field_encryption import FieldRef, decrypt_field
 from melora.platform.keyring import Keyring, KeyPurpose
@@ -116,11 +117,15 @@ class _FakeStore:
         self.token_hashes: dict[uuid.UUID, bytes] = {}
         self.rolled_back = False
         self.readiness: dict[uuid.UUID, PublishedReadiness] = {}
+        self.loved_sync: dict[uuid.UUID, LovedSyncStatus] = {}
 
     async def load_snapshot(self, user_id) -> LinkSnapshot:
         link = self.links.get(user_id)
         pending = self.pending.get(user_id)
+        # Como el almacén real: sin vínculo `None`; vinculado sin fila de sync, «aún no ha empezado».
+        loved_sync = None if link is None else self.loved_sync.get(user_id, LOVED_SYNC_NOT_STARTED)
         return LinkSnapshot(
+            loved_sync=loved_sync,
             readiness=self.readiness.get(user_id),
             link=None if link is None else LinkRow(link["username"], _NOW, link["status"]),
             pending=None
@@ -229,7 +234,11 @@ class _World:
         )
 
 
-_ALL_KEYS = {"state", "username", "linked_at", "pending", "last_failure", "instance", "manage_apps_url", "scrobbling", "personalization"}
+_ALL_KEYS = {"state", "username", "linked_at", "pending", "last_failure", "instance", "manage_apps_url", "scrobbling", "personalization", "loved_sync"}
+_LOVED_SYNC_KEYS = {
+    "state", "paused_reason", "total", "added", "pending", "needs_pick", "not_found", "failed",
+    "last_synced_at", "sync_now_available_at",
+}
 
 
 async def _start(world: _World) -> httpx.Response:
@@ -325,6 +334,45 @@ async def test_personalization_es_del_usuario_de_la_sesion() -> None:
     _store_link(world, _USER, _LASTFM_NAME)
     world.store.readiness[_OTHER] = PublishedReadiness("warming", "warming", _NOW)
     assert (await _get(world)).json()["personalization"]["state"] == "insufficient"
+
+
+async def test_loved_sync_sin_vinculo_es_null() -> None:
+    world = _World()
+    world.store.loved_sync[_USER] = LOVED_SYNC_NOT_STARTED
+    assert (await _get(world)).json()["loved_sync"] is None
+    assert (await _get(_World(configured=False))).json()["loved_sync"] is None
+
+
+async def test_loved_sync_vinculado_sin_fila_de_sync_es_importing_con_ceros_y_todas_las_claves() -> None:
+    world = _World()
+    _store_link(world, _USER, _LASTFM_NAME)
+    assert (await _get(world)).json()["loved_sync"] == {
+        "state": "importing", "paused_reason": None, "total": 0, "added": 0, "pending": 0,
+        "needs_pick": 0, "not_found": 0, "failed": 0, "last_synced_at": None, "sync_now_available_at": None,
+    }
+
+
+async def test_loved_sync_vinculado_publica_todas_las_claves_con_fechas_de_contrato() -> None:
+    world = _World()
+    _store_link(world, _USER, _LASTFM_NAME)
+    world.store.loved_sync[_USER] = LovedSyncStatus(
+        state="paused", paused_reason="lastfm_unreachable", total=61, added=50, pending=4, needs_pick=3,
+        not_found=2, failed=2, last_synced_at=_NOW, sync_now_available_at=_NOW + timedelta(minutes=5),
+    )
+    loved_sync = (await _get(world)).json()["loved_sync"]
+    assert set(loved_sync) == _LOVED_SYNC_KEYS
+    assert loved_sync["last_synced_at"] == "2026-10-29T12:00:00.000000Z"
+    assert loved_sync["sync_now_available_at"] == "2026-10-29T12:05:00.000000Z"
+    assert (loved_sync["state"], loved_sync["paused_reason"], loved_sync["total"], loved_sync["failed"]) == (
+        "paused", "lastfm_unreachable", 61, 2,
+    )
+
+
+async def test_loved_sync_es_del_usuario_de_la_sesion() -> None:
+    world = _World()
+    _store_link(world, _USER, _LASTFM_NAME)
+    world.store.loved_sync[_OTHER] = LovedSyncStatus("up_to_date", None, 9, 9, 0, 0, 0, 0, _NOW, None)
+    assert (await _get(world)).json()["loved_sync"]["total"] == 0
 
 
 async def test_las_cuatro_rutas_que_devuelven_estado_llevan_personalization() -> None:

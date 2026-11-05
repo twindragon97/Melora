@@ -32,6 +32,7 @@ from melora.lastfm.link_service import (
     LastFmUnavailableError,
     LinkStateView,
 )
+from melora.lastfm.loved_sync_status import LovedSyncStatus
 from melora.platform.errors import DatabaseUnavailableError
 from melora.providers.lastfm_client import MANAGE_APPS_URL
 from melora.platform.timestamps import format_contract_timestamp
@@ -82,6 +83,27 @@ def state_body(view: LinkStateView) -> dict[str, object]:
             if view.personalization.evaluated_at is None
             else format_contract_timestamp(view.personalization.evaluated_at),
         },
+        "loved_sync": None if view.loved_sync is None else _loved_sync_body(view.loved_sync),
+    }
+
+
+def _loved_sync_body(status: LovedSyncStatus) -> dict[str, object]:
+    """M22b §4.1: todas las claves siempre, `None` cuando no aplican."""
+    return {
+        "state": status.state,
+        "paused_reason": status.paused_reason,
+        "total": status.total,
+        "added": status.added,
+        "pending": status.pending,
+        "needs_pick": status.needs_pick,
+        "not_found": status.not_found,
+        "failed": status.failed,
+        "last_synced_at": None
+        if status.last_synced_at is None
+        else format_contract_timestamp(status.last_synced_at),
+        "sync_now_available_at": None
+        if status.sync_now_available_at is None
+        else format_contract_timestamp(status.sync_now_available_at),
     }
 
 

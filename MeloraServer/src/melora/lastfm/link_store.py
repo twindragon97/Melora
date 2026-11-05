@@ -28,6 +28,12 @@ from melora.audit import store as audit_store
 from melora.audit.actor_snapshot import load_audit_actor
 from melora.audit.lastfm_audit import link_failed_entry, linked_entry, unlinked_entry
 from melora.identity.lastfm_models import LastFmLinkStatus, LastFmPendingOutcome
+from melora.lastfm.loved_sync_status import (
+    LOVED_SYNC_NOT_STARTED,
+    LovedSyncStatus,
+    derive_loved_sync_status,
+)
+from melora.lastfm.loved_sync_status_reader import read_loved_sync_inputs
 from melora.lastfm.signal_purge import (
     PUBLISHED_AFTER_PURGE_LINKED,
     PUBLISHED_AFTER_UNLINK,
@@ -69,6 +75,7 @@ def _violated_constraint(error: IntegrityError) -> str | None:
 _SELECT_LINK = text(
     "SELECT lastfm_username, linked_at, status FROM lastfm_link WHERE user_id = :user_id"
 )
+_SELECT_DATABASE_NOW = text("SELECT now()")
 _SELECT_PUBLISHED_READINESS = text(
     "SELECT published_state, reason_code, evaluated_at FROM personalization_readiness WHERE user_id = :user_id"
 )
@@ -246,6 +253,8 @@ class LinkSnapshot:
     scrobbling: ScrobblingCounts | None = None
     #: Fila de readiness del usuario; `None` si aún no hay.
     readiness: PublishedReadiness | None = None
+    #: Sólo con vínculo; sin él, `None` (§4.1 de m22b).
+    loved_sync: LovedSyncStatus | None = None
 
 
 class RetryRefusal(StrEnum):
@@ -414,6 +423,13 @@ class LastFmLinkStore:
             await connection.execute(_RETRY_OUT_OF_WINDOW, window)
         return None
 
+    @staticmethod
+    async def _read_loved_sync(connection: AsyncConnection, user_id: uuid.UUID) -> LovedSyncStatus:
+        # La hora es la de la base, la misma con la que el runner sella `sync_now_at`.
+        now = (await connection.execute(_SELECT_DATABASE_NOW)).scalar_one()
+        inputs = await read_loved_sync_inputs(connection, user_id, now=now)
+        return LOVED_SYNC_NOT_STARTED if inputs is None else derive_loved_sync_status(inputs)
+
     async def load_snapshot(self, user_id: uuid.UUID) -> LinkSnapshot:
         async with self._engine.connect() as connection:
             link = (await connection.execute(_SELECT_LINK, {"user_id": user_id})).mappings().first()
@@ -433,7 +449,9 @@ class LastFmLinkStore:
             readiness = (
                 await connection.execute(_SELECT_PUBLISHED_READINESS, {"user_id": user_id})
             ).mappings().first()
+            loved_sync = None if link is None else await self._read_loved_sync(connection, user_id)
         return LinkSnapshot(
+            loved_sync=loved_sync,
             readiness=None
             if readiness is None
             else PublishedReadiness(
