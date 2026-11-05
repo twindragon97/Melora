@@ -430,20 +430,57 @@ class PlaylistsController extends Notifier<PlaylistsState> {
       initialTrackId: initialTrackId,
     );
     if (_isCurrent(generation) && result is PlaylistsSuccess<PlaylistSummary>) {
-      ref
-          .read(artworkStoreProvider.notifier)
-          .mergeAll(
-            artworksOfPlaylistSummaries(<PlaylistSummary>[result.value]),
-          );
-      state = state.copyWith(
-        playlists: <PlaylistSummary>[result.value, ...state.playlists],
-      );
-      // El contador «Playlists N» del hub sale del resumen del servidor.
-      unawaited(
-        ref.read(librarySavesControllerProvider.notifier).reloadSummary(),
-      );
+      _adoptCreated(result.value);
     }
     return result;
+  }
+
+  /// «Save as playlist» de un mix (m23c §6). La lista de la Biblioteca recibe
+  /// la copia por el mismo camino que [create]; un reintento con la misma
+  /// clave devuelve una playlist que ya puede estar en la lista y no se
+  /// duplica.
+  Future<PlaylistsResult<PlaylistSummary>> saveMixAsPlaylist({
+    required String mixId,
+    required int mixGeneration,
+    required String localDate,
+    required String idempotencyKey,
+  }) async {
+    final String? baseUrl = _baseUrl;
+    if (baseUrl == null) {
+      return const PlaylistsFailure<PlaylistSummary>(
+        PlaylistsErrorCode.network,
+      );
+    }
+    final int generation = _generation;
+    final PlaylistsResult<PlaylistSummary> result = await _repository
+        .saveMixAsPlaylist(
+          baseUrl: baseUrl,
+          mixId: mixId,
+          generation: mixGeneration,
+          localDate: localDate,
+          idempotencyKey: idempotencyKey,
+        );
+    if (_isCurrent(generation) && result is PlaylistsSuccess<PlaylistSummary>) {
+      _adoptCreated(result.value);
+    }
+    return result;
+  }
+
+  void _adoptCreated(PlaylistSummary created) {
+    ref
+        .read(artworkStoreProvider.notifier)
+        .mergeAll(artworksOfPlaylistSummaries(<PlaylistSummary>[created]));
+    state = state.copyWith(
+      playlists: <PlaylistSummary>[
+        created,
+        for (final PlaylistSummary known in state.playlists)
+          if (known.id != created.id) known,
+      ],
+    );
+    // El contador «Playlists N» del hub sale del resumen del servidor.
+    unawaited(
+      ref.read(librarySavesControllerProvider.notifier).reloadSummary(),
+    );
   }
 
   /// El «Save» del editor: [name] y [description] (`(value: null)` la borra).

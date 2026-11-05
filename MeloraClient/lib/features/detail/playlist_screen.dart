@@ -8,10 +8,11 @@
 ///   (`D-31`). Conserva su origen para un "Re-sync" manual que en M0 está
 ///   **visible pero deshabilitado**, con su motivo (§9.3).
 /// - **Mix** (`MixScreen`): de **solo lectura** (`D-13`), leído de
-///   `GET /me/mixes/{id}`. «Save as playlist» sigue oculto hasta M23c.
+///   `GET /me/mixes/{id}`. Se puede guardar como playlist (M23c C4).
 library;
 
 import 'dart:async';
+import 'dart:ui' show FlutterView;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
@@ -36,6 +37,7 @@ import '../../data/api/realtime_channel.dart' show RealtimeOpen;
 import '../../state/coalesced_reread.dart';
 import '../../state/import_controller.dart';
 import '../../state/import_sync.dart';
+import '../../state/listen_accumulator.dart' show listenIdGeneratorProvider;
 import '../../state/mixes_providers.dart';
 import '../../state/realtime_channel_controller.dart';
 import '../../state/rotation_highlight.dart';
@@ -467,7 +469,7 @@ class _PlaylistMessage extends ConsumerWidget {
 
 /// Mix generado para el usuario (M23b C4): misma anatomía que una playlist,
 /// pero de solo lectura y leído de `GET /me/mixes/{id}`. «Save as playlist»
-/// sigue oculto hasta M23c.
+/// (M23c C4) copia la generación que se ve a una playlist del usuario.
 class MixScreen extends ConsumerStatefulWidget {
   const MixScreen({required this.mixId, super.key});
 
@@ -586,7 +588,147 @@ class _MixScreenState extends ConsumerState<MixScreen> {
       metaExtra: LastFmAttributionLink(
         onTap: () => unawaited(openLastFmSite(context, ref)),
       ),
+      // Sin `generation` (servidor viejo) no hay qué copiar: sin botón.
+      extraButtons: <Widget>[
+        if (detail.generation case final int generation)
+          _SaveMixAsPlaylistButton(mixId: mixId, generation: generation),
+      ],
       emptyMessage: AppStrings.mixEmpty,
     );
   }
+}
+
+enum _SaveStatus { idle, saving, saved, failed }
+
+/// «Save as playlist» (m23c §6). Una pulsación intencionada = una clave
+/// `Idempotency-Key`: cada pulsación crea otra copia, y el «Retry» de un fallo
+/// reutiliza la clave de su pulsación para no crear una segunda si la primera
+/// sí llegó.
+class _SaveMixAsPlaylistButton extends ConsumerStatefulWidget {
+  const _SaveMixAsPlaylistButton({
+    required this.mixId,
+    required this.generation,
+  });
+
+  final String mixId;
+  final int generation;
+
+  @override
+  ConsumerState<_SaveMixAsPlaylistButton> createState() =>
+      _SaveMixAsPlaylistButtonState();
+}
+
+class _SaveMixAsPlaylistButtonState
+    extends ConsumerState<_SaveMixAsPlaylistButton> {
+  _SaveStatus _status = _SaveStatus.idle;
+
+  void _onPressed() {
+    if (_status == _SaveStatus.saving) {
+      return;
+    }
+    unawaited(_save(ref.read(listenIdGeneratorProvider)()));
+  }
+
+  Future<void> _save(String idempotencyKey) async {
+    // Todo lo que se necesita tras el `await` se toma antes: la pantalla puede
+    // haberse cerrado y entonces `ref` y `context` ya no sirven.
+    final ToastController toast = ref.read(toastControllerProvider.notifier);
+    final GoRouter router = GoRouter.of(context);
+    final PlaylistsController playlists = ref.read(
+      playlistsControllerProvider.notifier,
+    );
+    final String mixId = widget.mixId;
+    final int generation = widget.generation;
+    final FlutterView view = View.of(context);
+    final TextDirection direction = Directionality.of(context);
+    void announce(String message) =>
+        unawaited(SemanticsService.sendAnnouncement(view, message, direction));
+    void reloadMix() => ref.invalidate(mixDetailProvider(mixId));
+
+    setState(() => _status = _SaveStatus.saving);
+    announce(AppStrings.mixSaveSaving);
+    final PlaylistsResult<PlaylistSummary> result = await playlists
+        .saveMixAsPlaylist(
+          mixId: mixId,
+          mixGeneration: generation,
+          localDate: _localDate(DateTime.now()),
+          idempotencyKey: idempotencyKey,
+        );
+    switch (result) {
+      case PlaylistsSuccess(:final value):
+        if (mounted) {
+          setState(() => _status = _SaveStatus.saved);
+        }
+        toast.showWithActions(
+          AppStrings.playlistSavedAsPlaylistConfirmation,
+          <ToastAction>[
+            ToastAction(
+              label: AppStrings.mixSaveOpen,
+              onPressed: () =>
+                  unawaited(router.push(Routes.playlist(value.id))),
+            ),
+          ],
+        );
+        announce(AppStrings.playlistSavedAsPlaylistConfirmation);
+      case PlaylistsFailure(:final code):
+        if (code == PlaylistsErrorCode.sessionChanged) {
+          if (mounted) {
+            setState(() => _status = _SaveStatus.idle);
+          }
+          return;
+        }
+        if (mounted) {
+          setState(() => _status = _SaveStatus.failed);
+        }
+        final String message = switch (code) {
+          PlaylistsErrorCode.mixGenerationGone =>
+            AppStrings.mixSaveGenerationGone,
+          PlaylistsErrorCode.limitReached => AppStrings.mixSaveLimitReached,
+          _ => AppStrings.mixSaveFailed,
+        };
+        // Reintentar sólo ayuda cuando el fallo es de red o de servidor: con
+        // la generación caducada se recarga el mix, y con el tope no cambia.
+        final bool canRetry =
+            code != PlaylistsErrorCode.mixGenerationGone &&
+            code != PlaylistsErrorCode.limitReached;
+        if (code == PlaylistsErrorCode.mixGenerationGone && mounted) {
+          reloadMix();
+        }
+        toast.showWithActions(message, <ToastAction>[
+          if (canRetry && mounted)
+            ToastAction(
+              label: AppStrings.mixSaveRetry,
+              onPressed: () {
+                if (mounted) {
+                  unawaited(_save(idempotencyKey));
+                }
+              },
+            ),
+        ]);
+        announce(message);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return HeroSquareButton(
+      icon: switch (_status) {
+        _SaveStatus.saved => Icons.check_rounded,
+        _SaveStatus.failed => Icons.error_outline_rounded,
+        _ => Icons.playlist_add_rounded,
+      },
+      tooltip: AppStrings.playlistSaveAsPlaylist,
+      active: _status == _SaveStatus.saved,
+      busy: _status == _SaveStatus.saving,
+      onPressed: _onPressed,
+    );
+  }
+}
+
+/// `YYYY-MM-DD` de la fecha del dispositivo: el servidor no conoce la zona del
+/// usuario y nombra la playlist con ella (m23c §6).
+String _localDate(DateTime now) {
+  final String month = now.month.toString().padLeft(2, '0');
+  final String day = now.day.toString().padLeft(2, '0');
+  return '${now.year.toString().padLeft(4, '0')}-$month-$day';
 }

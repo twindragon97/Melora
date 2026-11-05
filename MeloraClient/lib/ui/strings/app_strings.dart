@@ -533,7 +533,15 @@ abstract final class AppStrings {
   static const String playlistLoadFailed =
       "This playlist couldn't be loaded. Try again";
   static const String playlistSavedAsPlaylistConfirmation =
-      'Saved to your playlists';
+      'Saved to Your Library';
+  static const String mixSaveOpen = 'Open';
+  static const String mixSaveRetry = 'Retry';
+  static const String mixSaveSaving = 'Saving playlist…';
+  static const String mixSaveFailed = "Couldn't save this mix as a playlist";
+  static const String mixSaveGenerationGone =
+      'This mix was refreshed. Review it and save again';
+  static const String mixSaveLimitReached =
+      "You've reached the playlist limit";
 
   // ---------------------------------------------------------------------
   // 9. Library (hub).

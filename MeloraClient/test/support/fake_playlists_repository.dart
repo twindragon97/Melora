@@ -64,6 +64,22 @@ class FakePlaylistsRepository implements PlaylistsRepository {
   }
 
   @override
+  Future<PlaylistsResult<PlaylistSummary>> saveMixAsPlaylist({
+    required String baseUrl,
+    required String mixId,
+    required int generation,
+    required String localDate,
+    required String idempotencyKey,
+  }) async {
+    final PlaylistSummary saved = summary(
+      'playlist-saved-${_playlists.length + 1}',
+      name: 'Saved mix',
+    );
+    _playlists.insert(0, saved);
+    return PlaylistsSuccess<PlaylistSummary>(saved, revision: 1);
+  }
+
+  @override
   Future<PlaylistsResult<PlaylistSummary>> update({
     required String baseUrl,
     required String playlistId,

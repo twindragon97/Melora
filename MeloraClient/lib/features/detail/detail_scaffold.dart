@@ -108,12 +108,17 @@ class HeroSquareButton extends ConsumerWidget {
     required this.onPressed,
     this.active = false,
     this.disabledReason,
+    this.busy = false,
     super.key,
   });
 
   final IconData icon;
   final String tooltip;
   final VoidCallback? onPressed;
+
+  /// Hay una petición en vuelo: el icono pasa a ser [BusyGlyph], que no se
+  /// parece a una pausa ni a un fallo.
+  final bool busy;
 
   /// Resalta el botón cuando su estado está activo (álbum guardado, artista
   /// seguido).
@@ -132,6 +137,7 @@ class HeroSquareButton extends ConsumerWidget {
         onPressed: onPressed,
         active: active,
         disabledReason: disabledReason,
+        busy: busy,
       );
     }
     return Tooltip(
@@ -160,18 +166,45 @@ class HeroSquareButton extends ConsumerWidget {
                     : AppColors.ghostBorder,
               ),
             ),
-            child: Icon(
-              icon,
-              size: 20,
-              color: !enabled
-                  ? AppColors.textDisabled
-                  : active
-                  ? AppColors.blueLight
-                  : AppColors.textPrimary,
-            ),
+            child: busy
+                ? const BusyGlyph(size: 20, color: AppColors.blueLight)
+                : Icon(
+                    icon,
+                    size: 20,
+                    color: !enabled
+                        ? AppColors.textDisabled
+                        : active
+                        ? AppColors.blueLight
+                        : AppColors.textPrimary,
+                  ),
           ),
         ),
       ),
+    );
+  }
+}
+
+/// Indicador de «esperando al servidor» de un botón: rueda que gira, o, con
+/// `disableAnimations` o `reduceMotion`, un reloj de arena quieto (nunca una
+/// pausa ni un aspa).
+class BusyGlyph extends StatelessWidget {
+  const BusyGlyph({required this.size, required this.color, super.key});
+
+  final double size;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    final bool reduceMotion =
+        MediaQuery.disableAnimationsOf(context) ||
+        View.of(context).platformDispatcher.accessibilityFeatures.reduceMotion;
+    if (reduceMotion) {
+      return Icon(Icons.hourglass_top_rounded, size: size, color: color);
+    }
+    return SizedBox(
+      width: size,
+      height: size,
+      child: CircularProgressIndicator(strokeWidth: 2, color: color),
     );
   }
 }

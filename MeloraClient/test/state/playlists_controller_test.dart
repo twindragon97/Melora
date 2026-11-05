@@ -171,6 +171,16 @@ class _FakeServer implements PlaylistsRepository {
   }) async => PlaylistsSuccess<PlaylistSummary>(_summary());
 
   @override
+  Future<PlaylistsResult<PlaylistSummary>> saveMixAsPlaylist({
+    required String baseUrl,
+    required String mixId,
+    required int generation,
+    required String localDate,
+    required String idempotencyKey,
+  }) async =>
+      const PlaylistsFailure<PlaylistSummary>(PlaylistsErrorCode.network);
+
+  @override
   Future<PlaylistsResult<PlaylistSummary>> update({
     required String baseUrl,
     required String playlistId,
@@ -335,37 +345,47 @@ void main() {
     expect(container.read(artworkStoreProvider), contains('only-in-list'));
   });
 
-  test('U-C1: quitar, mover y editar conservan las teselas de la lista', () async {
-    final List<ServerArtwork> tiles = _tiles;
-    expect(state().playlists.single.artworkTiles, tiles);
+  test(
+    'U-C1: quitar, mover y editar conservan las teselas de la lista',
+    () async {
+      final List<ServerArtwork> tiles = _tiles;
+      expect(state().playlists.single.artworkTiles, tiles);
 
-    await controller().removeItem(_id, 'b');
-    expect(state().playlists.single.trackCount, 2);
-    expect(state().playlists.single.artworkTiles, tiles, reason: 'trackCount');
+      await controller().removeItem(_id, 'b');
+      expect(state().playlists.single.trackCount, 2);
+      expect(
+        state().playlists.single.artworkTiles,
+        tiles,
+        reason: 'trackCount',
+      );
 
-    await controller().moveItem(_id, 'c', 0);
-    expect(state().playlists.single.artworkTiles, tiles, reason: 'revision');
+      await controller().moveItem(_id, 'c', 0);
+      expect(state().playlists.single.artworkTiles, tiles, reason: 'revision');
 
-    await controller().update(_id, name: 'Gym 2');
-    expect(state().playlists.single.artworkTiles, tiles, reason: 'update');
-  });
+      await controller().update(_id, name: 'Gym 2');
+      expect(state().playlists.single.artworkTiles, tiles, reason: 'update');
+    },
+  );
 
-  test('U-C1: el optimista de editar conserva las teselas del detalle', () async {
-    final Completer<void> gate = Completer<void>();
-    server.holdWrite = gate;
+  test(
+    'U-C1: el optimista de editar conserva las teselas del detalle',
+    () async {
+      final Completer<void> gate = Completer<void>();
+      server.holdWrite = gate;
 
-    final Future<PlaylistsErrorCode?> pending = controller().update(
-      _id,
-      name: 'Gym 2',
-    );
-    await settle();
+      final Future<PlaylistsErrorCode?> pending = controller().update(
+        _id,
+        name: 'Gym 2',
+      );
+      await settle();
 
-    final PlaylistSummary optimistic = state().details[_id]!.detail!.summary;
-    expect(optimistic.name, 'Gym 2');
-    expect(optimistic.artworkTiles, _tiles);
-    gate.complete();
-    await pending;
-  });
+      final PlaylistSummary optimistic = state().details[_id]!.detail!.summary;
+      expect(optimistic.name, 'Gym 2');
+      expect(optimistic.artworkTiles, _tiles);
+      gate.complete();
+      await pending;
+    },
+  );
 
   test('409 de revisión levanta el aviso y recarga', () async {
     // Otro dispositivo cambió la playlist: la revisión del servidor avanzó.

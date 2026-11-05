@@ -361,6 +361,10 @@ enum PlaylistsErrorCode {
   /// 409 `playlist.limit_reached`: tope de playlists o de pistas por playlist.
   limitReached,
 
+  /// 409 `conflict.mix_generation_gone`: la generación que el usuario veía ya
+  /// no existe; hay que recargar el mix (m23c §6).
+  mixGenerationGone,
+
   /// 429 o 503.
   unavailable,
 
@@ -411,6 +415,19 @@ abstract class PlaylistsRepository {
     required String name,
     String? description,
     String? initialTrackId,
+  });
+
+  /// Copia a una playlist la [generation] de un mix que el usuario está viendo
+  /// (m23c §6). [idempotencyKey] identifica **una pulsación**: sus reintentos
+  /// la reutilizan y devuelven la misma playlist; otra pulsación usa otra clave
+  /// y crea otra copia. [localDate] es la fecha del dispositivo (`YYYY-MM-DD`),
+  /// con la que el servidor nombra la playlist.
+  Future<PlaylistsResult<PlaylistSummary>> saveMixAsPlaylist({
+    required String baseUrl,
+    required String mixId,
+    required int generation,
+    required String localDate,
+    required String idempotencyKey,
   });
 
   /// [description] `null` no la envía; `(value: null)` la borra.
@@ -526,6 +543,34 @@ class DioPlaylistsRepository implements PlaylistsRepository {
         },
       ),
       PlaylistSummary.fromJson,
+    );
+  }
+
+  @override
+  Future<PlaylistsResult<PlaylistSummary>> saveMixAsPlaylist({
+    required String baseUrl,
+    required String mixId,
+    required int generation,
+    required String localDate,
+    required String idempotencyKey,
+  }) {
+    final String trimmed = baseUrl.endsWith('/')
+        ? baseUrl.substring(0, baseUrl.length - 1)
+        : baseUrl;
+    return _send<PlaylistSummary>(
+      () => _dio.post<dynamic>(
+        '$trimmed/api/v1/me/mixes/${Uri.encodeComponent(mixId)}/save',
+        data: <String, Object?>{
+          'generation': generation,
+          'local_date': localDate,
+        },
+        options: Options(
+          headers: <String, Object>{'Idempotency-Key': idempotencyKey},
+        ),
+      ),
+      // 201 (clave nueva) y 200 (reintento) traen la misma forma.
+      (Map<String, dynamic> body) =>
+          PlaylistSummary.fromJson(_map(body['playlist'], 'playlist')),
     );
   }
 
@@ -712,6 +757,8 @@ class DioPlaylistsRepository implements PlaylistsRepository {
         return PlaylistsErrorCode.unknownTrack;
       case 'playlist.limit_reached':
         return PlaylistsErrorCode.limitReached;
+      case 'conflict.mix_generation_gone':
+        return PlaylistsErrorCode.mixGenerationGone;
     }
     switch (response.statusCode) {
       case 404:

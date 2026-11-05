@@ -544,6 +544,7 @@ class DesktopHeroButton extends StatelessWidget {
     required this.onPressed,
     required this.active,
     required this.disabledReason,
+    this.busy = false,
     super.key,
   });
 
@@ -552,6 +553,9 @@ class DesktopHeroButton extends StatelessWidget {
   final VoidCallback? onPressed;
   final bool active;
   final String? disabledReason;
+
+  /// Hay una petición en vuelo: el icono pasa a ser [BusyGlyph].
+  final bool busy;
 
   @override
   Widget build(BuildContext context) {
@@ -584,7 +588,10 @@ class DesktopHeroButton extends StatelessWidget {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: <Widget>[
-              Icon(icon, size: 16, color: foreground),
+              if (busy)
+                BusyGlyph(size: 16, color: foreground)
+              else
+                Icon(icon, size: 16, color: foreground),
               const SizedBox(width: 8),
               Text(
                 label,
