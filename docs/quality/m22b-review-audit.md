@@ -437,3 +437,15 @@ A43 cerrada (cabecera repetida y valores enormes; el botón nunca queda en «Syn
 | R114 | baja | La relectura correcta deja un `error` viejo | **Corregir**: `error: null` |
 | R115 | baja | `on Object { result = null; }` traga la excepción | **Corregir**: reportarla (`FlutterError.reportError`) manteniendo la marca |
 | A47 | info | Sin logs ni credenciales nuevas | Nada |
+
+### Correcciones R112-R115 (`c7f4fe6d`): re-revisión y re-auditoría PASS (2026-11-05)
+
+R112 cerrado en los cuatro órdenes (reload durante la relectura, relectura durante el reload, dos reloads, cambio de
+usuario con la marca puesta). R113 sin bucle: `applyDownloadResult` sólo lo llama el Download de una pista.
+
+| # | Sev. | Hallazgo | Decisión |
+|---|---|---|---|
+| R116 | baja | `_downloadResultCount++` va después de la salida temprana «la pista no está en la lista»: una pista recién llegada descargada durante la relectura sale como no descargada | **Corregir**: subir el contador tras comprobar la sesión; prueba |
+| R117 | info | Un aviso antes de la primera página del primer `reload` se descarta por `!hasLoaded` | **Corregir**: tratar `isLoading` antes que `hasLoaded` (posponer) |
+| A48 | info | `reportError` podría llevar un trozo de respuesta en un `FormatException`; hoy sólo a consola local | Anotado: filtrar si algún día hay destino remoto de errores |
+| A49 | info | `_downloadResultCount` no se reinicia al cambiar de sesión | Nada: la generación ya descarta la relectura |
