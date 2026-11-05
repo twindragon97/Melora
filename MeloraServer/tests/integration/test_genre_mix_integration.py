@@ -69,7 +69,7 @@ async def _tags_clean(e: E) -> None:  # noqa: F811
     await _wipe_tags(e)
 
 
-async def _seed_genres(e: E, guard, *, cache_tag_tracks: bool = True) -> None:  # noqa: F811
+async def _seed_genres(e: E, guard, *, cache_tag_tracks: bool = True, known_tracks: bool = True) -> None:  # noqa: F811
     seeds = [e.key(f"Seed{n}") for n in range(6)]
     for name, count, owners in _TAGS:
         for owner in owners:
@@ -84,7 +84,7 @@ async def _seed_genres(e: E, guard, *, cache_tag_tracks: bool = True) -> None:  
     # material y no se planifica.
     # Sólo S0 (Power metal) y S3 (hard rock): con más, los géneros comparten pistas conocidas y el solape de §4.3 cede.
     for n, seed in enumerate(seeds):
-        if n not in (0, 3):
+        if not known_tracks or n not in (0, 3):
             continue
         await e.x(
             "INSERT INTO personalization_signal (user_id, kind, period, artist_key, title_key, artist_name, title, "
@@ -178,8 +178,27 @@ async def test_con_la_demanda_filling_y_sin_la_bandera_se_piden_las_etiquetas_de
         tag_store=PostgresTagCacheStore(worker),
     )
 
-    # Sin pistas de etiqueta cacheadas sólo se planifican los Genre con material conocido propio (Power metal y
-    # hard rock); un Genre sin ningún material no se planifica y, por tanto, su etiqueta no se pide (ver el informe).
-    assert {tag_key for tag_key, _ in wanted} == {"power metal", "hard rock"}, wanted
+    # Sin pistas de etiqueta cacheadas sólo se planifican Power metal y hard rock (material conocido propio), pero
+    # se piden también las de metalcore, candidato dentro del tope aunque aún sin material (S5-fix).
+    assert {tag_key for tag_key, _ in wanted} == {"power metal", "hard rock", "metalcore"}, wanted
     for tag_key in ("german", "80s", "heavy metal", "metal"):
         assert tag_key not in {k for k, _ in wanted}
+
+
+async def test_sin_pistas_conocidas_ni_cache_se_piden_las_etiquetas_de_los_candidatos(e: E) -> None:  # noqa: F811
+    guard = await _seed_user(e, seeds_count=6, similars_per_seed=0, demand="filling")
+    await _seed_genres(e, guard, cache_tag_tracks=False, known_tracks=False)
+    worker = e.worker
+
+    wanted = await wanted_tags_for(
+        guard.user_id,
+        state_store=PostgresGenerationStateStore(worker),
+        profile_store=PostgresProfileStore(worker),
+        snapshot_store=PostgresGenerationSnapshotStore(worker),
+        memory_store=PostgresCandidateMemoryStore(worker),
+        tag_store=PostgresTagCacheStore(worker),
+    )
+
+    # Ningún Genre se planifica (sin material), pero los tres candidatos dentro del tope piden su etiqueta.
+    # No: país ni década, absorbidas por Jaccard (heavy metal, metal, post-hardcore) ni la cuarta (fuera del tope).
+    assert {tag_key for tag_key, _ in wanted} == {"power metal", "hard rock", "metalcore"}, wanted

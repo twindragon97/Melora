@@ -25,6 +25,7 @@ from dataclasses import dataclass
 from datetime import datetime
 
 from melora.personalization.batch_plan import DAILY, DISCOVERY, MixRef, PlannedMix
+from melora.personalization.genre_mix import GenreCandidate
 from melora.personalization.mix_models import MixKind
 from melora.personalization.profile import Profile, Seed
 from melora.personalization.tag_fill import ArtistTag, choose_fill_tags
@@ -69,6 +70,7 @@ def wanted_tags(
     *,
     now: datetime,
     current_version: int,
+    genre_candidates: Sequence[GenreCandidate] = (),
 ) -> tuple[tuple[str, str], ...]:
     wanted: dict[str, str] = {}
     for mix in planned:
@@ -80,6 +82,12 @@ def wanted_tags(
         else:
             continue
         for tag_key in tag_keys:
+            if tag_key not in wanted and _is_missing_or_due(tag_key, tag_cache, now, current_version):
+                wanted[tag_key] = _tag_name(tag_key, artist_tags)
+    # Un Genre sólo se planifica si ya tiene material, y el material sólo llega si se pidió su etiqueta: las
+    # etiquetas de los candidatos se piden aunque el mix aún no esté planificado, para no cerrar ese círculo.
+    for candidate in genre_candidates:
+        for tag_key in candidate.tag_keys:
             if tag_key not in wanted and _is_missing_or_due(tag_key, tag_cache, now, current_version):
                 wanted[tag_key] = _tag_name(tag_key, artist_tags)
     return tuple(wanted.items())
