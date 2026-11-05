@@ -8,7 +8,10 @@ Logs [F6]: nunca el `LovedItem` ni nombres de artista/título; sólo el tipo de 
 
 from __future__ import annotations
 
+import asyncio
 import logging
+import random
+import time
 import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
@@ -16,9 +19,14 @@ from datetime import datetime
 
 from melora.lastfm.loved_item_store import LovedItemStore
 from melora.lastfm.loved_like_writer import LikeWriteResult, LovedLikeWriter
+from melora.lastfm.loved_outcome import LovedOutcomeKind
+from melora.lastfm.loved_resolver import LovedResolver
 from melora.platform.errors import DatabaseUnavailableError
 
 logger = logging.getLogger(__name__)
+
+#: Tope de cada espera por espaciado del presupuesto de YTM (`ytm_budget_store.py:23`).
+MAX_SPACING_SLEEP_SECONDS = 5
 
 
 @dataclass(frozen=True, slots=True)
@@ -77,11 +85,21 @@ class LovedSyncRunner:
         like_writer: LovedLikeWriter,
         notify: Callable[[uuid.UUID], Awaitable[None]],
         settings: LovedSyncRunnerSettings,
+        resolver: LovedResolver | None = None,
+        db_now: Callable[[], Awaitable[datetime]] | None = None,
+        jitter: Callable[[], float] = random.random,
+        sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+        monotonic: Callable[[], float] = time.monotonic,
     ) -> None:
         self._item_store = item_store
         self._like_writer = like_writer
         self._notify = notify
         self._settings = settings
+        self._resolver = resolver
+        self._db_now = db_now
+        self._jitter = jitter
+        self._sleep = sleep
+        self._monotonic = monotonic
 
     async def run_phase_a(self, seeded_before: datetime, result: LovedTurnResult) -> bool:
         """Pasos 1-5 para todos los usuarios; devuelve False si hay que saltarse la fase B."""
@@ -169,3 +187,72 @@ class LovedSyncRunner:
             logger.warning("Falló el aviso de loved de un usuario: %s", type(error).__name__)
             return
         result.notified_users += 1
+
+    async def run_phase_b(self, result: LovedTurnResult) -> None:
+        """Paso 6 (§2.2): resuelve el lote global, con tope de tiempo y corte por disyuntor."""
+        if self._resolver is None or self._db_now is None:
+            raise RuntimeError("La fase B necesita resolver y db_now.")
+        settings = self._settings
+        started = self._monotonic()
+        try:
+            batch = await self._item_store.next_batch(settings.resolutions_per_turn)
+        except DatabaseUnavailableError:
+            result.errors += 1
+            logger.warning("Sin base de datos al elegir el lote de loved; se corta la fase B.")
+            return
+        for item in batch:
+            if self._monotonic() - started >= settings.resolution_step_budget_seconds:
+                result.step_budget_exhausted = True
+                return
+            try:
+                keep_going = await self._resolve_item(item, result)
+            except DatabaseUnavailableError:
+                result.errors += 1
+                logger.warning("Sin base de datos en la fase B de loved; se corta.")
+                return
+            except Exception as error:
+                # S7-2b: red de seguridad F1 (settle TRANSIENT en un try propio) y aviso si settle devolvió True.
+                result.errors += 1
+                logger.warning("Falló la resolución de un loved: %s", type(error).__name__)
+                return
+            if not keep_going:
+                return
+
+    async def _resolve_item(self, item, result: LovedTurnResult) -> bool:
+        """Resuelve un ítem (con reintentos por espaciado); devuelve False si hay que cortar la fase B."""
+        attempts = 1 + self._settings.spacing_retry_max
+        for attempt in range(attempts):
+            now = await self._db_now()
+            resolved = await self._resolver.resolve(item, now=now, jitter=self._jitter())
+            outcome = resolved.outcome
+            kind = outcome.kind
+            # S7-2b: aquí, aviso por ítem si resolved.settled, y like inmediato tras RESOLVED.
+            if kind is LovedOutcomeKind.SPACING:
+                if attempt + 1 < attempts:
+                    wait = outcome.wait_seconds
+                    delay = MAX_SPACING_SLEEP_SECONDS if wait is None else min(wait, MAX_SPACING_SLEEP_SECONDS)
+                    await self._sleep(max(delay, 0))
+                    continue
+                result.spacing += 1
+                return True
+            if kind is LovedOutcomeKind.RATE_LIMITED:
+                result.provider_halted = True
+                return False
+            self._count_outcome(kind, result)
+            return True
+        return True
+
+    @staticmethod
+    def _count_outcome(kind: LovedOutcomeKind, result: LovedTurnResult) -> None:
+        if kind is LovedOutcomeKind.RESOLVED:
+            result.resolved += 1
+        elif kind is LovedOutcomeKind.NEEDS_PICK:
+            result.needs_pick += 1
+        elif kind is LovedOutcomeKind.NO_MATCH:
+            result.no_match += 1
+        elif kind is LovedOutcomeKind.TRANSIENT:
+            result.transient += 1
+        elif kind is LovedOutcomeKind.NO_BUDGET:
+            result.no_budget += 1
+        elif kind is LovedOutcomeKind.WAIT:
+            result.waits += 1
