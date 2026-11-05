@@ -185,6 +185,9 @@ async def test_con_yes_borra_todo_de_todos_vinculos_incluidos_y_conserva_ajustes
         scrobble_outbox=2,
         love_queue=2,
         love_sent=2,
+        loved_items=0,
+        loved_syncs=0,
+        loved_cases=0,
         affected_users=2,
     )
     assert await _total(p, PRIVATE_TABLES) == 0
@@ -238,6 +241,9 @@ async def test_escribe_la_auditoria_con_los_recuentos_y_sin_usuarios(p: P) -> No
         "scrobble_outbox_count": 2,
         "love_queue_count": 2,
         "love_sent_count": 2,
+        "loved_item_count": 0,
+        "loved_sync_count": 0,
+        "loved_case_count": 0,
         "affected_user_count": 2,
     }
 
@@ -250,7 +256,7 @@ async def test_es_idempotente_la_segunda_vez_da_cero(p: P) -> None:
         counts = await asyncio.wait_for(purge_instance_lastfm_data(p.owner), STEP_TIMEOUT)
         await asyncio.sleep(0.4)
 
-    assert counts == InstancePurgeCounts(*([0] * 13))
+    assert counts == InstancePurgeCounts(*([0] * 16))
     assert received == []
     assert (await _last_audit(p))["change_summary"]["signal_count"] == 0
 
