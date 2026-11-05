@@ -11,11 +11,14 @@ import 'package:melora_client/data/api/lastfm_repository.dart';
 import 'package:melora_client/domain/lastfm.dart';
 
 class _Adapter implements HttpClientAdapter {
-  _Adapter(this.statusCode, this.body, {this.retryAfter});
+  _Adapter(this.statusCode, this.body, {this.retryAfter, this.repeated});
 
   final int statusCode;
   final Object? body;
   final String? retryAfter;
+
+  /// Cabecera `Retry-After` repetida: un valor por línea.
+  final List<String>? repeated;
   RequestOptions? lastRequest;
 
   @override
@@ -33,7 +36,8 @@ class _Adapter implements HttpClientAdapter {
       statusCode,
       headers: <String, List<String>>{
         Headers.contentTypeHeader: <String>[Headers.jsonContentType],
-        if (retryAfter != null) 'retry-after': <String>[retryAfter!],
+        'retry-after':
+            ?repeated ?? (retryAfter == null ? null : <String>[retryAfter!]),
       },
     );
   }
@@ -115,6 +119,48 @@ void main() {
         result as LastFmFailure<LastFmStatus>;
     expect(failure.code, LastFmErrorCode.rateLimited);
     expect(failure.retryAfter, isNull);
+  });
+
+  Future<Duration?> retryAfterOf(_Adapter adapter) async {
+    final LastFmResult<LastFmStatus> result = await _repository(
+      adapter,
+    ).syncLovedNow(baseUrl: base);
+    final LastFmFailure<LastFmStatus> failure =
+        result as LastFmFailure<LastFmStatus>;
+    expect(failure.code, LastFmErrorCode.rateLimited);
+    return failure.retryAfter;
+  }
+
+  test('429 con Retry-After repetido: no lanza y usa el primero', () async {
+    final Duration? wait = await retryAfterOf(
+      _Adapter(
+        429,
+        <String, dynamic>{'code': 'rate_limited'},
+        repeated: <String>['120', '30'],
+      ),
+    );
+    expect(wait, const Duration(seconds: 120));
+  });
+
+  test('429 con Retry-After de más de 1 h: se trata como ausente', () async {
+    final Duration? atCap = await retryAfterOf(
+      _Adapter(429, <String, dynamic>{
+        'code': 'rate_limited',
+      }, retryAfter: '3600'),
+    );
+    final Duration? overCap = await retryAfterOf(
+      _Adapter(429, <String, dynamic>{
+        'code': 'rate_limited',
+      }, retryAfter: '3601'),
+    );
+    final Duration? huge = await retryAfterOf(
+      _Adapter(429, <String, dynamic>{
+        'code': 'rate_limited',
+      }, retryAfter: '9999999999999999'),
+    );
+    expect(atCap, const Duration(hours: 1));
+    expect(overCap, isNull);
+    expect(huge, isNull);
   });
 
   test('409 lastfm_auth_error y lastfm_not_linked', () async {

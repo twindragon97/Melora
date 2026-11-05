@@ -1189,8 +1189,28 @@ class _LovedSyncPerkState extends ConsumerState<_LovedSyncPerk> {
     super.dispose();
   }
 
+  /// Un cambio de estado o de última sincronización ya es la respuesta: la
+  /// marca «no se pudo» de un intento anterior deja de ser verdad (R108).
+  @override
+  void didUpdateWidget(_LovedSyncPerk oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final LastFmLovedSync? before = oldWidget.sync;
+    final LastFmLovedSync? now = widget.sync;
+    if (_hasSyncFailed &&
+        (before?.state != now?.state ||
+            before?.lastSyncedAt != now?.lastSyncedAt)) {
+      _hasSyncFailed = false;
+    }
+  }
+
   DateTime? _availableAt() {
-    final DateTime? fromServer = widget.sync?.syncNowAvailableAt;
+    // La hora es del servidor: un reloj del dispositivo atrasado no debe
+    // deshabilitar el botón más que el límite real (R105).
+    final DateTime? serverTime = widget.sync?.syncNowAvailableAt;
+    final DateTime cap = DateTime.now().add(_syncNowDefaultWait);
+    final DateTime? fromServer = serverTime != null && serverTime.isAfter(cap)
+        ? cap
+        : serverTime;
     final DateTime? local = _blockedUntil;
     if (fromServer == null || (local != null && local.isAfter(fromServer))) {
       return local;
@@ -1243,39 +1263,52 @@ class _LovedSyncPerkState extends ConsumerState<_LovedSyncPerk> {
       _isSending = true;
       _hasSyncFailed = false;
     });
-    final LastFmActionResult result = await ref
-        .read(lastFmControllerProvider.notifier)
-        .syncLovedNow();
+    LastFmActionResult? result;
+    try {
+      result = await ref.read(lastFmControllerProvider.notifier).syncLovedNow();
+    } on Object {
+      // Una excepción inesperada no deja el botón en «Syncing…»: vuelve a
+      // habilitarse con la marca de error (R110).
+      result = null;
+    }
     if (!mounted) {
       return;
     }
-    String? announcement;
+    // `discarded` (cerrojo ocupado por otra acción o cambio de usuario) y lo
+    // inesperado son «no se pudo, reintenta»: nunca un revertir mudo (R107).
+    final bool isRateLimited =
+        result?.outcome == LastFmActionOutcome.failed &&
+        result?.errorCode == LastFmErrorCode.rateLimited;
+    final bool isStateRefreshed =
+        result?.outcome == LastFmActionOutcome.failed &&
+        (result?.errorCode == LastFmErrorCode.authError ||
+            result?.errorCode == LastFmErrorCode.notLinked);
+    final bool hasFailed =
+        result?.outcome != LastFmActionOutcome.done &&
+        !isRateLimited &&
+        !isStateRefreshed;
+    // Fuera de `setState`: el repositorio ya acotó `retryAfter` a 1 h.
+    final DateTime? blockedUntil = isRateLimited
+        ? DateTime.now().add(result?.retryAfter ?? _syncNowDefaultWait)
+        : null;
     setState(() {
       _isSending = false;
-      if (result.outcome != LastFmActionOutcome.failed) {
-        return;
-      }
-      switch (result.errorCode) {
-        case LastFmErrorCode.authError || LastFmErrorCode.notLinked:
-          // El controlador releyó el estado: el cambio de la tarjeta es la
-          // respuesta (como con el reintento de scrobbles).
-          break;
-        case LastFmErrorCode.rateLimited:
-          _blockedUntil = DateTime.now().add(
-            result.retryAfter ?? _syncNowDefaultWait,
-          );
-          _scheduleWakeUp();
-          announcement = AppStrings.lastFmLovedSyncAvailableIn(
-            _minutesLeft() ?? 1,
-          );
-        default:
-          _hasSyncFailed = true;
-          announcement = AppStrings.lastFmLovedSyncFailed;
+      _hasSyncFailed = hasFailed;
+      if (blockedUntil != null) {
+        _blockedUntil = blockedUntil;
       }
     });
-    final String? text = announcement;
-    if (text != null) {
-      unawaited(SemanticsService.sendAnnouncement(view, text, textDirection));
+    String? announcement;
+    if (blockedUntil != null) {
+      _scheduleWakeUp();
+      announcement = AppStrings.lastFmLovedSyncAvailableIn(_minutesLeft() ?? 1);
+    } else if (hasFailed) {
+      announcement = AppStrings.lastFmLovedSyncFailed;
+    }
+    if (announcement != null) {
+      unawaited(
+        SemanticsService.sendAnnouncement(view, announcement, textDirection),
+      );
     }
   }
 
@@ -1316,11 +1349,10 @@ class _LovedSyncPerkState extends ConsumerState<_LovedSyncPerk> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: <Widget>[
-              Semantics(
-                liveRegion: true,
-                container: true,
-                child: _LovedSyncStateLine(sync: sync),
-              ),
+              // Sin región viva: el cambio de estado ya se anuncia una vez
+              // (el `ref.listen` de `build`, que filtra por estado y motivo);
+              // una región viva lo repetiría y anunciaría cada recuento (R106).
+              _LovedSyncStateLine(sync: sync),
               if (sync.needsPick > 0) ...<Widget>[
                 const SizedBox(height: 4),
                 _LovedSyncLine(

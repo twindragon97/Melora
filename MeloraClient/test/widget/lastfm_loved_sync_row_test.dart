@@ -332,6 +332,25 @@ void main() {
         expect(h.announcements, contains('Up to date · 61 loved tracks'));
       });
 
+      testWidgets('la línea de estado no es región viva (se anuncia una vez)', (
+        WidgetTester tester,
+      ) async {
+        final _Harness h = _Harness(tester, shell);
+        await h.pump(_loved(total: 61));
+
+        expect(
+          find.ancestor(
+            of: find.text('Up to date · 61 loved tracks'),
+            matching: find.byWidgetPredicate(
+              (Widget w) => w is Semantics && w.properties.liveRegion == true,
+            ),
+          ),
+          findsNothing,
+        );
+        await h.refreshWith(_loved(total: 62, added: 62));
+        expect(h.announcements, isEmpty);
+      });
+
       testWidgets(
         'un recuento que cambia sin cambiar de estado no se anuncia',
         (WidgetTester tester) async {

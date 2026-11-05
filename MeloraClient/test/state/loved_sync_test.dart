@@ -252,6 +252,29 @@ void main() {
       },
     );
 
+    test(
+      'un cambio de usuario dentro de la ventana descarta el aviso',
+      () async {
+        await start();
+        await emit(const LovedSyncChangedEvent());
+        expect(ticks, hasLength(1));
+        final void Function() stale = ticks.single;
+
+        FakeSignedInSession.userId = 'user-b';
+        container.invalidate(sessionControllerProvider);
+        await pumpEventQueue();
+        stale();
+        await pumpEventQueue();
+
+        expect(notices, 0, reason: 'el aviso era del usuario anterior');
+
+        // El usuario nuevo abre su propia ventana y su aviso sí se publica.
+        await emit(const LovedSyncChangedEvent());
+        await fireTicks();
+        expect(notices, 1);
+      },
+    );
+
     test('account.link_changed de otro proveedor no relee Liked', () async {
       await start();
       await emit(

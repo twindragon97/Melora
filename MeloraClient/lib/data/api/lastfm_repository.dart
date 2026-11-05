@@ -142,6 +142,9 @@ abstract class LastFmRepository {
   });
 }
 
+/// Tope de un `Retry-After` creíble (1 h): más se trata como ausente.
+const int _maxRetryAfterSeconds = 3600;
+
 class DioLastFmRepository implements LastFmRepository {
   const DioLastFmRepository(this._dio);
 
@@ -248,13 +251,17 @@ class DioLastFmRepository implements LastFmRepository {
     }
   }
 
-  /// `Retry-After` en segundos enteros >= 0; cualquier otra forma (fecha HTTP,
-  /// texto) se ignora y quien llama usa su plazo por defecto.
+  /// `Retry-After` en segundos enteros entre 0 y 1 h; cualquier otra forma
+  /// (fecha HTTP, texto, cabecera repetida ilegible, valor enorme) se ignora y
+  /// quien llama usa su plazo por defecto. Se lee la primera si viene repetida.
   Duration? _retryAfter(Response<dynamic>? response) {
     final int? seconds = int.tryParse(
-      response?.headers.value('retry-after') ?? '',
+      response?.headers['retry-after']?.firstOrNull ?? '',
     );
-    return seconds == null || seconds < 0 ? null : Duration(seconds: seconds);
+    if (seconds == null || seconds < 0 || seconds > _maxRetryAfterSeconds) {
+      return null;
+    }
+    return Duration(seconds: seconds);
   }
 
   Future<LastFmResult<void>> _sendEmpty(

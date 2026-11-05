@@ -306,6 +306,77 @@ void main() {
         expect(find.text(AppStrings.lastFmLovedSyncFailed), findsNothing);
       });
 
+      testWidgets('R107: acción descartada por el cerrojo: marca de error', (
+        WidgetTester tester,
+      ) async {
+        final _Harness h = _Harness(tester, shell);
+        await h.pump(_loved());
+        // Otra acción del controlador (reintento de scrobbles, que no termina)
+        // tiene el cerrojo: «Sync now» vuelve `discarded`.
+        final ProviderContainer container = ProviderScope.containerOf(
+          tester.element(find.byType(LastFmScreen)),
+        );
+        unawaited(
+          container.read(lastFmControllerProvider.notifier).retryScrobbles(),
+        );
+        await tester.pump();
+
+        await h.tapButton(h.syncNow);
+        await h.settle();
+
+        expect(h.repository.calls, isNot(contains('syncLovedNow')));
+        expect(h.isEnabled(h.syncNow), isTrue);
+        expect(find.text(AppStrings.lastFmLovedSyncFailed), findsOneWidget);
+        expect(h.announcements, contains(AppStrings.lastFmLovedSyncFailed));
+      });
+
+      testWidgets('R110: una excepción inesperada no deja «Syncing…»', (
+        WidgetTester tester,
+      ) async {
+        final _Harness h = _Harness(tester, shell);
+        h.repository.onSyncLovedNow = () async => throw StateError('boom');
+        await h.pump(_loved());
+
+        await h.tapButton(h.syncNow);
+        await h.settle();
+
+        expect(find.text('Syncing…'), findsNothing);
+        expect(h.isEnabled(h.syncNow), isTrue);
+        expect(find.text(AppStrings.lastFmLovedSyncFailed), findsOneWidget);
+      });
+
+      testWidgets('R108: la marca de error se borra al cambiar el estado', (
+        WidgetTester tester,
+      ) async {
+        final _Harness h = _Harness(tester, shell);
+        h.repository.onSyncLovedNow = () async =>
+            const LastFmFailure<LastFmStatus>(LastFmErrorCode.network);
+        await h.pump(_loved());
+        await h.tapButton(h.syncNow);
+        await h.settle();
+        expect(find.text(AppStrings.lastFmLovedSyncFailed), findsOneWidget);
+
+        // Misma lectura: la marca sigue.
+        await h.refreshWith(_loved());
+        expect(find.text(AppStrings.lastFmLovedSyncFailed), findsOneWidget);
+
+        // El estado cambia: ya no es verdad.
+        await h.refreshWith(_loved(state: 'syncing'));
+        expect(find.text(AppStrings.lastFmLovedSyncFailed), findsNothing);
+      });
+
+      testWidgets('R105: un plazo del servidor lejano se acota a 5 min', (
+        WidgetTester tester,
+      ) async {
+        final _Harness h = _Harness(tester, shell);
+        await h.pump(
+          _loved(availableAt: DateTime.now().add(const Duration(hours: 5))),
+        );
+
+        expect(find.text('Available in 5 min'), findsOneWidget);
+        expect(h.isEnabled('Available in 5 min'), isFalse);
+      });
+
       testWidgets('sync_now_available_at futuro al abrir: deshabilitado', (
         WidgetTester tester,
       ) async {

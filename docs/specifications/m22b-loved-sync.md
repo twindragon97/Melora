@@ -264,7 +264,7 @@ también Liked Songs con `account.link_changed` nulo y con `hello` (D-318).
     sobre `total`);
   - `syncing`: «Syncing…» con indicador de actividad que **no** se parece a pausa ni a error;
   - `up_to_date`: «Up to date · 61 loved tracks»;
-  - `paused`: «Paused · Last.fm isn't responding» / «Paused · storage limit reached», con icono además del color;
+  - `paused`: «Paused · Last.fm isn't responding» (`lastfm_unreachable`) / «Paused · Last.fm sent an incomplete list, retrying» (`lastfm_incomplete`), con icono además del color;
   - si `needs_pick > 0`, segunda línea «3 need your pick» que abre «Needs your pick» de Descargas;
   - si `not_found + failed > 0`, «4 couldn't be added» informativo (sin acción, sin lenguaje de error; los `failed` se
     reintentan solos cada semana).
