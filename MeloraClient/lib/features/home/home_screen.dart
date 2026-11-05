@@ -151,12 +151,7 @@ class _HomeContent extends ConsumerWidget {
         ],
       },
       const _RecentlyPlayed(),
-      _MadeForYou(mixes: _mixesOfKinds(mixes, _madeForYouKinds)),
-      // Orden fijo y filas vacías ocultas (D-323): ni hueco ni encabezado.
-      for (final _MixFamily family in _mixFamilies)
-        if (_mixesOfKinds(mixes, family.kinds) case final List<MixSummary> row
-            when row.isNotEmpty)
-          _MixFamilyRow(title: family.title, mixes: row),
+      _MadeForYou(mixes: _mixesOfKinds(mixes, _allMixKinds)),
       const _QuickPicks(),
       const _BecauseYouPlayed(),
       _YourPlaylists(
@@ -448,8 +443,10 @@ class _RecentlyPlayedState extends ConsumerState<_RecentlyPlayed> {
   }
 }
 
-/// "Made for you" (M:L157-172), desde `GET /me/mixes`. El comportamiento común
-/// (región, reintento, enlace) está en [MadeForYouRegion].
+/// Las filas de mixes ("Made for you", M:L157-172, y las familias nuevas),
+/// desde `GET /me/mixes`. Todas viven dentro de la misma [MadeForYouRegion]
+/// (región anunciada, reintento, enlace), así que su aparición se anuncia igual
+/// y la atribución de Last.fm sale una vez, en la primera fila que se pinte.
 class _MadeForYou extends StatelessWidget {
   const _MadeForYou({required this.mixes});
 
@@ -464,23 +461,27 @@ class _MadeForYou extends StatelessWidget {
             BuildContext context,
             List<MixSummary> mixes,
             VoidCallback openLastFm,
-          ) => _RailSection(
-            header: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                const SectionHeader(
-                  title: AppStrings.homeMadeForYou,
-                  isPrivateToUser: true,
+          ) {
+            // Orden fijo y filas vacías ocultas (D-323): ni hueco ni encabezado.
+            final List<Widget> rows = <Widget>[];
+            for (final _MixFamily family in _mixRows) {
+              final List<MixSummary> row = _mixesOfKinds(mixes, family.kinds);
+              if (row.isEmpty) {
+                continue;
+              }
+              if (rows.isNotEmpty) {
+                rows.add(const SizedBox(height: 28));
+              }
+              rows.add(
+                _MixFamilyRow(
+                  title: family.title,
+                  mixes: row,
+                  onOpenLastFm: rows.isEmpty ? openLastFm : null,
                 ),
-                const SizedBox(height: 4),
-                LastFmAttributionLink(onTap: openLastFm),
-              ],
-            ),
-            gap: 13,
-            children: <Widget>[
-              for (final MixSummary mix in mixes) _MixCardFor(mix: mix),
-            ],
-          ),
+              );
+            }
+            return Column(children: rows);
+          },
     );
   }
 }
@@ -498,10 +499,15 @@ class _MixFamily {
   final List<MixKind> kinds;
 }
 
-const List<_MixFamily> _mixFamilies = <_MixFamily>[
+const List<_MixFamily> _mixRows = <_MixFamily>[
+  _MixFamily(AppStrings.homeMadeForYou, _madeForYouKinds),
   _MixFamily(AppStrings.homeArtistMixes, <MixKind>[MixKind.artist]),
   _MixFamily(AppStrings.homeGenreMixes, <MixKind>[MixKind.genre]),
   _MixFamily(AppStrings.homeRecommendedRadios, <MixKind>[MixKind.radio]),
+];
+
+final List<MixKind> _allMixKinds = <MixKind>[
+  for (final _MixFamily family in _mixRows) ...family.kinds,
 ];
 
 /// Conserva el orden de la lista: el servidor ya la entrega por familia y, en
@@ -512,18 +518,33 @@ List<MixSummary> _mixesOfKinds(List<MixSummary> mixes, List<MixKind> kinds) =>
         if (kinds.contains(mix.kind)) mix,
     ];
 
-/// Fila de una familia nueva (Artist, Genre, Radio): el carrusel de "Made for
-/// you" con otro título. Va sin la atribución de Last.fm, que sale una vez.
+/// Una fila de mixes (carrusel). Solo la primera lleva la atribución de
+/// Last.fm: [onOpenLastFm] es nulo en las demás.
 class _MixFamilyRow extends StatelessWidget {
-  const _MixFamilyRow({required this.title, required this.mixes});
+  const _MixFamilyRow({
+    required this.title,
+    required this.mixes,
+    required this.onOpenLastFm,
+  });
 
   final String title;
   final List<MixSummary> mixes;
+  final VoidCallback? onOpenLastFm;
 
   @override
   Widget build(BuildContext context) {
+    final VoidCallback? openLastFm = onOpenLastFm;
     return _RailSection(
-      header: SectionHeader(title: title, isPrivateToUser: true),
+      header: openLastFm == null
+          ? SectionHeader(title: title, isPrivateToUser: true)
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                SectionHeader(title: title, isPrivateToUser: true),
+                const SizedBox(height: 4),
+                LastFmAttributionLink(onTap: openLastFm),
+              ],
+            ),
       gap: 13,
       children: <Widget>[
         for (final MixSummary mix in mixes) _MixCardFor(mix: mix),

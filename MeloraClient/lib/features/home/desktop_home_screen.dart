@@ -141,12 +141,7 @@ class _HomeContent extends ConsumerWidget {
             ),
           ],
         },
-        _MadeForYou(mixes: _mixesOfKinds(mixes, _madeForYouKinds)),
-        // Orden fijo y filas vacías ocultas (D-323): ni hueco ni encabezado.
-        for (final _MixFamily family in _mixFamilies)
-          if (_mixesOfKinds(mixes, family.kinds) case final List<MixSummary> row
-              when row.isNotEmpty)
-            _MixFamilyRow(title: family.title, mixes: row),
+        _MadeForYou(mixes: _mixesOfKinds(mixes, _allMixKinds)),
         // Una sección por fila. El prototipo pone "Quick picks" y "Recently
         // played" en dos columnas de la misma fila (D:L152-215), pero en una
         // ventana real se leen como si la pantalla estuviera partida en dos
@@ -482,9 +477,11 @@ class _PersonalizationCard extends StatelessWidget {
   }
 }
 
-/// "Made for you" (D:L134-150): mixes en rejilla de 230 px, 216 de alto, en el
-/// orden del servidor. La atribución de Last.fm va una vez en la cabecera, no
-/// en cada tarjeta.
+/// Las filas de mixes ("Made for you", D:L134-150, y las familias nuevas):
+/// rejillas de 230 px, 216 de alto, en el orden del servidor. Todas viven dentro
+/// de la misma [MadeForYouRegion], así que su aparición se anuncia igual y la
+/// atribución de Last.fm sale una vez, en la cabecera de la primera fila que se
+/// pinte.
 class _MadeForYou extends StatelessWidget {
   const _MadeForYou({required this.mixes});
 
@@ -494,25 +491,36 @@ class _MadeForYou extends StatelessWidget {
   Widget build(BuildContext context) {
     return MadeForYouRegion(
       mixes: mixes,
-      builder: (BuildContext context, List<MixSummary> mixes, openLastFm) =>
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: <Widget>[
-              DesktopSectionTitle(
-                title: AppStrings.homeMadeForYou,
-                trailingText: AppStrings.sectionOnlyYours,
-                trailing: Padding(
-                  padding: const EdgeInsets.only(left: 16),
-                  child: LastFmAttributionLink(onTap: openLastFm),
-                ),
-              ),
-              const SizedBox(height: 14),
-              _MixGrid(mixes: mixes),
-            ],
-          ),
+      builder: (BuildContext context, List<MixSummary> mixes, openLastFm) {
+        // Orden fijo y filas vacías ocultas (D-323): ni hueco ni encabezado.
+        final List<Widget> rows = <Widget>[];
+        for (final _MixFamily family in _mixRows) {
+          final List<MixSummary> row = _mixesOfKinds(mixes, family.kinds);
+          if (row.isEmpty) {
+            continue;
+          }
+          if (rows.isNotEmpty) {
+            rows.add(const SizedBox(height: _mixRowsGap));
+          }
+          rows.add(
+            _MixFamilyRow(
+              title: family.title,
+              mixes: row,
+              onOpenLastFm: rows.isEmpty ? openLastFm : null,
+            ),
+          );
+        }
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: rows,
+        );
+      },
     );
   }
 }
+
+/// El mismo hueco que `DesktopPage` pone entre secciones.
+const double _mixRowsGap = 30;
 
 const List<MixKind> _madeForYouKinds = <MixKind>[
   MixKind.daily,
@@ -527,10 +535,15 @@ class _MixFamily {
   final List<MixKind> kinds;
 }
 
-const List<_MixFamily> _mixFamilies = <_MixFamily>[
+const List<_MixFamily> _mixRows = <_MixFamily>[
+  _MixFamily(AppStrings.homeMadeForYou, _madeForYouKinds),
   _MixFamily(AppStrings.homeArtistMixes, <MixKind>[MixKind.artist]),
   _MixFamily(AppStrings.homeGenreMixes, <MixKind>[MixKind.genre]),
   _MixFamily(AppStrings.homeRecommendedRadios, <MixKind>[MixKind.radio]),
+];
+
+final List<MixKind> _allMixKinds = <MixKind>[
+  for (final _MixFamily family in _mixRows) ...family.kinds,
 ];
 
 /// Conserva el orden de la lista: el servidor ya la entrega por familia y, en
@@ -541,22 +554,34 @@ List<MixSummary> _mixesOfKinds(List<MixSummary> mixes, List<MixKind> kinds) =>
         if (kinds.contains(mix.kind)) mix,
     ];
 
-/// Fila de una familia nueva (Artist, Genre, Radio): la rejilla de "Made for
-/// you" con otro título. Va sin la atribución de Last.fm, que sale una vez.
+/// Una fila de mixes (rejilla). Solo la primera lleva la atribución de
+/// Last.fm: [onOpenLastFm] es nulo en las demás.
 class _MixFamilyRow extends StatelessWidget {
-  const _MixFamilyRow({required this.title, required this.mixes});
+  const _MixFamilyRow({
+    required this.title,
+    required this.mixes,
+    required this.onOpenLastFm,
+  });
 
   final String title;
   final List<MixSummary> mixes;
+  final VoidCallback? onOpenLastFm;
 
   @override
   Widget build(BuildContext context) {
+    final VoidCallback? openLastFm = onOpenLastFm;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
         DesktopSectionTitle(
           title: title,
           trailingText: AppStrings.sectionOnlyYours,
+          trailing: openLastFm == null
+              ? null
+              : Padding(
+                  padding: const EdgeInsets.only(left: 16),
+                  child: LastFmAttributionLink(onTap: openLastFm),
+                ),
         ),
         const SizedBox(height: 14),
         _MixGrid(mixes: mixes),

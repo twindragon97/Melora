@@ -53,6 +53,47 @@ Future<void> _pump(WidgetTester tester, List<Map<String, dynamic>> rows) async {
 }
 
 void main() {
+  testWidgets('sin Made for you pero con Artist mixes sale una atribución', (
+    WidgetTester tester,
+  ) async {
+    await _pump(tester, <Map<String, dynamic>>[
+      _json(id: 'a', kind: 'artist', title: 'AC/DC Mix'),
+    ]);
+
+    expect(find.text(AppStrings.lastFmPoweredBy), findsOneWidget);
+  });
+
+  testWidgets('con todas las familias la atribución sale una sola vez', (
+    WidgetTester tester,
+  ) async {
+    await _pump(tester, <Map<String, dynamic>>[
+      _json(id: 'd', kind: 'daily', slot: 1, title: 'Riff Engine'),
+      _json(id: 'a', kind: 'artist', title: 'AC/DC Mix'),
+      _json(id: 'g', kind: 'genre', title: 'Rock Mix'),
+      _json(id: 'r', kind: 'radio', title: 'Slow Burn'),
+    ]);
+
+    expect(find.text(AppStrings.lastFmPoweredBy), findsOneWidget);
+  });
+
+  testWidgets('las filas nuevas viven dentro de la región viva', (
+    WidgetTester tester,
+  ) async {
+    await _pump(tester, <Map<String, dynamic>>[
+      _json(id: 'a', kind: 'artist', title: 'AC/DC Mix'),
+    ]);
+
+    final Finder region = find.byKey(const ValueKey<String>('madeForYouRegion'));
+    expect(
+      find.descendant(
+        of: region,
+        matching: find.text(AppStrings.homeArtistMixes),
+      ),
+      findsOneWidget,
+    );
+    expect(tester.getSemantics(region).flagsCollection.isLiveRegion, isTrue);
+  });
+
   testWidgets('las filas salen en orden fijo, sea cual sea el de la lista', (
     WidgetTester tester,
   ) async {
