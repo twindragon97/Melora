@@ -314,6 +314,9 @@ abstract final class AppStrings {
   static const String homeGreetingEvening = 'Good evening';
   static const String homeRecentlyPlayed = 'Recently played';
   static const String homeMadeForYou = 'Made for you';
+  static const String homeArtistMixes = 'Artist mixes';
+  static const String homeGenreMixes = 'Genre mixes';
+  static const String homeRecommendedRadios = 'Recommended radios';
   static const String homeQuickPicks = 'Quick picks';
   static const String homeYourPlaylists = 'Your playlists';
   static const String homeLinkLastFmButton = 'Connect Last.fm';
@@ -337,7 +340,6 @@ abstract final class AppStrings {
     MixKind.daily => 'Daily mix',
     MixKind.discovery => 'Discovery',
     MixKind.deepCuts => 'Deep cuts',
-    // Provisional hasta C2-C7 (M23c).
     MixKind.artist => 'Artist mix',
     MixKind.genre => 'Genre mix',
     MixKind.radio => 'Radio',
@@ -349,7 +351,7 @@ abstract final class AppStrings {
     MixKind.daily => 'Daily Mix $slot',
     MixKind.discovery => 'Discovery Mix',
     MixKind.deepCuts => 'Deep Cuts',
-    // Reserva si `title` viene null; provisional hasta C2-C7 (M23c).
+    // Reserva si `title` viene null.
     MixKind.artist => 'Artist Mix',
     MixKind.genre => 'Genre Mix',
     MixKind.radio => 'Radio',

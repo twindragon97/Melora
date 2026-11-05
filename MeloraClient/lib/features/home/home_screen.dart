@@ -31,7 +31,7 @@ import '../../app/theme/melora_shell.dart';
 import '../../domain/lastfm.dart';
 import '../../data/api/catalog_responses.dart' show AlbumSummaryResponse;
 import '../../data/api/mixes_repository.dart'
-    show BecauseYouPlayed, MixSummary;
+    show BecauseYouPlayed, MixKind, MixSummary;
 import '../../data/api/playlists_repository.dart' show PlaylistSummary;
 import 'because_you_played_region.dart';
 import 'made_for_you_region.dart';
@@ -151,7 +151,12 @@ class _HomeContent extends ConsumerWidget {
         ],
       },
       const _RecentlyPlayed(),
-      _MadeForYou(mixes: mixes),
+      _MadeForYou(mixes: _mixesOfKinds(mixes, _madeForYouKinds)),
+      // Orden fijo y filas vacías ocultas (D-323): ni hueco ni encabezado.
+      for (final _MixFamily family in _mixFamilies)
+        if (_mixesOfKinds(mixes, family.kinds) case final List<MixSummary> row
+            when row.isNotEmpty)
+          _MixFamilyRow(title: family.title, mixes: row),
       const _QuickPicks(),
       const _BecauseYouPlayed(),
       _YourPlaylists(
@@ -473,20 +478,76 @@ class _MadeForYou extends StatelessWidget {
             ),
             gap: 13,
             children: <Widget>[
-              for (final MixSummary mix in mixes)
-                MixCard(
-                  badge: AppStrings.mixBadge(mix.kind),
-                  title: AppStrings.mixCardTitle(mix.kind, mix.slot),
-                  subtitle: mix.artistNames.join(', '),
-                  gradientKey: mixCoverGradientKey(mix.kind),
-                  tiles: <String>[
-                    for (final ServerArtwork tile in mix.artwork)
-                      tile.artworkId,
-                  ],
-                  onTap: () => context.go(Routes.mix(mix.id)),
-                ),
+              for (final MixSummary mix in mixes) _MixCardFor(mix: mix),
             ],
           ),
+    );
+  }
+}
+
+const List<MixKind> _madeForYouKinds = <MixKind>[
+  MixKind.daily,
+  MixKind.discovery,
+  MixKind.deepCuts,
+];
+
+class _MixFamily {
+  const _MixFamily(this.title, this.kinds);
+
+  final String title;
+  final List<MixKind> kinds;
+}
+
+const List<_MixFamily> _mixFamilies = <_MixFamily>[
+  _MixFamily(AppStrings.homeArtistMixes, <MixKind>[MixKind.artist]),
+  _MixFamily(AppStrings.homeGenreMixes, <MixKind>[MixKind.genre]),
+  _MixFamily(AppStrings.homeRecommendedRadios, <MixKind>[MixKind.radio]),
+];
+
+/// Conserva el orden de la lista: el servidor ya la entrega por familia y, en
+/// cada una, por `display_order` (que el cable no repite).
+List<MixSummary> _mixesOfKinds(List<MixSummary> mixes, List<MixKind> kinds) =>
+    <MixSummary>[
+      for (final MixSummary mix in mixes)
+        if (kinds.contains(mix.kind)) mix,
+    ];
+
+/// Fila de una familia nueva (Artist, Genre, Radio): el carrusel de "Made for
+/// you" con otro título. Va sin la atribución de Last.fm, que sale una vez.
+class _MixFamilyRow extends StatelessWidget {
+  const _MixFamilyRow({required this.title, required this.mixes});
+
+  final String title;
+  final List<MixSummary> mixes;
+
+  @override
+  Widget build(BuildContext context) {
+    return _RailSection(
+      header: SectionHeader(title: title, isPrivateToUser: true),
+      gap: 13,
+      children: <Widget>[
+        for (final MixSummary mix in mixes) _MixCardFor(mix: mix),
+      ],
+    );
+  }
+}
+
+class _MixCardFor extends StatelessWidget {
+  const _MixCardFor({required this.mix});
+
+  final MixSummary mix;
+
+  @override
+  Widget build(BuildContext context) {
+    return MixCard(
+      badge: AppStrings.mixBadge(mix.kind),
+      title: mixDisplayTitle(mix),
+      subtitle: mix.artistNames.join(', '),
+      gradientKey: mixCoverGradientKey(mix.kind),
+      tiles: <String>[
+        for (final ServerArtwork tile in mix.artwork) tile.artworkId,
+      ],
+      onTap: () => context.go(Routes.mix(mix.id)),
     );
   }
 }

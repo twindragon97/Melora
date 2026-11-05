@@ -4,9 +4,10 @@ import 'package:flutter/material.dart';
 
 import '../app/theme/app_gradients.dart';
 import '../app/theme/app_typography.dart';
-import '../data/api/mixes_repository.dart' show MixKind;
+import '../data/api/mixes_repository.dart' show MixKind, MixSummary;
 import 'artwork_image.dart' show CoverGloss;
 import 'playlist_cover.dart';
+import 'strings/app_strings.dart';
 
 /// Degradado de reserva de cada tipo de mix: es lo que se ve con 0 carátulas
 /// y lo que asoma bajo el mosaico mientras carga.
@@ -14,11 +15,16 @@ String mixCoverGradientKey(MixKind kind) => switch (kind) {
   MixKind.daily => PlaylistCover.coverMixKey,
   MixKind.discovery => 'zep',
   MixKind.deepCuts => 'night',
-  // Provisional hasta C2-C7 (M23c): reutilizan degradados existentes.
-  MixKind.artist => 'zep',
-  MixKind.genre => 'night',
-  MixKind.radio => PlaylistCover.coverMixKey,
+  // Paleta del prototipo, sin repetir la de ninguna otra familia.
+  MixKind.artist => 'puppets',
+  MixKind.genre => 'thunder',
+  MixKind.radio => 'queen',
 };
+
+/// Título de la tarjeta: el del servidor, o la reserva por `kind` y `slot`
+/// con filas anteriores a 0051 o un servidor viejo.
+String mixDisplayTitle(MixSummary mix) =>
+    mix.title ?? AppStrings.mixCardTitle(mix.kind, mix.slot);
 
 /// Tarjeta de mix de "Made for you" (M:L164-169): 212×238, radio 22 (16 en escritorio, D:L141), entera
 /// de un degradado, con la insignia arriba a la izquierda y el título y la
