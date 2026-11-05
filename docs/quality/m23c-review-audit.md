@@ -65,3 +65,17 @@ fijo a móvil en otros sitios son anteriores a M23c: van a `improvements.md` §4
 |---|---|---|
 | S1 `8a177a11` | 2371 ok, **20 fallos** | Todos son `InvalidColumnReferenceError`: el `ON CONFLICT` del publicador no casaba con el único parcial de 0051. Arreglado en S1-fix `bebce970` (los 5 ficheros afectados dan 42/0) |
 | S1+S1-fix+S2+I-S2 `0ae50fda` | **2401 ok, 0 fallos** (1 h 18 min) | El código de S3 y siguientes se escribió con la batería en marcha. Hace falta otra batería sobre el árbol final (incluye la migración 0052) |
+
+### Revisión del servidor, lado API (`377267f1..994f5d9e`): PASS, 2026-11-05
+
+| # | Sev. | Hallazgo | Decisión |
+|---|---|---|---|
+| R-sA1 | media | `POST /me/radios` decide «vieja» por `generated_at` (24 h), pero el worker sólo regenera con `next_due_at <= now` (24 h + jitter de hasta un 10 %). Responde 202 sin regenerar y despierta un turno inútil. Además, en una radio vieja no se marca `is_filling` | **Arreglar**: una sola fuente de verdad (`next_due_at <= now` en la API) y una prueba de regresión |
+| R-sA2 | media | Reintentar un guardado cuyo mix ya no existe (radio desalojada o purgada) da 404 aunque la copia exista: `_GET_MIX` va antes que `_replay` | **Arreglar**: `_replay` justo después del lock |
+| R-sA3 | baja | Dos «Go to radio» simultáneos con semillas distintas pueden dejar 11 radios | **Arreglar**: serializar por usuario antes de contar |
+| R-sA4 | baja | Una radio vieja pedida con la demanda en `initial` sólo se rellena y no se regenera | Decidir con R-sA1 |
+| R-sA5 | baja | Una radio cerrada sin material queda bloqueada 24 h (responde 200 FRESH) | **Arreglar**: `item_count = 0 AND NOT is_filling` cuenta como vieja |
+| R-sA6 | baja | Constante muerta `_GENERATIONS_KEPT` en `mix_save.py:43` | **Arreglar** (borrar) |
+| R-sA7 | info | El docstring de 0052 no coincide con el código; el texto «El mix no existe.» en una copia borrada; cerrar el «[A VERIFICAR en S9]» del evento (M9 no emite ninguno) | Documentar |
+
+Revisión del lado de generación y auditoría de seguridad del servidor: en curso al pausar.
