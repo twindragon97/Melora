@@ -38,7 +38,8 @@ _SIGNALS = text(
 )
 
 
-async def read_loved_sync_inputs(connection: AsyncConnection, user_id: UUID, *, now: datetime) -> LovedSyncInputs | None:
+async def read_loved_sync_inputs(connection: AsyncConnection, user_id: UUID, *, link_status: str, now: datetime
+) -> LovedSyncInputs | None:
     counts = (await connection.execute(_COUNTS, {"user_id": user_id})).first()
     if counts is None:
         return None
@@ -64,5 +65,6 @@ async def read_loved_sync_inputs(connection: AsyncConnection, user_id: UUID, *, 
         incremental_last_success_at=incremental[2] if incremental else None,
         incremental_failing_since=incremental[3] if incremental else None,
         full_last_outcome=full[1] if full else None,
+        link_status=link_status,
         now=now,
     )

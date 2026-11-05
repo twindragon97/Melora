@@ -50,7 +50,7 @@ class _Connection:
 
 def _read(counts: tuple | None = _COUNTS_ROW, signals: list[tuple] | None = None):
     connection = _Connection(counts, signals or [])
-    inputs = asyncio.run(read_loved_sync_inputs(connection, _USER, now=_NOW))  # type: ignore[arg-type]
+    inputs = asyncio.run(read_loved_sync_inputs(connection, _USER, link_status="linked", now=_NOW))  # type: ignore[arg-type]
     return inputs, connection.executed
 
 
@@ -123,6 +123,7 @@ def test_maps_rows_to_inputs() -> None:
         incremental_last_success_at=_SUCCESS,
         incremental_failing_since=_FAILING,
         full_last_outcome="malformed",
+        link_status="linked",
         now=_NOW,
     )
 

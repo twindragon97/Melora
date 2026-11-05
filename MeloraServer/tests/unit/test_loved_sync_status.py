@@ -13,6 +13,7 @@ from melora.lastfm.loved_sync_status import (
     SYNCING_WINDOW,
     LovedSyncInputs,
     derive_loved_sync_status,
+    loved_sync_not_started,
 )
 
 NOW = datetime(2026, 11, 5, 12, 0, tzinfo=UTC)
@@ -23,7 +24,7 @@ QUIET = LovedSyncInputs(
     initial_completed_at=NOW - timedelta(days=1), sync_now_at=None,
     incremental_last_outcome="ok", incremental_last_success_at=LAST_SUCCESS,
     incremental_failing_since=None, full_last_outcome="ok",
-    now=NOW,
+    link_status="linked", now=NOW,
 )
 
 
@@ -124,3 +125,31 @@ def test_paused_still_reports_sync_now_availability():
     accepted = NOW - timedelta(minutes=1)
     status = derive(incremental_last_outcome="unreadable", sync_now_at=accepted)
     assert status.sync_now_available_at == accepted + SYNC_NOW_INTERVAL
+
+
+def test_auth_error_link_pauses_unreachable_r85():
+    status = derive(link_status="auth_error")
+    assert (status.state, status.paused_reason) == ("paused", "lastfm_unreachable")
+
+
+def test_auth_error_link_wins_over_importing_and_syncing_r85():
+    assert derive(link_status="auth_error", initial_completed_at=None).state == "paused"
+    assert derive(link_status="auth_error", pending=5).paused_reason == "lastfm_unreachable"
+
+
+def test_auth_error_without_sync_row_is_paused_r85():
+    status = loved_sync_not_started("auth_error")
+    assert (status.state, status.paused_reason) == ("paused", "lastfm_unreachable")
+    assert (status.total, status.last_synced_at) == (0, None)
+
+
+def test_linked_without_sync_row_is_importing():
+    status = loved_sync_not_started("linked")
+    assert (status.state, status.paused_reason) == ("importing", None)
+
+
+def test_initial_done_without_incremental_row_is_syncing_not_up_to_date_r86():
+    status = derive(
+        incremental_last_outcome=None, incremental_last_success_at=None, incremental_failing_since=None
+    )
+    assert status.state == "syncing"

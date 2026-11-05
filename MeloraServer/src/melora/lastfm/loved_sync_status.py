@@ -5,8 +5,10 @@ Parte pura: sin base de datos y sin reloj propio. Quien lee la base rellena `Lov
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
+
+from melora.identity.lastfm_models import LastFmLinkStatus
 
 STATE_PAUSED = "paused"
 STATE_IMPORTING = "importing"
@@ -47,6 +49,8 @@ class LovedSyncInputs:
     incremental_failing_since: datetime | None
     #: De `lastfm_signal_sync` `loved_full`.
     full_last_outcome: str | None
+    #: De `lastfm_link.status`: con `auth_error` no se lee nada (R85).
+    link_status: str
     now: datetime
 
 
@@ -72,13 +76,20 @@ LOVED_SYNC_NOT_STARTED = LovedSyncStatus(
 )
 
 
+def loved_sync_not_started(link_status: str) -> LovedSyncStatus:
+    """Bloque de un vínculo sin fila en `lastfm_loved_sync`; con `auth_error` ya está pausado (R85)."""
+    if link_status == LastFmLinkStatus.AUTH_ERROR.value:
+        return replace(LOVED_SYNC_NOT_STARTED, state=STATE_PAUSED, paused_reason=REASON_LASTFM_UNREACHABLE)
+    return LOVED_SYNC_NOT_STARTED
+
+
 def derive_loved_sync_status(inputs: LovedSyncInputs) -> LovedSyncStatus:
     paused_reason = _paused_reason(inputs)
     if paused_reason is not None:
         state = STATE_PAUSED
     elif inputs.initial_completed_at is None:
         state = STATE_IMPORTING
-    elif inputs.pending > 0 or _is_sync_now_waiting(inputs):
+    elif inputs.pending > 0 or _is_sync_now_waiting(inputs) or _has_no_incremental_row(inputs):
         state = STATE_SYNCING
     else:
         state = STATE_UP_TO_DATE
@@ -101,7 +112,11 @@ def _paused_reason(inputs: LovedSyncInputs) -> str | None:
 
     No hay pausa por cuota: las señales de loved son fuente privada y nunca se congelan (`cache_budget`).
     """
-    if inputs.incremental_last_outcome in UNREADABLE_OUTCOMES or _is_failing_too_long(inputs):
+    if (
+        inputs.link_status == LastFmLinkStatus.AUTH_ERROR.value
+        or inputs.incremental_last_outcome in UNREADABLE_OUTCOMES
+        or _is_failing_too_long(inputs)
+    ):
         return REASON_LASTFM_UNREACHABLE
     # «Una y otra vez» (D-320) = la última lectura completa acabó `malformed`: cada reintento la reescribe,
     # así que una lectura buena posterior la limpia sola. Antes de la importación inicial manda `importing`.
@@ -113,6 +128,15 @@ def _paused_reason(inputs: LovedSyncInputs) -> str | None:
 def _is_failing_too_long(inputs: LovedSyncInputs) -> bool:
     since = inputs.incremental_failing_since
     return since is not None and inputs.now - since > FAILING_PAUSE_AFTER
+
+
+def _has_no_incremental_row(inputs: LovedSyncInputs) -> bool:
+    """Importación inicial marcada y aún sin lectura incremental (p. ej. tras la purga por gracia, R86)."""
+    return (
+        inputs.incremental_last_outcome is None
+        and inputs.incremental_last_success_at is None
+        and inputs.incremental_failing_since is None
+    )
 
 
 def _is_sync_now_waiting(inputs: LovedSyncInputs) -> bool:

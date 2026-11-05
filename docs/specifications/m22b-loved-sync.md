@@ -227,6 +227,8 @@ Registro: las dos tablas nuevas en `USER_SCOPED_TABLES` (`identity/user_deletion
 }
 ```
 
+`total` cuenta todos los ítems y no es la suma de los demás recuentos (incluye `resolved` aún sin like aplicado y likes quitados en Melora).
+
 Derivación (función pura, S9), por orden: `paused` (DM-14) > `importing` (`initial_completed_at` nulo) > `syncing`
 (`pending > 0`, o `sync_now_at > last_success_at` de `loved_incremental` **y** `sync_now_at` de hace menos de 10 min:
 pasado ese plazo sin lectura, «Syncing…» caduca y se cae al estado de debajo, para no quedarse girando horas detrás de

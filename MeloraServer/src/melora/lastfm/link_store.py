@@ -29,9 +29,9 @@ from melora.audit.actor_snapshot import load_audit_actor
 from melora.audit.lastfm_audit import link_failed_entry, linked_entry, unlinked_entry
 from melora.identity.lastfm_models import LastFmLinkStatus, LastFmPendingOutcome
 from melora.lastfm.loved_sync_status import (
-    LOVED_SYNC_NOT_STARTED,
     LovedSyncStatus,
     derive_loved_sync_status,
+    loved_sync_not_started,
 )
 from melora.lastfm.loved_sync_status_reader import read_loved_sync_inputs
 from melora.lastfm.signal_purge import (
@@ -424,11 +424,13 @@ class LastFmLinkStore:
         return None
 
     @staticmethod
-    async def _read_loved_sync(connection: AsyncConnection, user_id: uuid.UUID) -> LovedSyncStatus:
+    async def _read_loved_sync(
+        connection: AsyncConnection, user_id: uuid.UUID, link_status: str
+    ) -> LovedSyncStatus:
         # La hora es la de la base, la misma con la que el runner sella `sync_now_at`.
         now = (await connection.execute(_SELECT_DATABASE_NOW)).scalar_one()
-        inputs = await read_loved_sync_inputs(connection, user_id, now=now)
-        return LOVED_SYNC_NOT_STARTED if inputs is None else derive_loved_sync_status(inputs)
+        inputs = await read_loved_sync_inputs(connection, user_id, link_status=link_status, now=now)
+        return loved_sync_not_started(link_status) if inputs is None else derive_loved_sync_status(inputs)
 
     async def load_snapshot(self, user_id: uuid.UUID) -> LinkSnapshot:
         async with self._engine.connect() as connection:
@@ -449,7 +451,9 @@ class LastFmLinkStore:
             readiness = (
                 await connection.execute(_SELECT_PUBLISHED_READINESS, {"user_id": user_id})
             ).mappings().first()
-            loved_sync = None if link is None else await self._read_loved_sync(connection, user_id)
+            loved_sync = (
+                None if link is None else await self._read_loved_sync(connection, user_id, link["status"])
+            )
         return LinkSnapshot(
             loved_sync=loved_sync,
             readiness=None
