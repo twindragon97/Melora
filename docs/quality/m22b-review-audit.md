@@ -348,3 +348,18 @@ integraciones de la purga 29 passed.
 |---|---|---|---|
 | R84 | baja | La tabla §0 del diseño de S8 marcaba «Borrar el usuario» como cubierto entero | **Corregido**: «ítems y sync cubiertos; expedientes: residuo §4» |
 | H1 | info | `lastfm_loved_purge_user` se llama sin calificar | Aceptado: `pg_temp` no sombrea funciones, y una impostora correría con los privilegios del propio rol (como mucho, saltarse su propia purga) |
+
+## S9 · Bloque `loved_sync` (`8aa4695b..a9b0d9f0`)
+
+### Revisión PASS y auditoría PASS (2026-11-05)
+
+| # | Sev. | Hallazgo | Decisión |
+|---|---|---|---|
+| R85 | media | Con el vínculo en `auth_error` no se lee nada, y la tarjeta diría `up_to_date` (o `importing` con ceros tras la gracia) | **Corregir** (decisión del orquestador): la derivación recibe el estado del vínculo; con `auth_error` ⇒ `paused`/`lastfm_unreachable` (motivo existente; la tarjeta principal ya pide reconectar) |
+| R86 | baja | Tras la purga por gracia de `unknown_user`, sin fila `loved_incremental`, la tarjeta pasa a `up_to_date` unos minutos | **Corregir**: con la importación inicial marcada y sin fila `loved_incremental`, `syncing` |
+| R87 | baja | `total` no es la suma de los demás recuentos (`resolved` sin like aplicado, likes quitados en local) | **Corregir** §4.1 con una línea |
+| R88 | baja | Ninguna integración ejecuta el lector ni el GET con un vínculo real | **Pieza de integración aparte** (I-S9) |
+| R89 | nit | Un viaje más por el `SELECT now()` | Aceptado: no es camino caliente |
+| A34 | info | `load_snapshot` sin transacción: con un desvincular concurrente podría devolver datos propios efímeros | Aceptado: datos propios, sin fuga |
+| A35 | info | El bloque también sale con vínculo no `linked` | Cubierto por R85 |
+| — | nota C1 | Parsear `state` y `paused_reason` con tolerancia: un valor desconocido se pinta como `paused` genérico | **C1** |
