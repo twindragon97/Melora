@@ -152,8 +152,10 @@ los usuarios entren en `affected` y reciban su aviso:
 
 Nuevos campos `loved_items`, `loved_syncs`, `loved_cases` en `InstancePurgeCounts` (`:88-102`),
 `ChangeSummary.lastfm_data_purged` (`:165-179`), el log (`:183-199`) y la frase de `PURGE_EXPLANATION` (`:74-81`:
-«…la cola de loved, **lo importado de tus loved de Last.fm (no los likes)**…»). `_notify_affected` (`:209-216`) añade el
-aviso `melora_loved_sync` por usuario afectado. El `LOCK TABLE lastfm_link IN EXCLUSIVE MODE` (`:122`) ya excluye al
+«…la cola de loved, **lo importado de tus loved de Last.fm (no los likes)**…»). **[orquestador, S8-3]** `_notify_affected`
+**no** añade el aviso `melora_loved_sync`: el aviso de estado del vínculo que ya emite hace que el cliente relea
+`GET /me/integrations/lastfm`, que lleva el bloque `loved_sync` (S9); un segundo aviso no daría información nueva y
+`notify_loved_sync_changed` no encaja en la transacción de la purga. El `LOCK TABLE lastfm_link IN EXCLUSIVE MODE` (`:122`) ya excluye al
 escritor del like (`FOR SHARE`) y al `seed_user` de §2.3.
 
 ---

@@ -310,7 +310,8 @@ def _lastfm_purge_data(settings: Settings, args: argparse.Namespace) -> int:
             f"{counts.generation_states}, conjuntos de recomendaciones {counts.recommendation_sets}, "
             f"vínculos {counts.links}, vínculos pendientes {counts.link_pendings}, "
             f"outbox de scrobbles {counts.scrobble_outbox}, cola de loved {counts.love_queue}, "
-            f"loved enviados {counts.love_sent}; usuarios afectados {counts.affected_users}.\n"
+            f"loved enviados {counts.love_sent}, loved importados {counts.loved_items}, "
+            f"sincronías de loved {counts.loved_syncs}, expedientes de loved caducados {counts.loved_cases}; usuarios afectados {counts.affected_users}.\n"
             "Se han borrado los vínculos con Last.fm y su sesión: todos los usuarios tendrán que volver a vincular. "
             "Se conservan los ajustes y las credenciales del entorno (no se tocan)."
         )

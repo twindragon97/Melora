@@ -219,6 +219,9 @@ class SummaryKey(StrEnum):
     SCROBBLE_OUTBOX_COUNT = "scrobble_outbox_count"
     LOVE_QUEUE_COUNT = "love_queue_count"
     LOVE_SENT_COUNT = "love_sent_count"
+    LOVED_ITEM_COUNT = "loved_item_count"
+    LOVED_SYNC_COUNT = "loved_sync_count"
+    LOVED_CASE_COUNT = "loved_case_count"
 
 
 _YTDLP_VERSION_PATTERN = re.compile(r"\d{4}\.\d{1,2}\.\d{1,2}")
@@ -447,6 +450,9 @@ class ChangeSummary:
         scrobble_outbox: int,
         love_queue: int,
         love_sent: int,
+        loved_items: int,
+        loved_syncs: int,
+        loved_cases: int,
         affected_users: int,
     ) -> ChangeSummary:
         """Recuentos de `melora lastfm purge-data`: cuántas filas, nunca de quién."""
@@ -464,6 +470,9 @@ class ChangeSummary:
                 (SummaryKey.SCROBBLE_OUTBOX_COUNT, scrobble_outbox),
                 (SummaryKey.LOVE_QUEUE_COUNT, love_queue),
                 (SummaryKey.LOVE_SENT_COUNT, love_sent),
+                (SummaryKey.LOVED_ITEM_COUNT, loved_items),
+                (SummaryKey.LOVED_SYNC_COUNT, loved_syncs),
+                (SummaryKey.LOVED_CASE_COUNT, loved_cases),
                 (SummaryKey.AFFECTED_USER_COUNT, affected_users),
             )
         )

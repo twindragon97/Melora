@@ -9,6 +9,9 @@ recomendaciones, con sus items por `CASCADE`).
 También borra, como `unlink` y como manda m23a §9: `lastfm_link` (con su `sk`), `lastfm_link_pending`, la cola de
 loved (`lastfm_love_queue`, `lastfm_love_sent`) y `scrobble_outbox`. Todos los usuarios quedan `not_linked`.
 
+Y lo importado de loved: `lastfm_loved_item`, `lastfm_loved_sync` y, caducados (`expired`), los expedientes
+`match_resolution` `loved_sync` abiertos y sin pista. Los likes no se tocan.
+
 **No** borra `personalization_settings`, ni el catálogo ni lo descargado. Las credenciales de la aplicación están
 en el entorno y no se tocan.
 
@@ -68,12 +71,23 @@ _DELETE_RECOMMENDATION_SETS = text("DELETE FROM recommendation_set RETURNING use
 _DELETE_OUTBOX = text("DELETE FROM scrobble_outbox RETURNING user_id")
 _DELETE_LOVE_QUEUE = text("DELETE FROM lastfm_love_queue RETURNING user_id")
 _DELETE_LOVE_SENT = text("DELETE FROM lastfm_love_sent RETURNING user_id")
+_DELETE_LOVED_ITEMS = text("DELETE FROM lastfm_loved_item RETURNING user_id")
+_DELETE_LOVED_SYNC = text("DELETE FROM lastfm_loved_sync RETURNING user_id")
+# Después de los ítems y no antes: un `open_case` en vuelo apunta su ítem; con el `DELETE` primero, o no nace el
+# expediente o la sentencia siguiente (instantánea nueva) lo ve y lo caduca (spec m22b-s8 §2).
+_EXPIRE_LOVED_CASES = text(
+    "UPDATE match_resolution SET state = 'expired', failure_kind = NULL, updated_at = now() "
+    "WHERE request_kind = 'loved_sync' AND track_id IS NULL "
+    "AND state IN ('queued', 'needs_choice', 'transient_failure') AND requested_by_user_id IS NOT NULL "
+    "RETURNING requested_by_user_id AS user_id"
+)
 _DELETE_PENDING = text("DELETE FROM lastfm_link_pending RETURNING user_id")
 _DELETE_LINK = text("DELETE FROM lastfm_link RETURNING user_id")
 
 PURGE_EXPLANATION = (
     "Borraría de TODA la instancia, para todos los usuarios: las señales de Last.fm, su sincronía y la readiness; "
-    "los vínculos con Last.fm (con su sesión), los pendientes, la cola de loved y el outbox de scrobbles; las cachés compartidas (artistas y sus similares/etiquetas/canciones, etiquetas, duraciones, memoria de "
+    "los vínculos con Last.fm (con su sesión), los pendientes, la cola de loved, lo importado de tus loved de Last.fm "
+    "(no los likes) con su sincronía y sus expedientes de emparejamiento abiertos, y el outbox de scrobbles; las cachés compartidas (artistas y sus similares/etiquetas/canciones, etiquetas, duraciones, memoria de "
     "candidatos) y su contabilidad; y los mixes y recomendaciones.\n"
     "No toca: ajustes de personalización, catálogo, descargas ni las credenciales del "
     "entorno (`.env`).\n"
@@ -99,6 +113,9 @@ class InstancePurgeCounts:
     scrobble_outbox: int
     love_queue: int
     love_sent: int
+    loved_items: int
+    loved_syncs: int
+    loved_cases: int
     affected_users: int
 
 
@@ -132,6 +149,9 @@ async def _purge(engine: AsyncEngine, lock_timeout: str) -> InstancePurgeCounts:
         scrobble_outbox = await _delete_returning_users(connection, _DELETE_OUTBOX, affected)
         love_queue = await _delete_returning_users(connection, _DELETE_LOVE_QUEUE, affected)
         love_sent = await _delete_returning_users(connection, _DELETE_LOVE_SENT, affected)
+        loved_items = await _delete_returning_users(connection, _DELETE_LOVED_ITEMS, affected)
+        loved_syncs = await _delete_returning_users(connection, _DELETE_LOVED_SYNC, affected)
+        loved_cases = await _delete_returning_users(connection, _EXPIRE_LOVED_CASES, affected)
         link_pendings = await _delete_returning_users(connection, _DELETE_PENDING, link_holders)
         links = await _delete_returning_users(connection, _DELETE_LINK, link_holders)
         affected |= link_holders
@@ -154,6 +174,9 @@ async def _purge(engine: AsyncEngine, lock_timeout: str) -> InstancePurgeCounts:
             scrobble_outbox,
             love_queue,
             love_sent,
+            loved_items,
+            loved_syncs,
+            loved_cases,
             len(affected),
         )
         await record(
@@ -175,6 +198,9 @@ async def _purge(engine: AsyncEngine, lock_timeout: str) -> InstancePurgeCounts:
                     scrobble_outbox=counts.scrobble_outbox,
                     love_queue=counts.love_queue,
                     love_sent=counts.love_sent,
+                    loved_items=counts.loved_items,
+                    loved_syncs=counts.loved_syncs,
+                    loved_cases=counts.loved_cases,
                     affected_users=counts.affected_users,
                 ),
             ),
@@ -182,7 +208,7 @@ async def _purge(engine: AsyncEngine, lock_timeout: str) -> InstancePurgeCounts:
         await _notify_affected(connection, affected, link_holders)
     logger.info(
         "lastfm.instance_purged signals=%d syncs=%d readiness=%d cache_rows=%d mixes=%d generation_states=%d "
-        "recommendation_sets=%d links=%d link_pendings=%d outbox=%d love_queue=%d love_sent=%d users=%d",
+        "recommendation_sets=%d links=%d link_pendings=%d outbox=%d love_queue=%d love_sent=%d loved_items=%d loved_syncs=%d loved_cases=%d users=%d",
         counts.signals,
         counts.signal_syncs,
         counts.readiness,
@@ -195,6 +221,9 @@ async def _purge(engine: AsyncEngine, lock_timeout: str) -> InstancePurgeCounts:
         counts.scrobble_outbox,
         counts.love_queue,
         counts.love_sent,
+        counts.loved_items,
+        counts.loved_syncs,
+        counts.loved_cases,
         counts.affected_users,
     )
     return counts
