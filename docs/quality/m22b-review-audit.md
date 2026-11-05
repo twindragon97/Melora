@@ -400,3 +400,21 @@ nunca registrada; relectura con `JOIN app_user`/`lastfm_link`; `{state}` sólo a
 | A39/A40 | baja/info | Coste y avisos perdidos con `NOTIFY` forjados | Aceptado, como scrobbling |
 | A41 | info | Entrega a todas las sesiones del dueño | Nada |
 | A42 | info | Comentario «siguen vinculados» incluye `auth_error` | **Corregir** |
+
+## Cliente · C1-C3 (`1bad4c7d..58d313ca`)
+
+### Revisión FAIL por R103; auditoría PASS (2026-11-05)
+
+| # | Sev. | Hallazgo | Decisión |
+|---|---|---|---|
+| R103 | **alta** | Cada aviso hace un `reload()` de Liked que la cambia por la página 1 y la vuelve a hacer crecer: con más de 50 likes, Liked abierta encoge a 50 y salta el scroll cada ~30 s durante la importación (justo el caso de D-318); un aviso durante una relectura la corta | **Corregir**: relectura silenciosa que acumula las páginas aparte y cambia `entries` de una vez, nunca más corta que la anterior; prueba con más de una página |
+| R104 | media | `hasLoaded` sigue en `true` toda la sesión: relee Liked aunque esté cerrada; con `hello` y Liked abierta relee dos veces | **Corregir**: relee sólo la vista montada (aviso que escucha la vista, como su `onResync`); quitar `hello` de `LastFmSync` (la vista ya lo cubre) |
+| R105 | media | `sync_now_available_at` (hora del servidor) contra el reloj del dispositivo: un reloj atrasado deshabilita el botón más de 5 min | **Corregir**: acotar a 5 min |
+| R106 | media | El cambio de estado se anuncia dos veces (anuncio y región viva) y la región viva anuncia cada recuento | **Corregir**: sólo el anuncio explícito |
+| R107 | baja | `discarded` revierte el optimista en silencio | **Corregir**: deshabilitar mientras el cerrojo está tomado o tratarlo como «no se pudo, reintenta» |
+| R108 | baja | La marca de error no se borra si luego llega `up_to_date` | **Corregir**: limpiarla al cambiar el estado |
+| R109 | baja | Falta la prueba de que un cambio de usuario descarta la relectura programada | **Corregir** |
+| R110 / A43 | info/baja | `Retry-After` repetido lanza; uno enorme desborda y deja el botón en «Syncing…» | **Corregir**: `headers['retry-after']?.firstOrNull`, tope de 1 h y cálculo que no lance dentro de `setState` |
+| R111 | info | §5 aún cita «storage limit reached» | **Corregir** la spec |
+| A44 | info | Un servidor que emitiese sin parar provocaría un ritmo acotado pero indefinido | Lo acota R104 (sólo vista abierta) y la ventana; aceptado (servidor propio) |
+| A45 | info | Sin logs ni credenciales nuevas | Nada |
