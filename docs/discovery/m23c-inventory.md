@@ -206,3 +206,22 @@ que un filtro de géneros tiene que lidiar con:
 Consecuencia para el diseño: hace falta una lista permitida o una denegada con categorías (país, década, voz, personal),
 normalizar las etiquetas (minúsculas, sin acentos ni guiones) y no publicar dos Genre mix cuyas pistas se solapen mucho. Con
 20 artistas, ese catálogo daría de forma realista unos 3-4 Genre mix, no 6.
+
+## 7. S0 · Medición de Genre mix con el vocabulario real (orquestador, 2026-11-05)
+
+Script `scratchpad/genre_measure.py` sobre `lastfm_artist_tag` (SELECT en `melora`), con `canonical_genre` de S4 (`8a5095bc`),
+mínimo de 2 artistas y Jaccard de artistas 0,6, como en S5 (`8c8dd18c`). Es una aproximación: todos los artistas pesan igual
+y la puntuación es la suma de `weight` de la etiqueta; el selector real pondera por `peso(a)` del perfil.
+
+- 20 artistas, 63 géneros canónicos y 22 con 2 o más artistas.
+- **Los 3 primeros que quedan (el tope por defecto):** Power metal (13 artistas), hard rock (3) y metalcore (2). Les siguen
+  symphonic power metal, industrial metal, rock y speed metal, así que subir el tope a 6 tiene material.
+- **Absorbidos por Jaccard ≥ 0,6:**
+  - heavy metal, symphonic metal y metal, por Power metal;
+  - post-hardcore y electronic, por metalcore;
+  - classic rock y rock and roll, por hard rock;
+  - industrial, por industrial metal.
+- **Rechazadas por el vocabulario:** todas las de país, «80s», «rickroll», «best act ever», las de voz y «Progressive» a secas.
+
+Conclusión: el temor de S5 de que «metal» se comiera a todos no se cumple, porque gana el de más puntuación (Power metal). Con
+los valores por defecto saldrían 3 Genre mix distintos entre sí. La latencia de una radio fría queda por medir cuando exista S11.
