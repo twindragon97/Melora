@@ -179,6 +179,8 @@ async def h(test_db_env: Settings):
     app = create_async_engine(test_db_env.app_database_url, poolclass=NullPool)
     async with owner.begin() as connection:
         await connection.execute(text("TRUNCATE lastfm_loved_item, lastfm_loved_sync"))
+        # La fase A atiende a todos los usuarios: sin esto, señales loved ajenas rompen los contadores exactos.
+        await connection.execute(text("DELETE FROM personalization_signal WHERE kind = 'loved'"))
     harness = Harness(owner, app)
     try:
         yield harness
@@ -269,6 +271,7 @@ async def test_unlike_marca_removed_locally_y_volver_a_dar_like_lo_limpia(h: Har
     first = await h.turn()
     assert (await h.item_row(user, "song"))["removed_locally_at"] is not None
     assert first.marked_removed == 1
+    assert await h.likes(user) == []
 
     await h.like(user, track_id)
     second = await h.turn()
