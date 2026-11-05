@@ -1,0 +1,126 @@
+"""Derivación pura del bloque `loved_sync` (M22b S9, spec §4.1, DM-14, D-320)."""
+
+from __future__ import annotations
+
+from dataclasses import replace
+from datetime import UTC, datetime, timedelta
+
+import pytest
+
+from melora.lastfm.loved_sync_status import (
+    FAILING_PAUSE_AFTER,
+    SYNC_NOW_INTERVAL,
+    SYNCING_WINDOW,
+    LovedSyncInputs,
+    derive_loved_sync_status,
+)
+
+NOW = datetime(2026, 11, 5, 12, 0, tzinfo=UTC)
+LAST_SUCCESS = NOW - timedelta(hours=1)
+
+QUIET = LovedSyncInputs(
+    total=61, added=50, pending=0, needs_pick=3, not_found=2, failed=2,
+    initial_completed_at=NOW - timedelta(days=1), sync_now_at=None,
+    incremental_last_outcome="ok", incremental_last_success_at=LAST_SUCCESS,
+    incremental_failing_since=None, full_last_outcome="ok",
+    now=NOW,
+)
+
+
+def derive(**changes):
+    return derive_loved_sync_status(replace(QUIET, **changes))
+
+
+def test_up_to_date_copies_counts_and_last_synced_at():
+    status = derive()
+    assert (status.state, status.paused_reason) == ("up_to_date", None)
+    assert (status.total, status.added, status.pending) == (61, 50, 0)
+    assert (status.needs_pick, status.not_found, status.failed) == (3, 2, 2)
+    assert status.last_synced_at == LAST_SUCCESS
+    assert status.sync_now_available_at is None
+
+
+def test_importing_until_initial_completed():
+    assert derive(initial_completed_at=None).state == "importing"
+
+
+def test_syncing_with_pending_items():
+    assert derive(pending=4).state == "syncing"
+
+
+def test_pending_never_up_to_date_even_after_sync_now_window():
+    status = derive(pending=1, sync_now_at=NOW - timedelta(hours=3))
+    assert status.state == "syncing"
+
+
+def test_syncing_after_recent_sync_now_without_newer_read():
+    assert derive(sync_now_at=NOW - timedelta(minutes=2)).state == "syncing"
+
+
+def test_syncing_when_sync_now_and_never_read():
+    status = derive(sync_now_at=NOW - timedelta(minutes=1), incremental_last_success_at=None)
+    assert status.state == "syncing"
+    assert status.last_synced_at is None
+
+
+def test_sync_now_answered_by_a_later_read_is_up_to_date():
+    status = derive(sync_now_at=NOW - timedelta(minutes=3), incremental_last_success_at=NOW - timedelta(minutes=1))
+    assert status.state == "up_to_date"
+
+
+def test_syncing_expires_after_ten_minutes():
+    just_inside = derive(sync_now_at=NOW - SYNCING_WINDOW + timedelta(seconds=1))
+    at_limit = derive(sync_now_at=NOW - SYNCING_WINDOW)
+    assert just_inside.state == "syncing"
+    assert at_limit.state == "up_to_date"
+
+
+@pytest.mark.parametrize("outcome", ["unreadable", "unknown_user"])
+def test_paused_unreachable_by_outcome(outcome):
+    status = derive(incremental_last_outcome=outcome)
+    assert (status.state, status.paused_reason) == ("paused", "lastfm_unreachable")
+
+
+def test_paused_unreachable_when_failing_over_24h():
+    status = derive(incremental_failing_since=NOW - FAILING_PAUSE_AFTER - timedelta(seconds=1))
+    assert (status.state, status.paused_reason) == ("paused", "lastfm_unreachable")
+
+
+def test_failing_under_24h_does_not_pause():
+    assert derive(incremental_failing_since=NOW - FAILING_PAUSE_AFTER + timedelta(seconds=1)).state == "up_to_date"
+
+
+def test_paused_when_loved_full_is_malformed_d320():
+    status = derive(full_last_outcome="malformed")
+    assert (status.state, status.paused_reason) == ("paused", "lastfm_incomplete")
+
+
+def test_malformed_before_initial_import_is_importing_not_paused():
+    assert derive(full_last_outcome="malformed", initial_completed_at=None).state == "importing"
+
+
+def test_unreachable_wins_over_other_reasons():
+    status = derive(incremental_last_outcome="unreadable", full_last_outcome="malformed")
+    assert status.paused_reason == "lastfm_unreachable"
+
+
+def test_paused_wins_over_importing_and_syncing():
+    assert derive(incremental_last_outcome="unreadable", initial_completed_at=None).state == "paused"
+    assert derive(full_last_outcome="malformed", pending=5, sync_now_at=NOW).state == "paused"
+
+
+def test_importing_wins_over_syncing():
+    assert derive(initial_completed_at=None, pending=5).state == "importing"
+
+
+def test_sync_now_available_at_inside_and_outside_window():
+    accepted = NOW - timedelta(minutes=2)
+    assert derive(sync_now_at=accepted).sync_now_available_at == accepted + SYNC_NOW_INTERVAL
+    assert derive(sync_now_at=NOW - SYNC_NOW_INTERVAL).sync_now_available_at is None
+    assert derive(sync_now_at=None).sync_now_available_at is None
+
+
+def test_paused_still_reports_sync_now_availability():
+    accepted = NOW - timedelta(minutes=1)
+    status = derive(incremental_last_outcome="unreadable", sync_now_at=accepted)
+    assert status.sync_now_available_at == accepted + SYNC_NOW_INTERVAL
