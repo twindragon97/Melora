@@ -848,19 +848,31 @@ def create_app(
     )
     # M8 S5.
     app.include_router(build_recently_played_router(app_engine, artwork=artwork_serving))
+    # Un solo limitador: guardar un mix (M23c S9) cuenta en las mismas 120 escrituras/min que las playlists.
+    playlist_write_rate_limiter = RefreshSessionRateLimiter(
+        limit_per_minute=load_playlist_write_rate_limit_per_minute()
+    )
     # M9 S3.
     app.include_router(
         build_playlists_router(
             app_engine,
             permission_store,
-            RefreshSessionRateLimiter(limit_per_minute=load_playlist_write_rate_limit_per_minute()),
+            playlist_write_rate_limiter,
             max_playlists=load_max_playlists_per_user(),
             max_items=load_max_items_per_playlist(),
             artwork=artwork_serving,
         )
     )
     # M23b S14.
-    app.include_router(build_mixes_router(app_engine, permission_store, artwork=artwork_serving))
+    app.include_router(
+        build_mixes_router(
+            app_engine,
+            permission_store,
+            playlist_write_rate_limiter,
+            max_playlists=load_max_playlists_per_user(),
+            artwork=artwork_serving,
+        )
+    )
     # M23b S15.
     app.include_router(
         build_recommendations_router(app_engine, permission_store, artwork=artwork_serving)

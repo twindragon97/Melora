@@ -39,6 +39,14 @@ class PlaylistOrigin:
 
 
 @dataclass(frozen=True)
+class SavedFromMix:
+    """De qué mix se copió la playlist (0051): el tipo y la instantánea del título."""
+
+    kind: str
+    title: str
+
+
+@dataclass(frozen=True)
 class PlaylistSummary:
     id: uuid.UUID
     name: str
@@ -50,6 +58,7 @@ class PlaylistSummary:
     revision: int
     unresolved_count: int = 0
     origin: PlaylistOrigin | None = None
+    saved_from_mix: SavedFromMix | None = None
 
 
 @dataclass(frozen=True)

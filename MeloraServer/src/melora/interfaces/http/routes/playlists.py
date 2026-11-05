@@ -229,7 +229,7 @@ def _if_match_required_response(request_id: str | None) -> JSONResponse:
     )
 
 
-def _rate_limited_response(request_id: str | None, retry_after_s: int) -> JSONResponse:
+def rate_limited_response(request_id: str | None, retry_after_s: int) -> JSONResponse:
     response = problem_response(
         status_code=429,
         title="Demasiadas peticiones",
@@ -336,6 +336,12 @@ def playlist_summary_body(
         "track_count": summary.track_count,
         "unresolved_count": summary.unresolved_count,
         "origin": _origin_body(summary.origin),
+        # Aparte de `origin` (importación de Spotify): siempre presente, `null` si no viene de un mix.
+        "saved_from_mix": (
+            None
+            if summary.saved_from_mix is None
+            else {"kind": summary.saved_from_mix.kind, "title": summary.saved_from_mix.title}
+        ),
         "created_at": format_contract_timestamp(summary.created_at),
         "updated_at": format_contract_timestamp(summary.updated_at),
         "revision": summary.revision,
@@ -468,7 +474,7 @@ def build_playlists_router(
 
     def _throttled(session: AuthenticatedSession, request_id: str | None) -> JSONResponse | None:
         allowed, retry_after_s = write_rate_limiter.hit(str(session.user_id))
-        return None if allowed else _rate_limited_response(request_id, retry_after_s)
+        return None if allowed else rate_limited_response(request_id, retry_after_s)
 
     @router.get(_PATH, include_in_schema=False, **requires_session_only())
     async def get_playlists(

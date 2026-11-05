@@ -31,6 +31,7 @@ from melora.library.models import (
     PlaylistItemRecord,
     PlaylistOrigin,
     PlaylistSummary,
+    SavedFromMix,
     UnresolvedItemRecord,
     UnresolvedItemStatus,
     WriteOutcome,
@@ -78,6 +79,7 @@ _TRACK_EXISTS = text("SELECT 1 FROM track WHERE id = :id")
 _SUMMARY_COLUMNS = (
     "p.id, p.name, p.description, p.created_at, p.updated_at, p.revision, "
     "p.origin_provider, p.origin_external_id, p.imported_at, "
+    "p.saved_from_mix_kind, p.saved_from_mix_title, "
     "(SELECT count(*) FROM playlist_item i "
     " WHERE i.playlist_id = p.id AND i.track_id IS NOT NULL) AS track_count, "
     "(SELECT count(*) FROM playlist_item i "
@@ -248,6 +250,11 @@ def _summary_from_row(row) -> PlaylistSummary:
         revision=row.revision,
         unresolved_count=row.unresolved_count,
         origin=origin,
+        saved_from_mix=(
+            None
+            if row.saved_from_mix_kind is None or row.saved_from_mix_title is None
+            else SavedFromMix(kind=row.saved_from_mix_kind, title=row.saved_from_mix_title)
+        ),
     )
 
 
