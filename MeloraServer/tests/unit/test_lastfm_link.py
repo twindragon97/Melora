@@ -35,8 +35,17 @@ from melora.lastfm.link_service import (
     LastFmLinkService,
     lastfm_server_features,
 )
-from melora.lastfm.link_store import AttendStatus, LinkRow, LinkSnapshot, PendingRow, PublishedReadiness
-from melora.lastfm.loved_sync_status import LOVED_SYNC_NOT_STARTED, LovedSyncStatus
+from melora.lastfm.link_store import (
+    AttendStatus,
+    LastFmLinkStore,
+    LinkRow,
+    LinkSnapshot,
+    PendingRow,
+    PublishedReadiness,
+    SyncNowRefusal,
+    SyncNowResult,
+)
+from melora.lastfm.loved_sync_status import LOVED_SYNC_NOT_STARTED, LovedSyncStatus, sync_now_wait_seconds
 from melora.platform.config import LastFmCredentials
 from melora.platform.field_encryption import FieldRef, decrypt_field
 from melora.platform.keyring import Keyring, KeyPurpose
@@ -118,6 +127,8 @@ class _FakeStore:
         self.rolled_back = False
         self.readiness: dict[uuid.UUID, PublishedReadiness] = {}
         self.loved_sync: dict[uuid.UUID, LovedSyncStatus] = {}
+        self.sync_now_calls: list[uuid.UUID] = []
+        self.sync_now_results: dict[uuid.UUID, SyncNowResult] = {}
 
     async def load_snapshot(self, user_id) -> LinkSnapshot:
         link = self.links.get(user_id)
@@ -141,6 +152,15 @@ class _FakeStore:
 
     async def retry_unconfirmed(self, user_id) -> None:
         return None
+
+    async def request_loved_sync_now(self, user_id) -> SyncNowResult:
+        self.sync_now_calls.append(user_id)
+        if user_id not in self.links:
+            return SyncNowResult(SyncNowRefusal.NOT_LINKED)
+        result = self.sync_now_results.get(user_id, SyncNowResult(None))
+        if result.refusal is None:
+            self.loved_sync[user_id] = LovedSyncStatus("syncing", None, 3, 3, 0, 0, 0, 0, None, _NOW + timedelta(minutes=5))
+        return result
 
     async def replace_pending(self, user_id, token_hash, ciphertext, key_version) -> bool:
         link = self.links.get(user_id)
@@ -385,6 +405,136 @@ async def test_las_cuatro_rutas_que_devuelven_estado_llevan_personalization() ->
         retried = await client.post(_BASE + "/scrobbles/retry")
     assert retried.status_code == 200
     assert set(retried.json()) == _ALL_KEYS
+
+
+async def _sync_now(world: _World) -> httpx.Response:
+    async with world.client() as client:
+        return await client.post(_BASE + "/loved-sync")
+
+
+async def test_sync_now_acepta_con_202_y_el_bloque_ya_en_syncing() -> None:
+    world = _World()
+    world.store.links[_USER] = {"username": _LASTFM_NAME, "status": LastFmLinkStatus.LINKED}
+    response = await _sync_now(world)
+    assert response.status_code == 202
+    assert set(response.json()) == _ALL_KEYS
+    assert response.json()["loved_sync"]["state"] == "syncing"
+    assert response.json()["loved_sync"]["sync_now_available_at"] == "2026-10-29T12:05:00.000000Z"
+    assert world.store.sync_now_calls == [_USER]
+
+
+async def test_sync_now_sin_vinculo_es_409_lastfm_not_linked() -> None:
+    world = _World()
+    response = await _sync_now(world)
+    assert response.status_code == 409
+    assert response.json()["code"] == "lastfm_not_linked"
+
+
+async def test_sync_now_limitada_es_429_con_retry_after() -> None:
+    world = _World()
+    world.store.links[_USER] = {"username": _LASTFM_NAME, "status": LastFmLinkStatus.LINKED}
+    world.store.sync_now_results[_USER] = SyncNowResult(SyncNowRefusal.LIMITED, 137)
+    response = await _sync_now(world)
+    assert response.status_code == 429
+    assert response.headers["Retry-After"] == "137"
+    assert response.json()["code"] == "rate_limited"
+
+
+async def test_sync_now_sin_base_es_503() -> None:
+    world = _World()
+    world.store.links[_USER] = {"username": _LASTFM_NAME, "status": LastFmLinkStatus.LINKED}
+
+    async def broken(user_id) -> SyncNowResult:
+        raise OSError("db down")
+
+    world.store.request_loved_sync_now = broken  # type: ignore[method-assign]
+    assert (await _sync_now(world)).status_code == 503
+
+
+def test_sync_now_wait_seconds_cuenta_los_cinco_minutos() -> None:
+    assert sync_now_wait_seconds(None, _NOW) == 0
+    assert sync_now_wait_seconds(_NOW - timedelta(minutes=1), _NOW) == 240
+    assert sync_now_wait_seconds(_NOW - timedelta(minutes=4, seconds=59, milliseconds=500), _NOW) == 1
+    assert sync_now_wait_seconds(_NOW - timedelta(minutes=5), _NOW) == 0
+    assert sync_now_wait_seconds(_NOW - timedelta(hours=2), _NOW) == 0
+
+
+class _ScriptedResult:
+    def __init__(self, row) -> None:
+        self._row = row
+
+    def scalar_one_or_none(self):
+        return self._row[0] if self._row else None
+
+    def first(self):
+        return self._row
+
+
+class _ScriptedConnection:
+    """Responde por el SQL; anota qué sentencias se ejecutaron y con qué parámetros."""
+
+    def __init__(self, link_status, sync_state) -> None:
+        self._link_status = link_status
+        self._sync_state = sync_state
+        self.executed: list[tuple[str, dict]] = []
+
+    async def execute(self, statement, params=None):
+        sql = str(statement)
+        self.executed.append((sql, params or {}))
+        if "FROM lastfm_link " in sql:
+            return _ScriptedResult(None if self._link_status is None else (self._link_status,))
+        if "FROM lastfm_loved_sync" in sql:
+            return _ScriptedResult(self._sync_state)
+        return _ScriptedResult(None)
+
+
+class _ScriptedEngine:
+    def __init__(self, connection: _ScriptedConnection) -> None:
+        self._connection = connection
+
+    @asynccontextmanager
+    async def begin(self):
+        yield self._connection
+
+
+def _store_with(link_status, sync_state) -> tuple[LastFmLinkStore, _ScriptedConnection]:
+    connection = _ScriptedConnection(link_status, sync_state)
+    return LastFmLinkStore(_ScriptedEngine(connection)), connection  # type: ignore[arg-type]
+
+
+def _writes(connection: _ScriptedConnection) -> list[str]:
+    return [sql for sql, _ in connection.executed if sql.lstrip().startswith(("INSERT", "UPDATE"))]
+
+
+async def test_store_sync_now_limitada_dentro_de_cinco_minutos_no_escribe() -> None:
+    store, connection = _store_with("linked", (_NOW - timedelta(minutes=2), _NOW))
+    result = await store.request_loved_sync_now(_USER)
+    assert result == SyncNowResult(SyncNowRefusal.LIMITED, 180)
+    assert _writes(connection) == []
+
+
+async def test_store_sync_now_aceptada_sella_y_adelanta_solo_loved_incremental_del_usuario() -> None:
+    store, connection = _store_with("linked", (_NOW - timedelta(minutes=6), _NOW))
+    assert await store.request_loved_sync_now(_USER) == SyncNowResult(None)
+    writes = _writes(connection)
+    assert len(writes) == 2
+    assert "lastfm_loved_sync" in writes[0] and "sync_now_at = now()" in writes[0]
+    assert "lastfm_signal_sync" in writes[1] and "'loved_incremental'" in writes[1]
+    assert "loved_full" not in writes[1]
+    assert all(params == {"user_id": _USER} for sql, params in connection.executed if sql in writes)
+
+
+async def test_store_sync_now_sin_fila_de_sync_se_acepta() -> None:
+    store, connection = _store_with("linked", None)
+    assert await store.request_loved_sync_now(_USER) == SyncNowResult(None)
+    assert len(_writes(connection)) == 2
+
+
+@pytest.mark.parametrize("link_status", [None, "auth_error"])
+async def test_store_sync_now_sin_vinculo_o_con_auth_error_es_no_vinculado(link_status) -> None:
+    store, connection = _store_with(link_status, (None, _NOW))
+    assert await store.request_loved_sync_now(_USER) == SyncNowResult(SyncNowRefusal.NOT_LINKED)
+    assert _writes(connection) == []
 
 
 async def test_missing_settings_solo_para_quien_administra_y_solo_nombres() -> None:

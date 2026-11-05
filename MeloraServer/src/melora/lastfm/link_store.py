@@ -29,6 +29,7 @@ from melora.audit.actor_snapshot import load_audit_actor
 from melora.audit.lastfm_audit import link_failed_entry, linked_entry, unlinked_entry
 from melora.identity.lastfm_models import LastFmLinkStatus, LastFmPendingOutcome
 from melora.lastfm.loved_sync_status import (
+    sync_now_wait_seconds,
     LovedSyncStatus,
     derive_loved_sync_status,
     loved_sync_not_started,
@@ -160,6 +161,17 @@ _RETRY_OUT_OF_WINDOW = text(
     "WHERE user_id = :user_id AND state = 'unconfirmed' "
     "AND now() - timestamp_utc > make_interval(days => :window_days)"
 )
+# «Sync now» (M22b DM-9): cuánto falta para poder aceptar otra, con el reloj de la base (el mismo que sella `sync_now_at`).
+_SELECT_SYNC_NOW_STATE = text(
+    "SELECT sync_now_at, now() FROM lastfm_loved_sync WHERE user_id = :user_id FOR UPDATE"
+)
+_STAMP_SYNC_NOW = text(
+    "INSERT INTO lastfm_loved_sync (user_id, sync_now_at) VALUES (:user_id, now()) "
+    "ON CONFLICT (user_id) DO UPDATE SET sync_now_at = now(), updated_at = now()"
+)
+_ADVANCE_LOVED_INCREMENTAL = text(
+    "UPDATE lastfm_signal_sync SET next_due_at = now() WHERE user_id = :user_id AND signal = 'loved_incremental'"
+)
 _INSERT_LINK = text(
     "INSERT INTO lastfm_link (user_id, lastfm_username, lastfm_username_key, "
     "session_key_ciphertext, session_key_key_version, status) "
@@ -260,6 +272,19 @@ class LinkSnapshot:
 class RetryRefusal(StrEnum):
     NOT_LINKED = "not_linked"
     AUTH_ERROR = "auth_error"
+
+
+@dataclass(frozen=True)
+class SyncNowResult:
+    """`refusal` es `None` si se aceptó; `retry_after_s` sólo cuenta con `LIMITED`."""
+
+    refusal: SyncNowRefusal | None
+    retry_after_s: int = 0
+
+
+class SyncNowRefusal(StrEnum):
+    NOT_LINKED = "not_linked"
+    LIMITED = "limited"
 
 
 class AttendStatus(StrEnum):
@@ -422,6 +447,25 @@ class LastFmLinkStore:
             await connection.execute(_RETRY_IN_WINDOW, {**window, "pause_until": pause_until})
             await connection.execute(_RETRY_OUT_OF_WINDOW, window)
         return None
+
+    async def request_loved_sync_now(self, user_id: uuid.UUID) -> SyncNowResult:
+        """«Sync now» (M22b DM-9): una transacción; adelanta `loved_incremental`, no toca `loved_full`.
+
+        Con `auth_error` tampoco hay lectura posible, así que cuenta como no vinculado.
+        """
+        params = {"user_id": user_id}
+        async with self._engine.begin() as connection:
+            status = (await connection.execute(_LOCK_LINK_FOR_RETRY, params)).scalar_one_or_none()
+            if status != LastFmLinkStatus.LINKED.value:
+                return SyncNowResult(SyncNowRefusal.NOT_LINKED)
+            state = (await connection.execute(_SELECT_SYNC_NOW_STATE, params)).first()
+            if state is not None:
+                wait_s = sync_now_wait_seconds(state[0], state[1])
+                if wait_s > 0:
+                    return SyncNowResult(SyncNowRefusal.LIMITED, wait_s)
+            await connection.execute(_STAMP_SYNC_NOW, params)
+            await connection.execute(_ADVANCE_LOVED_INCREMENTAL, params)
+        return SyncNowResult(None)
 
     @staticmethod
     async def _read_loved_sync(

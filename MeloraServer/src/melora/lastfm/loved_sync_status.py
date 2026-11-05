@@ -5,6 +5,7 @@ Parte pura: sin base de datos y sin reloj propio. Quien lee la base rellena `Lov
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 
@@ -105,6 +106,14 @@ def derive_loved_sync_status(inputs: LovedSyncInputs) -> LovedSyncStatus:
         last_synced_at=inputs.incremental_last_success_at,
         sync_now_available_at=_sync_now_available_at(inputs),
     )
+
+
+def sync_now_wait_seconds(sync_now_at: datetime | None, now: datetime) -> int:
+    """Segundos que faltan para aceptar otra «Sync now» (0 si ya se puede), redondeados hacia arriba."""
+    if sync_now_at is None:
+        return 0
+    remaining = sync_now_at + SYNC_NOW_INTERVAL - now
+    return max(0, math.ceil(remaining.total_seconds()))
 
 
 def _paused_reason(inputs: LovedSyncInputs) -> str | None:

@@ -37,6 +37,7 @@ from melora.lastfm.link_store import (
     PublishedReadiness,
     RetryRefusal,
     ScrobblingCounts,
+    SyncNowRefusal,
 )
 from melora.platform.config import (
     LASTFM_API_KEY_ENV,
@@ -140,6 +141,14 @@ class LastFmUnavailableError(Exception):
 
 class LastFmNotLinkedError(Exception):
     """No hay vínculo (409 `lastfm_not_linked`)."""
+
+
+class LovedSyncNowLimitedError(Exception):
+    """Ya se aceptó una «Sync now» hace menos de 5 min (M22b DM-9)."""
+
+    def __init__(self, retry_after_s: int) -> None:
+        super().__init__(retry_after_s)
+        self.retry_after_s = retry_after_s
 
 
 class LastFmAuthErrorError(Exception):
@@ -348,6 +357,17 @@ class LastFmLinkService:
             raise LastFmAuthErrorError
         if self._on_scrobbles_changed is not None:
             await self._on_scrobbles_changed(user_id)
+        return await self.read_state(user_id, include_missing_settings=include_missing_settings)
+
+    async def sync_loved_now(
+        self, user_id: uuid.UUID, *, include_missing_settings: bool
+    ) -> LinkStateView:
+        """«Sync now» de las loved (M22b §4.2). Devuelve el estado ya recalculado (`syncing`)."""
+        result = await self._store.request_loved_sync_now(user_id)
+        if result.refusal is SyncNowRefusal.NOT_LINKED:
+            raise LastFmNotLinkedError
+        if result.refusal is SyncNowRefusal.LIMITED:
+            raise LovedSyncNowLimitedError(result.retry_after_s)
         return await self.read_state(user_id, include_missing_settings=include_missing_settings)
 
     async def unlink(self, user_id: uuid.UUID, session_id: uuid.UUID | None) -> None:

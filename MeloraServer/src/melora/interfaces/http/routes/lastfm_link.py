@@ -31,6 +31,7 @@ from melora.lastfm.link_service import (
     LastFmNotConfiguredError,
     LastFmUnavailableError,
     LinkStateView,
+    LovedSyncNowLimitedError,
 )
 from melora.lastfm.loved_sync_status import LovedSyncStatus
 from melora.platform.errors import DatabaseUnavailableError
@@ -232,6 +233,25 @@ def build_lastfm_link_router(
             logger.error("lastfm_link: base de datos no disponible")
             return database_unavailable_response(request_id)
         return JSONResponse(status_code=200, content=state_body(view))
+
+    @router.post(LASTFM_PATH + "/loved-sync", include_in_schema=False, **requires_session_only())
+    async def post_loved_sync_now(
+        request: Request, session: AuthenticatedSession = Depends(require_session)
+    ) -> JSONResponse:
+        request_id = request_id_of(request)
+        try:
+            view = await service.sync_loved_now(
+                session.user_id,
+                include_missing_settings=await _can_see_missing_settings(session),
+            )
+        except LastFmNotLinkedError:
+            return _problem(409, "lastfm_not_linked", "No hay ninguna cuenta vinculada", request_id)
+        except LovedSyncNowLimitedError as error:
+            return _rate_limited(request_id, error.retry_after_s)
+        except (OSError, SQLAlchemyError, DatabaseUnavailableError):
+            logger.error("lastfm_link: base de datos no disponible")
+            return database_unavailable_response(request_id)
+        return JSONResponse(status_code=202, content=state_body(view))
 
     @router.delete(
         LASTFM_PATH + "/link/pending", include_in_schema=False, **requires_session_only()
