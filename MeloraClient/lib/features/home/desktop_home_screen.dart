@@ -25,7 +25,7 @@ import '../../app/theme/melora_shell.dart';
 import '../../domain/lastfm.dart';
 import '../../data/api/catalog_responses.dart' show AlbumSummaryResponse;
 import '../../data/api/mixes_repository.dart'
-    show BecauseYouPlayed, MixSummary;
+    show BecauseYouPlayed, MixKind, MixSummary;
 import '../../domain/server_artwork.dart';
 import '../../state/mixes_providers.dart';
 import '../../state/server_catalog_controller.dart' show albumFromSummary;
@@ -141,7 +141,12 @@ class _HomeContent extends ConsumerWidget {
             ),
           ],
         },
-        _MadeForYou(mixes: mixes),
+        _MadeForYou(mixes: _mixesOfKinds(mixes, _madeForYouKinds)),
+        // Orden fijo y filas vacías ocultas (D-323): ni hueco ni encabezado.
+        for (final _MixFamily family in _mixFamilies)
+          if (_mixesOfKinds(mixes, family.kinds) case final List<MixSummary> row
+              when row.isNotEmpty)
+            _MixFamilyRow(title: family.title, mixes: row),
         // Una sección por fila. El prototipo pone "Quick picks" y "Recently
         // played" en dos columnas de la misma fila (D:L152-215), pero en una
         // ventana real se leen como si la pantalla estuviera partida en dos
@@ -502,36 +507,95 @@ class _MadeForYou extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 14),
-              DesktopGrid(
-                minTileWidth: 230,
-                gap: 16,
-                children: <Widget>[
-                  for (final MixSummary mix in mixes)
-                    LayoutBuilder(
-                      builder:
-                          (BuildContext context, BoxConstraints constraints) =>
-                              MixCard(
-                                badge: AppStrings.mixBadge(mix.kind),
-                                title: AppStrings.mixCardTitle(
-                                  mix.kind,
-                                  mix.slot,
-                                ),
-                                subtitle: mix.artistNames.join(', '),
-                                gradientKey: mixCoverGradientKey(mix.kind),
-                                tiles: <String>[
-                                  for (final ServerArtwork tile in mix.artwork)
-                                    tile.artworkId,
-                                ],
-                                radius: 16,
-                                width: constraints.maxWidth,
-                                height: 216,
-                                onTap: () => context.go(Routes.mix(mix.id)),
-                              ),
-                    ),
-                ],
-              ),
+              _MixGrid(mixes: mixes),
             ],
           ),
+    );
+  }
+}
+
+const List<MixKind> _madeForYouKinds = <MixKind>[
+  MixKind.daily,
+  MixKind.discovery,
+  MixKind.deepCuts,
+];
+
+class _MixFamily {
+  const _MixFamily(this.title, this.kinds);
+
+  final String title;
+  final List<MixKind> kinds;
+}
+
+const List<_MixFamily> _mixFamilies = <_MixFamily>[
+  _MixFamily(AppStrings.homeArtistMixes, <MixKind>[MixKind.artist]),
+  _MixFamily(AppStrings.homeGenreMixes, <MixKind>[MixKind.genre]),
+  _MixFamily(AppStrings.homeRecommendedRadios, <MixKind>[MixKind.radio]),
+];
+
+/// Conserva el orden de la lista: el servidor ya la entrega por familia y, en
+/// cada una, por `display_order` (que el cable no repite).
+List<MixSummary> _mixesOfKinds(List<MixSummary> mixes, List<MixKind> kinds) =>
+    <MixSummary>[
+      for (final MixSummary mix in mixes)
+        if (kinds.contains(mix.kind)) mix,
+    ];
+
+/// Fila de una familia nueva (Artist, Genre, Radio): la rejilla de "Made for
+/// you" con otro título. Va sin la atribución de Last.fm, que sale una vez.
+class _MixFamilyRow extends StatelessWidget {
+  const _MixFamilyRow({required this.title, required this.mixes});
+
+  final String title;
+  final List<MixSummary> mixes;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        DesktopSectionTitle(
+          title: title,
+          trailingText: AppStrings.sectionOnlyYours,
+        ),
+        const SizedBox(height: 14),
+        _MixGrid(mixes: mixes),
+      ],
+    );
+  }
+}
+
+/// Rejilla de 230 px, 216 de alto, común a todas las filas de mixes.
+class _MixGrid extends StatelessWidget {
+  const _MixGrid({required this.mixes});
+
+  final List<MixSummary> mixes;
+
+  @override
+  Widget build(BuildContext context) {
+    return DesktopGrid(
+      minTileWidth: 230,
+      gap: 16,
+      children: <Widget>[
+        for (final MixSummary mix in mixes)
+          LayoutBuilder(
+            builder: (BuildContext context, BoxConstraints constraints) =>
+                MixCard(
+                  badge: AppStrings.mixBadge(mix.kind),
+                  title: mixDisplayTitle(mix),
+                  subtitle: mix.artistNames.join(', '),
+                  gradientKey: mixCoverGradientKey(mix.kind),
+                  tiles: <String>[
+                    for (final ServerArtwork tile in mix.artwork)
+                      tile.artworkId,
+                  ],
+                  radius: 16,
+                  width: constraints.maxWidth,
+                  height: 216,
+                  onTap: () => context.go(Routes.mix(mix.id)),
+                ),
+          ),
+      ],
     );
   }
 }

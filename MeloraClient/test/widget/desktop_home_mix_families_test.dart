@@ -1,0 +1,129 @@
+// M23c C3: filas por familia de mixes en la Home de escritorio. Los datos pasan
+// por `MixSummary.tryParse` con la forma JSON que emite el servidor.
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:melora_client/app/layout_resolver.dart';
+import 'package:melora_client/app/theme/melora_shell.dart';
+import 'package:melora_client/app/theme/melora_theme.dart';
+import 'package:melora_client/data/api/mixes_repository.dart';
+import 'package:melora_client/features/home/desktop_home_screen.dart';
+import 'package:melora_client/state/mixes_providers.dart';
+import 'package:melora_client/state/playback_controller.dart';
+import 'package:melora_client/ui/strings/app_strings.dart';
+
+Map<String, dynamic> _json({
+  required String id,
+  required String kind,
+  String? title,
+  int slot = 0,
+}) => <String, dynamic>{
+  'id': id,
+  'kind': kind,
+  'slot': slot,
+  'generated_at': '2026-11-03T08:00:00Z',
+  'item_count': 25,
+  'artist_names': <String>['AC/DC'],
+  'artwork': <Map<String, dynamic>>[],
+  'title': title,
+  'origin': 'system',
+  'is_filling': false,
+};
+
+Future<void> _pump(WidgetTester tester, List<Map<String, dynamic>> rows) async {
+  tester.view.physicalSize = const Size(1400, 6000);
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+  final List<MixSummary> mixes = <MixSummary>[
+    for (final Map<String, dynamic> row in rows) ?MixSummary.tryParse(row),
+  ];
+  await tester.pumpWidget(
+    ProviderScope(
+      retry: (_, _) => null,
+      overrides: [
+        platformOverrideProvider.overrideWithValue(MeloraShell.desktop),
+        playbackSchedulerProvider.overrideWithValue((_, _) {}),
+        mixesProvider.overrideWith((Ref ref) async => mixes),
+      ],
+      child: MaterialApp(
+        theme: MeloraTheme.desktop(),
+        home: const DesktopHomeScreen(),
+      ),
+    ),
+  );
+  await tester.pumpAndSettle();
+}
+
+void main() {
+  testWidgets('las filas salen en orden fijo, sea cual sea el de la lista', (
+    WidgetTester tester,
+  ) async {
+    await _pump(tester, <Map<String, dynamic>>[
+      _json(id: 'r', kind: 'radio', title: 'Slow Burn'),
+      _json(id: 'g', kind: 'genre', title: 'Rock Mix'),
+      _json(id: 'a', kind: 'artist', title: 'AC/DC Mix'),
+      _json(id: 'd', kind: 'daily', slot: 1, title: 'Riff Engine'),
+    ]);
+
+    final double madeForYou = tester
+        .getTopLeft(find.text(AppStrings.homeMadeForYou))
+        .dy;
+    final double artist = tester
+        .getTopLeft(find.text(AppStrings.homeArtistMixes))
+        .dy;
+    final double genre = tester
+        .getTopLeft(find.text(AppStrings.homeGenreMixes))
+        .dy;
+    final double radio = tester
+        .getTopLeft(find.text(AppStrings.homeRecommendedRadios))
+        .dy;
+    expect(madeForYou, lessThan(artist));
+    expect(artist, lessThan(genre));
+    expect(genre, lessThan(radio));
+    expect(find.text('Slow Burn'), findsOneWidget);
+  });
+
+  testWidgets('una familia vacía no pinta su fila', (
+    WidgetTester tester,
+  ) async {
+    await _pump(tester, <Map<String, dynamic>>[
+      _json(id: 'd', kind: 'daily', slot: 1, title: 'Riff Engine'),
+      _json(id: 'r', kind: 'radio', title: 'Slow Burn'),
+    ]);
+
+    expect(find.text(AppStrings.homeMadeForYou), findsOneWidget);
+    expect(find.text(AppStrings.homeArtistMixes), findsNothing);
+    expect(find.text(AppStrings.homeGenreMixes), findsNothing);
+    expect(find.text(AppStrings.homeRecommendedRadios), findsOneWidget);
+  });
+
+  testWidgets('Made for you no recibe los mixes artist, genre ni radio', (
+    WidgetTester tester,
+  ) async {
+    await _pump(tester, <Map<String, dynamic>>[
+      _json(id: 'a', kind: 'artist', title: 'AC/DC Mix'),
+      _json(id: 'g', kind: 'genre', title: 'Rock Mix'),
+      _json(id: 'r', kind: 'radio', title: 'Slow Burn'),
+    ]);
+
+    // Sin daily, discovery ni deep_cuts no hay fila «Made for you», y cada
+    // mix sale una sola vez, en su propia familia.
+    expect(find.text(AppStrings.homeMadeForYou), findsNothing);
+    expect(find.text('AC/DC Mix'), findsOneWidget);
+    expect(find.text('Rock Mix'), findsOneWidget);
+    expect(find.text('Slow Burn'), findsOneWidget);
+  });
+
+  testWidgets('un title null usa la reserva por tipo y slot', (
+    WidgetTester tester,
+  ) async {
+    await _pump(tester, <Map<String, dynamic>>[
+      _json(id: 'a', kind: 'artist'),
+      _json(id: 'd', kind: 'daily', slot: 2),
+    ]);
+
+    expect(find.text('Artist Mix'), findsOneWidget);
+    expect(find.text('Daily Mix 2'), findsOneWidget);
+  });
+}
