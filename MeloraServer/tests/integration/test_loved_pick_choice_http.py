@@ -209,6 +209,40 @@ async def test_elegir_en_un_expediente_de_importacion_no_toca_ningun_item_de_lov
     assert await h.rows("SELECT 1 FROM track_like WHERE user_id = :u", u=user) == []
 
 
+# 3b. Aislamiento entre usuarios (A50) ----------------------------------------------------------------
+
+
+@pytest.mark.parametrize("video_id", [VIDEO_ID, None], ids=["elegir", "descartar"])
+async def test_otro_usuario_no_puede_elegir_ni_descartar_el_pick_de_loved_de_a(
+    h: Harness, doubles: _Doubles, test_db_env: Settings, video_id: str | None  # noqa: F811
+) -> None:
+    user_a, _ = await h.login()
+    _, header_b = await h.login()
+    doubles.track_id = await h.world.track()
+    case_id = await h.case(user_a, "loved_sync")
+    await h.pick_item(user_a, "song", case_id)
+    item_before = await h.item(user_a, "song")
+    payloads: list[str] = []
+    listener = await connect_with_app_role(test_db_env)
+    try:
+        await listener.add_listener(LOVED_SYNC_CHANNEL, lambda _c, _pid, _ch, payload: payloads.append(payload))
+
+        response = await h.choose(header_b, case_id, video_id)
+
+        # Margen para que un aviso emitido por error llegara antes de afirmar que no hay ninguno.
+        await asyncio.sleep(0.5)
+    finally:
+        await listener.close()
+
+    assert response.status_code == 404, response.text
+    assert await h.item(user_a, "song") == item_before
+    assert item_before["resolution_state"] == "needs_pick"
+    state = await h.rows("SELECT state, track_id FROM match_resolution WHERE id = :i", i=case_id)
+    assert state == [{"state": "needs_choice", "track_id": None}]
+    assert await h.rows("SELECT 1 FROM track_like WHERE user_id = :u", u=user_a) == []
+    assert payloads == []
+
+
 # 4. Aviso --------------------------------------------------------------------------------------------
 
 
