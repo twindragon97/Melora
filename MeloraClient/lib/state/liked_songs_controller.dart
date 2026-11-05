@@ -92,6 +92,7 @@ class LikedSongsController extends Notifier<LikedSongsState> {
   /// invalidación de [SessionController] va antes del cambio de estado, así que
   /// el listener de arriba no lo ve. Las generaciones sólo suben.
   void _forgetSession() {
+    _isRereadDeferred = false;
     _generation++;
     _sessionGeneration++;
   }
@@ -107,6 +108,15 @@ class LikedSongsController extends Notifier<LikedSongsState> {
   /// la segunda y llevaba menos filas que la lista anterior, vuelve la anterior
   /// entera.
   Future<void> reload() async {
+    await _reloadPages();
+    // Con otro `reload` en vuelo, lo atiende el último en terminar.
+    if (ref.mounted && _isRereadDeferred && !state.isLoading) {
+      _isRereadDeferred = false;
+      unawaited(refreshInPlace());
+    }
+  }
+
+  Future<void> _reloadPages() async {
     final String? baseUrl = ref.read(sessionControllerProvider).server?.url;
     final int generation = ++_generation;
     if (baseUrl == null) {
@@ -189,12 +199,26 @@ class LikedSongsController extends Notifier<LikedSongsState> {
 
   late final CoalescedReread _silentReread = CoalescedReread(_rereadInPlace);
 
+  /// Un aviso llegó mientras un [reload] seguía en vuelo: [_rereadInPlace] no
+  /// escribe entonces (el `reload` añade páginas sobre `state.entries` y se
+  /// duplicarían filas, R112) y el `reload` la repite al terminar.
+  bool _isRereadDeferred = false;
+
+  /// Sube con cada [applyDownloadResult]: si cambia durante una relectura, lo
+  /// que ésta trae es anterior a ese resultado y se vuelve a pedir (R113).
+  int _downloadResultCount = 0;
+
   Future<void> _rereadInPlace() async {
     final String? baseUrl = ref.read(sessionControllerProvider).server?.url;
     if (baseUrl == null || !state.hasLoaded) {
       return;
     }
+    if (state.isLoading) {
+      _isRereadDeferred = true;
+      return;
+    }
     final int generation = _generation;
+    final int downloadResultCount = _downloadResultCount;
     final LibrarySavesRepository repository = ref.read(
       librarySavesRepositoryProvider,
     );
@@ -228,14 +252,23 @@ class LikedSongsController extends Notifier<LikedSongsState> {
       collected.addAll(page.items);
       cursor = nextCursor;
     } while (cursor != null);
+    if (state.isLoading) {
+      _isRereadDeferred = true;
+      return;
+    }
+    if (downloadResultCount != _downloadResultCount) {
+      // Se descarta en vez de reaplicar los resultados: el servidor ya refleja
+      // la descarga y la siguiente lectura la trae. `request()` en curso la
+      // deja pendiente y se ejecuta una vez al terminar ésta.
+      unawaited(_silentReread.request());
+      return;
+    }
     ref
         .read(artworkStoreProvider.notifier)
         .mergeAll(artworksOfLikedTracks(collected));
     state = LikedSongsState(
       entries: collected,
       hasLoaded: true,
-      isLoading: state.isLoading,
-      error: state.error,
       activeBulk: activeBulk,
       supportsBulkDownload: supportsBulkDownload,
     );
@@ -309,6 +342,7 @@ class LikedSongsController extends Notifier<LikedSongsState> {
     )) {
       return;
     }
+    _downloadResultCount++;
     final Set<Permission> permissions = ref
         .read(sessionControllerProvider)
         .permissions;

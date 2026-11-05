@@ -330,16 +330,24 @@ void main() {
         expect(h.announcements, contains(AppStrings.lastFmLovedSyncFailed));
       });
 
-      testWidgets('R110: una excepción inesperada no deja «Syncing…»', (
-        WidgetTester tester,
-      ) async {
+      testWidgets('R110/R115: una excepción inesperada no deja «Syncing…» y '
+          'se reporta', (WidgetTester tester) async {
         final _Harness h = _Harness(tester, shell);
         h.repository.onSyncLovedNow = () async => throw StateError('boom');
         await h.pump(_loved());
+        final void Function(FlutterErrorDetails)? previous =
+            FlutterError.onError;
+        final List<FlutterErrorDetails> reported = <FlutterErrorDetails>[];
+        FlutterError.onError = reported.add;
+        addTearDown(() => FlutterError.onError = previous);
 
         await h.tapButton(h.syncNow);
         await h.settle();
+        FlutterError.onError = previous;
 
+        expect(reported, hasLength(1));
+        expect(reported.single.exception, isA<StateError>());
+        expect(reported.single.library, 'lastfm_screen');
         expect(find.text('Syncing…'), findsNothing);
         expect(h.isEnabled(h.syncNow), isTrue);
         expect(find.text(AppStrings.lastFmLovedSyncFailed), findsOneWidget);

@@ -1266,9 +1266,17 @@ class _LovedSyncPerkState extends ConsumerState<_LovedSyncPerk> {
     LastFmActionResult? result;
     try {
       result = await ref.read(lastFmControllerProvider.notifier).syncLovedNow();
-    } on Object {
+    } on Object catch (error, stackTrace) {
       // Una excepción inesperada no deja el botón en «Syncing…»: vuelve a
-      // habilitarse con la marca de error (R110).
+      // habilitarse con la marca de error (R110), pero no se traga (R115).
+      FlutterError.reportError(
+        FlutterErrorDetails(
+          exception: error,
+          stack: stackTrace,
+          library: 'lastfm_screen',
+          context: ErrorDescription('while syncing loved tracks now'),
+        ),
+      );
       result = null;
     }
     if (!mounted) {

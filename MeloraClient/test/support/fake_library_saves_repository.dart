@@ -63,6 +63,12 @@ class FakeLibrarySavesRepository implements LibrarySavesRepository {
   /// Como [holdNextRead], para la siguiente lectura de `likedTracks`.
   Completer<void>? holdNextLikedRead;
 
+  /// Retiene la siguiente petición de `likedTracks` con el cursor
+  /// [holdLikedReadAtCursor] hasta que se complete [holdLikedReadAtCursorGate]:
+  /// un `reload` parado en su segunda página. Se consume al usarse.
+  String? holdLikedReadAtCursor;
+  Completer<void>? holdLikedReadAtCursorGate;
+
   /// Si no es `null`, la petición de `likedTracks` con este cursor falla (la
   /// red) y las demás van bien: una relectura que se corta a mitad.
   String? failLikedTracksAtCursor;
@@ -129,8 +135,16 @@ class FakeLibrarySavesRepository implements LibrarySavesRepository {
               supportsBulkDownload: likedSupportsBulkDownload,
             );
           });
-    final Completer<void>? hold = holdNextLikedRead;
-    holdNextLikedRead = null;
+    final Completer<void>? hold =
+        cursor != null && cursor == holdLikedReadAtCursor
+        ? holdLikedReadAtCursorGate
+        : holdNextLikedRead;
+    if (cursor != null && cursor == holdLikedReadAtCursor) {
+      holdLikedReadAtCursor = null;
+      holdLikedReadAtCursorGate = null;
+    } else {
+      holdNextLikedRead = null;
+    }
     await hold?.future;
     return snapshot;
   }
