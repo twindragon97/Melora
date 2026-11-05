@@ -164,7 +164,7 @@ void main() {
         expect(text(AppStrings.lastFmPerkScrobbling), findsOneWidget);
         expect(text(AppStrings.lastFmPerkRecommendations), findsOneWidget);
         expect(text(AppStrings.lastFmPerkLovedTracks), findsOneWidget);
-        expect(text(AppStrings.lastFmComingSoon), findsOneWidget);
+        expect(text(AppStrings.lastFmComingSoon), findsNothing);
         expect(find.textContaining('Recently scrobbled'), findsNothing);
         expect(
           find.textContaining('scrobbled', findRichText: true),
@@ -219,9 +219,8 @@ void main() {
         expect(text(AppStrings.lastFmConnectedAs('joel')), findsOneWidget);
         expect(text(AppStrings.lastFmConnectedSub), findsOneWidget);
         expect(text(AppStrings.lastFmDisconnect), findsOneWidget);
-        // Scrobbling y recomendaciones funcionan; sólo «Loved tracks» sigue
-        // en «Coming soon».
-        expect(text(AppStrings.lastFmComingSoon), findsOneWidget);
+        // «Loved tracks» ya no es «Coming soon» (M22b, D-293.1).
+        expect(text(AppStrings.lastFmComingSoon), findsNothing);
         expect(find.textContaining('scrobbled'), findsNothing);
       });
 
@@ -248,7 +247,7 @@ void main() {
         );
         expect(
           find.bySemanticsLabel(
-            '${AppStrings.lastFmPerkLovedTracks}, Coming soon',
+            '${AppStrings.lastFmPerkLovedTracks}, off',
           ),
           findsOneWidget,
         );
@@ -276,7 +275,7 @@ void main() {
             find.bySemanticsLabel('${AppStrings.lastFmPerkScrobbling}, off'),
             findsOneWidget,
           );
-          expect(text(AppStrings.lastFmComingSoon), findsOneWidget);
+          expect(text(AppStrings.lastFmComingSoon), findsNothing);
           expect(
             tester
                 .widget<Text>(find.text(AppStrings.lastFmPerkRecommendations))

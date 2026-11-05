@@ -22,7 +22,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart' show SemanticsService;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
+import '../../app/routing/routes.dart';
 import '../../app/theme/app_colors.dart';
 import '../../app/theme/app_gradients.dart';
 import '../../app/theme/app_typography.dart';
@@ -492,6 +494,27 @@ class _LinkCardState extends ConsumerState<_LinkCard> {
         }
       },
     );
+    // R10: el cambio de estado de la sincronización de loved se anuncia sin
+    // mover el foco. La primera lectura (previous == null) no se anuncia.
+    ref.listen<LastFmLovedSync?>(
+      lastFmControllerProvider.select((LastFmStatus s) => s.lovedSync),
+      (LastFmLovedSync? previous, LastFmLovedSync? next) {
+        if (previous == null || next == null) {
+          return;
+        }
+        if (previous.state == next.state &&
+            previous.pausedReason == next.pausedReason) {
+          return;
+        }
+        unawaited(
+          SemanticsService.sendAnnouncement(
+            view,
+            _lovedSyncStateText(next),
+            textDirection,
+          ),
+        );
+      },
+    );
     final bool hasReadFailed =
         ref.watch(lastFmReadFailedProvider) ||
         ref.watch(lastFmRecentReadFailedProvider);
@@ -583,13 +606,9 @@ class _LinkCardState extends ConsumerState<_LinkCard> {
               isActive: status.linkState == LastFmLinkState.linked,
             ),
           ),
-          const Padding(
-            padding: EdgeInsets.only(bottom: 9),
-            child: _Perk(
-              label: AppStrings.lastFmPerkLovedTracks,
-              isAvailable: false,
-              isActive: false,
-            ),
+          Padding(
+            padding: const EdgeInsets.only(bottom: 9),
+            child: _LovedSyncPerk(sync: status.lovedSync),
           ),
           // Prototipo: hueco de 13 más `margin-top: 4` = 17 hasta el botón; 9 ya
           // los pone el padding de la última ventaja.
@@ -1096,6 +1115,220 @@ class _Perk extends StatelessWidget {
                 ),
               ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Subtítulo de estado de la sincronización de loved (M22b §5).
+String _lovedSyncStateText(LastFmLovedSync sync) {
+  switch (sync.state) {
+    case LastFmLovedSyncState.importing:
+      if (sync.total <= 0) {
+        return AppStrings.lastFmLovedImportingUnknownTotal;
+      }
+      return AppStrings.lastFmLovedImporting(
+        _lovedImportedCount(sync),
+        sync.total,
+      );
+    case LastFmLovedSyncState.syncing:
+      return AppStrings.lastFmLovedSyncing;
+    case LastFmLovedSyncState.upToDate:
+      return AppStrings.lastFmLovedUpToDate(sync.total);
+    case LastFmLovedSyncState.paused:
+      return switch (sync.pausedReason) {
+        LastFmLovedSyncPausedReason.lastFmUnreachable =>
+          AppStrings.lastFmLovedPausedUnreachable,
+        LastFmLovedSyncPausedReason.lastFmIncomplete =>
+          AppStrings.lastFmLovedPausedIncomplete,
+        _ => AppStrings.lastFmLovedPaused,
+      };
+  }
+}
+
+/// Todo lo que ya no está `pending`, acotado a `[0, total]`.
+int _lovedImportedCount(LastFmLovedSync sync) =>
+    (sync.total - sync.pending).clamp(0, sync.total);
+
+/// Fila «Your loved tracks in sync» (M22b §5). Sin `loved_sync` (sin vínculo o
+/// servidor que aún no lo envía) queda como una ventaja inactiva, igual que las
+/// otras filas de la tarjeta sin vínculo, pero ya sin «Coming soon» (D-293.1).
+class _LovedSyncPerk extends StatelessWidget {
+  const _LovedSyncPerk({required this.sync});
+
+  final LastFmLovedSync? sync;
+
+  @override
+  Widget build(BuildContext context) {
+    final LastFmLovedSync? sync = this.sync;
+    if (sync == null) {
+      return const _Perk(
+        label: AppStrings.lastFmPerkLovedTracks,
+        isAvailable: true,
+        isActive: false,
+      );
+    }
+    final int notAdded = sync.notFound + sync.failed;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        const _Perk(
+          label: AppStrings.lastFmPerkLovedTracks,
+          isAvailable: true,
+          isActive: true,
+        ),
+        Padding(
+          padding: const EdgeInsets.only(left: 27, top: 6),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              Semantics(
+                liveRegion: true,
+                container: true,
+                child: _LovedSyncStateLine(sync: sync),
+              ),
+              if (sync.needsPick > 0) ...<Widget>[
+                const SizedBox(height: 4),
+                _LovedSyncLine(
+                  icon: Icons.touch_app_outlined,
+                  color: AppColors.warningLight,
+                  text: AppStrings.lastFmLovedNeedPick(sync.needsPick),
+                  onTap: () => context.go(Routes.downloads),
+                ),
+              ],
+              if (notAdded > 0) ...<Widget>[
+                const SizedBox(height: 4),
+                _LovedSyncLine(
+                  icon: Icons.info_outline_rounded,
+                  color: AppColors.textSecondary,
+                  text: AppStrings.lastFmLovedNotAdded(notAdded),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Línea de estado: icono (o indicador) y texto, nunca sólo color (R10). El
+/// indicador de `syncing` gira y con movimiento reducido pasa a un icono
+/// quieto; `paused` lleva siempre su icono y nunca se anima (R7, R11).
+class _LovedSyncStateLine extends StatelessWidget {
+  const _LovedSyncStateLine({required this.sync});
+
+  final LastFmLovedSync sync;
+
+  @override
+  Widget build(BuildContext context) {
+    final bool isReduced = _isReducedMotion(context);
+    final Widget leading = switch (sync.state) {
+      LastFmLovedSyncState.syncing =>
+        isReduced
+            ? const Icon(
+                Icons.sync_rounded,
+                size: 16,
+                color: AppColors.textSecondary,
+              )
+            : const CircularProgressIndicator(strokeWidth: 2),
+      LastFmLovedSyncState.importing => const Icon(
+        Icons.download_rounded,
+        size: 16,
+        color: AppColors.textSecondary,
+      ),
+      LastFmLovedSyncState.upToDate => const Icon(
+        Icons.check_circle_outline_rounded,
+        size: 16,
+        color: AppColors.success,
+      ),
+      LastFmLovedSyncState.paused => const Icon(
+        Icons.pause_circle_outline_rounded,
+        size: 16,
+        color: AppColors.warningLight,
+      ),
+    };
+    final bool showsProgress =
+        sync.state == LastFmLovedSyncState.importing && sync.total > 0;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        Row(
+          children: <Widget>[
+            SizedBox(width: 16, height: 16, child: leading),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                _lovedSyncStateText(sync),
+                style: AppTypography.caption.copyWith(
+                  color: AppColors.textSecondary,
+                ),
+              ),
+            ),
+          ],
+        ),
+        if (showsProgress) ...<Widget>[
+          const SizedBox(height: 6),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(2),
+            child: LinearProgressIndicator(
+              minHeight: 3,
+              value: _lovedImportedCount(sync) / sync.total,
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+/// Línea secundaria de la fila de loved. Con [onTap] es un botón de 44 px de
+/// alto; sin él es sólo informativa.
+class _LovedSyncLine extends StatelessWidget {
+  const _LovedSyncLine({
+    required this.icon,
+    required this.color,
+    required this.text,
+    this.onTap,
+  });
+
+  final IconData icon;
+  final Color color;
+  final String text;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final Widget content = Row(
+      children: <Widget>[
+        Icon(icon, size: 16, color: color),
+        const SizedBox(width: 8),
+        Flexible(
+          child: Text(
+            text,
+            style: AppTypography.caption.copyWith(
+              color: color,
+              decoration: onTap == null ? null : TextDecoration.underline,
+            ),
+          ),
+        ),
+      ],
+    );
+    if (onTap == null) {
+      return content;
+    }
+    return Semantics(
+      button: true,
+      label: text,
+      onTap: onTap,
+      excludeSemantics: true,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 44),
+          child: Align(alignment: Alignment.centerLeft, child: content),
         ),
       ),
     );

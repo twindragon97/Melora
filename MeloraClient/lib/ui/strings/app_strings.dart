@@ -1315,6 +1315,24 @@ abstract final class AppStrings {
 
   static const String lastFmPoweredBy = 'Powered by Last.fm';
 
+  // Fila «Your loved tracks in sync» (M22b §5). Textos propios, revisables.
+  static const String lastFmLovedImportingUnknownTotal =
+      'Importing your loved tracks';
+  static const String lastFmLovedSyncing = 'Syncing…';
+  static const String lastFmLovedPaused = 'Paused';
+  static const String lastFmLovedPausedUnreachable =
+      "Paused · Last.fm isn't responding";
+  static const String lastFmLovedPausedIncomplete =
+      'Paused · Last.fm sent an incomplete list, retrying';
+  static String lastFmLovedImporting(int done, int total) =>
+      'Importing your loved tracks · $done of $total';
+  static String lastFmLovedUpToDate(int total) => total == 1
+      ? 'Up to date · 1 loved track'
+      : 'Up to date · $total loved tracks';
+  static String lastFmLovedNeedPick(int count) =>
+      count == 1 ? '1 needs your pick' : '$count need your pick';
+  static String lastFmLovedNotAdded(int count) => "$count couldn't be added";
+
   // Línea de estado de scrobbling y reintento (M22 §9.2, §9.3, §9.7).
   static String lastFmUnconfirmed(int count) =>
       count == 1 ? '1 scrobble unconfirmed' : '$count scrobbles unconfirmed';
