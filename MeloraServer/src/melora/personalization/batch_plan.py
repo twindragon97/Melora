@@ -7,7 +7,9 @@ turnos cuando faltan huecos) ni publica: un mix sin candidatos sale con la tupla
 Reglas de la tanda:
 - Orden de asignación: Daily por `slot`, después Discovery y después Deep Cuts. Sin semillas no hay
   Daily y Discovery y Deep Cuts salen vacíos.
-- Entre dos mixes del usuario, como mucho 1 pista común, también con los publicados. Se cumple con un
+- Solape (m23c §4.6): dentro de una familia (Daily+Discovery+Deep Cuts · Artist · Genre · Radio sugerida)
+  como mucho 1 pista común; entre familias, `CROSS_FAMILY_MAX_SHARED`; la radio `on_demand` no tiene regla.
+  Lo que sigue describe la regla dentro de una familia. Se cumple con un
   único conjunto (los ya asignados en la tanda + los publicados de los demás mixes) y `max_shared=1`:
   cada mix comparte como mucho 1 pista con la unión, y por tanto como mucho 1 con cada uno. Es más
   estricto que la regla por pares (no deja 1 con el Daily 1 y otra con el Daily 2), pero es lo más
@@ -19,13 +21,14 @@ Reglas de la tanda:
 
 from __future__ import annotations
 
-from collections.abc import Collection, Mapping
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 
 from melora.personalization.daily import select_daily
 from melora.personalization.daily_groups import SimilarGraph, group_seeds
 from melora.personalization.deep_cuts import TopTrack, select_deep_cuts
 from melora.personalization.discovery import select_discovery
+from melora.personalization.mix_models import MixKind, MixOrigin
 from melora.personalization.profile import Profile, TrackKey
 
 DAILY = "daily"
@@ -40,7 +43,77 @@ BATCH_MAX_SHARED = 1
 #: y un turno resuelve sólo 10 (DM-42). Propio, revisable con el `H` real de `show`.
 DEFAULT_CANDIDATE_TARGET = 40
 
-MixRef = tuple[str, int]
+#: Pistas comunes permitidas entre dos mixes de familias distintas (m23c §4.6, `cross_family_max_shared`).
+CROSS_FAMILY_MAX_SHARED = 5
+
+#: Identidad de un mix. Los tres antiguos: `(kind, slot)`. Los de semilla: `(kind, 0, origin, seed_key)`
+#: (m23c §2.1, `uq_mix_user_kind_seed`). La forma de dos elementos se conserva para no tocar a quien ya
+#: indexa `ref[0]` y `ref[1]`; `slot` vale 0 en los sembrados.
+MixRef = tuple[str, int] | tuple[str, int, str, str]
+
+_FAMILY_OF_KIND = {
+    MixKind.DAILY.value: "classic",
+    MixKind.DISCOVERY.value: "classic",
+    MixKind.DEEP_CUTS.value: "classic",
+    MixKind.ARTIST.value: "artist",
+    MixKind.GENRE.value: "genre",
+    MixKind.RADIO.value: "radio",
+}
+
+
+def seeded_ref(kind: str, origin: str, seed_key: str) -> MixRef:
+    return (kind, SINGLE_SLOT, origin, seed_key)
+
+
+def seed_of(ref: MixRef) -> tuple[str, str] | None:
+    """`(origin, seed_key)` de un mix con semilla; `None` en los tres antiguos."""
+    return (ref[2], ref[3]) if len(ref) == 4 else None
+
+
+def family_of(ref: MixRef) -> str | None:
+    """La familia de solape de un mix (m23c §4.6); `None` en la radio `on_demand`, que no tiene regla."""
+    if len(ref) == 4 and ref[2] == MixOrigin.ON_DEMAND.value:
+        return None
+    return _FAMILY_OF_KIND[ref[0]]
+
+
+def overlap_sets(
+    ref: MixRef,
+    assigned: Mapping[MixRef, Collection[TrackKey]],
+    published: Mapping[MixRef, Collection[TrackKey]],
+) -> tuple[frozenset[TrackKey], frozenset[TrackKey]]:
+    """Las pistas de los demás mixes, separadas en `(misma familia, otras familias)`.
+
+    Cuentan las ya asignadas en la tanda y las publicadas, salvo las del propio mix (esa lista se sustituye).
+    La radio `on_demand` ni cuenta ni recibe regla.
+    """
+    family = family_of(ref)
+    if family is None:
+        return frozenset(), frozenset()
+    same: set[TrackKey] = set()
+    other: set[TrackKey] = set()
+    for source in (assigned, published):
+        for other_ref, tracks in source.items():
+            other_family = family_of(other_ref)
+            if other_ref == ref or other_family is None:
+                continue
+            (same if other_family == family else other).update(tracks)
+    return frozenset(same), frozenset(other)
+
+
+def limit_cross_family_overlap(
+    candidates: Sequence[TrackKey], other_family_tracks: Collection[TrackKey], max_shared: int
+) -> tuple[TrackKey, ...]:
+    """Los candidatos, en orden, con como mucho `max_shared` de los que ya están en otra familia."""
+    kept: list[TrackKey] = []
+    shared_used = 0
+    for track in candidates:
+        if track in other_family_tracks:
+            if shared_used >= max_shared:
+                continue
+            shared_used += 1
+        kept.append(track)
+    return tuple(kept)
 
 
 @dataclass(frozen=True, slots=True)
@@ -65,6 +138,7 @@ def plan_batch(
     published_tracks: Mapping[MixRef, Collection[TrackKey]],
     candidate_target: int = DEFAULT_CANDIDATE_TARGET,
     excluded: Collection[TrackKey] = frozenset(),
+    cross_family_max_shared: int = CROSS_FAMILY_MAX_SHARED,
 ) -> tuple[PlannedMix, ...]:
     groups = group_seeds(profile.seeds, similar)
     refs: list[MixRef] = [(DAILY, group.slot) for group in groups]
@@ -76,14 +150,12 @@ def plan_batch(
         for artist, tracks in top_tracks.items()
     }
 
-    assigned: set[TrackKey] = set()
+    assigned: dict[MixRef, tuple[TrackKey, ...]] = {}
     planned: list[PlannedMix] = []
     for ref in refs:
-        shared = assigned | {
-            track for other, tracks in published_tracks.items() if other != ref for track in tracks
-        }
+        shared, other_family = overlap_sets(ref, assigned, published_tracks)
         recent = recent_tracks.get(ref, frozenset())
-        kind, slot = ref
+        kind, slot = ref[0], ref[1]
         group_seed_keys: tuple[str, ...] = ()
         if kind == DAILY:
             group = groups_by_slot[slot]
@@ -106,6 +178,7 @@ def plan_batch(
                 recent_tracks=recent, shared_with_other_mixes=shared, max_shared=BATCH_MAX_SHARED,
                 target=candidate_target, excluded=excluded,
             )
-        assigned.update(candidates)
+        candidates = limit_cross_family_overlap(candidates, other_family, cross_family_max_shared)
+        assigned[ref] = candidates
         planned.append(PlannedMix(ref, candidates, group_seed_keys))
     return tuple(planned)

@@ -26,23 +26,34 @@ from melora.personalization.assembly import (
     DEEP_CUTS_MAX_TRACKS_PER_ARTIST,
     DISCOVERY_MAX_TRACKS_PER_ARTIST,
 )
-from melora.personalization.batch_plan import DAILY, DEEP_CUTS, DISCOVERY, MixRef
+from melora.personalization.batch_plan import DAILY, DEEP_CUTS, DISCOVERY, MixRef, seed_of
+from melora.personalization.mix_models import MixKind, MixOrigin
 from melora.personalization.turn_queue import MIX_MIN_ITEMS, MIX_TARGET_ITEMS
 
 # [SUPOSICIÓN] ADR-0014 §8: cada cuánto se regenera cada tipo.
 DAILY_REGENERATION_INTERVAL = timedelta(hours=24)
 DISCOVERY_REGENERATION_INTERVAL = timedelta(days=7)
 DEEP_CUTS_REGENERATION_INTERVAL = timedelta(days=14)
+ARTIST_REGENERATION_INTERVAL = timedelta(days=7)  # m23c §3
+GENRE_REGENERATION_INTERVAL = timedelta(days=7)
+RADIO_REGENERATION_INTERVAL = timedelta(hours=24)
 _REGENERATION_INTERVALS = {
     DAILY: DAILY_REGENERATION_INTERVAL,
     DISCOVERY: DISCOVERY_REGENERATION_INTERVAL,
     DEEP_CUTS: DEEP_CUTS_REGENERATION_INTERVAL,
+    MixKind.ARTIST.value: ARTIST_REGENERATION_INTERVAL,
+    MixKind.GENRE.value: GENRE_REGENERATION_INTERVAL,
+    MixKind.RADIO.value: RADIO_REGENERATION_INTERVAL,
 }
 
+# [SUPOSICIÓN] La spec m23c no fija el tope por artista de los tipos nuevos; el de Daily hasta que S3/S5/S6 lo decidan.
 _MAX_TRACKS_PER_ARTIST = {
     DAILY: DAILY_MAX_TRACKS_PER_ARTIST,
     DISCOVERY: DISCOVERY_MAX_TRACKS_PER_ARTIST,
     DEEP_CUTS: DEEP_CUTS_MAX_TRACKS_PER_ARTIST,
+    MixKind.ARTIST.value: DAILY_MAX_TRACKS_PER_ARTIST,
+    MixKind.GENRE.value: DAILY_MAX_TRACKS_PER_ARTIST,
+    MixKind.RADIO.value: DAILY_MAX_TRACKS_PER_ARTIST,
 }
 
 #: Se conservan la generación vigente y las dos anteriores; las más antiguas se borran.
@@ -53,18 +64,32 @@ _LOCK_LINK = text(
     "SELECT 1 FROM lastfm_link WHERE user_id = :user_id AND status = 'linked' "
     "AND lastfm_username_key = :username_key FOR SHARE"
 )
-_LOCK_MIX = text(
-    "SELECT id, current_generation FROM mix WHERE user_id = :user_id AND kind = :kind AND slot = :slot "
-    "FOR UPDATE"
+# Dos identidades (0051): los tres antiguos por `(kind, slot)` y los de semilla por `(kind, origin, seed_key)`.
+# Con mixes sembrados (slot = 0) el filtro por `slot` solo devolvería varias filas, y bloquearía las que no toca.
+_LOCK_MIX_UNSEEDED = text(
+    "SELECT id, current_generation FROM mix "
+    "WHERE user_id = :user_id AND kind = :kind AND slot = :slot AND seed_key IS NULL FOR UPDATE"
 )
-_INSERT_MIX = text(
-    "INSERT INTO mix (id, user_id, kind, slot, current_generation, generated_at, is_filling, next_due_at) "
+_LOCK_MIX_SEEDED = text(
+    "SELECT id, current_generation FROM mix "
+    "WHERE user_id = :user_id AND kind = :kind AND origin = :origin AND seed_key = :seed_key FOR UPDATE"
+)
+_INSERT_MIX_VALUES = (
+    "INSERT INTO mix (id, user_id, kind, slot, current_generation, generated_at, is_filling, next_due_at, "
+    "title, display_order, seed_kind, seed_key, seed_name, origin) "
     "VALUES (:id, :user_id, :kind, :slot, :generation, now(), :is_filling, "
-    "now() + make_interval(secs => CAST(:due_seconds AS double precision))) "
-    # `FOR UPDATE` no bloquea una fila que aún no existe: dos primeras publicaciones a la vez llegan aquí las dos.
-    # La segunda espera a la primera y no inserta nada (S10i).
-    # El predicado es el del único parcial de los no sembrados (0051): sin él Postgres no infiere el índice.
-    "ON CONFLICT (user_id, kind, slot) WHERE seed_key IS NULL DO NOTHING RETURNING id"
+    "now() + make_interval(secs => CAST(:due_seconds AS double precision)), "
+    ":title, :display_order, :seed_kind, :seed_key, :seed_name, :origin) "
+)
+# `FOR UPDATE` no bloquea una fila que aún no existe: dos primeras publicaciones a la vez llegan aquí las dos.
+# La segunda espera a la primera y no inserta nada (S10i).
+# El predicado de cada `ON CONFLICT` es el de su único parcial (0051): sin él Postgres no infiere el índice.
+_INSERT_MIX_UNSEEDED = text(
+    _INSERT_MIX_VALUES + "ON CONFLICT (user_id, kind, slot) WHERE seed_key IS NULL DO NOTHING RETURNING id"
+)
+_INSERT_MIX_SEEDED = text(
+    _INSERT_MIX_VALUES
+    + "ON CONFLICT (user_id, kind, origin, seed_key) WHERE seed_key IS NOT NULL DO NOTHING RETURNING id"
 )
 _COUNT_ITEMS = text("SELECT count(*) FROM mix_item WHERE mix_id = :mix_id AND generation = :generation")
 _EXISTING_TRACKS = text("SELECT track_id FROM mix_item WHERE mix_id = :mix_id AND generation = :generation")
@@ -77,7 +102,9 @@ _TRACK_ARTISTS = text("SELECT id, primary_artist_id FROM track WHERE id = ANY(CA
 _SET_FILLING = text("UPDATE mix SET is_filling = :is_filling WHERE id = :mix_id")
 _SWITCH_GENERATION = text(
     "UPDATE mix SET current_generation = :generation, generated_at = now(), is_filling = :is_filling, "
-    "next_due_at = now() + make_interval(secs => CAST(:due_seconds AS double precision)) WHERE id = :mix_id"
+    "next_due_at = now() + make_interval(secs => CAST(:due_seconds AS double precision)), "
+    "title = :title, display_order = :display_order, seed_name = COALESCE(:seed_name, seed_name) "
+    "WHERE id = :mix_id"
 )
 _DELETE_OLD_GENERATIONS = text("DELETE FROM mix_item WHERE mix_id = :mix_id AND generation < :oldest_kept")
 _DEFER_OVERDUE = text(
@@ -88,6 +115,52 @@ _DELETE_SURPLUS_DAILY = text(
     "DELETE FROM mix WHERE user_id = :user_id AND kind = 'daily' AND NOT (slot = ANY(CAST(:keep AS integer[]))) "
     "RETURNING id"
 )
+# Sólo `system`: la radio `on_demand` caduca por su propio plazo de inactividad (m23c §4.5), no por salir de las semillas.
+# Vencido y fuera de `keep`: un mix no desaparece por una escucha suelta sino al llegar su `next_due_at` (§4.1).
+_DELETE_DEPARTED_SEEDED = text(
+    "DELETE FROM mix WHERE user_id = :user_id AND seed_key IS NOT NULL AND origin = 'system' "
+    "AND next_due_at <= now() AND NOT EXISTS ("
+    "SELECT 1 FROM unnest(CAST(:kinds AS text[]), CAST(:seed_keys AS text[])) AS keep(kind, seed_key) "
+    "WHERE keep.kind = mix.kind AND keep.seed_key = mix.seed_key) RETURNING id"
+)
+
+MAX_TITLE_LENGTH = 200  # `ck_mix_title_length` (0051)
+_CLASSIC_TITLES = {
+    MixKind.DISCOVERY.value: "Discovery Mix",
+    MixKind.DEEP_CUTS.value: "Deep Cuts",
+}
+
+
+def default_title(kind: str, slot: int) -> str:
+    """El título de los tres antiguos: los mismos textos que `mixCardTitle` del cliente (app_strings.dart)."""
+    if kind == MixKind.DAILY.value:
+        return f"Daily Mix {slot}"
+    return _CLASSIC_TITLES[kind]
+
+
+@dataclass(frozen=True, slots=True)
+class MixPresentation:
+    """Lo que el servidor escribe para pintar el mix. Obligatorio en los de semilla; en los antiguos, opcional."""
+
+    title: str | None = None
+    #: Orden de pintado dentro de la familia (por peso de la semilla). No es único.
+    display_order: int = 0
+    seed_kind: str | None = None
+    seed_name: str | None = None
+
+
+def _resolve_presentation(ref: MixRef, presentation: MixPresentation | None) -> MixPresentation:
+    """La presentación completa del mix: los antiguos reciben su título por defecto; los de semilla lo exigen."""
+    if seed_of(ref) is None:
+        title = presentation.title if presentation and presentation.title else default_title(ref[0], ref[1])
+        order = presentation.display_order if presentation else 0
+        return MixPresentation(title[:MAX_TITLE_LENGTH], order)
+    if presentation is None or not (presentation.title and presentation.seed_kind and presentation.seed_name):
+        raise ValueError("un mix con semilla necesita title, seed_kind y seed_name")
+    return MixPresentation(
+        presentation.title[:MAX_TITLE_LENGTH], presentation.display_order, presentation.seed_kind,
+        presentation.seed_name,
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -142,9 +215,23 @@ class PostgresMixPublisherStore:
         self._engine = engine
 
     async def publish_initial(
-        self, guard: LinkGuard, ref: MixRef, track_ids: Sequence[uuid.UUID], *, jitter_fraction: float
+        self,
+        guard: LinkGuard,
+        ref: MixRef,
+        track_ids: Sequence[uuid.UUID],
+        *,
+        jitter_fraction: float,
+        presentation: MixPresentation | None = None,
     ) -> PublishResult:
-        """Primera publicación: crea el mix y la generación 1 si hay `MIX_MIN_ITEMS` o más pistas."""
+        """Primera publicación: crea el mix y la generación 1 si hay `MIX_MIN_ITEMS` o más pistas.
+
+        Un mix con semilla se crea con su identidad, título y semilla; el `on_demand` lo crea la ruta que lo pide
+        (necesita `entry_kind` y `last_requested_at`), no el publicador.
+        """
+        shown = _resolve_presentation(ref, presentation)
+        seed = seed_of(ref)
+        if seed is not None and seed[0] == MixOrigin.ON_DEMAND.value:
+            raise ValueError("el publicador no crea mixes on_demand")
         tracks = _distinct_in_order(track_ids)[:MIX_TARGET_ITEMS]
         if len(tracks) < MIX_MIN_ITEMS:
             return _NOT_PUBLISHED
@@ -155,7 +242,7 @@ class PostgresMixPublisherStore:
             if existing is not None:
                 return PublishResult(False, existing[0], await self._count(connection, *existing))
             inserted = await connection.execute(
-                _INSERT_MIX,
+                _INSERT_MIX_UNSEEDED if seed is None else _INSERT_MIX_SEEDED,
                 {
                     "id": uuid.uuid4(),
                     "user_id": guard.user_id,
@@ -164,6 +251,12 @@ class PostgresMixPublisherStore:
                     "generation": FIRST_GENERATION,
                     "is_filling": len(tracks) < MIX_TARGET_ITEMS,
                     "due_seconds": _due_seconds(ref[0], jitter_fraction),
+                    "title": shown.title,
+                    "display_order": shown.display_order,
+                    "seed_kind": shown.seed_kind,
+                    "seed_key": None if seed is None else seed[1],
+                    "seed_name": shown.seed_name,
+                    "origin": MixOrigin.SYSTEM.value if seed is None else seed[0],
                 },
             )
             mix_id = inserted.scalar_one_or_none()
@@ -206,9 +299,19 @@ class PostgresMixPublisherStore:
             return PublishResult(True, mix_id, total)
 
     async def publish_regeneration(
-        self, guard: LinkGuard, ref: MixRef, track_ids: Sequence[uuid.UUID], *, jitter_fraction: float
+        self,
+        guard: LinkGuard,
+        ref: MixRef,
+        track_ids: Sequence[uuid.UUID],
+        *,
+        jitter_fraction: float,
+        presentation: MixPresentation | None = None,
     ) -> PublishResult:
-        """Escribe la generación siguiente aparte y la hace vigente de golpe; con menos de 12 conserva la actual."""
+        """Escribe la generación siguiente aparte y la hace vigente de golpe; con menos de 12 conserva la actual.
+
+        Reescribe también `title` y `display_order` (y `seed_name`, que puede haber cambiado de grafía).
+        """
+        shown = _resolve_presentation(ref, presentation)
         tracks = _distinct_in_order(track_ids)[:MIX_TARGET_ITEMS]
         async with self._engine.begin() as connection:
             if not await self._link_holds(connection, guard):
@@ -228,6 +331,9 @@ class PostgresMixPublisherStore:
                     "generation": new_generation,
                     "is_filling": len(tracks) < MIX_TARGET_ITEMS,
                     "due_seconds": _due_seconds(ref[0], jitter_fraction),
+                    "title": shown.title,
+                    "display_order": shown.display_order,
+                    "seed_name": shown.seed_name,
                 },
             )
             await connection.execute(
@@ -244,6 +350,30 @@ class PostgresMixPublisherStore:
                 return ()
             rows = await connection.execute(
                 _DELETE_SURPLUS_DAILY, {"user_id": guard.user_id, "keep": sorted(set(keep_slots))}
+            )
+            removed = tuple(rows.scalars().all())
+            if removed:
+                await self._announce(connection, guard)
+            return removed
+
+    async def remove_departed_seeded(
+        self, guard: LinkGuard, keep: Iterable[tuple[str, str]]
+    ) -> tuple[uuid.UUID, ...]:
+        """Borra los mixes `system` con semilla que ya vencieron y cuya semilla salió. `keep`: `(kind, seed_key)`.
+
+        Los que siguen en `keep` o no han vencido se quedan, y la radio `on_demand` nunca se toca aquí.
+        """
+        pairs = sorted(set(keep))
+        async with self._engine.begin() as connection:
+            if not await self._link_holds(connection, guard):
+                return ()
+            rows = await connection.execute(
+                _DELETE_DEPARTED_SEEDED,
+                {
+                    "user_id": guard.user_id,
+                    "kinds": [kind for kind, _ in pairs],
+                    "seed_keys": [seed_key for _, seed_key in pairs],
+                },
             )
             removed = tuple(rows.scalars().all())
             if removed:
@@ -284,9 +414,14 @@ class PostgresMixPublisherStore:
     async def _lock_mix(
         connection: AsyncConnection, guard: LinkGuard, ref: MixRef
     ) -> tuple[uuid.UUID, int] | None:
-        row = (
-            await connection.execute(_LOCK_MIX, {"user_id": guard.user_id, "kind": ref[0], "slot": ref[1]})
-        ).first()
+        seed = seed_of(ref)
+        if seed is None:
+            statement = _LOCK_MIX_UNSEEDED
+            params = {"user_id": guard.user_id, "kind": ref[0], "slot": ref[1]}
+        else:
+            statement = _LOCK_MIX_SEEDED
+            params = {"user_id": guard.user_id, "kind": ref[0], "origin": seed[0], "seed_key": seed[1]}
+        row = (await connection.execute(statement, params)).first()
         return None if row is None else (row.id, row.current_generation)
 
     @staticmethod

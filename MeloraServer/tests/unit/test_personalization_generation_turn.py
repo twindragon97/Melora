@@ -100,6 +100,10 @@ class FakePublisher:
         self.calls.append(("remove_surplus_daily", tuple(keep_slots)))
         return ()
 
+    async def remove_departed_seeded(self, guard, keep):
+        self.calls.append(("remove_departed_seeded", tuple(keep)))
+        return ()
+
     async def defer_overdue_regenerations(self, guard, delay):
         self.calls.append(("defer_overdue", delay))
         return 0
@@ -245,6 +249,7 @@ async def test_demand_none_at_the_end_removes_surplus_daily(monkeypatch: pytest.
     assert seen == []
     assert state.recorded[0][2]["demand_after"] == DEMAND_NONE
     assert ("remove_surplus_daily", (1,)) in publisher.calls
+    assert ("remove_departed_seeded", ()) in publisher.calls
 
 
 async def test_known_track_named_only_by_user_signals_is_resolved(monkeypatch: pytest.MonkeyPatch) -> None:

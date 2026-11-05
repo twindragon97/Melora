@@ -20,13 +20,15 @@ Generaciones (DM-54, §3.7: «las 2 generaciones anteriores» a la que se va a c
 from __future__ import annotations
 
 from collections import defaultdict
+from collections.abc import Mapping
 from dataclasses import dataclass, field
+from typing import Any
 from uuid import UUID
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
-from melora.personalization.batch_plan import DISCOVERY, MixRef
+from melora.personalization.batch_plan import DISCOVERY, MixRef, seeded_ref
 from melora.personalization.deep_cuts import TopTrack
 from melora.personalization.discovery import discovery_excluded_artists, discovery_pool
 from melora.personalization.profile import Profile, TrackKey
@@ -57,11 +59,12 @@ _SELECT_SIGNAL_NAMES = text(
     "ORDER BY artist_key, title_key, kind, period"
 )
 _SELECT_MIXES = text(
-    "SELECT id, kind, slot, current_generation, is_filling, next_due_at FROM mix WHERE user_id = :user_id"
+    "SELECT id, kind, slot, origin, seed_key, current_generation, is_filling, next_due_at "
+    "FROM mix WHERE user_id = :user_id"
 )
 # Las dos últimas generaciones de cada mix del usuario, ya como clave de pista (convención de R2).
 _SELECT_MIX_TRACKS = text(
-    "SELECT mix.kind, mix.slot, mix_item.generation = mix.current_generation AS is_current, "
+    "SELECT mix.kind, mix.slot, mix.origin, mix.seed_key, mix_item.generation = mix.current_generation AS is_current, "
     "artist.name_normalized AS artist_key, track.title_normalized AS title_key "
     "FROM mix JOIN mix_item ON mix_item.mix_id = mix.id "
     "JOIN track ON track.id = mix_item.track_id JOIN artist ON artist.id = track.primary_artist_id "
@@ -173,14 +176,21 @@ async def _read_top_tracks(connection: AsyncConnection, artist_keys: list[str]) 
     return {artist: tuple(tracks) for artist, tracks in grouped.items()}
 
 
+def _mix_ref(row: Mapping[str, Any]) -> MixRef:
+    """La identidad del mix: por semilla si la tiene (slot 0 en todos los sembrados), si no por `(kind, slot)`."""
+    if row["seed_key"] is None:
+        return (row["kind"], row["slot"])
+    return seeded_ref(row["kind"], row["origin"], row["seed_key"])
+
+
 async def _read_mix_tracks(
     connection: AsyncConnection, user_id: UUID
 ) -> tuple[dict[MixRef, frozenset[TrackKey]], dict[MixRef, frozenset[TrackKey]]]:
     published: dict[MixRef, set[TrackKey]] = defaultdict(set)
     recent: dict[MixRef, set[TrackKey]] = defaultdict(set)
     for row in (await connection.execute(_SELECT_MIX_TRACKS, {"user_id": user_id})).mappings():
-        ref = (row["kind"], row["slot"])
-        key = (row["artist_key"], row["title_key"])
+        ref = _mix_ref(row)
+        key =(row["artist_key"], row["title_key"])
         recent[ref].add(key)
         if row["is_current"]:
             published[ref].add(key)
@@ -194,7 +204,7 @@ async def _read_progress(connection: AsyncConnection, user_id: UUID) -> dict[Mix
     params = {"user_id": user_id}
     filled = {row["id"]: row["filled"] for row in (await connection.execute(_SELECT_FILLED, params)).mappings()}
     return {
-        (row["kind"], row["slot"]): MixProgress(
+        _mix_ref(row): MixProgress(
             published=True,
             filled=filled.get(row["id"], 0),
             due_at=row["next_due_at"],

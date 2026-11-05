@@ -32,7 +32,7 @@ from typing import Protocol
 
 from melora.lastfm.signal_store import LinkGuard
 from melora.personalization.because import BECAUSE_WINDOW_DAYS, candidate_artist_keys, choose_seed, select_albums
-from melora.personalization.batch_plan import DAILY, MixRef, PlannedMix, plan_batch
+from melora.personalization.batch_plan import DAILY, MixRef, PlannedMix, plan_batch, seed_of
 from melora.personalization.candidate_memory import DurationState, MemoryHit, NoDuration
 from melora.personalization.candidate_resolver import CandidateOutcome, CandidateOutcomeKind, MixCandidate
 from melora.personalization.generation_snapshot_store import GenerationSnapshot
@@ -348,6 +348,9 @@ class GenerationTurnRunner:
         )
         if end.demand_after == DEMAND_NONE and end.keep_daily_slots:
             await self._publisher.remove_surplus_daily(guard, end.keep_daily_slots)
+            # Mismo criterio de confianza que los Daily: sólo si la tanda dejó algo publicable (m23c §4.1).
+            kept_seeds = [(mix.ref[0], seed[1]) for mix in planned if (seed := seed_of(mix.ref)) is not None]
+            await self._publisher.remove_departed_seeded(guard, kept_seeds)
         if state.demand == DEMAND_REGENERATION and end.demand_after == DEMAND_NONE:
             # La regeneracion se agoto: lo que sigue vencido no llego a `MIX_MIN_ITEMS`. Sin aplazarlo se promueve
             # de nuevo al instante. Va en el publicador (ya tiene la guarda del vinculo y el acceso a `mix`).
