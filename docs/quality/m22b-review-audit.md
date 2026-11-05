@@ -383,3 +383,20 @@ privilegios exactos de 0048.
 | A36 | baja | «Sync now» se salta el aplazamiento propio del usuario | Aceptado: es la forma de reintentar (§4.2), y queda acotado a 1 cada 5 min |
 | A37 | hipótesis | Ráfagas de lecturas | Cubierto: el lector tiene marcapasos de instancia y una señal por turno |
 | A38 | info | Sin limitador en memoria en el POST | Aceptado: el coste recae sólo en la propia sesión |
+
+### S7-5 (`7ed21923`) y correcciones de S10 (`9181a21b`): revisión y auditoría PASS (2026-11-05)
+
+A26 cumplido entero: carga validada (tipo, ≤80 bytes, sin claves duplicadas ni constantes, sólo `user_id` canónico),
+nunca registrada; relectura con `JOIN app_user`/`lastfm_link`; `{state}` sólo al hub del dueño. R90-R96 de S10 bien.
+
+| # | Sev. | Hallazgo | Decisión |
+|---|---|---|---|
+| R97 | media | Si cae la escucha del servidor no se emite `lastfm.loved_sync.changed`; la tarjeta se relee por `account.link_changed` nulo, pero Liked Songs (D-318) no | **C1** relee Liked también con `account.link_changed` nulo y con `hello`; se corrige §6 del diseño de S7. Sin cambio de contrato |
+| R98 | baja | El SQL de `read_loved_sync` (listener) no se ejecuta en ninguna prueba | **Integración aparte** |
+| R99 | baja | `parse_loved_sync_payload` idéntico a `parse_scrobbling_payload` | **Corregir**: un parser común |
+| R100 | baja | Import duplicado en `app.py`; `lambda` y `partial` para lo mismo | **Corregir** |
+| R101 | baja | Docstring de `loved_sync_notify.py` desfasado (tres llamadores en `api`) | **Corregir** |
+| R102 | info | `read_loved_sync` repite la derivación de `_read_loved_sync`; `if state is not None` muerto | **Corregir**: una función compartida; quitar lo muerto. El nombre del evento se queda (`playlist_import.changed` también lleva punto) |
+| A39/A40 | baja/info | Coste y avisos perdidos con `NOTIFY` forjados | Aceptado, como scrobbling |
+| A41 | info | Entrega a todas las sesiones del dueño | Nada |
+| A42 | info | Comentario «siguen vinculados» incluye `auth_error` | **Corregir** |
