@@ -28,6 +28,7 @@ class PlaylistSummary {
     this.artworkTiles = const <ServerArtwork>[],
     this.unresolvedCount = 0,
     this.origin,
+    this.savedFromMix,
   });
 
   factory PlaylistSummary.fromJson(Map<String, dynamic> json) {
@@ -42,6 +43,7 @@ class PlaylistSummary {
       artworkTiles: parsePlaylistArtworkTiles(json['artwork_tiles']),
       unresolvedCount: _optionalCount(json, 'unresolved_count'),
       origin: PlaylistOrigin.tryParse(json['origin']),
+      savedFromMix: SavedFromMix.tryParse(json['saved_from_mix']),
     );
   }
 
@@ -65,6 +67,10 @@ class PlaylistSummary {
   /// emite.
   final PlaylistOrigin? origin;
 
+  /// Mix del que se guardó la playlist (M23c §5.3); `null` si no es una copia
+  /// de mix. Clave aparte de [origin], que es de importaciones de Spotify.
+  final SavedFromMix? savedFromMix;
+
   PlaylistSummary copyWith({
     int? trackCount,
     int? unresolvedCount,
@@ -83,8 +89,31 @@ class PlaylistSummary {
       artworkTiles: artworkTiles,
       unresolvedCount: unresolvedCount ?? this.unresolvedCount,
       origin: origin,
+      savedFromMix: savedFromMix,
     );
   }
+}
+
+/// `saved_from_mix` de una playlist: `kind` (texto, un tipo nuevo no rompe) y
+/// la instantánea del título del mix.
+class SavedFromMix {
+  const SavedFromMix({required this.kind, required this.title});
+
+  /// `null` si no es objeto o le falta algún campo: es decoración.
+  static SavedFromMix? tryParse(Object? raw) {
+    if (raw is! Map<String, dynamic>) {
+      return null;
+    }
+    final Object? kind = raw['kind'];
+    final Object? title = raw['title'];
+    if (kind is! String || title is! String) {
+      return null;
+    }
+    return SavedFromMix(kind: kind, title: title);
+  }
+
+  final String kind;
+  final String title;
 }
 
 /// `origin` de una playlist importada (m20 §1.5). Sólo se conoce `provider`

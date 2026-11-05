@@ -86,7 +86,135 @@ Map<String, dynamic> _album() => <String, dynamic>{
   'artwork': null,
 };
 
+/// Forma de §5.1 de `m23c-mixes.md`: los cuatro campos nuevos siempre
+/// presentes.
+Map<String, dynamic> _wireMix({
+  required String kind,
+  String? title,
+  Map<String, dynamic>? seed,
+  String origin = 'system',
+  bool isFilling = false,
+}) => <String, dynamic>{
+  ..._mix(kind: kind, slot: 0),
+  'title': title,
+  'seed': seed,
+  'origin': origin,
+  'is_filling': isFilling,
+};
+
 void main() {
+  group('M23c cable (§5.1, §5.2)', () {
+    test('un mix de cada tipo nuevo con title, seed, origin e is_filling', () {
+      final MixSummary artist = MixSummary.tryParse(
+        _wireMix(
+          kind: 'artist',
+          title: 'AC/DC Mix',
+          seed: <String, dynamic>{'kind': 'artist', 'name': 'AC/DC'},
+        ),
+      )!;
+      final MixSummary genre = MixSummary.tryParse(
+        _wireMix(
+          kind: 'genre',
+          title: 'Power Metal Mix',
+          seed: <String, dynamic>{'kind': 'genre', 'name': 'Power Metal'},
+        ),
+      )!;
+      final MixSummary radio = MixSummary.tryParse(
+        _wireMix(
+          kind: 'radio',
+          title: 'AC/DC Radio',
+          seed: <String, dynamic>{'kind': 'artist', 'name': 'AC/DC'},
+          origin: 'on_demand',
+          isFilling: true,
+        ),
+      )!;
+
+      expect(artist.kind, MixKind.artist);
+      expect(artist.title, 'AC/DC Mix');
+      expect(artist.seed!.kind, 'artist');
+      expect(artist.seed!.name, 'AC/DC');
+      expect(artist.origin, MixOrigin.system);
+      expect(artist.isFilling, isFalse);
+      expect(genre.kind, MixKind.genre);
+      expect(genre.seed!.name, 'Power Metal');
+      expect(radio.kind, MixKind.radio);
+      expect(radio.origin, MixOrigin.onDemand);
+      expect(radio.isFilling, isTrue);
+    });
+
+    test('title null y seed null no descartan la fila', () {
+      final MixSummary? mix = MixSummary.tryParse(_wireMix(kind: 'daily'));
+
+      expect(mix, isNotNull);
+      expect(mix!.title, isNull);
+      expect(mix.seed, isNull);
+    });
+
+    test('servidor viejo sin los cuatro campos: reservas', () {
+      final MixSummary mix = MixSummary.tryParse(_mix())!;
+
+      expect(mix.title, isNull);
+      expect(mix.seed, isNull);
+      expect(mix.origin, MixOrigin.system);
+      expect(mix.isFilling, isFalse);
+    });
+
+    test('un kind futuro se descarta aunque lleve seed y title', () async {
+      final r = _repo(200, <String, dynamic>{
+        'mixes': <Map<String, dynamic>>[
+          _wireMix(kind: 'artist', title: 'A Mix'),
+          _wireMix(
+            kind: 'mood',
+            title: 'Chill Mix',
+            seed: <String, dynamic>{'kind': 'mood', 'name': 'Chill'},
+          ),
+          _wireMix(kind: 'radio', title: 'R', origin: 'on_demand'),
+        ],
+      });
+
+      final result = await r.repository.listMixes(baseUrl: _base);
+
+      final mixes = (result as MixesSuccess<List<MixSummary>>).value;
+      expect(mixes.map((MixSummary m) => m.kind), <MixKind>[
+        MixKind.artist,
+        MixKind.radio,
+      ]);
+    });
+
+    test('el detalle trae generation', () async {
+      final r = _repo(200, <String, dynamic>{
+        ..._wireMix(kind: 'genre', title: 'Power Metal Mix'),
+        'version': 3,
+        'generation': 7,
+        'items': <Map<String, dynamic>>[],
+      });
+
+      final result = await r.repository.getMix(
+        baseUrl: _base,
+        mixId: _mixId,
+      );
+
+      final detail = (result as MixesSuccess<MixDetail>).value;
+      expect(detail.generation, 7);
+      expect(detail.summary.title, 'Power Metal Mix');
+    });
+
+    test('el detalle de servidor viejo no tiene generation', () async {
+      final r = _repo(200, <String, dynamic>{
+        ..._mix(),
+        'version': 3,
+        'items': <Map<String, dynamic>>[],
+      });
+
+      final result = await r.repository.getMix(
+        baseUrl: _base,
+        mixId: _mixId,
+      );
+
+      expect((result as MixesSuccess<MixDetail>).value.generation, isNull);
+    });
+  });
+
   group('listMixes', () {
     test('parsea los tres tipos, con teselas 0, 1 y 4', () async {
       final r = _repo(200, <String, dynamic>{

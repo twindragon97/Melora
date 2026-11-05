@@ -14,19 +14,60 @@ import 'catalog_responses.dart'
 import 'playlists_repository.dart' show parsePlaylistArtworkTiles;
 
 /// Tipos de mix que este cliente sabe pintar. El cable es `daily`,
-/// `discovery` y `deep_cuts`.
+/// `discovery`, `deep_cuts`, `artist`, `genre` y `radio` (M23c §5).
 enum MixKind {
   daily,
   discovery,
-  deepCuts;
+  deepCuts,
+  artist,
+  genre,
+  radio;
 
-  /// `null` para lo que no se reconoce: el llamador descarta ese mix.
+  /// `null` para lo que no se reconoce: el llamador descarta ese mix. Es el
+  /// único discriminador del tipo: `seed`, `title` y `origin` nunca deciden.
   static MixKind? tryParse(Object? wire) => switch (wire) {
     'daily' => MixKind.daily,
     'discovery' => MixKind.discovery,
     'deep_cuts' => MixKind.deepCuts,
+    'artist' => MixKind.artist,
+    'genre' => MixKind.genre,
+    'radio' => MixKind.radio,
     _ => null,
   };
+}
+
+/// `origin` de un mix: los de sistema salen del trabajo periódico, los
+/// `on_demand` son radios pedidas por el usuario.
+enum MixOrigin {
+  system,
+  onDemand;
+
+  /// Ausente o desconocido es `system` (servidor viejo).
+  static MixOrigin parse(Object? wire) =>
+      wire == 'on_demand' ? MixOrigin.onDemand : MixOrigin.system;
+}
+
+/// Semilla de un mix de artista, género o radio. `kind` queda como texto: una
+/// semilla nueva no debe romper el parseo.
+class MixSeed {
+  const MixSeed({required this.kind, required this.name});
+
+  /// `null` si no es objeto o le falta un campo: la semilla es decoración y
+  /// no descarta la fila.
+  static MixSeed? tryParse(Object? raw) {
+    if (raw is! Map<String, dynamic>) {
+      return null;
+    }
+    final Object? kind = raw['kind'];
+    final Object? name = raw['name'];
+    if (kind is! String || name is! String) {
+      return null;
+    }
+    return MixSeed(kind: kind, name: name);
+  }
+
+  final String kind;
+  final String name;
 }
 
 class MixSummary {
@@ -38,6 +79,10 @@ class MixSummary {
     required this.itemCount,
     required this.artistNames,
     this.artwork = const <ServerArtwork>[],
+    this.title,
+    this.seed,
+    this.origin = MixOrigin.system,
+    this.isFilling = false,
   });
 
   /// `null` si el `kind` no se conoce o falta un campo obligatorio: un mix
@@ -75,6 +120,10 @@ class MixSummary {
             ]
           : const <String>[],
       artwork: parsePlaylistArtworkTiles(raw['artwork']),
+      title: raw['title'] is String ? raw['title'] as String : null,
+      seed: MixSeed.tryParse(raw['seed']),
+      origin: MixOrigin.parse(raw['origin']),
+      isFilling: raw['is_filling'] == true,
     );
   }
 
@@ -87,6 +136,15 @@ class MixSummary {
 
   /// Teselas del mosaico: 0, 1 o 4, como las de una playlist.
   final List<ServerArtwork> artwork;
+
+  /// `null` en filas anteriores a 0051 o con servidor viejo: la reserva es
+  /// `mixCardTitle(kind, slot)`.
+  final String? title;
+  final MixSeed? seed;
+  final MixOrigin origin;
+
+  /// La radio aún se está llenando ("Building your radio...").
+  final bool isFilling;
 }
 
 class MixDetail {
@@ -94,10 +152,15 @@ class MixDetail {
     required this.summary,
     required this.version,
     required this.items,
+    this.generation,
   });
 
   final MixSummary summary;
   final int version;
+
+  /// Generación vigente, la que usa el guardado como playlist (§6); `null`
+  /// con servidor viejo.
+  final int? generation;
 
   /// Filas planas (`local_track_row`), sin la envoltura de las playlists.
   final List<TrackListItemResponse> items;
@@ -226,6 +289,9 @@ class DioMixesRepository implements MixesRepository {
         return MixDetail(
           summary: summary,
           version: version,
+          generation: body['generation'] is int
+              ? body['generation'] as int
+              : null,
           items: _parseList<TrackListItemResponse>(
             body['items'],
             TrackListItemResponse.fromJson,

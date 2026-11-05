@@ -337,6 +337,10 @@ abstract final class AppStrings {
     MixKind.daily => 'Daily mix',
     MixKind.discovery => 'Discovery',
     MixKind.deepCuts => 'Deep cuts',
+    // Provisional hasta C2-C7 (M23c).
+    MixKind.artist => 'Artist mix',
+    MixKind.genre => 'Genre mix',
+    MixKind.radio => 'Radio',
   };
 
   /// Título de una tarjeta de mix (DM-47): el servidor sólo manda `kind` y
@@ -345,6 +349,10 @@ abstract final class AppStrings {
     MixKind.daily => 'Daily Mix $slot',
     MixKind.discovery => 'Discovery Mix',
     MixKind.deepCuts => 'Deep Cuts',
+    // Reserva si `title` viene null; provisional hasta C2-C7 (M23c).
+    MixKind.artist => 'Artist Mix',
+    MixKind.genre => 'Genre Mix',
+    MixKind.radio => 'Radio',
   };
 
   /// Aviso cuando el enlace de la atribución de Last.fm no se pudo abrir.

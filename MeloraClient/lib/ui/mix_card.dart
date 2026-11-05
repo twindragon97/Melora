@@ -14,6 +14,10 @@ String mixCoverGradientKey(MixKind kind) => switch (kind) {
   MixKind.daily => PlaylistCover.coverMixKey,
   MixKind.discovery => 'zep',
   MixKind.deepCuts => 'night',
+  // Provisional hasta C2-C7 (M23c): reutilizan degradados existentes.
+  MixKind.artist => 'zep',
+  MixKind.genre => 'night',
+  MixKind.radio => PlaylistCover.coverMixKey,
 };
 
 /// Tarjeta de mix de "Made for you" (M:L164-169): 212×238, radio 22 (16 en escritorio, D:L141), entera
