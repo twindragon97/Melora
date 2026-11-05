@@ -309,3 +309,13 @@ Medido aparte por el orquestador: A28 (GRANT del rol app para `resolve_queued(sy
 | R77 | nota | Logs y pruebas de `loved_pick_follow_up.py` en inglés | **Corregir** los logs |
 | A25 | baja | La elección dispara las transiciones sobre todos los `needs_pick` del usuario | Aceptado: acotado al propio usuario y al limitador de la ruta |
 | A26 | info | `NOTIFY` no autenticado | **S7-5**: validar carga, sólo releer, entregar sólo al dueño |
+
+### Correcciones (`0be6a831..bc9aec6d`): re-revisión y re-auditoría PASS (2026-11-05)
+
+| # | Sev. | Hallazgo | Decisión |
+|---|---|---|---|
+| R78 | baja | Ninguna prueba cubre el barrido `finally` del aviso en la fase B | **Corregir**, vista en rojo |
+| R79 / A30 | baja | `notified_users` cuenta avisos, no usuarios | **Corregir**: renombrar a `notifications` y la prueba con «al final» |
+| R80 | baja | El motivo de R55 era falso: un `malformed` con filas se reprograma pronto y lo que falta entra en el siguiente barrido completo (no como incremental); DM-14 no mira `loved_full` | **Se mantiene R55** (sin él, un `malformed` persistente deja «importing» para siempre); con uno transitorio la tarjeta sale antes de «importing», pero el siguiente barrido siembra pendientes y con pendientes nunca dice «al día» (DM-11). **Corregir** comentario, spec y fila R55. **S9**: un `loved_full` con `malformed` persistente no puede mostrar «al día» |
+| A29 | baja | A14 no ve `**{"system_actor": True}` ni el runner invocado desde `app.state` en una ruta | **Corregir** la prueba de arquitectura |
+| A31 | info | `OSError` en `_DATABASE_DOWN` es amplio; hoy el resolvedor convierte los fallos de red en TRANSIENT | **Corregir**: prueba que fije que `LovedResolver.resolve` no deja salir `OSError` |
