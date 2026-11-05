@@ -25,13 +25,27 @@ import '../../ui/strings/app_strings.dart';
 bool canStartRadioFrom(TrackListItem item) =>
     !item.track.isExternal && item.track.artistId.isNotEmpty;
 
-/// Pide la radio de [item] y abre su pantalla de mix. Un fallo no navega y
-/// deja un aviso que dice el motivo.
+/// Pide la radio de una pista y abre su pantalla de mix.
 Future<void> startRadioFromTrack(
   BuildContext context,
   WidgetRef ref,
   TrackListItem item,
-) async {
+) => startRadioFrom(
+  context,
+  ref,
+  entryKind: RadioEntryKind.track,
+  entryId: item.track.id,
+);
+
+/// Pide la radio sembrada en [entryKind]/[entryId] (pista, álbum o artista de
+/// catálogo) y abre su pantalla de mix. Un fallo no navega y deja un aviso que
+/// dice el motivo.
+Future<void> startRadioFrom(
+  BuildContext context,
+  WidgetRef ref, {
+  required RadioEntryKind entryKind,
+  required String entryId,
+}) async {
   final String? baseUrl = ref.read(sessionControllerProvider).server?.url;
   final ToastController toast = ref.read(toastControllerProvider.notifier);
   if (baseUrl == null) {
@@ -45,8 +59,8 @@ Future<void> startRadioFromTrack(
   toast.show(AppStrings.radioStarting);
   final MixesResult<MixSummary> result = await repository.startRadio(
     baseUrl: baseUrl,
-    entryKind: RadioEntryKind.track,
-    entryId: item.track.id,
+    entryKind: entryKind,
+    entryId: entryId,
   );
   switch (result) {
     case MixesSuccess<MixSummary>(:final MixSummary value):

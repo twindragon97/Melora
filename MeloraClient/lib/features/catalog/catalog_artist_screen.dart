@@ -17,6 +17,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../app/routing/desktop_history.dart';
 import '../../app/routing/routes.dart';
+import '../../data/api/mixes_repository.dart' show RadioEntryKind;
 import '../../data/api/search_responses.dart' show ExternalArtistOnServer;
 import '../../domain/album.dart';
 import '../../domain/artist.dart';
@@ -29,6 +30,7 @@ import '../../ui/strings/app_strings.dart';
 import '../detail/artist_sections.dart';
 import '../detail/detail_meta.dart';
 import '../detail/detail_scaffold.dart';
+import '../detail/go_to_radio.dart' show startRadioFrom;
 import '../search/external_artist_on_server_section.dart';
 import 'catalog_detail_state.dart';
 
@@ -200,6 +202,20 @@ class _Loaded extends ConsumerWidget {
               );
             },
           ),
+        // Esta pantalla es siempre de catálogo: el artista externo se
+        // redirige a su página viva, que no ofrece radio (D-323).
+        HeroSquareButton(
+          icon: Icons.radio_outlined,
+          tooltip: AppStrings.actionGoToRadio,
+          onPressed: () => unawaited(
+            startRadioFrom(
+              context,
+              ref,
+              entryKind: RadioEntryKind.artist,
+              entryId: artist.id,
+            ),
+          ),
+        ),
       ],
       leadingSections: <Widget>[
         if (onYourServer case final ExternalArtistOnServer onServer)
