@@ -214,9 +214,11 @@ class LastFmLinkService:
         on_changed: Callable[[uuid.UUID, str], Awaitable[None]] | None = None,
         gate: LastFmGate | None = None,
         on_scrobbles_changed: Callable[[uuid.UUID], Awaitable[None]] | None = None,
+        on_loved_sync_changed: Callable[[uuid.UUID], Awaitable[None]] | None = None,
     ) -> None:
         self._store = store
         self._on_scrobbles_changed = on_scrobbles_changed
+        self._on_loved_sync_changed = on_loved_sync_changed
         self._gate = gate
         self._keyring_provider = keyring_provider
         self._credentials_loader = credentials_loader
@@ -366,9 +368,21 @@ class LastFmLinkService:
         result = await self._store.request_loved_sync_now(user_id)
         if result.refusal is SyncNowRefusal.NOT_LINKED:
             raise LastFmNotLinkedError
+        if result.refusal is SyncNowRefusal.AUTH_ERROR:
+            raise LastFmAuthErrorError
         if result.refusal is SyncNowRefusal.LIMITED:
             raise LovedSyncNowLimitedError(result.retry_after_s)
+        await self._announce_loved_sync_changed(user_id)
         return await self.read_state(user_id, include_missing_settings=include_missing_settings)
+
+    async def _announce_loved_sync_changed(self, user_id: uuid.UUID) -> None:
+        """R94: el cambio ya está confirmado; que el aviso falle no deshace el 202."""
+        if self._on_loved_sync_changed is None:
+            return
+        try:
+            await self._on_loved_sync_changed(user_id)
+        except Exception as error:  # noqa: BLE001 - el aviso es best-effort; la relectura lo cubre
+            logger.warning("lastfm.loved_sync.notify_failed error=%s", type(error).__name__)
 
     async def unlink(self, user_id: uuid.UUID, session_id: uuid.UUID | None) -> None:
         if await self._store.unlink(user_id, session_id):

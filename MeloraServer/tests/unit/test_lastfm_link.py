@@ -157,6 +157,8 @@ class _FakeStore:
         self.sync_now_calls.append(user_id)
         if user_id not in self.links:
             return SyncNowResult(SyncNowRefusal.NOT_LINKED)
+        if self.links[user_id]["status"] is not LastFmLinkStatus.LINKED:
+            return SyncNowResult(SyncNowRefusal.AUTH_ERROR)
         result = self.sync_now_results.get(user_id, SyncNowResult(None))
         if result.refusal is None:
             self.loved_sync[user_id] = LovedSyncStatus("syncing", None, 3, 3, 0, 0, 0, 0, None, _NOW + timedelta(minutes=5))
@@ -220,11 +222,18 @@ class _World:
         )
         self.permissions: frozenset[Permission] = frozenset()
         self.user = _USER
+        self.loved_sync_notifications: list[uuid.UUID] = []
+        self.loved_sync_notify_fails = False
 
     @property
     def service(self) -> LastFmLinkService:
         async def on_changed(user_id, hint) -> None:
             self.changes.append((user_id, hint))
+
+        async def on_loved_sync_changed(user_id) -> None:
+            if self.loved_sync_notify_fails:
+                raise OSError("pg_notify down")
+            self.loved_sync_notifications.append(user_id)
 
         return LastFmLinkService(
             self.store,  # type: ignore[arg-type]
@@ -233,6 +242,7 @@ class _World:
             lambda: self.public_url,
             lambda credentials, public_url: self.gateway,
             on_changed=on_changed,
+            on_loved_sync_changed=on_loved_sync_changed,
         )
 
     def client(self) -> httpx.AsyncClient:
@@ -430,6 +440,59 @@ async def test_sync_now_sin_vinculo_es_409_lastfm_not_linked() -> None:
     assert response.json()["code"] == "lastfm_not_linked"
 
 
+async def test_sync_now_con_auth_error_es_409_lastfm_auth_error() -> None:
+    world = _World()
+    world.store.links[_USER] = {"username": _LASTFM_NAME, "status": LastFmLinkStatus.AUTH_ERROR}
+    response = await _sync_now(world)
+    assert response.status_code == 409
+    assert response.json()["code"] == "lastfm_auth_error"
+    assert world.loved_sync_notifications == []
+
+
+async def test_sync_now_con_paused_se_acepta_y_el_cuerpo_sigue_diciendo_paused() -> None:
+    world = _World()
+    world.store.links[_USER] = {"username": _LASTFM_NAME, "status": LastFmLinkStatus.LINKED}
+    world.store.loved_sync[_USER] = LovedSyncStatus("paused", "lastfm_unreachable", 3, 3, 0, 0, 0, 0, None, None)
+    # El fake sólo pasa a `syncing` si no hay estado previo `paused`: aquí el almacén real lo deja en paused.
+    original = world.store.request_loved_sync_now
+
+    async def keeps_paused(user_id) -> SyncNowResult:
+        result = await original(user_id)
+        world.store.loved_sync[user_id] = LovedSyncStatus(
+            "paused", "lastfm_unreachable", 3, 3, 0, 0, 0, 0, None, None
+        )
+        return result
+
+    world.store.request_loved_sync_now = keeps_paused  # type: ignore[method-assign]
+    response = await _sync_now(world)
+    assert response.status_code == 202
+    assert response.json()["loved_sync"]["state"] == "paused"
+
+
+async def test_sync_now_aceptada_avisa_a_las_otras_sesiones() -> None:
+    world = _World()
+    world.store.links[_USER] = {"username": _LASTFM_NAME, "status": LastFmLinkStatus.LINKED}
+    assert (await _sync_now(world)).status_code == 202
+    assert world.loved_sync_notifications == [_USER]
+
+
+async def test_sync_now_limitada_no_avisa() -> None:
+    world = _World()
+    world.store.links[_USER] = {"username": _LASTFM_NAME, "status": LastFmLinkStatus.LINKED}
+    world.store.sync_now_results[_USER] = SyncNowResult(SyncNowRefusal.LIMITED, 10)
+    assert (await _sync_now(world)).status_code == 429
+    assert world.loved_sync_notifications == []
+
+
+async def test_sync_now_si_el_aviso_falla_sigue_siendo_202() -> None:
+    world = _World()
+    world.store.links[_USER] = {"username": _LASTFM_NAME, "status": LastFmLinkStatus.LINKED}
+    world.loved_sync_notify_fails = True
+    response = await _sync_now(world)
+    assert response.status_code == 202
+    assert response.json()["loved_sync"]["state"] == "syncing"
+
+
 async def test_sync_now_limitada_es_429_con_retry_after() -> None:
     world = _World()
     world.store.links[_USER] = {"username": _LASTFM_NAME, "status": LastFmLinkStatus.LINKED}
@@ -510,31 +573,47 @@ async def test_store_sync_now_limitada_dentro_de_cinco_minutos_no_escribe() -> N
     store, connection = _store_with("linked", (_NOW - timedelta(minutes=2), _NOW))
     result = await store.request_loved_sync_now(_USER)
     assert result == SyncNowResult(SyncNowRefusal.LIMITED, 180)
-    assert _writes(connection) == []
+    # Sólo asegura la fila (R91, inocuo); no sella ni adelanta nada.
+    assert len(_writes(connection)) == 1 and "ON CONFLICT DO NOTHING" in _writes(connection)[0]
 
 
 async def test_store_sync_now_aceptada_sella_y_adelanta_solo_loved_incremental_del_usuario() -> None:
     store, connection = _store_with("linked", (_NOW - timedelta(minutes=6), _NOW))
     assert await store.request_loved_sync_now(_USER) == SyncNowResult(None)
     writes = _writes(connection)
-    assert len(writes) == 2
-    assert "lastfm_loved_sync" in writes[0] and "sync_now_at = now()" in writes[0]
-    assert "lastfm_signal_sync" in writes[1] and "'loved_incremental'" in writes[1]
-    assert "loved_full" not in writes[1]
+    assert len(writes) == 3
+    assert "ON CONFLICT DO NOTHING" in writes[0]
+    assert "lastfm_loved_sync" in writes[1] and "sync_now_at = now()" in writes[1]
+    assert "lastfm_signal_sync" in writes[2] and "'loved_incremental'" in writes[2]
+    assert "loved_full" not in writes[2]
     assert all(params == {"user_id": _USER} for sql, params in connection.executed if sql in writes)
 
 
 async def test_store_sync_now_sin_fila_de_sync_se_acepta() -> None:
     store, connection = _store_with("linked", None)
     assert await store.request_loved_sync_now(_USER) == SyncNowResult(None)
-    assert len(_writes(connection)) == 2
+    assert len(_writes(connection)) == 3
 
 
-@pytest.mark.parametrize("link_status", [None, "auth_error"])
-async def test_store_sync_now_sin_vinculo_o_con_auth_error_es_no_vinculado(link_status) -> None:
-    store, connection = _store_with(link_status, (None, _NOW))
+async def test_store_sync_now_sin_vinculo_es_no_vinculado() -> None:
+    store, connection = _store_with(None, (None, _NOW))
     assert await store.request_loved_sync_now(_USER) == SyncNowResult(SyncNowRefusal.NOT_LINKED)
     assert _writes(connection) == []
+
+
+async def test_store_sync_now_con_auth_error_es_auth_error_y_no_escribe() -> None:
+    store, connection = _store_with("auth_error", (None, _NOW))
+    assert await store.request_loved_sync_now(_USER) == SyncNowResult(SyncNowRefusal.AUTH_ERROR)
+    assert _writes(connection) == []
+
+
+async def test_store_sync_now_asegura_la_fila_de_sync_antes_de_bloquearla() -> None:
+    store, connection = _store_with("linked", None)
+    await store.request_loved_sync_now(_USER)
+    statements = [sql for sql, _ in connection.executed]
+    ensure = next(i for i, sql in enumerate(statements) if "ON CONFLICT DO NOTHING" in sql and "lastfm_loved_sync" in sql)
+    lock = next(i for i, sql in enumerate(statements) if "FOR UPDATE" in sql and "lastfm_loved_sync" in sql)
+    assert ensure < lock
 
 
 async def test_missing_settings_solo_para_quien_administra_y_solo_nombres() -> None:

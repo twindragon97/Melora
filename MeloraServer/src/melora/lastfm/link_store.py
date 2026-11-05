@@ -165,6 +165,9 @@ _RETRY_OUT_OF_WINDOW = text(
 _SELECT_SYNC_NOW_STATE = text(
     "SELECT sync_now_at, now() FROM lastfm_loved_sync WHERE user_id = :user_id FOR UPDATE"
 )
+_ENSURE_LOVED_SYNC_ROW = text(
+    "INSERT INTO lastfm_loved_sync (user_id) VALUES (:user_id) ON CONFLICT DO NOTHING"
+)
 _STAMP_SYNC_NOW = text(
     "INSERT INTO lastfm_loved_sync (user_id, sync_now_at) VALUES (:user_id, now()) "
     "ON CONFLICT (user_id) DO UPDATE SET sync_now_at = now(), updated_at = now()"
@@ -284,6 +287,7 @@ class SyncNowResult:
 
 class SyncNowRefusal(StrEnum):
     NOT_LINKED = "not_linked"
+    AUTH_ERROR = "auth_error"
     LIMITED = "limited"
 
 
@@ -451,13 +455,18 @@ class LastFmLinkStore:
     async def request_loved_sync_now(self, user_id: uuid.UUID) -> SyncNowResult:
         """«Sync now» (M22b DM-9): una transacción; adelanta `loved_incremental`, no toca `loved_full`.
 
-        Con `auth_error` tampoco hay lectura posible, así que cuenta como no vinculado.
+        Con `auth_error` no hay lectura posible, pero se distingue de «sin vínculo» (R90): la tarjeta
+        dice `paused` y el cliente debe poder ofrecer volver a vincular.
         """
         params = {"user_id": user_id}
         async with self._engine.begin() as connection:
             status = (await connection.execute(_LOCK_LINK_FOR_RETRY, params)).scalar_one_or_none()
-            if status != LastFmLinkStatus.LINKED.value:
+            if status is None:
                 return SyncNowResult(SyncNowRefusal.NOT_LINKED)
+            if status != LastFmLinkStatus.LINKED.value:
+                return SyncNowResult(SyncNowRefusal.AUTH_ERROR)
+            # R91: sin fila no habría nada que bloquear y dos pulsaciones a la vez se aceptarían las dos.
+            await connection.execute(_ENSURE_LOVED_SYNC_ROW, params)
             state = (await connection.execute(_SELECT_SYNC_NOW_STATE, params)).first()
             if state is not None:
                 wait_s = sync_now_wait_seconds(state[0], state[1])
@@ -471,7 +480,7 @@ class LastFmLinkStore:
     async def _read_loved_sync(
         connection: AsyncConnection, user_id: uuid.UUID, link_status: str
     ) -> LovedSyncStatus:
-        # La hora es la de la base, la misma con la que el runner sella `sync_now_at`.
+        # La hora es la de la base, la misma con la que la API sella `sync_now_at` (R93).
         now = (await connection.execute(_SELECT_DATABASE_NOW)).scalar_one()
         inputs = await read_loved_sync_inputs(connection, user_id, link_status=link_status, now=now)
         return loved_sync_not_started(link_status) if inputs is None else derive_loved_sync_status(inputs)

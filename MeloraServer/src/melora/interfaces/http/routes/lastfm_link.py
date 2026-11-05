@@ -246,6 +246,10 @@ def build_lastfm_link_router(
             )
         except LastFmNotLinkedError:
             return _problem(409, "lastfm_not_linked", "No hay ninguna cuenta vinculada", request_id)
+        except LastFmAuthErrorError:
+            return _problem(
+                409, "lastfm_auth_error", "La cuenta de Last.fm necesita volver a vincularse", request_id
+            )
         except LovedSyncNowLimitedError as error:
             return _rate_limited(request_id, error.retry_after_s)
         except (OSError, SQLAlchemyError, DatabaseUnavailableError):

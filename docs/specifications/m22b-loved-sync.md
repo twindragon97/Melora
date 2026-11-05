@@ -101,8 +101,8 @@ ADR-0012:243).
 - **[DM-9] Ritmos:** los de M23a, sin cambiar (D-314.6): `loved_incremental` cada 6 h, `loved_full` cada 7 d
   (`signal_turns.py:44-45`). **«Sync now»** adelanta `next_due_at` de `loved_incremental` a `now()` (una petición a
   Last.fm, P3). No adelanta `loved_full` en M22b-1: es P5, puede ser muchas páginas y sólo hace falta para los unloves
-  (M22b-2 lo amplía). Límite: **una aceptada cada 5 min por usuario** (`LOVED_SYNC_NOW_MIN_INTERVAL`, junto a
-  `RETRY_RATE_LIMIT_PER_MINUTE` en `lastfm_link.py:42-46`). Número propio, dicho como propio.
+  (M22b-2 lo amplía). Límite: **una aceptada cada 5 min por usuario**, contra `sync_now_at` en la base (sobrevive a reinicios y vale
+  para varias réplicas; no hay limitador en memoria). Número propio, dicho como propio.
 - **[DM-10] Importación inicial = el primer `loved_full` del usuario más la resolución de lo que trae**, sin job aparte.
   Verificado: al vincular, el `worker` siembra **todas** las señales con `next_due_at = now` (`signal_turn_store.py:27-31`),
   así que la lectura completa empieza en el siguiente turno de M23a, no a los 7 días. El escalonado de la lectura lo pone
@@ -123,7 +123,8 @@ ADR-0012:243).
   La materialización en el catálogo compartido no dice de quién salió (residuo aceptado de M23b:80).
 - **[DM-14] Pausa visible** (R9). Si la lectura se ha parado (`loved_incremental` con `last_outcome` en `unreadable` /
   `unknown_user`, o con `failing_since` de hace más de 24 h), o si `loved_full` acaba `malformed` con la importación
-  inicial ya marcada (D-320, `lastfm_incomplete`), la tarjeta dice «paused» con el motivo, nunca «up to date». No hay
+  inicial ya marcada (D-320, `lastfm_incomplete`), la tarjeta dice «paused» con el motivo, nunca «up to date». Con el vínculo en `auth_error`
+  tampoco se lee nada (R85): `paused` con `lastfm_unreachable`. No hay
   pausa por la cuota de la categoría `loved` de `lastfm_cache_usage`: las señales de loved son fuente privada y
   `is_over_quota` sólo congela `graph`/`charts` (`cache_budget.py`), así que no puede darse (medido en S9).
 
@@ -233,14 +234,16 @@ Derivación (función pura, S9), por orden: `paused` (DM-14) > `importing` (`ini
 (`pending > 0`, o `sync_now_at > last_success_at` de `loved_incremental` **y** `sync_now_at` de hace menos de 10 min:
 pasado ese plazo sin lectura, «Syncing…» caduca y se cae al estado de debajo, para no quedarse girando horas detrás de
 un backoff) > `up_to_date`. `added` cuenta ítems con `like_outcome` y sin `removed_locally_at`. `last_synced_at` =
-`last_success_at` de `loved_incremental`. `paused_reason = lastfm_incomplete` (D-320): `loved_full` con
+`last_success_at` de `loved_incremental`. Con la importación inicial marcada y sin fila `loved_incremental` (p. ej. tras la purga por gracia de `unknown_user`),
+también `syncing` (R86): el worker recrea la fila en su siguiente turno (`signal_turn_store.py:28-34`, `:100`). Con vínculo
+en `auth_error`, `paused`/`lastfm_unreachable` (R85). `paused_reason = lastfm_incomplete` (D-320): `loved_full` con
 `last_outcome = 'malformed'` y `initial_completed_at` marcado; antes de la importación inicial manda `importing`. **[a verificar en C1]** que el parser instalado no elige tipo por presencia de
 clave (lección de «aditivo no basta»).
 
 ### 4.2 `POST /api/v1/me/integrations/lastfm/loved-sync` — «Sync now»
 
 Sesión de usuario, sin cuerpo. `202` con el mismo bloque `loved_sync` (ya en `syncing`). `409 lastfm_not_linked` si no
-hay vínculo. `429` con `Retry-After` si la última aceptada fue hace menos de 5 min (DM-9). `503` si la base no está. Con
+hay vínculo y `409 lastfm_auth_error` si el vínculo está en `auth_error` (R90; como el reintento de scrobbles). `429` con `Retry-After` si la última aceptada fue hace menos de 5 min (DM-9). `503` si la base no está. Con
 `paused`, se acepta igual (es la forma de reintentar) y la respuesta sigue diciendo `paused`.
 
 ### 4.3 SSE
