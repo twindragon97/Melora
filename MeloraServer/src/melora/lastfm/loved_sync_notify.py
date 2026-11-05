@@ -8,7 +8,13 @@ Desviación [propia] de M20 (`playlist_import_notify` avisa dentro de la transac
 aquí se avisa **después** del commit, en una transacción corta propia, porque los métodos de los
 stores de loved abren cada uno la suya y no hay una transacción común donde meter el aviso. Así
 nunca se avisa de algo que se deshizo; si el proceso cae entre el commit y el aviso, el aviso se
-pierde y lo cubre la relectura del cliente al reconectar.
+pierde y, si lo que cae es la escucha del servidor, `on_reconnect` emite `account.link_changed` nulo
+y el cliente relee la tarjeta.
+
+Lo llaman tres sitios, todos en el proceso `api`, y cada uno trata el fallo por su cuenta (la
+función lo propaga): el runner (`LovedSyncRunner._notify_if_changed`: log del tipo y no cuenta el
+aviso), `LovedPickFollowUp.after_choice` (captura y registra el tipo; nunca lanza) y «Sync now»
+(`LastFmLinkService._announce_loved_sync_changed`: best-effort, no deshace el 202).
 """
 
 from __future__ import annotations
@@ -28,7 +34,7 @@ _NOTIFY = text("SELECT pg_notify(:channel, :payload)")
 async def notify_loved_sync_changed(engine: AsyncEngine, user_id: uuid.UUID) -> None:
     """Avisa de que la sincronización de loved de `user_id` cambió; el cambio ya está confirmado.
 
-    Un fallo se propaga: el runner lo trata (log del tipo) y no cuenta ese aviso como emitido.
+    Un fallo se propaga: quien llama lo trata (ver el docstring del módulo).
     """
     payload = json.dumps({"user_id": str(user_id)}, separators=(",", ":"))
     async with engine.begin() as connection:

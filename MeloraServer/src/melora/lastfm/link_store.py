@@ -31,10 +31,8 @@ from melora.identity.lastfm_models import LastFmLinkStatus, LastFmPendingOutcome
 from melora.lastfm.loved_sync_status import (
     sync_now_wait_seconds,
     LovedSyncStatus,
-    derive_loved_sync_status,
-    loved_sync_not_started,
 )
-from melora.lastfm.loved_sync_status_reader import read_loved_sync_inputs
+from melora.lastfm.loved_sync_status_reader import read_loved_sync_status
 from melora.lastfm.signal_purge import (
     PUBLISHED_AFTER_PURGE_LINKED,
     PUBLISHED_AFTER_UNLINK,
@@ -468,10 +466,9 @@ class LastFmLinkStore:
             # R91: sin fila no habría nada que bloquear y dos pulsaciones a la vez se aceptarían las dos.
             await connection.execute(_ENSURE_LOVED_SYNC_ROW, params)
             state = (await connection.execute(_SELECT_SYNC_NOW_STATE, params)).first()
-            if state is not None:
-                wait_s = sync_now_wait_seconds(state[0], state[1])
-                if wait_s > 0:
-                    return SyncNowResult(SyncNowRefusal.LIMITED, wait_s)
+            wait_s = sync_now_wait_seconds(state[0], state[1])
+            if wait_s > 0:
+                return SyncNowResult(SyncNowRefusal.LIMITED, wait_s)
             await connection.execute(_STAMP_SYNC_NOW, params)
             await connection.execute(_ADVANCE_LOVED_INCREMENTAL, params)
         return SyncNowResult(None)
@@ -482,8 +479,7 @@ class LastFmLinkStore:
     ) -> LovedSyncStatus:
         # La hora es la de la base, la misma con la que la API sella `sync_now_at` (R93).
         now = (await connection.execute(_SELECT_DATABASE_NOW)).scalar_one()
-        inputs = await read_loved_sync_inputs(connection, user_id, link_status=link_status, now=now)
-        return loved_sync_not_started(link_status) if inputs is None else derive_loved_sync_status(inputs)
+        return await read_loved_sync_status(connection, user_id, link_status=link_status, now=now)
 
     async def load_snapshot(self, user_id: uuid.UUID) -> LinkSnapshot:
         async with self._engine.connect() as connection:

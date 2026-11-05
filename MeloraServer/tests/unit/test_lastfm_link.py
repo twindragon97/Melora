@@ -590,7 +590,8 @@ async def test_store_sync_now_aceptada_sella_y_adelanta_solo_loved_incremental_d
 
 
 async def test_store_sync_now_sin_fila_de_sync_se_acepta() -> None:
-    store, connection = _store_with("linked", None)
+    # La fila se asegura antes de leerla (R91), así que el estado leído nunca es `None`: nunca sincronizó.
+    store, connection = _store_with("linked", (None, None))
     assert await store.request_loved_sync_now(_USER) == SyncNowResult(None)
     assert len(_writes(connection)) == 3
 
@@ -608,7 +609,7 @@ async def test_store_sync_now_con_auth_error_es_auth_error_y_no_escribe() -> Non
 
 
 async def test_store_sync_now_asegura_la_fila_de_sync_antes_de_bloquearla() -> None:
-    store, connection = _store_with("linked", None)
+    store, connection = _store_with("linked", (None, None))
     await store.request_loved_sync_now(_USER)
     statements = [sql for sql, _ in connection.executed]
     ensure = next(i for i, sql in enumerate(statements) if "ON CONFLICT DO NOTHING" in sql and "lastfm_loved_sync" in sql)

@@ -209,7 +209,6 @@ from melora.personalization.candidate_memory_store import PostgresCandidateMemor
 from melora.personalization.ytm_budget_store import PostgresYtmBudgetStore
 from melora.lastfm.link_service import LastFmLinkService, lastfm_server_features
 from melora.lastfm.link_notify import build_link_announcer
-from melora.lastfm.loved_sync_notify import notify_loved_sync_changed
 from melora.lastfm.scrobbling_notify import build_scrobbling_announcer
 from melora.lastfm.link_store import LastFmLinkStore
 from melora.interfaces.http.routes.lastfm_link import (
@@ -764,7 +763,7 @@ def create_app(
         on_changed=build_link_announcer(app_engine),
         on_scrobbles_changed=build_scrobbling_announcer(app_engine),
         gate=app.state.lastfm_gate,
-        on_loved_sync_changed=lambda user_id: notify_loved_sync_changed(app_engine, user_id),
+        on_loved_sync_changed=functools.partial(notify_loved_sync_changed, app_engine),
     )
     app.include_router(
         build_lastfm_link_router(

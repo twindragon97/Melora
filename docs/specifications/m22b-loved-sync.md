@@ -255,6 +255,9 @@ hay vínculo y `409 lastfm_auth_error` si el vínculo está en `auth_error` (R90
 
 Antes de tocar UI: `.claude/rules/ui-feedback.md` y `docs/architecture/ui-feedback-guide.md` (lista §3). Las dos shells.
 
+Si cae la escucha del servidor, `on_reconnect` emite `account.link_changed` nulo y el cliente relee la tarjeta; C1 relee
+también Liked Songs con `account.link_changed` nulo y con `hello` (D-318).
+
 - **Tarjeta de Last.fm, fila «Your loved tracks in sync»:** deja de ser «Coming soon» (D-293.1). Subtítulo por estado
   (textos propios, revisables, §10 Q3):
   - `importing`: «Importing your loved tracks · 52 of 61» con progreso determinado (todo lo que ya no está `pending`,

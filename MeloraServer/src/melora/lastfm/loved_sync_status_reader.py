@@ -11,7 +11,12 @@ from uuid import UUID
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from melora.lastfm.loved_sync_status import LovedSyncInputs
+from melora.lastfm.loved_sync_status import (
+    LovedSyncInputs,
+    LovedSyncStatus,
+    derive_loved_sync_status,
+    loved_sync_not_started,
+)
 
 SIGNAL_LOVED_INCREMENTAL = "loved_incremental"
 SIGNAL_LOVED_FULL = "loved_full"
@@ -68,3 +73,11 @@ async def read_loved_sync_inputs(connection: AsyncConnection, user_id: UUID, *, 
         link_status=link_status,
         now=now,
     )
+
+
+async def read_loved_sync_status(
+    connection: AsyncConnection, user_id: UUID, *, link_status: str, now: datetime
+) -> LovedSyncStatus:
+    """Estado derivado de la tarjeta: `not_started` si el usuario aún no tiene fila de sincronización."""
+    inputs = await read_loved_sync_inputs(connection, user_id, link_status=link_status, now=now)
+    return loved_sync_not_started(link_status) if inputs is None else derive_loved_sync_status(inputs)

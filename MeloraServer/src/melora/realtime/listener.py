@@ -101,8 +101,7 @@ _INVALID_LOG_INTERVAL_SECONDS = 60.0
 _PROGRESS_KEYS = frozenset({"j", "a", "s", "b", "t", "p", "v"})
 _IMPORT_KEYS = frozenset({"user_id", "import_id"})
 _ACCOUNT_LINK_KEYS = frozenset({"user_id", "state"})
-_SCROBBLING_KEYS = frozenset({"user_id"})
-_LOVED_SYNC_KEYS = frozenset({"user_id"})
+_USER_ID_ONLY_KEYS = frozenset({"user_id"})
 _PERSONALIZATION_KEYS = frozenset({"user_id", "state", "reason_code"})
 _MIX_INVALIDATION_KEYS = frozenset({"user_id", "scope"})
 
@@ -260,19 +259,7 @@ def parse_scrobbling_payload(payload: object) -> uuid.UUID | None:
 
     No se confía en él: sólo decide a qué usuario avisar, y la relectura exige que exista.
     """
-    if type(payload) is not str or len(payload) > MAX_SCROBBLING_PAYLOAD_BYTES:
-        return None
-    try:
-        decoded = json.loads(
-            payload,
-            object_pairs_hook=_reject_duplicate_keys,
-            parse_constant=_reject_constant,
-        )
-    except (ValueError, RecursionError):
-        return None
-    if type(decoded) is not dict or decoded.keys() != _SCROBBLING_KEYS:
-        return None
-    return _canonical_uuid(decoded["user_id"])
+    return _parse_user_id_payload(payload, MAX_SCROBBLING_PAYLOAD_BYTES)
 
 
 def parse_loved_sync_payload(payload: object) -> uuid.UUID | None:
@@ -281,7 +268,12 @@ def parse_loved_sync_payload(payload: object) -> uuid.UUID | None:
     `NOTIFY` no está autenticado: el `user_id` sólo decide a qué usuario releer; el `state` nunca
     viaja en el aviso. Una sola clave, UUID canónico; cualquier otra cosa se descarta.
     """
-    if type(payload) is not str or len(payload) > MAX_LOVED_SYNC_PAYLOAD_BYTES:
+    return _parse_user_id_payload(payload, MAX_LOVED_SYNC_PAYLOAD_BYTES)
+
+
+def _parse_user_id_payload(payload: object, max_bytes: int) -> uuid.UUID | None:
+    """Un aviso `{"user_id": <uuid canónico>}` sin más claves, o `None`."""
+    if type(payload) is not str or len(payload) > max_bytes:
         return None
     try:
         decoded = json.loads(
@@ -291,7 +283,7 @@ def parse_loved_sync_payload(payload: object) -> uuid.UUID | None:
         )
     except (ValueError, RecursionError):
         return None
-    if type(decoded) is not dict or decoded.keys() != _LOVED_SYNC_KEYS:
+    if type(decoded) is not dict or decoded.keys() != _USER_ID_ONLY_KEYS:
         return None
     return _canonical_uuid(decoded["user_id"])
 

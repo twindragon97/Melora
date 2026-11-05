@@ -28,8 +28,7 @@ from melora.media.artwork_interest import ArtworkInterest
 from melora.media.artwork_refs import ArtworkRefs
 from melora.lastfm.link_service import personalization_of
 from melora.lastfm.link_store import PublishedReadiness
-from melora.lastfm.loved_sync_status import derive_loved_sync_status, loved_sync_not_started
-from melora.lastfm.loved_sync_status_reader import read_loved_sync_inputs
+from melora.lastfm.loved_sync_status_reader import read_loved_sync_status
 from melora.lastfm.personalization_notify import SCOPE_ALL
 from melora.library import playlist_import_store
 from melora.realtime.listener import (
@@ -205,7 +204,7 @@ def build_realtime_runtime(
 
     async def read_loved_sync(user_ids: list[uuid.UUID]) -> list[LovedSyncChange]:
         # Un NOTIFY no está autenticado (A26): el estado sale de la base, con la misma derivación que
-        # el `GET`, y sólo para usuarios que existen y siguen vinculados.
+        # el `GET`, y sólo para usuarios que existen y con vínculo vigente (`linked` o `auth_error`).
         changes: list[LovedSyncChange] = []
         async with engine.connect() as connection:
             links = await connection.execute(
@@ -220,8 +219,7 @@ def build_realtime_runtime(
                 return changes
             now = (await connection.execute(text("SELECT now()"))).scalar_one()
             for user_id, link_status in link_statuses.items():
-                inputs = await read_loved_sync_inputs(connection, user_id, link_status=link_status, now=now)
-                status = loved_sync_not_started(link_status) if inputs is None else derive_loved_sync_status(inputs)
+                status = await read_loved_sync_status(connection, user_id, link_status=link_status, now=now)
                 changes.append(LovedSyncChange(user_id=user_id, state=status.state))
         return changes
 

@@ -279,8 +279,9 @@ informar; si se acaban los turnos, decirlo en la primera línea. Las piezas S7-r
 (`library/playlist_import_notify.py:3-6`). Aquí eso no es alcanzable sin cambiar la firma de todos los métodos de S3-S6,
 que abren su propia transacción (`loved_item_store.py:197, 211, 224, 237, 250, 263, 278`; `loved_like_writer.py:60`).
 Se emite **después del commit**, en una transacción corta propia: nunca avisa de algo que se deshizo; si el proceso
-cae entre el commit y el aviso, el aviso se pierde y lo cubre la relectura del cliente al reconectar (`hello`), como ya
-asume el listener (`realtime/listener.py:764-765`).
+cae entre el commit y el aviso, el aviso se pierde. Si lo que cae es la escucha del servidor, `on_reconnect` emite
+`account.link_changed` nulo y el cliente relee la tarjeta; C1 relee también Liked Songs con
+`account.link_changed` nulo y con `hello` (D-318).
 
 - Canal `melora_loved_sync`, carga `{"user_id": "<uuid>"}` y nada más (NOTIFY no está autenticado; patrón de
   scrobbling, `listener.py:244-261`). El `state` **no** viaja: el listener lo calcula al releer, con la misma
