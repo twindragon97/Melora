@@ -46,6 +46,7 @@ from melora.personalization.radio_mix import (
     select_radio_mix,
     select_radio_seed,
 )
+from melora.personalization.radio_on_demand import OnDemandRadio, select_on_demand_radio
 from melora.personalization.tag_fill import ArtistTag, TagTrack
 
 DAILY = "daily"
@@ -217,9 +218,13 @@ def plan_batch(
     held_radio_seed: str | None = None,
     previous_radio_seed: str | None = None,
     radio_suggested_max: int = RADIO_SUGGESTED_MAX,
+    on_demand_radios: Sequence[OnDemandRadio] = (),
 ) -> tuple[PlannedMix, ...]:
     groups = group_seeds(profile.seeds, similar)
-    refs: list[MixRef] = [(DAILY, group.slot) for group in groups]
+    # La radio `on_demand` va la primera de la tanda (m23c §4.5): la pidió el usuario.
+    on_demand_by_ref: dict[MixRef, OnDemandRadio] = {radio.ref: radio for radio in on_demand_radios}
+    refs: list[MixRef] = list(on_demand_by_ref)
+    refs += [(DAILY, group.slot) for group in groups]
     if groups:
         refs += [(DISCOVERY, SINGLE_SLOT), (DEEP_CUTS, SINGLE_SLOT)]
     # Artist va detrás de los antiguos y por `display_order` (m23c §4.6); no depende de que haya grupos de Daily.
@@ -260,7 +265,11 @@ def plan_batch(
         group_seed_keys: tuple[str, ...] = ()
         presentation: MixPresentation | None = None
         tag_keys: tuple[str, ...] = ()
-        if kind == DAILY:
+        if ref in on_demand_by_ref:
+            radio = on_demand_by_ref[ref]
+            presentation = radio_presentation(radio.seed, 0)
+            candidates = select_on_demand_radio(profile, radio, similar, daily_top_tracks, excluded=excluded)
+        elif kind == DAILY:
             group = groups_by_slot[slot]
             group_seed_keys = group.seed_keys
             candidates = select_daily(

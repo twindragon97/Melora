@@ -24,10 +24,21 @@ from datetime import datetime
 from melora.personalization.batch_plan import MixRef, PlannedMix
 from melora.personalization.candidate_memory import DurationState, NoDuration, Seconds
 from melora.personalization.profile import TrackKey
+from melora.personalization.radio_on_demand import RADIO_ON_DEMAND_MIN_PUBLISH, RADIO_ON_DEMAND_TARGET, is_on_demand
 
 MIX_MIN_ITEMS = 12
 MIX_TARGET_ITEMS = 25
 DURATION_PREFETCH = 20
+
+
+def min_items(ref: MixRef) -> int:
+    """Pistas con las que se publica un mix: 12, o 5 en la radio `on_demand` (m23c §4.5)."""
+    return RADIO_ON_DEMAND_MIN_PUBLISH if is_on_demand(ref) else MIX_MIN_ITEMS
+
+
+def target_items(ref: MixRef) -> int:
+    """Pistas a las que llega un mix llenándose: 25, o 50 en la radio `on_demand`."""
+    return RADIO_ON_DEMAND_TARGET if is_on_demand(ref) else MIX_TARGET_ITEMS
 
 
 @dataclass(frozen=True, slots=True)
@@ -78,10 +89,16 @@ def candidate_queue(
     def state(mix: PlannedMix) -> MixProgress:
         return progress.get(mix.ref, _NEVER_PUBLISHED)
 
-    never_published = [mix for mix in planned if not state(mix).published]
+    # La radio `on_demand` va delante de todo (m23c §4.5): la pidió el usuario y espera mirando «Building».
+    radios = [
+        mix for mix in planned
+        if is_on_demand(mix.ref) and not (mix.ref in progress and is_settled(state(mix), demand, now))
+    ]
+    periodic = [mix for mix in planned if not is_on_demand(mix.ref)]
+    never_published = [mix for mix in periodic if not state(mix).published]
     # `sorted` es estable: a igual vencimiento manda el orden de prioridad. Sin fecha, el más vencido.
     published = sorted(
-        (mix for mix in planned if state(mix).published and not is_settled(state(mix), demand, now)),
+        (mix for mix in periodic if state(mix).published and not is_settled(state(mix), demand, now)),
         key=lambda mix: (state(mix).due_at is not None, state(mix).due_at or datetime.min),
     )
 
@@ -94,7 +111,7 @@ def candidate_queue(
             count = state(mix).filled + queued_per_mix.get(mix.ref, 0)
             for key in (*mix.candidates, *mix.fill_candidates):
                 # El relleno nunca pasa de `MIX_MIN_ITEMS` (DM-57), aunque la pasada pida 25.
-                limit = min(goal, MIX_MIN_ITEMS) if key in mix.fill_candidates else goal
+                limit = min(goal, MIX_MIN_ITEMS) if key in mix.fill_candidates else min(goal, target_items(mix.ref))
                 if count >= limit:
                     break
                 if key in taken:
@@ -105,6 +122,7 @@ def candidate_queue(
                     count += 1
             queued_per_mix[mix.ref] = count - state(mix).filled
 
+    fill(radios, RADIO_ON_DEMAND_TARGET)
     fill(never_published, MIX_MIN_ITEMS)
     fill(never_published + published, MIX_TARGET_ITEMS)
     return tuple(queue)

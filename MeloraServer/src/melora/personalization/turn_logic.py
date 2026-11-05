@@ -25,7 +25,15 @@ from melora.personalization.generation_state_store import (
 )
 from melora.personalization.profile import TrackKey
 from melora.personalization.tag_fill import TAG_FILL_UP_TO
-from melora.personalization.turn_queue import MIX_MIN_ITEMS, MIX_TARGET_ITEMS, MixProgress, is_settled
+from melora.personalization.radio_on_demand import is_on_demand, is_unbuilt_radio, radio_is_done
+from melora.personalization.turn_queue import (
+    MIX_MIN_ITEMS,
+    MIX_TARGET_ITEMS,
+    MixProgress,
+    is_settled,
+    min_items,
+    target_items,
+)
 
 #: DM-42: intentos de resolución (llamadas a YouTube Music) por turno.
 MIX_NEW_RESOLUTIONS_PER_TURN = 10
@@ -98,7 +106,7 @@ def assemble_mix_tracks(
     for mix in planned:
         track_ids: list[uuid.UUID] = []
         for key in mix.candidates:
-            if len(track_ids) >= MIX_TARGET_ITEMS:
+            if len(track_ids) >= target_items(mix.ref):
                 break
             track_id = track_id_of(key, memory, catalog_hits, resolved_this_turn)
             if track_id is not None and track_id not in track_ids:
@@ -146,6 +154,9 @@ def publish_actions(
       vencido es uno que este ciclo ya regeneró (la regeneración le pone un plazo nuevo): se llena por el final
       (`append`, H2) en vez de publicar otra generación en cada turno;
     - demanda `none` no escribe nada (propio).
+
+    La radio `on_demand` ya tiene fila (`published`): lo suyo es `append`, o `regeneration` si la volvieron a pedir
+    estando vieja, y se publica a `min_items` (5) en vez de 12.
     """
     if demand == DEMAND_NONE:
         return ()
@@ -153,15 +164,35 @@ def publish_actions(
     for mix in planned:
         track_ids = tracks_by_mix.get(mix.ref, ())
         state = progress.get(mix.ref)
+        minimum = min_items(mix.ref)
         if state is None or not state.published:
-            if len(track_ids) >= MIX_MIN_ITEMS:
+            if len(track_ids) >= minimum:
                 actions.append(PublishAction(mix.ref, OP_INITIAL, track_ids, mix.presentation))
         elif demand == DEMAND_REGENERATION and (state.due_at is None or state.due_at <= now):
-            if len(track_ids) >= MIX_MIN_ITEMS:
+            if len(track_ids) >= minimum:
                 actions.append(PublishAction(mix.ref, OP_REGENERATION, track_ids, mix.presentation))
         elif demand in (DEMAND_INITIAL, DEMAND_FILLING, DEMAND_REGENERATION) and track_ids:
+            # La radio `on_demand` ya tiene fila vacía: su primera pista visible llega con `minimum` pistas (m23c §4.5).
+            if is_on_demand(mix.ref) and state.filled == 0 and len(track_ids) < minimum:
+                continue
             actions.append(PublishAction(mix.ref, OP_APPEND, track_ids))
     return tuple(actions)
+
+
+def radios_to_close(
+    planned: Sequence[PlannedMix],
+    tracks_by_mix: Mapping[MixRef, tuple[uuid.UUID, ...]],
+    progress: Mapping[MixRef, MixProgress],
+) -> tuple[MixRef, ...]:
+    """Radios `on_demand` sin ninguna pista publicada y sin material para publicar (m23c §4.5, «sin grafo»).
+
+    Se llama cuando el turno deja el usuario sin demanda: tras sus turnos la fila queda con 0 ítems e `is_filling = false`.
+    """
+    return tuple(
+        mix.ref
+        for mix in planned
+        if is_unbuilt_radio(mix.ref, progress) and len(tracks_by_mix.get(mix.ref, ())) < min_items(mix.ref)
+    )
 
 
 def next_to_resolve(
@@ -262,6 +293,11 @@ def decide_turn_end(
         return state is not None and is_settled(state, demand, now)
 
     def is_done(mix: PlannedMix) -> bool:
+        if is_on_demand(mix.ref):
+            return is_settled_published(mix) or radio_is_done(
+                count=count(mix), min_items=min_items(mix.ref), target=target_items(mix.ref),
+                fully_decided=fully_decided(mix), cycle_turns_after=cycle_after,
+            )
         if count(mix) >= MIX_TARGET_ITEMS or regenerating_expired or is_settled_published(mix):
             return True
         if needs_fill(mix):
@@ -274,7 +310,7 @@ def decide_turn_end(
         return fill_decided(mix) or filled_up
 
     def is_publishable(mix: PlannedMix) -> bool:
-        return is_published(mix) or count(mix) >= MIX_MIN_ITEMS
+        return is_published(mix) or count(mix) >= min_items(mix.ref)
 
     outcome = _outcome(published, stop, awaiting)
     all_done = all(is_done(mix) for mix in planned)
@@ -325,7 +361,7 @@ def _is_awaiting_duration(
     pending = [
         key
         for mix in planned
-        if len(tracks_by_mix.get(mix.ref, ())) < MIX_TARGET_ITEMS
+        if len(tracks_by_mix.get(mix.ref, ())) < target_items(mix.ref)
         and not (mix.ref in progress and is_settled(progress[mix.ref], demand, now))
         for key in (*mix.candidates, *mix.fill_candidates)
         if key not in decided

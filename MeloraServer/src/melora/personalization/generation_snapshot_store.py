@@ -33,9 +33,11 @@ from melora.personalization.batch_plan import DISCOVERY, MixRef, seeded_ref
 from melora.personalization.deep_cuts import TopTrack
 from melora.personalization.discovery import discovery_excluded_artists, discovery_pool
 from melora.personalization.genre_mix import select_genre_tags
-from melora.personalization.profile import Profile, TrackKey
+from melora.personalization.mix_models import RadioEntryKind
+from melora.personalization.profile import Profile, Seed, TrackKey
 from melora.personalization.profile_store import read_artist_signals
 from melora.personalization.radio_mix import radio_seed_state, recent_artist_plays
+from melora.personalization.radio_on_demand import RADIO_ON_DEMAND_FRESH_FOR, OnDemandRadio
 from melora.personalization.scoring import SimilarGraph
 from melora.personalization.tag_fill import ArtistTag, TagTrack
 from melora.personalization.turn_queue import MixProgress
@@ -77,9 +79,22 @@ _SELECT_TAG_TRACKS = text(
     "SELECT tag_key, artist_key, title_key, artist_name, title, rank FROM lastfm_tag_top_track "
     "WHERE tag_key = ANY(CAST(:keys AS text[])) ORDER BY tag_key, rank"
 )
+# La radio `on_demand` no vence sola (m23c §4.5): sólo está vencida si la pidieron de nuevo estando vieja.
 _SELECT_MIXES = text(
-    "SELECT id, kind, slot, origin, seed_key, current_generation, is_filling, next_due_at "
+    "SELECT id, kind, slot, origin, seed_key, current_generation, is_filling, "
+    "CASE WHEN origin <> 'on_demand' THEN next_due_at "
+    "WHEN last_requested_at >= generated_at + make_interval(secs => CAST(:fresh_seconds AS double precision)) "
+    "THEN generated_at ELSE now() + interval '100 years' END AS next_due_at "
     "FROM mix WHERE user_id = :user_id"
+)
+_SELECT_ON_DEMAND = text(
+    "SELECT kind, slot, origin, seed_key, seed_name, entry_kind, entry_ref FROM mix "
+    "WHERE user_id = :user_id AND origin = 'on_demand' ORDER BY last_requested_at DESC, id"
+)
+# La pista de entrada de la radio: ya está en catálogo, y es la primera de la radio sin gastar resolución.
+_SELECT_ENTRY_TRACK = text(
+    "SELECT artist.name_normalized AS artist_key, track.title_normalized AS title_key FROM track "
+    "JOIN artist ON artist.id = track.primary_artist_id WHERE track.id = :track_id"
 )
 # Las dos últimas generaciones de cada mix del usuario, ya como clave de pista (convención de R2).
 _SELECT_MIX_TRACKS = text(
@@ -124,6 +139,8 @@ class GenerationSnapshot:
     #: Semilla de la radio sugerida vigente (se conserva hasta vencer) y la de la vencida (no se repite).
     held_radio_seed: str | None = None
     previous_radio_seed: str | None = None
+    #: Radios `on_demand` del usuario (m23c §4.5): la tanda las compone aunque su artista no sea semilla del perfil.
+    on_demand_radios: tuple[OnDemandRadio, ...] = ()
 
 
 class PostgresGenerationSnapshotStore:
@@ -136,7 +153,12 @@ class PostgresGenerationSnapshotStore:
         now = now or datetime.now(UTC)
         async with self._engine.connect() as connection:
             seed_keys = [seed.artist_key for seed in profile.seeds]
-            similar = await _read_similar(connection, seed_keys)
+            on_demand = await _read_on_demand_radios(connection, user_id, profile)
+            radio_keys = [radio.seed.artist_key for radio in on_demand]
+            similar = await _read_similar(connection, [*seed_keys, *radio_keys])
+            radio_material_keys = {
+                *radio_keys, *(key for radio_key in radio_keys for key in similar.get(radio_key, {}))
+            }
 
             signals = await read_artist_signals(connection, user_id, use_listening_history=use_listening_history)
             excluded = discovery_excluded_artists(
@@ -150,7 +172,7 @@ class PostgresGenerationSnapshotStore:
             )
             pool = discovery_pool(profile, similar, excluded)
             pool_keys = [artist.artist_key for artist in pool]
-            top_tracks = await _read_top_tracks(connection, sorted({*seed_keys, *pool_keys}))
+            top_tracks = await _read_top_tracks(connection, sorted({*seed_keys, *pool_keys, *radio_material_keys}))
             pool_names = await _read_pool_names(connection, pool_keys)
 
             artist_names = await _read_artist_names(connection, sorted(top_tracks))
@@ -186,7 +208,25 @@ class PostgresGenerationSnapshotStore:
             ),
             held_radio_seed=held_radio_seed,
             previous_radio_seed=previous_radio_seed,
+            on_demand_radios=on_demand,
         )
+
+
+async def _read_on_demand_radios(
+    connection: AsyncConnection, user_id: UUID, profile: Profile
+) -> tuple[OnDemandRadio, ...]:
+    """Las radios `on_demand` con su semilla y su pista de entrada. Un álbum no aporta pista (el worker no lee `album_track`)."""
+    weights = {seed.artist_key: seed.weight for seed in profile.seeds}
+    radios: list[OnDemandRadio] = []
+    for row in (await connection.execute(_SELECT_ON_DEMAND, {"user_id": user_id})).mappings():
+        entry_key: TrackKey | None = None
+        if row["entry_kind"] == RadioEntryKind.TRACK.value and row["entry_ref"] is not None:
+            entry = (await connection.execute(_SELECT_ENTRY_TRACK, {"track_id": row["entry_ref"]})).mappings().first()
+            if entry is not None:
+                entry_key = (entry["artist_key"], entry["title_key"])
+        seed = Seed(row["seed_key"], row["seed_name"], weights.get(row["seed_key"], 1), can_expand=True)
+        radios.append(OnDemandRadio(seeded_ref(row["kind"], row["origin"], row["seed_key"]), seed, entry_key))
+    return tuple(radios)
 
 
 async def _read_artist_tags(connection: AsyncConnection, artist_keys: list[str]) -> dict[str, tuple[ArtistTag, ...]]:
@@ -282,5 +322,9 @@ async def _read_progress(connection: AsyncConnection, user_id: UUID) -> dict[Mix
             due_at=row["next_due_at"],
             full=not row["is_filling"],
         )
-        for row in (await connection.execute(_SELECT_MIXES, params)).mappings()
+        for row in (
+            await connection.execute(
+                _SELECT_MIXES, {**params, "fresh_seconds": RADIO_ON_DEMAND_FRESH_FOR.total_seconds()}
+            )
+        ).mappings()
     }

@@ -26,7 +26,7 @@ import asyncio
 import logging
 import uuid
 from collections.abc import Awaitable, Callable, Collection, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from typing import Protocol
 
@@ -46,6 +46,7 @@ from melora.personalization.profile import Profile, Seed, TrackKey
 from melora.personalization.quick_picks import select_quick_picks
 from melora.personalization.tag_fill_plan import add_tag_fill
 from melora.personalization.turn_logic import (
+    OP_APPEND,
     OP_INITIAL,
     MIX_RETRY_AFTER,
     OP_REGENERATION,
@@ -58,9 +59,11 @@ from melora.personalization.turn_logic import (
     decide_turn_end,
     next_to_resolve,
     publish_actions,
+    radios_to_close,
     should_stop,
     track_id_of,
 )
+from melora.personalization.radio_on_demand import RADIO_ON_DEMAND_IDLE_TTL, effective_demand, is_on_demand
 from melora.personalization.turn_queue import candidate_queue
 from melora.personalization.ytm_budget_store import YTM_BACKGROUND_MIN_INTERVAL_SECONDS
 
@@ -111,6 +114,8 @@ class TurnInputs:
     decided: set[TrackKey]
     queue: tuple[tuple[MixRef, TrackKey], ...]
     seeds: tuple[Seed, ...] = ()
+    #: La demanda con la que se juega el turno: la guardada, o `filling` si una radio `on_demand` espera con `none`.
+    demand: str = DEMAND_NONE
 
 
 async def load_snapshot(user_id: uuid.UUID, *, profile_store, snapshot_store) -> tuple[Profile, GenerationSnapshot]:
@@ -142,6 +147,7 @@ def plan_for(
         radio_recent_plays=snapshot.radio_recent_plays,
         held_radio_seed=snapshot.held_radio_seed,
         previous_radio_seed=snapshot.previous_radio_seed,
+        on_demand_radios=snapshot.on_demand_radios,
     )
 
 
@@ -239,8 +245,12 @@ async def prepare_turn(
     unnamed = {key for key in keys if key not in names}
     decided: set[TrackKey] = {*memory, *catalog, *unnamed}
     decided.update(key for key, duration in durations.items() if isinstance(duration, NoDuration))
-    queue = candidate_queue(planned, snapshot.progress, decided, durations, demand=demand, now=now)
-    return TurnInputs(snapshot, planned, keys, memory, catalog, durations, names, unnamed, decided, queue, profile.seeds)
+    turn_demand = demand if demand is None else effective_demand(demand, snapshot.progress)
+    queue = candidate_queue(planned, snapshot.progress, decided, durations, demand=turn_demand, now=now)
+    return TurnInputs(
+        snapshot, planned, keys, memory, catalog, durations, names, unnamed, decided, queue, profile.seeds,
+        turn_demand or DEMAND_NONE,
+    )
 
 
 class GenerationTurnRunner:
@@ -324,17 +334,30 @@ class GenerationTurnRunner:
         snapshot, planned, keys = inputs.snapshot, inputs.planned, inputs.keys
         memory, catalog, durations = inputs.memory, inputs.catalog, inputs.durations
         decided, unnamed = inputs.decided, inputs.unnamed
+        demand = inputs.demand
+
+        # La radio `on_demand` publica antes de resolver nada, con lo ya materializado (m23c §4.5, «arranque inmediato»).
+        early_refs, early_link_held, early_published = await self._publish_materialized_radios(guard, inputs)
+        if not early_link_held:
+            logger.warning("generation turn aborted: link changed user=%s", user_id)
+            return TurnEnd(OUTCOME_NO_CANDIDATES, False, demand, state.needs_tag_fill, None, ())
 
         deadline = self._clock() + TURN_TIME_BUDGET
         resolved, stop = await self._resolve_queue(inputs.queue, durations, decided, inputs.names, deadline)
 
         tracks_by_mix = assemble_mix_tracks(planned, memory, catalog, resolved)
         now = self._clock()
-        actions = publish_actions(planned, tracks_by_mix, snapshot.progress, state.demand, now)
+        actions = publish_actions(planned, tracks_by_mix, snapshot.progress, demand, now)
+        # Una radio ya regenerada en el arranque no vuelve a abrir otra generación: se llena por el final.
+        actions = tuple(
+            replace(action, op=OP_APPEND) if action.ref in early_refs and action.op == OP_REGENERATION else action
+            for action in actions
+        )
         link_held, published_daily, published_any = await self._publish(guard, actions)
+        published_any = published_any or early_published
         if not link_held:
             logger.warning("generation turn aborted: link changed user=%s", user_id)
-            return TurnEnd(OUTCOME_NO_CANDIDATES, False, state.demand, state.needs_tag_fill, None, ())
+            return TurnEnd(OUTCOME_NO_CANDIDATES, False, demand, state.needs_tag_fill, None, ())
         if published_daily:
             await self._renew_recommendations(guard, inputs, resolved, actions)
         end = decide_turn_end(
@@ -343,7 +366,7 @@ class GenerationTurnRunner:
             snapshot.progress,
             durations,
             decided,
-            state.demand,
+            demand,
             now,
             resolved_this_turn=len(resolved),
             stop=stop,
@@ -356,7 +379,12 @@ class GenerationTurnRunner:
             # Mismo criterio de confianza que los Daily: sólo si la tanda dejó algo publicable (m23c §4.1).
             kept_seeds = [(mix.ref[0], seed[1]) for mix in planned if (seed := seed_of(mix.ref)) is not None]
             await self._publisher.remove_departed_seeded(guard, kept_seeds)
-        if state.demand == DEMAND_REGENERATION and end.demand_after == DEMAND_NONE:
+        if end.demand_after == DEMAND_NONE:
+            for ref in radios_to_close(planned, tracks_by_mix, snapshot.progress):
+                await self._publisher.close_unbuilt_radio(guard, ref)
+            if any(is_on_demand(ref) for ref in snapshot.progress):
+                await self._publisher.remove_idle_radios(guard, RADIO_ON_DEMAND_IDLE_TTL)
+        if demand == DEMAND_REGENERATION and end.demand_after == DEMAND_NONE:
             # La regeneracion se agoto: lo que sigue vencido no llego a `MIX_MIN_ITEMS`. Sin aplazarlo se promueve
             # de nuevo al instante. Va en el publicador (ya tiene la guarda del vinculo y el acceso a `mix`).
             await self._publisher.defer_overdue_regenerations(guard, MIX_RETRY_AFTER)
@@ -365,6 +393,22 @@ class GenerationTurnRunner:
             user_id, len(planned), len(keys), len(unnamed), len(resolved), end.outcome,
         )
         return end
+
+    async def _publish_materialized_radios(
+        self, guard: LinkGuard, inputs: TurnInputs
+    ) -> tuple[frozenset[MixRef], bool, bool]:
+        """Publica las radios `on_demand` con lo que ya hay, sin red ni reserva: `(refs, guarda_vigente, publicó)`.
+
+        Es lo que tiene `track_id` por memoria `resolved` o por catálogo (la pista de entrada, las del artista y sus
+        similares ya en catálogo). Con 5 o más sale al instante; con menos no se escribe nada.
+        """
+        radios = [mix for mix in inputs.planned if is_on_demand(mix.ref)]
+        if not radios:
+            return frozenset(), True, False
+        tracks = assemble_mix_tracks(radios, inputs.memory, inputs.catalog, {})
+        actions = publish_actions(radios, tracks, inputs.snapshot.progress, inputs.demand, self._clock())
+        link_held, _, published = await self._publish(guard, actions)
+        return frozenset(action.ref for action in actions), link_held, published
 
     async def _resolve_queue(
         self,

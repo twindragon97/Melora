@@ -31,7 +31,7 @@ from melora.personalization.assembly import (
 )
 from melora.personalization.batch_plan import DAILY, DEEP_CUTS, DISCOVERY, MixRef, seed_of
 from melora.personalization.mix_models import MixKind, MixOrigin, MixPresentation
-from melora.personalization.turn_queue import MIX_MIN_ITEMS, MIX_TARGET_ITEMS
+from melora.personalization.turn_queue import MIX_MIN_ITEMS, MIX_TARGET_ITEMS, min_items, target_items
 
 # [SUPOSICIÓN] ADR-0014 §8: cada cuánto se regenera cada tipo.
 DAILY_REGENERATION_INTERVAL = timedelta(hours=24)
@@ -115,7 +115,16 @@ _SWITCH_GENERATION = text(
 _DELETE_OLD_GENERATIONS = text("DELETE FROM mix_item WHERE mix_id = :mix_id AND generation < :oldest_kept")
 _DEFER_OVERDUE = text(
     "UPDATE mix SET next_due_at = now() + make_interval(secs => CAST(:delay_seconds AS double precision)) "
-    "WHERE user_id = :user_id AND next_due_at <= now()"
+    "WHERE user_id = :user_id AND origin = 'system' AND next_due_at <= now()"
+)
+# Una radio `on_demand` sin ninguna pista en la generación vigente: el worker no encontró material (m23c §4.5).
+_CLOSE_UNBUILT_RADIO = text(
+    "UPDATE mix SET is_filling = false WHERE user_id = :user_id AND id = :mix_id AND origin = 'on_demand' "
+    "AND is_filling AND NOT EXISTS (SELECT 1 FROM mix_item WHERE mix_id = mix.id AND generation = mix.current_generation)"
+)
+_DELETE_IDLE_RADIOS = text(
+    "DELETE FROM mix WHERE user_id = :user_id AND origin = 'on_demand' "
+    "AND last_requested_at < now() - make_interval(secs => CAST(:ttl_seconds AS double precision)) RETURNING id"
 )
 _DELETE_SURPLUS_DAILY = text(
     "DELETE FROM mix WHERE user_id = :user_id AND kind = 'daily' AND NOT (slot = ANY(CAST(:keep AS integer[]))) "
@@ -282,14 +291,13 @@ class PostgresMixPublisherStore:
             # Cada turno replanifica y reenvía la lista entera: sin contar lo ya publicado, las pistas de un
             # artista que entran en turnos distintos se suman por encima de su tope.
             fresh = apply_artist_cap(candidates, present, artist_of, _MAX_TRACKS_PER_ARTIST[ref[0]])
-            fresh = fresh[: max(MIX_TARGET_ITEMS - len(present), 0)]
+            target = target_items(ref)
+            fresh = fresh[: max(target - len(present), 0)]
             if not fresh:
                 return PublishResult(False, mix_id, len(present))
             await self._insert_items(connection, mix_id, generation, len(present), fresh)
             total = len(present) + len(fresh)
-            await connection.execute(
-                _SET_FILLING, {"mix_id": mix_id, "is_filling": total < MIX_TARGET_ITEMS}
-            )
+            await connection.execute(_SET_FILLING, {"mix_id": mix_id, "is_filling": total < target})
             await self._announce(connection, guard)
             return PublishResult(True, mix_id, total)
 
@@ -307,7 +315,8 @@ class PostgresMixPublisherStore:
         Reescribe también `title` y `display_order` (y `seed_name`, que puede haber cambiado de grafía).
         """
         shown = _resolve_presentation(ref, presentation)
-        tracks = _distinct_in_order(track_ids)[:MIX_TARGET_ITEMS]
+        target = target_items(ref)
+        tracks = _distinct_in_order(track_ids)[:target]
         async with self._engine.begin() as connection:
             if not await self._link_holds(connection, guard):
                 return _LINK_LOST
@@ -315,7 +324,7 @@ class PostgresMixPublisherStore:
             if existing is None:
                 return _NOT_PUBLISHED
             mix_id, generation = existing
-            if len(tracks) < MIX_MIN_ITEMS:
+            if len(tracks) < min_items(ref):
                 return PublishResult(False, mix_id, await self._count(connection, mix_id, generation))
             new_generation = generation + 1
             await self._insert_items(connection, mix_id, new_generation, 0, tracks)
@@ -324,7 +333,7 @@ class PostgresMixPublisherStore:
                 {
                     "mix_id": mix_id,
                     "generation": new_generation,
-                    "is_filling": len(tracks) < MIX_TARGET_ITEMS,
+                    "is_filling": len(tracks) < target,
                     "due_seconds": _due_seconds(ref[0], jitter_fraction),
                     "title": shown.title,
                     "display_order": shown.display_order,
@@ -369,6 +378,38 @@ class PostgresMixPublisherStore:
                     "kinds": [kind for kind, _ in pairs],
                     "seed_keys": [seed_key for _, seed_key in pairs],
                 },
+            )
+            removed = tuple(rows.scalars().all())
+            if removed:
+                await self._announce(connection, guard)
+            return removed
+
+    async def close_unbuilt_radio(self, guard: LinkGuard, ref: MixRef) -> bool:
+        """Deja la radio `on_demand` sin pistas con `is_filling = false` («Not enough music») y avisa al cliente."""
+        seed = seed_of(ref)
+        if seed is None or seed[0] != MixOrigin.ON_DEMAND.value:
+            raise ValueError("sólo se cierra una radio on_demand")
+        async with self._engine.begin() as connection:
+            if not await self._link_holds(connection, guard):
+                return False
+            existing = await self._lock_mix(connection, guard, ref)
+            if existing is None:
+                return False
+            result = await connection.execute(
+                _CLOSE_UNBUILT_RADIO, {"user_id": guard.user_id, "mix_id": existing[0]}
+            )
+            if result.rowcount == 0:
+                return False
+            await self._announce(connection, guard)
+            return True
+
+    async def remove_idle_radios(self, guard: LinkGuard, idle_ttl: timedelta) -> tuple[uuid.UUID, ...]:
+        """Borra las radios `on_demand` sin pedirse desde hace `idle_ttl` (m23c §4.5)."""
+        async with self._engine.begin() as connection:
+            if not await self._link_holds(connection, guard):
+                return ()
+            rows = await connection.execute(
+                _DELETE_IDLE_RADIOS, {"user_id": guard.user_id, "ttl_seconds": idle_ttl.total_seconds()}
             )
             removed = tuple(rows.scalars().all())
             if removed:

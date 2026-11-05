@@ -31,14 +31,23 @@ DEMAND_INITIAL = "initial"
 DEMAND_FILLING = "filling"
 DEMAND_REGENERATION = "regeneration"
 
+# Una radio `on_demand` que se llena y aún no tiene pistas (m23c §4.5). Pone al usuario el primero (el usuario con una
+# radio sin publicar va primero) y lo hace elegible aunque su demanda sea `none`: `radio_request` y un turno en marcha
+# pueden pisarse la demanda (`record_turn` escribe sin comprobar), y la radio no debe quedarse en «Building».
+_UNBUILT_RADIO_SQL = (
+    "EXISTS (SELECT 1 FROM mix r WHERE r.user_id = s.user_id AND r.origin = 'on_demand' AND r.is_filling "
+    "AND NOT EXISTS (SELECT 1 FROM mix_item i WHERE i.mix_id = r.id AND i.generation = r.current_generation))"
+)
+
 # `FOR UPDATE ... SKIP LOCKED` evita que dos workers elijan a la vez al mismo usuario. Al soltarse el cerrojo en el
 # commit, el `UPDATE not_before` es lo que impide que otro lo reclame de inmediato.
 _CLAIM_NEXT = text(
     "WITH candidate AS ("
     " SELECT s.user_id, l.lastfm_username_key FROM mix_generation_state s"
     " JOIN lastfm_link l ON l.user_id = s.user_id AND l.status = 'linked'"
-    " WHERE s.demand <> 'none' AND s.not_before <= now()"
-    " ORDER BY EXISTS (SELECT 1 FROM mix m WHERE m.user_id = s.user_id), s.last_turn_at ASC NULLS FIRST"
+    " WHERE (s.demand <> 'none' OR " + _UNBUILT_RADIO_SQL + ") AND s.not_before <= now()"
+    " ORDER BY NOT " + _UNBUILT_RADIO_SQL + ","
+    " EXISTS (SELECT 1 FROM mix m WHERE m.user_id = s.user_id), s.last_turn_at ASC NULLS FIRST"
     " LIMIT 1 FOR UPDATE OF s SKIP LOCKED) "
     "UPDATE mix_generation_state s SET not_before = now() + make_interval(secs => CAST(:lease_seconds AS double precision)) "
     "FROM candidate c WHERE s.user_id = c.user_id RETURNING c.user_id, c.lastfm_username_key"
@@ -74,7 +83,7 @@ _RECORD_TURN = text(
 _PROMOTE_DUE = text(
     "UPDATE mix_generation_state SET demand = 'regeneration', not_before = now() WHERE user_id IN ("
     " SELECT s.user_id FROM mix_generation_state s WHERE s.demand = 'none'"
-    " AND EXISTS (SELECT 1 FROM mix m WHERE m.user_id = s.user_id AND m.next_due_at <= now())"
+    " AND EXISTS (SELECT 1 FROM mix m WHERE m.user_id = s.user_id AND m.origin = 'system' AND m.next_due_at <= now())"
     " ORDER BY s.user_id LIMIT :batch FOR UPDATE OF s SKIP LOCKED)"
 )
 

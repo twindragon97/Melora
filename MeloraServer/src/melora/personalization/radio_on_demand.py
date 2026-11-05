@@ -1,0 +1,99 @@
+"""Lógica pura de la radio bajo demanda en el worker (M23c S11, spec m23c-mixes §4.5 y §4.7).
+
+Sin base, sin red y sin reloj. La fila la crea `radio_request` (S10); aquí sólo se decide qué pistas propone el worker,
+cuándo se publica y cuándo se da por perdida.
+
+- Publica a `RADIO_ON_DEMAND_MIN_PUBLISH` (5) pistas y sigue llenando hasta `RADIO_ON_DEMAND_TARGET` (50).
+- La radio empieza por la pista de entrada (posición 1), que ya está en catálogo y no gasta resolución.
+- Sin grafo tras `RADIO_ON_DEMAND_GIVE_UP_TURNS` turnos, la fila se queda con 0 ítems e `is_filling = false`.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Collection, Mapping, Sequence
+from dataclasses import dataclass
+from datetime import timedelta
+from typing import TYPE_CHECKING
+
+from melora.personalization.mix_models import MixKind, MixOrigin
+from melora.personalization.profile import Profile, Seed, TrackKey
+from melora.personalization.radio_mix import TopTracks, select_radio_mix
+from melora.personalization.scoring import SimilarGraph
+
+if TYPE_CHECKING:
+    from melora.personalization.turn_queue import MixProgress
+
+RADIO_ON_DEMAND_MIN_PUBLISH = 5
+RADIO_ON_DEMAND_TARGET = 50
+#: Candidatos por encima del objetivo: no todos resolverán.
+RADIO_ON_DEMAND_CANDIDATE_MARGIN = 10
+RADIO_ON_DEMAND_IDLE_TTL = timedelta(days=30)
+#: Turnos del ciclo tras los que una radio sin material suficiente se da por perdida.
+RADIO_ON_DEMAND_GIVE_UP_TURNS = 4
+#: Pasadas 24 h desde que se generó, pedirla otra vez la regenera (misma ventana que `radio_request`).
+RADIO_ON_DEMAND_FRESH_FOR = timedelta(hours=24)
+
+
+@dataclass(frozen=True, slots=True)
+class OnDemandRadio:
+    ref: tuple[str, int, str, str]
+    seed: Seed
+    #: Pista de entrada (primera de la radio) si se entró desde una pista o un álbum.
+    entry_key: TrackKey | None = None
+
+
+def is_on_demand(ref: Sequence[object]) -> bool:
+    return len(ref) == 4 and ref[0] == MixKind.RADIO.value and ref[2] == MixOrigin.ON_DEMAND.value
+
+
+def select_on_demand_radio(
+    profile: Profile,
+    radio: OnDemandRadio,
+    similar: SimilarGraph,
+    top_tracks: TopTracks,
+    *,
+    excluded: Collection[TrackKey] = frozenset(),
+) -> tuple[TrackKey, ...]:
+    """Las pistas candidatas de la radio, en orden y con la de entrada la primera.
+
+    Sin `recent_tracks` ni solape: la radio la pide el usuario (§4.6) y reenviar la lista entera cada turno es lo
+    que permite al publicador añadir sólo lo que falta.
+    """
+    tracks = select_radio_mix(
+        profile, radio.seed, similar, top_tracks,
+        excluded=excluded, target=RADIO_ON_DEMAND_TARGET + RADIO_ON_DEMAND_CANDIDATE_MARGIN,
+    )
+    if radio.entry_key is None:
+        return tracks
+    return (radio.entry_key, *(track for track in tracks if track != radio.entry_key))
+
+
+def is_unbuilt_radio(ref: Sequence[object], progress: Mapping[object, MixProgress]) -> bool:
+    """Una radio `on_demand` que existe, se está llenando y aún no tiene ninguna pista (el cliente pinta «Building»)."""
+    state = progress.get(tuple(ref))
+    return is_on_demand(ref) and state is not None and not state.full and state.filled == 0
+
+
+def has_unbuilt_radio(progress: Mapping[tuple[object, ...], MixProgress]) -> bool:
+    return any(is_unbuilt_radio(ref, progress) for ref in progress)
+
+
+def effective_demand(demand: str, progress: Mapping[tuple[object, ...], MixProgress]) -> str:
+    """`filling` si el usuario tiene una radio sin construir aunque su demanda sea `none`.
+
+    Cubre la carrera de S10: un turno que calculó `none` antes de existir la fila de la radio pisa su demanda.
+    """
+    if demand == "none" and has_unbuilt_radio(progress):
+        return "filling"
+    return demand
+
+
+def radio_is_done(
+    *, count: int, min_items: int, target: int, fully_decided: bool, cycle_turns_after: int
+) -> bool:
+    """La radio ya no necesita más turnos: llena, con lo que hay decidido o sin material tras sus turnos."""
+    if count >= target:
+        return True
+    if fully_decided and count >= min_items:
+        return True
+    return cycle_turns_after >= RADIO_ON_DEMAND_GIVE_UP_TURNS
