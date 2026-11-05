@@ -134,11 +134,14 @@ async def test_elegir_inexistente_404_sin_version() -> None:
 
 async def test_elegir_con_base_caida_al_leer_la_version_503() -> None:
     service = _FakeService(version_error=DatabaseUnavailableError("down"))
-    async with _client(service) as client:
+    follow_up = _FakeFollowUp()
+    async with _client(service, follow_up) as client:
         response = await client.post(
             f"/api/v1/resolutions/{_RESOLUTION_ID}/choice", json={"video_id": "dQw4w9WgXcQ"}
         )
     assert response.status_code == 503
+    # El seguimiento va antes de la lectura de versión: la elección ya está hecha aunque la lectura falle.
+    assert follow_up.calls == [(_USER_ID, _RESOLUTION_ID, ChoiceOutcome.CONFIRMED)]
 
 
 async def test_elegir_con_exito_llama_al_seguimiento_de_loved() -> None:
