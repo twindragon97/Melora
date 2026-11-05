@@ -425,3 +425,15 @@ nunca registrada; relectura con `JOIN app_user`/`lastfm_link`; `{state}` sólo a
 `paused_by_you` (código de M15, ajeno a M22b). Repetido solo: 10/10. Sacado como tarea aparte. La 0050 con
 `search_path` corregido y toda la purga pasan en la batería. Lo posterior (S9, S10, S7-5, limpieza) va en la batería
 final antes del APROBADO.
+
+### Correcciones R103-R111 (`1021b623..54dc0926`): re-revisión FAIL por R112; re-auditoría PASS (2026-11-05)
+
+A43 cerrada (cabecera repetida y valores enormes; el botón nunca queda en «Syncing…»). Sin mezcla entre usuarios.
+
+| # | Sev. | Hallazgo | Decisión |
+|---|---|---|---|
+| R112 / A46 | **alta** | `refreshInPlace` no sube la generación: si termina durante un `reload()` de varias páginas, las siguientes páginas del `reload` se añaden sobre la lista completa ⇒ filas duplicadas. Pasa al reconectar con Liked abierta | **Corregir**: la relectura silenciosa no aplica si `isLoading` (al empezar y antes de escribir) y se repite al terminar el `reload` para no perder el aviso; prueba de la carrera, con mutación en rojo |
+| R113 | media | Un resultado de descarga aplicado durante la relectura se pierde al sustituir la lista | **Corregir**: contador en `applyDownloadResult`; si cambió, reaplicar sobre la lista nueva; prueba |
+| R114 | baja | La relectura correcta deja un `error` viejo | **Corregir**: `error: null` |
+| R115 | baja | `on Object { result = null; }` traga la excepción | **Corregir**: reportarla (`FlutterError.reportError`) manteniendo la marca |
+| A47 | info | Sin logs ni credenciales nuevas | Nada |
