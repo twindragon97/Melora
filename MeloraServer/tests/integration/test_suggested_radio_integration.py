@@ -178,10 +178,10 @@ async def test_al_vencer_la_siguiente_radio_es_otra_semilla_en_fila_nueva_y_la_v
     (first,) = await _system_radios(e, guard)
     assert first["seed_key"] == e.key("Seed3")
 
-    # Una radio aún en llenado se considera vigente siempre (radio_seed_state) y con este grafo pequeño no llega a las
-    # 25 pistas: se deja llena y vencida a mano.
+    # Caso real: con este grafo pequeño la radio se queda a medias (is_filling sigue verdadero) y solo se vence a mano.
+    # Una radio a medias pero vencida debe rotar igual (radio_seed_state mira solo next_due_at).
     await e.x(
-        "UPDATE mix SET is_filling = false, next_due_at = now() - interval '1 minute' "
+        "UPDATE mix SET next_due_at = now() - interval '1 minute' "
         "WHERE user_id = :u AND kind = 'radio' AND origin = 'system'",
         u=guard.user_id,
     )

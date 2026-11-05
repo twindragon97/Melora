@@ -62,15 +62,16 @@ def radio_seed_state(
 ) -> tuple[str | None, str | None]:
     """`(held, previous)`: la semilla de la radio sugerida vigente y la de la que ya venció.
 
-    Una radio `system` vigente (sin vencer o aún llenándose) conserva su semilla; la vencida es la que se va a
-    sustituir y por eso no debe repetirse.
+    Una radio `system` vigente (sin vencer) conserva su semilla, se esté llenando o no; la vencida es la que se va a
+    sustituir y por eso no debe repetirse. Que siga llenándose no la mantiene viva: con un grafo pequeño puede no
+    llegar nunca al objetivo y entonces nunca rotaría (§4.4).
     """
     held: str | None = None
     previous: str | None = None
     for ref, state in progress.items():
         if len(ref) != 4 or ref[0] != MixKind.RADIO.value or ref[2] != MixOrigin.SYSTEM.value:
             continue
-        is_current = not state.full or (state.due_at is not None and state.due_at > now)
+        is_current = state.due_at is not None and state.due_at > now
         if is_current:
             held = str(ref[3])
         else:

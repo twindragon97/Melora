@@ -117,9 +117,15 @@ def test_radio_seed_state_separates_the_current_radio_from_the_expired_one():
     assert radio_seed_state(progress, NOW) == ("live", "old")
 
 
-def test_a_radio_still_filling_counts_as_current_even_without_due_date():
-    progress = {seeded_ref(RADIO, SYSTEM, "new"): MixProgress(True, 4, None, full=False)}
+def test_a_radio_still_filling_is_current_while_it_has_not_expired():
+    progress = {seeded_ref(RADIO, SYSTEM, "new"): MixProgress(True, 4, NOW + timedelta(hours=3), full=False)}
     assert radio_seed_state(progress, NOW) == ("new", None)
+
+
+def test_a_radio_still_filling_but_expired_is_the_previous_one_not_the_held_one():
+    # Una radio que no llega al objetivo no puede quedarse con su semilla para siempre (§4.4: rota cada 24 h).
+    progress = {seeded_ref(RADIO, SYSTEM, "stuck"): MixProgress(True, 14, NOW - timedelta(minutes=1), full=False)}
+    assert radio_seed_state(progress, NOW) == (None, "stuck")
 
 
 # --- material (§4.4) ----------------------------------------------------------------------------
