@@ -448,6 +448,7 @@ abstract final class AppStrings {
 
   /// M20 C4 (m20 §4.4): marca bajo el título de una playlist importada.
   static const String playlistImportedFromSpotify = 'Imported from Spotify';
+  static String playlistSavedFromMix(String title) => 'Saved from $title';
   static const String playlistOriginLinkCopied = 'Spotify link copied';
   static String playlistPendingCount(int count) => '$count pending';
 

@@ -21,6 +21,7 @@ import 'package:go_router/go_router.dart';
 import '../../app/layout_resolver.dart';
 import '../../app/routing/routes.dart';
 import '../../app/theme/app_colors.dart';
+import '../../app/theme/app_typography.dart';
 import '../../app/theme/melora_shell.dart';
 import '../../data/api/bulk_downloads_repository.dart'
     show BulkSource, BulkSourceKind;
@@ -322,6 +323,10 @@ class _PlaylistScreenState extends ConsumerState<PlaylistScreen> {
       isSavedOrder: isSavedOrder,
     );
     final String? originLink = spotifyPlaylistLink(playlist.origin);
+    final String? rawMixTitle = playlist.savedFromMix?.title.trim();
+    final String? mixTitle = rawMixTitle == null || rawMixTitle.isEmpty
+        ? null
+        : rawMixTitle;
 
     final String? description = playlist.description;
     final String counts = <String>[
@@ -380,7 +385,8 @@ class _PlaylistScreenState extends ConsumerState<PlaylistScreen> {
                 newIndex: newIndex,
               ),
             ),
-      metaExtra: originLink == null && detail.activeImport == null
+      metaExtra:
+          originLink == null && mixTitle == null && detail.activeImport == null
           ? null
           : Column(
               mainAxisSize: MainAxisSize.min,
@@ -388,6 +394,7 @@ class _PlaylistScreenState extends ConsumerState<PlaylistScreen> {
               children: <Widget>[
                 if (originLink != null)
                   ImportedFromSpotifyMark(link: originLink),
+                if (mixTitle != null) _SavedFromMixNote(title: mixTitle),
                 if (detail.activeImport case final ActivePlaylistImport active)
                   PlaylistImportProgress(activeImport: active),
               ],
@@ -408,6 +415,27 @@ class _PlaylistScreenState extends ConsumerState<PlaylistScreen> {
         ),
       ],
       emptyMessage: AppStrings.playlistEmpty,
+    );
+  }
+}
+
+/// «Saved from» más el título del mix, bajo el título (m23c §6): nota discreta, sin enlace y
+/// sin atribución de Last.fm; la playlist es normal y editable.
+class _SavedFromMixNote extends StatelessWidget {
+  const _SavedFromMixNote({required this.title});
+
+  final String title;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Text(
+        AppStrings.playlistSavedFromMix(title),
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: AppTypography.caption.copyWith(color: AppColors.textSecondary),
+      ),
     );
   }
 }

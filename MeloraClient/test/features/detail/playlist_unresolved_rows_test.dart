@@ -118,11 +118,17 @@ UnresolvedPlaylistItem _gap(
 );
 
 class _ImportedRepository extends FakePlaylistsRepository {
-  _ImportedRepository(this.entries, this.gaps, {this.origin});
+  _ImportedRepository(
+    this.entries,
+    this.gaps, {
+    this.origin,
+    this.savedFromMix,
+  });
 
   final List<PlaylistEntry> entries;
   final List<UnresolvedPlaylistItem> gaps;
   final PlaylistOrigin? origin;
+  final SavedFromMix? savedFromMix;
   final List<(String, int)> moves = <(String, int)>[];
 
   @override
@@ -142,6 +148,7 @@ class _ImportedRepository extends FakePlaylistsRepository {
           revision: 3,
           unresolvedCount: gaps.length,
           origin: origin,
+          savedFromMix: savedFromMix,
         ),
         totalDurationMs: entries.length * 180000,
         items: entries,
@@ -237,6 +244,7 @@ void main() {
     required List<PlaylistEntry> entries,
     required List<UnresolvedPlaylistItem> gaps,
     PlaylistOrigin? origin,
+    SavedFromMix? savedFromMix,
     bool realPick = false,
   }) async {
     tester.view.devicePixelRatio = 1;
@@ -245,7 +253,12 @@ void main() {
         : const Size(1440, 900);
     addTearDown(tester.view.reset);
     _RecordingPick.resolutionIds.clear();
-    repository = _ImportedRepository(entries, gaps, origin: origin);
+    repository = _ImportedRepository(
+      entries,
+      gaps,
+      origin: origin,
+      savedFromMix: savedFromMix,
+    );
 
     container = ProviderContainer(
       overrides: [
@@ -448,6 +461,38 @@ void main() {
         expect(copied, 'https://open.spotify.com/playlist/37i9dQZF1DX');
       });
 
+      testWidgets('con savedFromMix muestra «Saved from <mix>»', (
+        WidgetTester tester,
+      ) async {
+        await pumpScreen(
+          tester,
+          shell: shell,
+          entries: entries,
+          gaps: const <UnresolvedPlaylistItem>[],
+          savedFromMix: const SavedFromMix(
+            kind: 'discovery',
+            title: 'Discovery Mix · Nov 5',
+          ),
+        );
+
+        expect(find.text('Saved from Discovery Mix · Nov 5'), findsOneWidget);
+        expect(find.text(AppStrings.playlistImportedFromSpotify), findsNothing);
+      });
+
+      testWidgets('con título vacío no pinta la nota', (
+        WidgetTester tester,
+      ) async {
+        await pumpScreen(
+          tester,
+          shell: shell,
+          entries: entries,
+          gaps: const <UnresolvedPlaylistItem>[],
+          savedFromMix: const SavedFromMix(kind: 'discovery', title: '  '),
+        );
+
+        expect(find.textContaining('Saved from'), findsNothing);
+      });
+
       testWidgets('sin origen ni filas sin pista se ve como antes', (
         WidgetTester tester,
       ) async {
@@ -459,6 +504,7 @@ void main() {
         );
 
         expect(find.text(AppStrings.playlistImportedFromSpotify), findsNothing);
+        expect(find.textContaining('Saved from'), findsNothing);
         expect(find.textContaining('pending'), findsNothing);
         expect(find.textContaining('2 songs'), findsOneWidget);
         expect(find.text(AppStrings.unresolvedNotFound), findsNothing);
