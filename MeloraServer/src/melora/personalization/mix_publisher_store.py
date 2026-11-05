@@ -63,7 +63,8 @@ _INSERT_MIX = text(
     "now() + make_interval(secs => CAST(:due_seconds AS double precision))) "
     # `FOR UPDATE` no bloquea una fila que aún no existe: dos primeras publicaciones a la vez llegan aquí las dos.
     # La segunda espera a la primera y no inserta nada (S10i).
-    "ON CONFLICT (user_id, kind, slot) DO NOTHING RETURNING id"
+    # El predicado es el del único parcial de los no sembrados (0051): sin él Postgres no infiere el índice.
+    "ON CONFLICT (user_id, kind, slot) WHERE seed_key IS NULL DO NOTHING RETURNING id"
 )
 _COUNT_ITEMS = text("SELECT count(*) FROM mix_item WHERE mix_id = :mix_id AND generation = :generation")
 _EXISTING_TRACKS = text("SELECT track_id FROM mix_item WHERE mix_id = :mix_id AND generation = :generation")
