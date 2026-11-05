@@ -607,10 +607,10 @@ class _MixScreenState extends ConsumerState<MixScreen> {
       ],
       leadingSections: <Widget>[
         if (isBuilding && items.isNotEmpty)
-          const DetailEmptyBody(
+          DetailEmptyBody(
             message: AppStrings.radioBuilding,
             isBusy: true,
-            shell: MeloraShell.mobile,
+            shell: ref.watch(meloraShellProvider),
           ),
       ],
       emptyMessage: emptyMessage,

@@ -38,10 +38,11 @@ abstract final class Routes {
   static String artist(String id) => '/artist/$id';
 
   static const String playlistPattern = '/playlist/:id';
-  static String playlist(String id) => '/playlist/$id';
+  static String playlist(String id) =>
+      '/playlist/${Uri.encodeComponent(id)}';
 
   static const String mixPattern = '/mix/:id';
-  static String mix(String id) => '/mix/$id';
+  static String mix(String id) => '/mix/${Uri.encodeComponent(id)}';
 
   // M6 §6.1: el catálogo real vive fuera de `/artist/:id` y `/album/:id` a
   // propósito -- esas siguen sirviendo al mock hasta su propio milestone.
