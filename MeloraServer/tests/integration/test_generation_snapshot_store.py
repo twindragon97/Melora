@@ -67,6 +67,64 @@ async def load(e: E, guard, *, use_history: bool = True):
     )
 
 
+async def seed_album_radio(e: E, g, tracks: list[uuid.UUID], artist: uuid.UUID) -> uuid.UUID:
+    """Un álbum con `tracks` por posición y una radio `on_demand` pedida desde él. Devuelve el `album_id`."""
+    album_id = uuid.uuid4()
+    await e.x(
+        "INSERT INTO album (id, title, title_normalized, primary_artist_id, release_date, release_type, edition, "
+        "total_tracks, normalizer_version, created_at) VALUES (:id, 'Disco', 'disco', :a, NULL, 'album', 'standard', "
+        ":n, 1, now())",
+        id=album_id, a=artist, n=len(tracks),
+    )
+    for number, track_id in enumerate(tracks, start=1):
+        await e.x(
+            "INSERT INTO album_track (album_id, track_id, disc_no, track_no) VALUES (:al, :t, 1, :n)",
+            al=album_id, t=track_id, n=number,
+        )
+    await e.x(
+        "INSERT INTO mix (id, user_id, kind, slot, current_generation, generated_at, is_filling, next_due_at, "
+        "title, seed_kind, seed_key, seed_name, origin, entry_kind, entry_ref, last_requested_at) "
+        "VALUES (:i, :u, 'radio', 0, 1, now(), true, now() + interval '1 day', 'Radio', 'artist', :k, 'Band', "
+        "'on_demand', 'album', :ref, now())",
+        i=uuid.uuid4(), u=g.user_id, k=e.key("Band"), ref=album_id,
+    )
+    return album_id
+
+
+async def test_album_radio_entry_is_the_most_listened_track_of_the_album_by_this_user(e: E) -> None:
+    g, other = await e.user(), await e.user()
+    artist = await e.artist(e.name("Band"))
+    tracks = [await e.track(artist, f"Pista {n}") for n in range(1, 4)]
+    album_id = await seed_album_radio(e, g, tracks, artist)
+    try:
+        await e.listens(g, tracks[1], 2)
+        await e.listens(g, tracks[2], 1)
+        await e.listens(other, tracks[2], 9)  # las escuchas de otro usuario no cuentan
+
+        snapshot = await load(e, g)
+
+        assert [radio.entry_key for radio in snapshot.on_demand_radios] == [(e.key("Band"), normalize_title("Pista 2"))]
+    finally:
+        await e.x("DELETE FROM album WHERE id = :id", id=album_id)
+
+
+async def test_album_radio_entry_is_the_first_track_without_listens_or_with_history_off(e: E) -> None:
+    g = await e.user()
+    artist = await e.artist(e.name("Band"))
+    tracks = [await e.track(artist, f"Pista {n}") for n in range(1, 4)]
+    album_id = await seed_album_radio(e, g, tracks, artist)
+    first = [(e.key("Band"), normalize_title("Pista 1"))]
+    try:
+        assert [radio.entry_key for radio in (await load(e, g)).on_demand_radios] == first  # sin escuchas
+
+        await e.listens(g, tracks[2], 5)
+        snapshot = await load(e, g, use_history=False)  # con escuchas, pero el historial apagado
+
+        assert [radio.entry_key for radio in snapshot.on_demand_radios] == first
+    finally:
+        await e.x("DELETE FROM album WHERE id = :id", id=album_id)
+
+
 async def test_similar_only_of_seeds_and_top_tracks_of_seeds_and_pool(e: E) -> None:
     g = await e.user()
     seed, pool, followed, stranger = e.key("Seed"), e.key("Pool"), e.key("Followed"), e.key("Stranger")

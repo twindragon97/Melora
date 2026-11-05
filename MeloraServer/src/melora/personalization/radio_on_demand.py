@@ -11,6 +11,7 @@ cuándo se publica y cuándo se da por perdida.
 
 from __future__ import annotations
 
+import uuid
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import timedelta
@@ -23,6 +24,8 @@ from melora.personalization.scoring import SimilarGraph
 
 if TYPE_CHECKING:
     from melora.personalization.turn_queue import MixProgress
+
+TrackId = uuid.UUID
 
 RADIO_ON_DEMAND_MIN_PUBLISH = 5
 RADIO_ON_DEMAND_TARGET = 50
@@ -41,6 +44,20 @@ class OnDemandRadio:
     seed: Seed
     #: Pista de entrada (primera de la radio) si se entró desde una pista o un álbum.
     entry_key: TrackKey | None = None
+
+
+def choose_album_entry_track(
+    album_tracks: Sequence[tuple[TrackId, int]],
+) -> TrackId | None:
+    """La pista de entrada de una radio pedida desde un álbum (m23c §4.5).
+
+    `album_tracks` viene en orden de posición (disco, pista) con las escuchas del usuario de cada una; con el
+    historial apagado, o sin escuchas, todas valen 0. Gana la más escuchada y, en empate, la primera por posición
+    (`max` conserva el primero que encuentra).
+    """
+    if not album_tracks:
+        return None
+    return max(album_tracks, key=lambda item: item[1])[0]
 
 
 def is_on_demand(ref: Sequence[object]) -> bool:

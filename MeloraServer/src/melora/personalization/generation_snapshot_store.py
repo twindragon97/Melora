@@ -37,7 +37,11 @@ from melora.personalization.mix_models import RadioEntryKind
 from melora.personalization.profile import Profile, Seed, TrackKey
 from melora.personalization.profile_store import read_artist_signals
 from melora.personalization.radio_mix import radio_seed_state, recent_artist_plays
-from melora.personalization.radio_on_demand import RADIO_ON_DEMAND_FRESH_FOR, OnDemandRadio
+from melora.personalization.radio_on_demand import (
+    RADIO_ON_DEMAND_FRESH_FOR,
+    OnDemandRadio,
+    choose_album_entry_track,
+)
 from melora.personalization.scoring import SimilarGraph
 from melora.personalization.tag_fill import ArtistTag, TagTrack
 from melora.personalization.turn_queue import MixProgress
@@ -99,6 +103,15 @@ _SELECT_ON_DEMAND = text(
 _SELECT_ENTRY_TRACK = text(
     "SELECT artist.name_normalized AS artist_key, track.title_normalized AS title_key FROM track "
     "JOIN artist ON artist.id = track.primary_artist_id WHERE track.id = :track_id"
+)
+# Pistas de un álbum por posición (disco, pista); el worker sólo tiene estas cuatro columnas de `album_track`.
+_SELECT_ALBUM_TRACKS = text(
+    "SELECT track_id FROM album_track WHERE album_id = :album_id ORDER BY disc_no, track_no"
+)
+# Escuchas del usuario de esas pistas (el mismo `listen` que lee la semilla de la radio sugerida).
+_SELECT_ALBUM_LISTENS = text(
+    "SELECT track_id, count(*) AS listens FROM listen "
+    "WHERE user_id = :user_id AND track_id = ANY(CAST(:track_ids AS uuid[])) GROUP BY track_id"
 )
 # Las dos últimas generaciones de cada mix del usuario, ya como clave de pista (convención de R2).
 _SELECT_MIX_TRACKS = text(
@@ -162,7 +175,9 @@ class PostgresGenerationSnapshotStore:
         now = now or datetime.now(UTC)
         async with self._engine.connect() as connection:
             seed_keys = [seed.artist_key for seed in profile.seeds]
-            on_demand = await _read_on_demand_radios(connection, user_id, profile)
+            on_demand = await _read_on_demand_radios(
+                connection, user_id, profile, use_listening_history=use_listening_history
+            )
             radio_keys = [radio.seed.artist_key for radio in on_demand]
             similar = await _read_similar(connection, [*seed_keys, *radio_keys])
             radio_material_keys = {
@@ -233,16 +248,33 @@ async def _read_graph_known(connection: AsyncConnection, artist_keys: list[str])
     return frozenset(row.artist_key for row in rows)
 
 
+async def _read_album_entry_track(
+    connection: AsyncConnection, user_id: UUID, album_id: UUID, *, use_listening_history: bool
+) -> UUID | None:
+    """La pista de entrada de una radio pedida desde un álbum. Con el historial apagado `listen` no se lee (D-304.2)."""
+    track_ids = [row.track_id for row in await connection.execute(_SELECT_ALBUM_TRACKS, {"album_id": album_id})]
+    listens: dict[UUID, int] = {}
+    if use_listening_history and track_ids:
+        rows = await connection.execute(_SELECT_ALBUM_LISTENS, {"user_id": user_id, "track_ids": track_ids})
+        listens = {row.track_id: row.listens for row in rows}
+    return choose_album_entry_track([(track_id, listens.get(track_id, 0)) for track_id in track_ids])
+
+
 async def _read_on_demand_radios(
-    connection: AsyncConnection, user_id: UUID, profile: Profile
+    connection: AsyncConnection, user_id: UUID, profile: Profile, *, use_listening_history: bool
 ) -> tuple[OnDemandRadio, ...]:
-    """Las radios `on_demand` con su semilla y su pista de entrada. Un álbum no aporta pista (el worker no lee `album_track`)."""
+    """Las radios `on_demand` con su semilla y su pista de entrada (la pista, o la elegida del álbum)."""
     weights = {seed.artist_key: seed.weight for seed in profile.seeds}
     radios: list[OnDemandRadio] = []
     for row in (await connection.execute(_SELECT_ON_DEMAND, {"user_id": user_id})).mappings():
         entry_key: TrackKey | None = None
-        if row["entry_kind"] == RadioEntryKind.TRACK.value and row["entry_ref"] is not None:
-            entry = (await connection.execute(_SELECT_ENTRY_TRACK, {"track_id": row["entry_ref"]})).mappings().first()
+        entry_track_id = row["entry_ref"]
+        if row["entry_kind"] == RadioEntryKind.ALBUM.value and entry_track_id is not None:
+            entry_track_id = await _read_album_entry_track(
+                connection, user_id, entry_track_id, use_listening_history=use_listening_history
+            )
+        if row["entry_kind"] in (RadioEntryKind.TRACK.value, RadioEntryKind.ALBUM.value) and entry_track_id is not None:
+            entry = (await connection.execute(_SELECT_ENTRY_TRACK, {"track_id": entry_track_id})).mappings().first()
             if entry is not None:
                 entry_key = (entry["artist_key"], entry["title_key"])
         seed = Seed(row["seed_key"], row["seed_name"], weights.get(row["seed_key"], 1), can_expand=True)
