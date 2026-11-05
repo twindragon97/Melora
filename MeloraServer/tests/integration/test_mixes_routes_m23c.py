@@ -34,7 +34,8 @@ async def _seed_mix(
                 "INSERT INTO mix (id, user_id, kind, slot, current_generation, generated_at, is_filling, "
                 "next_due_at, title, seed_kind, seed_key, seed_name, origin, display_order, "
                 "entry_kind, last_requested_at) "
-                "VALUES (:id, :u, :k, 0, :g, now(), :f, now(), :title, :sk, :key, :sn, :o, :d, "
+                # El Daily exige un slot 1..6 (ck_mix_slot_matches_kind); el resto, 0.
+                "VALUES (:id, :u, :k, CASE WHEN :k = 'daily' THEN 1 ELSE 0 END, :g, now(), :f, now(), :title, :sk, :key, :sn, :o, :d, "
                 ":ek, CASE WHEN :od THEN now() END)"
             ),
             {
