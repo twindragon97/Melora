@@ -292,7 +292,7 @@ async def _track_exists(connection: AsyncConnection, track_id: uuid.UUID) -> boo
     return (await connection.execute(_TRACK_EXISTS, {"id": track_id})).first() is not None
 
 
-async def _append_item(
+async def append_item(
     connection: AsyncConnection, playlist_id: uuid.UUID, track_id: uuid.UUID, position: int
 ) -> uuid.UUID:
     item_id = uuid.uuid4()
@@ -303,7 +303,7 @@ async def _append_item(
     return item_id
 
 
-async def _read_summary(
+async def read_summary(
     connection: AsyncConnection, user_id: uuid.UUID, playlist_id: uuid.UUID
 ) -> PlaylistSummary:
     row = (
@@ -346,8 +346,8 @@ async def create_playlist(
     )
     item_id = None
     if initial_track_id is not None:
-        item_id = await _append_item(connection, playlist_id, initial_track_id, 0)
-    summary = await _read_summary(connection, user_id, playlist_id)
+        item_id = await append_item(connection, playlist_id, initial_track_id, 0)
+    summary = await read_summary(connection, user_id, playlist_id)
     return WriteOutcome(
         WriteStatus.OK,
         revision=summary.revision,
@@ -472,7 +472,7 @@ async def update_playlist(
             parameters,
         )
     await _bump_revision(connection, playlist_id)
-    summary = await _read_summary(connection, user_id, playlist_id)
+    summary = await read_summary(connection, user_id, playlist_id)
     return WriteOutcome(WriteStatus.OK, revision=summary.revision, playlist=summary)
 
 
@@ -517,7 +517,7 @@ async def add_item(
     if not can_add_item(count, max_items):
         return WriteOutcome(WriteStatus.LIMIT_REACHED, revision=current)
 
-    item_id = await _append_item(connection, playlist_id, track_id, count)
+    item_id = await append_item(connection, playlist_id, track_id, count)
     revision = await _bump_revision(connection, playlist_id)
     return WriteOutcome(WriteStatus.OK, revision=revision, item_id=item_id, position=count)
 
