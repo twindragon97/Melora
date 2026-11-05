@@ -61,9 +61,12 @@ class LastFmSuccess<T> extends LastFmResult<T> {
 }
 
 class LastFmFailure<T> extends LastFmResult<T> {
-  const LastFmFailure(this.code);
+  const LastFmFailure(this.code, {this.retryAfter});
 
   final LastFmErrorCode code;
+
+  /// Sólo con `429`: la cabecera `Retry-After` (en segundos), si vino y es válida.
+  final Duration? retryAfter;
 }
 
 /// Una entrada de `GET …/scrobbles/recent` (M22 §2.2), sin traducir al dominio.
@@ -129,6 +132,9 @@ abstract class LastFmRepository {
   /// `POST /scrobbles/retry` (M22 §2.3): responde con el estado de §2.1.
   Future<LastFmResult<LastFmStatus>> retryScrobbles({required String baseUrl});
 
+  /// `POST /loved-sync` (M22b §4.2, «Sync now»): `202` con el estado de §2.1.
+  Future<LastFmResult<LastFmStatus>> syncLovedNow({required String baseUrl});
+
   /// `GET /scrobbles/recent` (M22 §2.2). Un `404` (servidor anterior a M22) es
   /// una lista vacía, no un fallo (§2.7).
   Future<LastFmResult<List<RecentScrobbleResponse>>> recentScrobbles({
@@ -174,6 +180,13 @@ class DioLastFmRepository implements LastFmRepository {
   Future<LastFmResult<LastFmStatus>> retryScrobbles({required String baseUrl}) {
     return _sendStatus(
       () => _dio.post<dynamic>('${_root(baseUrl)}/scrobbles/retry'),
+    );
+  }
+
+  @override
+  Future<LastFmResult<LastFmStatus>> syncLovedNow({required String baseUrl}) {
+    return _sendStatus(
+      () => _dio.post<dynamic>('${_root(baseUrl)}/loved-sync'),
     );
   }
 
@@ -228,8 +241,20 @@ class DioLastFmRepository implements LastFmRepository {
       }
       return LastFmSuccess<LastFmStatus>(parseLastFmStatus(body));
     } on DioException catch (exception) {
-      return LastFmFailure<LastFmStatus>(_translate(exception));
+      return LastFmFailure<LastFmStatus>(
+        _translate(exception),
+        retryAfter: _retryAfter(exception.response),
+      );
     }
+  }
+
+  /// `Retry-After` en segundos enteros >= 0; cualquier otra forma (fecha HTTP,
+  /// texto) se ignora y quien llama usa su plazo por defecto.
+  Duration? _retryAfter(Response<dynamic>? response) {
+    final int? seconds = int.tryParse(
+      response?.headers.value('retry-after') ?? '',
+    );
+    return seconds == null || seconds < 0 ? null : Duration(seconds: seconds);
   }
 
   Future<LastFmResult<void>> _sendEmpty(

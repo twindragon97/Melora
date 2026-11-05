@@ -56,9 +56,13 @@ class LastFmActionResult {
     this.errorCode,
     this.failedUrl,
     this.queuedCount,
+    this.retryAfter,
   });
 
   final LastFmActionOutcome outcome;
+
+  /// Sólo con `syncLovedNow` rechazada por `429`: el `Retry-After` del servidor.
+  final Duration? retryAfter;
 
   /// Sólo con `retryScrobbles` correcto: cuántos scrobbles sin confirmar había
   /// al pedir el reintento, para anunciarlo.
@@ -401,6 +405,46 @@ class LastFmController extends Notifier<LastFmStatus> {
               unconfirmedBefore,
             ),
           );
+      }
+    } finally {
+      _endAction(generation);
+    }
+  }
+
+  /// «Sync now» (M22b §4.2). No es optimista aquí (lo es el botón): el `202`
+  /// trae el estado completo y se aplica. Con `409 lastfm_auth_error` o
+  /// `lastfm_not_linked` el estado de la tarjeta está viejo y se relee.
+  Future<LastFmActionResult> syncLovedNow() async {
+    final int? generation = _beginAction();
+    if (generation == null) {
+      return _discarded;
+    }
+    try {
+      final String? userId = _userId;
+      final String? baseUrl = _baseUrl;
+      if (baseUrl == null) {
+        return _noConnection;
+      }
+      final LastFmResult<LastFmStatus> result = await _repository.syncLovedNow(
+        baseUrl: baseUrl,
+      );
+      if (!_isCurrent(generation, userId)) {
+        return _discarded;
+      }
+      switch (result) {
+        case LastFmFailure<LastFmStatus>(:final code, :final retryAfter):
+          if (code == LastFmErrorCode.authError ||
+              code == LastFmErrorCode.notLinked) {
+            await refresh();
+          }
+          return LastFmActionResult(
+            LastFmActionOutcome.failed,
+            errorCode: code,
+            retryAfter: retryAfter,
+          );
+        case LastFmSuccess<LastFmStatus>(:final value):
+          _apply(value);
+          return const LastFmActionResult(LastFmActionOutcome.done);
       }
     } finally {
       _endAction(generation);

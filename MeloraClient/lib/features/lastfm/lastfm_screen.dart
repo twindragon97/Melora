@@ -608,7 +608,10 @@ class _LinkCardState extends ConsumerState<_LinkCard> {
           ),
           Padding(
             padding: const EdgeInsets.only(bottom: 9),
-            child: _LovedSyncPerk(sync: status.lovedSync),
+            child: _LovedSyncPerk(
+              sync: status.lovedSync,
+              canSync: status.linkState == LastFmLinkState.linked,
+            ),
           ),
           // Prototipo: hueco de 13 más `margin-top: 4` = 17 hasta el botón; 9 ya
           // los pone el padding de la última ventaja.
@@ -1151,17 +1154,134 @@ String _lovedSyncStateText(LastFmLovedSync sync) {
 int _lovedImportedCount(LastFmLovedSync sync) =>
     (sync.total - sync.pending).clamp(0, sync.total);
 
+/// Plazo de «Sync now» si el `429` no trae un `Retry-After` legible: el límite
+/// del servidor (M22b DM-9, una aceptada cada 5 min).
+const Duration _syncNowDefaultWait = Duration(minutes: 5);
+
 /// Fila «Your loved tracks in sync» (M22b §5). Sin `loved_sync` (sin vínculo o
 /// servidor que aún no lo envía) queda como una ventaja inactiva, igual que las
 /// otras filas de la tarjeta sin vínculo, pero ya sin «Coming soon» (D-293.1).
-class _LovedSyncPerk extends StatelessWidget {
-  const _LovedSyncPerk({required this.sync});
+///
+/// Guarda el estado de «Sync now» (C3): el envío optimista, el plazo de un
+/// `429` y la marca de error. [canSync] es falso si el vínculo no está en
+/// `linked` (`auth_error`: la tarjeta ya pide reconectar).
+class _LovedSyncPerk extends ConsumerStatefulWidget {
+  const _LovedSyncPerk({required this.sync, required this.canSync});
 
   final LastFmLovedSync? sync;
+  final bool canSync;
+
+  @override
+  ConsumerState<_LovedSyncPerk> createState() => _LovedSyncPerkState();
+}
+
+class _LovedSyncPerkState extends ConsumerState<_LovedSyncPerk> {
+  bool _isSending = false;
+  bool _hasSyncFailed = false;
+
+  /// Plazo traído por un `429`; el del `GET` llega en `syncNowAvailableAt`.
+  DateTime? _blockedUntil;
+  Timer? _wakeUp;
+
+  @override
+  void dispose() {
+    _wakeUp?.cancel();
+    super.dispose();
+  }
+
+  DateTime? _availableAt() {
+    final DateTime? fromServer = widget.sync?.syncNowAvailableAt;
+    final DateTime? local = _blockedUntil;
+    if (fromServer == null || (local != null && local.isAfter(fromServer))) {
+      return local;
+    }
+    return fromServer;
+  }
+
+  /// Minutos que faltan, redondeados hacia arriba; `null` si ya puede pulsarse.
+  int? _minutesLeft() {
+    final DateTime? availableAt = _availableAt();
+    if (availableAt == null) {
+      return null;
+    }
+    final Duration left = availableAt.difference(DateTime.now());
+    return left <= Duration.zero ? null : (left.inSeconds + 59) ~/ 60;
+  }
+
+  /// Vuelve a evaluar «Available in N min» cada minuto y al vencer el plazo.
+  void _scheduleWakeUp() {
+    _wakeUp?.cancel();
+    _wakeUp = null;
+    final DateTime? availableAt = _availableAt();
+    if (availableAt == null) {
+      return;
+    }
+    final Duration left = availableAt.difference(DateTime.now());
+    if (left <= Duration.zero) {
+      return;
+    }
+    _wakeUp = Timer(
+      left < const Duration(minutes: 1) ? left : const Duration(minutes: 1),
+      () {
+        if (mounted) {
+          setState(() {});
+          _scheduleWakeUp();
+        }
+      },
+    );
+  }
+
+  Future<void> _syncNow() async {
+    if (_isSending) {
+      return;
+    }
+    // Antes del `await`: el contexto puede no estar montado cuando conteste.
+    final FlutterView view = View.of(context);
+    final TextDirection textDirection = Directionality.of(context);
+    // R1: «Syncing…» deshabilitado al instante, sin esperar al servidor.
+    setState(() {
+      _isSending = true;
+      _hasSyncFailed = false;
+    });
+    final LastFmActionResult result = await ref
+        .read(lastFmControllerProvider.notifier)
+        .syncLovedNow();
+    if (!mounted) {
+      return;
+    }
+    String? announcement;
+    setState(() {
+      _isSending = false;
+      if (result.outcome != LastFmActionOutcome.failed) {
+        return;
+      }
+      switch (result.errorCode) {
+        case LastFmErrorCode.authError || LastFmErrorCode.notLinked:
+          // El controlador releyó el estado: el cambio de la tarjeta es la
+          // respuesta (como con el reintento de scrobbles).
+          break;
+        case LastFmErrorCode.rateLimited:
+          _blockedUntil = DateTime.now().add(
+            result.retryAfter ?? _syncNowDefaultWait,
+          );
+          _scheduleWakeUp();
+          announcement = AppStrings.lastFmLovedSyncAvailableIn(
+            _minutesLeft() ?? 1,
+          );
+        default:
+          _hasSyncFailed = true;
+          announcement = AppStrings.lastFmLovedSyncFailed;
+      }
+    });
+    final String? text = announcement;
+    if (text != null) {
+      unawaited(SemanticsService.sendAnnouncement(view, text, textDirection));
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
-    final LastFmLovedSync? sync = this.sync;
+    final LastFmLovedSync? sync = widget.sync;
     if (sync == null) {
       return const _Perk(
         label: AppStrings.lastFmPerkLovedTracks,
@@ -1170,6 +1290,19 @@ class _LovedSyncPerk extends StatelessWidget {
       );
     }
     final int notAdded = sync.notFound + sync.failed;
+    final int? minutesLeft = _minutesLeft();
+    // El plazo del `GET` (al abrir la pantalla) también necesita su aviso.
+    if (minutesLeft != null && _wakeUp == null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _wakeUp == null) {
+          _scheduleWakeUp();
+        }
+      });
+    }
+    final bool isSyncing =
+        _isSending || sync.state == LastFmLovedSyncState.syncing;
+    final bool offersSync =
+        widget.canSync && sync.state != LastFmLovedSyncState.importing;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
@@ -1205,10 +1338,83 @@ class _LovedSyncPerk extends StatelessWidget {
                   text: AppStrings.lastFmLovedNotAdded(notAdded),
                 ),
               ],
+              if (_hasSyncFailed) ...<Widget>[
+                const SizedBox(height: 4),
+                Semantics(
+                  liveRegion: true,
+                  container: true,
+                  child: const _LovedSyncLine(
+                    icon: Icons.error_outline_rounded,
+                    color: AppColors.errorLight,
+                    text: AppStrings.lastFmLovedSyncFailed,
+                  ),
+                ),
+              ],
+              if (offersSync) ...<Widget>[
+                const SizedBox(height: 6),
+                _LovedSyncButton(
+                  label: isSyncing
+                      ? AppStrings.lastFmLovedSyncing
+                      : minutesLeft != null
+                      ? AppStrings.lastFmLovedSyncAvailableIn(minutesLeft)
+                      : AppStrings.lastFmLovedSyncNow,
+                  onPressed: isSyncing || minutesLeft != null ? null : _syncNow,
+                ),
+              ],
             ],
           ),
         ),
       ],
+    );
+  }
+}
+
+/// «Sync now»: botón pequeño de la fila. Deshabilitado se atenúa y se anuncia
+/// como no disponible; el texto (no el color) dice por qué.
+class _LovedSyncButton extends StatelessWidget {
+  const _LovedSyncButton({required this.label, required this.onPressed});
+
+  final String label;
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: Semantics(
+        button: true,
+        enabled: onPressed != null,
+        label: label,
+        onTap: onPressed,
+        excludeSemantics: true,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: onPressed,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 44),
+            child: Opacity(
+              opacity: onPressed == null ? 0.45 : 1,
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 8,
+                ),
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: 0.08),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: Colors.white.withValues(alpha: 0.14),
+                  ),
+                ),
+                child: Text(
+                  label,
+                  style: AppTypography.chip.copyWith(color: Colors.white),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

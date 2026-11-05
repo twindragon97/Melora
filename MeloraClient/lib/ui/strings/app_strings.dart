@@ -1332,6 +1332,11 @@ abstract final class AppStrings {
   static String lastFmLovedNeedPick(int count) =>
       count == 1 ? '1 needs your pick' : '$count need your pick';
   static String lastFmLovedNotAdded(int count) => "$count couldn't be added";
+  static const String lastFmLovedSyncNow = 'Sync now';
+  static const String lastFmLovedSyncFailed =
+      "Couldn't start the sync. Try again.";
+  static String lastFmLovedSyncAvailableIn(int minutes) =>
+      'Available in $minutes min';
 
   // Línea de estado de scrobbling y reintento (M22 §9.2, §9.3, §9.7).
   static String lastFmUnconfirmed(int count) =>

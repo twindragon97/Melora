@@ -184,7 +184,10 @@ void main() {
         final _Harness h = _Harness(tester, shell);
         await h.pump(_loved(state: 'syncing'));
 
-        expect(find.text('Syncing…'), findsOneWidget);
+        expect(
+          find.text('Syncing…'),
+          findsNWidgets(2),
+        ); // línea de estado y botón (C3)
         expect(find.byType(CircularProgressIndicator), findsOneWidget);
         expect(find.byIcon(Icons.pause_circle_outline_rounded), findsNothing);
         expect(find.byIcon(Icons.error_outline_rounded), findsNothing);
@@ -196,7 +199,10 @@ void main() {
         final _Harness h = _Harness(tester, shell);
         await h.pump(_loved(state: 'syncing'), disableAnimations: true);
 
-        expect(find.text('Syncing…'), findsOneWidget);
+        expect(
+          find.text('Syncing…'),
+          findsNWidgets(2),
+        ); // línea de estado y botón (C3)
         expect(find.byType(CircularProgressIndicator), findsNothing);
         expect(find.byIcon(Icons.sync_rounded), findsOneWidget);
       });
@@ -212,7 +218,10 @@ void main() {
         final _Harness h = _Harness(tester, shell);
         await h.pump(_loved(state: 'syncing'));
 
-        expect(find.text('Syncing…'), findsOneWidget);
+        expect(
+          find.text('Syncing…'),
+          findsNWidgets(2),
+        ); // línea de estado y botón (C3)
         expect(find.byType(CircularProgressIndicator), findsNothing);
         expect(find.byIcon(Icons.sync_rounded), findsOneWidget);
       });
