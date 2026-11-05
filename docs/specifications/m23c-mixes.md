@@ -120,7 +120,8 @@ uq_playlist_user_save_request         UNIQUE (user_id, save_request_key) WHERE s
 ### 2.3 GRANT
 
 - `api`: **nuevo** `INSERT` en `mix`, `UPDATE (last_requested_at, entry_kind, entry_ref, title)` en `mix` por columnas, y
-  `UPDATE (demand, not_before)` en `mix_generation_state` por columnas, para «Go to radio» (§4.5). `SELECT, DELETE` en `mix`
+  `UPDATE (demand, not_before)` en `mix_generation_state` por columnas, para «Go to radio» (§4.5); posible `INSERT` en
+  `mix_generation_state` si un usuario vinculado puede no tener fila `[A VERIFICAR en S10]`. `SELECT, DELETE` en `mix`
   y `SELECT` en `mix_item` ya existen (G §6). Las columnas nuevas de `playlist` entran por los GRANT de M9
   `[A VERIFICAR en S1 que son de tabla y no de columna]`.
 - worker: lo de 0047 sobre las columnas nuevas `[A VERIFICAR en S1 que los GRANT de tabla las cubren]`.
@@ -237,7 +238,8 @@ por palabra («Power Metal Mix»), salvo las grafías fijadas en la tabla de ali
 - **Readiness:** `expandability` + `explicit_preference` (A14:290).
 - **Título:** `«<seed_name> Radio»`, revisable `[SPR Q1, inferencia]`. El «Melora radio · Slow Burn» del prototipo (M:1394,
   D:1160) **no** se usa, como en D-303.6 (nombres fijos, sin promesa de ánimo ni de hora).
-- **Regeneración:** 24 h (A14:379).
+- **Regeneración:** 24 h (A14:379). Como su identidad es la semilla y la semilla rota, **cada día es otra fila con otro id**,
+  y la anterior se borra al caducar (§4.1). No es un defecto: un cliente con el id viejo recibe `404`.
 
 ### 4.5 Radio bajo demanda («Go to radio»)
 
@@ -266,10 +268,15 @@ y lo dice. Para que la entrada se note `[PROPIO]`:
 | Límite | `429` | `radio_on_demand_requests_per_minute` |
 
 El `api` sólo **inserta o toca la fila y marca demanda** (`mix_generation_state.demand`, `not_before = now`); el worker la
-compone. **Idempotente por naturaleza** (ADR-0011 §4a): el único `(user_id, radio, on_demand, seed_key)` hace que dos toques
+compone. **Qué escribe en `demand`** `[A VERIFICAR en S10 contra la máquina de estados de M23b]`: `is_filling = true` en la
+fila de la radio, y `demand = 'filling'` sólo si el usuario está en `none`. Nunca rebaja `initial` ni `regeneration`. No se
+añade un valor nuevo a `_MIX_DEMANDS`. **Si el usuario no tiene fila en `mix_generation_state`** `[A VERIFICAR en S10]`, el
+`api` necesitaría además `INSERT` en ella (§2.3); S10 comprueba si la fila existe siempre desde el vínculo y, si no, lo
+resuelve antes de pedir el GRANT. **Idempotente por naturaleza** (ADR-0011 §4a): el único `(user_id, radio, on_demand, seed_key)` hace que dos toques
 converjan en la misma fila; el segundo `INSERT` concurrente choca y la ruta relee. **Sin `Idempotency-Key`.** Si el worker no
-encuentra grafo para la semilla tras sus turnos, deja la fila con 0 ítems, `is_filling = false` y `last_outcome =
-no_candidates`; el cliente muestra «Not enough music to build this radio yet» con marca persistente `[PROPIO]`.
+encuentra grafo para la semilla tras sus turnos, deja la fila con 0 ítems e `is_filling = false`. El estado sale **de la
+fila sola** (`item_count = 0 AND is_filling = false`), no de `last_outcome`, que es por usuario y no por mix. El cliente
+muestra «Not enough music to build this radio yet» con marca persistente `[PROPIO]`.
 
 **Prioridad en el worker** `[PROPIO]`: en el orden de turnos (DM-27) el usuario con una `on_demand` sin publicar va primero, y
 dentro de su turno la radio va antes que los mixes periódicos. Gasta de la clase `mix` del tope (A37 §4): **no hay cubo
@@ -296,7 +303,8 @@ resoluciones) y Last.fm a 0,8 req/s en turnos de 5 llamadas, H = 60 %:
 **Esto no es la radio instantánea de Spotify.** Es consecuencia directa de que toda resolución pase por la cubeta de fondo
 (ADR-0014, A37) y de exigir duración de Last.fm (DM-62). Pregunta **Q-2** para el owner.
 
-**Limpieza:** las `on_demand` no se regeneran solas: se regeneran al pedirlas otra vez estando viejas. Se borran al pasar de
+**Limpieza:** las `on_demand` no se regeneran solas: se regeneran al pedirlas otra vez estando viejas, y esa regeneración
+también publica a `radio_on_demand_min_publish` (5), no al mínimo general de 12 (G §5). Se borran al pasar de
 `radio_on_demand_max_per_user` o tras `radio_on_demand_idle_ttl`. No salen en `GET /me/mixes` (§5.1).
 
 ### 4.6 Solape entre mixes (enmienda de G §3.2)
