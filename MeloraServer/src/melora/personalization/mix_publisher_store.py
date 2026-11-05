@@ -27,6 +27,7 @@ from melora.personalization.assembly import (
     DEEP_CUTS_MAX_TRACKS_PER_ARTIST,
     DISCOVERY_MAX_TRACKS_PER_ARTIST,
     GENRE_MAX_TRACKS_PER_ARTIST,
+    RADIO_SEED_MAX_TRACKS,
 )
 from melora.personalization.batch_plan import DAILY, DEEP_CUTS, DISCOVERY, MixRef, seed_of
 from melora.personalization.mix_models import MixKind, MixOrigin, MixPresentation
@@ -48,7 +49,8 @@ _REGENERATION_INTERVALS = {
     MixKind.RADIO.value: RADIO_REGENERATION_INTERVAL,
 }
 
-# Genre (§4.3): 2 por artista. [SUPOSICIÓN] La spec no fija el tope de Radio; el de Daily hasta que S6 lo decida.
+# Genre (§4.3): 2 por artista. Radio (§4.4): 10 la semilla (el 20 % de 50, el de la radio `on_demand`); el de 2 por
+# similar y el 20 % de la sugerida (25) los aplica el selector, igual que en Artist.
 # Artist (§4.2): 10 la semilla y 2 cada similar. Aquí cabe un solo tope, así que es el de la semilla; el de 2 por
 # similar lo aplica el selector (`artist_mix.py`), que replanifica la lista entera en cada turno.
 _MAX_TRACKS_PER_ARTIST = {
@@ -57,7 +59,7 @@ _MAX_TRACKS_PER_ARTIST = {
     DEEP_CUTS: DEEP_CUTS_MAX_TRACKS_PER_ARTIST,
     MixKind.ARTIST.value: ARTIST_SEED_MAX_TRACKS,
     MixKind.GENRE.value: GENRE_MAX_TRACKS_PER_ARTIST,
-    MixKind.RADIO.value: DAILY_MAX_TRACKS_PER_ARTIST,
+    MixKind.RADIO.value: RADIO_SEED_MAX_TRACKS,
 }
 
 #: Se conservan la generación vigente y las dos anteriores; las más antiguas se borran.

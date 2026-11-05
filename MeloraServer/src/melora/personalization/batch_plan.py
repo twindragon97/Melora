@@ -40,6 +40,12 @@ from melora.personalization.genre_mix import (
 )
 from melora.personalization.mix_models import MixKind, MixOrigin, MixPresentation, MixSeedKind
 from melora.personalization.profile import Profile, Seed, TrackKey
+from melora.personalization.radio_mix import (
+    RADIO_SUGGESTED_MAX,
+    RADIO_SUGGESTED_MAX_LIMIT,
+    select_radio_mix,
+    select_radio_seed,
+)
 from melora.personalization.tag_fill import ArtistTag, TagTrack
 
 DAILY = "daily"
@@ -158,6 +164,39 @@ def artist_presentation(seed: Seed, display_order: int) -> MixPresentation:
     )
 
 
+def radio_presentation(seed: Seed, display_order: int) -> MixPresentation:
+    """«<Artista> Radio» (§4.4); el origen `system` lo da el ref."""
+    return MixPresentation(
+        title=f"{seed.name} Radio", display_order=display_order, seed_kind=MixSeedKind.ARTIST.value,
+        seed_name=seed.name,
+    )
+
+
+def _select_radio_seeds(
+    profile: Profile,
+    similar: SimilarGraph,
+    recent_plays: Mapping[str, int],
+    radio_suggested_max: int,
+    *,
+    excluded_keys: Collection[str],
+    held_key: str | None,
+    previous_key: str | None,
+) -> dict[MixRef, tuple[Seed, int]]:
+    limit = min(max(radio_suggested_max, 0), RADIO_SUGGESTED_MAX_LIMIT)
+    taken = set(excluded_keys)
+    chosen: dict[MixRef, tuple[Seed, int]] = {}
+    for order in range(limit):
+        seed = select_radio_seed(
+            profile.seeds, similar, recent_plays,
+            excluded_keys=taken, held_key=held_key, previous_key=previous_key,
+        )
+        if seed is None:
+            break
+        taken.add(seed.artist_key)
+        chosen[seeded_ref(MixKind.RADIO.value, MixOrigin.SYSTEM.value, seed.artist_key)] = (seed, order)
+    return chosen
+
+
 def plan_batch(
     profile: Profile,
     similar: SimilarGraph,
@@ -174,6 +213,10 @@ def plan_batch(
     artist_tags: Mapping[str, Sequence[ArtistTag]] | None = None,
     tag_tracks: Mapping[str, Sequence[TagTrack]] | None = None,
     genre_mix_max: int = GENRE_MIX_MAX,
+    radio_recent_plays: Mapping[str, int] | None = None,
+    held_radio_seed: str | None = None,
+    previous_radio_seed: str | None = None,
+    radio_suggested_max: int = RADIO_SUGGESTED_MAX,
 ) -> tuple[PlannedMix, ...]:
     groups = group_seeds(profile.seeds, similar)
     refs: list[MixRef] = [(DAILY, group.slot) for group in groups]
@@ -195,6 +238,13 @@ def plan_batch(
     genre_limit = min(max(genre_mix_max, 0), GENRE_MIX_MAX_LIMIT)
     genre_raw: list[tuple[TrackKey, ...]] = []
     refs += list(genre_candidates)
+    # Radio sugerida va detrás de Genre; su semilla no puede ser la de un Artist mix (§4.1 paso 2).
+    radio_seeds = _select_radio_seeds(
+        profile, similar, radio_recent_plays or {}, radio_suggested_max,
+        excluded_keys={seed.artist_key for seed, _ in artist_seeds.values()},
+        held_key=held_radio_seed, previous_key=previous_radio_seed,
+    )
+    refs += list(radio_seeds)
     groups_by_slot = {group.slot: group for group in groups}
     daily_top_tracks = {
         artist: [(track.title_key, track.rank) for track in tracks]
@@ -254,6 +304,14 @@ def plan_batch(
             presentation = genre_presentation(genre, len(genre_raw) - 1)
             tag_keys = genre.tag_keys
             candidates = limit_cross_family_overlap(raw, shared, BATCH_MAX_SHARED)
+        elif kind == MixKind.RADIO.value:
+            seed, order = radio_seeds[ref]
+            presentation = radio_presentation(seed, order)
+            candidates = select_radio_mix(
+                profile, seed, similar, daily_top_tracks,
+                recent_tracks=recent, shared_with_other_mixes=shared, max_shared=BATCH_MAX_SHARED,
+                target=candidate_target, excluded=excluded,
+            )
         else:
             raise ValueError(f"plan_batch no sabe planificar un mix de tipo {kind!r}")
         candidates = limit_cross_family_overlap(candidates, other_family, cross_family_max_shared)

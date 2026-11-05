@@ -19,7 +19,9 @@ from melora.personalization.assembly import (
     ARTIST_SIMILAR_MAX_TRACKS,
     DEFAULT_MAX_SHARED,
     DEFAULT_TARGET,
+    SHARE_CYCLE,
     assemble,
+    interleave_by_share,
 )
 from melora.personalization.daily_groups import MIN_SIMILARS_TO_GROUP
 from melora.personalization.profile import Profile, Seed, TrackKey
@@ -29,8 +31,6 @@ from melora.personalization.scoring import MATCH_FLOOR, ScoredArtist, SimilarGra
 ARTIST_MIX_MAX = 3
 ARTIST_MIX_MAX_LIMIT = 6
 ARTIST_MIX_SEED_SHARE = 0.4
-#: Los huecos se reparten en ciclos de 5: con el 40 %, 2 de la semilla y 3 de similares.
-_CYCLE = 5
 
 TopTracks = Mapping[str, Sequence[tuple[str, int]]]
 
@@ -73,36 +73,6 @@ def _similar_queues(similar_artists: Sequence[ScoredArtist], top_tracks: TopTrac
     }
 
 
-def _interleave(
-    seed_tracks: Sequence[TrackKey],
-    similar_tracks: Sequence[TrackKey],
-    *,
-    seed_per_cycle: int,
-    target: int,
-    shared_with_other_mixes: Collection[TrackKey],
-    max_shared: int,
-) -> tuple[TrackKey, ...]:
-    pending = {"seed": list(seed_tracks), "similar": list(similar_tracks)}
-    cycle = ["seed"] * seed_per_cycle + ["similar"] * (_CYCLE - seed_per_cycle)
-    chosen: list[TrackKey] = []
-    shared_used = 0
-    while len(chosen) < target and (pending["seed"] or pending["similar"]):
-        for part in cycle:
-            if len(chosen) >= target:
-                break
-            # Si a una parte no le quedan pistas, su hueco pasa a la otra.
-            queue = pending[part] or pending["similar" if part == "seed" else "seed"]
-            while queue:
-                track = queue.pop(0)
-                if track in shared_with_other_mixes:
-                    if shared_used >= max_shared:
-                        continue
-                    shared_used += 1
-                chosen.append(track)
-                break
-    return tuple(chosen)
-
-
 def select_artist_mix(
     profile: Profile,
     seed: Seed,
@@ -142,10 +112,10 @@ def select_artist_mix(
         max_shared=max_shared,
         excluded=excluded,
     )
-    return _interleave(
+    return interleave_by_share(
         seed_tracks,
         similar_tracks,
-        seed_per_cycle=round(seed_share * _CYCLE),
+        seed_per_cycle=round(seed_share * SHARE_CYCLE),
         target=target,
         shared_with_other_mixes=shared_with_other_mixes,
         max_shared=max_shared,

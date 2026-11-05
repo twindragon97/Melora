@@ -37,7 +37,13 @@ ARTIST_SEED_MAX_TRACKS = 10
 ARTIST_SIMILAR_MAX_TRACKS = 2
 #: Genre mix (m23c §4.3): 2 por artista.
 GENRE_MAX_TRACKS_PER_ARTIST = 2
+#: Radio sugerida (m23c §4.4): 10 la semilla, el 20 % de 50 de la radio `on_demand`; el reparto con la sugerida
+#: (25) lo hace `interleave_by_share`, así que el tope vale para las dos. 2 cada similar.
+RADIO_SEED_MAX_TRACKS = 10
+RADIO_SIMILAR_MAX_TRACKS = 2
 DEFAULT_MAX_SHARED = 1
+#: Los huecos de un mix «semilla + similares» se reparten en ciclos de 5 (40 % = 2 y 3; 20 % = 1 y 4).
+SHARE_CYCLE = 5
 
 
 def _rotated_queue(queue: Sequence[TrackKey], recent_tracks: Collection[TrackKey]) -> list[TrackKey]:
@@ -99,5 +105,38 @@ def assemble(
                 chosen_set.add(track)
                 taken_per_artist[key] += 1
                 progressed = True
+                break
+    return tuple(chosen)
+
+
+def interleave_by_share(
+    seed_tracks: Sequence[TrackKey],
+    similar_tracks: Sequence[TrackKey],
+    *,
+    seed_per_cycle: int,
+    target: int,
+    shared_with_other_mixes: Collection[TrackKey],
+    max_shared: int,
+) -> tuple[TrackKey, ...]:
+    """Mezcla las pistas de la semilla y las de sus similares: `seed_per_cycle` de cada `SHARE_CYCLE` son de la semilla.
+
+    Es el reparto de Artist (40 %) y Radio (20 %). Si a una parte no le quedan pistas, su hueco pasa a la otra.
+    """
+    pending = {"seed": list(seed_tracks), "similar": list(similar_tracks)}
+    cycle = ["seed"] * seed_per_cycle + ["similar"] * (SHARE_CYCLE - seed_per_cycle)
+    chosen: list[TrackKey] = []
+    shared_used = 0
+    while len(chosen) < target and (pending["seed"] or pending["similar"]):
+        for part in cycle:
+            if len(chosen) >= target:
+                break
+            queue = pending[part] or pending["similar" if part == "seed" else "seed"]
+            while queue:
+                track = queue.pop(0)
+                if track in shared_with_other_mixes:
+                    if shared_used >= max_shared:
+                        continue
+                    shared_used += 1
+                chosen.append(track)
                 break
     return tuple(chosen)

@@ -22,6 +22,7 @@ from __future__ import annotations
 from collections import defaultdict
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID
 
@@ -34,10 +35,18 @@ from melora.personalization.discovery import discovery_excluded_artists, discove
 from melora.personalization.genre_mix import select_genre_tags
 from melora.personalization.profile import Profile, TrackKey
 from melora.personalization.profile_store import read_artist_signals
+from melora.personalization.radio_mix import radio_seed_state, recent_artist_plays
 from melora.personalization.scoring import SimilarGraph
 from melora.personalization.tag_fill import ArtistTag, TagTrack
 from melora.personalization.turn_queue import MixProgress
 
+#: Ventana de «escuchas recientes» de la radio sugerida (m23c §4.1 paso 2).
+RADIO_RECENT_WINDOW = timedelta(days=7)
+_SELECT_LISTENS_SINCE = text(
+    "SELECT artist.name_normalized AS artist_key, count(*) AS listens FROM listen "
+    "JOIN track ON track.id = listen.track_id JOIN artist ON artist.id = track.primary_artist_id "
+    "WHERE listen.user_id = :user_id AND listen.started_at >= :since GROUP BY artist.name_normalized"
+)
 _SELECT_SIMILAR = text(
     "SELECT artist_key, similar_key, match FROM lastfm_similar_artist "
     "WHERE artist_key = ANY(CAST(:keys AS text[]))"
@@ -110,13 +119,21 @@ class GenerationSnapshot:
     #: `tag.getTopTracks` en caché de las etiquetas de los géneros candidatos, y los nombres para buscarlas.
     tag_tracks: dict[str, tuple[TagTrack, ...]] = field(default_factory=dict)
     tag_track_names: dict[TrackKey, tuple[str, str]] = field(default_factory=dict)
+    #: Escuchas por artista en los últimos 7 días, para la semilla de la radio sugerida (m23c §4.1 paso 2).
+    radio_recent_plays: dict[str, int] = field(default_factory=dict)
+    #: Semilla de la radio sugerida vigente (se conserva hasta vencer) y la de la vencida (no se repite).
+    held_radio_seed: str | None = None
+    previous_radio_seed: str | None = None
 
 
 class PostgresGenerationSnapshotStore:
     def __init__(self, engine: AsyncEngine) -> None:
         self._engine = engine
 
-    async def load(self, user_id: UUID, profile: Profile, *, use_listening_history: bool) -> GenerationSnapshot:
+    async def load(
+        self, user_id: UUID, profile: Profile, *, use_listening_history: bool, now: datetime | None = None
+    ) -> GenerationSnapshot:
+        now = now or datetime.now(UTC)
         async with self._engine.connect() as connection:
             seed_keys = [seed.artist_key for seed in profile.seeds]
             similar = await _read_similar(connection, seed_keys)
@@ -143,6 +160,13 @@ class PostgresGenerationSnapshotStore:
             artist_tags = await _read_artist_tags(connection, seed_keys)
             genre_tag_keys = sorted({key for genre in select_genre_tags(profile, artist_tags) for key in genre.tag_keys})
             tag_tracks, tag_track_names = await _read_tag_tracks(connection, genre_tag_keys)
+            local_listens: dict[str, int] = {}
+            if use_listening_history:  # apagado: `listen` ni se lee (D-304.2)
+                rows = await connection.execute(
+                    _SELECT_LISTENS_SINCE, {"user_id": user_id, "since": now - RADIO_RECENT_WINDOW}
+                )
+                local_listens = {row.artist_key: row.listens for row in rows}
+        held_radio_seed, previous_radio_seed = radio_seed_state(progress, now)
         return GenerationSnapshot(
             similar=similar,
             top_tracks=top_tracks,
@@ -157,6 +181,11 @@ class PostgresGenerationSnapshotStore:
             artist_tags=artist_tags,
             tag_tracks=tag_tracks,
             tag_track_names=tag_track_names,
+            radio_recent_plays=recent_artist_plays(
+                signals.recent, local_listens, use_listening_history=use_listening_history
+            ),
+            held_radio_seed=held_radio_seed,
+            previous_radio_seed=previous_radio_seed,
         )
 
 

@@ -139,6 +139,9 @@ def plan_for(
         excluded=excluded,
         artist_tags=snapshot.artist_tags,
         tag_tracks=snapshot.tag_tracks,
+        radio_recent_plays=snapshot.radio_recent_plays,
+        held_radio_seed=snapshot.held_radio_seed,
+        previous_radio_seed=snapshot.previous_radio_seed,
     )
 
 
