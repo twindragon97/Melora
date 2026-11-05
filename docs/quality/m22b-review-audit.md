@@ -283,3 +283,29 @@ confirmados). Ni el `rowcount` ni el estado final dependen de datos de otro usua
 | R52 | info | Un `resolved_*` sin pista tampoco; no hay CHECK que lo impida (medido: los CHECK de 0011 no lo cubren) | Aceptado: todas las escrituras a `resolved_*` ponen pista en el mismo `UPDATE` |
 | R53 | menor | Falta la variante de A22 con expediente ajeno `resolved_manual` con pista | Opcional; **I2** (runner contra base) puede cubrirla |
 | A24 | info | `_REMOVE_UNLOVED_WITHOUT_LIKE` mantiene el `EXISTS` sin `requested_by_user_id` | **S7**, por coherencia con A22; hoy inalcanzable |
+
+## S7 · `LovedSyncRunner` (`e52f1aa8..9c1086a8`)
+
+### Revisión (dos partes) y auditoría: PASS las tres (2026-11-05)
+
+Medido aparte por el orquestador: A28 (GRANT del rol app para `resolve_queued(system_actor=True)`) lo cubre I-S4c
+(`448ea8fa`, con `melora_app`); A27: el engine app usa el pool por defecto (5 + 10), y las tres claves de sesión del
+`api` (9, 12, 13) retienen como mucho 3.
+
+| # | Sev. | Hallazgo | Decisión |
+|---|---|---|---|
+| R54 | baja | La condición (ii) de `mark_initial_completed` no prueba «páginas sembradas»: `last_success_at` es reloj del worker y anterior al commit. R14 lo cierra (iv) (+ iii) | **Corregir** comentario y spec; I2c cubre «página confirmada entre siembra y 1b ⇒ no marca» |
+| R55 | baja | Un usuario cuyos barridos acaban `malformed` (no cuadran, >200 páginas…) no termina nunca la importación inicial | **Decisión del orquestador**: (ii) acepta también `malformed` (la lectura ocurrió y sembró lo leído; lo que faltara entra como incremental). Si `loved_full` falla, la pausa de DM-14 lo dice |
+| R56 | baja | El `WAIT` de 60 s gasta ficha sin mover `last_resolution_at` | Aceptado: sólo afecta al reparto entre usuarios, y es una carrera rara |
+| R57 | info | `translate_queued` sin `daily_cap_until` | Anotado: inalcanzable con `system_actor` (D-316 Q2) |
+| R58 | nit | `_MARK_INITIAL_COMPLETED` no fija `updated_at` | **Corregir** |
+| R70 | media | Falta la prueba de arquitectura de A7 | **Corregir** |
+| R71 | baja | A14 sólo recorre `routes/` | **Corregir**: todo `src/melora` con lista blanca |
+| R72 | baja | Las ramas `DatabaseUnavailableError` del runner no se alcanzan (los stores no la traducen) | **Corregir**: `OperationalError`/`InterfaceError`/`OSError` cuentan como base caída; quitar el `raise` muerto |
+| R73 | baja | El aviso de la fase B espera al final de la fase (hasta ~2 min) | **Corregir**: aviso por ítem en el bucle, como dice §6 |
+| R74 | baja | Criterio R44 duplicado | **Corregir**: un predicado junto a `LikeWriteResult` |
+| R75 | baja | Ninguna prueba fija «`after_choice` antes de leer la versión» | **Corregir** |
+| R76 | baja | La red F1 no suma `transient`; faltan tipos; `engine`/`resolver` opcionales | **Corregir** los dos primeros; lo opcional se acepta (pruebas) |
+| R77 | nota | Logs y pruebas de `loved_pick_follow_up.py` en inglés | **Corregir** los logs |
+| A25 | baja | La elección dispara las transiciones sobre todos los `needs_pick` del usuario | Aceptado: acotado al propio usuario y al limitador de la ruta |
+| A26 | info | `NOTIFY` no autenticado | **S7-5**: validar carga, sólo releer, entregar sólo al dueño |
