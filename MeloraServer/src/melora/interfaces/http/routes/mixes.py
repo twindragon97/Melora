@@ -351,8 +351,14 @@ def build_mixes_router(
                 if artwork is not None and outcome.summary.item_count > 0
                 else None
             )
-        except (OSError, SQLAlchemyError, DatabaseUnavailableError):
-            logger.error("mixes: base de datos no disponible (request_id=%s)", request_id)
+        except (OSError, SQLAlchemyError, DatabaseUnavailableError) as error:
+            # Solo el tipo y el origen del fallo: el mensaje de SQLAlchemy lleva la sentencia y sus parámetros.
+            logger.error(
+                "mixes: fallo al pedir radio (request_id=%s, error=%s, causa=%s)",
+                request_id,
+                type(error).__name__,
+                type(error.__cause__).__name__ if error.__cause__ is not None else "-",
+            )
             return database_unavailable_response(request_id)
         return JSONResponse(
             status_code=200 if outcome.status is RadioStatus.FRESH else 202,

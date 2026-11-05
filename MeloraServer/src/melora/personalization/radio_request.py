@@ -66,9 +66,13 @@ _INSERT_RADIO = text(
     "ON CONFLICT (user_id, kind, origin, seed_key) WHERE seed_key IS NOT NULL DO NOTHING RETURNING id"
 )
 _LOCK_STATE = text("SELECT demand FROM mix_generation_state WHERE user_id = :user_id FOR UPDATE")
+# Dos sentencias y no un CASE: el rol `api` no tiene SELECT sobre `not_before` (0047/0052) y un
+# `ELSE not_before` la lee aunque la rama no se tome.
 _WRITE_DEMAND = text(
-    "UPDATE mix_generation_state SET demand = :demand, not_before = CASE WHEN :set_not_before THEN :now "
-    "ELSE not_before END WHERE user_id = :user_id"
+    "UPDATE mix_generation_state SET demand = :demand, not_before = :now WHERE user_id = :user_id"
+)
+_WRITE_DEMAND_KEEPING_NOT_BEFORE = text(
+    "UPDATE mix_generation_state SET demand = :demand WHERE user_id = :user_id"
 )
 _ON_DEMAND_BY_RECENCY = text(
     "SELECT id, last_requested_at FROM mix WHERE user_id = :user_id AND origin = 'on_demand'"
@@ -146,10 +150,10 @@ async def _mark_demand(connection: AsyncConnection, user_id: uuid.UUID, now: dat
     demand = demand_for_request(current, is_new=is_new)
     if demand is None:
         return
-    await connection.execute(
-        _WRITE_DEMAND,
-        {"user_id": user_id, "demand": demand, "now": now, "set_not_before": current == DEMAND_NONE},
-    )
+    if current == DEMAND_NONE:
+        await connection.execute(_WRITE_DEMAND, {"user_id": user_id, "demand": demand, "now": now})
+    else:
+        await connection.execute(_WRITE_DEMAND_KEEPING_NOT_BEFORE, {"user_id": user_id, "demand": demand})
 
 
 async def _seed_of(
