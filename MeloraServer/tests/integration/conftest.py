@@ -22,6 +22,9 @@ from sqlalchemy.pool import NullPool
 from melora.platform.config import Settings, load_dotenv_into_environ, load_settings
 
 
+_TEST_DATABASE_SUFFIXES = ("_ci", "_test")
+
+
 def _test_database_name() -> str | None:
     load_dotenv_into_environ()
     return os.environ.get("MELORA_TEST_DB_NAME")
@@ -54,6 +57,12 @@ def _refuse_production_database(test_db_name: str, production_db_name: str) -> N
             f"MELORA_TEST_DB_NAME ('{test_db_name}') es la misma base que MELORA_DB_NAME "
             "(la de producción). Las pruebas de integración hacen TRUNCATE globales: "
             "se aborta para no borrar datos reales. Usa una base distinta (p. ej. melora_ci)."
+        )
+    if not test_db_name.endswith(_TEST_DATABASE_SUFFIXES):
+        pytest.fail(
+            f"MELORA_TEST_DB_NAME ('{test_db_name}') no termina en _ci ni en _test. "
+            "Las pruebas de integración hacen TRUNCATE globales y solo se ejecutan contra "
+            "bases con ese sufijo (p. ej. melora_ci), aunque MELORA_DB_NAME sea otra."
         )
 
 

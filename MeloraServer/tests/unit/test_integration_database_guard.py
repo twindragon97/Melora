@@ -18,6 +18,17 @@ def test_accepts_distinct_test_database() -> None:
     integration_conftest._refuse_production_database("melora_ci", "melora")
 
 
+def test_refuses_test_database_without_test_suffix_even_if_production_name_differs() -> None:
+    # R128: MELORA_DB_NAME=melora_ci exportado y MELORA_TEST_DB_NAME=melora.
+    with pytest.raises(_FAILED, match="_ci ni en _test"):
+        integration_conftest._refuse_production_database("melora", "melora_ci")
+
+
+def test_accepts_ci_and_test_suffixes() -> None:
+    integration_conftest._refuse_production_database("melora_ci", "melora")
+    integration_conftest._refuse_production_database("melora_test", "melora")
+
+
 def test_test_settings_fixture_fails_when_names_coincide(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
