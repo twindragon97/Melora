@@ -449,3 +449,20 @@ usuario con la marca puesta). R113 sin bucle: `applyDownloadResult` sólo lo lla
 | R117 | info | Un aviso antes de la primera página del primer `reload` se descarta por `!hasLoaded` | **Corregir**: tratar `isLoading` antes que `hasLoaded` (posponer) |
 | A48 | info | `reportError` podría llevar un trozo de respuesta en un `FormatException`; hoy sólo a consola local | Anotado: filtrar si algún día hay destino remoto de errores |
 | A49 | info | `_downloadResultCount` no se reinicia al cambiar de sesión | Nada: la generación ya descarta la relectura |
+
+## Revisión y auditoría finales de lo pendiente (`5231fbf1..ebd49abd`): PASS las dos (2026-11-05)
+
+R116/R117 correctos y R112 intacto. Integraciones sin credenciales reales, todas sobre `melora_ci`, con aislamiento
+entre usuarios real.
+
+| # | Sev. | Hallazgo | Decisión |
+|---|---|---|---|
+| R118 | media | Ninguna integración recorre runner → `NOTIFY` real ni «turno sin cambios ⇒ sin aviso» (I2d / R50 / A23) | **Endurecer**: prueba con `notify_loved_sync_changed` real y `LISTEN`: aviso en el primer turno, ninguno en el segundo |
+| R119 | baja | `_RESTORE_BUDGET` de phase_b no limpia los sellos de demanda | **Endurecer**: el reset de `test_ytm_budget_classes.py` |
+| R120 | baja | Prueba de lote frágil por tiempos (dos `NOTIFY` en el mismo lote de 50 ms) | **Endurecer**: ventana mayor o «al menos uno y todos iguales» |
+| R121 | baja | Atributos privados como costura de prueba | Aceptado con nota |
+| R122 / R123 | info | Sello que caduca sólo a nivel de store; `seeded == 2` depende de que nadie más deje señales | **Endurecer**: referencia en el docstring y una línea de comentario |
+| R124 | info | `TRUNCATE` según el patrón de la batería | Nada |
+| R125 | info | `test_loved_sync_runner_phase_a.py` (I2a, `c5bb9428`) sin revisar | **Revisión aparte** |
+| A50 | baja | Falta la prueba HTTP de que otro usuario no puede elegir un pick loved ajeno | **Endurecer**: 404, nada cambia, sin aviso |
+| A51 | baja | `conftest` no rechaza que la base de pruebas sea la de producción, y hay `TRUNCATE` globales | **Endurecer**: abortar si `MELORA_TEST_DB_NAME` coincide con la base de producción o `current_database()` no es la de pruebas |
