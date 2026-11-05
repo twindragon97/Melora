@@ -198,6 +198,13 @@ _RESOLVED_WITHOUT_LIKE = text(
     "WHERE item.user_id = :user_id AND item.resolution_state = 'resolved' AND item.like_outcome IS NULL "
     "ORDER BY item.loved_at NULLS LAST, item.artist_key, item.title_key"
 )
+# D-319: qué ítems del usuario cuelgan de un expediente. Solo lectura; filtra por `user_id` (un expediente ajeno
+# devuelve vacío).
+_KEYS_FOR_RESOLUTION = text(
+    "SELECT item.artist_key, item.title_key FROM lastfm_loved_item item "
+    "WHERE item.user_id = :user_id AND item.resolution_id = :resolution_id "
+    "ORDER BY item.artist_key, item.title_key"
+)
 
 
 @dataclass(frozen=True)
@@ -351,6 +358,14 @@ class LovedItemStore:
         """Claves `(artist_key, title_key)` de los ítems del usuario resueltos a los que aún no se aplicó like."""
         async with self._engine.connect() as connection:
             rows = (await connection.execute(_RESOLVED_WITHOUT_LIKE, {"user_id": user_id})).all()
+        return [(row[0], row[1]) for row in rows]
+
+    async def keys_for_resolution(self, user_id: UUID, resolution_id: UUID) -> list[tuple[str, str]]:
+        """Claves `(artist_key, title_key)` de los ítems del usuario ligados a ese expediente."""
+        async with self._engine.connect() as connection:
+            rows = (
+                await connection.execute(_KEYS_FOR_RESOLUTION, {"user_id": user_id, "resolution_id": resolution_id})
+            ).all()
         return [(row[0], row[1]) for row in rows]
 
     async def users_to_sync(self) -> list[UUID]:

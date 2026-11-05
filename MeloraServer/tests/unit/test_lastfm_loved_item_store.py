@@ -390,6 +390,31 @@ def test_resolved_without_like_has_a_stable_order() -> None:
     assert sql.rstrip().endswith("ORDER BY item.loved_at NULLS LAST, item.artist_key, item.title_key")
 
 
+_RESOLUTION = uuid.UUID("33333333-3333-3333-3333-333333333333")
+
+
+def _keys_for_resolution(rows: list[tuple]) -> tuple[list[tuple[str, str]], str, dict]:
+    engine = _BatchEngine(rows)
+    keys = asyncio.run(LovedItemStore(engine).keys_for_resolution(_USER, _RESOLUTION))  # type: ignore[arg-type]
+    assert len(engine.executed) == 1
+    sql, params = engine.executed[0]
+    return keys, sql, params
+
+
+def test_keys_for_resolution_returns_key_pairs_and_binds_user_and_resolution() -> None:
+    keys, _, params = _keys_for_resolution([("a1", "t1"), ("a2", "t2")])
+    assert keys == [("a1", "t1"), ("a2", "t2")]
+    assert params == {"user_id": _USER, "resolution_id": _RESOLUTION}
+    assert _keys_for_resolution([])[0] == []
+
+
+def test_keys_for_resolution_filters_by_user_and_by_resolution_and_only_reads() -> None:
+    _, sql, _ = _keys_for_resolution([])
+    assert "item.user_id = :user_id" in sql
+    assert "item.resolution_id = :resolution_id" in sql
+    assert sql.strip().startswith("SELECT item.artist_key, item.title_key FROM lastfm_loved_item")
+
+
 def test_has_reservable_binds_class_and_uses_the_same_eligibility() -> None:
     engine = _BatchEngine([])
     result = asyncio.run(LovedItemStore(engine).has_reservable(ResolutionClass.LOVED_BULK))  # type: ignore[arg-type]
