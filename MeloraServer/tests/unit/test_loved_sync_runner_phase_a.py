@@ -165,7 +165,7 @@ async def test_counters_are_filled_and_user_is_notified_once():
     assert result.likes_signal_gone == 1
     assert result.errors == 0
     assert notified == [user]
-    assert result.notified_users == 1
+    assert result.notifications == 1
 
 
 async def test_writer_is_called_for_every_key_in_order():
@@ -187,7 +187,7 @@ async def test_not_applicable_and_unlinked_do_not_notify(outcome):
     _, result = await run(runner)
 
     assert notified == []
-    assert result.notified_users == 0
+    assert result.notifications == 0
     assert result.likes_not_applicable == 1
 
 
@@ -206,7 +206,7 @@ async def test_no_change_means_no_notification():
     _, result = await run(runner)
 
     assert notified == []
-    assert result.notified_users == 0
+    assert result.notifications == 0
 
 
 async def test_a_user_that_raises_does_not_stop_the_next(caplog):
@@ -300,7 +300,7 @@ async def test_notify_failure_does_not_lose_the_turn(caplog):
 
     assert proceed is True
     assert notified == [first, second]
-    assert result.notified_users == 0
+    assert result.notifications == 0
     assert result.seeded == 2
     assert "ConnectionError" in caplog.text
     assert SECRET_NAME not in caplog.text

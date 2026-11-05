@@ -79,7 +79,7 @@ class LovedTurnResult:
     provider_halted: bool = False
     step_budget_exhausted: bool = False
     errors: int = 0
-    notified_users: int = 0
+    notifications: int = 0
 
 
 async def run_forever(
@@ -150,7 +150,7 @@ class LovedSyncRunner:
                 await self.run_phase_b(result, self._db_now or read_database_now)
         logger.info(
             "Turno de loved: usuarios=%d sembrados=%d resueltos=%d pendientes_de_elegir=%d "
-            "sin_coincidencia=%d transitorios=%d errores=%d avisados=%d",
+            "sin_coincidencia=%d transitorios=%d errores=%d avisos=%d",
             result.users,
             result.seeded,
             result.resolved,
@@ -158,7 +158,7 @@ class LovedSyncRunner:
             result.no_match,
             result.transient,
             result.errors,
-            result.notified_users,
+            result.notifications,
         )
         return result
 
@@ -245,7 +245,7 @@ class LovedSyncRunner:
         except Exception as error:
             logger.warning("Falló el aviso de loved de un usuario: %s", type(error).__name__)
             return
-        result.notified_users += 1
+        result.notifications += 1
 
     async def run_phase_b(self, result: LovedTurnResult, db_now: Callable[[], Awaitable[datetime]]) -> None:
         """Paso 6 (§2.2): resuelve el lote global, con tope de tiempo y corte por disyuntor.

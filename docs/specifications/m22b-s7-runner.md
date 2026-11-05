@@ -46,7 +46,7 @@ Copia de `PlaylistImportRunner` (`library/playlist_import_runner.py:90-151`):
 `seeded`, `marked_removed`, `unmarked_removed`, `picks_settled`, `picks_closed`, `likes_imported`, `likes_already`,
 `likes_not_applicable`, `likes_signal_gone`, `removed`, `retried_failed`, `initial_completed`, `resolved`,
 `needs_pick`, `no_match`, `transient`, `no_budget`, `spacing`, `waits`, `provider_halted`, `step_budget_exhausted`,
-`errors`, `notified_users`. Sólo enteros y booleanos.
+`errors`, `notifications` (cuenta avisos enviados, no usuarios distintos). Sólo enteros y booleanos.
 
 ---
 
@@ -87,9 +87,11 @@ Notas de la fase A:
   llama a Last.fm, y como la fase B corre **después**, sus pendientes ya no existen cuando se elige el lote. No hace
   falta filtro de vínculo en `_NEXT_BATCH`. Borrar `lastfm_loved_sync` sigue siendo S8.
 - **1b — condición exacta** **[propia sobre DM-10]**: marca `initial_completed_at = now()` si (i) es nulo, (ii) existe
-  `lastfm_signal_sync` `loved_full` del usuario con `last_outcome IN ('ok','empty','malformed')` (R55, decisión del
-  orquestador: la lectura ocurrió y sembró lo que leyó; lo que faltara entra después como incremental) y
-  `last_success_at <= :seeded_before`. La (ii) **no** demuestra que las páginas estén sembradas (R54):
+  `lastfm_signal_sync` `loved_full` del usuario con `last_outcome IN ('ok','empty','malformed')` (R55, R80) y
+  `last_success_at <= :seeded_before`. Se acepta `malformed` porque, sin ello, un `malformed` persistente dejaría la
+  importación en `importing` para siempre. Con un `malformed` transitorio la marca puede llegar antes de que el
+  siguiente barrido completo (que se reprograma pronto) siembre lo que faltaba, y entonces vuelve a haber pendientes.
+  S9: un `loved_full` con `malformed` persistente no puede mostrar «al día». La (ii) **no** demuestra que las páginas estén sembradas (R54):
   `last_success_at` es reloj del worker y anterior a su commit. Lo que cierra R14 es la (iv), junto con la (iii):
   (iii) no hay ítem `pending_resolution`, (iv) no hay clave en `personalization_signal` `kind='loved'` sin ítem. El
   `UPDATE` fija también `updated_at = now()` (R58).

@@ -258,7 +258,7 @@ async def test_other_exception_writes_transient_continues_and_logs_only_the_type
     assert "Artista Secreto" not in caplog.text
 
 
-async def test_safety_net_that_settles_notifies_that_user_once_at_the_end():
+async def test_safety_net_that_settles_notifies_each_user_once():
     a, b = Item("a"), Item("b", user_id="u2")
     notified = []
 
@@ -269,7 +269,7 @@ async def test_safety_net_that_settles_notifies_that_user_once_at_the_end():
     result = LovedTurnResult()
     await run_phase_b(runner, result)
     assert sorted(notified) == ["u1", "u2"]
-    assert result.notified_users == 2
+    assert result.notifications == 2
     assert result.errors == 2
 
 
@@ -375,7 +375,7 @@ async def test_notifies_per_changed_item_never_for_wait_or_unsettled():
     result = LovedTurnResult()
     await run_phase_b(runner, result)
     assert notified == ["u1", "u1"]
-    assert result.notified_users == 2
+    assert result.notifications == 2
 
     runner, _, _, _ = build([ns], {ns: [K.NO_MATCH]}, settled=False, notify=notify)
     await run_phase_b(runner, LovedTurnResult())
@@ -449,13 +449,21 @@ async def test_raw_database_error_in_next_batch_counts_error():
 async def test_raw_database_error_in_immediate_like_halts_the_phase():
     a, b = Item("a"), Item("b")
     writer = FakeLikeWriter(error=OperationalError("s", {}, Exception()))
+    notified = []
+
+    async def notify(user_id):
+        notified.append(user_id)
+
     runner, _, resolver, _ = build(
-        [a, b], {a: [K.RESOLVED], b: [K.RESOLVED]}, settled=True, like_writer=writer, notify=_noop_notify
+        [a, b], {a: [K.RESOLVED], b: [K.RESOLVED]}, settled=True, like_writer=writer, notify=notify
     )
     result = LovedTurnResult()
     await run_phase_b(runner, result)
     assert result.errors == 1
     assert len(resolver.calls) == 1
+    # El ítem ya asentado sí se confirmó: lo avisa el barrido del `finally`.
+    assert notified == ["u1"]
+    assert result.notifications == 1
 
 
 async def test_notify_failure_is_logged_and_does_not_count(caplog):
@@ -468,5 +476,5 @@ async def test_notify_failure_is_logged_and_does_not_count(caplog):
     result = LovedTurnResult()
     with caplog.at_level(logging.DEBUG):
         await run_phase_b(runner, result)
-    assert result.notified_users == 0
+    assert result.notifications == 0
     assert "RuntimeError" in caplog.text

@@ -65,8 +65,10 @@ _RETRY_FAILED_AFTER_FULL_READ = text(
 # sembró algo (`ok`, `empty` o `malformed`, terminada antes de `:seeded_before`), (iii) no queda ningún ítem
 # `pending_resolution` y (iv) ninguna loved del usuario carece de ítem. Los demás estados no bloquean.
 # La (ii) NO demuestra que las páginas estén sembradas: `last_success_at` es reloj del worker y anterior a su commit.
-# Lo que cierra R14 es la (iv), junto con la (iii). Un `malformed` también cuenta (R55): la lectura ocurrió y sembró lo
-# que leyó; lo que faltara entra después como incremental.
+# Lo que cierra R14 es la (iv), junto con la (iii). Un `malformed` también cuenta (R55, R80): sin ello, un `malformed`
+# persistente dejaría la importación en `importing` para siempre. Con uno transitorio la marca puede llegar antes de que
+# el siguiente barrido completo (que se reprograma pronto) siembre lo que faltaba, y entonces vuelve a haber pendientes.
+# S9: un `loved_full` con `malformed` persistente no puede mostrar «al día».
 _MARK_INITIAL_COMPLETED = text(
     "UPDATE lastfm_loved_sync SET initial_completed_at = now(), updated_at = now() "
     "WHERE user_id = :user_id AND initial_completed_at IS NULL "

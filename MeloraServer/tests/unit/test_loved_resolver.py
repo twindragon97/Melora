@@ -388,6 +388,15 @@ async def test_exception_gives_transient_and_leaves_breaker_alone():
     assert "success" not in fakes.calls
 
 
+@pytest.mark.parametrize("error", [OSError("red caída"), TimeoutError("agotado")])
+async def test_os_and_timeout_errors_from_resolve_queued_give_transient(error):
+    fakes = Fakes()
+    fakes.duration = NoDuration()
+    fakes.resolve_error = error
+    _, outcome = await run(fakes)
+    assert outcome.kind is LovedOutcomeKind.TRANSIENT
+
+
 async def test_timeout_gives_transient():
     fakes = Fakes()
     fakes.duration = NoDuration()
