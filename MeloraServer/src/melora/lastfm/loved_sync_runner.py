@@ -62,6 +62,13 @@ class LovedTurnResult:
     notified_users: int = 0
 
 
+@dataclass(slots=True)
+class _UserProgress:
+    """Si algún paso del usuario ya cambió la tarjeta; sobrevive a un fallo posterior."""
+
+    changed: bool = False
+
+
 class LovedSyncRunner:
     def __init__(
         self,
@@ -85,8 +92,9 @@ class LovedSyncRunner:
             return False
         for user_id in user_ids:
             result.users += 1
+            progress = _UserProgress()
             try:
-                changed = await self._sync_user(user_id, seeded_before, result)
+                await self._sync_user(user_id, seeded_before, result, progress)
             except DatabaseUnavailableError:
                 result.errors += 1
                 logger.warning("Sin base de datos en la fase A de loved; se salta la fase B.")
@@ -94,46 +102,48 @@ class LovedSyncRunner:
             except Exception as error:
                 result.errors += 1
                 logger.warning("Falló la fase A de loved de un usuario: %s", type(error).__name__)
-                continue
-            await self._notify_if_changed(user_id, changed, result)
+            # Cada paso es su propia transacción: lo ya escrito está confirmado aunque
+            # un paso posterior falle, así que la tarjeta debe avisarse igualmente.
+            await self._notify_if_changed(user_id, progress.changed, result)
         return True
 
-    async def _sync_user(self, user_id: uuid.UUID, seeded_before: datetime, result: LovedTurnResult) -> bool:
+    async def _sync_user(
+        self, user_id: uuid.UUID, seeded_before: datetime, result: LovedTurnResult, progress: _UserProgress
+    ) -> None:
         store = self._item_store
-        changed = False
 
         seeded = await store.seed_user(user_id)
         result.seeded += seeded
-        changed |= seeded > 0
+        progress.changed |= seeded > 0
 
         if await store.mark_initial_completed(user_id, seeded_before):
             result.initial_completed += 1
-            changed = True
+            progress.changed = True
 
         marked, unmarked = await store.reconcile_removed_locally(user_id)
         result.marked_removed += marked
         result.unmarked_removed += unmarked
-        changed |= marked + unmarked > 0
+        progress.changed |= marked + unmarked > 0
 
         settled = await store.settle_resolved_picks(user_id)
         result.picks_settled += settled
-        changed |= settled > 0
+        progress.changed |= settled > 0
 
         closed = await store.close_abandoned_picks(user_id)
         result.picks_closed += closed
-        changed |= closed > 0
+        progress.changed |= closed > 0
 
         for artist_key, title_key in await store.resolved_without_like(user_id):
-            changed |= self._count_like(await self._like_writer.apply_like(user_id, artist_key, title_key), result)
+            outcome = await self._like_writer.apply_like(user_id, artist_key, title_key)
+            progress.changed |= self._count_like(outcome, result)
 
         removed = await store.remove_unloved_without_like(user_id)
         result.removed += removed
-        changed |= removed > 0
+        progress.changed |= removed > 0
 
         retried = await store.retry_failed_after_full_read(user_id)
         result.retried_failed += retried
-        changed |= retried > 0
-        return changed
+        progress.changed |= retried > 0
 
     @staticmethod
     def _count_like(outcome: LikeWriteResult, result: LovedTurnResult) -> bool:

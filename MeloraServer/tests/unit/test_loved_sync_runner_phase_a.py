@@ -223,9 +223,26 @@ async def test_a_user_that_raises_does_not_stop_the_next(caplog):
     assert proceed is True
     assert result.errors == 1
     assert ("retry_failed_after_full_read", healthy) in store.calls
-    assert notified == [healthy]
+    assert notified == [broken, healthy]
     assert "RuntimeError" in caplog.text
     assert SECRET_NAME not in caplog.text
+
+
+async def test_a_user_that_raises_after_a_step_changed_the_card_is_still_notified():
+    broken, healthy = uuid.uuid4(), uuid.uuid4()
+    store = FakeStore(
+        [broken, healthy],
+        returns={"seed_user": 1},
+        fail={("reconcile_removed_locally", broken): RuntimeError("boom")},
+    )
+    runner, notified = build(store)
+
+    proceed, result = await run(runner)
+
+    assert proceed is True
+    assert result.errors == 1
+    assert notified == [broken, healthy]
+    assert ("retry_failed_after_full_read", healthy) in store.calls
 
 
 async def test_database_unavailable_cuts_and_skips_phase_b():

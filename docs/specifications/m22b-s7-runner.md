@@ -58,7 +58,8 @@ Para cada `user_id` de `users_to_sync()` (`loved_item_store.py:310-314`; incluye
 fallo de un usuario (`SQLAlchemyError` o `Exception`) se registra con su tipo, `errors += 1`, y se pasa al siguiente;
 `DatabaseUnavailableError` corta la fase A y salta la B (si no hay base, no hay nada útil que hacer). `changed[user]`
 se pone a `True` si **cualquier** paso marca «cambia la tarjeta»; al acabar los pasos del usuario, si `changed`, se
-emite el aviso (§6).
+emite el aviso (§6). **[propia, S7-1b]** También si el usuario falló a mitad: lo ya escrito está confirmado (cada paso
+es su transacción), así que se avisa antes de pasar al siguiente. Con `DatabaseUnavailableError`, no.
 
 | # | Paso (DM-8) | Llamada | Frontera de transacción | Cambia la tarjeta si… |
 |---|---|---|---|---|
