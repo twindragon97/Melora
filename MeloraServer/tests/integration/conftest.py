@@ -37,7 +37,33 @@ def test_settings() -> Settings:
     test_db_name = _test_database_name()
     if not test_db_name:
         pytest.skip("MELORA_TEST_DB_NAME no está definida: se omiten las pruebas de integración")
-    return dataclasses.replace(load_settings(), db_name=test_db_name)
+    production_settings = load_settings()
+    _refuse_production_database(test_db_name, production_settings.db_name)
+    return dataclasses.replace(production_settings, db_name=test_db_name)
+
+
+def _refuse_production_database(test_db_name: str, production_db_name: str) -> None:
+    """Aborta si la base de pruebas es la de producción (A51).
+
+    Varias pruebas de integración hacen `TRUNCATE` globales; apuntadas a la base
+    real borrarían los datos del owner. Se llama antes de que nadie parchee
+    `MELORA_DB_NAME` (`test_db_env`), así que `production_db_name` es la real.
+    """
+    if test_db_name == production_db_name:
+        pytest.fail(
+            f"MELORA_TEST_DB_NAME ('{test_db_name}') es la misma base que MELORA_DB_NAME "
+            "(la de producción). Las pruebas de integración hacen TRUNCATE globales: "
+            "se aborta para no borrar datos reales. Usa una base distinta (p. ej. melora_ci)."
+        )
+
+
+def _refuse_unexpected_database(actual_db_name: str, expected_db_name: str) -> None:
+    """Aborta si la conexión no cae en la base que se creía (`current_database()`)."""
+    if actual_db_name != expected_db_name:
+        pytest.fail(
+            f"La conexión de pruebas está en la base '{actual_db_name}', no en "
+            f"'{expected_db_name}'. Se aborta antes de ejecutar TRUNCATE globales."
+        )
 
 
 async def _can_connect(url: str) -> bool:
@@ -92,7 +118,18 @@ async def require_test_database(test_settings: Settings) -> Settings:
             "`MeloraServer/`:\n"
             "  docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d"
         )
+    actual_db_name = await _current_database(test_settings.owner_database_url)
+    _refuse_unexpected_database(actual_db_name, test_settings.db_name)
     return test_settings
+
+
+async def _current_database(url: str) -> str:
+    engine = create_async_engine(url, poolclass=NullPool)
+    try:
+        async with engine.connect() as connection:
+            return (await connection.execute(text("SELECT current_database()"))).scalar_one()
+    finally:
+        await engine.dispose()
 
 
 @pytest.fixture
