@@ -4699,6 +4699,24 @@ Tras M29 el owner elige **M23**. Inventario y preguntas en `docs/discovery/m23-m
 13. **Medir Last.fm antes de diseñar:** sí, con un script que ejecuta el owner, como en M22. Hecho:
     `docs/research/lastfm-official/mediciones-m23.md`.
 
+### D-322 · M23c: milestone elegido y preguntas de producto (2026-11-05, decidida)
+
+Tras M22b el owner elige **M23c**: «Save as playlist» y mixes de Artist, Genre y Radio. Inventario en
+`docs/discovery/m23c-inventory.md` e investigación en `m23c-spotify-research.md`. Decide todo con la opción recomendada:
+
+1. **Radio (Q1):** las dos formas, como Spotify. «Go to radio» bajo demanda desde los menús de canción, artista y álbum, y
+   tarjetas de radio sugeridas por el sistema en Home. La entrada de menú no está en el HTML; se acepta como ampliación.
+2. **Artist mix (Q2):** hasta 6, con tope configurable, de los artistas con más peso reciente. Título «<Artista> Mix»; un artista
+   no se repite como semilla.
+3. **Genre mix (Q3):** hasta 6, con tope configurable, y sólo etiquetas que sean géneros (fuera décadas, ánimos y etiquetas
+   personales). Título «<Género> Mix». Antes de diseñar el filtro se miden las etiquetas reales.
+4. **Home (Q4):** una fila por familia (Daily, Artist, Genre, Radio…), y las filas vacías no se muestran. Amplía el
+   prototipo, que pinta una sola fila.
+5. **Guardar dos veces (Q5):** cada pulsación crea otra copia, y los reintentos de red no duplican. Al guardar, el botón confirma
+   en el sitio y un aviso ofrece «Open».
+6. **Nombre (Q6):** título del mix y fecha corta («Discovery Mix · Nov 5»), renombrable después.
+7. **Procedencia (Q7):** nota discreta «Saved from <mix>», sin atribución de Last.fm.
+
 ### D-321 · M22b APROBADO (2026-11-05, decidida)
 
 El owner da el APROBADO de M22b (loved de Last.fm → Liked Songs). El árbol que aprueba es `8a538fc2`. Antes del
