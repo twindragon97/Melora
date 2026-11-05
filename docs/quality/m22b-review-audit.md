@@ -474,3 +474,8 @@ tras el unlike que el paso 3c no vuelve a dar el like; **B2** contadores dependi
 señales loved en el arnés o contar sólo al usuario sembrado, en las pruebas hermanas a la vez); **B5** comentario de
 `_SETTLE_RESOLVED_PICKS` («en el siguiente turno»: ahora es el mismo). B3/B4 informativos: la rama `needs_pick` del
 filtro S7-e la cubre su unitaria.
+
+### Batería de integración entera sobre `70145de6` (M22b completo, 2026-11-05)
+
+2385 ok, 1 omitida, **0 fallos** (72 min). Cubre todo lo posterior a `23d98910`: S9, S10, S7-5, las correcciones
+R103-R112 y las integraciones I2a-I2d, I4 e I-S7c.
