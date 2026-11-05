@@ -227,6 +227,7 @@ def _mark_initial() -> tuple[bool, str, dict]:
 def test_mark_initial_completed_is_one_update_that_returns_whether_one_row_changed() -> None:
     marked, sql, _ = _mark_initial()
     assert sql.startswith("UPDATE lastfm_loved_sync SET initial_completed_at = now()")
+    assert sql.count("UPDATE") == 1
     assert marked is False  # el doble devuelve rowcount 3, no 1
 
 
@@ -241,7 +242,7 @@ def test_mark_initial_completed_requires_the_four_conditions() -> None:
     assert "initial_completed_at IS NULL" in sql
     assert "full_read.signal = 'loved_full'" in sql
     assert "full_read.last_success_at <= :seeded_before" in sql
-    assert "full_read.last_outcome IN (:ok_outcome, :empty_outcome)" in sql
+    assert "full_read.last_outcome IN (:ok_outcome, :empty_outcome, :malformed_outcome)" in sql
     assert "pending.resolution_state = 'pending_resolution'" in sql
     assert "signal.kind = 'loved' AND NOT EXISTS (SELECT 1 FROM lastfm_loved_item seeded" in sql
     assert "seeded.artist_key = signal.artist_key AND seeded.title_key = signal.title_key" in sql
@@ -268,7 +269,19 @@ def test_mark_initial_completed_binds_seeded_before_and_outcomes() -> None:
         "seeded_before": _SEEDED_BEFORE,
         "ok_outcome": "ok",
         "empty_outcome": "empty",
+        "malformed_outcome": "malformed",
     }
+
+
+def test_mark_initial_completed_touches_updated_at() -> None:
+    _, sql, _ = _mark_initial()
+    assert sql.startswith("UPDATE lastfm_loved_sync SET initial_completed_at = now(), updated_at = now() ")
+
+
+def test_retry_failed_does_not_accept_a_malformed_full_read() -> None:
+    _, sql, params = _run("retry_failed_after_full_read")
+    assert "malformed" not in sql
+    assert "malformed" not in params.values()
 
 
 class _BatchResult:

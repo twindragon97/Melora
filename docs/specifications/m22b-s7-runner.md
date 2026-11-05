@@ -87,10 +87,12 @@ Notas de la fase A:
   llama a Last.fm, y como la fase B corre **después**, sus pendientes ya no existen cuando se elige el lote. No hace
   falta filtro de vínculo en `_NEXT_BATCH`. Borrar `lastfm_loved_sync` sigue siendo S8.
 - **1b — condición exacta** **[propia sobre DM-10]**: marca `initial_completed_at = now()` si (i) es nulo, (ii) existe
-  `lastfm_signal_sync` `loved_full` del usuario con `last_outcome IN ('ok','empty')` y
-  `last_success_at <= :seeded_before` (la lectura terminó **antes** de sembrar, así que sus páginas están sembradas:
-  cierra R14 aunque una página o la lectura entera acabe entre 1 y 1b), (iii) no hay ítem `pending_resolution`, (iv) no
-  hay clave en `personalization_signal` `kind='loved'` sin ítem (segunda defensa de R14, la que pide la fila literal).
+  `lastfm_signal_sync` `loved_full` del usuario con `last_outcome IN ('ok','empty','malformed')` (R55, decisión del
+  orquestador: la lectura ocurrió y sembró lo que leyó; lo que faltara entra después como incremental) y
+  `last_success_at <= :seeded_before`. La (ii) **no** demuestra que las páginas estén sembradas (R54):
+  `last_success_at` es reloj del worker y anterior a su commit. Lo que cierra R14 es la (iv), junto con la (iii):
+  (iii) no hay ítem `pending_resolution`, (iv) no hay clave en `personalization_signal` `kind='loved'` sin ítem. El
+  `UPDATE` fija también `updated_at = now()` (R58).
   `needs_pick`, `no_match`, `failed` y `resolved` sin like **no** bloquean: DM-10 sólo cuenta `pending_resolution`.
   Permisos: `melora_app` lee esas columnas de `lastfm_signal_sync` y `personalization_signal` y actualiza
   `lastfm_loved_sync` (spec §3.4, filas 189-191). Consecuencia: como 1 corre antes que 1b en el mismo turno, un ítem

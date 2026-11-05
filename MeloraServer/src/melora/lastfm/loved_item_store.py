@@ -61,15 +61,18 @@ _RETRY_FAILED_AFTER_FULL_READ = text(
     "AND full_read.signal = 'loved_full' AND full_read.last_success_at > item.updated_at "
     "AND full_read.last_outcome IN (:ok_outcome, :empty_outcome))"
 )
-# DM-10 / R14: la importación inicial se da por completada una sola vez, cuando (ii) hubo una lectura completa buena
-# terminada antes de sembrar (`:seeded_before`, así sus páginas ya están sembradas), (iii) no queda ningún ítem
+# DM-10 / R14: la importación inicial se da por completada una sola vez, cuando (ii) hubo una lectura completa que
+# sembró algo (`ok`, `empty` o `malformed`, terminada antes de `:seeded_before`), (iii) no queda ningún ítem
 # `pending_resolution` y (iv) ninguna loved del usuario carece de ítem. Los demás estados no bloquean.
+# La (ii) NO demuestra que las páginas estén sembradas: `last_success_at` es reloj del worker y anterior a su commit.
+# Lo que cierra R14 es la (iv), junto con la (iii). Un `malformed` también cuenta (R55): la lectura ocurrió y sembró lo
+# que leyó; lo que faltara entra después como incremental.
 _MARK_INITIAL_COMPLETED = text(
-    "UPDATE lastfm_loved_sync SET initial_completed_at = now() "
+    "UPDATE lastfm_loved_sync SET initial_completed_at = now(), updated_at = now() "
     "WHERE user_id = :user_id AND initial_completed_at IS NULL "
     "AND EXISTS (SELECT 1 FROM lastfm_signal_sync full_read WHERE full_read.user_id = :user_id "
     "AND full_read.signal = 'loved_full' AND full_read.last_success_at <= :seeded_before "
-    "AND full_read.last_outcome IN (:ok_outcome, :empty_outcome)) "
+    "AND full_read.last_outcome IN (:ok_outcome, :empty_outcome, :malformed_outcome)) "
     "AND NOT EXISTS (SELECT 1 FROM lastfm_loved_item pending WHERE pending.user_id = :user_id "
     "AND pending.resolution_state = 'pending_resolution') "
     "AND NOT EXISTS (SELECT 1 FROM personalization_signal signal WHERE signal.user_id = :user_id "
@@ -119,6 +122,8 @@ _UNMARK_REMOVED_LOCALLY = text(
 # `signal_store` fija `last_success_at` también en un barrido `malformed`; solo `ok` y `empty` son lectura completa buena.
 _FULL_READ_OK_OUTCOME = "ok"
 _FULL_READ_EMPTY_OUTCOME = "empty"
+# Solo lo acepta `mark_initial_completed` (R55); el reintento de `failed` sigue sin contarlo como lectura buena.
+_FULL_READ_MALFORMED_OUTCOME = "malformed"
 # Quien vació todos sus loved no tiene filas de señal (M23a las borra), pero sí fila de sync hasta la purga: sin
 # la unión, el runner no limpiaría sus ítems y el resolvedor daría like a algo que acaba de desmarcar (hallazgo R10).
 _USERS_TO_SYNC = text(
@@ -301,6 +306,7 @@ class LovedItemStore:
                     "seeded_before": seeded_before,
                     "ok_outcome": _FULL_READ_OK_OUTCOME,
                     "empty_outcome": _FULL_READ_EMPTY_OUTCOME,
+                    "malformed_outcome": _FULL_READ_MALFORMED_OUTCOME,
                 },
             )
             return result.rowcount == 1
