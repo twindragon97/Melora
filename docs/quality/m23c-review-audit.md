@@ -44,3 +44,15 @@ su prueba en rojo con una mutación, y todas las mutaciones quedaron revertidas.
 
 `flutter test` completo: **3801 pruebas, 0 fallos**; `analyze` limpio. Lo que sigue sin codificar en otras rutas y el shell
 fijo a móvil en otros sitios son anteriores a M23c: van a `improvements.md` §47.
+
+### Re-revisión y re-auditoría de las correcciones (`0c731693..847d5068`): PASS, 2026-11-05
+
+- **Primera ronda (`..f9e990b2`):**
+  - **Re-revisión: PASS.** Hallazgos nuevos: R-c11 (baja; Home vacía con sólo radios `on_demand`), arreglado en `847d5068`; y R-c12 (baja; aviso de una sesión que llega a la siguiente).
+  - **Re-auditoría: PASS.** Hallazgos: A-c4 (info), a mejoras §47.7; y A-c5, igual que R-c12.
+  - R-c12 y A-c5 se arreglaron juntos en `c0cd0852`. La auditoría acertó: el guardado tampoco estaba protegido.
+- **Segunda ronda (`31ddeddb..847d5068`):**
+  - **Re-revisión: PASS.** R-c13 (comentario duplicado) arreglado; R-c14 (info) a §47.5.
+  - **Re-auditoría: PASS.** Verificó que la generación sube en cada cierre de sesión y que no hay cambio de usuario sin pasar por no autenticado. A-c6 (info, no alcanzable) a §47.6; A-c7 sin superficie.
+- `flutter test` completo: **3811 pruebas, 0 fallos**.
+- **El cliente de M23c queda cerrado**, a falta de la integración real contra S9-S11.

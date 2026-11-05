@@ -1796,3 +1796,10 @@ Hallados en la revisión de M23b (`docs/quality/m23b-review-audit.md`) y dejados
    esa radio hasta reiniciar la app. Los timeouts de red lo acotan.
 4. **Menú «…» de cabecera en escritorio**: abre el diálogo centrado de `showMeloraSheet`, no un menú emergente junto al
    botón como en Spotify.
+5. **Generación de sesión en `PlaylistsController`** (R-c14): `go_to_radio.dart` la usa como reloj de sesión. Si aparece un
+   tercer consumidor, moverla a `SessionController`.
+6. **`signIn` no comprueba que no haya ya sesión** (A-c6, `session_controller.dart:671`): hoy no es alcanzable, pero un
+   `authenticated → authenticated` con otro usuario heredaría el estado del anterior. Guardia al entrar o subir la generación
+   siempre al entrar en `authenticated`.
+7. **Ids `.`, `..` y `new`** (A-c4): `encodeComponent` no los cambia; un servidor hostil podría desviar la navegación a `/` o a
+   crear playlist. Validar que tengan forma de UUID, junto con el punto 1.

@@ -57,8 +57,6 @@ Future<void> startRadioFrom(
     toast.show(AppStrings.radioStartFailed);
     return;
   }
-  // Un segundo toque mientras la primera petición vuela no lanza otro POST ni
-  // apila otra pantalla de mix (R-c5).
   // Se toma antes del `await`: la fila puede haber salido de pantalla.
   final GoRouter router = GoRouter.of(context);
   final MixesRepository repository = ref.read(mixesRepositoryProvider);
