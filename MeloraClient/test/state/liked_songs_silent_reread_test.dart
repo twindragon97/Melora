@@ -161,6 +161,91 @@ void main() {
     );
   });
 
+  test(
+    'R116: una pista que sólo está en la página que llega durante la '
+    'relectura y se descarga a mitad: la relectura se vuelve a pedir',
+    () async {
+      // La pista nueva va la primera: la página 1 de la relectura se lee (y
+      // queda congelada) antes del resultado de descarga.
+      final List<LikedTrackEntry> withNewTrack = <LikedTrackEntry>[
+        LikedTrackEntry(
+          addedAt: DateTime.utc(2026, 10, 18),
+          row: buildPlaylistEntry('liked-track-120', 'track-120').row,
+        ),
+        ..._entries(120),
+      ];
+      server.likedEntries = withNewTrack;
+      final Completer<void> gate = server.holdNextLikedRead = Completer<void>();
+      final Future<void> reading = controller.refreshInPlace();
+      await pumpEventQueue();
+      controller.applyDownloadResult(
+        'track-120',
+        queuedDownloadResponse,
+        sessionGeneration: controller.sessionGeneration,
+      );
+      server.likedEntries = <LikedTrackEntry>[
+        LikedTrackEntry(
+          addedAt: DateTime.utc(2026, 10, 18),
+          row: buildPlaylistEntry(
+            'liked-track-120',
+            'track-120',
+            availability: Availability.queued,
+          ).row,
+        ),
+        ..._entries(120),
+      ];
+      gate.complete();
+      await reading;
+      await pumpEventQueue();
+
+      expect(
+        state().entries
+            .firstWhere((LikedTrackEntry e) => e.row.track.id == 'track-120')
+            .row
+            .availability,
+        Availability.queued,
+      );
+    },
+  );
+
+  test('R117: un aviso durante el primer reload, antes de la primera página, '
+      'se pospone y no se pierde', () async {
+    final ProviderContainer fresh = ProviderContainer(
+      overrides: [
+        sessionControllerProvider.overrideWith(FakeSignedInSession.new),
+        librarySavesRepositoryProvider.overrideWithValue(server),
+      ],
+    );
+    addTearDown(fresh.dispose);
+    final LikedSongsController freshController = fresh.read(
+      likedSongsControllerProvider.notifier,
+    );
+    final Completer<void> gate = server.holdNextLikedRead = Completer<void>();
+    final Future<void> loading = freshController.reload();
+    await pumpEventQueue();
+    final LikedSongsState during = fresh.read(likedSongsControllerProvider);
+    expect(during.hasLoaded, isFalse);
+    expect(during.isLoading, isTrue);
+    // Misma longitud, otra primera fila: el reload ya congeló su página 1.
+    server.likedEntries = <LikedTrackEntry>[
+      LikedTrackEntry(
+        addedAt: DateTime.utc(2026, 10, 18),
+        row: buildPlaylistEntry('liked-track-new', 'track-new').row,
+      ),
+      ..._entries(120).skip(1),
+    ];
+
+    await freshController.refreshInPlace();
+    gate.complete();
+    await loading;
+    await pumpEventQueue();
+
+    expect(
+      fresh.read(likedSongsControllerProvider).entries.first.row.track.id,
+      'track-new',
+    );
+  });
+
   test('R114: la relectura entera correcta borra un error viejo', () async {
     server.failLikedTracksAtCursor = '50';
     await controller.reload();

@@ -210,11 +210,16 @@ class LikedSongsController extends Notifier<LikedSongsState> {
 
   Future<void> _rereadInPlace() async {
     final String? baseUrl = ref.read(sessionControllerProvider).server?.url;
-    if (baseUrl == null || !state.hasLoaded) {
+    if (baseUrl == null) {
       return;
     }
+    // Antes que `hasLoaded`: un aviso que llega durante el primer `reload`,
+    // antes de su primera página, también se pospone (R117).
     if (state.isLoading) {
       _isRereadDeferred = true;
+      return;
+    }
+    if (!state.hasLoaded) {
       return;
     }
     final int generation = _generation;
@@ -337,12 +342,14 @@ class LikedSongsController extends Notifier<LikedSongsState> {
     if (sessionGeneration != _sessionGeneration) {
       return;
     }
+    // Antes de la salida temprana: la pista puede estar sólo en una página que
+    // una relectura en curso ya trae congelada (R116).
+    _downloadResultCount++;
     if (!state.entries.any(
       (LikedTrackEntry entry) => entry.row.track.id == trackId,
     )) {
       return;
     }
-    _downloadResultCount++;
     final Set<Permission> permissions = ref
         .read(sessionControllerProvider)
         .permissions;
