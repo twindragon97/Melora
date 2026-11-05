@@ -1784,3 +1784,15 @@ Hallados en la revisión de M23b (`docs/quality/m23b-review-audit.md`) y dejados
 - **A54:** los helpers que truncan (`tests/integration/seed_playback.py` `vaciar_catalogo`, `motor_propietario`)
   aceptan cualquier `Settings`; hoy todos sus usos vienen de las fixtures guardadas, pero una prueba futura con
   `load_settings()` borraría la base real. Remedio opcional: que comprueben ellos mismos `current_database()`.
+
+## 47. Restos de la revisión y auditoría del cliente de M23c (2026-11-05)
+
+1. **Ids sin codificar en otras rutas** (patrón de A-c1): `Routes.album`, `artist`, `playlistEdit`, `catalogArtist` y
+   `externalArtist` interpolan ids del servidor o de YouTube Music sin `Uri.encodeComponent`. `playlist` y `mix` ya codifican
+   (`f9e990b2`). Sólo afecta a navegación interna con un servidor hostil.
+2. **Shell fijo a móvil** (patrón de R-c7): `detail_scaffold.dart` (530, 550, 864, 896, 1508), `album_screen.dart:41` y
+   `artist_screen.dart:56` pasan `MeloraShell.mobile` fijo. Hoy no tiene efecto visible conocido.
+3. **Guarda en vuelo de «Go to radio» como estado de módulo** (`_radiosInFlight`): una petición que nunca termine bloquearía
+   esa radio hasta reiniciar la app. Los timeouts de red lo acotan.
+4. **Menú «…» de cabecera en escritorio**: abre el diálogo centrado de `showMeloraSheet`, no un menú emergente junto al
+   botón como en Spotify.

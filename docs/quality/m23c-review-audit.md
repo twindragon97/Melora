@@ -30,3 +30,17 @@ su prueba en rojo con una mutación, y todas las mutaciones quedaron revertidas.
 | A-c2 | baja (hipótesis) | Un aviso con «Open» o «Retry» puede sobrevivir a un cambio de sesión | **Verificar y arreglar** si el controlador de avisos no se limpia |
 | A-c3 | info | `entry_id` sin validar en el cliente | Lo valida el servidor (S10) |
 | — | servidor | La clave de idempotencia ligada al usuario, `saved_from_mix_title` propia y `POST /me/radios` con propiedad | Para la auditoría de S8-S10 |
+
+### Correcciones del cliente (`0c731693..f9e990b2`), 2026-11-05
+
+| Hallazgo | Commit | Notas |
+|---|---|---|
+| R-c1, R-c4 | `12bca7db` | La clave y la generación viajan juntas; `idempotencyKeyReused` propio sin Retry; sin Retry en `notFound`; el Retry no sale si hay otra petición en vuelo |
+| R-c2 | `cabcef37` | Atribución una sola vez, en la primera fila pintada; todas las filas dentro de `MadeForYouRegion` |
+| D-324, R-c5, R-c6 | `8ee171d8` | Menú «…» (`HeroMoreButton`) en artista y álbum; álbum `ytm:` sin «…»; guarda en vuelo por `tipo:id`; «Your radio is ready» |
+| R-c8, R-c9 | `62f08cb1` | `mix_families.dart` único; Home sólo con `origin == system`; `MixScreen` usa `mixDisplayTitle` |
+| A-c2 | `a235e1e0` | **Ya estaba cubierto**: `SessionController` llama a `dismiss()` al cerrar sesión. Mi búsqueda fue incompleta. Se añade una prueba de regresión |
+| A-c1, R-c7 | `f9e990b2` | `Uri.encodeComponent` en `Routes.playlist` y `Routes.mix` (go_router decodifica, `match.dart:207`); el aviso Building usa `meloraShellProvider`. R-c7 sin prueba |
+
+`flutter test` completo: **3801 pruebas, 0 fallos**; `analyze` limpio. Lo que sigue sin codificar en otras rutas y el shell
+fijo a móvil en otros sitios son anteriores a M23c: van a `improvements.md` §47.
