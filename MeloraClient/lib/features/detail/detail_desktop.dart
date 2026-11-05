@@ -25,7 +25,6 @@ import '../../state/playback_controller.dart';
 import '../../state/playlist_view_sort.dart';
 import '../../ui/artwork_image.dart';
 import '../../ui/playlist_cover.dart';
-import '../../ui/empty_state.dart';
 import '../../ui/hoverable.dart';
 import '../../ui/rotation_highlight.dart';
 import '../../ui/strings/app_strings.dart';
@@ -53,6 +52,7 @@ class DesktopDetailView extends ConsumerWidget {
     required this.extraSections,
     this.leadingSections = const <Widget>[],
     required this.emptyMessage,
+    this.emptyIsBusy = false,
     this.showDisabledDownloadScaffold = false,
     this.showPlaybackButtons = true,
     this.inertTrackIds = const <String>{},
@@ -113,6 +113,9 @@ class DesktopDetailView extends ConsumerWidget {
 
   final List<Widget> extraSections;
   final String? emptyMessage;
+
+  /// Ver `DetailScaffold.emptyIsBusy`.
+  final bool emptyIsBusy;
 
   /// M6 §6.3: opción aditiva, apagada por defecto -- ver
   /// `track_row.dart shouldShowDisabledDownloadScaffold`.
@@ -321,9 +324,9 @@ class DesktopDetailView extends ConsumerWidget {
                   emptyMessage != null)
                 Padding(
                   padding: const EdgeInsets.only(top: 36),
-                  child: EmptyState(
-                    icon: Icons.music_note_outlined,
-                    title: emptyMessage!,
+                  child: DetailEmptyBody(
+                    message: emptyMessage!,
+                    isBusy: emptyIsBusy,
                     shell: MeloraShell.desktop,
                   ),
                 )

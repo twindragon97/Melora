@@ -1,0 +1,238 @@
+// M23c C6: «Go to radio» en el menú de pista. Sólo pistas de catálogo; el 409
+// no navega y explica el motivo. El servidor (S10) aún no existe: el
+// repositorio es falso y devuelve lo que dice el contrato de m23c §4.5.
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
+import 'package:melora_client/app/layout_resolver.dart';
+import 'package:melora_client/app/theme/melora_shell.dart';
+import 'package:melora_client/app/theme/melora_theme.dart';
+import 'package:melora_client/data/api/library_saves_repository.dart';
+import 'package:melora_client/data/api/mixes_repository.dart';
+import 'package:melora_client/domain/session.dart';
+import 'package:melora_client/domain/track_list.dart';
+import 'package:melora_client/features/detail/detail_scaffold.dart';
+import 'package:melora_client/state/mixes_providers.dart';
+import 'package:melora_client/state/server_catalog_controller.dart'
+    show trackListItemFromResponse;
+import 'package:melora_client/state/session_controller.dart';
+import 'package:melora_client/state/toast_controller.dart';
+import 'package:melora_client/ui/strings/app_strings.dart';
+
+import '../../support/album_detail_fixture.dart';
+import '../../support/fake_library_saves_repository.dart';
+
+const String _mixSentinel = 'PANTALLA DE MIX';
+
+class _Session extends SessionController {
+  @override
+  SessionState build() => const SessionState.initial().copyWith(
+    server: const ServerInfo(
+      serverName: 'Melora',
+      url: 'http://melora.test',
+      productId: 'melora',
+      apiVersion: 'v1',
+      minimumClientVersion: '1.0.0',
+      authenticationRequired: true,
+      serverVersion: '1.4.0',
+      serverFeatures: <String>[],
+    ),
+  );
+}
+
+class _RadioRepository implements MixesRepository {
+  _RadioRepository(this.result);
+
+  final MixesResult<MixSummary> result;
+  final List<(RadioEntryKind, String)> requests = <(RadioEntryKind, String)>[];
+
+  @override
+  Future<MixesResult<MixSummary>> startRadio({
+    required String baseUrl,
+    required RadioEntryKind entryKind,
+    required String entryId,
+  }) async {
+    requests.add((entryKind, entryId));
+    return result;
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) =>
+      throw UnimplementedError('${invocation.memberName}');
+}
+
+MixSummary _radio() => MixSummary(
+  id: 'radio-1',
+  kind: MixKind.radio,
+  slot: 1,
+  generatedAt: DateTime.utc(2026, 11, 5),
+  itemCount: 0,
+  artistNames: const <String>[],
+  origin: MixOrigin.onDemand,
+  isFilling: true,
+);
+
+TrackListItem _catalogItem() => trackListItemFromResponse(
+  albumDetailFirstRow(albumId: 'al-1', albumTitle: 'Atlas', artistId: 'ar-1'),
+).copyWith(availableActions: const <TrackAction>[TrackAction.addToPlaylist]);
+
+TrackListItem _externalItem() {
+  final TrackListItem catalog = _catalogItem();
+  return catalog.copyWith(track: catalog.track.copyWith(variantKey: ''));
+}
+
+Future<ProviderContainer> _pump(
+  WidgetTester tester,
+  MeloraShell shell,
+  _RadioRepository repository,
+  Widget Function(BuildContext, WidgetRef) button,
+) async {
+  tester.view.physicalSize = const Size(1000, 2000);
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+  final GoRouter router = GoRouter(
+    routes: <RouteBase>[
+      GoRoute(
+        path: '/',
+        builder: (_, _) => Scaffold(
+          body: Consumer(
+            builder: (BuildContext context, WidgetRef ref, _) =>
+                button(context, ref),
+          ),
+        ),
+      ),
+      GoRoute(
+        path: '/mix/:id',
+        builder: (_, GoRouterState state) =>
+            Text('$_mixSentinel ${state.pathParameters['id']}'),
+      ),
+    ],
+  );
+  addTearDown(router.dispose);
+  final ProviderContainer container = ProviderContainer(
+    overrides: [
+      platformOverrideProvider.overrideWithValue(shell),
+      sessionControllerProvider.overrideWith(_Session.new),
+      mixesRepositoryProvider.overrideWithValue(repository),
+      toastSchedulerProvider.overrideWithValue((_, _) {}),
+      librarySavesRepositoryProvider.overrideWithValue(
+        FakeLibrarySavesRepository(),
+      ),
+    ],
+  );
+  addTearDown(container.dispose);
+  await tester.pumpWidget(
+    UncontrolledProviderScope(
+      container: container,
+      child: MaterialApp.router(
+        theme: shell == MeloraShell.mobile
+            ? MeloraTheme.mobile()
+            : MeloraTheme.desktop(),
+        routerConfig: router,
+      ),
+    ),
+  );
+  await tester.pump();
+  return container;
+}
+
+void main() {
+  for (final MeloraShell shell in MeloraShell.values) {
+    group('${shell.name}:', () {
+      testWidgets('el menú de una pista de catálogo ofrece «Go to radio»', (
+        WidgetTester tester,
+      ) async {
+        late List<TrackAction> actions;
+        await _pump(
+          tester,
+          shell,
+          _RadioRepository(MixesSuccess<MixSummary>(_radio())),
+          (BuildContext context, WidgetRef ref) {
+            actions = menuActionsFor(ref, _catalogItem(), null);
+            return const SizedBox();
+          },
+        );
+
+        expect(actions, contains(TrackAction.goToRadio));
+        expect(trackActionLabel(TrackAction.goToRadio), 'Go to radio');
+      });
+
+      testWidgets('una fila externa no lo ofrece', (WidgetTester tester) async {
+        late List<TrackAction> actions;
+        await _pump(
+          tester,
+          shell,
+          _RadioRepository(MixesSuccess<MixSummary>(_radio())),
+          (BuildContext context, WidgetRef ref) {
+            actions = menuActionsFor(ref, _externalItem(), null);
+            return const SizedBox();
+          },
+        );
+
+        expect(actions, isNotEmpty);
+        expect(actions, isNot(contains(TrackAction.goToRadio)));
+      });
+
+      testWidgets('pedirla manda la pista y abre la pantalla del mix', (
+        WidgetTester tester,
+      ) async {
+        final _RadioRepository repository = _RadioRepository(
+          MixesSuccess<MixSummary>(_radio()),
+        );
+        final TrackListItem item = _catalogItem();
+        await _pump(
+          tester,
+          shell,
+          repository,
+          (BuildContext context, WidgetRef ref) => TextButton(
+            onPressed: () =>
+                handleTrackAction(context, ref, item, TrackAction.goToRadio),
+            child: const Text('GO'),
+          ),
+        );
+
+        await tester.tap(find.text('GO'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 500));
+        await tester.pump(const Duration(milliseconds: 500));
+
+        expect(repository.requests, <(RadioEntryKind, String)>[
+          (RadioEntryKind.track, item.track.id),
+        ]);
+        expect(find.text('$_mixSentinel radio-1'), findsOneWidget);
+      });
+
+      testWidgets('409 no navega y explica que falta Last.fm', (
+        WidgetTester tester,
+      ) async {
+        final _RadioRepository repository = _RadioRepository(
+          const MixesFailure<MixSummary>(MixesErrorCode.radioUnavailable),
+        );
+        final TrackListItem item = _catalogItem();
+        final ProviderContainer container = await _pump(
+          tester,
+          shell,
+          repository,
+          (BuildContext context, WidgetRef ref) => TextButton(
+            onPressed: () =>
+                handleTrackAction(context, ref, item, TrackAction.goToRadio),
+            child: const Text('GO'),
+          ),
+        );
+
+        await tester.tap(find.text('GO'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 500));
+
+        expect(find.textContaining(_mixSentinel), findsNothing);
+        expect(find.text('GO'), findsOneWidget);
+        expect(
+          container.read(toastControllerProvider).message,
+          AppStrings.radioNeedsLastFm,
+        );
+      });
+    });
+  }
+}

@@ -50,6 +50,13 @@ class _Repository implements MixesRepository {
   }
 
   @override
+  Future<MixesResult<MixSummary>> startRadio({
+    required String baseUrl,
+    required RadioEntryKind entryKind,
+    required String entryId,
+  }) => throw UnimplementedError('startRadio');
+
+  @override
   Future<MixesResult<HomeRecommendations>> homeRecommendations({
     required String baseUrl,
   }) async {

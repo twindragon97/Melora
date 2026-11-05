@@ -63,6 +63,7 @@ import '../../state/needs_pick_controller.dart';
 import '../search/external_track_item.dart';
 import 'bulk_download_action.dart';
 import 'detail_desktop.dart';
+import 'go_to_radio.dart';
 import 'playlist_sort_bar.dart';
 import 'unresolved_playlist_rows.dart';
 
@@ -209,6 +210,52 @@ class BusyGlyph extends StatelessWidget {
   }
 }
 
+/// Lo que se pinta cuando la lista no tiene filas. Con [isBusy] es una espera
+/// anunciada como región viva: no se parece a un vacío ni a un fallo.
+class DetailEmptyBody extends StatelessWidget {
+  const DetailEmptyBody({
+    required this.message,
+    required this.isBusy,
+    required this.shell,
+    super.key,
+  });
+
+  final String message;
+  final bool isBusy;
+  final MeloraShell shell;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!isBusy) {
+      return EmptyState(
+        icon: Icons.music_note_outlined,
+        title: message,
+        shell: shell,
+      );
+    }
+    return Semantics(
+      liveRegion: true,
+      label: message,
+      child: ExcludeSemantics(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            const BusyGlyph(size: 28, color: AppColors.blueLight),
+            const SizedBox(height: 14),
+            Text(
+              message,
+              textAlign: TextAlign.center,
+              style: AppTypography.listTitle.copyWith(
+                color: AppColors.textSecondary,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 /// Cuerpo común de una pantalla de detalle.
 class DetailScaffold extends ConsumerWidget {
   const DetailScaffold({
@@ -225,6 +272,7 @@ class DetailScaffold extends ConsumerWidget {
     this.extraSections = const <Widget>[],
     this.leadingSections = const <Widget>[],
     this.emptyMessage,
+    this.emptyIsBusy = false,
     this.rowSubtitle,
     this.showDisabledDownloadScaffold = false,
     this.showPlaybackButtons = true,
@@ -318,6 +366,10 @@ class DetailScaffold extends ConsumerWidget {
   final List<Widget> extraSections;
   final String? emptyMessage;
 
+  /// [emptyMessage] es una espera (una radio llenándose), no un vacío: lleva
+  /// [BusyGlyph] en lugar del icono de nota.
+  final bool emptyIsBusy;
+
   /// Segunda línea de cada fila; por defecto, el artista.
   final String Function(Track track)? rowSubtitle;
 
@@ -362,6 +414,7 @@ class DetailScaffold extends ConsumerWidget {
         extraSections: extraSections,
         leadingSections: leadingSections,
         emptyMessage: emptyMessage,
+        emptyIsBusy: emptyIsBusy,
         showDisabledDownloadScaffold: showDisabledDownloadScaffold,
         showPlaybackButtons: showPlaybackButtons,
         inertTrackIds: inertTrackIds,
@@ -471,9 +524,9 @@ class DetailScaffold extends ConsumerWidget {
               emptyMessage != null)
             Padding(
               padding: const EdgeInsets.only(top: 36),
-              child: EmptyState(
-                icon: Icons.music_note_outlined,
-                title: emptyMessage!,
+              child: DetailEmptyBody(
+                message: emptyMessage!,
+                isBusy: emptyIsBusy,
                 shell: MeloraShell.mobile,
               ),
             )
@@ -1015,6 +1068,8 @@ void handleTrackAction(
             .read(catalogControllerProvider.notifier)
             .artistRoute(item.track.artistId),
       );
+    case TrackAction.goToRadio:
+      unawaited(startRadioFromTrack(context, ref, item));
     case TrackAction.download:
       // El botón "Download" explícito ya es la confirmación del usuario
       // (a diferencia de tocar play sobre una pista ausente, `D-09`): va
@@ -1509,6 +1564,7 @@ String trackActionLabel(TrackAction action) => switch (action) {
   TrackAction.unlike => AppStrings.actionUnlike,
   TrackAction.goToAlbum => AppStrings.actionGoToAlbum,
   TrackAction.goToArtist => AppStrings.actionGoToArtist,
+  TrackAction.goToRadio => AppStrings.actionGoToRadio,
   TrackAction.download => AppStrings.actionDownload,
   TrackAction.cancelDownload => AppStrings.actionCancelDownload,
   TrackAction.retryDownload => AppStrings.actionRetryDownload,
@@ -1541,12 +1597,25 @@ List<TrackAction> menuActionsFor(
   }
   final bool canRotate =
       bulkId != null || rotatableStoreRowOf(ref, item) != null;
-  return item
+  final List<TrackAction> actions = item
       .actionsForLikeState(isLiked: isRowLiked(ref, item))
       .where(
         (TrackAction action) => canRotate || action != TrackAction.reprioritise,
       )
-      .toList(growable: false);
+      .toList();
+  if (canStartRadioFrom(item)) {
+    // Junto a «Go to artist», como en Spotify; si la fila no lo trae (el
+    // servidor no lo anuncia), tras «Go to album» o al final.
+    final int anchor = actions.lastIndexWhere(
+      (TrackAction action) =>
+          action == TrackAction.goToArtist || action == TrackAction.goToAlbum,
+    );
+    actions.insert(
+      anchor == -1 ? actions.length : anchor + 1,
+      TrackAction.goToRadio,
+    );
+  }
+  return actions;
 }
 
 /// Menú de acciones de una pista (`D-11`) con el estilo de hoja del

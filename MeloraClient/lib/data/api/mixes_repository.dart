@@ -209,9 +209,27 @@ class HomeRecommendations {
   final BecauseYouPlayed? becauseYouPlayed;
 }
 
+/// Desde qué entidad se pide una radio. C6 sólo usa `track`; álbum y artista
+/// son C7.
+enum RadioEntryKind {
+  track('track'),
+  album('album'),
+  artist('artist');
+
+  const RadioEntryKind(this.wire);
+
+  final String wire;
+}
+
 enum MixesErrorCode {
-  /// 404 `mix.not_found` (inexistente o ajeno).
+  /// 404 `mix.not_found` (inexistente o ajeno), o la entidad de una radio.
   notFound,
+
+  /// 409 `conflict.radio_unavailable`: sin Last.fm vinculado.
+  radioUnavailable,
+
+  /// 429: demasiadas radios pedidas por minuto.
+  rateLimited,
   network,
   unexpected,
   invalidResponse,
@@ -253,6 +271,14 @@ abstract class MixesRepository {
 
   Future<MixesResult<HomeRecommendations>> homeRecommendations({
     required String baseUrl,
+  });
+
+  /// `POST /me/radios` (m23c §4.5): el `200` (ya existía y está fresca) y el
+  /// `202` (nueva o regenerándose) traen lo mismo, así que no se distinguen.
+  Future<MixesResult<MixSummary>> startRadio({
+    required String baseUrl,
+    required RadioEntryKind entryKind,
+    required String entryId,
   });
 }
 
@@ -318,6 +344,43 @@ class DioMixesRepository implements MixesRepository {
     );
   }
 
+  @override
+  Future<MixesResult<MixSummary>> startRadio({
+    required String baseUrl,
+    required RadioEntryKind entryKind,
+    required String entryId,
+  }) {
+    return _send<MixSummary>(
+      () => _dio.post<dynamic>(
+        '${_root(baseUrl)}/me/radios',
+        data: <String, String>{
+          'entry_kind': entryKind.wire,
+          'entry_id': entryId,
+        },
+      ),
+      (Map<String, dynamic> body) {
+        final MixSummary? summary = MixSummary.tryParse(body['mix']);
+        if (summary == null) {
+          throw const FormatException('Mixes: radio sin resumen de mix');
+        }
+        return summary;
+      },
+    );
+  }
+
+  /// `problem+json` con `code` en la raíz; también se acepta el anidado en
+  /// `error`, como en el resto de repositorios.
+  String? _problemCode(Object? body) {
+    if (body is! Map<String, dynamic>) {
+      return null;
+    }
+    final Object? nested = body['error'];
+    final Object? code = nested is Map<String, dynamic>
+        ? nested['code']
+        : body['code'];
+    return code is String ? code : null;
+  }
+
   String _root(String baseUrl) {
     final String trimmed = baseUrl.endsWith('/')
         ? baseUrl.substring(0, baseUrl.length - 1)
@@ -348,6 +411,13 @@ class DioMixesRepository implements MixesRepository {
         return onNotFound is T
             ? MixesSuccess<T>(onNotFound)
             : MixesFailure<T>(MixesErrorCode.notFound);
+      }
+      if (response.statusCode == 409 &&
+          _problemCode(response.data) == 'conflict.radio_unavailable') {
+        return MixesFailure<T>(MixesErrorCode.radioUnavailable);
+      }
+      if (response.statusCode == 429) {
+        return MixesFailure<T>(MixesErrorCode.rateLimited);
       }
       return MixesFailure<T>(MixesErrorCode.unexpected);
     } on FormatException {

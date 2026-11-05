@@ -432,6 +432,87 @@ void main() {
       expect(home.becauseYouPlayed, isNull);
     });
   });
+
+  group('startRadio (m23c §4.5)', () {
+    Future<MixesResult<MixSummary>> start(
+      ({DioMixesRepository repository, _FixedAdapter adapter}) r,
+    ) => r.repository.startRadio(
+      baseUrl: _base,
+      entryKind: RadioEntryKind.track,
+      entryId: 'track-1',
+    );
+
+    for (final int status in <int>[200, 202]) {
+      test('$status: POST /me/radios con la entrada y devuelve el mix', () async {
+        final r = _repo(status, <String, dynamic>{
+          'mix': <String, dynamic>{
+            ..._mix(kind: 'radio'),
+            'item_count': 0,
+            'is_filling': true,
+            'origin': 'on_demand',
+            'title': 'AC/DC Radio',
+          },
+        });
+
+        final result = await start(r);
+
+        expect(r.adapter.lastRequest!.method, 'POST');
+        expect(r.adapter.lastRequest!.path, '$_base/api/v1/me/radios');
+        expect(r.adapter.lastRequest!.data, <String, String>{
+          'entry_kind': 'track',
+          'entry_id': 'track-1',
+        });
+        final mix = (result as MixesSuccess<MixSummary>).value;
+        expect(mix.kind, MixKind.radio);
+        expect(mix.isFilling, isTrue);
+        expect(mix.title, 'AC/DC Radio');
+      });
+    }
+
+    test('409 conflict.radio_unavailable es radioUnavailable', () async {
+      final r = _repo(409, <String, dynamic>{
+        'code': 'conflict.radio_unavailable',
+      });
+
+      expect(
+        (await start(r) as MixesFailure<MixSummary>).code,
+        MixesErrorCode.radioUnavailable,
+      );
+    });
+
+    test('un 409 con otro código no se confunde con Last.fm', () async {
+      final r = _repo(409, <String, dynamic>{'code': 'conflict.other'});
+
+      expect(
+        (await start(r) as MixesFailure<MixSummary>).code,
+        MixesErrorCode.unexpected,
+      );
+    });
+
+    test('404 es notFound y 429 es rateLimited', () async {
+      expect(
+        (await start(_repo(404, <String, dynamic>{'code': 'x'}))
+                as MixesFailure<MixSummary>)
+            .code,
+        MixesErrorCode.notFound,
+      );
+      expect(
+        (await start(_repo(429, <String, dynamic>{'code': 'x'}))
+                as MixesFailure<MixSummary>)
+            .code,
+        MixesErrorCode.rateLimited,
+      );
+    });
+
+    test('una respuesta sin mix es invalidResponse', () async {
+      final r = _repo(202, <String, dynamic>{'ok': true});
+
+      expect(
+        (await start(r) as MixesFailure<MixSummary>).code,
+        MixesErrorCode.invalidResponse,
+      );
+    });
+  });
 }
 
 class _ThrowingAdapter implements HttpClientAdapter {

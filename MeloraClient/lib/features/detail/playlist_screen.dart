@@ -558,7 +558,20 @@ class _MixScreenState extends ConsumerState<MixScreen> {
       for (final TrackListItemResponse row in detail.items)
         trackListItemFromResponse(row),
     ]);
-    final String title = AppStrings.mixCardTitle(mix.kind, mix.slot);
+    final String title =
+        mix.title ?? AppStrings.mixCardTitle(mix.kind, mix.slot);
+    // Una radio pedida se publica a las 5 pistas y sigue llenándose (§4.5).
+    final bool isBuilding =
+        mix.kind == MixKind.radio &&
+        mix.isFilling &&
+        mix.itemCount < _radioMinPublish;
+    final bool hasNoMusic =
+        mix.kind == MixKind.radio && mix.itemCount == 0 && !mix.isFilling;
+    final String emptyMessage = isBuilding
+        ? AppStrings.radioBuilding
+        : hasNoMusic
+        ? AppStrings.radioNotEnoughMusic
+        : AppStrings.mixEmpty;
     final TrackList list = TrackList(
       id: mix.id,
       kind: TrackListKind.mix,
@@ -593,10 +606,23 @@ class _MixScreenState extends ConsumerState<MixScreen> {
         if (detail.generation case final int generation)
           _SaveMixAsPlaylistButton(mixId: mixId, generation: generation),
       ],
-      emptyMessage: AppStrings.mixEmpty,
+      leadingSections: <Widget>[
+        if (isBuilding && items.isNotEmpty)
+          const DetailEmptyBody(
+            message: AppStrings.radioBuilding,
+            isBusy: true,
+            shell: MeloraShell.mobile,
+          ),
+      ],
+      emptyMessage: emptyMessage,
+      emptyIsBusy: isBuilding,
     );
   }
 }
+
+/// Pistas con las que una radio bajo demanda se publica (`radio_on_demand_
+/// min_publish`, m23c §4.5): por debajo, la pantalla sigue en «Building…».
+const int _radioMinPublish = 5;
 
 enum _SaveStatus { idle, saving, saved, failed }
 

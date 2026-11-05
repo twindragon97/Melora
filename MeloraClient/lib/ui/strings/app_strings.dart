@@ -75,6 +75,7 @@ abstract final class AppStrings {
   static const String actionUnlike = 'Unlike';
   static const String actionGoToAlbum = 'Go to album';
   static const String actionGoToArtist = 'Go to artist';
+  static const String actionGoToRadio = 'Go to radio';
   static const String actionDownload = 'Download';
   static const String actionCancelDownload = 'Cancel download';
   static const String actionRetryDownload = 'Try again';
@@ -526,6 +527,16 @@ abstract final class AppStrings {
   static const String playlistEdit = 'Edit';
   static const String mixNotFound = 'This mix could not be found';
   static const String mixLoadFailed = "Couldn't load this mix";
+  static const String radioBuilding = 'Building your radio…';
+  static const String radioNotEnoughMusic =
+      'Not enough music to build this radio yet';
+  static const String radioStarting = 'Starting radio…';
+  static const String radioNeedsLastFm =
+      'Link your Last.fm account in Settings to start a radio';
+  static const String radioNotFound = "This radio can't be started";
+  static const String radioRateLimited =
+      'Too many radios requested. Try again in a moment';
+  static const String radioStartFailed = "Couldn't start the radio. Try again";
   static const String playlistSaveAsPlaylist = 'Save as playlist';
   static const String playlistEmpty = 'This playlist has no tracks yet';
   static const String playlistNotFound = 'This playlist could not be found';

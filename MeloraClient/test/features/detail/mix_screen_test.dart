@@ -171,11 +171,17 @@ Map<String, dynamic> _row(
   return row;
 }
 
-Map<String, dynamic> _mixJson(List<Map<String, dynamic>> items) =>
-    <String, dynamic>{
+Map<String, dynamic> _mixJson(
+  List<Map<String, dynamic>> items, {
+  String kind = 'daily',
+  bool isFilling = false,
+  String? title,
+}) => <String, dynamic>{
       'id': _mixId,
-      'kind': 'daily',
+      'kind': kind,
       'slot': 1,
+      'title': ?title,
+      'is_filling': isFilling,
       'generated_at': '2026-11-03T12:00:00Z',
       'item_count': items.length,
       'artist_names': <String>['AC/DC'],
@@ -310,6 +316,70 @@ void main() {
           isNull,
         );
         expect(find.text('Canción 1'), findsOneWidget);
+      });
+
+      testWidgets('radio llenándose y vacía: «Building your radio…»', (
+        WidgetTester tester,
+      ) async {
+        await _pump(
+          tester,
+          shell,
+          body: _mixJson(
+            <Map<String, dynamic>>[],
+            kind: 'radio',
+            isFilling: true,
+            title: 'AC/DC Radio',
+          ),
+        );
+
+        expect(find.text('AC/DC Radio'), findsWidgets);
+        expect(find.text(AppStrings.radioBuilding), findsOneWidget);
+        expect(find.text(AppStrings.mixEmpty), findsNothing);
+        expect(find.text(AppStrings.radioNotEnoughMusic), findsNothing);
+      });
+
+      testWidgets('radio con menos de 5 pistas sigue en «Building…» y las '
+          'enseña', (WidgetTester tester) async {
+        await _pump(
+          tester,
+          shell,
+          body: _mixJson(<Map<String, dynamic>>[
+            _row(1),
+            _row(2),
+          ], kind: 'radio', isFilling: true),
+        );
+
+        expect(find.text(AppStrings.radioBuilding), findsOneWidget);
+        expect(find.text('Canción 1'), findsOneWidget);
+        expect(find.text('Canción 2'), findsOneWidget);
+      });
+
+      testWidgets('radio con 5 pistas ya no dice «Building…»', (
+        WidgetTester tester,
+      ) async {
+        await _pump(
+          tester,
+          shell,
+          body: _mixJson(<Map<String, dynamic>>[
+            for (int i = 1; i <= 5; i++) _row(i),
+          ], kind: 'radio', isFilling: true),
+        );
+
+        expect(find.text(AppStrings.radioBuilding), findsNothing);
+        expect(find.text('Canción 5'), findsOneWidget);
+      });
+
+      testWidgets('radio sin pistas y sin llenarse: «Not enough music…»', (
+        WidgetTester tester,
+      ) async {
+        await _pump(
+          tester,
+          shell,
+          body: _mixJson(<Map<String, dynamic>>[], kind: 'radio'),
+        );
+
+        expect(find.text(AppStrings.radioNotEnoughMusic), findsOneWidget);
+        expect(find.text(AppStrings.radioBuilding), findsNothing);
       });
 
       testWidgets('404: «This mix could not be found»', (

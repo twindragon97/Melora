@@ -18,6 +18,10 @@ enum TrackAction {
   unlike,
   goToAlbum,
   goToArtist,
+
+  /// «Go to radio» (M23c C6). No viene de `available_actions`: la añade
+  /// `menuActionsFor` sólo a pistas de catálogo.
+  goToRadio,
   download,
   cancelDownload,
   retryDownload,
