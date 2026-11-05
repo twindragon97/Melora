@@ -16,6 +16,13 @@ actualizar columnas de ésta. La función es la única capacidad que se les conc
 3. borra su fila de sync.
 Devuelve los tres recuentos. Cada sentencia toma instantánea propia (función VOLATILE).
 
+Seguridad (A32): como toda `SECURITY DEFINER` del proyecto (`0008_audit_purge.py`, `0007`), lleva
+`SET search_path = pg_catalog, pg_temp` y tablas calificadas `public.<tabla>`. Sin `pg_temp` explícito
+Postgres lo busca primero, y un rol de la aplicación podría sombrear una tabla con una temporal y
+ejecutar como propietario. Calificar es seguro con ese `search_path` (el defecto que cuenta `0008`
+afecta a nombres sin calificar). El disparador de `match_resolution` (`0034`) fija su propio
+`search_path` y califica, así que no depende del de esta función.
+
 Además, `SELECT (user_id)` sobre `lastfm_loved_sync` para el worker: la detección de la gracia
 vencida tiene que ver a quien sólo tiene datos de loved.
 
@@ -40,17 +47,17 @@ _CREATE_FUNCTION = """
 CREATE FUNCTION lastfm_loved_purge_user(target_user uuid)
 RETURNS TABLE (items integer, syncs integer, cases integer)
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER
-SET search_path = pg_catalog, public
+SET search_path = pg_catalog, pg_temp
 AS $$
 BEGIN
     IF target_user IS NULL THEN
         RAISE EXCEPTION 'lastfm_loved_purge_user: target_user must not be null';
     END IF;
 
-    DELETE FROM lastfm_loved_item WHERE user_id = target_user;
+    DELETE FROM public.lastfm_loved_item WHERE user_id = target_user;
     GET DIAGNOSTICS items = ROW_COUNT;
 
-    UPDATE match_resolution
+    UPDATE public.match_resolution
        SET state = 'expired', failure_kind = NULL, updated_at = now()
      WHERE requested_by_user_id = target_user
        AND request_kind = 'loved_sync'
@@ -58,7 +65,7 @@ BEGIN
        AND state IN ('queued', 'needs_choice', 'transient_failure');
     GET DIAGNOSTICS cases = ROW_COUNT;
 
-    DELETE FROM lastfm_loved_sync WHERE user_id = target_user;
+    DELETE FROM public.lastfm_loved_sync WHERE user_id = target_user;
     GET DIAGNOSTICS syncs = ROW_COUNT;
 
     RETURN NEXT;

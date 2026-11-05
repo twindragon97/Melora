@@ -293,6 +293,19 @@ async def test_0050_permisos(seed: Seed, test_db_env: Settings) -> None:
             assert set(rows.scalars().all()) == set(), privilege
 
 
+async def test_0050_search_path_fijado_sin_temporales(seed: Seed) -> None:
+    async with seed.owner.connect() as connection:
+        config = (
+            await connection.execute(
+                text(
+                    "SELECT proconfig FROM pg_proc WHERE proname = 'lastfm_loved_purge_user' "
+                    "AND prosecdef"
+                )
+            )
+        ).scalar_one()
+    assert config == ["search_path=pg_catalog, pg_temp"]
+
+
 async def _function_exists(owner_url: str) -> bool:
     engine = create_async_engine(owner_url, poolclass=NullPool)
     try:
