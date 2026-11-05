@@ -16,6 +16,7 @@ import '../support/fake_handshake_repository.dart';
 import '../support/fake_token_store.dart';
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
   late ProviderContainer container;
 
   setUp(() async {
@@ -65,6 +66,23 @@ void main() {
       expect(container.read(toastControllerProvider).message, isNull);
     },
   );
+
+  test('un aviso con acción desaparece al cerrar sesión y su acción no queda '
+      'a la vista (A-c2)', () async {
+    int pressed = 0;
+    container.read(toastControllerProvider.notifier).showWithActions(
+      'Saved',
+      <ToastAction>[ToastAction(label: 'Open', onPressed: () => pressed++)],
+    );
+    expect(container.read(toastControllerProvider).actions, hasLength(1));
+
+    await container.read(sessionControllerProvider.notifier).signOut();
+
+    final ToastState after = container.read(toastControllerProvider);
+    expect(after.message, isNull);
+    expect(after.actions, isEmpty);
+    expect(pressed, 0);
+  });
 
   test('un toast con la sesión autenticada se mantiene', () {
     container.read(toastControllerProvider.notifier).show('Saved');
