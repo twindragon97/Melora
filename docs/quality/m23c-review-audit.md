@@ -56,3 +56,12 @@ fijo a móvil en otros sitios son anteriores a M23c: van a `improvements.md` §4
   - **Re-auditoría: PASS.** Verificó que la generación sube en cada cierre de sesión y que no hay cambio de usuario sin pasar por no autenticado. A-c6 (info, no alcanzable) a §47.6; A-c7 sin superficie.
 - `flutter test` completo: **3811 pruebas, 0 fallos**.
 - **El cliente de M23c queda cerrado**, a falta de la integración real contra S9-S11.
+
+## Servidor
+
+### Baterías de integración
+
+| Árbol | Resultado | Notas |
+|---|---|---|
+| S1 `8a177a11` | 2371 ok, **20 fallos** | Todos son `InvalidColumnReferenceError`: el `ON CONFLICT` del publicador no casaba con el único parcial de 0051. Arreglado en S1-fix `bebce970` (los 5 ficheros afectados dan 42/0) |
+| S1+S1-fix+S2+I-S2 `0ae50fda` | **2401 ok, 0 fallos** (1 h 18 min) | El código de S3 y siguientes se escribió con la batería en marcha. Hace falta otra batería sobre el árbol final (incluye la migración 0052) |
