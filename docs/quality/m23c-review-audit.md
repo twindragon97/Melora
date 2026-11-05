@@ -79,3 +79,17 @@ fijo a móvil en otros sitios son anteriores a M23c: van a `improvements.md` §4
 | R-sA7 | info | El docstring de 0052 no coincide con el código; el texto «El mix no existe.» en una copia borrada; cerrar el «[A VERIFICAR en S9]» del evento (M9 no emite ninguno) | Documentar |
 
 Revisión del lado de generación y auditoría de seguridad del servidor: en curso al pausar.
+
+### Auditoría de seguridad del servidor (`377267f1..994f5d9e`): PASS, 2026-11-05
+
+| # | Sev. | Hallazgo | Decisión |
+|---|---|---|---|
+| A-s1 | baja (hipótesis) | Un usuario que pide radios frías sin parar (10/min, rotando por el desalojo) se pone el primero en `claim_next` y puede llevarse casi todo el cubo común de la clase MIX de YouTube Music. Sólo afecta a la disponibilidad | **Decidir mañana**: tope diario de radios nuevas por usuario, o limitar la prioridad |
+| A-s2 | baja (hipótesis) | Carrera entre pedir una radio y desvincular Last.fm: `_IS_LINKED` no bloquea, y puede quedar una `on_demand` huérfana que la purga no ve | **Arreglar**: `FOR SHARE` en `_IS_LINKED`, tras verificar los cerrojos de la desvinculación |
+| A-s3 | info | `generation` sin tope superior: un valor mayor que int4 da 503 en vez de 409 | **Arreglar**: `le=2**31-1` |
+| A-s4 | info | `POST /me/radios` sólo exige sesión, coherente con el resto de rutas personales | Aceptado |
+| A-s5 | info | `saved_from_mix_title` no se puede editar; habría que revisarlo si las playlists llegan a ser compartibles | A mejoras |
+
+**Nota para mañana:** R-sA2 propone hacer `_replay` antes de `_GET_MIX`. La auditoría valoró como bueno el orden actual, que comprueba el mix antes que la clave, porque así la clave no sirve para sondear. Las dos valoraciones son compatibles: `_FIND_BY_KEY` filtra por `user_id`, así que adelantar el replay no deja sondear a otros usuarios. Hay que confirmarlo con la re-auditoría del arreglo.
+
+Revisión del lado de generación: en curso al pausar.
