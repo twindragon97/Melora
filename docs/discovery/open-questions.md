@@ -4699,6 +4699,24 @@ Tras M29 el owner elige **M23**. Inventario y preguntas en `docs/discovery/m23-m
 13. **Medir Last.fm antes de diseñar:** sí, con un script que ejecuta el owner, como en M22. Hecho:
     `docs/research/lastfm-official/mediciones-m23.md`.
 
+### D-323 · M23c: diseño aprobado y Q-1..Q-4 (2026-11-05, decidida)
+
+El owner aprueba `docs/specifications/m23c-mixes.md` y ADR-0038, que pasa a Accepted. Todo con la opción recomendada:
+
+1. **Valores iniciales (Q-1):** 3 Artist, 3 Genre y 1 radio sugerida, configurables hasta 6. Primer llenado de unas 3 h.
+2. **Radio a demanda (Q-2):** se acepta que no sea instantánea. Arranca con lo que ya hay en catálogo, muestra «Building
+   your radio…» y no tiene cupo propio.
+3. **Título (Q-3):** siempre «<Artista> Radio», también si se entra desde una pista o un álbum. Empieza por la pista de
+   entrada.
+4. **Dónde (Q-4):** «Go to radio» sólo en pistas, artistas y álbumes de catálogo. Lo externo, a mejoras.
+
+Acepta además, nombrados al aprobar, tres desvíos:
+
+- **Home:** una fila «Made for you» con Daily, Discovery y Deep Cuts, y después «Artist mixes», «Genre mixes» y
+  «Recommended radios».
+- **Solape:** hasta 5 pistas compartidas entre familias distintas.
+- **Radio de pista o álbum:** usa la radio de su artista.
+
 ### D-322 · M23c: milestone elegido y preguntas de producto (2026-11-05, decidida)
 
 Tras M22b el owner elige **M23c**: «Save as playlist» y mixes de Artist, Genre y Radio. Inventario en

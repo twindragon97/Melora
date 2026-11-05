@@ -1,6 +1,6 @@
 # ADR-0038: Mixes con semilla, radio bajo demanda y «Save as playlist» (M23c)
 
-- Status: Proposed (2026-11-05)
+- Status: Accepted (D-323, 2026-11-05). Q-3: la radio se titula siempre «<Artista> Radio».
 - Date: 2026-11-05
 - Enmienda: ADR-0014 §7.3/§11 (solape entre mixes; idempotencia del guardado), ADR-0011 §4b (mecanismo de
   `Idempotency-Key` para este caso), ADR-0036 punto 12 (etiquetas como material), `m23b-generation.md` §3.2 y §6 (clave de

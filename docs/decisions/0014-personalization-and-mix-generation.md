@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-09-12
+- **Revisión 2026-11-05 (ADR-0038, D-323):** §7.3 (solape entre mixes, hasta 5 pistas entre familias) y §11 (idempotencia de «Save as playlist»), enmendados por M23c.
 - **Revisión 2026-10-31 (ADR-0035, D-303, mediciones-m23):** Radio por artista, género por etiquetas de artista, `mbid` fuera, `match` 0..1, sin suelo de reproducibles, 1-6 Daily, evaluación en el barrido inicial, prerrequisito de una señal de Last.fm y `max` en lugar de suma. Cierra los abiertos 2, 3, 5 y 8; el 4 queda con M23a P1.
 - **Revisión 2026-09-16 (D-88, D-94):** invalidación de mixes y perfil al reaplicar una desvinculación, readiness a `insufficient` y prohibición de regenerar durante la reconciliación.
 - **Revisión 2026-09-15 (umbrales, D-64 y D-84.13):** corregido el etiquetado de los umbrales de caché de Last.fm, que figuraban como "objetivo 40 MB / techo duro 50 MB". Los valores vinculantes son **40 MB de aviso**, **50 MB de objetivo interno** y **100 MB de techo externo** del ToS, que nunca se alcanza; coinciden con ADR-0012 §8.

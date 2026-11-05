@@ -1,6 +1,7 @@
 # M23c · Artist, Genre y Radio mixes, «Go to radio» y «Save as playlist»
 
-Fecha: 2026-11-05. Diseño del `system-architect`, sin código. Decisiones de arquitectura en **ADR-0038**.
+Fecha: 2026-11-05. Diseño del `system-architect`, sin código. Decisiones de arquitectura en **ADR-0038**. Estado:
+**aprobada (D-323)**. Las respuestas a Q-1..Q-4 de §10 están en D-323 y prevalecen sobre el texto de las preguntas.
 
 Entrada vinculante: **D-322** (OQ:4702-4718). Inventario: `docs/discovery/m23c-inventory.md` (`INV`). Precedentes:
 `docs/discovery/m23c-spotify-research.md` (`SPR`). Extiende `docs/specifications/m23b-generation.md` (`G`), ADR-0014
@@ -253,8 +254,8 @@ por `personalization.invalidated`, sin tocar `_LISTEN_CONTEXT_KINDS` (0025:37). 
 y lo dice. Para que la entrada se note `[PROPIO]`:
 - **Pista:** la radio empieza por esa pista (posición 1), que ya está en catálogo y no gasta resolución.
 - **Álbum:** empieza por la pista del álbum más escuchada por el usuario, o la primera si no hay.
-- **Título:** sigue a la entrada, como Spotify (`«<Canción> Radio»`, `«<Álbum> Radio»`, `«<Artista> Radio»`) `[SPR Q1,
-  inferencia]`. El material es el del artista en los tres: pregunta Q-3.
+- **Título:** **siempre `«<Artista> Radio»`** `[OWNER D-323.3]`, aunque se entre desde una pista o un álbum. Spotify
+  titula según la entrada, pero aquí el material es siempre el del artista y el título no promete más de lo que hace.
 
 **Ruta:** `POST /api/v1/me/radios`, cuerpo `{"entry_kind": "track"|"album"|"artist", "entry_id": "<uuid de catálogo>"}`.
 

@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-09-12
+- **Enmienda de M23c (2026-11-05, ADR-0038, D-323):** §4b. `POST /me/mixes/{id}/save` guarda su `Idempotency-Key` en la propia playlist, no en una tabla genérica.
 - **Enmienda de M27 (2026-10-25), al final del documento:** §7 (forma del objeto `artwork` sin `width`/`height`, `POST /media/tickets` con `kind: "artwork"`, `artwork_profiles` en `/api/v1/server`) y **§8 (el cuerpo `track` pasa a depender del solicitante, porque lleva un ticket por sesión)**. Fuente: `docs/specifications/m27-artwork.md` §2 y §4, aprobada en **D-248**, con **D-245**, **D-246** y **D-247**.
 - **Revisión 2026-09-16 (D-88, D-89):** bloqueo de login por `credential_reset_required` sin revelar el estado antes de validar la contraseña, forma de los endpoints de reset autorizado, y ausencia de sesiones tras una restauración.
 - **Revisión 2026-09-15 (D-87, nomenclatura):** el campo de permisos del usuario en `/me/bootstrap` pasa a llamarse **`permissions[]`** y su versión **`permissions_version`**. `server_features[]` sigue siendo la única taxonomía de funciones de instancia, y no existe ninguna lista `features[]` paralela.
