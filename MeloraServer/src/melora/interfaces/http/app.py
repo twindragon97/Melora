@@ -37,6 +37,7 @@ ruta y queda fuera de su alcance por diseño.
 from __future__ import annotations
 
 import asyncio
+import functools
 import logging
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
@@ -152,6 +153,7 @@ from melora.platform.config import (
     load_listen_window,
     load_max_request_body_bytes,
     load_search_result_daily_cap,
+    load_loved_sync_runner_settings,
     load_playlist_import_runner_settings,
     load_spotify_import_max_reading,
     load_spotify_import_max_unfinished,
@@ -195,6 +197,15 @@ from melora.platform.config import (
 from melora.interfaces.http.routes.now_playing import NowPlayingService, build_now_playing_router
 from melora.interfaces.http.routes.personalization_settings import build_personalization_settings_router
 from melora.lastfm.gate_store import build_gate
+from melora.lastfm.loved_case_store import LovedCaseStore
+from melora.lastfm.loved_free_stages import LovedFreeStages
+from melora.lastfm.loved_item_store import LovedItemStore
+from melora.lastfm.loved_like_writer import LovedLikeWriter
+from melora.lastfm.loved_resolver import LovedResolver
+from melora.lastfm.loved_sync_notify import notify_loved_sync_changed
+from melora.lastfm.loved_sync_runner import LovedSyncRunner, run_forever as run_loved_sync_runner
+from melora.personalization.candidate_memory_store import PostgresCandidateMemoryStore
+from melora.personalization.ytm_budget_store import PostgresYtmBudgetStore
 from melora.lastfm.link_service import LastFmLinkService, lastfm_server_features
 from melora.lastfm.link_notify import build_link_announcer
 from melora.lastfm.scrobbling_notify import build_scrobbling_announcer
@@ -367,6 +378,18 @@ def _start_playlist_import_runner(app: FastAPI) -> "asyncio.Task[None] | None":
     return asyncio.create_task(run_import_runner(runner, settings), name="playlist-import-runner")
 
 
+def _start_loved_sync_runner(app: FastAPI) -> "asyncio.Task[None] | None":
+    """Arranca el runner de sincronización de loved (M22b S7) si está activado.
+
+    Vive en el proceso `api`; la clave 13 evita que dos réplicas lo ejecuten a la vez.
+    """
+    runner = getattr(app.state, "loved_sync_runner", None)
+    settings = getattr(app.state, "loved_sync_runner_settings", None)
+    if runner is None or settings is None or not settings.enabled:
+        return None
+    return asyncio.create_task(run_loved_sync_runner(runner, settings), name="loved-sync-runner")
+
+
 async def _stop_bulk_drainer(task: "asyncio.Task[None] | None") -> None:
     await _stop_task(task)
 
@@ -448,6 +471,7 @@ async def _close_services_on_shutdown(app: FastAPI) -> AsyncIterator[None]:
     await _clear_lastfm_startup_stops(app)
     drain_task = _start_bulk_drainer(app)
     import_runner_task = _start_playlist_import_runner(app)
+    loved_runner_task = _start_loved_sync_runner(app)
     backfill_task = _start_artwork_backfill(app)
     janitor_task = _start_artwork_janitor(app)
     artwork_fetcher: ArtworkFetcher | None = getattr(app.state, "artwork_fetcher", None)
@@ -473,6 +497,12 @@ async def _close_services_on_shutdown(app: FastAPI) -> AsyncIterator[None]:
         except Exception as exc:
             logging.getLogger(__name__).error(
                 "No se pudo parar el runner de importaciones al apagar (%s).", type(exc).__name__
+            )
+        try:
+            await _stop_task(loved_runner_task)
+        except Exception as exc:
+            logging.getLogger(__name__).error(
+                "No se pudo parar el runner de loved al apagar (%s).", type(exc).__name__
             )
         try:
             await _stop_bulk_drainer(drain_task)
@@ -1035,6 +1065,29 @@ def create_app(
         clock=lambda: datetime.now(UTC),
         search_result_daily_cap=search_result_daily_cap,
         artwork_store=materialization_artwork_store,
+    )
+    # M22b S7. Un solo engine app para todas las piezas (R33, A20); el presupuesto sin argumentos con
+    # nombre para tener el mismo ritmo que el worker (A7). Se arranca en el `lifespan`.
+    loved_item_store = LovedItemStore(app_engine)
+    loved_case_store = LovedCaseStore(app_engine)
+    loved_memory_store = PostgresCandidateMemoryStore(app_engine)
+    app.state.loved_sync_runner_settings = load_loved_sync_runner_settings()
+    app.state.loved_sync_runner = LovedSyncRunner(
+        engine=app_engine,
+        item_store=loved_item_store,
+        like_writer=LovedLikeWriter(app_engine),
+        notify=functools.partial(notify_loved_sync_changed, app_engine),
+        settings=app.state.loved_sync_runner_settings,
+        resolver=LovedResolver(
+            item_store=loved_item_store,
+            free_stages=LovedFreeStages(app_engine, loved_memory_store),
+            case_store=loved_case_store,
+            memory_store=loved_memory_store,
+            budget_store=PostgresYtmBudgetStore(app_engine),
+            resolution_service=resolution_service,
+            artwork_store=materialization_artwork_store,
+            resolve_timeout_seconds=app.state.loved_sync_runner_settings.resolve_timeout_seconds,
+        ),
     )
     # M27 S5a. Se arranca en el `lifespan`. El cliente HTTP, el limitador y `image_cpu`
     # son de la instancia y los reutilizará el paso 1 cuando se cablee (S6).

@@ -20,6 +20,7 @@ from melora.platform.errors import ConfigurationError
 
 if TYPE_CHECKING:
     from melora.acquisition.bulk_drainer import BulkDrainSettings
+    from melora.lastfm.loved_sync_runner import LovedSyncRunnerSettings
     from melora.lastfm.pacer import PacerSettings
     from melora.library.playlist_import_runner import PlaylistImportRunnerSettings
     from melora.media.artwork_ingest import ArtworkStorageLimits
@@ -1947,3 +1948,20 @@ def load_playlist_import_runner_settings() -> "PlaylistImportRunnerSettings":
             SPOTIFY_IMPORT_READ_TIMEOUT_SECONDS_ENV, int(defaults.read_timeout_seconds), (10, 3600)
         ),
     )
+
+
+LOVED_SYNC_RUNNER_ENABLED_ENV = f"{_ENV_PREFIX}LOVED_SYNC_RUNNER_ENABLED"
+
+
+def load_loved_sync_runner_settings() -> "LovedSyncRunnerSettings":
+    """Ajustes del runner de loved (M22b S7 §1): los defectos de la clase; sólo `enabled` se lee del entorno.
+
+    Importación perezosa, mismo motivo que `load_playlist_import_runner_settings`.
+    """
+    from dataclasses import replace
+
+    from melora.lastfm.loved_sync_runner import LovedSyncRunnerSettings
+
+    load_dotenv_into_environ()
+    defaults = LovedSyncRunnerSettings()
+    return replace(defaults, enabled=_flag(LOVED_SYNC_RUNNER_ENABLED_ENV, default=defaults.enabled))
