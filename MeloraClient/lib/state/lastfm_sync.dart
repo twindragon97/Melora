@@ -193,7 +193,9 @@ class LastFmSync extends Notifier<void> with WidgetsBindingObserver {
         return;
       }
       _isLikedRereadScheduled = false;
-      unawaited(ref.read(likedSongsControllerProvider.notifier).reload());
+      unawaited(
+        ref.read(likedSongsControllerProvider.notifier).refreshInPlace(),
+      );
     });
   }
 

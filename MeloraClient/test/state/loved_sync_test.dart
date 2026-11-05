@@ -61,7 +61,7 @@ class _FakeLiked extends LikedSongsController {
   LikedSongsState build() => LikedSongsState(hasLoaded: hasLoadedAtStart);
 
   @override
-  Future<void> reload() async {
+  Future<void> refreshInPlace() async {
     reloads++;
   }
 }

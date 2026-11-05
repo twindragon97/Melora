@@ -26,9 +26,9 @@ import '../data/api/library_saves_repository.dart';
 import '../data/api/response_artworks.dart';
 import '../domain/user.dart';
 import 'artwork_store.dart';
+import 'coalesced_reread.dart';
 import 'library_saves_controller.dart';
-import 'server_catalog_controller.dart'
-    show rowAfterDownload;
+import 'server_catalog_controller.dart' show rowAfterDownload;
 import 'session_controller.dart';
 
 class LikedSongsState {
@@ -174,6 +174,73 @@ class LikedSongsController extends Notifier<LikedSongsState> {
     } while (cursor != null);
   }
 
+  /// Relectura **silenciosa** para el aviso de «loved» (R103): pide todas las
+  /// páginas en local sin tocar [LikedSongsState.entries] y, al terminar, las
+  /// sustituye de una vez. Con Liked abierta la lista no encoge ni salta el
+  /// scroll mientras carga, que es lo que hacía [reload] a cada aviso.
+  ///
+  /// Si una página falla, o el cursor se atasca, se queda la lista anterior
+  /// intacta y sin error visible: la próxima relectura lo arregla. Avisos
+  /// seguidos se encadenan (una en vuelo y una pendiente, como
+  /// [CoalescedReread]) en vez de cortarse: ninguna relectura queda sin
+  /// terminar. Un cambio de usuario o un [reload] que empiece mientras tanto
+  /// descartan la respuesta (cualquiera de los dos sube [_generation]).
+  Future<void> refreshInPlace() => _silentReread.request();
+
+  late final CoalescedReread _silentReread = CoalescedReread(_rereadInPlace);
+
+  Future<void> _rereadInPlace() async {
+    final String? baseUrl = ref.read(sessionControllerProvider).server?.url;
+    if (baseUrl == null || !state.hasLoaded) {
+      return;
+    }
+    final int generation = _generation;
+    final LibrarySavesRepository repository = ref.read(
+      librarySavesRepositoryProvider,
+    );
+    final List<LikedTrackEntry> collected = <LikedTrackEntry>[];
+    final PageCursorGuard cursorGuard = PageCursorGuard();
+    ActiveBulk? activeBulk;
+    bool supportsBulkDownload = false;
+    String? cursor;
+    bool isFirstPage = true;
+    do {
+      final ServerReadTicket ticket = _saves.beginServerRead();
+      final LibrarySavesResult<LibraryPage<LikedTrackEntry>> result =
+          await repository.likedTracks(baseUrl: baseUrl, cursor: cursor);
+      if (!ref.mounted || generation != _generation) {
+        return;
+      }
+      if (result is! LibrarySavesSuccess<LibraryPage<LikedTrackEntry>>) {
+        return;
+      }
+      final LibraryPage<LikedTrackEntry> page = result.value;
+      final String? nextCursor = page.nextCursor;
+      if (nextCursor != null && !cursorGuard.admits(nextCursor)) {
+        return;
+      }
+      _adoptLikes(page.items, ticket);
+      if (isFirstPage) {
+        activeBulk = page.activeBulk;
+        supportsBulkDownload = page.supportsBulkDownload;
+        isFirstPage = false;
+      }
+      collected.addAll(page.items);
+      cursor = nextCursor;
+    } while (cursor != null);
+    ref
+        .read(artworkStoreProvider.notifier)
+        .mergeAll(artworksOfLikedTracks(collected));
+    state = LikedSongsState(
+      entries: collected,
+      hasLoaded: true,
+      isLoading: state.isLoading,
+      error: state.error,
+      activeBulk: activeBulk,
+      supportsBulkDownload: supportsBulkDownload,
+    );
+  }
+
   /// Relee sólo lo que la cabecera saca de la lista entera —`active_bulk` y
   /// `supports_bulk_download`, que el servidor repite en cada página— con una
   /// petición de una fila. No toca [LikedSongsState.entries], las páginas ni
@@ -221,8 +288,7 @@ class LikedSongsController extends Notifier<LikedSongsState> {
   /// pantalla (`rowSaysLiked: true`), no lo que diga el `user_state` de la fila.
   void _adoptLikes(List<LikedTrackEntry> items, ServerReadTicket ticket) {
     _saves.adoptServerLiked(<String, bool>{
-      for (final LikedTrackEntry entry in items)
-        entry.row.track.id: true,
+      for (final LikedTrackEntry entry in items) entry.row.track.id: true,
     }, ticket);
   }
 
