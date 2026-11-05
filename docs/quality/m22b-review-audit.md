@@ -529,3 +529,9 @@ R128 falla cerrada (`pytest.fail`, no `skip`) y el camino feliz `melora_ci` sigu
 
 `POST …/loved-sync` 14:10:36 → relectura automática 14:10:41 → «Up to date · 61» y «Available in 5 min», sin salir de
 la pantalla.
+
+### Batería final sobre el árbol entregado (2026-11-05)
+
+`tests/integration` completa sobre `af390c8d` (código idéntico a `173a548e`): **2391 ok, 1 omitida, 0 fallos**
+(1 h 14 min, `EXIT=0`). R133 aplicado después: sólo docstring en `tests/integration/conftest.py`; las 7 pruebas de la
+guarda siguen verdes. Sin hallazgos abiertos que bloqueen el cierre.

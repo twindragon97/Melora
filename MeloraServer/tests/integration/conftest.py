@@ -46,7 +46,11 @@ def test_settings() -> Settings:
 
 
 def _refuse_production_database(test_db_name: str, production_db_name: str) -> None:
-    """Aborta si la base de pruebas es la de producción (A51).
+    """Aborta si la base de pruebas es la de producción (A51) o no lleva sufijo de pruebas (R128).
+
+    El sufijo `_ci`/`_test` se exige aunque `MELORA_DB_NAME` sea otra: así un
+    `MELORA_DB_NAME` mal puesto no basta para que la comparación deje pasar la
+    base real.
 
     Varias pruebas de integración hacen `TRUNCATE` globales; apuntadas a la base
     real borrarían los datos del owner. Se llama antes de que nadie parchee
