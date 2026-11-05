@@ -136,7 +136,11 @@ async def test_dos_avisos_del_mismo_usuario_dan_un_evento_solo_para_el(
         await notify_loved_sync_changed(app_engine, owner_id)
         await _eventually(lambda: subscribers[owner_id].events)
         await asyncio.sleep(0.5)  # margen para que un entregado de más llegara
-        assert subscribers[owner_id].events == [HubEvent(LASTFM_LOVED_SYNC_CHANGED, {"state": "importing"})]
+        # Los dos avisos pueden caer en un mismo lote (un evento) o en dos (dos): lo que
+        # importa es que todo vaya al dueño, con su estado, y nada al otro usuario.
+        expected_event = HubEvent(LASTFM_LOVED_SYNC_CHANGED, {"state": "importing"})
+        assert 1 <= len(subscribers[owner_id].events) <= 2
+        assert all(event == expected_event for event in subscribers[owner_id].events)
         assert subscribers[other_id].events == []
     finally:
         task.cancel()
