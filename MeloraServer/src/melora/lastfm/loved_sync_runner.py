@@ -19,7 +19,7 @@ from datetime import datetime
 
 from melora.lastfm.loved_item_store import LovedItemStore
 from melora.lastfm.loved_like_writer import LikeWriteResult, LovedLikeWriter
-from melora.lastfm.loved_outcome import LovedOutcomeKind
+from melora.lastfm.loved_outcome import LovedOutcome, LovedOutcomeKind
 from melora.lastfm.loved_resolver import LovedResolver
 from melora.platform.errors import DatabaseUnavailableError
 
@@ -200,25 +200,51 @@ class LovedSyncRunner:
             result.errors += 1
             logger.warning("Sin base de datos al elegir el lote de loved; se corta la fase B.")
             return
+        changed_users: set[uuid.UUID] = set()
+        try:
+            await self._resolve_batch(batch, started, result, changed_users)
+        finally:
+            # Lo ya escrito está confirmado aunque la fase se corte: se avisa una vez por usuario.
+            for user_id in changed_users:
+                await self._notify_if_changed(user_id, True, result)
+
+    async def _resolve_batch(
+        self, batch, started: float, result: LovedTurnResult, changed_users: set[uuid.UUID]
+    ) -> None:
         for item in batch:
-            if self._monotonic() - started >= settings.resolution_step_budget_seconds:
+            if self._monotonic() - started >= self._settings.resolution_step_budget_seconds:
                 result.step_budget_exhausted = True
                 return
             try:
-                keep_going = await self._resolve_item(item, result)
+                keep_going = await self._resolve_item(item, result, changed_users)
             except DatabaseUnavailableError:
                 result.errors += 1
                 logger.warning("Sin base de datos en la fase B de loved; se corta.")
                 return
             except Exception as error:
-                # S7-2b: red de seguridad F1 (settle TRANSIENT en un try propio) y aviso si settle devolvió True.
                 result.errors += 1
                 logger.warning("Falló la resolución de un loved: %s", type(error).__name__)
-                return
+                if not await self._settle_transient_safety_net(item, changed_users):
+                    return
+                continue
             if not keep_going:
                 return
 
-    async def _resolve_item(self, item, result: LovedTurnResult) -> bool:
+    async def _settle_transient_safety_net(self, item, changed_users: set[uuid.UUID]) -> bool:
+        """Red F1: anota TRANSIENT para que el ítem no se repita sin fin; False si ni eso se pudo."""
+        try:
+            now = await self._db_now()
+            settled = await self._item_store.settle(
+                item, LovedOutcome(LovedOutcomeKind.TRANSIENT), now=now, jitter=self._jitter()
+            )
+        except Exception as error:
+            logger.warning("Falló la red de seguridad de loved; se corta la fase B: %s", type(error).__name__)
+            return False
+        if settled:
+            changed_users.add(item.user_id)
+        return True
+
+    async def _resolve_item(self, item, result: LovedTurnResult, changed_users: set[uuid.UUID]) -> bool:
         """Resuelve un ítem (con reintentos por espaciado); devuelve False si hay que cortar la fase B."""
         attempts = 1 + self._settings.spacing_retry_max
         for attempt in range(attempts):
@@ -226,7 +252,10 @@ class LovedSyncRunner:
             resolved = await self._resolver.resolve(item, now=now, jitter=self._jitter())
             outcome = resolved.outcome
             kind = outcome.kind
-            # S7-2b: aquí, aviso por ítem si resolved.settled, y like inmediato tras RESOLVED.
+            if resolved.settled and kind is not LovedOutcomeKind.WAIT:
+                changed_users.add(item.user_id)
+            if resolved.settled and kind is LovedOutcomeKind.RESOLVED:
+                await self._apply_immediate_like(item, result, changed_users)
             if kind is LovedOutcomeKind.SPACING:
                 if attempt + 1 < attempts:
                     wait = outcome.wait_seconds
@@ -241,6 +270,19 @@ class LovedSyncRunner:
             self._count_outcome(kind, result)
             return True
         return True
+
+    async def _apply_immediate_like(self, item, result: LovedTurnResult, changed_users: set[uuid.UUID]) -> None:
+        try:
+            outcome = await self._like_writer.apply_like(item.user_id, item.artist_key, item.title_key)
+        except DatabaseUnavailableError:
+            raise
+        except Exception as error:
+            # El paso 3c del turno siguiente reintenta el like de un ítem resuelto sin like.
+            result.errors += 1
+            logger.warning("Falló el like inmediato de loved: %s", type(error).__name__)
+            return
+        if self._count_like(outcome, result):
+            changed_users.add(item.user_id)
 
     @staticmethod
     def _count_outcome(kind: LovedOutcomeKind, result: LovedTurnResult) -> None:

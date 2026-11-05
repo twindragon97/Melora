@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import logging
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
 import pytest
 
+from melora.lastfm.loved_like_writer import LikeWriteResult
 from melora.lastfm.loved_outcome import LovedOutcome, LovedOutcomeKind
 from melora.lastfm.loved_resolver import ResolveResult
 from melora.lastfm.loved_sync_runner import LovedSyncRunner, LovedSyncRunnerSettings, LovedTurnResult
@@ -16,11 +18,25 @@ K = LovedOutcomeKind
 BASE_NOW = datetime(2026, 11, 5, tzinfo=UTC)
 
 
+@dataclass(frozen=True)
+class Item:
+    name: str
+    user_id: str = "u1"
+    artist_key: str = "ak"
+    title_key: str = "tk"
+
+    def __str__(self):
+        return self.name
+
+
 class FakeStore:
-    def __init__(self, batch, error=None):
+    def __init__(self, batch, error=None, settle_result=True, settle_error=None):
         self.batch = batch
         self.error = error
+        self.settle_result = settle_result
+        self.settle_error = settle_error
         self.limits: list[int] = []
+        self.settled: list[tuple[object, LovedOutcome]] = []
 
     async def next_batch(self, limit):
         self.limits.append(limit)
@@ -28,12 +44,19 @@ class FakeStore:
             raise self.error
         return self.batch
 
+    async def settle(self, item, outcome, *, now, jitter):
+        if self.settle_error:
+            raise self.settle_error
+        self.settled.append((item, outcome))
+        return self.settle_result
+
 
 class FakeResolver:
     """`script[item]` es la lista de salidas (o excepciones) que devuelve para ese ítem, en orden."""
 
-    def __init__(self, script):
+    def __init__(self, script, settled=False):
         self.script = {key: list(values) for key, values in script.items()}
+        self.settled = settled
         self.calls: list[tuple[str, datetime, float]] = []
 
     async def resolve(self, item, *, now, jitter):
@@ -41,12 +64,37 @@ class FakeResolver:
         step = self.script[item].pop(0)
         if isinstance(step, Exception):
             raise step
-        return ResolveResult(step if isinstance(step, LovedOutcome) else LovedOutcome(step), settled=False)
+        return ResolveResult(step if isinstance(step, LovedOutcome) else LovedOutcome(step), settled=self.settled)
 
 
-def build(items, script, *, settings=None, store_error=None, monotonic=None):
-    store = FakeStore(items, store_error)
-    resolver = FakeResolver(script)
+class FakeLikeWriter:
+    def __init__(self, outcomes=None, error=None):
+        self.outcomes = list(outcomes or [])
+        self.error = error
+        self.calls: list[tuple] = []
+
+    async def apply_like(self, user_id, artist_key, title_key):
+        self.calls.append((user_id, artist_key, title_key))
+        if self.error:
+            raise self.error
+        return self.outcomes.pop(0) if self.outcomes else LikeWriteResult.IMPORTED
+
+
+def build(
+    items,
+    script,
+    *,
+    settings=None,
+    store_error=None,
+    monotonic=None,
+    settled=False,
+    settle_result=True,
+    settle_error=None,
+    like_writer=None,
+    notify=None,
+):
+    store = FakeStore(items, store_error, settle_result, settle_error)
+    resolver = FakeResolver(script, settled)
     sleeps: list[float] = []
     now_calls = []
     jitters = iter(range(1, 100))
@@ -63,8 +111,8 @@ def build(items, script, *, settings=None, store_error=None, monotonic=None):
         kwargs["monotonic"] = monotonic
     runner = LovedSyncRunner(
         item_store=store,
-        like_writer=None,
-        notify=None,
+        like_writer=like_writer,
+        notify=notify,
         settings=settings or LovedSyncRunnerSettings(),
         resolver=resolver,
         db_now=db_now,
@@ -189,12 +237,173 @@ async def test_database_unavailable_in_next_batch_counts_error():
     assert resolver.calls == []
 
 
-async def test_other_exception_counts_error_halts_and_logs_only_the_type(caplog):
-    runner, _, resolver, _ = build(["Artista Secreto", "b"], {"Artista Secreto": [ValueError("Artista Secreto")]})
+async def test_other_exception_writes_transient_continues_and_logs_only_the_type(caplog):
+    secret, other = Item("Artista Secreto"), Item("b", user_id="u2")
+    runner, store, resolver, _ = build(
+        [secret, other], {secret: [ValueError("Artista Secreto")], other: [K.NO_MATCH]}
+    )
     result = LovedTurnResult()
     with caplog.at_level(logging.DEBUG):
         await runner.run_phase_b(result)
     assert result.errors == 1
-    assert len(resolver.calls) == 1
+    assert len(resolver.calls) == 2
+    assert [(item, outcome.kind) for item, outcome in store.settled] == [(secret, K.TRANSIENT)]
     assert "ValueError" in caplog.text
     assert "Artista Secreto" not in caplog.text
+
+
+async def test_safety_net_that_settles_notifies_that_user_once_at_the_end():
+    a, b = Item("a"), Item("b", user_id="u2")
+    notified = []
+
+    async def notify(user_id):
+        notified.append(user_id)
+
+    runner, _, _, _ = build([a, b], {a: [RuntimeError()], b: [RuntimeError()]}, notify=notify)
+    result = LovedTurnResult()
+    await runner.run_phase_b(result)
+    assert sorted(notified) == ["u1", "u2"]
+    assert result.notified_users == 2
+    assert result.errors == 2
+
+
+async def test_safety_net_not_settled_does_not_notify():
+    a = Item("a")
+    notified = []
+
+    async def notify(user_id):
+        notified.append(user_id)
+
+    runner, store, _, _ = build([a], {a: [RuntimeError()]}, settle_result=False, notify=notify)
+    result = LovedTurnResult()
+    await runner.run_phase_b(result)
+    assert len(store.settled) == 1
+    assert notified == []
+
+
+async def test_failing_safety_net_halts_the_phase(caplog):
+    a, b = Item("a"), Item("b")
+    runner, _, resolver, _ = build([a, b], {a: [RuntimeError()]}, settle_error=OSError("x"))
+    result = LovedTurnResult()
+    with caplog.at_level(logging.DEBUG):
+        await runner.run_phase_b(result)
+    assert len(resolver.calls) == 1
+    assert result.errors == 1
+    assert "OSError" in caplog.text
+
+
+async def test_resolved_and_settled_applies_the_like_at_once_and_counts_it():
+    a = Item("a", user_id="u7", artist_key="ar", title_key="ti")
+    writer = FakeLikeWriter([LikeWriteResult.IMPORTED])
+    notified = []
+
+    async def notify(user_id):
+        notified.append(user_id)
+
+    runner, _, _, _ = build([a], {a: [K.RESOLVED]}, settled=True, like_writer=writer, notify=notify)
+    result = LovedTurnResult()
+    await runner.run_phase_b(result)
+    assert writer.calls == [("u7", "ar", "ti")]
+    assert result.likes_imported == 1
+    assert notified == ["u7"]
+
+
+@pytest.mark.parametrize(
+    ("write", "field"),
+    [
+        (LikeWriteResult.IMPORTED, "likes_imported"),
+        (LikeWriteResult.ALREADY_LIKED, "likes_already"),
+        (LikeWriteResult.ABORTED_SIGNAL_GONE, "likes_signal_gone"),
+    ],
+)
+async def test_like_counters(write, field):
+    a = Item("a")
+    runner, _, _, _ = build(
+        [a], {a: [K.RESOLVED]}, settled=True, like_writer=FakeLikeWriter([write]), notify=_noop_notify
+    )
+    result = LovedTurnResult()
+    await runner.run_phase_b(result)
+    assert getattr(result, field) == 1
+
+
+async def _noop_notify(user_id):
+    return None
+
+
+async def test_resolved_not_settled_does_not_like():
+    a = Item("a")
+    writer = FakeLikeWriter()
+    runner, _, _, _ = build([a], {a: [K.RESOLVED]}, settled=False, like_writer=writer)
+    await runner.run_phase_b(LovedTurnResult())
+    assert writer.calls == []
+
+
+async def test_like_writer_failure_counts_error_and_does_not_halt(caplog):
+    a, b = Item("a"), Item("b")
+    writer = FakeLikeWriter(error=RuntimeError("Artista Secreto"))
+    runner, _, resolver, _ = build(
+        [a, b], {a: [K.RESOLVED], b: [K.RESOLVED]}, settled=True, like_writer=writer, notify=_noop_notify
+    )
+    result = LovedTurnResult()
+    with caplog.at_level(logging.DEBUG):
+        await runner.run_phase_b(result)
+    assert result.errors == 2
+    assert len(resolver.calls) == 2
+    assert "RuntimeError" in caplog.text
+    assert "Artista Secreto" not in caplog.text
+
+
+async def test_notifies_once_per_user_at_the_end_never_for_wait_or_unsettled():
+    a1, a2, w, ns = Item("a1"), Item("a2"), Item("w", user_id="u2"), Item("ns", user_id="u3")
+    notified = []
+
+    async def notify(user_id):
+        notified.append(user_id)
+
+    runner, _, resolver, _ = build(
+        [a1, a2, w],
+        {a1: [K.NO_MATCH], a2: [K.NEEDS_PICK], w: [K.WAIT]},
+        settled=True,
+        notify=notify,
+    )
+    result = LovedTurnResult()
+    await runner.run_phase_b(result)
+    assert notified == ["u1"]
+    assert result.notified_users == 1
+
+    runner, _, _, _ = build([ns], {ns: [K.NO_MATCH]}, settled=False, notify=notify)
+    await runner.run_phase_b(LovedTurnResult())
+    assert notified == ["u1"]
+
+
+async def test_notify_is_not_called_inside_the_loop():
+    a, b = Item("a"), Item("b")
+    order = []
+
+    async def notify(user_id):
+        order.append("notify")
+
+    runner, _, resolver, _ = build([a, b], {a: [K.NO_MATCH], b: [K.NO_MATCH]}, settled=True, notify=notify)
+    original = resolver.resolve
+
+    async def spy(item, *, now, jitter):
+        order.append("resolve")
+        return await original(item, now=now, jitter=jitter)
+
+    resolver.resolve = spy
+    await runner.run_phase_b(LovedTurnResult())
+    assert order == ["resolve", "resolve", "notify"]
+
+
+async def test_notify_failure_is_logged_and_does_not_count(caplog):
+    a = Item("a")
+
+    async def notify(user_id):
+        raise RuntimeError("x")
+
+    runner, _, _, _ = build([a], {a: [K.NO_MATCH]}, settled=True, notify=notify)
+    result = LovedTurnResult()
+    with caplog.at_level(logging.DEBUG):
+        await runner.run_phase_b(result)
+    assert result.notified_users == 0
+    assert "RuntimeError" in caplog.text
