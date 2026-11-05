@@ -418,3 +418,10 @@ nunca registrada; relectura con `JOIN app_user`/`lastfm_link`; `{state}` sólo a
 | R111 | info | §5 aún cita «storage limit reached» | **Corregir** la spec |
 | A44 | info | Un servidor que emitiese sin parar provocaría un ritmo acotado pero indefinido | Lo acota R104 (sólo vista abierta) y la ventana; aceptado (servidor propio) |
 | A45 | info | Sin logs ni credenciales nuevas | Nada |
+
+### Batería de integración entera sobre `23d98910` (0050 corregida, S8 completo, 2026-11-05)
+
+2348 ok, 1 omitida, 1 fallo (77 min): `test_queue_fields::test_paused_by_you_conserva_su_hueco…`, orden de dos ítems
+`paused_by_you` (código de M15, ajeno a M22b). Repetido solo: 10/10. Sacado como tarea aparte. La 0050 con
+`search_path` corregido y toda la purga pasan en la batería. Lo posterior (S9, S10, S7-5, limpieza) va en la batería
+final antes del APROBADO.
