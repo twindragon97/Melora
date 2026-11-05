@@ -363,3 +363,23 @@ integraciones de la purga 29 passed.
 | A34 | info | `load_snapshot` sin transacción: con un desvincular concurrente podría devolver datos propios efímeros | Aceptado: datos propios, sin fuga |
 | A35 | info | El bloque también sale con vínculo no `linked` | Cubierto por R85 |
 | — | nota C1 | Parsear `state` y `paused_reason` con tolerancia: un valor desconocido se pinta como `paused` genérico | **C1** |
+
+## S10 · «Sync now» (`079c4ab0`) y correcciones de S9 (`149e3a44`)
+
+### Revisión FAIL por R90; auditoría PASS (2026-11-05)
+
+R85-R87 de S9, bien hechas. Auditoría: aislamiento por sesión, el límite de 5 min en la base no se salta reiniciando,
+privilegios exactos de 0048.
+
+| # | Sev. | Hallazgo | Decisión |
+|---|---|---|---|
+| R90 | **media** | Con el vínculo en `auth_error`, «Sync now» devuelve `409 lastfm_not_linked`, que contradice la tarjeta (`paused`) | **Corregir**: `409 lastfm_auth_error`, el patrón de `RetryRefusal.AUTH_ERROR`; §4.2 lo dice |
+| R91 | baja | Dos pulsaciones a la vez sin fila de sync se aceptan las dos | **Corregir**: `INSERT … ON CONFLICT DO NOTHING` antes del `SELECT … FOR UPDATE` (crear la fila antes es inocuo) |
+| R92 | baja | DM-9 cita un limitador en memoria que no existe; §4.1 y DM-14 no recogen R85/R86 | **Corregir** la spec |
+| R93 | nit | Comentario de `_read_loved_sync` desfasado | **Corregir** |
+| R94 | baja | Aceptar «Sync now» no avisa a las otras sesiones | **Corregir**: `notify_loved_sync_changed` tras el commit |
+| R95 | baja | Falta la prueba de ruta «con `paused` se acepta y dice `paused`» | **Corregir** |
+| R96 | baja | El `syncing` de R86 no caduca | **Comprobar** que el worker recrea `loved_incremental` tras la purga por gracia; si no, acotarlo a 10 min |
+| A36 | baja | «Sync now» se salta el aplazamiento propio del usuario | Aceptado: es la forma de reintentar (§4.2), y queda acotado a 1 cada 5 min |
+| A37 | hipótesis | Ráfagas de lecturas | Cubierto: el lector tiene marcapasos de instancia y una señal por turno |
+| A38 | info | Sin limitador en memoria en el POST | Aceptado: el coste recae sólo en la propia sesión |
