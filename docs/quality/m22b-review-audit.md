@@ -466,3 +466,11 @@ entre usuarios real.
 | R125 | info | `test_loved_sync_runner_phase_a.py` (I2a, `c5bb9428`) sin revisar | **Revisión aparte** |
 | A50 | baja | Falta la prueba HTTP de que otro usuario no puede elegir un pick loved ajeno | **Endurecer**: 404, nada cambia, sin aviso |
 | A51 | baja | `conftest` no rechaza que la base de pruebas sea la de producción, y hay `TRUNCATE` globales | **Endurecer**: abortar si `MELORA_TEST_DB_NAME` coincide con la base de producción o `current_database()` no es la de pruebas |
+
+### Revisión de I2a (`c5bb9428`, R125): PASS (2026-11-05)
+
+Los siete escenarios de la matriz y la siembra; sin dependencia del reloj ni restos. Al endurecimiento: **B1** comprobar
+tras el unlike que el paso 3c no vuelve a dar el like; **B2** contadores dependientes de una base limpia (vaciar las
+señales loved en el arnés o contar sólo al usuario sembrado, en las pruebas hermanas a la vez); **B5** comentario de
+`_SETTLE_RESOLVED_PICKS` («en el siguiente turno»: ahora es el mismo). B3/B4 informativos: la rama `needs_pick` del
+filtro S7-e la cubre su unitaria.
