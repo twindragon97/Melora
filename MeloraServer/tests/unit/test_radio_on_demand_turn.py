@@ -70,6 +70,18 @@ def test_el_usuario_con_radio_sin_construir_se_atiende_aunque_su_demanda_sea_non
     assert effective_demand("regeneration", {RADIO: UNBUILT}) == "regeneration"
 
 
+def test_una_radio_parcial_en_llenado_mantiene_la_demanda_efectiva_filling() -> None:
+    partial = MixProgress(published=True, filled=3, due_at=NOW + timedelta(days=1), full=False)
+    closed = MixProgress(published=True, filled=3, due_at=NOW + timedelta(days=1), full=True)
+    almost = MixProgress(published=True, filled=RADIO_ON_DEMAND_TARGET - 1, full=False)
+    full_but_filling = MixProgress(published=True, filled=RADIO_ON_DEMAND_TARGET, full=False)
+    assert effective_demand("none", {RADIO: partial}) == "filling"
+    assert effective_demand("none", {RADIO: almost}) == "filling"
+    assert effective_demand("none", {RADIO: full_but_filling}) == "none"
+    assert effective_demand("none", {RADIO: closed}) == "none"
+    assert effective_demand("none", {(DAILY, 1): partial}) == "none"
+
+
 def test_la_radio_va_antes_que_los_mixes_periodicos_en_la_cola() -> None:
     daily = (DAILY, 1)
     planned = [PlannedMix(daily, _keys("queen", 5)), PlannedMix(RADIO, _keys("acdc", 5))]

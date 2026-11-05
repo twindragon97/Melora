@@ -19,6 +19,8 @@ from datetime import datetime, timedelta
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
+from melora.personalization.radio_on_demand import RADIO_ON_DEMAND_TARGET
+
 #: DM-27: separación entre turnos de un mismo usuario; también el arrendamiento que deja `claim_next`.
 MIX_TURN_INTERVAL = timedelta(minutes=5)
 #: DM-42: el primer turno de quien cruza a `ready` se reparte al azar en esta ventana para no hacer una ráfaga.
@@ -31,9 +33,8 @@ DEMAND_INITIAL = "initial"
 DEMAND_FILLING = "filling"
 DEMAND_REGENERATION = "regeneration"
 
-# Una radio `on_demand` que se llena y aún no tiene pistas (m23c §4.5). Pone al usuario el primero (el usuario con una
-# radio sin publicar va primero) y lo hace elegible aunque su demanda sea `none`: `radio_request` y un turno en marcha
-# pueden pisarse la demanda (`record_turn` escribe sin comprobar), y la radio no debe quedarse en «Building».
+# Una radio `on_demand` que se llena y aún no tiene pistas (m23c §4.5). Pone al usuario el primero (es la que el
+# usuario espera ver) en el orden de `claim_next`.
 _UNBUILT_RADIO_SQL = (
     "EXISTS (SELECT 1 FROM mix r WHERE r.user_id = s.user_id AND r.origin = 'on_demand' AND r.is_filling "
     "AND NOT EXISTS (SELECT 1 FROM mix_item i WHERE i.mix_id = r.id AND i.generation = r.current_generation))"
@@ -41,11 +42,21 @@ _UNBUILT_RADIO_SQL = (
 
 # `FOR UPDATE ... SKIP LOCKED` evita que dos workers elijan a la vez al mismo usuario. Al soltarse el cerrojo en el
 # commit, el `UPDATE not_before` es lo que impide que otro lo reclame de inmediato.
+#
+# Una radio parcial (1 a 49 pistas, `is_filling`) también es elegible con demanda `none`, pero sin prioridad: va tras
+# las sin construir. El objetivo (`RADIO_ON_DEMAND_TARGET`, el de `target_items`) es parámetro. `record_turn` escribe la demanda sin
+# comprobar y puede pisar la de `radio_request`; por eso la elegibilidad no depende de ella. Una cerrada sin grafo o llena tiene
+# `is_filling = false` y no cuenta.
+_PARTIAL_RADIO_SQL = (
+    "EXISTS (SELECT 1 FROM mix r WHERE r.user_id = s.user_id AND r.origin = 'on_demand' AND r.is_filling "
+    "AND (SELECT count(*) FROM mix_item i WHERE i.mix_id = r.id AND i.generation = r.current_generation) "
+    "< CAST(:radio_target AS integer))"
+)
 _CLAIM_NEXT = text(
     "WITH candidate AS ("
     " SELECT s.user_id, l.lastfm_username_key FROM mix_generation_state s"
     " JOIN lastfm_link l ON l.user_id = s.user_id AND l.status = 'linked'"
-    " WHERE (s.demand <> 'none' OR " + _UNBUILT_RADIO_SQL + ") AND s.not_before <= now()"
+    " WHERE (s.demand <> 'none' OR " + _PARTIAL_RADIO_SQL + ") AND s.not_before <= now()"
     " ORDER BY NOT " + _UNBUILT_RADIO_SQL + ","
     " EXISTS (SELECT 1 FROM mix m WHERE m.user_id = s.user_id), s.last_turn_at ASC NULLS FIRST"
     " LIMIT 1 FOR UPDATE OF s SKIP LOCKED) "
@@ -120,7 +131,10 @@ class PostgresGenerationStateStore:
         """Elige al siguiente usuario y lo aparta `MIX_TURN_INTERVAL`; `None` si nadie está listo."""
         async with self._engine.begin() as connection:
             row = (
-                await connection.execute(_CLAIM_NEXT, {"lease_seconds": MIX_TURN_INTERVAL.total_seconds()})
+                await connection.execute(
+                    _CLAIM_NEXT,
+                    {"lease_seconds": MIX_TURN_INTERVAL.total_seconds(), "radio_target": RADIO_ON_DEMAND_TARGET},
+                )
             ).first()
         return None if row is None else ClaimedTurn(user_id=row.user_id, username_key=row.lastfm_username_key)
 

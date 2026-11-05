@@ -75,16 +75,27 @@ def is_unbuilt_radio(ref: Sequence[object], progress: Mapping[object, MixProgres
     return is_on_demand(ref) and state is not None and not state.full and state.filled == 0
 
 
-def has_unbuilt_radio(progress: Mapping[tuple[object, ...], MixProgress]) -> bool:
-    return any(is_unbuilt_radio(ref, progress) for ref in progress)
+def is_partial_radio(ref: Sequence[object], progress: Mapping[object, MixProgress]) -> bool:
+    """Una radio `on_demand` que se está llenando (`is_filling`) y aún no llega al objetivo, con o sin pistas.
+
+    `RADIO_ON_DEMAND_TARGET` es lo que devuelve `turn_queue.target_items` para una `on_demand`; no se llama a esa
+    función porque `turn_queue` ya importa este módulo.
+    """
+    state = progress.get(tuple(ref))
+    return is_on_demand(ref) and state is not None and not state.full and state.filled < RADIO_ON_DEMAND_TARGET
+
+
+def has_partial_radio(progress: Mapping[tuple[object, ...], MixProgress]) -> bool:
+    return any(is_partial_radio(ref, progress) for ref in progress)
 
 
 def effective_demand(demand: str, progress: Mapping[tuple[object, ...], MixProgress]) -> str:
-    """`filling` si el usuario tiene una radio sin construir aunque su demanda sea `none`.
+    """`filling` si el usuario tiene una radio a medio llenar aunque su demanda sea `none`.
 
-    Cubre la carrera de S10: un turno que calculó `none` antes de existir la fila de la radio pisa su demanda.
+    Cubre la carrera de S10 y cualquier otro pisado de la demanda (`record_turn` escribe sin comprobar). Una radio
+    cerrada sin grafo tiene `is_filling = false` y una llena también, así que ninguna de las dos reclama.
     """
-    if demand == "none" and has_unbuilt_radio(progress):
+    if demand == "none" and has_partial_radio(progress):
         return "filling"
     return demand
 

@@ -99,6 +99,54 @@ async def test_no_se_reclama_con_not_before_futuro_ni_sin_demanda_ni_con_vinculo
     assert await store.claim_next() is None
 
 
+async def seed_radio(e: E, user_id: uuid.UUID, items: int, *, filling: bool) -> None:
+    mix_id = uuid.uuid4()
+    await e.x(
+        "INSERT INTO mix (id, user_id, kind, slot, current_generation, generated_at, is_filling, next_due_at, "
+        "title, seed_kind, seed_key, seed_name, origin, entry_kind, last_requested_at) "
+        "VALUES (:i, :u, 'radio', 0, 1, now(), :f, now() + interval '1 day', 'Radio', 'artist', :k, 'Band', "
+        "'on_demand', 'artist', now())",
+        i=mix_id,
+        u=user_id,
+        f=filling,
+        k=e.key("radio"),
+    )
+    artist = await e.artist(e.name("Band"))
+    for position in range(1, items + 1):
+        track_id = await e.track(artist, f"Song {position}")
+        await e.x(
+            "INSERT INTO mix_item (mix_id, generation, position, track_id) VALUES (:m, 1, :p, :t)",
+            m=mix_id,
+            p=position,
+            t=track_id,
+        )
+
+
+async def test_una_radio_parcial_en_llenado_se_reclama_con_demanda_none_y_sin_llenado_no(e: E) -> None:
+    await only_mine(e)
+    store = PostgresGenerationStateStore(e.worker)
+    partial = await candidate(e, demand="none")
+    await seed_radio(e, partial, 3, filling=True)
+    closed = await candidate(e, demand="none")
+    await seed_radio(e, closed, 3, filling=False)
+
+    claimed = await store.claim_next()
+
+    assert claimed.user_id == partial
+    assert await store.claim_next() is None
+
+
+async def test_la_radio_sin_construir_va_antes_que_la_parcial(e: E) -> None:
+    await only_mine(e)
+    store = PostgresGenerationStateStore(e.worker)
+    partial = await candidate(e, demand="none", last_turn_at=LONG_AGO)
+    await seed_radio(e, partial, 3, filling=True)
+    unbuilt = await candidate(e, demand="none", last_turn_at=RECENT)
+    await seed_radio(e, unbuilt, 0, filling=True)
+
+    assert [(await store.claim_next()).user_id for _ in range(2)] == [unbuilt, partial]
+
+
 async def test_un_usuario_bloqueado_por_otro_worker_se_salta_y_no_se_espera(e: E) -> None:
     await only_mine(e)
     store = PostgresGenerationStateStore(e.worker)
