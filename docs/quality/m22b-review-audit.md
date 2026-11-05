@@ -496,3 +496,21 @@ reabrir, «Available in 5 min» deshabilitado (el 429 no es alcanzable desde la 
 | # | Sev. | Hallazgo | Decisión |
 |---|---|---|---|
 | E1 | media | Tras «Sync now» sin novedades la tarjeta se queda en «Syncing…» indefinidamente: el servidor ya deriva `up_to_date`, pero el cambio lo hace la lectura del worker y sólo el runner avisa (y sólo con recuentos) | **Arreglar**: el worker avisa al terminar `loved_incremental`/`loved_full` (spec §3 paso 6 enmendado) |
+
+### Re-revisión y re-auditoría de `70145de6..44de4061` (endurecimiento + E1): PASS y PASS (2026-11-05)
+
+E1 avisa sólo tras confirmar, sólo con el `user_id` del dueño, nunca en lecturas descartadas, y un fallo del `NOTIFY`
+no deja nada a medias (mismo patrón que el runner). El aviso por página de `loved_full` lo agrupa el listener (0,5 s).
+Los estados que siguen sin aviso son todos por tiempo (`SYNCING_WINDOW`, `FAILING_PAUSE_AFTER`) y se ven en el
+siguiente reintento, que ahora sí avisa.
+
+| # | Sev. | Hallazgo | Decisión |
+|---|---|---|---|
+| R127 | media | Ninguna unitaria E1 prueba que una lectura loved **descartada** (`applied` falso, éxito o error) no avisa; dos mutaciones sobreviven | **Arreglar**: prueba parametrizada, vista en rojo |
+| R128 / A55 | baja | A51 compara con el `MELORA_DB_NAME` del mismo entorno; con `MELORA_DB_NAME=melora_ci` y `MELORA_TEST_DB_NAME=melora` da verde | **Arreglar**: rechazar también `melora` por nombre y exigir sufijo de prueba |
+| R129 | baja | El notificador se inyecta por atributo privado y nadie prueba el cableado de `main.py` | Aceptado con nota (como R121); el emulador lo prueba de punta a punta |
+| R130 / R131 / R132 | info | `sleep(1.0)` sobrante; R120 ya no comprueba el lote; `DELETE` global en el arnés | Nada |
+| A52 | info | Docstring de `loved_sync_notify.py` dice que sólo llama el proceso `api` | **Arreglar** con R127 |
+| A53 | baja | La batería de concurrencia no usa la guarda A51 (sólo `!= "melora"` a mano) | A mejoras (`improvements.md`) |
+| A54 | baja | Los helpers que truncan (`seed_playback.vaciar_catalogo`) no llevan guarda propia | A mejoras |
+| A56 | info | La unitaria de la guarda no se aísla del `.env` (no abre conexión) | Nada |

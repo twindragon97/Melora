@@ -1774,3 +1774,13 @@ Hallados en la revisión de M23b (`docs/quality/m23b-review-audit.md`) y dejados
 - **Cualquier 404 de `/me/mixes/{id}` cuenta como «mix no existe»** (revisión de `f71aaf9f`): `mixes_repository.dart:281-284`
   no mira el `code` del cuerpo, y desde `f71aaf9f` un 404 al releer sustituye a un mix ya pintado. Un 404 que no venga de la API
   (proxy, despliegue a medias) borraría de la vista un mix que existe. Remedio: `notFound` sólo con `code == 'mix.not_found'`.
+
+## 46. Guardas de la base de pruebas fuera del arnés de integración (auditoría de M22b, 2026-11-05)
+
+- **A53:** la batería de concurrencia (`MeloraServer/tests/concurrency/conftest.py`, `concurrency_settings`) no usa la
+  guarda A51 de `tests/integration/conftest.py`: sólo hace `assert test_db_name != "melora"` a mano, no compara con
+  `MELORA_DB_NAME` ni comprueba `current_database()`, y sobrescribe `MELORA_DB_NAME`. Remedio: reutilizar
+  `_refuse_production_database` y `_refuse_unexpected_database`.
+- **A54:** los helpers que truncan (`tests/integration/seed_playback.py` `vaciar_catalogo`, `motor_propietario`)
+  aceptan cualquier `Settings`; hoy todos sus usos vienen de las fixtures guardadas, pero una prueba futura con
+  `load_settings()` borraría la base real. Remedio opcional: que comprueben ellos mismos `current_database()`.
