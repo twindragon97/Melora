@@ -48,6 +48,7 @@ import '../catalog/catalog_detail_state.dart';
 import '../detail/detail_meta.dart';
 import '../detail/detail_scaffold.dart';
 import '../detail/go_to_radio.dart' show startRadioFrom;
+import '../detail/hero_more_menu.dart';
 import '../downloads/download_row_overlay.dart' show watchDownloadOverlay;
 import '../downloads/list_header_refresh.dart';
 import '../search/external_page_state_view.dart';
@@ -520,17 +521,21 @@ class _LoadedState extends ConsumerState<_Loaded> with WidgetsBindingObserver {
         // Sólo catálogo (D-323): un álbum `ytm:` en vivo no tiene id de
         // catálogo que sembrar.
         if (!_isYoutubeMusicRef && header.albumId != null)
-          HeroSquareButton(
-            icon: Icons.radio_outlined,
-            tooltip: AppStrings.actionGoToRadio,
-            onPressed: () => unawaited(
-              startRadioFrom(
-                context,
-                ref,
-                entryKind: RadioEntryKind.album,
-                entryId: header.albumId!,
+          HeroMoreButton(
+            menuTitle: header.title,
+            actions: <HeroMenuAction>[
+              HeroMenuAction(
+                label: AppStrings.actionGoToRadio,
+                onSelected: () => unawaited(
+                  startRadioFrom(
+                    context,
+                    ref,
+                    entryKind: RadioEntryKind.album,
+                    entryId: header.albumId!,
+                  ),
+                ),
               ),
-            ),
+            ],
           ),
       ],
       emptyMessage: AppStrings.albumEmpty,

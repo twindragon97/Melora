@@ -31,6 +31,7 @@ import '../detail/artist_sections.dart';
 import '../detail/detail_meta.dart';
 import '../detail/detail_scaffold.dart';
 import '../detail/go_to_radio.dart' show startRadioFrom;
+import '../detail/hero_more_menu.dart';
 import '../search/external_artist_on_server_section.dart';
 import 'catalog_detail_state.dart';
 
@@ -204,17 +205,21 @@ class _Loaded extends ConsumerWidget {
           ),
         // Esta pantalla es siempre de catálogo: el artista externo se
         // redirige a su página viva, que no ofrece radio (D-323).
-        HeroSquareButton(
-          icon: Icons.radio_outlined,
-          tooltip: AppStrings.actionGoToRadio,
-          onPressed: () => unawaited(
-            startRadioFrom(
-              context,
-              ref,
-              entryKind: RadioEntryKind.artist,
-              entryId: artist.id,
+        HeroMoreButton(
+          menuTitle: artist.name,
+          actions: <HeroMenuAction>[
+            HeroMenuAction(
+              label: AppStrings.actionGoToRadio,
+              onSelected: () => unawaited(
+                startRadioFrom(
+                  context,
+                  ref,
+                  entryKind: RadioEntryKind.artist,
+                  entryId: artist.id,
+                ),
+              ),
             ),
-          ),
+          ],
         ),
       ],
       leadingSections: <Widget>[

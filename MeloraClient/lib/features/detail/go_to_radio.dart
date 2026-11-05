@@ -20,6 +20,10 @@ import '../../state/session_controller.dart';
 import '../../state/toast_controller.dart';
 import '../../ui/strings/app_strings.dart';
 
+/// Radios con la petición en vuelo, por `tipo:id`. Se libera siempre, también
+/// tras un error.
+final Set<String> _radiosInFlight = <String>{};
+
 /// Sólo las pistas de catálogo ofrecen la radio: una fila externa no tiene id
 /// de catálogo a partir del que sembrarla (Q-4).
 bool canStartRadioFrom(TrackListItem item) =>
@@ -52,23 +56,34 @@ Future<void> startRadioFrom(
     toast.show(AppStrings.radioStartFailed);
     return;
   }
+  // Un segundo toque mientras la primera petición vuela no lanza otro POST ni
+  // apila otra pantalla de mix (R-c5).
+  final String inFlightKey = '${entryKind.name}:$entryId';
+  if (!_radiosInFlight.add(inFlightKey)) {
+    return;
+  }
   // Se toma antes del `await`: la fila puede haber salido de pantalla.
   final GoRouter router = GoRouter.of(context);
   final MixesRepository repository = ref.read(mixesRepositoryProvider);
   // Respuesta inmediata en el propio gesto: la llamada puede tardar.
   toast.show(AppStrings.radioStarting);
-  final MixesResult<MixSummary> result = await repository.startRadio(
-    baseUrl: baseUrl,
-    entryKind: entryKind,
-    entryId: entryId,
-  );
+  final MixesResult<MixSummary> result;
+  try {
+    result = await repository.startRadio(
+      baseUrl: baseUrl,
+      entryKind: entryKind,
+      entryId: entryId,
+    );
+  } finally {
+    _radiosInFlight.remove(inFlightKey);
+  }
   switch (result) {
     case MixesSuccess<MixSummary>(:final MixSummary value):
       toast.dismiss();
       if (context.mounted) {
         openScreen(context, ref, Routes.mix(value.id));
       } else {
-        toast.showWithActions(AppStrings.radioStarting, <ToastAction>[
+        toast.showWithActions(AppStrings.radioReady, <ToastAction>[
           ToastAction(
             label: AppStrings.mixSaveOpen,
             onPressed: () => unawaited(router.push(Routes.mix(value.id))),

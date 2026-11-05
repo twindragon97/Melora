@@ -531,6 +531,8 @@ abstract final class AppStrings {
   static const String radioNotEnoughMusic =
       'Not enough music to build this radio yet';
   static const String radioStarting = 'Starting radio…';
+  static const String radioReady = 'Your radio is ready';
+  static const String heroMoreOptions = 'More options';
   static const String radioNeedsLastFm =
       'Link your Last.fm account in Settings to start a radio';
   static const String radioNotFound = "This radio can't be started";

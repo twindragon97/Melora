@@ -151,15 +151,25 @@ Future<void> _pumpAlbum(
   overrides: [albumRepositoryProvider.overrideWithValue(albums)],
 );
 
-Finder _radioButton(MeloraShell shell) => shell == MeloraShell.desktop
-    ? find.text(AppStrings.actionGoToRadio)
-    : find.byTooltip(AppStrings.actionGoToRadio);
+/// El botón «…» de la cabecera: en escritorio lleva su etiqueta, en móvil sólo
+/// tooltip y semántica.
+Finder _moreButton(MeloraShell shell) => shell == MeloraShell.desktop
+    ? find.text(AppStrings.heroMoreOptions)
+    : find.byTooltip(AppStrings.heroMoreOptions);
 
-Future<void> _tapAndSettle(WidgetTester tester, Finder finder) async {
-  await tester.tap(finder);
+/// «Go to radio» visible como botón de la cabecera (lo que quitó D-324) o como
+/// fila del menú: en móvil el botón sólo tenía tooltip.
+Finder _radioButtonTooltip() => find.byTooltip(AppStrings.actionGoToRadio);
+
+Future<void> _settle(WidgetTester tester) async {
   await tester.pump();
   await tester.pump(const Duration(milliseconds: 500));
   await tester.pump(const Duration(milliseconds: 500));
+}
+
+Future<void> _openMenu(WidgetTester tester, MeloraShell shell) async {
+  await tester.tap(_moreButton(shell));
+  await _settle(tester);
 }
 
 void main() {
@@ -171,8 +181,13 @@ void main() {
         final RadioRepositoryDouble radio = RadioRepositoryDouble();
         await _pumpArtist(tester, shell, radio);
 
-        expect(_radioButton(shell), findsOneWidget);
-        await _tapAndSettle(tester, _radioButton(shell));
+        // Sin menú abierto no hay «Go to radio» en la cabecera.
+        expect(find.text(AppStrings.actionGoToRadio), findsNothing);
+        expect(_radioButtonTooltip(), findsNothing);
+        await _openMenu(tester, shell);
+        expect(find.text(AppStrings.actionGoToRadio), findsOneWidget);
+        await tester.tap(find.text(AppStrings.actionGoToRadio));
+        await _settle(tester);
 
         expect(radio.requests, <(RadioEntryKind, String)>[
           (RadioEntryKind.artist, 'artist-A'),
@@ -192,8 +207,12 @@ void main() {
           'album-1',
         );
 
-        expect(_radioButton(shell), findsOneWidget);
-        await _tapAndSettle(tester, _radioButton(shell));
+        expect(find.text(AppStrings.actionGoToRadio), findsNothing);
+        expect(_radioButtonTooltip(), findsNothing);
+        await _openMenu(tester, shell);
+        expect(find.text(AppStrings.actionGoToRadio), findsOneWidget);
+        await tester.tap(find.text(AppStrings.actionGoToRadio));
+        await _settle(tester);
 
         expect(radio.requests, <(RadioEntryKind, String)>[
           (RadioEntryKind.album, 'album-1'),
@@ -201,6 +220,8 @@ void main() {
         expect(find.text('$_mixSentinel radio-1'), findsOneWidget);
       });
 
+      // Decisión: el menú «…» solo existe si tiene alguna acción, así que un
+      // álbum `ytm:` (sin radio) no pinta el botón.
       testWidgets('álbum externo (ytm:) no la ofrece', (
         WidgetTester tester,
       ) async {
@@ -214,7 +235,9 @@ void main() {
         );
 
         expect(find.text('Live Album'), findsWidgets);
-        expect(_radioButton(shell), findsNothing);
+        expect(_moreButton(shell), findsNothing);
+        expect(find.text(AppStrings.actionGoToRadio), findsNothing);
+        expect(_radioButtonTooltip(), findsNothing);
       });
     });
   }

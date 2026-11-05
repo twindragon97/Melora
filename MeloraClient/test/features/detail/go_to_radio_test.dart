@@ -2,6 +2,8 @@
 // no navega y explica el motivo. El servidor (S10) aún no existe: el
 // repositorio es falso y devuelve lo que dice el contrato de m23c §4.5.
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -14,6 +16,8 @@ import 'package:melora_client/data/api/mixes_repository.dart';
 import 'package:melora_client/domain/session.dart';
 import 'package:melora_client/domain/track_list.dart';
 import 'package:melora_client/features/detail/detail_scaffold.dart';
+import 'package:melora_client/features/detail/go_to_radio.dart'
+    show startRadioFrom;
 import 'package:melora_client/state/mixes_providers.dart';
 import 'package:melora_client/state/server_catalog_controller.dart'
     show trackListItemFromResponse;
@@ -43,9 +47,12 @@ class _Session extends SessionController {
 }
 
 class _RadioRepository implements MixesRepository {
-  _RadioRepository(this.result);
+  _RadioRepository(this.result, {this.gate});
 
   final MixesResult<MixSummary> result;
+
+  /// Si está, la respuesta espera a que se complete: deja la petición en vuelo.
+  final Completer<void>? gate;
   final List<(RadioEntryKind, String)> requests = <(RadioEntryKind, String)>[];
 
   @override
@@ -55,6 +62,7 @@ class _RadioRepository implements MixesRepository {
     required String entryId,
   }) async {
     requests.add((entryKind, entryId));
+    await gate?.future;
     return result;
   }
 
@@ -202,6 +210,122 @@ void main() {
           (RadioEntryKind.track, item.track.id),
         ]);
         expect(find.text('$_mixSentinel radio-1'), findsOneWidget);
+      });
+
+      testWidgets('un segundo toque en vuelo no repite el POST ni la pantalla', (
+        WidgetTester tester,
+      ) async {
+        final Completer<void> gate = Completer<void>();
+        final _RadioRepository repository = _RadioRepository(
+          MixesSuccess<MixSummary>(_radio()),
+          gate: gate,
+        );
+        await _pump(
+          tester,
+          shell,
+          repository,
+          (BuildContext context, WidgetRef ref) => TextButton(
+            onPressed: () => startRadioFrom(
+              context,
+              ref,
+              entryKind: RadioEntryKind.album,
+              entryId: 'al-1',
+            ),
+            child: const Text('GO'),
+          ),
+        );
+
+        await tester.tap(find.text('GO'));
+        await tester.pump();
+        await tester.tap(find.text('GO'));
+        await tester.pump();
+        gate.complete();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 500));
+        await tester.pump(const Duration(milliseconds: 500));
+
+        expect(repository.requests, hasLength(1));
+        expect(find.text('$_mixSentinel radio-1'), findsOneWidget);
+      });
+
+      testWidgets('tras un error la guarda se libera y se puede reintentar', (
+        WidgetTester tester,
+      ) async {
+        final _RadioRepository repository = _RadioRepository(
+          const MixesFailure<MixSummary>(MixesErrorCode.network),
+        );
+        await _pump(
+          tester,
+          shell,
+          repository,
+          (BuildContext context, WidgetRef ref) => TextButton(
+            onPressed: () => startRadioFrom(
+              context,
+              ref,
+              entryKind: RadioEntryKind.album,
+              entryId: 'al-err',
+            ),
+            child: const Text('GO'),
+          ),
+        );
+
+        for (int i = 0; i < 2; i++) {
+          await tester.tap(find.text('GO'));
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 500));
+        }
+
+        expect(repository.requests, hasLength(2));
+      });
+
+      testWidgets('con el origen desmontado avisa de que la radio está lista', (
+        WidgetTester tester,
+      ) async {
+        final Completer<void> gate = Completer<void>();
+        final ValueNotifier<bool> visible = ValueNotifier<bool>(true);
+        addTearDown(visible.dispose);
+        final _RadioRepository repository = _RadioRepository(
+          MixesSuccess<MixSummary>(_radio()),
+          gate: gate,
+        );
+        final ProviderContainer container = await _pump(
+          tester,
+          shell,
+          repository,
+          (BuildContext context, WidgetRef ref) =>
+              ValueListenableBuilder<bool>(
+                valueListenable: visible,
+                // El `Builder` da al botón su propio contexto, que se desmonta
+                // al ocultarlo (el del `ValueListenableBuilder` sigue vivo).
+                builder: (BuildContext _, bool isVisible, _) => isVisible
+                    ? Builder(
+                        builder: (BuildContext buttonContext) => TextButton(
+                          onPressed: () => startRadioFrom(
+                            buttonContext,
+                            ref,
+                            entryKind: RadioEntryKind.album,
+                            entryId: 'al-gone',
+                          ),
+                          child: const Text('GO'),
+                        ),
+                      )
+                    : const SizedBox(),
+              ),
+        );
+
+        await tester.tap(find.text('GO'));
+        await tester.pump();
+        visible.value = false;
+        await tester.pump();
+        gate.complete();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 500));
+
+        expect(find.textContaining(_mixSentinel), findsNothing);
+        expect(
+          container.read(toastControllerProvider).message,
+          AppStrings.radioReady,
+        );
       });
 
       testWidgets('409 no navega y explica que falta Last.fm', (
