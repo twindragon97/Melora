@@ -40,6 +40,8 @@ def _plan(profile, graph, top, **kwargs):
         recent_tracks=kwargs.pop("recent_tracks", {}),
         recent_artists=kwargs.pop("recent_artists", frozenset()),
         published_tracks=kwargs.pop("published_tracks", {}),
+        # Estas pruebas son de los tres mixes antiguos; Artist tiene las suyas en `test_artist_mix.py`.
+        artist_mix_max=kwargs.pop("artist_mix_max", 0),
     )
 
 
@@ -52,9 +54,9 @@ def test_assignment_order_is_daily_by_slot_then_discovery_then_deep_cuts():
 def test_candidate_target_lengthens_each_queue_beyond_the_25_slots():
     profile, graph, top = _world()
     short = plan_batch(profile, graph, top, set(), recent_tracks={}, recent_artists=frozenset(),
-                       published_tracks={}, candidate_target=25)
+                       published_tracks={}, candidate_target=25, artist_mix_max=0)
     long = plan_batch(profile, graph, top, set(), recent_tracks={}, recent_artists=frozenset(),
-                      published_tracks={}, candidate_target=40)
+                      published_tracks={}, candidate_target=40, artist_mix_max=0)
     assert all(len(mix.candidates) <= 25 for mix in short)
     # Deep Cuts se queda corto por material (puestos 11-50 de 30 pistas); los demás pasan de 25.
     assert all(len(mix.candidates) > 25 for mix in long if mix.ref[0] != DEEP_CUTS)

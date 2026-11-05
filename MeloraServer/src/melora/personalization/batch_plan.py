@@ -24,12 +24,13 @@ from __future__ import annotations
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 
+from melora.personalization.artist_mix import ARTIST_MIX_MAX, select_artist_mix, select_artist_seeds
 from melora.personalization.daily import select_daily
 from melora.personalization.daily_groups import SimilarGraph, group_seeds
 from melora.personalization.deep_cuts import TopTrack, select_deep_cuts
 from melora.personalization.discovery import select_discovery
-from melora.personalization.mix_models import MixKind, MixOrigin
-from melora.personalization.profile import Profile, TrackKey
+from melora.personalization.mix_models import MixKind, MixOrigin, MixPresentation, MixSeedKind
+from melora.personalization.profile import Profile, Seed, TrackKey
 
 DAILY = "daily"
 DISCOVERY = "discovery"
@@ -125,6 +126,16 @@ class PlannedMix:
     #: Relleno por etiquetas (DM-57), aparte de `candidates`: sólo lo añade el turno cuando la bandera
     #: `needs_tag_fill` está puesta. Entra al final del mix y sólo hasta `TAG_FILL_UP_TO` pistas en total.
     fill_candidates: tuple[TrackKey, ...] = ()
+    #: Título, orden y semilla que escribe el publicador. Obligatoria en los mixes con semilla; `None` en los antiguos.
+    presentation: MixPresentation | None = None
+
+
+def artist_presentation(seed: Seed, display_order: int) -> MixPresentation:
+    """«<Artista> Mix» (D-322.2); `display_order` es la posición en la selección por peso."""
+    return MixPresentation(
+        title=f"{seed.name} Mix", display_order=display_order, seed_kind=MixSeedKind.ARTIST.value,
+        seed_name=seed.name,
+    )
 
 
 def plan_batch(
@@ -139,11 +150,18 @@ def plan_batch(
     candidate_target: int = DEFAULT_CANDIDATE_TARGET,
     excluded: Collection[TrackKey] = frozenset(),
     cross_family_max_shared: int = CROSS_FAMILY_MAX_SHARED,
+    artist_mix_max: int = ARTIST_MIX_MAX,
 ) -> tuple[PlannedMix, ...]:
     groups = group_seeds(profile.seeds, similar)
     refs: list[MixRef] = [(DAILY, group.slot) for group in groups]
     if groups:
         refs += [(DISCOVERY, SINGLE_SLOT), (DEEP_CUTS, SINGLE_SLOT)]
+    # Artist va detrás de los antiguos y por `display_order` (m23c §4.6); no depende de que haya grupos de Daily.
+    artist_seeds = {
+        seeded_ref(MixKind.ARTIST.value, MixOrigin.SYSTEM.value, seed.artist_key): (seed, order)
+        for order, seed in enumerate(select_artist_seeds(profile, similar, artist_mix_max=artist_mix_max))
+    }
+    refs += list(artist_seeds)
     groups_by_slot = {group.slot: group for group in groups}
     daily_top_tracks = {
         artist: [(track.title_key, track.rank) for track in tracks]
@@ -157,6 +175,7 @@ def plan_batch(
         recent = recent_tracks.get(ref, frozenset())
         kind, slot = ref[0], ref[1]
         group_seed_keys: tuple[str, ...] = ()
+        presentation: MixPresentation | None = None
         if kind == DAILY:
             group = groups_by_slot[slot]
             group_seed_keys = group.seed_keys
@@ -172,13 +191,23 @@ def plan_batch(
                 shared_with_other_mixes=shared, max_shared=BATCH_MAX_SHARED, target=candidate_target,
                 excluded_tracks=excluded,
             )
-        else:
+        elif kind == DEEP_CUTS:
             candidates = select_deep_cuts(
                 profile, top_tracks,
                 recent_tracks=recent, shared_with_other_mixes=shared, max_shared=BATCH_MAX_SHARED,
                 target=candidate_target, excluded=excluded,
             )
+        elif kind == MixKind.ARTIST.value:
+            seed, order = artist_seeds[ref]
+            presentation = artist_presentation(seed, order)
+            candidates = select_artist_mix(
+                profile, seed, similar, daily_top_tracks,
+                recent_tracks=recent, shared_with_other_mixes=shared, max_shared=BATCH_MAX_SHARED,
+                target=candidate_target, excluded=excluded,
+            )
+        else:
+            raise ValueError(f"plan_batch no sabe planificar un mix de tipo {kind!r}")
         candidates = limit_cross_family_overlap(candidates, other_family, cross_family_max_shared)
         assigned[ref] = candidates
-        planned.append(PlannedMix(ref, candidates, group_seed_keys))
+        planned.append(PlannedMix(ref, candidates, group_seed_keys, presentation=presentation))
     return tuple(planned)

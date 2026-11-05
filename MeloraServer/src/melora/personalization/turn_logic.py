@@ -14,6 +14,7 @@ from datetime import datetime, timedelta
 from enum import StrEnum
 
 from melora.personalization.batch_plan import DAILY, DISCOVERY, MixRef, PlannedMix
+from melora.personalization.mix_models import MixPresentation
 from melora.personalization.candidate_memory import DurationState, MemoryHit, NoDuration, Seconds
 from melora.personalization.candidate_resolver import CandidateOutcomeKind
 from melora.personalization.generation_state_store import (
@@ -50,6 +51,8 @@ class PublishAction:
     ref: MixRef
     op: str
     track_ids: tuple[uuid.UUID, ...]
+    #: El del `PlannedMix`; el publicador lo exige en los mixes con semilla.
+    presentation: MixPresentation | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -152,10 +155,10 @@ def publish_actions(
         state = progress.get(mix.ref)
         if state is None or not state.published:
             if len(track_ids) >= MIX_MIN_ITEMS:
-                actions.append(PublishAction(mix.ref, OP_INITIAL, track_ids))
+                actions.append(PublishAction(mix.ref, OP_INITIAL, track_ids, mix.presentation))
         elif demand == DEMAND_REGENERATION and (state.due_at is None or state.due_at <= now):
             if len(track_ids) >= MIX_MIN_ITEMS:
-                actions.append(PublishAction(mix.ref, OP_REGENERATION, track_ids))
+                actions.append(PublishAction(mix.ref, OP_REGENERATION, track_ids, mix.presentation))
         elif demand in (DEMAND_INITIAL, DEMAND_FILLING, DEMAND_REGENERATION) and track_ids:
             actions.append(PublishAction(mix.ref, OP_APPEND, track_ids))
     return tuple(actions)

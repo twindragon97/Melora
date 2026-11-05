@@ -491,11 +491,13 @@ class GenerationTurnRunner:
         for action in actions:
             if action.op == OP_INITIAL:
                 result = await self._publisher.publish_initial(
-                    guard, action.ref, action.track_ids, jitter_fraction=self._jitter()
+                    guard, action.ref, action.track_ids, jitter_fraction=self._jitter(),
+                    presentation=action.presentation,
                 )
             elif action.op == OP_REGENERATION:
                 result = await self._publisher.publish_regeneration(
-                    guard, action.ref, action.track_ids, jitter_fraction=self._jitter()
+                    guard, action.ref, action.track_ids, jitter_fraction=self._jitter(),
+                    presentation=action.presentation,
                 )
             else:
                 result = await self._publisher.append(guard, action.ref, action.track_ids)

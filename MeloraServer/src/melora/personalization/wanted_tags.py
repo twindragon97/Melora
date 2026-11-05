@@ -33,8 +33,7 @@ class TagCacheState:
 
 
 def _seeds_for(profile: Profile, mix: PlannedMix) -> Sequence[Seed]:
-    kind, _ = mix.ref
-    if kind == DAILY:
+    if mix.ref[0] == DAILY:
         group = set(mix.group_seed_keys)
         return [seed for seed in profile.seeds if seed.artist_key in group]
     return profile.seeds
@@ -69,8 +68,7 @@ def wanted_tags(
 ) -> tuple[tuple[str, str], ...]:
     wanted: dict[str, str] = {}
     for mix in planned:
-        kind, _ = mix.ref
-        if mix.ref not in needs_fill or kind not in (DAILY, DISCOVERY):
+        if mix.ref not in needs_fill or mix.ref[0] not in (DAILY, DISCOVERY):
             continue
         for tag_key in choose_fill_tags(_seeds_for(profile, mix), artist_tags):
             if tag_key not in wanted and _is_missing_or_due(tag_key, tag_cache, now, current_version):

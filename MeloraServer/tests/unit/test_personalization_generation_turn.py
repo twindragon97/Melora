@@ -79,17 +79,20 @@ class FakeMemory:
 class FakePublisher:
     def __init__(self, result: PublishResult | None = None) -> None:
         self.calls = []
+        self.presentations = {}
         self.result = result
 
     def _result(self, track_ids):
         return self.result or PublishResult(True, uuid.uuid4(), len(track_ids))
 
-    async def publish_initial(self, guard, ref, track_ids, *, jitter_fraction):
+    async def publish_initial(self, guard, ref, track_ids, *, jitter_fraction, presentation=None):
         self.calls.append(("initial", ref, tuple(track_ids)))
+        self.presentations[ref] = presentation
         return self._result(track_ids)
 
-    async def publish_regeneration(self, guard, ref, track_ids, *, jitter_fraction):
+    async def publish_regeneration(self, guard, ref, track_ids, *, jitter_fraction, presentation=None):
         self.calls.append(("regeneration", ref, tuple(track_ids)))
+        self.presentations[ref] = presentation
         return self._result(track_ids)
 
     async def append(self, guard, ref, track_ids):

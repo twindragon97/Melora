@@ -6,6 +6,7 @@ ningún miembro lo rechace el `CHECK`.
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from enum import StrEnum
 
 
@@ -28,6 +29,17 @@ class MixOrigin(StrEnum):
 
     SYSTEM = "system"
     ON_DEMAND = "on_demand"
+
+
+@dataclass(frozen=True, slots=True)
+class MixPresentation:
+    """Lo que el servidor escribe para pintar el mix. Obligatorio en los de semilla; en los antiguos, opcional."""
+
+    title: str | None = None
+    #: Orden de pintado dentro de la familia (por peso de la semilla). No es único.
+    display_order: int = 0
+    seed_kind: str | None = None
+    seed_name: str | None = None
 
 
 class RadioEntryKind(StrEnum):

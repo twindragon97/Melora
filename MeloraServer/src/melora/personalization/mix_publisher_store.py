@@ -22,12 +22,13 @@ from melora.lastfm.personalization_notify import SCOPE_MIXES, notify_mixes_inval
 from melora.lastfm.readiness_publish import publish_state
 from melora.lastfm.signal_store import LinkGuard
 from melora.personalization.assembly import (
+    ARTIST_SEED_MAX_TRACKS,
     DAILY_MAX_TRACKS_PER_ARTIST,
     DEEP_CUTS_MAX_TRACKS_PER_ARTIST,
     DISCOVERY_MAX_TRACKS_PER_ARTIST,
 )
 from melora.personalization.batch_plan import DAILY, DEEP_CUTS, DISCOVERY, MixRef, seed_of
-from melora.personalization.mix_models import MixKind, MixOrigin
+from melora.personalization.mix_models import MixKind, MixOrigin, MixPresentation
 from melora.personalization.turn_queue import MIX_MIN_ITEMS, MIX_TARGET_ITEMS
 
 # [SUPOSICIÓN] ADR-0014 §8: cada cuánto se regenera cada tipo.
@@ -46,12 +47,14 @@ _REGENERATION_INTERVALS = {
     MixKind.RADIO.value: RADIO_REGENERATION_INTERVAL,
 }
 
-# [SUPOSICIÓN] La spec m23c no fija el tope por artista de los tipos nuevos; el de Daily hasta que S3/S5/S6 lo decidan.
+# [SUPOSICIÓN] La spec m23c no fija el tope por artista de Genre y Radio; el de Daily hasta que S5/S6 lo decidan.
+# Artist (§4.2): 10 la semilla y 2 cada similar. Aquí cabe un solo tope, así que es el de la semilla; el de 2 por
+# similar lo aplica el selector (`artist_mix.py`), que replanifica la lista entera en cada turno.
 _MAX_TRACKS_PER_ARTIST = {
     DAILY: DAILY_MAX_TRACKS_PER_ARTIST,
     DISCOVERY: DISCOVERY_MAX_TRACKS_PER_ARTIST,
     DEEP_CUTS: DEEP_CUTS_MAX_TRACKS_PER_ARTIST,
-    MixKind.ARTIST.value: DAILY_MAX_TRACKS_PER_ARTIST,
+    MixKind.ARTIST.value: ARTIST_SEED_MAX_TRACKS,
     MixKind.GENRE.value: DAILY_MAX_TRACKS_PER_ARTIST,
     MixKind.RADIO.value: DAILY_MAX_TRACKS_PER_ARTIST,
 }
@@ -136,17 +139,6 @@ def default_title(kind: str, slot: int) -> str:
     if kind == MixKind.DAILY.value:
         return f"Daily Mix {slot}"
     return _CLASSIC_TITLES[kind]
-
-
-@dataclass(frozen=True, slots=True)
-class MixPresentation:
-    """Lo que el servidor escribe para pintar el mix. Obligatorio en los de semilla; en los antiguos, opcional."""
-
-    title: str | None = None
-    #: Orden de pintado dentro de la familia (por peso de la semilla). No es único.
-    display_order: int = 0
-    seed_kind: str | None = None
-    seed_name: str | None = None
 
 
 def _resolve_presentation(ref: MixRef, presentation: MixPresentation | None) -> MixPresentation:
