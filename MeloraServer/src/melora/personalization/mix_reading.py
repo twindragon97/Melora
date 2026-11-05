@@ -20,13 +20,15 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 ARTIST_NAMES_PER_MIX: Final = 3
 
 _MIX_COLUMNS = (
-    "m.id, m.kind, m.slot, m.generated_at, m.current_generation, "
+    "m.id, m.kind, m.slot, m.generated_at, m.current_generation, m.title, m.seed_kind, m.seed_name, "
+    "m.origin, m.is_filling, "
     "(SELECT count(*) FROM mix_item mi WHERE mi.mix_id = m.id "
     "AND mi.generation = m.current_generation) AS item_count"
 )
 _LIST_MIXES = text(
-    f"SELECT {_MIX_COLUMNS} FROM mix m WHERE m.user_id = :user_id "
-    "ORDER BY CASE m.kind WHEN 'daily' THEN 0 WHEN 'discovery' THEN 1 ELSE 2 END, m.slot"
+    f"SELECT {_MIX_COLUMNS} FROM mix m WHERE m.user_id = :user_id AND m.origin = 'system' "
+    "ORDER BY CASE m.kind WHEN 'daily' THEN 0 WHEN 'discovery' THEN 1 WHEN 'deep_cuts' THEN 2 "
+    "WHEN 'artist' THEN 3 WHEN 'genre' THEN 4 ELSE 5 END, m.slot, m.display_order, m.id"
 )
 _GET_MIX = text(f"SELECT {_MIX_COLUMNS} FROM mix m WHERE m.user_id = :user_id AND m.id = :mix_id")
 _CURRENT_TRACKS = text(
@@ -51,6 +53,13 @@ class MixSummary:
     generated_at: datetime
     item_count: int
     artist_names: tuple[str, ...]
+    #: NULL en filas anteriores a 0051 que aún no se han republicado.
+    title: str | None
+    #: `(seed_kind, seed_name)`; `None` en daily, discovery y deep_cuts.
+    seed: tuple[str, str] | None
+    origin: str
+    is_filling: bool
+    generation: int
 
 
 def _top_artist_names(rows: list[tuple[UUID, UUID, str]]) -> dict[UUID, tuple[str, ...]]:
@@ -82,13 +91,23 @@ async def _with_artist_names(
             generated_at=row.generated_at,  # type: ignore[attr-defined]
             item_count=row.item_count,  # type: ignore[attr-defined]
             artist_names=names.get(row.id, ()),  # type: ignore[attr-defined]
+            title=row.title,  # type: ignore[attr-defined]
+            seed=(
+                None
+                if row.seed_kind is None or row.seed_name is None  # type: ignore[attr-defined]
+                else (row.seed_kind, row.seed_name)  # type: ignore[attr-defined]
+            ),
+            origin=row.origin,  # type: ignore[attr-defined]
+            is_filling=row.is_filling,  # type: ignore[attr-defined]
+            generation=row.current_generation,  # type: ignore[attr-defined]
         )
         for row in mixes
     ]
 
 
 async def list_mixes(connection: AsyncConnection, user_id: UUID) -> list[MixSummary]:
-    """Daily por `slot`, después Discovery y después Deep Cuts."""
+    """Sólo `origin = system`: Daily por `slot`, Discovery, Deep Cuts, Artist, Genre y Radio, cada
+    familia por `display_order`. Las radios `on_demand` sólo se abren por id."""
     rows = list((await connection.execute(_LIST_MIXES, {"user_id": user_id})).all())
     return await _with_artist_names(connection, user_id, rows)
 

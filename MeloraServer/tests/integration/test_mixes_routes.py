@@ -120,8 +120,11 @@ async def test_el_orden_es_daily_por_slot_despues_discovery_y_deep_cuts(
         ("deep_cuts", 0),
     ]
     assert set(mixes[0]) == {
-        "id", "kind", "slot", "generated_at", "item_count", "artist_names", "artwork"
+        "id", "kind", "slot", "generated_at", "item_count", "artist_names", "artwork",
+        "title", "seed", "origin", "is_filling",
     }
+    assert mixes[0]["title"] is None and mixes[0]["seed"] is None
+    assert mixes[0]["origin"] == "system" and mixes[0]["is_filling"] is False
     assert mixes[0]["generated_at"].startswith("2026-11-01T10:00:00")
     assert mixes[0]["item_count"] == 1
 

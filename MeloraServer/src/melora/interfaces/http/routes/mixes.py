@@ -59,6 +59,11 @@ def mix_summary_body(summary: MixSummary, artwork: RequestArtwork | None) -> dic
         "item_count": summary.item_count,
         "artist_names": list(summary.artist_names),
         "artwork": [] if artwork is None else artwork.mix_tiles_of(summary.id),
+        # Los cuatro, siempre presentes (m23c §5.1): `title` y `seed` valen null, nunca faltan.
+        "title": summary.title,
+        "seed": None if summary.seed is None else {"kind": summary.seed[0], "name": summary.seed[1]},
+        "origin": summary.origin,
+        "is_filling": summary.is_filling,
     }
 
 
@@ -191,6 +196,7 @@ def build_mixes_router(
             content={
                 "version": version,
                 **mix_summary_body(summary, request_artwork),
+                "generation": summary.generation,
                 "items": _item_rows(
                     summary, track_ids, metadata, projections, permissions, user_states, request_artwork
                 ),
