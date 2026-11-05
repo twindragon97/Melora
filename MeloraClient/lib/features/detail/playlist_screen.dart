@@ -47,7 +47,7 @@ import '../../state/server_catalog_controller.dart';
 import '../../state/session_controller.dart';
 import '../../state/toast_controller.dart';
 import '../../ui/empty_state.dart';
-import '../../ui/mix_card.dart' show mixCoverGradientKey;
+import '../../ui/mix_card.dart' show mixCoverGradientKey, mixDisplayTitle;
 import '../../ui/strings/app_strings.dart';
 import '../downloads/download_row_overlay.dart';
 import '../downloads/needs_pick_screen.dart'
@@ -558,8 +558,7 @@ class _MixScreenState extends ConsumerState<MixScreen> {
       for (final TrackListItemResponse row in detail.items)
         trackListItemFromResponse(row),
     ]);
-    final String title =
-        mix.title ?? AppStrings.mixCardTitle(mix.kind, mix.slot);
+    final String title = mixDisplayTitle(mix);
     // Una radio pedida se publica a las 5 pistas y sigue llenándose (§4.5).
     final bool isBuilding =
         mix.kind == MixKind.radio &&

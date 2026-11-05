@@ -18,6 +18,7 @@ Map<String, dynamic> _json({
   required String kind,
   String? title,
   int slot = 0,
+  String origin = 'system',
 }) => <String, dynamic>{
   'id': id,
   'kind': kind,
@@ -27,7 +28,7 @@ Map<String, dynamic> _json({
   'artist_names': <String>['AC/DC'],
   'artwork': <Map<String, dynamic>>[],
   'title': title,
-  'origin': 'system',
+  'origin': origin,
   'is_filling': false,
 };
 
@@ -173,5 +174,18 @@ void main() {
       tester.getTopLeft(find.text('Segundo')).dx,
       lessThan(tester.getTopLeft(find.text('Primero')).dx),
     );
+  });
+
+  testWidgets('una radio onDemand no sale en Recommended radios (R-c8)', (
+    WidgetTester tester,
+  ) async {
+    await _pump(tester, <Map<String, dynamic>>[
+      _json(id: 'r1', kind: 'radio', title: 'Slow Burn'),
+      _json(id: 'r2', kind: 'radio', title: 'Pedida', origin: 'on_demand'),
+    ]);
+
+    expect(find.text(AppStrings.homeRecommendedRadios), findsOneWidget);
+    expect(find.text('Slow Burn'), findsOneWidget);
+    expect(find.text('Pedida'), findsNothing);
   });
 }

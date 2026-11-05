@@ -31,10 +31,11 @@ import '../../app/theme/melora_shell.dart';
 import '../../domain/lastfm.dart';
 import '../../data/api/catalog_responses.dart' show AlbumSummaryResponse;
 import '../../data/api/mixes_repository.dart'
-    show BecauseYouPlayed, MixKind, MixSummary;
+    show BecauseYouPlayed, MixSummary;
 import '../../data/api/playlists_repository.dart' show PlaylistSummary;
 import 'because_you_played_region.dart';
 import 'made_for_you_region.dart';
+import 'mix_families.dart';
 import 'quick_picks_region.dart';
 import '../../state/mixes_providers.dart';
 import '../../state/playlists_controller.dart';
@@ -151,7 +152,7 @@ class _HomeContent extends ConsumerWidget {
         ],
       },
       const _RecentlyPlayed(),
-      _MadeForYou(mixes: _mixesOfKinds(mixes, _allMixKinds)),
+      _MadeForYou(mixes: homeMixes(mixes)),
       const _QuickPicks(),
       const _BecauseYouPlayed(),
       _YourPlaylists(
@@ -464,18 +465,14 @@ class _MadeForYou extends StatelessWidget {
           ) {
             // Orden fijo y filas vacías ocultas (D-323): ni hueco ni encabezado.
             final List<Widget> rows = <Widget>[];
-            for (final _MixFamily family in _mixRows) {
-              final List<MixSummary> row = _mixesOfKinds(mixes, family.kinds);
-              if (row.isEmpty) {
-                continue;
-              }
+            for (final MixFamilyRow family in homeMixFamilyRows(mixes)) {
               if (rows.isNotEmpty) {
                 rows.add(const SizedBox(height: 28));
               }
               rows.add(
                 _MixFamilyRow(
                   title: family.title,
-                  mixes: row,
+                  mixes: family.mixes,
                   onOpenLastFm: rows.isEmpty ? openLastFm : null,
                 ),
               );
@@ -485,38 +482,6 @@ class _MadeForYou extends StatelessWidget {
     );
   }
 }
-
-const List<MixKind> _madeForYouKinds = <MixKind>[
-  MixKind.daily,
-  MixKind.discovery,
-  MixKind.deepCuts,
-];
-
-class _MixFamily {
-  const _MixFamily(this.title, this.kinds);
-
-  final String title;
-  final List<MixKind> kinds;
-}
-
-const List<_MixFamily> _mixRows = <_MixFamily>[
-  _MixFamily(AppStrings.homeMadeForYou, _madeForYouKinds),
-  _MixFamily(AppStrings.homeArtistMixes, <MixKind>[MixKind.artist]),
-  _MixFamily(AppStrings.homeGenreMixes, <MixKind>[MixKind.genre]),
-  _MixFamily(AppStrings.homeRecommendedRadios, <MixKind>[MixKind.radio]),
-];
-
-final List<MixKind> _allMixKinds = <MixKind>[
-  for (final _MixFamily family in _mixRows) ...family.kinds,
-];
-
-/// Conserva el orden de la lista: el servidor ya la entrega por familia y, en
-/// cada una, por `display_order` (que el cable no repite).
-List<MixSummary> _mixesOfKinds(List<MixSummary> mixes, List<MixKind> kinds) =>
-    <MixSummary>[
-      for (final MixSummary mix in mixes)
-        if (kinds.contains(mix.kind)) mix,
-    ];
 
 /// Una fila de mixes (carrusel). Solo la primera lleva la atribución de
 /// Last.fm: [onOpenLastFm] es nulo en las demás.
