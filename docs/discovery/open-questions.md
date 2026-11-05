@@ -4699,6 +4699,14 @@ Tras M29 el owner elige **M23**. Inventario y preguntas en `docs/discovery/m23-m
 13. **Medir Last.fm antes de diseñar:** sí, con un script que ejecuta el owner, como en M22. Hecho:
     `docs/research/lastfm-official/mediciones-m23.md`.
 
+### D-320 · M22b S9: lista de loved rota ⇒ «paused» con motivo (2026-11-05, decidida)
+
+Hallazgo R80 de la revisión de S7: si `loved_full` acaba una y otra vez en `malformed` (más de 200 páginas, total que
+no cuadra, lectura contradictoria), pueden faltar loved antiguos para siempre, y sin caso especial la tarjeta diría «up to
+date». El owner elige la recomendada: **`paused` con motivo propio** (Last.fm devuelve la lista incompleta; se reintenta
+solo). Nunca «up to date» si puede faltar algo. Contra dicho: un `malformed` pasajero puede verse un rato como «paused»
+hasta la siguiente lectura buena. Nuevo valor de `paused_reason` en el contrato de §4.1 (aditivo: C1 aún no existe).
+
 ### D-319 · M22b S7: elegir un pick de loved lo pone en Liked al instante (2026-11-04, decidida)
 
 Diseño de S7 (`m22b-s7-runner.md` §7): con el runner, una canción elegida en «Needs your pick» entraba en Liked en la

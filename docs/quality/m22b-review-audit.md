@@ -319,3 +319,8 @@ Medido aparte por el orquestador: A28 (GRANT del rol app para `resolve_queued(sy
 | R80 | baja | El motivo de R55 era falso: un `malformed` con filas se reprograma pronto y lo que falta entra en el siguiente barrido completo (no como incremental); DM-14 no mira `loved_full` | **Se mantiene R55** (sin él, un `malformed` persistente deja «importing» para siempre); con uno transitorio la tarjeta sale antes de «importing», pero el siguiente barrido siembra pendientes y con pendientes nunca dice «al día» (DM-11). **Corregir** comentario, spec y fila R55. **S9**: un `loved_full` con `malformed` persistente no puede mostrar «al día» |
 | A29 | baja | A14 no ve `**{"system_actor": True}` ni el runner invocado desde `app.state` en una ruta | **Corregir** la prueba de arquitectura |
 | A31 | info | `OSError` en `_DATABASE_DOWN` es amplio; hoy el resolvedor convierte los fallos de red en TRANSIENT | **Corregir**: prueba que fije que `LovedResolver.resolve` no deja salir `OSError` |
+
+### Batería de integración entera sobre `9c1086a8` (S7 con el runner en el lifespan, 2026-11-05)
+
+2330 ok, 1 omitida, 0 fallos (71 min). Primera batería limpia de M22b; el runner de loved arranca en las cinco pruebas
+que ejecutan el lifespan sin interferir.
