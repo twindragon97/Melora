@@ -38,6 +38,7 @@ from melora.lastfm.personalization_notify import (
     PERSONALIZATION_MIXES_CHANNEL,
     SCOPE_ALL,
 )
+from melora.lastfm.loved_sync_notify import LOVED_SYNC_CHANNEL
 from melora.lastfm.scrobbling_notify import SCROBBLING_CHANNEL
 from melora.library.playlist_import_notify import IMPORTS_CHANNEL
 from melora.platform.config import Settings
@@ -63,6 +64,10 @@ MAX_ACCOUNT_LINK_PAYLOAD_BYTES = 120
 SCROBBLING_BATCH_SECONDS = 0.5
 MAX_PENDING_SCROBBLING_USERS = 1000
 MAX_SCROBBLING_PAYLOAD_BYTES = 80
+# Avisos de la sincronización de loved (M22b S7-5): una ráfaga de un mismo usuario se funde en un evento.
+LOVED_SYNC_BATCH_SECONDS = 0.5
+MAX_PENDING_LOVED_SYNC_USERS = 1000
+MAX_LOVED_SYNC_PAYLOAD_BYTES = 80
 # Avisos de estado de personalización (M23a S13): el último par de un usuario gana en una ráfaga.
 PERSONALIZATION_BATCH_SECONDS = 0.5
 MAX_PENDING_PERSONALIZATION = 1000
@@ -97,6 +102,7 @@ _PROGRESS_KEYS = frozenset({"j", "a", "s", "b", "t", "p", "v"})
 _IMPORT_KEYS = frozenset({"user_id", "import_id"})
 _ACCOUNT_LINK_KEYS = frozenset({"user_id", "state"})
 _SCROBBLING_KEYS = frozenset({"user_id"})
+_LOVED_SYNC_KEYS = frozenset({"user_id"})
 _PERSONALIZATION_KEYS = frozenset({"user_id", "state", "reason_code"})
 _MIX_INVALIDATION_KEYS = frozenset({"user_id", "scope"})
 
@@ -133,6 +139,14 @@ class ImportChange:
     user_id: uuid.UUID
     import_id: uuid.UUID
     playlist_id: uuid.UUID | None
+    state: str
+
+
+@dataclass(frozen=True)
+class LovedSyncChange:
+    """El estado de la sincronización de loved de un usuario con vínculo, releído de la base."""
+
+    user_id: uuid.UUID
     state: str
 
 
@@ -257,6 +271,27 @@ def parse_scrobbling_payload(payload: object) -> uuid.UUID | None:
     except (ValueError, RecursionError):
         return None
     if type(decoded) is not dict or decoded.keys() != _SCROBBLING_KEYS:
+        return None
+    return _canonical_uuid(decoded["user_id"])
+
+
+def parse_loved_sync_payload(payload: object) -> uuid.UUID | None:
+    """El `user_id` de un aviso de `melora_loved_sync`, o `None` (A26).
+
+    `NOTIFY` no está autenticado: el `user_id` sólo decide a qué usuario releer; el `state` nunca
+    viaja en el aviso. Una sola clave, UUID canónico; cualquier otra cosa se descarta.
+    """
+    if type(payload) is not str or len(payload) > MAX_LOVED_SYNC_PAYLOAD_BYTES:
+        return None
+    try:
+        decoded = json.loads(
+            payload,
+            object_pairs_hook=_reject_duplicate_keys,
+            parse_constant=_reject_constant,
+        )
+    except (ValueError, RecursionError):
+        return None
+    if type(decoded) is not dict or decoded.keys() != _LOVED_SYNC_KEYS:
         return None
     return _canonical_uuid(decoded["user_id"])
 
@@ -473,6 +508,10 @@ class RealtimeListener:
         on_scrobbling_changes: Callable[[list[uuid.UUID]], None] | None = None,
         scrobbling_batch_seconds: float = SCROBBLING_BATCH_SECONDS,
         scrobbling_sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+        read_loved_sync: Callable[[list[uuid.UUID]], Awaitable[list[LovedSyncChange]]] | None = None,
+        on_loved_sync_changes: Callable[[list[LovedSyncChange]], None] | None = None,
+        loved_sync_batch_seconds: float = LOVED_SYNC_BATCH_SECONDS,
+        loved_sync_sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
     ) -> None:
         """`read_artwork_aliases` y `artwork_interest` van juntos: sin los dos no se expande."""
         self._read_artwork = read_artwork
@@ -512,6 +551,12 @@ class RealtimeListener:
         self._scrobbling_sleep = scrobbling_sleep
         self._pending_scrobbling_users: dict[uuid.UUID, None] = {}
         self._scrobbling_wakeup = asyncio.Event()
+        self._read_loved_sync = read_loved_sync
+        self._on_loved_sync_changes = on_loved_sync_changes
+        self._loved_sync_batch_seconds = loved_sync_batch_seconds
+        self._loved_sync_sleep = loved_sync_sleep
+        self._pending_loved_sync_users: dict[uuid.UUID, None] = {}
+        self._loved_sync_wakeup = asyncio.Event()
         self._artwork_wakeup = asyncio.Event()
         self._ping_interval_seconds = ping_interval_seconds
         self._ping_timeout_seconds = ping_timeout_seconds
@@ -554,6 +599,12 @@ class RealtimeListener:
         """Donde el hub recibe los usuarios cuyo scrobbling cambió."""
         self._on_scrobbling_changes = on_scrobbling_changes
 
+    def set_loved_sync_sink(
+        self, on_loved_sync_changes: Callable[[list[LovedSyncChange]], None]
+    ) -> None:
+        """Donde el hub recibe los estados de loved ya releídos."""
+        self._on_loved_sync_changes = on_loved_sync_changes
+
     async def run(self) -> None:
         """Escucha hasta que se cancele la tarea."""
         flushers = []
@@ -582,6 +633,10 @@ class RealtimeListener:
                 asyncio.create_task(
                     self._flush_mix_invalidation_loop(), name="mix-invalidation-flusher"
                 )
+            )
+        if self._read_loved_sync is not None:
+            flushers.append(
+                asyncio.create_task(self._flush_loved_sync_loop(), name="loved-sync-flusher")
             )
         try:
             await self._run_connection_loop()
@@ -626,6 +681,43 @@ class RealtimeListener:
             return
         self._pending_scrobbling_users[user_id] = None
         self._scrobbling_wakeup.set()
+
+    async def _flush_loved_sync_loop(self) -> None:
+        while True:
+            await self._loved_sync_wakeup.wait()
+            self._loved_sync_wakeup.clear()
+            await self._loved_sync_sleep(self._loved_sync_batch_seconds)
+            await self._flush_loved_sync_batch()
+
+    async def _flush_loved_sync_batch(self) -> None:
+        batch = list(self._pending_loved_sync_users)
+        self._pending_loved_sync_users.clear()
+        sink = self._on_loved_sync_changes
+        if not batch or sink is None or self._read_loved_sync is None:
+            return
+        try:
+            changes = await self._read_loved_sync(batch)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            # Se descarta el lote: el cliente relee al reconectar (`hello`).
+            logger.warning("No se pudo releer un lote de loved sync (%s)", type(exc).__name__)
+            return
+        if changes:
+            self._call(lambda: sink(changes), "on_loved_sync_changes")
+
+    def _on_loved_sync_message(
+        self, _connection: object, _pid: int, _channel: str, payload: str
+    ) -> None:
+        user_id = parse_loved_sync_payload(payload)
+        if user_id is None or (
+            len(self._pending_loved_sync_users) >= MAX_PENDING_LOVED_SYNC_USERS
+            and user_id not in self._pending_loved_sync_users
+        ):
+            self._log_invalid(LOVED_SYNC_CHANNEL)
+            return
+        self._pending_loved_sync_users[user_id] = None
+        self._loved_sync_wakeup.set()
 
     async def _flush_account_link_loop(self) -> None:
         while True:
@@ -889,6 +981,8 @@ class RealtimeListener:
                     )
                 if self._read_existing_users is not None:
                     await connection.add_listener(SCROBBLING_CHANNEL, self._on_scrobbling_message)
+                if self._read_loved_sync is not None:
+                    await connection.add_listener(LOVED_SYNC_CHANNEL, self._on_loved_sync_message)
             except asyncio.CancelledError:
                 await self._close(connection)
                 raise

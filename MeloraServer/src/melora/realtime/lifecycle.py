@@ -28,11 +28,14 @@ from melora.media.artwork_interest import ArtworkInterest
 from melora.media.artwork_refs import ArtworkRefs
 from melora.lastfm.link_service import personalization_of
 from melora.lastfm.link_store import PublishedReadiness
+from melora.lastfm.loved_sync_status import derive_loved_sync_status, loved_sync_not_started
+from melora.lastfm.loved_sync_status_reader import read_loved_sync_inputs
 from melora.lastfm.personalization_notify import SCOPE_ALL
 from melora.library import playlist_import_store
 from melora.realtime.listener import (
     AccountLinkChange,
     ImportChange,
+    LovedSyncChange,
     MixInvalidation,
     PersonalizationChange,
     ProgressNotice,
@@ -200,6 +203,28 @@ def build_realtime_runtime(
             )
             return [row[0] for row in result]
 
+    async def read_loved_sync(user_ids: list[uuid.UUID]) -> list[LovedSyncChange]:
+        # Un NOTIFY no está autenticado (A26): el estado sale de la base, con la misma derivación que
+        # el `GET`, y sólo para usuarios que existen y siguen vinculados.
+        changes: list[LovedSyncChange] = []
+        async with engine.connect() as connection:
+            links = await connection.execute(
+                text(
+                    "SELECT l.user_id, l.status FROM lastfm_link l JOIN app_user u ON u.id = l.user_id "
+                    "WHERE l.user_id = ANY(CAST(:user_ids AS uuid[]))"
+                ),
+                {"user_ids": [str(user_id) for user_id in user_ids]},
+            )
+            link_statuses = {row[0]: row[1] for row in links}
+            if not link_statuses:
+                return changes
+            now = (await connection.execute(text("SELECT now()"))).scalar_one()
+            for user_id, link_status in link_statuses.items():
+                inputs = await read_loved_sync_inputs(connection, user_id, link_status=link_status, now=now)
+                status = loved_sync_not_started(link_status) if inputs is None else derive_loved_sync_status(inputs)
+                changes.append(LovedSyncChange(user_id=user_id, state=status.state))
+        return changes
+
     artwork_refs = ArtworkRefs(engine)
     listener = RealtimeListener(
         connect=lambda: connect_with_app_role(settings),
@@ -214,6 +239,7 @@ def build_realtime_runtime(
         read_personalization=read_personalization,
         read_mix_invalidations=read_mix_invalidations,
         read_existing_users=read_existing_users,
+        read_loved_sync=read_loved_sync,
     )
     if hubs is not None:
         listener.set_artwork_sink(hubs.notify_artwork_changes)
@@ -222,6 +248,7 @@ def build_realtime_runtime(
         listener.set_personalization_sink(hubs.notify_personalization_changes)
         listener.set_mix_invalidation_sink(hubs.notify_mix_invalidations)
         listener.set_scrobbling_sink(hubs.notify_scrobbling_changes)
+        listener.set_loved_sync_sink(hubs.notify_loved_sync_changes)
     return RealtimeRuntime(
         artwork_interest=artwork_interest,
         enabled=enabled,

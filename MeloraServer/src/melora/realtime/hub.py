@@ -59,6 +59,7 @@ from melora.realtime.listener import (
     AccountLinkChange,
     ArtworkChange,
     ImportChange,
+    LovedSyncChange,
     MixInvalidation,
     PersonalizationChange,
     ProgressNotice,
@@ -94,6 +95,9 @@ PLAYLIST_IMPORT_CHANGED = "playlist_import.changed"
 ACCOUNT_LINK_CHANGED = "account.link_changed"
 ACCOUNT_LINK_PROVIDER_LASTFM = "lastfm"
 LASTFM_SCROBBLING_CHANGED = "lastfm.scrobbling_changed"
+#: Cambio de la sincronización de loved (M22b S7-5): `{state}` releído de la base, sin `user_id`.
+#: Efímero; el cliente relee `GET .../lastfm` al reconectar.
+LASTFM_LOVED_SYNC_CHANGED = "lastfm.loved_sync.changed"
 #: Cambio del estado publicado de personalización (M23a S13): `{state, reason_code}` releído de la
 #: base, sin `user_id`. Efímero; el cliente relee `GET .../lastfm` al reconectar.
 PERSONALIZATION_STATUS_CHANGED = "personalization.status_changed"
@@ -700,6 +704,14 @@ class HubRegistry:
             if hub is None:
                 continue
             hub.deliver_event(HubEvent(type=LASTFM_SCROBBLING_CHANGED, data={}))
+
+    def notify_loved_sync_changes(self, changes: Sequence[LovedSyncChange]) -> None:
+        """Sólo a los streams del dueño; sin streams abiertos se descarta (el cliente relee)."""
+        for change in changes:
+            hub = self._hubs.get(change.user_id)
+            if hub is None:
+                continue
+            hub.deliver_event(HubEvent(type=LASTFM_LOVED_SYNC_CHANGED, data={"state": change.state}))
 
     def _forget_stream(self, subscriber: Subscriber) -> None:
         for session_id, streams in tuple(self._streams_by_session.items()):
