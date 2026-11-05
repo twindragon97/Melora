@@ -93,3 +93,38 @@ Revisión del lado de generación y auditoría de seguridad del servidor: en cur
 **Nota para mañana:** R-sA2 propone hacer `_replay` antes de `_GET_MIX`. La auditoría valoró como bueno el orden actual, que comprueba el mix antes que la clave, porque así la clave no sirve para sondear. Las dos valoraciones son compatibles: `_FIND_BY_KEY` filtra por `user_id`, así que adelantar el replay no deja sondear a otros usuarios. Hay que confirmarlo con la re-auditoría del arreglo.
 
 Revisión del lado de generación: en curso al pausar.
+
+### Revisión del servidor, lado de generación (`377267f1..994f5d9e`): **FAIL**, 2026-11-05
+
+No se revisaron por dentro los selectores puros (`artist_mix`, `genre_mix`, `genre_vocabulary`, `radio_mix`, `assembly`). Tienen
+pruebas unitarias con mutación, pero conviene una revisión aparte.
+
+| # | Sev. | Hallazgo | Decisión |
+|---|---|---|---|
+| R-sG1 | **alta** | Una radio `on_demand` que termina con 5-49 pistas y todo decidido nunca pasa a `is_filling = false`. `_PARTIAL_RADIO_SQL` la reclama cada 5 min durante 30 días; además el ciclo se reinicia y los mixes periódicos sin llenar pierden el tope `REGEN_FILL_MAX_TURNS` | **Arreglar primero**: cerrar las radios hechas con pistas al acabar el turno con `none` (hermana de `close_unbuilt_radio`), con prueba de regresión |
+| R-sG2 | media-alta | El abandono «sin grafo» cuenta los turnos del ciclo de **todo el usuario**: si se resuelven pistas de un mix periódico, una radio fría se cierra con «Not enough music» antes de que Last.fm lea su semilla | **Arreglar**: no abandonar mientras la radio esté en `unread_graph_refs`, o un contador propio de la radio |
+| R-sG3 | baja | El borrado de semillas salidas depende de lo planificado en este turno y de que haya Daily: (a) un Genre que pierde el solape ese turno se borra en vez de regenerarse; (b) un usuario sin Daily nunca limpia | (a) consultar al owner si es la rotación que pide §4.1; (b) arreglar el criterio |
+| R-sG4 | baja | El lector de señales carga un snapshot completo en cada turno de cada usuario, aunque no tenga radios | **Arreglar**: un `EXISTS` barato antes de cargar |
+| R-sG5 | baja | Igual que R-sA1/R-sA4: una radio vieja con la demanda en `initial`/`filling` no se regenera | Junto con R-sA1 |
+
+Aislamiento multiusuario: **PASS** en las dos revisiones y en la auditoría.
+
+## Estado al pausar (2026-11-05)
+
+- Cliente cerrado: revisión, auditoría y segundas rondas en PASS.
+- Servidor: S1-S11 implementados y con integración por pieza. Revisión API PASS (R-sA1..7), revisión de generación **FAIL** (R-sG1..5), auditoría PASS (A-s1..5).
+- **Orden de mañana:**
+  1. R-sG1 y R-sG2;
+  2. R-sA1 + R-sA4 + R-sG5 juntos;
+  3. R-sA2;
+  4. R-sA3 y A-s2;
+  5. R-sA5;
+  6. A-s3;
+  7. R-sG4;
+  8. R-sA6;
+  9. decidir con el owner A-s1 y R-sG3(a);
+  10. re-revisión y re-auditoría de las correcciones;
+  11. revisión de los selectores;
+  12. batería completa (la parada al pausar no cuenta);
+  13. reconstruir api+worker con 0051-0053 en `melora`, con permiso del owner;
+  14. emulador, paquete y APROBADO.
