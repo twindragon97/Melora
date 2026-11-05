@@ -50,6 +50,7 @@ from melora.interfaces.http.rate_limit import RETRY_AFTER_HEADER
 from melora.interfaces.http.refresh_session_rate_limit import (
     RefreshSessionRateLimiter,
 )
+from melora.lastfm.loved_pick_follow_up import LovedPickFollowUp
 from melora.matching.models import ResolutionState
 from melora.matching.service import (
     CandidateNotInDossierError,
@@ -214,6 +215,7 @@ def _dossier_body(dossier: dict[str, object]) -> dict[str, object]:
 def build_matching_router(
     service: ResolutionService,
     rate_limiter: RefreshSessionRateLimiter,
+    loved_pick_follow_up: LovedPickFollowUp | None = None,
 ) -> APIRouter:
     """Las tres rutas, con el límite **por usuario** de la cara.
 
@@ -341,6 +343,10 @@ def build_matching_router(
                 video_id=body.video_id,
                 session_id=session.session_id,
             )
+            # Antes de leer la versión: si esa lectura falla, la elección ya está hecha y el ítem de
+            # loved debe reflejarla igualmente. `after_choice` nunca lanza.
+            if loved_pick_follow_up is not None:
+                await loved_pick_follow_up.after_choice(session.user_id, resolution_id, outcome)
             version = await service.read_download_version(user_id=session.user_id)
         except ResolutionNotFoundError:
             return _not_found_response(request_id)

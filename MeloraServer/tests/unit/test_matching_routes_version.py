@@ -9,6 +9,7 @@ import uuid
 from dataclasses import dataclass
 
 import httpx
+import pytest
 from fastapi import FastAPI
 
 from melora.identity.permission_store import EffectivePermissions
@@ -20,9 +21,12 @@ from melora.interfaces.http.refresh_session_rate_limit import RefreshSessionRate
 from melora.interfaces.http.routes.matching import build_matching_router
 from melora.matching.models import ResolutionState
 from melora.matching.service import (
+    CandidateNotInDossierError,
     ChoiceOutcome,
     RequestedResolution,
     ResolutionNotFoundError,
+    ResolutionNotPendingError,
+    VersionTakenByOtherTrackError,
 )
 from melora.platform.errors import DatabaseUnavailableError
 
@@ -63,12 +67,23 @@ class _FakeService:
         return _VERSION
 
 
-def _client(service: _FakeService) -> httpx.AsyncClient:
+class _FakeFollowUp:
+    def __init__(self) -> None:
+        self.calls: list[tuple[uuid.UUID, uuid.UUID, ChoiceOutcome]] = []
+
+    async def after_choice(
+        self, user_id: uuid.UUID, resolution_id: uuid.UUID, outcome: ChoiceOutcome
+    ) -> None:
+        self.calls.append((user_id, resolution_id, outcome))
+
+
+def _client(service: _FakeService, follow_up: _FakeFollowUp | None = None) -> httpx.AsyncClient:
     app = FastAPI()
     app.include_router(
         build_matching_router(
             service,  # type: ignore[arg-type]
             RefreshSessionRateLimiter(limit_per_minute=100),
+            follow_up,  # type: ignore[arg-type]
         )
     )
     app.state.permission_store = _FakePermissionStore()
@@ -124,6 +139,56 @@ async def test_elegir_con_base_caida_al_leer_la_version_503() -> None:
             f"/api/v1/resolutions/{_RESOLUTION_ID}/choice", json={"video_id": "dQw4w9WgXcQ"}
         )
     assert response.status_code == 503
+
+
+async def test_elegir_con_exito_llama_al_seguimiento_de_loved() -> None:
+    follow_up = _FakeFollowUp()
+    async with _client(_FakeService(), follow_up) as client:
+        response = await client.post(
+            f"/api/v1/resolutions/{_RESOLUTION_ID}/choice", json={"video_id": "dQw4w9WgXcQ"}
+        )
+    assert response.status_code == 200
+    assert follow_up.calls == [(_USER_ID, _RESOLUTION_ID, ChoiceOutcome.CONFIRMED)]
+
+
+async def test_elegir_ninguna_llama_al_seguimiento_con_dismissed() -> None:
+    follow_up = _FakeFollowUp()
+    service = _FakeService(choice=ChoiceOutcome.DISMISSED)
+    async with _client(service, follow_up) as client:
+        response = await client.post(f"/api/v1/resolutions/{_RESOLUTION_ID}/choice", json={})
+    assert response.status_code == 200
+    assert follow_up.calls == [(_USER_ID, _RESOLUTION_ID, ChoiceOutcome.DISMISSED)]
+
+
+@pytest.mark.parametrize(
+    ("error", "status"),
+    [
+        (ResolutionNotFoundError("no"), 404),
+        (ResolutionNotPendingError("resolved_manual"), 409),
+        (VersionTakenByOtherTrackError("resolved_manual"), 409),
+        (CandidateNotInDossierError("no"), 422),
+    ],
+)
+async def test_elegir_fallido_no_llama_al_seguimiento(error: Exception, status: int) -> None:
+    follow_up = _FakeFollowUp()
+    async with _client(_FakeService(choice=error), follow_up) as client:
+        response = await client.post(
+            f"/api/v1/resolutions/{_RESOLUTION_ID}/choice", json={"video_id": "dQw4w9WgXcQ"}
+        )
+    assert response.status_code == status
+    assert follow_up.calls == []
+
+
+async def test_elegir_con_seguimiento_inerte_responde_igual_que_sin_el() -> None:
+    async with _client(_FakeService()) as client:
+        sin = await client.post(
+            f"/api/v1/resolutions/{_RESOLUTION_ID}/choice", json={"video_id": "dQw4w9WgXcQ"}
+        )
+    async with _client(_FakeService(), _FakeFollowUp()) as client:
+        con = await client.post(
+            f"/api/v1/resolutions/{_RESOLUTION_ID}/choice", json={"video_id": "dQw4w9WgXcQ"}
+        )
+    assert (con.status_code, con.json()) == (sin.status_code, sin.json())
 
 
 async def test_pedir_identificacion_creada_201_con_version() -> None:

@@ -201,6 +201,7 @@ from melora.lastfm.loved_case_store import LovedCaseStore
 from melora.lastfm.loved_free_stages import LovedFreeStages
 from melora.lastfm.loved_item_store import LovedItemStore
 from melora.lastfm.loved_like_writer import LovedLikeWriter
+from melora.lastfm.loved_pick_follow_up import LovedPickFollowUp
 from melora.lastfm.loved_resolver import LovedResolver
 from melora.lastfm.loved_sync_notify import notify_loved_sync_changed
 from melora.lastfm.loved_sync_runner import LovedSyncRunner, run_forever as run_loved_sync_runner
@@ -813,8 +814,17 @@ def create_app(
     app.include_router(
         build_catalog_router(catalog_store, permission_store, app_engine, artwork=artwork_serving)
     )
+    # M22b S7-c2. Los mismos objetos que usa el runner de loved (más abajo), construidos aquí porque el
+    # router de matching se monta antes.
+    loved_item_store = LovedItemStore(app_engine)
+    loved_like_writer = LovedLikeWriter(app_engine)
+    loved_notify = functools.partial(notify_loved_sync_changed, app_engine)
     app.include_router(
-        build_matching_router(resolution_service, resolution_rate_limiter)
+        build_matching_router(
+            resolution_service,
+            resolution_rate_limiter,
+            LovedPickFollowUp(loved_item_store, loved_like_writer, loved_notify),
+        )
     )
     # M7 S14. Una sola instancia por proceso: el limitador por usuario vive en
     # `ExternalSearchService`, y dos instancias darían a cada usuario el doble.
@@ -1068,15 +1078,14 @@ def create_app(
     )
     # M22b S7. Un solo engine app para todas las piezas (R33, A20); el presupuesto sin argumentos con
     # nombre para tener el mismo ritmo que el worker (A7). Se arranca en el `lifespan`.
-    loved_item_store = LovedItemStore(app_engine)
     loved_case_store = LovedCaseStore(app_engine)
     loved_memory_store = PostgresCandidateMemoryStore(app_engine)
     app.state.loved_sync_runner_settings = load_loved_sync_runner_settings()
     app.state.loved_sync_runner = LovedSyncRunner(
         engine=app_engine,
         item_store=loved_item_store,
-        like_writer=LovedLikeWriter(app_engine),
-        notify=functools.partial(notify_loved_sync_changed, app_engine),
+        like_writer=loved_like_writer,
+        notify=loved_notify,
         settings=app.state.loved_sync_runner_settings,
         resolver=LovedResolver(
             item_store=loved_item_store,
