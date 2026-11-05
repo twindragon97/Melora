@@ -337,3 +337,14 @@ que ejecutan el lifespan sin interferir.
 | R81 | baja | DM-13 dice que los expedientes se caducan también al borrar el usuario; no es así (`SET NULL`, residuo §4 del diseño) | **Corregir** DM-13 y §3 del diseño |
 | R82 | trivial | `_ENSURE_SYNC_ROW =text(` | **Corregir** |
 | R83 | baja | `PURGE_EXPLANATION` dice «tus loved» en un aviso de instancia | **Corregir**: «los loved de Last.fm de cada usuario» |
+
+### Corrección A32 y R81-R83 (`5743e22a..23d98910`): re-revisión y re-auditoría PASS (2026-11-05)
+
+A32 cerrada: `search_path = pg_catalog, pg_temp`, las tres tablas calificadas, ninguna llamada implícita resoluble en
+`pg_temp`, y el disparador de 0034 con `search_path` propio; `proconfig` fijado por prueba. Medido en `melora_ci`:
+integraciones de la purga 29 passed.
+
+| # | Sev. | Hallazgo | Decisión |
+|---|---|---|---|
+| R84 | baja | La tabla §0 del diseño de S8 marcaba «Borrar el usuario» como cubierto entero | **Corregido**: «ítems y sync cubiertos; expedientes: residuo §4» |
+| H1 | info | `lastfm_loved_purge_user` se llama sin calificar | Aceptado: `pg_temp` no sombrea funciones, y una impostora correría con los privilegios del propio rol (como mucho, saltarse su propia purga) |

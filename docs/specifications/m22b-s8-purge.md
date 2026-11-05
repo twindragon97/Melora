@@ -25,7 +25,7 @@ son del arquitecto; no son estándar ni del owner.
 | P2 | Revincular a otra cuenta | `link_store.py:328-359` | `api` **o** `worker` / app o worker | `FOR UPDATE` (`:337`) |
 | P3 | Gracia vencida (`auth_error`) | `signal_purge.py:125-163` | `worker` / worker | `FOR SHARE` (`:68, :142`) |
 | P4 | Purga de instancia | `instance_purge.py:119-182` | CLI / propietario | `LOCK TABLE … EXCLUSIVE` (`:57, :122`) |
-| — | Borrar el usuario | cascada + `USER_SCOPED_TABLES` (`data/user_scoped_tables.py:99-100`) | — | ya cubierto |
+| — | Borrar el usuario | cascada + `USER_SCOPED_TABLES` (`data/user_scoped_tables.py:99-100`) | — | ítems y sync cubiertos; expedientes: residuo §4 |
 
 ---
 
