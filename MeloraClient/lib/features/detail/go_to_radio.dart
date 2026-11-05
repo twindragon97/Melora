@@ -16,6 +16,7 @@ import '../../app/routing/routes.dart';
 import '../../data/api/mixes_repository.dart';
 import '../../domain/track_list.dart';
 import '../../state/mixes_providers.dart';
+import '../../state/playlists_controller.dart';
 import '../../state/session_controller.dart';
 import '../../state/toast_controller.dart';
 import '../../ui/strings/app_strings.dart';
@@ -58,17 +59,27 @@ Future<void> startRadioFrom(
   }
   // Un segundo toque mientras la primera petición vuela no lanza otro POST ni
   // apila otra pantalla de mix (R-c5).
-  final String inFlightKey = '${entryKind.name}:$entryId';
-  if (!_radiosInFlight.add(inFlightKey)) {
-    return;
-  }
   // Se toma antes del `await`: la fila puede haber salido de pantalla.
   final GoRouter router = GoRouter.of(context);
   final MixesRepository repository = ref.read(mixesRepositoryProvider);
-  // Respuesta inmediata en el propio gesto: la llamada puede tardar.
-  toast.show(AppStrings.radioStarting);
+  // La generación de sesión es la de `PlaylistsController`, que sube al cerrar
+  // sesión: una respuesta que llega después no publica nada en la sesión
+  // siguiente (R-c12).
+  final PlaylistsController session = ref.read(
+    playlistsControllerProvider.notifier,
+  );
+  final int generation = session.sessionGeneration;
+  // Un segundo toque mientras la primera petición vuela no lanza otro POST ni
+  // apila otra pantalla de mix (R-c5). La clave lleva la generación de sesión:
+  // el toque de otro usuario sobre la misma entidad no se ignora.
+  final String inFlightKey = '$generation:${entryKind.name}:$entryId';
+  if (!_radiosInFlight.add(inFlightKey)) {
+    return;
+  }
   final MixesResult<MixSummary> result;
   try {
+    // Respuesta inmediata en el propio gesto: la llamada puede tardar.
+    toast.show(AppStrings.radioStarting);
     result = await repository.startRadio(
       baseUrl: baseUrl,
       entryKind: entryKind,
@@ -76,6 +87,9 @@ Future<void> startRadioFrom(
     );
   } finally {
     _radiosInFlight.remove(inFlightKey);
+  }
+  if (!session.isSessionCurrent(generation)) {
+    return;
   }
   switch (result) {
     case MixesSuccess<MixSummary>(:final MixSummary value):

@@ -64,6 +64,9 @@ class _Session extends SessionController {
     rememberDevice: false,
     activeSessions: const <Session>[],
   );
+
+  void signOutLocally() =>
+      state = state.copyWith(phase: ConnectionPhase.authRequired);
 }
 
 /// Registra las claves y responde lo que se le programe; con [gate] retiene la
@@ -344,6 +347,26 @@ void main() {
         gate.complete();
         await _settle(tester);
         expect(find.byType(CircularProgressIndicator), findsNothing);
+      });
+
+      testWidgets('R-c12: un éxito que llega tras cerrar sesión no avisa', (
+        WidgetTester tester,
+      ) async {
+        final harness = await _pump(tester, shell);
+        final Completer<void> gate = Completer<void>();
+        harness.repository.gate = gate;
+
+        await tester.tap(_saveButton(shell));
+        await tester.pump();
+        (harness.container.read(sessionControllerProvider.notifier)
+                as _Session)
+            .signOutLocally();
+        await tester.pump();
+        gate.complete();
+        await _settle(tester);
+
+        expect(harness.container.read(toastControllerProvider).message, isNull);
+        expect(find.text(AppStrings.playlistSavedAsPlaylistConfirmation), findsNothing);
       });
 
       testWidgets('un error deja marca y «Retry» reutiliza la misma clave', (

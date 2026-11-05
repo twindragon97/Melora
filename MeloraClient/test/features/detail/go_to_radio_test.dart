@@ -13,6 +13,8 @@ import 'package:melora_client/app/theme/melora_shell.dart';
 import 'package:melora_client/app/theme/melora_theme.dart';
 import 'package:melora_client/data/api/library_saves_repository.dart';
 import 'package:melora_client/data/api/mixes_repository.dart';
+import 'package:melora_client/data/api/playlists_repository.dart'
+    show playlistsRepositoryProvider;
 import 'package:melora_client/domain/session.dart';
 import 'package:melora_client/domain/track_list.dart';
 import 'package:melora_client/features/detail/detail_scaffold.dart';
@@ -27,6 +29,7 @@ import 'package:melora_client/ui/strings/app_strings.dart';
 
 import '../../support/album_detail_fixture.dart';
 import '../../support/fake_library_saves_repository.dart';
+import '../../support/fake_playlists_repository.dart';
 
 const String _mixSentinel = 'PANTALLA DE MIX';
 
@@ -44,6 +47,22 @@ class _Session extends SessionController {
       serverFeatures: <String>[],
     ),
   );
+}
+
+/// Sesión iniciada que puede cerrarse y reabrirse. Al cerrar descarta el aviso
+/// visible, como hace `SessionController` de verdad.
+class _AuthSession extends _Session {
+  @override
+  SessionState build() =>
+      super.build().copyWith(phase: ConnectionPhase.authenticated);
+
+  void signOutLocally() {
+    ref.read(toastControllerProvider.notifier).dismiss();
+    state = state.copyWith(phase: ConnectionPhase.authRequired);
+  }
+
+  void signInLocally() =>
+      state = state.copyWith(phase: ConnectionPhase.authenticated);
 }
 
 class _RadioRepository implements MixesRepository {
@@ -95,8 +114,9 @@ Future<ProviderContainer> _pump(
   WidgetTester tester,
   MeloraShell shell,
   _RadioRepository repository,
-  Widget Function(BuildContext, WidgetRef) button,
-) async {
+  Widget Function(BuildContext, WidgetRef) button, {
+  bool authenticated = false,
+}) async {
   tester.view.physicalSize = const Size(1000, 2000);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
@@ -122,7 +142,10 @@ Future<ProviderContainer> _pump(
   final ProviderContainer container = ProviderContainer(
     overrides: [
       platformOverrideProvider.overrideWithValue(shell),
-      sessionControllerProvider.overrideWith(_Session.new),
+      sessionControllerProvider.overrideWith(
+        authenticated ? _AuthSession.new : _Session.new,
+      ),
+      playlistsRepositoryProvider.overrideWithValue(FakePlaylistsRepository()),
       mixesRepositoryProvider.overrideWithValue(repository),
       toastSchedulerProvider.overrideWithValue((_, _) {}),
       librarySavesRepositoryProvider.overrideWithValue(
@@ -326,6 +349,89 @@ void main() {
           container.read(toastControllerProvider).message,
           AppStrings.radioReady,
         );
+      });
+
+      for (final MixesResult<MixSummary> outcome in <MixesResult<MixSummary>>[
+        MixesSuccess<MixSummary>(_radio()),
+        const MixesFailure<MixSummary>(MixesErrorCode.radioUnavailable),
+      ]) {
+        testWidgets(
+          'R-c12: la respuesta (${outcome.runtimeType}) tras cerrar sesión no '
+          'avisa ni navega',
+          (WidgetTester tester) async {
+            final Completer<void> gate = Completer<void>();
+            final ProviderContainer container = await _pump(
+              tester,
+              shell,
+              _RadioRepository(outcome, gate: gate),
+              (BuildContext context, WidgetRef ref) => TextButton(
+                onPressed: () => startRadioFrom(
+                  context,
+                  ref,
+                  entryKind: RadioEntryKind.album,
+                  entryId: 'al-1',
+                ),
+                child: const Text('GO'),
+              ),
+              authenticated: true,
+            );
+
+            await tester.tap(find.text('GO'));
+            await tester.pump();
+            (container.read(sessionControllerProvider.notifier) as _AuthSession)
+                .signOutLocally();
+            await tester.pump();
+            gate.complete();
+            await tester.pump();
+            await tester.pump(const Duration(milliseconds: 500));
+            await tester.pump(const Duration(milliseconds: 500));
+
+            expect(container.read(toastControllerProvider).message, isNull);
+            expect(find.textContaining(_mixSentinel), findsNothing);
+          },
+        );
+      }
+
+      testWidgets('R-c12: tras cerrar sesión el toque de B sí lanza su radio', (
+        WidgetTester tester,
+      ) async {
+        final Completer<void> gate = Completer<void>();
+        final _RadioRepository repository = _RadioRepository(
+          MixesSuccess<MixSummary>(_radio()),
+          gate: gate,
+        );
+        final ProviderContainer container = await _pump(
+          tester,
+          shell,
+          repository,
+          (BuildContext context, WidgetRef ref) => TextButton(
+            onPressed: () => startRadioFrom(
+              context,
+              ref,
+              entryKind: RadioEntryKind.album,
+              entryId: 'al-1',
+            ),
+            child: const Text('GO'),
+          ),
+          authenticated: true,
+        );
+        final _AuthSession session =
+            container.read(sessionControllerProvider.notifier) as _AuthSession;
+
+        await tester.tap(find.text('GO'));
+        await tester.pump();
+        session.signOutLocally();
+        await tester.pump();
+        session.signInLocally();
+        await tester.pump();
+        await tester.tap(find.text('GO'));
+        await tester.pump();
+
+        expect(repository.requests, hasLength(2));
+        gate.complete();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 500));
+        await tester.pump(const Duration(milliseconds: 500));
       });
 
       testWidgets('409 no navega y explica que falta Last.fm', (

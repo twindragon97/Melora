@@ -275,6 +275,10 @@ class PlaylistsController extends Notifier<PlaylistsState> {
   /// los detalles de otro.
   int get sessionGeneration => _generation;
 
+  /// Si [generation], capturada con [sessionGeneration], sigue siendo la de la
+  /// sesión actual.
+  bool isSessionCurrent(int generation) => _isCurrent(generation);
+
   /// Pinta en **todas** las filas de [trackId] de **todos** los detalles
   /// cargados el estado que acaba de devolver `POST /me/downloads`, sin volver
   /// a pedir nada. Es el equivalente de playlist de
@@ -460,7 +464,12 @@ class PlaylistsController extends Notifier<PlaylistsState> {
           localDate: localDate,
           idempotencyKey: idempotencyKey,
         );
-    if (_isCurrent(generation) && result is PlaylistsSuccess<PlaylistSummary>) {
+    if (!_isCurrent(generation)) {
+      return const PlaylistsFailure<PlaylistSummary>(
+        PlaylistsErrorCode.sessionChanged,
+      );
+    }
+    if (result is PlaylistsSuccess<PlaylistSummary>) {
       _adoptCreated(result.value);
     }
     return result;
