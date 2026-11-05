@@ -7,6 +7,8 @@
 ///
 /// 1. llega `account.link_changed` de `lastfm` (el aviso no lleva datos);
 /// 2. el canal se reconecta (`hello`): pudo perderse un aviso;
+///    En 1 (de `lastfm`), 2 y `lastfm.loved_sync.changed` (M22b) se relee además
+///    Liked Songs si ya estaba cargada, agrupando avisos seguidos;
 /// 3. la app vuelve a primer plano con un pendiente abierto: confirma en
 ///    silencio (D-290) en vez de releer;
 /// 4. hay un pendiente y el canal no está abierto: sondeo de respaldo cada
@@ -25,6 +27,7 @@ import '../data/api/realtime_events.dart';
 import '../domain/lastfm.dart';
 import 'coalesced_reread.dart';
 import 'lastfm_controller.dart';
+import 'liked_songs_controller.dart';
 import 'lastfm_recent_controller.dart';
 import 'realtime_channel_controller.dart';
 import 'session_controller.dart';
@@ -39,6 +42,10 @@ const Duration lastFmForegroundConfirmGap = Duration(seconds: 5);
 
 final Provider<DateTime Function()> lastFmSyncClockProvider =
     Provider<DateTime Function()>((Ref ref) => DateTime.now);
+
+/// Ventana de agrupación de las relecturas de Liked Songs por avisos de la
+/// sincronización de «loved» (D-318).
+const Duration lovedSyncLikedRereadDelay = Duration(seconds: 1);
 
 /// Identificador de Last.fm en `account.link_changed`.
 const String lastFmProviderName = 'lastfm';
@@ -60,6 +67,7 @@ class LastFmSync extends Notifier<void> with WidgetsBindingObserver {
   StreamSubscription<RealtimeEvent>? _subscription;
   late CoalescedReread _reread;
   bool _isBackupScheduled = false;
+  bool _isLikedRereadScheduled = false;
 
   /// Sube en cada `build`: Riverpod conserva la instancia al cambiar de
   /// usuario, así que un temporizador de la sesión anterior debe descartarse.
@@ -74,6 +82,7 @@ class LastFmSync extends Notifier<void> with WidgetsBindingObserver {
     _lastForegroundRead = null;
     _lastForegroundConfirm = null;
     _isBackupScheduled = false;
+    _isLikedRereadScheduled = false;
     _reread = CoalescedReread(_readStatusAndRecent);
     WidgetsBinding.instance.addObserver(this);
     ref.onDispose(() {
@@ -145,8 +154,12 @@ class LastFmSync extends Notifier<void> with WidgetsBindingObserver {
       case AccountLinkChangedEvent(:final provider):
         if (provider == lastFmProviderName) {
           unawaited(_reread.request());
+          _scheduleLikedReread();
         }
       case RealtimeHello():
+      case LovedSyncChangedEvent():
+        unawaited(_reread.request());
+        _scheduleLikedReread();
       case LastFmScrobblingChangedEvent():
       case PersonalizationStatusChangedEvent():
         unawaited(_reread.request());
@@ -160,6 +173,28 @@ class LastFmSync extends Notifier<void> with WidgetsBindingObserver {
       case StreamClosingEvent():
         break;
     }
+  }
+
+  /// Liked Songs cambia cuando el servidor aplica un «loved» (D-318) y también
+  /// cuando se pierde el aviso (R97: `hello`, o el vínculo cambia sin aviso de
+  /// progreso), así que los tres orígenes comparten una relectura. Sólo si
+  /// Liked ya se cargó en esta sesión: si no, abrirla ya la lee (D-195). El
+  /// primer aviso abre una ventana de [lovedSyncLikedRereadDelay] y los demás se
+  /// absorben en ella, así una ráfaga cuesta una relectura de toda la lista.
+  void _scheduleLikedReread() {
+    if (_isLikedRereadScheduled ||
+        !ref.read(likedSongsControllerProvider).hasLoaded) {
+      return;
+    }
+    _isLikedRereadScheduled = true;
+    final int epoch = _epoch;
+    ref.read(lastFmBackupSchedulerProvider)(lovedSyncLikedRereadDelay, () {
+      if (!ref.mounted || epoch != _epoch) {
+        return;
+      }
+      _isLikedRereadScheduled = false;
+      unawaited(ref.read(likedSongsControllerProvider.notifier).reload());
+    });
   }
 
   @override

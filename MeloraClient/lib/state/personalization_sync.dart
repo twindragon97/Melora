@@ -101,6 +101,7 @@ class PersonalizationSync extends Notifier<void> {
       case PlaylistImportChangedEvent():
       case AccountLinkChangedEvent():
       case LastFmScrobblingChangedEvent():
+      case LovedSyncChangedEvent():
       case ReauthorizeRequiredEvent():
       case StreamClosingEvent():
         break;

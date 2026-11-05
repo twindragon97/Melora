@@ -149,6 +149,13 @@ class LastFmScrobblingChangedEvent extends RealtimeEvent {
   const LastFmScrobblingChangedEvent();
 }
 
+/// `lastfm.loved_sync.changed` (M22b §4.3): `data: {state}`. Sólo **avisa**: el
+/// estado que se pinta sale de releer `GET .../lastfm`, así que no se guarda el
+/// `state` del cable.
+class LovedSyncChangedEvent extends RealtimeEvent {
+  const LovedSyncChangedEvent();
+}
+
 /// `personalization.status_changed` (M23a): `data: {state, reason_code}`. Sólo
 /// **avisa**: el estado que se pinta sale de releer `GET .../lastfm`, no del
 /// aviso (es efímero y no tiene historial).
@@ -265,6 +272,8 @@ RealtimeEvent? parseRealtimeEvent(String eventName, String rawData) {
         );
       case 'lastfm.scrobbling_changed':
         return const LastFmScrobblingChangedEvent();
+      case 'lastfm.loved_sync.changed':
+        return const LovedSyncChangedEvent();
       case 'personalization.status_changed':
         return const PersonalizationStatusChangedEvent();
       case 'personalization.invalidated':

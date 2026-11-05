@@ -28,6 +28,57 @@ LastFmStatus parseLastFmStatus(Map<String, dynamic> json) {
     instance: _instance(json['instance']),
     manageAppsUrl: _string(json['manage_apps_url']),
     scrobbling: _scrobbling(json['scrobbling']),
+    lovedSync: _lovedSync(json['loved_sync']),
+  );
+}
+
+/// `loved_sync` (M22b §4.1). Ausente, `null`, no-mapa o con algún recuento que
+/// no sea entero >= 0 da `null`. A diferencia de los recuentos, `state` y
+/// `paused_reason` son abiertos: un valor desconocido se lee como una pausa
+/// genérica y nunca lanza (un servidor más nuevo puede añadir valores).
+LastFmLovedSync? _lovedSync(Object? value) {
+  if (value is! Map<String, dynamic>) {
+    return null;
+  }
+  final int? total = _count(value['total']);
+  final int? added = _count(value['added']);
+  final int? pending = _count(value['pending']);
+  final int? needsPick = _count(value['needs_pick']);
+  final int? notFound = _count(value['not_found']);
+  final int? failed = _count(value['failed']);
+  if (total == null ||
+      added == null ||
+      pending == null ||
+      needsPick == null ||
+      notFound == null ||
+      failed == null) {
+    return null;
+  }
+  final LastFmLovedSyncState state = switch (value['state']) {
+    'importing' => LastFmLovedSyncState.importing,
+    'syncing' => LastFmLovedSyncState.syncing,
+    'up_to_date' => LastFmLovedSyncState.upToDate,
+    _ => LastFmLovedSyncState.paused,
+  };
+  final Object? reason = value['paused_reason'];
+  return LastFmLovedSync(
+    state: state,
+    pausedReason: state != LastFmLovedSyncState.paused || reason == null
+        ? null
+        : switch (reason) {
+            'lastfm_unreachable' =>
+              LastFmLovedSyncPausedReason.lastFmUnreachable,
+            'lastfm_incomplete' => LastFmLovedSyncPausedReason.lastFmIncomplete,
+            _ => LastFmLovedSyncPausedReason.unknown,
+          },
+    total: total,
+    added: added,
+    pending: pending,
+    needsPick: needsPick,
+    notFound: notFound,
+    failed: failed,
+    lastSyncedAt: _dateTime(value['last_synced_at']),
+    syncNowAvailableAt: _dateTime(value['sync_now_available_at']),
   );
 }
 

@@ -128,6 +128,7 @@ class ImportSync extends Notifier<ImportSyncState> {
       case ArtworkChangedEvent():
       case AccountLinkChangedEvent():
       case LastFmScrobblingChangedEvent():
+      case LovedSyncChangedEvent():
       case PersonalizationStatusChangedEvent():
       case PersonalizationInvalidatedEvent():
       case ReauthorizeRequiredEvent():

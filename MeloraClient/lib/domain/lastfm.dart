@@ -109,6 +109,76 @@ class LastFmScrobbling {
   int get hashCode => Object.hash(unconfirmed, discarded, undelivered);
 }
 
+enum LastFmLovedSyncState { importing, syncing, upToDate, paused }
+
+/// [unknown] es una causa que este cliente no conoce: se trata como una pausa
+/// genérica.
+enum LastFmLovedSyncPausedReason {
+  lastFmUnreachable,
+  lastFmIncomplete,
+  unknown,
+}
+
+/// Estado de la sincronización de «loved» de Last.fm hacia Liked Songs (`loved_sync`
+/// de `docs/specifications/m22b-loved-sync.md` §4.1). Sólo con vínculo.
+class LastFmLovedSync {
+  const LastFmLovedSync({
+    required this.state,
+    this.pausedReason,
+    required this.total,
+    required this.added,
+    required this.pending,
+    required this.needsPick,
+    required this.notFound,
+    required this.failed,
+    this.lastSyncedAt,
+    this.syncNowAvailableAt,
+  });
+
+  final LastFmLovedSyncState state;
+
+  /// Sólo con [LastFmLovedSyncState.paused].
+  final LastFmLovedSyncPausedReason? pausedReason;
+
+  /// Todos los ítems; **no** es la suma de los demás recuentos.
+  final int total;
+  final int added;
+  final int pending;
+  final int needsPick;
+  final int notFound;
+  final int failed;
+  final DateTime? lastSyncedAt;
+  final DateTime? syncNowAvailableAt;
+
+  @override
+  bool operator ==(Object other) =>
+      other is LastFmLovedSync &&
+      other.state == state &&
+      other.pausedReason == pausedReason &&
+      other.total == total &&
+      other.added == added &&
+      other.pending == pending &&
+      other.needsPick == needsPick &&
+      other.notFound == notFound &&
+      other.failed == failed &&
+      other.lastSyncedAt == lastSyncedAt &&
+      other.syncNowAvailableAt == syncNowAvailableAt;
+
+  @override
+  int get hashCode => Object.hash(
+    state,
+    pausedReason,
+    total,
+    added,
+    pending,
+    needsPick,
+    notFound,
+    failed,
+    lastSyncedAt,
+    syncNowAvailableAt,
+  );
+}
+
 /// Si hay datos suficientes de escucha para personalizar recomendaciones
 /// (`D-49`: "warming up" cuando aún no hay historial suficiente).
 enum PersonalizationReadiness { insufficient, warming, ready }
@@ -126,6 +196,7 @@ class LastFmStatus {
     this.instance,
     this.manageAppsUrl,
     this.scrobbling,
+    this.lovedSync,
   });
 
   final LastFmLinkState linkState;
@@ -144,6 +215,9 @@ class LastFmStatus {
   /// `null` si el servidor no lo envía (versión anterior) o no aplica.
   final LastFmScrobbling? scrobbling;
 
+  /// `null` sin vínculo o con un servidor anterior (M22b).
+  final LastFmLovedSync? lovedSync;
+
   LastFmStatus copyWith({
     LastFmLinkState? linkState,
     String? username,
@@ -161,6 +235,7 @@ class LastFmStatus {
       instance: instance,
       manageAppsUrl: manageAppsUrl,
       scrobbling: scrobbling,
+      lovedSync: lovedSync,
     );
   }
 
@@ -179,7 +254,8 @@ class LastFmStatus {
         other.lastFailure == lastFailure &&
         other.instance == instance &&
         other.manageAppsUrl == manageAppsUrl &&
-        other.scrobbling == scrobbling;
+        other.scrobbling == scrobbling &&
+        other.lovedSync == lovedSync;
   }
 
   @override
@@ -194,6 +270,7 @@ class LastFmStatus {
     instance,
     manageAppsUrl,
     scrobbling,
+    lovedSync,
   );
 
   @override
