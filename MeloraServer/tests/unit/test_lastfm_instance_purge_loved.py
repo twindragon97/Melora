@@ -118,5 +118,5 @@ def test_borrados_de_loved_son_globales():
 
 
 def test_la_explicacion_dice_que_los_likes_no_se_tocan():
-    assert "lo importado de tus loved de Last.fm (no los likes)" in PURGE_EXPLANATION
+    assert "lo importado de los loved de Last.fm de cada usuario (no los likes)" in PURGE_EXPLANATION
     assert "expedientes de emparejamiento abiertos" in PURGE_EXPLANATION

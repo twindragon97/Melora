@@ -19,7 +19,7 @@ from melora.matching.models import ResolutionState
 from melora.personalization.ytm_budget_store import ResolutionClass
 
 _LINK_STATUS = text("SELECT status FROM lastfm_link WHERE user_id = :user_id FOR SHARE")
-_ENSURE_SYNC_ROW =text("INSERT INTO lastfm_loved_sync (user_id) VALUES (:user_id) ON CONFLICT DO NOTHING")
+_ENSURE_SYNC_ROW = text("INSERT INTO lastfm_loved_sync (user_id) VALUES (:user_id) ON CONFLICT DO NOTHING")
 
 # Mientras el usuario no haya completado la carga inicial, todo lo que siembra es `loved_bulk`; después,
 # lo nuevo es `loved_incremental` (DM-6). La clase se calcula de la fila de sync, en la misma transacción.

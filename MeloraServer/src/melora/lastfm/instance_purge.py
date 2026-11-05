@@ -86,7 +86,7 @@ _DELETE_LINK = text("DELETE FROM lastfm_link RETURNING user_id")
 
 PURGE_EXPLANATION = (
     "Borraría de TODA la instancia, para todos los usuarios: las señales de Last.fm, su sincronía y la readiness; "
-    "los vínculos con Last.fm (con su sesión), los pendientes, la cola de loved, lo importado de tus loved de Last.fm "
+    "los vínculos con Last.fm (con su sesión), los pendientes, la cola de loved, lo importado de los loved de Last.fm de cada usuario "
     "(no los likes) con su sincronía y sus expedientes de emparejamiento abiertos, y el outbox de scrobbles; las cachés compartidas (artistas y sus similares/etiquetas/canciones, etiquetas, duraciones, memoria de "
     "candidatos) y su contabilidad; y los mixes y recomendaciones.\n"
     "No toca: ajustes de personalización, catálogo, descargas ni las credenciales del "
