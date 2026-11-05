@@ -1,7 +1,8 @@
 """Runner de la sincronización de loved de Last.fm (M22b S7, diseño en docs/specifications/m22b-s7-runner.md).
 
-Esta pieza (S7-1) es sólo la fase A del turno: pasos 1-5 por usuario (§2.1). El bucle, el lock, la
-fase B y el emisor real son otras piezas.
+Un turno (`run_turn`) toma la clave 13, lee la hora de la base de datos y corre la fase A (pasos 1-5
+por usuario, §2.1) y, si ésta no pide saltarla, la fase B (paso 6, global, §2.2). `run_forever` repite
+turnos. El cableado en `app.py` y el emisor real son otras piezas.
 
 Logs [F6]: nunca el `LovedItem` ni nombres de artista/título; sólo el tipo de la excepción.
 """
@@ -17,6 +18,10 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import datetime
 
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncEngine
+
+from melora.data.advisory_lock import try_hold_loved_sync_runner_lock
 from melora.lastfm.loved_item_store import LovedItemStore
 from melora.lastfm.loved_like_writer import LikeWriteResult, LovedLikeWriter
 from melora.lastfm.loved_outcome import LovedOutcome, LovedOutcomeKind
@@ -27,6 +32,8 @@ logger = logging.getLogger(__name__)
 
 #: Tope de cada espera por espaciado del presupuesto de YTM (`ytm_budget_store.py:23`).
 MAX_SPACING_SLEEP_SECONDS = 5
+
+_DATABASE_NOW_SQL = text("SELECT now()")
 
 
 @dataclass(frozen=True, slots=True)
@@ -70,6 +77,22 @@ class LovedTurnResult:
     notified_users: int = 0
 
 
+async def run_forever(
+    runner: "LovedSyncRunner",
+    settings: LovedSyncRunnerSettings,
+    sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+) -> None:
+    """Un turno tras otro hasta que lo cancelen. Un turno que falla se registra (sólo el tipo
+    de la excepción, F6) y el bucle sigue; `CancelledError` hereda de `BaseException` y sale.
+    """
+    while True:
+        try:
+            await runner.run_turn()
+        except Exception as error:
+            logger.warning("Falló un turno del runner de loved: %s", type(error).__name__)
+        await sleep(settings.interval_seconds)
+
+
 @dataclass(slots=True)
 class _UserProgress:
     """Si algún paso del usuario ya cambió la tarjeta; sobrevive a un fallo posterior."""
@@ -81,6 +104,7 @@ class LovedSyncRunner:
     def __init__(
         self,
         *,
+        engine: AsyncEngine | None = None,
         item_store: LovedItemStore,
         like_writer: LovedLikeWriter,
         notify: Callable[[uuid.UUID], Awaitable[None]],
@@ -91,6 +115,7 @@ class LovedSyncRunner:
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
         monotonic: Callable[[], float] = time.monotonic,
     ) -> None:
+        self._engine = engine
         self._item_store = item_store
         self._like_writer = like_writer
         self._notify = notify
@@ -100,6 +125,37 @@ class LovedSyncRunner:
         self._jitter = jitter
         self._sleep = sleep
         self._monotonic = monotonic
+
+    async def run_turn(self) -> LovedTurnResult:
+        """Un turno con la clave 13: hora de base de datos, fase A y, si procede, fase B."""
+        if self._engine is None:
+            raise RuntimeError("run_turn necesita el engine.")
+        result = LovedTurnResult()
+        async with try_hold_loved_sync_runner_lock(self._engine) as lock_connection:
+            if lock_connection is None:
+                result.lock_skipped = True
+                return result
+            seeded_before = await lock_connection.scalar(_DATABASE_NOW_SQL)
+
+            async def read_database_now() -> datetime:
+                # La conexión del lock sólo lee la hora; el resto escribe en sus transacciones.
+                return await lock_connection.scalar(_DATABASE_NOW_SQL)
+
+            if await self.run_phase_a(seeded_before, result):
+                await self.run_phase_b(result, self._db_now or read_database_now)
+        logger.info(
+            "Turno de loved: usuarios=%d sembrados=%d resueltos=%d pendientes_de_elegir=%d "
+            "sin_coincidencia=%d transitorios=%d errores=%d avisados=%d",
+            result.users,
+            result.seeded,
+            result.resolved,
+            result.needs_pick,
+            result.no_match,
+            result.transient,
+            result.errors,
+            result.notified_users,
+        )
+        return result
 
     async def run_phase_a(self, seeded_before: datetime, result: LovedTurnResult) -> bool:
         """Pasos 1-5 para todos los usuarios; devuelve False si hay que saltarse la fase B."""
@@ -188,10 +244,13 @@ class LovedSyncRunner:
             return
         result.notified_users += 1
 
-    async def run_phase_b(self, result: LovedTurnResult) -> None:
-        """Paso 6 (§2.2): resuelve el lote global, con tope de tiempo y corte por disyuntor."""
-        if self._resolver is None or self._db_now is None:
-            raise RuntimeError("La fase B necesita resolver y db_now.")
+    async def run_phase_b(self, result: LovedTurnResult, db_now: Callable[[], Awaitable[datetime]]) -> None:
+        """Paso 6 (§2.2): resuelve el lote global, con tope de tiempo y corte por disyuntor.
+
+        `db_now` lee la hora de la base de datos; la pone `run_turn` (o la inyectada en el constructor).
+        """
+        if self._resolver is None:
+            raise RuntimeError("La fase B necesita resolver.")
         settings = self._settings
         started = self._monotonic()
         try:
@@ -202,21 +261,26 @@ class LovedSyncRunner:
             return
         changed_users: set[uuid.UUID] = set()
         try:
-            await self._resolve_batch(batch, started, result, changed_users)
+            await self._resolve_batch(batch, started, result, changed_users, db_now)
         finally:
             # Lo ya escrito está confirmado aunque la fase se corte: se avisa una vez por usuario.
             for user_id in changed_users:
                 await self._notify_if_changed(user_id, True, result)
 
     async def _resolve_batch(
-        self, batch, started: float, result: LovedTurnResult, changed_users: set[uuid.UUID]
+        self,
+        batch,
+        started: float,
+        result: LovedTurnResult,
+        changed_users: set[uuid.UUID],
+        db_now: Callable[[], Awaitable[datetime]],
     ) -> None:
         for item in batch:
             if self._monotonic() - started >= self._settings.resolution_step_budget_seconds:
                 result.step_budget_exhausted = True
                 return
             try:
-                keep_going = await self._resolve_item(item, result, changed_users)
+                keep_going = await self._resolve_item(item, result, changed_users, db_now)
             except DatabaseUnavailableError:
                 result.errors += 1
                 logger.warning("Sin base de datos en la fase B de loved; se corta.")
@@ -224,16 +288,18 @@ class LovedSyncRunner:
             except Exception as error:
                 result.errors += 1
                 logger.warning("Falló la resolución de un loved: %s", type(error).__name__)
-                if not await self._settle_transient_safety_net(item, changed_users):
+                if not await self._settle_transient_safety_net(item, changed_users, db_now):
                     return
                 continue
             if not keep_going:
                 return
 
-    async def _settle_transient_safety_net(self, item, changed_users: set[uuid.UUID]) -> bool:
+    async def _settle_transient_safety_net(
+        self, item, changed_users: set[uuid.UUID], db_now: Callable[[], Awaitable[datetime]]
+    ) -> bool:
         """Red F1: anota TRANSIENT para que el ítem no se repita sin fin; False si ni eso se pudo."""
         try:
-            now = await self._db_now()
+            now = await db_now()
             settled = await self._item_store.settle(
                 item, LovedOutcome(LovedOutcomeKind.TRANSIENT), now=now, jitter=self._jitter()
             )
@@ -244,11 +310,17 @@ class LovedSyncRunner:
             changed_users.add(item.user_id)
         return True
 
-    async def _resolve_item(self, item, result: LovedTurnResult, changed_users: set[uuid.UUID]) -> bool:
+    async def _resolve_item(
+        self,
+        item,
+        result: LovedTurnResult,
+        changed_users: set[uuid.UUID],
+        db_now: Callable[[], Awaitable[datetime]],
+    ) -> bool:
         """Resuelve un ítem (con reintentos por espaciado); devuelve False si hay que cortar la fase B."""
         attempts = 1 + self._settings.spacing_retry_max
         for attempt in range(attempts):
-            now = await self._db_now()
+            now = await db_now()
             resolved = await self._resolver.resolve(item, now=now, jitter=self._jitter())
             outcome = resolved.outcome
             kind = outcome.kind

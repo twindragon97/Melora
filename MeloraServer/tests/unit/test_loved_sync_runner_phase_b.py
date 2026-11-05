@@ -123,6 +123,11 @@ def build(
     return runner, store, resolver, sleeps
 
 
+async def run_phase_b(runner, result):
+    """La fase B recibe el lector de hora; aquí, el que `build` inyectó en el constructor."""
+    await runner.run_phase_b(result, runner._db_now)
+
+
 @pytest.mark.parametrize(
     ("kind", "field"),
     [
@@ -137,7 +142,7 @@ def build(
 async def test_each_outcome_is_counted_and_the_batch_continues(kind, field):
     runner, _, resolver, _ = build(["a", "b"], {"a": [kind], "b": [K.RESOLVED]})
     result = LovedTurnResult()
-    await runner.run_phase_b(result)
+    await run_phase_b(runner, result)
     assert getattr(result, field) == (2 if kind is K.RESOLVED else 1)
     assert len(resolver.calls) == 2
     assert not result.provider_halted
@@ -147,7 +152,7 @@ async def test_wait_with_date_is_counted_as_wait():
     wait = LovedOutcome(K.WAIT, until=BASE_NOW)
     runner, _, _, _ = build(["a", "b"], {"a": [wait], "b": [K.WAIT]})
     result = LovedTurnResult()
-    await runner.run_phase_b(result)
+    await run_phase_b(runner, result)
     assert result.waits == 2
 
 
@@ -155,7 +160,7 @@ async def test_spacing_sleeps_at_most_five_seconds_and_retries_the_same_item_onc
     spacing = LovedOutcome(K.SPACING, wait_seconds=42)
     runner, _, resolver, sleeps = build(["a", "b"], {"a": [spacing, K.RESOLVED], "b": [K.RESOLVED]})
     result = LovedTurnResult()
-    await runner.run_phase_b(result)
+    await run_phase_b(runner, result)
     assert sleeps == [5]
     assert [call[0] for call in resolver.calls] == ["a", "a", "b"]
     assert result.resolved == 2
@@ -164,7 +169,7 @@ async def test_spacing_sleeps_at_most_five_seconds_and_retries_the_same_item_onc
 
 async def test_spacing_shorter_than_five_sleeps_only_that_long():
     runner, _, _, sleeps = build(["a"], {"a": [LovedOutcome(K.SPACING, wait_seconds=1.5), K.RESOLVED]})
-    await runner.run_phase_b(LovedTurnResult())
+    await run_phase_b(runner, LovedTurnResult())
     assert sleeps == [1.5]
 
 
@@ -172,7 +177,7 @@ async def test_spacing_twice_gives_up_on_that_item_and_continues():
     spacing = LovedOutcome(K.SPACING, wait_seconds=3)
     runner, _, resolver, sleeps = build(["a", "b"], {"a": [spacing, spacing], "b": [K.RESOLVED]})
     result = LovedTurnResult()
-    await runner.run_phase_b(result)
+    await run_phase_b(runner, result)
     assert sleeps == [3]
     assert [call[0] for call in resolver.calls] == ["a", "a", "b"]
     assert result.spacing == 1
@@ -182,7 +187,7 @@ async def test_spacing_twice_gives_up_on_that_item_and_continues():
 async def test_rate_limited_halts_the_phase():
     runner, _, resolver, _ = build(["a", "b", "c"], {"a": [K.RESOLVED], "b": [K.RATE_LIMITED], "c": [K.RESOLVED]})
     result = LovedTurnResult()
-    await runner.run_phase_b(result)
+    await run_phase_b(runner, result)
     assert result.provider_halted is True
     assert [call[0] for call in resolver.calls] == ["a", "b"]
     assert result.resolved == 1
@@ -195,7 +200,7 @@ async def test_step_budget_stops_before_starting_another_item():
         ["a", "b", "c"], {"a": [K.RESOLVED], "b": [K.RESOLVED]}, settings=settings, monotonic=lambda: next(ticks)
     )
     result = LovedTurnResult()
-    await runner.run_phase_b(result)
+    await run_phase_b(runner, result)
     assert result.step_budget_exhausted is True
     assert [call[0] for call in resolver.calls] == ["a"]
 
@@ -203,20 +208,20 @@ async def test_step_budget_stops_before_starting_another_item():
 async def test_budget_not_exhausted_flag_stays_false_when_batch_finishes():
     runner, _, _, _ = build(["a"], {"a": [K.RESOLVED]})
     result = LovedTurnResult()
-    await runner.run_phase_b(result)
+    await run_phase_b(runner, result)
     assert result.step_budget_exhausted is False
 
 
 async def test_next_batch_receives_resolutions_per_turn():
     runner, store, _, _ = build([], {}, settings=LovedSyncRunnerSettings(resolutions_per_turn=7))
-    await runner.run_phase_b(LovedTurnResult())
+    await run_phase_b(runner, LovedTurnResult())
     assert store.limits == [7]
 
 
 async def test_now_comes_from_db_now_for_every_item_and_attempt():
     spacing = LovedOutcome(K.SPACING, wait_seconds=1)
     runner, _, resolver, _ = build(["a", "b"], {"a": [spacing, K.RESOLVED], "b": [K.RESOLVED]})
-    await runner.run_phase_b(LovedTurnResult())
+    await run_phase_b(runner, LovedTurnResult())
     assert [call[1] for call in resolver.calls] == [BASE_NOW + timedelta(seconds=n) for n in (1, 2, 3)]
     assert [call[2] for call in resolver.calls] == [1.0, 2.0, 3.0]
 
@@ -224,7 +229,7 @@ async def test_now_comes_from_db_now_for_every_item_and_attempt():
 async def test_database_unavailable_in_resolve_counts_error_and_halts():
     runner, _, resolver, _ = build(["a", "b"], {"a": [DatabaseUnavailableError()], "b": [K.RESOLVED]})
     result = LovedTurnResult()
-    await runner.run_phase_b(result)
+    await run_phase_b(runner, result)
     assert result.errors == 1
     assert len(resolver.calls) == 1
 
@@ -232,7 +237,7 @@ async def test_database_unavailable_in_resolve_counts_error_and_halts():
 async def test_database_unavailable_in_next_batch_counts_error():
     runner, _, resolver, _ = build(["a"], {}, store_error=DatabaseUnavailableError())
     result = LovedTurnResult()
-    await runner.run_phase_b(result)
+    await run_phase_b(runner, result)
     assert result.errors == 1
     assert resolver.calls == []
 
@@ -244,7 +249,7 @@ async def test_other_exception_writes_transient_continues_and_logs_only_the_type
     )
     result = LovedTurnResult()
     with caplog.at_level(logging.DEBUG):
-        await runner.run_phase_b(result)
+        await run_phase_b(runner, result)
     assert result.errors == 1
     assert len(resolver.calls) == 2
     assert [(item, outcome.kind) for item, outcome in store.settled] == [(secret, K.TRANSIENT)]
@@ -261,7 +266,7 @@ async def test_safety_net_that_settles_notifies_that_user_once_at_the_end():
 
     runner, _, _, _ = build([a, b], {a: [RuntimeError()], b: [RuntimeError()]}, notify=notify)
     result = LovedTurnResult()
-    await runner.run_phase_b(result)
+    await run_phase_b(runner, result)
     assert sorted(notified) == ["u1", "u2"]
     assert result.notified_users == 2
     assert result.errors == 2
@@ -276,7 +281,7 @@ async def test_safety_net_not_settled_does_not_notify():
 
     runner, store, _, _ = build([a], {a: [RuntimeError()]}, settle_result=False, notify=notify)
     result = LovedTurnResult()
-    await runner.run_phase_b(result)
+    await run_phase_b(runner, result)
     assert len(store.settled) == 1
     assert notified == []
 
@@ -286,7 +291,7 @@ async def test_failing_safety_net_halts_the_phase(caplog):
     runner, _, resolver, _ = build([a, b], {a: [RuntimeError()]}, settle_error=OSError("x"))
     result = LovedTurnResult()
     with caplog.at_level(logging.DEBUG):
-        await runner.run_phase_b(result)
+        await run_phase_b(runner, result)
     assert len(resolver.calls) == 1
     assert result.errors == 1
     assert "OSError" in caplog.text
@@ -302,7 +307,7 @@ async def test_resolved_and_settled_applies_the_like_at_once_and_counts_it():
 
     runner, _, _, _ = build([a], {a: [K.RESOLVED]}, settled=True, like_writer=writer, notify=notify)
     result = LovedTurnResult()
-    await runner.run_phase_b(result)
+    await run_phase_b(runner, result)
     assert writer.calls == [("u7", "ar", "ti")]
     assert result.likes_imported == 1
     assert notified == ["u7"]
@@ -322,7 +327,7 @@ async def test_like_counters(write, field):
         [a], {a: [K.RESOLVED]}, settled=True, like_writer=FakeLikeWriter([write]), notify=_noop_notify
     )
     result = LovedTurnResult()
-    await runner.run_phase_b(result)
+    await run_phase_b(runner, result)
     assert getattr(result, field) == 1
 
 
@@ -334,7 +339,7 @@ async def test_resolved_not_settled_does_not_like():
     a = Item("a")
     writer = FakeLikeWriter()
     runner, _, _, _ = build([a], {a: [K.RESOLVED]}, settled=False, like_writer=writer)
-    await runner.run_phase_b(LovedTurnResult())
+    await run_phase_b(runner, LovedTurnResult())
     assert writer.calls == []
 
 
@@ -346,7 +351,7 @@ async def test_like_writer_failure_counts_error_and_does_not_halt(caplog):
     )
     result = LovedTurnResult()
     with caplog.at_level(logging.DEBUG):
-        await runner.run_phase_b(result)
+        await run_phase_b(runner, result)
     assert result.errors == 2
     assert len(resolver.calls) == 2
     assert "RuntimeError" in caplog.text
@@ -367,12 +372,12 @@ async def test_notifies_once_per_user_at_the_end_never_for_wait_or_unsettled():
         notify=notify,
     )
     result = LovedTurnResult()
-    await runner.run_phase_b(result)
+    await run_phase_b(runner, result)
     assert notified == ["u1"]
     assert result.notified_users == 1
 
     runner, _, _, _ = build([ns], {ns: [K.NO_MATCH]}, settled=False, notify=notify)
-    await runner.run_phase_b(LovedTurnResult())
+    await run_phase_b(runner, LovedTurnResult())
     assert notified == ["u1"]
 
 
@@ -391,7 +396,7 @@ async def test_notify_is_not_called_inside_the_loop():
         return await original(item, now=now, jitter=jitter)
 
     resolver.resolve = spy
-    await runner.run_phase_b(LovedTurnResult())
+    await run_phase_b(runner, LovedTurnResult())
     assert order == ["resolve", "resolve", "notify"]
 
 
@@ -404,6 +409,6 @@ async def test_notify_failure_is_logged_and_does_not_count(caplog):
     runner, _, _, _ = build([a], {a: [K.NO_MATCH]}, settled=True, notify=notify)
     result = LovedTurnResult()
     with caplog.at_level(logging.DEBUG):
-        await runner.run_phase_b(result)
+        await run_phase_b(runner, result)
     assert result.notified_users == 0
     assert "RuntimeError" in caplog.text

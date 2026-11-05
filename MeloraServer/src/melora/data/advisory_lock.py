@@ -73,6 +73,9 @@ ALBUM_IMPORT_LOCK_CLASSID = 11
 PLAYLIST_IMPORT_RUNNER_LOCK_CLASSID = 12
 PLAYLIST_IMPORT_RUNNER_LOCK_OBJID = 0
 
+LOVED_SYNC_RUNNER_LOCK_CLASSID = 13
+LOVED_SYNC_RUNNER_LOCK_OBJID = 0
+
 logger = logging.getLogger(__name__)
 
 # `55P03 lock_not_available`: lo que PostgreSQL devuelve cuando vence
@@ -371,6 +374,30 @@ async def try_hold_playlist_import_runner_lock(
     params = {
         "classid": PLAYLIST_IMPORT_RUNNER_LOCK_CLASSID,
         "objid": PLAYLIST_IMPORT_RUNNER_LOCK_OBJID,
+    }
+    async with engine.connect() as connection:
+        connection = await connection.execution_options(isolation_level="AUTOCOMMIT")
+        acquired = await _try_acquire_session_lock(connection, params)
+        try:
+            yield connection if acquired else None
+        finally:
+            if acquired:
+                await _release_session_lock(connection, params)
+
+
+@asynccontextmanager
+async def try_hold_loved_sync_runner_lock(
+    engine: AsyncEngine,
+) -> AsyncIterator[AsyncConnection | None]:
+    """Clave 13, **de sesión** y no bloqueante: un solo runner de la sincronización de
+    loved de Last.fm por turno (M22b DM-8). Misma mecánica y mismas razones que la clave 12
+    (`try_hold_playlist_import_runner_lock`): el turno la sostiene mientras llama al
+    proveedor, así que no puede ser una transacción; la conexión va en `AUTOCOMMIT` y se
+    invalida si soltarla falla. Entrega la conexión o `None` si otro runner la tiene.
+    """
+    params = {
+        "classid": LOVED_SYNC_RUNNER_LOCK_CLASSID,
+        "objid": LOVED_SYNC_RUNNER_LOCK_OBJID,
     }
     async with engine.connect() as connection:
         connection = await connection.execution_options(isolation_level="AUTOCOMMIT")
