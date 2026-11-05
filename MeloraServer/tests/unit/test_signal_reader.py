@@ -365,6 +365,19 @@ def test_e1_loved_full_avisa_al_dueno() -> None:
     assert sent == [USER]
 
 
+@pytest.mark.parametrize("signal", ["loved_incremental", "loved_full"])
+@pytest.mark.parametrize("is_error", [False, True], ids=["exito", "error_anotado"])
+def test_e1_lectura_loved_descartada_no_avisa(signal: str, is_error: bool) -> None:
+    outcome = LastFmReadError(LastFmReadErrorKind.TRANSIENT, "user.getLovedTracks") if is_error else None
+    kwargs = {"outcome": outcome} if is_error else {}
+    reader, _, signals, _, _, _ = _reader([_due(signal)], calls_per_turn=1, **kwargs)
+    signals.apply = False
+    sent: list[uuid.UUID] = []
+    _with_notifier(reader, sent)
+    _run(reader)
+    assert sent == []
+
+
 def test_e1_otras_senales_no_avisan_ni_con_exito_ni_con_error() -> None:
     sent: list[uuid.UUID] = []
     reader, _, _, _, _, _ = _reader([_due("recent"), _due("top_artists_1month")])

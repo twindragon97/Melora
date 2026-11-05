@@ -11,10 +11,14 @@ nunca se avisa de algo que se deshizo; si el proceso cae entre el commit y el av
 pierde y, si lo que cae es la escucha del servidor, `on_reconnect` emite `account.link_changed` nulo
 y el cliente relee la tarjeta.
 
-Lo llaman tres sitios, todos en el proceso `api`, y cada uno trata el fallo por su cuenta (la
-función lo propaga): el runner (`LovedSyncRunner._notify_if_changed`: log del tipo y no cuenta el
-aviso), `LovedPickFollowUp.after_choice` (captura y registra el tipo; nunca lanza) y «Sync now»
-(`LastFmLinkService._announce_loved_sync_changed`: best-effort, no deshace el 202).
+Lo llaman cuatro sitios, en dos procesos, y cada uno trata el fallo por su cuenta (la función lo
+propaga). En el proceso `api`: el runner (`LovedSyncRunner._notify_if_changed`: log del tipo y no
+cuenta el aviso), `LovedPickFollowUp.after_choice` (captura y registra el tipo; nunca lanza) y
+«Sync now» (`LastFmLinkService._announce_loved_sync_changed`: best-effort, no deshace el 202). En el
+proceso `worker`: `SignalReader` (`on_loved_read`, cableado en `worker/main.py`), que avisa tras
+una lectura de loved aplicada, con éxito o con error anotado, y nunca si la escritura se descartó
+por cambio de vínculo. La carga no está autenticada (sólo `user_id`), así que la frontera de
+confianza es la misma para los dos procesos: el listener relee el estado y lo entrega sólo al dueño.
 """
 
 from __future__ import annotations
