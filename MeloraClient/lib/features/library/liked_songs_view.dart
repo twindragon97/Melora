@@ -16,6 +16,7 @@ import '../../app/theme/app_typography.dart';
 import '../../app/theme/melora_shell.dart';
 import '../../domain/playback_context.dart';
 import '../../domain/track_list.dart';
+import '../../state/lastfm_sync.dart';
 import '../../state/liked_songs_controller.dart';
 import '../../state/liked_view_sort.dart';
 import '../../state/library_saves_controller.dart';
@@ -87,6 +88,12 @@ class _LikedSongsViewState extends ConsumerState<LikedSongsView> {
       // (una vez por conexión), no sólo la cabecera.
       onResync: _reload,
     );
+    // R104: sólo con la vista montada se relee por un aviso de loved.
+    ref.listenManual<int>(likedRereadNoticeProvider, (int? _, int _) {
+      if (mounted) {
+        unawaited(_likedController.refreshInPlace());
+      }
+    });
     Future<void>.microtask(_reload);
   }
 

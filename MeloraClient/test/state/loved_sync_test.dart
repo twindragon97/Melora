@@ -13,7 +13,6 @@ import 'package:melora_client/data/api/realtime_events.dart';
 import 'package:melora_client/domain/lastfm.dart';
 import 'package:melora_client/state/lastfm_controller.dart';
 import 'package:melora_client/state/lastfm_sync.dart';
-import 'package:melora_client/state/liked_songs_controller.dart';
 import 'package:melora_client/state/realtime_channel_controller.dart';
 import 'package:melora_client/state/session_controller.dart';
 
@@ -51,19 +50,6 @@ class _FakeChannelController extends RealtimeChannelController {
 
   @override
   RealtimeConnectionState build() => const RealtimeOpen();
-}
-
-class _FakeLiked extends LikedSongsController {
-  static bool hasLoadedAtStart = true;
-  static int reloads = 0;
-
-  @override
-  LikedSongsState build() => LikedSongsState(hasLoaded: hasLoadedAtStart);
-
-  @override
-  Future<void> refreshInPlace() async {
-    reloads++;
-  }
 }
 
 void main() {
@@ -169,6 +155,7 @@ void main() {
     late FakeLastFmRepository repository;
     late List<void Function()> ticks;
     late List<Duration> delays;
+    late int notices;
 
     Future<void> emit(RealtimeEvent event) async {
       _FakeChannelController.controller.add(event);
@@ -187,9 +174,8 @@ void main() {
       await pumpEventQueue();
     }
 
-    Future<void> start({bool likedLoaded = true}) async {
-      _FakeLiked.hasLoadedAtStart = likedLoaded;
-      _FakeLiked.reloads = 0;
+    Future<void> start() async {
+      notices = 0;
       repository.onStatus = () async => LastFmSuccess<LastFmStatus>(
         parseLastFmStatus(_linked(_block(state: 'importing'))),
       );
@@ -199,7 +185,6 @@ void main() {
           realtimeChannelControllerProvider.overrideWith(
             _FakeChannelController.new,
           ),
-          likedSongsControllerProvider.overrideWith(_FakeLiked.new),
           lastFmRepositoryProvider.overrideWithValue(repository),
           lastFmBackupSchedulerProvider.overrideWithValue((
             Duration delay,
@@ -212,6 +197,7 @@ void main() {
       );
       addTearDown(container.dispose);
       container.listen(lastFmSyncProvider, (_, _) {});
+      container.listen(likedRereadNoticeProvider, (_, _) => notices++);
       await pumpEventQueue();
       repository.calls.clear();
     }
@@ -246,12 +232,12 @@ void main() {
         await emit(const LovedSyncChangedEvent());
       }
       expect(delays, <Duration>[lovedSyncLikedRereadDelay]);
-      expect(_FakeLiked.reloads, 0, reason: 'aún dentro de la ventana');
+      expect(notices, 0, reason: 'aún dentro de la ventana');
       await fireTicks();
-      expect(_FakeLiked.reloads, 1);
+      expect(notices, 1);
       await emit(const LovedSyncChangedEvent());
       await fireTicks();
-      expect(_FakeLiked.reloads, 2, reason: 'una ventana nueva, otra lectura');
+      expect(notices, 2, reason: 'una ventana nueva, otra lectura');
     });
 
     test(
@@ -262,7 +248,7 @@ void main() {
           const AccountLinkChangedEvent(provider: 'lastfm', state: null),
         );
         await fireTicks();
-        expect(_FakeLiked.reloads, 1);
+        expect(notices, 1);
       },
     );
 
@@ -272,10 +258,10 @@ void main() {
         const AccountLinkChangedEvent(provider: 'spotify', state: null),
       );
       await fireTicks();
-      expect(_FakeLiked.reloads, 0);
+      expect(notices, 0);
     });
 
-    test('hello relee Liked', () async {
+    test('hello no avisa a Liked: la vista ya relee por su onResync', () async {
       await start();
       await emit(
         const RealtimeHello(
@@ -285,14 +271,9 @@ void main() {
         ),
       );
       await fireTicks();
-      expect(_FakeLiked.reloads, 1);
-    });
-
-    test('con Liked sin cargar no se programa nada', () async {
-      await start(likedLoaded: false);
-      await emit(const LovedSyncChangedEvent());
+      expect(notices, 0);
       expect(ticks, isEmpty);
-      expect(_FakeLiked.reloads, 0);
+      expect(statusCalls(), 1, reason: 'la tarjeta de Last.fm sí se relee');
     });
   });
 }
