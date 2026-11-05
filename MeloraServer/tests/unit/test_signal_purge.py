@@ -44,6 +44,9 @@ class _Result:
     def first(self):  # noqa: ANN201
         return self._rows[0] if self._rows else None
 
+    def one(self):  # noqa: ANN201
+        return self._rows[0]
+
     def mappings(self):  # noqa: ANN201
         return self
 
@@ -55,7 +58,8 @@ class _Connection:
     """Responde por fragmento de SQL; lo que no se programa devuelve un resultado vacío."""
 
     def __init__(self, answers: dict[str, _Result]) -> None:
-        self.answers = answers
+        # `lastfm_loved_purge_user` devuelve (items, syncs, cases); por defecto, algo que borrar.
+        self.answers = {"lastfm_loved_purge_user": _Result([(3, 1, 2)]), **answers}
         self.executed: list[tuple[str, dict | None]] = []
 
     @asynccontextmanager
@@ -78,6 +82,9 @@ class _Connection:
 
     def notifications(self) -> list[dict]:
         return [params for sql, params in self.executed if "pg_notify" in sql and params["channel"] == "melora_personalization"]
+
+    def loved_notifications(self) -> list[dict]:
+        return [params for sql, params in self.executed if "pg_notify" in sql and params["channel"] == "melora_loved_sync"]
 
     def invalidations(self) -> list[dict]:
         return [
@@ -209,6 +216,34 @@ def test_nunca_se_toca_settings_ni_la_cache_compartida() -> None:
     assert "lastfm_artist_cache" not in everything and "lastfm_similar_artist" not in everything
 
 
+def test_auth_error_vencido_purga_loved_despues_de_los_mixes_y_avisa() -> None:
+    per_user = _per_user("auth_error")
+    _purge(_candidates([USER], []), per_user)
+    assert per_user.index_of("DELETE FROM recommendation_set") < per_user.index_of("lastfm_loved_purge_user")
+    assert per_user.loved_notifications() == [{"channel": "melora_loved_sync", "payload": f'{{"user_id":"{USER}"}}'}]
+
+
+def test_loved_sin_nada_que_borrar_no_avisa() -> None:
+    per_user = _per_user("auth_error")
+    per_user.answers["lastfm_loved_purge_user"] = _Result([(0, 0, 0)])
+    _purge(_candidates([USER], []), per_user)
+    assert per_user.loved_notifications() == []
+
+
+def test_unknown_user_no_purga_loved() -> None:
+    per_user = _per_user("linked")
+    _purge(_candidates([], [USER]), per_user)
+    assert "lastfm_loved_purge_user" not in " ".join(per_user.statements())
+
+
+def test_la_deteccion_de_la_gracia_ve_a_quien_solo_tiene_loved() -> None:
+    from melora.lastfm.signal_purge import _EXPIRED_AUTH_ERROR_USERS
+
+    sql = str(_EXPIRED_AUTH_ERROR_USERS)
+    assert "FROM lastfm_loved_sync WHERE user_id = l.user_id" in sql
+    assert "FROM lastfm_loved_item WHERE user_id = l.user_id" in sql
+
+
 # --- unlink -----------------------------------------------------------------------------------------------
 
 
@@ -248,6 +283,20 @@ def test_unlink_borra_las_senales_con_el_vinculo_bloqueado_y_antes_de_borrarlo(_
     assert connection.index_of("DELETE FROM personalization_signal") < connection.index_of("DELETE FROM lastfm_link ")
     assert connection.notifications()[0]["state"] == "insufficient"
     assert connection.notifications()[0]["reason_code"] == "not_linked"
+
+
+def test_unlink_purga_loved_despues_de_los_mixes_y_antes_de_borrar_el_vinculo(_no_audit: None) -> None:
+    connection = _unlink_connection(has_link=True)
+    _unlink(connection)
+    assert connection.index_of("DELETE FROM recommendation_set") < connection.index_of("lastfm_loved_purge_user")
+    assert connection.index_of("lastfm_loved_purge_user") < connection.index_of("DELETE FROM lastfm_link ")
+    assert connection.loved_notifications()
+
+
+def test_unlink_sin_vinculo_no_purga_loved(_no_audit: None) -> None:
+    connection = _unlink_connection(has_link=False)
+    _unlink(connection)
+    assert "lastfm_loved_purge_user" not in " ".join(connection.statements())
 
 
 def test_unlink_no_toca_settings(_no_audit: None) -> None:
@@ -298,8 +347,14 @@ def test_otra_cuenta_tras_auth_error_borra_las_senales_antes_de_insertar_el_vinc
     assert connection.notifications()[0]["reason_code"] == "insufficient_signals"
 
 
+def test_otra_cuenta_tras_auth_error_purga_loved_despues_de_los_mixes() -> None:
+    connection = _relink(_Row(lastfm_username_key="anterior", status="auth_error"))
+    assert connection.index_of("DELETE FROM recommendation_set") < connection.index_of("lastfm_loved_purge_user")
+
+
 def test_la_misma_cuenta_tras_auth_error_conserva_todo() -> None:
     connection = _relink(_Row(lastfm_username_key="otra", status="auth_error"))
+    assert "lastfm_loved_purge_user" not in " ".join(connection.statements())
     assert not any("personalization" in sql or "lastfm_signal_sync" in sql for sql in connection.statements())
     assert connection.notifications() == []
 

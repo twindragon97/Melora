@@ -33,6 +33,7 @@ from melora.lastfm.signal_purge import (
     PUBLISHED_AFTER_UNLINK,
     delete_generated_data,
     purge_and_publish,
+    purge_loved_data,
 )
 from melora.platform.config import (
     load_scrobble_enqueue_window_days,
@@ -350,6 +351,7 @@ class PendingTurn:
             self._connection, self._user_id, PUBLISHED_AFTER_PURGE_LINKED, always_notify=False
         )
         await delete_generated_data(self._connection, self._user_id)
+        await purge_loved_data(self._connection, self._user_id)
         logger.info(
             "lastfm.relink.signals_deleted user=%s signals=%d syncs=%d",
             self._user_id,
@@ -539,6 +541,7 @@ class LastFmLinkStore:
                     connection, user_id, PUBLISHED_AFTER_UNLINK, always_notify=True
                 )
                 await delete_generated_data(connection, user_id)
+                await purge_loved_data(connection, user_id)
                 logger.info(
                     "lastfm.unlink.signals_deleted user=%s signals=%d syncs=%d",
                     user_id,

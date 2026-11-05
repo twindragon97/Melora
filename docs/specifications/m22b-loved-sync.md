@@ -115,10 +115,12 @@ ADR-0012:243).
   mantiene: con pendientes, el estado **nunca** es «al día».
 - **[DM-12] Liked Songs sin marca de origen** (D-314.7). Una pista importada sin asset se pinta y se comporta como
   cualquier pista sin asset del catálogo (botón Download). Criterio de aceptación, no supuesto: lo mide S0-3.
-- **[DM-13] Retención y privacidad** (R6, R8): `lastfm_loved_item` y `lastfm_loved_sync` se borran al desvincular y al
-  borrar el usuario (`lastfm/signal_purge.py`, `identity/user_deletion.py` `USER_SCOPED_TABLES`). Los likes ya aplicados
-  y la entrada en `lastfm_love_sent` **se quedan**: son biblioteca del usuario, no datos de Last.fm. La materialización en
-  el catálogo compartido no dice de quién salió (residuo aceptado de M23b:80).
+- **[DM-13] Retención y privacidad** (R6, R8): `lastfm_loved_item` y `lastfm_loved_sync` se borran, y los expedientes
+  `loved_sync` abiertos del usuario se caducan, al desvincular, al revincular con otra cuenta, al vencer la gracia de
+  `auth_error`, en la purga de instancia y al borrar el usuario (spec S8, `m22b-s8-purge.md`). Los likes ya aplicados
+  (`track_like`) **se quedan**: son biblioteca del usuario. `lastfm_love_sent` sigue ADR-0034 §7: se borra al
+  desvincular y al revincular con otra cuenta (para no enviar `unlove` a una cuenta ajena) y se conserva en la gracia.
+  La materialización en el catálogo compartido no dice de quién salió (residuo aceptado de M23b:80).
 - **[DM-14] Pausa visible** (R9). Si la lectura se ha parado (`loved_incremental` con `last_outcome` en `unreadable` /
   `unknown_user`, o con `failing_since` de hace más de 24 h, o la categoría `loved` de `lastfm_cache_usage` por encima de
   su cuota D-64), la tarjeta dice «paused» con el motivo, nunca «up to date».
