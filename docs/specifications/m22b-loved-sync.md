@@ -117,7 +117,7 @@ ADR-0012:243).
   cualquier pista sin asset del catálogo (botón Download). Criterio de aceptación, no supuesto: lo mide S0-3.
 - **[DM-13] Retención y privacidad** (R6, R8): `lastfm_loved_item` y `lastfm_loved_sync` se borran, y los expedientes
   `loved_sync` abiertos del usuario se caducan, al desvincular, al revincular con otra cuenta, al vencer la gracia de
-  `auth_error`, en la purga de instancia y al borrar el usuario (spec S8, `m22b-s8-purge.md`). Los likes ya aplicados
+  `auth_error` y en la purga de instancia (spec S8, `m22b-s8-purge.md`). Al borrar el usuario se borran ítems y sync (cascada y `USER_SCOPED_TABLES`), pero sus expedientes quedan abiertos y anónimos (`requested_by_user_id` a `NULL`, residuo §4 de S8). Los likes ya aplicados
   (`track_like`) **se quedan**: son biblioteca del usuario. `lastfm_love_sent` sigue ADR-0034 §7: se borra al
   desvincular y al revincular con otra cuenta (para no enviar `unlove` a una cuenta ajena) y se conserva en la gracia.
   La materialización en el catálogo compartido no dice de quién salió (residuo aceptado de M23b:80).
