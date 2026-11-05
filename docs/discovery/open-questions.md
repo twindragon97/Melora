@@ -4699,6 +4699,14 @@ Tras M29 el owner elige **M23**. Inventario y preguntas en `docs/discovery/m23-m
 13. **Medir Last.fm antes de diseñar:** sí, con un script que ejecuta el owner, como en M22. Hecho:
     `docs/research/lastfm-official/mediciones-m23.md`.
 
+### D-321 · M22b APROBADO (2026-11-05, decidida)
+
+El owner da el APROBADO de M22b (loved de Last.fm → Liked Songs). El árbol que aprueba es `8a538fc2`. Antes del
+paquete pasaron revisión, auditoría y las re-revisiones; la batería de integración final dio 2391/0. Las 61 loved
+reales se importaron y E1 se arregló y verificó en el emulador. Las 4 canciones pendientes de elegir versión
+(una es Reach Out for the Light, con dos versiones oficiales) quedan para que el owner las elija desde la app.
+Detalle en `docs/quality/m22b-review-audit.md`.
+
 ### D-320 · M22b S9: lista de loved rota ⇒ «paused» con motivo (2026-11-05, decidida)
 
 Hallazgo R80 de la revisión de S7: si `loved_full` acaba una y otra vez en `malformed` (más de 200 páginas, total que
