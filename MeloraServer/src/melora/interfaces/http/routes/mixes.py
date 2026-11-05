@@ -33,6 +33,7 @@ from melora.interfaces.http.local_track_metadata import (
 )
 from melora.interfaces.http.local_track_search import TrackProjection, load_track_projections
 from melora.interfaces.http.problem_json import problem_response
+from melora.interfaces.http.rate_limit import RETRY_AFTER_HEADER
 from melora.interfaces.http.progress_cache_access import progress_cache_of
 from melora.interfaces.http.routes.search import (
     database_unavailable_response,
@@ -45,7 +46,13 @@ from melora.interfaces.http.routes.playlists import playlist_summary_body, rate_
 from melora.library.models import TrackUserState
 from melora.library.rules import MAX_PLAYLISTS_PER_USER
 from melora.personalization.mix_reading import MixSummary, get_mix, list_mixes
+from melora.personalization.mix_models import RadioEntryKind
 from melora.personalization.mix_save import MixSaveStatus, save_mix_as_playlist
+from melora.personalization.radio_request import (
+    RADIO_ON_DEMAND_REQUESTS_PER_MINUTE,
+    RadioStatus,
+    request_radio,
+)
 from melora.platform.errors import DatabaseUnavailableError
 from melora.platform.timestamps import format_contract_timestamp
 
@@ -137,6 +144,44 @@ class SaveMixBody(BaseModel):
     local_date: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
 
 
+class RadioRequestBody(BaseModel):
+    model_config = {"extra": "forbid"}
+
+    entry_kind: RadioEntryKind
+    entry_id: uuid.UUID
+
+
+_RADIO_FAILURES: dict[RadioStatus, tuple[int, str, str, str]] = {
+    RadioStatus.ENTRY_NOT_FOUND: (404, "No encontrado", "radio.entry_not_found", "No hay radio para esa entrada."),
+    RadioStatus.LINK_MISSING: (
+        409,
+        "Conflicto",
+        "conflict.radio_unavailable",
+        "Hace falta una cuenta de Last.fm vinculada.",
+    ),
+}
+
+
+def radio_failure_response(status: RadioStatus, request_id: str | None) -> JSONResponse:
+    status_code, title, code, detail = _RADIO_FAILURES[status]
+    return problem_response(
+        status_code=status_code, title=title, code=code, detail=detail, request_id=request_id
+    )
+
+
+def radio_rate_limited_response(request_id: str | None, retry_after_s: int) -> JSONResponse:
+    response = problem_response(
+        status_code=429,
+        title="Demasiadas peticiones",
+        code="rate_limited",
+        detail="Demasiadas radios pedidas. Inténtalo de nuevo en un momento.",
+        request_id=request_id,
+        retry_after_s=retry_after_s,
+    )
+    response.headers[RETRY_AFTER_HEADER] = str(retry_after_s)
+    return response
+
+
 def server_today() -> date:
     return datetime.now(UTC).date()
 
@@ -216,12 +261,16 @@ def build_mixes_router(
     *,
     max_playlists: int = MAX_PLAYLISTS_PER_USER,
     artwork: ArtworkServing | None = None,
+    radio_rate_limiter: RefreshSessionRateLimiter | None = None,
 ) -> APIRouter:
     """`artwork`: sin él las teselas del mix salen vacías y las carátulas de las filas a `null`.
 
     `write_rate_limiter` es **el mismo** de las escrituras de playlist: guardar un mix cuenta como una.
+    `radio_rate_limiter`: el de `POST /me/radios`, aparte (10/min por usuario, m23c §3).
     """
     router = APIRouter()
+    if radio_rate_limiter is None:
+        radio_rate_limiter = RefreshSessionRateLimiter(limit_per_minute=RADIO_ON_DEMAND_REQUESTS_PER_MINUTE)
 
     @router.post(
         _PATH + "/{mix_id}/save",
@@ -277,6 +326,37 @@ def build_mixes_router(
             status_code=201 if outcome.status is MixSaveStatus.CREATED else 200,
             content={"playlist": playlist_summary_body(outcome.playlist, tiles)},
             headers={"ETag": f'"{outcome.playlist.revision}"'},
+            background=touch_task_of(artwork, request_artwork),
+        )
+
+    @router.post("/api/v1/me/radios", include_in_schema=False, **requires_session_only())
+    async def post_radio(
+        request: Request,
+        body: RadioRequestBody,
+        session: AuthenticatedSession = Depends(require_session),
+    ) -> JSONResponse:
+        request_id = request_id_of(request)
+        allowed, retry_after_s = radio_rate_limiter.hit(str(session.user_id))
+        if not allowed:
+            return radio_rate_limited_response(request_id, retry_after_s)
+        try:
+            async with engine.begin() as connection:
+                outcome = await request_radio(
+                    connection, session.user_id, body.entry_kind, body.entry_id, datetime.now(UTC)
+                )
+            if outcome.summary is None:
+                return radio_failure_response(outcome.status, request_id)
+            request_artwork = (
+                await artwork.load(session, mix_ids=[outcome.summary.id])
+                if artwork is not None and outcome.summary.item_count > 0
+                else None
+            )
+        except (OSError, SQLAlchemyError, DatabaseUnavailableError):
+            logger.error("mixes: base de datos no disponible (request_id=%s)", request_id)
+            return database_unavailable_response(request_id)
+        return JSONResponse(
+            status_code=200 if outcome.status is RadioStatus.FRESH else 202,
+            content={"mix": mix_summary_body(outcome.summary, request_artwork)},
             background=touch_task_of(artwork, request_artwork),
         )
 
