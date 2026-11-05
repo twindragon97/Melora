@@ -365,6 +365,10 @@ enum PlaylistsErrorCode {
   /// no existe; hay que recargar el mix (m23c §6).
   mixGenerationGone,
 
+  /// 409 `conflict.idempotency_key_reused`: la clave ya se usó con otra
+  /// petición; repetirla devolvería lo mismo.
+  idempotencyKeyReused,
+
   /// 429 o 503.
   unavailable,
 
@@ -759,6 +763,8 @@ class DioPlaylistsRepository implements PlaylistsRepository {
         return PlaylistsErrorCode.limitReached;
       case 'conflict.mix_generation_gone':
         return PlaylistsErrorCode.mixGenerationGone;
+      case 'conflict.idempotency_key_reused':
+        return PlaylistsErrorCode.idempotencyKeyReused;
     }
     switch (response.statusCode) {
       case 404:

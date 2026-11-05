@@ -551,6 +551,8 @@ abstract final class AppStrings {
   static const String mixSaveFailed = "Couldn't save this mix as a playlist";
   static const String mixSaveGenerationGone =
       'This mix was refreshed. Review it and save again';
+  static const String mixSaveUnconfirmed =
+      "Couldn't confirm the save. Check your Library";
   static const String mixSaveLimitReached =
       "You've reached the playlist limit";
 

@@ -652,10 +652,15 @@ class _SaveMixAsPlaylistButtonState
     if (_status == _SaveStatus.saving) {
       return;
     }
-    unawaited(_save(ref.read(listenIdGeneratorProvider)()));
+    // Clave y generación van juntas: el servidor responde 409 si una misma
+    // clave llega con otra generación, así que el Retry repite la petición
+    // exacta aunque el mix se haya recargado entre medias.
+    unawaited(
+      _save(ref.read(listenIdGeneratorProvider)(), widget.generation),
+    );
   }
 
-  Future<void> _save(String idempotencyKey) async {
+  Future<void> _save(String idempotencyKey, int generation) async {
     // Todo lo que se necesita tras el `await` se toma antes: la pantalla puede
     // haberse cerrado y entonces `ref` y `context` ya no sirven.
     final ToastController toast = ref.read(toastControllerProvider.notifier);
@@ -664,7 +669,6 @@ class _SaveMixAsPlaylistButtonState
       playlistsControllerProvider.notifier,
     );
     final String mixId = widget.mixId;
-    final int generation = widget.generation;
     final FlutterView view = View.of(context);
     final TextDirection direction = Directionality.of(context);
     void announce(String message) =>
@@ -710,13 +714,19 @@ class _SaveMixAsPlaylistButtonState
           PlaylistsErrorCode.mixGenerationGone =>
             AppStrings.mixSaveGenerationGone,
           PlaylistsErrorCode.limitReached => AppStrings.mixSaveLimitReached,
+          PlaylistsErrorCode.idempotencyKeyReused =>
+            AppStrings.mixSaveUnconfirmed,
           _ => AppStrings.mixSaveFailed,
         };
         // Reintentar sólo ayuda cuando el fallo es de red o de servidor: con
-        // la generación caducada se recarga el mix, y con el tope no cambia.
+        // la generación caducada se recarga el mix, con el tope no cambia, con
+        // la clave reutilizada el servidor repetiría el 409, y un mix que ya
+        // no existe seguiría sin existir.
         final bool canRetry =
             code != PlaylistsErrorCode.mixGenerationGone &&
-            code != PlaylistsErrorCode.limitReached;
+            code != PlaylistsErrorCode.limitReached &&
+            code != PlaylistsErrorCode.idempotencyKeyReused &&
+            code != PlaylistsErrorCode.notFound;
         if (code == PlaylistsErrorCode.mixGenerationGone && mounted) {
           reloadMix();
         }
@@ -725,8 +735,10 @@ class _SaveMixAsPlaylistButtonState
             ToastAction(
               label: AppStrings.mixSaveRetry,
               onPressed: () {
-                if (mounted) {
-                  unawaited(_save(idempotencyKey));
+                // Otra pulsación puede estar en vuelo: no se acepta una
+                // segunda petición (m23c §6).
+                if (mounted && _status != _SaveStatus.saving) {
+                  unawaited(_save(idempotencyKey, generation));
                 }
               },
             ),

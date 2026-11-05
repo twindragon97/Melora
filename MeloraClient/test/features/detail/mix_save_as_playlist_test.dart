@@ -70,6 +70,7 @@ class _Session extends SessionController {
 /// respuesta para ver el botón esperando.
 class _SavingRepository extends FakePlaylistsRepository {
   final List<String> keys = <String>[];
+  final List<int> generations = <int>[];
   final List<PlaylistsResult<PlaylistSummary>> script =
       <PlaylistsResult<PlaylistSummary>>[];
   Completer<void>? gate;
@@ -83,6 +84,7 @@ class _SavingRepository extends FakePlaylistsRepository {
     required String idempotencyKey,
   }) async {
     keys.add(idempotencyKey);
+    generations.add(generation);
     await gate?.future;
     if (script.isNotEmpty) {
       return script.removeAt(0);
@@ -92,6 +94,9 @@ class _SavingRepository extends FakePlaylistsRepository {
     );
   }
 }
+
+/// Generación que sirve el mix; una prueba la cambia para simular una recarga.
+int? _servedGeneration = 7;
 
 MixDetail _detail({int? generation}) => MixDetail(
   summary: MixSummary.tryParse(<String, dynamic>{
@@ -116,6 +121,7 @@ Future<({ProviderContainer container, _SavingRepository repository})> _pump(
       ? const Size(1440, 4000)
       : const Size(412, 4000);
   addTearDown(tester.view.reset);
+  _servedGeneration = generation;
   final _SavingRepository repository = _SavingRepository();
   int issued = 0;
   final ProviderContainer container = ProviderContainer(
@@ -128,7 +134,7 @@ Future<({ProviderContainer container, _SavingRepository repository})> _pump(
       toastSchedulerProvider.overrideWithValue((_, _) {}),
       mixDetailProvider(
         _mixId,
-      ).overrideWith((Ref ref) async => _detail(generation: generation)),
+      ).overrideWith((Ref ref) async => _detail(generation: _servedGeneration)),
     ],
   );
   addTearDown(container.dispose);
@@ -227,6 +233,29 @@ void main() {
     expect(
       (result as PlaylistsFailure<PlaylistSummary>).code,
       PlaylistsErrorCode.mixGenerationGone,
+    );
+  });
+
+  test('409 conflict.idempotency_key_reused tiene código propio', () async {
+    final Dio dio =
+        Dio(BaseOptions(validateStatus: (int? s) => s != null && s < 300))
+          ..httpClientAdapter = _CapturingAdapter(
+            status: 409,
+            body: <String, Object?>{'code': 'conflict.idempotency_key_reused'},
+          );
+
+    final PlaylistsResult<PlaylistSummary> result =
+        await DioPlaylistsRepository(dio).saveMixAsPlaylist(
+          baseUrl: 'http://melora.test',
+          mixId: _mixId,
+          generation: 7,
+          localDate: '2026-11-05',
+          idempotencyKey: 'k',
+        );
+
+    expect(
+      (result as PlaylistsFailure<PlaylistSummary>).code,
+      PlaylistsErrorCode.idempotencyKeyReused,
     );
   });
 
@@ -365,6 +394,94 @@ void main() {
         expect(toast.message, AppStrings.mixSaveGenerationGone);
         expect(toast.actions, isEmpty);
         expect(find.byIcon(Icons.error_outline_rounded), findsOneWidget);
+      });
+
+      testWidgets('el Retry repite la generación original aunque el mix cambie', (
+        WidgetTester tester,
+      ) async {
+        final harness = await _pump(tester, shell);
+        harness.repository.script.add(
+          const PlaylistsFailure<PlaylistSummary>(PlaylistsErrorCode.network),
+        );
+        await tester.tap(_saveButton(shell));
+        await _settle(tester);
+        final ToastState failed = harness.container.read(
+          toastControllerProvider,
+        );
+
+        _servedGeneration = 8;
+        harness.container.invalidate(mixDetailProvider(_mixId));
+        for (int i = 0; i < 5; i++) {
+          await tester.pump(const Duration(milliseconds: 50));
+        }
+        failed.actions.single.onPressed();
+        await _settle(tester);
+
+        expect(harness.repository.keys, <String>['key-1', 'key-1']);
+        expect(harness.repository.generations, <int>[7, 7]);
+      });
+
+      testWidgets('clave reutilizada: aviso honesto y sin «Retry»', (
+        WidgetTester tester,
+      ) async {
+        final harness = await _pump(tester, shell);
+        harness.repository.script.add(
+          const PlaylistsFailure<PlaylistSummary>(
+            PlaylistsErrorCode.idempotencyKeyReused,
+          ),
+        );
+
+        await tester.tap(_saveButton(shell));
+        await _settle(tester);
+
+        final ToastState toast = harness.container.read(
+          toastControllerProvider,
+        );
+        expect(toast.message, AppStrings.mixSaveUnconfirmed);
+        expect(toast.actions, isEmpty);
+      });
+
+      testWidgets('notFound: sin «Retry»', (WidgetTester tester) async {
+        final harness = await _pump(tester, shell);
+        harness.repository.script.add(
+          const PlaylistsFailure<PlaylistSummary>(PlaylistsErrorCode.notFound),
+        );
+
+        await tester.tap(_saveButton(shell));
+        await _settle(tester);
+
+        final ToastState toast = harness.container.read(
+          toastControllerProvider,
+        );
+        expect(toast.message, AppStrings.mixSaveFailed);
+        expect(toast.actions, isEmpty);
+      });
+
+      testWidgets('el Retry con otra petición en vuelo no envía una segunda', (
+        WidgetTester tester,
+      ) async {
+        final harness = await _pump(tester, shell);
+        harness.repository.script.add(
+          const PlaylistsFailure<PlaylistSummary>(PlaylistsErrorCode.network),
+        );
+        await tester.tap(_saveButton(shell));
+        await _settle(tester);
+        final ToastState failed = harness.container.read(
+          toastControllerProvider,
+        );
+
+        final Completer<void> gate = Completer<void>();
+        harness.repository.gate = gate;
+        await tester.tap(_saveButton(shell));
+        await tester.pump();
+        expect(harness.repository.keys, <String>['key-1', 'key-2']);
+
+        failed.actions.single.onPressed();
+        await tester.pump();
+
+        expect(harness.repository.keys, <String>['key-1', 'key-2']);
+        gate.complete();
+        await _settle(tester);
       });
     });
   }
