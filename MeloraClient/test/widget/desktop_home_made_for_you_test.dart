@@ -339,6 +339,39 @@ void main() {
 
     expect(find.text(AppStrings.homeWarmingTitle), findsNothing);
   });
+
+  testWidgets('solo radios onDemand y Last.fm vinculado: sale «calentando» '
+      '(R-c11)', (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(1400, 4000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final List<MixSummary> mixes = _parse(<Map<String, dynamic>>[
+      <String, dynamic>{
+        ..._json(id: 'r', kind: 'radio'),
+        'origin': 'on_demand',
+      },
+    ]);
+    await tester.pumpWidget(
+      ProviderScope(
+        retry: (_, _) => null,
+        overrides: [
+          platformOverrideProvider.overrideWithValue(MeloraShell.desktop),
+          playbackSchedulerProvider.overrideWithValue((_, _) {}),
+          lastFmControllerProvider.overrideWith(_LinkedLastFm.new),
+          mixesProvider.overrideWith((Ref ref) async => mixes),
+        ],
+        child: MaterialApp(
+          theme: MeloraTheme.desktop(),
+          home: const DesktopHomeScreen(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(mixes, isNotEmpty);
+    expect(find.text(AppStrings.homeWarmingTitle), findsOneWidget);
+    expect(find.byType(MixCard), findsNothing);
+  });
 }
 
 class _LinkedLastFm extends LastFmController {

@@ -9,7 +9,9 @@ import 'package:melora_client/app/theme/melora_shell.dart';
 import 'package:melora_client/app/theme/melora_theme.dart';
 import 'package:melora_client/data/api/mixes_repository.dart';
 import 'package:melora_client/data/system_browser.dart';
+import 'package:melora_client/domain/lastfm.dart';
 import 'package:melora_client/features/home/home_screen.dart';
+import 'package:melora_client/state/lastfm_controller.dart';
 import 'package:melora_client/state/mixes_providers.dart';
 import 'package:melora_client/state/playback_controller.dart';
 import 'package:melora_client/ui/mix_card.dart';
@@ -279,4 +281,45 @@ void main() {
       Duration.zero,
     );
   });
+
+  testWidgets('solo radios onDemand y Last.fm vinculado: sale «calentando» '
+      '(R-c11)', (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(412, 4000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final List<MixSummary> mixes = _parse(<Map<String, dynamic>>[
+      <String, dynamic>{
+        ..._json(id: 'r', kind: 'radio'),
+        'origin': 'on_demand',
+      },
+    ]);
+    await tester.pumpWidget(
+      ProviderScope(
+        retry: (_, _) => null,
+        overrides: [
+          platformOverrideProvider.overrideWithValue(MeloraShell.mobile),
+          playbackSchedulerProvider.overrideWithValue((_, _) {}),
+          lastFmControllerProvider.overrideWith(_LinkedLastFm.new),
+          mixesProvider.overrideWith((Ref ref) async => mixes),
+        ],
+        child: MaterialApp(
+          theme: MeloraTheme.mobile(),
+          home: const HomeScreen(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(mixes, isNotEmpty);
+    expect(find.text(AppStrings.homeWarmingTitle), findsOneWidget);
+    expect(find.byType(MixCard), findsNothing);
+  });
+}
+
+class _LinkedLastFm extends LastFmController {
+  @override
+  LastFmStatus build() => const LastFmStatus(
+    linkState: LastFmLinkState.linked,
+    readiness: PersonalizationReadiness.insufficient,
+  );
 }

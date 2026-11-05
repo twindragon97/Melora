@@ -122,7 +122,11 @@ class _HomeContent extends ConsumerWidget {
     // Orden del servidor. Un fallo sin datos previos es «sin mixes»: Home
     // sigue con lo demás y `_MadeForYou` lo reintenta al reabrir.
     final AsyncValue<List<MixSummary>> mixesState = ref.watch(mixesProvider);
-    final List<MixSummary> mixes = mixesState.value ?? const <MixSummary>[];
+    // Una sola lista filtrada para la tarjeta y para la región: si decidieran
+    // con listas distintas, solo radios on_demand dejarían Home sin nada.
+    final List<MixSummary> mixes = homeMixes(
+      mixesState.value ?? const <MixSummary>[],
+    );
     // Mientras la primera carga no ha vuelto no se sabe si hay mixes: decir
     // «calentando» sería afirmar algo que aún no se ha medido.
     final bool isLoadingMixes = mixesState.isLoading && !mixesState.hasValue;
@@ -152,7 +156,7 @@ class _HomeContent extends ConsumerWidget {
         ],
       },
       const _RecentlyPlayed(),
-      _MadeForYou(mixes: homeMixes(mixes)),
+      _MadeForYou(mixes: mixes),
       const _QuickPicks(),
       const _BecauseYouPlayed(),
       _YourPlaylists(
