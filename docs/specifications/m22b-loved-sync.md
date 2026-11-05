@@ -137,7 +137,12 @@ ADR-0012:243).
 4. Resuelve por turnos (DM-8) contra el cupo (DM-6). Alta ⇒ DM-5. Media ⇒ `needs_pick` con `resolution_id`. Nada ⇒
    `no_match`. Fallo definitivo ⇒ `failed`.
 5. El usuario elige en «Needs your pick» ⇒ el expediente gana `track_id` ⇒ el siguiente turno aplica el like (DM-5).
-6. Cada cambio de recuentos emite `lastfm.loved_sync.changed`; la tarjeta relee.
+6. Cada cambio de recuentos **o de estado** emite `lastfm.loved_sync.changed`; la tarjeta relee. Los recuentos los
+   avisa el runner; el estado lo cambia además el **worker** al terminar una lectura `loved_incremental` o `loved_full`
+   (con éxito o con error anotado), así que el worker también avisa (E1, 2026-11-05: sin ese aviso, «Sync now» sin
+   novedades dejaba la tarjeta en «Syncing…» aunque el servidor ya derivaba `up_to_date`). Residual aceptado: si
+   Last.fm no responde, «Syncing…» caduca a los 10 min sin evento propio; el cliente lo ve en el siguiente aviso, que
+   llega con el reintento de la lectura (retroceso de §6 de M23a).
 7. Unlike en Melora ⇒ la ruta de siempre envía `unlove` (hay `love_sent`) y el turno marca `removed_locally_at`.
 8. Desvincular ⇒ purga (DM-13).
 

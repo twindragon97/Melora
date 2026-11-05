@@ -479,3 +479,20 @@ filtro S7-e la cubre su unitaria.
 
 2385 ok, 1 omitida, **0 fallos** (72 min). Cubre todo lo posterior a `23d98910`: S9, S10, S7-5, las correcciones
 R103-R112 y las integraciones I2a-I2d, I4 e I-S7c.
+
+### Endurecimiento cerrado (`35ee899a..` B1/B2, 2026-11-05)
+
+A51 (guarda de base de producción), A50 (pick loved ajeno: 404, sin cambios ni aviso), R118 (NOTIFY real del runner),
+R119, R120, R122, R123, B1, B2 y B5, cada uno con su prueba vista en rojo cuando cambia comportamiento. Pendiente de
+re-revisión junto con E1.
+
+### Prueba real en el emulador con la cuenta del owner (2026-11-05)
+
+Servidor reconstruido (0048-0050 en `melora`). Importación de 61 loved: tarjeta «Importing · 36 of 61» y luego
+«Up to date · 61», 4 picks, 8 sin añadir. Liked se relee ~1 s después de cada aviso. Elegir un pick da el like al
+instante y **no** sale `track.love` (cola vacía, sin trazas en el worker). «Sync now»: 202, «Syncing…» y, tras
+reabrir, «Available in 5 min» deshabilitado (el 429 no es alcanzable desde la interfaz; lo cubre la integración).
+
+| # | Sev. | Hallazgo | Decisión |
+|---|---|---|---|
+| E1 | media | Tras «Sync now» sin novedades la tarjeta se queda en «Syncing…» indefinidamente: el servidor ya deriva `up_to_date`, pero el cambio lo hace la lectura del worker y sólo el runner avisa (y sólo con recuentos) | **Arreglar**: el worker avisa al terminar `loved_incremental`/`loved_full` (spec §3 paso 6 enmendado) |
