@@ -15,6 +15,7 @@ from melora.personalization.candidate_memory import Unqueried
 from melora.personalization.generation_state_store import DEMAND_NONE
 from melora.personalization.generation_turn import load_snapshot, prepare_turn
 from melora.personalization.profile import TrackKey
+from melora.personalization.radio_on_demand import effective_demand
 from melora.personalization.turn_queue import wanted_track_durations
 
 
@@ -32,9 +33,10 @@ async def discovery_pool_for(user_id: uuid.UUID, *, state_store, profile_store, 
     pool sólo necesita la fotografía, y las duraciones se calculan después, cuando ya existen estos `top_tracks`.
     """
     state = await state_store.read_state(user_id)
-    if state.demand == DEMAND_NONE:
-        return ()
     _, snapshot = await load_snapshot(user_id, profile_store=profile_store, snapshot_store=snapshot_store)
+    # La demanda efectiva, no la guardada: una radio `on_demand` sin construir la vuelve `filling` (S10).
+    if effective_demand(state.demand, snapshot.progress) == DEMAND_NONE:
+        return ()
     return snapshot.discovery_pool
 
 
@@ -48,8 +50,6 @@ async def wanted_durations_for(
     clock=lambda: datetime.now(UTC),
 ) -> tuple[DurationRequest, ...]:
     state = await state_store.read_state(user_id)
-    if state.demand == DEMAND_NONE:
-        return ()
     # Con demanda y reloj la cola omite los mixes asentados, como la del turno: si no, la precarga gastaría sus
     # peticiones de duración en pistas que el turno nunca resolverá.
     inputs = await prepare_turn(
@@ -60,6 +60,9 @@ async def wanted_durations_for(
         demand=state.demand,
         now=clock(),
     )
+    # `inputs.demand` ya es la efectiva (`prepare_turn`): con `none` guardada y una radio sin construir es `filling`.
+    if inputs.demand == DEMAND_NONE:
+        return ()
     has_current = {key for key, duration in inputs.durations.items() if not isinstance(duration, Unqueried)}
     wanted = wanted_track_durations(inputs.queue, has_current)
     return tuple(

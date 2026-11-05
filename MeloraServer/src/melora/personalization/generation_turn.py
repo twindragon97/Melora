@@ -373,6 +373,9 @@ class GenerationTurnRunner:
             cycle_turns_before=state.cycle_turns,
             tag_fill_requested=state.needs_tag_fill,
             published=published_any,
+            unread_graph_refs=frozenset(
+                radio.ref for radio in snapshot.on_demand_radios if radio.seed.artist_key not in snapshot.radio_graph_known
+            ),
         )
         if end.demand_after == DEMAND_NONE and end.keep_daily_slots:
             await self._publisher.remove_surplus_daily(guard, end.keep_daily_slots)

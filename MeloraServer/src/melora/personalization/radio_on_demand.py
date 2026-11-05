@@ -5,7 +5,8 @@ cuándo se publica y cuándo se da por perdida.
 
 - Publica a `RADIO_ON_DEMAND_MIN_PUBLISH` (5) pistas y sigue llenando hasta `RADIO_ON_DEMAND_TARGET` (50).
 - La radio empieza por la pista de entrada (posición 1), que ya está en catálogo y no gasta resolución.
-- Sin grafo tras `RADIO_ON_DEMAND_GIVE_UP_TURNS` turnos, la fila se queda con 0 ítems e `is_filling = false`.
+- Sin grafo tras `RADIO_ON_DEMAND_GIVE_UP_TURNS` turnos contados desde que el grafo de la semilla es conocido
+  (`decide_turn_end`, `unread_graph_refs`), la fila se queda con 0 ítems e `is_filling = false`.
 """
 
 from __future__ import annotations

@@ -12,7 +12,12 @@ from melora.personalization import duration_demand
 from melora.personalization.batch_plan import DAILY, PlannedMix
 from melora.personalization.candidate_memory import Seconds, Unqueried
 from melora.personalization.duration_demand import DurationRequest, wanted_durations_for
-from melora.personalization.generation_state_store import DEMAND_INITIAL, DEMAND_NONE, GenerationState
+from melora.personalization.generation_state_store import (
+    DEMAND_FILLING,
+    DEMAND_INITIAL,
+    DEMAND_NONE,
+    GenerationState,
+)
 from melora.personalization.turn_queue import DURATION_PREFETCH, MixProgress, candidate_queue
 
 USER = uuid.uuid4()
@@ -27,7 +32,15 @@ class FakeState:
         return GenerationState(self.demand, 0, False)
 
 
-def install(monkeypatch: pytest.MonkeyPatch, *, count: int, durations: dict, unnamed: set | None = None):
+def install(
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    count: int,
+    durations: dict,
+    unnamed: set | None = None,
+    effective: str | None = None,
+):
+    """`effective` es la demanda que devuelve `prepare_turn` (la efectiva); sin ella, la que recibe."""
     calls = []
     keys = [("a", f"t{n}") for n in range(count)]
     names = {key: ("Artist A", key[1].upper()) for key in keys if key not in (unnamed or set())}
@@ -38,6 +51,7 @@ def install(monkeypatch: pytest.MonkeyPatch, *, count: int, durations: dict, unn
             queue=tuple((REF, key) for key in keys),
             durations={key: durations.get(key, Unqueried()) for key in keys},
             names=names,
+            demand=effective or kwargs["demand"],
         )
 
     monkeypatch.setattr(duration_demand, "prepare_turn", fake_prepare)
@@ -50,10 +64,17 @@ async def ask(demand: str):
     )
 
 
-async def test_without_demand_returns_nothing_and_reads_nothing(monkeypatch) -> None:
-    _, calls = install(monkeypatch, count=5, durations={})
+async def test_without_demand_saved_or_effective_returns_nothing(monkeypatch) -> None:
+    install(monkeypatch, count=5, durations={})
     assert await ask(DEMAND_NONE) == ()
-    assert calls == []
+
+
+async def test_saved_none_but_effective_filling_requests_durations(monkeypatch) -> None:
+    """S11b: una radio sin construir hace `filling` la demanda efectiva aunque la guardada sea `none`."""
+    keys, calls = install(monkeypatch, count=3, durations={}, effective=DEMAND_FILLING)
+    result = await ask(DEMAND_NONE)
+    assert [request.key for request in result] == keys
+    assert calls == [USER]
 
 
 async def test_with_demand_first_twenty_without_duration(monkeypatch) -> None:
@@ -83,6 +104,7 @@ async def test_prefetch_skips_keys_of_settled_mix(monkeypatch) -> None:
     async def real_queue_prepare(user_id, *, demand=None, now=None, **kwargs):
         queue = candidate_queue(planned, progress, set(), demand=demand, now=now)
         return SimpleNamespace(
+            demand=demand,
             queue=queue,
             durations={settled_key: Unqueried(), open_key: Unqueried()},
             names={settled_key: ("A", "S"), open_key: ("A", "O")},
@@ -96,30 +118,40 @@ async def test_prefetch_skips_keys_of_settled_mix(monkeypatch) -> None:
     assert [request.key for request in result] == [open_key]
 
 
-async def test_pool_without_demand_returns_nothing_and_loads_nothing() -> None:
-    class Boom:
-        async def read_use_listening_history(self, user_id):
-            raise AssertionError("no debía leerse")
+class _Profiles:
+    async def read_use_listening_history(self, user_id):
+        return True
 
+    async def load_profile(self, user_id):
+        return "profile"
+
+
+class _Snapshots:
+    def __init__(self, progress: dict | None = None) -> None:
+        self._progress = progress or {}
+
+    async def load(self, user_id, profile, *, use_listening_history):
+        return SimpleNamespace(discovery_pool=(("p1", "P1"),), progress=self._progress)
+
+
+async def test_pool_without_demand_returns_nothing() -> None:
     result = await duration_demand.discovery_pool_for(
-        USER, state_store=FakeState(DEMAND_NONE), profile_store=Boom(), snapshot_store=None
+        USER, state_store=FakeState(DEMAND_NONE), profile_store=_Profiles(), snapshot_store=_Snapshots()
     )
     assert result == ()
 
 
 async def test_pool_with_demand_returns_snapshot_pool() -> None:
-    class Profiles:
-        async def read_use_listening_history(self, user_id):
-            return True
-
-        async def load_profile(self, user_id):
-            return "profile"
-
-    class Snapshots:
-        async def load(self, user_id, profile, *, use_listening_history):
-            return SimpleNamespace(discovery_pool=(("p1", "P1"),))
-
     result = await duration_demand.discovery_pool_for(
-        USER, state_store=FakeState(DEMAND_INITIAL), profile_store=Profiles(), snapshot_store=Snapshots()
+        USER, state_store=FakeState(DEMAND_INITIAL), profile_store=_Profiles(), snapshot_store=_Snapshots()
+    )
+    assert result == (("p1", "P1"),)
+
+
+async def test_pool_saved_none_but_unbuilt_radio_returns_snapshot_pool() -> None:
+    """S11b: con una radio `on_demand` sin construir la demanda efectiva es `filling` y el pool se pide."""
+    unbuilt = {("radio", 1, "on_demand", "queen"): MixProgress(published=False, filled=0)}
+    result = await duration_demand.discovery_pool_for(
+        USER, state_store=FakeState(DEMAND_NONE), profile_store=_Profiles(), snapshot_store=_Snapshots(unbuilt)
     )
     assert result == (("p1", "P1"),)

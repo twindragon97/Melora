@@ -91,13 +91,22 @@ def test_sin_grafo_la_radio_sin_pistas_se_cierra_y_la_publicada_no() -> None:
     assert radios_to_close(planned, enough, progress) == ()
 
 
-def _end(*, cycle_turns_before: int, candidates=(), tracks=()):
+def _end(*, cycle_turns_before: int, candidates=(), tracks=(), unread=()):
     planned = [PlannedMix(RADIO, candidates)]
     return decide_turn_end(
         planned, {RADIO: tuple(tracks)}, {RADIO: UNBUILT}, {}, set(candidates), "filling", NOW,
         resolved_this_turn=0, stop=None, cycle_turns_before=cycle_turns_before, tag_fill_requested=False,
-        published=False,
+        published=False, unread_graph_refs=unread,
     )
+
+
+def test_la_radio_no_se_cierra_sin_grafo_antes_de_leerse_el_grafo_de_su_semilla() -> None:
+    unread = _end(cycle_turns_before=3, unread={RADIO})
+    assert unread.demand_after == "filling"
+    assert unread.counts_toward_cycle is False
+    known = _end(cycle_turns_before=3)
+    assert known.demand_after == "none"
+    assert known.counts_toward_cycle is True
 
 
 def test_la_demanda_sigue_viva_mientras_la_radio_espera_y_acaba_a_los_cuatro_turnos() -> None:

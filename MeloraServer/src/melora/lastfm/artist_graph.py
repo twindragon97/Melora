@@ -128,6 +128,29 @@ def pool_top_tracks_work(
     return work
 
 
+def due_graph_work(
+    wanted: Sequence[GraphWork],
+    cached: Mapping[str, CachedArtist],
+    deferred: Mapping[tuple[str, str], datetime],
+    now: datetime,
+) -> list[GraphWork]:
+    """Del trabajo pedido, lo que falta o venció en la caché y no está aplazado, en el mismo orden."""
+    due: list[GraphWork] = []
+    for work in wanted:
+        known = cached.get(work.seed.artist_key)
+        due_at = known.next_due_at(work.kind) if known else None
+        if due_at is not None and due_at > now:
+            continue
+        retry_at = deferred.get((work.seed.artist_key, work.kind))
+        if retry_at is not None and retry_at > now:
+            continue
+        seed = work.seed
+        if known is not None and known.has_valid_name():
+            seed = GraphSeed(seed.artist_key, known.artist_name)
+        due.append(GraphWork(seed, work.kind))
+    return due
+
+
 def graph_request(work: GraphWork) -> tuple[str, dict[str, str]]:
     """`autocorrect=1` sólo en `artist.*` (DM-19); el nombre es el del perfil, sin reescribir."""
     params = {"artist": work.seed.artist_name, "autocorrect": "1"}

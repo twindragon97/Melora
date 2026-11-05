@@ -58,6 +58,10 @@ _SELECT_POOL_NAMES = text(
     "SELECT DISTINCT ON (similar_key) similar_key, similar_name FROM lastfm_similar_artist "
     "WHERE similar_key = ANY(CAST(:keys AS text[])) ORDER BY similar_key, match DESC, artist_key"
 )
+_SELECT_GRAPH_KNOWN = text(
+    "SELECT artist_key FROM lastfm_artist_cache WHERE artist_key = ANY(CAST(:keys AS text[])) "
+    "AND similar_status IS NOT NULL AND top_tracks_status IS NOT NULL"
+)
 _SELECT_TOP_TRACKS = text(
     "SELECT artist_key, title_key, title, rank FROM lastfm_artist_top_track "
     "WHERE artist_key = ANY(CAST(:keys AS text[])) ORDER BY artist_key, rank, title_key"
@@ -141,6 +145,11 @@ class GenerationSnapshot:
     previous_radio_seed: str | None = None
     #: Radios `on_demand` del usuario (m23c §4.5): la tanda las compone aunque su artista no sea semilla del perfil.
     on_demand_radios: tuple[OnDemandRadio, ...] = ()
+    #: Semillas de las radios `on_demand` cuyo grafo (`similar` y `top_tracks`) ya se leyó de Last.fm, con datos o sin
+    #: ellos: mientras falte, la radio no se da por «sin grafo» (m23c §4.5).
+    radio_graph_known: frozenset[str] = frozenset()
+    #: Nombre con el que Last.fm listó a los similares de las semillas de radio, para pedir sus `top_tracks`.
+    radio_similar_names: dict[str, str] = field(default_factory=dict)
 
 
 class PostgresGenerationSnapshotStore:
@@ -174,6 +183,9 @@ class PostgresGenerationSnapshotStore:
             pool_keys = [artist.artist_key for artist in pool]
             top_tracks = await _read_top_tracks(connection, sorted({*seed_keys, *pool_keys, *radio_material_keys}))
             pool_names = await _read_pool_names(connection, pool_keys)
+            radio_similar_keys = sorted({key for radio_key in radio_keys for key in similar.get(radio_key, {})})
+            radio_similar_names = await _read_pool_names(connection, radio_similar_keys)
+            radio_graph_known = await _read_graph_known(connection, radio_keys)
 
             artist_names = await _read_artist_names(connection, sorted(top_tracks))
             signal_names = await _read_signal_names(connection, user_id)
@@ -209,7 +221,16 @@ class PostgresGenerationSnapshotStore:
             held_radio_seed=held_radio_seed,
             previous_radio_seed=previous_radio_seed,
             on_demand_radios=on_demand,
+            radio_graph_known=radio_graph_known,
+            radio_similar_names=radio_similar_names,
         )
+
+
+async def _read_graph_known(connection: AsyncConnection, artist_keys: list[str]) -> frozenset[str]:
+    if not artist_keys:
+        return frozenset()
+    rows = await connection.execute(_SELECT_GRAPH_KNOWN, {"keys": artist_keys})
+    return frozenset(row.artist_key for row in rows)
 
 
 async def _read_on_demand_radios(

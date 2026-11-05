@@ -57,6 +57,7 @@ from melora.lastfm.tag_cache_store import PostgresTagCacheStore
 from melora.lastfm.track_duration_store import PostgresTrackDurationStore
 from melora.personalization.candidate_memory_store import PostgresCandidateMemoryStore
 from melora.personalization.duration_demand import discovery_pool_for, wanted_durations_for
+from melora.personalization.radio_graph_demand import radio_graph_for
 from melora.personalization.tag_demand import wanted_tags_for
 from melora.personalization.generation_snapshot_store import PostgresGenerationSnapshotStore
 from melora.personalization.generation_state_store import PostgresGenerationStateStore
@@ -312,6 +313,12 @@ def _lastfm_poll_loops(
         ),
         tag_store=tag_store,
         quota=cache_usage,
+        radio_demand=functools.partial(
+            radio_graph_for,
+            state_store=PostgresGenerationStateStore(engine),
+            profile_store=PostgresProfileStore(engine),
+            snapshot_store=PostgresGenerationSnapshotStore(engine),
+        ),
     )
     return [
         run_link_poll_loop(stop_event, run_turn=poller.run_turn),

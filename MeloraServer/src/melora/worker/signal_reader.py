@@ -37,6 +37,7 @@ from melora.lastfm.artist_graph import (
     GraphSeed,
     GraphWork,
     autocorrect_moved,
+    due_graph_work,
     graph_request,
     is_unknown_artist,
     next_due_for,
@@ -204,12 +205,14 @@ class SignalReader:
         tag_store: TagStorePort | None = None,
         quota: QuotaPort | None = None,
         on_loved_read: Callable[[UUID], Awaitable[None]] | None = None,
+        radio_demand: Callable[[UUID], Awaitable[Sequence[GraphWork]]] | None = None,
     ) -> None:
         if (duration_demand is None) != (duration_store is None):
             raise ValueError("duration_demand y duration_store van juntos")
         if (tag_demand is None) != (tag_store is None):
             raise ValueError("tag_demand y tag_store van juntos")
         self._quota = quota
+        self._radio_demand = radio_demand
         self._on_loved_read = on_loved_read
         # D-64: se consulta una vez por turno; con la cuota agotada ese turno no pide ni guarda de la categoría.
         self._graph_frozen = False
@@ -262,6 +265,7 @@ class SignalReader:
         calls = 0
         pending_durations: list[DurationRequest] | None = None  # una vez por turno, no por llamada
         pending_pool: list[GraphWork] | None = None
+        pending_radio: list[GraphWork] | None = None
         pending_tags: list[tuple[str, str]] | None = None
         # Con `top_tracks` o etiquetas recién pedidos puede haber ya duraciones que pedir: sin reposo.
         pool_had_work = False
@@ -273,7 +277,15 @@ class SignalReader:
                 # Las señales del usuario van primero, luego el grafo de las semillas, los `top_tracks` del pool de
                 # Discovery, las etiquetas del relleno y al final las duraciones de los mixes (§3, §7.1): las de
                 # Discovery necesitan esas pistas y las filas de las etiquetas aportan duraciones (DM-64).
-                work = await self._next_graph_work(turn)
+                # La semilla de una radio `on_demand` en llenado va antes que las del perfil (m23c §4.5). Tras leer
+                # su `similar` se vuelve a pedir la demanda: sólo entonces se conocen los similares.
+                if pending_radio is None:
+                    pending_radio = await self._pending_radio_work(turn)
+                work = pending_radio.pop(0) if pending_radio else None
+                if work is not None and work.kind == SIMILAR:
+                    pending_radio = None
+                if work is None:
+                    work = await self._next_graph_work(turn)
                 if work is None:
                     if pending_pool is None:
                         pending_pool = await self._pending_pool_work(turn)
@@ -415,6 +427,19 @@ class SignalReader:
         seeds = await self._graph.seeds(turn.guard.user_id)
         cached = await self._graph.cached([seed.artist_key for seed in seeds])
         return pick_graph_work(seeds, cached, self._graph_deferred, now)
+
+    async def _pending_radio_work(self, turn: SignalTurn) -> list[GraphWork]:
+        """`similar` y `top_tracks` de las radios `on_demand` en llenado que faltan o vencieron; sin radio, ninguno."""
+        if self._graph is None or self._radio_demand is None or self._graph_frozen:
+            return []
+        user_id = turn.guard.user_id
+        wanted = await self._radio_demand(user_id)
+        now = self._clock()
+        cached = await self._graph.cached([work.seed.artist_key for work in wanted])
+        work = due_graph_work(wanted, cached, self._graph_deferred, now)
+        if work:
+            self._duration_idle.pop(user_id, None)
+        return work
 
     async def _pending_pool_work(self, turn: SignalTurn) -> list[GraphWork]:
         """`top_tracks` del pool de Discovery que faltan o vencieron; sin demanda de mixes, ninguno."""

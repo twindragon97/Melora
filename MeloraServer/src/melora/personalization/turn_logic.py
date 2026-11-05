@@ -250,8 +250,13 @@ def decide_turn_end(
     cycle_turns_before: int,
     tag_fill_requested: bool,
     published: bool,
+    unread_graph_refs: Collection[MixRef] = frozenset(),
 ) -> TurnEnd:
     """Resultado del turno, si cuenta para el ciclo y qué demanda queda.
+
+    `unread_graph_refs` son las radios `on_demand` cuya semilla aún no tiene leído su grafo en Last.fm (S11b). Un turno
+    sin resolver nada con alguna de ellas pendiente espera, como DM-63: no cuenta para el ciclo, así que el cierre «sin
+    grafo» sólo corre desde que el grafo es conocido, vacío o no.
 
     `decided` es todo lo decidido (R0, R2, resuelto o rechazado en el turno, duración nula). `cycle_turns_before`
     son los turnos del ciclo sin éste; el turno suma uno salvo DM-63 (propio: se compara `>= 6` ya con él).
@@ -265,7 +270,9 @@ def decide_turn_end(
     `awaiting_duration` > `no_candidates`. Con DM-63 exacto, `counts_toward_cycle` es falso si y sólo si en el
     turno no se resolvió nada y todo lo que queda sin decidir es `Unqueried`, aunque otra vía haya publicado.
     """
-    awaiting = _is_awaiting_duration(planned, tracks_by_mix, durations, decided, resolved_this_turn, progress, demand, now)
+    awaiting = _is_awaiting_duration(
+        planned, tracks_by_mix, durations, decided, resolved_this_turn, progress, demand, now
+    ) or (resolved_this_turn == 0 and any(mix.ref in unread_graph_refs for mix in planned))
     cycle_after = cycle_turns_before + (0 if awaiting else 1)
     regenerating_expired = demand == DEMAND_REGENERATION and cycle_after >= REGEN_FILL_MAX_TURNS
 
