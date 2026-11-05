@@ -4699,6 +4699,12 @@ Tras M29 el owner elige **M23**. Inventario y preguntas en `docs/discovery/m23-m
 13. **Medir Last.fm antes de diseñar:** sí, con un script que ejecuta el owner, como en M22. Hecho:
     `docs/research/lastfm-official/mediciones-m23.md`.
 
+### D-324 · M23c: «Go to radio» en el menú «…» de artista y álbum (2026-11-05, decidida)
+
+R-c3 de la revisión: C7 lo había puesto como botón visible porque esas cabeceras no tenían menú. El owner elige, con la
+recomendada, un menú «…» en la cabecera de artista y álbum, como Spotify, con «Go to radio» dentro. El menú no está en el
+HTML; se acepta como ampliación y deja sitio a más acciones.
+
 ### D-323 · M23c: diseño aprobado y Q-1..Q-4 (2026-11-05, decidida)
 
 El owner aprueba `docs/specifications/m23c-mixes.md` y ADR-0038, que pasa a Accepted. Todo con la opción recomendada:
