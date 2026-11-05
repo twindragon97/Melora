@@ -84,7 +84,7 @@ _MARK_INITIAL_COMPLETED = text(
     "AND seeded.title_key = signal.title_key))"
 )
 # Elegir en «Needs your pick» cierra el expediente con `track_id`; aquí el ítem lo recoge y queda `resolved` para que el
-# escritor del like actúe en el siguiente turno. `resolution_id` se conserva como procedencia. El filtro por
+# escritor del like actúe en ese mismo turno. `resolution_id` se conserva como procedencia. El filtro por
 # `requested_by_user_id` es defensa de aislamiento: `match_resolution` no tiene otro dueño.
 _SETTLE_RESOLVED_PICKS = text(
     "UPDATE lastfm_loved_item item SET resolution_state = 'resolved', track_id = resolution.track_id, "

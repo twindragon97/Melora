@@ -7,6 +7,10 @@ Cada escenario es una llamada a `run_phase_b`.
 
 A14 (`resolve_queued(cap=0)` sin `system_actor` no materializa) ya lo cubre
 `test_loved_system_materialize.py::test_sin_modo_sistema_el_tope_cero_impide_el_alta`; no se repite aqui.
+
+Que el sello de demanda caduca (R122) se prueba a nivel de store en `test_ytm_budget_classes.py`
+(`test_mix_spends_the_sub_bucket_once_the_bulk_stamp_has_expired` y
+`test_mix_is_granted_once_the_incremental_stamp_has_expired`); tampoco se repite aqui.
 """
 
 from __future__ import annotations
@@ -43,7 +47,8 @@ ARTIST_KEY = "artist"
 _RESTORE_BUDGET = (
     "UPDATE ytm_background_budget SET tokens = 15, loved_tokens = 5, breaker_open_until = NULL, "
     "rate_limited_streak = 0, refilled_at = now() - interval '1 minute', "
-    "loved_refilled_at = now() - interval '1 minute' WHERE id = 1"
+    "loved_refilled_at = now() - interval '1 minute', "
+    "loved_incremental_demand_until = NULL, loved_bulk_demand_until = NULL WHERE id = 1"
 )
 # Sin fichas en ninguno de los dos cubos y con el espaciado ya cumplido: la reserva se deniega por cupo.
 _EXHAUST_BUDGET = (

@@ -224,6 +224,7 @@ async def test_un_turno_atiende_a_dos_usuarios_y_cada_uno_solo_ve_lo_suyo(h: Har
     assert result.lock_skipped is False
     assert result.errors == 0
     assert result.users >= 2
+    # Exacto sólo si ningún otro usuario deja señales loved sin sembrar en la base de pruebas.
     assert result.seeded == 2
     assert result.likes_imported == 2
     assert {row["title_key"] for row in await h.items(user_a)} == {"a-resolved", "a-fresh"}
