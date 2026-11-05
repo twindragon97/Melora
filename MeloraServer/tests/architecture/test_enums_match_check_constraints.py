@@ -66,6 +66,7 @@ from melora.media.artwork_models import ArtworkKind, ArtworkPersistence, Artwork
 from melora.identity.lastfm_models import LastFmLinkStatus, LastFmPendingOutcome
 from melora.library.models import PlaylistImportFailure, PlaylistImportState
 from melora.playback.models import ListenContextKind
+from melora.personalization.mix_models import MixKind, MixOrigin, MixSeedKind, RadioEntryKind
 from melora.matching.models import (
     Band,
     DiscardReason,
@@ -121,6 +122,11 @@ _PINNED = (
     # M21 S3. Vincular Last.fm (`0044`).
     (LastFmLinkStatus, "_LASTFM_LINK_STATUSES"),
     (LastFmPendingOutcome, "_LASTFM_PENDING_OUTCOMES"),
+    # M23c S1. Mixes de artista, género y radio (`0051`).
+    (MixKind, "_MIX_KINDS"),
+    (MixSeedKind, "_MIX_SEED_KINDS"),
+    (MixOrigin, "_MIX_ORIGINS"),
+    (RadioEntryKind, "_RADIO_ENTRY_KINDS"),
 )
 
 
@@ -219,6 +225,21 @@ def test_listen_context_kinds_es_tupla_literal_con_los_ocho_contextos() -> None:
         "external_album",
         "other",
     )
+
+
+def test_tuplas_de_mixes_son_literales_con_los_valores_de_m23c() -> None:
+    """M23c S1 (`0051`, m23c-mixes §2.1): `_MIX_KINDS` se redefine con los seis tipos."""
+    assert _literal_tuple("_MIX_KINDS") == (
+        "daily",
+        "discovery",
+        "deep_cuts",
+        "artist",
+        "genre",
+        "radio",
+    )
+    assert _literal_tuple("_MIX_SEED_KINDS") == ("artist", "tag")
+    assert _literal_tuple("_MIX_ORIGINS") == ("system", "on_demand")
+    assert _literal_tuple("_RADIO_ENTRY_KINDS") == ("track", "album", "artist")
 
 
 def test_tuplas_de_descarga_masiva_son_literales_con_los_valores_de_m14() -> None:
