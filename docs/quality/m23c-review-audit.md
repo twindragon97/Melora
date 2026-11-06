@@ -173,3 +173,17 @@ El permiso es el justo: solo `UPDATE (is_filling)`, con el downgrade simétrico.
 |---|---|---|---|
 | A-sF1 | baja | No hay tope de reaperturas. Lo acotan la cadencia del worker, los 4 turnos y el rate limit de 10/min | Mejoras §47 |
 | A-sF2 | info | `mix` no tiene RLS: el aislamiento depende del filtro por `user_id` en SQL, como desde antes de 0054 | Anotado |
+
+## Emulador (2026-11-06, `melora` en 0054, api+worker reconstruidos con HEAD `a1cf825c`)
+
+Con permiso del owner: turno forzado para `joel` (demanda `initial`) y «Go to radio» contra su Last.fm real.
+
+| Escenario | Resultado |
+|---|---|
+| Home: filas Artist mixes y Genre mixes | **OK**. «Powerwolf Mix» y «Power Metal Mix», con mosaico y artistas. Se llenan por turnos (13 → 18 pistas en unos minutos). La radio a demanda no sale en Home, como se diseñó |
+| «Go to radio» desde el menú de una pista | **OK**. Abre al momento «Majestica Radio» con «Building your radio…»; el worker la llenó en unos 3 min (21 pistas) y al volver a pedirla abre la misma, con 30 pistas y la pista semilla primero |
+| «Save as playlist» | **OK**. «Powerwolf Mix · Nov 6» con 13 pistas, aviso «Saved to Your Library · Open», y en la playlist «Saved from Powerwolf Mix». Dos toques seguidos crean dos copias (D-322.5) |
+| Menú «…» de artista y álbum (D-324) | **FALLO (E1/E2)**. No aparece en ningún álbum ni artista reales: el servidor da ref `ytm:` a todo álbum con `browse_id` aunque tenga `album_id`, y el cliente oculta el menú con ref `ytm:`. Los artistas seguidos abren su página viva, que no trae el id de catálogo. Arreglo en curso |
+| Tope diario | No se prueba contra Last.fm real: lo cubren las integraciones `test_d3251_*` de `test_radio_request_route.py` |
+
+Observación para el owner: el ✓ de «Save» se queda puesto aunque el mix siga creciendo; la copia guardada tiene las pistas del momento del toque.
