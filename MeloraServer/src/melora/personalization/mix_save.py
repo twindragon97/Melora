@@ -39,8 +39,6 @@ from melora.personalization.mix_publisher_store import default_title
 # Mes en inglés y abreviado, fijo: `strftime` depende del locale del proceso y D-322.6 lo pide en inglés.
 _MONTHS: Final = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 _NAME_SEPARATOR: Final = " · "
-#: Generaciones que conserva el publicador (`current - 2 .. current`, generation §5).
-_GENERATIONS_KEPT: Final = 3
 
 
 class MixSaveStatus(Enum):
