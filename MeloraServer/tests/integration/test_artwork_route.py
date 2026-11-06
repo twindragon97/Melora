@@ -22,6 +22,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from melora.identity.permissions import Role
 from melora.identity.user_provisioning import NewUser, create_user
+from tests.support.subject_digest import TEST_KEYRING
 from melora.interfaces.http import app as app_module
 from melora.interfaces.http.app import create_app
 from melora.interfaces.http.refresh_session_rate_limit import RefreshSessionRateLimiter
@@ -197,6 +198,7 @@ async def _new_username(settings: Settings) -> str:
         NewUser(
             username=name, email=f"{name}@example.test", password=_PASSWORD, role=Role.LISTENER
         ),
+        TEST_KEYRING,
     )
     return name
 

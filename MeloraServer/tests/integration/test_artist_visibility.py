@@ -23,6 +23,7 @@ from melora.identity.permissions import Role
 from melora.identity.user_provisioning import NewUser, create_user
 from melora.interfaces.http.app import create_app
 from melora.platform.config import Settings
+from tests.support.subject_digest import TEST_KEYRING
 
 _PASSWORD = "correcaminos-azul-42"
 
@@ -244,7 +245,7 @@ async def test_http_un_artista_oculto_da_404_igual_que_uno_inexistente(
     cuenta = NewUser(
         username=nombre, email=f"{nombre}@example.test", password=_PASSWORD, role=Role.LISTENER
     )
-    await create_user(test_db_env, cuenta)
+    await create_user(test_db_env, cuenta, TEST_KEYRING)
 
     app = create_app(settings=test_db_env)
     transport = httpx.ASGITransport(app=app)

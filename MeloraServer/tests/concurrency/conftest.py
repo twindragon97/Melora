@@ -515,10 +515,11 @@ class SchedulerRepetition:
             statements.append(
                 (
                     "INSERT INTO app_user (id, username, email, display_name, password_hash, "
-                    "role, status, created_at, updated_at) "
+                    "role, status, created_at, updated_at, subject_digest, digest_key_version) "
                     "VALUES (:id, :username, :email, 'Concurrency', "
                     "'$argon2id$v=19$m=19456,t=2,p=1$c2FsdHNhbHRzYWx0$aGFzaGhhc2hoYXNo', "
-                    "'listener', 'active', now(), now())",
+                    "'listener', 'active', now(), now(), "
+                    "sha256(convert_to(CAST(CAST(:id AS uuid) AS text), 'UTF8')), 1)",
                     {
                         "id": user_id,
                         "username": f"{USER_PREFIX}user-{user_index}",
@@ -621,10 +622,11 @@ class SchedulerRepetition:
         return [
             (
                 "INSERT INTO app_user (id, username, email, display_name, password_hash, "
-                "role, status, created_at, updated_at) "
+                "role, status, created_at, updated_at, subject_digest, digest_key_version) "
                 "VALUES (gen_random_uuid(), :username, :email, 'Concurrency', "
                 "'$argon2id$v=19$m=19456,t=2,p=1$c2FsdHNhbHRzYWx0$aGFzaGhhc2hoYXNo', "
-                "'listener', 'active', now(), now())",
+                "'listener', 'active', now(), now(), "
+                "sha256(convert_to(gen_random_uuid()::text, 'UTF8')), 1)",
                 {
                     "username": f"{USER_PREFIX}user-{user_index}",
                     "email": f"{USER_PREFIX}user-{user_index}@example.test",

@@ -49,6 +49,7 @@ from melora.identity.tokens import (
 from melora.identity.user_provisioning import NewUser, create_user
 from melora.interfaces.http.app import create_app
 from melora.platform.config import Settings
+from tests.support.subject_digest import TEST_KEYRING
 
 _INSUFFICIENT_PRIVILEGE = "42501"
 
@@ -56,10 +57,12 @@ _PASSWORD = "correcaminos-azul-42"
 
 _INSERT_USER_SQL = text(
     "INSERT INTO app_user "
-    "(id, username, email, display_name, password_hash, role, status, created_at, updated_at) "
+    "(id, username, email, display_name, password_hash, role, status, created_at, updated_at, "
+    "subject_digest, digest_key_version) "
     "VALUES (:id, :username, :email, :display_name, "
     "'$argon2id$v=19$m=19456,t=2,p=1$c2FsdHNhbHRzYWx0$aGFzaGhhc2hoYXNo', "
-    "'listener', 'active', now(), now())"
+    "'listener', 'active', now(), now(), "
+    "sha256(convert_to(CAST(CAST(:id AS uuid) AS text), 'UTF8')), 1)"
 )
 
 _INSERT_SESSION_SQL = text(
@@ -391,7 +394,7 @@ def _new_user() -> NewUser:
 async def test_create_user_writes_one_entry_without_personal_values(test_db_env: Settings) -> None:
     new_user = _new_user()
 
-    user_id = await create_user(test_db_env, new_user)
+    user_id = await create_user(test_db_env, new_user, TEST_KEYRING)
 
     rows = await _audit_rows(test_db_env, "users.create")
     assert len(rows) == 1
@@ -414,7 +417,7 @@ async def test_create_user_still_creates_the_account_when_the_audit_write_fails(
     new_user = _new_user()
 
     with caplog.at_level(logging.ERROR):
-        user_id = await create_user(test_db_env, new_user)
+        user_id = await create_user(test_db_env, new_user, TEST_KEYRING)
 
     engine = create_async_engine(test_db_env.owner_database_url, poolclass=NullPool)
     try:

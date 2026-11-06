@@ -22,6 +22,7 @@ from melora.acquisition.models import BulkSourceKind, RequesterOrigin
 from melora.data.migrate import apply_migrations
 from melora.identity.permissions import Permission, Role
 from melora.identity.user_provisioning import NewUser, create_user
+from tests.support.subject_digest import TEST_KEYRING
 from melora.interfaces.http.app import create_app
 from melora.platform.config import SEARCH_RESULT_DAILY_CAP_ENV, Settings
 from melora.providers.catalog import AlbumDetail, ArtistRef, CandidateTrack
@@ -83,7 +84,7 @@ async def _user(
     account = NewUser(
         username=username, email=f"{username}@example.test", password=_PASSWORD, role=Role.LISTENER
     )
-    user_id = await create_user(settings, account)
+    user_id = await create_user(settings, account, TEST_KEYRING)
     for permission in revoked:
         await _owner_execute(
             settings,

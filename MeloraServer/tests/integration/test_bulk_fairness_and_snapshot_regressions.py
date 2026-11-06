@@ -32,6 +32,7 @@ from melora.catalog.queries import CatalogStore
 from melora.data.migrate import apply_migrations
 from melora.identity.permissions import Role
 from melora.identity.user_provisioning import NewUser, create_user
+from tests.support.subject_digest import TEST_KEYRING
 from melora.interfaces.http.app import create_app
 from melora.platform.config import Settings
 from tests.integration.test_bulk_download_service import (
@@ -86,10 +87,10 @@ async def _insert_user(settings: Settings, suffix: str) -> uuid.UUID:
     await _owner_execute(
         settings,
         "INSERT INTO app_user (id, username, email, display_name, password_hash, "
-        "role, status, created_at, updated_at) "
+        "role, status, created_at, updated_at, subject_digest, digest_key_version) "
         "VALUES (:id, :username, :email, 'Bulk', "
         "'$argon2id$v=19$m=19456,t=2,p=1$c2FsdHNhbHRzYWx0$aGFzaGhhc2hoYXNo', "
-        "'listener', 'active', now(), now())",
+        "'listener', 'active', now(), now(), sha256(convert_to(CAST(CAST(:id AS uuid) AS text), 'UTF8')), 1)",
         {
             "id": user_id,
             "username": f"bulkfit3-{suffix}",
@@ -406,6 +407,7 @@ async def test_r1c_m3_liked_con_dos_mil_pistas_el_resumen_cubre_toda_la_lista(
             password=_PASSWORD,
             role=Role.LISTENER,
         ),
+        TEST_KEYRING,
     )
     await _insert_tracks(test_db_env, _LIKED_TRACKS)
     await _owner_execute(
