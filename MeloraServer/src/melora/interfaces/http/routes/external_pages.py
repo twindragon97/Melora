@@ -530,7 +530,11 @@ async def _artist_user_state(
     actions = ["follow_artist"] if Permission.LIBRARY_MANAGE_OWN in permissions else []
     # Mismo criterio que `row_permissions`, sin volver a cargar lo ya cargado.
     rows_permissions = permissions if catalog.metadata else frozenset()
-    return user_state, actions, _OnYourServerInputs(found, catalog, rows_permissions)
+    return (
+        user_state,
+        actions,
+        _OnYourServerInputs(found, catalog, rows_permissions, catalog_artist_id),
+    )
 
 
 @dataclass(frozen=True)
@@ -540,6 +544,7 @@ class _OnYourServerInputs:
     found: ArtistOnServer
     catalog: CatalogRowInputs
     permissions: frozenset[Permission]
+    catalog_artist_id: UUID | None
 
     def body(self, artwork: RequestArtwork | None) -> dict[str, object]:
         return {
@@ -1100,6 +1105,9 @@ def build_external_pages_router(
                     "name": artist.name,
                     "monthly_listeners": artist.monthly_listeners,
                     "description": artist.description,
+                    "catalog_artist_id": None
+                    if on_server_inputs.catalog_artist_id is None
+                    else str(on_server_inputs.catalog_artist_id),
                     "artwork": None
                     if request_artwork is None
                     else request_artwork.external_artwork(artist.images, "artist"),

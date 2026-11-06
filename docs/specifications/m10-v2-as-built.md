@@ -62,6 +62,9 @@ Aditivo. El cliente lo usa para casar filas al sondear.
   saltos como mucho, tope de **2000** caracteres en límite de palabra con `…`,
   vacío → `null`). Sin enlaces (`descriptionRuns` se ignora). No se registra en
   los logs.
+- `artist.catalog_artist_id: string (UUID) | null` (M23c E2): el artista del
+  catálogo al que pertenece el canal, o `null` si no tiene pareja. Mismo nombre
+  y formato que en búsqueda y biblioteca externa; permite pedir su radio.
 - `on_your_server`, **siempre presente** cuando la página carga:
 
   ```

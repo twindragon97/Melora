@@ -403,6 +403,7 @@ async def test_pagina_externa_de_artista_mapeado_trae_on_your_server_con_video_i
     ]
     assert [album["title"] for album in shown["albums"]] == ["Disco"]
     assert shown["total_tracks"] == 1
+    assert body["artist"]["catalog_artist_id"] == str(artist)
 
 
 async def test_pagina_externa_de_artista_trae_caratulas_en_on_your_server(
@@ -480,6 +481,7 @@ async def test_pagina_externa_de_artista_sin_mapeo_trae_on_your_server_vacio_y_d
 
     assert body["on_your_server"] == {"tracks": [], "albums": [], "total_tracks": 0}
     assert body["artist"]["description"] == "Una banda de prueba."
+    assert body["artist"]["catalog_artist_id"] is None
 
 
 async def test_language_mal_formado_da_422_sin_llamar_al_proveedor(test_db_env: Settings) -> None:

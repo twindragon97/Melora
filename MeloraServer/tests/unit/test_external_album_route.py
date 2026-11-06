@@ -489,6 +489,7 @@ async def test_artista_compone_secciones_y_top_tracks_en_orden_del_proveedor(
         "name": "AC/DC",
         "monthly_listeners": "36.7M",
         "description": None,
+        "catalog_artist_id": None,
         "artwork": None,
     }
     assert body["albums"] == [
