@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import base64
 import os
+import uuid
 from pathlib import Path
 
 import pytest
@@ -25,6 +26,7 @@ from sqlalchemy.pool import NullPool
 from melora.entrypoints import api_entrypoint
 from melora.platform.config import Settings
 from melora.platform.errors import KeyringUnavailableError
+from tests.integration.test_owner_bootstrap import _truncate_identity_tables
 
 
 @pytest.fixture(autouse=True)
@@ -36,18 +38,62 @@ async def _sin_valor_de_comprobacion(test_db_env: Settings):
     primera. En produccion el llavero es estable y ese choque seria justo lo
     que la comprobacion existe para detectar.
     """
-    await _borrar_valor_de_comprobacion(test_db_env)
+    await _borrar_estado_que_depende_de_la_clave(test_db_env)
     yield
-    await _borrar_valor_de_comprobacion(test_db_env)
+    await _borrar_estado_que_depende_de_la_clave(test_db_env)
 
 
-async def _borrar_valor_de_comprobacion(settings: Settings) -> None:
+async def _borrar_estado_que_depende_de_la_clave(settings: Settings) -> None:
+    """Deja la base como en un primer arranque: sin nada que dependa de una version de clave.
+
+    `read_key_versions_in_use` (L-B) mira `user_tombstone`, `lastfm_link*`,
+    `app_user` y `security_journal_entry`; si cualquiera tiene filas, un llavero
+    ausente se trata como llavero perdido y el arranque se niega -- que es lo
+    correcto en produccion, pero falso como premisa de "primer arranque" en la
+    `melora_ci` compartida. Se reutiliza la lista de `test_owner_bootstrap`
+    (todas las tablas que cuelgan de `app_user`, sin `CASCADE`) y se anaden las
+    del diario y la lapida.
+    """
+    await _truncate_identity_tables(settings)
     engine = create_async_engine(settings.owner_database_url, poolclass=NullPool)
     try:
         async with engine.begin() as connection:
+            await connection.execute(text("TRUNCATE user_tombstone, security_journal_entry"))
             await connection.execute(text("DELETE FROM keyring_check"))
     finally:
         await engine.dispose()
+
+
+async def test_un_usuario_con_digest_y_sin_fichero_de_clave_se_niega_a_generar_otra(
+    test_db_env: Settings, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """L-B: un llavero perdido con digests guardados no genera una clave nueva."""
+    user_id = uuid.uuid4()
+    engine = create_async_engine(test_db_env.owner_database_url, poolclass=NullPool)
+    try:
+        async with engine.begin() as connection:
+            await connection.execute(
+                text(
+                    "INSERT INTO app_user (id, username, email, display_name, password_hash, "
+                    "role, status, created_at, updated_at, subject_digest, digest_key_version) "
+                    "VALUES (:id, 'kr-lb', 'kr-lb@example.test', 'LB', "
+                    "'$argon2id$v=19$m=19456,t=2,p=1$c2FsdHNhbHRzYWx0$aGFzaGhhc2hoYXNo', "
+                    "'listener', 'active', now(), now(), "
+                    "sha256(convert_to(CAST(CAST(:id AS uuid) AS text), 'UTF8')), 1)"
+                ),
+                {"id": user_id},
+            )
+    finally:
+        await engine.dispose()
+
+    key_file = tmp_path / "llavero" / "secret.key"
+    monkeypatch.setenv("MELORA_SECRET_KEY_FILE", str(key_file))
+    monkeypatch.delenv("MELORA_SECRET_KEY", raising=False)
+
+    with pytest.raises(KeyringUnavailableError):
+        await api_entrypoint._load_keyring_or_fail(test_db_env)
+
+    assert not key_file.exists()
 
 
 async def test_el_arranque_crea_la_clave_maestra_si_no_existe(
