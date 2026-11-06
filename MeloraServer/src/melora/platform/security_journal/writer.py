@@ -1,0 +1,339 @@
+"""Escritor unico del diario de seguridad (M24a-1a S4, ADR-0039 §6, spec m24a-users §1.3).
+
+Este es el UNICO modulo que inserta en `security_journal_entry`, actualiza `security_journal_state` o abre
+`journal.jsonl`; una prueba de arquitectura lo vigila. Tres operaciones:
+
+- `preflight`: antes de abrir la transaccion de la operacion (B1).
+- `stage`: dentro de la transaccion del llamante, y es **el ultimo bloqueo** (N5).
+- `flush`: despues del commit; vacia todas las pendientes en orden de `generation` (B2).
+
+`stage` es la fuente de verdad (espejo transaccional); `flush` es idempotente: si un vaciado se interrumpe
+entre el anexado y el marcado de `journaled_at`, el siguiente lee la ultima linea del fichero y solo marca
+(no vuelve a anexar) las filas que ya estan dentro.
+
+### Bloqueo de fichero
+
+`flock` exclusivo sobre el propio `journal.jsonl`. En POSIX (donde corre `api`, en el contenedor Linux) es
+`fcntl.flock`. En Windows de desarrollo no existe, asi que se usa `msvcrt.locking` sobre un byte lejano
+(offset 2**40, mas alla del final del fichero) para no bloquear la lectura ni la escritura de los datos. Solo la
+rama POSIX es la que se despliega; la de Windows existe para poder ejecutar las pruebas unitarias.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+import sys
+import time
+from collections.abc import Mapping
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from enum import StrEnum
+from pathlib import Path
+from typing import Any
+from uuid import UUID
+
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
+
+from melora.platform.keyring import KeyPurpose, Keyring
+from melora.platform.security_journal.format import (
+    GENESIS_PREV,
+    JOURNAL_KINDS,
+    SUBJECTLESS_KIND,
+    JournalFormatError,
+    build_line,
+    parse_line,
+)
+
+JOURNAL_FILE_NAME = "journal.jsonl"
+_TAIL_WINDOW_BYTES = 64 * 1024
+_WINDOWS_LOCK_OFFSET = 1 << 40
+_WINDOWS_LOCK_POLL_SECONDS = 0.05
+
+
+class JournalUnavailable(Exception):
+    """El diario no se puede escribir o falta `k_tombstone`. La capa HTTP lo traduce a 503."""
+
+
+class JournalCorrupt(Exception):
+    """El fichero existente no cumple el formato; el escritor no lo toca."""
+
+
+class KindClass(StrEnum):
+    RESTRICTIVE = "restrictive"
+    EXPANSIVE = "expansive"
+    DELETION = "deletion"
+
+
+# Clases fijas por tipo (ADR-0039 §6, B1).
+_FIXED_CLASSES: Mapping[str, KindClass] = {
+    "credential_changed": KindClass.RESTRICTIVE,
+    "user_disabled": KindClass.RESTRICTIVE,
+    "owner_transferred": KindClass.EXPANSIVE,
+    "user_deleted": KindClass.DELETION,
+    # Conservadores: el arranque del diario y la anulacion de tombstones no son contencion.
+    "journal_initialized": KindClass.EXPANSIVE,
+    "tombstones_overridden": KindClass.EXPANSIVE,
+}
+# Dependen de la direccion: subir (reactivar, ascender, conceder) es expansivo; bajar, restrictivo.
+_DIRECTIONAL_KINDS = frozenset({"user_enabled", "role_changed", "permissions_changed"})
+
+
+def kind_class(kind: str, *, expands: bool | None = None) -> KindClass:
+    """Clase B1 de un tipo. `expands` es obligatorio para los tipos que dependen de la direccion."""
+    if kind not in JOURNAL_KINDS:
+        raise ValueError(f"kind desconocido: {kind!r}")
+    fixed = _FIXED_CLASSES.get(kind)
+    if fixed is not None:
+        return fixed
+    if expands is None:
+        raise ValueError(f"{kind} depende de la direccion: indicar expands=True|False")
+    return KindClass.EXPANSIVE if expands else KindClass.RESTRICTIVE
+
+
+def journal_path(directory: Path) -> Path:
+    return directory / JOURNAL_FILE_NAME
+
+
+def preflight(
+    klass: KindClass, *, journal_file: Path, keyring: Keyring
+) -> JournalUnavailable | None:
+    """B1: el diario es escribible y `k_tombstone` esta disponible.
+
+    Restrictiva: si falla, DEVUELVE el fallo (el llamante sigue y lo anota). Expansiva o borrado: lo LANZA.
+    """
+    failure = _preflight_failure(journal_file, keyring)
+    if failure is None:
+        return None
+    if klass is KindClass.RESTRICTIVE:
+        return failure
+    raise failure
+
+
+def _preflight_failure(journal_file: Path, keyring: Keyring) -> JournalUnavailable | None:
+    try:
+        keyring.derive(KeyPurpose.TOMBSTONE)
+    except Exception as error:  # noqa: BLE001 - se informa el tipo, nunca el mensaje (puede rozar claves)
+        return JournalUnavailable(f"k_tombstone no disponible ({type(error).__name__})")
+    try:
+        descriptor = os.open(journal_file, os.O_WRONLY | os.O_APPEND | os.O_CREAT | _O_BINARY, 0o600)
+        os.close(descriptor)
+    except OSError as error:
+        return JournalUnavailable(f"diario no escribible ({type(error).__name__})")
+    return None
+
+
+_O_BINARY = getattr(os, "O_BINARY", 0)
+
+_LOCK_STATE_SQL = text(
+    "SELECT instance_id, journal_generation FROM security_journal_state FOR UPDATE"
+)
+_BUMP_GENERATION_SQL = text("UPDATE security_journal_state SET journal_generation = :generation")
+_READ_USER_DIGEST_SQL = text(
+    "SELECT subject_digest, digest_key_version FROM public.app_user WHERE id = :user_id"
+)
+_READ_TOMBSTONE_DIGEST_SQL = text(
+    "SELECT subject_digest, digest_key_version FROM public.user_tombstone WHERE id = :tombstone_id"
+)
+_INSERT_ENTRY_SQL = text(
+    "INSERT INTO security_journal_entry "
+    "(generation, kind, subject_digest, digest_key_version, tombstone_id, payload, at) "
+    "VALUES (:generation, :kind, :subject_digest, :digest_key_version, :tombstone_id, "
+    "CAST(:payload AS jsonb), :at)"
+)
+
+
+async def stage(
+    connection: AsyncConnection,
+    kind: str,
+    payload: Mapping[str, Any],
+    user_id: UUID | None = None,
+    tombstone_id: UUID | None = None,
+    *,
+    now: datetime | None = None,
+) -> int:
+    """Inserta la fila espejo en la transaccion del llamante y devuelve su `generation`.
+
+    Debe ser lo ULTIMO que bloquea la transaccion (N5): el `FOR UPDATE` del contador serializa todas las
+    operaciones de seguridad de la instancia. El digest se LEE de la base, nunca llega por parametro.
+    """
+    if kind not in JOURNAL_KINDS:
+        raise ValueError(f"kind desconocido: {kind!r}")
+    subject_digest, digest_key_version = await _read_subject(connection, kind, user_id, tombstone_id)
+    # Valida forma y claves prohibidas antes de bloquear nada.
+    at = now or datetime.now(UTC)
+    build_line(
+        kind=kind,
+        instance_id=UUID(int=0),
+        generation=1,
+        at=at,
+        subject_digest=subject_digest,
+        digest_key_version=digest_key_version,
+        payload=payload,
+        prev=GENESIS_PREV,
+    )
+    state = (await connection.execute(_LOCK_STATE_SQL)).one()
+    generation = int(state.journal_generation) + 1
+    await connection.execute(_BUMP_GENERATION_SQL, {"generation": generation})
+    await connection.execute(
+        _INSERT_ENTRY_SQL,
+        {
+            "generation": generation,
+            "kind": kind,
+            "subject_digest": subject_digest,
+            "digest_key_version": digest_key_version,
+            "tombstone_id": tombstone_id,
+            "payload": json.dumps(dict(payload), sort_keys=True, ensure_ascii=False),
+            "at": at,
+        },
+    )
+    return generation
+
+
+async def _read_subject(
+    connection: AsyncConnection, kind: str, user_id: UUID | None, tombstone_id: UUID | None
+) -> tuple[bytes | None, int | None]:
+    if kind == SUBJECTLESS_KIND:
+        if user_id is not None or tombstone_id is not None:
+            raise ValueError(f"{kind} no lleva sujeto")
+        return None, None
+    if kind == "user_deleted":
+        if tombstone_id is None:
+            raise ValueError("user_deleted exige tombstone_id")
+        row = (await connection.execute(_READ_TOMBSTONE_DIGEST_SQL, {"tombstone_id": tombstone_id})).first()
+    else:
+        if user_id is None:
+            raise ValueError(f"{kind} exige user_id")
+        row = (await connection.execute(_READ_USER_DIGEST_SQL, {"user_id": user_id})).first()
+    if row is None or row.subject_digest is None:
+        raise JournalFormatError("el sujeto no tiene subject_digest")
+    return bytes(row.subject_digest), int(row.digest_key_version)
+
+
+class _ExclusiveFileLock:
+    """Bloqueo exclusivo de un fichero abierto. `acquire` bloquea: llamarlo con `asyncio.to_thread`."""
+
+    def __init__(self, descriptor: int) -> None:
+        self._descriptor = descriptor
+
+    def acquire(self) -> None:
+        if sys.platform == "win32":
+            import msvcrt
+
+            os.lseek(self._descriptor, _WINDOWS_LOCK_OFFSET, os.SEEK_SET)
+            while True:
+                try:
+                    msvcrt.locking(self._descriptor, msvcrt.LK_NBLCK, 1)
+                    break
+                except OSError:
+                    time.sleep(_WINDOWS_LOCK_POLL_SECONDS)
+            os.lseek(self._descriptor, 0, os.SEEK_SET)
+        else:
+            import fcntl
+
+            fcntl.flock(self._descriptor, fcntl.LOCK_EX)
+
+    def release(self) -> None:
+        if sys.platform == "win32":
+            import msvcrt
+
+            os.lseek(self._descriptor, _WINDOWS_LOCK_OFFSET, os.SEEK_SET)
+            msvcrt.locking(self._descriptor, msvcrt.LK_UNLCK, 1)
+        else:
+            import fcntl
+
+            fcntl.flock(self._descriptor, fcntl.LOCK_UN)
+
+
+@dataclass(frozen=True, slots=True)
+class _FileTail:
+    last_generation: int
+    last_sha256: str
+
+
+def _read_tail(descriptor: int) -> _FileTail:
+    """Generacion y sha256 de la ultima linea del fichero; `(0, GENESIS_PREV)` si esta vacio."""
+    size = os.lseek(descriptor, 0, os.SEEK_END)
+    if size == 0:
+        return _FileTail(0, GENESIS_PREV)
+    window = min(size, _TAIL_WINDOW_BYTES)
+    os.lseek(descriptor, size - window, os.SEEK_SET)
+    data = os.read(descriptor, window)
+    if not data.endswith(b"\n"):
+        raise JournalCorrupt("el diario no termina en salto de linea (escritura truncada)")
+    body = data[:-1]
+    start = body.rfind(b"\n")
+    if start == -1 and window < size:
+        raise JournalCorrupt("la ultima linea del diario excede la ventana de lectura")
+    last_line = body[start + 1 :].decode("utf-8")
+    try:
+        fields = parse_line(last_line)
+    except JournalFormatError as error:
+        raise JournalCorrupt(f"ultima linea del diario invalida: {error}") from error
+    return _FileTail(int(fields["generation"]), str(fields["sha256"]))
+
+
+_READ_INSTANCE_SQL = text("SELECT instance_id FROM security_journal_state")
+_READ_PENDING_SQL = text(
+    "SELECT generation, kind, subject_digest, digest_key_version, payload, at "
+    "FROM security_journal_entry WHERE journaled_at IS NULL ORDER BY generation ASC"
+)
+_MARK_JOURNALED_SQL = text(
+    "UPDATE security_journal_entry SET journaled_at = now() "
+    "WHERE generation = :generation AND journaled_at IS NULL"
+)
+
+
+async def flush(engine: AsyncEngine, journal_file: Path) -> int:
+    """B2: con el `flock` puesto, anexa TODAS las pendientes en orden y devuelve cuantas anexo.
+
+    Se detiene en el primer hueco (una transaccion aun sin confirmar tiene su `generation` por debajo).
+    """
+    descriptor = os.open(journal_file, os.O_RDWR | os.O_APPEND | os.O_CREAT | _O_BINARY, 0o600)
+    lock = _ExclusiveFileLock(descriptor)
+    try:
+        await asyncio.to_thread(lock.acquire)
+        try:
+            return await _append_pending(engine, descriptor)
+        finally:
+            lock.release()
+    finally:
+        os.close(descriptor)
+
+
+async def _append_pending(engine: AsyncEngine, descriptor: int) -> int:
+    tail = _read_tail(descriptor)
+    appended = 0
+    async with engine.connect() as connection:
+        instance_id = (await connection.execute(_READ_INSTANCE_SQL)).scalar_one()
+        pending = (await connection.execute(_READ_PENDING_SQL)).all()
+        await connection.rollback()  # cierra la lectura; el marcado va en transacciones cortas
+        last_generation, previous_hash = tail.last_generation, tail.last_sha256
+        for row in pending:
+            if row.generation <= last_generation:
+                # Ya esta en el fichero (vaciado interrumpido antes de marcar): solo se marca.
+                await connection.execute(_MARK_JOURNALED_SQL, {"generation": row.generation})
+                await connection.commit()
+                continue
+            if row.generation != last_generation + 1:
+                break
+            payload = json.loads(row.payload) if isinstance(row.payload, str) else row.payload
+            line, line_hash = build_line(
+                kind=row.kind,
+                instance_id=instance_id,
+                generation=row.generation,
+                at=row.at,
+                subject_digest=None if row.subject_digest is None else bytes(row.subject_digest),
+                digest_key_version=row.digest_key_version,
+                payload=payload,
+                prev=previous_hash,
+            )
+            os.write(descriptor, (line + "\n").encode("utf-8"))
+            os.fsync(descriptor)
+            await connection.execute(_MARK_JOURNALED_SQL, {"generation": row.generation})
+            await connection.commit()
+            last_generation, previous_hash = row.generation, line_hash
+            appended += 1
+    return appended

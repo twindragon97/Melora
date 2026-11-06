@@ -1,0 +1,288 @@
+"""M24a-1a S4: `writer.py` con dobles de conexion y un directorio temporal.
+
+El comportamiento contra la base real (dos escritores cruzados, N5) es I2.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+from datetime import UTC, datetime
+from pathlib import Path
+from types import SimpleNamespace
+from uuid import UUID, uuid4
+
+import pytest
+
+from melora.platform.keyring import Keyring
+from melora.platform.security_journal.format import GENESIS_PREV, validate_chain
+from melora.platform.security_journal.writer import (
+    JournalUnavailable,
+    KindClass,
+    flush,
+    kind_class,
+    preflight,
+    stage,
+)
+
+INSTANCE_ID = uuid4()
+USER_ID = uuid4()
+DIGEST = bytes(range(32))
+AT = datetime(2026, 11, 6, 10, 0, 0, tzinfo=UTC)
+
+
+class FakeResult:
+    def __init__(self, rows: list[SimpleNamespace]) -> None:
+        self._rows = rows
+
+    def one(self) -> SimpleNamespace:
+        assert len(self._rows) == 1
+        return self._rows[0]
+
+    def first(self) -> SimpleNamespace | None:
+        return self._rows[0] if self._rows else None
+
+    def all(self) -> list[SimpleNamespace]:
+        return self._rows
+
+    def scalar_one(self) -> object:
+        return next(iter(vars(self.one()).values()))
+
+
+class FakeDatabase:
+    """Las dos tablas del diario y `app_user`, en memoria."""
+
+    def __init__(self) -> None:
+        self.generation = 0
+        self.entries: dict[int, dict] = {}
+        self.statements: list[str] = []
+
+    def engine(self) -> FakeEngine:
+        return FakeEngine(self)
+
+
+class FakeConnection:
+    def __init__(self, database: FakeDatabase) -> None:
+        self._db = database
+
+    async def commit(self) -> None: ...
+
+    async def rollback(self) -> None: ...
+
+    async def execute(self, statement, params=None) -> FakeResult:
+        sql = str(statement)
+        params = params or {}
+        self._db.statements.append(sql)
+        if "FROM security_journal_state FOR UPDATE" in sql:
+            return FakeResult(
+                [SimpleNamespace(instance_id=INSTANCE_ID, journal_generation=self._db.generation)]
+            )
+        if "UPDATE security_journal_state" in sql:
+            self._db.generation = params["generation"]
+            return FakeResult([])
+        if "FROM public.app_user" in sql:
+            return FakeResult([SimpleNamespace(subject_digest=DIGEST, digest_key_version=1)])
+        if "FROM public.user_tombstone" in sql:
+            return FakeResult([SimpleNamespace(subject_digest=DIGEST, digest_key_version=1)])
+        if "INSERT INTO security_journal_entry" in sql:
+            self._db.entries[params["generation"]] = {**params, "journaled_at": None}
+            return FakeResult([])
+        if "SELECT instance_id FROM security_journal_state" in sql:
+            return FakeResult([SimpleNamespace(instance_id=INSTANCE_ID)])
+        if "FROM security_journal_entry WHERE journaled_at IS NULL" in sql:
+            rows = [
+                SimpleNamespace(
+                    generation=entry["generation"],
+                    kind=entry["kind"],
+                    subject_digest=entry["subject_digest"],
+                    digest_key_version=entry["digest_key_version"],
+                    payload=entry["payload"],
+                    at=entry["at"],
+                )
+                for _, entry in sorted(self._db.entries.items())
+                if entry["journaled_at"] is None
+            ]
+            return FakeResult(rows)
+        if "UPDATE security_journal_entry SET journaled_at" in sql:
+            entry = self._db.entries.get(params["generation"])
+            if entry is not None and entry["journaled_at"] is None:
+                entry["journaled_at"] = AT
+            return FakeResult([])
+        raise AssertionError(f"SQL inesperado: {sql}")
+
+
+class FakeEngine:
+    def __init__(self, database: FakeDatabase) -> None:
+        self._db = database
+
+    def connect(self) -> FakeEngine:
+        return self
+
+    async def __aenter__(self) -> FakeConnection:
+        return FakeConnection(self._db)
+
+    async def __aexit__(self, *exc: object) -> None: ...
+
+
+def _stage(database: FakeDatabase, kind: str = "credential_changed") -> int:
+    connection = FakeConnection(database)
+    return asyncio.run(stage(connection, kind, {"via": "self"}, USER_ID, now=AT))
+
+
+def _lines(journal_file: Path) -> list[str]:
+    return journal_file.read_text(encoding="utf-8").splitlines()
+
+
+def _keyring(*, available: bool = True) -> Keyring:
+    keyring = Keyring(active_version=1, keys_by_version={1: b"\x01" * 32})
+    if not available:
+        object.__setattr__(keyring, "keys_by_version", {})
+    return keyring
+
+
+# --- stage -----------------------------------------------------------------------
+
+
+def test_stage_bloquea_el_estado_el_ultimo_y_lee_el_digest_de_app_user() -> None:
+    database = FakeDatabase()
+    generation = _stage(database)
+
+    assert generation == 1
+    kinds = [
+        "app_user" if "app_user" in sql else "state" if "security_journal_state" in sql else "entry"
+        for sql in database.statements
+    ]
+    # El digest se lee antes; despues del bloqueo del estado solo hay el contador y el espejo.
+    assert kinds == ["app_user", "state", "state", "entry"]
+    assert "FOR UPDATE" in database.statements[1]
+    entry = database.entries[1]
+    assert entry["subject_digest"] == DIGEST and entry["digest_key_version"] == 1
+
+
+def test_stage_incrementa_la_generacion_de_uno_en_uno() -> None:
+    database = FakeDatabase()
+    assert [_stage(database), _stage(database)] == [1, 2]
+    assert database.generation == 2
+
+
+def test_user_deleted_lee_el_digest_del_tombstone_y_exige_tombstone_id() -> None:
+    database = FakeDatabase()
+    connection = FakeConnection(database)
+    with pytest.raises(ValueError):
+        asyncio.run(stage(connection, "user_deleted", {}, USER_ID))
+    asyncio.run(stage(connection, "user_deleted", {}, None, UUID(int=5), now=AT))
+    assert any("public.user_tombstone" in sql for sql in database.statements)
+    assert not any("public.app_user" in sql for sql in database.statements)
+
+
+def test_stage_rechaza_payload_con_identidad_antes_de_bloquear_el_estado() -> None:
+    database = FakeDatabase()
+    with pytest.raises(Exception, match="prohibida"):
+        asyncio.run(stage(FakeConnection(database), "credential_changed", {"user_id": "x"}, USER_ID))
+    assert not any("security_journal_state" in sql for sql in database.statements)
+
+
+# --- flush -----------------------------------------------------------------------
+
+
+def test_flush_escribe_en_orden_y_la_cadena_es_valida(tmp_path: Path) -> None:
+    database = FakeDatabase()
+    for _ in range(3):
+        _stage(database)
+    journal_file = tmp_path / "journal.jsonl"
+
+    appended = asyncio.run(flush(database.engine(), journal_file))
+
+    assert appended == 3
+    last_generation, _ = validate_chain(_lines(journal_file))
+    assert last_generation == 3
+    assert all(entry["journaled_at"] is not None for entry in database.entries.values())
+
+
+def test_flush_se_detiene_en_el_hueco_y_reanuda_despues(tmp_path: Path) -> None:
+    database = FakeDatabase()
+    for _ in range(3):
+        _stage(database)
+    # La generacion 2 es de una transaccion aun sin confirmar: no esta en el espejo visible.
+    pending_two = database.entries.pop(2)
+    journal_file = tmp_path / "journal.jsonl"
+
+    assert asyncio.run(flush(database.engine(), journal_file)) == 1
+    assert validate_chain(_lines(journal_file))[0] == 1
+    assert database.entries[3]["journaled_at"] is None
+
+    database.entries[2] = pending_two  # el commit llega
+    assert asyncio.run(flush(database.engine(), journal_file)) == 2
+    assert validate_chain(_lines(journal_file))[0] == 3
+
+
+def test_flush_no_duplica_si_el_marcado_se_interrumpio(tmp_path: Path) -> None:
+    database = FakeDatabase()
+    _stage(database)
+    _stage(database)
+    journal_file = tmp_path / "journal.jsonl"
+    asyncio.run(flush(database.engine(), journal_file))
+    database.entries[2]["journaled_at"] = None  # el fichero lo tiene; el marcado se perdio
+
+    assert asyncio.run(flush(database.engine(), journal_file)) == 0
+    assert len(_lines(journal_file)) == 2
+    assert database.entries[2]["journaled_at"] is not None
+
+
+def test_la_primera_linea_encadena_con_genesis(tmp_path: Path) -> None:
+    database = FakeDatabase()
+    _stage(database)
+    journal_file = tmp_path / "journal.jsonl"
+    asyncio.run(flush(database.engine(), journal_file))
+    assert json.loads(_lines(journal_file)[0])["prev"] == GENESIS_PREV
+
+
+def test_flush_sin_pendientes_no_toca_el_fichero(tmp_path: Path) -> None:
+    journal_file = tmp_path / "journal.jsonl"
+    assert asyncio.run(flush(FakeDatabase().engine(), journal_file)) == 0
+    assert journal_file.read_bytes() == b""
+
+
+# --- preflight / clases B1 ---------------------------------------------------------
+
+
+def test_tabla_de_clases() -> None:
+    assert kind_class("credential_changed") is KindClass.RESTRICTIVE
+    assert kind_class("user_disabled") is KindClass.RESTRICTIVE
+    assert kind_class("owner_transferred") is KindClass.EXPANSIVE
+    assert kind_class("user_deleted") is KindClass.DELETION
+    for kind in ("user_enabled", "role_changed", "permissions_changed"):
+        assert kind_class(kind, expands=True) is KindClass.EXPANSIVE
+        assert kind_class(kind, expands=False) is KindClass.RESTRICTIVE
+        with pytest.raises(ValueError):
+            kind_class(kind)
+
+
+def test_preflight_ok_devuelve_none(tmp_path: Path) -> None:
+    for klass in KindClass:
+        assert preflight(klass, journal_file=tmp_path / "journal.jsonl", keyring=_keyring()) is None
+
+
+def _unwritable(tmp_path: Path) -> Path:
+    return tmp_path / "no_existe" / "journal.jsonl"
+
+
+def test_preflight_restrictiva_devuelve_el_fallo_sin_lanzar(tmp_path: Path) -> None:
+    failure = preflight(KindClass.RESTRICTIVE, journal_file=_unwritable(tmp_path), keyring=_keyring())
+    assert isinstance(failure, JournalUnavailable)
+
+
+@pytest.mark.parametrize("klass", [KindClass.EXPANSIVE, KindClass.DELETION])
+def test_preflight_expansiva_y_borrado_lanzan(tmp_path: Path, klass: KindClass) -> None:
+    with pytest.raises(JournalUnavailable):
+        preflight(klass, journal_file=_unwritable(tmp_path), keyring=_keyring())
+
+
+def test_preflight_sin_k_tombstone_falla_segun_la_clase(tmp_path: Path) -> None:
+    journal_file = tmp_path / "journal.jsonl"
+    keyring = _keyring(available=False)
+    assert isinstance(
+        preflight(KindClass.RESTRICTIVE, journal_file=journal_file, keyring=keyring), JournalUnavailable
+    )
+    with pytest.raises(JournalUnavailable):
+        preflight(KindClass.EXPANSIVE, journal_file=journal_file, keyring=keyring)

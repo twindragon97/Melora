@@ -1313,6 +1313,16 @@ _INSTANCE_ROOT = Path("/data/instance")
 _APPLICATION_ROOT = Path("/app")
 
 
+def security_journal_directory() -> Path:
+    """Directorio del diario de seguridad: el volumen de instancia (`api` lo monta en escritura).
+
+    Sin variable de entorno a proposito: la ubicacion es parte del contrato del volumen, y una ruta
+    configurable permitiria apuntar el diario fuera del volumen que el backup y el arranque vigilan.
+    El nombre del fichero lo pone `platform/security_journal/writer.py`.
+    """
+    return _INSTANCE_ROOT
+
+
 def load_artwork_root() -> Path:
     """Raíz de los ficheros de carátulas: un volumen propio, fuera de `/data/media`.
 
