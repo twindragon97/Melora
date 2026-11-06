@@ -504,6 +504,17 @@ void main() {
       );
     });
 
+    test('429 rate_limit.radio_daily es radioDailyLimit', () async {
+      expect(
+        (await start(
+                  _repo(429, <String, dynamic>{'code': 'rate_limit.radio_daily'}),
+                )
+                as MixesFailure<MixSummary>)
+            .code,
+        MixesErrorCode.radioDailyLimit,
+      );
+    });
+
     test('una respuesta sin mix es invalidResponse', () async {
       final r = _repo(202, <String, dynamic>{'ok': true});
 

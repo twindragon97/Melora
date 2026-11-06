@@ -463,6 +463,35 @@ void main() {
           AppStrings.radioNeedsLastFm,
         );
       });
+
+      testWidgets('tope diario no navega y avisa con su propio texto', (
+        WidgetTester tester,
+      ) async {
+        final _RadioRepository repository = _RadioRepository(
+          const MixesFailure<MixSummary>(MixesErrorCode.radioDailyLimit),
+        );
+        final TrackListItem item = _catalogItem();
+        final ProviderContainer container = await _pump(
+          tester,
+          shell,
+          repository,
+          (BuildContext context, WidgetRef ref) => TextButton(
+            onPressed: () =>
+                handleTrackAction(context, ref, item, TrackAction.goToRadio),
+            child: const Text('GO'),
+          ),
+        );
+
+        await tester.tap(find.text('GO'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 500));
+
+        expect(find.textContaining(_mixSentinel), findsNothing);
+        expect(find.text('GO'), findsOneWidget);
+        final String? message = container.read(toastControllerProvider).message;
+        expect(message, AppStrings.radioDailyLimit);
+        expect(message, isNot(AppStrings.radioRateLimited));
+      });
     });
   }
 }

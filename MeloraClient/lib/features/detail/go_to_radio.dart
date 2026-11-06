@@ -107,6 +107,7 @@ Future<void> startRadioFrom(
         MixesErrorCode.radioUnavailable => AppStrings.radioNeedsLastFm,
         MixesErrorCode.notFound => AppStrings.radioNotFound,
         MixesErrorCode.rateLimited => AppStrings.radioRateLimited,
+        MixesErrorCode.radioDailyLimit => AppStrings.radioDailyLimit,
         MixesErrorCode.network ||
         MixesErrorCode.unexpected ||
         MixesErrorCode.invalidResponse => AppStrings.radioStartFailed,

@@ -230,6 +230,10 @@ enum MixesErrorCode {
 
   /// 429: demasiadas radios pedidas por minuto.
   rateLimited,
+
+  /// 429 `rate_limit.radio_daily`: tope diario de radios nuevas (D-325.1).
+  /// Sin `Retry-After`: reintentar enseguida no sirve.
+  radioDailyLimit,
   network,
   unexpected,
   invalidResponse,
@@ -417,6 +421,9 @@ class DioMixesRepository implements MixesRepository {
         return MixesFailure<T>(MixesErrorCode.radioUnavailable);
       }
       if (response.statusCode == 429) {
+        if (_problemCode(response.data) == 'rate_limit.radio_daily') {
+          return MixesFailure<T>(MixesErrorCode.radioDailyLimit);
+        }
         return MixesFailure<T>(MixesErrorCode.rateLimited);
       }
       return MixesFailure<T>(MixesErrorCode.unexpected);

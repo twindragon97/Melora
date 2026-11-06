@@ -538,6 +538,8 @@ abstract final class AppStrings {
   static const String radioNotFound = "This radio can't be started";
   static const String radioRateLimited =
       'Too many radios requested. Try again in a moment';
+  static const String radioDailyLimit =
+      "You've started a lot of new radios today. Try again later, or open one you already have.";
   static const String radioStartFailed = "Couldn't start the radio. Try again";
   static const String playlistSaveAsPlaylist = 'Save as playlist';
   static const String playlistEmpty = 'This playlist has no tracks yet';
