@@ -68,7 +68,7 @@ async def _clean(test_db_env: Settings):
 
 async def _wipe(settings: Settings) -> None:
     await _owner_execute(settings, _TRUNCATE)
-    await _owner_execute(settings, "TRUNCATE audit_event, user_tombstone")
+    await _owner_execute(settings, "TRUNCATE audit_event, user_tombstone, security_journal_entry")
     await _owner_execute(settings, f"DELETE FROM app_user WHERE username LIKE '{_PREFIX}%'")
 
 

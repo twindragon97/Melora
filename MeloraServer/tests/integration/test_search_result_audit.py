@@ -64,7 +64,7 @@ async def _owner_run(settings: Settings, sql: Any, params: dict[str, Any] | None
 
 
 async def _clean(settings: Settings) -> None:
-    await _owner_run(settings, "TRUNCATE audit_event, user_tombstone")
+    await _owner_run(settings, "TRUNCATE audit_event, user_tombstone, security_journal_entry")
     await _owner_run(
         settings,
         "DELETE FROM app_user WHERE username LIKE :prefix",

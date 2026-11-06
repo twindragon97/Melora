@@ -129,7 +129,7 @@ async def _fetch(url: str, sql: Any, params: dict[str, Any] | None = None) -> li
 
 async def _reset(settings: Settings) -> None:
     url = settings.owner_database_url
-    await _run(url, "TRUNCATE audit_event, user_tombstone")
+    await _run(url, "TRUNCATE audit_event, user_tombstone, security_journal_entry")
     # Cada prueba usa un llavero de un solo uso (`_new_keyring`), asi que el
     # valor de comprobacion de la anterior no es el de esta (SEC-F4). En
     # produccion el llavero es estable y que esto chocara seria justo lo que la

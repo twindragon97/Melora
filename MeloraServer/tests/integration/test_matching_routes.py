@@ -145,7 +145,7 @@ async def _migrated(test_db_env: Settings):
     # segunda -- con la marca de inicio ya escrita -- las once pruebas
     # erroraban en la fixture. Pasaban por suerte, y el arnés de mutación
     # pareció detectar nueve mutaciones que en realidad no había probado.
-    await _owner_execute(test_db_env, "TRUNCATE audit_event, user_tombstone")
+    await _owner_execute(test_db_env, "TRUNCATE audit_event, user_tombstone, security_journal_entry")
     yield
     await _owner_execute(test_db_env, _TRUNCATE)
 

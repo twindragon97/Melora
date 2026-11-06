@@ -198,7 +198,7 @@ async def _reset(settings: Settings) -> None:
     # `TRUNCATE` no dispara disparadores de fila: es como el propietario vacía
     # la tabla entre pruebas. Los usuarios de estas pruebas se borran después,
     # cuando ya ninguna fila de auditoría los referencia.
-    await _execute(settings.owner_database_url, "TRUNCATE audit_event, user_tombstone")
+    await _execute(settings.owner_database_url, "TRUNCATE audit_event, user_tombstone, security_journal_entry")
     await _execute(settings.owner_database_url, "DELETE FROM app_user WHERE username LIKE 'audit-test-%'")
     await _execute(
         settings.owner_database_url,

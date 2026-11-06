@@ -160,12 +160,14 @@ async def _insert_owner(
                 await connection.execute(
                     text(
                         "INSERT INTO app_user (id, username, email, display_name, "
-                        "password_hash, role, status, created_at, updated_at) "
+                        "password_hash, role, status, created_at, updated_at, "
+                        "subject_digest, digest_key_version) "
                         "VALUES (:id, :username, :email, :display_name, :password_hash, "
-                        "'owner', :status, :now, :now)"
+                        "'owner', :status, :now, :now, :digest, 1)"
                     ),
                     {
-                        "id": uuid.uuid4(),
+                        "id": (user_id := uuid.uuid4()),
+                        "digest": compute_subject_digest(_KEYRING, user_id),
                         "username": username,
                         "email": f"{username}@example.test",
                         "display_name": username,

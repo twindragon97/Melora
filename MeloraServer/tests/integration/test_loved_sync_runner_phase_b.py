@@ -224,7 +224,7 @@ async def h(test_db_env: Settings, monkeypatch: pytest.MonkeyPatch):
     owner = create_async_engine(test_db_env.owner_database_url, poolclass=NullPool)
     app = create_async_engine(test_db_env.app_database_url, poolclass=NullPool)
     async with owner.begin() as connection:
-        await connection.execute(text("TRUNCATE lastfm_loved_item, lastfm_loved_sync, audit_event, user_tombstone"))
+        await connection.execute(text("TRUNCATE lastfm_loved_item, lastfm_loved_sync, audit_event, user_tombstone, security_journal_entry"))
         await connection.execute(
             text(
                 "INSERT INTO ytm_background_budget (id, tokens, refilled_at) "
@@ -265,7 +265,7 @@ async def h(test_db_env: Settings, monkeypatch: pytest.MonkeyPatch):
                 for row in found:
                     await connection.execute(text("DELETE FROM track WHERE id = :t"), {"t": row.id})
                     await connection.execute(text("DELETE FROM artist WHERE id = :a"), {"a": row.primary_artist_id})
-            await connection.execute(text("TRUNCATE audit_event, user_tombstone"))
+            await connection.execute(text("TRUNCATE audit_event, user_tombstone, security_journal_entry"))
             await connection.execute(text(_RESTORE_BUDGET))
         await owner.dispose()
         await app.dispose()

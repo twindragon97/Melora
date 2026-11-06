@@ -91,7 +91,7 @@ async def _fetch(settings: Settings, sql: str, params: dict[str, Any] | None = N
 
 async def _clear(settings: Settings) -> None:
     # El índice de Owner único obliga a que la prueba sea dueña de *el* Owner.
-    await _run(settings, "TRUNCATE audit_event, user_tombstone")
+    await _run(settings, "TRUNCATE audit_event, user_tombstone, security_journal_entry")
     await _run(settings, "DELETE FROM app_user WHERE role = 'owner' OR username LIKE 'bgother-%'")
 
 

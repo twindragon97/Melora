@@ -130,10 +130,10 @@ def rank_calls(doubles: _Doubles, monkeypatch: pytest.MonkeyPatch) -> list[int]:
 async def clean_catalog(test_db_env: Settings, world: World):
     """Los álbumes crean copias en el catálogo: se vacía antes que `world` borre a los usuarios."""
     await _owner(test_db_env, _TRUNCATE)
-    await _owner(test_db_env, "TRUNCATE audit_event, user_tombstone")
+    await _owner(test_db_env, "TRUNCATE audit_event, user_tombstone, security_journal_entry")
     yield
     await _owner(test_db_env, _TRUNCATE)
-    await _owner(test_db_env, "TRUNCATE audit_event, user_tombstone")
+    await _owner(test_db_env, "TRUNCATE audit_event, user_tombstone, security_journal_entry")
 
 
 async def link_track(stack: Stack, header, source_id: str) -> httpx.Response:

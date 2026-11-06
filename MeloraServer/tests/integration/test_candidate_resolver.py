@@ -65,7 +65,7 @@ async def _owner_run(settings: Settings, sql: str, params: dict[str, Any] | None
 
 
 async def _reset(settings: Settings) -> None:
-    await _owner_run(settings, f"TRUNCATE audit_event, user_tombstone, {TABLAS_DE_CATALOGO}")
+    await _owner_run(settings, f"TRUNCATE audit_event, user_tombstone, security_journal_entry, {TABLAS_DE_CATALOGO}")
     await _owner_run(
         settings,
         "INSERT INTO ytm_background_budget (id, tokens, refilled_at) "

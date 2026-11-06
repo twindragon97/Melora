@@ -124,7 +124,7 @@ class _OmvClickProvider:
 async def _migrated(test_db_env: Settings):
     await apply_migrations()
     await _owner_execute(test_db_env, _TRUNCATE)
-    await _owner_execute(test_db_env, "TRUNCATE audit_event, user_tombstone")
+    await _owner_execute(test_db_env, "TRUNCATE audit_event, user_tombstone, security_journal_entry")
     yield
     await _owner_execute(test_db_env, _TRUNCATE)
 

@@ -86,7 +86,7 @@ async def _owner_run(
 
 
 async def _clean(settings: Settings) -> None:
-    await _owner_run(settings, "TRUNCATE audit_event, user_tombstone")
+    await _owner_run(settings, "TRUNCATE audit_event, user_tombstone, security_journal_entry")
     await _owner_run(
         settings, "DELETE FROM session WHERE device_name = :device", {"device": _SESSION_DEVICE}
     )

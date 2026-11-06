@@ -110,7 +110,7 @@ async def w(h: Harness, test_db_env: Settings, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(service_module, "prepare_materialization_plan", fake_prepare)
 
     async with h.owner.begin() as connection:
-        await connection.execute(text("TRUNCATE audit_event, user_tombstone"))
+        await connection.execute(text("TRUNCATE audit_event, user_tombstone, security_journal_entry"))
     app = create_async_engine(test_db_env.app_database_url, poolclass=NullPool)
     world = World(h, app, box)
     try:
@@ -143,7 +143,7 @@ async def w(h: Harness, test_db_env: Settings, monkeypatch: pytest.MonkeyPatch):
                     if artist_id is not None:
                         h.artist_ids.append(artist_id)
             # `audit_event` es append-only: la batería la vacia con TRUNCATE, como el resto de pruebas.
-            await connection.execute(text("TRUNCATE audit_event, user_tombstone"))
+            await connection.execute(text("TRUNCATE audit_event, user_tombstone, security_journal_entry"))
         await app.dispose()
 
 
