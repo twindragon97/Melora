@@ -13,6 +13,12 @@ JSON con claves ordenadas (`sort_keys`, tambien dentro de `payload`), sin espaci
 - `sha256`: hex del SHA-256 de la serializacion canonica del objeto **sin** el campo `sha256`.
 - `prev`: el `sha256` de la linea anterior; 64 ceros en la primera.
 
+La canonicalizacion de referencia es el `json` de Python (`sort_keys`, separadores compactos,
+`ensure_ascii=False`). Para que el paso del payload por `jsonb` de Postgres no la altere (la linea se construye con
+lo que devuelve la base), el payload solo admite, a cualquier profundidad: `str` (sin `\u0000`, que `jsonb` no
+acepta), `int` en el rango seguro +-(2**53 - 1), `bool`, `None`, `dict` con claves `str` y `list`. `float` y
+cualquier otro tipo se rechazan: un exponente o un entero grande se representan distinto en Python y en `jsonb`.
+
 ### Lo que nunca entra
 
 El diario es legible por quien tenga el volumen y sobrevive al borrado de la cuenta (RGPD), asi que el sujeto
@@ -35,6 +41,7 @@ FORMAT_VERSION = 1
 GENESIS_PREV = "0" * 64
 SUBJECTLESS_KIND = "journal_initialized"
 DIGEST_BYTES = 32
+MAX_SAFE_INTEGER = 2**53 - 1
 
 # Debe coincidir con `_JOURNAL_KINDS` de la migracion 0056 (lo vigila una prueba de arquitectura).
 JOURNAL_KINDS = (
@@ -103,6 +110,28 @@ def _reject_forbidden_keys(value: Any, path: str = "payload") -> None:
             _reject_forbidden_keys(inner, f"{path}[{index}]")
 
 
+def _reject_unsupported_types(value: Any, path: str = "payload") -> None:
+    # `bool` antes que `int`: es subclase de `int`, pero esta admitido y no tiene rango que vigilar.
+    if value is None or isinstance(value, bool):
+        return
+    if isinstance(value, str):
+        if "\x00" in value:
+            raise JournalFormatError(f"{path}: el texto lleva \\u0000, que jsonb no admite")
+    elif isinstance(value, int):
+        if abs(value) > MAX_SAFE_INTEGER:
+            raise JournalFormatError(f"{path}: entero fuera del rango seguro")
+    elif isinstance(value, dict):
+        for key, inner in value.items():
+            if not isinstance(key, str) or "\x00" in key:
+                raise JournalFormatError(f"{path}: clave que no es texto valido")
+            _reject_unsupported_types(inner, f"{path}.{key}")
+    elif isinstance(value, list):
+        for index, inner in enumerate(value):
+            _reject_unsupported_types(inner, f"{path}[{index}]")
+    else:
+        raise JournalFormatError(f"{path}: tipo no admitido en el diario ({type(value).__name__})")
+
+
 def _check_subject(kind: str, subject_digest: bytes | None, digest_key_version: int | None) -> None:
     if kind not in JOURNAL_KINDS:
         raise JournalFormatError(f"kind desconocido: {kind!r}")
@@ -129,6 +158,7 @@ def build_line(
     _check_subject(kind, subject_digest, digest_key_version)
     if generation < 1:
         raise JournalFormatError("generation empieza en 1")
+    _reject_unsupported_types(dict(payload))
     _reject_forbidden_keys(payload)
     fields: dict[str, Any] = {
         "v": FORMAT_VERSION,

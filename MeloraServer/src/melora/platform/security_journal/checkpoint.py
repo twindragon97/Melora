@@ -20,26 +20,35 @@ from pathlib import Path
 from melora.platform.keyring import KeyPurpose, Keyring
 
 CHECKPOINT_FILE_NAME = "journal.checkpoint"
+#: Formato del fichero `{v, key_version, last_generation, last_sha256, mac}`. El campo `v` no entra en el MAC.
+CHECKPOINT_FORMAT_VERSION = 1
 #: Congelada: si cambia, un checkpoint valido dejaria de verificar.
 _MAC_LABEL = b"melora.security_journal.checkpoint.v1"
 _FILE_MODE = 0o600
 _O_BINARY = getattr(os, "O_BINARY", 0)
 
 
-def checkpoint_mac(keyring: Keyring, last_generation: int, last_sha256: str) -> str:
+def checkpoint_mac(keyring: Keyring, last_generation: int, last_sha256: str, key_version: int) -> str:
+    """MAC sobre `{last_generation, last_sha256, key_version}` con la subclave de esa version de clave."""
     message = json.dumps(
-        {"last_generation": last_generation, "last_sha256": last_sha256},
+        {"key_version": key_version, "last_generation": last_generation, "last_sha256": last_sha256},
         sort_keys=True,
         separators=(",", ":"),
     ).encode("utf-8")
-    key = keyring.derive(KeyPurpose.MISC)
+    key = keyring.derive(KeyPurpose.MISC, key_version=key_version)
     return hmac.new(key, _MAC_LABEL + b"\n" + message, hashlib.sha256).hexdigest()
 
 
 def _current_generation(path: Path) -> int:
-    """Generacion del checkpoint actual; 0 si no existe o no se entiende (un ilegible se reemplaza)."""
+    """Generacion del checkpoint actual; 0 si no existe o no se entiende (un ilegible se reemplaza).
+
+    Uno sin `key_version` o de otro `v` (formato anterior a B4) cuenta como ilegible: M25 no podria verificarlo.
+    """
     try:
-        return int(json.loads(path.read_bytes())["last_generation"])
+        stored = json.loads(path.read_bytes())
+        if stored["v"] != CHECKPOINT_FORMAT_VERSION or not isinstance(stored["key_version"], int):
+            return 0
+        return int(stored["last_generation"])
     except (OSError, ValueError, KeyError, TypeError):
         return 0
 
@@ -52,11 +61,14 @@ def write_checkpoint(path: Path, keyring: Keyring, last_generation: int, last_sh
     """
     if _current_generation(path) > last_generation:
         return
+    key_version = keyring.active_version
     content = json.dumps(
         {
+            "v": CHECKPOINT_FORMAT_VERSION,
+            "key_version": key_version,
             "last_generation": last_generation,
             "last_sha256": last_sha256,
-            "mac": checkpoint_mac(keyring, last_generation, last_sha256),
+            "mac": checkpoint_mac(keyring, last_generation, last_sha256, key_version),
         },
         sort_keys=True,
     )

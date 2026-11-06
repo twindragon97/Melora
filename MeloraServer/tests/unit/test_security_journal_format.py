@@ -117,6 +117,34 @@ def test_clave_prohibida_anidada_se_rechaza() -> None:
         _line(2, GENESIS_PREV, payload={"changes": [{"detail": {"email": "a@b.c"}}]})
 
 
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"ratio": 1.5},
+        {"ratio": 1e30},
+        {"anidado": {"lista": [1, {"x": 2.0}]}},
+        {"grande": 2**53},
+        {"pequeno": -(2**53)},
+        {"anidado": [{"n": 2**60}]},
+        {"texto": "a\u0000b"},
+        {"lista": ["ok", "a\u0000b"]},
+        {"tupla": (1, 2)},
+        {"conjunto": {1}},
+        {1: "clave entera"},
+    ],
+)
+def test_payload_con_tipos_no_admitidos_se_rechaza(payload: dict) -> None:
+    with pytest.raises(JournalFormatError):
+        _line(2, GENESIS_PREV, payload=payload)
+
+
+def test_payload_con_tipos_admitidos_se_acepta() -> None:
+    payload = {"via": "self", "n": 2**53 - 1, "m": -(2**53 - 1), "ok": True, "nada": None, "l": [1, "é", {"a": False}]}
+    line, _ = _line(2, GENESIS_PREV, payload=payload)
+    assert json.loads(line)["payload"] == payload
+    assert _line(2, GENESIS_PREV, payload={"via": "self"})
+
+
 def test_ninguna_linea_generada_contiene_identidad() -> None:
     line, _ = _line(2, GENESIS_PREV, kind="role_changed", payload={"old_role": "member", "new_role": "admin"})
     for forbidden in ("user_id", "username", "email", "password", "hash"):

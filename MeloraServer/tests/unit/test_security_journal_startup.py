@@ -212,7 +212,7 @@ def test_checkpoint_se_escribe_completo_y_sin_temporales(tmp_path: Path) -> None
     content = json.loads(target.read_text(encoding="utf-8"))
     assert content["last_generation"] == 7
     assert content["last_sha256"] == "ab" * 32
-    assert content["mac"] == checkpoint_mac(KEYRING, 7, "ab" * 32)
+    assert content["mac"] == checkpoint_mac(KEYRING, 7, "ab" * 32, KEYRING.active_version)
     assert [entry.name for entry in tmp_path.iterdir()] == ["journal.checkpoint"]
 
 
@@ -231,7 +231,7 @@ def test_checkpoint_no_retrocede_con_escrituras_en_orden_inverso(tmp_path: Path)
     content = json.loads(target.read_text(encoding="utf-8"))
     assert content["last_generation"] == 5
     assert content["last_sha256"] == "55" * 32
-    assert content["mac"] == checkpoint_mac(KEYRING, 5, "55" * 32)
+    assert content["mac"] == checkpoint_mac(KEYRING, 5, "55" * 32, KEYRING.active_version)
     assert [entry.name for entry in tmp_path.iterdir()] == ["journal.checkpoint"]
 
 
@@ -258,11 +258,40 @@ def test_checkpoint_un_fallo_no_deja_el_destino_a_medias(tmp_path: Path, monkeyp
 
 
 def test_la_mac_cambia_con_el_contenido_y_con_la_clave() -> None:
-    base = checkpoint_mac(KEYRING, 1, "aa" * 32)
-    assert checkpoint_mac(KEYRING, 2, "aa" * 32) != base
-    assert checkpoint_mac(KEYRING, 1, "bb" * 32) != base
+    base = checkpoint_mac(KEYRING, 1, "aa" * 32, 1)
+    assert checkpoint_mac(KEYRING, 2, "aa" * 32, 1) != base
+    assert checkpoint_mac(KEYRING, 1, "bb" * 32, 1) != base
     other = Keyring(active_version=1, keys_by_version={1: bytes(32)})
-    assert checkpoint_mac(other, 1, "aa" * 32) != base
+    assert checkpoint_mac(other, 1, "aa" * 32, 1) != base
+
+
+def test_la_mac_cambia_si_cambia_key_version() -> None:
+    """B4: la version va firmada. Se usa la misma clave maestra en v1 y v2 para aislar el campo del mensaje."""
+    master = bytes(range(32))
+    keyring = Keyring(active_version=2, keys_by_version={1: master, 2: master})
+    assert checkpoint_mac(keyring, 1, "aa" * 32, 1) != checkpoint_mac(keyring, 1, "aa" * 32, 2)
+
+
+def test_checkpoint_guarda_key_version_y_formato(tmp_path: Path) -> None:
+    master = bytes(range(32))
+    keyring = Keyring(active_version=3, keys_by_version={3: master})
+    target = tmp_path / "journal.checkpoint"
+    write_checkpoint(target, keyring, 4, "cd" * 32)
+    content = json.loads(target.read_text(encoding="utf-8"))
+    assert content["v"] == 1
+    assert content["key_version"] == 3
+    assert content["mac"] == checkpoint_mac(keyring, 4, "cd" * 32, 3)
+
+
+def test_checkpoint_antiguo_sin_key_version_se_reemplaza_aunque_sea_de_generacion_mayor(tmp_path: Path) -> None:
+    target = tmp_path / "journal.checkpoint"
+    target.write_text(
+        json.dumps({"last_generation": 99, "last_sha256": "ee" * 32, "mac": "00"}), encoding="utf-8"
+    )
+    write_checkpoint(target, KEYRING, 1, "aa" * 32)
+    content = json.loads(target.read_text(encoding="utf-8"))
+    assert content["last_generation"] == 1
+    assert content["key_version"] == KEYRING.active_version
 
 
 # --- Vaciado periodico --------------------------------------------------------------------------------------
