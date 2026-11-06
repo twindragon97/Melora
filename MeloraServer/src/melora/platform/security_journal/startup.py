@@ -91,6 +91,11 @@ def verify_journal_against_mirror(state: MirrorState, journal_file: Path) -> Non
         raise JournalStartupRefused(
             f"El diario de seguridad {journal_file} pertenece a otra instancia; no se arranca."
         )
+    if tail.last_generation > state.generation:
+        raise JournalStartupRefused(
+            f"El diario de seguridad {journal_file} va por delante del espejo (base restaurada de una copia "
+            "anterior); no se arranca."
+        )
 
 
 async def initialize_journal(engine: AsyncEngine) -> bool:

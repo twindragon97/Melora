@@ -74,6 +74,13 @@ def test_s4_se_niega_si_el_instance_id_es_otro(tmp_path: Path) -> None:
         verify_journal_against_mirror(_state(), journal)
 
 
+def test_s4_se_niega_si_el_fichero_va_por_delante_del_espejo(tmp_path: Path) -> None:
+    journal = tmp_path / "journal.jsonl"
+    _write_journal(journal, INSTANCE)  # termina en la generacion 1
+    with pytest.raises(JournalStartupRefused):
+        verify_journal_against_mirror(_state(generation=0), journal)
+
+
 def test_s4_tolera_fichero_ausente_si_nunca_se_anexo_nada(tmp_path: Path) -> None:
     verify_journal_against_mirror(_state(generation=1, journaled=False), tmp_path / "journal.jsonl")
 

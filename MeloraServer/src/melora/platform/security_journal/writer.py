@@ -252,6 +252,7 @@ class _FileTail:
     last_generation: int
     last_sha256: str
     instance_id: str | None = None
+    prev: str = GENESIS_PREV
 
 
 def read_journal_tail(journal_file: Path) -> _FileTail:
@@ -282,10 +283,12 @@ def _read_tail(descriptor: int) -> _FileTail:
         fields = parse_line(last_line)
     except JournalFormatError as error:
         raise JournalCorrupt(f"ultima linea del diario invalida: {error}") from error
-    return _FileTail(int(fields["generation"]), str(fields["sha256"]), str(fields["instance_id"]))
+    return _FileTail(
+        int(fields["generation"]), str(fields["sha256"]), str(fields["instance_id"]), str(fields["prev"])
+    )
 
 
-_READ_INSTANCE_SQL = text("SELECT instance_id FROM security_journal_state")
+_READ_MIRROR_SQL = text("SELECT instance_id, journal_generation FROM security_journal_state")
 _READ_PENDING_SQL = text(
     "SELECT generation, kind, subject_digest, digest_key_version, payload, at "
     "FROM security_journal_entry WHERE journaled_at IS NULL ORDER BY generation ASC"
@@ -313,33 +316,63 @@ async def flush(engine: AsyncEngine, journal_file: Path) -> int:
         os.close(descriptor)
 
 
+def _require_tail_matches_mirror(tail: _FileTail, instance_id: object, mirror_generation: int) -> None:
+    """H1/B2: el fichero solo vale si es el de esta base. Sin datos en el mensaje."""
+    if tail.instance_id is not None and tail.instance_id != str(instance_id):
+        raise JournalCorrupt("el diario pertenece a otra instancia que el espejo; no se marca nada")
+    # El contador y la fila se confirman juntos, asi que el fichero nunca puede ir por delante del espejo
+    # salvo base restaurada de una copia anterior.
+    if tail.last_generation > mirror_generation:
+        raise JournalCorrupt("el diario va por delante del espejo (base restaurada?); no se marca nada")
+
+
+def _build_pending_line(row: Any, instance_id: object, previous_hash: str) -> tuple[str, str]:
+    payload = json.loads(row.payload) if isinstance(row.payload, str) else row.payload
+    return build_line(
+        kind=row.kind,
+        instance_id=instance_id,
+        generation=row.generation,
+        at=row.at,
+        subject_digest=None if row.subject_digest is None else bytes(row.subject_digest),
+        digest_key_version=row.digest_key_version,
+        payload=payload,
+        prev=previous_hash,
+    )
+
+
+def _require_row_is_file_tail(row: Any, tail: _FileTail, instance_id: object) -> None:
+    """Vaciado interrumpido: la pendiente solo puede ser la ULTIMA linea del fichero, con el mismo contenido.
+
+    Se marca despues de cada escritura, asi que una pendiente por debajo de la cola no es un vaciado
+    interrumpido. Se recalcula el sha256 con el `prev` de la cola; no hace falta leer el resto del fichero.
+    """
+    if row.generation != tail.last_generation:
+        raise JournalCorrupt("una pendiente anterior a la cola ya esta en el fichero; no se marca nada")
+    _, expected_hash = _build_pending_line(row, instance_id, tail.prev)
+    if expected_hash != tail.last_sha256:
+        raise JournalCorrupt("la ultima linea del diario no coincide con la fila pendiente; no se marca nada")
+
+
 async def _append_pending(engine: AsyncEngine, descriptor: int) -> int:
     tail = _read_tail(descriptor)
     appended = 0
     async with engine.connect() as connection:
-        instance_id = (await connection.execute(_READ_INSTANCE_SQL)).scalar_one()
+        mirror = (await connection.execute(_READ_MIRROR_SQL)).one()
+        instance_id = mirror.instance_id
+        _require_tail_matches_mirror(tail, instance_id, int(mirror.journal_generation))
         pending = (await connection.execute(_READ_PENDING_SQL)).all()
         await connection.rollback()  # cierra la lectura; el marcado va en transacciones cortas
         last_generation, previous_hash = tail.last_generation, tail.last_sha256
         for row in pending:
             if row.generation <= last_generation:
-                # Ya esta en el fichero (vaciado interrumpido antes de marcar): solo se marca.
+                # Ya esta en el fichero (vaciado interrumpido antes de marcar): solo se marca, si es la misma.
+                _require_row_is_file_tail(row, tail, instance_id)
                 await connection.execute(_MARK_JOURNALED_SQL, {"generation": row.generation})
                 await connection.commit()
                 continue
             if row.generation != last_generation + 1:
                 break
-            payload = json.loads(row.payload) if isinstance(row.payload, str) else row.payload
-            line, line_hash = build_line(
-                kind=row.kind,
-                instance_id=instance_id,
-                generation=row.generation,
-                at=row.at,
-                subject_digest=None if row.subject_digest is None else bytes(row.subject_digest),
-                digest_key_version=row.digest_key_version,
-                payload=payload,
-                prev=previous_hash,
-            )
+            line, line_hash = _build_pending_line(row, instance_id, previous_hash)
             os.write(descriptor, (line + "\n").encode("utf-8"))
             os.fsync(descriptor)
             await connection.execute(_MARK_JOURNALED_SQL, {"generation": row.generation})

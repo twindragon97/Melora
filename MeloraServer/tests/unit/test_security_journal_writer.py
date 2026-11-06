@@ -15,8 +15,9 @@ from uuid import UUID, uuid4
 import pytest
 
 from melora.platform.keyring import Keyring
-from melora.platform.security_journal.format import GENESIS_PREV, validate_chain
+from melora.platform.security_journal.format import GENESIS_PREV, build_line, validate_chain
 from melora.platform.security_journal.writer import (
+    JournalCorrupt,
     JournalUnavailable,
     KindClass,
     flush,
@@ -87,8 +88,10 @@ class FakeConnection:
         if "INSERT INTO security_journal_entry" in sql:
             self._db.entries[params["generation"]] = {**params, "journaled_at": None}
             return FakeResult([])
-        if "SELECT instance_id FROM security_journal_state" in sql:
-            return FakeResult([SimpleNamespace(instance_id=INSTANCE_ID)])
+        if "SELECT instance_id, journal_generation FROM security_journal_state" in sql:
+            return FakeResult(
+                [SimpleNamespace(instance_id=INSTANCE_ID, journal_generation=self._db.generation)]
+            )
         if "FROM security_journal_entry WHERE journaled_at IS NULL" in sql:
             rows = [
                 SimpleNamespace(
@@ -227,6 +230,51 @@ def test_flush_no_duplica_si_el_marcado_se_interrumpio(tmp_path: Path) -> None:
     assert asyncio.run(flush(database.engine(), journal_file)) == 0
     assert len(_lines(journal_file)) == 2
     assert database.entries[2]["journaled_at"] is not None
+
+
+def _flushed_two(tmp_path: Path) -> tuple[FakeDatabase, Path]:
+    database = FakeDatabase()
+    _stage(database)
+    _stage(database)
+    journal_file = tmp_path / "journal.jsonl"
+    asyncio.run(flush(database.engine(), journal_file))
+    return database, journal_file
+
+
+def test_flush_no_marca_si_el_instance_id_de_la_cola_es_otro(tmp_path: Path) -> None:
+    database, _ = _flushed_two(tmp_path)
+    foreign = tmp_path / "foreign.jsonl"
+    line, _ = build_line(
+        kind="credential_changed", instance_id=uuid4(), generation=1, at=AT, subject_digest=DIGEST,
+        digest_key_version=1, payload={"via": "self"}, prev=GENESIS_PREV,
+    )
+    foreign.write_bytes((line + "\n").encode("utf-8"))
+    database.entries[1]["journaled_at"] = None
+
+    with pytest.raises(JournalCorrupt):
+        asyncio.run(flush(database.engine(), foreign))
+    assert database.entries[1]["journaled_at"] is None
+
+
+def test_flush_no_marca_si_la_cola_va_por_delante_del_espejo(tmp_path: Path) -> None:
+    database, journal_file = _flushed_two(tmp_path)
+    database.generation = 1  # base restaurada de una copia anterior; la fila 2 coincide con la cola
+    database.entries[2]["journaled_at"] = None
+
+    with pytest.raises(JournalCorrupt):
+        asyncio.run(flush(database.engine(), journal_file))
+    assert database.entries[2]["journaled_at"] is None
+    assert len(_lines(journal_file)) == 2
+
+
+def test_flush_no_marca_si_la_linea_de_la_cola_difiere_de_la_pendiente(tmp_path: Path) -> None:
+    database, journal_file = _flushed_two(tmp_path)
+    database.entries[2]["journaled_at"] = None
+    database.entries[2]["payload"] = {"via": "otro"}  # misma generacion, otro contenido
+
+    with pytest.raises(JournalCorrupt):
+        asyncio.run(flush(database.engine(), journal_file))
+    assert database.entries[2]["journaled_at"] is None
 
 
 def test_la_primera_linea_encadena_con_genesis(tmp_path: Path) -> None:
