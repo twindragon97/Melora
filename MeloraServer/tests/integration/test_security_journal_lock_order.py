@@ -44,7 +44,11 @@ LOCK_WAIT_POLL_SECONDS = 0.1
 LOCK_WAIT_LIMIT_SECONDS = 10.0
 _BREAK_GLASS_PASSWORD = "tendedero-azul-lluvia-4471"
 # `pg_locks` es visible para cualquier rol; `pg_stat_activity` oculta las sesiones de otros roles (api vs dueno).
-_LOCK_WAITERS_SQL = text("SELECT count(*) FROM pg_locks WHERE NOT granted")
+# Solo cuenta a quien espera POR el backend del break-glass: un `NOT granted` a secas veria esperas de todo el cluster.
+_LOCK_WAITERS_SQL = text(
+    "SELECT count(*) FROM (SELECT DISTINCT pid FROM pg_locks WHERE NOT granted AND pid <> pg_backend_pid()) waiter "
+    "WHERE :break_glass_pid = ANY(pg_blocking_pids(waiter.pid))"
+)
 
 
 async def _change_password(client: httpx.AsyncClient, account: _Account) -> httpx.Response:
@@ -55,13 +59,15 @@ async def _change_password(client: httpx.AsyncClient, account: _Account) -> http
     )
 
 
-async def _wait_for_lock_waiter(engine: AsyncEngine) -> bool:
-    """Espera (acotado) a que alguna conexion este bloqueada esperando un candado; devuelve si la vio."""
+async def _wait_for_lock_waiter(engine: AsyncEngine, break_glass_pid: int) -> bool:
+    """Espera (acotado) a que alguna conexion este bloqueada por el backend dado; devuelve si la vio."""
     loop = asyncio.get_running_loop()
     deadline = loop.time() + LOCK_WAIT_LIMIT_SECONDS
     while loop.time() < deadline:
         async with engine.connect() as connection:
-            waiters = (await connection.execute(_LOCK_WAITERS_SQL)).scalar_one()
+            waiters = (
+                await connection.execute(_LOCK_WAITERS_SQL, {"break_glass_pid": break_glass_pid})
+            ).scalar_one()
             await connection.rollback()
         if waiters:
             return True
@@ -96,11 +102,12 @@ async def test_n5_break_glass_y_cambio_propio_sobre_el_mismo_owner_no_se_interbl
     break_glass_at_stage = asyncio.Event()
     other_operation_waited: list[bool] = []
 
-    async def stage_after_the_other_operation_waits(*args: Any, **kwargs: Any) -> int:
+    async def stage_after_the_other_operation_waits(connection: Any, *args: Any, **kwargs: Any) -> int:
         # El break-glass ya tiene la fila del Owner (`_lock_active_owner`) y aun no ha tocado el contador.
+        break_glass_pid = (await connection.execute(text("SELECT pg_backend_pid()"))).scalar_one()
         break_glass_at_stage.set()
-        other_operation_waited.append(await _wait_for_lock_waiter(env.owner_engine))
-        return await real_stage(*args, **kwargs)
+        other_operation_waited.append(await _wait_for_lock_waiter(env.owner_engine, break_glass_pid))
+        return await real_stage(connection, *args, **kwargs)
 
     monkeypatch.setattr(owner_break_glass, "stage", stage_after_the_other_operation_waits)
 
