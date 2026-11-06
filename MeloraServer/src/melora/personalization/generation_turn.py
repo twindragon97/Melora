@@ -59,6 +59,7 @@ from melora.personalization.turn_logic import (
     decide_turn_end,
     next_to_resolve,
     publish_actions,
+    done_radios_to_close,
     radios_to_close,
     should_stop,
     track_id_of,
@@ -385,6 +386,8 @@ class GenerationTurnRunner:
         if end.demand_after == DEMAND_NONE:
             for ref in radios_to_close(planned, tracks_by_mix, snapshot.progress):
                 await self._publisher.close_unbuilt_radio(guard, ref)
+            for ref in done_radios_to_close(planned, tracks_by_mix, snapshot.progress):
+                await self._publisher.close_done_radio(guard, ref)
             if any(is_on_demand(ref) for ref in snapshot.progress):
                 await self._publisher.remove_idle_radios(guard, RADIO_ON_DEMAND_IDLE_TTL)
         if demand == DEMAND_REGENERATION and end.demand_after == DEMAND_NONE:

@@ -207,6 +207,46 @@ async def test_con_el_grafo_conocido_y_vacio_la_radio_se_rinde_con_cero_items_y_
     assert [n for c, n in notes if c == PERSONALIZATION_MIXES_CHANNEL]
 
 
+async def test_la_radio_hecha_con_pistas_bajo_el_objetivo_se_cierra_avisa_y_no_se_reclama(e: E) -> None:  # noqa: F811
+    # R-sG1: con 6 pistas y todo decidido, el turno acaba sin demanda y `is_filling` debe bajar; si no, `claim_next`
+    # la reclama cada 5 minutos hasta los 30 días de inactividad.
+    seed_key, seed_name, entry = await _seed_graph(e, similars=_SIMILARS)
+    guard = await _user(e)
+    mix_id = await _radio(e, guard, seed_key, seed_name, entry_track=entry)
+    runner = _runner(e, _Provider())
+
+    turns = 0
+    async with _listening(e) as received:
+        while turns <= RADIO_ON_DEMAND_GIVE_UP_TURNS + 1:
+            if not await _turn(e, runner, guard):
+                break
+            turns += 1
+            if not (await _radio_row(e, mix_id))["is_filling"]:
+                break
+        notes = await _of(e, received, guard)
+
+    row = await _radio_row(e, mix_id)
+    assert row is not None
+    assert RADIO_ON_DEMAND_MIN_PUBLISH <= len(await _item_ids(e, mix_id)) < 50
+    assert row["is_filling"] is False
+    assert [n for c, n in notes if c == PERSONALIZATION_MIXES_CHANNEL]
+    await e.x("UPDATE mix_generation_state SET not_before = now() - interval '1 hour', last_turn_at = now() - interval '1 hour'")
+    assert await PostgresGenerationStateStore(e.worker).claim_next() is None
+
+
+async def test_close_done_radio_no_cierra_la_que_tiene_menos_del_minimo_ni_la_de_otro_usuario(e: E) -> None:  # noqa: F811
+    guard = await _user(e)
+    few = await _radio(e, guard, e.key("Poca"), e.name("Poca"), items=RADIO_ON_DEMAND_MIN_PUBLISH - 1)
+    enough = await _radio(e, guard, e.key("Basta"), e.name("Basta"), items=RADIO_ON_DEMAND_MIN_PUBLISH)
+    store = PostgresMixPublisherStore(e.worker)
+    from melora.personalization.batch_plan import seeded_ref
+
+    assert await store.close_done_radio(guard, seeded_ref("radio", "on_demand", e.key("Poca"))) is False
+    assert await store.close_done_radio(guard, seeded_ref("radio", "on_demand", e.key("Basta"))) is True
+    assert (await _radio_row(e, few))["is_filling"] is True
+    assert (await _radio_row(e, enough))["is_filling"] is False
+
+
 # 5. Limpieza ------------------------------------------------------------------------------------------
 
 

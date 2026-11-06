@@ -25,6 +25,7 @@ from melora.personalization.turn_logic import (
     OP_APPEND,
     assemble_mix_tracks,
     decide_turn_end,
+    done_radios_to_close,
     publish_actions,
     radios_to_close,
 )
@@ -101,6 +102,17 @@ def test_sin_grafo_la_radio_sin_pistas_se_cierra_y_la_publicada_no() -> None:
     assert radios_to_close(planned, {}, progress) == (RADIO,)
     enough = {RADIO: _ids(RADIO_ON_DEMAND_MIN_PUBLISH)}
     assert radios_to_close(planned, enough, progress) == ()
+
+
+def test_la_radio_hecha_con_pistas_y_por_debajo_del_objetivo_se_cierra() -> None:
+    # R-sG1: con pistas y sin demanda, `is_filling` seguiría puesto y `claim_next` la reclamaría cada 5 minutos.
+    partial = MixProgress(published=True, filled=30, due_at=NOW + timedelta(days=1), full=False)
+    planned = [PlannedMix(RADIO, _keys("acdc", 60)), PlannedMix(OTHER_RADIO, _keys("queen", 60))]
+    progress = {RADIO: partial, OTHER_RADIO: BUILT_FULL}
+    tracks = {RADIO: _ids(30), OTHER_RADIO: _ids(30)}
+    assert done_radios_to_close(planned, tracks, progress) == (RADIO,)
+    assert done_radios_to_close(planned, {RADIO: _ids(RADIO_ON_DEMAND_MIN_PUBLISH - 1)}, progress) == ()
+    assert done_radios_to_close([PlannedMix((DAILY, 1), ())], {(DAILY, 1): _ids(30)}, {(DAILY, 1): partial}) == ()
 
 
 def _end(*, cycle_turns_before: int, candidates=(), tracks=(), unread=()):

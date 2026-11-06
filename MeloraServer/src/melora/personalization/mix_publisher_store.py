@@ -122,6 +122,13 @@ _CLOSE_UNBUILT_RADIO = text(
     "UPDATE mix SET is_filling = false WHERE user_id = :user_id AND id = :mix_id AND origin = 'on_demand' "
     "AND is_filling AND NOT EXISTS (SELECT 1 FROM mix_item WHERE mix_id = mix.id AND generation = mix.current_generation)"
 )
+# Una radio `on_demand` con pistas (>= :min_items) que el worker dio por hecha sin llegar al objetivo (R-sG1): sin
+# cerrarla, `claim_next` la reclama cada 5 minutos por «radio a medias».
+_CLOSE_DONE_RADIO = text(
+    "UPDATE mix SET is_filling = false WHERE user_id = :user_id AND id = :mix_id AND origin = 'on_demand' "
+    "AND is_filling AND (SELECT count(*) FROM mix_item WHERE mix_id = mix.id AND generation = mix.current_generation) "
+    ">= :min_items"
+)
 _DELETE_IDLE_RADIOS = text(
     "DELETE FROM mix WHERE user_id = :user_id AND origin = 'on_demand' "
     "AND last_requested_at < now() - make_interval(secs => CAST(:ttl_seconds AS double precision)) RETURNING id"
@@ -397,6 +404,26 @@ class PostgresMixPublisherStore:
                 return False
             result = await connection.execute(
                 _CLOSE_UNBUILT_RADIO, {"user_id": guard.user_id, "mix_id": existing[0]}
+            )
+            if result.rowcount == 0:
+                return False
+            await self._announce(connection, guard)
+            return True
+
+    async def close_done_radio(self, guard: LinkGuard, ref: MixRef) -> bool:
+        """Deja la radio `on_demand` con pistas, hecha pero por debajo del objetivo, con `is_filling = false` y avisa."""
+        seed = seed_of(ref)
+        if seed is None or seed[0] != MixOrigin.ON_DEMAND.value:
+            raise ValueError("sólo se cierra una radio on_demand")
+        async with self._engine.begin() as connection:
+            if not await self._link_holds(connection, guard):
+                return False
+            existing = await self._lock_mix(connection, guard, ref)
+            if existing is None:
+                return False
+            result = await connection.execute(
+                _CLOSE_DONE_RADIO,
+                {"user_id": guard.user_id, "mix_id": existing[0], "min_items": min_items(ref)},
             )
             if result.rowcount == 0:
                 return False

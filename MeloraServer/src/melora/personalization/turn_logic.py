@@ -195,6 +195,26 @@ def radios_to_close(
     )
 
 
+def done_radios_to_close(
+    planned: Sequence[PlannedMix],
+    tracks_by_mix: Mapping[MixRef, tuple[uuid.UUID, ...]],
+    progress: Mapping[MixRef, MixProgress],
+) -> tuple[MixRef, ...]:
+    """Radios `on_demand` que se siguen llenando, con pistas suficientes, cuando el turno deja al usuario sin demanda (R-sG1).
+
+    Sin demanda toda radio planificada está hecha: lo que no llegó al objetivo se queda como está, y sin cerrarla
+    `is_filling` la mantendría reclamable para siempre. La radio sin pistas la cierra `radios_to_close`.
+    """
+    return tuple(
+        mix.ref
+        for mix in planned
+        if is_on_demand(mix.ref)
+        and (state := progress.get(mix.ref)) is not None
+        and not state.full
+        and len(tracks_by_mix.get(mix.ref, ())) >= min_items(mix.ref)
+    )
+
+
 def next_to_resolve(
     queue: Sequence[tuple[MixRef, TrackKey]],
     durations: Mapping[TrackKey, DurationState],
