@@ -66,6 +66,7 @@ fijo a móvil en otros sitios son anteriores a M23c: van a `improvements.md` §4
 | S1 `8a177a11` | 2371 ok, **20 fallos** | Todos son `InvalidColumnReferenceError`: el `ON CONFLICT` del publicador no casaba con el único parcial de 0051. Arreglado en S1-fix `bebce970` (los 5 ficheros afectados dan 42/0) |
 | S1+S1-fix+S2+I-S2 `0ae50fda` | **2401 ok, 0 fallos** (1 h 18 min) | El código de S3 y siguientes se escribió con la batería en marcha. Hace falta otra batería sobre el árbol final (incluye la migración 0052) |
 | Árbol final `b9a5d911` (+ docs `72f62c05`) | 2472 ok, **2 fallos**, 1 skip (1 h 32 min) | Los dos son guardas de permisos de `test_catalog_schema.py` que no se pusieron al día con concesiones hechas a propósito: la API lee `demand` (0052) y el worker lee las posiciones de `album_track` (0053). Corregidas en `3b92d017`; ese fichero y `test_migration_0053.py` dan 58/0. La 0054 de R-sR1 obliga a otra batería completa |
+| Con 0054 y R-sR5 `0b6b7d35` | 2475 ok, **1 fallo**, 1 skip (1 h 31 min) | `test_scrobble_purge::test_batches_of_500…` borró 700 filas en un lote de 500. Pasa solo (6/0). Es el defecto de M22 ya anotado en `m22b-review-audit.md` (el `LIMIT` de la subconsulta con `SKIP LOCKED` no está garantizado) y no lo toca ningún commit de M23c. Se saca a una tarea aparte |
 
 ### Revisión del servidor, lado API (`377267f1..994f5d9e`): PASS, 2026-11-05
 
