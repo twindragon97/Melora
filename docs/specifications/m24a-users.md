@@ -72,6 +72,13 @@ decide si anota la divergencia en el ADR.
 - **Errores:** sobre el envoltorio de error existente `[A VERIFICAR]` (el de `SESSION_REVOKED`). Los `code` de esta spec
   son propuestas `[PROPIO]`, estables una vez publicados. Las denegaciones de `canActOn` llevan el **motivo** en `code`
   (B3: «pruebas negativas con el motivo estable»).
+  **Decidido en S7:** los códigos se publican en el estilo del repositorio, en minúsculas y con punto
+  (`auth.invalid_credentials`, `auth.session_revoked`). Los nombres en MAYÚSCULAS de esta spec son sólo etiquetas.
+  Por ejemplo, `INVALID_CURRENT_PASSWORD` se publica como `auth.invalid_current_password` y `PASSWORD_POLICY` como
+  `auth.password_policy`. Cada pieza nueva sigue el mismo criterio.
+- **Política de contraseña (medida en S7):** es la de `validate_password_policy`, de ADR-0006 §4: entre **10** y 256
+  caracteres, con lista de denegación y sin el nombre del producto ni el de la instancia. El texto de las maquetas se
+  corrigió a «At least 10 characters».
 - **Contraseña actual errónea en una ruta con sesión → `403 INVALID_CURRENT_PASSWORD`, nunca `401`.** Un `401` sobre
   una sesión válida lo puede tratar la capa HTTP del cliente como sesión muerta (refresco o salida), y 09b / D09b exigen
   que el error se quede bajo el campo. `[A VERIFICAR]` en la primera pieza de cliente que el interceptor decide por
