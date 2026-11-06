@@ -43,6 +43,7 @@ from melora.audit.entry import (
     ProvisioningOrigin,
 )
 from melora.audit.store import best_effort_audit, record
+from melora.audit.tombstone import compute_subject_digest
 from melora.identity.account_rules import (
     InvalidAccountFieldError,
     validate_email,
@@ -56,6 +57,7 @@ from melora.identity.passwords import (
 from melora.identity.permissions import CREATABLE_ROLES, Role
 from melora.platform.config import Settings, load_handshake_settings
 from melora.platform.errors import WeakPasswordError
+from melora.platform.keyring import Keyring
 
 _ACTIVE_STATUS = "active"
 
@@ -110,13 +112,13 @@ def validate_new_user(new_user: NewUser) -> None:
 _INSERT_USER_SQL = text(
     "INSERT INTO app_user "
     "(id, username, email, display_name, password_hash, role, status, "
-    "created_at, updated_at) "
+    "created_at, updated_at, subject_digest, digest_key_version) "
     "VALUES (:id, :username, :email, :display_name, :password_hash, "
-    ":role, :status, :now, :now)"
+    ":role, :status, :now, :now, :subject_digest, :digest_key_version)"
 )
 
 
-async def create_user(settings: Settings, new_user: NewUser) -> uuid.UUID:
+async def create_user(settings: Settings, new_user: NewUser, keyring: Keyring) -> uuid.UUID:
     """Da de alta la cuenta y devuelve su identificador.
 
     Usa el rol `melora_owner` de PostgreSQL, no el de la aplicación: dar de
@@ -145,6 +147,8 @@ async def create_user(settings: Settings, new_user: NewUser) -> uuid.UUID:
                         _INSERT_USER_SQL,
                         {
                             "id": user_id,
+                            "subject_digest": compute_subject_digest(keyring, user_id),
+                            "digest_key_version": keyring.active_version,
                             "username": new_user.username,
                             "email": new_user.email,
                             "display_name": display_name,

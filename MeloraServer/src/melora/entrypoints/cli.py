@@ -6,6 +6,7 @@ import argparse
 import asyncio
 import getpass
 import sys
+from typing import TYPE_CHECKING
 
 from melora.identity.permissions import CREATABLE_ROLES, Role
 from melora.platform.config import (
@@ -18,6 +19,9 @@ from melora.platform.config import (
 )
 from melora.platform.errors import ConfigurationError
 from melora.platform.logging import configure_logging
+
+if TYPE_CHECKING:
+    from melora.platform.keyring import Keyring
 
 
 def _build_parser(environment: Environment) -> argparse.ArgumentParser:
@@ -349,7 +353,31 @@ def _lastfm_clear_stop(settings: Settings) -> int:
     return asyncio.run(run())
 
 
-def _create_user(settings: object, args: argparse.Namespace) -> int:
+def _load_verified_keyring(settings: Settings) -> Keyring:
+    """Carga el llavero y comprueba que es la misma clave, no solo una (SEC-F4).
+
+    Lo usan las órdenes que escriben un digest derivado de `k_tombstone` (`delete-user`
+    crea un tombstone; `create-user` el digest del sujeto): con la clave equivocada el
+    digest queda irrecalculable. Los imports son perezosos por el mismo motivo que los de
+    cada orden.
+    """
+    from melora.data.keyring_check import read_key_versions_in_use, verify_or_record_check_value
+    from melora.platform.config import load_keyring_settings
+    from melora.platform.keyring import load_keyring
+
+    # `asyncio.run` dentro de la función que `load_keyring` espera síncrona: se llama
+    # antes del `asyncio.run` principal, así que no hay bucle activo.
+    keyring = load_keyring(
+        load_keyring_settings(),
+        read_versions_in_use=lambda: asyncio.run(
+            read_key_versions_in_use(settings.owner_database_url)
+        ),
+    )
+    asyncio.run(verify_or_record_check_value(settings.owner_database_url, keyring))
+    return keyring
+
+
+def _create_user(settings: Settings, args: argparse.Namespace) -> int:
     """`melora create-user`, el alta mínima de M5 (§11, P1).
 
     Import perezoso por el mismo motivo que `api`: este módulo lo carga
@@ -374,8 +402,9 @@ def _create_user(settings: object, args: argparse.Namespace) -> int:
         role=Role(args.role),
     )
     try:
-        user_id = asyncio.run(create_user(settings, new_user))
-    except UserProvisioningError as exc:
+        keyring = _load_verified_keyring(settings)
+        user_id = asyncio.run(create_user(settings, new_user, keyring))
+    except (UserProvisioningError, ConfigurationError) as exc:
         print(str(exc), file=sys.stderr)
         return 2
 
@@ -391,10 +420,7 @@ def _delete_user(settings: Settings, args: argparse.Namespace) -> int:
     Nunca imprime el identificador de la cuenta: solo el seudónimo, que es lo
     único que queda de ella en el rastro.
     """
-    from melora.data.keyring_check import read_key_versions_in_use, verify_or_record_check_value
     from melora.identity.user_deletion import UserDeletionError, delete_user
-    from melora.platform.config import load_keyring_settings
-    from melora.platform.keyring import load_keyring
 
     username = args.username.strip()
     print(
@@ -411,20 +437,7 @@ def _delete_user(settings: Settings, args: argparse.Namespace) -> int:
         return 2
 
     try:
-        # `asyncio.run` dentro de la función que `load_keyring` espera síncrona:
-        # se llama antes del `asyncio.run` principal, así que no hay bucle activo.
-        keyring = load_keyring(
-            load_keyring_settings(),
-            read_versions_in_use=lambda: asyncio.run(
-                read_key_versions_in_use(settings.owner_database_url)
-            ),
-        )
-        # Que sea la misma clave, no solo una clave (SEC-F4). Importa aqui
-        # especialmente: esta orden **crea** un tombstone, y hacerlo con la clave
-        # equivocada deja un digest que ya no se puede recalcular.
-        asyncio.run(
-            verify_or_record_check_value(settings.owner_database_url, keyring)
-        )
+        keyring = _load_verified_keyring(settings)
         deleted = asyncio.run(delete_user(settings, keyring, username))
     except (UserDeletionError, ConfigurationError) as exc:
         print(str(exc), file=sys.stderr)

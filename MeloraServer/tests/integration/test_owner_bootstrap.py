@@ -37,14 +37,22 @@ from melora.identity.bootstrap import (
     OWNER_ACCOUNT_EMAIL_ENV,
     OWNER_ACCOUNT_PASSWORD_ENV,
     OWNER_ACCOUNT_USERNAME_ENV,
-    bootstrap_owner,
+    bootstrap_owner as _bootstrap_owner,
 )
+from melora.audit.tombstone import compute_subject_digest
 from melora.identity.passwords import Argon2PasswordHasher, load_password_hashing_settings
 from melora.platform.config import SERVER_NAME_ENV, Settings
 from melora.platform.errors import ConfigurationError
+from melora.platform.keyring import Keyring
 from tests.conftest import isolate_from_real_dotenv
 
 _OWNER_PASSWORD = "una-contraseña-de-owner-9"
+_KEYRING = Keyring(active_version=1, keys_by_version={1: bytes(range(32))})
+
+
+async def bootstrap_owner(settings: Settings) -> None:
+    """`bootstrap_owner` con un llavero fijo (M24a-1a: el INSERT lleva el digest)."""
+    await _bootstrap_owner(settings, _KEYRING)
 
 _OWNER_ENV_NAMES = (
     OWNER_ACCOUNT_USERNAME_ENV,
@@ -131,7 +139,8 @@ async def _fetch_owners(settings: Settings) -> list[dict[str, object]]:
         async with engine.connect() as connection:
             result = await connection.execute(
                 text(
-                    "SELECT id, username, email, password_hash, role, status "
+                    "SELECT id, username, email, password_hash, role, status, "
+                    "subject_digest, digest_key_version "
                     "FROM app_user WHERE role = 'owner'"
                 )
             )
@@ -191,6 +200,8 @@ async def test_camino_1_crea_el_owner_cuando_no_existe(
     assert len(owners) == 1
     assert owners[0]["username"] == "test_user"
     assert owners[0]["status"] == "active"
+    assert bytes(owners[0]["subject_digest"]) == compute_subject_digest(_KEYRING, owners[0]["id"])
+    assert owners[0]["digest_key_version"] == _KEYRING.active_version
 
     hasher = Argon2PasswordHasher(load_password_hashing_settings())
     assert await hasher.verify(_OWNER_PASSWORD, owners[0]["password_hash"]) is True

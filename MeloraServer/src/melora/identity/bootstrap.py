@@ -45,6 +45,7 @@ from melora.audit.entry import (
     ProvisioningOrigin,
 )
 from melora.audit.store import best_effort_audit, record
+from melora.audit.tombstone import compute_subject_digest
 from melora.data.advisory_lock import acquire_owner_bootstrap_lock
 from melora.data.engine import create_app_engine
 from melora.identity.account_rules import (
@@ -60,6 +61,7 @@ from melora.identity.passwords import (
 from melora.identity.permissions import Role
 from melora.platform.config import Settings, load_dotenv_into_environ, load_handshake_settings
 from melora.platform.errors import ConfigurationError, WeakPasswordError
+from melora.platform.keyring import Keyring
 
 logger = logging.getLogger(__name__)
 
@@ -239,17 +241,20 @@ async def _insert_owner(
     user_id: uuid.UUID,
     config: OwnerBootstrapConfig,
     password_hash: str,
+    keyring: Keyring,
 ) -> None:
     now = datetime.now(timezone.utc)
     await connection.execute(
         text(
             "INSERT INTO app_user "
             "(id, username, email, display_name, password_hash, role, status, "
-            "created_at, updated_at) "
+            "created_at, updated_at, subject_digest, digest_key_version) "
             "VALUES (:id, :username, :email, :display_name, :password_hash, "
-            ":role, :status, :now, :now)"
+            ":role, :status, :now, :now, :subject_digest, :digest_key_version)"
         ),
         {
+            "subject_digest": compute_subject_digest(keyring, user_id),
+            "digest_key_version": keyring.active_version,
             "id": user_id,
             "username": config.username,
             "email": config.email,
@@ -262,7 +267,7 @@ async def _insert_owner(
     )
 
 
-async def bootstrap_owner(settings: Settings) -> None:
+async def bootstrap_owner(settings: Settings, keyring: Keyring) -> None:
     """Punto de entrada de la fase de preparación (ADR-0010 §3.3.1, paso 2).
 
     Abre su propia conexión como `melora_app` (nunca `melora_owner`: el
@@ -287,7 +292,7 @@ async def bootstrap_owner(settings: Settings) -> None:
                 config = load_owner_bootstrap_config()
                 user_id = uuid.uuid4()
                 password_hash = await hasher.hash(config.password)
-                await _insert_owner(connection, user_id, config, password_hash)
+                await _insert_owner(connection, user_id, config, password_hash, keyring)
                 # Actor `system`: todavía no existe ninguna cuenta que pueda
                 # actuar. Tolerante (ver `audit/store.py`): un fallo de
                 # auditoría no puede impedir que el servidor arranque con su

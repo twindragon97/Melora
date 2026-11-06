@@ -30,9 +30,10 @@ from sqlalchemy.exc import SQLAlchemyError
 from melora.data.migrate import apply_migrations
 from melora.data.keyring_check import read_key_versions_in_use, verify_or_record_check_value
 from melora.identity.bootstrap import bootstrap_owner
+from melora.identity.subject_digest_backfill import backfill_subject_digests
 from melora.interfaces.http.app import create_app
 from melora.platform.config import load_keyring_settings
-from melora.platform.keyring import load_keyring
+from melora.platform.keyring import Keyring, load_keyring
 from melora.platform.logging import MediaTicketRedactionFilter
 from melora.platform.config import (
     OWNER_PASSWORD_ENV,
@@ -219,15 +220,18 @@ async def _prepare(settings: Settings) -> None:
     except (OSError, SQLAlchemyError) as exc:
         raise DatabaseUnavailableError(str(exc)) from exc
 
-    await _load_keyring_or_fail(settings)
+    keyring = await _load_keyring_or_fail(settings)
 
+    # El relleno va primero (M24a-1a §1.3) y sin llavero no hay relleno: el fallo de
+    # `_load_keyring_or_fail` ya ha detenido el arranque (B1 de ADR-0039 §6).
     try:
-        await bootstrap_owner(settings)
+        await backfill_subject_digests(settings, keyring)
+        await bootstrap_owner(settings, keyring)
     except (OSError, SQLAlchemyError) as exc:
         raise DatabaseUnavailableError(str(exc)) from exc
 
 
-async def _load_keyring_or_fail(settings: Settings) -> None:
+async def _load_keyring_or_fail(settings: Settings) -> Keyring:
     """Carga el llavero en el arranque (ADR-0006 10), o lo impide.
 
     Funcion propia y no un trozo de `_prepare` para poder probarla sin
@@ -270,5 +274,6 @@ async def _load_keyring_or_fail(settings: Settings) -> None:
         await verify_or_record_check_value(settings.owner_database_url, keyring)
     except (OSError, SQLAlchemyError) as exc:
         raise DatabaseUnavailableError(str(exc)) from exc
+    return keyring
 
 
