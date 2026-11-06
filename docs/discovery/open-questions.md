@@ -4699,6 +4699,16 @@ Tras M29 el owner elige **M23**. Inventario y preguntas en `docs/discovery/m23-m
 13. **Medir Last.fm antes de diseñar:** sí, con un script que ejecuta el owner, como en M22. Hecho:
     `docs/research/lastfm-official/mediciones-m23.md`.
 
+### D-325 · M23c: tope diario de radios y Genre que pierde el solape (2026-11-06, decidida)
+
+Sale de A-s1 y R-sG3(a) de la revisión y auditoría del servidor (`docs/quality/m23c-review-audit.md`). El owner elige la opción
+recomendada en las dos:
+
+1. **Tope diario de radios nuevas** (A-s1): por ejemplo 20 al día por usuario, ajustable. Volver a pedir una radio que ya
+   existe no cuenta. Al pasar del tope, el servidor no la crea y el cliente avisa.
+2. **Un Genre publicado que pierde el solape frente a otro parecido** (R-sG3a) se conserva hasta su renovación (7 días) y solo
+   entonces se decide si sigue. No se borra en mitad de su vigencia.
+
 ### D-324 · M23c: «Go to radio» en el menú «…» de artista y álbum (2026-11-05, decidida)
 
 R-c3 de la revisión: C7 lo había puesto como botón visible porque esas cabeceras no tenían menú. El owner elige, con la
