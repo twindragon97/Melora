@@ -4699,6 +4699,18 @@ Tras M29 el owner elige **M23**. Inventario y preguntas en `docs/discovery/m23-m
 13. **Medir Last.fm antes de diseñar:** sí, con un script que ejecuta el owner, como en M22. Hecho:
     `docs/research/lastfm-official/mediciones-m23.md`.
 
+### D-334 · M24a: suposiciones de la spec (2026-11-06, decidida)
+
+Las suposiciones son las de `docs/specifications/m24a-users.md` §9. Todas con la opción recomendada.
+
+1. **M24a-1 se parte en dos:** 1a (diario y cambiar contraseña) y 1b (email, nombre, avatar y 2FA). Quedan siete entregas, cada una con su APROBADO.
+2. **Hasta M24a-2**, al cambiar la contraseña los otros dispositivos salen en su siguiente petición o en 30 s como mucho. Se acepta como temporal.
+3. **Caducidades de invitación:** 1, 7 o 30 días, con 7 por defecto.
+4. **Lo que no tiene marco en las maquetas:**
+   - Editar el perfil y quitar el avatar se hacen con los componentes ya aprobados: una hoja en móvil y un diálogo en escritorio, con «Remove photo» dentro.
+   - En la ficha, los botones de las entregas siguientes se ven deshabilitados con «Coming soon».
+5. **Resto de suposiciones técnicas (§9: 8-11):** se aceptan como están en la spec.
+
 ### D-333 · ADR-0039 aceptado (2026-11-06, decidida)
 
 El owner acepta ADR-0039 (`1de20e00`), que pasa a Accepted. Se aprueban expresamente sus enmiendas:

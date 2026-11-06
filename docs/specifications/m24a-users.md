@@ -761,10 +761,9 @@ Orden recomendado: 1a → 1b → 2 → 3 → 4 → 5 → 6. Cliente y servidor d
 3. **[SUPOSICIÓN] Editar perfil (nombre y avatar) no tiene marco.** Se propone una pantalla con el estilo de 09 / D09
    desde «Edit», con «Change photo», «Remove photo» y el campo de nombre. ¿Basta o quiere maqueta antes de 1b?
 4. **[SUPOSICIÓN] Quitar el avatar** (`DELETE /me/avatar`) no está en la maqueta; se propone ofrecerlo.
-5. **[SUPOSICIÓN] Privacidad y borrar historial.** D-327.2 metió en M24a «borrar el historial y su retención» y «la
-   privacidad», pero no aparecen en ninguna maqueta aprobada ni en el troceado. Las filas «Private session» y «Use my
-   history» de 09 se conectan si ya existen en el servidor; borrar el historial y su retención quedarían fuera de M24a
-   salvo que el owner diga lo contrario.
+5. **[RESUELTA] Privacidad y borrar historial.** La corrección de D-327 deja fuera de M24a borrar el historial y su
+   retención, porque siguen en pie D-169 y D-171. Las filas «Private session» y «Use my history» de 09 sólo muestran y
+   conectan lo que ya existe.
 6. **[SUPOSICIÓN] Caducidades ofrecidas al invitar:** 1, 7 y 30 días, 7 por defecto (02 / D02 pintan «Link expires
    after»; `[A VERIFICAR]` las opciones exactas del marco, que mandan).
 7. **[SUPOSICIÓN] Hasta su entrega, «Reset password», «Delete user» y «Make owner»** se ven deshabilitados con «Not
