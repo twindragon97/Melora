@@ -186,4 +186,31 @@ Con permiso del owner: turno forzado para `joel` (demanda `initial`) y «Go to r
 | Menú «…» de artista y álbum (D-324) | **FALLO (E1/E2)**. No aparece en ningún álbum ni artista reales: el servidor da ref `ytm:` a todo álbum con `browse_id` aunque tenga `album_id`, y el cliente oculta el menú con ref `ytm:`. Los artistas seguidos abren su página viva, que no trae el id de catálogo. Arreglo en curso |
 | Tope diario | No se prueba contra Last.fm real: lo cubren las integraciones `test_d3251_*` de `test_radio_request_route.py` |
 
+### Arreglo E1-E3 (`c3c0464c`, `b56e8fed`, `17d90f9d`), 2026-11-06
+
+- E1, cliente: el menú del álbum depende de que tenga `album_id`, sea cual sea la ref.
+- E2, servidor: `artist.catalog_artist_id` en la página externa del artista.
+- E3, cliente: el menú también en la página viva del artista catalogado.
+
+Pruebas: cliente 3823/0; servidor 6246/0 en unitarias e integración del fichero 17/17. Las tres se vieron en rojo.
+
+**Revisión: PASS. Auditoría: PASS.**
+
+| # | Sev. | Hallazgo | Decisión |
+|---|---|---|---|
+| B1 | baja | `catalog_artist_id` sale aunque el artista esté oculto por D-150, así que se puede pedir la radio de un artista que creó una búsqueda y aún no tiene audio. Es el mismo criterio que ya siguen la búsqueda y la biblioteca externa | Aceptado igual que en la búsqueda. Filtrar las tres rutas a la vez va a mejoras §47 |
+| B2 | baja | El JSON de `go_to_radio_external_artist_test.dart` no incluye `on_your_server` ni `user_state` | Mejoras §47 |
+| info | — | En un álbum `ytm:` catalogado, guardar, reproducir y descargar siguen el camino externo y la radio el de catálogo. Es intencionado (M10/D-269) | Anotado |
+
+La auditoría no ve información nueva: el id es global, sin `user_id`, y ya lo exponía la búsqueda. El servidor sigue validando la entidad en `_seed_of`.
+
+**Emulador tras el arreglo** (api y worker reconstruidos con E2, app con E3):
+
+- El «…» aparece en «Power Train», abierto desde Library → Albums. Su radio abre «Majestica Radio», porque la de álbum se siembra por el artista.
+- En Gloryhammer, desde Library (página viva), crea «Gloryhammer Radio», que el worker llena en segundos.
+
+**D-324: OK.**
+
+Playlists de prueba: no las borro. La interfaz avisa de que borrar «cannot be undone», y el borrado permanente queda en manos del owner. Son tres: «Powerwolf Mix · Nov 6» y dos «Majestica Radio · Nov 6».
+
 Observación para el owner: el ✓ de «Save» se queda puesto aunque el mix siga creciendo; la copia guardada tiene las pistas del momento del toque.

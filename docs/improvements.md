@@ -1816,3 +1816,5 @@ Hallados en la revisión de M23b (`docs/quality/m23b-review-audit.md`) y dejados
     - no mueve `next_due_at`, así que puede pasar de append a regenerar a mitad del llenado;
     - no hay tope de reaperturas;
     - hay que actualizar el comentario de `radio_request.py:74` y el docstring «regla única» de `radio_is_stale`, y ordenar los imports de `tests/unit/test_radio_request.py`.
+14. **`catalog_artist_id` de artistas ocultos por D-150** (B1 de E1-E3): la búsqueda, la biblioteca externa y la página externa del artista lo emiten sin filtrar por visibilidad, y la radio acepta ese artista. Hay que decidir si se filtran las tres rutas a la vez.
+15. **JSON incompleto en `go_to_radio_external_artist_test.dart`** (B2): añadir `on_your_server` y `user_state` para que tenga la forma real.
