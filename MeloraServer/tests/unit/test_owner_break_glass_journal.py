@@ -168,6 +168,29 @@ def test_sin_llavero_verificable_la_orden_se_niega_sin_tocar_nada(
     assert "llavero verificado" in capsys.readouterr().err
 
 
+def test_un_fallo_de_base_al_verificar_el_llavero_da_2_sin_traceback_ni_secretos(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """I-1: solo el tipo de la excepcion; el texto de una OperationalError puede llevar la URL con clave."""
+    from sqlalchemy.exc import OperationalError
+
+    async def fake_find_owner(_settings) -> OwnerAccount:
+        return OwnerAccount(user_id=OWNER_ID, username="owner")
+
+    def database_down(_settings):
+        raise OperationalError("SELECT 1", {}, Exception("postgresql://u:secreto-de-url@host/db"))
+
+    monkeypatch.setattr(module, "find_resettable_owner", fake_find_owner)
+    monkeypatch.setattr(cli, "_load_verified_keyring", database_down)
+
+    exit_code = cli._break_glass(_settings())
+
+    err = capsys.readouterr().err
+    assert exit_code == 2
+    assert "OperationalError" in err and "no se ha hecho nada" in err
+    assert "secreto-de-url" not in err and "Traceback" not in err
+
+
 async def test_un_fallo_de_flush_no_aborta_el_break_glass(
     events: list, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:

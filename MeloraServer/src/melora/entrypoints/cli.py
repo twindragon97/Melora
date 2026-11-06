@@ -17,6 +17,8 @@ from melora.platform.config import (
     load_public_url,
     load_settings,
 )
+from sqlalchemy.exc import SQLAlchemyError
+
 from melora.platform.errors import ConfigurationError
 from melora.platform.logging import configure_logging
 
@@ -353,6 +355,15 @@ def _lastfm_clear_stop(settings: Settings) -> int:
     return asyncio.run(run())
 
 
+def _keyring_infrastructure_failure(exc: Exception) -> str:
+    """Mensaje de un fallo de base o de disco al cargar el llavero: solo el tipo (I-1).
+
+    El texto de una `OperationalError` puede traer la URL de la base con su contraseña.
+    """
+    kind = "base de datos" if isinstance(exc, SQLAlchemyError) else "disco"
+    return f"Error de {kind} ({type(exc).__name__}) al cargar el llavero; no se ha hecho nada."
+
+
 def _load_verified_keyring(settings: Settings) -> Keyring:
     """Carga el llavero y comprueba que es la misma clave, no solo una (SEC-F4).
 
@@ -403,6 +414,13 @@ def _create_user(settings: Settings, args: argparse.Namespace) -> int:
     )
     try:
         keyring = _load_verified_keyring(settings)
+    except (SQLAlchemyError, OSError) as exc:
+        print(_keyring_infrastructure_failure(exc), file=sys.stderr)
+        return 2
+    except ConfigurationError as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
+    try:
         user_id = asyncio.run(create_user(settings, new_user, keyring))
     except (UserProvisioningError, ConfigurationError) as exc:
         print(str(exc), file=sys.stderr)
@@ -438,6 +456,13 @@ def _delete_user(settings: Settings, args: argparse.Namespace) -> int:
 
     try:
         keyring = _load_verified_keyring(settings)
+    except (SQLAlchemyError, OSError) as exc:
+        print(_keyring_infrastructure_failure(exc), file=sys.stderr)
+        return 2
+    except ConfigurationError as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
+    try:
         deleted = asyncio.run(delete_user(settings, keyring, username))
     except (UserDeletionError, ConfigurationError) as exc:
         print(str(exc), file=sys.stderr)
@@ -491,6 +516,9 @@ def _break_glass(settings: Settings) -> int:
             f"en el diario de seguridad. No se ha hecho nada. ({exc})",
             file=sys.stderr,
         )
+        return 2
+    except (SQLAlchemyError, OSError) as exc:
+        print(_keyring_infrastructure_failure(exc), file=sys.stderr)
         return 2
 
     print(

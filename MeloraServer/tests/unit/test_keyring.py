@@ -234,6 +234,26 @@ def test_sin_llavero_y_con_estado_guardado_el_arranque_falla_y_no_genera_clave(
     assert not key_path.parent.exists(), "ni siquiera debe haberse creado el directorio"
 
 
+def test_la_consulta_de_versiones_en_uso_incluye_los_digests_de_m24a() -> None:
+    """L-B: `app_user` y el diario llevan `digest_key_version`; sin ellos un llavero perdido genera clave."""
+    from melora.data.keyring_check import _VERSIONS_IN_USE_SQL
+
+    sql = str(_VERSIONS_IN_USE_SQL)
+    assert "digest_key_version FROM app_user" in sql
+    assert "digest_key_version FROM security_journal_entry" in sql  # via writer.JOURNAL_KEY_VERSIONS_IN_USE_SQL
+
+
+def test_sin_llavero_y_con_solo_digests_de_usuario_guardados_no_genera_clave(tmp_path: Path) -> None:
+    """L-B: lo que devuelve la consulta con solo `app_user.digest_key_version` ya guardado."""
+    key_path = tmp_path / "keyring" / "secret.key"
+    settings = _settings(default_file=key_path)
+
+    with pytest.raises(KeyringUnavailableError):
+        load_keyring(settings, read_versions_in_use=lambda: frozenset({1}))
+
+    assert not key_path.parent.exists()
+
+
 def test_lo_unico_que_separa_primer_arranque_de_llavero_perdido_es_el_estado_guardado(
     tmp_path: Path,
 ) -> None:

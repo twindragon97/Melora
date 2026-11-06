@@ -116,6 +116,25 @@ def test_s4_lee_la_cola_bajo_el_bloqueo_del_diario(tmp_path: Path, monkeypatch: 
     verify_journal_against_mirror(_state(), journal)  # suelto el bloqueo, lee
 
 
+def test_con_la_bandera_de_cancelacion_el_sondeo_termina_enseguida(tmp_path: Path) -> None:
+    """N3: un hilo de `to_thread` ya no sondea (ni toca el descriptor) tras `cancel`, aunque quede tiempo."""
+    journal = tmp_path / "journal.jsonl"
+    journal.write_bytes(b"")
+    flags = os.O_RDWR | getattr(os, "O_BINARY", 0)
+    holder, waiter = os.open(journal, flags), os.open(journal, flags)
+    writer._ExclusiveFileLock(holder).acquire()
+    try:
+        lock = writer._ExclusiveFileLock(waiter)
+        lock.cancel()
+        started = time.monotonic()
+        with pytest.raises(writer.JournalLockTimeout):
+            lock.acquire(timeout_seconds=30)
+        assert time.monotonic() - started < 1
+    finally:
+        os.close(waiter)
+        os.close(holder)
+
+
 def test_la_espera_del_bloqueo_tiene_limite_y_error_tipado(tmp_path: Path) -> None:
     """L5: un bloqueo retenido por otro descriptor agota el limite con `JournalLockTimeout`, sin colgarse."""
     journal = tmp_path / "journal.jsonl"

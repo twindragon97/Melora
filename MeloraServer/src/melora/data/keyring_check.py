@@ -17,6 +17,7 @@ from sqlalchemy.pool import NullPool
 
 from melora.platform.errors import KeyringUnavailableError
 from melora.platform.keyring import Keyring, check_value
+from melora.platform.security_journal.writer import JOURNAL_KEY_VERSIONS_IN_USE_SQL
 
 _SELECT_SQL = text("SELECT check_value FROM keyring_check WHERE key_version = :version")
 
@@ -80,7 +81,11 @@ async def verify_or_record_check_value(database_url: str, keyring: Keyring) -> N
 _VERSIONS_IN_USE_SQL = text(
     "SELECT digest_key_version FROM user_tombstone "
     "UNION SELECT session_key_key_version FROM lastfm_link "
-    "UNION SELECT token_key_version FROM lastfm_link_pending WHERE token_key_version IS NOT NULL"
+    "UNION SELECT token_key_version FROM lastfm_link_pending WHERE token_key_version IS NOT NULL "
+    # M24a (0055, 0056): los digests del sujeto dependen de `k_tombstone`; sin esto un llavero
+    # perdido con digests ya guardados generaria una clave nueva y equivocada (L-B).
+    "UNION SELECT digest_key_version FROM app_user WHERE digest_key_version IS NOT NULL "
+    f"UNION {JOURNAL_KEY_VERSIONS_IN_USE_SQL}"
 )
 
 

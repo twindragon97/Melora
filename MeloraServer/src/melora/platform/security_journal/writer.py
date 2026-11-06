@@ -25,6 +25,7 @@ import asyncio
 import json
 import os
 import sys
+import threading
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
@@ -140,7 +141,12 @@ _O_BINARY = getattr(os, "O_BINARY", 0)
 _LOCK_STATE_SQL = text(
     "SELECT instance_id, journal_generation FROM security_journal_state FOR UPDATE"
 )
-_BUMP_GENERATION_SQL = text("UPDATE security_journal_state SET journal_generation = :generation")
+#: Fragmento para `data/keyring_check.py`: las versiones de clave de las que ya dependen las lineas del espejo
+#: (L-B). Vive aqui porque solo este paquete puede nombrar la tabla (arquitectura S4).
+JOURNAL_KEY_VERSIONS_IN_USE_SQL = (
+    "SELECT digest_key_version FROM security_journal_entry WHERE digest_key_version IS NOT NULL"
+)
+_BUMP_GENERATION_SQL =text("UPDATE security_journal_state SET journal_generation = :generation")
 _READ_USER_DIGEST_SQL = text(
     "SELECT subject_digest, digest_key_version FROM public.app_user WHERE id = :user_id"
 )
@@ -247,18 +253,29 @@ async def _read_subject(
 class _ExclusiveFileLock:
     """Bloqueo exclusivo de un fichero abierto. `acquire` espera: llamarlo con `asyncio.to_thread`.
 
-    L5: la espera tiene limite (sondeo con `LOCK_NB`), asi que un hilo de `to_thread` nunca queda huerfano
-    aunque la peticion se cancele y se cierre el descriptor: termina solo, como mucho al agotar el limite.
+    L5: la espera tiene limite (sondeo con `LOCK_NB`), asi que el hilo de `to_thread` termina solo, como mucho
+    al agotar el limite. N3: `to_thread` no se puede interrumpir, asi que si la peticion se cancela el hilo
+    sigue vivo; `cancel` lo avisa y el sondeo lo comprueba antes de cada intento, para que no toque un
+    descriptor ya cerrado (que en Windows podria haberse reutilizado).
     """
 
     def __init__(self, descriptor: int) -> None:
         self._descriptor = descriptor
+        self._cancelled = threading.Event()
+
+    def cancel(self) -> None:
+        """Pide al sondeo que pare. Llamarlo ANTES de cerrar el descriptor."""
+        self._cancelled.set()
 
     def acquire(self, timeout_seconds: float | None = None) -> None:
         """Toma el bloqueo o lanza `JournalLockTimeout` al agotar `timeout_seconds` (por defecto la constante)."""
         limit = LOCK_TIMEOUT_SECONDS if timeout_seconds is None else timeout_seconds
         deadline = time.monotonic() + limit
-        while not self._try_acquire():
+        while True:
+            if self._cancelled.is_set():
+                raise JournalLockTimeout("espera del bloqueo del diario de seguridad cancelada")
+            if self._try_acquire():
+                return
             if time.monotonic() >= deadline:
                 raise JournalLockTimeout("no se obtuvo el bloqueo del diario de seguridad a tiempo")
             time.sleep(_LOCK_POLL_SECONDS)
@@ -379,6 +396,7 @@ async def flush(
         finally:
             lock.release()
     finally:
+        lock.cancel()  # N3: antes de cerrar, para que un sondeo vivo no toque un descriptor reutilizado
         os.close(descriptor)
 
 
