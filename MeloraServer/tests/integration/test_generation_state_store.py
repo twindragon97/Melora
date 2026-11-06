@@ -136,6 +136,33 @@ async def test_una_radio_parcial_en_llenado_se_reclama_con_demanda_none_y_sin_ll
     assert await store.claim_next() is None
 
 
+async def seed_filling_daily(e: E, user_id: uuid.UUID) -> None:
+    await e.x(
+        "INSERT INTO mix (id, user_id, kind, slot, current_generation, generated_at, is_filling, next_due_at, origin) "
+        "VALUES (:i, :u, 'daily', 1, 1, now(), true, now() + interval '1 day', 'system')",
+        i=uuid.uuid4(),
+        u=user_id,
+    )
+
+
+async def test_has_filling_radio_con_el_rol_worker_solo_cuenta_radios_on_demand_en_llenado_del_propio_usuario(
+    e: E,
+) -> None:
+    store = PostgresGenerationStateStore(e.worker)
+    filling = await new_user(e)
+    await seed_radio(e, filling, 1, filling=True)
+    closed = await new_user(e)
+    await seed_radio(e, closed, 1, filling=False)
+    system_only = await new_user(e)
+    await seed_filling_daily(e, system_only)
+    bystander = await new_user(e)  # la radio en llenado es de otro usuario
+
+    assert await store.has_filling_radio(filling) is True
+    assert await store.has_filling_radio(closed) is False
+    assert await store.has_filling_radio(system_only) is False
+    assert await store.has_filling_radio(bystander) is False
+
+
 async def test_la_radio_sin_construir_va_antes_que_la_parcial(e: E) -> None:
     await only_mine(e)
     store = PostgresGenerationStateStore(e.worker)
