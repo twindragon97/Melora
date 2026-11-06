@@ -393,7 +393,8 @@ Las rutas son las de ADR-0011 §«Reset de credenciales»: `POST /api/v1/admin/u
 >
 > El lector tiene que validar la cola contra el checkpoint firmado. Detalle en `docs/improvements.md` §48.1.
 
-**El medio no cambia.** La copia autoritativa es `/data/instance/security-journal/journal.jsonl` (ADR-0004 §8.2), en el
+**El medio no cambia.** La copia autoritativa es `/data/instance/journal.jsonl` (ADR-0004 §8.2, así implementado en M24a-1a S4:
+`config.security_journal_directory()`; el checkpoint, en `/keyring/journal.checkpoint`), en el
 volumen `instance`, que `api` monta en escritura y `worker` en sólo lectura (`docker-compose.yml:273,354`). En la base
 hay un espejo transaccional.
 
