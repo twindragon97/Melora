@@ -43,16 +43,27 @@ async def fill_missing_subject_digests(connection: AsyncConnection, keyring: Key
     pending_ids: list[uuid.UUID] = [row[0] for row in await connection.execute(_SELECT_PENDING_SQL)]
     filled = 0
     for user_id in pending_ids:
-        result = await connection.execute(
-            _FILL_SQL,
-            {
-                "id": user_id,
-                "subject_digest": compute_subject_digest(keyring, user_id),
-                "digest_key_version": keyring.active_version,
-            },
-        )
-        filled += result.rowcount
+        filled += await fill_subject_digest(connection, keyring, user_id)
     return filled
+
+
+async def fill_subject_digest(
+    connection: AsyncConnection, keyring: Keyring, user_id: uuid.UUID
+) -> int:
+    """Rellena el digest de una cuenta si le falta; devuelve 1 si lo hizo y 0 si ya lo tenía.
+
+    Lo usa también el break-glass: el diario exige el digest de la cuenta, y la cuenta que
+    necesita el break-glass puede ser justo una a la que `api` no llegó a rellenársela.
+    """
+    result = await connection.execute(
+        _FILL_SQL,
+        {
+            "id": user_id,
+            "subject_digest": compute_subject_digest(keyring, user_id),
+            "digest_key_version": keyring.active_version,
+        },
+    )
+    return result.rowcount
 
 
 async def backfill_subject_digests(settings: Settings, keyring: Keyring) -> None:

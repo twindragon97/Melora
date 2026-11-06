@@ -8,8 +8,12 @@ from types import SimpleNamespace
 
 import pytest
 
+from melora.audit.tombstone import compute_subject_digest
+from melora.entrypoints import cli
 from melora.identity import owner_break_glass as module
 from melora.identity.owner_break_glass import NewOwnerPassword, OwnerAccount, reset_owner_password
+from melora.platform.errors import KeyringUnavailableError
+from tests.support.subject_digest import TEST_KEYRING
 
 OWNER_ID = uuid.UUID(int=5)
 
@@ -37,6 +41,8 @@ class FakeConnection:
             )
         if "last_run" in sql:
             return SimpleNamespace(one=lambda: SimpleNamespace(consumed_at=None, database_now=None))
+        if "subject_digest" in sql:
+            self._events.append(("fill", parameters["id"], parameters["subject_digest"]))
         return SimpleNamespace(rowcount=2)
 
 
@@ -81,7 +87,10 @@ def _settings() -> SimpleNamespace:
 
 async def _reset() -> None:
     await reset_owner_password(
-        _settings(), OwnerAccount(user_id=OWNER_ID, username="owner"), NewOwnerPassword("x")
+        _settings(),
+        OwnerAccount(user_id=OWNER_ID, username="owner"),
+        NewOwnerPassword("x"),
+        TEST_KEYRING,
     )
 
 
@@ -104,11 +113,59 @@ async def test_stage_va_dentro_de_la_transaccion_y_flush_despues_del_commit(
     assert events == [
         "begin",
         "record",
+        ("fill", OWNER_ID, compute_subject_digest(TEST_KEYRING, OWNER_ID)),
         ("stage", "credential_changed", {"via": "break_glass"}, OWNER_ID),
         "commit",
         "flush",
         "dispose",
     ]
+
+
+async def test_un_owner_sin_digest_se_rellena_antes_de_escribir_en_el_diario(
+    events: list, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Como el `stage` real: sin digest del sujeto lanza `JournalFormatError` (un ValueError).
+    async def stage_that_needs_the_digest(_connection, kind, _payload, user_id=None, **_kw) -> int:
+        if not any(isinstance(event, tuple) and event[0] == "fill" for event in events):
+            raise ValueError("el sujeto no tiene digest")
+        events.append(("stage", kind, user_id))
+        return 1
+
+    async def fake_flush(_engine, _journal_file) -> int:
+        return 1
+
+    monkeypatch.setattr(module, "stage", stage_that_needs_the_digest)
+    monkeypatch.setattr(module, "flush", fake_flush)
+
+    await _reset()  # no lanza
+
+    assert ("stage", "credential_changed", OWNER_ID) in events
+    assert "commit" in events
+
+
+def test_sin_llavero_verificable_la_orden_se_niega_sin_tocar_nada(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    calls: list[str] = []
+
+    async def fake_find_owner(_settings) -> OwnerAccount:
+        return OwnerAccount(user_id=OWNER_ID, username="owner")
+
+    async def must_not_run(*_a, **_k) -> None:
+        calls.append("reset")
+
+    def keyring_unavailable(_settings):
+        raise KeyringUnavailableError("falta la clave")
+
+    monkeypatch.setattr(module, "find_resettable_owner", fake_find_owner)
+    monkeypatch.setattr(module, "reset_owner_password", must_not_run)
+    monkeypatch.setattr(cli, "_load_verified_keyring", keyring_unavailable)
+
+    exit_code = cli._break_glass(_settings())
+
+    assert exit_code == 2
+    assert calls == []
+    assert "llavero verificado" in capsys.readouterr().err
 
 
 async def test_un_fallo_de_flush_no_aborta_el_break_glass(

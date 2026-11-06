@@ -118,7 +118,12 @@ decide si anota la divergencia en el ADR.
   comprobación previa (B1), vaciado ordenado (B2) al commit / al arrancar / periódico, checkpoint con MAC (D-90),
   señal S4 al arrancar y alarma de salud con pendientes.
 - `journal_initialized` en la primera escritura.
-- El break-glass escribe `credential_changed` con `via: "break_glass"`.
+- El break-glass escribe `credential_changed` con `via: "break_glass"`. Carga el llavero **verificado** y, dentro de
+  su transacción y antes de escribir en el diario, rellena el digest del Owner si le falta (0055 aplicada y `api`
+  parada antes del relleno). Sin llavero verificable **se niega** con código 2 y no cambia nada (ADR-0039 B1; `api`
+  tampoco arrancaría). Se ejecuta en el servicio `api`: `docker compose exec api melora break-glass`. Es el único
+  que monta `/keyring` y `/data/instance` en escritura y corre como el usuario `melora` de la imagen; con
+  `exec -u root` el `journal.jsonl` quedaría con otro dueño y `api` no podría escribirlo.
 - `POST /api/v1/me/password` (primer escritor desde la API) y la pantalla «Change password».
 
 **No entra:** email, nombre visible, avatar, 2FA (M24a-1b); aviso inmediato a otros dispositivos con `session.revoked`

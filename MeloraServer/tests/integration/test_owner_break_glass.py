@@ -40,7 +40,7 @@ from melora.identity.owner_break_glass import (
 )
 from melora.identity.passwords import Argon2PasswordHasher, load_password_hashing_settings
 from melora.platform.config import RefreshTokenSettings, Settings
-from tests.support.subject_digest import SQL_SUBJECT_DIGEST_FROM_ID_PARAM
+from tests.support.subject_digest import SQL_SUBJECT_DIGEST_FROM_ID_PARAM, TEST_KEYRING
 
 _OLD_PASSWORD = "contrasena-vieja-del-owner-1927"
 _NEW_PASSWORD = "tendedero-azul-lluvia-4471"
@@ -313,7 +313,9 @@ def test_every_session_and_refresh_token_of_the_owner_is_revoked_and_nobody_else
     assert asyncio.run(_alive_session_count(test_db_env, owner_id)) == 2
 
     owner = asyncio.run(find_resettable_owner(test_db_env))
-    result = asyncio.run(reset_owner_password(test_db_env, owner, NewOwnerPassword(_NEW_PASSWORD)))
+    result = asyncio.run(
+        reset_owner_password(test_db_env, owner, NewOwnerPassword(_NEW_PASSWORD), TEST_KEYRING)
+    )
 
     assert result.revoked_sessions == 2
     assert asyncio.run(_alive_session_count(test_db_env, owner_id)) == 0
@@ -332,7 +334,9 @@ def test_the_audit_entry_is_system_actor_with_the_break_glass_mark(
     asyncio.run(_insert_session(test_db_env, owner_id))
     owner = asyncio.run(find_resettable_owner(test_db_env))
 
-    asyncio.run(reset_owner_password(test_db_env, owner, NewOwnerPassword(_NEW_PASSWORD)))
+    asyncio.run(
+        reset_owner_password(test_db_env, owner, NewOwnerPassword(_NEW_PASSWORD), TEST_KEYRING)
+    )
 
     (entry,) = asyncio.run(_break_glass_entries(test_db_env))
     assert entry["outcome"] == "succeeded"
@@ -367,7 +371,9 @@ def test_without_an_audit_entry_nothing_happens(
     monkeypatch.setattr(owner_break_glass, "record", failing_record)
 
     with pytest.raises(BreakGlassError) as raised:
-        asyncio.run(reset_owner_password(test_db_env, owner, NewOwnerPassword(_NEW_PASSWORD)))
+        asyncio.run(
+            reset_owner_password(test_db_env, owner, NewOwnerPassword(_NEW_PASSWORD), TEST_KEYRING)
+        )
 
     # Ni contraseña nueva ni cambios a medias: ni hash, ni sesiones revocadas.
     assert asyncio.run(_password_hash(test_db_env, owner_id)) == before
@@ -481,13 +487,17 @@ def test_the_refusal_also_holds_inside_the_transaction_not_only_at_the_prompt(
 ) -> None:
     """`find_resettable_owner` es cortesía; la guarda que cuenta es la de dentro."""
     owner = asyncio.run(find_resettable_owner(test_db_env))
-    asyncio.run(reset_owner_password(test_db_env, owner, NewOwnerPassword(_NEW_PASSWORD)))
+    asyncio.run(
+        reset_owner_password(test_db_env, owner, NewOwnerPassword(_NEW_PASSWORD), TEST_KEYRING)
+    )
     asyncio.run(_login(test_db_env, _OWNER_USERNAME, _NEW_PASSWORD))
     hash_after_first = asyncio.run(_password_hash(test_db_env, owner_id))
 
     with pytest.raises(BreakGlassError, match="ya se usó"):
         asyncio.run(
-            reset_owner_password(test_db_env, owner, NewOwnerPassword("otra-clave-distinta-5518"))
+            reset_owner_password(
+                test_db_env, owner, NewOwnerPassword("otra-clave-distinta-5518"), TEST_KEYRING
+            )
         )
 
     assert asyncio.run(_password_hash(test_db_env, owner_id)) == hash_after_first
@@ -503,13 +513,19 @@ def test_it_is_available_again_once_the_window_since_the_login_has_passed(
     es de solo anexado y la sesión debe seguir siendo posterior al break-glass.
     """
     owner = asyncio.run(find_resettable_owner(test_db_env))
-    asyncio.run(reset_owner_password(test_db_env, owner, NewOwnerPassword(_NEW_PASSWORD)))
+    asyncio.run(
+        reset_owner_password(test_db_env, owner, NewOwnerPassword(_NEW_PASSWORD), TEST_KEYRING)
+    )
     asyncio.run(_login(test_db_env, _OWNER_USERNAME, _NEW_PASSWORD))
 
     second_password = "otra-clave-distinta-5518"
     asyncio.run(
         reset_owner_password(
-            test_db_env, owner, NewOwnerPassword(second_password), cooldown=timedelta(0)
+            test_db_env,
+            owner,
+            NewOwnerPassword(second_password),
+            TEST_KEYRING,
+            cooldown=timedelta(0),
         )
     )
 
@@ -522,19 +538,24 @@ def test_a_new_break_glass_is_unconsumed_even_though_an_older_login_exists(
 ) -> None:
     """El inicio de sesión que consumió el anterior no consume el nuevo."""
     owner = asyncio.run(find_resettable_owner(test_db_env))
-    asyncio.run(reset_owner_password(test_db_env, owner, NewOwnerPassword(_NEW_PASSWORD)))
+    asyncio.run(
+        reset_owner_password(test_db_env, owner, NewOwnerPassword(_NEW_PASSWORD), TEST_KEYRING)
+    )
     asyncio.run(_login(test_db_env, _OWNER_USERNAME, _NEW_PASSWORD))
     asyncio.run(
         reset_owner_password(
             test_db_env,
             owner,
             NewOwnerPassword("otra-clave-distinta-5518"),
+            TEST_KEYRING,
             cooldown=timedelta(0),
         )
     )
 
     third_password = "tercera-clave-distinta-7730"
-    asyncio.run(reset_owner_password(test_db_env, owner, NewOwnerPassword(third_password)))
+    asyncio.run(
+        reset_owner_password(test_db_env, owner, NewOwnerPassword(third_password), TEST_KEYRING)
+    )
 
     assert asyncio.run(_verifies(third_password, asyncio.run(_password_hash(test_db_env, owner_id))))
     assert len(asyncio.run(_break_glass_entries(test_db_env))) == 3
@@ -679,7 +700,11 @@ def test_a_reset_for_an_owner_that_is_no_longer_the_active_one_touches_nobody(
     stale_owner = OwnerAccount(user_id=uuid.uuid4(), username=_OWNER_USERNAME)
 
     with pytest.raises(BreakGlassError, match="ha cambiado"):
-        asyncio.run(reset_owner_password(test_db_env, stale_owner, NewOwnerPassword(_NEW_PASSWORD)))
+        asyncio.run(
+            reset_owner_password(
+                test_db_env, stale_owner, NewOwnerPassword(_NEW_PASSWORD), TEST_KEYRING
+            )
+        )
 
     assert asyncio.run(_password_hash(test_db_env, owner_id)) == before
     assert asyncio.run(_break_glass_entries(test_db_env)) == []

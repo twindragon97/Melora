@@ -459,6 +459,13 @@ def _break_glass(settings: Settings) -> int:
 
     No imprime la contraseña ni el hash, y la confirmación es teclear el nombre
     de la cuenta, como en `delete-user`.
+
+    **Dónde se ejecuta:** en el servicio `api`
+    (`docker compose exec api melora break-glass`). Es el único que monta el llavero
+    (`/keyring`) y `/data/instance` en escritura, ambos del usuario `melora` (el `USER` de la
+    imagen, que `exec` hereda); en `worker` los dos son de solo lectura y no recibe la
+    contraseña de `melora_owner`. Con `exec -u root` el fichero del diario se crearía con otro
+    dueño y `api` no podría volver a escribirlo.
     """
     from melora.identity.owner_break_glass import (
         BREAK_GLASS_COOLDOWN,
@@ -472,6 +479,18 @@ def _break_glass(settings: Settings) -> int:
         owner = asyncio.run(find_resettable_owner(settings))
     except BreakGlassError as exc:
         print(str(exc), file=sys.stderr)
+        return 2
+
+    # Antes de pedir nada al operador: sin llavero verificado el diario no puede registrar el
+    # cambio (ADR-0039 B1) y la orden se niega. `api` tampoco arrancaria sin el.
+    try:
+        keyring = _load_verified_keyring(settings)
+    except ConfigurationError as exc:
+        print(
+            "No se puede cargar el llavero verificado; sin él no se puede registrar el cambio "
+            f"en el diario de seguridad. No se ha hecho nada. ({exc})",
+            file=sys.stderr,
+        )
         return 2
 
     print(
@@ -495,7 +514,9 @@ def _break_glass(settings: Settings) -> int:
         return 2
 
     try:
-        result = asyncio.run(reset_owner_password(settings, owner, NewOwnerPassword(password)))
+        result = asyncio.run(
+            reset_owner_password(settings, owner, NewOwnerPassword(password), keyring)
+        )
     except BreakGlassError as exc:
         print(str(exc), file=sys.stderr)
         return 2

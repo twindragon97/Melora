@@ -129,7 +129,9 @@ from melora.identity.passwords import (
     validate_password_policy,
 )
 from melora.identity.permissions import Role
+from melora.identity.subject_digest_backfill import fill_subject_digest
 from melora.platform.config import Settings, load_handshake_settings, security_journal_directory
+from melora.platform.keyring import Keyring
 from melora.platform.errors import WeakPasswordError
 from melora.platform.security_journal.writer import flush, journal_path, stage
 
@@ -320,11 +322,17 @@ async def reset_owner_password(
     settings: Settings,
     expected_owner: OwnerAccount,
     new_password: NewOwnerPassword,
+    keyring: Keyring,
     *,
     cooldown: timedelta = BREAK_GLASS_COOLDOWN,
 ) -> BreakGlassResult:
     """Restablece la contraseña de `expected_owner`, revoca todas sus sesiones y
     lo registra, todo en **una** transacción.
+
+    `keyring` es el llavero **verificado** (`cli._load_verified_keyring`): con él se rellena
+    el digest del Owner si le falta. Sin llavero no se llega aquí: la orden se niega
+    (ADR-0039 B1: sin `k_tombstone` el diario no puede registrar el cambio, y `api` tampoco
+    arranca, así que seguir sin diario no devolvería el acceso a nadie).
 
     `expected_owner` es a quien confirmó el operador; si el Owner activo es otro
     cuando se llega aquí (una transferencia entre medias), no se toca a nadie.
@@ -377,6 +385,10 @@ async def reset_owner_password(
                         change_summary=ChangeSummary.owner_break_glass(revoked_sessions),
                     ),
                 )
+                # El diario necesita el digest de la cuenta. Si `api` se paro antes de
+                # rellenarlo (0055 aplicada, llavero ausente), sin esto `stage` lanzaria
+                # `JournalFormatError` justo cuando mas hace falta el break-glass.
+                await fill_subject_digest(connection, keyring, owner.id)
                 # Ultimo bloqueo de la transaccion (N5). Si falla, se deshace todo.
                 await stage(
                     connection, "credential_changed", {"via": "break_glass"}, user_id=owner.id
