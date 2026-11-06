@@ -4699,6 +4699,38 @@ Tras M29 el owner elige **M23**. Inventario y preguntas en `docs/discovery/m23-m
 13. **Medir Last.fm antes de diseñar:** sí, con un script que ejecuta el owner, como en M22. Hecho:
     `docs/research/lastfm-official/mediciones-m23.md`.
 
+### D-328 · M24a: preguntas de producto (2026-11-06, decidida)
+
+Las preguntas son las de `docs/discovery/m24a-inventory.md` §4. La investigación que las respalda está en
+`docs/discovery/m24a-research.md`. Salvo donde se indica, se eligió la opción recomendada.
+
+1. **Alta de usuarios (Q-4/7/8):** con un enlace o código de un solo uso, que caduca y se puede revocar. El invitado elige
+   su usuario y su contraseña. Las invitaciones pendientes van en una sección aparte, no como fila «Invited». No hay alta
+   directa por la app (`melora create-user` sigue por consola).
+2. **Ficha de usuario (Q-3/22):** una página por usuario con rol, estado (activo o desactivado) y «Reset password». En un
+   menú «…» va «Delete user», que avisa de lo que se conserva y pide confirmación. Lo que el rol no permite hacer se ve
+   deshabilitado, con el motivo (propuesta propia).
+3. **Permisos (Q-9):** un rol (Admin o User) y casillas para los permisos que se pueden retirar, como
+   `downloads.request` (D-35).
+4. **Traspaso del Owner (Q-19):** desde la ficha de un Admin, con «Make owner». Pide la contraseña, el Owner saliente pasa
+   a Admin y queda registrado en el diario de seguridad. El Owner no se puede borrar ni desactivar (propuesta propia).
+5. **Contraseña olvidada (Q-10/11):** el admin genera desde la ficha un enlace de un solo uso que caduca y se muestra una
+   sola vez. Al canjearlo se cierran las sesiones del usuario. Si el Owner olvida la suya, entra por break-glass desde la
+   consola.
+6. **Cambiar la propia contraseña (Q-6):** pide la actual, que vale como reautenticación, y cierra el resto de sesiones
+   del usuario, salvo la que está en uso.
+7. **Borrar la propia cuenta (Q-14):** no. Sólo la borran el Owner o un Admin.
+8. **Extras dentro de M24a (Q-12/13/20/21):** el owner los marca todos.
+   - Pantalla de auditoría, de sólo lectura, sobre `GET /admin/audit`.
+   - Nombre visible y avatar.
+   - Cambiar el propio email.
+   - La 2FA se muestra como «próximamente». **Esto va contra mi recomendación**, que era ocultar la fila.
+9. **Diseño (Q-2):** primero maquetas HTML de las pantallas nuevas, en móvil y escritorio y con el estilo de los dos
+   prototipos. Una vez aprobadas por el owner, son la fuente 1:1.
+10. **Requisito derivado de la investigación (Q-17):** a quien se desactiva o se le cambia el rol estando conectado, se le
+    expulsa o se le aplica el cambio al momento, como hace Jellyfin. Antes de especificar hay que comprobar si existe la
+    caché con `NOTIFY` de ADR-0006 §5.
+
 ### D-327 · Siguiente: los milestones del plan antes que las mejoras; empieza M24a (2026-11-06, decidida)
 
 El owner pide terminar primero los milestones del plan (`docs/implementation-plan.md` §6) y dejar para el final las mejoras de
