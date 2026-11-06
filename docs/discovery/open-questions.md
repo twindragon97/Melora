@@ -4699,6 +4699,22 @@ Tras M29 el owner elige **M23**. Inventario y preguntas en `docs/discovery/m23-m
 13. **Medir Last.fm antes de diseñar:** sí, con un script que ejecuta el owner, como en M22. Hecho:
     `docs/research/lastfm-official/mediciones-m23.md`.
 
+### D-329 · M24a: maquetas móviles aprobadas, URL pública del servidor y página de invitación (2026-11-06, decidida)
+
+1. **Maquetas móviles aprobadas:** `docs/design/m24a-mobile.html` (`5e4d99dd`). Desde ahora son la fuente 1:1 de las pantallas nuevas en móvil.
+2. **URL pública del servidor** (lo pide el owner): Melora se va a publicar con un túnel de Cloudflare o abriendo puertos con DDNS.
+   - Hace falta una variable, provisionalmente `MELORA_PUBLIC_URL`, con el dominio público.
+   - El servidor construye con ella los enlaces de invitación y de reset de contraseña, para que alguien de fuera pueda registrarse.
+   - La variable se documenta en la spec y en la guía de despliegue. No va al `.env` del owner, que lo edita él.
+   - Si no está configurada, la UI enseña sólo el código y avisa de que falta el dominio.
+   - Encaja con la confianza en el proxy inverso de M26 (D-109), pero no la sustituye.
+3. **Qué abre el enlace:** con la opción recomendada, el servidor sirve en `/invite/<código>` una página mínima, sin formulario. La página:
+   - dice «te han invitado a Melora»;
+   - muestra la dirección del servidor y el código para copiar;
+   - explica los pasos: instalar la app, añadir el servidor y pegar el código.
+
+   El registro se hace en la app. Es una ruta pública más, así que entra en la lista cerrada de ADR-0011 §6 y en la auditoría.
+
 ### D-328 · M24a: preguntas de producto (2026-11-06, decidida)
 
 Las preguntas son las de `docs/discovery/m24a-inventory.md` §4. La investigación que las respalda está en
