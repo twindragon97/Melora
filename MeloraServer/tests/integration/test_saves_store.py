@@ -22,6 +22,7 @@ from melora.library import saved_album_store as albums
 from melora.platform.config import Settings
 from melora.platform.pagination import encode_cursor
 from tests.integration.seed_playback import motor_propietario
+from tests.support.subject_digest import TEST_KEYRING
 
 
 @pytest.fixture(autouse=True)
@@ -40,6 +41,7 @@ async def _user(settings: Settings) -> uuid.UUID:
             password="correcaminos-azul-42",
             role=Role.LISTENER,
         ),
+        TEST_KEYRING,
     )
 
 

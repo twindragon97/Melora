@@ -19,10 +19,21 @@ from sqlalchemy.pool import NullPool
 
 from melora.data.migrate import apply_migrations, downgrade_to
 from melora.platform.config import Settings
+from tests.support.subject_digest import SQL_SUBJECT_DIGEST_FROM_ID_PARAM
 
 _INSUFFICIENT_PRIVILEGE = "42501"
 
 _INSERT_APP_USER_SQL = text(
+    "INSERT INTO app_user "
+    "(id, username, email, display_name, password_hash, role, status, created_at, updated_at, "
+    "subject_digest, digest_key_version) "
+    "VALUES (:id, :username, :email, :display_name, "
+    "'$argon2id$v=19$m=19456,t=2,p=1$c2FsdHNhbHRzYWx0$aGFzaGhhc2hoYXNo', "
+    f"'listener', 'active', :now, :now, {SQL_SUBJECT_DIGEST_FROM_ID_PARAM}, 1)"
+)
+
+# Sin digest: para insertar con la base bajada a `0003`, antes de que existan las columnas de 0055.
+_INSERT_APP_USER_BEFORE_0055_SQL = text(
     "INSERT INTO app_user "
     "(id, username, email, display_name, password_hash, role, status, created_at, updated_at) "
     "VALUES (:id, :username, :email, :display_name, "
@@ -186,7 +197,7 @@ async def test_el_backfill_rellena_las_filas_existentes_con_created_at_mas_24_ho
             async with engine.connect() as connection:
                 async with connection.begin():
                     await connection.execute(
-                        _INSERT_APP_USER_SQL,
+                        _INSERT_APP_USER_BEFORE_0055_SQL,
                         {
                             "id": user_id,
                             "username": f"legacy-{uuid.uuid4().hex[:8]}",

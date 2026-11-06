@@ -29,6 +29,7 @@ from melora.library.playlist_import_runner import (
 )
 from melora.matching.models import Resolution, ResolutionState
 from melora.platform.config import Settings
+from tests.support.subject_digest import TEST_KEYRING
 from melora.providers.playlist_import import (
     ImportErrorCode,
     PlaylistImportError,
@@ -99,6 +100,7 @@ class Stack:
         user_id = await create_user(
             self.settings,
             NewUser(username=name, email=f"{name}@example.test", password=PASSWORD, role=Role.LISTENER),
+            TEST_KEYRING,
         )
         self.world.user_ids.append(user_id)
         response = await self.client.post(

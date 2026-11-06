@@ -25,6 +25,7 @@ from melora.platform.config import Settings
 from melora.platform.errors import DatabaseUnavailableError
 from melora.providers.catalog import ArtistRef, SongDetails
 from tests.integration.seed_playback import TABLAS_DE_CATALOGO, insertar_pista
+from tests.support.subject_digest import SQL_SUBJECT_DIGEST_FROM_ID_PARAM
 
 _USERNAME_PREFIX = "s17b-"
 _VIDEO_ID = "dQw4w9WgXcQ"
@@ -36,10 +37,11 @@ _SESSION_ID = uuid.uuid4()
 
 _INSERT_USER_SQL = text(
     "INSERT INTO app_user "
-    "(id, username, email, display_name, password_hash, role, status, created_at, updated_at) "
+    "(id, username, email, display_name, password_hash, role, status, created_at, updated_at, "
+    "subject_digest, digest_key_version) "
     "VALUES (:id, :username, :email, :username, "
     "'$argon2id$v=19$m=19456,t=2,p=1$c2FsdHNhbHRzYWx0$aGFzaGhhc2hoYXNo', "
-    "'listener', 'active', now(), now())"
+    f"'listener', 'active', now(), now(), {SQL_SUBJECT_DIGEST_FROM_ID_PARAM}, 1)"
 )
 _INSERT_EVENT_SQL = text(
     "INSERT INTO audit_event ("

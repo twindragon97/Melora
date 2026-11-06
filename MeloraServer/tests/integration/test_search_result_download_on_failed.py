@@ -20,6 +20,7 @@ from melora.identity.permissions import Role
 from melora.identity.user_provisioning import NewUser, create_user
 from melora.interfaces.http.app import create_app
 from melora.platform.config import Settings
+from tests.support.subject_digest import TEST_KEYRING
 from melora.providers.catalog import SongDetails
 
 _LOGIN_PATH = "/api/v1/auth/login"
@@ -91,6 +92,7 @@ async def _session(settings: Settings, app: object) -> dict[str, str]:
     await create_user(
         settings,
         NewUser(username=name, email=f"{name}@example.test", password=_PASSWORD, role=Role.LISTENER),
+        TEST_KEYRING,
     )
     async with _client(app) as client:
         response = await client.post(

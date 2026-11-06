@@ -30,15 +30,17 @@ from melora.identity.login import generate_access_token, hash_access_token
 from melora.interfaces.http.app import create_app
 from melora.interfaces.http.authentication import require_session
 from melora.platform.config import Settings
+from tests.support.subject_digest import SQL_SUBJECT_DIGEST_FROM_ID_PARAM
 
 _PROTECTED_PATH = "/api/v1/_test/protected"
 
 _INSERT_APP_USER_SQL = text(
     "INSERT INTO app_user "
-    "(id, username, email, display_name, password_hash, role, status, created_at, updated_at) "
+    "(id, username, email, display_name, password_hash, role, status, created_at, updated_at, "
+    "subject_digest, digest_key_version) "
     "VALUES (:id, :username, :email, :display_name, "
     "'$argon2id$v=19$m=19456,t=2,p=1$c2FsdHNhbHRzYWx0$aGFzaGhhc2hoYXNo', "
-    "'listener', :status, :now, :now)"
+    f"'listener', :status, :now, :now, {SQL_SUBJECT_DIGEST_FROM_ID_PARAM}, 1)"
 )
 
 _INSERT_SESSION_SQL = text(

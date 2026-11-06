@@ -20,6 +20,7 @@ from melora.library.playlist_import_service import (
     TooManyActiveError,
 )
 from melora.platform.config import Settings
+from tests.support.subject_digest import TEST_KEYRING
 from melora.providers.playlist_import import (
     Completeness,
     ImportedTrack,
@@ -102,6 +103,7 @@ async def _user(settings: Settings, world: World) -> uuid.UUID:
         settings,
         NewUser(username=name, email=f"{name}@example.test", password="correcaminos-azul-42",
                 role=Role.LISTENER),
+        TEST_KEYRING,
     )
     world.user_ids.append(user_id)
     return user_id

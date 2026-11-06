@@ -35,6 +35,7 @@ from melora.platform.config import Settings
 from melora.providers.lastfm_client import LastFmClient, LastFmCredentials
 from melora.worker.signal_reader import SignalReader
 from tests.integration.pacer_support import PacerClock, make_pacer
+from tests.support.subject_digest import SQL_SUBJECT_DIGEST_FROM_ID_PARAM
 
 NOW = datetime(2026, 10, 31, 12, 0, tzinfo=timezone.utc)
 _CREDENTIALS = LastFmCredentials(api_key="KEY-S7i", shared_secret="SECRET-S7i")
@@ -151,9 +152,10 @@ class Harness:
             await connection.execute(
                 text(
                     "INSERT INTO app_user (id, username, email, display_name, password_hash, role, status, "
-                    "created_at, updated_at) VALUES (:id, :n, :e, 'Turns', "
+                    "created_at, updated_at, subject_digest, digest_key_version) "
+                    "VALUES (:id, :n, :e, 'Turns', "
                     "'$argon2id$v=19$m=19456,t=2,p=1$c2FsdHNhbHRzYWx0$aGFzaGhhc2hoYXNo', "
-                    "'listener', 'active', now(), now())"
+                    f"'listener', 'active', now(), now(), {SQL_SUBJECT_DIGEST_FROM_ID_PARAM}, 1)"
                 ),
                 {"id": user_id, "n": f"s7i-{tag}", "e": f"s7i-{tag}@example.test"},
             )

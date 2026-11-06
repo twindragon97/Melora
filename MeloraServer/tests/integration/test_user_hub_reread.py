@@ -19,6 +19,7 @@ from melora.identity.permissions import Role
 from melora.identity.user_provisioning import NewUser, create_user
 from melora.interfaces.http.downloads_feed_reader import DownloadsFeedReader
 from melora.platform.config import Settings
+from tests.support.subject_digest import TEST_KEYRING
 from melora.realtime.hub import HubEvent, HubRegistry
 from melora.realtime.listener import ProgressNotice
 from tests.integration.test_bulk_download_service import (
@@ -54,6 +55,7 @@ async def _new_user(settings: Settings) -> uuid.UUID:
             password="correct horse battery staple 1",
             role=Role.LISTENER,
         ),
+        TEST_KEYRING,
     )
 
 

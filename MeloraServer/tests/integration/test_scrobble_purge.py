@@ -16,6 +16,7 @@ from melora.lastfm.scrobble_outbox_store import ScrobbleOutboxStore
 from melora.platform.config import Settings
 from melora.worker.scrobble_purge import PURGE_BATCH_SIZE, ScrobblePurger
 from tests.integration.seed_playback import motor_propietario
+from tests.support.subject_digest import TEST_KEYRING
 
 _WINDOW = timedelta(days=14)
 _RETENTION = timedelta(days=14)
@@ -58,6 +59,7 @@ async def _user(settings: Settings, users: list[uuid.UUID]) -> uuid.UUID:
     user_id = await create_user(
         settings,
         NewUser(username=name, email=f"{name}@example.test", password="correcaminos-azul-42", role=Role.LISTENER),
+        TEST_KEYRING,
     )
     users.append(user_id)
     return user_id

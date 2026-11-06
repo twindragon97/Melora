@@ -20,6 +20,7 @@ from melora.lastfm.scrobble_outbox_store import ScrobbleOutboxStore
 from melora.lastfm.scrobble_outcome import BatchPlan, DropReason, OutboxState, RowPlan
 from melora.platform.config import Settings
 from tests.integration.seed_playback import motor_propietario
+from tests.support.subject_digest import TEST_KEYRING
 
 _WINDOW = timedelta(days=14)
 
@@ -62,6 +63,7 @@ async def _user(settings: Settings, owner_engine, users: list[uuid.UUID], *, lin
     user_id = await create_user(
         settings,
         NewUser(username=name, email=f"{name}@example.test", password="correcaminos-azul-42", role=Role.LISTENER),
+        TEST_KEYRING,
     )
     users.append(user_id)
     if linked:

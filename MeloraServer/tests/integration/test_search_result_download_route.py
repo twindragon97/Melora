@@ -23,6 +23,7 @@ from melora.identity.permissions import Permission, Role
 from melora.identity.user_provisioning import NewUser, create_user
 from melora.interfaces.http.app import create_app
 from melora.platform.config import Settings
+from tests.support.subject_digest import TEST_KEYRING
 from melora.providers.catalog import SongDetails
 from melora.providers.errors import UpstreamUnavailable
 
@@ -146,7 +147,7 @@ async def _user(settings: Settings) -> NewUser:
     account = NewUser(
         username=name, email=f"{name}@example.test", password=_PASSWORD, role=Role.LISTENER
     )
-    await create_user(settings, account)
+    await create_user(settings, account, TEST_KEYRING)
     return account
 
 

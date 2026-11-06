@@ -20,6 +20,7 @@ from melora.identity.user_deletion import delete_user
 from melora.identity.user_provisioning import NewUser, create_user
 from melora.platform.config import Settings
 from melora.platform.keyring import Keyring
+from tests.support.subject_digest import TEST_KEYRING
 from melora.search.recent_store import (
     MAX_RECENT_SEARCHES,
     clear_recent,
@@ -47,6 +48,7 @@ async def _user(settings: Settings) -> uuid.UUID:
             password=_PASSWORD,
             role=Role.LISTENER,
         ),
+        TEST_KEYRING,
     )
 
 
@@ -146,8 +148,9 @@ async def test_borrar_el_usuario_arrastra_sus_filas(test_db_env: Settings) -> No
             password=_PASSWORD,
             role=Role.LISTENER,
         ),
+        TEST_KEYRING,
     )
-    beto = await _user(test_db_env)
+    beto =await _user(test_db_env)
     await _record(test_db_env, ana, "a")
     await _record(test_db_env, beto, "b")
 

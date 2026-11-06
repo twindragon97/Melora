@@ -30,6 +30,7 @@ from melora.identity.user_provisioning import (
 )
 from melora.interfaces.http.app import create_app
 from melora.platform.config import Settings
+from tests.support.subject_digest import TEST_KEYRING
 
 _LOGIN_PATH = "/api/v1/auth/login"
 
@@ -65,7 +66,7 @@ async def test_una_cuenta_creada_con_el_comando_puede_iniciar_sesion(
     """La razón de ser del comando, y la única forma de demostrarla."""
     nuevo = _nuevo()
 
-    await create_user(test_db_env, nuevo)
+    await create_user(test_db_env, nuevo, TEST_KEYRING)
 
     app = create_app(settings=test_db_env)
     async with _client(app) as client:
@@ -87,7 +88,7 @@ async def test_la_contrasena_se_guarda_hasheada_con_argon2id(
 ) -> None:
     nuevo = _nuevo()
 
-    user_id = await create_user(test_db_env, nuevo)
+    user_id = await create_user(test_db_env, nuevo, TEST_KEYRING)
 
     engine = create_async_engine(test_db_env.owner_database_url, poolclass=NullPool)
     try:
@@ -113,7 +114,7 @@ async def test_la_contrasena_se_guarda_hasheada_con_argon2id(
 
 
 async def test_se_puede_crear_un_admin(test_db_env: Settings) -> None:
-    user_id = await create_user(test_db_env, _nuevo(Role.ADMIN))
+    user_id = await create_user(test_db_env, _nuevo(Role.ADMIN), TEST_KEYRING)
 
     engine = create_async_engine(test_db_env.owner_database_url, poolclass=NullPool)
     try:
@@ -137,7 +138,7 @@ async def test_un_nombre_de_usuario_repetido_se_rechaza_con_un_motivo(
     en pantalla se ve distinto y que la base rechaza igual.
     """
     primero = _nuevo()
-    await create_user(test_db_env, primero)
+    await create_user(test_db_env, primero, TEST_KEYRING)
 
     with pytest.raises(UserProvisioningError) as excinfo:
         await create_user(
@@ -148,6 +149,7 @@ async def test_un_nombre_de_usuario_repetido_se_rechaza_con_un_motivo(
                 password=_PASSWORD,
                 role=Role.LISTENER,
             ),
+            TEST_KEYRING,
         )
 
     assert "Ya existe" in str(excinfo.value)

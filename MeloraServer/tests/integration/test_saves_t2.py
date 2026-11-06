@@ -34,6 +34,7 @@ from melora.identity.permissions import Role
 from melora.identity.user_provisioning import NewUser, create_user
 from melora.platform.config import Settings
 from melora.platform.keyring import Keyring
+from tests.support.subject_digest import TEST_KEYRING
 from tests.integration.test_history_routes import World, _client, _login
 
 _ALBUMS = "/api/v1/me/library/albums"
@@ -121,6 +122,7 @@ async def _new_user(settings: Settings) -> uuid.UUID:
             password="correcaminos-azul-42",
             role=Role.LISTENER,
         ),
+        TEST_KEYRING,
     )
 
 

@@ -35,6 +35,7 @@ from melora.providers.lastfm_client import LastFmClient
 from melora.worker.scrobble_sender import ScrobbleSender
 from tests.integration.pacer_support import make_pacer
 from tests.integration.seed_playback import motor_propietario
+from tests.support.subject_digest import TEST_KEYRING
 
 _WINDOW = timedelta(days=14)
 _CREDENTIALS = LastFmCredentials(api_key="KEY-T-b", shared_secret="SECRET-T-b")
@@ -96,6 +97,7 @@ async def _user(
     user_id = await create_user(
         settings,
         NewUser(username=name, email=f"{name}@example.test", password="correcaminos-azul-42", role=Role.LISTENER),
+        TEST_KEYRING,
     )
     users.append(user_id)
     session_key = sk or f"SK-{uuid.uuid4().hex[:12]}"

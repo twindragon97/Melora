@@ -26,6 +26,7 @@ from melora.identity.permissions import Role
 from melora.identity.user_provisioning import NewUser, create_user
 from melora.interfaces.http.app import create_app
 from melora.platform.config import Settings
+from tests.support.subject_digest import TEST_KEYRING
 from melora.providers.catalog import AlbumRef, ArtistRef, CandidateTrack, ExternalArtistRef
 from melora.providers.errors import RateLimited, UpstreamChanged, UpstreamUnavailable
 
@@ -130,7 +131,7 @@ async def _user(settings: Settings) -> tuple[uuid.UUID, NewUser]:
         password=_PASSWORD,
         role=Role.LISTENER,
     )
-    return await create_user(settings, nueva), nueva
+    return await create_user(settings, nueva, TEST_KEYRING), nueva
 
 
 async def _login(client: httpx.AsyncClient, account: NewUser) -> dict[str, str]:

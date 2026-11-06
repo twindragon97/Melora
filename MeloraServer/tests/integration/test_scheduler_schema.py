@@ -38,6 +38,7 @@ from melora.identity.bootstrap import (
 from melora.identity.permissions import Role
 from melora.identity.user_provisioning import NewUser, create_user
 from melora.platform.config import Settings
+from tests.support.subject_digest import TEST_KEYRING
 from tests.conftest import isolate_from_real_dotenv
 from tests.integration.test_download_version_counter import (
     _owner_execute,
@@ -47,7 +48,7 @@ from tests.integration.test_download_version_counter import (
     _unseed,
 )
 from tests.integration.test_migrations import (
-    _INSERT_USER_SQL,
+    _INSERT_USER_BEFORE_0055_SQL,
     _as_app,
     _as_worker,
     _assert_permission_denied,
@@ -104,7 +105,7 @@ _STATE_ROW = "SELECT count(*) FROM user_scheduler_state WHERE user_id = :u"
 async def test_create_user_y_bootstrap_owner_crean_la_fila_de_user_scheduler_state(
     test_db_env: Settings, monkeypatch: pytest.MonkeyPatch, tmp_path
 ) -> None:
-    created_id = await create_user(test_db_env, _new_account())
+    created_id = await create_user(test_db_env, _new_account(), TEST_KEYRING)
     assert await _owner_scalar(test_db_env, _STATE_ROW, {"u": created_id}) == 1
     defaults = await _owner_scalar(
         test_db_env,
@@ -120,7 +121,7 @@ async def test_create_user_y_bootstrap_owner_crean_la_fila_de_user_scheduler_sta
     monkeypatch.setenv(OWNER_ACCOUNT_PASSWORD_ENV, _PASSWORD)
     await _truncate_identity_tables(test_db_env)
     try:
-        await bootstrap_owner(test_db_env)
+        await bootstrap_owner(test_db_env, TEST_KEYRING)
         owner_id = await _owner_scalar(test_db_env, "SELECT id FROM app_user WHERE role = 'owner'")
         assert owner_id is not None
         assert await _owner_scalar(test_db_env, _STATE_ROW, {"u": owner_id}) == 1
@@ -173,7 +174,7 @@ async def test_el_relleno_de_loose_requested_at_y_eff_sigue_la_derivacion_de_la_
         async with engine.begin() as connection:
             seeded = await _seed_user_artist_track_album(connection, "t0035")
             user_a, _, track_id, _ = seeded
-            await connection.execute(text(_INSERT_USER_SQL), {"id": user_b, "n": "u35b"})
+            await connection.execute(text(_INSERT_USER_BEFORE_0055_SQL), {"id": user_b, "n": "u35b"})
             for index, job_id in enumerate(job_ids.values(), start=1):
                 await connection.execute(
                     text(
