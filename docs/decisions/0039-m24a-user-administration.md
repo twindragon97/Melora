@@ -6,12 +6,14 @@
   mismo), §3 y §5 (la caché con `NOTIFY` no se construye), §7 (formato del código), ADR-0009 §7 (tres eventos de cuenta
   se entregan efímeros), ADR-0011 §6 (dos páginas HTML públicas nuevas y un campo más en la previsualización). Lo que no
   se menciona sigue vigente.
-- Origen: D-327, D-328, D-329 (con su enmienda), D-330, D-331; D-24, D-35, D-88, D-90, D-92, D-104, D-105, D-109.
+- Origen: D-327, D-328, D-329 (con su enmienda), D-330, D-331, D-332; D-24, D-35, D-88, D-90, D-92, D-104, D-105, D-109.
   Estado medido: `docs/discovery/m24a-technical-state.md`. Preguntas: `docs/discovery/m24a-inventory.md` §4.
   Maquetas 1:1: `docs/design/m24a-mobile.html`, `docs/design/m24a-desktop.html`.
-- Revisión 2026-11-06: incorpora la auditoría de diseño `docs/quality/m24a-review-audit.md` (A1-A4, H1, B1-B8) y las
-  respuestas del owner de D-331 (P-1 a P-4). Retira la variante W3 de la página de invitación (§2), pendiente de que el
-  owner lo confirme.
+- Revisiones del 2026-11-06:
+  - incorpora la auditoría de diseño `docs/quality/m24a-review-audit.md` (A1-A4, H1, B1-B8) y las respuestas de D-331
+    (P-1 a P-4);
+  - incorpora D-332: W3 retirada y código del reset en el fragmento;
+  - incorpora la re-auditoría del mismo documento (N1-N5).
 
 ## Context
 
@@ -60,8 +62,9 @@ Hace **en una sola llamada**, y sólo si todo sale bien:
      fila visible cuyo `xmin` está «en curso» sólo puede ser nuestra. La especificación lo fija y lo prueba **con y sin
      savepoint**;
    - `action = 'users.delete'` y `target_user_id` igual al objetivo;
-   - si quien llama es `melora_app` (`session_user`), `actor_kind = 'user'`, nunca `system`. Sólo el camino de consola,
-     con `melora_owner`, escribe actor `system`;
+   - **el actor `system` sólo se admite si `session_user` es el rol de consola, `melora_owner` (N1).** Con cualquier
+     otro llamante, la entrada tiene que llevar `actor_kind = 'user'`. Es una lista de permitidos, no de excluidos: un
+     rol nuevo que reciba `EXECUTE` en el futuro no hereda la excepción;
 4. **lee el digest guardado en `app_user`** (`subject_digest`, `digest_key_version`; ver H1 más abajo), no uno que le
    pase la aplicación;
 5. **inserta el tombstone y falla si ya existe** uno con ese `subject_digest` (H1). En el borrado normal no puede existir:
@@ -70,7 +73,7 @@ Hace **en una sola llamada**, y sólo si todo sale bien:
    reconciliación de M25 por su propio camino, no esta función. El seudónimo candidato lo genera la aplicación;
 6. seudonimiza la auditoría del objetivo (ADR-0006 §13.3, pasos 2-4);
 7. borra la fila de `public.app_user`;
-8. incrementa el contador del diario e inserta la fila espejo (§6);
+8. incrementa el contador del diario e inserta la fila espejo (§6). El contador se bloquea en último lugar (N5);
 9. devuelve el seudónimo, la generación y los recuentos de filas seudonimizadas.
 
 **La propiedad que importa, y por qué la función no reabre I1:** la seudonimización y el borrado de la fila del usuario
@@ -85,10 +88,17 @@ mezclar a dos usuarios. Por eso:
 - `app_user` gana `subject_digest` y `digest_key_version`. La aplicación los calcula al **crear** el usuario (registro
   por invitación, `create-user`, bootstrap del Owner), porque `k_tombstone` vive en el llavero y no en la base.
 - Hay un índice único sobre `subject_digest`.
-- Un disparador los hace **inmutables** una vez escritos, y rechaza al insertar un digest que ya exista en
-  `user_tombstone`. Ese disparador es una función `SECURITY DEFINER` con el mismo `search_path` que la de borrado.
+- Un disparador de inmutabilidad completo (N3), en una función `SECURITY DEFINER` con el mismo `search_path` que la de
+  borrado:
+  - en todo `INSERT` nuevo de `app_user`, **exige** `subject_digest` y `digest_key_version` no nulos;
+  - rechaza el paso de valor a `NULL` y cualquier cambio de un valor ya escrito, **incluida** la `digest_key_version`;
+  - el único `UPDATE` admitido es `NULL → valor`, y sólo con las dos columnas a la vez. Es el relleno de las cuentas
+    previas a la migración;
+  - tanto en `INSERT` como en `NULL → valor`, rechaza un digest que ya exista en `user_tombstone`.
 - Las cuentas que ya existen se rellenan en la fase de preparación de `api`, antes de servir tráfico, porque una
-  migración no tiene la clave. La columna nace nula, y la función de borrado **falla** sobre un usuario sin digest.
+  migración no tiene la clave. El relleno es **idempotente** (N3): sólo toca filas con digest nulo, calcula el mismo
+  valor para el mismo `user_id` y versión, y repetirlo, o que lo ejecuten dos `api` a la vez, no cambia nada ni falla.
+  La función de borrado **falla** sobre un usuario sin digest.
 - El diario (§6) toma de aquí el sujeto de **todos** sus tipos, así que no hay dos fuentes del mismo digest.
 
 Lo que la base sigue sin poder comprobar es que el digest guardado al crear sea el HMAC correcto. Ese límite de confianza
@@ -134,10 +144,14 @@ cambia nada observable, y lo que §13.3 protege —seudonimizar antes de borrar 
   función. El ataque debe fallar sin seudonimizar nada, y la prueba **se ve en rojo** con `search_path = pg_catalog,
   public`. Va también a `scripts/attack_audit_triggers.py`.
 - Llamar a la función sobre un usuario con estado privado restante falla y no deja ninguna fila seudonimizada.
-- Llamarla sin la entrada `users.delete`, con la entrada de otra transacción, con otro objetivo o con actor `system`
-  desde `melora_app` falla. Con la entrada escrita dentro de un savepoint, funciona.
+- Llamarla sin la entrada `users.delete`, con la entrada de otra transacción o con otro objetivo falla. Con la entrada
+  escrita dentro de un savepoint, funciona.
+- Con actor `system`, la función sólo funciona si llama `melora_owner`. Desde `melora_app` y desde un rol de prueba con
+  `EXECUTE` falla (N1).
 - Llamarla sobre el único Owner, sobre un usuario sin digest o con un tombstone ya existente falla.
-- Cambiar `subject_digest` de un usuario existente falla, e insertar un usuario con el digest de un tombstone también.
+- Disparador del digest (N3): falla cambiar el digest, ponerlo a `NULL`, cambiar sólo la versión, insertar un usuario
+  sin digest y rellenar con un digest que ya tiene tombstone. Dos rellenos concurrentes no fallan y dejan el mismo
+  valor.
 - Prueba de integración: `melora_app` tiene `DELETE` sobre **cada** tabla de `USER_SCOPED_TABLES`.
 - `scripts/attack_audit_triggers.py` gana el ataque I1 por la función (tombstone para un usuario vivo sin borrarlo).
   Debe fallar, y se comprueba que la prueba se pone en rojo si se quita el paso 7 de la función.
@@ -158,6 +172,7 @@ ADR-0011 §6.
 | `created_by_user_id` | FK a `app_user`, `ON DELETE CASCADE` |
 | `created_at`, `expires_at` | caducidad |
 | `max_uses`, `uses` | `max_uses = 1` por defecto; el CHECK impide `uses > max_uses` |
+| `failed_attempts` | registros fallidos con este código (N2) |
 | `revoked_at` | revocación |
 | `link_base_url` | la base con la que se compuso el enlace (§4, B5), para mostrarla y auditarla |
 | `redeemed_by_user_id` | FK a `app_user`, `ON DELETE CASCADE`, nulo hasta el canje |
@@ -175,9 +190,9 @@ ADR-0011 §6.
   registro de auditoría.
 - **El emisor tiene que seguir pudiendo invitar** (A4). Una invitación no puede sobrevivir a la autoridad de quien la
   emitió. Por eso se hacen las dos cosas, como defensa en profundidad:
-  - `register`, bajo `FOR UPDATE` sobre la invitación y el emisor, exige que el emisor siga `active`, que conserve
-    `invitations.manage` y que su rol **actual** cubra `offered_role` (una invitación de Admin requiere que el emisor
-    siga siendo Owner);
+  - `register`, bajo `FOR UPDATE` sobre el emisor y la invitación (orden de N5), exige que el emisor siga `active`, que
+    conserve `invitations.manage` y que su rol **actual** cubra `offered_role` (una invitación de Admin requiere que el
+    emisor siga siendo Owner);
   - desactivar a un usuario, cambiarle el rol o hacer un traspaso de Owner que lo degrade revoca sus invitaciones
     pendientes en la misma transacción.
 
@@ -192,17 +207,21 @@ exacto que vigilan `tests/architecture/test_session_enforcement.py:243-256` y AT
 
 | Ruta | Contenido | Límite |
 |---|---|---|
-| `POST /api/v1/invitations/preview` | Código en el cuerpo. Devuelve `{ valid, server_name, offered_role, inviter_display_name, reason }`. Los tres del medio sólo si `valid`; `reason` lo explica abajo. Búsqueda por hash | 10/min por IP (ADR-0011) |
-| `POST /api/v1/auth/register` | Código, `username`, contraseña y datos del dispositivo. Bajo `FOR UPDATE`, comprueba al emisor (A4), consume la invitación con el `UPDATE … WHERE uses < max_uses AND revoked_at IS NULL AND expires_at > now()` y crea el usuario con `offered_role` y su digest (§1) **en la misma transacción**. Responde lo mismo que `/auth/login` (crea sesión). Ante un código inválido, el error es genérico | 5/h por IP (ADR-0011) |
+| `POST /api/v1/invitations/preview` | Código en el cuerpo. Devuelve `{ valid, server_name, offered_role, inviter_display_name, reason }`. Los tres del medio sólo si `valid`; `reason` lo explica abajo. Búsqueda por hash, y el emisor se revalida (N4) | 10/min por IP (ADR-0011) |
+| `POST /api/v1/auth/register` | Código, `username`, contraseña y datos del dispositivo. Primero comprueba el código, **antes** de calcular Argon2 (N2). Bajo `FOR UPDATE`, comprueba al emisor (A4), consume la invitación con el `UPDATE … WHERE uses < max_uses AND revoked_at IS NULL AND expires_at > now()` y crea el usuario con `offered_role` y su digest (§1) **en la misma transacción**. Responde lo mismo que `/auth/login` (crea sesión). Ante un código inválido, el error es genérico | 5/h por IP (ADR-0011) |
 | `GET /invite/{código}` | Página HTML mínima de D-329, sin formulario y sin JavaScript (`m24a-desktop.html:244`) | 30/min por IP |
 
 - `inviter_display_name` es **nuevo** respecto a ADR-0011 §6: la pantalla aprobada dice «joel invited you». Sólo lo ve
   quien tiene un código válido.
-- **Qué dice `/invitations/preview` de un código que no vale.** Con un código que **no existe**, la respuesta es
-  `valid: false` sin motivo, la misma que cualquier código inventado, así que no hay oráculo. Con un código que existe
-  pero está **caducado, revocado o usado**, devuelve `reason: "expired" | "revoked" | "used"`. Esto no añade enumeración:
-  para recibir el motivo hay que tener un código real de 128 bits. Es lo que permite a la app decir «This invite has
-  expired or was revoked» (ver W3).
+- **Qué dice `/invitations/preview` de un código que no vale.**
+  - Con un código que **no existe**, la respuesta es `valid: false` sin motivo, la misma que cualquier código inventado,
+    así que no hay oráculo.
+  - Con un código que existe pero está **caducado, revocado o usado**, devuelve `reason: "expired" | "revoked" | "used"`.
+    Esto no añade enumeración: para recibir el motivo hay que tener un código real de 128 bits. Es lo que permite a la
+    app decir «This invite has expired or was revoked» (W3, abajo).
+  - **Emisor revalidado (N4).** `preview` aplica las mismas comprobaciones de A4 que `register`, sin bloquear: si el
+    emisor ya no está activo o su rol actual no cubre el ofrecido, responde `valid: false` con `reason: "revoked"`. Así
+    la app no anuncia una invitación que el registro va a rechazar.
 - **La página `/invite/{código}` no consulta la base.** No valida el código contra la base ni distingue válido de
   inválido, así que no es un oráculo de enumeración y no necesita tiempo constante. Sólo pinta «te han invitado», la
   dirección del servidor (§4), el código y los pasos. Reglas (B6):
@@ -213,19 +232,25 @@ exacto que vigilan `tests/architecture/test_session_enforcement.py:243-256` y AT
   - el `GET` no tiene efectos: ni escribe en la base ni consume nada. Una prueba lo vigila;
   - la ruta se **redacta en todos los registros** (acceso, errores y trazas), incluidas sus variantes: barra final,
     mayúsculas y codificación por porcentaje.
-- **W3 se retira.** D-330 aprobó tres variantes de la página `/invite/<código>`, entre ellas «This invite has expired or
-  was revoked» (W3). Pintarla exige que la página lea la base, y eso la convierte en un oráculo público sobre la ruta,
-  que es justo lo que este diseño evita. Lo de «caducada o revocada» lo dice **la app**, a partir de `reason` en
-  `/invitations/preview`, cuando el invitado pega el código. **Pendiente de que el owner lo confirme**: lo pregunta el
-  orquestador.
-- **El código va en la ruta de una URL**, contra el motivo de ADR-0011 («el token va en el cuerpo para que no acabe en
-  logs»). Lo aceptó el owner en D-329. La severidad afinada está en «Riesgos aceptados», y la alternativa con fragmento
-  (`#código`) queda como opción del owner.
+- **W3 queda retirada (D-332.1).** D-330 había aprobado la variante «This invite has expired or was revoked» de la
+  página `/invite/<código>`. Pintarla exigiría que la página leyera la base, y eso la convertiría en un oráculo público
+  sobre la ruta. Lo de «caducada, revocada o usada» lo dice **la app** al pegar el código, con `reason` de
+  `/invitations/preview`. Las dos variantes restantes de D-330 siguen en pie.
+- **El código de invitación va en la ruta de una URL**, contra el motivo de ADR-0011 («el token va en el cuerpo para que
+  no acabe en logs»). Lo aceptaron el owner en D-329 y D-332.2 porque la invitación sólo crea una cuenta **nueva**. La
+  severidad está en «Riesgos aceptados». El reset, que sí da acceso a una cuenta existente, va en el fragmento (§3).
 - Las respuestas de error de `register` no revelan si el código existía. «El usuario ya existe» sí se dice, porque sólo
-  puede verlo quien tiene un código válido.
-- **Límites de tasa y túnel** (riesgo aceptado): en `preview`, `register` y `redeem` **no se descuentan del cupo por IP los
-  intentos con código válido**. Así, un límite que el túnel vuelve global (§4) no impide registrarse a quien tiene un
-  código real.
+  puede verlo quien tiene un código válido, y el tope de fallos por código (abajo) lo acota.
+- **Límites de tasa (N2, que corrige a B-túnel).** La versión anterior eximía del cupo por IP **todo** intento con un
+  código válido. Eso dejaba a quien tuviera un código real enumerar usuarios en `register` y gastar CPU con Argon2 sin
+  límite. Ahora:
+  - **sólo se exime** del cupo por IP un intento con un código **canjeable ahora**: existe, no está caducado, revocado
+    ni usado, y el emisor pasa A4. Un código caducado o revocado cuenta como cualquier otro;
+  - **el código se comprueba antes de Argon2**, y la política de contraseña (longitud y lista de denegación) también.
+    Un intento que va a fallar por eso no cuesta un hash;
+  - **tope de fallos por código:** cada registro fallido con un código canjeable (usuario ya existente o contraseña
+    rechazada) incrementa `failed_attempts`. Al llegar al tope (propuesto: 10, configurable), la invitación se revoca
+    sola y se audita como `invitations.revoke` con actor `system`. Quien la emitió puede crear otra.
 
 ### 3. Reset de credencial por un admin
 
@@ -233,26 +258,31 @@ Las rutas son las de ADR-0011 §«Reset de credenciales»: `POST /api/v1/admin/u
 (`users.manage` y reautenticación reciente) y `POST /api/v1/auth/credential-reset/redeem` (público, respuesta genérica).
 
 - **Tabla `credential_reset`:** `id`, `user_id` (FK `ON DELETE CASCADE`), `token_hash` (SHA-256, `UNIQUE`),
-  `created_by_user_id` (FK `ON DELETE CASCADE`), `created_at`, `expires_at`, `used_at`, `revoked_at` y `link_base_url`
-  (B5). El token tiene el mismo formato que el código de invitación (§2) y se devuelve **una sola vez**.
+  `created_by_user_id` (FK `ON DELETE CASCADE`), `created_at`, `expires_at`, `used_at`, `revoked_at`, `failed_attempts`
+  (N2) y `link_base_url` (B5). El token tiene el mismo formato que el código de invitación (§2) y se devuelve **una sola
+  vez**.
 - **Caducidad: 24 h** por defecto, configurable. Es lo que dice la maqueta («It expires in 24 hours»), y un plazo más
   corto no da tiempo a entregarlo fuera de banda.
 - **Un solo token vivo por usuario:** emitir uno nuevo revoca el anterior en la misma transacción.
 - **Quién puede emitirlo:** sobre un Listener, `users.manage`; sobre un Admin, sólo el Owner (D-24); **sobre el Owner,
   nadie por la API**: es el break-glass por consola (D-328.5, ADR-0006). Nadie emite un reset sobre sí mismo (§8, B3).
   El objetivo tiene que estar `active`.
-- **Canje (A3).** Un token emitido bajo un estado no puede canjearse bajo otro. En una transacción, con `FOR UPDATE` sobre
-  el token, el objetivo y el emisor:
-  1. vuelve a evaluar `canActOn(emisor, objetivo, credential_reset)` con los roles y estados **actuales**;
-  2. exige que el emisor y el objetivo sigan `active`;
-  3. exige que el objetivo **no** sea Owner;
-  4. consume el token de forma atómica;
-  5. aplica la política de contraseña de ADR-0006 §4;
-  6. **revoca todas las sesiones** del usuario y, con ellas, sus familias de refresh (D-328.5, D-331.1);
-  7. audita `users.credential_reset.redeemed` y escribe `credential_changed` en el diario (§6).
+- **Canje (A3, N5).** Un token emitido bajo un estado no puede canjearse bajo otro. El canje va en dos fases, para que
+  Argon2 no se calcule con bloqueos tomados:
+  1. **Fuera de la transacción:** se comprueba el token por hash (existe y es canjeable) y la política de la contraseña
+     nueva. Si algo falla, respuesta genérica sin calcular Argon2 (N2). Después se calcula el hash Argon2 de la
+     contraseña nueva.
+  2. **En una transacción**, con el orden de bloqueo de N5 (§6): `FOR UPDATE` sobre las filas de `app_user` del objetivo
+     y del emisor, en orden de `id`; después la fila del token; el contador del diario, el último. Con eso tomado:
+     - vuelve a evaluar `canActOn(emisor, objetivo, credential_reset)` con los roles y estados **actuales**;
+     - exige que el emisor y el objetivo sigan `active`, que el emisor **conserve `users.manage`** (N5) y que el
+       objetivo **no** sea Owner;
+     - consume el token de forma atómica y guarda el hash calculado en la fase 1;
+     - **revoca todas las sesiones** del usuario y, con ellas, sus familias de refresh (D-328.5, D-331.1);
+     - audita `users.credential_reset.redeemed` y escribe `credential_changed` en el diario (§6).
 
-  Si falla cualquier comprobación, la respuesta es la genérica de token no válido. **No crea sesión:** el cliente lleva a
-  la pantalla de login, igual que tras cualquier «olvidé la contraseña».
+  Si falla cualquier comprobación, la respuesta es la genérica de token no válido, y el hash calculado se descarta.
+  **No crea sesión:** el cliente lleva a la pantalla de login, igual que tras cualquier «olvidé la contraseña».
 - **Revocación de resets pendientes (A3).** Cambiar el rol de un usuario, desactivarlo o traspasar la propiedad revoca,
   en la misma transacción, los resets pendientes **sobre** él y los que él **emitió**. Así se cierran los tres casos de
   la auditoría:
@@ -262,15 +292,43 @@ Las rutas son las de ADR-0011 §«Reset de credenciales»: `POST /api/v1/admin/u
 - **Las sesiones se cierran al canjear (D-331.1)**, no al crear. Cerrarlas al crear no protegería de nada, porque la
   contraseña antigua sigue valiendo hasta el canje. El texto de la maqueta de escritorio («Creating this link signs luis
   out of every device») se corrige.
-- **Límite de tasa del canje (B7):** el de `register`, 5/h por IP, sin descontar los intentos con token válido (§2).
+- **Límite de tasa del canje (B7, N2):** 5/h por IP, igual que `register`. Sólo se eximen los intentos con un token
+  canjeable ahora. Un intento con token canjeable que falla incrementa `failed_attempts`, y al llegar al tope (propuesto:
+  10) el token se revoca solo.
 - **Purga (B7):** los resets terminales (usados, caducados o revocados) se borran a los 30 días con el mismo trabajo que
   las invitaciones.
 - **`credential_state` no se crea aquí.** Su escritor es la reconciliación tras restaurar (M25, D-104). Cuando exista,
   el canje de un reset **es** la salida de `CREDENTIAL_RESET_REQUIRED` (ADR-0006 §«Reconciliación»): limpia el estado en
   la misma transacción. M25 lo añade al canje (B7).
-- **Ruta pública nueva `GET /reset/{código}` (D-331.3)**, gemela de `/invite/{código}` y con las mismas reglas de §2 y
-  B6: sin base, sin formulario, sin JavaScript, validación de forma y ruta redactada en todos los registros. El canje se
-  hace en la app. Va a la lista cerrada con un límite de 30/min por IP.
+
+**Enlace y página del reset: el código va en el fragmento (D-332.2).**
+
+- **Forma del enlace:** `<base>/reset#<código>`. El navegador **no envía** el fragmento al servidor, al túnel de
+  Cloudflare ni a ningún proxy, y tampoco lo pone en la cabecera `Referer`. El código no llega a ningún registro de
+  servidor.
+- **Ruta pública `GET /reset`**, gemela de `/invite/{código}` (D-331.3): sin formulario, sin base y con el canje en la
+  app. Va a la lista cerrada con 30/min por IP. **No existe `/reset/{algo}`:** cualquier ruta bajo `/reset/` responde el
+  `404` genérico y se redacta en todos los registros, por si alguien pega el código en la ruta a mano.
+- **Script en línea fijado por hash.** La página lleva un único `<script>` en línea, y la CSP lo autoriza con
+  `script-src 'sha256-<hash>'`. No se permite `'unsafe-inline'` ni ningún otro origen. El resto de cabeceras es el de
+  `/invite` (`no-store`, `no-referrer`, `nosniff` y `frame-ancestors 'none'`). El script:
+  - lee `location.hash` y lo normaliza como en §2;
+  - si no cumple el alfabeto y la longitud, muestra la variante genérica y no repite nada;
+  - si los cumple, lo escribe con `textContent` (nunca `innerHTML`) en el bloque del código para copiar;
+  - después borra el fragmento de la barra de direcciones y del historial de esa entrada con
+    `history.replaceState(null, '', '/reset')`;
+  - no hace ninguna petición de red.
+
+  Una prueba fija el hash: si el script cambia y la CSP no, la prueba falla. Otra prueba comprueba que la respuesta no
+  contiene ningún otro script.
+- **Sin JavaScript (propuesta propia).** Un bloque `<noscript>` muestra los pasos —instalar la app, añadir el servidor e
+  ir a «Reset password»— y explica que **el código es el texto que va detrás de `#` en este enlace**. No dice sólo «abre
+  este enlace en un navegador con JavaScript», que dejaría al usuario sin salida si no tiene otro. Para que eso sea fácil
+  de verdad, **el campo de canje de la app acepta el código suelto o el enlace entero**, y extrae lo que va detrás de
+  `#`. Así, pegar el enlace completo funciona sin pasar por la página.
+- **Lo que el fragmento no cubre:** el código sigue viajando en el mensaje que el admin manda por el canal que elija. Ese
+  canal, y sus vistas previas de enlaces, ven la URL entera. Es inherente a entregar algo fuera de banda (ver «Riesgos
+  aceptados»).
 
 ### 4. URL pública del servidor (D-329 y su enmienda)
 
@@ -294,10 +352,10 @@ Las rutas son las de ADR-0011 §«Reset de credenciales»: `POST /api/v1/admin/u
 
   `Host` y `X-Forwarded-*` no intervienen.
 - **Con la variable, gana la variable** y el campo del cliente se ignora.
-- **Las páginas `/invite/{código}` y `/reset/{código}`** muestran `MELORA_PUBLIC_URL` si está configurada. Si no,
-  muestran el `Host` de la propia petición, validado con la sintaxis de arriba, escapado y sin almacenarse. Aquí no hay
-  riesgo: se le enseña al navegador la dirección que él mismo usó. Si el `Host` no pasa la validación, la página dice
-  «la dirección de este enlace» en lugar de repetirlo.
+- **Las páginas `/invite/{código}` y `/reset`** muestran `MELORA_PUBLIC_URL` si está configurada. Si no, muestran el
+  `Host` de la propia petición, validado con la sintaxis de arriba, escapado y sin almacenarse. Aquí no hay riesgo: se le
+  enseña al navegador la dirección que él mismo usó. Si el `Host` no pasa la validación, la página dice «la dirección de
+  este enlace» en lugar de repetirlo.
 - **Relación con D-109 y M26:** son cosas distintas. La confianza en el proxy inverso decide qué IP de cliente se cree
   (límites de tasa y lista de sesiones), no la URL pública. El efecto del túnel sobre los límites está en «Riesgos
   aceptados».
@@ -307,6 +365,7 @@ Las rutas son las de ADR-0011 §«Reset de credenciales»: `POST /api/v1/admin/u
 - **`POST /api/v1/me/password`** con `{ current_password, new_password }`.
   - La contraseña actual **es** la reautenticación (D-328.6). Se verifica con el coste de ADR-0006 §4 y, si es correcta,
     se sella `session.reauth_at`, así que §4 y §8 quedan cumplidas a la vez sin una llamada previa a `/auth/reauth`.
+  - La verificación de la actual y el hash de la nueva se calculan **fuera** de la transacción que toma los bloqueos (N5).
   - Después revoca **todas las demás** sesiones, conserva la actual, audita `users.password.changed` y escribe
     `credential_changed` en el diario.
   - El límite de intentos fallidos es el del login por cuenta, para que la ruta no sirva para adivinar contraseñas con
@@ -375,6 +434,18 @@ su lector, siguiendo D-105. Nunca hay en el diario contraseñas, hashes, tokens,
 - Es un nombre nuevo, y m5b §2.3 pedía no inventar vocabulario. Se hace porque el nombre antiguo describe sólo uno de los
   ocho tipos.
 
+**Orden de bloqueo en toda operación de seguridad (N5).** El contador de fila única serializa todas las operaciones de
+seguridad de la instancia, así que conviene tenerlo bloqueado el menor tiempo posible y siempre en el mismo orden:
+
+1. **Argon2 y cualquier otro cálculo caro, fuera de la transacción.** Las verificaciones de contraseña y los hashes se
+   hacen antes de abrirla: §3 (canje), §5 (contraseña propia), registro (§2) y traspaso de Owner (§8).
+2. **Primero, las filas de `app_user`** implicadas, en orden de `id`.
+3. **Después, las filas de la operación**: invitación, reset, sesiones y concesiones.
+4. **El último, `security_journal_state`**, justo antes del commit, para incrementar la generación e insertar el espejo.
+
+Con ese orden, dos operaciones sobre usuarios distintos sólo coinciden en el contador, y lo tienen bloqueado lo que dura
+un `UPDATE` y un `INSERT`. Una prueba de concurrencia con dos operaciones cruzadas no debe interbloquear.
+
 **Escritor único.** Un módulo de plataforma (la especificación lo nombra) es el **único** que escribe en el fichero y
 en el espejo. Hay una prueba de arquitectura que lo vigila. El protocolo es el de ADR-0004 §8.2, con dos cambios:
 
@@ -389,7 +460,8 @@ en el espejo. Hay una prueba de arquitectura que lo vigila. El protocolo es el d
      la propiedad, emitir un reset y registrar por invitación.
    - **El borrado de usuario** sigue la regla literal de ADR-0004 §8.2: no empieza. Es irreversible y lo único que
      sobrevive a una restauración es su línea del diario. Para contener, se desactiva, que sí sigue adelante.
-2. En la transacción de la operación: `journal_generation += 1`, fila espejo con `journaled_at = NULL`, y commit.
+2. En la transacción de la operación, con el contador bloqueado el último: `journal_generation += 1`, fila espejo con
+   `journaled_at = NULL`, y commit.
 3. **Vaciado en orden (B2).** El escritor toma el bloqueo exclusivo del fichero y, **con el bloqueo puesto**, anexa
    **todas** las filas pendientes en orden de `generation`, no sólo la suya. Cada una se anexa con `O_APPEND` y `fsync`
    y se marca `journaled_at`. Dos `api` que hacen commit con las generaciones 7 y 8 y llegan al bloqueo al revés siguen
@@ -455,15 +527,16 @@ Se usan los nombres del catálogo de ADR-0009 §7, no nombres nuevos:
 **Traspaso de Owner:**
 
 - Exclusivo del Owner, con reautenticación reciente. La contraseña en el diálogo «Make owner» sella `reauth_at`, igual
-  que en §5 (D-328.4). El destino tiene que ser **Admin y `active`**, y distinto del actor.
+  que en §5 (D-328.4), y se verifica **antes** de abrir la transacción (N5). El destino tiene que ser **Admin y
+  `active`**, y distinto del actor.
 - **Una transacción**, en este orden:
-  1. `FOR UPDATE` sobre las dos filas, en orden de `id` para no interbloquear;
+  1. `FOR UPDATE` sobre las dos filas de `app_user`, en orden de `id` para no interbloquear;
   2. degradar al Owner actual a `admin`;
   3. promover al destino a `owner`;
   4. incrementar `permissions_version` de ambos;
   5. revocar las sesiones del **nuevo** Owner (ADR-0006 §2);
   6. revocar los resets pendientes y las invitaciones de Admin que emitió el saliente (A3, A4);
-  7. escribir `owner.transfer` en la auditoría y `owner_transferred` en el diario;
+  7. escribir `owner.transfer` en la auditoría y, con el contador bloqueado el último, `owner_transferred` en el diario;
   8. `pg_notify`.
 - **El orden degradar-y-promover es obligatorio.** El índice único real (`0003`) es incondicional sobre `status`, no
   `WHERE … AND status = 'active'` como dice ADR-0006 §2: «como máximo un Owner, activo o no»
@@ -504,10 +577,10 @@ objetos calificados (A1, `0008:69-71`) y `REVOKE … FROM PUBLIC`.
 
 | Migración | Contenido | GRANT a `melora_app` | GRANT a `melora_worker` |
 |---|---|---|---|
-| `0055` | `invitation` y `credential_reset` | `S/I/U/D` en ambas | `S` y `DELETE` en ambas (purga de 30 días) |
-| `0056` | `app_user.email` nullable (D-331.4); `app_user.subject_digest` y `digest_key_version` con índice único y disparador de inmutabilidad (H1) | sin cambios | — |
+| `0055` | `invitation` y `credential_reset`, con `failed_attempts` (N2) | `S/I/U/D` en ambas | `S` y `DELETE` en ambas (purga de 30 días) |
+| `0056` | `app_user.email` nullable (D-331.4); `app_user.subject_digest` y `digest_key_version` con índice único y el disparador completo de N3 (H1) | sin cambios | — |
 | `0057` | `security_journal_state` (fila única) y `security_journal_entry` | `S/I/U` (`U` sólo para `journaled_at` y el contador) | ninguno |
-| `0058` | `delete_user_account(...)` `SECURITY DEFINER`; `REVOKE TEMPORARY … FROM PUBLIC` si ninguna pieza lo necesita (A1) | `EXECUTE` | ninguno |
+| `0058` | `delete_user_account(...)` `SECURITY DEFINER`, con la lista de permitidos de N1; `REVOKE TEMPORARY … FROM PUBLIC` si ninguna pieza lo necesita (A1) | `EXECUTE` | ninguno |
 | `0059` | `DELETE` de `melora_app` en las seis tablas de §1 e `I/D` en `user_permission_grant` | según §1 | — |
 | `0060` | `user_avatar` | `S/I/U/D` | ninguno |
 
@@ -527,13 +600,14 @@ objetos calificados (A1, `0008:69-71`) y `REVOKE … FROM PUBLIC`.
   un digest que la aplicación ya no elige al borrar. Lo que no es peligroso —borrar datos propios del usuario— se queda
   donde ya vive el registro de tablas y su prueba de deriva.
 - **§2 y §3** concretan en tablas lo que ADR-0006 y ADR-0011 ya decidieron. Atan cada código a la autoridad **actual**
-  de quien lo emitió, y la única superficie nueva (las dos páginas HTML) se diseña para no saber nada de la base.
+  de quien lo emitió y acotan lo que puede hacer quien tiene un código válido. El código que da acceso a una cuenta
+  existente (reset) no pasa nunca por el servidor.
 - **§4** elimina el problema de las cabeceras en lugar de mitigarlo, y valida lo que aporta el cliente como dato no
   confiable.
 - **§6** fija el formato una sola vez y antes de que exista una sola línea, que es lo que D-105 pedía por ser
-  append-only. Unificar el contador hace la detección de restauraciones más fuerte sin coste. Dejar pasar las
-  operaciones restrictivas con el diario caído prioriza contener sobre registrar, que es el orden correcto en un
-  incidente.
+  append-only. Unificar el contador hace la detección de restauraciones más fuerte sin coste. El orden de bloqueo fijo
+  impide que ese contador único sea un cuello de botella o una fuente de interbloqueos. Dejar pasar las operaciones
+  restrictivas con el diario caído prioriza contener sobre registrar, que es el orden correcto en un incidente.
 - **§7** usa el canal que ya existe y no construye una caché que el código ya no necesita.
 
 ## Consequences
@@ -542,8 +616,9 @@ objetos calificados (A1, `0008:69-71`) y `REVOKE … FROM PUBLIC`.
 
 - La CLI y la API borran con el mismo código y las mismas garantías.
 - El diario nace completo (escritor, espejo, encadenado, vaciado ordenado y checkpoint), y M25 sólo tiene que leerlo.
-- Ninguna ruta pública nueva sirve para enumerar códigos o cuentas.
+- Ninguna ruta pública nueva sirve para enumerar códigos o cuentas, y un código válido no da intentos ilimitados.
 - Una invitación o un reset nunca valen más que la autoridad actual de quien los emitió.
+- El código de reset no aparece en ningún registro de servidor ni de proxy.
 
 **Negativas**
 
@@ -555,44 +630,48 @@ objetos calificados (A1, `0008:69-71`) y `REVOKE … FROM PUBLIC`.
   sin línea en el diario hasta que se repare (B1).
 - Entre el commit y el anexado queda la ventana residual de ADR-0004 §8.2, ahora para los ocho tipos.
 - El relleno del digest de las cuentas existentes añade un paso a la preparación de `api`.
+- La página `/reset` es la única superficie de Melora servida con JavaScript, aunque sea un script fijado por hash y sin
+  red.
+- Las dos páginas no son simétricas (código en la ruta en una y en el fragmento en la otra), y la redacción de registros
+  sólo se necesita en `/invite`.
 
 ## Riesgos aceptados, con la severidad afinada
 
 | Riesgo | Severidad | Por qué se acepta | Mitigación |
 |---|---|---|---|
-| **El código de reset va en la ruta** (`/reset/{código}`) | **Media-alta** | Quien lo intercepte se queda con una cuenta **existente**, que puede ser de Admin, durante 24 h: le basta canjearlo antes que el legítimo. Lo verán el proxy (Cloudflare), el historial del navegador y cualquier vista previa de enlaces del canal de mensajería | Un solo uso, 24 h, revocación al emitir otro (§3), comprobación de la autoridad actual al canjear (A3), canje auditado, ruta redactada en los registros de Melora, y el canje revoca todas las sesiones, así que el legítimo nota que lo han echado. La alternativa con fragmento es una opción del owner (abajo) |
-| **El código de invitación va en la ruta** (`/invite/{código}`) | **Baja-media** | **No es simétrico con el reset:** quien la intercepte crea una cuenta **nueva** con el rol ofrecido. No toma ninguna cuenta existente, y el invitado legítimo se entera porque el código ya no le vale | Un solo uso, 7 días, revocable, emisor revalidado (A4), y el alta es visible y auditada |
-| **Detrás del túnel sin M26, el límite por IP es global** | Baja (denegación de servicio, no fuerza bruta) | Con 128 bits por código, la fuerza bruta no es viable con ningún límite. Lo que se pierde es que un tercero agote el cupo compartido | Los intentos con código válido no descuentan del cupo (§2). Revisar al cerrar M26 (D-109) |
+| **El código de invitación va en la ruta** (`/invite/{código}`) | **Baja-media** | Quien la intercepte crea una cuenta **nueva** con el rol ofrecido. No toma ninguna cuenta existente, y el invitado legítimo se entera porque el código ya no le vale. Lo verán el proxy (Cloudflare) y el historial del navegador | Un solo uso, 7 días, revocable, emisor revalidado (A4, N4), tope de fallos (N2), el alta visible y auditada, y la ruta redactada en los registros de Melora |
+| **El código de reset viaja en el mensaje fuera de banda** (`/reset#<código>`) | **Baja-media** | El fragmento saca el código de los servidores, del túnel y de los registros (D-332.2): **el riesgo de la ruta desaparece**. Queda lo inherente a entregar un secreto fuera de banda: el canal de mensajería y sus vistas previas ven la URL entera. Quien lo intercepte se queda con una cuenta existente, hasta Admin, durante 24 h, si lo canjea antes que el legítimo | Un solo uso, 24 h, revocación al emitir otro (§3), autoridad actual revalidada al canjear (A3, N5), tope de fallos (N2), el script borra el fragmento del historial, el canje se audita, y revoca todas las sesiones, así que el legítimo nota que lo han echado |
+| **Detrás del túnel sin M26, el límite por IP es global** | Baja (denegación de servicio, no fuerza bruta) | Con 128 bits por código, la fuerza bruta no es viable con ningún límite. Lo que se pierde es que un tercero agote el cupo compartido | Sólo los códigos canjeables ahora se eximen del cupo, con tope de fallos por código (N2). Revisar al cerrar M26 (D-109) |
 | **Un Admin puede tomar la cuenta de un Listener mediante un reset** | Baja | Es inherente a `users.manage`: quien gestiona cuentas puede restablecerlas, igual que en Jellyfin o Navidrome | Reautenticación al emitir, auditoría de emisión y de canje, y el Listener pierde sus sesiones al canjear, así que lo nota |
-
-**La alternativa del fragmento, para que decida el owner (no se decide aquí).** El enlace sería `…/invite#CÓDIGO` y
-`…/reset#CÓDIGO`. Un navegador **no envía** el fragmento al servidor ni a ningún proxy, así que el código no aparecería
-en los registros de Cloudflare ni en los de Melora. Tiene dos costes:
-
-- la página, que hoy no tiene JavaScript (D-330), no puede leer el fragmento. Habría que añadir un script mínimo con su
-  hash en la CSP, o bien que la página diga «el código es lo que va detrás de `#` en la dirección»;
-- no protege del historial del navegador ni de las vistas previas del canal de mensajería, que ven la URL entera.
-
-Puede aplicarse sólo al reset, que es el de mayor severidad.
 
 ## Preguntas para el owner
 
-Resueltas en D-331: P-1 (sesiones al canjear), P-2 (26 caracteres), P-3 (`/reset` gemela de `/invite`) y P-4 (email
-opcional y único cuando existe). Quedan:
+Ninguna pendiente:
 
-- **W3:** se retira la página «This invite has expired or was revoked», aprobada en D-330, y ese mensaje lo da la app con
-  `/invitations/preview` (§2). La pregunta la hace el orquestador.
-- **Fragmento:** ¿el código va en la ruta (aceptado en D-329) o en el fragmento `#`, para el reset, para los dos o para
-  ninguno? Ver «Riesgos aceptados».
+- D-331 resolvió P-1 a P-4;
+- D-332 resolvió W3 (retirada) y el fragmento (sólo en el reset).
+
+Lo único que propone este ADR por su cuenta, y queda dicho como propio:
+
+- el contenido de la página `/reset` sin JavaScript;
+- que el campo de canje de la app acepte el enlace entero;
+- el tope de 10 fallos por código.
 
 ## Validation / revisit trigger
 
 - Las pruebas de §1, incluidos el ataque I1 por la función y el de la tabla temporal sombra, en rojo al quitar la
   protección y en verde con ella.
-- La comprobación del `users.delete` de la misma transacción, probada con y sin savepoint.
-- Las pruebas de A3 y A4: un reset o una invitación emitidos antes de un cambio de rol, una desactivación o un traspaso
-  no valen después.
-- El conjunto exacto de rutas públicas contiene las cinco nuevas y nada más.
-- El vaciado del diario con dos escritores concurrentes deja el fichero en orden.
+- La comprobación del `users.delete` de la misma transacción, probada con y sin savepoint, y la lista de permitidos del
+  actor `system` (N1).
+- El disparador del digest, con todos los casos de N3.
+- Las pruebas de A3, A4, N4 y N5: un reset o una invitación emitidos antes de un cambio de rol, una desactivación, un
+  traspaso o la pérdida de `users.manage` no valen después, y `preview` lo dice.
+- Las pruebas de N2: un código caducado no se exime del cupo; un fallo por política no calcula Argon2; el tope revoca el
+  código.
+- La página `/reset`: hash de la CSP fijado por prueba, ningún otro script, `/reset/{algo}` responde `404` y se redacta.
+- El conjunto exacto de rutas públicas contiene las cinco nuevas (`preview`, `register`, `redeem`, `/invite/{código}` y
+  `/reset`) y nada más.
+- El vaciado del diario con dos escritores concurrentes deja el fichero en orden, y dos operaciones de seguridad
+  cruzadas no interbloquean.
 - Revisar §4 y los límites por IP al cerrar M26 (D-109).
 - Revisar §6 si M25, al implementar la lectura, encuentra que algún `payload` no basta para reaplicar.
