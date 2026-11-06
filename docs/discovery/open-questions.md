@@ -4713,6 +4713,12 @@ Con la opción recomendada:
 1. Siguiente milestone: **M24a, administración de usuarios** (usuarios, invitaciones, roles, desactivar y eliminar, operaciones de Owner y diario de reconciliación, D-104).
 2. Entran también en M24a las capacidades de cuenta que aparecen en los prototipos y no tenían milestone: cambiar la contraseña con reautenticación (CAP-095/121, UI-Q36/37), borrar el historial y su retención (CAP-098, UI-Q61) y la privacidad.
 
+**Corrección del punto 2 (2026-11-06, el owner, con la opción recomendada).** «Borrar el historial» se metió en M24a sin
+comprobar M8. Siguen en pie D-169 (el historial no se borra) y D-171 («Private session» en lugar de «Clear my history»),
+que es también lo que hace Spotify. En M24a, la privacidad de la cuenta propia se limita a mostrar lo que ya existe
+(Private session, «Use my history») y lo que justifique la investigación (`docs/discovery/m24a-research.md`). Lo que
+entra en M24a de la cuenta propia es cambiar la contraseña con reautenticación.
+
 Pendiente de dar sitio en el plan: el merge de duplicados («M24» sin letra; ADR-0020 y ADR-0025) y las capacidades sueltas de escritorio y preferencias (CAP-096/101/103, CAP-086).
 
 ### D-326 · M23c APROBADO (2026-11-06, decidida)
