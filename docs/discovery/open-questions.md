@@ -4699,6 +4699,17 @@ Tras M29 el owner elige **M23**. Inventario y preguntas en `docs/discovery/m23-m
 13. **Medir Last.fm antes de diseñar:** sí, con un script que ejecuta el owner, como en M22. Hecho:
     `docs/research/lastfm-official/mediciones-m23.md`.
 
+### D-331 · M24a: preguntas P-1..P-4 de ADR-0039 (2026-11-06, decidida)
+
+Todas con la opción recomendada.
+
+1. **P-1:** las sesiones se cierran al canjear el enlace de reset, no al crearlo. Se corrige el texto de la maqueta de
+   escritorio.
+2. **P-2:** los códigos de invitación y de reset tienen 26 caracteres (128 bits, ADR-0006 §7). Se muestran en grupos con
+   guiones y con botón de copiar.
+3. **P-3:** la página `/reset/<código>` es gemela de la de `/invite`. No lleva formulario y el canje se hace en la app.
+4. **P-4:** `app_user.email` pasa a ser opcional y sigue siendo único cuando existe. El registro no lo pide.
+
 ### D-330 · M24a: maquetas de escritorio aprobadas (2026-11-06, decidida)
 
 El owner aprueba `docs/design/m24a-desktop.html` (`b838ba8f`), con las 14 pantallas de escritorio y las 3 variantes de la
