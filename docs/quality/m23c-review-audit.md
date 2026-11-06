@@ -213,4 +213,6 @@ La auditoría no ve información nueva: el id es global, sin `user_id`, y ya lo 
 
 Playlists de prueba: no las borro. La interfaz avisa de que borrar «cannot be undone», y el borrado permanente queda en manos del owner. Son tres: «Powerwolf Mix · Nov 6» y dos «Majestica Radio · Nov 6».
 
+La fila de la radio sugerida en Home **no la vi en pantalla**. La base de datos tiene la radio `system` «Majestica Radio» con 25 pistas, creada a las 14:23, pero todas las capturas de Home son anteriores. Hay además una «Majestica Radio» `on_demand` con el mismo título, como permite el 3/3/1.
+
 Observación para el owner: el ✓ de «Save» se queda puesto aunque el mix siga creciendo; la copia guardada tiene las pistas del momento del toque.
