@@ -194,6 +194,15 @@ flush()                           # tras el commit: lock exclusivo del fichero, 
   que el diario existe —`journal_generation > 0`— y el fichero falta, es ilegible o su `instance_id` no coincide: **no
   arranca**) → `journal_initialized` si `journal_generation = 0` → vaciado de pendientes. Periódicamente
   `[SUPOSICIÓN: cada 60 s]` otro vaciado.
+  **Tal como se implementó (S5 y F1a, aceptado en la revisión L2 y en H1):**
+  - Con `journal_generation > 0`, la ausencia del fichero sólo se tolera si ninguna fila del espejo tiene `journaled_at`,
+    es decir, si nunca se anexó nada. Ese es el único hueco legítimo, el de un primer vaciado que falló, y el vaciado lo
+    repone desde el espejo. Depende de que nunca se borren filas del espejo: una futura retención tiene que revisarlo.
+  - S4 también se niega a arrancar si la última generación del fichero supera `journal_generation`, que es el caso de
+    una base restaurada desde una copia anterior.
+  - Si la cola está truncada o corrupta, `api` no arranca: es un fallo cerrado. La recuperación es manual. Hay que
+    guardar una copia del fichero, recortar la última línea incompleta y arrancar. Las pendientes se reanexan desde el
+    espejo. Se documentará en la guía de operación de M25.
 - **Alarma de salud:** con pendientes o con la comprobación previa fallida, la salud lo refleja `[A VERIFICAR]` en el
   mecanismo de salud existente (`/healthz` o estado de admin), sin datos de usuario.
 - **Dos `api`:** el relleno y `journal_initialized` son idempotentes ante dos procesos (el segundo `journal_initialized`
@@ -219,7 +228,7 @@ exige). Una única función de cálculo, compartida con el relleno.
 | `204` | contraseña cambiada; la sesión actual sigue; las demás quedan revocadas |
 | `400 PASSWORD_POLICY` | la nueva no cumple la política (longitud y lista de denegación existentes `[A VERIFICAR]`: el «At least 12 characters» del marco 10 tiene que ser la política real de ADR-0006 §4, no un número nuevo) |
 | `403 INVALID_CURRENT_PASSWORD` | la actual no coincide (§0.3: nunca `401`) |
-| `429` | límite de intentos fallidos **por cuenta**, el mismo del login `[A VERIFICAR]` su mecanismo |
+| `429` | límite **por cuenta**. **Tal como se implementó (S7, aceptado en H5/B1):** el login no tiene un límite duro por cuenta, sólo un retardo progresivo, así que se usa un contador propio de 5/min por cuenta, del tipo del de `/auth/reauth`. Cuenta **todos** los intentos y no sólo los fallidos. Además hay un límite de 5/min por IP. ADR-0039 §5 queda enmendado en este punto |
 
 Orden:
 
