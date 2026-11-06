@@ -1803,3 +1803,6 @@ Hallados en la revisión de M23b (`docs/quality/m23b-review-audit.md`) y dejados
    siempre al entrar en `authenticated`.
 7. **Ids `.`, `..` y `new`** (A-c4): `encodeComponent` no los cambia; un servidor hostil podría desviar la navegación a `/` o a
    crear playlist. Validar que tengan forma de UUID, junto con el punto 1.
+8. **Reintentos de radios cerradas sin material, sin tope diario** (A-sR1 de M23c): solo afecta a la disponibilidad y está
+   acotado a 10/min. Si hiciera falta, contarlos en el tope o exigir un plazo mínimo desde `generated_at`.
+9. **`RuntimeError("no converge")` en `radio_request.py`** (A-sR5) daría 500. Con el advisory lock 14 casi no se alcanza.

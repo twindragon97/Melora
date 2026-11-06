@@ -128,3 +128,13 @@ Aislamiento multiusuario: **PASS** en las dos revisiones y en la auditoría.
   12. batería completa (la parada al pausar no cuenta);
   13. reconstruir api+worker con 0051-0053 en `melora`, con permiso del owner;
   14. emulador, paquete y APROBADO.
+
+### Re-auditoría de las correcciones del servidor (`ce33e69a..b9a5d911`): PASS, 2026-11-06
+
+| # | Sev. | Hallazgo | Decisión |
+|---|---|---|---|
+| A-sR1 | baja (hipótesis) | Reintentar en bucle radios cerradas sin material no cuenta para el tope diario: hay turnos del worker sin límite diario, aunque acotados a 10/min | **Aceptado**: es solo disponibilidad, sin subir prioridad, y con el grafo ya leído. Va a mejoras §47 |
+| A-sR2 | baja | Si dos usuarios colisionan en el CRC32 del advisory lock 14, uno puede retrasar al otro hasta 5 s | Aceptado, igual que las claves 5 y 11 |
+| A-sR3 | info | Las entradas `personalization.radio_on_demand.created` sobreviven a la purga de Last.fm durante 180 días. El Owner ve cuántas radios creó cada usuario y cuándo, pero no la semilla | **Aceptado**, mismo patrón que D-257 |
+| A-sR4 | info | El orden de comprobaciones no filtra nada nuevo | — |
+| A-sR5 | info | `RuntimeError("no converge")` acabaría en 500; con la clave 14 ya casi no se alcanza | A mejoras §47 |
