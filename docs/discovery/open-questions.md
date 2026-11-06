@@ -4699,6 +4699,22 @@ Tras M29 el owner elige **M23**. Inventario y preguntas en `docs/discovery/m23-m
 13. **Medir Last.fm antes de diseñar:** sí, con un script que ejecuta el owner, como en M22. Hecho:
     `docs/research/lastfm-official/mediciones-m23.md`.
 
+### D-327 · Siguiente: los milestones del plan antes que las mejoras; empieza M24a (2026-11-06, decidida)
+
+El owner pide terminar primero los milestones del plan (`docs/implementation-plan.md` §6) y dejar para el final las mejoras de
+`docs/improvements.md`. Pendientes del plan:
+
+- M24a, M24b y M24c;
+- el merge de duplicados, todavía sin letra;
+- M25 y M26.
+
+Con la opción recomendada:
+
+1. Siguiente milestone: **M24a, administración de usuarios** (usuarios, invitaciones, roles, desactivar y eliminar, operaciones de Owner y diario de reconciliación, D-104).
+2. Entran también en M24a las capacidades de cuenta que aparecen en los prototipos y no tenían milestone: cambiar la contraseña con reautenticación (CAP-095/121, UI-Q36/37), borrar el historial y su retención (CAP-098, UI-Q61) y la privacidad.
+
+Pendiente de dar sitio en el plan: el merge de duplicados («M24» sin letra; ADR-0020 y ADR-0025) y las capacidades sueltas de escritorio y preferencias (CAP-096/101/103, CAP-086).
+
 ### D-326 · M23c APROBADO (2026-11-06, decidida)
 
 El owner aprueba M23c, con la opción recomendada, tras recorrer el emulador.
