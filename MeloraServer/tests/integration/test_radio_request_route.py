@@ -13,6 +13,7 @@ from datetime import datetime, timedelta, timezone
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from melora.personalization.mix_models import RadioEntryKind
 from tests.integration.test_artwork_chain import _bounded
 from tests.integration.test_artwork_ingest import app_engine, owner_engine, server  # noqa: F401
 from tests.integration.test_artwork_route import _clean_catalog, make_client  # noqa: F401
@@ -409,6 +410,88 @@ async def test_caso10_aislamiento_entre_usuarios(
     after_a = await _radios_of(owner_engine, user_a)
     assert len(after_a) == 1 and tuple(after_a[0]) == tuple(row_a)
     assert len(await _radios_of(owner_engine, user_b)) == 1
+
+
+_DAILY_MAX_ENV = "MELORA_RADIO_ON_DEMAND_DAILY_MAX"
+
+
+async def test_d3251_la_tercera_radio_nueva_del_dia_da_429_propio_y_no_crea_fila(
+    make_client, test_db_env, owner_engine, monkeypatch  # noqa: F811
+) -> None:
+    monkeypatch.setenv(_DAILY_MAX_ENV, "2")
+    client = make_client()
+    header, user = await _linked_user(client, test_db_env, owner_engine)
+    first = await _artist(owner_engine, "Rose Tattoo")
+    second = await _artist(owner_engine, "Airbourne")
+    third = await _artist(owner_engine, "Krokus")
+    assert (await _post(client, header, "artist", first)).status_code == 202
+    assert (await _post(client, header, "artist", second)).status_code == 202
+
+    response = await _post(client, header, "artist", third)
+
+    assert response.status_code == 429, response.text
+    assert response.json()["code"] == "rate_limit.radio_daily"
+    assert "Retry-After" not in response.headers
+    assert len(await _radios_of(owner_engine, user)) == 2
+
+
+async def test_d3251_volver_a_pedir_una_existente_no_cuenta_ni_se_bloquea_en_el_tope(
+    make_client, test_db_env, owner_engine, monkeypatch  # noqa: F811
+) -> None:
+    monkeypatch.setenv(_DAILY_MAX_ENV, "2")
+    client = make_client()
+    header, user = await _linked_user(client, test_db_env, owner_engine)
+    first = await _artist(owner_engine, "Rose Tattoo")
+    second = await _artist(owner_engine, "Airbourne")
+    created = (await _post(client, header, "artist", first)).json()["mix"]["id"]
+    await _post(client, header, "artist", second)
+    # Una de las dos, vieja: su reintento regenera sobre la misma fila (202) y tampoco cuenta.
+    await _run(owner_engine, "UPDATE mix SET next_due_at = now() - interval '1 hour' WHERE id = :i", i=created)
+
+    stale_again = await _post(client, header, "artist", first)
+    fresh_again = await _post(client, header, "artist", second)
+
+    assert stale_again.status_code == 202 and stale_again.json()["mix"]["id"] == created
+    assert fresh_again.status_code in (200, 202), fresh_again.text
+    assert len(await _radios_of(owner_engine, user)) == 2
+
+
+async def test_d3251_el_tope_es_por_usuario(
+    make_client, test_db_env, owner_engine, monkeypatch  # noqa: F811
+) -> None:
+    monkeypatch.setenv(_DAILY_MAX_ENV, "1")
+    client = make_client()
+    header_a, _ = await _linked_user(client, test_db_env, owner_engine)
+    header_b, user_b = await _linked_user(client, test_db_env, owner_engine)
+    first = await _artist(owner_engine, "Rose Tattoo")
+    second = await _artist(owner_engine, "Airbourne")
+    assert (await _post(client, header_a, "artist", first)).status_code == 202
+    assert (await _post(client, header_a, "artist", second)).status_code == 429
+
+    assert (await _post(client, header_b, "artist", second)).status_code == 202
+    assert len(await _radios_of(owner_engine, user_b)) == 1
+
+
+async def test_d3251_desalojar_no_devuelve_cupo(
+    make_client, test_db_env, owner_engine, app_engine  # noqa: F811
+) -> None:
+    from melora.personalization.radio_request import RadioStatus, request_radio
+
+    client = make_client()
+    _, user = await _linked_user(client, test_db_env, owner_engine)
+    ids = [await _artist(owner_engine, f"Banda {n}") for n in range(3)]
+    statuses = []
+    for artist in ids:
+        # Tope de 1 radio guardada: cada creación desaloja la anterior, así que filas `mix` hay siempre una.
+        async with app_engine.begin() as connection:
+            outcome = await request_radio(
+                connection, user, RadioEntryKind.ARTIST, artist, datetime.now(timezone.utc),
+                session_id=None, max_per_user=1, daily_max=2,
+            )
+        statuses.append(outcome.status)
+
+    assert statuses == [RadioStatus.CREATED, RadioStatus.CREATED, RadioStatus.DAILY_CAP_REACHED]
+    assert len(await _radios_of(owner_engine, user)) == 1
 
 
 async def test_caso11_vinculado_sin_fila_de_estado_da_202_sin_excepcion(

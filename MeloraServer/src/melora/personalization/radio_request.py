@@ -4,7 +4,8 @@ Solo inserta o toca la fila `mix` de la radio y marca demanda; componerla es del
 siempre un artista: desde una pista su artista principal, desde un álbum el del álbum, desde un artista él mismo.
 La identidad es `(user_id, radio, on_demand, seed_key)`, así que dos toques convergen en la misma fila.
 
-**Privacidad.** Nada de aquí se registra: ni ids de entidad ni nombres.
+**Privacidad.** Nada de aquí se registra: ni ids de entidad ni nombres. La única huella es una entrada de
+auditoría sin recurso ni resumen por radio creada, que es la cuenta del tope diario (D-325.1).
 """
 
 from __future__ import annotations
@@ -20,6 +21,9 @@ from typing import Final
 from sqlalchemy import bindparam, text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
+from melora.audit import store as audit_store
+from melora.audit.actor_snapshot import load_audit_actor
+from melora.audit.entry import AuditAction, AuditEntry, AuditOutcome, ChangeSummary
 from melora.catalog.normalization import normalize_name
 from melora.data.advisory_lock import acquire_radio_request_lock
 from melora.personalization.generation_state_store import (
@@ -35,6 +39,8 @@ from melora.personalization.radio_on_demand import radio_is_stale
 RADIO_ON_DEMAND_MAX_PER_USER: Final = 10
 RADIO_ON_DEMAND_FRESH_FOR: Final = timedelta(hours=24)
 RADIO_ON_DEMAND_REQUESTS_PER_MINUTE: Final = 10
+#: Radios nuevas por usuario y 24 h (D-325.1); `MELORA_RADIO_ON_DEMAND_DAILY_MAX` lo cambia.
+DEFAULT_RADIO_ON_DEMAND_DAILY_MAX: Final = 20
 
 _REQUEST_LOCK_TIMEOUT_MS = 5000
 _TITLE_SUFFIX = " Radio"
@@ -73,6 +79,13 @@ _INSERT_RADIO = text(
     ":seed_key, :seed_name, 'on_demand', :entry_kind, :entry_ref, :now) "
     "ON CONFLICT (user_id, kind, origin, seed_key) WHERE seed_key IS NOT NULL DO NOTHING RETURNING id"
 )
+# Ventana deslizante de 24 h sobre el reloj de la base, la misma del tope de álbumes importados (D-257). Se
+# cuentan las entradas de auditoría y no las filas `mix`: las desalojadas se borran y crear/desalojar rotaría
+# sin límite.
+_COUNT_RECENT_CREATIONS = text(
+    "SELECT count(*) FROM audit_event WHERE actor_user_id = :user_id AND action = :action "
+    "AND occurred_at > now() - interval '24 hours'"
+)
 _LOCK_STATE = text("SELECT demand FROM mix_generation_state WHERE user_id = :user_id FOR UPDATE")
 # Dos sentencias y no un CASE: el rol `api` no tiene SELECT sobre `not_before` (0047/0052) y un
 # `ELSE not_before` la lee aunque la rama no se tome.
@@ -98,6 +111,8 @@ class RadioStatus(StrEnum):
     #: Ya existía y es vieja: misma fila, con demanda de regeneración (202).
     REGENERATING = "regenerating"
     CREATED = "created"
+    #: Radio nueva y el usuario ya creó el máximo de las últimas 24 h: no se crea nada.
+    DAILY_CAP_REACHED = "daily_cap_reached"
 
 
 @dataclass(frozen=True, slots=True)
@@ -184,10 +199,15 @@ async def request_radio(
     entry_id: uuid.UUID,
     now: datetime,
     *,
+    session_id: uuid.UUID | None,
     max_per_user: int = RADIO_ON_DEMAND_MAX_PER_USER,
+    daily_max: int = DEFAULT_RADIO_ON_DEMAND_DAILY_MAX,
     fresh_for: timedelta = RADIO_ON_DEMAND_FRESH_FOR,
 ) -> RadioOutcome:
-    """Una transacción: busca o crea la fila, desaloja lo que sobre y marca demanda."""
+    """Una transacción: busca o crea la fila, desaloja lo que sobre y marca demanda.
+
+    Pedir de nuevo una radio que ya existe, fresca o vieja, no cuenta para `daily_max`: sólo la inserción.
+    """
     seed = await _seed_of(connection, entry_kind, entry_id)
     if seed is None:
         return RadioOutcome(RadioStatus.ENTRY_NOT_FOUND)
@@ -221,6 +241,8 @@ async def request_radio(
                 RadioStatus.FRESH if is_fresh else RadioStatus.REGENERATING,
                 await _summary(connection, user_id, existing.id),
             )
+        if await _recent_creations(connection, user_id) >= daily_max:
+            return RadioOutcome(RadioStatus.DAILY_CAP_REACHED)
         mix_id = uuid.uuid4()
         inserted = (
             await connection.execute(
@@ -236,6 +258,7 @@ async def request_radio(
             )
         ).first()
         if inserted is not None:
+            await _record_creation(connection, user_id, session_id)
             rows = (await connection.execute(_ON_DEMAND_BY_RECENCY, {"user_id": user_id})).all()
             surplus = radios_to_evict([(row.id, row.last_requested_at) for row in rows], max_per_user)
             if surplus:
@@ -243,6 +266,27 @@ async def request_radio(
             await _mark_demand(connection, user_id, now, is_new=True)
             return RadioOutcome(RadioStatus.CREATED, await _summary(connection, user_id, mix_id))
     raise RuntimeError("la radio on_demand no converge tras releer")
+
+
+async def _recent_creations(connection: AsyncConnection, user_id: uuid.UUID) -> int:
+    action = AuditAction.PERSONALIZATION_RADIO_ON_DEMAND_CREATED.value
+    return int((await connection.execute(_COUNT_RECENT_CREATIONS, {"user_id": user_id, "action": action})).scalar_one())
+
+
+async def _record_creation(
+    connection: AsyncConnection, user_id: uuid.UUID, session_id: uuid.UUID | None
+) -> None:
+    """Sin recurso, ni resumen ni semilla: la entrada sólo dice que este usuario creó una radio."""
+    actor = await load_audit_actor(connection, user_id=user_id, session_id=session_id)
+    await audit_store.record(
+        connection,
+        AuditEntry(
+            action=AuditAction.PERSONALIZATION_RADIO_ON_DEMAND_CREATED,
+            outcome=AuditOutcome.SUCCEEDED,
+            actor=actor,
+            change_summary=ChangeSummary.empty(),
+        ),
+    )
 
 
 async def _summary(connection: AsyncConnection, user_id: uuid.UUID, mix_id: uuid.UUID) -> MixSummary:

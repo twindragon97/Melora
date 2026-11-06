@@ -49,6 +49,7 @@ from melora.personalization.mix_reading import MixSummary, get_mix, list_mixes
 from melora.personalization.mix_models import RadioEntryKind
 from melora.personalization.mix_save import MixSaveStatus, save_mix_as_playlist
 from melora.personalization.radio_request import (
+    DEFAULT_RADIO_ON_DEMAND_DAILY_MAX,
     RADIO_ON_DEMAND_REQUESTS_PER_MINUTE,
     RadioStatus,
     request_radio,
@@ -160,6 +161,13 @@ _RADIO_FAILURES: dict[RadioStatus, tuple[int, str, str, str]] = {
         "conflict.radio_unavailable",
         "Hace falta una cuenta de Last.fm vinculada.",
     ),
+    # Sin `Retry-After`: la ventana es deslizante y el cliente no puede esperar un instante concreto.
+    RadioStatus.DAILY_CAP_REACHED: (
+        429,
+        "Demasiadas peticiones",
+        "rate_limit.radio_daily",
+        "Has creado demasiadas radios nuevas en las últimas 24 horas.",
+    ),
 }
 
 
@@ -263,6 +271,7 @@ def build_mixes_router(
     max_playlists: int = MAX_PLAYLISTS_PER_USER,
     artwork: ArtworkServing | None = None,
     radio_rate_limiter: RefreshSessionRateLimiter | None = None,
+    radio_daily_max: int = DEFAULT_RADIO_ON_DEMAND_DAILY_MAX,
 ) -> APIRouter:
     """`artwork`: sin él las teselas del mix salen vacías y las carátulas de las filas a `null`.
 
@@ -343,7 +352,13 @@ def build_mixes_router(
         try:
             async with engine.begin() as connection:
                 outcome = await request_radio(
-                    connection, session.user_id, body.entry_kind, body.entry_id, datetime.now(UTC)
+                    connection,
+                    session.user_id,
+                    body.entry_kind,
+                    body.entry_id,
+                    datetime.now(UTC),
+                    session_id=session.session_id,
+                    daily_max=radio_daily_max,
                 )
             if outcome.summary is None:
                 return radio_failure_response(outcome.status, request_id)

@@ -135,6 +135,7 @@ from melora.interfaces.http.routes.external_pages import build_external_pages_ro
 from melora.platform.config import (
     load_acquisition_settings,
     load_album_import_daily_cap,
+    load_radio_on_demand_daily_max,
     load_album_refresh_hourly_budget,
     load_album_refresh_max_age_days,
     load_artwork_dev_fetch_delay_seconds,
@@ -871,6 +872,7 @@ def create_app(
             playlist_write_rate_limiter,
             max_playlists=load_max_playlists_per_user(),
             artwork=artwork_serving,
+            radio_daily_max=load_radio_on_demand_daily_max(),
         )
     )
     # M23b S15.

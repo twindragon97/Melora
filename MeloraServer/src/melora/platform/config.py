@@ -1478,6 +1478,22 @@ def load_album_import_daily_cap() -> int:
     )
 
 
+# --- Tope diario de radios nuevas (D-325.1) -----------------------------------
+RADIO_ON_DEMAND_DAILY_MAX_ENV = f"{_ENV_PREFIX}RADIO_ON_DEMAND_DAILY_MAX"
+
+
+def load_radio_on_demand_daily_max() -> int:
+    """Radios `on_demand` nuevas por usuario y 24 h. Defecto 20 y mínimo 1."""
+    from melora.personalization.radio_request import DEFAULT_RADIO_ON_DEMAND_DAILY_MAX
+
+    load_dotenv_into_environ()
+    return parse_int_env(
+        RADIO_ON_DEMAND_DAILY_MAX_ENV,
+        _optional(RADIO_ON_DEMAND_DAILY_MAX_ENV, str(DEFAULT_RADIO_ON_DEMAND_DAILY_MAX)),
+        minimum=1,
+    )
+
+
 # --- Refresco de la copia de un album (D-257, S5) ------------------------------
 ALBUM_REFRESH_MAX_AGE_DAYS_ENV = f"{_ENV_PREFIX}ALBUM_REFRESH_MAX_AGE_DAYS"
 ALBUM_REFRESH_HOURLY_BUDGET_ENV = f"{_ENV_PREFIX}ALBUM_REFRESH_HOURLY_BUDGET"

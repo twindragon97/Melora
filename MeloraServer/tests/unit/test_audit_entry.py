@@ -179,6 +179,7 @@ def test_audit_action_identifiers_are_stable() -> None:
         "matching.identity.asserted",
         "matching.resolution.chosen",
         "owner.break_glass",
+        "personalization.radio_on_demand.created",
         "security.refresh_reuse_detected",
         "settings.audit_retention.changed",
         "toolchain.ytdlp.update",

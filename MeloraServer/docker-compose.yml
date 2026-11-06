@@ -159,6 +159,8 @@ services:
       # Tope diario de álbumes externos copiados al catálogo al guardarlos, por
       # usuario (D-257). Vacío = 20; mínimo 1.
       MELORA_ALBUM_IMPORT_DAILY_CAP: ${MELORA_ALBUM_IMPORT_DAILY_CAP:-}
+      # Tope diario de radios nuevas «ir a la radio» por usuario (D-325.1). Vacío = 20; mínimo 1.
+      MELORA_RADIO_ON_DEMAND_DAILY_MAX: ${MELORA_RADIO_ON_DEMAND_DAILY_MAX:-}
       MELORA_ALBUM_REFRESH_MAX_AGE_DAYS: ${MELORA_ALBUM_REFRESH_MAX_AGE_DAYS:-}
       MELORA_ALBUM_REFRESH_HOURLY_BUDGET: ${MELORA_ALBUM_REFRESH_HOURLY_BUDGET:-}
       # Escucha de avisos en tiempo real (M19 S6b), solo en `api`. Vacío = activada.
