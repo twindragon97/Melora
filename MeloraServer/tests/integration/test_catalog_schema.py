@@ -64,13 +64,17 @@ _WORKER_READABLE_TABLES = ("track", "audio_asset", "track_asset", "artist")
 #: desarrollo, y seguir comprobándolo es lo que evita que los `GRANT` de M13 y
 #: de la 0046 se conviertan en un `GRANT` a todo.
 _WORKER_FORBIDDEN_TABLES = tuple(
-    table for table in _CATALOG_TABLES if table not in (*_WORKER_READABLE_TABLES, "album")
+    table
+    for table in _CATALOG_TABLES
+    if table not in (*_WORKER_READABLE_TABLES, "album", "album_track")
 )
 
 #: `album` desde la 0047 (M23b S13b, ADR-0036 punto 15), pero **sólo por columnas**: el generador de
 #: «Because you played» elige álbumes del catálogo de un artista y sus similares. Es catálogo compartido,
 #: no datos privados. Lee `id`, `primary_artist_id` y `release_type`; el resto (título, fechas, edición)
-#: no lo necesita y sigue cerrado, igual que `album_track`.
+#: no lo necesita y sigue cerrado.
+#: `album_track` desde la 0053 (M23c S11d), también por columnas: las posiciones, para sembrar la radio de un
+#: álbum. Qué columnas exactamente lo comprueba `test_migration_0053.py`.
 _WORKER_ALBUM_COLUMNS = ("id", "primary_artist_id", "release_type")
 _WORKER_ALBUM_CLOSED_COLUMNS = ("title", "title_normalized", "release_date", "edition", "total_tracks", "created_at")
 
@@ -595,17 +599,19 @@ async def test_melora_worker_lee_de_artwork_solo_las_columnas_concedidas(
         await engine.dispose()
 
 
-async def test_melora_app_solo_lee_user_id_de_mix_generation_state_y_puede_borrar(
+async def test_melora_app_solo_lee_user_id_y_demand_de_mix_generation_state_y_puede_borrar(
     test_db_env: Settings,
 ) -> None:
+    """`user_id` desde 0047 y `demand` desde 0052 (M23c S10, «Go to radio»); el resto del estado sigue
+    cerrado, y `not_before` es el que la ruta de radios estuvo a punto de necesitar (I-S10)."""
     engine = create_async_engine(test_db_env.app_database_url, poolclass=NullPool)
     try:
         async with engine.connect() as connection:
             async with connection.begin():
-                await connection.execute(text("SELECT user_id FROM mix_generation_state"))
+                await connection.execute(text("SELECT user_id, demand FROM mix_generation_state"))
             async with connection.begin():
                 with pytest.raises(DBAPIError) as excinfo:
-                    await connection.execute(text("SELECT demand FROM mix_generation_state"))
+                    await connection.execute(text("SELECT not_before FROM mix_generation_state"))
                 assert excinfo.value.orig.sqlstate == _INSUFFICIENT_PRIVILEGE
             async with connection.begin():
                 granted = await connection.scalar(
