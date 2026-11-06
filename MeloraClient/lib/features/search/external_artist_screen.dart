@@ -16,6 +16,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../app/routing/routes.dart';
 import '../../data/api/catalog_responses.dart' show TrackListItemResponse;
 import '../../data/api/external_page_repository.dart';
+import '../../data/api/mixes_repository.dart' show RadioEntryKind;
 import '../../data/api/search_responses.dart';
 import '../../domain/album.dart';
 import '../../domain/artist.dart';
@@ -32,6 +33,8 @@ import '../detail/artist_sections.dart';
 import '../downloads/download_row_overlay.dart' show watchDownloadOverlay;
 import '../downloads/list_header_refresh.dart';
 import '../detail/detail_scaffold.dart';
+import '../detail/go_to_radio.dart' show startRadioFrom;
+import '../detail/hero_more_menu.dart';
 import 'external_page_state_view.dart';
 import 'external_artist_about.dart';
 import 'external_artist_on_server_section.dart';
@@ -239,6 +242,23 @@ class _LoadedState extends ConsumerState<_Loaded> {
                     : saves.followExternalArtist(header.browseId),
               );
             },
+          ),
+        if (header.catalogArtistId case final String catalogArtistId)
+          HeroMoreButton(
+            menuTitle: header.name,
+            actions: <HeroMenuAction>[
+              HeroMenuAction(
+                label: AppStrings.actionGoToRadio,
+                onSelected: () => unawaited(
+                  startRadioFrom(
+                    context,
+                    ref,
+                    entryKind: RadioEntryKind.artist,
+                    entryId: catalogArtistId,
+                  ),
+                ),
+              ),
+            ],
           ),
       ],
       leadingSections: <Widget>[

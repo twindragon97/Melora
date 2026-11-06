@@ -445,17 +445,28 @@ class ExternalArtistHeader {
     required this.monthlyListeners,
     this.description,
     this.artwork,
+    this.catalogArtistId,
   });
 
   factory ExternalArtistHeader.fromJson(Map<String, dynamic> json) {
+    final Object? rawCatalogId = json['catalog_artist_id'];
     return ExternalArtistHeader(
       browseId: _requireIdentity(json, 'browse_id', 'ExternalArtistHeader'),
       name: _requireString(json, 'name', 'ExternalArtistHeader'),
       monthlyListeners: _optionalText(json['monthly_listeners']),
       description: _nonBlankText(json['description']),
       artwork: ServerArtwork.tryParse(json['artwork']),
+      // Aditivo (M23c E2): ausente o null = servidor anterior o artista que
+      // el catálogo no tiene; sin id no hay radio.
+      catalogArtistId: rawCatalogId is String && rawCatalogId.isNotEmpty
+          ? rawCatalogId
+          : null,
     );
   }
+
+  /// Id del artista en el catálogo del servidor, o `null` si no está
+  /// catalogado. Siembra «Go to radio».
+  final String? catalogArtistId;
 
   final String browseId;
   final String name;

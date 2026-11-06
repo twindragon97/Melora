@@ -203,8 +203,8 @@ class _Loaded extends ConsumerWidget {
               );
             },
           ),
-        // Esta pantalla es siempre de catálogo: el artista externo se
-        // redirige a su página viva, que no ofrece radio (D-323).
+        // Esta pantalla es siempre de catálogo; la página viva de un artista
+        // catalogado ofrece la misma radio (M23c E3).
         HeroMoreButton(
           menuTitle: artist.name,
           actions: <HeroMenuAction>[
