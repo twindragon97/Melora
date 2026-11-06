@@ -36,6 +36,7 @@ from melora.identity.bootstrap import (
 from melora.identity.permissions import Role
 from melora.identity.user_provisioning import NewUser, create_user
 from melora.platform.config import Settings
+from tests.support.subject_digest import TEST_KEYRING
 from tests.conftest import isolate_from_real_dotenv
 from tests.integration.test_migrations import (
     _as_app,
@@ -92,7 +93,7 @@ def _new_account() -> NewUser:
 async def test_ni_la_app_ni_el_worker_pueden_llamar_al_ayudante_de_version(
     test_db_env: Settings,
 ) -> None:
-    user_id = await create_user(test_db_env, _new_account())
+    user_id = await create_user(test_db_env, _new_account(), TEST_KEYRING)
     call = "SELECT melora_bump_download_version(:u)"
 
     # El mensaje debe nombrar la FUNCION: si fuera por la tabla, el ayudante (no
@@ -108,7 +109,7 @@ async def test_ni_la_app_ni_el_worker_pueden_llamar_al_ayudante_de_version(
 async def test_la_app_no_inserta_ni_actualiza_el_contador_y_si_lo_borra(
     test_db_env: Settings,
 ) -> None:
-    user_id = await create_user(test_db_env, _new_account())
+    user_id = await create_user(test_db_env, _new_account(), TEST_KEYRING)
 
     await _assert_permission_denied(
         test_db_env,
@@ -145,7 +146,7 @@ async def test_la_app_no_inserta_ni_actualiza_el_contador_y_si_lo_borra(
 async def test_create_user_y_bootstrap_owner_crean_la_fila_del_contador(
     test_db_env: Settings, monkeypatch: pytest.MonkeyPatch, tmp_path
 ) -> None:
-    created_id = await create_user(test_db_env, _new_account())
+    created_id = await create_user(test_db_env, _new_account(), TEST_KEYRING)
     assert await _download_version(test_db_env, created_id) == 0
 
     # `bootstrap_owner` solo crea si no hay Owner: se vacian las tablas de
@@ -156,7 +157,7 @@ async def test_create_user_y_bootstrap_owner_crean_la_fila_del_contador(
     monkeypatch.setenv(OWNER_ACCOUNT_PASSWORD_ENV, _PASSWORD)
     await _truncate_identity_tables(test_db_env)
     try:
-        await bootstrap_owner(test_db_env)
+        await bootstrap_owner(test_db_env, TEST_KEYRING)
         owner_id = await _owner_scalar(
             test_db_env, "SELECT id FROM app_user WHERE role = 'owner'"
         )

@@ -25,6 +25,7 @@ from melora.identity.permissions import Role
 from melora.identity.user_provisioning import NewUser, create_user
 from melora.interfaces.http.app import create_app
 from melora.platform.config import Settings
+from tests.support.subject_digest import TEST_KEYRING
 from tests.integration.virtual_artwork_shape import assert_pending_virtual_artwork
 
 _LOGIN_PATH = "/api/v1/auth/login"
@@ -70,7 +71,7 @@ async def _cuenta(settings: Settings) -> NewUser:
         password=_PASSWORD,
         role=Role.LISTENER,
     )
-    await create_user(settings, nueva)
+    await create_user(settings, nueva, TEST_KEYRING)
     return nueva
 
 
@@ -582,7 +583,7 @@ async def _cuenta_con_id(settings: Settings) -> tuple[NewUser, uuid.UUID]:
         password=_PASSWORD,
         role=Role.LISTENER,
     )
-    return nueva, await create_user(settings, nueva)
+    return nueva, await create_user(settings, nueva, TEST_KEYRING)
 
 
 async def _dar_like(settings: Settings, user_id: uuid.UUID, track_id: uuid.UUID) -> None:

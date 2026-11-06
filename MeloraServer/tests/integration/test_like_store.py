@@ -18,6 +18,7 @@ from melora.library import like_store as store
 from melora.library import playlist_store
 from melora.platform.config import Settings
 from melora.platform.pagination import encode_cursor
+from tests.support.subject_digest import TEST_KEYRING
 from tests.integration.seed_playback import insertar_pista, motor_propietario
 
 
@@ -37,6 +38,7 @@ async def _user(settings: Settings) -> uuid.UUID:
             password="correcaminos-azul-42",
             role=Role.LISTENER,
         ),
+        TEST_KEYRING,
     )
 
 

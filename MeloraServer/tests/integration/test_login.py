@@ -34,6 +34,7 @@ from melora.interfaces.http.rate_limit import (
 )
 from melora.interfaces.http.response_headers import REQUEST_ID_HEADER
 from melora.platform.config import RefreshTokenSettings, Settings
+from tests.support.subject_digest import SQL_SUBJECT_DIGEST_FROM_ID_PARAM, TEST_DIGEST_VERSION
 
 # Mismos valores por defecto que `platform/config.py:load_refresh_token_settings`
 # (§4.3/§5): los `LoginService` que esta suite construye a mano, fuera de
@@ -57,9 +58,10 @@ _TEST_HASHER = Argon2PasswordHasher(
 
 _INSERT_APP_USER_SQL = text(
     "INSERT INTO app_user "
-    "(id, username, email, display_name, password_hash, role, status, created_at, updated_at) "
+    "(id, username, email, display_name, password_hash, role, status, created_at, updated_at, "
+    "subject_digest, digest_key_version) "
     "VALUES (:id, :username, :email, :display_name, :password_hash, 'listener', :status, "
-    ":now, :now)"
+    f":now, :now, {SQL_SUBJECT_DIGEST_FROM_ID_PARAM}, {TEST_DIGEST_VERSION})"
 )
 
 

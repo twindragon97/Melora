@@ -25,6 +25,7 @@ from melora.interfaces.http.local_catalog_search import (
 )
 from melora.interfaces.http.local_track_search import search_local_tracks
 from melora.platform.config import Settings
+from tests.support.subject_digest import TEST_KEYRING
 
 _PASSWORD = "correcaminos-azul-42"
 
@@ -64,6 +65,7 @@ async def _user(settings: Settings) -> uuid.UUID:
             password=_PASSWORD,
             role=Role.LISTENER,
         ),
+        TEST_KEYRING,
     )
 
 

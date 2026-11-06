@@ -25,6 +25,7 @@ from melora.identity.permissions import Role
 from melora.identity.user_provisioning import NewUser, create_user
 from melora.interfaces.http.app import create_app
 from melora.platform.config import Settings
+from tests.support.subject_digest import TEST_KEYRING
 from tests.integration.test_bulk_download_service import (
     _TRUNCATE,
     _insert_playlist,
@@ -66,6 +67,7 @@ async def _user(settings: Settings, app: object | None = None):
             password=_PASSWORD,
             role=Role.LISTENER,
         ),
+        TEST_KEYRING,
     )
     if app is None:
         return user_id, {}

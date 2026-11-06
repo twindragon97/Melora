@@ -19,6 +19,7 @@ from sqlalchemy.pool import NullPool
 
 from melora.data.migrate import apply_migrations
 from melora.platform.config import Settings
+from tests.support.subject_digest import SQL_SUBJECT_DIGEST_FROM_ID_PARAM, TEST_DIGEST_VERSION
 
 # `42501 insufficient_privilege`: lo que PostgreSQL devuelve cuando un rol
 # intenta algo que su `GRANT` no cubre.
@@ -44,9 +45,10 @@ def _new_owner_row(**overrides: object) -> dict[str, object]:
 
 _INSERT_APP_USER_SQL = text(
     "INSERT INTO app_user "
-    "(id, username, email, display_name, password_hash, role, status, created_at, updated_at) "
+    "(id, username, email, display_name, password_hash, role, status, created_at, updated_at, "
+    "subject_digest, digest_key_version) "
     "VALUES (:id, :username, :email, :display_name, :password_hash, :role, :status, "
-    ":created_at, :updated_at)"
+    f":created_at, :updated_at, {SQL_SUBJECT_DIGEST_FROM_ID_PARAM}, {TEST_DIGEST_VERSION})"
 )
 
 
@@ -81,6 +83,8 @@ async def test_las_tablas_y_sus_columnas_existen(test_db_env: Settings) -> None:
         "role", "status", "created_at", "updated_at",
         # M5 §2.1 (migración 0005_permissions).
         "permissions_version",
+        # M24a-1a (migración 0055): digest del sujeto y versión de la clave que lo calculó.
+        "subject_digest", "digest_key_version",
     }
     assert session_column_names == {
         "id", "user_id", "access_token_hash", "access_token_expires_at",

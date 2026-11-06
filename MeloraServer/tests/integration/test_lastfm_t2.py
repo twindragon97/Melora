@@ -29,6 +29,7 @@ from melora.lastfm.link_store import LastFmLinkStore, _violated_constraint
 from melora.platform.config import LastFmCredentials, Settings
 from melora.platform.field_encryption import FieldRef, encrypt_field
 from melora.platform.keyring import Keyring, KeyPurpose
+from tests.support.subject_digest import TEST_KEYRING
 from melora.providers.lastfm_client import LastFmError, LastFmErrorKind, LastFmSession
 from tests.integration.test_history_routes import World
 
@@ -86,6 +87,7 @@ class Stack:
         user_id = await create_user(
             self.settings,
             NewUser(username=name, email=f"{name}@example.test", password=PASSWORD, role=Role.LISTENER),
+            TEST_KEYRING,
         )
         self.world.user_ids.append(user_id)
         response = await self.client.post(

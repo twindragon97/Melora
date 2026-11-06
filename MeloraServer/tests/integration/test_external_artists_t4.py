@@ -22,6 +22,7 @@ from melora.identity.user_provisioning import NewUser, create_user
 from melora.interfaces.http.app import create_app
 from melora.platform.config import Settings
 from melora.platform.keyring import Keyring
+from tests.support.subject_digest import TEST_KEYRING
 from melora.providers.catalog import ArtistPage
 from melora.providers.errors import RateLimited, UpstreamUnavailable
 
@@ -114,6 +115,7 @@ async def _session(settings: Settings, app: object):
         NewUser(
             username=nombre, email=f"{nombre}@example.test", password=_PASSWORD, role=Role.LISTENER
         ),
+        TEST_KEYRING,
     )
     async with _client(app) as client:
         response = await client.post(

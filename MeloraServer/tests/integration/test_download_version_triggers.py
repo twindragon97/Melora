@@ -21,6 +21,7 @@ from sqlalchemy.pool import NullPool
 
 from melora.data.migrate import apply_migrations
 from melora.platform.config import Settings
+from tests.support.subject_digest import SQL_SUBJECT_DIGEST_FROM_ID_PARAM, TEST_DIGEST_VERSION
 from tests.integration.test_download_version_counter import (
     _DELIVERY_TIMEOUT_SECONDS,
     _SILENCE_SECONDS,
@@ -55,7 +56,9 @@ async def _add_user(settings: Settings, tag: str) -> uuid.UUID:
     await _owner_execute(
         settings,
         "INSERT INTO app_user (id, username, email, display_name, password_hash, role, "
-        "created_at, updated_at) VALUES (:id, :n, :n, :n, 'x', 'listener', now(), now())",
+        "created_at, updated_at, subject_digest, digest_key_version) "
+        "VALUES (:id, :n, :n, :n, 'x', 'listener', now(), now(), "
+        f"{SQL_SUBJECT_DIGEST_FROM_ID_PARAM}, {TEST_DIGEST_VERSION})",
         {"id": user_id, "n": name},
     )
     return user_id

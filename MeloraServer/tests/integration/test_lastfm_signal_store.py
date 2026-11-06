@@ -21,6 +21,7 @@ from melora.data.migrate import apply_migrations
 from melora.lastfm.signal_policy import EMPTY_RETRY, INCOMPLETE_SWEEP_RETRY, MAX_LOVED_SWEEP_PAGES, SignalRow
 from melora.lastfm.signal_store import LinkGuard, PostgresSignalStore
 from melora.platform.config import Settings
+from tests.support.subject_digest import SQL_SUBJECT_DIGEST_FROM_ID_PARAM, TEST_DIGEST_VERSION
 
 NOW = datetime(2026, 10, 31, 12, 0, tzinfo=timezone.utc)
 DUE = NOW + timedelta(hours=6)
@@ -52,9 +53,11 @@ class Harness:
             await connection.execute(
                 text(
                     "INSERT INTO app_user (id, username, email, display_name, password_hash, role, status, "
-                    "created_at, updated_at) VALUES (:id, :n, :e, 'Signals', "
+                    "created_at, updated_at, subject_digest, digest_key_version) "
+                    "VALUES (:id, :n, :e, 'Signals', "
                     "'$argon2id$v=19$m=19456,t=2,p=1$c2FsdHNhbHRzYWx0$aGFzaGhhc2hoYXNo', "
-                    "'listener', 'active', now(), now())"
+                    f"'listener', 'active', now(), now(), {SQL_SUBJECT_DIGEST_FROM_ID_PARAM}, "
+                    f"{TEST_DIGEST_VERSION})"
                 ),
                 {"id": user_id, "n": f"s6i-{tag}", "e": f"s6i-{tag}@example.test"},
             )

@@ -21,6 +21,11 @@ from melora.identity.permissions import Role
 from melora.identity.user_provisioning import NewUser, create_user
 from melora.interfaces.http.app import create_app
 from melora.platform.config import Settings
+from tests.support.subject_digest import (
+    SQL_SUBJECT_DIGEST_FROM_ID_PARAM,
+    TEST_DIGEST_VERSION,
+    TEST_KEYRING,
+)
 from melora.playback.listen_store import record_listen
 from melora.playback.models import IncomingListen, ListenContext, ListenContextKind, ListenStatus
 from tests.integration.seed_playback import enlazar, insertar_asset, insertar_pista, motor_propietario
@@ -72,6 +77,7 @@ async def _login(settings: Settings, client: httpx.AsyncClient):
             password=_PASSWORD,
             role=Role.LISTENER,
         ),
+        TEST_KEYRING,
     )
     response = await client.post(
         "/api/v1/auth/login",
@@ -193,8 +199,9 @@ async def test_borrar_usuario_con_el_rol_app_se_lleva_sus_escuchas(test_db_env, 
                 await connection.execute(
                     text(
                         "INSERT INTO app_user (id, username, email, display_name, password_hash, "
-                        "role, created_at, updated_at) "
-                        "VALUES (:id, :n, :n, :n, 'x', 'listener', now(), now())"
+                        "role, created_at, updated_at, subject_digest, digest_key_version) "
+                        "VALUES (:id, :n, :n, :n, 'x', 'listener', now(), now(), "
+                        f"{SQL_SUBJECT_DIGEST_FROM_ID_PARAM}, {TEST_DIGEST_VERSION})"
                     ),
                     {"id": user_id, "n": f"{_PREFIX}{user_id.hex[:10]}"},
                 )

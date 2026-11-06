@@ -18,6 +18,7 @@ from melora.identity.user_provisioning import NewUser, create_user
 from melora.interfaces.http.app import create_app
 from melora.interfaces.http.listen_visibility import is_track_visible_to_user
 from melora.platform.config import Settings
+from tests.support.subject_digest import TEST_KEYRING
 from tests.integration.seed_playback import insertar_pista, motor_propietario
 
 _PASSWORD = "correcaminos-azul-42"
@@ -37,6 +38,7 @@ async def _login(settings: Settings, client: httpx.AsyncClient):
         NewUser(
             username=nombre, email=f"{nombre}@example.test", password=_PASSWORD, role=Role.LISTENER
         ),
+        TEST_KEYRING,
     )
     response = await client.post(
         "/api/v1/auth/login",

@@ -47,6 +47,7 @@ from melora.identity.permissions import Role
 from melora.identity.user_provisioning import NewUser, create_user
 from melora.interfaces.http.app import create_app
 from melora.platform.config import Settings
+from tests.support.subject_digest import TEST_KEYRING
 
 pytestmark = pytest.mark.asyncio
 
@@ -108,7 +109,7 @@ async def _cuenta(settings: Settings, *, sufijo: str) -> tuple[NewUser, uuid.UUI
         password=_PASSWORD,
         role=Role.LISTENER,
     )
-    user_id = await create_user(settings, nueva)
+    user_id = await create_user(settings, nueva, TEST_KEYRING)
     return nueva, user_id
 
 

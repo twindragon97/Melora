@@ -22,6 +22,7 @@ from melora.identity.permissions import Role
 from melora.identity.user_provisioning import NewUser, create_user
 from melora.interfaces.http.app import create_app
 from melora.platform.config import Settings
+from tests.support.subject_digest import TEST_KEYRING
 from melora.realtime.listener import ProgressNotice
 from tests.integration.test_catalog_own_download_state import (
     _TRUNCATE,
@@ -57,7 +58,7 @@ async def _account(settings: Settings, label: str) -> tuple[NewUser, uuid.UUID]:
     new_user = NewUser(
         username=name, email=f"{name}@example.test", password=_PASSWORD, role=Role.LISTENER
     )
-    return new_user, await create_user(settings, new_user)
+    return new_user, await create_user(settings, new_user, TEST_KEYRING)
 
 
 async def _login(client: httpx.AsyncClient, account: NewUser) -> dict[str, str]:

@@ -23,6 +23,7 @@ from melora.library.external_album_save import (
     import_and_save,
     save_existing,
 )
+from tests.support.subject_digest import SQL_SUBJECT_DIGEST_FROM_ID_PARAM, TEST_DIGEST_VERSION
 from tests.integration.test_album_import import _album_detail, _atv, _count, _rows
 from tests.integration.test_artwork_ingest import app_engine, owner_engine  # noqa: F401
 from tests.integration.test_artwork_route import _clean_catalog  # noqa: F401  (autouse)
@@ -37,9 +38,11 @@ async def _user(owner_engine: AsyncEngine) -> uuid.UUID:  # noqa: F811
         await connection.execute(
             text(
                 "INSERT INTO app_user (id, username, email, display_name, password_hash, role, "
-                "status, created_at, updated_at) VALUES (:id, :u, :e, 'Usuario', "
+                "status, created_at, updated_at, subject_digest, digest_key_version) "
+                "VALUES (:id, :u, :e, 'Usuario', "
                 "'$argon2id$v=19$m=19456,t=2,p=1$c2FsdHNhbHRzYWx0$aGFzaGhhc2hoYXNo', "
-                "'listener', 'active', now(), now())"
+                f"'listener', 'active', now(), now(), {SQL_SUBJECT_DIGEST_FROM_ID_PARAM}, "
+                f"{TEST_DIGEST_VERSION})"
             ),
             {"id": user_id, "u": f"t2b-{user_id.hex[:12]}", "e": f"{user_id.hex[:12]}@t2b.test"},
         )

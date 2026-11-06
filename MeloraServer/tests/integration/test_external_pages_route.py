@@ -22,6 +22,7 @@ from melora.identity.permissions import Role
 from melora.identity.user_provisioning import NewUser, create_user
 from melora.interfaces.http.app import create_app
 from melora.platform.config import Settings
+from tests.support.subject_digest import TEST_KEYRING
 from melora.providers.catalog import (
     AlbumDetail,
     AlbumRef,
@@ -179,7 +180,7 @@ async def _user(settings: Settings) -> tuple[uuid.UUID, NewUser]:
         password=_PASSWORD,
         role=Role.LISTENER,
     )
-    return await create_user(settings, nueva), nueva
+    return await create_user(settings, nueva, TEST_KEYRING), nueva
 
 
 async def _login(client: httpx.AsyncClient, account: NewUser) -> dict[str, str]:
@@ -592,6 +593,8 @@ async def test_artista_devuelve_albums_singles_y_related_con_la_forma_del_contra
         "name": "Grupo Externo",
         "monthly_listeners": listeners,
         "description": None,
+        # M23c E2: el canal del proveedor falso no está mapeado a ningún artista del catálogo.
+        "catalog_artist_id": None,
         "artwork": None,  # M27: siempre presente; sin imagen del proveedor, null.
     }
     assert body["top_tracks"] == []

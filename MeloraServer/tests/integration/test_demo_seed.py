@@ -41,6 +41,7 @@ from melora.identity.permissions import Role
 from melora.identity.user_provisioning import NewUser, create_user
 from melora.interfaces.http.app import create_app
 from melora.platform.config import Environment, Settings, parse_environment
+from tests.support.subject_digest import TEST_KEYRING
 
 _LOGIN_PATH = "/api/v1/auth/login"
 _PASSWORD = "correcaminos-azul-42"
@@ -182,7 +183,7 @@ async def _cuenta_y_token(settings: Settings, client: httpx.AsyncClient) -> str:
         password=_PASSWORD,
         role=Role.LISTENER,
     )
-    await create_user(settings, cuenta)
+    await create_user(settings, cuenta, TEST_KEYRING)
     respuesta = await client.post(
         _LOGIN_PATH,
         json={"username": cuenta.username, "password": _PASSWORD, "remember_device": False},
@@ -563,6 +564,7 @@ async def test_el_reset_se_niega_si_un_usuario_dio_like_guardo_o_siguio_algo_de_
         NewUser(
             username=nombre, email=f"{nombre}@example.test", password=_PASSWORD, role=Role.LISTENER
         ),
+        TEST_KEYRING,
     )
     engine = create_async_engine(test_db_env.owner_database_url, poolclass=NullPool)
     try:

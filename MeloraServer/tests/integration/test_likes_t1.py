@@ -28,6 +28,7 @@ from melora.identity.permissions import Role
 from melora.identity.user_provisioning import NewUser, create_user
 from melora.platform.config import Settings
 from melora.platform.keyring import Keyring
+from tests.support.subject_digest import TEST_KEYRING
 from tests.integration.seed_playback import enlazar, insertar_asset
 from tests.integration.test_history_routes import World, _client, _login
 
@@ -220,6 +221,7 @@ async def test_borrar_un_usuario_con_el_rol_app_se_lleva_sus_likes_y_no_los_de_o
                 password="correcaminos-azul-42",
                 role=Role.LISTENER,
             ),
+            TEST_KEYRING,
         )
 
     victim, bystander = await new_user(), await new_user()
