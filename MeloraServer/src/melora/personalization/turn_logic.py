@@ -183,15 +183,19 @@ def radios_to_close(
     planned: Sequence[PlannedMix],
     tracks_by_mix: Mapping[MixRef, tuple[uuid.UUID, ...]],
     progress: Mapping[MixRef, MixProgress],
+    unread_graph_refs: Collection[MixRef] = frozenset(),
 ) -> tuple[MixRef, ...]:
     """Radios `on_demand` sin ninguna pista publicada y sin material para publicar (m23c §4.5, «sin grafo»).
 
     Se llama cuando el turno deja el usuario sin demanda: tras sus turnos la fila queda con 0 ítems e `is_filling = false`.
+    Una radio con el grafo de su semilla aún sin leer no se cierra: no se sabe todavía que no hay material (R-sG2).
     """
     return tuple(
         mix.ref
         for mix in planned
-        if is_unbuilt_radio(mix.ref, progress) and len(tracks_by_mix.get(mix.ref, ())) < min_items(mix.ref)
+        if is_unbuilt_radio(mix.ref, progress)
+        and mix.ref not in unread_graph_refs
+        and len(tracks_by_mix.get(mix.ref, ())) < min_items(mix.ref)
     )
 
 
@@ -200,10 +204,11 @@ def done_radios_to_close(
     tracks_by_mix: Mapping[MixRef, tuple[uuid.UUID, ...]],
     progress: Mapping[MixRef, MixProgress],
 ) -> tuple[MixRef, ...]:
-    """Radios `on_demand` que se siguen llenando, con pistas suficientes, cuando el turno deja al usuario sin demanda (R-sG1).
+    """Radios `on_demand` que se siguen llenando, con alguna pista, cuando el turno deja al usuario sin demanda (R-sG1/R-sG2).
 
-    Sin demanda toda radio planificada está hecha: lo que no llegó al objetivo se queda como está, y sin cerrarla
-    `is_filling` la mantendría reclamable para siempre. La radio sin pistas la cierra `radios_to_close`.
+    Sin demanda toda radio planificada está hecha: lo que no llegó al objetivo se queda como está (una radio corta
+    terminada), y sin cerrarla `is_filling` la mantendría reclamable para siempre. La radio sin ninguna pista la cierra
+    `radios_to_close`.
     """
     return tuple(
         mix.ref
@@ -211,7 +216,7 @@ def done_radios_to_close(
         if is_on_demand(mix.ref)
         and (state := progress.get(mix.ref)) is not None
         and not state.full
-        and len(tracks_by_mix.get(mix.ref, ())) >= min_items(mix.ref)
+        and (state.filled > 0 or len(tracks_by_mix.get(mix.ref, ())) >= min_items(mix.ref))
     )
 
 
@@ -324,6 +329,7 @@ def decide_turn_end(
             return is_settled_published(mix) or radio_is_done(
                 count=count(mix), min_items=min_items(mix.ref), target=target_items(mix.ref),
                 fully_decided=fully_decided(mix), cycle_turns_after=cycle_after,
+                graph_known=mix.ref not in unread_graph_refs,
             )
         if count(mix) >= MIX_TARGET_ITEMS or regenerating_expired or is_settled_published(mix):
             return True

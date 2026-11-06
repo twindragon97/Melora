@@ -24,6 +24,8 @@ from tests.integration.test_generation_turn_e2e import (  # noqa: F401  (`_clean
     _clean,
     _Provider,
     _runner,
+    _seed_user,
+    _state,
 )
 from tests.integration.test_mix_invalidation import _listening, _of
 from tests.integration.test_readiness_evaluator import E, e  # noqa: F401  (fixture `e`)
@@ -106,7 +108,7 @@ async def _radio(  # noqa: PLR0913
         await e.x(
             "INSERT INTO mix_item (mix_id, generation, position, track_id) VALUES (:m, 1, :p, :t)",
             m=mix_id,
-            p=position,
+            p=position - 1,  # el publicador numera desde 0
             t=track_id,
         )
     return mix_id
@@ -207,6 +209,22 @@ async def test_con_el_grafo_conocido_y_vacio_la_radio_se_rinde_con_cero_items_y_
     assert [n for c, n in notes if c == PERSONALIZATION_MIXES_CHANNEL]
 
 
+async def test_la_radio_fria_junto_a_un_periodico_que_resuelve_no_se_cierra_antes_de_leer_el_grafo(e: E) -> None:  # noqa: F811
+    # R-sG2: el periódico suma turnos al ciclo (`cycle_turns = 3` -> 4 con las resoluciones del turno); la radio de un
+    # artista sin grafo leído no puede darse por perdida con 0 pistas mientras Last.fm no lo haya leído.
+    guard = await _seed_user(e, demand="filling", seeds_count=2, similars_per_seed=3, tracks_per_artist=4)
+    await e.x("UPDATE mix_generation_state SET cycle_turns = 3 WHERE user_id = :u", u=guard.user_id)
+    mix_id = await _radio(e, guard, e.key("Fria"), e.name("Fria"))
+    runner = _runner(e, _Provider())
+
+    for turn in range(7):  # los periódicos acaban de publicar y llenarse en pocos turnos; el ciclo ya pasa de 4
+        await _turn(e, runner, guard)
+        row = await _radio_row(e, mix_id)
+        assert row is not None and row["is_filling"] is True, f"turno {turn + 1}"
+        assert await _item_ids(e, mix_id) == []
+        assert (await _state(e, guard))["demand"] != "none", f"turno {turn + 1}"
+
+
 async def test_la_radio_hecha_con_pistas_bajo_el_objetivo_se_cierra_avisa_y_no_se_reclama(e: E) -> None:  # noqa: F811
     # R-sG1: con 6 pistas y todo decidido, el turno acaba sin demanda y `is_filling` debe bajar; si no, `claim_next`
     # la reclama cada 5 minutos hasta los 30 días de inactividad.
@@ -234,17 +252,43 @@ async def test_la_radio_hecha_con_pistas_bajo_el_objetivo_se_cierra_avisa_y_no_s
     assert await PostgresGenerationStateStore(e.worker).claim_next() is None
 
 
-async def test_close_done_radio_no_cierra_la_que_tiene_menos_del_minimo_ni_la_de_otro_usuario(e: E) -> None:  # noqa: F811
+async def test_close_done_radio_cierra_la_de_una_a_cuatro_pistas_y_no_la_vacia(e: E) -> None:  # noqa: F811
+    # R-sG2: la radio corta terminada se cierra; la de 0 pistas es de `close_unbuilt_radio`.
     guard = await _user(e)
-    few = await _radio(e, guard, e.key("Poca"), e.name("Poca"), items=RADIO_ON_DEMAND_MIN_PUBLISH - 1)
+    empty = await _radio(e, guard, e.key("Vacia"), e.name("Vacia"))
+    few = await _radio(e, guard, e.key("Poca"), e.name("Poca"), items=RADIO_ON_DEMAND_MIN_PUBLISH - 2)
     enough = await _radio(e, guard, e.key("Basta"), e.name("Basta"), items=RADIO_ON_DEMAND_MIN_PUBLISH)
     store = PostgresMixPublisherStore(e.worker)
     from melora.personalization.batch_plan import seeded_ref
 
-    assert await store.close_done_radio(guard, seeded_ref("radio", "on_demand", e.key("Poca"))) is False
+    assert await store.close_done_radio(guard, seeded_ref("radio", "on_demand", e.key("Vacia"))) is False
+    assert await store.close_done_radio(guard, seeded_ref("radio", "on_demand", e.key("Poca"))) is True
     assert await store.close_done_radio(guard, seeded_ref("radio", "on_demand", e.key("Basta"))) is True
-    assert (await _radio_row(e, few))["is_filling"] is True
+    assert (await _radio_row(e, empty))["is_filling"] is True
+    assert (await _radio_row(e, few))["is_filling"] is False
     assert (await _radio_row(e, enough))["is_filling"] is False
+
+
+async def test_la_radio_hecha_con_tres_pistas_se_cierra_en_el_turno_y_no_se_reclama(e: E) -> None:  # noqa: F811
+    # R-sG2: 3 pistas ya publicadas, grafo conocido y todo decidido; el turno acaba sin demanda y la radio no se queda
+    # en `is_filling` ni la reclama `claim_next`.
+    seed_key, seed_name, _ = await _seed_graph(e, similars=0)
+    guard = await _user(e, demand="none")
+    mix_id = await _radio(e, guard, seed_key, seed_name, items=3)
+    runner = _runner(e, _Provider())
+
+    turns = 0
+    while turns <= RADIO_ON_DEMAND_GIVE_UP_TURNS + 1 and (await _radio_row(e, mix_id))["is_filling"]:
+        if not await _turn(e, runner, guard):
+            break
+        turns += 1
+
+    row = await _radio_row(e, mix_id)
+    assert row is not None
+    assert 3 <= len(await _item_ids(e, mix_id)) < RADIO_ON_DEMAND_MIN_PUBLISH  # el turno añade la top de la semilla
+    assert row["is_filling"] is False
+    await e.x("UPDATE mix_generation_state SET not_before = now() - interval '1 hour', last_turn_at = now() - interval '1 hour'")
+    assert await PostgresGenerationStateStore(e.worker).claim_next() is None
 
 
 # 5. Limpieza ------------------------------------------------------------------------------------------

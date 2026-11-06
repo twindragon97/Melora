@@ -118,11 +118,15 @@ def effective_demand(demand: str, progress: Mapping[tuple[object, ...], MixProgr
 
 
 def radio_is_done(
-    *, count: int, min_items: int, target: int, fully_decided: bool, cycle_turns_after: int
+    *, count: int, min_items: int, target: int, fully_decided: bool, cycle_turns_after: int, graph_known: bool
 ) -> bool:
-    """La radio ya no necesita más turnos: llena, con lo que hay decidido o sin material tras sus turnos."""
+    """La radio ya no necesita más turnos: llena, con lo que hay decidido o sin material tras sus turnos.
+
+    El abandono por turnos sólo vale con el grafo de la semilla leído (`graph_known`): los turnos del ciclo también
+    los suman otros mixes, y una radio fría no puede heredarlos antes de que Last.fm la haya leído (R-sG2).
+    """
     if count >= target:
         return True
     if fully_decided and count >= min_items:
         return True
-    return cycle_turns_after >= RADIO_ON_DEMAND_GIVE_UP_TURNS
+    return graph_known and cycle_turns_after >= RADIO_ON_DEMAND_GIVE_UP_TURNS

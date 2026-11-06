@@ -111,8 +111,33 @@ def test_la_radio_hecha_con_pistas_y_por_debajo_del_objetivo_se_cierra() -> None
     progress = {RADIO: partial, OTHER_RADIO: BUILT_FULL}
     tracks = {RADIO: _ids(30), OTHER_RADIO: _ids(30)}
     assert done_radios_to_close(planned, tracks, progress) == (RADIO,)
-    assert done_radios_to_close(planned, {RADIO: _ids(RADIO_ON_DEMAND_MIN_PUBLISH - 1)}, progress) == ()
     assert done_radios_to_close([PlannedMix((DAILY, 1), ())], {(DAILY, 1): _ids(30)}, {(DAILY, 1): partial}) == ()
+    # Sin ninguna pista publicada la cierra `radios_to_close` («Not enough music»), no ésta.
+    assert done_radios_to_close([PlannedMix(RADIO, ())], {}, {RADIO: UNBUILT}) == ()
+
+
+def test_la_radio_hecha_con_una_a_cuatro_pistas_tambien_se_cierra() -> None:
+    # R-sG2: una radio corta terminada no puede quedarse en `is_filling` para siempre.
+    short = MixProgress(published=True, filled=3, due_at=NOW + timedelta(days=1), full=False)
+    planned = [PlannedMix(RADIO, _keys("acdc", 3))]
+    assert done_radios_to_close(planned, {RADIO: _ids(3)}, {RADIO: short}) == (RADIO,)
+
+
+def test_la_radio_sin_leer_su_grafo_no_se_cierra_por_los_turnos_de_otro_mix() -> None:
+    # R-sG2: un periódico que resuelve pistas suma turnos al ciclo; la radio fría no los hereda.
+    daily = (DAILY, 1)
+    daily_keys = _keys("queen", 3)
+    planned = [PlannedMix(RADIO, ()), PlannedMix(daily, daily_keys)]
+    tracks = {RADIO: (), daily: _ids(25)}
+    progress = {RADIO: UNBUILT}
+    end = decide_turn_end(
+        planned, tracks, progress, {}, set(daily_keys), "filling", NOW,
+        resolved_this_turn=1, stop=None, cycle_turns_before=3, tag_fill_requested=False,
+        published=False, unread_graph_refs={RADIO},
+    )
+    assert end.demand_after == "filling"
+    assert radios_to_close(planned, tracks, progress, unread_graph_refs={RADIO}) == ()
+    assert radios_to_close(planned, tracks, progress) == (RADIO,)
 
 
 def _end(*, cycle_turns_before: int, candidates=(), tracks=(), unread=()):

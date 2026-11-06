@@ -361,6 +361,9 @@ class GenerationTurnRunner:
             return TurnEnd(OUTCOME_NO_CANDIDATES, False, demand, state.needs_tag_fill, None, ())
         if published_daily:
             await self._renew_recommendations(guard, inputs, resolved, actions)
+        unread_graph_refs = frozenset(
+            radio.ref for radio in snapshot.on_demand_radios if radio.seed.artist_key not in snapshot.radio_graph_known
+        )
         end = decide_turn_end(
             planned,
             tracks_by_mix,
@@ -374,9 +377,7 @@ class GenerationTurnRunner:
             cycle_turns_before=state.cycle_turns,
             tag_fill_requested=state.needs_tag_fill,
             published=published_any,
-            unread_graph_refs=frozenset(
-                radio.ref for radio in snapshot.on_demand_radios if radio.seed.artist_key not in snapshot.radio_graph_known
-            ),
+            unread_graph_refs=unread_graph_refs,
         )
         if end.demand_after == DEMAND_NONE and end.keep_daily_slots:
             await self._publisher.remove_surplus_daily(guard, end.keep_daily_slots)
@@ -384,7 +385,7 @@ class GenerationTurnRunner:
             kept_seeds = [(mix.ref[0], seed[1]) for mix in planned if (seed := seed_of(mix.ref)) is not None]
             await self._publisher.remove_departed_seeded(guard, kept_seeds)
         if end.demand_after == DEMAND_NONE:
-            for ref in radios_to_close(planned, tracks_by_mix, snapshot.progress):
+            for ref in radios_to_close(planned, tracks_by_mix, snapshot.progress, unread_graph_refs):
                 await self._publisher.close_unbuilt_radio(guard, ref)
             for ref in done_radios_to_close(planned, tracks_by_mix, snapshot.progress):
                 await self._publisher.close_done_radio(guard, ref)
