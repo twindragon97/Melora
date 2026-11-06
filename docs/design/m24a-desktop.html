@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Melora M24a - Desktop mockups (users, invites, account, audit, invite web page)</title>
+<style>
+/* Tokens and shell copied from Melora App Desktop.dc.html: body L15, window L28, top bar L30, sidebar L62-L78, settings L614-L659, modal L806-L826, toast L830 */
+*{box-sizing:border-box}
+body{margin:0;background:#07080F;font-family:'Plus Jakarta Sans',system-ui,sans-serif;color:#F3F4FA}
+.stage{display:flex;flex-wrap:wrap;gap:30px 26px;justify-content:center;padding:34px 24px 60px;background:radial-gradient(1200px 700px at 12% -8%,rgba(46,123,255,.14),transparent 62%),radial-gradient(900px 600px at 92% 6%,rgba(255,45,135,.1),transparent 64%),#07080F}
+h0{display:block;width:100%;text-align:center;font:800 15px sans-serif;letter-spacing:1.4px;text-transform:uppercase;color:#8E93AE;margin-top:14px}
+.cell{display:flex;flex-direction:column;gap:10px;align-items:center}
+.cap{font:700 12px sans-serif;letter-spacing:1.2px;text-transform:uppercase;color:#8E93AE;text-align:center}
+.cap b{color:#F3F4FA}
+.box{width:864px;height:540px;overflow:hidden}
+.win{position:relative;width:1440px;height:900px;transform:scale(.6);transform-origin:top left;display:flex;flex-direction:column;border-radius:16px;overflow:hidden;background:#0A0B14;box-shadow:0 40px 90px -40px rgba(0,0,0,.95),0 0 0 1px rgba(255,255,255,.06)}
+.top{flex:none;display:flex;align-items:center;gap:16px;padding:11px 16px;background:#0C0E1A;border-bottom:1px solid rgba(255,255,255,.05)}
+.dots{display:flex;gap:7px}.dots b{width:11px;height:11px;border-radius:50%}
+.nb{width:30px;height:30px;border-radius:9px;background:rgba(255,255,255,.05);color:#B7BBD0;font:700 14px sans-serif;display:flex;align-items:center;justify-content:center}
+.srch{flex:1;max-width:520px;display:flex;align-items:center;gap:10px;height:36px;padding:0 14px;border-radius:10px;background:#131524;border:1px solid rgba(255,255,255,.08);font:500 13.5px sans-serif;color:#6F748F}
+.ring{width:13px;height:13px;border-radius:50%;border:2px solid #7FB0FF}
+kbd{padding:3px 7px;border-radius:6px;background:rgba(255,255,255,.06);font:700 10.5px sans-serif;color:#6F748F}
+.body{flex:1;min-height:0;display:flex}
+aside{flex:none;width:250px;display:flex;flex-direction:column;gap:3px;padding:18px 14px;background:#0C0E1A;border-right:1px solid rgba(255,255,255,.05)}
+.logo{display:flex;align-items:center;gap:10px;padding:0 6px 16px;font:800 19px sans-serif;letter-spacing:-.6px}
+.lg{width:30px;height:30px;border-radius:9px;background:linear-gradient(140deg,#00C2FF,#8B3DFF 55%,#FF2D87)}
+.ni{display:flex;align-items:center;gap:11px;min-height:40px;padding:0 12px;border-radius:10px;font:600 13.5px sans-serif;color:#8E93AE}
+.ni i{width:16px;height:16px;border-radius:50%;border:2px solid currentColor}.ni i.sq{border-radius:5px}
+.ni.on{background:rgba(255,255,255,.07);color:#F3F4FA}.ni.on i{background:linear-gradient(135deg,#00C2FF,#FF2D87);border-color:transparent}
+.sep{height:1px;background:rgba(255,255,255,.06);margin:12px 0 10px}
+.sl{padding:0 12px 6px;font:700 10.5px sans-serif;letter-spacing:1.3px;text-transform:uppercase;color:#6F748F}
+main{flex:1;min-width:0;overflow:hidden;display:flex}
+.pg{flex:1;min-width:0;padding:26px 30px 30px;display:flex;flex-direction:column;gap:22px}
+.np{flex:none;height:76px;display:flex;align-items:center;gap:14px;padding:0 20px;background:#0C0E1A;border-top:1px solid rgba(255,255,255,.05)}
+.npb{width:46px;height:46px;border-radius:9px;background:linear-gradient(140deg,#8B3DFF,#FF2D87)}.npt{display:flex;flex-direction:column;gap:3px;width:220px}.npt b{font:700 13.5px sans-serif}.npt s{text-decoration:none;font:500 12px sans-serif;color:#8E93AE}
+.npbar{flex:1;max-width:560px;margin:0 auto;height:4px;border-radius:3px;background:rgba(255,255,255,.1)}.npbar i{display:block;width:35%;height:100%;border-radius:3px;background:linear-gradient(90deg,#2E7BFF,#8B3DFF)}
+h1{margin:0;font:800 28px sans-serif;letter-spacing:-1px}
+.hdr{display:flex;align-items:center;gap:14px}.hdr h1{flex:1}
+.badge{display:inline-flex;align-items:center;gap:6px;padding:5px 10px;border-radius:99px;background:rgba(255,178,56,.16);font:800 10px sans-serif;letter-spacing:1.1px;text-transform:uppercase;color:#FFC46B}.badge i{width:5px;height:5px;border-radius:50%;background:#FFC46B}
+.lead{margin:0;font:500 13.5px/1.55 sans-serif;color:#8E93AE}
+.lbl,h2{margin:0;font:700 11.5px sans-serif;letter-spacing:1.2px;text-transform:uppercase;color:#6F748F}
+.grp{display:flex;flex-direction:column;gap:10px}
+.card{border-radius:16px;background:#131524;border:1px solid rgba(255,255,255,.07);overflow:hidden;display:flex;flex-direction:column}
+.row{display:flex;align-items:center;gap:14px;min-height:60px;padding:12px 18px;border-bottom:1px solid rgba(255,255,255,.05)}.row:last-child{border-bottom:0}
+.row.sel{background:rgba(255,255,255,.05);box-shadow:inset 3px 0 0 #2E7BFF}
+.row .t{flex:1;min-width:0;display:flex;flex-direction:column;gap:4px}.row .t b{font:600 14px sans-serif}.row .t s{text-decoration:none;font:500 12px/1.45 sans-serif;color:#8E93AE}
+.row.dis{opacity:.5}.why{color:#FFC46B!important}
+.th{display:grid;gap:14px;padding:10px 18px;font:700 10.5px sans-serif;letter-spacing:1.2px;text-transform:uppercase;color:#6F748F;border-bottom:1px solid rgba(255,255,255,.07)}
+.tr{display:grid;gap:14px;align-items:center;min-height:58px;padding:8px 18px;border-bottom:1px solid rgba(255,255,255,.05);font:500 13px sans-serif;color:#B7BBD0}.tr:last-child{border-bottom:0}
+.tr b{font:600 14px sans-serif;color:#F3F4FA}.tr s{text-decoration:none;font:500 12px sans-serif;color:#8E93AE}
+.tr.sel{background:rgba(255,255,255,.05);box-shadow:inset 3px 0 0 #2E7BFF}
+.cu{grid-template-columns:2.4fr 1fr 1.3fr 28px}.ci{grid-template-columns:2fr 1fr 1.4fr 28px}.ca{grid-template-columns:150px 3fr 1.4fr 1.4fr}
+.who{display:flex;align-items:center;gap:12px}
+.av{flex:none;width:36px;height:36px;border-radius:11px;display:flex;align-items:center;justify-content:center;font:800 12px sans-serif;color:#fff}.av.sm{width:32px;height:32px;border-radius:50%;font-size:12.5px}.av.big{width:64px;height:64px;border-radius:50%;font-size:24px}
+.g1{background:linear-gradient(140deg,#00C2FF,#8B3DFF 55%,#FF2D87)}.g2{background:linear-gradient(140deg,#8B3DFF,#FF2D87)}.g3{background:linear-gradient(140deg,#2E7BFF,#00C2FF)}
+.tag{display:inline-block;padding:5px 10px;border-radius:99px;font:700 10.5px sans-serif;white-space:nowrap}
+.own{color:#FFC46B;background:rgba(255,178,56,.16)}.adm{color:#C08BFF;background:rgba(139,61,255,.16)}.usr{color:#8E93AE;background:rgba(255,255,255,.07)}.off{color:#FF8FA0;background:rgba(255,80,110,.14)}
+.chev{color:#6F748F;font:700 16px sans-serif}
+.tog{flex:none;width:44px;height:26px;border-radius:99px;background:rgba(255,255,255,.14);padding:3px;display:flex;align-items:center}.tog i{width:20px;height:20px;border-radius:50%;background:#fff}.tog.on{background:linear-gradient(100deg,#2E7BFF,#8B3DFF);justify-content:flex-end}
+.chk{flex:none;width:22px;height:22px;border-radius:7px;border:1.5px solid rgba(255,255,255,.25);display:flex;align-items:center;justify-content:center;font-size:12px;color:#fff}.chk.on{background:linear-gradient(100deg,#2E7BFF,#8B3DFF);border-color:transparent}
+.btn{height:44px;padding:0 22px;border-radius:12px;border:0;font:700 13.5px sans-serif;color:#fff;background:linear-gradient(100deg,#2E7BFF,#8B3DFF 55%,#FF2D87);display:inline-flex;align-items:center;justify-content:center;gap:9px;white-space:nowrap}
+.btn.sec{background:transparent;border:1px solid rgba(255,255,255,.12);color:#B7BBD0}.btn.danger{background:#E5384F}.btn.dng-o{background:rgba(255,77,94,.1);border:1px solid rgba(255,77,94,.25);color:#FF8A95}.btn.busy{opacity:.75}.btn.dis{opacity:.45}
+.spin{width:15px;height:15px;border-radius:50%;border:2px solid rgba(255,255,255,.35);border-top-color:#fff;animation:spin .8s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}
+.pill{padding:0 14px;height:34px;border-radius:99px;background:rgba(255,255,255,.07);font:700 12px sans-serif;color:#B7BBD0;display:inline-flex;align-items:center}
+.chips{display:flex;gap:8px;flex-wrap:wrap}.chip{padding:9px 15px;border-radius:99px;background:rgba(255,255,255,.07);font:700 12.5px sans-serif;color:#B7BBD0}.chip.on{background:rgba(46,123,255,.2);color:#7FB0FF;box-shadow:inset 0 0 0 1px rgba(46,123,255,.5)}
+.stats{display:flex;gap:12px}.stat{padding:13px 18px;border-radius:14px;background:#131524;border:1px solid rgba(255,255,255,.07);display:flex;flex-direction:column;gap:5px;min-width:150px}.stat span{font:700 10px sans-serif;letter-spacing:1.2px;text-transform:uppercase;color:#8E93AE}.stat b{font:800 20px sans-serif}
+.field{display:flex;flex-direction:column;gap:7px}.field label{font:700 12px sans-serif;color:#B7BBD0}
+.inp{min-height:44px;border-radius:12px;background:#0A0B14;border:1px solid rgba(255,255,255,.1);padding:0 14px;display:flex;align-items:center;font:500 14px sans-serif}.inp.err{border-color:#FF5A72}
+.hint{font:500 12px/1.45 sans-serif;color:#8E93AE}.hint.err{color:#FF8FA0}
+.note{padding:13px 15px;border-radius:12px;background:rgba(255,178,56,.1);border:1px solid rgba(255,178,56,.25);font:500 12.5px/1.5 sans-serif;color:#FFC46B}.note.info{background:rgba(46,123,255,.1);border-color:rgba(46,123,255,.3);color:#9CC2FF}
+.persist{padding:12px 14px;border-radius:12px;background:rgba(255,80,110,.12);border:1px solid rgba(255,80,110,.35);font:600 12.5px/1.45 sans-serif;color:#FF8FA0}
+.code{padding:16px 18px;border-radius:14px;background:#0A0B14;border:1px dashed rgba(127,176,255,.5);font:600 14px/1.5 ui-monospace,Consolas,monospace;word-break:break-all;color:#7FB0FF}
+.ul{margin:0;padding-left:18px;font:500 13px/1.7 sans-serif;color:#B7BBD0}.ul.keep li::marker{color:#4ADE80}.ul.del li::marker{color:#FF5A72}
+.panel{flex:none;width:420px;display:flex;flex-direction:column;gap:18px;padding:22px;background:#0C0E1A;border-left:1px solid rgba(255,255,255,.05)}
+.hero{display:flex;align-items:center;gap:15px}.hero b{font:800 18px sans-serif;letter-spacing:-.5px;display:block}.hero small{font:500 12.5px sans-serif;color:#8E93AE}
+.dimw{position:absolute;inset:0;z-index:60;background:rgba(4,5,10,.7);display:flex;align-items:center;justify-content:center;padding:30px}
+.modal{width:100%;max-width:520px;border-radius:20px;background:#131524;border:1px solid rgba(255,255,255,.09);box-shadow:0 40px 80px -30px rgba(0,0,0,.95);padding:24px;display:flex;flex-direction:column;gap:16px}
+.modal h3{margin:0;font:800 20px sans-serif;letter-spacing:-.6px}
+.mbtn{display:flex;justify-content:flex-end;gap:10px}
+.toast{position:absolute;bottom:110px;left:50%;transform:translateX(-50%);z-index:70;display:flex;align-items:center;gap:11px;padding:13px 18px;border-radius:13px;background:#1C1F33;box-shadow:0 22px 44px -20px rgba(0,0,0,.95),0 0 0 1px rgba(255,255,255,.08);font:600 13px sans-serif}.toast i{width:8px;height:8px;border-radius:50%;background:linear-gradient(120deg,#00C2FF,#FF2D87)}
+.menu{position:absolute;z-index:50;right:60px;top:232px;width:210px;border-radius:12px;background:#1C1F33;box-shadow:0 20px 40px -18px #000,0 0 0 1px rgba(255,255,255,.08);padding:6px}.menu div{padding:11px 12px;font:600 13.5px sans-serif;color:#FF8FA0}
+.ev{display:flex;flex-direction:column;gap:3px}
+/* web page (served by the server at /invite/<code>) */
+.wcell{display:flex;flex-direction:column;gap:10px;align-items:center}
+.brow{border-radius:12px;overflow:hidden;background:#0A0B14;box-shadow:0 30px 70px -30px #000,0 0 0 1px rgba(255,255,255,.08);display:flex;flex-direction:column}
+.bar{flex:none;display:flex;align-items:center;gap:10px;padding:9px 12px;background:#0C0E1A;border-bottom:1px solid rgba(255,255,255,.05)}.bar .url{flex:1;height:26px;border-radius:8px;background:#131524;padding:0 12px;display:flex;align-items:center;font:500 11.5px sans-serif;color:#8E93AE;overflow:hidden;white-space:nowrap}
+.web{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:20px;padding:32px 24px;background:radial-gradient(700px 400px at 20% -10%,rgba(46,123,255,.16),transparent 60%),radial-gradient(600px 400px at 90% 0%,rgba(255,45,135,.11),transparent 62%),#07080F;text-align:center}
+.web h1{font-size:26px}.web .card2{width:100%;max-width:440px;border-radius:18px;background:#131524;border:1px solid rgba(255,255,255,.07);padding:20px;display:flex;flex-direction:column;gap:14px;text-align:left}
+.kv{display:flex;align-items:center;gap:10px}.kv .k{flex:1;display:flex;flex-direction:column;gap:3px}.kv .k s{text-decoration:none;font:700 10px sans-serif;letter-spacing:1.2px;text-transform:uppercase;color:#8E93AE}.kv .k b{font:600 15px ui-monospace,Consolas,monospace;color:#7FB0FF}
+.steps{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:10px;text-align:left;width:100%;max-width:440px}.steps li{display:flex;gap:12px;align-items:flex-start;font:500 13.5px/1.5 sans-serif;color:#B7BBD0}.steps li i{flex:none;width:24px;height:24px;border-radius:50%;background:rgba(46,123,255,.2);color:#7FB0FF;font:800 12px/24px sans-serif;text-align:center;font-style:normal}
+</style></head><body><div class="stage">
+<h0>Desktop - Administration (sidebar entry visible only to Owner/Admin, D-20)</h0>
+<div class="cell"><div class="cap"><b>D01</b> Administration › Users and access (list + pending invites)</div><div class="box"><div class="win">
+<div class="top"><span class="dots"><b style="background:#FF5F57"></b><b style="background:#FEBC2E"></b><b style="background:#28C840"></b></span><span class="nb">‹</span><span class="nb" style="color:#4E5372">›</span><div class="srch"><span class="ring"></span><span style="flex:1">What do you want to hear?</span><kbd>⌘K</kbd></div><span style="flex:1"></span><span class="av sm g1">J</span></div>
+<div class="body"><aside><div class="logo"><span class="lg"></span>Melora</div><div class="ni "><i></i><span>Home</span></div><div class="ni "><i></i><span>Search</span></div><div class="ni "><i></i><span>Downloads</span></div><div class="ni "><i></i><span>Library</span></div><div class="ni "><i></i><span>Settings</span></div><div class="sep"></div><div class="sl">Administration</div><div class="ni on"><i class="sq"></i><span>Users and access</span></div><div class="ni "><i class="sq"></i><span>Audit log</span></div></aside>
+<main>
+<div class="pg"><div class="hdr"><h1>Users and access</h1><span class="badge"><i></i>Administration</span><span class="btn">Invite a user</span></div>
+<p class="lead" style="margin-top:-12px">Accounts that can sign in to music.melora.io.</p>
+<div class="stats"><div class="stat"><span>Accounts</span><b>3</b></div><div class="stat"><span>Pending invites</span><b style="color:#FFC46B">2</b></div></div>
+<div class="grp"><h2>Accounts</h2><div class="card"><div class="th cu"><span>User</span><span>Role</span><span>Last seen</span><span></span></div>
+<div class="tr cu"><span class="who"><span class="av g1">J</span><span><b>joel</b><br><s>joel@melora.io</s></span></span><span><span class="tag own">Owner</span></span><span>now</span><span class="chev">›</span></div>
+<div class="tr cu"><span class="who"><span class="av g2">MA</span><span><b>marta</b><br><s>marta@melora.io</s></span></span><span><span class="tag adm">Admin</span></span><span>2 hours ago</span><span class="chev">›</span></div>
+<div class="tr cu"><span class="who"><span class="av g3">LU</span><span><b>luis</b><br><s>luis@melora.io</s></span></span><span><span class="tag off">Disabled</span></span><span>3 days ago</span><span class="chev">›</span></div></div></div>
+<div class="grp"><h2>Pending invites</h2><div class="card"><div class="th ci"><span>Invite</span><span>Role</span><span>Created by / expires</span><span></span></div>
+<div class="tr ci"><span><b>User invite</b></span><span><span class="tag usr">User</span></span><span>joel · expires in 6 days</span><span class="chev">›</span></div>
+<div class="tr ci"><span><b>Admin invite</b></span><span><span class="tag adm">Admin</span></span><span>marta · expires in 23 h</span><span class="chev">›</span></div></div></div></div></main></div>
+<div class="np"><span class="npb"></span><span class="npt"><b>Kashmir</b><s>Led Zeppelin</s></span><span class="npbar"><i></i></span></div>
+
+</div></div></div>
+<div class="cell"><div class="cap"><b>D02</b> Invite a user - dialog (form)</div><div class="box"><div class="win">
+<div class="top"><span class="dots"><b style="background:#FF5F57"></b><b style="background:#FEBC2E"></b><b style="background:#28C840"></b></span><span class="nb">‹</span><span class="nb" style="color:#4E5372">›</span><div class="srch"><span class="ring"></span><span style="flex:1">What do you want to hear?</span><kbd>⌘K</kbd></div><span style="flex:1"></span><span class="av sm g1">J</span></div>
+<div class="body"><aside><div class="logo"><span class="lg"></span>Melora</div><div class="ni "><i></i><span>Home</span></div><div class="ni "><i></i><span>Search</span></div><div class="ni "><i></i><span>Downloads</span></div><div class="ni "><i></i><span>Library</span></div><div class="ni "><i></i><span>Settings</span></div><div class="sep"></div><div class="sl">Administration</div><div class="ni on"><i class="sq"></i><span>Users and access</span></div><div class="ni "><i class="sq"></i><span>Audit log</span></div></aside>
+<main>
+<div class="pg" style="opacity:.4"><div class="hdr"><h1>Users and access</h1></div></div></main></div>
+<div class="np"><span class="npb"></span><span class="npt"><b>Kashmir</b><s>Led Zeppelin</s></span><span class="npbar"><i></i></span></div>
+<div class="dimw"><div class="modal"><h3>Invite a user</h3><p class="lead">Creates a single-use link. The person picks their own username and password.</p><div class="grp"><div class="lbl">Role</div><div class="chips"><span class="chip on">User</span><span class="chip">Admin</span></div><span class="hint">Users can listen, build a library and request downloads.</span></div><div class="grp"><div class="lbl">Link expires after</div><div class="chips"><span class="chip">24 hours</span><span class="chip on">7 days</span><span class="chip">30 days</span></div></div><div class="mbtn"><span class="btn sec">Cancel</span><span class="btn">Create invite</span></div></div></div>
+</div></div></div>
+<div class="cell"><div class="cap"><b>D02b</b> Invite created - link shown once (public URL configured)</div><div class="box"><div class="win">
+<div class="top"><span class="dots"><b style="background:#FF5F57"></b><b style="background:#FEBC2E"></b><b style="background:#28C840"></b></span><span class="nb">‹</span><span class="nb" style="color:#4E5372">›</span><div class="srch"><span class="ring"></span><span style="flex:1">What do you want to hear?</span><kbd>⌘K</kbd></div><span style="flex:1"></span><span class="av sm g1">J</span></div>
+<div class="body"><aside><div class="logo"><span class="lg"></span>Melora</div><div class="ni "><i></i><span>Home</span></div><div class="ni "><i></i><span>Search</span></div><div class="ni "><i></i><span>Downloads</span></div><div class="ni "><i></i><span>Library</span></div><div class="ni "><i></i><span>Settings</span></div><div class="sep"></div><div class="sl">Administration</div><div class="ni on"><i class="sq"></i><span>Users and access</span></div><div class="ni "><i class="sq"></i><span>Audit log</span></div></aside>
+<main>
+<div class="pg" style="opacity:.4"><div class="hdr"><h1>Users and access</h1></div></div></main></div>
+<div class="np"><span class="npb"></span><span class="npt"><b>Kashmir</b><s>Led Zeppelin</s></span><span class="npbar"><i></i></span></div>
+<div class="dimw"><div class="modal"><h3>Invite created</h3><div class="note">This link is shown only once. Copy it now: you will not be able to see it again.</div><div class="code">https://music.melora.io/invite/K7Q2-9XMP</div><div class="kv"><div class="k"><s>Code</s><b>K7Q2-9XMP</b></div><span class="pill">Copy code</span></div><div class="card"><div class="row"><span class="t"><b>Role</b></span><span class="tag usr">User</span></div><div class="row"><span class="t"><b>Expires</b><s>in 7 days · single use</s></span></div></div><p class="hint">You can revoke the invite at any time from Pending invites.</p><div class="mbtn"><span class="btn sec">Copy link</span><span class="btn">Done</span></div></div></div><div class="toast"><i></i>Link copied</div>
+</div></div></div>
+<div class="cell"><div class="cap"><b>D02c</b> Invite created - no public URL configured (local server address, no warning)</div><div class="box"><div class="win">
+<div class="top"><span class="dots"><b style="background:#FF5F57"></b><b style="background:#FEBC2E"></b><b style="background:#28C840"></b></span><span class="nb">‹</span><span class="nb" style="color:#4E5372">›</span><div class="srch"><span class="ring"></span><span style="flex:1">What do you want to hear?</span><kbd>⌘K</kbd></div><span style="flex:1"></span><span class="av sm g1">J</span></div>
+<div class="body"><aside><div class="logo"><span class="lg"></span>Melora</div><div class="ni "><i></i><span>Home</span></div><div class="ni "><i></i><span>Search</span></div><div class="ni "><i></i><span>Downloads</span></div><div class="ni "><i></i><span>Library</span></div><div class="ni "><i></i><span>Settings</span></div><div class="sep"></div><div class="sl">Administration</div><div class="ni on"><i class="sq"></i><span>Users and access</span></div><div class="ni "><i class="sq"></i><span>Audit log</span></div></aside>
+<main>
+<div class="pg" style="opacity:.4"><div class="hdr"><h1>Users and access</h1></div></div></main></div>
+<div class="np"><span class="npb"></span><span class="npt"><b>Kashmir</b><s>Led Zeppelin</s></span><span class="npbar"><i></i></span></div>
+<div class="dimw"><div class="modal"><h3>Invite created</h3><div class="note">This link is shown only once. Copy it now: you will not be able to see it again.</div><div class="code">http://10.0.2.2:8000/invite/K7Q2-9XMP</div><div class="kv"><div class="k"><s>Code</s><b>K7Q2-9XMP</b></div><span class="pill">Copy code</span></div><span class="hint">Link uses this server address: 10.0.2.2:8000</span><div class="card"><div class="row"><span class="t"><b>Role</b></span><span class="tag usr">User</span></div><div class="row"><span class="t"><b>Expires</b><s>in 7 days · single use</s></span></div></div><div class="mbtn"><span class="btn sec">Copy link</span><span class="btn">Done</span></div></div></div>
+</div></div></div>
+<div class="cell"><div class="cap"><b>D03</b> Pending invite - detail panel (right of the list)</div><div class="box"><div class="win">
+<div class="top"><span class="dots"><b style="background:#FF5F57"></b><b style="background:#FEBC2E"></b><b style="background:#28C840"></b></span><span class="nb">‹</span><span class="nb" style="color:#4E5372">›</span><div class="srch"><span class="ring"></span><span style="flex:1">What do you want to hear?</span><kbd>⌘K</kbd></div><span style="flex:1"></span><span class="av sm g1">J</span></div>
+<div class="body"><aside><div class="logo"><span class="lg"></span>Melora</div><div class="ni "><i></i><span>Home</span></div><div class="ni "><i></i><span>Search</span></div><div class="ni "><i></i><span>Downloads</span></div><div class="ni "><i></i><span>Library</span></div><div class="ni "><i></i><span>Settings</span></div><div class="sep"></div><div class="sl">Administration</div><div class="ni on"><i class="sq"></i><span>Users and access</span></div><div class="ni "><i class="sq"></i><span>Audit log</span></div></aside>
+<main>
+<div class="pg"><div class="hdr"><h1>Users and access</h1><span class="btn">Invite a user</span></div>
+<div class="grp"><h2>Pending invites</h2><div class="card"><div class="th ci"><span>Invite</span><span>Role</span><span>Created by / expires</span><span></span></div>
+<div class="tr ci sel"><span><b>User invite</b></span><span><span class="tag usr">User</span></span><span>joel · expires in 6 days</span><span class="chev">›</span></div>
+<div class="tr ci"><span><b>Admin invite</b></span><span><span class="tag adm">Admin</span></span><span>marta · expires in 23 h</span><span class="chev">›</span></div></div></div></div>
+<div class="panel"><h1 style="font-size:22px">Pending invite</h1><div class="card"><div class="row"><span class="t"><b>Role</b></span><span class="tag usr">User</span></div><div class="row"><span class="t"><b>Created by</b></span><span>joel</span></div><div class="row"><span class="t"><b>Created</b></span><span>Nov 4, 18:12</span></div><div class="row"><span class="t"><b>Expires</b><s>in 6 days</s></span></div></div><div class="note info">For security the link cannot be shown again. If it was lost, revoke this invite and create a new one.</div><span class="btn danger">Revoke invite</span></div></main></div>
+<div class="np"><span class="npb"></span><span class="npt"><b>Kashmir</b><s>Led Zeppelin</s></span><span class="npbar"><i></i></span></div>
+
+</div></div></div>
+<div class="cell"><div class="cap"><b>D05</b> User detail - as Owner (master-detail panel)</div><div class="box"><div class="win">
+<div class="top"><span class="dots"><b style="background:#FF5F57"></b><b style="background:#FEBC2E"></b><b style="background:#28C840"></b></span><span class="nb">‹</span><span class="nb" style="color:#4E5372">›</span><div class="srch"><span class="ring"></span><span style="flex:1">What do you want to hear?</span><kbd>⌘K</kbd></div><span style="flex:1"></span><span class="av sm g1">J</span></div>
+<div class="body"><aside><div class="logo"><span class="lg"></span>Melora</div><div class="ni "><i></i><span>Home</span></div><div class="ni "><i></i><span>Search</span></div><div class="ni "><i></i><span>Downloads</span></div><div class="ni "><i></i><span>Library</span></div><div class="ni "><i></i><span>Settings</span></div><div class="sep"></div><div class="sl">Administration</div><div class="ni on"><i class="sq"></i><span>Users and access</span></div><div class="ni "><i class="sq"></i><span>Audit log</span></div></aside>
+<main>
+<div class="pg"><div class="hdr"><h1>Users and access</h1><span class="btn">Invite a user</span></div>
+<div class="card"><div class="th cu"><span>User</span><span>Role</span><span>Last seen</span><span></span></div>
+<div class="tr cu"><span class="who"><span class="av g1">J</span><span><b>joel</b><br><s>joel@melora.io</s></span></span><span><span class="tag own">Owner</span></span><span>now</span><span class="chev">›</span></div>
+<div class="tr cu sel"><span class="who"><span class="av g2">MA</span><span><b>marta</b><br><s>marta@melora.io</s></span></span><span><span class="tag adm">Admin</span></span><span>2 hours ago</span><span class="chev">›</span></div>
+<div class="tr cu"><span class="who"><span class="av g3">LU</span><span><b>luis</b><br><s>luis@melora.io</s></span></span><span><span class="tag off">Disabled</span></span><span>3 days ago</span><span class="chev">›</span></div></div></div>
+<div class="panel"><div class="hero"><span class="av big g2">MA</span><span style="flex:1"><b>marta</b><small>marta@melora.io · joined Sep 2</small></span><span class="pill">⋯</span></div>
+<div class="grp"><div class="lbl">Role</div><div class="chips"><span class="chip">User</span><span class="chip on">Admin</span></div></div>
+<div class="card"><div class="row"><span class="t"><b>Account active</b><s>Disabled accounts cannot sign in</s></span><span class="tog on"><i></i></span></div></div>
+<div class="grp"><div class="lbl">Permissions</div><div class="card"><div class="row"><span class="t"><b>Can request downloads</b></span><span class="chk on">✓</span></div><div class="row"><span class="t"><b>Can import Spotify playlists</b></span><span class="chk on">✓</span></div><div class="row"><span class="t"><b>Can link Last.fm</b></span><span class="chk"></span></div></div></div>
+<div class="card"><div class="row"><span class="t"><b>Reset password</b><s>Creates a one-time link</s></span><span class="chev">›</span></div><div class="row"><span class="t"><b>Make owner</b><s>Transfers ownership to marta</s></span><span class="chev">›</span></div></div></div>
+<div class="menu"><div>Delete user…</div></div></main></div>
+<div class="np"><span class="npb"></span><span class="npt"><b>Kashmir</b><s>Led Zeppelin</s></span><span class="npbar"><i></i></span></div>
+
+</div></div></div>
+<div class="cell"><div class="cap"><b>D05b</b> User detail - Admin viewing another Admin: disabled, with reason</div><div class="box"><div class="win">
+<div class="top"><span class="dots"><b style="background:#FF5F57"></b><b style="background:#FEBC2E"></b><b style="background:#28C840"></b></span><span class="nb">‹</span><span class="nb" style="color:#4E5372">›</span><div class="srch"><span class="ring"></span><span style="flex:1">What do you want to hear?</span><kbd>⌘K</kbd></div><span style="flex:1"></span><span class="av sm g1">J</span></div>
+<div class="body"><aside><div class="logo"><span class="lg"></span>Melora</div><div class="ni "><i></i><span>Home</span></div><div class="ni "><i></i><span>Search</span></div><div class="ni "><i></i><span>Downloads</span></div><div class="ni "><i></i><span>Library</span></div><div class="ni "><i></i><span>Settings</span></div><div class="sep"></div><div class="sl">Administration</div><div class="ni on"><i class="sq"></i><span>Users and access</span></div><div class="ni "><i class="sq"></i><span>Audit log</span></div></aside>
+<main>
+<div class="pg"><div class="hdr"><h1>Users and access</h1></div>
+<div class="card"><div class="th cu"><span>User</span><span>Role</span><span>Last seen</span><span></span></div>
+<div class="tr cu"><span class="who"><span class="av g1">J</span><span><b>joel</b><br><s>joel@melora.io</s></span></span><span><span class="tag own">Owner</span></span><span>now</span><span class="chev">›</span></div>
+<div class="tr cu sel"><span class="who"><span class="av g2">MA</span><span><b>marta</b><br><s>marta@melora.io</s></span></span><span><span class="tag adm">Admin</span></span><span>2 hours ago</span><span class="chev">›</span></div></div></div>
+<div class="panel"><div class="hero"><span class="av big g2">MA</span><span><b>marta</b><small>marta@melora.io · Admin</small></span></div>
+<div class="note info">Only the owner can change another admin.</div>
+<div class="grp"><div class="lbl">Role</div><div class="chips" style="opacity:.45"><span class="chip">User</span><span class="chip on">Admin</span></div></div>
+<div class="card"><div class="row dis"><span class="t"><b>Account active</b><s class="why">Only the owner can change another admin</s></span><span class="tog on"><i></i></span></div></div>
+<div class="card"><div class="row dis"><span class="t"><b>Can request downloads</b></span><span class="chk on">✓</span></div><div class="row dis"><span class="t"><b>Can import Spotify playlists</b></span><span class="chk on">✓</span></div></div>
+<div class="card"><div class="row dis"><span class="t"><b>Reset password</b><s class="why">Only the owner can change another admin</s></span><span class="chev">›</span></div></div></div></main></div>
+<div class="np"><span class="npb"></span><span class="npt"><b>Kashmir</b><s>Led Zeppelin</s></span><span class="npbar"><i></i></span></div>
+
+</div></div></div>
+<div class="cell"><div class="cap"><b>D06</b> Reset password - one-time link (shown once)</div><div class="box"><div class="win">
+<div class="top"><span class="dots"><b style="background:#FF5F57"></b><b style="background:#FEBC2E"></b><b style="background:#28C840"></b></span><span class="nb">‹</span><span class="nb" style="color:#4E5372">›</span><div class="srch"><span class="ring"></span><span style="flex:1">What do you want to hear?</span><kbd>⌘K</kbd></div><span style="flex:1"></span><span class="av sm g1">J</span></div>
+<div class="body"><aside><div class="logo"><span class="lg"></span>Melora</div><div class="ni "><i></i><span>Home</span></div><div class="ni "><i></i><span>Search</span></div><div class="ni "><i></i><span>Downloads</span></div><div class="ni "><i></i><span>Library</span></div><div class="ni "><i></i><span>Settings</span></div><div class="sep"></div><div class="sl">Administration</div><div class="ni on"><i class="sq"></i><span>Users and access</span></div><div class="ni "><i class="sq"></i><span>Audit log</span></div></aside>
+<main><div class="pg" style="opacity:.4"><div class="hdr"><h1>Users and access</h1></div></div></main></div>
+<div class="np"><span class="npb"></span><span class="npt"><b>Kashmir</b><s>Led Zeppelin</s></span><span class="npbar"><i></i></span></div>
+<div class="dimw"><div class="modal"><h3>Reset password</h3><div class="note">Creating this link signs luis out of every device. This link is shown only once.</div><div class="code">https://music.melora.io/reset/Hq8d-2LmN-5vYc-Ro4e</div><p class="hint">Single use. It expires in 24 hours. Send it to luis over a channel you trust.</p><div class="mbtn"><span class="btn sec">Copy link</span><span class="btn">Done</span></div></div></div>
+</div></div></div>
+<div class="cell"><div class="cap"><b>D07</b> Delete user - confirmation dialog</div><div class="box"><div class="win">
+<div class="top"><span class="dots"><b style="background:#FF5F57"></b><b style="background:#FEBC2E"></b><b style="background:#28C840"></b></span><span class="nb">‹</span><span class="nb" style="color:#4E5372">›</span><div class="srch"><span class="ring"></span><span style="flex:1">What do you want to hear?</span><kbd>⌘K</kbd></div><span style="flex:1"></span><span class="av sm g1">J</span></div>
+<div class="body"><aside><div class="logo"><span class="lg"></span>Melora</div><div class="ni "><i></i><span>Home</span></div><div class="ni "><i></i><span>Search</span></div><div class="ni "><i></i><span>Downloads</span></div><div class="ni "><i></i><span>Library</span></div><div class="ni "><i></i><span>Settings</span></div><div class="sep"></div><div class="sl">Administration</div><div class="ni on"><i class="sq"></i><span>Users and access</span></div><div class="ni "><i class="sq"></i><span>Audit log</span></div></aside>
+<main><div class="pg" style="opacity:.4"><div class="hdr"><h1>luis</h1></div></div></main></div>
+<div class="np"><span class="npb"></span><span class="npt"><b>Kashmir</b><s>Led Zeppelin</s></span><span class="npbar"><i></i></span></div>
+<div class="dimw"><div class="modal"><h3>Delete luis?</h3><div class="lbl" style="color:#FF8FA0">Will be deleted</div><ul class="ul del"><li>Library: liked songs, saved albums, followed artists</li><li>All playlists created by luis</li><li>Listening history and Last.fm link</li></ul><div class="lbl" style="color:#4ADE80">Will be kept</div><ul class="ul keep"><li>Shared audio files on the server (other users may have them)</li><li>Audit log entries, with the name pseudonymized</li></ul><p class="hint">This cannot be undone.</p><div class="mbtn"><span class="btn sec">Cancel</span><span class="btn danger">Delete luis</span></div></div></div>
+</div></div></div>
+<div class="cell"><div class="cap"><b>D08</b> Make owner - confirmation with password (in progress)</div><div class="box"><div class="win">
+<div class="top"><span class="dots"><b style="background:#FF5F57"></b><b style="background:#FEBC2E"></b><b style="background:#28C840"></b></span><span class="nb">‹</span><span class="nb" style="color:#4E5372">›</span><div class="srch"><span class="ring"></span><span style="flex:1">What do you want to hear?</span><kbd>⌘K</kbd></div><span style="flex:1"></span><span class="av sm g1">J</span></div>
+<div class="body"><aside><div class="logo"><span class="lg"></span>Melora</div><div class="ni "><i></i><span>Home</span></div><div class="ni "><i></i><span>Search</span></div><div class="ni "><i></i><span>Downloads</span></div><div class="ni "><i></i><span>Library</span></div><div class="ni "><i></i><span>Settings</span></div><div class="sep"></div><div class="sl">Administration</div><div class="ni on"><i class="sq"></i><span>Users and access</span></div><div class="ni "><i class="sq"></i><span>Audit log</span></div></aside>
+<main><div class="pg" style="opacity:.4"><div class="hdr"><h1>marta</h1></div></div></main></div>
+<div class="np"><span class="npb"></span><span class="npt"><b>Kashmir</b><s>Led Zeppelin</s></span><span class="npbar"><i></i></span></div>
+<div class="dimw"><div class="modal"><h3>Make marta the owner?</h3><p class="lead">marta becomes the only Owner. You will become an Admin and lose the ability to change other admins or transfer ownership.</p><div class="field"><label>Your password</label><div class="inp">••••••••</div></div><div class="mbtn"><span class="btn sec dis">Cancel</span><span class="btn busy"><span class="spin"></span>Transferring…</span></div></div></div>
+</div></div></div>
+<h0>Desktop - Settings › Account (personal, any user)</h0>
+<div class="cell"><div class="cap"><b>D09</b> Settings › Your account (Account / Security / Privacy groups, D-20)</div><div class="box"><div class="win">
+<div class="top"><span class="dots"><b style="background:#FF5F57"></b><b style="background:#FEBC2E"></b><b style="background:#28C840"></b></span><span class="nb">‹</span><span class="nb" style="color:#4E5372">›</span><div class="srch"><span class="ring"></span><span style="flex:1">What do you want to hear?</span><kbd>⌘K</kbd></div><span style="flex:1"></span><span class="av sm g1">J</span></div>
+<div class="body"><aside><div class="logo"><span class="lg"></span>Melora</div><div class="ni "><i></i><span>Home</span></div><div class="ni "><i></i><span>Search</span></div><div class="ni "><i></i><span>Downloads</span></div><div class="ni "><i></i><span>Library</span></div><div class="ni on"><i></i><span>Settings</span></div><div class="sep"></div><div class="sl">Administration</div><div class="ni "><i class="sq"></i><span>Users and access</span></div><div class="ni "><i class="sq"></i><span>Audit log</span></div></aside>
+<main>
+<div class="pg" style="max-width:860px"><h1>Settings</h1>
+<div class="card"><div class="row" style="padding:20px;gap:18px"><span class="av big g1">J</span><span class="t"><b style="font:800 20px sans-serif">joel</b><s>Owner · music.melora.io</s></span><span class="pill">Edit profile</span></div></div>
+<div class="grp"><h2>Account</h2><div class="card"><div class="row"><span class="t"><b>Email</b><s>joel@melora.io</s></span><span style="font:600 12.5px sans-serif;color:#7FB0FF">Change</span></div></div></div>
+<div class="grp"><h2>Security</h2><div class="card"><div class="row"><span class="t"><b>Change password</b></span><span class="chev">›</span></div><div class="row dis"><span class="t"><b>Two-factor authentication</b></span><span class="tag usr">Coming soon</span></div><div class="row"><span class="t"><b style="color:#FF8FA0">Sign out everywhere</b><s>Ends your session on every device</s></span></div></div></div>
+<div class="grp"><h2>Privacy</h2><div class="card"><div class="row"><span class="t"><b>Private session</b><s>Plays are not saved to your history</s></span><span class="tog"><i></i></span></div><div class="row"><span class="t"><b>Use my history</b><s>Shape mixes and recommendations</s></span><span class="tog on"><i></i></span></div></div></div></div></main></div>
+<div class="np"><span class="npb"></span><span class="npt"><b>Kashmir</b><s>Led Zeppelin</s></span><span class="npbar"><i></i></span></div>
+
+</div></div></div>
+<div class="cell"><div class="cap"><b>D09b</b> Change email - asks for password; error stays on screen</div><div class="box"><div class="win">
+<div class="top"><span class="dots"><b style="background:#FF5F57"></b><b style="background:#FEBC2E"></b><b style="background:#28C840"></b></span><span class="nb">‹</span><span class="nb" style="color:#4E5372">›</span><div class="srch"><span class="ring"></span><span style="flex:1">What do you want to hear?</span><kbd>⌘K</kbd></div><span style="flex:1"></span><span class="av sm g1">J</span></div>
+<div class="body"><aside><div class="logo"><span class="lg"></span>Melora</div><div class="ni "><i></i><span>Home</span></div><div class="ni "><i></i><span>Search</span></div><div class="ni "><i></i><span>Downloads</span></div><div class="ni "><i></i><span>Library</span></div><div class="ni on"><i></i><span>Settings</span></div><div class="sep"></div><div class="sl">Administration</div><div class="ni "><i class="sq"></i><span>Users and access</span></div><div class="ni "><i class="sq"></i><span>Audit log</span></div></aside>
+<main><div class="pg" style="opacity:.4"><h1>Settings</h1></div></main></div>
+<div class="np"><span class="npb"></span><span class="npt"><b>Kashmir</b><s>Led Zeppelin</s></span><span class="npbar"><i></i></span></div>
+<div class="dimw"><div class="modal"><h3>Change email</h3><div class="field"><label>New email</label><div class="inp">joel@example.org</div></div><div class="field"><label>Current password</label><div class="inp err">••••••</div><span class="hint err">Wrong password.</span></div><div class="persist">⚠ Email not changed. Check your password and try again.</div><div class="mbtn"><span class="btn sec">Cancel</span><span class="btn">Save email</span></div></div></div>
+</div></div></div>
+<div class="cell"><div class="cap"><b>D10</b> Change password - saving</div><div class="box"><div class="win">
+<div class="top"><span class="dots"><b style="background:#FF5F57"></b><b style="background:#FEBC2E"></b><b style="background:#28C840"></b></span><span class="nb">‹</span><span class="nb" style="color:#4E5372">›</span><div class="srch"><span class="ring"></span><span style="flex:1">What do you want to hear?</span><kbd>⌘K</kbd></div><span style="flex:1"></span><span class="av sm g1">J</span></div>
+<div class="body"><aside><div class="logo"><span class="lg"></span>Melora</div><div class="ni "><i></i><span>Home</span></div><div class="ni "><i></i><span>Search</span></div><div class="ni "><i></i><span>Downloads</span></div><div class="ni "><i></i><span>Library</span></div><div class="ni on"><i></i><span>Settings</span></div><div class="sep"></div><div class="sl">Administration</div><div class="ni "><i class="sq"></i><span>Users and access</span></div><div class="ni "><i class="sq"></i><span>Audit log</span></div></aside>
+<main><div class="pg" style="opacity:.4"><h1>Settings</h1></div></main></div>
+<div class="np"><span class="npb"></span><span class="npt"><b>Kashmir</b><s>Led Zeppelin</s></span><span class="npbar"><i></i></span></div>
+<div class="dimw"><div class="modal"><h3>Change password</h3><div class="field"><label>Current password</label><div class="inp">••••••••</div></div><div class="field"><label>New password</label><div class="inp">••••••••••••</div><span class="hint">At least 12 characters.</span></div><div class="field"><label>Confirm new password</label><div class="inp">••••••••••••</div></div><div class="note info">You will be signed out on your other devices.</div><div class="mbtn"><span class="btn sec dis">Cancel</span><span class="btn busy"><span class="spin"></span>Saving…</span></div></div></div>
+</div></div></div>
+<h0>Desktop - Audit log</h0>
+<div class="cell"><div class="cap"><b>D11</b> Administration › Audit log (Owner / Admin, read-only)</div><div class="box"><div class="win">
+<div class="top"><span class="dots"><b style="background:#FF5F57"></b><b style="background:#FEBC2E"></b><b style="background:#28C840"></b></span><span class="nb">‹</span><span class="nb" style="color:#4E5372">›</span><div class="srch"><span class="ring"></span><span style="flex:1">What do you want to hear?</span><kbd>⌘K</kbd></div><span style="flex:1"></span><span class="av sm g1">J</span></div>
+<div class="body"><aside><div class="logo"><span class="lg"></span>Melora</div><div class="ni "><i></i><span>Home</span></div><div class="ni "><i></i><span>Search</span></div><div class="ni "><i></i><span>Downloads</span></div><div class="ni "><i></i><span>Library</span></div><div class="ni "><i></i><span>Settings</span></div><div class="sep"></div><div class="sl">Administration</div><div class="ni "><i class="sq"></i><span>Users and access</span></div><div class="ni on"><i class="sq"></i><span>Audit log</span></div></aside>
+<main>
+<div class="pg"><div class="hdr"><h1>Audit log</h1><span class="badge"><i></i>Administration</span></div>
+<div class="chips"><span class="chip on">All</span><span class="chip">Invites</span><span class="chip">Accounts</span><span class="chip">Sign-ins</span><span class="chip">Last 7 days ▾</span></div>
+<div class="card"><div class="th ca"><span>When</span><span>Event</span><span>Actor</span><span>Target</span></div>
+<div class="tr ca"><span>Today, 10:42</span><b>joel disabled account luis</b><span>joel</span><span>luis</span></div>
+<div class="tr ca"><span>Today, 09:15</span><b>marta created a User invite</b><span>marta</span><span>invite</span></div>
+<div class="tr ca"><span>Yesterday, 21:03</span><b>joel reset password for marta</b><span>joel</span><span>marta</span></div>
+<div class="tr ca"><span>Nov 4, 18:30</span><b>ana accepted an invite</b><span>ana</span><span>invite</span></div>
+<div class="tr ca"><span>Nov 3, 12:00</span><b>Deleted user deleted their data</b><span>joel</span><span>user-7f3a (pseudonymized)</span></div></div>
+<div><span class="btn sec">Load more</span></div></div></main></div>
+<div class="np"><span class="npb"></span><span class="npt"><b>Kashmir</b><s>Led Zeppelin</s></span><span class="npbar"><i></i></span></div>
+
+</div></div></div>
+<h0>Web page served at https://&lt;domain&gt;/invite/&lt;code&gt; (no form, no JS)</h0>
+<div class="wcell"><div class="cap"><b>W1</b> Invite page - desktop browser</div><div class="brow" style="width:860px;height:540px"><div class="bar"><span class="dots"><b style="background:#FF5F57"></b><b style="background:#FEBC2E"></b><b style="background:#28C840"></b></span><div class="url">https://music.example.com/invite/K7Q2-9XMP</div></div><div class="web"><span class="lg" style="width:48px;height:48px;border-radius:14px;display:block"></span><h1>You have been invited to Melora</h1><div class="card2"><div class="kv"><div class="k"><s>Server</s><b>music.example.com</b></div><span class="pill">Copy</span></div><div class="kv"><div class="k"><s>Invite code</s><b>K7Q2-9XMP</b></div><span class="pill">Copy</span></div></div><ol class="steps"><li><i>1</i><span>Install the Melora app.</span></li><li><i>2</i><span>Add this server: <b style="color:#F3F4FA">music.example.com</b></span></li><li><i>3</i><span>Paste the code when the app asks for it.</span></li></ol></div></div></div>
+<div class="wcell"><div class="cap"><b>W2</b> Invite page - mobile browser (390)</div><div class="brow" style="width:390px;height:780px"><div class="bar"><div class="url">music.example.com/invite/K7Q2-9XMP</div></div><div class="web" style="padding:24px 18px"><span class="lg" style="width:48px;height:48px;border-radius:14px;display:block"></span><h1>You have been invited to Melora</h1><div class="card2"><div class="kv"><div class="k"><s>Server</s><b>music.example.com</b></div><span class="pill">Copy</span></div><div class="kv"><div class="k"><s>Invite code</s><b>K7Q2-9XMP</b></div><span class="pill">Copy</span></div></div><ol class="steps"><li><i>1</i><span>Install the Melora app.</span></li><li><i>2</i><span>Add this server: <b style="color:#F3F4FA">music.example.com</b></span></li><li><i>3</i><span>Paste the code when the app asks for it.</span></li></ol></div></div></div>
+<div class="wcell"><div class="cap"><b>W3</b> Expired or revoked</div><div class="brow" style="width:860px;height:540px"><div class="bar"><span class="dots"><b style="background:#FF5F57"></b><b style="background:#FEBC2E"></b><b style="background:#28C840"></b></span><div class="url">https://music.example.com/invite/K7Q2-9XMP</div></div><div class="web"><span class="lg" style="width:48px;height:48px;border-radius:14px;display:block"></span><h1>This invite has expired or was revoked</h1><p class="lead" style="max-width:420px">Ask the person who invited you to send a new one.</p></div></div></div>
+</div></body></html>
