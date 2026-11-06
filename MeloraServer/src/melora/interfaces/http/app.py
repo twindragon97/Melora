@@ -224,7 +224,10 @@ from melora.interfaces.http.routes.lastfm_callback import (
 )
 from melora.providers.lastfm_client import LastFmClient, build_lastfm_http_client
 from melora.platform.keyring import Keyring, lazy_keyring
+from melora.platform.config import security_journal_directory
+from melora.platform.security_journal.health import read_journal_health
 from melora.platform.security_journal.startup import run_periodic_flush
+from melora.platform.security_journal.writer import journal_path
 from melora.interfaces.http.routes.sessions import build_sessions_router
 from melora.interfaces.http.session_enforcement import assert_all_routes_require_session
 from melora.platform.config import (
@@ -1000,7 +1003,14 @@ def create_app(
     )
     app.include_router(build_admin_audit_router(audit_reader))
     app.include_router(build_admin_settings_router(audit_retention_setting))
-    app.include_router(build_admin_status_router(media_root or DEFAULT_MEDIA_ROOT))
+    app.include_router(
+        build_admin_status_router(
+            media_root or DEFAULT_MEDIA_ROOT,
+            read_journal_health=lambda: read_journal_health(
+                app_engine, journal_path(security_journal_directory()), keyring_provider()
+            ),
+        )
+    )
     async def load_download_track_metadata(track_ids):
         async with app_engine.connect() as connection:
             return await load_local_track_metadata(connection, track_ids)

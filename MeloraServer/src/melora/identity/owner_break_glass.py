@@ -111,7 +111,7 @@ from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import Row, text
 from sqlalchemy.exc import SQLAlchemyError
-from sqlalchemy.ext.asyncio import AsyncConnection, create_async_engine
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, create_async_engine
 from sqlalchemy.pool import NullPool
 
 from melora.audit.entry import (
@@ -129,8 +129,9 @@ from melora.identity.passwords import (
     validate_password_policy,
 )
 from melora.identity.permissions import Role
-from melora.platform.config import Settings, load_handshake_settings
+from melora.platform.config import Settings, load_handshake_settings, security_journal_directory
 from melora.platform.errors import WeakPasswordError
+from melora.platform.security_journal.writer import flush, journal_path, stage
 
 logger = logging.getLogger(__name__)
 
@@ -262,6 +263,19 @@ def _database_failure(exc: Exception, *, changed_nothing: bool) -> BreakGlassErr
     )
 
 
+async def _flush_journal_after_commit(engine: AsyncEngine) -> None:
+    """Anexa la linea al diario tras el commit; un fallo NO aborta el break-glass.
+
+    `credential_changed` es restrictiva (ADR-0039 §6, B1): la contraseña ya cambio y el Owner tiene que poder
+    entrar. La linea queda pendiente y la recoge el vaciado periodico de `api` (y la alarma de salud la
+    muestra). Solo la clase del error al log: el mensaje puede llevar rutas.
+    """
+    try:
+        await flush(engine, journal_path(security_journal_directory()))
+    except Exception as exc:  # noqa: BLE001 - ver docstring
+        logger.error("owner.break_glass.journal_flush_failed error=%s", type(exc).__name__)
+
+
 async def find_resettable_owner(
     settings: Settings, *, cooldown: timedelta = BREAK_GLASS_COOLDOWN
 ) -> OwnerAccount:
@@ -363,6 +377,11 @@ async def reset_owner_password(
                         change_summary=ChangeSummary.owner_break_glass(revoked_sessions),
                     ),
                 )
+                # Ultimo bloqueo de la transaccion (N5). Si falla, se deshace todo.
+                await stage(
+                    connection, "credential_changed", {"via": "break_glass"}, user_id=owner.id
+                )
+        await _flush_journal_after_commit(engine)
     except (SQLAlchemyError, OSError) as exc:
         raise _database_failure(exc, changed_nothing=True) from None
     finally:
