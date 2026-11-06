@@ -4699,6 +4699,17 @@ Tras M29 el owner elige **M23**. Inventario y preguntas en `docs/discovery/m23-m
 13. **Medir Last.fm antes de diseñar:** sí, con un script que ejecuta el owner, como en M22. Hecho:
     `docs/research/lastfm-official/mediciones-m23.md`.
 
+### D-330 · M24a: maquetas de escritorio aprobadas (2026-11-06, decidida)
+
+El owner aprueba `docs/design/m24a-desktop.html` (`b838ba8f`), con las 14 pantallas de escritorio y las 3 variantes de la
+página `/invite/<código>`. Desde ahora son la fuente 1:1 de escritorio. Entran también los elementos que el agente tuvo
+que inventar, porque el prototipo no los tiene:
+
+- la sección Administration en el sidebar;
+- tablas en lugar de listas;
+- el panel de detalle a la derecha;
+- los grupos Account, Security y Privacy en Settings.
+
 ### D-329 · M24a: maquetas móviles aprobadas, URL pública del servidor y página de invitación (2026-11-06, decidida)
 
 1. **Maquetas móviles aprobadas:** `docs/design/m24a-mobile.html` (`5e4d99dd`). Desde ahora son la fuente 1:1 de las pantallas nuevas en móvil.
