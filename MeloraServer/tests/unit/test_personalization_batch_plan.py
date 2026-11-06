@@ -133,3 +133,20 @@ def test_plan_batch_excluded_head_key_leaves_the_mix_and_the_next_takes_its_plac
 
     assert head not in plan[index].candidates
     assert len(plan[index].candidates) == len(base[index].candidates)
+
+
+def test_seeded_candidates_includes_selected_artists_and_excludes_the_rest() -> None:
+    from melora.personalization.batch_plan import seeded_candidates
+    from melora.personalization.profile import Profile, Seed
+
+    seeds = tuple(Seed(f"s{n}", f"S{n}", 100 - n, True) for n in range(5))
+    similar = {seed.artist_key: {f"{seed.artist_key}-sim{m}": 0.9 for m in range(6)} for seed in seeds}
+    profile = Profile(seeds=seeds, known_tracks=frozenset(), track_familiarity={})
+
+    candidates = seeded_candidates(profile, similar, {}, {"s3": 5}, held_radio_seed=None, previous_radio_seed=None)
+
+    artists = {key for kind, key in candidates if kind == "artist"}
+    assert artists == {"s0", "s1", "s2"}
+    assert ("artist", "s3") not in candidates and ("genre", "s0") not in candidates
+    radios = {key for kind, key in candidates if kind == "radio"}
+    assert radios == {"s3"}

@@ -32,7 +32,7 @@ from typing import Protocol
 
 from melora.lastfm.signal_store import LinkGuard
 from melora.personalization.because import BECAUSE_WINDOW_DAYS, candidate_artist_keys, choose_seed, select_albums
-from melora.personalization.batch_plan import DAILY, MixRef, PlannedMix, plan_batch, seed_of
+from melora.personalization.batch_plan import DAILY, MixRef, PlannedMix, plan_batch, seeded_candidates, seed_of
 from melora.personalization.candidate_memory import DurationState, MemoryHit, NoDuration
 from melora.personalization.candidate_resolver import CandidateOutcome, CandidateOutcomeKind, MixCandidate
 from melora.personalization.generation_snapshot_store import GenerationSnapshot
@@ -117,6 +117,8 @@ class TurnInputs:
     seeds: tuple[Seed, ...] = ()
     #: La demanda con la que se juega el turno: la guardada, o `filling` si una radio `on_demand` espera con `none`.
     demand: str = DEMAND_NONE
+    #: `(kind, seed_key)` que la selección aún considera (`seeded_candidates`).
+    seeded_candidates: frozenset[tuple[str, str]] = frozenset()
 
 
 async def load_snapshot(user_id: uuid.UUID, *, profile_store, snapshot_store) -> tuple[Profile, GenerationSnapshot]:
@@ -251,6 +253,10 @@ async def prepare_turn(
     return TurnInputs(
         snapshot, planned, keys, memory, catalog, durations, names, unnamed, decided, queue, profile.seeds,
         turn_demand or DEMAND_NONE,
+        seeded_candidates(
+            profile, snapshot.similar, snapshot.artist_tags, snapshot.radio_recent_plays,
+            held_radio_seed=snapshot.held_radio_seed, previous_radio_seed=snapshot.previous_radio_seed,
+        ),
     )
 
 
@@ -381,9 +387,11 @@ class GenerationTurnRunner:
         )
         if end.demand_after == DEMAND_NONE and end.keep_daily_slots:
             await self._publisher.remove_surplus_daily(guard, end.keep_daily_slots)
-            # Mismo criterio de confianza que los Daily: sólo si la tanda dejó algo publicable (m23c §4.1).
-            kept_seeds = [(mix.ref[0], seed[1]) for mix in planned if (seed := seed_of(mix.ref)) is not None]
-            await self._publisher.remove_departed_seeded(guard, kept_seeds)
+        if end.demand_after == DEMAND_NONE and inputs.seeds:
+            # D-325.2: un sembrado vencido sólo se borra si su semilla ya no es candidata (no si este turno no la
+            # planificó), y no depende de que haya Daily publicable. Sin semillas en el perfil el plan no es fiable.
+            kept_seeds = {(mix.ref[0], seed[1]) for mix in planned if (seed := seed_of(mix.ref)) is not None}
+            await self._publisher.remove_departed_seeded(guard, kept_seeds | inputs.seeded_candidates)
         if end.demand_after == DEMAND_NONE:
             for ref in radios_to_close(planned, tracks_by_mix, snapshot.progress, unread_graph_refs):
                 await self._publisher.close_unbuilt_radio(guard, ref)

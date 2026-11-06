@@ -8,9 +8,9 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from melora.personalization import generation_turn
-from melora.personalization.batch_plan import DAILY, PlannedMix
+from melora.personalization.batch_plan import DAILY, MixRef, PlannedMix, seeded_ref
 from melora.personalization.candidate_memory import Seconds
-from melora.personalization.profile import Profile
+from melora.personalization.profile import Profile, Seed
 from melora.personalization.candidate_resolver import CandidateOutcome
 from melora.personalization.candidate_resolver import CandidateOutcomeKind as Kind
 from melora.personalization.deep_cuts import TopTrack
@@ -51,7 +51,8 @@ class FakeProfile:
         return True
 
     async def load_profile(self, user_id):
-        return Profile(seeds=(), known_tracks=frozenset(), track_familiarity={})
+        # Con alguna semilla el plan es fiable y el borrado de sembrados vencidos corre (D-325.2).
+        return Profile(seeds=(Seed("a", "Artist a", 10, True),), known_tracks=frozenset(), track_familiarity={})
 
 
 class FakeSnapshot:
@@ -127,8 +128,9 @@ def build(
     claimed: bool = True,
     publish_result: PublishResult | None = None,
     signal_names: dict | None = None,
+    ref: MixRef = REF,
 ) -> tuple[GenerationTurnRunner, FakeState, FakePublisher, list]:
-    planned = (PlannedMix(REF, tuple(keys)),)
+    planned = (PlannedMix(ref, tuple(keys)),)
     monkeypatch.setattr(generation_turn, "plan_batch", lambda *args, **kwargs: planned)
     top_tracks = {}
     for artist, title_key in keys:
@@ -253,6 +255,18 @@ async def test_demand_none_at_the_end_removes_surplus_daily(monkeypatch: pytest.
     assert state.recorded[0][2]["demand_after"] == DEMAND_NONE
     assert ("remove_surplus_daily", (1,)) in publisher.calls
     assert ("remove_departed_seeded", ()) in publisher.calls
+
+
+async def test_departed_seeded_cleanup_does_not_need_a_publishable_daily(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Sólo hay un Artist mix publicable: no hay Daily que conservar, pero el sembrado que salió se limpia (R-sG3 b).
+    ref = seeded_ref("artist", "system", "a")
+    runner, state, publisher, _ = build(monkeypatch, keys=keys_of("a", 12), in_catalog=12, ref=ref)
+
+    await runner.run_once()
+
+    assert state.recorded[0][2]["demand_after"] == DEMAND_NONE
+    assert not any(call[0] == "remove_surplus_daily" for call in publisher.calls)
+    assert ("remove_departed_seeded", (("artist", "a"),)) in publisher.calls
 
 
 async def test_known_track_named_only_by_user_signals_is_resolved(monkeypatch: pytest.MonkeyPatch) -> None:

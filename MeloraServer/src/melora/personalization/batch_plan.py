@@ -198,6 +198,35 @@ def _select_radio_seeds(
     return chosen
 
 
+def seeded_candidates(
+    profile: Profile,
+    similar: SimilarGraph,
+    artist_tags: Mapping[str, Sequence[ArtistTag]],
+    radio_recent_plays: Mapping[str, int],
+    *,
+    held_radio_seed: str | None,
+    previous_radio_seed: str | None,
+) -> frozenset[tuple[str, str]]:
+    """`(kind, seed_key)` de los mixes `system` con semilla que la selección todavía considera (D-325.2).
+
+    Es más ancho que el plan del turno a propósito: un Genre que pierde el solape o no tiene material este turno
+    sigue siendo candidato, y un mix sembrado vencido sólo se borra cuando su semilla ya no lo es.
+    """
+    artist_seeds = select_artist_seeds(profile, similar)
+    candidates = {(MixKind.ARTIST.value, seed.artist_key) for seed in artist_seeds}
+    candidates |= {
+        (MixKind.GENRE.value, candidate.genre_key)
+        for candidate in select_genre_tags(profile, artist_tags)[:GENRE_MIX_MAX]
+    }
+    radio_seeds = _select_radio_seeds(
+        profile, similar, radio_recent_plays, RADIO_SUGGESTED_MAX,
+        excluded_keys={seed.artist_key for seed in artist_seeds},
+        held_key=held_radio_seed, previous_key=previous_radio_seed,
+    )
+    candidates |= {(MixKind.RADIO.value, seed.artist_key) for seed, _ in radio_seeds.values()}
+    return frozenset(candidates)
+
+
 def plan_batch(
     profile: Profile,
     similar: SimilarGraph,

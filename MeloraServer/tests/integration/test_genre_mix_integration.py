@@ -202,3 +202,57 @@ async def test_sin_pistas_conocidas_ni_cache_se_piden_las_etiquetas_de_los_candi
     # Ningún Genre se planifica (sin material), pero los tres candidatos dentro del tope piden su etiqueta.
     # No: país ni década, absorbidas por Jaccard (heavy metal, metal, post-hardcore) ni la cuarta (fuera del tope).
     assert {tag_key for tag_key, _ in wanted} == {"power metal", "hard rock", "metalcore"}, wanted
+
+
+async def _publish_three_genres(e: E, guard, runner) -> dict[str, dict]:  # noqa: F811
+    for _ in range(25):
+        genre = [m for m in await _mixes(e, guard) if m["kind"] == "genre"]
+        if len(genre) >= 3 and (await _state(e, guard))["demand"] == "none":
+            break
+        await e.x("UPDATE mix_generation_state SET not_before = now() - interval '1 minute' WHERE user_id = :u", u=guard.user_id)
+        assert await runner.run_once() is True
+    return {m["title"]: m for m in await _mixes(e, guard) if m["kind"] == "genre"}
+
+
+async def _expire_and_regenerate(e: E, guard, runner, mix_id) -> None:  # noqa: F811
+    await e.x("UPDATE mix SET next_due_at = now() - interval '1 minute' WHERE id = :i", i=mix_id)
+    await e.x(
+        "UPDATE mix_generation_state SET demand = 'regeneration', cycle_turns = 0, "
+        "not_before = now() - interval '1 minute' WHERE user_id = :u",
+        u=guard.user_id,
+    )
+    for _ in range(30):
+        assert await runner.run_once() is True
+        if (await _state(e, guard))["demand"] == "none":
+            return
+        await e.x("UPDATE mix_generation_state SET not_before = now() - interval '1 minute' WHERE user_id = :u", u=guard.user_id)
+    raise AssertionError(f"la regeneración no se agotó: {await _state(e, guard)}")
+
+
+async def test_un_genre_vencido_cuya_etiqueta_sigue_siendo_candidata_pero_no_tiene_material_no_se_borra(e: E) -> None:  # noqa: F811
+    guard = await _seed_user(e, seeds_count=6, similars_per_seed=0)
+    await _seed_genres(e, guard)
+    runner = _runner(e, _Provider())
+    genres = await _publish_three_genres(e, guard, runner)
+    metalcore = genres["Metalcore Mix"]
+    # Este turno metalcore no tiene material (sin caché de pistas ni conocidas): no se planifica, pero sigue siendo candidato.
+    await e.x("DELETE FROM lastfm_tag_cache WHERE tag_key = 'metalcore'")
+
+    await _expire_and_regenerate(e, guard, runner, metalcore["id"])
+
+    still = await e.q("SELECT id FROM mix WHERE id = :i", i=metalcore["id"])
+    assert still, "D-325.2: un Genre vencido cuya etiqueta sigue siendo candidata se conserva (se reintenta después)"
+
+
+async def test_un_genre_vencido_cuya_etiqueta_ya_no_es_candidata_se_borra(e: E) -> None:  # noqa: F811
+    guard = await _seed_user(e, seeds_count=6, similars_per_seed=0)
+    await _seed_genres(e, guard)
+    runner = _runner(e, _Provider())
+    genres = await _publish_three_genres(e, guard, runner)
+    metalcore = genres["Metalcore Mix"]
+    await e.x("DELETE FROM lastfm_artist_tag WHERE tag_key IN ('metalcore', 'post-hardcore')")
+
+    await _expire_and_regenerate(e, guard, runner, metalcore["id"])
+
+    assert await e.q("SELECT id FROM mix WHERE id = :i", i=metalcore["id"]) == []
+    assert await e.q("SELECT id FROM mix WHERE id = :i", i=genres["Power Metal Mix"]["id"])

@@ -220,3 +220,24 @@ async def test_las_escuchas_de_otro_usuario_no_cuentan_para_la_radio(e: E) -> No
     await _run_until_settled(e, runner, guard)
     (radio,) = await _system_radios(e, guard)
     assert radio["seed_key"] == e.key("Seed3")
+
+
+async def test_un_artist_mix_vencido_cuya_semilla_salio_de_la_seleccion_se_borra(e: E) -> None:  # noqa: F811
+    guard = await _seed(e)
+    runner = _runner(e, _Provider())
+    await _run_until_settled(e, runner, guard)
+    artist = {m["seed_key"]: m for m in await _mixes(e, guard) if m["kind"] == "artist"}
+    assert e.key("Seed2") in artist
+    # Seed3 pasa a pesar más que Seed2: Seed2 sale del tope de 3 y su mix vence.
+    await e.x(
+        "UPDATE personalization_signal SET playcount = 5000 "
+        "WHERE user_id = :u AND kind = 'top_artist' AND artist_key = :k",
+        u=guard.user_id,
+        k=e.key("Seed3"),
+    )
+    await e.x("UPDATE mix SET next_due_at = now() - interval '1 minute' WHERE id = :i", i=artist[e.key("Seed2")]["id"])
+
+    await _regenerate(e, runner, guard)
+
+    assert await e.q("SELECT id FROM mix WHERE id = :i", i=artist[e.key("Seed2")]["id"]) == []
+    assert await e.q("SELECT id FROM mix WHERE id = :i", i=artist[e.key("Seed0")]["id"])
