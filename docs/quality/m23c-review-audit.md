@@ -150,3 +150,25 @@ Aislamiento multiusuario: **PASS** en las dos revisiones y en la auditoría.
 | R-sR4 | info | `RADIO_ON_DEMAND_FRESH_FOR` está muerto en `radio_on_demand.py` y duplicado en `radio_request.py` | **Arreglar**, junto a R-sR1 |
 | R-sR5 | info | `_HAS_FILLING_RADIO` (R-sG4) no tiene prueba de integración | **Arreglar**: prueba con el rol worker |
 | R-sR6 | info | Cuarta copia de la derivación CRC32 → int4 | Mejoras §47 |
+
+Cierre: R-sR1 y R-sR4 en `6ed7c805` (migración 0054, unitarias red-first), integración de la reapertura y de la 0054 en `b0682643` (22/0, rojo visto quitando el UPDATE); R-sR5 en `0b6b7d35` (16/0, rojo visto quitando el filtro de `origin`).
+
+### Revisión del arreglo R-sR1 (`3b92d017..6ed7c805`): PASS, 2026-11-06
+
+Ni bucle ni radio colgada: si no ha vencido, se llena por append como una nueva; si ha vencido, se regenera; y en los dos casos se cierra a los 4 turnos si no hay material. Re-pedir sigue sin contar para el tope y sin desalojar, y la respuesta lleva ya `is_filling: true`.
+
+| # | Sev. | Hallazgo | Decisión |
+|---|---|---|---|
+| R-sF1 | baja | Carrera: el worker cierra con una foto anterior a la reapertura y la radio vuelve a «Not enough music» sin reintento real (el grafo ya era conocido, el resultado sería el mismo) | Mejoras §47 |
+| R-sF2 | baja | La reapertura marca `regeneration` aunque se llene por append, y ese turno también regenera los mixes periódicos vencidos (ya pasaba antes) | Mejoras §47 |
+| R-sF3 | baja | La reapertura no mueve `next_due_at`: si vence a mitad del llenado, pasa de append a regenerar | Mejoras §47 |
+| R-sF4 | info | Comentarios de `radio_request.py:74` y del docstring de `radio_is_stale` («regla única») no cuentan el caso de la reapertura; orden de imports en `tests/unit/test_radio_request.py` | Mejoras §47 |
+
+### Auditoría del arreglo R-sR1 (`3b92d017..6ed7c805`): PASS, 2026-11-06
+
+El permiso es el justo: solo `UPDATE (is_filling)`, con el downgrade simétrico. El aislamiento por usuario está confirmado (`_LOCK_EXISTING` y el UPDATE filtran los dos por `user_id`). Re-pedir sigue sin contar para el tope, y la guarda de `test_catalog_schema.py` no se debilita.
+
+| # | Sev. | Hallazgo | Decisión |
+|---|---|---|---|
+| A-sF1 | baja | No hay tope de reaperturas. Lo acotan la cadencia del worker, los 4 turnos y el rate limit de 10/min | Mejoras §47 |
+| A-sF2 | info | `mix` no tiene RLS: el aislamiento depende del filtro por `user_id` en SQL, como desde antes de 0054 | Anotado |
