@@ -1806,3 +1806,7 @@ Hallados en la revisión de M23b (`docs/quality/m23b-review-audit.md`) y dejados
 8. **Reintentos de radios cerradas sin material, sin tope diario** (A-sR1 de M23c): solo afecta a la disponibilidad y está
    acotado a 10/min. Si hiciera falta, contarlos en el tope o exigir un plazo mínimo desde `generated_at`.
 9. **`RuntimeError("no converge")` en `radio_request.py`** (A-sR5) daría 500. Con el advisory lock 14 casi no se alcanza.
+10. **El worker recalcula «regeneración pedida»** (R-sR2 de M23c) con el estado de ahora y no con el del momento de la petición.
+    Una radio que se cierra vacía después de un segundo toque gasta turnos de más. Arreglo: persistir la decisión de la API.
+11. **Cierre un turno tarde tras regenerar** (R-sR3): `done_radios_to_close` usa el `full` del snapshot anterior.
+12. **Derivación CRC32 → int4 del advisory lock repetida cuatro veces** (R-sR6): unificarla en `data/advisory_lock.py`.

@@ -138,3 +138,14 @@ Aislamiento multiusuario: **PASS** en las dos revisiones y en la auditoría.
 | A-sR3 | info | Las entradas `personalization.radio_on_demand.created` sobreviven a la purga de Last.fm durante 180 días. El Owner ve cuántas radios creó cada usuario y cuándo, pero no la semilla | **Aceptado**, mismo patrón que D-257 |
 | A-sR4 | info | El orden de comprobaciones no filtra nada nuevo | — |
 | A-sR5 | info | `RuntimeError("no converge")` acabaría en 500; con la clave 14 ya casi no se alcanza | A mejoras §47 |
+
+### Re-revisión de las correcciones del servidor (`ce33e69a..b9a5d911`): PASS, 2026-11-06
+
+| # | Sev. | Hallazgo | Decisión |
+|---|---|---|---|
+| R-sR1 | media | Falta la segunda mitad de R-sA1. Al volver a pedir una radio cerrada sin material, la API responde 202 pero no marca `is_filling`. Consecuencias: no se pide su grafo, no entra en `_PARTIAL_RADIO_SQL` y el cliente sigue mostrando «Not enough music» | **Arreglar** tras la batería: migración 0054 con `GRANT UPDATE (is_filling) ON mix TO api`, y la API marca `is_filling = true` en esa rama |
+| R-sR2 | baja | El worker recalcula la decisión de la API con el estado de ahora. Si la radio se cierra vacía después de un segundo toque, cuenta como pedida y gasta turnos de más (sin bucle) | Mejoras §47 |
+| R-sR3 | baja | Una regeneración que publica 5-49 pistas se cierra un turno más tarde | Mejoras §47 |
+| R-sR4 | info | `RADIO_ON_DEMAND_FRESH_FOR` está muerto en `radio_on_demand.py` y duplicado en `radio_request.py` | **Arreglar**, junto a R-sR1 |
+| R-sR5 | info | `_HAS_FILLING_RADIO` (R-sG4) no tiene prueba de integración | **Arreglar**: prueba con el rol worker |
+| R-sR6 | info | Cuarta copia de la derivación CRC32 → int4 | Mejoras §47 |
