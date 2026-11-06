@@ -56,4 +56,14 @@ ventana explotable.
 | N4 | baja | `preview` no revalida al emisor como hace A4 | Que lo revalide y devuelva `valid:false` |
 | N5 | baja | El canje del reset no exige que el emisor conserve `users.manage`, y falta el orden de bloqueo del contador del diario | Exigirlo. Bloquear `app_user` primero y el contador el último, con Argon2 fuera |
 
-La enmienda a ADR-0004 refuerza. Las de ADR-0006 son neutras, salvo B3 y B4. La de ADR-0011 §6 debilita y está aceptada.
+La enmienda a ADR-0004 refuerza.
+
+## M24a-1a · Auditoría de código (`351e8ed8..ab2d6d89`): PASS, 2026-11-06
+
+| # | Sev. | Hallazgo | Decisión |
+|---|---|---|---|
+| M1 | media | El break-glass lanza `JournalFormatError` sin capturar si el Owner aún no tiene digest. Pasa cuando 0055 se aplicó pero el arranque se detuvo antes del relleno, por ejemplo por un llavero ausente. Es justo el caso en que hace falta el break-glass | **Arreglar:** el break-glass carga el llavero verificado y rellena el digest del Owner (`NULL→valor`) antes de `stage`. Sin llavero, el error debe ser claro. Prueba con el Owner sin digest |
+| B1 | baja | El límite de intentos de `/me/password` es un contador propio de 5/min, distinto del de login y reauth, y en memoria. Los fallos sólo van al log | **Aceptado.** Se corrige el texto de ADR §5. Auditar los fallos queda para mejoras |
+| B2 | baja | `flush` se fía de la generación de la última línea del fichero. Una línea falsa haría marcar como anexadas filas que no se escribieron | **Arreglar:** en `flush`, comparar el `instance_id` de la cola con el del espejo y rechazar si su generación supera la del espejo |
+| B3 | baja | 0056 concede de más: `INSERT` en `security_journal_state`, y `UPDATE` del contador sin impedir que baje | **Arreglar en 0056**, que aún no se ha aplicado a `melora`: quitar el `INSERT` y añadir que el contador sólo pueda subir |
+| B4 | baja | El checkpoint no guarda la versión de la clave de su MAC | **Arreglar ya**, antes de que el formato se congele: `key_version` dentro de lo firmado | Las de ADR-0006 son neutras, salvo B3 y B4. La de ADR-0011 §6 debilita y está aceptada.
