@@ -117,9 +117,13 @@ def _preflight_failure(journal_file: Path, keyring: Keyring) -> JournalUnavailab
         keyring.derive(KeyPurpose.TOMBSTONE)
     except Exception as error:  # noqa: BLE001 - se informa el tipo, nunca el mensaje (puede rozar claves)
         return JournalUnavailable(f"k_tombstone no disponible ({type(error).__name__})")
+    # L4: la sonda de salud tambien pasa por aqui, asi que no se crea el fichero. Si existe, se abre para
+    # anexar; si no, basta con que el directorio sea escribible (el primer `flush` lo creara).
     try:
-        descriptor = os.open(journal_file, os.O_WRONLY | os.O_APPEND | os.O_CREAT | _O_BINARY, 0o600)
-        os.close(descriptor)
+        if journal_file.exists():
+            os.close(os.open(journal_file, os.O_WRONLY | os.O_APPEND | _O_BINARY))
+        elif not os.access(journal_file.parent, os.W_OK | os.X_OK):
+            return JournalUnavailable("diario no escribible (directorio sin permiso)")
     except OSError as error:
         return JournalUnavailable(f"diario no escribible ({type(error).__name__})")
     return None
@@ -175,7 +179,29 @@ async def stage(
         prev=GENESIS_PREV,
     )
     state = (await connection.execute(_LOCK_STATE_SQL)).one()
-    generation = int(state.journal_generation) + 1
+    generation = int(state.journal_generation)
+    if generation == 0 and kind != SUBJECTLESS_KIND:
+        # H4: un escritor que llega antes que `api` (break-glass con 0056 recien aplicada) no puede
+        # quedarse con la generacion 1; `initialize_journal` veria `!= 0` y el diario no tendria arranque.
+        generation = await _insert_entry(
+            connection, generation, SUBJECTLESS_KIND, None, None, None, {}, at
+        )
+    return await _insert_entry(
+        connection, generation, kind, subject_digest, digest_key_version, tombstone_id, payload, at
+    )
+
+
+async def _insert_entry(
+    connection: AsyncConnection,
+    previous_generation: int,
+    kind: str,
+    subject_digest: bytes | None,
+    digest_key_version: int | None,
+    tombstone_id: UUID | None,
+    payload: Mapping[str, Any],
+    at: datetime,
+) -> int:
+    generation = previous_generation + 1
     await connection.execute(_BUMP_GENERATION_SQL, {"generation": generation})
     await connection.execute(
         _INSERT_ENTRY_SQL,
@@ -353,6 +379,19 @@ def _require_row_is_file_tail(row: Any, tail: _FileTail, instance_id: object) ->
         raise JournalCorrupt("la ultima linea del diario no coincide con la fila pendiente; no se marca nada")
 
 
+def _write_fully(descriptor: int, data: bytes) -> None:
+    """L1: `os.write` puede escribir menos de lo pedido; se repite hasta completar la linea.
+
+    Si una escritura no avanza (0 bytes) se lanza `OSError` ANTES de que el llamante marque `journaled_at`.
+    """
+    view = memoryview(data)
+    while view:
+        written = os.write(descriptor, view)
+        if written <= 0:
+            raise OSError("escritura del diario sin progreso")
+        view = view[written:]
+
+
 async def _append_pending(engine: AsyncEngine, descriptor: int) -> int:
     tail = _read_tail(descriptor)
     appended = 0
@@ -373,7 +412,7 @@ async def _append_pending(engine: AsyncEngine, descriptor: int) -> int:
             if row.generation != last_generation + 1:
                 break
             line, line_hash = _build_pending_line(row, instance_id, previous_hash)
-            os.write(descriptor, (line + "\n").encode("utf-8"))
+            _write_fully(descriptor, (line + "\n").encode("utf-8"))
             os.fsync(descriptor)
             await connection.execute(_MARK_JOURNALED_SQL, {"generation": row.generation})
             await connection.commit()

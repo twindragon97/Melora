@@ -10,7 +10,8 @@ aquí sólo se traduce HTTP.
 - `400 auth.password_policy` no calcula Argon2: la política va primero.
 - Límite por cuenta, 5/min, con el mismo limitador por clave que `/auth/reauth` (el login no
   tiene un tope duro por cuenta, sólo un retardo progresivo) y, además, 5/min por IP en
-  `app.py`. Se aplica antes de verificar nada: cada intento cuesta un Argon2id.
+  `app.py`. Se aplica antes de verificar nada. El contador cuenta TODOS los intentos, tambien los
+  `400 auth.password_policy` (que no calculan Argon2); es una decision aceptada, no un descuido.
 - `Cache-Control: no-store`: el cuerpo lleva dos credenciales.
 - Nunca se registra una contraseña, su longitud ni un hash.
 """

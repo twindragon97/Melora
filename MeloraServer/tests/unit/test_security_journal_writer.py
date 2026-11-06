@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
@@ -53,10 +54,15 @@ class FakeResult:
 class FakeDatabase:
     """Las dos tablas del diario y `app_user`, en memoria."""
 
-    def __init__(self) -> None:
+    def __init__(self, *, initialized: bool = True) -> None:
         self.generation = 0
         self.entries: dict[int, dict] = {}
         self.statements: list[str] = []
+        if initialized:
+            # H4: `stage` ya no deja un contador a 0 sin `journal_initialized`; la mayoria de pruebas
+            # parten del estado que deja `api` al arrancar (generacion 1).
+            asyncio.run(stage(FakeConnection(self), "journal_initialized", {}, None, now=AT))
+            self.statements.clear()
 
     def engine(self) -> FakeEngine:
         return FakeEngine(self)
@@ -150,7 +156,7 @@ def test_stage_bloquea_el_estado_el_ultimo_y_lee_el_digest_de_app_user() -> None
     database = FakeDatabase()
     generation = _stage(database)
 
-    assert generation == 1
+    assert generation == 2
     kinds = [
         "app_user" if "app_user" in sql else "state" if "security_journal_state" in sql else "entry"
         for sql in database.statements
@@ -158,14 +164,45 @@ def test_stage_bloquea_el_estado_el_ultimo_y_lee_el_digest_de_app_user() -> None
     # El digest se lee antes; despues del bloqueo del estado solo hay el contador y el espejo.
     assert kinds == ["app_user", "state", "state", "entry"]
     assert "FOR UPDATE" in database.statements[1]
-    entry = database.entries[1]
+    entry = database.entries[2]
     assert entry["subject_digest"] == DIGEST and entry["digest_key_version"] == 1
 
 
 def test_stage_incrementa_la_generacion_de_uno_en_uno() -> None:
     database = FakeDatabase()
-    assert [_stage(database), _stage(database)] == [1, 2]
-    assert database.generation == 2
+    assert [_stage(database), _stage(database)] == [2, 3]
+    assert database.generation == 3
+
+
+def test_stage_con_contador_a_cero_escribe_journal_initialized_antes_del_evento() -> None:
+    database = FakeDatabase(initialized=False)
+
+    generation = _stage(database, "credential_changed")
+
+    assert generation == 2 and database.generation == 2
+    assert sorted(database.entries) == [1, 2]
+    assert database.entries[1]["kind"] == "journal_initialized"
+    assert database.entries[1]["subject_digest"] is None
+    assert database.entries[2]["kind"] == "credential_changed"
+    # Un solo bloqueo del contador: todo en la misma transaccion.
+    assert sum("FOR UPDATE" in sql for sql in database.statements) == 1
+
+
+def test_stage_con_contador_mayor_que_cero_deja_una_sola_fila() -> None:
+    database = FakeDatabase()  # generacion 1 ya sembrada
+
+    _stage(database, "credential_changed")
+
+    assert sorted(database.entries) == [1, 2]
+    assert [database.entries[g]["kind"] for g in (1, 2)] == ["journal_initialized", "credential_changed"]
+
+
+def test_stage_de_journal_initialized_con_contador_a_cero_no_se_duplica() -> None:
+    database = FakeDatabase(initialized=False)
+
+    generation = asyncio.run(stage(FakeConnection(database), "journal_initialized", {}, None, now=AT))
+    assert generation == 1
+    assert sorted(database.entries) == [1]
 
 
 def test_user_deleted_lee_el_digest_del_tombstone_y_exige_tombstone_id() -> None:
@@ -196,9 +233,9 @@ def test_flush_escribe_en_orden_y_la_cadena_es_valida(tmp_path: Path) -> None:
 
     appended = asyncio.run(flush(database.engine(), journal_file))
 
-    assert appended == 3
+    assert appended == 4
     last_generation, _ = validate_chain(_lines(journal_file))
-    assert last_generation == 3
+    assert last_generation == 4
     assert all(entry["journaled_at"] is not None for entry in database.entries.values())
 
 
@@ -212,19 +249,15 @@ def test_flush_se_detiene_en_el_hueco_y_reanuda_despues(tmp_path: Path) -> None:
 
     assert asyncio.run(flush(database.engine(), journal_file)) == 1
     assert validate_chain(_lines(journal_file))[0] == 1
-    assert database.entries[3]["journaled_at"] is None
+    assert database.entries[4]["journaled_at"] is None
 
     database.entries[2] = pending_two  # el commit llega
-    assert asyncio.run(flush(database.engine(), journal_file)) == 2
-    assert validate_chain(_lines(journal_file))[0] == 3
+    assert asyncio.run(flush(database.engine(), journal_file)) == 3
+    assert validate_chain(_lines(journal_file))[0] == 4
 
 
 def test_flush_no_duplica_si_el_marcado_se_interrumpio(tmp_path: Path) -> None:
-    database = FakeDatabase()
-    _stage(database)
-    _stage(database)
-    journal_file = tmp_path / "journal.jsonl"
-    asyncio.run(flush(database.engine(), journal_file))
+    database, journal_file = _flushed_two(tmp_path)
     database.entries[2]["journaled_at"] = None  # el fichero lo tiene; el marcado se perdio
 
     assert asyncio.run(flush(database.engine(), journal_file)) == 0
@@ -233,8 +266,7 @@ def test_flush_no_duplica_si_el_marcado_se_interrumpio(tmp_path: Path) -> None:
 
 
 def _flushed_two(tmp_path: Path) -> tuple[FakeDatabase, Path]:
-    database = FakeDatabase()
-    _stage(database)
+    database = FakeDatabase()  # generacion 1 (journal_initialized) + una pista: dos filas
     _stage(database)
     journal_file = tmp_path / "journal.jsonl"
     asyncio.run(flush(database.engine(), journal_file))
@@ -287,7 +319,7 @@ def test_la_primera_linea_encadena_con_genesis(tmp_path: Path) -> None:
 
 def test_flush_sin_pendientes_no_toca_el_fichero(tmp_path: Path) -> None:
     journal_file = tmp_path / "journal.jsonl"
-    assert asyncio.run(flush(FakeDatabase().engine(), journal_file)) == 0
+    assert asyncio.run(flush(FakeDatabase(initialized=False).engine(), journal_file)) == 0
     assert journal_file.read_bytes() == b""
 
 
@@ -324,6 +356,47 @@ def test_preflight_restrictiva_devuelve_el_fallo_sin_lanzar(tmp_path: Path) -> N
 def test_preflight_expansiva_y_borrado_lanzan(tmp_path: Path, klass: KindClass) -> None:
     with pytest.raises(JournalUnavailable):
         preflight(klass, journal_file=_unwritable(tmp_path), keyring=_keyring())
+
+
+def test_preflight_no_crea_el_fichero(tmp_path: Path) -> None:
+    journal_file = tmp_path / "journal.jsonl"
+
+    assert preflight(KindClass.EXPANSIVE, journal_file=journal_file, keyring=_keyring()) is None
+    assert not journal_file.exists()
+
+
+def test_preflight_con_fichero_existente_lo_deja_intacto(tmp_path: Path) -> None:
+    journal_file = tmp_path / "journal.jsonl"
+    journal_file.write_bytes(b"x\n")
+
+    assert preflight(KindClass.EXPANSIVE, journal_file=journal_file, keyring=_keyring()) is None
+    assert journal_file.read_bytes() == b"x\n"
+
+
+def test_escritura_parcial_termina_la_linea(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    real_write = os.write
+
+    def short_write(descriptor: int, data: bytes) -> int:
+        return real_write(descriptor, bytes(data)[:7])  # nunca escribe mas de 7 bytes
+
+    monkeypatch.setattr(os, "write", short_write)
+    database = FakeDatabase()
+    _stage(database)
+    journal_file = tmp_path / "journal.jsonl"
+
+    assert asyncio.run(flush(database.engine(), journal_file)) == 2
+    monkeypatch.undo()
+    assert validate_chain(_lines(journal_file))[0] == 2
+
+
+def test_escritura_sin_progreso_lanza_sin_marcar(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(os, "write", lambda descriptor, data: 0)
+    database = FakeDatabase()
+    journal_file = tmp_path / "journal.jsonl"
+
+    with pytest.raises(OSError):
+        asyncio.run(flush(database.engine(), journal_file))
+    assert database.entries[1]["journaled_at"] is None
 
 
 def test_preflight_sin_k_tombstone_falla_segun_la_clase(tmp_path: Path) -> None:
