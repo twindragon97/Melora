@@ -224,20 +224,22 @@ void main() {
         expect(find.text(AppStrings.changePasswordSave), findsOneWidget);
       });
 
-      testWidgets('política (400): el mensaje del servidor bajo la nueva', (
-        WidgetTester tester,
-      ) async {
-        final _Adapter adapter = _Adapter(
-          400,
-          _problem(400, 'auth.password_policy', _policyMessage),
-        );
-        await _pump(tester, shell, adapter);
-        await _fill(tester, next: 'short', confirm: 'short');
-        await _save(tester);
+      testWidgets(
+        'política (400): texto propio en inglés, no el del servidor',
+        (WidgetTester tester) async {
+          final _Adapter adapter = _Adapter(
+            400,
+            _problem(400, 'auth.password_policy', _policyMessage),
+          );
+          await _pump(tester, shell, adapter);
+          await _fill(tester, next: 'short', confirm: 'short');
+          await _save(tester);
 
-        expect(find.text(_policyMessage), findsOneWidget);
-        expect(find.text(AppStrings.changePasswordHint), findsNothing);
-      });
+          expect(find.text(AppStrings.changePasswordPolicy), findsOneWidget);
+          expect(find.text(_policyMessage), findsNothing);
+          expect(find.text(AppStrings.changePasswordHint), findsNothing);
+        },
+      );
 
       testWidgets('429: mensaje de espera, formulario abierto', (
         WidgetTester tester,

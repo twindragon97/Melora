@@ -172,10 +172,10 @@ class _ChangePasswordFormState extends ConsumerState<ChangePasswordForm> {
       switch (result) {
         case ChangePasswordWrongCurrent():
           _currentError = AppStrings.changePasswordWrongCurrent;
-        case ChangePasswordPolicyViolation(:final String message):
-          _newError = message.isEmpty
-              ? AppStrings.changePasswordPolicyFallback
-              : message;
+        case ChangePasswordPolicyViolation():
+          // El `detail` del servidor viene en español y no trae una causa
+          // estable, así que no se muestra: texto propio y genérico.
+          _newError = AppStrings.changePasswordPolicy;
         case ChangePasswordRateLimited():
           _generalError = AppStrings.changePasswordRateLimited;
         default:

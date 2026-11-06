@@ -557,8 +557,7 @@ abstract final class AppStrings {
       'This mix was refreshed. Review it and save again';
   static const String mixSaveUnconfirmed =
       "Couldn't confirm the save. Check your Library";
-  static const String mixSaveLimitReached =
-      "You've reached the playlist limit";
+  static const String mixSaveLimitReached = "You've reached the playlist limit";
 
   // ---------------------------------------------------------------------
   // 9. Library (hub).
@@ -1091,8 +1090,8 @@ abstract final class AppStrings {
   static const String changePasswordCurrentRequired =
       'Enter your current password.';
   static const String changePasswordWrongCurrent = 'Wrong password.';
-  static const String changePasswordPolicyFallback =
-      'That password is not allowed.';
+  static const String changePasswordPolicy =
+      "Use 10–256 characters. Avoid common passwords and the server's name.";
   static const String changePasswordRateLimited =
       'Too many attempts. Wait a moment and try again.';
   static const String changePasswordFailed =
