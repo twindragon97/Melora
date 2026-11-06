@@ -26,7 +26,7 @@ import json
 import os
 import sys
 import time
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import StrEnum
@@ -50,11 +50,17 @@ from melora.platform.security_journal.format import (
 JOURNAL_FILE_NAME = "journal.jsonl"
 _TAIL_WINDOW_BYTES = 64 * 1024
 _WINDOWS_LOCK_OFFSET = 1 << 40
-_WINDOWS_LOCK_POLL_SECONDS = 0.05
+_LOCK_POLL_SECONDS = 0.05
+#: L5: espera maxima del `flock` del diario.
+LOCK_TIMEOUT_SECONDS = 10.0
 
 
 class JournalUnavailable(Exception):
     """El diario no se puede escribir o falta `k_tombstone`. La capa HTTP lo traduce a 503."""
+
+
+class JournalLockTimeout(JournalUnavailable):
+    """L5: otro proceso retiene el bloqueo del diario mas de `LOCK_TIMEOUT_SECONDS`."""
 
 
 class JournalCorrupt(Exception):
@@ -239,27 +245,43 @@ async def _read_subject(
 
 
 class _ExclusiveFileLock:
-    """Bloqueo exclusivo de un fichero abierto. `acquire` bloquea: llamarlo con `asyncio.to_thread`."""
+    """Bloqueo exclusivo de un fichero abierto. `acquire` espera: llamarlo con `asyncio.to_thread`.
+
+    L5: la espera tiene limite (sondeo con `LOCK_NB`), asi que un hilo de `to_thread` nunca queda huerfano
+    aunque la peticion se cancele y se cierre el descriptor: termina solo, como mucho al agotar el limite.
+    """
 
     def __init__(self, descriptor: int) -> None:
         self._descriptor = descriptor
 
-    def acquire(self) -> None:
+    def acquire(self, timeout_seconds: float | None = None) -> None:
+        """Toma el bloqueo o lanza `JournalLockTimeout` al agotar `timeout_seconds` (por defecto la constante)."""
+        limit = LOCK_TIMEOUT_SECONDS if timeout_seconds is None else timeout_seconds
+        deadline = time.monotonic() + limit
+        while not self._try_acquire():
+            if time.monotonic() >= deadline:
+                raise JournalLockTimeout("no se obtuvo el bloqueo del diario de seguridad a tiempo")
+            time.sleep(_LOCK_POLL_SECONDS)
+
+    def _try_acquire(self) -> bool:
         if sys.platform == "win32":
             import msvcrt
 
             os.lseek(self._descriptor, _WINDOWS_LOCK_OFFSET, os.SEEK_SET)
-            while True:
-                try:
-                    msvcrt.locking(self._descriptor, msvcrt.LK_NBLCK, 1)
-                    break
-                except OSError:
-                    time.sleep(_WINDOWS_LOCK_POLL_SECONDS)
-            os.lseek(self._descriptor, 0, os.SEEK_SET)
-        else:
-            import fcntl
+            try:
+                msvcrt.locking(self._descriptor, msvcrt.LK_NBLCK, 1)
+            except OSError:
+                return False
+            finally:
+                os.lseek(self._descriptor, 0, os.SEEK_SET)
+            return True
+        import fcntl
 
-            fcntl.flock(self._descriptor, fcntl.LOCK_EX)
+        try:
+            fcntl.flock(self._descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return False
+        return True
 
     def release(self) -> None:
         if sys.platform == "win32":
@@ -282,10 +304,19 @@ class _FileTail:
 
 
 def read_journal_tail(journal_file: Path) -> _FileTail:
-    """Ultima linea del fichero, solo lectura (S4 del arranque y checkpoint). Lanza `OSError` o `JournalCorrupt`."""
+    """Ultima linea del fichero (S4 del arranque). Lanza `OSError`, `JournalCorrupt` o `JournalLockTimeout`.
+
+    H2: se lee bajo el mismo bloqueo exclusivo que usa `flush`, para no ver una linea a medias de otro proceso.
+    Bloquea hasta `LOCK_TIMEOUT_SECONDS`: desde asyncio, llamarlo con `asyncio.to_thread`.
+    """
     descriptor = os.open(journal_file, os.O_RDONLY | _O_BINARY)
     try:
-        return _read_tail(descriptor)
+        lock = _ExclusiveFileLock(descriptor)
+        lock.acquire()
+        try:
+            return _read_tail(descriptor)
+        finally:
+            lock.release()
     finally:
         os.close(descriptor)
 
@@ -325,17 +356,24 @@ _MARK_JOURNALED_SQL = text(
 )
 
 
-async def flush(engine: AsyncEngine, journal_file: Path) -> int:
+async def flush(
+    engine: AsyncEngine, journal_file: Path, on_appended: Callable[[_FileTail], None] | None = None
+) -> int:
     """B2: con el `flock` puesto, anexa TODAS las pendientes en orden y devuelve cuantas anexo.
 
     Se detiene en el primer hueco (una transaccion aun sin confirmar tiene su `generation` por debajo).
+    H2: si anexo algo, llama a `on_appended` con la cola leida SIN soltar el bloqueo, para que el checkpoint
+    se escriba en el mismo orden que el fichero. Lo que lance `on_appended` se propaga: lo gestiona el llamante.
     """
     descriptor = os.open(journal_file, os.O_RDWR | os.O_APPEND | os.O_CREAT | _O_BINARY, 0o600)
     lock = _ExclusiveFileLock(descriptor)
     try:
         await asyncio.to_thread(lock.acquire)
         try:
-            return await _append_pending(engine, descriptor)
+            appended = await _append_pending(engine, descriptor)
+            if appended and on_appended is not None:
+                on_appended(_read_tail(descriptor))
+            return appended
         finally:
             lock.release()
     finally:

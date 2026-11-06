@@ -36,8 +36,22 @@ def checkpoint_mac(keyring: Keyring, last_generation: int, last_sha256: str) -> 
     return hmac.new(key, _MAC_LABEL + b"\n" + message, hashlib.sha256).hexdigest()
 
 
+def _current_generation(path: Path) -> int:
+    """Generacion del checkpoint actual; 0 si no existe o no se entiende (un ilegible se reemplaza)."""
+    try:
+        return int(json.loads(path.read_bytes())["last_generation"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return 0
+
+
 def write_checkpoint(path: Path, keyring: Keyring, last_generation: int, last_sha256: str) -> None:
-    """Escritura atomica: temporal en el mismo directorio, `fsync` y `os.replace` sobre el destino."""
+    """Escritura atomica: temporal en el mismo directorio, `fsync` y `os.replace` sobre el destino.
+
+    H2: nunca retrocede. Si el checkpoint actual es de una generacion mayor, no se escribe (defensa si dos
+    procesos llegan en orden inverso; el orden normal ya lo da escribirlo bajo el bloqueo del diario).
+    """
+    if _current_generation(path) > last_generation:
+        return
     content = json.dumps(
         {
             "last_generation": last_generation,

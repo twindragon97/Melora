@@ -4,13 +4,15 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
+import time
 from pathlib import Path
 from uuid import UUID
 
 import pytest
 
 from melora.platform.keyring import Keyring
-from melora.platform.security_journal import startup
+from melora.platform.security_journal import startup, writer
 from melora.platform.security_journal.checkpoint import checkpoint_mac, write_checkpoint
 from melora.platform.security_journal.format import GENESIS_PREV, build_line
 from melora.platform.security_journal.startup import (
@@ -83,6 +85,43 @@ def test_s4_se_niega_si_el_fichero_va_por_delante_del_espejo(tmp_path: Path) -> 
 
 def test_s4_tolera_fichero_ausente_si_nunca_se_anexo_nada(tmp_path: Path) -> None:
     verify_journal_against_mirror(_state(generation=1, journaled=False), tmp_path / "journal.jsonl")
+
+
+def test_s4_lee_la_cola_bajo_el_bloqueo_del_diario(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """H2: con el bloqueo retenido por otro (p. ej. el break-glass anexando), S4 no lee: espera y se niega."""
+    journal = tmp_path / "journal.jsonl"
+    _write_journal(journal, INSTANCE)
+    monkeypatch.setattr(writer, "LOCK_TIMEOUT_SECONDS", 0.2)
+    holder = os.open(journal, os.O_RDWR | getattr(os, "O_BINARY", 0))
+    lock = writer._ExclusiveFileLock(holder)
+    lock.acquire()
+    try:
+        with pytest.raises(JournalStartupRefused):
+            verify_journal_against_mirror(_state(), journal)
+    finally:
+        lock.release()
+        os.close(holder)
+    verify_journal_against_mirror(_state(), journal)  # suelto el bloqueo, lee
+
+
+def test_la_espera_del_bloqueo_tiene_limite_y_error_tipado(tmp_path: Path) -> None:
+    """L5: un bloqueo retenido por otro descriptor agota el limite con `JournalLockTimeout`, sin colgarse."""
+    journal = tmp_path / "journal.jsonl"
+    journal.write_bytes(b"")
+    flags = os.O_RDWR | getattr(os, "O_BINARY", 0)
+    holder, waiter = os.open(journal, flags), os.open(journal, flags)
+    held = writer._ExclusiveFileLock(holder)
+    held.acquire()
+    try:
+        started = time.monotonic()
+        with pytest.raises(writer.JournalLockTimeout):
+            writer._ExclusiveFileLock(waiter).acquire(0.2)
+        assert time.monotonic() - started < 5
+        held.release()
+        writer._ExclusiveFileLock(waiter).acquire(0.2)  # liberado, se obtiene
+    finally:
+        os.close(waiter)
+        os.close(holder)
 
 
 def test_s4_el_error_no_lleva_el_instance_id(tmp_path: Path) -> None:
@@ -182,6 +221,25 @@ def test_checkpoint_reemplaza_el_anterior(tmp_path: Path) -> None:
     write_checkpoint(target, KEYRING, 1, "aa" * 32)
     write_checkpoint(target, KEYRING, 2, "bb" * 32)
     assert json.loads(target.read_text(encoding="utf-8"))["last_generation"] == 2
+
+
+def test_checkpoint_no_retrocede_con_escrituras_en_orden_inverso(tmp_path: Path) -> None:
+    """H2: llega primero la generacion 5 y despues la 3 (otro proceso, orden inverso): se queda la 5."""
+    target = tmp_path / "journal.checkpoint"
+    write_checkpoint(target, KEYRING, 5, "55" * 32)
+    write_checkpoint(target, KEYRING, 3, "33" * 32)
+    content = json.loads(target.read_text(encoding="utf-8"))
+    assert content["last_generation"] == 5
+    assert content["last_sha256"] == "55" * 32
+    assert content["mac"] == checkpoint_mac(KEYRING, 5, "55" * 32)
+    assert [entry.name for entry in tmp_path.iterdir()] == ["journal.checkpoint"]
+
+
+def test_checkpoint_ilegible_se_reemplaza(tmp_path: Path) -> None:
+    target = tmp_path / "journal.checkpoint"
+    target.write_bytes(b"basura")
+    write_checkpoint(target, KEYRING, 1, "aa" * 32)
+    assert json.loads(target.read_text(encoding="utf-8"))["last_generation"] == 1
 
 
 def test_checkpoint_un_fallo_no_deja_el_destino_a_medias(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

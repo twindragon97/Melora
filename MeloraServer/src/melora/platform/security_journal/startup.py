@@ -28,6 +28,8 @@ from melora.platform.keyring import Keyring
 from melora.platform.security_journal.checkpoint import CHECKPOINT_FILE_NAME, write_checkpoint
 from melora.platform.security_journal.writer import (
     JournalCorrupt,
+    JournalUnavailable,
+    _FileTail,
     flush,
     journal_path,
     read_journal_tail,
@@ -76,7 +78,7 @@ def verify_journal_against_mirror(state: MirrorState, journal_file: Path) -> Non
         tail = read_journal_tail(journal_file)
     except FileNotFoundError:
         tail = None
-    except (OSError, JournalCorrupt) as error:
+    except (OSError, JournalCorrupt, JournalUnavailable) as error:
         raise JournalStartupRefused(
             f"El diario de seguridad {journal_file} no se puede leer ({type(error).__name__}); no se arranca."
         ) from error
@@ -116,14 +118,14 @@ async def flush_and_checkpoint(
     engine: AsyncEngine, journal_file: Path, keyring: Keyring, checkpoint_file: Path
 ) -> int:
     """Vacia pendientes y, si anexo algo, escribe el checkpoint. Un fallo del checkpoint no tumba el vaciado."""
-    appended = await flush(engine, journal_file)
-    if appended:
+    def write_under_lock(tail: _FileTail) -> None:
+        # H2: corre con el bloqueo del diario puesto, asi que el checkpoint corresponde a la cola leida.
         try:
-            tail = read_journal_tail(journal_file)
             write_checkpoint(checkpoint_file, keyring, tail.last_generation, tail.last_sha256)
-        except (OSError, JournalCorrupt) as error:
+        except OSError as error:
             logger.error("security_journal.checkpoint_failed (%s)", type(error).__name__)
-    return appended
+
+    return await flush(engine, journal_file, write_under_lock)
 
 
 def default_checkpoint_file() -> Path:
@@ -134,7 +136,9 @@ async def prepare_journal(
     engine: AsyncEngine, journal_directory: Path, keyring: Keyring, checkpoint_file: Path
 ) -> None:
     journal_file = journal_path(journal_directory)
-    verify_journal_against_mirror(await read_mirror_state(engine), journal_file)
+    state = await read_mirror_state(engine)
+    # La lectura toma el bloqueo del diario (H2) y puede esperar: fuera del bucle de eventos.
+    await asyncio.to_thread(verify_journal_against_mirror, state, journal_file)
     if await initialize_journal(engine):
         logger.info("security_journal.initialized")
     try:
