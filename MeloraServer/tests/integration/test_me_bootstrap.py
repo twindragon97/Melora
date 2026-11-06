@@ -28,6 +28,7 @@ from melora.identity.permissions import ROLE_PACKAGES, Permission, Role
 from melora.identity.user_provisioning import NewUser, create_user
 from melora.interfaces.http.app import create_app
 from melora.platform.config import Settings
+from tests.support.subject_digest import TEST_KEYRING
 
 _BOOTSTRAP_PATH = "/api/v1/me/bootstrap"
 _LOGIN_PATH = "/api/v1/auth/login"
@@ -53,7 +54,7 @@ async def _cuenta(settings: Settings, role: Role) -> NewUser:
         password=_PASSWORD,
         role=role,
     )
-    await create_user(settings, nueva)
+    await create_user(settings, nueva, TEST_KEYRING)
     return nueva
 
 

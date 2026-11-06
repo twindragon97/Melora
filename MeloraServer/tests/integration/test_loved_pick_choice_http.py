@@ -26,6 +26,7 @@ from melora.realtime.listener import connect_with_app_role
 from tests.integration.test_history_routes import World
 from tests.integration.test_playlist_import_choice_smoke import _Doubles, doubles  # noqa: F401 - fixture
 from tests.integration.test_playlist_import_runner_smoke import _SongProvider
+from tests.support.subject_digest import TEST_KEYRING
 
 PASSWORD = "correcaminos-azul-42"
 VIDEO_ID = "elegidoAAAA"
@@ -50,6 +51,7 @@ class Harness:
         user_id = await create_user(
             self.settings,
             NewUser(username=name, email=f"{name}@example.test", password=PASSWORD, role=Role.LISTENER),
+            TEST_KEYRING,
         )
         self.world.user_ids.append(user_id)
         response = await self.client.post(

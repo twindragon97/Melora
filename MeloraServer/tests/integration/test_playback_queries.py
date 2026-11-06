@@ -31,6 +31,7 @@ from melora.media.ticket import (
     MediaTicketRejected,
 )
 from melora.platform.config import Settings
+from tests.support.subject_digest import SQL_SUBJECT_DIGEST_FROM_ID_PARAM
 from tests.integration.seed_playback import (
     enlazar,
     insertar_asset,
@@ -340,9 +341,10 @@ async def _insertar_usuario_y_sesion(
                 await connection.execute(
                     text(
                         "INSERT INTO app_user (id, username, email, display_name, "
-                        "password_hash, role, status, created_at, updated_at) "
+                        "password_hash, role, status, created_at, updated_at, "
+                        "subject_digest, digest_key_version) "
                         "VALUES (:id, :username, :email, :username, :password_hash, "
-                        "'listener', :status, :now, :now)"
+                        f"'listener', :status, :now, :now, {SQL_SUBJECT_DIGEST_FROM_ID_PARAM}, 1)"
                     ),
                     {
                         "id": user_id,

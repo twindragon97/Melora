@@ -18,6 +18,7 @@ from melora.identity.user_provisioning import NewUser, create_user
 from melora.interfaces.http.app import create_app
 from melora.platform.config import Settings
 from tests.integration.seed_playback import enlazar, insertar_asset, insertar_pista, motor_propietario
+from tests.support.subject_digest import TEST_KEYRING
 
 _PASSWORD = "correcaminos-azul-42"
 _PATH = "/api/v1/me/library/tracks"
@@ -96,6 +97,7 @@ async def _login(settings: Settings, client: httpx.AsyncClient, users: list[uuid
             password=_PASSWORD,
             role=Role.LISTENER,
         ),
+        TEST_KEYRING,
     )
     users.append(user_id)
     response = await client.post(

@@ -22,6 +22,7 @@ from melora.data.migrate import apply_migrations
 from melora.platform.config import Settings
 from melora.providers.catalog import SongDetails
 from tests.integration.seed_playback import TABLAS_DE_CATALOGO
+from tests.support.subject_digest import SQL_SUBJECT_DIGEST_FROM_ID_PARAM
 
 _USERNAME_PREFIX = "s9c-"
 _VIDEO_ID = "dQw4w9WgXcQ"
@@ -114,9 +115,9 @@ async def test_el_alta_de_fondo_no_consulta_el_tope_de_nadie(
     await _owner_run(
         test_db_env,
         "INSERT INTO app_user (id, username, email, display_name, password_hash, role, status, "
-        "created_at, updated_at) VALUES (:id, :u, :e, :u, "
+        "created_at, updated_at, subject_digest, digest_key_version) VALUES (:id, :u, :e, :u, "
         "'$argon2id$v=19$m=19456,t=2,p=1$c2FsdHNhbHRzYWx0$aGFzaGhhc2hoYXNo', "
-        "'listener', 'active', now(), now())",
+        f"'listener', 'active', now(), now(), {SQL_SUBJECT_DIGEST_FROM_ID_PARAM}, 1)",
         {"id": user_id, "u": f"{_USERNAME_PREFIX}{user_id.hex[:12]}", "e": f"{user_id.hex}@x.test"},
     )
     # Un usuario con 500 clics de búsqueda en la ventana: muy por encima del tope de 100.

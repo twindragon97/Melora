@@ -17,6 +17,7 @@ from sqlalchemy.pool import NullPool
 from melora.data.migrate import apply_migrations, downgrade_to
 from melora.data.schema_version import code_head_revision
 from melora.platform.config import Settings
+from tests.support.subject_digest import SQL_SUBJECT_DIGEST_FROM_ID_PARAM
 from tests.integration.test_migrations import _alembic_version
 
 PREVIOUS = "0049_loved_duration_grants"
@@ -38,9 +39,9 @@ class Seed:
             await connection.execute(
                 text(
                     "INSERT INTO app_user (id, username, email, display_name, password_hash, role, status, "
-                    "created_at, updated_at) VALUES (:id, :n, :e, 'Purge', "
+                    "created_at, updated_at, subject_digest, digest_key_version) VALUES (:id, :n, :e, 'Purge', "
                     "'$argon2id$v=19$m=19456,t=2,p=1$c2FsdHNhbHRzYWx0$aGFzaGhhc2hoYXNo', "
-                    "'listener', 'active', now(), now())"
+                    f"'listener', 'active', now(), now(), {SQL_SUBJECT_DIGEST_FROM_ID_PARAM}, 1)"
                 ),
                 {"id": user_id, "n": f"prg-{tag}", "e": f"prg-{tag}@example.test"},
             )

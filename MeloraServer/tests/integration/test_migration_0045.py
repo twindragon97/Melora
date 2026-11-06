@@ -17,6 +17,7 @@ from sqlalchemy.pool import NullPool
 from melora.data.migrate import apply_migrations, downgrade_to
 from melora.data.schema_version import code_head_revision
 from melora.platform.config import Settings
+from tests.support.subject_digest import SQL_SUBJECT_DIGEST_FROM_ID_PARAM
 from tests.integration.seed_playback import insertar_pista
 from tests.integration.test_migrations import _alembic_version, _table_exists
 
@@ -29,8 +30,8 @@ async def _new_user(connection) -> uuid.UUID:
     await connection.execute(
         text(
             "INSERT INTO app_user (id, username, email, display_name, password_hash, role, "
-            "created_at, updated_at) "
-            "VALUES (:id, :n, :n, :n, 'x', 'listener', now(), now())"
+            "created_at, updated_at, subject_digest, digest_key_version) "
+            f"VALUES (:id, :n, :n, :n, 'x', 'listener', now(), now(), {SQL_SUBJECT_DIGEST_FROM_ID_PARAM}, 1)"
         ),
         {"id": user_id, "n": f"u0045{user_id.hex[:8]}"},
     )

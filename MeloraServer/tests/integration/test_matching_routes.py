@@ -31,6 +31,7 @@ from melora.interfaces.http.app import create_app
 from melora.matching.target_source import MatchTargetSource, UnknownTrackError
 from melora.platform.config import Settings
 from melora.providers.catalog import AlbumDetail, AlbumRef, ArtistRef, CandidateTrack, SearchKind
+from tests.support.subject_digest import TEST_KEYRING
 
 _LOGIN_PATH = "/api/v1/auth/login"
 _PASSWORD = "correcaminos-azul-42"
@@ -163,7 +164,7 @@ async def _cuenta(settings: Settings, role: Role = Role.LISTENER) -> NewUser:
         password=_PASSWORD,
         role=role,
     )
-    await create_user(settings, nueva)
+    await create_user(settings, nueva, TEST_KEYRING)
     return nueva
 
 

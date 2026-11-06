@@ -39,6 +39,7 @@ from tests.integration.seed_playback import (
     motor_propietario,
     vaciar_catalogo,
 )
+from tests.support.subject_digest import TEST_KEYRING
 from tests.integration.test_catalog_routes import (
     _insert_album,
     _insert_artist,
@@ -86,6 +87,7 @@ async def _cuenta_y_sesion(
             password=_PASSWORD,
             role=Role.LISTENER,
         ),
+        TEST_KEYRING,
     )
     respuesta = await cliente.post(
         _LOGIN_PATH, json={"username": nombre, "password": _PASSWORD, "remember_device": False}

@@ -12,6 +12,7 @@ from melora.identity.permissions import Role
 from melora.identity.user_provisioning import NewUser, create_user
 from melora.interfaces.http.app import create_app
 from melora.platform.config import Settings
+from tests.support.subject_digest import TEST_KEYRING
 
 _PASSWORD = "correcaminos-azul-42"
 _PATH = "/api/v1/me/recent-searches"
@@ -30,7 +31,7 @@ async def _login(settings: Settings, client: httpx.AsyncClient) -> dict[str, str
         password=_PASSWORD,
         role=Role.LISTENER,
     )
-    await create_user(settings, cuenta)
+    await create_user(settings, cuenta, TEST_KEYRING)
     response = await client.post(
         "/api/v1/auth/login",
         json={"username": nombre, "password": _PASSWORD, "remember_device": False},

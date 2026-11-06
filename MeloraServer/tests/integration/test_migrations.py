@@ -19,6 +19,7 @@ from sqlalchemy.pool import NullPool
 from melora.data.migrate import apply_migrations, downgrade_to
 from melora.data.schema_version import code_head_revision
 from melora.platform.config import Settings
+from tests.support.subject_digest import SQL_SUBJECT_DIGEST_FROM_ID_PARAM
 
 
 async def _table_exists(settings: Settings, table_name: str) -> bool:
@@ -510,8 +511,8 @@ async def test_0023_listen_rechaza_lo_que_no_cuenta_y_app_solo_lee_e_inserta(
             await connection.execute(
                 text(
                     "INSERT INTO app_user (id, username, email, display_name, password_hash, role, "
-                    "created_at, updated_at) "
-                    "VALUES (:id, :n, :n, :n, 'x', 'listener', now(), now())"
+                    "created_at, updated_at, subject_digest, digest_key_version) "
+                    f"VALUES (:id, :n, :n, :n, 'x', 'listener', now(), now(), {SQL_SUBJECT_DIGEST_FROM_ID_PARAM}, 1)"
                 ),
                 {"id": user_id, "n": f"u0023{user_id.hex[:8]}"},
             )
@@ -580,8 +581,8 @@ async def test_0024_playlist_checks_posicion_diferida_y_sin_delete_sobre_playlis
             await connection.execute(
                 text(
                     "INSERT INTO app_user (id, username, email, display_name, password_hash, role, "
-                    "created_at, updated_at) "
-                    "VALUES (:id, :n, :n, :n, 'x', 'listener', now(), now())"
+                    "created_at, updated_at, subject_digest, digest_key_version) "
+                    f"VALUES (:id, :n, :n, :n, 'x', 'listener', now(), now(), {SQL_SUBJECT_DIGEST_FROM_ID_PARAM}, 1)"
                 ),
                 {"id": user_id, "n": f"u0024{user_id.hex[:8]}"},
             )
@@ -682,8 +683,8 @@ async def test_0025_listen_playlist_context_coherencia_set_null_y_downgrade(
             await connection.execute(
                 text(
                     "INSERT INTO app_user (id, username, email, display_name, password_hash, role, "
-                    "created_at, updated_at) "
-                    "VALUES (:id, :n, :n, :n, 'x', 'listener', now(), now())"
+                    "created_at, updated_at, subject_digest, digest_key_version) "
+                    f"VALUES (:id, :n, :n, :n, 'x', 'listener', now(), now(), {SQL_SUBJECT_DIGEST_FROM_ID_PARAM}, 1)"
                 ),
                 {"id": user_id, "n": f"u0025{user_id.hex[:8]}"},
             )
@@ -843,8 +844,8 @@ async def test_0026_indices_y_check_de_texto_de_playlist_y_downgrade(
                 await connection.execute(
                     text(
                         "INSERT INTO app_user (id, username, email, display_name, password_hash, role, "
-                        "created_at, updated_at) "
-                        "VALUES (:id, :n, :n, :n, 'x', 'listener', now(), now())"
+                        "created_at, updated_at, subject_digest, digest_key_version) "
+                        f"VALUES (:id, :n, :n, :n, 'x', 'listener', now(), now(), {SQL_SUBJECT_DIGEST_FROM_ID_PARAM}, 1)"
                     ),
                     {"id": user_id, "n": f"u0026{user_id.hex[:8]}"},
                 )
@@ -918,11 +919,25 @@ async def _foreign_key_actions(engine, table: str) -> dict[str, str]:
 
 async def _seed_user_artist_track_album(connection, tag: str) -> tuple[uuid.UUID, ...]:
     user_id, artist_id, album_id = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+    # Este ayudante lo usan pruebas con la base en head (donde la migración 0055 exige el digest
+    # del sujeto) y pruebas con la base bajada a revisiones anteriores (donde las columnas no
+    # existen): se añaden sólo si la columna está en la base activa.
+    has_digest = (
+        await connection.execute(
+            text(
+                "SELECT EXISTS (SELECT 1 FROM information_schema.columns "
+                "WHERE table_schema = 'public' AND table_name = 'app_user' "
+                "AND column_name = 'subject_digest')"
+            )
+        )
+    ).scalar_one()
+    digest_columns = ", subject_digest, digest_key_version" if has_digest else ""
+    digest_values = f", {SQL_SUBJECT_DIGEST_FROM_ID_PARAM}, 1" if has_digest else ""
     await connection.execute(
         text(
             "INSERT INTO app_user (id, username, email, display_name, password_hash, role, "
-            "created_at, updated_at) "
-            "VALUES (:id, :n, :n, :n, 'x', 'listener', now(), now())"
+            f"created_at, updated_at{digest_columns}) "
+            f"VALUES (:id, :n, :n, :n, 'x', 'listener', now(), now(){digest_values})"
         ),
         {"id": user_id, "n": f"u0027{user_id.hex[:8]}"},
     )
@@ -1748,9 +1763,17 @@ async def test_0032_descargas_masivas_tablas_checks_unicos_parciales_grants_y_do
         await engine.dispose()
 
 
-_INSERT_USER_SQL = (
+# Sin digest: para insertar con la base bajada a una revisión anterior a 0055, donde las columnas
+# del digest del sujeto no existen.
+_INSERT_USER_BEFORE_0055_SQL = (
     "INSERT INTO app_user (id, username, email, display_name, password_hash, role, "
     "created_at, updated_at) VALUES (:id, :n, :n, :n, 'x', 'listener', now(), now())"
+)
+# Con digest: para insertar con la base en head (0055 lo exige).
+_INSERT_USER_SQL = (
+    "INSERT INTO app_user (id, username, email, display_name, password_hash, role, "
+    "created_at, updated_at, subject_digest, digest_key_version) "
+    f"VALUES (:id, :n, :n, :n, 'x', 'listener', now(), now(), {SQL_SUBJECT_DIGEST_FROM_ID_PARAM}, 1)"
 )
 
 
@@ -1775,7 +1798,7 @@ async def test_0033_contador_de_version_alta_relleno_permisos_funciones_y_downgr
     engine = create_async_engine(test_db_env.owner_database_url, poolclass=NullPool)
     try:
         async with engine.begin() as connection:
-            await connection.execute(text(_INSERT_USER_SQL), {"id": old_user, "n": "u33old"})
+            await connection.execute(text(_INSERT_USER_BEFORE_0055_SQL), {"id": old_user, "n": "u33old"})
         try:
             await apply_migrations()  # ejecuta el upgrade de 0033
             assert await _alembic_version(test_db_env) == code_head_revision()

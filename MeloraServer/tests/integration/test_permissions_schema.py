@@ -18,15 +18,17 @@ from sqlalchemy.pool import NullPool
 
 from melora.data.migrate import apply_migrations
 from melora.platform.config import Settings
+from tests.support.subject_digest import SQL_SUBJECT_DIGEST_FROM_ID_PARAM
 
 _INSUFFICIENT_PRIVILEGE = "42501"
 
 _INSERT_APP_USER_SQL = text(
     "INSERT INTO app_user "
-    "(id, username, email, display_name, password_hash, role, status, created_at, updated_at) "
+    "(id, username, email, display_name, password_hash, role, status, created_at, updated_at, "
+    "subject_digest, digest_key_version) "
     "VALUES (:id, :username, :email, :display_name, "
     "'$argon2id$v=19$m=19456,t=2,p=1$c2FsdHNhbHRzYWx0$aGFzaGhhc2hoYXNo', "
-    "'listener', 'active', :now, :now)"
+    f"'listener', 'active', :now, :now, {SQL_SUBJECT_DIGEST_FROM_ID_PARAM}, 1)"
 )
 
 _INSERT_GRANT_SQL = text(

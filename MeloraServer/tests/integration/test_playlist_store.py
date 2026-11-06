@@ -26,6 +26,7 @@ from melora.platform.config import Settings
 from melora.platform.errors import DatabaseUnavailableError
 from melora.platform.keyring import Keyring
 from tests.integration.seed_playback import insertar_pista, motor_propietario
+from tests.support.subject_digest import TEST_KEYRING
 
 _PASSWORD = "correcaminos-azul-42"
 
@@ -46,6 +47,7 @@ async def _user(settings: Settings, nombre: str | None = None) -> uuid.UUID:
             password=_PASSWORD,
             role=Role.LISTENER,
         ),
+        TEST_KEYRING,
     )
 
 

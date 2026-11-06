@@ -24,6 +24,7 @@ from melora.lastfm.loved_like_writer import LovedLikeWriter
 from melora.lastfm.loved_sync_runner import LovedSyncRunner, LovedSyncRunnerSettings, LovedTurnResult
 from melora.lastfm.loved_sync_notify import LOVED_SYNC_CHANNEL, notify_loved_sync_changed
 from melora.platform.config import Settings
+from tests.support.subject_digest import SQL_SUBJECT_DIGEST_FROM_ID_PARAM
 from melora.realtime.listener import connect_with_app_role
 
 LOVED_AT = datetime(2024, 3, 1, 12, 0, tzinfo=timezone.utc)
@@ -86,9 +87,9 @@ class Harness:
             await connection.execute(
                 text(
                     "INSERT INTO app_user (id, username, email, display_name, password_hash, role, status, "
-                    "created_at, updated_at) VALUES (:id, :n, :e, 'Users', "
+                    "created_at, updated_at, subject_digest, digest_key_version) VALUES (:id, :n, :e, 'Users', "
                     "'$argon2id$v=19$m=19456,t=2,p=1$c2FsdHNhbHRzYWx0$aGFzaGhhc2hoYXNo', "
-                    "'listener', 'active', now(), now())"
+                    f"'listener', 'active', now(), now(), {SQL_SUBJECT_DIGEST_FROM_ID_PARAM}, 1)"
                 ),
                 {"id": user_id, "n": f"lus-{tag}", "e": f"lus-{tag}@example.test"},
             )

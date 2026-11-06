@@ -33,6 +33,7 @@ from melora.identity.passwords import Argon2PasswordHasher, PasswordHashingSetti
 from melora.identity.permissions import Role
 from melora.interfaces.http.app import create_app
 from melora.platform.config import Settings
+from tests.support.subject_digest import SQL_SUBJECT_DIGEST_FROM_ID_PARAM
 
 _REAUTH_PATH = "/api/v1/auth/reauth"
 _RETENTION_PATH = "/api/v1/admin/settings/audit-retention"
@@ -51,8 +52,10 @@ _PASSWORD_HASH = _HASHER.hash_sync(_PASSWORD)
 
 _INSERT_USER_SQL = text(
     "INSERT INTO app_user "
-    "(id, username, email, display_name, password_hash, role, status, created_at, updated_at) "
-    "VALUES (:id, :username, :email, :username, :password_hash, :role, 'active', now(), now())"
+    "(id, username, email, display_name, password_hash, role, status, created_at, updated_at, "
+    "subject_digest, digest_key_version) "
+    "VALUES (:id, :username, :email, :username, :password_hash, :role, 'active', now(), now(), "
+    f"{SQL_SUBJECT_DIGEST_FROM_ID_PARAM}, 1)"
 )
 _INSERT_SESSION_SQL = text(
     "INSERT INTO session "
