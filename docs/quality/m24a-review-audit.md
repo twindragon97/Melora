@@ -88,4 +88,14 @@ El formato `v:1` no necesita ningún cambio.
 | L7 | baja | El break-glass crea el fichero con 0600 y quizá con otro usuario del contenedor | **F3:** comprobar el usuario del contenedor y documentar que el break-glass corre en `api` |
 | L8 | baja | El cliente muestra en una interfaz en inglés el `detail` de la política, que el servidor manda en español | **Pieza F7 (cliente):** texto propio en `AppStrings` |
 
+### Re-auditoría de los arreglos F1a-F5 y F7 (`c8c4cb26..fe423ebb`): PASS, 2026-11-06
+
+M1, B2 y B4 quedan cerrados. Lo nuevo:
+
+| # | Sev. | Hallazgo | Decisión |
+|---|---|---|---|
+| L-A | baja | `write_checkpoint` se niega a reemplazar un checkpoint «mayor» sin comprobar su MAC. Uno falso con generación enorme lo congela en silencio | **F6:** validar la MAC antes de compararla (si no es válida, se reemplaza) y registrar un aviso al saltar la escritura |
+| L-B | baja | `_VERSIONS_IN_USE_SQL` no incluye `app_user.digest_key_version`. Con el llavero perdido, el break-glass o `api` generarían una clave nueva y errónea, y el operador vería «No se ha hecho nada» | **F6:** añadir esa columna, para que perder el llavero con digests ya guardados sea `KeyringUnavailableError` |
+| I-1 | info | El break-glass sólo captura `ConfigurationError`. Un error de la base sale como traza | **F6:** capturar también `SQLAlchemyError` y `OSError` e imprimir sólo el tipo |
+
 Las piezas de servidor van en secuencia: F1a, F1b, F2, F3 y F5. F4 (0056, B3) espera a que termine la batería, porque cambia una migración. F7, del cliente, va en paralelo. Las de ADR-0006 son neutras, salvo B3 y B4. La de ADR-0011 §6 debilita y está aceptada.
