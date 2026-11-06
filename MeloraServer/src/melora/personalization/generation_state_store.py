@@ -66,6 +66,9 @@ _CLAIM_NEXT = text(
 _READ_STATE = text(
     "SELECT demand, cycle_turns, needs_tag_fill FROM mix_generation_state WHERE user_id = :user_id"
 )
+_HAS_FILLING_RADIO = text(
+    "SELECT EXISTS (SELECT 1 FROM mix WHERE user_id = :user_id AND origin = 'on_demand' AND is_filling)"
+)
 _REQUEST_INITIAL = text(
     "INSERT INTO mix_generation_state (user_id, demand, not_before) VALUES (:user_id, 'initial', "
     "now() + random() * make_interval(secs => CAST(:jitter_seconds AS double precision))) "
@@ -145,6 +148,11 @@ class PostgresGenerationStateStore:
         if row is None:
             return GenerationState(DEMAND_NONE, 0, False)
         return GenerationState(row.demand, row.cycle_turns, row.needs_tag_fill)
+
+    async def has_filling_radio(self, user_id: uuid.UUID) -> bool:
+        """Si el usuario tiene una radio `on_demand` llenándose; el lector de señales lo pregunta antes de cargar nada."""
+        async with self._engine.connect() as connection:
+            return bool((await connection.execute(_HAS_FILLING_RADIO, {"user_id": user_id})).scalar())
 
     async def request_initial(self, user_id: uuid.UUID, jitter: timedelta = INITIAL_GENERATION_JITTER) -> None:
         """Cruce a `ready` (DM-42): pide la generación inicial si no había demanda; no pisa una demanda en curso."""

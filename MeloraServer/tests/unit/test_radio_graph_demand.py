@@ -3,7 +3,13 @@
 from __future__ import annotations
 
 import asyncio
+import uuid
 from datetime import timedelta
+from types import SimpleNamespace
+
+import pytest
+
+from melora.personalization import radio_graph_demand
 
 from melora.lastfm.artist_graph import SIMILAR, TAGS, TOP_TRACKS, GraphSeed, GraphWork
 from melora.personalization.batch_plan import seeded_ref
@@ -42,6 +48,55 @@ def test_conocido_el_grafo_los_similares_van_despues_por_match() -> None:
 def test_una_radio_llena_no_pide_nada() -> None:
     full = {REF: MixProgress(published=True, filled=50, full=True)}
     assert radio_graph_work([RADIO], full, SIMILAR_GRAPH, NAMES) == ()
+
+
+class _CountingStateStore:
+    def __init__(self, *, has_filling_radio: bool) -> None:
+        self._has_filling_radio = has_filling_radio
+
+    async def has_filling_radio(self, user_id):  # noqa: ANN001, ANN201
+        return self._has_filling_radio
+
+    async def read_state(self, user_id):  # noqa: ANN001, ANN201
+        return SimpleNamespace(demand="regeneration")
+
+
+def _count_snapshot_loads(monkeypatch: pytest.MonkeyPatch, snapshot: object) -> list[object]:
+    loads: list[object] = []
+
+    async def load_snapshot(user_id, *, profile_store, snapshot_store):  # noqa: ANN001, ANN202
+        loads.append(user_id)
+        return None, snapshot
+
+    monkeypatch.setattr(radio_graph_demand, "load_snapshot", load_snapshot)
+    return loads
+
+
+def test_sin_radio_en_llenado_no_se_carga_el_snapshot(monkeypatch: pytest.MonkeyPatch) -> None:
+    loads = _count_snapshot_loads(monkeypatch, None)
+    work = asyncio.run(
+        radio_graph_demand.radio_graph_for(
+            uuid.uuid4(), state_store=_CountingStateStore(has_filling_radio=False), profile_store=None,
+            snapshot_store=None,
+        )
+    )
+    assert work == ()
+    assert loads == []
+
+
+def test_con_una_radio_en_llenado_se_pide_lo_mismo_de_siempre(monkeypatch: pytest.MonkeyPatch) -> None:
+    snapshot = SimpleNamespace(
+        progress=FILLING, on_demand_radios=[RADIO], similar={}, radio_similar_names={}
+    )
+    loads = _count_snapshot_loads(monkeypatch, snapshot)
+    work = asyncio.run(
+        radio_graph_demand.radio_graph_for(
+            uuid.uuid4(), state_store=_CountingStateStore(has_filling_radio=True), profile_store=None,
+            snapshot_store=None,
+        )
+    )
+    assert _pairs(work) == [("queen", SIMILAR), ("queen", TOP_TRACKS)]
+    assert len(loads) == 1
 
 
 def _reader(demand_calls: list[list[GraphWork]], *, graph: FakeGraph):  # noqa: ANN202

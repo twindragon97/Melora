@@ -41,6 +41,9 @@ def radio_graph_work(
 
 async def radio_graph_for(user_id: uuid.UUID, *, state_store, profile_store, snapshot_store) -> tuple[GraphWork, ...]:
     """Con la demanda **efectiva** (la guardada puede ser `none` por la carrera de S10), el trabajo de grafo de las radios."""
+    # Una consulta barata antes del snapshot completo: casi ningún usuario tiene una radio llenándose (R-sG4).
+    if not await state_store.has_filling_radio(user_id):
+        return ()
     state = await state_store.read_state(user_id)
     _, snapshot = await load_snapshot(user_id, profile_store=profile_store, snapshot_store=snapshot_store)
     if effective_demand(state.demand, snapshot.progress) == "none":
