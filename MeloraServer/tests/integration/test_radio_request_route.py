@@ -248,6 +248,9 @@ async def test_rsa1_la_vieja_es_la_que_el_worker_regeneraria_no_la_de_24_horas(
 
     assert due.status_code == 202, due.text
     assert (await _demand(owner_engine, user)).demand == "regeneration"
+    # R-sR1, contraprueba: la vieja CON pistas se regenera sin volver a «en llenado».
+    assert due.json()["mix"]["is_filling"] is False
+    assert (await _radios_of(owner_engine, user))[0].is_filling is False
 
 
 async def test_rsa5_la_cerrada_sin_material_se_reintenta_al_pedirla_otra_vez(
@@ -266,6 +269,24 @@ async def test_rsa5_la_cerrada_sin_material_se_reintenta_al_pedirla_otra_vez(
     assert second.status_code == 202, second.text
     assert second.json()["mix"]["id"] == first.json()["mix"]["id"]
     assert (await _demand(owner_engine, user)).demand == "regeneration"
+
+
+async def test_rsr1_la_cerrada_sin_material_vuelve_a_llenado_con_el_rol_api(
+    make_client, test_db_env, owner_engine  # noqa: F811
+) -> None:
+    client = make_client()
+    header, user = await _linked_user(client, test_db_env, owner_engine)
+    artist = await _artist(owner_engine, "Rose Tattoo")
+    await _post(client, header, "artist", artist)
+    await _run(owner_engine, "UPDATE mix_generation_state SET demand = 'none' WHERE user_id = :u", u=user)
+    await _run(owner_engine, "UPDATE mix SET is_filling = false WHERE user_id = :u", u=user)
+    assert (await _radios_of(owner_engine, user))[0].is_filling is False
+
+    second = await _post(client, header, "artist", artist)
+
+    assert second.status_code == 202, second.text
+    assert second.json()["mix"]["is_filling"] is True
+    assert (await _radios_of(owner_engine, user))[0].is_filling is True
 
 
 async def test_caso6_dos_post_concurrentes_dejan_una_sola_fila(
