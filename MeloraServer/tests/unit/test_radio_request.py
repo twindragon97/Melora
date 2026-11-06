@@ -10,6 +10,7 @@ import pytest
 from melora.personalization.radio_request import (
     RADIO_ON_DEMAND_MAX_PER_USER,
     demand_for_request,
+    radio_is_stale,
     radios_to_evict,
     seed_from_artist_name,
 )
@@ -68,3 +69,19 @@ def test_el_desalojo_no_depende_del_orden_de_las_filas() -> None:
 )
 def test_la_demanda_nunca_baja_initial_ni_regeneration(current: str, is_new: bool, expected: str | None) -> None:
     assert demand_for_request(current, is_new=is_new) == expected
+
+
+@pytest.mark.parametrize(
+    ("due_in", "item_count", "is_filling", "expected"),
+    [
+        (timedelta(hours=1), 5, False, False),
+        (timedelta(hours=1), 0, True, False),
+        (timedelta(0), 5, False, True),
+        (timedelta(minutes=-1), 5, False, True),
+        (timedelta(hours=1), 0, False, True),
+    ],
+)
+def test_vieja_es_vencida_o_cerrada_sin_material(
+    due_in: timedelta, item_count: int, is_filling: bool, expected: bool
+) -> None:
+    assert radio_is_stale(_T0 + due_in, item_count=item_count, is_filling=is_filling, now=_T0) is expected

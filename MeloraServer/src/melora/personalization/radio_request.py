@@ -50,7 +50,9 @@ _SEED_QUERIES = {
 }
 _IS_LINKED = text("SELECT 1 FROM lastfm_link WHERE user_id = :user_id AND status = 'linked'")
 _LOCK_EXISTING = text(
-    "SELECT id, generated_at FROM mix WHERE user_id = :user_id AND kind = 'radio' "
+    "SELECT id, next_due_at, is_filling, "
+    "(SELECT count(*) FROM mix_item mi WHERE mi.mix_id = mix.id AND mi.generation = mix.current_generation) "
+    "AS item_count FROM mix WHERE user_id = :user_id AND kind = 'radio' "
     "AND origin = 'on_demand' AND seed_key = :seed_key FOR UPDATE"
 )
 _TOUCH_EXISTING = text(
@@ -129,6 +131,18 @@ def radios_to_evict(
     return [mix_id for mix_id, _ in newest_first[max_per_user:]]
 
 
+def radio_is_stale(next_due_at: datetime, *, item_count: int, is_filling: bool, now: datetime) -> bool:
+    """Si pedir la radio otra vez debe regenerarla.
+
+    Misma regla que el worker (`next_due_at <= now`, ya con el jitter del publicador): con otra, la API pediría
+    regeneraciones que el worker ignora. Una radio vacía y no en llenado es la cerrada sin material («Not enough
+    music»): se reintenta aunque aún no le toque.
+    """
+    if next_due_at <= now:
+        return True
+    return item_count == 0 and not is_filling
+
+
 def demand_for_request(current: str, *, is_new: bool) -> str | None:
     """Qué demanda escribe la petición, o `None` si no toca nada.
 
@@ -193,7 +207,9 @@ async def request_radio(
         existing = (await connection.execute(_LOCK_EXISTING, params)).first()
         if existing is not None:
             await connection.execute(_TOUCH_EXISTING, {**params, "mix_id": existing.id})
-            is_fresh = existing.generated_at > now - fresh_for
+            is_fresh = not radio_is_stale(
+                existing.next_due_at, item_count=existing.item_count, is_filling=existing.is_filling, now=now
+            )
             if not is_fresh:
                 await _mark_demand(connection, user_id, now, is_new=False)
             return RadioOutcome(

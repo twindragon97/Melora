@@ -199,8 +199,66 @@ async def test_caso5_vieja_da_202_y_demanda_regeneration(
     header, user = await _linked_user(client, test_db_env, owner_engine)
     artist = await _artist(owner_engine, "Airbourne")
     first = await _post(client, header, "artist", artist)
-    await _run(owner_engine, "UPDATE mix SET generated_at = now() - interval '25 hours' WHERE user_id = :u", u=user)
+    await _run(
+        owner_engine,
+        "UPDATE mix SET generated_at = now() - interval '25 hours', next_due_at = now() - interval '1 minute' "
+        "WHERE user_id = :u",
+        u=user,
+    )
     await _run(owner_engine, "UPDATE mix_generation_state SET demand = 'none' WHERE user_id = :u", u=user)
+
+    second = await _post(client, header, "artist", artist)
+
+    assert second.status_code == 202, second.text
+    assert second.json()["mix"]["id"] == first.json()["mix"]["id"]
+    assert (await _demand(owner_engine, user)).demand == "regeneration"
+
+
+async def test_rsa1_la_vieja_es_la_que_el_worker_regeneraria_no_la_de_24_horas(
+    make_client, test_db_env, owner_engine  # noqa: F811
+) -> None:
+    client = make_client()
+    header, user = await _linked_user(client, test_db_env, owner_engine)
+    artist = await _artist(owner_engine, "Airbourne")
+    await _post(client, header, "artist", artist)
+    await _run(owner_engine, "UPDATE mix_generation_state SET demand = 'none' WHERE user_id = :u", u=user)
+    # Regenerada hace 25 h pero con el jitter del publicador todavía no vencida.
+    await _run(
+        owner_engine,
+        "UPDATE mix SET is_filling = false, generated_at = now() - interval '25 hours', "
+        "next_due_at = now() + interval '1 hour' WHERE user_id = :u",
+        u=user,
+    )
+    await _run(
+        owner_engine,
+        "INSERT INTO mix_item (mix_id, generation, position, track_id) "
+        "SELECT m.id, m.current_generation, 0, :t FROM mix m WHERE m.user_id = :u",
+        u=user, t=await _track(owner_engine, artist, "Item"),
+    )
+
+    fresh = await _post(client, header, "artist", artist)
+
+    assert fresh.status_code == 200, fresh.text
+    assert (await _demand(owner_engine, user)).demand == "none"
+
+    await _run(owner_engine, "UPDATE mix SET next_due_at = now() - interval '1 minute' WHERE user_id = :u", u=user)
+
+    due = await _post(client, header, "artist", artist)
+
+    assert due.status_code == 202, due.text
+    assert (await _demand(owner_engine, user)).demand == "regeneration"
+
+
+async def test_rsa5_la_cerrada_sin_material_se_reintenta_al_pedirla_otra_vez(
+    make_client, test_db_env, owner_engine  # noqa: F811
+) -> None:
+    client = make_client()
+    header, user = await _linked_user(client, test_db_env, owner_engine)
+    artist = await _artist(owner_engine, "Rose Tattoo")
+    first = await _post(client, header, "artist", artist)
+    await _run(owner_engine, "UPDATE mix_generation_state SET demand = 'none' WHERE user_id = :u", u=user)
+    # Cerrada sin pistas, reciente: «Not enough music».
+    await _run(owner_engine, "UPDATE mix SET is_filling = false WHERE user_id = :u", u=user)
 
     second = await _post(client, header, "artist", artist)
 
