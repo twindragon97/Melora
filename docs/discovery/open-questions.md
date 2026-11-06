@@ -4699,6 +4699,17 @@ Tras M29 el owner elige **M23**. Inventario y preguntas en `docs/discovery/m23-m
 13. **Medir Last.fm antes de diseñar:** sí, con un script que ejecuta el owner, como en M22. Hecho:
     `docs/research/lastfm-official/mediciones-m23.md`.
 
+### D-332 · M24a: W3 retirada y código del reset en el fragmento (2026-11-06, decidida)
+
+Ambas con la opción recomendada.
+
+1. **Se retira W3**, la página «This invite has expired or was revoked». `/invite/<código>` no consulta la base para que
+   no sirva de oráculo. Que el código esté caducado, revocado o usado lo dice la app al pegarlo, con
+   `/invitations/preview` y su `reason`.
+2. **Código del reset en el fragmento**: `/reset#<código>`. Así no llega al servidor, al túnel de Cloudflare ni a los
+   registros, a cambio de un script en línea fijado por hash en la CSP. La invitación sigue llevando el código en la ruta
+   (`/invite/<código>`), porque sólo crea una cuenta nueva.
+
 ### D-331 · M24a: preguntas P-1..P-4 de ADR-0039 (2026-11-06, decidida)
 
 Todas con la opción recomendada.

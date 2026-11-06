@@ -42,4 +42,18 @@ Remedio:
 - **Detrás del túnel sin M26, el límite por IP se vuelve global.** El riesgo es una denegación de servicio, no fuerza bruta. Mitigación: no descontar los intentos con código válido.
 - **Un Admin puede tomar la cuenta de un Listener mediante un reset.** Es inherente a `users.manage` y queda auditado.
 
+## Re-auditoría de diseño de ADR-0039 (`5431f5ee`): PASS, 2026-11-06
+
+A1-A4 y H1 quedan cerrados, cada uno con su escenario comprobado. B1-B8 quedan incorporados. El `reason` de
+`/invitations/preview` no es un oráculo: hace falta un código real. El relleno del digest al arrancar no deja ninguna
+ventana explotable.
+
+| # | Sev. | Hallazgo | Remedio |
+|---|---|---|---|
+| N1 | baja | La exclusión del actor `system` depende de que `session_user = melora_app` | Invertirla: sólo se admite `system` si `session_user` es el rol de consola |
+| N2 | media-baja | Con un código válido no hay límite de intentos. Permite enumerar usuarios en `register` y gastar CPU con Argon2 | Eximir del límite sólo los códigos canjeables ahora, comprobar el código antes de Argon2 y poner un tope de fallos por código |
+| N3 | baja | El disparador de inmutabilidad del digest es incompleto | Prohibir valor→NULL y cambiar la versión, comprobar el tombstone también en NULL→valor, exigir digest en todo INSERT nuevo y hacer idempotente el relleno |
+| N4 | baja | `preview` no revalida al emisor como hace A4 | Que lo revalide y devuelva `valid:false` |
+| N5 | baja | El canje del reset no exige que el emisor conserve `users.manage`, y falta el orden de bloqueo del contador del diario | Exigirlo. Bloquear `app_user` primero y el contador el último, con Argon2 fuera |
+
 La enmienda a ADR-0004 refuerza. Las de ADR-0006 son neutras, salvo B3 y B4. La de ADR-0011 §6 debilita y está aceptada.
