@@ -32,7 +32,7 @@ from typing import Protocol
 
 from melora.lastfm.signal_store import LinkGuard
 from melora.personalization.because import BECAUSE_WINDOW_DAYS, candidate_artist_keys, choose_seed, select_albums
-from melora.personalization.batch_plan import DAILY, MixRef, PlannedMix, plan_batch, seeded_candidates, seed_of
+from melora.personalization.batch_plan import DAILY, MixRef, PlannedMix, plan_batch, seeded_candidates, seed_of, unverifiable_seeded
 from melora.personalization.candidate_memory import DurationState, MemoryHit, NoDuration
 from melora.personalization.candidate_resolver import CandidateOutcome, CandidateOutcomeKind, MixCandidate
 from melora.personalization.generation_snapshot_store import GenerationSnapshot
@@ -391,7 +391,14 @@ class GenerationTurnRunner:
             # D-325.2: un sembrado vencido sólo se borra si su semilla ya no es candidata (no si este turno no la
             # planificó), y no depende de que haya Daily publicable. Sin semillas en el perfil el plan no es fiable.
             kept_seeds = {(mix.ref[0], seed[1]) for mix in planned if (seed := seed_of(mix.ref)) is not None}
-            await self._publisher.remove_departed_seeded(guard, kept_seeds | inputs.seeded_candidates)
+            # Tampoco se borra lo que no se puede juzgar por falta de datos (grafo sin leer, etiquetas sin cargar).
+            unverifiable = unverifiable_seeded(
+                snapshot.progress, Profile(inputs.seeds, frozenset(), {}), snapshot.seed_graph_known,
+                snapshot.artist_tags,
+            )
+            await self._publisher.remove_departed_seeded(
+                guard, kept_seeds | inputs.seeded_candidates | unverifiable
+            )
         if end.demand_after == DEMAND_NONE:
             for ref in radios_to_close(planned, tracks_by_mix, snapshot.progress, unread_graph_refs):
                 await self._publisher.close_unbuilt_radio(guard, ref)

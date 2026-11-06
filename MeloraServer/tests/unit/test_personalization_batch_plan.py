@@ -150,3 +150,43 @@ def test_seeded_candidates_includes_selected_artists_and_excludes_the_rest() -> 
     assert ("artist", "s3") not in candidates and ("genre", "s0") not in candidates
     radios = {key for kind, key in candidates if kind == "radio"}
     assert radios == {"s3"}
+
+
+def _unverifiable(refs, *, graph_known=(), tags=None, profile_keys=("s0",)):
+    from melora.personalization.batch_plan import unverifiable_seeded
+    from melora.personalization.profile import Profile, Seed
+
+    seeds = tuple(Seed(key, key, 10, True) for key in profile_keys)
+    profile = Profile(seeds=seeds, known_tracks=frozenset(), track_familiarity={})
+    return unverifiable_seeded(refs, profile, graph_known, tags or {})
+
+
+@pytest.mark.parametrize("kind", ["artist", "radio"])
+def test_unverifiable_seeded_protects_a_profile_seed_whose_graph_was_never_read(kind) -> None:
+    from melora.personalization.batch_plan import seeded_ref
+
+    assert _unverifiable([seeded_ref(kind, "system", "s0")]) == {(kind, "s0")}
+
+
+@pytest.mark.parametrize("kind", ["artist", "radio"])
+def test_unverifiable_seeded_lets_go_when_the_graph_is_known_or_the_seed_left_the_profile(kind) -> None:
+    from melora.personalization.batch_plan import seeded_ref
+
+    ref = seeded_ref(kind, "system", "s0")
+    assert _unverifiable([ref], graph_known={"s0"}) == frozenset()
+    assert _unverifiable([ref], profile_keys=("other",)) == frozenset()
+
+
+def test_unverifiable_seeded_protects_genres_only_while_no_seed_has_tags() -> None:
+    from melora.personalization.batch_plan import seeded_ref
+
+    ref = seeded_ref("genre", "system", "rock")
+    assert _unverifiable([ref], tags={"s0": ()}) == {("genre", "rock")}
+    assert _unverifiable([ref], tags={"s0": (object(),)}) == frozenset()
+
+
+def test_unverifiable_seeded_ignores_classic_and_on_demand_mixes() -> None:
+    from melora.personalization.batch_plan import DAILY, seeded_ref
+
+    refs = [(DAILY, 1), seeded_ref("radio", "on_demand", "s0")]
+    assert _unverifiable(refs) == frozenset()

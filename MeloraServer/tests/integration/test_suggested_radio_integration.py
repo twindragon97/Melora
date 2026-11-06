@@ -241,3 +241,21 @@ async def test_un_artist_mix_vencido_cuya_semilla_salio_de_la_seleccion_se_borra
 
     assert await e.q("SELECT id FROM mix WHERE id = :i", i=artist[e.key("Seed2")]["id"]) == []
     assert await e.q("SELECT id FROM mix WHERE id = :i", i=artist[e.key("Seed0")]["id"])
+
+
+async def test_un_artist_mix_vencido_con_la_cache_de_su_semilla_vaciada_no_se_borra(e: E) -> None:  # noqa: F811
+    guard = await _seed(e)
+    runner = _runner(e, _Provider())
+    await _run_until_settled(e, runner, guard)
+    artist = {m["seed_key"]: m for m in await _mixes(e, guard) if m["kind"] == "artist"}
+    seed2 = e.key("Seed2")
+    assert seed2 in artist
+    # Caché vencida o Last.fm caído: el grafo de Seed2 no está. La semilla sigue en el perfil, así que no se sabe
+    # si dejó de bastar y su mix vencido se conserva (R-sG3).
+    await e.x("DELETE FROM lastfm_similar_artist WHERE artist_key = :k", k=seed2)
+    await e.x("UPDATE lastfm_artist_cache SET similar_status = NULL WHERE artist_key = :k", k=seed2)
+    await e.x("UPDATE mix SET next_due_at = now() - interval '1 minute' WHERE id = :i", i=artist[seed2]["id"])
+
+    await _regenerate(e, runner, guard)
+
+    assert await e.q("SELECT id FROM mix WHERE id = :i", i=artist[seed2]["id"]), "sin grafo leído no se borra"

@@ -256,3 +256,17 @@ async def test_un_genre_vencido_cuya_etiqueta_ya_no_es_candidata_se_borra(e: E) 
 
     assert await e.q("SELECT id FROM mix WHERE id = :i", i=metalcore["id"]) == []
     assert await e.q("SELECT id FROM mix WHERE id = :i", i=genres["Power Metal Mix"]["id"])
+
+
+async def test_un_genre_vencido_no_se_borra_si_ninguna_semilla_tiene_etiquetas_cargadas(e: E) -> None:  # noqa: F811
+    guard = await _seed_user(e, seeds_count=6, similars_per_seed=0)
+    await _seed_genres(e, guard)
+    runner = _runner(e, _Provider())
+    genres = await _publish_three_genres(e, guard, runner)
+    metalcore = genres["Metalcore Mix"]
+    # Las etiquetas de las semillas no están (caché vencida o Last.fm caído): no se sabe qué géneros siguen ahí.
+    await e.x("DELETE FROM lastfm_artist_tag WHERE tag_key = ANY(:keys)", keys=_ALL_TAG_KEYS)
+
+    await _expire_and_regenerate(e, guard, runner, metalcore["id"])
+
+    assert await e.q("SELECT id FROM mix WHERE id = :i", i=metalcore["id"]), "R-sG3: sin datos no se borra"

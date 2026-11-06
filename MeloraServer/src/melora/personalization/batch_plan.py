@@ -227,6 +227,34 @@ def seeded_candidates(
     return frozenset(candidates)
 
 
+def unverifiable_seeded(
+    existing_refs: Collection[MixRef],
+    profile: Profile,
+    seed_graph_known: Collection[str],
+    artist_tags: Mapping[str, Sequence[ArtistTag]],
+) -> frozenset[tuple[str, str]]:
+    """`(kind, seed_key)` de los mixes `system` existentes cuya salida no se puede afirmar con los datos de hoy.
+
+    Un mix no desaparece por una falta temporal de datos (caché vencida, Last.fm caído). Artist y radio: su semilla
+    sigue en el perfil y su grafo de similares aún no se leyó, así que no se sabe si dejó de bastar. Genre: ninguna
+    semilla tiene etiquetas cargadas, así que no se sabe qué géneros siguen ahí.
+    """
+    profile_keys = {seed.artist_key for seed in profile.seeds}
+    tags_loaded = any(artist_tags.values())
+    protected: set[tuple[str, str]] = set()
+    for ref in existing_refs:
+        seed = seed_of(ref)
+        if seed is None or seed[0] != MixOrigin.SYSTEM.value:
+            continue
+        kind, seed_key = ref[0], seed[1]
+        if kind == MixKind.GENRE.value:
+            if not tags_loaded:
+                protected.add((kind, seed_key))
+        elif seed_key in profile_keys and seed_key not in seed_graph_known:
+            protected.add((kind, seed_key))
+    return frozenset(protected)
+
+
 def plan_batch(
     profile: Profile,
     similar: SimilarGraph,

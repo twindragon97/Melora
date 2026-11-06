@@ -66,6 +66,11 @@ _SELECT_GRAPH_KNOWN = text(
     "SELECT artist_key FROM lastfm_artist_cache WHERE artist_key = ANY(CAST(:keys AS text[])) "
     "AND similar_status IS NOT NULL AND top_tracks_status IS NOT NULL"
 )
+# Para decidir si un mix sembrado dejó de ser candidato basta el grafo de similares; las pistas no entran en la selección.
+_SELECT_SIMILAR_KNOWN = text(
+    "SELECT artist_key FROM lastfm_artist_cache WHERE artist_key = ANY(CAST(:keys AS text[])) "
+    "AND similar_status IS NOT NULL"
+)
 _SELECT_TOP_TRACKS = text(
     "SELECT artist_key, title_key, title, rank FROM lastfm_artist_top_track "
     "WHERE artist_key = ANY(CAST(:keys AS text[])) ORDER BY artist_key, rank, title_key"
@@ -163,6 +168,9 @@ class GenerationSnapshot:
     radio_graph_known: frozenset[str] = frozenset()
     #: Nombre con el que Last.fm listó a los similares de las semillas de radio, para pedir sus `top_tracks`.
     radio_similar_names: dict[str, str] = field(default_factory=dict)
+    #: Semillas del perfil cuyo grafo de similares ya se leyó de Last.fm (`similar_status`): sin leer, no se
+    #: sabe si un mix sembrado vencido dejó de ser candidato y no se borra (`unverifiable_seeded`).
+    seed_graph_known: frozenset[str] = frozenset()
 
 
 class PostgresGenerationSnapshotStore:
@@ -201,6 +209,7 @@ class PostgresGenerationSnapshotStore:
             radio_similar_keys = sorted({key for radio_key in radio_keys for key in similar.get(radio_key, {})})
             radio_similar_names = await _read_pool_names(connection, radio_similar_keys)
             radio_graph_known = await _read_graph_known(connection, radio_keys)
+            seed_graph_known = await _read_similar_known(connection, seed_keys)
 
             artist_names = await _read_artist_names(connection, sorted(top_tracks))
             signal_names = await _read_signal_names(connection, user_id)
@@ -238,6 +247,7 @@ class PostgresGenerationSnapshotStore:
             on_demand_radios=on_demand,
             radio_graph_known=radio_graph_known,
             radio_similar_names=radio_similar_names,
+            seed_graph_known=seed_graph_known,
         )
 
 
@@ -245,6 +255,13 @@ async def _read_graph_known(connection: AsyncConnection, artist_keys: list[str])
     if not artist_keys:
         return frozenset()
     rows = await connection.execute(_SELECT_GRAPH_KNOWN, {"keys": artist_keys})
+    return frozenset(row.artist_key for row in rows)
+
+
+async def _read_similar_known(connection: AsyncConnection, artist_keys: list[str]) -> frozenset[str]:
+    if not artist_keys:
+        return frozenset()
+    rows = await connection.execute(_SELECT_SIMILAR_KNOWN, {"keys": artist_keys})
     return frozenset(row.artist_key for row in rows)
 
 
