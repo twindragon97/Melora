@@ -216,3 +216,15 @@ Playlists de prueba: no las borro. La interfaz avisa de que borrar «cannot be u
 La fila de la radio sugerida en Home **no la vi en pantalla**. La base de datos tiene la radio `system` «Majestica Radio» con 25 pistas, creada a las 14:23, pero todas las capturas de Home son anteriores. Hay además una «Majestica Radio» `on_demand` con el mismo título, como permite el 3/3/1.
 
 Observación para el owner: el ✓ de «Save» se queda puesto aunque el mix siga creciendo; la copia guardada tiene las pistas del momento del toque.
+
+## Hallado después del APROBADO (2026-11-06, en el barrido de M24a-1a)
+
+E2 (`b56e8fed`) añadió `artist.catalog_artist_id` a la página externa del artista, pero sólo se ejecutaron
+`test_artist_identity_pages_i2.py` y `test_external_album_route.py`. Se quedó sin ejecutar
+`tests/integration/test_external_pages_route.py::test_artista_devuelve_albums_singles_y_related_con_la_forma_del_contrato`,
+que compara el dict exacto. Falló en sus dos variantes y lo detectó el lote 2 del barrido. Se arregló en `f5ec8e23`
+añadiendo la clave esperada, sin cambiar producción.
+
+**Lección:** una pieza sin migración que cambia la forma de una respuesta tiene que ejecutar todas las pruebas que la
+comparan. Para encontrarlas, buscar con grep la ruta o el nombre del campo vecino. No basta con ejecutar sólo las que
+tocó el agente.
