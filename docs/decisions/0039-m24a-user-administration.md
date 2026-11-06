@@ -384,6 +384,15 @@ Las rutas son las de ADR-0011 §«Reset de credenciales»: `POST /api/v1/admin/u
 
 ### 6. Diario de seguridad (D-104, D-105): nace aquí
 
+> **Requisito para M25, añadido el 2026-11-06 tras la re-auditoría de M24a-1a (R-1, R-2 y R-3).** Hoy las filas del
+> espejo sólo están protegidas por los permisos de columna y por 0057, donde el contador sólo sube. Antes de que un
+> lector de reconciliación **actúe** sobre el diario, una migración tiene que:
+> - exigir que el contador suba exactamente `+1`;
+> - exigir en `INSERT` que `generation = journal_generation` y `journaled_at IS NULL`;
+> - restringir el `UPDATE` a `journaled_at` NULL → valor.
+>
+> El lector tiene que validar la cola contra el checkpoint firmado. Detalle en `docs/improvements.md` §48.1.
+
 **El medio no cambia.** La copia autoritativa es `/data/instance/security-journal/journal.jsonl` (ADR-0004 §8.2), en el
 volumen `instance`, que `api` monta en escritura y `worker` en sólo lectura (`docker-compose.yml:273,354`). En la base
 hay un espejo transaccional.

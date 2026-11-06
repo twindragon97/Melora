@@ -1818,3 +1818,27 @@ Hallados en la revisión de M23b (`docs/quality/m23b-review-audit.md`) y dejados
     - hay que actualizar el comentario de `radio_request.py:74` y el docstring «regla única» de `radio_is_stale`, y ordenar los imports de `tests/unit/test_radio_request.py`.
 14. **`catalog_artist_id` de artistas ocultos por D-150** (B1 de E1-E3): la búsqueda, la biblioteca externa y la página externa del artista lo emiten sin filtrar por visibilidad, y la radio acepta ese artista. Hay que decidir si se filtran las tres rutas a la vez.
 15. **JSON incompleto en `go_to_radio_external_artist_test.dart`** (B2): añadir `on_your_server` y `user_state` para que tenga la forma real.
+
+## 48. Restos de M24a-1a (diario de seguridad y contraseña propia, 2026-11-06)
+
+1. **Requisito previo de M25, no opcional** (R-1, R-2 y R-3 de la re-auditoría de M24a-1a; detalle en
+   `docs/quality/m24a-review-audit.md`). Antes de que exista el lector de reconciliación del diario, hace falta una
+   migración que:
+   - exija que `journal_generation` suba exactamente `+1`;
+   - añada un disparador `BEFORE INSERT` en `security_journal_entry` que exija `generation = journal_generation` y
+     `journaled_at IS NULL`;
+   - permita en `UPDATE` sólo el paso de `journaled_at` de NULL a un valor.
+
+   Sin eso, quien tenga el SQL de `melora_app` puede forjar líneas que `flush` anexa con una cadena válida.
+2. **N3 residual, sólo en Windows de desarrollo:** al cancelar la espera del `flock` queda una ventana de microsegundos
+   entre comprobar la bandera y `_try_acquire`. Arreglo: que el hilo trabaje sobre un `os.dup` propio.
+3. **`checkpoint_ahead` se registra cada 60 s** mientras la cola no alcance al checkpoint. Bastaría con registrarlo una
+   vez por proceso.
+4. **Falta una prueba** que fije que `/me/password` usa `flush_and_checkpoint` y no `flush`.
+5. **El código de la política de contraseña no distingue la causa** (L8/F7). Habría que añadir al `problem+json` un
+   `reason_code` (`too_short`, `too_long`, `denylisted`, `contains_product_name`) para que el cliente diga cuál es. En el
+   cliente sigue `ChangePasswordPolicyViolation.message`, que ya no se usa.
+6. **Fallos de `/me/password` sin auditoría** (B1 de la auditoría): sólo dejan un log INFO. Valorar
+   `users.password.change_failed`, sin valores.
+7. **Estilo:** `_BUMP_GENERATION_SQL =text(` sin espacio (`writer.py`), el orden del import de `SQLAlchemyError` en
+   `cli.py` y la longitud de línea de un docstring de `startup.py`.

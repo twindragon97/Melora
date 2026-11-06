@@ -111,4 +111,34 @@ H1, B2, H4, L1, L4, H5, H2, L5, M1, H3, L7, L3, B4 y L8 quedan cerrados. No hay 
 
 Orden: F6a (checkpoint: L-A, N1, N2, N4) → F6b (llavero y break-glass: L-B, I-1, N3) → F4 (0056, B3) cuando termine la batería.
 
+### Re-revisión de F6a, F6b y F4 (`d11cc194..123cf481`): PASS, 2026-11-06
+
+L-A, N1, N2, N4, L-B, I-1, N3 y B3 (lo pedido) quedan cerrados, sin regresiones. Lo que queda es bajo o informativo y va a mejoras §48:
+
+- N3 queda estrechado, pero en Windows de desarrollo sigue habiendo una ventana de microsegundos;
+- `checkpoint_ahead` se repite cada 60 s;
+- falta la prueba que fija `flush_and_checkpoint` en `/me/password`;
+- detalles de estilo.
+
+### Re-auditoría de F6a, F6b y F4 (`d11cc194..123cf481`): FAIL bajo, 2026-11-06
+
+L-A, N1, L-B e I-1 quedan cerrados. B3 no queda cerrado del todo:
+
+| # | Sev. | Hallazgo |
+|---|---|---|
+| R-1 | baja | El disparador de 0057 deja subir el contador hasta el máximo de `bigint`. El siguiente `stage` falla siempre (DoS), o un salto deja el fichero parado en un hueco |
+| R-2 | baja | El `INSERT` en `security_journal_entry` permite preinsertar `generation+1`. Así se consigue un DoS por choque de clave primaria y una línea forjada que `flush` anexa con la cadena válida |
+| R-3 | baja | El `UPDATE (journaled_at)` sin guarda permite marcar como anexadas filas que no se escribieron, o devolverlas a NULL |
+
+**Decisión del orquestador: aplazado a M25 como requisito previo, sin arreglo en M24a-1a.**
+
+- Los tres exigen el SQL del rol `melora_app`. Con él, ese atacante ya puede borrar usuarios, revocar todas las sesiones o desactivar cuentas, porque tiene `DELETE` y `UPDATE` sobre `app_user`. Proteger el contador frente a ese rol no es una frontera de denegación de servicio que tenga sentido.
+- El riesgo que importa es R-2, la línea forjada. Sólo es grave cuando algo **actúa** sobre el diario, y eso es la reconciliación tras restaurar de M25, que todavía no existe.
+- **Requisito de M25, anotado también en ADR-0039 §6 y en mejoras §48:** antes de que exista el lector de reconciliación, una migración tiene que:
+  - exigir `+1` exacto en el contador;
+  - añadir un disparador `BEFORE INSERT` en `security_journal_entry` que exija `generation = journal_generation` y `journaled_at IS NULL`;
+  - permitir en `UPDATE` sólo el paso de `journaled_at` de NULL a un valor.
+
+  Además, el lector tiene que tratar el diario como no fiable mientras no se valide contra el checkpoint.
+
 Las piezas de servidor van en secuencia: F1a, F1b, F2, F3 y F5. F4 (0056, B3) espera a que termine la batería, porque cambia una migración. F7, del cliente, va en paralelo. Las de ADR-0006 son neutras, salvo B3 y B4. La de ADR-0011 §6 debilita y está aceptada.
