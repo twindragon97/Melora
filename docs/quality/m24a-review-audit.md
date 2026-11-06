@@ -66,4 +66,26 @@ La enmienda a ADR-0004 refuerza.
 | B1 | baja | El límite de intentos de `/me/password` es un contador propio de 5/min, distinto del de login y reauth, y en memoria. Los fallos sólo van al log | **Aceptado.** Se corrige el texto de ADR §5. Auditar los fallos queda para mejoras |
 | B2 | baja | `flush` se fía de la generación de la última línea del fichero. Una línea falsa haría marcar como anexadas filas que no se escribieron | **Arreglar:** en `flush`, comparar el `instance_id` de la cola con el del espejo y rechazar si su generación supera la del espejo |
 | B3 | baja | 0056 concede de más: `INSERT` en `security_journal_state`, y `UPDATE` del contador sin impedir que baje | **Arreglar en 0056**, que aún no se ha aplicado a `melora`: quitar el `INSERT` y añadir que el contador sólo pueda subir |
-| B4 | baja | El checkpoint no guarda la versión de la clave de su MAC | **Arreglar ya**, antes de que el formato se congele: `key_version` dentro de lo firmado | Las de ADR-0006 son neutras, salvo B3 y B4. La de ADR-0011 §6 debilita y está aceptada.
+| B4 | baja | El checkpoint no guarda la versión de la clave de su MAC | **Arreglar ya**, antes de que el formato se congele: `key_version` dentro de lo firmado |
+
+## M24a-1a · Revisión de código (`351e8ed8..ab2d6d89`): PASS con hallazgos, 2026-11-06
+
+El formato `v:1` no necesita ningún cambio.
+
+| # | Sev. | Hallazgo | Decisión |
+|---|---|---|---|
+| H1 | media | Con la base restaurada desde una copia anterior (espejo en 5, fichero en 10), S4 deja arrancar y `flush` marca como anexadas filas que nunca se escribieron. Se pierden eventos en silencio | **Pieza F1a**, junto con B2 de la auditoría: S4 se niega si la cola del fichero va por delante del espejo, y `flush` comprueba el `instance_id` y la generación |
+| H2 | media | La lectura de la cola al arrancar y el checkpoint no toman el `flock`. Una línea a medias rechaza el arranque sin motivo, y el checkpoint puede retroceder | **Pieza F2** |
+| H3 | media | El break-glass falla si el Owner no tiene digest (lo mismo que M1 de la auditoría) | **Pieza F3** |
+| H4 | media | El break-glass puede quedarse la generación 1 antes que `journal_initialized`, y el diario se quedaría sin línea inicial para siempre | **Pieza F1b:** `stage` inserta `journal_initialized` si el contador está a 0 |
+| H5 | media | El 429 cuenta todos los intentos, también los 400 y los 204 | **Aceptado** como decisión explícita: es más simple y no da ventaja a un atacante. Se corrige el docstring en F1b |
+| L1 | baja | No se comprueba el retorno de `os.write`. Una escritura parcial deja una cola corrupta y la instancia no vuelve a arrancar | **F1b:** repetir la escritura hasta completarla o lanzar antes de marcar. La recuperación de una cola truncada se documenta en la spec |
+| L2 | baja | La desviación de S4 (tolerar el fichero ausente si nunca se anexó nada) contradice el texto de la spec | **Aceptada.** Se escribe en la spec §1.3 y §1.7 |
+| L3 | baja | La canonicalización depende de `json` de Python y de lo que devuelva `jsonb` (floats, enteros grandes, `\u0000`) | **Pieza F5:** el payload sólo admite str, int y bool, y se documenta Python `json` como la referencia |
+| L4 | baja | `preflight` crea el fichero con `O_CREAT`, también desde la sonda de salud | **F1b:** comprobar sin crear |
+| L5 | baja | Si se cancela una espera de `flock` dentro de `to_thread`, el hilo queda bloqueado | **F2:** espera con límite |
+| L6 | baja | Una sesión revocada a mitad devuelve 403 `auth.invalid_current_password` | Aceptado: la siguiente petición da el 401 |
+| L7 | baja | El break-glass crea el fichero con 0600 y quizá con otro usuario del contenedor | **F3:** comprobar el usuario del contenedor y documentar que el break-glass corre en `api` |
+| L8 | baja | El cliente muestra en una interfaz en inglés el `detail` de la política, que el servidor manda en español | **Pieza F7 (cliente):** texto propio en `AppStrings` |
+
+Las piezas de servidor van en secuencia: F1a, F1b, F2, F3 y F5. F4 (0056, B3) espera a que termine la batería, porque cambia una migración. F7, del cliente, va en paralelo. Las de ADR-0006 son neutras, salvo B3 y B4. La de ADR-0011 §6 debilita y está aceptada.
