@@ -122,9 +122,9 @@ completa del checkpoint y la reconciliación (M25); `credential_state` (M25); lo
 
 **`0055_user_subject_digest`** `[ADR §1 H1, N3]`
 
-- `app_user.subject_digest text NULL`, `app_user.digest_key_version integer NULL`. Formato del digest: el mismo hex que
-  ya escribe `user_deletion.py` en `user_tombstone.subject_digest` `[A VERIFICAR]` — **tiene que ser idéntico**, porque
-  M24a-5 deja de calcularlo y lo lee de aquí.
+- `app_user.subject_digest bytea NULL` (CHECK `octet_length = 32`) y `app_user.digest_key_version integer NULL`
+  (`>= 1`). **Verificado en S1:** es el mismo formato que `user_tombstone.subject_digest` (`0007:311-319`): bytes crudos
+  de `compute_subject_digest`, en `audit/tombstone.py:86`. Tiene que ser idéntico, porque M24a-5 lo lee de aquí.
 - `CHECK ((subject_digest IS NULL) = (digest_key_version IS NULL))`.
 - Índice único sobre `subject_digest` (los `NULL` del periodo de relleno no chocan).
 - Disparador `BEFORE INSERT OR UPDATE OF subject_digest, digest_key_version` en función `SECURITY DEFINER` propiedad de
