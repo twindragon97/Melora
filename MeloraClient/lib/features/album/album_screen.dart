@@ -518,9 +518,11 @@ class _LoadedState extends ConsumerState<_Loaded> with WidgetsBindingObserver {
             active: isSaved,
             onPressed: () => _toggleSaved(isSaved),
           ),
-        // Sólo catálogo (D-323): un álbum `ytm:` en vivo no tiene id de
-        // catálogo que sembrar.
-        if (!_isYoutubeMusicRef && header.albumId != null)
+        // Sólo catálogo (D-323): la condición es tener id de catálogo que
+        // sembrar, sea cual sea la ref. El servidor da ref `ytm:` a todo álbum
+        // con browse_id aunque también esté catalogado; uno sólo externo
+        // tiene `albumId` null y no ofrece menú.
+        if (header.albumId != null)
           HeroMoreButton(
             menuTitle: header.title,
             actions: <HeroMenuAction>[

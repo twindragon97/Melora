@@ -220,9 +220,37 @@ void main() {
         expect(find.text('$_mixSentinel radio-1'), findsOneWidget);
       });
 
+      // El servidor da ref `ytm:` a todo álbum con browse_id, aunque también
+      // tenga id de catálogo: el menú depende del id, no de la ref.
+      testWidgets('álbum ytm: con id de catálogo la ofrece y siembra con él', (
+        WidgetTester tester,
+      ) async {
+        final RadioRepositoryDouble radio = RadioRepositoryDouble();
+        await _pumpAlbum(
+          tester,
+          shell,
+          radio,
+          fakeYtmAlbum(
+            browseId: 'MPREb_abc',
+            albumId: 'album-cat-9',
+            items: <Map<String, dynamic>>[],
+          ),
+          ytmAlbumRef('MPREb_abc'),
+        );
+
+        await _openMenu(tester, shell);
+        expect(find.text(AppStrings.actionGoToRadio), findsOneWidget);
+        await tester.tap(find.text(AppStrings.actionGoToRadio));
+        await _settle(tester);
+
+        expect(radio.requests, <(RadioEntryKind, String)>[
+          (RadioEntryKind.album, 'album-cat-9'),
+        ]);
+      });
+
       // Decisión: el menú «…» solo existe si tiene alguna acción, así que un
-      // álbum `ytm:` (sin radio) no pinta el botón.
-      testWidgets('álbum externo (ytm:) no la ofrece', (
+      // álbum `ytm:` sin id de catálogo no pinta el botón.
+      testWidgets('álbum externo (ytm:) sin id de catálogo no la ofrece', (
         WidgetTester tester,
       ) async {
         final RadioRepositoryDouble radio = RadioRepositoryDouble();

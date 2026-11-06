@@ -21,12 +21,13 @@ FakeAlbumRepository fakeYtmAlbum({
   bool isSaved = false,
   bool supportsBulkDownload = true,
   Map<String, dynamic>? artwork,
+  String? albumId,
 }) {
   final String ref = ytmAlbumRef(browseId);
   final Map<String, dynamic> json = albumPageJson(
     source: 'youtube_music',
     canonicalRef: ref,
-    albumId: null,
+    albumId: albumId,
     browseId: browseId,
     title: title,
     items: items,
