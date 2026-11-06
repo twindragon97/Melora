@@ -190,6 +190,81 @@ async def test_caso7_mix_ajeno_es_404_identico_al_inexistente(
     assert await _saved_rows(owner_engine, other) == []
 
 
+async def _delete_mix(owner_engine: AsyncEngine, mix_id: uuid.UUID) -> None:  # noqa: F811
+    async with owner_engine.begin() as connection:
+        await connection.execute(text("DELETE FROM mix WHERE id = :m"), {"m": mix_id})
+
+
+async def test_sa2_reintento_con_el_mix_ya_desaparecido_da_200_y_la_misma_playlist(
+    make_client, test_db_env, owner_engine  # noqa: F811
+) -> None:
+    client = make_client()
+    header, user, _ = await _cuenta_y_sesion(client, test_db_env)
+    mix_id, _ = await _mix_with_tracks(owner_engine, user)
+    key = uuid.uuid4()
+    first = await _post(client, header, mix_id, key=key)
+    assert first.status_code == 201, first.text
+    await _delete_mix(owner_engine, mix_id)
+
+    retry = await _post(client, header, mix_id, key=key)
+
+    assert retry.status_code == 200, retry.text
+    assert retry.json()["playlist"]["id"] == first.json()["playlist"]["id"]
+    assert len(await _saved_rows(owner_engine, user)) == 1
+
+
+async def test_sa2_con_el_mix_desaparecido_otra_generacion_sigue_siendo_409_y_borrada_404(
+    make_client, test_db_env, owner_engine  # noqa: F811
+) -> None:
+    client = make_client()
+    header, user, _ = await _cuenta_y_sesion(client, test_db_env)
+    mix_id, _ = await _mix_with_tracks(owner_engine, user)
+    key = uuid.uuid4()
+    first = await _post(client, header, mix_id, key=key)
+    assert first.status_code == 201, first.text
+    await _delete_mix(owner_engine, mix_id)
+
+    other_content = await _post(client, header, mix_id, key=key, generation=2)
+    assert other_content.status_code == 409, other_content.text
+    assert other_content.json()["code"] == "conflict.idempotency_key_reused"
+
+    removed = await _bounded(
+        client.delete(f"{_PLAYLISTS}/{first.json()['playlist']['id']}", headers=header)
+    )
+    assert removed.status_code in (200, 204), removed.text
+    after_delete = await _post(client, header, mix_id, key=key)
+    assert after_delete.status_code == 404, after_delete.text
+
+
+async def test_sa2_una_clave_ajena_no_sondea_nada_con_el_mix_inexistente(
+    make_client, test_db_env, owner_engine  # noqa: F811
+) -> None:
+    client = make_client()
+    header, _, _ = await _cuenta_y_sesion(client, test_db_env)
+    other_header, other, _ = await _cuenta_y_sesion(client, test_db_env)
+    mix_id, _ = await _mix_with_tracks(owner_engine, other)
+    key = uuid.uuid4()
+    assert (await _post(client, other_header, mix_id, key=key)).status_code == 201
+    await _delete_mix(owner_engine, mix_id)
+
+    probe = await _post(client, header, mix_id, key=key)
+
+    assert probe.status_code == 404
+    assert probe.json()["code"] == "mix.not_found"
+
+
+async def test_as3_generation_por_encima_de_int4_es_422(
+    make_client, test_db_env, owner_engine  # noqa: F811
+) -> None:
+    client = make_client()
+    header, user, _ = await _cuenta_y_sesion(client, test_db_env)
+    mix_id, _ = await _mix_with_tracks(owner_engine, user)
+
+    response = await _post(client, header, mix_id, key=uuid.uuid4(), generation=2**31)
+
+    assert response.status_code == 422, response.text
+
+
 async def test_caso8_la_copia_es_independiente_y_las_pistas_sin_audio_entran(
     make_client, test_db_env, owner_engine  # noqa: F811
 ) -> None:

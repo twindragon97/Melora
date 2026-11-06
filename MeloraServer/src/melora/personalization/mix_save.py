@@ -158,12 +158,15 @@ async def save_mix_as_playlist(
     # El lock serializa las altas del usuario: dos reintentos con la misma clave van uno tras otro y el
     # segundo ve la playlist del primero. El choque con el índice, abajo, es la red de seguridad.
     await lock_playlist_creation(connection, user_id)
-    mix = (await connection.execute(_GET_MIX, {"mix_id": mix_id, "user_id": user_id})).first()
-    if mix is None:
-        return MixSaveOutcome(MixSaveStatus.NOT_FOUND)
+    # El reintento se resuelve antes de mirar el mix: el mix puede haber desaparecido (desalojo, caducidad,
+    # purga al desvincular) con la playlist ya en la biblioteca. `_FIND_BY_KEY` filtra por usuario, así que
+    # una clave ajena no encuentra nada y sigue al camino normal sin poder sondear.
     replayed = await _replay(connection, user_id, save_request_key, mix_id, generation)
     if replayed is not None:
         return replayed
+    mix = (await connection.execute(_GET_MIX, {"mix_id": mix_id, "user_id": user_id})).first()
+    if mix is None:
+        return MixSaveOutcome(MixSaveStatus.NOT_FOUND)
 
     tracks = [
         track_id

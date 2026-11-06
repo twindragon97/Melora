@@ -139,7 +139,8 @@ def _session_revoked_response(request_id: str | None) -> JSONResponse:
 class SaveMixBody(BaseModel):
     model_config = {"extra": "forbid"}
 
-    generation: int = Field(strict=True, ge=0)
+    # Tope int4: la columna lo es, y un valor mayor haría fallar a asyncpg (503) en vez de dar 409/422.
+    generation: int = Field(strict=True, ge=0, le=2**31 - 1)
     # Texto y no `date`: el `date` de pydantic acepta también enteros (marcas de tiempo).
     local_date: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
 
