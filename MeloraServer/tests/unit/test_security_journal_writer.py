@@ -19,8 +19,10 @@ from melora.platform.keyring import Keyring
 from melora.platform.security_journal.format import GENESIS_PREV, build_line, validate_chain
 from melora.platform.security_journal.writer import (
     JournalCorrupt,
+    JournalLockTimeout,
     JournalUnavailable,
     KindClass,
+    _ExclusiveFileLock,
     flush,
     kind_class,
     preflight,
@@ -307,6 +309,40 @@ def test_flush_no_marca_si_la_linea_de_la_cola_difiere_de_la_pendiente(tmp_path:
     with pytest.raises(JournalCorrupt):
         asyncio.run(flush(database.engine(), journal_file))
     assert database.entries[2]["journaled_at"] is None
+
+
+def test_flush_llama_a_on_appended_con_el_bloqueo_puesto(tmp_path: Path) -> None:
+    """N4 (H2): dentro del callback otro descriptor no puede tomar el bloqueo, ni siquiera sin espera."""
+    database = FakeDatabase()
+    journal_file = tmp_path / "journal.jsonl"
+    outcomes: list[str] = []
+
+    def probe_lock(tail: object) -> None:
+        other = os.open(journal_file, os.O_RDWR | getattr(os, "O_BINARY", 0))
+        try:
+            try:
+                _ExclusiveFileLock(other).acquire(timeout_seconds=0)
+            except JournalLockTimeout:
+                outcomes.append("bloqueado")
+            else:
+                outcomes.append("libre")
+        finally:
+            os.close(other)
+
+    asyncio.run(flush(database.engine(), journal_file, probe_lock))
+
+    assert outcomes == ["bloqueado"]
+
+
+def test_flush_llama_a_on_appended_tambien_si_no_anexo_nada(tmp_path: Path) -> None:
+    """N2: un checkpoint atrasado se corrige aunque no haya pendientes."""
+    database, journal_file = _flushed_two(tmp_path)
+    tails: list[object] = []
+
+    appended = asyncio.run(flush(database.engine(), journal_file, tails.append))
+
+    assert appended == 0
+    assert [tail.last_generation for tail in tails] == [2]  # type: ignore[attr-defined]
 
 
 def test_la_primera_linea_encadena_con_genesis(tmp_path: Path) -> None:

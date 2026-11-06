@@ -117,11 +117,15 @@ async def initialize_journal(engine: AsyncEngine) -> bool:
 async def flush_and_checkpoint(
     engine: AsyncEngine, journal_file: Path, keyring: Keyring, checkpoint_file: Path
 ) -> int:
-    """Vacia pendientes y, si anexo algo, escribe el checkpoint. Un fallo del checkpoint no tumba el vaciado."""
+    """Vacia pendientes y deja el checkpoint al dia con la cola, anexe o no. Un fallo del checkpoint no tumba el vaciado."""
     def write_under_lock(tail: _FileTail) -> None:
         # H2: corre con el bloqueo del diario puesto, asi que el checkpoint corresponde a la cola leida.
+        # N2: tambien sin anexar, para recuperar un checkpoint atrasado; `write_checkpoint` no reescribe
+        # si ya esta al dia. Una cola vacia (sin `instance_id`) no tiene nada que firmar.
+        if tail.instance_id is None:
+            return
         try:
-            write_checkpoint(checkpoint_file, keyring, tail.last_generation, tail.last_sha256)
+            write_checkpoint(checkpoint_file, keyring, tail.last_generation, tail.last_sha256, tail.instance_id)
         except OSError as error:
             logger.error("security_journal.checkpoint_failed (%s)", type(error).__name__)
 

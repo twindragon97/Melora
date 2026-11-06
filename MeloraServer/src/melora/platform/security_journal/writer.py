@@ -362,8 +362,10 @@ async def flush(
     """B2: con el `flock` puesto, anexa TODAS las pendientes en orden y devuelve cuantas anexo.
 
     Se detiene en el primer hueco (una transaccion aun sin confirmar tiene su `generation` por debajo).
-    H2: si anexo algo, llama a `on_appended` con la cola leida SIN soltar el bloqueo, para que el checkpoint
-    se escriba en el mismo orden que el fichero. Lo que lance `on_appended` se propaga: lo gestiona el llamante.
+    H2: llama a `on_appended` con la cola leida SIN soltar el bloqueo, para que el checkpoint se escriba en el
+    mismo orden que el fichero. N2: se llama tambien si no anexo nada, porque un checkpoint puede ir atrasado
+    respecto a la cola (fallo anterior al escribirlo); el callback decide si le toca hacer algo (una cola
+    vacia trae `instance_id None`). Lo que lance `on_appended` se propaga: lo gestiona el llamante.
     """
     descriptor = os.open(journal_file, os.O_RDWR | os.O_APPEND | os.O_CREAT | _O_BINARY, 0o600)
     lock = _ExclusiveFileLock(descriptor)
@@ -371,7 +373,7 @@ async def flush(
         await asyncio.to_thread(lock.acquire)
         try:
             appended = await _append_pending(engine, descriptor)
-            if appended and on_appended is not None:
+            if on_appended is not None:
                 on_appended(_read_tail(descriptor))
             return appended
         finally:

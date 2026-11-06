@@ -228,8 +228,12 @@ from melora.providers.lastfm_client import LastFmClient, build_lastfm_http_clien
 from melora.platform.keyring import Keyring, lazy_keyring
 from melora.platform.config import security_journal_directory
 from melora.platform.security_journal.health import read_journal_health
-from melora.platform.security_journal.startup import run_periodic_flush
-from melora.platform.security_journal.writer import KindClass, flush, journal_path, preflight
+from melora.platform.security_journal.startup import (
+    default_checkpoint_file,
+    flush_and_checkpoint,
+    run_periodic_flush,
+)
+from melora.platform.security_journal.writer import KindClass, journal_path, preflight
 from melora.interfaces.http.routes.sessions import build_sessions_router
 from melora.interfaces.http.session_enforcement import assert_all_routes_require_session
 from melora.platform.config import (
@@ -790,8 +794,12 @@ def create_app(
                     journal_file=journal_path(security_journal_directory()),
                     keyring=keyring_provider(),
                 ),
-                journal_flush=lambda: flush(
-                    app_engine, journal_path(security_journal_directory())
+                # N2: con checkpoint, para que el cambio de contrasena no deje el checkpoint hasta 60 s atrasado.
+                journal_flush=lambda: flush_and_checkpoint(
+                    app_engine,
+                    journal_path(security_journal_directory()),
+                    keyring_provider(),
+                    default_checkpoint_file(),
                 ),
             ),
             RefreshSessionRateLimiter(limit_per_minute=_PASSWORD_CHANGE_PER_USER_RATE_LIMIT_PER_MINUTE),

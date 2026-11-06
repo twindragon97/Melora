@@ -13,7 +13,7 @@ import pytest
 
 from melora.platform.keyring import Keyring
 from melora.platform.security_journal import startup, writer
-from melora.platform.security_journal.checkpoint import checkpoint_mac, write_checkpoint
+from melora.platform.security_journal import checkpoint as checkpoint_module
 from melora.platform.security_journal.format import GENESIS_PREV, build_line
 from melora.platform.security_journal.startup import (
     JournalStartupRefused,
@@ -26,6 +26,18 @@ from melora.platform.security_journal.startup import (
 INSTANCE = UUID("11111111-1111-1111-1111-111111111111")
 OTHER_INSTANCE = UUID("22222222-2222-2222-2222-222222222222")
 KEYRING = Keyring(active_version=1, keys_by_version={1: bytes(range(32))})
+
+
+def write_checkpoint(
+    path: Path, keyring: Keyring, generation: int, sha256: str, instance_id: str = str(INSTANCE)
+) -> None:
+    checkpoint_module.write_checkpoint(path, keyring, generation, sha256, instance_id)
+
+
+def checkpoint_mac(
+    keyring: Keyring, generation: int, sha256: str, key_version: int, instance_id: str = str(INSTANCE)
+) -> str:
+    return checkpoint_module.checkpoint_mac(keyring, generation, sha256, key_version, instance_id)
 
 
 def _write_journal(path: Path, instance_id: UUID) -> None:
@@ -294,7 +306,98 @@ def test_checkpoint_antiguo_sin_key_version_se_reemplaza_aunque_sea_de_generacio
     assert content["key_version"] == KEYRING.active_version
 
 
+def test_checkpoint_con_generacion_enorme_y_mac_basura_se_reemplaza(tmp_path: Path) -> None:
+    """L-A/N1: antes un fichero asi bloqueaba para siempre los checkpoints legitimos."""
+    target = tmp_path / "journal.checkpoint"
+    target.write_text(
+        json.dumps(
+            {
+                "v": 1,
+                "instance_id": str(INSTANCE),
+                "key_version": 1,
+                "last_generation": 10**9,
+                "last_sha256": "ee" * 32,
+                "mac": "basura",
+            }
+        ),
+        encoding="utf-8",
+    )
+    write_checkpoint(target, KEYRING, 3, "cc" * 32)
+    content = json.loads(target.read_text(encoding="utf-8"))
+    assert content["last_generation"] == 3
+    assert content["mac"] == checkpoint_mac(KEYRING, 3, "cc" * 32, 1)
+
+
+def test_checkpoint_con_key_version_ausente_del_llavero_se_reemplaza(tmp_path: Path) -> None:
+    target = tmp_path / "journal.checkpoint"
+    other_keyring = Keyring(active_version=7, keys_by_version={7: bytes(range(32))})
+    checkpoint_module.write_checkpoint(target, other_keyring, 50, "ee" * 32, str(INSTANCE))
+    write_checkpoint(target, KEYRING, 3, "cc" * 32)
+    content = json.loads(target.read_text(encoding="utf-8"))
+    assert (content["last_generation"], content["key_version"]) == (3, 1)
+
+
+def test_checkpoint_de_otra_instancia_se_reemplaza_aunque_su_mac_sea_valida(tmp_path: Path) -> None:
+    target = tmp_path / "journal.checkpoint"
+    write_checkpoint(target, KEYRING, 50, "ee" * 32, str(OTHER_INSTANCE))
+    write_checkpoint(target, KEYRING, 3, "cc" * 32)
+    content = json.loads(target.read_text(encoding="utf-8"))
+    assert content["last_generation"] == 3
+    assert content["instance_id"] == str(INSTANCE)
+
+
+def test_checkpoint_valido_y_mayor_no_se_reemplaza_y_deja_aviso(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    target = tmp_path / "journal.checkpoint"
+    write_checkpoint(target, KEYRING, 9, "99" * 32)
+    before = target.read_bytes()
+    with caplog.at_level("WARNING", logger="melora.platform.security_journal.checkpoint"):
+        write_checkpoint(target, KEYRING, 4, "44" * 32)
+    assert target.read_bytes() == before
+    assert [record.getMessage() for record in caplog.records] == ["security_journal.checkpoint_ahead"]
+
+
+def test_el_instance_id_va_firmado() -> None:
+    assert checkpoint_mac(KEYRING, 1, "aa" * 32, 1) != checkpoint_mac(KEYRING, 1, "aa" * 32, 1, str(OTHER_INSTANCE))
+
+
 # --- Vaciado periodico --------------------------------------------------------------------------------------
+
+
+def test_flush_and_checkpoint_sin_anexar_pone_al_dia_un_checkpoint_atrasado(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """N2: la cola va por delante del checkpoint y no hay nada que anexar: el vaciado lo corrige igualmente."""
+    target = tmp_path / "journal.checkpoint"
+    write_checkpoint(target, KEYRING, 1, "aa" * 32)
+    tail = writer._FileTail(5, "55" * 32, str(INSTANCE))
+
+    async def fake_flush(engine: object, journal_file: Path, on_appended: object) -> int:
+        on_appended(tail)  # type: ignore[operator]
+        return 0
+
+    monkeypatch.setattr(startup, "flush", fake_flush)
+    appended = asyncio.run(startup.flush_and_checkpoint(object(), tmp_path / "j", KEYRING, target))  # type: ignore[arg-type]
+
+    assert appended == 0
+    content = json.loads(target.read_text(encoding="utf-8"))
+    assert (content["last_generation"], content["last_sha256"]) == (5, "55" * 32)
+    assert content["mac"] == checkpoint_mac(KEYRING, 5, "55" * 32, 1)
+
+
+def test_flush_and_checkpoint_con_cola_vacia_no_escribe_checkpoint(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    target = tmp_path / "journal.checkpoint"
+
+    async def fake_flush(engine: object, journal_file: Path, on_appended: object) -> int:
+        on_appended(writer._FileTail(0, GENESIS_PREV))  # type: ignore[operator]
+        return 0
+
+    monkeypatch.setattr(startup, "flush", fake_flush)
+    asyncio.run(startup.flush_and_checkpoint(object(), tmp_path / "j", KEYRING, target))  # type: ignore[arg-type]
+    assert not target.exists()
 
 
 def test_el_vaciado_periodico_vacia_y_se_para_limpio(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
