@@ -7,15 +7,96 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
+from types import SimpleNamespace
+from typing import Any
+
+from melora.personalization import radio_request
+from melora.personalization.mix_models import RadioEntryKind
 from melora.personalization.radio_request import (
     RADIO_ON_DEMAND_MAX_PER_USER,
+    RadioStatus,
     demand_for_request,
     radio_is_stale,
     radios_to_evict,
+    request_radio,
     seed_from_artist_name,
 )
 
 _T0 = datetime(2026, 11, 5, 12, 0, tzinfo=UTC)
+
+
+class _ConexionFalsa:
+    """Responde al `SELECT` de vínculo y de la radio existente y anota las sentencias de escritura."""
+
+    def __init__(self, existing: Any) -> None:
+        self._existing = existing
+        self.escrituras: list[tuple[str, dict[str, Any]]] = []
+
+    async def execute(self, statement: Any, params: dict[str, Any] | None = None) -> Any:
+        sql = str(statement)
+        if "lastfm_link" in sql:
+            return SimpleNamespace(first=lambda: (1,))
+        if "FOR UPDATE" in sql and "FROM mix WHERE" in sql:
+            return SimpleNamespace(first=lambda: self._existing)
+        self.escrituras.append((sql, params or {}))
+        return SimpleNamespace()
+
+
+async def _pedir_radio_existente(
+    monkeypatch: pytest.MonkeyPatch, *, item_count: int, is_filling: bool, due_in: timedelta
+) -> tuple[Any, _ConexionFalsa]:
+    mix_id = uuid.uuid4()
+    existing = SimpleNamespace(
+        id=mix_id, next_due_at=_T0 + due_in, is_filling=is_filling, item_count=item_count
+    )
+    connection = _ConexionFalsa(existing)
+
+    async def semilla(*_: Any) -> Any:
+        return seed_from_artist_name("AC/DC")
+
+    async def sin_cerrojo(*_: Any, **__: Any) -> None:
+        return None
+
+    async def sin_demanda(*_: Any, **__: Any) -> None:
+        return None
+
+    async def resumen(*_: Any) -> str:
+        return "resumen"
+
+    monkeypatch.setattr(radio_request, "_seed_of", semilla)
+    monkeypatch.setattr(radio_request, "acquire_radio_request_lock", sin_cerrojo)
+    monkeypatch.setattr(radio_request, "_mark_demand", sin_demanda)
+    monkeypatch.setattr(radio_request, "_summary", resumen)
+    outcome = await request_radio(
+        connection, uuid.uuid4(), RadioEntryKind.ARTIST, uuid.uuid4(), _T0, session_id=None  # type: ignore[arg-type]
+    )
+    return outcome, connection
+
+
+def _reabre_en_llenado(connection: _ConexionFalsa) -> list[dict[str, Any]]:
+    return [params for sql, params in connection.escrituras if "SET is_filling = true" in sql]
+
+
+@pytest.mark.asyncio
+async def test_pedir_de_nuevo_una_radio_vacia_y_cerrada_la_devuelve_a_llenado(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    outcome, connection = await _pedir_radio_existente(
+        monkeypatch, item_count=0, is_filling=False, due_in=timedelta(hours=1)
+    )
+    assert outcome.status is RadioStatus.REGENERATING
+    assert len(_reabre_en_llenado(connection)) == 1
+
+
+@pytest.mark.asyncio
+async def test_pedir_de_nuevo_una_radio_vieja_con_pistas_no_toca_is_filling(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    outcome, connection = await _pedir_radio_existente(
+        monkeypatch, item_count=7, is_filling=False, due_in=timedelta(minutes=-1)
+    )
+    assert outcome.status is RadioStatus.REGENERATING
+    assert _reabre_en_llenado(connection) == []
 
 
 def test_el_titulo_es_siempre_artista_radio_y_la_clave_es_la_normalizada() -> None:

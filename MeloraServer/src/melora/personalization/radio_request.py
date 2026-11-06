@@ -34,7 +34,7 @@ from melora.personalization.generation_state_store import (
 from melora.personalization.mix_models import MixSeedKind, RadioEntryKind
 from melora.personalization.mix_publisher_store import FIRST_GENERATION
 from melora.personalization.mix_reading import MixSummary, get_mix
-from melora.personalization.radio_on_demand import radio_is_stale
+from melora.personalization.radio_on_demand import is_closed_without_material, radio_is_stale
 
 RADIO_ON_DEMAND_MAX_PER_USER: Final = 10
 RADIO_ON_DEMAND_FRESH_FOR: Final = timedelta(hours=24)
@@ -71,6 +71,8 @@ _TOUCH_EXISTING = text(
     "UPDATE mix SET last_requested_at = :now, entry_kind = :entry_kind, entry_ref = :entry_ref, "
     "title = :title WHERE id = :mix_id AND user_id = :user_id"
 )
+# R-sR1 (0054): la radio cerrada sin material vuelve a «en llenado» para que el worker la construya como nueva.
+_REOPEN_FILLING = text("UPDATE mix SET is_filling = true WHERE id = :mix_id AND user_id = :user_id")
 # El predicado es el del único parcial de 0051: sin él Postgres no infiere el índice.
 _INSERT_RADIO = text(
     "INSERT INTO mix (id, user_id, kind, slot, current_generation, generated_at, is_filling, next_due_at, "
@@ -236,6 +238,8 @@ async def request_radio(
                 existing.next_due_at, item_count=existing.item_count, is_filling=existing.is_filling, now=now
             )
             if not is_fresh:
+                if is_closed_without_material(item_count=existing.item_count, is_filling=existing.is_filling):
+                    await connection.execute(_REOPEN_FILLING, {"user_id": user_id, "mix_id": existing.id})
                 await _mark_demand(connection, user_id, now, is_new=False)
             return RadioOutcome(
                 RadioStatus.FRESH if is_fresh else RadioStatus.REGENERATING,

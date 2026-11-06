@@ -34,8 +34,6 @@ RADIO_ON_DEMAND_CANDIDATE_MARGIN = 10
 RADIO_ON_DEMAND_IDLE_TTL = timedelta(days=30)
 #: Turnos del ciclo tras los que una radio sin material suficiente se da por perdida.
 RADIO_ON_DEMAND_GIVE_UP_TURNS = 4
-#: Pasadas 24 h desde que se generó, pedirla otra vez la regenera (misma ventana que `radio_request`).
-RADIO_ON_DEMAND_FRESH_FOR = timedelta(hours=24)
 
 
 @dataclass(frozen=True, slots=True)
@@ -95,6 +93,15 @@ def radio_is_stale(next_due_at: datetime, *, item_count: int, is_filling: bool, 
     """
     if next_due_at <= now:
         return True
+    return is_closed_without_material(item_count=item_count, is_filling=is_filling)
+
+
+def is_closed_without_material(*, item_count: int, is_filling: bool) -> bool:
+    """La radio cerrada sin material («Not enough music»): 0 ítems e `is_filling = false`.
+
+    Pedirla otra vez debe devolverla a «en llenado» (R-sR1): sin `is_filling` el worker no la trata como radio sin
+    construir y el cliente sigue pintando «Not enough music».
+    """
     return item_count == 0 and not is_filling
 
 
