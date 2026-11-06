@@ -177,14 +177,15 @@ async def test_b2_la_transaccion_abierta_no_se_anexa_y_el_vaciado_siguiente_la_r
 
     # B toma la 8 y su transaccion sigue abierta durante el vaciado.
     connection_b = await env.app_engine.connect()
-    transaction_b = await connection_b.begin()
-    generation_b = await asyncio.wait_for(
-        stage(connection_b, "credential_changed", {}, user_id), WAIT_SECONDS
-    )
-    assert generation_b == generation_a + 1
-
+    transaction_b = None
     task_c: asyncio.Task[int] | None = None
     try:
+        transaction_b = await connection_b.begin()
+        generation_b = await asyncio.wait_for(
+            stage(connection_b, "credential_changed", {}, user_id), WAIT_SECONDS
+        )
+        assert generation_b == generation_a + 1
+
         # C llega mientras B tiene el candado del contador: espera, no se cuela ni obtiene la misma generacion.
         task_c = asyncio.create_task(_stage_and_commit(env, user_id))
         done, _ = await asyncio.wait({task_c}, timeout=BLOCKED_PROBE_SECONDS)
@@ -197,7 +198,7 @@ async def test_b2_la_transaccion_abierta_no_se_anexa_y_el_vaciado_siguiente_la_r
         await transaction_b.commit()
     finally:
         # Un fallo no debe dejar la transaccion abierta: el TRUNCATE de limpieza esperaria para siempre.
-        if transaction_b.is_active:
+        if transaction_b is not None and transaction_b.is_active:
             await transaction_b.rollback()
         await connection_b.close()
         if task_c is not None and not task_c.done():
