@@ -142,3 +142,44 @@ L-A, N1, L-B e I-1 quedan cerrados. B3 no queda cerrado del todo:
   Además, el lector tiene que tratar el diario como no fiable mientras no se valide contra el checkpoint.
 
 Las piezas de servidor van en secuencia: F1a, F1b, F2, F3 y F5. F4 (0056, B3) espera a que termine la batería, porque cambia una migración. F7, del cliente, va en paralelo. Las de ADR-0006 son neutras, salvo B3 y B4. La de ADR-0011 §6 debilita y está aceptada.
+
+## M24a-1a · Batería e integración I1-I3 (2026-11-07)
+
+**Batería** de integración sobre `123cf481` y posteriores: 2475 pasan, 3 fallan y 1 se omite (la de siempre). Las 2121 omitidas
+de más eran `tests/concurrency`, que sólo corre con `-m concurrency`; las metí en la orden por error. Los 3 fallos estaban en
+`test_keyring_at_startup.py`, y eran de la prueba: tras L-B, los digests de `app_user` cuentan como estado guardado, y la
+`melora_ci` compartida ya no parecía un primer arranque. Arreglado en `9458330d`, con una prueba nueva del rechazo L-B que se
+vio en rojo.
+
+**Integración**, cada pieza con su mutación vista en rojo y revertida:
+- `b9d586cd` (**I1**): el disparador de 0055, ME001 a ME004 y rellenos concurrentes.
+- `ee9915d6` (**I2**): el diario. B2 cubre la transacción abierta y el hueco; S4 cubre el fichero ausente y el de otra
+  instancia.
+- `3b2c8baf` (**I3**): `/me/password` de extremo a extremo y B1.
+- `828d31fb` (**I3b**): el break-glass escribe en el diario como `melora_owner` y rellena el digest.
+
+La igualdad entre el digest al crear y el de la lápida está cubierta por construcción, porque las dos rutas llaman a
+`compute_subject_digest`.
+
+### Auditoría de `63a30f16..828d31fb`: PASS
+Sólo pruebas, sin hallazgos. Las URL salen de `test_db_env` y se niegan a apuntar a `melora`. El diario, el checkpoint y la
+clave van a `tmp_path`. `DISABLE TRIGGER` va en la misma transacción que `ENABLE`. No hay secretos reales.
+
+### Revisión de `63a30f16..828d31fb`: FAIL medio, cerrado
+1. **Medio.** La N5 escribía su propio orden de bloqueo y no probaba el producto. Rehecha en
+   `test_security_journal_lock_order.py` (`0cabd1aa`):
+   - dos `/me/password` de usuarios distintos;
+   - el break-glass contra el `/me/password` del propio Owner, con el entrelazado forzado.
+
+   La mutación de poner `stage` antes del `FOR UPDATE` del usuario da rojo, un 503 por error de base. Que sea un 40P01 se
+   infiere del montaje: el SQLSTATE no se capturó. El break-glass no se mutó por su lado.
+2. **Medio.** En B2, una transacción podía quedar abierta y colgar el `TRUNCATE` del desmontaje. Cerrado en `b04b5d21`: un
+   fallo forzado termina en 18 s.
+3. **Bajo.** H4 (contador a 0) sólo se recorre con la base nueva. Anotado en `b04b5d21`; lo cubren las pruebas unitarias del
+   escritor.
+
+**Re-revisión de `828d31fb..0cabd1aa`: PASS.** Los tres quedan cerrados. Hallazgo nuevo, bajo: la sonda de `pg_locks` miraba
+todo el clúster. En `769854a0` ahora exige que el bloqueador sea el pid del break-glass (`pg_blocking_pids`). Re-revisión de `769854a0`: PASS.
+
+**Laguna que sigue:** el `flock` POSIX no se ha ejecutado nunca. Las pruebas corren en Windows (`msvcrt.locking`), y su
+primera vez real será el rebuild.
