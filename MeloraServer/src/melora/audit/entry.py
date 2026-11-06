@@ -91,6 +91,8 @@ class AuditAction(StrEnum):
     MATCHING_RESOLUTION_CHOSEN = "matching.resolution.chosen"
     USERS_CREATE = "users.create"
     USERS_DELETE = "users.delete"
+    #: Cambio de la propia contraseña (M24a §1.4). Sin valores: sólo `field=password, changed=true`.
+    USERS_PASSWORD_CHANGED = "users.password.changed"
     TOOLCHAIN_YTDLP_UPDATE = "toolchain.ytdlp.update"
     LASTFM_LINKED = "lastfm.linked"
     LASTFM_UNLINKED = "lastfm.unlinked"

@@ -77,6 +77,8 @@ from melora.interfaces.http.routes.auth import build_auth_router
 from melora.interfaces.http.routes.admin_audit import build_admin_audit_router
 from melora.interfaces.http.routes.admin_settings import build_admin_settings_router
 from melora.interfaces.http.routes.admin_status import build_admin_status_router
+from melora.identity.password_change import PasswordChangeService
+from melora.interfaces.http.routes.me_password import ME_PASSWORD_PATH, build_me_password_router
 from melora.interfaces.http.routes.reauth import build_reauth_router
 from melora.interfaces.http.artwork_serving import ArtworkServing
 from melora.interfaces.http.routes.albums import build_albums_router
@@ -227,7 +229,7 @@ from melora.platform.keyring import Keyring, lazy_keyring
 from melora.platform.config import security_journal_directory
 from melora.platform.security_journal.health import read_journal_health
 from melora.platform.security_journal.startup import run_periodic_flush
-from melora.platform.security_journal.writer import journal_path
+from melora.platform.security_journal.writer import KindClass, flush, journal_path, preflight
 from melora.interfaces.http.routes.sessions import build_sessions_router
 from melora.interfaces.http.session_enforcement import assert_all_routes_require_session
 from melora.platform.config import (
@@ -270,6 +272,12 @@ _REAUTH_RATE_LIMIT = RateLimitRule(
     method="POST", path="/api/v1/auth/reauth", limit_per_minute=5
 )
 _REAUTH_PER_USER_RATE_LIMIT_PER_MINUTE = 5
+# M24a S7: cambiar la contraseña verifica la actual con Argon2id, igual que reauth: mismo tope,
+# 5/min por IP y 5/min por cuenta (`routes/me_password.py`).
+_PASSWORD_CHANGE_RATE_LIMIT = RateLimitRule(
+    method="POST", path=ME_PASSWORD_PATH, limit_per_minute=5
+)
+_PASSWORD_CHANGE_PER_USER_RATE_LIMIT_PER_MINUTE = 5
 # M4 §7.2: 60/min por IP, **además** del 60/min por sesión que aplica
 # `RefreshSessionRateLimiter` dentro de `routes/refresh.py` -- sin este
 # segundo contador, cambiar de prefijo en cada petición saltaría el límite
@@ -770,6 +778,25 @@ def create_app(
     app.include_router(build_me_router(permission_store, profile_reader))
     # M27 S8b: el llavero se resuelve aquí porque las rutas de lista firman carátulas.
     keyring_provider = (lambda: keyring) if keyring is not None else _lazy_keyring()
+    # M24a S7. El directorio del diario se lee en cada llamada, como en el arranque.
+    app.include_router(
+        build_me_password_router(
+            PasswordChangeService(
+                engine=app_engine,
+                hasher=password_hasher,
+                instance_name=handshake_settings.server_name,
+                journal_preflight=lambda: preflight(
+                    KindClass.RESTRICTIVE,
+                    journal_file=journal_path(security_journal_directory()),
+                    keyring=keyring_provider(),
+                ),
+                journal_flush=lambda: flush(
+                    app_engine, journal_path(security_journal_directory())
+                ),
+            ),
+            RefreshSessionRateLimiter(limit_per_minute=_PASSWORD_CHANGE_PER_USER_RATE_LIMIT_PER_MINUTE),
+        )
+    )
     # M21 S5. El cliente de Last.fm es síncrono (se llama con `to_thread`) y sin conexiones hasta la
     # primera llamada, así que no hay nada que cerrar si la instancia no tiene credenciales.
     lastfm_http_client = build_lastfm_http_client()
@@ -1244,6 +1271,7 @@ def create_app(
             _HEALTHZ_RATE_LIMIT,
             _LOGIN_RATE_LIMIT,
             _REAUTH_RATE_LIMIT,
+            _PASSWORD_CHANGE_RATE_LIMIT,
             _REFRESH_RATE_LIMIT,
             _LASTFM_CALLBACK_RATE_LIMIT,
         ),
