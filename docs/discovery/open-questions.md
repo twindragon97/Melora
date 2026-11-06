@@ -4706,7 +4706,11 @@ Tras M29 el owner elige **M23**. Inventario y preguntas en `docs/discovery/m23-m
    - Hace falta una variable, provisionalmente `MELORA_PUBLIC_URL`, con el dominio público.
    - El servidor construye con ella los enlaces de invitación y de reset de contraseña, para que alguien de fuera pueda registrarse.
    - La variable se documenta en la spec y en la guía de despliegue. No va al `.env` del owner, que lo edita él.
-   - Si no está configurada, la UI enseña sólo el código y avisa de que falta el dominio.
+   - ~~Si no está configurada, la UI enseña sólo el código y avisa de que falta el dominio.~~ **Enmienda del owner (2026-11-06):**
+     de momento se desarrolla y se prueba en local, y la variable queda preparada pero es opcional. Si no está configurada,
+     el enlace se construye con la dirección con la que el cliente de quien invita llega al servidor (por ejemplo
+     `http://10.0.2.2:8000` en el emulador, o la IP local), y la UI no muestra ningún aviso. Cómo se obtiene esa
+     dirección sin fiarse de cabeceras manipulables lo decide la spec.
    - Encaja con la confianza en el proxy inverso de M26 (D-109), pero no la sustituye.
 3. **Qué abre el enlace:** con la opción recomendada, el servidor sirve en `/invite/<código>` una página mínima, sin formulario. La página:
    - dice «te han invitado a Melora»;
