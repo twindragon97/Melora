@@ -4699,6 +4699,22 @@ Tras M29 el owner elige **M23**. Inventario y preguntas en `docs/discovery/m23-m
 13. **Medir Last.fm antes de diseñar:** sí, con un script que ejecuta el owner, como en M22. Hecho:
     `docs/research/lastfm-official/mediciones-m23.md`.
 
+### D-333 · ADR-0039 aceptado (2026-11-06, decidida)
+
+El owner acepta ADR-0039 (`1de20e00`), que pasa a Accepted. Se aprueban expresamente sus enmiendas:
+
+- **ADR-0004:** el sujeto del diario es sólo el digest y hay un formato único.
+- **ADR-0006 §2/§3/§5:** la regla real de Owner único, sin caché de sesiones y con aviso inmediato por `account.*`.
+- **ADR-0011 §6:** el código va en la ruta sólo para las invitaciones.
+
+También se aceptan las tres propuestas propias:
+
+- `/reset` sin JS;
+- el campo de canje acepta el enlace entero;
+- un código se revoca solo tras 10 fallos.
+
+Siguiente: la spec troceada en sub-entregas que se aprueban por separado. La primera es la cuenta propia.
+
 ### D-332 · M24a: W3 retirada y código del reset en el fragmento (2026-11-06, decidida)
 
 Ambas con la opción recomendada.

@@ -1,6 +1,6 @@
 # ADR-0039: Administración de usuarios, invitaciones, reset de credencial y diario de seguridad (M24a)
 
-- Status: Proposed
+- Status: Accepted (D-333, 2026-11-06). Enmienda ADR-0004 (el sujeto del diario es sólo el digest y el formato queda unificado), ADR-0006 §2/§3/§5 (la regla real de Owner único, sin caché de sesiones y con aviso inmediato) y ADR-0011 §6 (código en la ruta sólo para las invitaciones).
 - Date: 2026-11-06
 - Enmienda: ADR-0004 §8.2 (formato y espejo del diario), ADR-0006 §2 (índice de Owner tal como está; reglas sobre uno
   mismo), §3 y §5 (la caché con `NOTIFY` no se construye), §7 (formato del código), ADR-0009 §7 (tres eventos de cuenta
