@@ -29,6 +29,8 @@ aquí:
   `library/playlist_store.py`, mismo `objid` derivado que la clave 5.
 - **Clave 11** (altas de álbum importado por usuario, tope diario, D-257):
   `library/external_album_save.py`, mismo `objid` derivado.
+- **Clave 14** (radios `on_demand` por usuario, tope de 10, M23c R-sA3):
+  `personalization/radio_request.py`, mismo `objid` derivado.
 """
 
 from __future__ import annotations
@@ -75,6 +77,8 @@ PLAYLIST_IMPORT_RUNNER_LOCK_OBJID = 0
 
 LOVED_SYNC_RUNNER_LOCK_CLASSID = 13
 LOVED_SYNC_RUNNER_LOCK_OBJID = 0
+
+RADIO_REQUEST_LOCK_CLASSID = 14
 
 logger = logging.getLogger(__name__)
 
@@ -250,6 +254,28 @@ async def acquire_album_import_lock(
         timeout_message=(
             "No se pudo obtener el advisory lock de importación de álbumes "
             f"(classid=11) dentro de {lock_timeout_ms} ms."
+        ),
+    )
+
+
+async def acquire_radio_request_lock(
+    connection: AsyncConnection, *, objid: int, lock_timeout_ms: int
+) -> None:
+    """Toma el advisory lock de «Go to radio» (clave 14), por usuario.
+
+    Serializa *contar-desalojar-insertar* del tope de radios `on_demand`. Lo cubre siempre, a
+    diferencia del `FOR UPDATE` de `mix_generation_state`, que no bloquea nada si el usuario no tiene
+    esa fila. `objid` lo deriva `personalization/radio_request.py` del `user_id` (CRC32).
+    """
+    await _acquire_advisory_xact_lock(
+        connection,
+        classid=RADIO_REQUEST_LOCK_CLASSID,
+        objid=objid,
+        lock_timeout_ms=lock_timeout_ms,
+        timeout_error_type=DatabaseUnavailableError,
+        timeout_message=(
+            "No se pudo obtener el advisory lock de radios on_demand "
+            f"(classid=14) dentro de {lock_timeout_ms} ms."
         ),
     )
 

@@ -10,6 +10,7 @@ La identidad es `(user_id, radio, on_demand, seed_key)`, así que dos toques con
 from __future__ import annotations
 
 import uuid
+import zlib
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -20,6 +21,7 @@ from sqlalchemy import bindparam, text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from melora.catalog.normalization import normalize_name
+from melora.data.advisory_lock import acquire_radio_request_lock
 from melora.personalization.generation_state_store import (
     DEMAND_FILLING,
     DEMAND_NONE,
@@ -34,6 +36,7 @@ RADIO_ON_DEMAND_MAX_PER_USER: Final = 10
 RADIO_ON_DEMAND_FRESH_FOR: Final = timedelta(hours=24)
 RADIO_ON_DEMAND_REQUESTS_PER_MINUTE: Final = 10
 
+_REQUEST_LOCK_TIMEOUT_MS = 5000
 _TITLE_SUFFIX = " Radio"
 _MAX_TITLE_CHARS = 200
 
@@ -49,7 +52,9 @@ _SEED_QUERIES = {
     RadioEntryKind.ALBUM: _SEED_FROM_ALBUM,
     RadioEntryKind.ARTIST: _SEED_FROM_ARTIST,
 }
-_IS_LINKED = text("SELECT 1 FROM lastfm_link WHERE user_id = :user_id AND status = 'linked'")
+# `FOR SHARE`: la desvinculación toma `lastfm_link FOR UPDATE` y luego borra `mix`; sin este cerrojo la radio
+# podía comitar su INSERT después y dejar una `on_demand` huérfana que la purga ya no ve.
+_IS_LINKED = text("SELECT 1 FROM lastfm_link WHERE user_id = :user_id AND status = 'linked' FOR SHARE")
 _LOCK_EXISTING = text(
     "SELECT id, next_due_at, is_filling, "
     "(SELECT count(*) FROM mix_item mi WHERE mi.mix_id = mix.id AND mi.generation = mix.current_generation) "
@@ -106,6 +111,12 @@ class RadioSeed:
     key: str
     name: str
     title: str
+
+
+def _lock_objid(user_id: uuid.UUID) -> int:
+    """CRC32 del `user_id` como `int4` con signo; ver `advisory-lock-keys.md`."""
+    unsigned = zlib.crc32(user_id.bytes)
+    return unsigned - 2**32 if unsigned >= 2**31 else unsigned
 
 
 def seed_from_artist_name(name: str | None) -> RadioSeed | None:
@@ -180,6 +191,11 @@ async def request_radio(
     seed = await _seed_of(connection, entry_kind, entry_id)
     if seed is None:
         return RadioOutcome(RadioStatus.ENTRY_NOT_FOUND)
+    # Primero la serialización por usuario y luego el vínculo: sin ella dos peticiones con semillas distintas
+    # cuentan cada una sin ver la fila sin comitar de la otra y ninguna desaloja.
+    await acquire_radio_request_lock(
+        connection, objid=_lock_objid(user_id), lock_timeout_ms=_REQUEST_LOCK_TIMEOUT_MS
+    )
     if (await connection.execute(_IS_LINKED, {"user_id": user_id})).first() is None:
         return RadioOutcome(RadioStatus.LINK_MISSING)
 

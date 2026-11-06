@@ -283,6 +283,55 @@ async def test_caso6_dos_post_concurrentes_dejan_una_sola_fila(
     assert len(await _radios_of(owner_engine, user)) == 1
 
 
+async def _seed_radios(owner_engine: AsyncEngine, user: uuid.UUID, count: int) -> None:  # noqa: F811
+    for index in range(count):
+        await _run(
+            owner_engine,
+            "INSERT INTO mix (id, user_id, kind, slot, current_generation, generated_at, is_filling, "
+            "next_due_at, title, seed_kind, seed_key, seed_name, origin, display_order, entry_kind, "
+            "last_requested_at) VALUES (:id, :u, 'radio', 0, 1, now(), false, now(), :t, 'artist', :k, :t, "
+            "'on_demand', 0, 'artist', now() - make_interval(hours => :h))",
+            id=uuid.uuid4(), u=user, t=f"Sembrada {index} Radio", k=f"sembrada {index}", h=index + 1,
+        )
+
+
+async def test_rsa3_dos_post_concurrentes_con_nueve_radios_dejan_diez_no_once(
+    make_client, test_db_env, owner_engine  # noqa: F811
+) -> None:
+    client = make_client()
+    header, user = await _linked_user(client, test_db_env, owner_engine)
+    await _seed_radios(owner_engine, user, 9)
+    first = await _artist(owner_engine, "Primero")
+    second = await _artist(owner_engine, "Segundo")
+
+    one, two = await asyncio.gather(_post(client, header, "artist", first), _post(client, header, "artist", second))
+
+    assert {one.status_code, two.status_code} == {202}, (one.text, two.text)
+    assert len(await _radios_of(owner_engine, user)) == 10
+
+
+async def test_as2_la_radio_espera_a_la_desvinculacion_y_no_deja_huerfana(
+    make_client, test_db_env, owner_engine  # noqa: F811
+) -> None:
+    client = make_client()
+    header, user = await _linked_user(client, test_db_env, owner_engine)
+    artist = await _artist(owner_engine, "Rose Tattoo")
+
+    # Hace de desvinculación: toma el vínculo FOR UPDATE, como `unlink`, y lo borra al confirmar.
+    async with owner_engine.connect() as unlink:
+        transaction = await unlink.begin()
+        await unlink.execute(text("SELECT 1 FROM lastfm_link WHERE user_id = :u FOR UPDATE"), {"u": user})
+        request = asyncio.create_task(_post(client, header, "artist", artist))
+        await asyncio.sleep(0.7)
+        assert not request.done(), "la radio debe esperar al cerrojo del vínculo, no leerlo sin él"
+        await unlink.execute(text("DELETE FROM lastfm_link WHERE user_id = :u"), {"u": user})
+        await transaction.commit()
+    response = await _bounded(request)
+
+    assert response.status_code == 409, response.text
+    assert await _radios_of(owner_engine, user) == []
+
+
 async def test_caso7_la_oncena_desaloja_la_mas_antigua_con_sus_items(
     make_client, test_db_env, owner_engine  # noqa: F811
 ) -> None:
