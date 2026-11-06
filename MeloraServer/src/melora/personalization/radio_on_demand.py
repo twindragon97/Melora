@@ -14,7 +14,7 @@ from __future__ import annotations
 import uuid
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import TYPE_CHECKING
 
 from melora.personalization.mix_models import MixKind, MixOrigin
@@ -84,6 +84,36 @@ def select_on_demand_radio(
     if radio.entry_key is None:
         return tracks
     return (radio.entry_key, *(track for track in tracks if track != radio.entry_key))
+
+
+def radio_is_stale(next_due_at: datetime, *, item_count: int, is_filling: bool, now: datetime) -> bool:
+    """Si pedir la radio otra vez debe regenerarla.
+
+    Es la regla única: la API la evalúa al recibir la petición y el worker (`radio_regeneration_requested`) la
+    reevalúa con la hora de esa petición. `next_due_at <= now` es el plazo del publicador, ya con su jitter. Una radio
+    vacía y no en llenado es la cerrada sin material («Not enough music»): se reintenta aunque aún no le toque.
+    """
+    if next_due_at <= now:
+        return True
+    return item_count == 0 and not is_filling
+
+
+def radio_regeneration_requested(
+    *,
+    next_due_at: datetime,
+    generated_at: datetime,
+    last_requested_at: datetime,
+    item_count: int,
+    is_filling: bool,
+) -> bool:
+    """Si la radio `on_demand` está vencida y la pidieron de nuevo después de generarse (R-sA4/R-sA5/R-sG5).
+
+    La radio no se regenera sola: sólo cuando una petición la encontró vieja según `radio_is_stale`, que es lo que
+    se reevalúa aquí con la hora de la última petición. Una petición anterior a la generación ya está atendida.
+    """
+    if last_requested_at <= generated_at:
+        return False
+    return radio_is_stale(next_due_at, item_count=item_count, is_filling=is_filling, now=last_requested_at)
 
 
 def is_unbuilt_radio(ref: Sequence[object], progress: Mapping[object, MixProgress]) -> bool:

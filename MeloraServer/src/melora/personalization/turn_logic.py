@@ -168,7 +168,9 @@ def publish_actions(
         if state is None or not state.published:
             if len(track_ids) >= minimum:
                 actions.append(PublishAction(mix.ref, OP_INITIAL, track_ids, mix.presentation))
-        elif demand == DEMAND_REGENERATION and (state.due_at is None or state.due_at <= now):
+        elif (demand == DEMAND_REGENERATION or state.regeneration_requested) and (
+            state.due_at is None or state.due_at <= now
+        ):
             if len(track_ids) >= minimum:
                 actions.append(PublishAction(mix.ref, OP_REGENERATION, track_ids, mix.presentation))
         elif demand in (DEMAND_INITIAL, DEMAND_FILLING, DEMAND_REGENERATION) and track_ids:

@@ -50,6 +50,9 @@ class MixProgress:
     #: El mix está publicado y ya no se llena (`is_filling` falso). `filled` no sirve para saberlo: sólo cuenta
     #: los mixes que se están llenando.
     full: bool = False
+    #: Radio `on_demand` vencida y pedida de nuevo (`radio_regeneration_requested`): se regenera con cualquier demanda
+    #: salvo `none`, no sólo con `regeneration`, porque el usuario puede estar aún en `initial` o `filling`.
+    regeneration_requested: bool = False
 
 
 _NEVER_PUBLISHED = MixProgress(published=False, filled=0)
@@ -62,6 +65,8 @@ def is_settled(state: MixProgress, demand: str | None, now: datetime | None) -> 
     """
     if not state.full or demand is None or now is None:
         return False
+    if state.regeneration_requested:
+        return demand == "none"
     due = state.due_at is None or state.due_at <= now
     # Literal y no la constante de `generation_state_store`: importarla metería SQLAlchemy en este módulo puro.
     return not (demand == "regeneration" and due)

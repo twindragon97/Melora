@@ -38,9 +38,9 @@ from melora.personalization.profile import Profile, Seed, TrackKey
 from melora.personalization.profile_store import read_artist_signals
 from melora.personalization.radio_mix import radio_seed_state, recent_artist_plays
 from melora.personalization.radio_on_demand import (
-    RADIO_ON_DEMAND_FRESH_FOR,
     OnDemandRadio,
     choose_album_entry_track,
+    radio_regeneration_requested,
 )
 from melora.personalization.scoring import SimilarGraph
 from melora.personalization.tag_fill import ArtistTag, TagTrack
@@ -87,12 +87,12 @@ _SELECT_TAG_TRACKS = text(
     "SELECT tag_key, artist_key, title_key, artist_name, title, rank FROM lastfm_tag_top_track "
     "WHERE tag_key = ANY(CAST(:keys AS text[])) ORDER BY tag_key, rank"
 )
-# La radio `on_demand` no vence sola (m23c §4.5): sólo está vencida si la pidieron de nuevo estando vieja.
+_NEVER_DUE = timedelta(days=36500)
+# La radio `on_demand` no vence sola (m23c §4.5): `_read_progress` aplica `radio_regeneration_requested` a estas columnas.
 _SELECT_MIXES = text(
-    "SELECT id, kind, slot, origin, seed_key, current_generation, is_filling, "
-    "CASE WHEN origin <> 'on_demand' THEN next_due_at "
-    "WHEN last_requested_at >= generated_at + make_interval(secs => CAST(:fresh_seconds AS double precision)) "
-    "THEN generated_at ELSE now() + interval '100 years' END AS next_due_at "
+    "SELECT id, kind, slot, origin, seed_key, current_generation, is_filling, next_due_at, generated_at, "
+    "last_requested_at, (SELECT count(*) FROM mix_item mi WHERE mi.mix_id = mix.id "
+    "AND mi.generation = mix.current_generation) AS item_count "
     "FROM mix WHERE user_id = :user_id"
 )
 _SELECT_ON_DEMAND = text(
@@ -369,15 +369,23 @@ async def _read_progress(connection: AsyncConnection, user_id: UUID) -> dict[Mix
     params = {"user_id": user_id}
     filled = {row["id"]: row["filled"] for row in (await connection.execute(_SELECT_FILLED, params)).mappings()}
     return {
-        _mix_ref(row): MixProgress(
-            published=True,
-            filled=filled.get(row["id"], 0),
-            due_at=row["next_due_at"],
-            full=not row["is_filling"],
-        )
-        for row in (
-            await connection.execute(
-                _SELECT_MIXES, {**params, "fresh_seconds": RADIO_ON_DEMAND_FRESH_FOR.total_seconds()}
-            )
-        ).mappings()
+        _mix_ref(row): _mix_progress(row, filled.get(row["id"], 0))
+        for row in (await connection.execute(_SELECT_MIXES, params)).mappings()
     }
+
+
+def _mix_progress(row: Mapping[str, Any], filled: int) -> MixProgress:
+    if row["origin"] != "on_demand":
+        return MixProgress(published=True, filled=filled, due_at=row["next_due_at"], full=not row["is_filling"])
+    requested = row["last_requested_at"] is not None and radio_regeneration_requested(
+        next_due_at=row["next_due_at"],
+        generated_at=row["generated_at"],
+        last_requested_at=row["last_requested_at"],
+        item_count=row["item_count"],
+        is_filling=row["is_filling"],
+    )
+    # La radio `on_demand` no vence sola: sin petición posterior su plazo queda lejos.
+    due_at = row["generated_at"] if requested else row["generated_at"] + _NEVER_DUE
+    return MixProgress(
+        published=True, filled=filled, due_at=due_at, full=not row["is_filling"], regeneration_requested=requested
+    )

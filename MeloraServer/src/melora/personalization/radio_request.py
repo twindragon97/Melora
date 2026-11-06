@@ -28,6 +28,7 @@ from melora.personalization.generation_state_store import (
 from melora.personalization.mix_models import MixSeedKind, RadioEntryKind
 from melora.personalization.mix_publisher_store import FIRST_GENERATION
 from melora.personalization.mix_reading import MixSummary, get_mix
+from melora.personalization.radio_on_demand import radio_is_stale
 
 RADIO_ON_DEMAND_MAX_PER_USER: Final = 10
 RADIO_ON_DEMAND_FRESH_FOR: Final = timedelta(hours=24)
@@ -129,18 +130,6 @@ def radios_to_evict(
     """Las radios `on_demand` que sobran: se conservan las `max_per_user` pedidas más recientemente."""
     newest_first = sorted(rows, key=lambda row: (row[1], row[0]), reverse=True)
     return [mix_id for mix_id, _ in newest_first[max_per_user:]]
-
-
-def radio_is_stale(next_due_at: datetime, *, item_count: int, is_filling: bool, now: datetime) -> bool:
-    """Si pedir la radio otra vez debe regenerarla.
-
-    Misma regla que el worker (`next_due_at <= now`, ya con el jitter del publicador): con otra, la API pediría
-    regeneraciones que el worker ignora. Una radio vacía y no en llenado es la cerrada sin material («Not enough
-    music»): se reintenta aunque aún no le toque.
-    """
-    if next_due_at <= now:
-        return True
-    return item_count == 0 and not is_filling
 
 
 def demand_for_request(current: str, *, is_new: bool) -> str | None:

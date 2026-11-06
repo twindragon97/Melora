@@ -85,13 +85,15 @@ async def _radio(  # noqa: PLR0913
     filling: bool = True,
     due_in: timedelta = timedelta(days=1),
     items: int = 0,
+    generated_ago: timedelta = timedelta(0),
 ) -> uuid.UUID:
     mix_id = uuid.uuid4()
     await e.x(
         "INSERT INTO mix (id, user_id, kind, slot, current_generation, generated_at, is_filling, next_due_at, "
         "title, seed_kind, seed_key, seed_name, origin, entry_kind, entry_ref, last_requested_at) "
-        "VALUES (:i, :u, 'radio', 0, 1, now(), :f, now() + make_interval(secs => :due), 'Radio', 'artist', :k, :n, "
-        "'on_demand', :ek, :er, now() - make_interval(secs => :ago))",
+        "VALUES (:i, :u, 'radio', 0, 1, now() - make_interval(secs => :gen), :f, now() + make_interval(secs => :due), "
+        "'Radio', 'artist', :k, :n, 'on_demand', :ek, :er, now() - make_interval(secs => :ago))",
+        gen=generated_ago.total_seconds(),
         i=mix_id,
         u=guard.user_id,
         f=filling,
@@ -352,6 +354,52 @@ async def test_remove_departed_seeded_borra_el_system_vencido_pero_no_la_on_dema
     assert removed == (system_id,)
     assert await _radio_row(e, on_demand) is not None
     assert len(await _item_ids(e, on_demand)) == 2
+
+
+# 6b. Regenerar al pedirla (R-sA4/R-sA5/R-sG5) -----------------------------------------------------------
+
+
+async def test_la_on_demand_vencida_y_pedida_se_regenera_aunque_el_usuario_este_en_initial(e: E) -> None:  # noqa: F811
+    seed_key, seed_name, entry = await _seed_graph(e, similars=_SIMILARS)
+    guard = await _user(e, demand="initial")
+    mix_id = await _radio(
+        e, guard, seed_key, seed_name, entry_track=entry, filling=False, due_in=timedelta(days=-1),
+        requested_ago=timedelta(hours=1), generated_ago=timedelta(days=2), items=3,
+    )
+
+    assert await _turn(e, _runner(e, _Provider()), guard) is True
+
+    row = await _radio_row(e, mix_id)
+    assert row["current_generation"] == 2
+    assert len(await _item_ids(e, mix_id)) >= RADIO_ON_DEMAND_MIN_PUBLISH
+
+
+async def test_la_on_demand_cerrada_sin_material_y_pedida_dentro_de_24h_se_regenera(e: E) -> None:  # noqa: F811
+    seed_key, seed_name, entry = await _seed_graph(e, similars=_SIMILARS)
+    guard = await _user(e, demand="regeneration")
+    mix_id = await _radio(
+        e, guard, seed_key, seed_name, entry_track=entry, filling=False, due_in=timedelta(hours=22),
+        requested_ago=timedelta(hours=1), generated_ago=timedelta(hours=2), items=0,
+    )
+
+    assert await _turn(e, _runner(e, _Provider()), guard) is True
+
+    row = await _radio_row(e, mix_id)
+    assert row["current_generation"] == 2
+    assert len(await _item_ids(e, mix_id)) >= RADIO_ON_DEMAND_MIN_PUBLISH
+
+
+async def test_la_on_demand_vencida_pero_no_pedida_de_nuevo_no_se_regenera(e: E) -> None:  # noqa: F811
+    seed_key, seed_name, entry = await _seed_graph(e, similars=_SIMILARS)
+    guard = await _user(e, demand="initial")
+    mix_id = await _radio(
+        e, guard, seed_key, seed_name, entry_track=entry, filling=False, due_in=timedelta(days=-1),
+        requested_ago=timedelta(days=3), generated_ago=timedelta(days=2), items=3,
+    )
+
+    await _turn(e, _runner(e, _Provider()), guard)
+
+    assert (await _radio_row(e, mix_id))["current_generation"] == 1
 
 
 # 7. Sin regeneración propia --------------------------------------------------------------------------
