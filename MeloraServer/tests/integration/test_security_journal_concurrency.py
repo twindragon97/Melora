@@ -4,7 +4,7 @@ Spec `docs/specifications/m24a-users.md` §1.7:
 
 - B2: el vaciado se detiene en el hueco y lo retoma otro posterior; el fichero queda en orden, sin huecos ni
   duplicados, con la cadena `prev` valida.
-- N5: dos operaciones de seguridad cruzadas sobre usuarios distintos no se interbloquean.
+- N5 (orden de bloqueo, con las operaciones reales): `test_security_journal_lock_order.py`.
 - S4: espejo con generacion > 0 y fichero ausente o de otra instancia -> el arranque se niega.
 
 Por que no hay un caso "la 8 confirma antes que la 7": `stage` toma `FOR UPDATE` sobre la unica fila de
@@ -277,32 +277,3 @@ async def test_s4_fichero_de_otra_instancia_el_arranque_se_niega(journal_env: Jo
         )
     assert env.journal_file.read_bytes() == (foreign + "\n").encode("utf-8")
 
-
-async def test_n5_dos_operaciones_cruzadas_sobre_usuarios_distintos_no_se_interbloquean(
-    journal_env: JournalEnv,
-) -> None:
-    env = journal_env
-    user_one = await _insert_user(env)
-    user_two = await _insert_user(env)
-    both_hold_their_user = asyncio.Barrier(2)
-
-    async def operation(own_user: uuid.UUID, other_user: uuid.UUID) -> int:
-        async with env.app_engine.connect() as connection:
-            async with connection.begin():
-                # Orden de la spec N5: primero las filas de usuario, `stage` (contador) el ultimo.
-                await connection.execute(
-                    text("SELECT id FROM app_user WHERE id = :id FOR UPDATE"), {"id": own_user}
-                )
-                await both_hold_their_user.wait()
-                # El cruce: cada una lee (sin bloquear) la fila del otro usuario antes de tomar el contador.
-                await connection.execute(text("SELECT status FROM app_user WHERE id = :id"), {"id": other_user})
-                return await stage(connection, "user_disabled", {}, own_user)
-
-    generations = await asyncio.wait_for(
-        asyncio.gather(operation(user_one, user_two), operation(user_two, user_one)), WAIT_SECONDS
-    )
-    assert sorted(generations) == [env.base + 1, env.base + 2]
-
-    appended = await asyncio.wait_for(flush(env.app_engine, env.journal_file), WAIT_SECONDS)
-    assert appended == 2
-    assert _file_chain(env) == [env.base, env.base + 1, env.base + 2]
