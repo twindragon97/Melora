@@ -1078,6 +1078,25 @@ abstract final class AppStrings {
   static const String accountLead = 'Password and the devices signed in.';
   static const String accountSignIn = 'Sign-in';
   static const String accountChangePassword = 'Change password';
+  static const String changePasswordCurrent = 'Current password';
+  static const String changePasswordNew = 'New password';
+  static const String changePasswordConfirm = 'Confirm new password';
+  static const String changePasswordHint = 'At least 10 characters.';
+  static const String changePasswordSignedOutNote =
+      "You'll be signed out on your other devices.";
+  static const String changePasswordSave = 'Save password';
+  static const String changePasswordSaving = 'Saving…';
+  static const String changePasswordDone = 'Password changed';
+  static const String changePasswordMismatch = "The passwords don't match.";
+  static const String changePasswordCurrentRequired =
+      'Enter your current password.';
+  static const String changePasswordWrongCurrent = 'Wrong password.';
+  static const String changePasswordPolicyFallback =
+      'That password is not allowed.';
+  static const String changePasswordRateLimited =
+      'Too many attempts. Wait a moment and try again.';
+  static const String changePasswordFailed =
+      'Password not changed. Check your connection and try again.';
   static const String accountSessions = 'Active sessions';
   static const String accountCurrent = 'Current';
   static const String accountSignOutAll = 'Sign out everywhere';

@@ -6,6 +6,7 @@
 import 'package:melora_client/data/api/auth_repository.dart';
 import 'package:melora_client/data/api/bootstrap_response.dart';
 import 'package:melora_client/data/api/bootstrap_result.dart';
+import 'package:melora_client/data/api/change_password_result.dart';
 import 'package:melora_client/data/api/login_response.dart';
 import 'package:melora_client/data/api/login_result.dart';
 import 'package:melora_client/data/api/refresh_result.dart';
@@ -42,9 +43,8 @@ typedef LogoutWithTokenHandler =
 typedef ListSessionsHandler =
     Future<SessionListResult> Function({required String baseUrl});
 
-typedef BootstrapHandler = Future<BootstrapResult> Function({
-  required String baseUrl,
-});
+typedef BootstrapHandler =
+    Future<BootstrapResult> Function({required String baseUrl});
 
 typedef RevokeSessionHandler =
     Future<RevokeSessionResult> Function({
@@ -184,6 +184,13 @@ class FakeAuthRepository implements AuthRepository {
     required String baseUrl,
     required SessionRevokeScope scope,
   }) => _revokeSessionsHandler(baseUrl: baseUrl, scope: scope);
+
+  @override
+  Future<ChangePasswordResult> changePassword({
+    required String baseUrl,
+    required String currentPassword,
+    required String newPassword,
+  }) async => const ChangePasswordSuccess();
 }
 
 /// Cuerpo `200` válido por defecto (`docs/specifications/m3-login.md` §3.2),
@@ -244,7 +251,6 @@ AuthRepository alwaysSucceedingAuthRepository({Role role = Role.owner}) {
         BootstrapSuccess(buildBootstrapResponse(role: role)),
   );
 }
-
 
 /// Respuesta de `/me/bootstrap` para pruebas.
 ///

@@ -13,6 +13,7 @@ import 'api_client.dart';
 import 'login_request.dart';
 import 'bootstrap_response.dart';
 import 'bootstrap_result.dart';
+import 'change_password_result.dart';
 import 'login_response.dart';
 import 'login_result.dart';
 import 'refresh_request.dart';
@@ -76,6 +77,13 @@ abstract class AuthRepository {
   Future<RevokeSessionsResult> revokeSessions({
     required String baseUrl,
     required SessionRevokeScope scope,
+  });
+
+  /// `POST /api/v1/me/password` (M24a §1.6), autenticado. Nunca lanza.
+  Future<ChangePasswordResult> changePassword({
+    required String baseUrl,
+    required String currentPassword,
+    required String newPassword,
   });
 }
 
@@ -326,6 +334,43 @@ class DioAuthRepository implements AuthRepository {
       return RevokeSessionsSuccess(count is int ? count : 0);
     } catch (_) {
       return const RevokeSessionsFailure();
+    }
+  }
+
+  @override
+  Future<ChangePasswordResult> changePassword({
+    required String baseUrl,
+    required String currentPassword,
+    required String newPassword,
+  }) async {
+    try {
+      await _dio.post<dynamic>(
+        '${_trim(baseUrl)}/api/v1/me/password',
+        data: <String, dynamic>{
+          'current_password': currentPassword,
+          'new_password': newPassword,
+        },
+      );
+      return const ChangePasswordSuccess();
+    } on DioException catch (exception) {
+      return _translateChangePassword(exception);
+    } catch (_) {
+      return const ChangePasswordFailure();
+    }
+  }
+
+  ChangePasswordResult _translateChangePassword(DioException exception) {
+    final Map<String, dynamic>? body = _asJsonMap(exception.response?.data);
+    switch (body?['code']) {
+      case 'auth.password_policy':
+        final Object? detail = body?['detail'];
+        return ChangePasswordPolicyViolation(detail is String ? detail : '');
+      case 'auth.invalid_current_password':
+        return const ChangePasswordWrongCurrent();
+      case 'rate_limited':
+        return const ChangePasswordRateLimited();
+      default:
+        return const ChangePasswordFailure();
     }
   }
 

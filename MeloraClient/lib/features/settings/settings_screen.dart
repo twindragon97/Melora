@@ -21,6 +21,7 @@ import 'package:flutter/semantics.dart' show SemanticsService;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../app/layout_resolver.dart';
 import '../../app/routing/routes.dart';
 import '../../app/theme/app_colors.dart';
 import '../../app/theme/app_gradients.dart';
@@ -39,6 +40,7 @@ import '../../ui/strings/app_strings.dart';
 import '../common/unsent_listens_warning.dart';
 import '../onboarding/onboarding_widgets.dart';
 import '../profile/sub_page.dart';
+import 'change_password.dart';
 
 class SettingsScreen extends ConsumerWidget {
   const SettingsScreen({super.key});
@@ -140,6 +142,7 @@ class SettingsSectionScreen extends StatelessWidget {
       // Las sesiones activas viven en "Account", como en el prototipo; la
       // ruta antigua de dispositivos lleva al mismo sitio.
       'account' || 'devices' => const _AccountView(),
+      'change-password' => const ChangePasswordScreen(),
       'appearance' => const _AppearanceView(),
       'notifications' => const _NotificationsView(),
       'privacy' => const _PrivacyView(),
@@ -292,7 +295,9 @@ class _AccountViewState extends ConsumerState<_AccountView> {
           rows: <SettingsRow>[
             SettingsRow.navigable(
               label: AppStrings.accountChangePassword,
-              onTap: () => _showNotInPreview(ref),
+              onTap: () => ref.read(meloraShellProvider) == MeloraShell.desktop
+                  ? unawaited(showChangePasswordDialog(context))
+                  : context.push(Routes.settingsSection('change-password')),
             ),
           ],
         ),
