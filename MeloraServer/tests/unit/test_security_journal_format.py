@@ -1,0 +1,146 @@
+"""M24a-1a S3: formato `v:1` del diario de seguridad (funciones puras)."""
+
+from __future__ import annotations
+
+import json
+from datetime import UTC, datetime
+from uuid import UUID
+
+import pytest
+
+from melora.platform.security_journal.format import (
+    GENESIS_PREV,
+    JournalFormatError,
+    build_line,
+    canonical_json,
+    validate_chain,
+)
+
+INSTANCE = UUID("11111111-2222-3333-4444-555555555555")
+DIGEST = bytes(range(32))
+AT = datetime(2026, 11, 6, 10, 0, 0, tzinfo=UTC)
+
+
+def _line(generation: int, prev: str, kind: str = "user_disabled", payload: dict | None = None) -> tuple[str, str]:
+    initial = kind == "journal_initialized"
+    return build_line(
+        kind=kind,
+        instance_id=INSTANCE,
+        generation=generation,
+        at=AT,
+        subject_digest=None if initial else DIGEST,
+        digest_key_version=None if initial else 1,
+        payload=payload or {},
+        prev=prev,
+    )
+
+
+def _chain(count: int = 3) -> list[str]:
+    lines: list[str] = []
+    prev = GENESIS_PREV
+    for generation in range(1, count + 1):
+        kind = "journal_initialized" if generation == 1 else "user_disabled"
+        line, prev = _line(generation, prev, kind)
+        lines.append(line)
+    return lines
+
+
+def test_cadena_valida_devuelve_ultima_generacion_y_hash() -> None:
+    lines = _chain(3)
+    last_generation, last_hash = validate_chain(lines)
+    assert last_generation == 3
+    assert last_hash == json.loads(lines[-1])["sha256"]
+
+
+def test_primera_linea_encadena_con_64_ceros() -> None:
+    assert json.loads(_chain(1)[0])["prev"] == "0" * 64
+
+
+def test_cada_prev_es_el_sha256_de_la_anterior() -> None:
+    lines = _chain(3)
+    parsed = [json.loads(line) for line in lines]
+    assert parsed[1]["prev"] == parsed[0]["sha256"]
+    assert parsed[2]["prev"] == parsed[1]["sha256"]
+
+
+def test_alterar_una_linea_rompe_la_validacion() -> None:
+    lines = _chain(3)
+    tampered = json.loads(lines[1])
+    tampered["payload"] = {"x": 1}
+    lines[1] = canonical_json(tampered)
+    with pytest.raises(JournalFormatError, match="linea 2"):
+        validate_chain(lines)
+
+
+def test_rehacer_el_hash_de_una_linea_alterada_rompe_el_encadenado() -> None:
+    lines = _chain(3)
+    forged, _ = _line(2, GENESIS_PREV, payload={"x": 1})  # hash propio valido, prev equivocado
+    lines[1] = forged
+    with pytest.raises(JournalFormatError, match="linea 2"):
+        validate_chain(lines)
+
+
+def test_quitar_una_linea_rompe_la_validacion() -> None:
+    lines = _chain(3)
+    with pytest.raises(JournalFormatError):
+        validate_chain([lines[0], lines[2]])
+
+
+def test_serializacion_estable_y_canonica() -> None:
+    first, _ = _line(2, GENESIS_PREV, payload={"b": 1, "a": {"z": "ñ", "y": 2}})
+    second, _ = _line(2, GENESIS_PREV, payload={"a": {"y": 2, "z": "ñ"}, "b": 1})
+    assert first == second
+    assert " " not in first.replace("ñ", "")
+    assert "\n" not in first
+    assert '"payload":{"a":{"y":2,"z":"ñ"},"b":1}' in first
+    assert first.startswith('{"at":"2026-11-06T10:00:00.000000Z","digest_key_version":1,')
+    assert f'"subject_digest":"{DIGEST.hex()}"' in first
+
+
+def test_linea_no_canonica_se_rechaza() -> None:
+    line = _chain(1)[0]
+    spaced = json.dumps(json.loads(line))
+    with pytest.raises(JournalFormatError):
+        validate_chain([spaced])
+
+
+@pytest.mark.parametrize(
+    "key", ["user_id", "username", "email", "password", "password_hash", "hash", "Email", "USER_ID"]
+)
+def test_payload_con_clave_prohibida_se_rechaza(key: str) -> None:
+    with pytest.raises(JournalFormatError, match="prohibida"):
+        _line(2, GENESIS_PREV, payload={key: "x"})
+
+
+def test_clave_prohibida_anidada_se_rechaza() -> None:
+    with pytest.raises(JournalFormatError, match="prohibida"):
+        _line(2, GENESIS_PREV, payload={"changes": [{"detail": {"email": "a@b.c"}}]})
+
+
+def test_ninguna_linea_generada_contiene_identidad() -> None:
+    line, _ = _line(2, GENESIS_PREV, kind="role_changed", payload={"old_role": "member", "new_role": "admin"})
+    for forbidden in ("user_id", "username", "email", "password", "hash"):
+        assert forbidden not in line
+
+
+def test_solo_journal_initialized_va_sin_sujeto() -> None:
+    with pytest.raises(JournalFormatError):
+        build_line(
+            kind="user_disabled", instance_id=INSTANCE, generation=2, at=AT,
+            subject_digest=None, digest_key_version=None, payload={}, prev=GENESIS_PREV,
+        )
+    with pytest.raises(JournalFormatError):
+        build_line(
+            kind="journal_initialized", instance_id=INSTANCE, generation=1, at=AT,
+            subject_digest=DIGEST, digest_key_version=1, payload={}, prev=GENESIS_PREV,
+        )
+
+
+def test_digest_de_longitud_incorrecta_y_kind_desconocido_se_rechazan() -> None:
+    with pytest.raises(JournalFormatError):
+        build_line(
+            kind="user_disabled", instance_id=INSTANCE, generation=2, at=AT,
+            subject_digest=b"short", digest_key_version=1, payload={}, prev=GENESIS_PREV,
+        )
+    with pytest.raises(JournalFormatError):
+        _line(2, GENESIS_PREV, kind="external_account_unlinked")

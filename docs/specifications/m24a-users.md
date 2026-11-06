@@ -140,7 +140,7 @@ completa del checkpoint y la reconciliación (M25); `credential_state` (M25); lo
 - `security_journal_state`: fila única (`id boolean PK DEFAULT true CHECK (id)`), `instance_id uuid NOT NULL`,
   `journal_generation bigint NOT NULL DEFAULT 0`. La migración inserta la fila con un `instance_id` `[A VERIFICAR]`: si
   ya existe un `instance_id` de instancia en otra tabla o en el llavero (ADR-0004 §8.2), se usa ése; no se inventan dos.
-- `security_journal_entry(generation bigint PK, kind text NOT NULL CHECK IN _JOURNAL_KINDS, subject_digest text NULL,
+- `security_journal_entry(generation bigint PK, kind text NOT NULL CHECK IN _JOURNAL_KINDS, subject_digest bytea NULL (32 bytes, como app_user),
   digest_key_version integer NULL, tombstone_id uuid NULL REFERENCES user_tombstone, payload jsonb NOT NULL,
   at timestamptz NOT NULL, journaled_at timestamptz NULL)`.
   - `_JOURNAL_KINDS` como tupla literal con **nueve** valores: los ocho de ADR §6 (`journal_initialized`,

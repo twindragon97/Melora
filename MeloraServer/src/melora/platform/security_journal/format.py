@@ -1,0 +1,201 @@
+"""Formato de linea `v:1` del diario de seguridad, con encadenado (M24a-1a, ADR-0039 §6).
+
+Funciones puras, sin entrada/salida: el escritor (S4) decide cuando y donde escribir.
+
+### Serializacion canonica (fijada aqui, inmutable una vez publicada)
+
+JSON con claves ordenadas (`sort_keys`, tambien dentro de `payload`), sin espacios (`,` y `:`), UTF-8 sin escapar
+(`ensure_ascii=False`). Una linea = un objeto, sin salto de linea dentro; el salto final lo anade el escritor.
+
+- `subject_digest`: **hex minusculo** de los 32 bytes (o `null` en `journal_initialized`), no base64: se puede
+  comparar a ojo con el de un tombstone.
+- `at`: la fecha del contrato HTTP (UTC, microsegundos, `Z`).
+- `sha256`: hex del SHA-256 de la serializacion canonica del objeto **sin** el campo `sha256`.
+- `prev`: el `sha256` de la linea anterior; 64 ceros en la primera.
+
+### Lo que nunca entra
+
+El diario es legible por quien tenga el volumen y sobrevive al borrado de la cuenta (RGPD), asi que el sujeto
+solo se nombra por su digest. `build_line` **rechaza** (no filtra: un filtro callado oculta el fallo del llamante)
+un `payload` que lleve en cualquier nivel una clave de `FORBIDDEN_PAYLOAD_KEYS`. Los valores no se inspeccionan.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from collections.abc import Iterable, Mapping
+from datetime import datetime
+from typing import Any
+from uuid import UUID
+
+from melora.platform.timestamps import format_contract_timestamp
+
+FORMAT_VERSION = 1
+GENESIS_PREV = "0" * 64
+SUBJECTLESS_KIND = "journal_initialized"
+DIGEST_BYTES = 32
+
+# Debe coincidir con `_JOURNAL_KINDS` de la migracion 0056 (lo vigila una prueba de arquitectura).
+JOURNAL_KINDS = (
+    "journal_initialized",
+    "user_deleted",
+    "user_disabled",
+    "user_enabled",
+    "role_changed",
+    "permissions_changed",
+    "owner_transferred",
+    "credential_changed",
+    "tombstones_overridden",
+)
+
+FORBIDDEN_PAYLOAD_KEYS = frozenset(
+    {
+        "user_id",
+        "username",
+        "email",
+        "password",
+        "password_hash",
+        "hash",
+        "new_password",
+        "current_password",
+        "refresh_token",
+        "token",
+    }
+)
+
+_LINE_FIELDS = frozenset(
+    {
+        "v",
+        "kind",
+        "instance_id",
+        "generation",
+        "at",
+        "subject_digest",
+        "digest_key_version",
+        "payload",
+        "prev",
+        "sha256",
+    }
+)
+
+
+class JournalFormatError(ValueError):
+    """Una linea no cumple el formato `v:1` o la cadena esta rota."""
+
+
+def canonical_json(value: Mapping[str, Any]) -> str:
+    return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+
+
+def _line_hash(fields_without_hash: Mapping[str, Any]) -> str:
+    return hashlib.sha256(canonical_json(fields_without_hash).encode("utf-8")).hexdigest()
+
+
+def _reject_forbidden_keys(value: Any, path: str = "payload") -> None:
+    if isinstance(value, Mapping):
+        for key, inner in value.items():
+            if str(key).lower() in FORBIDDEN_PAYLOAD_KEYS:
+                raise JournalFormatError(f"{path}.{key}: clave prohibida en el diario")
+            _reject_forbidden_keys(inner, f"{path}.{key}")
+    elif isinstance(value, (list, tuple)):
+        for index, inner in enumerate(value):
+            _reject_forbidden_keys(inner, f"{path}[{index}]")
+
+
+def _check_subject(kind: str, subject_digest: bytes | None, digest_key_version: int | None) -> None:
+    if kind not in JOURNAL_KINDS:
+        raise JournalFormatError(f"kind desconocido: {kind!r}")
+    if (subject_digest is None) != (digest_key_version is None):
+        raise JournalFormatError("subject_digest y digest_key_version van juntos o ninguno")
+    if (subject_digest is None) != (kind == SUBJECTLESS_KIND):
+        raise JournalFormatError(f"solo {SUBJECTLESS_KIND} puede (y debe) ir sin sujeto")
+    if subject_digest is not None and len(subject_digest) != DIGEST_BYTES:
+        raise JournalFormatError(f"subject_digest debe medir {DIGEST_BYTES} bytes")
+
+
+def build_line(
+    *,
+    kind: str,
+    instance_id: UUID,
+    generation: int,
+    at: datetime,
+    subject_digest: bytes | None,
+    digest_key_version: int | None,
+    payload: Mapping[str, Any],
+    prev: str,
+) -> tuple[str, str]:
+    """Devuelve `(linea, sha256)`: la linea sin salto final y el hash que el siguiente usara como `prev`."""
+    _check_subject(kind, subject_digest, digest_key_version)
+    if generation < 1:
+        raise JournalFormatError("generation empieza en 1")
+    _reject_forbidden_keys(payload)
+    fields: dict[str, Any] = {
+        "v": FORMAT_VERSION,
+        "kind": kind,
+        "instance_id": str(instance_id),
+        "generation": generation,
+        "at": format_contract_timestamp(at),
+        "subject_digest": None if subject_digest is None else subject_digest.hex(),
+        "digest_key_version": digest_key_version,
+        "payload": dict(payload),
+        "prev": prev,
+    }
+    digest = _line_hash(fields)
+    return canonical_json({**fields, "sha256": digest}), digest
+
+
+def parse_line(line: str) -> dict[str, Any]:
+    """Lee una linea y comprueba forma y hash propio; no mira la cadena."""
+    try:
+        fields = json.loads(line)
+    except json.JSONDecodeError as error:
+        raise JournalFormatError(f"no es JSON: {error}") from error
+    if not isinstance(fields, dict) or set(fields) != _LINE_FIELDS:
+        raise JournalFormatError("campos distintos de los de v:1")
+    if fields["v"] != FORMAT_VERSION:
+        raise JournalFormatError(f"version no soportada: {fields['v']!r}")
+    stored = fields["sha256"]
+    body = {name: value for name, value in fields.items() if name != "sha256"}
+    if stored != _line_hash(body):
+        raise JournalFormatError("sha256 no coincide con el contenido")
+    if canonical_json(fields) != line:
+        raise JournalFormatError("la linea no esta en forma canonica")
+    return fields
+
+
+def validate_chain(
+    lines: Iterable[str],
+    *,
+    expected_prev: str = GENESIS_PREV,
+    first_generation: int = 1,
+) -> tuple[int, str]:
+    """Valida una cadena y devuelve `(ultima generation, ultimo sha256)`.
+
+    Comprueba hash de cada linea, `prev` encadenado, generaciones consecutivas, `instance_id` constante y la
+    regla del sujeto. Una cadena vacia devuelve `(first_generation - 1, expected_prev)`.
+    """
+    last_generation = first_generation - 1
+    last_hash = expected_prev
+    instance_id: str | None = None
+    for number, line in enumerate(lines, start=1):
+        try:
+            fields = parse_line(line)
+            if fields["prev"] != last_hash:
+                raise JournalFormatError("prev no es el sha256 de la linea anterior")
+            if fields["generation"] != last_generation + 1:
+                raise JournalFormatError("generation no es consecutiva")
+            if instance_id is not None and fields["instance_id"] != instance_id:
+                raise JournalFormatError("instance_id cambia dentro del diario")
+            digest = fields["subject_digest"]
+            _check_subject(
+                fields["kind"],
+                None if digest is None else bytes.fromhex(digest),
+                fields["digest_key_version"],
+            )
+        except (JournalFormatError, ValueError) as error:
+            raise JournalFormatError(f"linea {number}: {error}") from error
+        instance_id = fields["instance_id"]
+        last_generation = fields["generation"]
+        last_hash = fields["sha256"]
+    return last_generation, last_hash
