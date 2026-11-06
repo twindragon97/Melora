@@ -98,4 +98,17 @@ M1, B2 y B4 quedan cerrados. Lo nuevo:
 | L-B | baja | `_VERSIONS_IN_USE_SQL` no incluye `app_user.digest_key_version`. Con el llavero perdido, el break-glass o `api` generarían una clave nueva y errónea, y el operador vería «No se ha hecho nada» | **F6:** añadir esa columna, para que perder el llavero con digests ya guardados sea `KeyringUnavailableError` |
 | I-1 | info | El break-glass sólo captura `ConfigurationError`. Un error de la base sale como traza | **F6:** capturar también `SQLAlchemyError` y `OSError` e imprimir sólo el tipo |
 
+### Re-revisión de los arreglos F1a-F5 y F7 (`c8c4cb26..fe423ebb`): PASS, 2026-11-06
+
+H1, B2, H4, L1, L4, H5, H2, L5, M1, H3, L7, L3, B4 y L8 quedan cerrados. No hay interbloqueo entre la base y el fichero.
+
+| # | Sev. | Hallazgo | Decisión |
+|---|---|---|---|
+| N1 | baja-media | El checkpoint, en el volumen `keyring`, no lleva `instance_id`. Si se restauran la base y la instancia desde una copia más antigua, se congela en silencio | **F6a**, junto con L-A: firmar el `instance_id` en el checkpoint, validar la MAC antes de negarse a reemplazarlo y registrar un aviso al saltar la escritura |
+| N2 | baja | Los vaciados de `/me/password` y del break-glass no escriben el checkpoint, y el vaciado periódico no lo hace si no anexa nada | **F6a:** el vaciado periódico escribe el checkpoint si la cola va por delante de él, y `/me/password` usa `flush_and_checkpoint` |
+| N3 | info | Si se cancela la espera en Windows, el hilo sigue sondeando hasta 10 s sobre un descriptor ya cerrado | **F6b:** bandera `cancelled` o un docstring exacto |
+| N4 | baja | No hay prueba de que `on_appended` corra con el bloqueo puesto, y en el cliente queda `ChangePasswordPolicyViolation.message` sin usar | **F6a**: la prueba. El dato sin usar del cliente va a mejoras |
+
+Orden: F6a (checkpoint: L-A, N1, N2, N4) → F6b (llavero y break-glass: L-B, I-1, N3) → F4 (0056, B3) cuando termine la batería.
+
 Las piezas de servidor van en secuencia: F1a, F1b, F2, F3 y F5. F4 (0056, B3) espera a que termine la batería, porque cambia una migración. F7, del cliente, va en paralelo. Las de ADR-0006 son neutras, salvo B3 y B4. La de ADR-0011 §6 debilita y está aceptada.
