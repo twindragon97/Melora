@@ -251,6 +251,16 @@ class _ExclusiveFileLock:
 class _FileTail:
     last_generation: int
     last_sha256: str
+    instance_id: str | None = None
+
+
+def read_journal_tail(journal_file: Path) -> _FileTail:
+    """Ultima linea del fichero, solo lectura (S4 del arranque y checkpoint). Lanza `OSError` o `JournalCorrupt`."""
+    descriptor = os.open(journal_file, os.O_RDONLY | _O_BINARY)
+    try:
+        return _read_tail(descriptor)
+    finally:
+        os.close(descriptor)
 
 
 def _read_tail(descriptor: int) -> _FileTail:
@@ -272,7 +282,7 @@ def _read_tail(descriptor: int) -> _FileTail:
         fields = parse_line(last_line)
     except JournalFormatError as error:
         raise JournalCorrupt(f"ultima linea del diario invalida: {error}") from error
-    return _FileTail(int(fields["generation"]), str(fields["sha256"]))
+    return _FileTail(int(fields["generation"]), str(fields["sha256"]), str(fields["instance_id"]))
 
 
 _READ_INSTANCE_SQL = text("SELECT instance_id FROM security_journal_state")

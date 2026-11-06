@@ -224,6 +224,7 @@ from melora.interfaces.http.routes.lastfm_callback import (
 )
 from melora.providers.lastfm_client import LastFmClient, build_lastfm_http_client
 from melora.platform.keyring import Keyring, lazy_keyring
+from melora.platform.security_journal.startup import run_periodic_flush
 from melora.interfaces.http.routes.sessions import build_sessions_router
 from melora.interfaces.http.session_enforcement import assert_all_routes_require_session
 from melora.platform.config import (
@@ -412,6 +413,14 @@ def _start_artwork_janitor(app: FastAPI) -> "asyncio.Task[None] | None":
     return asyncio.create_task(janitor.run_forever(), name="artwork-janitor")
 
 
+def _start_security_journal_flush(app: FastAPI) -> "asyncio.Task[None] | None":
+    """Arranca el vaciado periodico del diario de seguridad (M24a-1a S5)."""
+    flush_loop = getattr(app.state, "security_journal_flush_loop", None)
+    if flush_loop is None:
+        return None
+    return asyncio.create_task(flush_loop(), name="security-journal-flush")
+
+
 async def _stop_task(task: "asyncio.Task[None] | None") -> None:
     if task is None:
         return
@@ -476,7 +485,8 @@ async def _close_services_on_shutdown(app: FastAPI) -> AsyncIterator[None]:
     loved_runner_task = _start_loved_sync_runner(app)
     backfill_task = _start_artwork_backfill(app)
     janitor_task = _start_artwork_janitor(app)
-    artwork_fetcher: ArtworkFetcher | None = getattr(app.state, "artwork_fetcher", None)
+    journal_flush_task = _start_security_journal_flush(app)
+    artwork_fetcher:ArtworkFetcher | None = getattr(app.state, "artwork_fetcher", None)
     if artwork_fetcher is not None:
         artwork_fetcher.start()
     thumbnail_ingest: ArtworkThumbnailIngest | None = getattr(app.state, "thumbnail_ingest", None)
@@ -511,6 +521,12 @@ async def _close_services_on_shutdown(app: FastAPI) -> AsyncIterator[None]:
         except Exception as exc:
             logging.getLogger(__name__).error(
                 "No se pudo parar el drenador al apagar (%s).", type(exc).__name__
+            )
+        try:
+            await _stop_task(journal_flush_task)
+        except Exception as exc:
+            logging.getLogger(__name__).error(
+                "No se pudo parar el vaciado del diario de seguridad al apagar (%s).", type(exc).__name__
             )
         try:
             await _stop_task(janitor_task)
@@ -1130,6 +1146,8 @@ def create_app(
         artwork_root=artwork_root,
         limits=artwork_limits,
     )
+    # M24a-1a S5. Vaciado periodico del diario de seguridad; se arranca en el `lifespan`.
+    app.state.security_journal_flush_loop = lambda: run_periodic_flush(app_engine, keyring_provider)
     app.state.artwork_fetcher = ArtworkFetcher(
         store=artwork_fetch_store,
         fetcher=app.state.image_fetcher,

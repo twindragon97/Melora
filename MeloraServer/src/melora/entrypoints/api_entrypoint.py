@@ -35,6 +35,7 @@ from melora.interfaces.http.app import create_app
 from melora.platform.config import load_keyring_settings
 from melora.platform.keyring import Keyring, load_keyring
 from melora.platform.logging import MediaTicketRedactionFilter
+from melora.platform.security_journal.startup import prepare_security_journal
 from melora.platform.config import (
     OWNER_PASSWORD_ENV,
     DatabaseRoleCredentials,
@@ -226,6 +227,9 @@ async def _prepare(settings: Settings) -> None:
     # `_load_keyring_or_fail` ya ha detenido el arranque (B1 de ADR-0039 §6).
     try:
         await backfill_subject_digests(settings, keyring)
+        # Antes del bootstrap: `journal_initialized` debe ser la generacion 1, y si la senal S4 se niega
+        # (diario perdido o ajeno) no conviene haber creado ya un Owner.
+        await prepare_security_journal(settings, keyring)
         await bootstrap_owner(settings, keyring)
     except (OSError, SQLAlchemyError) as exc:
         raise DatabaseUnavailableError(str(exc)) from exc

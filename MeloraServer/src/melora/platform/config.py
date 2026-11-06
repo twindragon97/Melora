@@ -1323,6 +1323,16 @@ def security_journal_directory() -> Path:
     return _INSTANCE_ROOT
 
 
+def security_journal_checkpoint_directory() -> Path:
+    """Directorio del checkpoint del diario (D-90): el volumen `keyring`, junto a la clave maestra.
+
+    Es el directorio de la ruta por defecto de la clave (`/keyring`), no el de `MELORA_SECRET_KEY_FILE`:
+    el checkpoint debe vivir en el volumen que el operador respalda aparte de la base y del diario.
+    El nombre del fichero lo pone `platform/security_journal/checkpoint.py`.
+    """
+    return Path(DEFAULT_SECRET_KEY_FILE).parent
+
+
 def load_artwork_root() -> Path:
     """Raíz de los ficheros de carátulas: un volumen propio, fuera de `/data/media`.
 

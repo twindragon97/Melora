@@ -1,0 +1,237 @@
+"""M24a-1a S5: senal S4, `journal_initialized`, checkpoint con MAC y vaciado periodico (sin base de datos)."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+from pathlib import Path
+from uuid import UUID
+
+import pytest
+
+from melora.platform.keyring import Keyring
+from melora.platform.security_journal import startup
+from melora.platform.security_journal.checkpoint import checkpoint_mac, write_checkpoint
+from melora.platform.security_journal.format import GENESIS_PREV, build_line
+from melora.platform.security_journal.startup import (
+    JournalStartupRefused,
+    MirrorState,
+    initialize_journal,
+    run_periodic_flush,
+    verify_journal_against_mirror,
+)
+
+INSTANCE = UUID("11111111-1111-1111-1111-111111111111")
+OTHER_INSTANCE = UUID("22222222-2222-2222-2222-222222222222")
+KEYRING = Keyring(active_version=1, keys_by_version={1: bytes(range(32))})
+
+
+def _write_journal(path: Path, instance_id: UUID) -> None:
+    from datetime import UTC, datetime
+
+    line, _ = build_line(
+        kind="journal_initialized",
+        instance_id=instance_id,
+        generation=1,
+        at=datetime(2026, 11, 6, tzinfo=UTC),
+        subject_digest=None,
+        digest_key_version=None,
+        payload={},
+        prev=GENESIS_PREV,
+    )
+    path.write_bytes((line + "\n").encode("utf-8"))
+
+
+def _state(generation: int = 1, journaled: bool = True) -> MirrorState:
+    return MirrorState(str(INSTANCE), generation, journaled)
+
+
+# --- Senal S4 -----------------------------------------------------------------------------------------------
+
+
+def test_s4_acepta_el_diario_de_la_instancia(tmp_path: Path) -> None:
+    journal = tmp_path / "journal.jsonl"
+    _write_journal(journal, INSTANCE)
+    verify_journal_against_mirror(_state(), journal)
+
+
+def test_s4_se_niega_si_el_fichero_falta(tmp_path: Path) -> None:
+    with pytest.raises(JournalStartupRefused):
+        verify_journal_against_mirror(_state(), tmp_path / "journal.jsonl")
+
+
+def test_s4_se_niega_si_el_fichero_es_ilegible(tmp_path: Path) -> None:
+    journal = tmp_path / "journal.jsonl"
+    journal.write_bytes(b"esto no es un diario\n")
+    with pytest.raises(JournalStartupRefused):
+        verify_journal_against_mirror(_state(), journal)
+
+
+def test_s4_se_niega_si_el_instance_id_es_otro(tmp_path: Path) -> None:
+    journal = tmp_path / "journal.jsonl"
+    _write_journal(journal, OTHER_INSTANCE)
+    with pytest.raises(JournalStartupRefused):
+        verify_journal_against_mirror(_state(), journal)
+
+
+def test_s4_tolera_fichero_ausente_si_nunca_se_anexo_nada(tmp_path: Path) -> None:
+    verify_journal_against_mirror(_state(generation=1, journaled=False), tmp_path / "journal.jsonl")
+
+
+def test_s4_el_error_no_lleva_el_instance_id(tmp_path: Path) -> None:
+    journal = tmp_path / "journal.jsonl"
+    _write_journal(journal, OTHER_INSTANCE)
+    with pytest.raises(JournalStartupRefused) as raised:
+        verify_journal_against_mirror(_state(), journal)
+    assert str(OTHER_INSTANCE) not in str(raised.value)
+    assert str(INSTANCE) not in str(raised.value)
+
+
+# --- journal_initialized ------------------------------------------------------------------------------------
+
+
+class _Result:
+    def __init__(self, value: int) -> None:
+        self._value = value
+
+    def scalar_one(self) -> int:
+        return self._value
+
+
+class _Transaction:
+    async def __aenter__(self) -> None:
+        return None
+
+    async def __aexit__(self, *exc: object) -> None:
+        return None
+
+
+class _FakeConnection:
+    def __init__(self, engine: "_FakeEngine") -> None:
+        self._engine = engine
+
+    async def execute(self, statement: object) -> _Result:
+        return _Result(self._engine.generation)
+
+    def begin(self) -> _Transaction:
+        return _Transaction()
+
+    async def __aenter__(self) -> "_FakeConnection":
+        return self
+
+    async def __aexit__(self, *exc: object) -> None:
+        return None
+
+
+class _FakeEngine:
+    def __init__(self, generation: int) -> None:
+        self.generation = generation
+        self.staged: list[tuple[str, dict, object]] = []
+
+    def connect(self) -> _FakeConnection:
+        return _FakeConnection(self)
+
+
+@pytest.fixture
+def staged(monkeypatch: pytest.MonkeyPatch) -> _FakeEngine:
+    engine = _FakeEngine(generation=0)
+
+    async def fake_stage(connection: _FakeConnection, kind: str, payload: dict, user_id: object = None) -> int:
+        engine.staged.append((kind, payload, user_id))
+        engine.generation += 1
+        return engine.generation
+
+    monkeypatch.setattr(startup, "stage", fake_stage)
+    return engine
+
+
+def test_journal_initialized_se_escribe_una_vez_y_no_se_repite(staged: _FakeEngine) -> None:
+    assert asyncio.run(initialize_journal(staged)) is True
+    assert asyncio.run(initialize_journal(staged)) is False
+    assert staged.staged == [("journal_initialized", {}, None)]
+
+
+def test_journal_initialized_no_se_escribe_si_ya_hay_generacion() -> None:
+    engine = _FakeEngine(generation=3)
+    assert asyncio.run(initialize_journal(engine)) is False
+    assert engine.staged == []
+
+
+# --- Checkpoint ---------------------------------------------------------------------------------------------
+
+
+def test_checkpoint_se_escribe_completo_y_sin_temporales(tmp_path: Path) -> None:
+    target = tmp_path / "journal.checkpoint"
+    write_checkpoint(target, KEYRING, 7, "ab" * 32)
+    content = json.loads(target.read_text(encoding="utf-8"))
+    assert content["last_generation"] == 7
+    assert content["last_sha256"] == "ab" * 32
+    assert content["mac"] == checkpoint_mac(KEYRING, 7, "ab" * 32)
+    assert [entry.name for entry in tmp_path.iterdir()] == ["journal.checkpoint"]
+
+
+def test_checkpoint_reemplaza_el_anterior(tmp_path: Path) -> None:
+    target = tmp_path / "journal.checkpoint"
+    write_checkpoint(target, KEYRING, 1, "aa" * 32)
+    write_checkpoint(target, KEYRING, 2, "bb" * 32)
+    assert json.loads(target.read_text(encoding="utf-8"))["last_generation"] == 2
+
+
+def test_checkpoint_un_fallo_no_deja_el_destino_a_medias(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    target = tmp_path / "journal.checkpoint"
+    write_checkpoint(target, KEYRING, 1, "aa" * 32)
+    before = target.read_bytes()
+
+    def failing_replace(source: object, destination: object) -> None:
+        raise OSError("disco lleno")
+
+    monkeypatch.setattr("melora.platform.security_journal.checkpoint.os.replace", failing_replace)
+    with pytest.raises(OSError):
+        write_checkpoint(target, KEYRING, 2, "bb" * 32)
+    assert target.read_bytes() == before
+    assert [entry.name for entry in tmp_path.iterdir()] == ["journal.checkpoint"]
+
+
+def test_la_mac_cambia_con_el_contenido_y_con_la_clave() -> None:
+    base = checkpoint_mac(KEYRING, 1, "aa" * 32)
+    assert checkpoint_mac(KEYRING, 2, "aa" * 32) != base
+    assert checkpoint_mac(KEYRING, 1, "bb" * 32) != base
+    other = Keyring(active_version=1, keys_by_version={1: bytes(32)})
+    assert checkpoint_mac(other, 1, "aa" * 32) != base
+
+
+# --- Vaciado periodico --------------------------------------------------------------------------------------
+
+
+def test_el_vaciado_periodico_vacia_y_se_para_limpio(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[int] = []
+
+    async def fake_flush(engine: object, journal_file: Path, keyring: Keyring, checkpoint_file: Path) -> int:
+        calls.append(1)
+        if len(calls) == 2:
+            raise RuntimeError("base caida")  # un fallo no mata el bucle
+        return 0
+
+    monkeypatch.setattr(startup, "flush_and_checkpoint", fake_flush)
+
+    async def scenario() -> tuple[int, bool]:
+        task = asyncio.create_task(
+            run_periodic_flush(
+                object(),  # type: ignore[arg-type]
+                lambda: KEYRING,
+                journal_directory=tmp_path,
+                checkpoint_file=tmp_path / "journal.checkpoint",
+                interval_seconds=0.01,
+            )
+        )
+        await asyncio.sleep(0.12)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        calls_at_stop = len(calls)
+        await asyncio.sleep(0.05)
+        return calls_at_stop, len(calls) == calls_at_stop
+
+    calls_at_stop, stayed_stopped = asyncio.run(scenario())
+    assert calls_at_stop >= 3  # siguio tras el fallo
+    assert stayed_stopped

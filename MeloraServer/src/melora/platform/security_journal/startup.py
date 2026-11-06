@@ -1,0 +1,168 @@
+"""Arranque del diario de seguridad en `api` (M24a-1a S5, ADR-0039 §6, spec m24a-users §1.3).
+
+Orden en la preparacion de `api`: relleno del digest -> senal S4 -> `journal_initialized` si
+`journal_generation = 0` -> vaciado de pendientes (con checkpoint). Despues, un vaciado periodico.
+
+Los mensajes de error no llevan datos de usuario: solo rutas de instancia y la causa.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncEngine
+
+from melora.data.engine import create_app_engine
+from melora.platform.config import (
+    Settings,
+    security_journal_checkpoint_directory,
+    security_journal_directory,
+)
+from melora.platform.errors import ConfigurationError
+from melora.platform.keyring import Keyring
+from melora.platform.security_journal.checkpoint import CHECKPOINT_FILE_NAME, write_checkpoint
+from melora.platform.security_journal.writer import (
+    JournalCorrupt,
+    flush,
+    journal_path,
+    read_journal_tail,
+    stage,
+)
+
+logger = logging.getLogger(__name__)
+
+#: Suposicion aceptada (spec m24a-users §1.3): cada 60 s.
+FLUSH_INTERVAL_SECONDS = 60.0
+
+_READ_MIRROR_SQL = text(
+    "SELECT instance_id, journal_generation, "
+    "EXISTS (SELECT 1 FROM security_journal_entry WHERE journaled_at IS NOT NULL) AS has_journaled "
+    "FROM security_journal_state"
+)
+_LOCK_GENERATION_SQL = text("SELECT journal_generation FROM security_journal_state FOR UPDATE")
+
+
+class JournalStartupRefused(ConfigurationError):
+    """S4: el espejo y el fichero no concuerdan; `api` no arranca. Sin datos de usuario."""
+
+
+@dataclass(frozen=True, slots=True)
+class MirrorState:
+    instance_id: str
+    generation: int
+    has_journaled_entries: bool
+
+
+async def read_mirror_state(engine: AsyncEngine) -> MirrorState:
+    async with engine.connect() as connection:
+        row = (await connection.execute(_READ_MIRROR_SQL)).one()
+        await connection.rollback()
+    return MirrorState(str(row.instance_id), int(row.journal_generation), bool(row.has_journaled))
+
+
+def verify_journal_against_mirror(state: MirrorState, journal_file: Path) -> None:
+    """Senal S4. Lanza `JournalStartupRefused` si el fichero no es el diario de esta instancia.
+
+    Un fichero con contenido debe llevar siempre el `instance_id` del espejo. Un fichero ausente o vacio solo
+    se tolera si nunca se anexo nada (ninguna fila con `journaled_at`): un fallo entre el primer `stage` y el
+    primer vaciado no pierde nada y el vaciado lo repone. Si el espejo ya anexo algo, la ausencia es perdida.
+    """
+    try:
+        tail = read_journal_tail(journal_file)
+    except FileNotFoundError:
+        tail = None
+    except (OSError, JournalCorrupt) as error:
+        raise JournalStartupRefused(
+            f"El diario de seguridad {journal_file} no se puede leer ({type(error).__name__}); no se arranca."
+        ) from error
+    if tail is None or tail.instance_id is None:
+        if state.generation > 0 and state.has_journaled_entries:
+            raise JournalStartupRefused(
+                f"Falta el diario de seguridad {journal_file} y el espejo dice que ya se anexo contenido; "
+                "no se arranca. Restaure el fichero del volumen de instancia."
+            )
+        return
+    if tail.instance_id != state.instance_id:
+        raise JournalStartupRefused(
+            f"El diario de seguridad {journal_file} pertenece a otra instancia; no se arranca."
+        )
+
+
+async def initialize_journal(engine: AsyncEngine) -> bool:
+    """Escribe `journal_initialized` si `journal_generation = 0`; devuelve si lo escribio.
+
+    La comprobacion va DENTRO del `FOR UPDATE` del contador: con dos `api`, el segundo ve `generation > 0`.
+    """
+    async with engine.connect() as connection:
+        async with connection.begin():
+            generation = (await connection.execute(_LOCK_GENERATION_SQL)).scalar_one()
+            if int(generation) != 0:
+                return False
+            await stage(connection, "journal_initialized", {}, None)
+    return True
+
+
+async def flush_and_checkpoint(
+    engine: AsyncEngine, journal_file: Path, keyring: Keyring, checkpoint_file: Path
+) -> int:
+    """Vacia pendientes y, si anexo algo, escribe el checkpoint. Un fallo del checkpoint no tumba el vaciado."""
+    appended = await flush(engine, journal_file)
+    if appended:
+        try:
+            tail = read_journal_tail(journal_file)
+            write_checkpoint(checkpoint_file, keyring, tail.last_generation, tail.last_sha256)
+        except (OSError, JournalCorrupt) as error:
+            logger.error("security_journal.checkpoint_failed (%s)", type(error).__name__)
+    return appended
+
+
+def default_checkpoint_file() -> Path:
+    return security_journal_checkpoint_directory() / CHECKPOINT_FILE_NAME
+
+
+async def prepare_journal(
+    engine: AsyncEngine, journal_directory: Path, keyring: Keyring, checkpoint_file: Path
+) -> None:
+    journal_file = journal_path(journal_directory)
+    verify_journal_against_mirror(await read_mirror_state(engine), journal_file)
+    if await initialize_journal(engine):
+        logger.info("security_journal.initialized")
+    try:
+        await flush_and_checkpoint(engine, journal_file, keyring, checkpoint_file)
+    except JournalCorrupt as error:
+        raise JournalStartupRefused(
+            f"El diario de seguridad {journal_file} esta corrupto; no se arranca."
+        ) from error
+
+
+async def prepare_security_journal(settings: Settings, keyring: Keyring) -> None:
+    """Punto de entrada de la preparacion de `api`: abre su conexion como `melora_app`."""
+    engine = create_app_engine(settings)
+    try:
+        await prepare_journal(engine, security_journal_directory(), keyring, default_checkpoint_file())
+    finally:
+        await engine.dispose()
+
+
+async def run_periodic_flush(
+    engine: AsyncEngine,
+    keyring_provider: Callable[[], Keyring],
+    *,
+    journal_directory: Path | None = None,
+    checkpoint_file: Path | None = None,
+    interval_seconds: float = FLUSH_INTERVAL_SECONDS,
+) -> None:
+    """Vaciado periodico; se detiene al cancelar la tarea. Un fallo se registra y el bucle sigue."""
+    journal_file = journal_path(journal_directory or security_journal_directory())
+    target = checkpoint_file or default_checkpoint_file()
+    while True:
+        await asyncio.sleep(interval_seconds)
+        try:
+            await flush_and_checkpoint(engine, journal_file, keyring_provider(), target)
+        except Exception as error:  # noqa: BLE001 - la salud (S6) lo vera como pendientes; aqui solo el tipo
+            logger.error("security_journal.periodic_flush_failed (%s)", type(error).__name__)
