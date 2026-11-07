@@ -144,6 +144,10 @@ class _Harness:
                 user_id=user_id, display_name="Actor", role=role, session_id=session_id
             )
 
+        async def fake_notify(connection, user_id):  # type: ignore[no-untyped-def]
+            self.engine.order.append("notify")
+
+        monkeypatch.setattr(module, "notify_permissions_changed", fake_notify)
         monkeypatch.setattr(module, "stage", fake_stage)
         monkeypatch.setattr(module, "record", fake_record)
         monkeypatch.setattr(module, "load_audit_actor", fake_actor)
@@ -202,7 +206,7 @@ async def test_owner_promotes_a_listener_bumps_version_audits_and_stages_last(ow
         "role_after": "admin",
     }
     assert owner.staged == [("role_changed", {"from": "listener", "to": "admin"}, LISTENER_ID)]
-    assert owner.engine.order[-2:] == ["record", "stage"]
+    assert owner.engine.order[-3:] == ["record", "notify", "stage"]
     assert owner.journal.classes == [KindClass.EXPANSIVE]
     assert owner.journal.flushes == 1
 
@@ -367,7 +371,7 @@ async def test_revoking_downloads_request_inserts_a_false_row_and_is_restrictive
     assert owner.staged == [
         ("permissions_changed", {"revoked": [DOWNLOADS], "restored": []}, LISTENER_ID)
     ]
-    assert owner.engine.order[-2:] == ["record", "stage"]
+    assert owner.engine.order[-3:] == ["record", "notify", "stage"]
     assert owner.journal.classes == [KindClass.RESTRICTIVE]
     assert owner.journal.flushes == 1
 

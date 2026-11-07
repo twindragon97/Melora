@@ -43,6 +43,7 @@ from melora.audit.entry import (
     PersonalField,
 )
 from melora.audit.store import record
+from melora.identity.account_events_notify import notify_sessions_revoked
 from melora.identity.passwords import Argon2PasswordHasher, validate_password_policy
 from melora.platform.errors import DatabaseUnavailableError, WeakPasswordError
 from melora.platform.security_journal.writer import stage
@@ -69,7 +70,7 @@ _STAMP_REAUTH_SQL = text(
 )
 _REVOKE_OTHER_SESSIONS_SQL = text(
     "UPDATE session SET revoked_at = :now, revoke_reason = :reason "
-    "WHERE user_id = :user_id AND revoked_at IS NULL AND id != :session_id"
+    "WHERE user_id = :user_id AND revoked_at IS NULL AND id != :session_id RETURNING id"
 )
 # Todas las familias de las demás sesiones, no sólo las recién revocadas: una familia viva cuya
 # sesión ya constaba revocada seguiría siendo una credencial válida para quien la robó.
@@ -204,8 +205,12 @@ class PasswordChangeService:
                     "user_id": user_id,
                     "session_id": session_id,
                 }
-                await connection.execute(_REVOKE_OTHER_SESSIONS_SQL, revocation)
+                revoked = await connection.execute(_REVOKE_OTHER_SESSIONS_SQL, revocation)
+                revoked_ids = [row["id"] for row in revoked.mappings()]
                 await connection.execute(_REVOKE_OTHER_REFRESH_TOKENS_SQL, revocation)
+                await notify_sessions_revoked(
+                    connection, user_id, revoked_ids, REVOKE_REASON_PASSWORD_CHANGED
+                )
                 actor = await load_audit_actor(
                     connection, user_id=user_id, session_id=session_id
                 )

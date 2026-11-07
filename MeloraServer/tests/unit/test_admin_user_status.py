@@ -31,6 +31,7 @@ PEER_ADMIN_ID = uuid.UUID(int=5)
 LISTENER_ID = uuid.UUID(int=3)
 DISABLED_ID = uuid.UUID(int=4)
 SESSION_ID = uuid.UUID(int=99)
+REVOKED_SESSION_IDS = [uuid.UUID(int=200 + n) for n in range(3)]
 
 
 def _row(user_id: uuid.UUID, role: Role, status: str = "active") -> dict:
@@ -47,12 +48,16 @@ ROWS = {
 
 
 class _Result:
-    def __init__(self, row: dict | None = None, rowcount: int = 1) -> None:
+    def __init__(self, row: dict | None = None, rowcount: int = 1, rows: list[dict] | None = None) -> None:
         self._row = row
+        self._rows = rows or []
         self.rowcount = rowcount
 
     def mappings(self) -> "_Result":
         return self
+
+    def __iter__(self):  # type: ignore[no-untyped-def]
+        return iter(self._rows)
 
     def first(self) -> dict | None:
         return self._row
@@ -74,7 +79,7 @@ class _Connection:
         if statement is module._LOCK_USER_SQL:
             return _Result(ROWS.get(params["user_id"]))
         if statement is module._REVOKE_SESSIONS_SQL:
-            return _Result(rowcount=3)
+            return _Result(rows=[{"id": REVOKED_SESSION_IDS[n]} for n in range(3)])
         return _Result()
 
 
@@ -141,6 +146,20 @@ class _Harness:
                 user_id=user_id, display_name="Actor", role=role, session_id=session_id
             )
 
+        async def fake_notify_disabled(connection, user_id):  # type: ignore[no-untyped-def]
+            self.engine.order.append("notify:status_changed")
+
+        async def fake_notify_permissions(connection, user_id):  # type: ignore[no-untyped-def]
+            self.engine.order.append("notify:permissions_changed")
+
+        async def fake_notify_sessions(connection, user_id, session_ids, reason_code):  # type: ignore[no-untyped-def]
+            self.engine.order.append("notify:session_revoked")
+            self.revoked_notified = (user_id, list(session_ids), reason_code)
+
+        self.revoked_notified: tuple | None = None
+        monkeypatch.setattr(module, "notify_account_disabled", fake_notify_disabled)
+        monkeypatch.setattr(module, "notify_permissions_changed", fake_notify_permissions)
+        monkeypatch.setattr(module, "notify_sessions_revoked", fake_notify_sessions)
         monkeypatch.setattr(module, "stage", fake_stage)
         monkeypatch.setattr(module, "record", fake_record)
         monkeypatch.setattr(module, "load_audit_actor", fake_actor)
@@ -194,7 +213,13 @@ async def test_owner_disables_listener_revokes_all_sessions_audits_and_stages_la
     assert entry.target_user.user_id == LISTENER_ID  # type: ignore[attr-defined]
     assert entry.change_summary.as_json() == {"scope": "all", "revoked_count": 3}  # type: ignore[attr-defined]
     assert owner.staged == [("user_disabled", {"via": "admin"}, LISTENER_ID)]
-    assert owner.engine.order[-2:] == ["record", "stage"]
+    assert owner.engine.order[-4:] == [
+        "record",
+        "notify:status_changed",
+        "notify:session_revoked",
+        "stage",
+    ]
+    assert owner.revoked_notified == (LISTENER_ID, REVOKED_SESSION_IDS, "account_disabled")
     assert owner.journal.flushes == 1
     assert owner.journal.classes == [KindClass.RESTRICTIVE]
 
@@ -221,7 +246,7 @@ async def test_owner_enables_disabled_user(owner: _Harness) -> None:
     assert owner.engine.ran(module._REVOKE_SESSIONS_SQL) == []
     assert owner.recorded[0].action is AuditAction.USERS_ENABLE  # type: ignore[attr-defined]
     assert owner.staged == [("user_enabled", {"via": "admin"}, DISABLED_ID)]
-    assert owner.engine.order[-2:] == ["record", "stage"]
+    assert owner.engine.order[-3:] == ["record", "notify:permissions_changed", "stage"]
     assert owner.journal.classes == [KindClass.EXPANSIVE]
     assert owner.journal.flushes == 1
 

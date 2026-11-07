@@ -64,6 +64,7 @@ from melora.audit.entry import (
 )
 from melora.audit.actor_snapshot import load_audit_actor
 from melora.audit.store import best_effort_audit, record
+from melora.identity.account_events_notify import notify_sessions_revoked
 from melora.platform.errors import DatabaseUnavailableError
 
 # Conjunto cerrado de `revoke_reason` (§6.3). Columna interna: no se expone
@@ -245,6 +246,7 @@ async def _revoke_sessions_for_user(
                     _REVOKE_REFRESH_TOKENS_FOR_SESSIONS_SQL,
                     {"now": now, "reason": reason, "session_ids": revoked_ids},
                 )
+                await notify_sessions_revoked(connection, user_id, revoked_ids, reason)
                 if on_revoked is not None:
                     await on_revoked(connection, len(revoked_ids))
     return len(revoked_ids)
@@ -406,6 +408,9 @@ class SessionService:
                     connection, session_id=session_id, reason=_REASON_USER_REVOKED, now=now
                 )
                 if revoked_now:
+                    await notify_sessions_revoked(
+                        connection, user_id, [session_id], _REASON_USER_REVOKED
+                    )
                     await _audit_user_revocation(
                         connection,
                         user_id=user_id,

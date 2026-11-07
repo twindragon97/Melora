@@ -42,6 +42,7 @@ from melora.audit.entry import (
     ChangeSummary,
 )
 from melora.audit.store import record
+from melora.identity.account_events_notify import notify_permissions_changed
 from melora.identity.permission_store import PermissionStore, UnknownUserError
 from melora.identity.permissions import (
     REASON_MISSING_PERMISSION,
@@ -206,8 +207,8 @@ class UserAccessService:
             AuditAction.USERS_ROLE_CHANGE,
             ChangeSummary.role_changed(before, new_role),
         )
-        # S5 añade aquí los `pg_notify` (`account.permissions_changed`): dentro de la transacción, antes del
-        # `stage` y del commit. Lo último que bloquea la transacción (N5).
+        # Aviso dentro de la transacción (ADR-0039 §7); lo último que bloquea sigue siendo el `stage` (N5).
+        await notify_permissions_changed(connection, target_id)
         await stage(
             connection,
             "role_changed",
@@ -268,7 +269,7 @@ class UserAccessService:
             AuditAction.USERS_PERMISSIONS_CHANGE,
             ChangeSummary.permissions_changed(len(to_revoke), len(to_restore)),
         )
-        # S5: ver `_change_role`.
+        await notify_permissions_changed(connection, target_id)
         await stage(
             connection,
             "permissions_changed",

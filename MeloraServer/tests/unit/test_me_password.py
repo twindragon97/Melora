@@ -37,6 +37,9 @@ class _Rows:
     def mappings(self) -> "_Rows":
         return self
 
+    def __iter__(self):  # type: ignore[no-untyped-def]
+        return iter(())
+
     def first(self) -> dict | None:
         return self._row
 

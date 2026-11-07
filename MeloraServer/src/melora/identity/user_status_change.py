@@ -39,6 +39,11 @@ from melora.audit.entry import (
     SessionRevokeScope,
 )
 from melora.audit.store import record
+from melora.identity.account_events_notify import (
+    notify_account_disabled,
+    notify_permissions_changed,
+    notify_sessions_revoked,
+)
 from melora.identity.permission_store import PermissionStore, UnknownUserError
 from melora.identity.permissions import (
     REASON_MISSING_PERMISSION,
@@ -64,7 +69,7 @@ _UPDATE_STATUS_SQL = text(
 )
 _REVOKE_SESSIONS_SQL = text(
     "UPDATE session SET revoked_at = :now, revoke_reason = :reason "
-    "WHERE user_id = :user_id AND revoked_at IS NULL"
+    "WHERE user_id = :user_id AND revoked_at IS NULL RETURNING id"
 )
 # Todas las familias del usuario, no sólo las de las sesiones recién revocadas: una familia viva cuya
 # sesión ya constaba revocada seguiría siendo una credencial válida.
@@ -192,7 +197,7 @@ class UserStatusService:
                         "user_id": target_id,
                     },
                 )
-                revoked_count = 0
+                revoked_ids: list[UUID] = []
                 if disable:
                     revocation = {
                         "now": now,
@@ -200,7 +205,7 @@ class UserStatusService:
                         "user_id": target_id,
                     }
                     revoked = await connection.execute(_REVOKE_SESSIONS_SQL, revocation)
-                    revoked_count = revoked.rowcount
+                    revoked_ids = [row["id"] for row in revoked.mappings()]
                     await connection.execute(_REVOKE_REFRESH_TOKENS_SQL, revocation)
 
                 actor = await load_audit_actor(
@@ -219,14 +224,21 @@ class UserStatusService:
                             role=Role(target_row["role"]),
                         ),
                         change_summary=(
-                            ChangeSummary.sessions_revoked(SessionRevokeScope.ALL, revoked_count)
+                            ChangeSummary.sessions_revoked(SessionRevokeScope.ALL, len(revoked_ids))
                             if disable
                             else ChangeSummary.empty()
                         ),
                     ),
                 )
-                # S5 añade aquí los `pg_notify` (`account.status_changed`, `session.revoked`,
-                # `account.permissions_changed`): dentro de la transacción, antes del `stage` y del commit.
+                # Los avisos (ADR-0039 §7) van dentro de la transacción: se entregan sólo al confirmar.
+                # Desactivar avisa del estado y de cada sesión cerrada; reactivar sube la versión de permisos.
+                if disable:
+                    await notify_account_disabled(connection, target_id)
+                    await notify_sessions_revoked(
+                        connection, target_id, revoked_ids, REVOKE_REASON_ACCOUNT_DISABLED
+                    )
+                else:
+                    await notify_permissions_changed(connection, target_id)
                 # Lo último que bloquea la transacción (N5).
                 await stage(
                     connection,
