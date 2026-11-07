@@ -7,7 +7,7 @@ import importlib.util
 from pathlib import Path
 
 _VERSIONS = Path(__file__).resolve().parents[2] / "src" / "melora" / "migrations" / "versions"
-_MIGRATION = _VERSIONS / "0061_permission_grant_column_privileges.py"
+_MIGRATION = _VERSIONS / "0061_grant_column_privileges.py"
 _SERVICE = Path(__file__).resolve().parents[2] / "src" / "melora" / "identity" / "user_access_change.py"
 
 
@@ -26,7 +26,7 @@ def test_la_0061_cuelga_de_la_0060() -> None:
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    assert module.revision == "0061_permission_grant_column_privileges"
+    assert module.revision == "0061_grant_column_privileges"
     assert module.down_revision == "0060_permission_grant_writes"
 
 

@@ -1,6 +1,6 @@
 """`user_permission_grant`: INSERT por columnas para `melora_app` (M24a-2, auditoria F1).
 
-Revision ID: 0061_permission_grant_column_privileges
+Revision ID: 0061_grant_column_privileges
 Revises: 0060_permission_grant_writes
 Create Date: 2026-11-07
 
@@ -24,7 +24,7 @@ from alembic import op
 from melora.data.migrate import validate_role_name
 from melora.platform.config import load_settings
 
-revision: str = "0061_permission_grant_column_privileges"
+revision: str = "0061_grant_column_privileges"
 down_revision: Union[str, None] = "0060_permission_grant_writes"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
