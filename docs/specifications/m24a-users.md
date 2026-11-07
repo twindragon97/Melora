@@ -550,6 +550,18 @@ con `CHECK uses <= max_uses`, `failed_attempts`, `revoked_at`, `link_base_url`, 
     - `403 invitations.role_not_offerable`;
     - `503 journal.unavailable`;
     - `404 invitations.not_found` al revocar una que no existe, ya no está pendiente o no es suya.
+  - `register`:
+    - Éxito: `200`, con el mismo cuerpo que `/auth/login`.
+    - Errores:
+      - `400 auth.invitation_invalid`, genérico: no existe, caducada, revocada, usada o emisor sin autoridad. Nunca dice
+        cuál de ellas.
+      - `400 auth.username_invalid`, cuando no cumple `validate_username` (`identity/account_rules.py`): 1-64 de
+        letras, dígitos, `.`, `_` y `-`, y no sólo dígitos.
+      - `409 auth.username_taken`.
+      - `400 auth.password_policy`, el mismo código y forma que `POST /me/password`.
+      - `429`, con la forma de límite existente.
+      - `503 journal.unavailable`.
+    - Los tres de `username` y contraseña sólo salen con un código canjeable (N2).
 - **Código:** 128 bits CSPRNG, Crockford base32 de 26, mostrado en grupos con guiones `[OWNER D-331.2]`; normalización
   (mayúsculas, sin guiones/espacios, `O→0`, `I/L→1`) antes del SHA-256. Las maquetas pintan 16 caracteres: la UI usa 26.
 - **Enlace:** `MELORA_PUBLIC_URL` si está (validada al arrancar, no arranca si es inválida); si no, `client_base_url`
