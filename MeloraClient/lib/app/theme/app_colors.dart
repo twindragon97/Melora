@@ -29,6 +29,9 @@ abstract final class AppColors {
   // Acentos (tono principal y tono claro).
   static const Color blue = Color(0xFF2E7BFF);
   static const Color blueLight = Color(0xFF7FB0FF);
+
+  /// Texto de `.note.info` del prototipo, un punto más claro que `blueLight`.
+  static const Color blueNote = Color(0xFF9CC2FF);
   static const Color violet = Color(0xFF8B3DFF);
   static const Color violetLight = Color(0xFFC08BFF);
   static const Color pink = Color(0xFFFF2D87);

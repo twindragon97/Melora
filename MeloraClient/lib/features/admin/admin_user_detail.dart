@@ -11,9 +11,11 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../app/layout_resolver.dart';
 import '../../app/theme/app_colors.dart';
 import '../../app/theme/app_gradients.dart';
 import '../../app/theme/app_typography.dart';
+import '../../app/theme/melora_shell.dart';
 import '../../data/api/admin_users_repository.dart';
 import '../../domain/user.dart';
 import '../../state/admin_users.dart';
@@ -22,6 +24,25 @@ import '../../state/toast_controller.dart';
 import '../../ui/settings_group.dart';
 import '../../ui/strings/app_strings.dart';
 import '../profile/sub_page.dart';
+
+/// Degradados de los avatares de usuario (`g1`, `g2`… del prototipo).
+const List<String> adminAvatarGradients = <String>[
+  'mix',
+  'puppets',
+  'zep',
+  'gnr',
+];
+
+/// El degradado de una cuenta sale de su id, no de su posición: la misma
+/// cuenta se ve igual en la lista y en el detalle. No usa `hashCode`, que
+/// no es estable entre ejecuciones.
+LinearGradient adminAvatarGradient(String userId) {
+  int sum = 0;
+  for (final int unit in userId.codeUnits) {
+    sum = (sum * 31 + unit) & 0x7fffffff;
+  }
+  return AppGradients.cover(adminAvatarGradients[sum % adminAvatarGradients.length]);
+}
 
 const List<String> _months = <String>[
   'Jan',
@@ -223,89 +244,113 @@ class _AdminUserDetailPanelState extends ConsumerState<AdminUserDetailPanel> {
         : null;
     final Set<String> revoked = detail.revokedPermissions.toSet();
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
+    final bool isDesktop =
+        ref.watch(meloraShellProvider) == MeloraShell.desktop;
+    // `.page` móvil gap 20, `.panel` de escritorio gap 18.
+    final double gap = isDesktop ? 18 : 20;
+    final Widget hero = Row(
       children: <Widget>[
-        Row(
-          children: <Widget>[
-            AccountTile(
-              initials: user.displayName.length < 2
-                  ? user.displayName.toUpperCase()
-                  : user.displayName.substring(0, 2).toUpperCase(),
-              gradient: AppGradients.cover('puppets'),
-              imageBytes: photo,
-            ),
-            const SizedBox(width: 12),
-            Expanded(
+        AccountTile(
+          isBig: true,
+          initials: user.displayName.length < 2
+              ? user.displayName.toUpperCase()
+              : user.displayName.substring(0, 2).toUpperCase(),
+          gradient: adminAvatarGradient(user.userId),
+          imageBytes: photo,
+        ),
+        const SizedBox(width: 15),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Text(
+                user.isSelf
+                    ? '${user.displayName} ${AppStrings.adminUsersYou}'
+                    : user.displayName,
+                style: AppTypography.listTitle.copyWith(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: -0.5,
+                ),
+              ),
+              Text(
+                '${detail.email ?? AppStrings.adminUserNoEmail} · '
+                '${AppStrings.roleLabel(user.role)} · '
+                '${AppStrings.adminUserJoined(_dateOf(detail.createdAt))}',
+                style: AppTypography.caption,
+              ),
+              Text(
+                user.isDisabled
+                    ? '${AppStrings.adminUserDisabled} · $lastSeen'
+                    : lastSeen,
+                style: AppTypography.caption.copyWith(
+                  color: user.isDisabled
+                      ? AppColors.errorLight
+                      : AppColors.textMuted,
+                ),
+              ),
+            ],
+          ),
+        ),
+        PopupMenuButton<String>(
+          tooltip: AppStrings.adminUserMoreActions,
+          enabled: !isBusy,
+          icon: const Icon(Icons.more_horiz, color: AppColors.textMuted),
+          onSelected: (_) => ref
+              .read(toastControllerProvider.notifier)
+              .show(AppStrings.adminUserNotAvailableYet),
+          itemBuilder: (_) => <PopupMenuEntry<String>>[
+            PopupMenuItem<String>(
+              value: 'delete',
+              enabled: delete.allowed,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
                 children: <Widget>[
                   Text(
-                    user.isSelf
-                        ? '${user.displayName} ${AppStrings.adminUsersYou}'
-                        : user.displayName,
-                    style: AppTypography.listTitle,
-                  ),
-                  Text(
-                    '${detail.email ?? AppStrings.adminUserNoEmail} · '
-                    '${AppStrings.roleLabel(user.role)} · '
-                    '${AppStrings.adminUserJoined(_dateOf(detail.createdAt))}',
-                    style: AppTypography.caption,
-                  ),
-                  Text(
-                    user.isDisabled
-                        ? '${AppStrings.adminUserDisabled} · $lastSeen'
-                        : lastSeen,
-                    style: AppTypography.caption.copyWith(
-                      color: user.isDisabled
+                    AppStrings.adminUserDelete,
+                    style: TextStyle(
+                      color: delete.allowed
                           ? AppColors.errorLight
-                          : AppColors.textMuted,
+                          : AppColors.textFaint,
                     ),
                   ),
+                  if (!delete.allowed)
+                    Text(
+                      AppStrings.adminUserReason(delete.reason),
+                      style: AppTypography.caption,
+                    ),
                 ],
               ),
             ),
-            PopupMenuButton<String>(
-              tooltip: AppStrings.adminUserMoreActions,
-              enabled: !isBusy,
-              icon: const Icon(Icons.more_horiz, color: AppColors.textMuted),
-              onSelected: (_) => ref
-                  .read(toastControllerProvider.notifier)
-                  .show(AppStrings.adminUserNotAvailableYet),
-              itemBuilder: (_) => <PopupMenuEntry<String>>[
-                PopupMenuItem<String>(
-                  value: 'delete',
-                  enabled: delete.allowed,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: <Widget>[
-                      Text(
-                        AppStrings.adminUserDelete,
-                        style: TextStyle(
-                          color: delete.allowed
-                              ? AppColors.errorLight
-                              : AppColors.textFaint,
-                        ),
-                      ),
-                      if (!delete.allowed)
-                        Text(
-                          AppStrings.adminUserReason(delete.reason),
-                          style: AppTypography.caption,
-                        ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
           ],
         ),
+      ],
+    );
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        // `.hero`: en móvil es una tarjeta; en el panel de escritorio, no.
+        if (isDesktop)
+          hero
+        else
+          Container(
+            key: const ValueKey<String>('admin-detail-hero'),
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: AppColors.surface,
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(color: AppColors.cardBorder),
+            ),
+            child: hero,
+          ),
         if (_errorMessage != null) ...<Widget>[
-          const SizedBox(height: 14),
+          SizedBox(height: gap),
           _Note(_errorMessage!, isError: true),
         ],
-        if (note != null) ...<Widget>[const SizedBox(height: 14), _Note(note)],
-        const SizedBox(height: 20),
+        if (note != null) ...<Widget>[SizedBox(height: gap), _Note(note)],
+        SizedBox(height: gap),
         const _Label(AppStrings.adminUserRole),
         Wrap(
           spacing: 8,
@@ -336,7 +381,7 @@ class _AdminUserDetailPanelState extends ConsumerState<AdminUserDetailPanel> {
                 ),
           ],
         ),
-        const SizedBox(height: 20),
+        SizedBox(height: gap),
         _Card(
           rows: <Widget>[
             _Row(
@@ -375,7 +420,7 @@ class _AdminUserDetailPanelState extends ConsumerState<AdminUserDetailPanel> {
           ],
         ),
         if (detail.revocablePermissions.isNotEmpty) ...<Widget>[
-          const SizedBox(height: 20),
+          SizedBox(height: gap),
           const _Label(AppStrings.adminUserPermissions),
           _Card(
             rows: <Widget>[
@@ -417,7 +462,7 @@ class _AdminUserDetailPanelState extends ConsumerState<AdminUserDetailPanel> {
             ],
           ),
         ],
-        const SizedBox(height: 20),
+        SizedBox(height: gap),
         _Card(
           rows: <Widget>[
             _Row(
@@ -502,24 +547,35 @@ class _Message extends StatelessWidget {
 }
 
 /// Aviso que no se va solo: informativo (05b) o de error de la última acción.
-class _Note extends StatelessWidget {
+class _Note extends ConsumerWidget {
   const _Note(this.text, {this.isError = false});
 
   final String text;
   final bool isError;
 
   @override
-  Widget build(BuildContext context) {
-    final Color color = isError ? AppColors.errorLight : AppColors.blueLight;
+  Widget build(BuildContext context, WidgetRef ref) {
+    final bool isDesktop =
+        ref.watch(meloraShellProvider) == MeloraShell.desktop;
+    final Color color = isError ? AppColors.errorLight : AppColors.blueNote;
+    final Color base = isError ? AppColors.errorLight : AppColors.blue;
     return Semantics(
       liveRegion: isError,
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 13),
         decoration: BoxDecoration(
-          color: AppColors.tint(color, 0.12),
-          borderRadius: BorderRadius.circular(12),
+          color: AppColors.tint(base, isError ? 0.12 : 0.10),
+          border: Border.all(color: AppColors.tint(base, isError ? 0.35 : 0.30)),
+          borderRadius: BorderRadius.circular(isDesktop ? 12 : 14),
         ),
-        child: Text(text, style: AppTypography.body.copyWith(color: color)),
+        child: Text(
+          text,
+          style: AppTypography.caption.copyWith(
+            color: color,
+            height: 1.5,
+            fontWeight: isError ? FontWeight.w600 : FontWeight.w500,
+          ),
+        ),
       ),
     );
   }
@@ -536,28 +592,40 @@ class _Label extends StatelessWidget {
       padding: const EdgeInsets.only(bottom: 9),
       child: Text(
         text.toUpperCase(),
-        style: AppTypography.overline.copyWith(color: AppColors.textFaint),
+        style: AppTypography.overline.copyWith(
+          fontSize: 11.5,
+          color: AppColors.textFaint,
+        ),
       ),
     );
   }
 }
 
-class _Card extends StatelessWidget {
+class _Card extends ConsumerWidget {
   const _Card({required this.rows});
 
   final List<Widget> rows;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final double radius =
+        ref.watch(meloraShellProvider) == MeloraShell.desktop ? 16 : 18;
     return ClipRRect(
-      borderRadius: BorderRadius.circular(18),
+      borderRadius: BorderRadius.circular(radius),
       child: DecoratedBox(
         decoration: BoxDecoration(
           color: AppColors.surface,
-          borderRadius: BorderRadius.circular(18),
+          borderRadius: BorderRadius.circular(radius),
           border: Border.all(color: AppColors.cardBorder),
         ),
-        child: Column(children: rows),
+        child: Column(
+          children: <Widget>[
+            for (int i = 0; i < rows.length; i++) ...<Widget>[
+              if (i > 0) const Divider(height: 1, color: AppColors.rowDivider),
+              rows[i],
+            ],
+          ],
+        ),
       ),
     );
   }
@@ -565,7 +633,7 @@ class _Card extends StatelessWidget {
 
 /// Una fila de la tarjeta. Deshabilitada, atenuada y con el motivo debajo del
 /// título (la clase `why` de 05b): el color no es lo único que la distingue.
-class _Row extends StatelessWidget {
+class _Row extends ConsumerWidget {
   const _Row({
     required this.title,
     required this.isDisabled,
@@ -583,38 +651,55 @@ class _Row extends StatelessWidget {
   final VoidCallback? onTap;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final bool isDesktop =
+        ref.watch(meloraShellProvider) == MeloraShell.desktop;
     final Widget content = Container(
-      constraints: const BoxConstraints(minHeight: 56),
-      padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 10),
+      constraints: BoxConstraints(minHeight: isDesktop ? 60 : 58),
+      padding: EdgeInsets.symmetric(
+        horizontal: isDesktop ? 18 : 15,
+        vertical: isDesktop ? 12 : 11,
+      ),
       child: Row(
         children: <Widget>[
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
-                Text(title, style: AppTypography.listTitle),
+                Text(
+                  title,
+                  style: AppTypography.listTitle.copyWith(fontSize: 14),
+                ),
+                const SizedBox(height: 3),
                 if (reason != null)
                   Text(
                     AppStrings.adminUserReason(reason),
-                    style: AppTypography.caption.copyWith(
+                    style: AppTypography.listSubtitle.copyWith(
                       color: AppColors.warningLight,
                     ),
                   )
                 else if (subtitle != null)
-                  Text(subtitle!, style: AppTypography.caption),
+                  Text(subtitle!, style: AppTypography.listSubtitle),
               ],
             ),
           ),
+          const SizedBox(width: 12),
           trailing ??
               (onTap == null
                   ? const SizedBox.shrink()
-                  : const Text('›', style: AppTypography.body)),
+                  : Text(
+                      '›',
+                      style: AppTypography.listTitle.copyWith(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.textFaint,
+                      ),
+                    )),
         ],
       ),
     );
     return Opacity(
-      opacity: isDisabled ? 0.55 : 1,
+      opacity: isDisabled ? 0.5 : 1,
       child: onTap == null
           ? content
           : Material(
@@ -625,7 +710,7 @@ class _Row extends StatelessWidget {
   }
 }
 
-class _RoleChip extends StatelessWidget {
+class _RoleChip extends ConsumerWidget {
   const _RoleChip({
     required this.label,
     required this.isOn,
@@ -643,21 +728,33 @@ class _RoleChip extends StatelessWidget {
   final bool reduceMotion;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final bool isDesktop =
+        ref.watch(meloraShellProvider) == MeloraShell.desktop;
+    // `.chip` / `.chip.on`: 12 px móvil, 12,5 px escritorio; el activo es azul.
     final Widget chip = Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
+      padding: isDesktop
+          ? const EdgeInsets.symmetric(horizontal: 15, vertical: 9)
+          : const EdgeInsets.symmetric(horizontal: 13, vertical: 8),
       decoration: BoxDecoration(
         color: isOn
-            ? AppColors.tint(AppColors.violet, 0.28)
-            : AppColors.surface,
+            ? AppColors.tint(AppColors.blue, 0.2)
+            : AppColors.cardBorder,
         borderRadius: BorderRadius.circular(99),
-        border: Border.all(
-          color: isOn ? AppColors.violetLight : AppColors.cardBorder,
-        ),
+        border: isOn
+            ? Border.all(color: AppColors.tint(AppColors.blue, 0.5))
+            : null,
       ),
       child: isBusy
           ? _Busy(reduceMotion: reduceMotion)
-          : Text(label, style: AppTypography.listTitle),
+          : Text(
+              label,
+              style: AppTypography.listTitle.copyWith(
+                fontSize: isDesktop ? 12.5 : 12,
+                fontWeight: FontWeight.w700,
+                color: isOn ? AppColors.blueLight : AppColors.textSecondary,
+              ),
+            ),
     );
     return Semantics(
       button: true,

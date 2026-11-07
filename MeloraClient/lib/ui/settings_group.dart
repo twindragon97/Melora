@@ -205,6 +205,7 @@ class AccountTile extends StatelessWidget {
     required this.initials,
     this.gradient,
     this.imageBytes,
+    this.isBig = false,
     super.key,
   });
 
@@ -212,19 +213,27 @@ class AccountTile extends StatelessWidget {
   final Gradient? gradient;
   final Uint8List? imageBytes;
 
+  /// `.av.big` del prototipo: círculo de 64 px con iniciales de 24.
+  final bool isBig;
+
+  /// Lado del avatar grande en el prototipo.
+  static const double bigSize = 64;
+
   @override
   Widget build(BuildContext context) {
+    final double size = isBig ? bigSize : 36;
+    final double radius = isBig ? bigSize / 2 : 11;
     final Widget initialsBox = Container(
-      width: 36,
-      height: 36,
+      width: size,
+      height: size,
       alignment: Alignment.center,
       decoration: BoxDecoration(
         gradient: gradient,
-        borderRadius: BorderRadius.circular(11),
+        borderRadius: BorderRadius.circular(radius),
       ),
       child: Text(
         initials,
-        style: AppTypography.coverInitials.copyWith(fontSize: 12),
+        style: AppTypography.coverInitials.copyWith(fontSize: isBig ? 24 : 12),
       ),
     );
     final Uint8List? bytes = imageBytes;
@@ -232,12 +241,12 @@ class AccountTile extends StatelessWidget {
       return initialsBox;
     }
     return ClipRRect(
-      borderRadius: BorderRadius.circular(11),
+      borderRadius: BorderRadius.circular(radius),
       child: Image.memory(
         bytes,
-        width: 36,
-        height: 36,
-        cacheWidth: (36 * MediaQuery.devicePixelRatioOf(context) * 2).round(),
+        width: size,
+        height: size,
+        cacheWidth: (size * MediaQuery.devicePixelRatioOf(context) * 2).round(),
         fit: BoxFit.cover,
         gaplessPlayback: true,
         excludeFromSemantics: true,

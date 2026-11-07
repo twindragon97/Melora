@@ -51,10 +51,13 @@ import 'admin_audit_view.dart';
 import 'admin_user_detail.dart';
 
 /// Ancho del panel de detalle de escritorio (D05).
-const double _detailPanelWidth = 380;
+/// `.panel` del prototipo: 420 px con 22 de relleno, fondo propio y filete a
+/// la izquierda.
+const double _detailPanelWidth = 420;
+const double _detailPanelPadding = 22;
+const Color _detailPanelColor = AppColors.desktopChrome;
 
-/// Degradados de los avatares de usuario, en el orden del prototipo.
-const List<String> _avatarGradients = <String>['mix', 'puppets', 'zep', 'gnr'];
+const List<String> _avatarGradients = adminAvatarGradients;
 
 class AdminScreen extends ConsumerWidget {
   const AdminScreen({required this.section, super.key});
@@ -167,8 +170,16 @@ class _UsersViewState extends ConsumerState<_UsersView> {
                   ),
                   if (_selectedUserId != null) ...<Widget>[
                     const SizedBox(width: 24),
-                    SizedBox(
+                    Container(
+                      key: const ValueKey<String>('admin-detail-panel'),
                       width: _detailPanelWidth,
+                      padding: const EdgeInsets.all(_detailPanelPadding),
+                      decoration: const BoxDecoration(
+                        color: _detailPanelColor,
+                        border: Border(
+                          left: BorderSide(color: AppColors.rowDivider),
+                        ),
+                      ),
                       child: AdminUserDetailPanel(
                         key: ValueKey<String>(_selectedUserId!),
                         userId: _selectedUserId!,
@@ -182,7 +193,7 @@ class _UsersViewState extends ConsumerState<_UsersView> {
                 title: AppStrings.adminAccounts,
                 rows: <SettingsRow>[
                   for (int i = 0; i < users.length; i++)
-                    _userRow(users[i], i, _avatarsOf(ref, users)[i]),
+                    _userRow(users[i], _avatarsOf(ref, users)[i]),
                 ],
               ),
       ],
@@ -230,15 +241,13 @@ class _UsersViewState extends ConsumerState<_UsersView> {
                 .value,
   ];
 
-  SettingsRow _userRow(AdminUserSummary user, int index, Uint8List? photo) {
+  SettingsRow _userRow(AdminUserSummary user, Uint8List? photo) {
     return SettingsRow.label(
       onTap: () => context.push(Routes.adminUser(user.userId)),
       label: _nameOf(user),
       subtitle: _subtitleOf(user),
       leadingInitials: _initialsOf(user.displayName),
-      leadingGradient: AppGradients.cover(
-        _avatarGradients[index % _avatarGradients.length],
-      ),
+      leadingGradient: adminAvatarGradient(user.userId),
       leadingImageBytes: photo,
       tag: _tagOf(user),
       tagColor: _tagColorOf(user),
@@ -425,9 +434,7 @@ class _UsersTable extends StatelessWidget {
               children: <Widget>[
                 AccountTile(
                   initials: _initialsOf(user.displayName),
-                  gradient: AppGradients.cover(
-                    _avatarGradients[index % _avatarGradients.length],
-                  ),
+                  gradient: adminAvatarGradient(user.userId),
                   imageBytes: avatars[index],
                 ),
                 const SizedBox(width: 12),

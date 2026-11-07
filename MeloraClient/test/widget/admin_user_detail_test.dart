@@ -26,6 +26,7 @@ import 'package:melora_client/state/admin_users.dart';
 import 'package:melora_client/state/playback_controller.dart';
 import 'package:melora_client/state/session_controller.dart';
 import 'package:melora_client/state/toast_controller.dart';
+import 'package:melora_client/ui/settings_group.dart' show AccountTile;
 import 'package:melora_client/ui/strings/app_strings.dart';
 
 Map<String, Object?> _allowed() => <String, Object?>{
@@ -582,6 +583,88 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(AdminUserDetailPanel), findsOneWidget);
     expect(find.text(AppStrings.adminUserAccountActive), findsOneWidget);
+  });
+
+  // C2b: el detalle se parece 1:1 a 05 / D05 (`docs/design/m24a-*.html`).
+  _Handler listAndDetail() => (RequestOptions o) {
+    if (o.uri.path == '/api/v1/admin/users') {
+      return _json(<String, Object?>{
+        'users': <Object?>[
+          <String, Object?>{
+            'user_id': 'u-luis',
+            'username': 'luis',
+            'display_name': 'Luis',
+            'role': 'listener',
+            'status': 'active',
+            'last_seen_at': null,
+            'avatar_version': null,
+            'is_self': false,
+          },
+        ],
+      });
+    }
+    return o.uri.path == _detailPath
+        ? _json(_listenerDetail())
+        : ResponseBody.fromString('', 404);
+  };
+
+  for (final (String, MeloraShell) shell in <(String, MeloraShell)>[
+    ('móvil', MeloraShell.mobile),
+    ('escritorio', MeloraShell.desktop),
+  ]) {
+    testWidgets('${shell.$1}: el avatar de cabecera es el grande de 64 px', (
+      tester,
+    ) async {
+      await _pump(tester, shell.$2, (RequestOptions o) {
+        return o.uri.path == _detailPath
+            ? _json(_listenerDetail())
+            : ResponseBody.fromString('', 404);
+      });
+      expect(tester.getSize(find.byType(AccountTile)), const Size(64, 64));
+    });
+
+    testWidgets('${shell.$1}: la cuenta tiene el mismo degradado en la lista '
+        'y en el detalle', (tester) async {
+      await _pump(
+        tester,
+        shell.$2,
+        listAndDetail(),
+        home: const AdminScreen(section: 'users'),
+        useRouter: shell.$2 == MeloraShell.mobile,
+      );
+      await tester.tap(find.text('Luis'));
+      await tester.pumpAndSettle();
+
+      final List<AccountTile> tiles = tester
+          .widgetList<AccountTile>(
+            find.byType(AccountTile, skipOffstage: false),
+          )
+          .toList();
+      final AccountTile inList = tiles.firstWhere((AccountTile t) => !t.isBig);
+      final AccountTile inDetail = tiles.firstWhere((AccountTile t) => t.isBig);
+      expect(inDetail.gradient, adminAvatarGradient('u-luis'));
+      expect(inList.gradient, inDetail.gradient);
+    });
+  }
+
+  testWidgets('escritorio: el panel mide 420 px como el .panel del CSS', (
+    tester,
+  ) async {
+    await _pump(
+      tester,
+      MeloraShell.desktop,
+      listAndDetail(),
+      home: const AdminScreen(section: 'users'),
+    );
+    await tester.tap(find.text('Luis'));
+    await tester.pumpAndSettle();
+
+    expect(
+      tester
+          .getSize(find.byKey(const ValueKey<String>('admin-detail-panel')))
+          .width,
+      420,
+    );
   });
 
   testWidgets('móvil: tocar una fila empuja la ruta del detalle', (
