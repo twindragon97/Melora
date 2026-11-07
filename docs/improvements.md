@@ -1848,3 +1848,25 @@ Hallados en la revisión de M23b (`docs/quality/m23b-review-audit.md`) y dejados
    conservar la lista anterior y marcar el error.
 9. **El H4 de break-glass** (contador a 0) sólo se recorre con una base nueva. Lo cubren las pruebas unitarias del
    escritor, no la integración.
+
+### 48b. Restos de M24a-1b (email, perfil y avatar, 2026-11-07)
+
+Aplazados con decisión explícita del orquestador. Todos son bajos o informativos; la revisión y la auditoría finales
+dieron PASS.
+
+1. **JPEG CMYK/YCCK multiescaneo por debajo de 8 MP.** El búfer de coeficientes puede llegar a ~64 MiB por petición,
+   frente a ~24–48 MiB en 3 componentes. Está acotado. Mejora posible: bajar el umbral cuando `Nf == 4`.
+2. **iOS:** `getTemporaryDirectory()` es `Library/Caches`, pero `image_picker` escribe en `tmp/`, así que las copias
+   no se borrarían. Hoy no hay objetivo iOS.
+3. **Vista previa de capturas muy altas** (`user_avatar.dart`): solo se fija `cacheWidth`, y un PNG de 1080×20000
+   decodifica unos 38 MB para una sola vista previa. Arreglo: elegir el lado según la proporción, o acotar el lado largo.
+4. **Excepción de `avatar_picker.dart` en `secure_storage_confinement_test.dart`:** se salta también la lista
+   `_otherPersistencePackages`. Arreglo: comprobarla quitando solo `path_provider`.
+5. **La carpeta `<cache>/<uuid>/` queda vacía** tras borrar la copia del selector. Arreglo: borrar también la carpeta
+   padre si es hija directa de la caché y está vacía.
+6. **El avatar de un usuario desactivado se sigue sirviendo** a quien tiene `users.read`. Se decide con la ficha de
+   M24a-2.
+7. **`api` sin `mem_limit` en `docker-compose.yml`.** La presión de memoria del procesado de imágenes cae sobre el
+   anfitrión.
+8. **Banderas de subdivisión** (🏴 Inglaterra y Escocia, con caracteres de etiqueta Cf) rechazadas en el nombre
+   visible. Es una decisión de producto que se puede revisar.
