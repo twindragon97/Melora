@@ -18,11 +18,12 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from melora.identity.permission_store import UnknownUserError
 from melora.identity.permissions import Role
+from melora.media.avatar_key import avatar_version_of
 from melora.platform.errors import DatabaseUnavailableError
 
 _SELECT_PROFILE_SQL = text(
-    "SELECT id, username, display_name, email, role, created_at "
-    "FROM app_user WHERE id = :user_id"
+    "SELECT u.id, u.username, u.display_name, u.email, u.role, u.created_at, a.file_key AS avatar_file_key "
+    "FROM app_user u LEFT JOIN user_avatar a ON a.user_id = u.id WHERE u.id = :user_id"
 )
 
 
@@ -47,6 +48,8 @@ class UserProfile:
     #: cuenta nueva le enseñaba la fecha de otra. Un hueco es honesto; un
     #: dato de otra persona, no.
     created_at: datetime
+    #: Cambia con cada subida (M24a-1b S4); `None` si no hay avatar. No es el nombre del fichero.
+    avatar_version: str | None = None
 
 
 class ProfileReader:
@@ -76,4 +79,7 @@ class ProfileReader:
             email=row["email"],
             role=Role(row["role"]),
             created_at=row["created_at"],
+            avatar_version=None
+            if row["avatar_file_key"] is None
+            else avatar_version_of(row["avatar_file_key"]),
         )

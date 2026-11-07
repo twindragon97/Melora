@@ -140,6 +140,7 @@ class PersonalField(StrEnum):
     USERNAME = "username"
     DISPLAY_NAME = "display_name"
     PASSWORD = "password"
+    AVATAR = "avatar"
 
 
 class MatchChoice(StrEnum):

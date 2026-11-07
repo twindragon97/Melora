@@ -79,6 +79,8 @@ from melora.interfaces.http.routes.admin_settings import build_admin_settings_ro
 from melora.interfaces.http.routes.admin_status import build_admin_status_router
 from melora.identity.password_change import PasswordChangeService
 from melora.identity.email_change import EmailChangeService
+from melora.identity.avatar_change import AvatarService
+from melora.identity.avatar_sweep import AvatarOrphanSweeper
 from melora.identity.profile_change import ProfileChangeService
 from melora.interfaces.http.routes.me_profile import build_me_profile_router
 from melora.interfaces.http.routes.me_email import ME_EMAIL_PATH, build_me_email_router
@@ -166,7 +168,9 @@ from melora.platform.config import (
     load_spotify_import_max_unfinished,
     load_spotify_import_preview_rate_limit_per_minute,
 )
-from melora.interfaces.http.request_body_limit import RequestBodyLimitMiddleware
+from melora.interfaces.http.request_body_limit import RaisedRouteLimit, RequestBodyLimitMiddleware
+from melora.interfaces.http.routes.me_avatar import ME_AVATAR_PATH, build_me_avatar_router
+from melora.media.image_decode import AVATAR_MAX_BYTES
 from melora.providers.lazy import LazyCatalogProvider
 from melora.providers.spotify_import import SpotifyImportProvider
 from melora.library.playlist_import_runner import PlaylistImportRunner, run_forever as run_import_runner
@@ -289,6 +293,12 @@ _PASSWORD_CHANGE_PER_USER_RATE_LIMIT_PER_MINUTE = 5
 # M24a-1b S1: cambiar el email también verifica la actual con Argon2id: mismo tope que la contraseña.
 _EMAIL_CHANGE_RATE_LIMIT = RateLimitRule(method="PATCH", path=ME_EMAIL_PATH, limit_per_minute=5)
 _EMAIL_CHANGE_PER_USER_RATE_LIMIT_PER_MINUTE = 5
+# M24a-1b S4: subir un avatar decodifica una imagen (CPU, `image_cpu`): 10/min por IP basta de sobra para una
+# persona eligiendo foto y frena a quien la use para quemar CPU.
+_AVATAR_UPLOAD_RATE_LIMIT = RateLimitRule(method="PUT", path=ME_AVATAR_PATH, limit_per_minute=10)
+_AVATAR_UPLOAD_BODY_LIMIT = RaisedRouteLimit(
+    limit_bytes=AVATAR_MAX_BYTES, code="users.avatar_too_large"
+)
 # M4 §7.2: 60/min por IP, **además** del 60/min por sesión que aplica
 # `RefreshSessionRateLimiter` dentro de `routes/refresh.py` -- sin este
 # segundo contador, cambiar de prefijo en cada petición saltaría el límite
@@ -435,6 +445,14 @@ def _start_artwork_janitor(app: FastAPI) -> "asyncio.Task[None] | None":
     return asyncio.create_task(janitor.run_forever(), name="artwork-janitor")
 
 
+def _start_avatar_sweeper(app: FastAPI) -> "asyncio.Task[None] | None":
+    """Arranca el barrido de avatares huérfanos (M24a-1b S4)."""
+    sweeper: AvatarOrphanSweeper | None = getattr(app.state, "avatar_sweeper", None)
+    if sweeper is None:
+        return None
+    return asyncio.create_task(sweeper.run_forever(), name="avatar-sweeper")
+
+
 def _start_security_journal_flush(app: FastAPI) -> "asyncio.Task[None] | None":
     """Arranca el vaciado periodico del diario de seguridad (M24a-1a S5)."""
     flush_loop = getattr(app.state, "security_journal_flush_loop", None)
@@ -508,6 +526,7 @@ async def _close_services_on_shutdown(app: FastAPI) -> AsyncIterator[None]:
     backfill_task = _start_artwork_backfill(app)
     janitor_task = _start_artwork_janitor(app)
     journal_flush_task = _start_security_journal_flush(app)
+    avatar_sweeper_task = _start_avatar_sweeper(app)
     artwork_fetcher:ArtworkFetcher | None = getattr(app.state, "artwork_fetcher", None)
     if artwork_fetcher is not None:
         artwork_fetcher.start()
@@ -549,6 +568,12 @@ async def _close_services_on_shutdown(app: FastAPI) -> AsyncIterator[None]:
         except Exception as exc:
             logging.getLogger(__name__).error(
                 "No se pudo parar el vaciado del diario de seguridad al apagar (%s).", type(exc).__name__
+            )
+        try:
+            await _stop_task(avatar_sweeper_task)
+        except Exception as exc:
+            logging.getLogger(__name__).error(
+                "No se pudo parar el barrido de avatares al apagar (%s).", type(exc).__name__
             )
         try:
             await _stop_task(janitor_task)
@@ -1207,6 +1232,16 @@ def create_app(
         artwork_root=artwork_root,
         limits=artwork_limits,
     )
+    # M24a-1b S4. Los avatares viven en `<raíz de carátulas>/avatars/`; sólo `api` monta la raíz en escritura,
+    # así que el barrido de huérfanos también vive aquí (se arranca en el `lifespan`).
+    app.include_router(
+        build_me_avatar_router(
+            AvatarService(engine=app_engine, artwork_root=artwork_root),
+            app.state.image_cpu,
+            permission_store,
+        )
+    )
+    app.state.avatar_sweeper = AvatarOrphanSweeper(engine=app_engine, artwork_root=artwork_root)
     # M24a-1a S5. Vaciado periodico del diario de seguridad; se arranca en el `lifespan`.
     app.state.security_journal_flush_loop = lambda: run_periodic_flush(app_engine, keyring_provider)
     app.state.artwork_fetcher = ArtworkFetcher(
@@ -1297,6 +1332,7 @@ def create_app(
             _REAUTH_RATE_LIMIT,
             _PASSWORD_CHANGE_RATE_LIMIT,
             _EMAIL_CHANGE_RATE_LIMIT,
+            _AVATAR_UPLOAD_RATE_LIMIT,
             _REFRESH_RATE_LIMIT,
             _LASTFM_CALLBACK_RATE_LIMIT,
         ),
@@ -1310,6 +1346,7 @@ def create_app(
             PLAYLISTS_PATH: PLAYLIST_WRITE_BODY_LIMIT_BYTES,
             LIBRARY_PATH: LIBRARY_WRITE_BODY_LIMIT_BYTES,
         },
+        raised_limits={("PUT", ME_AVATAR_PATH): _AVATAR_UPLOAD_BODY_LIMIT},
     )
     app.add_middleware(ResponseHeadersMiddleware)
 

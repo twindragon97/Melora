@@ -88,6 +88,8 @@ def build_me_router(
                     "username": profile.username,
                     "display_name": profile.display_name,
                     "email": profile.email,
+                    # Aditivo (M24a-1b S4): `null` si no hay avatar. Cambia con cada subida.
+                    "avatar_version": profile.avatar_version,
                     # Dato de **presentación**. ADR-0006 §1 prohíbe autorizar
                     # por rol, no mostrarlo, y la interfaz aprobada enseña la
                     # etiqueta. El servidor no lee este campo para decidir

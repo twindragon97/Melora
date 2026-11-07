@@ -18,6 +18,7 @@ ASGI puro, por el mismo motivo que `response_headers.py`. Va por dentro de
 from __future__ import annotations
 
 from collections.abc import Mapping
+from dataclasses import dataclass
 
 from starlette.datastructures import Headers
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
@@ -30,20 +31,45 @@ DEFAULT_MAX_REQUEST_BODY_BYTES = 64 * 1024
 _BODYLESS_METHODS = frozenset({"GET", "HEAD", "OPTIONS", "DELETE"})
 
 
+@dataclass(frozen=True, slots=True)
+class RaisedRouteLimit:
+    """Tope de una ruta exacta que **sube** el global (M24a-1b S4: la foto de perfil, 2 MiB).
+
+    `code` es el que lleva el `413`, para que el cliente distinga «avatar demasiado grande» de un
+    cuerpo cualquiera demasiado grande.
+    """
+
+    limit_bytes: int
+    code: str
+
+
 class RequestBodyLimitMiddleware:
     """`route_limits` baja el tope para las escrituras bajo un prefijo de ruta
-    (M9: 8 KiB en `/api/v1/me/playlists`). Nunca lo sube por encima del global."""
+    (M9: 8 KiB en `/api/v1/me/playlists`). Nunca lo sube por encima del global.
+
+    `raised_limits` es la única vía para subirlo, y sólo para una ruta exacta y un método."""
 
     def __init__(
-        self, app: ASGIApp, max_body_bytes: int, route_limits: Mapping[str, int] | None = None
+        self,
+        app: ASGIApp,
+        max_body_bytes: int,
+        route_limits: Mapping[str, int] | None = None,
+        raised_limits: Mapping[tuple[str, str], RaisedRouteLimit] | None = None,
     ) -> None:
         self.app = app
         self._max_body_bytes = max_body_bytes
         self._route_limits = dict(route_limits or {})
+        self._raised_limits = dict(raised_limits or {})
+
+    def _raised_for(self, scope: Scope) -> RaisedRouteLimit | None:
+        return self._raised_limits.get((scope["method"], scope["path"]))
 
     def _limit_for(self, scope: Scope) -> int:
         if scope["method"] in _BODYLESS_METHODS:
             return self._max_body_bytes
+        raised = self._raised_for(scope)
+        if raised is not None:
+            return raised.limit_bytes
         path = scope["path"]
         limit = self._max_body_bytes
         for prefix, prefix_limit in self._route_limits.items():
@@ -51,12 +77,12 @@ class RequestBodyLimitMiddleware:
                 limit = min(limit, prefix_limit)
         return limit
 
-    @staticmethod
-    def _too_large_response(scope: Scope, limit: int):
+    def _too_large_response(self, scope: Scope, limit: int):
+        raised = self._raised_for(scope)
         return problem_response(
             status_code=413,
             title="Cuerpo demasiado grande",
-            code="request.body_too_large",
+            code="request.body_too_large" if raised is None else raised.code,
             detail=f"El cuerpo de la petición supera el máximo de {limit} bytes.",
             request_id=scope.get("state", {}).get("request_id"),
         )
