@@ -306,6 +306,11 @@ _REAUTH_RATE_LIMIT = RateLimitRule(
     method="POST", path="/api/v1/auth/reauth", limit_per_minute=5
 )
 _REAUTH_PER_USER_RATE_LIMIT_PER_MINUTE = 5
+# M24a-3 R1a: registrar calcula Argon2 en el mismo semáforo que el login. 5/min por IP para toda
+# petición (canjeable o no); se suma al cupo 5/h de códigos no canjeables del servicio.
+_REGISTER_RATE_LIMIT = RateLimitRule(
+    method="POST", path="/api/v1/auth/register", limit_per_minute=5
+)
 # M24a S7: cambiar la contraseña verifica la actual con Argon2id, igual que reauth: mismo tope,
 # 5/min por IP y 5/min por cuenta (`routes/me_password.py`).
 _PASSWORD_CHANGE_RATE_LIMIT = RateLimitRule(
@@ -1459,6 +1464,7 @@ def create_app(
             _HANDSHAKE_RATE_LIMIT,
             _HEALTHZ_RATE_LIMIT,
             _LOGIN_RATE_LIMIT,
+            _REGISTER_RATE_LIMIT,
             _REAUTH_RATE_LIMIT,
             _PASSWORD_CHANGE_RATE_LIMIT,
             _EMAIL_CHANGE_RATE_LIMIT,

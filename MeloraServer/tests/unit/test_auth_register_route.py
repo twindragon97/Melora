@@ -85,6 +85,40 @@ async def _post(
     return response, register, login
 
 
+def test_register_has_a_five_per_minute_ip_rule_in_the_middleware() -> None:
+    """R1a: sin regla, N registros en paralelo calculan N Argon2 en el semáforo que comparte el login.
+
+    `create_app()` necesita ajustes reales, así que se lee el módulo con `ast` (como los tests de arquitectura):
+    la regla existe con 5/min y está en la tupla `rules=` de `RateLimitMiddleware`.
+    """
+    import ast
+    from pathlib import Path
+
+    from melora.interfaces.http import app as app_module
+
+    tree = ast.parse(Path(app_module.__file__).read_text(encoding="utf-8"))
+    rule = next(
+        node.value
+        for node in tree.body
+        if isinstance(node, ast.Assign)
+        and any(isinstance(target, ast.Name) and target.id == "_REGISTER_RATE_LIMIT" for target in node.targets)
+    )
+    keywords = {kw.arg: ast.literal_eval(kw.value) for kw in rule.keywords}
+    assert keywords == {"method": "POST", "path": "/api/v1/auth/register", "limit_per_minute": 5}
+
+    registered = [
+        element.id
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call)
+        and any(isinstance(arg, ast.Name) and arg.id == "RateLimitMiddleware" for arg in node.args)
+        for kw in node.keywords
+        if kw.arg == "rules"
+        for element in kw.value.elts
+        if isinstance(element, ast.Name)
+    ]
+    assert "_REGISTER_RATE_LIMIT" in registered
+
+
 @pytest.mark.parametrize(
     ("outcome", "status", "code"),
     [

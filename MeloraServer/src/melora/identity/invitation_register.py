@@ -8,6 +8,9 @@ Orden obligatorio (N2, N5, H1):
    no consume cupo. El golpe lo da el servicio y no la ruta: así el orden "preflight -> normalizar -> leer
    -> golpe" no puede alterarse desde fuera y la ruta no necesita saber qué es "canjeable".
 3. Usuario y política de contraseña, sólo con un código canjeable. Todavía sin Argon2.
+3b. R1a: reserva duradera de un intento (`failed_attempts + 1` condicionado al tope) en una transacción corta,
+   **antes** de Argon2; sin fila = no canjeable. El canje la devuelve; así hay como mucho
+   `max_failed_attempts` hashes por código también en paralelo.
 4. Argon2 **fuera de transacción**.
 5. Una transacción con el orden de bloqueo emisor -> invitación (el que usará `disable`): A4 bajo bloqueo,
    alta del usuario (la FK `redeemed_by_user_id` de `0062` no es diferible, así que el usuario va **antes**
@@ -28,7 +31,7 @@ from uuid import UUID, uuid4
 
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
-from sqlalchemy.ext.asyncio import AsyncEngine
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from melora.audit.entry import (
     AuditAction,
@@ -71,12 +74,21 @@ _COUNT_FAILURE_SQL = text(
     "WHERE id = :invitation_id AND revoked_at IS NULL AND uses < max_uses "
     "RETURNING failed_attempts, offered_role"
 )
+# R1a: reserva duradera de un intento **antes** de Argon2. Acota los hashes por código a `max_failed_attempts`
+# también con peticiones en paralelo (la lectura sin bloqueo no mira el contador). El éxito la devuelve.
+_RESERVE_ATTEMPT_SQL = text(
+    "UPDATE invitation SET failed_attempts = failed_attempts + 1 "
+    "WHERE id = :invitation_id AND failed_attempts < :max_failed_attempts AND revoked_at IS NULL "
+    "AND uses < max_uses AND expires_at > :now "
+    "RETURNING failed_attempts, offered_role"
+)
 _AUTO_REVOKE_SQL = text(
     "UPDATE invitation SET revoked_at = :now WHERE id = :invitation_id AND revoked_at IS NULL "
     "RETURNING id"
 )
 _REDEEM_SQL = text(
-    "UPDATE invitation SET uses = uses + 1, redeemed_at = :now, redeemed_by_user_id = :user_id "
+    "UPDATE invitation SET uses = uses + 1, failed_attempts = failed_attempts - 1, "
+    "redeemed_at = :now, redeemed_by_user_id = :user_id "
     "WHERE id = :invitation_id AND uses < max_uses AND revoked_at IS NULL AND expires_at > :now "
     "RETURNING offered_role"
 )
@@ -205,6 +217,11 @@ class InvitationRegisterService:
                 await self._count_failure(invitation["id"], now)
                 return PasswordPolicyRejected(reason=str(exc))
 
+            reserved = await self._reserve_attempt(invitation["id"], now)
+            if reserved is None:
+                # Otra petición en paralelo agotó el tope o consumió el código: ya no es canjeable.
+                return self._reject_unredeemable(client_key)
+
             password_hash = await self._hasher.hash(password)
             result = await self._redeem(
                 invitation_id=invitation["id"],
@@ -214,13 +231,73 @@ class InvitationRegisterService:
                 now=now,
             )
             if isinstance(result, UsernameTaken):
-                # Después del rollback de `_redeem`: una transacción nueva, no la que se deshizo.
-                await self._count_failure(invitation["id"], now)
+                # El fallo ya está contado por la reserva; sólo falta revocar si alcanzó el tope. Después
+                # del rollback de `_redeem`: una transacción nueva, no la que se deshizo.
+                await self._revoke_if_exhausted(
+                    invitation["id"], reserved["failed_attempts"], Role(reserved["offered_role"]), now
+                )
             return result
         except (OSError, SQLAlchemyError) as exc:
             raise DatabaseUnavailableError(
                 "No se pudo completar el registro: la base de datos no respondió."
             ) from exc
+
+    async def _reserve_attempt(self, invitation_id: UUID, now: datetime) -> dict | None:
+        """Reserva un intento de forma atómica; `None` si ya no queda ninguno. Un fallo de la base se propaga."""
+        async with self._engine.connect() as connection:
+            async with connection.begin():
+                row = (
+                    (
+                        await connection.execute(
+                            _RESERVE_ATTEMPT_SQL,
+                            {
+                                "invitation_id": invitation_id,
+                                "max_failed_attempts": self._max_failed_attempts,
+                                "now": now,
+                            },
+                        )
+                    )
+                    .mappings()
+                    .first()
+                )
+        return None if row is None else dict(row)
+
+    async def _revoke_if_exhausted(
+        self, invitation_id: UUID, failed_attempts: int, offered_role: Role, now: datetime
+    ) -> None:
+        """Como `_count_failure` pero sin sumar: el intento ya se contó al reservarlo. Mismo criterio de error."""
+        if failed_attempts < self._max_failed_attempts:
+            return
+        try:
+            async with self._engine.connect() as connection:
+                async with connection.begin():
+                    await self._auto_revoke(connection, invitation_id, offered_role, now)
+        except (OSError, SQLAlchemyError):
+            logger.warning("registro: no se pudo revocar una invitación agotada")
+
+    async def _auto_revoke(
+        self, connection: AsyncConnection, invitation_id: UUID, offered_role: Role, now: datetime
+    ) -> None:
+        revoked = (
+            (await connection.execute(_AUTO_REVOKE_SQL, {"now": now, "invitation_id": invitation_id}))
+            .mappings()
+            .first()
+        )
+        if revoked is None:
+            return
+        # `record` y no `best_effort_audit`: una revocación sin rastro no debe poder existir.
+        await record(
+            connection,
+            AuditEntry(
+                action=AuditAction.INVITATIONS_REVOKE,
+                outcome=AuditOutcome.SUCCEEDED,
+                actor=AuditActor.system(),
+                change_summary=ChangeSummary.invitation_revoked(
+                    offered_role, InvitationRevokeCause.FAILED_ATTEMPTS
+                ),
+                resource=AuditResource(AuditResourceType.INVITE, invitation_id),
+            ),
+        )
 
     async def _count_failure(self, invitation_id: UUID, now: datetime) -> None:
         """N2: suma un fallo a la invitación y, al llegar al tope, la revoca y lo audita (actor `system`).
@@ -239,29 +316,8 @@ class InvitationRegisterService:
                     )
                     if counted is None or counted["failed_attempts"] < self._max_failed_attempts:
                         return
-                    revoked = (
-                        (
-                            await connection.execute(
-                                _AUTO_REVOKE_SQL, {"now": now, "invitation_id": invitation_id}
-                            )
-                        )
-                        .mappings()
-                        .first()
-                    )
-                    if revoked is None:
-                        return
-                    # `record` y no `best_effort_audit`: una revocación sin rastro no debe poder existir.
-                    await record(
-                        connection,
-                        AuditEntry(
-                            action=AuditAction.INVITATIONS_REVOKE,
-                            outcome=AuditOutcome.SUCCEEDED,
-                            actor=AuditActor.system(),
-                            change_summary=ChangeSummary.invitation_revoked(
-                                Role(counted["offered_role"]), InvitationRevokeCause.FAILED_ATTEMPTS
-                            ),
-                            resource=AuditResource(AuditResourceType.INVITE, invitation_id),
-                        ),
+                    await self._auto_revoke(
+                        connection, invitation_id, Role(counted["offered_role"]), now
                     )
         except (OSError, SQLAlchemyError):
             logger.warning("registro: no se pudo contar el intento fallido de una invitación")

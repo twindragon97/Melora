@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
@@ -67,6 +68,10 @@ class _Engine:
         self.failed_attempts = 0
         self.fail_count_statement = False
         self.revoke_params: dict | None = None
+        self.reserve_params: dict | None = None
+        self.reserve_rows = 1  # 0 = la reserva no devuelve fila
+        self.reserve_error = False
+        self.fail_revoke_statement = False
 
     @asynccontextmanager
     async def connect(self):
@@ -101,6 +106,17 @@ class _Engine:
                         raise IntegrityError("INSERT", {}, Exception("ux_app_user_username"))
                     engine.insert_params = params
                     return _Result(None)
+                if sql.startswith("UPDATE invitation SET failed_attempts") and "failed_attempts <" in sql:
+                    # R1a: la reserva; como PostgreSQL, sin fila cuando el contador ya está en el tope.
+                    if engine.reserve_error:
+                        raise OperationalError("UPDATE", {"code_hash": "x"}, Exception("caida"))
+                    engine.reserve_params = params
+                    if engine.reserve_rows == 0 or engine.failed_attempts >= params["max_failed_attempts"]:
+                        return _Result(None)
+                    engine.failed_attempts += 1
+                    return _Result(
+                        {"failed_attempts": engine.failed_attempts, "offered_role": "listener"}
+                    )
                 if sql.startswith("UPDATE invitation SET failed_attempts"):
                     if engine.fail_count_statement:
                         raise OperationalError("UPDATE", {"code_hash": "x"}, Exception("caida"))
@@ -109,10 +125,14 @@ class _Engine:
                         {"failed_attempts": engine.failed_attempts, "offered_role": "listener"}
                     )
                 if sql.startswith("UPDATE invitation SET revoked_at"):
+                    if engine.fail_revoke_statement:
+                        raise OperationalError("UPDATE", {"code_hash": "x"}, Exception("caida"))
                     engine.revoke_params = params
                     return _Result({"id": params["invitation_id"]} if params else None)
                 if sql.startswith("UPDATE invitation"):
                     engine.redeem_params = params
+                    if engine.redeem_rows and "failed_attempts = failed_attempts - 1" in sql:
+                        engine.failed_attempts -= 1
                     return _Result({"offered_role": "listener"} if engine.redeem_rows else None)
                 raise AssertionError(sql)
 
@@ -355,7 +375,7 @@ async def test_nombre_repetido_no_consume_la_invitacion(audit_entries: list) -> 
     service, _, _ = _service(engine)
     assert await _register(service) == UsernameTaken()
     assert engine.redeem_params is None
-    assert engine.outcomes[0] == "rollback"  # la segunda es la del contador de fallos
+    assert engine.outcomes == ["commit", "rollback"]  # la reserva y la del canje deshecho
     assert audit_entries == []
 
 
@@ -372,12 +392,17 @@ async def test_exito_crea_con_rol_ofrecido_digest_y_auditoria(audit_entries: lis
     assert hasher.calls == 1
     assert engine.outcome == "commit"
     # Orden de bloqueo N5: emisor primero, invitación después; alta antes del UPDATE.
-    # Los dos primeros son la lectura sin bloqueo (invitación y emisor para A4).
+    # Los dos primeros son la lectura sin bloqueo (invitación y emisor para A4); el tercero, la reserva R1a.
     assert "FOR UPDATE" not in engine.statements[1]
-    assert "app_user" in engine.statements[2] and "FOR UPDATE" in engine.statements[2]
-    assert "FROM invitation WHERE id" in engine.statements[3]
-    assert engine.statements[4].startswith("INSERT INTO app_user")
-    assert engine.statements[5].startswith("UPDATE invitation")
+    assert engine.statements[2].startswith("UPDATE invitation SET failed_attempts = failed_attempts + 1")
+    assert "app_user" in engine.statements[3] and "FOR UPDATE" in engine.statements[3]
+    assert "FROM invitation WHERE id" in engine.statements[4]
+    assert engine.statements[5].startswith("INSERT INTO app_user")
+    assert engine.statements[6].startswith("UPDATE invitation")
+    # R1a: el canje devuelve la reserva en la misma sentencia que lo consume.
+    assert "failed_attempts = failed_attempts - 1" in engine.statements[6]
+    assert engine.failed_attempts == 0
+    assert engine.outcomes == ["commit", "commit"]  # reserva, canje
 
     params = engine.insert_params
     assert params is not None
@@ -521,9 +546,9 @@ async def test_nombre_repetido_incrementa_despues_del_rollback(audit_entries: li
     engine = _Engine(_invitation(), insert_error=True)
     service, _, _ = _service(engine)
     assert await _register(service) == UsernameTaken()
-    assert engine.failed_attempts == 1
-    assert engine.outcomes == ["rollback", "commit"]
-    assert engine.statements[-1].startswith("UPDATE invitation SET failed_attempts")
+    assert engine.failed_attempts == 1  # sólo el de la reserva: no se suma un segundo
+    assert engine.outcomes == ["commit", "rollback"]  # reserva, canje deshecho; el valor 1 no llega al tope
+    assert sum("failed_attempts + 1" in s for s in engine.statements) == 1
 
 
 async def test_nombre_invalido_no_incrementa(audit_entries: list) -> None:
@@ -578,13 +603,125 @@ async def test_tope_configurado_a_tres_revoca_al_tercero(audit_entries: list) ->
 async def test_fallo_de_la_base_al_contar_devuelve_el_resultado_original(
     audit_entries: list, caplog: pytest.LogCaptureFixture
 ) -> None:
-    engine = _Engine(_invitation(), insert_error=True)
+    engine = _Engine(_invitation())
     engine.fail_count_statement = True
     service, _, _ = _service(engine)
+    with caplog.at_level("WARNING"):
+        assert isinstance(await _register(service, password="corta"), PasswordPolicyRejected)
+    assert "password" not in caplog.text and "code_hash" not in caplog.text
+    assert any(record.levelname == "WARNING" for record in caplog.records)
+
+
+async def test_fallo_de_la_base_al_revocar_devuelve_nombre_repetido(
+    audit_entries: list, caplog: pytest.LogCaptureFixture
+) -> None:
+    engine = _Engine(_invitation(), insert_error=True)
+    engine.fail_revoke_statement = True
+    service, _, _ = _service(engine, max_failed_attempts=1)
     with caplog.at_level("WARNING"):
         assert await _register(service) == UsernameTaken()
     assert "password" not in caplog.text and "code_hash" not in caplog.text
     assert any(record.levelname == "WARNING" for record in caplog.records)
+    assert audit_entries == []
+
+
+# --- reserva antes de Argon2 (R1a) ---------------------------------------------------------------------------
+
+
+class _OrderedHasher(_Hasher):
+    """Anota en el motor en qué punto de las sentencias se calculó el hash."""
+
+    def __init__(self, engine: _Engine) -> None:
+        super().__init__()
+        self._engine = engine
+        self.statements_before_hash: int | None = None
+
+    async def hash(self, password: str) -> str:
+        self.statements_before_hash = len(self._engine.statements)
+        return await super().hash(password)
+
+
+async def test_la_reserva_va_antes_del_hash(audit_entries: list) -> None:
+    engine = _Engine(_invitation())
+    hasher = _OrderedHasher(engine)
+    service, _, _ = _service(engine, hasher=hasher)
+    assert isinstance(await _register(service), Registered)
+    assert hasher.statements_before_hash == 3  # lectura, emisor y reserva ya ejecutadas
+    assert engine.statements[2].startswith("UPDATE invitation SET failed_attempts = failed_attempts + 1")
+    assert engine.reserve_params is not None
+    assert engine.reserve_params["max_failed_attempts"] == 10
+
+
+async def test_reserva_sin_fila_es_no_canjeable_y_no_hashea(audit_entries: list) -> None:
+    engine = _Engine(_invitation())
+    engine.reserve_rows = 0
+    service, hasher, _ = _service(engine)
+    assert await _register(service) == InvitationInvalid()
+    assert hasher.calls == 0
+    assert engine.insert_params is None
+    assert audit_entries == []
+
+
+async def test_reserva_sin_fila_consume_cupo_de_no_canjeables(audit_entries: list) -> None:
+    engine = _Engine(_invitation())
+    engine.reserve_rows = 0
+    limiter = _limiter(2)
+    service, hasher, _ = _service(engine, limiter=limiter)
+    assert await _register(service) == InvitationInvalid()
+    assert await _register(service) == InvitationInvalid()
+    assert isinstance(await _register(service), RateLimited)
+    assert hasher.calls == 0
+
+
+async def test_fallo_de_la_base_al_reservar_no_hashea(audit_entries: list) -> None:
+    engine = _Engine(_invitation())
+    engine.reserve_error = True
+    service, hasher, _ = _service(engine)
+    with pytest.raises(DatabaseUnavailableError) as raised:
+        await _register(service)
+    assert "password" not in str(raised.value)
+    assert hasher.calls == 0
+    assert engine.insert_params is None
+
+
+async def test_nombre_repetido_con_reserva_en_el_tope_revoca_y_audita_system(audit_entries: list) -> None:
+    invitation = _invitation()
+    engine = _Engine(invitation, insert_error=True)
+    engine.failed_attempts = 2  # la reserva devuelve 3 = tope
+    service, _, _ = _service(engine, max_failed_attempts=3)
+    assert await _register(service) == UsernameTaken()
+    assert engine.failed_attempts == 3  # no hay segundo incremento
+    assert sum("failed_attempts + 1" in s for s in engine.statements) == 1
+    assert engine.revoke_params == {"now": NOW, "invitation_id": invitation["id"]}
+    assert len(audit_entries) == 1
+    assert audit_entries[0].action is AuditAction.INVITATIONS_REVOKE
+    assert audit_entries[0].actor.kind is ActorKind.SYSTEM
+
+
+async def test_politica_rechazada_no_reserva_ni_hashea(audit_entries: list) -> None:
+    engine = _Engine(_invitation())
+    service, hasher, _ = _service(engine)
+    assert isinstance(await _register(service, password="corta"), PasswordPolicyRejected)
+    assert hasher.calls == 0
+    assert engine.reserve_params is None
+    assert engine.failed_attempts == 1  # el de `_count_failure`, como antes
+
+
+async def test_carrera_perdida_en_el_canje_deja_la_reserva(audit_entries: list) -> None:
+    engine = _Engine(_invitation(), redeem_rows=0)
+    service, _, _ = _service(engine)
+    assert await _register(service) == InvitationInvalid()
+    assert engine.failed_attempts == 1
+
+
+async def test_rafaga_de_quince_en_paralelo_hashea_como_mucho_diez(audit_entries: list) -> None:
+    # Todas las lecturas ven el código canjeable (no miran el contador); la reserva sólo da fila a 10.
+    engine = _Engine(_invitation(), insert_error=True)
+    service, hasher, _ = _service(engine, max_failed_attempts=10)
+    results = await asyncio.gather(*[_register(service) for _ in range(15)])
+    assert hasher.calls == 10
+    assert results.count(UsernameTaken()) == 10
+    assert results.count(InvitationInvalid()) == 5
 
 
 async def test_error_de_base_se_traduce_sin_parametros(audit_entries: list) -> None:
