@@ -139,15 +139,15 @@ class _EditProfileFormState extends ConsumerState<EditProfileForm> {
       return true;
     }
     final ProfileRepository repository = ref.read(profileRepositoryProvider);
-    final AvatarResult result = staged != null
-        ? await repository.uploadAvatar(baseUrl: baseUrl, bytes: staged)
-        : await repository.removeAvatar(baseUrl: baseUrl);
-    if (!mounted) {
-      return false;
-    }
+    // Se leen antes del `await`: la hoja puede cerrarse con la petición en
+    // vuelo y el servidor ya habrá guardado la foto; la sesión debe seguirlo.
     final SessionController session = ref.read(
       sessionControllerProvider.notifier,
     );
+    final ToastController toast = ref.read(toastControllerProvider.notifier);
+    final AvatarResult result = staged != null
+        ? await repository.uploadAvatar(baseUrl: baseUrl, bytes: staged)
+        : await repository.removeAvatar(baseUrl: baseUrl);
     String? photoError;
     String? banner;
     switch (result) {
@@ -171,6 +171,10 @@ class _EditProfileFormState extends ConsumerState<EditProfileForm> {
         banner = AppStrings.editProfileUnavailable;
       case AvatarFailure():
         banner = AppStrings.editProfileFailed;
+    }
+    if (!mounted) {
+      toast.show(AppStrings.editProfileFailed);
+      return false;
     }
     setState(() {
       _saving = false;
@@ -205,29 +209,35 @@ class _EditProfileFormState extends ConsumerState<EditProfileForm> {
       _photoError = null;
       _banner = null;
     });
+    // Capturados antes del primer `await` (ver `_applyPhoto`): tras cerrar la
+    // hoja `ref` ya no se puede usar, pero la sesión y el aviso sí deben llegar.
+    final ProfileRepository repository = ref.read(profileRepositoryProvider);
+    final SessionController session = ref.read(
+      sessionControllerProvider.notifier,
+    );
+    final ToastController toast = ref.read(toastControllerProvider.notifier);
     if (!await _applyPhoto(baseUrl)) {
       return;
     }
     if (nameChanged) {
-      final ProfileUpdateResult result = await ref
-          .read(profileRepositoryProvider)
-          .updateDisplayName(baseUrl: baseUrl, displayName: sent);
-      if (!mounted) {
-        return;
-      }
+      final ProfileUpdateResult result = await repository.updateDisplayName(
+        baseUrl: baseUrl,
+        displayName: sent,
+      );
       if (result is! ProfileUpdated) {
+        if (!mounted) {
+          toast.show(AppStrings.editProfileFailed);
+          return;
+        }
         _showNameFailure(result);
         return;
       }
-      ref.read(sessionControllerProvider.notifier).setDisplayName(sent);
+      session.setDisplayName(sent);
     }
-    if (!mounted) {
-      return;
+    toast.show(AppStrings.editProfileDone);
+    if (mounted) {
+      closeMeloraSheet(context);
     }
-    ref
-        .read(toastControllerProvider.notifier)
-        .show(AppStrings.editProfileDone);
-    closeMeloraSheet(context);
   }
 
   void _showNameFailure(ProfileUpdateResult result) {

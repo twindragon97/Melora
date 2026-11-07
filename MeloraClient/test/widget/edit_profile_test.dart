@@ -4,6 +4,7 @@
 // forma que emite el servidor; el selector de imágenes es una costura falsa.
 library;
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -34,7 +35,10 @@ final Uint8List _png = base64Decode(
 );
 
 class _Adapter implements HttpClientAdapter {
-  _Adapter({this.patch, this.put, this.avatarBytes});
+  _Adapter({this.patch, this.put, this.avatarBytes, this.gate});
+
+  /// Si se da, `PUT` y `PATCH` esperan a que se complete (petición en vuelo).
+  final Completer<void>? gate;
 
   /// `(status, body)` por método; `null` = `204` vacío (`PUT` = `200` con
   /// versión `v2`).
@@ -56,6 +60,9 @@ class _Adapter implements HttpClientAdapter {
     Future<void>? cancelFuture,
   ) async {
     requests.add(options);
+    if (options.method == 'PUT' || options.method == 'PATCH') {
+      await gate?.future;
+    }
     switch (options.method) {
       case 'GET':
         if (avatarBytes == null) {
@@ -552,6 +559,75 @@ void main() {
         await tester.pumpAndSettle();
         expect(adapter.of('PUT'), hasLength(1));
         expect(adapter.of('PATCH'), hasLength(2));
+      });
+
+      testWidgets('cerrar la hoja con el guardado en vuelo aplica foto y nombre', (
+        WidgetTester tester,
+      ) async {
+        final Completer<void> gate = Completer<void>();
+        final _Adapter adapter = _Adapter(avatarBytes: _png, gate: gate);
+        final ProviderContainer container = await _pump(
+          tester,
+          shell,
+          adapter,
+          picked: _png,
+        );
+        await tester.tap(find.text(AppStrings.editProfileChangePhoto));
+        await tester.pumpAndSettle();
+        await tester.enterText(find.byType(TextField), 'New Name');
+        await tester.tap(find.text(AppStrings.editProfileSave));
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(adapter.of('PUT'), hasLength(1));
+
+        Navigator.of(tester.element(find.byType(EditProfileForm))).pop();
+        await tester.pumpAndSettle();
+        expect(find.text(AppStrings.editProfileSave), findsNothing);
+
+        gate.complete();
+        await tester.pumpAndSettle();
+        // Deja correr la descarga del avatar nuevo que lanza el hero.
+        await tester.pump(const Duration(seconds: 1));
+
+        expect(adapter.of('PATCH'), hasLength(1));
+        expect(_user(container).avatarVersion, 'v2');
+        expect(_user(container).displayName, 'New Name');
+        expect(
+          container.read(toastControllerProvider).message,
+          AppStrings.editProfileDone,
+        );
+      });
+
+      testWidgets('cerrar la hoja y fallar el guardado: aviso, no silencio', (
+        WidgetTester tester,
+      ) async {
+        final Completer<void> gate = Completer<void>();
+        final _Adapter adapter = _Adapter(
+          put: (500, _problem(500, 'internal', 'x')),
+          avatarBytes: _png,
+          gate: gate,
+        );
+        final ProviderContainer container = await _pump(
+          tester,
+          shell,
+          adapter,
+          avatarVersion: 'v1',
+          picked: _png,
+        );
+        await tester.tap(find.text(AppStrings.editProfileChangePhoto));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(AppStrings.editProfileSave));
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(adapter.of('PUT'), hasLength(1));
+        Navigator.of(tester.element(find.byType(EditProfileForm))).pop();
+        await tester.pumpAndSettle();
+        gate.complete();
+        await tester.pumpAndSettle();
+
+        expect(_user(container).avatarVersion, 'v1');
+        expect(
+          container.read(toastControllerProvider).message,
+          AppStrings.editProfileFailed,
+        );
       });
 
       testWidgets('cancelar el selector no deja nada preparado', (

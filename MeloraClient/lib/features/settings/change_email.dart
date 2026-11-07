@@ -147,6 +147,13 @@ class _ChangeEmailFormState extends ConsumerState<ChangeEmailForm> {
     });
     final String trimmed = _email.text.trim();
     final String? baseUrl = ref.read(sessionControllerProvider).server?.url;
+    // Se leen antes del `await`: la hoja puede cerrarse (atrás, scrim) con la
+    // petición en vuelo y el servidor ya habrá guardado el cambio, así que la
+    // sesión y el aviso no pueden depender de que este formulario siga montado.
+    final SessionController session = ref.read(
+      sessionControllerProvider.notifier,
+    );
+    final ToastController toast = ref.read(toastControllerProvider.notifier);
     final ChangeEmailResult result = baseUrl == null
         ? const ChangeEmailFailure()
         : await ref
@@ -156,20 +163,20 @@ class _ChangeEmailFormState extends ConsumerState<ChangeEmailForm> {
                 currentPassword: _password.text,
                 email: trimmed.isEmpty ? null : trimmed,
               );
-    if (!mounted) {
+    if (result is ChangeEmailSuccess) {
+      session.setEmail(trimmed);
+      toast.show(
+        trimmed.isEmpty
+            ? AppStrings.changeEmailRemoved
+            : AppStrings.changeEmailDone,
+      );
+      if (mounted) {
+        widget.onDone();
+      }
       return;
     }
-    if (result is ChangeEmailSuccess) {
-      // Se lee el notifier antes de `onDone`, que desmonta este formulario.
-      ref.read(sessionControllerProvider.notifier).setEmail(trimmed);
-      ref
-          .read(toastControllerProvider.notifier)
-          .show(
-            trimmed.isEmpty
-                ? AppStrings.changeEmailRemoved
-                : AppStrings.changeEmailDone,
-          );
-      widget.onDone();
+    if (!mounted) {
+      toast.show(AppStrings.changeEmailNotChanged);
       return;
     }
     setState(() {

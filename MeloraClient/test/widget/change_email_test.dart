@@ -3,6 +3,7 @@
 // devuelve `problem+json` con la forma que emite el servidor.
 library;
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -26,10 +27,13 @@ import 'package:melora_client/state/toast_controller.dart';
 import 'package:melora_client/ui/strings/app_strings.dart';
 
 class _Adapter implements HttpClientAdapter {
-  _Adapter(this.statusCode, this.body);
+  _Adapter(this.statusCode, this.body, {this.gate});
 
   final int statusCode;
   final Map<String, dynamic>? body;
+
+  /// Si se da, la respuesta espera a que se complete (petición en vuelo).
+  final Completer<void>? gate;
   final List<RequestOptions> requests = <RequestOptions>[];
 
   @override
@@ -42,6 +46,7 @@ class _Adapter implements HttpClientAdapter {
     Future<void>? cancelFuture,
   ) async {
     requests.add(options);
+    await gate?.future;
     return ResponseBody.fromString(
       body == null ? '' : jsonEncode(body),
       statusCode,
@@ -260,6 +265,71 @@ void main() {
           'a@melora.test',
         );
         expect(find.text(AppStrings.changeEmailSave), findsOneWidget);
+      });
+
+      testWidgets('cerrar la hoja con la petición en vuelo no pierde el cambio', (
+        WidgetTester tester,
+      ) async {
+        final Completer<void> gate = Completer<void>();
+        final _Adapter adapter = _Adapter(204, null, gate: gate);
+        final (_, ProviderContainer container) = await _pump(
+          tester,
+          shell,
+          adapter,
+        );
+        await _fill(tester);
+        await tester.tap(find.text(AppStrings.changeEmailSave));
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(adapter.requests, hasLength(1));
+
+        Navigator.of(tester.element(find.byType(TextField).first)).pop();
+        await tester.pumpAndSettle();
+        expect(find.text(AppStrings.changeEmailSave), findsNothing);
+
+        gate.complete();
+        await tester.pumpAndSettle();
+
+        expect(
+          container.read(sessionControllerProvider).user?.email,
+          'new@example.org',
+        );
+        expect(
+          container.read(toastControllerProvider).message,
+          AppStrings.changeEmailDone,
+        );
+      });
+
+      testWidgets('cerrar la hoja y fallar: el error no es silencioso', (
+        WidgetTester tester,
+      ) async {
+        final Completer<void> gate = Completer<void>();
+        final _Adapter adapter = _Adapter(
+          403,
+          _problem(403, 'auth.invalid_current_password', 'x'),
+          gate: gate,
+        );
+        final (_, ProviderContainer container) = await _pump(
+          tester,
+          shell,
+          adapter,
+        );
+        await _fill(tester);
+        await tester.tap(find.text(AppStrings.changeEmailSave));
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(adapter.requests, hasLength(1));
+        Navigator.of(tester.element(find.byType(TextField).first)).pop();
+        await tester.pumpAndSettle();
+        gate.complete();
+        await tester.pumpAndSettle();
+
+        expect(
+          container.read(sessionControllerProvider).user?.email,
+          'a@melora.test',
+        );
+        expect(
+          container.read(toastControllerProvider).message,
+          AppStrings.changeEmailNotChanged,
+        );
       });
 
       testWidgets('409: el correo ya está en uso, bajo el campo del correo', (
