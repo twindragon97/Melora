@@ -2,10 +2,11 @@
 /// propio; usa la hoja inferior en móvil y el diálogo en escritorio de
 /// `showMeloraSheet`, con «Remove photo» dentro.
 ///
-/// La foto se sube o se quita en cuanto se elige (el avatar de la hoja y el de
-/// la pantalla cambian en el sitio); el nombre se guarda con «Save». Los errores
-/// de la foto y del nombre quedan en la hoja hasta el siguiente intento, y un
-/// fallo de red o de servidor deja un aviso persistente (guía de feedback §3).
+/// Elegir o quitar la foto sólo la deja preparada, con vista previa local en la
+/// hoja; «Save» lo aplica todo (primero la foto, luego el nombre) y cerrar la
+/// hoja lo descarta, como el editar-perfil de Spotify. Si la foto falla no se
+/// envía el nombre. Los errores quedan en la hoja hasta el siguiente intento, y
+/// un fallo de red o de servidor deja un aviso persistente (guía de feedback §3).
 library;
 
 import 'dart:typed_data';
@@ -43,8 +44,6 @@ Future<void> showEditProfile(BuildContext context) {
   );
 }
 
-enum _Busy { none, uploading, removing, saving }
-
 class EditProfileForm extends ConsumerStatefulWidget {
   const EditProfileForm({super.key});
 
@@ -57,7 +56,14 @@ class _EditProfileFormState extends ConsumerState<EditProfileForm> {
     text: ref.read(sessionControllerProvider).user?.displayName ?? '',
   );
 
-  _Busy _busy = _Busy.none;
+  bool _saving = false;
+
+  /// Foto elegida y aún sin subir; sólo existe en esta hoja.
+  Uint8List? _stagedPhoto;
+
+  /// Quitar la foto actual queda pendiente hasta «Save».
+  bool _removeStaged = false;
+
   String? _nameError;
   String? _photoError;
 
@@ -78,73 +84,67 @@ class _EditProfileFormState extends ConsumerState<EditProfileForm> {
     );
   }
 
-  void _begin(_Busy busy) {
-    setState(() {
-      _busy = busy;
-      _nameError = null;
-      _photoError = null;
-      _banner = null;
-    });
-  }
-
   Future<void> _changePhoto() async {
-    if (_busy != _Busy.none) {
+    if (_saving) {
       return;
     }
-    final String? baseUrl = ref.read(sessionControllerProvider).server?.url;
-    if (baseUrl == null) {
-      return;
-    }
-    _begin(_Busy.uploading);
     final Uint8List? bytes;
     try {
       bytes = await ref.read(avatarPickerProvider).pick();
     } catch (_) {
       if (mounted) {
-        setState(() {
-          _busy = _Busy.none;
-          _banner = AppStrings.editProfileFailed;
-        });
+        setState(() => _banner = AppStrings.editProfileFailed);
       }
       return;
     }
-    if (!mounted) {
-      return;
-    }
-    if (bytes == null) {
-      setState(() => _busy = _Busy.none);
+    if (!mounted || bytes == null) {
       return;
     }
     if (bytes.length > _maxAvatarBytes) {
-      _finishPhoto(const AvatarTooLarge());
+      setState(() {
+        _photoError = AppStrings.editProfilePhotoTooLarge;
+        _banner = null;
+      });
+      _announce(AppStrings.editProfilePhotoTooLarge);
       return;
     }
-    final AvatarResult result = await ref
-        .read(profileRepositoryProvider)
-        .uploadAvatar(baseUrl: baseUrl, bytes: bytes);
-    if (mounted) {
-      _finishPhoto(result);
-    }
+    setState(() {
+      _stagedPhoto = bytes;
+      _removeStaged = false;
+      _photoError = null;
+      _banner = null;
+    });
   }
 
-  Future<void> _removePhoto() async {
-    if (_busy != _Busy.none) {
+  void _removePhoto() {
+    if (_saving) {
       return;
     }
-    final String? baseUrl = ref.read(sessionControllerProvider).server?.url;
-    if (baseUrl == null) {
-      return;
-    }
-    _begin(_Busy.removing);
-    final AvatarResult result = await ref
-        .read(profileRepositoryProvider)
-        .removeAvatar(baseUrl: baseUrl);
-    if (mounted) {
-      _finishPhoto(result);
-    }
+    // Descarta la foto elegida y, si el servidor tiene una, prepara quitarla:
+    // la vista previa regresa a la inicial.
+    final bool hasServerPhoto =
+        ref.read(sessionControllerProvider).user?.avatarVersion != null;
+    setState(() {
+      _stagedPhoto = null;
+      _removeStaged = hasServerPhoto;
+      _photoError = null;
+      _banner = null;
+    });
   }
 
-  void _finishPhoto(AvatarResult result) {
+  /// Aplica la foto preparada; `true` si no había nada o se aplicó.
+  Future<bool> _applyPhoto(String baseUrl) async {
+    final Uint8List? staged = _stagedPhoto;
+    if (staged == null && !_removeStaged) {
+      return true;
+    }
+    final ProfileRepository repository = ref.read(profileRepositoryProvider);
+    final AvatarResult result = staged != null
+        ? await repository.uploadAvatar(baseUrl: baseUrl, bytes: staged)
+        : await repository.removeAvatar(baseUrl: baseUrl);
+    if (!mounted) {
+      return false;
+    }
     final SessionController session = ref.read(
       sessionControllerProvider.notifier,
     );
@@ -153,10 +153,12 @@ class _EditProfileFormState extends ConsumerState<EditProfileForm> {
     switch (result) {
       case AvatarUploaded(:final String version):
         session.setAvatarVersion(version);
-        _announce(AppStrings.editProfilePhotoUpdated);
+        _stagedPhoto = null;
+        return true;
       case AvatarRemoved():
         session.setAvatarVersion(null);
-        _announce(AppStrings.editProfilePhotoRemoved);
+        _removeStaged = false;
+        return true;
       case AvatarTooLarge():
         photoError = AppStrings.editProfilePhotoTooLarge;
       case AvatarUnsupported():
@@ -171,18 +173,16 @@ class _EditProfileFormState extends ConsumerState<EditProfileForm> {
         banner = AppStrings.editProfileFailed;
     }
     setState(() {
-      _busy = _Busy.none;
+      _saving = false;
       _photoError = photoError;
       _banner = banner;
     });
-    final String? message = photoError ?? banner;
-    if (message != null) {
-      _announce(message);
-    }
+    _announce((photoError ?? banner)!);
+    return false;
   }
 
   Future<void> _save() async {
-    if (_busy != _Busy.none) {
+    if (_saving) {
       return;
     }
     final User? user = ref.read(sessionControllerProvider).user;
@@ -193,25 +193,44 @@ class _EditProfileFormState extends ConsumerState<EditProfileForm> {
     final String trimmed = _name.text.trim();
     // Vacío = restablecer al nombre de usuario; el servidor rechaza "".
     final String? sent = trimmed.isEmpty ? null : trimmed;
-    if ((sent ?? user.username) == user.displayName) {
+    final bool nameChanged = (sent ?? user.username) != user.displayName;
+    final bool photoChanged = _stagedPhoto != null || _removeStaged;
+    if (!nameChanged && !photoChanged) {
       closeMeloraSheet(context);
       return;
     }
-    _begin(_Busy.saving);
-    final ProfileUpdateResult result = await ref
-        .read(profileRepositoryProvider)
-        .updateDisplayName(baseUrl: baseUrl, displayName: sent);
+    setState(() {
+      _saving = true;
+      _nameError = null;
+      _photoError = null;
+      _banner = null;
+    });
+    if (!await _applyPhoto(baseUrl)) {
+      return;
+    }
+    if (nameChanged) {
+      final ProfileUpdateResult result = await ref
+          .read(profileRepositoryProvider)
+          .updateDisplayName(baseUrl: baseUrl, displayName: sent);
+      if (!mounted) {
+        return;
+      }
+      if (result is! ProfileUpdated) {
+        _showNameFailure(result);
+        return;
+      }
+      ref.read(sessionControllerProvider.notifier).setDisplayName(sent);
+    }
     if (!mounted) {
       return;
     }
-    if (result is ProfileUpdated) {
-      ref.read(sessionControllerProvider.notifier).setDisplayName(sent);
-      ref
-          .read(toastControllerProvider.notifier)
-          .show(AppStrings.editProfileDone);
-      closeMeloraSheet(context);
-      return;
-    }
+    ref
+        .read(toastControllerProvider.notifier)
+        .show(AppStrings.editProfileDone);
+    closeMeloraSheet(context);
+  }
+
+  void _showNameFailure(ProfileUpdateResult result) {
     String? nameError;
     String? banner;
     switch (result) {
@@ -225,7 +244,7 @@ class _EditProfileFormState extends ConsumerState<EditProfileForm> {
         banner = AppStrings.editProfileFailed;
     }
     setState(() {
-      _busy = _Busy.none;
+      _saving = false;
       _nameError = nameError;
       _banner = banner;
     });
@@ -236,32 +255,36 @@ class _EditProfileFormState extends ConsumerState<EditProfileForm> {
   Widget build(BuildContext context) {
     final MeloraShell shell = ref.watch(meloraShellProvider);
     final User? user = ref.watch(sessionControllerProvider).user;
-    final bool hasPhoto = user?.avatarVersion != null;
+    final bool hasPhoto =
+        _stagedPhoto != null || (user?.avatarVersion != null && !_removeStaged);
     final String initialName = user == null
         ? ''
         : (user.displayName.isNotEmpty ? user.displayName : user.username);
-    final bool busy = _busy != _Busy.none;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: <Widget>[
-        Center(child: CurrentUserAvatar(name: initialName, size: 84)),
+        Center(
+          child: _stagedPhoto != null
+              ? UserAvatar(
+                  name: initialName,
+                  size: 84,
+                  imageBytes: _stagedPhoto,
+                )
+              : _removeStaged
+              ? UserAvatar(name: initialName, size: 84)
+              : CurrentUserAvatar(name: initialName, size: 84),
+        ),
         const SizedBox(height: 14),
-        if (_busy == _Busy.uploading || _busy == _Busy.removing)
-          _Progress(
-            label: _busy == _Busy.uploading
-                ? AppStrings.editProfileUploading
-                : AppStrings.editProfileRemoving,
-          ),
         SheetRow(
           title: AppStrings.editProfileChangePhoto,
-          onTap: busy ? null : _changePhoto,
+          onTap: _saving ? null : _changePhoto,
         ),
         if (hasPhoto)
           SheetRow(
             title: AppStrings.editProfileRemovePhoto,
             destructive: true,
-            onTap: busy ? null : _removePhoto,
+            onTap: _saving ? null : _removePhoto,
           ),
         if (_photoError != null)
           Padding(
@@ -300,7 +323,7 @@ class _EditProfileFormState extends ConsumerState<EditProfileForm> {
         ],
         const SizedBox(height: 16),
         GestureDetector(
-          onTap: busy ? null : _save,
+          onTap: _saving ? null : _save,
           child: Container(
             height: 48,
             alignment: Alignment.center,
@@ -311,7 +334,7 @@ class _EditProfileFormState extends ConsumerState<EditProfileForm> {
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: <Widget>[
-                if (_busy == _Busy.saving) ...<Widget>[
+                if (_saving) ...<Widget>[
                   const SizedBox(
                     width: 16,
                     height: 16,
@@ -323,7 +346,7 @@ class _EditProfileFormState extends ConsumerState<EditProfileForm> {
                   const SizedBox(width: 10),
                 ],
                 Text(
-                  _busy == _Busy.saving
+                  _saving
                       ? AppStrings.editProfileSaving
                       : AppStrings.editProfileSave,
                   style: AppTypography.button.copyWith(
@@ -335,36 +358,6 @@ class _EditProfileFormState extends ConsumerState<EditProfileForm> {
           ),
         ),
       ],
-    );
-  }
-}
-
-/// Espera con texto y un indicador indeterminado: no se parece a una pausa ni
-/// a un fallo.
-class _Progress extends StatelessWidget {
-  const _Progress({required this.label});
-
-  final String label;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 10),
-      child: Semantics(
-        liveRegion: true,
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: <Widget>[
-            const SizedBox(
-              width: 14,
-              height: 14,
-              child: CircularProgressIndicator(strokeWidth: 2),
-            ),
-            const SizedBox(width: 8),
-            Text(label, style: AppTypography.caption),
-          ],
-        ),
-      ),
     );
   }
 }

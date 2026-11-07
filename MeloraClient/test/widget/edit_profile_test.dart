@@ -19,13 +19,13 @@ import 'package:melora_client/app/theme/melora_theme.dart';
 import 'package:melora_client/data/api/profile_repository.dart';
 import 'package:melora_client/domain/session.dart';
 import 'package:melora_client/domain/user.dart';
+import 'package:melora_client/features/settings/edit_profile.dart';
 import 'package:melora_client/features/settings/settings_screen.dart';
 import 'package:melora_client/state/avatar_picker.dart';
 import 'package:melora_client/state/playback_controller.dart';
 import 'package:melora_client/state/session_controller.dart';
 import 'package:melora_client/state/toast_controller.dart';
 import 'package:melora_client/ui/strings/app_strings.dart';
-import 'package:melora_client/ui/user_avatar.dart';
 
 /// PNG de 1x1 píxel, decodificable por Flutter.
 final Uint8List _png = base64Decode(
@@ -392,7 +392,7 @@ void main() {
         expect(find.text(AppStrings.editProfileSave), findsOneWidget);
       });
 
-      testWidgets('Remove photo envía DELETE y vuelve a la inicial', (
+      testWidgets('Remove photo sólo prepara: DELETE al guardar', (
         WidgetTester tester,
       ) async {
         final _Adapter adapter = _Adapter(avatarBytes: _png);
@@ -406,14 +406,29 @@ void main() {
         await tester.tap(find.text(AppStrings.editProfileRemovePhoto));
         await tester.pumpAndSettle();
 
-        expect(adapter.of('DELETE'), hasLength(1));
-        expect(_user(container).avatarVersion, isNull);
-        expect(find.byType(Image), findsNothing);
+        // Vista previa en la inicial, sin petición ni cambio de sesión.
+        expect(adapter.of('DELETE'), isEmpty);
+        expect(_user(container).avatarVersion, 'v1');
+        // La pantalla de detrás conserva la foto; la hoja ya no la enseña.
+        expect(
+          find.descendant(
+            of: find.byType(EditProfileForm),
+            matching: find.byType(Image),
+          ),
+          findsNothing,
+        );
         expect(find.text(AppStrings.editProfileRemovePhoto), findsNothing);
         expect(find.text('O'), findsWidgets);
+
+        await tester.tap(find.text(AppStrings.editProfileSave));
+        await tester.pumpAndSettle();
+        expect(adapter.of('DELETE'), hasLength(1));
+        expect(adapter.of('PATCH'), isEmpty);
+        expect(_user(container).avatarVersion, isNull);
+        expect(find.text(AppStrings.editProfileSave), findsNothing);
       });
 
-      testWidgets('subir una foto guarda la versión del servidor', (
+      testWidgets('elegir una foto no sube nada hasta Save', (
         WidgetTester tester,
       ) async {
         final _Adapter adapter = _Adapter(avatarBytes: _png);
@@ -426,14 +441,57 @@ void main() {
         await tester.tap(find.text(AppStrings.editProfileChangePhoto));
         await tester.pumpAndSettle();
 
-        expect(adapter.of('PUT'), hasLength(1));
-        expect(_user(container).avatarVersion, 'v2');
+        // Vista previa local; sesión y servidor intactos.
+        expect(adapter.requests, isEmpty);
+        expect(_user(container).avatarVersion, isNull);
         expect(find.text(AppStrings.editProfileRemovePhoto), findsOneWidget);
-        expect(find.byType(UserAvatar), findsWidgets);
-        expect(find.byType(Image), findsWidgets);
+        expect(
+          find.descendant(
+            of: find.byType(EditProfileForm),
+            matching: find.byType(Image),
+          ),
+          findsOneWidget,
+        );
+
+        await tester.enterText(find.byType(TextField), 'New Name');
+        await tester.tap(find.text(AppStrings.editProfileSave));
+        await tester.pumpAndSettle();
+        expect(adapter.of('PUT'), hasLength(1));
+        expect(adapter.of('PATCH'), hasLength(1));
+        // El GET es la descarga del avatar nuevo, no una escritura.
+        expect(
+          adapter.requests
+              .map((RequestOptions r) => r.method)
+              .where((String m) => m != 'GET')
+              .toList(),
+          <String>['PUT', 'PATCH'],
+        );
+        expect(_user(container).avatarVersion, 'v2');
+        expect(_user(container).displayName, 'New Name');
+        expect(find.text(AppStrings.editProfileSave), findsNothing);
       });
 
-      testWidgets('415: mensaje en la hoja y la foto anterior se queda', (
+      testWidgets('Cancel tras elegir una foto no envía nada', (
+        WidgetTester tester,
+      ) async {
+        final _Adapter adapter = _Adapter();
+        final ProviderContainer container = await _pump(
+          tester,
+          shell,
+          adapter,
+          picked: _png,
+        );
+        await tester.tap(find.text(AppStrings.editProfileChangePhoto));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(AppStrings.cancel));
+        await tester.pumpAndSettle();
+
+        expect(adapter.requests, isEmpty);
+        expect(_user(container).avatarVersion, isNull);
+        expect(find.text(AppStrings.editProfileSave), findsNothing);
+      });
+
+      testWidgets('415 al guardar: sigue abierta, con vista previa y sin nombre', (
         WidgetTester tester,
       ) async {
         final _Adapter adapter = _Adapter(
@@ -449,24 +507,67 @@ void main() {
         );
         await tester.tap(find.text(AppStrings.editProfileChangePhoto));
         await tester.pumpAndSettle();
+        await tester.enterText(find.byType(TextField), 'New Name');
+        await tester.tap(find.text(AppStrings.editProfileSave));
+        await tester.pumpAndSettle();
 
         expect(
           find.text(AppStrings.editProfilePhotoUnsupported),
           findsOneWidget,
         );
+        expect(find.text(AppStrings.editProfileSave), findsOneWidget);
+        expect(adapter.of('PATCH'), isEmpty);
         expect(_user(container).avatarVersion, 'v1');
+        expect(_user(container).displayName, 'Old Name');
         expect(find.byType(Image), findsWidgets);
+        expect(find.text(AppStrings.editProfileRemovePhoto), findsOneWidget);
       });
 
-      testWidgets('cancelar el selector no envía nada', (
+      testWidgets('foto aplicada y nombre rechazado: la foto queda en sesión', (
+        WidgetTester tester,
+      ) async {
+        final _Adapter adapter = _Adapter(
+          patch: (
+            400,
+            _problem(400, 'users.display_name_invalid', 'Nombre no válido.'),
+          ),
+          avatarBytes: _png,
+        );
+        final ProviderContainer container = await _pump(
+          tester,
+          shell,
+          adapter,
+          picked: _png,
+        );
+        await tester.tap(find.text(AppStrings.editProfileChangePhoto));
+        await tester.pumpAndSettle();
+        await tester.enterText(find.byType(TextField), 'Bad');
+        await tester.tap(find.text(AppStrings.editProfileSave));
+        await tester.pumpAndSettle();
+
+        expect(find.text(AppStrings.editProfileNameInvalid), findsOneWidget);
+        expect(_user(container).avatarVersion, 'v2');
+        // Un segundo intento no vuelve a subir la foto.
+        await tester.tap(find.text(AppStrings.editProfileSave));
+        await tester.pumpAndSettle();
+        expect(adapter.of('PUT'), hasLength(1));
+        expect(adapter.of('PATCH'), hasLength(2));
+      });
+
+      testWidgets('cancelar el selector no deja nada preparado', (
         WidgetTester tester,
       ) async {
         final _Adapter adapter = _Adapter();
         await _pump(tester, shell, adapter);
         await tester.tap(find.text(AppStrings.editProfileChangePhoto));
         await tester.pumpAndSettle();
-        expect(adapter.of('PUT'), isEmpty);
-        expect(find.text(AppStrings.editProfileUploading), findsNothing);
+        expect(adapter.requests, isEmpty);
+        expect(find.text(AppStrings.editProfileRemovePhoto), findsNothing);
+        // Sin cambios, Save cierra sin peticiones.
+        await tester.tap(find.text(AppStrings.editProfileSave));
+        await tester.pumpAndSettle();
+        expect(adapter.requests, isEmpty);
+        expect(find.text(AppStrings.editProfileSave), findsNothing);
       });
     });
   }

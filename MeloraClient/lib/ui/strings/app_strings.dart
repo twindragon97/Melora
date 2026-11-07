@@ -1129,8 +1129,6 @@ abstract final class AppStrings {
   static const String editProfileTitle = 'Edit profile';
   static const String editProfileChangePhoto = 'Change photo';
   static const String editProfileRemovePhoto = 'Remove photo';
-  static const String editProfileUploading = 'Uploading photo…';
-  static const String editProfileRemoving = 'Removing photo…';
   static const String editProfileName = 'Display name';
   static const String editProfileNameHint =
       'Leave empty to use your username.';
