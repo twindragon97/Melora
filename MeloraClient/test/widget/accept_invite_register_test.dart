@@ -441,8 +441,12 @@ void main() {
         expect(find.text(AppStrings.acceptInviteUseAnotherCode), findsNothing);
         // El login al que se vuelve dice que la cuenta existe, no «perfil».
         expect(
-          setUp.container.read(sessionControllerProvider).errorMessage,
+          setUp.container.read(sessionControllerProvider).noticeMessage,
           AppStrings.registerAccountCreatedSignIn,
+        );
+        expect(
+          setUp.container.read(sessionControllerProvider).errorMessage,
+          isNull,
         );
       });
 

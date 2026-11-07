@@ -155,7 +155,10 @@ class _InviteUserFlowState extends ConsumerState<InviteUserFlow> {
     });
     // `ref` no sirve con el widget desmontado; el contenedor sí, y la lista
     // tiene que refrescarse siempre que el servidor creó la invitación.
-    final ProviderContainer container = ProviderScope.containerOf(context);
+    final ProviderContainer container = ProviderScope.containerOf(
+      context,
+      listen: false,
+    );
     final CreateInvitationResult result = await ref
         .read(adminInvitationsRepositoryProvider)
         .create(

@@ -86,6 +86,7 @@ class SessionState {
     this.security,
     required this.rememberDevice,
     this.errorMessage,
+    this.noticeMessage,
     required this.activeSessions,
     this.tokens,
     this.forgetFailed = false,
@@ -100,6 +101,7 @@ class SessionState {
       security = null,
       rememberDevice = false,
       errorMessage = null,
+      noticeMessage = null,
       activeSessions = const <Session>[],
       tokens = null,
       forgetFailed = false;
@@ -111,6 +113,12 @@ class SessionState {
   final ConnectionSecurity? security;
   final bool rememberDevice;
   final String? errorMessage;
+
+  /// Aviso informativo para el login que no es un fallo (hoy: «cuenta creada,
+  /// inicia sesión» tras registrar sin sesión). Va aparte de [errorMessage]
+  /// para que el login no lo pinte con campos en rojo. Lo borra el siguiente
+  /// `signIn` y cualquier estado reconstruido a mano.
+  final String? noticeMessage;
   final List<Session> activeSessions;
 
   /// El access token de M3, **solo en memoria** (`docs/specifications/
@@ -137,6 +145,7 @@ class SessionState {
     ConnectionSecurity? security,
     bool? rememberDevice,
     String? errorMessage,
+    String? noticeMessage,
     List<Session>? activeSessions,
     AuthTokens? tokens,
   }) {
@@ -148,6 +157,7 @@ class SessionState {
       security: security ?? this.security,
       rememberDevice: rememberDevice ?? this.rememberDevice,
       errorMessage: errorMessage ?? this.errorMessage,
+      noticeMessage: noticeMessage ?? this.noticeMessage,
       activeSessions: activeSessions ?? this.activeSessions,
       tokens: tokens ?? this.tokens,
     );
@@ -166,6 +176,7 @@ class SessionState {
         other.security == security &&
         other.rememberDevice == rememberDevice &&
         other.errorMessage == errorMessage &&
+        other.noticeMessage == noticeMessage &&
         _listEquals(other.activeSessions, activeSessions) &&
         other.tokens == tokens &&
         other.forgetFailed == forgetFailed;
@@ -180,6 +191,7 @@ class SessionState {
     security,
     rememberDevice,
     errorMessage,
+    noticeMessage,
     Object.hashAll(activeSessions),
     tokens,
     forgetFailed,
@@ -776,6 +788,22 @@ class SessionController extends Notifier<SessionState>
     required bool rememberDevice,
   }) async {
     final ServerInfo? server = state.server;
+    if (state.noticeMessage != null) {
+      // `copyWith(noticeMessage: null)` no borra (resuelve con `??`): se
+      // reconstruye el estado, como hacen `connect` y el resto.
+      state = SessionState(
+        phase: state.phase,
+        server: state.server,
+        user: state.user,
+        permissions: state.permissions,
+        security: state.security,
+        rememberDevice: state.rememberDevice,
+        errorMessage: state.errorMessage,
+        activeSessions: state.activeSessions,
+        tokens: state.tokens,
+        forgetFailed: state.forgetFailed,
+      );
+    }
     if (server == null) {
       // B1 (revisión M3): antes, sin servidor conectado, se caía a
       // `mock_users.currentServerInfo.url`
@@ -852,7 +880,8 @@ class SessionController extends Notifier<SessionState>
       entryEpoch: entryEpoch,
       // La cuenta ya existe: «perfil no disponible» contradiría la pantalla
       // de aceptar invitación, que manda a iniciar sesión.
-      profileUnavailableMessage: AppStrings.registerAccountCreatedSignIn,
+      // Aviso, no error: el login no debe pintar campos en rojo.
+      profileUnavailableNotice: AppStrings.registerAccountCreatedSignIn,
     );
     return state.phase == ConnectionPhase.authenticated
         ? result
@@ -864,7 +893,7 @@ class SessionController extends Notifier<SessionState>
     required LoginResult result,
     required bool rememberDevice,
     required int entryEpoch,
-    String profileUnavailableMessage = AppStrings.loginProfileUnavailable,
+    String? profileUnavailableNotice,
   }) async {
     // CF-8 F2 / CF-9 B-3: ni la respuesta del login, éxito o fallo, ni nada de
     // lo que sigue es de esta época si `changeServer`/un cierre ocurrió
@@ -952,7 +981,13 @@ class SessionController extends Notifier<SessionState>
             state.tokens?.accessToken ?? response.accessToken,
           );
           _inMemoryRefreshToken = null;
-          _resetToAuthRequired(errorMessage: profileUnavailableMessage);
+          if (profileUnavailableNotice != null) {
+            _resetToAuthRequired(noticeMessage: profileUnavailableNotice);
+          } else {
+            _resetToAuthRequired(
+              errorMessage: AppStrings.loginProfileUnavailable,
+            );
+          }
           return result;
         }
 
@@ -1254,7 +1289,11 @@ class SessionController extends Notifier<SessionState>
   /// Vuelve a `authRequired` y limpia usuario y permisos y credenciales.
   /// [errorMessage] es el hueco de mensaje del login (`null` en el cierre de
   /// sesión normal, con texto en la muerte de sesión de [onSessionEnded]).
-  void _resetToAuthRequired({String? errorMessage, bool forgetFailed = false}) {
+  void _resetToAuthRequired({
+    String? errorMessage,
+    String? noticeMessage,
+    bool forgetFailed = false,
+  }) {
     try {
       _clearUserScopedState();
       state = SessionState(
@@ -1265,6 +1304,7 @@ class SessionController extends Notifier<SessionState>
         security: state.security,
         rememberDevice: false,
         errorMessage: errorMessage,
+        noticeMessage: noticeMessage,
         activeSessions: const <Session>[],
         forgetFailed: forgetFailed,
       );

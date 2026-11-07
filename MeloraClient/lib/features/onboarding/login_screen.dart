@@ -191,6 +191,15 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                             ),
                           ),
                         ],
+                        if (state.noticeMessage != null) ...<Widget>[
+                          const SizedBox(height: 12),
+                          StatusBanner(
+                            color: AppColors.success,
+                            icon: Icons.check_circle_outline_rounded,
+                            title: state.noticeMessage!,
+                            announce: true,
+                          ),
+                        ],
                         if (state.forgetFailed) ...<Widget>[
                           const SizedBox(height: 12),
                           const StatusBanner(
