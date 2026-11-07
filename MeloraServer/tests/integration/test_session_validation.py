@@ -293,7 +293,7 @@ async def test_disabling_the_account_after_issuing_the_session_ends_it(
 
     assert before_disabling.status_code == 200
     assert after_disabling.status_code == 401
-    assert after_disabling.json()["code"] == "auth.session_revoked"
+    assert after_disabling.json()["code"] == "auth.account_disabled"
 
 
 # ---------------------------------------------------------------------------

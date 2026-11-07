@@ -589,7 +589,7 @@ async def test_disabled_account_cannot_resurrect_its_session_via_refresh(
         response = await client.post(_REFRESH_PATH, json={"refresh_token": token})
 
     assert response.status_code == 401
-    assert response.json()["code"] == "auth.session_revoked"
+    assert response.json()["code"] == "auth.account_disabled"
 
     row = await _fetch_refresh_token_by_id(test_db_env, token_id)
     assert row["status"] == "active"
