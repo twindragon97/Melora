@@ -107,6 +107,9 @@ class AuditFilters:
     """Los filtros de la lista blanca de §13.6. Todos opcionales y combinables."""
 
     action: str | None = None
+    # Primer segmento de la acción (`users` para `users.disable`): las
+    # pantallas 11 / D11 filtran por familia (Accounts, Sign-ins), no por acción.
+    action_family: str | None = None
     resource_type: str | None = None
     resource_id: str | None = None
     occurred_from: datetime | None = None
@@ -205,6 +208,9 @@ def _build_query(filters: AuditFilters, cursor: str | None) -> tuple[str, dict[s
     if filters.action is not None:
         conditions.append("action = :action")
         parameters["action"] = filters.action
+    if filters.action_family is not None:
+        conditions.append("split_part(action, '.', 1) = :action_family")
+        parameters["action_family"] = filters.action_family
     if filters.resource_type is not None:
         conditions.append("resource_type = :resource_type")
         parameters["resource_type"] = filters.resource_type

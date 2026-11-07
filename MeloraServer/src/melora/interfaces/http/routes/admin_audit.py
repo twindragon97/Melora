@@ -75,6 +75,9 @@ class AuditListQuery(BaseModel):
     limit: int = Field(default=DEFAULT_LIMIT, ge=1)
     cursor: str | None = None
     action: AuditAction | None = None
+    action_family: Annotated[
+        str | None, StringConstraints(min_length=1, max_length=32, pattern=r"^[a-z_]+$")
+    ] = None
     resource_type: AuditResourceType | None = None
     resource_id: Annotated[
         str | None,
@@ -121,6 +124,7 @@ class AuditListQuery(BaseModel):
         )
         return AuditFilters(
             action=self.action.value if self.action else None,
+            action_family=self.action_family,
             resource_type=self.resource_type.value if self.resource_type else None,
             resource_id=self.resource_id,
             occurred_from=self.occurred_from,

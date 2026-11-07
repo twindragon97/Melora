@@ -108,3 +108,22 @@ def test_los_valores_del_cliente_viajan_como_parametros_no_en_el_sql() -> None:
 
     assert marker not in sql
     assert parameters["resource_id"] == marker
+
+
+def test_la_familia_de_accion_filtra_por_el_primer_segmento_y_viaja_como_parametro() -> None:
+    sql, parameters = _build_query(AuditFilters(action_family="users"), None)
+
+    assert "split_part(action, '.', 1) = :action_family" in sql
+    assert parameters["action_family"] == "users"
+    assert "users" not in sql.replace("split_part", "").replace(":action_family", "")
+
+
+def test_la_consulta_http_acepta_familia_y_rechaza_lo_que_no_es_una_familia() -> None:
+    from pydantic import ValidationError
+
+    from melora.interfaces.http.routes.admin_audit import AuditListQuery
+
+    assert AuditListQuery(action_family="users").to_filters().action_family == "users"
+    for bad in ("users.disable", "Users", "u%", "", "x" * 33):
+        with pytest.raises(ValidationError):
+            AuditListQuery(action_family=bad)
