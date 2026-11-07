@@ -77,6 +77,8 @@ from melora.interfaces.http.routes.auth import build_auth_router
 from melora.identity.user_directory import UserDirectory
 from melora.interfaces.http.routes.admin_audit import build_admin_audit_router
 from melora.interfaces.http.routes.admin_users import build_admin_users_router
+from melora.interfaces.http.routes.admin_user_status import build_admin_user_status_router
+from melora.identity.user_status_change import UserStatusService
 from melora.interfaces.http.routes.admin_settings import build_admin_settings_router
 from melora.interfaces.http.routes.admin_status import build_admin_status_router
 from melora.identity.password_change import PasswordChangeService
@@ -1090,6 +1092,25 @@ def create_app(
     )
     app.include_router(build_admin_audit_router(audit_reader))
     app.include_router(build_admin_users_router(UserDirectory(app_engine), permission_store))
+    app.include_router(
+        build_admin_user_status_router(
+            UserStatusService(
+                engine=app_engine,
+                permission_store=permission_store,
+                journal_preflight=lambda klass: preflight(
+                    klass,
+                    journal_file=journal_path(security_journal_directory()),
+                    keyring=keyring_provider(),
+                ),
+                journal_flush=lambda: flush_and_checkpoint(
+                    app_engine,
+                    journal_path(security_journal_directory()),
+                    keyring_provider(),
+                    default_checkpoint_file(),
+                ),
+            )
+        )
+    )
     app.include_router(build_admin_settings_router(audit_retention_setting))
     app.include_router(
         build_admin_status_router(

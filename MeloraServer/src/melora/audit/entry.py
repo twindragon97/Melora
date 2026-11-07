@@ -97,6 +97,9 @@ class AuditAction(StrEnum):
     USERS_EMAIL_CHANGED = "users.email.changed"
     #: Cambio del propio nombre para mostrar (M24a-1b S2). Sin valores: sólo `field=display_name, changed=true`.
     USERS_PROFILE_CHANGED = "users.profile.changed"
+    #: Un Admin/Owner desactiva o reactiva una cuenta (M24a-2 S3). Sin valores: el objetivo va en `target_user`.
+    USERS_DISABLE = "users.disable"
+    USERS_ENABLE = "users.enable"
     TOOLCHAIN_YTDLP_UPDATE = "toolchain.ytdlp.update"
     LASTFM_LINKED = "lastfm.linked"
     LASTFM_UNLINKED = "lastfm.unlinked"
