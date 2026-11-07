@@ -100,8 +100,10 @@ class _Engine:
 class _Store:
     def __init__(self, role: Role) -> None:
         self._role = role
+        self.connections: list[object] = []
 
-    async def load(self, user_id: uuid.UUID, role: Role) -> EffectivePermissions:
+    async def load(self, user_id: uuid.UUID, role: Role, *, connection: object = None) -> EffectivePermissions:
+        self.connections.append(connection)
         return EffectivePermissions(permissions=ROLE_PACKAGES[self._role], version=1)
 
 
@@ -197,6 +199,41 @@ class _Harness:
 @pytest.fixture
 def owner(monkeypatch: pytest.MonkeyPatch) -> _Harness:
     return _Harness(monkeypatch, Role.OWNER, OWNER_ID)
+
+
+async def test_a_disabled_actor_under_the_lock_is_403_and_changes_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # La sesión era válida al entrar; otro Owner desactivó al Admin y confirmó antes de que éste obtuviera el bloqueo.
+    monkeypatch.setitem(ROWS, ADMIN_ID, _row(ADMIN_ID, Role.ADMIN, "disabled"))
+    harness = _Harness(monkeypatch, Role.ADMIN, ADMIN_ID)
+
+    for action in ("disable", "enable"):
+        response = await harness.post(LISTENER_ID, action)
+        assert response.status_code == 403
+        assert response.json()["code"] == "auth.permission_denied"
+    assert harness.writes() == []
+    assert harness.staged == [] and harness.recorded == []
+    assert harness.journal.flushes == 0
+
+
+async def test_permissions_are_read_on_the_locking_connection(owner: _Harness) -> None:
+    seen: list[object] = []
+    original = owner.engine.connect
+
+    @asynccontextmanager
+    async def spying_connect():  # type: ignore[no-untyped-def]
+        async with original() as connection:
+            seen.append(connection)
+            yield connection
+
+    owner.engine.connect = spying_connect  # type: ignore[method-assign]
+
+    assert (await owner.post(LISTENER_ID, "disable")).status_code == 204
+
+    assert len(seen) == 1  # ninguna conexión más del pool dentro de la transacción
+    # La ruta también lee los permisos (sin conexión propia); la lectura del servicio es la última.
+    assert owner.service._permission_store.connections[-1] is seen[0]  # type: ignore[attr-defined]
 
 
 async def test_owner_disables_listener_revokes_all_sessions_audits_and_stages_last(owner: _Harness) -> None:
@@ -311,7 +348,7 @@ async def test_actor_without_users_read_gets_the_same_404(monkeypatch: pytest.Mo
     harness = _Harness(monkeypatch, Role.OWNER, OWNER_ID)
 
     class _NoRead(_Store):
-        async def load(self, user_id: uuid.UUID, role: Role) -> EffectivePermissions:
+        async def load(self, user_id: uuid.UUID, role: Role, *, connection: object = None) -> EffectivePermissions:
             from melora.identity.permissions import Permission
 
             return EffectivePermissions(

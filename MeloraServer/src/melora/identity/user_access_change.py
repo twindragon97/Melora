@@ -181,7 +181,7 @@ class UserAccessService:
     ) -> UserAccessChangeResult:
         actor_row, target_row = await self._lock_rows(connection, actor_id, target_id)
         authorized = await self._authorize(
-            actor_id, actor_row, target_id, target_row, UserAction.ASSIGN_ROLE, new_role
+            connection, actor_id, actor_row, target_id, target_row, UserAction.ASSIGN_ROLE, new_role
         )
         if not isinstance(authorized, frozenset):
             return authorized
@@ -228,7 +228,7 @@ class UserAccessService:
     ) -> UserAccessChangeResult:
         actor_row, target_row = await self._lock_rows(connection, actor_id, target_id)
         authorized = await self._authorize(
-            actor_id, actor_row, target_id, target_row, UserAction.EDIT_PERMISSIONS, None
+            connection, actor_id, actor_row, target_id, target_row, UserAction.EDIT_PERMISSIONS, None
         )
         if not isinstance(authorized, frozenset):
             return authorized
@@ -293,6 +293,7 @@ class UserAccessService:
 
     async def _authorize(
         self,
+        connection: AsyncConnection,
         actor_id: UUID,
         actor_row: object,
         target_id: UUID,
@@ -301,13 +302,17 @@ class UserAccessService:
         new_role: Role | None,
     ) -> TargetNotVisible | ActionDenied | frozenset[Permission]:
         """Las reglas de objetivo y el permiso, con las filas ya bloqueadas. Devuelve los permisos del actor."""
-        if actor_row is None:
+        # Con la fila bloqueada se ve el estado confirmado: si otro Owner desactivó al actor entre la
+        # validación de su sesión y este bloqueo, ya no puede actuar.
+        if actor_row is None or actor_row["status"] != "active":  # type: ignore[index]
             return ActionDenied(REASON_MISSING_PERMISSION)
         if target_row is None:
             return TargetNotVisible()
         actor_role = Role(actor_row["role"])  # type: ignore[index]
         try:
-            effective = (await self._permission_store.load(actor_id, actor_role)).permissions
+            effective = (
+                await self._permission_store.load(actor_id, actor_role, connection=connection)
+            ).permissions
         except UnknownUserError:
             return ActionDenied(REASON_MISSING_PERMISSION)
         if Permission.USERS_READ not in effective:

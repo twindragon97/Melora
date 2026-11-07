@@ -7,6 +7,7 @@ personales. Las filas de prueba tienen la forma de las que devuelve la base (`ma
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
 from types import SimpleNamespace
 from uuid import UUID, uuid4
 
@@ -129,7 +130,7 @@ def user_script(*, target_role: str, target_status: str, revoked_sessions=(), st
 
 
 class FakePermissionStore:
-    async def load(self, user_id: UUID, role: Role) -> SimpleNamespace:
+    async def load(self, user_id: UUID, role: Role, *, connection: object = None) -> SimpleNamespace:
         return SimpleNamespace(permissions=frozenset(Permission))
 
 
@@ -398,8 +399,27 @@ async def test_revocar_una_sesion_avisa_solo_si_esta_llamada_la_revoco(monkeypat
     assert notifications(already.connection) == []
 
 
-async def test_un_codigo_de_revocacion_desconocido_no_se_emite() -> None:
-    engine = FakeEngine(lambda sql, params: FakeRows([]))
-    with pytest.raises(ValueError):
-        await notify_sessions_revoked(engine.connection, TARGET, [SESSION_A], "nombre=bob")  # type: ignore[arg-type]
+async def test_un_codigo_de_revocacion_desconocido_no_se_emite_ni_deshace_la_revocacion(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    def script(sql: str, params: dict) -> FakeRows:
+        if "RETURNING id" in sql:
+            return FakeRows([{"id": SESSION_A}])
+        return FakeRows([])
+
+    engine = FakeEngine(script)
+    with caplog.at_level("ERROR", logger="melora.identity.account_events_notify"):
+        revoked = await sessions._revoke_sessions_for_user(
+            engine,  # type: ignore[arg-type]
+            TARGET,
+            "nombre=bob",
+            None,
+            datetime(2026, 11, 7, tzinfo=timezone.utc),
+            None,
+        )
+
+    assert revoked == 1
+    assert engine.connection.log[-1] == ("commit",)
     assert notifications(engine.connection) == []
+    assert [record.getMessage() for record in caplog.records if "fuera del conjunto" in record.getMessage()]
+    assert "nombre=bob" not in caplog.text

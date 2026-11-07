@@ -100,8 +100,10 @@ class _Engine:
 class _Store:
     def __init__(self, role: Role) -> None:
         self._role = role
+        self.connections: list[object] = []
 
-    async def load(self, user_id: uuid.UUID, role: Role) -> EffectivePermissions:
+    async def load(self, user_id: uuid.UUID, role: Role, *, connection: object = None) -> EffectivePermissions:
+        self.connections.append(connection)
         return EffectivePermissions(permissions=ROLE_PACKAGES[self._role], version=1)
 
 
@@ -317,6 +319,44 @@ async def test_the_same_role_is_a_no_op(owner: _Harness) -> None:
     assert owner.journal.flushes == 0
 
 
+async def test_a_disabled_actor_under_the_lock_is_403_and_changes_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # La sesión era válida al entrar; otro Owner desactivó al Admin y confirmó antes de que éste obtuviera el bloqueo.
+    monkeypatch.setitem(ROWS, ADMIN_ID, _row(ADMIN_ID, Role.ADMIN, "disabled"))
+    harness = _Harness(monkeypatch, Role.ADMIN, ADMIN_ID)
+
+    role = await harness.put(LISTENER_ID, "role", {"role": "listener"})
+    permissions = await harness.put(LISTENER_ID, "permissions", {"revoked": []})
+
+    for response in (role, permissions):
+        assert response.status_code == 403
+        assert response.json()["code"] == "auth.permission_denied"
+    assert harness.writes() == []
+    assert harness.staged == [] and harness.recorded == []
+    assert harness.journal.flushes == 0
+
+
+async def test_permissions_are_read_on_the_locking_connection(owner: _Harness) -> None:
+    store = owner.service._permission_store  # type: ignore[attr-defined]
+    seen: list[object] = []
+    original = owner.engine.connect
+
+    @asynccontextmanager
+    async def spying_connect():  # type: ignore[no-untyped-def]
+        async with original() as connection:
+            seen.append(connection)
+            yield connection
+
+    owner.engine.connect = spying_connect  # type: ignore[method-assign]
+
+    assert (await owner.put(LISTENER_ID, "role", {"role": "admin"})).status_code == 204
+
+    assert len(seen) == 1  # ninguna conexión más del pool dentro de la transacción
+    # La ruta también lee los permisos (sin conexión propia); la lectura del servicio es la última.
+    assert store.connections[-1] is seen[0]
+
+
 async def test_a_listener_is_403_before_any_query(monkeypatch: pytest.MonkeyPatch) -> None:
     harness = _Harness(monkeypatch, Role.LISTENER, LISTENER_ID)
 
@@ -448,7 +488,7 @@ async def test_an_actor_who_does_not_hold_the_permission_gets_403_not_held(
     harness = _Harness(monkeypatch, Role.ADMIN, ADMIN_ID)
 
     class _Without(_Store):
-        async def load(self, user_id: uuid.UUID, role: Role) -> EffectivePermissions:
+        async def load(self, user_id: uuid.UUID, role: Role, *, connection: object = None) -> EffectivePermissions:
             return EffectivePermissions(
                 permissions=ROLE_PACKAGES[Role.ADMIN] - {Permission.DOWNLOADS_REQUEST}, version=1
             )

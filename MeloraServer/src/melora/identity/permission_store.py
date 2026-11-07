@@ -14,7 +14,7 @@ from uuid import UUID
 
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
-from sqlalchemy.ext.asyncio import AsyncEngine
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from melora.identity.permissions import (
     CATALOGUE_VALUES,
@@ -61,21 +61,36 @@ class PermissionStore:
     def __init__(self, engine: AsyncEngine) -> None:
         self._engine = engine
 
-    async def load(self, user_id: UUID, role: Role) -> EffectivePermissions:
+    @staticmethod
+    async def _read_rows(connection: AsyncConnection, user_id: UUID) -> list:
+        result = await connection.execute(_SELECT_PERMISSIONS_SQL, {"user_id": user_id})
+        return list(result.mappings().all())
+
+    async def load(
+        self,
+        user_id: UUID,
+        role: Role,
+        *,
+        connection: AsyncConnection | None = None,
+    ) -> EffectivePermissions:
         """Permisos efectivos de `user_id`, cuyo rol ya validó la sesión.
 
         El rol llega por parámetro y no se relee: lo trae
         `AuthenticatedSession`, que acaba de leerlo en la misma petición. Una
         segunda lectura no lo haría más fresco -- solo abriría una ventana en
         la que las dos discrepan.
+
+        `connection` es para quien ya tiene una transacción con filas
+        bloqueadas: abrir otra conexión del pool desde ahí hace que N
+        operaciones concurrentes sobre un pool de N se esperen entre sí hasta
+        agotar el tiempo de espera.
         """
         try:
-            async with self._engine.connect() as connection:
-                rows = (
-                    await connection.execute(
-                        _SELECT_PERMISSIONS_SQL, {"user_id": user_id}
-                    )
-                ).mappings().all()
+            if connection is not None:
+                rows = await self._read_rows(connection, user_id)
+            else:
+                async with self._engine.connect() as own_connection:
+                    rows = await self._read_rows(own_connection, user_id)
         except (OSError, SQLAlchemyError) as exc:
             raise DatabaseUnavailableError(
                 "No se pudieron leer los permisos: la base de datos no respondió."

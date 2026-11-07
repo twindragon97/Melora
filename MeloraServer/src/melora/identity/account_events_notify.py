@@ -14,12 +14,15 @@ receptor (S6) cierra el stream de un `session_id` concreto sin tener que desempa
 
 from __future__ import annotations
 
+import logging
 import uuid
 from collections.abc import Sequence
 from typing import Final
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
+
+logger = logging.getLogger(__name__)
 
 ACCOUNT_EVENTS_CHANNEL: Final = "melora_account_events"
 
@@ -78,9 +81,16 @@ async def notify_sessions_revoked(
     session_ids: Sequence[uuid.UUID],
     reason_code: str,
 ) -> None:
-    """Un aviso por sesión realmente revocada; sin sesiones no se emite nada."""
+    """Un aviso por sesión realmente revocada; sin sesiones no se emite nada.
+
+    Un motivo fuera del conjunto cerrado no se emite, pero tampoco lanza: se llama dentro de la
+    transacción de la revocación y una excepción la desharía, dejando viva una sesión que debía cerrarse.
+    El cliente se entera de todos modos en su siguiente petición; el aviso solo adelanta el cierre.
+    """
     if reason_code not in SESSION_REVOKED_REASON_CODES:
-        raise ValueError("código de revocación desconocido")
+        # Sin el valor: el motivo llega de código, pero un log no es sitio para texto libre.
+        logger.error("account_events: motivo de revocación fuera del conjunto cerrado; aviso omitido")
+        return
     if not session_ids:
         return
     await connection.execute(

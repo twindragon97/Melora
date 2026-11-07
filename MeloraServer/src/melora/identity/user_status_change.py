@@ -27,7 +27,7 @@ from uuid import UUID
 
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
-from sqlalchemy.ext.asyncio import AsyncEngine
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from melora.audit.actor_snapshot import load_audit_actor
 from melora.audit.entry import (
@@ -185,7 +185,9 @@ class UserStatusService:
                     locked[user_id] = row
                 actor_row, target_row = locked[actor_id], locked[target_id]
 
-                denial = await self._denial(actor_id, actor_row, target_id, target_row, disable)
+                denial = await self._denial(
+                    connection, actor_id, actor_row, target_id, target_row, disable
+                )
                 if denial is not None:
                     return denial
 
@@ -250,6 +252,7 @@ class UserStatusService:
 
     async def _denial(
         self,
+        connection: AsyncConnection,
         actor_id: UUID,
         actor_row: object,
         target_id: UUID,
@@ -257,13 +260,17 @@ class UserStatusService:
         disable: bool,
     ) -> TargetNotVisible | ActionDenied | None:
         """Las reglas de objetivo y el permiso, con las filas ya bloqueadas."""
-        if actor_row is None:
+        # Con la fila bloqueada se ve el estado confirmado: si otro Owner desactivó al actor entre la
+        # validación de su sesión y este bloqueo, ya no puede actuar.
+        if actor_row is None or actor_row["status"] != "active":  # type: ignore[index]
             return ActionDenied(REASON_MISSING_PERMISSION)
         if target_row is None:
             return TargetNotVisible()
         actor_role = Role(actor_row["role"])  # type: ignore[index]
         try:
-            effective = (await self._permission_store.load(actor_id, actor_role)).permissions
+            effective = (
+                await self._permission_store.load(actor_id, actor_role, connection=connection)
+            ).permissions
         except UnknownUserError:
             return ActionDenied(REASON_MISSING_PERMISSION)
         if Permission.USERS_READ not in effective:
