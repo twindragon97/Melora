@@ -4699,6 +4699,25 @@ Tras M29 el owner elige **M23**. Inventario y preguntas en `docs/discovery/m23-m
 13. **Medir Last.fm antes de diseñar:** sí, con un script que ejecuta el owner, como en M22. Hecho:
     `docs/research/lastfm-official/mediciones-m23.md`.
 
+### D-335 · M24a-1a APROBADO (2026-11-07, decidida)
+
+El owner da su **APROBADO** a M24a-1a: el diario de seguridad y el cambio de la propia contraseña. Cerrado en `128aa1fe`.
+
+**Comprobado antes de pedirlo:**
+- revisión y auditoría de todo el diff, la batería, I1-I3 e I3b;
+- su servidor reconstruido, con 0055-0057 aplicadas a `melora`;
+- la prueba en el emulador con el oyente desechable `m24a-prueba`.
+
+**Matices aceptados con el APROBADO:**
+1. R-1..R-3 se aplazan a M25 como requisito previo.
+2. Hasta M24a-2, la expulsión de los otros dispositivos tarda hasta 30 s.
+3. La política pide mínimo 10 caracteres y el botón dice «Save password».
+4. `/healthz` no cambia: la alarma del diario está en `/admin/status/security-journal`.
+5. El break-glass se lanza con `docker compose exec api`.
+6. El diario está en `/data/instance/journal.jsonl` y el checkpoint en `/keyring/journal.checkpoint`.
+
+**Lo que queda:** sigue M24a-1b, con las migraciones 0058 y 0059. La cuenta `m24a-prueba` la borra el owner.
+
 ### D-334 · M24a: suposiciones de la spec (2026-11-06, decidida)
 
 Las suposiciones son las de `docs/specifications/m24a-users.md` §9. Todas con la opción recomendada.
