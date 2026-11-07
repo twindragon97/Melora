@@ -1891,9 +1891,9 @@ Aplazados con decisión explícita del orquestador; todos bajos o informativos.
    cerrar la sesión. Falta documentar en ADR-0039 §7 qué roles pueden avisar.
 4. **El cierre por `permissions_changed` usa `session_invalid`**, que fuerza a rotar el refresh en cada dispositivo.
    Un motivo propio sería más limpio.
-5. **Una petición de stream que valida antes de desactivar la cuenta y se registra después del aviso** sigue abierta
-   hasta la revalidación de 30 s. Los avisos perdidos durante una reconexión del listener los cubre la misma red de
-   30 s.
+5. **Avisos perdidos durante una reconexión del listener:** el listener no cierra los streams al reconectar. Los
+   cubre la revalidación de 30 s, que desde `f2bc60ed` también cierra el stream si el permiso de descargas difiere
+   del que tenía al admitirse; la carrera de admisión la cerró `7f9f85fa`.
 6. **Ficha de usuario (C2b).** Se desvía de la maqueta en tres cosas:
    - el chip de rol dice «Listener» y no «User»;
    - el botón «⋯» va en el hero y no en la cabecera, porque `SubPage` no tiene hueco a la derecha;
@@ -1901,3 +1901,11 @@ Aplazados con decisión explícita del orquestador; todos bajos o informativos.
 7. **Lista (C1).** Bajo el nombre va el nombre de usuario y no el email, porque la lista no expone emails; el
    «(you)» es propio.
 8. **Avatares de la vista de auditoría:** siguen coloreándose por índice y no con `adminAvatarGradient`.
+9. **Una petición de stream fallida desplaza el stream bueno de su misma sesión.** Desde `7f9f85fa` el `admit` va
+   antes de leer los permisos, y `admit` marca `superseded` en el stream anterior de esa sesión al instante. Si la
+   lectura da 503 o 403, la sesión se queda sin stream hasta que el cliente reintente. Sólo afecta a la propia
+   sesión, y con la base caída ese stream caería igual en la siguiente revalidación. Remedio si molesta: registrar
+   sin desplazar y desplazar sólo cuando la lectura vaya bien.
+10. **Códigos de acción sin traducir en el audit log.** Las filas del sistema se ven como
+    «The system · catalog.mix_candidate.created»: la vista sólo tiene frases para las acciones de cuentas. Visto en
+    el emulador el 2026-11-07.

@@ -291,3 +291,69 @@ profile» de M0 sin conectar; se arregló (arreglo 6) y se volvió a comprobar.
 - **2:** M2, L5 y L6.
 - **3:** caché del avatar, L1, L3 y las notas de la auditoría.
 - **4:** L4 y los huecos 1:1 (host y «Change» azul).
+
+## M24a-2 · Revisión, auditoría, integración y emulador (2026-11-07)
+
+**Servidor S1-S7 y cliente C1-C4.**
+- Revisión y auditoría del servidor: PASS con hallazgos.
+  - Un medio: un actor desactivado a mitad de la petición podía seguir actuando.
+  - Bajos: una segunda conexión del pool con los bloqueos tomados; un motivo de revocación desconocido deshacía la
+    revocación; 0060 permitía escribir `granted=true`; no había un código propio para la cuenta desactivada.
+  - Se cerraron con los arreglos A `ef677901`, B `28da98d4` (migración 0061) y C `9d933881`.
+  - La re-auditoría de A-C dio PASS.
+- Revisión y auditoría del cliente: PASS con hallazgos, cerrados en P1 `502ab3ae` y P2 `eba407dc`:
+  - orden por `permissions_version` dentro de cada época;
+  - mensaje pendiente por llamada;
+  - `select` del servidor, ventana de 7 días fija, rutas codificadas y la puerta de `users.read`.
+
+**Integración.**
+- I1 (`9e259a35`): 14 pruebas contra la base real. Encontró que el id de revisión de 0061 no cabía en VARCHAR(32);
+  se renombró en `cc09e255`, con una prueba de arquitectura que lo vigila.
+- I2 (`a39c5230`): cierre del stream entre 47 y 200 ms con dos procesos api. Encontró que `/events` exigía
+  `downloads.request` y que quitar las descargas mataba todo el tiempo real; arreglo D `f577772a`.
+- Batería completa: 2549 verdes y 1 roja. La roja era una aserción de M24a-1b sin `avatar_version`, arreglada en
+  `bc197fbb`.
+
+**Último tramo `9d933881..HEAD`:** re-revisión PASS y re-auditoría PASS, con hallazgos que se cerraron:
+- P3 `4b5caa98`: el bootstrap inicial siembra `permissions_version`, sólo si la época no cambió durante la espera.
+- `552a8540`: pruebas de que el filtro de descargas descarta `downloads.changed` y `download.progress`, y del 503.
+- L1 `7f9f85fa`: `admit` antes de leer permisos, así una revocación durante la lectura cierra el stream; el resumen
+  vacío sale de `DownloadRowState`.
+
+**Re-revisión y re-auditoría de `eba407dc..7f9f85fa`:**
+- Revisión: PASS.
+- Auditoría: **FAIL medio (M1)**. La revalidación de 30 s seguía exigiendo `downloads.request` y cerraba en bucle el
+  stream de quien no lo tiene.
+- Se arregló en `f2bc60ed`: `is_alive` compara el permiso actual con el de la admisión, lo que también cubre los
+  avisos perdidos (H1).
+- Integración en `7a030a51` y prueba de la ruta en `1d556458`.
+- Revisión y auditoría de `7f9f85fa..HEAD`: PASS las dos. Los restos bajos están en mejoras §48c, puntos 4, 5 y 9.
+
+**Rebuild.** 0060 y 0061 aplicadas a `melora`, con permiso del owner. Imágenes de respaldo `:pre-m24a2`.
+- La primera construcción horneó la mutación temporal de un agente (`can_see_downloads=True`).
+- Se detectó leyendo el fichero dentro de la imagen y se reconstruyó con el árbol limpio antes del `up`.
+
+**Emulador** (Pixel_10_Pro). La interfaz real va en el emulador; el otro dispositivo es una sesión real contra la API
+desde la terminal.
+1. **Como Owner:** la lista es real (3 cuentas) y la ficha de un Listener permite quitar y devolver `downloads.request`.
+2. **Con el Listener en el otro dispositivo:**
+   - Quitar las descargas cerró su stream en el mismo segundo.
+   - Reconectado sin el permiso, el stream siguió abierto 75 s (más de dos revalidaciones): M1 cerrado de verdad.
+   - Con el Listener en el emulador, el botón «Download» de los resultados externos apareció y desapareció en menos
+     de 4 s, sin reiniciar.
+   - Ascenderlo hizo aparecer «Server administration»; degradarlo la quitó.
+   - Desactivarlo lo echó en menos de 3 s con «Your account has been disabled. Contact the administrator.»
+   - Desactivado, el login responde igual que con una clave errónea (`auth.invalid_credentials`).
+3. **Como Admin:**
+   - la ficha de otro Admin y la del Owner muestran todo deshabilitado, con su motivo;
+   - la propia dice «That's you».
+4. **Cambio de contraseña en otro dispositivo:** echó al emulador en unos 3 s con «Your password was changed. Sign in
+   again.»
+5. **Audit log:** se ven las acciones con actor y destino. El cambio de contraseña guarda sólo
+   `{"field":"password","changed":true}`, sin emails ni valores.
+
+**Hallazgo del emulador, E1 (bajo):** la lista de usuarios no se volvía a pedir al entrar ni al volver de una ficha,
+porque el subtítulo del perfil la mantenía viva. Mostraba un rol viejo mientras la ficha mostraba el actual.
+
+**Estado final de las cuentas:** igual que al empezar: las tres activas, `m24a-prueba` y `prueba_a13` como Listener, y
+las descargas concedidas.
