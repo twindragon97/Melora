@@ -86,6 +86,7 @@ _SELECT_USER_BY_USERNAME_SQL = text(
     "SELECT id, username, display_name, password_hash, status "
     "FROM app_user WHERE lower(username) = lower(:username)"
 )
+_SELECT_USER_BY_ID_SQL = text("SELECT id, username, display_name FROM app_user WHERE id = :id")
 _UPDATE_PASSWORD_HASH_SQL = text(
     "UPDATE app_user SET password_hash = :password_hash, updated_at = :now WHERE id = :id"
 )
@@ -423,6 +424,35 @@ class LoginService:
 
         self._failed_login_tracker.reset(username)
         session = await self._issue_session(row, credentials)
+        return LoginSuccess(
+            user=AuthenticatedUser(
+                id=row["id"], username=row["username"], display_name=row["display_name"]
+            ),
+            session=session,
+        )
+
+    async def issue_session_for_new_user(
+        self, user_id: uuid.UUID, credentials: LoginCredentials
+    ) -> LoginSuccess:
+        """Abre la sesión de una cuenta recién creada (registro por invitación,
+        M24a-3 S5b) con la misma emisión que un login, sin verificar contraseña:
+        el servicio de registro ya la ha fijado. Solo usa `credentials` para los
+        datos de dispositivo; no toca el rastreador de fallos ni el rehash.
+        """
+        try:
+            async with self._engine.connect() as connection:
+                row = (
+                    await connection.execute(_SELECT_USER_BY_ID_SQL, {"id": user_id})
+                ).mappings().first()
+            if row is None:
+                raise DatabaseUnavailableError(
+                    "No se pudo abrir la sesión: la cuenta recién creada no existe."
+                )
+            session = await self._issue_session(row, credentials)
+        except (OSError, SQLAlchemyError) as exc:
+            raise DatabaseUnavailableError(
+                "No se pudo abrir la sesión: la base de datos no respondió."
+            ) from exc
         return LoginSuccess(
             user=AuthenticatedUser(
                 id=row["id"], username=row["username"], display_name=row["display_name"]

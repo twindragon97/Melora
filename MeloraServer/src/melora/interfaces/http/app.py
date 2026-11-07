@@ -83,6 +83,8 @@ from melora.identity.user_access_change import UserAccessService
 from melora.identity.invitation_create import InvitationCreateService
 from melora.identity.invitation_manage import InvitationManageService
 from melora.identity.invitation_preview import InvitationPreviewService
+from melora.identity.invitation_register import InvitationRegisterService
+from melora.interfaces.http.routes.auth_register import build_auth_register_router
 from melora.interfaces.http.routes.admin_invitations import build_admin_invitations_router
 from melora.interfaces.http.routes.invitations_public import (
     PREVIEW_PATH as INVITATION_PREVIEW_PATH,
@@ -1122,6 +1124,23 @@ def create_app(
                 public_url=load_public_url,
             ),
             InvitationManageService(engine=app_engine),
+        )
+    )
+    app.include_router(
+        build_auth_register_router(
+            InvitationRegisterService(
+                engine=app_engine,
+                permission_store=permission_store,
+                journal_preflight=lambda klass: preflight(
+                    klass,
+                    journal_file=journal_path(security_journal_directory()),
+                    keyring=keyring_provider(),
+                ),
+                keyring_provider=keyring_provider,
+                hasher=password_hasher,
+                instance_name=handshake_settings.server_name,
+            ),
+            login_service,
         )
     )
     app.include_router(
