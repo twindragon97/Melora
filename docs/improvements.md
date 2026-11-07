@@ -1909,3 +1909,6 @@ Aplazados con decisión explícita del orquestador; todos bajos o informativos.
 10. **Códigos de acción sin traducir en el audit log.** Las filas del sistema se ven como
     «The system · catalog.mix_candidate.created»: la vista sólo tiene frases para las acciones de cuentas. Visto en
     el emulador el 2026-11-07.
+11. **Falta una prueba de que entrar en frío en «Users and access» hace exactamente un GET.** `ffb47f5e` lo corrige,
+    pero la prueba de «cargando» deja pendientes todas las peticiones y pasa igual con una que con dos. Remedio: un
+    contador con `expect(requests, 1)`.

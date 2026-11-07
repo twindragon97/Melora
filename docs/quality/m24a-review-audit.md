@@ -354,6 +354,13 @@ desde la terminal.
 
 **Hallazgo del emulador, E1 (bajo):** la lista de usuarios no se volvía a pedir al entrar ni al volver de una ficha,
 porque el subtítulo del perfil la mantenía viva. Mostraba un rol viejo mientras la ficha mostraba el actual.
+- Arreglado en `44b340b7`: auditoría PASS, revisión PASS con cuatro bajos.
+- Los bajos se cerraron en `ffb47f5e`:
+  - refresco sólo si el proveedor ya estaba vivo, para no hacer dos GET al entrar en frío;
+  - fuera la recarga redundante al volver de la ficha;
+  - pruebas que cuentan las peticiones.
+- Verificado en el emulador: asciendo a `prueba_a13` desde el otro dispositivo, vuelvo a entrar en la lista y sale
+  como Admin.
 
 **Estado final de las cuentas:** igual que al empezar: las tres activas, `m24a-prueba` y `prueba_a13` como Listener, y
 las descargas concedidas.
