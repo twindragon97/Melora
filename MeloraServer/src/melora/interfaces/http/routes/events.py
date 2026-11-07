@@ -39,6 +39,7 @@ from melora.interfaces.http.authorization import (
 )
 from melora.interfaces.http.capability import requires_session_only
 from melora.interfaces.http.download_artwork import sign_artwork_changed, sign_downloads_event
+from melora.interfaces.http.download_rows import DownloadRowState
 from melora.platform.errors import DatabaseUnavailableError
 from melora.realtime.event_stream import (
     MIN_TTL_FOR_SNAPSHOT_SECONDS,
@@ -93,13 +94,7 @@ def _without_downloads(frame: StreamFrame) -> StreamFrame | None:
             {
                 "version": frame.data["version"],
                 "rows": [],
-                "summary": {
-                    "downloading": 0,
-                    "queued": 0,
-                    "matching": 0,
-                    "needs_pick": 0,
-                    "failed": 0,
-                },
+                "summary": {state.value: 0 for state in DownloadRowState},
                 "bulks": [],
                 "paused_by_you": False,
             },
@@ -170,9 +165,14 @@ def build_events_router(
         hubs = None if runtime is None else runtime.hubs
         if hubs is None:
             raise EventStreamUnavailableError("sin registro de hubs")
-        can_see_downloads = await _can_request_downloads(request, session)
+        # Se admite ANTES de leer los permisos: una revocación comitea antes de su NOTIFY, así
+        # que si cae antes del `admit` la lectura la ve, y si cae durante o después el cierre
+        # ya encuentra el ticket (`account_closed`) y el stream acaba en `reauthorize_required`.
+        # Leer primero dejaba una ventana con el permiso desfasado y el stream invisible al cierre.
+        # El `finally` libera el ticket también si la lectura falla (503 o 403).
         ticket = registry.admit(session.session_id, session.user_id)
         try:
+            can_see_downloads = await _can_request_downloads(request, session)
             yield hubs, ticket, can_see_downloads
         finally:
             ticket.release()

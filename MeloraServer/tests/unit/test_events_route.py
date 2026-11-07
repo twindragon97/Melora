@@ -14,7 +14,7 @@ import pytest
 from fastapi import FastAPI
 
 from melora.acquisition.models import JobPhase
-from melora.identity.permission_store import EffectivePermissions
+from melora.identity.permission_store import EffectivePermissions, UnknownUserError
 from melora.identity.permissions import Permission
 from melora.identity.session_validation import AuthenticatedSession
 from melora.interfaces.http.authentication import require_session
@@ -187,7 +187,7 @@ async def test_cada_bloque_lleva_event_antes_que_data_una_sola_linea_y_sin_id(
 _SNAPSHOT_VACIO = (
     b"event: downloads.snapshot\n"
     b'data: {"v":1,"type":"downloads.snapshot","ts":"2026-10-21T10:00:00.250Z","data":'
-    b'{"version":3,"rows":[],"summary":{"downloading":0,"queued":0,"matching":0,'
+    b'{"version":3,"rows":[],"summary":{"matching":0,"queued":0,"downloading":0,'
     b'"needs_pick":0,"failed":0},"bulks":[],"paused_by_you":false}}\n\n'
 )
 
@@ -360,6 +360,62 @@ async def test_si_la_base_no_responde_al_comprobar_el_permiso_es_503_y_no_se_adm
     assert response.json()["code"] == "unavailable"
     assert len(streams) == 0
     assert len(registry) == 0
+    assert reader.users_read == []
+
+
+class RevokingDuringReadPermissionStore:
+    """Simula que el NOTIFY de una revocación llega mientras se leen los permisos."""
+
+    def __init__(self, streams: StreamRegistry) -> None:
+        self._streams = streams
+        self.closed_streams = -1
+
+    async def load(self, user_id: uuid.UUID, role: object) -> EffectivePermissions:
+        self.closed_streams = self._streams.close_user_streams(user_id)
+        return EffectivePermissions(permissions=frozenset(), version=2)
+
+
+async def test_una_revocacion_que_llega_durante_la_lectura_de_permisos_cierra_el_stream(
+    hubs: tuple[HubRegistry, FakeReader],
+) -> None:
+    registry, _ = hubs
+    streams = StreamRegistry()
+    # Caducidad lejana: si el stream acaba, es por el cierre de cuenta y no por el token.
+    app = _app(registry, FakeLiveness(), expires_in=60.0, registry=streams)
+    store = RevokingDuringReadPermissionStore(streams)
+    app.state.permission_store = store
+
+    async with _client(app) as client:
+        response = await asyncio.wait_for(client.get("/api/v1/events"), TIMEOUT)
+
+    assert store.closed_streams == 1  # el cierre encontró el ticket ya admitido
+    assert response.status_code == 200
+    assert response.content.endswith(
+        b"event: reauthorize_required\n"
+        b'data: {"v":1,"type":"reauthorize_required","ts":"2026-10-21T10:00:00.250Z",'
+        b'"data":{"reason":"session_invalid"}}\n\n'
+    )
+    assert len(streams) == 0
+
+
+class UnknownUserPermissionStore:
+    async def load(self, user_id: uuid.UUID, role: object) -> EffectivePermissions:
+        raise UnknownUserError(user_id)
+
+
+async def test_si_el_usuario_no_existe_es_403_y_se_libera_el_ticket(
+    hubs: tuple[HubRegistry, FakeReader],
+) -> None:
+    registry, reader = hubs
+    streams = StreamRegistry()
+    app = _app(registry, FakeLiveness(), registry=streams)
+    app.state.permission_store = UnknownUserPermissionStore()
+
+    async with _client(app) as client:
+        response = await client.get("/api/v1/events")
+
+    assert response.status_code == 403
+    assert len(streams) == 0
     assert reader.users_read == []
 
 
