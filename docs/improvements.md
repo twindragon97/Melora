@@ -1950,3 +1950,16 @@ Aplazados con decisión explícita del orquestador; todos bajos o informativos.
     (`UnknownUserError`; imposible hasta que exista el borrado de cuentas, M24a-5 — atenderlo allí).
 13. **Servidor, `UsernameInvalid` con código canjeable no cuenta como fallo.** Es lo que pide la regla N2 y no cuesta
     Argon2; desde `4b7641a1` lo acota la regla de 5/min por IP.
+14. **Servidor, `failed_attempts` cuenta también intentos en vuelo** (`4b7641a1`, `385e8168`). Al llegar al tope la
+    invitación se revoca aunque queden reservas en curso, que acaban en `auth.invitation_invalid` (decisión del
+    orquestador: sólo pasa con ≥ 10 intentos simultáneos con el mismo código). Una reserva huérfana (petición cortada,
+    fallo de Argon2 o de la base, A4 que falla bajo bloqueo) se resuelve de forma perezosa en el siguiente intento;
+    sin intento posterior la invitación sigue en «pendientes» hasta caducar. Remedio si molesta: llamar también a
+    `_revoke_if_exhausted` en la rama `InvitationInvalid` tras `_redeem`, o que la lista trate `failed_attempts >= max`
+    como no pendiente.
+15. **Servidor, la autorrevocación no filtra `expires_at`** (`_AUTO_REVOKE_SQL`): una invitación ya caducada puede
+    pasar a revocada con una auditoría `failed_attempts`, y la vista previa diría `revoked` en vez de `expired`. Las
+    otras dos revocaciones sí filtran. Remedio: `AND expires_at > now()`.
+16. **Servidor, cambio de código observable:** desde `385e8168` las cuatro salidas `InvitationInvalid` del canje bajo
+    bloqueo gastan cupo de la IP y pueden responder `429` en vez de `400`, igual que un código no canjeable en la
+    lectura.
