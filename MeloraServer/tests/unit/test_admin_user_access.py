@@ -399,7 +399,8 @@ async def test_revoking_downloads_request_inserts_a_false_row_and_is_restrictive
     assert owner.engine.ran(module._INSERT_REVOCATION_SQL) == [
         {"user_id": LISTENER_ID, "permission": DOWNLOADS, "now": NOW}
     ]
-    assert "false" in str(module._INSERT_REVOCATION_SQL) and "true" not in str(module._INSERT_REVOCATION_SQL)
+    # 0061: el INSERT no nombra `granted` (solo hay INSERT por columnas); la fila nace false por el DEFAULT.
+    assert "granted" not in str(module._INSERT_REVOCATION_SQL)
     assert owner.engine.ran(module._BUMP_VERSION_SQL) == [{"now": NOW, "user_id": LISTENER_ID}]
     assert "permissions_version = permissions_version + 1" in str(module._BUMP_VERSION_SQL)
     (entry,) = owner.recorded

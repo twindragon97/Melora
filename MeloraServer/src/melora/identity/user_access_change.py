@@ -71,13 +71,14 @@ _SELECT_REVOKED_SQL = text(
     "SELECT permission FROM user_permission_grant WHERE user_id = :user_id AND granted = false"
 )
 # Sin `ON CONFLICT DO UPDATE`: la 0060 sólo concede INSERT y DELETE. Retirar = borrar la fila previa y poner la
-# retirada; devolver = borrar. Seguro porque la fila del objetivo está bloqueada.
+# retirada; devolver = borrar. Seguro porque la fila del objetivo está bloqueada. El INSERT no nombra `granted`:
+# la 0061 sólo concede INSERT sobre (user_id, permission, created_at) y la columna vale false por defecto.
 _DELETE_GRANT_SQL = text(
     "DELETE FROM user_permission_grant WHERE user_id = :user_id AND permission = :permission"
 )
 _INSERT_REVOCATION_SQL = text(
-    "INSERT INTO user_permission_grant (user_id, permission, granted, created_at) "
-    "VALUES (:user_id, :permission, false, :now)"
+    "INSERT INTO user_permission_grant (user_id, permission, created_at) "
+    "VALUES (:user_id, :permission, :now)"
 )
 
 
