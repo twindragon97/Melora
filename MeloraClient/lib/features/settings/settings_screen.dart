@@ -37,6 +37,7 @@ import '../../state/toast_controller.dart';
 import '../../state/ui_flags_controller.dart';
 import '../../ui/settings_group.dart';
 import '../../ui/strings/app_strings.dart';
+import '../../ui/user_avatar.dart';
 import '../common/unsent_listens_warning.dart';
 import '../onboarding/onboarding_widgets.dart';
 import '../profile/sub_page.dart';
@@ -278,6 +279,34 @@ class _AccountViewState extends ConsumerState<_AccountView> {
       () =>
           ref.read(sessionControllerProvider.notifier).refreshActiveSessions(),
     );
+    // Cada apertura relee el ajuste: otra sesión pudo cambiarlo.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        _retryHistory();
+      }
+    });
+  }
+
+  void _retryHistory() {
+    unawaited(
+      ref.read(personalizationSettingsControllerProvider.notifier).refresh(),
+    );
+  }
+
+  void _onToggleHistory(bool enabled) {
+    // R10: se anuncia sin mover el foco, antes del `await`.
+    unawaited(
+      SemanticsService.sendAnnouncement(
+        View.of(context),
+        AppStrings.privacyUseHistoryAnnouncement(isOn: enabled),
+        Directionality.of(context),
+      ),
+    );
+    unawaited(
+      ref
+          .read(personalizationSettingsControllerProvider.notifier)
+          .set(useListeningHistory: enabled),
+    );
   }
 
   @override
@@ -287,36 +316,102 @@ class _AccountViewState extends ConsumerState<_AccountView> {
       sessionControllerProvider.notifier,
     );
     final String email = state.user?.email ?? '';
+    final MeloraShell shell = ref.watch(meloraShellProvider);
+    final bool isDesktop = shell == MeloraShell.desktop;
+    final PersonalizationSettingsState personalization = ref.watch(
+      personalizationSettingsControllerProvider,
+    );
+    final bool? useHistory = personalization.useListeningHistory;
+
+    final SettingsRow emailRow = SettingsRow.label(
+      label: AppStrings.editProfileEmail,
+      subtitle: email.isEmpty ? null : email,
+      tag: email.isEmpty
+          ? AppStrings.accountAddEmail
+          : AppStrings.accountEmailChangePill,
+      tagColor: AppColors.textSecondary,
+      onTap: () => isDesktop
+          ? unawaited(showChangeEmailDialog(context))
+          : context.push(Routes.settingsSection('change-email')),
+    );
+    final SettingsRow passwordRow = SettingsRow.navigable(
+      label: AppStrings.accountChangePassword,
+      onTap: () => isDesktop
+          ? unawaited(showChangePasswordDialog(context))
+          : context.push(Routes.settingsSection('change-password')),
+    );
+    // D-328.8: visible y atenuada; pulsarla no hace nada.
+    const SettingsRow twoFactorRow = SettingsRow.label(
+      label: AppStrings.accountTwoFactor,
+      tag: AppStrings.accountComingSoon,
+      tagColor: AppColors.textMuted,
+      isDimmed: true,
+    );
+    // «Private session» no se pinta aquí: no tiene soporte en el servidor
+    // (spec §2.1).
+    final SettingsRow useHistoryRow = SettingsRow.toggle(
+      label: AppStrings.accountUseHistory,
+      // Mientras espera no afirma valor (R6/R7), pero dice que espera.
+      subtitle: useHistory == null && !personalization.hasReadFailed
+          ? AppStrings.privacyUseHistoryLoading
+          : AppStrings.accountUseHistorySub,
+      toggleValue: useHistory ?? false,
+      onToggleChanged: useHistory == null ? null : _onToggleHistory,
+    );
+    final Widget privacyGroup = SettingsGroup(
+      shell: shell,
+      title: AppStrings.profilePrivacy,
+      rows: <SettingsRow>[
+        useHistoryRow,
+        if (personalization.hasReadFailed)
+          SettingsRow.navigable(
+            label: AppStrings.privacyUseHistoryRetry,
+            onTap: _retryHistory,
+          ),
+      ],
+    );
 
     return SubPage(
       title: AppStrings.profileAccount,
-      lead: AppStrings.accountLead,
       children: <Widget>[
+        _AccountHero(user: state.user, isDesktop: isDesktop),
+        if (isDesktop) ...<Widget>[
+          SettingsGroup(
+            shell: shell,
+            title: AppStrings.desktopSettingsAccount,
+            rows: <SettingsRow>[emailRow],
+          ),
+          SettingsGroup(
+            shell: shell,
+            title: AppStrings.accountSecurity,
+            rows: <SettingsRow>[passwordRow, twoFactorRow],
+          ),
+        ] else
+          SettingsGroup(
+            shell: shell,
+            title: AppStrings.accountSignIn,
+            rows: <SettingsRow>[emailRow, passwordRow, twoFactorRow],
+          ),
+        privacyGroup,
+        // R4: la marca queda hasta la siguiente pulsación; no es sólo un toast.
+        if (personalization.hasWriteFailed)
+          StatusBanner(
+            color: AppColors.error,
+            icon: Icons.error_outline,
+            title: personalization.isWriteOutcomeUnknown
+                ? AppStrings.privacyUseHistoryOutcomeUnknown
+                : AppStrings.privacyUseHistorySaveFailed,
+            announce: true,
+          ),
+        if (personalization.hasReadFailed)
+          const StatusBanner(
+            color: AppColors.error,
+            icon: Icons.error_outline,
+            title: AppStrings.privacyUseHistoryLoadFailed,
+            announce: true,
+          ),
         SettingsGroup(
-          shell: MeloraShell.mobile,
-          title: AppStrings.accountSignIn,
-          rows: <SettingsRow>[
-            SettingsRow.label(
-              label: AppStrings.editProfileEmail,
-              subtitle: email.isEmpty ? null : email,
-              tag: email.isEmpty
-                  ? AppStrings.accountAddEmail
-                  : AppStrings.accountEmailChangePill,
-              tagColor: AppColors.textSecondary,
-              onTap: () => ref.read(meloraShellProvider) == MeloraShell.desktop
-                  ? unawaited(showChangeEmailDialog(context))
-                  : context.push(Routes.settingsSection('change-email')),
-            ),
-            SettingsRow.navigable(
-              label: AppStrings.accountChangePassword,
-              onTap: () => ref.read(meloraShellProvider) == MeloraShell.desktop
-                  ? unawaited(showChangePasswordDialog(context))
-                  : context.push(Routes.settingsSection('change-password')),
-            ),
-          ],
-        ),
-        SettingsGroup(
-          shell: MeloraShell.mobile,
+          shell: shell,
           title: AppStrings.accountSessions,
           rows: <SettingsRow>[
             for (int i = 0; i < state.activeSessions.length; i++)
@@ -439,6 +534,75 @@ class _AccountViewState extends ConsumerState<_AccountView> {
 
   static String _initialsOf(String platform) =>
       platform.length < 2 ? platform : platform.substring(0, 2).toUpperCase();
+}
+
+/// Cabecera de «Your account» (M09, D09): avatar, nombre, rol y «Edit».
+class _AccountHero extends StatelessWidget {
+  const _AccountHero({required this.user, required this.isDesktop});
+
+  final User? user;
+  final bool isDesktop;
+
+  @override
+  Widget build(BuildContext context) {
+    final String name = user == null
+        ? ''
+        : (user!.displayName.isNotEmpty ? user!.displayName : user!.username);
+    return Container(
+      padding: EdgeInsets.all(isDesktop ? 20 : 16),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: AppColors.cardBorder),
+      ),
+      child: Row(
+        children: <Widget>[
+          UserAvatar(name: name, size: isDesktop ? 62 : 56),
+          const SizedBox(width: 15),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Text(
+                  name,
+                  style: AppTypography.sheetTitle.copyWith(
+                    fontSize: isDesktop ? 20 : 18,
+                    letterSpacing: -0.5,
+                  ),
+                ),
+                if (user != null) ...<Widget>[
+                  const SizedBox(height: 4),
+                  Text(
+                    AppStrings.roleLabel(user!.role),
+                    style: AppTypography.caption,
+                  ),
+                ],
+              ],
+            ),
+          ),
+          // C3 conectará la edición de perfil; hasta entonces es solo la forma.
+          Container(
+            height: 36,
+            padding: const EdgeInsets.symmetric(horizontal: 13),
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: AppColors.ghostFill,
+              borderRadius: BorderRadius.circular(99),
+            ),
+            child: Text(
+              isDesktop
+                  ? AppStrings.profileEditProfile
+                  : AppStrings.accountEditPill,
+              style: AppTypography.buttonSmall.copyWith(
+                fontSize: 11.5,
+                color: AppColors.textSecondary,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 /// Appearance (M:L1230-1238). El tema oscuro es el único que existe y el

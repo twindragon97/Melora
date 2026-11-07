@@ -1001,7 +1001,7 @@ abstract final class AppStrings {
   static const String profileServerCardTitle = 'Your server';
   static String profileServerVersion(String version) => 'Version $version';
   static const String profileEditProfile = 'Edit profile';
-  static const String profileAccount = 'Account';
+  static const String profileAccount = 'Your account';
   static const String profileAppearance = 'Appearance';
   static const String profileNotifications = 'Notifications';
   static const String profilePrivacy = 'Privacy';
@@ -1076,6 +1076,13 @@ abstract final class AppStrings {
   static const String editProfileEmail = 'Email';
   static const String accountLead = 'Password and the devices signed in.';
   static const String accountSignIn = 'Sign-in';
+  static const String accountEditPill = 'Edit';
+  static const String accountSecurity = 'Security';
+  static const String accountTwoFactor = 'Two-factor authentication';
+  static const String accountComingSoon = 'Coming soon';
+  static const String accountUseHistory = 'Use my history';
+  static const String accountUseHistorySub =
+      'Shape mixes and recommendations';
   static const String accountChangePassword = 'Change password';
   static const String changePasswordCurrent = 'Current password';
   static const String changePasswordNew = 'New password';

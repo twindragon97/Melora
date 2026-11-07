@@ -25,6 +25,7 @@ class SettingsRow {
     this.tag,
     this.tagColor,
     this.onTap,
+    this.isDimmed = false,
   }) : _kind = _SettingsRowKind.label,
        value = null,
        toggleValue = null,
@@ -40,6 +41,7 @@ class SettingsRow {
        toggleValue = null,
        onToggleChanged = null,
        disabledReason = null,
+       isDimmed = false,
        leadingInitials = null,
        leadingGradient = null,
        tag = null,
@@ -54,6 +56,7 @@ class SettingsRow {
   }) : _kind = _SettingsRowKind.toggle,
        value = null,
        onTap = null,
+       isDimmed = false,
        leadingInitials = null,
        leadingGradient = null,
        tag = null,
@@ -68,6 +71,7 @@ class SettingsRow {
   }) : _kind = _SettingsRowKind.navigable,
        toggleValue = null,
        onToggleChanged = null,
+       isDimmed = false,
        leadingInitials = null,
        leadingGradient = null,
        tag = null,
@@ -85,6 +89,10 @@ class SettingsRow {
   final String? tag;
   final Color? tagColor;
 
+  /// Fila de etiqueta que se pinta atenuada y no responde (p. ej. una función
+  /// que aún no existe, con su etiqueta «Coming soon»).
+  final bool isDimmed;
+
   /// Motivo mostrado cuando la fila está deshabilitada (interruptor sin
   /// `onToggleChanged` o acción navegable con motivo).
   final String? disabledReason;
@@ -96,6 +104,7 @@ class SettingsRow {
       case _SettingsRowKind.navigable:
         return onTap == null || disabledReason != null;
       case _SettingsRowKind.label:
+        return isDimmed;
       case _SettingsRowKind.value:
         return false;
     }

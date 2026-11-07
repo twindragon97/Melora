@@ -10,6 +10,7 @@ import 'package:melora_client/app/layout_resolver.dart';
 import 'package:melora_client/app/routing/routes.dart';
 import 'package:melora_client/app/theme/melora_shell.dart';
 import 'package:melora_client/app/theme/melora_theme.dart';
+import 'package:melora_client/data/api/personalization_settings_repository.dart';
 import 'package:melora_client/domain/lastfm.dart';
 import 'package:melora_client/domain/session.dart';
 import 'package:melora_client/domain/user.dart';
@@ -23,6 +24,8 @@ import 'package:melora_client/state/playback_controller.dart';
 import 'package:melora_client/state/session_controller.dart';
 import 'package:melora_client/state/toast_controller.dart';
 import 'package:melora_client/ui/strings/app_strings.dart';
+
+import '../support/fake_personalization_settings_repository.dart';
 
 class _FakeOutbox extends ListenOutbox {
   _FakeOutbox(this.count);
@@ -166,6 +169,10 @@ Future<_FakeSession> _pump(
         librarySavesControllerProvider.overrideWith(_QuietSaves.new),
         lastFmControllerProvider.overrideWith(_QuietLastFm.new),
         listenOutboxProvider.overrideWith(() => _FakeOutbox(pending)),
+        // «Your account» lee el ajuste de historial al abrirse.
+        personalizationSettingsRepositoryProvider.overrideWithValue(
+          FakePersonalizationSettingsRepository(),
+        ),
       ],
       child: MaterialApp.router(
         routerConfig: router,
