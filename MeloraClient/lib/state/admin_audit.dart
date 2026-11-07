@@ -28,6 +28,7 @@ const Duration auditRecentWindow = Duration(days: 7);
 class AdminAuditState {
   const AdminAuditState({
     required this.filter,
+    this.occurredFrom,
     this.events = const <AuditEvent>[],
     this.nextCursor,
     this.isLoading = true,
@@ -36,6 +37,10 @@ class AdminAuditState {
   });
 
   final AuditFilter filter;
+
+  /// Cota inferior de «Last 7 days», fijada con la primera página para que
+  /// las siguientes paginen sobre el mismo conjunto.
+  final DateTime? occurredFrom;
   final List<AuditEvent> events;
   final String? nextCursor;
 
@@ -71,24 +76,31 @@ class AdminAuditController extends Notifier<AdminAuditState> {
     final int generation = _generation;
     state = AdminAuditState(
       filter: state.filter,
+      occurredFrom: state.occurredFrom,
       events: state.events,
       nextCursor: cursor,
       isLoading: false,
       isLoadingMore: true,
     );
-    final AuditPageResult result = await _fetch(state.filter, cursor);
+    final AuditPageResult result = await _fetch(
+      state.filter,
+      cursor,
+      state.occurredFrom,
+    );
     if (!ref.mounted || generation != _generation) {
       return;
     }
     state = switch (result) {
       AuditPageLoaded(:final events, :final nextCursor) => AdminAuditState(
         filter: state.filter,
+        occurredFrom: state.occurredFrom,
         events: <AuditEvent>[...state.events, ...events],
         nextCursor: nextCursor,
         isLoading: false,
       ),
       _ => AdminAuditState(
         filter: state.filter,
+        occurredFrom: state.occurredFrom,
         events: state.events,
         nextCursor: cursor,
         isLoading: false,
@@ -99,23 +111,36 @@ class AdminAuditController extends Notifier<AdminAuditState> {
 
   Future<void> _loadFirstPage(AuditFilter filter) async {
     final int generation = ++_generation;
-    state = AdminAuditState(filter: filter);
-    final AuditPageResult result = await _fetch(filter, null);
+    final DateTime? occurredFrom = filter == AuditFilter.lastSevenDays
+        ? DateTime.now().toUtc().subtract(auditRecentWindow)
+        : null;
+    state = AdminAuditState(filter: filter, occurredFrom: occurredFrom);
+    final AuditPageResult result = await _fetch(filter, null, occurredFrom);
     if (!ref.mounted || generation != _generation) {
       return;
     }
     state = switch (result) {
       AuditPageLoaded(:final events, :final nextCursor) => AdminAuditState(
         filter: filter,
+        occurredFrom: occurredFrom,
         events: events,
         nextCursor: nextCursor,
         isLoading: false,
       ),
-      _ => AdminAuditState(filter: filter, isLoading: false, failure: result),
+      _ => AdminAuditState(
+        filter: filter,
+        occurredFrom: occurredFrom,
+        isLoading: false,
+        failure: result,
+      ),
     };
   }
 
-  Future<AuditPageResult> _fetch(AuditFilter filter, String? cursor) {
+  Future<AuditPageResult> _fetch(
+    AuditFilter filter,
+    String? cursor,
+    DateTime? occurredFrom,
+  ) {
     final String? baseUrl = ref.read(sessionControllerProvider).server?.url;
     if (baseUrl == null) {
       return Future<AuditPageResult>.value(const AuditPageFailure());
@@ -125,9 +150,7 @@ class AdminAuditController extends Notifier<AdminAuditState> {
         .fetch(
           baseUrl: baseUrl,
           actionFamily: filter.actionFamily,
-          occurredFrom: filter == AuditFilter.lastSevenDays
-              ? DateTime.now().toUtc().subtract(auditRecentWindow)
-              : null,
+          occurredFrom: occurredFrom,
           cursor: cursor,
         );
   }

@@ -411,6 +411,15 @@ class _ServerCard extends ConsumerWidget {
 /// neutra mientras carga o si falla (el error se muestra en la propia lista,
 /// no en una fila de resumen).
 String usersAccessSubtitle(WidgetRef ref) {
+  // Sin `users.read` la lista daría 403: ni se pide.
+  final bool canReadUsers = ref.watch(
+    sessionControllerProvider.select(
+      (s) => s.permissions.contains(Permission.usersRead),
+    ),
+  );
+  if (!canReadUsers) {
+    return AppStrings.adminUsersSubUnknown;
+  }
   final AdminUsersResult? result = ref.watch(adminUsersProvider).value;
   return result is AdminUsersLoaded
       ? AppStrings.adminUsersSub(result.users.length)

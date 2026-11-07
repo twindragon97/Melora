@@ -203,7 +203,7 @@ class AdminUsersRepository {
   }) async {
     try {
       final Response<dynamic> response = await _dio.get<dynamic>(
-        '${_trim(baseUrl)}/api/v1/admin/users/$userId',
+        '${_trim(baseUrl)}/api/v1/admin/users/${Uri.encodeComponent(userId)}',
       );
       final Object? body = response.data;
       if (body is! Map<String, dynamic>) {
@@ -225,18 +225,18 @@ class AdminUsersRepository {
   Future<AdminActionResult> disable({
     required String baseUrl,
     required String userId,
-  }) => _send('POST', baseUrl, '$userId/disable');
+  }) => _send('POST', baseUrl, '${Uri.encodeComponent(userId)}/disable');
 
   Future<AdminActionResult> enable({
     required String baseUrl,
     required String userId,
-  }) => _send('POST', baseUrl, '$userId/enable');
+  }) => _send('POST', baseUrl, '${Uri.encodeComponent(userId)}/enable');
 
   Future<AdminActionResult> changeRole({
     required String baseUrl,
     required String userId,
     required Role role,
-  }) => _send('PUT', baseUrl, '$userId/role', <String, Object>{
+  }) => _send('PUT', baseUrl, '${Uri.encodeComponent(userId)}/role', <String, Object>{
     'role': role == Role.admin ? 'admin' : 'listener',
   });
 
@@ -245,9 +245,12 @@ class AdminUsersRepository {
     required String baseUrl,
     required String userId,
     required List<String> revoked,
-  }) => _send('PUT', baseUrl, '$userId/permissions', <String, Object>{
-    'revoked': revoked,
-  });
+  }) => _send(
+    'PUT',
+    baseUrl,
+    '${Uri.encodeComponent(userId)}/permissions',
+    <String, Object>{'revoked': revoked},
+  );
 
   Future<AdminActionResult> _send(
     String method,
@@ -323,7 +326,7 @@ class AdminUsersRepository {
   }) async {
     try {
       final Response<List<int>> response = await _dio.get<List<int>>(
-        '${_trim(baseUrl)}/api/v1/users/$userId/avatar',
+        '${_trim(baseUrl)}/api/v1/users/${Uri.encodeComponent(userId)}/avatar',
         options: Options(responseType: ResponseType.bytes),
       );
       final List<int>? data = response.data;

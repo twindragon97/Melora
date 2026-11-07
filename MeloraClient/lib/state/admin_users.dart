@@ -13,7 +13,11 @@ import 'session_controller.dart';
 final adminUsersProvider = FutureProvider.autoDispose<AdminUsersResult>((
   Ref ref,
 ) async {
-  final String? baseUrl = ref.watch(sessionControllerProvider).server?.url;
+  // Solo la URL: vigilar el estado entero relanzaba la petición en cada
+  // refresco de token o recarga de permisos.
+  final String? baseUrl = ref.watch(
+    sessionControllerProvider.select((s) => s.server?.url),
+  );
   if (baseUrl == null) {
     return const AdminUsersFailure();
   }
@@ -24,7 +28,9 @@ final adminUsersProvider = FutureProvider.autoDispose<AdminUsersResult>((
 /// acción y ante un `409`; mientras recarga conserva el valor anterior.
 final adminUserDetailProvider = FutureProvider.autoDispose
     .family<AdminUserDetailResult, String>((Ref ref, String userId) async {
-      final String? baseUrl = ref.watch(sessionControllerProvider).server?.url;
+      final String? baseUrl = ref.watch(
+        sessionControllerProvider.select((s) => s.server?.url),
+      );
       if (baseUrl == null) {
         return const AdminUserDetailFailure();
       }
