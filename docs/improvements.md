@@ -1926,3 +1926,27 @@ Aplazados con decisión explícita del orquestador; todos bajos o informativos.
 3. **`invitations.manage` no se puede retirar por la API todavía** (`REVOCABLE_PERMISSIONS` sólo lleva
    `downloads.request`). La revocación A4 por retirada del permiso (`a12cd0c2`) está escrita y probada contra el
    servicio, pero hoy no tiene camino desde la app.
+4. **Cliente, pruebas de no persistencia (auditoría B-S2).** Ninguna prueba fija que tras registrarse o cerrar
+   sesión el almacén sólo tenga las claves de sesión, sin el código ni la contraseña. Hoy no se guardan (comprobado
+   leyendo), pero no hay regresión.
+5. **Cliente, campos de contraseña de 04 sin `enableSuggestions: false` ni `autocorrect: false` explícitos**
+   (re-auditoría). Dependen de `obscureText` y del comportamiento de cada plataforma.
+6. **Cliente, controles inertes que parecen activos** (re-revisión): la flecha de la cabecera de «Invite user» con la
+   creación en vuelo es `() {}`, como «Cancel» en escritorio. Revisar en una pasada de §3 si deben verse
+   deshabilitados, también en la semántica.
+7. **Cliente, «Try again» sin indicación de carga** en el detalle de invitación y en la lista de usuarios: Riverpod
+   conserva el error anterior mientras recarga (§3, respuesta ≤ 100 ms).
+8. **Cliente, sin prueba de la invalidación con la pantalla ya desmontada** (cerrar sesión durante la creación). El
+   código es correcto según la fuente de riverpod 3.3.2.
+9. **Cliente, enlace pegado sin esquema** (`host/invite/CODE`): la app no lo acepta y el servidor sí extrae el código.
+   Decisión: así se queda; la app pide el enlace entero o el código.
+10. **Servidor, `http` a `169.254.*` y `[::ffff:127.0.0.1]` se aceptan como base del enlace.** B5 dice «IP privada
+    literal»; el código usa la definición de `ipaddress` (incluye link-local). No hay SSRF (el servidor nunca pide esa
+    URL). Decidir si B5 quiere sólo RFC 1918 y escribirlo en ADR-0039 §4.
+11. **Servidor, el worker tiene `SELECT` sobre toda `invitation`, `code_hash` incluido.** Por mínimo privilegio,
+    un grant por columnas (como 0061) en las que usa la purga. Requiere migración nueva.
+12. **Servidor, menores de la revisión:** `_revoke_lost_invitations` lee el actor dos veces en la misma transacción
+    (`user_access_change.py`); `preview` daría 500 si el emisor se borrara entre el `SELECT` y `PermissionStore.load`
+    (`UnknownUserError`; imposible hasta que exista el borrado de cuentas, M24a-5 — atenderlo allí).
+13. **Servidor, `UsernameInvalid` con código canjeable no cuenta como fallo.** Es lo que pide la regla N2 y no cuesta
+    Argon2; desde `4b7641a1` lo acota la regla de 5/min por IP.
