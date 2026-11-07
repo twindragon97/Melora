@@ -276,17 +276,10 @@ async def test_permissions_change_closes_streams_and_the_same_token_reconnects(e
             _assert_terminal(on_b)
             await other_b.assert_still_open()
 
-        # `/events` exige `downloads.request` y es el unico permiso revocable: al reconectar decide la base,
-        # no el aviso. La sesion sigue valida (bootstrap 200) y, devuelto el permiso, el mismo token reconecta.
-        denied = _Stream(apps.app_b, target, "target@B-denied")
-        denied.call.start()
-        await asyncio.wait_for(denied.call._task, CLOSE_BUDGET_SECONDS)  # type: ignore[arg-type]
-        assert denied.call.status == 403
+        # `/events` solo exige sesion: `downloads.request` es el unico permiso revocable y quien lo pierde
+        # conserva el tiempo real (sin datos de descargas). La sesion sigue valida y el MISMO token
+        # reconecta sin devolver el permiso (ADR-0009 §7).
         assert (await client.get("/api/v1/me/bootstrap", headers=target.headers)).status_code == 200
-        regrant = await client.put(
-            f"{_USERS_PATH}/{target.user_id}/permissions", headers=owner.headers, json={"revoked": []}
-        )
-        assert regrant.status_code == 204, regrant.text
         again = _Stream(apps.app_b, target, "target@B-reconnect")
         async with _streams(again):  # `open` exige `hello`
             await again.assert_still_open(0.5)

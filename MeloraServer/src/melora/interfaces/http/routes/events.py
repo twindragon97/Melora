@@ -28,11 +28,16 @@ from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, Request
 from fastapi.sse import EventSourceResponse, ServerSentEvent
 
-from melora.identity.permissions import Permission
+from melora.identity.permission_store import PermissionStore, UnknownUserError
+from melora.identity.permissions import Permission, Role, has_permission
 from melora.identity.session_validation import AuthenticatedSession
 from melora.interfaces.http.artwork_serving import ArtworkServing
 from melora.interfaces.http.authentication import require_session
-from melora.interfaces.http.capability import requires_permission
+from melora.interfaces.http.authorization import (
+    PermissionCheckUnavailableError,
+    PermissionDeniedError,
+)
+from melora.interfaces.http.capability import requires_session_only
 from melora.interfaces.http.download_artwork import sign_artwork_changed, sign_downloads_event
 from melora.platform.errors import DatabaseUnavailableError
 from melora.realtime.event_stream import (
@@ -43,7 +48,13 @@ from melora.realtime.event_stream import (
     envelope_json,
     supervise_event_stream,
 )
-from melora.realtime.hub import ARTWORK_CHANGED, DOWNLOADS_CHANGED, DOWNLOADS_SNAPSHOT, HubRegistry
+from melora.realtime.hub import (
+    ARTWORK_CHANGED,
+    DOWNLOAD_PROGRESS,
+    DOWNLOADS_CHANGED,
+    DOWNLOADS_SNAPSHOT,
+    HubRegistry,
+)
 from melora.realtime.stream_registry import (
     MAX_STREAMS_PER_PROCESS,
     MAX_STREAMS_PER_USER,
@@ -54,6 +65,48 @@ from melora.realtime.stream_registry import (
 
 
 _ROW_FRAME_TYPES = frozenset({DOWNLOADS_SNAPSHOT, DOWNLOADS_CHANGED})
+_DOWNLOAD_ONLY_FRAME_TYPES = frozenset({DOWNLOADS_CHANGED, DOWNLOAD_PROGRESS})
+
+
+async def _can_request_downloads(request: Request, session: AuthenticatedSession) -> bool:
+    """Si los permisos efectivos del usuario incluyen `downloads.request`, leídos de la base."""
+    store: PermissionStore = request.app.state.permission_store
+    try:
+        effective = await store.load(session.user_id, Role(session.role))
+    except DatabaseUnavailableError as exc:
+        raise PermissionCheckUnavailableError from exc
+    except UnknownUserError as exc:
+        raise PermissionDeniedError(Permission.DOWNLOADS_REQUEST) from exc
+    return has_permission(effective.permissions, Permission.DOWNLOADS_REQUEST)
+
+
+def _without_downloads(frame: StreamFrame) -> StreamFrame | None:
+    """Quita las descargas de una trama para quien no puede pedirlas.
+
+    El cliente espera `hello` y luego una `downloads.snapshot`, así que ésta no se omite: sale
+    vacía (con la `version` del hub, que es del propio usuario) y el resto de eventos de
+    descargas se descartan. Así el almacén de descargas del cliente queda vacío y consistente
+    en vez de esperando una foto que no llega."""
+    if frame.type == DOWNLOADS_SNAPSHOT:
+        return StreamFrame(
+            DOWNLOADS_SNAPSHOT,
+            {
+                "version": frame.data["version"],
+                "rows": [],
+                "summary": {
+                    "downloading": 0,
+                    "queued": 0,
+                    "matching": 0,
+                    "needs_pick": 0,
+                    "failed": 0,
+                },
+                "bulks": [],
+                "paused_by_you": False,
+            },
+        )
+    if frame.type in _DOWNLOAD_ONLY_FRAME_TYPES:
+        return None
+    return frame
 
 
 def _signed_for_stream(
@@ -107,30 +160,37 @@ def build_events_router(
 
     async def admit_event_stream(
         request: Request, session: AuthenticatedSession = Depends(require_session)
-    ) -> AsyncIterator[tuple[HubRegistry, StreamTicket]]:
+    ) -> AsyncIterator[tuple[HubRegistry, StreamTicket, bool]]:
         """Sin registro de hubs (quien construyó la app no aportó lector) no hay
-        stream que dar: `503` en vez de un 200 que se cierra al instante."""
+        stream que dar: `503` en vez de un 200 que se cierra al instante.
+
+        El tercer valor dice si el suscriptor puede ver descargas, evaluado al conectar: al
+        cambiar sus permisos el servidor cierra el stream y el cliente lo reabre."""
         runtime = getattr(request.app.state, "realtime", None)
         hubs = None if runtime is None else runtime.hubs
         if hubs is None:
             raise EventStreamUnavailableError("sin registro de hubs")
+        can_see_downloads = await _can_request_downloads(request, session)
         ticket = registry.admit(session.session_id, session.user_id)
         try:
-            yield hubs, ticket
+            yield hubs, ticket, can_see_downloads
         finally:
             ticket.release()
 
+    # Sólo sesión: `downloads.request` es el único permiso revocable, y quien lo pierde debe
+    # conservar el resto del tiempo real (cuenta, biblioteca, importaciones...). Las descargas
+    # se filtran en el propio stream.
     @router.get(
         "/api/v1/events",
         include_in_schema=False,
         response_class=EventSourceResponse,
-        **requires_permission(Permission.DOWNLOADS_REQUEST),
+        **requires_session_only(),
     )
     async def events(
-        admitted: tuple[HubRegistry, StreamTicket] = Depends(admit_event_stream),
+        admitted: tuple[HubRegistry, StreamTicket, bool] = Depends(admit_event_stream),
         session: AuthenticatedSession = Depends(require_session),
     ) -> AsyncIterator[ServerSentEvent]:
-        hubs, ticket = admitted
+        hubs, ticket, can_see_downloads = admitted
         # `require_session` siempre lo rellena; si faltara, se falla cerrado: el
         # stream caduca al instante en vez de vivir sin plazo.
         expires_at = session.access_token_expires_at or clock()
@@ -147,6 +207,10 @@ def build_events_router(
             revalidation_interval_seconds=revalidation_interval_seconds,
             min_ttl_for_snapshot_seconds=min_ttl_for_snapshot_seconds,
         ):
+            if not can_see_downloads:
+                frame = _without_downloads(frame)
+                if frame is None:
+                    continue
             yield ServerSentEvent(
                 event=frame.type,
                 raw_data=envelope_json(_signed_for_stream(frame, artwork, session), clock()),

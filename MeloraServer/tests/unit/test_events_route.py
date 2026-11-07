@@ -21,6 +21,7 @@ from melora.interfaces.http.error_handlers import install_error_handlers
 from melora.interfaces.http.routes.events import build_events_router
 from melora.realtime.downloads_delta import RowBody, RowKey
 from melora.realtime.hub import DownloadsReading, HubRegistry
+from melora.realtime.listener import AccountEvent
 from melora.realtime.stream_registry import StreamRegistry
 
 USER = uuid.UUID(int=1)
@@ -181,18 +182,58 @@ async def test_cada_bloque_lleva_event_antes_que_data_una_sola_linea_y_sin_id(
     assert "\nid:" not in body and not body.startswith("id:")
 
 
-async def test_sin_permiso_de_descargas_es_403_y_no_se_abre_stream(
-    hubs: tuple[HubRegistry, FakeReader],
-) -> None:
-    registry, reader = hubs
-    app = _app(registry, FakeLiveness(), permissions=frozenset())
+_SNAPSHOT_VACIO = (
+    b"event: downloads.snapshot\n"
+    b'data: {"v":1,"type":"downloads.snapshot","ts":"2026-10-21T10:00:00.250Z","data":'
+    b'{"version":3,"rows":[],"summary":{"downloading":0,"queued":0,"matching":0,'
+    b'"needs_pick":0,"failed":0},"bulks":[],"paused_by_you":false}}\n\n'
+)
 
-    async with _client(app) as client:
-        response = await client.get("/api/v1/events")
 
-    assert response.status_code == 403
-    assert reader.users_read == []
-    assert len(registry) == 0
+async def test_sin_permiso_de_descargas_el_stream_abre_con_foto_vacia_y_sin_filas() -> None:
+    """Perder `downloads.request` no apaga el tiempo real: el stream abre (200 + hello) y la foto
+    sale vacía, sin las filas del usuario."""
+    reader = FakeReader({("k",): {"display_snapshot": {"title": "Secreta"}}})
+    registry = HubRegistry(reader=reader)
+    try:
+        app = _app(registry, FakeLiveness(), permissions=frozenset())
+        async with _client(app) as client:
+            response = await client.get("/api/v1/events")
+    finally:
+        await asyncio.wait_for(registry.shutdown(), TIMEOUT)
+
+    assert response.status_code == 200
+    assert response.content == _HELLO + _SNAPSHOT_VACIO + _REAUTHORIZE
+    assert b"Secreta" not in response.content
+
+
+async def test_sin_permiso_de_descargas_siguen_llegando_los_eventos_de_cuenta() -> None:
+    reader = FakeReader()
+    registry = HubRegistry(reader=reader)
+    shutdown = asyncio.Event()
+    try:
+        app = _app(
+            registry,
+            FakeLiveness(),
+            permissions=frozenset(),
+            expires_in=600.0,
+            shutdown_event=shutdown,
+        )
+        async with _client(app) as client:
+            request = asyncio.create_task(client.get("/api/v1/events"))
+            await asyncio.wait_for(_until(lambda: len(registry) == 1), TIMEOUT)
+            await asyncio.sleep(0.2)
+            registry.notify_account_event(
+                AccountEvent(USER, "account.permissions_changed", permissions_version=4)
+            )
+            await asyncio.sleep(0.2)
+            shutdown.set()
+            response = await asyncio.wait_for(request, TIMEOUT)
+    finally:
+        await asyncio.wait_for(registry.shutdown(), TIMEOUT)
+
+    assert response.status_code == 200
+    assert b"event: account.permissions_changed\n" in response.content
 
 
 async def test_sin_registro_de_hubs_es_503() -> None:
@@ -275,24 +316,6 @@ async def test_el_apagado_cierra_el_stream_abierto_y_deja_hub_y_registro_vacios(
     )
     assert len(streams) == 0
     assert len(hub_registry) == 0
-
-
-async def test_una_peticion_sin_permiso_de_descargas_no_desplaza_ni_ocupa_sitio_en_el_registro(
-    hubs: tuple[HubRegistry, FakeReader],
-) -> None:
-    """A-S9-2: el 403 de `requires_permission` llega antes de `admit_event_stream`."""
-    hub_registry, _ = hubs
-    streams = StreamRegistry()
-    session = _session(600.0)
-    alive = streams.admit(session.session_id, session.user_id)
-    app = _app(hub_registry, FakeLiveness(), permissions=frozenset(), registry=streams)
-
-    async with _client(app) as client:
-        response = await client.get("/api/v1/events")
-
-    assert response.status_code == 403
-    assert not alive.superseded.is_set()
-    assert len(streams) == 1
 
 
 async def test_el_desplazado_libera_su_sitio_cuando_su_respuesta_termina(
