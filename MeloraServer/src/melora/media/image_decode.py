@@ -17,13 +17,14 @@ derivado. Todo el trabajo de Pillow va por `ImageCpu`.
 from __future__ import annotations
 
 import io
+import struct
 import warnings
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
 from typing import Final
 
-from PIL import Image, ImageFile, ImageOps, JpegImagePlugin, PngImagePlugin
+from PIL import Image, ImageFile, JpegImagePlugin, PngImagePlugin
 
 from melora.media.blurhash import BLURHASH_SIZE, encode_blurhash
 from melora.media.image_cpu import ImageCpu
@@ -34,8 +35,23 @@ COVER_MAX_SIDE: Final = 2000
 DERIVATIVE_QUALITY: Final = 82
 THUMBNAIL_MAX_SIDE: Final = 128
 AVATAR_MAX_BYTES: Final = 2 * 1024 * 1024
-AVATAR_MAX_PIXELS: Final = 40_000_000  # [SUPOSICION] m24a-users §2.3
+# Topes del avatar, medidos en la cabecera antes de `load()` (auditoria S3: F1/F2). El PNG no tiene `draft`,
+# asi que se materializa entero y su tope es menor que el del JPEG, que baja la escala al leer.
+AVATAR_MAX_PIXELS_PNG: Final = 16_000_000
+AVATAR_MAX_PIXELS_JPEG: Final = 24_000_000
+AVATAR_MAX_ASPECT: Final = 4  # lado mayor / lado menor: `draft` solo reduce por el lado menor
+AVATAR_MAX_SIDE: Final = 12_000
 AVATAR_SIDE: Final = 512
+_EXIF_ORIENTATION_TAG: Final = 0x0112
+_TRANSPOSE_BY_ORIENTATION: Final = {
+    2: Image.Transpose.FLIP_LEFT_RIGHT,
+    3: Image.Transpose.ROTATE_180,
+    4: Image.Transpose.FLIP_TOP_BOTTOM,
+    5: Image.Transpose.TRANSPOSE,
+    6: Image.Transpose.ROTATE_270,
+    7: Image.Transpose.TRANSVERSE,
+    8: Image.Transpose.ROTATE_90,
+}
 _PNG_SIGNATURE: Final = b"\x89PNG\r\n\x1a\n"
 _JPEG_SIGNATURE: Final = b"\xff\xd8\xff"
 
@@ -185,10 +201,14 @@ def process_avatar_sync(content: bytes) -> ProcessedAvatar:
 
     - El tipo sale de los **bytes** (firma PNG o JPEG); el `Content-Type` declarado no se mira.
     - Se abre la clase del plugin directamente y no `Image.open`: este comprueba el tope global de Pillow
-      (4 MP, pensado para caratulas) y rechazaria fotos normales de movil. El tope del avatar es el
-      propio (`AVATAR_MAX_PIXELS`) y se mide en la cabecera, **antes** de `load()`.
-    - Gira segun EXIF, recorta un cuadrado centrado y lo deja en `AVATAR_SIDE`; **no se amplia** una imagen
-      menor. Se rehace desde los pixeles, asi que EXIF, GPS, XMP e ICC no llegan a la salida.
+      (4 MP, pensado para caratulas) y rechazaria fotos normales de movil. Los topes del avatar son los
+      propios (pixeles por formato, lado y proporcion) y se miden en la cabecera, **antes** de `load()`.
+    - Como `Image.open` no se usa, aqui se traducen las excepciones de los constructores de plugin
+      (`struct.error`, `IndexError`, `KeyError`...) a `UNSUPPORTED`.
+    - Recorta un cuadrado centrado y lo deja en `AVATAR_SIDE` con un solo `resize(box=...)`: `Image.crop`
+      aplicaria el tope global de 4 MP a la imagen entera. **No se amplia** una imagen menor. El giro EXIF se
+      aplica al cuadrado pequeno ya reducido (el centro es el mismo girado o no), sin copiar la imagen grande.
+    - La salida se rehace desde los pixeles y se vacia `info`: EXIF, GPS, XMP e ICC no llegan a ella.
     - PNG con transparencia real sigue siendo PNG `[PROPIO]`; el resto sale JPEG.
     """
     _refuse_bomb_warnings()
@@ -196,8 +216,10 @@ def process_avatar_sync(content: bytes) -> ProcessedAvatar:
         raise AvatarRejected(AvatarRejection.TOO_LARGE)
     if content.startswith(_PNG_SIGNATURE):
         plugin_class: type[ImageFile.ImageFile] = PngImagePlugin.PngImageFile
+        max_pixels = AVATAR_MAX_PIXELS_PNG
     elif content.startswith(_JPEG_SIGNATURE):
         plugin_class = JpegImagePlugin.JpegImageFile
+        max_pixels = AVATAR_MAX_PIXELS_JPEG
     else:
         raise AvatarRejected(AvatarRejection.UNSUPPORTED)
     try:
@@ -205,31 +227,42 @@ def process_avatar_sync(content: bytes) -> ProcessedAvatar:
             if getattr(image, "n_frames", 1) > 1:
                 raise AvatarRejected(AvatarRejection.UNSUPPORTED)
             width, height = image.size
-            if width * height > AVATAR_MAX_PIXELS:
+            shortest, longest = min(width, height), max(width, height)
+            if shortest <= 0:
+                raise AvatarRejected(AvatarRejection.UNSUPPORTED)
+            if (
+                width * height > max_pixels
+                or longest > AVATAR_MAX_SIDE
+                or longest > AVATAR_MAX_ASPECT * shortest
+            ):
                 raise AvatarRejected(AvatarRejection.TOO_MANY_PIXELS)
             if isinstance(image, JpegImagePlugin.JpegImageFile):
                 # El decodificador baja la escala al leer (1/2, 1/4, 1/8) sin quedar por debajo de
-                # `AVATAR_SIDE` en ningun lado: una foto de 40 MP no se materializa entera.
+                # `AVATAR_SIDE` en ningun lado; con la proporcion acotada, una foto grande no se materializa entera.
                 image.draft("RGB", (AVATAR_SIDE, AVATAR_SIDE))
             image.load()
-            upright = ImageOps.exif_transpose(image)
-            return _encode_avatar(_square_avatar(upright))
+            orientation = image.getexif().get(_EXIF_ORIENTATION_TAG)
+            return _encode_avatar(_square_avatar(image, orientation))
     except AvatarRejected:
         raise
     except (Image.DecompressionBombError, Image.DecompressionBombWarning) as error:
         raise AvatarRejected(AvatarRejection.TOO_MANY_PIXELS) from error
-    except (OSError, SyntaxError, ValueError, EOFError, TypeError) as error:
+    except (OSError, SyntaxError, ValueError, EOFError, TypeError, struct.error, IndexError, KeyError) as error:
         raise AvatarRejected(AvatarRejection.UNSUPPORTED) from error
 
 
-def _square_avatar(image: Image.Image) -> Image.Image:
+def _square_avatar(image: Image.Image, orientation: object) -> Image.Image:
+    """Cuadrado centrado de `image`, a `AVATAR_SIDE` como mucho, ya girado segun `orientation` (EXIF)."""
     side = min(image.size)
     left = (image.width - side) // 2
     top = (image.height - side) // 2
-    square = image.crop((left, top, left + side, top + side))
-    if side > AVATAR_SIDE:
-        square = square.resize((AVATAR_SIDE, AVATAR_SIDE), Image.Resampling.LANCZOS)
-    return square
+    target = min(side, AVATAR_SIDE)
+    # `resize(box=...)` recorta mientras reduce; `crop` pasaria por el tope global de 4 MP (F1).
+    square = image.resize(
+        (target, target), Image.Resampling.LANCZOS, box=(left, top, left + side, top + side)
+    )
+    transpose = _TRANSPOSE_BY_ORIENTATION.get(orientation) if isinstance(orientation, int) else None
+    return square.transpose(transpose) if transpose is not None else square
 
 
 def _encode_avatar(square: Image.Image) -> ProcessedAvatar:
@@ -238,14 +271,16 @@ def _encode_avatar(square: Image.Image) -> ProcessedAvatar:
     keeps_transparency = rgba is not None and rgba.getchannel("A").getextrema()[0] < 255
     buffer = io.BytesIO()
     if keeps_transparency and rgba is not None:
+        # `convert` conserva `info`, incluido el `icc_profile` del iCCP subido: se vacia y, ademas, se
+        # le dice a `save` que no escriba ninguno (F4).
         rgba.info.clear()
-        rgba.save(buffer, format="PNG", optimize=True)
+        rgba.save(buffer, format="PNG", optimize=True, icc_profile=None)
         content_type = "image/png"
         size = rgba.size
     else:
         rgb = square.convert("RGB")
         rgb.info.clear()
-        rgb.save(buffer, format="JPEG", quality=DERIVATIVE_QUALITY, optimize=True)
+        rgb.save(buffer, format="JPEG", quality=DERIVATIVE_QUALITY, optimize=True, icc_profile=None)
         content_type = "image/jpeg"
         size = rgb.size
     return ProcessedAvatar(

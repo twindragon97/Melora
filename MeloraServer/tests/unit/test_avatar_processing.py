@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import struct
 
 import pytest
 from PIL import Image, ImageFile
@@ -159,6 +160,101 @@ def test_jpeg_con_orientacion_6_sale_derecho_y_sin_exif_ni_gps() -> None:
     assert b"Exif" not in result.content
     assert b"SecretCameraMaker" not in result.content
     assert "icc_profile" not in output.info
+
+
+def _spy_on_load(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    calls: list[str] = []
+
+    def spy(self: Image.Image) -> None:
+        calls.append("load")
+        raise AssertionError("load() llamado antes de los topes de cabecera")
+
+    monkeypatch.setattr(Image.Image, "load", spy)
+    monkeypatch.setattr(ImageFile.ImageFile, "load", spy)
+    return calls
+
+
+def _png_chunk_types(content: bytes) -> list[bytes]:
+    types: list[bytes] = []
+    position = 8
+    while position < len(content):
+        length = int.from_bytes(content[position : position + 4], "big")
+        types.append(content[position + 4 : position + 8])
+        position += 12 + length
+    return types
+
+
+def test_un_png_real_de_lado_menor_mayor_de_2000_px_se_acepta_y_sale_de_512() -> None:
+    # F1: `crop` sobre la imagen completa aplicaba el tope global de 4 MP al recorte (2200x2200 = 4,84 MP
+    # aqui) y daba un 422 falso. No puede ser cuadrada: `crop` de la imagen entera es una copia sin comprobar.
+    source = _encode(Image.new("RGB", (2600, 2200), (40, 80, 120)), "PNG")
+    result = process_avatar_sync(source)
+    assert (result.width, result.height) == (512, 512)
+    assert _opened(result.content).size == (512, 512)
+
+
+def test_un_png_de_mas_de_16_megapixeles_se_rechaza_sin_llamar_a_load(monkeypatch: pytest.MonkeyPatch) -> None:
+    source = _encode(Image.new("1", (4100, 4100), 0), "PNG")  # 16,8 MP, pesa pocos KB
+    calls = _spy_on_load(monkeypatch)
+    assert _rejection(source) is AvatarRejection.TOO_MANY_PIXELS
+    assert calls == []
+
+
+def test_una_proporcion_extrema_se_rechaza_antes_de_load(monkeypatch: pytest.MonkeyPatch) -> None:
+    # F2: `draft` reduce por el lado menor, asi que 12500x100 no se reduciria nada.
+    jpeg = _encode(Image.new("L", (12500, 100), 7), "JPEG")
+    png = _encode(Image.new("1", (100, 3000), 0), "PNG")
+    calls = _spy_on_load(monkeypatch)
+    assert _rejection(jpeg) is AvatarRejection.TOO_MANY_PIXELS
+    assert _rejection(png) is AvatarRejection.TOO_MANY_PIXELS
+    assert calls == []
+
+
+def test_una_proporcion_de_4_a_1_se_acepta() -> None:
+    result = process_avatar_sync(_encode(Image.new("RGB", (2000, 500), (9, 9, 9)), "JPEG"))
+    assert (result.width, result.height) == (500, 500)
+
+
+def test_cabeceras_y_ficheros_truncados_nunca_dan_otra_excepcion() -> None:
+    # F3: sin `Image.open`, `struct.error`/`IndexError` de los constructores de plugin escapaban como 500.
+    noisy = Image.effect_noise((120, 120), 80).convert("RGB")
+    samples = [_encode(noisy, "JPEG"), _encode(noisy, "PNG"), b"\xff\xd8\xff\xe0", b"\xff\xd8\xff\xdb\x00"]
+    for sample in samples:
+        for cut in [*range(3, 40), len(sample) // 3, len(sample) // 2, len(sample) - 1]:
+            try:
+                process_avatar_sync(sample[:cut])
+            except AvatarRejected as rejected:
+                assert rejected.rejection is AvatarRejection.UNSUPPORTED
+
+
+def test_una_cabecera_jpeg_corta_es_no_soportada() -> None:
+    assert _rejection(b"\xff\xd8\xff\xe0") is AvatarRejection.UNSUPPORTED
+
+
+@pytest.mark.parametrize("error", [struct.error("x"), IndexError("x"), KeyError("x")])
+def test_los_errores_de_parseo_de_los_plugins_son_no_soportados(
+    monkeypatch: pytest.MonkeyPatch, error: Exception
+) -> None:
+    # En Pillow 13 `ImageFile.__init__` ya traduce estos errores del constructor a `SyntaxError` (medido con
+    # fuzzing: ninguno escapa), asi que se simulan en `load()` para fijar que no llegan como 500.
+    def failing_load(self: ImageFile.ImageFile) -> None:
+        raise error
+
+    monkeypatch.setattr(ImageFile.ImageFile, "load", failing_load)
+    source = _encode(Image.new("RGB", (40, 40), (1, 2, 3)), "PNG")
+    assert _rejection(source) is AvatarRejection.UNSUPPORTED
+
+
+def test_el_icc_de_un_png_transparente_no_pasa_a_la_salida() -> None:
+    # F4: `info["icc_profile"]` viajaba por convert/resize y `save` lo escribia como iCCP.
+    image = Image.new("RGBA", (40, 40), (1, 2, 3, 100))
+    source = _encode(image, "PNG", icc_profile=b"icc-hostil-" * 50)
+    assert b"iCCP" in _png_chunk_types(source)
+    result = process_avatar_sync(source)
+    assert result.content_type == "image/png"
+    assert b"iCCP" not in _png_chunk_types(result.content)
+    assert b"icc-hostil-" not in result.content
+    assert "icc_profile" not in _opened(result.content).info
 
 
 def test_el_icc_del_origen_no_pasa_a_la_salida() -> None:
