@@ -153,6 +153,8 @@ suficiente; el reparto real lo hace `docker-compose.yml`.
 | `MELORA_WORKER_HEARTBEAT_INTERVAL_SECONDS` | No (por defecto `15`) | Periodo del latido ocioso del worker |
 | `MELORA_AUDIT_PURGE_INTERVAL_SECONDS` | No (por defecto `3600`) | Intervalo entre purgas de retención de la auditoría (ADR-0006 §13.5). Se comprueba en cada latido, así que el intervalo efectivo se redondea hacia arriba al múltiplo del latido |
 | `MELORA_ACQUISITION_PREFERRED_SOURCE_FORMAT` | No (por defecto `aac`) | Qué stream se pide a la fuente de audio: `auto` (el mejor nativo), `opus` o `aac` (AAC-LC en M4A). ADR-0008 §4.4. Solo afecta a descargas futuras; no reescribe lo ya descargado. Un valor desconocido impide arrancar el worker |
+| `MELORA_PUBLIC_URL` | No | Dirección con la que los clientes (y Last.fm) llegan a este servidor, p. ej. `https://music.example.com` o `http://192.168.1.10:8000`. **Si está, gana**: los enlaces de invitación se componen con ella y la página `/invite/{código}` la muestra. Si no está, el enlace usa la dirección que mandó la app de quien invita (validada de forma estricta, ADR-0039 §4) y la página muestra el `Host` de la petición. Sólo `http`/`https`, sin credenciales, consulta ni fragmento; un valor inválido impide arrancar (ADR-0033) |
+| `MELORA_INVITATION_MAX_FAILED_ATTEMPTS` | No (por defecto `10`) | Registros fallidos (usuario repetido o contraseña rechazada) con un mismo código de invitación válido antes de que se revoque solo (ADR-0039 N2). Entero de 1 a 1000 |
 
 **Todas las variables de la tabla anterior las pasa `docker-compose.yml` a su
 servicio.** No siempre fue así, y el fallo es fácil de repetir: Compose lee

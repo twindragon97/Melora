@@ -1912,3 +1912,17 @@ Aplazados con decisión explícita del orquestador; todos bajos o informativos.
 11. **Falta una prueba de que entrar en frío en «Users and access» hace exactamente un GET.** `ffb47f5e` lo corrige,
     pero la prueba de «cargando» deja pendientes todas las peticiones y pasa igual con una que con dos. Remedio: un
     contador con `expect(requests, 1)`.
+
+### 48d. Restos de M24a-3 (invitaciones, 2026-11-07)
+
+1. **Si falla la emisión de la sesión después del alta, la invitación queda gastada.** `register` crea la cuenta y
+   consume la invitación en una transacción y emite la sesión en otra (`42b96961`). Si la segunda falla, la app recibe
+   `503` y al reintentar ve `auth.invitation_invalid`. **Aceptado así** (decisión del orquestador): la cuenta existe y
+   la persona entra con el login normal. Meter la sesión en la misma transacción obligaría a desmontar
+   `LoginService._issue_session` para un caso que sólo aparece con la base cayéndose entre dos sentencias. Remedio si
+   molesta: que la app, ante `503` tras registrar, ofrezca «Log in» con el usuario ya escrito.
+2. **El cupo de `register` y de `/invite` vive en memoria del proceso `api`**, como el resto de limitadores: se
+   reinicia con el contenedor y detrás del túnel es global (ADR-0039, riesgos; revisar con M26).
+3. **`invitations.manage` no se puede retirar por la API todavía** (`REVOCABLE_PERMISSIONS` sólo lleva
+   `downloads.request`). La revocación A4 por retirada del permiso (`a12cd0c2`) está escrita y probada contra el
+   servicio, pero hoy no tiene camino desde la app.
