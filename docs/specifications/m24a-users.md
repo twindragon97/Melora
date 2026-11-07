@@ -537,7 +537,10 @@ con `CHECK uses <= max_uses`, `failed_attempts`, `revoked_at`, `link_base_url`, 
 
 - **Forma exacta, fijada por el orquestador antes de S3, C1 y C2 (2026-11-07):**
   - Creación:
-    - `201`: `{ id, code, link, expires_at, role }`, donde `code` va ya formateado con guiones.
+    - `201`: `{ id, code, link, expires_at, role, link_uses_public_url }`.
+      - `code` va ya formateado con guiones.
+      - `link_uses_public_url` es `true` si el enlace salió de `MELORA_PUBLIC_URL`. Lo necesita la app para elegir
+        entre D02b y D02c («Link uses this server address: …»).
     - `role` es `listener` o `admin`; en la petición, `expires_in_days` es `1`, `7` o `30` (D-334.3).
   - Lista: `{ invitations: [{ id, role, created_by: { user_id, display_name }, created_at, expires_at,
     link_base_url }] }`, ordenada por `created_at` descendente.
