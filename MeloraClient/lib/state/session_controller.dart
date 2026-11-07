@@ -35,7 +35,9 @@ import '../domain/user.dart';
 import '../mock/mock_users.dart' as mock_users;
 import 'listen_outbox.dart' show listenOutboxProvider;
 import '../ui/strings/app_strings.dart';
-import 'admin_users.dart' show adminUsersProvider, otherUserAvatarBytesProvider;
+import 'admin_audit.dart' show adminAuditProvider;
+import 'admin_users.dart'
+    show adminUserDetailProvider, adminUsersProvider, otherUserAvatarBytesProvider;
 import 'own_avatar.dart' show ownAvatarBytesProvider;
 import 'artwork_providers.dart';
 import 'artwork_realtime_sync.dart';
@@ -347,6 +349,7 @@ class SessionController extends Notifier<SessionState>
   /// Texto que usará el cierre que provoque la comprobación en curso de
   /// [verifyThenEnd]; `null` fuera de ella.
   String? _pendingEndMessage;
+  Object? _pendingEndToken;
 
   /// Un evento de cuenta (`pg_notify`, sin autenticar dentro de la base de
   /// datos) nunca cierra la sesión por sí solo: se comprueba con el servidor
@@ -357,11 +360,18 @@ class SessionController extends Notifier<SessionState>
     if (state.tokens == null) {
       return;
     }
+    final Object token = Object();
+    _pendingEndToken = token;
     _pendingEndMessage = message;
     try {
       await reloadPermissions();
     } finally {
-      _pendingEndMessage = null;
+      // Con llamadas solapadas, cada una limpia sólo lo suyo (aunque el texto
+      // sea el mismo): la última en entrar es la dueña del campo.
+      if (identical(_pendingEndToken, token)) {
+        _pendingEndToken = null;
+        _pendingEndMessage = null;
+      }
     }
   }
 
@@ -398,6 +408,11 @@ class SessionController extends Notifier<SessionState>
     await _sweepArtworkDisk();
   }
 
+  /// Última `permissions_version` aplicada por [reloadPermissions] y la época
+  /// en que se aplicó; con otra época (otra sesión) no cuenta.
+  int _appliedPermissionsVersion = 0;
+  int _appliedPermissionsEpoch = -1;
+
   /// Vuelve a pedir `GET /me/bootstrap` y aplica rol y permisos nuevos al
   /// usuario en sesión, sin reiniciar (M24a-2 C3). Un fallo deja lo que había:
   /// si la sesión murió, el `401` ya la cerró por el interceptor.
@@ -419,6 +434,15 @@ class SessionController extends Notifier<SessionState>
       return;
     }
     final BootstrapResponse body = result.response;
+    // Dos relecturas solapadas responden en el orden en que llegan, no en el
+    // que salieron: una respuesta con versión menor es más vieja que la ya
+    // aplicada y la pisaría. La versión sólo vale dentro de su época.
+    if (_appliedPermissionsEpoch == epoch &&
+        body.permissionsVersion < _appliedPermissionsVersion) {
+      return;
+    }
+    _appliedPermissionsEpoch = epoch;
+    _appliedPermissionsVersion = body.permissionsVersion;
     state = state.copyWith(
       user: current.copyWith(
         role: body.user.role,
@@ -435,7 +459,8 @@ class SessionController extends Notifier<SessionState>
   /// `true` mientras el usuario está cerrando sesión él mismo: un
   /// `session.revoked` de ese cierre no debe pisar el texto ni repetirlo.
   bool get isSigningOut =>
-      _signOutInFlight != null || _revokeAllInFlight != null;
+      _signOutInFlight != null ||
+      (_revokeAllInFlight != null && _revokeAllInFlightEpoch == _sessionEpoch);
 
   /// Guarda [refreshToken] según "Remember this device" (§8.3): en el
   /// almacén seguro si [remember] es `true`, o solo en memoria si no.
@@ -1095,6 +1120,8 @@ class SessionController extends Notifier<SessionState>
       ..invalidate(ownAvatarBytesProvider)
       ..invalidate(otherUserAvatarBytesProvider)
       ..invalidate(adminUsersProvider)
+      ..invalidate(adminUserDetailProvider)
+      ..invalidate(adminAuditProvider)
       // Likes, álbumes guardados y artistas seguidos (M10): cada uno ya se
       // vacía por su cuenta al cambiar de usuario, pero sólo si el cambio pasa
       // por «no autenticado». Aquí la invariante no depende de eso (§2.5).
