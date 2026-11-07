@@ -1842,3 +1842,9 @@ Hallados en la revisión de M23b (`docs/quality/m23b-review-audit.md`) y dejados
    `users.password.change_failed`, sin valores.
 7. **Estilo:** `_BUMP_GENERATION_SQL =text(` sin espacio (`writer.py`), el orden del import de `SQLAlchemyError` en
    `cli.py` y la longitud de línea de un docstring de `startup.py`.
+8. **Un fallo al pedir las sesiones vacía la lista** (revisión de `07dbf863`, bajo y anterior a ese commit).
+   `refreshActiveSessions` sustituye `activeSessions` por una lista vacía ante `SessionListFailure`, así que la pantalla de
+   cuenta se queda sin ninguna sesión, ni siquiera la actual, y sin marca de error (ui-feedback, regla 3). Arreglo:
+   conservar la lista anterior y marcar el error.
+9. **El H4 de break-glass** (contador a 0) sólo se recorre con una base nueva. Lo cubren las pruebas unitarias del
+   escritor, no la integración.

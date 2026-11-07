@@ -181,5 +181,18 @@ clave van a `tmp_path`. `DISABLE TRIGGER` va en la misma transacción que `ENABL
 **Re-revisión de `828d31fb..0cabd1aa`: PASS.** Los tres quedan cerrados. Hallazgo nuevo, bajo: la sonda de `pg_locks` miraba
 todo el clúster. En `769854a0` ahora exige que el bloqueador sea el pid del break-glass (`pg_blocking_pids`). Re-revisión de `769854a0`: PASS.
 
-**Laguna que sigue:** el `flock` POSIX no se ha ejecutado nunca. Las pruebas corren en Windows (`msvcrt.locking`), y su
+### Rebuild y emulador (2026-11-07)
+Hay que retirar la nota sobre `flock`: el rebuild aplicó 0055-0057 a `melora`, rellenó el digest de las 2 cuentas, inicializó
+el diario y escribió el checkpoint. Es la **primera ejecución real del `flock` POSIX**, y funciona.
+
+En el emulador, con el oyente desechable `m24a-prueba`:
+- con una contraseña actual errónea sale «Wrong password.» y no cambia nada;
+- con la correcta, devuelve 204 y la otra sesión queda revocada con `password_changed`. La actual sigue viva y con
+  `reauth_at`. Se escriben la auditoría y la línea `credential_changed`. La contraseña antigua da 401 y la nueva, 200.
+
+**Defecto encontrado:** la lista de sesiones no se refrescaba en el sitio (ui-feedback, regla 2). Se arregló en
+`07dbf863`: la revisión dio PASS (hallazgo bajo anterior en mejoras §48.8) y la auditoría también. Comprobado de nuevo en
+el emulador: al guardar, la lista se queda sólo con la actual.
+
+**Laguna que sigue (superada, ver arriba):** el `flock` POSIX no se ha ejecutado nunca. Las pruebas corren en Windows (`msvcrt.locking`), y su
 primera vez real será el rebuild.
