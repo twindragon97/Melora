@@ -25,9 +25,19 @@ USERNAME_MAX_LENGTH = 64
 EMAIL_MAX_LENGTH = 254
 DISPLAY_NAME_MAX_LENGTH = 64
 
-# Cc (control), Cf (formato: ancho cero, marcas bidi), Zl y Zp (separadores de línea y párrafo): nada de
-# eso se ve, y dos nombres distintos acabarían iguales en pantalla.
-_FORBIDDEN_DISPLAY_NAME_CATEGORIES = frozenset({"Cc", "Cf", "Zl", "Zp"})
+# Cc (control), Cf (formato: ancho cero, marcas bidi, etiquetas U+E0020..E007F), Zl y Zp (separadores de línea y
+# párrafo): nada de eso se ve, y dos nombres distintos acabarían iguales en pantalla. Cs (sustituto suelto),
+# Co (uso privado) y Cn (sin asignar) tampoco son texto: un sustituto suelto ni siquiera se codifica en UTF-8
+# y la base lo rechazaría con un 500.
+_FORBIDDEN_DISPLAY_NAME_CATEGORIES = frozenset({"Cc", "Cf", "Cs", "Co", "Cn", "Zl", "Zp"})
+# Para el correo no hace falta prohibir Zl/Zp: sólo lo que no es texto.
+_FORBIDDEN_EMAIL_CATEGORIES = frozenset({"Cc", "Cf", "Cs", "Co", "Cn"})
+
+# U+200D (ZWJ) es Cf pero compone los emoji (👨‍👩‍👧, 🏳️‍🌈), y Spotify los admite en el nombre. Se permite sólo
+# dentro de una secuencia: tras un símbolo (So), un modificador de tono (Sk) o un selector de variación, y
+# antes de un símbolo. Así no vale como carácter invisible suelto (`"Ana‍"`).
+_ZERO_WIDTH_JOINER = "‍"
+_VARIATION_SELECTORS = frozenset({"︎", "️"})
 
 _USERNAME_PATTERN = re.compile(r"[A-Za-z0-9._-]{1,64}")
 
@@ -71,11 +81,22 @@ def validate_display_name(display_name: str) -> None:
         raise InvalidAccountFieldError(
             f"debe tener entre 1 y {DISPLAY_NAME_MAX_LENGTH} caracteres."
         )
-    if any(
-        unicodedata.category(character) in _FORBIDDEN_DISPLAY_NAME_CATEGORIES
-        for character in display_name
-    ):
+    for index, character in enumerate(display_name):
+        if unicodedata.category(character) not in _FORBIDDEN_DISPLAY_NAME_CATEGORIES:
+            continue
+        if character == _ZERO_WIDTH_JOINER and _is_joiner_inside_emoji_sequence(display_name, index):
+            continue
         raise InvalidAccountFieldError("no puede contener caracteres de control o invisibles.")
+
+
+def _is_joiner_inside_emoji_sequence(text: str, joiner_index: int) -> bool:
+    if joiner_index == 0 or joiner_index == len(text) - 1:
+        return False
+    previous = text[joiner_index - 1]
+    follows_symbol = (
+        unicodedata.category(previous) in {"So", "Sk"} or previous in _VARIATION_SELECTORS
+    )
+    return follows_symbol and unicodedata.category(text[joiner_index + 1]) == "So"
 
 
 def validate_email(email: str) -> None:
@@ -89,6 +110,8 @@ def validate_email(email: str) -> None:
     """
     if len(email) > EMAIL_MAX_LENGTH:
         raise InvalidAccountFieldError(f"supera los {EMAIL_MAX_LENGTH} caracteres.")
+    if any(unicodedata.category(character) in _FORBIDDEN_EMAIL_CATEGORIES for character in email):
+        raise InvalidAccountFieldError("no puede contener caracteres de control o invisibles.")
     if email.count("@") != 1:
         raise InvalidAccountFieldError("debe contener exactamente un `@`.")
     local_part, _, domain_part = email.partition("@")

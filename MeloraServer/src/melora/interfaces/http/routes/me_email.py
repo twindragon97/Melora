@@ -26,6 +26,7 @@ from melora.identity.email_change import (
     EmailChangeService,
     EmailInvalid,
     EmailTaken,
+    SessionRevoked,
 )
 from melora.identity.session_validation import AuthenticatedSession
 from melora.interfaces.http.authentication import require_session
@@ -125,6 +126,17 @@ def build_me_email_router(
                     request_id=request_id,
                 )
             )
+        if isinstance(result, SessionRevoked):
+            logger.warning("me.email: la sesión se revocó durante el cambio (request_id=%s)", request_id)
+            return _no_store(
+                problem_response(
+                    status_code=401,
+                    title="No autenticado",
+                    code="auth.session_revoked",
+                    detail="La sesión ha terminado.",
+                    request_id=request_id,
+                )
+            )
         if isinstance(result, EmailTaken):
             logger.info("me.email: correo ya en uso (request_id=%s)", request_id)
             return _no_store(
@@ -136,7 +148,7 @@ def build_me_email_router(
                     request_id=request_id,
                 )
             )
-        assert isinstance(result, EmailChanged)  # `EmailChangeResult` no tiene un quinto caso
+        assert isinstance(result, EmailChanged)  # `EmailChangeResult` no tiene un sexto caso
         logger.info("me.email: correo cambiado (request_id=%s)", request_id)
         return _no_store(Response(status_code=204))
 

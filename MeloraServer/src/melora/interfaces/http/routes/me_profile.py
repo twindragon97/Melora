@@ -23,6 +23,7 @@ from melora.interfaces.http.authentication import require_session
 from melora.interfaces.http.capability import requires_session_only
 from melora.interfaces.http.problem_json import problem_response
 from melora.interfaces.http.rate_limit import RETRY_AFTER_HEADER
+from melora.interfaces.http.refresh_session_rate_limit import RefreshSessionRateLimiter
 from melora.platform.errors import DatabaseUnavailableError
 
 logger = logging.getLogger(__name__)
@@ -44,7 +45,9 @@ def _no_store(response: Response) -> Response:
     return response
 
 
-def build_me_profile_router(service: ProfileChangeService) -> APIRouter:
+def build_me_profile_router(
+    service: ProfileChangeService, rate_limiter: RefreshSessionRateLimiter
+) -> APIRouter:
     router = APIRouter()
 
     @router.patch(ME_PROFILE_PATH, include_in_schema=False, **requires_session_only())
@@ -54,6 +57,21 @@ def build_me_profile_router(service: ProfileChangeService) -> APIRouter:
         session: AuthenticatedSession = Depends(require_session),
     ) -> Response:
         request_id = getattr(request.state, "request_id", None)
+
+        # Cada cambio escribe una fila de auditoría: sin tope, un cliente roto llenaría el diario.
+        allowed, retry_after_seconds = rate_limiter.hit(str(session.user_id))
+        if not allowed:
+            response = problem_response(
+                status_code=429,
+                title="Demasiadas peticiones",
+                code="rate_limited",
+                detail="Se ha superado el límite de cambios para esta cuenta.",
+                request_id=request_id,
+                retry_after_s=retry_after_seconds,
+            )
+            response.headers[RETRY_AFTER_HEADER] = str(retry_after_seconds)
+            return _no_store(response)
+
         try:
             result = await service.change_display_name(
                 user_id=session.user_id,

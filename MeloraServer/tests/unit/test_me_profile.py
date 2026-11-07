@@ -17,6 +17,7 @@ from melora.identity import profile_change as module
 from melora.identity.session_validation import AuthenticatedSession
 from melora.interfaces.http.authentication import require_session
 from melora.interfaces.http.error_handlers import install_error_handlers
+from melora.interfaces.http.refresh_session_rate_limit import RefreshSessionRateLimiter
 from melora.interfaces.http.routes.me_profile import ME_PROFILE_PATH, build_me_profile_router
 
 _USER_ID = uuid.uuid4()
@@ -91,9 +92,11 @@ class _Harness:
         monkeypatch.setattr(module, "load_audit_actor", fake_actor)
         self.service = module.ProfileChangeService(engine=self.engine)  # type: ignore[arg-type]
 
-    def client(self, *, authenticated: bool = True) -> httpx.AsyncClient:
+    def client(self, *, authenticated: bool = True, limit: int = 100) -> httpx.AsyncClient:
         app = FastAPI()
-        app.include_router(build_me_profile_router(self.service))
+        app.include_router(
+            build_me_profile_router(self.service, RefreshSessionRateLimiter(limit_per_minute=limit))
+        )
         if authenticated:
             app.dependency_overrides[require_session] = lambda: _SESSION
         install_error_handlers(app)
@@ -164,6 +167,68 @@ async def test_invalid_display_name_is_400_and_never_touches_the_database(
     assert harness.engine.calls == []
     assert harness.recorded == []
     assert not bad.strip() or bad not in response.text
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        "",
+        "͸",
+        "Ana‍",
+        "‍Ana",
+        "a‍b",
+        "\U0001F468‍‍\U0001F469",
+        "\U000e0067",
+    ],
+)
+async def test_surrogates_private_use_and_stray_joiners_are_400_not_500(
+    harness: _Harness, bad: str
+) -> None:
+    async with harness.client() as http:
+        response = await http.patch(ME_PROFILE_PATH, json={"display_name": bad})
+    assert response.status_code == 400
+    assert response.json()["code"] == "users.display_name_invalid"
+    assert harness.engine.calls == []
+
+
+@pytest.mark.parametrize("escaped", [r"\ud800", r"ab\udc00"])
+async def test_lone_surrogate_in_the_json_body_is_400_not_500(harness: _Harness, escaped: str) -> None:
+    # Un cliente httpx no puede codificar un sustituto suelto: se manda el JSON ya escapado, como un cliente hostil.
+    raw = ('{"display_name": "' + escaped + '"}').encode("ascii")
+    async with harness.client() as http:
+        response = await http.patch(
+            ME_PROFILE_PATH, content=raw, headers={"content-type": "application/json"}
+        )
+    assert response.status_code == 400
+    assert response.json()["code"] == "users.display_name_invalid"
+    assert harness.engine.calls == []
+
+
+@pytest.mark.parametrize(
+    "emoji_name",
+    [
+        "\U0001F468‍\U0001F469‍\U0001F467",  # familia
+        "\U0001F3F3️‍\U0001F308",  # bandera arcoíris
+        "\U0001F9D1\U0001F3FD‍\U0001F91D‍\U0001F9D1",  # con tono de piel
+        "Ana ❤️",
+    ],
+)
+async def test_composed_emoji_names_are_accepted(harness: _Harness, emoji_name: str) -> None:
+    async with harness.client() as http:
+        response = await http.patch(ME_PROFILE_PATH, json={"display_name": emoji_name})
+    assert response.status_code == 204
+    update = harness.update()
+    assert update is not None and update["display_name"] == emoji_name
+
+
+async def test_profile_rate_limit_per_account_returns_429(harness: _Harness) -> None:
+    async with harness.client(limit=2) as http:
+        codes = [
+            (await http.patch(ME_PROFILE_PATH, json={"display_name": f"Nombre {n}"})).status_code
+            for n in range(3)
+        ]
+    assert codes == [204, 204, 429]
+    assert len(harness.recorded) == 2
 
 
 async def test_exactly_64_characters_is_accepted(harness: _Harness) -> None:

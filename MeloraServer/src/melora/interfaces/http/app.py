@@ -293,6 +293,8 @@ _PASSWORD_CHANGE_PER_USER_RATE_LIMIT_PER_MINUTE = 5
 # M24a-1b S1: cambiar el email también verifica la actual con Argon2id: mismo tope que la contraseña.
 _EMAIL_CHANGE_RATE_LIMIT = RateLimitRule(method="PATCH", path=ME_EMAIL_PATH, limit_per_minute=5)
 _EMAIL_CHANGE_PER_USER_RATE_LIMIT_PER_MINUTE = 5
+# M24a-1b S2: cambiar el nombre no hace Argon2 pero audita cada cambio: 10/min por cuenta (como el avatar).
+_PROFILE_CHANGE_PER_USER_RATE_LIMIT_PER_MINUTE = 10
 # M24a-1b S4: subir un avatar decodifica una imagen (CPU, `image_cpu`): 10/min por IP basta de sobra para una
 # persona eligiendo foto y frena a quien la use para quemar CPU.
 _AVATAR_UPLOAD_RATE_LIMIT = RateLimitRule(method="PUT", path=ME_AVATAR_PATH, limit_per_minute=10)
@@ -846,8 +848,13 @@ def create_app(
             RefreshSessionRateLimiter(limit_per_minute=_EMAIL_CHANGE_PER_USER_RATE_LIMIT_PER_MINUTE),
         )
     )
-    # M24a-1b S2. Sin límite propio: no verifica contraseña ni hace Argon2 (spec §2.3).
-    app.include_router(build_me_profile_router(ProfileChangeService(engine=app_engine)))
+    # M24a-1b S2. Sin Argon2, pero cada cambio escribe una fila de auditoría: 10/min por cuenta.
+    app.include_router(
+        build_me_profile_router(
+            ProfileChangeService(engine=app_engine),
+            RefreshSessionRateLimiter(limit_per_minute=_PROFILE_CHANGE_PER_USER_RATE_LIMIT_PER_MINUTE),
+        )
+    )
     # M21 S5. El cliente de Last.fm es síncrono (se llama con `to_thread`) y sin conexiones hasta la
     # primera llamada, así que no hay nada que cerrar si la instancia no tiene credenciales.
     lastfm_http_client = build_lastfm_http_client()

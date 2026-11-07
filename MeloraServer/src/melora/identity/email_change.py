@@ -79,11 +79,35 @@ class CurrentPasswordRejected:
     """No dice si falló la contraseña, la cuenta o la sesión."""
 
 
-EmailChangeResult = Union[EmailChanged, EmailInvalid, EmailTaken, CurrentPasswordRejected]
+@dataclass(frozen=True, slots=True)
+class SessionRevoked:
+    """La sesión se revocó durante el cambio: no es una contraseña errónea (la ruta responde 401)."""
+
+
+EmailChangeResult = Union[EmailChanged, EmailInvalid, EmailTaken, CurrentPasswordRejected, SessionRevoked]
+
+_UNIQUE_VIOLATION_SQLSTATE = "23505"
 
 
 class _SessionGone(Exception):
     """La sesión que pide el cambio ya no está viva; sólo existe para deshacer la transacción."""
+
+
+def _is_email_unique_violation(exc: IntegrityError) -> bool:
+    """SQLSTATE `23505` y `constraint_name` del error de asyncpg, no el texto del mensaje.
+
+    SQLAlchemy envuelve el error de asyncpg en un adaptador (`exc.orig`) que expone `sqlstate`; el original,
+    con `constraint_name`, está en `exc.orig.__cause__`. El texto sólo se mira si ninguno de los dos
+    trae el nombre de la restricción.
+    """
+    candidates = (exc.orig, getattr(exc.orig, "__cause__", None))
+    sqlstate = next((s for c in candidates if (s := getattr(c, "sqlstate", None))), None)
+    constraint_name = next(
+        (n for c in candidates if (n := getattr(c, "constraint_name", None))), None
+    )
+    if constraint_name is not None:
+        return sqlstate in (None, _UNIQUE_VIOLATION_SQLSTATE) and constraint_name == _EMAIL_UNIQUE_INDEX
+    return _EMAIL_UNIQUE_INDEX in str(exc.orig)
 
 
 def normalize_email(raw: str | None) -> str | None:
@@ -129,9 +153,9 @@ class EmailChangeService:
                 new_email=new_email,
             )
         except _SessionGone:
-            return CurrentPasswordRejected()
+            return SessionRevoked()
         except IntegrityError as exc:
-            if _EMAIL_UNIQUE_INDEX in str(exc.orig):
+            if _is_email_unique_violation(exc):
                 return EmailTaken()
             raise DatabaseUnavailableError(
                 "No se pudo cambiar el correo: la base de datos no respondió."

@@ -212,12 +212,80 @@ async def test_password_changed_between_verification_and_lock_is_rejected(harnes
     assert harness.recorded == []
 
 
-async def test_session_revoked_meanwhile_is_403_and_leaves_no_audit(harness: _Harness) -> None:
+async def test_session_revoked_meanwhile_is_401_and_leaves_no_audit(harness: _Harness) -> None:
     harness.engine.stamped_rows = 0
     async with harness.client() as http:
         response = await http.patch(ME_EMAIL_PATH, json=_body())
-    assert response.status_code == 403
+    assert response.status_code == 401
+    assert response.json()["code"] == "auth.session_revoked"
     assert harness.recorded == []
+
+
+class _AsyncpgUniqueViolation(Exception):
+    """Como `asyncpg.UniqueViolationError`: SQLSTATE y restricción en atributos, mensaje sin el índice."""
+
+    sqlstate = "23505"
+    constraint_name = "ux_app_user_email"
+
+
+class _SqlalchemyAdapter(Exception):
+    """Como `AsyncAdapt_asyncpg_dbapi.IntegrityError`: el error de asyncpg va en `__cause__`."""
+
+
+def _wrapped_unique_violation() -> _SqlalchemyAdapter:
+    adapter = _SqlalchemyAdapter("duplicate key value")  # sin el nombre del índice
+    adapter.__cause__ = _AsyncpgUniqueViolation("duplicate key value")
+    return adapter
+
+
+@pytest.mark.parametrize(
+    "orig", [_AsyncpgUniqueViolation("no name here"), _wrapped_unique_violation()]
+)
+async def test_unique_violation_is_detected_by_sqlstate_and_constraint_not_by_text(
+    harness: _Harness, orig: Exception
+) -> None:
+    harness.engine.fail_with = IntegrityError("UPDATE app_user", {"email": _NEW_EMAIL}, orig)
+    async with harness.client() as http:
+        response = await http.patch(ME_EMAIL_PATH, json=_body())
+    assert response.status_code == 409
+    assert response.json()["code"] == "users.email_taken"
+
+
+async def test_unique_violation_on_another_constraint_is_503(harness: _Harness) -> None:
+    other = _AsyncpgUniqueViolation("duplicate key value violates unique constraint \"ux_app_user_email\"")
+    other.constraint_name = "ux_app_user_username"
+    harness.engine.fail_with = IntegrityError("UPDATE app_user", {"email": _NEW_EMAIL}, other)
+    async with harness.client() as http:
+        response = await http.patch(ME_EMAIL_PATH, json=_body())
+    assert response.status_code == 503
+
+
+@pytest.mark.parametrize(
+    "escaped_email", [r"a\ud800@b.co", r"a@b\ud800.co"]
+)
+async def test_lone_surrogate_in_the_email_json_is_400_not_500(
+    harness: _Harness, escaped_email: str
+) -> None:
+    # httpx no codifica un sustituto suelto: JSON ya escapado, como un cliente hostil.
+    raw = ('{"current_password": "old-password", "email": "' + escaped_email + '"}').encode("ascii")
+    async with harness.client() as http:
+        response = await http.patch(
+            ME_EMAIL_PATH, content=raw, headers={"content-type": "application/json"}
+        )
+    assert response.status_code == 400
+    assert response.json()["code"] == "users.email_invalid"
+    assert harness.engine.calls == []
+
+
+@pytest.mark.parametrize("bad", ["a​@b.co", "a‮@b.co", "a\x00@b.co"])
+async def test_email_with_surrogate_or_invisible_characters_is_400_not_500(
+    harness: _Harness, bad: str
+) -> None:
+    async with harness.client() as http:
+        response = await http.patch(ME_EMAIL_PATH, json=_body(email=bad))
+    assert response.status_code == 400
+    assert response.json()["code"] == "users.email_invalid"
+    assert harness.engine.calls == []
 
 
 async def test_unique_violation_on_the_email_index_is_409(
