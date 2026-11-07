@@ -248,6 +248,8 @@ async def test_el_bootstrap_no_devuelve_nada_que_huela_a_credencial(
         "email",
         "role",
         "created_at",
+        # M24a-1b: versión de la foto, para invalidar la caché del cliente.
+        "avatar_version",
     }
 
 
