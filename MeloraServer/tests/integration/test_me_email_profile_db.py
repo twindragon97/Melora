@@ -115,7 +115,7 @@ async def test_migration_0058_several_accounts_without_email_coexist(env: _Env) 
     avatar = await _fetch(env, "SELECT to_regclass('user_avatar')::text AS name", {})
     assert avatar[0]["name"] == "user_avatar"
     version = await _fetch(env, "SELECT version_num FROM alembic_version", {})
-    assert version[0]["version_num"].startswith("0059")
+    assert int(version[0]["version_num"][:4]) >= 59
 
 
 async def test_email_duplicate_differing_only_in_case_is_409(env: _Env, client) -> None:

@@ -157,6 +157,12 @@ def _comparable_problem(response: httpx.Response) -> dict[str, Any]:
     return body
 
 
+def _comparable_headers(response: httpx.Response) -> dict[str, str]:
+    """Las cabeceras sin las propias de cada peticion (id, fecha) ni las que dependen del cuerpo."""
+    per_request = {"date", "content-length", "x-request-id", "traceparent"}
+    return {k: v for k, v in response.headers.items() if k not in per_request and "request" not in k}
+
+
 async def test_put_jpeg_end_to_end_row_file_get_bootstrap_and_audit(ctx: _Ctx, client) -> None:
     me = await _account(ctx.env, "listener")
 
@@ -297,7 +303,7 @@ async def test_user_avatar_route_hides_existence_behind_identical_404(ctx: _Ctx,
     for response in (forbidden, no_avatar, random_id):
         assert response.status_code == 404
         assert _comparable_problem(response) == _comparable_problem(real_404)
-        assert response.headers["cache-control"] == real_404.headers["cache-control"]
+        assert _comparable_headers(response) == _comparable_headers(real_404)
         assert response.content != jpeg
 
     allowed = await client.get(f"/api/v1/users/{other_with_avatar.user_id}/avatar", headers=owner.headers)
@@ -408,11 +414,15 @@ async def test_raw_delete_of_app_user_cascades_the_avatar_row(ctx: _Ctx) -> None
 async def test_eleventh_put_in_a_minute_for_one_account_is_429_before_the_body_is_read(ctx: _Ctx) -> None:
     me = await _account(ctx.env, "listener")
     tiny_invalid = b"not an image"
+    # La undecima lleva una imagen valida: de leerse el cuerpo antes de limitar daria 200, no 429.
+    # (Un cuerpo de 2 MiB + 1 no sirve: el middleware global lo corta con 413 antes de llegar a la ruta.)
+    valid_image = _jpeg_with_exif()
 
     # Una IP distinta por peticion: el limitador por IP (10/min) no interviene; solo el de la cuenta.
     statuses = []
     for index in range(11):
-        response = await _put(ctx.client_from(f"127.0.1.{index + 1}"), me, tiny_invalid)
+        body = valid_image if index == 10 else tiny_invalid
+        response = await _put(ctx.client_from(f"127.0.1.{index + 1}"), me, body)
         statuses.append(response.status_code)
 
     assert statuses[:10] == [415] * 10, statuses  # llegaron a leer el cuerpo
