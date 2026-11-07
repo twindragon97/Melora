@@ -42,6 +42,7 @@ import '../../state/session_controller.dart';
 import '../../state/toast_controller.dart';
 import '../../ui/melora_sheet.dart';
 import '../../ui/strings/app_strings.dart';
+import '../../ui/user_avatar.dart';
 import '../common/page_layout.dart';
 import '../common/unsent_listens_warning.dart';
 import 'sub_page.dart';
@@ -277,19 +278,7 @@ class _ProfileHeader extends StatelessWidget {
     final String name = value?.displayName ?? '';
     return Row(
       children: <Widget>[
-        Container(
-          width: 68,
-          height: 68,
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            gradient: AppGradients.avatarProfile,
-          ),
-          child: Text(
-            name.isEmpty ? '' : name[0].toUpperCase(),
-            style: AppTypography.coverInitials.copyWith(fontSize: 25),
-          ),
-        ),
+        CurrentUserAvatar(name: name, size: 68),
         const SizedBox(width: 15),
         Expanded(
           child: Column(

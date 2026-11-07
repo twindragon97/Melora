@@ -1444,6 +1444,38 @@ class SessionController extends Notifier<SessionState>
       // Si el servidor no la manda -- uno anterior a este campo -- se deja
       // la que hubiera, que es preferible a inventar una fecha.
       memberSince: body.user.createdAt,
+      avatarVersion: body.user.avatarVersion,
+      // `mock_users.joel` no tiene foto, pero el servidor manda `null` cuando
+      // no hay: no se hereda la del mock.
+      clearAvatarVersion: body.user.avatarVersion == null,
+    );
+  }
+
+  /// Tras `PATCH /me/profile` con `204`: el nombre nuevo se ve en el sitio. Un
+  /// restablecimiento (`null`) vuelve al nombre de usuario, como hace el
+  /// servidor.
+  void setDisplayName(String? displayName) {
+    final User? user = state.user;
+    if (user == null) {
+      return;
+    }
+    state = state.copyWith(
+      user: user.copyWith(displayName: displayName ?? user.username),
+    );
+  }
+
+  /// Tras `PUT`/`DELETE /me/avatar`: la versión que devolvió el servidor, o
+  /// `null` si ya no hay foto.
+  void setAvatarVersion(String? version) {
+    final User? user = state.user;
+    if (user == null) {
+      return;
+    }
+    state = state.copyWith(
+      user: user.copyWith(
+        avatarVersion: version,
+        clearAvatarVersion: version == null,
+      ),
     );
   }
 

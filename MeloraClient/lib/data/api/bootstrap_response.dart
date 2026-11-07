@@ -22,6 +22,7 @@ class BootstrapUserResponse {
     required this.email,
     required this.role,
     required this.createdAt,
+    this.avatarVersion,
   });
 
   factory BootstrapUserResponse.fromJson(Map<String, dynamic> json) {
@@ -37,8 +38,16 @@ class BootstrapUserResponse {
       // quien decide qué se enseña es `permissions`, no esto.
       role: Role.fromWire(_stringOr(json['role'], '')) ?? Role.listener,
       createdAt: DateTime.tryParse(_stringOr(json['created_at'], '')),
+      // Tolerante: `null`, ausente o de otro tipo es «sin foto».
+      avatarVersion: switch (json['avatar_version']) {
+        final String version when version.isNotEmpty => version,
+        _ => null,
+      },
     );
   }
+
+  /// Versión de la foto de perfil; `null` si no hay.
+  final String? avatarVersion;
 
   final String id;
   final String username;

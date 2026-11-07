@@ -123,6 +123,7 @@ class User {
     required this.avatarArtworkId,
     required this.memberSince,
     required this.trackCount,
+    this.avatarVersion,
   });
 
   final String id;
@@ -137,6 +138,10 @@ class User {
   /// Contador **del usuario**, nunca el de la instancia (`D-03`).
   final int trackCount;
 
+  /// Versión de la foto de perfil del servidor; `null` si no hay foto. Sirve
+  /// para invalidar la imagen cacheada cuando cambia.
+  final String? avatarVersion;
+
   User copyWith({
     String? id,
     String? username,
@@ -147,6 +152,8 @@ class User {
     String? avatarArtworkId,
     DateTime? memberSince,
     int? trackCount,
+    String? avatarVersion,
+    bool clearAvatarVersion = false,
   }) {
     return User(
       id: id ?? this.id,
@@ -158,6 +165,9 @@ class User {
       avatarArtworkId: avatarArtworkId ?? this.avatarArtworkId,
       memberSince: memberSince ?? this.memberSince,
       trackCount: trackCount ?? this.trackCount,
+      avatarVersion: clearAvatarVersion
+          ? null
+          : (avatarVersion ?? this.avatarVersion),
     );
   }
 
@@ -175,7 +185,8 @@ class User {
         _setEquals(other.permissions, permissions) &&
         other.avatarArtworkId == avatarArtworkId &&
         other.memberSince == memberSince &&
-        other.trackCount == trackCount;
+        other.trackCount == trackCount &&
+        other.avatarVersion == avatarVersion;
   }
 
   @override
@@ -189,6 +200,7 @@ class User {
     avatarArtworkId,
     memberSince,
     trackCount,
+    avatarVersion,
   );
 
   @override

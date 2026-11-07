@@ -43,6 +43,7 @@ import '../onboarding/onboarding_widgets.dart';
 import '../profile/sub_page.dart';
 import 'change_email.dart';
 import 'change_password.dart';
+import 'edit_profile.dart';
 
 class SettingsScreen extends ConsumerWidget {
   const SettingsScreen({super.key});
@@ -396,7 +397,11 @@ class _AccountViewState extends ConsumerState<_AccountView> {
     return SubPage(
       title: AppStrings.profileAccount,
       children: <Widget>[
-        _AccountHero(user: state.user, isDesktop: isDesktop),
+        _AccountHero(
+          user: state.user,
+          isDesktop: isDesktop,
+          onEdit: () => showEditProfile(context),
+        ),
         if (isDesktop) ...<Widget>[
           SettingsGroup(
             shell: shell,
@@ -586,10 +591,15 @@ class _AccountViewState extends ConsumerState<_AccountView> {
 
 /// Cabecera de «Your account» (M09, D09): avatar, nombre, rol y «Edit».
 class _AccountHero extends StatelessWidget {
-  const _AccountHero({required this.user, required this.isDesktop});
+  const _AccountHero({
+    required this.user,
+    required this.isDesktop,
+    required this.onEdit,
+  });
 
   final User? user;
   final bool isDesktop;
+  final VoidCallback onEdit;
 
   @override
   Widget build(BuildContext context) {
@@ -605,7 +615,7 @@ class _AccountHero extends StatelessWidget {
       ),
       child: Row(
         children: <Widget>[
-          UserAvatar(name: name, size: isDesktop ? 62 : 56),
+          CurrentUserAvatar(name: name, size: isDesktop ? 62 : 56),
           const SizedBox(width: 15),
           Expanded(
             child: Column(
@@ -628,22 +638,25 @@ class _AccountHero extends StatelessWidget {
               ],
             ),
           ),
-          // C3 conectará la edición de perfil; hasta entonces es solo la forma.
-          Container(
-            height: 36,
-            padding: const EdgeInsets.symmetric(horizontal: 13),
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: AppColors.ghostFill,
-              borderRadius: BorderRadius.circular(99),
-            ),
-            child: Text(
-              isDesktop
-                  ? AppStrings.profileEditProfile
-                  : AppStrings.accountEditPill,
-              style: AppTypography.buttonSmall.copyWith(
-                fontSize: 11.5,
-                color: AppColors.textSecondary,
+          GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: onEdit,
+            child: Container(
+              height: 36,
+              padding: const EdgeInsets.symmetric(horizontal: 13),
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: AppColors.ghostFill,
+                borderRadius: BorderRadius.circular(99),
+              ),
+              child: Text(
+                isDesktop
+                    ? AppStrings.profileEditProfile
+                    : AppStrings.accountEditPill,
+                style: AppTypography.buttonSmall.copyWith(
+                  fontSize: 11.5,
+                  color: AppColors.textSecondary,
+                ),
               ),
             ),
           ),

@@ -1,22 +1,30 @@
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../app/theme/app_gradients.dart';
 import '../app/theme/app_typography.dart';
+import '../data/api/profile_repository.dart';
+import '../state/session_controller.dart';
 
-/// Avatar circular del usuario: la inicial sobre el degradado del perfil.
-///
-/// Costura para la foto: el servidor aún no tiene avatar. Cuando exista, este
-/// es el único sitio que debe aceptar la imagen y pintarla en lugar de la
-/// inicial.
+/// Avatar circular del usuario: la foto si hay [imageBytes], y si no (o si no
+/// se puede decodificar) la inicial sobre el degradado del perfil.
 class UserAvatar extends StatelessWidget {
-  const UserAvatar({required this.name, this.size = 62, super.key});
+  const UserAvatar({
+    required this.name,
+    this.size = 62,
+    this.imageBytes,
+    super.key,
+  });
 
   final String name;
   final double size;
+  final Uint8List? imageBytes;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
+    final Widget initial = Container(
       width: size,
       height: size,
       alignment: Alignment.center,
@@ -29,5 +37,54 @@ class UserAvatar extends StatelessWidget {
         style: AppTypography.coverInitials.copyWith(fontSize: size * 0.37),
       ),
     );
+    final Uint8List? bytes = imageBytes;
+    if (bytes == null) {
+      return initial;
+    }
+    return ClipOval(
+      child: Image.memory(
+        bytes,
+        width: size,
+        height: size,
+        fit: BoxFit.cover,
+        gaplessPlayback: true,
+        excludeFromSemantics: true,
+        errorBuilder: (_, _, _) => initial,
+      ),
+    );
+  }
+}
+
+/// Foto privada del usuario con sesión: `GET /me/avatar` con la autenticación
+/// de la sesión, una vez por versión (la versión es la clave de caché).
+final ownAvatarBytesProvider = FutureProvider.family<Uint8List?, String>((
+  Ref ref,
+  String version,
+) async {
+  final String? baseUrl = ref.read(sessionControllerProvider).server?.url;
+  if (baseUrl == null) {
+    return null;
+  }
+  return ref.read(profileRepositoryProvider).fetchAvatar(baseUrl: baseUrl);
+});
+
+/// [UserAvatar] del usuario de la sesión, con su foto si tiene.
+class CurrentUserAvatar extends ConsumerWidget {
+  const CurrentUserAvatar({required this.name, this.size = 62, super.key});
+
+  final String name;
+  final double size;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final String? version = ref.watch(
+      sessionControllerProvider.select(
+        (SessionState s) => s.user?.avatarVersion,
+      ),
+    );
+    final Uint8List? bytes = version == null
+        ? null
+        : ref.watch(ownAvatarBytesProvider(version)).value;
+    return UserAvatar(name: name, size: size, imageBytes: bytes);
   }
 }

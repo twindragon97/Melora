@@ -1126,6 +1126,33 @@ abstract final class AppStrings {
       'Email not changed. The server is busy; try again in a moment.';
   static const String changeEmailFailed =
       'Email not changed. Check your connection and try again.';
+  static const String editProfileTitle = 'Edit profile';
+  static const String editProfileChangePhoto = 'Change photo';
+  static const String editProfileRemovePhoto = 'Remove photo';
+  static const String editProfileUploading = 'Uploading photo…';
+  static const String editProfileRemoving = 'Removing photo…';
+  static const String editProfileName = 'Display name';
+  static const String editProfileNameHint =
+      'Leave empty to use your username.';
+  static const String editProfileSave = 'Save';
+  static const String editProfileSaving = 'Saving…';
+  static const String editProfileDone = 'Profile updated';
+  static const String editProfilePhotoUpdated = 'Photo updated';
+  static const String editProfilePhotoRemoved = 'Photo removed';
+  static const String editProfileNameInvalid =
+      'Use 1 to 64 characters, without control or invisible characters.';
+  static const String editProfilePhotoTooLarge =
+      'That photo is too large. Choose one under 2 MB.';
+  static const String editProfilePhotoUnsupported =
+      'Only PNG and JPEG photos are supported.';
+  static const String editProfilePhotoTooManyPixels =
+      'That photo has too many pixels. Choose a smaller image.';
+  static const String editProfileRateLimited =
+      'Too many attempts. Wait a moment and try again.';
+  static const String editProfileUnavailable =
+      'Not saved. The server is busy; try again in a moment.';
+  static const String editProfileFailed =
+      'Not saved. Check your connection and try again.';
   static const String accountSessions = 'Active sessions';
   static const String accountCurrent = 'Current';
   static const String accountSignOutAll = 'Sign out everywhere';
