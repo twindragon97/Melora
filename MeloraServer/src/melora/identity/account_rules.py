@@ -19,9 +19,15 @@ de la instancia.
 from __future__ import annotations
 
 import re
+import unicodedata
 
 USERNAME_MAX_LENGTH = 64
 EMAIL_MAX_LENGTH = 254
+DISPLAY_NAME_MAX_LENGTH = 64
+
+# Cc (control), Cf (formato: ancho cero, marcas bidi), Zl y Zp (separadores de línea y párrafo): nada de
+# eso se ve, y dos nombres distintos acabarían iguales en pantalla.
+_FORBIDDEN_DISPLAY_NAME_CATEGORIES = frozenset({"Cc", "Cf", "Zl", "Zp"})
 
 _USERNAME_PATTERN = re.compile(r"[A-Za-z0-9._-]{1,64}")
 
@@ -57,6 +63,19 @@ def validate_username(username: str) -> None:
         )
     if username.isdigit():
         raise InvalidAccountFieldError("no puede ser solo dígitos.")
+
+
+def validate_display_name(display_name: str) -> None:
+    """Nombre para mostrar, ya recortado por quien llama (como `validate_username`, no recorta)."""
+    if not (1 <= len(display_name) <= DISPLAY_NAME_MAX_LENGTH):
+        raise InvalidAccountFieldError(
+            f"debe tener entre 1 y {DISPLAY_NAME_MAX_LENGTH} caracteres."
+        )
+    if any(
+        unicodedata.category(character) in _FORBIDDEN_DISPLAY_NAME_CATEGORIES
+        for character in display_name
+    ):
+        raise InvalidAccountFieldError("no puede contener caracteres de control o invisibles.")
 
 
 def validate_email(email: str) -> None:

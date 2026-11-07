@@ -79,6 +79,8 @@ from melora.interfaces.http.routes.admin_settings import build_admin_settings_ro
 from melora.interfaces.http.routes.admin_status import build_admin_status_router
 from melora.identity.password_change import PasswordChangeService
 from melora.identity.email_change import EmailChangeService
+from melora.identity.profile_change import ProfileChangeService
+from melora.interfaces.http.routes.me_profile import build_me_profile_router
 from melora.interfaces.http.routes.me_email import ME_EMAIL_PATH, build_me_email_router
 from melora.interfaces.http.routes.me_password import ME_PASSWORD_PATH, build_me_password_router
 from melora.interfaces.http.routes.reauth import build_reauth_router
@@ -817,6 +819,8 @@ def create_app(
             RefreshSessionRateLimiter(limit_per_minute=_EMAIL_CHANGE_PER_USER_RATE_LIMIT_PER_MINUTE),
         )
     )
+    # M24a-1b S2. Sin límite propio: no verifica contraseña ni hace Argon2 (spec §2.3).
+    app.include_router(build_me_profile_router(ProfileChangeService(engine=app_engine)))
     # M21 S5. El cliente de Last.fm es síncrono (se llama con `to_thread`) y sin conexiones hasta la
     # primera llamada, así que no hay nada que cerrar si la instancia no tiene credenciales.
     lastfm_http_client = build_lastfm_http_client()
