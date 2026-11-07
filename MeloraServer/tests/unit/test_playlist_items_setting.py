@@ -56,6 +56,22 @@ def test_ajuste_de_escrituras_de_biblioteca_defecto_y_rango(monkeypatch: pytest.
         load_library_write_rate_limit_per_minute()
 
 
+def test_tope_de_fallos_por_invitacion_defecto_y_rango(monkeypatch: pytest.MonkeyPatch) -> None:
+    from melora.platform.config import (
+        INVITATION_MAX_FAILED_ATTEMPTS_ENV,
+        load_invitation_max_failed_attempts,
+    )
+
+    monkeypatch.delenv(INVITATION_MAX_FAILED_ATTEMPTS_ENV, raising=False)
+    assert load_invitation_max_failed_attempts() == 10
+    monkeypatch.setenv(INVITATION_MAX_FAILED_ATTEMPTS_ENV, "3")
+    assert load_invitation_max_failed_attempts() == 3
+    for invalid in ("0", "-2", "1.5", "abc"):
+        monkeypatch.setenv(INVITATION_MAX_FAILED_ATTEMPTS_ENV, invalid)
+        with pytest.raises(ConfigurationError):
+            load_invitation_max_failed_attempts()
+
+
 def test_track_rows_lookup_rate_limit_defecto_y_limites(monkeypatch: pytest.MonkeyPatch) -> None:
     from melora.platform.config import (
         TRACK_ROWS_LOOKUP_RATE_LIMIT_PER_MINUTE_ENV,

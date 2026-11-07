@@ -10,7 +10,13 @@ from uuid import uuid4
 import pytest
 from sqlalchemy.exc import IntegrityError, OperationalError
 
-from melora.audit.entry import AuditAction, AuditResourceType
+from melora.audit.entry import (
+    ActorKind,
+    AuditAction,
+    AuditResourceType,
+    ChangeSummary,
+    InvitationRevokeCause,
+)
 from melora.identity import invitation_register
 from melora.identity.invitation_register import (
     InvitationInvalid,
@@ -57,6 +63,10 @@ class _Engine:
         self.insert_params: dict | None = None
         self.redeem_params: dict | None = None
         self.fail_connect: Exception | None = None
+        self.outcomes: list[str] = []
+        self.failed_attempts = 0
+        self.fail_count_statement = False
+        self.revoke_params: dict | None = None
 
     @asynccontextmanager
     async def connect(self):
@@ -71,6 +81,7 @@ class _Engine:
 
             async def __aexit__(self, exc_type, exc, tb) -> None:
                 engine.outcome = "rollback" if exc_type else "commit"
+                engine.outcomes.append(engine.outcome)
 
         class _Connection:
             def begin(self) -> _Begin:
@@ -90,6 +101,16 @@ class _Engine:
                         raise IntegrityError("INSERT", {}, Exception("ux_app_user_username"))
                     engine.insert_params = params
                     return _Result(None)
+                if sql.startswith("UPDATE invitation SET failed_attempts"):
+                    if engine.fail_count_statement:
+                        raise OperationalError("UPDATE", {"code_hash": "x"}, Exception("caida"))
+                    engine.failed_attempts += 1
+                    return _Result(
+                        {"failed_attempts": engine.failed_attempts, "offered_role": "listener"}
+                    )
+                if sql.startswith("UPDATE invitation SET revoked_at"):
+                    engine.revoke_params = params
+                    return _Result({"id": params["invitation_id"]} if params else None)
                 if sql.startswith("UPDATE invitation"):
                     engine.redeem_params = params
                     return _Result({"offered_role": "listener"} if engine.redeem_rows else None)
@@ -148,6 +169,7 @@ def _service(
     journal_failure: Exception | None = None,
     hasher: _Hasher | None = None,
     limiter: RefreshSessionRateLimiter | None = None,
+    max_failed_attempts: int = 10,
 ) -> tuple[InvitationRegisterService, _Hasher, list]:
     hasher = hasher or _Hasher()
     # Cupo holgado por defecto: las pruebas que no hablan del cupo no lo tocan.
@@ -166,6 +188,7 @@ def _service(
         hasher=hasher,  # type: ignore[arg-type]
         instance_name="Casa",
         unredeemable_hit=limiter.hit,
+        max_failed_attempts=max_failed_attempts,
         clock=lambda: NOW,
     )
     return service, hasher, preflights
@@ -332,7 +355,7 @@ async def test_nombre_repetido_no_consume_la_invitacion(audit_entries: list) -> 
     service, _, _ = _service(engine)
     assert await _register(service) == UsernameTaken()
     assert engine.redeem_params is None
-    assert engine.outcome == "rollback"
+    assert engine.outcomes[0] == "rollback"  # la segunda es la del contador de fallos
     assert audit_entries == []
 
 
@@ -480,6 +503,88 @@ async def test_el_diario_caido_va_antes_del_cupo(audit_entries: list) -> None:
     for _ in range(3):
         assert await _register(service) == JournalUnavailableForRegister()
     assert limiter.hit("10.0.0.1")[0] is True  # el cupo sigue intacto
+
+
+# --- tope de fallos por código (N2, S6b) ---------------------------------------------------------------------
+
+
+async def test_politica_rechazada_incrementa_en_transaccion_propia(audit_entries: list) -> None:
+    engine = _Engine(_invitation())
+    service, _, _ = _service(engine)
+    assert isinstance(await _register(service, password="corta"), PasswordPolicyRejected)
+    assert engine.failed_attempts == 1
+    assert engine.outcomes == ["commit"]
+    assert audit_entries == []
+
+
+async def test_nombre_repetido_incrementa_despues_del_rollback(audit_entries: list) -> None:
+    engine = _Engine(_invitation(), insert_error=True)
+    service, _, _ = _service(engine)
+    assert await _register(service) == UsernameTaken()
+    assert engine.failed_attempts == 1
+    assert engine.outcomes == ["rollback", "commit"]
+    assert engine.statements[-1].startswith("UPDATE invitation SET failed_attempts")
+
+
+async def test_nombre_invalido_no_incrementa(audit_entries: list) -> None:
+    engine = _Engine(_invitation())
+    service, _, _ = _service(engine)
+    assert isinstance(await _register(service, username="con espacio"), UsernameInvalid)
+    assert engine.failed_attempts == 0
+    assert engine.outcomes == []
+
+
+async def test_codigo_no_canjeable_no_toca_la_fila(audit_entries: list) -> None:
+    engine = _Engine(_invitation(revoked_at=NOW - timedelta(hours=1)))
+    service, _, _ = _service(engine)
+    assert await _register(service, password="corta") == InvitationInvalid()
+    assert engine.failed_attempts == 0
+
+
+async def test_decimo_fallo_revoca_y_audita_con_actor_system(audit_entries: list) -> None:
+    invitation = _invitation()
+    engine = _Engine(invitation)
+    service, _, _ = _service(engine)
+
+    for _ in range(9):
+        assert isinstance(await _register(service, password="corta"), PasswordPolicyRejected)
+    assert engine.revoke_params is None
+    assert audit_entries == []
+
+    assert isinstance(await _register(service, password="corta"), PasswordPolicyRejected)
+    assert engine.revoke_params == {"now": NOW, "invitation_id": invitation["id"]}
+    assert len(audit_entries) == 1
+    entry = audit_entries[0]
+    assert entry.action is AuditAction.INVITATIONS_REVOKE
+    assert entry.actor.kind is ActorKind.SYSTEM
+    assert entry.resource.type is AuditResourceType.INVITE
+    assert entry.resource.id == invitation["id"]
+    assert entry.change_summary == ChangeSummary.invitation_revoked(
+        Role.LISTENER, InvitationRevokeCause.FAILED_ATTEMPTS
+    )
+
+
+async def test_tope_configurado_a_tres_revoca_al_tercero(audit_entries: list) -> None:
+    engine = _Engine(_invitation(), insert_error=True)
+    service, _, _ = _service(engine, max_failed_attempts=3)
+    for _ in range(2):
+        assert await _register(service) == UsernameTaken()
+    assert audit_entries == []
+    assert await _register(service) == UsernameTaken()
+    assert len(audit_entries) == 1
+    assert audit_entries[0].action is AuditAction.INVITATIONS_REVOKE
+
+
+async def test_fallo_de_la_base_al_contar_devuelve_el_resultado_original(
+    audit_entries: list, caplog: pytest.LogCaptureFixture
+) -> None:
+    engine = _Engine(_invitation(), insert_error=True)
+    engine.fail_count_statement = True
+    service, _, _ = _service(engine)
+    with caplog.at_level("WARNING"):
+        assert await _register(service) == UsernameTaken()
+    assert "password" not in caplog.text and "code_hash" not in caplog.text
+    assert any(record.levelname == "WARNING" for record in caplog.records)
 
 
 async def test_error_de_base_se_traduce_sin_parametros(audit_entries: list) -> None:

@@ -1625,6 +1625,16 @@ def load_library_write_rate_limit_per_minute() -> int:
     return _bounded_int_env(LIBRARY_WRITE_RATE_LIMIT_PER_MINUTE_ENV, 120, (1, 6000))
 
 
+# --- Registro por invitación (M24a-3 S6b, ADR-0039 N2) -------------------------
+INVITATION_MAX_FAILED_ATTEMPTS_ENV = f"{_ENV_PREFIX}INVITATION_MAX_FAILED_ATTEMPTS"
+
+
+def load_invitation_max_failed_attempts() -> int:
+    """Registros fallidos con un código canjeable antes de que la invitación se revoque sola (defecto 10)."""
+    load_dotenv_into_environ()
+    return _bounded_int_env(INVITATION_MAX_FAILED_ATTEMPTS_ENV, 10, (1, 1000))
+
+
 TRACK_ROWS_LOOKUP_RATE_LIMIT_PER_MINUTE_ENV = (
     f"{_ENV_PREFIX}TRACK_ROWS_LOOKUP_RATE_LIMIT_PER_MINUTE"
 )

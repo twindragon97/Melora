@@ -19,6 +19,7 @@ nunca llegan a la auditoría ni a un mensaje de error.
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -38,6 +39,7 @@ from melora.audit.entry import (
     AuditResourceType,
     AuditTargetUser,
     ChangeSummary,
+    InvitationRevokeCause,
 )
 from melora.audit.store import record
 from melora.audit.tombstone import compute_subject_digest
@@ -52,6 +54,8 @@ from melora.platform.errors import DatabaseUnavailableError, WeakPasswordError
 from melora.platform.keyring import Keyring
 from melora.platform.security_journal.writer import KindClass
 
+logger = logging.getLogger(__name__)
+
 _SELECT_INVITATION_SQL = text(
     "SELECT id, created_by_user_id, offered_role, max_uses, uses, revoked_at, expires_at "
     "FROM invitation WHERE code_hash = :code_hash"
@@ -60,6 +64,16 @@ _ISSUER_SQL = text("SELECT status, role FROM app_user WHERE id = :issuer_id")
 _LOCK_ISSUER_SQL = text("SELECT status, role FROM app_user WHERE id = :issuer_id FOR UPDATE")
 _LOCK_INVITATION_SQL = text(
     "SELECT created_by_user_id, offered_role FROM invitation WHERE id = :invitation_id FOR UPDATE"
+)
+# N2: sólo cuenta contra una invitación todavía canjeable; atómico frente a registros concurrentes.
+_COUNT_FAILURE_SQL = text(
+    "UPDATE invitation SET failed_attempts = failed_attempts + 1 "
+    "WHERE id = :invitation_id AND revoked_at IS NULL AND uses < max_uses "
+    "RETURNING failed_attempts, offered_role"
+)
+_AUTO_REVOKE_SQL = text(
+    "UPDATE invitation SET revoked_at = :now WHERE id = :invitation_id AND revoked_at IS NULL "
+    "RETURNING id"
 )
 _REDEEM_SQL = text(
     "UPDATE invitation SET uses = uses + 1, redeemed_at = :now, redeemed_by_user_id = :user_id "
@@ -141,6 +155,7 @@ class InvitationRegisterService:
         hasher: Argon2PasswordHasher,
         instance_name: str,
         unredeemable_hit: Callable[[str], tuple[bool, int]],
+        max_failed_attempts: int,
         clock: Callable[[], datetime] | None = None,
     ) -> None:
         self._engine = engine
@@ -150,6 +165,7 @@ class InvitationRegisterService:
         self._hasher = hasher
         self._instance_name = instance_name
         self._unredeemable_hit = unredeemable_hit
+        self._max_failed_attempts = max_failed_attempts
         self._now = clock or (lambda: datetime.now(timezone.utc))
 
     def _reject_unredeemable(self, client_key: str) -> RegisterResult:
@@ -186,20 +202,69 @@ class InvitationRegisterService:
             try:
                 validate_password_policy(password, instance_name=self._instance_name)
             except WeakPasswordError as exc:
+                await self._count_failure(invitation["id"], now)
                 return PasswordPolicyRejected(reason=str(exc))
 
             password_hash = await self._hasher.hash(password)
-            return await self._redeem(
+            result = await self._redeem(
                 invitation_id=invitation["id"],
                 issuer_id=invitation["created_by_user_id"],
                 username=username,
                 password_hash=password_hash,
                 now=now,
             )
+            if isinstance(result, UsernameTaken):
+                # Después del rollback de `_redeem`: una transacción nueva, no la que se deshizo.
+                await self._count_failure(invitation["id"], now)
+            return result
         except (OSError, SQLAlchemyError) as exc:
             raise DatabaseUnavailableError(
                 "No se pudo completar el registro: la base de datos no respondió."
             ) from exc
+
+    async def _count_failure(self, invitation_id: UUID, now: datetime) -> None:
+        """N2: suma un fallo a la invitación y, al llegar al tope, la revoca y lo audita (actor `system`).
+
+        Un fallo de la base aquí no cambia lo que ve el cliente: el resultado original (409/400) es una
+        respuesta válida y convertirla en 503 sólo porque el contador no se pudo escribir confundiría a quien
+        reintenta. Se avisa sin parámetros y la revocación se retrasa al siguiente fallo.
+        """
+        try:
+            async with self._engine.connect() as connection:
+                async with connection.begin():
+                    counted = (
+                        (await connection.execute(_COUNT_FAILURE_SQL, {"invitation_id": invitation_id}))
+                        .mappings()
+                        .first()
+                    )
+                    if counted is None or counted["failed_attempts"] < self._max_failed_attempts:
+                        return
+                    revoked = (
+                        (
+                            await connection.execute(
+                                _AUTO_REVOKE_SQL, {"now": now, "invitation_id": invitation_id}
+                            )
+                        )
+                        .mappings()
+                        .first()
+                    )
+                    if revoked is None:
+                        return
+                    # `record` y no `best_effort_audit`: una revocación sin rastro no debe poder existir.
+                    await record(
+                        connection,
+                        AuditEntry(
+                            action=AuditAction.INVITATIONS_REVOKE,
+                            outcome=AuditOutcome.SUCCEEDED,
+                            actor=AuditActor.system(),
+                            change_summary=ChangeSummary.invitation_revoked(
+                                Role(counted["offered_role"]), InvitationRevokeCause.FAILED_ATTEMPTS
+                            ),
+                            resource=AuditResource(AuditResourceType.INVITE, invitation_id),
+                        ),
+                    )
+        except (OSError, SQLAlchemyError):
+            logger.warning("registro: no se pudo contar el intento fallido de una invitación")
 
     async def _read_redeemable(self, hashed_code: bytes, now: datetime) -> dict | None:
         async with self._engine.connect() as connection:

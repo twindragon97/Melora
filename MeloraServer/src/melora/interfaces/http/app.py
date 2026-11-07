@@ -170,6 +170,7 @@ from melora.platform.config import (
     load_external_search_settings,
     load_matching_settings,
     load_realtime_enabled,
+    load_invitation_max_failed_attempts,
     load_library_write_rate_limit_per_minute,
     load_track_rows_lookup_rate_limit_per_minute,
     load_listen_rate_limit_per_minute,
@@ -1146,6 +1147,7 @@ def create_app(
                     limit_per_minute=_REGISTER_UNREDEEMABLE_PER_IP_PER_HOUR,
                     window_seconds=_REGISTER_UNREDEEMABLE_WINDOW_SECONDS,
                 ).hit,
+                max_failed_attempts=load_invitation_max_failed_attempts(),
             ),
             login_service,
         )
