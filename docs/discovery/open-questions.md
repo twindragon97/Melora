@@ -4699,6 +4699,32 @@ Tras M29 el owner elige **M23**. Inventario y preguntas en `docs/discovery/m23-m
 13. **Medir Last.fm antes de diseñar:** sí, con un script que ejecuta el owner, como en M22. Hecho:
     `docs/research/lastfm-official/mediciones-m23.md`.
 
+### D-336 · M24a-1b APROBADO (2026-11-07, decidida)
+
+El owner da su **APROBADO** a M24a-1b: email opcional y su cambio, nombre visible, foto de perfil, «Your account» y
+«Edit profile». Cerrado en `a642bce4`.
+
+**Comprobado antes de pedirlo:**
+- revisión y auditoría en varias vueltas;
+- integración contra `melora_ci`;
+- rebuild con 0058 y 0059 en `melora`;
+- compilación de Windows;
+- emulador con `m24a-prueba`: se cumplen los 5 criterios de §2.5.
+
+**Decisiones del orquestador aceptadas con el APROBADO:**
+- `image_picker` como selector (ADR-0040);
+- la foto se aplica al pulsar Save, como en Spotify;
+- topes de imagen: PNG 16 MP y JPEG 24 MP; JPEG progresivo o no entrelazado, 8 MP; proporción 4:1;
+- el nombre visible admite emojis compuestos (ZWJ sólo dentro de una secuencia).
+
+**Desviaciones de las maquetas, aceptadas como están:**
+1. la pista «Leave empty to remove your email.»;
+2. el aviso con el componente de avisos de la app en lugar del `.persist` con «⚠»;
+3. la lista «Active sessions» se queda en «Your account»;
+4. el subtítulo de Private session es «Hide what you play on this device for 6 hours».
+
+**Lo que queda:** sigue M24a-2. Los restos están en mejoras §48b. La cuenta `m24a-prueba` la borra el owner.
+
 ### D-335 · M24a-1a APROBADO (2026-11-07, decidida)
 
 El owner da su **APROBADO** a M24a-1a: el diario de seguridad y el cambio de la propia contraseña. Cerrado en `128aa1fe`.
