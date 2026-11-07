@@ -359,8 +359,13 @@ porque el subtítulo del perfil la mantenía viva. Mostraba un rol viejo mientra
   - refresco sólo si el proveedor ya estaba vivo, para no hacer dos GET al entrar en frío;
   - fuera la recarga redundante al volver de la ficha;
   - pruebas que cuentan las peticiones.
-- Verificado en el emulador: asciendo a `prueba_a13` desde el otro dispositivo, vuelvo a entrar en la lista y sale
-  como Admin.
+- Verificado en el emulador con un APK construido desde `336fa1d9`, que ya lleva `ffb47f5e`: asciendo a `prueba_a13`
+  desde el otro dispositivo, vuelvo a entrar en la lista y sale como Admin.
+- Cierre del tramo final:
+  - re-auditoría de `7a030a51..HEAD`: PASS;
+  - revisión de la prueba `1d556458`: PASS;
+  - revisión de `ffb47f5e`: PASS;
+  - compilación de Windows: correcta.
 
 **Estado final de las cuentas:** igual que al empezar: las tres activas, `m24a-prueba` y `prueba_a13` como Listener, y
 las descargas concedidas.
