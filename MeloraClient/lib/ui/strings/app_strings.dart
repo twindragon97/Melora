@@ -1257,10 +1257,6 @@ abstract final class AppStrings {
   static const String helpServerVersion = 'Server version';
   static const String helpLicenses = 'Open source licenses';
 
-  /// Acción de una fila que M0 enseña pero que necesita el servidor real.
-  static const String notInPreview =
-      'Available once Melora connects to a real server';
-
   // ---------------------------------------------------------------------
   // 23. Settings.
   // ---------------------------------------------------------------------

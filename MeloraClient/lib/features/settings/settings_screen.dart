@@ -156,9 +156,6 @@ class SettingsSectionScreen extends StatelessWidget {
   }
 }
 
-void _showNotInPreview(WidgetRef ref) =>
-    ref.read(toastControllerProvider.notifier).show(AppStrings.notInPreview);
-
 /// Edit profile (M:L1210-1217) sin "Visible to other accounts" (`D-46`) ni
 /// biografía, que solo tenía sentido para un perfil público.
 class _EditProfileView extends ConsumerWidget {
@@ -168,6 +165,9 @@ class _EditProfileView extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final User? user = ref.watch(sessionControllerProvider).user;
     final String name = user?.displayName ?? '';
+    final String email = user?.email ?? '';
+    final bool isDesktop =
+        ref.watch(meloraShellProvider) == MeloraShell.desktop;
 
     return SubPage(
       title: AppStrings.profileEditProfile,
@@ -182,19 +182,7 @@ class _EditProfileView extends ConsumerWidget {
           ),
           child: Row(
             children: <Widget>[
-              Container(
-                width: 64,
-                height: 64,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  gradient: AppGradients.avatarProfile,
-                ),
-                child: Text(
-                  name.isEmpty ? '' : name[0].toUpperCase(),
-                  style: AppTypography.coverInitials.copyWith(fontSize: 24),
-                ),
-              ),
+              CurrentUserAvatar(name: name, size: 64),
               const SizedBox(width: 15),
               Expanded(
                 child: Column(
@@ -216,7 +204,7 @@ class _EditProfileView extends ConsumerWidget {
                 ),
               ),
               GestureDetector(
-                onTap: () => _showNotInPreview(ref),
+                onTap: () => unawaited(showEditProfile(context)),
                 child: Container(
                   height: 36,
                   padding: const EdgeInsets.symmetric(horizontal: 13),
@@ -243,11 +231,14 @@ class _EditProfileView extends ConsumerWidget {
             SettingsRow.value(
               label: AppStrings.editProfileDisplayName,
               value: name,
-              onTap: () => _showNotInPreview(ref),
+              onTap: () => unawaited(showEditProfile(context)),
             ),
             SettingsRow.value(
               label: AppStrings.editProfileEmail,
-              value: user?.email ?? '',
+              value: email.isEmpty ? AppStrings.accountAddEmail : email,
+              onTap: () => isDesktop
+                  ? unawaited(showChangeEmailDialog(context))
+                  : context.push(Routes.settingsSection('change-email')),
             ),
           ],
         ),
