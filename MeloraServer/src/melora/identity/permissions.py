@@ -231,9 +231,74 @@ class UserAction(StrEnum):
     """Lo que un actor puede intentar hacerle a *otro usuario*."""
 
     VIEW = "view"
+    #: Genérica y heredada de M5: modificar al objetivo sin precisar cómo.
     MANAGE = "manage"
-    DELETE = "delete"
+    DISABLE = "disable"
+    ENABLE = "enable"
     ASSIGN_ROLE = "assign_role"
+    EDIT_PERMISSIONS = "edit_permissions"
+    RESET_PASSWORD = "reset_password"
+    DELETE = "delete"
+    MAKE_OWNER = "make_owner"
+
+
+# Motivos estables de denegación (ADR-0039 §8, spec m24a-users §3.3). Estilo
+# del repositorio: minúsculas con puntos. Viajan en `actions[*].reason` de la
+# ficha, así que son contrato: renombrar uno cuesta lo mismo que un permiso.
+REASON_TARGET_IS_SELF = "users.target_is_self"
+REASON_TARGET_IS_OWNER = "users.target_is_owner"
+REASON_TARGET_IS_PEER_ADMIN = "users.target_is_peer_admin"
+REASON_ROLE_NOT_ASSIGNABLE = "users.role_not_assignable"
+REASON_PERMISSION_NOT_REVOCABLE = "users.permission_not_revocable"
+REASON_PERMISSION_NOT_HELD = "users.permission_not_held"
+REASON_TARGET_DISABLED = "users.target_disabled"
+#: No está en la lista de la spec: la ficha necesita un motivo para «Enable»
+#: sobre un usuario activo y `TARGET_DISABLED` diría lo contrario.
+REASON_TARGET_NOT_DISABLED = "users.target_not_disabled"
+#: Mismo código que ya emiten las rutas (`capability.py`) para el permiso
+#: ausente; no se inventa uno nuevo.
+REASON_MISSING_PERMISSION = "auth.permission_denied"
+#: Acciones cuya operación se entrega en una pieza posterior (spec §3.1).
+REASON_NOT_AVAILABLE_YET = "users.not_available_yet"
+
+#: Los roles a los que se puede asignar (ADR-0039 §8): nunca desde ni hacia
+#: `owner`, que solo cambia con `owner.transfer`.
+ASSIGNABLE_ROLES: frozenset[Role] = frozenset({Role.LISTENER, Role.ADMIN})
+
+#: Conjunto **cerrado** de permisos que se pueden retirar por usuario (D-35).
+#: Declarado en código y no en base de datos: ampliarlo es una decisión de
+#: producto que pasa por revisión, no una fila.
+REVOCABLE_PERMISSIONS: frozenset[Permission] = frozenset(
+    {Permission.DOWNLOADS_REQUEST}
+)
+
+# Acciones que no tienen sentido sobre un usuario ya desactivado.
+_BLOCKED_ON_DISABLED_TARGET: frozenset[UserAction] = frozenset(
+    {
+        UserAction.DISABLE,
+        UserAction.ASSIGN_ROLE,
+        UserAction.EDIT_PERMISSIONS,
+        UserAction.RESET_PASSWORD,
+        UserAction.MAKE_OWNER,
+    }
+)
+
+_REQUIRED_PERMISSION: Mapping[UserAction, Permission] = {
+    UserAction.VIEW: Permission.USERS_READ,
+    UserAction.MANAGE: Permission.USERS_MANAGE,
+    UserAction.DISABLE: Permission.USERS_MANAGE,
+    UserAction.ENABLE: Permission.USERS_MANAGE,
+    UserAction.EDIT_PERMISSIONS: Permission.USERS_MANAGE,
+    UserAction.RESET_PASSWORD: Permission.USERS_MANAGE,
+    UserAction.ASSIGN_ROLE: Permission.USERS_ROLES_ASSIGN,
+    UserAction.DELETE: Permission.USERS_DELETE,
+    UserAction.MAKE_OWNER: Permission.OWNER_TRANSFER,
+}
+
+# Operaciones cuya pieza de implementación aún no existe (M24a-3/4).
+_NOT_IMPLEMENTED_YET: frozenset[UserAction] = frozenset(
+    {UserAction.RESET_PASSWORD, UserAction.DELETE, UserAction.MAKE_OWNER}
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -266,43 +331,138 @@ def can_act_on(
     action: UserAction,
     *,
     new_role: Role | None = None,
+    target_disabled: bool = False,
 ) -> ActOnDecision:
-    """Las reglas de objetivo de ADR-0006 §2, aplicadas antes de mirar permisos.
+    """Las reglas de objetivo de ADR-0006 §2 y ADR-0039 §8, antes de mirar permisos.
 
-    **Sin llamador de producción en M5**, a propósito: no existe todavía
-    ninguna operación que actúe sobre otro usuario (eso es M24a). Se escribe
-    ahora, junto a sus pruebas, por el mismo motivo por el que M4 escribió
-    `revoke_sessions_for_user` antes de tener quien la llamara: reconstruir una
-    regla de autorización dentro del milestone que además dibuja pantallas sale
-    mucho más caro que escribirla mientras el modelo está delante.
+    Los motivos son códigos estables para la ficha y el log. Quien los exponga
+    debe recordar que ADR-0006 §2 exige que una denegación no revele si el
+    objetivo existe cuando el actor no podría verlo: el motivo solo se muestra
+    tras comprobar `users.read`.
+
+    `VIEW` siempre se permite aquí: mirar no es actuar (la lista debe mostrar a
+    otros Admin y al Owner); lo frena `users.read`, no una regla de objetivo.
     """
     if action is UserAction.ASSIGN_ROLE and new_role is None:
         raise ValueError("assign_role exige el rol de destino")
 
-    # El Owner no se puede eliminar a sí mismo (§2). Va primero porque es la
-    # única regla en la que actor y objetivo son la misma persona, y las de
-    # abajo la dejarían pasar: un Owner sí puede actuar sobre un Owner.
-    if action is UserAction.DELETE and actor.id == target.id:
-        return ActOnDecision(False, "no_puede_eliminarse_a_si_mismo")
+    if action is UserAction.VIEW:
+        return _ALLOWED
+
+    # Nadie es objetivo de una acción administrativa sobre sí mismo (B3): lo
+    # propio va por `/me/*`.
+    if actor.id == target.id:
+        return ActOnDecision(False, REASON_TARGET_IS_SELF)
 
     if target.role is Role.OWNER and actor.role is not Role.OWNER:
-        return ActOnDecision(False, "solo_el_owner_actua_sobre_el_owner")
+        return ActOnDecision(False, REASON_TARGET_IS_OWNER)
 
     if target.role is Role.ADMIN and actor.role is not Role.OWNER:
-        # Cubre modificar, degradar, desactivar y eliminar a otro Admin. Ver
-        # `VIEW` justo debajo: mirar no es actuar.
-        if action is not UserAction.VIEW:
-            return ActOnDecision(False, "un_admin_no_actua_sobre_otro_admin")
+        return ActOnDecision(False, REASON_TARGET_IS_PEER_ADMIN)
 
-    if action is UserAction.ASSIGN_ROLE and new_role is Role.ADMIN:
-        if actor.role is not Role.OWNER:
-            return ActOnDecision(False, "solo_el_owner_concede_admin")
+    # El Owner no se desactiva ni se elimina (D-328.4), ni siquiera por otro
+    # Owner: cambia de manos solo con `owner.transfer`.
+    if target.role is Role.OWNER and action in (UserAction.DISABLE, UserAction.DELETE):
+        return ActOnDecision(False, REASON_TARGET_IS_OWNER)
 
-    if action is UserAction.ASSIGN_ROLE and new_role is Role.OWNER:
-        # Promover a Owner no es una asignación de rol: es la transferencia de
-        # propiedad de §2, que es una transacción propia, exige
-        # reautenticación reciente y revoca sesiones. Dejarla entrar por aquí
-        # sería saltarse las tres cosas.
-        return ActOnDecision(False, "el_owner_se_transfiere_no_se_asigna")
+    if action is UserAction.ASSIGN_ROLE:
+        # Los cambios de rol son solo listener <-> admin. Promover a Owner es
+        # la transferencia de propiedad, una transacción propia con
+        # reautenticación y revocación de sesiones; y al Owner no se le
+        # degrada por aquí.
+        if new_role not in ASSIGNABLE_ROLES or target.role is Role.OWNER:
+            return ActOnDecision(False, REASON_ROLE_NOT_ASSIGNABLE)
+        if new_role is Role.ADMIN and actor.role is not Role.OWNER:
+            return ActOnDecision(False, REASON_MISSING_PERMISSION)
+
+    if action is UserAction.ENABLE and not target_disabled:
+        return ActOnDecision(False, REASON_TARGET_NOT_DISABLED)
+
+    if target_disabled and action in _BLOCKED_ON_DISABLED_TARGET:
+        return ActOnDecision(False, REASON_TARGET_DISABLED)
 
     return _ALLOWED
+
+
+def revocable_permissions_for(
+    actor_effective: frozenset[Permission],
+) -> frozenset[Permission]:
+    """Lo que este actor puede retirar o devolver: el conjunto cerrado que además posee."""
+    return REVOCABLE_PERMISSIONS & actor_effective
+
+
+def check_permission_changes(
+    actor_effective: frozenset[Permission], changed: Iterable[Permission]
+) -> ActOnDecision:
+    """Valida los permisos que una edición retira o devuelve (los que *cambian*).
+
+    Primero la pertenencia al conjunto cerrado (400 en la ruta) y después la
+    posesión por el actor (403): nadie toca un permiso que no tiene.
+    """
+    changed_set = frozenset(changed)
+    if not changed_set <= REVOCABLE_PERMISSIONS:
+        return ActOnDecision(False, REASON_PERMISSION_NOT_REVOCABLE)
+    if not changed_set <= actor_effective:
+        return ActOnDecision(False, REASON_PERMISSION_NOT_HELD)
+    return _ALLOWED
+
+
+def _decide_with_permission(
+    actor: UserRef,
+    actor_effective: frozenset[Permission],
+    target: UserRef,
+    action: UserAction,
+    *,
+    new_role: Role | None = None,
+    target_disabled: bool,
+) -> ActOnDecision:
+    # Precedencia: regla de objetivo > permiso ausente > «aún no disponible».
+    # Una regla de objetivo es una verdad sobre el usuario y no cambia con la
+    # pieza que se entregue; «aún no disponible» es lo menos informativo.
+    decision = can_act_on(
+        actor, target, action, new_role=new_role, target_disabled=target_disabled
+    )
+    if not decision.allowed:
+        return decision
+    if _REQUIRED_PERMISSION[action] not in actor_effective:
+        return ActOnDecision(False, REASON_MISSING_PERMISSION)
+    if action in _NOT_IMPLEMENTED_YET:
+        return ActOnDecision(False, REASON_NOT_AVAILABLE_YET)
+    return decision
+
+
+def compute_user_actions(
+    actor: UserRef,
+    actor_effective: frozenset[Permission],
+    target: UserRef,
+    *,
+    target_disabled: bool,
+) -> dict[str, ActOnDecision]:
+    """La tabla `actions` de la ficha de usuario (spec m24a-users §3.3).
+
+    El servidor vuelve a aplicar las reglas al ejecutar; esto solo evita que el
+    cliente las duplique para pintar «deshabilitado con motivo».
+    """
+    # `change_role` ofrece el cambio al rol contrario; si el objetivo es el
+    # Owner, `can_act_on` lo rechaza por su rol.
+    opposite_role = Role.LISTENER if target.role is Role.ADMIN else Role.ADMIN
+
+    def decide(action: UserAction, new_role: Role | None = None) -> ActOnDecision:
+        return _decide_with_permission(
+            actor,
+            actor_effective,
+            target,
+            action,
+            new_role=new_role,
+            target_disabled=target_disabled,
+        )
+
+    return {
+        "disable": decide(UserAction.DISABLE),
+        "enable": decide(UserAction.ENABLE),
+        "change_role": decide(UserAction.ASSIGN_ROLE, opposite_role),
+        "edit_permissions": decide(UserAction.EDIT_PERMISSIONS),
+        "reset_password": decide(UserAction.RESET_PASSWORD),
+        "delete": decide(UserAction.DELETE),
+        "make_owner": decide(UserAction.MAKE_OWNER),
+    }

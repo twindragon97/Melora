@@ -169,7 +169,7 @@ def test_un_admin_no_actua_sobre_otro_admin() -> None:
     decision = can_act_on(_usuario(Role.ADMIN), _usuario(Role.ADMIN), UserAction.MANAGE)
 
     assert decision.allowed is False
-    assert decision.reason == "un_admin_no_actua_sobre_otro_admin"
+    assert decision.reason == "users.target_is_peer_admin"
 
 
 def test_un_admin_si_puede_ver_a_otro_admin() -> None:
@@ -186,7 +186,7 @@ def test_un_admin_no_actua_sobre_el_owner() -> None:
     decision = can_act_on(_usuario(Role.ADMIN), _usuario(Role.OWNER), UserAction.MANAGE)
 
     assert decision.allowed is False
-    assert decision.reason == "solo_el_owner_actua_sobre_el_owner"
+    assert decision.reason == "users.target_is_owner"
 
 
 def test_las_reglas_de_objetivo_no_son_lo_que_frena_a_un_listener() -> None:
@@ -211,7 +211,7 @@ def test_el_owner_no_puede_eliminarse_a_si_mismo() -> None:
     decision = can_act_on(owner, owner, UserAction.DELETE)
 
     assert decision.allowed is False
-    assert decision.reason == "no_puede_eliminarse_a_si_mismo"
+    assert decision.reason == "users.target_is_self"
 
 
 def test_el_owner_si_puede_eliminar_a_un_admin() -> None:
@@ -229,7 +229,7 @@ def test_solo_el_owner_concede_admin() -> None:
     )
 
     assert decision.allowed is False
-    assert decision.reason == "solo_el_owner_concede_admin"
+    assert decision.reason == "auth.permission_denied"
 
 
 def test_un_admin_si_concede_listener() -> None:
@@ -254,7 +254,7 @@ def test_el_rol_owner_no_se_asigna_ni_siquiera_por_el_owner() -> None:
     )
 
     assert decision.allowed is False
-    assert decision.reason == "el_owner_se_transfiere_no_se_asigna"
+    assert decision.reason == "users.role_not_assignable"
 
 
 def test_asignar_rol_sin_decir_cual_es_un_error_de_programacion() -> None:
