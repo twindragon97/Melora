@@ -4699,6 +4699,43 @@ Tras M29 el owner elige **M23**. Inventario y preguntas en `docs/discovery/m23-m
 13. **Medir Last.fm antes de diseñar:** sí, con un script que ejecuta el owner, como en M22. Hecho:
     `docs/research/lastfm-official/mediciones-m23.md`.
 
+### D-337 · M24a-2 APROBADO (2026-11-07, decidida)
+
+El owner da su **APROBADO** a M24a-2: la administración de usuarios. Incluye:
+- la lista y la ficha;
+- desactivar y reactivar;
+- ascender y degradar;
+- quitar y devolver `downloads.request`;
+- la expulsión inmediata de los otros dispositivos;
+- el registro de auditoría por familias.
+
+Cerrado en `87763259`.
+
+**Comprobado antes de pedirlo** (detalle en `docs/quality/m24a-review-audit.md`):
+- revisión y auditoría de cada tramo, incluido lo escrito después de cada revisión;
+- batería completa;
+- integración I1 e I2, con el cierre del stream medido en 47-200 ms;
+- rebuild con 0060 y 0061 en `melora`;
+- compilación de Windows;
+- emulador con los 5 escenarios de §3.5. El emulador encontró E1, la lista desfasada, y se arregló y verificó sobre HEAD.
+
+**Decisiones del orquestador aceptadas con el APROBADO:**
+- `/events` sólo exige sesión; quien no tiene `downloads.request` recibe el resumen de descargas vacío y no recibe
+  el progreso.
+- La revalidación de 30 s cierra el stream si el permiso de descargas cambia, en cualquier sentido.
+- Código propio `auth.account_disabled` para sesiones y refresh; el login sigue siendo genérico.
+
+**Desviaciones de las maquetas, aceptadas como están** (mejoras §48c.6-8):
+1. el chip de rol dice «Listener» y no «User»;
+2. el botón «⋯» va en el hero;
+3. hay una línea extra con «Last seen»;
+4. la lista muestra el nombre de usuario y no el email;
+5. los avatares del registro de auditoría se colorean por posición.
+
+**Lo que queda:**
+- sigue M24a-3, las invitaciones, con las migraciones renumeradas desde 0062;
+- los restos están en mejoras §48c.
+
 ### D-336 · M24a-1b APROBADO (2026-11-07, decidida)
 
 El owner da su **APROBADO** a M24a-1b: email opcional y su cambio, nombre visible, foto de perfil, «Your account» y
