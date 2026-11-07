@@ -285,6 +285,7 @@ class _AcceptInviteScreenState extends ConsumerState<AcceptInviteScreen> {
               TextSpan(
                 text: AppStrings.acceptInviteInvitedYouAs(
                   invitation.inviterDisplayName,
+                  isAdmin: invitation.offeredRole == InvitationRole.admin,
                 ),
               ),
               TextSpan(

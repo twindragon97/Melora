@@ -113,6 +113,9 @@ abstract final class Routes {
   static String adminSection(String section) => '/admin/$section';
   static const String adminUserPattern = '/admin/users/:userId';
   static String adminUser(String userId) => '/admin/users/$userId';
+  /// Formulario de invitar (móvil 02). Va antes que el patrón de abajo en el
+  /// router, que si no lo tomaría por un id.
+  static const String adminInviteNew = '/admin/invitations/new';
   static const String adminInvitationPattern = '/admin/invitations/:invitationId';
   static String adminInvitation(String invitationId) =>
       '/admin/invitations/${Uri.encodeComponent(invitationId)}';

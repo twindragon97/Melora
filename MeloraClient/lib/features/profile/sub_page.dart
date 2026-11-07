@@ -26,10 +26,15 @@ class SubPage extends ConsumerWidget {
     this.isAdmin = false,
     this.largeTitle = false,
     this.gap = 20,
+    this.desktopHeaderAction,
     super.key,
   });
 
   final String title;
+
+  /// Botón a la derecha del título en escritorio (`.hdr` de D01). En móvil no
+  /// se usa: la acción va al final de [children].
+  final Widget? desktopHeaderAction;
   final String? lead;
 
   /// Insignia ámbar "Admin" bajo el título (M:L527-531).
@@ -46,14 +51,23 @@ class SubPage extends ConsumerWidget {
     // Escritorio: columna central acotada como la de Ajustes y título de
     // 28 px sin botón atrás, que en escritorio vive en la barra de título.
     if (ref.watch(meloraShellProvider) == MeloraShell.desktop) {
-      final List<Widget> desktopBlocks = <Widget>[
-        Text(
-          title,
-          style: AppTypography.desktopPageTitle.copyWith(
-            fontSize: 28,
-            letterSpacing: -1,
-          ),
+      final Text desktopTitle = Text(
+        title,
+        style: AppTypography.desktopPageTitle.copyWith(
+          fontSize: 28,
+          letterSpacing: -1,
         ),
+      );
+      final List<Widget> desktopBlocks = <Widget>[
+        if (desktopHeaderAction == null)
+          desktopTitle
+        else
+          Row(
+            children: <Widget>[
+              Expanded(child: desktopTitle),
+              desktopHeaderAction!,
+            ],
+          ),
         if (isAdmin)
           const Align(alignment: Alignment.centerLeft, child: AdminBadge()),
         if (lead != null) Text(lead!, style: AppTypography.body),

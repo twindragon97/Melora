@@ -330,7 +330,7 @@ void main() {
         await _submitCode(tester, _code);
 
         expect(
-          find.textContaining('joel invited you as a Admin.'),
+          find.textContaining('joel invited you as an Admin.'),
           findsOneWidget,
         );
       });

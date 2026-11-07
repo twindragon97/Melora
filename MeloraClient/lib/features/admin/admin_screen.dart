@@ -50,6 +50,7 @@ import '../profile/profile_screen.dart' show canAdministerInstance, isLiveJob;
 import '../profile/sub_page.dart';
 import 'admin_audit_view.dart';
 import 'admin_invitation_detail.dart';
+import 'admin_invite_create.dart';
 import 'admin_user_detail.dart';
 
 /// Ancho del panel de detalle de escritorio (D05).
@@ -339,7 +340,13 @@ class _UsersViewState extends ConsumerState<_UsersView> {
       title: AppStrings.adminUsersTitle,
       lead: AppStrings.adminUsersLead,
       isAdmin: true,
-      children: body,
+      desktopHeaderAction: canManageInvitations && isDesktop
+          ? const InviteLauncherButton()
+          : null,
+      children: <Widget>[
+        ...body,
+        if (canManageInvitations && !isDesktop) const InviteLauncherButton(),
+      ],
     );
   }
 

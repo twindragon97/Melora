@@ -294,8 +294,10 @@ abstract final class AppStrings {
   static String acceptInviteJoinTitle(String serverName) =>
       'Join $serverName';
   /// Va seguido del rol en negrita y de [acceptInviteChooseSignIn].
-  static String acceptInviteInvitedYouAs(String inviter) =>
-      '$inviter invited you as a ';
+  static String acceptInviteInvitedYouAs(
+    String inviter, {
+    required bool isAdmin,
+  }) => '$inviter invited you as ${isAdmin ? 'an' : 'a'} ';
   static const String acceptInviteRoleUser = 'User';
   static const String acceptInviteRoleAdmin = 'Admin';
   static const String acceptInviteChooseSignIn =
@@ -1867,6 +1869,56 @@ abstract final class AppStrings {
       'The list has been refreshed.';
   static const String adminInviteRevokeFailed =
       'Could not revoke the invite. Try again.';
+
+  // Crear una invitación (M24a-3 C2; marcos 02 / 02b y D02 / D02b / D02c).
+  static const String inviteCreateButton = 'Invite a user';
+  static const String inviteFormLead =
+      'Creates a single-use link. The person picks their own username and '
+      'password.';
+  static const String inviteRoleLabel = 'Role';
+  static const String inviteRoleUser = 'User';
+  static const String inviteRoleAdmin = 'Admin';
+  static const String inviteRoleUserHint =
+      'Users can listen, build a library and request downloads.';
+  // Propia: el marco no tiene estado con «Admin» elegido.
+  static const String inviteRoleAdminHint =
+      'Admins can also manage users and invites.';
+  static const String inviteExpiryLabel = 'Link expires after';
+  static const String inviteExpiry24Hours = '24 hours';
+  static const String inviteExpiry7Days = '7 days';
+  static const String inviteExpiry30Days = '30 days';
+  static const String inviteSubmit = 'Create invite';
+  static const String inviteSubmitting = 'Creating…';
+  static const String inviteCancel = 'Cancel';
+  static const String inviteCreatedTitle = 'Invite created';
+  static const String inviteShownOnce =
+      'This link is shown only once. Copy it now: you will not be able to see '
+      'it again.';
+  static const String inviteCodeLabel = 'Code';
+  static const String inviteCopyCode = 'Copy code';
+  static const String inviteCopyLink = 'Copy link';
+  static const String inviteCopyShort = 'Copy';
+  static const String inviteDone = 'Done';
+  static const String inviteLinkCopied = 'Link copied';
+  static const String inviteCodeCopied = 'Code copied';
+  static const String inviteRevokeHint =
+      'You can revoke the invite at any time from Pending invites.';
+  static String inviteLocalAddressHint(String address) =>
+      'Link uses this server address: $address';
+  // Sale de la opción elegida y no de `expires_at`: contar lo que falta desde
+  // ahora redondearía una caducidad de 7 días a «in 6 days».
+  static String inviteExpiresSingleUse(int days) =>
+      '${days == 1 ? 'in 24 h' : 'in $days days'} · single use';
+  static const String inviteErrorBaseUrl =
+      'The server address is not valid for invite links, so no invite was '
+      'created. Check the server address and try again.';
+  static const String inviteErrorRoleNotOfferable =
+      'You cannot invite someone with that role. No invite was created.';
+  static const String inviteErrorUnavailable =
+      'The server cannot record invites right now, so no invite was created. '
+      'Try again in a moment.';
+  static const String inviteErrorFailed =
+      'Could not create the invite. Try again.';
 
   /// «in 6 days» / «in 23 h» / «in 12 min»: lo que falta hasta [expiresAt].
   /// Por debajo de un minuto, o con el reloj adelantado, «in under a minute».

@@ -77,10 +77,112 @@ class PendingInvitationsFailure extends PendingInvitationsResult {
   const PendingInvitationsFailure();
 }
 
+/// Respuesta `201` de crear una invitación. [code] y [link] son el secreto: el
+/// servidor solo los da aquí, así que no se imprimen ni se guardan en estado
+/// que sobreviva a la pantalla que los enseña.
+class CreatedInvitation {
+  const CreatedInvitation({
+    required this.id,
+    required this.code,
+    required this.link,
+    required this.expiresAt,
+    required this.role,
+    required this.linkUsesPublicUrl,
+  });
+
+  /// Lanza si falta un campo obligatorio; el repositorio lo traduce a fallo.
+  factory CreatedInvitation.fromJson(Map<String, dynamic> json) {
+    return CreatedInvitation(
+      id: json['id'] as String,
+      code: json['code'] as String,
+      link: json['link'] as String,
+      expiresAt: DateTime.parse(json['expires_at'] as String),
+      role: json['role'] == 'admin' ? Role.admin : Role.listener,
+      linkUsesPublicUrl: json['link_uses_public_url'] as bool,
+    );
+  }
+
+  final String id;
+  final String code;
+  final String link;
+  final DateTime expiresAt;
+  final Role role;
+  final bool linkUsesPublicUrl;
+
+  @override
+  String toString() => 'CreatedInvitation($id)';
+}
+
+sealed class CreateInvitationResult {
+  const CreateInvitationResult();
+}
+
+class InvitationCreated extends CreateInvitationResult {
+  const InvitationCreated(this.invitation);
+  final CreatedInvitation invitation;
+}
+
+/// `400 invitations.base_url_invalid`.
+class InvitationBaseUrlInvalid extends CreateInvitationResult {
+  const InvitationBaseUrlInvalid();
+}
+
+/// `403 invitations.role_not_offerable`: p. ej. un Admin pidiendo Admin.
+class InvitationRoleNotOfferable extends CreateInvitationResult {
+  const InvitationRoleNotOfferable();
+}
+
+/// `503 journal.unavailable`: no se pudo anotar la creación, así que el
+/// servidor no la hizo.
+class InvitationJournalUnavailable extends CreateInvitationResult {
+  const InvitationJournalUnavailable();
+}
+
+/// Sin respuesta, cuerpo ilegible o un código que este cliente no conoce.
+class InvitationCreateFailure extends CreateInvitationResult {
+  const InvitationCreateFailure();
+}
+
 class AdminInvitationsRepository {
   const AdminInvitationsRepository(this._dio);
 
   final Dio _dio;
+
+  /// `POST /api/v1/admin/invitations`. [clientBaseUrl] es la dirección del
+  /// servidor tal como la guardó la app, sin ruta.
+  Future<CreateInvitationResult> create({
+    required String baseUrl,
+    required Role role,
+    required int expiresInDays,
+    required String clientBaseUrl,
+  }) async {
+    try {
+      final Response<dynamic> response = await _dio.post<dynamic>(
+        '${_trim(baseUrl)}/api/v1/admin/invitations',
+        data: <String, Object>{
+          'role': role == Role.admin ? 'admin' : 'listener',
+          'expires_in_days': expiresInDays,
+          'client_base_url': _trim(clientBaseUrl),
+        },
+      );
+      return InvitationCreated(
+        CreatedInvitation.fromJson(response.data as Map<String, dynamic>),
+      );
+    } on DioException catch (exception) {
+      final Object? body = exception.response?.data;
+      final Object? code = body is Map ? body['code'] : null;
+      return switch ((exception.response?.statusCode, code)) {
+        (400, 'invitations.base_url_invalid') =>
+          const InvitationBaseUrlInvalid(),
+        (403, 'invitations.role_not_offerable') =>
+          const InvitationRoleNotOfferable(),
+        (503, _) => const InvitationJournalUnavailable(),
+        _ => const InvitationCreateFailure(),
+      };
+    } catch (_) {
+      return const InvitationCreateFailure();
+    }
+  }
 
   Future<PendingInvitationsResult> fetchPending({
     required String baseUrl,
