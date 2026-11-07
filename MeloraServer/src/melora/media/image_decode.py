@@ -37,8 +37,15 @@ THUMBNAIL_MAX_SIDE: Final = 128
 AVATAR_MAX_BYTES: Final = 2 * 1024 * 1024
 # Topes del avatar, medidos en la cabecera antes de `load()` (auditoria S3: F1/F2). El PNG no tiene `draft`,
 # asi que se materializa entero y su tope es menor que el del JPEG, que baja la escala al leer.
+# Memoria por tramite (medida, RSS pico; ver M24a-1b fix A): PNG RGBA de 16 MP = 64 MiB descodificado y el
+# reductor por franjas (`_reduce_square`) no lo copia, asi que el pico ronda 1x lo descodificado y no 2x;
+# con 4 ranuras de `ImageCpu` son ~256 MiB como mucho. Un JPEG progresivo guarda todos los coeficientes
+# a resolucion completa aunque haya `draft`, por eso tiene un tope propio menor.
 AVATAR_MAX_PIXELS_PNG: Final = 16_000_000
 AVATAR_MAX_PIXELS_JPEG: Final = 24_000_000
+AVATAR_MAX_PIXELS_JPEG_PROGRESSIVE: Final = 8_000_000
+_REDUCE_STRIP_PIXELS: Final = 1_000_000  # bajo el tope de 4 MP de `crop`; acota la copia premultiplicada
+_REDUCIBLE_MODES: Final = frozenset({"L", "LA", "RGB", "RGBA"})
 AVATAR_MAX_ASPECT: Final = 4  # lado mayor / lado menor: `draft` solo reduce por el lado menor
 AVATAR_MAX_SIDE: Final = 12_000
 AVATAR_SIDE: Final = 512
@@ -205,8 +212,9 @@ def process_avatar_sync(content: bytes) -> ProcessedAvatar:
       propios (pixeles por formato, lado y proporcion) y se miden en la cabecera, **antes** de `load()`.
     - Como `Image.open` no se usa, aqui se traducen las excepciones de los constructores de plugin
       (`struct.error`, `IndexError`, `KeyError`...) a `UNSUPPORTED`.
-    - Recorta un cuadrado centrado y lo deja en `AVATAR_SIDE` con un solo `resize(box=...)`: `Image.crop`
-      aplicaria el tope global de 4 MP a la imagen entera. **No se amplia** una imagen menor. El giro EXIF se
+    - Recorta un cuadrado centrado y lo deja en `AVATAR_SIDE` con `resize(box=...)` (antes, si es grande, se
+      reduce por franjas): `Image.crop` de la caja entera aplicaria el tope global de 4 MP a la caja.
+      **No se amplia** una imagen menor. El giro EXIF se
       aplica al cuadrado pequeno ya reducido (el centro es el mismo girado o no), sin copiar la imagen grande.
     - La salida se rehace desde los pixeles y se vacia `info`: EXIF, GPS, XMP e ICC no llegan a ella.
     - PNG con transparencia real sigue siendo PNG `[PROPIO]`; el resto sale JPEG.
@@ -237,6 +245,10 @@ def process_avatar_sync(content: bytes) -> ProcessedAvatar:
             ):
                 raise AvatarRejected(AvatarRejection.TOO_MANY_PIXELS)
             if isinstance(image, JpegImagePlugin.JpegImageFile):
+                if (image.info.get("progressive") or image.info.get("progression")) and (
+                    width * height > AVATAR_MAX_PIXELS_JPEG_PROGRESSIVE
+                ):
+                    raise AvatarRejected(AvatarRejection.TOO_MANY_PIXELS)
                 # El decodificador baja la escala al leer (1/2, 1/4, 1/8) sin quedar por debajo de
                 # `AVATAR_SIDE` en ningun lado; con la proporcion acotada, una foto grande no se materializa entera.
                 image.draft("RGB", (AVATAR_SIDE, AVATAR_SIDE))
@@ -257,12 +269,34 @@ def _square_avatar(image: Image.Image, orientation: object) -> Image.Image:
     left = (image.width - side) // 2
     top = (image.height - side) // 2
     target = min(side, AVATAR_SIDE)
-    # `resize(box=...)` recorta mientras reduce; `crop` pasaria por el tope global de 4 MP (F1).
-    square = image.resize(
-        (target, target), Image.Resampling.LANCZOS, box=(left, top, left + side, top + side)
-    )
+    factor = side // AVATAR_SIDE
+    if factor >= 2 and image.mode in _REDUCIBLE_MODES:
+        # `resize` de RGBA/LA premultiplica una copia de TODA la imagen; `reduce` por franjas la acota (fix A).
+        source = _reduce_square(image, left, top, side, factor)
+        box = (0, 0, source.width, source.height)
+    else:
+        # `resize(box=...)` recorta mientras reduce; el `crop` de una caja de mas de 4 MP pasaria por el tope
+        # global de Pillow (F1; Pillow mide la caja recortada, no la imagen entera).
+        source, box = image, (left, top, left + side, top + side)
+    square = source.resize((target, target), Image.Resampling.LANCZOS, box=box)
     transpose = _TRANSPOSE_BY_ORIENTATION.get(orientation) if isinstance(orientation, int) else None
     return square.transpose(transpose) if transpose is not None else square
+
+
+def _reduce_square(image: Image.Image, left: int, top: int, side: int, factor: int) -> Image.Image:
+    """Reduce `factor` veces el cuadrado de `image` por franjas; el resultado mide >= `AVATAR_SIDE`.
+
+    `Image.reduce` de RGBA/LA convierte a premultiplicado la imagen *entera* (y `box` no lo evita), asi que
+    se reduce por franjas de altura multiplo de `factor`: la copia premultiplicada es de una franja.
+    """
+    reduced_side = -(-side // factor)
+    output = Image.new(image.mode, (reduced_side, reduced_side))
+    strip_height = factor * max(1, _REDUCE_STRIP_PIXELS // (side * factor))
+    for offset in range(0, side, strip_height):
+        strip_end = min(offset + strip_height, side)
+        strip = image.crop((left, top + offset, left + side, top + strip_end))
+        output.paste(strip.reduce(factor), (0, offset // factor))
+    return output
 
 
 def _encode_avatar(square: Image.Image) -> ProcessedAvatar:

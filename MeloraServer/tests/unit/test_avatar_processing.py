@@ -200,6 +200,58 @@ def test_un_png_de_mas_de_16_megapixeles_se_rechaza_sin_llamar_a_load(monkeypatc
     assert calls == []
 
 
+def test_un_jpeg_progresivo_de_mas_de_8_megapixeles_se_rechaza_antes_de_load(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # H1: libjpeg guarda todos los coeficientes a resolucion completa aunque haya `draft`.
+    progressive = _encode(Image.new("L", (3200, 2600), 7), "JPEG", progressive=True)  # 8,32 MP
+    baseline = _encode(Image.new("L", (3200, 2600), 7), "JPEG")
+    assert process_avatar_sync(baseline).width == AVATAR_SIDE  # el mismo tamano en base si cabe
+    calls = _spy_on_load(monkeypatch)
+    assert _rejection(progressive) is AvatarRejection.TOO_MANY_PIXELS
+    assert calls == []
+
+
+def test_un_jpeg_progresivo_de_menos_de_8_megapixeles_se_acepta() -> None:
+    progressive = _encode(Image.new("RGB", (2800, 2800), (10, 20, 30)), "JPEG", progressive=True)  # 7,84 MP
+    result = process_avatar_sync(progressive)
+    assert (result.width, result.height) == (AVATAR_SIDE, AVATAR_SIDE)
+
+
+def _two_tone_rgba(width: int, height: int) -> Image.Image:
+    # Visto el cuadrado central (lado = height): mitad izquierda roja opaca, mitad derecha azul con alfa 100.
+    image = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+    middle = width // 2
+    image.paste((255, 0, 0, 255), (middle - height // 2, 0, middle, height))
+    image.paste((0, 0, 255, 100), (middle, 0, middle + height // 2, height))
+    return image
+
+
+def test_un_png_rgba_grande_sale_de_512_centrado_y_con_su_alfa() -> None:
+    result = process_avatar_sync(_encode(_two_tone_rgba(3000, 2000), "PNG"))
+    output = _opened(result.content)
+    assert output.format == "PNG" and output.mode == "RGBA" and output.size == (512, 512)
+    left, right = output.getpixel((128, 256)), output.getpixel((384, 256))
+    assert isinstance(left, tuple) and left[0] > 250 and left[2] < 5 and left[3] == 255
+    assert isinstance(right, tuple) and right[2] > 250 and right[0] < 5 and abs(right[3] - 100) <= 2
+
+
+def test_una_imagen_grande_pasa_por_reduce_y_una_pequena_no(monkeypatch: pytest.MonkeyPatch) -> None:
+    original = Image.Image.reduce
+    factors: list[object] = []
+
+    def spy(self: Image.Image, factor: object, box: object = None) -> Image.Image:
+        factors.append(factor)
+        return original(self, factor, box)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(Image.Image, "reduce", spy)
+    process_avatar_sync(_encode(_two_tone_rgba(3000, 2000), "PNG"))
+    assert factors and set(factors) <= {3, (3, 3)}  # 2000 // 512; RGBA se reenvia como tupla
+    factors.clear()
+    process_avatar_sync(_encode(_two_tone_rgba(900, 600), "PNG"))  # 600 // 512 = 1: no hace falta
+    assert factors == []
+
+
 def test_una_proporcion_extrema_se_rechaza_antes_de_load(monkeypatch: pytest.MonkeyPatch) -> None:
     # F2: `draft` reduce por el lado menor, asi que 12500x100 no se reduciria nada.
     jpeg = _encode(Image.new("L", (12500, 100), 7), "JPEG")
