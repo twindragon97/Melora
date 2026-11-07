@@ -102,6 +102,9 @@ class PersonalizationSync extends Notifier<void> {
       case AccountLinkChangedEvent():
       case LastFmScrobblingChangedEvent():
       case LovedSyncChangedEvent():
+      case AccountStatusChangedEvent():
+      case AccountPermissionsChangedEvent():
+      case SessionRevokedEvent():
       case ReauthorizeRequiredEvent():
       case StreamClosingEvent():
         break;

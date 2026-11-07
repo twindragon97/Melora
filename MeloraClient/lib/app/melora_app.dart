@@ -12,6 +12,7 @@ import '../features/shell/mobile_toast_host.dart';
 import '../state/artwork_realtime_sync.dart';
 import '../state/import_sync.dart';
 import '../state/lastfm_sync.dart';
+import '../state/account_events_sync.dart';
 import '../state/personalization_sync.dart';
 import '../domain/session.dart';
 import '../state/real_audio_playback_provider.dart';
@@ -109,6 +110,8 @@ class _MeloraAppState extends ConsumerState<MeloraApp> {
     ref.watch(lastFmSyncProvider);
     // M23b C7: relectura de mixes y recomendaciones por tiempo real.
     ref.watch(personalizationSyncProvider);
+    // M24a-2 C3: permisos, desactivación y revocación por tiempo real.
+    ref.watch(accountEventsSyncProvider);
 
     return MaterialApp.router(
       debugShowCheckedModeBanner: false,

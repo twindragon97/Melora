@@ -99,6 +99,9 @@ class ArtworkRealtimeSync extends Notifier<void> {
       case LovedSyncChangedEvent():
       case PersonalizationStatusChangedEvent():
       case PersonalizationInvalidatedEvent():
+      case AccountStatusChangedEvent():
+      case AccountPermissionsChangedEvent():
+      case SessionRevokedEvent():
       case ReauthorizeRequiredEvent():
       case StreamClosingEvent():
         break;

@@ -285,6 +285,32 @@ abstract final class AppStrings {
   /// una pantalla nueva.
   static const String loginSessionEnded = 'Your session ended. Sign in again.';
 
+  /// M24a-2 C3: la cuenta se desactivó (evento `account.status_changed` o
+  /// `session.revoked` con `account_disabled`). Si el evento no llega, el
+  /// servidor no distingue este caso de una sesión revocada
+  /// (`auth.session_revoked`) y sale `loginSessionEnded`.
+  static const String loginAccountDisabled =
+      'Your account has been disabled. Contact the administrator.';
+
+  /// M24a-2 C3: `session.revoked` con `password_changed`.
+  static const String loginPasswordChanged =
+      'Your password was changed. Sign in again.';
+
+  /// M24a-2 C3: `session.revoked` con `user_revoked*`.
+  static const String loginSessionRevokedElsewhere =
+      'This session was signed out from another device. Sign in again.';
+
+  /// M24a-2 C3: texto de login según el `reason_code` de `session.revoked`.
+  static String loginMessageForRevocation(String? reasonCode) =>
+      switch (reasonCode) {
+        'account_disabled' => loginAccountDisabled,
+        'password_changed' => loginPasswordChanged,
+        'user_revoked' ||
+        'user_revoked_others' ||
+        'user_revoked_all' => loginSessionRevokedElsewhere,
+        _ => loginSessionEnded,
+      };
+
   /// M5 §4.4 y §11 P3 (decisión del owner, 2026-09-28): si el servidor no
   /// puede decir quién eres justo después de un login correcto, **no se
   /// entra**. Antes la app fingía que eras un oyente y escondía la

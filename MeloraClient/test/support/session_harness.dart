@@ -89,6 +89,7 @@ class SessionHarness {
     TokenStore? tokenStore,
     this.serverUrl = kHarnessServerUrl,
     Future<HandshakeResult> Function(String baseUrl)? handshakeHandler,
+    RealtimeChannelController Function()? channelFactory,
   }) : tokenStore = tokenStore ?? FakeTokenStore() {
     final Dio sessionDio = createMeloraDio(platformName: 'windows')
       ..httpClientAdapter = _RecordingAdapter(this);
@@ -97,7 +98,7 @@ class SessionHarness {
     container = ProviderContainer(
       overrides: <Override>[
         realtimeChannelControllerProvider.overrideWith(
-          StoppedRealtimeChannel.new,
+          channelFactory ?? StoppedRealtimeChannel.new,
         ),
         lastFmRepositoryProvider.overrideWithValue(
           FakeLastFmRepository()

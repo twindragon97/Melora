@@ -229,6 +229,9 @@ class DownloadSyncStore extends Notifier<DownloadSyncState> {
       case PersonalizationStatusChangedEvent():
       case PersonalizationInvalidatedEvent():
       case RealtimeHello():
+      case AccountStatusChangedEvent():
+      case AccountPermissionsChangedEvent():
+      case SessionRevokedEvent():
       case ReauthorizeRequiredEvent():
       case StreamClosingEvent():
         break;

@@ -182,6 +182,9 @@ class LastFmSync extends Notifier<void> with WidgetsBindingObserver {
       case ArtworkChangedEvent():
       case PlaylistImportChangedEvent():
       case PersonalizationInvalidatedEvent():
+      case AccountStatusChangedEvent():
+      case AccountPermissionsChangedEvent():
+      case SessionRevokedEvent():
       case ReauthorizeRequiredEvent():
       case StreamClosingEvent():
         break;

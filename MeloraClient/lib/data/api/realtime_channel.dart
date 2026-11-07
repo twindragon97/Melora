@@ -471,6 +471,9 @@ class RealtimeChannel {
       case LovedSyncChangedEvent():
       case PersonalizationStatusChangedEvent():
       case PersonalizationInvalidatedEvent():
+      case AccountStatusChangedEvent():
+      case AccountPermissionsChangedEvent():
+      case SessionRevokedEvent():
         _events.add(event);
     }
     return true;

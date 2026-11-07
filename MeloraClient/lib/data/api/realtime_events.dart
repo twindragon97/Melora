@@ -179,6 +179,38 @@ class PersonalizationInvalidatedEvent extends RealtimeEvent {
   final List<String> mixIds;
 }
 
+/// `account.status_changed` (M24a-2 S5): `data: {status}`. El servidor cierra
+/// después todos los canales del usuario. Es una optimización: el cierre puede
+/// ganar la carrera, así que la verdad es la siguiente petición autenticada.
+class AccountStatusChangedEvent extends RealtimeEvent {
+  const AccountStatusChangedEvent({required this.status});
+
+  final String status;
+
+  bool get isDisabled => status == 'disabled';
+}
+
+/// `account.permissions_changed` (M24a-2 S5): `data: {permissions_version}`.
+/// Sólo **avisa**: el cliente relee `/me/bootstrap`.
+class AccountPermissionsChangedEvent extends RealtimeEvent {
+  const AccountPermissionsChangedEvent({required this.permissionsVersion});
+
+  final int permissionsVersion;
+}
+
+/// `session.revoked` (M24a-2 S5): llega a todos los canales del usuario; el
+/// servidor sólo cierra el de [sessionId].
+class SessionRevokedEvent extends RealtimeEvent {
+  const SessionRevokedEvent({required this.sessionId, required this.reasonCode});
+
+  final String sessionId;
+
+  /// Tal cual el cable (`account_disabled`, `password_changed`,
+  /// `user_revoked`, `user_revoked_others`, `user_revoked_all`...): uno que
+  /// este cliente no conoce sólo cambia el texto.
+  final String? reasonCode;
+}
+
 enum ReauthorizeReason { tokenExpired, sessionInvalid }
 
 class ReauthorizeRequiredEvent extends RealtimeEvent {
@@ -292,6 +324,17 @@ RealtimeEvent? parseRealtimeEvent(String eventName, String rawData) {
               for (final Object? id in rawIds)
                 if (id is String) id,
           ],
+        );
+      case 'account.status_changed':
+        return AccountStatusChangedEvent(status: payload['status'] as String);
+      case 'account.permissions_changed':
+        return AccountPermissionsChangedEvent(
+          permissionsVersion: payload['permissions_version'] as int,
+        );
+      case 'session.revoked':
+        return SessionRevokedEvent(
+          sessionId: payload['session_id'] as String,
+          reasonCode: payload['reason_code'] as String?,
         );
       case 'reauthorize_required':
         return ReauthorizeRequiredEvent(switch (payload['reason']) {

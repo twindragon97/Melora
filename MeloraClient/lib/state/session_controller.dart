@@ -337,7 +337,34 @@ class SessionController extends Notifier<SessionState>
   }
 
   @override
-  Future<void> onSessionEnded() async {
+  Future<void> onSessionEnded() =>
+      endSession(_pendingEndMessage ?? AppStrings.loginSessionEnded);
+
+  /// Texto que usará el cierre que provoque la comprobación en curso de
+  /// [verifyThenEnd]; `null` fuera de ella.
+  String? _pendingEndMessage;
+
+  /// Un evento de cuenta (`pg_notify`, sin autenticar dentro de la base de
+  /// datos) nunca cierra la sesión por sí solo: se comprueba con el servidor
+  /// pidiendo `/me/bootstrap`. Si contesta `401` de sesión muerta, el
+  /// interceptor cierra con [message]; si contesta 200 la sesión sigue y el
+  /// evento era falso o llegó tarde.
+  Future<void> verifyThenEnd(String message) async {
+    if (state.tokens == null) {
+      return;
+    }
+    _pendingEndMessage = message;
+    try {
+      await reloadPermissions();
+    } finally {
+      _pendingEndMessage = null;
+    }
+  }
+
+  /// Cierra la sesión local sin llamar al servidor (ya la dio por muerta) y
+  /// vuelve al login con [message]. Lo usan `onSessionEnded` y los eventos de
+  /// cuenta (`account.status_changed`, `session.revoked`).
+  Future<void> endSession(String message) async {
     if (state.tokens == null) {
       // No había sesión viva que terminar. Sin esta guarda, un `401` de una
       // petición que salió sin credencial -- por un error de orden del propio
@@ -363,9 +390,48 @@ class SessionController extends Notifier<SessionState>
     // P3 (`docs/specifications/m4-sessions.md` §11, decidida el
     // 2026-09-25): vuelve al login con una explicación en el hueco de
     // mensaje que ya existe bajo los campos, no una pantalla nueva.
-    _resetToAuthRequired(errorMessage: AppStrings.loginSessionEnded);
+    _resetToAuthRequired(errorMessage: message);
     await _sweepArtworkDisk();
   }
+
+  /// Vuelve a pedir `GET /me/bootstrap` y aplica rol y permisos nuevos al
+  /// usuario en sesión, sin reiniciar (M24a-2 C3). Un fallo deja lo que había:
+  /// si la sesión murió, el `401` ya la cerró por el interceptor.
+  Future<void> reloadPermissions() async {
+    final ServerInfo? server = state.server;
+    final User? user = state.user;
+    if (server == null || user == null || state.tokens == null) {
+      return;
+    }
+    final int epoch = _sessionEpoch;
+    final BootstrapResult result = await ref
+        .read(authRepositoryProvider)
+        .bootstrap(baseUrl: server.url);
+    final User? current = state.user;
+    if (_sessionEpoch != epoch ||
+        result is! BootstrapSuccess ||
+        current == null ||
+        current.id != user.id) {
+      return;
+    }
+    final BootstrapResponse body = result.response;
+    state = state.copyWith(
+      user: current.copyWith(
+        role: body.user.role,
+        permissions: body.permissions,
+      ),
+      permissions: body.permissions,
+    );
+  }
+
+  /// La sesión que está viva en este aparato, para comparar con el
+  /// `session_id` de `session.revoked`.
+  String? get currentSessionId => state.tokens?.sessionId;
+
+  /// `true` mientras el usuario está cerrando sesión él mismo: un
+  /// `session.revoked` de ese cierre no debe pisar el texto ni repetirlo.
+  bool get isSigningOut =>
+      _signOutInFlight != null || _revokeAllInFlight != null;
 
   /// Guarda [refreshToken] según "Remember this device" (§8.3): en el
   /// almacén seguro si [remember] es `true`, o solo en memoria si no.
