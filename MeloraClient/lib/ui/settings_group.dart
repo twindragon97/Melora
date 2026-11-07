@@ -26,6 +26,7 @@ class SettingsRow {
     this.tagColor,
     this.onTap,
     this.isDimmed = false,
+    this.labelColor,
   }) : _kind = _SettingsRowKind.label,
        value = null,
        toggleValue = null,
@@ -38,6 +39,7 @@ class SettingsRow {
     this.subtitle,
     this.onTap,
   }) : _kind = _SettingsRowKind.value,
+       labelColor = null,
        toggleValue = null,
        onToggleChanged = null,
        disabledReason = null,
@@ -54,6 +56,7 @@ class SettingsRow {
     this.subtitle,
     this.disabledReason,
   }) : _kind = _SettingsRowKind.toggle,
+       labelColor = null,
        value = null,
        onTap = null,
        isDimmed = false,
@@ -69,6 +72,7 @@ class SettingsRow {
     this.value,
     this.disabledReason,
   }) : _kind = _SettingsRowKind.navigable,
+       labelColor = null,
        toggleValue = null,
        onToggleChanged = null,
        isDimmed = false,
@@ -88,6 +92,9 @@ class SettingsRow {
   final Gradient? leadingGradient;
   final String? tag;
   final Color? tagColor;
+
+  /// Color del título cuando no es el habitual (acción destructiva, D09).
+  final Color? labelColor;
 
   /// Fila de etiqueta que se pinta atenuada y no responde (p. ej. una función
   /// que aún no existe, con su etiqueta «Coming soon»).
@@ -183,7 +190,7 @@ class _SettingsRowTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final Color labelColor = row._isDisabled
         ? AppColors.textDisabled
-        : AppColors.textPrimary;
+        : row.labelColor ?? AppColors.textPrimary;
     final String? supportText = row.disabledReason ?? row.subtitle;
     final Widget? trailing = _trailing();
 

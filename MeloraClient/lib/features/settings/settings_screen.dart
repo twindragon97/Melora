@@ -347,8 +347,29 @@ class _AccountViewState extends ConsumerState<_AccountView> {
       tagColor: AppColors.textMuted,
       isDimmed: true,
     );
-    // «Private session» no se pinta aquí: no tiene soporte en el servidor
-    // (spec §2.1).
+    // Se observa el estado para repintar; `isActive` compara con el reloj.
+    final DateTime? privateEndsAt = ref
+        .watch(privateSessionControllerProvider)
+        .endsAt;
+    final bool isPrivateSessionActive = ref
+        .read(privateSessionControllerProvider.notifier)
+        .isActive;
+    final SettingsRow privateSessionRow = SettingsRow.toggle(
+      label: AppStrings.privacyPrivateSession,
+      subtitle: isPrivateSessionActive
+          ? AppStrings.privacyPrivateSessionOnSub(_clockTime(privateEndsAt!))
+          : AppStrings.privacyPrivateSessionOffSub,
+      toggleValue: isPrivateSessionActive,
+      onToggleChanged: _onTogglePrivateSession,
+    );
+    final SettingsRow signOutAllRow = SettingsRow.label(
+      label: _signingOutAll
+          ? AppStrings.accountSigningOutAll
+          : AppStrings.accountSignOutAll,
+      subtitle: AppStrings.accountSignOutAllSub,
+      labelColor: AppColors.error,
+      onTap: () => _confirmSignOutEverywhere(controller),
+    );
     final SettingsRow useHistoryRow = SettingsRow.toggle(
       label: AppStrings.accountUseHistory,
       // Mientras espera no afirma valor (R6/R7), pero dice que espera.
@@ -362,6 +383,7 @@ class _AccountViewState extends ConsumerState<_AccountView> {
       shell: shell,
       title: AppStrings.profilePrivacy,
       rows: <SettingsRow>[
+        privateSessionRow,
         useHistoryRow,
         if (personalization.hasReadFailed)
           SettingsRow.navigable(
@@ -384,7 +406,7 @@ class _AccountViewState extends ConsumerState<_AccountView> {
           SettingsGroup(
             shell: shell,
             title: AppStrings.accountSecurity,
-            rows: <SettingsRow>[passwordRow, twoFactorRow],
+            rows: <SettingsRow>[passwordRow, twoFactorRow, signOutAllRow],
           ),
         ] else
           SettingsGroup(
@@ -427,28 +449,54 @@ class _AccountViewState extends ConsumerState<_AccountView> {
             title: AppStrings.accountSignOutAllFailed,
             announce: true,
           ),
-        SubPageAction(
-          label: _signingOutAll
-              ? AppStrings.accountSigningOutAll
-              : AppStrings.accountSignOutAll,
-          style: SubPageActionStyle.destructive,
-          onPressed: () {
-            if (_signingOutAll) {
-              return;
-            }
-            unawaited(
-              runAfterUnsentListensWarning(
-                context: context,
-                ref: ref,
-                title: AppStrings.unsentListensSignOutEverywhereTitle,
-                confirmLabel: AppStrings.unsentListensSignOutAnyway,
-                action: () => _signOutEverywhere(controller),
-              ),
-            );
-          },
-        ),
+        // D09 la mete en «Security»; en móvil (09) es su propia tarjeta.
+        if (!isDesktop)
+          SubPageAction(
+            label: _signingOutAll
+                ? AppStrings.accountSigningOutAll
+                : AppStrings.accountSignOutAll,
+            style: SubPageActionStyle.destructive,
+            onPressed: () => _confirmSignOutEverywhere(controller),
+          ),
       ],
     );
+  }
+
+  void _confirmSignOutEverywhere(SessionController controller) {
+    if (_signingOutAll) {
+      return;
+    }
+    unawaited(
+      runAfterUnsentListensWarning(
+        context: context,
+        ref: ref,
+        title: AppStrings.unsentListensSignOutEverywhereTitle,
+        confirmLabel: AppStrings.unsentListensSignOutAnyway,
+        action: () => _signOutEverywhere(controller),
+      ),
+    );
+  }
+
+  void _onTogglePrivateSession(bool enabled) {
+    // R10: se anuncia sin mover el foco; el cambio de estado es síncrono.
+    unawaited(
+      SemanticsService.sendAnnouncement(
+        View.of(context),
+        AppStrings.privacyPrivateSessionAnnouncement(isOn: enabled),
+        Directionality.of(context),
+      ),
+    );
+    final PrivateSessionController privateSession = ref.read(
+      privateSessionControllerProvider.notifier,
+    );
+    enabled ? privateSession.activate() : privateSession.deactivate();
+  }
+
+  static String _clockTime(DateTime instant) {
+    final DateTime local = instant.toLocal();
+    final String hours = local.hour.toString().padLeft(2, '0');
+    final String minutes = local.minute.toString().padLeft(2, '0');
+    return '$hours:$minutes';
   }
 
   bool _signingOutAll = false;

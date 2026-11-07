@@ -1219,6 +1219,10 @@ abstract final class AppStrings {
   static const String privacyUseHistoryRetry = 'Try again';
   static String privacyUseHistoryAnnouncement({required bool isOn}) =>
       '$privacyUseHistory, ${isOn ? 'on' : 'off'}';
+  static String privacyPrivateSessionAnnouncement({required bool isOn}) =>
+      '$privacyPrivateSession, ${isOn ? 'on' : 'off'}';
+  static const String accountSignOutAllSub =
+      'Ends your session on every device';
   static const String privacyAdminNotice =
       'Server administrators can see who requested each download.';
   static const String helpLead = 'Version, guides and diagnostics.';

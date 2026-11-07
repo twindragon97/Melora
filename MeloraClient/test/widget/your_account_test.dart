@@ -20,6 +20,7 @@ import 'package:melora_client/domain/session.dart';
 import 'package:melora_client/domain/user.dart';
 import 'package:melora_client/features/settings/settings_screen.dart';
 import 'package:melora_client/state/playback_controller.dart';
+import 'package:melora_client/state/private_session_controller.dart';
 import 'package:melora_client/state/session_controller.dart';
 import 'package:melora_client/state/toast_controller.dart';
 import 'package:melora_client/ui/strings/app_strings.dart';
@@ -124,6 +125,8 @@ class _Pushes extends NavigatorObserver {
   }
 }
 
+late ProviderContainer _container;
+
 Future<(_Adapter, _Pushes)> _pump(
   WidgetTester tester,
   MeloraShell shell, {
@@ -168,6 +171,7 @@ Future<(_Adapter, _Pushes)> _pump(
     ],
   );
   addTearDown(container.dispose);
+  _container = container;
   await tester.pumpWidget(
     UncontrolledProviderScope(
       container: container,
@@ -242,9 +246,59 @@ void main() {
         expect(find.text(AppStrings.profileAccount), findsOneWidget);
       });
 
-      testWidgets('«Private session» no se pinta', (WidgetTester tester) async {
+      testWidgets('«Private session»: se pinta y conmuta el proveedor', (
+        WidgetTester tester,
+      ) async {
         await _pump(tester, shell);
-        expect(find.text(AppStrings.privacyPrivateSession), findsNothing);
+        final PrivateSessionController privateSession = _container.read(
+          privateSessionControllerProvider.notifier,
+        );
+        expect(find.text(AppStrings.privacyPrivateSession), findsOneWidget);
+        expect(
+          find.text(AppStrings.privacyPrivateSessionOffSub),
+          findsOneWidget,
+        );
+        expect(privateSession.isActive, isFalse);
+
+        await tester.tap(find.text(AppStrings.privacyPrivateSession));
+        await tester.pumpAndSettle();
+        expect(privateSession.isActive, isTrue);
+        expect(
+          find.text(AppStrings.privacyPrivateSessionOffSub),
+          findsNothing,
+        );
+
+        await tester.tap(find.text(AppStrings.privacyPrivateSession));
+        await tester.pumpAndSettle();
+        expect(privateSession.isActive, isFalse);
+        expect(
+          find.text(AppStrings.privacyPrivateSessionOffSub),
+          findsOneWidget,
+        );
+      });
+
+      testWidgets('«Sign out everywhere» vive donde dice el diseño', (
+        WidgetTester tester,
+      ) async {
+        await _pump(tester, shell);
+        final Finder signOut = find.text(AppStrings.accountSignOutAll);
+        expect(signOut, findsOneWidget);
+        expect(
+          find.text(AppStrings.accountSignOutAllSub),
+          shell == MeloraShell.desktop ? findsOneWidget : findsNothing,
+        );
+        if (shell == MeloraShell.desktop) {
+          // Entre «Security» y «Privacy»: dentro del grupo de seguridad.
+          final double security = tester
+              .getTopLeft(find.text(AppStrings.accountSecurity.toUpperCase()))
+              .dy;
+          final double privacy = tester
+              .getTopLeft(find.text(AppStrings.profilePrivacy.toUpperCase()))
+              .dy;
+          final double y = tester.getTopLeft(signOut).dy;
+          expect(y, greaterThan(security));
+          expect(y, lessThan(privacy));
+        }
       });
 
       testWidgets('«Use my history» lee, conmuta y escribe', (
