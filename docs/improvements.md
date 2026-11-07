@@ -1876,3 +1876,28 @@ dieron PASS.
    - la pastilla «Change» es un `GestureDetector` sin semántica de botón ni estado pulsado, y ya era así antes.
 10. **«Private session» en «Your account».** El subtítulo es el del cliente («Hide what you play on this device for 6
     hours»); la maqueta 09 dice «Plays are not saved to your history». El texto actual describe lo que hace de verdad.
+
+### 48c. Restos de M24a-2 (usuarios, 2026-11-07)
+
+Aplazados con decisión explícita del orquestador; todos bajos o informativos.
+
+1. **`auth.account_disabled` como oráculo de un token muerto.** Quien conserve un access o refresh token antiguo de
+   su propia cuenta puede saber si hoy está desactivada. Para endurecerlo, devolverlo sólo si la revocación de la
+   sesión fue `account_disabled` o mientras `session.expires_at` no haya pasado.
+2. **Mensaje perdido.** Si caducan a la vez el access token y el refresh token de una cuenta desactivada, el cliente
+   va al login con el texto genérico (`refresh_token_expired`) y no con «cuenta desactivada».
+3. **`melora_account_events` no está autenticado** dentro de la base: cualquier rol con `CONNECT` puede hacer
+   `NOTIFY`. En el servidor sólo provoca reconexiones del stream; el cliente verifica con `/me/bootstrap` antes de
+   cerrar la sesión. Falta documentar en ADR-0039 §7 qué roles pueden avisar.
+4. **El cierre por `permissions_changed` usa `session_invalid`**, que fuerza a rotar el refresh en cada dispositivo.
+   Un motivo propio sería más limpio.
+5. **Una petición de stream que valida antes de desactivar la cuenta y se registra después del aviso** sigue abierta
+   hasta la revalidación de 30 s. Los avisos perdidos durante una reconexión del listener los cubre la misma red de
+   30 s.
+6. **Ficha de usuario (C2b).** Se desvía de la maqueta en tres cosas:
+   - el chip de rol dice «Listener» y no «User»;
+   - el botón «⋯» va en el hero y no en la cabecera, porque `SubPage` no tiene hueco a la derecha;
+   - hay una línea extra con la última vez visto.
+7. **Lista (C1).** Bajo el nombre va el nombre de usuario y no el email, porque la lista no expone emails; el
+   «(you)» es propio.
+8. **Avatares de la vista de auditoría:** siguen coloreándose por índice y no con `adminAvatarGradient`.

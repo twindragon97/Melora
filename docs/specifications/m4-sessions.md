@@ -248,9 +248,15 @@ Y después, en este orden:
 | Cabecera `Authorization: Bearer <token>` presente y con forma | `401 auth.token_missing` |
 | Existe fila con ese hash | `401 auth.token_invalid` |
 | `now() < access_token_expires_at` | `401 auth.token_expired` |
+| **`app_user.status = 'active'`** | `401 auth.account_disabled` (M24a-2, `9d933881`; antes `auth.session_revoked`) |
 | `session.revoked_at IS NULL` | `401 auth.session_revoked` |
 | `now() < session.expires_at` | `401 auth.session_revoked` |
-| **`app_user.status = 'active'`** | `401 auth.session_revoked` |
+
+**Enmienda de M24a-2.** La comprobación de la cuenta pasa por delante de las de la sesión y tiene código propio, para que el cliente
+pueda decir que la cuenta se desactivó: desactivar también revoca las sesiones, y si fuera después siempre ganaría
+`session_revoked`. Sólo la ve quien presenta un token que ya existe en la base (un token desconocido se queda en
+`token_invalid`), y el login sigue igual de genérico. Quien conserve un token viejo de su propia cuenta puede saber si
+hoy está desactivada: riesgo bajo aceptado (mejoras §48c).
 
 La última fila **es la deuda 1**. No es una comprobación de cortesía: sin ella,
 desactivar una cuenta no la desconecta hasta que su access token caduque solo,
@@ -443,7 +449,8 @@ Cuando el `UPDATE` de §4.2 no encuentra un `active`, se lee la fila por
 | `rotated` | `now() - used_at > gracia` | **Reutilización** | `401 auth.session_revoked` |
 | `revoked` | — | **Reutilización** | `401 auth.session_revoked` |
 | `active` pero `expires_at` pasado | — | Marca `revoked` con `revoke_reason='expired'`. **No** es reutilización | `401 auth.refresh_token_expired` |
-| cualquiera, con sesión revocada o caducada, o cuenta no activa | — | Nada que revocar | `401 auth.session_revoked` |
+| cualquiera, con sesión revocada o caducada | — | Nada que revocar | `401 auth.session_revoked` |
+| cualquiera, con cuenta no activa (M24a-2) | — | Nada que revocar | `401 auth.account_disabled` |
 
 **Qué se revoca exactamente al detectar reutilización**, en una transacción
 (ADR-0006 §6: "se revoca la familia entera (la sesión)"):
@@ -638,7 +645,8 @@ cambiado y que el cliente ya tiene), con `access_token`, `token_type`,
 |---|---|---|
 | Token desconocido o mal formado | `401` | `auth.refresh_token_invalid` |
 | Token caducado | `401` | `auth.refresh_token_expired` |
-| Familia revocada, sesión caducada, **reutilización detectada**, cuenta no activa | `401` | `auth.session_revoked` |
+| Familia revocada, sesión caducada, **reutilización detectada** | `401` | `auth.session_revoked` |
+| Cuenta no activa (M24a-2) | `401` | `auth.account_disabled` |
 | Cuerpo mal formado o campo ausente | `422` | `validation_error` |
 | Exceso de peticiones | `429` | `rate_limited`, con `Retry-After` y `RateLimit-*` |
 | Cliente por debajo del mínimo | `426` | `client.too_old` |
