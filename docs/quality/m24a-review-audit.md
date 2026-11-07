@@ -196,3 +196,65 @@ el emulador: al guardar, la lista se queda sólo con la actual.
 
 **Laguna que sigue (superada, ver arriba):** el `flock` POSIX no se ha ejecutado nunca. Las pruebas corren en Windows (`msvcrt.locking`), y su
 primera vez real será el rebuild.
+
+## M24a-1b · Revisión y auditoría (2026-11-07)
+
+### Auditoría anticipada de S3 (`f64590b6`): BLOQUEADA medio, cerrada en `bd604d8b`
+- **F1:** `crop` sobre la imagen entera disparaba el tope global de 4 MP de Pillow después de un `load()` completo.
+  Con eso, una PNG pequeña costaba 160–320 MB, y además rechazaba PNG reales de más de 2000 px. Arreglo: `resize(box=)`
+  y la orientación aplicada a la imagen de 512.
+- **F2:** el `draft` no reducía los JPEG de proporción extrema. Topes desde la cabecera, decididos por el orquestador:
+  PNG 16 MP, JPEG 24 MP, proporción 4:1 y lado de 12000 px.
+- **F3:** mapeo defensivo de `struct.error`, `IndexError` y `KeyError`. En Pillow 13 no se reproduce.
+- **F4:** el ICC del PNG llegaba a la salida. Arreglo: `icc_profile=None` y `info` limpio.
+
+### Servidor `6ea4926d..bd604d8b`
+**Revisión: PASS.**
+- M1: un error después del COMMIT borraba el fichero nuevo.
+- M2: un `OSError` abortaba el barrido.
+- Bajos: L1 (el nombre de una prueba), L2 (`_SessionGone` respondía 403), L3 (el 409 se detectaba por el texto del
+  error) y L4 (ZWJ prohibido).
+- Decisión del orquestador sobre L4: se admite ZWJ, porque Spotify admite emojis compuestos.
+
+**Auditoría: PASS.**
+- C1: copia premultiplicada en `resize` de RGBA, unos 130 MiB por hueco de CPU.
+- H1: los JPEG progresivos guardan coeficientes a resolución completa.
+- H2: los sustitutos sueltos no se filtraban (`Cs`) y llegaban a `asyncpg`, que daba un 500.
+- Info:
+  - el avatar de un usuario desactivado se sigue sirviendo (se decide en M24a-2);
+  - `PATCH /me/profile` no tiene límite de peticiones;
+  - `PUT /me/avatar` no tiene límite por usuario;
+  - `api` no tiene `mem_limit`.
+
+**Arreglos en curso, uno por encargo:**
+- **A:** decodificador (C1, H1).
+- **B:** avatar (M1, M2, L1 y límite por usuario).
+- **C:** email y perfil (L2, L3, L4, H2 y límite de peticiones del perfil).
+
+### Cliente `6ea4926d..73cef3ab`
+**Auditoría: PASS.**
+- Los bytes del avatar no se liberan al cerrar sesión.
+- La imagen se decodifica sin `cacheWidth`.
+- `image_picker` deja una copia con EXIF y lee el fichero antes de comprobar su tamaño.
+
+**Revisión: FAIL medio.**
+- M1: cerrar la hoja mientras se guarda deja el cliente desactualizado sin avisar.
+- M2: el spinner de Save ignora `reduceMotion`.
+- Bajos:
+  - L1: un fallo del avatar queda cacheado.
+  - L3: los nuevos setters no tienen guarda de época.
+  - L4: la prueba de «sin salida» es vacua.
+  - L5: los botones no tienen semántica.
+  - L6: un mensaje es engañoso en el fallo parcial.
+- Desviaciones 1:1 que decide el owner:
+  - la pista de «email vacío»;
+  - `StatusBanner` en lugar de `.persist`;
+  - falta el host en el subtítulo de D09;
+  - el «Change» azul;
+  - el sitio de la lista de sesiones.
+
+**Arreglos en curso, uno por encargo:**
+- **1:** M1.
+- **2:** M2, L5 y L6.
+- **3:** caché del avatar, L1, L3 y las notas de la auditoría.
+- **4:** L4 y los huecos 1:1 (host y «Change» azul).
