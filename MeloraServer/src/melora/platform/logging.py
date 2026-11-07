@@ -11,6 +11,7 @@ from __future__ import annotations
 import logging
 import re
 import sys
+from urllib.parse import unquote
 
 _LOG_FORMAT = "%(asctime)s %(levelname)s %(name)s: %(message)s"
 _QUIET_LIBRARIES = ("httpx", "httpcore")
@@ -49,8 +50,22 @@ _EXTERNAL_PAGE_PATH = re.compile(
 )
 
 
+_INVITE_PREFIX = "invite/"
+
+
+def _is_invite_path(path: str) -> bool:
+    """Decide sobre la ruta decodificada y en minúsculas, porque es la que el enrutador acaba viendo.
+
+    `/invite%2Fcódigo` y `/%69nvite/código` llegan a la ruta `/invite/{code}`; `/INVITE/…` da 404
+    pero también se registra. Un `/` inicial repetido tampoco la libra.
+    """
+    return unquote(path).lstrip("/").lower().startswith(_INVITE_PREFIX)
+
+
 def redact_external_page_path(path: str) -> str:
-    """Tapa el identificador de las páginas externas en una ruta que se va a registrar."""
+    """Tapa el identificador de las páginas externas y el código de `/invite/` en una ruta a registrar."""
+    if _is_invite_path(path):
+        return f"/invite/{_REDACTED}"
     return _EXTERNAL_PAGE_PATH.sub(rf"\1{_REDACTED}", path)
 
 

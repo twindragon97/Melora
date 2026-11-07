@@ -85,6 +85,10 @@ from melora.identity.invitation_manage import InvitationManageService
 from melora.identity.invitation_preview import InvitationPreviewService
 from melora.identity.invitation_register import InvitationRegisterService
 from melora.interfaces.http.routes.auth_register import build_auth_register_router
+from melora.interfaces.http.routes.invite_page import (
+    INVITE_PAGE_RATE_LIMIT_PER_MINUTE,
+    build_invite_page_router,
+)
 from melora.interfaces.http.routes.admin_invitations import build_admin_invitations_router
 from melora.interfaces.http.routes.invitations_public import (
     PREVIEW_PATH as INVITATION_PREVIEW_PATH,
@@ -1150,6 +1154,12 @@ def create_app(
                 max_failed_attempts=load_invitation_max_failed_attempts(),
             ),
             login_service,
+        )
+    )
+    app.include_router(
+        build_invite_page_router(
+            load_public_url,
+            RefreshSessionRateLimiter(limit_per_minute=INVITE_PAGE_RATE_LIMIT_PER_MINUTE),
         )
     )
     app.include_router(

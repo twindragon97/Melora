@@ -21,6 +21,8 @@ PUBLIC_ENDPOINTS: frozenset[tuple[str, str]] = frozenset(
         ("POST", "/api/v1/invitations/preview"),
         # M24a-3 S5b: vuelve porque ya existe (`routes/auth_register.py`).
         ("POST", "/api/v1/auth/register"),
+        # M24a-3 S7: página para quien aún no tiene la app (`routes/invite_page.py`).
+        ("GET", "/invite/{code}"),
     }
 )
 
@@ -28,7 +30,7 @@ PUBLIC_ENDPOINTS: frozenset[tuple[str, str]] = frozenset(
 # Los tres caminos que estaban aquí por adelantado -- `/auth/register`,
 # `/invitations/preview` y el callback de Last.fm -- **se retiraron en M5**
 # (§5.4). Los copiaba el ADR y ninguno existía todavía. El de Last.fm volvió en M21 S6
-# `/invitations/preview` en M24a-3 S4 y `/auth/register` en M24a-3 S5b.
+# `/invitations/preview` en M24a-3 S4, `/auth/register` en M24a-3 S5b y `/invite/{code}` en S7.
 #
 # El problema no era tenerlos de más: era que AT-4 y AT-6 eximen **por
 # pertenencia a esta lista**, así que el día que alguien registrara una ruta
@@ -37,5 +39,4 @@ PUBLIC_ENDPOINTS: frozenset[tuple[str, str]] = frozenset(
 # protestara. "Deniega por defecto" debe ser cierto, no una intención.
 #
 # Cada uno vuelve cuando se escriba su endpoint, que es cuando hay alguien
-# que puede decidir si de verdad debe ser público. De M24a-3 ya no falta
-# ninguno salvo `/invite/{código}` (S7).
+# que puede decidir si de verdad debe ser público. De M24a-3 ya no falta ninguno.

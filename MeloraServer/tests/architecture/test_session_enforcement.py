@@ -262,6 +262,7 @@ def test_la_lista_publica_contiene_solo_endpoints_que_existen() -> None:
             ("GET", "/api/v1/integrations/lastfm/callback"),
             ("POST", "/api/v1/invitations/preview"),
             ("POST", "/api/v1/auth/register"),
+            ("GET", "/invite/{code}"),
         }
     )
 
