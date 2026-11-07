@@ -850,6 +850,9 @@ class SessionController extends Notifier<SessionState>
       result: LoginSuccess(result.response),
       rememberDevice: true,
       entryEpoch: entryEpoch,
+      // La cuenta ya existe: «perfil no disponible» contradiría la pantalla
+      // de aceptar invitación, que manda a iniciar sesión.
+      profileUnavailableMessage: AppStrings.registerAccountCreatedSignIn,
     );
     return state.phase == ConnectionPhase.authenticated
         ? result
@@ -861,6 +864,7 @@ class SessionController extends Notifier<SessionState>
     required LoginResult result,
     required bool rememberDevice,
     required int entryEpoch,
+    String profileUnavailableMessage = AppStrings.loginProfileUnavailable,
   }) async {
     // CF-8 F2 / CF-9 B-3: ni la respuesta del login, éxito o fallo, ni nada de
     // lo que sigue es de esta época si `changeServer`/un cierre ocurrió
@@ -948,7 +952,7 @@ class SessionController extends Notifier<SessionState>
             state.tokens?.accessToken ?? response.accessToken,
           );
           _inMemoryRefreshToken = null;
-          _resetToAuthRequired(errorMessage: AppStrings.loginProfileUnavailable);
+          _resetToAuthRequired(errorMessage: profileUnavailableMessage);
           return result;
         }
 

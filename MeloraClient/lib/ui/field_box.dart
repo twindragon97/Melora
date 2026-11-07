@@ -33,8 +33,15 @@ class FieldBox extends StatefulWidget {
     this.onChanged,
     this.onSubmitted,
     this.focusNode,
+    this.autocorrect = true,
+    this.enableSuggestions = true,
     super.key,
   });
+
+  /// Los mismos valores por defecto que `TextField`. Se apagan en campos cuyo
+  /// contenido no debe aprender el teclado (p. ej. el código de invitación).
+  final bool autocorrect;
+  final bool enableSuggestions;
 
   final TextEditingController controller;
   final String? hint;
@@ -125,6 +132,8 @@ class _FieldBoxState extends State<FieldBox> {
               focusNode: _focus,
               obscureText: widget.obscureText,
               keyboardType: widget.keyboardType,
+              autocorrect: widget.autocorrect,
+              enableSuggestions: widget.enableSuggestions,
               autofocus: widget.autofocus,
               onChanged: widget.onChanged,
               onSubmitted: widget.onSubmitted,

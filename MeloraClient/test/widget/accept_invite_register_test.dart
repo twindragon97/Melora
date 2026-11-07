@@ -40,6 +40,8 @@ import '../support/fake_token_store.dart';
 const String _code = '01HZX3K9M4N7P2Q5R8S6T0V1WA';
 
 class _PreviewAdapter implements HttpClientAdapter {
+  final List<RequestOptions> requests = <RequestOptions>[];
+
   @override
   void close({bool force = false}) {}
 
@@ -49,6 +51,7 @@ class _PreviewAdapter implements HttpClientAdapter {
     Stream<Uint8List>? requestStream,
     Future<void>? cancelFuture,
   ) async {
+    requests.add(options);
     return ResponseBody.fromString(
       jsonEncode(<String, dynamic>{
         'valid': true,
@@ -89,11 +92,12 @@ Future<({ProviderContainer container, FakeAuthRepository auth})> _pumpScreen(
   MeloraShell shell,
   RegisterHandler handler, {
   BootstrapHandler? bootstrapHandler,
+  _PreviewAdapter? previewAdapter,
 }) async {
   tester.view.physicalSize = const Size(900, 1600);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
-  final Dio dio = Dio()..httpClientAdapter = _PreviewAdapter();
+  final Dio dio = Dio()..httpClientAdapter = previewAdapter ?? _PreviewAdapter();
   final FakeAuthRepository auth = FakeAuthRepository(
     alwaysReturning(const LoginInvalidCredentials()),
     bootstrapHandler: bootstrapHandler,
@@ -435,6 +439,45 @@ void main() {
         expect(_button(tester).onPressed, isNull);
         expect(find.text(AppStrings.acceptInviteBackToSignIn), findsOneWidget);
         expect(find.text(AppStrings.acceptInviteUseAnotherCode), findsNothing);
+        // El login al que se vuelve dice que la cuenta existe, no «perfil».
+        expect(
+          setUp.container.read(sessionControllerProvider).errorMessage,
+          AppStrings.registerAccountCreatedSignIn,
+        );
+      });
+
+      testWidgets('B-S1: un enlace de otro host no cambia el servidor', (
+        tester,
+      ) async {
+        final _PreviewAdapter adapter = _PreviewAdapter();
+        final setUp = await _pumpScreen(
+          tester,
+          shell,
+          () async => RegisterSuccess(_registeredAccount()),
+          previewAdapter: adapter,
+        );
+        final Uri configured = Uri.parse(mock_users.currentServerInfo.url);
+
+        await tester.enterText(
+          find.byType(TextField),
+          'https://evil.example:9999/invite/$_code',
+        );
+        await tester.pump();
+        await tester.tap(find.text(AppStrings.acceptInviteContinue));
+        await _settle(tester);
+        final Finder fields = find.byType(TextField);
+        await tester.enterText(fields.at(0), 'ana');
+        await tester.enterText(fields.at(1), 'secret-pass-1');
+        await tester.enterText(fields.at(2), 'secret-pass-1');
+        await tester.pump();
+        await _tapCreate(tester);
+
+        expect(adapter.requests.single.uri.host, configured.host);
+        expect(adapter.requests.single.uri.port, configured.port);
+        expect(
+          Uri.parse(setUp.auth.registerCalls.single['base_url']! as String),
+          configured,
+        );
       });
 
       testWidgets('429 y «otro código»: el paso de pegar explica la espera', (

@@ -371,6 +371,11 @@ abstract final class AppStrings {
   static const String loginProfileUnavailable =
       "Signed in, but your profile couldn't be loaded. Try again.";
 
+  /// Texto propio (no de Spotify): tras registrarse, la cuenta existe pero la
+  /// sesión no se pudo abrir, y el login debe decir eso y no «perfil».
+  static const String registerAccountCreatedSignIn =
+      'Your account was created. Sign in to continue.';
+
   /// `docs/specifications/m3-login.md` §3.5: retardo progresivo por cuenta,
   /// siempre `401`, nunca `429` -- el mensaje es el único indicio.
   static String loginRateLimitedMessage(int retryAfterSeconds) {

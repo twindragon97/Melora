@@ -186,6 +186,42 @@ void main() {
         expect(setUp.adapter.requests, isEmpty);
       });
 
+      testWidgets('B-S1: un enlace de otro host no cambia el servidor', (
+        WidgetTester tester,
+      ) async {
+        final setUp = await _setUp(
+          tester,
+          shell,
+          _PreviewAdapter(200, _validBody()),
+        );
+        await tester.pumpWidget(
+          _wrap(setUp.container, shell, const AcceptInviteScreen()),
+        );
+        final Uri configured = Uri.parse(mock_users.currentServerInfo.url);
+
+        await _submitCode(tester, 'https://evil.example:9999/invite/$_code');
+
+        final Uri requested = setUp.adapter.requests.single.uri;
+        expect(requested.host, configured.host);
+        expect(requested.port, configured.port);
+      });
+
+      testWidgets('B-S3: el campo del código no se autocorrige ni sugiere', (
+        WidgetTester tester,
+      ) async {
+        final setUp = await _setUp(tester, shell, _PreviewAdapter(200, {}));
+        await tester.pumpWidget(
+          _wrap(setUp.container, shell, const AcceptInviteScreen()),
+        );
+
+        final TextField field = tester.widget<TextField>(
+          find.byType(TextField),
+        );
+
+        expect(field.autocorrect, isFalse);
+        expect(field.enableSuggestions, isFalse);
+      });
+
       testWidgets('manda el código normalizado aunque se pegue el enlace', (
         WidgetTester tester,
       ) async {

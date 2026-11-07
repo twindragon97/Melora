@@ -279,6 +279,8 @@ class _AcceptInviteScreenState extends ConsumerState<AcceptInviteScreen> {
         FieldBox(
           controller: _codeController,
           autofocus: true,
+          autocorrect: false,
+          enableSuggestions: false,
           hasError: hasError,
           onSubmitted: (_) => _onContinue(),
         ),

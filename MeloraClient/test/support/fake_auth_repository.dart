@@ -170,6 +170,7 @@ class FakeAuthRepository implements AuthRepository {
     String? deviceId,
   }) {
     registerCalls.add(<String, Object?>{
+      'base_url': baseUrl,
       'code': code,
       'username': username,
       'password': password,
