@@ -32,10 +32,11 @@ from melora.audit.entry import (
     InvitationRevokeCause,
 )
 from melora.audit.store import record
+from melora.identity.invitation_authority import ACTIVE_STATUS
 from melora.identity.permissions import Role
 from melora.platform.errors import DatabaseUnavailableError
 
-_SELECT_ACTOR_ROLE_SQL = text("SELECT role FROM app_user WHERE id = :user_id FOR SHARE")
+_SELECT_ACTOR_ROLE_SQL = text("SELECT role, status FROM app_user WHERE id = :user_id FOR SHARE")
 
 # Las tres condiciones de «pendiente» son las mismas en la lista y en la revocación.
 _PENDING = "i.revoked_at IS NULL AND i.uses < i.max_uses AND i.expires_at > :now"
@@ -158,4 +159,7 @@ class InvitationManageService:
     @staticmethod
     async def _actor_role(connection: object, actor_id: UUID) -> Role | None:
         row = (await connection.execute(_SELECT_ACTOR_ROLE_SQL, {"user_id": actor_id})).mappings().first()  # type: ignore[attr-defined]
-        return None if row is None else Role(row["role"])
+        # Un actor que no está activo se trata como sin rol (coherente con crear).
+        if row is None or row["status"] != ACTIVE_STATUS:
+            return None
+        return Role(row["role"])

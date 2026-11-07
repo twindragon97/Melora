@@ -66,12 +66,14 @@ _SELECT_INVITATION_SQL = text(
 _ISSUER_SQL = text("SELECT status, role FROM app_user WHERE id = :issuer_id")
 _LOCK_ISSUER_SQL = text("SELECT status, role FROM app_user WHERE id = :issuer_id FOR UPDATE")
 _LOCK_INVITATION_SQL = text(
-    "SELECT created_by_user_id, offered_role FROM invitation WHERE id = :invitation_id FOR UPDATE"
+    "SELECT created_by_user_id, offered_role, uses, max_uses, revoked_at, expires_at > now() AS live "
+    "FROM invitation WHERE id = :invitation_id FOR UPDATE"
 )
-# N2: sólo cuenta contra una invitación todavía canjeable; atómico frente a registros concurrentes.
+# N2: sólo cuenta contra una invitación todavía canjeable (no caducada tampoco); atómico frente a registros
+# concurrentes. La caducidad se compara con el reloj de la base, no con uno fijado antes de Argon2.
 _COUNT_FAILURE_SQL = text(
     "UPDATE invitation SET failed_attempts = failed_attempts + 1 "
-    "WHERE id = :invitation_id AND revoked_at IS NULL AND uses < max_uses "
+    "WHERE id = :invitation_id AND revoked_at IS NULL AND uses < max_uses AND expires_at > now() "
     "RETURNING failed_attempts, offered_role"
 )
 # R1a: reserva duradera de un intento **antes** de Argon2. Acota los hashes por código a `max_failed_attempts`
@@ -79,7 +81,7 @@ _COUNT_FAILURE_SQL = text(
 _RESERVE_ATTEMPT_SQL = text(
     "UPDATE invitation SET failed_attempts = failed_attempts + 1 "
     "WHERE id = :invitation_id AND failed_attempts < :max_failed_attempts AND revoked_at IS NULL "
-    "AND uses < max_uses AND expires_at > :now "
+    "AND uses < max_uses AND expires_at > now() "
     "RETURNING failed_attempts, offered_role"
 )
 _AUTO_REVOKE_SQL = text(
@@ -89,7 +91,7 @@ _AUTO_REVOKE_SQL = text(
 _REDEEM_SQL = text(
     "UPDATE invitation SET uses = uses + 1, failed_attempts = failed_attempts - 1, "
     "redeemed_at = :now, redeemed_by_user_id = :user_id "
-    "WHERE id = :invitation_id AND uses < max_uses AND revoked_at IS NULL AND expires_at > :now "
+    "WHERE id = :invitation_id AND uses < max_uses AND revoked_at IS NULL AND expires_at > now() "
     "RETURNING offered_role"
 )
 
@@ -217,7 +219,7 @@ class InvitationRegisterService:
                 await self._count_failure(invitation["id"], now)
                 return PasswordPolicyRejected(reason=str(exc))
 
-            reserved = await self._reserve_attempt(invitation["id"], now)
+            reserved = await self._reserve_attempt(invitation["id"])
             if reserved is None:
                 # Otra petición en paralelo agotó el tope o consumió el código: ya no es canjeable.
                 return self._reject_unredeemable(client_key)
@@ -228,7 +230,6 @@ class InvitationRegisterService:
                 issuer_id=invitation["created_by_user_id"],
                 username=username,
                 password_hash=password_hash,
-                now=now,
             )
             if isinstance(result, UsernameTaken):
                 # El fallo ya está contado por la reserva; sólo falta revocar si alcanzó el tope. Después
@@ -242,7 +243,7 @@ class InvitationRegisterService:
                 "No se pudo completar el registro: la base de datos no respondió."
             ) from exc
 
-    async def _reserve_attempt(self, invitation_id: UUID, now: datetime) -> dict | None:
+    async def _reserve_attempt(self, invitation_id: UUID) -> dict | None:
         """Reserva un intento de forma atómica; `None` si ya no queda ninguno. Un fallo de la base se propaga."""
         async with self._engine.connect() as connection:
             async with connection.begin():
@@ -253,7 +254,6 @@ class InvitationRegisterService:
                             {
                                 "invitation_id": invitation_id,
                                 "max_failed_attempts": self._max_failed_attempts,
-                                "now": now,
                             },
                         )
                     )
@@ -363,9 +363,11 @@ class InvitationRegisterService:
         issuer_id: UUID,
         username: str,
         password_hash: str,
-        now: datetime,
     ) -> RegisterResult:
         user_id = uuid4()
+        # Tras Argon2 y la cola del semáforo: `redeemed_at` y `created_at` llevan la hora del canje, no la
+        # de la petición. La vigencia la decide `now()` de SQL en las sentencias.
+        now = self._now()
         keyring = self._keyring_provider()
         try:
             async with self._engine.connect() as connection:
@@ -385,6 +387,14 @@ class InvitationRegisterService:
                         .first()
                     )
                     if issuer is None or locked is None or locked["created_by_user_id"] != issuer_id:
+                        raise _RollBack(InvitationInvalid())
+                    # Revalidar bajo bloqueo y **antes** del INSERT: si otro canjeó mientras esperábamos, un
+                    # nombre repetido no puede salir como 409 con un código ya gastado (oráculo de nombres).
+                    if (
+                        locked["uses"] >= locked["max_uses"]
+                        or locked["revoked_at"] is not None
+                        or not locked["live"]
+                    ):
                         raise _RollBack(InvitationInvalid())
                     issuer_role = Role(issuer["role"])
                     offered_role = Role(locked["offered_role"])

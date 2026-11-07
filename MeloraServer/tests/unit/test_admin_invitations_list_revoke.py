@@ -78,7 +78,7 @@ class _Connection:
             raise OperationalError("SELECT", {}, OSError("caida"))
         engine.calls.append((statement, params))
         if statement is module._SELECT_ACTOR_ROLE_SQL:
-            return _Result([{"role": engine.actor_role.value}])
+            return _Result([{"role": engine.actor_role.value, "status": engine.actor_status}])
         if statement in (module._LIST_SQL, module._LIST_OWN_SQL):
             rows = [r for r in engine.table if _pending(r, params["now"])]
             if statement is module._LIST_OWN_SQL:
@@ -104,6 +104,7 @@ class _Engine:
         self.table = table
         self.calls: list[tuple[object, dict | None]] = []
         self.down = False
+        self.actor_status = "active"
 
     @asynccontextmanager
     async def connect(self):  # type: ignore[no-untyped-def]
@@ -281,6 +282,23 @@ async def test_unknown_revoked_expired_or_used_is_the_same_404(
 
     assert response.status_code == 404
     assert response.json()["code"] == "invitations.not_found"
+    assert harness.recorded == []
+
+
+async def test_a_non_active_actor_has_no_role_so_lists_nothing_and_revokes_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    table = _mixed_table()
+    harness = _Harness(monkeypatch, Role.OWNER, table)
+    harness.engine.actor_status = "disabled"
+
+    listed = await harness.request("GET")
+    revoked = await harness.request("DELETE", f"/{uuid.UUID(int=1002)}")
+
+    assert listed.status_code == 200
+    assert listed.json() == {"invitations": []}
+    assert revoked.status_code == 404
+    assert table[1]["revoked_at"] is None
     assert harness.recorded == []
 
 

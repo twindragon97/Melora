@@ -72,6 +72,8 @@ class _Engine:
         self.reserve_rows = 1  # 0 = la reserva no devuelve fila
         self.reserve_error = False
         self.fail_revoke_statement = False
+        # Cambios que ocurren entre la lectura sin bloqueo y el bloqueo (otro canje, revocación, caducidad).
+        self.locked_changes: dict[str, object] = {}
 
     @asynccontextmanager
     async def connect(self):
@@ -100,7 +102,12 @@ class _Engine:
                 if "FROM app_user" in sql:
                     return _Result(engine.issuer)
                 if "FOR UPDATE" in sql:
-                    return _Result(engine.invitation)
+                    if engine.invitation is None:
+                        return _Result(None)
+                    # `live` lo calcula la base (`expires_at > now()`); aquí, contra el reloj del doble.
+                    locked = {**engine.invitation, **engine.locked_changes}
+                    locked["live"] = locked["expires_at"] > NOW
+                    return _Result(locked)
                 if sql.startswith("INSERT INTO app_user"):
                     if engine.insert_error:
                         raise IntegrityError("INSERT", {}, Exception("ux_app_user_username"))
@@ -359,6 +366,42 @@ async def test_emisor_cambiado_bajo_bloqueo(audit_entries: list) -> None:
     engine.connect = connect  # type: ignore[method-assign]
     assert await _register(service) == InvitationInvalid()
     assert engine.insert_params is None
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"uses": 1},
+        {"revoked_at": NOW - timedelta(seconds=1)},
+        {"expires_at": NOW - timedelta(seconds=1)},
+    ],
+    ids=["usada", "revocada", "caducada"],
+)
+async def test_invitacion_ya_no_canjeable_bajo_bloqueo_no_inserta_ni_revela_el_nombre(
+    change: dict, audit_entries: list
+) -> None:
+    # El INSERT chocaría con un nombre existente; aun así no debe llegar a ejecutarse (oráculo de nombres).
+    engine = _Engine(_invitation(), insert_error=True)
+    engine.locked_changes = change
+    service, _, _ = _service(engine)
+    assert await _register(service) == InvitationInvalid()
+    assert engine.insert_params is None
+    assert not any(sql.startswith("INSERT INTO app_user") for sql in engine.statements)
+    assert engine.redeem_params is None
+    assert engine.outcome == "rollback"
+    assert audit_entries == []
+
+
+def test_las_sentencias_de_vigencia_usan_el_reloj_de_la_base() -> None:
+    for statement in (
+        invitation_register._REDEEM_SQL,
+        invitation_register._RESERVE_ATTEMPT_SQL,
+        invitation_register._COUNT_FAILURE_SQL,
+    ):
+        sql = str(statement)
+        assert "expires_at > now()" in sql
+        assert "expires_at > :now" not in sql
+    assert "expires_at > now() AS live" in str(invitation_register._LOCK_INVITATION_SQL)
 
 
 async def test_update_sin_filas_es_carrera_perdida_y_deshace_el_alta(audit_entries: list) -> None:
