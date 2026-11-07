@@ -20,6 +20,7 @@ import '../../features/downloads/downloads_screen.dart';
 import '../../features/downloads/needs_pick_screen.dart';
 import '../../features/home/home_screen.dart';
 import '../../features/player/player_screen.dart';
+import '../../features/admin/admin_invitation_detail.dart';
 import '../../features/admin/admin_screen.dart';
 import '../../features/admin/admin_user_detail.dart';
 import '../../features/lastfm/lastfm_screen.dart';
@@ -113,6 +114,12 @@ List<RouteBase> _settingsAndAdminRoutes() => <RouteBase>[
     path: Routes.adminUserPattern,
     builder: (_, GoRouterState state) =>
         AdminUserDetailScreen(userId: state.pathParameters['userId']!),
+  ),
+  GoRoute(
+    path: Routes.adminInvitationPattern,
+    builder: (_, GoRouterState state) => AdminInvitationDetailScreen(
+      invitationId: state.pathParameters['invitationId']!,
+    ),
   ),
   GoRoute(
     path: Routes.adminSectionPattern,

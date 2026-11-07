@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../data/api/admin_invitations_repository.dart';
 import '../data/api/admin_users_repository.dart';
 import '../data/api/profile_repository.dart' show ownAvatarRetry;
 import 'session_controller.dart';
@@ -23,6 +24,22 @@ final adminUsersProvider = FutureProvider.autoDispose<AdminUsersResult>((
   }
   return ref.watch(adminUsersRepositoryProvider).fetchUsers(baseUrl: baseUrl);
 });
+
+/// Invitaciones pendientes (`GET /admin/invitations`, `invitations.manage`).
+/// Mismas reglas que [adminUsersProvider]: `autoDispose`, solo la URL del
+/// estado de sesión, y los fallos son valores del resultado.
+final adminInvitationsProvider =
+    FutureProvider.autoDispose<PendingInvitationsResult>((Ref ref) async {
+      final String? baseUrl = ref.watch(
+        sessionControllerProvider.select((s) => s.server?.url),
+      );
+      if (baseUrl == null) {
+        return const PendingInvitationsFailure();
+      }
+      return ref
+          .watch(adminInvitationsRepositoryProvider)
+          .fetchPending(baseUrl: baseUrl);
+    });
 
 /// Detalle de una cuenta (`GET /admin/users/{id}`). Se invalida tras cada
 /// acción y ante un `409`; mientras recarga conserva el valor anterior.

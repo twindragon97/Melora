@@ -6,6 +6,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:melora_client/data/api/admin_invitations_repository.dart';
 import 'package:melora_client/data/api/admin_users_repository.dart';
 import 'package:melora_client/data/api/lastfm_repository.dart';
 import 'package:melora_client/data/api/personalization_settings_repository.dart';
@@ -49,6 +50,15 @@ class _NoUsersRepository extends AdminUsersRepository {
       const AdminUsersLoaded(<AdminUserSummary>[]);
 }
 
+class _NoInvitationsRepository extends AdminInvitationsRepository {
+  _NoInvitationsRepository() : super(Dio());
+
+  @override
+  Future<PendingInvitationsResult> fetchPending({
+    required String baseUrl,
+  }) async => const PendingInvitationsLoaded(<PendingInvitation>[]);
+}
+
 Future<ProviderContainer> _signedIn({Role role = Role.owner}) async {
   final ProviderContainer container = ProviderContainer(
     overrides: [
@@ -64,6 +74,10 @@ Future<ProviderContainer> _signedIn({Role role = Role.owner}) async {
       downloadTickSchedulerProvider.overrideWithValue((_, _) => () {}),
       // La lista de cuentas es real (M24a-2 C1): sin doble pediría a la red.
       adminUsersRepositoryProvider.overrideWithValue(_NoUsersRepository()),
+      // Igual con las invitaciones pendientes (M24a-3 C1).
+      adminInvitationsRepositoryProvider.overrideWithValue(
+        _NoInvitationsRepository(),
+      ),
       lastFmRepositoryProvider.overrideWithValue(FakeLastFmRepository()),
       personalizationSettingsRepositoryProvider.overrideWithValue(
         FakePersonalizationSettingsRepository(),

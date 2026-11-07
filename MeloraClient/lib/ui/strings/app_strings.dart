@@ -1831,6 +1831,81 @@ abstract final class AppStrings {
   static const String adminUserActionFailed =
       'Could not complete that. Try again.';
 
+  // Invitaciones pendientes (M24a-3 C1; marcos 01 / 03 y D01 / D03).
+  static const String adminPendingInvites = 'Pending invites';
+  static const String adminInviteTitleUser = 'User invite';
+  static const String adminInviteTitleAdmin = 'Admin invite';
+  // El marco enseña «User» para `listener`; el resto de la app dice «Listener».
+  static const String adminInviteTagUser = 'User';
+  static const String adminInviteTagAdmin = 'Admin';
+  static const String adminInviteColumnInvite = 'Invite';
+  static const String adminInviteColumnRole = 'Role';
+  static const String adminInviteColumnCreatedBy = 'Created by / expires';
+  static const String adminInviteLoadFailed =
+      'Could not load the pending invites.';
+  static const String adminInviteForbidden =
+      'You no longer have permission to see invites.';
+  static String adminInviteSubtitle(String createdBy, String expiresIn) =>
+      'Created by $createdBy · expires $expiresIn';
+  static String adminInviteTableDetail(String createdBy, String expiresIn) =>
+      '$createdBy · expires $expiresIn';
+  static const String adminInviteDetailTitle = 'Pending invite';
+  static const String adminInviteCreatedBy = 'Created by';
+  static const String adminInviteCreatedRow = 'Created';
+  static const String adminInviteExpires = 'Expires';
+  static const String adminInviteLinkNote =
+      'For security the link cannot be shown again. If it was lost, revoke '
+      'this invite and create a new one.';
+  static const String adminInviteRevoke = 'Revoke invite';
+  static const String adminInviteRevoking = 'Revoking…';
+  static const String adminInviteRevokeConfirmTitle = 'Revoke this invite?';
+  static const String adminInviteRevokeConfirmBody =
+      'The link stops working right away. This cannot be undone.';
+  static const String adminInviteRevokedToast = 'Invite revoked';
+  static const String adminInviteGone =
+      'This invite is no longer pending, or it is not yours to revoke. '
+      'The list has been refreshed.';
+  static const String adminInviteRevokeFailed =
+      'Could not revoke the invite. Try again.';
+
+  /// «in 6 days» / «in 23 h» / «in 12 min»: lo que falta hasta [expiresAt].
+  /// Por debajo de un minuto, o con el reloj adelantado, «in under a minute».
+  static String adminInviteExpiresIn(DateTime expiresAt, DateTime now) {
+    final Duration left = expiresAt.difference(now);
+    if (left.inMinutes < 1) {
+      return 'in under a minute';
+    }
+    if (left.inHours < 1) {
+      return 'in ${left.inMinutes} min';
+    }
+    if (left.inDays < 1) {
+      return 'in ${left.inHours} h';
+    }
+    return left.inDays == 1 ? 'in 1 day' : 'in ${left.inDays} days';
+  }
+
+  /// «Nov 4, 18:12», en hora local.
+  static String adminInviteCreatedAt(DateTime createdAt) {
+    const List<String> months = <String>[
+      'Jan',
+      'Feb',
+      'Mar',
+      'Apr',
+      'May',
+      'Jun',
+      'Jul',
+      'Aug',
+      'Sep',
+      'Oct',
+      'Nov',
+      'Dec',
+    ];
+    final DateTime local = createdAt.toLocal();
+    final String hour = local.hour.toString().padLeft(2, '0');
+    final String minute = local.minute.toString().padLeft(2, '0');
+    return '${months[local.month - 1]} ${local.day}, $hour:$minute';
+  }
+
   /// Etiqueta legible de un permiso revocable; uno desconocido se enseña tal
   /// cual para no esconderlo.
   static String adminPermissionLabel(String code) => switch (code) {

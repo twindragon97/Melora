@@ -37,7 +37,11 @@ import 'listen_outbox.dart' show listenOutboxProvider;
 import '../ui/strings/app_strings.dart';
 import 'admin_audit.dart' show adminAuditProvider;
 import 'admin_users.dart'
-    show adminUserDetailProvider, adminUsersProvider, otherUserAvatarBytesProvider;
+    show
+        adminInvitationsProvider,
+        adminUserDetailProvider,
+        adminUsersProvider,
+        otherUserAvatarBytesProvider;
 import 'own_avatar.dart' show ownAvatarBytesProvider;
 import 'artwork_providers.dart';
 import 'artwork_realtime_sync.dart';
@@ -1120,6 +1124,7 @@ class SessionController extends Notifier<SessionState>
       ..invalidate(ownAvatarBytesProvider)
       ..invalidate(otherUserAvatarBytesProvider)
       ..invalidate(adminUsersProvider)
+      ..invalidate(adminInvitationsProvider)
       ..invalidate(adminUserDetailProvider)
       ..invalidate(adminAuditProvider)
       // Likes, álbumes guardados y artistas seguidos (M10): cada uno ya se

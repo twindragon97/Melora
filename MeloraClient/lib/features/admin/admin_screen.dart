@@ -31,6 +31,7 @@ import '../../app/theme/app_colors.dart';
 import '../../app/theme/app_gradients.dart';
 import '../../app/theme/app_typography.dart';
 import '../../app/theme/melora_shell.dart';
+import '../../data/api/admin_invitations_repository.dart';
 import '../../data/api/admin_users_repository.dart';
 import '../../domain/admin.dart';
 import '../../domain/download.dart';
@@ -48,6 +49,7 @@ import '../common/page_layout.dart';
 import '../profile/profile_screen.dart' show canAdministerInstance, isLiveJob;
 import '../profile/sub_page.dart';
 import 'admin_audit_view.dart';
+import 'admin_invitation_detail.dart';
 import 'admin_user_detail.dart';
 
 /// Ancho del panel de detalle de escritorio (D05).
@@ -130,9 +132,23 @@ class _UsersView extends ConsumerStatefulWidget {
 class _UsersViewState extends ConsumerState<_UsersView> {
   String? _selectedUserId;
 
+  /// La invitación abierta en el panel de escritorio. Se guarda entera y no su
+  /// id: tras un `404` la lista ya no la trae y el panel debe seguir con su
+  /// aviso. Elegir una cuenta o una invitación suelta la otra selección.
+  PendingInvitation? _selectedInvitation;
+
   @override
   void initState() {
     super.initState();
+    // Mismo motivo que arriba, para las invitaciones pendientes.
+    final bool invitesWereAlive = ref.exists(adminInvitationsProvider);
+    if (invitesWereAlive) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          ref.invalidate(adminInvitationsProvider);
+        }
+      });
+    }
     // El subtítulo «N accounts» del perfil mantiene vivo el proveedor, así que
     // sin esto la lista reutilizaría una respuesta vieja (rol desfasado).
     // Invalidar conserva el valor anterior mientras recarga: sin parpadeo.
@@ -154,6 +170,34 @@ class _UsersViewState extends ConsumerState<_UsersView> {
     final AdminUsersResult? result = async.value;
     final bool isDesktop =
         ref.watch(meloraShellProvider) == MeloraShell.desktop;
+    // Sin `invitations.manage` la petición daría 403: ni se hace.
+    final bool canManageInvitations = ref.watch(
+      sessionControllerProvider.select(
+        (s) => s.permissions.contains(Permission.invitationsManage),
+      ),
+    );
+    final AsyncValue<PendingInvitationsResult>? invitationsAsync =
+        canManageInvitations ? ref.watch(adminInvitationsProvider) : null;
+    final PendingInvitationsResult? invitationsResult =
+        invitationsAsync?.value;
+    final List<PendingInvitation>? invitations =
+        invitationsResult is PendingInvitationsLoaded
+        ? invitationsResult.invitations
+        : null;
+    // Un fallo de las invitaciones no tapa la lista de cuentas: se dice aparte.
+    final Widget? invitationsError =
+        invitationsAsync != null &&
+            invitations == null &&
+            (invitationsResult != null || invitationsAsync.hasError)
+        ? _UsersError(
+            message: invitationsResult is PendingInvitationsForbidden
+                ? AppStrings.adminInviteForbidden
+                : AppStrings.adminInviteLoadFailed,
+            onRetry: invitationsResult is PendingInvitationsForbidden
+                ? null
+                : () => ref.invalidate(adminInvitationsProvider),
+          )
+        : null;
 
     final List<Widget> body = switch (result) {
       null => <Widget>[
@@ -171,6 +215,12 @@ class _UsersViewState extends ConsumerState<_UsersView> {
               label: AppStrings.adminAccounts,
               value: '${users.length}',
             ),
+            if (invitations != null)
+              SubPageStat(
+                label: AppStrings.adminPendingInvites,
+                value: '${invitations.length}',
+                color: AppColors.warningLight,
+              ),
           ],
         ),
         isDesktop
@@ -178,15 +228,39 @@ class _UsersViewState extends ConsumerState<_UsersView> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: <Widget>[
                   Expanded(
-                    child: _UsersTable(
-                      users: users,
-                      avatars: _avatarsOf(ref, users),
-                      selectedUserId: _selectedUserId,
-                      onSelect: (String id) =>
-                          setState(() => _selectedUserId = id),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: <Widget>[
+                        _UsersTable(
+                          users: users,
+                          avatars: _avatarsOf(ref, users),
+                          selectedUserId: _selectedUserId,
+                          onSelect: (String id) => setState(() {
+                            _selectedUserId = id;
+                            _selectedInvitation = null;
+                          }),
+                        ),
+                        if (invitations != null && invitations.isNotEmpty) ...<Widget>[
+                          const SizedBox(height: 22),
+                          _InvitationsTable(
+                            invitations: invitations,
+                            selectedId: _selectedInvitation?.id,
+                            onSelect: (PendingInvitation invitation) =>
+                                setState(() {
+                                  _selectedInvitation = invitation;
+                                  _selectedUserId = null;
+                                }),
+                          ),
+                        ],
+                        if (invitationsError != null) ...<Widget>[
+                          const SizedBox(height: 22),
+                          invitationsError,
+                        ],
+                      ],
                     ),
                   ),
-                  if (_selectedUserId != null) ...<Widget>[
+                  if (_selectedUserId != null ||
+                      _selectedInvitation != null) ...<Widget>[
                     const SizedBox(width: 24),
                     Container(
                       key: const ValueKey<String>('admin-detail-panel'),
@@ -198,20 +272,49 @@ class _UsersViewState extends ConsumerState<_UsersView> {
                           left: BorderSide(color: AppColors.rowDivider),
                         ),
                       ),
-                      child: AdminUserDetailPanel(
-                        key: ValueKey<String>(_selectedUserId!),
-                        userId: _selectedUserId!,
-                      ),
+                      child: _selectedInvitation != null
+                          ? AdminInvitationDetailPanel(
+                              key: ValueKey<String>(_selectedInvitation!.id),
+                              invitation: _selectedInvitation!,
+                              onRevoked: () =>
+                                  setState(() => _selectedInvitation = null),
+                            )
+                          : AdminUserDetailPanel(
+                              key: ValueKey<String>(_selectedUserId!),
+                              userId: _selectedUserId!,
+                            ),
                     ),
                   ],
                 ],
               )
-            : SettingsGroup(
-                shell: MeloraShell.mobile,
-                title: AppStrings.adminAccounts,
-                rows: <SettingsRow>[
-                  for (int i = 0; i < users.length; i++)
-                    _userRow(users[i], _avatarsOf(ref, users)[i]),
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: <Widget>[
+                  SettingsGroup(
+                    shell: MeloraShell.mobile,
+                    title: AppStrings.adminAccounts,
+                    rows: <SettingsRow>[
+                      for (int i = 0; i < users.length; i++)
+                        _userRow(users[i], _avatarsOf(ref, users)[i]),
+                    ],
+                  ),
+                  if (invitations != null && invitations.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 20),
+                      child: SettingsGroup(
+                        shell: MeloraShell.mobile,
+                        title: AppStrings.adminPendingInvites,
+                        rows: <SettingsRow>[
+                          for (final PendingInvitation invitation in invitations)
+                            _invitationRow(invitation),
+                        ],
+                      ),
+                    ),
+                  if (invitationsError != null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 20),
+                      child: invitationsError,
+                    ),
                 ],
               ),
       ],
@@ -271,7 +374,25 @@ class _UsersViewState extends ConsumerState<_UsersView> {
       tagColor: _tagColorOf(user),
     );
   }
+
+  SettingsRow _invitationRow(PendingInvitation invitation) {
+    return SettingsRow.label(
+      onTap: () => context.push(Routes.adminInvitation(invitation.id)),
+      label: invitationTitle(invitation.role),
+      subtitle: _invitationSubtitle(invitation),
+      leadingInitials: '✉',
+      tag: invitationRoleLabel(invitation.role),
+      tagColor: invitationRoleColor(invitation.role),
+    );
+  }
 }
+
+/// «Created by marta · expires in 23 h».
+String _invitationSubtitle(PendingInvitation invitation) =>
+    AppStrings.adminInviteSubtitle(
+      invitation.createdByName,
+      AppStrings.adminInviteExpiresIn(invitation.expiresAt, DateTime.now()),
+    );
 
 String _nameOf(AdminUserSummary user) => user.isSelf
     ? '${user.displayName} ${AppStrings.adminUsersYou}'
@@ -514,6 +635,146 @@ class _UsersTable extends StatelessWidget {
         ],
       ),
       ),
+      ),
+    );
+  }
+}
+
+/// D01 de escritorio: tabla «Invite · Role · Created by / expires».
+class _InvitationsTable extends StatelessWidget {
+  const _InvitationsTable({
+    required this.invitations,
+    required this.onSelect,
+    this.selectedId,
+  });
+
+  final List<PendingInvitation> invitations;
+  final String? selectedId;
+  final ValueChanged<PendingInvitation> onSelect;
+
+  static const int _inviteFlex = 5;
+  static const int _roleFlex = 2;
+  static const int _detailFlex = 5;
+
+  @override
+  Widget build(BuildContext context) {
+    Widget header(String text, int flex) => Expanded(
+      flex: flex,
+      child: Text(
+        text.toUpperCase(),
+        style: AppTypography.overline.copyWith(color: AppColors.textFaint),
+      ),
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        Text(
+          AppStrings.adminPendingInvites.toUpperCase(),
+          style: AppTypography.overline.copyWith(color: AppColors.textFaint),
+        ),
+        const SizedBox(height: 9),
+        ClipRRect(
+          borderRadius: BorderRadius.circular(18),
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: AppColors.surface,
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(color: AppColors.cardBorder),
+            ),
+            child: Column(
+              children: <Widget>[
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 15,
+                    vertical: 10,
+                  ),
+                  child: Row(
+                    children: <Widget>[
+                      header(AppStrings.adminInviteColumnInvite, _inviteFlex),
+                      header(AppStrings.adminInviteColumnRole, _roleFlex),
+                      header(
+                        AppStrings.adminInviteColumnCreatedBy,
+                        _detailFlex,
+                      ),
+                    ],
+                  ),
+                ),
+                for (final PendingInvitation invitation in invitations)
+                  _row(invitation),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _row(PendingInvitation invitation) {
+    final Color roleColor = invitationRoleColor(invitation.role);
+    return Material(
+      type: MaterialType.transparency,
+      child: InkWell(
+        onTap: () => onSelect(invitation),
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 56),
+          padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 10),
+          decoration: BoxDecoration(
+            color: invitation.id == selectedId
+                ? AppColors.tint(AppColors.violet, 0.14)
+                : null,
+            border: const Border(top: BorderSide(color: AppColors.rowDivider)),
+          ),
+          child: Row(
+            children: <Widget>[
+              Expanded(
+                flex: _inviteFlex,
+                child: Text(
+                  invitationTitle(invitation.role),
+                  style: AppTypography.listTitle,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              Expanded(
+                flex: _roleFlex,
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 5,
+                    ),
+                    decoration: BoxDecoration(
+                      color: AppColors.tint(roleColor, 0.16),
+                      borderRadius: BorderRadius.circular(99),
+                    ),
+                    child: Text(
+                      invitationRoleLabel(invitation.role),
+                      style: AppTypography.badge.copyWith(
+                        fontSize: 10.5,
+                        letterSpacing: 0,
+                        color: roleColor,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              Expanded(
+                flex: _detailFlex,
+                child: Text(
+                  AppStrings.adminInviteTableDetail(
+                    invitation.createdByName,
+                    AppStrings.adminInviteExpiresIn(
+                      invitation.expiresAt,
+                      DateTime.now(),
+                    ),
+                  ),
+                  style: AppTypography.caption.copyWith(fontSize: 12.5),
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
