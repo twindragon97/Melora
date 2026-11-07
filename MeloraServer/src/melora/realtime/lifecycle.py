@@ -31,7 +31,10 @@ from melora.lastfm.link_store import PublishedReadiness
 from melora.lastfm.loved_sync_status_reader import read_loved_sync_status
 from melora.lastfm.personalization_notify import SCOPE_ALL
 from melora.library import playlist_import_store
+from melora.identity.account_events_notify import EVENT_SESSION_REVOKED
+from melora.realtime.stream_registry import StreamRegistry
 from melora.realtime.listener import (
+    AccountEvent,
     AccountLinkChange,
     ImportChange,
     LovedSyncChange,
@@ -69,12 +72,34 @@ class RealtimeRuntime:
     hubs: HubRegistry | None = None
 
 
+def deliver_and_close_account_streams(
+    event: AccountEvent, hubs: HubRegistry, streams: StreamRegistry | None
+) -> None:
+    """Entrega el cambio de cuenta a los streams del usuario y cierra los afectados al momento (B4).
+
+    - `status_changed` y `permissions_changed`: se cierran todos los streams del usuario (el cliente
+      reabre y la base decide; ADR-0009 §3).
+    - `session.revoked`: se entrega a todos (otros dispositivos refrescan sus sesiones) y sólo se
+      cierran los de esa sesión.
+    La entrega es previa al cierre pero el cierre no la espera: la trama final `reauthorize_required`
+    es la que obliga al cliente a releer. La revalidación de 30 s sigue de red de seguridad.
+    """
+    hubs.notify_account_event(event)
+    if streams is None:
+        return
+    if event.type == EVENT_SESSION_REVOKED and event.session_id is not None:
+        streams.close_session_streams(event.user_id, event.session_id)
+    else:
+        streams.close_user_streams(event.user_id)
+
+
 def build_realtime_runtime(
     *,
     settings: Settings,
     engine: AsyncEngine,
     enabled: bool,
     build_reader: Callable[[ProgressCache], DownloadsReader] | None = None,
+    stream_registry: StreamRegistry | None = None,
 ) -> RealtimeRuntime:
     """`build_reader` recibe la caché de progreso y devuelve el lector de las
     descargas del hub. Lo aporta `create_app` para que `realtime/` no importe
@@ -247,6 +272,9 @@ def build_realtime_runtime(
         listener.set_mix_invalidation_sink(hubs.notify_mix_invalidations)
         listener.set_scrobbling_sink(hubs.notify_scrobbling_changes)
         listener.set_loved_sync_sink(hubs.notify_loved_sync_changes)
+        listener.set_account_event_sink(
+            lambda event: deliver_and_close_account_streams(event, hubs, stream_registry)
+        )
     return RealtimeRuntime(
         artwork_interest=artwork_interest,
         enabled=enabled,

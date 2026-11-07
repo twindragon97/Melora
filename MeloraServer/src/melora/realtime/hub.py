@@ -54,9 +54,11 @@ from melora.acquisition.models import JobPhase, JobState
 from melora.acquisition.progress_projection import project_job_progress
 from melora.realtime.downloads_delta import RowBody, RowKey, compute_delta
 from melora.media.artwork_interest import ArtworkInterest
+from melora.identity.account_events_notify import EVENT_PERMISSIONS_CHANGED, EVENT_STATUS_CHANGED
 from melora.lastfm.personalization_notify import SCOPE_ALL
 from melora.realtime.listener import (
     AccountLinkChange,
+    AccountEvent,
     ArtworkChange,
     ImportChange,
     LovedSyncChange,
@@ -651,6 +653,22 @@ class HubRegistry:
                     data={"provider": ACCOUNT_LINK_PROVIDER_LASTFM, "state": change.state},
                 )
             )
+
+    def notify_account_event(self, event: AccountEvent) -> None:
+        """Un cambio de cuenta a todos los streams del usuario (otros dispositivos incluidos).
+        Sin streams en este proceso, no hace nada. El nombre del evento es el del aviso; los datos
+        se reconstruyen campo a campo, sin el `user_id`."""
+        hub = self._hubs.get(event.user_id)
+        if hub is None:
+            return
+        data: dict[str, object]
+        if event.type == EVENT_PERMISSIONS_CHANGED:
+            data = {"permissions_version": event.permissions_version}
+        elif event.type == EVENT_STATUS_CHANGED:
+            data = {"status": "disabled"}
+        else:
+            data = {"session_id": str(event.session_id), "reason_code": event.reason_code}
+        hub.deliver_event(HubEvent(type=event.type, data=data))
 
     def notify_personalization_changes(self, changes: Sequence[PersonalizationChange]) -> None:
         """Sólo a los streams del dueño; sin streams abiertos se descarta (el cliente relee)."""

@@ -142,6 +142,7 @@ def build_events_router(
             access_token_expires_at=expires_at,
             superseded=ticket.superseded,
             shutdown=shutdown_event,
+            account_closed=ticket.account_closed,
             now=clock,
             revalidation_interval_seconds=revalidation_interval_seconds,
             min_ttl_for_snapshot_seconds=min_ttl_for_snapshot_seconds,

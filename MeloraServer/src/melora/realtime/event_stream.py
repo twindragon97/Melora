@@ -178,6 +178,7 @@ async def _watch_deadlines(
     session_id: uuid.UUID,
     superseded: asyncio.Event,
     shutdown: asyncio.Event,
+    account_closed: asyncio.Event,
     token_deadline: float,
     revalidation_interval_seconds: float,
     monotonic: Callable[[], float],
@@ -191,6 +192,10 @@ async def _watch_deadlines(
             return _server_unavailable()
         if superseded.is_set():
             return _superseded()
+        if account_closed.is_set():
+            # El cliente instalado sólo conoce `token_expired` y `session_invalid`; este último le
+            # hace reautenticar, y es la base quien dice si la cuenta o la sesión siguen valiendo.
+            return _reauthorize("session_invalid")
         if monotonic() >= token_deadline:
             return _reauthorize("token_expired")
         if monotonic() >= next_revalidation:
@@ -207,7 +212,7 @@ async def _watch_deadlines(
                 return _reauthorize("session_invalid")
             next_revalidation = monotonic() + revalidation_interval_seconds
         wait_seconds = max(0.0, min(token_deadline, next_revalidation) - monotonic())
-        await _wait_for_any(superseded, shutdown, timeout=wait_seconds)
+        await _wait_for_any(superseded, shutdown, account_closed, timeout=wait_seconds)
 
 
 async def _wait_for_any(*events: asyncio.Event, timeout: float) -> None:
@@ -229,6 +234,7 @@ async def supervise_event_stream(
     access_token_expires_at: datetime,
     superseded: asyncio.Event | None = None,
     shutdown: asyncio.Event | None = None,
+    account_closed: asyncio.Event | None = None,
     now: Callable[[], datetime] = _utc_now,
     monotonic: Callable[[], float] = time.monotonic,
     revalidation_interval_seconds: float = REVALIDATION_INTERVAL_SECONDS,
@@ -276,6 +282,7 @@ async def supervise_event_stream(
             session_id=session_id,
             superseded=superseded or asyncio.Event(),
             shutdown=shutdown or asyncio.Event(),
+            account_closed=account_closed or asyncio.Event(),
             token_deadline=monotonic() + ttl_seconds,
             revalidation_interval_seconds=revalidation_interval_seconds,
             monotonic=monotonic,

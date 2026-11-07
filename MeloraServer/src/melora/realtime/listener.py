@@ -27,6 +27,13 @@ from typing import Any, Awaitable, Callable
 import asyncpg
 
 from melora.acquisition.models import JobPhase
+from melora.identity.account_events_notify import (
+    ACCOUNT_EVENTS_CHANNEL,
+    EVENT_PERMISSIONS_CHANGED,
+    EVENT_SESSION_REVOKED,
+    EVENT_STATUS_CHANGED,
+    SESSION_REVOKED_REASON_CODES,
+)
 from melora.media.artwork_interest import ArtworkInterest
 from melora.media.artwork_notify import ARTWORK_CHANNEL
 from melora.media.artwork_refs import ArtworkRef
@@ -158,6 +165,68 @@ class AccountLinkChange:
 
     user_id: uuid.UUID
     state: str
+
+
+@dataclass(frozen=True)
+class AccountEvent:
+    """Un cambio de cuenta (ADR-0039 §7). El aviso no está autenticado: sólo sirve para enrutar
+    a los streams de `user_id` y cerrarlos; el cliente relee el estado real de la base."""
+
+    user_id: uuid.UUID
+    type: str
+    permissions_version: int | None = None
+    session_id: uuid.UUID | None = None
+    reason_code: str | None = None
+
+
+_ACCOUNT_EVENT_KEYS = {
+    EVENT_PERMISSIONS_CHANGED: frozenset({"user_id", "type", "permissions_version"}),
+    EVENT_STATUS_CHANGED: frozenset({"user_id", "type", "status"}),
+    EVENT_SESSION_REVOKED: frozenset({"user_id", "type", "session_id", "reason_code"}),
+}
+MAX_ACCOUNT_EVENT_PAYLOAD_BYTES = 400
+_MAX_PERMISSIONS_VERSION = 2**63 - 1
+_STATUS_DISABLED = "disabled"
+
+
+def parse_account_event_payload(payload: object) -> AccountEvent | None:
+    """El evento de un aviso de `melora_account_events`, o `None` si no es exactamente el que emite S5."""
+    if type(payload) is not str or len(payload) > MAX_ACCOUNT_EVENT_PAYLOAD_BYTES:
+        return None
+    try:
+        decoded = json.loads(
+            payload,
+            object_pairs_hook=_reject_duplicate_keys,
+            parse_constant=_reject_constant,
+        )
+    except (ValueError, RecursionError):
+        return None
+    if type(decoded) is not dict:
+        return None
+    event_type = decoded.get("type")
+    if type(event_type) is not str or decoded.keys() != _ACCOUNT_EVENT_KEYS.get(event_type):
+        return None
+    user_id = _canonical_uuid(decoded["user_id"])
+    if user_id is None:
+        return None
+    if event_type == EVENT_PERMISSIONS_CHANGED:
+        version = decoded["permissions_version"]
+        if not _is_int_in(version, 0, _MAX_PERMISSIONS_VERSION):
+            return None
+        return AccountEvent(user_id, event_type, permissions_version=version)
+    if event_type == EVENT_STATUS_CHANGED:
+        if decoded["status"] != _STATUS_DISABLED:
+            return None
+        return AccountEvent(user_id, event_type)
+    session_id = _canonical_uuid(decoded["session_id"])
+    reason_code = decoded["reason_code"]
+    if (
+        session_id is None
+        or type(reason_code) is not str
+        or reason_code not in SESSION_REVOKED_REASON_CODES
+    ):
+        return None
+    return AccountEvent(user_id, event_type, session_id=session_id, reason_code=reason_code)
 
 
 def parse_account_link_payload(payload: object) -> tuple[uuid.UUID, str] | None:
@@ -504,6 +573,7 @@ class RealtimeListener:
         on_loved_sync_changes: Callable[[list[LovedSyncChange]], None] | None = None,
         loved_sync_batch_seconds: float = LOVED_SYNC_BATCH_SECONDS,
         loved_sync_sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+        on_account_event: Callable[[AccountEvent], None] | None = None,
     ) -> None:
         """`read_artwork_aliases` y `artwork_interest` van juntos: sin los dos no se expande."""
         self._read_artwork = read_artwork
@@ -549,6 +619,7 @@ class RealtimeListener:
         self._loved_sync_sleep = loved_sync_sleep
         self._pending_loved_sync_users: dict[uuid.UUID, None] = {}
         self._loved_sync_wakeup = asyncio.Event()
+        self._on_account_event = on_account_event
         self._artwork_wakeup = asyncio.Event()
         self._ping_interval_seconds = ping_interval_seconds
         self._ping_timeout_seconds = ping_timeout_seconds
@@ -596,6 +667,22 @@ class RealtimeListener:
     ) -> None:
         """Donde el hub recibe los estados de loved ya releídos."""
         self._on_loved_sync_changes = on_loved_sync_changes
+
+    def set_account_event_sink(self, on_account_event: Callable[[AccountEvent], None]) -> None:
+        """Donde el hub y el registro de streams reciben los cambios de cuenta ya validados."""
+        self._on_account_event = on_account_event
+
+    def _on_account_event_message(
+        self, _connection: object, _pid: int, _channel: str, payload: str
+    ) -> None:
+        event = parse_account_event_payload(payload)
+        sink = self._on_account_event
+        if event is None:
+            self._log_invalid(ACCOUNT_EVENTS_CHANNEL)
+            return
+        if sink is not None:
+            # Sin lote ni relectura: cerrar un stream no puede esperar, y no se decide nada con el aviso.
+            self._call(lambda: sink(event), "on_account_event")
 
     async def run(self) -> None:
         """Escucha hasta que se cancele la tarea."""
@@ -975,6 +1062,10 @@ class RealtimeListener:
                     await connection.add_listener(SCROBBLING_CHANNEL, self._on_scrobbling_message)
                 if self._read_loved_sync is not None:
                     await connection.add_listener(LOVED_SYNC_CHANNEL, self._on_loved_sync_message)
+                if self._on_account_event is not None:
+                    await connection.add_listener(
+                        ACCOUNT_EVENTS_CHANNEL, self._on_account_event_message
+                    )
             except asyncio.CancelledError:
                 await self._close(connection)
                 raise

@@ -36,6 +36,9 @@ class StreamTicket:
         self.user_id = user_id
         #: Se activa cuando un stream más nuevo de la misma sesión lo desplaza.
         self.superseded = asyncio.Event()
+        #: Se activa cuando un cambio de cuenta (desactivación, permisos, sesión revocada) exige
+        #: cerrar el stream ya, sin esperar a la revalidación periódica (ADR-0039 §7, B4).
+        self.account_closed = asyncio.Event()
 
     def release(self) -> None:
         self._registry._remove(self)
@@ -76,6 +79,21 @@ class StreamRegistry:
         self._live.add(ticket)
         self._current_by_session[session_id] = ticket
         return ticket
+
+    def close_user_streams(self, user_id: uuid.UUID) -> int:
+        """Pide cerrar todos los streams vivos del usuario. Sin streams, no hace nada."""
+        closed = [t for t in self._live if t.user_id == user_id]
+        for ticket in closed:
+            ticket.account_closed.set()
+        return len(closed)
+
+    def close_session_streams(self, user_id: uuid.UUID, session_id: uuid.UUID) -> int:
+        """Pide cerrar los streams de una sesión. Se exige también el usuario: un aviso no
+        autenticado con el `session_id` de otro usuario no cierra nada ajeno."""
+        closed = [t for t in self._live if t.session_id == session_id and t.user_id == user_id]
+        for ticket in closed:
+            ticket.account_closed.set()
+        return len(closed)
 
     def _remove(self, ticket: StreamTicket) -> None:
         self._live.discard(ticket)

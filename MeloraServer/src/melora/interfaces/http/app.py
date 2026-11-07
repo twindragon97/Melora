@@ -752,6 +752,7 @@ def create_app(
         build_reader=lambda progress_cache: DownloadsFeedReader(
             app_engine, progress_cache, ArtworkRefs(app_engine)
         ),
+        stream_registry=app.state.stream_registry,
     )
     password_hasher = Argon2PasswordHasher(load_password_hashing_settings())
     login_service = _build_login_service(app_engine, password_hasher)
