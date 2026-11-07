@@ -7,6 +7,8 @@
 /// política incumplida llega con el texto del servidor.
 library;
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart' show SemanticsService;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -161,6 +163,13 @@ class _ChangePasswordFormState extends ConsumerState<ChangePasswordForm> {
       return;
     }
     if (result is ChangePasswordSuccess) {
+      // El servidor revoca las demás sesiones al cambiar la contraseña: la
+      // lista de la pantalla de cuenta se actualiza en el sitio, sin esperar a
+      // que el usuario salga y vuelva a entrar. Se lee el notifier antes de
+      // `onDone`, que desmonta este formulario.
+      unawaited(
+        ref.read(sessionControllerProvider.notifier).refreshActiveSessions(),
+      );
       ref
           .read(toastControllerProvider.notifier)
           .show(AppStrings.changePasswordDone);

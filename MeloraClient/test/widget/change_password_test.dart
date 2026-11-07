@@ -17,6 +17,7 @@ import 'package:melora_client/app/routing/routes.dart';
 import 'package:melora_client/app/theme/melora_shell.dart';
 import 'package:melora_client/app/theme/melora_theme.dart';
 import 'package:melora_client/data/api/auth_repository.dart';
+import 'package:melora_client/data/api/session_list_response.dart';
 import 'package:melora_client/domain/session.dart';
 import 'package:melora_client/domain/user.dart';
 import 'package:melora_client/features/settings/settings_screen.dart';
@@ -67,6 +68,34 @@ Map<String, dynamic> _problem(int status, String code, String detail) =>
 class _Session extends SessionController {
   int signOuts = 0;
 
+  /// Lo que el servidor devolvería ahora a `GET /me/sessions`, con la forma
+  /// que emite (`SessionListResponse.fromJson`). La prueba lo cambia justo
+  /// antes de guardar para simular la revocación de las otras sesiones.
+  List<Map<String, dynamic>> serverItems = const <Map<String, dynamic>>[];
+
+  Session _fromServer(SessionListItemResponse item) => Session(
+    id: item.id,
+    user: _user,
+    deviceName: item.deviceName,
+    platform: item.platform,
+    createdAt: item.createdAt,
+    lastSeenAt: item.lastSeenAt,
+    isCurrent: item.isCurrent,
+    rememberDevice: item.rememberDevice,
+  );
+
+  static final User _user = User(
+    id: 'user-a',
+    username: 'a',
+    displayName: 'A',
+    email: 'a@melora.test',
+    role: Role.listener,
+    permissions: const <Permission>{},
+    avatarArtworkId: null,
+    memberSince: DateTime.utc(2026),
+    trackCount: 0,
+  );
+
   @override
   SessionState build() => SessionState(
     phase: ConnectionPhase.authenticated,
@@ -97,7 +126,13 @@ class _Session extends SessionController {
   );
 
   @override
-  Future<void> refreshActiveSessions() async {}
+  Future<void> refreshActiveSessions() async {
+    state = state.copyWith(
+      activeSessions: SessionListResponse.fromJson(<String, dynamic>{
+        'items': serverItems,
+      }).items.map(_fromServer).toList(),
+    );
+  }
 
   @override
   Future<void> signOut() async => signOuts++;
@@ -106,17 +141,29 @@ class _Session extends SessionController {
 const String _policyMessage =
     'La contraseña debe tener al menos 10 caracteres.';
 
+Map<String, dynamic> _sessionJson(String id, String device, bool isCurrent) =>
+    <String, dynamic>{
+      'id': id,
+      'device_name': device,
+      'platform': 'android',
+      'created_at': '2026-11-01T10:00:00Z',
+      'last_seen_at': '2026-11-07T10:00:00Z',
+      'remember_device': false,
+      'is_current': isCurrent,
+    };
+
 Future<(_Session, ProviderContainer)> _pump(
   WidgetTester tester,
   MeloraShell shell,
-  _Adapter adapter,
-) async {
+  _Adapter adapter, {
+  List<Map<String, dynamic>> serverItems = const <Map<String, dynamic>>[],
+}) async {
   tester.view.physicalSize = shell == MeloraShell.mobile
       ? const Size(412, 2000)
       : const Size(1400, 2000);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
-  final _Session session = _Session();
+  final _Session session = _Session()..serverItems = serverItems;
   final Dio dio = Dio()..httpClientAdapter = adapter;
   final GoRouter router = GoRouter(
     routes: <RouteBase>[
@@ -287,6 +334,31 @@ void main() {
         expect(find.text(AppStrings.changePasswordSave), findsNothing);
         expect(find.text(AppStrings.changePasswordCurrent), findsNothing);
         expect(session.signOuts, 0);
+      });
+
+      testWidgets('éxito: las sesiones revocadas desaparecen de la lista '
+          'sin salir de Account', (WidgetTester tester) async {
+        final _Adapter adapter = _Adapter(204, null);
+        final (_Session session, _) = await _pump(
+          tester,
+          shell,
+          adapter,
+          serverItems: <Map<String, dynamic>>[
+            _sessionJson('s-current', 'Pixel actual', true),
+            _sessionJson('s-other', 'Portatil viejo', false),
+          ],
+        );
+        // Al entrar a Account la lista ya se refrescó (initState).
+        await _fill(tester);
+        // El servidor revoca la otra sesión al aceptar el cambio.
+        session.serverItems = <Map<String, dynamic>>[
+          _sessionJson('s-current', 'Pixel actual', true),
+        ];
+        await _save(tester);
+
+        expect(find.text(AppStrings.changePasswordCurrent), findsNothing);
+        expect(find.text('Pixel actual'), findsOneWidget);
+        expect(find.text('Portatil viejo'), findsNothing);
       });
     });
   }
