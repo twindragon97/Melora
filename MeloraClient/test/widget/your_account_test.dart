@@ -194,7 +194,13 @@ void main() {
         await _pump(tester, shell);
         expect(find.text(AppStrings.profileAccount), findsOneWidget);
         expect(find.text('Joel R'), findsOneWidget);
-        expect(find.text('Owner'), findsOneWidget);
+        // D09: escritorio añade el host del servidor; el 09 móvil sólo el rol.
+        expect(
+          find.text(
+            shell == MeloraShell.desktop ? 'Owner · melora.test' : 'Owner',
+          ),
+          findsOneWidget,
+        );
         expect(find.text('J'), findsOneWidget);
         expect(
           find.text(
@@ -215,7 +221,12 @@ void main() {
           user: _user(displayName: '', role: Role.listener),
         );
         expect(find.text('joel'), findsOneWidget);
-        expect(find.text('Listener'), findsOneWidget);
+        expect(
+          find.text(
+            shell == MeloraShell.desktop ? 'Listener · melora.test' : 'Listener',
+          ),
+          findsOneWidget,
+        );
       });
 
       testWidgets('correo: lo muestra, o ofrece «Add email»', (

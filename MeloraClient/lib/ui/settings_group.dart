@@ -24,6 +24,7 @@ class SettingsRow {
     this.leadingGradient,
     this.tag,
     this.tagColor,
+    this.isTagPlainText = false,
     this.onTap,
     this.isDimmed = false,
     this.labelColor,
@@ -39,6 +40,7 @@ class SettingsRow {
     this.subtitle,
     this.onTap,
   }) : _kind = _SettingsRowKind.value,
+       isTagPlainText = false,
        labelColor = null,
        toggleValue = null,
        onToggleChanged = null,
@@ -56,6 +58,7 @@ class SettingsRow {
     this.subtitle,
     this.disabledReason,
   }) : _kind = _SettingsRowKind.toggle,
+       isTagPlainText = false,
        labelColor = null,
        value = null,
        onTap = null,
@@ -72,6 +75,7 @@ class SettingsRow {
     this.value,
     this.disabledReason,
   }) : _kind = _SettingsRowKind.navigable,
+       isTagPlainText = false,
        labelColor = null,
        toggleValue = null,
        onToggleChanged = null,
@@ -92,6 +96,10 @@ class SettingsRow {
   final Gradient? leadingGradient;
   final String? tag;
   final Color? tagColor;
+
+  /// La etiqueta se pinta como texto de acción sin píldora (D09 escritorio:
+  /// «Change» en azul); en móvil sigue siendo la píldora.
+  final bool isTagPlainText;
 
   /// Color del título cuando no es el habitual (acción destructiva, D09).
   final Color? labelColor;
@@ -263,6 +271,16 @@ class _SettingsRowTile extends StatelessWidget {
   Widget? _trailing() {
     if (row.tag != null) {
       final Color color = row.tagColor ?? AppColors.textMuted;
+      if (row.isTagPlainText) {
+        return Text(
+          row.tag!,
+          style: AppTypography.listValue.copyWith(
+            fontSize: 12.5,
+            fontWeight: FontWeight.w600,
+            color: color,
+          ),
+        );
+      }
       return Container(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
         decoration: BoxDecoration(

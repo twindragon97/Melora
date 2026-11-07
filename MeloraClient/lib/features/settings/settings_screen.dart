@@ -330,7 +330,9 @@ class _AccountViewState extends ConsumerState<_AccountView> {
       tag: email.isEmpty
           ? AppStrings.accountAddEmail
           : AppStrings.accountEmailChangePill,
-      tagColor: AppColors.textSecondary,
+      // D09 (escritorio): «Change» es texto azul, no píldora; móvil 09 sí.
+      tagColor: isDesktop ? AppColors.blueLight : AppColors.textSecondary,
+      isTagPlainText: isDesktop,
       onTap: () => isDesktop
           ? unawaited(showChangeEmailDialog(context))
           : context.push(Routes.settingsSection('change-email')),
@@ -400,6 +402,7 @@ class _AccountViewState extends ConsumerState<_AccountView> {
         _AccountHero(
           user: state.user,
           isDesktop: isDesktop,
+          serverHost: Uri.tryParse(state.server?.url ?? '')?.host,
           onEdit: () => showEditProfile(context),
         ),
         if (isDesktop) ...<Widget>[
@@ -594,11 +597,16 @@ class _AccountHero extends StatelessWidget {
   const _AccountHero({
     required this.user,
     required this.isDesktop,
+    required this.serverHost,
     required this.onEdit,
   });
 
   final User? user;
   final bool isDesktop;
+
+  /// Sólo el host del servidor conectado; D09 lo muestra junto al rol en
+  /// escritorio y el 09 móvil sólo muestra el rol.
+  final String? serverHost;
   final VoidCallback onEdit;
 
   @override
@@ -631,7 +639,9 @@ class _AccountHero extends StatelessWidget {
                 if (user != null) ...<Widget>[
                   const SizedBox(height: 4),
                   Text(
-                    AppStrings.roleLabel(user!.role),
+                    isDesktop && serverHost != null && serverHost!.isNotEmpty
+                        ? '${AppStrings.roleLabel(user!.role)} · $serverHost'
+                        : AppStrings.roleLabel(user!.role),
                     style: AppTypography.caption,
                   ),
                 ],

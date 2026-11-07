@@ -16,7 +16,10 @@ import 'package:melora_client/app/layout_resolver.dart';
 import 'package:melora_client/app/routing/routes.dart';
 import 'package:melora_client/app/theme/melora_shell.dart';
 import 'package:melora_client/app/theme/melora_theme.dart';
+import 'package:melora_client/app/theme/app_colors.dart';
 import 'package:melora_client/data/api/auth_repository.dart';
+import 'package:melora_client/data/api/refresh_response.dart';
+import 'package:melora_client/data/api/session_interceptor.dart';
 import 'package:melora_client/data/api/change_email_result.dart';
 import 'package:melora_client/domain/session.dart';
 import 'package:melora_client/domain/user.dart';
@@ -116,6 +119,7 @@ Future<(_Session, ProviderContainer)> _pump(
   MeloraShell shell,
   _Adapter adapter, {
   String email = 'a@melora.test',
+  bool openChangeEmail = true,
 }) async {
   tester.view.physicalSize = shell == MeloraShell.mobile
       ? const Size(412, 2000)
@@ -161,8 +165,10 @@ Future<(_Session, ProviderContainer)> _pump(
     ),
   );
   await tester.pumpAndSettle();
-  await tester.tap(find.text(AppStrings.editProfileEmail));
-  await tester.pumpAndSettle();
+  if (openChangeEmail) {
+    await tester.tap(find.text(AppStrings.editProfileEmail));
+    await tester.pumpAndSettle();
+  }
   return (session, container);
 }
 
@@ -181,7 +187,116 @@ Future<void> _save(WidgetTester tester) async {
   await tester.pumpAndSettle();
 }
 
+class _RecordingAuthenticator implements SessionAuthenticator {
+  int sessionEndedCalls = 0;
+
+  @override
+  String? get accessToken => 'access-token';
+
+  @override
+  Future<String?> currentRefreshToken() async => 'refresh-token';
+
+  @override
+  Future<void> onTokensRefreshed(RefreshResponse tokens) async {}
+
+  @override
+  Future<void> onSessionEnded() async => sessionEndedCalls++;
+}
+
+/// Un `Dio` con el `SessionInterceptor` real: la `_Session` falsa de arriba no
+/// tiene ninguno, así que `signOuts == 0` allí se cumpliría con cualquier código.
+Future<(_Adapter, _RecordingAuthenticator)> _changeEmailThroughInterceptor(
+  int status,
+  String code,
+) async {
+  final _Adapter adapter = _Adapter(status, _problem(status, code, 'x'));
+  final _RecordingAuthenticator authenticator = _RecordingAuthenticator();
+  final Dio dio = Dio()..httpClientAdapter = adapter;
+  final DioAuthRepository repository = DioAuthRepository(dio);
+  dio.interceptors.add(
+    SessionInterceptor(
+      dio: dio,
+      authenticator: authenticator,
+      authRepository: repository,
+      currentServerUrl: () => 'http://melora.test',
+    ),
+  );
+  await repository.changeEmail(
+    baseUrl: 'http://melora.test',
+    currentPassword: 'pw',
+    email: 'x@y.z',
+  );
+  return (adapter, authenticator);
+}
+
 void main() {
+  test('interceptor real: 403 invalid_current_password no cierra la sesión '
+      'ni refresca', () async {
+    final (_Adapter adapter, _RecordingAuthenticator auth) =
+        await _changeEmailThroughInterceptor(
+          403,
+          'auth.invalid_current_password',
+        );
+    expect(auth.sessionEndedCalls, 0);
+    expect(adapter.requests, hasLength(1));
+    expect(adapter.requests.single.path, isNot(contains('/auth/refresh')));
+  });
+
+  test('interceptor real (control): un 401 sí cierra la sesión', () async {
+    final (_Adapter adapter, _RecordingAuthenticator auth) =
+        await _changeEmailThroughInterceptor(401, 'auth.session_revoked');
+    expect(auth.sessionEndedCalls, 1);
+    expect(adapter.requests, hasLength(1));
+  });
+
+  testWidgets('escritorio: cabecera «rol · host» y «Change» en texto azul', (
+    WidgetTester tester,
+  ) async {
+    await _pump(
+      tester,
+      MeloraShell.desktop,
+      _Adapter(204, null),
+      openChangeEmail: false,
+    );
+    expect(
+      find.text('${AppStrings.roleLabel(Role.listener)} · melora.test'),
+      findsOneWidget,
+    );
+    final Finder change = find.text(AppStrings.accountEmailChangePill);
+    expect(tester.widget<Text>(change).style?.color, AppColors.blueLight);
+    final Container nearest = tester.widget<Container>(
+      find.ancestor(of: change, matching: find.byType(Container)).first,
+    );
+    final Decoration? decoration = nearest.decoration;
+    expect(
+      decoration is BoxDecoration && decoration.borderRadius != null,
+      isFalse,
+      reason: 'en escritorio no hay píldora',
+    );
+  });
+
+  testWidgets('móvil: sólo el rol en la cabecera y «Change» sigue en píldora', (
+    WidgetTester tester,
+  ) async {
+    await _pump(
+      tester,
+      MeloraShell.mobile,
+      _Adapter(204, null),
+      openChangeEmail: false,
+    );
+    expect(find.text(AppStrings.roleLabel(Role.listener)), findsOneWidget);
+    expect(find.textContaining(' · '), findsNothing);
+    final Finder change = find.text(AppStrings.accountEmailChangePill);
+    final Container pill = tester.widget<Container>(
+      find.ancestor(of: change, matching: find.byType(Container)).first,
+    );
+    expect(
+      (pill.decoration! as BoxDecoration).borderRadius,
+      BorderRadius.circular(99),
+    );
+    expect(tester.widget<Text>(change).style?.color, AppColors.textSecondary);
+  });
+
   test('repositorio: cada código del servidor llega a su resultado', () async {
     final Map<(int, String), Type> cases = <(int, String), Type>{
       (400, 'users.email_invalid'): ChangeEmailInvalid,
