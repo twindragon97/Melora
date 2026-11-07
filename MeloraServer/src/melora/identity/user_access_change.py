@@ -43,6 +43,7 @@ from melora.audit.entry import (
 )
 from melora.audit.store import record
 from melora.identity.account_events_notify import notify_permissions_changed
+from melora.identity.invitation_issuer_revocation import revoke_invitations_issuer_cannot_offer
 from melora.identity.permission_store import PermissionStore, UnknownUserError
 from melora.identity.permissions import (
     REASON_MISSING_PERMISSION,
@@ -199,6 +200,9 @@ class UserAccessService:
         await connection.execute(
             _UPDATE_ROLE_SQL, {"role": new_role.value, "now": now, "user_id": target_id}
         )
+        await self._revoke_lost_invitations(
+            connection, now, actor_id, session_id, target_id, target_row, new_role
+        )
         await self._audit(
             connection,
             actor_id,
@@ -261,6 +265,9 @@ class UserAccessService:
                 {"user_id": target_id, "permission": permission.value, "now": now},
             )
         await connection.execute(_BUMP_VERSION_SQL, {"now": now, "user_id": target_id})
+        await self._revoke_lost_invitations(
+            connection, now, actor_id, session_id, target_id, target_row, Role(target_row["role"])  # type: ignore[index]
+        )
         await self._audit(
             connection,
             actor_id,
@@ -366,6 +373,31 @@ class UserAccessService:
                 ),
                 change_summary=summary,
             ),
+        )
+
+    async def _revoke_lost_invitations(
+        self,
+        connection: AsyncConnection,
+        now: datetime,
+        actor_id: UUID,
+        session_id: UUID,
+        target_id: UUID,
+        target_row: object,
+        new_role: Role,
+    ) -> None:
+        """A4: con el cambio ya escrito, el objetivo pierde las invitaciones que ya no podría emitir."""
+        effective = (
+            await self._permission_store.load(target_id, new_role, connection=connection)
+        ).permissions
+        actor = await load_audit_actor(connection, user_id=actor_id, session_id=session_id)
+        await revoke_invitations_issuer_cannot_offer(
+            connection,
+            issuer_id=target_id,
+            issuer_status=target_row["status"],  # type: ignore[index]
+            issuer_role=new_role,
+            issuer_effective_permissions=effective,
+            actor=actor,
+            now=now,
         )
 
     def _preflight(self, klass: KindClass) -> Exception | None:

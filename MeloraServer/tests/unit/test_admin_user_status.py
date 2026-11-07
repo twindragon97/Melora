@@ -15,6 +15,7 @@ from fastapi import FastAPI
 from sqlalchemy.exc import OperationalError
 
 from melora.audit.entry import AuditAction, AuditActor
+from melora.identity import invitation_issuer_revocation as revocation
 from melora.identity import user_status_change as module
 from melora.identity.permission_store import EffectivePermissions
 from melora.identity.permissions import ROLE_PACKAGES, Role
@@ -62,6 +63,9 @@ class _Result:
     def first(self) -> dict | None:
         return self._row
 
+    def all(self) -> list[dict]:
+        return self._rows
+
 
 class _Connection:
     def __init__(self, engine: "_Engine") -> None:
@@ -80,6 +84,10 @@ class _Connection:
             return _Result(ROWS.get(params["user_id"]))
         if statement is module._REVOKE_SESSIONS_SQL:
             return _Result(rows=[{"id": REVOKED_SESSION_IDS[n]} for n in range(3)])
+        if statement is revocation._SELECT_PENDING_SQL:
+            return _Result(rows=list(self._engine.pending))
+        if statement is revocation._REVOKE_SQL:
+            return _Result(rows=[row for row in self._engine.pending if row["id"] in params["ids"]])
         return _Result()
 
 
@@ -88,6 +96,7 @@ class _Engine:
         self.calls: list[tuple[object, dict | None]] = []
         self.order: list[object] = []
         self.down = False
+        self.pending: list[dict] = []  # invitaciones pendientes del objetivo
 
     @asynccontextmanager
     async def connect(self):  # type: ignore[no-untyped-def]
@@ -164,6 +173,7 @@ class _Harness:
         monkeypatch.setattr(module, "notify_sessions_revoked", fake_notify_sessions)
         monkeypatch.setattr(module, "stage", fake_stage)
         monkeypatch.setattr(module, "record", fake_record)
+        monkeypatch.setattr(revocation, "record", fake_record)
         monkeypatch.setattr(module, "load_audit_actor", fake_actor)
         store = _Store(role)
         self.service = module.UserStatusService(
@@ -215,6 +225,44 @@ async def test_a_disabled_actor_under_the_lock_is_403_and_changes_nothing(
     assert harness.writes() == []
     assert harness.staged == [] and harness.recorded == []
     assert harness.journal.flushes == 0
+
+
+def _pending(role: str) -> dict:
+    return {"id": uuid.uuid4(), "offered_role": role}
+
+
+async def test_disabling_an_admin_revokes_all_pending_invitations_with_the_actor_in_the_audit(
+    owner: _Harness,
+) -> None:
+    owner.engine.pending = [_pending("listener"), _pending("admin")]
+
+    assert (await owner.post(PEER_ADMIN_ID, "disable")).status_code == 204
+
+    assert owner.engine.ran(revocation._SELECT_PENDING_SQL) == [{"issuer_id": PEER_ADMIN_ID, "now": NOW}]
+    (revoke_params,) = owner.engine.ran(revocation._REVOKE_SQL)
+    assert revoke_params["ids"] == [row["id"] for row in owner.engine.pending]
+    revoke_entries = [e for e in owner.recorded if e.action is AuditAction.INVITATIONS_REVOKE]  # type: ignore[attr-defined]
+    assert len(revoke_entries) == 2
+    for entry, pending in zip(revoke_entries, owner.engine.pending):
+        assert entry.actor.user_id == OWNER_ID  # type: ignore[attr-defined]
+        assert entry.resource.id == pending["id"]  # type: ignore[attr-defined]
+        assert entry.change_summary.as_json() == {  # type: ignore[attr-defined]
+            "role": pending["offered_role"],
+            "cause": "issuer_lost_authority",
+        }
+    # Pendientes = no revocadas, no agotadas, no caducadas: lo decide la consulta, no el código.
+    for clause in ("revoked_at IS NULL", "uses < max_uses", "expires_at > :now"):
+        assert clause in str(revocation._SELECT_PENDING_SQL)
+    assert "FOR UPDATE" in str(revocation._SELECT_PENDING_SQL)
+
+
+async def test_enabling_does_not_touch_invitations(owner: _Harness) -> None:
+    owner.engine.pending = [_pending("listener")]
+
+    assert (await owner.post(DISABLED_ID, "enable")).status_code == 204
+
+    assert owner.engine.ran(revocation._SELECT_PENDING_SQL) == []
+    assert owner.engine.ran(revocation._REVOKE_SQL) == []
 
 
 async def test_permissions_are_read_on_the_locking_connection(owner: _Harness) -> None:

@@ -15,9 +15,10 @@ from fastapi import FastAPI
 from sqlalchemy.exc import OperationalError
 
 from melora.audit.entry import AuditAction, AuditActor
+from melora.identity import invitation_issuer_revocation as revocation
 from melora.identity import user_access_change as module
 from melora.identity.permission_store import EffectivePermissions
-from melora.identity.permissions import ROLE_PACKAGES, Permission, Role
+from melora.identity.permissions import ROLE_PACKAGES, Permission, Role, check_permission_changes
 from melora.identity.session_validation import AuthenticatedSession
 from melora.interfaces.http.authentication import require_session
 from melora.interfaces.http.error_handlers import install_error_handlers
@@ -57,6 +58,9 @@ class _Result:
     def first(self) -> dict | None:
         return self._rows[0] if self._rows else None
 
+    def all(self) -> list[dict]:
+        return self._rows
+
     def __iter__(self):  # type: ignore[no-untyped-def]
         return iter(self._rows)
 
@@ -79,6 +83,10 @@ class _Connection:
             return _Result([row] if row else [])
         if statement is module._SELECT_REVOKED_SQL:
             return _Result([{"permission": p} for p in sorted(self._engine.revoked)])
+        if statement is revocation._SELECT_PENDING_SQL:
+            return _Result(list(self._engine.pending))
+        if statement is revocation._REVOKE_SQL:
+            return _Result([row for row in self._engine.pending if row["id"] in params["ids"]])
         return _Result()
 
 
@@ -88,6 +96,7 @@ class _Engine:
         self.order: list[object] = []
         self.down = False
         self.revoked: set[str] = set()
+        self.pending: list[dict] = []  # invitaciones pendientes del objetivo
 
     @asynccontextmanager
     async def connect(self):  # type: ignore[no-untyped-def]
@@ -101,9 +110,12 @@ class _Store:
     def __init__(self, role: Role) -> None:
         self._role = role
         self.connections: list[object] = []
+        self.overrides: dict[uuid.UUID, frozenset[Permission]] = {}
 
     async def load(self, user_id: uuid.UUID, role: Role, *, connection: object = None) -> EffectivePermissions:
         self.connections.append(connection)
+        if user_id in self.overrides:  # permisos efectivos de un objetivo concreto
+            return EffectivePermissions(permissions=self.overrides[user_id], version=1)
         return EffectivePermissions(permissions=ROLE_PACKAGES[self._role], version=1)
 
 
@@ -152,8 +164,10 @@ class _Harness:
         monkeypatch.setattr(module, "notify_permissions_changed", fake_notify)
         monkeypatch.setattr(module, "stage", fake_stage)
         monkeypatch.setattr(module, "record", fake_record)
+        monkeypatch.setattr(revocation, "record", fake_record)
         monkeypatch.setattr(module, "load_audit_actor", fake_actor)
         store = _Store(role)
+        self.store = store
         self.service = module.UserAccessService(
             engine=self.engine,  # type: ignore[arg-type]
             permission_store=store,  # type: ignore[arg-type]
@@ -211,6 +225,72 @@ async def test_owner_promotes_a_listener_bumps_version_audits_and_stages_last(ow
     assert owner.engine.order[-3:] == ["record", "notify", "stage"]
     assert owner.journal.classes == [KindClass.EXPANSIVE]
     assert owner.journal.flushes == 1
+
+
+_ALLOWED = check_permission_changes(frozenset({Permission.DOWNLOADS_REQUEST}), {Permission.DOWNLOADS_REQUEST})
+
+
+def _pending(role: str) -> dict:
+    return {"id": uuid.uuid4(), "offered_role": role}
+
+
+def _revoke_entries(harness: _Harness) -> list[object]:
+    return [e for e in harness.recorded if e.action is AuditAction.INVITATIONS_REVOKE]  # type: ignore[attr-defined]
+
+
+async def test_demoting_an_admin_revokes_all_their_pending_invitations(owner: _Harness) -> None:
+    owner.engine.pending = [_pending("listener"), _pending("admin")]
+    owner.store.overrides[PEER_ADMIN_ID] = ROLE_PACKAGES[Role.LISTENER]
+
+    assert (await owner.put(PEER_ADMIN_ID, "role", {"role": "listener"})).status_code == 204
+
+    assert owner.engine.ran(revocation._SELECT_PENDING_SQL) == [{"issuer_id": PEER_ADMIN_ID, "now": NOW}]
+    entries = _revoke_entries(owner)
+    assert len(entries) == 2
+    for entry, pending in zip(entries, owner.engine.pending):
+        assert entry.actor.user_id == OWNER_ID  # type: ignore[attr-defined]
+        assert entry.resource.id == pending["id"]  # type: ignore[attr-defined]
+        assert entry.change_summary.as_json()["cause"] == "issuer_lost_authority"  # type: ignore[attr-defined]
+
+
+async def test_promoting_a_listener_revokes_nothing(owner: _Harness) -> None:
+    owner.engine.pending = [_pending("listener")]
+    owner.store.overrides[LISTENER_ID] = ROLE_PACKAGES[Role.ADMIN]
+
+    assert (await owner.put(LISTENER_ID, "role", {"role": "admin"})).status_code == 204
+
+    assert owner.engine.ran(revocation._REVOKE_SQL) == []
+    assert _revoke_entries(owner) == []
+
+
+async def test_withdrawing_invitations_manage_revokes_pending_invitations(
+    owner: _Harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Hoy sólo `downloads.request` es retirable (D-35); la regla de A4 cubre ya el día que se amplíe el conjunto.
+    monkeypatch.setattr(module, "check_permission_changes", lambda *_: _ALLOWED)
+    owner.engine.pending = [_pending("listener")]
+    owner.store.overrides[PEER_ADMIN_ID] = ROLE_PACKAGES[Role.ADMIN] - {Permission.INVITATIONS_MANAGE}
+
+    result = await owner.service.change_permissions(
+        actor_id=OWNER_ID,
+        session_id=SESSION_ID,
+        target_id=PEER_ADMIN_ID,
+        revoked=frozenset({Permission.INVITATIONS_MANAGE}),
+    )
+
+    assert result.changed is True  # type: ignore[union-attr]
+    assert len(_revoke_entries(owner)) == 1
+
+
+async def test_withdrawing_another_permission_revokes_nothing(owner: _Harness) -> None:
+    owner.engine.pending = [_pending("listener")]
+    owner.store.overrides[PEER_ADMIN_ID] = ROLE_PACKAGES[Role.ADMIN] - {Permission.DOWNLOADS_REQUEST}
+
+    response = await owner.put(PEER_ADMIN_ID, "permissions", {"revoked": [DOWNLOADS]})
+
+    assert response.status_code == 204
+    assert owner.engine.ran(revocation._REVOKE_SQL) == []
+    assert _revoke_entries(owner) == []
 
 
 async def test_owner_demotes_an_admin_as_restrictive(owner: _Harness) -> None:

@@ -118,6 +118,8 @@ def user_script(*, target_role: str, target_status: str, revoked_sessions=(), st
     }
 
     def script(sql: str, params: dict) -> FakeRows:
+        if "FROM invitation" in sql:  # invitaciones pendientes del emisor (A4): ninguna
+            return FakeRows([])
         if "FOR UPDATE" in sql:
             return FakeRows([rows[params["user_id"]]])
         if "RETURNING id" in sql:

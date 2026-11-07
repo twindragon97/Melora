@@ -44,6 +44,7 @@ from melora.identity.account_events_notify import (
     notify_permissions_changed,
     notify_sessions_revoked,
 )
+from melora.identity.invitation_issuer_revocation import revoke_invitations_issuer_cannot_offer
 from melora.identity.permission_store import PermissionStore, UnknownUserError
 from melora.identity.permissions import (
     REASON_MISSING_PERMISSION,
@@ -213,6 +214,17 @@ class UserStatusService:
                 actor = await load_audit_actor(
                     connection, user_id=actor_id, session_id=session_id
                 )
+                if disable:
+                    # A4: un desactivado ya no sostiene invitaciones (no hace falta cargar permisos).
+                    await revoke_invitations_issuer_cannot_offer(
+                        connection,
+                        issuer_id=target_id,
+                        issuer_status="disabled",
+                        issuer_role=Role(target_row["role"]),
+                        issuer_effective_permissions=frozenset(),
+                        actor=actor,
+                        now=now,
+                    )
                 # `record` y no `best_effort_audit`: una desactivación sin rastro no debe poder existir.
                 await record(
                     connection,
