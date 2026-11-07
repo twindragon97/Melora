@@ -107,4 +107,6 @@ abstract final class Routes {
 
   static const String adminSectionPattern = '/admin/:section';
   static String adminSection(String section) => '/admin/$section';
+  static const String adminUserPattern = '/admin/users/:userId';
+  static String adminUser(String userId) => '/admin/users/$userId';
 }

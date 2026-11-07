@@ -7,6 +7,7 @@
 /// que no se cachee como «sin foto».
 library;
 
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
@@ -82,10 +83,211 @@ class AdminUsersFailure extends AdminUsersResult {
   const AdminUsersFailure();
 }
 
+/// Una acción tal como la permite el servidor: [reason] es el código que
+/// explica por qué no (`users.target_is_peer_admin`...), `null` si [allowed].
+class AdminAction {
+  const AdminAction({required this.allowed, this.reason});
+
+  factory AdminAction.fromJson(Map<String, dynamic> json) => AdminAction(
+    allowed: json['allowed'] as bool,
+    reason: json['reason'] as String?,
+  );
+
+  final bool allowed;
+  final String? reason;
+}
+
+/// `GET /admin/users/{id}`: la cuenta más lo que se puede hacer con ella.
+class AdminUserDetail {
+  const AdminUserDetail({
+    required this.summary,
+    required this.createdAt,
+    required this.email,
+    required this.revokedPermissions,
+    required this.revocablePermissions,
+    required this.actions,
+  });
+
+  /// Lanza si falta un campo obligatorio; el repositorio lo traduce a fallo.
+  factory AdminUserDetail.fromJson(Map<String, dynamic> json) {
+    final Map<String, dynamic> actions = json['actions'] as Map<String, dynamic>;
+    return AdminUserDetail(
+      summary: AdminUserSummary.fromJson(json),
+      createdAt: DateTime.parse(json['created_at'] as String),
+      email: json['email'] as String?,
+      revokedPermissions: List<String>.from(json['revoked_permissions'] as List),
+      revocablePermissions: List<String>.from(
+        json['revocable_permissions'] as List,
+      ),
+      actions: <String, AdminAction>{
+        for (final MapEntry<String, dynamic> entry in actions.entries)
+          entry.key: AdminAction.fromJson(entry.value as Map<String, dynamic>),
+      },
+    );
+  }
+
+  final AdminUserSummary summary;
+  final DateTime createdAt;
+  final String? email;
+  final List<String> revokedPermissions;
+  final List<String> revocablePermissions;
+
+  /// Por nombre del servidor: `disable`, `enable`, `change_role`,
+  /// `edit_permissions`, `reset_password`, `delete`, `make_owner`.
+  final Map<String, AdminAction> actions;
+
+  /// Una acción que el servidor no mandó se trata como no permitida.
+  AdminAction action(String name) =>
+      actions[name] ??
+      const AdminAction(allowed: false, reason: 'users.not_available_yet');
+}
+
+sealed class AdminUserDetailResult {
+  const AdminUserDetailResult();
+}
+
+class AdminUserDetailLoaded extends AdminUserDetailResult {
+  const AdminUserDetailLoaded(this.detail);
+  final AdminUserDetail detail;
+}
+
+/// `404 users.not_found`.
+class AdminUserDetailNotFound extends AdminUserDetailResult {
+  const AdminUserDetailNotFound();
+}
+
+/// `403`.
+class AdminUserDetailForbidden extends AdminUserDetailResult {
+  const AdminUserDetailForbidden();
+}
+
+/// `503`.
+class AdminUserDetailUnavailable extends AdminUserDetailResult {
+  const AdminUserDetailUnavailable();
+}
+
+class AdminUserDetailFailure extends AdminUserDetailResult {
+  const AdminUserDetailFailure();
+}
+
+sealed class AdminActionResult {
+  const AdminActionResult();
+}
+
+/// `204`.
+class AdminActionDone extends AdminActionResult {
+  const AdminActionDone();
+}
+
+/// El servidor contestó con un error: [status] y el `code` del problem+json
+/// (`null` si no vino). `409` significa que el estado cambió por otro lado.
+class AdminActionRejected extends AdminActionResult {
+  const AdminActionRejected({required this.status, this.code});
+  final int status;
+  final String? code;
+}
+
+/// Sin respuesta o cuerpo ilegible.
+class AdminActionFailure extends AdminActionResult {
+  const AdminActionFailure();
+}
+
 class AdminUsersRepository {
   const AdminUsersRepository(this._dio);
 
   final Dio _dio;
+
+  Future<AdminUserDetailResult> fetchUser({
+    required String baseUrl,
+    required String userId,
+  }) async {
+    try {
+      final Response<dynamic> response = await _dio.get<dynamic>(
+        '${_trim(baseUrl)}/api/v1/admin/users/$userId',
+      );
+      final Object? body = response.data;
+      if (body is! Map<String, dynamic>) {
+        return const AdminUserDetailFailure();
+      }
+      return AdminUserDetailLoaded(AdminUserDetail.fromJson(body));
+    } on DioException catch (exception) {
+      return switch (exception.response?.statusCode) {
+        404 => const AdminUserDetailNotFound(),
+        403 => const AdminUserDetailForbidden(),
+        503 => const AdminUserDetailUnavailable(),
+        _ => const AdminUserDetailFailure(),
+      };
+    } catch (_) {
+      return const AdminUserDetailFailure();
+    }
+  }
+
+  Future<AdminActionResult> disable({
+    required String baseUrl,
+    required String userId,
+  }) => _send('POST', baseUrl, '$userId/disable');
+
+  Future<AdminActionResult> enable({
+    required String baseUrl,
+    required String userId,
+  }) => _send('POST', baseUrl, '$userId/enable');
+
+  Future<AdminActionResult> changeRole({
+    required String baseUrl,
+    required String userId,
+    required Role role,
+  }) => _send('PUT', baseUrl, '$userId/role', <String, Object>{
+    'role': role == Role.admin ? 'admin' : 'listener',
+  });
+
+  /// [revoked] es el conjunto completo deseado, no un delta.
+  Future<AdminActionResult> setRevokedPermissions({
+    required String baseUrl,
+    required String userId,
+    required List<String> revoked,
+  }) => _send('PUT', baseUrl, '$userId/permissions', <String, Object>{
+    'revoked': revoked,
+  });
+
+  Future<AdminActionResult> _send(
+    String method,
+    String baseUrl,
+    String path, [
+    Object? body,
+  ]) async {
+    try {
+      await _dio.request<dynamic>(
+        '${_trim(baseUrl)}/api/v1/admin/users/$path',
+        data: body,
+        options: Options(method: method),
+      );
+      return const AdminActionDone();
+    } on DioException catch (exception) {
+      final int? status = exception.response?.statusCode;
+      if (status == null) {
+        return const AdminActionFailure();
+      }
+      return AdminActionRejected(
+        status: status,
+        code: _codeOf(exception.response?.data),
+      );
+    } catch (_) {
+      return const AdminActionFailure();
+    }
+  }
+
+  static String? _codeOf(Object? data) {
+    Object? decoded = data;
+    if (data is String && data.isNotEmpty) {
+      try {
+        decoded = jsonDecode(data);
+      } on FormatException {
+        return null;
+      }
+    }
+    final Object? code = decoded is Map ? decoded['code'] : null;
+    return code is String ? code : null;
+  }
 
   Future<AdminUsersResult> fetchUsers({required String baseUrl}) async {
     try {

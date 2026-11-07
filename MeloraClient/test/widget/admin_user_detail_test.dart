@@ -1,0 +1,623 @@
+// M24a-2 C2: detalle de cuenta (05 / 05b / D05 / D05b). Los cuerpos tienen la
+// forma que emite el servidor (`fromJson` real, problem+json con `code`).
+library;
+
+import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:dio/dio.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
+import 'package:melora_client/app/layout_resolver.dart';
+import 'package:melora_client/app/routing/routes.dart';
+import 'package:melora_client/app/theme/melora_shell.dart';
+import 'package:melora_client/app/theme/melora_theme.dart';
+import 'package:melora_client/data/api/admin_users_repository.dart';
+import 'package:melora_client/data/api/auth_repository.dart'
+    show sessionDioProvider;
+import 'package:melora_client/domain/session.dart';
+import 'package:melora_client/domain/user.dart';
+import 'package:melora_client/features/admin/admin_screen.dart';
+import 'package:melora_client/features/admin/admin_user_detail.dart';
+import 'package:melora_client/state/admin_users.dart';
+import 'package:melora_client/state/playback_controller.dart';
+import 'package:melora_client/state/session_controller.dart';
+import 'package:melora_client/state/toast_controller.dart';
+import 'package:melora_client/ui/strings/app_strings.dart';
+
+Map<String, Object?> _allowed() => <String, Object?>{
+  'allowed': true,
+  'reason': null,
+};
+
+Map<String, Object?> _denied(String reason) => <String, Object?>{
+  'allowed': false,
+  'reason': reason,
+};
+
+/// Owner viendo a un oyente (05): todo lo que el servidor permite hoy.
+Map<String, Object?> _listenerDetail({
+  String status = 'active',
+  List<String> revoked = const <String>[],
+  List<String> revocable = const <String>['downloads.request'],
+}) => <String, Object?>{
+  'user_id': 'u-luis',
+  'username': 'luis',
+  'display_name': 'Luis',
+  'role': 'listener',
+  'status': status,
+  'last_seen_at': null,
+  'avatar_version': null,
+  'is_self': false,
+  'created_at': '2026-09-02T10:00:00Z',
+  'email': 'luis@melora.test',
+  'revoked_permissions': revoked,
+  'revocable_permissions': revocable,
+  'actions': <String, Object?>{
+    'disable': status == 'active'
+        ? _allowed()
+        : _denied('users.target_disabled'),
+    'enable': status == 'disabled'
+        ? _allowed()
+        : _denied('users.target_not_disabled'),
+    'change_role': _allowed(),
+    'edit_permissions': _allowed(),
+    'reset_password': _denied('users.not_available_yet'),
+    'delete': _denied('users.not_available_yet'),
+    'make_owner': _denied('users.not_available_yet'),
+  },
+};
+
+/// Admin viendo a otro admin (05b).
+Map<String, Object?> _peerAdminDetail() {
+  const String why = 'users.target_is_peer_admin';
+  return <String, Object?>{
+    ..._listenerDetail(),
+    'user_id': 'u-luis',
+    'role': 'admin',
+    'actions': <String, Object?>{
+      'disable': _denied(why),
+      'enable': _denied('users.target_not_disabled'),
+      'change_role': _denied(why),
+      'edit_permissions': _denied(why),
+      'reset_password': _denied(why),
+      'delete': _denied(why),
+      'make_owner': _denied(why),
+    },
+  };
+}
+
+Map<String, Object?> _selfDetail() => <String, Object?>{
+  ..._listenerDetail(),
+  'user_id': 'u-luis',
+  'role': 'owner',
+  'is_self': true,
+  'actions': <String, Object?>{
+    for (final String name in <String>[
+      'disable',
+      'enable',
+      'change_role',
+      'edit_permissions',
+      'reset_password',
+      'delete',
+      'make_owner',
+    ])
+      name: _denied('users.target_is_self'),
+  },
+};
+
+typedef _Handler = FutureOr<ResponseBody> Function(RequestOptions options);
+
+class _Call {
+  _Call(this.method, this.path, this.data);
+  final String method;
+  final String path;
+  final Object? data;
+}
+
+class _Adapter implements HttpClientAdapter {
+  _Adapter(this.handler);
+
+  final _Handler handler;
+  final List<_Call> calls = <_Call>[];
+
+  int count(String method, String path) =>
+      calls.where((_Call c) => c.method == method && c.path == path).length;
+
+  @override
+  void close({bool force = false}) {}
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    calls.add(_Call(options.method, options.uri.path, options.data));
+    return handler(options);
+  }
+}
+
+ResponseBody _json(Object body, [int status = 200]) => ResponseBody.fromString(
+  jsonEncode(body),
+  status,
+  headers: <String, List<String>>{
+    Headers.contentTypeHeader: <String>[
+      status >= 400 ? 'application/problem+json' : 'application/json',
+    ],
+  },
+);
+
+ResponseBody _problem(int status, String code) =>
+    _json(<String, Object?>{'code': code, 'title': code}, status);
+
+ResponseBody _noContent() => ResponseBody.fromString('', 204);
+
+const String _detailPath = '/api/v1/admin/users/u-luis';
+
+class _Session extends SessionController {
+  @override
+  SessionState build() => SessionState(
+    phase: ConnectionPhase.authenticated,
+    server: const ServerInfo(
+      serverName: 'Melora',
+      url: 'http://melora.test',
+      productId: 'melora',
+      apiVersion: 'v1',
+      minimumClientVersion: '1.0.0',
+      authenticationRequired: true,
+      serverVersion: '1.4.0',
+      serverFeatures: <String>[],
+    ),
+    user: User(
+      id: 'u-joel',
+      username: 'joel',
+      displayName: 'Joel',
+      email: 'joel@melora.test',
+      role: Role.owner,
+      permissions: const <Permission>{Permission.usersRead},
+      avatarArtworkId: null,
+      memberSince: DateTime.utc(2026),
+      trackCount: 0,
+    ),
+    permissions: const <Permission>{Permission.usersRead},
+    rememberDevice: false,
+    activeSessions: const [],
+  );
+
+  @override
+  Future<void> refreshActiveSessions() async {}
+}
+
+class _Harness {
+  _Harness(this.adapter, this.container);
+  final _Adapter adapter;
+  final ProviderContainer container;
+}
+
+Future<_Harness> _pump(
+  WidgetTester tester,
+  MeloraShell shell,
+  _Handler handler, {
+  Widget home = const AdminUserDetailScreen(userId: 'u-luis'),
+  bool useRouter = false,
+}) async {
+  tester.view.physicalSize = shell == MeloraShell.mobile
+      ? const Size(412, 2000)
+      : const Size(1400, 2000);
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+  final _Adapter adapter = _Adapter(handler);
+  final ProviderContainer container = ProviderContainer(
+    overrides: [
+      platformOverrideProvider.overrideWithValue(shell),
+      playbackSchedulerProvider.overrideWithValue((_, _) {}),
+      toastSchedulerProvider.overrideWithValue((_, _) {}),
+      sessionControllerProvider.overrideWith(_Session.new),
+      sessionDioProvider.overrideWithValue(Dio()..httpClientAdapter = adapter),
+    ],
+  );
+  addTearDown(container.dispose);
+  final ThemeData theme = shell == MeloraShell.mobile
+      ? MeloraTheme.mobile()
+      : MeloraTheme.desktop();
+  await tester.pumpWidget(
+    UncontrolledProviderScope(
+      container: container,
+      child: useRouter
+          ? MaterialApp.router(
+              theme: theme,
+              routerConfig: GoRouter(
+                routes: <RouteBase>[
+                  GoRoute(path: '/', builder: (_, _) => home),
+                  GoRoute(
+                    path: Routes.adminUserPattern,
+                    builder: (_, GoRouterState state) => AdminUserDetailScreen(
+                      userId: state.pathParameters['userId']!,
+                    ),
+                  ),
+                ],
+              ),
+            )
+          : MaterialApp(theme: theme, home: home),
+    ),
+  );
+  await tester.pumpAndSettle();
+  return _Harness(adapter, container);
+}
+
+Switch _switch(WidgetTester tester) =>
+    tester.widget<Switch>(find.byType(Switch));
+
+void main() {
+  group('AdminUsersRepository detalle y acciones', () {
+    AdminUsersRepository repo(_Handler handler) =>
+        AdminUsersRepository(Dio()..httpClientAdapter = _Adapter(handler));
+    const String base = 'http://melora.test/';
+
+    test('200 se lee con acciones, motivos y permisos', () async {
+      final AdminUserDetailResult result = await repo(
+        (_) => _json(_listenerDetail(revoked: <String>['downloads.request'])),
+      ).fetchUser(baseUrl: base, userId: 'u-luis');
+      final AdminUserDetail detail = (result as AdminUserDetailLoaded).detail;
+      expect(detail.email, 'luis@melora.test');
+      expect(detail.revokedPermissions, <String>['downloads.request']);
+      expect(detail.action('disable').allowed, isTrue);
+      expect(detail.action('delete').reason, 'users.not_available_yet');
+      expect(detail.action('inventada').allowed, isFalse);
+    });
+
+    test('404, 403, 503 y cuerpo ilegible son resultados distintos', () async {
+      Future<AdminUserDetailResult> get(ResponseBody body) =>
+          repo((_) => body).fetchUser(baseUrl: base, userId: 'u-luis');
+      expect(
+        await get(_problem(404, 'users.not_found')),
+        isA<AdminUserDetailNotFound>(),
+      );
+      expect(
+        await get(_problem(403, 'auth.permission_denied')),
+        isA<AdminUserDetailForbidden>(),
+      );
+      expect(
+        await get(_problem(503, 'unavailable')),
+        isA<AdminUserDetailUnavailable>(),
+      );
+      expect(
+        await get(_json(<String, Object>{'nope': 1})),
+        isA<AdminUserDetailFailure>(),
+      );
+    });
+
+    test('204 es hecho y el rol viaja como listener/admin', () async {
+      final _Adapter adapter = _Adapter((_) => _noContent());
+      final AdminUsersRepository repository = AdminUsersRepository(
+        Dio()..httpClientAdapter = adapter,
+      );
+      expect(
+        await repository.changeRole(
+          baseUrl: base,
+          userId: 'u-luis',
+          role: Role.admin,
+        ),
+        isA<AdminActionDone>(),
+      );
+      expect(adapter.calls.single.method, 'PUT');
+      expect(adapter.calls.single.path, '$_detailPath/role');
+      expect(adapter.calls.single.data, <String, Object>{'role': 'admin'});
+    });
+
+    test('cada error del servidor conserva estado y código', () async {
+      final List<(String, int, String)> cases = <(String, int, String)>[
+        ('disable', 403, 'users.target_is_self'),
+        ('disable', 403, 'users.target_is_owner'),
+        ('disable', 403, 'users.target_is_peer_admin'),
+        ('disable', 403, 'auth.permission_denied'),
+        ('disable', 409, 'users.target_disabled'),
+        ('enable', 409, 'users.target_not_disabled'),
+        ('enable', 404, 'users.not_found'),
+        ('enable', 503, 'journal.unavailable'),
+        ('disable', 503, 'unavailable'),
+        ('role', 400, 'users.role_not_assignable'),
+        ('permissions', 400, 'users.permission_not_revocable'),
+        ('permissions', 403, 'users.permission_not_held'),
+      ];
+      for (final (String action, int status, String code) in cases) {
+        final AdminUsersRepository repository = repo(
+          (_) => _problem(status, code),
+        );
+        final AdminActionResult result = switch (action) {
+          'disable' => await repository.disable(
+            baseUrl: base,
+            userId: 'u-luis',
+          ),
+          'enable' => await repository.enable(baseUrl: base, userId: 'u-luis'),
+          'role' => await repository.changeRole(
+            baseUrl: base,
+            userId: 'u-luis',
+            role: Role.admin,
+          ),
+          _ => await repository.setRevokedPermissions(
+            baseUrl: base,
+            userId: 'u-luis',
+            revoked: const <String>[],
+          ),
+        };
+        final AdminActionRejected rejected = result as AdminActionRejected;
+        expect(rejected.status, status, reason: '$action $code');
+        expect(rejected.code, code, reason: '$action $code');
+      }
+    });
+
+    test('sin respuesta es fallo, no excepción', () async {
+      final AdminUsersRepository repository = AdminUsersRepository(
+        Dio()
+          ..httpClientAdapter = _Adapter(
+            (RequestOptions o) => throw DioException(requestOptions: o),
+          ),
+      );
+      expect(
+        await repository.disable(baseUrl: base, userId: 'u-luis'),
+        isA<AdminActionFailure>(),
+      );
+    });
+  });
+
+  for (final (String name, MeloraShell shell) in <(String, MeloraShell)>[
+    ('móvil', MeloraShell.mobile),
+    ('escritorio', MeloraShell.desktop),
+  ]) {
+    group(name, () {
+      testWidgets('Owner viendo a un oyente: controles habilitados (05)', (
+        tester,
+      ) async {
+        await _pump(tester, shell, (_) => _json(_listenerDetail()));
+
+        expect(
+          find.text('luis@melora.test · Listener · joined Sep 2'),
+          findsOne,
+        );
+        expect(_switch(tester).onChanged, isNotNull);
+        expect(_switch(tester).value, isTrue);
+        expect(
+          tester.widget<Checkbox>(find.byType(Checkbox)).onChanged,
+          isNotNull,
+        );
+        expect(find.text('Request downloads'), findsOneWidget);
+        // Reset, Make owner y Delete vuelven «no disponible todavía».
+        expect(
+          find.text(AppStrings.adminUserNotAvailableYet),
+          findsNWidgets(2),
+        );
+        expect(
+          find.text('Only the owner can change another admin'),
+          findsNothing,
+        );
+      });
+
+      testWidgets('Admin viendo a otro Admin: deshabilitado con motivo (05b)', (
+        tester,
+      ) async {
+        await _pump(tester, shell, (_) => _json(_peerAdminDetail()));
+
+        const String why = 'Only the owner can change another admin';
+        expect(_switch(tester).onChanged, isNull);
+        expect(
+          tester.widget<Checkbox>(find.byType(Checkbox)).onChanged,
+          isNull,
+        );
+        // Nota arriba más el motivo en cada fila deshabilitada.
+        expect(find.text(why), findsNWidgets(5));
+      });
+
+      testWidgets('la propia cuenta no tiene acciones habilitadas', (
+        tester,
+      ) async {
+        await _pump(tester, shell, (_) => _json(_selfDetail()));
+
+        expect(find.text('Luis (you)'), findsOneWidget);
+        expect(_switch(tester).onChanged, isNull);
+        expect(
+          tester.widget<Checkbox>(find.byType(Checkbox)).onChanged,
+          isNull,
+        );
+        expect(find.text("That's you"), findsWidgets);
+      });
+
+      testWidgets('desactivar: 204 refresca el detalle y la lista, y avisa', (
+        tester,
+      ) async {
+        String status = 'active';
+        final _Harness h = await _pump(tester, shell, (RequestOptions o) {
+          if (o.method == 'POST') {
+            status = 'disabled';
+            return _noContent();
+          }
+          if (o.uri.path == '/api/v1/admin/users') {
+            return _json(<String, Object?>{'users': <Object?>[]});
+          }
+          return _json(_listenerDetail(status: status));
+        });
+        h.container.listen(adminUsersProvider, (_, _) {});
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byType(Switch));
+        await tester.pumpAndSettle();
+
+        expect(h.adapter.count('POST', '$_detailPath/disable'), 1);
+        expect(h.adapter.count('GET', _detailPath), 2);
+        expect(h.adapter.count('GET', '/api/v1/admin/users'), 2);
+        expect(_switch(tester).value, isFalse);
+        expect(
+          h.container.read(toastControllerProvider).message,
+          AppStrings.adminUserDisabledToast,
+        );
+      });
+
+      testWidgets('un 409 refresca el detalle y deja el error en pantalla', (
+        tester,
+      ) async {
+        String status = 'active';
+        final _Harness h = await _pump(tester, shell, (RequestOptions o) {
+          if (o.method == 'POST') {
+            status = 'disabled';
+            return _problem(409, 'users.target_disabled');
+          }
+          return _json(_listenerDetail(status: status));
+        });
+
+        await tester.tap(find.byType(Switch));
+        await tester.pumpAndSettle();
+
+        expect(h.adapter.count('GET', _detailPath), 2);
+        expect(_switch(tester).value, isFalse);
+        expect(
+          find.textContaining(AppStrings.adminUserChangedElsewhere),
+          findsOneWidget,
+        );
+      });
+
+      testWidgets('promover con el diario caído deja un aviso persistente', (
+        tester,
+      ) async {
+        final _Harness h = await _pump(tester, shell, (RequestOptions o) {
+          if (o.method == 'PUT') {
+            return _problem(503, 'journal.unavailable');
+          }
+          return _json(_listenerDetail());
+        });
+
+        await tester.tap(find.text('Admin'));
+        await tester.pumpAndSettle();
+
+        expect(h.adapter.count('PUT', '$_detailPath/role'), 1);
+        expect(h.adapter.calls.last.data, <String, Object>{'role': 'admin'});
+        expect(
+          find.text(AppStrings.adminUserReason('journal.unavailable')),
+          findsOneWidget,
+        );
+        // Un fallo no refresca ni finge éxito.
+        expect(h.adapter.count('GET', _detailPath), 1);
+        expect(h.container.read(toastControllerProvider).message, isNull);
+      });
+
+      testWidgets('el permiso envía el conjunto completo de revocados', (
+        tester,
+      ) async {
+        final _Harness h = await _pump(
+          tester,
+          shell,
+          (RequestOptions o) => o.method == 'PUT'
+              ? _noContent()
+              : _json(
+                  _listenerDetail(
+                    revoked: <String>['b.perm'],
+                    revocable: <String>['downloads.request', 'b.perm'],
+                  ),
+                ),
+        );
+
+        await tester.tap(find.byType(Checkbox).first);
+        await tester.pumpAndSettle();
+
+        expect(
+          h.adapter.calls.where((_Call c) => c.method == 'PUT').single.data,
+          <String, Object>{
+            'revoked': <String>['b.perm', 'downloads.request'],
+          },
+        );
+      });
+
+      testWidgets('mientras espera, el control muestra «Saving…» o gira', (
+        tester,
+      ) async {
+        final Completer<ResponseBody> pending = Completer<ResponseBody>();
+        await _pump(
+          tester,
+          shell,
+          (RequestOptions o) =>
+              o.method == 'POST' ? pending.future : _json(_listenerDetail()),
+        );
+
+        await tester.tap(find.byType(Switch));
+        await tester.pump();
+
+        expect(find.byType(Switch), findsNothing);
+        expect(find.byType(CircularProgressIndicator), findsOneWidget);
+        pending.complete(_noContent());
+        await tester.pumpAndSettle();
+      });
+    });
+  }
+
+  testWidgets('escritorio: tocar una fila abre el panel junto a la tabla', (
+    tester,
+  ) async {
+    await _pump(tester, MeloraShell.desktop, (RequestOptions o) {
+      if (o.uri.path == '/api/v1/admin/users') {
+        return _json(<String, Object?>{
+          'users': <Object?>[
+            <String, Object?>{
+              'user_id': 'u-luis',
+              'username': 'luis',
+              'display_name': 'Luis',
+              'role': 'listener',
+              'status': 'active',
+              'last_seen_at': null,
+              'avatar_version': null,
+              'is_self': false,
+            },
+          ],
+        });
+      }
+      return o.uri.path == _detailPath
+          ? _json(_listenerDetail())
+          : ResponseBody.fromString('', 404);
+    }, home: const AdminScreen(section: 'users'));
+
+    expect(find.byType(AdminUserDetailPanel), findsNothing);
+    await tester.tap(find.text('Luis'));
+    await tester.pumpAndSettle();
+    expect(find.byType(AdminUserDetailPanel), findsOneWidget);
+    expect(find.text(AppStrings.adminUserAccountActive), findsOneWidget);
+  });
+
+  testWidgets('móvil: tocar una fila empuja la ruta del detalle', (
+    tester,
+  ) async {
+    await _pump(
+      tester,
+      MeloraShell.mobile,
+      (RequestOptions o) {
+        if (o.uri.path == '/api/v1/admin/users') {
+          return _json(<String, Object?>{
+            'users': <Object?>[
+              <String, Object?>{
+                'user_id': 'u-luis',
+                'username': 'luis',
+                'display_name': 'Luis',
+                'role': 'listener',
+                'status': 'active',
+                'last_seen_at': null,
+                'avatar_version': null,
+                'is_self': false,
+              },
+            ],
+          });
+        }
+        return o.uri.path == _detailPath
+            ? _json(_listenerDetail())
+            : ResponseBody.fromString('', 404);
+      },
+      home: const AdminScreen(section: 'users'),
+      useRouter: true,
+    );
+
+    await tester.tap(find.text('Luis'));
+    await tester.pumpAndSettle();
+    expect(find.byType(AdminUserDetailScreen), findsOneWidget);
+    expect(find.text(AppStrings.adminUserAccountActive), findsOneWidget);
+  });
+}

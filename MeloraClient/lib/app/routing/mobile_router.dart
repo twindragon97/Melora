@@ -20,6 +20,7 @@ import '../../features/downloads/needs_pick_screen.dart';
 import '../../features/home/home_screen.dart';
 import '../../features/player/player_screen.dart';
 import '../../features/admin/admin_screen.dart';
+import '../../features/admin/admin_user_detail.dart';
 import '../../features/lastfm/lastfm_screen.dart';
 import '../../features/playlists/playlist_editor_screen.dart';
 import '../../features/profile/profile_screen.dart';
@@ -106,6 +107,11 @@ List<RouteBase> _settingsAndAdminRoutes() => <RouteBase>[
   GoRoute(
     path: Routes.admin,
     builder: (_, _) => const AdminScreen(section: 'index'),
+  ),
+  GoRoute(
+    path: Routes.adminUserPattern,
+    builder: (_, GoRouterState state) =>
+        AdminUserDetailScreen(userId: state.pathParameters['userId']!),
   ),
   GoRoute(
     path: Routes.adminSectionPattern,

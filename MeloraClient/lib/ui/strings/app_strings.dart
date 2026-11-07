@@ -1648,6 +1648,65 @@ abstract final class AppStrings {
   static const String adminUsersColumnUser = 'User';
   static const String adminUsersColumnRole = 'Role';
   static const String adminUsersColumnLastSeen = 'Last seen';
+
+  // Detalle de cuenta (M24a-2 C2).
+  static const String adminUserRole = 'Role';
+  static const String adminUserAccountActive = 'Account active';
+  static const String adminUserAccountActiveSub =
+      'Disabled accounts cannot sign in';
+  static const String adminUserPermissions = 'Permissions';
+  static const String adminUserResetPassword = 'Reset password';
+  static const String adminUserResetPasswordSub = 'Creates a one-time link';
+  static const String adminUserMakeOwner = 'Make owner';
+  static String adminUserMakeOwnerSub(String name) =>
+      'Transfers ownership to $name';
+  static const String adminUserDelete = 'Delete user…';
+  static const String adminUserMoreActions = 'More';
+  static const String adminUserSaving = 'Saving…';
+  static const String adminUserLoading = 'Loading account…';
+  static const String adminUserNeverSignedIn = 'Never signed in';
+  static String adminUserJoined(String date) => 'joined $date';
+  static const String adminUserNoEmail = 'no email';
+  static String adminUserLastSeenLine(String when) => 'Last seen $when';
+  static const String adminUserNotFound = 'This account no longer exists.';
+  static const String adminUserNotAvailableYet = 'Not available yet';
+  static const String adminUserDisabledToast = 'Account disabled';
+  static const String adminUserEnabledToast = 'Account enabled';
+  static String adminUserRoleToast(Role role) =>
+      'Role changed to ${roleLabel(role)}';
+  static const String adminUserPermissionsToast = 'Permissions updated';
+  static const String adminUserChangedElsewhere =
+      'This account was changed somewhere else. Showing its current state.';
+  static const String adminUserActionFailed =
+      'Could not complete that. Try again.';
+
+  /// Etiqueta legible de un permiso revocable; uno desconocido se enseña tal
+  /// cual para no esconderlo.
+  static String adminPermissionLabel(String code) => switch (code) {
+    'downloads.request' => 'Request downloads',
+    _ => code,
+  };
+
+  /// Texto en inglés de un código de motivo o de error del servidor
+  /// (D-328.2: «disabled with reason»).
+  static String adminUserReason(String? code) => switch (code) {
+    'users.target_is_self' => "That's you",
+    'users.target_is_owner' => "The owner can't be changed",
+    'users.target_is_peer_admin' => 'Only the owner can change another admin',
+    'users.role_not_assignable' => "That role can't be assigned here",
+    'users.permission_not_revocable' => "That permission can't be revoked",
+    'users.permission_not_held' => "This person doesn't have that permission",
+    'users.target_disabled' => 'This account is disabled',
+    'users.target_not_disabled' => 'This account is already active',
+    'users.not_available_yet' => adminUserNotAvailableYet,
+    'auth.permission_denied' => "You don't have permission to do this",
+    'users.not_found' => adminUserNotFound,
+    'journal.unavailable' =>
+      'The audit log is unavailable, so nothing was changed. Try again in a '
+          'moment.',
+    'unavailable' => adminUsersUnavailable,
+    _ => adminUserActionFailed,
+  };
   static String adminUsersLastSeen(Duration since) =>
       'last seen ${accountSessionWhen(since)}';
   static const String adminAccounts = 'Accounts';

@@ -23,7 +23,10 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:go_router/go_router.dart';
+
 import '../../app/layout_resolver.dart';
+import '../../app/routing/routes.dart';
 import '../../app/theme/app_colors.dart';
 import '../../app/theme/app_gradients.dart';
 import '../../app/theme/app_typography.dart';
@@ -44,6 +47,10 @@ import '../common/page_header.dart';
 import '../common/page_layout.dart';
 import '../profile/profile_screen.dart' show canAdministerInstance, isLiveJob;
 import '../profile/sub_page.dart';
+import 'admin_user_detail.dart';
+
+/// Ancho del panel de detalle de escritorio (D05).
+const double _detailPanelWidth = 380;
 
 /// Degradados de los avatares de usuario, en el orden del prototipo.
 const List<String> _avatarGradients = <String>['mix', 'puppets', 'zep', 'gnr'];
@@ -101,13 +108,20 @@ String _initialsOf(String name) =>
 
 /// Cuentas reales (`GET /admin/users`), en el orden del servidor. La sección
 /// «Pending invites» del prototipo llega con M24a-3 y no se pinta aquí. Tocar
-/// una fila no hace nada todavía: el detalle es la siguiente pieza (antes, con
-/// el mock, la fila desactivaba la cuenta, y eso ya no se finge).
-class _UsersView extends ConsumerWidget {
+/// una fila abre el detalle: ruta propia en móvil (05) y panel junto a la
+/// tabla en escritorio (D05).
+class _UsersView extends ConsumerStatefulWidget {
   const _UsersView();
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_UsersView> createState() => _UsersViewState();
+}
+
+class _UsersViewState extends ConsumerState<_UsersView> {
+  String? _selectedUserId;
+
+  @override
+  Widget build(BuildContext context) {
     final AsyncValue<AdminUsersResult> async = ref.watch(adminUsersProvider);
     final AdminUsersResult? result = async.value;
     final bool isDesktop =
@@ -132,7 +146,30 @@ class _UsersView extends ConsumerWidget {
           ],
         ),
         isDesktop
-            ? _UsersTable(users: users, avatars: _avatarsOf(ref, users))
+            ? Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Expanded(
+                    child: _UsersTable(
+                      users: users,
+                      avatars: _avatarsOf(ref, users),
+                      selectedUserId: _selectedUserId,
+                      onSelect: (String id) =>
+                          setState(() => _selectedUserId = id),
+                    ),
+                  ),
+                  if (_selectedUserId != null) ...<Widget>[
+                    const SizedBox(width: 24),
+                    SizedBox(
+                      width: _detailPanelWidth,
+                      child: AdminUserDetailPanel(
+                        key: ValueKey<String>(_selectedUserId!),
+                        userId: _selectedUserId!,
+                      ),
+                    ),
+                  ],
+                ],
+              )
             : SettingsGroup(
                 shell: MeloraShell.mobile,
                 title: AppStrings.adminAccounts,
@@ -188,6 +225,7 @@ class _UsersView extends ConsumerWidget {
 
   SettingsRow _userRow(AdminUserSummary user, int index, Uint8List? photo) {
     return SettingsRow.label(
+      onTap: () => context.push(Routes.adminUser(user.userId)),
       label: _nameOf(user),
       subtitle: _subtitleOf(user),
       leadingInitials: _initialsOf(user.displayName),
@@ -292,10 +330,17 @@ class _UsersError extends StatelessWidget {
 
 /// D01 de escritorio: tabla «User · Role · Last seen».
 class _UsersTable extends StatelessWidget {
-  const _UsersTable({required this.users, required this.avatars});
+  const _UsersTable({
+    required this.users,
+    required this.avatars,
+    required this.onSelect,
+    this.selectedUserId,
+  });
 
   final List<AdminUserSummary> users;
   final List<Uint8List?> avatars;
+  final String? selectedUserId;
+  final ValueChanged<String> onSelect;
 
   static const int _userFlex = 5;
   static const int _roleFlex = 2;
@@ -353,11 +398,17 @@ class _UsersTable extends StatelessWidget {
 
   Widget _tableRow(AdminUserSummary user, int index) {
     final DateTime? seen = user.lastSeenAt;
-    return Container(
+    final bool isSelected = user.userId == selectedUserId;
+    return Material(
+      type: MaterialType.transparency,
+      child: InkWell(
+        onTap: () => onSelect(user.userId),
+        child: Container(
       constraints: const BoxConstraints(minHeight: 56),
       padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 10),
-      decoration: const BoxDecoration(
-        border: Border(top: BorderSide(color: AppColors.rowDivider)),
+      decoration: BoxDecoration(
+        color: isSelected ? AppColors.tint(AppColors.violet, 0.14) : null,
+        border: const Border(top: BorderSide(color: AppColors.rowDivider)),
       ),
       child: Row(
         children: <Widget>[
@@ -429,6 +480,8 @@ class _UsersTable extends StatelessWidget {
             ),
           ),
         ],
+      ),
+      ),
       ),
     );
   }

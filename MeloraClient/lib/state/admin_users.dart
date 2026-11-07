@@ -20,6 +20,19 @@ final adminUsersProvider = FutureProvider.autoDispose<AdminUsersResult>((
   return ref.watch(adminUsersRepositoryProvider).fetchUsers(baseUrl: baseUrl);
 });
 
+/// Detalle de una cuenta (`GET /admin/users/{id}`). Se invalida tras cada
+/// acción y ante un `409`; mientras recarga conserva el valor anterior.
+final adminUserDetailProvider = FutureProvider.autoDispose
+    .family<AdminUserDetailResult, String>((Ref ref, String userId) async {
+      final String? baseUrl = ref.watch(sessionControllerProvider).server?.url;
+      if (baseUrl == null) {
+        return const AdminUserDetailFailure();
+      }
+      return ref
+          .watch(adminUsersRepositoryProvider)
+          .fetchUser(baseUrl: baseUrl, userId: userId);
+    });
+
 /// Foto de otra cuenta: la versión es parte de la clave, así que una foto
 /// nueva se pide una vez. Se vacía al cerrar sesión
 /// (`SessionController._clearUserScopedState`). Un 4xx no se reintenta.
