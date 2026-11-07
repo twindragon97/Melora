@@ -535,6 +535,18 @@ con `CHECK uses <= max_uses`, `failed_attempts`, `revoked_at`, `link_base_url`, 
 | `POST /api/v1/auth/register` | público, 5/h IP (exento sólo con código canjeable) | `{ code, username, password, device… }` | igual que `/auth/login`; error genérico de código; `409 USERNAME_TAKEN`; `400 PASSWORD_POLICY` (sólo con código canjeable, que ya se comprobó) |
 | `GET /invite/{código}` | público, 30/min IP | — | HTML sin base ni JS (ADR §2, B6) |
 
+- **Forma exacta, fijada por el orquestador antes de S3, C1 y C2 (2026-11-07):**
+  - Creación:
+    - `201`: `{ id, code, link, expires_at, role }`, donde `code` va ya formateado con guiones.
+    - `role` es `listener` o `admin`; en la petición, `expires_in_days` es `1`, `7` o `30` (D-334.3).
+  - Lista: `{ invitations: [{ id, role, created_by: { user_id, display_name }, created_at, expires_at,
+    link_base_url }] }`, ordenada por `created_at` descendente.
+    - Un Admin sólo ve las suyas; el Owner las ve todas.
+  - Errores:
+    - `400 invitations.base_url_invalid`;
+    - `403 invitations.role_not_offerable`;
+    - `503 journal.unavailable`;
+    - `404 invitations.not_found` al revocar una que no existe, ya no está pendiente o no es suya.
 - **Código:** 128 bits CSPRNG, Crockford base32 de 26, mostrado en grupos con guiones `[OWNER D-331.2]`; normalización
   (mayúsculas, sin guiones/espacios, `O→0`, `I/L→1`) antes del SHA-256. Las maquetas pintan 16 caracteres: la UI usa 26.
 - **Enlace:** `MELORA_PUBLIC_URL` si está (validada al arrancar, no arranca si es inválida); si no, `client_base_url`
