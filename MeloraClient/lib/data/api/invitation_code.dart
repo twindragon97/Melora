@@ -17,7 +17,7 @@ String extractInviteCode(String pasted) {
     return trimmed;
   }
   final List<String> segments = uri.pathSegments;
-  final int marker = segments.indexOf('invite');
+  final int marker = segments.lastIndexOf('invite');
   if (marker == -1 || marker + 1 >= segments.length) {
     return trimmed;
   }

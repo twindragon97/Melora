@@ -229,7 +229,9 @@ class _AcceptInviteScreenState extends ConsumerState<AcceptInviteScreen> {
   void _resetToPasteStep() {
     _usernameError = null;
     _passwordError = null;
-    _errorText = null;
+    // La espera por límite sigue en curso: el paso de pegar debe explicar
+    // por qué «Continue» está deshabilitado.
+    _errorText = _isWaiting ? AppStrings.acceptInviteRateLimited : null;
     _isSessionNotEstablished = false;
     _invitation = null;
     _usernameController.clear();
@@ -341,6 +343,7 @@ class _AcceptInviteScreenState extends ConsumerState<AcceptInviteScreen> {
         widget.onCreateAccount != null &&
         !_isCreating &&
         !_isWaiting &&
+        !_isSessionNotEstablished &&
         _usernameController.text.trim().isNotEmpty &&
         _passwordController.text.isNotEmpty &&
         _confirmController.text == _passwordController.text;

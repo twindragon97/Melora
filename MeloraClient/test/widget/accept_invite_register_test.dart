@@ -431,6 +431,33 @@ void main() {
           setUp.container.read(sessionControllerProvider).phase,
           isNot(ConnectionPhase.authenticated),
         );
+        // El código ya está gastado: reintentar daría «invitación no válida».
+        expect(_button(tester).onPressed, isNull);
+        expect(find.text(AppStrings.acceptInviteBackToSignIn), findsOneWidget);
+        expect(find.text(AppStrings.acceptInviteUseAnotherCode), findsNothing);
+      });
+
+      testWidgets('429 y «otro código»: el paso de pegar explica la espera', (
+        tester,
+      ) async {
+        await _pumpScreen(
+          tester,
+          shell,
+          () async => const RegisterRateLimited(Duration(seconds: 30)),
+        );
+        await _openForm(tester);
+        await _tapCreate(tester);
+
+        await tester.tap(find.text(AppStrings.acceptInviteUseAnotherCode));
+        await _settle(tester);
+
+        expect(find.text(AppStrings.acceptInvitePasteTitle), findsOneWidget);
+        expect(find.text(AppStrings.acceptInviteRateLimited), findsOneWidget);
+        expect(_button(tester).onPressed, isNull);
+
+        await tester.pump(const Duration(seconds: 31));
+        expect(find.text(AppStrings.acceptInviteRateLimited), findsNothing);
+        expect(_button(tester).onPressed, isNotNull);
       });
     });
   }

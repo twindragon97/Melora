@@ -59,6 +59,30 @@ void main() {
       expect(extractInviteCode(link), link);
     });
 
+    test('barra final y fragmento no cuentan', () {
+      expect(
+        extractInviteCode('https://h.io/invite/$_canonical/'),
+        _canonical,
+      );
+      expect(
+        extractInviteCode('https://h.io/invite/$_canonical#frag'),
+        _canonical,
+      );
+    });
+
+    test('con /invite/ repetido manda el último, como el servidor', () {
+      expect(
+        extractInviteCode('https://h.io/invite/invite/$_canonical'),
+        _canonical,
+      );
+    });
+
+    test('un enlace sin esquema no se interpreta (el servidor sí lo haría)', () {
+      const String link = 'music.melora.io/invite/$_canonical';
+      expect(extractInviteCode(link), link);
+      expect(normalizeInviteCode(link), isNull);
+    });
+
     test('normaliza un enlace entero', () {
       expect(
         normalizeInviteCode(
