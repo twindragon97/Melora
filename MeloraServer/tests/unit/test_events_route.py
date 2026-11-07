@@ -13,15 +13,17 @@ import httpx
 import pytest
 from fastapi import FastAPI
 
+from melora.acquisition.models import JobPhase
 from melora.identity.permission_store import EffectivePermissions
 from melora.identity.permissions import Permission
 from melora.identity.session_validation import AuthenticatedSession
 from melora.interfaces.http.authentication import require_session
 from melora.interfaces.http.error_handlers import install_error_handlers
 from melora.interfaces.http.routes.events import build_events_router
+from melora.platform.errors import DatabaseUnavailableError
 from melora.realtime.downloads_delta import RowBody, RowKey
 from melora.realtime.hub import DownloadsReading, HubRegistry
-from melora.realtime.listener import AccountEvent
+from melora.realtime.listener import AccountEvent, ProgressNotice
 from melora.realtime.stream_registry import StreamRegistry
 
 USER = uuid.UUID(int=1)
@@ -234,6 +236,131 @@ async def test_sin_permiso_de_descargas_siguen_llegando_los_eventos_de_cuenta() 
 
     assert response.status_code == 200
     assert b"event: account.permissions_changed\n" in response.content
+
+
+class ScriptedReader(FakeReader):
+    """Lector cuya lectura cambia a mitad de la prueba, para que el hub emita deltas."""
+
+    def __init__(self, reading: DownloadsReading) -> None:
+        super().__init__()
+        self.reading = reading
+
+    async def read_user(
+        self,
+        user_id: uuid.UUID,
+        *,
+        previous_rows: Mapping[RowKey, RowBody],
+        previous_bulk_ids: Collection[str],
+    ) -> DownloadsReading:
+        return self.reading
+
+    async def read_versions(self, user_ids: list[uuid.UUID]) -> dict[uuid.UUID, int]:
+        return {user_id: self.reading.version for user_id in user_ids}
+
+
+_JOB = uuid.UUID(int=100)
+
+
+def _scripted_reading(version: int, rows: dict[RowKey, RowBody]) -> DownloadsReading:
+    return DownloadsReading(
+        version=version,
+        rows=rows,
+        summary={"queued": len(rows)},
+        bulks={},
+        live_bulk_ids=frozenset(),
+        removed_row_states={},
+        open_attempts={_JOB: 1},
+    )
+
+
+async def test_sin_permiso_de_descargas_se_descartan_los_cambios_y_el_progreso_pero_el_stream_sigue() -> None:
+    """`downloads.changed` y `download.progress` no llegan a quien no puede pedir descargas, y un
+    evento posterior que no es de descargas sí: el stream sigue vivo tras descartarlos."""
+    downloading: RowBody = {
+        "job_id": str(_JOB),
+        "track_id": "a",
+        "variant_key": "default",
+        "external_video_id": "vid",
+        "state": "downloading",
+        "row_state": "downloading",
+        "phase": "fetching",
+        "bytes_done": 0,
+        "bytes_total": 1000,
+        "attempt": None,
+        "progress_seq": None,
+    }
+    queued: RowBody = {
+        "track_id": "b",
+        "variant_key": "default",
+        "external_video_id": None,
+        "row_state": "queued",
+    }
+    reader = ScriptedReader(_scripted_reading(1, {("a",): downloading}))
+    registry = HubRegistry(reader=reader)
+    shutdown = asyncio.Event()
+    try:
+        app = _app(
+            registry,
+            FakeLiveness(),
+            permissions=frozenset(),
+            expires_in=600.0,
+            shutdown_event=shutdown,
+        )
+        async with _client(app) as client:
+            request = asyncio.create_task(client.get("/api/v1/events"))
+            await asyncio.wait_for(_until(lambda: len(registry) == 1), TIMEOUT)
+            await asyncio.sleep(0.2)
+            reader.reading = _scripted_reading(2, {("a",): downloading, ("b",): queued})
+            registry.notify_downloads_changed()
+            await asyncio.sleep(0.4)
+            registry.notify_progress(
+                ProgressNotice(
+                    job_id=_JOB,
+                    attempt_no=1,
+                    seq=1,
+                    bytes_done=250,
+                    bytes_total=1000,
+                    phase=JobPhase.FETCHING,
+                )
+            )
+            await asyncio.sleep(0.2)
+            registry.notify_account_event(
+                AccountEvent(USER, "account.permissions_changed", permissions_version=4)
+            )
+            await asyncio.sleep(0.2)
+            shutdown.set()
+            response = await asyncio.wait_for(request, TIMEOUT)
+    finally:
+        await asyncio.wait_for(registry.shutdown(), TIMEOUT)
+
+    assert response.status_code == 200
+    assert b"event: download.progress\n" not in response.content
+    assert b"event: downloads.changed\n" not in response.content
+    assert b"event: account.permissions_changed\n" in response.content
+
+
+class UnavailablePermissionStore:
+    async def load(self, user_id: uuid.UUID, role: object) -> EffectivePermissions:
+        raise DatabaseUnavailableError("base caída")
+
+
+async def test_si_la_base_no_responde_al_comprobar_el_permiso_es_503_y_no_se_admite_el_stream(
+    hubs: tuple[HubRegistry, FakeReader],
+) -> None:
+    registry, reader = hubs
+    streams = StreamRegistry()
+    app = _app(registry, FakeLiveness(), registry=streams)
+    app.state.permission_store = UnavailablePermissionStore()
+
+    async with _client(app) as client:
+        response = await client.get("/api/v1/events")
+
+    assert response.status_code == 503
+    assert response.headers["content-type"].startswith("application/problem+json")
+    assert response.json()["code"] == "unavailable"
+    assert len(streams) == 0
+    assert len(registry) == 0
+    assert reader.users_read == []
 
 
 async def test_sin_registro_de_hubs_es_503() -> None:
