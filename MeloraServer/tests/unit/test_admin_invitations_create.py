@@ -16,6 +16,7 @@ from sqlalchemy.exc import OperationalError
 
 from melora.audit.entry import AuditAction, AuditActor, AuditResourceType
 from melora.identity import invitation_create as module
+from melora.identity.invitation_manage import InvitationManageService
 from melora.identity.permission_store import EffectivePermissions
 from melora.identity.permissions import ROLE_PACKAGES, Role
 from melora.identity.redeem_code import code_hash, normalize_code
@@ -121,7 +122,7 @@ class _Harness:
         )
         store = _Store(role, permissions=permissions)
         app = FastAPI()
-        app.include_router(build_admin_invitations_router(service))
+        app.include_router(build_admin_invitations_router(service, InvitationManageService(engine=self.engine)))  # type: ignore[arg-type]
         app.state.permission_store = store
         session = AuthenticatedSession(
             user_id=ACTOR_ID,

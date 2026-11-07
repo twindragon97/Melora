@@ -201,6 +201,14 @@ class ProvisioningOrigin(StrEnum):
     CONSOLE = "console"
 
 
+class InvitationRevokeCause(StrEnum):
+    """Por qué se revocó una invitación. Hoy sólo se usa `MANUAL`; los otros dos están reservados."""
+
+    MANUAL = "manual"
+    ISSUER_LOST_AUTHORITY = "issuer_lost_authority"
+    FAILED_ATTEMPTS = "failed_attempts"
+
+
 class SummaryKey(StrEnum):
     FIELD = "field"
     CHANGED = "changed"
@@ -244,6 +252,7 @@ class SummaryKey(StrEnum):
     LOVED_SYNC_COUNT = "loved_sync_count"
     LOVED_CASE_COUNT = "loved_case_count"
     ROLE = "role"
+    CAUSE = "cause"
     ROLE_BEFORE = "role_before"
     ROLE_AFTER = "role_after"
     PERMISSIONS_REVOKED_COUNT = "permissions_revoked_count"
@@ -311,6 +320,7 @@ _ALLOWED_ENUMS: tuple[type[Enum], ...] = (
     MatchChoice,
     SessionRevokeScope,
     ProvisioningOrigin,
+    InvitationRevokeCause,
     ToolchainUpdateResult,
     RefreshSkipReason,
     LastFmPendingOutcome,
@@ -386,6 +396,11 @@ class ChangeSummary:
     def invitation_role(cls, role: Role) -> ChangeSummary:
         """`{"role": "listener"}`: el rol que ofrece la invitación, nunca el código."""
         return cls(facts=((SummaryKey.ROLE, role),))
+
+    @classmethod
+    def invitation_revoked(cls, role: Role, cause: InvitationRevokeCause) -> ChangeSummary:
+        """`{"role": "listener", "cause": "manual"}`: qué ofrecía y por qué se retiró."""
+        return cls(facts=((SummaryKey.ROLE, role), (SummaryKey.CAUSE, cause)))
 
     @classmethod
     def permissions_changed(cls, revoked_count: int, restored_count: int) -> ChangeSummary:

@@ -81,6 +81,7 @@ from melora.interfaces.http.routes.admin_user_status import build_admin_user_sta
 from melora.identity.user_status_change import UserStatusService
 from melora.identity.user_access_change import UserAccessService
 from melora.identity.invitation_create import InvitationCreateService
+from melora.identity.invitation_manage import InvitationManageService
 from melora.interfaces.http.routes.admin_invitations import build_admin_invitations_router
 from melora.interfaces.http.routes.admin_user_access import build_admin_user_access_router
 from melora.interfaces.http.routes.admin_settings import build_admin_settings_router
@@ -1107,7 +1108,8 @@ def create_app(
                     keyring=keyring_provider(),
                 ),
                 public_url=load_public_url,
-            )
+            ),
+            InvitationManageService(engine=app_engine),
         )
     )
     app.include_router(

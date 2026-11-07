@@ -1,6 +1,10 @@
-"""`POST /api/v1/admin/invitations` (M24a-3 S3a, spec m24a-users §4.3).
+"""`/api/v1/admin/invitations` (M24a-3 S3a/S3b, spec m24a-users §4.3).
 
-Exige `invitations.manage`; la lógica vive en `identity/invitation_create.py`. Aquí sólo se traduce HTTP:
+Exige `invitations.manage`; la lógica vive en `identity/invitation_create.py` e `invitation_manage.py`.
+Aquí sólo se traduce HTTP. `GET` lista las pendientes (`no-store`, sin código) y `DELETE /{id}` las revoca:
+`204`, o `404 invitations.not_found` (inexistente, no pendiente o ajena a un Admin: el mismo caso).
+
+`POST`:
 
 - `201 { id, code, link, expires_at, role, link_uses_public_url }`: la única vez que sale el código, por eso
   `Cache-Control: no-store`.
@@ -13,6 +17,7 @@ from __future__ import annotations
 
 import logging
 from typing import Literal
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse, Response
@@ -24,6 +29,7 @@ from melora.identity.invitation_create import (
     InvitationCreateService,
     RoleNotOfferable,
 )
+from melora.identity.invitation_manage import InvitationManageService
 from melora.identity.permissions import Permission, Role
 from melora.identity.session_validation import AuthenticatedSession
 from melora.interfaces.http.authentication import require_session
@@ -97,8 +103,79 @@ def _problem_for(result: object, request: Request) -> Response:
     return response
 
 
-def build_admin_invitations_router(service: InvitationCreateService) -> APIRouter:
+def _not_found(request: Request) -> JSONResponse:
+    return problem_response(
+        status_code=404,
+        title="No encontrado",
+        code="invitations.not_found",
+        detail="La invitación no existe o ya no está pendiente.",
+        request_id=_request_id(request),
+    )
+
+
+def build_admin_invitations_router(
+    service: InvitationCreateService, manage_service: InvitationManageService
+) -> APIRouter:
     router = APIRouter()
+
+    @router.get(
+        "/api/v1/admin/invitations",
+        include_in_schema=False,
+        **requires_permission(Permission.INVITATIONS_MANAGE),
+    )
+    async def list_invitations(
+        request: Request,
+        session: AuthenticatedSession = Depends(require_session),
+    ) -> Response:
+        try:
+            pending = await manage_service.list_pending(actor_id=session.user_id)
+        except DatabaseUnavailableError:
+            return _unavailable(request)
+        return JSONResponse(
+            headers=_NO_STORE,
+            content={
+                "invitations": [
+                    {
+                        "id": str(item.id),
+                        "role": item.role.value,
+                        "created_by": {
+                            "user_id": str(item.created_by_user_id),
+                            "display_name": item.created_by_display_name,
+                        },
+                        "created_at": item.created_at.isoformat(),
+                        "expires_at": item.expires_at.isoformat(),
+                        "link_base_url": item.link_base_url,
+                    }
+                    for item in pending
+                ]
+            },
+        )
+
+    @router.delete(
+        "/api/v1/admin/invitations/{invitation_id}",
+        include_in_schema=False,
+        status_code=204,
+        **requires_permission(Permission.INVITATIONS_MANAGE),
+    )
+    async def revoke_invitation(
+        invitation_id: str,
+        request: Request,
+        session: AuthenticatedSession = Depends(require_session),
+    ) -> Response:
+        try:
+            parsed_id = UUID(invitation_id)
+        except ValueError:
+            return _not_found(request)
+        try:
+            revoked = await manage_service.revoke(
+                actor_id=session.user_id, session_id=session.session_id, invitation_id=parsed_id
+            )
+        except DatabaseUnavailableError:
+            return _unavailable(request)
+        if not revoked:
+            return _not_found(request)
+        logger.info("admin.invitations.revoke: invitación revocada (request_id=%s)", _request_id(request))
+        return Response(status_code=204)
 
     @router.post(
         "/api/v1/admin/invitations",
