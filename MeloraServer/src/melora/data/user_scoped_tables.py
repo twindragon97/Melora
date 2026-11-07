@@ -98,4 +98,7 @@ USER_SCOPED_TABLES: dict[str, str] = {
     # de su sincronización son suyos.
     "lastfm_loved_item": "user_id",
     "lastfm_loved_sync": "user_id",
+    # M24a-1b S3 (m24a-users §2.2): la foto de perfil de un usuario es suya; el fichero vive
+    # en disco y lo barre S4.
+    "user_avatar": "user_id",
 }

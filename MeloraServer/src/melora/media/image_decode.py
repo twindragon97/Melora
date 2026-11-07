@@ -19,10 +19,11 @@ from __future__ import annotations
 import io
 import warnings
 from dataclasses import dataclass
+from enum import StrEnum
 from pathlib import Path
 from typing import Final
 
-from PIL import Image
+from PIL import Image, ImageFile, ImageOps, JpegImagePlugin, PngImagePlugin
 
 from melora.media.blurhash import BLURHASH_SIZE, encode_blurhash
 from melora.media.image_cpu import ImageCpu
@@ -32,6 +33,11 @@ MAX_IMAGE_PIXELS: Final = 4_000_000
 COVER_MAX_SIDE: Final = 2000
 DERIVATIVE_QUALITY: Final = 82
 THUMBNAIL_MAX_SIDE: Final = 128
+AVATAR_MAX_BYTES: Final = 2 * 1024 * 1024
+AVATAR_MAX_PIXELS: Final = 40_000_000  # [SUPOSICION] m24a-users §2.3
+AVATAR_SIDE: Final = 512
+_PNG_SIGNATURE: Final = b"\x89PNG\r\n\x1a\n"
+_JPEG_SIGNATURE: Final = b"\xff\xd8\xff"
 
 _ALLOWED_FORMATS: Final = ["JPEG", "PNG", "WEBP"]
 _EXTENSION_BY_FORMAT: Final = {"JPEG": "jpg", "PNG": "png", "WEBP": "webp"}
@@ -144,6 +150,107 @@ def render_derivative_sync(source: Path, max_px: int) -> bytes:
         raise ImageDecodeError("unsupported_format") from error
     except (OSError, SyntaxError, ValueError, EOFError) as error:
         raise ImageDecodeError("corrupt") from error
+
+
+class AvatarRejection(StrEnum):
+    """Por que se rechaza un avatar. El valor es el codigo de error HTTP estable (m24a-users §2.3)."""
+
+    TOO_LARGE = "users.avatar_too_large"  # 413
+    UNSUPPORTED = "users.avatar_unsupported"  # 415
+    TOO_MANY_PIXELS = "users.avatar_too_many_pixels"  # 422
+
+
+class AvatarRejected(Exception):
+    """Avatar rechazado. El mensaje es solo el codigo: nunca lleva datos de la imagen."""
+
+    def __init__(self, rejection: AvatarRejection) -> None:
+        super().__init__(rejection.value)
+        self.rejection = rejection
+
+
+@dataclass(frozen=True, slots=True)
+class ProcessedAvatar:
+    content: bytes
+    content_type: str
+    width: int
+    height: int
+
+
+async def process_avatar(image_cpu: ImageCpu, content: bytes) -> ProcessedAvatar:
+    return await image_cpu.run(process_avatar_sync, content)
+
+
+def process_avatar_sync(content: bytes) -> ProcessedAvatar:
+    """Avatar subido -> cuadrado reencodificado sin metadatos (m24a-users §2.3, B8). Corre en `image_cpu`.
+
+    - El tipo sale de los **bytes** (firma PNG o JPEG); el `Content-Type` declarado no se mira.
+    - Se abre la clase del plugin directamente y no `Image.open`: este comprueba el tope global de Pillow
+      (4 MP, pensado para caratulas) y rechazaria fotos normales de movil. El tope del avatar es el
+      propio (`AVATAR_MAX_PIXELS`) y se mide en la cabecera, **antes** de `load()`.
+    - Gira segun EXIF, recorta un cuadrado centrado y lo deja en `AVATAR_SIDE`; **no se amplia** una imagen
+      menor. Se rehace desde los pixeles, asi que EXIF, GPS, XMP e ICC no llegan a la salida.
+    - PNG con transparencia real sigue siendo PNG `[PROPIO]`; el resto sale JPEG.
+    """
+    _refuse_bomb_warnings()
+    if len(content) > AVATAR_MAX_BYTES:
+        raise AvatarRejected(AvatarRejection.TOO_LARGE)
+    if content.startswith(_PNG_SIGNATURE):
+        plugin_class: type[ImageFile.ImageFile] = PngImagePlugin.PngImageFile
+    elif content.startswith(_JPEG_SIGNATURE):
+        plugin_class = JpegImagePlugin.JpegImageFile
+    else:
+        raise AvatarRejected(AvatarRejection.UNSUPPORTED)
+    try:
+        with plugin_class(io.BytesIO(content)) as image:
+            if getattr(image, "n_frames", 1) > 1:
+                raise AvatarRejected(AvatarRejection.UNSUPPORTED)
+            width, height = image.size
+            if width * height > AVATAR_MAX_PIXELS:
+                raise AvatarRejected(AvatarRejection.TOO_MANY_PIXELS)
+            if isinstance(image, JpegImagePlugin.JpegImageFile):
+                # El decodificador baja la escala al leer (1/2, 1/4, 1/8) sin quedar por debajo de
+                # `AVATAR_SIDE` en ningun lado: una foto de 40 MP no se materializa entera.
+                image.draft("RGB", (AVATAR_SIDE, AVATAR_SIDE))
+            image.load()
+            upright = ImageOps.exif_transpose(image)
+            return _encode_avatar(_square_avatar(upright))
+    except AvatarRejected:
+        raise
+    except (Image.DecompressionBombError, Image.DecompressionBombWarning) as error:
+        raise AvatarRejected(AvatarRejection.TOO_MANY_PIXELS) from error
+    except (OSError, SyntaxError, ValueError, EOFError, TypeError) as error:
+        raise AvatarRejected(AvatarRejection.UNSUPPORTED) from error
+
+
+def _square_avatar(image: Image.Image) -> Image.Image:
+    side = min(image.size)
+    left = (image.width - side) // 2
+    top = (image.height - side) // 2
+    square = image.crop((left, top, left + side, top + side))
+    if side > AVATAR_SIDE:
+        square = square.resize((AVATAR_SIDE, AVATAR_SIDE), Image.Resampling.LANCZOS)
+    return square
+
+
+def _encode_avatar(square: Image.Image) -> ProcessedAvatar:
+    has_alpha_channel = square.mode in ("RGBA", "LA", "PA") or "transparency" in square.info
+    rgba = square.convert("RGBA") if has_alpha_channel else None
+    keeps_transparency = rgba is not None and rgba.getchannel("A").getextrema()[0] < 255
+    buffer = io.BytesIO()
+    if keeps_transparency and rgba is not None:
+        rgba.info.clear()
+        rgba.save(buffer, format="PNG", optimize=True)
+        content_type = "image/png"
+        size = rgba.size
+    else:
+        rgb = square.convert("RGB")
+        rgb.info.clear()
+        rgb.save(buffer, format="JPEG", quality=DERIVATIVE_QUALITY, optimize=True)
+        content_type = "image/jpeg"
+        size = rgb.size
+    return ProcessedAvatar(
+        content=buffer.getvalue(), content_type=content_type, width=size[0], height=size[1]
+    )
 
 
 def _flatten_on_white(image: Image.Image) -> Image.Image:

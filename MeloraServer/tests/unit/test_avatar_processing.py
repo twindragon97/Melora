@@ -1,0 +1,264 @@
+"""M24a-1b S3: `process_avatar_sync` con imagenes hostiles generadas en la prueba (B8)."""
+
+from __future__ import annotations
+
+import io
+
+import pytest
+from PIL import Image, ImageFile
+
+from melora.media.avatar_key import (
+    AVATAR_FILE_KEY_PATTERN,
+    is_valid_avatar_file_key,
+    new_avatar_file_key,
+)
+from melora.media.image_decode import (
+    AVATAR_MAX_BYTES,
+    AVATAR_SIDE,
+    AvatarRejected,
+    AvatarRejection,
+    process_avatar_sync,
+)
+
+
+def _encode(image: Image.Image, image_format: str, **options: object) -> bytes:
+    buffer = io.BytesIO()
+    image.save(buffer, format=image_format, **options)
+    return buffer.getvalue()
+
+
+def _opened(content: bytes) -> Image.Image:
+    image = Image.open(io.BytesIO(content))
+    image.load()
+    return image
+
+
+def _rejection(content: bytes) -> AvatarRejection:
+    with pytest.raises(AvatarRejected) as caught:
+        process_avatar_sync(content)
+    return caught.value.rejection
+
+
+def test_los_codigos_de_rechazo_son_los_del_contrato_http() -> None:
+    assert AvatarRejection.TOO_LARGE.value == "users.avatar_too_large"
+    assert AvatarRejection.UNSUPPORTED.value == "users.avatar_unsupported"
+    assert AvatarRejection.TOO_MANY_PIXELS.value == "users.avatar_too_many_pixels"
+
+
+def test_un_png_se_procesa_por_su_contenido_aunque_se_declare_jpeg() -> None:
+    # La funcion no recibe tipo declarado: lo unico que cuenta son los bytes.
+    png = _encode(Image.new("RGB", (40, 40), (10, 200, 10)), "PNG")
+    result = process_avatar_sync(png)
+    assert result.content_type == "image/jpeg"
+    assert _opened(result.content).format == "JPEG"
+
+
+def test_un_jpeg_con_nombre_de_png_se_procesa_por_su_contenido() -> None:
+    jpeg = _encode(Image.new("RGB", (40, 40), (10, 200, 10)), "JPEG")
+    result = process_avatar_sync(jpeg)
+    assert _opened(result.content).format == "JPEG"
+
+
+@pytest.mark.parametrize(
+    "image_format,options",
+    [
+        ("GIF", {}),
+        ("WEBP", {}),
+        ("BMP", {}),
+        ("TIFF", {}),
+    ],
+)
+def test_otros_formatos_son_no_soportados(image_format: str, options: dict[str, object]) -> None:
+    content = _encode(Image.new("RGB", (20, 20), (1, 2, 3)), image_format, **options)
+    assert _rejection(content) is AvatarRejection.UNSUPPORTED
+
+
+def test_un_gif_animado_y_un_tiff_de_varias_paginas_son_no_soportados() -> None:
+    frames = [Image.new("RGB", (20, 20), (value, 0, 0)) for value in (0, 100, 200)]
+    gif = _encode(frames[0], "GIF", save_all=True, append_images=frames[1:])
+    tiff = _encode(frames[0], "TIFF", save_all=True, append_images=frames[1:])
+    assert _rejection(gif) is AvatarRejection.UNSUPPORTED
+    assert _rejection(tiff) is AvatarRejection.UNSUPPORTED
+
+
+def test_un_apng_es_no_soportado() -> None:
+    frames = [Image.new("RGB", (20, 20), (value, 0, 0)) for value in (0, 100, 200)]
+    apng = _encode(frames[0], "PNG", save_all=True, append_images=frames[1:])
+    assert Image.open(io.BytesIO(apng)).n_frames == 3  # la prueba es de verdad un APNG
+    assert _rejection(apng) is AvatarRejection.UNSUPPORTED
+
+
+@pytest.mark.parametrize("garbage", [b"", b"not an image", b"\x89PNG\r\n\x1a\n" + b"\x00" * 30, b"\xff\xd8\xff"])
+def test_basura_y_ficheros_truncados_son_no_soportados(garbage: bytes) -> None:
+    assert _rejection(garbage) is AvatarRejection.UNSUPPORTED
+
+
+def test_un_png_truncado_en_los_datos_es_no_soportado() -> None:
+    noisy = Image.effect_noise((200, 200), 80).convert("RGB")
+    png = _encode(noisy, "PNG")
+    assert _rejection(png[: len(png) // 2]) is AvatarRejection.UNSUPPORTED
+
+
+def test_una_bomba_de_descompresion_se_rechaza_sin_llamar_a_load(monkeypatch: pytest.MonkeyPatch) -> None:
+    # 8000x6000 = 48 MP > 40 MP, en 1 bit: pesa pocos KB.
+    bomb = _encode(Image.new("1", (8000, 6000), 0), "PNG")
+    assert len(bomb) < AVATAR_MAX_BYTES
+    calls: list[str] = []
+
+    def spy_image_load(self: Image.Image) -> None:
+        calls.append("Image.load")
+        raise AssertionError("load() llamado antes del tope de pixeles")
+
+    def spy_file_load(self: ImageFile.ImageFile) -> None:
+        calls.append("ImageFile.load")
+        raise AssertionError("load() llamado antes del tope de pixeles")
+
+    monkeypatch.setattr(Image.Image, "load", spy_image_load)
+    monkeypatch.setattr(ImageFile.ImageFile, "load", spy_file_load)
+    assert _rejection(bomb) is AvatarRejection.TOO_MANY_PIXELS
+    assert calls == []
+
+
+def test_un_jpeg_de_muchos_megapixeles_tambien_se_rechaza_por_la_cabecera() -> None:
+    jpeg = _encode(Image.new("L", (9000, 5000), 7), "JPEG")
+    assert _rejection(jpeg) is AvatarRejection.TOO_MANY_PIXELS
+
+
+def test_una_foto_de_movil_de_12_megapixeles_se_acepta() -> None:
+    # El tope global de Pillow (4 MP) no debe aplicarse al avatar.
+    photo = _encode(Image.new("RGB", (4000, 3000), (30, 60, 90)), "JPEG")
+    result = process_avatar_sync(photo)
+    assert (result.width, result.height) == (AVATAR_SIDE, AVATAR_SIDE)
+
+
+def test_mas_de_2_mb_es_demasiado_grande() -> None:
+    assert _rejection(b"\xff\xd8\xff" + b"\x00" * AVATAR_MAX_BYTES) is AvatarRejection.TOO_LARGE
+
+
+def test_jpeg_con_orientacion_6_sale_derecho_y_sin_exif_ni_gps() -> None:
+    # Guardado 60x30: izquierda roja, derecha azul. Orientacion 6 = girar 90 grados a la derecha, asi que
+    # visto derecho queda el rojo arriba y el azul abajo.
+    stored = Image.new("RGB", (60, 30), (255, 0, 0))
+    stored.paste((0, 0, 255), (30, 0, 60, 30))
+    exif = Image.Exif()
+    exif[0x0112] = 6
+    exif[0x010F] = "SecretCameraMaker"
+    exif.get_ifd(0x8825).update({1: "N", 2: (40.0, 26.0, 46.0), 3: "W", 4: (79.0, 58.0, 56.0)})
+    source = _encode(stored, "JPEG", exif=exif, quality=95)
+    assert b"SecretCameraMaker" in source  # el origen si lleva metadatos
+
+    result = process_avatar_sync(source)
+    output = _opened(result.content)
+
+    assert (result.width, result.height) == (30, 30)
+    top = output.convert("RGB").getpixel((15, 3))
+    bottom = output.convert("RGB").getpixel((15, 26))
+    assert isinstance(top, tuple) and top[0] > 200 and top[2] < 60
+    assert isinstance(bottom, tuple) and bottom[2] > 200 and bottom[0] < 60
+    assert len(output.getexif()) == 0
+    assert b"Exif" not in result.content
+    assert b"SecretCameraMaker" not in result.content
+    assert "icc_profile" not in output.info
+
+
+def test_el_icc_del_origen_no_pasa_a_la_salida() -> None:
+    source = _encode(Image.new("RGB", (40, 40), (5, 5, 5)), "JPEG", icc_profile=b"icc-with-text-" * 20)
+    result = process_avatar_sync(source)
+    assert b"icc-with-text-" not in result.content
+    assert b"ICC_PROFILE" not in result.content
+
+
+def test_los_campos_de_texto_de_un_png_no_pasan_a_la_salida() -> None:
+    from PIL.PngImagePlugin import PngInfo
+
+    info = PngInfo()
+    info.add_text("Comment", "texto-secreto-en-png")
+    source = _encode(Image.new("RGBA", (40, 40), (1, 2, 3, 100)), "PNG", pnginfo=info)
+    result = process_avatar_sync(source)
+    assert result.content_type == "image/png"
+    assert b"texto-secreto-en-png" not in result.content
+
+
+def test_una_imagen_no_cuadrada_grande_sale_cuadrada_de_512() -> None:
+    wide = _encode(Image.new("RGB", (1600, 900), (9, 9, 9)), "JPEG")
+    tall = _encode(Image.new("RGB", (700, 1500), (9, 9, 9)), "PNG")
+    for source in (wide, tall):
+        result = process_avatar_sync(source)
+        assert (result.width, result.height) == (512, 512)
+        assert _opened(result.content).size == (512, 512)
+
+
+def test_una_imagen_menor_de_512_se_recorta_cuadrada_pero_no_se_amplia() -> None:
+    result = process_avatar_sync(_encode(Image.new("RGB", (300, 200), (9, 9, 9)), "JPEG"))
+    assert (result.width, result.height) == (200, 200)
+    assert _opened(result.content).size == (200, 200)
+
+
+def test_el_recorte_es_el_centro() -> None:
+    # 90x30: tres bandas de 30 (roja, verde, azul). El centro cuadrado es la banda verde.
+    wide = Image.new("RGB", (90, 30), (255, 0, 0))
+    wide.paste((0, 255, 0), (30, 0, 60, 30))
+    wide.paste((0, 0, 255), (60, 0, 90, 30))
+    result = process_avatar_sync(_encode(wide, "PNG"))
+    pixel = _opened(result.content).convert("RGB").getpixel((15, 15))
+    assert isinstance(pixel, tuple) and pixel[1] > 200 and pixel[0] < 60 and pixel[2] < 60
+
+
+def test_png_con_transparencia_real_sigue_siendo_png_y_conserva_el_alfa() -> None:
+    image = Image.new("RGBA", (64, 64), (255, 0, 0, 255))
+    image.putpixel((0, 0), (255, 0, 0, 0))
+    result = process_avatar_sync(_encode(image, "PNG"))
+    assert result.content_type == "image/png"
+    output = _opened(result.content)
+    assert output.format == "PNG" and output.mode == "RGBA"
+    assert output.getpixel((0, 0))[3] == 0
+
+
+def test_png_rgba_completamente_opaco_sale_jpeg() -> None:
+    result = process_avatar_sync(_encode(Image.new("RGBA", (64, 64), (1, 2, 3, 255)), "PNG"))
+    assert result.content_type == "image/jpeg"
+
+
+def test_png_opaco_sale_jpeg() -> None:
+    result = process_avatar_sync(_encode(Image.new("RGB", (64, 64), (1, 2, 3)), "PNG"))
+    assert result.content_type == "image/jpeg"
+    assert _opened(result.content).format == "JPEG"
+
+
+def test_png_de_paleta_con_transparencia_sigue_siendo_png() -> None:
+    palette = Image.new("P", (32, 32), 0)
+    palette.putpalette([255, 0, 0, 0, 255, 0] + [0] * 250 * 3)
+    source = _encode(palette, "PNG", transparency=0)
+    assert process_avatar_sync(source).content_type == "image/png"
+
+
+def test_file_key_generada_es_valida_y_aleatoria() -> None:
+    first, second = new_avatar_file_key(), new_avatar_file_key()
+    assert is_valid_avatar_file_key(first)
+    assert first != second
+    assert len(first) == 32
+
+
+@pytest.mark.parametrize(
+    "candidate",
+    [
+        "../x",
+        "../" + "a" * 29,
+        "a" * 31,
+        "a" * 33,
+        "A" * 32,
+        "g" * 32,
+        "a" * 31 + "/",
+        "a" * 32 + "\n",
+        "a" * 30 + "..",
+        "",
+        "a" * 16 + "\\" + "a" * 15,
+        "a" * 31 + "١",
+    ],
+)
+def test_file_key_hostil_se_rechaza(candidate: str) -> None:
+    assert not is_valid_avatar_file_key(candidate)
+
+
+def test_el_patron_exportado_es_el_que_valida() -> None:
+    assert AVATAR_FILE_KEY_PATTERN == r"^[0-9a-f]{32}$"
