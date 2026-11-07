@@ -532,7 +532,7 @@ con `CHECK uses <= max_uses`, `failed_attempts`, `revoked_at`, `link_base_url`, 
 | `GET /api/v1/admin/invitations` | `invitations.manage` | — | `200 { invitations: [{ id, role, created_by, created_at, expires_at, link_base_url }] }` sólo pendientes (D-328.1) |
 | `DELETE /api/v1/admin/invitations/{id}` | `invitations.manage`; las propias, o cualquiera si Owner `[A VERIFICAR ADR-0006]` | — | `204`; `404` |
 | `POST /api/v1/invitations/preview` | público, 10/min IP | `{ code }` | `200 { valid, server_name?, offered_role?, inviter_display_name?, reason? }` según ADR §2 |
-| `POST /api/v1/auth/register` | público, 5/h IP (exento sólo con código canjeable) | `{ code, username, password, device… }` | igual que `/auth/login`; error genérico de código; `409 USERNAME_TAKEN`; `400 PASSWORD_POLICY` (sólo con código canjeable, que ya se comprobó) |
+| `POST /api/v1/auth/register` | público; **5/min IP para toda petición** (como login) **y además** 5/h IP para los intentos con código no canjeable (exentos sólo los canjeables). Cada intento con código canjeable reserva un fallo **antes** de Argon2, así que un código no paga más de `MELORA_INVITATION_MAX_FAILED_ATTEMPTS` hashes ni en paralelo (auditoría M1, D-338) | `{ code, username, password, device… }` | igual que `/auth/login`; error genérico de código; `409 USERNAME_TAKEN`; `400 PASSWORD_POLICY` (sólo con código canjeable, que ya se comprobó) |
 | `GET /invite/{código}` | público, 30/min IP | — | HTML sin base ni JS (ADR §2, B6) |
 
 - **Forma exacta, fijada por el orquestador antes de S3, C1 y C2 (2026-11-07):**
