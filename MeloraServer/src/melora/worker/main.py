@@ -84,6 +84,7 @@ from melora.providers.musicbrainz import MusicBrainzAdapter
 from melora.worker.generation_loop import build_generation_loop_parts, run_generation_loop
 from melora.worker.cache_usage import run_cache_usage_loop
 from melora.worker.lastfm_link_poll import LinkPoller, run_link_poll_loop
+from melora.worker.invitation_purge import purge_old_terminal_invitations, run_invitation_purge_loop
 from melora.worker.scrobble_purge import ScrobblePurger, run_scrobble_purge_loop
 from melora.worker.scrobble_sender import ScrobbleSender, run_scrobble_sender_loop
 from melora.worker.signal_reader import SignalReader
@@ -392,6 +393,7 @@ async def run(settings: Settings) -> None:
                 purge=functools.partial(purge_expired_entries, engine),
             ),
             acquisition_worker.run_forever(stop_event),
+            run_invitation_purge_loop(stop_event, run_pass=functools.partial(purge_old_terminal_invitations, engine)),
             run_update_loop(
                 stop_event,
                 interval_seconds=YTDLP_UPDATE_INTERVAL_SECONDS,
