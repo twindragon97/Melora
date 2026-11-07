@@ -11,6 +11,7 @@ import 'package:melora_client/data/api/change_password_result.dart';
 import 'package:melora_client/data/api/login_response.dart';
 import 'package:melora_client/data/api/login_result.dart';
 import 'package:melora_client/data/api/refresh_result.dart';
+import 'package:melora_client/data/api/register_result.dart';
 import 'package:melora_client/data/api/session_list_response.dart';
 import 'package:melora_client/data/api/session_management_result.dart';
 import 'package:melora_client/domain/user.dart';
@@ -26,6 +27,8 @@ typedef LoginHandler =
       String? platform,
       String? deviceId,
     });
+
+typedef RegisterHandler = Future<RegisterResult> Function();
 
 typedef RefreshHandler =
     Future<RefreshResult> Function({
@@ -149,6 +152,38 @@ class FakeAuthRepository implements AuthRepository {
     platform: platform,
     deviceId: deviceId,
   );
+
+  /// Cuerpos de `register` recibidos, para las pruebas del registro (M24a-3
+  /// C4). Sin handler, registrar falla de forma visible.
+  final List<Map<String, Object?>> registerCalls = <Map<String, Object?>>[];
+  RegisterHandler? registerHandler;
+
+  @override
+  Future<RegisterResult> register({
+    required String baseUrl,
+    required String code,
+    required String username,
+    required String password,
+    required bool rememberDevice,
+    String? deviceName,
+    String? platform,
+    String? deviceId,
+  }) {
+    registerCalls.add(<String, Object?>{
+      'code': code,
+      'username': username,
+      'password': password,
+      'remember_device': rememberDevice,
+      'device_name': deviceName,
+      'platform': platform,
+      'device_id': deviceId,
+    });
+    final RegisterHandler? handler = registerHandler;
+    if (handler == null) {
+      throw UnimplementedError('FakeAuthRepository.registerHandler sin fijar.');
+    }
+    return handler();
+  }
 
   @override
   Future<RefreshResult> refresh({

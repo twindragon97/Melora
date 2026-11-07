@@ -21,6 +21,7 @@ import '../data/api/handshake_response.dart';
 import '../data/api/handshake_result.dart';
 import '../data/api/client_version.dart';
 import '../data/api/login_result.dart';
+import '../data/api/register_result.dart';
 import '../data/api/refresh_response.dart';
 import '../data/api/refresh_result.dart';
 import '../data/api/session_interceptor.dart';
@@ -804,7 +805,63 @@ class SessionController extends Notifier<SessionState>
           platform: platformName,
           deviceId: await _deviceIdentifier(),
         );
+    return _applyLoginResult(
+      server: server,
+      result: result,
+      rememberDevice: rememberDevice,
+      entryEpoch: entryEpoch,
+    );
+  }
 
+  /// Registro con invitación (`POST /api/v1/auth/register`, M24a §4.3). Un
+  /// `200` trae el mismo cuerpo que el login y termina por el **mismo**
+  /// camino ([_applyLoginResult]): tokens, bootstrap, época, almacén y fase
+  /// `authenticated`. «Recordar este aparato» va activado, como el valor por
+  /// defecto del login: quien acaba de crear su cuenta no espera tener que
+  /// entrar otra vez al reabrir la app.
+  Future<RegisterResult> register({
+    required String code,
+    required String username,
+    required String password,
+  }) async {
+    final ServerInfo? server = state.server;
+    if (server == null) {
+      return const RegisterFailure();
+    }
+    final int entryEpoch = _sessionEpoch;
+    final String platformName = LayoutResolver.platformName();
+    final RegisterResult result = await ref
+        .read(authRepositoryProvider)
+        .register(
+          baseUrl: server.url,
+          code: code,
+          username: username,
+          password: password,
+          rememberDevice: true,
+          deviceName: _defaultDeviceName(platformName),
+          platform: platformName,
+          deviceId: await _deviceIdentifier(),
+        );
+    if (result is! RegisterSuccess) {
+      return result;
+    }
+    await _applyLoginResult(
+      server: server,
+      result: LoginSuccess(result.response),
+      rememberDevice: true,
+      entryEpoch: entryEpoch,
+    );
+    return state.phase == ConnectionPhase.authenticated
+        ? result
+        : const RegisterSessionNotEstablished();
+  }
+
+  Future<LoginResult> _applyLoginResult({
+    required ServerInfo server,
+    required LoginResult result,
+    required bool rememberDevice,
+    required int entryEpoch,
+  }) async {
     // CF-8 F2 / CF-9 B-3: ni la respuesta del login, éxito o fallo, ni nada de
     // lo que sigue es de esta época si `changeServer`/un cierre ocurrió
     // mientras esperaba: un fallo tardío no debe pisar `disconnected`.

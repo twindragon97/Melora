@@ -3,8 +3,9 @@
 ///
 /// Dos pasos en la misma ruta: pegar el código o el enlace (sin marco, con los
 /// componentes del login) y, si `preview` dice que vale, el formulario del
-/// marco 04. El formulario aún no envía nada: el registro es C4, que inyecta
-/// [onCreateAccount]. Mientras sea `null` el botón queda deshabilitado.
+/// marco 04. «Create account» llama a [onCreateAccount] (C4: las rutas pasan
+/// [registerWithSession]) y, si hay sesión, va a Home como el login. Mientras
+/// sea `null` el botón queda deshabilitado.
 ///
 /// Escritorio no tiene marco propio (D-334): es el mismo flujo dentro de
 /// `DesktopOnboardingFrame`.
@@ -25,6 +26,8 @@ import '../../app/theme/melora_shell.dart';
 import '../../data/api/invitation_code.dart';
 import '../../data/api/invitation_preview.dart';
 import '../../data/api/invitations_repository.dart';
+import '../../data/api/register_result.dart';
+import '../../domain/username_rules.dart';
 import '../../state/session_controller.dart';
 import '../../ui/button_size.dart';
 import '../../ui/field_box.dart';
@@ -33,16 +36,29 @@ import '../../ui/strings/app_strings.dart';
 import 'onboarding_widgets.dart';
 
 typedef CreateAccountCallback =
-    void Function({
+    Future<RegisterResult> Function({
       required String code,
       required String username,
       required String password,
     });
 
+/// El `onCreateAccount` de las dos rutas: registra por `SessionController`,
+/// que termina en el mismo estado de sesión que un login.
+Future<RegisterResult> registerWithSession(
+  BuildContext context, {
+  required String code,
+  required String username,
+  required String password,
+}) {
+  return ProviderScope.containerOf(context)
+      .read(sessionControllerProvider.notifier)
+      .register(code: code, username: username, password: password);
+}
+
 class AcceptInviteScreen extends ConsumerStatefulWidget {
   const AcceptInviteScreen({this.onCreateAccount, super.key});
 
-  /// C4 lo conecta al registro. `null` deja «Create account» deshabilitado.
+  /// Registra la cuenta. `null` deja «Create account» deshabilitado.
   final CreateAccountCallback? onCreateAccount;
 
   @override
@@ -56,6 +72,12 @@ class _AcceptInviteScreenState extends ConsumerState<AcceptInviteScreen> {
   final TextEditingController _confirmController = TextEditingController();
 
   bool _isChecking = false;
+  bool _isCreating = false;
+
+  /// La cuenta existe pero no hay sesión: el camino es el login, no reintentar.
+  bool _isSessionNotEstablished = false;
+  String? _usernameError;
+  String? _passwordError;
   String? _errorText;
 
   /// La espera por `429` no es un error del código: no marca el campo.
@@ -130,13 +152,89 @@ class _AcceptInviteScreenState extends ConsumerState<AcceptInviteScreen> {
     });
   }
 
-  void _useAnotherCode() {
+  Future<void> _onCreateAccount(InvitationPreviewValid invitation) async {
+    final CreateAccountCallback? create = widget.onCreateAccount;
+    if (create == null || _isCreating || _isWaiting) {
+      return;
+    }
+    // El servidor no recorta: se recorta aquí y se valida con su misma regla,
+    // para no gastar un intento del límite en un nombre que seguro falla.
+    final String username = _usernameController.text.trim();
+    if (!isValidUsername(username)) {
+      setState(() => _usernameError = AppStrings.acceptInviteUsernameInvalid);
+      return;
+    }
     setState(() {
-      _invitation = null;
-      _usernameController.clear();
-      _passwordController.clear();
-      _confirmController.clear();
+      _isCreating = true;
+      _usernameError = null;
+      _passwordError = null;
+      _errorText = null;
+      _isSessionNotEstablished = false;
     });
+    final RegisterResult result = await create(
+      code: invitation.code,
+      username: username,
+      password: _passwordController.text,
+    );
+    if (!mounted) {
+      return;
+    }
+    if (result is RegisterSuccess) {
+      context.go(Routes.home);
+      return;
+    }
+    setState(() {
+      _isCreating = false;
+      switch (result) {
+        case RegisterSuccess():
+          break;
+        case RegisterInvitationInvalid():
+          // Vuelta al paso de pegar con el aviso, para probar otro código.
+          _resetToPasteStep();
+          _codeController.clear();
+          _errorText = AppStrings.acceptInviteNoLongerValid;
+        case RegisterUsernameInvalid():
+          _usernameError = AppStrings.acceptInviteUsernameInvalid;
+        case RegisterUsernameTaken():
+          _usernameError = AppStrings.acceptInviteUsernameTaken;
+        case RegisterPasswordPolicy(:final String message):
+          _passwordError = message.isEmpty
+              ? AppStrings.changePasswordPolicy
+              : message;
+        case RegisterRateLimited(:final Duration retryAfter):
+          _errorText = AppStrings.acceptInviteRateLimited;
+          _isWaiting = true;
+          _waitTimer?.cancel();
+          _waitTimer = Timer(retryAfter, () {
+            if (mounted) {
+              setState(() {
+                _isWaiting = false;
+                _errorText = null;
+              });
+            }
+          });
+        case RegisterUnavailable():
+          _errorText = AppStrings.acceptInviteRegisterUnavailable;
+        case RegisterFailure():
+          _errorText = AppStrings.acceptInviteRegisterFailed;
+        case RegisterSessionNotEstablished():
+          _errorText = AppStrings.acceptInviteSessionNotEstablished;
+          _isSessionNotEstablished = true;
+      }
+    });
+  }
+
+  void _useAnotherCode() => setState(_resetToPasteStep);
+
+  void _resetToPasteStep() {
+    _usernameError = null;
+    _passwordError = null;
+    _errorText = null;
+    _isSessionNotEstablished = false;
+    _invitation = null;
+    _usernameController.clear();
+    _passwordController.clear();
+    _confirmController.clear();
   }
 
   @override
@@ -241,6 +339,8 @@ class _AcceptInviteScreenState extends ConsumerState<AcceptInviteScreen> {
         _confirmController.text != _passwordController.text;
     final bool canSubmit =
         widget.onCreateAccount != null &&
+        !_isCreating &&
+        !_isWaiting &&
         _usernameController.text.trim().isNotEmpty &&
         _passwordController.text.isNotEmpty &&
         _confirmController.text == _passwordController.text;
@@ -305,21 +405,30 @@ class _AcceptInviteScreenState extends ConsumerState<AcceptInviteScreen> {
         FieldBox(
           controller: _usernameController,
           autofocus: true,
-          onChanged: (_) => setState(() {}),
+          hasError: _usernameError != null,
+          onChanged: (_) => setState(() => _usernameError = null),
         ),
         const SizedBox(height: 7),
-        const Text(
-          AppStrings.acceptInviteUsernameHint,
-          style: AppTypography.caption,
-        ),
+        if (_usernameError != null)
+          _InlineError(_usernameError!)
+        else
+          const Text(
+            AppStrings.acceptInviteUsernameHint,
+            style: AppTypography.caption,
+          ),
         const SizedBox(height: 14),
         const FieldLabel(AppStrings.acceptInvitePasswordLabel),
         const SizedBox(height: 7),
         FieldBox(
           controller: _passwordController,
           obscureText: true,
-          onChanged: (_) => setState(() {}),
+          hasError: _passwordError != null,
+          onChanged: (_) => setState(() => _passwordError = null),
         ),
+        if (_passwordError != null) ...<Widget>[
+          const SizedBox(height: 7),
+          _InlineError(_passwordError!),
+        ],
         const SizedBox(height: 14),
         const FieldLabel(AppStrings.acceptInviteConfirmLabel),
         const SizedBox(height: 7),
@@ -351,25 +460,67 @@ class _AcceptInviteScreenState extends ConsumerState<AcceptInviteScreen> {
             ),
           ),
         ],
+        if (_errorText != null) ...<Widget>[
+          const SizedBox(height: 14),
+          _InlineError(_errorText!, isWaiting: _isWaiting),
+        ],
         const SizedBox(height: 22),
         PrimaryButton(
-          label: AppStrings.acceptInviteCreateAccount,
+          label: _isCreating
+              ? AppStrings.acceptInviteCreatingAccount
+              : AppStrings.acceptInviteCreateAccount,
           size: ButtonSize.large,
           shell: shell,
-          onPressed: canSubmit
-              ? () => widget.onCreateAccount!(
-                  code: invitation.code,
-                  username: _usernameController.text.trim(),
-                  password: _passwordController.text,
-                )
-              : null,
+          onPressed: canSubmit ? () => _onCreateAccount(invitation) : null,
         ),
         const SizedBox(height: 20),
-        _TextLink(
-          label: AppStrings.acceptInviteUseAnotherCode,
-          onTap: _useAnotherCode,
-        ),
+        if (_isSessionNotEstablished)
+          _TextLink(
+            label: AppStrings.acceptInviteBackToSignIn,
+            onTap: () => context.go(Routes.login),
+          )
+        else
+          _TextLink(
+            label: AppStrings.acceptInviteUseAnotherCode,
+            onTap: _isCreating ? () {} : _useAnotherCode,
+          ),
       ],
+    );
+  }
+}
+
+/// Marca persistente con icono y texto, anunciada (R4, R10). La espera por
+/// límite usa el color de aviso, no el de error (R7).
+class _InlineError extends StatelessWidget {
+  const _InlineError(this.text, {this.isWaiting = false});
+
+  final String text;
+  final bool isWaiting;
+
+  @override
+  Widget build(BuildContext context) {
+    final Color color = isWaiting ? AppColors.warning : AppColors.errorLight;
+    return Semantics(
+      liveRegion: true,
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Icon(
+            isWaiting
+                ? Icons.hourglass_empty_rounded
+                : Icons.error_outline_rounded,
+            size: 14,
+            color: color,
+          ),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Text(
+              text,
+              style: AppTypography.caption.copyWith(color: color),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

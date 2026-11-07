@@ -69,8 +69,21 @@ GoRouter buildDesktopRouter() {
       ),
       GoRoute(
         path: Routes.acceptInvite,
-        builder: (_, _) =>
-            const DesktopOnboardingFrame(child: AcceptInviteScreen()),
+        builder: (BuildContext context, _) => DesktopOnboardingFrame(
+          child: AcceptInviteScreen(
+            onCreateAccount:
+                ({
+                  required String code,
+                  required String username,
+                  required String password,
+                }) => registerWithSession(
+                  context,
+                  code: code,
+                  username: username,
+                  password: password,
+                ),
+          ),
+        ),
       ),
       ShellRoute(
         observers: <NavigatorObserver>[

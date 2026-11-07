@@ -18,6 +18,7 @@ import 'change_password_result.dart';
 import 'login_response.dart';
 import 'login_result.dart';
 import 'refresh_request.dart';
+import 'register_result.dart';
 import 'refresh_response.dart';
 import 'refresh_result.dart';
 import 'session_list_response.dart';
@@ -33,6 +34,19 @@ abstract class AuthRepository {
     String? platform,
 
     /// D-96. Opcional: un cliente que no pueda guardarlo sigue entrando.
+    String? deviceId,
+  });
+
+  /// `POST /api/v1/auth/register` (`docs/specifications/m24a-users.md` §4.3),
+  /// público. Éxito con el mismo cuerpo que el login. Nunca lanza.
+  Future<RegisterResult> register({
+    required String baseUrl,
+    required String code,
+    required String username,
+    required String password,
+    required bool rememberDevice,
+    String? deviceName,
+    String? platform,
     String? deviceId,
   });
 
@@ -157,19 +171,77 @@ class DioAuthRepository implements AuthRepository {
         _loginUrl(baseUrl),
         data: request.toJson(),
       );
-      final Map<String, dynamic>? body = _asJsonMap(response.data);
-      if (body == null) {
-        return const LoginServerError();
-      }
-      final LoginResponse parsed = LoginResponse.fromJson(body);
-      if (!parsed.isWellFormed) {
-        // `200`, pero la forma no encaja con el contrato (§6.1).
+      final LoginResponse? parsed = _parseSessionResponse(response.data);
+      if (parsed == null) {
         return const LoginServerError();
       }
       return LoginSuccess(parsed);
     } on DioException catch (exception) {
       return _translate(exception);
     }
+  }
+
+  /// El cuerpo `200` de `/auth/login` y de `/auth/register`, que es el mismo.
+  /// `null` si no es un mapa o la forma no encaja con el contrato (§6.1).
+  LoginResponse? _parseSessionResponse(dynamic data) {
+    final Map<String, dynamic>? body = _asJsonMap(data);
+    if (body == null) {
+      return null;
+    }
+    final LoginResponse parsed = LoginResponse.fromJson(body);
+    return parsed.isWellFormed ? parsed : null;
+  }
+
+  @override
+  Future<RegisterResult> register({
+    required String baseUrl,
+    required String code,
+    required String username,
+    required String password,
+    required bool rememberDevice,
+    String? deviceName,
+    String? platform,
+    String? deviceId,
+  }) async {
+    try {
+      final Response<dynamic> response = await _loginDio.post<dynamic>(
+        '${_trim(baseUrl)}/api/v1/auth/register',
+        data: <String, dynamic>{
+          'code': code,
+          'username': username,
+          'password': password,
+          'remember_device': rememberDevice,
+          'device_id': ?deviceId,
+          'device_name': ?deviceName,
+          'platform': ?platform,
+        },
+      );
+      final LoginResponse? parsed = _parseSessionResponse(response.data);
+      return parsed == null ? const RegisterFailure() : RegisterSuccess(parsed);
+    } on DioException catch (exception) {
+      return _translateRegister(exception);
+    } catch (_) {
+      return const RegisterFailure();
+    }
+  }
+
+  RegisterResult _translateRegister(DioException exception) {
+    final Response<dynamic>? response = exception.response;
+    if (response == null) {
+      return const RegisterFailure();
+    }
+    final Map<String, dynamic>? body = _asJsonMap(response.data);
+    return switch (body?['code']) {
+      'auth.invitation_invalid' => const RegisterInvitationInvalid(),
+      'auth.username_invalid' => const RegisterUsernameInvalid(),
+      'auth.username_taken' => const RegisterUsernameTaken(),
+      'auth.password_policy' => RegisterPasswordPolicy(
+        body?['detail'] is String ? body!['detail'] as String : '',
+      ),
+      'rate_limited' => RegisterRateLimited(_retryAfter(response)),
+      'journal.unavailable' => const RegisterUnavailable(),
+      _ => const RegisterFailure(),
+    };
   }
 
   String _loginUrl(String baseUrl) {

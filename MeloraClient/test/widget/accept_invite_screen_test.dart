@@ -20,6 +20,7 @@ import 'package:melora_client/data/api/handshake_repository.dart';
 import 'package:melora_client/data/api/handshake_result.dart';
 import 'package:melora_client/data/api/invitations_repository.dart';
 import 'package:melora_client/data/api/login_result.dart';
+import 'package:melora_client/data/api/register_result.dart';
 import 'package:melora_client/data/auth/token_store.dart';
 import 'package:melora_client/features/onboarding/accept_invite_screen.dart';
 import 'package:melora_client/features/onboarding/login_screen.dart';
@@ -313,6 +314,10 @@ void main() {
         );
         expect(find.text(AppStrings.acceptInviteUsernameHint), findsOneWidget);
         expect(find.text('CONFIRM PASSWORD'), findsOneWidget);
+        expect(
+          find.text('Letters, numbers, dots, dashes and underscores.'),
+          findsOneWidget,
+        );
       });
 
       testWidgets('valid con rol admin muestra Admin', (
@@ -408,7 +413,10 @@ void main() {
                     required String code,
                     required String username,
                     required String password,
-                  }) => calls.add('$code|$username|$password'),
+                  }) async {
+                    calls.add('$code|$username|$password');
+                    return const RegisterFailure();
+                  },
             ),
           ),
         );

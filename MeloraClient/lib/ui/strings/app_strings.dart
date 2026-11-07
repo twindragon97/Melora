@@ -302,8 +302,22 @@ abstract final class AppStrings {
   static const String acceptInviteRoleAdmin = 'Admin';
   static const String acceptInviteChooseSignIn =
       'Choose how you will sign in.';
+  // Desviación del marco 04 (que dice «Letters, numbers and underscores.»):
+  // el servidor también admite `.` y `-`.
   static const String acceptInviteUsernameHint =
-      'Letters, numbers and underscores.';
+      'Letters, numbers, dots, dashes and underscores.';
+  static const String acceptInviteUsernameInvalid =
+      'Use 1–64 letters, numbers, dots, dashes or underscores. Not only numbers.';
+  static const String acceptInviteUsernameTaken = 'That username is taken';
+  static const String acceptInviteCreatingAccount = 'Creating account…';
+  static const String acceptInviteNoLongerValid =
+      'This invite is no longer valid';
+  static const String acceptInviteRegisterUnavailable =
+      "The server can't create accounts right now. Try again later.";
+  static const String acceptInviteRegisterFailed =
+      "Couldn't create the account. Check your connection and try again.";
+  static const String acceptInviteSessionNotEstablished =
+      "Your account was created, but we couldn't sign you in. Go back to sign in.";
   static const String acceptInvitePasswordLabel = 'Password';
   static const String acceptInviteConfirmLabel = 'Confirm password';
   static const String acceptInvitePasswordsDoNotMatch =

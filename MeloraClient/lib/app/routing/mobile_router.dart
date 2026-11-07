@@ -142,7 +142,19 @@ GoRouter buildMobileRouter() {
       GoRoute(path: Routes.login, builder: (_, _) => const LoginScreen()),
       GoRoute(
         path: Routes.acceptInvite,
-        builder: (_, _) => const AcceptInviteScreen(),
+        builder: (BuildContext context, _) => AcceptInviteScreen(
+          onCreateAccount:
+              ({
+                required String code,
+                required String username,
+                required String password,
+              }) => registerWithSession(
+                context,
+                code: code,
+                username: username,
+                password: password,
+              ),
+        ),
       ),
       GoRoute(path: Routes.player, builder: (_, _) => const PlayerScreen()),
       GoRoute(path: Routes.queue, builder: (_, _) => const QueueScreen()),
