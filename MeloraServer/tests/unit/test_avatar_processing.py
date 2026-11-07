@@ -262,6 +262,24 @@ def test_un_jpeg_baseline_no_entrelazado_de_menos_de_8_megapixeles_se_acepta() -
     assert (result.width, result.height) == (AVATAR_SIDE, AVATAR_SIDE)
 
 
+def _with_stray_byte(content: bytes) -> bytes:
+    """Un byte suelto entre dos marcadores: libjpeg lo salta con un aviso, el analisis de marcadores no."""
+    stray_at = content.index(b"\xff\xc0")
+    return content[:stray_at] + b"\x00" + content[stray_at:]
+
+
+def test_un_jpeg_pequeno_con_un_byte_suelto_entre_marcadores_se_acepta() -> None:
+    source = _with_stray_byte(_baseline_jpeg(1000, 1000, scan_components=3))  # 1 MP
+    with Image.open(io.BytesIO(source)) as image:  # libjpeg lo tolera de verdad
+        image.load()
+    result = process_avatar_sync(source)
+    assert (result.width, result.height) == (AVATAR_SIDE, AVATAR_SIDE)
+
+
+def test_el_mismo_byte_suelto_en_un_jpeg_de_mas_de_8_megapixeles_es_no_soportado() -> None:
+    assert _rejection(_with_stray_byte(_baseline_jpeg(5000, 4000, scan_components=3))) is AvatarRejection.UNSUPPORTED
+
+
 def test_el_mismo_jpeg_entrelazado_de_20_megapixeles_se_acepta() -> None:
     result = process_avatar_sync(_baseline_jpeg(5000, 4000, scan_components=3))
     assert (result.width, result.height) == (AVATAR_SIDE, AVATAR_SIDE)

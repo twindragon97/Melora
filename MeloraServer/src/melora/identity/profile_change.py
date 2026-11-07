@@ -110,11 +110,12 @@ class ProfileChangeService:
                 new_value = row["username"] if requested is None else requested
                 if new_value == row["display_name"]:
                     return DisplayNameChanged()
+                # Antes del UPDATE: la foto del actor lleva el nombre de antes del cambio, no el nuevo.
+                actor = await load_audit_actor(connection, user_id=user_id, session_id=session_id)
                 await connection.execute(
                     _UPDATE_DISPLAY_NAME_SQL,
                     {"display_name": new_value, "now": self._now(), "user_id": user_id},
                 )
-                actor = await load_audit_actor(connection, user_id=user_id, session_id=session_id)
                 # `record` y no `best_effort_audit`: si la entrada falla, el cambio entero se deshace.
                 await record(
                     connection,

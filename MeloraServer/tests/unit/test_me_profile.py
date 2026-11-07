@@ -54,6 +54,8 @@ class _Connection:
             raise self._engine.fail_with
         if statement is module._LOCK_USER_SQL:
             return _Rows(self._engine.user_row)
+        if statement is module._UPDATE_DISPLAY_NAME_SQL and self._engine.user_row is not None:
+            self._engine.user_row["display_name"] = params["display_name"]
         return _Rows(None)
 
 
@@ -84,8 +86,12 @@ class _Harness:
             from melora.audit.entry import AuditActor
             from melora.identity.permissions import Role
 
+            # Como la consulta real: lee el nombre que la fila tiene en este momento de la transaccion.
             return AuditActor.user(
-                user_id=user_id, display_name="Ana", role=Role.LISTENER, session_id=session_id
+                user_id=user_id,
+                display_name=self.engine.user_row["display_name"],  # type: ignore[index]
+                role=Role.LISTENER,
+                session_id=session_id,
             )
 
         monkeypatch.setattr(module, "record", fake_record)
@@ -123,6 +129,16 @@ async def test_success_trims_updates_own_row_and_audits_without_values(harness: 
     entry = harness.recorded[0]
     assert entry.action.value == "users.profile.changed"
     assert entry.change_summary.as_json() == {"field": "display_name", "changed": True}
+    assert _NEW_NAME not in repr(entry)
+
+
+async def test_audit_snapshot_carries_the_name_before_the_change(harness: _Harness) -> None:
+    async with harness.client() as http:
+        response = await http.patch(ME_PROFILE_PATH, json={"display_name": _NEW_NAME})
+    assert response.status_code == 204
+    assert harness.engine.user_row["display_name"] == _NEW_NAME  # type: ignore[index]
+    entry = harness.recorded[0]
+    assert "Old name" in repr(entry)
     assert _NEW_NAME not in repr(entry)
 
 

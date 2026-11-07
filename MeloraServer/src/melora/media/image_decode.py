@@ -248,12 +248,14 @@ def process_avatar_sync(content: bytes) -> ProcessedAvatar:
             ):
                 raise AvatarRejected(AvatarRejection.TOO_MANY_PIXELS)
             if isinstance(image, JpegImagePlugin.JpegImageFile):
-                keeps_all_coefficients = (
+                # El analisis de marcadores solo corre cuando puede cambiar la decision: por debajo del tope el
+                # buffer de coeficientes ya esta acotado, y un JPEG pequeno algo mal formado que libjpeg tolera
+                # (bytes sueltos entre marcadores) no debe rechazarse. Por encima, un fallo de analisis cierra.
+                if width * height > AVATAR_MAX_PIXELS_JPEG_PROGRESSIVE and (
                     image.info.get("progressive")
                     or image.info.get("progression")
                     or _jpeg_has_multiple_scans(content)
-                )
-                if keeps_all_coefficients and width * height > AVATAR_MAX_PIXELS_JPEG_PROGRESSIVE:
+                ):
                     raise AvatarRejected(AvatarRejection.TOO_MANY_PIXELS)
                 # El decodificador baja la escala al leer (1/2, 1/4, 1/8) sin quedar por debajo de
                 # `AVATAR_SIDE` en ningun lado; con la proporcion acotada, una foto grande no se materializa entera.
