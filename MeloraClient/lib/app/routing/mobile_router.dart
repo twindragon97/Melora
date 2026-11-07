@@ -9,6 +9,7 @@ import 'package:flutter/widgets.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../features/onboarding/connect_screen.dart';
+import '../../features/onboarding/accept_invite_screen.dart';
 import '../../features/onboarding/login_screen.dart';
 import '../../features/album/album_screen.dart' as unified_album;
 import '../../features/catalog/catalog_artist_screen.dart';
@@ -127,6 +128,10 @@ GoRouter buildMobileRouter() {
       GoRoute(path: Routes.splash, builder: (_, _) => const SplashScreen()),
       GoRoute(path: Routes.connect, builder: (_, _) => const ConnectScreen()),
       GoRoute(path: Routes.login, builder: (_, _) => const LoginScreen()),
+      GoRoute(
+        path: Routes.acceptInvite,
+        builder: (_, _) => const AcceptInviteScreen(),
+      ),
       GoRoute(path: Routes.player, builder: (_, _) => const PlayerScreen()),
       GoRoute(path: Routes.queue, builder: (_, _) => const QueueScreen()),
       // Fuera del shell a propósito, por dos motivos. Uno: se entra a ellas

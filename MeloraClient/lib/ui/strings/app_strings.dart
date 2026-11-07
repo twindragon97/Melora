@@ -272,6 +272,42 @@ abstract final class AppStrings {
   static const String loginHidePassword = 'Hide';
   static const String loginConnectedToLabel = 'Connected to';
 
+  // Aceptar invitación (M24a-3 C3; marco 04 de m24a-mobile.html).
+  static const String acceptInviteEntry = 'Accept invite';
+  static const String acceptInvitePasteTitle = 'Accept an invite';
+  static const String acceptInvitePasteLead =
+      'Paste the invite code or the whole invite link you were sent.';
+  static const String acceptInviteCodeLabel = 'Invite code or link';
+  static const String acceptInviteContinue = 'Continue';
+  static const String acceptInviteBackToSignIn = 'Back to sign in';
+  static const String acceptInviteUseAnotherCode = 'Use a different code';
+  static const String acceptInviteInvalidCode = "This invite code isn't valid";
+  static const String acceptInviteExpiredOrRevoked =
+      'This invite has expired or was revoked';
+  static const String acceptInviteAlreadyUsed =
+      'This invite has already been used';
+  static const String acceptInviteRateLimited =
+      'Too many attempts. Wait a moment and try again.';
+  static const String acceptInviteUnreachable =
+      "Couldn't check the invite. Check your connection and try again.";
+  static const String acceptInviteChecking = 'Checking invite';
+  static String acceptInviteJoinTitle(String serverName) =>
+      'Join $serverName';
+  /// Va seguido del rol en negrita y de [acceptInviteChooseSignIn].
+  static String acceptInviteInvitedYouAs(String inviter) =>
+      '$inviter invited you as a ';
+  static const String acceptInviteRoleUser = 'User';
+  static const String acceptInviteRoleAdmin = 'Admin';
+  static const String acceptInviteChooseSignIn =
+      'Choose how you will sign in.';
+  static const String acceptInviteUsernameHint =
+      'Letters, numbers and underscores.';
+  static const String acceptInvitePasswordLabel = 'Password';
+  static const String acceptInviteConfirmLabel = 'Confirm password';
+  static const String acceptInvitePasswordsDoNotMatch =
+      'Passwords do not match.';
+  static const String acceptInviteCreateAccount = 'Create account';
+
   /// `docs/specifications/m3-login.md` §6.2: servidor inalcanzable o `5xx`
   /// durante el login. A propósito distinto del error de credenciales: no
   /// saca al usuario de la pantalla, solo explica que fue la red.

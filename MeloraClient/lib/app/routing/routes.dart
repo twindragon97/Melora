@@ -11,6 +11,10 @@ abstract final class Routes {
   static const String connect = '/connect';
   static const String login = '/login';
 
+  /// Aceptar invitación sin sesión (M24a-3 C3). No es `/invite/:code`: esa
+  /// ruta es la página web del servidor, no de la app.
+  static const String acceptInvite = '/accept-invite';
+
   // Pestañas móvil / entradas de sidebar de escritorio.
   static const String home = '/home';
   static const String search = '/search';

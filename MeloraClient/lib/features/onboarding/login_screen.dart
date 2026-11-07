@@ -215,6 +215,24 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                           isLoading: _isSubmitting,
                           onPressed: _onSignInPressed,
                         ),
+                        const SizedBox(height: 8),
+                        // Sin marco propio: texto secundario bajo «Sign in»
+                        // (M24a §4.5.3).
+                        Align(
+                          alignment: Alignment.center,
+                          child: TextButton(
+                            onPressed: _isSubmitting
+                                ? null
+                                : () => context.go(Routes.acceptInvite),
+                            child: Text(
+                              AppStrings.acceptInviteEntry,
+                              style: AppTypography.listValue.copyWith(
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                        ),
                         const Spacer(),
                         const SizedBox(height: 24),
                         Text(
