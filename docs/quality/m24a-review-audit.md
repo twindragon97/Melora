@@ -369,3 +369,73 @@ porque el subtítulo del perfil la mantenía viva. Mostraba un rol viejo mientra
 
 **Estado final de las cuentas:** igual que al empezar: las tres activas, `m24a-prueba` y `prueba_a13` como Listener, y
 las descargas concedidas.
+
+## M24a-3 · Invitaciones: revisión, auditoría e integración (2026-11-07)
+
+**Piezas.**
+- Servidor:
+  - S1 código (`3656f948`) y 0062 (`720ffe39`);
+  - S2 base del enlace (`974c9dc4`);
+  - S3a/S3b crear, listar y revocar (`b72b0502`, `1ff13998`);
+  - S4 preview (`b604b9c5`);
+  - S5a/S5b register (`06be4a22`, `42b96961`);
+  - S6a/S6b cupo y tope (`c74f26a2`, `576b11d6`);
+  - S7 página (`0d88331b`);
+  - S8a/S8b A4 y purga (`a12cd0c2`, `dd64c0ca`).
+- Cliente: C1-C5 (`a341fd88`..`f0b12879`).
+
+**Integración y concurrencia, todas contra `melora_ci`:**
+
+| Prueba | Commit | Pruebas | Qué cubre |
+|---|---|---|---|
+| S3 | `9fd47d66` | 4 | crear, listar y revocar |
+| I-a | `42b9c31f` | 7 | registro: primer alta real con `melora_app`, disparadores 0033/0035, sesión y tope |
+| I-b | `28c2de05` | 5 | A4/N4 al desactivar y degradar, preview |
+| I-c | `9f5e9ec1` | 14 | concurrencia: mismo código, ráfaga acotada, registro contra desactivar; con `-m concurrency` |
+| I-d | `b42aed05` | 3 | rutas públicas sobre `create_app`, página sin escrituras y purga con el rol worker |
+
+Ninguna encontró un defecto de producción.
+
+**Primera ronda.**
+
+| Ámbito | Revisión | Auditoría |
+|---|---|---|
+| Cliente | PASS con M1, M2 y bajos | PASS con B-S1..B-S3 |
+| Servidor, registro | PASS con M1 (409 con código gastado bajo carrera) y bajos | — |
+| Servidor, admin, página, A4 y purga | PASS con L1, L2 y menores | — |
+| Admin y A4 | — | PASS con H1 (zone-id IPv6) y H2 (crear sin `issuer_can_offer`) |
+| Superficie pública | — | **FAIL medio M1**: ráfaga paralela con código canjeable, Argon2 sin límite y login de todos sin servicio |
+
+**Arreglos.**
+- Cliente:
+  - A `58ee6b40`;
+  - B `4e6f751b`;
+  - C `b2e99adc`;
+  - D `73dc0608`, el aviso «cuenta creada» como aviso y no como error.
+- Servidor:
+  - R3 `f45aa83f`, zone-id;
+  - R2 `57e6af70`, crear bajo bloqueo con la regla común;
+  - R1a `4b7641a1`, 5/min por IP y reserva de intento antes de Argon2;
+  - R1b `9c940832`, revalidación bajo bloqueo y `now()` de la base;
+  - R4 `de4fb63a`, redacción de `invite` en cualquier punto;
+  - R5 `385e8168`, coherencia del tope.
+- Spec enmendada en `b521625d`.
+
+**Segunda ronda, sobre todo lo escrito tras la primera.**
+- Cliente:
+  - re-revisión PASS; su bajo útil, el aviso pintado como error, se arregló en D;
+  - re-auditoría PASS.
+- Servidor:
+  - re-revisión PASS con B1/B2, cerrados en R5;
+  - re-auditoría **PASS**: M1 cerrado, Argon2 sólo tras una reserva, entre procesos `failed_attempts < max`.
+- R5:
+  - revisión PASS;
+  - auditoría PASS.
+
+**Restos:** mejoras §48d, puntos 1-16.
+
+**Baterías antes del rebuild.**
+- Unitaria del servidor: 7041 pasadas, 3 omitidas, exit 0.
+- Cliente: 4187, exit 0.
+- Integración completa: en curso.
+- Compilación de Windows y APK: correctas.
