@@ -24,6 +24,7 @@ from melora.identity.permissions import Permission
 from melora.identity.session_validation import AuthenticatedSession
 from melora.interfaces.http.authentication import require_session
 from melora.interfaces.http.error_handlers import install_error_handlers
+from melora.interfaces.http.refresh_session_rate_limit import RefreshSessionRateLimiter
 from melora.interfaces.http.request_body_limit import RaisedRouteLimit, RequestBodyLimitMiddleware
 from melora.interfaces.http.routes import me_avatar as route_module
 from melora.interfaces.http.routes.me_avatar import ME_AVATAR_PATH, build_me_avatar_router
@@ -76,6 +77,8 @@ class _Connection:
     @asynccontextmanager
     async def begin(self):  # type: ignore[no-untyped-def]
         yield self
+        if self._engine.fail_commit is not None:
+            raise self._engine.fail_commit  # el COMMIT se pidió y no se sabe si llegó
         self._engine.commit()
 
     async def execute(self, statement, params=None):  # type: ignore[no-untyped-def]
@@ -109,6 +112,8 @@ class _Engine:
         self.pending: tuple[str, str] | None = None
         self.pending_delete = False
         self.fail_upsert: Exception | None = None
+        self.fail_commit: Exception | None = None
+        self.fail_on_close: Exception | None = None
         self.files_at_commit: list[list[str]] = []
 
     def commit(self) -> None:
@@ -123,6 +128,8 @@ class _Engine:
     @asynccontextmanager
     async def connect(self):  # type: ignore[no-untyped-def]
         yield _Connection(self)
+        if self.fail_on_close is not None:
+            raise self.fail_on_close
 
 
 class _PermissionStore:
@@ -158,11 +165,14 @@ class _Harness:
         monkeypatch.setattr(module, "load_audit_actor", fake_actor)
         self.service = module.AvatarService(engine=self.engine, artwork_root=tmp_path)  # type: ignore[arg-type]
         self.image_cpu = ImageCpu()
+        self.upload_limiter = RefreshSessionRateLimiter(limit_per_minute=100)
 
     def client(self, *, authenticated: bool = True) -> httpx.AsyncClient:
         app = FastAPI()
         app.include_router(
-            build_me_avatar_router(self.service, self.image_cpu, self.permission_store)  # type: ignore[arg-type]
+            build_me_avatar_router(
+                self.service, self.image_cpu, self.permission_store, self.upload_limiter  # type: ignore[arg-type]
+            )
         )
         if authenticated:
             app.dependency_overrides[require_session] = lambda: _SESSION
@@ -277,6 +287,48 @@ async def test_a_failed_transaction_keeps_the_old_file_and_removes_the_new_one(h
     assert response.json()["code"] == "unavailable"
     assert harness.files() == [old_name]
     assert harness.engine.stored is not None and harness.engine.stored[0] == old_name
+
+
+async def test_a_failure_after_the_commit_keeps_the_new_file_and_still_succeeds(harness: _Harness) -> None:
+    assert (await _put(harness)).status_code == 200
+    (old_name,) = harness.files()
+    harness.engine.fail_on_close = OperationalError("CLOSE", {}, Exception("reset"))
+    response = await _put(harness)
+    # Definido: 200, porque el avatar quedó guardado; el viejo se borra igualmente.
+    assert response.status_code == 200
+    (new_name,) = harness.files()
+    assert new_name != old_name
+    assert response.json() == {"avatar_version": avatar_version_of(new_name)}
+    assert harness.engine.stored is not None and harness.engine.stored[0] == new_name
+
+
+async def test_an_ambiguous_commit_deletes_nothing(harness: _Harness) -> None:
+    assert (await _put(harness)).status_code == 200
+    (old_name,) = harness.files()
+    harness.engine.fail_commit = OperationalError("COMMIT", {}, Exception("lost"))
+    response = await _put(harness)
+    assert response.status_code == 503
+    # Ni el viejo ni el nuevo: la fila podría apuntar a cualquiera de los dos; decide el barrido.
+    assert len(harness.files()) == 2 and old_name in harness.files()
+
+
+async def test_the_per_account_upload_limit_answers_429_before_reading_the_body(harness: _Harness) -> None:
+    harness.upload_limiter = RefreshSessionRateLimiter(limit_per_minute=1)
+    pulled = 0
+
+    async def body():  # type: ignore[no-untyped-def]
+        nonlocal pulled
+        pulled += 1
+        yield _png_bytes()
+
+    async with harness.client() as http:
+        assert (await http.put(ME_AVATAR_PATH, content=_png_bytes())).status_code == 200
+        response = await http.put(ME_AVATAR_PATH, content=body())
+    assert response.status_code == 429
+    assert response.json()["code"] == "rate_limited"
+    assert "retry-after" in response.headers
+    assert pulled == 0
+    assert len(harness.files()) == 1
 
 
 async def test_inactive_account_is_401_and_leaves_no_file(harness: _Harness) -> None:
@@ -499,10 +551,48 @@ async def test_sweep_without_the_directory_is_a_no_op(tmp_path) -> None:  # type
     assert await sweeper.sweep_once() == 0
 
 
-async def test_sweep_database_down_deletes_nothing(tmp_path) -> None:  # type: ignore[no-untyped-def]
+async def test_sweep_continues_after_one_undeletable_file(  # type: ignore[no-untyped-def]
+    tmp_path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from melora.identity import avatar_sweep
+
+    directory = avatars_directory(tmp_path)
+    keys = [new_avatar_file_key() for _ in range(3)]
+    for key in keys:
+        write_avatar_file(tmp_path, key, b"x")
+        _aged(directory / key, 7200)
+    stuck = ".tmp-stuck"
+    (directory / stuck).write_bytes(b"x")
+    _aged(directory / stuck, 7200)
+    real_delete = avatar_sweep.delete_avatar_file
+    real_delete_temporary = avatar_sweep.delete_temporary_avatar_file
+
+    def failing_temporary(root, name):  # type: ignore[no-untyped-def]
+        if name == stuck:
+            raise PermissionError("busy")
+        real_delete_temporary(root, name)
+
+    def failing_delete(root, key):  # type: ignore[no-untyped-def]
+        if key == sorted(keys)[0]:
+            raise PermissionError("busy")
+        real_delete(root, key)
+
+    monkeypatch.setattr(avatar_sweep, "delete_temporary_avatar_file", failing_temporary)
+    monkeypatch.setattr(avatar_sweep, "delete_avatar_file", failing_delete)
+    sweeper = AvatarOrphanSweeper(engine=_SweepEngine(set()), artwork_root=tmp_path, grace_seconds=3600)  # type: ignore[arg-type]
+    removed = await sweeper.sweep_once()
+
+    assert removed == 2
+    assert sorted(os.listdir(directory)) == sorted([stuck, sorted(keys)[0]])
+
+
+async def test_sweep_database_down_deletes_old_temporaries_but_keeps_key_files(tmp_path) -> None:  # type: ignore[no-untyped-def]
     key = new_avatar_file_key()
     write_avatar_file(tmp_path, key, b"x")
     _aged(avatars_directory(tmp_path) / key, 7200)
+    stale_temp = avatars_directory(tmp_path) / ".tmp-stale"
+    stale_temp.write_bytes(b"x")
+    _aged(stale_temp, 7200)
 
     class _Down:
         @asynccontextmanager

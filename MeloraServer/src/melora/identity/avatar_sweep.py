@@ -79,18 +79,29 @@ class AvatarOrphanSweeper:
         )
         removed = 0
         for name in temporaries:
-            await asyncio.to_thread(delete_temporary_avatar_file, self._artwork_root, name)
-            removed += 1
+            if await self._delete_or_skip(delete_temporary_avatar_file, name):
+                removed += 1
         for start in range(0, len(keys), _BATCH_SIZE):
             batch = keys[start : start + _BATCH_SIZE]
             referenced = await self._referenced(batch)
             for file_key in batch:
-                if file_key not in referenced:
-                    await asyncio.to_thread(delete_avatar_file, self._artwork_root, file_key)
+                if file_key not in referenced and await self._delete_or_skip(
+                    delete_avatar_file, file_key
+                ):
                     removed += 1
         if removed:
             logger.info("avatares: %d ficheros huérfanos borrados", removed)
         return removed
+
+    async def _delete_or_skip(self, delete: Callable[[Path, str], None], name: str) -> bool:
+        """Un fichero que no se deja borrar no debe frenar al resto hasta el siguiente barrido (6 h)."""
+        try:
+            await asyncio.to_thread(delete, self._artwork_root, name)
+        except OSError:
+            # Sin el nombre: no se registra nada del contenido de la carpeta.
+            logger.warning("avatares: no se pudo borrar un fichero huérfano; se reintentará en el siguiente barrido")
+            return False
+        return True
 
     async def _referenced(self, batch: list[str]) -> set[str]:
         try:

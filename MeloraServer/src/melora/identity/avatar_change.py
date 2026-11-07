@@ -82,6 +82,20 @@ class _PreviousAvatar:
     file_key: str | None
 
 
+class _TransactionProgress:
+    """Hasta dónde llegó la transacción cuando algo falló (M1 de la revisión de M24a-1b).
+
+    Sólo si el fallo ocurrió antes de pedir el `COMMIT` se sabe que la fila no apunta al fichero nuevo y se
+    puede borrar. Si el `COMMIT` ya se pidió y no se sabe si llegó, borrar el fichero nuevo podría dejar la fila
+    apuntando a nada; ahí no se borra nada y decide el barrido, que pregunta a la base de datos.
+    """
+
+    def __init__(self) -> None:
+        self.commit_requested = False
+        self.committed = False
+        self.previous_key: str | None = None
+
+
 ReplaceResult = Union[AvatarReplaced, AccountUnavailable]
 RemoveResult = Union[AvatarRemoved, AccountUnavailable]
 
@@ -106,17 +120,26 @@ class AvatarService:
             await asyncio.to_thread(write_avatar_file, self._artwork_root, new_key, avatar.content)
         except OSError as exc:
             raise DatabaseUnavailableError("No se pudo guardar el avatar: el disco falló.") from exc
+        progress = _TransactionProgress()
         try:
             outcome = await self._upsert(
-                user_id=user_id, session_id=session_id, new_key=new_key, avatar=avatar
+                user_id=user_id, session_id=session_id, new_key=new_key, avatar=avatar, progress=progress
             )
         except (OSError, SQLAlchemyError) as exc:
-            await self._delete_quietly(new_key)
+            if progress.committed:
+                # Guardado de verdad; falló el cierre de la conexión. No se devuelve un 503 por algo hecho.
+                logger.warning("me.avatar: el cierre de la conexión falló tras el COMMIT; el avatar está guardado")
+                if progress.previous_key is not None:
+                    await self._delete_quietly(progress.previous_key)
+                return AvatarReplaced(avatar_version=avatar_version_of(new_key))
+            if not progress.commit_requested:
+                await self._delete_quietly(new_key)
             raise DatabaseUnavailableError(
                 "No se pudo guardar el avatar: la base de datos no respondió."
             ) from exc
         except BaseException:
-            await self._delete_quietly(new_key)
+            if not progress.commit_requested:
+                await self._delete_quietly(new_key)
             raise
         if isinstance(outcome, AccountUnavailable):
             await self._delete_quietly(new_key)
@@ -126,9 +149,15 @@ class AvatarService:
         return AvatarReplaced(avatar_version=avatar_version_of(new_key))
 
     async def remove(self, *, user_id: UUID, session_id: UUID) -> RemoveResult:
+        progress = _TransactionProgress()
         try:
-            outcome = await self._delete_row(user_id=user_id, session_id=session_id)
+            outcome = await self._delete_row(user_id=user_id, session_id=session_id, progress=progress)
         except (OSError, SQLAlchemyError) as exc:
+            if progress.committed:
+                logger.warning("me.avatar: el cierre de la conexión falló tras el COMMIT; el avatar está quitado")
+                if progress.previous_key is not None:
+                    await self._delete_quietly(progress.previous_key)
+                return AvatarRemoved()
             raise DatabaseUnavailableError(
                 "No se pudo quitar el avatar: la base de datos no respondió."
             ) from exc
@@ -159,7 +188,13 @@ class AvatarService:
         return StoredAvatar(content=content, content_type=row["content_type"])
 
     async def _upsert(
-        self, *, user_id: UUID, session_id: UUID, new_key: str, avatar: ProcessedAvatar
+        self,
+        *,
+        user_id: UUID,
+        session_id: UUID,
+        new_key: str,
+        avatar: ProcessedAvatar,
+        progress: _TransactionProgress,
     ) -> Union[_PreviousAvatar, AccountUnavailable]:
         async with self._engine.connect() as connection:
             async with connection.begin():
@@ -182,10 +217,13 @@ class AvatarService:
                     },
                 )
                 await self._audit(connection, user_id=user_id, session_id=session_id)
-        return _PreviousAvatar(file_key=None if current is None else current["file_key"])
+                progress.previous_key = None if current is None else current["file_key"]
+                progress.commit_requested = True  # lo siguiente que ocurre es el COMMIT de `begin()`
+            progress.committed = True
+        return _PreviousAvatar(file_key=progress.previous_key)
 
     async def _delete_row(
-        self, *, user_id: UUID, session_id: UUID
+        self, *, user_id: UUID, session_id: UUID, progress: _TransactionProgress
     ) -> Union[_PreviousAvatar, AccountUnavailable]:
         async with self._engine.connect() as connection:
             async with connection.begin():
@@ -198,7 +236,9 @@ class AvatarService:
                 if removed is None:
                     return _PreviousAvatar(file_key=None)
                 await self._audit(connection, user_id=user_id, session_id=session_id)
-        return _PreviousAvatar(file_key=removed["file_key"])
+                progress.previous_key = removed["file_key"]
+            progress.committed = True
+        return _PreviousAvatar(file_key=progress.previous_key)
 
     @staticmethod
     async def _audit(connection, *, user_id: UUID, session_id: UUID) -> None:  # type: ignore[no-untyped-def]

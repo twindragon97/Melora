@@ -26,6 +26,7 @@ from melora.interfaces.http.authentication import require_session
 from melora.interfaces.http.capability import requires_session_only
 from melora.interfaces.http.problem_json import problem_response
 from melora.interfaces.http.rate_limit import RETRY_AFTER_HEADER
+from melora.interfaces.http.refresh_session_rate_limit import RefreshSessionRateLimiter
 from melora.media.image_cpu import ImageCpu
 from melora.media.image_decode import (
     AVATAR_MAX_BYTES,
@@ -136,7 +137,10 @@ async def _read_capped_body(request: Request) -> bytes | None:
 
 
 def build_me_avatar_router(
-    service: AvatarService, image_cpu: ImageCpu, permission_store: PermissionStore
+    service: AvatarService,
+    image_cpu: ImageCpu,
+    permission_store: PermissionStore,
+    upload_rate_limiter: RefreshSessionRateLimiter,
 ) -> APIRouter:
     router = APIRouter()
 
@@ -145,6 +149,19 @@ def build_me_avatar_router(
         request: Request, session: AuthenticatedSession = Depends(require_session)
     ) -> Response:
         request_id = getattr(request.state, "request_id", None)
+        # Antes de leer el cuerpo: un cliente que sube sin parar gasta CPU de imagen aunque la IP cambie.
+        allowed, retry_after_seconds = upload_rate_limiter.hit(str(session.user_id))
+        if not allowed:
+            response = problem_response(
+                status_code=429,
+                title="Demasiadas peticiones",
+                code="rate_limited",
+                detail="Se ha superado el límite de subidas para esta cuenta.",
+                request_id=request_id,
+                retry_after_s=retry_after_seconds,
+            )
+            response.headers[RETRY_AFTER_HEADER] = str(retry_after_seconds)
+            return _no_store(response)
         body = await _read_capped_body(request)
         if body is None:
             return _rejection_response(AvatarRejection.TOO_LARGE, request_id)

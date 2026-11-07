@@ -296,6 +296,8 @@ _EMAIL_CHANGE_PER_USER_RATE_LIMIT_PER_MINUTE = 5
 # M24a-1b S4: subir un avatar decodifica una imagen (CPU, `image_cpu`): 10/min por IP basta de sobra para una
 # persona eligiendo foto y frena a quien la use para quemar CPU.
 _AVATAR_UPLOAD_RATE_LIMIT = RateLimitRule(method="PUT", path=ME_AVATAR_PATH, limit_per_minute=10)
+# Y 10/min por cuenta (elección: igual que la IP; el cuerpo es de hasta 2 MB, no hay Argon2 que justifique 5).
+_AVATAR_UPLOAD_PER_USER_RATE_LIMIT_PER_MINUTE = 10
 _AVATAR_UPLOAD_BODY_LIMIT = RaisedRouteLimit(
     limit_bytes=AVATAR_MAX_BYTES, code="users.avatar_too_large"
 )
@@ -1239,6 +1241,7 @@ def create_app(
             AvatarService(engine=app_engine, artwork_root=artwork_root),
             app.state.image_cpu,
             permission_store,
+            RefreshSessionRateLimiter(limit_per_minute=_AVATAR_UPLOAD_PER_USER_RATE_LIMIT_PER_MINUTE),
         )
     )
     app.state.avatar_sweeper = AvatarOrphanSweeper(engine=app_engine, artwork_root=artwork_root)
