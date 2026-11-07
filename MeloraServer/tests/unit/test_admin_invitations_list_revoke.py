@@ -134,6 +134,7 @@ class _Harness:
 
         create = InvitationCreateService(
             engine=self.engine,  # type: ignore[arg-type]
+            permission_store=None,  # type: ignore[arg-type]
             journal_preflight=lambda klass: None,
             public_url=lambda: None,
             clock=lambda: NOW,

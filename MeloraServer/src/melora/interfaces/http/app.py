@@ -1124,6 +1124,7 @@ def create_app(
         build_admin_invitations_router(
             InvitationCreateService(
                 engine=app_engine,
+                permission_store=permission_store,
                 journal_preflight=lambda klass: preflight(
                     klass,
                     journal_file=journal_path(security_journal_directory()),

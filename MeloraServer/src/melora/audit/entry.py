@@ -202,7 +202,8 @@ class ProvisioningOrigin(StrEnum):
 
 
 class InvitationRevokeCause(StrEnum):
-    """Por qué se revocó una invitación. Hoy sólo se usa `MANUAL`; los otros dos están reservados."""
+    """Por qué se revocó una invitación. `MANUAL` (revocación del admin), `ISSUER_LOST_AUTHORITY` (A4)
+    y `FAILED_ATTEMPTS` (tope de fallos del código) se usan los tres."""
 
     MANUAL = "manual"
     ISSUER_LOST_AUTHORITY = "issuer_lost_authority"

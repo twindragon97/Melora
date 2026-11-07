@@ -58,9 +58,9 @@ def _request_id(request: Request) -> str | None:
     return getattr(request.state, "request_id", None)
 
 
-def _unavailable(request: Request) -> JSONResponse:
+def _unavailable(request: Request, operation: str) -> JSONResponse:
     logger.error(
-        "admin.invitations.create: base de datos no disponible (request_id=%s)", _request_id(request)
+        "admin.invitations.%s: base de datos no disponible (request_id=%s)", operation, _request_id(request)
     )
     response = problem_response(
         status_code=503,
@@ -130,7 +130,7 @@ def build_admin_invitations_router(
         try:
             pending = await manage_service.list_pending(actor_id=session.user_id)
         except DatabaseUnavailableError:
-            return _unavailable(request)
+            return _unavailable(request, "list")
         return JSONResponse(
             headers=_NO_STORE,
             content={
@@ -171,7 +171,7 @@ def build_admin_invitations_router(
                 actor_id=session.user_id, session_id=session.session_id, invitation_id=parsed_id
             )
         except DatabaseUnavailableError:
-            return _unavailable(request)
+            return _unavailable(request, "revoke")
         if not revoked:
             return _not_found(request)
         logger.info("admin.invitations.revoke: invitación revocada (request_id=%s)", _request_id(request))
@@ -197,7 +197,7 @@ def build_admin_invitations_router(
                 client_base_url=body.client_base_url,
             )
         except DatabaseUnavailableError:
-            return _unavailable(request)
+            return _unavailable(request, "create")
 
         if not isinstance(result, InvitationCreated):
             return _problem_for(result, request)

@@ -18,7 +18,7 @@ from melora.audit.entry import AuditAction, AuditActor, AuditResourceType
 from melora.identity import invitation_create as module
 from melora.identity.invitation_manage import InvitationManageService
 from melora.identity.permission_store import EffectivePermissions
-from melora.identity.permissions import ROLE_PACKAGES, Role
+from melora.identity.permissions import ROLE_PACKAGES, Permission, Role
 from melora.identity.redeem_code import code_hash, normalize_code
 from melora.identity.session_validation import AuthenticatedSession
 from melora.interfaces.http.authentication import require_session
@@ -93,6 +93,7 @@ class _Harness:
         *,
         public_url: str | None = None,
         permissions: frozenset | None = None,
+        service_permissions: frozenset | None = None,
     ) -> None:
         self.engine = _Engine(role)
         self.journal_down = False
@@ -116,6 +117,8 @@ class _Harness:
 
         service = module.InvitationCreateService(
             engine=self.engine,  # type: ignore[arg-type]
+            # Lo que la transacción ve del emisor; la ruta usa `store` (la comprobación previa, fuera de ella).
+            permission_store=_Store(role, permissions=service_permissions),  # type: ignore[arg-type]
             journal_preflight=preflight,
             public_url=lambda: public_url,
             clock=lambda: NOW,
@@ -198,6 +201,51 @@ async def test_an_issuer_disabled_under_the_lock_cannot_invite(monkeypatch: pyte
 
     assert response.status_code == 403
     assert harness.engine.inserts() == []
+
+
+async def test_a_listener_without_invitations_manage_cannot_invite_even_if_it_passed_the_route(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Carrera H2: la ruta lo dejó pasar y A4 ya lo degradó; bajo el lock sólo es un listener activo.
+    harness = _Harness(monkeypatch, Role.LISTENER, permissions=ROLE_PACKAGES[Role.ADMIN])
+
+    response = await harness.post()
+
+    assert response.status_code == 403
+    assert response.json()["code"] == "invitations.role_not_offerable"
+    assert harness.engine.inserts() == []
+    assert harness.recorded == []
+
+
+async def test_an_admin_whose_permission_was_withdrawn_under_the_lock_cannot_invite(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    withdrawn = ROLE_PACKAGES[Role.ADMIN] - {Permission.INVITATIONS_MANAGE}
+    harness = _Harness(monkeypatch, Role.ADMIN, service_permissions=withdrawn)
+
+    response = await harness.post()
+
+    assert response.status_code == 403
+    assert response.json()["code"] == "invitations.role_not_offerable"
+    assert harness.engine.inserts() == []
+    assert harness.recorded == []
+
+
+async def test_database_down_on_list_logs_the_list_operation(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    harness = _Harness(monkeypatch, Role.ADMIN)
+    harness.engine.down = True
+    transport = httpx.ASGITransport(app=harness.app)
+
+    with caplog.at_level("ERROR"):
+        async with httpx.AsyncClient(transport=transport, base_url="http://t") as client:
+            response = await client.get("/api/v1/admin/invitations")
+
+    assert response.status_code == 503
+    messages = [record.getMessage() for record in caplog.records]
+    assert any(message.startswith("admin.invitations.list:") for message in messages)
+    assert not any("admin.invitations.create" in message for message in messages)
 
 
 async def test_an_invalid_client_base_without_public_url_is_400(monkeypatch: pytest.MonkeyPatch) -> None:

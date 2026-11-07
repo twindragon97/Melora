@@ -5,7 +5,8 @@
 1. Base del enlace (`MELORA_PUBLIC_URL` gana; si no, la del cliente validada).
 2. Diario: la creación es expansiva (concede una vía de entrada), así que con el diario caído no se empieza.
    Sólo `preflight`: no se escribe ningún `kind` en el diario, por eso no hay `stage` ni `flush`.
-3. Una transacción: se relee al emisor (`admin` sólo se ofrece si es Owner), se inserta la fila con el
+3. Una transacción: se relee al emisor y sus permisos efectivos y se decide con `issuer_can_offer` (la misma
+   regla A4 que preview/register), se inserta la fila con el
    hash del código y se escribe la auditoría.
 
 El código en claro sólo existe en la respuesta: ni la auditoría ni los registros lo reciben, ni su hash.
@@ -33,7 +34,9 @@ from melora.audit.entry import (
     ChangeSummary,
 )
 from melora.audit.store import record
+from melora.identity.invitation_authority import issuer_can_offer
 from melora.identity.link_base import InvalidLinkBase, link_base
+from melora.identity.permission_store import PermissionStore
 from melora.identity.permissions import Role
 from melora.identity.redeem_code import code_hash, format_code, generate_code
 from melora.platform.errors import DatabaseUnavailableError
@@ -87,11 +90,13 @@ class InvitationCreateService:
         self,
         *,
         engine: AsyncEngine,
+        permission_store: PermissionStore,
         journal_preflight: Callable[[KindClass], Exception | None],
         public_url: Callable[[], str | None],
         clock: Callable[[], datetime] | None = None,
     ) -> None:
         self._engine = engine
+        self._permission_store = permission_store
         self._journal_preflight = journal_preflight
         self._public_url = public_url
         self._now = clock or (lambda: datetime.now(timezone.utc))
@@ -128,9 +133,19 @@ class InvitationCreateService:
                     issuer = (
                         await connection.execute(_SELECT_ISSUER_SQL, {"user_id": actor_id})
                     ).mappings().first()
-                    if issuer is None or issuer["status"] != "active":
+                    if issuer is None:
                         return RoleNotOfferable()
-                    if role is Role.ADMIN and Role(issuer["role"]) is not Role.OWNER:
+                    issuer_role = Role(issuer["role"])
+                    # Bajo el `FOR SHARE`: un degradado o un permiso retirado que A4 ya procesó se ve aquí.
+                    permissions = await self._permission_store.load(
+                        actor_id, issuer_role, connection=connection
+                    )
+                    if not issuer_can_offer(
+                        issuer_status=issuer["status"],
+                        issuer_role=issuer_role,
+                        issuer_effective_permissions=permissions.permissions,
+                        offered_role=role,
+                    ):
                         return RoleNotOfferable()
 
                     await connection.execute(
