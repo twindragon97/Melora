@@ -494,6 +494,16 @@ class _AdminCard extends ConsumerWidget {
             ),
             onTap: () => context.push(Routes.adminSection('providers')),
           ),
+          if (ref
+              .watch(sessionControllerProvider)
+              .permissions
+              .contains(Permission.auditRead))
+            _AdminRow(
+              icon: Icons.history_rounded,
+              label: AppStrings.auditTitle,
+              subtitle: AppStrings.auditSub,
+              onTap: () => context.push(Routes.adminSection('audit')),
+            ),
         ],
       ),
     );

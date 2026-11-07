@@ -1675,6 +1675,95 @@ abstract final class AppStrings {
   static const String adminUsersColumnRole = 'Role';
   static const String adminUsersColumnLastSeen = 'Last seen';
 
+  // Registro de auditoría (M24a-2 C4, frames 11 / D11).
+  static const String auditTitle = 'Audit log';
+  static const String auditSub = 'Who did what, and when';
+  static const String auditLead = 'Who did what, and when. Read-only.';
+  static const String auditFilterAll = 'All';
+  static const String auditFilterAccounts = 'Accounts';
+  static const String auditFilterSignIns = 'Sign-ins';
+  static const String auditFilterLastSevenDays = 'Last 7 days';
+  static const String auditLoading = 'Loading the audit log…';
+  static const String auditEmpty = 'No events to show.';
+  static const String auditLoadFailed = 'Could not load the audit log.';
+  static const String auditUnavailable =
+      'The server is busy right now. Try again in a moment.';
+  static const String auditForbidden =
+      'You no longer have access to the audit log.';
+  static const String auditRetry = 'Try again';
+  static const String auditLoadMore = 'Load more';
+  static const String auditLoadingMore = 'Loading more…';
+  static const String auditLoadMoreFailed = 'Could not load more events.';
+  static const String auditColumnWhen = 'When';
+  static const String auditColumnEvent = 'Event';
+  static const String auditColumnActor = 'Actor';
+  static const String auditColumnTarget = 'Target';
+  static const String auditUnknownPerson = 'Unknown user';
+  static const String auditSystem = 'The system';
+  static String auditPseudonymized(String pseudonym) =>
+      '$pseudonym (pseudonymized)';
+  static const List<String> auditMonths = <String>[
+    'Jan',
+    'Feb',
+    'Mar',
+    'Apr',
+    'May',
+    'Jun',
+    'Jul',
+    'Aug',
+    'Sep',
+    'Oct',
+    'Nov',
+    'Dec',
+  ];
+  static String auditDisabled(String actor, String target) =>
+      '$actor disabled account $target';
+  static String auditEnabled(String actor, String target) =>
+      '$actor enabled account $target';
+  static String auditRoleChanged(
+    String actor,
+    String target,
+    String? before,
+    String? after,
+  ) => before != null && after != null
+      ? '$actor changed the role of $target from $before to $after'
+      : '$actor changed the role of $target';
+  static String auditPermissionsChanged(
+    String actor,
+    String target,
+    int? revoked,
+    int? restored,
+  ) => revoked != null && restored != null
+      ? '$actor changed the permissions of $target '
+            '($revoked removed, $restored restored)'
+      : '$actor changed the permissions of $target';
+  static String auditChangedOwn(String actor, String what) =>
+      '$actor changed their $what';
+  static const String auditOwnEmail = 'email';
+  static const String auditOwnPassword = 'password';
+  static const String auditOwnDisplayName = 'display name';
+  static const String auditOwnAvatar = 'profile photo';
+  static const String auditOwnProfile = 'profile';
+  static String auditCreated(String actor, String? target) =>
+      target == null
+      ? '$actor created an account'
+      : '$actor created account $target';
+  static String auditDeleted(String actor, String? target) =>
+      target == null
+      ? '$actor deleted an account'
+      : '$actor deleted account $target';
+  static String auditSessionsRevoked(String actor, int? count) => switch (count) {
+    null => '$actor had a session revoked',
+    1 => '$actor signed out 1 session',
+    _ => '$actor signed out $count sessions',
+  };
+  static String auditGeneric(String actor, String action) =>
+      '$actor · $action';
+  static String auditSubtitle(String when, String actor, String? target) =>
+      target == null
+      ? '$when · actor $actor'
+      : '$when · actor $actor · target $target';
+
   // Detalle de cuenta (M24a-2 C2).
   static const String adminUserRole = 'Role';
   static const String adminUserAccountActive = 'Account active';

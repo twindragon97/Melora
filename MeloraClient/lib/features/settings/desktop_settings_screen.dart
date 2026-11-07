@@ -374,6 +374,15 @@ class _AdminGroup extends ConsumerWidget {
           ),
           onTap: () => context.go(Routes.adminSection('providers')),
         ),
+        if (ref
+            .watch(sessionControllerProvider)
+            .permissions
+            .contains(Permission.auditRead))
+          SettingsRow.navigable(
+            label: AppStrings.auditTitle,
+            subtitle: AppStrings.auditSub,
+            onTap: () => context.go(Routes.adminSection('audit')),
+          ),
       ],
     );
   }

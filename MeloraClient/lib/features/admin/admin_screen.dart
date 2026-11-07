@@ -47,6 +47,7 @@ import '../common/page_header.dart';
 import '../common/page_layout.dart';
 import '../profile/profile_screen.dart' show canAdministerInstance, isLiveJob;
 import '../profile/sub_page.dart';
+import 'admin_audit_view.dart';
 import 'admin_user_detail.dart';
 
 /// Ancho del panel de detalle de escritorio (D05).
@@ -64,7 +65,12 @@ class AdminScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final SessionState session = ref.watch(sessionControllerProvider);
 
-    if (!canAdministerInstance(session.permissions)) {
+    // El registro tiene su propio permiso (`audit.read`); el resto, cualquiera
+    // de los administrativos.
+    final bool isAllowed = section == 'audit'
+        ? session.permissions.contains(Permission.auditRead)
+        : canAdministerInstance(session.permissions);
+    if (!isAllowed) {
       // El texto explica que faltan permisos **sin revelar** qué contiene la
       // sección restringida.
       return const Scaffold(
@@ -96,6 +102,7 @@ class AdminScreen extends ConsumerWidget {
       'queue' => const _QueueView(),
       'storage' => const _StorageView(),
       'providers' => const _SourcesView(),
+      'audit' => const AdminAuditView(),
       // Las invitaciones viven dentro de "Users and access", como en el
       // prototipo.
       _ => const _UsersView(),
