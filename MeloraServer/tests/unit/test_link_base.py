@@ -63,6 +63,9 @@ def test_accepts_valid_bases(raw: str, expected: str) -> None:
         "https://[fd00::1",
         "https://[fd00::1]x",
         "https://melora.example\\x",
+        'http://[fe80::1%"onmouseover="alert(1)"x=\']',
+        "https://[::1%javascript:alert(1)]",
+        "http://[fe80::1%x]",
     ],
 )
 def test_rejects_invalid_bases(raw: str) -> None:
@@ -78,7 +81,7 @@ def test_reason_does_not_repeat_the_value() -> None:
 
 
 @pytest.mark.parametrize(
-    "host", ["melora.example", "melora.example:8000", "10.0.2.2:8000", "localhost", "[fd00::1]:8000"]
+    "host", ["melora.example", "melora.example:8000", "10.0.2.2:8000", "localhost", "[fd00::1]:8000", "[fe80::1]", "[::1]:8000"]
 )
 def test_valid_link_hosts(host: str) -> None:
     assert is_valid_link_host(host)
@@ -86,7 +89,8 @@ def test_valid_link_hosts(host: str) -> None:
 
 @pytest.mark.parametrize(
     "host",
-    ["", "a b", "evil.example/x", "u@evil.example", "::1", "x.example:99999", "a" * 70 + ".example", "evil.example\r\n"],
+    ["", "a b", "evil.example/x", "u@evil.example", "::1", "x.example:99999", "a" * 70 + ".example", "evil.example\r\n",
+     "[fe80::1%x]", '[fe80::1%"><x>]:80'],
 )
 def test_invalid_link_hosts(host: str) -> None:
     assert not is_valid_link_host(host)

@@ -81,6 +81,14 @@ def test_host_malicioso_no_aparece_y_se_usa_el_texto_generico() -> None:
     assert _GENERIC_ADDRESS in response.text
 
 
+def test_host_ipv6_con_zona_no_aparece_y_se_usa_el_texto_generico() -> None:
+    response = _client().get(f"/invite/{generate_code()}", headers={"host": '[fe80::1%"><x>]'})
+
+    assert "<x>" not in response.text
+    assert "fe80" not in response.text
+    assert _GENERIC_ADDRESS in response.text
+
+
 def test_con_url_publica_se_usa_y_se_ignora_el_host_y_se_escapa() -> None:
     response = _client(public_url="https://music.example.com/melora?a=1&b=<2>").get(
         f"/invite/{generate_code()}", headers={"host": "otro.example.org"}

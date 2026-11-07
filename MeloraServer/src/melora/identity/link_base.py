@@ -91,6 +91,9 @@ def _parse_authority(
             address = ipaddress.IPv6Address(authority[1:end])
         except ValueError:
             raise InvalidLinkBase("la IPv6 no es válida") from None
+        # `IPv6Address` acepta cualquier texto tras `%` y `.compressed` lo devuelve tal cual.
+        if address.scope_id is not None:
+            raise InvalidLinkBase("una IPv6 con zona no sirve en un enlace para compartir")
         rest = authority[end + 1 :]
         host = f"[{address.compressed}]"
         if not rest:
