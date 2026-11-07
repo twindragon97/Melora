@@ -101,6 +101,12 @@ def _rate_limit_key_host(client_host: str) -> str:
     return client_host
 
 
+def client_rate_limit_key(scope: Scope) -> str:
+    """Clave de límite por cliente de un `scope`: la misma que usa `RateLimitMiddleware`."""
+    client = scope.get("client")
+    return _rate_limit_key_host(client[0]) if client else "unknown"
+
+
 @dataclass(frozen=True, slots=True)
 class RateLimitRule:
     """Un límite de peticiones para un método y una ruta exactos."""
@@ -167,8 +173,7 @@ class RateLimitMiddleware:
             await self.app(scope, receive, send)
             return
 
-        client = scope.get("client")
-        client_host = _rate_limit_key_host(client[0]) if client else "unknown"
+        client_host = client_rate_limit_key(scope)
         window_key = (rule.method, rule.path, client_host)
         now = time.monotonic()
 

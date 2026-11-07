@@ -312,6 +312,9 @@ _EMAIL_CHANGE_RATE_LIMIT = RateLimitRule(method="PATCH", path=ME_EMAIL_PATH, lim
 _EMAIL_CHANGE_PER_USER_RATE_LIMIT_PER_MINUTE = 5
 # M24a-1b S2: cambiar el nombre no hace Argon2 pero audita cada cambio: 10/min por cuenta (como el avatar).
 _PROFILE_CHANGE_PER_USER_RATE_LIMIT_PER_MINUTE = 10
+# M24a-3 N2 (ADR-0039): 5 intentos por hora y por IP con códigos de invitación no canjeables.
+_REGISTER_UNREDEEMABLE_PER_IP_PER_HOUR = 5
+_REGISTER_UNREDEEMABLE_WINDOW_SECONDS = 3600.0
 # M24a-1b S4: subir un avatar decodifica una imagen (CPU, `image_cpu`): 10/min por IP basta de sobra para una
 # persona eligiendo foto y frena a quien la use para quemar CPU.
 _AVATAR_UPLOAD_RATE_LIMIT = RateLimitRule(method="PUT", path=ME_AVATAR_PATH, limit_per_minute=10)
@@ -1139,6 +1142,10 @@ def create_app(
                 keyring_provider=keyring_provider,
                 hasher=password_hasher,
                 instance_name=handshake_settings.server_name,
+                unredeemable_hit=RefreshSessionRateLimiter(
+                    limit_per_minute=_REGISTER_UNREDEEMABLE_PER_IP_PER_HOUR,
+                    window_seconds=_REGISTER_UNREDEEMABLE_WINDOW_SECONDS,
+                ).hit,
             ),
             login_service,
         )

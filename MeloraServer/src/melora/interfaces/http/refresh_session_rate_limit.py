@@ -36,21 +36,22 @@ _MAX_TRACKED_SESSIONS = 100_000
 class _FixedWindow:
     """Cuenta de peticiones de una clave en una ventana fija de 60 s."""
 
-    __slots__ = ("window_start", "count")
+    __slots__ = ("window_start", "count", "window_seconds")
 
-    def __init__(self, now: float) -> None:
+    def __init__(self, now: float, window_seconds: float) -> None:
         self.window_start = now
         self.count = 0
+        self.window_seconds = window_seconds
 
     def hit(self, now: float) -> int:
-        if now - self.window_start >= _WINDOW_SECONDS:
+        if now - self.window_start >= self.window_seconds:
             self.window_start = now
             self.count = 0
         self.count += 1
         return self.count
 
     def seconds_until_reset(self, now: float) -> float:
-        return max(0.0, _WINDOW_SECONDS - (now - self.window_start))
+        return max(0.0, self.window_seconds - (now - self.window_start))
 
 
 class RefreshSessionRateLimiter:
@@ -62,8 +63,16 @@ class RefreshSessionRateLimiter:
     cuentan sobre el mismo estado.
     """
 
-    def __init__(self, *, limit_per_minute: int = _DEFAULT_LIMIT_PER_MINUTE) -> None:
+    def __init__(
+        self,
+        *,
+        limit_per_minute: int = _DEFAULT_LIMIT_PER_MINUTE,
+        window_seconds: float = _WINDOW_SECONDS,
+    ) -> None:
+        """`limit_per_minute` es el tope por ventana; el nombre se conserva para los usos existentes,
+        y con `window_seconds` distinto de 60 es el tope por esa ventana."""
         self._limit_per_minute = limit_per_minute
+        self._window_seconds = window_seconds
         self._windows: OrderedDict[str, _FixedWindow] = OrderedDict()
         self._last_purge_at: float | None = None
 
@@ -71,7 +80,7 @@ class RefreshSessionRateLimiter:
         expired_keys = [
             key
             for key, window in self._windows.items()
-            if now - window.window_start >= _WINDOW_SECONDS
+            if now - window.window_start >= self._window_seconds
         ]
         for key in expired_keys:
             del self._windows[key]
@@ -90,13 +99,13 @@ class RefreshSessionRateLimiter:
         """
         now = time.monotonic() if now is None else now
 
-        if self._last_purge_at is None or now - self._last_purge_at >= _WINDOW_SECONDS:
+        if self._last_purge_at is None or now - self._last_purge_at >= self._window_seconds:
             self._purge_expired_windows(now)
             self._last_purge_at = now
 
         window = self._windows.get(session_key)
         if window is None:
-            window = _FixedWindow(now)
+            window = _FixedWindow(now, self._window_seconds)
             self._windows[session_key] = window
         else:
             self._windows.move_to_end(session_key)

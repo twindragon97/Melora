@@ -3,7 +3,10 @@
 Orden obligatorio (N2, N5, H1):
 
 1. `preflight` del diario (clase expansiva): crear una cuenta concede acceso. Sin diario no se toca la base.
-2. Código normalizado y leído **sin bloqueo**; si no es canjeable, nada más (ni validación ni Argon2).
+2. Código normalizado y leído **sin bloqueo**, con A4 del emisor incluido; si no es canjeable, el intento
+   consume cupo de la IP (429 si se supera, si no 400) y nada más (ni validación ni Argon2). Un canjeable
+   no consume cupo. El golpe lo da el servicio y no la ruta: así el orden "preflight -> normalizar -> leer
+   -> golpe" no puede alterarse desde fuera y la ruta no necesita saber qué es "canjeable".
 3. Usuario y política de contraseña, sólo con un código canjeable. Todavía sin Argon2.
 4. Argon2 **fuera de transacción**.
 5. Una transacción con el orden de bloqueo emisor -> invitación (el que usará `disable`): A4 bajo bloqueo,
@@ -50,9 +53,10 @@ from melora.platform.keyring import Keyring
 from melora.platform.security_journal.writer import KindClass
 
 _SELECT_INVITATION_SQL = text(
-    "SELECT id, created_by_user_id, max_uses, uses, revoked_at, expires_at "
+    "SELECT id, created_by_user_id, offered_role, max_uses, uses, revoked_at, expires_at "
     "FROM invitation WHERE code_hash = :code_hash"
 )
+_ISSUER_SQL = text("SELECT status, role FROM app_user WHERE id = :issuer_id")
 _LOCK_ISSUER_SQL = text("SELECT status, role FROM app_user WHERE id = :issuer_id FOR UPDATE")
 _LOCK_INVITATION_SQL = text(
     "SELECT created_by_user_id, offered_role FROM invitation WHERE id = :invitation_id FOR UPDATE"
@@ -74,6 +78,13 @@ class Registered:
 @dataclass(frozen=True, slots=True)
 class InvitationInvalid:
     """Código basura, inexistente, caducado, revocado, usado o con emisor que ya no puede respaldarlo."""
+
+
+@dataclass(frozen=True, slots=True)
+class RateLimited:
+    """N2: demasiados intentos con códigos no canjeables desde esa IP; `retry_after_seconds` > 0."""
+
+    retry_after_seconds: int
 
 
 @dataclass(frozen=True, slots=True)
@@ -101,6 +112,7 @@ class JournalUnavailableForRegister:
 RegisterResult = Union[
     Registered,
     InvitationInvalid,
+    RateLimited,
     UsernameInvalid,
     UsernameTaken,
     PasswordPolicyRejected,
@@ -128,6 +140,7 @@ class InvitationRegisterService:
         keyring_provider: Callable[[], Keyring],
         hasher: Argon2PasswordHasher,
         instance_name: str,
+        unredeemable_hit: Callable[[str], tuple[bool, int]],
         clock: Callable[[], datetime] | None = None,
     ) -> None:
         self._engine = engine
@@ -136,9 +149,19 @@ class InvitationRegisterService:
         self._keyring_provider = keyring_provider
         self._hasher = hasher
         self._instance_name = instance_name
+        self._unredeemable_hit = unredeemable_hit
         self._now = clock or (lambda: datetime.now(timezone.utc))
 
-    async def register(self, *, raw_code: str, username: str, password: str) -> RegisterResult:
+    def _reject_unredeemable(self, client_key: str) -> RegisterResult:
+        """Un intento con código no canjeable consume cupo de la IP; superado, 429 en vez de 400."""
+        allowed, retry_after_seconds = self._unredeemable_hit(client_key)
+        if not allowed:
+            return RateLimited(retry_after_seconds=retry_after_seconds)
+        return InvitationInvalid()
+
+    async def register(
+        self, *, raw_code: str, username: str, password: str, client_key: str
+    ) -> RegisterResult:
         try:
             journal_failure = self._journal_preflight(KindClass.EXPANSIVE)
         except Exception:  # noqa: BLE001 - la clase expansiva lo lanza; cualquier fallo del diario cuenta igual
@@ -148,13 +171,13 @@ class InvitationRegisterService:
 
         normalized = normalize_code(raw_code)
         if normalized is None:
-            return InvitationInvalid()
+            return self._reject_unredeemable(client_key)
         now = self._now()
 
         try:
             invitation = await self._read_redeemable(code_hash(normalized), now)
             if invitation is None:
-                return InvitationInvalid()
+                return self._reject_unredeemable(client_key)
 
             try:
                 validate_username(username)
@@ -185,9 +208,30 @@ class InvitationRegisterService:
                 .mappings()
                 .first()
             )
-        if row is None:
-            return None
-        if row["revoked_at"] is not None or row["uses"] >= row["max_uses"] or row["expires_at"] <= now:
+            if row is None:
+                return None
+            if row["revoked_at"] is not None or row["uses"] >= row["max_uses"] or row["expires_at"] <= now:
+                return None
+            # N2: "canjeable" incluye A4 del emisor (misma regla que la vista previa), sin bloqueo; la
+            # revalidación bajo bloqueo de `_redeem` sigue siendo la que manda. Se copia lo mínimo de
+            # `invitation_preview` porque allí la consulta y los motivos van entrelazados.
+            issuer = (
+                (await connection.execute(_ISSUER_SQL, {"issuer_id": row["created_by_user_id"]}))
+                .mappings()
+                .first()
+            )
+            if issuer is None:
+                return None
+            issuer_role = Role(issuer["role"])
+            permissions = await self._permission_store.load(
+                row["created_by_user_id"], issuer_role, connection=connection
+            )
+        if not issuer_can_offer(
+            issuer_status=issuer["status"],
+            issuer_role=issuer_role,
+            issuer_effective_permissions=permissions.permissions,
+            offered_role=Role(row["offered_role"]),
+        ):
             return None
         return row
 

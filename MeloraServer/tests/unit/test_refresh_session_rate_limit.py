@@ -87,3 +87,24 @@ def test_purge_removes_a_window_expired_long_ago() -> None:
     limiter.hit("session-new", now=10_000.0)
 
     assert "session-old" not in limiter._windows
+
+
+def test_default_window_is_still_sixty_seconds() -> None:
+    limiter = RefreshSessionRateLimiter(limit_per_minute=1)
+
+    limiter.hit("a", now=0.0)
+    assert limiter.hit("a", now=59.0)[0] is False
+    assert limiter.hit("a", now=60.0)[0] is True
+
+
+def test_configurable_window_resets_and_reports_retry_after_in_that_window() -> None:
+    limiter = RefreshSessionRateLimiter(limit_per_minute=2, window_seconds=3600.0)
+
+    limiter.hit("a", now=0.0)
+    limiter.hit("a", now=1.0)
+    allowed, retry_after = limiter.hit("a", now=100.0)
+
+    assert allowed is False
+    assert retry_after == 3500
+    assert limiter.hit("a", now=3599.0)[0] is False
+    assert limiter.hit("a", now=3600.0)[0] is True

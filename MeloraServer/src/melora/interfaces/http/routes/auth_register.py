@@ -4,8 +4,9 @@ Vive aparte de `routes/auth.py` para no mezclar el login con un alta que muta
 estado, pero reutiliza de él los límites del cuerpo y `_login_success_body`: la
 respuesta de éxito es exactamente la de un login (el cliente la lee igual).
 
-Ruta pública (`public_endpoints.py`): quien llega no tiene cuenta. El límite por
-IP de este camino es S6; aquí no hay ninguno.
+Ruta pública (`public_endpoints.py`): quien llega no tiene cuenta. El cupo por
+IP (5/h, N2) lo aplica el servicio solo a intentos con código no canjeable; la
+ruta le pasa la clave de cliente (la del `RateLimitMiddleware`) y traduce a 429.
 
 Registro seguro: nunca se loguea el código, la contraseña ni el cuerpo. En éxito
 se loguea el `username`, como hace el login.
@@ -24,6 +25,7 @@ from melora.identity.invitation_register import (
     InvitationRegisterService,
     JournalUnavailableForRegister,
     PasswordPolicyRejected,
+    RateLimited,
     Registered,
     UsernameInvalid,
     UsernameTaken,
@@ -36,7 +38,7 @@ from melora.identity.login import (
     normalize_platform,
 )
 from melora.interfaces.http.problem_json import problem_response
-from melora.interfaces.http.rate_limit import RETRY_AFTER_HEADER
+from melora.interfaces.http.rate_limit import RETRY_AFTER_HEADER, client_rate_limit_key
 from melora.interfaces.http.routes.auth import (
     _DEVICE_ID_BODY_MAX_LENGTH,
     _DEVICE_NAME_MAX_LENGTH,
@@ -88,7 +90,10 @@ def build_auth_register_router(
         request_id = _request_id(request)
         try:
             result = await register_service.register(
-                raw_code=body.code, username=body.username, password=body.password
+                raw_code=body.code,
+                username=body.username,
+                password=body.password,
+                client_key=client_rate_limit_key(request.scope),
             )
             if isinstance(result, Registered):
                 credentials = LoginCredentials(
@@ -119,6 +124,17 @@ def build_auth_register_router(
                     request_id=request_id,
                 )
             )
+        if isinstance(result, RateLimited):
+            response = problem_response(
+                status_code=429,
+                title="Demasiadas peticiones",
+                code="rate_limited",
+                detail="Demasiados intentos con códigos no válidos desde esta dirección.",
+                request_id=request_id,
+                retry_after_s=result.retry_after_seconds,
+            )
+            response.headers[RETRY_AFTER_HEADER] = str(result.retry_after_seconds)
+            return _no_store(response)
         if isinstance(result, UsernameInvalid):
             return _no_store(
                 problem_response(

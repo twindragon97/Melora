@@ -13,6 +13,7 @@ from melora.identity.invitation_register import (
     InvitationInvalid,
     JournalUnavailableForRegister,
     PasswordPolicyRejected,
+    RateLimited,
     Registered,
     UsernameInvalid,
     UsernameTaken,
@@ -34,8 +35,10 @@ class _RegisterService:
         self.outcome = outcome
         self.calls: list[dict] = []
 
-    async def register(self, *, raw_code: str, username: str, password: str) -> object:
-        self.calls.append({"raw_code": raw_code, "username": username, "password": password})
+    async def register(self, *, raw_code: str, username: str, password: str, client_key: str) -> object:
+        self.calls.append(
+            {"raw_code": raw_code, "username": username, "password": password, "client_key": client_key}
+        )
         if isinstance(self.outcome, Exception):
             raise self.outcome
         return self.outcome
@@ -101,6 +104,23 @@ async def test_each_outcome_maps_to_its_status_and_code(outcome: object, status:
     assert login.calls == []
 
 
+async def test_rate_limited_is_429_with_retry_after_like_the_middleware() -> None:
+    response, _, login = await _post(RateLimited(retry_after_seconds=1234))
+
+    assert response.status_code == 429
+    assert response.json()["code"] == "rate_limited"
+    assert response.headers["retry-after"] == "1234"
+    assert response.headers["cache-control"] == "no-store"
+    assert login.calls == []
+
+
+async def test_service_receives_the_client_key_of_the_rate_limit_middleware() -> None:
+    _, register, _ = await _post(UsernameTaken())
+
+    # El cliente de `httpx.ASGITransport` es 127.0.0.1 por defecto.
+    assert register.calls[0]["client_key"] == "127.0.0.1"
+
+
 async def test_password_policy_detail_is_the_service_reason() -> None:
     response, _, _ = await _post(PasswordPolicyRejected("Demasiado corta."))
 
@@ -139,7 +159,12 @@ async def test_success_returns_exactly_the_login_body_and_opens_the_session_with
     assert response.status_code == 200
     assert response.json() == _login_success_body(_success())
     assert response.headers["cache-control"] == "no-store"
-    assert register.calls == [{"raw_code": SECRET_CODE, "username": "nuevo", "password": SECRET_PASSWORD}]
+    [call] = register.calls
+    assert {k: v for k, v in call.items() if k != "client_key"} == {
+        "raw_code": SECRET_CODE,
+        "username": "nuevo",
+        "password": SECRET_PASSWORD,
+    }
     [(user_id, credentials)] = login.calls
     assert user_id == USER_ID
     assert credentials.remember_device is True  # type: ignore[attr-defined]

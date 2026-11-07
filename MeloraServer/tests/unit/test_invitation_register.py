@@ -17,11 +17,13 @@ from melora.identity.invitation_register import (
     InvitationRegisterService,
     JournalUnavailableForRegister,
     PasswordPolicyRejected,
+    RateLimited,
     Registered,
     UsernameInvalid,
     UsernameTaken,
 )
 from melora.identity.permissions import ROLE_PACKAGES, Permission, Role
+from melora.interfaces.http.refresh_session_rate_limit import RefreshSessionRateLimiter
 from melora.platform.errors import DatabaseUnavailableError
 
 NOW = datetime(2026, 11, 7, 12, 0, tzinfo=timezone.utc)
@@ -77,7 +79,7 @@ class _Engine:
             async def execute(self, statement: object, params: dict | None = None) -> _Result:
                 sql = str(statement)
                 engine.statements.append(sql)
-                if sql.startswith("SELECT id, created_by_user_id, max_uses"):
+                if sql.startswith("SELECT id, created_by_user_id, offered_role"):
                     return _Result(engine.invitation)
                 if "FROM app_user" in sql:
                     return _Result(engine.issuer)
@@ -145,8 +147,11 @@ def _service(
     permissions: frozenset[Permission] = ADMIN_PERMISSIONS,
     journal_failure: Exception | None = None,
     hasher: _Hasher | None = None,
+    limiter: RefreshSessionRateLimiter | None = None,
 ) -> tuple[InvitationRegisterService, _Hasher, list]:
     hasher = hasher or _Hasher()
+    # Cupo holgado por defecto: las pruebas que no hablan del cupo no lo tocan.
+    limiter = limiter or RefreshSessionRateLimiter(limit_per_minute=1000, window_seconds=3600.0)
     preflights: list = []
 
     def preflight(klass: object) -> Exception | None:
@@ -160,13 +165,21 @@ def _service(
         keyring_provider=lambda: SimpleNamespace(active_version=3),  # type: ignore[arg-type,return-value]
         hasher=hasher,  # type: ignore[arg-type]
         instance_name="Casa",
+        unredeemable_hit=limiter.hit,
         clock=lambda: NOW,
     )
     return service, hasher, preflights
 
 
-async def _register(service: InvitationRegisterService, *, code: str = CODE, username: str = "nuevo", password: str = PASSWORD):
-    return await service.register(raw_code=code, username=username, password=password)
+async def _register(
+    service: InvitationRegisterService,
+    *,
+    code: str = CODE,
+    username: str = "nuevo",
+    password: str = PASSWORD,
+    client_key: str = "10.0.0.1",
+):
+    return await service.register(raw_code=code, username=username, password=password, client_key=client_key)
 
 
 # --- diario ---------------------------------------------------------------------------------------------------
@@ -258,8 +271,18 @@ async def test_validacion_no_se_ejecuta_con_codigo_invalido(audit_entries: list)
 
 async def test_a4_falso_bajo_bloqueo_no_inserta(audit_entries: list) -> None:
     engine = _Engine(_invitation())
-    service, hasher, _ = _service(engine, permissions=ADMIN_PERMISSIONS - {Permission.INVITATIONS_MANAGE})
+    service, hasher, _ = _service(engine)
+    # El emisor pierde el permiso entre la lectura sin bloqueo y el bloqueo.
+    loads = {"n": 0}
+
+    async def load(user_id: object, role: Role, *, connection: object = None) -> SimpleNamespace:
+        loads["n"] += 1
+        permissions = ADMIN_PERMISSIONS if loads["n"] == 1 else ADMIN_PERMISSIONS - {Permission.INVITATIONS_MANAGE}
+        return SimpleNamespace(permissions=permissions)
+
+    service._permission_store.load = load  # type: ignore[method-assign,attr-defined]
     assert await _register(service) == InvitationInvalid()
+    assert loads["n"] == 2
     assert engine.insert_params is None
     assert engine.outcome == "rollback"
     assert audit_entries == []
@@ -326,10 +349,12 @@ async def test_exito_crea_con_rol_ofrecido_digest_y_auditoria(audit_entries: lis
     assert hasher.calls == 1
     assert engine.outcome == "commit"
     # Orden de bloqueo N5: emisor primero, invitación después; alta antes del UPDATE.
-    assert "app_user" in engine.statements[1]
-    assert "FROM invitation WHERE id" in engine.statements[2]
-    assert engine.statements[3].startswith("INSERT INTO app_user")
-    assert engine.statements[4].startswith("UPDATE invitation")
+    # Los dos primeros son la lectura sin bloqueo (invitación y emisor para A4).
+    assert "FOR UPDATE" not in engine.statements[1]
+    assert "app_user" in engine.statements[2] and "FOR UPDATE" in engine.statements[2]
+    assert "FROM invitation WHERE id" in engine.statements[3]
+    assert engine.statements[4].startswith("INSERT INTO app_user")
+    assert engine.statements[5].startswith("UPDATE invitation")
 
     params = engine.insert_params
     assert params is not None
@@ -373,6 +398,88 @@ async def test_codigo_con_guiones_y_minusculas_vale(audit_entries: list) -> None
     service, _, _ = _service(engine)
     result = await _register(service, code="0123-4567-89ab-cdef-ghjk-mnpq-rs")
     assert isinstance(result, Registered)
+
+
+# --- cupo por IP (N2, S6a) ---------------------------------------------------------------------------------
+
+
+def _limiter(limit: int) -> RefreshSessionRateLimiter:
+    return RefreshSessionRateLimiter(limit_per_minute=limit, window_seconds=3600.0)
+
+
+async def test_sexto_intento_con_codigo_inexistente_es_rate_limited(audit_entries: list) -> None:
+    service, hasher, _ = _service(_Engine(None), limiter=_limiter(5))
+
+    for _ in range(5):
+        assert await _register(service) == InvitationInvalid()
+    result = await _register(service)
+
+    assert isinstance(result, RateLimited)
+    assert 0 < result.retry_after_seconds <= 3600
+    assert hasher.calls == 0
+
+
+async def test_codigo_basura_tambien_cuenta(audit_entries: list) -> None:
+    service, _, _ = _service(_Engine(None), limiter=_limiter(1))
+
+    assert await _register(service, code="abc") == InvitationInvalid()
+    assert isinstance(await _register(service, code="abc"), RateLimited)
+
+
+@pytest.mark.parametrize(
+    "case",
+    ["caducado", "revocado", "usado", "emisor_sin_a4", "emisor_desactivado"],
+)
+async def test_codigo_no_canjeable_no_exime_y_cuenta(case: str, audit_entries: list) -> None:
+    invitation = {
+        "caducado": _invitation(expires_at=NOW - timedelta(seconds=1)),
+        "revocado": _invitation(revoked_at=NOW - timedelta(hours=1)),
+        "usado": _invitation(uses=1),
+    }.get(case, _invitation())
+    engine = _Engine(invitation)
+    permissions = ADMIN_PERMISSIONS
+    if case == "emisor_sin_a4":
+        permissions = ADMIN_PERMISSIONS - {Permission.INVITATIONS_MANAGE}
+    if case == "emisor_desactivado":
+        engine.issuer = {"status": "disabled", "role": "admin"}
+    service, hasher, _ = _service(engine, permissions=permissions, limiter=_limiter(1))
+
+    assert await _register(service) == InvitationInvalid()
+    assert isinstance(await _register(service), RateLimited)
+    assert hasher.calls == 0
+    assert engine.insert_params is None
+
+
+async def test_con_el_cupo_agotado_un_codigo_canjeable_pasa_y_no_consume(audit_entries: list) -> None:
+    engine = _Engine(None)
+    limiter = _limiter(1)
+    service, _, _ = _service(engine, limiter=limiter)
+    assert await _register(service) == InvitationInvalid()
+    assert isinstance(await _register(service), RateLimited)
+
+    engine.invitation = _invitation()
+    result = await _register(service)
+
+    assert isinstance(result, Registered)
+    # No tocó el cupo: el siguiente intento no canjeable sigue limitado, con la misma cuenta.
+    engine.invitation = None
+    assert isinstance(await _register(service), RateLimited)
+
+
+async def test_otra_ip_no_se_ve_afectada(audit_entries: list) -> None:
+    service, _, _ = _service(_Engine(None), limiter=_limiter(1))
+    assert await _register(service, client_key="10.0.0.1") == InvitationInvalid()
+    assert isinstance(await _register(service, client_key="10.0.0.1"), RateLimited)
+
+    assert await _register(service, client_key="10.0.0.2") == InvitationInvalid()
+
+
+async def test_el_diario_caido_va_antes_del_cupo(audit_entries: list) -> None:
+    limiter = _limiter(1)
+    service, _, _ = _service(_Engine(None), journal_failure=RuntimeError("x"), limiter=limiter)
+    for _ in range(3):
+        assert await _register(service) == JournalUnavailableForRegister()
+    assert limiter.hit("10.0.0.1")[0] is True  # el cupo sigue intacto
 
 
 async def test_error_de_base_se_traduce_sin_parametros(audit_entries: list) -> None:
