@@ -20,6 +20,7 @@ from melora.identity.session_validation import AuthenticatedSession
 from melora.interfaces.http.authentication import require_session
 from melora.interfaces.http.error_handlers import install_error_handlers
 from melora.interfaces.http.routes.events import build_events_router
+from melora.interfaces.http.routes.events import REVALIDATION_INTERVAL_SECONDS
 from melora.platform.errors import DatabaseUnavailableError
 from melora.realtime.downloads_delta import RowBody, RowKey
 from melora.realtime.hub import DownloadsReading, HubRegistry
@@ -97,11 +98,13 @@ def _app(
     registry: StreamRegistry | None = None,
     shutdown_event: asyncio.Event | None = None,
     min_ttl_for_snapshot_seconds: float = 0.0,
+    revalidation_interval_seconds: float = REVALIDATION_INTERVAL_SECONDS,
 ) -> FastAPI:
     app = FastAPI()
     app.include_router(
         build_events_router(
             liveness,
+            revalidation_interval_seconds=revalidation_interval_seconds,
             now=lambda: NOW,
             max_streams_per_user=max_per_user,
             registry=registry,
@@ -524,6 +527,51 @@ async def test_el_desplazado_libera_su_sitio_cuando_su_respuesta_termina(
 
     assert b'"reason":"superseded"' in first_response.content
     assert len(streams) == 0
+
+
+class PermissionAwareLiveness:
+    """Registra el flag recibido y responde como el servicio real: la sesión sigue viva sólo si
+    el permiso efectivo actual (`has`) coincide con el que el stream admitió."""
+
+    def __init__(self, *, has: bool) -> None:
+        self.has = has
+        self.received: list[bool] = []
+
+    async def is_alive(
+        self, session_id: uuid.UUID, user_id: uuid.UUID, *, can_see_downloads: bool
+    ) -> bool:
+        self.received.append(can_see_downloads)
+        return self.has == can_see_downloads
+
+
+async def test_sin_permiso_de_descargas_la_revalidacion_recibe_false_y_el_stream_no_se_reautoriza() -> None:
+    """Regresión del bucle de reconexión: la ruta debe pasar al liveness el permiso real con el
+    que admitió el stream; si pasara True, quien no tiene `downloads.request` sería expulsado."""
+    reader = FakeReader()
+    registry = HubRegistry(reader=reader)
+    liveness = PermissionAwareLiveness(has=False)
+    shutdown = asyncio.Event()
+    try:
+        app = _app(
+            registry,
+            liveness,  # type: ignore[arg-type]
+            permissions=frozenset(),
+            expires_in=600.0,
+            shutdown_event=shutdown,
+            revalidation_interval_seconds=0.05,
+        )
+        async with _client(app) as client:
+            request = asyncio.create_task(client.get("/api/v1/events"))
+            await asyncio.wait_for(_until(lambda: len(liveness.received) >= 2), TIMEOUT)
+            assert not request.done()  # sigue abierto pasada la revalidación
+            shutdown.set()
+            response = await asyncio.wait_for(request, TIMEOUT)
+    finally:
+        await asyncio.wait_for(registry.shutdown(), TIMEOUT)
+
+    assert set(liveness.received) == {False}
+    assert b"event: reauthorize_required\n" not in response.content
+    assert b"event: stream_closing\n" in response.content
 
 
 async def _until(condition: Callable[[], bool]) -> None:
