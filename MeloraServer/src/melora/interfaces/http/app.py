@@ -82,7 +82,13 @@ from melora.identity.user_status_change import UserStatusService
 from melora.identity.user_access_change import UserAccessService
 from melora.identity.invitation_create import InvitationCreateService
 from melora.identity.invitation_manage import InvitationManageService
+from melora.identity.invitation_preview import InvitationPreviewService
 from melora.interfaces.http.routes.admin_invitations import build_admin_invitations_router
+from melora.interfaces.http.routes.invitations_public import (
+    PREVIEW_PATH as INVITATION_PREVIEW_PATH,
+    PREVIEW_RATE_LIMIT_PER_MINUTE as INVITATION_PREVIEW_RATE_LIMIT_PER_MINUTE,
+    build_invitations_public_router,
+)
 from melora.interfaces.http.routes.admin_user_access import build_admin_user_access_router
 from melora.interfaces.http.routes.admin_settings import build_admin_settings_router
 from melora.interfaces.http.routes.admin_status import build_admin_status_router
@@ -323,6 +329,12 @@ _REFRESH_RATE_LIMIT = RateLimitRule(
 # M21 S6 (ADR-0011 §6): el callback público de Last.fm, 20/min por IP.
 _LASTFM_CALLBACK_RATE_LIMIT = RateLimitRule(
     method="GET", path=LASTFM_CALLBACK_PATH, limit_per_minute=LASTFM_CALLBACK_RATE_LIMIT_PER_MINUTE
+)
+# M24a-3 S4 (ADR-0011 §6): la vista previa de una invitación, 10/min por IP.
+_INVITATION_PREVIEW_RATE_LIMIT = RateLimitRule(
+    method="POST",
+    path=INVITATION_PREVIEW_PATH,
+    limit_per_minute=INVITATION_PREVIEW_RATE_LIMIT_PER_MINUTE,
 )
 # M4 §7.5: 30/min por usuario en las dos operaciones de revocación de
 # `/me/sessions`. No se expresa como `RateLimitRule` (esas emparejan método y
@@ -1113,6 +1125,12 @@ def create_app(
         )
     )
     app.include_router(
+        build_invitations_public_router(
+            InvitationPreviewService(engine=app_engine, permission_store=permission_store),
+            handshake_settings.server_name,
+        )
+    )
+    app.include_router(
         build_admin_user_status_router(
             UserStatusService(
                 engine=app_engine,
@@ -1408,6 +1426,7 @@ def create_app(
             _AVATAR_UPLOAD_RATE_LIMIT,
             _REFRESH_RATE_LIMIT,
             _LASTFM_CALLBACK_RATE_LIMIT,
+            _INVITATION_PREVIEW_RATE_LIMIT,
         ),
     )
     # Por dentro de las cabeceras base (el 413 lleva `request_id`) y la más
