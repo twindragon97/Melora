@@ -386,6 +386,93 @@ void main() {
     );
   });
 
+  test('auditSentence: eventos de invitación con la forma del servidor', () {
+    AuditEvent event(
+      String action, {
+      Map<String, Object?> summary = const <String, Object?>{},
+      Map<String, Object?>? actor,
+      Map<String, Object?>? target,
+    }) => AuditEvent.fromJson(
+      _event(
+        'x',
+        action,
+        actor: actor,
+        target: target,
+        summary: summary,
+        resource: <String, Object?>{'type': 'invite', 'id': 'inv-1'},
+      ),
+    );
+    final Map<String, Object?> ana = _person('ana', 'listener');
+    expect(
+      auditSentence(
+        event('invitations.create', summary: {'role': 'listener'}),
+      ),
+      'joel created a User invite',
+    );
+    expect(
+      auditSentence(event('invitations.create', summary: {'role': 'admin'})),
+      'joel created an Admin invite',
+    );
+    expect(
+      auditSentence(
+        event(
+          'invitations.revoke',
+          summary: {'role': 'listener', 'cause': 'manual'},
+        ),
+      ),
+      'joel revoked a User invite',
+    );
+    expect(
+      auditSentence(
+        event(
+          'invitations.revoke',
+          summary: {'role': 'admin', 'cause': 'issuer_lost_authority'},
+        ),
+      ),
+      'joel revoked an Admin invite when its creator lost access',
+    );
+    expect(
+      auditSentence(
+        AuditEvent.fromJson(<String, Object?>{
+          ..._event(
+            'x',
+            'invitations.revoke',
+            summary: {'role': 'listener', 'cause': 'failed_attempts'},
+          ),
+          'actor': <String, Object?>{'kind': 'system'},
+        }),
+      ),
+      'A User invite was revoked after too many failed attempts',
+    );
+    // Causa desconocida o ausente: cae a la frase de «manual».
+    expect(
+      auditSentence(
+        event(
+          'invitations.revoke',
+          summary: {'role': 'listener', 'cause': 'something_new'},
+        ),
+      ),
+      'joel revoked a User invite',
+    );
+    expect(
+      auditSentence(
+        event('invitations.revoke', summary: {'role': 'listener'}),
+      ),
+      'joel revoked a User invite',
+    );
+    expect(
+      auditSentence(
+        event(
+          'invitations.redeem',
+          actor: ana,
+          target: ana,
+          summary: {'role': 'listener'},
+        ),
+      ),
+      'ana accepted an invite',
+    );
+  });
+
   for (final (String name, MeloraShell shell) in <(String, MeloraShell)>[
     ('móvil', MeloraShell.mobile),
     ('escritorio', MeloraShell.desktop),
@@ -424,21 +511,29 @@ void main() {
         expect(second, lessThan(fourth));
       });
 
-      testWidgets('chips: All, Accounts, Sign-ins y Last 7 days; sin Invites', (
+      testWidgets('chips: All, Invites, Accounts, Sign-ins y Last 7 days', (
         tester,
       ) async {
         final _Adapter adapter = await _pump(tester, shell, _okServer());
         expect(adapter.queries.last, isEmpty);
 
-        expect(find.text('Invites'), findsNothing);
+        expect(find.text('Invites'), findsOneWidget);
         expect(find.text(AppStrings.auditFilterAll), findsOneWidget);
 
+        await tester.tap(find.text(AppStrings.auditFilterInvites));
+        await tester.pumpAndSettle();
+        expect(adapter.queries.last, <String, String>{
+          'action_family': 'invitations',
+        });
+
+        await tester.ensureVisible(find.text(AppStrings.auditFilterAccounts));
         await tester.tap(find.text(AppStrings.auditFilterAccounts));
         await tester.pumpAndSettle();
         expect(adapter.queries.last, <String, String>{
           'action_family': 'users',
         });
 
+        await tester.ensureVisible(find.text(AppStrings.auditFilterSignIns));
         await tester.tap(find.text(AppStrings.auditFilterSignIns));
         await tester.pumpAndSettle();
         expect(adapter.queries.last, <String, String>{'action_family': 'auth'});

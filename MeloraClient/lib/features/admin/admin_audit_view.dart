@@ -21,10 +21,10 @@ import '../../ui/settings_group.dart';
 import '../../ui/strings/app_strings.dart';
 import '../profile/sub_page.dart';
 
-/// Orden de los chips; «Invites» no está hasta que existan esos eventos
-/// (M24a-3).
+/// Orden de los chips, el del marco 11.
 const List<AuditFilter> _chipOrder = <AuditFilter>[
   AuditFilter.all,
+  AuditFilter.invites,
   AuditFilter.accounts,
   AuditFilter.signIns,
   AuditFilter.lastSevenDays,
@@ -32,6 +32,7 @@ const List<AuditFilter> _chipOrder = <AuditFilter>[
 
 String _filterLabel(AuditFilter filter) => switch (filter) {
   AuditFilter.all => AppStrings.auditFilterAll,
+  AuditFilter.invites => AppStrings.auditFilterInvites,
   AuditFilter.accounts => AppStrings.auditFilterAccounts,
   AuditFilter.signIns => AppStrings.auditFilterSignIns,
   AuditFilter.lastSevenDays => AppStrings.auditFilterLastSevenDays,
@@ -114,6 +115,16 @@ String auditSentence(AuditEvent event) {
       actor,
       _countOf(summary['revoked_count']),
     ),
+    'invitations.create' => AppStrings.auditInviteCreated(
+      actor,
+      summary['role'],
+    ),
+    'invitations.revoke' => AppStrings.auditInviteRevoked(
+      actor,
+      summary['role'],
+      summary['cause'],
+    ),
+    'invitations.redeem' => AppStrings.auditInviteRedeemed(actor),
     _ => AppStrings.auditGeneric(actor, event.action),
   };
 }

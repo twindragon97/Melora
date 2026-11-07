@@ -4,15 +4,17 @@ import '../data/api/admin_audit_repository.dart';
 import 'session_controller.dart';
 
 /// Filtros del registro (11 / D11). Son de selección única, como los chips del
-/// diseño; «Invites» no está hasta M24a-3, que es cuando existen esos eventos.
+/// diseño.
 enum AuditFilter {
   all,
+  invites,
   accounts,
   signIns,
   lastSevenDays;
 
   /// `action_family` que se envía al servidor, o `null` si el filtro no lo usa.
   String? get actionFamily => switch (this) {
+    AuditFilter.invites => 'invitations',
     AuditFilter.accounts => 'users',
     AuditFilter.signIns => 'auth',
     _ => null,

@@ -1732,6 +1732,7 @@ abstract final class AppStrings {
   static const String auditSub = 'Who did what, and when';
   static const String auditLead = 'Who did what, and when. Read-only.';
   static const String auditFilterAll = 'All';
+  static const String auditFilterInvites = 'Invites';
   static const String auditFilterAccounts = 'Accounts';
   static const String auditFilterSignIns = 'Sign-ins';
   static const String auditFilterLastSevenDays = 'Last 7 days';
@@ -1809,6 +1810,27 @@ abstract final class AppStrings {
     1 => '$actor signed out 1 session',
     _ => '$actor signed out $count sessions',
   };
+  // Invitaciones (M24a-3 C5). `listener` se muestra como «User», como en el
+  // marco 11; sin rol conocido no se inventa uno.
+  static String auditInviteNoun(Object? role) => switch (role) {
+    'listener' => 'a User invite',
+    'admin' => 'an Admin invite',
+    _ => 'an invite',
+  };
+  static String auditInviteCreated(String actor, Object? role) =>
+      '$actor created ${auditInviteNoun(role)}';
+  static String auditInviteRevoked(String actor, Object? role, Object? cause) =>
+      switch (cause) {
+        'issuer_lost_authority' =>
+          '$actor revoked ${auditInviteNoun(role)} when its creator lost access',
+        'failed_attempts' =>
+          // El sustantivo empieza siempre por «a»: se pone en mayúscula.
+          'A${auditInviteNoun(role).substring(1)} was revoked after too many '
+              'failed attempts',
+        _ => '$actor revoked ${auditInviteNoun(role)}',
+      };
+  static String auditInviteRedeemed(String actor) =>
+      '$actor accepted an invite';
   static String auditGeneric(String actor, String action) =>
       '$actor · $action';
   static String auditSubtitle(String when, String actor, String? target) =>
