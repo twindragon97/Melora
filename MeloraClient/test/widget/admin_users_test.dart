@@ -304,16 +304,14 @@ void main() {
 
       testWidgets('cargando no parece vacío ni fallo', (tester) async {
         final Completer<ResponseBody> pending = Completer<ResponseBody>();
-        bool isFirstRequest = true;
-        await _pump(tester, shell, (RequestOptions o) {
-          // Solo la primera petición queda en espera: entrar en la lista
-          // vuelve a pedirla y esa segunda respuesta ya es normal.
-          if (o.uri.path.endsWith('/admin/users') && isFirstRequest) {
-            isFirstRequest = false;
-            return pending.future;
-          }
-          return _okServer()(o);
-        }, settle: false);
+        await _pump(
+          tester,
+          shell,
+          (RequestOptions o) => o.uri.path.endsWith('/admin/users')
+              ? pending.future
+              : _okServer()(o),
+          settle: false,
+        );
         expect(find.text(AppStrings.adminUsersLoading), findsOneWidget);
         expect(find.text(AppStrings.adminUsersLoadFailed), findsNothing);
         expect(find.text(AppStrings.adminUsersRetry), findsNothing);
@@ -418,21 +416,25 @@ void main() {
     ) async {
       martaRole = 'listener';
       Completer<ResponseBody>? pending;
+      int userListRequests = 0;
       final _Handler inner = server();
       await _pump(
         tester,
         MeloraShell.mobile,
-        (RequestOptions o) =>
-            o.uri.path == '/api/v1/admin/users' && pending != null
-            ? pending.future
-            : inner(o),
+        (RequestOptions o) {
+          if (o.uri.path != '/api/v1/admin/users') return inner(o);
+          userListRequests++;
+          return pending != null ? pending.future : inner(o);
+        },
         home: home(),
       );
+      expect(userListRequests, 1);
       pending = Completer<ResponseBody>();
       await tester.tap(find.text('open-users'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 50));
 
+      expect(userListRequests, 2, reason: 'entrar debe volver a pedir la lista');
       expect(find.text('Marta'), findsOneWidget);
       expect(find.text(AppStrings.adminUsersLoading), findsNothing);
       pending.complete(_json(_usersBody()));
