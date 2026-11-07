@@ -31,10 +31,6 @@ import '../../ui/strings/app_strings.dart';
 import '../../ui/user_avatar.dart';
 import '../onboarding/onboarding_widgets.dart';
 
-/// El servidor rechaza más de 2 MiB (`413`); se comprueba antes para no subir
-/// bytes que se van a descartar.
-const int _maxAvatarBytes = 2 * 1024 * 1024;
-
 Future<void> showEditProfile(BuildContext context) {
   return showMeloraSheet<void>(
     context: context,
@@ -88,19 +84,22 @@ class _EditProfileFormState extends ConsumerState<EditProfileForm> {
     if (_saving) {
       return;
     }
-    final Uint8List? bytes;
+    Uint8List? bytes;
+    bool tooLarge = false;
     try {
       bytes = await ref.read(avatarPickerProvider).pick();
+    } on AvatarFileTooLarge {
+      tooLarge = true;
     } catch (_) {
       if (mounted) {
         setState(() => _banner = AppStrings.editProfileFailed);
       }
       return;
     }
-    if (!mounted || bytes == null) {
+    if (!mounted || (bytes == null && !tooLarge)) {
       return;
     }
-    if (bytes.length > _maxAvatarBytes) {
+    if (tooLarge || bytes!.length > kMaxAvatarBytes) {
       setState(() {
         _photoError = AppStrings.editProfilePhotoTooLarge;
         _banner = null;
@@ -145,6 +144,10 @@ class _EditProfileFormState extends ConsumerState<EditProfileForm> {
       sessionControllerProvider.notifier,
     );
     final ToastController toast = ref.read(toastControllerProvider.notifier);
+    final String? userId = ref.read(sessionControllerProvider).user?.id;
+    if (userId == null) {
+      return false;
+    }
     final AvatarResult result = staged != null
         ? await repository.uploadAvatar(baseUrl: baseUrl, bytes: staged)
         : await repository.removeAvatar(baseUrl: baseUrl);
@@ -152,11 +155,11 @@ class _EditProfileFormState extends ConsumerState<EditProfileForm> {
     String? banner;
     switch (result) {
       case AvatarUploaded(:final String version):
-        session.setAvatarVersion(version);
+        session.setAvatarVersion(version, userId: userId);
         _stagedPhoto = null;
         return true;
       case AvatarRemoved():
-        session.setAvatarVersion(null);
+        session.setAvatarVersion(null, userId: userId);
         _removeStaged = false;
         return true;
       case AvatarTooLarge():
@@ -236,7 +239,7 @@ class _EditProfileFormState extends ConsumerState<EditProfileForm> {
         _showNameFailure(result, photoSaved: photoChanged);
         return;
       }
-      session.setDisplayName(sent);
+      session.setDisplayName(sent, userId: user.id);
     }
     toast.show(AppStrings.editProfileDone);
     if (mounted) {

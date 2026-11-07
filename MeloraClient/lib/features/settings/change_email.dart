@@ -154,7 +154,8 @@ class _ChangeEmailFormState extends ConsumerState<ChangeEmailForm> {
       sessionControllerProvider.notifier,
     );
     final ToastController toast = ref.read(toastControllerProvider.notifier);
-    final ChangeEmailResult result = baseUrl == null
+    final String? userId = ref.read(sessionControllerProvider).user?.id;
+    final ChangeEmailResult result = baseUrl == null || userId == null
         ? const ChangeEmailFailure()
         : await ref
               .read(authRepositoryProvider)
@@ -163,8 +164,8 @@ class _ChangeEmailFormState extends ConsumerState<ChangeEmailForm> {
                 currentPassword: _password.text,
                 email: trimmed.isEmpty ? null : trimmed,
               );
-    if (result is ChangeEmailSuccess) {
-      session.setEmail(trimmed);
+    if (result is ChangeEmailSuccess && userId != null) {
+      session.setEmail(trimmed, userId: userId);
       toast.show(
         trimmed.isEmpty
             ? AppStrings.changeEmailRemoved

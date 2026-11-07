@@ -163,7 +163,9 @@ class ProfileRepository {
     }
   }
 
-  /// Los bytes de la foto propia, o `null` si no hay (`404`) o falló.
+  /// Los bytes de la foto propia, o `null` si no hay (`404`). Cualquier otro
+  /// fallo se propaga: devolver `null` aquí lo cachearía como «sin foto» y un
+  /// 503 pasajero dejaría la inicial hasta reiniciar.
   Future<Uint8List?> fetchAvatar({required String baseUrl}) async {
     try {
       final Response<List<int>> response = await _dio.get<List<int>>(
@@ -172,8 +174,11 @@ class ProfileRepository {
       );
       final List<int>? data = response.data;
       return data == null || data.isEmpty ? null : Uint8List.fromList(data);
-    } catch (_) {
-      return null;
+    } on DioException catch (exception) {
+      if (exception.response?.statusCode == 404) {
+        return null;
+      }
+      rethrow;
     }
   }
 

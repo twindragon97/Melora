@@ -41,11 +41,16 @@ class UserAvatar extends StatelessWidget {
     if (bytes == null) {
       return initial;
     }
+    // Sin esto la foto (hasta 2 MiB y miles de px) se decodifica entera para
+    // pintar un círculo de decenas de px.
+    final int pixels = (size * MediaQuery.devicePixelRatioOf(context)).round();
     return ClipOval(
       child: Image.memory(
         bytes,
         width: size,
         height: size,
+        cacheWidth: pixels,
+        cacheHeight: pixels,
         fit: BoxFit.cover,
         gaplessPlayback: true,
         excludeFromSemantics: true,
@@ -57,6 +62,13 @@ class UserAvatar extends StatelessWidget {
 
 /// Foto privada del usuario con sesión: `GET /me/avatar` con la autenticación
 /// de la sesión, una vez por versión (la versión es la clave de caché).
+///
+/// No es `autoDispose`: el héroe y la fila de ajustes se montan y desmontan al
+/// navegar y volverían a pedir la foto (parpadeo). En su lugar
+/// `SessionController._clearUserScopedState` lo invalida al cerrar sesión o
+/// cambiar de cuenta. Un fallo que no sea 404 queda como `AsyncError` y
+/// Riverpod lo reintenta solo con su retroceso por defecto; mientras tanto la
+/// interfaz muestra la inicial.
 final ownAvatarBytesProvider = FutureProvider.family<Uint8List?, String>((
   Ref ref,
   String version,

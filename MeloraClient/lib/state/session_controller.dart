@@ -35,6 +35,7 @@ import '../domain/user.dart';
 import '../mock/mock_users.dart' as mock_users;
 import 'listen_outbox.dart' show listenOutboxProvider;
 import '../ui/strings/app_strings.dart';
+import '../ui/user_avatar.dart' show ownAvatarBytesProvider;
 import 'artwork_providers.dart';
 import 'artwork_realtime_sync.dart';
 import 'artwork_store.dart';
@@ -1018,6 +1019,9 @@ class SessionController extends Notifier<SessionState>
       ..invalidate(desktopHistoryProvider)
       ..invalidate(playlistsControllerProvider)
       ..invalidate(playlistViewSortProvider)
+      // Los bytes de la foto de quien sale (clave: versión) no deben quedar en
+      // memoria ni servirse a quien entra con la misma versión.
+      ..invalidate(ownAvatarBytesProvider)
       // Likes, álbumes guardados y artistas seguidos (M10): cada uno ya se
       // vacía por su cuenta al cambiar de usuario, pero sólo si el cambio pasa
       // por «no autenticado». Aquí la invariante no depende de eso (§2.5).
@@ -1454,9 +1458,13 @@ class SessionController extends Notifier<SessionState>
   /// Tras `PATCH /me/profile` con `204`: el nombre nuevo se ve en el sitio. Un
   /// restablecimiento (`null`) vuelve al nombre de usuario, como hace el
   /// servidor.
-  void setDisplayName(String? displayName) {
+  ///
+  /// Los tres setters reciben el [userId] que el llamador capturó antes del
+  /// `await`: si la sesión ya es de otro usuario cuando llega la respuesta, se
+  /// ignora (si es el mismo, se aplica aunque la hoja se haya cerrado).
+  void setDisplayName(String? displayName, {required String userId}) {
     final User? user = state.user;
-    if (user == null) {
+    if (user == null || user.id != userId) {
       return;
     }
     state = state.copyWith(
@@ -1466,9 +1474,9 @@ class SessionController extends Notifier<SessionState>
 
   /// Tras `PUT`/`DELETE /me/avatar`: la versión que devolvió el servidor, o
   /// `null` si ya no hay foto.
-  void setAvatarVersion(String? version) {
+  void setAvatarVersion(String? version, {required String userId}) {
     final User? user = state.user;
-    if (user == null) {
+    if (user == null || user.id != userId) {
       return;
     }
     state = state.copyWith(
@@ -1482,9 +1490,9 @@ class SessionController extends Notifier<SessionState>
   /// Tras `PATCH /me/email` con `204`: la fila «Email» de Account muestra el
   /// valor nuevo en el sitio, sin volver a pedir `/me/bootstrap`. Vacío = sin
   /// correo.
-  void setEmail(String email) {
+  void setEmail(String email, {required String userId}) {
     final User? user = state.user;
-    if (user == null) {
+    if (user == null || user.id != userId) {
       return;
     }
     state = state.copyWith(user: user.copyWith(email: email));
