@@ -1531,6 +1531,7 @@ class SessionController extends Notifier<SessionState>
   /// se tomaba del usuario de demostración, y eso sí se pintaba: una cuenta
   /// recién creada veía en su perfil el año de alta de otra.
   Future<User?> _loadBootstrap(String baseUrl) async {
+    final int epoch = _sessionEpoch;
     final BootstrapResult result = await ref
         .read(authRepositoryProvider)
         .bootstrap(baseUrl: baseUrl);
@@ -1538,6 +1539,14 @@ class SessionController extends Notifier<SessionState>
       return null;
     }
     final BootstrapResponse body = result.response;
+    // Siembra la versión de [reloadPermissions] con la del bootstrap inicial
+    // (login y restauración): una primera relectura más vieja que ésta no debe
+    // aplicarse. Sólo si la sesión no cambió durante la espera: un bootstrap
+    // de una sesión superada no debe pisar la siembra de la sesión nueva.
+    if (epoch == _sessionEpoch) {
+      _appliedPermissionsEpoch = epoch;
+      _appliedPermissionsVersion = body.permissionsVersion;
+    }
     return mock_users.joel.copyWith(
       id: body.user.id,
       username: body.user.username,

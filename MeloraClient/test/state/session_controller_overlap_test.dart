@@ -107,6 +107,23 @@ void main() {
     expect(harness.state.permissions, isEmpty);
   });
 
+  test('el bootstrap del login siembra la versión: una relectura más vieja '
+      'no se aplica', () async {
+    harness.onRequest = (RequestOptions options) =>
+        options.uri.path.endsWith('/me/bootstrap')
+        ? _bootstrap('listener', <String>[], 5)
+        : null;
+    await signIn('ana');
+    harness.onRequest = (RequestOptions options) =>
+        options.uri.path.endsWith('/me/bootstrap')
+        ? _bootstrap('admin', <String>['users.read'], 4)
+        : null;
+    await harness.controller.reloadPermissions();
+
+    expect(harness.state.permissions, isEmpty);
+    expect(harness.state.user!.role, Role.listener);
+  });
+
   test('la versión aplicada no sobrevive a otra sesión', () async {
     await signIn('ana');
     harness.onRequest = (RequestOptions options) =>
@@ -115,6 +132,9 @@ void main() {
         : null;
     await harness.controller.reloadPermissions();
 
+    // El bootstrap de la sesión nueva es el del servidor por defecto
+    // (versión 1); con el de arriba aún puesto sembraría la versión 9.
+    harness.onRequest = null;
     await signIn('ana');
     harness.onRequest = (RequestOptions options) =>
         options.uri.path.endsWith('/me/bootstrap')
