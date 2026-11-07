@@ -145,6 +145,9 @@ class _FakeAuthenticator implements SessionAuthenticator {
     _accessToken = null;
     _refreshToken = null;
   }
+
+  @override
+  Future<void> onAccountDisabled() => onSessionEnded();
 }
 
 /// Junta interceptor, `Dio`, adaptador falso y autenticador falso: lo mismo

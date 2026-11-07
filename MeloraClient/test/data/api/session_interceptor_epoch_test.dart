@@ -39,6 +39,9 @@ class _Authenticator implements SessionAuthenticator {
     _access = null;
     _refresh = null;
   }
+
+  @override
+  Future<void> onAccountDisabled() => onSessionEnded();
 }
 
 class _Adapter implements HttpClientAdapter {

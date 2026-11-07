@@ -41,6 +41,9 @@ class _FakeAuthenticator implements SessionAuthenticator {
     ended++;
     accessToken = null;
   }
+
+  @override
+  Future<void> onAccountDisabled() => onSessionEnded();
 }
 
 ResponseBody _json(int status, Map<String, Object?> body) =>

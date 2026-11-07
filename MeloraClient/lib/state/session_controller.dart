@@ -340,6 +340,10 @@ class SessionController extends Notifier<SessionState>
   Future<void> onSessionEnded() =>
       endSession(_pendingEndMessage ?? AppStrings.loginSessionEnded);
 
+  @override
+  Future<void> onAccountDisabled() =>
+      endSession(AppStrings.loginAccountDisabled);
+
   /// Texto que usará el cierre que provoque la comprobación en curso de
   /// [verifyThenEnd]; `null` fuera de ella.
   String? _pendingEndMessage;

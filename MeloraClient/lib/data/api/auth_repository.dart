@@ -233,14 +233,15 @@ class DioAuthRepository implements AuthRepository {
   /// de §4.4) de todo lo demás (§7.2: `422`, `426`, `429`, `503`, sin
   /// respuesta). No hay más granularidad que traducir: el interceptor trata
   /// los tres códigos de `401` igual, así que esta capa no necesita
-  /// leer `code` en absoluto para el refresco.
+  /// leer `code` salvo para `auth.account_disabled`, que tiene texto propio.
   RefreshResult _translateRefresh(DioException exception) {
     final Response<dynamic>? response = exception.response;
     if (response == null) {
       return const RefreshUnavailable();
     }
     if (response.statusCode == 401) {
-      return const RefreshSessionEnded();
+      final Object? code = _asJsonMap(response.data)?['code'];
+      return RefreshSessionEnded(isAccountDisabled: code == accountDisabledCode);
     }
     return const RefreshUnavailable();
   }

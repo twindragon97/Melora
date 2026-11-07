@@ -8,6 +8,10 @@ library;
 
 import 'refresh_response.dart';
 
+/// Código de `401` cuando la cuenta está desactivada (M24a-2). Se distingue de
+/// `auth.session_revoked` solo por el texto que ve el usuario.
+const String accountDisabledCode = 'auth.account_disabled';
+
 sealed class RefreshResult {
   const RefreshResult();
 }
@@ -23,8 +27,14 @@ class RefreshSuccess extends RefreshResult {
 /// `auth.refresh_token_expired`, `auth.session_revoked`): el servidor no
 /// distingue estos tres casos por diseño (§4.4) y el cliente hace lo mismo
 /// con los tres, así que este resultado no los separa tampoco.
+///
+/// [isAccountDisabled] es la única distinción que sí se conserva: el servidor
+/// contesta `auth.account_disabled` cuando la cuenta está desactivada, y la
+/// pantalla de acceso lo dice con su propio texto en vez del genérico.
 class RefreshSessionEnded extends RefreshResult {
-  const RefreshSessionEnded();
+  const RefreshSessionEnded({this.isAccountDisabled = false});
+
+  final bool isAccountDisabled;
 }
 
 /// Cualquier otra cosa: sin respuesta (red, DNS, TLS, tiempo agotado),

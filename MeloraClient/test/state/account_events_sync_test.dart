@@ -209,6 +209,60 @@ void main() {
   );
 
   test(
+    'C3b: 401 auth.account_disabled en una petición: texto de cuenta desactivada, sin refresco',
+    () async {
+      await signIn();
+      final int refreshesBefore = harness.requestsTo('/auth/refresh').length;
+      harness.onRequest = (RequestOptions options) =>
+          options.uri.path.endsWith('/me/bootstrap')
+          ? _problem401('auth.account_disabled')
+          : null;
+
+      await harness.controller.reloadPermissions();
+      await _settle();
+
+      expect(harness.state.phase, ConnectionPhase.authRequired);
+      expect(harness.state.errorMessage, AppStrings.loginAccountDisabled);
+      expect(harness.requestsTo('/auth/refresh').length, refreshesBefore);
+    },
+  );
+
+  test(
+    'C3b: 401 auth.account_disabled en el refresh: texto de cuenta desactivada',
+    () async {
+      await signIn();
+      harness.onRequest = (RequestOptions options) =>
+          options.uri.path.endsWith('/auth/refresh')
+          ? _problem401('auth.account_disabled')
+          : null;
+
+      await harness.controller.refreshAccessToken();
+      await _settle();
+
+      expect(harness.requestsTo('/auth/refresh').length, 1);
+      expect(harness.state.phase, ConnectionPhase.authRequired);
+      expect(harness.state.errorMessage, AppStrings.loginAccountDisabled);
+    },
+  );
+
+  test(
+    'C3b: 401 auth.session_revoked en una petición sigue con el texto genérico',
+    () async {
+      await signIn();
+      harness.onRequest = (RequestOptions options) =>
+          options.uri.path.endsWith('/me/bootstrap')
+          ? _problem401('auth.session_revoked')
+          : null;
+
+      await harness.controller.reloadPermissions();
+      await _settle();
+
+      expect(harness.state.phase, ConnectionPhase.authRequired);
+      expect(harness.state.errorMessage, AppStrings.loginSessionEnded);
+    },
+  );
+
+  test(
     'session.revoked de la propia sesión lleva al login con su motivo',
     () async {
       await signIn();

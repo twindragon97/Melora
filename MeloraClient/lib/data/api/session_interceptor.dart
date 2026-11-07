@@ -46,8 +46,11 @@ abstract class SessionAuthenticator {
   /// iniciar sesión"; no le corresponde navegar (eso es la pantalla, M4
   /// paso 8).
   Future<void> onSessionEnded();
-}
 
+  /// Igual que [onSessionEnded], pero el servidor dijo `auth.account_disabled`:
+  /// el cierre vuelve al login con el texto de cuenta desactivada.
+  Future<void> onAccountDisabled();
+}
 /// Fragmento de ruta que identifica la llamada de refresco
 /// (`docs/specifications/m4-sessions.md` §7.2): frente a ella el
 /// interceptor se aparta por completo (R-C4), sin adjuntar cabecera ni
@@ -301,6 +304,14 @@ class SessionInterceptor extends Interceptor {
       handler.next(err);
       return;
     }
+    if (code == accountDisabledCode) {
+      // Definitivo como `session_revoked` (sin refresco), pero con su texto:
+      // gana a un mensaje pendiente de `verifyThenEnd` porque es lo más
+      // específico que el servidor puede decir.
+      await _authenticator.onAccountDisabled();
+      handler.next(err);
+      return;
+    }
     if (alreadyRetried || !_refreshableCodes.contains(code)) {
       // R-C3: como mucho un reintento por petición. Y un `401` que no habla
       // del access token -- `auth.session_revoked`, `auth.token_missing` --
@@ -404,8 +415,12 @@ class SessionInterceptor extends Interceptor {
     switch (result) {
       case RefreshSuccess(:final response):
         await _authenticator.onTokensRefreshed(response);
-      case RefreshSessionEnded():
-        await _authenticator.onSessionEnded();
+      case RefreshSessionEnded(:final isAccountDisabled):
+        if (isAccountDisabled) {
+          await _authenticator.onAccountDisabled();
+        } else {
+          await _authenticator.onSessionEnded();
+        }
       case RefreshUnavailable():
         break;
     }

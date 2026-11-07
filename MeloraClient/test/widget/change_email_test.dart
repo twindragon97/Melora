@@ -201,6 +201,9 @@ class _RecordingAuthenticator implements SessionAuthenticator {
 
   @override
   Future<void> onSessionEnded() async => sessionEndedCalls++;
+
+  @override
+  Future<void> onAccountDisabled() async => sessionEndedCalls++;
 }
 
 /// Un `Dio` con el `SessionInterceptor` real: la `_Session` falsa de arriba no
