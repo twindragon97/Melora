@@ -206,3 +206,18 @@ def test_validate_password_policy_no_aplica_reglas_de_composicion() -> None:
     obligatorios, esta contraseña (todo minúsculas, sin dígitos) debe
     aceptarse."""
     validate_password_policy("solo-letras-minusculas-y-guiones")  # no debe levantar
+
+
+async def test_verify_trata_un_sustituto_suelto_como_no_coincide_sin_registrar_la_contraseña(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    # `argon2` lanza `UnicodeEncodeError` al codificar `"\ud800"`; no es un fallo del servidor.
+    hasher = Argon2PasswordHasher(_settings(memory_kib=19456, time_cost=2))
+    phc_hash = await hasher.hash("correcta-y-suficientemente-larga")
+    assert await hasher.verify("clave-\ud800-larga-9", phc_hash) is False
+    assert "ud800" not in caplog.text and "\ud800" not in caplog.text
+
+
+def test_validate_password_policy_rechaza_un_sustituto_suelto() -> None:
+    with pytest.raises(WeakPasswordError):
+        validate_password_policy("clave-\ud800-suficientemente-larga")

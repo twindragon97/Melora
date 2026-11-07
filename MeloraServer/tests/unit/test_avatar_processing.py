@@ -218,6 +218,85 @@ def test_un_jpeg_progresivo_de_menos_de_8_megapixeles_se_acepta() -> None:
     assert (result.width, result.height) == (AVATAR_SIDE, AVATAR_SIDE)
 
 
+def _jpeg_segment(marker: int, payload: bytes) -> bytes:
+    return b"\xff" + bytes([marker]) + struct.pack(">H", len(payload) + 2) + payload
+
+
+def _baseline_jpeg(width: int, height: int, *, scan_components: int, frame_components: int = 3) -> bytes:
+    """JPEG baseline minimo, escrito a mano porque Pillow no sabe escribir uno no entrelazado.
+
+    Tablas Huffman de un solo simbolo: cada bloque es el codigo "00" (DC categoria 0 + EOB), asi que un
+    scan de 20 MP pesa ~78 KB. `scan_components` < `frame_components` da scans no entrelazados (`Ns < Nf`).
+    """
+    blocks = ((width + 7) // 8) * ((height + 7) // 8)
+    scan_data = b"\x00" * (blocks * 2 // 8) + (b"\x3f" if (blocks * 2) % 8 else b"")
+    frame = struct.pack(">BHHB", 8, height, width, frame_components) + b"".join(
+        bytes([component, 0x11, 0]) for component in range(1, frame_components + 1)
+    )
+    content = b"\xff\xd8" + _jpeg_segment(0xDB, b"\x00" + bytes([1] * 64)) + _jpeg_segment(0xC0, frame)
+    content += _jpeg_segment(0xC4, b"\x00" + bytes([1] + [0] * 15) + b"\x00")
+    content += _jpeg_segment(0xC4, b"\x10" + bytes([1] + [0] * 15) + b"\x00")
+    scans = [list(range(1, frame_components + 1))] if scan_components == frame_components else [
+        [component] for component in range(1, frame_components + 1)
+    ]
+    for components in scans:
+        header = bytes([len(components)]) + b"".join(bytes([component, 0x00]) for component in components)
+        content += _jpeg_segment(0xDA, header + bytes([0, 63, 0]))
+        content += scan_data * len(components)
+    return content + b"\xff\xd9"
+
+
+def test_un_jpeg_baseline_no_entrelazado_de_mas_de_8_megapixeles_se_rechaza_antes_de_load(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Auditoria S3 (fix D): con `Ns < Nf` libjpeg tambien guarda los coeficientes a resolucion completa
+    # (medido: +120 MiB a 20 MP). Pillow se detiene en el primer SOS y no lo expone.
+    source = _baseline_jpeg(5000, 4000, scan_components=1)  # 20 MP, pesa ~235 KB
+    calls = _spy_on_load(monkeypatch)
+    assert _rejection(source) is AvatarRejection.TOO_MANY_PIXELS
+    assert calls == []
+
+
+def test_un_jpeg_baseline_no_entrelazado_de_menos_de_8_megapixeles_se_acepta() -> None:
+    result = process_avatar_sync(_baseline_jpeg(2800, 2800, scan_components=1))
+    assert (result.width, result.height) == (AVATAR_SIDE, AVATAR_SIDE)
+
+
+def test_el_mismo_jpeg_entrelazado_de_20_megapixeles_se_acepta() -> None:
+    result = process_avatar_sync(_baseline_jpeg(5000, 4000, scan_components=3))
+    assert (result.width, result.height) == (AVATAR_SIDE, AVATAR_SIDE)
+
+
+@pytest.mark.parametrize(
+    "mutate",
+    [
+        lambda c: c[:2] + b"\xff\xdb\x00\x01",  # longitud menor que 2
+        lambda c: c[:2] + b"\xff\xdb\xff\xff" + b"\x00" * 8,  # longitud mayor que el buffer
+        lambda c: c[:2] + b"\xff\xd9",  # EOI antes de SOS
+        lambda c: c[:2] + b"\x00\x00\x00",  # no es un marcador
+        lambda c: c[:2] + b"\xff",  # truncado
+        lambda c: c[:2] + b"\xff\xda\x00\x03\x01",  # SOS sin SOF
+        lambda c: c[:2] + b"\xff\xfe\x00\x02" * 300,  # mas marcadores que el tope
+    ],
+)
+def test_un_flujo_de_marcadores_jpeg_malformado_es_no_soportado(mutate) -> None:  # type: ignore[no-untyped-def]
+    from melora.media.image_decode import _jpeg_has_multiple_scans
+
+    source = mutate(_baseline_jpeg(64, 64, scan_components=3))
+    with pytest.raises(AvatarRejected) as caught:
+        _jpeg_has_multiple_scans(source)
+    assert caught.value.rejection is AvatarRejection.UNSUPPORTED
+
+
+def test_el_analisis_de_marcadores_distingue_entrelazado_de_no_entrelazado() -> None:
+    from melora.media.image_decode import _jpeg_has_multiple_scans
+
+    assert _jpeg_has_multiple_scans(_baseline_jpeg(64, 64, scan_components=1)) is True
+    assert _jpeg_has_multiple_scans(_baseline_jpeg(64, 64, scan_components=3)) is False
+    progressive = _encode(Image.new("RGB", (64, 64), (1, 2, 3)), "JPEG", progressive=True)
+    assert _jpeg_has_multiple_scans(progressive) is True
+
+
 def _two_tone_rgba(width: int, height: int) -> Image.Image:
     # Visto el cuadrado central (lado = height): mitad izquierda roja opaca, mitad derecha azul con alfa 100.
     image = Image.new("RGBA", (width, height), (0, 0, 0, 0))
@@ -371,6 +450,21 @@ def test_png_opaco_sale_jpeg() -> None:
     result = process_avatar_sync(_encode(Image.new("RGB", (64, 64), (1, 2, 3)), "PNG"))
     assert result.content_type == "image/jpeg"
     assert _opened(result.content).format == "JPEG"
+
+
+@pytest.mark.parametrize("side", [600, 1100])
+def test_png_rgb_con_color_clave_sigue_siendo_png_con_alfa_tambien_por_franjas(side: int) -> None:
+    # Fix D: el reductor por franjas (lado >= 1024) construia el lienzo con `Image.new`, sin `info`, y perdia
+    # la clave tRNS: salia JPEG. A 600 px no pasa por el reductor y ya funcionaba.
+    key = (0, 255, 0)
+    image = Image.new("RGB", (side, side), (200, 30, 30))
+    image.paste(key, (0, 0, side // 2, side))  # mitad izquierda = color clave
+    result = process_avatar_sync(_encode(image, "PNG", transparency=key))
+    assert result.content_type == "image/png"
+    output = _opened(result.content)
+    assert output.mode == "RGBA"
+    assert output.getpixel((10, 256))[3] == 0
+    assert output.getpixel((500, 256))[3] == 255
 
 
 def test_png_de_paleta_con_transparencia_sigue_siendo_png() -> None:

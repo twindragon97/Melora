@@ -277,6 +277,21 @@ async def test_lone_surrogate_in_the_email_json_is_400_not_500(
     assert harness.engine.calls == []
 
 
+async def test_lone_surrogate_in_current_password_is_422_and_never_reaches_the_hasher(
+    harness: _Harness,
+) -> None:
+    # Medido: pydantic rechaza el sustituto suelto en un `str` con restricciones, asi que no llega a Argon2.
+    # El JSON va ya escapado porque httpx no lo codifica.
+    raw =('{"current_password": "old-\\ud800-password", "email": "' + _NEW_EMAIL + '"}').encode("ascii")
+    async with harness.client() as http:
+        response = await http.patch(
+            ME_EMAIL_PATH, content=raw, headers={"content-type": "application/json"}
+        )
+    assert response.status_code == 422
+    assert harness.hasher.verify_calls == []
+    assert harness.engine.calls == []
+
+
 @pytest.mark.parametrize("bad", ["a​@b.co", "a‮@b.co", "a\x00@b.co"])
 async def test_email_with_surrogate_or_invisible_characters_is_400_not_500(
     harness: _Harness, bad: str

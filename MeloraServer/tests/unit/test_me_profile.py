@@ -191,6 +191,16 @@ async def test_surrogates_private_use_and_stray_joiners_are_400_not_500(
     assert harness.engine.calls == []
 
 
+@pytest.mark.parametrize("bad", ["^‍\U0001F600", "`‍\U0001F600", "Ana‍"])
+async def test_zwj_after_a_non_emoji_modifier_symbol_is_400(harness: _Harness, bad: str) -> None:
+    # `^` es Sk como los tonos de piel, pero no compone emoji: solo U+1F3FB..U+1F3FF valen.
+    async with harness.client() as http:
+        response = await http.patch(ME_PROFILE_PATH, json={"display_name": bad})
+    assert response.status_code == 400
+    assert response.json()["code"] == "users.display_name_invalid"
+    assert harness.engine.calls == []
+
+
 @pytest.mark.parametrize("escaped", [r"\ud800", r"ab\udc00"])
 async def test_lone_surrogate_in_the_json_body_is_400_not_500(harness: _Harness, escaped: str) -> None:
     # Un cliente httpx no puede codificar un sustituto suelto: se manda el JSON ya escapado, como un cliente hostil.

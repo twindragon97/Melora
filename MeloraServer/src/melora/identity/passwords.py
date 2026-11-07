@@ -203,6 +203,11 @@ class Argon2PasswordHasher:
                 return await asyncio.to_thread(self._hasher.verify, phc_hash, password)
             except argon2_exceptions.VerifyMismatchError:
                 return False
+            except UnicodeEncodeError:
+                # Un sustituto suelto (`"\ud800"` en el JSON) no se codifica en UTF-8: ninguna contraseña
+                # guardada puede coincidir, porque `hash` rechaza lo mismo por politica. Sin registro: el
+                # mensaje de la excepcion citaria la contraseña.
+                return False
             except (
                 argon2_exceptions.VerificationError,
                 argon2_exceptions.InvalidHashError,
@@ -268,6 +273,11 @@ def validate_password_policy(password: str, *, instance_name: str | None = None)
       contraseñas como `Melora2026!`. Por eso esto es **subcadena, nada
       más**: ninguna regla de composición se añade aquí.
     """
+    try:
+        password.encode("utf-8")
+    except UnicodeEncodeError:
+        # Un sustituto suelto no se codifica: `argon2.hash` lanzaria y la peticion acabaria en 500.
+        raise WeakPasswordError("La contraseña contiene caracteres no válidos.") from None
     if len(password) < MIN_PASSWORD_LENGTH:
         raise WeakPasswordError(
             f"La contraseña debe tener al menos {MIN_PASSWORD_LENGTH} caracteres."

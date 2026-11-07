@@ -38,6 +38,9 @@ _FORBIDDEN_EMAIL_CATEGORIES = frozenset({"Cc", "Cf", "Cs", "Co", "Cn"})
 # antes de un símbolo. Así no vale como carácter invisible suelto (`"Ana‍"`).
 _ZERO_WIDTH_JOINER = "‍"
 _VARIATION_SELECTORS = frozenset({"︎", "️"})
+# Modificadores de tono de piel (Sk): el unico Sk que compone emoji; `^` o `` ` `` tambien son Sk y no valen.
+_SKIN_TONE_FIRST = "\U0001F3FB"
+_SKIN_TONE_LAST = "\U0001F3FF"
 
 _USERNAME_PATTERN = re.compile(r"[A-Za-z0-9._-]{1,64}")
 
@@ -94,7 +97,9 @@ def _is_joiner_inside_emoji_sequence(text: str, joiner_index: int) -> bool:
         return False
     previous = text[joiner_index - 1]
     follows_symbol = (
-        unicodedata.category(previous) in {"So", "Sk"} or previous in _VARIATION_SELECTORS
+        unicodedata.category(previous) == "So"
+        or previous in _VARIATION_SELECTORS
+        or _SKIN_TONE_FIRST <= previous <= _SKIN_TONE_LAST
     )
     return follows_symbol and unicodedata.category(text[joiner_index + 1]) == "So"
 

@@ -59,6 +59,9 @@ _TRANSPOSE_BY_ORIENTATION: Final = {
     7: Image.Transpose.TRANSVERSE,
     8: Image.Transpose.ROTATE_90,
 }
+_JPEG_MAX_MARKERS: Final = 256
+_JPEG_BASELINE_SOF_MARKERS: Final = frozenset({0xC0, 0xC1})
+_JPEG_SOF_MARKERS: Final = frozenset({0xC0, 0xC1, 0xC2, 0xC3, 0xC5, 0xC6, 0xC7, 0xC9, 0xCA, 0xCB, 0xCD, 0xCE, 0xCF})
 _PNG_SIGNATURE: Final = b"\x89PNG\r\n\x1a\n"
 _JPEG_SIGNATURE: Final = b"\xff\xd8\xff"
 
@@ -245,9 +248,12 @@ def process_avatar_sync(content: bytes) -> ProcessedAvatar:
             ):
                 raise AvatarRejected(AvatarRejection.TOO_MANY_PIXELS)
             if isinstance(image, JpegImagePlugin.JpegImageFile):
-                if (image.info.get("progressive") or image.info.get("progression")) and (
-                    width * height > AVATAR_MAX_PIXELS_JPEG_PROGRESSIVE
-                ):
+                keeps_all_coefficients = (
+                    image.info.get("progressive")
+                    or image.info.get("progression")
+                    or _jpeg_has_multiple_scans(content)
+                )
+                if keeps_all_coefficients and width * height > AVATAR_MAX_PIXELS_JPEG_PROGRESSIVE:
                     raise AvatarRejected(AvatarRejection.TOO_MANY_PIXELS)
                 # El decodificador baja la escala al leer (1/2, 1/4, 1/8) sin quedar por debajo de
                 # `AVATAR_SIDE` en ningun lado; con la proporcion acotada, una foto grande no se materializa entera.
@@ -261,6 +267,48 @@ def process_avatar_sync(content: bytes) -> ProcessedAvatar:
         raise AvatarRejected(AvatarRejection.TOO_MANY_PIXELS) from error
     except (OSError, SyntaxError, ValueError, EOFError, TypeError, struct.error, IndexError, KeyError) as error:
         raise AvatarRejected(AvatarRejection.UNSUPPORTED) from error
+
+
+def _jpeg_has_multiple_scans(content: bytes) -> bool:
+    """`True` si libjpeg guardara los coeficientes de toda la imagen a resolucion completa (ignora `draft`).
+
+    Pasa con un SOF no baseline (progresivo) y tambien con un baseline cuyo primer scan lleva menos
+    componentes que el SOF (`Ns < Nf`, no entrelazado): Pillow para en el primer SOS y no expone `Ns`, asi que
+    se leen aqui los marcadores. El bucle esta acotado y cada longitud se comprueba contra el buffer; lo mal
+    formado es `UNSUPPORTED`.
+    """
+    total = len(content)
+    position = 2  # tras SOI (la firma ya se comprobo)
+    component_count: int | None = None
+    is_progressive = False
+    for _ in range(_JPEG_MAX_MARKERS):
+        while position < total and content[position] == 0xFF and position + 1 < total and content[position + 1] == 0xFF:
+            position += 1  # relleno 0xFF antes de un marcador
+        if position + 2 > total or content[position] != 0xFF:
+            raise AvatarRejected(AvatarRejection.UNSUPPORTED)
+        marker = content[position + 1]
+        position += 2
+        if marker == 0xD9 or marker == 0x00:  # EOI antes de SOS, o 0xFF00 fuera de datos de scan
+            raise AvatarRejected(AvatarRejection.UNSUPPORTED)
+        if marker == 0x01 or 0xD0 <= marker <= 0xD8:  # TEM, RSTn, SOI: sin longitud
+            continue
+        if position + 2 > total:
+            raise AvatarRejected(AvatarRejection.UNSUPPORTED)
+        (length,) = struct.unpack_from(">H", content, position)
+        if length < 2 or position + length > total:
+            raise AvatarRejected(AvatarRejection.UNSUPPORTED)
+        body = content[position + 2 : position + length]
+        position += length
+        if marker in _JPEG_SOF_MARKERS:
+            if component_count is not None or len(body) < 6:
+                raise AvatarRejected(AvatarRejection.UNSUPPORTED)
+            component_count = body[5]
+            is_progressive = marker not in _JPEG_BASELINE_SOF_MARKERS
+        elif marker == 0xDA:  # SOS: el primero decide
+            if component_count is None or not body:
+                raise AvatarRejected(AvatarRejection.UNSUPPORTED)
+            return is_progressive or body[0] < component_count
+    raise AvatarRejected(AvatarRejection.UNSUPPORTED)
 
 
 def _square_avatar(image: Image.Image, orientation: object) -> Image.Image:
@@ -290,11 +338,17 @@ def _reduce_square(image: Image.Image, left: int, top: int, side: int, factor: i
     se reduce por franjas de altura multiplo de `factor`: la copia premultiplicada es de una franja.
     """
     reduced_side = -(-side // factor)
-    output = Image.new(image.mode, (reduced_side, reduced_side))
+    # Un PNG RGB/L con color clave (tRNS) lleva la transparencia en `info`, que el lienzo nuevo no hereda:
+    # cada franja se pasa a RGBA (la conversion aplica la clave) y el lienzo es RGBA; la memoria sigue
+    # acotada a una franja.
+    has_color_key = image.mode in ("RGB", "L") and "transparency" in image.info
+    output = Image.new("RGBA" if has_color_key else image.mode, (reduced_side, reduced_side))
     strip_height = factor * max(1, _REDUCE_STRIP_PIXELS // (side * factor))
     for offset in range(0, side, strip_height):
         strip_end = min(offset + strip_height, side)
         strip = image.crop((left, top + offset, left + side, top + strip_end))
+        if has_color_key:
+            strip = strip.convert("RGBA")
         output.paste(strip.reduce(factor), (0, offset // factor))
     return output
 

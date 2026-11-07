@@ -190,6 +190,33 @@ async def test_policy_violation_is_400_and_never_runs_argon2(harness: _Harness) 
     assert harness.engine.calls == []
 
 
+async def test_lone_surrogate_in_current_password_is_422_and_never_reaches_the_hasher(
+    harness: _Harness,
+) -> None:
+    # Medido: pydantic rechaza el sustituto suelto en un `str` con restricciones. JSON ya escapado: httpx no
+    # codifica sustitutos.
+    raw =('{"current_password": "old-\\ud800-password", "new_password": "' + _GOOD_NEW + '"}').encode("ascii")
+    async with harness.client() as http:
+        response = await http.post(
+            ME_PASSWORD_PATH, content=raw, headers={"content-type": "application/json"}
+        )
+    assert response.status_code == 422
+    assert harness.hasher.verify_calls == []
+    assert harness.engine.calls == []
+
+
+async def test_lone_surrogate_in_new_password_is_400_policy_not_500(harness: _Harness) -> None:
+    raw = ('{"current_password": "old-password", "new_password": "valid-prefix-\\ud800-suffix"}').encode("ascii")
+    async with harness.client() as http:
+        response = await http.post(
+            ME_PASSWORD_PATH, content=raw, headers={"content-type": "application/json"}
+        )
+    assert response.status_code == 400
+    assert response.json()["code"] == "auth.password_policy"
+    assert harness.hasher.hash_calls == []
+    assert harness.engine.calls == []
+
+
 async def test_success_revokes_other_sessions_but_not_the_current_one(harness: _Harness) -> None:
     async with harness.client() as http:
         response = await http.post(ME_PASSWORD_PATH, json=_body())
