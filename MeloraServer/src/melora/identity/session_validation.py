@@ -19,16 +19,17 @@ comprobación, en el orden fijado por la especificación:
 4. `session.revoked_at IS NOT NULL` -> `SESSION_REVOKED`.
 5. `now() >= session.expires_at` (sesión entera caducada, no solo el access
    token) -> `SESSION_REVOKED`.
-6. `app_user.status != 'active'` -> `SESSION_REVOKED`. **Esta es la deuda 1**
+6. `app_user.status != 'active'` -> `ACCOUNT_DISABLED` (M24a-2: antes
+   `SESSION_REVOKED`; se comprueba antes que 4 y 5). **Esta es la deuda 1**
    de M3: sin ella, desactivar una cuenta no desconecta su sesión hasta que
    el access token caduque solo, que es el hallazgo que la auditoría de
    seguridad de M3 verificó.
 
-Los tres motivos de "sesión terminada" (revocación, caducidad de la sesión y
-cuenta no activa) comparten el mismo `code`, `SESSION_REVOKED`: son tres
-formas de "esto se acabó", el cliente hace lo mismo con las tres (ir al
-login sin refrescar) y distinguirlas le diría a quien robó un token si la
-cuenta sigue existiendo.
+Revocación y caducidad de la sesión comparten `SESSION_REVOKED`: el cliente
+hace lo mismo con las dos y distinguirlas no le sirve. La cuenta desactivada
+tiene su propio `code` para que la app pueda decir "tu cuenta fue
+desactivada"; solo se revela a quien presenta un token que casa con una
+sesión real (un token desconocido sigue siendo `TOKEN_INVALID`).
 """
 
 from __future__ import annotations
@@ -52,6 +53,7 @@ TOKEN_MISSING = "auth.token_missing"
 TOKEN_INVALID = "auth.token_invalid"
 TOKEN_EXPIRED = "auth.token_expired"
 SESSION_REVOKED = "auth.session_revoked"
+ACCOUNT_DISABLED = "auth.account_disabled"
 
 _SELECT_SESSION_BY_ACCESS_TOKEN_SQL = text(
     "SELECT s.id AS session_id, s.user_id, s.access_token_expires_at, "
@@ -149,13 +151,18 @@ class SessionValidator:
         now = self._now()
         if now >= row["access_token_expires_at"]:
             return SessionRejected(TOKEN_EXPIRED)
+        if row["status"] != "active":
+            # Deuda 1 (M3 -> M4 §3.2): comprobar el estado de la cuenta, no
+            # solo la caducidad y la revocación de la sesión. Va antes que la
+            # revocación porque desactivar una cuenta también revoca sus
+            # sesiones y el mensaje útil es el de la cuenta. El token ya casó
+            # con una fila de `session`: quien llega aquí lo tenía, así que no
+            # se revela nada a quien presente un token falso (ese sale por
+            # `TOKEN_INVALID` arriba).
+            return SessionRejected(ACCOUNT_DISABLED)
         if row["revoked_at"] is not None:
             return SessionRejected(SESSION_REVOKED)
         if now >= row["expires_at"]:
-            return SessionRejected(SESSION_REVOKED)
-        if row["status"] != "active":
-            # Deuda 1 (M3 -> M4 §3.2): comprobar el estado de la cuenta, no
-            # solo la caducidad y la revocación de la sesión.
             return SessionRejected(SESSION_REVOKED)
 
         return AuthenticatedSession(

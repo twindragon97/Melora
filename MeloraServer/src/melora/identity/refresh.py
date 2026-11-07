@@ -51,11 +51,13 @@ con el último par que reciba, que ya es su comportamiento normal.
 
 ## Por qué la respuesta de reutilización es idéntica a la de sesión revocada
 
-`auth.session_revoked` cubre familia revocada, sesión caducada, reutilización
-detectada y cuenta no activa (§4.4, última fila de la tabla; §7.2). Un
-`code` propio para la reutilización le diría a quien la provocó que ha
-saltado el detector; el cliente legítimo hace lo mismo con las dos
-(re-autenticar), así que distinguirlas no le sirve de nada.
+`auth.session_revoked` cubre familia revocada, sesión caducada y reutilización
+detectada (§4.4, última fila de la tabla; §7.2). Un `code` propio para la
+reutilización le diría a quien la provocó que ha saltado el detector; el
+cliente legítimo hace lo mismo con las dos (re-autenticar), así que
+distinguirlas no le sirve de nada. La cuenta no activa tiene
+`auth.account_disabled` (M24a-2), y solo se devuelve si el refresh token
+existe y pertenece a esa sesión.
 """
 
 from __future__ import annotations
@@ -85,7 +87,7 @@ from melora.audit.entry import (
 from melora.audit.store import best_effort_audit, record
 from melora.identity.login import generate_access_token, hash_access_token
 from melora.identity.permissions import Role
-from melora.identity.session_validation import SESSION_REVOKED
+from melora.identity.session_validation import ACCOUNT_DISABLED, SESSION_REVOKED
 from melora.identity.tokens import (
     build_refresh_token,
     generate_refresh_secret,
@@ -106,6 +108,7 @@ __all__ = [
     "REFRESH_TOKEN_INVALID",
     "REFRESH_TOKEN_EXPIRED",
     "SESSION_REVOKED",
+    "ACCOUNT_DISABLED",
     "IssuedRefresh",
     "RefreshSuccess",
     "RefreshRejected",
@@ -240,6 +243,17 @@ def _is_session_alive(session_row: RowMapping | None, now: datetime) -> bool:
     )
 
 
+def _rejection_for_dead_session(session_row: RowMapping | None) -> RefreshRejected:
+    """`account_disabled` gana a `session_revoked` (desactivar revoca también las
+    sesiones y el mensaje útil es el de la cuenta). Solo se llama con un refresh
+    token que existe en la base y pertenece a esa sesión: un token desconocido
+    sale antes como `REFRESH_TOKEN_INVALID`, sin revelar nada de la cuenta.
+    """
+    if session_row is not None and session_row["account_status"] != "active":
+        return RefreshRejected(ACCOUNT_DISABLED)
+    return RefreshRejected(SESSION_REVOKED)
+
+
 class RefreshService:
     """Orquesta un intento de refresh: rotación, gracia y reutilización (§4).
 
@@ -323,7 +337,7 @@ class RefreshService:
             # §4.2 paso 2: "un refresh no puede resucitar la sesión de una
             # cuenta desactivada". Se deshace el `rotated` tentativo -- nada
             # que confirmar, la familia ya está muerta por otra vía.
-            raise _RotationAborted(RefreshRejected(SESSION_REVOKED))
+            raise _RotationAborted(_rejection_for_dead_session(session_row))
 
         new_id, issued = await self._issue_new_pair(
             connection,
@@ -360,7 +374,7 @@ class RefreshService:
             # otra vía (revocación previa, caducidad, cuenta desactivada).
             # "Nada que revocar": no se repite la escritura ni se registra
             # otro evento de seguridad por una presentación tardía.
-            return RefreshRejected(SESSION_REVOKED)
+            return _rejection_for_dead_session(session_row)
 
         if (
             row["status"] == "rotated"
