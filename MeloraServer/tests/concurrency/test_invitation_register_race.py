@@ -233,8 +233,10 @@ def test_burst_with_taken_username_is_bounded_to_three_hashes(concurrency_settin
     assert hasher.calls <= 3, hasher.calls
     assert hasher.calls >= 1
     assert all(isinstance(r, (InvitationInvalid, UsernameTaken)) for r in results), results
-    # Cada hash acaba en un nombre ocupado: no hay otra salida para quien llegó a Argon2.
-    assert sum(isinstance(r, UsernameTaken) for r in results) == hasher.calls
+    # R5: un "reserva sin fila" con el contador en el tope revoca ya la invitación (B1), aunque haya reservas
+    # en vuelo; a esas, la revalidación bajo bloqueo les da InvitationInvalid en vez de UsernameTaken. Por eso
+    # ya no todo hash acaba en un nombre ocupado: sólo los que llegaron al bloqueo antes de la revocación.
+    assert sum(isinstance(r, UsernameTaken) for r in results) <= hasher.calls
     row = _invitation(concurrency_settings, invitation_id)
     assert row["uses"] == 0
     assert row["revoked_at"] is not None

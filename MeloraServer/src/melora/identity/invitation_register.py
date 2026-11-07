@@ -84,9 +84,12 @@ _RESERVE_ATTEMPT_SQL = text(
     "AND uses < max_uses AND expires_at > now() "
     "RETURNING failed_attempts, offered_role"
 )
+# R5: la autorrevocación relee el contador real (las reservas de otras peticiones cuentan) y no toca una
+# invitación ya canjeada; sólo con fila devuelta se audita. La hora es la de la base.
 _AUTO_REVOKE_SQL = text(
-    "UPDATE invitation SET revoked_at = :now WHERE id = :invitation_id AND revoked_at IS NULL "
-    "RETURNING id"
+    "UPDATE invitation SET revoked_at = now() WHERE id = :invitation_id AND revoked_at IS NULL "
+    "AND uses < max_uses AND failed_attempts >= :max_failed_attempts "
+    "RETURNING offered_role"
 )
 _REDEEM_SQL = text(
     "UPDATE invitation SET uses = uses + 1, failed_attempts = failed_attempts - 1, "
@@ -216,12 +219,14 @@ class InvitationRegisterService:
             try:
                 validate_password_policy(password, instance_name=self._instance_name)
             except WeakPasswordError as exc:
-                await self._count_failure(invitation["id"], now)
+                await self._count_failure(invitation["id"])
                 return PasswordPolicyRejected(reason=str(exc))
 
-            reserved = await self._reserve_attempt(invitation["id"])
-            if reserved is None:
-                # Otra petición en paralelo agotó el tope o consumió el código: ya no es canjeable.
+            if not await self._reserve_attempt(invitation["id"]):
+                # Otra petición en paralelo agotó el tope o consumió el código: ya no es canjeable. Reservas
+                # no devueltas (petición cortada, error de Argon2 o de base) pueden haber dejado el contador
+                # en el tope sin pasar por la autorrevocación: se completa aquí para que el estado sea coherente.
+                await self._revoke_if_exhausted(invitation["id"])
                 return self._reject_unredeemable(client_key)
 
             password_hash = await self._hasher.hash(password)
@@ -232,19 +237,20 @@ class InvitationRegisterService:
                 password_hash=password_hash,
             )
             if isinstance(result, UsernameTaken):
-                # El fallo ya está contado por la reserva; sólo falta revocar si alcanzó el tope. Después
-                # del rollback de `_redeem`: una transacción nueva, no la que se deshizo.
-                await self._revoke_if_exhausted(
-                    invitation["id"], reserved["failed_attempts"], Role(reserved["offered_role"]), now
-                )
+                # El fallo ya está contado por la reserva; sólo falta revocar si el contador real alcanzó el
+                # tope. Después del rollback de `_redeem`: una transacción nueva, no la que se deshizo.
+                await self._revoke_if_exhausted(invitation["id"])
+            elif isinstance(result, InvitationInvalid):
+                # I2: la revalidación bajo bloqueo falló; cuenta como "reserva sin fila" para el cupo de la IP.
+                return self._reject_unredeemable(client_key)
             return result
         except (OSError, SQLAlchemyError) as exc:
             raise DatabaseUnavailableError(
                 "No se pudo completar el registro: la base de datos no respondió."
             ) from exc
 
-    async def _reserve_attempt(self, invitation_id: UUID) -> dict | None:
-        """Reserva un intento de forma atómica; `None` si ya no queda ninguno. Un fallo de la base se propaga."""
+    async def _reserve_attempt(self, invitation_id: UUID) -> bool:
+        """Reserva un intento de forma atómica; `False` si ya no queda ninguno. Un fallo de la base se propaga."""
         async with self._engine.connect() as connection:
             async with connection.begin():
                 row = (
@@ -260,31 +266,35 @@ class InvitationRegisterService:
                     .mappings()
                     .first()
                 )
-        return None if row is None else dict(row)
+        return row is not None
 
-    async def _revoke_if_exhausted(
-        self, invitation_id: UUID, failed_attempts: int, offered_role: Role, now: datetime
-    ) -> None:
-        """Como `_count_failure` pero sin sumar: el intento ya se contó al reservarlo. Mismo criterio de error."""
-        if failed_attempts < self._max_failed_attempts:
-            return
+    async def _revoke_if_exhausted(self, invitation_id: UUID) -> None:
+        """Como `_count_failure` pero sin sumar: el intento ya se contó al reservarlo. Mismo criterio de error.
+
+        No decide con el valor reservado (incluye reservas en curso de otras peticiones): la sentencia relee
+        el contador real y sólo revoca una invitación sin canjear.
+        """
         try:
             async with self._engine.connect() as connection:
                 async with connection.begin():
-                    await self._auto_revoke(connection, invitation_id, offered_role, now)
+                    await self._auto_revoke(connection, invitation_id)
         except (OSError, SQLAlchemyError):
             logger.warning("registro: no se pudo revocar una invitación agotada")
 
-    async def _auto_revoke(
-        self, connection: AsyncConnection, invitation_id: UUID, offered_role: Role, now: datetime
-    ) -> None:
+    async def _auto_revoke(self, connection: AsyncConnection, invitation_id: UUID) -> None:
         revoked = (
-            (await connection.execute(_AUTO_REVOKE_SQL, {"now": now, "invitation_id": invitation_id}))
+            (
+                await connection.execute(
+                    _AUTO_REVOKE_SQL,
+                    {"invitation_id": invitation_id, "max_failed_attempts": self._max_failed_attempts},
+                )
+            )
             .mappings()
             .first()
         )
         if revoked is None:
             return
+        offered_role = Role(revoked["offered_role"])
         # `record` y no `best_effort_audit`: una revocación sin rastro no debe poder existir.
         await record(
             connection,
@@ -299,7 +309,7 @@ class InvitationRegisterService:
             ),
         )
 
-    async def _count_failure(self, invitation_id: UUID, now: datetime) -> None:
+    async def _count_failure(self, invitation_id: UUID) -> None:
         """N2: suma un fallo a la invitación y, al llegar al tope, la revoca y lo audita (actor `system`).
 
         Un fallo de la base aquí no cambia lo que ve el cliente: el resultado original (409/400) es una
@@ -316,9 +326,7 @@ class InvitationRegisterService:
                     )
                     if counted is None or counted["failed_attempts"] < self._max_failed_attempts:
                         return
-                    await self._auto_revoke(
-                        connection, invitation_id, Role(counted["offered_role"]), now
-                    )
+                    await self._auto_revoke(connection, invitation_id)
         except (OSError, SQLAlchemyError):
             logger.warning("registro: no se pudo contar el intento fallido de una invitación")
 

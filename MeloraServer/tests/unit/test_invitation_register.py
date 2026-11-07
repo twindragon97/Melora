@@ -72,6 +72,8 @@ class _Engine:
         self.reserve_rows = 1  # 0 = la reserva no devuelve fila
         self.reserve_error = False
         self.fail_revoke_statement = False
+        self.revoked = False  # `revoked_at` ya puesto por la autorrevocación (o antes)
+        self.already_redeemed = False  # `uses >= max_uses` en la fila real
         # Cambios que ocurren entre la lectura sin bloqueo y el bloqueo (otro canje, revocación, caducidad).
         self.locked_changes: dict[str, object] = {}
 
@@ -135,7 +137,18 @@ class _Engine:
                     if engine.fail_revoke_statement:
                         raise OperationalError("UPDATE", {"code_hash": "x"}, Exception("caida"))
                     engine.revoke_params = params
-                    return _Result({"id": params["invitation_id"]} if params else None)
+                    # Como PostgreSQL: la fila sólo sale si la sentencia lo permite y el estado lo cumple.
+                    if engine.revoked:
+                        return _Result(None)
+                    if "uses < max_uses" in sql and engine.already_redeemed:
+                        return _Result(None)
+                    if (
+                        "failed_attempts >= :max_failed_attempts" in sql
+                        and engine.failed_attempts < params["max_failed_attempts"]
+                    ):
+                        return _Result(None)
+                    engine.revoked = True
+                    return _Result({"offered_role": "listener"})
                 if sql.startswith("UPDATE invitation"):
                     engine.redeem_params = params
                     if engine.redeem_rows and "failed_attempts = failed_attempts - 1" in sql:
@@ -418,7 +431,8 @@ async def test_nombre_repetido_no_consume_la_invitacion(audit_entries: list) -> 
     service, _, _ = _service(engine)
     assert await _register(service) == UsernameTaken()
     assert engine.redeem_params is None
-    assert engine.outcomes == ["commit", "rollback"]  # la reserva y la del canje deshecho
+    # la reserva, la del canje deshecho y el intento de autorrevocación (R5), que no encuentra fila
+    assert engine.outcomes == ["commit", "rollback", "commit"]
     assert audit_entries == []
 
 
@@ -590,7 +604,9 @@ async def test_nombre_repetido_incrementa_despues_del_rollback(audit_entries: li
     service, _, _ = _service(engine)
     assert await _register(service) == UsernameTaken()
     assert engine.failed_attempts == 1  # sólo el de la reserva: no se suma un segundo
-    assert engine.outcomes == ["commit", "rollback"]  # reserva, canje deshecho; el valor 1 no llega al tope
+    # reserva, canje deshecho y el intento de autorrevocación (R5: relee el contador real, sin fila: no llega al tope)
+    assert engine.outcomes == ["commit", "rollback", "commit"]
+    assert engine.revoked is False
     assert sum("failed_attempts + 1" in s for s in engine.statements) == 1
 
 
@@ -620,7 +636,7 @@ async def test_decimo_fallo_revoca_y_audita_con_actor_system(audit_entries: list
     assert audit_entries == []
 
     assert isinstance(await _register(service, password="corta"), PasswordPolicyRejected)
-    assert engine.revoke_params == {"now": NOW, "invitation_id": invitation["id"]}
+    assert engine.revoke_params == {"invitation_id": invitation["id"], "max_failed_attempts": 10}
     assert len(audit_entries) == 1
     entry = audit_entries[0]
     assert entry.action is AuditAction.INVITATIONS_REVOKE
@@ -735,10 +751,77 @@ async def test_nombre_repetido_con_reserva_en_el_tope_revoca_y_audita_system(aud
     assert await _register(service) == UsernameTaken()
     assert engine.failed_attempts == 3  # no hay segundo incremento
     assert sum("failed_attempts + 1" in s for s in engine.statements) == 1
-    assert engine.revoke_params == {"now": NOW, "invitation_id": invitation["id"]}
+    assert engine.revoke_params == {"invitation_id": invitation["id"], "max_failed_attempts": 3}
     assert len(audit_entries) == 1
     assert audit_entries[0].action is AuditAction.INVITATIONS_REVOKE
     assert audit_entries[0].actor.kind is ActorKind.SYSTEM
+
+
+def test_la_autorrevocacion_relee_el_contador_no_toca_canjeadas_y_usa_el_reloj_de_la_base() -> None:
+    sql = str(invitation_register._AUTO_REVOKE_SQL)
+    assert "revoked_at = now()" in sql
+    assert "revoked_at IS NULL" in sql
+    assert "uses < max_uses" in sql
+    assert "failed_attempts >= :max_failed_attempts" in sql
+    assert "RETURNING offered_role" in sql
+
+
+async def test_autorrevocacion_no_toca_una_invitacion_ya_canjeada_ni_audita(audit_entries: list) -> None:
+    # La reserva devolvió el tope, pero otra petición canjeó la invitación entre medias.
+    engine = _Engine(_invitation(), insert_error=True)
+    engine.failed_attempts = 2
+    engine.already_redeemed = True
+    service, _, _ = _service(engine, max_failed_attempts=3)
+    assert await _register(service) == UsernameTaken()
+    assert engine.revoke_params is not None  # se intentó...
+    assert engine.revoked is False  # ...y la sentencia no tocó la fila
+    assert audit_entries == []
+
+
+async def test_reserva_sin_fila_con_contador_en_el_tope_revoca_y_audita_system(audit_entries: list) -> None:
+    invitation = _invitation()
+    engine = _Engine(invitation)
+    engine.failed_attempts = 3  # reservas no devueltas lo dejaron en el tope sin autorrevocar
+    service, hasher, _ = _service(engine, max_failed_attempts=3)
+    assert await _register(service) == InvitationInvalid()
+    assert hasher.calls == 0
+    assert engine.revoked is True
+    assert engine.revoke_params == {"invitation_id": invitation["id"], "max_failed_attempts": 3}
+    assert len(audit_entries) == 1
+    assert audit_entries[0].action is AuditAction.INVITATIONS_REVOKE
+    assert audit_entries[0].actor.kind is ActorKind.SYSTEM
+    assert audit_entries[0].change_summary == ChangeSummary.invitation_revoked(
+        Role.LISTENER, InvitationRevokeCause.FAILED_ATTEMPTS
+    )
+
+
+async def test_reserva_sin_fila_por_otra_causa_no_audita_de_nuevo(audit_entries: list) -> None:
+    engine = _Engine(_invitation())
+    engine.failed_attempts = 3
+    engine.revoked = True  # ya revocada por otra petición
+    service, _, _ = _service(engine, max_failed_attempts=3)
+    assert await _register(service) == InvitationInvalid()
+    assert audit_entries == []
+
+
+async def test_reserva_sin_fila_con_la_invitacion_canjeada_no_la_revoca(audit_entries: list) -> None:
+    engine = _Engine(_invitation())
+    engine.failed_attempts = 3
+    engine.already_redeemed = True
+    service, _, _ = _service(engine, max_failed_attempts=3)
+    assert await _register(service) == InvitationInvalid()
+    assert engine.revoked is False
+    assert audit_entries == []
+
+
+async def test_revalidacion_bajo_bloqueo_fallida_gasta_cupo_de_no_canjeables(audit_entries: list) -> None:
+    engine = _Engine(_invitation())
+    engine.locked_changes = {"revoked_at": NOW - timedelta(seconds=1)}
+    limiter = _limiter(2)
+    service, _, _ = _service(engine, limiter=limiter)
+    assert await _register(service) == InvitationInvalid()
+    assert await _register(service) == InvitationInvalid()
+    assert isinstance(await _register(service), RateLimited)
 
 
 async def test_politica_rechazada_no_reserva_ni_hashea(audit_entries: list) -> None:
