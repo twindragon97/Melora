@@ -58,9 +58,10 @@ class _AdminInvitationDetailScreenState
 
   @override
   Widget build(BuildContext context) {
-    final PendingInvitationsResult? result = ref
-        .watch(adminInvitationsProvider)
-        .value;
+    final AsyncValue<PendingInvitationsResult> async = ref.watch(
+      adminInvitationsProvider,
+    );
+    final PendingInvitationsResult? result = async.value;
     if (result is PendingInvitationsLoaded) {
       for (final PendingInvitation invitation in result.invitations) {
         if (invitation.id == widget.invitationId) {
@@ -82,6 +83,15 @@ class _AdminInvitationDetailScreenState
               }
             },
           )
+        else if (result is PendingInvitationsForbidden)
+          const _LoadError(message: AppStrings.adminInviteForbidden)
+        else if (result is PendingInvitationsFailure ||
+            result is PendingInvitationsUnavailable ||
+            async.hasError)
+          _LoadError(
+            message: AppStrings.adminInviteLoadFailed,
+            onRetry: () => ref.invalidate(adminInvitationsProvider),
+          )
         else if (result == null)
           const Text(AppStrings.adminUsersLoading, style: AppTypography.body)
         else
@@ -89,6 +99,34 @@ class _AdminInvitationDetailScreenState
             AppStrings.adminInviteGone,
             style: TextStyle(color: AppColors.errorLight),
           ),
+      ],
+    );
+  }
+}
+
+/// Fallo de carga persistente, con «Try again» si reintentar puede servir.
+class _LoadError extends StatelessWidget {
+  const _LoadError({required this.message, this.onRetry});
+
+  final String message;
+  final VoidCallback? onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        Semantics(
+          liveRegion: true,
+          child: Text(
+            message,
+            style: AppTypography.body.copyWith(color: AppColors.errorLight),
+          ),
+        ),
+        if (onRetry != null) ...<Widget>[
+          const SizedBox(height: 14),
+          SubPageAction(label: AppStrings.adminUsersRetry, onPressed: onRetry!),
+        ],
       ],
     );
   }

@@ -153,6 +153,9 @@ class _InviteUserFlowState extends ConsumerState<InviteUserFlow> {
       _isCreating = true;
       _errorMessage = null;
     });
+    // `ref` no sirve con el widget desmontado; el contenedor sí, y la lista
+    // tiene que refrescarse siempre que el servidor creó la invitación.
+    final ProviderContainer container = ProviderScope.containerOf(context);
     final CreateInvitationResult result = await ref
         .read(adminInvitationsRepositoryProvider)
         .create(
@@ -161,14 +164,17 @@ class _InviteUserFlowState extends ConsumerState<InviteUserFlow> {
           expiresInDays: _days,
           clientBaseUrl: baseUrl,
         );
-    // No se puede cerrar con la petición en vuelo (ver `PopScope` y el botón
-    // «Cancel»), así que aquí sigue montado; se comprueba por si acaso.
+    if (result is InvitationCreated) {
+      container.invalidate(adminInvitationsProvider);
+    }
+    // La flecha de la cabecera, el botón «Cancel» y `PopScope` impiden cerrar
+    // con la petición en vuelo; queda el desmontaje desde fuera (p. ej. cerrar
+    // sesión), por eso se comprueba.
     if (!mounted) {
       return;
     }
     switch (result) {
       case InvitationCreated(:final CreatedInvitation invitation):
-        ref.invalidate(adminInvitationsProvider);
         setState(() {
           _isCreating = false;
           _created = invitation;
@@ -229,7 +235,13 @@ class _InviteUserFlowState extends ConsumerState<InviteUserFlow> {
               ),
             )
           else
-            PageHeader(title: title, small: true),
+            // Con la petición en vuelo la flecha no hace nada, como «Cancel»
+            // en escritorio; sin `onBack` haría `pop` y se saltaría `PopScope`.
+            PageHeader(
+              title: title,
+              small: true,
+              onBack: _isCreating ? () {} : null,
+            ),
           SizedBox(height: isDesktop ? 16 : 20),
           body,
         ],

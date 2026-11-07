@@ -22,6 +22,10 @@ import 'package:melora_client/domain/session.dart';
 import 'package:melora_client/domain/user.dart';
 import 'package:melora_client/features/admin/admin_invite_create.dart';
 import 'package:melora_client/features/admin/admin_screen.dart';
+import 'package:melora_client/features/detail/detail_scaffold.dart'
+    show RoundBackButton;
+import 'package:melora_client/state/admin_users.dart'
+    show adminInvitationsProvider;
 import 'package:melora_client/state/playback_controller.dart';
 import 'package:melora_client/state/session_controller.dart';
 import 'package:melora_client/state/toast_controller.dart';
@@ -37,6 +41,9 @@ class _Server {
   bool usesPublicUrl = true;
   Map<String, dynamic>? lastBody;
   int listRequests = 0;
+
+  /// Si está puesta, el `POST` espera a que se complete: petición en vuelo.
+  Completer<void>? createGate;
 
   Map<String, Object?> _created() => <String, Object?>{
     'id': 'i-new',
@@ -88,7 +95,12 @@ class _Adapter implements HttpClientAdapter {
     RequestOptions options,
     Stream<Uint8List>? requestStream,
     Future<void>? cancelFuture,
-  ) async => server.handle(options);
+  ) async {
+    if (options.method == 'POST') {
+      await server.createGate?.future;
+    }
+    return server.handle(options);
+  }
 }
 
 class _Session extends SessionController {
@@ -410,6 +422,44 @@ void main() {
       });
     });
   }
+
+  testWidgets('móvil: la flecha no cierra con la petición en vuelo (M1)', (
+    WidgetTester tester,
+  ) async {
+    final _Server server = _Server()..createGate = Completer<void>();
+    final _Harness h = await _pump(tester, MeloraShell.mobile, server: server);
+    // La pantalla de debajo está fuera de vista y Riverpod pausa sus escuchas;
+    // un oyente propio hace observable la invalidación.
+    final ProviderSubscription<Object?> keepAlive = h.container.listen(
+      adminInvitationsProvider,
+      (_, _) {},
+    );
+    addTearDown(keepAlive.close);
+    await tester.pumpAndSettle();
+    final int before = server.listRequests;
+    await _open(tester);
+    await tester.tap(_key('invite-create'));
+    await tester.pump();
+
+    await tester.tap(find.byType(RoundBackButton));
+    await tester.pumpAndSettle();
+    expect(find.byType(InviteUserScreen), findsOneWidget);
+
+    server.createGate!.complete();
+    await tester.pumpAndSettle();
+    expect(find.byType(InviteUserScreen), findsOneWidget);
+    expect(find.text(_code), findsNothing);
+    expect(find.text(_publicLink), findsOneWidget);
+    expect(find.text(AppStrings.inviteShownOnce), findsOneWidget);
+    // La lista se pide de nuevo aunque el Admin siga en la pantalla.
+    expect(server.listRequests, greaterThan(before));
+    expect(h.toast, isNull);
+
+    // Con el resultado en pantalla la flecha vuelve a cerrar.
+    await tester.tap(find.byType(RoundBackButton));
+    await tester.pumpAndSettle();
+    expect(find.byType(InviteUserScreen), findsNothing);
+  });
 
   testWidgets('escritorio: fila «Code» con «Copy code»', (
     WidgetTester tester,

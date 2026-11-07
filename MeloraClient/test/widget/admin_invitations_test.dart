@@ -548,6 +548,52 @@ void main() {
     expect(h.toast, AppStrings.adminInviteRevokedToast);
   });
 
+  group('detalle móvil cuando la lista no cargó (B3)', () {
+    Future<_Harness> detail(
+      WidgetTester tester,
+      _Server server, {
+      String id = 'i-user',
+    }) => _pump(
+      tester,
+      MeloraShell.mobile,
+      server: server,
+      home: AdminInvitationDetailScreen(invitationId: id),
+    );
+
+    testWidgets('prohibido: mensaje propio, sin reintento ni «ya no existe»', (
+      tester,
+    ) async {
+      await detail(tester, _InvitesStatus(403));
+      expect(find.text(AppStrings.adminInviteForbidden), findsOneWidget);
+      expect(find.text(AppStrings.adminInviteGone), findsNothing);
+      expect(find.text(AppStrings.adminUsersRetry), findsNothing);
+    });
+
+    for (final int status in <int>[500, 503]) {
+      testWidgets('fallo $status: error persistente con reintento', (
+        tester,
+      ) async {
+        final _Server server = _InvitesStatus(status);
+        final _Harness h = await detail(tester, server);
+        expect(find.text(AppStrings.adminInviteLoadFailed), findsOneWidget);
+        expect(find.text(AppStrings.adminInviteGone), findsNothing);
+        final int before = h.adapter.listRequests;
+        await tester.tap(find.text(AppStrings.adminUsersRetry));
+        await tester.pumpAndSettle();
+        expect(h.adapter.listRequests, greaterThan(before));
+      });
+    }
+
+    testWidgets('lista cargada sin esa invitación: «ya no existe»', (
+      tester,
+    ) async {
+      await detail(tester, _Server(), id: 'i-nope');
+      expect(find.text(AppStrings.adminInviteGone), findsOneWidget);
+      expect(find.text(AppStrings.adminInviteLoadFailed), findsNothing);
+      expect(find.text(AppStrings.adminInviteForbidden), findsNothing);
+    });
+  });
+
   group('la lista se vuelve a pedir al entrar (E1)', () {
     Widget home() => Scaffold(
       body: Consumer(
@@ -589,6 +635,18 @@ class _BrokenInvites extends _Server {
   _Handler get handler =>
       (RequestOptions o) => o.uri.path.endsWith('/invitations')
       ? _json(<String, Object>{'code': 'unavailable'}, 503)
+      : super.handler(o);
+}
+
+class _InvitesStatus extends _Server {
+  _InvitesStatus(this.status);
+
+  final int status;
+
+  @override
+  _Handler get handler =>
+      (RequestOptions o) => o.uri.path.endsWith('/invitations')
+      ? _json(<String, Object>{'code': 'x'}, status)
       : super.handler(o);
 }
 
