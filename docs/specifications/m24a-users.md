@@ -562,6 +562,14 @@ con `CHECK uses <= max_uses`, `failed_attempts`, `revoked_at`, `link_base_url`, 
       - `429`, con la forma de límite existente.
       - `503 journal.unavailable`.
     - Los tres de `username` y contraseña sólo salen con un código canjeable (N2).
+  - Auditoría (familia `invitations` en el filtro de M24a-2 S7):
+    - `invitations.create`: actor, quien invita; `change_summary { role }`.
+    - `invitations.revoke`: `change_summary { role, cause }`. `cause` es una de estas, con su actor:
+      - `manual`: quien revoca;
+      - `issuer_lost_authority`: el admin que desactivó o degradó al emisor (A4);
+      - `failed_attempts`: actor `system` (N2).
+    - `invitations.redeem`: actor, el usuario recién creado; `target_user`, ese mismo usuario; `change_summary { role }`.
+    - Nunca guardan el código, su hash ni el enlace.
 - **Código:** 128 bits CSPRNG, Crockford base32 de 26, mostrado en grupos con guiones `[OWNER D-331.2]`; normalización
   (mayúsculas, sin guiones/espacios, `O→0`, `I/L→1`) antes del SHA-256. Las maquetas pintan 16 caracteres: la UI usa 26.
 - **Enlace:** `MELORA_PUBLIC_URL` si está (validada al arrancar, no arranca si es inválida); si no, `client_base_url`
