@@ -74,7 +74,9 @@ from melora.interfaces.http.rate_limit import RateLimitMiddleware, RateLimitRule
 from melora.interfaces.http.refresh_session_rate_limit import RefreshSessionRateLimiter
 from melora.interfaces.http.response_headers import ResponseHeadersMiddleware
 from melora.interfaces.http.routes.auth import build_auth_router
+from melora.identity.user_directory import UserDirectory
 from melora.interfaces.http.routes.admin_audit import build_admin_audit_router
+from melora.interfaces.http.routes.admin_users import build_admin_users_router
 from melora.interfaces.http.routes.admin_settings import build_admin_settings_router
 from melora.interfaces.http.routes.admin_status import build_admin_status_router
 from melora.identity.password_change import PasswordChangeService
@@ -1087,6 +1089,7 @@ def create_app(
         )
     )
     app.include_router(build_admin_audit_router(audit_reader))
+    app.include_router(build_admin_users_router(UserDirectory(app_engine), permission_store))
     app.include_router(build_admin_settings_router(audit_retention_setting))
     app.include_router(
         build_admin_status_router(
