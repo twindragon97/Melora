@@ -80,6 +80,8 @@ from melora.interfaces.http.routes.admin_users import build_admin_users_router
 from melora.interfaces.http.routes.admin_user_status import build_admin_user_status_router
 from melora.identity.user_status_change import UserStatusService
 from melora.identity.user_access_change import UserAccessService
+from melora.identity.invitation_create import InvitationCreateService
+from melora.interfaces.http.routes.admin_invitations import build_admin_invitations_router
 from melora.interfaces.http.routes.admin_user_access import build_admin_user_access_router
 from melora.interfaces.http.routes.admin_settings import build_admin_settings_router
 from melora.interfaces.http.routes.admin_status import build_admin_status_router
@@ -1095,6 +1097,19 @@ def create_app(
     )
     app.include_router(build_admin_audit_router(audit_reader))
     app.include_router(build_admin_users_router(UserDirectory(app_engine), permission_store))
+    app.include_router(
+        build_admin_invitations_router(
+            InvitationCreateService(
+                engine=app_engine,
+                journal_preflight=lambda klass: preflight(
+                    klass,
+                    journal_file=journal_path(security_journal_directory()),
+                    keyring=keyring_provider(),
+                ),
+                public_url=load_public_url,
+            )
+        )
+    )
     app.include_router(
         build_admin_user_status_router(
             UserStatusService(

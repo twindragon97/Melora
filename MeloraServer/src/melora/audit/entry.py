@@ -103,6 +103,10 @@ class AuditAction(StrEnum):
     #: Un Admin/Owner cambia el rol de otra cuenta o sus permisos retirados (M24a-2 S4). El objetivo va en `target_user`.
     USERS_ROLE_CHANGE = "users.role.change"
     USERS_PERMISSIONS_CHANGE = "users.permissions.change"
+    #: Invitaciones con código (M24a-3). Nunca llevan el código, su hash ni el enlace: el recurso es la invitación.
+    INVITATIONS_CREATE = "invitations.create"
+    INVITATIONS_REVOKE = "invitations.revoke"
+    INVITATIONS_REDEEM = "invitations.redeem"
     TOOLCHAIN_YTDLP_UPDATE = "toolchain.ytdlp.update"
     LASTFM_LINKED = "lastfm.linked"
     LASTFM_UNLINKED = "lastfm.unlinked"
@@ -137,6 +141,7 @@ class AuditResourceType(StrEnum):
     SETTING = "setting"
     TRACK = "track"
     ALBUM = "album"
+    INVITE = "invite"
 
 
 class PersonalField(StrEnum):
@@ -238,6 +243,7 @@ class SummaryKey(StrEnum):
     LOVED_ITEM_COUNT = "loved_item_count"
     LOVED_SYNC_COUNT = "loved_sync_count"
     LOVED_CASE_COUNT = "loved_case_count"
+    ROLE = "role"
     ROLE_BEFORE = "role_before"
     ROLE_AFTER = "role_after"
     PERMISSIONS_REVOKED_COUNT = "permissions_revoked_count"
@@ -375,6 +381,11 @@ class ChangeSummary:
     @classmethod
     def role_changed(cls, before: Role, after: Role) -> ChangeSummary:
         return cls(facts=((SummaryKey.ROLE_BEFORE, before), (SummaryKey.ROLE_AFTER, after)))
+
+    @classmethod
+    def invitation_role(cls, role: Role) -> ChangeSummary:
+        """`{"role": "listener"}`: el rol que ofrece la invitación, nunca el código."""
+        return cls(facts=((SummaryKey.ROLE, role),))
 
     @classmethod
     def permissions_changed(cls, revoked_count: int, restored_count: int) -> ChangeSummary:
