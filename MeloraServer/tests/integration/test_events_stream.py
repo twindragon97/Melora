@@ -227,9 +227,9 @@ async def test_la_vivacidad_por_sesion_se_corta_al_revocar_y_al_quitar_el_permis
                 )
             ).scalar_one()
 
-        assert await liveness.is_alive(session_id, owner_id)
-        assert not await liveness.is_alive(uuid.uuid4(), owner_id)
-        assert not await liveness.is_alive(session_id, uuid.uuid4())
+        assert await liveness.is_alive(session_id, owner_id, can_see_downloads=True)
+        assert not await liveness.is_alive(uuid.uuid4(), owner_id, can_see_downloads=True)
+        assert not await liveness.is_alive(session_id, uuid.uuid4(), can_see_downloads=True)
 
         await _owner_execute(
             test_db_env,
@@ -237,16 +237,74 @@ async def test_la_vivacidad_por_sesion_se_corta_al_revocar_y_al_quitar_el_permis
             "VALUES (:u, :p, false, now())",
             {"u": owner_id, "p": Permission.DOWNLOADS_REQUEST.value},
         )
-        assert not await liveness.is_alive(session_id, owner_id)
+        # Admitido con el permiso y ahora sin él: el valor cambió, se cierra.
+        assert not await liveness.is_alive(session_id, owner_id, can_see_downloads=True)
 
         await _owner_execute(
             test_db_env, "DELETE FROM user_permission_grant WHERE user_id = :u", {"u": owner_id}
         )
-        assert await liveness.is_alive(session_id, owner_id)
+        assert await liveness.is_alive(session_id, owner_id, can_see_downloads=True)
         await _owner_execute(
             test_db_env, "UPDATE session SET revoked_at = now() WHERE id = :s", {"s": session_id}
         )
-        assert not await liveness.is_alive(session_id, owner_id)
+        assert not await liveness.is_alive(session_id, owner_id, can_see_downloads=True)
+    finally:
+        await engine.dispose()
+
+
+async def _liveness_for_account(
+    test_db_env: Settings, name: str, *, revoke_downloads: bool
+) -> tuple[Any, uuid.UUID, uuid.UUID, Any]:
+    owner, owner_id = await _account(test_db_env, name)
+    app = create_app(settings=test_db_env)
+    engine = create_app_engine(test_db_env)
+    async with _client(app) as client:
+        await _login(client, owner)
+    async with engine.connect() as connection:
+        session_id = (
+            await connection.execute(
+                text("SELECT id FROM session WHERE user_id = :u"), {"u": owner_id}
+            )
+        ).scalar_one()
+    if revoke_downloads:
+        await _owner_execute(
+            test_db_env,
+            "INSERT INTO user_permission_grant (user_id, permission, granted, created_at) "
+            "VALUES (:u, :p, false, now())",
+            {"u": owner_id, "p": Permission.DOWNLOADS_REQUEST.value},
+        )
+    return EventStreamLiveness(engine=engine), session_id, owner_id, engine
+
+
+async def test_sin_el_permiso_de_descargas_el_stream_sigue_vivo_si_se_admitio_sin_el(
+    test_db_env: Settings,
+) -> None:
+    liveness, session_id, user_id, engine = await _liveness_for_account(
+        test_db_env, "sinperm", revoke_downloads=True
+    )
+    try:
+        assert await liveness.is_alive(session_id, user_id, can_see_downloads=False)
+    finally:
+        await engine.dispose()
+
+
+async def test_sin_el_permiso_pero_admitido_con_el_se_cierra(test_db_env: Settings) -> None:
+    liveness, session_id, user_id, engine = await _liveness_for_account(
+        test_db_env, "sinpermb", revoke_downloads=True
+    )
+    try:
+        assert not await liveness.is_alive(session_id, user_id, can_see_downloads=True)
+    finally:
+        await engine.dispose()
+
+
+async def test_con_el_permiso_pero_admitido_sin_el_se_cierra(test_db_env: Settings) -> None:
+    liveness, session_id, user_id, engine = await _liveness_for_account(
+        test_db_env, "conperm", revoke_downloads=False
+    )
+    try:
+        assert not await liveness.is_alive(session_id, user_id, can_see_downloads=False)
+        assert await liveness.is_alive(session_id, user_id, can_see_downloads=True)
     finally:
         await engine.dispose()
 
