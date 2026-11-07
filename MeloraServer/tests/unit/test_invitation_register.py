@@ -1,0 +1,385 @@
+"""S5a: `InvitationRegisterService` con dobles (M24a-3, ADR-0039 §2, N2/N4/N5)."""
+
+from __future__ import annotations
+
+from contextlib import asynccontextmanager
+from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
+from uuid import uuid4
+
+import pytest
+from sqlalchemy.exc import IntegrityError, OperationalError
+
+from melora.audit.entry import AuditAction, AuditResourceType
+from melora.identity import invitation_register
+from melora.identity.invitation_register import (
+    InvitationInvalid,
+    InvitationRegisterService,
+    JournalUnavailableForRegister,
+    PasswordPolicyRejected,
+    Registered,
+    UsernameInvalid,
+    UsernameTaken,
+)
+from melora.identity.permissions import ROLE_PACKAGES, Permission, Role
+from melora.platform.errors import DatabaseUnavailableError
+
+NOW = datetime(2026, 11, 7, 12, 0, tzinfo=timezone.utc)
+CODE = "0123456789ABCDEFGHJKMNPQRS"
+PASSWORD = "correcto caballo bateria grapa 91"
+ADMIN_PERMISSIONS = ROLE_PACKAGES[Role.ADMIN]
+
+
+class _Result:
+    def __init__(self, row: dict[str, object] | None) -> None:
+        self._row = row
+
+    def mappings(self) -> "_Result":
+        return self
+
+    def first(self) -> dict[str, object] | None:
+        return self._row
+
+
+class _Engine:
+    """Despacha por el texto de la sentencia; anota el orden y cómo acabó la transacción."""
+
+    def __init__(self, invitation: dict | None, redeem_rows: int = 1, insert_error: bool = False) -> None:
+        self.invitation = invitation
+        self.redeem_rows = redeem_rows
+        self.insert_error = insert_error
+        self.issuer = {"status": "active", "role": "admin"}
+        self.statements: list[str] = []
+        self.connected = 0
+        self.outcome: str | None = None
+        self.insert_params: dict | None = None
+        self.redeem_params: dict | None = None
+        self.fail_connect: Exception | None = None
+
+    @asynccontextmanager
+    async def connect(self):
+        if self.fail_connect is not None:
+            raise self.fail_connect
+        self.connected += 1
+        engine = self
+
+        class _Begin:
+            async def __aenter__(self) -> None:
+                return None
+
+            async def __aexit__(self, exc_type, exc, tb) -> None:
+                engine.outcome = "rollback" if exc_type else "commit"
+
+        class _Connection:
+            def begin(self) -> _Begin:
+                return _Begin()
+
+            async def execute(self, statement: object, params: dict | None = None) -> _Result:
+                sql = str(statement)
+                engine.statements.append(sql)
+                if sql.startswith("SELECT id, created_by_user_id, max_uses"):
+                    return _Result(engine.invitation)
+                if "FROM app_user" in sql:
+                    return _Result(engine.issuer)
+                if "FOR UPDATE" in sql:
+                    return _Result(engine.invitation)
+                if sql.startswith("INSERT INTO app_user"):
+                    if engine.insert_error:
+                        raise IntegrityError("INSERT", {}, Exception("ux_app_user_username"))
+                    engine.insert_params = params
+                    return _Result(None)
+                if sql.startswith("UPDATE invitation"):
+                    engine.redeem_params = params
+                    return _Result({"offered_role": "listener"} if engine.redeem_rows else None)
+                raise AssertionError(sql)
+
+        yield _Connection()
+
+
+class _PermissionStore:
+    def __init__(self, permissions: frozenset[Permission]) -> None:
+        self._permissions = permissions
+
+    async def load(self, user_id: object, role: Role, *, connection: object = None) -> SimpleNamespace:
+        return SimpleNamespace(permissions=self._permissions)
+
+
+class _Hasher:
+    def __init__(self) -> None:
+        self.calls = 0
+
+    async def hash(self, password: str) -> str:
+        self.calls += 1
+        return "$argon2id$fake"
+
+
+def _invitation(**overrides: object) -> dict[str, object]:
+    row: dict[str, object] = {
+        "id": uuid4(),
+        "created_by_user_id": uuid4(),
+        "offered_role": "listener",
+        "max_uses": 1,
+        "uses": 0,
+        "revoked_at": None,
+        "expires_at": NOW + timedelta(days=1),
+    }
+    row.update(overrides)
+    return row
+
+
+@pytest.fixture
+def audit_entries(monkeypatch: pytest.MonkeyPatch) -> list:
+    entries: list = []
+
+    async def fake_record(connection: object, entry: object) -> None:
+        entries.append(entry)
+
+    monkeypatch.setattr(invitation_register, "record", fake_record)
+    monkeypatch.setattr(invitation_register, "compute_subject_digest", lambda keyring, user_id: b"d" * 32)
+    return entries
+
+
+def _service(
+    engine: _Engine,
+    *,
+    permissions: frozenset[Permission] = ADMIN_PERMISSIONS,
+    journal_failure: Exception | None = None,
+    hasher: _Hasher | None = None,
+) -> tuple[InvitationRegisterService, _Hasher, list]:
+    hasher = hasher or _Hasher()
+    preflights: list = []
+
+    def preflight(klass: object) -> Exception | None:
+        preflights.append(klass)
+        return journal_failure
+
+    service = InvitationRegisterService(
+        engine=engine,  # type: ignore[arg-type]
+        permission_store=_PermissionStore(permissions),  # type: ignore[arg-type]
+        journal_preflight=preflight,  # type: ignore[arg-type]
+        keyring_provider=lambda: SimpleNamespace(active_version=3),  # type: ignore[arg-type,return-value]
+        hasher=hasher,  # type: ignore[arg-type]
+        instance_name="Casa",
+        clock=lambda: NOW,
+    )
+    return service, hasher, preflights
+
+
+async def _register(service: InvitationRegisterService, *, code: str = CODE, username: str = "nuevo", password: str = PASSWORD):
+    return await service.register(raw_code=code, username=username, password=password)
+
+
+# --- diario ---------------------------------------------------------------------------------------------------
+
+
+async def test_diario_caido_no_toca_la_base(audit_entries: list) -> None:
+    engine = _Engine(_invitation())
+    service, hasher, preflights = _service(engine, journal_failure=RuntimeError("sin diario"))
+    assert await _register(service) == JournalUnavailableForRegister()
+    assert engine.connected == 0
+    assert hasher.calls == 0
+    assert len(preflights) == 1
+
+
+async def test_diario_que_lanza_cuenta_como_caido(audit_entries: list) -> None:
+    engine = _Engine(_invitation())
+    service, _, _ = _service(engine)
+
+    def boom(klass: object) -> None:
+        raise RuntimeError("llavero")
+
+    service._journal_preflight = boom  # type: ignore[assignment]
+    assert await _register(service) == JournalUnavailableForRegister()
+    assert engine.connected == 0
+
+
+# --- código no canjeable: sin Argon2 (N2) ----------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "invitation",
+    [
+        None,
+        _invitation(expires_at=NOW),
+        _invitation(expires_at=NOW - timedelta(seconds=1)),
+        _invitation(revoked_at=NOW - timedelta(hours=1)),
+        _invitation(uses=1),
+    ],
+)
+async def test_codigo_no_canjeable_es_invalido_sin_argon2(invitation, audit_entries: list) -> None:
+    engine = _Engine(invitation)
+    service, hasher, _ = _service(engine)
+    assert await _register(service) == InvitationInvalid()
+    assert hasher.calls == 0
+    assert engine.insert_params is None
+
+
+@pytest.mark.parametrize("garbage", ["", "abc", "U" * 26, "é" * 26, "A" * 600])
+async def test_codigo_basura_no_consulta_ni_hashea(garbage: str, audit_entries: list) -> None:
+    engine = _Engine(_invitation())
+    service, hasher, _ = _service(engine)
+    assert await _register(service, code=garbage) == InvitationInvalid()
+    assert engine.connected == 0
+    assert hasher.calls == 0
+
+
+# --- validación sólo con código canjeable, sin Argon2 --------------------------------------------------------
+
+
+async def test_usuario_invalido_sin_argon2(audit_entries: list) -> None:
+    engine = _Engine(_invitation())
+    service, hasher, _ = _service(engine)
+    result = await _register(service, username="con espacio")
+    assert isinstance(result, UsernameInvalid)
+    assert hasher.calls == 0
+    assert engine.insert_params is None
+
+
+async def test_politica_rechazada_sin_argon2(audit_entries: list) -> None:
+    engine = _Engine(_invitation())
+    service, hasher, _ = _service(engine)
+    result = await _register(service, password="corta")
+    assert isinstance(result, PasswordPolicyRejected)
+    assert result.reason
+    assert "corta" not in result.reason
+    assert hasher.calls == 0
+    assert engine.insert_params is None
+
+
+async def test_validacion_no_se_ejecuta_con_codigo_invalido(audit_entries: list) -> None:
+    engine = _Engine(None)
+    service, hasher, _ = _service(engine)
+    assert await _register(service, username="con espacio", password="corta") == InvitationInvalid()
+    assert hasher.calls == 0
+
+
+# --- transacción -------------------------------------------------------------------------------------------
+
+
+async def test_a4_falso_bajo_bloqueo_no_inserta(audit_entries: list) -> None:
+    engine = _Engine(_invitation())
+    service, hasher, _ = _service(engine, permissions=ADMIN_PERMISSIONS - {Permission.INVITATIONS_MANAGE})
+    assert await _register(service) == InvitationInvalid()
+    assert engine.insert_params is None
+    assert engine.outcome == "rollback"
+    assert audit_entries == []
+
+
+async def test_emisor_desactivado_bajo_bloqueo(audit_entries: list) -> None:
+    engine = _Engine(_invitation())
+    engine.issuer = {"status": "disabled", "role": "admin"}
+    service, _, _ = _service(engine)
+    assert await _register(service) == InvitationInvalid()
+    assert engine.insert_params is None
+
+
+async def test_emisor_cambiado_bajo_bloqueo(audit_entries: list) -> None:
+    engine = _Engine(_invitation())
+    service, _, _ = _service(engine)
+    original = engine.invitation
+    assert original is not None
+    # La fila bloqueada ya no es del emisor leído antes del bloqueo.
+    calls = {"n": 0}
+    real_connect = engine.connect
+
+    @asynccontextmanager
+    async def connect():
+        calls["n"] += 1
+        if calls["n"] == 2:
+            engine.invitation = {**original, "created_by_user_id": uuid4()}
+        async with real_connect() as connection:
+            yield connection
+
+    engine.connect = connect  # type: ignore[method-assign]
+    assert await _register(service) == InvitationInvalid()
+    assert engine.insert_params is None
+
+
+async def test_update_sin_filas_es_carrera_perdida_y_deshace_el_alta(audit_entries: list) -> None:
+    engine = _Engine(_invitation(), redeem_rows=0)
+    service, _, _ = _service(engine)
+    assert await _register(service) == InvitationInvalid()
+    assert engine.insert_params is not None  # el alta iba antes del UPDATE (FK no diferible)
+    assert engine.outcome == "rollback"
+    assert audit_entries == []
+
+
+async def test_nombre_repetido_no_consume_la_invitacion(audit_entries: list) -> None:
+    engine = _Engine(_invitation(), insert_error=True)
+    service, _, _ = _service(engine)
+    assert await _register(service) == UsernameTaken()
+    assert engine.redeem_params is None
+    assert engine.outcome == "rollback"
+    assert audit_entries == []
+
+
+async def test_exito_crea_con_rol_ofrecido_digest_y_auditoria(audit_entries: list) -> None:
+    invitation = _invitation(offered_role="listener")
+    engine = _Engine(invitation)
+    service, hasher, _ = _service(engine)
+
+    result = await _register(service)
+
+    assert isinstance(result, Registered)
+    assert result.username == "nuevo"
+    assert result.role is Role.LISTENER
+    assert hasher.calls == 1
+    assert engine.outcome == "commit"
+    # Orden de bloqueo N5: emisor primero, invitación después; alta antes del UPDATE.
+    assert "app_user" in engine.statements[1]
+    assert "FROM invitation WHERE id" in engine.statements[2]
+    assert engine.statements[3].startswith("INSERT INTO app_user")
+    assert engine.statements[4].startswith("UPDATE invitation")
+
+    params = engine.insert_params
+    assert params is not None
+    assert params["id"] == result.user_id
+    assert params["role"] == "listener"
+    assert params["status"] == "active"
+    assert params["email"] is None
+    assert params["display_name"] == "nuevo"
+    assert params["password_hash"] == "$argon2id$fake"
+    assert params["subject_digest"] == b"d" * 32
+    assert params["digest_key_version"] == 3
+    assert engine.redeem_params is not None
+    assert engine.redeem_params["user_id"] == result.user_id
+
+    assert len(audit_entries) == 1
+    entry = audit_entries[0]
+    assert entry.action is AuditAction.INVITATIONS_REDEEM
+    assert entry.actor.user_id == result.user_id
+    assert entry.target_user.user_id == result.user_id
+    assert entry.resource.type is AuditResourceType.INVITE
+    assert entry.resource.id == invitation["id"]
+    rendered = repr(entry)
+    assert CODE not in rendered
+    assert PASSWORD not in rendered
+    assert "argon2" not in rendered
+
+
+async def test_exito_con_invitacion_admin_de_owner(audit_entries: list) -> None:
+    engine = _Engine(_invitation(offered_role="admin"))
+    engine.issuer = {"status": "active", "role": "owner"}
+    service, _, _ = _service(engine, permissions=ROLE_PACKAGES[Role.OWNER])
+    result = await _register(service)
+    assert isinstance(result, Registered)
+    assert result.role is Role.ADMIN
+    assert engine.insert_params is not None
+    assert engine.insert_params["role"] == "admin"
+
+
+async def test_codigo_con_guiones_y_minusculas_vale(audit_entries: list) -> None:
+    engine = _Engine(_invitation())
+    service, _, _ = _service(engine)
+    result = await _register(service, code="0123-4567-89ab-cdef-ghjk-mnpq-rs")
+    assert isinstance(result, Registered)
+
+
+async def test_error_de_base_se_traduce_sin_parametros(audit_entries: list) -> None:
+    engine = _Engine(_invitation())
+    engine.fail_connect = OperationalError("SELECT", {"password_hash": "x"}, Exception("caida"))
+    service, hasher, _ = _service(engine)
+    with pytest.raises(DatabaseUnavailableError) as raised:
+        await _register(service)
+    assert "password" not in str(raised.value)
+    assert hasher.calls == 0

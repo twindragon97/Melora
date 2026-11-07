@@ -109,7 +109,7 @@ def validate_new_user(new_user: NewUser) -> None:
         raise UserProvisioningError(f"La contraseña no cumple la política: {exc}") from exc
 
 
-_INSERT_USER_SQL = text(
+INSERT_USER_SQL = text(
     "INSERT INTO app_user "
     "(id, username, email, display_name, password_hash, role, status, "
     "created_at, updated_at, subject_digest, digest_key_version) "
@@ -144,7 +144,7 @@ async def create_user(settings: Settings, new_user: NewUser, keyring: Keyring) -
             async with connection.begin():
                 try:
                     await connection.execute(
-                        _INSERT_USER_SQL,
+                        INSERT_USER_SQL,
                         {
                             "id": user_id,
                             "subject_digest": compute_subject_digest(keyring, user_id),
