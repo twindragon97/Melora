@@ -189,7 +189,9 @@ def test_audit_action_identifiers_are_stable() -> None:
         "users.email.changed",
         "users.enable",
         "users.password.changed",
+        "users.permissions.change",
         "users.profile.changed",
+        "users.role.change",
     }
 
 

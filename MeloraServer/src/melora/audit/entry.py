@@ -100,6 +100,9 @@ class AuditAction(StrEnum):
     #: Un Admin/Owner desactiva o reactiva una cuenta (M24a-2 S3). Sin valores: el objetivo va en `target_user`.
     USERS_DISABLE = "users.disable"
     USERS_ENABLE = "users.enable"
+    #: Un Admin/Owner cambia el rol de otra cuenta o sus permisos retirados (M24a-2 S4). El objetivo va en `target_user`.
+    USERS_ROLE_CHANGE = "users.role.change"
+    USERS_PERMISSIONS_CHANGE = "users.permissions.change"
     TOOLCHAIN_YTDLP_UPDATE = "toolchain.ytdlp.update"
     LASTFM_LINKED = "lastfm.linked"
     LASTFM_UNLINKED = "lastfm.unlinked"
@@ -235,6 +238,10 @@ class SummaryKey(StrEnum):
     LOVED_ITEM_COUNT = "loved_item_count"
     LOVED_SYNC_COUNT = "loved_sync_count"
     LOVED_CASE_COUNT = "loved_case_count"
+    ROLE_BEFORE = "role_before"
+    ROLE_AFTER = "role_after"
+    PERMISSIONS_REVOKED_COUNT = "permissions_revoked_count"
+    PERMISSIONS_RESTORED_COUNT = "permissions_restored_count"
 
 
 _YTDLP_VERSION_PATTERN = re.compile(r"\d{4}\.\d{1,2}\.\d{1,2}")
@@ -364,6 +371,20 @@ class ChangeSummary:
     def personal_field_changed(cls, field: PersonalField) -> ChangeSummary:
         """`{"field": "email", "changed": true}`: el hecho, nunca el valor."""
         return cls(facts=((SummaryKey.FIELD, field), (SummaryKey.CHANGED, True)))
+
+    @classmethod
+    def role_changed(cls, before: Role, after: Role) -> ChangeSummary:
+        return cls(facts=((SummaryKey.ROLE_BEFORE, before), (SummaryKey.ROLE_AFTER, after)))
+
+    @classmethod
+    def permissions_changed(cls, revoked_count: int, restored_count: int) -> ChangeSummary:
+        """Cuántos permisos se retiraron y cuántos se devolvieron; los nombres van al diario, no aquí."""
+        return cls(
+            facts=(
+                (SummaryKey.PERMISSIONS_REVOKED_COUNT, revoked_count),
+                (SummaryKey.PERMISSIONS_RESTORED_COUNT, restored_count),
+            )
+        )
 
     @classmethod
     def user_created(cls, origin: ProvisioningOrigin) -> ChangeSummary:
