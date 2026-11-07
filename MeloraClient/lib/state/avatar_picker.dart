@@ -10,6 +10,7 @@ import 'dart:typed_data';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:path_provider/path_provider.dart';
 
 import '../app/layout_resolver.dart';
 import '../app/theme/melora_shell.dart';
@@ -48,15 +49,18 @@ class ImagePickerAvatarPicker implements AvatarPicker {
     if (file == null) {
       return null;
     }
-    // `path_provider` está confinado por la regla de almacenamiento
-    // (secure_storage_confinement_test): en móvil el temporal de Dart
-    // (`TMPDIR`) es la caché de la app, donde está la copia.
-    return readPickedAvatar(
-      file,
-      appDirectories: isMobile
-          ? <String>[Directory.systemTemp.path]
-          : const <String>[],
-    );
+    return readPickedAvatar(file, appDirectories: await appDirectories());
+  }
+
+  /// Carpetas de la app donde `image_picker` deja sus copias. En Android es
+  /// `getCacheDir()`, que `path_provider` devuelve como temporal; no vale
+  /// `Directory.systemTemp`, que en Android apunta a `code_cache`, otra
+  /// carpeta. Vacío en escritorio: allí el fichero es el original del usuario.
+  Future<List<String>> appDirectories() async {
+    if (!isMobile) {
+      return const <String>[];
+    }
+    return <String>[(await getTemporaryDirectory()).path];
   }
 }
 

@@ -146,6 +146,12 @@ class _EditProfileFormState extends ConsumerState<EditProfileForm> {
     final ToastController toast = ref.read(toastControllerProvider.notifier);
     final String? userId = ref.read(sessionControllerProvider).user?.id;
     if (userId == null) {
+      // Sesión ya cerrada: sin esto «Saving…» quedaría fijo.
+      setState(() {
+        _saving = false;
+        _banner = AppStrings.editProfileFailed;
+      });
+      _announce(AppStrings.editProfileFailed);
       return false;
     }
     final AvatarResult result = staged != null

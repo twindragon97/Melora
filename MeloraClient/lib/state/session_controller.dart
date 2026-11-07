@@ -35,7 +35,7 @@ import '../domain/user.dart';
 import '../mock/mock_users.dart' as mock_users;
 import 'listen_outbox.dart' show listenOutboxProvider;
 import '../ui/strings/app_strings.dart';
-import '../ui/user_avatar.dart' show ownAvatarBytesProvider;
+import 'own_avatar.dart' show ownAvatarBytesProvider;
 import 'artwork_providers.dart';
 import 'artwork_realtime_sync.dart';
 import 'artwork_store.dart';

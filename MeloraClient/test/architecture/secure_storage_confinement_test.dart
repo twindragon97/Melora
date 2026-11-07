@@ -100,7 +100,27 @@ const List<String> _artworkCacheForbiddenWrites = <String>[
   'openWrite',
 ];
 
+/// Segunda exención explícita de `path_provider`: el selector de la foto de
+/// perfil lo usa solo para localizar la carpeta de caché de la app y borrar
+/// las copias privadas de `image_picker`. No guarda nada ni escribe a disco.
+const String _avatarPicker = 'lib/state/avatar_picker.dart';
+
 List<_Violation> _violationsIn(String normalizedPath, String content) {
+  if (normalizedPath == _avatarPicker) {
+    final List<_Violation> violations = <_Violation>[];
+    for (final String reference in _artworkCacheForbiddenReferences) {
+      if (content.contains(reference)) {
+        violations.add(_Violation(normalizedPath, 'toca $reference'));
+      }
+    }
+    for (final String marker in _diskWriteMarkers) {
+      if (content.contains(marker)) {
+        violations.add(_Violation(normalizedPath, 'escribe a disco ($marker)'));
+      }
+    }
+    return violations;
+  }
+
   if (normalizedPath == _artworkCache) {
     final List<_Violation> violations = <_Violation>[];
     for (final String reference in _artworkCacheForbiddenReferences) {
@@ -238,6 +258,22 @@ void main() {
       expect(
         violations.single.reason,
         contains('package:flutter_secure_storage'),
+      );
+    });
+  });
+
+  group('exención acotada del selector de foto de perfil', () {
+    test('puede usar path_provider pero no escribir a disco', () {
+      expect(
+        _violationsIn(
+          _avatarPicker,
+          "import 'package:path_provider/path_provider.dart';\n",
+        ),
+        isEmpty,
+      );
+      expect(
+        _violationsIn(_avatarPicker, 'await f.writeAsBytes(b);\n'),
+        hasLength(1),
       );
     });
   });

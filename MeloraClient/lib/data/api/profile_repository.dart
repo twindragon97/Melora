@@ -192,6 +192,26 @@ class ProfileRepository {
       : baseUrl;
 }
 
+const int _maxAvatarFetchRetries = 10;
+const Duration _firstAvatarRetryDelay = Duration(milliseconds: 200);
+const Duration _maxAvatarRetryDelay = Duration(seconds: 6);
+
+/// Reintento de la descarga de la foto propia: retroceso exponencial para
+/// fallos de red o 5xx, y ninguno para un 4xx, que no cambia por insistir.
+Duration? ownAvatarRetry(int retryCount, Object error) {
+  if (retryCount >= _maxAvatarFetchRetries) {
+    return null;
+  }
+  if (error is DioException) {
+    final int? status = error.response?.statusCode;
+    if (status != null && status >= 400 && status < 500) {
+      return null;
+    }
+  }
+  final Duration delay = _firstAvatarRetryDelay * (1 << retryCount);
+  return delay > _maxAvatarRetryDelay ? _maxAvatarRetryDelay : delay;
+}
+
 final Provider<ProfileRepository> profileRepositoryProvider =
     Provider<ProfileRepository>((Ref ref) {
       return ProfileRepository(ref.watch(sessionDioProvider));

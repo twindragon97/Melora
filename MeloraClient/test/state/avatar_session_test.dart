@@ -15,10 +15,10 @@ import 'package:melora_client/data/api/handshake_repository.dart';
 import 'package:melora_client/data/api/profile_repository.dart';
 import 'package:melora_client/data/auth/token_store.dart';
 import 'package:melora_client/state/avatar_picker.dart';
+import 'package:melora_client/state/own_avatar.dart';
 import 'package:melora_client/state/playback_controller.dart';
 import 'package:melora_client/state/session_controller.dart';
 import 'package:melora_client/state/toast_controller.dart';
-import 'package:melora_client/ui/user_avatar.dart';
 
 import '../support/fake_auth_repository.dart';
 import '../support/fake_handshake_repository.dart';
