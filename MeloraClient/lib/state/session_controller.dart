@@ -1447,6 +1447,17 @@ class SessionController extends Notifier<SessionState>
     );
   }
 
+  /// Tras `PATCH /me/email` con `204`: la fila «Email» de Account muestra el
+  /// valor nuevo en el sitio, sin volver a pedir `/me/bootstrap`. Vacío = sin
+  /// correo.
+  void setEmail(String email) {
+    final User? user = state.user;
+    if (user == null) {
+      return;
+    }
+    state = state.copyWith(user: user.copyWith(email: email));
+  }
+
   /// Vuelve a pedir `GET /me/sessions` (§8.5: la pantalla "se rellena con
   /// `GET /me/sessions`"). Sin esto, la lista era la foto del instante del
   /// login: entrar desde otro dispositivo no aparecía nunca.

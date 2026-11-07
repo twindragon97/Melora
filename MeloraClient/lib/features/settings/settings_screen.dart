@@ -40,6 +40,7 @@ import '../../ui/strings/app_strings.dart';
 import '../common/unsent_listens_warning.dart';
 import '../onboarding/onboarding_widgets.dart';
 import '../profile/sub_page.dart';
+import 'change_email.dart';
 import 'change_password.dart';
 
 class SettingsScreen extends ConsumerWidget {
@@ -143,6 +144,7 @@ class SettingsSectionScreen extends StatelessWidget {
       // ruta antigua de dispositivos lleva al mismo sitio.
       'account' || 'devices' => const _AccountView(),
       'change-password' => const ChangePasswordScreen(),
+      'change-email' => const ChangeEmailScreen(),
       'appearance' => const _AppearanceView(),
       'notifications' => const _NotificationsView(),
       'privacy' => const _PrivacyView(),
@@ -284,6 +286,7 @@ class _AccountViewState extends ConsumerState<_AccountView> {
     final SessionController controller = ref.read(
       sessionControllerProvider.notifier,
     );
+    final String email = state.user?.email ?? '';
 
     return SubPage(
       title: AppStrings.profileAccount,
@@ -293,6 +296,17 @@ class _AccountViewState extends ConsumerState<_AccountView> {
           shell: MeloraShell.mobile,
           title: AppStrings.accountSignIn,
           rows: <SettingsRow>[
+            SettingsRow.label(
+              label: AppStrings.editProfileEmail,
+              subtitle: email.isEmpty ? null : email,
+              tag: email.isEmpty
+                  ? AppStrings.accountAddEmail
+                  : AppStrings.accountEmailChangePill,
+              tagColor: AppColors.textSecondary,
+              onTap: () => ref.read(meloraShellProvider) == MeloraShell.desktop
+                  ? unawaited(showChangeEmailDialog(context))
+                  : context.push(Routes.settingsSection('change-email')),
+            ),
             SettingsRow.navigable(
               label: AppStrings.accountChangePassword,
               onTap: () => ref.read(meloraShellProvider) == MeloraShell.desktop

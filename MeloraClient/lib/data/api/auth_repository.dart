@@ -13,6 +13,7 @@ import 'api_client.dart';
 import 'login_request.dart';
 import 'bootstrap_response.dart';
 import 'bootstrap_result.dart';
+import 'change_email_result.dart';
 import 'change_password_result.dart';
 import 'login_response.dart';
 import 'login_result.dart';
@@ -30,6 +31,7 @@ abstract class AuthRepository {
     required bool rememberDevice,
     String? deviceName,
     String? platform,
+
     /// D-96. Opcional: un cliente que no pueda guardarlo sigue entrando.
     String? deviceId,
   });
@@ -84,6 +86,14 @@ abstract class AuthRepository {
     required String baseUrl,
     required String currentPassword,
     required String newPassword,
+  });
+
+  /// `PATCH /api/v1/me/email` (M24a §2.5), autenticado. [email] `null` quita
+  /// el correo. Nunca lanza.
+  Future<ChangeEmailResult> changeEmail({
+    required String baseUrl,
+    required String currentPassword,
+    required String? email,
   });
 }
 
@@ -371,6 +381,36 @@ class DioAuthRepository implements AuthRepository {
         return const ChangePasswordRateLimited();
       default:
         return const ChangePasswordFailure();
+    }
+  }
+
+  @override
+  Future<ChangeEmailResult> changeEmail({
+    required String baseUrl,
+    required String currentPassword,
+    required String? email,
+  }) async {
+    try {
+      await _dio.patch<dynamic>(
+        '${_trim(baseUrl)}/api/v1/me/email',
+        data: <String, dynamic>{
+          'current_password': currentPassword,
+          'email': email,
+        },
+      );
+      return const ChangeEmailSuccess();
+    } on DioException catch (exception) {
+      final Map<String, dynamic>? body = _asJsonMap(exception.response?.data);
+      return switch (body?['code']) {
+        'users.email_invalid' => const ChangeEmailInvalid(),
+        'auth.invalid_current_password' => const ChangeEmailWrongPassword(),
+        'users.email_taken' => const ChangeEmailTaken(),
+        'rate_limited' => const ChangeEmailRateLimited(),
+        'unavailable' => const ChangeEmailUnavailable(),
+        _ => const ChangeEmailFailure(),
+      };
+    } catch (_) {
+      return const ChangeEmailFailure();
     }
   }
 

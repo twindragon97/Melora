@@ -1096,6 +1096,29 @@ abstract final class AppStrings {
       'Too many attempts. Wait a moment and try again.';
   static const String changePasswordFailed =
       'Password not changed. Check your connection and try again.';
+  static const String accountChangeEmail = 'Change email';
+  static const String accountAddEmail = 'Add email';
+  static const String accountEmailChangePill = 'Change';
+  static const String changeEmailNew = 'New email';
+  static const String changeEmailHint = 'Leave empty to remove your email.';
+  static const String changeEmailSave = 'Save email';
+  static const String changeEmailSaving = 'Saving…';
+  static const String changeEmailDone = 'Email updated';
+  static const String changeEmailRemoved = 'Email removed';
+  static const String changeEmailPasswordRequired =
+      'Enter your current password.';
+  static const String changeEmailWrongPassword = 'Wrong password.';
+  static const String changeEmailNotChanged =
+      'Email not changed. Check your password and try again.';
+  static const String changeEmailInvalid = 'Enter a valid email address.';
+  static const String changeEmailTaken =
+      'That email is already used by another account.';
+  static const String changeEmailRateLimited =
+      'Too many attempts. Wait a moment and try again.';
+  static const String changeEmailUnavailable =
+      'Email not changed. The server is busy; try again in a moment.';
+  static const String changeEmailFailed =
+      'Email not changed. Check your connection and try again.';
   static const String accountSessions = 'Active sessions';
   static const String accountCurrent = 'Current';
   static const String accountSignOutAll = 'Sign out everywhere';
