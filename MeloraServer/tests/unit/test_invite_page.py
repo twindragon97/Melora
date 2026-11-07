@@ -138,6 +138,11 @@ _VARIANTS = [
     f"/%69nvite/{_SECRET}",
     f"/invite%2F{_SECRET}",
     f"//invite/{_SECRET}",
+    f"/x/invite/{_SECRET}",
+    f"/./invite/{_SECRET}",
+    f"/%2569nvite/{_SECRET}",
+    f"/invite;x/{_SECRET}",
+    f"/melora/invite/{_SECRET}",
 ]
 
 
@@ -147,7 +152,13 @@ def test_redact_external_page_path_tapa_cada_variante_de_invite(path: str) -> No
 
 
 def test_rutas_parecidas_a_invite_no_se_tocan() -> None:
-    for path in ("/invitations/x", "/api/v1/invitations/preview", "/inviteX/abc", "/invite"):
+    for path in (
+        "/invitations/x",
+        "/api/v1/invitations/preview",
+        "/api/v1/admin/invitations/abc",
+        "/inviteX/abc",
+        "/invite",
+    ):
         assert redact_external_page_path(path) == path
 
 
@@ -169,7 +180,7 @@ def test_el_filtro_de_acceso_tapa_cada_variante_de_invite(path: str) -> None:
     assert "/invite/<redactado>" in record.getMessage()
 
 
-@pytest.mark.parametrize("path", [variant for variant in _VARIANTS if not variant.startswith("//")])
+@pytest.mark.parametrize("path", [variant for variant in _VARIANTS if not variant.startswith(("//", "/./"))])
 def test_el_registro_de_errores_no_lleva_el_codigo_de_invitacion(
     path: str, caplog: pytest.LogCaptureFixture
 ) -> None:

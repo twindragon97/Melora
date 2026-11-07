@@ -50,16 +50,26 @@ _EXTERNAL_PAGE_PATH = re.compile(
 )
 
 
-_INVITE_PREFIX = "invite/"
+_INVITE_SEGMENT = re.compile(r"(?:^|/)invite[/;]")
+_MAX_DECODE_PASSES = 5
 
 
 def _is_invite_path(path: str) -> bool:
     """Decide sobre la ruta decodificada y en minúsculas, porque es la que el enrutador acaba viendo.
 
     `/invite%2Fcódigo` y `/%69nvite/código` llegan a la ruta `/invite/{code}`; `/INVITE/…` da 404
-    pero también se registra. Un `/` inicial repetido tampoco la libra.
+    pero también se registra. Se decodifica hasta que no cambie (doble codificación) y el segmento
+    `invite` cuenta en cualquier posición: con `MELORA_PUBLIC_URL` en un subdirectorio, un proxy que
+    no quita el prefijo deja `/melora/invite/CÓDIGO` en el log de acceso como 404. Redactar de más
+    un 404 no cuesta nada; `/invitations/…` es otro segmento y no se toca.
     """
-    return unquote(path).lstrip("/").lower().startswith(_INVITE_PREFIX)
+    decoded = path
+    for _ in range(_MAX_DECODE_PASSES):
+        next_decoded = unquote(decoded)
+        if next_decoded == decoded:
+            break
+        decoded = next_decoded
+    return _INVITE_SEGMENT.search(decoded.lower()) is not None
 
 
 def redact_external_page_path(path: str) -> str:
