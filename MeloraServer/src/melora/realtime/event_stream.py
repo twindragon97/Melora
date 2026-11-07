@@ -58,8 +58,12 @@ STREAM_CLOSING = "stream_closing"
 
 
 class StreamLiveness(Protocol):
-    async def is_alive(self, session_id: uuid.UUID, user_id: uuid.UUID) -> bool:
-        """Si la sesión vive y su dueño conserva el permiso de descargas.
+    async def is_alive(
+        self, session_id: uuid.UUID, user_id: uuid.UUID, *, can_see_downloads: bool
+    ) -> bool:
+        """Si la sesión vive y el permiso de descargas efectivo sigue igual que
+        al admitir el stream (`can_see_downloads`). Si cambió, no vive: el
+        cliente reconecta y el stream nuevo nace con el valor actual.
         Una base que no responde levanta `DatabaseUnavailableError`."""
 
 
@@ -176,6 +180,7 @@ async def _watch_deadlines(
     liveness: StreamLiveness,
     user_id: uuid.UUID,
     session_id: uuid.UUID,
+    can_see_downloads: bool,
     superseded: asyncio.Event,
     shutdown: asyncio.Event,
     account_closed: asyncio.Event,
@@ -200,7 +205,9 @@ async def _watch_deadlines(
             return _reauthorize("token_expired")
         if monotonic() >= next_revalidation:
             try:
-                alive = await liveness.is_alive(session_id, user_id)
+                alive = await liveness.is_alive(
+                    session_id, user_id, can_see_downloads=can_see_downloads
+                )
             except DatabaseUnavailableError:
                 return _server_unavailable()
             except Exception as exc:
@@ -231,6 +238,7 @@ async def supervise_event_stream(
     liveness: StreamLiveness,
     user_id: uuid.UUID,
     session_id: uuid.UUID,
+    can_see_downloads: bool,
     access_token_expires_at: datetime,
     superseded: asyncio.Event | None = None,
     shutdown: asyncio.Event | None = None,
@@ -280,6 +288,7 @@ async def supervise_event_stream(
             liveness=liveness,
             user_id=user_id,
             session_id=session_id,
+            can_see_downloads=can_see_downloads,
             superseded=superseded or asyncio.Event(),
             shutdown=shutdown or asyncio.Event(),
             account_closed=account_closed or asyncio.Event(),

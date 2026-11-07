@@ -62,7 +62,9 @@ class FakeLiveness:
     def __init__(self) -> None:
         self.calls = 0
 
-    async def is_alive(self, session_id: uuid.UUID, user_id: uuid.UUID) -> bool:
+    async def is_alive(
+        self, session_id: uuid.UUID, user_id: uuid.UUID, *, can_see_downloads: bool
+    ) -> bool:
         self.calls += 1
         return True
 

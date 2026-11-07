@@ -54,7 +54,9 @@ class FakeReader:
 
 
 class AliveLiveness:
-    async def is_alive(self, session_id: uuid.UUID, user_id: uuid.UUID) -> bool:
+    async def is_alive(
+        self, session_id: uuid.UUID, user_id: uuid.UUID, *, can_see_downloads: bool
+    ) -> bool:
         return True
 
 
@@ -76,6 +78,7 @@ def _stream(
         liveness=AliveLiveness(),
         user_id=USER,
         session_id=SESSION,
+        can_see_downloads=True,
         access_token_expires_at=NOW + timedelta(seconds=expires_in),
         shutdown=shutdown,
         now=lambda: NOW,
@@ -268,10 +271,35 @@ def _liveness(rows: list[dict[str, object]], touched: list[uuid.UUID]) -> EventS
 async def test_una_sesion_viva_toca_last_seen_en_cada_revalidacion() -> None:
     touched: list[uuid.UUID] = []
 
-    alive = await _liveness([_row()], touched).is_alive(SESSION, USER)
+    alive = await _liveness([_row()], touched).is_alive(SESSION, USER, can_see_downloads=True)
 
     assert alive is True
     assert touched == [SESSION]
+
+
+_WITHOUT_DOWNLOADS = {"permission": "downloads.request", "granted": False}
+
+
+@pytest.mark.parametrize(
+    ("overrides", "admitted_with_downloads", "expected_alive"),
+    [
+        (_WITHOUT_DOWNLOADS, False, True),
+        (_WITHOUT_DOWNLOADS, True, False),
+        ({}, False, False),
+        ({}, True, True),
+    ],
+)
+async def test_el_permiso_de_descargas_debe_coincidir_con_el_de_la_admision(
+    overrides: dict[str, object], admitted_with_downloads: bool, expected_alive: bool
+) -> None:
+    touched: list[uuid.UUID] = []
+
+    alive = await _liveness([_row(**overrides)], touched).is_alive(
+        SESSION, USER, can_see_downloads=admitted_with_downloads
+    )
+
+    assert alive is expected_alive
+    assert touched == ([SESSION] if expected_alive else [])
 
 
 @pytest.mark.parametrize(
@@ -280,7 +308,9 @@ async def test_una_sesion_viva_toca_last_seen_en_cada_revalidacion() -> None:
 async def test_una_sesion_que_ya_no_vale_no_toca_last_seen(overrides: dict[str, object]) -> None:
     touched: list[uuid.UUID] = []
 
-    alive = await _liveness([_row(**overrides)], touched).is_alive(SESSION, USER)
+    alive = await _liveness([_row(**overrides)], touched).is_alive(
+        SESSION, USER, can_see_downloads=True
+    )
 
     assert alive is False
     assert touched == []

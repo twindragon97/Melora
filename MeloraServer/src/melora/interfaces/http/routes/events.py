@@ -199,6 +199,7 @@ def build_events_router(
             liveness=liveness,
             user_id=session.user_id,
             session_id=session.session_id,
+            can_see_downloads=can_see_downloads,
             access_token_expires_at=expires_at,
             superseded=ticket.superseded,
             shutdown=shutdown_event,

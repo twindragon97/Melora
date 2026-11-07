@@ -196,9 +196,13 @@ class FakeLiveness:
         self.unavailable = False
         self.crash = False
         self.calls: list[tuple[uuid.UUID, uuid.UUID]] = []
+        self.downloads_flags: list[bool] = []
 
-    async def is_alive(self, session_id: uuid.UUID, user_id: uuid.UUID) -> bool:
+    async def is_alive(
+        self, session_id: uuid.UUID, user_id: uuid.UUID, *, can_see_downloads: bool
+    ) -> bool:
         self.calls.append((session_id, user_id))
+        self.downloads_flags.append(can_see_downloads)
         if self.crash:
             raise ValueError("rol desconocido")
         if self.unavailable:
@@ -225,12 +229,14 @@ def _stream(
     capacity: int = STREAM_QUEUE_CAPACITY,
     superseded: asyncio.Event | None = None,
     min_ttl_for_snapshot: float = 0.0,
+    can_see_downloads: bool = True,
 ) -> AsyncIterator[StreamFrame]:
     return supervise_event_stream(
         hubs=hubs,
         liveness=liveness,
         user_id=USER,
         session_id=SESSION,
+        can_see_downloads=can_see_downloads,
         access_token_expires_at=NOW + timedelta(seconds=expires_in),
         now=lambda: NOW,
         revalidation_interval_seconds=revalidation,
@@ -340,6 +346,19 @@ async def test_revalida_por_sesion_y_cierra_si_ya_no_vale(
     assert frames[-1] == StreamFrame("reauthorize_required", {"reason": "session_invalid"})
     assert liveness.calls == [(SESSION, USER)]
     assert len(hubs) == 0
+
+
+@pytest.mark.parametrize("can_see_downloads", [True, False])
+async def test_revalida_con_el_permiso_de_descargas_con_el_que_se_admitio_el_stream(
+    registry: tuple[HubRegistry, FakeReader], can_see_downloads: bool
+) -> None:
+    hubs, _ = registry
+    liveness = FakeLiveness()
+    liveness.alive = False
+
+    await _rest(_stream(hubs, liveness, revalidation=0.05, can_see_downloads=can_see_downloads))
+
+    assert liveness.downloads_flags == [can_see_downloads]
 
 
 async def test_una_sesion_viva_se_revalida_cada_intervalo_y_sigue(
@@ -470,6 +489,7 @@ async def test_un_consumidor_que_no_lee_no_impide_que_el_ttl_cierre_y_de_baja(
         liveness=FakeLiveness(),
         user_id=USER,
         session_id=SESSION,
+        can_see_downloads=True,
         access_token_expires_at=NOW + timedelta(seconds=0.2),
         min_ttl_for_snapshot_seconds=0.0,
         now=lambda: NOW,

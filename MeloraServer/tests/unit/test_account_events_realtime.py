@@ -53,7 +53,9 @@ class _Reader:
 class _NeverRevalidated:
     """Si el cierre dependiera de la revalidación de 30 s, esta prueba lo vería: aquí no se llega."""
 
-    async def is_alive(self, session_id: uuid.UUID, user_id: uuid.UUID) -> bool:
+    async def is_alive(
+        self, session_id: uuid.UUID, user_id: uuid.UUID, *, can_see_downloads: bool
+    ) -> bool:
         raise AssertionError("el cierre no debe esperar a la revalidación")
 
 
@@ -86,6 +88,7 @@ async def _open(
         liveness=_NeverRevalidated(),
         user_id=user_id,
         session_id=session_id,
+        can_see_downloads=True,
         access_token_expires_at=NOW + timedelta(seconds=600),
         account_closed=ticket.account_closed,
         now=lambda: NOW,

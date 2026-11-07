@@ -2,11 +2,14 @@
 
 Mismo patrón que `media/session_liveness.py:MediaSessionLiveness` (busca por
 `session_id`, no por access token: el stream sobrevive a la renovación del
-token hasta su propio plazo) y la misma consulta. Distinto permiso: aquí hace
-falta `downloads.request`, el de `GET /me/downloads`.
+token hasta su propio plazo) y la misma consulta.
 
 Viva es la condición única del servidor: sin `revoked_at`, sin haber llegado a
-`expires_at`, cuenta `active`, y además el permiso de descargas efectivo. Se
+`expires_at`, cuenta `active`, y además que el permiso `downloads.request`
+efectivo coincida con `can_see_downloads`, el valor con el que se admitió el
+stream (que filtra sus tramas de descargas). Quien no lo tiene puede mantener
+el stream; si el permiso cambia en cualquier sentido, se cierra y el cliente
+reconecta con el valor nuevo: red por si se pierde el NOTIFY del cambio. Se
 consulta la base en cada revalidación, sin caché.
 """
 
@@ -42,7 +45,9 @@ class EventStreamLiveness:
         self._touch_last_seen = touch_last_seen
         self._now = clock or (lambda: datetime.now(timezone.utc))
 
-    async def is_alive(self, session_id: uuid.UUID, user_id: uuid.UUID) -> bool:
+    async def is_alive(
+        self, session_id: uuid.UUID, user_id: uuid.UUID, *, can_see_downloads: bool
+    ) -> bool:
         try:
             async with self._engine.connect() as connection:
                 rows = (
@@ -64,7 +69,8 @@ class EventStreamLiveness:
             return False
         if row["status"] != "active":
             return False
-        if Permission.DOWNLOADS_REQUEST not in effective_permissions(rows):
+        has_downloads_permission = Permission.DOWNLOADS_REQUEST in effective_permissions(rows)
+        if has_downloads_permission != can_see_downloads:
             return False
         if self._touch_last_seen is not None:
             await self._touch_last_seen(session_id)
