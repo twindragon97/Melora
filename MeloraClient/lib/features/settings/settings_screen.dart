@@ -638,7 +638,15 @@ class _AccountHero extends StatelessWidget {
               ],
             ),
           ),
-          GestureDetector(
+          Semantics(
+            button: true,
+            enabled: true,
+            excludeSemantics: true,
+            label: isDesktop
+                ? AppStrings.profileEditProfile
+                : AppStrings.accountEditPill,
+            onTap: onEdit,
+            child: GestureDetector(
             behavior: HitTestBehavior.opaque,
             onTap: onEdit,
             child: Container(
@@ -658,6 +666,7 @@ class _AccountHero extends StatelessWidget {
                   color: AppColors.textSecondary,
                 ),
               ),
+            ),
             ),
           ),
         ],

@@ -1151,6 +1151,9 @@ abstract final class AppStrings {
       'Not saved. The server is busy; try again in a moment.';
   static const String editProfileFailed =
       'Not saved. Check your connection and try again.';
+  /// La foto se guardó pero el nombre no: «Not saved» a secas mentiría.
+  static const String editProfilePhotoSavedNameNot =
+      'Photo saved. Name not saved; try again.';
   static const String accountSessions = 'Active sessions';
   static const String accountCurrent = 'Current';
   static const String accountSignOutAll = 'Sign out everywhere';

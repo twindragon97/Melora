@@ -277,9 +277,17 @@ class _ChangeEmailFormState extends ConsumerState<ChangeEmailForm> {
     final bool reduceMotion =
         MediaQuery.disableAnimationsOf(context) ||
         View.of(context).platformDispatcher.accessibilityFeatures.reduceMotion;
-    return GestureDetector(
+    return Semantics(
+      button: true,
+      enabled: !_saving,
+      excludeSemantics: true,
+      label: _saving
+          ? AppStrings.changeEmailSaving
+          : AppStrings.changeEmailSave,
       onTap: _saving ? null : _submit,
-      child: Container(
+      child: GestureDetector(
+        onTap: _saving ? null : _submit,
+        child: Container(
         height: 48,
         padding: const EdgeInsets.symmetric(horizontal: 22),
         alignment: Alignment.center,
@@ -311,6 +319,7 @@ class _ChangeEmailFormState extends ConsumerState<ChangeEmailForm> {
             ),
           ],
         ),
+      ),
       ),
     );
   }

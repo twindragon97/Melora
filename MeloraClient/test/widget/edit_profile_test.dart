@@ -177,6 +177,7 @@ Future<ProviderContainer> _pump(
   _Adapter adapter, {
   String? avatarVersion,
   Uint8List? picked,
+  bool disableAnimations = false,
 }) async {
   tester.view.physicalSize = shell == MeloraShell.mobile
       ? const Size(412, 2000)
@@ -216,6 +217,12 @@ Future<ProviderContainer> _pump(
       container: container,
       child: MaterialApp.router(
         routerConfig: router,
+        builder: (BuildContext context, Widget? child) => MediaQuery(
+          data: MediaQuery.of(
+            context,
+          ).copyWith(disableAnimations: disableAnimations),
+          child: child!,
+        ),
         theme: shell == MeloraShell.mobile
             ? MeloraTheme.mobile()
             : MeloraTheme.desktop(),
@@ -498,37 +505,38 @@ void main() {
         expect(find.text(AppStrings.editProfileSave), findsNothing);
       });
 
-      testWidgets('415 al guardar: sigue abierta, con vista previa y sin nombre', (
-        WidgetTester tester,
-      ) async {
-        final _Adapter adapter = _Adapter(
-          put: (415, _problem(415, 'users.avatar_unsupported', 'solo PNG')),
-          avatarBytes: _png,
-        );
-        final ProviderContainer container = await _pump(
-          tester,
-          shell,
-          adapter,
-          avatarVersion: 'v1',
-          picked: _png,
-        );
-        await tester.tap(find.text(AppStrings.editProfileChangePhoto));
-        await tester.pumpAndSettle();
-        await tester.enterText(find.byType(TextField), 'New Name');
-        await tester.tap(find.text(AppStrings.editProfileSave));
-        await tester.pumpAndSettle();
+      testWidgets(
+        '415 al guardar: sigue abierta, con vista previa y sin nombre',
+        (WidgetTester tester) async {
+          final _Adapter adapter = _Adapter(
+            put: (415, _problem(415, 'users.avatar_unsupported', 'solo PNG')),
+            avatarBytes: _png,
+          );
+          final ProviderContainer container = await _pump(
+            tester,
+            shell,
+            adapter,
+            avatarVersion: 'v1',
+            picked: _png,
+          );
+          await tester.tap(find.text(AppStrings.editProfileChangePhoto));
+          await tester.pumpAndSettle();
+          await tester.enterText(find.byType(TextField), 'New Name');
+          await tester.tap(find.text(AppStrings.editProfileSave));
+          await tester.pumpAndSettle();
 
-        expect(
-          find.text(AppStrings.editProfilePhotoUnsupported),
-          findsOneWidget,
-        );
-        expect(find.text(AppStrings.editProfileSave), findsOneWidget);
-        expect(adapter.of('PATCH'), isEmpty);
-        expect(_user(container).avatarVersion, 'v1');
-        expect(_user(container).displayName, 'Old Name');
-        expect(find.byType(Image), findsWidgets);
-        expect(find.text(AppStrings.editProfileRemovePhoto), findsOneWidget);
-      });
+          expect(
+            find.text(AppStrings.editProfilePhotoUnsupported),
+            findsOneWidget,
+          );
+          expect(find.text(AppStrings.editProfileSave), findsOneWidget);
+          expect(adapter.of('PATCH'), isEmpty);
+          expect(_user(container).avatarVersion, 'v1');
+          expect(_user(container).displayName, 'Old Name');
+          expect(find.byType(Image), findsWidgets);
+          expect(find.text(AppStrings.editProfileRemovePhoto), findsOneWidget);
+        },
+      );
 
       testWidgets('foto aplicada y nombre rechazado: la foto queda en sesión', (
         WidgetTester tester,
@@ -561,41 +569,42 @@ void main() {
         expect(adapter.of('PATCH'), hasLength(2));
       });
 
-      testWidgets('cerrar la hoja con el guardado en vuelo aplica foto y nombre', (
-        WidgetTester tester,
-      ) async {
-        final Completer<void> gate = Completer<void>();
-        final _Adapter adapter = _Adapter(avatarBytes: _png, gate: gate);
-        final ProviderContainer container = await _pump(
-          tester,
-          shell,
-          adapter,
-          picked: _png,
-        );
-        await tester.tap(find.text(AppStrings.editProfileChangePhoto));
-        await tester.pumpAndSettle();
-        await tester.enterText(find.byType(TextField), 'New Name');
-        await tester.tap(find.text(AppStrings.editProfileSave));
-        await tester.pump(const Duration(milliseconds: 100));
-        expect(adapter.of('PUT'), hasLength(1));
+      testWidgets(
+        'cerrar la hoja con el guardado en vuelo aplica foto y nombre',
+        (WidgetTester tester) async {
+          final Completer<void> gate = Completer<void>();
+          final _Adapter adapter = _Adapter(avatarBytes: _png, gate: gate);
+          final ProviderContainer container = await _pump(
+            tester,
+            shell,
+            adapter,
+            picked: _png,
+          );
+          await tester.tap(find.text(AppStrings.editProfileChangePhoto));
+          await tester.pumpAndSettle();
+          await tester.enterText(find.byType(TextField), 'New Name');
+          await tester.tap(find.text(AppStrings.editProfileSave));
+          await tester.pump(const Duration(milliseconds: 100));
+          expect(adapter.of('PUT'), hasLength(1));
 
-        Navigator.of(tester.element(find.byType(EditProfileForm))).pop();
-        await tester.pumpAndSettle();
-        expect(find.text(AppStrings.editProfileSave), findsNothing);
+          Navigator.of(tester.element(find.byType(EditProfileForm))).pop();
+          await tester.pumpAndSettle();
+          expect(find.text(AppStrings.editProfileSave), findsNothing);
 
-        gate.complete();
-        await tester.pumpAndSettle();
-        // Deja correr la descarga del avatar nuevo que lanza el hero.
-        await tester.pump(const Duration(seconds: 1));
+          gate.complete();
+          await tester.pumpAndSettle();
+          // Deja correr la descarga del avatar nuevo que lanza el hero.
+          await tester.pump(const Duration(seconds: 1));
 
-        expect(adapter.of('PATCH'), hasLength(1));
-        expect(_user(container).avatarVersion, 'v2');
-        expect(_user(container).displayName, 'New Name');
-        expect(
-          container.read(toastControllerProvider).message,
-          AppStrings.editProfileDone,
-        );
-      });
+          expect(adapter.of('PATCH'), hasLength(1));
+          expect(_user(container).avatarVersion, 'v2');
+          expect(_user(container).displayName, 'New Name');
+          expect(
+            container.read(toastControllerProvider).message,
+            AppStrings.editProfileDone,
+          );
+        },
+      );
 
       testWidgets('cerrar la hoja y fallar el guardado: aviso, no silencio', (
         WidgetTester tester,
@@ -628,6 +637,157 @@ void main() {
           container.read(toastControllerProvider).message,
           AppStrings.editProfileFailed,
         );
+      });
+
+      Future<void> startSaving(
+        WidgetTester tester,
+        Completer<void> gate, {
+        bool disableAnimations = false,
+      }) async {
+        await _pump(
+          tester,
+          shell,
+          _Adapter(gate: gate),
+          disableAnimations: disableAnimations,
+        );
+        await tester.enterText(find.byType(TextField), 'New Name');
+        await tester.tap(find.text(AppStrings.editProfileSave));
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(find.text(AppStrings.editProfileSaving), findsOneWidget);
+      }
+
+      testWidgets('guardando muestra la rueda', (WidgetTester tester) async {
+        final Completer<void> gate = Completer<void>();
+        await startSaving(tester, gate);
+        expect(find.byType(CircularProgressIndicator), findsOneWidget);
+        gate.complete();
+        await tester.pumpAndSettle();
+      });
+
+      testWidgets('disableAnimations: guardando no hay rueda', (
+        WidgetTester tester,
+      ) async {
+        final Completer<void> gate = Completer<void>();
+        await startSaving(tester, gate, disableAnimations: true);
+        expect(find.byType(CircularProgressIndicator), findsNothing);
+        gate.complete();
+        await tester.pumpAndSettle();
+      });
+
+      testWidgets('reduceMotion de la plataforma: guardando no hay rueda', (
+        WidgetTester tester,
+      ) async {
+        tester.platformDispatcher.accessibilityFeaturesTestValue =
+            const FakeAccessibilityFeatures(reduceMotion: true);
+        addTearDown(
+          tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+        );
+        final Completer<void> gate = Completer<void>();
+        await startSaving(tester, gate);
+        expect(find.byType(CircularProgressIndicator), findsNothing);
+        gate.complete();
+        await tester.pumpAndSettle();
+      });
+
+      testWidgets('Edit y Save exponen rol de botón y estado habilitado', (
+        WidgetTester tester,
+      ) async {
+        final SemanticsHandle handle = tester.ensureSemantics();
+        final Completer<void> gate = Completer<void>();
+        await _pump(tester, shell, _Adapter(gate: gate));
+        expect(
+          tester.getSemantics(
+            find.bySemanticsLabel(AppStrings.editProfileSave),
+          ),
+          matchesSemantics(
+            label: AppStrings.editProfileSave,
+            isButton: true,
+            hasEnabledState: true,
+            isEnabled: true,
+            hasTapAction: true,
+          ),
+        );
+        await tester.enterText(find.byType(TextField), 'New Name');
+        await tester.tap(find.text(AppStrings.editProfileSave));
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(
+          tester.getSemantics(
+            find.bySemanticsLabel(AppStrings.editProfileSaving),
+          ),
+          matchesSemantics(
+            label: AppStrings.editProfileSaving,
+            isButton: true,
+            hasEnabledState: true,
+            isEnabled: false,
+          ),
+        );
+        gate.complete();
+        await tester.pumpAndSettle();
+        handle.dispose();
+      });
+
+      testWidgets('el hero Edit es un botón habilitado', (
+        WidgetTester tester,
+      ) async {
+        final SemanticsHandle handle = tester.ensureSemantics();
+        await _pump(tester, shell, _Adapter());
+        await tester.tap(find.text(AppStrings.editProfileSave));
+        await tester.pumpAndSettle();
+        final String editLabel = shell == MeloraShell.mobile
+            ? AppStrings.accountEditPill
+            : AppStrings.profileEditProfile;
+        // En móvil el botón se fusiona con el nombre y el rol del hero, de ahí
+        // el patrón en vez de la etiqueta exacta.
+        expect(
+          tester.getSemantics(find.bySemanticsLabel(RegExp('$editLabel\$'))),
+          isSemantics(
+            isButton: true,
+            hasEnabledState: true,
+            isEnabled: true,
+            hasTapAction: true,
+          ),
+        );
+        handle.dispose();
+      });
+
+      testWidgets('foto guardada y nombre no: el aviso lo dice', (
+        WidgetTester tester,
+      ) async {
+        final _Adapter adapter = _Adapter(
+          patch: (500, _problem(500, 'internal', 'x')),
+          avatarBytes: _png,
+        );
+        final ProviderContainer container = await _pump(
+          tester,
+          shell,
+          adapter,
+          picked: _png,
+        );
+        await tester.tap(find.text(AppStrings.editProfileChangePhoto));
+        await tester.pumpAndSettle();
+        await tester.enterText(find.byType(TextField), 'New Name');
+        await tester.tap(find.text(AppStrings.editProfileSave));
+        await tester.pumpAndSettle();
+
+        expect(_user(container).avatarVersion, 'v2');
+        expect(
+          find.text(AppStrings.editProfilePhotoSavedNameNot),
+          findsOneWidget,
+        );
+        expect(find.text(AppStrings.editProfileFailed), findsNothing);
+      });
+
+      testWidgets('sólo el nombre falla: el aviso sigue siendo «Not saved»', (
+        WidgetTester tester,
+      ) async {
+        final _Adapter adapter = _Adapter(
+          patch: (500, _problem(500, 'internal', 'x')),
+        );
+        await _pump(tester, shell, adapter);
+        await tester.enterText(find.byType(TextField), 'New Name');
+        await tester.tap(find.text(AppStrings.editProfileSave));
+        await tester.pumpAndSettle();
+        expect(find.text(AppStrings.editProfileFailed), findsOneWidget);
       });
 
       testWidgets('cancelar el selector no deja nada preparado', (

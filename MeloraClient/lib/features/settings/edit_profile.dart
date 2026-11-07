@@ -226,10 +226,14 @@ class _EditProfileFormState extends ConsumerState<EditProfileForm> {
       );
       if (result is! ProfileUpdated) {
         if (!mounted) {
-          toast.show(AppStrings.editProfileFailed);
+          toast.show(
+            photoChanged
+                ? AppStrings.editProfilePhotoSavedNameNot
+                : AppStrings.editProfileFailed,
+          );
           return;
         }
-        _showNameFailure(result);
+        _showNameFailure(result, photoSaved: photoChanged);
         return;
       }
       session.setDisplayName(sent);
@@ -240,7 +244,10 @@ class _EditProfileFormState extends ConsumerState<EditProfileForm> {
     }
   }
 
-  void _showNameFailure(ProfileUpdateResult result) {
+  void _showNameFailure(
+    ProfileUpdateResult result, {
+    required bool photoSaved,
+  }) {
     String? nameError;
     String? banner;
     switch (result) {
@@ -253,6 +260,10 @@ class _EditProfileFormState extends ConsumerState<EditProfileForm> {
       default:
         banner = AppStrings.editProfileFailed;
     }
+    // La foto ya está guardada: el aviso genérico «Not saved» sería falso.
+    if (photoSaved && banner != null) {
+      banner = AppStrings.editProfilePhotoSavedNameNot;
+    }
     setState(() {
       _saving = false;
       _nameError = nameError;
@@ -264,6 +275,10 @@ class _EditProfileFormState extends ConsumerState<EditProfileForm> {
   @override
   Widget build(BuildContext context) {
     final MeloraShell shell = ref.watch(meloraShellProvider);
+    // R11: con movimiento reducido no hay rueda; el texto «Saving…» basta.
+    final bool reduceMotion =
+        MediaQuery.disableAnimationsOf(context) ||
+        View.of(context).platformDispatcher.accessibilityFeatures.reduceMotion;
     final User? user = ref.watch(sessionControllerProvider).user;
     final bool hasPhoto =
         _stagedPhoto != null || (user?.avatarVersion != null && !_removeStaged);
@@ -332,7 +347,15 @@ class _EditProfileFormState extends ConsumerState<EditProfileForm> {
           ),
         ],
         const SizedBox(height: 16),
-        GestureDetector(
+        Semantics(
+          button: true,
+          enabled: !_saving,
+          excludeSemantics: true,
+          label: _saving
+              ? AppStrings.editProfileSaving
+              : AppStrings.editProfileSave,
+          onTap: _saving ? null : _save,
+          child: GestureDetector(
           onTap: _saving ? null : _save,
           child: Container(
             height: 48,
@@ -344,7 +367,7 @@ class _EditProfileFormState extends ConsumerState<EditProfileForm> {
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: <Widget>[
-                if (_saving) ...<Widget>[
+                if (_saving && !reduceMotion) ...<Widget>[
                   const SizedBox(
                     width: 16,
                     height: 16,
@@ -365,6 +388,7 @@ class _EditProfileFormState extends ConsumerState<EditProfileForm> {
                 ),
               ],
             ),
+          ),
           ),
         ),
       ],
