@@ -27,9 +27,9 @@ ejecuta la **batería completa** con `MELORA_DB_NAME=melora_ci`. Toda mutación 
 | **M24a-1a** · Cimientos de seguridad + cambiar contraseña | digest en `app_user` (H1, N3) y su relleno; diario de seguridad (§6 del ADR); break-glass escribe en el diario; `POST /me/password` | 0055, 0056, 0057 | S×7, I×3, C×1 |
 | **M24a-1b** · Resto de «Tu cuenta» | email opcional y su cambio; nombre visible; avatar (B8); fila 2FA «Coming soon» | 0058, 0059 | S×4, I×1, C×3 |
 | **M24a-2** · Usuarios | lista y ficha reales; desactivar/reactivar; rol; concesiones (B3); eventos `account.*` y cierre de `/events` (B4); pantalla de auditoría | 0060 | S×7, I×2, C×4 |
-| **M24a-3** · Invitaciones | `invitation`; crear/revocar/listar; `preview`/`register`; `/invite/{código}`; `MELORA_PUBLIC_URL` y `client_base_url` (B5); A4, N2, N4; purga | 0061 | S×8, I×2, C×4 |
-| **M24a-4** · Reset por admin | `credential_reset`; emisión; `/reset` con fragmento y CSP por hash (D-332); canje en la app; A3, N5, B7 | 0062 | S×5, I×2, C×2 |
-| **M24a-5** · Borrar usuario | `delete_user_account` `SECURITY DEFINER` (A1, A2, N1); GRANTs `DELETE`; CLI y API por el mismo código; ataques | 0063, 0064 | S×4, I×2, C×1 |
+| **M24a-3** · Invitaciones | `invitation`; crear/revocar/listar; `preview`/`register`; `/invite/{código}`; `MELORA_PUBLIC_URL` y `client_base_url` (B5); A4, N2, N4; purga | 0062 | S×8, I×2, C×4 |
+| **M24a-4** · Reset por admin | `credential_reset`; emisión; `/reset` con fragmento y CSP por hash (D-332); canje en la app; A3, N5, B7 | 0063 | S×5, I×2, C×2 |
+| **M24a-5** · Borrar usuario | `delete_user_account` `SECURITY DEFINER` (A1, A2, N1); GRANTs `DELETE`; CLI y API por el mismo código; ataques | 0064, 0065 | S×4, I×2, C×1 |
 | **M24a-6** · Traspaso de Owner | `POST /admin/users/{id}/owner-transfer` | — | S×1, I×1, C×1 |
 
 ### 0.1 Por qué M24a-1 se parte en 1a y 1b (propuesta pedida por el orquestador)
@@ -59,14 +59,28 @@ ADR §10 agrupa por objeto (`0055` = `invitation` + `credential_reset`, `0056` =
 | 0056 (parte email) | **0058** | `app_user.email` nullable, único cuando existe |
 | 0060 | **0059** | `user_avatar` |
 | 0059 (parte grants) | **0060** | `INSERT/DELETE` de `melora_app` en `user_permission_grant` |
-| 0055 (parte invitación) | **0061** | `invitation` |
-| 0055 (parte reset) | **0062** | `credential_reset` |
-| 0058 | **0063** | `delete_user_account(...)`, `REVOKE TEMPORARY … FROM PUBLIC` |
-| 0059 (parte borrado) | **0064** | `DELETE` de `melora_app` en las seis tablas de §1 |
+| (ninguna: arreglo B de la auditoría de M24a-2) | **0061** | `INSERT` por columnas en `user_permission_grant` |
+| 0055 (parte invitación) | **0062** | `invitation` |
+| 0055 (parte reset) | **0063** | `credential_reset` |
+| 0058 | **0064** | `delete_user_account(...)`, `REVOKE TEMPORARY … FROM PUBLIC` |
+| 0059 (parte borrado) | **0065** | `DELETE` de `melora_app` en las seis tablas de §1 |
 
 **Corrección (M24a-1a F4):** la **0057** no es del ADR ni de 1b: es el endurecimiento B3 de 1a
 (`0057_security_journal_grants`), una migración nueva porque la 0056 ya estaba comitida y es inmutable. Por eso las
 migraciones de M24a-1b y siguientes, que eran 0057, 0058…, se desplazan una (0058 a 0064).
+
+**Segunda corrección (M24a-2, 2026-11-07):** M24a-2 necesitó una migración más,
+`0061_grant_column_privileges` (arreglo B de su auditoría: `INSERT` por columnas en `user_permission_grant`). Desde
+ahí todo se desplaza una:
+
+| Contenido | Antes | Ahora |
+|---|---|---|
+| `invitation` (M24a-3) | 0061 | **0062** |
+| `credential_reset` (M24a-4) | 0062 | **0063** |
+| `delete_user_account` (M24a-5) | 0063 | **0064** |
+| `DELETE` en las seis tablas (M24a-5) | 0064 | **0065** |
+
+Los números de §0, §4, §5 y §6 ya están corregidos.
 
 El **contenido** de cada migración es el del ADR; sólo cambian número y agrupación. Números tentativos: si entre
 entregas se comita otra migración, se corren. Los encargos citan **esta spec**, no la tabla del ADR. El orquestador
@@ -504,7 +518,7 @@ registro en la app (04) que acepta el código o el enlace; documentación de `ME
 
 ### 4.2 Migración
 
-**`0061_invitation`** con las columnas de ADR §2 (`id`, `code_hash` único, `offered_role` CHECK `listener|admin`,
+**`0062_invitation`** con las columnas de ADR §2 (`id`, `code_hash` único, `offered_role` CHECK `listener|admin`,
 `created_by_user_id` y `redeemed_by_user_id` `ON DELETE CASCADE`, `created_at`, `expires_at`, `max_uses` = 1, `uses`
 con `CHECK uses <= max_uses`, `failed_attempts`, `revoked_at`, `link_base_url`, `redeemed_at`). GRANT `S/I/U/D` a
 `melora_app`; `S, DELETE` al worker. **No** entra en `USER_SCOPED_TABLES` (excepción documentada en ADR §2). Al
@@ -547,7 +561,7 @@ con `CHECK uses <= max_uses`, `failed_attempts`, `revoked_at`, `link_base_url`, 
 
 | Pieza | Quién | Contenido | Depende de |
 |---|---|---|---|
-| **S1** | server | 0061 + generación/normalización del código (módulo puro, compartido con M24a-4) | — |
+| **S1** | server | 0062 + generación/normalización del código (módulo puro, compartido con M24a-4) | — |
 | **S2** | server | Validación de `MELORA_PUBLIC_URL` y `client_base_url` (módulo puro, compartido con M24a-4) + arranque | — |
 | **S3** | server | Crear / listar / revocar invitación | S1, S2 |
 | **S4** | server | `preview` (con N4) y su límite | S3 |
@@ -601,7 +615,7 @@ canje en la app que acepta código o enlace `[OWNER D-333]`; revocación de rese
 
 ### 5.2 Migración
 
-**`0062_credential_reset`** con las columnas de ADR §3. GRANT `S/I/U/D` a `melora_app`; `S, DELETE` al worker. Al
+**`0063_credential_reset`** con las columnas de ADR §3. GRANT `S/I/U/D` a `melora_app`; `S, DELETE` al worker. Al
 `TRUNCATE` de `test_owner_bootstrap.py`. Índice único parcial de un token vivo por usuario `[PROPIO]` (refuerza «emitir
 uno nuevo revoca el anterior»).
 
@@ -629,7 +643,7 @@ uno nuevo revoca el anterior»).
 
 | Pieza | Quién | Contenido | Depende de |
 |---|---|---|---|
-| **S1** | server | 0062 + emisión | M24a-3 S1/S2 |
+| **S1** | server | 0063 + emisión | M24a-3 S1/S2 |
 | **S2** | server | Canje en dos fases (A3, N5) | S1 |
 | **S3** | server | Defensas del canje: exención de cupo sólo con token canjeable, tope de fallos (N2, B7), lista de rutas públicas | S2 |
 | **S4** | server | Página `/reset` con CSP por hash y sus pruebas (hash fijado, un único script), `/reset/*` → 404 redactado | M24a-3 S7 |
@@ -676,8 +690,8 @@ pasa a usar la función con actor `system` como `melora_owner`; diario `user_del
 
 ### 6.2 Migraciones
 
-**`0063_delete_user_account`** (función, `REVOKE ALL … FROM PUBLIC`, `GRANT EXECUTE` sólo a `melora_app`; el worker no;
-`REVOKE TEMPORARY`). **`0064_user_delete_grants`** (`DELETE` de `melora_app` en `job_requester`,
+**`0064_delete_user_account`** (función, `REVOKE ALL … FROM PUBLIC`, `GRANT EXECUTE` sólo a `melora_app`; el worker no;
+`REVOKE TEMPORARY`). **`0065_user_delete_grants`** (`DELETE` de `melora_app` en `job_requester`,
 `user_scheduler_state`, `listen`, `playlist`, `personalization_settings`, `recommendation_item`). Las dos con batería
 completa.
 
@@ -693,8 +707,8 @@ borra y lo que se conserva (D-328.2).
 
 | Pieza | Quién | Contenido | Depende de |
 |---|---|---|---|
-| **S1** | server | 0063: la función y sus pruebas unitarias en base | 1a (digest, diario) |
-| **S2** | server | 0064 + `user_deletion.py` sobre la función (CLI y API) + diario `user_deleted` | S1 |
+| **S1** | server | 0064: la función y sus pruebas unitarias en base | 1a (digest, diario) |
+| **S2** | server | 0065 + `user_deletion.py` sobre la función (CLI y API) + diario `user_deleted` | S1 |
 | **S3** | server | `DELETE /admin/users/{id}` | S2, M24a-2 |
 | **S4** | server | Ataques en `scripts/attack_audit_triggers.py` (I1 por la función; tabla temporal sombra) | S1 |
 | **I1** | test-verifier | A2 con y sin savepoint, otra transacción, otro objetivo; N1 desde `melora_app`, `melora_owner` y un rol de prueba con `EXECUTE` | S2 |
