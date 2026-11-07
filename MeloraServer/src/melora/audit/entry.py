@@ -93,6 +93,8 @@ class AuditAction(StrEnum):
     USERS_DELETE = "users.delete"
     #: Cambio de la propia contraseña (M24a §1.4). Sin valores: sólo `field=password, changed=true`.
     USERS_PASSWORD_CHANGED = "users.password.changed"
+    #: Cambio o borrado del propio email (M24a-1b). Sin valores: sólo `field=email, changed=true`.
+    USERS_EMAIL_CHANGED = "users.email.changed"
     TOOLCHAIN_YTDLP_UPDATE = "toolchain.ytdlp.update"
     LASTFM_LINKED = "lastfm.linked"
     LASTFM_UNLINKED = "lastfm.unlinked"

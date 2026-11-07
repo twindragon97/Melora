@@ -78,6 +78,8 @@ from melora.interfaces.http.routes.admin_audit import build_admin_audit_router
 from melora.interfaces.http.routes.admin_settings import build_admin_settings_router
 from melora.interfaces.http.routes.admin_status import build_admin_status_router
 from melora.identity.password_change import PasswordChangeService
+from melora.identity.email_change import EmailChangeService
+from melora.interfaces.http.routes.me_email import ME_EMAIL_PATH, build_me_email_router
 from melora.interfaces.http.routes.me_password import ME_PASSWORD_PATH, build_me_password_router
 from melora.interfaces.http.routes.reauth import build_reauth_router
 from melora.interfaces.http.artwork_serving import ArtworkServing
@@ -282,6 +284,9 @@ _PASSWORD_CHANGE_RATE_LIMIT = RateLimitRule(
     method="POST", path=ME_PASSWORD_PATH, limit_per_minute=5
 )
 _PASSWORD_CHANGE_PER_USER_RATE_LIMIT_PER_MINUTE = 5
+# M24a-1b S1: cambiar el email también verifica la actual con Argon2id: mismo tope que la contraseña.
+_EMAIL_CHANGE_RATE_LIMIT = RateLimitRule(method="PATCH", path=ME_EMAIL_PATH, limit_per_minute=5)
+_EMAIL_CHANGE_PER_USER_RATE_LIMIT_PER_MINUTE = 5
 # M4 §7.2: 60/min por IP, **además** del 60/min por sesión que aplica
 # `RefreshSessionRateLimiter` dentro de `routes/refresh.py` -- sin este
 # segundo contador, cambiar de prefijo en cada petición saltaría el límite
@@ -805,6 +810,13 @@ def create_app(
             RefreshSessionRateLimiter(limit_per_minute=_PASSWORD_CHANGE_PER_USER_RATE_LIMIT_PER_MINUTE),
         )
     )
+    # M24a-1b S1. Sin diario ni llavero: el email no es una credencial (ADR-0039 §5).
+    app.include_router(
+        build_me_email_router(
+            EmailChangeService(engine=app_engine, hasher=password_hasher),
+            RefreshSessionRateLimiter(limit_per_minute=_EMAIL_CHANGE_PER_USER_RATE_LIMIT_PER_MINUTE),
+        )
+    )
     # M21 S5. El cliente de Last.fm es síncrono (se llama con `to_thread`) y sin conexiones hasta la
     # primera llamada, así que no hay nada que cerrar si la instancia no tiene credenciales.
     lastfm_http_client = build_lastfm_http_client()
@@ -1280,6 +1292,7 @@ def create_app(
             _LOGIN_RATE_LIMIT,
             _REAUTH_RATE_LIMIT,
             _PASSWORD_CHANGE_RATE_LIMIT,
+            _EMAIL_CHANGE_RATE_LIMIT,
             _REFRESH_RATE_LIMIT,
             _LASTFM_CALLBACK_RATE_LIMIT,
         ),

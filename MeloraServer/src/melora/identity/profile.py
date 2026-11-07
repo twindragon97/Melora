@@ -38,7 +38,8 @@ class UserProfile:
     id: UUID
     username: str
     display_name: str
-    email: str
+    #: `None` desde la 0058: el correo es opcional.
+    email: str | None
     role: Role
     #: Cuándo se creó la cuenta. Lo pinta la pantalla de perfil ("member
     #: since"), y **se añade porque el dato existe**: sin él, el cliente

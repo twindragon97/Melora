@@ -185,6 +185,7 @@ def test_audit_action_identifiers_are_stable() -> None:
         "toolchain.ytdlp.update",
         "users.create",
         "users.delete",
+        "users.email.changed",
         "users.password.changed",
     }
 
