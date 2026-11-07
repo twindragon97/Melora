@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 
 import '../app/theme/app_colors.dart';
@@ -22,6 +24,7 @@ class SettingsRow {
     this.subtitle,
     this.leadingInitials,
     this.leadingGradient,
+    this.leadingImageBytes,
     this.tag,
     this.tagColor,
     this.isTagPlainText = false,
@@ -48,6 +51,7 @@ class SettingsRow {
        isDimmed = false,
        leadingInitials = null,
        leadingGradient = null,
+       leadingImageBytes = null,
        tag = null,
        tagColor = null;
 
@@ -65,6 +69,7 @@ class SettingsRow {
        isDimmed = false,
        leadingInitials = null,
        leadingGradient = null,
+       leadingImageBytes = null,
        tag = null,
        tagColor = null;
 
@@ -82,6 +87,7 @@ class SettingsRow {
        isDimmed = false,
        leadingInitials = null,
        leadingGradient = null,
+       leadingImageBytes = null,
        tag = null,
        tagColor = null;
 
@@ -94,6 +100,10 @@ class SettingsRow {
   final ValueChanged<bool>? onToggleChanged;
   final String? leadingInitials;
   final Gradient? leadingGradient;
+
+  /// Foto de la cuenta; si no se puede decodificar queda el cuadrado con
+  /// iniciales.
+  final Uint8List? leadingImageBytes;
   final String? tag;
   final Color? tagColor;
 
@@ -188,6 +198,55 @@ class SettingsGroup extends StatelessWidget {
   }
 }
 
+/// Cuadrado de 36 px de las filas de personas (`.av` del prototipo): la foto
+/// si hay [imageBytes] y, si no, las iniciales sobre el degradado.
+class AccountTile extends StatelessWidget {
+  const AccountTile({
+    required this.initials,
+    this.gradient,
+    this.imageBytes,
+    super.key,
+  });
+
+  final String initials;
+  final Gradient? gradient;
+  final Uint8List? imageBytes;
+
+  @override
+  Widget build(BuildContext context) {
+    final Widget initialsBox = Container(
+      width: 36,
+      height: 36,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        gradient: gradient,
+        borderRadius: BorderRadius.circular(11),
+      ),
+      child: Text(
+        initials,
+        style: AppTypography.coverInitials.copyWith(fontSize: 12),
+      ),
+    );
+    final Uint8List? bytes = imageBytes;
+    if (bytes == null) {
+      return initialsBox;
+    }
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(11),
+      child: Image.memory(
+        bytes,
+        width: 36,
+        height: 36,
+        cacheWidth: (36 * MediaQuery.devicePixelRatioOf(context) * 2).round(),
+        fit: BoxFit.cover,
+        gaplessPlayback: true,
+        excludeFromSemantics: true,
+        errorBuilder: (_, _, _) => initialsBox,
+      ),
+    );
+  }
+}
+
 class _SettingsRowTile extends StatelessWidget {
   const _SettingsRowTile({required this.row, required this.showDivider});
 
@@ -213,18 +272,10 @@ class _SettingsRowTile extends StatelessWidget {
       child: Row(
         children: <Widget>[
           if (row.leadingInitials != null) ...<Widget>[
-            Container(
-              width: 36,
-              height: 36,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                gradient: row.leadingGradient,
-                borderRadius: BorderRadius.circular(11),
-              ),
-              child: Text(
-                row.leadingInitials!,
-                style: AppTypography.coverInitials.copyWith(fontSize: 12),
-              ),
+            AccountTile(
+              initials: row.leadingInitials!,
+              gradient: row.leadingGradient,
+              imageBytes: row.leadingImageBytes,
             ),
             const SizedBox(width: 12),
           ],

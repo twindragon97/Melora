@@ -26,7 +26,6 @@ import '../../app/theme/melora_shell.dart';
 import '../../domain/admin.dart';
 import '../../domain/lastfm.dart';
 import '../../domain/user.dart';
-import '../../mock/mock_clock.dart';
 import '../../state/admin_controller.dart';
 import '../../state/catalog_controller.dart';
 import '../../state/lastfm_controller.dart';
@@ -40,7 +39,12 @@ import '../../ui/strings/app_strings.dart';
 import '../common/desktop_page.dart';
 import '../common/unsent_listens_warning.dart';
 import '../profile/profile_screen.dart'
-    show canAdministerInstance, countLiveJobs, serverHost, serverStats;
+    show
+        canAdministerInstance,
+        countLiveJobs,
+        serverHost,
+        serverStats,
+        usersAccessSubtitle;
 
 class DesktopSettingsScreen extends ConsumerWidget {
   const DesktopSettingsScreen({super.key});
@@ -333,9 +337,6 @@ class _AdminGroup extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final AdminState admin = ref.watch(adminControllerProvider);
-    final int pendingInvites = admin.invitations
-        .where((Invitation i) => i.isPendingAt(MockClock.now))
-        .length;
     final int liveJobs = countLiveJobs(
       admin.globalDownloadQueue,
       ref.watch(catalogControllerProvider).globalAvailability,
@@ -350,10 +351,7 @@ class _AdminGroup extends ConsumerWidget {
       rows: <SettingsRow>[
         SettingsRow.navigable(
           label: AppStrings.adminUsersTitle,
-          subtitle: AppStrings.adminUsersSub(
-            admin.managedUsers.length,
-            pendingInvites,
-          ),
+          subtitle: usersAccessSubtitle(ref),
           onTap: () => context.go(Routes.adminSection('users')),
         ),
         SettingsRow.navigable(

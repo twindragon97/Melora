@@ -18,21 +18,25 @@
 /// ni contrato todavía.
 library;
 
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../app/layout_resolver.dart';
 import '../../app/theme/app_colors.dart';
 import '../../app/theme/app_gradients.dart';
+import '../../app/theme/app_typography.dart';
 import '../../app/theme/melora_shell.dart';
+import '../../data/api/admin_users_repository.dart';
 import '../../domain/admin.dart';
 import '../../domain/download.dart';
 import '../../domain/track.dart';
 import '../../domain/user.dart';
-import '../../mock/mock_clock.dart';
 import '../../state/admin_controller.dart';
+import '../../state/admin_users.dart';
 import '../../state/catalog_controller.dart';
 import '../../state/session_controller.dart';
-import '../../state/toast_controller.dart';
 import '../../ui/restricted_state.dart';
 import '../../ui/settings_group.dart';
 import '../../ui/strings/app_strings.dart';
@@ -95,161 +99,338 @@ class AdminScreen extends ConsumerWidget {
 String _initialsOf(String name) =>
     name.length < 2 ? name.toUpperCase() : name.substring(0, 2).toUpperCase();
 
-/// Iniciales de una invitación: las del email o, sin email, las del código
-/// sin su prefijo común ("INVITE-ANA-B7K2" → "AN").
-String _invitationInitials(Invitation invitation) {
-  final String source =
-      invitation.inviteeEmail ??
-      invitation.code.replaceFirst(RegExp(r'^INVITE-'), '');
-  return _initialsOf(source);
-}
-
+/// Cuentas reales (`GET /admin/users`), en el orden del servidor. La sección
+/// «Pending invites» del prototipo llega con M24a-3 y no se pinta aquí. Tocar
+/// una fila no hace nada todavía: el detalle es la siguiente pieza (antes, con
+/// el mock, la fila desactivaba la cuenta, y eso ya no se finge).
 class _UsersView extends ConsumerWidget {
   const _UsersView();
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final AdminState admin = ref.watch(adminControllerProvider);
-    final AdminController controller = ref.read(
-      adminControllerProvider.notifier,
-    );
-    final SessionState session = ref.watch(sessionControllerProvider);
-    final String actingUserId = session.user?.id ?? '';
-    final List<Invitation> pending = admin.invitations
-        .where((Invitation i) => i.isPendingAt(MockClock.now))
-        .toList();
+    final AsyncValue<AdminUsersResult> async = ref.watch(adminUsersProvider);
+    final AdminUsersResult? result = async.value;
+    final bool isDesktop =
+        ref.watch(meloraShellProvider) == MeloraShell.desktop;
 
-    void show(String message) =>
-        ref.read(toastControllerProvider.notifier).show(message);
+    final List<Widget> body = switch (result) {
+      null => <Widget>[
+        async.hasError
+            ? _UsersError(
+                message: AppStrings.adminUsersLoadFailed,
+                onRetry: () => ref.invalidate(adminUsersProvider),
+              )
+            : const _UsersLoading(),
+      ],
+      AdminUsersLoaded(:final List<AdminUserSummary> users) => <Widget>[
+        SubPageStats(
+          stats: <SubPageStat>[
+            SubPageStat(
+              label: AppStrings.adminAccounts,
+              value: '${users.length}',
+            ),
+          ],
+        ),
+        isDesktop
+            ? _UsersTable(users: users, avatars: _avatarsOf(ref, users))
+            : SettingsGroup(
+                shell: MeloraShell.mobile,
+                title: AppStrings.adminAccounts,
+                rows: <SettingsRow>[
+                  for (int i = 0; i < users.length; i++)
+                    _userRow(users[i], i, _avatarsOf(ref, users)[i]),
+                ],
+              ),
+      ],
+      AdminUsersForbidden() => <Widget>[
+        const _UsersError(message: AppStrings.adminUsersForbidden),
+      ],
+      AdminUsersUnavailable() => <Widget>[
+        _UsersError(
+          message: AppStrings.adminUsersUnavailable,
+          onRetry: () => ref.invalidate(adminUsersProvider),
+        ),
+      ],
+      AdminUsersFailure() => <Widget>[
+        _UsersError(
+          message: AppStrings.adminUsersLoadFailed,
+          onRetry: () => ref.invalidate(adminUsersProvider),
+        ),
+      ],
+    };
 
     return SubPage(
       title: AppStrings.adminUsersTitle,
       lead: AppStrings.adminUsersLead,
       isAdmin: true,
-      children: <Widget>[
-        SubPageStats(
-          stats: <SubPageStat>[
-            SubPageStat(
-              label: AppStrings.adminAccounts,
-              value: '${admin.managedUsers.length}',
-            ),
-            SubPageStat(
-              label: AppStrings.adminInvited,
-              value: '${pending.length}',
-              color: AppColors.warningLight,
-            ),
-          ],
-        ),
-        SettingsGroup(
-          shell: MeloraShell.mobile,
-          rows: <SettingsRow>[
-            for (int i = 0; i < admin.managedUsers.length; i++)
-              _userRow(
-                admin.managedUsers[i],
-                i,
-                onTap: () {
-                  final ManagedUser managed = admin.managedUsers[i];
-                  // Desactivar es **reversible** y es una operación distinta
-                  // de eliminar (`D-24`).
-                  final AdminActionResult result = managed.isDisabled
-                      ? controller.enableUser(
-                          actingUserId: actingUserId,
-                          targetUserId: managed.user.id,
-                        )
-                      : controller.disableUser(
-                          actingUserId: actingUserId,
-                          targetUserId: managed.user.id,
-                        );
-                  show(_messageFor(result));
-                },
-              ),
-          ],
-        ),
-        if (admin.invitations.isNotEmpty)
-          SettingsGroup(
-            shell: MeloraShell.mobile,
-            title: AppStrings.adminInvitations,
-            rows: <SettingsRow>[
-              for (final Invitation invitation in admin.invitations)
-                SettingsRow.label(
-                  label: invitation.inviteeEmail ?? invitation.code,
-                  subtitle: AppStrings.roleLabel(invitation.role),
-                  leadingInitials: _invitationInitials(invitation),
-                  leadingGradient: AppGradients.cover('gnr'),
-                  tag: _invitationState(invitation),
-                  tagColor: _invitationColor(invitation),
-                ),
-            ],
-          ),
-        if (session.permissions.contains(Permission.invitationsManage))
-          SubPageAction(
-            label: AppStrings.adminUsersInvite,
-            onPressed: () {
-              controller.createInvitation(role: Role.listener);
-              show(AppStrings.adminInviteCreated);
-            },
-          ),
-      ],
+      children: body,
     );
   }
 
-  SettingsRow _userRow(
-    ManagedUser managed,
-    int index, {
-    required VoidCallback onTap,
-  }) {
-    final User user = managed.user;
+  /// Foto de cada cuenta, en el orden de [users]; `null` si no tiene o aún
+  /// no ha llegado (mientras tanto se ve la inicial).
+  static List<Uint8List?> _avatarsOf(
+    WidgetRef ref,
+    List<AdminUserSummary> users,
+  ) => <Uint8List?>[
+    for (final AdminUserSummary user in users)
+      user.avatarVersion == null
+          ? null
+          : ref
+                .watch(
+                  otherUserAvatarBytesProvider((
+                    userId: user.userId,
+                    version: user.avatarVersion!,
+                  )),
+                )
+                .value,
+  ];
+
+  SettingsRow _userRow(AdminUserSummary user, int index, Uint8List? photo) {
     return SettingsRow.label(
-      label: user.displayName,
-      subtitle: user.email,
+      label: _nameOf(user),
+      subtitle: _subtitleOf(user),
       leadingInitials: _initialsOf(user.displayName),
       leadingGradient: AppGradients.cover(
         _avatarGradients[index % _avatarGradients.length],
       ),
-      tag: managed.isDisabled
-          ? AppStrings.adminUserDisabled
-          : AppStrings.roleLabel(user.role),
-      tagColor: managed.isDisabled
-          ? AppColors.errorLight
-          : switch (user.role) {
-              Role.owner => AppColors.warningLight,
-              Role.admin => AppColors.violetLight,
-              Role.listener => AppColors.textMuted,
-            },
-      onTap: onTap,
+      leadingImageBytes: photo,
+      tag: _tagOf(user),
+      tagColor: _tagColorOf(user),
+    );
+  }
+}
+
+String _nameOf(AdminUserSummary user) => user.isSelf
+    ? '${user.displayName} ${AppStrings.adminUsersYou}'
+    : user.displayName;
+
+/// El servidor no manda correo en la lista: bajo el nombre va el usuario y, si
+/// ha entrado alguna vez, cuándo.
+String _subtitleOf(AdminUserSummary user) {
+  final DateTime? seen = user.lastSeenAt;
+  final String when = seen == null
+      ? AppStrings.adminUsersNeverSignedIn
+      : AppStrings.adminUsersLastSeen(
+          DateTime.now().toUtc().difference(seen.toUtc()),
+        );
+  return '${user.username} · $when';
+}
+
+String _tagOf(AdminUserSummary user) => user.isDisabled
+    ? AppStrings.adminUserDisabled
+    : AppStrings.roleLabel(user.role);
+
+Color _tagColorOf(AdminUserSummary user) => user.isDisabled
+    ? AppColors.errorLight
+    : switch (user.role) {
+        Role.owner => AppColors.warningLight,
+        Role.admin => AppColors.violetLight,
+        Role.listener => AppColors.textMuted,
+      };
+
+/// Una espera no se parece a una pausa ni a un fallo (ui-feedback §3): texto
+/// propio y, salvo con `reduceMotion`, un indicador.
+class _UsersLoading extends StatelessWidget {
+  const _UsersLoading();
+
+  @override
+  Widget build(BuildContext context) {
+    final bool reduceMotion =
+        MediaQuery.disableAnimationsOf(context) ||
+        View.of(context).platformDispatcher.accessibilityFeatures.reduceMotion;
+    return Semantics(
+      liveRegion: true,
+      label: AppStrings.adminUsersLoading,
+      child: ExcludeSemantics(
+        child: Row(
+          children: <Widget>[
+            if (!reduceMotion) ...<Widget>[
+              const SizedBox(
+                width: 16,
+                height: 16,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              ),
+              const SizedBox(width: 12),
+            ],
+            const Text(AppStrings.adminUsersLoading, style: AppTypography.body),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Error persistente (no un aviso que se va), con «Try again» si reintentar
+/// puede servir.
+class _UsersError extends StatelessWidget {
+  const _UsersError({required this.message, this.onRetry});
+
+  final String message;
+  final VoidCallback? onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        Semantics(
+          liveRegion: true,
+          child: Text(
+            message,
+            style: AppTypography.body.copyWith(color: AppColors.errorLight),
+          ),
+        ),
+        if (onRetry != null) ...<Widget>[
+          const SizedBox(height: 14),
+          SubPageAction(label: AppStrings.adminUsersRetry, onPressed: onRetry!),
+        ],
+      ],
+    );
+  }
+}
+
+/// D01 de escritorio: tabla «User · Role · Last seen».
+class _UsersTable extends StatelessWidget {
+  const _UsersTable({required this.users, required this.avatars});
+
+  final List<AdminUserSummary> users;
+  final List<Uint8List?> avatars;
+
+  static const int _userFlex = 5;
+  static const int _roleFlex = 2;
+  static const int _seenFlex = 3;
+
+  @override
+  Widget build(BuildContext context) {
+    Widget header(String text, int flex) => Expanded(
+      flex: flex,
+      child: Text(
+        text.toUpperCase(),
+        style: AppTypography.overline.copyWith(color: AppColors.textFaint),
+      ),
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        Text(
+          AppStrings.adminAccounts.toUpperCase(),
+          style: AppTypography.overline.copyWith(color: AppColors.textFaint),
+        ),
+        const SizedBox(height: 9),
+        ClipRRect(
+          borderRadius: BorderRadius.circular(18),
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: AppColors.surface,
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(color: AppColors.cardBorder),
+            ),
+            child: Column(
+              children: <Widget>[
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 15,
+                    vertical: 10,
+                  ),
+                  child: Row(
+                    children: <Widget>[
+                      header(AppStrings.adminUsersColumnUser, _userFlex),
+                      header(AppStrings.adminUsersColumnRole, _roleFlex),
+                      header(AppStrings.adminUsersColumnLastSeen, _seenFlex),
+                    ],
+                  ),
+                ),
+                for (int i = 0; i < users.length; i++)
+                  _tableRow(users[i], i),
+              ],
+            ),
+          ),
+        ),
+      ],
     );
   }
 
-  /// Cuando la operación no está permitida, el usuario ve **por qué**, no un
-  /// silencio ni un cambio que no ocurrió.
-  String _messageFor(AdminActionResult result) => switch (result) {
-    AdminActionResult.applied => AppStrings.adminActionApplied,
-    AdminActionResult.forbidden => AppStrings.adminActionForbidden,
-    AdminActionResult.wouldLeaveInstanceWithoutOwner =>
-      AppStrings.adminActionNeedsOwner,
-    AdminActionResult.notFound => AppStrings.adminActionNotFound,
-  };
-
-  String _invitationState(Invitation invitation) {
-    if (invitation.isRevoked) {
-      return AppStrings.adminInvitationRevoked;
-    }
-    if (invitation.isUsed) {
-      return AppStrings.adminInvitationUsed;
-    }
-    // Contra el reloj del mock, no contra `DateTime.now()`: M0 exige que la
-    // pantalla sea determinista y que "caducada" signifique siempre lo mismo.
-    if (invitation.expiresAt.isBefore(MockClock.now)) {
-      return AppStrings.adminInvitationExpired;
-    }
-    return AppStrings.adminInvitationValid;
-  }
-
-  Color _invitationColor(Invitation invitation) {
-    if (invitation.isRevoked || invitation.expiresAt.isBefore(MockClock.now)) {
-      return AppColors.textMuted;
-    }
-    return invitation.isUsed ? AppColors.success : AppColors.blueLight;
+  Widget _tableRow(AdminUserSummary user, int index) {
+    final DateTime? seen = user.lastSeenAt;
+    return Container(
+      constraints: const BoxConstraints(minHeight: 56),
+      padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 10),
+      decoration: const BoxDecoration(
+        border: Border(top: BorderSide(color: AppColors.rowDivider)),
+      ),
+      child: Row(
+        children: <Widget>[
+          Expanded(
+            flex: _userFlex,
+            child: Row(
+              children: <Widget>[
+                AccountTile(
+                  initials: _initialsOf(user.displayName),
+                  gradient: AppGradients.cover(
+                    _avatarGradients[index % _avatarGradients.length],
+                  ),
+                  imageBytes: avatars[index],
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      Text(
+                        _nameOf(user),
+                        style: AppTypography.listTitle,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      Text(
+                        user.username,
+                        style: AppTypography.caption.copyWith(fontSize: 12),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Expanded(
+            flex: _roleFlex,
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 5,
+                ),
+                decoration: BoxDecoration(
+                  color: AppColors.tint(_tagColorOf(user), 0.16),
+                  borderRadius: BorderRadius.circular(99),
+                ),
+                child: Text(
+                  _tagOf(user),
+                  style: AppTypography.badge.copyWith(
+                    fontSize: 10.5,
+                    letterSpacing: 0,
+                    color: _tagColorOf(user),
+                  ),
+                ),
+              ),
+            ),
+          ),
+          Expanded(
+            flex: _seenFlex,
+            child: Text(
+              seen == null
+                  ? AppStrings.adminUsersNeverSignedIn
+                  : AppStrings.accountSessionWhen(
+                      DateTime.now().toUtc().difference(seen.toUtc()),
+                    ),
+              style: AppTypography.caption.copyWith(fontSize: 12.5),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 }
 

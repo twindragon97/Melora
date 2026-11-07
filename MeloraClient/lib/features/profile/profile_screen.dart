@@ -27,14 +27,15 @@ import '../../app/routing/routes.dart';
 import '../../app/theme/app_colors.dart';
 import '../../app/theme/app_gradients.dart';
 import '../../app/theme/app_typography.dart';
+import '../../data/api/admin_users_repository.dart';
 import '../../domain/admin.dart';
 import '../../domain/download.dart';
 import '../../domain/lastfm.dart';
 import '../../domain/session.dart';
 import '../../domain/track.dart';
 import '../../domain/user.dart';
-import '../../mock/mock_clock.dart';
 import '../../state/admin_controller.dart';
+import '../../state/admin_users.dart';
 import '../../state/catalog_controller.dart';
 import '../../state/lastfm_controller.dart';
 import '../../state/library_saves_controller.dart';
@@ -406,6 +407,16 @@ class _ServerCard extends ConsumerWidget {
   }
 }
 
+/// Subtítulo de «Users and access»: el número real de cuentas, o una frase
+/// neutra mientras carga o si falla (el error se muestra en la propia lista,
+/// no en una fila de resumen).
+String usersAccessSubtitle(WidgetRef ref) {
+  final AdminUsersResult? result = ref.watch(adminUsersProvider).value;
+  return result is AdminUsersLoaded
+      ? AppStrings.adminUsersSub(result.users.length)
+      : AppStrings.adminUsersSubUnknown;
+}
+
 /// Bloque ámbar de administración (M:L484-506).
 class _AdminCard extends ConsumerWidget {
   const _AdminCard();
@@ -413,9 +424,6 @@ class _AdminCard extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final AdminState admin = ref.watch(adminControllerProvider);
-    final int pendingInvites = admin.invitations
-        .where((Invitation i) => i.isPendingAt(MockClock.now))
-        .length;
     final int liveJobs = countLiveJobs(
       admin.globalDownloadQueue,
       ref.watch(catalogControllerProvider).globalAvailability,
@@ -460,10 +468,7 @@ class _AdminCard extends ConsumerWidget {
           _AdminRow(
             icon: Icons.people_outline_rounded,
             label: AppStrings.adminUsersTitle,
-            subtitle: AppStrings.adminUsersSub(
-              admin.managedUsers.length,
-              pendingInvites,
-            ),
+            subtitle: usersAccessSubtitle(ref),
             onTap: () => context.push(Routes.adminSection('users')),
           ),
           _AdminRow(

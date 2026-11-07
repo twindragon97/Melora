@@ -35,6 +35,7 @@ import '../domain/user.dart';
 import '../mock/mock_users.dart' as mock_users;
 import 'listen_outbox.dart' show listenOutboxProvider;
 import '../ui/strings/app_strings.dart';
+import 'admin_users.dart' show adminUsersProvider, otherUserAvatarBytesProvider;
 import 'own_avatar.dart' show ownAvatarBytesProvider;
 import 'artwork_providers.dart';
 import 'artwork_realtime_sync.dart';
@@ -1022,6 +1023,8 @@ class SessionController extends Notifier<SessionState>
       // Los bytes de la foto de quien sale (clave: versión) no deben quedar en
       // memoria ni servirse a quien entra con la misma versión.
       ..invalidate(ownAvatarBytesProvider)
+      ..invalidate(otherUserAvatarBytesProvider)
+      ..invalidate(adminUsersProvider)
       // Likes, álbumes guardados y artistas seguidos (M10): cada uno ya se
       // vacía por su cuenta al cambiar de usuario, pero sólo si el cambio pasa
       // por «no autenticado». Aquí la invariante no depende de eso (§2.5).

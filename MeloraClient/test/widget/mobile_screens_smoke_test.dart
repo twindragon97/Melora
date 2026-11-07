@@ -2,9 +2,11 @@
 // construye con sesión iniciada en un móvil de 412×915 sin excepciones ni
 // desbordamientos, y enseña su título.
 
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:melora_client/data/api/admin_users_repository.dart';
 import 'package:melora_client/data/api/lastfm_repository.dart';
 import 'package:melora_client/data/api/personalization_settings_repository.dart';
 import 'package:melora_client/app/layout_resolver.dart';
@@ -39,6 +41,14 @@ import '../support/fake_personalization_settings_repository.dart';
 import '../support/fake_library_saves_repository.dart';
 import '../support/fake_token_store.dart';
 
+class _NoUsersRepository extends AdminUsersRepository {
+  _NoUsersRepository() : super(Dio());
+
+  @override
+  Future<AdminUsersResult> fetchUsers({required String baseUrl}) async =>
+      const AdminUsersLoaded(<AdminUserSummary>[]);
+}
+
 Future<ProviderContainer> _signedIn({Role role = Role.owner}) async {
   final ProviderContainer container = ProviderContainer(
     overrides: [
@@ -52,6 +62,8 @@ Future<ProviderContainer> _signedIn({Role role = Role.owner}) async {
         FakeLibrarySavesRepository(),
       ),
       downloadTickSchedulerProvider.overrideWithValue((_, _) => () {}),
+      // La lista de cuentas es real (M24a-2 C1): sin doble pediría a la red.
+      adminUsersRepositoryProvider.overrideWithValue(_NoUsersRepository()),
       lastFmRepositoryProvider.overrideWithValue(FakeLastFmRepository()),
       personalizationSettingsRepositoryProvider.overrideWithValue(
         FakePersonalizationSettingsRepository(),

@@ -1631,9 +1631,25 @@ abstract final class AppStrings {
   static const String adminUsersTitle = 'Users and access';
   static const String adminUsersLead =
       'Accounts that can sign in to your server.';
-  static String adminUsersSub(int accounts, int pendingInvites) =>
-      '$accounts accounts · '
-      '${pendingInvites == 1 ? '1 invite pending' : '$pendingInvites invites pending'}';
+  /// Subtítulo de la fila «Users and access» del perfil. Sin la parte de
+  /// invitaciones hasta M24a-3, que las trae del servidor.
+  static String adminUsersSub(int accounts) =>
+      accounts == 1 ? '1 account' : '$accounts accounts';
+  static const String adminUsersSubUnknown = 'Accounts and roles';
+  static const String adminUsersLoading = 'Loading accounts…';
+  static const String adminUsersUnavailable =
+      'The server is busy right now. Try again in a moment.';
+  static const String adminUsersLoadFailed = 'Could not load the accounts.';
+  static const String adminUsersForbidden =
+      'You no longer have access to the accounts.';
+  static const String adminUsersRetry = 'Try again';
+  static const String adminUsersYou = '(you)';
+  static const String adminUsersNeverSignedIn = 'never signed in';
+  static const String adminUsersColumnUser = 'User';
+  static const String adminUsersColumnRole = 'Role';
+  static const String adminUsersColumnLastSeen = 'Last seen';
+  static String adminUsersLastSeen(Duration since) =>
+      'last seen ${accountSessionWhen(since)}';
   static const String adminAccounts = 'Accounts';
   static const String adminInvited = 'Invited';
   static String adminInviteSub(String email, String state) => '$email · $state';
