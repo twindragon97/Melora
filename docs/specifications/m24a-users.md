@@ -569,6 +569,8 @@ con `CHECK uses <= max_uses`, `failed_attempts`, `revoked_at`, `link_base_url`, 
       - `issuer_lost_authority`: el admin que desactivó o degradó al emisor (A4);
       - `failed_attempts`: actor `system` (N2).
     - `invitations.redeem`: actor, el usuario recién creado; `target_user`, ese mismo usuario; `change_summary { role }`.
+    - En las tres, `resource` es `{ type: "invite", id: <id de la invitación> }`. La app escribe «target invite»
+      a partir de `type`.
     - Nunca guardan el código, su hash ni el enlace.
 - **Código:** 128 bits CSPRNG, Crockford base32 de 26, mostrado en grupos con guiones `[OWNER D-331.2]`; normalización
   (mayúsculas, sin guiones/espacios, `O→0`, `I/L→1`) antes del SHA-256. Las maquetas pintan 16 caracteres: la UI usa 26.
