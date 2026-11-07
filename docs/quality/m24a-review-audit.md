@@ -253,6 +253,39 @@ primera vez real será el rebuild.
   - el «Change» azul;
   - el sitio de la lista de sesiones.
 
+### Cierre de M24a-1b (2026-11-07)
+**Arreglos** (cada uno con su mutación vista en rojo):
+- **Servidor** (`4a048d75`, `86e77028`, `230ba9ea`, `8512db29`, `02f771de`):
+  - decodificador por franjas;
+  - JPEG progresivo y no entrelazado con tope de 8 MP;
+  - el commit ambiguo no borra el fichero;
+  - el barrido sigue aunque falle un fichero;
+  - límites por cuenta;
+  - el 409 se detecta por sqlstate;
+  - ZWJ sólo dentro de emojis, y Cs, Co y Cn prohibidos;
+  - un sustituto suelto en la contraseña da 400;
+  - la auditoría guarda el nombre anterior al cambio.
+- **Cliente** (`d9335b78`, `962dbf36`, `98a365a0`, `aa01f67f`, `3d9be263`, `b82c4978`):
+  - cerrar mientras se guarda;
+  - `reduceMotion` y semántica de botón;
+  - caché del avatar, selector y guardas por usuario;
+  - host y «Change» azul (D09);
+  - vista previa sin aplastar y caché real de Android;
+  - la página «Edit profile» de M0, que pasa a ser real.
+
+**Últimas pasadas:** re-revisión y re-auditoría de E y 5: PASS. Revisión de las pruebas I1 y del arreglo 6: PASS. Los
+restos bajos están en mejoras §48b.
+
+**Integración** (`394cd4ae`, `c26890a3`, `0521a143`):
+- email y perfil: 12 pruebas;
+- avatar de extremo a extremo con la app completa: 16 pruebas.
+
+**Rebuild:** 0058 y 0059 aplicadas a `melora`. Imágenes de respaldo `:pre-m24a1b`.
+
+**Emulador** (con `m24a-prueba`): se cumplen los 5 criterios de §2.5. Se comprobó en la base: email NULL, foto
+512×512 que se borra al quitarla (fila y fichero) y auditoría sin valores. El emulador encontró la página «Edit
+profile» de M0 sin conectar; se arregló (arreglo 6) y se volvió a comprobar.
+
 **Arreglos en curso, uno por encargo:**
 - **1:** M1.
 - **2:** M2, L5 y L6.

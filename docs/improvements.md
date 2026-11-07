@@ -1870,3 +1870,9 @@ dieron PASS.
    anfitrión.
 8. **Banderas de subdivisión** (🏴 Inglaterra y Escocia, con caracteres de etiqueta Cf) rechazadas en el nombre
    visible. Es una decisión de producto que se puede revisar.
+9. **Página «Edit profile» de M0** (revisión de `b82c4978`). Dos restos:
+   - el reparto por shell para abrir «cambiar email» está copiado de `_AccountView`, y conviene extraerlo si aparece
+     un tercer sitio;
+   - la pastilla «Change» es un `GestureDetector` sin semántica de botón ni estado pulsado, y ya era así antes.
+10. **«Private session» en «Your account».** El subtítulo es el del cliente («Hide what you play on this device for 6
+    hours»); la maqueta 09 dice «Plays are not saved to your history». El texto actual describe lo que hace de verdad.
