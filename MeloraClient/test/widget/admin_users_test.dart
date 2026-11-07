@@ -304,14 +304,16 @@ void main() {
 
       testWidgets('cargando no parece vacío ni fallo', (tester) async {
         final Completer<ResponseBody> pending = Completer<ResponseBody>();
-        await _pump(
-          tester,
-          shell,
-          (RequestOptions o) => o.uri.path.endsWith('/admin/users')
-              ? pending.future
-              : _okServer()(o),
-          settle: false,
-        );
+        bool isFirstRequest = true;
+        await _pump(tester, shell, (RequestOptions o) {
+          // Solo la primera petición queda en espera: entrar en la lista
+          // vuelve a pedirla y esa segunda respuesta ya es normal.
+          if (o.uri.path.endsWith('/admin/users') && isFirstRequest) {
+            isFirstRequest = false;
+            return pending.future;
+          }
+          return _okServer()(o);
+        }, settle: false);
         expect(find.text(AppStrings.adminUsersLoading), findsOneWidget);
         expect(find.text(AppStrings.adminUsersLoadFailed), findsNothing);
         expect(find.text(AppStrings.adminUsersRetry), findsNothing);
@@ -362,6 +364,81 @@ void main() {
       });
     });
   }
+
+  group('la lista se vuelve a pedir al entrar (E1)', () {
+    // El subtítulo del perfil mantiene vivo `adminUsersProvider`; la pantalla de
+    // inicio de la prueba hace lo mismo y abre la lista con un push.
+    String martaRole = 'listener';
+    _Handler server() => (RequestOptions o) {
+      if (o.uri.path == '/api/v1/admin/users') {
+        final Map<String, Object?> body = _usersBody();
+        final List<Object?> users = body['users']! as List<Object?>;
+        (users[1]! as Map<String, Object?>)['role'] = martaRole;
+        return _json(body);
+      }
+      return _okServer()(o);
+    };
+
+    Widget home() => Scaffold(
+      body: Consumer(
+        builder: (context, ref, _) => Column(
+          children: <Widget>[
+            Text(usersAccessSubtitle(ref)),
+            TextButton(
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => const AdminScreen(section: 'users'),
+                ),
+              ),
+              child: const Text('open-users'),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    testWidgets('con la respuesta ya cacheada, entrar muestra el rol nuevo', (
+      tester,
+    ) async {
+      martaRole = 'listener';
+      await _pump(tester, MeloraShell.mobile, server(), home: home());
+      expect(find.text('3 accounts'), findsOneWidget);
+
+      martaRole = 'admin';
+      await tester.tap(find.text('open-users'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Marta'), findsOneWidget);
+      expect(find.text(AppStrings.roleLabel(Role.admin)), findsOneWidget);
+      expect(find.text(AppStrings.roleLabel(Role.listener)), findsNothing);
+    });
+
+    testWidgets('al recargar se conservan los datos, sin parpadeo a vacío', (
+      tester,
+    ) async {
+      martaRole = 'listener';
+      Completer<ResponseBody>? pending;
+      final _Handler inner = server();
+      await _pump(
+        tester,
+        MeloraShell.mobile,
+        (RequestOptions o) =>
+            o.uri.path == '/api/v1/admin/users' && pending != null
+            ? pending.future
+            : inner(o),
+        home: home(),
+      );
+      pending = Completer<ResponseBody>();
+      await tester.tap(find.text('open-users'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+
+      expect(find.text('Marta'), findsOneWidget);
+      expect(find.text(AppStrings.adminUsersLoading), findsNothing);
+      pending.complete(_json(_usersBody()));
+      await tester.pumpAndSettle();
+    });
+  });
 
   testWidgets('el subtítulo no inventa un número si la carga falla', (
     tester,

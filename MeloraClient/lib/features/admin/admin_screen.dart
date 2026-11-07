@@ -131,6 +131,19 @@ class _UsersViewState extends ConsumerState<_UsersView> {
   String? _selectedUserId;
 
   @override
+  void initState() {
+    super.initState();
+    // El subtítulo «N accounts» del perfil mantiene vivo el proveedor, así que
+    // sin esto la lista reutilizaría una respuesta vieja (rol desfasado).
+    // Invalidar conserva el valor anterior mientras recarga: sin parpadeo.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        ref.invalidate(adminUsersProvider);
+      }
+    });
+  }
+
+  @override
   Widget build(BuildContext context) {
     final AsyncValue<AdminUsersResult> async = ref.watch(adminUsersProvider);
     final AdminUsersResult? result = async.value;
@@ -243,7 +256,13 @@ class _UsersViewState extends ConsumerState<_UsersView> {
 
   SettingsRow _userRow(AdminUserSummary user, Uint8List? photo) {
     return SettingsRow.label(
-      onTap: () => context.push(Routes.adminUser(user.userId)),
+      onTap: () async {
+        await context.push(Routes.adminUser(user.userId));
+        // La ficha pudo cambiar rol o estado: la lista se vuelve a pedir.
+        if (mounted) {
+          ref.invalidate(adminUsersProvider);
+        }
+      },
       label: _nameOf(user),
       subtitle: _subtitleOf(user),
       leadingInitials: _initialsOf(user.displayName),
