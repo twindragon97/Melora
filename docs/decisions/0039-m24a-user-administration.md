@@ -81,6 +81,12 @@ ocurren en la misma llamada y sobre objetos calificados. Si el `DELETE` de `app_
 estado privado que lo referencia—, la llamada entera falla y no queda ningún usuario vivo seudonimizado. `melora_app`
 sigue **sin** poder insertar tombstones ni hacer el `UPDATE` de seudonimización por su cuenta.
 
+*Medido en M24a-5 S1b (2026-11-08):* el ejemplo del «estado privado que lo referencia» no se da hoy. La única clave
+foránea `RESTRICT` hacia `app_user` es la de `audit_event`, que el paso 6 deja a `NULL`; las tablas de usuario
+(playlists, likes, historial…) van en cascada, así que el `DELETE` del paso 7 se las lleva. La atomicidad se probó
+forzando el fallo del paso 7 con un disparador temporal. El borrado por `USER_SCOPED_TABLES` en Python sigue siendo el
+camino explícito; la cascada no es una barrera.
+
 **H1: el digest vive en `app_user` y no se recibe como parámetro.** Si la función confiara en el `subject_digest` que le
 llega, la aplicación (o quien la controle) podría plantar el tombstone de un usuario vivo con el digest de otro, o
 mezclar a dos usuarios. Por eso:
@@ -653,6 +659,7 @@ objetos calificados (A1, `0008:69-71`) y `REVOKE … FROM PUBLIC`.
 | **El código de reset viaja en el mensaje fuera de banda** (`/reset#<código>`) | **Baja-media** | El fragmento saca el código de los servidores, del túnel y de los registros (D-332.2): **el riesgo de la ruta desaparece**. Queda lo inherente a entregar un secreto fuera de banda: el canal de mensajería y sus vistas previas ven la URL entera. Quien lo intercepte se queda con una cuenta existente, hasta Admin, durante 24 h, si lo canjea antes que el legítimo | Un solo uso, 24 h, revocación al emitir otro (§3), autoridad actual revalidada al canjear (A3, N5), tope de fallos (N2), el script borra el fragmento del historial, el canje se audita, y revoca todas las sesiones, así que el legítimo nota que lo han echado |
 | **Detrás del túnel sin M26, el límite por IP es global** | Baja (denegación de servicio, no fuerza bruta) | Con 128 bits por código, la fuerza bruta no es viable con ningún límite. Lo que se pierde es que un tercero agote el cupo compartido | Sólo los códigos canjeables ahora se eximen del cupo, con tope de fallos por código (N2). Revisar al cerrar M26 (D-109) |
 | **Un Admin puede tomar la cuenta de un Listener mediante un reset** | Baja | Es inherente a `users.manage`: quien gestiona cuentas puede restablecerlas, igual que en Jellyfin o Navidrome | Reautenticación al emitir, auditoría de emisión y de canje, y el Listener pierde sus sesiones al canjear, así que lo nota |
+| **Un `melora_app` comprometido puede «resucitar» a un usuario borrado** (C2 de la auditoría de M24a-5 S1a, aceptado por el owner el 2026-11-08) | Baja | En la misma transacción del borrado, puede volver a insertar `app_user` con el mismo `id` y un digest inventado: el usuario sigue vivo con su auditoría seudonimizada. La base no puede comprobar que el digest sea el HMAC correcto (límite H1), y quien ya escribe así en la base puede hacer cosas peores. Cerrarlo exigiría guardar los `id` borrados, que choca con D-88 | La función exige una entrada `users.delete` legítima de la propia transacción (A2, N1); el borrado queda en la auditoría y en el diario de seguridad. Ninguna de las dos detecta la reinserción por sí sola: la mitigación real es no dejar que se comprometa `melora_app` |
 
 ## Preguntas para el owner
 
