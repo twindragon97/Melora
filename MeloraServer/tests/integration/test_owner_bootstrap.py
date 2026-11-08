@@ -118,7 +118,7 @@ async def _truncate_identity_tables(settings: Settings) -> None:
                     text(
                         "TRUNCATE lastfm_loved_item, lastfm_loved_sync, mix_item, mix, mix_generation_state, recommendation_item, recommendation_set, playlist_item, playlist_import, personalization_signal, lastfm_signal_sync, personalization_readiness, personalization_settings, lastfm_love_sent, lastfm_love_queue, scrobble_outbox, lastfm_link_pending, lastfm_link, playlist, track_like, saved_album, followed_artist, followed_external_artist, bulk_download_item, bulk_download_request, listen, job_event, job_attempt, job_requester, acquisition_job, "
                         "user_permission_grant, refresh_token, session, recent_search, user_scheduler_state, "
-                        "audit_event, match_candidate, match_resolution, track_recording, user_download_version, user_avatar, invitation, app_user"
+                        "audit_event, match_candidate, match_resolution, track_recording, user_download_version, user_avatar, invitation, credential_reset, app_user"
                     )
                 )
     finally:
