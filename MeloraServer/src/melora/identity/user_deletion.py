@@ -68,6 +68,10 @@ class UserDeletionError(Exception):
     """
 
 
+class LastOwnerDeletionError(UserDeletionError):
+    """La función SQL rechazó la cuenta por ser el último Owner (ME008)."""
+
+
 @dataclass(frozen=True, slots=True)
 class DeletedUser:
     """El resultado de una eliminación. Solo el seudónimo, que es seguro de mostrar."""
@@ -143,7 +147,7 @@ def _translate_function_failure(exc: DBAPIError) -> UserDeletionError | None:
     if sqlstate == _SQLSTATE_USER_MISSING:
         return UserDeletionError("No existe ninguna cuenta con ese nombre de usuario.")
     if sqlstate == _SQLSTATE_LAST_OWNER:
-        return UserDeletionError(_LAST_OWNER_MESSAGE)
+        return LastOwnerDeletionError(_LAST_OWNER_MESSAGE)
     return None
 
 

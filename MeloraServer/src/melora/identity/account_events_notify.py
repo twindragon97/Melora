@@ -34,6 +34,7 @@ EVENT_SESSION_REVOKED: Final = "session.revoked"
 SESSION_REVOKED_REASON_CODES: Final = frozenset(
     {
         "account_disabled",
+        "account_deleted",
         "password_changed",
         "user_revoked",
         "user_revoked_others",

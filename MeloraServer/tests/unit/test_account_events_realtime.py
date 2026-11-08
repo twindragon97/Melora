@@ -230,6 +230,12 @@ def test_cada_codigo_de_revocacion_de_s5_se_acepta() -> None:
         assert parse_account_event_payload(_raw(reason_code=code)) is not None
 
 
+def test_account_deleted_es_un_codigo_de_revocacion_aceptado() -> None:
+    # Fijado por nombre: el bucle de arriba se adapta solo a lo que contenga el conjunto.
+    assert "account_deleted" in SESSION_REVOKED_REASON_CODES
+    assert parse_account_event_payload(_raw(reason_code="account_deleted")) is not None
+
+
 @pytest.mark.parametrize(
     "payload",
     [
