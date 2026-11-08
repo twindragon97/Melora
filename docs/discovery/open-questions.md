@@ -4752,7 +4752,12 @@ Aprobado sobre `b551e4c1`.
   navegador integrado.
 
 **Share (02b): el owner lo pide ahora.** Se hace como añadido a M24a-3 con su ADR (`share_plus`), con revisión,
-auditoría y el escenario 1 repetido antes de darlo por cerrado.
+auditoría y el escenario 1 repetido antes de darlo por cerrado. **Hecho:**
+- ADR-0041;
+- commits `a8ed7e27`, `23a812dd` y `1ce4aa04`;
+- revisión y auditoría PASS, y la re-revisión y re-auditoría de los arreglos también;
+- emulador correcto.
+Con esto desaparece la desviación 5: en móvil Copy pasa a secundario y Share es el principal, como en 02b.
 
 **Lo que queda:**
 - Share;

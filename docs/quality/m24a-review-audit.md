@@ -485,6 +485,29 @@ comprueba lo que se ve.
 - `m24a3-oyente` y `m24a3-admin` quedan desactivadas, porque aún no existe el borrado de cuentas.
 - La base `melora` tiene 0 invitaciones canjeables.
 
+### Añadido Share en 02b (D-338, ADR-0041, 2026-11-08)
+
+- **`a8ed7e27`.** Añade `share_plus 13.3.1`, con licencia BSD-3 comprobada en el pub cache, y el botón Share en el
+  móvil. Se comparte solo el enlace. Pruebas: 5, una de ellas vista en rojo.
+  - Auditoría PASS. No añade permisos, y el `provider` y el `receiver` del plugin van con `exported="false"`.
+  - Revisión PASS, con un hallazgo medio y cuatro bajos:
+    - medio: dos pulsaciones abren dos hojas apiladas en Android;
+    - bajo: la fila no estaba bajo el enlace, como pide 02b;
+    - bajo: Copy no retiraba el error de Share;
+    - bajo: una prueba de cancelación no comprobaba nada;
+    - bajo: un marcador del ADR seguía pendiente.
+- **`23a812dd`.** Añade la guarda `_isSharing`, con prueba en rojo.
+- **`1ce4aa04`.** La fila queda bajo el enlace y el error bajo la fila. Copy retira el error y la prueba de
+  cancelación pasa a llamarse por lo que comprueba. La prueba del orden se vio en rojo.
+- **Re-revisión y re-auditoría de `a8ed7e27..1ce4aa04`:** las dos PASS. Queda solo un bajo de formato, corregido en
+  el commit de cierre.
+- **Emulador:**
+  - Share abre la hoja del sistema («Sharing link», solo con el enlace).
+  - Atrás la cierra sin dar error.
+  - La pantalla coincide con 02b.
+  - Las dos invitaciones de prueba quedaron revocadas, así que no hay ninguna canjeable.
+- **Baterías:** cliente 4200 con exit 0. Windows compila con el plugin registrado.
+
 **Lección:** los dos defectos estaban en la costura y solo podían salir en el entorno real. Todas las pruebas
 llevaban `server_name` puesto y ninguna montaba la lista junto a la ficha. Es el mismo patrón que «pruebas con formas
 reales».

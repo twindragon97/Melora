@@ -503,7 +503,7 @@ void main() {
       expect(calls, 2);
     });
 
-    testWidgets('escritorio: no hay botón Share',(WidgetTester tester) async {
+    testWidgets('escritorio: no hay botón Share', (WidgetTester tester) async {
       await _pump(tester, MeloraShell.desktop);
       await _open(tester);
       await _create(tester);
