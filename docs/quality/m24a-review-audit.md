@@ -562,3 +562,33 @@ mejoras §48e.22.
 **Limpieza:** `m24a3-oyente` vuelve a quedar desactivada (su contraseña cambió: está en el fichero de cuentas del
 scratchpad). `m24a3-admin` se subió a Admin para el escenario 5 y vuelve a Listener desactivado. No queda ningún
 reset vivo: hay 2 filas, una canjeada y otra revocada.
+
+## M24a-5 · Borrar usuario (2026-11-08, en curso)
+
+### S1 · Función `delete_user_account` (migración 0064)
+
+| Commit | Pieza | Revisión | Auditoría |
+|---|---|---|---|
+| `eeaa8e9c` | S1a: migración y pruebas de arquitectura | PASS, 3 menores | PASS con C1 Media, C2, C3, C4 Bajas |
+| `246147b5` | S1b: 18 pruebas en base; C2 aceptado en ADR-0039 | — | — |
+| `3efab3d9` | R1: C1, C4, C3, ME013, época, pruebas | PASS, 1 Media (falta prueba) | PASS, L1 Baja |
+| `f1e87995` | R2: distancia explícita contra `pg_current_xact_id()` | PASS, 1 Baja | PASS sin hallazgos |
+| `532594fc` | Prueba de la fila confirmada por una transacción posterior | (en la de R2) | (en la de R2) |
+
+**Lo que cambió por el camino:**
+- **C1 (Media, auditoría):** una entrada `user` sin actor satisfacía A2 y vaciaba N1. Se cerró exigiendo
+  `actor_user_id` y `actor_session_id`.
+- **C2 (auditoría):** un `melora_app` comprometido puede reinsertar `app_user` tras el borrado. El owner lo aceptó
+  como riesgo (ADR-0039, riesgos aceptados).
+- **R1 rompió los savepoints:** la primera reconstrucción de la época del xid usaba `pg_snapshot_xmax`, que queda
+  por debajo del xid de una subtransacción. Lo encontró test-verifier midiendo xmin = 6427358 frente a 6427357. Luego
+  `age()` lo arregló, pero la auditoría vio que su referencia se fija en la primera llamada (L1), y R2 pasó a la
+  distancia explícita.
+- **Hallazgo de S1b:** el estado privado no bloquea el `DELETE` de `app_user`, porque va en cascada; la única FK
+  `RESTRICT` es la de `audit_event`. Anotado en ADR-0039 §1.
+
+**Mutaciones vistas en rojo:** `search_path` (arquitectura); A2 quitado (5 rojas); `search_path` con `public` y sin
+calificar (A1); C1 (arquitectura); C4; `delta = 0` (savepoints); sin `pg_xact_status` (la fila posterior).
+
+**Medido por el orquestador:** unitaria y arquitectura 7157; el fichero de la función 23 y `test_user_deletion` en
+verde. Restos en mejoras §48f.

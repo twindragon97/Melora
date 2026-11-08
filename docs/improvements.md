@@ -2046,3 +2046,21 @@ bloquea.
     de R2.
 24. **Borrar a un admin invalida sin auditoría los resets que emitió**, por la cascada de `created_by_user_id`. Es
     lo conservador. Si se quiere trazar, hay que auditar `cause=issuer_deleted` antes del borrado (auditoría de R2).
+
+### 48f. Restos de M24a-5 S1 (función `delete_user_account`, 2026-11-08)
+
+1. **Prueba con xids de 32 y 64 bits mezclados.** `test_a2_entry_from_newer_committed_transaction_is_rejected`
+   compara `xmin` (32 bits) con `pg_current_xact_id()` (64). Con época > 0 en la base de pruebas fallaría en falso,
+   de forma ruidosa. Remedio: comparar `own_xid & 4294967295` (re-revisión de R2).
+2. **`"age(" not in body` es una subcadena frágil** en `test_migration_0064_delete_user_account.py`; mejor
+   `\bage\(` (re-revisión de R2).
+3. **El docstring de A2 subestima el riesgo residual de 32 bits.** Una fila confirmada de hace entre 2^31 y 2^32
+   transacciones da `delta >= 0` y el error «in the future» de forma determinista, no sólo cuando los bits bajos
+   coinciden. Falla en cerrado y exige que `melora_app` haya confirmado una entrada falsa; ajustar la redacción
+   (re-auditoría de R2).
+4. **`actor_session_id` no tiene FK**, así que C1 exige una sesión pero no que exista. Es el límite de confianza
+   aceptado: `melora_app` ya puede escribir su propia entrada (I2 de la re-auditoría de R1).
+5. **El downgrade de 0064 devuelve `TEMPORARY` a `PUBLIC`** sin mirar el estado previo. Documentado como riesgo
+   aceptado en la propia migración.
+6. **Un rol de consola igual al de la app** (`db_owner.user == db_app.user`) extendería la excepción N1 a la API.
+   `load_settings` no lo impide; es de despliegue (revisión de S1a).
