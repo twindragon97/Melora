@@ -932,6 +932,44 @@ void main() {
         });
       }
 
+      testWidgets('$shell: 400 credential_reset.base_url_invalid tiene texto propio', (
+        tester,
+      ) async {
+        await _pump(tester, shell, (RequestOptions o) {
+          if (o.uri.path == resetPath) {
+            return _problem(400, 'credential_reset.base_url_invalid');
+          }
+          return _json(resettable());
+        });
+        await tester.tap(find.text(AppStrings.adminUserResetPassword));
+        await tester.pumpAndSettle();
+        expect(find.text(AppStrings.adminResetBaseUrlInvalid), findsWidgets);
+        expect(find.text(AppStrings.adminUserActionFailed), findsNothing);
+        expect(find.text(link), findsNothing);
+      });
+
+      testWidgets('$shell: un enlace mal formado no lanza ni enseña la nota', (
+        tester,
+      ) async {
+        await _pump(tester, shell, (RequestOptions o) {
+          if (o.uri.path == resetPath) {
+            return _json(<String, Object?>{
+              ...issued(publicUrl: false),
+              'link': 'http://[bad#R3TV',
+            }, 201);
+          }
+          return _json(resettable());
+        });
+        await tester.tap(find.text(AppStrings.adminUserResetPassword));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        expect(find.text('http://[bad#R3TV'), findsOneWidget);
+        expect(
+          find.textContaining(AppStrings.inviteLocalAddressHint('')),
+          findsNothing,
+        );
+      });
+
       testWidgets('$shell: Admin viendo a otro Admin, fila deshabilitada', (
         tester,
       ) async {

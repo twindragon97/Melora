@@ -390,7 +390,7 @@ class _InviteUserFlowState extends ConsumerState<InviteUserFlow> {
     final double radius = isDesktop ? 12 : 14;
     final String? address = created.linkUsesPublicUrl
         ? null
-        : _addressOf(created.link);
+        : linkAddressOf(created.link);
     final String copyLabel = _linkCopied
         ? AppStrings.inviteLinkCopied
         : isDesktop
@@ -495,11 +495,17 @@ class _InviteUserFlowState extends ConsumerState<InviteUserFlow> {
     );
   }
 
-  /// «10.0.2.2:8000»: host y puerto del enlace, sin esquema ni ruta.
-  static String _addressOf(String link) {
-    final Uri uri = Uri.parse(link);
-    return uri.hasPort ? '${uri.host}:${uri.port}' : uri.host;
+}
+
+/// «10.0.2.2:8000»: host y puerto del enlace, sin esquema ni ruta. `null` si
+/// el enlace no se puede leer o no tiene host: `build` no debe lanzar por un
+/// enlace mal formado, sólo omitir la nota.
+String? linkAddressOf(String link) {
+  final Uri? uri = Uri.tryParse(link);
+  if (uri == null || uri.host.isEmpty) {
+    return null;
   }
+  return uri.hasPort ? '${uri.host}:${uri.port}' : uri.host;
 }
 
 const TextStyle _leadStyle = TextStyle(

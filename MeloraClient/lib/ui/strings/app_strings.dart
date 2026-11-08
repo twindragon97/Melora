@@ -2077,8 +2077,13 @@ abstract final class AppStrings {
       'The audit log is unavailable, so nothing was changed. Try again in a '
           'moment.',
     'unavailable' => adminUsersUnavailable,
+    'credential_reset.base_url_invalid' => adminResetBaseUrlInvalid,
     _ => adminUserActionFailed,
   };
+  // Reintentar no arregla nada: la dirección la fija el dueño del servidor.
+  static const String adminResetBaseUrlInvalid =
+      "This server's address can't be used in a reset link. Ask the owner to "
+      "set the server's public address.";
   static String adminUsersLastSeen(Duration since) =>
       'last seen ${accountSessionWhen(since)}';
   static const String adminAccounts = 'Accounts';

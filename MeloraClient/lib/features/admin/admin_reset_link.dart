@@ -19,7 +19,7 @@ import '../../state/toast_controller.dart';
 import '../../ui/strings/app_strings.dart';
 import '../common/page_header.dart';
 import '../common/page_layout.dart';
-import 'admin_invite_create.dart' show AdminFlowBanner, AdminFlowButton;
+import 'admin_invite_create.dart' show AdminFlowBanner, AdminFlowButton, linkAddressOf;
 
 /// Abre el resultado: página en móvil (06), diálogo en escritorio (D06).
 Future<void> showResetLinkResult(
@@ -150,12 +150,6 @@ class _ResetLinkViewState extends ConsumerState<ResetLinkView> {
     }
   }
 
-  /// «10.0.2.2:8000»: host y puerto del enlace, sin esquema ni ruta.
-  static String _addressOf(String link) {
-    final Uri uri = Uri.parse(link);
-    return uri.hasPort ? '${uri.host}:${uri.port}' : uri.host;
-  }
-
   @override
   Widget build(BuildContext context) {
     final bool isDesktop =
@@ -163,6 +157,7 @@ class _ResetLinkViewState extends ConsumerState<ResetLinkView> {
     final double gap = isDesktop ? 16 : 20;
     final double radius = isDesktop ? 12 : 14;
     final IssuedCredentialReset reset = widget.reset;
+    final String? address = linkAddressOf(reset.link);
     final Duration validFor = reset.expiresAt.difference(DateTime.now());
     final TextStyle hintStyle = TextStyle(
       fontSize: isDesktop ? 12 : 13.5,
@@ -265,12 +260,9 @@ class _ResetLinkViewState extends ConsumerState<ResetLinkView> {
           SizedBox(height: gap),
         ],
         lead,
-        if (!reset.linkUsesPublicUrl) ...<Widget>[
+        if (!reset.linkUsesPublicUrl && address != null) ...<Widget>[
           const SizedBox(height: 8),
-          Text(
-            AppStrings.inviteLocalAddressHint(_addressOf(reset.link)),
-            style: hintStyle,
-          ),
+          Text(AppStrings.inviteLocalAddressHint(address), style: hintStyle),
         ],
         SizedBox(height: gap),
         if (isDesktop)
