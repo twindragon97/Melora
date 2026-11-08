@@ -54,6 +54,19 @@ _INVITE_SEGMENT = re.compile(r"(?:^|/)invite[/;]")
 _MAX_DECODE_PASSES = 5
 
 
+_RESET_SEGMENT = re.compile(r"(?:^|/)reset[/;]")
+
+
+def _decoded_lowercase(path: str) -> str:
+    decoded = path
+    for _ in range(_MAX_DECODE_PASSES):
+        next_decoded = unquote(decoded)
+        if next_decoded == decoded:
+            break
+        decoded = next_decoded
+    return decoded.lower()
+
+
 def _is_invite_path(path: str) -> bool:
     """Decide sobre la ruta decodificada y en minúsculas, porque es la que el enrutador acaba viendo.
 
@@ -63,19 +76,22 @@ def _is_invite_path(path: str) -> bool:
     no quita el prefijo deja `/melora/invite/CÓDIGO` en el log de acceso como 404. Redactar de más
     un 404 no cuesta nada; `/invitations/…` es otro segmento y no se toca.
     """
-    decoded = path
-    for _ in range(_MAX_DECODE_PASSES):
-        next_decoded = unquote(decoded)
-        if next_decoded == decoded:
-            break
-        decoded = next_decoded
-    return _INVITE_SEGMENT.search(decoded.lower()) is not None
+    return _INVITE_SEGMENT.search(_decoded_lowercase(path)) is not None
+
+
+def _is_reset_path(path: str) -> bool:
+    """Igual que `_is_invite_path` para `/reset/…`. `/reset` a secas no lleva secreto (va en el
+    fragmento, que el navegador no envía) y no se toca; `/reset/…` no es una ruta, pero quien
+    pone el código en la ruta lo dejaría en claro en el registro del 404."""
+    return _RESET_SEGMENT.search(_decoded_lowercase(path)) is not None
 
 
 def redact_external_page_path(path: str) -> str:
-    """Tapa el identificador de las páginas externas y el código de `/invite/` en una ruta a registrar."""
+    """Tapa el identificador de las páginas externas y el código de `/invite/` y `/reset/` en una ruta a registrar."""
     if _is_invite_path(path):
         return f"/invite/{_REDACTED}"
+    if _is_reset_path(path):
+        return f"/reset/{_REDACTED}"
     return _EXTERNAL_PAGE_PATH.sub(rf"\1{_REDACTED}", path)
 
 

@@ -264,6 +264,7 @@ def test_la_lista_publica_contiene_solo_endpoints_que_existen() -> None:
             ("POST", "/api/v1/auth/register"),
             ("GET", "/invite/{code}"),
             ("POST", "/api/v1/auth/credential-reset/redeem"),
+            ("GET", "/reset"),
         }
     )
 

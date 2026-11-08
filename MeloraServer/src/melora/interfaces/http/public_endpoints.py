@@ -25,6 +25,8 @@ PUBLIC_ENDPOINTS: frozenset[tuple[str, str]] = frozenset(
         ("GET", "/invite/{code}"),
         # M24a-4 S2: canje del reset de credencial (`routes/auth_credential_reset.py`).
         ("POST", "/api/v1/auth/credential-reset/redeem"),
+        # M24a-4 S4: página del enlace de reset; el código va en el fragmento (`routes/reset_page.py`).
+        ("GET", "/reset"),
     }
 )
 

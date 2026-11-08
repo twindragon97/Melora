@@ -170,6 +170,7 @@ Lista **cerrada**, heredada de ADR-0006 §11 y concretada en rutas. **Regla estr
 | `POST /api/v1/auth/register` | Requiere token de invitación válido | 5/min por IP para toda petición **y** 5/h por IP para códigos no canjeables; reserva antes de Argon2 (M24a-3, D-338) |
 | `POST /api/v1/invitations/preview` | `{ valid, server_name?, offered_role, inviter_display_name }` en tiempo constante. **El token va en el cuerpo, no en la URL**, para que no acabe en logs ni en historiales de proxy | 10/min por IP |
 | `GET /invite/{código}` | Página HTML sin base ni JavaScript (M24a-3 S7); el código se redacta en los logs | 30/min por IP |
+| `GET /reset` | Página HTML sin base, con un único script fijado por hash en la CSP, que lee el código del fragmento y limpia la barra (ADR-0039 §3, D-332.2, M24a-4 S4). `/reset/*` → 404 genérico y redactado en los logs | 30/min por IP |
 | `POST /api/v1/auth/credential-reset/redeem` | Canje del reset de un admin (ADR-0039 §3, M24a-4 S2). `204` sin sesión; cualquier fallo es `400 auth.reset_invalid` | 5/min por IP para toda petición **y** 5/h para códigos no canjeables; reserva antes de Argon2 (M24a-4 S3) |
 | `GET /api/v1/integrations/lastfm/callback` | ADR-0006 §12 | 20/min por IP |
 | `GET /healthz` | `200` sin cuerpo | 60/min por IP |

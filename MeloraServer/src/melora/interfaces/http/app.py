@@ -92,6 +92,10 @@ from melora.interfaces.http.routes.invite_page import (
     INVITE_PAGE_RATE_LIMIT_PER_MINUTE,
     build_invite_page_router,
 )
+from melora.interfaces.http.routes.reset_page import (
+    RESET_PAGE_RATE_LIMIT_PER_MINUTE,
+    build_reset_page_router,
+)
 from melora.interfaces.http.routes.admin_credential_reset import build_admin_credential_reset_router
 from melora.interfaces.http.routes.admin_invitations import build_admin_invitations_router
 from melora.interfaces.http.routes.invitations_public import (
@@ -1218,6 +1222,11 @@ def create_app(
         build_invite_page_router(
             load_public_url,
             RefreshSessionRateLimiter(limit_per_minute=INVITE_PAGE_RATE_LIMIT_PER_MINUTE),
+        )
+    )
+    app.include_router(
+        build_reset_page_router(
+            RefreshSessionRateLimiter(limit_per_minute=RESET_PAGE_RATE_LIMIT_PER_MINUTE)
         )
     )
     app.include_router(
