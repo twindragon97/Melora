@@ -4699,6 +4699,41 @@ Tras M29 el owner elige **M23**. Inventario y preguntas en `docs/discovery/m23-m
 13. **Medir Last.fm antes de diseñar:** sí, con un script que ejecuta el owner, como en M22. Hecho:
     `docs/research/lastfm-official/mediciones-m23.md`.
 
+### D-340 · M24a-4 APROBADO (2026-11-08, decidida)
+
+El owner da su **APROBADO** a M24a-4, el reset de contraseña por un admin. Incluye:
+- S0: la reautenticación con contraseña errónea responde 403 y no cierra la sesión;
+- emitir un enlace de reset de un solo uso con caducidad de 24 h, tras reautenticación (D-339), y mostrarlo una sola
+  vez;
+- la página pública `/reset` y el canje desde la app («Reset password» en el login, ruta `/reset-password`), que
+  cierra todas las sesiones del usuario;
+- la revocación de resets vivos al cambiar el acceso (S5a/S5b) y al emitir uno nuevo;
+- las piezas S1a-S5, C1a-C2, I1, I2 y los arreglos R1 (caducidad con el reloj de la base) y R2 (`credential_reset`
+  en `USER_SCOPED_TABLES`);
+- la migración 0063.
+
+Aprobado sobre `4e1bfce6`.
+
+**Comprobado antes de pedirlo** (detalle en `docs/quality/m24a-review-audit.md`):
+- revisión y auditoría PASS de todas las piezas, y re-revisión y re-auditoría PASS de R1 y R2;
+- unitaria del servidor 7141, cliente 4254, integración completa 2579 con 1 skip y EXIT 0 sobre `4e1bfce6`;
+- rebuild con 0063 en `melora`, imágenes `:pre-m24a4`, md5 de 460 ficheros iguales al árbol;
+- Windows y APK compilados;
+- emulador con los 5 escenarios de §5.5. No se probó Admin contra otro Admin por no haber un segundo Admin.
+
+**Desviaciones de diseño aceptadas tal cual:** «they'll» en los textos; el aviso ámbar «shown only once»; la nota
+de dirección local; los textos propios de la hoja de reautenticación y de la pantalla C2; el enlace «Reset password»
+en el login, que los diseños no tienen; la ruta `/reset-password`.
+
+**Decisiones del orquestador aceptadas con el APROBADO:**
+- D-339 (la reautenticación solo ante `REAUTH_REQUIRED`);
+- S0: contraseña errónea en `/auth/reauth` da 403 y no termina la sesión;
+- 409 al pedir un reset para una cuenta desactivada;
+- `link_uses_public_url` en la respuesta de emisión;
+- los límites del canje con la misma forma que los del registro.
+
+Restos en mejoras §48e.
+
 ### D-339 · M24a-4: la reautenticación se pide solo cuando hace falta (2026-11-08, decidida)
 
 Emitir un reset exige haber metido la contraseña en los últimos 5 minutos (`REAUTH_MAX_AGE`,
