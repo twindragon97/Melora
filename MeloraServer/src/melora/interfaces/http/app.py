@@ -80,6 +80,7 @@ from melora.interfaces.http.routes.admin_users import build_admin_users_router
 from melora.interfaces.http.routes.admin_user_status import build_admin_user_status_router
 from melora.identity.user_status_change import UserStatusService
 from melora.identity.user_access_change import UserAccessService
+from melora.identity.credential_reset_issue import CredentialResetIssueService
 from melora.identity.invitation_create import InvitationCreateService
 from melora.identity.invitation_manage import InvitationManageService
 from melora.identity.invitation_preview import InvitationPreviewService
@@ -89,6 +90,7 @@ from melora.interfaces.http.routes.invite_page import (
     INVITE_PAGE_RATE_LIMIT_PER_MINUTE,
     build_invite_page_router,
 )
+from melora.interfaces.http.routes.admin_credential_reset import build_admin_credential_reset_router
 from melora.interfaces.http.routes.admin_invitations import build_admin_invitations_router
 from melora.interfaces.http.routes.invitations_public import (
     PREVIEW_PATH as INVITATION_PREVIEW_PATH,
@@ -174,6 +176,7 @@ from melora.platform.config import (
     load_external_search_settings,
     load_matching_settings,
     load_realtime_enabled,
+    load_credential_reset_ttl_hours,
     load_invitation_max_failed_attempts,
     load_library_write_rate_limit_per_minute,
     load_track_rows_lookup_rate_limit_per_minute,
@@ -1138,6 +1141,21 @@ def create_app(
                 public_url=load_public_url,
             ),
             InvitationManageService(engine=app_engine),
+        )
+    )
+    app.include_router(
+        build_admin_credential_reset_router(
+            CredentialResetIssueService(
+                engine=app_engine,
+                permission_store=permission_store,
+                journal_preflight=lambda klass: preflight(
+                    klass,
+                    journal_file=journal_path(security_journal_directory()),
+                    keyring=keyring_provider(),
+                ),
+                public_url=load_public_url,
+                ttl_hours=load_credential_reset_ttl_hours(),
+            )
         )
     )
     app.include_router(

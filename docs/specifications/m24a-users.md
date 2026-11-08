@@ -660,7 +660,7 @@ uno nuevo revoca el anterior»).
 
 | Ruta | Permiso / límite | Petición | Respuesta / errores |
 |---|---|---|---|
-| `POST /api/v1/admin/users/{id}/credential-reset` `[ADR §3]` | `users.manage` + reauth reciente; Admin objetivo sólo por Owner; nunca Owner ni uno mismo; objetivo `active` | `{ client_base_url }` | `201 { link: "<base>/reset#<código>", code, expires_at }` una sola vez; `REAUTH_REQUIRED`; B3; `503` (expansiva) |
+| `POST /api/v1/admin/users/{id}/credential-reset` `[ADR §3]` | `users.manage` + reauth reciente; Admin objetivo sólo por Owner; nunca Owner ni uno mismo; objetivo `active` | `{ client_base_url }` | `201 { link: "<base>/reset#<código>", code, expires_at, link_uses_public_url }` una sola vez. `link_uses_public_url` se añadió el 2026-11-08, como en las invitaciones, para que la app elija la nota de dirección; `REAUTH_REQUIRED`; B3; `503` (expansiva) |
 | `POST /api/v1/auth/credential-reset/redeem` `[ADR §3]` | público. **5/min IP para toda petición, y además** 5/h IP para los intentos con código no canjeable (exentos sólo los canjeables). Cada intento con código canjeable reserva un fallo **antes** de Argon2, así que un código no paga más hashes que el tope ni siquiera en paralelo. Es la misma forma que `register` tras la auditoría M1 de M24a-3 (D-338), aplicada aquí por el orquestador en 2026-11-08 antes de escribir código | `{ code, new_password }` | `204`; **cualquier** fallo, también de política, es el genérico `RESET_INVALID` sin Argon2 (ADR §3, fase 1). El cliente valida la longitud en local para que el usuario no vaya a ciegas |
 | `GET /reset` | público, 30/min IP | — | HTML con un `<script>` fijado por hash |
 
@@ -670,6 +670,12 @@ uno nuevo revoca el anterior»).
   revoca **todas** las sesiones (y `session.revoked`); auditoría `users.credential_reset.redeemed`; diario
   `credential_changed {"via":"admin_reset"}` (restrictiva). **No** crea sesión.
 - **Emisión:** auditoría `users.credential_reset.issued`; revoca el token vivo anterior.
+  **Tal como se implementó (S1b, 2026-11-08):**
+  - el objetivo desactivado da `409 users.target_disabled`, como `admin_user_status`; los demás motivos dan `403`
+    con su `code`;
+  - una base no válida da `400 credential_reset.base_url_invalid`;
+  - la caducidad se configura con `MELORA_CREDENTIAL_RESET_TTL_HOURS` (por defecto 24, entre 1 y 720);
+  - la emisión no escribe en el diario, solo hace el preflight (como `invitation_create`).
 - **Página:** CSP `script-src 'sha256-…'` y nada más; el script lee `location.hash`, normaliza, lo pinta con
   `textContent` si es válido, `history.replaceState(null,'','/reset')`, sin red; `<noscript>` con los pasos y «el código
   es lo que va detrás de `#`» `[OWNER D-333]`.

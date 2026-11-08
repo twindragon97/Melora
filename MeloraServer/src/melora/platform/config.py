@@ -1635,6 +1635,16 @@ def load_invitation_max_failed_attempts() -> int:
     return _bounded_int_env(INVITATION_MAX_FAILED_ATTEMPTS_ENV, 10, (1, 1000))
 
 
+# --- Reset de credencial por un admin (M24a-4 S1b, ADR-0039 §3) ----------------
+CREDENTIAL_RESET_TTL_HOURS_ENV = f"{_ENV_PREFIX}CREDENTIAL_RESET_TTL_HOURS"
+
+
+def load_credential_reset_ttl_hours() -> int:
+    """Horas de vida de un reset de credencial emitido (defecto 24, como dice la maqueta)."""
+    load_dotenv_into_environ()
+    return _bounded_int_env(CREDENTIAL_RESET_TTL_HOURS_ENV, 24, (1, 720))
+
+
 TRACK_ROWS_LOOKUP_RATE_LIMIT_PER_MINUTE_ENV = (
     f"{_ENV_PREFIX}TRACK_ROWS_LOOKUP_RATE_LIMIT_PER_MINUTE"
 )
