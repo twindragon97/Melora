@@ -248,10 +248,78 @@ class CredentialResetFailure extends CredentialResetResult {
   const CredentialResetFailure();
 }
 
+/// Resultado de `DELETE /admin/users/{id}` (M24a-5).
+sealed class DeleteUserResult {
+  const DeleteUserResult();
+}
+
+/// `204`.
+class DeleteUserDone extends DeleteUserResult {
+  const DeleteUserDone();
+}
+
+/// `403 auth.reauth_required`: la sesión debe confirmar la contraseña.
+class DeleteUserReauthRequired extends DeleteUserResult {
+  const DeleteUserReauthRequired();
+}
+
+/// `403` con otro motivo: [code] es el `code` del problem+json
+/// (`auth.permission_denied`, un motivo de `can_act_on`...), `null` si no vino.
+class DeleteUserDenied extends DeleteUserResult {
+  const DeleteUserDenied({this.code});
+  final String? code;
+}
+
+/// `404 users.not_found`.
+class DeleteUserNotFound extends DeleteUserResult {
+  const DeleteUserNotFound();
+}
+
+/// `409 users.last_owner`.
+class DeleteUserLastOwner extends DeleteUserResult {
+  const DeleteUserLastOwner();
+}
+
+/// `503` (`journal.unavailable` o `unavailable`).
+class DeleteUserUnavailable extends DeleteUserResult {
+  const DeleteUserUnavailable();
+}
+
+/// Sin respuesta o un código que este cliente no conoce.
+class DeleteUserFailure extends DeleteUserResult {
+  const DeleteUserFailure();
+}
+
 class AdminUsersRepository {
   const AdminUsersRepository(this._dio);
 
   final Dio _dio;
+
+  Future<DeleteUserResult> deleteUser({
+    required String baseUrl,
+    required String userId,
+  }) async {
+    try {
+      await _dio.delete<dynamic>(
+        '${_trim(baseUrl)}/api/v1/admin/users/${Uri.encodeComponent(userId)}',
+      );
+      return const DeleteUserDone();
+    } on DioException catch (exception) {
+      final int? status = exception.response?.statusCode;
+      final String? code = _codeOf(exception.response?.data);
+      return switch (status) {
+        403 when code == 'auth.reauth_required' =>
+          const DeleteUserReauthRequired(),
+        403 => DeleteUserDenied(code: code),
+        404 => const DeleteUserNotFound(),
+        409 when code == 'users.last_owner' => const DeleteUserLastOwner(),
+        503 => const DeleteUserUnavailable(),
+        _ => const DeleteUserFailure(),
+      };
+    } catch (_) {
+      return const DeleteUserFailure();
+    }
+  }
 
   /// [clientBaseUrl] es la dirección del servidor tal como la guardó la app.
   Future<CredentialResetResult> issueCredentialReset({

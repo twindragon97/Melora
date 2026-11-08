@@ -1905,6 +1905,24 @@ abstract final class AppStrings {
   static String adminUserMakeOwnerSub(String name) =>
       'Transfers ownership to $name';
   static const String adminUserDelete = 'Delete user…';
+  static String deleteUserTitle(String name) => 'Delete $name?';
+  static String deleteUserAction(String name) => 'Delete $name';
+  static const String deleteUserDeleting = 'Deleting…';
+  static const String deleteUserWillBeDeleted = 'Will be deleted';
+  static const String deleteUserWillBeKept = 'Will be kept';
+  static const String deleteUserDeletedLibrary =
+      'Library: liked songs, saved albums, followed artists';
+  static String deleteUserDeletedPlaylists(String name) =>
+      'All playlists created by $name';
+  static const String deleteUserDeletedHistory =
+      'Listening history and Last.fm link';
+  static const String deleteUserKeptAudio =
+      'Shared audio files on the server (other users may have them)';
+  static const String deleteUserKeptAudit =
+      'Audit log entries, with the name pseudonymized';
+  static const String deleteUserIrreversible = 'This cannot be undone.';
+  static const String deleteUserFailed =
+      "Couldn't delete the account. Try again.";
   static const String adminUserMoreActions = 'More';
   static const String adminUserSaving = 'Saving…';
   static const String adminUserLoading = 'Loading account…';

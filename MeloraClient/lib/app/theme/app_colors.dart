@@ -126,6 +126,15 @@ abstract final class AppColors {
   /// Borde de la píldora destructiva de Ajustes: `rgba(255,77,94,.25)`.
   static const Color destructiveBorder = Color(0x40FF4D5E);
 
+  /// Botón de borrado de la confirmación de «Delete user» (`.btn.danger`).
+  static const Color dangerFill = Color(0xFFE5384F);
+
+  /// Viñeta de «Will be deleted» (`.ul.del li::marker`).
+  static const Color deleteBullet = Color(0xFFFF5A72);
+
+  /// Título y viñeta de «Will be kept» (`.ul.keep li::marker`).
+  static const Color keepGreen = Color(0xFF4ADE80);
+
   /// Fondo del overlay de una hoja inferior: `rgba(4,5,10,.68)`.
   static const Color sheetScrim = Color(0xAD04050A);
 
