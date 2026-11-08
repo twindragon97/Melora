@@ -9,7 +9,7 @@ import uuid
 from contextlib import asynccontextmanager
 
 import pytest
-from sqlalchemy.exc import OperationalError
+from sqlalchemy.exc import DBAPIError, OperationalError
 
 from melora.audit.entry import AuditActor
 from melora.identity import user_account_deletion as module
@@ -23,7 +23,7 @@ from melora.identity.permissions import (
     Permission,
     Role,
 )
-from melora.identity.user_deletion import LastOwnerDeletionError
+from melora.identity.user_deletion import LastOwnerDeletionError, UserDeletionError
 from melora.platform.errors import DatabaseUnavailableError
 from melora.platform.security_journal.writer import JournalUnavailable as JournalFailure
 from melora.platform.security_journal.writer import KindClass
@@ -130,6 +130,7 @@ class _Harness:
         self.deleted: list[dict] = []
         self.notified: tuple | None = None
         self.last_owner = False
+        self.delete_raises: Exception | None = None
 
         def preflight(klass: KindClass):  # type: ignore[no-untyped-def]
             self.engine.order.append(f"preflight:{klass.name}")
@@ -149,6 +150,8 @@ class _Harness:
             self.engine.order.append("delete")
             if self.last_owner:
                 raise LastOwnerDeletionError("ultimo")
+            if self.delete_raises is not None:
+                raise self.delete_raises
             self.deleted.append({"user_id": user_id, "role": role, "actor": actor})
 
         async def fake_notify(connection, user_id, session_ids, reason_code):  # type: ignore[no-untyped-def]
@@ -288,6 +291,47 @@ async def test_fallo_del_vaciado_no_cambia_el_resultado(
     assert harness.engine.order[-2:] == ["commit", "flush"]
     assert "RuntimeError" in caplog.text
     assert "disco" not in caplog.text
+
+
+class _FunctionFailure(Exception):
+    """El `orig` de un `DBAPIError` de asyncpg: lleva `sqlstate`."""
+
+    def __init__(self, sqlstate: str) -> None:
+        super().__init__("fallo de la funcion")
+        self.sqlstate = sqlstate
+
+
+@pytest.mark.parametrize("sqlstate", ["ME009", "ME011", "ME013"])
+async def test_rechazo_de_integridad_de_la_funcion_no_es_base_caida(
+    monkeypatch: pytest.MonkeyPatch, sqlstate: str
+) -> None:
+    harness = _Harness(monkeypatch, Role.ADMIN)
+    harness.delete_raises = DBAPIError("SELECT", {}, _FunctionFailure(sqlstate))
+
+    result = await harness.delete(ADMIN_ID, LISTENER_ID)
+
+    assert result == module.DeletionRefused(sqlstate)
+    assert "commit" not in harness.engine.order
+    assert "flush" not in harness.engine.order
+
+
+async def test_error_de_dbapi_sin_sqlstate_de_la_funcion_sigue_siendo_base_caida(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    harness = _Harness(monkeypatch, Role.ADMIN)
+    harness.delete_raises = DBAPIError("SELECT", {}, _FunctionFailure("08006"))
+    with pytest.raises(DatabaseUnavailableError):
+        await harness.delete(ADMIN_ID, LISTENER_ID)
+
+
+async def test_usuario_inexistente_segun_la_funcion_es_objetivo_no_visible(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    harness = _Harness(monkeypatch, Role.ADMIN)
+    harness.delete_raises = UserDeletionError("No existe ninguna cuenta")
+
+    assert await harness.delete(ADMIN_ID, LISTENER_ID) == module.TargetNotVisible()
+    assert "commit" not in harness.engine.order
 
 
 async def test_base_caida_es_error_de_disponibilidad_y_no_vacia(monkeypatch: pytest.MonkeyPatch) -> None:

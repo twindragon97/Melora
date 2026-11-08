@@ -25,7 +25,7 @@ from typing import Union
 from uuid import UUID
 
 from sqlalchemy import text
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.exc import DBAPIError, SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from melora.audit.actor_snapshot import load_audit_actor
@@ -39,7 +39,11 @@ from melora.identity.permissions import (
     UserRef,
     can_act_on,
 )
-from melora.identity.user_deletion import LastOwnerDeletionError, delete_user_in_transaction
+from melora.identity.user_deletion import (
+    LastOwnerDeletionError,
+    UserDeletionError,
+    delete_user_in_transaction,
+)
 from melora.platform.errors import DatabaseUnavailableError
 from melora.platform.security_journal.writer import KindClass
 
@@ -80,7 +84,24 @@ class JournalUnavailable:
     """B1: borrar es expansiva y el diario no está disponible; no se tocó nada."""
 
 
-UserDeletionResult = Union[UserDeleted, TargetNotVisible, ActionDenied, LastOwner, JournalUnavailable]
+@dataclass(frozen=True, slots=True)
+class DeletionRefused:
+    """La función SQL rechazó el borrado por una comprobación de integridad (`ME009`-`ME013`).
+
+    No es un fallo transitorio: reintentar fallará igual (p. ej. una tabla privada sin vaciar). Se
+    distingue de una base caída para no pedir al cliente que reintente. `sqlstate` es un código fijo
+    de la función, sin identificadores, y es lo único que se registra.
+    """
+
+    sqlstate: str
+
+
+UserDeletionResult = Union[
+    UserDeleted, TargetNotVisible, ActionDenied, LastOwner, JournalUnavailable, DeletionRefused
+]
+
+# Comprobaciones de integridad de `delete_user_account` (migración 0064).
+_INTEGRITY_REFUSAL_SQLSTATES = frozenset({"ME009", "ME010", "ME011", "ME012", "ME013"})
 
 
 class UserDeletionService:
@@ -106,6 +127,17 @@ class UserDeletionService:
             result = await self._transaction(actor_id=actor_id, session_id=session_id, target_id=target_id)
         except LastOwnerDeletionError:
             return LastOwner()
+        except UserDeletionError:
+            # ME007 (el usuario no existe): hoy no se alcanza porque la fila está bloqueada, pero
+            # un reordenamiento no debe dejarlo escapar como un 500 sin tratar.
+            return TargetNotVisible()
+        except DBAPIError as exc:
+            sqlstate = getattr(exc.orig, "sqlstate", None)
+            if sqlstate in _INTEGRITY_REFUSAL_SQLSTATES:
+                return DeletionRefused(sqlstate)
+            raise DatabaseUnavailableError(
+                "No se pudo borrar la cuenta: la base de datos no respondió."
+            ) from exc
         except (OSError, SQLAlchemyError) as exc:
             raise DatabaseUnavailableError(
                 "No se pudo borrar la cuenta: la base de datos no respondió."

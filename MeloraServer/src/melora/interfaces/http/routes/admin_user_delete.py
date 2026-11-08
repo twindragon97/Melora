@@ -7,6 +7,8 @@ Exige `users.delete` y reautenticación reciente (en ese orden: `auth.permission
 - id mal formado, desconocido o que el actor no podría ver: el mismo `404 users.not_found`.
 - regla de objetivo o permiso: `403` con el motivo estable en `code`.
 - `409 users.last_owner`: la función SQL rechazó borrar al último Owner; no se tocó nada.
+- `500 users.delete_failed` sin `Retry-After`: la función SQL rechazó el borrado por integridad
+  (`ME009`-`ME013`); no es transitorio, no se invita a reintentar.
 - `503 journal.unavailable`: borrar es expansiva y el diario no está disponible; no se empezó (B1).
 """
 
@@ -22,6 +24,7 @@ from melora.identity.permissions import Permission
 from melora.identity.session_validation import AuthenticatedSession
 from melora.identity.user_account_deletion import (
     ActionDenied,
+    DeletionRefused,
     JournalUnavailable,
     LastOwner,
     TargetNotVisible,
@@ -85,6 +88,21 @@ def _problem_for(result: UserDeletionResult, request: Request) -> Response:
             title="Conflicto",
             code="users.last_owner",
             detail="No se puede borrar al último Owner.",
+            request_id=_request_id(request),
+        )
+    if isinstance(result, DeletionRefused):
+        # Sólo el SQLSTATE (fijo, de la función) y el request_id: sin identificadores. Sin
+        # `Retry-After`: no es transitorio, reintentar fallará igual.
+        logger.error(
+            "admin.users.delete: borrado rechazado por la función SQL sqlstate=%s (request_id=%s)",
+            result.sqlstate,
+            _request_id(request),
+        )
+        return problem_response(
+            status_code=500,
+            title="Error interno",
+            code="users.delete_failed",
+            detail="No se pudo borrar la cuenta. Consulta los registros del servidor con el request_id indicado.",
             request_id=_request_id(request),
         )
     assert isinstance(result, JournalUnavailable)

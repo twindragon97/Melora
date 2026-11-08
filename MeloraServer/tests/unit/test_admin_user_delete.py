@@ -17,6 +17,7 @@ from melora.identity.permissions import ROLE_PACKAGES, Permission, Role
 from melora.identity.session_validation import AuthenticatedSession
 from melora.identity.user_account_deletion import (
     ActionDenied,
+    DeletionRefused,
     JournalUnavailable,
     LastOwner,
     TargetNotVisible,
@@ -110,6 +111,18 @@ async def test_each_service_outcome_maps_to_its_http_status(outcome: object, sta
     assert response.json()["code"] == code
     if status == 503:
         assert response.headers["retry-after"] == "5"
+
+
+async def test_a_refused_deletion_is_500_delete_failed_without_retry_after(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    response = await _delete(_app(_Service(DeletionRefused("ME011"))))
+
+    assert response.status_code == 500
+    assert response.json()["code"] == "users.delete_failed"
+    assert "retry-after" not in response.headers
+    assert "sqlstate=ME011" in caplog.text
+    assert str(TARGET_ID) not in caplog.text
 
 
 async def test_a_malformed_id_is_404_without_calling_the_service() -> None:
