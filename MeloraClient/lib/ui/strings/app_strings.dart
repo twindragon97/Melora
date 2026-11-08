@@ -1908,6 +1908,15 @@ abstract final class AppStrings {
   static String deleteUserTitle(String name) => 'Delete $name?';
   static String deleteUserAction(String name) => 'Delete $name';
   static const String deleteUserDeleting = 'Deleting…';
+  static String deleteUserDoneToast(String name) => '$name was deleted';
+  static const String deleteUserReauthCancelled =
+      'Password not confirmed. Nothing was deleted.';
+  static const String deleteUserLastOwner =
+      'This is the last Owner. Make another account Owner before deleting it.';
+  static const String deleteUserNotFound =
+      'This account no longer exists. Nothing was deleted.';
+  static const String deleteUserUnavailable =
+      "The server can't record this right now. Nothing was deleted. Try again.";
   static const String deleteUserWillBeDeleted = 'Will be deleted';
   static const String deleteUserWillBeKept = 'Will be kept';
   static const String deleteUserDeletedLibrary =

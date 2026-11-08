@@ -988,4 +988,164 @@ void main() {
       });
     }
   });
+
+  group('Delete user (M24a-5 C1b)', () {
+    Map<String, Object?> deletable() => <String, Object?>{
+      ..._listenerDetail(),
+      'actions': <String, Object?>{
+        ...(_listenerDetail()['actions']! as Map<String, Object?>),
+        'delete': _allowed(),
+      },
+    };
+    Map<String, Object?> luisRow() => <String, Object?>{
+      'user_id': 'u-luis',
+      'username': 'luis',
+      'display_name': 'Luis',
+      'role': 'listener',
+      'status': 'active',
+      'last_seen_at': null,
+      'avatar_version': null,
+      'is_self': false,
+    };
+    const String listPath = '/api/v1/admin/users';
+    final Finder confirm = find.byKey(
+      const ValueKey<String>('delete-user-confirm'),
+    );
+    final Finder errorBanner = find.byKey(
+      const ValueKey<String>('delete-user-error'),
+    );
+
+    Future<void> openConfirm(WidgetTester tester) async {
+      await tester.tap(find.byIcon(Icons.more_horiz));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(AppStrings.adminUserDelete));
+      await tester.pumpAndSettle();
+    }
+
+    for (final MeloraShell shell in MeloraShell.values) {
+      testWidgets('$shell: Done sale de la ficha y la lista refrescada no lo trae', (
+        tester,
+      ) async {
+        bool deleted = false;
+        final _Harness h = await _pump(tester, shell, (RequestOptions o) {
+          if (o.method == 'DELETE' && o.uri.path == _detailPath) {
+            deleted = true;
+            return _noContent();
+          }
+          if (o.uri.path == listPath) {
+            return _json(<String, Object?>{
+              'users': deleted ? <Object?>[] : <Object?>[luisRow()],
+            });
+          }
+          return _json(deletable());
+        }, home: const AdminScreen(section: 'users'), useRouter: true);
+
+        await tester.tap(find.text('Luis'));
+        await tester.pumpAndSettle();
+        final int listReads = h.adapter.count('GET', listPath);
+        await openConfirm(tester);
+        expect(confirm, findsOneWidget);
+        await tester.tap(confirm);
+        await tester.pumpAndSettle();
+
+        expect(h.adapter.count('DELETE', _detailPath), 1);
+        expect(confirm, findsNothing);
+        expect(find.byType(AdminUserDetailScreen), findsNothing);
+        expect(find.text(AppStrings.adminUserAccountActive), findsNothing);
+        expect(h.adapter.count('GET', listPath), greaterThan(listReads));
+        expect(find.text('Luis'), findsNothing);
+      });
+
+      testWidgets('$shell: reauth_required abre la hoja y reintenta', (
+        tester,
+      ) async {
+        int deletes = 0;
+        final _Harness h = await _pump(tester, shell, (RequestOptions o) {
+          if (o.method == 'DELETE' && o.uri.path == _detailPath) {
+            deletes++;
+            return deletes == 1
+                ? _problem(403, 'auth.reauth_required')
+                : _noContent();
+          }
+          if (o.uri.path == '/api/v1/auth/reauth') {
+            return _json(<String, Object?>{
+              'reauthenticated_at': '2026-11-08T10:00:00Z',
+              'fresh_for_seconds': 300,
+            });
+          }
+          return _json(deletable());
+        }, useRouter: true);
+        await openConfirm(tester);
+        await tester.tap(confirm);
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 2));
+        expect(find.text(AppStrings.reauthContinue), findsOneWidget);
+
+        tester.view.physicalSize = Size(
+          shell == MeloraShell.mobile ? 412 : 1400,
+          900,
+        );
+        await tester.pump(const Duration(seconds: 1));
+        await tester.enterText(find.byType(TextField), 'hunter2-correct');
+        await tester.tap(find.text(AppStrings.reauthContinue));
+        await tester.pumpAndSettle();
+
+        expect(h.adapter.count('DELETE', _detailPath), 2);
+        expect(confirm, findsNothing);
+      });
+
+      testWidgets('$shell: cancelar la reauth deja el error en la hoja', (
+        tester,
+      ) async {
+        final _Harness h = await _pump(tester, shell, (RequestOptions o) {
+          if (o.method == 'DELETE') {
+            return _problem(403, 'auth.reauth_required');
+          }
+          return _json(deletable());
+        });
+        await openConfirm(tester);
+        await tester.tap(confirm);
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 2));
+        await tester.tapAt(const Offset(5, 5));
+        await tester.pumpAndSettle();
+
+        expect(h.adapter.count('DELETE', _detailPath), 1);
+        expect(errorBanner, findsOneWidget);
+        expect(find.text(AppStrings.deleteUserReauthCancelled), findsOneWidget);
+      });
+
+      testWidgets('$shell: last_owner deja el error en la hoja', (tester) async {
+        final _Harness h = await _pump(tester, shell, (RequestOptions o) {
+          if (o.method == 'DELETE') {
+            return _problem(409, 'users.last_owner');
+          }
+          return _json(deletable());
+        });
+        await openConfirm(tester);
+        await tester.tap(confirm);
+        await tester.pumpAndSettle();
+
+        expect(h.adapter.count('DELETE', _detailPath), 1);
+        expect(errorBanner, findsOneWidget);
+        expect(find.text(AppStrings.deleteUserLastOwner), findsOneWidget);
+        expect(confirm, findsOneWidget);
+      });
+
+      testWidgets('$shell: delete no permitido no abre nada', (tester) async {
+        final _Harness h = await _pump(
+          tester,
+          shell,
+          (RequestOptions o) => _json(_listenerDetail()),
+        );
+        await tester.tap(find.byIcon(Icons.more_horiz));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(AppStrings.adminUserDelete));
+        await tester.pumpAndSettle();
+
+        expect(confirm, findsNothing);
+        expect(h.adapter.count('DELETE', _detailPath), 0);
+      });
+    }
+  });
 }

@@ -10,6 +10,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../app/layout_resolver.dart';
 import '../../app/theme/app_colors.dart';
@@ -25,6 +26,7 @@ import '../../ui/settings_group.dart';
 import '../../ui/strings/app_strings.dart';
 import '../profile/sub_page.dart';
 import '../reauth/reauth_sheet.dart';
+import 'admin_delete_user.dart';
 import 'admin_reset_link.dart';
 
 /// Degradados de los avatares de usuario (`g1`, `g2`… del prototipo).
@@ -82,16 +84,32 @@ class AdminUserDetailScreen extends ConsumerWidget {
         : AppStrings.adminUsersTitle;
     return SubPage(
       title: title,
-      children: <Widget>[AdminUserDetailPanel(userId: userId)],
+      children: <Widget>[
+        AdminUserDetailPanel(
+          userId: userId,
+          onDeleted: () {
+            if (context.canPop()) {
+              context.pop();
+            }
+          },
+        ),
+      ],
     );
   }
 }
 
 /// El contenido del detalle; en escritorio es el panel junto a la tabla.
 class AdminUserDetailPanel extends ConsumerStatefulWidget {
-  const AdminUserDetailPanel({required this.userId, super.key});
+  const AdminUserDetailPanel({
+    required this.userId,
+    required this.onDeleted,
+    super.key,
+  });
 
   final String userId;
+
+  /// Tras borrar la cuenta: móvil vuelve atrás, escritorio cierra el panel.
+  final VoidCallback onDeleted;
 
   @override
   ConsumerState<AdminUserDetailPanel> createState() =>
@@ -231,6 +249,66 @@ class _AdminUserDetailPanelState extends ConsumerState<AdminUserDetailPanel> {
     }
   }
 
+  /// «Delete user…»: confirmación (07 / D07). La hoja se queda abierta con el
+  /// error si el borrado no se hizo; si se hizo, se cierra y se sale de la ficha.
+  Future<void> _confirmDelete(
+    AdminUserSummary user, {
+    required bool isDesktop,
+  }) {
+    return showDeleteUserConfirm(
+      context,
+      name: user.displayName,
+      isDesktop: isDesktop,
+      onConfirm: () => _deleteUser(user),
+    );
+  }
+
+  Future<String?> _deleteUser(AdminUserSummary user) async {
+    final String? baseUrl = ref.read(sessionControllerProvider).server?.url;
+    if (baseUrl == null) {
+      return AppStrings.deleteUserFailed;
+    }
+    final AdminUsersRepository repository = ref.read(
+      adminUsersRepositoryProvider,
+    );
+    final DeleteUserResult? result =
+        await runWithRecentReauth<DeleteUserResult>(
+          context,
+          () => repository.deleteUser(baseUrl: baseUrl, userId: user.userId),
+          needsReauth: (DeleteUserResult r) => r is DeleteUserReauthRequired,
+        );
+    if (!mounted) {
+      return null;
+    }
+    switch (result) {
+      case null:
+        return AppStrings.deleteUserReauthCancelled;
+      case DeleteUserDone():
+        // La hoja vive en el navegador raíz: se cierra antes de salir de la
+        // ficha para que `onDeleted` no la deje huérfana.
+        Navigator.of(context, rootNavigator: true).pop();
+        ref.invalidate(adminUsersProvider);
+        ref.invalidate(adminInvitationsProvider);
+        ref
+            .read(toastControllerProvider.notifier)
+            .show(AppStrings.deleteUserDoneToast(user.displayName));
+        widget.onDeleted();
+        return null;
+      case DeleteUserNotFound():
+        ref.invalidate(adminUsersProvider);
+        return AppStrings.deleteUserNotFound;
+      case DeleteUserLastOwner():
+        return AppStrings.deleteUserLastOwner;
+      case DeleteUserDenied(:final String? code):
+        return AppStrings.adminUserReason(code);
+      case DeleteUserUnavailable():
+        return AppStrings.deleteUserUnavailable;
+      case DeleteUserReauthRequired():
+      case DeleteUserFailure():
+        return AppStrings.deleteUserFailed;
+    }
+  }
+
   /// Sobre la propia cuenta no hay acciones administrativas, diga lo que diga
   /// el servidor.
   AdminAction _actionOf(AdminUserDetail detail, String name) {
@@ -366,9 +444,7 @@ class _AdminUserDetailPanelState extends ConsumerState<AdminUserDetailPanel> {
           tooltip: AppStrings.adminUserMoreActions,
           enabled: !isBusy,
           icon: const Icon(Icons.more_horiz, color: AppColors.textMuted),
-          onSelected: (_) => ref
-              .read(toastControllerProvider.notifier)
-              .show(AppStrings.adminUserNotAvailableYet),
+          onSelected: (_) => _confirmDelete(user, isDesktop: isDesktop),
           itemBuilder: (_) => <PopupMenuEntry<String>>[
             PopupMenuItem<String>(
               value: 'delete',

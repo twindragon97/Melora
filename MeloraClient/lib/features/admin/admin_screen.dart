@@ -283,6 +283,8 @@ class _UsersViewState extends ConsumerState<_UsersView> {
                           : AdminUserDetailPanel(
                               key: ValueKey<String>(_selectedUserId!),
                               userId: _selectedUserId!,
+                              onDeleted: () =>
+                                  setState(() => _selectedUserId = null),
                             ),
                     ),
                   ],
