@@ -210,7 +210,13 @@ class _InviteUserFlowState extends ConsumerState<InviteUserFlow> {
     }
     ref.read(toastControllerProvider.notifier).show(toast);
     if (isLink) {
-      setState(() => _linkCopied = true);
+      setState(() {
+        _linkCopied = true;
+        // El aviso de Share decía «cópialo en su lugar»: ya está resuelto.
+        if (_errorMessage == AppStrings.inviteShareFailed) {
+          _errorMessage = null;
+        }
+      });
     }
   }
 
@@ -440,11 +446,27 @@ class _InviteUserFlowState extends ConsumerState<InviteUserFlow> {
             style: _monoStyle.copyWith(fontSize: isDesktop ? 14 : 13),
           ),
         ),
-        if (_errorMessage != null) ...<Widget>[
+        if (isDesktop && _errorMessage != null) ...<Widget>[
           SizedBox(height: gap),
           _Banner(_errorMessage!, radius: radius),
         ],
         SizedBox(height: gap),
+        if (!isDesktop) ...<Widget>[
+          // Marco 02b: Copy/Share justo bajo el enlace; el error de Share
+          // queda junto a la acción que lo causó.
+          Row(
+            children: <Widget>[
+              Expanded(child: copy),
+              const SizedBox(width: 10),
+              Expanded(child: share),
+            ],
+          ),
+          if (_errorMessage != null) ...<Widget>[
+            SizedBox(height: gap),
+            _Banner(_errorMessage!, radius: radius),
+          ],
+          SizedBox(height: gap),
+        ],
         if (isDesktop) ...<Widget>[
           _CodeRow(
             code: created.code,
@@ -467,17 +489,8 @@ class _InviteUserFlowState extends ConsumerState<InviteUserFlow> {
             mainAxisAlignment: MainAxisAlignment.end,
             children: <Widget>[copy, const SizedBox(width: 10), done],
           )
-        else ...<Widget>[
-          Row(
-            children: <Widget>[
-              Expanded(child: copy),
-              const SizedBox(width: 10),
-              Expanded(child: share),
-            ],
-          ),
-          const SizedBox(height: 10),
+        else
           done,
-        ],
       ],
     );
   }

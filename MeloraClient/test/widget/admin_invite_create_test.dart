@@ -444,11 +444,11 @@ void main() {
       expect(find.text(AppStrings.inviteShareFailed), findsNothing);
     });
 
-    testWidgets('móvil: cancelar la hoja no muestra error', (
+    testWidgets('móvil: terminar sin excepción no muestra error', (
       WidgetTester tester,
     ) async {
       int calls = 0;
-      // Cancelar devuelve `dismissed`, que la costura traga: llega sin error.
+      // La costura no mira `status`: si termina sin lanzar, no hay error.
       await _pump(tester, MeloraShell.mobile, sharer: (_) async => calls++);
       await _open(tester);
       await _create(tester);
@@ -522,6 +522,63 @@ void main() {
       expect(share.top, copy.top);
       expect((share.width - copy.width).abs(), lessThan(1));
       expect(share.left, greaterThan(copy.right));
+    });
+
+    testWidgets('móvil: orden vertical del marco 02b', (
+      WidgetTester tester,
+    ) async {
+      await _pump(tester, MeloraShell.mobile);
+      await _open(tester);
+      await _create(tester);
+      final double link = tester.getTopLeft(_key('invite-link')).dy;
+      final double row = tester.getTopLeft(_key('invite-copy-link')).dy;
+      final double card = tester
+          .getTopLeft(find.text(AppStrings.inviteExpiresSingleUse(7)))
+          .dy;
+      final double hint = tester
+          .getTopLeft(find.text(AppStrings.inviteRevokeHint))
+          .dy;
+      final double done = tester.getTopLeft(_key('invite-done')).dy;
+      expect(link, lessThan(row));
+      expect(row, lessThan(card));
+      expect(card, lessThan(hint));
+      expect(hint, lessThan(done));
+    });
+
+    testWidgets('móvil: el error de Share queda bajo la fila y Copy lo quita', (
+      WidgetTester tester,
+    ) async {
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        (MethodCall call) async => null,
+      );
+      addTearDown(
+        () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          SystemChannels.platform,
+          null,
+        ),
+      );
+      await _pump(
+        tester,
+        MeloraShell.mobile,
+        sharer: (_) async => throw StateError('sin hoja'),
+      );
+      await _open(tester);
+      await _create(tester);
+      await tester.tap(_key('invite-share'));
+      await tester.pumpAndSettle();
+      final double banner = tester
+          .getTopLeft(find.text(AppStrings.inviteShareFailed))
+          .dy;
+      expect(banner, greaterThan(tester.getRect(_key('invite-share')).bottom));
+      expect(
+        banner,
+        lessThan(tester.getTopLeft(find.text(AppStrings.inviteRevokeHint)).dy),
+      );
+
+      await tester.tap(_key('invite-copy-link'));
+      await tester.pumpAndSettle();
+      expect(find.text(AppStrings.inviteShareFailed), findsNothing);
     });
   });
 
