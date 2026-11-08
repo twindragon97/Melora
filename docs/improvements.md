@@ -1979,3 +1979,45 @@ Aplazados con decisión explícita del orquestador; todos bajos o informativos.
 21. **Entorno del owner, `MELORA_PUBLIC_URL=http://127.0.0.1:8000`.** Los enlaces de invitación salen con una
     dirección que solo funciona en el propio PC. Cuando se invite a alguien desde fuera, hay que poner la dirección
     pública o vaciar la variable, y entonces se usa la del cliente.
+
+### 48e. Restos de M24a-4 (reset por un admin, 2026-11-08)
+
+Todo lo que sigue es bajo o informativo. Lo dejaron la revisión y la auditoría de cliente y servidor, y ninguno
+bloquea.
+
+**Servidor**
+
+1. **La app tiene `DELETE` sobre `credential_reset` y no lo usa** (0063:79, F1 de la auditoría admin). Es el mismo
+   precedente que 0062 con `invitation`. Remedio: una migración nueva que haga `REVOKE DELETE … FROM melora_app`.
+2. **Reemitir revoca el anterior sin auditoría propia** (`credential_reset_issue.py:172`). El rastro queda implícito
+   en el nuevo `issued`. Remedio opcional: auditar la revocación con la causa `superseded`.
+3. **La emisión no recomprueba la sesión bajo bloqueo** (F3). Hay una ventana de milisegundos entre
+   `require_session` y el `BEGIN`. Remedio opcional: comprobar `session.revoked_at IS NULL` bajo el bloqueo.
+4. **Las reservas perdidas cuentan como fallo** (L2 de la auditoría pública). Una caída o un error de Argon2 después
+   de reservar se cuenta como fallo, y con 10 el reset se autorrevoca. Se acepta, igual que en `register` (D-338).
+5. **Oráculo 400/429 sobre si un código sigue vivo, y los dos 429 se distinguen.** Es irrelevante con 128 bits, igual
+   que en `register`.
+6. **`/reset` usa `replaceState('/reset')` absoluto**, que sale del prefijo si hay un proxy con subdirectorio.
+   Remedio: `location.pathname+location.search`. Además, el JS aplica `toUpperCase()` sin comprobar que el texto sea
+   ASCII. Solo afecta a lo que se muestra.
+7. **La purga conserva el nombre `purge_old_terminal_invitations`** y devuelve solo el recuento de invitaciones,
+   aunque ya borra también resets.
+8. **Falta la integración del camino «perder `users.manage` por permisos»** (`_REVOKE_ISSUED_BY_SQL` no se ha
+   ejecutado nunca contra Postgres por esa rama) y la comprobación del actor auditado.
+9. **Faltan una prueba unitaria de `load_credential_reset_max_failed_attempts` y el docstring del módulo del canje
+   puesto al día con S3.**
+10. **Obligación para M24a-6:** el traspaso de propiedad debe llamar a `revoke_credential_resets_on_or_issued_by`
+    con el Owner saliente y con el entrante (ADR-0039 §3, l.286).
+
+**Cliente**
+
+11. **Duplicación Copy/Share** (unas 40 líneas, `_share` con su guarda) entre `admin_reset_link.dart` y
+    `admin_invite_create.dart`. Hay que extraerla si aparece un tercer «enlace una vez» (M24a-5 o M24a-6).
+12. **«Expires in N hours» usa el reloj del dispositivo.** Con el reloj desviado mostraría 23 o 25.
+13. **`noticeMessage` dura hasta el siguiente `signIn`.** Si se va del login a «Accept invite» y se vuelve, el aviso
+    sigue ahí.
+14. **Copy deja el enlace en el portapapeles del sistema** (L1 de la auditoría del cliente): no se marca como
+    sensible en Android 13 o superior, y en Windows entra en el historial del portapapeles.
+15. **La pantalla del enlace y la de canje no usan `FLAG_SECURE`.** El código puede verse en la miniatura de
+    recientes. La invitación tiene la misma postura, y cambiarlo es decisión del owner.
+16. **El spinner de la fila gira mientras está abierta la hoja de reauth** (C1b). Es cosmético.
