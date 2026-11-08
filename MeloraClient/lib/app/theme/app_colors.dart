@@ -132,6 +132,15 @@ abstract final class AppColors {
   /// Viñeta de «Will be deleted» (`.ul.del li::marker`).
   static const Color deleteBullet = Color(0xFFFF5A72);
 
+  /// Etiqueta «Will be deleted» (`#FF8FA0` en 07 / D07).
+  static const Color deleteLabel = Color(0xFFFF8FA0);
+
+  /// Borde del `.modal` de D07 (`rgba(255,255,255,.09)`).
+  static const Color modalBorder = Color(0x17FFFFFF);
+
+  /// Sombra del `.modal` de D07 (`rgba(0,0,0,.95)`).
+  static const Color modalShadow = Color(0xF2000000);
+
   /// Título y viñeta de «Will be kept» (`.ul.keep li::marker`).
   static const Color keepGreen = Color(0xFF4ADE80);
 

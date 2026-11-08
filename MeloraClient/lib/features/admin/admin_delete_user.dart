@@ -43,7 +43,16 @@ Future<void> showDeleteUserConfirm(
                 decoration: BoxDecoration(
                   color: AppColors.surface,
                   borderRadius: BorderRadius.circular(20),
-                  border: Border.all(color: AppColors.cardBorder),
+                  border: Border.all(color: AppColors.modalBorder),
+                  // `0 40px 80px -30px` del `.modal`.
+                  boxShadow: const <BoxShadow>[
+                    BoxShadow(
+                      color: AppColors.modalShadow,
+                      offset: Offset(0, 40),
+                      blurRadius: 80,
+                      spreadRadius: -30,
+                    ),
+                  ],
                 ),
                 child: SingleChildScrollView(
                   child: DeleteUserConfirmView(
@@ -180,7 +189,8 @@ class _DeleteUserConfirmViewState extends ConsumerState<DeleteUserConfirmView> {
                 ),
               ),
             ),
-            const SizedBox(height: 6),
+            // 6 px de margen de `.grab` más 12 px de `gap` de `.sheet`.
+            const SizedBox(height: 18),
           ],
           Text(
             AppStrings.deleteUserTitle(name),
@@ -192,8 +202,9 @@ class _DeleteUserConfirmViewState extends ConsumerState<DeleteUserConfirmView> {
           SizedBox(height: isDesktop ? 16 : 12),
           _SectionLabel(
             AppStrings.deleteUserWillBeDeleted,
-            color: AppColors.errorLight,
+            color: AppColors.deleteLabel,
             bulletColor: AppColors.deleteBullet,
+            isDesktop: isDesktop,
             items: <String>[
               AppStrings.deleteUserDeletedLibrary,
               AppStrings.deleteUserDeletedPlaylists(name),
@@ -201,10 +212,11 @@ class _DeleteUserConfirmViewState extends ConsumerState<DeleteUserConfirmView> {
             ],
           ),
           SizedBox(height: isDesktop ? 16 : 12),
-          const _SectionLabel(
+          _SectionLabel(
             AppStrings.deleteUserWillBeKept,
             color: AppColors.keepGreen,
             bulletColor: AppColors.keepGreen,
+            isDesktop: isDesktop,
             items: <String>[
               AppStrings.deleteUserKeptAudio,
               AppStrings.deleteUserKeptAudit,
@@ -247,12 +259,14 @@ class _SectionLabel extends StatelessWidget {
     required this.color,
     required this.bulletColor,
     required this.items,
+    required this.isDesktop,
   });
 
   final String title;
   final Color color;
   final Color bulletColor;
   final List<String> items;
+  final bool isDesktop;
 
   @override
   Widget build(BuildContext context) {
@@ -268,7 +282,8 @@ class _SectionLabel extends StatelessWidget {
             color: color,
           ),
         ),
-        const SizedBox(height: 6),
+        // `.lbl` y `.ul` son hijos del flex: `gap` de `.modal` (16) o `.sheet` (12).
+        SizedBox(height: isDesktop ? 16 : 12),
         for (final String item in items)
           Padding(
             padding: const EdgeInsets.only(left: 4),
@@ -289,9 +304,9 @@ class _SectionLabel extends StatelessWidget {
                 Expanded(
                   child: Text(
                     item,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 13,
-                      height: 1.6,
+                      height: isDesktop ? 1.7 : 1.6,
                       fontWeight: FontWeight.w500,
                       color: AppColors.textSecondary,
                     ),

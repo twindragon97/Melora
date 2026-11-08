@@ -159,6 +159,64 @@ void main() {
       });
     }
 
+    for (final MeloraShell shell in MeloraShell.values) {
+      testWidgets('etiqueta «Will be deleted» #FF8FA0 y 12/16 px hasta su '
+          'lista ($shell)', (tester) async {
+        await _pump(
+          tester,
+          shell: shell,
+          onConfirm: () async => null,
+          onCancel: () {},
+        );
+        final Text label = tester.widget<Text>(find.text('WILL BE DELETED'));
+        expect(label.style?.color, const Color(0xFFFF8FA0));
+        final double gap =
+            tester
+                .getTopLeft(find.text(AppStrings.deleteUserDeletedLibrary))
+                .dy -
+            tester.getBottomLeft(find.text('WILL BE DELETED')).dy;
+        expect(gap, shell == MeloraShell.desktop ? 16 : 12);
+      });
+    }
+
+    testWidgets('diálogo de escritorio: borde .09 y sombra del .modal', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            meloraShellProvider.overrideWithValue(MeloraShell.desktop),
+          ],
+          child: MaterialApp(
+            theme: MeloraTheme.desktop(),
+            home: Builder(
+              builder: (BuildContext context) => TextButton(
+                onPressed: () => showDeleteUserConfirm(
+                  context,
+                  name: 'luis',
+                  isDesktop: true,
+                  onConfirm: () async => null,
+                ),
+                child: const Text('open'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+      final Iterable<BoxDecoration> modals = tester
+          .widgetList<Container>(find.byType(Container))
+          .map((Container c) => c.decoration)
+          .whereType<BoxDecoration>()
+          .where((BoxDecoration d) => d.boxShadow != null);
+      final BoxDecoration modal = modals.single;
+      expect((modal.border! as Border).top.color, const Color(0x17FFFFFF));
+      expect(modal.boxShadow!.single.offset, const Offset(0, 40));
+      expect(modal.boxShadow!.single.blurRadius, 80);
+      expect(modal.boxShadow!.single.spreadRadius, -30);
+    });
+
     testWidgets('móvil: Delete encima de Cancel, apilados', (tester) async {
       await _pump(
         tester,
