@@ -4699,6 +4699,66 @@ Tras M29 el owner elige **M23**. Inventario y preguntas en `docs/discovery/m23-m
 13. **Medir Last.fm antes de diseñar:** sí, con un script que ejecuta el owner, como en M22. Hecho:
     `docs/research/lastfm-official/mediciones-m23.md`.
 
+### D-338 · M24a-3 APROBADO (2026-11-08, decidida)
+
+El owner da su **APROBADO** a M24a-3, las invitaciones. Incluye:
+- crear invitaciones de un solo uso con caducidad de 24 h, 7 días o 30 días;
+- la lista de pendientes y revocarlas;
+- la página pública `/invite/{código}`;
+- la vista previa y el registro sin sesión desde «Accept invite»;
+- la revocación automática cuando el emisor pierde autoridad (A4);
+- la purga diaria;
+- la migración 0062.
+
+Aprobado sobre `b551e4c1`.
+
+**Comprobado antes de pedirlo** (detalle en `docs/quality/m24a-review-audit.md`):
+- dos rondas de revisión y auditoría. La primera auditoría de la superficie pública dio FAIL por Argon2 sin límite;
+  se arregló en R1a/R5 y la segunda dio PASS;
+- unitaria del servidor 7041, integración completa 2572, cliente 4192;
+- rebuild con 0062 en `melora`, imágenes comprobadas iguales al árbol;
+- Windows y APK compilados;
+- emulador con los 6 escenarios de §4.5. Encontró **E1** (la vista previa exigía `server_name`, `e2e8babc`) y
+  **E2** (la lista no se refrescaba tras un cambio de acceso, `f59cf803`). Los dos se arreglaron, se revisaron y
+  auditaron con PASS, y se volvieron a probar en el emulador.
+
+**Decisiones del orquestador aceptadas con el APROBADO:**
+- `MELORA_PUBLIC_URL` mantiene su validación permisiva. La estricta (B5) se aplica a `client_base_url`.
+- El registro tiene 5/min por IP para toda petición, 5/h para códigos no canjeables y una reserva del intento antes
+  de Argon2.
+- No hay fila `users.create`: el canje se audita como `invitations.redeem`, con actor y destino el nuevo usuario.
+- Si la sesión falla justo después de crear la cuenta, el login muestra «Your account was created. Sign in to
+  continue.» (mejoras §48d.1).
+- Al llegar al tope de fallos, la invitación se revoca aunque haya reservas en vuelo; esas reciben
+  `invitation_invalid`.
+- Si falta `server_name`, «Join …» usa el host del servidor (E1, solución propia, con la misma regla que el chip del
+  login).
+
+**Desviaciones de las maquetas, aceptadas como están:**
+1. en 04, las etiquetas de los campos van en mayúsculas;
+2. en 04, se muestra el nombre del servidor o su host en vez de «music.melora.io»;
+3. en 04, cambia la pista bajo el usuario;
+4. textos propios: la pista para Admin, las frases de revocar, los errores del registro y el aviso del login;
+5. en móvil, «Copy» es el botón principal;
+6. «Remember this device» viene activado;
+7. «Creating account…» no lleva spinner;
+8. la página `/invite` no tiene botones Copy (no usa JavaScript), usa un paso 3 genérico si el código no vale, y
+   añade `noindex` y `<title>`.
+
+**No visto en el emulador:**
+- La nota «Link uses this server address» no apareció, porque el entorno del owner define `MELORA_PUBLIC_URL`. Esa
+  rama la cubre una prueba de widget.
+- El Chrome del emulador no se usó porque pide aceptar sus condiciones. La página se probó a ancho de móvil en el
+  navegador integrado.
+
+**Share (02b): el owner lo pide ahora.** Se hace como añadido a M24a-3 con su ADR (`share_plus`), con revisión,
+auditoría y el escenario 1 repetido antes de darlo por cerrado.
+
+**Lo que queda:**
+- Share;
+- los restos en mejoras §48d;
+- las imágenes `:pre-m24a3`, que borra el owner.
+
 ### D-337 · M24a-2 APROBADO (2026-11-07, decidida)
 
 El owner da su **APROBADO** a M24a-2: la administración de usuarios. Incluye:
