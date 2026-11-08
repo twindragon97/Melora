@@ -722,7 +722,10 @@ async def test_the_last_owner_cannot_be_deleted_even_if_it_is_not_active(
     )
 
 
-async def test_deleting_a_restored_user_again_reuses_the_pseudonym(test_db_env: Settings) -> None:
+async def test_a_deleted_user_id_cannot_be_inserted_again(test_db_env: Settings) -> None:
+    # ADR-0039 (lineas 72-73): "usuario resucitado y borrado otra vez" no le toca
+    # a `delete_user_account` sino a la reconciliacion de M25. Mientras tanto el
+    # disparador N3 impide volver a insertar un id que ya tiene tombstone.
     keyring = _new_keyring()
     user_id, username = await _insert_user(test_db_env)
     admin = (*await _insert_user(test_db_env), Role.ADMIN)
@@ -730,16 +733,13 @@ async def test_deleting_a_restored_user_again_reuses_the_pseudonym(test_db_env: 
         test_db_env, actor=admin, target=(user_id, username, Role.LISTENER), reason=None
     )
 
-    first = await delete_user(test_db_env, keyring, username)
-    # Una restauración devuelve la fila de usuario con el mismo id.
-    await _insert_user(test_db_env, user_id=user_id, username=username)
-    second = await delete_user(test_db_env, keyring, username)
+    await delete_user(test_db_env, keyring, username)
 
-    assert second.pseudonym == first.pseudonym
+    with pytest.raises(DBAPIError, match="tombstone"):
+        await _insert_user(test_db_env, user_id=user_id, username=username)
+
     assert len(await _fetch(test_db_env.owner_database_url, "SELECT 1 FROM user_tombstone")) == 1
-    deletion_rows = [row for row in await _audit_rows(test_db_env) if row["action"] == "users.delete"]
-    assert len(deletion_rows) == 2
-    assert {row["target_pseudonym"] for row in deletion_rows} == {first.pseudonym}
+    assert not await _user_exists(test_db_env, user_id)
 
 
 # --- La consola ---------------------------------------------------------------
