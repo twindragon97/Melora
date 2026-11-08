@@ -227,9 +227,7 @@ class UserStatusService:
                         now=now,
                     )
                     # A3: ni resets sobre él ni los que emitió siguen siendo canjeables.
-                    await revoke_credential_resets_on_or_issued_by(
-                        connection, user_id=target_id, actor=actor, now=now
-                    )
+                    await revoke_credential_resets_on_or_issued_by(connection, user_id=target_id, actor=actor)
                 # `record` y no `best_effort_audit`: una desactivación sin rastro no debe poder existir.
                 await record(
                     connection,

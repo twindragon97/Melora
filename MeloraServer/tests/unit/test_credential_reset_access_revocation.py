@@ -55,11 +55,11 @@ async def test_on_or_issued_by_revokes_each_live_row_and_audits_it_with_actor_an
     connection = _Connection([ROW, ROW])
 
     count = await module.revoke_credential_resets_on_or_issued_by(
-        connection, user_id=USER_ID, actor=ACTOR, now=NOW  # type: ignore[arg-type]
+        connection, user_id=USER_ID, actor=ACTOR  # type: ignore[arg-type]
     )
 
     assert count == 2
-    assert connection.executed == [(module._REVOKE_ON_OR_ISSUED_BY_SQL, {"user_id": USER_ID, "now": NOW})]
+    assert connection.executed == [(module._REVOKE_ON_OR_ISSUED_BY_SQL, {"user_id": USER_ID})]
     assert len(recorded) == 2
     entry = recorded[0]
     assert entry.action is AuditAction.USERS_CREDENTIAL_RESET_REVOKED  # type: ignore[attr-defined]
@@ -72,7 +72,7 @@ async def test_nothing_live_means_nothing_audited(recorded: list[object]) -> Non
     connection = _Connection([])
 
     assert await module.revoke_credential_resets_on_or_issued_by(
-        connection, user_id=USER_ID, actor=ACTOR, now=NOW  # type: ignore[arg-type]
+        connection, user_id=USER_ID, actor=ACTOR  # type: ignore[arg-type]
     ) == 0
     assert recorded == []
 
@@ -85,7 +85,6 @@ async def test_an_issuer_who_keeps_users_manage_keeps_the_resets_and_no_query_ru
         issuer_id=USER_ID,
         issuer_effective_permissions=ROLE_PACKAGES[Role.ADMIN],
         actor=ACTOR,
-        now=NOW,
     )
 
     assert count == 0
@@ -100,15 +99,21 @@ async def test_an_issuer_without_users_manage_loses_only_the_resets_it_issued(re
         issuer_id=USER_ID,
         issuer_effective_permissions=ROLE_PACKAGES[Role.ADMIN] - {Permission.USERS_MANAGE},
         actor=ACTOR,
-        now=NOW,
     )
 
     assert count == 1
-    assert connection.executed == [(module._REVOKE_ISSUED_BY_SQL, {"user_id": USER_ID, "now": NOW})]
+    assert connection.executed == [(module._REVOKE_ISSUED_BY_SQL, {"user_id": USER_ID})]
     assert "user_id = :user_id" not in str(module._REVOKE_ISSUED_BY_SQL).replace("created_by_user_id = :user_id", "")
 
 
 @pytest.mark.parametrize("statement", [module._REVOKE_ON_OR_ISSUED_BY_SQL, module._REVOKE_ISSUED_BY_SQL])
 def test_only_live_unexpired_rows_are_touched(statement: object) -> None:
-    for clause in ("revoked_at IS NULL", "used_at IS NULL", "expires_at > :now"):
+    for clause in ("revoked_at IS NULL", "used_at IS NULL", "expires_at > now()"):
         assert clause in str(statement)
+
+
+@pytest.mark.parametrize("statement", [module._REVOKE_ON_OR_ISSUED_BY_SQL, module._REVOKE_ISSUED_BY_SQL])
+def test_expiry_and_revoked_at_use_the_database_clock_like_the_redeem(statement: object) -> None:
+    sql = str(statement)
+    assert "revoked_at = now()" in sql
+    assert ":now" not in sql

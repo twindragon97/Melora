@@ -318,7 +318,7 @@ async def test_any_role_change_revokes_resets_on_and_issued_by_the_user(
 
     assert (await owner.put(target, "role", {"role": new_role})).status_code == 204
 
-    assert owner.engine.ran(reset_revocation._REVOKE_ON_OR_ISSUED_BY_SQL) == [{"user_id": target, "now": NOW}]
+    assert owner.engine.ran(reset_revocation._REVOKE_ON_OR_ISSUED_BY_SQL) == [{"user_id": target}]
     (entry,) = _reset_revoke_entries(owner)
     assert entry.actor.user_id == OWNER_ID  # type: ignore[attr-defined]
     assert entry.change_summary.as_json() == {"cause": "access_changed"}  # type: ignore[attr-defined]
@@ -359,7 +359,7 @@ async def test_losing_users_manage_revokes_the_resets_the_user_issued(
     )
 
     assert result.changed is True  # type: ignore[union-attr]
-    assert owner.engine.ran(reset_revocation._REVOKE_ISSUED_BY_SQL) == [{"user_id": PEER_ADMIN_ID, "now": NOW}]
+    assert owner.engine.ran(reset_revocation._REVOKE_ISSUED_BY_SQL) == [{"user_id": PEER_ADMIN_ID}]
     (entry,) = _reset_revoke_entries(owner)
     assert entry.actor.user_id == OWNER_ID  # type: ignore[attr-defined]
 

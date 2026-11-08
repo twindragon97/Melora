@@ -269,7 +269,7 @@ async def test_disabling_revokes_resets_on_and_issued_by_the_user_with_the_actor
     assert (await owner.post(PEER_ADMIN_ID, "disable")).status_code == 204
 
     assert owner.engine.ran(reset_revocation._REVOKE_ON_OR_ISSUED_BY_SQL) == [
-        {"user_id": PEER_ADMIN_ID, "now": NOW}
+        {"user_id": PEER_ADMIN_ID}
     ]
     (entry,) = [e for e in owner.recorded if e.action is AuditAction.USERS_CREDENTIAL_RESET_REVOKED]  # type: ignore[attr-defined]
     assert entry.actor.user_id == OWNER_ID  # type: ignore[attr-defined]

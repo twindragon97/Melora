@@ -27,6 +27,8 @@ from melora.interfaces.http.routes.admin_credential_reset import build_admin_cre
 from melora.platform.security_journal.writer import JournalUnavailable, KindClass
 
 NOW = datetime(2026, 11, 8, 9, 0, 0, tzinfo=timezone.utc)
+# Lo que devuelve `RETURNING expires_at`: el reloj de la base, distinto a propósito del de la aplicación.
+DB_EXPIRES_AT = datetime(2026, 11, 9, 9, 0, 7, tzinfo=timezone.utc)
 ACTOR_ID = uuid.UUID(int=1)
 TARGET_ID = uuid.UUID(int=2)
 SESSION_ID = uuid.UUID(int=99)
@@ -40,6 +42,9 @@ def _user(user_id: uuid.UUID, role: Role, status: str = "active") -> dict:
 class _Result:
     def __init__(self, row: dict | None = None) -> None:
         self._row = row
+
+    def scalar_one(self) -> datetime:
+        return DB_EXPIRES_AT
 
     def mappings(self) -> "_Result":
         return self
@@ -130,7 +135,6 @@ class _Harness:
             journal_preflight=preflight,
             public_url=lambda: public_url,
             ttl_hours=ttl_hours,
-            clock=lambda: NOW,
         )
         app = FastAPI()
         app.include_router(build_admin_credential_reset_router(service))
@@ -165,7 +169,7 @@ async def test_admin_issues_a_reset_for_a_listener_with_the_exact_shape(monkeypa
     body = response.json()
     assert set(body) == {"link", "code", "expires_at", "link_uses_public_url"}
     assert body["link_uses_public_url"] is False
-    assert body["expires_at"] == (NOW + timedelta(hours=24)).isoformat()
+    assert body["expires_at"] == DB_EXPIRES_AT.isoformat()
     assert body["link"] == f"{GOOD_BASE}/reset#{body['code']}"
     normalized = normalize_code(body["code"])
     assert normalized is not None and len(normalized) == CODE_LENGTH
@@ -174,7 +178,8 @@ async def test_admin_issues_a_reset_for_a_listener_with_the_exact_shape(monkeypa
     assert row["user_id"] == TARGET_ID
     assert row["created_by_user_id"] == ACTOR_ID
     assert row["token_hash"] == code_hash(normalized)
-    assert row["expires_at"] == NOW + timedelta(hours=24)
+    assert row["ttl_hours"] == 24
+    assert "created_at" not in row and "expires_at" not in row  # los pone la base
     assert row["link_base_url"] == GOOD_BASE
     assert harness.journal_classes == [KindClass.EXPANSIVE]
 
@@ -188,7 +193,7 @@ async def test_the_ttl_is_configurable_and_public_url_wins(monkeypatch: pytest.M
 
     assert response.status_code == 201
     body = response.json()
-    assert body["expires_at"] == (NOW + timedelta(hours=2)).isoformat()
+    assert harness.engine.params_of(module._INSERT_RESET_SQL)[0]["ttl_hours"] == 2
     assert body["link_uses_public_url"] is True
     assert body["link"] == f"https://pub.example.net/melora/reset#{body['code']}"
 
@@ -263,7 +268,15 @@ async def test_issuing_twice_revokes_the_previous_token_before_inserting(monkeyp
         module._REVOKE_PREVIOUS_SQL,
         module._INSERT_RESET_SQL,
     ]
-    assert all(p == {"now": NOW, "user_id": TARGET_ID} for p in harness.engine.params_of(module._REVOKE_PREVIOUS_SQL))
+    assert all(p == {"user_id": TARGET_ID} for p in harness.engine.params_of(module._REVOKE_PREVIOUS_SQL))
+
+
+def test_the_database_clock_sets_created_at_and_expires_at_and_the_row_is_returned() -> None:
+    sql = str(module._INSERT_RESET_SQL)
+    assert "now() + make_interval(hours => :ttl_hours)" in sql
+    assert "RETURNING expires_at" in sql
+    assert ":created_at" not in sql and ":expires_at" not in sql
+    assert ":now" not in str(module._REVOKE_PREVIOUS_SQL)
 
 
 async def test_the_locks_are_taken_in_id_order(monkeypatch: pytest.MonkeyPatch) -> None:

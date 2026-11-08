@@ -415,14 +415,13 @@ class UserAccessService:
             now=now,
         )
         if role_changed:
-            await revoke_credential_resets_on_or_issued_by(connection, user_id=target_id, actor=actor, now=now)
+            await revoke_credential_resets_on_or_issued_by(connection, user_id=target_id, actor=actor)
         else:
             await revoke_credential_resets_issued_without_authority(
                 connection,
                 issuer_id=target_id,
                 issuer_effective_permissions=effective,
                 actor=actor,
-                now=now,
             )
 
     def _preflight(self, klass: KindClass) -> Exception | None:

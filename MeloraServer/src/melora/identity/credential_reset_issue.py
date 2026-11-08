@@ -17,7 +17,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import datetime
 from typing import Union
 from uuid import UUID, uuid4
 
@@ -54,13 +54,16 @@ from melora.platform.security_journal.writer import KindClass
 _LOCK_USER_SQL = text("SELECT id, role, status, display_name FROM app_user WHERE id = :user_id FOR UPDATE")
 # Antes del INSERT y también para un token ya caducado: el índice único parcial cuenta todo lo no usado ni revocado.
 _REVOKE_PREVIOUS_SQL = text(
-    "UPDATE credential_reset SET revoked_at = :now "
+    "UPDATE credential_reset SET revoked_at = now() "
     "WHERE user_id = :user_id AND revoked_at IS NULL AND used_at IS NULL"
 )
+# Un solo reloj, el de la base (el mismo que usan el canje y la revocación): `now()` es el de la transacción, así
+# que `created_at` y `expires_at` son coherentes entre sí.
 _INSERT_RESET_SQL = text(
     "INSERT INTO credential_reset (id, user_id, token_hash, created_by_user_id, created_at, expires_at, "
     "link_base_url) "
-    "VALUES (:id, :user_id, :token_hash, :created_by_user_id, :created_at, :expires_at, :link_base_url)"
+    "VALUES (:id, :user_id, :token_hash, :created_by_user_id, now(), now() + make_interval(hours => :ttl_hours), "
+    ":link_base_url) RETURNING expires_at"
 )
 
 
@@ -98,14 +101,12 @@ class CredentialResetIssueService:
         journal_preflight: Callable[[KindClass], Exception | None],
         public_url: Callable[[], str | None],
         ttl_hours: int,
-        clock: Callable[[], datetime] | None = None,
     ) -> None:
         self._engine = engine
         self._permission_store = permission_store
         self._journal_preflight = journal_preflight
         self._public_url = public_url
-        self._ttl = timedelta(hours=ttl_hours)
-        self._now = clock or (lambda: datetime.now(timezone.utc))
+        self._ttl_hours = ttl_hours
 
     async def issue(
         self, *, actor_id: UUID, session_id: UUID, target_id: UUID, client_base_url: str
@@ -124,9 +125,7 @@ class CredentialResetIssueService:
             return JournalUnavailableForReset()
 
         normalized = generate_code()
-        now = self._now()
         reset_id = uuid4()
-        expires_at = now + self._ttl
         try:
             async with self._engine.connect() as connection:
                 async with connection.begin():
@@ -169,19 +168,20 @@ class CredentialResetIssueService:
                     if Permission.USERS_MANAGE not in effective:
                         return ActionDenied(REASON_MISSING_PERMISSION)
 
-                    await connection.execute(_REVOKE_PREVIOUS_SQL, {"now": now, "user_id": target_id})
-                    await connection.execute(
-                        _INSERT_RESET_SQL,
-                        {
-                            "id": reset_id,
-                            "user_id": target_id,
-                            "token_hash": code_hash(normalized),
-                            "created_by_user_id": actor_id,
-                            "created_at": now,
-                            "expires_at": expires_at,
-                            "link_base_url": base,
-                        },
-                    )
+                    await connection.execute(_REVOKE_PREVIOUS_SQL, {"user_id": target_id})
+                    expires_at = (
+                        await connection.execute(
+                            _INSERT_RESET_SQL,
+                            {
+                                "id": reset_id,
+                                "user_id": target_id,
+                                "token_hash": code_hash(normalized),
+                                "created_by_user_id": actor_id,
+                                "ttl_hours": self._ttl_hours,
+                                "link_base_url": base,
+                            },
+                        )
+                    ).scalar_one()
                     actor = await load_audit_actor(connection, user_id=actor_id, session_id=session_id)
                     # `record` y no `best_effort_audit`: un reset sin rastro no debe poder existir.
                     await record(
