@@ -5,6 +5,7 @@ from __future__ import annotations
 import importlib.util
 from pathlib import Path
 
+from melora.data.user_scoped_tables import USER_SCOPED_TABLES
 from melora.identity.link_base import MAX_LINK_BASE_LENGTH
 
 _VERSIONS = Path(__file__).resolve().parents[2] / "src" / "melora" / "migrations" / "versions"
@@ -62,3 +63,7 @@ def test_el_downgrade_borra_indices_y_tabla() -> None:
     ):
         assert name in downgrade
     assert 'op.drop_table("credential_reset")' in downgrade
+
+
+def test_credential_reset_esta_entre_las_tablas_de_usuario() -> None:
+    assert USER_SCOPED_TABLES["credential_reset"] == "user_id"

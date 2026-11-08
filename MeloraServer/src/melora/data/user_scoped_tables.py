@@ -101,4 +101,7 @@ USER_SCOPED_TABLES: dict[str, str] = {
     # M24a-1b S3 (m24a-users §2.2): la foto de perfil de un usuario es suya; el fichero vive
     # en disco y lo barre S4.
     "user_avatar": "user_id",
+    # M24a-4 S1a (ADR-0039 §3): los resets emitidos sobre un usuario son suyos; los que emitió
+    # se van por la cascada de `created_by_user_id`.
+    "credential_reset": "user_id",
 }
