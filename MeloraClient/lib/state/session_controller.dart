@@ -1286,6 +1286,12 @@ class SessionController extends Notifier<SessionState>
     ref.invalidate(artworkStoreProvider);
   }
 
+  /// Deja un aviso informativo en el login (p. ej. contraseña cambiada sin
+  /// sesión). Desaparece al iniciar un login, como el de cuenta creada.
+  void showLoginNotice(String message) {
+    state = state.copyWith(noticeMessage: message);
+  }
+
   /// Vuelve a `authRequired` y limpia usuario y permisos y credenciales.
   /// [errorMessage] es el hueco de mensaje del login (`null` en el cierre de
   /// sesión normal, con texto en la muerte de sesión de [onSessionEnded]).

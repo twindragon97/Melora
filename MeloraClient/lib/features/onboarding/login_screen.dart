@@ -242,6 +242,23 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                             ),
                           ),
                         ),
+                        // Desviación: los marcos no dibujan esta entrada
+                        // (M24a-4 C2); mismo tratamiento que «Accept invite».
+                        Align(
+                          alignment: Alignment.center,
+                          child: TextButton(
+                            onPressed: _isSubmitting
+                                ? null
+                                : () => context.go(Routes.resetPassword),
+                            child: Text(
+                              AppStrings.resetPasswordEntry,
+                              style: AppTypography.listValue.copyWith(
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                        ),
                         const Spacer(),
                         const SizedBox(height: 24),
                         Text(

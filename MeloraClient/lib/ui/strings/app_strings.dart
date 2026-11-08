@@ -324,6 +324,30 @@ abstract final class AppStrings {
       'Passwords do not match.';
   static const String acceptInviteCreateAccount = 'Create account';
 
+  // Reset password sin sesión (M24a-4 C2). Textos propios: los marcos no
+  // dibujan esta pantalla.
+  static const String resetPasswordEntry = 'Reset password';
+  static const String resetPasswordTitle = 'Reset password';
+  static const String resetPasswordLead =
+      'Paste the reset code or the whole reset link your admin sent you, then choose a new password.';
+  static const String resetPasswordCodeLabel = 'Reset code or link';
+  static const String resetPasswordNewLabel = 'New password';
+  static const String resetPasswordConfirmLabel = 'Confirm password';
+  static const String resetPasswordSubmit = 'Set new password';
+  static const String resetPasswordSubmitting = 'Setting password…';
+  static const String resetPasswordCodeRequired =
+      'Paste the reset code or link.';
+  static const String resetPasswordInvalid =
+      "This reset link isn't valid. It may have expired, been used or been replaced. Ask your admin for a new one.";
+  static const String resetPasswordUnavailable =
+      "The server can't reset passwords right now. Try again later.";
+  static const String resetPasswordFailed =
+      "Couldn't set the new password. Check your connection and try again.";
+  static String resetPasswordRateLimited(int seconds) =>
+      'Too many attempts. Wait $seconds s and try again.';
+  static const String resetPasswordDone =
+      'Your password was changed. Sign in with your new password.';
+
   /// `docs/specifications/m3-login.md` §6.2: servidor inalcanzable o `5xx`
   /// durante el login. A propósito distinto del error de credenciales: no
   /// saca al usuario de la pantalla, solo explica que fue la red.

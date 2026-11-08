@@ -10,6 +10,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../features/onboarding/connect_screen.dart';
 import '../../features/onboarding/accept_invite_screen.dart';
+import '../../features/onboarding/reset_password_screen.dart';
 import '../../features/onboarding/login_screen.dart';
 import '../../features/album/album_screen.dart' as unified_album;
 import '../../features/catalog/catalog_artist_screen.dart';
@@ -155,6 +156,10 @@ GoRouter buildMobileRouter() {
                 password: password,
               ),
         ),
+      ),
+      GoRoute(
+        path: Routes.resetPassword,
+        builder: (_, _) => const ResetPasswordScreen(),
       ),
       GoRoute(path: Routes.player, builder: (_, _) => const PlayerScreen()),
       GoRoute(path: Routes.queue, builder: (_, _) => const QueueScreen()),

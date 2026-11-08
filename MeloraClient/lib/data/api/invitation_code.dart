@@ -24,15 +24,19 @@ String extractInviteCode(String pasted) {
   return segments[marker + 1];
 }
 
+/// Mayúsculas; sin guiones ni espacios; `O` es `0` e `I` y `L` son `1`. La
+/// comparte el código de reset (M24a-4), que se normaliza igual.
+String canonicalizeCrockford(String text) => text
+    .toUpperCase()
+    .replaceAll(RegExp(r'[-\s]'), '')
+    .replaceAll('O', '0')
+    .replaceAll('I', '1')
+    .replaceAll('L', '1');
+
 /// Devuelve el código canónico de 26 caracteres, o `null` si lo pegado no lo
 /// es. Mayúsculas; sin guiones ni espacios; `O` es `0` e `I` y `L` son `1`.
 String? normalizeInviteCode(String pasted) {
-  final String normalized = extractInviteCode(pasted)
-      .toUpperCase()
-      .replaceAll(RegExp(r'[-\s]'), '')
-      .replaceAll('O', '0')
-      .replaceAll('I', '1')
-      .replaceAll('L', '1');
+  final String normalized = canonicalizeCrockford(extractInviteCode(pasted));
   if (normalized.length != kInviteCodeLength) {
     return null;
   }

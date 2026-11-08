@@ -15,6 +15,10 @@ abstract final class Routes {
   /// ruta es la página web del servidor, no de la app.
   static const String acceptInvite = '/accept-invite';
 
+  /// Canjear un reset de credencial sin sesión (M24a-4 C2). No es `/reset`:
+  /// esa es la página web del servidor.
+  static const String resetPassword = '/reset-password';
+
   // Pestañas móvil / entradas de sidebar de escritorio.
   static const String home = '/home';
   static const String search = '/search';

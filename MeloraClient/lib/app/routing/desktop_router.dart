@@ -30,6 +30,7 @@ import '../../features/search/desktop_search_screen.dart';
 import '../../features/onboarding/connect_screen.dart';
 import '../../features/onboarding/desktop_onboarding_frame.dart';
 import '../../features/onboarding/accept_invite_screen.dart';
+import '../../features/onboarding/reset_password_screen.dart';
 import '../../features/onboarding/login_screen.dart';
 import '../../features/onboarding/splash_screen.dart';
 import '../../features/playlists/playlist_editor_screen.dart';
@@ -84,6 +85,11 @@ GoRouter buildDesktopRouter() {
                 ),
           ),
         ),
+      ),
+      GoRoute(
+        path: Routes.resetPassword,
+        builder: (_, _) =>
+            const DesktopOnboardingFrame(child: ResetPasswordScreen()),
       ),
       ShellRoute(
         observers: <NavigatorObserver>[
