@@ -9,9 +9,11 @@ Toda la lógica -- verificación con coste equivalente, escritura de
 
 - La contraseña es de **la cuenta dueña de la sesión**, no se acepta un usuario
   en el cuerpo, así que el endpoint no puede usarse para sondear otras cuentas.
-- Un único `401 auth.invalid_credentials` -- el mismo `code` que el login para
-  "contraseña incorrecta" -- sin decir si falló la contraseña, la cuenta o la
-  sesión. No cierra la sesión: un error al teclear no debe sacar al usuario.
+- Un único `403 auth.invalid_current_password` (convención de M24a: contraseña
+  errónea en una ruta con sesión nunca es `401`, porque el cliente trata un `401`
+  que no es de token como sesión muerta y la cierra), sin decir si falló la
+  contraseña, la cuenta o la sesión. No cierra la sesión: un error al teclear no
+  debe sacar al usuario.
 - `Cache-Control: no-store` en toda respuesta propia: el cuerpo de la petición
   lleva una credencial, igual que el login.
 - Límite doble, porque la IP sola no basta frente a quien ya tiene un token
@@ -113,9 +115,9 @@ def build_reauth_router(
             logger.info("auth.reauth: rechazada (request_id=%s)", request_id)
             return _no_store(
                 problem_response(
-                    status_code=401,
-                    title="Credenciales incorrectas",
-                    code="auth.invalid_credentials",
+                    status_code=403,
+                    title="Contraseña actual incorrecta",
+                    code="auth.invalid_current_password",
                     detail="La contraseña no es correcta.",
                     request_id=request_id,
                 )

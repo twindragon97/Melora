@@ -261,8 +261,8 @@ async def test_reauth_con_contrasena_incorrecta_no_toca_reauth_at_y_no_dice_mas(
 
     response = await _reauth(client, account, _WRONG_PASSWORD)
 
-    assert response.status_code == 401
-    assert response.json()["code"] == "auth.invalid_credentials"
+    assert response.status_code == 403
+    assert response.json()["code"] == "auth.invalid_current_password"
     assert await _reauth_at(test_db_env, account) is None
     # No revela nada más que "incorrecta": ni la contraseña enviada, ni el nombre
     # de la cuenta, ni nada de la sesión.
@@ -278,7 +278,7 @@ async def test_una_contrasena_incorrecta_no_prolonga_la_frescura(
 
     response = await _reauth(client, account, _WRONG_PASSWORD)
 
-    assert response.status_code == 401
+    assert response.status_code == 403
     assert await _reauth_at(test_db_env, account) == before
 
 
@@ -322,7 +322,7 @@ async def test_reauth_esta_limitada_por_usuario_aunque_cambie_la_ip(
         async with _client(app, client_address=(f"10.0.0.{attempt + 1}", 50000)) as rotating:
             statuses.append((await _reauth(rotating, account, _WRONG_PASSWORD)).status_code)
 
-    assert statuses == [401, 401, 401, 401, 401, 429]
+    assert statuses == [403, 403, 403, 403, 403, 429]
 
 
 async def test_ni_la_contrasena_ni_su_hash_llegan_al_log(
@@ -421,7 +421,7 @@ async def test_el_flujo_completo_reauth_y_cambio(
     admin = await _account(test_db_env, Role.ADMIN)
 
     assert (await _put_retention(client, admin, 365)).json()["code"] == "auth.reauth_required"
-    assert (await _reauth(client, admin, _WRONG_PASSWORD)).status_code == 401
+    assert (await _reauth(client, admin, _WRONG_PASSWORD)).status_code == 403
     assert (await _put_retention(client, admin, 365)).json()["code"] == "auth.reauth_required"
     assert (await _reauth(client, admin, _PASSWORD)).status_code == 200
     assert (await _put_retention(client, admin, 365)).status_code == 200
