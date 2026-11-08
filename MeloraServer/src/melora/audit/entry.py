@@ -106,6 +106,8 @@ class AuditAction(StrEnum):
     #: Invitaciones con código (M24a-3). Nunca llevan el código, su hash ni el enlace: el recurso es la invitación.
     #: Un Admin/Owner emite el reset de credencial de otra cuenta (M24a-4). Nunca lleva el código ni el enlace.
     USERS_CREDENTIAL_RESET_ISSUED = "users.credential_reset.issued"
+    #: El objetivo canjea el reset (M24a-4 S2). Actor = el propio objetivo; nunca lleva código ni contraseña.
+    USERS_CREDENTIAL_RESET_REDEEMED = "users.credential_reset.redeemed"
     INVITATIONS_CREATE = "invitations.create"
     INVITATIONS_REVOKE = "invitations.revoke"
     INVITATIONS_REDEEM = "invitations.redeem"

@@ -84,7 +84,9 @@ from melora.identity.credential_reset_issue import CredentialResetIssueService
 from melora.identity.invitation_create import InvitationCreateService
 from melora.identity.invitation_manage import InvitationManageService
 from melora.identity.invitation_preview import InvitationPreviewService
+from melora.identity.credential_reset_redeem import CredentialResetRedeemService
 from melora.identity.invitation_register import InvitationRegisterService
+from melora.interfaces.http.routes.auth_credential_reset import build_auth_credential_reset_router
 from melora.interfaces.http.routes.auth_register import build_auth_register_router
 from melora.interfaces.http.routes.invite_page import (
     INVITE_PAGE_RATE_LIMIT_PER_MINUTE,
@@ -1155,6 +1157,27 @@ def create_app(
                 ),
                 public_url=load_public_url,
                 ttl_hours=load_credential_reset_ttl_hours(),
+            )
+        )
+    )
+    app.include_router(
+        build_auth_credential_reset_router(
+            CredentialResetRedeemService(
+                engine=app_engine,
+                permission_store=permission_store,
+                hasher=password_hasher,
+                instance_name=handshake_settings.server_name,
+                journal_preflight=lambda: preflight(
+                    KindClass.RESTRICTIVE,
+                    journal_file=journal_path(security_journal_directory()),
+                    keyring=keyring_provider(),
+                ),
+                journal_flush=lambda: flush_and_checkpoint(
+                    app_engine,
+                    journal_path(security_journal_directory()),
+                    keyring_provider(),
+                    default_checkpoint_file(),
+                ),
             )
         )
     )

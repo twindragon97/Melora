@@ -23,6 +23,8 @@ PUBLIC_ENDPOINTS: frozenset[tuple[str, str]] = frozenset(
         ("POST", "/api/v1/auth/register"),
         # M24a-3 S7: página para quien aún no tiene la app (`routes/invite_page.py`).
         ("GET", "/invite/{code}"),
+        # M24a-4 S2: canje del reset de credencial (`routes/auth_credential_reset.py`).
+        ("POST", "/api/v1/auth/credential-reset/redeem"),
     }
 )
 

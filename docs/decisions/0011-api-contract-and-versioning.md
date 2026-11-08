@@ -167,8 +167,10 @@ Lista **cerrada**, heredada de ADR-0006 §11 y concretada en rutas. **Regla estr
 | `GET /api/v1/server` | Handshake de D-23 ampliado por D-73: `product_id`, `api_version`, `minimum_client_version`, `server_name?`, `authentication_required`, `server_features[]` (D-84), `supported_api_versions[]?`. **Nada de estadísticas** | 60/min por IP |
 | `POST /api/v1/auth/login` | — | 5/min por IP **y** 10/h por cuenta, con retardo progresivo |
 | `POST /api/v1/auth/refresh` | Rotación (ADR-0006 §6) | 60/min por sesión |
-| `POST /api/v1/auth/register` | Requiere token de invitación válido | 5/h por IP |
-| `POST /api/v1/invitations/preview` | `{ valid, server_name, offered_role }` en tiempo constante. **El token va en el cuerpo, no en la URL**, para que no acabe en logs ni en historiales de proxy | 10/min por IP |
+| `POST /api/v1/auth/register` | Requiere token de invitación válido | 5/min por IP para toda petición **y** 5/h por IP para códigos no canjeables; reserva antes de Argon2 (M24a-3, D-338) |
+| `POST /api/v1/invitations/preview` | `{ valid, server_name?, offered_role, inviter_display_name }` en tiempo constante. **El token va en el cuerpo, no en la URL**, para que no acabe en logs ni en historiales de proxy | 10/min por IP |
+| `GET /invite/{código}` | Página HTML sin base ni JavaScript (M24a-3 S7); el código se redacta en los logs | 30/min por IP |
+| `POST /api/v1/auth/credential-reset/redeem` | Canje del reset de un admin (ADR-0039 §3, M24a-4 S2). `204` sin sesión; cualquier fallo es `400 auth.reset_invalid` | 5/min por IP para toda petición **y** 5/h para códigos no canjeables; reserva antes de Argon2 (M24a-4 S3) |
 | `GET /api/v1/integrations/lastfm/callback` | ADR-0006 §12 | 20/min por IP |
 | `GET /healthz` | `200` sin cuerpo | 60/min por IP |
 
