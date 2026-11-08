@@ -15,6 +15,7 @@ from fastapi import FastAPI
 from sqlalchemy.exc import OperationalError
 
 from melora.audit.entry import AuditAction, AuditActor
+from melora.identity import credential_reset_access_revocation as reset_revocation
 from melora.identity import invitation_issuer_revocation as revocation
 from melora.identity import user_status_change as module
 from melora.identity.permission_store import EffectivePermissions
@@ -88,6 +89,8 @@ class _Connection:
             return _Result(rows=list(self._engine.pending))
         if statement is revocation._REVOKE_SQL:
             return _Result(rows=[row for row in self._engine.pending if row["id"] in params["ids"]])
+        if statement is reset_revocation._REVOKE_ON_OR_ISSUED_BY_SQL:
+            return _Result(rows=list(self._engine.resets))
         return _Result()
 
 
@@ -97,6 +100,7 @@ class _Engine:
         self.order: list[object] = []
         self.down = False
         self.pending: list[dict] = []  # invitaciones pendientes del objetivo
+        self.resets: list[dict] = []  # resets que devolvería el UPDATE de A3
 
     @asynccontextmanager
     async def connect(self):  # type: ignore[no-untyped-def]
@@ -174,6 +178,7 @@ class _Harness:
         monkeypatch.setattr(module, "stage", fake_stage)
         monkeypatch.setattr(module, "record", fake_record)
         monkeypatch.setattr(revocation, "record", fake_record)
+        monkeypatch.setattr(reset_revocation, "record", fake_record)
         monkeypatch.setattr(module, "load_audit_actor", fake_actor)
         store = _Store(role)
         self.service = module.UserStatusService(
@@ -254,6 +259,31 @@ async def test_disabling_an_admin_revokes_all_pending_invitations_with_the_actor
     for clause in ("revoked_at IS NULL", "uses < max_uses", "expires_at > :now"):
         assert clause in str(revocation._SELECT_PENDING_SQL)
     assert "FOR UPDATE" in str(revocation._SELECT_PENDING_SQL)
+
+
+async def test_disabling_revokes_resets_on_and_issued_by_the_user_with_the_actor_in_the_audit(
+    owner: _Harness,
+) -> None:
+    owner.engine.resets = [{"user_id": LISTENER_ID, "display_name": "Luis", "role": "listener"}]
+
+    assert (await owner.post(PEER_ADMIN_ID, "disable")).status_code == 204
+
+    assert owner.engine.ran(reset_revocation._REVOKE_ON_OR_ISSUED_BY_SQL) == [
+        {"user_id": PEER_ADMIN_ID, "now": NOW}
+    ]
+    (entry,) = [e for e in owner.recorded if e.action is AuditAction.USERS_CREDENTIAL_RESET_REVOKED]  # type: ignore[attr-defined]
+    assert entry.actor.user_id == OWNER_ID  # type: ignore[attr-defined]
+    assert entry.target_user.user_id == LISTENER_ID  # type: ignore[attr-defined]
+    assert entry.change_summary.as_json() == {"cause": "access_changed"}  # type: ignore[attr-defined]
+
+
+async def test_enabling_does_not_revoke_resets(owner: _Harness) -> None:
+    owner.engine.resets = [{"user_id": DISABLED_ID, "display_name": "x", "role": "listener"}]
+
+    assert (await owner.post(DISABLED_ID, "enable")).status_code == 204
+
+    assert owner.engine.ran(reset_revocation._REVOKE_ON_OR_ISSUED_BY_SQL) == []
+    assert [e for e in owner.recorded if e.action is AuditAction.USERS_CREDENTIAL_RESET_REVOKED] == []  # type: ignore[attr-defined]
 
 
 async def test_enabling_does_not_touch_invitations(owner: _Harness) -> None:

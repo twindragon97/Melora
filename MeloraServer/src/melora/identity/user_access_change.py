@@ -43,6 +43,10 @@ from melora.audit.entry import (
 )
 from melora.audit.store import record
 from melora.identity.account_events_notify import notify_permissions_changed
+from melora.identity.credential_reset_access_revocation import (
+    revoke_credential_resets_issued_without_authority,
+    revoke_credential_resets_on_or_issued_by,
+)
 from melora.identity.invitation_issuer_revocation import revoke_invitations_issuer_cannot_offer
 from melora.identity.permission_store import PermissionStore, UnknownUserError
 from melora.identity.permissions import (
@@ -201,7 +205,7 @@ class UserAccessService:
             _UPDATE_ROLE_SQL, {"role": new_role.value, "now": now, "user_id": target_id}
         )
         await self._revoke_lost_invitations(
-            connection, now, actor_id, session_id, target_id, target_row, new_role
+            connection, now, actor_id, session_id, target_id, target_row, new_role, role_changed=True
         )
         await self._audit(
             connection,
@@ -266,7 +270,14 @@ class UserAccessService:
             )
         await connection.execute(_BUMP_VERSION_SQL, {"now": now, "user_id": target_id})
         await self._revoke_lost_invitations(
-            connection, now, actor_id, session_id, target_id, target_row, Role(target_row["role"])  # type: ignore[index]
+            connection,
+            now,
+            actor_id,
+            session_id,
+            target_id,
+            target_row,
+            Role(target_row["role"]),  # type: ignore[index]
+            role_changed=False,
         )
         await self._audit(
             connection,
@@ -384,8 +395,12 @@ class UserAccessService:
         target_id: UUID,
         target_row: object,
         new_role: Role,
+        *,
+        role_changed: bool,
     ) -> None:
-        """A4: con el cambio ya escrito, el objetivo pierde las invitaciones que ya no podría emitir."""
+        """A4 y A3: con el cambio ya escrito, el objetivo pierde las invitaciones que ya no podría emitir y los
+        resets que su nuevo acceso invalida (un cambio de rol, todos los suyos; de permisos, los que emitió sin
+        `users.manage`)."""
         effective = (
             await self._permission_store.load(target_id, new_role, connection=connection)
         ).permissions
@@ -399,6 +414,16 @@ class UserAccessService:
             actor=actor,
             now=now,
         )
+        if role_changed:
+            await revoke_credential_resets_on_or_issued_by(connection, user_id=target_id, actor=actor, now=now)
+        else:
+            await revoke_credential_resets_issued_without_authority(
+                connection,
+                issuer_id=target_id,
+                issuer_effective_permissions=effective,
+                actor=actor,
+                now=now,
+            )
 
     def _preflight(self, klass: KindClass) -> Exception | None:
         try:

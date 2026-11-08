@@ -44,6 +44,7 @@ from melora.identity.account_events_notify import (
     notify_permissions_changed,
     notify_sessions_revoked,
 )
+from melora.identity.credential_reset_access_revocation import revoke_credential_resets_on_or_issued_by
 from melora.identity.invitation_issuer_revocation import revoke_invitations_issuer_cannot_offer
 from melora.identity.permission_store import PermissionStore, UnknownUserError
 from melora.identity.permissions import (
@@ -224,6 +225,10 @@ class UserStatusService:
                         issuer_effective_permissions=frozenset(),
                         actor=actor,
                         now=now,
+                    )
+                    # A3: ni resets sobre él ni los que emitió siguen siendo canjeables.
+                    await revoke_credential_resets_on_or_issued_by(
+                        connection, user_id=target_id, actor=actor, now=now
                     )
                 # `record` y no `best_effort_audit`: una desactivación sin rastro no debe poder existir.
                 await record(

@@ -217,9 +217,11 @@ class InvitationRevokeCause(StrEnum):
 
 
 class CredentialResetRevokeCause(StrEnum):
-    """Por qué se revocó un reset de credencial. Hoy sólo `FAILED_ATTEMPTS`; S5 añadirá las suyas."""
+    """Por qué se revocó un reset de credencial: tope de fallos del código o cambio de acceso (A3: desactivar,
+    cambiar rol o perder `users.manage` el objetivo o el emisor)."""
 
     FAILED_ATTEMPTS = "failed_attempts"
+    ACCESS_CHANGED = "access_changed"
 
 
 class SummaryKey(StrEnum):

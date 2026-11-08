@@ -15,6 +15,7 @@ from fastapi import FastAPI
 from sqlalchemy.exc import OperationalError
 
 from melora.audit.entry import AuditAction, AuditActor
+from melora.identity import credential_reset_access_revocation as reset_revocation
 from melora.identity import invitation_issuer_revocation as revocation
 from melora.identity import user_access_change as module
 from melora.identity.permission_store import EffectivePermissions
@@ -87,6 +88,11 @@ class _Connection:
             return _Result(list(self._engine.pending))
         if statement is revocation._REVOKE_SQL:
             return _Result([row for row in self._engine.pending if row["id"] in params["ids"]])
+        if statement in (
+            reset_revocation._REVOKE_ON_OR_ISSUED_BY_SQL,
+            reset_revocation._REVOKE_ISSUED_BY_SQL,
+        ):
+            return _Result(list(self._engine.resets))
         return _Result()
 
 
@@ -97,6 +103,7 @@ class _Engine:
         self.down = False
         self.revoked: set[str] = set()
         self.pending: list[dict] = []  # invitaciones pendientes del objetivo
+        self.resets: list[dict] = []  # resets que devolvería el UPDATE de A3
 
     @asynccontextmanager
     async def connect(self):  # type: ignore[no-untyped-def]
@@ -165,6 +172,7 @@ class _Harness:
         monkeypatch.setattr(module, "stage", fake_stage)
         monkeypatch.setattr(module, "record", fake_record)
         monkeypatch.setattr(revocation, "record", fake_record)
+        monkeypatch.setattr(reset_revocation, "record", fake_record)
         monkeypatch.setattr(module, "load_audit_actor", fake_actor)
         store = _Store(role)
         self.store = store
@@ -291,6 +299,69 @@ async def test_withdrawing_another_permission_revokes_nothing(owner: _Harness) -
     assert response.status_code == 204
     assert owner.engine.ran(revocation._REVOKE_SQL) == []
     assert _revoke_entries(owner) == []
+
+
+def _reset_revoke_entries(harness: _Harness) -> list[object]:
+    return [e for e in harness.recorded if e.action is AuditAction.USERS_CREDENTIAL_RESET_REVOKED]  # type: ignore[attr-defined]
+
+
+_ONE_RESET = {"user_id": LISTENER_ID, "display_name": "Luis", "role": "listener"}
+
+
+@pytest.mark.parametrize(
+    ("target", "new_role"), [(LISTENER_ID, "admin"), (PEER_ADMIN_ID, "listener")]
+)
+async def test_any_role_change_revokes_resets_on_and_issued_by_the_user(
+    owner: _Harness, target: uuid.UUID, new_role: str
+) -> None:
+    owner.engine.resets = [_ONE_RESET]
+
+    assert (await owner.put(target, "role", {"role": new_role})).status_code == 204
+
+    assert owner.engine.ran(reset_revocation._REVOKE_ON_OR_ISSUED_BY_SQL) == [{"user_id": target, "now": NOW}]
+    (entry,) = _reset_revoke_entries(owner)
+    assert entry.actor.user_id == OWNER_ID  # type: ignore[attr-defined]
+    assert entry.change_summary.as_json() == {"cause": "access_changed"}  # type: ignore[attr-defined]
+
+
+async def test_an_unchanged_role_revokes_no_resets(owner: _Harness) -> None:
+    owner.engine.resets = [_ONE_RESET]
+
+    assert (await owner.put(LISTENER_ID, "role", {"role": "listener"})).status_code == 204
+
+    assert owner.engine.ran(reset_revocation._REVOKE_ON_OR_ISSUED_BY_SQL) == []
+
+
+async def test_withdrawing_a_permission_that_is_not_users_manage_keeps_issued_resets(owner: _Harness) -> None:
+    owner.engine.resets = [_ONE_RESET]
+    owner.store.overrides[PEER_ADMIN_ID] = ROLE_PACKAGES[Role.ADMIN] - {Permission.DOWNLOADS_REQUEST}
+
+    assert (await owner.put(PEER_ADMIN_ID, "permissions", {"revoked": [DOWNLOADS]})).status_code == 204
+
+    assert owner.engine.ran(reset_revocation._REVOKE_ISSUED_BY_SQL) == []
+    assert owner.engine.ran(reset_revocation._REVOKE_ON_OR_ISSUED_BY_SQL) == []
+    assert _reset_revoke_entries(owner) == []
+
+
+async def test_losing_users_manage_revokes_the_resets_the_user_issued(
+    owner: _Harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Hoy sólo `downloads.request` es retirable (D-35); la regla cubre ya el día que se amplíe el conjunto.
+    monkeypatch.setattr(module, "check_permission_changes", lambda *_: _ALLOWED)
+    owner.engine.resets = [_ONE_RESET]
+    owner.store.overrides[PEER_ADMIN_ID] = ROLE_PACKAGES[Role.ADMIN] - {Permission.USERS_MANAGE}
+
+    result = await owner.service.change_permissions(
+        actor_id=OWNER_ID,
+        session_id=SESSION_ID,
+        target_id=PEER_ADMIN_ID,
+        revoked=frozenset({Permission.USERS_MANAGE}),
+    )
+
+    assert result.changed is True  # type: ignore[union-attr]
+    assert owner.engine.ran(reset_revocation._REVOKE_ISSUED_BY_SQL) == [{"user_id": PEER_ADMIN_ID, "now": NOW}]
+    (entry,) = _reset_revoke_entries(owner)
+    assert entry.actor.user_id == OWNER_ID  # type: ignore[attr-defined]
 
 
 async def test_owner_demotes_an_admin_as_restrictive(owner: _Harness) -> None:
