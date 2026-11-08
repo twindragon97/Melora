@@ -249,6 +249,24 @@ async def test_a2_entry_from_other_committed_transaction_is_rejected(test_db_env
         await _assert_untouched(connection, user_id)
 
 
+async def test_a2_entry_from_newer_committed_transaction_is_rejected(test_db_env: Settings) -> None:
+    """La otra transaccion recibe su xid DESPUES que la nuestra y confirma antes de la llamada: su fila es visible
+    en READ COMMITTED y tiene distancia `delta >= 0`; solo `pg_xact_status = 'in progress'` la rechaza."""
+    user_id = await _seed_user(test_db_env)
+    async with _app_tx(test_db_env) as connection:
+        own_xid = int(await _scalar(connection, "SELECT pg_current_xact_id()::text"))
+        async with _owner_engine(test_db_env) as other:
+            await _audit(other, user_id, actor=user_id)
+            await other.commit()
+        other_xmin = await _scalar(
+            connection, "SELECT xmin::text::bigint FROM audit_event WHERE target_user_id = :u", u=user_id
+        )
+        assert other_xmin > own_xid, f"el caso no se dio: xid de B {other_xmin} <= xid de A {own_xid}"
+
+        assert await _call_fails(connection, user_id) == ME_AUDIT_ENTRY_MISSING
+        await _assert_untouched(connection, user_id)
+
+
 async def test_a2_entry_for_other_target_is_rejected(test_db_env: Settings) -> None:
     user_id = await _seed_user(test_db_env)
     other_user = await _seed_user(test_db_env)
