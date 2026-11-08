@@ -41,8 +41,9 @@ _INSERT_USER = text(
     "sha256(convert_to(:digest_seed, 'UTF8')), 1)"
 )
 _INSERT_AUDIT = text(
-    "INSERT INTO audit_event (id, action, outcome, actor_kind, actor_user_id, target_user_id, change_summary) "
-    "VALUES (gen_random_uuid(), 'users.delete', 'succeeded', :kind, :actor, :target, '{}'::jsonb)"
+    "INSERT INTO audit_event (id, action, outcome, actor_kind, actor_user_id, actor_session_id, target_user_id, "
+    "change_summary) VALUES (gen_random_uuid(), 'users.delete', :outcome, :kind, :actor, :session, :target, "
+    "'{}'::jsonb)"
 )
 _CALL = text("SELECT * FROM public.delete_user_account(:target, :pseudonym)")
 
@@ -115,11 +116,26 @@ async def _seed_user(settings: Settings, *, role: str = "listener") -> uuid.UUID
 
 
 async def _audit(
-    connection: AsyncConnection, target: uuid.UUID, *, kind: str = "user", actor: uuid.UUID | None = None
+    connection: AsyncConnection,
+    target: uuid.UUID,
+    *,
+    kind: str = "user",
+    actor: uuid.UUID | None = None,
+    has_session: bool = True,
+    outcome: str = "succeeded",
 ) -> None:
+    """Una entrada `users.delete`. Una entrada `user` completa lleva actor Y sesión del actor (C1): la función
+    lo exige. `actor_session_id` no es FK (0007), así que basta un uuid; los casos de rechazo quitan uno de los dos."""
+    is_user = kind == "user"
     await connection.execute(
         _INSERT_AUDIT,
-        {"kind": kind, "actor": actor if kind == "user" else None, "target": target},
+        {
+            "kind": kind,
+            "actor": actor if is_user else None,
+            "session": uuid.uuid4() if is_user and has_session else None,
+            "target": target,
+            "outcome": outcome,
+        },
     )
 
 
@@ -299,6 +315,28 @@ async def test_n1_system_actor_from_other_role_with_execute_is_rejected(test_db_
         async with _owner_engine(test_db_env) as admin:
             await admin.execute(text(f'REVOKE EXECUTE ON FUNCTION {signature} FROM "{role}"'))
             await admin.commit()
+
+
+@pytest.mark.parametrize(
+    "entry",
+    [
+        {"actor": None, "has_session": True},
+        {"actor": "target", "has_session": False},
+        {"actor": "target", "has_session": True, "outcome": "denied"},
+        {"actor": "target", "has_session": True, "outcome": "failed"},
+    ],
+    ids=["c1_no_actor", "c1_no_session", "c4_denied", "c4_failed"],
+)
+async def test_incomplete_or_unsuccessful_entry_is_rejected(test_db_env: Settings, entry: dict[str, Any]) -> None:
+    """C1: una entrada `user` sin actor o sin sesión no vale. C4: tampoco una que no es `succeeded`."""
+    user_id = await _seed_user(test_db_env)
+    fields = dict(entry)
+    if fields["actor"] == "target":
+        fields["actor"] = user_id
+    async with _app_tx(test_db_env) as connection:
+        await _audit(connection, user_id, **fields)
+        assert await _call_fails(connection, user_id) == ME_AUDIT_ENTRY_MISSING
+        await _assert_untouched(connection, user_id)
 
 
 # ---------------------------------------------------------------------------

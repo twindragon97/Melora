@@ -22,21 +22,37 @@ reutiliza: `obtain_tombstone` si lo hace, esta funcion no); 6 seudonimiza `audit
 Una fila de `audit_event` solo la ve esta sesion si esta confirmada o si la escribio esta misma transaccion (o una
 de sus subtransacciones, un `SAVEPOINT`). Las filas de otras transacciones aun en curso son invisibles. Por tanto,
 una fila **visible** cuyo `xmin` pertenece a una transaccion **en curso** solo puede ser nuestra. El criterio es
-`pg_xact_status(xid8 del xmin) = 'in progress'`, con el xid8 reconstruido con la epoca de `pg_current_xact_id()`.
+`pg_xact_status(xid8 del xmin) = 'in progress'`.
+
+El `xmin` es un xid de 32 bits y `pg_xact_status` pide un xid8 (64 bits), asi que el xid8 se reconstruye por
+DISTANCIA CON SIGNO respecto al xid principal de la transaccion: `pg_catalog.age(xid)` es un int4 con signo medido
+contra ese xid principal (que esta asignado: la entrada de auditoria ya se inserto en esta transaccion). Las filas
+nuestras tienen `age <= 0` (0 si las escribio la principal, negativo si las escribio una subtransaccion posterior,
+cuyo xid es MAYOR que el principal); las de otras transacciones ya confirmadas tienen `age > 0`. Solo con
+`age <= 0` se calcula `xid8 = pg_current_xact_id() - age(xmin)`. La guarda va en un `CASE` (un `AND` no garantiza
+el orden de evaluacion) para que `pg_xact_status` nunca reciba un valor futuro, que da ERROR. No hay referencia de
+snapshot ni epocas: asi un savepoint que cruce una epoca tampoco se reconstruye mal.
+Riesgo residual: una fila congelada de hace mas de 2^31 transacciones cuyos bits bajos coincidan podria tener
+`age <= 0` aparente y dar el error «in the future», haciendo fallar el borrado en cerrado. Es practicamente
+imposible: no puede existir una entrada `users.delete` confirmada sobre un objetivo vivo.
 
 - Transaccion principal: `xmin` = xid principal, en curso hasta el commit -> 'in progress'.
 - Savepoint: la fila lleva como `xmin` el xid de la subtransaccion, que `TransactionIdIsInProgress` considera en
   curso mientras viva la principal (tanto tras `RELEASE` como sin el). Comparar `xmin = pg_current_xact_id()` NO
   cubre este caso, por eso no se usa. Una subtransaccion revertida (`ROLLBACK TO`) deja la fila invisible.
 - Entrada de otra transaccion ya confirmada: su `xmin` esta 'committed' -> rechazada. Una `xmin` congelada
-  (`FrozenTransactionId`) tampoco esta en curso -> rechazada.
+  Una fila congelada desde PG 9.4 conserva su `xmin` original (el congelado se marca en los bits de informacion
+  de la tupla), asi que se trata como cualquier otra: su xid esta confirmado, o es tan antiguo que
+  `pg_xact_status` da NULL; en ningun caso 'in progress' -> rechazada, no por una regla especial.
 
 No es una heuristica de reloj (`transaction_timestamp()`): no depende de relojes ni de que dos transacciones
 empiecen en el mismo instante.
 
 ### N1: actor `system`
 
-Solo se admite si `session_user` es el rol de consola (`melora_owner`, por `load_settings`). `session_user` es el
+Una entrada `user` exige `actor_user_id` Y `actor_session_id` no nulos (sin ello `melora_app` insertaria una
+entrada `user` sin actor y se saltaria N1), y toda entrada debe tener `outcome = 'succeeded'` (C4). Solo se admite
+`system` si `session_user` es el rol de consola (`melora_owner`, por `load_settings`). `session_user` es el
 rol de la conexion y no cambia dentro de una funcion `SECURITY DEFINER` (`current_user` si). Cualquier otro llamante
 exige `actor_kind = 'user'`. Lista de permitidos: un rol nuevo con `EXECUTE` no hereda la excepcion.
 
@@ -83,6 +99,7 @@ SQLSTATE_AUDIT_ENTRY_MISSING = "ME009"
 SQLSTATE_DIGEST_MISSING = "ME010"
 SQLSTATE_TOMBSTONE_EXISTS = "ME011"
 SQLSTATE_JOURNAL_STATE_MISSING = "ME012"
+SQLSTATE_DELETE_COUNT = "ME013"
 
 MESSAGE_USER_NOT_FOUND = "delete_user_account: el usuario no existe (M24a)"
 MESSAGE_LAST_OWNER = "delete_user_account: es el ultimo Owner (M24a)"
@@ -92,6 +109,7 @@ MESSAGE_AUDIT_ENTRY_MISSING = (
 MESSAGE_DIGEST_MISSING = "delete_user_account: el usuario no tiene subject_digest (M24a H1)"
 MESSAGE_TOMBSTONE_EXISTS = "delete_user_account: ya existe un tombstone con ese subject_digest (M24a H1)"
 MESSAGE_JOURNAL_STATE_MISSING = "delete_user_account: falta la fila security_journal_state (M24a)"
+MESSAGE_DELETE_COUNT = "delete_user_account: el DELETE de app_user no borro exactamente una fila (M24a)"
 
 _FUNCTION_SIGNATURE = "public.delete_user_account(uuid, text)"
 
@@ -119,7 +137,7 @@ DECLARE
     v_actor_rows bigint;
     v_target_rows bigint;
     v_at timestamptz := pg_catalog.clock_timestamp();
-    v_epoch bigint := (pg_catalog.pg_current_xact_id()::pg_catalog.text::pg_catalog.int8 >> 32) << 32;
+    v_deleted_rows bigint;
 BEGIN
     -- 1. Bloquea al objetivo.
     SELECT u.role, u.subject_digest, u.digest_key_version
@@ -144,11 +162,17 @@ BEGIN
           FROM public.audit_event AS e
          WHERE e.action = 'users.delete'
            AND e.target_user_id = p_user_id
-           AND pg_catalog.pg_xact_status(
-                   (v_epoch | e.xmin::pg_catalog.text::pg_catalog.int8)::pg_catalog.text::pg_catalog.xid8
-               ) = 'in progress'
+           AND e.outcome = 'succeeded'
+           AND CASE
+                   WHEN pg_catalog.age(e.xmin) <= 0
+                       THEN pg_catalog.pg_xact_status(
+                           (pg_catalog.pg_current_xact_id()::pg_catalog.text::pg_catalog.int8
+                               - pg_catalog.age(e.xmin)::pg_catalog.int8)
+                               ::pg_catalog.text::pg_catalog.xid8
+                       )
+               END = 'in progress'
            AND (
-               e.actor_kind = 'user'
+               (e.actor_kind = 'user' AND e.actor_user_id IS NOT NULL AND e.actor_session_id IS NOT NULL)
                OR (e.actor_kind = 'system' AND session_user = '{owner_role}')
            )
     ) THEN
@@ -182,6 +206,10 @@ BEGIN
 
     -- 7. Borra al usuario: si queda estado privado que lo referencia, falla todo.
     DELETE FROM public.app_user WHERE id = p_user_id;
+    GET DIAGNOSTICS v_deleted_rows = ROW_COUNT;
+    IF v_deleted_rows <> 1 THEN
+        RAISE EXCEPTION '{MESSAGE_DELETE_COUNT}' USING ERRCODE = '{SQLSTATE_DELETE_COUNT}';
+    END IF;
 
     -- 8. Espejo del diario, contador bloqueado el ULTIMO (N5).
     SELECT s.instance_id, s.journal_generation
@@ -241,6 +269,8 @@ def _function_sql(owner_role: str) -> str:
         SQLSTATE_TOMBSTONE_EXISTS=SQLSTATE_TOMBSTONE_EXISTS,
         MESSAGE_JOURNAL_STATE_MISSING=MESSAGE_JOURNAL_STATE_MISSING,
         SQLSTATE_JOURNAL_STATE_MISSING=SQLSTATE_JOURNAL_STATE_MISSING,
+        MESSAGE_DELETE_COUNT=MESSAGE_DELETE_COUNT,
+        SQLSTATE_DELETE_COUNT=SQLSTATE_DELETE_COUNT,
     )
 
 
@@ -257,6 +287,9 @@ _GRANT_TEMPORARY = (
 def upgrade() -> None:
     settings = load_settings()
     owner_role = validate_role_name(settings.db_owner.user)
+    if "$" in owner_role:
+        # `validate_role_name` admite `$`, y el nombre se interpola dentro del cuerpo `$body$`: `x$body$` lo cerraria.
+        raise ValueError("0064: el rol de consola no puede contener '$' (se interpola en un cuerpo $body$)")
     app_role = validate_role_name(settings.db_app.user)
     op.execute(_function_sql(owner_role))
     op.execute(f"REVOKE ALL ON FUNCTION {_FUNCTION_SIGNATURE} FROM PUBLIC")
@@ -265,5 +298,7 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    # `GRANT TEMPORARY ... TO PUBLIC` restaura el valor por defecto de PostgreSQL sin mirar el estado previo a la
+    # 0064 (riesgo aceptado).
     op.execute(_GRANT_TEMPORARY)
     op.execute(f"DROP FUNCTION {_FUNCTION_SIGNATURE}")

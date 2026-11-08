@@ -82,6 +82,60 @@ def test_el_actor_system_se_limita_al_rol_de_consola() -> None:
     assert "current_user" not in body
 
 
+def test_el_actor_system_va_unido_a_session_user_con_and() -> None:
+    body = _function_body()
+    assert re.search(r"e\.actor_kind = 'system'\s+AND\s+session_user = '\{owner_role\}'", body)
+
+
+def test_a2_exige_actor_sesion_y_exito_en_la_entrada_user() -> None:
+    body = _function_body()
+    assert re.search(
+        r"e\.actor_kind = 'user'\s+AND\s+e\.actor_user_id IS NOT NULL\s+AND\s+e\.actor_session_id IS NOT NULL",
+        body,
+    )
+    assert "AND e.outcome = 'succeeded'" in body
+
+
+def test_a2_usa_pg_xact_status_y_no_el_reloj() -> None:
+    body = _function_body()
+    assert "pg_catalog.pg_xact_status(" in body
+    assert "= 'in progress'" in body
+    assert "transaction_timestamp" not in body
+    assert "pg_catalog.age(e.xmin)" in body
+    assert re.search(r"CASE\s+WHEN pg_catalog\.age\(e\.xmin\) <= 0\s+THEN pg_catalog\.pg_xact_status\(", body)
+    assert "pg_snapshot_xmax" not in body
+
+
+def test_la_firma_es_exactamente_user_id_y_pseudonym() -> None:
+    code = _code()
+    assert "CREATE FUNCTION public.delete_user_account(p_user_id uuid, p_pseudonym text)" in code
+    assert 'p_digest' not in _function_body()
+
+
+def test_el_orden_es_tombstone_seudonimizar_borrar() -> None:
+    body = _function_body()
+    tombstone_at = body.index("INSERT INTO public.user_tombstone")
+    actor_at = body.index("SET actor_user_id = NULL")
+    target_at = body.index("SET target_user_id = NULL")
+    delete_at = body.index("DELETE FROM public.app_user")
+    assert tombstone_at < actor_at < target_at < delete_at
+
+
+def test_el_borrado_comprueba_una_fila_con_me013() -> None:
+    body = _function_body()
+    delete_at = body.index("DELETE FROM public.app_user")
+    assert "GET DIAGNOSTICS v_deleted_rows = ROW_COUNT" in body[delete_at:]
+    assert "v_deleted_rows <> 1" in body[delete_at:]
+    module_source = _MIGRATION.read_text(encoding="utf-8")
+    assert 'SQLSTATE_DELETE_COUNT = "ME013"' in module_source
+
+
+def test_se_rechaza_un_rol_de_consola_con_dolar() -> None:
+    upgrade = _code().split("def upgrade()", 1)[1].split("def downgrade()", 1)[0]
+    assert '"$" in owner_role' in upgrade
+    assert upgrade.index('"$" in owner_role') < upgrade.index("_function_sql(owner_role)")
+
+
 def test_el_digest_se_lee_de_app_user_y_el_tombstone_no_se_reutiliza() -> None:
     body = _function_body()
     assert "p_digest" not in body
