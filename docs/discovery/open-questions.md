@@ -4758,6 +4758,7 @@ auditoría y el escenario 1 repetido antes de darlo por cerrado. **Hecho:**
 - revisión y auditoría PASS, y la re-revisión y re-auditoría de los arreglos también;
 - emulador correcto.
 Con esto desaparece la desviación 5: en móvil Copy pasa a secundario y Share es el principal, como en 02b.
+**El owner dio Share por bueno el 2026-11-08 (`14ab2502`), y con ello M24a-3 queda cerrado.**
 
 **Lo que queda:**
 - Share;
