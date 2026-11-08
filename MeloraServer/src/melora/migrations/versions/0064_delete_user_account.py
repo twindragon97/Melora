@@ -25,16 +25,21 @@ una fila **visible** cuyo `xmin` pertenece a una transaccion **en curso** solo p
 `pg_xact_status(xid8 del xmin) = 'in progress'`.
 
 El `xmin` es un xid de 32 bits y `pg_xact_status` pide un xid8 (64 bits), asi que el xid8 se reconstruye por
-DISTANCIA CON SIGNO respecto al xid principal de la transaccion: `pg_catalog.age(xid)` es un int4 con signo medido
-contra ese xid principal (que esta asignado: la entrada de auditoria ya se inserto en esta transaccion). Las filas
-nuestras tienen `age <= 0` (0 si las escribio la principal, negativo si las escribio una subtransaccion posterior,
-cuyo xid es MAYOR que el principal); las de otras transacciones ya confirmadas tienen `age > 0`. Solo con
-`age <= 0` se calcula `xid8 = pg_current_xact_id() - age(xmin)`. La guarda va en un `CASE` (un `AND` no garantiza
-el orden de evaluacion) para que `pg_xact_status` nunca reciba un valor futuro, que da ERROR. No hay referencia de
-snapshot ni epocas: asi un savepoint que cruce una epoca tampoco se reconstruye mal.
-Riesgo residual: una fila congelada de hace mas de 2^31 transacciones cuyos bits bajos coincidan podria tener
-`age <= 0` aparente y dar el error «in the future», haciendo fallar el borrado en cerrado. Es practicamente
-imposible: no puede existir una entrada `users.delete` confirmada sobre un objetivo vivo.
+DISTANCIA CON SIGNO (modulo 2^32, en bigint) respecto al xid principal de la transaccion, guardado en
+`v_current_xid` tras el `FOR UPDATE` del paso 1 (que asigna el xid). No se usa `age()`: se mide contra un valor que
+PostgreSQL fija la primera vez que se llama a `age()` en la transaccion, y si entonces aun no hay xid asignado
+guarda el siguiente xid libre; un llamante que hiciera `SELECT age(...)` antes de escribir desplazaria la
+reconstruccion. `delta` es positivo si la fila es mas nueva que nuestro xid: las filas nuestras tienen `delta = 0`
+(la escribio la principal) o `delta > 0` (una subtransaccion posterior, con xid MAYOR). Solo con `delta >= 0` se
+calcula `xid8 = v_current_xid + delta`, exacto para |delta| < 2^31. La guarda va en un `CASE` (un `AND` no
+garantiza el orden de evaluacion) para que `pg_xact_status` nunca reciba un valor anterior al nuestro, que da
+«in the future». No hay referencia de snapshot ni epocas.
+La seguridad descansa en `pg_xact_status(...) = 'in progress'`, no en el signo: una fila de otra transaccion que
+empezo despues que la nuestra y ya confirmo es visible en READ COMMITTED, tiene una distancia «mas nueva» y se
+rechaza porque su estado es 'committed'.
+Riesgo residual: la ambiguedad inherente a 32 bits tras mas de 2^31 transacciones. Una fila antigua cuyos bits
+bajos coincidan con un xid vivo podria aceptarse o dar error. No es practico y esta dentro del mismo limite de
+confianza: `melora_app` ya puede escribir (y confirmar) su propia entrada `users.delete`.
 
 - Transaccion principal: `xmin` = xid principal, en curso hasta el commit -> 'in progress'.
 - Savepoint: la fila lleva como `xmin` el xid de la subtransaccion, que `TransactionIdIsInProgress` considera en
@@ -138,6 +143,7 @@ DECLARE
     v_target_rows bigint;
     v_at timestamptz := pg_catalog.clock_timestamp();
     v_deleted_rows bigint;
+    v_current_xid bigint;
 BEGIN
     -- 1. Bloquea al objetivo.
     SELECT u.role, u.subject_digest, u.digest_key_version
@@ -148,6 +154,9 @@ BEGIN
     IF NOT FOUND THEN
         RAISE EXCEPTION '{MESSAGE_USER_NOT_FOUND}' USING ERRCODE = '{SQLSTATE_USER_NOT_FOUND}';
     END IF;
+
+    -- El FOR UPDATE ha asignado el xid principal; referencia de A2.
+    v_current_xid := pg_catalog.pg_current_xact_id()::pg_catalog.text::pg_catalog.int8;
 
     -- 2. Unico Owner (sin filtrar por status).
     IF v_role = 'owner' AND NOT EXISTS (
@@ -160,15 +169,17 @@ BEGIN
     IF NOT EXISTS (
         SELECT 1
           FROM public.audit_event AS e
+         CROSS JOIN LATERAL (
+               SELECT ((e.xmin::pg_catalog.text::pg_catalog.int8 - (v_current_xid & 4294967295) + 2147483648)
+                           % 4294967296 + 4294967296) % 4294967296 - 2147483648 AS delta
+         ) AS d
          WHERE e.action = 'users.delete'
            AND e.target_user_id = p_user_id
            AND e.outcome = 'succeeded'
            AND CASE
-                   WHEN pg_catalog.age(e.xmin) <= 0
+                   WHEN d.delta >= 0
                        THEN pg_catalog.pg_xact_status(
-                           (pg_catalog.pg_current_xact_id()::pg_catalog.text::pg_catalog.int8
-                               - pg_catalog.age(e.xmin)::pg_catalog.int8)
-                               ::pg_catalog.text::pg_catalog.xid8
+                           (v_current_xid + d.delta)::pg_catalog.text::pg_catalog.xid8
                        )
                END = 'in progress'
            AND (

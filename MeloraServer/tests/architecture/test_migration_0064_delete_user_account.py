@@ -101,8 +101,9 @@ def test_a2_usa_pg_xact_status_y_no_el_reloj() -> None:
     assert "pg_catalog.pg_xact_status(" in body
     assert "= 'in progress'" in body
     assert "transaction_timestamp" not in body
-    assert "pg_catalog.age(e.xmin)" in body
-    assert re.search(r"CASE\s+WHEN pg_catalog\.age\(e\.xmin\) <= 0\s+THEN pg_catalog\.pg_xact_status\(", body)
+    assert "pg_catalog.pg_current_xact_id()" in body
+    assert re.search(r"CASE\s+WHEN d\.delta >= 0\s+THEN pg_catalog\.pg_xact_status\(", body)
+    assert "age(" not in body
     assert "pg_snapshot_xmax" not in body
 
 
