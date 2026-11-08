@@ -439,3 +439,52 @@ Ninguna encontró un defecto de producción.
 - Cliente: 4187, exit 0.
 - Integración completa: en curso.
 - Compilación de Windows y APK: correctas.
+
+### Rebuild, emulador y re-cierre de E1/E2 (2026-11-08)
+
+**Integración completa:** 2572 pasadas, 1 omitida, exit 0 (1 h 41 min).
+
+**Rebuild** de api y worker, con las imágenes anteriores guardadas como `:pre-m24a3`.
+- 0062 quedó aplicada a `melora` y `healthz` responde 200.
+- Comparé el código de las imágenes con el árbol: el md5 de los 453 ficheros coincide al quitar `\r` en los dos lados.
+  La imagen guarda los CRLF del árbol de Windows.
+- No quedan mutaciones de los agentes.
+
+**Emulador §4.5:**
+1. Crear una invitación de Listener: código de 26 caracteres en grupos de 4, Copy con «Link copied», y la ficha no
+   vuelve a mostrar el enlace. El enlace sale como `http://127.0.0.1:8000/…` porque el entorno del owner define
+   `MELORA_PUBLIC_URL`, que manda sobre la dirección del cliente (decisión de diseño). Desde el móvil esa dirección
+   no sirve.
+2. Página W1 en escritorio y W2 a ancho de móvil (375 px), las dos correctas. El Chrome del emulador no se usó:
+   pide aceptar sus condiciones en el primer arranque.
+3. «Accept invite» con el enlace entero → «Join 10.0.2.2 · joel invited you as a User» → el registro entra en la
+   app. **Encontró E1.**
+4. El mismo código, sin guiones → «This invite has already been used».
+5. Revocar desde el Owner la quita de la lista y la vista previa responde `revoked`. Un Admin solo ve la opción
+   «User» y solo ve sus invitaciones.
+6. Desactivar al Admin revoca sus invitaciones (auditado `cause=issuer_lost_authority`, actor joel). **Encontró E2.**
+   Después del arreglo se repitió por el camino del rol: pasar el Admin a Listener lleva la lista de 1 a 0 al volver.
+
+**E1** (`e2e8babc`). El servidor omite `server_name` si no hay `MELORA_SERVER_NAME`, y el contrato lo declara
+opcional. El cliente lo exigía y convertía un 200 en «Couldn't check the invite». Ahora usa el host de la URL del
+servidor, con la misma regla que el chip del login. Prueba en rojo con la mutación. Revisión PASS y auditoría PASS,
+con restos bajos en mejoras §48d.17-19.
+
+**E2** (`f59cf803`). La ficha de usuario no invalidaba `adminInvitationsProvider`, así que la lista mostraba como
+pendientes invitaciones ya revocadas. Prueba en rojo con la mutación, en móvil y en escritorio. Revisión PASS: los
+tres caminos (rol, activo y permisos) pasan por `_refresh()`. Auditoría PASS: el proveedor es `autoDispose`, así que
+no hace peticiones nuevas a quien no tiene `invitations.manage`. Resto bajo: la prueba cuenta peticiones y no
+comprueba lo que se ve.
+
+**Baterías finales:**
+- Cliente: 4192, exit 0.
+- Windows y APK compilados.
+- El servidor no cambió después de la integración.
+
+**Limpieza:**
+- `m24a3-oyente` y `m24a3-admin` quedan desactivadas, porque aún no existe el borrado de cuentas.
+- La base `melora` tiene 0 invitaciones canjeables.
+
+**Lección:** los dos defectos estaban en la costura y solo podían salir en el entorno real. Todas las pruebas
+llevaban `server_name` puesto y ninguna montaba la lista junto a la ficha. Es el mismo patrón que «pruebas con formas
+reales».

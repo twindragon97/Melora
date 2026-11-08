@@ -1973,3 +1973,9 @@ Aplazados con decisión explícita del orquestador; todos bajos o informativos.
 19. **Cliente, nombre declarado sin el host** (auditoría de E1, informativo). Si el servidor declara `server_name`,
     la pantalla muestra solo ese nombre, y un servidor hostil o un intermediario en `http` podría decir
     «Join <otra instancia>». Remedio: mostrar el host junto al nombre declarado, al menos cuando no coincidan.
+20. **Cliente, la prueba de E2 cuenta peticiones** (`f59cf803`). No comprueba que la invitación desaparezca de la
+    pantalla y solo cubre el camino de desactivar. Remedio: montar «Users and access» con la ficha al lado, en
+    escritorio, y servir primero una invitación y después ninguna.
+21. **Entorno del owner, `MELORA_PUBLIC_URL=http://127.0.0.1:8000`.** Los enlaces de invitación salen con una
+    dirección que solo funciona en el propio PC. Cuando se invite a alguien desde fuera, hay que poner la dirección
+    pública o vaciar la variable, y entonces se usa la del cliente.
