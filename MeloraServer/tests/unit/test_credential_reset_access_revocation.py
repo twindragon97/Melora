@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime, timezone
 
 import pytest
 
@@ -11,7 +10,6 @@ from melora.audit.entry import AuditAction, AuditActor
 from melora.identity import credential_reset_access_revocation as module
 from melora.identity.permissions import ROLE_PACKAGES, Permission, Role
 
-NOW = datetime(2026, 11, 8, 9, 0, 0, tzinfo=timezone.utc)
 USER_ID = uuid.UUID(int=7)
 ACTOR = AuditActor.user(user_id=uuid.UUID(int=1), display_name="Owner", role=Role.OWNER)
 ROW = {"user_id": uuid.UUID(int=9), "display_name": "Luis", "role": "listener"}

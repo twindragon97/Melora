@@ -26,7 +26,6 @@ from melora.interfaces.http.error_handlers import install_error_handlers
 from melora.interfaces.http.routes.admin_credential_reset import build_admin_credential_reset_router
 from melora.platform.security_journal.writer import JournalUnavailable, KindClass
 
-NOW = datetime(2026, 11, 8, 9, 0, 0, tzinfo=timezone.utc)
 # Lo que devuelve `RETURNING expires_at`: el reloj de la base, distinto a propósito del de la aplicación.
 DB_EXPIRES_AT = datetime(2026, 11, 9, 9, 0, 7, tzinfo=timezone.utc)
 ACTOR_ID = uuid.UUID(int=1)

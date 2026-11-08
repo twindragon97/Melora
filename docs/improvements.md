@@ -2021,3 +2021,12 @@ bloquea.
 15. **La pantalla del enlace y la de canje no usan `FLAG_SECURE`.** El código puede verse en la miniatura de
     recientes. La invitación tiene la misma postura, y cambiarlo es decisión del owner.
 16. **El spinner de la fila gira mientras está abierta la hoja de reauth** (C1b). Es cosmético.
+
+**Tras el arreglo R1** (`af03c8cf`, re-revisión y re-auditoría PASS)
+
+17. **El canje escribe `used_at`, `updated_at` y las revocaciones de sesión con el reloj de la app.** Ninguna de
+    esas marcas decide si el reset vale, pero la columna mezcla relojes. Remedio opcional: `now()`.
+18. **`now()` es la hora de inicio de la transacción.** Un reset que caduca mientras se espera un bloqueo todavía
+    sale vivo, tanto en el canje como en la revocación. Ambos caminos usan la misma definición. Si se quiere una
+    frontera estricta: `clock_timestamp()`.
+19. **Integración de la caducidad.** Comprobar contra Postgres que `expires_at - created_at` es igual al TTL.
