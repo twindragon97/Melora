@@ -228,7 +228,7 @@ def test_owner_sobre_listener_activo() -> None:
         "change_role": (True, None),
         "edit_permissions": (True, None),
         "reset_password": (True, None),
-        "delete": (False, "users.not_available_yet"),
+        "delete": (True, None),
         "make_owner": (False, "users.not_available_yet"),
     }
 
@@ -242,7 +242,7 @@ def test_owner_sobre_listener_desactivado() -> None:
     assert table["edit_permissions"] == (False, "users.target_disabled")
     # Una regla de objetivo gana a «aún no disponible».
     assert table["make_owner"] == (False, "users.target_disabled")
-    assert table["delete"] == (False, "users.not_available_yet")
+    assert table["delete"] == (True, None)
 
 
 def test_owner_sobre_admin() -> None:

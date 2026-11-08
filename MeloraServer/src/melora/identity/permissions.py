@@ -296,9 +296,7 @@ _REQUIRED_PERMISSION: Mapping[UserAction, Permission] = {
 }
 
 # Operaciones cuya pieza de implementación aún no existe (M24a-3/4).
-_NOT_IMPLEMENTED_YET: frozenset[UserAction] = frozenset(
-    {UserAction.DELETE, UserAction.MAKE_OWNER}
-)
+_NOT_IMPLEMENTED_YET: frozenset[UserAction] = frozenset({UserAction.MAKE_OWNER})
 
 
 @dataclass(frozen=True, slots=True)
