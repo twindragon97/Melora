@@ -12,8 +12,13 @@ from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, ConfigDict, Field
 
-from melora.identity.credential_reset_redeem import CredentialResetRedeemService, ResetInvalid
+from melora.identity.credential_reset_redeem import (
+    CredentialResetRedeemService,
+    RateLimited,
+    ResetInvalid,
+)
 from melora.interfaces.http.problem_json import problem_response
+from melora.interfaces.http.rate_limit import RETRY_AFTER_HEADER, client_rate_limit_key
 from melora.interfaces.http.routes.auth import (
     _NO_STORE,
     _PASSWORD_MAX_LENGTH,
@@ -42,13 +47,27 @@ def build_auth_credential_reset_router(service: CredentialResetRedeemService) ->
     async def redeem(body: CredentialResetRedeemBody, request: Request) -> Response:
         request_id = _request_id(request)
         try:
-            result = await service.redeem(raw_code=body.code, new_password=body.new_password)
+            result = await service.redeem(
+                raw_code=body.code,
+                new_password=body.new_password,
+                client_key=client_rate_limit_key(request.scope),
+            )
         except DatabaseUnavailableError:
             # Mensaje fijo, nunca `str(exc)`: puede arrastrar el DSN o parámetros de la sentencia.
             logger.error("auth.credential_reset: base de datos no disponible (request_id=%s)", request_id)
             return _database_unavailable_response(request_id)
 
-        if isinstance(result, ResetInvalid):
+        if isinstance(result, RateLimited):
+            response = problem_response(
+                status_code=429,
+                title="Demasiadas peticiones",
+                code="rate_limited",
+                detail="Demasiados intentos con códigos no válidos desde esta dirección.",
+                request_id=request_id,
+                retry_after_s=result.retry_after_seconds,
+            )
+            response.headers[RETRY_AFTER_HEADER] = str(result.retry_after_seconds)
+        elif isinstance(result, ResetInvalid):
             response: Response = problem_response(
                 status_code=400,
                 title="Reset no válido",

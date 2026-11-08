@@ -189,6 +189,7 @@ def test_audit_action_identifiers_are_stable() -> None:
         "users.create",
         "users.credential_reset.issued",
         "users.credential_reset.redeemed",
+        "users.credential_reset.revoked",
         "users.delete",
         "users.disable",
         "users.email.changed",

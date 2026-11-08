@@ -108,6 +108,8 @@ class AuditAction(StrEnum):
     USERS_CREDENTIAL_RESET_ISSUED = "users.credential_reset.issued"
     #: El objetivo canjea el reset (M24a-4 S2). Actor = el propio objetivo; nunca lleva código ni contraseña.
     USERS_CREDENTIAL_RESET_REDEEMED = "users.credential_reset.redeemed"
+    #: Un reset sin canjear se retira (M24a-4 S3: tope de fallos, actor `system`). Nunca lleva código ni enlace.
+    USERS_CREDENTIAL_RESET_REVOKED = "users.credential_reset.revoked"
     INVITATIONS_CREATE = "invitations.create"
     INVITATIONS_REVOKE = "invitations.revoke"
     INVITATIONS_REDEEM = "invitations.redeem"
@@ -211,6 +213,12 @@ class InvitationRevokeCause(StrEnum):
 
     MANUAL = "manual"
     ISSUER_LOST_AUTHORITY = "issuer_lost_authority"
+    FAILED_ATTEMPTS = "failed_attempts"
+
+
+class CredentialResetRevokeCause(StrEnum):
+    """Por qué se revocó un reset de credencial. Hoy sólo `FAILED_ATTEMPTS`; S5 añadirá las suyas."""
+
     FAILED_ATTEMPTS = "failed_attempts"
 
 
@@ -326,6 +334,7 @@ _ALLOWED_ENUMS: tuple[type[Enum], ...] = (
     SessionRevokeScope,
     ProvisioningOrigin,
     InvitationRevokeCause,
+    CredentialResetRevokeCause,
     ToolchainUpdateResult,
     RefreshSkipReason,
     LastFmPendingOutcome,
@@ -406,6 +415,11 @@ class ChangeSummary:
     def invitation_revoked(cls, role: Role, cause: InvitationRevokeCause) -> ChangeSummary:
         """`{"role": "listener", "cause": "manual"}`: qué ofrecía y por qué se retiró."""
         return cls(facts=((SummaryKey.ROLE, role), (SummaryKey.CAUSE, cause)))
+
+    @classmethod
+    def credential_reset_revoked(cls, cause: CredentialResetRevokeCause) -> ChangeSummary:
+        """`{"cause": "failed_attempts"}`: por qué se retiró el reset."""
+        return cls(facts=((SummaryKey.CAUSE, cause),))
 
     @classmethod
     def permissions_changed(cls, revoked_count: int, restored_count: int) -> ChangeSummary:

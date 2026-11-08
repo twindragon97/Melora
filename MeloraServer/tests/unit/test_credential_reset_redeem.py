@@ -15,12 +15,13 @@ import pytest
 from fastapi import FastAPI
 from sqlalchemy.exc import OperationalError
 
-from melora.audit.entry import AuditAction
+from melora.audit.entry import AuditAction, AuditActor, ChangeSummary, CredentialResetRevokeCause
 from melora.identity import credential_reset_redeem as module
 from melora.identity.permission_store import EffectivePermissions
 from melora.identity.permissions import ROLE_PACKAGES, Permission, Role
 from melora.identity.redeem_code import code_hash, format_code, generate_code
 from melora.interfaces.http.error_handlers import install_error_handlers
+from melora.interfaces.http.refresh_session_rate_limit import RefreshSessionRateLimiter
 from melora.interfaces.http.routes.auth_credential_reset import build_auth_credential_reset_router
 
 NOW = datetime(2026, 11, 8, 9, 0, 0, tzinfo=timezone.utc)
@@ -79,7 +80,23 @@ class _Connection:
             return _Result(
                 [{**token, "user_id": TARGET_ID, "created_by_user_id": engine.issuer_id}]
             )
+        if statement is module._RESERVE_ATTEMPT_SQL:
+            if engine.is_redeemable() and engine.attempts < params["max_failed_attempts"]:
+                engine.attempts += 1
+                return _Result([{"failed_attempts": engine.attempts}])
+            return _Result()
+        if statement is module._COUNT_FAILURE_SQL:
+            if not engine.is_redeemable():
+                return _Result()
+            engine.attempts += 1
+            return _Result([{"failed_attempts": engine.attempts}])
+        if statement is module._AUTO_REVOKE_SQL:
+            if engine.is_redeemable() and engine.attempts >= params["max_failed_attempts"]:
+                engine.token["revoked_at"] = NOW
+                return _Result([{"user_id": TARGET_ID, "display_name": "U2", "role": Role.LISTENER.value}])
+            return _Result()
         if statement is module._CONSUME_RESET_SQL:
+            engine.attempts -= 1
             return _Result([{"id": RESET_ID}])
         if statement is module._REVOKE_SESSIONS_SQL:
             return _Result([{"id": sid} for sid in engine.sessions])
@@ -95,6 +112,11 @@ class _Engine:
         self.issuer_id = ISSUER_ID
         self.token = {"revoked_at": None, "used_at": None, "live": True}
         self.sessions = [uuid.UUID(int=900), uuid.UUID(int=901)]
+        self.attempts = 0
+
+    def is_redeemable(self) -> bool:
+        token = self.token
+        return token["revoked_at"] is None and token["used_at"] is None and token["live"]
 
     @asynccontextmanager
     async def connect(self):  # type: ignore[no-untyped-def]
@@ -135,6 +157,8 @@ class _Harness:
         issuer: dict | None = None,
         target: dict | None = None,
         issuer_permissions: frozenset[Permission] | None = None,
+        max_failed_attempts: int = 10,
+        unredeemable_limit: int = 1000,
     ) -> None:
         self.normalized = generate_code()
         issuer = issuer if issuer is not None else _user(ISSUER_ID, Role.ADMIN)
@@ -180,6 +204,10 @@ class _Harness:
             instance_name="Casa",
             journal_preflight=lambda: None,
             journal_flush=flush,
+            unredeemable_hit=RefreshSessionRateLimiter(
+                limit_per_minute=unredeemable_limit, window_seconds=3600.0
+            ).hit,
+            max_failed_attempts=max_failed_attempts,
             clock=lambda: NOW,
         )
         app = FastAPI()
@@ -358,6 +386,113 @@ async def test_a_database_outage_answers_503_without_leaking_details(monkeypatch
 
     assert response.status_code == 503
     assert STRONG_PASSWORD not in response.text and harness.normalized not in response.text
+
+
+async def test_unredeemable_codes_spend_the_ip_quota_and_then_get_429(monkeypatch: pytest.MonkeyPatch) -> None:
+    harness = _Harness(monkeypatch, unredeemable_limit=2)
+
+    for _ in range(2):
+        _assert_generic(await harness.post(code=format_code(generate_code())))
+    limited = await harness.post(code=format_code(generate_code()))
+
+    assert limited.status_code == 429
+    assert limited.json()["code"] == "rate_limited"
+    assert int(limited.headers["retry-after"]) > 0
+    assert limited.headers["cache-control"] == "no-store"
+    assert harness.hasher.calls == 0
+
+
+async def test_redeemable_codes_do_not_spend_the_ip_quota(monkeypatch: pytest.MonkeyPatch) -> None:
+    harness = _Harness(monkeypatch, unredeemable_limit=1)
+
+    for _ in range(3):
+        _assert_generic(await harness.post(password="corta"))  # canjeable pero política rechazada
+    # Con el cupo de 1 sin tocar, el primer código no canjeable todavía da 400 y el segundo 429.
+    _assert_generic(await harness.post(code=format_code(generate_code())))
+    assert (await harness.post(code=format_code(generate_code()))).status_code == 429
+
+
+async def test_attempt_is_reserved_before_argon2_and_a_missing_reservation_is_generic(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    harness = _Harness(monkeypatch, max_failed_attempts=3)
+    harness.engine.attempts = 3  # reservas de otras peticiones ya agotaron el tope
+
+    response = await harness.post()
+
+    _assert_generic(response)
+    assert harness.hasher.calls == 0
+    assert module._LOCK_USER_SQL not in harness.engine.statements()
+    [reserve] = harness.engine.params_of(module._RESERVE_ATTEMPT_SQL)
+    assert reserve["reset_id"] == RESET_ID and reserve["max_failed_attempts"] == 3
+    assert module._UPDATE_PASSWORD_SQL not in harness.engine.statements()
+    assert harness.staged == [] and harness.notified == [] and harness.flushes == 0
+
+
+async def test_a_policy_failure_with_a_redeemable_code_counts_a_failure(monkeypatch: pytest.MonkeyPatch) -> None:
+    harness = _Harness(monkeypatch)
+
+    response = await harness.post(password="corta")
+
+    _assert_generic(response)
+    assert harness.engine.attempts == 1
+    assert harness.engine.params_of(module._COUNT_FAILURE_SQL) == [{"reset_id": RESET_ID}]
+    assert harness.hasher.calls == 0
+    assert module._RESERVE_ATTEMPT_SQL not in harness.engine.statements()
+
+
+async def test_reaching_the_cap_revokes_and_audits_once_as_system(monkeypatch: pytest.MonkeyPatch) -> None:
+    harness = _Harness(monkeypatch, max_failed_attempts=2)
+
+    _assert_generic(await harness.post(password="corta"))
+    assert harness.recorded == []  # 1 < tope: nada que revocar ni auditar
+    _assert_generic(await harness.post(password="corta"))  # segundo fallo: llega al tope
+
+    [entry] = harness.recorded
+    assert entry.action is AuditAction.USERS_CREDENTIAL_RESET_REVOKED  # type: ignore[attr-defined]
+    assert entry.actor == AuditActor.system()  # type: ignore[attr-defined]
+    assert entry.target_user.user_id == TARGET_ID  # type: ignore[attr-defined]
+    assert entry.change_summary == ChangeSummary.credential_reset_revoked(  # type: ignore[attr-defined]
+        CredentialResetRevokeCause.FAILED_ATTEMPTS
+    )
+    assert harness.engine.token["revoked_at"] is not None
+    # Ya revocado: el siguiente intento no vuelve a auditar.
+    _assert_generic(await harness.post(password="corta"))
+    assert len(harness.recorded) == 1
+
+
+async def test_a_lost_reservation_at_the_cap_completes_the_revocation(monkeypatch: pytest.MonkeyPatch) -> None:
+    harness = _Harness(monkeypatch, max_failed_attempts=3)
+    harness.engine.attempts = 3  # reservas no devueltas dejaron el contador en el tope sin revocar
+
+    _assert_generic(await harness.post())
+
+    assert len(harness.recorded) == 1
+    assert harness.engine.token["revoked_at"] is not None
+
+
+async def test_the_audit_is_skipped_when_the_revocation_returns_no_row(monkeypatch: pytest.MonkeyPatch) -> None:
+    harness = _Harness(monkeypatch, max_failed_attempts=3)
+    harness.engine.attempts = 2  # por debajo del tope: _AUTO_REVOKE_SQL no devuelve fila
+
+    _assert_generic(await harness.post(password="corta"))  # cuenta 3 -> intenta revocar y devuelve fila
+    assert len(harness.recorded) == 1
+    harness.recorded.clear()
+
+    harness2 = _Harness(monkeypatch, max_failed_attempts=3)
+    harness2.hasher.on_hash = lambda: harness2.engine.token.update(revoked_at=NOW)
+    _assert_generic(await harness2.post())  # pierde la carrera tras el hash; contador 1 < 3
+    assert harness2.recorded == []
+
+
+async def test_success_gives_back_the_reservation(monkeypatch: pytest.MonkeyPatch) -> None:
+    harness = _Harness(monkeypatch)
+
+    response = await harness.post()
+
+    assert response.status_code == 204
+    assert len(harness.engine.params_of(module._RESERVE_ATTEMPT_SQL)) == 1
+    assert harness.engine.attempts == 0  # +1 de la reserva, -1 del canje, en la misma sentencia que consume
 
 
 async def test_the_body_rejects_unknown_fields(monkeypatch: pytest.MonkeyPatch) -> None:

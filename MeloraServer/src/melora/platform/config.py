@@ -1645,6 +1645,15 @@ def load_credential_reset_ttl_hours() -> int:
     return _bounded_int_env(CREDENTIAL_RESET_TTL_HOURS_ENV, 24, (1, 720))
 
 
+CREDENTIAL_RESET_MAX_FAILED_ATTEMPTS_ENV = f"{_ENV_PREFIX}CREDENTIAL_RESET_MAX_FAILED_ATTEMPTS"
+
+
+def load_credential_reset_max_failed_attempts() -> int:
+    """Canjes fallidos con un código de reset canjeable antes de que se revoque solo (defecto 10)."""
+    load_dotenv_into_environ()
+    return _bounded_int_env(CREDENTIAL_RESET_MAX_FAILED_ATTEMPTS_ENV, 10, (1, 1000))
+
+
 TRACK_ROWS_LOOKUP_RATE_LIMIT_PER_MINUTE_ENV = (
     f"{_ENV_PREFIX}TRACK_ROWS_LOOKUP_RATE_LIMIT_PER_MINUTE"
 )

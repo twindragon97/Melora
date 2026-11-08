@@ -179,6 +179,7 @@ from melora.platform.config import (
     load_matching_settings,
     load_realtime_enabled,
     load_credential_reset_ttl_hours,
+    load_credential_reset_max_failed_attempts,
     load_invitation_max_failed_attempts,
     load_library_write_rate_limit_per_minute,
     load_track_rows_lookup_rate_limit_per_minute,
@@ -315,6 +316,11 @@ _REAUTH_PER_USER_RATE_LIMIT_PER_MINUTE = 5
 # petición (canjeable o no); se suma al cupo 5/h de códigos no canjeables del servicio.
 _REGISTER_RATE_LIMIT = RateLimitRule(
     method="POST", path="/api/v1/auth/register", limit_per_minute=5
+)
+# M24a-4 S3: canjear un reset calcula Argon2 en el mismo semáforo; 5/min por IP para toda petición. El cupo 5/h
+# de códigos no canjeables (mismas constantes que el registro, cubo propio) lo aplica el servicio.
+_CREDENTIAL_RESET_REDEEM_RATE_LIMIT = RateLimitRule(
+    method="POST", path="/api/v1/auth/credential-reset/redeem", limit_per_minute=5
 )
 # M24a S7: cambiar la contraseña verifica la actual con Argon2id, igual que reauth: mismo tope,
 # 5/min por IP y 5/min por cuenta (`routes/me_password.py`).
@@ -1178,6 +1184,11 @@ def create_app(
                     keyring_provider(),
                     default_checkpoint_file(),
                 ),
+                unredeemable_hit=RefreshSessionRateLimiter(
+                    limit_per_minute=_REGISTER_UNREDEEMABLE_PER_IP_PER_HOUR,
+                    window_seconds=_REGISTER_UNREDEEMABLE_WINDOW_SECONDS,
+                ).hit,
+                max_failed_attempts=load_credential_reset_max_failed_attempts(),
             )
         )
     )
@@ -1506,6 +1517,7 @@ def create_app(
             _HEALTHZ_RATE_LIMIT,
             _LOGIN_RATE_LIMIT,
             _REGISTER_RATE_LIMIT,
+            _CREDENTIAL_RESET_REDEEM_RATE_LIMIT,
             _REAUTH_RATE_LIMIT,
             _PASSWORD_CHANGE_RATE_LIMIT,
             _EMAIL_CHANGE_RATE_LIMIT,
