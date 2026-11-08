@@ -4699,6 +4699,27 @@ Tras M29 el owner elige **M23**. Inventario y preguntas en `docs/discovery/m23-m
 13. **Medir Last.fm antes de diseñar:** sí, con un script que ejecuta el owner, como en M22. Hecho:
     `docs/research/lastfm-official/mediciones-m23.md`.
 
+### D-339 · M24a-4: la reautenticación se pide solo cuando hace falta (2026-11-08, decidida)
+
+Emitir un reset exige haber metido la contraseña en los últimos 5 minutos (`REAUTH_MAX_AGE`,
+`identity/reauth.py`; `POST /api/v1/auth/reauth`). Los marcos 05/06 no muestran cómo pedirla.
+
+**Decisión del owner:**
+- Al pulsar «Reset password», si el servidor responde `REAUTH_REQUIRED`, se abre una hoja con el estilo del
+  marco 08 («Make owner»): título propio («Confirm it's you») y campo «Your password». Al confirmar se repite la
+  emisión.
+- Si la contraseña se metió hace poco, se va directo al enlace.
+- La misma hoja servirá para borrar usuario (M24a-5) y para «Make owner» (M24a-6).
+
+**Referencia, según `look-at-spotify-first.md`:** Spotify no tiene este caso. Es el «sudo mode» de GitHub y el
+«Verify it's you» de Google: pedir la contraseña solo para la acción sensible y no volver a pedirla durante un rato.
+Los textos son propios.
+
+También el 2026-11-08 el orquestador adaptó el plan de M24a-4 (spec §5.3 y §5.4) a lo aprendido en M24a-3:
+- el canje se limita como `register`;
+- la redacción de `/reset/` va en los logs;
+- S1 y C1 se parten en dos piezas cada una.
+
 ### D-338 · M24a-3 APROBADO (2026-11-08, decidida)
 
 El owner da su **APROBADO** a M24a-3, las invitaciones. Incluye:

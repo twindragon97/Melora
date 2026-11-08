@@ -661,7 +661,7 @@ uno nuevo revoca el anterior»).
 | Ruta | Permiso / límite | Petición | Respuesta / errores |
 |---|---|---|---|
 | `POST /api/v1/admin/users/{id}/credential-reset` `[ADR §3]` | `users.manage` + reauth reciente; Admin objetivo sólo por Owner; nunca Owner ni uno mismo; objetivo `active` | `{ client_base_url }` | `201 { link: "<base>/reset#<código>", code, expires_at }` una sola vez; `REAUTH_REQUIRED`; B3; `503` (expansiva) |
-| `POST /api/v1/auth/credential-reset/redeem` `[ADR §3]` | público, 5/h IP (exento sólo con token canjeable) | `{ code, new_password }` | `204`; **cualquier** fallo, también de política, es el genérico `RESET_INVALID` sin Argon2 (ADR §3, fase 1). El cliente valida la longitud en local para que el usuario no vaya a ciegas |
+| `POST /api/v1/auth/credential-reset/redeem` `[ADR §3]` | público. **5/min IP para toda petición, y además** 5/h IP para los intentos con código no canjeable (exentos sólo los canjeables). Cada intento con código canjeable reserva un fallo **antes** de Argon2, así que un código no paga más hashes que el tope ni siquiera en paralelo. Es la misma forma que `register` tras la auditoría M1 de M24a-3 (D-338), aplicada aquí por el orquestador en 2026-11-08 antes de escribir código | `{ code, new_password }` | `204`; **cualquier** fallo, también de política, es el genérico `RESET_INVALID` sin Argon2 (ADR §3, fase 1). El cliente valida la longitud en local para que el usuario no vaya a ciegas |
 | `GET /reset` | público, 30/min IP | — | HTML con un `<script>` fijado por hash |
 
 - **Canje:** fase 1 fuera de transacción (token por hash canjeable + política; si falla, genérico sin Argon2; luego
@@ -680,15 +680,24 @@ uno nuevo revoca el anterior»).
 
 | Pieza | Quién | Contenido | Depende de |
 |---|---|---|---|
-| **S1** | server | 0063 + emisión | M24a-3 S1/S2 |
-| **S2** | server | Canje en dos fases (A3, N5) | S1 |
-| **S3** | server | Defensas del canje: exención de cupo sólo con token canjeable, tope de fallos (N2, B7), lista de rutas públicas | S2 |
-| **S4** | server | Página `/reset` con CSP por hash y sus pruebas (hash fijado, un único script), `/reset/*` → 404 redactado | M24a-3 S7 |
-| **S5** | server | Revocación de resets en `disable`/`role` (A3) + purga ampliada | S1, M24a-2 |
-| **I1** | test-verifier | A3: Listener ascendido tras emitir; emisor degradado, desactivado o sin `users.manage`; objetivo desactivado → canje genérico | S2, S5 |
-| **I2** | test-verifier | Canje concurrente (dos canjes, uno gana) y N2/B7 | S3 |
-| **C1** | client | Diálogo «Reset password» con enlace una vez (06 / D06) | S1 |
-| **C2** | client | Pantalla de canje en la app («Reset password» antes del login), acepta código o enlace entero | S3 |
+| **S1a** | server | 0063 + `TRUNCATE` de `test_owner_bootstrap.py` + GRANTs | M24a-3 |
+| **S1b** | server | Emisión: servicio, ruta y pruebas unitarias. La base del enlace sale de `link_base.py` | S1a |
+| **S2** | server | Canje en dos fases (A3, N5). Revoca las sesiones con el **mismo** mecanismo que `disable`, para que los streams de `/events` se cierren | S1b |
+| **S3** | server | Defensas del canje, con la forma de `register`: 5/min por IP para toda petición, 5/h para códigos no canjeables, reserva antes de Argon2 y autorrevocación al tope (N2, B7). Lista exacta de rutas públicas | S2 |
+| **S4** | server | Página `/reset` con CSP por hash y sus pruebas (hash fijado, un único script). `/reset/*` → 404 redactado. **Redacción en los logs:** una rama `reset[/;]` con el mismo tratamiento que `_is_invite_path` (decodificar 5 veces, minúsculas) y las tres variantes probadas | S1a |
+| **S5** | server | Revocación de resets en `disable`/`role` (A3) + purga ampliada (`worker/invitation_purge.py`) | S2, M24a-2 |
+| **I1** | test-verifier | A3: Listener ascendido tras emitir; emisor degradado, desactivado o sin `users.manage`; objetivo desactivado → canje genérico. Que las sesiones y los streams del objetivo caigan | S2, S5 |
+| **I2** | test-verifier | Canje concurrente (dos canjes, uno gana) y N2/B7, incluida una ráfaga con un código canjeable | S3 |
+| **C1a** | client | Hoja de reautenticación reutilizable (D-339), que sale solo ante `REAUTH_REQUIRED` | S1b |
+| **C1b** | client | Diálogo «Reset password» con el enlace una sola vez (06 / D06). Reutiliza el par Copy/Share de 02b (`linkSharerProvider`) | C1a |
+| **C2** | client | Pantalla de canje en la app («Reset password» antes del login). Acepta el código o el enlace entero (lo que va tras el último `#`). Valida la longitud en local. Al terminar va al login con un aviso propio (patrón `noticeMessage` del arreglo D de M24a-3) | S3 |
+
+**Lecciones de M24a-3 que se trasladan, como hechos de cada encargo:**
+- Toda clave que el cliente exija en una respuesta tiene que mandarla siempre el servidor (E1). Las pruebas usan
+  la forma exacta que emite el servidor.
+- Un cambio de acceso invalida todo lo que muestra la ficha (E2): la ficha refresca también lo que dependa del reset.
+- En el emulador, la variable `MELORA_PUBLIC_URL=127.0.0.1` del owner hace que el enlace no valga desde el móvil:
+  hay que escribir el de `10.0.2.2`.
 
 ### 5.5 Criterios de aceptación (emulador)
 
