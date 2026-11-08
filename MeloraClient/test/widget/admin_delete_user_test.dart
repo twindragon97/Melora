@@ -54,7 +54,7 @@ Future<DeleteUserResult> _delete(_Adapter adapter) => AdminUsersRepository(
 Future<void> _pump(
   WidgetTester tester, {
   required MeloraShell shell,
-  required Future<String?> Function() onConfirm,
+  required Future<String?> Function(BuildContext) onConfirm,
   required VoidCallback onCancel,
 }) {
   return tester.pumpWidget(
@@ -142,7 +142,7 @@ void main() {
         await _pump(
           tester,
           shell: shell,
-          onConfirm: () async => null,
+          onConfirm: (_) async => null,
           onCancel: () {},
         );
         expect(find.text('Delete luis?'), findsOneWidget);
@@ -165,7 +165,7 @@ void main() {
         await _pump(
           tester,
           shell: shell,
-          onConfirm: () async => null,
+          onConfirm: (_) async => null,
           onCancel: () {},
         );
         final Text label = tester.widget<Text>(find.text('WILL BE DELETED'));
@@ -195,7 +195,7 @@ void main() {
                   context,
                   name: 'luis',
                   isDesktop: true,
-                  onConfirm: () async => null,
+                  onConfirm: (_) async => null,
                 ),
                 child: const Text('open'),
               ),
@@ -221,7 +221,7 @@ void main() {
       await _pump(
         tester,
         shell: MeloraShell.mobile,
-        onConfirm: () async => null,
+        onConfirm: (_) async => null,
         onCancel: () {},
       );
       final Offset delete = tester.getTopLeft(find.byKey(_confirmKey));
@@ -236,7 +236,7 @@ void main() {
       await _pump(
         tester,
         shell: MeloraShell.desktop,
-        onConfirm: () async => null,
+        onConfirm: (_) async => null,
         onCancel: () {},
       );
       final Offset delete = tester.getTopLeft(find.byKey(_confirmKey));
@@ -251,7 +251,7 @@ void main() {
       await _pump(
         tester,
         shell: MeloraShell.mobile,
-        onConfirm: () async {
+        onConfirm: (_) async {
           confirmed++;
           return null;
         },
@@ -272,7 +272,7 @@ void main() {
       await _pump(
         tester,
         shell: MeloraShell.mobile,
-        onConfirm: () {
+        onConfirm: (_) {
           confirmed++;
           return pending.future;
         },
@@ -298,13 +298,37 @@ void main() {
       await _pump(
         tester,
         shell: MeloraShell.mobile,
-        onConfirm: () => Completer<String?>().future,
+        onConfirm: (_) => Completer<String?>().future,
         onCancel: () {},
       );
       await tester.tap(find.byKey(_confirmKey));
       await tester.pump();
       expect(find.text(AppStrings.deleteUserDeleting), findsOneWidget);
       expect(find.byType(CircularProgressIndicator), findsNothing);
+    });
+
+    testWidgets('un onConfirm que lanza no deja la hoja bloqueada', (
+      tester,
+    ) async {
+      await _pump(
+        tester,
+        shell: MeloraShell.mobile,
+        onConfirm: (_) async => throw StateError('boom'),
+        onCancel: () {},
+      );
+      await tester.tap(find.byKey(_confirmKey));
+      await tester.pump();
+      await tester.pump();
+      expect(find.text(AppStrings.deleteUserFailed), findsOneWidget);
+      expect(find.text('Delete luis'), findsOneWidget);
+      expect(find.text(AppStrings.deleteUserDeleting), findsNothing);
+      final GestureDetector cancel = tester.widget<GestureDetector>(
+        find.descendant(
+          of: find.byKey(_cancelKey),
+          matching: find.byType(GestureDetector),
+        ),
+      );
+      expect(cancel.onTap, isNotNull);
     });
 
     testWidgets('un error queda en la hoja y se puede reintentar', (
@@ -314,7 +338,7 @@ void main() {
       await _pump(
         tester,
         shell: MeloraShell.desktop,
-        onConfirm: () async {
+        onConfirm: (_) async {
           confirmed++;
           return confirmed == 1 ? AppStrings.deleteUserFailed : null;
         },

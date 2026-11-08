@@ -757,49 +757,58 @@ void main() {
     };
     const String resetPath = '$_detailPath/credential-reset';
 
-    test('el 201 se lee con link, code, expires_at y link_uses_public_url', () async {
-      final AdminUsersRepository repository = AdminUsersRepository(
-        Dio()..httpClientAdapter = _Adapter((_) => _json(issued(), 201)),
-      );
-      final CredentialResetResult result = await repository
-          .issueCredentialReset(
-            baseUrl: 'http://melora.test/',
-            userId: 'u-luis',
-            clientBaseUrl: 'http://melora.test/',
-          );
-      final IssuedCredentialReset reset =
-          (result as CredentialResetIssued).reset;
-      expect(reset.link, link);
-      expect(reset.code, 'R3TV-8KQM-2HXD-6WNP-4CJB');
-      expect(reset.linkUsesPublicUrl, isTrue);
-      expect(reset.expiresAt.isAfter(DateTime.now()), isTrue);
-    });
+    test(
+      'el 201 se lee con link, code, expires_at y link_uses_public_url',
+      () async {
+        final AdminUsersRepository repository = AdminUsersRepository(
+          Dio()..httpClientAdapter = _Adapter((_) => _json(issued(), 201)),
+        );
+        final CredentialResetResult result = await repository
+            .issueCredentialReset(
+              baseUrl: 'http://melora.test/',
+              userId: 'u-luis',
+              clientBaseUrl: 'http://melora.test/',
+            );
+        final IssuedCredentialReset reset =
+            (result as CredentialResetIssued).reset;
+        expect(reset.link, link);
+        expect(reset.code, 'R3TV-8KQM-2HXD-6WNP-4CJB');
+        expect(reset.linkUsesPublicUrl, isTrue);
+        expect(reset.expiresAt.isAfter(DateTime.now()), isTrue);
+      },
+    );
 
-    test('envía client_base_url y distingue reauth, denegado y fallo', () async {
-      Future<CredentialResetResult> call(_Adapter a) =>
-          AdminUsersRepository(Dio()..httpClientAdapter = a)
-              .issueCredentialReset(
-                baseUrl: 'http://melora.test/',
-                userId: 'u-luis',
-                clientBaseUrl: 'http://melora.test/',
-              );
-      final _Adapter first = _Adapter((_) => _problem(403, 'auth.reauth_required'));
-      expect(await call(first), isA<CredentialResetReauthRequired>());
-      expect(first.calls.single.method, 'POST');
-      expect(first.calls.single.path, resetPath);
-      expect(first.calls.single.data, <String, Object>{
-        'client_base_url': 'http://melora.test',
-      });
-      final CredentialResetResult denied = await call(
-        _Adapter((_) => _problem(409, 'users.target_disabled')),
-      );
-      expect((denied as CredentialResetDenied).status, 409);
-      expect(denied.code, 'users.target_disabled');
-      expect(
-        await call(_Adapter((_) => _problem(503, 'unavailable'))),
-        isA<CredentialResetFailure>(),
-      );
-    });
+    test(
+      'envía client_base_url y distingue reauth, denegado y fallo',
+      () async {
+        Future<CredentialResetResult> call(_Adapter a) =>
+            AdminUsersRepository(
+              Dio()..httpClientAdapter = a,
+            ).issueCredentialReset(
+              baseUrl: 'http://melora.test/',
+              userId: 'u-luis',
+              clientBaseUrl: 'http://melora.test/',
+            );
+        final _Adapter first = _Adapter(
+          (_) => _problem(403, 'auth.reauth_required'),
+        );
+        expect(await call(first), isA<CredentialResetReauthRequired>());
+        expect(first.calls.single.method, 'POST');
+        expect(first.calls.single.path, resetPath);
+        expect(first.calls.single.data, <String, Object>{
+          'client_base_url': 'http://melora.test',
+        });
+        final CredentialResetResult denied = await call(
+          _Adapter((_) => _problem(409, 'users.target_disabled')),
+        );
+        expect((denied as CredentialResetDenied).status, 409);
+        expect(denied.code, 'users.target_disabled');
+        expect(
+          await call(_Adapter((_) => _problem(503, 'unavailable'))),
+          isA<CredentialResetFailure>(),
+        );
+      },
+    );
 
     for (final MeloraShell shell in MeloraShell.values) {
       final bool isMobile = shell == MeloraShell.mobile;
@@ -808,14 +817,21 @@ void main() {
         tester,
       ) async {
         final List<String> shared = <String>[];
-        final _Harness h = await _pump(tester, shell, (RequestOptions o) {
-          if (o.uri.path == resetPath) {
-            return _json(issued(publicUrl: false), 201);
-          }
-          return _json(resettable());
-        }, overrides: <Override>[
-          linkSharerProvider.overrideWithValue((String l) async => shared.add(l)),
-        ]);
+        final _Harness h = await _pump(
+          tester,
+          shell,
+          (RequestOptions o) {
+            if (o.uri.path == resetPath) {
+              return _json(issued(publicUrl: false), 201);
+            }
+            return _json(resettable());
+          },
+          overrides: <Override>[
+            linkSharerProvider.overrideWithValue(
+              (String l) async => shared.add(l),
+            ),
+          ],
+        );
 
         await tester.tap(find.text(AppStrings.adminUserResetPassword));
         await tester.pumpAndSettle();
@@ -823,7 +839,9 @@ void main() {
         expect(find.text(link), findsOneWidget);
         expect(find.text(AppStrings.resetLinkNote('Luis')), findsOneWidget);
         expect(
-          find.textContaining('Single use. It expires in 24 hours. Send it to Luis'),
+          find.textContaining(
+            'Single use. It expires in 24 hours. Send it to Luis',
+          ),
           findsOneWidget,
         );
         expect(
@@ -916,37 +934,42 @@ void main() {
         (403, 'users.target_is_peer_admin'),
         (409, 'users.target_disabled'),
       ]) {
-        testWidgets('$shell: ${denial.$1} ${denial.$2} deja mensaje persistente', (
-          tester,
-        ) async {
+        testWidgets(
+          '$shell: ${denial.$1} ${denial.$2} deja mensaje persistente',
+          (tester) async {
+            await _pump(tester, shell, (RequestOptions o) {
+              if (o.uri.path == resetPath) {
+                return _problem(denial.$1, denial.$2);
+              }
+              return _json(resettable());
+            });
+            await tester.tap(find.text(AppStrings.adminUserResetPassword));
+            await tester.pumpAndSettle();
+            expect(
+              find.text(AppStrings.adminUserReason(denial.$2)),
+              findsWidgets,
+            );
+            expect(find.text(link), findsNothing);
+          },
+        );
+      }
+
+      testWidgets(
+        '$shell: 400 credential_reset.base_url_invalid tiene texto propio',
+        (tester) async {
           await _pump(tester, shell, (RequestOptions o) {
             if (o.uri.path == resetPath) {
-              return _problem(denial.$1, denial.$2);
+              return _problem(400, 'credential_reset.base_url_invalid');
             }
             return _json(resettable());
           });
           await tester.tap(find.text(AppStrings.adminUserResetPassword));
           await tester.pumpAndSettle();
-          expect(find.text(AppStrings.adminUserReason(denial.$2)), findsWidgets);
+          expect(find.text(AppStrings.adminResetBaseUrlInvalid), findsWidgets);
+          expect(find.text(AppStrings.adminUserActionFailed), findsNothing);
           expect(find.text(link), findsNothing);
-        });
-      }
-
-      testWidgets('$shell: 400 credential_reset.base_url_invalid tiene texto propio', (
-        tester,
-      ) async {
-        await _pump(tester, shell, (RequestOptions o) {
-          if (o.uri.path == resetPath) {
-            return _problem(400, 'credential_reset.base_url_invalid');
-          }
-          return _json(resettable());
-        });
-        await tester.tap(find.text(AppStrings.adminUserResetPassword));
-        await tester.pumpAndSettle();
-        expect(find.text(AppStrings.adminResetBaseUrlInvalid), findsWidgets);
-        expect(find.text(AppStrings.adminUserActionFailed), findsNothing);
-        expect(find.text(link), findsNothing);
-      });
+        },
+      );
 
       testWidgets('$shell: un enlace mal formado no lanza ni enseña la nota', (
         tester,
@@ -1023,73 +1046,129 @@ void main() {
     }
 
     for (final MeloraShell shell in MeloraShell.values) {
-      testWidgets('$shell: Done sale de la ficha y la lista refrescada no lo trae', (
-        tester,
-      ) async {
-        bool deleted = false;
-        final _Harness h = await _pump(tester, shell, (RequestOptions o) {
-          if (o.method == 'DELETE' && o.uri.path == _detailPath) {
-            deleted = true;
-            return _noContent();
-          }
-          if (o.uri.path == listPath) {
-            return _json(<String, Object?>{
-              'users': deleted ? <Object?>[] : <Object?>[luisRow()],
-            });
-          }
-          return _json(deletable());
-        }, home: const AdminScreen(section: 'users'), useRouter: true);
+      testWidgets(
+        '$shell: Done sale de la ficha y la lista refrescada no lo trae',
+        (tester) async {
+          bool deleted = false;
+          final _Harness h = await _pump(
+            tester,
+            shell,
+            (RequestOptions o) {
+              if (o.method == 'DELETE' && o.uri.path == _detailPath) {
+                deleted = true;
+                return _noContent();
+              }
+              if (o.uri.path == listPath) {
+                return _json(<String, Object?>{
+                  'users': deleted ? <Object?>[] : <Object?>[luisRow()],
+                });
+              }
+              return _json(deletable());
+            },
+            home: const AdminScreen(section: 'users'),
+            useRouter: true,
+          );
 
-        await tester.tap(find.text('Luis'));
-        await tester.pumpAndSettle();
-        final int listReads = h.adapter.count('GET', listPath);
-        await openConfirm(tester);
-        expect(confirm, findsOneWidget);
-        await tester.tap(confirm);
-        await tester.pumpAndSettle();
+          await tester.tap(find.text('Luis'));
+          await tester.pumpAndSettle();
+          final int listReads = h.adapter.count('GET', listPath);
+          await openConfirm(tester);
+          expect(confirm, findsOneWidget);
+          await tester.tap(confirm);
+          await tester.pumpAndSettle();
 
-        expect(h.adapter.count('DELETE', _detailPath), 1);
-        expect(confirm, findsNothing);
-        expect(find.byType(AdminUserDetailScreen), findsNothing);
-        expect(find.text(AppStrings.adminUserAccountActive), findsNothing);
-        expect(h.adapter.count('GET', listPath), greaterThan(listReads));
-        expect(find.text('Luis'), findsNothing);
-      });
+          expect(h.adapter.count('DELETE', _detailPath), 1);
+          expect(confirm, findsNothing);
+          expect(find.byType(AdminUserDetailScreen), findsNothing);
+          expect(find.text(AppStrings.adminUserAccountActive), findsNothing);
+          expect(h.adapter.count('GET', listPath), greaterThan(listReads));
+          expect(find.text('Luis'), findsNothing);
+        },
+      );
 
-      testWidgets('$shell: atras durante el borrado no cierra la hoja y la ficha '
-          'sale una sola vez', (tester) async {
+      testWidgets(
+        '$shell: atras durante el borrado no cierra la hoja y la ficha '
+        'sale una sola vez',
+        (tester) async {
+          final Completer<ResponseBody> pending = Completer<ResponseBody>();
+          bool deleted = false;
+          final _Harness h = await _pump(
+            tester,
+            shell,
+            (RequestOptions o) {
+              if (o.method == 'DELETE' && o.uri.path == _detailPath) {
+                deleted = true;
+                return pending.future;
+              }
+              if (o.uri.path == listPath) {
+                return _json(<String, Object?>{
+                  'users': deleted ? <Object?>[] : <Object?>[luisRow()],
+                });
+              }
+              return _json(deletable());
+            },
+            home: const AdminScreen(section: 'users'),
+            useRouter: true,
+          );
+
+          await tester.tap(find.text('Luis'));
+          await tester.pumpAndSettle();
+          await openConfirm(tester);
+          await tester.tap(confirm);
+          await tester.pump(const Duration(milliseconds: 100));
+
+          await tester.binding.handlePopRoute();
+          await tester.pump();
+          expect(confirm, findsOneWidget);
+          expect(h.adapter.count('DELETE', _detailPath), 1);
+
+          pending.complete(_noContent());
+          await tester.pumpAndSettle();
+
+          expect(confirm, findsNothing);
+          expect(find.byType(AdminUserDetailScreen), findsNothing);
+          expect(find.byType(AdminScreen), findsOneWidget);
+        },
+      );
+
+      testWidgets('$shell: ficha desmontada con el borrado en vuelo: avisa, '
+          'invalida la lista y cierra la hoja', (tester) async {
         final Completer<ResponseBody> pending = Completer<ResponseBody>();
-        bool deleted = false;
-        final _Harness h = await _pump(tester, shell, (RequestOptions o) {
-          if (o.method == 'DELETE' && o.uri.path == _detailPath) {
-            deleted = true;
-            return pending.future;
-          }
-          if (o.uri.path == listPath) {
-            return _json(<String, Object?>{
-              'users': deleted ? <Object?>[] : <Object?>[luisRow()],
-            });
-          }
-          return _json(deletable());
-        }, home: const AdminScreen(section: 'users'), useRouter: true);
-
-        await tester.tap(find.text('Luis'));
-        await tester.pumpAndSettle();
+        final ValueNotifier<bool> showDetail = ValueNotifier<bool>(true);
+        addTearDown(showDetail.dispose);
+        final _Harness h = await _pump(
+          tester,
+          shell,
+          (RequestOptions o) {
+            if (o.method == 'DELETE' && o.uri.path == _detailPath) {
+              return pending.future;
+            }
+            return _json(deletable());
+          },
+          home: ValueListenableBuilder<bool>(
+            valueListenable: showDetail,
+            builder: (_, bool visible, _) => visible
+                ? const AdminUserDetailScreen(userId: 'u-luis')
+                : const SizedBox.shrink(),
+          ),
+        );
         await openConfirm(tester);
         await tester.tap(confirm);
         await tester.pump(const Duration(milliseconds: 100));
 
-        await tester.binding.handlePopRoute();
+        showDetail.value = false;
         await tester.pump();
+        expect(find.byType(AdminUserDetailScreen), findsNothing);
         expect(confirm, findsOneWidget);
-        expect(h.adapter.count('DELETE', _detailPath), 1);
 
         pending.complete(_noContent());
         await tester.pumpAndSettle();
 
         expect(confirm, findsNothing);
-        expect(find.byType(AdminUserDetailScreen), findsNothing);
-        expect(find.byType(AdminScreen), findsOneWidget);
+        expect(
+          h.container.read(toastControllerProvider).message,
+          AppStrings.deleteUserDoneToast('Luis'),
+        );
       });
 
       testWidgets('$shell: reauth_required abre la hoja y reintenta', (
@@ -1151,7 +1230,9 @@ void main() {
         expect(find.text(AppStrings.deleteUserReauthCancelled), findsOneWidget);
       });
 
-      testWidgets('$shell: last_owner deja el error en la hoja', (tester) async {
+      testWidgets('$shell: last_owner deja el error en la hoja', (
+        tester,
+      ) async {
         final _Harness h = await _pump(tester, shell, (RequestOptions o) {
           if (o.method == 'DELETE') {
             return _problem(409, 'users.last_owner');

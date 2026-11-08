@@ -24,7 +24,7 @@ Future<void> showDeleteUserConfirm(
   BuildContext context, {
   required String name,
   required bool isDesktop,
-  required Future<String?> Function() onConfirm,
+  required Future<String?> Function(BuildContext sheetContext) onConfirm,
 }) {
   if (isDesktop) {
     return showDialog<void>(
@@ -112,8 +112,9 @@ class DeleteUserConfirmView extends ConsumerStatefulWidget {
   /// Nombre visible de la cuenta.
   final String name;
 
-  /// Devuelve el texto del error, o `null` si el borrado salió bien.
-  final Future<String?> Function() onConfirm;
+  /// Recibe el contexto de la propia hoja (vivo mientras está abierta) y
+  /// devuelve el texto del error, o `null` si el borrado salió bien.
+  final Future<String?> Function(BuildContext sheetContext) onConfirm;
   final VoidCallback onCancel;
 
   @override
@@ -135,13 +136,28 @@ class _DeleteUserConfirmViewState extends ConsumerState<DeleteUserConfirmView> {
       _isDeleting = true;
       _errorMessage = null;
     });
-    final String? error = await widget.onConfirm();
+    String? error;
+    try {
+      error = await widget.onConfirm(context);
+    } catch (_) {
+      // Una excepción no puede dejar la hoja bloqueada: acaba como error.
+      error = AppStrings.deleteUserFailed;
+    }
     if (!mounted) {
       return;
     }
     if (error == null) {
-      // Se cierra desde su propio contexto: nunca quita otra ruta.
-      Navigator.of(context).pop();
+      // Sólo quita la ruta propia: `pop` si está arriba y `removeRoute` si otra
+      // hubiera quedado encima; si ya no está activa, no toca nada.
+      final ModalRoute<dynamic>? route = ModalRoute.of(context);
+      if (route == null || !route.isActive) {
+        return;
+      }
+      if (route.isCurrent) {
+        Navigator.of(context).pop();
+      } else {
+        Navigator.of(context).removeRoute(route);
+      }
       return;
     }
     setState(() {

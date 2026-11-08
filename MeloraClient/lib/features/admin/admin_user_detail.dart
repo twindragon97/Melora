@@ -265,8 +265,8 @@ class _AdminUserDetailPanelState extends ConsumerState<AdminUserDetailPanel> {
       context,
       name: user.displayName,
       isDesktop: isDesktop,
-      onConfirm: () async {
-        final String? error = await _deleteUser(container, user);
+      onConfirm: (BuildContext sheetContext) async {
+        final String? error = await _deleteUser(container, user, sheetContext);
         wasDeleted = error == null;
         return error;
       },
@@ -280,6 +280,7 @@ class _AdminUserDetailPanelState extends ConsumerState<AdminUserDetailPanel> {
   Future<String?> _deleteUser(
     ProviderContainer container,
     AdminUserSummary user,
+    BuildContext sheetContext,
   ) async {
     final String? baseUrl = container
         .read(sessionControllerProvider)
@@ -293,7 +294,7 @@ class _AdminUserDetailPanelState extends ConsumerState<AdminUserDetailPanel> {
     );
     final DeleteUserResult? result =
         await runWithRecentReauth<DeleteUserResult>(
-          context,
+          sheetContext,
           () => repository.deleteUser(baseUrl: baseUrl, userId: user.userId),
           needsReauth: (DeleteUserResult r) => r is DeleteUserReauthRequired,
         );
