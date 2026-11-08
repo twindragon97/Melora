@@ -27,12 +27,15 @@ class _FakeConnection:
         self._engine.executed.append((str(statement), params))
         if self._engine.error is not None:
             raise self._engine.error
+        if str(statement).startswith("DELETE FROM credential_reset"):
+            return _Result(self._engine.reset_rowcount)
         return _Result(self._engine.rowcount)
 
 
 class _FakeEngine:
-    def __init__(self, rowcount: int = 0, error: Exception | None = None) -> None:
+    def __init__(self, rowcount: int = 0, error: Exception | None = None, reset_rowcount: int = 0) -> None:
         self.rowcount = rowcount
+        self.reset_rowcount = reset_rowcount
         self.error = error
         self.executed: list[tuple[str, dict]] = []
 
@@ -46,7 +49,7 @@ async def test_sql_has_the_three_terminal_branches_and_is_a_single_delete():
 
     await purge_old_terminal_invitations(engine, now=lambda: NOW)
 
-    (sql, _), = engine.executed
+    (sql, _), _resets = engine.executed
     assert sql.startswith("DELETE FROM invitation WHERE")
     assert "revoked_at < :cutoff" in sql
     assert "uses >= max_uses AND redeemed_at < :cutoff" in sql
@@ -59,7 +62,32 @@ async def test_cutoff_is_now_minus_thirty_days():
 
     await purge_old_terminal_invitations(engine, now=lambda: NOW)
 
-    assert engine.executed[0][1] == {"cutoff": NOW - timedelta(days=30)}
+    assert [params for _, params in engine.executed] == [{"cutoff": NOW - timedelta(days=30)}] * 2
+
+
+async def test_credential_resets_get_their_own_delete_with_the_three_terminal_branches():
+    engine = _FakeEngine()
+
+    await purge_old_terminal_invitations(engine, now=lambda: NOW)
+
+    _, (sql, params) = engine.executed
+    assert sql.startswith("DELETE FROM credential_reset WHERE")
+    assert "used_at < :cutoff" in sql
+    assert "revoked_at < :cutoff" in sql
+    assert "expires_at < :cutoff" in sql
+    assert "AND" not in sql  # sin rama que alcance a un reset vivo
+    assert "LIMIT" not in sql
+    assert params == {"cutoff": NOW - timedelta(days=30)}
+
+
+async def test_reset_count_is_logged_without_ids(caplog):
+    engine = _FakeEngine(rowcount=0, reset_rowcount=4)
+
+    with caplog.at_level(logging.INFO, logger="melora.worker.invitation_purge"):
+        deleted = await purge_old_terminal_invitations(engine, now=lambda: NOW)
+
+    assert deleted == 0
+    assert [record.getMessage() for record in caplog.records] == ["credential_reset.purge.deleted count=4"]
 
 
 async def test_returns_rowcount_and_logs_it_without_ids(caplog):

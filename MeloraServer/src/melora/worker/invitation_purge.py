@@ -32,16 +32,28 @@ _DELETE_OLD_TERMINAL_INVITATIONS = text(
     "OR expires_at < :cutoff"
 )
 
+# M24a-4 S5b (B7): en la misma pasada y con la misma retención se purgan los resets de credencial terminales
+# (usados, revocados o caducados). Un reset vivo no cumple ninguna rama. El módulo conserva su nombre.
+_DELETE_OLD_TERMINAL_CREDENTIAL_RESETS = text(
+    "DELETE FROM credential_reset WHERE "
+    "used_at < :cutoff "
+    "OR revoked_at < :cutoff "
+    "OR expires_at < :cutoff"
+)
+
 
 async def purge_old_terminal_invitations(
     engine: AsyncEngine, *, now: Callable[[], datetime] = lambda: datetime.now(UTC)
 ) -> int:
-    """Borra las terminales viejas y devuelve cuántas. Idempotente."""
+    """Borra las terminales viejas (invitaciones y resets) y devuelve cuántas invitaciones. Idempotente."""
     cutoff = now() - INVITATION_RETENTION
     async with engine.begin() as connection:
         result = await connection.execute(_DELETE_OLD_TERMINAL_INVITATIONS, {"cutoff": cutoff})
+        reset_result = await connection.execute(_DELETE_OLD_TERMINAL_CREDENTIAL_RESETS, {"cutoff": cutoff})
     if result.rowcount:
         logger.info("invitation.purge.deleted count=%d", result.rowcount)
+    if reset_result.rowcount:
+        logger.info("credential_reset.purge.deleted count=%d", reset_result.rowcount)
     return result.rowcount
 
 

@@ -227,7 +227,7 @@ def test_owner_sobre_listener_activo() -> None:
         "enable": (False, "users.target_not_disabled"),
         "change_role": (True, None),
         "edit_permissions": (True, None),
-        "reset_password": (False, "users.not_available_yet"),
+        "reset_password": (True, None),
         "delete": (False, "users.not_available_yet"),
         "make_owner": (False, "users.not_available_yet"),
     }
