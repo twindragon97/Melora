@@ -475,7 +475,35 @@ void main() {
       expect(find.text(_publicLink), findsOneWidget);
     });
 
-    testWidgets('escritorio: no hay botón Share', (WidgetTester tester) async {
+    testWidgets('móvil: pulsar Share con la hoja en curso no abre otra', (
+      WidgetTester tester,
+    ) async {
+      int calls = 0;
+      final Completer<void> sheet = Completer<void>();
+      await _pump(
+        tester,
+        MeloraShell.mobile,
+        sharer: (_) {
+          calls++;
+          return sheet.future;
+        },
+      );
+      await _open(tester);
+      await _create(tester);
+      await tester.tap(_key('invite-share'));
+      await tester.pump();
+      await tester.tap(_key('invite-share'));
+      await tester.pump();
+      expect(calls, 1);
+
+      sheet.complete();
+      await tester.pumpAndSettle();
+      await tester.tap(_key('invite-share'));
+      await tester.pumpAndSettle();
+      expect(calls, 2);
+    });
+
+    testWidgets('escritorio: no hay botón Share',(WidgetTester tester) async {
       await _pump(tester, MeloraShell.desktop);
       await _open(tester);
       await _create(tester);

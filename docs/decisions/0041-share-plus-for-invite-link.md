@@ -11,7 +11,8 @@
 
 Se añade **`share_plus`** (Flutter Community Plus). Con Flutter 3.41.7 stable, `flutter pub add share_plus --dry-run`
 resuelve `share_plus 13.3.1` y sólo añade `share_plus_platform_interface 7.2.0`; el resto de transitivas ya estaban.
-Licencia: BSD-3-Clause según el repositorio upstream `[A VERIFICAR al añadirlo: LICENSE del paquete en el pub cache]`.
+Licencia: BSD-3-Clause, verificada en los `LICENSE` del pub cache al añadirlo: `share_plus` («Copyright 2017, the
+Flutter project authors») y `share_plus_platform_interface` («The Chromium Authors»).
 
 - **Qué se comparte:** sólo el texto del enlace, sin asunto ni texto adicional. Es decisión propia y revisable; si más
   adelante se quiere un texto de acompañamiento («Te invito a Melora…»), se cambia aquí.

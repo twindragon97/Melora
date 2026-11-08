@@ -140,6 +140,7 @@ class _InviteUserFlowState extends ConsumerState<InviteUserFlow> {
   CreatedInvitation? _created;
   int _createdDays = _defaultExpiryDays;
   bool _linkCopied = false;
+  bool _isSharing = false;
 
   Future<void> _create() async {
     final String? baseUrl = ref.read(sessionControllerProvider).server?.url;
@@ -214,6 +215,11 @@ class _InviteUserFlowState extends ConsumerState<InviteUserFlow> {
   }
 
   Future<void> _share(String link) async {
+    // En Android una segunda llamada no falla: abre otra hoja apilada.
+    if (_isSharing) {
+      return;
+    }
+    _isSharing = true;
     setState(() => _errorMessage = null);
     try {
       await ref.read(linkSharerProvider)(link);
@@ -222,6 +228,8 @@ class _InviteUserFlowState extends ConsumerState<InviteUserFlow> {
       if (mounted) {
         setState(() => _errorMessage = AppStrings.inviteShareFailed);
       }
+    } finally {
+      _isSharing = false;
     }
   }
 
