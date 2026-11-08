@@ -1209,6 +1209,18 @@ abstract final class AppStrings {
       'Email not changed. The server is busy; try again in a moment.';
   static const String changeEmailFailed =
       'Email not changed. Check your connection and try again.';
+  static const String reauthTitle = "Confirm it's you";
+  static const String reauthHint = 'Enter your password to continue.';
+  static const String reauthPassword = 'Your password';
+  static const String reauthContinue = 'Continue';
+  static const String reauthChecking = 'Checking…';
+  static const String reauthWrongPassword = "That password isn't right.";
+  static const String reauthUnavailable =
+      'The server is busy. Try again in a moment.';
+  static const String reauthFailed =
+      'Could not check your password. Check your connection and try again.';
+  static String reauthRateLimited(int seconds) =>
+      'Too many attempts. Try again in $seconds s.';
   static const String editProfileTitle = 'Edit profile';
   static const String editProfileChangePhoto = 'Change photo';
   static const String editProfileRemovePhoto = 'Remove photo';

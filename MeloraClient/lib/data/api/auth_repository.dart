@@ -18,6 +18,7 @@ import 'change_password_result.dart';
 import 'login_response.dart';
 import 'login_result.dart';
 import 'refresh_request.dart';
+import 'reauth_result.dart';
 import 'register_result.dart';
 import 'refresh_response.dart';
 import 'refresh_result.dart';
@@ -108,6 +109,13 @@ abstract class AuthRepository {
     required String baseUrl,
     required String currentPassword,
     required String? email,
+  });
+
+  /// `POST /api/v1/auth/reauth` (M24a-4, D-339), autenticado. La contraseña
+  /// va tal cual, sin recortar. Nunca lanza.
+  Future<ReauthResult> reauth({
+    required String baseUrl,
+    required String password,
   });
 }
 
@@ -484,6 +492,31 @@ class DioAuthRepository implements AuthRepository {
       };
     } catch (_) {
       return const ChangeEmailFailure();
+    }
+  }
+
+  @override
+  Future<ReauthResult> reauth({
+    required String baseUrl,
+    required String password,
+  }) async {
+    try {
+      await _dio.post<dynamic>(
+        '${_trim(baseUrl)}/api/v1/auth/reauth',
+        data: <String, dynamic>{'password': password},
+      );
+      return const ReauthSuccess();
+    } on DioException catch (exception) {
+      final Response<dynamic>? response = exception.response;
+      final Map<String, dynamic>? body = _asJsonMap(response?.data);
+      return switch (body?['code']) {
+        'auth.invalid_current_password' => const ReauthWrongPassword(),
+        'rate_limited' => ReauthRateLimited(_retryAfter(response!)),
+        'unavailable' => const ReauthUnavailable(),
+        _ => const ReauthFailure(),
+      };
+    } catch (_) {
+      return const ReauthFailure();
     }
   }
 

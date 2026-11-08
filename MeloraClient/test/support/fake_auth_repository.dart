@@ -10,6 +10,7 @@ import 'package:melora_client/data/api/change_email_result.dart';
 import 'package:melora_client/data/api/change_password_result.dart';
 import 'package:melora_client/data/api/login_response.dart';
 import 'package:melora_client/data/api/login_result.dart';
+import 'package:melora_client/data/api/reauth_result.dart';
 import 'package:melora_client/data/api/refresh_result.dart';
 import 'package:melora_client/data/api/register_result.dart';
 import 'package:melora_client/data/api/session_list_response.dart';
@@ -235,6 +236,12 @@ class FakeAuthRepository implements AuthRepository {
     required String currentPassword,
     required String? email,
   }) async => const ChangeEmailSuccess();
+
+  @override
+  Future<ReauthResult> reauth({
+    required String baseUrl,
+    required String password,
+  }) async => const ReauthSuccess();
 }
 
 /// Cuerpo `200` válido por defecto (`docs/specifications/m3-login.md` §3.2),
