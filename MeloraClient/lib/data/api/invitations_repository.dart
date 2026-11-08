@@ -44,7 +44,9 @@ class DioInvitationsRepository implements InvitationsRepository {
         return InvitationPreviewInvalid(parsed.reason);
       }
       return InvitationPreviewValid(
-        serverName: parsed.serverName!,
+        serverName: (parsed.serverName?.isNotEmpty ?? false)
+            ? parsed.serverName!
+            : _hostOf(baseUrl),
         offeredRole: parsed.offeredRole!,
         inviterDisplayName: parsed.inviterDisplayName!,
         code: code,
@@ -67,6 +69,13 @@ class DioInvitationsRepository implements InvitationsRepository {
       return kDefaultLoginRetryAfter;
     }
     return Duration(seconds: seconds);
+  }
+
+  /// Etiqueta de respaldo cuando el servidor omite `server_name` (sin
+  /// `MELORA_SERVER_NAME`). Misma regla que `_hostOf` de login_screen.dart.
+  String _hostOf(String url) {
+    final String host = Uri.tryParse(url)?.host ?? '';
+    return host.isNotEmpty ? host : url;
   }
 
   String _trim(String baseUrl) => baseUrl.endsWith('/')

@@ -47,13 +47,12 @@ class InvitationPreview {
   final String? inviterDisplayName;
   final InvitationInvalidReason? reason;
 
-  /// Un `valid: true` sin los tres datos no es medio formulario: es un
-  /// servidor que no cumple el contrato.
+  /// Un `valid: true` sin rol ni invitador no es medio formulario: es un
+  /// servidor que no cumple el contrato. `server_name` es opcional: el
+  /// servidor lo omite si no tiene `MELORA_SERVER_NAME`.
   bool get isWellFormed =>
       !isValid ||
-      ((serverName?.isNotEmpty ?? false) &&
-          offeredRole != null &&
-          (inviterDisplayName?.isNotEmpty ?? false));
+      (offeredRole != null && (inviterDisplayName?.isNotEmpty ?? false));
 }
 
 sealed class InvitationPreviewResult {
