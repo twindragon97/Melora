@@ -85,7 +85,7 @@ class _Connection:
             self._engine.order.append("lock")
             self._engine.locked.append(params["user_id"])
             return _Result(self._engine.rows.get(params["user_id"]))
-        if statement is module._LIVE_SESSIONS_SQL:
+        if statement is module.LIVE_SESSIONS_SQL:
             self._engine.order.append("sessions")
             return _Result(rows=[{"id": sid} for sid in TARGET_SESSIONS])
         raise AssertionError("sentencia inesperada")

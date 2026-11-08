@@ -52,6 +52,7 @@ from melora.audit.entry import (
 from melora.audit.store import record
 from melora.audit.tombstone import generate_pseudonym
 from melora.data.user_scoped_tables import USER_SCOPED_TABLES
+from melora.identity.account_events_notify import notify_sessions_revoked
 from melora.identity.permissions import Role
 from melora.platform.config import Settings, security_journal_directory
 from melora.platform.keyring import Keyring
@@ -106,6 +107,13 @@ _DELETE_USER_ACCOUNT_SQL = text(
     "SELECT result_pseudonym, result_generation, result_actor_rows, result_target_rows "
     "FROM public.delete_user_account(:user_id, :pseudonym)"
 )
+
+#: Motivo del aviso `session.revoked`. Propio, no `account_disabled`: a un usuario borrado no se le dice
+#: que su cuenta está desactivada. El cliente trata un código desconocido como sesión terminada.
+REVOKE_REASON_ACCOUNT_DELETED = "account_deleted"
+
+#: Las sesiones vivas que hay que avisar antes de borrarlas; la usan la consola y la API.
+LIVE_SESSIONS_SQL = text("SELECT id FROM session WHERE user_id = :user_id AND revoked_at IS NULL")
 
 _SQLSTATE_USER_MISSING = "ME007"
 _SQLSTATE_LAST_OWNER = "ME008"
@@ -247,8 +255,11 @@ async def delete_user(settings: Settings, keyring: Keyring, username: str) -> De
                         _COUNT_OTHER_OWNERS_SQL, {"user_id": user_id}
                     )
                     if not other_owners:
-                        raise UserDeletionError(_LAST_OWNER_MESSAGE)
+                        raise LastOwnerDeletionError(_LAST_OWNER_MESSAGE)
 
+                # Antes de borrar: el borrado se lleva las filas de `session`.
+                live_sessions = await connection.execute(LIVE_SESSIONS_SQL, {"user_id": user_id})
+                session_ids = [session_row["id"] for session_row in live_sessions.mappings()]
                 # Actor `system`: la consola no tiene sesión.
                 deleted = await delete_user_in_transaction(
                     connection,
@@ -256,6 +267,9 @@ async def delete_user(settings: Settings, keyring: Keyring, username: str) -> De
                     display_name=row.display_name,
                     role=role,
                     actor=AuditActor.system(),
+                )
+                await notify_sessions_revoked(
+                    connection, user_id, session_ids, REVOKE_REASON_ACCOUNT_DELETED
                 )
         await _flush_journal_after_commit(engine)
     except SQLAlchemyError as exc:

@@ -40,6 +40,8 @@ from melora.identity.permissions import (
     can_act_on,
 )
 from melora.identity.user_deletion import (
+    LIVE_SESSIONS_SQL,
+    REVOKE_REASON_ACCOUNT_DELETED,
     LastOwnerDeletionError,
     UserDeletionError,
     delete_user_in_transaction,
@@ -49,12 +51,7 @@ from melora.platform.security_journal.writer import KindClass
 
 logger = logging.getLogger(__name__)
 
-#: Motivo del aviso `session.revoked`. Propio, no `account_disabled`: a un usuario borrado no se le dice
-#: que su cuenta está desactivada. El cliente trata un código desconocido como sesión terminada.
-REVOKE_REASON_ACCOUNT_DELETED = "account_deleted"
-
 _LOCK_USER_SQL = text("SELECT id, role, status, display_name FROM app_user WHERE id = :user_id FOR UPDATE")
-_LIVE_SESSIONS_SQL = text("SELECT id FROM session WHERE user_id = :user_id AND revoked_at IS NULL")
 
 
 @dataclass(frozen=True, slots=True)
@@ -161,7 +158,7 @@ class UserDeletionService:
                 if denial is not None:
                     return denial
 
-                live_sessions = await connection.execute(_LIVE_SESSIONS_SQL, {"user_id": target_id})
+                live_sessions = await connection.execute(LIVE_SESSIONS_SQL, {"user_id": target_id})
                 session_ids = [row["id"] for row in live_sessions.mappings()]
                 actor = await load_audit_actor(connection, user_id=actor_id, session_id=session_id)
                 # `LastOwnerDeletionError` sale del `begin()` y deshace la transacción entera (ni `record`

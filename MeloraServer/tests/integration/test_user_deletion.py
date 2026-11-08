@@ -16,6 +16,8 @@ fallaría sin su garantía:
 
 from __future__ import annotations
 
+import asyncio
+import json
 import os
 import uuid
 from typing import Any
@@ -44,7 +46,8 @@ from melora.audit.tombstone import (
 from melora.data.migrate import apply_migrations
 from melora.entrypoints import cli
 from melora.identity.permissions import Role
-from melora.identity.user_deletion import UserDeletionError, delete_user
+from melora.identity.account_events_notify import ACCOUNT_EVENTS_CHANNEL, EVENT_SESSION_REVOKED
+from melora.identity.user_deletion import LastOwnerDeletionError, UserDeletionError, delete_user
 from melora.platform.config import SECRET_KEY_ENV, SECRET_KEY_FILE_ENV, Settings
 from melora.platform.keyring import Keyring
 from tests.support.subject_digest import SQL_SUBJECT_DIGEST_FROM_ID_PARAM
@@ -662,6 +665,42 @@ async def test_a_database_failure_does_not_print_the_user_id_or_the_display_name
     assert await _user_exists(test_db_env, user_id)
 
 
+async def test_console_deletion_notifies_the_live_sessions_it_deletes(
+    test_db_env: Settings,
+) -> None:
+    """L1: sin el aviso, el `GET /events` del borrado vive hasta la revalidación de 30 s."""
+    victim_id, victim_name = await _insert_user(test_db_env)
+    victim_session = await _insert_private_state(test_db_env, victim_id)
+    received: list[dict[str, Any]] = []
+    arrived = asyncio.Event()
+
+    def on_notify(_connection: Any, _pid: int, _channel: str, payload: str) -> None:
+        received.append(json.loads(payload))
+        arrived.set()
+
+    engine = create_async_engine(test_db_env.owner_database_url, poolclass=NullPool)
+    listening = await engine.connect()
+    try:
+        driver_connection = (await listening.get_raw_connection()).driver_connection
+        await driver_connection.add_listener(ACCOUNT_EVENTS_CHANNEL, on_notify)
+        try:
+            await delete_user(test_db_env, _new_keyring(), victim_name)
+            async with asyncio.timeout(5):
+                while not any(event.get("type") == EVENT_SESSION_REVOKED for event in received):
+                    arrived.clear()
+                    await arrived.wait()
+        finally:
+            await driver_connection.remove_listener(ACCOUNT_EVENTS_CHANNEL, on_notify)
+    finally:
+        await listening.close()
+        await engine.dispose()
+
+    (event,) = [event for event in received if event.get("type") == EVENT_SESSION_REVOKED]
+    assert event["session_id"] == str(victim_session)
+    assert event["user_id"] == str(victim_id)
+    assert event["reason_code"] == "account_deleted"
+
+
 async def test_deleting_an_unknown_user_is_refused(test_db_env: Settings) -> None:
     with pytest.raises(UserDeletionError):
         await delete_user(test_db_env, _new_keyring(), "deltest-no-existe")
@@ -678,7 +717,8 @@ async def test_the_last_active_owner_cannot_be_deleted(test_db_env: Settings) ->
         owner_id, owner_username = await _insert_user(test_db_env, role=Role.OWNER)
     rows_before = await _audit_rows(test_db_env)
 
-    with pytest.raises(UserDeletionError) as excinfo:
+    # B-4: el tipo concreto, el mismo que lanza la función SQL (ME008).
+    with pytest.raises(LastOwnerDeletionError) as excinfo:
         await delete_user(test_db_env, _new_keyring(), owner_username)
 
     assert "Owner" in str(excinfo.value)
