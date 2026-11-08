@@ -2030,3 +2030,19 @@ bloquea.
     sale vivo, tanto en el canje como en la revocación. Ambos caminos usan la misma definición. Si se quiere una
     frontera estricta: `clock_timestamp()`.
 19. **Integración de la caducidad.** Comprobar contra Postgres que `expires_at - created_at` es igual al TTL.
+
+**Tras la batería completa, R2 y el emulador**
+
+20. **Prueba unitaria inestable sin identificar.** Unit+arch dio `1 failed, 7140 passed` una vez, justo después de
+    una tanda de integración, y cinco repeticiones seguidas salieron verdes. La salida `-q` no nombró la prueba.
+    Remedio: la próxima vez que aparezca, guardar la salida completa con `-rf`.
+21. **Recargar `/reset` pierde el código.** Es la consecuencia de quitarlo de la URL con `replaceState`, y es lo que
+    se quería. La página sigue mostrando los pasos sin el código. Se podría añadir una línea del estilo «¿No ves el
+    código? Vuelve a abrir el enlace».
+22. **«Sign out everywhere» actúa sin confirmación** (en «Your account»). En el emulador cerró de un toque todas las
+    sesiones del Owner. Pregunta de producto: mirar si Spotify pide confirmación antes de decidir.
+23. **El docstring de `USER_SCOPED_TABLES` cita consumidores que no existen** (la prueba de aislamiento D-03 y la
+    reconciliación de M25), y el de `_delete_private_state` enumera tablas a mano hasta M21. Lo señaló la revisión
+    de R2.
+24. **Borrar a un admin invalida sin auditoría los resets que emitió**, por la cascada de `created_by_user_id`. Es
+    lo conservador. Si se quiere trazar, hay que auditar `cause=issuer_deleted` antes del borrado (auditoría de R2).

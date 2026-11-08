@@ -511,3 +511,54 @@ comprueba lo que se ve.
 **Lección:** los dos defectos estaban en la costura y solo podían salir en el entorno real. Todas las pruebas
 llevaban `server_name` puesto y ninguna montaba la lista junto a la ficha. Es el mismo patrón que «pruebas con formas
 reales».
+
+## M24a-4 · Reset de contraseña por un admin (2026-11-08)
+
+**Piezas** (spec §5.4): S0 (`/auth/reauth` devuelve 403 ante contraseña errónea), S1a (0063), S1b (emitir), S2
+(canjear), S3 (defensas), S4 (página `/reset`), S5a (revocación A3), S5b (purga), C1a (hoja de reauth), C1b (fila y
+enlace), C2 (pantalla de canje), dos pulidos de cliente, I1 (integración, 7) e I2 (concurrencia, 14).
+
+**Revisión y auditoría, todas PASS:** cliente (revisión y auditoría), servidor en dos tramos de revisión, auditoría
+de la parte de admin y auditoría de la superficie pública. Los restos bajos están en mejoras §48e.
+
+**R1** (`af03c8cf`, encontrado por la auditoría de la superficie pública): la caducidad se calculaba con el reloj
+de la app y se comprobaba con el de la base. Ahora la emisión y la revocación usan `now()` de Postgres. Re-revisión
+y re-auditoría PASS.
+
+**R2** (`c70df8f0`, encontrado por la batería de integración completa: 2578 pasadas, 1 fallida, 1 omitida):
+`credential_reset` tiene columna `user_id` y no estaba en `USER_SCOPED_TABLES`. Se añade, con prueba de arquitectura
+vista en rojo. Las 81 pruebas de integración que consumen el registro (borrado de usuario, registro, reset,
+bootstrap, auditoría y avatar) pasan, y unit+arch dan 7141. Revisión PASS y auditoría PASS. Las dos señalan
+informativos ya existentes: el docstring del registro cita consumidores que aún no existen, y al borrar a un admin la
+cascada invalida sin auditar los resets que emitió.
+
+Unit+arch falló **una vez** con 1 prueba sin identificar, y la salida no la nombraba. Cinco repeticiones seguidas
+salieron verdes. Queda anotado como prueba inestable en mejoras §48e.20.
+
+**Rebuild:** imágenes previas guardadas como `:pre-m24a4`, y 0063 aplicada a `melora`. El md5 de los 460 ficheros
+de la imagen coincide con el árbol (quitando `\r` en los dos lados). `healthz` responde 200.
+
+**Emulador §5.5, los cinco cumplidos:**
+1. El Owner emite un reset a un Listener. Sale la hoja «Confirm it's you», porque su autenticación no era reciente
+   (D-339), y después el enlace `…/reset#…` una sola vez, con «It expires in 24 hours». Una segunda emisión seguida
+   ya no pide la contraseña. Antes de activar la cuenta, la ficha mostraba «Reset password» deshabilitado con
+   «This account is disabled».
+2. Página `/reset` a ancho de móvil: se ve el código y la barra termina en `/reset`. Si se recarga, el código ya no
+   está, porque salió de la URL; la página sigue explicando los pasos (mejoras §48e.21).
+3. «Reset password» en el login con el enlace entero y una contraseña nueva → vuelve al login con «Your password was
+   changed…». La otra sesión del Listener (abierta desde la terminal) recibe 401 `auth.session_revoked` al momento.
+   La contraseña nueva entra y la antigua da 401.
+4. El primer código, sustituido por la segunda emisión, y el segundo, ya usado, dan el mismo error genérico: «This
+   reset link isn't valid…».
+5. Un Admin ve «Reset password» deshabilitado en el Owner, con «The owner can't be changed». El servidor responde
+   403 `users.target_is_owner` aunque la reautenticación sea reciente. No había otro Admin para probar el caso de
+   par; ese camino lo cubren las pruebas unitarias y I1.
+
+**Incidente del orquestador:** al buscar «Sign out» pulsé «Sign out everywhere» en «Your account», que actúa sin
+confirmación. Se cerraron las 40 sesiones de joel, incluida la «Windows PC» del owner. No se perdió ningún dato: hay
+que volver a entrar en la app de Windows. Que ese botón actúe sin confirmación queda como pregunta de producto en
+mejoras §48e.22.
+
+**Limpieza:** `m24a3-oyente` vuelve a quedar desactivada (su contraseña cambió: está en el fichero de cuentas del
+scratchpad). `m24a3-admin` se subió a Admin para el escenario 5 y vuelve a Listener desactivado. No queda ningún
+reset vivo: hay 2 filas, una canjeada y otra revocada.
