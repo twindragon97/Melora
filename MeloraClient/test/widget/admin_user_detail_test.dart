@@ -1056,6 +1056,42 @@ void main() {
         expect(find.text('Luis'), findsNothing);
       });
 
+      testWidgets('$shell: atras durante el borrado no cierra la hoja y la ficha '
+          'sale una sola vez', (tester) async {
+        final Completer<ResponseBody> pending = Completer<ResponseBody>();
+        bool deleted = false;
+        final _Harness h = await _pump(tester, shell, (RequestOptions o) {
+          if (o.method == 'DELETE' && o.uri.path == _detailPath) {
+            deleted = true;
+            return pending.future;
+          }
+          if (o.uri.path == listPath) {
+            return _json(<String, Object?>{
+              'users': deleted ? <Object?>[] : <Object?>[luisRow()],
+            });
+          }
+          return _json(deletable());
+        }, home: const AdminScreen(section: 'users'), useRouter: true);
+
+        await tester.tap(find.text('Luis'));
+        await tester.pumpAndSettle();
+        await openConfirm(tester);
+        await tester.tap(confirm);
+        await tester.pump(const Duration(milliseconds: 100));
+
+        await tester.binding.handlePopRoute();
+        await tester.pump();
+        expect(confirm, findsOneWidget);
+        expect(h.adapter.count('DELETE', _detailPath), 1);
+
+        pending.complete(_noContent());
+        await tester.pumpAndSettle();
+
+        expect(confirm, findsNothing);
+        expect(find.byType(AdminUserDetailScreen), findsNothing);
+        expect(find.byType(AdminScreen), findsOneWidget);
+      });
+
       testWidgets('$shell: reauth_required abre la hoja y reintenta', (
         tester,
       ) async {

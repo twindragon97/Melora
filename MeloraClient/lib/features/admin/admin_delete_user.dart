@@ -3,8 +3,8 @@
 /// atrás.
 ///
 /// La vista no habla con el servidor: recibe [DeleteUserConfirmView.onConfirm],
-/// que devuelve el texto del error o `null` si se borró. Quien la abre cierra la
-/// hoja tras el `null`, y por eso la vista se queda en espera en ese caso.
+/// que devuelve el texto del error o `null` si se borró. Tras el `null` la
+/// propia vista se cierra con el navegador de su ruta.
 library;
 
 import 'package:flutter/material.dart';
@@ -127,7 +127,12 @@ class _DeleteUserConfirmViewState extends ConsumerState<DeleteUserConfirmView> {
       _errorMessage = null;
     });
     final String? error = await widget.onConfirm();
-    if (!mounted || error == null) {
+    if (!mounted) {
+      return;
+    }
+    if (error == null) {
+      // Se cierra desde su propio contexto: nunca quita otra ruta.
+      Navigator.of(context).pop();
       return;
     }
     setState(() {
@@ -158,77 +163,80 @@ class _DeleteUserConfirmViewState extends ConsumerState<DeleteUserConfirmView> {
       isBusy: _isDeleting,
       onPressed: _isDeleting ? null : _confirm,
     );
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      mainAxisSize: MainAxisSize.min,
-      children: <Widget>[
-        if (!isDesktop) ...<Widget>[
-          Center(
-            child: Container(
-              width: 42,
-              height: 4,
-              decoration: BoxDecoration(
-                color: AppColors.tint(Colors.white, 0.18),
-                borderRadius: BorderRadius.circular(3),
+    return PopScope(
+      canPop: !_isDeleting,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          if (!isDesktop) ...<Widget>[
+            Center(
+              child: Container(
+                width: 42,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: AppColors.tint(Colors.white, 0.18),
+                  borderRadius: BorderRadius.circular(3),
+                ),
               ),
             ),
-          ),
-          const SizedBox(height: 6),
-        ],
-        Text(
-          AppStrings.deleteUserTitle(name),
-          style: AppTypography.sheetTitle.copyWith(
-            fontSize: isDesktop ? 20 : 19,
-            letterSpacing: isDesktop ? -0.6 : -0.5,
-          ),
-        ),
-        SizedBox(height: isDesktop ? 16 : 12),
-        _SectionLabel(
-          AppStrings.deleteUserWillBeDeleted,
-          color: AppColors.errorLight,
-          bulletColor: AppColors.deleteBullet,
-          items: <String>[
-            AppStrings.deleteUserDeletedLibrary,
-            AppStrings.deleteUserDeletedPlaylists(name),
-            AppStrings.deleteUserDeletedHistory,
+            const SizedBox(height: 6),
           ],
-        ),
-        SizedBox(height: isDesktop ? 16 : 12),
-        const _SectionLabel(
-          AppStrings.deleteUserWillBeKept,
-          color: AppColors.keepGreen,
-          bulletColor: AppColors.keepGreen,
-          items: <String>[
-            AppStrings.deleteUserKeptAudio,
-            AppStrings.deleteUserKeptAudit,
-          ],
-        ),
-        SizedBox(height: isDesktop ? 16 : 12),
-        const Text(
-          AppStrings.deleteUserIrreversible,
-          style: TextStyle(
-            fontSize: 12,
-            height: 1.45,
-            fontWeight: FontWeight.w500,
-            color: AppColors.textMuted,
+          Text(
+            AppStrings.deleteUserTitle(name),
+            style: AppTypography.sheetTitle.copyWith(
+              fontSize: isDesktop ? 20 : 19,
+              letterSpacing: isDesktop ? -0.6 : -0.5,
+            ),
           ),
-        ),
-        if (_errorMessage != null) ...<Widget>[
           SizedBox(height: isDesktop ? 16 : 12),
-          AdminFlowBanner(
-            _errorMessage!,
-            radius: isDesktop ? 12 : 14,
-            key: const ValueKey<String>('delete-user-error'),
+          _SectionLabel(
+            AppStrings.deleteUserWillBeDeleted,
+            color: AppColors.errorLight,
+            bulletColor: AppColors.deleteBullet,
+            items: <String>[
+              AppStrings.deleteUserDeletedLibrary,
+              AppStrings.deleteUserDeletedPlaylists(name),
+              AppStrings.deleteUserDeletedHistory,
+            ],
           ),
+          SizedBox(height: isDesktop ? 16 : 12),
+          const _SectionLabel(
+            AppStrings.deleteUserWillBeKept,
+            color: AppColors.keepGreen,
+            bulletColor: AppColors.keepGreen,
+            items: <String>[
+              AppStrings.deleteUserKeptAudio,
+              AppStrings.deleteUserKeptAudit,
+            ],
+          ),
+          SizedBox(height: isDesktop ? 16 : 12),
+          const Text(
+            AppStrings.deleteUserIrreversible,
+            style: TextStyle(
+              fontSize: 12,
+              height: 1.45,
+              fontWeight: FontWeight.w500,
+              color: AppColors.textMuted,
+            ),
+          ),
+          if (_errorMessage != null) ...<Widget>[
+            SizedBox(height: isDesktop ? 16 : 12),
+            AdminFlowBanner(
+              _errorMessage!,
+              radius: isDesktop ? 12 : 14,
+              key: const ValueKey<String>('delete-user-error'),
+            ),
+          ],
+          SizedBox(height: isDesktop ? 16 : 12),
+          if (isDesktop)
+            Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: <Widget>[cancel, const SizedBox(width: 10), delete],
+            )
+          else ...<Widget>[delete, const SizedBox(height: 12), cancel],
         ],
-        SizedBox(height: isDesktop ? 16 : 12),
-        if (isDesktop)
-          Row(
-            mainAxisAlignment: MainAxisAlignment.end,
-            children: <Widget>[cancel, const SizedBox(width: 10), delete],
-          )
-        else ...<Widget>[delete, const SizedBox(height: 12), cancel],
-      ],
+      ),
     );
   }
 }

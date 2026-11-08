@@ -45,7 +45,9 @@ LinearGradient adminAvatarGradient(String userId) {
   for (final int unit in userId.codeUnits) {
     sum = (sum * 31 + unit) & 0x7fffffff;
   }
-  return AppGradients.cover(adminAvatarGradients[sum % adminAvatarGradients.length]);
+  return AppGradients.cover(
+    adminAvatarGradients[sum % adminAvatarGradients.length],
+  );
 }
 
 const List<String> _months = <String>[
@@ -254,21 +256,39 @@ class _AdminUserDetailPanelState extends ConsumerState<AdminUserDetailPanel> {
   Future<void> _confirmDelete(
     AdminUserSummary user, {
     required bool isDesktop,
-  }) {
-    return showDeleteUserConfirm(
+  }) async {
+    // El contenedor sobrevive al panel: si la ficha se desmonta con la hoja
+    // abierta, el borrado igualmente invalida las listas y avisa.
+    final ProviderContainer container = ProviderScope.containerOf(context);
+    bool wasDeleted = false;
+    await showDeleteUserConfirm(
       context,
       name: user.displayName,
       isDesktop: isDesktop,
-      onConfirm: () => _deleteUser(user),
+      onConfirm: () async {
+        final String? error = await _deleteUser(container, user);
+        wasDeleted = error == null;
+        return error;
+      },
     );
+    // La hoja ya se ha cerrado sola: salir de la ficha no la deja huérfana.
+    if (wasDeleted && mounted) {
+      widget.onDeleted();
+    }
   }
 
-  Future<String?> _deleteUser(AdminUserSummary user) async {
-    final String? baseUrl = ref.read(sessionControllerProvider).server?.url;
+  Future<String?> _deleteUser(
+    ProviderContainer container,
+    AdminUserSummary user,
+  ) async {
+    final String? baseUrl = container
+        .read(sessionControllerProvider)
+        .server
+        ?.url;
     if (baseUrl == null) {
       return AppStrings.deleteUserFailed;
     }
-    final AdminUsersRepository repository = ref.read(
+    final AdminUsersRepository repository = container.read(
       adminUsersRepositoryProvider,
     );
     final DeleteUserResult? result =
@@ -277,25 +297,18 @@ class _AdminUserDetailPanelState extends ConsumerState<AdminUserDetailPanel> {
           () => repository.deleteUser(baseUrl: baseUrl, userId: user.userId),
           needsReauth: (DeleteUserResult r) => r is DeleteUserReauthRequired,
         );
-    if (!mounted) {
-      return null;
-    }
     switch (result) {
       case null:
         return AppStrings.deleteUserReauthCancelled;
       case DeleteUserDone():
-        // La hoja vive en el navegador raíz: se cierra antes de salir de la
-        // ficha para que `onDeleted` no la deje huérfana.
-        Navigator.of(context, rootNavigator: true).pop();
-        ref.invalidate(adminUsersProvider);
-        ref.invalidate(adminInvitationsProvider);
-        ref
+        container.invalidate(adminUsersProvider);
+        container.invalidate(adminInvitationsProvider);
+        container
             .read(toastControllerProvider.notifier)
             .show(AppStrings.deleteUserDoneToast(user.displayName));
-        widget.onDeleted();
         return null;
       case DeleteUserNotFound():
-        ref.invalidate(adminUsersProvider);
+        container.invalidate(adminUsersProvider);
         return AppStrings.deleteUserNotFound;
       case DeleteUserLastOwner():
         return AppStrings.deleteUserLastOwner;
@@ -716,7 +729,9 @@ class _Note extends ConsumerWidget {
         padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 13),
         decoration: BoxDecoration(
           color: AppColors.tint(base, isError ? 0.12 : 0.10),
-          border: Border.all(color: AppColors.tint(base, isError ? 0.35 : 0.30)),
+          border: Border.all(
+            color: AppColors.tint(base, isError ? 0.35 : 0.30),
+          ),
           borderRadius: BorderRadius.circular(isDesktop ? 12 : 14),
         ),
         child: Text(
@@ -759,8 +774,9 @@ class _Card extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final double radius =
-        ref.watch(meloraShellProvider) == MeloraShell.desktop ? 16 : 18;
+    final double radius = ref.watch(meloraShellProvider) == MeloraShell.desktop
+        ? 16
+        : 18;
     return ClipRRect(
       borderRadius: BorderRadius.circular(radius),
       child: DecoratedBox(
