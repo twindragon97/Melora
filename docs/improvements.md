@@ -1963,3 +1963,13 @@ Aplazados con decisión explícita del orquestador; todos bajos o informativos.
 16. **Servidor, cambio de código observable:** desde `385e8168` las cuatro salidas `InvitationInvalid` del canje bajo
     bloqueo gastan cupo de la IP y pueden responder `429` en vez de `400`, igual que un código no canjeable en la
     lectura.
+17. **Cliente, `_hostOf` duplicado** (arreglo E1, `e2e8babc`). La etiqueta de respaldo del servidor está repetida
+    en `invitations_repository.dart` y en `login_screen.dart`, y solo un comentario las mantiene iguales. Remedio:
+    una sola función compartida. La misma regla muestra `::1` sin corchetes y descarta el puerto. Eso es aceptable
+    porque es solo una etiqueta, y además coincide con el chip del login.
+18. **Cliente, `server_name` hecho solo de espacios** (anterior a E1). Pasa `isNotEmpty` y deja el título «Join ».
+    Remedio: `trim()` antes de preferirlo al host. Faltan también pruebas de `server_name: ""`, de `offered_role`
+    ausente o desconocido y una de pantalla con «Join 10.0.2.2».
+19. **Cliente, nombre declarado sin el host** (auditoría de E1, informativo). Si el servidor declara `server_name`,
+    la pantalla muestra solo ese nombre, y un servidor hostil o un intermediario en `http` podría decir
+    «Join <otra instancia>». Remedio: mostrar el host junto al nombre declarado, al menos cuando no coincidan.

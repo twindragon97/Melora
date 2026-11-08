@@ -110,6 +110,10 @@ class _AdminUserDetailPanelState extends ConsumerState<AdminUserDetailPanel> {
   void _refresh() {
     ref.invalidate(adminUserDetailProvider(widget.userId));
     ref.invalidate(adminUsersProvider);
+    // El servidor revoca las invitaciones del emisor que pierde autoridad
+    // (desactivarlo, cambiar rol o permisos). Es `autoDispose`: si nadie la
+    // escucha, invalidar no hace ninguna petición.
+    ref.invalidate(adminInvitationsProvider);
   }
 
   Future<void> _run(

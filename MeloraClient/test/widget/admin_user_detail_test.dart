@@ -457,6 +457,34 @@ void main() {
         );
       });
 
+      testWidgets('un cambio de acceso vuelve a pedir las invitaciones', (
+        tester,
+      ) async {
+        String status = 'active';
+        final _Harness h = await _pump(tester, shell, (RequestOptions o) {
+          if (o.method == 'POST') {
+            status = 'disabled';
+            return _noContent();
+          }
+          if (o.uri.path == '/api/v1/admin/invitations') {
+            return _json(<String, Object?>{'invitations': <Object?>[]});
+          }
+          if (o.uri.path == '/api/v1/admin/users') {
+            return _json(<String, Object?>{'users': <Object?>[]});
+          }
+          return _json(_listenerDetail(status: status));
+        });
+        h.container.listen(adminInvitationsProvider, (_, _) {});
+        await tester.pumpAndSettle();
+        expect(h.adapter.count('GET', '/api/v1/admin/invitations'), 1);
+
+        await tester.tap(find.byType(Switch));
+        await tester.pumpAndSettle();
+
+        expect(h.adapter.count('POST', '$_detailPath/disable'), 1);
+        expect(h.adapter.count('GET', '/api/v1/admin/invitations'), 2);
+      });
+
       testWidgets('un 409 refresca el detalle y deja el error en pantalla', (
         tester,
       ) async {
