@@ -319,6 +319,8 @@ void main() {
       await tester.tap(find.byKey(_confirmKey));
       await tester.pump();
       await tester.pump();
+      // La excepción no se traga: se informó con la biblioteca de la hoja.
+      expect(tester.takeException(), isA<StateError>());
       expect(find.text(AppStrings.deleteUserFailed), findsOneWidget);
       expect(find.text('Delete luis'), findsOneWidget);
       expect(find.text(AppStrings.deleteUserDeleting), findsNothing);

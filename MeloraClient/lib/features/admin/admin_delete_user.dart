@@ -139,8 +139,17 @@ class _DeleteUserConfirmViewState extends ConsumerState<DeleteUserConfirmView> {
     String? error;
     try {
       error = await widget.onConfirm(context);
-    } catch (_) {
-      // Una excepción no puede dejar la hoja bloqueada: acaba como error.
+    } on Object catch (exception, stackTrace) {
+      // Una excepción no puede dejar la hoja bloqueada: acaba como error
+      // visible, pero no se traga: se informa igual que en el resto del cliente.
+      FlutterError.reportError(
+        FlutterErrorDetails(
+          exception: exception,
+          stack: stackTrace,
+          library: 'admin_delete_user',
+          context: ErrorDescription('while confirming the account deletion'),
+        ),
+      );
       error = AppStrings.deleteUserFailed;
     }
     if (!mounted) {

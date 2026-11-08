@@ -1131,8 +1131,8 @@ void main() {
         },
       );
 
-      testWidgets('$shell: ficha desmontada con el borrado en vuelo: avisa, '
-          'invalida la lista y cierra la hoja', (tester) async {
+      testWidgets('$shell: ficha desmontada con el borrado en vuelo (sin '
+          'reauth): avisa y cierra la hoja', (tester) async {
         final Completer<ResponseBody> pending = Completer<ResponseBody>();
         final ValueNotifier<bool> showDetail = ValueNotifier<bool>(true);
         addTearDown(showDetail.dispose);
@@ -1169,6 +1169,83 @@ void main() {
           h.container.read(toastControllerProvider).message,
           AppStrings.deleteUserDoneToast('Luis'),
         );
+      });
+
+      testWidgets('$shell: ficha desmontada antes de la reauth: la hoja se '
+          'cierra, la lista se vuelve a pedir y no se llama a onDeleted', (
+        tester,
+      ) async {
+        int deletes = 0;
+        int onDeletedCalls = 0;
+        final Completer<ResponseBody> firstDelete = Completer<ResponseBody>();
+        final ValueNotifier<bool> showDetail = ValueNotifier<bool>(true);
+        addTearDown(showDetail.dispose);
+        final _Harness h = await _pump(
+          tester,
+          shell,
+          (RequestOptions o) {
+            if (o.method == 'DELETE' && o.uri.path == _detailPath) {
+              deletes++;
+              return deletes == 1 ? firstDelete.future : _noContent();
+            }
+            if (o.uri.path == '/api/v1/auth/reauth') {
+              return _json(<String, Object?>{
+                'reauthenticated_at': '2026-11-08T10:00:00Z',
+                'fresh_for_seconds': 300,
+              });
+            }
+            if (o.uri.path == listPath) {
+              return _json(<String, Object?>{
+                'users': <Object?>[luisRow()],
+              });
+            }
+            return _json(deletable());
+          },
+          useRouter: true,
+          home: ValueListenableBuilder<bool>(
+            valueListenable: showDetail,
+            builder: (_, bool visible, _) => visible
+                ? Scaffold(
+                    body: SingleChildScrollView(
+                      child: AdminUserDetailPanel(
+                        userId: 'u-luis',
+                        onDeleted: () => onDeletedCalls++,
+                      ),
+                    ),
+                  )
+                : const SizedBox.shrink(),
+          ),
+        );
+        // La lista se mantiene viva para que invalidarla provoque la petición.
+        final ProviderSubscription<Object?> listSubscription = h.container
+            .listen(adminUsersProvider, (_, _) {});
+        addTearDown(listSubscription.close);
+        await tester.pump();
+        final int listReads = h.adapter.count('GET', listPath);
+
+        await openConfirm(tester);
+        await tester.tap(confirm);
+        await tester.pump(const Duration(milliseconds: 100));
+
+        // La ficha se va con el primer DELETE en vuelo: la hoja de reauth se
+        // abre después, con el contexto de la hoja de borrar.
+        showDetail.value = false;
+        await tester.pump();
+        expect(find.byType(AdminUserDetailPanel), findsNothing);
+        firstDelete.complete(_problem(403, 'auth.reauth_required'));
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 2));
+        expect(find.text(AppStrings.reauthContinue), findsOneWidget);
+
+        await tester.pump(const Duration(seconds: 1));
+        await tester.enterText(find.byType(TextField), 'hunter2-correct');
+        await tester.tap(find.text(AppStrings.reauthContinue));
+        await tester.pumpAndSettle();
+
+        expect(h.adapter.count('DELETE', _detailPath), 2);
+        expect(confirm, findsNothing);
+        expect(h.adapter.count('GET', listPath), greaterThan(listReads));
+        expect(onDeletedCalls, 0);
       });
 
       testWidgets('$shell: reauth_required abre la hoja y reintenta', (
