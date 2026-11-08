@@ -42,7 +42,7 @@ class InviteLauncherButton extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final bool isDesktop =
         ref.watch(meloraShellProvider) == MeloraShell.desktop;
-    return _FlowButton(
+    return AdminFlowButton(
       key: const ValueKey<String>('invite-open'),
       label: AppStrings.inviteCreateButton,
       isDesktop: isDesktop,
@@ -286,7 +286,7 @@ class _InviteUserFlowState extends ConsumerState<InviteUserFlow> {
     final bool canOfferAdmin =
         ref.watch(sessionControllerProvider.select((s) => s.user?.role)) ==
         Role.owner;
-    final Widget create = _FlowButton(
+    final Widget create = AdminFlowButton(
       key: const ValueKey<String>('invite-create'),
       label: _isCreating
           ? AppStrings.inviteSubmitting
@@ -360,14 +360,14 @@ class _InviteUserFlowState extends ConsumerState<InviteUserFlow> {
         ),
         if (_errorMessage != null) ...<Widget>[
           SizedBox(height: gap),
-          _Banner(_errorMessage!, radius: isDesktop ? 12 : 14),
+          AdminFlowBanner(_errorMessage!, radius: isDesktop ? 12 : 14),
         ],
         SizedBox(height: gap),
         if (isDesktop)
           Row(
             mainAxisAlignment: MainAxisAlignment.end,
             children: <Widget>[
-              _FlowButton(
+              AdminFlowButton(
                 key: const ValueKey<String>('invite-cancel'),
                 label: AppStrings.inviteCancel,
                 // Con la petición en vuelo cerrar perdería el enlace.
@@ -396,7 +396,7 @@ class _InviteUserFlowState extends ConsumerState<InviteUserFlow> {
         : isDesktop
         ? AppStrings.inviteCopyLink
         : AppStrings.inviteCopyShort;
-    final Widget copy = _FlowButton(
+    final Widget copy = AdminFlowButton(
       key: const ValueKey<String>('invite-copy-link'),
       label: copyLabel,
       onPressed: () => _copy(created.link, AppStrings.inviteLinkCopied),
@@ -405,13 +405,13 @@ class _InviteUserFlowState extends ConsumerState<InviteUserFlow> {
     );
     // Marco 02b: dos botones a la misma anchura, «Copy» secundario y «Share»
     // principal. Escritorio no tiene Share.
-    final Widget share = _FlowButton(
+    final Widget share = AdminFlowButton(
       key: const ValueKey<String>('invite-share'),
       label: AppStrings.inviteShare,
       onPressed: () => _share(created.link),
       isDesktop: false,
     );
-    final Widget done = _FlowButton(
+    final Widget done = AdminFlowButton(
       key: const ValueKey<String>('invite-done'),
       label: AppStrings.inviteDone,
       onPressed: widget.onClose,
@@ -428,7 +428,7 @@ class _InviteUserFlowState extends ConsumerState<InviteUserFlow> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: <Widget>[
-        _Banner(AppStrings.inviteShownOnce, radius: radius, isWarning: true),
+        AdminFlowBanner(AppStrings.inviteShownOnce, radius: radius, isWarning: true),
         SizedBox(height: gap),
         Container(
           key: const ValueKey<String>('invite-link'),
@@ -448,7 +448,7 @@ class _InviteUserFlowState extends ConsumerState<InviteUserFlow> {
         ),
         if (isDesktop && _errorMessage != null) ...<Widget>[
           SizedBox(height: gap),
-          _Banner(_errorMessage!, radius: radius),
+          AdminFlowBanner(_errorMessage!, radius: radius),
         ],
         SizedBox(height: gap),
         if (!isDesktop) ...<Widget>[
@@ -463,7 +463,7 @@ class _InviteUserFlowState extends ConsumerState<InviteUserFlow> {
           ),
           if (_errorMessage != null) ...<Widget>[
             SizedBox(height: gap),
-            _Banner(_errorMessage!, radius: radius),
+            AdminFlowBanner(_errorMessage!, radius: radius),
           ],
           SizedBox(height: gap),
         ],
@@ -604,8 +604,8 @@ class _Chip extends StatelessWidget {
 
 /// `.btn` de los marcos: 50 px a lo ancho en móvil, 44 px con su ancho en
 /// escritorio.
-class _FlowButton extends StatelessWidget {
-  const _FlowButton({
+class AdminFlowButton extends StatelessWidget {
+  const AdminFlowButton({
     required this.label,
     required this.onPressed,
     required this.isDesktop,
@@ -655,8 +655,13 @@ class _FlowButton extends StatelessWidget {
 }
 
 /// Aviso que no se va solo: ámbar para «se muestra una vez», rojo para un error.
-class _Banner extends StatelessWidget {
-  const _Banner(this.text, {required this.radius, this.isWarning = false});
+class AdminFlowBanner extends StatelessWidget {
+  const AdminFlowBanner(
+    this.text, {
+    required this.radius,
+    this.isWarning = false,
+    super.key,
+  });
 
   final String text;
   final double radius;

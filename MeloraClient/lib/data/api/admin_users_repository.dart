@@ -192,10 +192,96 @@ class AdminActionFailure extends AdminActionResult {
   const AdminActionFailure();
 }
 
+/// Respuesta `201` de `POST /admin/users/{id}/credential-reset`. [link] y
+/// [code] son el secreto: el servidor solo los da aquí.
+class IssuedCredentialReset {
+  const IssuedCredentialReset({
+    required this.link,
+    required this.code,
+    required this.expiresAt,
+    required this.linkUsesPublicUrl,
+  });
+
+  /// Lanza si falta un campo obligatorio; el repositorio lo traduce a fallo.
+  factory IssuedCredentialReset.fromJson(Map<String, dynamic> json) {
+    return IssuedCredentialReset(
+      link: json['link'] as String,
+      code: json['code'] as String,
+      expiresAt: DateTime.parse(json['expires_at'] as String),
+      linkUsesPublicUrl: json['link_uses_public_url'] as bool,
+    );
+  }
+
+  final String link;
+  final String code;
+  final DateTime expiresAt;
+  final bool linkUsesPublicUrl;
+
+  @override
+  String toString() => 'IssuedCredentialReset()';
+}
+
+sealed class CredentialResetResult {
+  const CredentialResetResult();
+}
+
+class CredentialResetIssued extends CredentialResetResult {
+  const CredentialResetIssued(this.reset);
+  final IssuedCredentialReset reset;
+}
+
+/// `403 auth.reauth_required`: la sesión debe confirmar la contraseña.
+class CredentialResetReauthRequired extends CredentialResetResult {
+  const CredentialResetReauthRequired();
+}
+
+/// Rechazo con motivo: [code] es el `code` del problem+json (`null` si no
+/// vino). `409 users.target_disabled` también llega aquí.
+class CredentialResetDenied extends CredentialResetResult {
+  const CredentialResetDenied({required this.status, this.code});
+  final int status;
+  final String? code;
+}
+
+/// Sin respuesta, `503` o cuerpo ilegible.
+class CredentialResetFailure extends CredentialResetResult {
+  const CredentialResetFailure();
+}
+
 class AdminUsersRepository {
   const AdminUsersRepository(this._dio);
 
   final Dio _dio;
+
+  /// [clientBaseUrl] es la dirección del servidor tal como la guardó la app.
+  Future<CredentialResetResult> issueCredentialReset({
+    required String baseUrl,
+    required String userId,
+    required String clientBaseUrl,
+  }) async {
+    try {
+      final Response<dynamic> response = await _dio.post<dynamic>(
+        '${_trim(baseUrl)}/api/v1/admin/users/'
+        '${Uri.encodeComponent(userId)}/credential-reset',
+        data: <String, Object>{'client_base_url': _trim(clientBaseUrl)},
+      );
+      return CredentialResetIssued(
+        IssuedCredentialReset.fromJson(response.data as Map<String, dynamic>),
+      );
+    } on DioException catch (exception) {
+      final int? status = exception.response?.statusCode;
+      final String? code = _codeOf(exception.response?.data);
+      if (status == 403 && code == 'auth.reauth_required') {
+        return const CredentialResetReauthRequired();
+      }
+      if (status == null || status >= 500) {
+        return const CredentialResetFailure();
+      }
+      return CredentialResetDenied(status: status, code: code);
+    } catch (_) {
+      return const CredentialResetFailure();
+    }
+  }
 
   Future<AdminUserDetailResult> fetchUser({
     required String baseUrl,

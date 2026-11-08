@@ -24,6 +24,8 @@ import '../../state/toast_controller.dart';
 import '../../ui/settings_group.dart';
 import '../../ui/strings/app_strings.dart';
 import '../profile/sub_page.dart';
+import '../reauth/reauth_sheet.dart';
+import 'admin_reset_link.dart';
 
 /// Degradados de los avatares de usuario (`g1`, `g2`… del prototipo).
 const List<String> adminAvatarGradients = <String>[
@@ -158,6 +160,70 @@ class _AdminUserDetailPanelState extends ConsumerState<AdminUserDetailPanel> {
               : AppStrings.adminUserReason(code);
         });
       case AdminActionFailure():
+        setState(() {
+          _busyKey = null;
+          _errorMessage = AppStrings.adminUserActionFailed;
+        });
+    }
+  }
+
+  /// «Reset password»: emite el enlace (pidiendo la contraseña si el servidor
+  /// lo exige) y lo enseña una sola vez.
+  Future<void> _issueReset(
+    AdminUserSummary user, {
+    required bool isDesktop,
+  }) async {
+    final String? baseUrl = ref.read(sessionControllerProvider).server?.url;
+    if (baseUrl == null) {
+      return;
+    }
+    setState(() {
+      _busyKey = 'reset';
+      _errorMessage = null;
+    });
+    final AdminUsersRepository repository = ref.read(
+      adminUsersRepositoryProvider,
+    );
+    final CredentialResetResult? result =
+        await runWithRecentReauth<CredentialResetResult>(
+          context,
+          () => repository.issueCredentialReset(
+            baseUrl: baseUrl,
+            userId: user.userId,
+            clientBaseUrl: baseUrl,
+          ),
+          needsReauth: (CredentialResetResult r) =>
+              r is CredentialResetReauthRequired,
+        );
+    if (!mounted) {
+      return;
+    }
+    switch (result) {
+      case null:
+        // Canceló la hoja de contraseña: no pasa nada.
+        setState(() => _busyKey = null);
+      case CredentialResetIssued(:final IssuedCredentialReset reset):
+        // El servidor ya anotó la emisión; lo que dependa se refresca aunque
+        // el enlace se cierre enseguida.
+        _refresh();
+        setState(() => _busyKey = null);
+        await showResetLinkResult(
+          context,
+          name: user.displayName,
+          reset: reset,
+          isDesktop: isDesktop,
+        );
+      case CredentialResetDenied(:final int status, :final String? code):
+        final bool stateChanged = status == 409 || status == 404;
+        if (stateChanged) {
+          _refresh();
+        }
+        setState(() {
+          _busyKey = null;
+          _errorMessage = AppStrings.adminUserReason(code);
+        });
+      case CredentialResetReauthRequired():
+      case CredentialResetFailure():
         setState(() {
           _busyKey = null;
           _errorMessage = AppStrings.adminUserActionFailed;
@@ -474,7 +540,12 @@ class _AdminUserDetailPanelState extends ConsumerState<AdminUserDetailPanel> {
               subtitle: AppStrings.adminUserResetPasswordSub,
               reason: resetPassword.allowed ? null : resetPassword.reason,
               isDisabled: !resetPassword.allowed,
-              onTap: resetPassword.allowed && !isBusy ? _notYet : null,
+              trailing: _busyKey == 'reset'
+                  ? _Busy(reduceMotion: _reduceMotion)
+                  : null,
+              onTap: resetPassword.allowed && !isBusy
+                  ? () => _issueReset(user, isDesktop: isDesktop)
+                  : null,
             ),
             _Row(
               title: AppStrings.adminUserMakeOwner,

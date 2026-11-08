@@ -9,6 +9,7 @@ import 'dart:typed_data';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:melora_client/app/layout_resolver.dart';
@@ -23,6 +24,7 @@ import 'package:melora_client/domain/user.dart';
 import 'package:melora_client/features/admin/admin_screen.dart';
 import 'package:melora_client/features/admin/admin_user_detail.dart';
 import 'package:melora_client/state/admin_users.dart';
+import 'package:melora_client/state/link_sharer.dart';
 import 'package:melora_client/state/playback_controller.dart';
 import 'package:melora_client/state/session_controller.dart';
 import 'package:melora_client/state/toast_controller.dart';
@@ -205,6 +207,7 @@ Future<_Harness> _pump(
   _Handler handler, {
   Widget home = const AdminUserDetailScreen(userId: 'u-luis'),
   bool useRouter = false,
+  List<Override> overrides = const <Override>[],
 }) async {
   tester.view.physicalSize = shell == MeloraShell.mobile
       ? const Size(412, 2000)
@@ -219,6 +222,7 @@ Future<_Harness> _pump(
       toastSchedulerProvider.overrideWithValue((_, _) {}),
       sessionControllerProvider.overrideWith(_Session.new),
       sessionDioProvider.overrideWithValue(Dio()..httpClientAdapter = adapter),
+      ...overrides,
     ],
   );
   addTearDown(container.dispose);
@@ -730,5 +734,220 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(AdminUserDetailScreen), findsOneWidget);
     expect(find.text(AppStrings.adminUserAccountActive), findsOneWidget);
+  });
+
+  group('Reset password (M24a-4 C1b)', () {
+    // Forma exacta que emite el servidor.
+    const String link = 'http://melora.test/reset#R3TV-8KQM-2HXD-6WNP-4CJB';
+    Map<String, Object?> issued({bool publicUrl = true}) => <String, Object?>{
+      'link': link,
+      'code': 'R3TV-8KQM-2HXD-6WNP-4CJB',
+      'expires_at': DateTime.now()
+          .toUtc()
+          .add(const Duration(hours: 24, minutes: 1))
+          .toIso8601String(),
+      'link_uses_public_url': publicUrl,
+    };
+    Map<String, Object?> resettable() => <String, Object?>{
+      ..._listenerDetail(),
+      'actions': <String, Object?>{
+        ...(_listenerDetail()['actions']! as Map<String, Object?>),
+        'reset_password': _allowed(),
+      },
+    };
+    const String resetPath = '$_detailPath/credential-reset';
+
+    test('el 201 se lee con link, code, expires_at y link_uses_public_url', () async {
+      final AdminUsersRepository repository = AdminUsersRepository(
+        Dio()..httpClientAdapter = _Adapter((_) => _json(issued(), 201)),
+      );
+      final CredentialResetResult result = await repository
+          .issueCredentialReset(
+            baseUrl: 'http://melora.test/',
+            userId: 'u-luis',
+            clientBaseUrl: 'http://melora.test/',
+          );
+      final IssuedCredentialReset reset =
+          (result as CredentialResetIssued).reset;
+      expect(reset.link, link);
+      expect(reset.code, 'R3TV-8KQM-2HXD-6WNP-4CJB');
+      expect(reset.linkUsesPublicUrl, isTrue);
+      expect(reset.expiresAt.isAfter(DateTime.now()), isTrue);
+    });
+
+    test('envía client_base_url y distingue reauth, denegado y fallo', () async {
+      Future<CredentialResetResult> call(_Adapter a) =>
+          AdminUsersRepository(Dio()..httpClientAdapter = a)
+              .issueCredentialReset(
+                baseUrl: 'http://melora.test/',
+                userId: 'u-luis',
+                clientBaseUrl: 'http://melora.test/',
+              );
+      final _Adapter first = _Adapter((_) => _problem(403, 'auth.reauth_required'));
+      expect(await call(first), isA<CredentialResetReauthRequired>());
+      expect(first.calls.single.method, 'POST');
+      expect(first.calls.single.path, resetPath);
+      expect(first.calls.single.data, <String, Object>{
+        'client_base_url': 'http://melora.test',
+      });
+      final CredentialResetResult denied = await call(
+        _Adapter((_) => _problem(409, 'users.target_disabled')),
+      );
+      expect((denied as CredentialResetDenied).status, 409);
+      expect(denied.code, 'users.target_disabled');
+      expect(
+        await call(_Adapter((_) => _problem(503, 'unavailable'))),
+        isA<CredentialResetFailure>(),
+      );
+    });
+
+    for (final MeloraShell shell in MeloraShell.values) {
+      final bool isMobile = shell == MeloraShell.mobile;
+
+      testWidgets('$shell: éxito enseña el enlace; Share solo en móvil', (
+        tester,
+      ) async {
+        final List<String> shared = <String>[];
+        final _Harness h = await _pump(tester, shell, (RequestOptions o) {
+          if (o.uri.path == resetPath) {
+            return _json(issued(publicUrl: false), 201);
+          }
+          return _json(resettable());
+        }, overrides: <Override>[
+          linkSharerProvider.overrideWithValue((String l) async => shared.add(l)),
+        ]);
+
+        await tester.tap(find.text(AppStrings.adminUserResetPassword));
+        await tester.pumpAndSettle();
+
+        expect(find.text(link), findsOneWidget);
+        expect(find.text(AppStrings.resetLinkNote('Luis')), findsOneWidget);
+        expect(
+          find.textContaining('Single use. It expires in 24 hours. Send it to Luis'),
+          findsOneWidget,
+        );
+        expect(
+          find.text(AppStrings.inviteLocalAddressHint('melora.test')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey<String>('reset-copy-link')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey<String>('reset-share')),
+          isMobile ? findsOneWidget : findsNothing,
+        );
+        if (isMobile) {
+          await tester.tap(find.byKey(const ValueKey<String>('reset-share')));
+          await tester.pumpAndSettle();
+          expect(shared, <String>[link]);
+        }
+        expect(h.adapter.count('POST', resetPath), 1);
+
+        await tester.tap(find.byKey(const ValueKey<String>('reset-done')));
+        await tester.pumpAndSettle();
+        expect(find.text(link), findsNothing);
+        // La ficha se refrescó tras emitir (E2).
+        expect(h.adapter.count('GET', _detailPath), greaterThan(1));
+      });
+
+      testWidgets('$shell: auth.reauth_required abre la hoja y reintenta', (
+        tester,
+      ) async {
+        int posts = 0;
+        final _Harness h = await _pump(tester, shell, (RequestOptions o) {
+          if (o.uri.path == resetPath) {
+            posts++;
+            return posts == 1
+                ? _problem(403, 'auth.reauth_required')
+                : _json(issued(), 201);
+          }
+          if (o.uri.path == '/api/v1/auth/reauth') {
+            return _json(<String, Object?>{
+              'reauthenticated_at': '2026-11-08T10:00:00Z',
+              'fresh_for_seconds': 300,
+            });
+          }
+          return _json(resettable());
+        });
+
+        await tester.tap(find.text(AppStrings.adminUserResetPassword));
+        // El control gira mientras la hoja está abierta: no hay «settle».
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 2));
+        expect(find.text(AppStrings.reauthContinue), findsOneWidget);
+        expect(find.text(link), findsNothing);
+
+        // La hoja se ancla abajo: con 2000 px de alto queda fuera de alcance.
+        tester.view.physicalSize = Size(isMobile ? 412 : 1400, 900);
+        await tester.pump(const Duration(seconds: 1));
+        await tester.enterText(find.byType(TextField), 'hunter2-correct');
+        await tester.tap(find.text(AppStrings.reauthContinue));
+        await tester.pumpAndSettle();
+
+        expect(h.adapter.count('POST', resetPath), 2);
+        expect(find.text(link), findsOneWidget);
+      });
+
+      testWidgets('$shell: cancelar la hoja de reauth no muestra nada', (
+        tester,
+      ) async {
+        final _Harness h = await _pump(tester, shell, (RequestOptions o) {
+          if (o.uri.path == resetPath) {
+            return _problem(403, 'auth.reauth_required');
+          }
+          return _json(resettable());
+        });
+        await tester.tap(find.text(AppStrings.adminUserResetPassword));
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 2));
+        expect(find.text(AppStrings.reauthContinue), findsOneWidget);
+        await tester.tapAt(const Offset(5, 5));
+        await tester.pumpAndSettle();
+        expect(h.adapter.count('POST', resetPath), 1);
+        expect(find.text(link), findsNothing);
+      });
+
+      for (final (int, String) denial in <(int, String)>[
+        (403, 'auth.permission_denied'),
+        (403, 'users.target_is_self'),
+        (403, 'users.target_is_owner'),
+        (403, 'users.target_is_peer_admin'),
+        (409, 'users.target_disabled'),
+      ]) {
+        testWidgets('$shell: ${denial.$1} ${denial.$2} deja mensaje persistente', (
+          tester,
+        ) async {
+          await _pump(tester, shell, (RequestOptions o) {
+            if (o.uri.path == resetPath) {
+              return _problem(denial.$1, denial.$2);
+            }
+            return _json(resettable());
+          });
+          await tester.tap(find.text(AppStrings.adminUserResetPassword));
+          await tester.pumpAndSettle();
+          expect(find.text(AppStrings.adminUserReason(denial.$2)), findsWidgets);
+          expect(find.text(link), findsNothing);
+        });
+      }
+
+      testWidgets('$shell: Admin viendo a otro Admin, fila deshabilitada', (
+        tester,
+      ) async {
+        final _Harness h = await _pump(
+          tester,
+          shell,
+          (RequestOptions o) => _json(_peerAdminDetail()),
+        );
+        expect(
+          find.text('Only the owner can change another admin'),
+          findsWidgets,
+        );
+        await tester.tap(find.text(AppStrings.adminUserResetPassword));
+        await tester.pumpAndSettle();
+        expect(h.adapter.count('POST', resetPath), 0);
+      });
+    }
   });
 }

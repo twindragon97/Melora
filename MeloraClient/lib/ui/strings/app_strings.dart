@@ -1863,6 +1863,19 @@ abstract final class AppStrings {
   static const String adminUserPermissions = 'Permissions';
   static const String adminUserResetPassword = 'Reset password';
   static const String adminUserResetPasswordSub = 'Creates a one-time link';
+  // Texto de los marcos 06 / D06 con «they'll» en lugar de «he'll»: el nombre
+  // visible no dice el género.
+  static String resetLinkNote(String name) =>
+      "When $name uses this link, they'll be signed out of every device. "
+      'This link is shown only once.';
+  static String resetLinkLead(String name, Duration validFor) {
+    final int hours = (validFor.inMinutes / 60).round();
+    final String span = hours <= 48
+        ? (hours <= 1 ? '1 hour' : '$hours hours')
+        : '${(hours / 24).round()} days';
+    return 'Single use. It expires in $span. Send it to $name over a channel '
+        'you trust.';
+  }
   static const String adminUserMakeOwner = 'Make owner';
   static String adminUserMakeOwnerSub(String name) =>
       'Transfers ownership to $name';
