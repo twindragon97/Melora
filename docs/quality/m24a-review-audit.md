@@ -592,3 +592,38 @@ calificar (A1); C1 (arquitectura); C4; `delta = 0` (savepoints); sin `pg_xact_st
 
 **Medido por el orquestador:** unitaria y arquitectura 7157; el fichero de la función 23 y `test_user_deletion` en
 verde. Restos en mejoras §48f.
+
+### S2-C1 (servidor y cliente)
+
+| Commit | Pieza | Revisión | Auditoría |
+|---|---|---|---|
+| `b1ba5424` | S2a: 0065, GRANT `DELETE` en seis tablas (medido con `has_table_privilege`) | PASS | PASS, L2 Baja (anotada) |
+| `4d4308be` | S2b: `user_deletion.py` sobre la función; núcleo común | PASS | PASS |
+| `8f319c56` | S3a: `UserDeletionService`, código `account_deleted` | PASS, B-1, B-2 | PASS |
+| `08ede2b6` | S3b: `DELETE /admin/users/{id}`; `delete` en la ficha | PASS | PASS |
+| `fe143ae8` | S4: ataques reales en `attack_audit_triggers.py` | PASS | PASS |
+| `7311ac8c` | R1a: B-1 (`DeletionRefused` → 500 sin `Retry-After`) y B-2 | PASS | PASS |
+| `a64f2407` | R1b: L1 (la consola avisa a las sesiones) y B-4 | PASS | PASS |
+| `dfcddf62` | I1: el servicio en base con `melora_app` (7) | — | — |
+| `ad9f40d9` | I2: HTTP extremo a extremo y deriva de GRANT/FK (4) | — | — |
+| `eb5df2cb` | C1a: `deleteUser` y la confirmación 07 / D07 | ver C1b | PASS |
+| `69619a62` | C1b: cableado en la ficha con la reauth | **FAIL, M1 Media** | PASS |
+| `425dae9f` | R1c: M1 (el atrás cerraba otra ruta) y B1 | PASS, 2 Minor | PASS |
+| `13413650` | R1d: B2, fidelidad con el CSS | (en la de R1c) | PASS |
+| `6d572b23` | R1e: la hoja bloqueada tras desmontar (regresión de R1c) | PASS, 2 Minor | PASS |
+| `2fdbf4ce` | R1f: el error se informa; prueba del camino con reauth | PASS | PASS |
+
+**Lo que encontraron:**
+- **M1 (revisión de cliente):** en Android, el atrás cerraba la hoja con el `DELETE` en vuelo, y el `pop` a ciegas
+  del navegador raíz quitaba otra ruta al llegar el 204.
+- **El arreglo de M1 introdujo otra (R1e):** con la ficha desmontada, leer el `context` del `State` lanzaba, y con el
+  `PopScope` la hoja ya no se podía cerrar. Lo vio la re-revisión.
+- **B-1:** un rechazo de integridad salía como base caída y el cliente reintentaba para siempre.
+- **L1:** la consola no avisaba a los streams del borrado.
+- **Una prueba nueva era vacua respecto a su arreglo** (re-revisión de R1e): contestaba 204 y nunca entraba en la
+  reauth. R1f la rehízo, y la primera mutación del agente siguió verde hasta rehacerla bien.
+- **El script de ataques estaba roto** antes de S4: su `TRUNCATE` chocaba con `security_journal_entry`.
+
+**Medido por el orquestador:** unitaria y arquitectura 7205; integración de borrado 21 + 7 + 4 en verde; ataques
+con todas las promesas cumplidas; cliente 4285 y `analyze` limpio. **Pendiente:** la batería de integración completa
+sobre `ad9f40d9`. Quedó a medias el 2026-11-08 porque el owner cerró la jornada; se paró a mano.
