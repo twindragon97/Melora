@@ -1238,7 +1238,8 @@ abstract final class AppStrings {
   static const String reauthPassword = 'Your password';
   static const String reauthContinue = 'Continue';
   static const String reauthChecking = 'Checking…';
-  static const String reauthWrongPassword = "That password isn't right.";
+  static const String reauthEmptyPassword = 'Enter your password.';
+  static const String reauthWrongPassword ="That password isn't right.";
   static const String reauthUnavailable =
       'The server is busy. Try again in a moment.';
   static const String reauthFailed =

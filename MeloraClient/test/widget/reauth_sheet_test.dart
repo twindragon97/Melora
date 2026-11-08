@@ -95,8 +95,9 @@ class _Harness {
 Future<_Harness> _pump(
   WidgetTester tester,
   MeloraShell shell,
-  _Adapter adapter,
-) async {
+  _Adapter adapter, {
+  bool alwaysReauthRequired = false,
+}) async {
   tester.view.physicalSize = shell == MeloraShell.mobile
       ? const Size(412, 900)
       : const Size(1400, 900);
@@ -129,7 +130,7 @@ Future<_Harness> _pump(
                     harness.calls++;
                     // La primera vez el servidor pide reautenticar; tras la
                     // hoja, la acción sale.
-                    return harness.calls == 1
+                    return alwaysReauthRequired || harness.calls == 1
                         ? _Outcome.reauthRequired
                         : _Outcome.done;
                   },
@@ -236,6 +237,61 @@ void main() {
         expect(find.text(AppStrings.reauthRateLimited(42)), findsOneWidget);
         expect(find.text(AppStrings.reauthTitle), findsOneWidget);
         expect(harness.calls, 1);
+      });
+
+      testWidgets('Enter en el campo envía la contraseña', (
+        WidgetTester tester,
+      ) async {
+        final _Adapter adapter = _Adapter(200, _ok);
+        final _Harness harness = await _pump(tester, shell, adapter);
+
+        await tester.enterText(find.byType(TextField), 'secret');
+        await tester.testTextInput.receiveAction(TextInputAction.done);
+        await tester.pumpAndSettle();
+
+        expect(adapter.requests, hasLength(1));
+        expect(harness.calls, 2);
+        expect(harness.result, _Outcome.done);
+      });
+
+      testWidgets('Continue con el campo vacío: error bajo el campo y sin '
+          'petición', (WidgetTester tester) async {
+        final _Adapter adapter = _Adapter(200, _ok);
+        final _Harness harness = await _pump(tester, shell, adapter);
+
+        await tester.tap(find.text(AppStrings.reauthContinue));
+        await tester.pumpAndSettle();
+
+        expect(find.text(AppStrings.reauthEmptyPassword), findsOneWidget);
+        expect(adapter.requests, isEmpty);
+        expect(harness.calls, 1);
+        expect(find.text(AppStrings.reauthTitle), findsOneWidget);
+
+        // Escribir limpia el error.
+        await tester.enterText(find.byType(TextField), 'a');
+        await tester.pump();
+        expect(find.text(AppStrings.reauthEmptyPassword), findsNothing);
+      });
+
+      testWidgets('si tras reautenticar la acción vuelve a pedir reauth, no '
+          'hay bucle: 2 llamadas, 1 hoja, devuelve el segundo resultado', (
+        WidgetTester tester,
+      ) async {
+        final _Adapter adapter = _Adapter(200, _ok);
+        final _Harness harness = await _pump(
+          tester,
+          shell,
+          adapter,
+          alwaysReauthRequired: true,
+        );
+
+        await _continue(tester, 'pass');
+
+        expect(harness.calls, 2);
+        expect(adapter.requests, hasLength(1));
+        expect(harness.finished, isTrue);
+        expect(harness.result, _Outcome.reauthRequired);
+        expect(find.text(AppStrings.reauthTitle), findsNothing);
       });
 
       testWidgets('503: mensaje persistente y se puede volver a intentar', (

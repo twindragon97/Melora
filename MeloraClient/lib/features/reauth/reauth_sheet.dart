@@ -86,7 +86,16 @@ class _ReauthFormState extends ConsumerState<ReauthForm> {
   }
 
   Future<void> _submit() async {
-    if (_checking || _password.text.isEmpty) {
+    if (_checking) {
+      return;
+    }
+    if (_password.text.isEmpty) {
+      setState(() => _passwordError = AppStrings.reauthEmptyPassword);
+      SemanticsService.sendAnnouncement(
+        View.of(context),
+        AppStrings.reauthEmptyPassword,
+        Directionality.of(context),
+      );
       return;
     }
     setState(() {
@@ -154,6 +163,8 @@ class _ReauthFormState extends ConsumerState<ReauthForm> {
             controller: _password,
             obscureText: true,
             autofocus: true,
+            textInputAction: TextInputAction.done,
+            onSubmitted: (_) => _submit(),
             errorText: _passwordError,
             onChanged: (_) => setState(() => _passwordError = null),
           ),

@@ -18,6 +18,8 @@ class MeloraTextField extends StatelessWidget {
     this.keyboardType,
     this.autofocus = false,
     this.onChanged,
+    this.onSubmitted,
+    this.textInputAction,
     super.key,
   });
 
@@ -37,6 +39,11 @@ class MeloraTextField extends StatelessWidget {
   /// Se notifica en cada pulsación. Lo usan las pantallas que reaccionan al
   /// texto mientras se escribe, como la búsqueda.
   final ValueChanged<String>? onChanged;
+
+  /// Se notifica al confirmar el campo (Enter en escritorio, la acción del
+  /// teclado en móvil). `null` mantiene el comportamiento por defecto.
+  final ValueChanged<String>? onSubmitted;
+  final TextInputAction? textInputAction;
 
   static final OutlineInputBorder _border = OutlineInputBorder(
     borderRadius: BorderRadius.circular(AppSpacing.radiusRowMobile),
@@ -61,6 +68,8 @@ class MeloraTextField extends StatelessWidget {
       keyboardType: keyboardType,
       autofocus: autofocus,
       onChanged: onChanged,
+      onSubmitted: onSubmitted,
+      textInputAction: textInputAction,
       style: AppTypography.body,
       cursorColor: AppColors.blue,
       decoration: InputDecoration(
