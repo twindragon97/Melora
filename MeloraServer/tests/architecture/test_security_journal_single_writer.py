@@ -11,11 +11,21 @@ WRITER_PACKAGE = SRC_ROOT / "platform" / "security_journal"
 MIGRATIONS = SRC_ROOT / "migrations"
 FORBIDDEN_NAMES = ("security_journal_entry", "security_journal_state", "journal.jsonl")
 
+#: Las unicas migraciones que pueden nombrar el espejo, cada una por su motivo. Una migracion nueva que lo nombre
+#: tiene que anadirse aqui a proposito.
+ALLOWED_MIGRATIONS = {
+    "0056_security_journal.py": "crea las tablas del espejo",
+    "0057_security_journal_grants.py": "endurece los permisos y el disparador del contador",
+    "0064_delete_user_account.py": "segundo escritor: delete_user_account inserta el espejo user_deleted (M24a-5)",
+}
+
 
 def test_ningun_otro_modulo_nombra_el_espejo_ni_el_fichero() -> None:
     offenders = []
     for path in iter_python_files(SRC_ROOT):
-        if is_under(path, WRITER_PACKAGE) or is_under(path, MIGRATIONS):
+        if is_under(path, WRITER_PACKAGE):
+            continue
+        if is_under(path, MIGRATIONS) and path.name in ALLOWED_MIGRATIONS:
             continue
         text = path.read_text(encoding="utf-8")
         offenders.extend(f"{path.relative_to(SRC_ROOT)}: {name}" for name in FORBIDDEN_NAMES if name in text)
