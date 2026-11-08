@@ -2047,7 +2047,7 @@ bloquea.
 24. **Borrar a un admin invalida sin auditoría los resets que emitió**, por la cascada de `created_by_user_id`. Es
     lo conservador. Si se quiere trazar, hay que auditar `cause=issuer_deleted` antes del borrado (auditoría de R2).
 
-### 48f. Restos de M24a-5 S1 (función `delete_user_account`, 2026-11-08)
+### 48f. Restos de M24a-5 (borrar usuario, 2026-11-08)
 
 1. **Prueba con xids de 32 y 64 bits mezclados.** `test_a2_entry_from_newer_committed_transaction_is_rejected`
    compara `xmin` (32 bits) con `pg_current_xact_id()` (64). Con época > 0 en la base de pruebas fallaría en falso,
@@ -2064,3 +2064,29 @@ bloquea.
    aceptado en la propia migración.
 6. **Un rol de consola igual al de la app** (`db_owner.user == db_app.user`) extendería la excepción N1 a la API.
    `load_settings` no lo impide; es de despliegue (revisión de S1a).
+7. **La consola borra con el diario caído** (revisión S2-S4, B-3). La spec sólo exige B1 a la API. Si el diario está
+   caído, la fila espejo `user_deleted` queda pendiente hasta el vaciado periódico de `api` o hasta el arranque, y el
+   checkpoint se atrasa (N2 lo recupera). Decisión: aceptado como operación de operador. Si se quiere igualar a la API,
+   basta con el mismo `preflight` antes de abrir la transacción.
+8. **0065 amplía lo que un `melora_app` comprometido puede destruir** (auditoría S2-S4, L2). Lo que pesa de verdad es
+   el `DELETE` sobre `listen` y `playlist` de **todos** los usuarios: son datos creados por ellos y no se regeneran.
+   Afecta sólo a integridad y disponibilidad, no expone datos, y cabe en C2 de ADR-0039. Para cerrarlo habría que mover
+   el borrado del estado privado dentro de `delete_user_account` (`SECURITY DEFINER`) y retirar esos GRANT.
+9. **Un borrado rechazado no deja rastro** (re-auditoría R1a/R1b, I1). `LastOwner`, `DeletionRefused` y
+   `ActionDenied` deshacen la transacción entera, incluida la entrada `users.delete`. Ya era así en `UserStatusService`.
+   Para tener rastro de los intentos rechazados haría falta una entrada `failed` en una transacción aparte.
+10. **`LastOwner` no se alcanza por la API** (auditoría S2-S4). `can_act_on` rechaza toda acción `DELETE` sobre un
+    Owner, así que el `409 users.last_owner` sólo existe por carrera o por la consola. No hay que contar con él como red
+    de seguridad de la ruta.
+11. **`id` igual a `.` o `..` en el cliente** (auditoría C1, I-1). `Uri.encodeComponent` no codifica esos segmentos y
+    Dart los resuelve: `DELETE /api/v1/admin/users/..` acabaría en `/api/v1/admin/users`, con un 405 o un 404 y no
+    sobre otro recurso. Pasa igual en todo el repositorio. Remedio: rechazar en el cliente un id que no sea UUID.
+12. **La foto del usuario borrado queda en memoria** (auditoría C1, I-2). `otherUserAvatarBytesProvider` no es
+    `autoDispose` y no se invalida al borrar. Sólo puede verla el mismo admin, y ninguna pantalla la pide ya.
+13. **El toast de borrado puede salir tras cerrar sesión** (re-auditoría R1c, INFO). Si se cierra sesión con el
+    `DELETE` en vuelo, al volver el 204 se ve «X was deleted» en la pantalla siguiente. Remedio: comparar el id de la
+    sesión capturado al empezar con el de `sessionControllerProvider` antes de mostrarlo.
+14. **Velo de escritorio de D07** (re-revisión R1d, nit). El diseño usa `.dimw` `rgba(4,5,10,.7)`, pero el diálogo usa
+    `sheetScrim` (.68), que es el valor del móvil. Viene de antes; falta un token de escritorio.
+15. **Mensaje de `DatabaseUnavailableError` duplicado** en las dos ramas de `UserDeletionService.delete()`
+    (re-revisión R1a, cosmético).
