@@ -1939,6 +1939,9 @@ abstract final class AppStrings {
   static const String inviteCopyCode = 'Copy code';
   static const String inviteCopyLink = 'Copy link';
   static const String inviteCopyShort = 'Copy';
+  static const String inviteShare = 'Share';
+  static const String inviteShareFailed =
+      'Could not open the share sheet. The link is still here: copy it instead.';
   static const String inviteDone = 'Done';
   static const String inviteLinkCopied = 'Link copied';
   static const String inviteCodeCopied = 'Code copied';

@@ -21,6 +21,7 @@ import '../../app/theme/melora_shell.dart';
 import '../../data/api/admin_invitations_repository.dart';
 import '../../domain/user.dart';
 import '../../state/admin_users.dart';
+import '../../state/link_sharer.dart';
 import '../../state/session_controller.dart';
 import '../../state/toast_controller.dart';
 import '../../ui/strings/app_strings.dart';
@@ -212,6 +213,18 @@ class _InviteUserFlowState extends ConsumerState<InviteUserFlow> {
     }
   }
 
+  Future<void> _share(String link) async {
+    setState(() => _errorMessage = null);
+    try {
+      await ref.read(linkSharerProvider)(link);
+    } on Object {
+      // Nunca se registra el enlace: es un secreto de un solo uso.
+      if (mounted) {
+        setState(() => _errorMessage = AppStrings.inviteShareFailed);
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final bool isDesktop =
@@ -373,8 +386,16 @@ class _InviteUserFlowState extends ConsumerState<InviteUserFlow> {
       key: const ValueKey<String>('invite-copy-link'),
       label: copyLabel,
       onPressed: () => _copy(created.link, AppStrings.inviteLinkCopied),
-      isSecondary: isDesktop,
+      isSecondary: true,
       isDesktop: isDesktop,
+    );
+    // Marco 02b: dos botones a la misma anchura, «Copy» secundario y «Share»
+    // principal. Escritorio no tiene Share.
+    final Widget share = _FlowButton(
+      key: const ValueKey<String>('invite-share'),
+      label: AppStrings.inviteShare,
+      onPressed: () => _share(created.link),
+      isDesktop: false,
     );
     final Widget done = _FlowButton(
       key: const ValueKey<String>('invite-done'),
@@ -411,6 +432,10 @@ class _InviteUserFlowState extends ConsumerState<InviteUserFlow> {
             style: _monoStyle.copyWith(fontSize: isDesktop ? 14 : 13),
           ),
         ),
+        if (_errorMessage != null) ...<Widget>[
+          SizedBox(height: gap),
+          _Banner(_errorMessage!, radius: radius),
+        ],
         SizedBox(height: gap),
         if (isDesktop) ...<Widget>[
           _CodeRow(
@@ -434,7 +459,17 @@ class _InviteUserFlowState extends ConsumerState<InviteUserFlow> {
             mainAxisAlignment: MainAxisAlignment.end,
             children: <Widget>[copy, const SizedBox(width: 10), done],
           )
-        else ...<Widget>[copy, const SizedBox(height: 10), done],
+        else ...<Widget>[
+          Row(
+            children: <Widget>[
+              Expanded(child: copy),
+              const SizedBox(width: 10),
+              Expanded(child: share),
+            ],
+          ),
+          const SizedBox(height: 10),
+          done,
+        ],
       ],
     );
   }

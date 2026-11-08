@@ -26,6 +26,7 @@ import 'package:melora_client/features/detail/detail_scaffold.dart'
     show RoundBackButton;
 import 'package:melora_client/state/admin_users.dart'
     show adminInvitationsProvider;
+import 'package:melora_client/state/link_sharer.dart';
 import 'package:melora_client/state/playback_controller.dart';
 import 'package:melora_client/state/session_controller.dart';
 import 'package:melora_client/state/toast_controller.dart';
@@ -161,6 +162,7 @@ Future<_Harness> _pump(
   Role role = Role.owner,
   Set<Permission> permissions = _manager,
   _Server? server,
+  LinkSharer? sharer,
 }) async {
   tester.view.physicalSize = shell == MeloraShell.mobile
       ? const Size(412, 2000)
@@ -173,6 +175,7 @@ Future<_Harness> _pump(
       platformOverrideProvider.overrideWithValue(shell),
       playbackSchedulerProvider.overrideWithValue((_, _) {}),
       toastSchedulerProvider.overrideWithValue((_, _) {}),
+      linkSharerProvider.overrideWithValue(sharer ?? (_) async {}),
       sessionControllerProvider.overrideWith(() => _Session(role, permissions)),
       sessionDioProvider.overrideWithValue(
         Dio()..httpClientAdapter = _Adapter(fake),
@@ -422,6 +425,77 @@ void main() {
       });
     });
   }
+
+  group('Share (ADR-0041)', () {
+    testWidgets('móvil: Share comparte exactamente el enlace', (
+      WidgetTester tester,
+    ) async {
+      final List<String> shared = <String>[];
+      await _pump(
+        tester,
+        MeloraShell.mobile,
+        sharer: (t) async => shared.add(t),
+      );
+      await _open(tester);
+      await _create(tester);
+      await tester.tap(_key('invite-share'));
+      await tester.pumpAndSettle();
+      expect(shared, <String>[_publicLink]);
+      expect(find.text(AppStrings.inviteShareFailed), findsNothing);
+    });
+
+    testWidgets('móvil: cancelar la hoja no muestra error', (
+      WidgetTester tester,
+    ) async {
+      int calls = 0;
+      // Cancelar devuelve `dismissed`, que la costura traga: llega sin error.
+      await _pump(tester, MeloraShell.mobile, sharer: (_) async => calls++);
+      await _open(tester);
+      await _create(tester);
+      await tester.tap(_key('invite-share'));
+      await tester.pumpAndSettle();
+      expect(calls, 1);
+      expect(find.text(AppStrings.inviteShareFailed), findsNothing);
+      expect(find.text(_publicLink), findsOneWidget);
+    });
+
+    testWidgets('móvil: si compartir lanza, error visible y el enlace sigue', (
+      WidgetTester tester,
+    ) async {
+      await _pump(
+        tester,
+        MeloraShell.mobile,
+        sharer: (_) async => throw StateError('sin hoja'),
+      );
+      await _open(tester);
+      await _create(tester);
+      await tester.tap(_key('invite-share'));
+      await tester.pumpAndSettle();
+      expect(find.text(AppStrings.inviteShareFailed), findsOneWidget);
+      expect(find.text(_publicLink), findsOneWidget);
+    });
+
+    testWidgets('escritorio: no hay botón Share', (WidgetTester tester) async {
+      await _pump(tester, MeloraShell.desktop);
+      await _open(tester);
+      await _create(tester);
+      expect(_key('invite-share'), findsNothing);
+      expect(find.text(AppStrings.inviteShare), findsNothing);
+    });
+
+    testWidgets('móvil: Copy y Share van en la misma fila y al mismo ancho', (
+      WidgetTester tester,
+    ) async {
+      await _pump(tester, MeloraShell.mobile);
+      await _open(tester);
+      await _create(tester);
+      final Rect copy = tester.getRect(_key('invite-copy-link'));
+      final Rect share = tester.getRect(_key('invite-share'));
+      expect(share.top, copy.top);
+      expect((share.width - copy.width).abs(), lessThan(1));
+      expect(share.left, greaterThan(copy.right));
+    });
+  });
 
   testWidgets('móvil: la flecha no cierra con la petición en vuelo (M1)', (
     WidgetTester tester,
