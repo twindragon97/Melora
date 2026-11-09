@@ -2138,5 +2138,11 @@ bloquea.
 3. **Ver nombres y avatares con `downloads.queue.read`.** Basta ese permiso, sin `users.read`. Hoy los dos van juntos
    en el paquete Admin y no se pueden retirar (D-343 P4). Hay que revisarlo si un día se conceden por separado
    (auditoría H-1).
-4. **Timer pendiente en la prueba del perfil de C1a.** Obligó a dividir esa prueba y no se ha encontrado su origen.
+4. **La tabla de usuarios de M24a (`_UsersTable`) no es 1:1 con la maqueta de escritorio.** Columnas en flex en vez
+   de `fr` con gap 14; fila 10/15 y altura 56 en vez de 8/18 y 58; radio 18 en vez de 16; cabecera de 12 en vez de
+   10.5; peso 800 en vez de 700. La tabla de la cola de M24c se ajustó en R1d, pero esta se dejó tal cual porque ya
+   tiene el APROBADO (re-revisión de M24c-1a, B1).
+5. **`AdminState.globalDownloadQueue` es estado de maqueta muerto.** Desde que se retiró `countLiveJobs`, solo lo leen
+   `admin_controller.dart` y `mock_admin.dart`.
+6. **Timer pendiente en la prueba del perfil de C1a.** Obligó a dividir esa prueba y no se ha encontrado su origen.
    La pantalla no deja peticiones al salir (probado en R1c).
