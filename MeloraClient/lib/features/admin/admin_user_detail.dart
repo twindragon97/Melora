@@ -6,6 +6,7 @@
 /// no decide quién puede tocar a quién; solo lo refleja.
 library;
 
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -695,13 +696,35 @@ class _AdminUserDetailPanelState extends ConsumerState<AdminUserDetailPanel> {
         container.invalidate(adminUserDetailProvider(user.userId));
         container.invalidate(adminUsersProvider);
         container.invalidate(adminInvitationsProvider);
-        container
-            .read(toastControllerProvider.notifier)
-            .show(AppStrings.makeOwnerDoneToast(user.displayName));
-        // Rol y permisos propios: los menús pasan a Admin sin reiniciar.
-        await container
-            .read(sessionControllerProvider.notifier)
-            .reloadPermissions();
+        // El traspaso terminó con el 204: la hoja no espera a `/me/bootstrap`
+        // (hasta 8 s). El aviso sale tras el fotograma en que la hoja se cierra.
+        final ToastController toast = container.read(
+          toastControllerProvider.notifier,
+        );
+        WidgetsBinding.instance
+          ..addPostFrameCallback(
+            (_) => toast.show(AppStrings.makeOwnerDoneToast(user.displayName)),
+          )
+          ..scheduleFrame();
+        // Rol y permisos propios: los menús pasan a Admin sin reiniciar. Sin
+        // esperar, pero sin dejar el error sin tratar.
+        unawaited(
+          container
+              .read(sessionControllerProvider.notifier)
+              .reloadPermissions()
+              .catchError((Object exception, StackTrace stackTrace) {
+                FlutterError.reportError(
+                  FlutterErrorDetails(
+                    exception: exception,
+                    stack: stackTrace,
+                    library: 'admin_user_detail',
+                    context: ErrorDescription(
+                      'while reloading permissions after an ownership transfer',
+                    ),
+                  ),
+                );
+              }),
+        );
         return null;
       case TransferOwnershipWrongPassword():
         return const MakeOwnerFailure.password(

@@ -8,7 +8,6 @@
 library;
 
 import 'package:flutter/material.dart';
-import 'package:flutter/semantics.dart' show SemanticsService;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/layout_resolver.dart';
@@ -160,21 +159,13 @@ class _MakeOwnerViewState extends ConsumerState<MakeOwnerView> {
     super.dispose();
   }
 
-  void _announce(String message) {
-    SemanticsService.sendAnnouncement(
-      View.of(context),
-      message,
-      Directionality.of(context),
-    );
-  }
-
   Future<void> _confirm() async {
     if (_isTransferring) {
       return;
     }
     if (_password.text.isEmpty) {
+      // El error de campo se anuncia solo: `_PasswordField` es región viva.
       setState(() => _passwordError = AppStrings.makeOwnerEmptyPassword);
-      _announce(AppStrings.makeOwnerEmptyPassword);
       return;
     }
     setState(() {
@@ -227,11 +218,6 @@ class _MakeOwnerViewState extends ConsumerState<MakeOwnerView> {
         );
       }
     });
-    final String? spoken = failure.passwordError;
-    if (spoken != null) {
-      // El aviso de la hoja es región viva; el error de campo no.
-      _announce(spoken);
-    }
   }
 
   @override

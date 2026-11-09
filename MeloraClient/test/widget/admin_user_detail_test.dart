@@ -197,8 +197,14 @@ class _Session extends SessionController {
   /// Cuántas veces se pidió releer rol y permisos propios (`/me/bootstrap`).
   int reloads = 0;
 
+  /// Si se da, la recarga espera a este futuro (o falla con él).
+  Future<void>? reloadGate;
+
   @override
-  Future<void> reloadPermissions() async => reloads++;
+  Future<void> reloadPermissions() async {
+    reloads++;
+    await reloadGate;
+  }
 }
 
 class _Harness {
@@ -1404,6 +1410,46 @@ void main() {
         expect(h.adapter.count('GET', _detailPath), 2);
       });
 
+      testWidgets('$shell: 204 cierra la hoja aunque la recarga tarde', (
+        tester,
+      ) async {
+        final Completer<void> gate = Completer<void>();
+        final _Harness h = await _pump(
+          tester,
+          shell,
+          (RequestOptions o) =>
+              o.uri.path == transferPath ? _noContent() : _json(transferable()),
+        );
+        (h.container.read(sessionControllerProvider.notifier) as _Session)
+                .reloadGate =
+            gate.future;
+        await tester.tap(find.text(AppStrings.adminUserMakeOwner));
+        await tester.pumpAndSettle();
+        await tester.enterText(
+          find.byKey(const ValueKey<String>('make-owner-password')),
+          'pw',
+        );
+        await tester.tap(confirm);
+        await tester.pumpAndSettle();
+
+        expect(confirm, findsNothing);
+        expect(
+          (h.container.read(sessionControllerProvider.notifier) as _Session)
+              .reloads,
+          1,
+        );
+        expect(
+          h.container.read(toastControllerProvider).message,
+          AppStrings.makeOwnerDoneToast('Luis'),
+        );
+
+        // Una recarga que acaba fallando no deja un error sin tratar.
+        gate.completeError(StateError('bootstrap caído'));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isA<StateError>());
+        expect(confirm, findsNothing);
+      });
+
       testWidgets('$shell: contraseña errónea se queda en el campo', (
         tester,
       ) async {
@@ -1425,9 +1471,7 @@ void main() {
         );
       });
 
-      testWidgets('$shell: 409 deja su mensaje en la hoja', (
-        tester,
-      ) async {
+      testWidgets('$shell: 409 deja su mensaje en la hoja', (tester) async {
         await open(
           tester,
           shell,

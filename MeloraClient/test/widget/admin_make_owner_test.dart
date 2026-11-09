@@ -64,6 +64,7 @@ Future<void> _open(
   WidgetTester tester, {
   required MeloraShell shell,
   required _OnConfirm onConfirm,
+  void Function(Future<void> closed)? onShown,
 }) async {
   tester.view.physicalSize = const Size(1400, 2000);
   tester.view.devicePixelRatio = 1;
@@ -77,12 +78,15 @@ Future<void> _open(
             : MeloraTheme.mobile(),
         home: Builder(
           builder: (BuildContext context) => TextButton(
-            onPressed: () => showMakeOwnerConfirm(
-              context,
-              name: 'marta',
-              isDesktop: shell == MeloraShell.desktop,
-              onConfirm: onConfirm,
-            ),
+            onPressed: () {
+              final Future<void> closed = showMakeOwnerConfirm(
+                context,
+                name: 'marta',
+                isDesktop: shell == MeloraShell.desktop,
+                onConfirm: onConfirm,
+              );
+              onShown?.call(closed);
+            },
             child: const Text('open'),
           ),
         ),
@@ -273,9 +277,12 @@ void main() {
           final Completer<MakeOwnerFailure?> pending =
               Completer<MakeOwnerFailure?>();
           int confirmed = 0;
+          bool isClosed = false;
           await _open(
             tester,
             shell: shell,
+            onShown: (Future<void> closed) =>
+                closed.then((_) => isClosed = true),
             onConfirm: (_, _) {
               confirmed++;
               return pending.future;
@@ -295,14 +302,38 @@ void main() {
           // estaría.
           await tester.pump(const Duration(seconds: 1));
           expect(find.text('Make marta the owner?'), findsOneWidget);
+          expect(isClosed, isFalse);
 
           await tester.tap(find.byKey(_confirmKey));
           await tester.pump();
           expect(confirmed, 1);
 
-          pending.complete(null);
+          // Un fallo posterior solo puede mostrarse si la hoja sigue montada.
+          pending.complete(const MakeOwnerFailure.banner('x'));
+          await tester.pumpAndSettle();
+          expect(find.byKey(_bannerKey), findsOneWidget);
+          expect(find.text('x'), findsOneWidget);
+          expect(isClosed, isFalse);
+        },
+      );
+
+      testWidgets(
+        'control positivo: sin traspaso en curso, atrás cierra ($shell)',
+        (tester) async {
+          bool isClosed = false;
+          await _open(
+            tester,
+            shell: shell,
+            onShown: (Future<void> closed) =>
+                closed.then((_) => isClosed = true),
+            onConfirm: (_, _) => Completer<MakeOwnerFailure?>().future,
+          );
+          expect(find.text('Make marta the owner?'), findsOneWidget);
+
+          await tester.binding.handlePopRoute();
           await tester.pumpAndSettle();
           expect(find.text('Make marta the owner?'), findsNothing);
+          expect(isClosed, isTrue);
         },
       );
     }
