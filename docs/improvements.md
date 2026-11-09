@@ -2096,3 +2096,18 @@ bloquea.
     comprueba continuidad; si un día se añade, esta prueba la rompería.
 17. **INSERT en `user_scheduler_state` sólo se prueba con `has_table_privilege`**, que no ve privilegios de columna.
     Ya era así antes de 0065. Cerrable con `has_any_column_privilege(..., 'INSERT')` o una sonda INSERT.
+
+### 48g. Restos de M24a-6 (traspaso de Owner, 2026-11-09)
+
+1. **SQL de revocar sesiones y familias de refresh, ahora en seis copias.** Las tiene `owner_transfer.py` y están
+   idénticas en `user_status_change.py`, `login.py`, `password_change.py`, `owner_break_glass.py` y
+   `credential_reset_redeem.py`. Candidato a un módulo `session_revocation` que devuelva los ids revocados (revisión
+   B3).
+2. **Los intentos denegados de traspaso no dejan auditoría.** Contraseña errónea, `NotOwner` y 409 solo dejan una línea
+   de log con `request_id`. La spec no lo pide; la auditoría lo señala por ser una operación crítica.
+3. **`users.not_available_yet` es código muerto en el cliente.** El servidor ya no lo emite desde S1b.
+   Sigue en `admin_users_repository.dart:145`, como valor por defecto, y en `app_strings.dart`.
+4. **La revocación de refresh tokens del nuevo Owner no tiene integración.** I1a sembró sesiones, pero no refresh
+   tokens.
+5. **El limitador de reauth es por proceso.** Con varios workers se permiten más intentos de Argon2. Viene de antes;
+   ahora lo comparte también el traspaso.
