@@ -28,6 +28,7 @@ from melora.identity.session_validation import AuthenticatedSession
 from melora.interfaces.http.authentication import require_session
 from melora.interfaces.http.error_handlers import install_error_handlers
 from melora.interfaces.http.routes.admin_downloads_queue import build_admin_downloads_queue_router
+from melora.interfaces.http.response_headers import ResponseHeadersMiddleware
 from melora.platform.errors import DatabaseUnavailableError
 
 NOW = datetime(2026, 11, 9, 13, 20, tzinfo=timezone.utc)
@@ -92,6 +93,7 @@ def _app(reader: _Reader, *, role: Role = Role.ADMIN) -> FastAPI:
     )
     app.dependency_overrides[require_session] = lambda: session
     install_error_handlers(app)
+    app.add_middleware(ResponseHeadersMiddleware)
     return app
 
 

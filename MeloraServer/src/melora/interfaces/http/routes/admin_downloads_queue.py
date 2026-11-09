@@ -2,8 +2,8 @@
 
 Solo lectura; exige `downloads.queue.read`. Devuelve agregados (cifras, cuentas con su
 número de jobs, pausa, freno), nunca jobs ni pistas. Todas las respuestas van `no-store`:
-llevan nombres de cuentas y actividad. Las de `403` y `422`, que salen de dependencias,
-las marca `error_handlers.py`.
+llevan nombres de cuentas y actividad. La cabecera la pone `ResponseHeadersMiddleware`
+por prefijo (`_NO_STORE_PREFIXES`), tambien en los errores que salen de dependencias.
 """
 
 from __future__ import annotations
@@ -27,7 +27,6 @@ from melora.platform.errors import DatabaseUnavailableError
 logger = logging.getLogger(__name__)
 
 _DATABASE_UNAVAILABLE_RETRY_AFTER_SECONDS = 5
-_NO_STORE = {"Cache-Control": "no-store"}
 
 
 def _body(snapshot: AdminQueueSnapshot) -> dict[str, object]:
@@ -94,8 +93,7 @@ def build_admin_downloads_queue_router(reader: AdminQueueReader) -> APIRouter:
                 retry_after_s=_DATABASE_UNAVAILABLE_RETRY_AFTER_SECONDS,
             )
             response.headers[RETRY_AFTER_HEADER] = str(_DATABASE_UNAVAILABLE_RETRY_AFTER_SECONDS)
-            response.headers.update(_NO_STORE)
             return response
-        return JSONResponse(content=_body(snapshot), headers=_NO_STORE)
+        return JSONResponse(content=_body(snapshot))
 
     return router

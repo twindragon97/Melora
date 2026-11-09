@@ -43,7 +43,7 @@ from melora.interfaces.http.authentication import (
 from melora.interfaces.http.problem_json import problem_response
 from melora.interfaces.http.recent_reauth import REAUTH_REQUIRED, RecentReauthRequiredError
 from melora.interfaces.http.rate_limit import RETRY_AFTER_HEADER
-from melora.interfaces.http.response_headers import REQUEST_ID_HEADER
+from melora.interfaces.http.response_headers import REQUEST_ID_HEADER, cache_control_for_path
 from melora.interfaces.http.routes.server import API_VERSION
 from melora.platform.logging import redact_external_page_path
 from melora.realtime.stream_registry import RETRY_AFTER_SECONDS, EventStreamUnavailableError
@@ -165,35 +165,18 @@ async def _handle_http_exception(request: Request, exc: StarletteHTTPException) 
     )
 
 
-_ADMIN_DOWNLOADS_PREFIX = "/api/v1/admin/downloads/"
-
-
-def _no_store_under_admin_downloads(request: Request, response: Response) -> Response:
-    """M24c §0.3: las respuestas de la cola admin, también las de error, van `no-store`.
-
-    Las rechazan dependencias (permiso, validación) antes de llegar al handler de
-    la ruta, así que la cabecera solo puede ponerse aquí.
-    """
-    if request.url.path.startswith(_ADMIN_DOWNLOADS_PREFIX):
-        response.headers["Cache-Control"] = "no-store"
-    return response
-
-
 async def _handle_validation_error(request: Request, exc: RequestValidationError) -> Response:
     errors = [
         {"field": ".".join(str(part) for part in error["loc"][1:]), "code": error["type"]}
         for error in exc.errors()
     ]
-    return _no_store_under_admin_downloads(
-        request,
-        problem_response(
-            status_code=422,
-            title="Datos inválidos",
-            code="validation_error",
-            detail="Los datos enviados no son válidos.",
-            request_id=_request_id(request),
-            extra={"errors": errors},
-        ),
+    return problem_response(
+        status_code=422,
+        title="Datos inválidos",
+        code="validation_error",
+        detail="Los datos enviados no son válidos.",
+        request_id=_request_id(request),
+        extra={"errors": errors},
     )
 
 
@@ -256,15 +239,12 @@ async def _handle_permission_denied(
         exc.permission.value,
         _request_id(request),
     )
-    return _no_store_under_admin_downloads(
-        request,
-        problem_response(
-            status_code=403,
-            title="Prohibido",
-            code="auth.permission_denied",
-            detail="Tu cuenta no puede hacer esto.",
-            request_id=_request_id(request),
-        ),
+    return problem_response(
+        status_code=403,
+        title="Prohibido",
+        code="auth.permission_denied",
+        detail="Tu cuenta no puede hacer esto.",
+        request_id=_request_id(request),
     )
 
 
@@ -359,7 +339,7 @@ async def _handle_unexpected_exception(request: Request, exc: Exception) -> Resp
     request_id = _request_id(request)
     if request_id:
         response.headers[REQUEST_ID_HEADER] = request_id
-    response.headers.setdefault("Cache-Control", "private")
+    response.headers["Cache-Control"] = cache_control_for_path(request.url.path)
     return response
 
 

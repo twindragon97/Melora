@@ -62,6 +62,20 @@ REQUEST_ID_HEADER = "X-Request-Id"
 _MAX_ACCEPTABLE_LENGTH = 200
 
 
+# Rutas cuyas respuestas, éxito o error, van `no-store` (M24c §0.3). Las dependencias
+# y el enrutado rechazan antes de llegar al handler de la ruta, así que la cabecera
+# solo puede decidirse aquí. No se generaliza a todas las rutas: el `private` del
+# resto tiene pruebas que lo comprueban.
+_NO_STORE_PREFIXES = ("/api/v1/admin/downloads/",)
+
+
+def cache_control_for_path(path: str) -> str:
+    """`no-store` bajo `_NO_STORE_PREFIXES`; `private` en el resto."""
+    if path.startswith(_NO_STORE_PREFIXES):
+        return "no-store"
+    return "private"
+
+
 def _is_acceptable(candidate: str) -> bool:
     """Vacío, de más de 200 caracteres, o con control/espacio: no aceptable.
 
@@ -109,7 +123,11 @@ class ResponseHeadersMiddleware:
             if message["type"] == "http.response.start":
                 headers = MutableHeaders(scope=message)
                 headers[REQUEST_ID_HEADER] = request_id
-                headers.setdefault("Cache-Control", "private")
+                cache_control = cache_control_for_path(scope.get("path", ""))
+                if cache_control == "no-store":
+                    headers["Cache-Control"] = cache_control
+                else:
+                    headers.setdefault("Cache-Control", cache_control)
             await send(message)
 
         await self.app(scope, receive, send_with_base_headers)
