@@ -536,6 +536,61 @@ void main() {
         expect(find.text('Joel'), findsNothing);
         expect(find.text('9'), findsNothing);
       });
+
+      // Riverpod conserva el valor anterior mientras recarga: sin cuidado, la
+      // cola vieja se sellaba con la sesión nueva y se pintaba (M-1).
+      for (final (String name, SessionState Function(SessionState) change)
+          in <(String, SessionState Function(SessionState))>[
+            (
+              'otro servidor',
+              (SessionState s) => s.copyWith(
+                server: const ServerInfo(
+                  serverName: 'Otro',
+                  url: 'http://otro.test',
+                  productId: 'melora',
+                  apiVersion: 'v1',
+                  minimumClientVersion: '1.0.0',
+                  authenticationRequired: true,
+                  serverVersion: '1.4.0',
+                  serverFeatures: <String>[],
+                ),
+              ),
+            ),
+            (
+              'otra cuenta',
+              (SessionState s) =>
+                  s.copyWith(user: s.user!.copyWith(id: 'u-otra')),
+            ),
+          ]) {
+        testWidgets('$name: mientras la petición nueva está en vuelo y si '
+            'falla, no aparece la cola vieja', (WidgetTester tester) async {
+          final Completer<ResponseBody> pending = Completer<ResponseBody>();
+          late ProviderContainer container;
+          bool hasChanged = false;
+          await _pump(
+            tester,
+            (RequestOptions options) =>
+                hasChanged ? pending.future : queueJson(queueBody()),
+            onContainer: (ProviderContainer c) => container = c,
+          );
+          expect(find.text('Joel'), findsOneWidget);
+
+          hasChanged = true;
+          (container.read(sessionControllerProvider.notifier) as QueueSession)
+              .replaceState(change(container.read(sessionControllerProvider)));
+          await tester.pump();
+          expect(find.text('Joel'), findsNothing);
+          expect(find.text('9'), findsNothing);
+
+          pending.complete(
+            queueJson(<String, Object>{'code': 'unavailable'}, 503),
+          );
+          await tester.pumpAndSettle();
+          expect(find.text(AppStrings.adminQueueUnavailable), findsOneWidget);
+          expect(find.text('Joel'), findsNothing);
+          expect(find.text('9'), findsNothing);
+        });
+      }
     });
 
     testWidgets('al salir de la pantalla no quedan peticiones', (

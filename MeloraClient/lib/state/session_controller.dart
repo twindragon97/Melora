@@ -1229,6 +1229,10 @@ class SessionController extends Notifier<SessionState>
       ..invalidate(adminInvitationsProvider)
       ..invalidate(adminUserDetailProvider)
       ..invalidate(adminAuditProvider)
+      // Sin prueba propia a propósito: el proveedor ya vigila usuario, servidor
+      // y permisos, que cambian al cerrar sesión, así que un test lo vería
+      // reconstruirse aunque se quitara esta línea. Es la invariante de §2.5
+      // (no depender de ese cambio), como en los vecinos de arriba.
       ..invalidate(adminDownloadsQueueProvider)
       // Likes, álbumes guardados y artistas seguidos (M10): cada uno ya se
       // vacía por su cuenta al cambiar de usuario, pero sólo si el cambio pasa

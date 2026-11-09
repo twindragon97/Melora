@@ -92,7 +92,6 @@ class _AdminDownloadsQueueViewState
     final AsyncValue<AdminDownloadsQueueResult> async = ref.watch(
       adminDownloadsQueueProvider,
     );
-    final AdminDownloadsQueueResult? result = async.value;
     final MeloraShell shell = ref.watch(meloraShellProvider);
     final String? serverUrl = ref.watch(
       sessionControllerProvider.select((s) => s.server?.url),
@@ -100,7 +99,6 @@ class _AdminDownloadsQueueViewState
     final String? userId = ref.watch(
       sessionControllerProvider.select((s) => s.user?.id),
     );
-    _isForbidden = result is AdminDownloadsQueueForbidden;
     // Las cifras de otro servidor o de otra cuenta no se enseñan ni como
     // «última buena»: con la sesión cambiada, o ida, se descartan.
     final bool isSameSession =
@@ -108,6 +106,13 @@ class _AdminDownloadsQueueViewState
         userId != null &&
         serverUrl == _lastQueueServerUrl &&
         userId == _lastQueueUserId;
+    // Riverpod conserva el valor anterior mientras recarga (`previousValue`):
+    // si la sesión cambió, ese valor es de la sesión vieja y no se mira. Con
+    // la misma sesión (relectura) sí, para que no parpadee.
+    final AdminDownloadsQueueResult? result = async.isLoading && !isSameSession
+        ? null
+        : async.value;
+    _isForbidden = result is AdminDownloadsQueueForbidden;
     if (!isSameSession || _isForbidden) {
       _lastQueue = null;
     }
