@@ -2111,3 +2111,8 @@ bloquea.
    tokens.
 5. **El limitador de reauth es por proceso.** Con varios workers se permiten más intentos de Argon2. Viene de antes;
    ahora lo comparte también el traspaso.
+6. **Un destino sin `subject_digest` da un 500 sin rastro propio** (`owner_transfer.py:~205`). Es un fallo de
+   integridad del dato: solo es posible en filas anteriores a 0055 sin rellenar. Bastaría un `logger.error` sin
+   identificadores o una excepción con nombre (re-revisión R1, B1).
+7. **Los 500 y 422 de los manejadores globales no llevan `no-store`.** Las respuestas que construye la ruta sí lo
+   llevan. No llevan datos sensibles (re-revisión R1, B2).
