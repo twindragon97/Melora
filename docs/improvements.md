@@ -2144,5 +2144,11 @@ bloquea.
    tiene el APROBADO (re-revisión de M24c-1a, B1).
 5. **`AdminState.globalDownloadQueue` es estado de maqueta muerto.** Desde que se retiró `countLiveJobs`, solo lo leen
    `admin_controller.dart` y `mock_admin.dart`.
-6. **Timer pendiente en la prueba del perfil de C1a.** Obligó a dividir esa prueba y no se ha encontrado su origen.
+6. **Ventana de un fotograma al recargar la cola** (auditoría de R1d/R1e, L-a).
+   - **El problema.** Mientras `adminDownloadsQueueProvider` se recarga, `async.value` conserva el
+     `Loaded` de la sesión anterior. La vista lo pinta y vuelve a sellar `_lastQueue` con la sesión actual.
+   - **Por qué hoy no es explotable.** Para cambiar de cuenta hay que pasar por `authRequired`, que desmonta la vista.
+   - **Arreglo propuesto.** Que el resultado lleve `serverUrl`/`userId` y que la vista solo lo use si coinciden. Hay
+     que añadir una prueba con la vista montada mientras cambia `user.id`.
+7. **Timer pendiente en la prueba del perfil de C1a.** Obligó a dividir esa prueba y no se ha encontrado su origen.
    La pantalla no deja peticiones al salir (probado en R1c).
