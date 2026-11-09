@@ -801,6 +801,22 @@ Owner → revocar resets pendientes e invitaciones de Admin del saliente (A3, A4
 
 Errores: `403 INVALID_CURRENT_PASSWORD`, `403 NOT_OWNER`, `409 TARGET_NOT_ACTIVE_ADMIN`, `TARGET_IS_SELF`, `503`.
 
+**Contrato concreto (fijado por el orquestador el 2026-11-09, antes de S1b y C1):**
+
+| Caso | Respuesta | `code` |
+|---|---|---|
+| Éxito | `204`, `Cache-Control: no-store` | — |
+| Contraseña errónea; la sesión **no** se cierra, como en `/auth/reauth` (S0 de M24a-4) | `403` | `auth.invalid_current_password` |
+| El actor no es el Owner | `403` | `auth.permission_denied` |
+| El destino no existe | `404` | `users.not_found` |
+| El destino no es un Admin activo | `409` | `users.target_not_active_admin` |
+| El destino es uno mismo | `409` | `users.target_is_self` |
+| El diario no está disponible | `503` con `Retry-After` | `journal.unavailable` |
+| Cuerpo inválido | `422` | el de siempre |
+
+El cliente del Owner saliente no espera nada del cuerpo de la respuesta: su rol nuevo le llega por el evento de cuenta
+y por la recarga de `bootstrap`. El nuevo Owner pierde sus sesiones y tiene que volver a iniciar sesión.
+
 **No entra:** traspaso a un Listener (hay que ascenderlo antes); deshacer el traspaso por la API.
 
 ### 7.2 Piezas
