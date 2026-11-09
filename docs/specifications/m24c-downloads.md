@@ -65,8 +65,8 @@ pruebas.
 - **Rutas** bajo `/api/v1/admin/downloads/…` `[PROPIO]`. Respuestas JSON con `Cache-Control: no-store` **en todas**,
   también en los errores (llevan nombres de cuentas y actividad).
 - **Errores** en el envoltorio existente, `code` en minúsculas con punto (M24a §0.3). Comunes a todas:
-  `401` (sin sesión, como el resto), `403 auth.forbidden` `[A VERIFICAR el code que usa hoy la dependencia de
-  permisos]`, `503 unavailable` (base no disponible o `lock_timeout`, patrón de `admin_settings.py:60-62`), `422
+  `401` (sin sesión, como el resto), `403 auth.permission_denied` (comprobado en S1: es el `code` de la dependencia de
+  permisos y de las rutas admin de M24a), `503 unavailable` (base no disponible o `lock_timeout`, patrón de `admin_settings.py:60-62`), `422
   validation_error` para cuerpos mal formados.
 - **Permisos** [D-343 P4, ADR-0005 §12]: lectura `downloads.queue.read`; pausa, prioridad y reintento
   `downloads.queue.manage`; concurrencia `downloads.settings.manage`. Admin y Owner por paquete, nada retirable. El
@@ -161,13 +161,13 @@ Permiso `downloads.queue.read`. **Efecto lateral:** registra el interés de la s
 {
   "stats": { "downloading": 2, "queued": 4, "failed": 9, "retryable_failed": 7 },
   "accounts": [
-    { "user_id": "…", "display_name": "joel", "username": "joel", "jobs": 3, "tag": "active" }
+    { "user_id": "…", "display_name": "joel", "username": "joel", "avatar_version": "…", "jobs": 3, "tag": "active" }
   ],
   "pause": { "paused": false, "paused_at": null, "paused_by": null },
   "brake": { "state": "none", "reason": null, "until": null },
   "max_parallel_jobs": 2,
   "max_parallel_jobs_limit": 4,
-  "generated_at": "2026-11-09T13:20:00Z"
+  "generated_at": "2026-11-09T13:20:00.123456+00:00"
 }
 ```
 
@@ -261,7 +261,7 @@ Ninguna: es lectura. (El registro de M24a audita escrituras.)
 
 | Prueba | Mutación que debe ponerla en rojo |
 |---|---|
-| Job compartido cuenta 1 en `downloading` y aparece en 2 cuentas | `COUNT(*)` en vez de `COUNT(DISTINCT job.id)` |
+| Job compartido cuenta 1 en `downloading` y aparece en 2 cuentas | Quitar la agrupación por job en las cifras, contando las filas de la unión con `job_requester`. En la consulta de cuentas, `count(DISTINCT)` y `count(*)` dan lo mismo por el índice `ux_job_requester_live` (una fila viva por job y usuario, 0016:279-285); el `DISTINCT` se mantiene por si ese índice cambia. (Corregido tras la revisión de S1 e I1.) |
 | `awaiting_pick` no cuenta en `queued` | añadir `awaiting_pick` a la lista |
 | `failed` con todos los solicitantes `cancelled` no cuenta | quitar el filtro de solicitante |
 | `retryable_failed` excluye `poison` y `not_found` | usar «todas las clases» |
