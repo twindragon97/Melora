@@ -2116,3 +2116,15 @@ bloquea.
    identificadores o una excepción con nombre (re-revisión R1, B1).
 7. **Los 500 y 422 de los manejadores globales no llevan `no-store`.** Las respuestas que construye la ruta sí lo
    llevan. No llevan datos sensibles (re-revisión R1, B2).
+8. **Huecos de integración del traspaso** (revisión de I1a e I1b). Están cubiertos solo en las pruebas unitarias, o
+   en ningún sitio:
+   - el 503 y el 429 con `Retry-After`;
+   - que el limitador sea de verdad compartido con `/auth/reauth`;
+   - el sellado de `reauth_at` tras el éxito;
+   - A4 con una invitación real;
+   - los resets sobre el saliente y los emitidos por el entrante;
+   - los `pg_notify`;
+   - el valor de `revoke_reason`;
+   - `permissions_version` y el diario en la prueba de contraseña errónea.
+
+   Hay además dos aserciones redundantes en `test_owner_transfer.py` (líneas :218 y :271).
