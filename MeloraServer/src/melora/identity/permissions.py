@@ -258,8 +258,8 @@ REASON_TARGET_NOT_DISABLED = "users.target_not_disabled"
 #: Mismo código que ya emiten las rutas (`capability.py`) para el permiso
 #: ausente; no se inventa uno nuevo.
 REASON_MISSING_PERMISSION = "auth.permission_denied"
-#: Acciones cuya operación se entrega en una pieza posterior (spec §3.1).
-REASON_NOT_AVAILABLE_YET = "users.not_available_yet"
+#: El traspaso de Owner sólo admite como destino a un Admin (activo: lo desactivado lo frena `TARGET_DISABLED`).
+REASON_TARGET_NOT_ACTIVE_ADMIN = "users.target_not_active_admin"
 
 #: Los roles a los que se puede asignar (ADR-0039 §8): nunca desde ni hacia
 #: `owner`, que solo cambia con `owner.transfer`.
@@ -294,9 +294,6 @@ _REQUIRED_PERMISSION: Mapping[UserAction, Permission] = {
     UserAction.DELETE: Permission.USERS_DELETE,
     UserAction.MAKE_OWNER: Permission.OWNER_TRANSFER,
 }
-
-# Operaciones cuya pieza de implementación aún no existe (M24a-3/4).
-_NOT_IMPLEMENTED_YET: frozenset[UserAction] = frozenset({UserAction.MAKE_OWNER})
 
 
 @dataclass(frozen=True, slots=True)
@@ -424,8 +421,10 @@ def _decide_with_permission(
         return decision
     if _REQUIRED_PERMISSION[action] not in actor_effective:
         return ActOnDecision(False, REASON_MISSING_PERMISSION)
-    if action in _NOT_IMPLEMENTED_YET:
-        return ActOnDecision(False, REASON_NOT_AVAILABLE_YET)
+    # Sólo un Admin recibe el rol de Owner (ADR-0039 §8); `OwnerTransferService` lo revalida con la fila bloqueada.
+    # Va tras el permiso: quien no puede traspasar no debe ver un motivo sobre el destino.
+    if action is UserAction.MAKE_OWNER and target.role is not Role.ADMIN:
+        return ActOnDecision(False, REASON_TARGET_NOT_ACTIVE_ADMIN)
     return decision
 
 

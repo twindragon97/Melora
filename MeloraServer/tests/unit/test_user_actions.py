@@ -229,7 +229,7 @@ def test_owner_sobre_listener_activo() -> None:
         "edit_permissions": (True, None),
         "reset_password": (True, None),
         "delete": (True, None),
-        "make_owner": (False, "users.not_available_yet"),
+        "make_owner": (False, "users.target_not_active_admin"),
     }
 
 
@@ -240,7 +240,7 @@ def test_owner_sobre_listener_desactivado() -> None:
     assert table["disable"] == (False, "users.target_disabled")
     assert table["change_role"] == (False, "users.target_disabled")
     assert table["edit_permissions"] == (False, "users.target_disabled")
-    # Una regla de objetivo gana a «aún no disponible».
+    # El desactivado gana a «no es Admin».
     assert table["make_owner"] == (False, "users.target_disabled")
     assert table["delete"] == (True, None)
 
@@ -248,9 +248,22 @@ def test_owner_sobre_listener_desactivado() -> None:
 def test_owner_sobre_admin() -> None:
     table = _summary(_table(_user(Role.OWNER), _user(Role.ADMIN)))
 
+    assert table["make_owner"] == (True, None)
     assert table["disable"] == (True, None)
     assert table["change_role"] == (True, None)
     assert table["edit_permissions"] == (True, None)
+
+
+def test_make_owner_motivos_por_caso() -> None:
+    owner = _user(Role.OWNER)
+
+    assert _summary(_table(owner, _user(Role.ADMIN)))["make_owner"] == (True, None)
+    assert _summary(_table(owner, _user(Role.LISTENER)))["make_owner"] == (False, "users.target_not_active_admin")
+    assert _summary(_table(owner, owner))["make_owner"] == (False, "users.target_is_self")
+    assert _summary(_table(_user(Role.ADMIN), _user(Role.ADMIN)))["make_owner"] == (
+        False,
+        "users.target_is_peer_admin",
+    )
 
 
 def test_admin_sobre_listener_no_puede_hacer_admin() -> None:

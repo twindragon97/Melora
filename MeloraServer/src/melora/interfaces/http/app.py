@@ -61,6 +61,7 @@ from melora.catalog.queries import CatalogStore
 from melora.data.engine import create_app_engine
 from melora.identity.login import LoginService
 from melora.identity.passwords import Argon2PasswordHasher, load_password_hashing_settings
+from melora.identity.owner_transfer import OwnerTransferService
 from melora.identity.reauth import ReauthService
 from melora.identity.refresh import RefreshService
 from melora.identity.session_validation import SessionValidator
@@ -80,6 +81,7 @@ from melora.interfaces.http.routes.admin_users import build_admin_users_router
 from melora.interfaces.http.routes.admin_user_status import build_admin_user_status_router
 from melora.identity.user_status_change import UserStatusService
 from melora.identity.user_account_deletion import UserDeletionService
+from melora.interfaces.http.routes.admin_owner_transfer import build_admin_owner_transfer_router
 from melora.interfaces.http.routes.admin_user_delete import build_admin_user_delete_router
 from melora.identity.user_access_change import UserAccessService
 from melora.identity.credential_reset_issue import CredentialResetIssueService
@@ -861,12 +863,9 @@ def create_app(
         limit_per_minute=_SESSION_MUTATION_RATE_LIMIT_PER_MINUTE
     )
     app.include_router(build_auth_router(login_service))
-    app.include_router(
-        build_reauth_router(
-            reauth_service,
-            RefreshSessionRateLimiter(limit_per_minute=_REAUTH_PER_USER_RATE_LIMIT_PER_MINUTE),
-        )
-    )
+    # Compartido con `owner-transfer`: la contraseña del traspaso se verifica con el mismo contador.
+    reauth_rate_limiter = RefreshSessionRateLimiter(limit_per_minute=_REAUTH_PER_USER_RATE_LIMIT_PER_MINUTE)
+    app.include_router(build_reauth_router(reauth_service, reauth_rate_limiter))
     app.include_router(build_refresh_router(refresh_service, refresh_session_rate_limiter))
     app.include_router(build_sessions_router(session_service, session_mutation_rate_limiter))
     app.include_router(build_me_router(permission_store, profile_reader))
@@ -1273,6 +1272,27 @@ def create_app(
                     default_checkpoint_file(),
                 ),
             )
+        )
+    )
+    app.include_router(
+        build_admin_owner_transfer_router(
+            OwnerTransferService(
+                engine=app_engine,
+                permission_store=permission_store,
+                journal_preflight=lambda klass: preflight(
+                    klass,
+                    journal_file=journal_path(security_journal_directory()),
+                    keyring=keyring_provider(),
+                ),
+                journal_flush=lambda: flush_and_checkpoint(
+                    app_engine,
+                    journal_path(security_journal_directory()),
+                    keyring_provider(),
+                    default_checkpoint_file(),
+                ),
+            ),
+            reauth_service,
+            reauth_rate_limiter,
         )
     )
     app.include_router(
