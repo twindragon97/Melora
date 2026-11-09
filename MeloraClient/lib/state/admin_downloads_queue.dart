@@ -16,6 +16,8 @@ final adminDownloadsQueueProvider =
       final String? baseUrl = ref.watch(
         sessionControllerProvider.select((s) => s.server?.url),
       );
+      // La cola es de la cuenta: cambiar solo de usuario la reconstruye.
+      ref.watch(sessionControllerProvider.select((s) => s.user?.id));
       // Sin `downloads.queue.read` la petición daría 403: ni se hace.
       final bool canRead = ref.watch(
         sessionControllerProvider.select(

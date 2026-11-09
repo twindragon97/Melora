@@ -117,6 +117,10 @@ abstract final class Routes {
   static String adminSection(String section) => '/admin/$section';
   static const String adminUserPattern = '/admin/users/:userId';
   static String adminUser(String userId) => '/admin/users/$userId';
+
+  /// Raíz de las invitaciones: cuelga de «Users and access» en el sidebar.
+  static const String adminInvitations = '/admin/invitations';
+
   /// Formulario de invitar (móvil 02). Va antes que el patrón de abajo en el
   /// router, que si no lo tomaría por un id.
   static const String adminInviteNew = '/admin/invitations/new';

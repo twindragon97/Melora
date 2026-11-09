@@ -490,6 +490,27 @@ void main() {
         expect(find.text('9'), findsNothing);
       });
 
+      testWidgets('cambiar solo la cuenta provoca una petición nueva', (
+        WidgetTester tester,
+      ) async {
+        late ProviderContainer container;
+        final QueueAdapter adapter = await _pump(
+          tester,
+          (_) => queueJson(queueBody()),
+          onContainer: (ProviderContainer c) => container = c,
+        );
+        final int before = adapter.requests.length;
+
+        final SessionState current = container.read(sessionControllerProvider);
+        (container.read(sessionControllerProvider.notifier) as QueueSession)
+            .replaceState(
+              current.copyWith(user: current.user!.copyWith(id: 'u-otra')),
+            );
+        await tester.pumpAndSettle();
+
+        expect(adapter.requests.length, before + 1);
+      });
+
       testWidgets('otro servidor que falla: error solo, sin las de antes', (
         WidgetTester tester,
       ) async {

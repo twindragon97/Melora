@@ -54,7 +54,7 @@ final List<_AdminEntry> _adminEntries = <_AdminEntry>[
     Permission.usersRead,
     AppStrings.adminUsersTitle,
     Routes.adminSection('users'),
-    <String>[Routes.adminSection('users'), '/admin/invitations'],
+    <String>[Routes.adminSection('users'), Routes.adminInvitations],
   ),
   _AdminEntry(
     Permission.downloadsQueueRead,
@@ -93,6 +93,40 @@ class DesktopSidebar extends ConsumerWidget {
     final List<_AdminEntry> adminEntries = <_AdminEntry>[
       for (final _AdminEntry entry in _adminEntries)
         if (session.permissions.contains(entry.permission)) entry,
+    ];
+    final List<Widget> adminSection = <Widget>[
+      if (adminEntries.isNotEmpty) ...<Widget>[
+        const SizedBox(height: 9),
+        const Divider(
+          height: 1,
+          thickness: 1,
+          color: AppColors.sidebarSectionDivider,
+        ),
+        const SizedBox(height: 10),
+        if (!compact)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 0, 12, 6),
+            child: Text(
+              AppStrings.desktopSidebarAdministration.toUpperCase(),
+              style: AppTypography.fieldLabel.copyWith(
+                fontSize: 10.5,
+                letterSpacing: 1.3,
+                color: AppColors.textFaint,
+              ),
+            ),
+          ),
+        for (final _AdminEntry entry in adminEntries)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 3),
+            child: _SidebarEntry(
+              label: entry.label,
+              active: entry.roots.any(_isActive),
+              compact: compact,
+              count: 0,
+              onTap: () => context.go(entry.route),
+            ),
+          ),
+      ],
     ];
 
     return Container(
@@ -139,89 +173,62 @@ class DesktopSidebar extends ConsumerWidget {
                 onTap: () => context.go(route),
               ),
             ),
-          if (adminEntries.isNotEmpty) ...<Widget>[
-            const SizedBox(height: 9),
-            const Divider(
-              height: 1,
-              thickness: 1,
-              color: AppColors.sidebarSectionDivider,
-            ),
-            const SizedBox(height: 10),
-            if (!compact)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(12, 0, 12, 6),
-                child: Text(
-                  AppStrings.desktopSidebarAdministration.toUpperCase(),
-                  style: AppTypography.fieldLabel.copyWith(
-                    fontSize: 10.5,
-                    letterSpacing: 1.3,
-                    color: AppColors.textFaint,
-                  ),
-                ),
-              ),
-            for (final _AdminEntry entry in adminEntries)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 3),
-                child: _SidebarEntry(
-                  label: entry.label,
-                  active: entry.roots.any(_isActive),
-                  compact: compact,
-                  count: 0,
-                  onTap: () => context.go(entry.route),
-                ),
-              ),
-          ],
-          if (!compact) ...<Widget>[
-            const SizedBox(height: 15),
-            const Divider(
-              height: 1,
-              thickness: 1,
-              color: AppColors.sidebarSectionDivider,
-            ),
-            const SizedBox(height: 18),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 6),
-              child: Row(
-                children: <Widget>[
-                  Expanded(
-                    child: Text(
-                      AppStrings.desktopYourPlaylists.toUpperCase(),
-                      style: AppTypography.fieldLabel.copyWith(
-                        fontSize: 10.5,
-                        letterSpacing: 1.3,
-                        color: AppColors.textFaint,
-                      ),
-                    ),
-                  ),
-                  AccessibleLabel(
-                    label: AppStrings.createPlaylist,
-                    child: Hoverable(
-                      onTap: () => context.go(Routes.playlistNew),
-                      builder: (bool hovered) => Container(
-                        width: 22,
-                        height: 22,
-                        decoration: BoxDecoration(
-                          color: hovered
-                              ? AppColors.interactiveFillHover
-                              : AppColors.ghostFill,
-                          borderRadius: BorderRadius.circular(7),
-                        ),
-                        child: const Icon(
-                          Icons.add_rounded,
-                          size: 15,
-                          color: AppColors.textSecondary,
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 9),
+          if (compact)
+            ...adminSection
+          else
+            // La sección «Administration» comparte el espacio desplazable con
+            // las playlists: con ventanas bajas, fija desbordaba la columna.
             Expanded(
               child: ListView(
                 padding: EdgeInsets.zero,
                 children: <Widget>[
+                  ...adminSection,
+                  const SizedBox(height: 15),
+                  const Divider(
+                    height: 1,
+                    thickness: 1,
+                    color: AppColors.sidebarSectionDivider,
+                  ),
+                  const SizedBox(height: 18),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 6),
+                    child: Row(
+                      children: <Widget>[
+                        Expanded(
+                          child: Text(
+                            AppStrings.desktopYourPlaylists.toUpperCase(),
+                            style: AppTypography.fieldLabel.copyWith(
+                              fontSize: 10.5,
+                              letterSpacing: 1.3,
+                              color: AppColors.textFaint,
+                            ),
+                          ),
+                        ),
+                        AccessibleLabel(
+                          label: AppStrings.createPlaylist,
+                          child: Hoverable(
+                            onTap: () => context.go(Routes.playlistNew),
+                            builder: (bool hovered) => Container(
+                              width: 22,
+                              height: 22,
+                              decoration: BoxDecoration(
+                                color: hovered
+                                    ? AppColors.interactiveFillHover
+                                    : AppColors.ghostFill,
+                                borderRadius: BorderRadius.circular(7),
+                              ),
+                              child: const Icon(
+                                Icons.add_rounded,
+                                size: 15,
+                                color: AppColors.textSecondary,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 9),
                   for (final PlaylistSummary playlist in playlists)
                     _SidebarPlaylist(
                       playlist: playlist,
@@ -230,6 +237,7 @@ class DesktopSidebar extends ConsumerWidget {
                 ],
               ),
             ),
+          if (!compact) ...<Widget>[
             const SizedBox(height: 12),
             if (session.server != null)
               _ServerCard(host: serverHost(session.server!.url)),

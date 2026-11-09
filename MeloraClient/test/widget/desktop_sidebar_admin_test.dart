@@ -77,8 +77,10 @@ Future<GoRouter> _pump(
   WidgetTester tester,
   Set<Permission> permissions, {
   String location = '/',
+  bool compact = false,
+  Size size = const Size(1440, 1000),
 }) async {
-  tester.view.physicalSize = const Size(1440, 1000);
+  tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
 
@@ -90,7 +92,7 @@ Future<GoRouter> _pump(
         builder: (BuildContext context, GoRouterState state) => Scaffold(
           body: Row(
             children: <Widget>[
-              DesktopSidebar(location: state.uri.path, compact: false),
+              DesktopSidebar(location: state.uri.path, compact: compact),
               const Expanded(child: SizedBox()),
             ],
           ),
@@ -174,6 +176,43 @@ void main() {
       expect(router.routeInformationProvider.value.uri.path, route);
     });
   }
+
+  for (final String location in <String>[
+    '/admin/invitations',
+    '/admin/users/u-ana',
+  ]) {
+    testWidgets('«Users and access» sigue activa en $location', (tester) async {
+      await _pump(tester, _admin, location: location);
+
+      expect(_labelColor(tester, 'Users and access'), AppColors.textPrimary);
+      expect(_labelColor(tester, 'Download queue'), AppColors.textMuted);
+    });
+  }
+
+  testWidgets('compacto: tres entradas con su etiqueta y sin cabecera', (
+    tester,
+  ) async {
+    final SemanticsHandle semantics = tester.ensureSemantics();
+    await _pump(tester, _admin, compact: true);
+
+    expect(find.text('ADMINISTRATION'), findsNothing);
+    for (final String label in <String>[
+      'Users and access',
+      'Download queue',
+      'Audit log',
+    ]) {
+      expect(find.bySemanticsLabel(label), findsOneWidget);
+    }
+    semantics.dispose();
+  });
+
+  testWidgets('con permisos de admin y 500 px de alto no desborda', (
+    tester,
+  ) async {
+    await _pump(tester, _admin, size: const Size(1440, 500));
+
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('la entrada activa queda marcada y las demás no', (tester) async {
     await _pump(tester, _admin, location: '/admin/queue');
