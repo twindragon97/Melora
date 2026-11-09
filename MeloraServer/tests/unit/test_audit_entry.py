@@ -187,6 +187,7 @@ def test_audit_action_identifiers_are_stable() -> None:
         "settings.audit_retention.changed",
         "toolchain.ytdlp.update",
         "users.create",
+        "owner.transfer",
         "users.credential_reset.issued",
         "users.credential_reset.redeemed",
         "users.credential_reset.revoked",

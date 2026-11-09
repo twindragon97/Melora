@@ -103,6 +103,8 @@ class AuditAction(StrEnum):
     #: Un Admin/Owner cambia el rol de otra cuenta o sus permisos retirados (M24a-2 S4). El objetivo va en `target_user`.
     USERS_ROLE_CHANGE = "users.role.change"
     USERS_PERMISSIONS_CHANGE = "users.permissions.change"
+    #: El Owner traspasa el rol a un Admin activo (M24a-6). El nuevo Owner va en `target_user`.
+    OWNER_TRANSFER = "owner.transfer"
     #: Invitaciones con código (M24a-3). Nunca llevan el código, su hash ni el enlace: el recurso es la invitación.
     #: Un Admin/Owner emite el reset de credencial de otra cuenta (M24a-4). Nunca lleva el código ni el enlace.
     USERS_CREDENTIAL_RESET_ISSUED = "users.credential_reset.issued"

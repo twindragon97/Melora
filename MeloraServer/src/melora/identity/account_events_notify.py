@@ -36,6 +36,7 @@ SESSION_REVOKED_REASON_CODES: Final = frozenset(
         "account_disabled",
         "account_deleted",
         "password_changed",
+        "owner_transferred",
         "user_revoked",
         "user_revoked_others",
         "user_revoked_all",
