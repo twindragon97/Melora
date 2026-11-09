@@ -4699,6 +4699,17 @@ Tras M29 el owner elige **M23**. Inventario y preguntas en `docs/discovery/m23-m
 13. **Medir Last.fm antes de diseñar:** sí, con un script que ejecuta el owner, como en M22. Hecho:
     `docs/research/lastfm-official/mediciones-m23.md`.
 
+### D-346 · Sección «Administration» en la barra lateral de escritorio (2026-11-09, decidida)
+
+Al hacer el escritorio de la cola (M24c-1a C1b) se vio que la barra lateral de la app no tiene la sección
+«Administration». La piden D-20 y las maquetas aprobadas en D-330 (M24a) y D-344 (M24c). La administración de M24a se
+implementó como un grupo dentro de Settings, y nadie lo marcó como desviación.
+
+**Decisión del owner:** se añade la sección como pieza aparte dentro de M24c-1.
+- Solo es visible con permisos de admin, decidido por `permissions[]`.
+- Lleva las entradas de M24a y la cola: Users and access, Download queue y Audit log, en el orden de las maquetas.
+- Qué pasa con el grupo de Settings lo decide la pieza, ateniéndose a las maquetas.
+
 ### D-345 · M24c: decisiones de la especificación (2026-11-09, decidida)
 
 Especificación: `docs/specifications/m24c-downloads.md` (`4dc0eb36`, `816dabf2` y siguientes). Las preguntas abiertas
