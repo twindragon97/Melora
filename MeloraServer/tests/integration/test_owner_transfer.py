@@ -31,7 +31,7 @@ from melora.identity.owner_transfer import (
     TargetNotActiveAdmin,
 )
 from melora.identity.permission_store import PermissionStore
-from melora.identity.permissions import Role
+from melora.identity.permissions import REASON_TARGET_IS_OWNER, Role
 from melora.identity.user_access_change import AccessChanged, UserAccessService
 from melora.identity.user_status_change import ActionDenied, StatusChanged, UserStatusService
 from melora.platform.config import Settings
@@ -252,15 +252,18 @@ async def test_a_target_that_cannot_receive_the_role_changes_nothing(env: Env, c
 _WAITING_ON_ROW_LOCK = text(
     # `pg_stat_activity` oculta `wait_event` y `query` de las conexiones de otro rol (`melora_app`), pero
     # `pg_locks` no: el primero que espera una fila bloqueada espera el `transactionid` de quien la tiene y
-    # los siguientes, el `tuple` de la fila (cola FIFO).
+    # los siguientes, el `tuple` de esa fila. El orden queda fijado porque todos esperan en la MISMA primera
+    # fila: el primero toma el lock `tuple` y el segundo espera ese `tuple`. Con un tercer competidor o
+    # bloqueando filas distintas vuelve la intermitencia. Los `tuple` se filtran a `app_user`.
     "SELECT count(DISTINCT l.pid) FROM pg_locks l JOIN pg_stat_activity a ON a.pid = l.pid "
-    "WHERE l.locktype IN ('transactionid', 'tuple') AND NOT l.granted AND a.datname = current_database()"
+    "WHERE NOT l.granted AND a.datname = current_database() AND ("
+    "l.locktype = 'transactionid' OR (l.locktype = 'tuple' AND l.relation = 'app_user'::regclass))"
 )
 _LOCK_WAIT_TIMEOUT_SECONDS = 10.0
 
 
 async def _wait_for_waiters(env: Env, expected: int) -> None:
-    """Sondea `pg_stat_activity` hasta que `expected` conexiones esperan un `FOR UPDATE` de `app_user`."""
+    """Sondea `pg_locks` hasta que `expected` conexiones esperan un `FOR UPDATE` de `app_user`."""
     loop = asyncio.get_running_loop()
     deadline = loop.time() + _LOCK_WAIT_TIMEOUT_SECONDS
     waiting = 0
@@ -283,8 +286,10 @@ async def _scalar_waiting(env: Env) -> int:
 async def _race(env: Env, locked_ids: list[uuid.UUID], *operations: Any) -> list[Any]:
     """Lanza las operaciones en orden mientras otra transaccion tiene bloqueadas las filas `locked_ids`.
 
-    Cada operacion se lanza cuando la anterior ya espera el bloqueo, asi que la cola de Postgres (FIFO) fija
-    el orden de llegada y el solapamiento es seguro. Al terminar se suelta el bloqueo y se esperan todas.
+    Cada operacion se lanza cuando la anterior ya espera el bloqueo. El orden queda fijado porque todas esperan
+    en la misma primera fila: la primera toma el lock `tuple` y la segunda espera ese `tuple`. Con un tercer
+    competidor o bloqueando filas distintas vuelve la intermitencia. Al terminar se suelta el bloqueo y se
+    esperan todas, con tope; si algo falla o vence, las tareas se cancelan y se esperan.
     """
     tasks: list[asyncio.Task[Any]] = []
     async with env.owner_engine.connect() as blocker:
@@ -297,14 +302,16 @@ async def _race(env: Env, locked_ids: list[uuid.UUID], *operations: Any) -> list
             for index, operation in enumerate(operations, start=1):
                 tasks.append(asyncio.create_task(operation()))
                 await _wait_for_waiters(env, index)
+            await transaction.rollback()
+            return list(await asyncio.wait_for(asyncio.gather(*tasks), timeout=_LOCK_WAIT_TIMEOUT_SECONDS))
         except BaseException:
             for task in tasks:
                 task.cancel()
             await asyncio.gather(*tasks, return_exceptions=True)
             raise
         finally:
-            await transaction.rollback()
-    return list(await asyncio.gather(*tasks))
+            if transaction.is_active:
+                await transaction.rollback()
 
 
 def _access_service(env: Env, engine: AsyncEngine) -> UserAccessService:
@@ -391,7 +398,7 @@ async def test_a_transfer_racing_a_demotion_of_its_target_leaves_one_coherent_st
     if transfer_arrives_first:
         # El traspaso confirma; el actor ya es Admin y no puede degradar a quien ahora es Owner.
         assert transfer_result == OwnerTransferred()
-        assert isinstance(demote_result, ActionDenied)
+        assert demote_result == ActionDenied(REASON_TARGET_IS_OWNER)
         assert await _scalar(env, "SELECT role FROM app_user WHERE id = :u", u=admin_id) == "owner"
         assert await _scalar(env, "SELECT role FROM app_user WHERE id = :u", u=owner_id) == "admin"
         assert (transfers, demotions) == (1, 0)
@@ -429,7 +436,7 @@ async def test_a_transfer_racing_the_disabling_of_its_target_leaves_one_coherent
     disables = await _scalar(env, "SELECT count(*) FROM audit_event WHERE action = 'users.disable'")
     if transfer_arrives_first:
         assert transfer_result == OwnerTransferred()
-        assert isinstance(disable_result, ActionDenied)
+        assert disable_result == ActionDenied(REASON_TARGET_IS_OWNER)
         assert await _scalar(env, "SELECT status FROM app_user WHERE id = :u", u=admin_id) == "active"
         assert (transfers, disables) == (1, 0)
     else:
