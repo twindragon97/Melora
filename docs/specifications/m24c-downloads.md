@@ -221,10 +221,10 @@ Borrador de la enmienda de ADR-0027 en el **Anexo A**. Resumen de lo que la piez
 
 ### 1.6 Aislamiento (D-343 P11, auditoría de privacidad)
 
-1. **El permiso se comprueba al enviar**, no sólo al conectar: en la misma relectura del hub admin se resuelve el
-   permiso de las sesiones con interés (≤ un puñado) con la misma función que la dependencia HTTP
-   `[A VERIFICAR coste; si no es barato, se acepta el hueco de 30 s de la revalidación del stream y se anota]`.
-   Una sesión sin permiso pierde su interés y no recibe nada.
+1. **Perder el permiso corta la entrega en el acto** (orquestador, 2026-11-09; ver §11, riesgo 2). Cualquier cambio de
+   permisos emite `account.permissions_changed` y el hub ya lo recibe por usuario. Al recibirlo, el hub admin borra
+   el interés de todas las sesiones de ese usuario. Para volver a recibir eventos hay que repetir el `GET`, que
+   comprueba el permiso. No se comprueba el permiso en cada envío y no hay ventana de 30 s.
 2. **Un usuario sin el permiso nunca entra en el registro:** el `GET` le responde `403` antes de anotar.
 3. El evento **no** lleva detalle de jobs ni pistas: sólo cifras y cuentas (lo mismo que el `GET`).
 4. Nada del aviso de `NOTIFY` llega al evento (ADR-0027 §2: sus datos nunca deciden nada).
@@ -284,8 +284,8 @@ GRANT UPDATE (admin_paused_at, admin_paused_by) ON public.acquisition_scheduler 
 
 - **Contradice la nota de ADR-0028 §2.1** «Sin datos de usuario (sólo ids de job)». Se enmienda (Anexo C): la columna
   es del **actor administrativo**, no de un solicitante, y no dice qué pidió nadie. El worker no lee la tabla
-  directamente (sus funciones son definer y no devuelven esa columna) `[A VERIFICAR en 0038 que melora_worker no
-  tiene SELECT sobre la tabla; grep sin resultados en 0038]`.
+  directamente (sus funciones son definer y no devuelven esa columna). Comprobado el 2026-11-09: el único `GRANT` sobre
+  la tabla es el `SELECT` a `melora_app` (0035:322).
 - **Por qué columna y no leer la última entrada de auditoría:** la retención de auditoría la configura el admin y
   puede purgar la entrada mientras la cola sigue en pausa; el «paused by» desaparecería.
 - **Sin FK (decisión del orquestador, 2026-11-09).** Con una FK hacia `app_user`, la regla de `server.md` obliga a
@@ -293,9 +293,11 @@ GRANT UPDATE (admin_paused_at, admin_paused_by) ON public.acquisition_scheduler 
   fila singleton de la que depende la reclamación. El choque es seguro, no un riesgo. El nombre se resuelve con
   `LEFT JOIN app_user`, y un uuid huérfano se pinta como cuenta borrada (§10, Q1).
 - **Borrar la cuenta del admin que pausó**: la pausa **sigue**. Para no dejar el uuid del borrado en una tabla
-  compartida, el borrado de usuario pone `admin_paused_by = NULL` si coincide. Como 0064 es inmutable, lo hace la
-  propia 0067 al redefinir `delete_user_account` (`CREATE OR REPLACE` con el paso añadido), o en su defecto el
-  servicio `delete_user_in_transaction` antes de llamar a la función. Lo decide S3 con la prueba correspondiente.
+  compartida, `delete_user_in_transaction` (`identity/user_deletion.py`) ejecuta
+  `UPDATE acquisition_scheduler SET admin_paused_by = NULL WHERE admin_paused_by = :user_id` junto a
+  `_delete_private_state`, antes de llamar a la función. Para eso basta el `GRANT` de esta misma 0067, y la función
+  inmutable de 0064 no se toca, de modo que sus 23 pruebas y el script de ataques siguen valiendo. Redefinir
+  `delete_user_account` queda descartado.
 - La FK queda como alternativa descartada.
 
 ### 2.3 Contratos
@@ -802,9 +804,13 @@ Cancelar descargas ajenas (P9), historial del freno (P7), otros ajustes del plan
 
 1. **`admin_paused_by` sin FK** (M24c-2, §2.2): evitado el choque con el `TRUNCATE` de la prueba de arranque. El
    riesgo que queda es que el borrado de usuario no limpie la columna; lo cubre la prueba de S3.
-2. **Ventana de permiso perdido** en el canal admin, si la comprobación por envío (§1.6.1) resulta cara y se cae a la
-   revalidación de 30 s: un admin degradado recibiría hasta 30 s de cifras y nombres de cuenta. M24a no revoca
-   sesiones al cambiar el rol `[A VERIFICAR; ADR-0039 L202 sólo habla de invitaciones]`.
+2. **Permiso perdido en el canal admin. Resuelto sin ventana** (comprobado el 2026-11-09). M24a no revoca sesiones al
+   cambiar el rol, pero cualquier cambio de permisos emite `account.permissions_changed`
+   (`identity/account_events_notify.py`, `user_access_change.py:220,291`, `owner_transfer.py:209-210`), y el hub ya lo
+   recibe por usuario (`realtime/hub.py:notify_account_event`). Al recibirlo, el hub admin **borra el registro de
+   interés de todas las sesiones de ese usuario** y les exige volver a pedir el `GET`, que comprueba el permiso. Así no
+   hacen falta ni la comprobación en cada envío ni la ventana de 30 s. Mutación obligatoria en I1: sin el borrado, un
+   admin degradado sigue recibiendo eventos.
 3. **Fila caliente** `acquisition_scheduler`: pausa y concurrencia esperan a la reclamación del worker; con
    `lock_timeout` de 5 s el peor caso es un `503`, no un bloqueo. Medirlo en I2.
 4. **Marcar sucios todos los hubs** en cada `melora_scheduler` (§2.5): con 200 streams son 200 relecturas por cambio
