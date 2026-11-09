@@ -4699,6 +4699,38 @@ Tras M29 el owner elige **M23**. Inventario y preguntas en `docs/discovery/m23-m
 13. **Medir Last.fm antes de diseñar:** sí, con un script que ejecuta el owner, como en M22. Hecho:
     `docs/research/lastfm-official/mediciones-m23.md`.
 
+### D-343 · M24c: preguntas de producto (2026-11-09, decidida)
+
+Siguiente milestone elegido por el owner: **M24c, administración de descargas**. El descubrimiento está en
+`docs/discovery/m24c-discovery.md`, con la investigación en su §5.1. El owner responde a las preguntas:
+
+1. **P1. Qué ve el admin:** el resumen por cuenta, como el prototipo. Al tocar una cuenta se ven sus descargas vivas
+   (pista, artista, estado, progreso), sin decir si otras cuentas piden la misma.
+2. **P2. Reordenar:** «Download next» y «Remove priority» en cada descarga, sobre `admin_priority`. No se arrastra y no
+   hay niveles. Hace falta migración, porque hoy `melora_app` no puede escribir esa columna (0035).
+3. **P3. Pausa y freno, separados.** El interruptor es solo la pausa del admin (`admin_paused_at`). El freno automático
+   se muestra en una línea de solo lectura con su motivo y hasta cuándo dura.
+4. **P4. Quién:** Admin y Owner por paquete, sin nada retirable. La app decide por `permissions[]`, no por el rol.
+5. **P5. Reintentar:** en bloque, con confirmación y el número exacto. Deja fuera los fallos permanentes, y va
+   **después de arreglar mejoras §13**. La solución es propia: las *arr* no lo traen de serie.
+6. **P6. Concurrencia:** editable de 1 a 4, con un aviso del riesgo de bloqueo. El tope también va en el `CHECK`. El
+   4 es propio y no está medido.
+7. **P7. Freno:** solo el estado actual, que ya está guardado. El historial va a mejoras.
+8. **P8. Diseño:** primero maquetas HTML de móvil y escritorio, en el estilo de los prototipos (M24c-0). Una vez
+   aprobadas, son la fuente 1:1.
+9. **P9. Cancelar descargas ajenas:** fuera de M24c, a mejoras.
+10. **P10. Auditoría:** las acciones de cola quedan auditadas en el registro de M24a, sin la identidad de los
+    solicitantes. No piden reautenticación.
+11. **P11. Refresco: tiempo real desde el principio.** Va contra mi recomendación, que era el sondeo. Supone un
+    evento nuevo de admin en el canal de M19, con su auditoría de privacidad: el evento no puede llevar datos de otras
+    cuentas a quien no sea admin.
+12. **P12. Pausa global con confirmación.** Va contra mi recomendación, que era sin diálogo. Antes de pausar se
+    pregunta del estilo «Pause downloads for every account?». Reanudar no pregunta: es un supuesto mío, para
+    revisarlo en las maquetas.
+13. **P13. Otros ajustes del planificador:** no entran (ritmo, cuotas, `per_user_slot_share`). Queda por defecto,
+    según la recomendación del descubrimiento.
+14. **P14.** La nota de escritorio «…reprioritise the server queue» la compruebo yo antes de las maquetas.
+
 ### D-342 · M24a-6 APROBADO; M24a completo (2026-11-09, decidida)
 
 El owner da su **APROBADO** a M24a-6, el traspaso de Owner. Con él queda cerrado M24a entero (de M24a-1a a M24a-6).
