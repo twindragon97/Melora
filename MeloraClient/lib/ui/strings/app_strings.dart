@@ -1932,6 +1932,24 @@ abstract final class AppStrings {
   static const String deleteUserIrreversible = 'This cannot be undone.';
   static const String deleteUserFailed =
       "Couldn't delete the account. Try again.";
+  static String makeOwnerTitle(String name) => 'Make $name the owner?';
+  static String makeOwnerBody(String name) =>
+      '$name becomes the only Owner. You will become an Admin and lose the '
+      'ability to change other admins or transfer ownership.';
+  static const String makeOwnerPassword = 'Your password';
+  static const String makeOwnerAction = 'Make owner';
+  static const String makeOwnerTransferring = 'Transferring…';
+  static String makeOwnerDoneToast(String name) => '$name is now the owner';
+  static const String makeOwnerEmptyPassword = 'Enter your password';
+  static const String makeOwnerWrongPassword = "That password isn't right";
+  static const String makeOwnerNotActiveAdmin =
+      'This account must be an active Admin to become the owner.';
+  static const String makeOwnerNotFound =
+      'This account no longer exists. Nothing changed.';
+  static const String makeOwnerUnavailable =
+      "The server can't record this right now. Nothing changed. Try again.";
+  static const String makeOwnerFailed =
+      "Couldn't transfer ownership. Try again.";
   static const String adminUserMoreActions = 'More';
   static const String adminUserSaving = 'Saving…';
   static const String adminUserLoading = 'Loading account…';

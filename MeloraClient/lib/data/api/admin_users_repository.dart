@@ -110,12 +110,15 @@ class AdminUserDetail {
 
   /// Lanza si falta un campo obligatorio; el repositorio lo traduce a fallo.
   factory AdminUserDetail.fromJson(Map<String, dynamic> json) {
-    final Map<String, dynamic> actions = json['actions'] as Map<String, dynamic>;
+    final Map<String, dynamic> actions =
+        json['actions'] as Map<String, dynamic>;
     return AdminUserDetail(
       summary: AdminUserSummary.fromJson(json),
       createdAt: DateTime.parse(json['created_at'] as String),
       email: json['email'] as String?,
-      revokedPermissions: List<String>.from(json['revoked_permissions'] as List),
+      revokedPermissions: List<String>.from(
+        json['revoked_permissions'] as List,
+      ),
       revocablePermissions: List<String>.from(
         json['revocable_permissions'] as List,
       ),
@@ -290,10 +293,83 @@ class DeleteUserFailure extends DeleteUserResult {
   const DeleteUserFailure();
 }
 
+/// Resultado de `POST /admin/users/{id}/owner-transfer` (M24a-6). La
+/// contraseña del cuerpo ya es la reautenticación: no hay variante de reauth.
+sealed class TransferOwnershipResult {
+  const TransferOwnershipResult();
+}
+
+/// `204`.
+class TransferOwnershipDone extends TransferOwnershipResult {
+  const TransferOwnershipDone();
+}
+
+/// `403 auth.invalid_current_password`. La sesión sigue abierta.
+class TransferOwnershipWrongPassword extends TransferOwnershipResult {
+  const TransferOwnershipWrongPassword();
+}
+
+/// `403` con otro motivo (`auth.permission_denied`...).
+class TransferOwnershipDenied extends TransferOwnershipResult {
+  const TransferOwnershipDenied({this.code});
+  final String? code;
+}
+
+/// `404 users.not_found`.
+class TransferOwnershipNotFound extends TransferOwnershipResult {
+  const TransferOwnershipNotFound();
+}
+
+/// `409`: [code] es `users.target_not_active_admin` o `users.target_is_self`.
+class TransferOwnershipConflict extends TransferOwnershipResult {
+  const TransferOwnershipConflict({this.code});
+  final String? code;
+}
+
+/// `503` (`journal.unavailable` o `unavailable`).
+class TransferOwnershipUnavailable extends TransferOwnershipResult {
+  const TransferOwnershipUnavailable();
+}
+
+/// Sin respuesta o un código que este cliente no conoce.
+class TransferOwnershipFailure extends TransferOwnershipResult {
+  const TransferOwnershipFailure();
+}
+
 class AdminUsersRepository {
   const AdminUsersRepository(this._dio);
 
   final Dio _dio;
+
+  /// La contraseña va tal cual: recortarla la cambiaría.
+  Future<TransferOwnershipResult> transferOwnership({
+    required String baseUrl,
+    required String userId,
+    required String currentPassword,
+  }) async {
+    try {
+      await _dio.post<dynamic>(
+        '${_trim(baseUrl)}/api/v1/admin/users/'
+        '${Uri.encodeComponent(userId)}/owner-transfer',
+        data: <String, String>{'current_password': currentPassword},
+      );
+      return const TransferOwnershipDone();
+    } on DioException catch (exception) {
+      final int? status = exception.response?.statusCode;
+      final String? code = _codeOf(exception.response?.data);
+      return switch (status) {
+        403 when code == 'auth.invalid_current_password' =>
+          const TransferOwnershipWrongPassword(),
+        403 => TransferOwnershipDenied(code: code),
+        404 => const TransferOwnershipNotFound(),
+        409 => TransferOwnershipConflict(code: code),
+        503 => const TransferOwnershipUnavailable(),
+        _ => const TransferOwnershipFailure(),
+      };
+    } catch (_) {
+      return const TransferOwnershipFailure();
+    }
+  }
 
   Future<DeleteUserResult> deleteUser({
     required String baseUrl,
@@ -390,9 +466,12 @@ class AdminUsersRepository {
     required String baseUrl,
     required String userId,
     required Role role,
-  }) => _send('PUT', baseUrl, '${Uri.encodeComponent(userId)}/role', <String, Object>{
-    'role': role == Role.admin ? 'admin' : 'listener',
-  });
+  }) => _send(
+    'PUT',
+    baseUrl,
+    '${Uri.encodeComponent(userId)}/role',
+    <String, Object>{'role': role == Role.admin ? 'admin' : 'listener'},
+  );
 
   /// [revoked] es el conjunto completo deseado, no un delta.
   Future<AdminActionResult> setRevokedPermissions({

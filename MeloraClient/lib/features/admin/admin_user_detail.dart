@@ -27,6 +27,7 @@ import '../../ui/strings/app_strings.dart';
 import '../profile/sub_page.dart';
 import '../reauth/reauth_sheet.dart';
 import 'admin_delete_user.dart';
+import 'admin_make_owner.dart';
 import 'admin_reset_link.dart';
 
 /// Degradados de los avatares de usuario (`g1`, `g2`… del prototipo).
@@ -642,7 +643,9 @@ class _AdminUserDetailPanelState extends ConsumerState<AdminUserDetailPanel> {
               subtitle: AppStrings.adminUserMakeOwnerSub(user.displayName),
               reason: makeOwner.allowed ? null : makeOwner.reason,
               isDisabled: !makeOwner.allowed,
-              onTap: makeOwner.allowed && !isBusy ? _notYet : null,
+              onTap: makeOwner.allowed && !isBusy
+                  ? () => _confirmMakeOwner(user, isDesktop: isDesktop)
+                  : null,
             ),
           ],
         ),
@@ -650,9 +653,78 @@ class _AdminUserDetailPanelState extends ConsumerState<AdminUserDetailPanel> {
     );
   }
 
-  void _notYet() => ref
-      .read(toastControllerProvider.notifier)
-      .show(AppStrings.adminUserNotAvailableYet);
+  /// «Make owner»: confirmación con contraseña (08 / D08). La hoja se queda
+  /// abierta con el error si no se traspasó.
+  Future<void> _confirmMakeOwner(
+    AdminUserSummary user, {
+    required bool isDesktop,
+  }) {
+    // El contenedor sobrevive al panel: si la ficha se desmonta con la hoja
+    // abierta, el traspaso igualmente recarga el rol y avisa.
+    final ProviderContainer container = ProviderScope.containerOf(context);
+    return showMakeOwnerConfirm(
+      context,
+      name: user.displayName,
+      isDesktop: isDesktop,
+      onConfirm: (BuildContext sheetContext, String password) =>
+          _transferOwnership(container, user, password),
+    );
+  }
+
+  Future<MakeOwnerFailure?> _transferOwnership(
+    ProviderContainer container,
+    AdminUserSummary user,
+    String password,
+  ) async {
+    final String? baseUrl = container
+        .read(sessionControllerProvider)
+        .server
+        ?.url;
+    if (baseUrl == null) {
+      return const MakeOwnerFailure.banner(AppStrings.makeOwnerFailed);
+    }
+    final TransferOwnershipResult result = await container
+        .read(adminUsersRepositoryProvider)
+        .transferOwnership(
+          baseUrl: baseUrl,
+          userId: user.userId,
+          currentPassword: password,
+        );
+    switch (result) {
+      case TransferOwnershipDone():
+        container.invalidate(adminUserDetailProvider(user.userId));
+        container.invalidate(adminUsersProvider);
+        container.invalidate(adminInvitationsProvider);
+        container
+            .read(toastControllerProvider.notifier)
+            .show(AppStrings.makeOwnerDoneToast(user.displayName));
+        // Rol y permisos propios: los menús pasan a Admin sin reiniciar.
+        await container
+            .read(sessionControllerProvider.notifier)
+            .reloadPermissions();
+        return null;
+      case TransferOwnershipWrongPassword():
+        return const MakeOwnerFailure.password(
+          AppStrings.makeOwnerWrongPassword,
+        );
+      case TransferOwnershipNotFound():
+        container.invalidate(adminUsersProvider);
+        return const MakeOwnerFailure.banner(AppStrings.makeOwnerNotFound);
+      case TransferOwnershipConflict(:final String? code):
+        container.invalidate(adminUserDetailProvider(user.userId));
+        return MakeOwnerFailure.banner(
+          code == 'users.target_is_self'
+              ? AppStrings.adminUserReason(code)
+              : AppStrings.makeOwnerNotActiveAdmin,
+        );
+      case TransferOwnershipDenied(:final String? code):
+        return MakeOwnerFailure.banner(AppStrings.adminUserReason(code));
+      case TransferOwnershipUnavailable():
+        return const MakeOwnerFailure.banner(AppStrings.makeOwnerUnavailable);
+      case TransferOwnershipFailure():
+        return const MakeOwnerFailure.banner(AppStrings.makeOwnerFailed);
+    }
+  }
 }
 
 class _Loading extends StatelessWidget {

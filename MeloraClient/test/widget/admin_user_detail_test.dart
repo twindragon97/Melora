@@ -193,6 +193,12 @@ class _Session extends SessionController {
 
   @override
   Future<void> refreshActiveSessions() async {}
+
+  /// Cuántas veces se pidió releer rol y permisos propios (`/me/bootstrap`).
+  int reloads = 0;
+
+  @override
+  Future<void> reloadPermissions() async => reloads++;
 }
 
 class _Harness {
@@ -1339,6 +1345,102 @@ void main() {
 
         expect(confirm, findsNothing);
         expect(h.adapter.count('DELETE', _detailPath), 0);
+      });
+    }
+  });
+
+  group('Make owner (M24a-6 C1)', () {
+    const String transferPath = '$_detailPath/owner-transfer';
+    Map<String, Object?> transferable() => <String, Object?>{
+      ..._listenerDetail(),
+      'role': 'admin',
+      'actions': <String, Object?>{
+        ...(_listenerDetail()['actions']! as Map<String, Object?>),
+        'make_owner': _allowed(),
+      },
+    };
+    final Finder confirm = find.byKey(
+      const ValueKey<String>('make-owner-confirm'),
+    );
+
+    Future<_Harness> open(
+      WidgetTester tester,
+      MeloraShell shell,
+      ResponseBody Function() transfer,
+    ) async {
+      final _Harness h = await _pump(
+        tester,
+        shell,
+        (RequestOptions o) =>
+            o.uri.path == transferPath ? transfer() : _json(transferable()),
+      );
+      await tester.tap(find.text(AppStrings.adminUserMakeOwner));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const ValueKey<String>('make-owner-password')),
+        'pw',
+      );
+      await tester.tap(confirm);
+      await tester.pumpAndSettle();
+      return h;
+    }
+
+    for (final MeloraShell shell in MeloraShell.values) {
+      testWidgets('$shell: 204 cierra la hoja, recarga detalle, lista y rol', (
+        tester,
+      ) async {
+        final _Harness h = await open(tester, shell, _noContent);
+        expect(h.adapter.count('POST', transferPath), 1);
+        expect(
+          h.adapter.calls.firstWhere((_Call c) => c.method == 'POST').data,
+          <String, Object?>{'current_password': 'pw'},
+        );
+        expect(confirm, findsNothing);
+        expect(
+          (h.container.read(sessionControllerProvider.notifier) as _Session)
+              .reloads,
+          1,
+        );
+        expect(h.adapter.count('GET', _detailPath), 2);
+      });
+
+      testWidgets('$shell: contraseña errónea se queda en el campo', (
+        tester,
+      ) async {
+        final _Harness h = await open(
+          tester,
+          shell,
+          () => _problem(403, 'auth.invalid_current_password'),
+        );
+        expect(confirm, findsOneWidget);
+        expect(find.text(AppStrings.makeOwnerWrongPassword), findsOneWidget);
+        expect(
+          (h.container.read(sessionControllerProvider.notifier) as _Session)
+              .reloads,
+          0,
+        );
+        expect(
+          h.container.read(sessionControllerProvider).phase,
+          ConnectionPhase.authenticated,
+        );
+      });
+
+      testWidgets('$shell: 409 deja su mensaje en la hoja', (
+        tester,
+      ) async {
+        await open(
+          tester,
+          shell,
+          () => _problem(409, 'users.target_not_active_admin'),
+        );
+        expect(find.text(AppStrings.makeOwnerNotActiveAdmin), findsOneWidget);
+        expect(confirm, findsOneWidget);
+      });
+
+      testWidgets('$shell: 503 deja su mensaje en la hoja', (tester) async {
+        await open(tester, shell, () => _problem(503, 'journal.unavailable'));
+        expect(find.text(AppStrings.makeOwnerUnavailable), findsOneWidget);
+        expect(confirm, findsOneWidget);
       });
     }
   });
