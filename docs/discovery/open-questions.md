@@ -4699,6 +4699,31 @@ Tras M29 el owner elige **M23**. Inventario y preguntas en `docs/discovery/m23-m
 13. **Medir Last.fm antes de diseñar:** sí, con un script que ejecuta el owner, como en M22. Hecho:
     `docs/research/lastfm-official/mediciones-m23.md`.
 
+### D-341 · M24a-5 APROBADO (2026-11-09, decidida)
+
+El owner da su **APROBADO** a M24a-5, borrar usuario. Incluye:
+- la función `public.delete_user_account` (0064), que crea el tombstone, seudonimiza la auditoría, borra la cuenta y
+  escribe el espejo `user_deleted` del diario;
+- los permisos DELETE de `melora_app` sobre seis tablas (0065);
+- `DELETE /api/v1/admin/users/{id}`, con `users.delete` y reautenticación reciente;
+- el cierre de las sesiones vivas con el motivo `account_deleted`;
+- la consola reescrita sobre la misma función;
+- en el cliente, «Delete user…» en «…», la hoja de confirmación (D07) y el bloqueo con motivo cuando no se puede
+  (uno mismo, el Owner, un Admin sobre otro Admin);
+- los arreglos R1a-R1f y B1 (pruebas antiguas al estado de 0064/0065).
+
+Aprobado sobre `2853a2ae`.
+
+**Comprobado antes de pedirlo** (detalle en `docs/quality/m24a-review-audit.md`, S2-C1):
+- revisión y auditoría PASS de todas las piezas y de los re-cierres;
+- unitaria del servidor 7205, cliente 4285, integración completa 2614 con 1 skip y EXIT 0 sobre `b66bdbb8`;
+- rebuild con 0064 y 0065 en `melora`, imágenes `:pre-m24a5`, md5 de 464 ficheros iguales al árbol;
+- Windows y APK compilados;
+- emulador con los 4 criterios de §6.5. Se borró `m24a-prueba`, con permiso del owner. Admin contra otro Admin no se
+  vio en el emulador por no haber un segundo Admin.
+
+Restos en mejoras §48f.
+
 ### D-340 · M24a-4 APROBADO (2026-11-08, decidida)
 
 El owner da su **APROBADO** a M24a-4, el reset de contraseña por un admin. Incluye:
