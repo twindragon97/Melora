@@ -21,6 +21,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from melora.acquisition.models import RETRYABLE_FAILURES
+from melora.data.versioned_read import consistent_read
 from melora.media.avatar_key import avatar_version_of
 from melora.platform.errors import DatabaseUnavailableError
 
@@ -30,8 +31,6 @@ AccountTag = Literal["active", "queued"]
 #: Techo de `max_parallel_jobs` que el admin podrá fijar (M24c-3). Hasta que la 0067 añada
 #: el `CHECK 1..4` es una constante del contrato, no un dato de la base.
 MAX_PARALLEL_JOBS_LIMIT = 4
-
-_CONSISTENT_READ_SQL = text("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
 
 # Un job vivo es el que ocupa la cola: en curso o esperando. `awaiting_pick` queda fuera
 # a propósito, espera al usuario y no a la cola (D-33).
@@ -53,6 +52,8 @@ _STATS_SQL = text(
     "    coalesce(bool_or(jr.state IN ('active', 'paused')), false) AS has_live_requester, "
     "    coalesce(bool_or(jr.state <> 'cancelled'), false) AS has_non_cancelled_requester "
     "  FROM acquisition_job j LEFT JOIN job_requester jr ON jr.job_id = j.id "
+    f"  WHERE j.state IN {_RUNNING_STATES_SQL} OR j.state IN {_WAITING_STATES_SQL} "
+    "    OR j.state = 'failed' "
     "  GROUP BY j.id"
     ") per_job"
 )
@@ -138,8 +139,7 @@ class AdminQueueReader:
 
     async def read(self) -> AdminQueueSnapshot:
         try:
-            async with self._engine.begin() as connection:
-                await connection.execute(_CONSISTENT_READ_SQL)
+            async with consistent_read(self._engine) as connection:
                 stats = (await connection.execute(_STATS_SQL)).mappings().one()
                 accounts = (await connection.execute(_ACCOUNTS_SQL)).mappings().all()
                 scheduler = (await connection.execute(_SCHEDULER_SQL)).mappings().one()

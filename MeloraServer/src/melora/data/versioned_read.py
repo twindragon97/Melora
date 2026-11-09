@@ -1,7 +1,8 @@
 """Lectura consistente con versión: la transacción de las rutas de lectura de
 «mis descargas» (ADR-0027 §4).
 
-`versioned_read` es el único sitio que abre esa transacción. La restricción de
+`consistent_read` es el único sitio que abre esa transacción (`versioned_read` y
+las lecturas de la cola del admin la usan). La restricción de
 PostgreSQL de que `SET TRANSACTION` sea la primera sentencia queda encerrada
 aquí. Con `REPEATABLE READ`, la versión y el estado salen de la misma foto (la
 que toma la lectura de la versión), así que cuadran exactamente. Leer la versión
@@ -49,6 +50,15 @@ async def read_download_version(connection: AsyncConnection, *, user_id: uuid.UU
 
 
 @asynccontextmanager
+async def consistent_read(engine: AsyncEngine) -> AsyncIterator[AsyncConnection]:
+    """Abre una transacción `REPEATABLE READ, READ ONLY` y entrega su conexión.
+    `SET TRANSACTION` es la primera sentencia, como exige PostgreSQL."""
+    async with engine.begin() as connection:
+        await connection.execute(_CONSISTENT_READ_SQL)
+        yield connection
+
+
+@asynccontextmanager
 async def versioned_read(
     engine: AsyncEngine, *, user_id: uuid.UUID
 ) -> AsyncIterator[tuple[AsyncConnection, int]]:
@@ -56,8 +66,7 @@ async def versioned_read(
     usuario y entrega `(connection, version)` para que el llamador lea el
     estado en esa misma foto. Los errores de SQLAlchemy suben sin traducir.
     """
-    async with engine.begin() as connection:
-        await connection.execute(_CONSISTENT_READ_SQL)
+    async with consistent_read(engine) as connection:
         version = await read_download_version(connection, user_id=user_id)
         yield connection, version
 
