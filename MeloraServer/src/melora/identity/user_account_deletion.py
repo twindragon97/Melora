@@ -198,8 +198,8 @@ class UserDeletionService:
         if Permission.USERS_READ not in effective:
             return TargetNotVisible()
 
-        # `can_act_on` y no `compute_user_actions`: éste marca `delete` como «aún no disponible» para la
-        # ficha hasta que el cliente lo ofrezca, y aquí es justo lo que se implementa.
+        # `can_act_on` es la regla de jerarquía que `compute_user_actions` también aplica a `delete`; se usa
+        # directamente porque aquí se decide una acción concreta, no la lista de acciones de la ficha.
         decision = can_act_on(
             UserRef(id=actor_id, role=actor_role),
             UserRef(id=target_id, role=Role(target_row["role"])),  # type: ignore[index]

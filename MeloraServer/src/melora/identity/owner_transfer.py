@@ -1,6 +1,6 @@
 """Traspaso de Owner (M24a-6 S1a, spec m24a-users §7, ADR-0039 §8).
 
-Servicio de `POST /api/v1/admin/users/{id}/make-owner`; la ruta (S1b) sólo traduce HTTP. La contraseña no
+Servicio de `POST /api/v1/admin/users/{id}/owner-transfer`; la ruta (S1b) sólo traduce HTTP. La contraseña no
 entra aquí: la verifica y sella `reauth_at` la ruta, fuera de la transacción (N5).
 
 Clase B1: `owner_transferred` es expansiva: con el diario caído **no se empieza**.
@@ -14,7 +14,7 @@ Una transacción, en este orden (el índice único `ux_app_user_single_owner` de
 4. `permissions_version += 1` en ambos (en los mismos `UPDATE`).
 5. Sesiones y familias de refresh del **nuevo** Owner revocadas (ADR-0006 §2).
 6. Resets de credencial pendientes sobre/emitidos por ambos, e invitaciones que el saliente ya no puede ofrecer.
-7. Auditoría `owner.transfer` y, lo último, `stage` del diario.
+7. Auditoría `owner.transfer` y `stage` del diario.
 8. Avisos `pg_notify` (se entregan al confirmar); commit y, ya fuera, `flush` del diario.
 """
 
@@ -151,6 +151,10 @@ class OwnerTransferService:
                 if denial is not None:
                     return denial
 
+                # El actor se carga antes de degradarlo: la auditoría de este traspaso y de las revocaciones
+                # A3/A4 debe llevar el rol con el que actuó (`owner`), no el que tiene tras el UPDATE.
+                actor = await load_audit_actor(connection, user_id=actor_id, session_id=session_id)
+
                 # Degradar antes de promover: el índice único de Owner no admite dos filas ni un instante.
                 await connection.execute(
                     _SET_ROLE_SQL, {"role": Role.ADMIN.value, "now": now, "user_id": actor_id}
@@ -164,7 +168,6 @@ class OwnerTransferService:
                 revoked_ids = [row["id"] for row in revoked.mappings()]
                 await connection.execute(_REVOKE_REFRESH_TOKENS_SQL, revocation)
 
-                actor = await load_audit_actor(connection, user_id=actor_id, session_id=session_id)
                 # A3: ni resets sobre ellos ni los que emitieron siguen siendo canjeables.
                 await revoke_credential_resets_on_or_issued_by(connection, user_id=actor_id, actor=actor)
                 await revoke_credential_resets_on_or_issued_by(connection, user_id=target_id, actor=actor)
@@ -197,15 +200,17 @@ class OwnerTransferService:
                         change_summary=ChangeSummary.role_changed(Role.ADMIN, Role.OWNER),
                     ),
                 )
+                # El digest se lee de la base y el payload lo lleva en hexadecimal (ADR-0039 §8).
+                digest = (await connection.execute(_READ_DIGEST_HEX_SQL, {"user_id": target_id})).scalar_one()
+                if digest is None:
+                    raise ValueError("owner_transferred: el destino no tiene subject_digest")
+                # Paso 7 de la spec: el diario va antes que los avisos, que sólo son entrega al confirmar.
+                await stage(connection, "owner_transferred", {"to_digest": digest}, user_id=actor_id)
                 await notify_permissions_changed(connection, actor_id)
                 await notify_permissions_changed(connection, target_id)
                 await notify_sessions_revoked(
                     connection, target_id, revoked_ids, REVOKE_REASON_OWNER_TRANSFERRED
                 )
-                # El digest se lee de la base y el payload lo lleva en hexadecimal (ADR-0039 §8).
-                digest = (await connection.execute(_READ_DIGEST_HEX_SQL, {"user_id": target_id})).scalar_one()
-                # Lo último que bloquea la transacción (N5).
-                await stage(connection, "owner_transferred", {"to_digest": digest}, user_id=actor_id)
                 return OwnerTransferred()
 
     async def _denial(
@@ -249,4 +254,4 @@ class OwnerTransferService:
         try:
             await self._journal_flush()
         except Exception as exc:  # noqa: BLE001 - el traspaso ya está hecho; sólo la clase al log
-            logger.error("admin.users.make_owner: vaciado del diario fallido error=%s", type(exc).__name__)
+            logger.error("admin.users.owner_transfer: vaciado del diario fallido error=%s", type(exc).__name__)

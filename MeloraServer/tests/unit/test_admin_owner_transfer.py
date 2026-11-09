@@ -133,6 +133,7 @@ async def test_each_service_outcome_maps_to_its_http_status(outcome: object, sta
 
     assert response.status_code == status
     assert response.json()["code"] == code
+    assert response.headers["cache-control"] == "no-store"
     if status == 503:
         assert response.headers["retry-after"] == "5"
 
@@ -159,6 +160,7 @@ async def test_the_database_down_while_verifying_the_password_is_503_unavailable
 
     assert response.status_code == 503
     assert response.json()["code"] == "unavailable"
+    assert response.headers["cache-control"] == "no-store"
     assert service.calls == []
 
 

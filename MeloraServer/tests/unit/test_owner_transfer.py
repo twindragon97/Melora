@@ -74,6 +74,7 @@ class _Connection:
             return _Result(self._engine.rows.get(params["user_id"]))
         if statement is module._SET_ROLE_SQL:
             self._engine.order.append(f"set_role:{params['role']}:{params['user_id'].int}")
+            self._engine.rows[params["user_id"]]["role"] = params["role"]
             return _Result()
         if statement is module._REVOKE_SESSIONS_SQL:
             self._engine.order.append(f"revoke_sessions:{params['user_id'].int}:{params['reason']}")
@@ -83,7 +84,7 @@ class _Connection:
             return _Result()
         if statement is module._READ_DIGEST_HEX_SQL:
             self._engine.order.append("read_digest")
-            return _Result(scalar=DIGEST)
+            return _Result(scalar=self._engine.digest)
         raise AssertionError("sentencia inesperada")
 
 
@@ -92,6 +93,7 @@ class _Engine:
         self.order: list[str] = []
         self.locked: list[uuid.UUID] = []
         self.down = False
+        self.digest: str | None = DIGEST
         self.rows = {
             OWNER_ID: _row(OWNER_ID, Role.OWNER),
             ADMIN_ID: _row(ADMIN_ID, Role.ADMIN),
@@ -141,7 +143,9 @@ class _Harness:
                 raise RuntimeError("disco")
 
         async def fake_actor(connection, *, user_id, session_id):  # type: ignore[no-untyped-def]
-            return AuditActor.user(user_id=user_id, display_name="Actor", role=Role.OWNER, session_id=session_id)
+            # Como la real: lee el rol que la base tiene en ese momento, que cambia con el UPDATE.
+            current_role = Role(self.engine.rows[user_id]["role"])
+            return AuditActor.user(user_id=user_id, display_name="Actor", role=current_role, session_id=session_id)
 
         async def fake_reset_revoke(connection, *, user_id, actor):  # type: ignore[no-untyped-def]
             self.engine.order.append(f"reset_revoke:{user_id.int}")
@@ -197,10 +201,29 @@ async def test_traspasa_en_el_orden_de_la_spec_y_vacia_tras_el_commit(monkeypatc
         f"set_role:admin:{OWNER_ID.int}", f"set_role:owner:{ADMIN_ID.int}",
         f"revoke_sessions:{ADMIN_ID.int}:owner_transferred", f"revoke_refresh:{ADMIN_ID.int}",
         f"reset_revoke:{OWNER_ID.int}", f"reset_revoke:{ADMIN_ID.int}", "invitation_revoke",
-        "record",
+        "record", "read_digest", "stage",
         f"notify_permissions:{OWNER_ID.int}", f"notify_permissions:{ADMIN_ID.int}", "notify_sessions",
-        "read_digest", "stage", "commit", "flush",
+        "commit", "flush",
     ]
+
+
+async def test_el_actor_auditado_es_owner_aunque_el_traspaso_lo_degrade(monkeypatch: pytest.MonkeyPatch) -> None:
+    harness = _Harness(monkeypatch)
+    await harness.transfer(OWNER_ID, ADMIN_ID)
+
+    assert harness.recorded[0].actor.role is Role.OWNER
+    assert harness.engine.rows[OWNER_ID]["role"] == Role.ADMIN.value  # el UPDATE sí se aplicó
+
+
+async def test_un_destino_sin_digest_falla_y_no_deja_diario(monkeypatch: pytest.MonkeyPatch) -> None:
+    harness = _Harness(monkeypatch)
+    harness.engine.digest = None
+
+    with pytest.raises(ValueError):
+        await harness.transfer(OWNER_ID, ADMIN_ID)
+    assert harness.staged == []
+    assert "rollback" in harness.engine.order
+    assert "flush" not in harness.engine.order
 
 
 async def test_degrada_al_owner_antes_de_promover_al_destino(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -61,19 +61,23 @@ def _request_id(request: Request) -> str | None:
 
 
 def _not_found(request: Request) -> JSONResponse:
-    return problem_response(
+    response = problem_response(
         status_code=404,
         title="No encontrado",
         code="users.not_found",
         detail="El usuario no existe.",
         request_id=_request_id(request),
     )
+    response.headers.update(_NO_STORE)
+    return response
 
 
 def _conflict(request: Request, *, code: str, detail: str) -> JSONResponse:
-    return problem_response(
+    response = problem_response(
         status_code=409, title="Conflicto", code=code, detail=detail, request_id=_request_id(request)
     )
+    response.headers.update(_NO_STORE)
+    return response
 
 
 def _unavailable(request: Request, *, code: str, detail: str) -> JSONResponse:
@@ -86,18 +90,21 @@ def _unavailable(request: Request, *, code: str, detail: str) -> JSONResponse:
         retry_after_s=_RETRY_AFTER_SECONDS,
     )
     response.headers[RETRY_AFTER_HEADER] = str(_RETRY_AFTER_SECONDS)
+    response.headers.update(_NO_STORE)
     return response
 
 
 def _problem_for(result: OwnerTransferResult, request: Request) -> Response:
     if isinstance(result, NotOwner):
-        return problem_response(
+        response = problem_response(
             status_code=403,
             title="Prohibido",
             code="auth.permission_denied",
             detail="No tienes permiso para esta operación.",
             request_id=_request_id(request),
         )
+        response.headers.update(_NO_STORE)
+        return response
     if isinstance(result, TargetNotFound):
         return _not_found(request)
     if isinstance(result, TargetNotActiveAdmin):
