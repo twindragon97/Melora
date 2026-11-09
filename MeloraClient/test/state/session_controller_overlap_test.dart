@@ -12,6 +12,7 @@ import 'package:melora_client/data/api/admin_users_repository.dart';
 import 'package:melora_client/domain/session.dart';
 import 'package:melora_client/domain/user.dart';
 import 'package:melora_client/state/admin_audit.dart';
+import 'package:melora_client/state/admin_downloads_queue.dart';
 import 'package:melora_client/state/admin_users.dart';
 import 'package:melora_client/ui/strings/app_strings.dart';
 
@@ -219,6 +220,26 @@ void main() {
         ),
         isFalse,
       );
+    },
+  );
+
+  test(
+    'cerrar sesión invalida la cola de descargas de administración',
+    () async {
+      await signIn('ana');
+      int notifications = 0;
+      harness.container.listen(adminDownloadsQueueProvider, (_, _) {
+        notifications++;
+      });
+      await _settle();
+      final int beforeSignOut = notifications;
+
+      await harness.controller.signOut();
+      await _settle();
+
+      // Si sólo la invalidación la reconstruye, hay al menos un aviso nuevo
+      // (cargando); sin ella el valor de quien salió se queda.
+      expect(notifications, greaterThan(beforeSignOut));
     },
   );
 }

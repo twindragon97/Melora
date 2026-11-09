@@ -3,10 +3,6 @@
 // tienen la forma que emite el servidor.
 library;
 
-import 'dart:async';
-import 'dart:convert';
-import 'dart:typed_data';
-
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -17,8 +13,6 @@ import 'package:melora_client/app/theme/melora_shell.dart';
 import 'package:melora_client/app/theme/melora_theme.dart';
 import 'package:melora_client/data/api/auth_repository.dart'
     show sessionDioProvider;
-import 'package:melora_client/domain/session.dart';
-import 'package:melora_client/domain/user.dart';
 import 'package:melora_client/features/admin/admin_screen.dart';
 import 'package:melora_client/features/settings/desktop_settings_screen.dart';
 import 'package:melora_client/state/playback_controller.dart';
@@ -27,116 +21,9 @@ import 'package:melora_client/state/toast_controller.dart';
 import 'package:melora_client/ui/melora_toggle.dart';
 import 'package:melora_client/ui/strings/app_strings.dart';
 
-Map<String, Object?> _account(
-  String id,
-  String displayName,
-  int jobs,
-  String tag,
-) => <String, Object?>{
-  'user_id': id,
-  'display_name': displayName,
-  'username': displayName.toLowerCase(),
-  'avatar_version': null,
-  'jobs': jobs,
-  'tag': tag,
-};
+import '../support/admin_queue_fixtures.dart';
 
-Map<String, Object?> _body({
-  int downloading = 2,
-  int queued = 4,
-  int failed = 9,
-  int retryable = 7,
-  List<Map<String, Object?>>? accounts,
-  Map<String, Object?>? brake,
-  bool paused = false,
-}) => <String, Object?>{
-  'stats': <String, Object?>{
-    'downloading': downloading,
-    'queued': queued,
-    'failed': failed,
-    'retryable_failed': retryable,
-  },
-  'accounts':
-      accounts ??
-      <Map<String, Object?>>[
-        _account('u-joel', 'Joel', 3, 'active'),
-        _account('u-marta', 'Marta', 2, 'active'),
-        _account('u-luis', 'Luis', 1, 'queued'),
-      ],
-  'pause': <String, Object?>{
-    'paused': paused,
-    'paused_at': null,
-    'paused_by': null,
-  },
-  'brake':
-      brake ??
-      <String, Object?>{'state': 'none', 'reason': null, 'until': null},
-  'max_parallel_jobs': 2,
-  'max_parallel_jobs_limit': 4,
-  'generated_at': '2026-11-09T13:20:00+00:00',
-};
-
-class _Adapter implements HttpClientAdapter {
-  _Adapter(this.body);
-
-  final Map<String, Object?> body;
-  final List<RequestOptions> requests = <RequestOptions>[];
-
-  @override
-  void close({bool force = false}) {}
-
-  @override
-  Future<ResponseBody> fetch(
-    RequestOptions options,
-    Stream<Uint8List>? requestStream,
-    Future<void>? cancelFuture,
-  ) async {
-    requests.add(options);
-    return ResponseBody.fromString(
-      jsonEncode(body),
-      200,
-      headers: <String, List<String>>{
-        Headers.contentTypeHeader: <String>['application/json'],
-      },
-    );
-  }
-}
-
-class _Session extends SessionController {
-  @override
-  SessionState build() => SessionState(
-    phase: ConnectionPhase.authenticated,
-    server: const ServerInfo(
-      serverName: 'Melora',
-      url: 'http://melora.test',
-      productId: 'melora',
-      apiVersion: 'v1',
-      minimumClientVersion: '1.0.0',
-      authenticationRequired: true,
-      serverVersion: '1.4.0',
-      serverFeatures: <String>[],
-    ),
-    user: User(
-      id: 'u-joel',
-      username: 'joel',
-      displayName: 'Joel',
-      email: 'joel@melora.test',
-      role: Role.owner,
-      permissions: const <Permission>{Permission.downloadsQueueRead},
-      avatarArtworkId: null,
-      memberSince: DateTime.utc(2026),
-      trackCount: 0,
-    ),
-    permissions: const <Permission>{Permission.downloadsQueueRead},
-    rememberDevice: false,
-    activeSessions: const [],
-  );
-
-  @override
-  Future<void> refreshActiveSessions() async {}
-}
-
-Future<_Adapter> _pump(
+Future<QueueAdapter> _pump(
   WidgetTester tester,
   Map<String, Object?> body,
   Widget home,
@@ -144,13 +31,17 @@ Future<_Adapter> _pump(
   tester.view.physicalSize = const Size(1400, 2000);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
-  final _Adapter adapter = _Adapter(body);
+  final QueueAdapter adapter = QueueAdapter(
+    (RequestOptions options) => options.uri.path.endsWith('/avatar')
+        ? ResponseBody.fromBytes(queueTinyPng, 200)
+        : queueJson(body),
+  );
   final ProviderContainer container = ProviderContainer(
     overrides: [
       platformOverrideProvider.overrideWithValue(MeloraShell.desktop),
       playbackSchedulerProvider.overrideWithValue((_, _) {}),
       toastSchedulerProvider.overrideWithValue((_, _) {}),
-      sessionControllerProvider.overrideWith(_Session.new),
+      sessionControllerProvider.overrideWith(QueueSession.new),
       sessionDioProvider.overrideWithValue(Dio()..httpClientAdapter = adapter),
     ],
   );
@@ -180,7 +71,7 @@ void main() {
     testWidgets('D01: tabla de cuentas, cifras y ajustes lado a lado', (
       WidgetTester tester,
     ) async {
-      final _Adapter adapter = await _pump(tester, _body(), queue);
+      final QueueAdapter adapter = await _pump(tester, queueBody(), queue);
 
       expect(find.text(AppStrings.adminQueueTitle), findsOneWidget);
       expect(find.text(AppStrings.adminQueueLead), findsOneWidget);
@@ -225,13 +116,41 @@ void main() {
       expect(adapter.requests.length, 1);
     });
 
+    testWidgets('con avatar_version la tabla pide la foto y la pinta', (
+      WidgetTester tester,
+    ) async {
+      final QueueAdapter adapter = await _pump(
+        tester,
+        queueBody(
+          accounts: <Map<String, Object?>>[
+            queueAccount(
+              'u-joel',
+              'Joel',
+              'joel',
+              3,
+              'active',
+              avatarVersion: 'v1',
+            ),
+            queueAccount('u-luis', 'Luis', 'luis', 1, 'queued'),
+          ],
+        ),
+        queue,
+      );
+
+      expect(
+        adapter.requests.map((RequestOptions r) => r.uri.path),
+        contains('/api/v1/users/u-joel/avatar'),
+      );
+      expect(find.byType(Image), findsOneWidget);
+    });
+
     testWidgets('D02: el freno sale como nota ámbar de lectura', (
       WidgetTester tester,
     ) async {
       final DateTime until = DateTime.utc(2026, 11, 9, 14, 32);
       await _pump(
         tester,
-        _body(
+        queueBody(
           downloading: 0,
           queued: 6,
           brake: <String, Object?>{
@@ -260,7 +179,7 @@ void main() {
     ) async {
       await _pump(
         tester,
-        _body(
+        queueBody(
           downloading: 0,
           queued: 0,
           failed: 0,
@@ -282,7 +201,11 @@ void main() {
     testWidgets('los controles de «Queue settings» están deshabilitados', (
       WidgetTester tester,
     ) async {
-      final _Adapter adapter = await _pump(tester, _body(paused: true), queue);
+      final QueueAdapter adapter = await _pump(
+        tester,
+        queueBody(paused: true),
+        queue,
+      );
 
       final MeloraToggle toggle = tester.widget<MeloraToggle>(
         find.byType(MeloraToggle),
@@ -322,7 +245,7 @@ void main() {
         addTearDown(router.dispose);
         await _pump(
           tester,
-          _body(downloading: 2, queued: 4),
+          queueBody(downloading: 2, queued: 4),
           MaterialApp.router(
             theme: MeloraTheme.desktop(),
             routerConfig: router,

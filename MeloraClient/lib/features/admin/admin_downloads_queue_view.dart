@@ -24,6 +24,7 @@ import '../../data/api/admin_downloads_queue_repository.dart';
 import '../../domain/track.dart';
 import '../../state/admin_downloads_queue.dart';
 import '../../state/admin_users.dart';
+import '../../state/session_controller.dart';
 import '../../ui/settings_group.dart';
 import '../../ui/strings/app_strings.dart';
 import '../profile/sub_page.dart';
@@ -46,8 +47,11 @@ class _AdminDownloadsQueueViewState
 
   /// Última cola que llegó bien: si una relectura falla se sigue pintando con
   /// el aviso encima, en vez de sustituir las cifras por el error (R4). El 403
-  /// sí la borra: ya no hay nada que la persona pueda ver.
+  /// sí la borra: ya no hay nada que la persona pueda ver. También se borra si
+  /// cambian el servidor o la cuenta con que se leyó, o desaparece alguno.
   AdminDownloadsQueue? _lastQueue;
+  String? _lastQueueServerUrl;
+  String? _lastQueueUserId;
   bool _isForbidden = false;
 
   @override
@@ -90,11 +94,27 @@ class _AdminDownloadsQueueViewState
     );
     final AdminDownloadsQueueResult? result = async.value;
     final MeloraShell shell = ref.watch(meloraShellProvider);
+    final String? serverUrl = ref.watch(
+      sessionControllerProvider.select((s) => s.server?.url),
+    );
+    final String? userId = ref.watch(
+      sessionControllerProvider.select((s) => s.user?.id),
+    );
     _isForbidden = result is AdminDownloadsQueueForbidden;
+    // Las cifras de otro servidor o de otra cuenta no se enseñan ni como
+    // «última buena»: con la sesión cambiada, o ida, se descartan.
+    final bool isSameSession =
+        serverUrl != null &&
+        userId != null &&
+        serverUrl == _lastQueueServerUrl &&
+        userId == _lastQueueUserId;
+    if (!isSameSession || _isForbidden) {
+      _lastQueue = null;
+    }
     if (result is AdminDownloadsQueueLoaded) {
       _lastQueue = result.queue;
-    } else if (_isForbidden) {
-      _lastQueue = null;
+      _lastQueueServerUrl = serverUrl;
+      _lastQueueUserId = userId;
     }
     final AdminDownloadsQueue? lastQueue = _lastQueue;
     // Un fallo con cola anterior: las cifras siguen, con el aviso encima.
@@ -267,10 +287,13 @@ class _AccountsTable extends StatelessWidget {
   final List<AdminQueueAccount> accounts;
   final List<Uint8List?> avatars;
 
-  static const int _accountFlex = 5;
-  static const int _jobsFlex = 2;
-  static const int _stateFlex = 2;
-  static const double _chevronWidth = 24;
+  // `.cq`: `2.4fr 1fr 1fr 28px`, gap 14 (`m24c-desktop.html`).
+  static const int _accountFlex = 24;
+  static const int _jobsFlex = 10;
+  static const int _stateFlex = 10;
+  static const double _chevronWidth = 28;
+  static const double _columnGap = 14;
+  static const double _cardRadius = 16;
 
   @override
   Widget build(BuildContext context) {
@@ -278,7 +301,10 @@ class _AccountsTable extends StatelessWidget {
       flex: flex,
       child: Text(
         text.toUpperCase(),
-        style: AppTypography.overline.copyWith(color: AppColors.textFaint),
+        style: AppTypography.overline.copyWith(
+          fontSize: 10.5,
+          color: AppColors.textFaint,
+        ),
       ),
     );
     return Column(
@@ -290,25 +316,28 @@ class _AccountsTable extends StatelessWidget {
         ),
         const SizedBox(height: 9),
         ClipRRect(
-          borderRadius: BorderRadius.circular(18),
+          borderRadius: BorderRadius.circular(_cardRadius),
           child: DecoratedBox(
             decoration: BoxDecoration(
               color: AppColors.surface,
-              borderRadius: BorderRadius.circular(18),
+              borderRadius: BorderRadius.circular(_cardRadius),
               border: Border.all(color: AppColors.cardBorder),
             ),
             child: Column(
               children: <Widget>[
                 Padding(
                   padding: const EdgeInsets.symmetric(
-                    horizontal: 15,
+                    horizontal: 18,
                     vertical: 10,
                   ),
                   child: Row(
                     children: <Widget>[
                       header(AppStrings.adminQueueColumnAccount, _accountFlex),
+                      const SizedBox(width: _columnGap),
                       header(AppStrings.adminQueueColumnJobs, _jobsFlex),
+                      const SizedBox(width: _columnGap),
                       header(AppStrings.adminQueueColumnState, _stateFlex),
+                      const SizedBox(width: _columnGap),
                       const SizedBox(width: _chevronWidth),
                     ],
                   ),
@@ -327,8 +356,8 @@ class _AccountsTable extends StatelessWidget {
         ? AppColors.blueLight
         : AppColors.warningLight;
     return Container(
-      constraints: const BoxConstraints(minHeight: 56),
-      padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 10),
+      constraints: const BoxConstraints(minHeight: 58),
+      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
       decoration: const BoxDecoration(
         border: Border(top: BorderSide(color: AppColors.rowDivider)),
       ),
@@ -354,13 +383,18 @@ class _AccountsTable extends StatelessWidget {
               ],
             ),
           ),
+          const SizedBox(width: _columnGap),
           Expanded(
             flex: _jobsFlex,
             child: Text(
               AppStrings.adminJobCount(account.jobs),
-              style: AppTypography.caption.copyWith(fontSize: 12.5),
+              style: AppTypography.caption.copyWith(
+                fontSize: 13,
+                color: AppColors.textSecondary,
+              ),
             ),
           ),
+          const SizedBox(width: _columnGap),
           Expanded(
             flex: _stateFlex,
             child: Align(
@@ -380,6 +414,7 @@ class _AccountsTable extends StatelessWidget {
                       : AppStrings.adminJobQueued,
                   style: AppTypography.badge.copyWith(
                     fontSize: 10.5,
+                    fontWeight: FontWeight.w700,
                     letterSpacing: 0,
                     color: tagColor,
                   ),
@@ -387,6 +422,7 @@ class _AccountsTable extends StatelessWidget {
               ),
             ),
           ),
+          const SizedBox(width: _columnGap),
           const SizedBox(
             width: _chevronWidth,
             child: Align(

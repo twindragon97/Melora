@@ -37,6 +37,7 @@ import '../mock/mock_users.dart' as mock_users;
 import 'listen_outbox.dart' show listenOutboxProvider;
 import '../ui/strings/app_strings.dart';
 import 'admin_audit.dart' show adminAuditProvider;
+import 'admin_downloads_queue.dart' show adminDownloadsQueueProvider;
 import 'admin_users.dart'
     show
         adminInvitationsProvider,
@@ -352,7 +353,10 @@ class SessionController extends Notifier<SessionState>
     if (ref.read(sessionEndingProvider)) {
       return;
     }
-    await _persistRefreshToken(tokens.refreshToken, remember: state.rememberDevice);
+    await _persistRefreshToken(
+      tokens.refreshToken,
+      remember: state.rememberDevice,
+    );
   }
 
   @override
@@ -496,8 +500,9 @@ class SessionController extends Notifier<SessionState>
     final int epoch = _sessionEpoch;
     String written = refreshToken;
     while (true) {
-      final TokenStoreWriteResult result =
-          await ref.read(tokenStoreProvider).writeRefreshToken(written);
+      final TokenStoreWriteResult result = await ref
+          .read(tokenStoreProvider)
+          .writeRefreshToken(written);
       // Sin comprobar la época, un guardado tardío borraría de memoria el token
       // del usuario siguiente.
       if (result != TokenStoreWriteResult.saved || _sessionEpoch != epoch) {
@@ -1132,20 +1137,21 @@ class SessionController extends Notifier<SessionState>
         .read(authRepositoryProvider)
         .listSessions(baseUrl: baseUrl);
     return switch (result) {
-      SessionListSuccess(:final response) => response.items
-          .map(
-            (SessionListItemResponse item) => Session(
-              id: item.id,
-              user: user,
-              deviceName: item.deviceName,
-              platform: item.platform,
-              createdAt: item.createdAt,
-              lastSeenAt: item.lastSeenAt,
-              isCurrent: item.isCurrent,
-              rememberDevice: item.rememberDevice,
-            ),
-          )
-          .toList(),
+      SessionListSuccess(:final response) =>
+        response.items
+            .map(
+              (SessionListItemResponse item) => Session(
+                id: item.id,
+                user: user,
+                deviceName: item.deviceName,
+                platform: item.platform,
+                createdAt: item.createdAt,
+                lastSeenAt: item.lastSeenAt,
+                isCurrent: item.isCurrent,
+                rememberDevice: item.rememberDevice,
+              ),
+            )
+            .toList(),
       SessionListFailure() => const <Session>[],
     };
   }
@@ -1223,6 +1229,7 @@ class SessionController extends Notifier<SessionState>
       ..invalidate(adminInvitationsProvider)
       ..invalidate(adminUserDetailProvider)
       ..invalidate(adminAuditProvider)
+      ..invalidate(adminDownloadsQueueProvider)
       // Likes, álbumes guardados y artistas seguidos (M10): cada uno ya se
       // vacía por su cuenta al cambiar de usuario, pero sólo si el cambio pasa
       // por «no autenticado». Aquí la invariante no depende de eso (§2.5).
@@ -1364,7 +1371,9 @@ class SessionController extends Notifier<SessionState>
     }
     final TokenStoreClearResult cleared = await _clearStoredCredentials();
     _inMemoryRefreshToken = null;
-    _resetToAuthRequired(forgetFailed: cleared == TokenStoreClearResult.retained);
+    _resetToAuthRequired(
+      forgetFailed: cleared == TokenStoreClearResult.retained,
+    );
     await _forgetUserDeviceData(departingUserId);
     await _sweepArtworkDisk();
   }
@@ -1383,11 +1392,13 @@ class SessionController extends Notifier<SessionState>
     // tardaría la suma de los plazos justo cuando hay que avisar de `forgetFailed`.
     final Map<String, Future<void> Function()> deletions =
         <String, Future<void> Function()>{
-          'listens': () =>
-              ref.container.read(listenOutboxProvider.notifier).forgetStored(userId),
+          'listens': () => ref.container
+              .read(listenOutboxProvider.notifier)
+              .forgetStored(userId),
           'playlist view': () =>
               ref.read(playlistViewSortStoreProvider).delete(userId),
-          'liked view': () => ref.read(likedViewSortStoreProvider).delete(userId),
+          'liked view': () =>
+              ref.read(likedViewSortStoreProvider).delete(userId),
           'albums view': () =>
               ref.read(savedAlbumsViewStoreProvider).delete(userId),
           'artists view': () =>
@@ -1400,7 +1411,10 @@ class SessionController extends Notifier<SessionState>
     ]);
   }
 
-  Future<void> _runDeletion(String name, Future<void> Function() deletion) async {
+  Future<void> _runDeletion(
+    String name,
+    Future<void> Function() deletion,
+  ) async {
     try {
       await deletion();
     } catch (error) {
@@ -1824,7 +1838,9 @@ class SessionController extends Notifier<SessionState>
     }
     final TokenStoreClearResult cleared = await _clearStoredCredentials();
     _inMemoryRefreshToken = null;
-    _resetToAuthRequired(forgetFailed: cleared == TokenStoreClearResult.retained);
+    _resetToAuthRequired(
+      forgetFailed: cleared == TokenStoreClearResult.retained,
+    );
     await _forgetUserDeviceData(departingUserId);
     await _sweepArtworkDisk();
     return true;
@@ -2007,9 +2023,7 @@ class SessionController extends Notifier<SessionState>
       case RefreshUnavailable():
         // R-C6: sin respuesta, la credencial se conserva y se explica que
         // fue la red, no una sesión rechazada.
-        state = state.copyWith(
-          errorMessage: AppStrings.loginServerUnreachable,
-        );
+        state = state.copyWith(errorMessage: AppStrings.loginServerUnreachable);
     }
   }
 }
