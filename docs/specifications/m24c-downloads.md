@@ -25,12 +25,22 @@ de `docs/improvements.md` §28.13 (aquí «§13»): el «Try again» de un usuar
 | Entrega | Contenido | Migración | Piezas | Marcos |
 |---|---|---|---|---|
 | **M24c-1** | **Vista de la cola, sólo lectura, + tiempo real admin.** `GET /admin/downloads/queue`: cifras Downloading/Queued/Failed, «N can be retried», «Jobs by account», estado de pausa (quién y cuándo), freno, `max_parallel_jobs`. Evento SSE `admin.downloads_queue.changed`. Trigger `melora_scheduler`. El cliente deja el mock entero; los controles se pintan pero quedan **inertes y deshabilitados** hasta su entrega | **0066** trigger de aviso en `acquisition_scheduler` | S1 servidor (GET + proyección), S2 tiempo real (hub admin + canal), I1, C1 (móvil+escritorio, sólo lectura) | 01, 02, 08 / D01, D02, D08 |
-| **M24c-2** | **Pausa global.** `PUT`/`DELETE /admin/downloads/queue/pause`, confirmación al pausar, «paused by {admin} at {hora}», aviso a los hubs de usuario para que el Listener vea «Downloads are paused by the administrator» en vivo | **0067** `admin_paused_by` + `GRANT UPDATE (admin_paused_at, admin_paused_by)` | S3, I2, C2 | 03, 04, 09 / D03, D04, D09 |
-| **M24c-3** | **Concurrencia.** `PUT /admin/downloads/settings/max-parallel-jobs` (1-4), hoja/diálogo con aviso | **0068** recorte >4, `CHECK 1..4`, `GRANT UPDATE (max_parallel_jobs)` | S4, I3, C3 | 06 / D06 |
+| **M24c-2** | **Pausa global.** `PUT`/`DELETE /admin/downloads/queue/pause`, confirmación al pausar, «paused by {admin} at {hora}», aviso a los hubs de usuario para que el Listener vea «Downloads are paused by the administrator» en vivo | **0067**: `admin_paused_by` + `GRANT UPDATE (admin_paused_at, admin_paused_by)`, **y además** lo que era 0068 (recorte >4, `CHECK 1..4`, `GRANT UPDATE (max_parallel_jobs)`). Fusión del orquestador (D-345): las dos tocan los privilegios de `acquisition_scheduler`, ya están decididas y así se ahorra una batería completa | S3, I2, C2 | 03, 04, 09 / D03, D04, D09 |
+| **M24c-3** | **Concurrencia.** `PUT /admin/downloads/settings/max-parallel-jobs` (1-4), hoja/diálogo con aviso | — (su migración va en 0067) | S4, I3, C3 | 06 / D06 |
 | **M24c-4** | **Detalle de una cuenta** (sólo lectura). `GET /admin/downloads/queue/accounts/{user_id}`, registro de interés por sesión, eventos `admin.downloads_account.changed` y `admin.download.progress` | — | S5, I4, C4 | 05 (sin botones) / D05 (sin botones) |
 | **M24c-5** | **§13: el «Try again» de un usuario deja de tocar a los demás** (enmienda de ADR-0005 §8). Sin pantalla nueva | — | S6, I5 | — |
 | **M24c-6** | **Reintento masivo** de fallidos reintentables | — `[A VERIFICAR]` | S7, I6, C5 | 07, 08 / D07, D08 |
-| **M24c-7** | **Prioridad:** «Download next» / «Remove priority» sobre `admin_priority` | **0069** `GRANT UPDATE (admin_priority)` a `melora_app` | S8, I7, C6 | 05 / D05 |
+| **M24c-7** | **Prioridad:** «Download next» / «Remove priority» sobre `admin_priority` | **0068** (antes 0069) `GRANT UPDATE (admin_priority)` a `melora_app` | S8, I7, C6 | 05 / D05 |
+
+**Ajustes del orquestador (D-345):**
+- **M24c-1 se parte en dos tramos**, los dos dentro de su APROBADO:
+  - **1a:** `GET` y pantalla de solo lectura, con relectura cada 30 s.
+  - **1b:** trigger 0066, hub admin y eventos.
+
+  Cumple «tiempo real ya» sin una primera entrega de seis piezas.
+- **La migración que era 0069 pasa a llamarse 0068**, porque 0068 queda libre con la fusión.
+- **La entrada «All users · N jobs» del perfil** usa `GET /admin/downloads/queue?register=false`, que no registra
+  interés en los eventos de admin. Así abrir el perfil no da 90 s de suscripción.
 
 Orden: 1 → 2 → 3 → 4 → 5 → 6 → 7. **5 antes de 6 es obligatorio** (D-343 P5). 4 antes de 7 porque «Download next»
 vive en el detalle. Cada entrega se cierra con su revisión y auditoría antes de su paquete de prueba

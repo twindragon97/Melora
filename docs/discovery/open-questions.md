@@ -4699,6 +4699,41 @@ Tras M29 el owner elige **M23**. Inventario y preguntas en `docs/discovery/m23-m
 13. **Medir Last.fm antes de diseñar:** sí, con un script que ejecuta el owner, como en M22. Hecho:
     `docs/research/lastfm-official/mediciones-m23.md`.
 
+### D-345 · M24c: decisiones de la especificación (2026-11-09, decidida)
+
+Especificación: `docs/specifications/m24c-downloads.md` (`4dc0eb36`, `816dabf2` y siguientes). Las preguntas abiertas
+están en su §10.
+
+**Decididas por el owner:**
+- **Q0 (mejoras §13): opción B.**
+  - Quien pulsa «Try again» cierra su propia fila fallida y entra como petición nueva: o se crea un job, o se une al
+    job vivo.
+  - Las filas de los demás solicitantes no cambian, así que no hay fuga (D-34/D-83) ni cuota ajena.
+  - Efecto aceptado: la pista pasa al final de la propia cola.
+  - El reencolado del mismo job queda solo para el reintento de admin.
+- **Q2: «Download next» se desactiva con motivo** cuando la reserva de admin vale 0, es decir, con concurrencia 1 o
+  con el freno activo. Texto propio: «Needs more than one download at a time». Se mantiene la garantía de D-231.
+- **Q3:** el reintento en bloque **no** respeta la cuota de cada usuario. Lo decide el admin, queda auditado y el
+  número es exacto.
+- **Q4:** al reintentar en bloque, quien tenía la pista fallida **se une al job vivo** si ya existe otro para ella. Se
+  acepta que eso le permita deducir que otra cuenta la pidió.
+- **Q5:** el detalle de una cuenta **no** muestra la pausa propia del usuario, que es estado privado.
+
+**Decididas por el orquestador con la recomendación de la especificación** (texto, orden o clasificación):
+- **Q1:** si la cuenta que pausó ya no existe, «paused by a deleted account at {hora}».
+- **Q6:** «Nothing to retry» cuando Failed > 0 pero no hay fallos reintentables; «No failed downloads» solo con
+  Failed = 0.
+- **Q7:** con varios «Download next», sale antes el más antiguo. Hay un solo nivel y 0037 no se toca.
+- **Q8:** `upstream_changed` cuenta como fallo permanente en M24c. Va anotado a mejoras.
+
+**Planificación:**
+- **Migraciones.** 0067 y 0068 se fusionan en una sola 0067, que va con M24c-2. La de prioridad pasa a 0068.
+- **M24c-1 en dos tramos.** 1a: `GET` y pantalla con relectura. 1b: trigger, hub y eventos.
+- **Perfil.** `?register=false` para la entrada del perfil.
+- **Aislamiento del canal de admin.** Al recibir `account.permissions_changed` se borra el interés de las sesiones de
+  ese usuario, así que no hay ventana de 30 s.
+- **`admin_paused_by`.** Va sin FK y la limpia `delete_user_in_transaction`. La función de 0064 no se toca.
+
 ### D-344 · M24c-0: maquetas aprobadas (2026-11-09, decidida)
 
 El owner aprueba `docs/design/m24c-mobile.html` (marcos 01-09) y `docs/design/m24c-desktop.html` (D01-D09), en
