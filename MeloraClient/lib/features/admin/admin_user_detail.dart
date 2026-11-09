@@ -712,15 +712,13 @@ class _AdminUserDetailPanelState extends ConsumerState<AdminUserDetailPanel> {
         return const MakeOwnerFailure.banner(AppStrings.makeOwnerNotFound);
       case TransferOwnershipConflict(:final String? code):
         container.invalidate(adminUserDetailProvider(user.userId));
-        return MakeOwnerFailure.banner(
-          code == 'users.target_is_self'
-              ? AppStrings.adminUserReason(code)
-              : AppStrings.makeOwnerNotActiveAdmin,
-        );
+        return MakeOwnerFailure.banner(AppStrings.adminUserReason(code));
       case TransferOwnershipDenied(:final String? code):
         return MakeOwnerFailure.banner(AppStrings.adminUserReason(code));
       case TransferOwnershipUnavailable():
         return const MakeOwnerFailure.banner(AppStrings.makeOwnerUnavailable);
+      case TransferOwnershipRateLimited():
+        return const MakeOwnerFailure.banner(AppStrings.makeOwnerRateLimited);
       case TransferOwnershipFailure():
         return const MakeOwnerFailure.banner(AppStrings.makeOwnerFailed);
     }

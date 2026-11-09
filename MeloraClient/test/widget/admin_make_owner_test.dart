@@ -149,6 +149,10 @@ void main() {
         isA<TransferOwnershipUnavailable>(),
       );
       expect(
+        await _transfer(_Adapter(429, 'rate_limited')),
+        isA<TransferOwnershipRateLimited>(),
+      );
+      expect(
         await _transfer(_Adapter(500, 'x')),
         isA<TransferOwnershipFailure>(),
       );

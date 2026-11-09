@@ -1943,7 +1943,9 @@ abstract final class AppStrings {
   static const String makeOwnerEmptyPassword = 'Enter your password';
   static const String makeOwnerWrongPassword = "That password isn't right";
   static const String makeOwnerNotActiveAdmin =
-      'This account must be an active Admin to become the owner.';
+      'Only an active admin can become the owner';
+  static const String makeOwnerRateLimited =
+      'Too many attempts. Wait a moment and try again.';
   static const String makeOwnerNotFound =
       'This account no longer exists. Nothing changed.';
   static const String makeOwnerUnavailable =
@@ -2116,6 +2118,7 @@ abstract final class AppStrings {
     'users.target_disabled' => 'This account is disabled',
     'users.target_not_disabled' => 'This account is already active',
     'users.not_available_yet' => adminUserNotAvailableYet,
+    'users.target_not_active_admin' => makeOwnerNotActiveAdmin,
     'auth.permission_denied' => "You don't have permission to do this",
     'users.not_found' => adminUserNotFound,
     'journal.unavailable' =>

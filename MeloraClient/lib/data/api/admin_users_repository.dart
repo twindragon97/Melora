@@ -331,6 +331,11 @@ class TransferOwnershipUnavailable extends TransferOwnershipResult {
   const TransferOwnershipUnavailable();
 }
 
+/// `429 rate_limited`; la hoja no cuenta la espera, sólo pide aguardar.
+class TransferOwnershipRateLimited extends TransferOwnershipResult {
+  const TransferOwnershipRateLimited();
+}
+
 /// Sin respuesta o un código que este cliente no conoce.
 class TransferOwnershipFailure extends TransferOwnershipResult {
   const TransferOwnershipFailure();
@@ -363,6 +368,7 @@ class AdminUsersRepository {
         403 => TransferOwnershipDenied(code: code),
         404 => const TransferOwnershipNotFound(),
         409 => TransferOwnershipConflict(code: code),
+        429 => const TransferOwnershipRateLimited(),
         503 => const TransferOwnershipUnavailable(),
         _ => const TransferOwnershipFailure(),
       };

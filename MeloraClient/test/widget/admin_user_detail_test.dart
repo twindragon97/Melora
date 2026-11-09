@@ -1437,6 +1437,38 @@ void main() {
         expect(confirm, findsOneWidget);
       });
 
+      testWidgets('$shell: 409 con código desconocido cae en el genérico', (
+        tester,
+      ) async {
+        await open(tester, shell, () => _problem(409, 'users.algo_nuevo'));
+        expect(find.text(AppStrings.adminUserActionFailed), findsOneWidget);
+        expect(find.text(AppStrings.makeOwnerNotActiveAdmin), findsNothing);
+        expect(confirm, findsOneWidget);
+      });
+
+      testWidgets('$shell: 429 deja su aviso en la hoja', (tester) async {
+        await open(tester, shell, () => _problem(429, 'rate_limited'));
+        expect(find.text(AppStrings.makeOwnerRateLimited), findsOneWidget);
+        expect(confirm, findsOneWidget);
+      });
+
+      testWidgets('$shell: Listener, la fila dice por qué no puede ser owner', (
+        tester,
+      ) async {
+        await _pump(
+          tester,
+          shell,
+          (RequestOptions o) => _json(<String, Object?>{
+            ..._listenerDetail(),
+            'actions': <String, Object?>{
+              ...(_listenerDetail()['actions']! as Map<String, Object?>),
+              'make_owner': _denied('users.target_not_active_admin'),
+            },
+          }),
+        );
+        expect(find.text(AppStrings.makeOwnerNotActiveAdmin), findsOneWidget);
+      });
+
       testWidgets('$shell: 503 deja su mensaje en la hoja', (tester) async {
         await open(tester, shell, () => _problem(503, 'journal.unavailable'));
         expect(find.text(AppStrings.makeOwnerUnavailable), findsOneWidget);
