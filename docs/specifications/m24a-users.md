@@ -812,6 +812,7 @@ Errores: `403 INVALID_CURRENT_PASSWORD`, `403 NOT_OWNER`, `409 TARGET_NOT_ACTIVE
 | El destino no es un Admin activo | `409` | `users.target_not_active_admin` |
 | El destino es uno mismo | `409` | `users.target_is_self` |
 | El diario no está disponible | `503` con `Retry-After` | `journal.unavailable` |
+| Demasiados intentos de contraseña (limitador compartido con `/auth/reauth`, añadido en la revisión de C1) | `429` con `Retry-After` | `rate_limited` |
 | Cuerpo inválido | `422` | el de siempre |
 
 El cliente del Owner saliente no espera nada del cuerpo de la respuesta: su rol nuevo le llega por el evento de cuenta
