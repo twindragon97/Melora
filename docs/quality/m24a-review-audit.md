@@ -661,3 +661,78 @@ Los dos restos de la auditoría están en mejoras §48f, puntos 16 y 17. La bate
    - El caso «otro Admin» no se vio en el emulador porque solo había un Admin. Lo cubren las pruebas de `can_act_on` y del widget.
 
    Al terminar, `m24a3-admin` volvió a quedar como oyente desactivada.
+
+### M24a-6 · Traspaso de Owner (2026-11-09)
+
+**Piezas:**
+
+| Pieza | Commit | Qué es |
+|---|---|---|
+| S1a | `aaed6ca0` | servicio |
+| S1b | `c3c24f06` | ruta |
+| C1 | `f38e5edf` | hoja «Make owner» |
+| I1a | `02da0a77` | integración del servicio |
+| R1 | `8d21359f` | arreglos del servidor |
+| R1c-a | `4dd0903d` | arreglos del cliente |
+| R1c-b | `2e1db01c` | arreglos del cliente |
+| I1b | `6de5f358` | integración de la ruta |
+| I1c | `335d8af9` | concurrencia forzada |
+| I1c-R | `160a29f8` | correcciones de I1c |
+
+No hay migraciones. El contrato concreto está en `m24a-users.md` §7.1 (`aaf77232`, más la fila 429 en `39069f87`).
+
+**Revisión y auditoría:**
+- **Servidor.** La revisión dio FAIL por M1: el actor auditado salía como `admin` porque se cargaba después de degradar. Lo cerró R1, junto con:
+  - el diario antes de `pg_notify`;
+  - `to_digest` NULL;
+  - `no-store`;
+  - los nombres.
+
+  La re-revisión dio PASS.
+- **Cliente.** La revisión dio FAIL por dos hallazgos:
+  - M1: faltaba el texto del motivo `target_not_active_admin`.
+  - M2: la prueba del botón atrás no era nítida.
+
+  Además hubo cuatro hallazgos bajos: cerrar al llegar el 204, el doble anuncio, el 429 y los 409 desconocidos. R1c-a y R1c-b los cerraron todos, y la re-revisión dio PASS.
+- **Auditoría.** PASS sobre todo el diff y PASS en la re-auditoría de los arreglos. No hay vulnerabilidades confirmadas.
+- **Pruebas de integración.**
+  - La revisión de I1a e I1b dio PASS, con huecos anotados en mejoras §48g.8.
+  - La revisión de I1c dio PASS. Su hallazgo medio, el `gather` sin tope, se cerró en I1c-R.
+
+**Mutaciones vistas en rojo:**
+
+| Mutación | Pruebas que caen |
+|---|---|
+| Promover antes de degradar | unitaria e I1a: `ux_app_user_single_owner` |
+| Actor cargado después de degradar | unitaria de R1 |
+| Llamar al servicio antes de verificar la contraseña | 4 unitarias de la ruta |
+| Sin `PopScope` | prueba fuerte del botón atrás |
+| Sin el caso del motivo | ficha de un Listener |
+| No revocar las sesiones del entrante | I1b |
+| Sin `FOR UPDATE` | I1c, medida por el orquestador sobre la versión final |
+
+**Baterías:**
+- servidor: unitaria y arquitectura 7240;
+- integración completa: 2628, 1 omitida, exit 0, sobre `6de5f358`;
+- integración del traspaso tras I1c-R: 18;
+- cliente: 4319, con `analyze` limpio;
+- compilan Windows y el APK.
+
+**Rebuild:**
+- imágenes `:pre-m24a6`;
+- `healthz` 200;
+- md5 de 466 ficheros idéntico entre imagen y árbol;
+- `melora` sigue en 0065.
+
+**Emulador §7.3 (`melora`, ida y vuelta autorizada por el owner):**
+- `m24a3-admin` se activó y pasó a Admin. Como Owner, emití un reset sobre ella.
+- **Contraseña errónea.** Aparece «That password isn't right», la hoja sigue abierta y no cambia nada.
+- **Criterio 1.** Con la contraseña correcta:
+  - sale «m24a3-admin is now the owner»;
+  - `joel` aparece en la lista como «(you) Admin»;
+  - sobre el nuevo Owner, «Delete user…» sale con «The owner can't be changed».
+- **Criterio 2.** `m24a3-admin` inicia sesión y tiene las acciones de Owner, «Make owner» sobre `joel` incluida.
+- **Criterio 3.** El reset emitido antes del traspaso quedó revocado.
+- La auditoría registra `owner.transfer` con el actor como `owner`.
+- **Vuelta atrás.** `m24a3-admin` devolvió el Owner a `joel` y volvió a ser oyente desactivada. El diario registra 2 `owner_transferred`.
+- Al recibir el Owner se cierran todas las sesiones de quien lo recibe, así que la de Windows de `joel` también se cerró.
