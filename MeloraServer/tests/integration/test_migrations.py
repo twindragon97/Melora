@@ -498,7 +498,7 @@ async def _app_insert_listen_probe(settings: Settings, user_id, track_id, *, pla
     )
 
 
-async def test_0023_listen_rechaza_lo_que_no_cuenta_y_app_solo_lee_e_inserta(
+async def test_0023_listen_rechaza_lo_que_no_cuenta_y_app_no_actualiza(
     test_db_env: Settings,
 ) -> None:
     await apply_migrations()
@@ -547,9 +547,8 @@ async def test_0023_listen_rechaza_lo_que_no_cuenta_y_app_solo_lee_e_inserta(
             await _assert_permission_denied(
                 test_db_env, "UPDATE listen SET played_ms = 1 WHERE id = :i", {"i": missing}
             )
-            await _assert_permission_denied(
-                test_db_env, "DELETE FROM listen WHERE id = :i", {"i": missing}
-            )
+            # 0065 (M24a-5, borrar usuario) concede DELETE a la app sobre listen; UPDATE sigue denegado.
+            await _as_app(test_db_env, "DELETE FROM listen WHERE id = :i", {"i": missing})
         finally:
             async with engine.begin() as connection:
                 await connection.execute(text("DELETE FROM app_user WHERE id = :u"), {"u": user_id})
@@ -561,7 +560,7 @@ async def test_0023_listen_rechaza_lo_que_no_cuenta_y_app_solo_lee_e_inserta(
         await engine.dispose()
 
 
-async def test_0024_playlist_checks_posicion_diferida_y_sin_delete_sobre_playlist(
+async def test_0024_playlist_checks_posicion_diferida_y_delete_de_app_desde_0065(
     test_db_env: Settings,
 ) -> None:
     await apply_migrations()
@@ -646,13 +645,13 @@ async def test_0024_playlist_checks_posicion_diferida_y_sin_delete_sobre_playlis
                     )
             assert "uq_playlist_item_position" in str(raised.value)
 
-            await _assert_permission_denied(
-                test_db_env, "DELETE FROM playlist WHERE id = :i", {"i": playlist_id}
-            )
             await _as_app(test_db_env, "UPDATE playlist SET revision = 2 WHERE id = :i", {"i": playlist_id})
+            # 0065 (M24a-5, borrar usuario) concede DELETE a la app sobre playlist. playlist_item ya lo
+            # tenia desde 0024.
             await _as_app(
                 test_db_env, "DELETE FROM playlist_item WHERE playlist_id = :i", {"i": playlist_id}
             )
+            await _as_app(test_db_env, "DELETE FROM playlist WHERE id = :i", {"i": playlist_id})
         finally:
             async with engine.begin() as connection:
                 # La cascada app_user -> playlist -> playlist_item hace el resto.

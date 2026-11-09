@@ -574,7 +574,7 @@ async def test_cada_check_de_acquisition_scheduler_rechaza_fuera_de_rango_y_acep
         await _update_scheduler_rolled_back(test_db_env, limit)
 
 
-async def test_melora_app_no_tiene_delete_ni_insert_sobre_user_scheduler_state(
+async def test_melora_app_solo_tiene_select_y_delete_sobre_user_scheduler_state(
     test_db_env: Settings,
 ) -> None:
     seeded = await _seed_job(test_db_env)
@@ -587,10 +587,11 @@ async def test_melora_app_no_tiene_delete_ni_insert_sobre_user_scheduler_state(
             )
             for privilege in ("SELECT", "INSERT", "UPDATE", "DELETE")
         }
-        assert privileges == {"SELECT": True, "INSERT": False, "UPDATE": False, "DELETE": False}
+        # 0065 (M24a-5, borrar usuario) concede DELETE a la app; INSERT y UPDATE siguen denegados.
+        assert privileges == {"SELECT": True, "INSERT": False, "UPDATE": False, "DELETE": True}
         await _assert_permission_denied(
             test_db_env,
-            "DELETE FROM user_scheduler_state WHERE user_id = :u",
+            "UPDATE user_scheduler_state SET user_id = user_id WHERE user_id = :u",
             {"u": seeded.user_id},
         )
     finally:

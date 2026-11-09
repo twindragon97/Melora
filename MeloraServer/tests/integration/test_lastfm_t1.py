@@ -25,6 +25,7 @@ from tests.integration.test_migration_0044 import (
     _insert_pending,
     _new_user,
 )
+from tests.support.subject_digest import SQL_SUBJECT_DIGEST_FROM_ID_PARAM
 
 #: Versiones que ninguna otra prueba ni tabla usa.
 LINK_VERSION = 21
@@ -80,33 +81,74 @@ async def test_read_key_versions_ve_los_tombstones_ademas_de_las_dos_tablas(
     url = test_db_env.owner_database_url
     engine = create_async_engine(url, poolclass=NullPool)
     async with engine.begin() as connection:
-        victim = await _new_user(connection)
         survivor = await _new_user(connection)
-        await connection.execute(
-            text("UPDATE app_user SET username = :n WHERE id = :u"),
-            {"n": f"t1del{victim.hex[:8]}", "u": victim},
-        )
+        # El tombstone copia la versión del digest de la fila `app_user` (la función SQL
+        # `delete_user_account`, nunca el llavero). Un trigger hace inmutable esa columna
+        # (M24a N3), así que el victim nace ya con la versión única en vez de actualizarse.
+        victim = uuid.uuid4()
         victim_name = f"t1del{victim.hex[:8]}"
+        await connection.execute(
+            text(
+                "INSERT INTO app_user (id, username, email, display_name, password_hash, role, "
+                "created_at, updated_at, subject_digest, digest_key_version) "
+                "VALUES (:id, :n, :n, :n, 'x', 'listener', now(), now(), "
+                f"{SQL_SUBJECT_DIGEST_FROM_ID_PARAM}, :v)"
+            ),
+            {"id": victim, "n": victim_name, "v": TOMBSTONE_VERSION},
+        )
     try:
         async with engine.begin() as connection:
             await _insert_link(connection, survivor, username="t1surv", version=LINK_VERSION)
-        assert TOMBSTONE_VERSION not in await read_key_versions_in_use(url)
+        # El victim está en `app_user` con la 23: ya cuenta, pero por esa tabla.
+        assert TOMBSTONE_VERSION in await read_key_versions_in_use(url)
 
-        await delete_user(test_db_env, _keyring(TOMBSTONE_VERSION), victim_name)
+        await delete_user(test_db_env, _keyring(1), victim_name)
+
+        async with engine.connect() as connection:
+            tombstone_versions = (
+                await connection.execute(
+                    text("SELECT digest_key_version FROM user_tombstone WHERE digest_key_version = :v"),
+                    {"v": TOMBSTONE_VERSION},
+                )
+            ).scalars().all()
+            gone = (
+                await connection.execute(
+                    text("SELECT count(*) FROM app_user WHERE id = :u"), {"u": victim}
+                )
+            ).scalar_one()
+        assert gone == 0
+        assert tombstone_versions == [TOMBSTONE_VERSION]
+
+        # El espejo `user_deleted` del diario también copia la versión y, dejado ahí, taparía
+        # la rama del tombstone (una mutación que la quitara seguiría en verde). Se retira para
+        # que la versión sólo pueda venir de `user_tombstone`.
+        async with engine.begin() as connection:
+            await connection.execute(
+                text(
+                    "DELETE FROM security_journal_entry WHERE tombstone_id IN "
+                    "(SELECT id FROM user_tombstone WHERE digest_key_version = :v)"
+                ),
+                {"v": TOMBSTONE_VERSION},
+            )
 
         versions = await read_key_versions_in_use(url)
         assert TOMBSTONE_VERSION in versions
         assert LINK_VERSION in versions
     finally:
         async with engine.begin() as connection:
+            # El borrado deja entradas de diario que apuntan al tombstone (FK).
+            await connection.execute(
+                text(
+                    "DELETE FROM security_journal_entry WHERE tombstone_id IN "
+                    "(SELECT id FROM user_tombstone WHERE digest_key_version = :v)"
+                ),
+                {"v": TOMBSTONE_VERSION},
+            )
             await connection.execute(
                 text("DELETE FROM user_tombstone WHERE digest_key_version = :v"),
                 {"v": TOMBSTONE_VERSION},
             )
-            await connection.execute(
-                text("DELETE FROM keyring_check WHERE key_version = :v"), {"v": TOMBSTONE_VERSION}
-            )
-        await _cleanup(engine, survivor)
+        await _cleanup(engine, survivor, victim)
         await engine.dispose()
 
 

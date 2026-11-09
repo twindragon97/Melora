@@ -2090,3 +2090,9 @@ bloquea.
     `sheetScrim` (.68), que es el valor del móvil. Viene de antes; falta un token de escritorio.
 15. **Mensaje de `DatabaseUnavailableError` duplicado** en las dos ramas de `UserDeletionService.delete()`
     (re-revisión R1a, cosmético).
+16. **Huecos en la generación del diario en `melora_ci`** (auditoría de las pruebas rehechas, 2026-11-09, baja).
+    `test_read_key_versions_ve_los_tombstones_ademas_de_las_dos_tablas` borra sus filas `user_deleted` de
+    `security_journal_entry` para aislar la rama `user_tombstone`, pero `journal_generation` no retrocede. Hoy nada
+    comprueba continuidad; si un día se añade, esta prueba la rompería.
+17. **INSERT en `user_scheduler_state` sólo se prueba con `has_table_privilege`**, que no ve privilegios de columna.
+    Ya era así antes de 0065. Cerrable con `has_any_column_privilege(..., 'INSERT')` o una sonda INSERT.
