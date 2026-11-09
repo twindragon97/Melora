@@ -27,10 +27,15 @@ class SubPage extends ConsumerWidget {
     this.largeTitle = false,
     this.gap = 20,
     this.desktopHeaderAction,
+    this.onRefresh,
     super.key,
   });
 
   final String title;
+
+  /// Tirar para refrescar (solo móvil). El `ListView` pasa a admitir el gesto
+  /// aunque el contenido quepa en la pantalla.
+  final Future<void> Function()? onRefresh;
 
   /// Botón a la derecha del título en escritorio (`.hdr` de D01). En móvil no
   /// se usa: la acción va al final de [children].
@@ -90,24 +95,30 @@ class SubPage extends ConsumerWidget {
       ...children,
     ];
 
+    final Future<void> Function()? refresh = onRefresh;
+    final Widget list = ListView(
+      physics: refresh == null ? null : const AlwaysScrollableScrollPhysics(),
+      padding: const EdgeInsets.fromLTRB(
+        pageSideGap,
+        pageTopGap,
+        pageSideGap,
+        pageBottomGap,
+      ),
+      children: <Widget>[
+        for (int i = 0; i < blocks.length; i++) ...<Widget>[
+          if (i != 0) SizedBox(height: gap),
+          blocks[i],
+        ],
+      ],
+    );
+
     return Scaffold(
       backgroundColor: AppColors.app,
       body: SafeArea(
         bottom: false,
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(
-            pageSideGap,
-            pageTopGap,
-            pageSideGap,
-            pageBottomGap,
-          ),
-          children: <Widget>[
-            for (int i = 0; i < blocks.length; i++) ...<Widget>[
-              if (i != 0) SizedBox(height: gap),
-              blocks[i],
-            ],
-          ],
-        ),
+        child: refresh == null
+            ? list
+            : RefreshIndicator(onRefresh: refresh, child: list),
       ),
     );
   }

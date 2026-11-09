@@ -1,0 +1,220 @@
+/// Cola de descargas del servidor para administradores:
+/// `GET /api/v1/admin/downloads/queue` (permiso `downloads.queue.read`),
+/// M24c-1a. Contrato en `docs/specifications/m24c-downloads.md` §1.3.
+///
+/// Vive en `data/api/` porque es el único sitio que puede usar `dio`
+/// (ADR-0016). Traduce HTTP a resultados cerrados y nunca lanza.
+library;
+
+import 'package:dio/dio.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import 'auth_repository.dart' show sessionDioProvider;
+
+/// Las cuatro cifras de la cabecera. Cada job cuenta una sola vez aunque lo
+/// pidan varias cuentas.
+class AdminQueueStats {
+  const AdminQueueStats({
+    required this.downloading,
+    required this.queued,
+    required this.failed,
+    required this.retryableFailed,
+  });
+
+  factory AdminQueueStats.fromJson(Map<String, dynamic> json) =>
+      AdminQueueStats(
+        downloading: json['downloading'] as int,
+        queued: json['queued'] as int,
+        failed: json['failed'] as int,
+        retryableFailed: json['retryable_failed'] as int,
+      );
+
+  final int downloading;
+  final int queued;
+  final int failed;
+
+  /// Los de [failed] que un reintento puede arreglar.
+  final int retryableFailed;
+
+  /// Trabajos vivos: lo que muestra la entrada del perfil.
+  int get liveJobs => downloading + queued;
+}
+
+/// Una fila de «Jobs by account».
+class AdminQueueAccount {
+  const AdminQueueAccount({
+    required this.userId,
+    required this.displayName,
+    required this.username,
+    required this.avatarVersion,
+    required this.jobs,
+    required this.isActive,
+  });
+
+  factory AdminQueueAccount.fromJson(Map<String, dynamic> json) =>
+      AdminQueueAccount(
+        userId: json['user_id'] as String,
+        displayName: json['display_name'] as String,
+        username: json['username'] as String,
+        avatarVersion: json['avatar_version'] as String?,
+        jobs: json['jobs'] as int,
+        isActive: json['tag'] == 'active',
+      );
+
+  final String userId;
+  final String displayName;
+  final String username;
+  final String? avatarVersion;
+  final int jobs;
+
+  /// `tag == "active"`; cualquier otro valor se pinta como «queued».
+  final bool isActive;
+}
+
+/// Pausa global puesta por un administrador (M24c-2). [pausedBy] llega siempre
+/// `null` hasta entonces.
+class AdminQueuePause {
+  const AdminQueuePause({required this.isPaused, required this.pausedAt});
+
+  factory AdminQueuePause.fromJson(Map<String, dynamic> json) {
+    final String? pausedAt = json['paused_at'] as String?;
+    return AdminQueuePause(
+      isPaused: json['paused'] as bool,
+      pausedAt: pausedAt == null ? null : DateTime.parse(pausedAt),
+    );
+  }
+
+  final bool isPaused;
+  final DateTime? pausedAt;
+}
+
+enum AdminQueueBrakeState { none, active, recovering }
+
+/// Freno automático del planificador. Solo lectura: no es un control.
+class AdminQueueBrake {
+  const AdminQueueBrake({
+    required this.state,
+    required this.reason,
+    required this.until,
+  });
+
+  factory AdminQueueBrake.fromJson(Map<String, dynamic> json) {
+    final String? until = json['until'] as String?;
+    return AdminQueueBrake(
+      state: switch (json['state']) {
+        'active' => AdminQueueBrakeState.active,
+        'recovering' => AdminQueueBrakeState.recovering,
+        _ => AdminQueueBrakeState.none,
+      },
+      reason: json['reason'] as String?,
+      until: until == null ? null : DateTime.parse(until),
+    );
+  }
+
+  final AdminQueueBrakeState state;
+
+  /// `rate_limited`, `bot_check` o `unavailable_streak`.
+  final String? reason;
+  final DateTime? until;
+}
+
+/// El cuerpo de un `200`.
+class AdminDownloadsQueue {
+  const AdminDownloadsQueue({
+    required this.stats,
+    required this.accounts,
+    required this.pause,
+    required this.brake,
+    required this.maxParallelJobs,
+    required this.generatedAt,
+  });
+
+  /// Lanza si falta un campo obligatorio; el repositorio lo traduce a fallo.
+  factory AdminDownloadsQueue.fromJson(Map<String, dynamic> json) =>
+      AdminDownloadsQueue(
+        stats: AdminQueueStats.fromJson(json['stats'] as Map<String, dynamic>),
+        accounts: <AdminQueueAccount>[
+          for (final Object? item in json['accounts'] as List)
+            AdminQueueAccount.fromJson(item! as Map<String, dynamic>),
+        ],
+        pause: AdminQueuePause.fromJson(json['pause'] as Map<String, dynamic>),
+        brake: AdminQueueBrake.fromJson(json['brake'] as Map<String, dynamic>),
+        maxParallelJobs: json['max_parallel_jobs'] as int,
+        generatedAt: DateTime.parse(json['generated_at'] as String),
+      );
+
+  final AdminQueueStats stats;
+  final List<AdminQueueAccount> accounts;
+  final AdminQueuePause pause;
+  final AdminQueueBrake brake;
+  final int maxParallelJobs;
+  final DateTime generatedAt;
+}
+
+sealed class AdminDownloadsQueueResult {
+  const AdminDownloadsQueueResult();
+}
+
+/// `200`.
+class AdminDownloadsQueueLoaded extends AdminDownloadsQueueResult {
+  const AdminDownloadsQueueLoaded(this.queue);
+  final AdminDownloadsQueue queue;
+}
+
+/// `403`: la sesión ya no tiene `downloads.queue.read`.
+class AdminDownloadsQueueForbidden extends AdminDownloadsQueueResult {
+  const AdminDownloadsQueueForbidden();
+}
+
+/// `503 unavailable`.
+class AdminDownloadsQueueUnavailable extends AdminDownloadsQueueResult {
+  const AdminDownloadsQueueUnavailable();
+}
+
+/// Sin respuesta, cuerpo ilegible o un código que este cliente no conoce.
+class AdminDownloadsQueueFailure extends AdminDownloadsQueueResult {
+  const AdminDownloadsQueueFailure();
+}
+
+class AdminDownloadsQueueRepository {
+  const AdminDownloadsQueueRepository(this._dio);
+
+  final Dio _dio;
+
+  /// `register=false` hasta M24c-1b: pedir la cola no registra todavía el
+  /// interés de la sesión en el tiempo real.
+  Future<AdminDownloadsQueueResult> fetchQueue({
+    required String baseUrl,
+  }) async {
+    try {
+      final Response<dynamic> response = await _dio.get<dynamic>(
+        '${_trim(baseUrl)}/api/v1/admin/downloads/queue',
+        queryParameters: <String, Object>{'register': false},
+      );
+      final Object? body = response.data;
+      if (body is! Map<String, dynamic>) {
+        return const AdminDownloadsQueueFailure();
+      }
+      return AdminDownloadsQueueLoaded(AdminDownloadsQueue.fromJson(body));
+    } on DioException catch (exception) {
+      return switch (exception.response?.statusCode) {
+        403 => const AdminDownloadsQueueForbidden(),
+        503 => const AdminDownloadsQueueUnavailable(),
+        _ => const AdminDownloadsQueueFailure(),
+      };
+    } catch (_) {
+      // Un cuerpo con la forma equivocada: el servidor y el cliente no
+      // hablan el mismo contrato, y reintentar es lo único que se ofrece.
+      return const AdminDownloadsQueueFailure();
+    }
+  }
+
+  static String _trim(String baseUrl) => baseUrl.endsWith('/')
+      ? baseUrl.substring(0, baseUrl.length - 1)
+      : baseUrl;
+}
+
+final Provider<AdminDownloadsQueueRepository>
+adminDownloadsQueueRepositoryProvider = Provider<AdminDownloadsQueueRepository>(
+  (Ref ref) => AdminDownloadsQueueRepository(ref.watch(sessionDioProvider)),
+);

@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:melora_client/data/api/admin_invitations_repository.dart';
+import 'package:melora_client/data/api/admin_downloads_queue_repository.dart';
 import 'package:melora_client/data/api/admin_users_repository.dart';
 import 'package:melora_client/data/api/lastfm_repository.dart';
 import 'package:melora_client/data/api/personalization_settings_repository.dart';
@@ -50,6 +51,15 @@ class _NoUsersRepository extends AdminUsersRepository {
       const AdminUsersLoaded(<AdminUserSummary>[]);
 }
 
+class _NoQueueRepository extends AdminDownloadsQueueRepository {
+  _NoQueueRepository() : super(Dio());
+
+  @override
+  Future<AdminDownloadsQueueResult> fetchQueue({
+    required String baseUrl,
+  }) async => const AdminDownloadsQueueUnavailable();
+}
+
 class _NoInvitationsRepository extends AdminInvitationsRepository {
   _NoInvitationsRepository() : super(Dio());
 
@@ -74,6 +84,10 @@ Future<ProviderContainer> _signedIn({Role role = Role.owner}) async {
       downloadTickSchedulerProvider.overrideWithValue((_, _) => () {}),
       // La lista de cuentas es real (M24a-2 C1): sin doble pediría a la red.
       adminUsersRepositoryProvider.overrideWithValue(_NoUsersRepository()),
+      // Y con la cola del servidor (M24c-1a C1a).
+      adminDownloadsQueueRepositoryProvider.overrideWithValue(
+        _NoQueueRepository(),
+      ),
       // Igual con las invitaciones pendientes (M24a-3 C1).
       adminInvitationsRepositoryProvider.overrideWithValue(
         _NoInvitationsRepository(),

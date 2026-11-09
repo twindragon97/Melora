@@ -2153,6 +2153,36 @@ abstract final class AppStrings {
   static const String adminQueueSettings = 'Queue settings';
   static const String adminPauseQueue = 'Pause the whole queue';
   static const String adminPauseQueueSub = 'Affects every account';
+  static const String adminQueueFailedStat = 'Failed';
+  static const String adminMaxParallelJobs = 'Maximum parallel jobs';
+  static const String adminRetryFailedJobs = 'Retry failed jobs';
+  static String adminRetryableCount(int jobs) => '$jobs can be retried';
+  static const String adminNoFailedDownloads = 'No failed downloads';
+  static const String adminQueueEntryUnknown = 'All users';
+  static const String adminQueueLoading = 'Loading the server queue…';
+  static const String adminQueueLoadFailed =
+      'Could not load the server queue.';
+  static const String adminQueueUnavailable =
+      'The server is busy right now. Try again in a moment.';
+  static const String adminQueueForbidden =
+      'You no longer have access to the server queue.';
+
+  /// Marco 02 de M24c. [time] ya va en hora local; [reason] puede faltar.
+  static String adminQueueSlowedDown(String time, String? reason) =>
+      'Slowed down until $time${reason == null ? '' : ' — $reason'}';
+  static const String adminQueueSlowedDownSub =
+      'The server did this on its own and will resume by itself.';
+  static String adminQueueRecovering(String? reason) =>
+      'Downloading one at a time for a while'
+      '${reason == null ? '' : ' — $reason'}';
+
+  /// `null` si el motivo no es uno de los tres que conoce el servidor.
+  static String? adminQueueBrakeReason(String? code) => switch (code) {
+    'rate_limited' => 'YouTube rate limit',
+    'bot_check' => 'YouTube bot check',
+    'unavailable_streak' => 'Several tracks in a row were unavailable',
+    _ => null,
+  };
   static const String adminStorageTitle = 'Storage';
   static const String adminStorageLead =
       'Disk usage on the machine running Melora.';

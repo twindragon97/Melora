@@ -34,21 +34,19 @@ import '../../app/theme/melora_shell.dart';
 import '../../data/api/admin_invitations_repository.dart';
 import '../../data/api/admin_users_repository.dart';
 import '../../domain/admin.dart';
-import '../../domain/download.dart';
-import '../../domain/track.dart';
 import '../../domain/user.dart';
 import '../../state/admin_controller.dart';
 import '../../state/admin_users.dart';
-import '../../state/catalog_controller.dart';
 import '../../state/session_controller.dart';
 import '../../ui/restricted_state.dart';
 import '../../ui/settings_group.dart';
 import '../../ui/strings/app_strings.dart';
 import '../common/page_header.dart';
 import '../common/page_layout.dart';
-import '../profile/profile_screen.dart' show canAdministerInstance, isLiveJob;
+import '../profile/profile_screen.dart' show canAdministerInstance;
 import '../profile/sub_page.dart';
 import 'admin_audit_view.dart';
+import 'admin_downloads_queue_view.dart';
 import 'admin_invitation_detail.dart';
 import 'admin_invite_create.dart';
 import 'admin_user_detail.dart';
@@ -59,8 +57,6 @@ import 'admin_user_detail.dart';
 const double _detailPanelWidth = 420;
 const double _detailPanelPadding = 22;
 const Color _detailPanelColor = AppColors.desktopChrome;
-
-const List<String> _avatarGradients = adminAvatarGradients;
 
 class AdminScreen extends ConsumerWidget {
   const AdminScreen({required this.section, super.key});
@@ -105,7 +101,7 @@ class AdminScreen extends ConsumerWidget {
     }
 
     return switch (section) {
-      'queue' => const _QueueView(),
+      'queue' => const AdminDownloadsQueueView(),
       'storage' => const _StorageView(),
       'providers' => const _SourcesView(),
       'audit' => const AdminAuditView(),
@@ -785,135 +781,6 @@ class _InvitationsTable extends StatelessWidget {
           ),
         ),
       ),
-    );
-  }
-}
-
-/// Cola global con **atribución** (`D-45`): un administrador con permiso ve
-/// cuántos trabajos tiene cada cuenta. Un usuario normal nunca ve esto.
-class _QueueView extends ConsumerWidget {
-  const _QueueView();
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final AdminState admin = ref.watch(adminControllerProvider);
-    final AdminController controller = ref.read(
-      adminControllerProvider.notifier,
-    );
-    final Map<String, Availability> global = ref
-        .watch(catalogControllerProvider)
-        .globalAvailability;
-
-    final Map<String, (int, int)> jobsByUser = <String, (int, int)>{};
-    int downloading = 0;
-    int queued = 0;
-    for (final DownloadRequest request in admin.globalDownloadQueue) {
-      final Availability? state = global[request.trackId];
-      if (!isLiveJob(state)) {
-        continue;
-      }
-      final bool isActive = state != Availability.queued;
-      if (isActive) {
-        downloading++;
-      } else {
-        queued++;
-      }
-      final (int, int) current =
-          jobsByUser[request.requestedByUserId] ?? (0, 0);
-      jobsByUser[request.requestedByUserId] = isActive
-          ? (current.$1 + 1, current.$2)
-          : (current.$1, current.$2 + 1);
-    }
-
-    final List<ManagedUser> users = admin.managedUsers;
-    String nameOf(String userId) {
-      for (final ManagedUser managed in users) {
-        if (managed.user.id == userId) {
-          return managed.user.displayName;
-        }
-      }
-      return userId;
-    }
-
-    int indexOf(String userId) {
-      final int index = users.indexWhere(
-        (ManagedUser managed) => managed.user.id == userId,
-      );
-      return index < 0 ? 0 : index;
-    }
-
-    return SubPage(
-      title: AppStrings.adminQueueTitle,
-      lead: AppStrings.adminQueueLead,
-      isAdmin: true,
-      children: <Widget>[
-        SubPageStats(
-          stats: <SubPageStat>[
-            SubPageStat(
-              label: AppStrings.availabilityLabel(
-                Availability.downloading,
-                MeloraShell.mobile,
-              ),
-              value: '$downloading',
-              color: AppColors.blueLight,
-            ),
-            SubPageStat(
-              label: AppStrings.availabilityLabel(
-                Availability.queued,
-                MeloraShell.mobile,
-              ),
-              value: '$queued',
-              color: AppColors.warningLight,
-            ),
-          ],
-        ),
-        SettingsGroup(
-          shell: MeloraShell.mobile,
-          title: AppStrings.adminJobsByAccount,
-          rows: jobsByUser.isEmpty
-              ? const <SettingsRow>[
-                  SettingsRow.label(
-                    label: AppStrings.adminQueueIdle,
-                    subtitle: AppStrings.adminQueueIdleSub,
-                  ),
-                ]
-              : <SettingsRow>[
-                  for (final MapEntry<String, (int, int)> entry
-                      in jobsByUser.entries)
-                    SettingsRow.label(
-                      label: nameOf(entry.key),
-                      subtitle: AppStrings.adminJobCount(
-                        entry.value.$1 + entry.value.$2,
-                      ),
-                      leadingInitials: _initialsOf(nameOf(entry.key)),
-                      leadingGradient: AppGradients.cover(
-                        _avatarGradients[indexOf(entry.key) %
-                            _avatarGradients.length],
-                      ),
-                      tag: entry.value.$1 > 0
-                          ? AppStrings.adminJobActive
-                          : AppStrings.adminJobQueued,
-                      tagColor: entry.value.$1 > 0
-                          ? AppColors.blueLight
-                          : AppColors.warningLight,
-                    ),
-                ],
-        ),
-        SettingsGroup(
-          shell: MeloraShell.mobile,
-          title: AppStrings.adminQueueSettings,
-          rows: <SettingsRow>[
-            SettingsRow.toggle(
-              label: AppStrings.adminPauseQueue,
-              subtitle: AppStrings.adminPauseQueueSub,
-              toggleValue: admin.isGlobalQueuePaused,
-              onToggleChanged: (bool pause) => pause
-                  ? controller.pauseGlobalQueue()
-                  : controller.resumeGlobalQueue(),
-            ),
-          ],
-        ),
-      ],
     );
   }
 }

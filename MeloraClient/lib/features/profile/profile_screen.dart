@@ -27,6 +27,7 @@ import '../../app/routing/routes.dart';
 import '../../app/theme/app_colors.dart';
 import '../../app/theme/app_gradients.dart';
 import '../../app/theme/app_typography.dart';
+import '../../data/api/admin_downloads_queue_repository.dart';
 import '../../data/api/admin_users_repository.dart';
 import '../../domain/admin.dart';
 import '../../domain/download.dart';
@@ -35,8 +36,8 @@ import '../../domain/session.dart';
 import '../../domain/track.dart';
 import '../../domain/user.dart';
 import '../../state/admin_controller.dart';
+import '../../state/admin_downloads_queue.dart';
 import '../../state/admin_users.dart';
-import '../../state/catalog_controller.dart';
 import '../../state/lastfm_controller.dart';
 import '../../state/library_saves_controller.dart';
 import '../../state/session_controller.dart';
@@ -426,6 +427,21 @@ String usersAccessSubtitle(WidgetRef ref) {
       : AppStrings.adminUsersSubUnknown;
 }
 
+/// Subtítulo de «Server download queue»: el número real de trabajos vivos del
+/// mismo `GET` que la pantalla, o una frase neutra mientras carga o si falla.
+String queueEntrySubtitle(WidgetRef ref) {
+  final AdminDownloadsQueueResult? result = ref
+      .watch(adminDownloadsQueueProvider)
+      .value;
+  if (result is! AdminDownloadsQueueLoaded) {
+    return AppStrings.adminQueueEntryUnknown;
+  }
+  final int liveJobs = result.queue.stats.liveJobs;
+  return liveJobs == 0
+      ? AppStrings.adminQueueIdle
+      : AppStrings.adminQueueSub(liveJobs);
+}
+
 /// Bloque ámbar de administración (M:L484-506).
 class _AdminCard extends ConsumerWidget {
   const _AdminCard();
@@ -433,10 +449,6 @@ class _AdminCard extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final AdminState admin = ref.watch(adminControllerProvider);
-    final int liveJobs = countLiveJobs(
-      admin.globalDownloadQueue,
-      ref.watch(catalogControllerProvider).globalAvailability,
-    );
     final int configured = admin.providers
         .where((ProviderStatus p) => p.state == ProviderConfigState.configured)
         .length;
@@ -483,9 +495,7 @@ class _AdminCard extends ConsumerWidget {
           _AdminRow(
             icon: Icons.download_rounded,
             label: AppStrings.adminQueueTitle,
-            subtitle: liveJobs == 0
-                ? AppStrings.adminQueueIdle
-                : AppStrings.adminQueueSub(liveJobs),
+            subtitle: queueEntrySubtitle(ref),
             onTap: () => context.push(Routes.adminSection('queue')),
           ),
           _AdminRow(
