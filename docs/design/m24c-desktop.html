@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Melora M24c - Desktop mockups (server download queue administration)</title>
+<style>
+/* Tokens and shell copied from docs/design/m24a-desktop.html (which copies Melora App Desktop.dc.html: body L15, window L28, top bar L30, sidebar L62-L78, settings L614-L659, modal L806-L826) and the desktop Downloads rows (L378-L409) */
+*{box-sizing:border-box}
+body{margin:0;background:#07080F;font-family:'Plus Jakarta Sans',system-ui,sans-serif;color:#F3F4FA}
+.stage{display:flex;flex-wrap:wrap;gap:30px 26px;justify-content:center;padding:34px 24px 60px;background:radial-gradient(1200px 700px at 12% -8%,rgba(46,123,255,.14),transparent 62%),radial-gradient(900px 600px at 92% 6%,rgba(255,45,135,.1),transparent 64%),#07080F}
+h0{display:block;width:100%;text-align:center;font:800 15px sans-serif;letter-spacing:1.4px;text-transform:uppercase;color:#8E93AE;margin-top:14px}
+.cell{display:flex;flex-direction:column;gap:10px;align-items:center}
+.cap{font:700 12px sans-serif;letter-spacing:1.2px;text-transform:uppercase;color:#8E93AE;text-align:center}
+.cap b{color:#F3F4FA}
+.box{width:864px;height:540px;overflow:hidden}
+.win{position:relative;width:1440px;height:900px;transform:scale(.6);transform-origin:top left;display:flex;flex-direction:column;border-radius:16px;overflow:hidden;background:#0A0B14;box-shadow:0 40px 90px -40px rgba(0,0,0,.95),0 0 0 1px rgba(255,255,255,.06)}
+.top{flex:none;display:flex;align-items:center;gap:16px;padding:11px 16px;background:#0C0E1A;border-bottom:1px solid rgba(255,255,255,.05)}
+.dots{display:flex;gap:7px}.dots b{width:11px;height:11px;border-radius:50%}
+.nb{width:30px;height:30px;border-radius:9px;background:rgba(255,255,255,.05);color:#B7BBD0;font:700 14px sans-serif;display:flex;align-items:center;justify-content:center}
+.srch{flex:1;max-width:520px;display:flex;align-items:center;gap:10px;height:36px;padding:0 14px;border-radius:10px;background:#131524;border:1px solid rgba(255,255,255,.08);font:500 13.5px sans-serif;color:#6F748F}
+.ring{width:13px;height:13px;border-radius:50%;border:2px solid #7FB0FF}
+kbd{padding:3px 7px;border-radius:6px;background:rgba(255,255,255,.06);font:700 10.5px sans-serif;color:#6F748F}
+.body{flex:1;min-height:0;display:flex}
+aside{flex:none;width:250px;display:flex;flex-direction:column;gap:3px;padding:18px 14px;background:#0C0E1A;border-right:1px solid rgba(255,255,255,.05)}
+.logo{display:flex;align-items:center;gap:10px;padding:0 6px 16px;font:800 19px sans-serif;letter-spacing:-.6px}
+.lg{width:30px;height:30px;border-radius:9px;background:linear-gradient(140deg,#00C2FF,#8B3DFF 55%,#FF2D87)}
+.ni{display:flex;align-items:center;gap:11px;min-height:40px;padding:0 12px;border-radius:10px;font:600 13.5px sans-serif;color:#8E93AE}
+.ni i{width:16px;height:16px;border-radius:50%;border:2px solid currentColor}.ni i.sq{border-radius:5px}
+.ni.on{background:rgba(255,255,255,.07);color:#F3F4FA}.ni.on i{background:linear-gradient(135deg,#00C2FF,#FF2D87);border-color:transparent}
+.sep{height:1px;background:rgba(255,255,255,.06);margin:12px 0 10px}
+.sl{padding:0 12px 6px;font:700 10.5px sans-serif;letter-spacing:1.3px;text-transform:uppercase;color:#6F748F}
+main{flex:1;min-width:0;overflow:hidden;display:flex}
+.pg{flex:1;min-width:0;padding:26px 30px 30px;display:flex;flex-direction:column;gap:22px}
+.np{flex:none;height:76px;display:flex;align-items:center;gap:14px;padding:0 20px;background:#0C0E1A;border-top:1px solid rgba(255,255,255,.05)}
+.npb{width:46px;height:46px;border-radius:9px;background:linear-gradient(140deg,#8B3DFF,#FF2D87)}.npt{display:flex;flex-direction:column;gap:3px;width:220px}.npt b{font:700 13.5px sans-serif}.npt s{text-decoration:none;font:500 12px sans-serif;color:#8E93AE}
+.npbar{flex:1;max-width:560px;margin:0 auto;height:4px;border-radius:3px;background:rgba(255,255,255,.1)}.npbar i{display:block;width:35%;height:100%;border-radius:3px;background:linear-gradient(90deg,#2E7BFF,#8B3DFF)}
+h1{margin:0;font:800 28px sans-serif;letter-spacing:-1px}
+.hdr{display:flex;align-items:center;gap:14px}.hdr h1{flex:1}
+.badge{display:inline-flex;align-items:center;gap:6px;padding:5px 10px;border-radius:99px;background:rgba(255,178,56,.16);font:800 10px sans-serif;letter-spacing:1.1px;text-transform:uppercase;color:#FFC46B}.badge i{width:5px;height:5px;border-radius:50%;background:#FFC46B}
+.lead{margin:0;font:500 13.5px/1.55 sans-serif;color:#8E93AE}
+.lbl,h2{margin:0;font:700 11.5px sans-serif;letter-spacing:1.2px;text-transform:uppercase;color:#6F748F}
+.grp{display:flex;flex-direction:column;gap:10px}
+.card{border-radius:16px;background:#131524;border:1px solid rgba(255,255,255,.07);overflow:hidden;display:flex;flex-direction:column}
+.row{display:flex;align-items:center;gap:14px;min-height:60px;padding:12px 18px;border-bottom:1px solid rgba(255,255,255,.05)}.row:last-child{border-bottom:0}
+.row .t{flex:1;min-width:0;display:flex;flex-direction:column;gap:4px}.row .t b{font:600 14px sans-serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.row .t s{text-decoration:none;font:500 12px/1.45 sans-serif;color:#8E93AE}
+.row.dis{opacity:.5}
+.row.live{background:rgba(46,123,255,.1);box-shadow:inset 3px 0 0 #2E7BFF}
+.val{font:600 12.5px sans-serif;color:#7FB0FF}
+.th{display:grid;gap:14px;padding:10px 18px;font:700 10.5px sans-serif;letter-spacing:1.2px;text-transform:uppercase;color:#6F748F;border-bottom:1px solid rgba(255,255,255,.07)}
+.tr{display:grid;gap:14px;align-items:center;min-height:58px;padding:8px 18px;border-bottom:1px solid rgba(255,255,255,.05);font:500 13px sans-serif;color:#B7BBD0}.tr:last-child{border-bottom:0}
+.tr b{font:600 14px sans-serif;color:#F3F4FA}.tr s{text-decoration:none;font:500 12px sans-serif;color:#8E93AE}
+.tr.sel{background:rgba(255,255,255,.05);box-shadow:inset 3px 0 0 #2E7BFF}
+.cq{grid-template-columns:2.4fr 1fr 1fr 28px}
+.who{display:flex;align-items:center;gap:12px}
+.av{flex:none;width:36px;height:36px;border-radius:11px;display:flex;align-items:center;justify-content:center;font:800 12px sans-serif;color:#fff}.av.sm{width:32px;height:32px;border-radius:50%;font-size:12.5px}
+.art{flex:none;width:42px;height:42px;border-radius:9px;display:flex;align-items:center;justify-content:center;font:800 13px sans-serif;color:rgba(255,255,255,.92)}
+.g1{background:linear-gradient(140deg,#00C2FF,#8B3DFF 55%,#FF2D87)}.g2{background:linear-gradient(140deg,#8B3DFF,#FF2D87)}.g3{background:linear-gradient(140deg,#2E7BFF,#00C2FF)}
+.a1{background:linear-gradient(140deg,#FF2D87,#FFB238)}.a2{background:linear-gradient(140deg,#2E7BFF,#8B3DFF)}.a3{background:linear-gradient(140deg,#35D6A4,#2E7BFF)}.a4{background:linear-gradient(140deg,#8B3DFF,#00C2FF)}
+.tag{display:inline-block;padding:5px 10px;border-radius:99px;font:700 10.5px sans-serif;white-space:nowrap}
+.act{color:#7FB0FF;background:rgba(46,123,255,.16)}.qd{color:#FFC46B;background:rgba(255,178,56,.16)}
+.chev{color:#6F748F;font:700 16px sans-serif}
+.tog{flex:none;width:44px;height:26px;border-radius:99px;background:rgba(255,255,255,.14);padding:3px;display:flex;align-items:center}.tog i{width:20px;height:20px;border-radius:50%;background:#fff}.tog.on{background:linear-gradient(100deg,#2E7BFF,#8B3DFF);justify-content:flex-end}
+.btn{height:44px;padding:0 22px;border-radius:12px;border:0;font:700 13.5px sans-serif;color:#fff;background:linear-gradient(100deg,#2E7BFF,#8B3DFF 55%,#FF2D87);display:inline-flex;align-items:center;justify-content:center;gap:9px;white-space:nowrap}
+.btn.sec{background:transparent;border:1px solid rgba(255,255,255,.12);color:#B7BBD0}
+.pill{flex:none;padding:0 13px;height:32px;border-radius:99px;background:rgba(255,255,255,.07);font:700 11.5px sans-serif;color:#B7BBD0;display:inline-flex;align-items:center;white-space:nowrap}
+.chips{display:flex;gap:8px;flex-wrap:wrap}.chip{padding:9px 15px;border-radius:99px;background:rgba(255,255,255,.07);font:700 12.5px sans-serif;color:#B7BBD0}.chip.on{background:rgba(46,123,255,.2);color:#7FB0FF;box-shadow:inset 0 0 0 1px rgba(46,123,255,.5)}
+.chips.wide .chip{width:64px;text-align:center;font-size:14px}
+.stats{display:flex;gap:12px}.stat{padding:13px 18px;border-radius:14px;background:#131524;border:1px solid rgba(255,255,255,.07);display:flex;flex-direction:column;gap:5px;min-width:150px}.stat span{font:700 10px sans-serif;letter-spacing:1.2px;text-transform:uppercase;color:#8E93AE}.stat b{font:800 20px sans-serif}
+.hint{font:500 12px/1.45 sans-serif;color:#8E93AE}
+.note{padding:13px 15px;border-radius:12px;background:rgba(255,178,56,.1);border:1px solid rgba(255,178,56,.25);font:500 12.5px/1.5 sans-serif;color:#FFC46B}.note.info{background:rgba(46,123,255,.1);border-color:rgba(46,123,255,.3);color:#9CC2FF}.note b{font-weight:700}
+.panel{flex:none;width:460px;display:flex;flex-direction:column;gap:18px;padding:22px;background:#0C0E1A;border-left:1px solid rgba(255,255,255,.05)}
+.dimw{position:absolute;inset:0;z-index:60;background:rgba(4,5,10,.7);display:flex;align-items:center;justify-content:center;padding:30px}
+.modal{width:100%;max-width:520px;border-radius:20px;background:#131524;border:1px solid rgba(255,255,255,.09);box-shadow:0 40px 80px -30px rgba(0,0,0,.95);padding:24px;display:flex;flex-direction:column;gap:16px}
+.modal h3{margin:0;font:800 20px sans-serif;letter-spacing:-.6px}
+.mbtn{display:flex;justify-content:flex-end;gap:10px}
+.two{display:grid;grid-template-columns:1.25fr 1fr;gap:22px;align-items:start}
+.bar5{height:5px;border-radius:3px;background:rgba(255,255,255,.09);overflow:hidden;display:block}
+.bar5 i{display:block;height:100%;border-radius:3px;background:linear-gradient(90deg,#00C2FF,#8B3DFF 60%,#FF2D87)}
+.pct{font:600 12.5px sans-serif;color:#7FB0FF}
+/* Listener Downloads (desktop prototype L378-L409) */
+.dl{border-radius:14px;background:#0F111E;border:1px solid rgba(255,255,255,.06);overflow:hidden;display:flex;flex-direction:column}
+.dlr{display:grid;grid-template-columns:1fr 260px 150px 110px;align-items:center;gap:16px;min-height:64px;padding:10px 16px;border-bottom:1px solid rgba(255,255,255,.04)}
+.dlr .tt{display:flex;flex-direction:column;gap:3px;min-width:0}.dlr .tt b{font:600 14px sans-serif}.dlr .tt s{text-decoration:none;font:500 12px sans-serif;color:#8E93AE}
+.dlr .meta{font:500 11px sans-serif;color:#6F748F}
+.chipq{display:inline-flex;align-items:center;gap:6px;padding:5px 10px;border-radius:99px;background:rgba(255,178,56,.14);font:700 10.5px sans-serif;color:#FFB238;justify-self:start}.chipq i{width:5px;height:5px;border-radius:50%;background:#FFB238}
+.x{width:32px;height:32px;border-radius:50%;background:rgba(255,255,255,.06);font:700 11px sans-serif;color:#8E93AE;display:flex;align-items:center;justify-content:center;justify-self:end}
+/* approval header (not part of the app) */
+.intro{width:100%;max-width:1760px;padding:20px 24px;border-radius:18px;background:#131524;border:1px solid rgba(255,255,255,.09);display:flex;flex-direction:column;gap:10px;font:500 13px/1.55 sans-serif;color:#B7BBD0}
+.intro h2{margin:0;font:800 17px sans-serif;color:#F3F4FA;letter-spacing:0;text-transform:none}
+.intro h4{margin:6px 0 0;font:700 11.5px sans-serif;letter-spacing:1.2px;text-transform:uppercase}
+.intro ul{margin:0;padding-left:18px}
+.intro .from{color:#4ADE80}.intro .own{color:#FFC46B}.intro .rev{color:#FF8FA0}
+</style></head><body><div class="stage">
+
+<div class="intro">
+ <h2>M24c-0 · Server download queue administration · desktop (for approval)</h2>
+ <span>Decisions applied: D-343 (open-questions.md). Data in the frames is illustrative.</span>
+ <h4 class="from">From the prototypes, reproduced as is</h4>
+ <ul>
+  <li><b>The desktop prototype has no administration screens at all.</b> Only the window shell, sidebar, top bar, player bar, cards, modals and the Downloads rows (L378-L409) come from it, through the approved M24a desktop mockups.</li>
+  <li>Texts and content of the page come from the <b>mobile</b> prototype (Melora App.dc.html): title and lead (L949), stats «Downloading»/«Queued» (L1282), «Jobs by account» with «N jobs» and tag «active»/«queued» (L1284-L1295), «Queue settings» with the switch and «Affects every account» (L1299), «Maximum parallel jobs» = 2 (L1300), «Retry failed jobs» (L1301), empty-state texts (L1296, L959).</li>
+  <li>D09: the existing per-row wait text «Downloads are paused by the administrator» (app_strings.dart L861).</li>
+ </ul>
+ <h4 class="own">Own proposals - this is what you approve</h4>
+ <ul>
+  <li>Sidebar entry «Download queue» in the Administration group, between «Users and access» and «Audit log», following the M24a convention (D-20).</li>
+  <li>Layout: accounts table and «Queue settings» side by side; account detail as a right panel (master-detail like M24a D03/D05), with the selected account highlighted.</li>
+  <li>Third stat «Failed» and the «7 can be retried» sub-line; slowdown line as a read-only amber note (D02); paused note and «paused by joel at 14:20» (D04).</li>
+  <li>Pause confirmation dialog (D03). <b class="rev">Revisable assumption (D-343 P12): resuming does NOT ask.</b></li>
+  <li>Account panel (D05): rows with progress bar (desktop prototype style), «Download next» only on queued rows, prioritised row first with «Next» tag, «Remove priority» and the live-change highlight (ui-feedback-guide.md).</li>
+  <li>Concurrency dialog with chips 1-4 and warning (D06; the 4 is own and not measured, D-343 P6). Retry dialog with exact number and the text about permanent failures (D07).</li>
+  <li>Not drawn on purpose: drag to reorder (the desktop prototype note «Tracks download in the order shown. Drag a row to reprioritise the server queue.», L886, is out per D-343 P2), cancelling other accounts' downloads, slowdown history, other scheduler settings.</li>
+ </ul>
+</div>
+
+<h0>Desktop - Administration › Download queue (Owner / Admin)</h0>
+
+<!-- D01 -->
+<div class="cell"><div class="cap"><b>D01</b> Server download queue - running</div><div class="box"><div class="win">
+<div class="top"><span class="dots"><b style="background:#FF5F57"></b><b style="background:#FEBC2E"></b><b style="background:#28C840"></b></span><span class="nb">‹</span><span class="nb" style="color:#4E5372">›</span><div class="srch"><span class="ring"></span><span style="flex:1">What do you want to hear?</span><kbd>⌘K</kbd></div><span style="flex:1"></span><span class="av sm g1">J</span></div>
+<div class="body"><aside><div class="logo"><span class="lg"></span>Melora</div><div class="ni"><i></i><span>Home</span></div><div class="ni"><i></i><span>Search</span></div><div class="ni"><i></i><span>Downloads</span></div><div class="ni"><i></i><span>Library</span></div><div class="ni"><i></i><span>Settings</span></div><div class="sep"></div><div class="sl">Administration</div><div class="ni"><i class="sq"></i><span>Users and access</span></div><div class="ni on"><i class="sq"></i><span>Download queue</span></div><div class="ni"><i class="sq"></i><span>Audit log</span></div></aside>
+<main><div class="pg"><div class="hdr"><h1>Server download queue</h1><span class="badge"><i></i>Admin</span></div>
+<p class="lead" style="margin-top:-12px">Every job the server is working on, across all accounts.</p>
+<div class="stats"><div class="stat"><span>Downloading</span><b style="color:#7FB0FF">2</b></div><div class="stat"><span>Queued</span><b style="color:#FFC46B">4</b></div><div class="stat"><span>Failed</span><b style="color:#FF8FA0">9</b></div></div>
+<div class="two">
+ <div class="grp"><h2>Jobs by account</h2><div class="card"><div class="th cq"><span>Account</span><span>Jobs</span><span>State</span><span></span></div>
+  <div class="tr cq"><span class="who"><span class="av g1">J</span><b>joel</b></span><span>3 jobs</span><span><span class="tag act">active</span></span><span class="chev">›</span></div>
+  <div class="tr cq"><span class="who"><span class="av g2">MA</span><b>marta</b></span><span>2 jobs</span><span><span class="tag act">active</span></span><span class="chev">›</span></div>
+  <div class="tr cq"><span class="who"><span class="av g3">LU</span><b>luis</b></span><span>1 job</span><span><span class="tag qd">queued</span></span><span class="chev">›</span></div></div></div>
+ <div class="grp"><h2>Queue settings</h2><div class="card">
+  <div class="row"><span class="t"><b>Pause the whole queue</b><s>Affects every account</s></span><span class="tog"><i></i></span></div>
+  <div class="row"><span class="t"><b>Maximum parallel jobs</b></span><span class="val">2</span></div>
+  <div class="row"><span class="t"><b>Retry failed jobs</b><s>7 can be retried</s></span></div></div></div>
+</div></div></main></div>
+<div class="np"><span class="npb"></span><span class="npt"><b>Kashmir</b><s>Led Zeppelin</s></span><span class="npbar"><i></i></span></div>
+</div></div></div>
+
+<!-- D02 -->
+<div class="cell"><div class="cap"><b>D02</b> Automatic slowdown active (read-only, separate from the switch)</div><div class="box"><div class="win">
+<div class="top"><span class="dots"><b style="background:#FF5F57"></b><b style="background:#FEBC2E"></b><b style="background:#28C840"></b></span><span class="nb">‹</span><span class="nb" style="color:#4E5372">›</span><div class="srch"><span class="ring"></span><span style="flex:1">What do you want to hear?</span><kbd>⌘K</kbd></div><span style="flex:1"></span><span class="av sm g1">J</span></div>
+<div class="body"><aside><div class="logo"><span class="lg"></span>Melora</div><div class="ni"><i></i><span>Home</span></div><div class="ni"><i></i><span>Search</span></div><div class="ni"><i></i><span>Downloads</span></div><div class="ni"><i></i><span>Library</span></div><div class="ni"><i></i><span>Settings</span></div><div class="sep"></div><div class="sl">Administration</div><div class="ni"><i class="sq"></i><span>Users and access</span></div><div class="ni on"><i class="sq"></i><span>Download queue</span></div><div class="ni"><i class="sq"></i><span>Audit log</span></div></aside>
+<main><div class="pg"><div class="hdr"><h1>Server download queue</h1><span class="badge"><i></i>Admin</span></div>
+<p class="lead" style="margin-top:-12px">Every job the server is working on, across all accounts.</p>
+<div class="note"><b>Slowed down until 14:32 — YouTube rate limit</b> · The server did this on its own and will resume by itself.</div>
+<div class="stats"><div class="stat"><span>Downloading</span><b style="color:#7FB0FF">0</b></div><div class="stat"><span>Queued</span><b style="color:#FFC46B">6</b></div><div class="stat"><span>Failed</span><b style="color:#FF8FA0">9</b></div></div>
+<div class="two">
+ <div class="grp"><h2>Jobs by account</h2><div class="card"><div class="th cq"><span>Account</span><span>Jobs</span><span>State</span><span></span></div>
+  <div class="tr cq"><span class="who"><span class="av g1">J</span><b>joel</b></span><span>3 jobs</span><span><span class="tag qd">queued</span></span><span class="chev">›</span></div>
+  <div class="tr cq"><span class="who"><span class="av g2">MA</span><b>marta</b></span><span>2 jobs</span><span><span class="tag qd">queued</span></span><span class="chev">›</span></div>
+  <div class="tr cq"><span class="who"><span class="av g3">LU</span><b>luis</b></span><span>1 job</span><span><span class="tag qd">queued</span></span><span class="chev">›</span></div></div></div>
+ <div class="grp"><h2>Queue settings</h2><div class="card">
+  <div class="row"><span class="t"><b>Pause the whole queue</b><s>Affects every account</s></span><span class="tog"><i></i></span></div>
+  <div class="row"><span class="t"><b>Maximum parallel jobs</b></span><span class="val">2</span></div>
+  <div class="row"><span class="t"><b>Retry failed jobs</b><s>7 can be retried</s></span></div></div></div>
+</div></div></main></div>
+<div class="np"><span class="npb"></span><span class="npt"><b>Kashmir</b><s>Led Zeppelin</s></span><span class="npbar"><i></i></span></div>
+</div></div></div>
+
+<!-- D03 -->
+<div class="cell"><div class="cap"><b>D03</b> Pause - confirmation dialog (resume does not ask: revisable)</div><div class="box"><div class="win">
+<div class="top"><span class="dots"><b style="background:#FF5F57"></b><b style="background:#FEBC2E"></b><b style="background:#28C840"></b></span><span class="nb">‹</span><span class="nb" style="color:#4E5372">›</span><div class="srch"><span class="ring"></span><span style="flex:1">What do you want to hear?</span><kbd>⌘K</kbd></div><span style="flex:1"></span><span class="av sm g1">J</span></div>
+<div class="body"><aside><div class="logo"><span class="lg"></span>Melora</div><div class="ni"><i></i><span>Home</span></div><div class="ni"><i></i><span>Search</span></div><div class="ni"><i></i><span>Downloads</span></div><div class="ni"><i></i><span>Library</span></div><div class="ni"><i></i><span>Settings</span></div><div class="sep"></div><div class="sl">Administration</div><div class="ni"><i class="sq"></i><span>Users and access</span></div><div class="ni on"><i class="sq"></i><span>Download queue</span></div><div class="ni"><i class="sq"></i><span>Audit log</span></div></aside>
+<main><div class="pg" style="opacity:.4"><div class="hdr"><h1>Server download queue</h1></div></div></main></div>
+<div class="np"><span class="npb"></span><span class="npt"><b>Kashmir</b><s>Led Zeppelin</s></span><span class="npbar"><i></i></span></div>
+<div class="dimw"><div class="modal"><h3>Pause downloads for every account?</h3><p class="lead">No account will start new downloads until you turn the queue back on. Downloads already running will finish. Each account will see «Downloads are paused by the administrator».</p><div class="mbtn"><span class="btn sec">Cancel</span><span class="btn">Pause downloads</span></div></div></div>
+</div></div></div>
+
+<!-- D04 -->
+<div class="cell"><div class="cap"><b>D04</b> Queue paused by an admin</div><div class="box"><div class="win">
+<div class="top"><span class="dots"><b style="background:#FF5F57"></b><b style="background:#FEBC2E"></b><b style="background:#28C840"></b></span><span class="nb">‹</span><span class="nb" style="color:#4E5372">›</span><div class="srch"><span class="ring"></span><span style="flex:1">What do you want to hear?</span><kbd>⌘K</kbd></div><span style="flex:1"></span><span class="av sm g1">J</span></div>
+<div class="body"><aside><div class="logo"><span class="lg"></span>Melora</div><div class="ni"><i></i><span>Home</span></div><div class="ni"><i></i><span>Search</span></div><div class="ni"><i></i><span>Downloads</span></div><div class="ni"><i></i><span>Library</span></div><div class="ni"><i></i><span>Settings</span></div><div class="sep"></div><div class="sl">Administration</div><div class="ni"><i class="sq"></i><span>Users and access</span></div><div class="ni on"><i class="sq"></i><span>Download queue</span></div><div class="ni"><i class="sq"></i><span>Audit log</span></div></aside>
+<main><div class="pg"><div class="hdr"><h1>Server download queue</h1><span class="badge"><i></i>Admin</span></div>
+<div class="note info"><b>Downloads are paused for every account.</b> Turn off «Pause the whole queue» to resume.</div>
+<div class="stats"><div class="stat"><span>Downloading</span><b style="color:#7FB0FF">0</b></div><div class="stat"><span>Queued</span><b style="color:#FFC46B">6</b></div><div class="stat"><span>Failed</span><b style="color:#FF8FA0">9</b></div></div>
+<div class="two">
+ <div class="grp"><h2>Jobs by account</h2><div class="card"><div class="th cq"><span>Account</span><span>Jobs</span><span>State</span><span></span></div>
+  <div class="tr cq"><span class="who"><span class="av g1">J</span><b>joel</b></span><span>3 jobs</span><span><span class="tag qd">queued</span></span><span class="chev">›</span></div>
+  <div class="tr cq"><span class="who"><span class="av g2">MA</span><b>marta</b></span><span>2 jobs</span><span><span class="tag qd">queued</span></span><span class="chev">›</span></div>
+  <div class="tr cq"><span class="who"><span class="av g3">LU</span><b>luis</b></span><span>1 job</span><span><span class="tag qd">queued</span></span><span class="chev">›</span></div></div></div>
+ <div class="grp"><h2>Queue settings</h2><div class="card">
+  <div class="row"><span class="t"><b>Pause the whole queue</b><s>Affects every account · paused by joel at 14:20</s></span><span class="tog on"><i></i></span></div>
+  <div class="row"><span class="t"><b>Maximum parallel jobs</b></span><span class="val">2</span></div>
+  <div class="row"><span class="t"><b>Retry failed jobs</b><s>7 can be retried</s></span></div></div></div>
+</div></div></main></div>
+<div class="np"><span class="npb"></span><span class="npt"><b>Kashmir</b><s>Led Zeppelin</s></span><span class="npbar"><i></i></span></div>
+</div></div></div>
+
+<!-- D05 -->
+<div class="cell"><div class="cap"><b>D05</b> Account detail panel - «Download next» just applied (highlight)</div><div class="box"><div class="win">
+<div class="top"><span class="dots"><b style="background:#FF5F57"></b><b style="background:#FEBC2E"></b><b style="background:#28C840"></b></span><span class="nb">‹</span><span class="nb" style="color:#4E5372">›</span><div class="srch"><span class="ring"></span><span style="flex:1">What do you want to hear?</span><kbd>⌘K</kbd></div><span style="flex:1"></span><span class="av sm g1">J</span></div>
+<div class="body"><aside><div class="logo"><span class="lg"></span>Melora</div><div class="ni"><i></i><span>Home</span></div><div class="ni"><i></i><span>Search</span></div><div class="ni"><i></i><span>Downloads</span></div><div class="ni"><i></i><span>Library</span></div><div class="ni"><i></i><span>Settings</span></div><div class="sep"></div><div class="sl">Administration</div><div class="ni"><i class="sq"></i><span>Users and access</span></div><div class="ni on"><i class="sq"></i><span>Download queue</span></div><div class="ni"><i class="sq"></i><span>Audit log</span></div></aside>
+<main><div class="pg"><div class="hdr"><h1>Server download queue</h1><span class="badge"><i></i>Admin</span></div>
+<div class="stats"><div class="stat"><span>Downloading</span><b style="color:#7FB0FF">2</b></div><div class="stat"><span>Queued</span><b style="color:#FFC46B">4</b></div><div class="stat"><span>Failed</span><b style="color:#FF8FA0">9</b></div></div>
+<div class="grp"><h2>Jobs by account</h2><div class="card"><div class="th cq"><span>Account</span><span>Jobs</span><span>State</span><span></span></div>
+ <div class="tr cq sel"><span class="who"><span class="av g1">J</span><b>joel</b></span><span>3 jobs</span><span><span class="tag act">active</span></span><span class="chev">›</span></div>
+ <div class="tr cq"><span class="who"><span class="av g2">MA</span><b>marta</b></span><span>2 jobs</span><span><span class="tag act">active</span></span><span class="chev">›</span></div>
+ <div class="tr cq"><span class="who"><span class="av g3">LU</span><b>luis</b></span><span>1 job</span><span><span class="tag qd">queued</span></span><span class="chev">›</span></div></div></div></div>
+<div class="panel"><div class="hdr"><span class="av g1" style="width:44px;height:44px;border-radius:50%;font-size:16px">J</span><h1 style="font-size:22px">joel</h1></div>
+<p class="lead" style="margin-top:-8px">Downloads this account has waiting or running on the server.</p>
+<div class="grp"><div class="lbl">Downloading</div><div class="card">
+ <div class="row"><span class="art a1">TH</span><span class="t"><b>Thunderstruck</b><s>AC/DC</s><span class="bar5"><i style="width:62%"></i></span></span><span class="pct">62%</span></div></div></div>
+<div class="grp"><div class="lbl">Queued</div><div class="card">
+ <div class="row live"><span class="art a2">WJ</span><span class="t"><b>Welcome to the Jungle</b><s>Guns N' Roses</s></span><span class="tag act">Next</span><span class="pill">Remove priority</span></div>
+ <div class="row"><span class="art a3">BR</span><span class="t"><b>Bohemian Rhapsody</b><s>Queen</s></span><span class="pill">Download next</span></div></div></div>
+<p class="hint">«Download next» moves a track ahead of the rest of the server queue.</p>
+</div></main></div>
+<div class="np"><span class="npb"></span><span class="npt"><b>Kashmir</b><s>Led Zeppelin</s></span><span class="npbar"><i></i></span></div>
+</div></div></div>
+
+<!-- D06 -->
+<div class="cell"><div class="cap"><b>D06</b> Maximum parallel jobs - dialog with warning</div><div class="box"><div class="win">
+<div class="top"><span class="dots"><b style="background:#FF5F57"></b><b style="background:#FEBC2E"></b><b style="background:#28C840"></b></span><span class="nb">‹</span><span class="nb" style="color:#4E5372">›</span><div class="srch"><span class="ring"></span><span style="flex:1">What do you want to hear?</span><kbd>⌘K</kbd></div><span style="flex:1"></span><span class="av sm g1">J</span></div>
+<div class="body"><aside><div class="logo"><span class="lg"></span>Melora</div><div class="ni"><i></i><span>Home</span></div><div class="ni"><i></i><span>Search</span></div><div class="ni"><i></i><span>Downloads</span></div><div class="ni"><i></i><span>Library</span></div><div class="ni"><i></i><span>Settings</span></div><div class="sep"></div><div class="sl">Administration</div><div class="ni"><i class="sq"></i><span>Users and access</span></div><div class="ni on"><i class="sq"></i><span>Download queue</span></div><div class="ni"><i class="sq"></i><span>Audit log</span></div></aside>
+<main><div class="pg" style="opacity:.4"><div class="hdr"><h1>Server download queue</h1></div></div></main></div>
+<div class="np"><span class="npb"></span><span class="npt"><b>Kashmir</b><s>Led Zeppelin</s></span><span class="npbar"><i></i></span></div>
+<div class="dimw"><div class="modal"><h3>Maximum parallel jobs</h3><p class="lead">How many downloads the server runs at the same time, for all accounts together.</p><div class="chips wide"><span class="chip">1</span><span class="chip">2</span><span class="chip on">3</span><span class="chip">4</span></div><div class="note">More downloads at once make it more likely that YouTube blocks this server for a while. If that happens, the server slows down on its own.</div><div class="mbtn"><span class="btn sec">Cancel</span><span class="btn">Save</span></div></div></div>
+</div></div></div>
+
+<!-- D07 -->
+<div class="cell"><div class="cap"><b>D07</b> Retry failed jobs - confirmation with exact number</div><div class="box"><div class="win">
+<div class="top"><span class="dots"><b style="background:#FF5F57"></b><b style="background:#FEBC2E"></b><b style="background:#28C840"></b></span><span class="nb">‹</span><span class="nb" style="color:#4E5372">›</span><div class="srch"><span class="ring"></span><span style="flex:1">What do you want to hear?</span><kbd>⌘K</kbd></div><span style="flex:1"></span><span class="av sm g1">J</span></div>
+<div class="body"><aside><div class="logo"><span class="lg"></span>Melora</div><div class="ni"><i></i><span>Home</span></div><div class="ni"><i></i><span>Search</span></div><div class="ni"><i></i><span>Downloads</span></div><div class="ni"><i></i><span>Library</span></div><div class="ni"><i></i><span>Settings</span></div><div class="sep"></div><div class="sl">Administration</div><div class="ni"><i class="sq"></i><span>Users and access</span></div><div class="ni on"><i class="sq"></i><span>Download queue</span></div><div class="ni"><i class="sq"></i><span>Audit log</span></div></aside>
+<main><div class="pg" style="opacity:.4"><div class="hdr"><h1>Server download queue</h1></div></div></main></div>
+<div class="np"><span class="npb"></span><span class="npt"><b>Kashmir</b><s>Led Zeppelin</s></span><span class="npbar"><i></i></span></div>
+<div class="dimw"><div class="modal"><h3>Retry 7 failed downloads?</h3><p class="lead">They go back to the queue of the accounts that asked for them.</p><p class="hint" style="font-size:13px">2 more failed for good (for example, the track isn't available) and won't be retried.</p><div class="mbtn"><span class="btn sec">Cancel</span><span class="btn">Retry 7</span></div></div></div>
+</div></div></div>
+
+<!-- D08 -->
+<div class="cell"><div class="cap"><b>D08</b> Empty queue</div><div class="box"><div class="win">
+<div class="top"><span class="dots"><b style="background:#FF5F57"></b><b style="background:#FEBC2E"></b><b style="background:#28C840"></b></span><span class="nb">‹</span><span class="nb" style="color:#4E5372">›</span><div class="srch"><span class="ring"></span><span style="flex:1">What do you want to hear?</span><kbd>⌘K</kbd></div><span style="flex:1"></span><span class="av sm g1">J</span></div>
+<div class="body"><aside><div class="logo"><span class="lg"></span>Melora</div><div class="ni"><i></i><span>Home</span></div><div class="ni"><i></i><span>Search</span></div><div class="ni"><i></i><span>Downloads</span></div><div class="ni"><i></i><span>Library</span></div><div class="ni"><i></i><span>Settings</span></div><div class="sep"></div><div class="sl">Administration</div><div class="ni"><i class="sq"></i><span>Users and access</span></div><div class="ni on"><i class="sq"></i><span>Download queue</span></div><div class="ni"><i class="sq"></i><span>Audit log</span></div></aside>
+<main><div class="pg"><div class="hdr"><h1>Server download queue</h1><span class="badge"><i></i>Admin</span></div>
+<p class="lead" style="margin-top:-12px">Every job the server is working on, across all accounts.</p>
+<div class="stats"><div class="stat"><span>Downloading</span><b style="color:#7FB0FF">0</b></div><div class="stat"><span>Queued</span><b style="color:#FFC46B">0</b></div><div class="stat"><span>Failed</span><b style="color:#FF8FA0">0</b></div></div>
+<div class="two">
+ <div class="grp"><h2>Jobs by account</h2><div class="card">
+  <div class="row"><span class="t"><b style="color:#B7BBD0">The server queue is empty</b><s>Nothing is downloading for any account right now.</s></span></div></div></div>
+ <div class="grp"><h2>Queue settings</h2><div class="card">
+  <div class="row"><span class="t"><b>Pause the whole queue</b><s>Affects every account</s></span><span class="tog"><i></i></span></div>
+  <div class="row"><span class="t"><b>Maximum parallel jobs</b></span><span class="val">2</span></div>
+  <div class="row dis"><span class="t"><b>Retry failed jobs</b><s>No failed downloads</s></span></div></div></div>
+</div></div></main></div>
+<div class="np"><span class="npb"></span><span class="npt"><b>Kashmir</b><s>Led Zeppelin</s></span><span class="npbar"><i></i></span></div>
+</div></div></div>
+
+<h0>Desktop - what a Listener sees</h0>
+
+<!-- D09 -->
+<div class="cell"><div class="cap"><b>D09</b> Listener - Downloads while an admin paused the queue (existing text)</div><div class="box"><div class="win">
+<div class="top"><span class="dots"><b style="background:#FF5F57"></b><b style="background:#FEBC2E"></b><b style="background:#28C840"></b></span><span class="nb">‹</span><span class="nb" style="color:#4E5372">›</span><div class="srch"><span class="ring"></span><span style="flex:1">What do you want to hear?</span><kbd>⌘K</kbd></div><span style="flex:1"></span><span class="av sm g3">LU</span></div>
+<div class="body"><aside><div class="logo"><span class="lg"></span>Melora</div><div class="ni"><i></i><span>Home</span></div><div class="ni"><i></i><span>Search</span></div><div class="ni on"><i></i><span>Downloads</span></div><div class="ni"><i></i><span>Library</span></div><div class="ni"><i></i><span>Settings</span></div></aside>
+<main><div class="pg"><h1>Downloads</h1>
+<div class="grp"><div style="display:flex;align-items:baseline;gap:10px"><h2 style="font-size:12px;color:#FFB238">Queued</h2><span style="font:600 12px sans-serif;color:#6F748F">2</span></div>
+<div class="dl">
+ <div class="dlr"><span style="display:flex;align-items:center;gap:12px;min-width:0"><span class="art a4">ES</span><span class="tt"><b>Enter Sandman</b><s>Metallica</s></span></span><span style="display:flex;flex-direction:column;gap:6px"><span class="bar5"><i style="width:0"></i></span><span class="meta">Downloads are paused by the administrator</span></span><span class="chipq"><i></i>Queued</span><span class="x">✕</span></div>
+ <div class="dlr" style="border-bottom:0"><span style="display:flex;align-items:center;gap:12px;min-width:0"><span class="art a1">KA</span><span class="tt"><b>Kashmir</b><s>Led Zeppelin</s></span></span><span style="display:flex;flex-direction:column;gap:6px"><span class="bar5"><i style="width:0"></i></span><span class="meta">Downloads are paused by the administrator</span></span><span class="chipq"><i></i>Queued</span><span class="x">✕</span></div>
+</div></div></div></main></div>
+<div class="np"><span class="npb"></span><span class="npt"><b>Kashmir</b><s>Led Zeppelin</s></span><span class="npbar"><i></i></span></div>
+</div></div></div>
+
+</div></body></html>
