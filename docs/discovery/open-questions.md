@@ -4699,6 +4699,25 @@ Tras M29 el owner elige **M23**. Inventario y preguntas en `docs/discovery/m23-m
 13. **Medir Last.fm antes de diseñar:** sí, con un script que ejecuta el owner, como en M22. Hecho:
     `docs/research/lastfm-official/mediciones-m23.md`.
 
+### D-344 · M24c-0: maquetas aprobadas (2026-11-09, decidida)
+
+El owner aprueba `docs/design/m24c-mobile.html` (marcos 01-09) y `docs/design/m24c-desktop.html` (D01-D09), en
+`f7cb4ec2`. Desde ahora son la fuente 1:1 de M24c.
+
+Con la aprobación quedan aceptadas las propuestas propias que listan los recuadros iniciales de las dos maquetas:
+- la cifra «Failed» con «N can be retried»;
+- el freno como nota ámbar;
+- reanudar sin confirmación;
+- «paused by {admin} at {hora}»;
+- la etiqueta «Next» y el movimiento como confirmación de «Download next»;
+- los chips 1-4 con «Save»;
+- el texto del reintento;
+- «Retry failed jobs» desactivado con «No failed downloads»;
+- la entrada «Download queue» en la barra lateral de escritorio.
+
+El orquestador añadió una frase a la confirmación de pausa: «Downloads already running will finish». Es lo que
+hace la pausa global según ADR-0028: solo impide reclamar trabajos nuevos.
+
 ### D-343 · M24c: preguntas de producto (2026-11-09, decidida)
 
 Siguiente milestone elegido por el owner: **M24c, administración de descargas**. El descubrimiento está en
