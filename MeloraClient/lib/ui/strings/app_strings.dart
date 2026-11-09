@@ -2498,6 +2498,8 @@ abstract final class AppStrings {
   static const String desktopSearchShortcut = 'Ctrl K';
   static String desktopDownloadsChip(int count) => '$count · downloads';
   static const String desktopYourPlaylists = 'Your playlists';
+  static const String desktopSidebarAdministration = 'Administration';
+  static const String desktopSidebarDownloadQueue = 'Download queue';
   static const String desktopServerSideline =
       'Library, downloads and history live on your server.';
   static const String desktopHidePanel = 'Hide panel';

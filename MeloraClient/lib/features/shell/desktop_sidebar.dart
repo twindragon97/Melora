@@ -12,6 +12,7 @@ import '../../app/theme/app_gradients.dart';
 import '../../app/theme/app_spacing.dart';
 import '../../app/theme/app_typography.dart';
 import '../../data/api/playlists_repository.dart' show PlaylistSummary;
+import '../../domain/user.dart' show Permission;
 import '../../state/playlists_controller.dart';
 import '../../mock/mock_catalog.dart' as mock_catalog;
 import '../../state/session_controller.dart';
@@ -35,6 +36,40 @@ const List<(NavGlyph, String, String)> _sidebarEntries =
       (NavGlyph.settings, AppStrings.navSettings, Routes.settings),
     ];
 
+/// Entrada de la sección «Administration»: se muestra solo con su permiso.
+class _AdminEntry {
+  const _AdminEntry(this.permission, this.label, this.route, this.roots);
+
+  final Permission permission;
+  final String label;
+  final String route;
+
+  /// Rutas raíz que la marcan como activa.
+  final List<String> roots;
+}
+
+/// Orden de la maqueta (m24c-desktop): usuarios, cola, auditoría.
+final List<_AdminEntry> _adminEntries = <_AdminEntry>[
+  _AdminEntry(
+    Permission.usersRead,
+    AppStrings.adminUsersTitle,
+    Routes.adminSection('users'),
+    <String>[Routes.adminSection('users'), '/admin/invitations'],
+  ),
+  _AdminEntry(
+    Permission.downloadsQueueRead,
+    AppStrings.desktopSidebarDownloadQueue,
+    Routes.adminSection('queue'),
+    <String>[Routes.adminSection('queue')],
+  ),
+  _AdminEntry(
+    Permission.auditRead,
+    AppStrings.auditTitle,
+    Routes.adminSection('audit'),
+    <String>[Routes.adminSection('audit')],
+  ),
+];
+
 class DesktopSidebar extends ConsumerWidget {
   const DesktopSidebar({
     required this.location,
@@ -51,8 +86,14 @@ class DesktopSidebar extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final SessionState session = ref.watch(sessionControllerProvider);
-    final List<PlaylistSummary> playlists = ref.watch(playlistsControllerProvider).playlists;
+    final List<PlaylistSummary> playlists = ref
+        .watch(playlistsControllerProvider)
+        .playlists;
     final int downloads = activeDesktopDownloadsCount(ref);
+    final List<_AdminEntry> adminEntries = <_AdminEntry>[
+      for (final _AdminEntry entry in _adminEntries)
+        if (session.permissions.contains(entry.permission)) entry,
+    ];
 
     return Container(
       width: compact ? AppSpacing.sidebarCompactWidth : AppSpacing.sidebarWidth,
@@ -98,6 +139,38 @@ class DesktopSidebar extends ConsumerWidget {
                 onTap: () => context.go(route),
               ),
             ),
+          if (adminEntries.isNotEmpty) ...<Widget>[
+            const SizedBox(height: 9),
+            const Divider(
+              height: 1,
+              thickness: 1,
+              color: AppColors.sidebarSectionDivider,
+            ),
+            const SizedBox(height: 10),
+            if (!compact)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12, 0, 12, 6),
+                child: Text(
+                  AppStrings.desktopSidebarAdministration.toUpperCase(),
+                  style: AppTypography.fieldLabel.copyWith(
+                    fontSize: 10.5,
+                    letterSpacing: 1.3,
+                    color: AppColors.textFaint,
+                  ),
+                ),
+              ),
+            for (final _AdminEntry entry in adminEntries)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 3),
+                child: _SidebarEntry(
+                  label: entry.label,
+                  active: entry.roots.any(_isActive),
+                  compact: compact,
+                  count: 0,
+                  onTap: () => context.go(entry.route),
+                ),
+              ),
+          ],
           if (!compact) ...<Widget>[
             const SizedBox(height: 15),
             const Divider(
@@ -170,7 +243,7 @@ class DesktopSidebar extends ConsumerWidget {
 
 class _SidebarEntry extends StatelessWidget {
   const _SidebarEntry({
-    required this.glyph,
+    this.glyph,
     required this.label,
     required this.active,
     required this.compact,
@@ -178,7 +251,9 @@ class _SidebarEntry extends StatelessWidget {
     required this.onTap,
   });
 
-  final NavGlyph glyph;
+  /// Sin glifo, la entrada lleva el cuadrado redondeado de las entradas de
+  /// administración de la maqueta (`i.sq`).
+  final NavGlyph? glyph;
   final String label;
   final bool active;
   final bool compact;
@@ -202,6 +277,11 @@ class _SidebarEntry extends StatelessWidget {
       ),
     );
 
+    final NavGlyph? navGlyph = glyph;
+    final Widget icon = navGlyph == null
+        ? _AdminSquare(active: active)
+        : NavIcon(glyph: navGlyph, selected: active, size: 18);
+
     return AccessibleLabel(
       label: compact ? label : '',
       child: Hoverable(
@@ -222,13 +302,13 @@ class _SidebarEntry extends StatelessWidget {
                   clipBehavior: Clip.none,
                   alignment: Alignment.center,
                   children: <Widget>[
-                    NavIcon(glyph: glyph, selected: active, size: 18),
+                    icon,
                     if (count > 0) Positioned(top: 2, right: 6, child: badge),
                   ],
                 )
               : Row(
                   children: <Widget>[
-                    NavIcon(glyph: glyph, selected: active, size: 18),
+                    icon,
                     const SizedBox(width: 11),
                     Expanded(
                       child: Text(
@@ -245,6 +325,29 @@ class _SidebarEntry extends StatelessWidget {
                   ],
                 ),
         ),
+      ),
+    );
+  }
+}
+
+/// `i.sq` de la maqueta: 16 px, borde de 2 px, radio 5; activo, relleno con el
+/// degradado de la navegación y sin borde.
+class _AdminSquare extends StatelessWidget {
+  const _AdminSquare({required this.active});
+
+  final bool active;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 16,
+      height: 16,
+      decoration: BoxDecoration(
+        gradient: active ? AppGradients.navActive : null,
+        borderRadius: BorderRadius.circular(5),
+        border: active
+            ? null
+            : Border.all(color: AppColors.textMuted, width: 2),
       ),
     );
   }
@@ -299,9 +402,7 @@ class _SidebarPlaylist extends StatelessWidget {
                   ),
                   const SizedBox(height: 2),
                   Text(
-                    AppStrings.playlistTrackCountLabel(
-                      playlist.trackCount,
-                    ),
+                    AppStrings.playlistTrackCountLabel(playlist.trackCount),
                     style: AppTypography.caption.copyWith(
                       fontSize: 11,
                       color: AppColors.textFaint,
