@@ -643,3 +643,21 @@ Los dos restos de la auditoría están en mejoras §48f, puntos 16 y 17. La bate
 - `healthz` 200.
 - `/data/instance` existe y se puede escribir.
 - md5 de 464 ficheros idéntico entre imagen y árbol.
+
+**Emulador §6.5 (2026-11-09, `melora`, con permiso del owner para borrar `m24a-prueba` y activar `m24a3-admin`):**
+
+1. **Borrado desde «…».**
+   - `m24a-prueba` se reactivó y se le sembraron 1 like, 1 escucha contada y 1 playlist con 1 pista.
+   - Se abrió además una sesión aparte por la API.
+   - El Owner la borró desde «…» → hoja de confirmación → reauth con contraseña.
+   - La lista pasó de 5 a 4 cuentas.
+   - La sesión de la API da 401 en `bootstrap` y en `refresh` (`auth.refresh_token_invalid`).
+2. **Estado privado.** En la base quedan a 0 la fila `app_user`, las sesiones, los likes, las escuchas, la playlist y sus ítems. Las pistas siguen en 569 y los tombstones pasan de 4 a 5.
+3. **Auditoría.** La app muestra «joel deleted account deleted-user:1GJP… (pseudonymized)», y las entradas anteriores de esa cuenta también aparecen seudonimizadas.
+4. **Como Admin (`m24a3-admin`, activada y promovida para la prueba).**
+   - Sobre el Owner, «Delete user…» sale desactivado con «The owner can't be changed», y pulsarlo no abre nada.
+   - Sobre sí misma, sale desactivado con «That's you».
+   - Sobre un oyente, sale activo.
+   - El caso «otro Admin» no se vio en el emulador porque solo había un Admin. Lo cubren las pruebas de `can_act_on` y del widget.
+
+   Al terminar, `m24a3-admin` volvió a quedar como oyente desactivada.
