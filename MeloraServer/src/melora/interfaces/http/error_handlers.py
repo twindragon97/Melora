@@ -165,18 +165,35 @@ async def _handle_http_exception(request: Request, exc: StarletteHTTPException) 
     )
 
 
+_ADMIN_DOWNLOADS_PREFIX = "/api/v1/admin/downloads/"
+
+
+def _no_store_under_admin_downloads(request: Request, response: Response) -> Response:
+    """M24c §0.3: las respuestas de la cola admin, también las de error, van `no-store`.
+
+    Las rechazan dependencias (permiso, validación) antes de llegar al handler de
+    la ruta, así que la cabecera solo puede ponerse aquí.
+    """
+    if request.url.path.startswith(_ADMIN_DOWNLOADS_PREFIX):
+        response.headers["Cache-Control"] = "no-store"
+    return response
+
+
 async def _handle_validation_error(request: Request, exc: RequestValidationError) -> Response:
     errors = [
         {"field": ".".join(str(part) for part in error["loc"][1:]), "code": error["type"]}
         for error in exc.errors()
     ]
-    return problem_response(
-        status_code=422,
-        title="Datos inválidos",
-        code="validation_error",
-        detail="Los datos enviados no son válidos.",
-        request_id=_request_id(request),
-        extra={"errors": errors},
+    return _no_store_under_admin_downloads(
+        request,
+        problem_response(
+            status_code=422,
+            title="Datos inválidos",
+            code="validation_error",
+            detail="Los datos enviados no son válidos.",
+            request_id=_request_id(request),
+            extra={"errors": errors},
+        ),
     )
 
 
@@ -239,12 +256,15 @@ async def _handle_permission_denied(
         exc.permission.value,
         _request_id(request),
     )
-    return problem_response(
-        status_code=403,
-        title="Prohibido",
-        code="auth.permission_denied",
-        detail="Tu cuenta no puede hacer esto.",
-        request_id=_request_id(request),
+    return _no_store_under_admin_downloads(
+        request,
+        problem_response(
+            status_code=403,
+            title="Prohibido",
+            code="auth.permission_denied",
+            detail="Tu cuenta no puede hacer esto.",
+            request_id=_request_id(request),
+        ),
     )
 
 

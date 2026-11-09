@@ -1,0 +1,226 @@
+"""M24c-1a S1: `GET /admin/downloads/queue` con un lector doble.
+
+Las consultas contra Postgres (job compartido, `awaiting_pick`, `failed` sin solicitantes,
+foto coherente) son la integración, que es otra pieza. Aquí: permiso, forma, pausa y freno,
+`register`, `no-store` y la lista de clases reintentables que entra en el SQL.
+"""
+
+from __future__ import annotations
+
+import uuid
+from datetime import datetime, timedelta, timezone
+
+import httpx
+import pytest
+from fastapi import FastAPI
+
+from melora.acquisition import admin_queue
+from melora.acquisition.admin_queue import (
+    AdminQueueSnapshot,
+    QueueAccount,
+    QueueBrake,
+    QueueStats,
+    _brake_of,
+)
+from melora.identity.permission_store import EffectivePermissions
+from melora.identity.permissions import ROLE_PACKAGES, Permission, Role
+from melora.identity.session_validation import AuthenticatedSession
+from melora.interfaces.http.authentication import require_session
+from melora.interfaces.http.error_handlers import install_error_handlers
+from melora.interfaces.http.routes.admin_downloads_queue import build_admin_downloads_queue_router
+from melora.platform.errors import DatabaseUnavailableError
+
+NOW = datetime(2026, 11, 9, 13, 20, tzinfo=timezone.utc)
+ACCOUNT_ID = uuid.UUID(int=7)
+URL = "/api/v1/admin/downloads/queue"
+
+
+def _snapshot(
+    *, paused_at: datetime | None = None, brake: QueueBrake | None = None
+) -> AdminQueueSnapshot:
+    return AdminQueueSnapshot(
+        stats=QueueStats(downloading=2, queued=4, failed=9, retryable_failed=7),
+        accounts=[
+            QueueAccount(
+                user_id=ACCOUNT_ID,
+                username="joel",
+                display_name="Joel",
+                avatar_version=None,
+                jobs=3,
+                tag="active",
+            )
+        ],
+        paused_at=paused_at,
+        brake=brake or QueueBrake(state="none", reason=None, until=None),
+        max_parallel_jobs=2,
+        generated_at=NOW,
+    )
+
+
+class _Reader:
+    def __init__(self, outcome: AdminQueueSnapshot | Exception) -> None:
+        self.outcome = outcome
+        self.calls = 0
+
+    async def read(self) -> AdminQueueSnapshot:
+        self.calls += 1
+        if isinstance(self.outcome, Exception):
+            raise self.outcome
+        return self.outcome
+
+
+class _Store:
+    def __init__(self, permissions: frozenset[Permission]) -> None:
+        self._permissions = permissions
+
+    async def load(self, user_id: uuid.UUID, role: Role, *, connection: object = None) -> EffectivePermissions:
+        return EffectivePermissions(permissions=self._permissions, version=1)
+
+
+def _app(reader: _Reader, *, role: Role = Role.ADMIN) -> FastAPI:
+    app = FastAPI()
+    app.include_router(build_admin_downloads_queue_router(reader))  # type: ignore[arg-type]
+    app.state.permission_store = _Store(ROLE_PACKAGES[role])
+    now = datetime.now(timezone.utc)
+    session = AuthenticatedSession(
+        user_id=uuid.UUID(int=1),
+        session_id=uuid.UUID(int=99),
+        role=role.value,
+        remember_device=False,
+        access_token_expires_at=now + timedelta(hours=1),
+        reauth_at=now,
+    )
+    app.dependency_overrides[require_session] = lambda: session
+    install_error_handlers(app)
+    return app
+
+
+async def _get(app: FastAPI, query: str = "") -> httpx.Response:
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://t") as client:
+        return await client.get(URL + query)
+
+
+async def test_admin_gets_the_documented_shape_with_no_store() -> None:
+    response = await _get(_app(_Reader(_snapshot())))
+
+    assert response.status_code == 200
+    assert response.headers["cache-control"] == "no-store"
+    assert response.json() == {
+        "stats": {"downloading": 2, "queued": 4, "failed": 9, "retryable_failed": 7},
+        "accounts": [
+            {
+                "user_id": str(ACCOUNT_ID),
+                "display_name": "Joel",
+                "username": "joel",
+                "avatar_version": None,
+                "jobs": 3,
+                "tag": "active",
+            }
+        ],
+        "pause": {"paused": False, "paused_at": None, "paused_by": None},
+        "brake": {"state": "none", "reason": None, "until": None},
+        "max_parallel_jobs": 2,
+        "max_parallel_jobs_limit": 4,
+        "generated_at": NOW.isoformat(),
+    }
+
+
+async def test_a_listener_gets_403_no_store_and_the_reader_is_not_called() -> None:
+    reader = _Reader(_snapshot())
+
+    response = await _get(_app(reader, role=Role.LISTENER))
+
+    assert response.status_code == 403
+    assert response.json()["code"] == "auth.permission_denied"
+    assert response.headers["cache-control"] == "no-store"
+    assert reader.calls == 0
+
+
+async def test_a_paused_queue_reports_when_and_a_null_who() -> None:
+    response = await _get(_app(_Reader(_snapshot(paused_at=NOW))))
+
+    assert response.json()["pause"] == {"paused": True, "paused_at": NOW.isoformat(), "paused_by": None}
+
+
+async def test_an_active_brake_reports_state_reason_and_end() -> None:
+    until = NOW + timedelta(minutes=5)
+    brake = QueueBrake(state="active", reason="rate_limited", until=until)
+
+    response = await _get(_app(_Reader(_snapshot(brake=brake))))
+
+    assert response.json()["brake"] == {
+        "state": "active",
+        "reason": "rate_limited",
+        "until": until.isoformat(),
+    }
+
+
+@pytest.mark.parametrize("query", ["?register=false", "?register=true", ""])
+async def test_register_is_accepted_and_changes_nothing(query: str) -> None:
+    response = await _get(_app(_Reader(_snapshot())), query)
+
+    assert response.status_code == 200
+    assert response.json()["stats"]["queued"] == 4
+
+
+async def test_an_invalid_register_is_422_no_store() -> None:
+    reader = _Reader(_snapshot())
+
+    response = await _get(_app(reader), "?register=quizas")
+
+    assert response.status_code == 422
+    assert response.json()["code"] == "validation_error"
+    assert response.headers["cache-control"] == "no-store"
+    assert reader.calls == 0
+
+
+async def test_database_down_is_503_with_retry_after_and_no_store() -> None:
+    response = await _get(_app(_Reader(DatabaseUnavailableError("caida"))))
+
+    assert response.status_code == 503
+    assert response.json()["code"] == "unavailable"
+    assert response.headers["retry-after"] == "5"
+    assert response.headers["cache-control"] == "no-store"
+
+
+def test_only_retryable_failure_classes_enter_the_retryable_count() -> None:
+    retryable = admin_queue._RETRYABLE_SQL
+
+    assert retryable == "('rate_limited', 'transient', 'unavailable')"
+    for permanent in ("upstream_changed", "not_found", "forbidden", "validation", "poison"):
+        assert permanent not in retryable
+
+
+def _scheduler_row(**overrides: object) -> dict[str, object]:
+    row: dict[str, object] = {
+        "brake_level": 0,
+        "brake_until": None,
+        "brake_reason": None,
+        "brake_forgotten": False,
+        "generated_at": NOW,
+    }
+    return row | overrides
+
+
+def test_brake_is_none_at_level_zero() -> None:
+    assert _brake_of(_scheduler_row()) == QueueBrake(state="none", reason=None, until=None)
+
+
+def test_brake_is_none_when_lazily_forgotten_even_with_a_stale_level() -> None:
+    row = _scheduler_row(
+        brake_level=2, brake_until=NOW - timedelta(hours=2), brake_reason="bot_check", brake_forgotten=True
+    )
+
+    assert _brake_of(row) == QueueBrake(state="none", reason=None, until=None)
+
+
+def test_brake_is_active_until_its_end_then_recovering() -> None:
+    until = NOW + timedelta(minutes=1)
+    active = _brake_of(_scheduler_row(brake_level=1, brake_until=until, brake_reason="rate_limited"))
+    recovering = _brake_of(
+        _scheduler_row(brake_level=1, brake_until=NOW - timedelta(seconds=1), brake_reason="rate_limited")
+    )
+
+    assert active == QueueBrake(state="active", reason="rate_limited", until=until)
+    assert recovering.state == "recovering"

@@ -77,7 +77,9 @@ from melora.interfaces.http.response_headers import ResponseHeadersMiddleware
 from melora.interfaces.http.routes.auth import build_auth_router
 from melora.identity.user_directory import UserDirectory
 from melora.interfaces.http.routes.admin_audit import build_admin_audit_router
+from melora.interfaces.http.routes.admin_downloads_queue import build_admin_downloads_queue_router
 from melora.interfaces.http.routes.admin_users import build_admin_users_router
+from melora.acquisition.admin_queue import AdminQueueReader
 from melora.interfaces.http.routes.admin_user_status import build_admin_user_status_router
 from melora.identity.user_status_change import UserStatusService
 from melora.identity.user_account_deletion import UserDeletionService
@@ -1141,6 +1143,7 @@ def create_app(
     )
     app.include_router(build_admin_audit_router(audit_reader))
     app.include_router(build_admin_users_router(UserDirectory(app_engine), permission_store))
+    app.include_router(build_admin_downloads_queue_router(AdminQueueReader(app_engine)))
     app.include_router(
         build_admin_invitations_router(
             InvitationCreateService(
