@@ -16,6 +16,7 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../app/layout_resolver.dart';
 import '../../app/theme/app_colors.dart';
 import '../../app/theme/app_typography.dart';
 import '../../app/theme/melora_shell.dart';
@@ -79,6 +80,7 @@ class _AdminDownloadsQueueViewState
       adminDownloadsQueueProvider,
     );
     final AdminDownloadsQueueResult? result = async.value;
+    final MeloraShell shell = ref.watch(meloraShellProvider);
     final List<Widget> body = switch (result) {
       null => <Widget>[
         async.hasError
@@ -89,7 +91,7 @@ class _AdminDownloadsQueueViewState
             : const _QueueLoading(),
       ],
       AdminDownloadsQueueLoaded(:final AdminDownloadsQueue queue) =>
-        _loadedBody(queue),
+        _loadedBody(queue, shell),
       AdminDownloadsQueueForbidden() => const <Widget>[
         _QueueError(message: AppStrings.adminQueueForbidden),
       ],
@@ -116,8 +118,61 @@ class _AdminDownloadsQueueViewState
     );
   }
 
-  List<Widget> _loadedBody(AdminDownloadsQueue queue) {
+  List<Widget> _loadedBody(AdminDownloadsQueue queue, MeloraShell shell) {
     final AdminQueueStats stats = queue.stats;
+    final bool isDesktop = shell == MeloraShell.desktop;
+    final Widget accounts = queue.accounts.isEmpty
+        ? SettingsGroup(
+            shell: shell,
+            title: AppStrings.adminJobsByAccount,
+            rows: const <SettingsRow>[
+              SettingsRow.label(
+                label: AppStrings.adminQueueIdle,
+                subtitle: AppStrings.adminQueueIdleSub,
+                labelColor: AppColors.textSecondary,
+              ),
+            ],
+          )
+        : isDesktop
+        ? _AccountsTable(
+            accounts: queue.accounts,
+            avatars: <Uint8List?>[
+              for (final AdminQueueAccount account in queue.accounts)
+                _photoOf(account),
+            ],
+          )
+        : SettingsGroup(
+            shell: shell,
+            title: AppStrings.adminJobsByAccount,
+            rows: <SettingsRow>[
+              for (final AdminQueueAccount account in queue.accounts)
+                _accountRow(account),
+            ],
+          );
+    final Widget settings = SettingsGroup(
+      shell: shell,
+      title: AppStrings.adminQueueSettings,
+      rows: <SettingsRow>[
+        // Sin `onToggleChanged` el interruptor queda deshabilitado (M24c-2).
+        SettingsRow.toggle(
+          label: AppStrings.adminPauseQueue,
+          subtitle: AppStrings.adminPauseQueueSub,
+          toggleValue: queue.pause.isPaused,
+          onToggleChanged: null,
+        ),
+        SettingsRow.value(
+          label: AppStrings.adminMaxParallelJobs,
+          value: '${queue.maxParallelJobs}',
+        ),
+        SettingsRow.label(
+          label: AppStrings.adminRetryFailedJobs,
+          subtitle: stats.failed == 0
+              ? AppStrings.adminNoFailedDownloads
+              : AppStrings.adminRetryableCount(stats.retryableFailed),
+          isDimmed: stats.failed == 0,
+        ),
+      ],
+    );
     return <Widget>[
       if (queue.brake.state != AdminQueueBrakeState.none)
         _BrakeNote(brake: queue.brake),
@@ -126,16 +181,13 @@ class _AdminDownloadsQueueViewState
           SubPageStat(
             label: AppStrings.availabilityLabel(
               Availability.downloading,
-              MeloraShell.mobile,
+              shell,
             ),
             value: '${stats.downloading}',
             color: AppColors.blueLight,
           ),
           SubPageStat(
-            label: AppStrings.availabilityLabel(
-              Availability.queued,
-              MeloraShell.mobile,
-            ),
+            label: AppStrings.availabilityLabel(Availability.queued, shell),
             value: '${stats.queued}',
             color: AppColors.warningLight,
           ),
@@ -146,52 +198,23 @@ class _AdminDownloadsQueueViewState
           ),
         ],
       ),
-      SettingsGroup(
-        shell: MeloraShell.mobile,
-        title: AppStrings.adminJobsByAccount,
-        rows: queue.accounts.isEmpty
-            ? const <SettingsRow>[
-                SettingsRow.label(
-                  label: AppStrings.adminQueueIdle,
-                  subtitle: AppStrings.adminQueueIdleSub,
-                  labelColor: AppColors.textSecondary,
-                ),
-              ]
-            : <SettingsRow>[
-                for (final AdminQueueAccount account in queue.accounts)
-                  _accountRow(account),
-              ],
-      ),
-      SettingsGroup(
-        shell: MeloraShell.mobile,
-        title: AppStrings.adminQueueSettings,
-        rows: <SettingsRow>[
-          // Sin `onToggleChanged` el interruptor queda deshabilitado (M24c-2).
-          SettingsRow.toggle(
-            label: AppStrings.adminPauseQueue,
-            subtitle: AppStrings.adminPauseQueueSub,
-            toggleValue: queue.pause.isPaused,
-            onToggleChanged: null,
-          ),
-          SettingsRow.value(
-            label: AppStrings.adminMaxParallelJobs,
-            value: '${queue.maxParallelJobs}',
-          ),
-          SettingsRow.label(
-            label: AppStrings.adminRetryFailedJobs,
-            subtitle: stats.failed == 0
-                ? AppStrings.adminNoFailedDownloads
-                : AppStrings.adminRetryableCount(stats.retryableFailed),
-            isDimmed: stats.failed == 0,
-          ),
-        ],
-      ),
+      // D01 de escritorio: tabla y ajustes lado a lado (`.two`, 1.25fr / 1fr).
+      if (isDesktop)
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Expanded(flex: 5, child: accounts),
+            const SizedBox(width: 22),
+            Expanded(flex: 4, child: settings),
+          ],
+        )
+      else ...<Widget>[accounts, settings],
     ];
   }
 
-  SettingsRow _accountRow(AdminQueueAccount account) {
+  Uint8List? _photoOf(AdminQueueAccount account) {
     final String? version = account.avatarVersion;
-    final Uint8List? photo = version == null
+    return version == null
         ? null
         : ref
               .watch(
@@ -201,6 +224,10 @@ class _AdminDownloadsQueueViewState
                 )),
               )
               .value;
+  }
+
+  SettingsRow _accountRow(AdminQueueAccount account) {
+    final Uint8List? photo = _photoOf(account);
     return SettingsRow.label(
       label: account.displayName,
       subtitle: AppStrings.adminJobCount(account.jobs),
@@ -217,6 +244,138 @@ class _AdminDownloadsQueueViewState
 
 String _initialsOf(String name) =>
     name.length < 2 ? name.toUpperCase() : name.substring(0, 2).toUpperCase();
+
+/// D01 de escritorio: tabla «Account · Jobs · State». Sin chevron ni toque:
+/// la fila de cada cuenta no navega hasta M24c-4.
+class _AccountsTable extends StatelessWidget {
+  const _AccountsTable({required this.accounts, required this.avatars});
+
+  final List<AdminQueueAccount> accounts;
+  final List<Uint8List?> avatars;
+
+  static const int _accountFlex = 5;
+  static const int _jobsFlex = 2;
+  static const int _stateFlex = 2;
+
+  @override
+  Widget build(BuildContext context) {
+    Widget header(String text, int flex) => Expanded(
+      flex: flex,
+      child: Text(
+        text.toUpperCase(),
+        style: AppTypography.overline.copyWith(color: AppColors.textFaint),
+      ),
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        Text(
+          AppStrings.adminJobsByAccount.toUpperCase(),
+          style: AppTypography.overline.copyWith(color: AppColors.textFaint),
+        ),
+        const SizedBox(height: 9),
+        ClipRRect(
+          borderRadius: BorderRadius.circular(18),
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: AppColors.surface,
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(color: AppColors.cardBorder),
+            ),
+            child: Column(
+              children: <Widget>[
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 15,
+                    vertical: 10,
+                  ),
+                  child: Row(
+                    children: <Widget>[
+                      header(AppStrings.adminQueueColumnAccount, _accountFlex),
+                      header(AppStrings.adminQueueColumnJobs, _jobsFlex),
+                      header(AppStrings.adminQueueColumnState, _stateFlex),
+                    ],
+                  ),
+                ),
+                for (int i = 0; i < accounts.length; i++) _row(accounts[i], i),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _row(AdminQueueAccount account, int index) {
+    final Color tagColor = account.isActive
+        ? AppColors.blueLight
+        : AppColors.warningLight;
+    return Container(
+      constraints: const BoxConstraints(minHeight: 56),
+      padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 10),
+      decoration: const BoxDecoration(
+        border: Border(top: BorderSide(color: AppColors.rowDivider)),
+      ),
+      child: Row(
+        children: <Widget>[
+          Expanded(
+            flex: _accountFlex,
+            child: Row(
+              children: <Widget>[
+                AccountTile(
+                  initials: _initialsOf(account.displayName),
+                  gradient: adminAvatarGradient(account.userId),
+                  imageBytes: avatars[index],
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    account.displayName,
+                    style: AppTypography.listTitle,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Expanded(
+            flex: _jobsFlex,
+            child: Text(
+              AppStrings.adminJobCount(account.jobs),
+              style: AppTypography.caption.copyWith(fontSize: 12.5),
+            ),
+          ),
+          Expanded(
+            flex: _stateFlex,
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 5,
+                ),
+                decoration: BoxDecoration(
+                  color: AppColors.tint(tagColor, 0.16),
+                  borderRadius: BorderRadius.circular(99),
+                ),
+                child: Text(
+                  account.isActive
+                      ? AppStrings.adminJobActive
+                      : AppStrings.adminJobQueued,
+                  style: AppTypography.badge.copyWith(
+                    fontSize: 10.5,
+                    letterSpacing: 0,
+                    color: tagColor,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
 
 /// `.note` del marco 02: lectura, no un control. Dice qué pasa y que el
 /// servidor lo resuelve solo.

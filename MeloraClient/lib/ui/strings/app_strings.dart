@@ -2147,6 +2147,9 @@ abstract final class AppStrings {
   static String adminQueueSub(int jobs) =>
       'All users · ${jobs == 1 ? '1 job' : '$jobs jobs'}';
   static const String adminJobsByAccount = 'Jobs by account';
+  static const String adminQueueColumnAccount = 'Account';
+  static const String adminQueueColumnJobs = 'Jobs';
+  static const String adminQueueColumnState = 'State';
   static String adminJobCount(int jobs) => jobs == 1 ? '1 job' : '$jobs jobs';
   static const String adminJobActive = 'active';
   static const String adminJobQueued = 'queued';

@@ -27,7 +27,6 @@ import '../../domain/admin.dart';
 import '../../domain/lastfm.dart';
 import '../../domain/user.dart';
 import '../../state/admin_controller.dart';
-import '../../state/catalog_controller.dart';
 import '../../state/lastfm_controller.dart';
 import '../../state/library_saves_controller.dart';
 import '../../state/preferences_controller.dart';
@@ -41,7 +40,7 @@ import '../common/unsent_listens_warning.dart';
 import '../profile/profile_screen.dart'
     show
         canAdministerInstance,
-        countLiveJobs,
+        queueEntrySubtitle,
         serverHost,
         serverStats,
         usersAccessSubtitle;
@@ -337,10 +336,6 @@ class _AdminGroup extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final AdminState admin = ref.watch(adminControllerProvider);
-    final int liveJobs = countLiveJobs(
-      admin.globalDownloadQueue,
-      ref.watch(catalogControllerProvider).globalAvailability,
-    );
     final int configured = admin.providers
         .where((ProviderStatus p) => p.state == ProviderConfigState.configured)
         .length;
@@ -356,9 +351,7 @@ class _AdminGroup extends ConsumerWidget {
         ),
         SettingsRow.navigable(
           label: AppStrings.adminQueueTitle,
-          subtitle: liveJobs == 0
-              ? AppStrings.adminQueueIdle
-              : AppStrings.adminQueueSub(liveJobs),
+          subtitle: queueEntrySubtitle(ref),
           onTap: () => context.go(Routes.adminSection('queue')),
         ),
         SettingsRow.navigable(

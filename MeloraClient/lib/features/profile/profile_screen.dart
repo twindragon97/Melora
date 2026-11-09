@@ -30,10 +30,8 @@ import '../../app/theme/app_typography.dart';
 import '../../data/api/admin_downloads_queue_repository.dart';
 import '../../data/api/admin_users_repository.dart';
 import '../../domain/admin.dart';
-import '../../domain/download.dart';
 import '../../domain/lastfm.dart';
 import '../../domain/session.dart';
-import '../../domain/track.dart';
 import '../../domain/user.dart';
 import '../../state/admin_controller.dart';
 import '../../state/admin_downloads_queue.dart';
@@ -246,21 +244,6 @@ bool canAdministerInstance(Set<Permission> permissions) =>
     permissions.contains(Permission.usersRead) ||
     permissions.contains(Permission.serverSettingsRead) ||
     permissions.contains(Permission.downloadsQueueRead);
-
-/// Trabajos de la cola global que siguen vivos. Lee el estado **global** de
-/// la pista, no el proyectado: solo se usa en vistas administrativas, que
-/// tienen permiso para ver la cola de todos (`D-45`).
-int countLiveJobs(
-  List<DownloadRequest> queue,
-  Map<String, Availability> globalAvailability,
-) => queue
-    .where((DownloadRequest r) => isLiveJob(globalAvailability[r.trackId]))
-    .length;
-
-bool isLiveJob(Availability? availability) =>
-    availability == Availability.downloading ||
-    availability == Availability.matching ||
-    availability == Availability.queued;
 
 /// `https://music.melora.io` → `music.melora.io`, como lo escribe el prototipo.
 String serverHost(String url) =>
