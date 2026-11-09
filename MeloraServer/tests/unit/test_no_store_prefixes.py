@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import httpx
 import pytest
-from fastapi import FastAPI
+from fastapi import FastAPI, Response
 
 from melora.identity.permissions import Permission
 from melora.interfaces.http.authentication import (
@@ -58,6 +58,14 @@ def _app() -> FastAPI:
         async def session_unavailable() -> None:
             raise SessionValidationUnavailableError()
 
+    @app.get(f"{PREFIX}/public")
+    async def public_under_prefix() -> Response:
+        return Response("x", headers={"Cache-Control": "public, max-age=60"})
+
+    @app.get(f"{OTHER}/own-no-store")
+    async def own_no_store_outside_prefix() -> Response:
+        return Response("x", headers={"Cache-Control": "no-store"})
+
     add_failures(PREFIX)
     add_failures(OTHER)
     install_error_handlers(app)
@@ -98,6 +106,20 @@ async def test_a_method_not_allowed_under_the_prefix_is_no_store() -> None:
         response = await client.post(PREFIX + "/ok")
 
     assert response.status_code == 405
+    assert response.headers["cache-control"] == "no-store"
+
+
+async def test_under_the_prefix_a_route_cache_control_is_overwritten_with_no_store() -> None:
+    response = await _get(PREFIX + "/public")
+
+    assert response.status_code == 200
+    assert response.headers["cache-control"] == "no-store"
+
+
+async def test_outside_the_prefix_a_route_cache_control_is_preserved() -> None:
+    response = await _get(OTHER + "/own-no-store")
+
+    assert response.status_code == 200
     assert response.headers["cache-control"] == "no-store"
 
 

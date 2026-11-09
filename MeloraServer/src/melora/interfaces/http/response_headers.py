@@ -4,6 +4,10 @@
 porque las dos son "valores por defecto de toda respuesta" del mismo párrafo
 del contrato, no dos responsabilidades separadas.
 
+**Excepción por prefijo:** bajo `_NO_STORE_PREFIXES` la respuesta va siempre
+`Cache-Control: no-store`, sobrescribiendo lo que fije la ruta; fuera de esos
+prefijos `private` es solo un valor por defecto y se conserva el de la ruta.
+
 **`X-Request-Id` lo genera siempre el servidor** (revisión de seguridad de
 M2, A5). Antes se reutilizaba el valor entrante si pasaba `_is_acceptable`
 —sin inyección de cabecera ni de log, pero sin garantía de unicidad tampoco:
@@ -88,7 +92,10 @@ def _is_acceptable(candidate: str) -> bool:
 
 
 class ResponseHeadersMiddleware:
-    """Genera siempre `X-Request-Id` y fija `Cache-Control: private` por defecto."""
+    """Genera siempre `X-Request-Id` y fija `Cache-Control: private` por defecto.
+
+    Excepción: bajo `_NO_STORE_PREFIXES` fija `no-store` y sobrescribe el de la ruta.
+    """
 
     def __init__(self, app: ASGIApp) -> None:
         self.app = app
