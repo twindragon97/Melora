@@ -87,6 +87,8 @@ MAX_MIX_INVALIDATION_PAYLOAD_BYTES = 100
 
 DOWNLOADS_CHANNEL = "melora_downloads"
 PROGRESS_CHANNEL = "melora_progress"
+# Aviso sin carga del planificador de descargas (migracion 0066, spec m24c 1.2).
+SCHEDULER_CHANNEL = "melora_scheduler"
 
 MAX_PROGRESS_PAYLOAD_BYTES = 300
 # `attempt_no` es int4 en la base, y `seq` es un contador por intento que nunca
@@ -411,6 +413,11 @@ def is_valid_downloads_payload(payload: object) -> bool:
     return type(payload) is str and payload == ""
 
 
+def is_valid_scheduler_payload(payload: object) -> bool:
+    """`melora_scheduler` sólo admite el payload vacío, como `melora_downloads`."""
+    return type(payload) is str and payload == ""
+
+
 def _is_int_in(value: object, minimum: int, maximum: int) -> bool:
     # `type(...) is int` y no `isinstance`: `True` es un `int` en Python.
     return type(value) is int and minimum <= value <= maximum
@@ -574,6 +581,7 @@ class RealtimeListener:
         loved_sync_batch_seconds: float = LOVED_SYNC_BATCH_SECONDS,
         loved_sync_sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
         on_account_event: Callable[[AccountEvent], None] | None = None,
+        on_scheduler_changed: Callable[[], None] | None = None,
     ) -> None:
         """`read_artwork_aliases` y `artwork_interest` van juntos: sin los dos no se expande."""
         self._read_artwork = read_artwork
@@ -620,6 +628,7 @@ class RealtimeListener:
         self._pending_loved_sync_users: dict[uuid.UUID, None] = {}
         self._loved_sync_wakeup = asyncio.Event()
         self._on_account_event = on_account_event
+        self._on_scheduler_changed = on_scheduler_changed
         self._artwork_wakeup = asyncio.Event()
         self._ping_interval_seconds = ping_interval_seconds
         self._ping_timeout_seconds = ping_timeout_seconds
@@ -671,6 +680,20 @@ class RealtimeListener:
     def set_account_event_sink(self, on_account_event: Callable[[AccountEvent], None]) -> None:
         """Donde el hub y el registro de streams reciben los cambios de cuenta ya validados."""
         self._on_account_event = on_account_event
+
+    def set_scheduler_sink(self, on_scheduler_changed: Callable[[], None]) -> None:
+        """Donde la API recibe el aviso del planificador (pausa, paralelismo, freno)."""
+        self._on_scheduler_changed = on_scheduler_changed
+
+    def _on_scheduler_message(
+        self, _connection: object, _pid: int, _channel: str, payload: str
+    ) -> None:
+        sink = self._on_scheduler_changed
+        if not is_valid_scheduler_payload(payload):
+            self._log_invalid(SCHEDULER_CHANNEL)
+            return
+        if sink is not None:
+            self._call(sink, "on_scheduler_changed")
 
     def _on_account_event_message(
         self, _connection: object, _pid: int, _channel: str, payload: str
@@ -1062,6 +1085,8 @@ class RealtimeListener:
                     await connection.add_listener(SCROBBLING_CHANNEL, self._on_scrobbling_message)
                 if self._read_loved_sync is not None:
                     await connection.add_listener(LOVED_SYNC_CHANNEL, self._on_loved_sync_message)
+                if self._on_scheduler_changed is not None:
+                    await connection.add_listener(SCHEDULER_CHANNEL, self._on_scheduler_message)
                 if self._on_account_event is not None:
                     await connection.add_listener(
                         ACCOUNT_EVENTS_CHANNEL, self._on_account_event_message

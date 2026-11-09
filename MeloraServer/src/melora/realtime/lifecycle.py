@@ -272,6 +272,7 @@ def build_realtime_runtime(
         listener.set_mix_invalidation_sink(hubs.notify_mix_invalidations)
         listener.set_scrobbling_sink(hubs.notify_scrobbling_changes)
         listener.set_loved_sync_sink(hubs.notify_loved_sync_changes)
+        listener.set_scheduler_sink(hubs.notify_scheduler_changed)
         listener.set_account_event_sink(
             lambda event: deliver_and_close_account_streams(event, hubs, stream_registry)
         )

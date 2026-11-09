@@ -499,6 +499,8 @@ class HubRegistry:
     _notice_pending: bool = False
     _last_check_at: float | None = None
     _checker: "asyncio.Task[None] | None" = None
+    #: Avisos `melora_scheduler` recibidos desde que arrancó la API (observable en pruebas).
+    scheduler_notices: int = 0
     #: Quién espera qué carátula; sin él `artwork.changed` no se entrega a nadie.
     interest: ArtworkInterest | None = None
     #: Streams abiertos por sesión, para entregar `artwork.changed` sólo a la sesión interesada.
@@ -572,6 +574,16 @@ class HubRegistry:
         self._notice_pending = True
         if self._checker is None:
             self._checker = asyncio.create_task(self._run_checker(), name="realtime-hub-checker")
+
+    def notify_scheduler_changed(self) -> None:
+        """Aviso `melora_scheduler` (pausa, paralelismo o freno cambiaron). Síncrono.
+
+        Gancho de S2b: ahí se añadirá el hub de admin y el registro de interés. De momento
+        solo cuenta el aviso (para las pruebas) y marca sucios los hubs de usuario, porque
+        su `queue_wait` depende de la pausa y del freno (spec m24c 1.2 y 2.5)."""
+        self.scheduler_notices += 1
+        for hub in tuple(self._hubs.values()):
+            hub.mark_dirty()
 
     def notify_progress(self, notice: ProgressNotice) -> None:
         """Aviso `melora_progress` ya validado por el listener."""
