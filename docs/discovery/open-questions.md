@@ -4699,6 +4699,31 @@ Tras M29 el owner elige **M23**. Inventario y preguntas en `docs/discovery/m23-m
 13. **Medir Last.fm antes de diseñar:** sí, con un script que ejecuta el owner, como en M22. Hecho:
     `docs/research/lastfm-official/mediciones-m23.md`.
 
+### D-342 · M24a-6 APROBADO; M24a completo (2026-11-09, decidida)
+
+El owner da su **APROBADO** a M24a-6, el traspaso de Owner. Con él queda cerrado M24a entero (de M24a-1a a M24a-6).
+
+Incluye:
+- `POST /api/v1/admin/users/{id}/owner-transfer` con la contraseña, verificada fuera de la transacción con
+  `ReauthService` y con el limitador compartido con `/auth/reauth`;
+- la transacción de ADR-0039 §8: degradar antes de promover, revocar las sesiones del entrante, los resets de los dos
+  y las invitaciones del saliente;
+- la auditoría `owner.transfer` con el actor como `owner` y el diario `owner_transferred`;
+- la hoja «Make owner» (08/D08), que se cierra con el 204 y recarga el propio rol.
+
+No hay migraciones. El contrato concreto está en `m24a-users.md` §7.1, con la fila 429 añadida en la revisión.
+
+Aprobado sobre `9a2c358f`. El detalle está en `docs/quality/m24a-review-audit.md` (M24a-6) y los restos en mejoras
+§48g.
+
+**Decisiones del orquestador aceptadas con el APROBADO:**
+- el motivo de revocación `owner_transferred`;
+- los textos propios: «That password isn't right», «Only an active admin can become the owner», «Too many attempts…»
+  y «{name} is now the owner»;
+- cerrar la hoja con el 204 sin esperar a la recarga del rol;
+- que al recibir el Owner se cierren **todas** las sesiones de quien lo recibe (ADR-0006 §2), también las de otros
+  dispositivos.
+
 ### D-341 · M24a-5 APROBADO (2026-11-09, decidida)
 
 El owner da su **APROBADO** a M24a-5, borrar usuario. Incluye:
