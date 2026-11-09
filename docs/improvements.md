@@ -2128,3 +2128,15 @@ bloquea.
    - `permissions_version` y el diario en la prueba de contraseña errónea.
 
    Hay además dos aserciones redundantes en `test_owner_transfer.py` (líneas :218 y :271).
+
+### 48h. Restos de M24c-1a (vista de la cola de admin, 2026-11-09)
+
+1. **`no-store` por prefijo.** Una ruta futura con nombre hermano (`/api/v1/admin/downloads-…`) saldría con
+   `private`: hay que mantenerla bajo `downloads/` o ampliar `_NO_STORE_PREFIXES` (auditoría R-1).
+2. **Rutas en el 500.** `error_handlers.py:342` usa `request.url.path` y el middleware usa `scope["path"]`. Hoy
+   coinciden, pero con un `root_path` divergirían: conviene usar la misma fuente (auditoría R-2).
+3. **Ver nombres y avatares con `downloads.queue.read`.** Basta ese permiso, sin `users.read`. Hoy los dos van juntos
+   en el paquete Admin y no se pueden retirar (D-343 P4). Hay que revisarlo si un día se conceden por separado
+   (auditoría H-1).
+4. **Timer pendiente en la prueba del perfil de C1a.** Obligó a dividir esa prueba y no se ha encontrado su origen.
+   La pantalla no deja peticiones al salir (probado en R1c).

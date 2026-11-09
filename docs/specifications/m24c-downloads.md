@@ -101,7 +101,7 @@ Estados de `acquisition_job` (ADR-0005 §2). La implementación actual **nunca e
 | **Queued** (cifra) | nº de jobs distintos con `state IN ('requested','resolving','queued','paused')` **y** al menos un solicitante vivo. `awaiting_pick` **no** cuenta: está aparcado esperando al usuario (D-33), no en la cola |
 | **Failed** (cifra) | nº de jobs distintos con `state = 'failed'` **y** al menos un solicitante no `cancelled`. Un `failed` sin nadie detrás no se va a reintentar ni lo ve nadie. D-58 acota la ventana sola: pasados 30 días la atribución se purga y el job sale de la cifra |
 | **N can be retried** | los de «Failed» con `failure_class ∈ RETRYABLE_FAILURES` (`transient`, `unavailable`, `rate_limited`; `models.py:172`). Fuera: `upstream_changed`, `not_found`, `forbidden`, `validation`, `poison`. «{Failed − N} more failed for good» del marco 07 es la diferencia |
-| **Job compartido** | cuenta **una vez** en las cifras y aparece bajo **cada** cuenta que lo pide. El detalle de una cuenta no dice si otra lo pide [D-343 P1] |
+| **Job compartido** | cuenta **una vez** en las cifras y aparece bajo **cada** cuenta que lo pide. El detalle de una cuenta no dice si otra lo pide [D-343 P1]. **Efecto aceptado** (auditoría de M24c-1a, I-1): restando `sum(jobs por cuenta) − (downloading + queued)` se deduce que hay jobs compartidos, y con dos cuentas cuántos. No dice qué pistas, y es menos de lo que ya enseña el detalle por cuenta de M24c-4 |
 | **N jobs** de una cuenta | jobs vivos (Downloading ∪ Queued) con un solicitante vivo de esa cuenta |
 | **Etiqueta `active` / `queued`** | `active` si alguno de esos jobs está en Downloading; si no, `queued` |
 | **Orden de «Jobs by account»** | `active` primero, luego nº de jobs desc., luego nombre visible `[PROPIO]` |
