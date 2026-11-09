@@ -31,6 +31,9 @@ from melora.identity.owner_transfer import (
     TargetNotActiveAdmin,
 )
 from melora.identity.permission_store import PermissionStore
+from melora.identity.permissions import Role
+from melora.identity.user_access_change import AccessChanged, UserAccessService
+from melora.identity.user_status_change import ActionDenied, StatusChanged, UserStatusService
 from melora.platform.config import Settings
 from melora.platform.security_journal.format import GENESIS_PREV, build_line
 from melora.platform.security_journal.startup import read_mirror_state
@@ -246,32 +249,195 @@ async def test_a_target_that_cannot_receive_the_role_changes_nothing(env: Env, c
     assert await _scalar(env, "SELECT role FROM app_user WHERE id = :u", u=owner_id) == "owner"
 
 
-async def test_two_simultaneous_transfers_from_the_same_owner_have_one_winner(env: Env) -> None:
+_WAITING_ON_ROW_LOCK = text(
+    # `pg_stat_activity` oculta `wait_event` y `query` de las conexiones de otro rol (`melora_app`), pero
+    # `pg_locks` no: el primero que espera una fila bloqueada espera el `transactionid` de quien la tiene y
+    # los siguientes, el `tuple` de la fila (cola FIFO).
+    "SELECT count(DISTINCT l.pid) FROM pg_locks l JOIN pg_stat_activity a ON a.pid = l.pid "
+    "WHERE l.locktype IN ('transactionid', 'tuple') AND NOT l.granted AND a.datname = current_database()"
+)
+_LOCK_WAIT_TIMEOUT_SECONDS = 10.0
+
+
+async def _wait_for_waiters(env: Env, expected: int) -> None:
+    """Sondea `pg_stat_activity` hasta que `expected` conexiones esperan un `FOR UPDATE` de `app_user`."""
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + _LOCK_WAIT_TIMEOUT_SECONDS
+    waiting = 0
+    while loop.time() < deadline:
+        waiting = await _scalar_waiting(env)
+        if waiting >= expected:
+            return
+        await asyncio.sleep(0.05)
+    raise AssertionError(
+        f"solo {waiting} de {expected} operaciones esperan el bloqueo de la fila: no hay solapamiento forzado "
+        "(falta el FOR UPDATE o la operacion no llego a la fila)"
+    )
+
+
+async def _scalar_waiting(env: Env) -> int:
+    async with env.owner_engine.connect() as connection:
+        return (await connection.execute(_WAITING_ON_ROW_LOCK)).scalar_one()
+
+
+async def _race(env: Env, locked_ids: list[uuid.UUID], *operations: Any) -> list[Any]:
+    """Lanza las operaciones en orden mientras otra transaccion tiene bloqueadas las filas `locked_ids`.
+
+    Cada operacion se lanza cuando la anterior ya espera el bloqueo, asi que la cola de Postgres (FIFO) fija
+    el orden de llegada y el solapamiento es seguro. Al terminar se suelta el bloqueo y se esperan todas.
+    """
+    tasks: list[asyncio.Task[Any]] = []
+    async with env.owner_engine.connect() as blocker:
+        transaction = await blocker.begin()
+        try:
+            for user_id in sorted(locked_ids):
+                await blocker.execute(
+                    text("SELECT 1 FROM app_user WHERE id = :u FOR UPDATE"), {"u": user_id}
+                )
+            for index, operation in enumerate(operations, start=1):
+                tasks.append(asyncio.create_task(operation()))
+                await _wait_for_waiters(env, index)
+        except BaseException:
+            for task in tasks:
+                task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
+            raise
+        finally:
+            await transaction.rollback()
+    return list(await asyncio.gather(*tasks))
+
+
+def _access_service(env: Env, engine: AsyncEngine) -> UserAccessService:
+    return UserAccessService(
+        engine=engine,
+        permission_store=PermissionStore(engine),
+        journal_preflight=lambda klass: preflight(klass, journal_file=env.journal_file, keyring=TEST_KEYRING),
+        journal_flush=lambda: flush(engine, env.journal_file),
+    )
+
+
+def _status_service(env: Env, engine: AsyncEngine) -> UserStatusService:
+    return UserStatusService(
+        engine=engine,
+        permission_store=PermissionStore(engine),
+        journal_preflight=lambda klass: preflight(klass, journal_file=env.journal_file, keyring=TEST_KEYRING),
+        journal_flush=lambda: flush(engine, env.journal_file),
+    )
+
+
+@pytest.fixture
+async def second_engine(env: Env) -> AsyncIterator[AsyncEngine]:
+    engine = create_async_engine(env.settings.app_database_url, poolclass=NullPool)
+    try:
+        yield engine
+    finally:
+        await engine.dispose()
+
+
+async def test_two_simultaneous_transfers_from_the_same_owner_have_one_winner(
+    env: Env, second_engine: AsyncEngine
+) -> None:
     owner_id, owner_session = await _user(env, "owner")
     admin_a, _ = await _user(env, "admin")
     admin_b, _ = await _user(env, "admin")
+    second = OwnerTransferService(
+        engine=second_engine,
+        permission_store=PermissionStore(second_engine),
+        journal_preflight=lambda klass: preflight(klass, journal_file=env.journal_file, keyring=TEST_KEYRING),
+        journal_flush=lambda: flush(second_engine, env.journal_file),
+    )
 
-    # Dos servicios con motores propios: dos conexiones reales compitiendo por la fila del Owner.
-    other_engine = create_async_engine(env.settings.app_database_url, poolclass=NullPool)
-    try:
-        second = OwnerTransferService(
-            engine=other_engine,
-            permission_store=PermissionStore(other_engine),
-            journal_preflight=lambda klass: preflight(klass, journal_file=env.journal_file, keyring=TEST_KEYRING),
-            journal_flush=lambda: flush(other_engine, env.journal_file),
-        )
-        results = await asyncio.gather(
-            _service(env).transfer(actor_id=owner_id, session_id=owner_session, target_id=admin_a),
-            second.transfer(actor_id=owner_id, session_id=owner_session, target_id=admin_b),
-        )
-    finally:
-        await other_engine.dispose()
+    # Las dos peticiones llegan a la fila del Owner con ella bloqueada por una tercera transaccion.
+    first_result, second_result = await _race(
+        env,
+        [owner_id],
+        lambda: _service(env).transfer(actor_id=owner_id, session_id=owner_session, target_id=admin_a),
+        lambda: second.transfer(actor_id=owner_id, session_id=owner_session, target_id=admin_b),
+    )
 
-    assert sorted(type(result).__name__ for result in results) == ["NotOwner", "OwnerTransferred"]
-    assert any(isinstance(result, NotOwner) for result in results)
+    # La que llego primero a la cola gana; la segunda revalida con la fila ya confirmada.
+    assert first_result == OwnerTransferred()
+    assert second_result == NotOwner()
     assert await _owner_count(env) == 1
     assert await _scalar(env, "SELECT role FROM app_user WHERE id = :u", u=owner_id) == "admin"
+    assert await _scalar(env, "SELECT role FROM app_user WHERE id = :u", u=admin_a) == "owner"
+    assert await _scalar(env, "SELECT role FROM app_user WHERE id = :u", u=admin_b) == "admin"
     assert await _scalar(env, "SELECT count(*) FROM audit_event WHERE action = 'owner.transfer'") == 1
+
+
+@pytest.mark.parametrize("transfer_arrives_first", [True, False])
+async def test_a_transfer_racing_a_demotion_of_its_target_leaves_one_coherent_state(
+    env: Env, second_engine: AsyncEngine, transfer_arrives_first: bool
+) -> None:
+    owner_id, owner_session = await _user(env, "owner")
+    admin_id, _ = await _user(env, "admin")
+
+    def transfer() -> Any:
+        return _service(env).transfer(actor_id=owner_id, session_id=owner_session, target_id=admin_id)
+
+    def demote() -> Any:
+        return _access_service(env, second_engine).change_role(
+            actor_id=owner_id, session_id=owner_session, target_id=admin_id, new_role=Role.LISTENER
+        )
+
+    if transfer_arrives_first:
+        transfer_result, demote_result = await _race(env, [owner_id, admin_id], transfer, demote)
+    else:
+        demote_result, transfer_result = await _race(env, [owner_id, admin_id], demote, transfer)
+
+    assert await _owner_count(env) == 1
+    transfers = await _scalar(env, "SELECT count(*) FROM audit_event WHERE action = 'owner.transfer'")
+    demotions = await _scalar(env, "SELECT count(*) FROM audit_event WHERE action = 'users.role.change'")
+    if transfer_arrives_first:
+        # El traspaso confirma; el actor ya es Admin y no puede degradar a quien ahora es Owner.
+        assert transfer_result == OwnerTransferred()
+        assert isinstance(demote_result, ActionDenied)
+        assert await _scalar(env, "SELECT role FROM app_user WHERE id = :u", u=admin_id) == "owner"
+        assert await _scalar(env, "SELECT role FROM app_user WHERE id = :u", u=owner_id) == "admin"
+        assert (transfers, demotions) == (1, 0)
+    else:
+        # La degradacion confirma; el traspaso ve a un Listener con la fila bloqueada.
+        assert demote_result == AccessChanged(changed=True)
+        assert transfer_result == TargetNotActiveAdmin()
+        assert await _scalar(env, "SELECT role FROM app_user WHERE id = :u", u=admin_id) == "listener"
+        assert await _scalar(env, "SELECT role FROM app_user WHERE id = :u", u=owner_id) == "owner"
+        assert (transfers, demotions) == (0, 1)
+
+
+@pytest.mark.parametrize("transfer_arrives_first", [True, False])
+async def test_a_transfer_racing_the_disabling_of_its_target_leaves_one_coherent_state(
+    env: Env, second_engine: AsyncEngine, transfer_arrives_first: bool
+) -> None:
+    owner_id, owner_session = await _user(env, "owner")
+    admin_id, _ = await _user(env, "admin")
+
+    def transfer() -> Any:
+        return _service(env).transfer(actor_id=owner_id, session_id=owner_session, target_id=admin_id)
+
+    def disable() -> Any:
+        return _status_service(env, second_engine).disable(
+            actor_id=owner_id, session_id=owner_session, target_id=admin_id
+        )
+
+    if transfer_arrives_first:
+        transfer_result, disable_result = await _race(env, [owner_id, admin_id], transfer, disable)
+    else:
+        disable_result, transfer_result = await _race(env, [owner_id, admin_id], disable, transfer)
+
+    assert await _owner_count(env) == 1
+    transfers = await _scalar(env, "SELECT count(*) FROM audit_event WHERE action = 'owner.transfer'")
+    disables = await _scalar(env, "SELECT count(*) FROM audit_event WHERE action = 'users.disable'")
+    if transfer_arrives_first:
+        assert transfer_result == OwnerTransferred()
+        assert isinstance(disable_result, ActionDenied)
+        assert await _scalar(env, "SELECT status FROM app_user WHERE id = :u", u=admin_id) == "active"
+        assert (transfers, disables) == (1, 0)
+    else:
+        assert disable_result == StatusChanged()
+        assert transfer_result == TargetNotActiveAdmin()
+        assert await _scalar(env, "SELECT status FROM app_user WHERE id = :u", u=admin_id) == "disabled"
+        assert await _scalar(env, "SELECT role FROM app_user WHERE id = :u", u=owner_id) == "owner"
+        assert (transfers, disables) == (0, 1)
 
 
 async def test_pending_resets_issued_by_the_outgoing_or_on_the_incoming_are_revoked(env: Env) -> None:
