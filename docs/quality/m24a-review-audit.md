@@ -625,5 +625,21 @@ verde. Restos en mejoras §48f.
 - **El script de ataques estaba roto** antes de S4: su `TRUNCATE` chocaba con `security_journal_entry`.
 
 **Medido por el orquestador:** unitaria y arquitectura 7205; integración de borrado 21 + 7 + 4 en verde; ataques
-con todas las promesas cumplidas; cliente 4285 y `analyze` limpio. **Pendiente:** la batería de integración completa
-sobre `ad9f40d9`. Quedó a medias el 2026-11-08 porque el owner cerró la jornada; se paró a mano.
+con todas las promesas cumplidas; cliente 4285 y `analyze` limpio.
+
+**B1, batería completa (2026-11-09).** Sobre `1f9d80fb` dio 2610 verdes y 4 rojas. Las cuatro eran pruebas
+antiguas que afirmaban el estado anterior a M24a-5:
+- la app sin DELETE en `listen`, `playlist` y `user_scheduler_state`, que 0065 sí concede;
+- la versión del tombstone tomada del llavero, cuando 0064 la copia de `app_user`.
+
+Se rehicieron en `b66bdbb8`. La del tombstone se vio en rojo quitando la rama `user_tombstone` de las versiones en
+uso. Revisión y auditoría dieron PASS, y la limpieza del `finally` que pidió la revisión se aplicó antes del commit.
+Los dos restos de la auditoría están en mejoras §48f, puntos 16 y 17. La batería sobre `b66bdbb8` dio **2614 verdes,
+1 omitida y exit 0**.
+
+**Rebuild (2026-11-09):**
+- Imágenes anteriores guardadas como `:pre-m24a5`.
+- 0064 y 0065 aplicadas a `melora` al arrancar la api; `alembic_version` = `0065_user_delete_grants`.
+- `healthz` 200.
+- `/data/instance` existe y se puede escribir.
+- md5 de 464 ficheros idéntico entre imagen y árbol.
