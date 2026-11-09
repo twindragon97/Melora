@@ -112,9 +112,6 @@ class AdminScreen extends ConsumerWidget {
   }
 }
 
-String _initialsOf(String name) =>
-    name.length < 2 ? name.toUpperCase() : name.substring(0, 2).toUpperCase();
-
 /// Cuentas reales (`GET /admin/users`), en el orden del servidor. La sección
 /// «Pending invites» del prototipo llega con M24a-3 y no se pinta aquí. Tocar
 /// una fila abre el detalle: ruta propia en móvil (05) y panel junto a la
@@ -372,7 +369,7 @@ class _UsersViewState extends ConsumerState<_UsersView> {
       onTap: () => context.push(Routes.adminUser(user.userId)),
       label: _nameOf(user),
       subtitle: _subtitleOf(user),
-      leadingInitials: _initialsOf(user.displayName),
+      leadingInitials: adminInitialsOf(user.displayName),
       leadingGradient: adminAvatarGradient(user.userId),
       leadingImageBytes: photo,
       tag: _tagOf(user),
@@ -577,7 +574,7 @@ class _UsersTable extends StatelessWidget {
             child: Row(
               children: <Widget>[
                 AccountTile(
-                  initials: _initialsOf(user.displayName),
+                  initials: adminInitialsOf(user.displayName),
                   gradient: adminAvatarGradient(user.userId),
                   imageBytes: avatars[index],
                 ),
@@ -860,7 +857,7 @@ class _SourcesView extends ConsumerWidget {
             for (int i = 0; i < admin.providers.length; i++)
               SettingsRow.label(
                 label: admin.providers[i].name,
-                leadingInitials: _initialsOf(admin.providers[i].name),
+                leadingInitials: adminInitialsOf(admin.providers[i].name),
                 leadingGradient: AppGradients.cover(
                   const <String>['zep', 'night', 'thunder'][i % 3],
                 ),

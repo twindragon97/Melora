@@ -39,6 +39,11 @@ const List<String> adminAvatarGradients = <String>[
   'gnr',
 ];
 
+/// Las dos primeras letras del nombre, en mayúsculas: lo que lleva el cuadrado
+/// de iniciales de una cuenta.
+String adminInitialsOf(String name) =>
+    name.length < 2 ? name.toUpperCase() : name.substring(0, 2).toUpperCase();
+
 /// El degradado de una cuenta sale de su id, no de su posición: la misma
 /// cuenta se ve igual en la lista y en el detalle. No usa `hashCode`, que
 /// no es estable entre ejecuciones.

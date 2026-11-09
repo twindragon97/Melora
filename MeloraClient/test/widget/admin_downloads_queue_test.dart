@@ -65,7 +65,8 @@ Map<String, Object?> _body({
       <String, Object?>{'state': 'none', 'reason': null, 'until': null},
   'max_parallel_jobs': maxParallel,
   'max_parallel_jobs_limit': 4,
-  'generated_at': '2026-11-09T13:20:00+00:00',
+  // Con microsegundos, como los emite Python.
+  'generated_at': '2026-11-09T13:20:00.123456+00:00',
 };
 
 Map<String, Object?> _account(
@@ -73,15 +74,20 @@ Map<String, Object?> _account(
   String displayName,
   String username,
   int jobs,
-  String tag,
-) => <String, Object?>{
+  String tag, {
+  String? avatarVersion,
+}) => <String, Object?>{
   'user_id': id,
   'display_name': displayName,
   'username': username,
-  'avatar_version': null,
+  'avatar_version': avatarVersion,
   'jobs': jobs,
   'tag': tag,
 };
+
+final Uint8List _tinyPng = base64Decode(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+);
 
 typedef _Handler = FutureOr<ResponseBody> Function(RequestOptions options);
 
@@ -440,6 +446,115 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(adapter.requests.length, 2);
+    });
+
+    testWidgets('las filas de cuenta muestran el chevron pero no navegan', (
+      WidgetTester tester,
+    ) async {
+      final _Adapter adapter = await _pump(tester, (_) => _json(_body()));
+
+      expect(find.text('›'), findsNWidgets(3));
+      await tester.tap(find.text('Joel'));
+      await tester.pumpAndSettle();
+
+      expect(find.text(AppStrings.adminQueueTitle), findsOneWidget);
+      expect(adapter.requests.length, 1);
+    });
+
+    testWidgets('con avatar_version pide la foto y la pinta', (
+      WidgetTester tester,
+    ) async {
+      final _Adapter adapter = await _pump(
+        tester,
+        (RequestOptions options) => options.uri.path.endsWith('/avatar')
+            ? ResponseBody.fromBytes(_tinyPng, 200)
+            : _json(
+                _body(
+                  accounts: <Map<String, Object?>>[
+                    _account(
+                      'u-joel',
+                      'Joel',
+                      'joel',
+                      3,
+                      'active',
+                      avatarVersion: 'v1',
+                    ),
+                  ],
+                ),
+              ),
+      );
+
+      expect(
+        adapter.requests.map((RequestOptions r) => r.uri.path),
+        contains('/api/v1/users/u-joel/avatar'),
+      );
+      expect(find.byType(Image), findsOneWidget);
+    });
+
+    testWidgets('si una relectura falla, siguen las cifras con el aviso', (
+      WidgetTester tester,
+    ) async {
+      bool isBusy = false;
+      final _Adapter adapter = await _pump(
+        tester,
+        (_) => isBusy
+            ? _json(<String, Object>{'code': 'unavailable'}, 503)
+            : _json(_body()),
+      );
+      expect(find.text('9'), findsOneWidget);
+
+      isBusy = true;
+      await tester.pump(adminQueuePollInterval);
+      await tester.pumpAndSettle();
+
+      expect(adapter.requests.length, 2);
+      expect(find.text('9'), findsOneWidget);
+      expect(find.text('Joel'), findsOneWidget);
+      expect(find.text(AppStrings.adminQueueUnavailable), findsOneWidget);
+      expect(find.text(AppStrings.adminUsersRetry), findsOneWidget);
+
+      isBusy = false;
+      await tester.tap(find.text(AppStrings.adminUsersRetry));
+      await tester.pumpAndSettle();
+      expect(find.text(AppStrings.adminQueueUnavailable), findsNothing);
+      expect(find.text('Joel'), findsOneWidget);
+    });
+
+    testWidgets('el 403 borra el contenido y deja de releer', (
+      WidgetTester tester,
+    ) async {
+      bool isForbidden = false;
+      final _Adapter adapter = await _pump(
+        tester,
+        (_) => isForbidden
+            ? _json(<String, Object>{'code': 'auth.permission_denied'}, 403)
+            : _json(_body()),
+      );
+      isForbidden = true;
+      await tester.pump(adminQueuePollInterval);
+      await tester.pumpAndSettle();
+
+      expect(find.text(AppStrings.adminQueueForbidden), findsOneWidget);
+      expect(find.text('Joel'), findsNothing);
+      expect(find.byType(RefreshIndicator), findsNothing);
+      final int before = adapter.requests.length;
+
+      await tester.pump(const Duration(seconds: 60));
+      await tester.pumpAndSettle();
+
+      expect(adapter.requests.length, before);
+    });
+
+    testWidgets('al salir de la pantalla no quedan peticiones', (
+      WidgetTester tester,
+    ) async {
+      final _Adapter adapter = await _pump(tester, (_) => _json(_body()));
+      expect(adapter.requests.length, 1);
+
+      await tester.pumpWidget(const MaterialApp(home: SizedBox()));
+      await tester.pump(const Duration(seconds: 60));
+
+      expect(adapter.requests.length, 1);
     });
 
     testWidgets('la entrada del perfil enseña el número real del mismo GET', (

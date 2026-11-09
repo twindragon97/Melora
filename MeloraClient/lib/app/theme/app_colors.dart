@@ -135,6 +135,9 @@ abstract final class AppColors {
   /// Etiqueta «Will be deleted» (`#FF8FA0` en 07 / D07).
   static const Color deleteLabel = Color(0xFFFF8FA0);
 
+  /// Cifra «Failed» de la cola de descargas (`#FF8FA0` en 01 / D01).
+  static const Color failedLight = Color(0xFFFF8FA0);
+
   /// Borde del `.modal` de D07 (`rgba(255,255,255,.09)`).
   static const Color modalBorder = Color(0x17FFFFFF);
 

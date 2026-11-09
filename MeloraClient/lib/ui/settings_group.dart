@@ -31,6 +31,7 @@ class SettingsRow {
     this.onTap,
     this.isDimmed = false,
     this.labelColor,
+    this.showChevron = false,
   }) : _kind = _SettingsRowKind.label,
        value = null,
        toggleValue = null,
@@ -45,6 +46,7 @@ class SettingsRow {
   }) : _kind = _SettingsRowKind.value,
        isTagPlainText = false,
        labelColor = null,
+       showChevron = false,
        toggleValue = null,
        onToggleChanged = null,
        disabledReason = null,
@@ -64,6 +66,7 @@ class SettingsRow {
   }) : _kind = _SettingsRowKind.toggle,
        isTagPlainText = false,
        labelColor = null,
+       showChevron = false,
        value = null,
        onTap = null,
        isDimmed = false,
@@ -82,6 +85,7 @@ class SettingsRow {
   }) : _kind = _SettingsRowKind.navigable,
        isTagPlainText = false,
        labelColor = null,
+       showChevron = false,
        toggleValue = null,
        onToggleChanged = null,
        isDimmed = false,
@@ -113,6 +117,10 @@ class SettingsRow {
 
   /// Color del título cuando no es el habitual (acción destructiva, D09).
   final Color? labelColor;
+
+  /// Pinta el `›` al final aunque no haya `onTap`: el marco lo dibuja en filas
+  /// que todavía no navegan (cuentas de la cola, hasta M24c-4).
+  final bool showChevron;
 
   /// Fila de etiqueta que se pinta atenuada y no responde (p. ej. una función
   /// que aún no existe, con su etiqueta «Coming soon»).
@@ -256,6 +264,26 @@ class AccountTile extends StatelessWidget {
   }
 }
 
+/// `.chev` de los marcos (`#6F748F`, 700 16px): decorativo, no lo lee el
+/// lector de pantalla.
+class AccountChevron extends StatelessWidget {
+  const AccountChevron({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return const ExcludeSemantics(
+      child: Text(
+        '›',
+        style: TextStyle(
+          color: AppColors.textFaint,
+          fontSize: 16,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+    );
+  }
+}
+
 class _SettingsRowTile extends StatelessWidget {
   const _SettingsRowTile({required this.row, required this.showDivider});
 
@@ -313,6 +341,10 @@ class _SettingsRowTile extends StatelessWidget {
           if (trailing != null) ...<Widget>[
             const SizedBox(width: 12),
             trailing,
+          ],
+          if (row.showChevron) ...<Widget>[
+            const SizedBox(width: 12),
+            const AccountChevron(),
           ],
         ],
       ),

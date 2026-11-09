@@ -7,6 +7,7 @@
 library;
 
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'auth_repository.dart' show sessionDioProvider;
@@ -202,9 +203,13 @@ class AdminDownloadsQueueRepository {
         503 => const AdminDownloadsQueueUnavailable(),
         _ => const AdminDownloadsQueueFailure(),
       };
-    } catch (_) {
+    } catch (error, stackTrace) {
       // Un cuerpo con la forma equivocada: el servidor y el cliente no
-      // hablan el mismo contrato, y reintentar es lo único que se ofrece.
+      // hablan el mismo contrato, y reintentar es lo único que se ofrece. Se
+      // registra para que no pase por un simple fallo de red.
+      debugPrint(
+        'admin queue: respuesta fuera de contrato: $error\n$stackTrace',
+      );
       return const AdminDownloadsQueueFailure();
     }
   }

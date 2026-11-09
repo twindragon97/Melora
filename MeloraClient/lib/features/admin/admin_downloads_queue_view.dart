@@ -27,7 +27,7 @@ import '../../state/admin_users.dart';
 import '../../ui/settings_group.dart';
 import '../../ui/strings/app_strings.dart';
 import '../profile/sub_page.dart';
-import 'admin_user_detail.dart' show adminAvatarGradient;
+import 'admin_user_detail.dart' show adminAvatarGradient, adminInitialsOf;
 
 /// Cada cuánto se relee la cola mientras la pantalla está abierta.
 const Duration adminQueuePollInterval = Duration(seconds: 30);
@@ -44,6 +44,12 @@ class _AdminDownloadsQueueViewState
     extends ConsumerState<AdminDownloadsQueueView> {
   Timer? _poll;
 
+  /// Última cola que llegó bien: si una relectura falla se sigue pintando con
+  /// el aviso encima, en vez de sustituir las cifras por el error (R4). El 403
+  /// sí la borra: ya no hay nada que la persona pueda ver.
+  AdminDownloadsQueue? _lastQueue;
+  bool _isForbidden = false;
+
   @override
   void initState() {
     super.initState();
@@ -59,7 +65,10 @@ class _AdminDownloadsQueueViewState
       });
     }
     _poll = Timer.periodic(adminQueuePollInterval, (_) {
-      ref.invalidate(adminDownloadsQueueProvider);
+      // Con 403 releer solo repetiría el 403: la sesión ya no tiene permiso.
+      if (!_isForbidden) {
+        ref.invalidate(adminDownloadsQueueProvider);
+      }
     });
   }
 
@@ -81,39 +90,46 @@ class _AdminDownloadsQueueViewState
     );
     final AdminDownloadsQueueResult? result = async.value;
     final MeloraShell shell = ref.watch(meloraShellProvider);
+    _isForbidden = result is AdminDownloadsQueueForbidden;
+    if (result is AdminDownloadsQueueLoaded) {
+      _lastQueue = result.queue;
+    } else if (_isForbidden) {
+      _lastQueue = null;
+    }
+    final AdminDownloadsQueue? lastQueue = _lastQueue;
+    // Un fallo con cola anterior: las cifras siguen, con el aviso encima.
+    List<Widget> failedOver(String message) => <Widget>[
+      _QueueError(message: message, onRetry: _refresh),
+      if (lastQueue != null) ..._loadedBody(lastQueue, shell),
+    ];
     final List<Widget> body = switch (result) {
-      null => <Widget>[
+      null =>
         async.hasError
-            ? _QueueError(
-                message: AppStrings.adminQueueLoadFailed,
-                onRetry: _refresh,
-              )
-            : const _QueueLoading(),
-      ],
+            ? failedOver(AppStrings.adminQueueLoadFailed)
+            : <Widget>[
+                if (lastQueue != null)
+                  ..._loadedBody(lastQueue, shell)
+                else
+                  const _QueueLoading(),
+              ],
       AdminDownloadsQueueLoaded(:final AdminDownloadsQueue queue) =>
         _loadedBody(queue, shell),
       AdminDownloadsQueueForbidden() => const <Widget>[
         _QueueError(message: AppStrings.adminQueueForbidden),
       ],
-      AdminDownloadsQueueUnavailable() => <Widget>[
-        _QueueError(
-          message: AppStrings.adminQueueUnavailable,
-          onRetry: _refresh,
-        ),
-      ],
-      AdminDownloadsQueueFailure() => <Widget>[
-        _QueueError(
-          message: AppStrings.adminQueueLoadFailed,
-          onRetry: _refresh,
-        ),
-      ],
+      AdminDownloadsQueueUnavailable() => failedOver(
+        AppStrings.adminQueueUnavailable,
+      ),
+      AdminDownloadsQueueFailure() => failedOver(
+        AppStrings.adminQueueLoadFailed,
+      ),
     };
 
     return SubPage(
       title: AppStrings.adminQueueTitle,
       lead: AppStrings.adminQueueLead,
       isAdmin: true,
-      onRefresh: _refresh,
+      onRefresh: _isForbidden ? null : _refresh,
       children: body,
     );
   }
@@ -194,7 +210,7 @@ class _AdminDownloadsQueueViewState
           SubPageStat(
             label: AppStrings.adminQueueFailedStat,
             value: '${stats.failed}',
-            color: AppColors.errorLight,
+            color: AppColors.failedLight,
           ),
         ],
       ),
@@ -231,9 +247,10 @@ class _AdminDownloadsQueueViewState
     return SettingsRow.label(
       label: account.displayName,
       subtitle: AppStrings.adminJobCount(account.jobs),
-      leadingInitials: _initialsOf(account.displayName),
+      leadingInitials: adminInitialsOf(account.displayName),
       leadingGradient: adminAvatarGradient(account.userId),
       leadingImageBytes: photo,
+      showChevron: true,
       tag: account.isActive
           ? AppStrings.adminJobActive
           : AppStrings.adminJobQueued,
@@ -242,11 +259,8 @@ class _AdminDownloadsQueueViewState
   }
 }
 
-String _initialsOf(String name) =>
-    name.length < 2 ? name.toUpperCase() : name.substring(0, 2).toUpperCase();
-
-/// D01 de escritorio: tabla «Account · Jobs · State». Sin chevron ni toque:
-/// la fila de cada cuenta no navega hasta M24c-4.
+/// D01 de escritorio: tabla «Account · Jobs · State · ›». El chevron se pinta
+/// pero la fila no responde: no navega hasta M24c-4.
 class _AccountsTable extends StatelessWidget {
   const _AccountsTable({required this.accounts, required this.avatars});
 
@@ -256,6 +270,7 @@ class _AccountsTable extends StatelessWidget {
   static const int _accountFlex = 5;
   static const int _jobsFlex = 2;
   static const int _stateFlex = 2;
+  static const double _chevronWidth = 24;
 
   @override
   Widget build(BuildContext context) {
@@ -294,6 +309,7 @@ class _AccountsTable extends StatelessWidget {
                       header(AppStrings.adminQueueColumnAccount, _accountFlex),
                       header(AppStrings.adminQueueColumnJobs, _jobsFlex),
                       header(AppStrings.adminQueueColumnState, _stateFlex),
+                      const SizedBox(width: _chevronWidth),
                     ],
                   ),
                 ),
@@ -323,7 +339,7 @@ class _AccountsTable extends StatelessWidget {
             child: Row(
               children: <Widget>[
                 AccountTile(
-                  initials: _initialsOf(account.displayName),
+                  initials: adminInitialsOf(account.displayName),
                   gradient: adminAvatarGradient(account.userId),
                   imageBytes: avatars[index],
                 ),
@@ -369,6 +385,13 @@ class _AccountsTable extends StatelessWidget {
                   ),
                 ),
               ),
+            ),
+          ),
+          const SizedBox(
+            width: _chevronWidth,
+            child: Align(
+              alignment: Alignment.centerRight,
+              child: AccountChevron(),
             ),
           ),
         ],

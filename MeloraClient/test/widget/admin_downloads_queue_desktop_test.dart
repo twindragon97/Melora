@@ -217,6 +217,12 @@ void main() {
       // Sin freno no hay nota.
       expect(find.textContaining('Slowed down'), findsNothing);
       expect(adapter.requests.single.uri.queryParameters['register'], 'false');
+      // El chevron de D01 está en cada fila, y tocar la fila no navega.
+      expect(find.text('›'), findsNWidgets(3));
+      await tester.tap(find.text('Joel'));
+      await tester.pumpAndSettle();
+      expect(find.text(AppStrings.adminQueueTitle), findsOneWidget);
+      expect(adapter.requests.length, 1);
     });
 
     testWidgets('D02: el freno sale como nota ámbar de lectura', (
