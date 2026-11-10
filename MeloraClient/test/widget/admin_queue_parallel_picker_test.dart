@@ -275,6 +275,65 @@ void main() {
         expect(_errorMark, findsNothing);
       });
 
+      testWidgets('si otro admin cambia el valor con el selector abierto, '
+          'elegir el valor antiguo sí pide el PUT', (
+        WidgetTester tester,
+      ) async {
+        final _FakeServer server = _FakeServer();
+        final QueueAdapter adapter = await _pump(
+          tester,
+          shell,
+          onPut: (_) => _applied(2),
+          server: server,
+        );
+
+        await tester.tap(_row);
+        await tester.pumpAndSettle();
+        // Otro admin lo deja en 3: el evento discrepa y la lectura lo trae.
+        server.maxParallel = 3;
+        server.generatedAt = _laterThanEvent;
+        QueueChannelController.controller.add(_queueEvent(maxParallel: 3));
+        await tester.pumpAndSettle();
+        expect(_rowValue('3'), findsOneWidget);
+
+        await tester.tap(_chip(2));
+        await tester.pump();
+        await tester.tap(_save);
+        await tester.pumpAndSettle();
+
+        expect(_puts(adapter), hasLength(1));
+        expect(_puts(adapter).single.data, <String, Object?>{'value': 2});
+      });
+
+      testWidgets('si cambia el usuario con el selector abierto, «Save» no '
+          'pide nada', (WidgetTester tester) async {
+        final QueueAdapter adapter = await _pump(
+          tester,
+          shell,
+          onPut: (_) => _applied(3),
+        );
+
+        await tester.tap(_row);
+        await tester.pumpAndSettle();
+        await tester.tap(_chip(3));
+        await tester.pump();
+
+        final ProviderContainer container = ProviderScope.containerOf(
+          tester.element(find.byType(AdminScreen)),
+        );
+        final SessionState current = container.read(sessionControllerProvider);
+        (container.read(sessionControllerProvider.notifier) as QueueSession)
+            .replaceState(
+              current.copyWith(user: current.user!.copyWith(id: 'u-otra')),
+            );
+        await tester.pump();
+        await tester.tap(_save);
+        await tester.pumpAndSettle();
+
+        expect(_puts(adapter), isEmpty);
+        expect(_errorMark, findsNothing);
+      });
+
       testWidgets('«Cancel» no hace ninguna petición ni cambia la fila', (
         WidgetTester tester,
       ) async {
