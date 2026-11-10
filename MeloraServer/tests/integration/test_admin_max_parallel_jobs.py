@@ -166,6 +166,9 @@ async def test_another_admin_receives_the_realtime_event_with_the_new_value(env:
 async def test_0067_trims_a_seeded_7_to_4_and_applies_cleanly(test_db_env: Settings) -> None:
     await apply_migrations()
     original = (await _owner_run(test_db_env, "SELECT max_parallel_jobs FROM acquisition_scheduler WHERE id = 1"))[0][0]
+    # Bajar a la 0066 borra `admin_paused_by`: la prueba exige la cola sin pausar para no perder un autor.
+    paused = await _owner_run(test_db_env, "SELECT admin_paused_at FROM acquisition_scheduler WHERE id = 1")
+    assert paused[0][0] is None, "la prueba de la 0067 necesita la cola sin pausar"
     try:
         await downgrade_to(_PREVIOUS_TO_0067)
         assert await _alembic_version(test_db_env) == _PREVIOUS_TO_0067
@@ -178,10 +181,12 @@ async def test_0067_trims_a_seeded_7_to_4_and_applies_cleanly(test_db_env: Setti
         rows = await _owner_run(test_db_env, "SELECT max_parallel_jobs FROM acquisition_scheduler WHERE id = 1")
         assert rows[0][0] == 4
     finally:
-        await apply_migrations()
+        # Primero el valor (cabe en el CHECK de la 0066 y en el de la 0067) y después la subida: si la subida
+        # fallara, la base no se quedaría además con el 7 sembrado.
         await _owner_run(
             test_db_env,
             "UPDATE acquisition_scheduler SET max_parallel_jobs = :value WHERE id = 1",
             {"value": original},
         )
+        await apply_migrations()
     assert await _alembic_version(test_db_env) == code_head_revision()
