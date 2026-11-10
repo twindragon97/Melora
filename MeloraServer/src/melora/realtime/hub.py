@@ -84,6 +84,8 @@ ARTWORK_ITEMS_PER_EVENT = 50
 _FINAL_ARTWORK_STATES = frozenset({"available", "unavailable"})
 
 MIN_INTERVAL_SECONDS = 0.25
+#: Los avisos `melora_scheduler` marcan sucios los hubs de usuario como mucho una vez por ventana.
+SCHEDULER_COALESCE_SECONDS = 1.0
 # Tras un fallo de lectura (base caída) la espera crece desde aquí hasta el
 # tope, con jitter, para no martillear la base ni sincronizar a los hubs.
 RETRY_AFTER_FAILURE_SECONDS = 2.0
@@ -540,6 +542,9 @@ class HubRegistry:
     _notice_pending: bool = False
     _last_check_at: float | None = None
     _checker: "asyncio.Task[None] | None" = None
+    _scheduler_pending: bool = False
+    _last_scheduler_mark_at: float | None = None
+    _scheduler_coalescer: "asyncio.Task[None] | None" = None
     #: Avisos `melora_scheduler` recibidos desde que arrancó la API (observable en pruebas).
     scheduler_notices: int = 0
     #: Quién espera qué carátula; sin él `artwork.changed` no se entrega a nadie.
@@ -628,12 +633,18 @@ class HubRegistry:
     def notify_scheduler_changed(self) -> None:
         """Aviso `melora_scheduler` (pausa, paralelismo o freno cambiaron). Síncrono.
 
-        Cuenta el aviso (para las pruebas), marca sucio el hub de admin y los de usuario, porque
-        su `queue_wait` depende de la pausa y del freno (spec m24c 1.2 y 2.5)."""
+        Cuenta el aviso (para las pruebas) y marca sucio el hub de admin en el acto (tiene su propia
+        ventana). Los hubs de usuario también dependen de la pausa y del freno (`queue_wait`, spec
+        m24c 1.2 y 2.5), pero cada marcado son N relecturas: se agrupan en `_run_scheduler_coalescer`."""
         self.scheduler_notices += 1
         self._mark_admin_queue_dirty()
-        for hub in tuple(self._hubs.values()):
-            hub.mark_dirty()
+        if not self._hubs:
+            return
+        self._scheduler_pending = True
+        if self._scheduler_coalescer is None:
+            self._scheduler_coalescer = asyncio.create_task(
+                self._run_scheduler_coalescer(), name="realtime-hub-scheduler-coalescer"
+            )
 
     def notify_progress(self, notice: ProgressNotice) -> None:
         """Aviso `melora_progress` ya validado por el listener."""
@@ -869,6 +880,9 @@ class HubRegistry:
         checker = self._checker
         if checker is not None:
             checker.cancel()
+        coalescer = self._scheduler_coalescer
+        if coalescer is not None:
+            coalescer.cancel()
         self._admin_hub_closed = True
         admin_task = None if self._admin_hub is None else self._admin_hub.cancel()
         self._admin_hub = None
@@ -876,7 +890,7 @@ class HubRegistry:
             self._closing.add(self._cancel_tracked(hub))
         self._hubs.clear()
         self._streams_by_session.clear()
-        pending = [task for task in (*self._closing, checker, admin_task) if task is not None]
+        pending = [task for task in (*self._closing, checker, coalescer, admin_task) if task is not None]
         for task in pending:
             try:
                 await task
@@ -898,6 +912,22 @@ class HubRegistry:
         task = hub.cancel()
         task.add_done_callback(self._closing.discard)
         return task
+
+    async def _run_scheduler_coalescer(self) -> None:
+        try:
+            while self._scheduler_pending:
+                if self._last_scheduler_mark_at is not None:
+                    remaining = (
+                        self._last_scheduler_mark_at + SCHEDULER_COALESCE_SECONDS - self.clock()
+                    )
+                    if remaining > 0:
+                        await self.sleep(remaining)
+                self._scheduler_pending = False
+                self._last_scheduler_mark_at = self.clock()
+                for hub in tuple(self._hubs.values()):
+                    hub.mark_dirty()
+        finally:
+            self._scheduler_coalescer = None
 
     async def _run_checker(self) -> None:
         failures = 0
