@@ -14,11 +14,11 @@ from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse
 
 from melora.acquisition.admin_queue import AdminQueueReader, admin_queue_body
-from melora.identity.permission_store import ACTIVE_STATUS, PermissionStore, UnknownUserError
+from melora.identity.permission_store import ACTIVE_STATUS, PermissionStore
 from melora.identity.permissions import Permission, has_permission
 from melora.identity.session_validation import AuthenticatedSession
 from melora.interfaces.http.authentication import require_session
-from melora.interfaces.http.authorization import PermissionCheckUnavailableError, PermissionDeniedError
+from melora.interfaces.http.authorization import PermissionDeniedError, translate_permission_read_errors
 from melora.interfaces.http.capability import requires_permission
 from melora.interfaces.http.problem_json import problem_response
 from melora.interfaces.http.rate_limit import RETRY_AFTER_HEADER
@@ -31,29 +31,23 @@ _DATABASE_UNAVAILABLE_RETRY_AFTER_SECONDS = 5
 
 
 async def _recheck_permission_after_noting(
-    request: Request, session: AuthenticatedSession, interest: AdminQueueInterest
+    request: Request, session: AuthenticatedSession
 ) -> None:
     """Relee el permiso tras anotar el interés (spec m24c-downloads §1.6.1).
 
     Entre la lectura de la guarda y `register` hay viajes a la base: si en ese hueco se confirma la
     retirada del permiso y se procesa `account.permissions_changed`, `forget_user` no encontró nada
     y la anotación viviría 90 s. Releer después cierra el hueco; falla cerrado, con los mismos
-    errores (y por tanto el mismo 403/503) que la guarda.
+    errores (y por tanto el mismo 403/503) que la guarda. El olvido de la anotación ante cualquier
+    salida no exitosa lo hace el llamador.
     """
     store: PermissionStore = request.app.state.permission_store
-    try:
+    with translate_permission_read_errors(Permission.DOWNLOADS_QUEUE_READ):
         current = await store.load_current(session.user_id)
-    except DatabaseUnavailableError as exc:
-        interest.forget_session(session.session_id)
-        raise PermissionCheckUnavailableError from exc
-    except UnknownUserError as exc:
-        interest.forget_session(session.session_id)
-        raise PermissionDeniedError(Permission.DOWNLOADS_QUEUE_READ) from exc
     # Rol y estado frescos, no los de la sesión: la cuenta pudo degradarse o desactivarse en el hueco.
     if current.status != ACTIVE_STATUS or not has_permission(
         current.effective.permissions, Permission.DOWNLOADS_QUEUE_READ
     ):
-        interest.forget_session(session.session_id)
         raise PermissionDeniedError(Permission.DOWNLOADS_QUEUE_READ)
 
 
@@ -75,7 +69,13 @@ def build_admin_downloads_queue_router(reader: AdminQueueReader, interest: Admin
         # un 403 nunca llega aquí. Un valor no booleano da 422.
         if register:
             interest.register(session.session_id, session.user_id)
-            await _recheck_permission_after_noting(request, session, interest)
+            try:
+                await _recheck_permission_after_noting(request, session)
+            except BaseException:
+                # Falla cerrado ante cualquier salida (rol desconocido, cancelación...): la anotación
+                # no debe sobrevivir 90 s a una relectura que no confirmó el permiso.
+                interest.forget_session(session.session_id)
+                raise
         request_id = getattr(request.state, "request_id", None)
         try:
             snapshot = await reader.read()

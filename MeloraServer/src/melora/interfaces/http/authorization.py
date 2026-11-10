@@ -16,7 +16,8 @@ antes que él, no llegar con él.
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterator
+from contextlib import contextmanager
 
 from fastapi import Depends, Request
 
@@ -71,6 +72,29 @@ class PermissionDeniedError(Exception):
         self.permission = permission
 
 
+@contextmanager
+def translate_permission_read_errors(permission: Permission) -> Iterator[None]:
+    """Traduce los fallos de leer permisos a los errores que el handler HTTP ya conoce.
+
+    Lo usan la guarda y la relectura de la cola de admin, para que ambas den el mismo 403/503.
+    """
+    try:
+        yield
+    except DatabaseUnavailableError as exc:
+        # 503 y no 500: es la misma indisponibilidad que ya traduce la
+        # validación de sesión, y salía como error inesperado solo
+        # porque nadie la capturaba aquí. Falla cerrado en los dos
+        # casos, así que no era una escalada -- era ruido de
+        # diagnóstico y una incoherencia de contrato.
+        raise PermissionCheckUnavailableError from exc
+    except UnknownUserError as exc:
+        # La cuenta desapareció entre validar la sesión y leer sus
+        # permisos. No es una denegación de permiso: es que el sujeto ya
+        # no existe, y tratarlo como "no tiene permisos" daría un `403`
+        # que sugiere que la cuenta sigue ahí.
+        raise PermissionDeniedError(permission) from exc
+
+
 def require_permission(
     permission: Permission,
 ) -> Callable[..., Awaitable[AuthenticatedSession]]:
@@ -85,21 +109,8 @@ def require_permission(
         session: AuthenticatedSession = Depends(require_session),
     ) -> AuthenticatedSession:
         store: PermissionStore = request.app.state.permission_store
-        try:
+        with translate_permission_read_errors(permission):
             effective = await store.load(session.user_id, Role(session.role))
-        except DatabaseUnavailableError as exc:
-            # 503 y no 500: es la misma indisponibilidad que ya traduce la
-            # validación de sesión, y salía como error inesperado solo
-            # porque nadie la capturaba aquí. Falla cerrado en los dos
-            # casos, así que no era una escalada -- era ruido de
-            # diagnóstico y una incoherencia de contrato.
-            raise PermissionCheckUnavailableError from exc
-        except UnknownUserError as exc:
-            # La cuenta desapareció entre validar la sesión y leer sus
-            # permisos. No es una denegación de permiso: es que el sujeto ya
-            # no existe, y tratarlo como "no tiene permisos" daría un `403`
-            # que sugiere que la cuenta sigue ahí.
-            raise PermissionDeniedError(permission) from exc
 
         if not has_permission(effective.permissions, permission):
             raise PermissionDeniedError(permission)

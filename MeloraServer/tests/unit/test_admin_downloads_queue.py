@@ -300,6 +300,20 @@ async def test_a_database_failure_on_the_reread_is_503_and_the_note_is_forgotten
     assert reader.calls == 0
 
 
+async def test_an_unexpected_failure_on_the_reread_still_forgets_the_note() -> None:
+    interest = AdminQueueInterest()
+    store = _RereadStore(ValueError("'rol-desconocido' is not a valid Role"))
+    reader = _Reader(_snapshot())
+
+    # ASGITransport re-lanza la excepcion no traducida; lo que importa es que no deja anotacion.
+    with pytest.raises(ValueError):
+        await _get(_app(reader, interest=interest, store=store), "?register=true")
+
+    assert store.load_current_calls == 1
+    assert interest.sessions() == {}
+    assert reader.calls == 0
+
+
 async def test_register_false_reads_the_permission_only_once() -> None:
     interest = AdminQueueInterest()
     store = _RereadStore(_current(Role.ADMIN, permissions=frozenset()))

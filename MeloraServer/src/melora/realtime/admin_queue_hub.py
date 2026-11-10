@@ -103,8 +103,8 @@ class AdminQueueHub:
             failures = 0
             try:
                 self._announce(snapshot)
-            except Exception:
-                logger.warning("Anuncio del hub de admin fallido", exc_info=True)
+            except Exception as exc:
+                logger.warning("Anuncio del hub de admin fallido (%s)", type(exc).__name__)
 
     def _announce(self, snapshot: AdminQueueSnapshot) -> None:
         body = admin_queue_body(snapshot)
@@ -123,6 +123,6 @@ class AdminQueueHub:
         for session_id, user_id in recipients.items():
             try:
                 self._deliver(session_id, user_id, event)
-            except Exception:
+            except Exception as exc:
                 # Un destinatario que falla no debe privar de la entrega a los demás.
-                logger.warning("Entrega del hub de admin fallida", exc_info=True)
+                logger.warning("Entrega del hub de admin fallida (%s)", type(exc).__name__)
