@@ -212,8 +212,9 @@ Borrador de la enmienda de ADR-0027 en el **Anexo A**. Resumen de lo que la piez
   `artwork.changed`).
 - **Carga:** exactamente el cuerpo del `GET` de §1.3. Sin `version`: no es estado de descarga de un usuario y no
   entra en el suelo de ADR-0027 §4. El cliente aplica el último por `generated_at`.
-- **A quién:** sólo a los streams cuya **sesión registró interés** (§1.5) **y** cuyo usuario tiene
-  `downloads.queue.read` **en el momento del envío** (§1.6). Nunca a nadie más, ni siquiera vacío.
+- **A quién:** sólo a los streams cuya **sesión registró interés** (§1.5) y cuyo usuario es el de la anotación.
+  Que el usuario **siga** teniendo `downloads.queue.read` lo garantiza el registro, no una comprobación en cada envío
+  (§1.6.1): perder el permiso borra el interés. Nunca a nadie más, ni siquiera vacío.
 - **Disparadores** (marcan sucio el *hub admin*, uno por proceso):
   1. un aviso de `melora_downloads` (cualquier cambio de descargas de cualquier usuario, ADR-0027 §2);
   2. un aviso de `melora_scheduler` (§1.2);
@@ -242,6 +243,12 @@ Borrador de la enmienda de ADR-0027 en el **Anexo A**. Resumen de lo que la piez
    permisos emite `account.permissions_changed` y el hub ya lo recibe por usuario. Al recibirlo, el hub admin borra
    el interés de todas las sesiones de ese usuario. Para volver a recibir eventos hay que repetir el `GET`, que
    comprueba el permiso. No se comprueba el permiso en cada envío y no hay ventana de 30 s.
+   Dos cierres de la auditoría de S2b-1 hacen que esto sea cierto (B1, B2):
+   - **Relectura tras anotar:** el `GET` anota y vuelve a leer el permiso. Si ya no lo tiene, borra la anotación
+     y responde `403`. Esto cubre la retirada que se confirma entre la primera lectura y la anotación.
+   - **Vaciado en la reconexión:** `on_reconnect` del listener vacía el registro, porque los avisos perdidos
+     mientras estaba caído no se pueden reconstruir. El cliente lo rehace con su `GET` (≤ 30 s).
+   - `session.revoked` borra la anotación de esa sesión.
 2. **Un usuario sin el permiso nunca entra en el registro:** el `GET` le responde `403` antes de anotar.
 3. El evento **no** lleva detalle de jobs ni pistas: sólo cifras y cuentas (lo mismo que el `GET`).
 4. Nada del aviso de `NOTIFY` llega al evento (ADR-0027 §2: sus datos nunca deciden nada).
@@ -274,7 +281,9 @@ Ninguna: es lectura. (El registro de M24a audita escrituras.)
 | `retryable_failed` excluye `poison` y `not_found` | usar «todas las clases» |
 | `brake.state = none` cuando el olvido perezoso ya toca | quitar la condición de `brake_decay_s` |
 | Listener ⇒ `403`, y no anota interés | anotar antes de comprobar permiso |
-| Sesión con interés que pierde el permiso no recibe el siguiente evento | comprobar sólo al anotar |
+| Sesión con interés que pierde el permiso no recibe el siguiente evento | no borrar el interés con `account.permissions_changed` |
+| Permiso retirado mientras el `GET` está en vuelo ⇒ no queda anotación | quitar la segunda lectura del permiso tras anotar |
+| Reconexión del listener ⇒ el registro se vacía | no vaciarlo en `on_reconnect` |
 | El trigger 0066 avisa al cambiar `admin_paused_at` y **no** al cambiar `next_start_not_before` | quitar el `WHEN` |
 | `no-store` en `200` y en `403` | quitar la cabecera del error |
 | Integración (I1): dos usuarios reales, job compartido, foto coherente bajo `REPEATABLE READ` | leer las cifras en dos transacciones |
@@ -861,8 +870,9 @@ Cancelar descargas ajenas (P9), historial del freno (P7), otros ajustes del plan
 >   `generated_at` o, el progreso, por `(attempt, seq)`.
 > - **Entrega por registro de interés por sesión** (patrón de M27), anotado por `GET /admin/downloads/queue[/accounts/{id}]`,
 >   caducidad 90 s, renovado por la relectura de 30 s del cliente. Una cuenta a la vez por sesión.
-> - **Aislamiento**: un evento admin sólo sale hacia una sesión cuyo usuario tiene `downloads.queue.read` **en el
->   momento del envío**; quien no lo tiene nunca entra en el registro. El progreso deja de ser exclusivo de las filas
+> - **Aislamiento**: un evento admin sólo sale hacia una sesión con interés anotado; quien no tiene
+>   `downloads.queue.read` nunca entra en el registro, y perderlo lo borra (`account.permissions_changed` /
+>   `status_changed`, relectura del permiso tras anotar, vaciado en la reconexión del listener). El progreso deja de ser exclusivo de las filas
 >   propias **sólo** para esas sesiones y sólo para jobs de la cuenta que miran. Ningún evento de usuario lleva
 >   cifras globales.
 > - **Límite aceptado**: un cambio de job cuyos solicitantes están todos en pausa propia no avisa por
