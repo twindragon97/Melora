@@ -37,7 +37,8 @@ import '../mock/mock_users.dart' as mock_users;
 import 'listen_outbox.dart' show listenOutboxProvider;
 import '../ui/strings/app_strings.dart';
 import 'admin_audit.dart' show adminAuditProvider;
-import 'admin_downloads_queue.dart' show adminDownloadsQueueProvider;
+import 'admin_downloads_queue.dart'
+    show adminDownloadsQueueLiveProvider, adminDownloadsQueueProvider;
 import 'admin_users.dart'
     show
         adminInvitationsProvider,
@@ -1234,6 +1235,7 @@ class SessionController extends Notifier<SessionState>
       // reconstruirse aunque se quitara esta línea. Es la invariante de §2.5
       // (no depender de ese cambio), como en los vecinos de arriba.
       ..invalidate(adminDownloadsQueueProvider)
+      ..invalidate(adminDownloadsQueueLiveProvider)
       // Likes, álbumes guardados y artistas seguidos (M10): cada uno ya se
       // vacía por su cuenta al cambiar de usuario, pero sólo si el cambio pasa
       // por «no autenticado». Aquí la invariante no depende de eso (§2.5).

@@ -27,6 +27,7 @@ import 'package:melora_client/features/spotify_import/spotify_import_screen.dart
 import 'package:melora_client/state/catalog_controller.dart';
 import 'package:melora_client/state/external_download_controller.dart';
 import 'package:melora_client/state/playback_controller.dart';
+import 'package:melora_client/state/realtime_channel_controller.dart';
 import 'package:melora_client/state/queue_controller.dart';
 import 'package:melora_client/data/api/auth_repository.dart';
 import 'package:melora_client/data/api/handshake_repository.dart';
@@ -36,6 +37,7 @@ import 'package:melora_client/state/session_controller.dart';
 import 'package:melora_client/state/toast_controller.dart';
 import 'package:melora_client/ui/strings/app_strings.dart';
 
+import '../support/admin_queue_fixtures.dart' show QueueChannelController;
 import '../support/fake_auth_repository.dart';
 import '../support/fake_handshake_repository.dart';
 import '../support/fake_lastfm_repository.dart';
@@ -57,6 +59,7 @@ class _NoQueueRepository extends AdminDownloadsQueueRepository {
   @override
   Future<AdminDownloadsQueueResult> fetchQueue({
     required String baseUrl,
+    required bool register,
   }) async => const AdminDownloadsQueueUnavailable();
 }
 
@@ -82,6 +85,10 @@ Future<ProviderContainer> _signedIn({Role role = Role.owner}) async {
         FakeLibrarySavesRepository(),
       ),
       downloadTickSchedulerProvider.overrideWithValue((_, _) => () {}),
+      // La pantalla de la cola escucha el canal; el real deja temporizadores.
+      realtimeChannelControllerProvider.overrideWith(
+        QueueChannelController.new,
+      ),
       // La lista de cuentas es real (M24a-2 C1): sin doble pediría a la red.
       adminUsersRepositoryProvider.overrideWithValue(_NoUsersRepository()),
       // Y con la cola del servidor (M24c-1a C1a).

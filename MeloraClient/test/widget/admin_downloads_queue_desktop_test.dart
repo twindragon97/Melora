@@ -16,6 +16,7 @@ import 'package:melora_client/data/api/auth_repository.dart'
 import 'package:melora_client/features/admin/admin_screen.dart';
 import 'package:melora_client/features/settings/desktop_settings_screen.dart';
 import 'package:melora_client/state/playback_controller.dart';
+import 'package:melora_client/state/realtime_channel_controller.dart';
 import 'package:melora_client/state/session_controller.dart';
 import 'package:melora_client/state/toast_controller.dart';
 import 'package:melora_client/ui/melora_toggle.dart';
@@ -42,6 +43,9 @@ Future<QueueAdapter> _pump(
       playbackSchedulerProvider.overrideWithValue((_, _) {}),
       toastSchedulerProvider.overrideWithValue((_, _) {}),
       sessionControllerProvider.overrideWith(QueueSession.new),
+      realtimeChannelControllerProvider.overrideWith(
+        QueueChannelController.new,
+      ),
       sessionDioProvider.overrideWithValue(Dio()..httpClientAdapter = adapter),
     ],
   );
@@ -107,7 +111,7 @@ void main() {
       expect(settings.dy, accounts.dy);
       // Sin freno no hay nota.
       expect(find.textContaining('Slowed down'), findsNothing);
-      expect(adapter.requests.single.uri.queryParameters['register'], 'false');
+      expect(adapter.requests.single.uri.queryParameters['register'], 'true');
       // El chevron de D01 está en cada fila, y tocar la fila no navega.
       expect(find.text('›'), findsNWidgets(3));
       await tester.tap(find.text('Joel'));

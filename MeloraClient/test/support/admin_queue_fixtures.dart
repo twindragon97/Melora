@@ -9,7 +9,11 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
+import 'package:melora_client/data/api/realtime_channel.dart'
+    show RealtimeConnectionState, RealtimeStopped;
+import 'package:melora_client/data/api/realtime_events.dart';
 import 'package:melora_client/domain/session.dart';
+import 'package:melora_client/state/realtime_channel_controller.dart';
 import 'package:melora_client/domain/user.dart';
 import 'package:melora_client/state/session_controller.dart';
 
@@ -100,6 +104,19 @@ ResponseBody queueJson(Object body, [int status = 200]) =>
         Headers.contentTypeHeader: <String>['application/json'],
       },
     );
+
+/// Canal de mentira: la prueba empuja los eventos a mano y el canal real no
+/// abre ningún stream (que contaría como petición del adaptador).
+class QueueChannelController extends RealtimeChannelController {
+  static StreamController<RealtimeEvent> controller =
+      StreamController<RealtimeEvent>.broadcast();
+
+  @override
+  Stream<RealtimeEvent> get events => controller.stream;
+
+  @override
+  RealtimeConnectionState build() => const RealtimeStopped();
+}
 
 class QueueSession extends SessionController {
   @override

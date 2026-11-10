@@ -7,7 +7,8 @@
 /// (reintento). La fila de cada cuenta no navega hasta M24c-4.
 ///
 /// Se relee al tirar para refrescar y cada [adminQueuePollInterval] mientras
-/// la pantalla está abierta (D-345 1a); el tiempo real llega en 1b.
+/// la pantalla está abierta (D-345 1a). Además aplica en vivo
+/// `admin.downloads_queue.changed` (1b): su `GET` registra el interés.
 library;
 
 import 'dart:async';
@@ -21,9 +22,11 @@ import '../../app/theme/app_colors.dart';
 import '../../app/theme/app_typography.dart';
 import '../../app/theme/melora_shell.dart';
 import '../../data/api/admin_downloads_queue_repository.dart';
+import '../../data/api/realtime_events.dart';
 import '../../domain/track.dart';
 import '../../state/admin_downloads_queue.dart';
 import '../../state/admin_users.dart';
+import '../../state/realtime_channel_controller.dart';
 import '../../state/session_controller.dart';
 import '../../ui/settings_group.dart';
 import '../../ui/strings/app_strings.dart';
@@ -52,24 +55,28 @@ class _AdminDownloadsQueueViewState
   AdminQueueReading? _lastGood;
   bool _isForbidden = false;
 
+  /// Última cola llegada por `admin.downloads_queue.changed` que se aplicó.
+  /// Gana a la lectura de Riverpod mientras sea más reciente por
+  /// `generatedAt`; con la sesión sellada como la lectura.
+  AdminQueueReading? _applied;
+
+  StreamSubscription<RealtimeEvent>? _events;
+
+  /// Usuario con el que se abrió la suscripción: el canal se reconstruye al
+  /// cambiar de usuario y la suscripción vieja queda muerta.
+  String? _subscribedUserId;
+  bool _isSubscribed = false;
+
   @override
   void initState() {
     super.initState();
-    // La entrada del perfil mantiene vivo el proveedor, así que sin esto la
-    // pantalla enseñaría una respuesta vieja. Invalidar conserva el valor
-    // anterior mientras recarga: sin parpadeo. Solo si ya estaba vivo: en
-    // frío el `watch` de `build` ya lo pide.
-    if (ref.exists(adminDownloadsQueueProvider)) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) {
-          ref.invalidate(adminDownloadsQueueProvider);
-        }
-      });
-    }
+    // Esta lectura es solo de la pantalla (registra el interés en el tiempo
+    // real), así que nace en frío y su `watch` de `build` la pide.
     _poll = Timer.periodic(adminQueuePollInterval, (_) {
       // Con 403 releer solo repetiría el 403: la sesión ya no tiene permiso.
+      // Además renueva la anotación de 90 s del servidor.
       if (!_isForbidden) {
-        ref.invalidate(adminDownloadsQueueProvider);
+        ref.invalidate(adminDownloadsQueueLiveProvider);
       }
     });
   }
@@ -77,18 +84,73 @@ class _AdminDownloadsQueueViewState
   @override
   void dispose() {
     _poll?.cancel();
+    unawaited(_events?.cancel());
     super.dispose();
   }
 
+  void _subscribe(String? userId) {
+    if (_isSubscribed && _subscribedUserId == userId) {
+      return;
+    }
+    unawaited(_events?.cancel());
+    _isSubscribed = true;
+    _subscribedUserId = userId;
+    // Leer el estado reconstruye el canal antes de pedir `events`.
+    ref.read(realtimeChannelControllerProvider);
+    _events = ref
+        .read(realtimeChannelControllerProvider.notifier)
+        .events
+        .listen(_onRealtimeEvent);
+  }
+
+  void _onRealtimeEvent(RealtimeEvent event) {
+    if (!mounted) {
+      return;
+    }
+    if (event is AdminDownloadsQueueChangedEvent) {
+      _applyQueue(event.queue);
+    } else if (event is RealtimeHello && !_isForbidden) {
+      // El stream se abrió o reabrió: la API pudo perder la anotación, y un
+      // `GET` con `register=true` la rehace (§1.5).
+      ref.invalidate(adminDownloadsQueueLiveProvider);
+    }
+  }
+
+  void _applyQueue(AdminDownloadsQueue queue) {
+    final SessionState session = ref.read(sessionControllerProvider);
+    final String? serverUrl = session.server?.url;
+    final String? userId = session.user?.id;
+    // El evento no trae sello. Solo se acepta sobre lo que la pantalla
+    // muestra de la sesión de ahora: si cambió, es de otra cuenta o servidor.
+    final AdminQueueReading? shown = _lastGood;
+    if (shown == null || !shown.isFor(serverUrl, userId)) {
+      return;
+    }
+    final AdminDownloadsQueue shownQueue =
+        (shown.result as AdminDownloadsQueueLoaded).queue;
+    if (!queue.generatedAt.isAfter(shownQueue.generatedAt)) {
+      return;
+    }
+    final AdminQueueReading applied = AdminQueueReading(
+      serverUrl: serverUrl,
+      userId: userId,
+      result: AdminDownloadsQueueLoaded(queue),
+    );
+    setState(() {
+      _applied = applied;
+      _lastGood = applied;
+    });
+  }
+
   Future<void> _refresh() {
-    ref.invalidate(adminDownloadsQueueProvider);
-    return ref.read(adminDownloadsQueueProvider.future);
+    ref.invalidate(adminDownloadsQueueLiveProvider);
+    return ref.read(adminDownloadsQueueLiveProvider.future);
   }
 
   @override
   Widget build(BuildContext context) {
     final AsyncValue<AdminQueueReading> async = ref.watch(
-      adminDownloadsQueueProvider,
+      adminDownloadsQueueLiveProvider,
     );
     final MeloraShell shell = ref.watch(meloraShellProvider);
     final String? serverUrl = ref.watch(
@@ -102,9 +164,27 @@ class _AdminDownloadsQueueViewState
     // como «última buena») si es la de ahora. Cualquier resultado, no solo
     // `Loaded`, vale: así un aviso se mantiene durante la relectura.
     bool isCurrent(AdminQueueReading r) => r.isFor(serverUrl, userId);
-    final AdminQueueReading? reading = async.value;
-    final AdminDownloadsQueueResult? result =
-        reading != null && isCurrent(reading) ? reading.result : null;
+    _subscribe(userId);
+    AdminQueueReading? reading = async.value;
+    AdminDownloadsQueueResult? result = reading != null && isCurrent(reading)
+        ? reading.result
+        : null;
+    // Un evento posterior a la lectura gana a esta; si la lectura lo alcanza,
+    // el evento ya no hace falta.
+    final AdminQueueReading? applied = _applied;
+    if (applied != null && isCurrent(applied)) {
+      final AdminDownloadsQueue appliedQueue =
+          (applied.result as AdminDownloadsQueueLoaded).queue;
+      if (result is AdminDownloadsQueueLoaded &&
+          !appliedQueue.generatedAt.isAfter(result.queue.generatedAt)) {
+        _applied = null;
+      } else if (result is AdminDownloadsQueueLoaded) {
+        reading = applied;
+        result = applied.result;
+      }
+    } else {
+      _applied = null;
+    }
     _isForbidden = result is AdminDownloadsQueueForbidden;
     // Olvidar la última buena en cuanto se observa otra sesión: si no, al
     // volver a la primera (A→B→A) reaparecería una lectura vieja como «actual».

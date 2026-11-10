@@ -182,15 +182,16 @@ class AdminDownloadsQueueRepository {
 
   final Dio _dio;
 
-  /// `register=false` hasta M24c-1b: pedir la cola no registra todavía el
-  /// interés de la sesión en el tiempo real.
+  /// [register] anota el interés de la sesión en el tiempo real durante 90 s:
+  /// lo pide la pantalla de la cola; la entrada del perfil lee sin suscribir.
   Future<AdminDownloadsQueueResult> fetchQueue({
     required String baseUrl,
+    required bool register,
   }) async {
     try {
       final Response<dynamic> response = await _dio.get<dynamic>(
         '${_trim(baseUrl)}/api/v1/admin/downloads/queue',
-        queryParameters: <String, Object>{'register': false},
+        queryParameters: <String, Object>{'register': register},
       );
       final Object? body = response.data;
       if (body is! Map<String, dynamic>) {

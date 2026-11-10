@@ -15,6 +15,8 @@ import 'package:melora_client/app/theme/melora_theme.dart';
 import 'package:melora_client/data/api/admin_downloads_queue_repository.dart';
 import 'package:melora_client/data/api/auth_repository.dart'
     show sessionDioProvider;
+import 'package:melora_client/data/api/realtime_events.dart';
+import 'package:melora_client/state/realtime_channel_controller.dart';
 import 'package:melora_client/domain/session.dart';
 import 'package:melora_client/features/admin/admin_downloads_queue_view.dart';
 import 'package:melora_client/features/admin/admin_screen.dart';
@@ -30,6 +32,26 @@ import '../support/admin_queue_fixtures.dart';
 
 const String _queuePath = '/api/v1/admin/downloads/queue';
 
+const RealtimeHello _hello = RealtimeHello(
+  sessionId: 's1',
+  heartbeatSeconds: 15,
+  streamTtlSeconds: 840,
+);
+
+AdminDownloadsQueueChangedEvent _queueEvent({
+  required String generatedAt,
+  int queued = 11,
+}) => AdminDownloadsQueueChangedEvent(
+  AdminDownloadsQueue.fromJson(
+    queueBody(queued: queued)..['generated_at'] = generatedAt,
+  ),
+);
+
+Future<void> _emit(WidgetTester tester, RealtimeEvent event) async {
+  QueueChannelController.controller.add(event);
+  await tester.pumpAndSettle();
+}
+
 Future<QueueAdapter> _pump(
   WidgetTester tester,
   QueueHandler handler, {
@@ -39,12 +61,17 @@ Future<QueueAdapter> _pump(
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
   final QueueAdapter adapter = QueueAdapter(handler);
+  QueueChannelController.controller =
+      StreamController<RealtimeEvent>.broadcast();
   final ProviderContainer container = ProviderContainer(
     overrides: [
       platformOverrideProvider.overrideWithValue(MeloraShell.mobile),
       playbackSchedulerProvider.overrideWithValue((_, _) {}),
       toastSchedulerProvider.overrideWithValue((_, _) {}),
       sessionControllerProvider.overrideWith(QueueSession.new),
+      realtimeChannelControllerProvider.overrideWith(
+        QueueChannelController.new,
+      ),
       sessionDioProvider.overrideWithValue(Dio()..httpClientAdapter = adapter),
     ],
   );
@@ -102,32 +129,37 @@ void main() {
     Future<AdminDownloadsQueueResult> fetch(QueueHandler handler) {
       return AdminDownloadsQueueRepository(
         Dio()..httpClientAdapter = QueueAdapter(handler),
-      ).fetchQueue(baseUrl: 'http://melora.test/');
+      ).fetchQueue(baseUrl: 'http://melora.test/', register: false);
     }
 
-    test('lee la forma del servidor y pide siempre register=false', () async {
-      final QueueAdapter adapter = QueueAdapter((_) => queueJson(queueBody()));
-      final AdminDownloadsQueueResult result =
-          await AdminDownloadsQueueRepository(
-            Dio()..httpClientAdapter = adapter,
-          ).fetchQueue(baseUrl: 'http://melora.test/');
-      final AdminDownloadsQueue queue =
-          (result as AdminDownloadsQueueLoaded).queue;
-      expect(queue.stats.downloading, 2);
-      expect(queue.stats.retryableFailed, 7);
-      expect(
-        queue.accounts.map((AdminQueueAccount a) => a.displayName),
-        <String>['Joel', 'Marta', 'Luis'],
-      );
-      expect(queue.accounts[0].isActive, isTrue);
-      expect(queue.accounts[2].isActive, isFalse);
-      expect(queue.pause.isPaused, isFalse);
-      expect(queue.maxParallelJobs, 2);
-      expect(adapter.requests.single.uri.path, _queuePath);
-      expect(adapter.requests.single.uri.queryParameters, <String, String>{
-        'register': 'false',
-      });
-    });
+    test(
+      'lee la forma del servidor y manda el register que se le pide',
+      () async {
+        final QueueAdapter adapter = QueueAdapter(
+          (_) => queueJson(queueBody()),
+        );
+        final AdminDownloadsQueueResult result =
+            await AdminDownloadsQueueRepository(
+              Dio()..httpClientAdapter = adapter,
+            ).fetchQueue(baseUrl: 'http://melora.test/', register: false);
+        final AdminDownloadsQueue queue =
+            (result as AdminDownloadsQueueLoaded).queue;
+        expect(queue.stats.downloading, 2);
+        expect(queue.stats.retryableFailed, 7);
+        expect(
+          queue.accounts.map((AdminQueueAccount a) => a.displayName),
+          <String>['Joel', 'Marta', 'Luis'],
+        );
+        expect(queue.accounts[0].isActive, isTrue);
+        expect(queue.accounts[2].isActive, isFalse);
+        expect(queue.pause.isPaused, isFalse);
+        expect(queue.maxParallelJobs, 2);
+        expect(adapter.requests.single.uri.path, _queuePath);
+        expect(adapter.requests.single.uri.queryParameters, <String, String>{
+          'register': 'false',
+        });
+      },
+    );
 
     test('el freno y la pausa salen del cuerpo', () async {
       final AdminDownloadsQueueResult result = await fetch(
@@ -185,7 +217,7 @@ void main() {
         (_) => queueJson(queueBody()),
       );
 
-      expect(adapter.requests.first.uri.queryParameters['register'], 'false');
+      expect(adapter.requests.first.uri.queryParameters['register'], 'true');
       expect(find.text('2'), findsWidgets);
       expect(find.text('4'), findsOneWidget);
       expect(find.text('9'), findsOneWidget);
@@ -762,6 +794,122 @@ void main() {
       await tester.pumpAndSettle();
     });
 
+    group('tiempo real (M24c-1b)', () {
+      const String newer = '2026-11-09T13:20:05.000000+00:00';
+      const String older = '2026-11-09T13:19:00.000000+00:00';
+
+      testWidgets('un evento posterior cambia la cifra en pantalla', (
+        WidgetTester tester,
+      ) async {
+        final QueueAdapter adapter = await _pump(
+          tester,
+          (_) => queueJson(queueBody()),
+        );
+        expect(find.text('4'), findsOneWidget);
+        expect(find.text('11'), findsNothing);
+
+        await _emit(tester, _queueEvent(generatedAt: newer));
+
+        expect(find.text('11'), findsOneWidget);
+        expect(find.text('4'), findsNothing);
+        expect(adapter.requests.length, 1, reason: 'sin petición nueva');
+      });
+
+      testWidgets('un evento anterior a lo mostrado no la cambia', (
+        WidgetTester tester,
+      ) async {
+        await _pump(tester, (_) => queueJson(queueBody()));
+
+        await _emit(tester, _queueEvent(generatedAt: older));
+
+        expect(find.text('4'), findsOneWidget);
+        expect(find.text('11'), findsNothing);
+      });
+
+      testWidgets('un evento que llega con otra sesión no se pinta', (
+        WidgetTester tester,
+      ) async {
+        late ProviderContainer container;
+        final Completer<ResponseBody> pending = Completer<ResponseBody>();
+        bool hasChanged = false;
+        await _pump(
+          tester,
+          (_) => hasChanged ? pending.future : queueJson(queueBody()),
+          onContainer: (ProviderContainer c) => container = c,
+        );
+        hasChanged = true;
+        final SessionState current = container.read(sessionControllerProvider);
+        (container.read(sessionControllerProvider.notifier) as QueueSession)
+            .replaceState(
+              current.copyWith(user: current.user!.copyWith(id: 'u-otra')),
+            );
+        // Sin bombear entre medias: la pantalla aún enseña la cola de antes.
+        QueueChannelController.controller.add(_queueEvent(generatedAt: newer));
+        await tester.pump();
+
+        expect(find.text('11'), findsNothing);
+
+        pending.complete(queueJson(queueBody()));
+        await tester.pumpAndSettle();
+        expect(find.text('11'), findsNothing);
+      });
+
+      testWidgets('la lectura posterior al evento gana al evento', (
+        WidgetTester tester,
+      ) async {
+        bool isLater = false;
+        await _pump(
+          tester,
+          (_) => isLater
+              ? queueJson(
+                  queueBody(queued: 20)
+                    ..['generated_at'] = '2026-11-09T13:21:00.000000+00:00',
+                )
+              : queueJson(queueBody()),
+        );
+        await _emit(tester, _queueEvent(generatedAt: newer));
+        expect(find.text('11'), findsOneWidget);
+
+        isLater = true;
+        await tester.pump(adminQueuePollInterval);
+        await tester.pumpAndSettle();
+
+        expect(find.text('20'), findsOneWidget);
+        expect(find.text('11'), findsNothing);
+      });
+
+      testWidgets('un RealtimeHello relee con register=true', (
+        WidgetTester tester,
+      ) async {
+        final QueueAdapter adapter = await _pump(
+          tester,
+          (_) => queueJson(queueBody()),
+        );
+        expect(adapter.requests.length, 1);
+
+        await _emit(tester, _hello);
+
+        expect(adapter.requests.length, 2);
+        expect(adapter.requests.last.uri.queryParameters['register'], 'true');
+      });
+
+      testWidgets('sin la pantalla montada, el evento no hace nada', (
+        WidgetTester tester,
+      ) async {
+        final QueueAdapter adapter = await _pump(
+          tester,
+          (_) => queueJson(queueBody()),
+        );
+        await tester.pumpWidget(const MaterialApp(home: SizedBox()));
+
+        QueueChannelController.controller.add(_queueEvent(generatedAt: newer));
+        QueueChannelController.controller.add(_hello);
+        await tester.pumpAndSettle();
+
+        expect(adapter.requests.length, 1);
+      });
+    });
+
     testWidgets('mientras carga hay texto propio, no un fallo', (
       WidgetTester tester,
     ) async {
@@ -775,6 +923,9 @@ void main() {
           playbackSchedulerProvider.overrideWithValue((_, _) {}),
           toastSchedulerProvider.overrideWithValue((_, _) {}),
           sessionControllerProvider.overrideWith(QueueSession.new),
+          realtimeChannelControllerProvider.overrideWith(
+            QueueChannelController.new,
+          ),
           sessionDioProvider.overrideWithValue(
             Dio()..httpClientAdapter = QueueAdapter((_) => pending.future),
           ),
