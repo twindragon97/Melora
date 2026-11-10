@@ -320,7 +320,10 @@ GRANT UPDATE (admin_paused_at, admin_paused_by) ON public.acquisition_scheduler 
   `LEFT JOIN app_user`, y un uuid huérfano se pinta como cuenta borrada (§10, Q1).
 - **Borrar la cuenta del admin que pausó**: la pausa **sigue**. Para no dejar el uuid del borrado en una tabla
   compartida, `delete_user_in_transaction` (`identity/user_deletion.py`) ejecuta
-  `UPDATE acquisition_scheduler SET admin_paused_by = NULL WHERE admin_paused_by = :user_id` junto a
+  `UPDATE acquisition_scheduler SET admin_paused_by = '00000000-0000-0000-0000-000000000000' WHERE admin_paused_by = :user_id`
+  (**uuid nulo como marca de «cuenta borrada»**, decisión del orquestador del 2026-11-10 tras la revisión de S3b-1:
+  con `NULL` el caso Q1 sería imposible de distinguir de una pausa sin autor; el uuid nulo no identifica a nadie y el
+  `LEFT JOIN` ya lo pinta como `{"deleted": true}`) junto a
   `_delete_private_state`, antes de llamar a la función. Para eso basta el `GRANT` de esta misma 0067, y la función
   inmutable de 0064 no se toca, de modo que sus 23 pruebas y el script de ataques siguen valiendo. Redefinir
   `delete_user_account` queda descartado.
