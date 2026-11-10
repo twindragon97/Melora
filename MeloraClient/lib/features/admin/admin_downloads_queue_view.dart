@@ -67,9 +67,13 @@ class _AdminDownloadsQueueViewState
   String? _subscribedUserId;
   bool _isSubscribed = false;
 
+  /// Guardado en `initState`: en `dispose` el `ref` del widget ya no es fiable.
+  late final ProviderContainer _container;
+
   @override
   void initState() {
     super.initState();
+    _container = ProviderScope.containerOf(context, listen: false);
     // Esta lectura es solo de la pantalla (registra el interés en el tiempo
     // real), así que nace en frío y su `watch` de `build` la pide.
     _poll = Timer.periodic(adminQueuePollInterval, (_) {
@@ -85,6 +89,12 @@ class _AdminDownloadsQueueViewState
   void dispose() {
     _poll?.cancel();
     unawaited(_events?.cancel());
+    // El subtítulo de la entrada del perfil (`register=false`) quedó con lo que
+    // había al abrir; lo visto aquí puede ser más nuevo, así que al volver relee.
+    // En microtarea: invalidar con el árbol bloqueado (`dispose`) haría que el
+    // perfil se marcara sucio en pleno desmontaje.
+    final ProviderContainer container = _container;
+    scheduleMicrotask(() => container.invalidate(adminDownloadsQueueProvider));
     super.dispose();
   }
 
@@ -194,6 +204,7 @@ class _AdminDownloadsQueueViewState
     }
     if (_isForbidden) {
       _lastGood = null;
+      _applied = null;
     }
     if (result is AdminDownloadsQueueLoaded) {
       _lastGood = reading;

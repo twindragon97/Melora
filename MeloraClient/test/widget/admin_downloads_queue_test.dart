@@ -878,6 +878,124 @@ void main() {
         expect(find.text('11'), findsNothing);
       });
 
+      testWidgets('un evento posterior gana a una relectura más vieja que '
+          'responde tarde', (WidgetTester tester) async {
+        final Completer<ResponseBody> late = Completer<ResponseBody>();
+        int calls = 0;
+        await _pump(
+          tester,
+          (_) => ++calls == 1 ? queueJson(queueBody()) : late.future,
+        );
+
+        // La relectura sale (G0 en pantalla), y mientras tarda llega G2.
+        await tester.pump(adminQueuePollInterval);
+        await _emit(tester, _queueEvent(generatedAt: newer));
+        expect(find.text('11'), findsOneWidget);
+
+        // Responde con G1, entre G0 y G2.
+        late.complete(
+          queueJson(
+            queueBody(queued: 7)
+              ..['generated_at'] = '2026-11-09T13:20:02.000000+00:00',
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('11'), findsOneWidget);
+        expect(find.text('7'), findsNothing);
+      });
+
+      testWidgets('un RealtimeHello con 403 en pantalla no hace peticiones', (
+        WidgetTester tester,
+      ) async {
+        int calls = 0;
+        final QueueAdapter adapter = await _pump(
+          tester,
+          (_) => ++calls == 1
+              ? queueJson(queueBody())
+              : queueJson(<String, Object>{
+                  'code': 'auth.permission_denied',
+                }, 403),
+        );
+        await tester.pump(adminQueuePollInterval);
+        await tester.pumpAndSettle();
+        expect(find.text(AppStrings.adminQueueForbidden), findsOneWidget);
+        final int before = adapter.requests.length;
+
+        await _emit(tester, _hello);
+
+        expect(adapter.requests.length, before);
+      });
+
+      testWidgets(
+        'al salir de la pantalla, el perfil relee con register=false',
+        (WidgetTester tester) async {
+          final QueueAdapter adapter = QueueAdapter(
+            (_) => queueJson(queueBody()),
+          );
+          QueueChannelController.controller =
+              StreamController<RealtimeEvent>.broadcast();
+          final ProviderContainer container = ProviderContainer(
+            overrides: [
+              platformOverrideProvider.overrideWithValue(MeloraShell.mobile),
+              playbackSchedulerProvider.overrideWithValue((_, _) {}),
+              toastSchedulerProvider.overrideWithValue((_, _) {}),
+              sessionControllerProvider.overrideWith(QueueSession.new),
+              realtimeChannelControllerProvider.overrideWith(
+                QueueChannelController.new,
+              ),
+              sessionDioProvider.overrideWithValue(
+                Dio()..httpClientAdapter = adapter,
+              ),
+            ],
+          );
+          addTearDown(container.dispose);
+          await tester.pumpWidget(
+            UncontrolledProviderScope(
+              container: container,
+              child: MaterialApp(
+                theme: MeloraTheme.mobile(),
+                home: Consumer(
+                  builder: (context, ref, _) => Scaffold(
+                    body: Column(
+                      children: [
+                        Text(queueEntrySubtitle(ref)),
+                        TextButton(
+                          onPressed: () => Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) => const AdminDownloadsQueueView(),
+                            ),
+                          ),
+                          child: const Text('abrir'),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+          expect(adapter.requests.length, 1);
+
+          await tester.tap(find.text('abrir'));
+          await tester.pumpAndSettle();
+          expect(adapter.requests.length, 2);
+          expect(adapter.requests.last.uri.queryParameters['register'], 'true');
+
+          Navigator.of(
+            tester.element(find.byType(AdminDownloadsQueueView)),
+          ).pop();
+          await tester.pumpAndSettle();
+
+          expect(adapter.requests.length, 3);
+          expect(
+            adapter.requests.last.uri.queryParameters['register'],
+            'false',
+          );
+        },
+      );
+
       testWidgets('un RealtimeHello relee con register=true', (
         WidgetTester tester,
       ) async {
