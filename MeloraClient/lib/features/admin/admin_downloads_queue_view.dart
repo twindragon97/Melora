@@ -47,11 +47,9 @@ class _AdminDownloadsQueueViewState
 
   /// Última cola que llegó bien: si una relectura falla se sigue pintando con
   /// el aviso encima, en vez de sustituir las cifras por el error (R4). El 403
-  /// sí la borra: ya no hay nada que la persona pueda ver. También se borra si
-  /// cambian el servidor o la cuenta con que se leyó, o desaparece alguno.
-  AdminDownloadsQueue? _lastQueue;
-  String? _lastQueueServerUrl;
-  String? _lastQueueUserId;
+  /// sí la borra: ya no hay nada que la persona pueda ver. Lleva el sello de la
+  /// sesión con que se leyó y solo se usa si sigue siendo la actual.
+  AdminQueueReading? _lastGood;
   bool _isForbidden = false;
 
   @override
@@ -89,7 +87,7 @@ class _AdminDownloadsQueueViewState
 
   @override
   Widget build(BuildContext context) {
-    final AsyncValue<AdminDownloadsQueueResult> async = ref.watch(
+    final AsyncValue<AdminQueueReading> async = ref.watch(
       adminDownloadsQueueProvider,
     );
     final MeloraShell shell = ref.watch(meloraShellProvider);
@@ -99,29 +97,27 @@ class _AdminDownloadsQueueViewState
     final String? userId = ref.watch(
       sessionControllerProvider.select((s) => s.user?.id),
     );
-    // Las cifras de otro servidor o de otra cuenta no se enseñan ni como
-    // «última buena»: con la sesión cambiada, o ida, se descartan.
-    final bool isSameSession =
-        serverUrl != null &&
-        userId != null &&
-        serverUrl == _lastQueueServerUrl &&
-        userId == _lastQueueUserId;
-    // Riverpod conserva el valor anterior mientras recarga (`previousValue`):
-    // si la sesión cambió, ese valor es de la sesión vieja y no se mira. Con
-    // la misma sesión (relectura) sí, para que no parpadee.
-    final AdminDownloadsQueueResult? result = async.isLoading && !isSameSession
-        ? null
-        : async.value;
+    // Riverpod conserva el valor anterior mientras recarga: cada lectura lleva
+    // el sello de la sesión con que se pidió, y solo se usa (para pintarla o
+    // como «última buena») si es la de ahora. Cualquier resultado, no solo
+    // `Loaded`, vale: así un aviso se mantiene durante la relectura.
+    bool isCurrent(AdminQueueReading r) =>
+        r.serverUrl == serverUrl && r.userId == userId;
+    final AdminQueueReading? reading = async.value;
+    final AdminDownloadsQueueResult? result =
+        reading != null && isCurrent(reading) ? reading.result : null;
     _isForbidden = result is AdminDownloadsQueueForbidden;
-    if (!isSameSession || _isForbidden) {
-      _lastQueue = null;
+    if (_isForbidden) {
+      _lastGood = null;
     }
     if (result is AdminDownloadsQueueLoaded) {
-      _lastQueue = result.queue;
-      _lastQueueServerUrl = serverUrl;
-      _lastQueueUserId = userId;
+      _lastGood = reading;
     }
-    final AdminDownloadsQueue? lastQueue = _lastQueue;
+    final AdminQueueReading? lastGood = _lastGood;
+    final AdminDownloadsQueue? lastQueue =
+        lastGood != null && isCurrent(lastGood)
+        ? (lastGood.result as AdminDownloadsQueueLoaded).queue
+        : null;
     // Un fallo con cola anterior: las cifras siguen, con el aviso encima.
     List<Widget> failedOver(String message) => <Widget>[
       _QueueError(message: message, onRetry: _refresh),

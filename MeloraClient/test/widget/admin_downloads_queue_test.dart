@@ -593,6 +593,57 @@ void main() {
       }
     });
 
+    group('la relectura retenida no parpadea', () {
+      testWidgets('primera respuesta 503: el aviso sigue, sin texto de carga', (
+        WidgetTester tester,
+      ) async {
+        final Completer<ResponseBody> pending = Completer<ResponseBody>();
+        bool isFirst = true;
+        await _pump(tester, (RequestOptions options) {
+          if (isFirst) {
+            isFirst = false;
+            return queueJson(<String, Object>{'code': 'unavailable'}, 503);
+          }
+          return pending.future;
+        });
+        expect(find.text(AppStrings.adminQueueUnavailable), findsOneWidget);
+
+        await tester.pump(adminQueuePollInterval);
+        await tester.pump();
+
+        expect(find.text(AppStrings.adminQueueUnavailable), findsOneWidget);
+        expect(find.text(AppStrings.adminQueueLoading), findsNothing);
+
+        pending.complete(queueJson(queueBody()));
+        await tester.pumpAndSettle();
+      });
+
+      testWidgets('misma sesión con cola buena: las cifras siguen', (
+        WidgetTester tester,
+      ) async {
+        final Completer<ResponseBody> pending = Completer<ResponseBody>();
+        bool isFirst = true;
+        await _pump(tester, (RequestOptions options) {
+          if (isFirst) {
+            isFirst = false;
+            return queueJson(queueBody());
+          }
+          return pending.future;
+        });
+        expect(find.text('Joel'), findsOneWidget);
+
+        await tester.pump(adminQueuePollInterval);
+        await tester.pump();
+
+        expect(find.text('9'), findsOneWidget);
+        expect(find.text('Joel'), findsOneWidget);
+        expect(find.text(AppStrings.adminQueueLoading), findsNothing);
+
+        pending.complete(queueJson(queueBody()));
+        await tester.pumpAndSettle();
+      });
+    });
+
     testWidgets('al salir de la pantalla no quedan peticiones', (
       WidgetTester tester,
     ) async {

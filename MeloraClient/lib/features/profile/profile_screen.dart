@@ -415,7 +415,8 @@ String usersAccessSubtitle(WidgetRef ref) {
 String queueEntrySubtitle(WidgetRef ref) {
   final AdminDownloadsQueueResult? result = ref
       .watch(adminDownloadsQueueProvider)
-      .value;
+      .value
+      ?.result;
   if (result is! AdminDownloadsQueueLoaded) {
     return AppStrings.adminQueueEntryUnknown;
   }
