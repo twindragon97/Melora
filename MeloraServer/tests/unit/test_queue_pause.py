@@ -15,13 +15,38 @@ import pytest
 from sqlalchemy.exc import OperationalError
 
 from melora.acquisition import queue_pause
-from melora.acquisition.queue_pause import PausedBy, QueuePause, QueuePauseState, queue_pause_body
+from melora.acquisition.queue_pause import (
+    PausedBy,
+    QueuePause,
+    QueuePauseDeniedError,
+    QueuePauseState,
+    queue_pause_body,
+)
 from melora.audit.entry import AuditAction, ChangeSummary
+from melora.identity.permission_store import EffectivePermissions, UnknownUserError
+from melora.identity.permissions import ROLE_PACKAGES, Permission, Role
 from melora.platform.errors import DatabaseUnavailableError
 
 NOW = datetime(2026, 11, 10, 9, 0, tzinfo=timezone.utc)
 ACTOR_ID = uuid.UUID(int=1)
 SESSION_ID = uuid.UUID(int=99)
+
+
+ACTIVE_ADMIN_ROW = {"role": "admin", "status": "active"}
+
+
+class _Store:
+    """Doble de `PermissionStore.load`: anota la conexión recibida y devuelve `permissions`."""
+
+    def __init__(self, permissions: frozenset[Permission] | Exception | None = None) -> None:
+        self.permissions = ROLE_PACKAGES[Role.ADMIN] if permissions is None else permissions
+        self.calls: list[tuple[uuid.UUID, Role, object]] = []
+
+    async def load(self, user_id: uuid.UUID, role: Role, *, connection: object = None) -> EffectivePermissions:
+        self.calls.append((user_id, role, connection))
+        if isinstance(self.permissions, Exception):
+            raise self.permissions
+        return EffectivePermissions(permissions=self.permissions, version=1)
 
 
 class _Result:
@@ -53,10 +78,12 @@ class _Transaction:
 class _Connection:
     """`transition` es lo que devuelve el `UPDATE` (None = 0 filas); `state` el `SELECT` final."""
 
-    def __init__(self, transition: dict | None, state: dict) -> None:
+    def __init__(self, transition: dict | None, state: dict, actor_row: dict | None = None) -> None:
         self.transition = transition
         self.state = state
+        self.actor_row = ACTIVE_ADMIN_ROW if actor_row is None else actor_row
         self.statements: list[str] = []
+        self.update_params: list[dict | None] = []
         self.outcome = "open"
 
     def begin(self) -> _Transaction:
@@ -65,7 +92,10 @@ class _Connection:
     async def execute(self, statement: object, params: dict | None = None) -> _Result:
         sql = str(statement)
         self.statements.append(sql)
+        if sql.startswith("SELECT role, status FROM app_user"):
+            return _Result(None if self.actor_row == "missing" else self.actor_row)
         if sql.startswith("UPDATE"):
+            self.update_params.append(params)
             return _Result(self.transition)
         if sql.startswith("SELECT s.admin_paused_at"):
             return _Result(self.state)
@@ -110,9 +140,15 @@ def audited(monkeypatch: pytest.MonkeyPatch) -> list:
     return entries
 
 
-def _service(transition: dict | None, state: dict) -> tuple[QueuePause, _Connection]:
-    connection = _Connection(transition, state)
-    return QueuePause(_Engine(connection)), connection  # type: ignore[arg-type]
+def _service(
+    transition: dict | None,
+    state: dict,
+    *,
+    actor_row: dict | str | None = None,
+    store: _Store | None = None,
+) -> tuple[QueuePause, _Connection]:
+    connection = _Connection(transition, state, actor_row)  # type: ignore[arg-type]
+    return QueuePause(_Engine(connection), store or _Store()), connection  # type: ignore[arg-type]
 
 
 async def test_pause_writes_one_entry_without_detail_and_commits(audited: list, monkeypatch) -> None:
@@ -180,7 +216,64 @@ async def test_the_lock_timeout_is_set_before_the_update(audited: list, monkeypa
     await service.pause(actor_user_id=ACTOR_ID, actor_session_id=SESSION_ID)
 
     assert connection.statements[0].startswith("SET LOCAL lock_timeout")
-    assert connection.statements[1].startswith("UPDATE")
+    assert connection.statements[-2].startswith("UPDATE")
+
+
+@pytest.mark.parametrize("method", ["pause", "resume"])
+async def test_the_actor_row_is_locked_before_the_scheduler_update(audited: list, method: str) -> None:
+    service, connection = _service({"admin_paused_at": NOW, "paused_for_s": 1}, _state_row(paused=True))
+
+    await getattr(service, method)(actor_user_id=ACTOR_ID, actor_session_id=SESSION_ID)
+
+    lock_at = next(i for i, sql in enumerate(connection.statements) if "FROM app_user" in sql)
+    update_at = next(i for i, sql in enumerate(connection.statements) if sql.startswith("UPDATE"))
+    assert lock_at < update_at
+    assert "FOR UPDATE" in connection.statements[lock_at]
+
+
+@pytest.mark.parametrize("method", ["pause", "resume"])
+async def test_the_update_and_the_audit_carry_the_caller_as_actor(
+    audited: list, monkeypatch, method: str
+) -> None:
+    monkeypatch.setattr(queue_pause, "AuditEntry", lambda **fields: fields)
+    store = _Store()
+    service, connection = _service({"admin_paused_at": NOW, "paused_for_s": 1}, _state_row(paused=True), store=store)
+
+    await getattr(service, method)(actor_user_id=ACTOR_ID, actor_session_id=SESSION_ID)
+
+    assert connection.update_params == [{"actor": ACTOR_ID}]
+    assert audited[0]["actor"] == f"actor:{ACTOR_ID}"
+    assert [(user_id, role) for user_id, role, _ in store.calls] == [(ACTOR_ID, Role.ADMIN)]
+    assert store.calls[0][2] is connection
+
+
+@pytest.mark.parametrize("method", ["pause", "resume"])
+@pytest.mark.parametrize(
+    ("actor_row", "permissions"),
+    [
+        ("missing", None),
+        ({"role": "admin", "status": "disabled"}, None),
+        (None, frozenset()),
+        (None, UnknownUserError("gone")),
+    ],
+    ids=["actor-deleted", "actor-disabled", "lost-manage", "store-lost-user"],
+)
+async def test_an_actor_who_lost_access_inside_the_transaction_changes_and_audits_nothing(
+    audited: list, method: str, actor_row: dict | str | None, permissions: object
+) -> None:
+    service, connection = _service(
+        {"admin_paused_at": NOW, "paused_for_s": 1},
+        _state_row(paused=True),
+        actor_row=actor_row,
+        store=_Store(permissions),  # type: ignore[arg-type]
+    )
+
+    with pytest.raises(QueuePauseDeniedError):
+        await getattr(service, method)(actor_user_id=ACTOR_ID, actor_session_id=SESSION_ID)
+
+    assert not any(sql.startswith("UPDATE") for sql in connection.statements)
+    assert audited == []
+    assert connection.outcome == "rollback"
 
 
 async def test_an_audit_failure_is_unavailable_and_the_transaction_rolls_back(
@@ -213,7 +306,7 @@ async def test_a_lock_timeout_on_the_update_is_unavailable() -> None:
     connection = _LockTimeout(None, _state_row(paused=False))
 
     with pytest.raises(DatabaseUnavailableError):
-        await QueuePause(_Engine(connection)).pause(  # type: ignore[arg-type]
+        await QueuePause(_Engine(connection), _Store()).pause(  # type: ignore[arg-type]
             actor_user_id=ACTOR_ID, actor_session_id=SESSION_ID
         )
 

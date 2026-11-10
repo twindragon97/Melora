@@ -13,6 +13,7 @@ from datetime import datetime, timedelta, timezone
 import httpx
 import pytest
 from fastapi import FastAPI
+from sqlalchemy.exc import OperationalError
 
 from melora.acquisition import admin_queue
 from melora.acquisition.admin_queue import (
@@ -22,7 +23,7 @@ from melora.acquisition.admin_queue import (
     QueueStats,
     _brake_of,
 )
-from melora.acquisition.queue_pause import PausedBy, QueuePauseState
+from melora.acquisition.queue_pause import PausedBy, QueuePauseDeniedError, QueuePauseState
 from melora.identity.permission_store import (
     CurrentAccountPermissions,
     EffectivePermissions,
@@ -519,3 +520,33 @@ async def test_a_database_failure_is_503_unavailable_with_retry_after(method: st
     assert response.json()["code"] == "unavailable"
     assert response.headers["retry-after"] == "5"
     assert response.headers["cache-control"] == "no-store"
+
+
+@pytest.mark.parametrize("method", ["PUT", "DELETE"])
+async def test_an_actor_who_lost_access_inside_the_service_transaction_is_403(method: str) -> None:
+    pause = _Pause(QueuePauseDeniedError())
+
+    response = await _send(_app(_Reader(_snapshot()), queue_pause=pause), method)
+
+    assert response.status_code == 403
+    assert response.headers["cache-control"] == "no-store"
+    assert "downloads.queue" not in response.text
+
+
+async def test_the_503_log_names_the_cause_class_and_sqlstate_but_not_its_message(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    class _Driver(Exception):
+        sqlstate = "55P03"
+
+    cause = OperationalError("UPDATE acquisition_scheduler", {}, _Driver("secret-detail"))
+    failure = DatabaseUnavailableError("down")
+    failure.__cause__ = cause
+
+    with caplog.at_level("ERROR"):
+        response = await _send(_app(_Reader(_snapshot()), queue_pause=_Pause(failure)), "PUT")
+
+    assert response.status_code == 503
+    assert "cause=OperationalError" in caplog.text
+    assert "sqlstate=55P03" in caplog.text
+    assert "secret-detail" not in caplog.text

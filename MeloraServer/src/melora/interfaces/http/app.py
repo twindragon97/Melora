@@ -1146,7 +1146,7 @@ def create_app(
     app.include_router(build_admin_users_router(UserDirectory(app_engine), permission_store))
     app.include_router(
         build_admin_downloads_queue_router(
-            AdminQueueReader(app_engine), app.state.realtime.admin_queue_interest, QueuePause(app_engine)
+            AdminQueueReader(app_engine), app.state.realtime.admin_queue_interest, QueuePause(app_engine, permission_store)
         )
     )
     app.include_router(

@@ -14,7 +14,7 @@ from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse
 
 from melora.acquisition.admin_queue import AdminQueueReader, admin_queue_body
-from melora.acquisition.queue_pause import QueuePause, queue_pause_body
+from melora.acquisition.queue_pause import QueuePause, QueuePauseDeniedError, queue_pause_body
 from melora.identity.permission_store import ACTIVE_STATUS, PermissionStore
 from melora.identity.permissions import Permission, has_permission
 from melora.identity.session_validation import AuthenticatedSession
@@ -74,10 +74,17 @@ def build_admin_downloads_queue_router(
         request_id = getattr(request.state, "request_id", None)
         try:
             state = await change(actor_user_id=session.user_id, actor_session_id=session.session_id)
-        except DatabaseUnavailableError:
+        except QueuePauseDeniedError as exc:
+            raise PermissionDeniedError(Permission.DOWNLOADS_QUEUE_MANAGE) from exc
+        except DatabaseUnavailableError as exc:
+            # Solo la clase y el SQLSTATE de la causa: el mensaje del driver puede llevar datos.
+            cause = exc.__cause__
             logger.error(
-                "admin.downloads.queue.pause: no se pudo aplicar ni auditar el cambio (request_id=%s)",
+                "admin.downloads.queue.pause: no se pudo aplicar ni auditar el cambio "
+                "(request_id=%s, cause=%s, sqlstate=%s)",
                 request_id,
+                type(cause).__name__,
+                getattr(getattr(cause, "orig", None), "sqlstate", None),
             )
             return _database_unavailable_response(request_id)
         return JSONResponse(status_code=200, content=queue_pause_body(state))
