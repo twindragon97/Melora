@@ -169,6 +169,7 @@ class AdminDownloadsQueue {
     required this.pause,
     required this.brake,
     required this.maxParallelJobs,
+    required this.maxParallelJobsLimit,
     required this.generatedAt,
   });
 
@@ -183,6 +184,7 @@ class AdminDownloadsQueue {
         pause: AdminQueuePause.fromJson(json['pause'] as Map<String, dynamic>),
         brake: AdminQueueBrake.fromJson(json['brake'] as Map<String, dynamic>),
         maxParallelJobs: json['max_parallel_jobs'] as int,
+        maxParallelJobsLimit: json['max_parallel_jobs_limit'] as int,
         generatedAt: DateTime.parse(json['generated_at'] as String),
       );
 
@@ -191,6 +193,9 @@ class AdminDownloadsQueue {
   final AdminQueuePause pause;
   final AdminQueueBrake brake;
   final int maxParallelJobs;
+
+  /// Tope que admite el servidor (el selector va de 1 a este valor).
+  final int maxParallelJobsLimit;
   final DateTime generatedAt;
 }
 
@@ -243,6 +248,53 @@ class AdminQueuePauseUnavailable extends AdminQueuePauseResult {
 /// Sin respuesta, cuerpo ilegible o un código desconocido.
 class AdminQueuePauseFailure extends AdminQueuePauseResult {
   const AdminQueuePauseFailure();
+}
+
+/// El cuerpo de un `200` de «Maximum parallel jobs» (M24c-3).
+class AdminQueueParallelSetting {
+  const AdminQueueParallelSetting({
+    required this.maxParallelJobs,
+    required this.limit,
+  });
+
+  factory AdminQueueParallelSetting.fromJson(Map<String, dynamic> json) =>
+      AdminQueueParallelSetting(
+        maxParallelJobs: json['max_parallel_jobs'] as int,
+        limit: json['max_parallel_jobs_limit'] as int,
+      );
+
+  final int maxParallelJobs;
+  final int limit;
+}
+
+sealed class AdminQueueParallelResult {
+  const AdminQueueParallelResult();
+}
+
+/// `200`: el valor que dejó el servidor (también si ya era ese).
+class AdminQueueParallelApplied extends AdminQueueParallelResult {
+  const AdminQueueParallelApplied(this.setting);
+  final AdminQueueParallelSetting setting;
+}
+
+/// `422 downloads.max_parallel_jobs_out_of_range`.
+class AdminQueueParallelOutOfRange extends AdminQueueParallelResult {
+  const AdminQueueParallelOutOfRange();
+}
+
+/// `403`.
+class AdminQueueParallelForbidden extends AdminQueueParallelResult {
+  const AdminQueueParallelForbidden();
+}
+
+/// `503 unavailable`.
+class AdminQueueParallelUnavailable extends AdminQueueParallelResult {
+  const AdminQueueParallelUnavailable();
+}
+
+/// Sin respuesta, cuerpo ilegible, `401` o un código desconocido.
+class AdminQueueParallelFailure extends AdminQueueParallelResult {
+  const AdminQueueParallelFailure();
 }
 
 class AdminDownloadsQueueRepository {
@@ -309,6 +361,41 @@ class AdminDownloadsQueueRepository {
         'admin queue pause: respuesta fuera de contrato: $error\n$stackTrace',
       );
       return const AdminQueuePauseFailure();
+    }
+  }
+
+  /// `PUT .../settings/max-parallel-jobs` con `{"value": n}`.
+  Future<AdminQueueParallelResult> setMaxParallelJobs({
+    required String baseUrl,
+    required int value,
+  }) async {
+    final String url =
+        '${_trim(baseUrl)}/api/v1/admin/downloads/settings/max-parallel-jobs';
+    try {
+      final Response<dynamic> response = await _dio.put<dynamic>(
+        url,
+        data: <String, Object>{'value': value},
+      );
+      final Object? body = response.data;
+      if (body is! Map<String, dynamic>) {
+        return const AdminQueueParallelFailure();
+      }
+      return AdminQueueParallelApplied(AdminQueueParallelSetting.fromJson(body));
+    } on DioException catch (exception) {
+      final Object? body = exception.response?.data;
+      final Object? code = body is Map<String, dynamic> ? body['code'] : null;
+      return switch (exception.response?.statusCode) {
+        422 when code == 'downloads.max_parallel_jobs_out_of_range' =>
+          const AdminQueueParallelOutOfRange(),
+        403 => const AdminQueueParallelForbidden(),
+        503 => const AdminQueueParallelUnavailable(),
+        _ => const AdminQueueParallelFailure(),
+      };
+    } catch (error, stackTrace) {
+      debugPrint(
+        'admin queue parallel: respuesta fuera de contrato: $error\n$stackTrace',
+      );
+      return const AdminQueueParallelFailure();
     }
   }
 

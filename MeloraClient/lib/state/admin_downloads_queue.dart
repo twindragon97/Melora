@@ -13,6 +13,7 @@ class AdminQueueReading {
     required this.userId,
     required this.result,
     this.confirmationSeqAtRequest = 0,
+    this.parallelConfirmationSeqAtRequest = 0,
   });
 
   final String? serverUrl;
@@ -22,6 +23,11 @@ class AdminQueueReading {
   /// [AdminQueuePauseState.confirmationSeq] cuando se lanzó la lectura. Si es
   /// al menos el de una confirmación, la lectura se pidió después de ella.
   final int confirmationSeqAtRequest;
+
+  /// Lo mismo para [AdminQueueParallelState.confirmationSeq]. Es un contador
+  /// aparte del de la pausa: así una confirmación de una no suelta ni retiene
+  /// la otra.
+  final int parallelConfirmationSeqAtRequest;
 
   /// Si la lectura se hizo con esta sesión (servidor y usuario).
   bool isFor(String? serverUrl, String? userId) =>
@@ -214,6 +220,155 @@ adminQueuePauseControllerProvider =
       AdminQueuePauseController.new,
     );
 
+/// Por qué falló el último intento de cambiar «Maximum parallel jobs». Marca de
+/// error persistente, como [AdminQueuePauseError].
+enum AdminQueueParallelError {
+  /// `422`: el valor se salió del rango del servidor.
+  outOfRange,
+
+  /// `403`: puede que la sesión ya no tenga permiso.
+  forbidden,
+
+  /// `503 unavailable`.
+  unavailable,
+
+  /// Red, `401`, cuerpo ilegible o código desconocido.
+  failed,
+}
+
+/// Estado del selector «Maximum parallel jobs» (M24c-3): misma forma que
+/// [AdminQueuePauseState], con su propio [confirmationSeq].
+class AdminQueueParallelState {
+  const AdminQueueParallelState({
+    this.pendingTarget,
+    this.confirmed,
+    this.error,
+    this.confirmationSeq = 0,
+  });
+
+  /// Lo que la persona pidió mientras la petición vuela.
+  final int? pendingTarget;
+
+  /// Lo que contestó el servidor al último intento.
+  final AdminQueueParallelSetting? confirmed;
+
+  /// Número de la última confirmación recibida; nunca baja.
+  final int confirmationSeq;
+
+  final AdminQueueParallelError? error;
+
+  bool get isInFlight => pendingTarget != null;
+
+  /// Igual que [AdminQueuePauseState.isSupersededBy]: coincidir suelta;
+  /// discrepar solo si la lectura se pidió después de confirmar.
+  bool isSupersededBy({
+    required int maxParallelJobs,
+    required int requestedAtConfirmationSeq,
+  }) {
+    final AdminQueueParallelSetting? setting = confirmed;
+    if (setting == null) {
+      return false;
+    }
+    return setting.maxParallelJobs == maxParallelJobs ||
+        requestedAtConfirmationSeq >= confirmationSeq;
+  }
+
+  /// Lo pedido mientras vuela, después lo confirmado y, si no hay nada, la
+  /// lectura [fromReading].
+  int displayedMaxParallelJobs(int fromReading) =>
+      pendingTarget ?? confirmed?.maxParallelJobs ?? fromReading;
+
+  /// Tope que se muestra: el del servidor en su última confirmación, si no el
+  /// de la lectura.
+  int displayedLimit(int fromReading) => confirmed?.limit ?? fromReading;
+}
+
+class AdminQueueParallelController extends Notifier<AdminQueueParallelState> {
+  @override
+  AdminQueueParallelState build() {
+    ref.watch(sessionControllerProvider.select((s) => s.server?.url));
+    ref.watch(sessionControllerProvider.select((s) => s.user?.id));
+    return const AdminQueueParallelState();
+  }
+
+  /// Un segundo toque con una petición en vuelo se ignora.
+  Future<void> setMaxParallelJobs(int value) async {
+    if (state.isInFlight) {
+      return;
+    }
+    final SessionState session = ref.read(sessionControllerProvider);
+    final String? serverUrl = session.server?.url;
+    final String? userId = session.user?.id;
+    state = AdminQueueParallelState(
+      pendingTarget: value,
+      confirmed: state.confirmed,
+      confirmationSeq: state.confirmationSeq,
+    );
+    final AdminQueueParallelResult result = serverUrl == null
+        ? const AdminQueueParallelFailure()
+        : await ref
+              .read(adminDownloadsQueueRepositoryProvider)
+              .setMaxParallelJobs(baseUrl: serverUrl, value: value);
+    if (!ref.mounted) {
+      return;
+    }
+    final SessionState now = ref.read(sessionControllerProvider);
+    final AdminQueueReading stamp = AdminQueueReading(
+      serverUrl: serverUrl,
+      userId: userId,
+      result: const AdminDownloadsQueueFailure(),
+    );
+    if (!stamp.isFor(now.server?.url, now.user?.id)) {
+      return;
+    }
+    AdminQueueParallelState failed(AdminQueueParallelError error) =>
+        AdminQueueParallelState(
+          confirmed: state.confirmed,
+          confirmationSeq: state.confirmationSeq,
+          error: error,
+        );
+    switch (result) {
+      case AdminQueueParallelApplied(:final AdminQueueParallelSetting setting):
+        state = AdminQueueParallelState(
+          confirmed: setting,
+          confirmationSeq: state.confirmationSeq + 1,
+        );
+        ref.invalidate(adminDownloadsQueueLiveProvider);
+      case AdminQueueParallelForbidden():
+        state = failed(AdminQueueParallelError.forbidden);
+        ref
+          ..invalidate(adminDownloadsQueueProvider)
+          ..invalidate(adminDownloadsQueueLiveProvider);
+      case AdminQueueParallelOutOfRange():
+        state = failed(AdminQueueParallelError.outOfRange);
+      case AdminQueueParallelUnavailable():
+        state = failed(AdminQueueParallelError.unavailable);
+      case AdminQueueParallelFailure():
+        state = failed(AdminQueueParallelError.failed);
+    }
+  }
+
+  /// La pantalla ya muestra algo que supera a la confirmación número [seq].
+  void dropConfirmed(int seq) {
+    if (state.confirmed == null || seq != state.confirmationSeq) {
+      return;
+    }
+    state = AdminQueueParallelState(
+      pendingTarget: state.pendingTarget,
+      error: state.error,
+      confirmationSeq: state.confirmationSeq,
+    );
+  }
+}
+
+/// `autoDispose`, por la misma razón que el de la pausa.
+final NotifierProvider<AdminQueueParallelController, AdminQueueParallelState>
+adminQueueParallelControllerProvider =
+    NotifierProvider.autoDispose<
+      AdminQueueParallelController,
+      AdminQueueParallelState
+    >(AdminQueueParallelController.new);
+
 Future<AdminQueueReading> _readQueue(Ref ref, {required bool register}) async {
   // Solo la URL y el permiso: vigilar el estado entero relanzaba la
   // petición en cada refresco de token.
@@ -234,12 +389,16 @@ Future<AdminQueueReading> _readQueue(Ref ref, {required bool register}) async {
   final int confirmationSeq = register
       ? ref.read(adminQueuePauseControllerProvider).confirmationSeq
       : 0;
+  final int parallelConfirmationSeq = register
+      ? ref.read(adminQueueParallelControllerProvider).confirmationSeq
+      : 0;
   AdminQueueReading stamped(AdminDownloadsQueueResult result) =>
       AdminQueueReading(
         serverUrl: baseUrl,
         userId: userId,
         result: result,
         confirmationSeqAtRequest: confirmationSeq,
+        parallelConfirmationSeqAtRequest: parallelConfirmationSeq,
       );
   if (baseUrl == null) {
     return stamped(const AdminDownloadsQueueFailure());
