@@ -2222,5 +2222,12 @@ bloquea.
    listener caído, los demás admins lo ven con la relectura de 30 s.
 8. **Una lectura que falla tras confirmar no deja marca propia.** El interruptor se queda en lo que confirmó el
    servidor hasta la siguiente lectura buena (R6d).
-9. **Espera fija de 0,5 s en la prueba de la pausa en vivo para el Listener** (`test_admin_queue_pause_realtime.py`).
-   En una máquina muy cargada podría perder el aviso (re-revisión del servidor, hallazgo 5).
+10. **Evento discrepante con una lectura en vuelo que falla** (revisión final, 1-a). El interruptor se queda en lo
+    confirmado mientras el cuerpo pinta el evento, hasta el sondeo de 30 s. Remedio posible: invalidar una vez si una
+    lectura actual falla y había un evento discrepante pendiente.
+11. **Sin prueba de dos reanudaciones realmente simultáneas.** `test_resume_is_idempotent_two_deletes_audit_once` usa
+    `gather` sin forzar el solape. La guarda del `WHERE` lo cubre por construcción (auditoría final, bajo).
+12. **El aviso al borrar por consola solo tiene prueba unitaria.** La API y la consola comparten
+    `delete_user_in_transaction`, y la integración cubre la API (revisión final, 2-a).
+13. **Espera fija de 0,5 s en la prueba de la pausa en vivo para el Listener** (`test_admin_queue_pause_realtime.py`).
+    En una máquina muy cargada podría perder el aviso (re-revisión del servidor, hallazgo 5).
