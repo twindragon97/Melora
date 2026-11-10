@@ -97,6 +97,7 @@ class PersonalizationSync extends Notifier<void> {
       case DownloadsSnapshotEvent():
       case DownloadsChangedEvent():
       case DownloadProgressEvent():
+      case AdminDownloadsQueueChangedEvent():
       case ArtworkChangedEvent():
       case PlaylistImportChangedEvent():
       case AccountLinkChangedEvent():

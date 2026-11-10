@@ -101,8 +101,7 @@ class _AdminDownloadsQueueViewState
     // el sello de la sesión con que se pidió, y solo se usa (para pintarla o
     // como «última buena») si es la de ahora. Cualquier resultado, no solo
     // `Loaded`, vale: así un aviso se mantiene durante la relectura.
-    bool isCurrent(AdminQueueReading r) =>
-        r.serverUrl == serverUrl && r.userId == userId;
+    bool isCurrent(AdminQueueReading r) => r.isFor(serverUrl, userId);
     final AdminQueueReading? reading = async.value;
     final AdminDownloadsQueueResult? result =
         reading != null && isCurrent(reading) ? reading.result : null;

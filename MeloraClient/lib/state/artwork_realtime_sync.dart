@@ -93,6 +93,7 @@ class ArtworkRealtimeSync extends Notifier<void> {
       case DownloadsSnapshotEvent():
       case DownloadsChangedEvent():
       case DownloadProgressEvent():
+      case AdminDownloadsQueueChangedEvent():
       case PlaylistImportChangedEvent():
       case AccountLinkChangedEvent():
       case LastFmScrobblingChangedEvent():

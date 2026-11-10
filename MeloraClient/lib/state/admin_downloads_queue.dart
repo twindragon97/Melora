@@ -17,6 +17,10 @@ class AdminQueueReading {
   final String? serverUrl;
   final String? userId;
   final AdminDownloadsQueueResult result;
+
+  /// Si la lectura se hizo con esta sesión (servidor y usuario).
+  bool isFor(String? serverUrl, String? userId) =>
+      this.serverUrl == serverUrl && this.userId == userId;
 }
 
 /// Cola de descargas del servidor (`GET /admin/downloads/queue`). `autoDispose`:

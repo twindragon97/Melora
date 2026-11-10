@@ -479,6 +479,80 @@ void main() {
       );
     });
 
+    // Forma real: ejemplo de `m24c-downloads.md` §1.3.
+    Map<String, Object?> adminQueueBody() => <String, Object?>{
+      'stats': <String, Object?>{
+        'downloading': 2,
+        'queued': 4,
+        'failed': 9,
+        'retryable_failed': 7,
+      },
+      'accounts': <Object?>[
+        <String, Object?>{
+          'user_id': 'u-1',
+          'display_name': 'joel',
+          'username': 'joel',
+          'avatar_version': 'v1',
+          'jobs': 3,
+          'tag': 'active',
+        },
+      ],
+      'pause': <String, Object?>{
+        'paused': false,
+        'paused_at': null,
+        'paused_by': null,
+      },
+      'brake': <String, Object?>{
+        'state': 'none',
+        'reason': null,
+        'until': null,
+      },
+      'max_parallel_jobs': 2,
+      'max_parallel_jobs_limit': 4,
+      'generated_at': '2026-11-09T13:20:00.123456+00:00',
+    };
+
+    test('admin.downloads_queue.changed: parsea el cuerpo del GET', () {
+      final RealtimeEvent? event = parseRealtimeEvent(
+        'admin.downloads_queue.changed',
+        envelope(adminQueueBody()),
+      );
+
+      final AdminDownloadsQueueChangedEvent queue =
+          event! as AdminDownloadsQueueChangedEvent;
+      expect(queue.queue.maxParallelJobs, 2);
+      expect(
+        queue.queue.generatedAt,
+        DateTime.parse('2026-11-09T13:20:00.123456+00:00'),
+      );
+      expect(queue.queue.accounts, hasLength(1));
+    });
+
+    test('admin.downloads_queue.changed sin stats se descarta', () {
+      final Map<String, Object?> body = adminQueueBody()..remove('stats');
+      final DebugPrintCallback original = debugPrint;
+      debugPrint = (String? message, {int? wrapWidth}) {};
+      addTearDown(() => debugPrint = original);
+
+      expect(
+        parseRealtimeEvent('admin.downloads_queue.changed', envelope(body)),
+        isNull,
+      );
+    });
+
+    test(
+      'un nombre parecido a admin.downloads_queue.changed es desconocido',
+      () {
+        expect(
+          parseRealtimeEvent(
+            'admin.downloads_queue.change',
+            envelope(adminQueueBody()),
+          ),
+          isNull,
+        );
+      },
+    );
+
     test('el registro de un evento roto no incluye su cuerpo', () {
       final List<String?> logged = <String?>[];
       final DebugPrintCallback original = debugPrint;

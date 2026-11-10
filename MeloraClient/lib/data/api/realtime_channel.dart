@@ -464,6 +464,7 @@ class RealtimeChannel {
       case DownloadsSnapshotEvent():
       case DownloadsChangedEvent():
       case DownloadProgressEvent():
+      case AdminDownloadsQueueChangedEvent():
       case ArtworkChangedEvent():
       case PlaylistImportChangedEvent():
       case AccountLinkChangedEvent():

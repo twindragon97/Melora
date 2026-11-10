@@ -13,9 +13,19 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 
 import '../../domain/server_artwork.dart';
+import 'admin_downloads_queue_repository.dart';
 
 sealed class RealtimeEvent {
   const RealtimeEvent();
+}
+
+/// `admin.downloads_queue.changed`: su `data` es el cuerpo completo de
+/// `GET /admin/downloads/queue`. Solo lo recibe un admin que leyó la cola hace
+/// menos de 90 s.
+class AdminDownloadsQueueChangedEvent extends RealtimeEvent {
+  const AdminDownloadsQueueChangedEvent(this.queue);
+
+  final AdminDownloadsQueue queue;
 }
 
 class RealtimeHello extends RealtimeEvent {
@@ -201,7 +211,10 @@ class AccountPermissionsChangedEvent extends RealtimeEvent {
 /// `session.revoked` (M24a-2 S5): llega a todos los canales del usuario; el
 /// servidor sólo cierra el de [sessionId].
 class SessionRevokedEvent extends RealtimeEvent {
-  const SessionRevokedEvent({required this.sessionId, required this.reasonCode});
+  const SessionRevokedEvent({
+    required this.sessionId,
+    required this.reasonCode,
+  });
 
   final String sessionId;
 
@@ -346,6 +359,10 @@ RealtimeEvent? parseRealtimeEvent(String eventName, String rawData) {
         return StreamClosingEvent(
           reason: payload['reason'] as String,
           retryable: payload['retryable'] as bool,
+        );
+      case 'admin.downloads_queue.changed':
+        return AdminDownloadsQueueChangedEvent(
+          AdminDownloadsQueue.fromJson(payload),
         );
       default:
         return null;

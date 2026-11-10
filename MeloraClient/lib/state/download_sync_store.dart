@@ -221,6 +221,7 @@ class DownloadSyncStore extends Notifier<DownloadSyncState> {
           speedBps: event.speedBps,
           etaS: event.etaS,
         );
+      case AdminDownloadsQueueChangedEvent():
       case ArtworkChangedEvent():
       case PlaylistImportChangedEvent():
       case AccountLinkChangedEvent():

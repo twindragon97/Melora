@@ -425,9 +425,7 @@ String queueEntrySubtitle(WidgetRef ref) {
   // Riverpod conserva el valor anterior al recargar: solo vale el sellado con
   // la sesión de ahora.
   final AdminDownloadsQueueResult? result =
-      reading != null &&
-          reading.serverUrl == serverUrl &&
-          reading.userId == userId
+      reading != null && reading.isFor(serverUrl, userId)
       ? reading.result
       : null;
   if (result is! AdminDownloadsQueueLoaded) {
