@@ -22,6 +22,7 @@ from typing import Awaitable, Callable
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from melora.acquisition.admin_queue import AdminQueueReader
 from melora.platform.config import Settings
 from melora.realtime.hub import DownloadsReader, HubRegistry
 from melora.media.artwork_interest import ArtworkInterest
@@ -117,6 +118,7 @@ def build_realtime_runtime(
             reader=build_reader(progress_cache),
             interest=artwork_interest,
             admin_queue_interest=admin_queue_interest,
+            admin_queue_read=AdminQueueReader(engine).read,
         )
     )
 

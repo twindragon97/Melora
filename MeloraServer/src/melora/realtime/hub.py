@@ -48,9 +48,13 @@ import time
 import uuid
 from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import Protocol
+from typing import TYPE_CHECKING, Protocol
 
 from melora.acquisition.models import JobPhase, JobState
+
+if TYPE_CHECKING:
+    from melora.acquisition.admin_queue import AdminQueueSnapshot
+    from melora.realtime.admin_queue_hub import AdminQueueHub
 from melora.acquisition.progress_projection import project_job_progress
 from melora.realtime.downloads_delta import RowBody, RowKey, compute_delta
 from melora.media.artwork_interest import ArtworkInterest
@@ -353,6 +357,9 @@ class UserHub:
             return False
         return True
 
+    def has_subscriber(self, subscriber: Subscriber) -> bool:
+        return subscriber in self._subscribers
+
     def mark_dirty(self) -> None:
         self._dirty.set()
 
@@ -510,6 +517,11 @@ class HubRegistry:
     interest: ArtworkInterest | None = None
     #: Sesiones de admin que esperan eventos de la cola de descargas (M24c-1b).
     admin_queue_interest: AdminQueueInterest | None = None
+    #: Lector de la cola de admin. Sin él (o sin interés) no hay hub de admin.
+    admin_queue_read: "Callable[[], Awaitable[AdminQueueSnapshot]] | None" = None
+    #: Uno por proceso; se crea en el primer disparador, ya dentro del bucle de eventos.
+    _admin_hub: "AdminQueueHub | None" = None
+    _admin_hub_closed: bool = False
     #: Streams abiertos por sesión, para entregar `artwork.changed` sólo a la sesión interesada.
     _streams_by_session: dict[uuid.UUID, list[Subscriber]] = field(default_factory=dict)
 
@@ -574,8 +586,10 @@ class HubRegistry:
         self._close_if_idle(user_id, hub)
 
     def notify_downloads_changed(self) -> None:
-        """Aviso `melora_downloads` o reconexión de la escucha. Síncrono (lo
-        llama el listener): sólo anota y despierta la tarea que agrupa."""
+        """Aviso `melora_downloads` o reconexión de la escucha (se pudieron perder avisos, también
+        los de admin). Síncrono (lo llama el listener): sólo anota y despierta la tarea que agrupa."""
+        # Antes del `return`: el hub de admin no depende de que haya hubs de usuario.
+        self._mark_admin_queue_dirty()
         if not self._hubs:
             return
         self._notice_pending = True
@@ -585,10 +599,10 @@ class HubRegistry:
     def notify_scheduler_changed(self) -> None:
         """Aviso `melora_scheduler` (pausa, paralelismo o freno cambiaron). Síncrono.
 
-        Gancho de S2b: ahí se añadirá el hub de admin y el registro de interés. De momento
-        solo cuenta el aviso (para las pruebas) y marca sucios los hubs de usuario, porque
+        Cuenta el aviso (para las pruebas), marca sucio el hub de admin y los de usuario, porque
         su `queue_wait` depende de la pausa y del freno (spec m24c 1.2 y 2.5)."""
         self.scheduler_notices += 1
+        self._mark_admin_queue_dirty()
         for hub in tuple(self._hubs.values()):
             hub.mark_dirty()
 
@@ -764,6 +778,37 @@ class HubRegistry:
                 continue
             hub.deliver_event(HubEvent(type=LASTFM_LOVED_SYNC_CHANGED, data={"state": change.state}))
 
+    def _mark_admin_queue_dirty(self) -> None:
+        if self._admin_hub_closed or self.admin_queue_read is None or self.admin_queue_interest is None:
+            return
+        if self._admin_hub is None:
+            try:
+                asyncio.get_running_loop()
+            except RuntimeError:
+                return  # el hub crea su tarea en el constructor: sin bucle no se puede
+            # Import diferido: admin_queue_hub importa de este módulo.
+            from melora.realtime.admin_queue_hub import AdminQueueHub
+
+            self._admin_hub = AdminQueueHub(
+                self.admin_queue_read,
+                self.admin_queue_interest,
+                self._deliver_admin_event,
+                clock=self.clock,
+                sleep=self.sleep,
+                jitter=self.jitter,
+            )
+        self._admin_hub.mark_dirty()
+
+    def _deliver_admin_event(self, session_id: uuid.UUID, user_id: uuid.UUID, event: HubEvent) -> None:
+        """Solo a los streams de esa sesión que además pertenecen a `user_id`: una anotación de
+        interés no autoriza a entregar a un stream de otro usuario."""
+        hub = self._hubs.get(user_id)
+        if hub is None:
+            return
+        for subscriber in tuple(self._streams_by_session.get(session_id, ())):
+            if hub.has_subscriber(subscriber):
+                _deliver_to(subscriber, event)
+
     def _forget_stream(self, subscriber: Subscriber) -> None:
         for session_id, streams in tuple(self._streams_by_session.items()):
             if subscriber in streams:
@@ -795,11 +840,14 @@ class HubRegistry:
         checker = self._checker
         if checker is not None:
             checker.cancel()
+        self._admin_hub_closed = True
+        admin_task = None if self._admin_hub is None else self._admin_hub.cancel()
+        self._admin_hub = None
         for hub in self._hubs.values():
             self._closing.add(self._cancel_tracked(hub))
         self._hubs.clear()
         self._streams_by_session.clear()
-        pending = [task for task in (*self._closing, checker) if task is not None]
+        pending = [task for task in (*self._closing, checker, admin_task) if task is not None]
         for task in pending:
             try:
                 await task
